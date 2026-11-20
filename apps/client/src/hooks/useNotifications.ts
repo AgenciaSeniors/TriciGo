@@ -10,6 +10,7 @@ import {
   shouldFallbackToProxy,
   pushTokenRetryDelayMs,
   PUSH_TOKEN_MAX_ATTEMPTS,
+  isSilentPush,
 } from '@tricigo/utils';
 import type { PushRegistrationOutcome } from '@tricigo/utils';
 import { Platform, AppState } from 'react-native';
@@ -139,12 +140,12 @@ const PREF_KEYS: Record<string, string> = {
 // foreground. Its handler is gone; keep it that way.
 Notifications.setNotificationHandler({
   handleNotification: async (notification) => {
-    // ride_offer_launch is a data-only companion message for the DRIVER
-    // app's background auto-launch task. It can reach the client too when
-    // the same account is logged into both apps (user_devices doesn't
-    // distinguish apps). It has no title/body — presenting it would drop an
-    // EMPTY notification in the tray. Never show it here.
-    if (notification.request.content.data?.type === 'ride_offer_launch') {
+    // Data-only messages for the DRIVER app's background task (ride_offer_launch,
+    // the driver_keepalive nudge) can reach the client too when the same
+    // account is logged into both apps (user_devices doesn't distinguish
+    // apps). They have no title/body — presenting one would drop an EMPTY
+    // notification in the tray. Never show them here.
+    if (isSilentPush(notification.request.content)) {
       return { shouldShowAlert: false, shouldPlaySound: false, shouldSetBadge: false, shouldShowBanner: false, shouldShowList: false };
     }
 

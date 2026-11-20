@@ -167,6 +167,52 @@ describe('send-push: internal calls', () => {
   });
 });
 
+// driver_keepalive (00693): the silent nudge that wakes a driver app the phone stopped. Data only,
+// high priority, Android only, no visible notification and no inbox row.
+const keepalive = (headers: Record<string, string>) =>
+  handler(
+    new Request('https://example.supabase.co/functions/v1/send-push', {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user_ids: [TARGET], category: 'driver_keepalive' }),
+    }),
+  );
+
+describe('send-push: driver_keepalive', () => {
+  it('sends a data-only, high-priority message to each Android token, with no title and no inbox row', async () => {
+    db.devices = [
+      { push_token: 'ExponentPushToken[android-1]', platform: 'android' },
+      { push_token: 'ExponentPushToken[ios-1]', platform: 'ios' },
+    ];
+    fetchMock.mockImplementation(async () => new Response('{"data":{"status":"ok"}}', { status: 200 }));
+    const res = await keepalive({ apikey: SERVICE_KEY });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ sent: 1, failed: 0, total_tokens: 1 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const sent = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(sent).toEqual({ to: 'ExponentPushToken[android-1]', priority: 'high', data: { type: 'driver_keepalive' } });
+    expect(db.inserts).toEqual([]);
+    fetchMock.mockImplementation(async () => new Response('{"data":[]}', { status: 200 }));
+  });
+
+  it('sends nothing to a driver with no Android device', async () => {
+    db.devices = [{ push_token: 'ExponentPushToken[ios-1]', platform: 'ios' }];
+    const res = await keepalive({ apikey: SERVICE_KEY });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ sent: 0, failed: 0, total_tokens: 0 });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(db.inserts).toEqual([]);
+  });
+
+  it('is refused to anyone but the server, admins included', async () => {
+    db.devices = [{ push_token: 'ExponentPushToken[android-1]', platform: 'android' }];
+    const res = await keepalive({ Authorization: 'Bearer jwt-admin' });
+    expect(res.status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(db.inserts).toEqual([]);
+  });
+});
+
 // A marketing push may carry only the data keys the panel's content pushes send. Other keys
 // (event, ride_id…) reach the apps, which react to them on receipt and navigate on tap.
 const contentPush = (headers: Record<string, string>) =>

@@ -546,6 +546,31 @@ export const driverService = {
   },
 
   /**
+   * The answer to the silent keepalive nudge (00693). The server sends it after 5 minutes without
+   * a heartbeat, when the phone has probably stopped the app; the woken app answers with the
+   * heartbeat and, when it could read one, the position. Falls back to a plain heartbeat while the
+   * server does not have driver_keepalive (PGRST202).
+   */
+  async answerKeepalive(
+    driverId: string,
+    position: { latitude: number; longitude: number } | null,
+  ): Promise<void> {
+    const supabase = getSupabaseClient();
+    if (await skipWithoutSession(supabase, 'driver_keepalive')) return;
+    const { error } = await supabase.rpc('driver_keepalive', {
+      p_driver_id: driverId,
+      p_latitude: position?.latitude ?? null,
+      p_longitude: position?.longitude ?? null,
+    });
+    if (!error) return;
+    if (error.code === 'PGRST202') {
+      await supabase.rpc('driver_heartbeat', { p_driver_id: driverId });
+      return;
+    }
+    throw new Error(error.message || JSON.stringify(error));
+  },
+
+  /**
    * Accept a ride request.
    * Snapshots the driver's custom per-km rate and recalculates the fare
    * using the driver's rate (or platform default if not set).

@@ -31,11 +31,21 @@
 //     side effects from app/_layout.tsx before the OS can fire it.
 //   - The task body runs without React state; only module-scoped
 //     imports are available.
+//
+// The same task also answers the silent keepalive nudge (type 'driver_keepalive', 00693): after
+// 5 minutes without a heartbeat the server sends it to wake this app, also after the phone stopped
+// it, and the answer is a heartbeat plus the position when one is readable (keepaliveAnswer.ts).
+// expo-notifications hands every background message to the registered task, so one task serves
+// both types.
 import { Platform } from 'react-native';
 import * as TaskManager from 'expo-task-manager';
 import * as Notifications from 'expo-notifications';
+import * as Location from 'expo-location';
+import { driverService } from '@tricigo/api';
 import { logger } from '@tricigo/utils';
 import { attemptOfferLaunch } from '@/lib/offerLaunch';
+import { answerKeepaliveNudge, type KeepalivePosition } from '@/lib/keepaliveAnswer';
+import { readBgTaskDriverId } from '@/services/locationBackgroundTask';
 
 export const RIDE_OFFER_LAUNCH_TASK = 'ride-offer-launch-task';
 
@@ -83,10 +93,35 @@ export function extractRideId(raw: unknown): string | undefined {
   return extractField(raw, 'ride_id');
 }
 
+/**
+ * A recent position for the keepalive answer, only with the "always" location permission: without
+ * it Android does not let a backgrounded app read the location. A last known fix up to 2 minutes
+ * old saves turning the GPS on; otherwise one fresh fix (answerKeepaliveNudge caps the wait).
+ */
+async function readBackgroundPosition(): Promise<KeepalivePosition | null> {
+  const { granted } = await Location.getBackgroundPermissionsAsync();
+  if (!granted) return null;
+  const last = await Location.getLastKnownPositionAsync({ maxAge: 2 * 60_000, requiredAccuracy: 200 });
+  const fix = last ?? (await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }));
+  return fix ? { latitude: fix.coords.latitude, longitude: fix.coords.longitude } : null;
+}
+
 TaskManager.defineTask(RIDE_OFFER_LAUNCH_TASK, async ({ data, error }) => {
   try {
     if (error || Platform.OS !== 'android') return;
-    if (extractNotificationType(data) !== 'ride_offer_launch') return;
+    const type = extractNotificationType(data);
+
+    if (type === 'driver_keepalive') {
+      const result = await answerKeepaliveNudge({
+        readShiftDriverId: readBgTaskDriverId,
+        readPosition: readBackgroundPosition,
+        answer: (driverId, position) => driverService.answerKeepalive(driverId, position),
+      });
+      logger.info('[keepalive] nudge answered', { result });
+      return;
+    }
+
+    if (type !== 'ride_offer_launch') return;
 
     // attemptOfferLaunch skips when the app is already in front
     // (FirebaseMessagingDelegate.onMessageReceived runs task consumers in

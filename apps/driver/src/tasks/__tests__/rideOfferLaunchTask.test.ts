@@ -16,6 +16,24 @@ vi.mock('react-native', () => ({ Platform: { OS: 'android' } }));
 const attempt = vi.fn(async (..._a: unknown[]) => 'foreground');
 vi.mock('@/lib/offerLaunch', () => ({ attemptOfferLaunch: (...a: unknown[]) => attempt(...a) }));
 
+// The keepalive answer (00693): the driver on shift, the location permission and the RPC.
+const answerKeepalive = vi.fn(async (..._a: unknown[]) => undefined);
+vi.mock('@tricigo/api', () => ({
+  driverService: { answerKeepalive: (...a: unknown[]) => answerKeepalive(...a) },
+}));
+const shift = vi.hoisted(() => ({ driverId: 'dp-1' as string | null }));
+vi.mock('@/services/locationBackgroundTask', () => ({ readBgTaskDriverId: async () => shift.driverId }));
+const loc = vi.hoisted(() => ({
+  granted: false,
+  last: null as null | { coords: { latitude: number; longitude: number } },
+}));
+vi.mock('expo-location', () => ({
+  getBackgroundPermissionsAsync: async () => ({ granted: loc.granted }),
+  getLastKnownPositionAsync: async () => loc.last,
+  getCurrentPositionAsync: async () => null,
+  Accuracy: { Balanced: 3 },
+}));
+
 import { extractNotificationType, extractRideId } from '../rideOfferLaunchTask';
 
 const payload = { type: 'ride_offer_launch', ride_id: 'ride-9', offer_id: 'o1' };
@@ -65,5 +83,41 @@ describe('the launch task', () => {
   it('never throws when the attempt throws', async () => {
     attempt.mockRejectedValueOnce(new Error('boom'));
     await expect(runTask({ data: payload, error: null })).resolves.toBeUndefined();
+  });
+});
+
+describe('the keepalive nudge (00693)', () => {
+  const nudge = { data: { body: JSON.stringify({ type: 'driver_keepalive' }) } };
+
+  beforeEach(() => {
+    attempt.mockClear();
+    answerKeepalive.mockClear();
+    shift.driverId = 'dp-1';
+    loc.granted = false;
+    loc.last = null;
+  });
+
+  it('answers for the driver on shift, without a position when there is no "always" permission', async () => {
+    await runTask({ data: nudge, error: null });
+    expect(answerKeepalive).toHaveBeenCalledWith('dp-1', null);
+    expect(attempt).not.toHaveBeenCalled();
+  });
+
+  it('sends the last known position when the permission allows it', async () => {
+    loc.granted = true;
+    loc.last = { coords: { latitude: 23.1352, longitude: -82.3597 } };
+    await runTask({ data: nudge, error: null });
+    expect(answerKeepalive).toHaveBeenCalledWith('dp-1', { latitude: 23.1352, longitude: -82.3597 });
+  });
+
+  it('does nothing when no driver is on shift on this device', async () => {
+    shift.driverId = null;
+    await runTask({ data: nudge, error: null });
+    expect(answerKeepalive).not.toHaveBeenCalled();
+  });
+
+  it('never throws when the answer fails', async () => {
+    answerKeepalive.mockRejectedValueOnce(new Error('network'));
+    await expect(runTask({ data: nudge, error: null })).resolves.toBeUndefined();
   });
 });
