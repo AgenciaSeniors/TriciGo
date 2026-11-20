@@ -19,6 +19,7 @@ function isUsable(p: GeoPoint): boolean {
   return Number.isFinite(p.latitude) && Number.isFinite(p.longitude);
 }
 
+/** Within FINISH_RIDE_RADIUS_M of the destination, ride not cargo, and the app shows an earlier step. */
 export function shouldOfferFinishRide({ status, rideMode, driver, dropoff }: FinishRideOfferInput): boolean {
   if (!EARLIER_STEPS.has(status) || rideMode === 'cargo' || !driver || !dropoff) return false;
   // haversineDistance returns 0 for invalid input; never read that as "arrived".
@@ -36,6 +37,8 @@ export interface FinishRideRequestState {
 export function isFinishAwaitingRider(ride: FinishRideRequestState): boolean {
   if (!ride.finish_requested_at) return false;
   const asked = Date.parse(ride.finish_requested_at);
+  // The server stays the authority, so a bad timestamp hides the card instead of pinning it.
+  if (Number.isNaN(asked)) return false;
   const answered = [ride.finish_confirmed_at, ride.finish_rejected_at]
     .filter((t): t is string => !!t)
     .some((t) => Date.parse(t) >= asked);

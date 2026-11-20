@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { haversineDistance } from '../geo';
 import { shouldOfferFinishRide, isFinishAwaitingRider, FINISH_RIDE_RADIUS_M } from '../finishRide';
 
 const dropoff = { latitude: 23.1418, longitude: -82.3816 };
@@ -27,7 +28,21 @@ describe('shouldOfferFinishRide', () => {
   it('not with a broken position', () => {
     expect(shouldOfferFinishRide({ status: 'accepted', rideMode: 'passenger', driver: { latitude: NaN, longitude: NaN }, dropoff })).toBe(false);
   });
+  it('not for finished rides', () => {
+    for (const status of ['completed', 'canceled']) {
+      expect(shouldOfferFinishRide({ status, rideMode: 'passenger', driver: near, dropoff })).toBe(false);
+    }
+  });
+  it('respects the radius boundary', () => {
+    const at90 = { latitude: dropoff.latitude + 90 / 111000, longitude: dropoff.longitude };
+    const at120 = { latitude: dropoff.latitude + 120 / 111000, longitude: dropoff.longitude };
+    expect(haversineDistance(at90, dropoff)).toBeLessThan(100);
+    expect(haversineDistance(at120, dropoff)).toBeGreaterThan(100);
+    expect(shouldOfferFinishRide({ status: 'accepted', rideMode: 'passenger', driver: at90, dropoff })).toBe(true);
+    expect(shouldOfferFinishRide({ status: 'accepted', rideMode: 'passenger', driver: at120, dropoff })).toBe(false);
+  });
   it('uses the server radius', () => {
+    // Tripwire: the server (driver_finish_ride, update_ride_status_v2) uses 100 m.
     expect(FINISH_RIDE_RADIUS_M).toBe(100);
   });
 });
@@ -39,6 +54,12 @@ describe('isFinishAwaitingRider', () => {
   it('false once answered after the request', () => {
     expect(isFinishAwaitingRider({ finish_requested_at: '2026-11-20T10:00:00Z', finish_confirmed_at: '2026-11-20T10:00:20Z' })).toBe(false);
     expect(isFinishAwaitingRider({ finish_requested_at: '2026-11-20T10:00:00Z', finish_rejected_at: '2026-11-20T10:00:20Z' })).toBe(false);
+  });
+  it('false when the request time does not parse', () => {
+    expect(isFinishAwaitingRider({ finish_requested_at: 'garbage' })).toBe(false);
+  });
+  it('an answer older than the request does not clear it', () => {
+    expect(isFinishAwaitingRider({ finish_requested_at: '2026-11-20T10:05:00Z', finish_rejected_at: '2026-11-20T10:00:00Z' })).toBe(true);
   });
   it('false without a request', () => {
     expect(isFinishAwaitingRider({})).toBe(false);
