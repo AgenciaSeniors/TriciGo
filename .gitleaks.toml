@@ -1,0 +1,18 @@
+# gitleaks configuration of the PR check (.github/workflows/security.yml): the default rules, plus
+# the client values that are public by design and already ship inside the apps (eas.json,
+# eas-update.yml). The repository is public: anything else that looks like a secret fails the PR.
+# CI reads this file from master, so a PR cannot widen the allowlist it is judged by: a new entry
+# lands in its own PR first, with a reason a reviewer agrees with.
+title = "TriciGo"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Public client values: Supabase publishable key, Mapbox public token of the tricigo account, PostHog project key"
+regexTarget = "match"
+regexes = [
+  '''sb_publishable_[A-Za-z0-9_-]+''',
+  '''pk\.eyJ1IjoidHJpY2lnbyIs[A-Za-z0-9._-]+''',
+  '''phc_[A-Za-z0-9]{20,}''',
+]
