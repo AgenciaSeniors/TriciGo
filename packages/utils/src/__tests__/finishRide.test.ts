@@ -1,0 +1,46 @@
+import { describe, it, expect } from 'vitest';
+import { shouldOfferFinishRide, isFinishAwaitingRider, FINISH_RIDE_RADIUS_M } from '../finishRide';
+
+const dropoff = { latitude: 23.1418, longitude: -82.3816 };
+const near = { latitude: 23.1418, longitude: -82.3813 }; // ~30 m
+const far = { latitude: 23.1357, longitude: -82.3666 };  // ~1.6 km
+
+describe('shouldOfferFinishRide', () => {
+  it('offers it near the destination while an earlier step shows', () => {
+    for (const status of ['accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress'] as const) {
+      expect(shouldOfferFinishRide({ status, rideMode: 'passenger', driver: near, dropoff })).toBe(true);
+    }
+  });
+  it('not far from the destination', () => {
+    expect(shouldOfferFinishRide({ status: 'accepted', rideMode: 'passenger', driver: far, dropoff })).toBe(false);
+  });
+  it('not once the app already shows the destination step', () => {
+    expect(shouldOfferFinishRide({ status: 'arrived_at_destination', rideMode: 'passenger', driver: near, dropoff })).toBe(false);
+  });
+  it('not for cargo', () => {
+    expect(shouldOfferFinishRide({ status: 'accepted', rideMode: 'cargo', driver: near, dropoff })).toBe(false);
+  });
+  it('not without a position', () => {
+    expect(shouldOfferFinishRide({ status: 'accepted', rideMode: 'passenger', driver: null, dropoff })).toBe(false);
+    expect(shouldOfferFinishRide({ status: 'accepted', rideMode: 'passenger', driver: near, dropoff: null })).toBe(false);
+  });
+  it('not with a broken position', () => {
+    expect(shouldOfferFinishRide({ status: 'accepted', rideMode: 'passenger', driver: { latitude: NaN, longitude: NaN }, dropoff })).toBe(false);
+  });
+  it('uses the server radius', () => {
+    expect(FINISH_RIDE_RADIUS_M).toBe(100);
+  });
+});
+
+describe('isFinishAwaitingRider', () => {
+  it('true while asked and unanswered', () => {
+    expect(isFinishAwaitingRider({ finish_requested_at: '2026-11-20T10:00:00Z' })).toBe(true);
+  });
+  it('false once answered after the request', () => {
+    expect(isFinishAwaitingRider({ finish_requested_at: '2026-11-20T10:00:00Z', finish_confirmed_at: '2026-11-20T10:00:20Z' })).toBe(false);
+    expect(isFinishAwaitingRider({ finish_requested_at: '2026-11-20T10:00:00Z', finish_rejected_at: '2026-11-20T10:00:20Z' })).toBe(false);
+  });
+  it('false without a request', () => {
+    expect(isFinishAwaitingRider({})).toBe(false);
+  });
+});

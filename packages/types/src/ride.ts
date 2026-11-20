@@ -210,6 +210,13 @@ export interface Ride {
   gps_override_confirmed_at?: string | null;
   /** Distance (m) between the driver's reported GPS and the pickup point. */
   gps_check_distance_m?: number | null;
+  // 00693: "Ya terminé el viaje". driver_finish_ride sets finish_requested_at on a ride that
+  // needs the passenger's OK; rider_respond_ride_finish sets one of the two answers.
+  finish_requested_at?: string | null;
+  finish_confirmed_at?: string | null;
+  finish_rejected_at?: string | null;
+  /** How driver_finish_ride closed the ride; null for every other ride. */
+  finished_via?: 'driver_trail' | 'driver_trail_rider_confirmed' | 'driver_trail_cash_fallback' | null;
 
   // BUG-222: excess distance fields — set by complete_ride_and_pay when the
   // driver traveled more than 1.3× the estimated distance.
