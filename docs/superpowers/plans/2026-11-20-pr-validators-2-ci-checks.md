@@ -2888,6 +2888,17 @@ Expected: fails with `run.sh none exited 0 without a FAIL line`. Record the link
 
 # PR 2e — Secrets and new dependency advisories
 
+> **As built:** what the reviews of 2a and 2d taught was applied from the start.
+> - The workflow takes `scripts/ci`, `scripts/lib`, `.gitleaks.toml` and `security/` from master
+>   (`git archive`), so a PR cannot widen the allowlist or accept its own advisory. Such a change
+>   lands in its own PR first.
+> - The self-test takes the config path as its second argument.
+> - The audit CLI also compares two saved reports (`--base-report`/`--head-report`), which gives it
+>   offline tests: exit codes, the accepted list, bad input.
+> - `pnpm audit` gets a 5-minute limit per call, and the temporary worktree is removed even when the
+>   audit fails.
+> - The job pins `ubuntu-24.04`.
+
 Files:
 - Create `.gitleaks.toml`, `scripts/ci/gitleaks-selftest.sh`.
 - Create `scripts/ci/lib/audit-diff.mjs`, `scripts/ci/audit-diff.test.mjs`, `scripts/ci/audit-new-advisories.mjs`.

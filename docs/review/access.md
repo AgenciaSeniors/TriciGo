@@ -31,4 +31,9 @@
   is added to `GATE_WORKFLOWS`. (CLAUDE.md: "Deploy web/admin: self-hosted runner"; "Cadena de
   suministro de CI")
 - [ ] **No secret in the diff.** Names of variables only, never values; a real value found in code
-  is moved out and the key rotated. The repository is public.
+  is moved out and the key rotated. The repository is public. CI's gitleaks scan catches the known
+  token shapes, not every secret.
+- [ ] **Allowlists and accepted advisories stay narrow.** A change to `.gitleaks.toml` or
+  `security/audit-accepted.json` widens what the security check lets through: every allowlist entry
+  is a value that is public by design, and every accepted advisory has a reason a reviewer agrees
+  with and an end date. CI reads both from master, so they land in their own PR first.
