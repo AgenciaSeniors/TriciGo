@@ -68,8 +68,9 @@ completion push and receipt go out.
 
 ## Server
 
-Migration `00692_driver_finish_ride.sql` (re-check the number against master and open PRs
-right before writing it).
+Migration `00693_driver_finish_ride.sql` (re-check the number against master and open PRs
+right before writing it). It goes after `00692_trail_current_driver_only.sql`, which makes
+every function that reads a ride's trail keep only its current driver's points.
 
 ### New columns on `rides`
 
@@ -81,8 +82,8 @@ right before writing it).
 ### Trail proof: `_ride_trail_finish_proof(p_ride_id uuid) returns jsonb`
 
 SECURITY DEFINER, only for its owner. From the `ride_location_events` of this ride written by
-its current driver (`driver_id` filter: since 00686 a ride can carry points from a driver it
-was taken away from):
+its current driver (`driver_id` filter, the rule of 00692: since 00686 a ride can carry points
+from a driver it was taken away from):
 
 - a point within 100 m of `pickup_location` (the radius `update_ride_status_v2` uses for an
   arrival), not needed when the ride is already `in_progress` or `arrived_at_destination`;
@@ -187,7 +188,7 @@ Tuteo, no dashes as punctuation. New keys in `driver.json` and `common.json` (es
 
 ## Tests
 
-- `supabase/tests/00692/run.sh`: red before the migration, green after, applied twice and from
+- `supabase/tests/00693/run.sh`: red before the migration, green after, applied twice and from
   a CRLF copy, with negative tests of each guard. Cases: cash ride from each starting status;
   no pickup point; pickup after dropoff; another driver; passenger confirms; passenger rejects;
   cash fallback before and after 60 s; company ride fallback; cargo; split ride; points from a
