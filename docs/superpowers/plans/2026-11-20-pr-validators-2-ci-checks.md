@@ -30,7 +30,7 @@ updated in the same commit as this plan.
 | Spec said | Measured | Plan does |
 |---|---|---|
 | Rehearsals on the `supabase/postgres` image | 89 of the 90 `supabase/tests/*/run.sh` connect as a superuser `pgtest` on `127.0.0.1:${PGPORT:-5433}` and create `postgres`, `anon`, `authenticated`, `service_role` themselves; several assert that `postgres` is **not** a superuser. The Supabase image ships its own `postgres` and would break those checks. Production is Postgres **17.6** with PostGIS 3.3.7. | A plain `postgis/postgis:17-3.5` container pinned by digest, user `pgtest`, `max_connections=60`, `superuser_reserved_connections=3` (what 00690 needs). The contract is the one the rehearsals already follow: `run.sh none` fails, `run.sh <migration>` passes. A copyable template adds the simple `scaffold.sql` + `tests.sql` + `_t_fail` form. |
-| `pnpm audit --prod --audit-level high` must pass | It reports **78** high or critical advisories on `master` today (`pnpm audit --prod --json`, 2026-11-20). One is critical and runs in production: Next 15.5.27, GHSA-2464-fhr4-w9xw, "Unauthenticated Remote Code Execution in Image Optimization API when SVG files are used", fixed in 15.5.28. | The check fails only on high or critical advisories **this PR adds** compared with `master`, plus a reviewed accept list. The Next upgrade is a separate PR (see "Out of scope"). |
+| `pnpm audit --prod --audit-level high` must pass | It reports **78** high or critical advisories on `master` today (`pnpm audit --prod --json`, 2026-11-20). One is critical and runs in production: Next 15.5.27, GHSA-2464-fhr4-w9xw, "Unauthenticated Remote Code Execution in Image Optimization API when SVG files are used", fixed in 15.5.28. 15.5.29 also fixes three moderate ones published on 2026-11-19, so both apps went to **15.5.29** in #1229 (merged and deployed 2026-11-20). | The check fails only on high or critical advisories **this PR adds** compared with `master`, plus a reviewed accept list. The Next upgrade went in its own PR, #1229 (see "Out of scope"). |
 | The area map is read from the base commit | A new service added by the PR is unknown to the base map, so the PR would escape every area. | Areas are the **union** of the base map and the head map: the PR can add areas, never remove them. The gate scripts themselves come from `master` (`git archive`). |
 | Label `needs-store-build` | Adding a label needs a write token. | The fingerprint job prints a warning and a job summary instead. |
 | — | Migration number collisions happened five times (CLAUDE.md "Pre-flight para elegir número de migración"). | The gate fails a new migration whose number is on `master` or in an older open PR. |
@@ -2298,6 +2298,28 @@ Expected: passes with a warning "Needs a store build". Record the link.
 
 # PR 2d — Migration rehearsal in CI
 
+> **As built:** `scripts/lib/git-read.mjs` was already on master (PR 2a), so the runner imports it
+> directly. `scripts/sql/live-definitions.sql` names every object with its schema (`public.x`, and
+> `public.f(args)` for functions): run on prod, the first version printed `CREATE TABLE app_opens`
+> without `public.` because `regclass` drops the schema that is on the search path.
+>
+> After the code review of the branch:
+> - A file under `supabase/migrations/` not named `<number>_<name>.sql` is an error in the planner
+>   and in the PR gate (both skipped `00698-hyphen.sql`, `00700_fix.SQL`, `fix_rides.sql`).
+> - The planner reads renames: a pure rename (same blob) runs nothing, so renumbering a collision
+>   works. A changed migration with a runner runs GREEN.
+> - The runner streams each run, gives it 10 minutes, and refuses a `--head` that is not checked
+>   out. It now has CLI tests with fake `run.sh` files. In CI it comes from master (`git archive`),
+>   like the gate. The job pins `ubuntu-24.04`, because six old runners hard-code
+>   `/usr/lib/postgresql/16/bin`.
+> - The template keeps `_t_fail` in its own schema `rehearsal`, and a failed read of it stops the
+>   run instead of printing PASS.
+> - `live-definitions.sql` prints generated and identity columns, view options (`security_invoker`),
+>   materialized views, constraints, indexes and triggers. Aggregates are listed without failing the
+>   query.
+> - Production and CI sort text as `en_US.UTF-8`; the local `--no-locale` clusters do not
+>   (`supabase/tests/README.md`).
+
 Files:
 - Create `supabase/tests/_template/{run.sh,scaffold.sql,tests.sql,example-migration.sql}` and `supabase/tests/README.md`.
 - Create `scripts/ci/lib/rehearsal-plan.mjs`, `scripts/ci/rehearsal-plan.test.mjs`, `scripts/ci/rehearse-changed-migrations.mjs`.
@@ -2866,6 +2888,40 @@ Expected: fails with `run.sh none exited 0 without a FAIL line`. Record the link
 
 # PR 2e — Secrets and new dependency advisories
 
+> **As built:** what the reviews of 2a and 2d taught was applied from the start.
+> - The workflow takes `scripts/ci`, `scripts/lib`, `.gitleaks.toml` and `security/` from master
+>   (`git archive`), so a PR cannot widen the allowlist or accept its own advisory. Such a change
+>   lands in its own PR first.
+> - The self-test takes the config path as its second argument.
+> - The audit CLI also compares two saved reports (`--base-report`/`--head-report`), which gives it
+>   offline tests: exit codes, the accepted list, bad input.
+> - `pnpm audit` gets a 3-minute limit per call (four calls fit in the 20-minute job), and the
+>   temporary worktree is removed even when the audit fails.
+> - The job pins `ubuntu-24.04`.
+>
+> After the code review of the branch:
+> - A PR cannot use its own suppressions. The workflow removes its `.gitleaksignore`, fails on an
+>   added inline allow comment of gitleaks (the marker is assembled in the shell, so no file of the
+>   repo carries it), and the audit fails on a change to `auditConfig` in package.json or
+>   pnpm-workspace.yaml. `pnpm audit` gets `--registry` and `--audit-level` on the command line, so
+>   a `.npmrc` change is not refused.
+> - Merge commits are scanned against their first parent in a second pass: the first pass
+>   (`--no-merges`) never reads the lines a merge brings of its own.
+> - The allowlist holds the three exact public values, anchored on the secret (`regexTarget =
+>   "secret"`), and the self-test also prints what the default rules alone do with them.
+> - An accepted advisory names its `module` and ends at most a year from today, on a real date.
+>
+> After the second review:
+> - The head is audited in a fresh worktree of the commit the auditConfig check read, and the PR's
+>   own tests run last, so nothing of the PR runs before the audit. `pnpm audit` runs a
+>   `.pnpmfile.cjs` (or a `pnpmfile`/`global-pnpmfile` named in `.npmrc`), measured with pnpm
+>   9.15.4: `npm_config_ignore_pnpmfile=true` in its environment turns all three off.
+> - In pnpm-workspace.yaml any change is refused when either version mentions auditConfig.
+> - `scripts/ci/gitleaks-scan.sh` holds the inline-comment check and both passes; the self-test runs
+>   it on a token added only by a merge and on a token behind the inline comment. The merge pass
+>   reads the first-parent line only, so other PRs' lines brought by "Update branch" are not read.
+> - The PR's own `.gitleaks.toml` and accepted list are validated without being used.
+
 Files:
 - Create `.gitleaks.toml`, `scripts/ci/gitleaks-selftest.sh`.
 - Create `scripts/ci/lib/audit-diff.mjs`, `scripts/ci/audit-diff.test.mjs`, `scripts/ci/audit-new-advisories.mjs`.
@@ -3281,8 +3337,13 @@ Write `$TEMP/protection.json`:
 is one human account; the PR itself is still required.
 
 A required status check is matched by name. A PR could add its own workflow on `pull_request` with
-a job also called "PR gate" (found in the review of PR 2a; how branch protection weighs two runs
-with the same name was not verified). Before applying the payload, check whether the repository can
+a job also called "PR gate" (found in the review of PR 2a). Measured on the probe PR #1228
+(2026-11-20): with two "PR gate" check runs on the same head commit, a failure and a later success,
+`gh pr checks` showed only the later one as the check's state. So a spoof job that finishes after
+the real gate would hide its failure. The same applies to every required workflow that runs on
+`pull_request` (Migration rehearsal, Build, Native fingerprint, Security): the PR can edit the
+workflow file itself, even when its scripts come from master. The ruleset below should require all
+of them from `master`, not only the PR gate. Before applying the payload, check whether the repository can
 use a ruleset with "Require workflows to pass before merging" pinned to `.github/workflows/pr-gate.yml`
 on `master` (`gh api repos/AgenciaSeniors/TriciGo/rulesets` and the repository settings). If it
 can, require the gate that way and keep the other checks in branch protection; if it cannot, say so
@@ -3315,10 +3376,12 @@ Commit it in its own small docs PR (docs-only: no cross-review needed).
 
 ## Out of scope (follow-ups)
 
-- **Upgrade Next to 15.5.28 in `apps/web` and `apps/admin`** (GHSA-2464-fhr4-w9xw, critical, and
-  GHSA-p3m5-59mp-jv5r). The web image optimizer downloads images from our public Storage
-  (`next.config.ts` `remotePatterns`), so the RCE "when SVG files are used" needs checking against
-  what the public buckets accept. Its own PR, with a deploy.
+- **Done: Next 15.5.29 in `apps/web` and `apps/admin`** (#1229, merged and deployed 2026-11-20).
+  15.5.28 fixes GHSA-2464-fhr4-w9xw (critical) and GHSA-p3m5-59mp-jv5r. 15.5.29 also fixes
+  GHSA-7qx7-33qx-rqx2 (the image optimizer can be made to process an SVG with
+  `dangerouslyAllowSVG: false`), GHSA-f3mh-rxg3-f5g2 and GHSA-pc58-hwjq-p385, all published on
+  2026-11-19. The check of what the public buckets accept is in the PR description. Production
+  already ran sharp 0.35.5 (#1149), which is the workaround GHSA-2464 gives.
 - Running the 89 older rehearsals in CI: they run when a PR touches their folder (GREEN only).
 - Part 3 sets `crossReview.required` to `true` in `docs/review/areas.json`.
 
