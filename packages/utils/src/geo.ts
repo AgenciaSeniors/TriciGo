@@ -3,6 +3,7 @@
 // Haversine distance, road estimates, and Havana location presets
 // ============================================================
 
+import { localizeMapboxAddress } from './mapboxAddress';
 import type { ServiceTypeSlug } from '@tricigo/types';
 // PR G — categorised debug logger; see packages/utils/src/mapLogger.ts.
 import { mapLogger, formatBbox } from './mapLogger';
@@ -698,9 +699,29 @@ const NOMINATIM_HEADERS: Record<string, string> = {
 /** Cuba bounding box for Nominatim search (SW lng, SW lat, NE lng, NE lat) */
 const CUBA_VIEWBOX = '-85.0,19.5,-74.0,23.5';
 
-/** Returns true if the given lat/lng is within Cuba's geographic bounding box */
-function isInCubaBox(lat: number, lng: number): boolean {
-  return lat >= 19.5 && lat <= 23.5 && lng >= -85.0 && lng <= -74.0;
+/**
+ * Cuba as the search stack sees it: the bbox of search-places-google's
+ * post-fetch check, of search_pois_smart (00696) and of the dispatch
+ * geofence (00526). 0.2° wider than CUBA_VIEWBOX so cayos and coastal
+ * venues stay inside.
+ */
+export const CUBA_SEARCH_BBOX = { minLat: 19.3, maxLat: 23.7, minLng: -85.2, maxLng: -73.8 } as const;
+
+/**
+ * The origin a search should be biased to: the rider's position when it is
+ * inside Cuba, otherwise null. A position outside Cuba (a relative booking
+ * from Miami, a phone whose GPS is abroad) means the same as no position:
+ * a nationwide search. Every provider call goes through this (QA R5-07).
+ */
+export function searchOriginInCuba(
+  p: { latitude: number; longitude: number } | null | undefined,
+): { latitude: number; longitude: number } | null {
+  if (!p) return null;
+  const { latitude, longitude } = p;
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  const b = CUBA_SEARCH_BBOX;
+  if (latitude < b.minLat || latitude > b.maxLat || longitude < b.minLng || longitude > b.maxLng) return null;
+  return { latitude, longitude };
 }
 
 /* ─── Shared Mapbox Token Helper ─── */
@@ -1802,6 +1823,7 @@ export async function lookupIntersectionPoint(
   crossStreet2?: string,
   proximity?: { latitude: number; longitude: number },
 ): Promise<{ address: string; latitude: number; longitude: number } | null> {
+  const origin = searchOriginInCuba(proximity);
   try {
     const supabaseUrl =
       (typeof process !== 'undefined' && (
@@ -1829,8 +1851,8 @@ export async function lookupIntersectionPoint(
         p_main: mainStreet,
         p_cross1: crossStreet1,
         p_cross2: crossStreet2 || null,
-        p_lat: proximity?.latitude ?? null, // Bug 1a: no Havana fallback (null → neutral)
-        p_lng: proximity?.longitude ?? null,
+        p_lat: origin?.latitude ?? null, // Bug 1a: no Havana fallback (null → neutral)
+        p_lng: origin?.longitude ?? null,
         p_radius_m: 5000,
       }),
       signal: controller.signal,
@@ -2015,6 +2037,7 @@ export async function suggestCrossStreetsSupabase(
   mainStreet: string,
   proximity?: { latitude: number; longitude: number },
 ): Promise<string[]> {
+  const origin = searchOriginInCuba(proximity);
   try {
     const supabaseUrl =
       (typeof process !== 'undefined' && (
@@ -2040,8 +2063,8 @@ export async function suggestCrossStreetsSupabase(
       },
       body: JSON.stringify({
         p_main: mainStreet,
-        p_lat: proximity?.latitude ?? null, // Bug 1a: no Havana fallback (null → neutral)
-        p_lng: proximity?.longitude ?? null,
+        p_lat: origin?.latitude ?? null, // Bug 1a: no Havana fallback (null → neutral)
+        p_lng: origin?.longitude ?? null,
         p_radius_m: 3000,
       }),
       signal: controller.signal,
@@ -2885,8 +2908,9 @@ export async function searchAddressMapbox(
   proximity: { latitude: number; longitude: number } | null = null,
   limit = 5,
 ): Promise<AddressSearchResult[]> {
+  const origin = searchOriginInCuba(proximity);
   // Cache lookup
-  const key = geocodeCacheKey(query, proximity, limit);
+  const key = geocodeCacheKey(query, origin, limit);
   const cached = geocodeCache.get(key);
   if (cached && Date.now() - cached.ts < GEOCODE_CACHE_TTL) return cached.results;
 
@@ -2898,18 +2922,15 @@ export async function searchAddressMapbox(
       )) || '';
     if (!token) return [];
 
-    const inCuba = proximity ? isInCubaBox(proximity.latitude, proximity.longitude) : true;
     const params = new URLSearchParams({
       q: query,
+      country: 'cu',
       language: 'es',
       limit: String(limit),
       access_token: token,
     });
-    if (inCuba) {
-      params.set('country', 'cu');
-    }
-    if (proximity) {
-      params.set('proximity', `${proximity.longitude},${proximity.latitude}`);
+    if (origin) {
+      params.set('proximity', `${origin.longitude},${origin.latitude}`);
     }
 
     const url = `https://api.mapbox.com/search/geocode/v6/forward?${params}`;
@@ -2926,7 +2947,7 @@ export async function searchAddressMapbox(
     const results = features.map((f: Record<string, unknown>) => {
       const props = f.properties as Record<string, unknown> | undefined;
       const geom = f.geometry as { coordinates: [number, number] } | undefined;
-      const address = (props?.full_address as string) || (props?.name as string) || '';
+      const address = localizeMapboxAddress((props?.full_address as string) || (props?.name as string) || '') || (props?.name as string) || '';
       const [lng, lat] = geom?.coordinates ?? [0, 0];
       return {
         address,
@@ -3308,6 +3329,7 @@ export async function searchAddressSearchBox(
   signal?: AbortSignal,
   limit = 10,
 ): Promise<SearchBoxResult[]> {
+  const origin = searchOriginInCuba(proximity);
   try {
     const token =
       (typeof process !== 'undefined' && (
@@ -3324,8 +3346,8 @@ export async function searchAddressSearchBox(
       access_token: token,
       types: 'poi,address,street,place,neighborhood',
     });
-    if (proximity) {
-      params.set('proximity', `${proximity.longitude},${proximity.latitude}`);
+    if (origin) {
+      params.set('proximity', `${origin.longitude},${origin.latitude}`);
     }
 
     const url = `https://api.mapbox.com/search/searchbox/v1/forward?${params}`;
@@ -3344,7 +3366,7 @@ export async function searchAddressSearchBox(
       const props = f.properties as Record<string, unknown> | undefined;
       const geom = f.geometry as { coordinates: [number, number] } | undefined;
       const name = (props?.name as string) || '';
-      const fullAddr = (props?.full_address as string) || (props?.place_formatted as string) || '';
+      const fullAddr = localizeMapboxAddress((props?.full_address as string) || (props?.place_formatted as string) || '');
       const poiCategory = (props?.poi_category as string[])
         ?? ((props?.poi_category_ids as string[]) || []);
       const category = Array.isArray(poiCategory) && poiCategory.length > 0
@@ -3446,6 +3468,7 @@ export async function searchAddressGoogle(
   limit = 10,
   sessionToken?: string,
 ): Promise<SearchBoxResult[]> {
+  const origin = searchOriginInCuba(proximity);
   if (!supabase || !query || query.trim().length < 2) return [];
   // signal-aware short-circuit: if caller already aborted, don't fire
   if (signal?.aborted) return [];
@@ -3454,7 +3477,7 @@ export async function searchAddressGoogle(
     const { data, error } = await supabase.functions.invoke('search-places-google', {
       body: {
         query: query.trim(),
-        proximity: proximity ?? undefined,
+        proximity: origin ?? undefined,
         limit,
         session_token: sessionToken,
       },
@@ -3866,8 +3889,9 @@ export async function searchPoisSupabase(
   limit = 10,
   externalSignal?: AbortSignal,
 ): Promise<SearchBoxResult[]> {
+  const origin = searchOriginInCuba(proximity);
   // Cache lookup
-  const cacheKey = poisSearchCacheKey(query, proximity, limit);
+  const cacheKey = poisSearchCacheKey(query, origin, limit);
   const cached = poisSearchCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < POIS_SEARCH_CACHE_TTL) {
     return cached.results;
@@ -3886,11 +3910,11 @@ export async function searchPoisSupabase(
       )) || '';
     if (!supabaseUrl || !supabaseKey) return [];
 
-    // Bug 1a: never default to Havana center — a null proximity stays null so
+    // Bug 1a: never default to Havana center — a null origin stays null so
     // the RPC ranks nationally instead of sending an out-of-province rider to
-    // Havana results. Verified: search_pois_smart→[], search_streets→text-ranked.
-    const lat = proximity?.latitude ?? null;
-    const lng = proximity?.longitude ?? null;
+    // Havana results. Both RPCs receive null coordinates for a national search.
+    const lat = origin?.latitude ?? null;
+    const lng = origin?.longitude ?? null;
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 5000);
@@ -4006,6 +4030,7 @@ export async function searchStreetsSupabase(
   proximity: { latitude: number; longitude: number } | null = null,
   limit = 10,
 ): Promise<SearchBoxResult[]> {
+  const origin = searchOriginInCuba(proximity);
   try {
     const supabaseUrl =
       (typeof process !== 'undefined' && (
@@ -4023,11 +4048,11 @@ export async function searchStreetsSupabase(
     // with exact matching only, so it stays cheap and precise.
     if (!supabaseUrl || !supabaseKey || query.trim().length < 1) return [];
 
-    // Bug 1a: never default to Havana center — a null proximity stays null so
+    // Bug 1a: never default to Havana center — a null origin stays null so
     // the RPC ranks nationally instead of sending an out-of-province rider to
-    // Havana results. Verified: search_pois_smart→[], search_streets→text-ranked.
-    const lat = proximity?.latitude ?? null;
-    const lng = proximity?.longitude ?? null;
+    // Havana results. Both RPCs receive null coordinates for a national search.
+    const lat = origin?.latitude ?? null;
+    const lng = origin?.longitude ?? null;
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5000);

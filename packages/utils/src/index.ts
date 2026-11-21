@@ -242,3 +242,5 @@ export type { AssistOwnership } from './supportOwnership';
 export { shortAddress, riderAssistMessage, activeDriverAssistMessage } from './assistWhatsApp';
 export type { AssistWhatsAppMessage } from './assistWhatsApp';
 export * from './motoDeportiva';
+
+export { localizeMapboxAddress } from './mapboxAddress';
