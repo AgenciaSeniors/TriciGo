@@ -77,10 +77,13 @@ val "C1 a cash ride with the whole trail is completed by its driver" \
 val "C2 it is marked driver_trail, charged once, at the agreed price" \
   "$(case_ "$(RIDE accepted cash) $TRIP" $DIEGO "$(QUIET accepted) RESET ROLE;
    SELECT finished_via || '|' || final_fare_cup || '|' || (SELECT count(*) FROM public.complete_calls WHERE ride_id = '$R') FROM public.rides WHERE id = '$R';")" "driver_trail|3000|1"
-val "C3 the walk sends no push for the steps it skips, and one for completed" \
+val "C3 the walk sends no push for the steps it skips, and the usual completed pushes (passenger, driver)" \
   "$(case_ "$(RIDE accepted cash) $TRIP DELETE FROM net.calls;" $DIEGO "$(QUIET accepted) RESET ROLE;
-   SELECT count(*) FILTER (WHERE body->'data'->>'status' <> 'completed') || '|' || count(*) FILTER (WHERE body->'data'->>'status' = 'completed')
-   FROM net.calls WHERE url LIKE '%send-push%';")" "0|1"
+   SELECT count(*) FILTER (WHERE body->'data'->>'status' <> 'completed')
+     || '|' || count(*) FILTER (WHERE body->'data'->>'status' = 'completed' AND body->>'user_id' = '$RIDER')
+     || '|' || count(*) FILTER (WHERE body->'data'->>'status' = 'completed' AND body->>'user_id' = '$DIEGO')
+     || '|' || count(*)
+   FROM net.calls WHERE url LIKE '%send-push%';")" "0|1|1|2"
 val "C4 and no SMS for the arrival it skips" \
   "$(case_ "$(RIDE accepted cash) $TRIP DELETE FROM net.calls;" $DIEGO "$(QUIET accepted) RESET ROLE;
    SELECT count(*) FROM net.calls WHERE url LIKE '%send-sms%' AND body::text LIKE '%llego al punto de recogida%';")" "0"
