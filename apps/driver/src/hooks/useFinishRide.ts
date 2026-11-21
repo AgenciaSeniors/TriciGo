@@ -7,11 +7,14 @@ import { useDriverRideStore } from '@/stores/ride.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { withServerCompletion } from '@/utils/completedTrip';
 import { unbindBgLocationFromRide } from './useDriverRide';
-import { finishRideFailure, type FinishRidePhase } from './finishRidePhase';
+import { FINISH_TIMEOUT_MS, finishRideFailure, withFinishTimeout, type FinishRidePhase } from './finishRidePhase';
 
 export type { FinishRidePhase } from './finishRidePhase';
 
 const POLL_MS = 5000;
+// With the sheet closed the driver is not looking: ask less often. Each call locks the ride
+// and writes a log row (seen on the emulator: 309 calls in 45 min at 5 s).
+const POLL_HIDDEN_MS = 30_000;
 const CASH_AFTER_MS = 60_000;
 
 export function useFinishRide() {
@@ -23,6 +26,12 @@ export function useFinishRide() {
   const cashAtRef = useRef<number | null>(null);
   const serverCashAtRef = useRef(0);
   const inFlightRef = useRef(false);
+  // Only the driver's own request: a background poll in flight must not swallow a tap on the
+  // banner (seen on the emulator, where a poll took 16 s and the first tap did nothing).
+  const tapInFlightRef = useRef(false);
+  // A tap that arrives while a background poll is in flight runs right after it.
+  // Tied to the ride it was tapped on: it never runs against another ride.
+  const queuedRef = useRef<{ rideId: string; cashFallback: boolean } | null>(null);
   const mountedRef = useRef(true);
   const closedRideRef = useRef<string | null>(null);
 
@@ -58,16 +67,38 @@ export function useFinishRide() {
   const finishWith = useCallback(async (cashFallback: boolean, fromPoll = false) => {
     const local = useDriverRideStore.getState().activeTrip;
     const state = useDriverRideStore.getState();
-    if (!local || inFlightRef.current || state.isAdvancing || state.isDriverCanceling
-        || ['completed', 'canceled', 'disputed'].includes(local.status)) return;
+    if (!local || state.isAdvancing || state.isDriverCanceling
+        || ['completed', 'canceled', 'disputed'].includes(local.status)) {
+      // A queued tap that finds the ride already closed must not leave the buttons busy.
+      if (!fromPoll && !inFlightRef.current) {
+        tapInFlightRef.current = false;
+        if (mountedRef.current) setBusy(false);
+      }
+      return;
+    }
+    if (inFlightRef.current) {
+      if (!fromPoll) {
+        queuedRef.current = { rideId: local.id, cashFallback };
+        tapInFlightRef.current = true;
+        setBusy(true);
+      }
+      return;
+    }
     inFlightRef.current = true;
-    setBusy(true);
+    // Only the driver's own taps show as busy: a background poll must not disable the buttons.
+    if (!fromPoll) {
+      tapInFlightRef.current = true;
+      setBusy(true);
+    }
     const isCurrent = () => mountedRef.current && useDriverRideStore.getState().activeTrip?.id === local.id;
     try {
       let expectedStatus = local.status;
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
-          const result = await driverService.finishRide(local.id, expectedStatus, { cashFallback });
+          const result = await withFinishTimeout(
+            driverService.finishRide(local.id, expectedStatus, { cashFallback }),
+            FINISH_TIMEOUT_MS,
+          );
           if (!isCurrent()) return;
           if (result.status === 'awaiting_rider') {
             const asked = Date.parse(result.requested_at);
@@ -95,8 +126,11 @@ export function useFinishRide() {
           setPhase('idle');
           setVisible(false);
           closedRideRef.current = local.id;
+          // The trip screen unmounts as soon as the trip shows completed, so this refresh
+          // checks the store's trip, not mountedRef: it brings the distance and duration
+          // the server recorded (seen on the emulator: "0.0 km" without it).
           void rideService.getRideWithDriver(local.id).then((row) => {
-            if (!isCurrent() || !row?.completed_at) return;
+            if (useDriverRideStore.getState().activeTrip?.id !== local.id || !row?.completed_at) return;
             const current = useDriverRideStore.getState().activeTrip;
             if (current?.status !== 'completed') return;
             useDriverRideStore.getState().updateActiveTrip(withServerCompletion(current, {
@@ -139,27 +173,39 @@ export function useFinishRide() {
       }
     } finally {
       inFlightRef.current = false;
-      if (mountedRef.current) setBusy(false);
+      if (!fromPoll) tapInFlightRef.current = false;
+      if (mountedRef.current && !fromPoll) setBusy(false);
+      const queued = queuedRef.current;
+      queuedRef.current = null;
+      if (queued && mountedRef.current
+          && useDriverRideStore.getState().activeTrip?.id === queued.rideId) {
+        void finishWithRef.current(queued.cashFallback, false);
+      } else if (queued) {
+        tapInFlightRef.current = false;
+        if (mountedRef.current) setBusy(false);
+      }
     }
   }, []);
+  const finishWithRef = useRef(finishWith);
+  finishWithRef.current = finishWith;
 
   useEffect(() => {
     if (phase !== 'awaiting_rider') return;
     const updateCash = () => setCashAvailable(cashAtRef.current !== null && Date.now() >= cashAtRef.current);
     updateCash();
     const clock = setInterval(updateCash, 1000);
-    const poll = setInterval(() => { void finishWith(false, true); }, POLL_MS);
+    const poll = setInterval(() => { void finishWith(false, true); }, visible ? POLL_MS : POLL_HIDDEN_MS);
     return () => { clearInterval(clock); clearInterval(poll); };
-  }, [phase, finishWith]);
+  }, [phase, finishWith, visible]);
 
   return {
     phase, visible, busy, cashAvailable,
     open: () => {
-      if (inFlightRef.current) return;
+      if (tapInFlightRef.current) return;
       setPhase((current) => current === 'awaiting_rider' ? current : 'confirm');
       setVisible(true);
     },
-    close: () => { if (!inFlightRef.current) setVisible(false); },
+    close: () => { if (!tapInFlightRef.current) setVisible(false); },
     confirm: () => { void finishWith(false); },
     collectCash: () => { if (cashAvailable) void finishWith(true); },
   };

@@ -5,7 +5,7 @@ vi.mock('@tricigo/utils', async () => {
   return { isNetworkError };
 });
 
-import { finishRideFailure } from '../finishRidePhase';
+import { finishRideFailure, withFinishTimeout } from '../finishRidePhase';
 
 // These decisions keep transient failures from hiding the current sheet or charging offline.
 describe('finishRideFailure', () => {
@@ -44,9 +44,33 @@ describe('finishRideFailure', () => {
       expect(finishRideFailure({ code })).toEqual({ action: 'close', key: 'trip.finish_ride_closed' });
     }
   });
+  it('treats a request that never answered as offline', () => {
+    expect(finishRideFailure({ code: 'FINISH_TIMEOUT' })).toEqual({ action: 'notice', key: 'trip.finish_offline' });
+  });
   it('shows the support-enabled error screen for unexpected failures', () => {
     for (const error of [null, undefined, new Error('Unexpected response'), { code: 'UNKNOWN' }]) {
       expect(finishRideFailure(error)).toEqual({ action: 'phase', phase: 'error' });
     }
+  });
+});
+
+// Seen on the emulator on 2026-11-21: a poll reached the server, its answer never came back, and
+// React Native's fetch has no timeout, so every later poll and the cash tap were ignored.
+describe('withFinishTimeout', () => {
+  it('gives up on a request that never answers', async () => {
+    vi.useFakeTimers();
+    try {
+      const pending = withFinishTimeout(new Promise<never>(() => undefined), 25_000);
+      const settled = expect(pending).rejects.toMatchObject({ code: 'FINISH_TIMEOUT' });
+      await vi.advanceTimersByTimeAsync(25_000);
+      await settled;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('returns the answer, or the error, of a request that answers in time', async () => {
+    await expect(withFinishTimeout(Promise.resolve('ok'), 25_000)).resolves.toBe('ok');
+    const refusal = { code: 'FINISH_NO_TRAIL_PROOF' };
+    await expect(withFinishTimeout(Promise.reject(refusal), 25_000)).rejects.toBe(refusal);
   });
 });

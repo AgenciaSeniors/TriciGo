@@ -9,6 +9,26 @@ export type FinishRideFailure =
   | { action: 'wait'; retryAfterS: number }
   | { action: 'phase'; phase: 'no_proof' | 'rider_rejected' | 'needs_support' | 'error' };
 
+/** How long a finish request may wait for its answer. Charging takes a few seconds on a slow line. */
+export const FINISH_TIMEOUT_MS = 25_000;
+
+/**
+ * React Native's fetch has no timeout: an answer lost on the way back leaves the request pending
+ * forever, and with it every later poll and tap (seen on the emulator on 2026-11-21). Give up after
+ * `ms` with code FINISH_TIMEOUT. If the server did charge, the trip poll shows the completion.
+ */
+export function withFinishTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(Object.assign(new Error(`finish request timed out after ${ms} ms`), { code: 'FINISH_TIMEOUT' }));
+    }, ms);
+    promise.then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      (error: unknown) => { clearTimeout(timer); reject(error); },
+    );
+  });
+}
+
 const ACTIVE_STATUSES: RideStatus[] = ['accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination'];
 
 /** Classify a refusal without changing UI state or hiding transport errors. */
@@ -17,7 +37,7 @@ export function finishRideFailure(error: unknown, alreadyRetried = false): Finis
   const details = record.details !== null && typeof record.details === 'object'
     ? record.details as Record<string, unknown> : {};
   if (record.code === 'FINISH_RETRY') return { action: 'notice', key: 'trip.finish_retry' };
-  if (isNetworkError(error)) return { action: 'notice', key: 'trip.finish_offline' };
+  if (record.code === 'FINISH_TIMEOUT' || isNetworkError(error)) return { action: 'notice', key: 'trip.finish_offline' };
   switch (record.code) {
     case 'FINISH_NO_TRAIL_PROOF': return { action: 'phase', phase: 'no_proof' };
     case 'FINISH_RIDER_REJECTED': return { action: 'phase', phase: 'rider_rejected' };
