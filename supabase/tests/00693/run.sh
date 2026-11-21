@@ -122,13 +122,13 @@ val "M7 a success is logged too" \
    SELECT outcome || '|' || (metadata->>'finished_via') || '|' || (metadata->>'final_fare_cup') FROM public.rpc_attempt_log
    WHERE rpc_name = 'driver_finish_ride' AND target_id = '$R';")" "completed|driver_trail|3000"
 val "K1 a failed charge undoes the flip, the walk and the flags, and answers charge_failed (logged)" \
-  "$(case_ "$(RIDE accepted tricicoin "finish_requested_at = now() - interval '2 minutes'") $TRIP ALTER TABLE public.rides ADD CONSTRAINT t_charge_fails CHECK (status <> 'completed'); DELETE FROM net.calls;" $DIEGO "SELECT (x->>'error') || '|' || (x->>'sqlstate') FROM ($(FIN accepted true) AS x) s; RESET ROLE;
+  "$(case_ "$(RIDE accepted tricicoin "finish_requested_at = now() - interval '2 minutes'") $TRIP ALTER TABLE public.rides ADD CONSTRAINT t_charge_fails CHECK (status <> 'completed'); DELETE FROM net.calls;" $DIEGO "SELECT (x->>'error') || '|' || (x->>'sqlstate') || '|' || (x ? 'message') FROM ($(FIN accepted true) AS x) s; RESET ROLE;
    SELECT status || '|' || payment_method || '|' || COALESCE(finished_via, '-') || '|' || (driver_arrived_at IS NULL)
      || '|' || COALESCE(current_setting('app.ride_finish_walk', true), '') || COALESCE(current_setting('app.ride_payment_to_cash', true), '')
      || '|' || (SELECT count(*) FROM public.complete_calls WHERE ride_id = '$R') || '|' || (SELECT count(*) FROM net.calls)
-     || '|' || (SELECT string_agg(outcome || ':' || (metadata->>'sqlstate'), ',') FROM public.rpc_attempt_log
-                WHERE rpc_name = 'driver_finish_ride' AND target_id = '$R')
-   FROM public.rides WHERE id = '$R';")" "charge_failed|23514;accepted|tricicoin|-|true||0|0|charge_failed:23514"
+     || '|' || (SELECT string_agg(outcome || ':' || (metadata->>'sqlstate') || ':' || (metadata->>'message' LIKE '%t_charge_fails%'), ',')
+                FROM public.rpc_attempt_log WHERE rpc_name = 'driver_finish_ride' AND target_id = '$R')
+   FROM public.rides WHERE id = '$R';")" "charge_failed|23514|false;accepted|tricicoin|-|true||0|0|charge_failed:23514:true"
 
 echo "== from in_progress the destination point must come after the start =="
 val "D1 a destination point the server got before pickup_at does not count" \
@@ -236,7 +236,7 @@ val "G1 anon cannot run the RPCs, clients cannot run the helpers" \
   "SELECT has_function_privilege('anon', 'public.driver_finish_ride(uuid, text, boolean)', 'EXECUTE')
        OR has_function_privilege('anon', 'public.rider_respond_ride_finish(uuid, boolean)', 'EXECUTE')
        OR bool_or(has_function_privilege(r, f::regprocedure, 'EXECUTE'))
-   FROM unnest(ARRAY['public._ride_trail_finish_proof(uuid)', 'public._driver_finish_log(uuid, uuid, jsonb)',
+   FROM unnest(ARRAY['public._ride_trail_finish_proof(uuid)', 'public._driver_finish_log(uuid, uuid, jsonb, jsonb)',
                      'public.notify_rider_finish_request()', 'public.tg_rides_finish_state_reset()']) f,
         unnest(ARRAY['anon', 'authenticated']::name[]) r;" "f"
 val "G2 authenticated can run both RPCs" \

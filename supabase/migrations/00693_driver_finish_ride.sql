@@ -119,19 +119,22 @@ END
 $f$;
 REVOKE ALL ON FUNCTION public._ride_trail_finish_proof(uuid) FROM PUBLIC, anon, authenticated;
 
--- 4. Every answer of driver_finish_ride goes to rpc_attempt_log.
-CREATE OR REPLACE FUNCTION public._driver_finish_log(p_ride_id uuid, p_caller uuid, p_result jsonb)
+-- 4. Every answer of driver_finish_ride goes to rpc_attempt_log. p_detail goes to the log only,
+--    never to the app (the error text of a failed charge).
+CREATE OR REPLACE FUNCTION public._driver_finish_log(p_ride_id uuid, p_caller uuid, p_result jsonb,
+                                                     p_detail jsonb DEFAULT NULL)
 RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = public, pg_catalog
 AS $f$
 BEGIN
   PERFORM public.log_rpc_attempt('driver_finish_ride', p_caller, p_ride_id,
-                                 COALESCE(p_result->>'error', p_result->>'status'), p_result);
+                                 COALESCE(p_result->>'error', p_result->>'status'),
+                                 p_result || COALESCE(p_detail, '{}'::jsonb));
   RETURN p_result;
 END
 $f$;
-REVOKE ALL ON FUNCTION public._driver_finish_log(uuid, uuid, jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._driver_finish_log(uuid, uuid, jsonb, jsonb) FROM PUBLIC, anon, authenticated;
 
 -- 5. The driver's RPC.
 CREATE OR REPLACE FUNCTION public.driver_finish_ride(p_ride_id uuid, p_expected_status text,
@@ -284,7 +287,8 @@ BEGIN
                                          v_ride.estimated_distance_m, v_ride.estimated_duration_s);
   EXCEPTION WHEN OTHERS THEN
     RETURN public._driver_finish_log(p_ride_id, v_uid,
-      jsonb_build_object('error', 'charge_failed', 'sqlstate', SQLSTATE));
+      jsonb_build_object('error', 'charge_failed', 'sqlstate', SQLSTATE),
+      jsonb_build_object('message', left(SQLERRM, 500)));
   END;
 
   SELECT status::text, final_fare_cup, payment_method::text, COALESCE(cash_amount_cup, 0)
@@ -470,7 +474,7 @@ DECLARE
   c_rpcs    CONSTANT regprocedure[] := ARRAY['public.driver_finish_ride(uuid, text, boolean)',
                                              'public.rider_respond_ride_finish(uuid, boolean)']::regprocedure[];
   c_helpers CONSTANT regprocedure[] := ARRAY['public._ride_trail_finish_proof(uuid)',
-                                             'public._driver_finish_log(uuid, uuid, jsonb)',
+                                             'public._driver_finish_log(uuid, uuid, jsonb, jsonb)',
                                              'public.notify_rider_finish_request()',
                                              'public.tg_rides_finish_state_reset()']::regprocedure[];
   v_fn      regprocedure;
