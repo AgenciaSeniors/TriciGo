@@ -25,6 +25,17 @@ export function sourceSkipMask(SourceSkips, defaultSkips) {
 // Files that would let a checkout change how it is measured. The check refuses to run with them.
 export const FINGERPRINT_CONFIG_FILES = ['fingerprint.config.js', 'fingerprint.config.cjs', '.fingerprintignore'];
 
+// Each checkout is measured with its own @expo/fingerprint and @expo/config: the fingerprint hashes
+// the modules loaded while reading the config, so measuring one checkout with another's tools
+// changes what it sees. A pnpm patch of those two packages could change the measurement itself,
+// so it is refused.
+const MEASURING_TOOLS = ['@expo/fingerprint', '@expo/config'];
+
+export function patchedMeasuringTools(patchedDependencies) {
+  return Object.keys(patchedDependencies ?? {}).filter((key) =>
+    MEASURING_TOOLS.some((name) => key === name || key.startsWith(`${name}@`)));
+}
+
 // Contents sources that every fingerprint of these apps must have, with a hash. @expo/fingerprint
 // swallows its own errors (a failed autolinking resolution becomes an empty list), so without this
 // a failure on both sides would compare equal.
@@ -78,15 +89,19 @@ export function lifecycleScriptsContents(pkg) {
   return JSON.stringify(Object.fromEntries(scripts.sort(([a], [b]) => (a < b ? -1 : 1))));
 }
 
-// A path a store build compiles or packages: native folders, sources and build files.
-const NATIVE_PATH = /(^|\/)(android|ios)\/|\.(java|kt|kts|gradle|m|mm|h|hpp|c|cc|cpp|swift|podspec|plist|pbxproj|xcprivacy)$|(^|\/)CMakeLists\.txt$|(^|\/)AndroidManifest\.xml$/;
+// A path that cannot reach the native build: JavaScript, TypeScript, source maps and docs. A
+// codegen spec (Native*.js, *NativeComponent.js) generates native code, so it is not one of them.
+const JS_OR_DOCS = /\.(js|cjs|mjs|jsx|ts|cts|mts|tsx|map|md|markdown|txt)$/;
+const CODEGEN_SPEC = /(^|\/)(Native[^/]*|[^/]*NativeComponent\.[^/]+)$/;
 
-// True when a pnpm patch touches a native path.
+// A pnpm patch counts as native unless every path it touches is JavaScript, TypeScript or docs.
+// react-native keeps its native code in ReactAndroid/, React/ and ReactCommon/, with build files
+// of many kinds, so listing native paths would miss some; listing the safe ones does not.
 export function isNativePatch(text) {
-  for (const match of String(text).matchAll(/^diff --git a\/(\S+) b\/(\S+)/gm)) {
-    if (NATIVE_PATH.test(match[1]) || NATIVE_PATH.test(match[2])) return true;
-  }
-  return false;
+  const paths = [];
+  for (const match of String(text).matchAll(/^diff --git a\/(\S+) b\/(\S+)/gm)) paths.push(match[1], match[2]);
+  if (paths.length === 0) return true;
+  return paths.some((path) => !JS_OR_DOCS.test(path) || CODEGEN_SPEC.test(path));
 }
 
 // @expo/fingerprint only looks for patches in the app folder; this repo keeps them in the root
@@ -118,8 +133,13 @@ export function compareVersions(a, b) {
 // The reason a PR gives for a fingerprint change that is not native (a build helper that moved,
 // for instance), on its own line of the description: `Not native because: <reason>`. Reviewers
 // judge it, like `No tests because:`. At least 10 characters.
+// A line inside an HTML comment or a fenced code block does not count: nobody sees it.
 export function notNativeReason(body) {
-  const match = /^Not native because:[ \t]*(.+?)[ \t]*$/m.exec(String(body ?? '').replace(/\r/g, ''));
+  const visible = String(body ?? '')
+    .replace(/\r/g, '')
+    .replace(/<!--[\s\S]*?(-->|$)/g, '')
+    .replace(/^(```|~~~)[\s\S]*?(^\1[ \t]*$|(?![\s\S]))/gm, '');
+  const match = /^Not native because:[ \t]*(.+?)[ \t]*$/m.exec(visible);
   return match && match[1].length >= 10 ? match[1] : null;
 }
 

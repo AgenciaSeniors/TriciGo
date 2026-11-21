@@ -2025,17 +2025,26 @@ ready; ask Eduardo for the merge OK.
 >   failed (4 of its last 8 commits). It is ignored and replaced by `easBuildNative`: the `build`
 >   profiles without those.
 > - The root `patches/` (pnpm `patchedDependencies`) was not seen: `@expo/fingerprint` looks for
->   patches in the app folder only. `rootNativePatches` hashes the patches that touch a native path.
+>   patches in the app folder only. `rootNativePatches` hashes them. After the second review a
+>   patch counts as native unless every path it touches is JavaScript, TypeScript or docs (not a
+>   codegen spec): react-native keeps its native code in `ReactAndroid/`, `React/` and
+>   `ReactCommon/`, with build files a list of native paths would miss.
 > - Skipping all `package.json` scripts also skipped the ones a store build runs;
->   `appLifecycleScripts` hashes `preinstall`, `install`, `postinstall`, `prepare` and `eas-build-*`.
+>   `appLifecycleScripts` hashes `preinstall`, `install`, `postinstall`, `prepare` and `eas-build-*`,
+>   and `rootLifecycleScripts` the same hooks of the root `package.json` (EAS installs at the root).
 >   The `extra` section of the config is skipped too: every update carries it in its manifest.
 > - `@expo/fingerprint` swallows its own errors, so the generator fails unless `expoConfig` and the
 >   four autolinking sources are present with a hash, and refuses an app with
->   `fingerprint.config.js` or `.fingerprintignore`. Both sides are measured with the merge base's
->   `@expo/fingerprint`, and the result goes to a file, not stdout.
+>   `fingerprint.config.js` or `.fingerprintignore`, and the result goes to a file, not stdout.
+> - Measuring both sides with the merge base's `@expo/fingerprint`, as the first review proposed,
+>   made both apps differ with nothing changed (CI run 44938969782): the hash covers the modules
+>   loaded while reading the config (semver, cross-spawn…), and those came from the other
+>   checkout. Each side uses its own tools again, and a pnpm patch of `@expo/fingerprint` or
+>   `@expo/config` is refused.
 > - A helper of the config plugins that moved (ajv, xmlbuilder, a lockfile-only override) changes
 >   the hash with nothing native. A line `Not native because: <reason>` in the PR description turns
->   that failure into a warning; the job reruns when the description is edited.
+>   that failure into a warning; the job reruns when the description is edited. The line does not
+>   count inside an HTML comment or a fenced code block.
 
 Files:
 - Create `scripts/ci/lib/fingerprint-rules.mjs` and `scripts/ci/fingerprint-rules.test.mjs`.

@@ -11,8 +11,18 @@ import {
   missingRequiredSources,
   nativePatchesContents,
   notNativeReason,
+  patchedMeasuringTools,
   sourceSkipMask,
 } from './lib/fingerprint-rules.mjs';
+
+test('patchedMeasuringTools names a pnpm patch of the measuring tools', () => {
+  assert.deepEqual(patchedMeasuringTools({ '@expo/dom-webview@55.0.3': 'p', '@expo/fingerprint@0.16.6': 'q', '@expo/config': 'r' }), [
+    '@expo/fingerprint@0.16.6',
+    '@expo/config',
+  ]);
+  assert.deepEqual(patchedMeasuringTools({ '@expo/config-plugins@10.0.0': 'p' }), []);
+  assert.deepEqual(patchedMeasuringTools(undefined), []);
+});
 
 const fp = (version, hash, sources = []) => ({ app: 'client', version, hash, sources });
 
@@ -106,6 +116,13 @@ test('notNativeReason reads the line of the PR description', () => {
   assert.equal(notNativeReason(undefined), null);
 });
 
+test('notNativeReason ignores a line nobody sees', () => {
+  assert.equal(notNativeReason('<!--\nNot native because: hidden inside a comment\n-->\n'), null);
+  assert.equal(notNativeReason('```\nNot native because: inside a code block here\n```\n'), null);
+  assert.equal(notNativeReason('<!-- open comment\nNot native because: never closed comment\n'), null);
+  assert.equal(notNativeReason('```\ncode\n```\nNot native because: after the block, visible\n'), 'after the block, visible');
+});
+
 test('easBuildNativeContents keeps what can change the binary', () => {
   const eas = {
     cli: { version: '>= 12' },
@@ -135,12 +152,26 @@ test('lifecycleScriptsContents keeps only the scripts a store build runs', () =>
   assert.equal(lifecycleScriptsContents({}), '{}');
 });
 
-test('isNativePatch looks at the patched paths', () => {
-  assert.equal(isNativePatch('diff --git a/ios/DomWebView.swift b/ios/DomWebView.swift\n'), true);
-  assert.equal(isNativePatch('diff --git a/android/build.gradle b/android/build.gradle\n'), true);
-  assert.equal(isNativePatch('diff --git a/src/cpp/Foo.cpp b/src/cpp/Foo.cpp\n'), true);
-  assert.equal(isNativePatch('diff --git a/build/index.js b/build/index.js\n'), false);
+test('isNativePatch: native unless every path is JavaScript, TypeScript or docs', () => {
+  const d = (path) => `diff --git a/${path} b/${path}\n`;
+  for (const path of [
+    'ios/DomWebView.swift',
+    'android/build.gradle',
+    'ReactAndroid/proguard-rules.pro',
+    'ReactAndroid/gradle.properties',
+    'ReactAndroid/src/main/res/values/strings.xml',
+    'scripts/cocoapods/utils.rb',
+    'ReactCommon/cmake-utils/folly-flags.cmake',
+    'Libraries/Vibration/NativeVibration.js',
+    'src/specs/ViewNativeComponent.ts',
+    'package.json',
+  ]) {
+    assert.equal(isNativePatch(d(path)), true, path);
+  }
+  assert.equal(isNativePatch(d('build/index.js')), false);
+  assert.equal(isNativePatch(d('lib/index.d.ts') + d('README.md') + d('build/index.js.map')), false);
   assert.equal(isNativePatch('diff --git a/lib/index.js b/lib/index.js\n+// see android/README\n'), false);
+  assert.equal(isNativePatch('not a patch'), true);
 });
 
 test('nativePatchesContents lists the native patches only, in order', () => {

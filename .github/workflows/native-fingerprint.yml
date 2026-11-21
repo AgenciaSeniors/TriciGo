@@ -6,8 +6,8 @@ name: Native fingerprint
 # Expo native fingerprint (@expo/fingerprint) of each app in the PR with the one at its merge base
 # on master, each measured with its own dependencies.
 #
-# The scripts come from master and both sides are measured with the merge base's @expo/fingerprint,
-# so a PR cannot loosen the rules it is judged by nor change the measuring tool. The workflow file
+# The scripts come from master, so a PR cannot loosen the rules it is judged by, and a pnpm patch of
+# @expo/fingerprint or @expo/config (the measuring tools) is refused. The workflow file
 # itself still comes from the PR; the branch-protection step requires it from master with a
 # ruleset (plan Task 27).
 #
@@ -66,13 +66,14 @@ jobs:
           cd "$RUNNER_TEMP/base"
           pnpm install --frozen-lockfile --prefer-offline
 
-      # Both sides with the merge base's @expo/fingerprint (the last argument).
+      # Each side with its own @expo/fingerprint: the hash covers the modules loaded while reading
+      # the config, so measuring one checkout with the other's tools changes what it sees.
       - name: Fingerprints
         run: |
           mkdir -p "$RUNNER_TEMP/fp"
           for app in client driver; do
-            node "$RUNNER_TEMP/rules/scripts/ci/native-fingerprint.mjs" . "$app" "$RUNNER_TEMP/fp/head-$app.json" "$RUNNER_TEMP/base"
-            node "$RUNNER_TEMP/rules/scripts/ci/native-fingerprint.mjs" "$RUNNER_TEMP/base" "$app" "$RUNNER_TEMP/fp/base-$app.json" "$RUNNER_TEMP/base"
+            node "$RUNNER_TEMP/rules/scripts/ci/native-fingerprint.mjs" . "$app" "$RUNNER_TEMP/fp/head-$app.json"
+            node "$RUNNER_TEMP/rules/scripts/ci/native-fingerprint.mjs" "$RUNNER_TEMP/base" "$app" "$RUNNER_TEMP/fp/base-$app.json"
           done
 
       # The description goes in as data through env, never pasted into the script.
