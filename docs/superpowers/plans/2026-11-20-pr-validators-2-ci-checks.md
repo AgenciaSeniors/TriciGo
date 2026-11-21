@@ -2910,6 +2910,17 @@ Expected: fails with `run.sh none exited 0 without a FAIL line`. Record the link
 > - The allowlist holds the three exact public values, anchored on the secret (`regexTarget =
 >   "secret"`), and the self-test also prints what the default rules alone do with them.
 > - An accepted advisory names its `module` and ends at most a year from today, on a real date.
+>
+> After the second review:
+> - The head is audited in a fresh worktree of the commit the auditConfig check read, and the PR's
+>   own tests run last, so nothing of the PR runs before the audit. `pnpm audit` runs a
+>   `.pnpmfile.cjs` (or a `pnpmfile`/`global-pnpmfile` named in `.npmrc`), measured with pnpm
+>   9.15.4: `npm_config_ignore_pnpmfile=true` in its environment turns all three off.
+> - In pnpm-workspace.yaml any change is refused when either version mentions auditConfig.
+> - `scripts/ci/gitleaks-scan.sh` holds the inline-comment check and both passes; the self-test runs
+>   it on a token added only by a merge and on a token behind the inline comment. The merge pass
+>   reads the first-parent line only, so other PRs' lines brought by "Update branch" are not read.
+> - The PR's own `.gitleaks.toml` and accepted list are validated without being used.
 
 Files:
 - Create `.gitleaks.toml`, `scripts/ci/gitleaks-selftest.sh`.

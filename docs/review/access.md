@@ -39,5 +39,7 @@
   is one exact value that is public by design, and every accepted advisory names its module, has a
   reason a reviewer agrees with and an end date at most a year away. CI reads both from master, so
   they land in their own PR first. The PR's own suppressions do not count: CI removes its
-  `.gitleaksignore`, fails on an added inline allow comment of gitleaks, and fails on a change to
-  `auditConfig` (package.json or pnpm-workspace.yaml).
+  `.gitleaksignore`, fails on an added inline allow comment of gitleaks, fails on a change to
+  `auditConfig` (package.json or pnpm-workspace.yaml), and runs `pnpm audit` with any
+  `.pnpmfile.cjs` turned off. A step that runs the PR's own code goes after the audit, never
+  before.
