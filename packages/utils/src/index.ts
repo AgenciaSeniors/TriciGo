@@ -196,6 +196,8 @@ export {
   supportHelpWhatsAppText,
 } from './searchWait';
 export { equalSplitSharePct, splitAmountTrc, requesterShareTrc } from './fareSplit';
+export { isSilentPush } from './silentPush';
+export type { PushContentLike } from './silentPush';
 export type {
   SearchWaitStage,
   SearchWaitInput,

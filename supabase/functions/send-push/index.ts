@@ -171,6 +171,56 @@ async function filterByPreferences(
   }
 }
 
+/**
+ * The silent keepalive nudge (00694, nudge_stale_drivers). A data-only, high-priority message to
+ * the Android tokens only: with no title or body FCM shows nothing and wakes the driver app's
+ * background notification task, also after the phone stopped the app (not after a force stop).
+ * The app answers with driver_keepalive. No inbox row: there is nothing for the driver to read.
+ * iOS gets nothing: a silent push there is not delivered reliably to a closed app.
+ */
+async function sendDriverKeepalive(
+  supabase: ReturnType<typeof createClient>,
+  userIds: string[],
+): Promise<{ sent: number; failed: number; total_tokens: number }> {
+  const { data: devices, error } = await supabase
+    .from('user_devices')
+    .select('push_token, platform')
+    .in('user_id', userIds)
+    .not('push_token', 'is', null);
+  if (error) throw error;
+
+  const tokens = ((devices ?? []) as { push_token: string | null; platform: string | null }[])
+    .filter((d) => d.push_token && d.platform === 'android')
+    .map((d) => d.push_token as string);
+
+  let sent = 0;
+  let failed = 0;
+  await Promise.all(tokens.map(async (token) => {
+    try {
+      const response = await fetch('https://exp.host/--/api/v2/push/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ to: token, priority: 'high', data: { type: 'driver_keepalive' } }),
+      });
+      if (!response.ok) {
+        failed++;
+        return;
+      }
+      const result = await response.json();
+      const ticket = Array.isArray(result.data) ? result.data[0] : result.data;
+      if (ticket?.status === 'ok') sent++;
+      else failed++;
+    } catch {
+      failed++;
+    }
+  }));
+
+  console.info(
+    `[send-push] summary: keepalive sent=${sent} failed=${failed} total_tokens=${tokens.length} targets=${userIds.length}`,
+  );
+  return { sent, failed, total_tokens: tokens.length };
+}
+
 Deno.serve(async (req) => {
   const corsHeaders = getCorsHeaders(req);
 
@@ -254,6 +304,29 @@ Deno.serve(async (req) => {
       : user_id
         ? [user_id]
         : [];
+
+    // 00694: the silent nudge nudge_stale_drivers sends when a driver's heartbeat stops, which
+    // wakes the driver app even after the phone stopped it. Server only, and it has no title or
+    // body on purpose, so it is handled before the checks below.
+    if (category === 'driver_keepalive') {
+      if (!isInternalCall) {
+        return new Response(
+          JSON.stringify({ error: 'Forbidden: driver_keepalive is sent by the server only' }),
+          { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+        );
+      }
+      if (targetIds.length === 0) {
+        return new Response(
+          JSON.stringify({ error: 'user_id (or user_ids) is required' }),
+          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+        );
+      }
+      const result = await sendDriverKeepalive(supabase, targetIds);
+      return new Response(
+        JSON.stringify(result),
+        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+      );
+    }
 
     if (targetIds.length === 0 || !title || !body) {
       return new Response(

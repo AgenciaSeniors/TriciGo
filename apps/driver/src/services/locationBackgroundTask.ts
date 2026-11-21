@@ -97,6 +97,22 @@ async function readBgTaskContextRaw(): Promise<string | null> {
   return SecureStore.getItemAsync(CTX_KEY);
 }
 
+/**
+ * The driver on shift on this device, from the persisted ctx: null when there is no shift, or
+ * when the ctx cannot be read or parsed. Used by the keepalive answer (00694), which runs in the
+ * background push task, possibly in a JS runtime the phone just restarted.
+ */
+export async function readBgTaskDriverId(): Promise<string | null> {
+  try {
+    const raw = await readBgTaskContextRaw();
+    if (!raw) return null;
+    const ctx = JSON.parse(raw) as Partial<BgTaskContext>;
+    return typeof ctx.driverId === 'string' && ctx.driverId ? ctx.driverId : null;
+  } catch {
+    return null;
+  }
+}
+
 export type BgTaskMode = 'online' | 'ride';
 
 interface BgTaskContext {
