@@ -2,11 +2,13 @@
 // Compares the fingerprints written by native-fingerprint.mjs:
 //   node scripts/ci/compare-fingerprints.mjs <dir> <app>...
 // reads <dir>/base-<app>.json and <dir>/head-<app>.json for each app. Exit 1 when an app changed
-// native code without bumping expo.version, 2 when a file is missing or unreadable.
-// .github/workflows/native-fingerprint.yml takes this file from master.
+// native code without bumping expo.version, 2 when a file is missing or unreadable. PR_BODY (the
+// PR description) may carry a line "Not native because: <reason>", which turns that failure into a
+// warning for reviewers to judge. .github/workflows/native-fingerprint.yml takes this file from
+// master.
 import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { changedSources, judgeFingerprint } from './lib/fingerprint-rules.mjs';
+import { changedSources, judgeFingerprint, notNativeReason } from './lib/fingerprint-rules.mjs';
 
 const [dir, ...apps] = process.argv.slice(2);
 if (!dir || apps.length === 0) {
@@ -27,12 +29,13 @@ function read(file) {
   }
 }
 
+const notNative = notNativeReason(process.env.PR_BODY);
 let failed = false;
 const summary = ['## Native change vs version', ''];
 for (const app of apps) {
   const base = read(join(dir, `base-${app}.json`));
   const head = read(join(dir, `head-${app}.json`));
-  const verdict = judgeFingerprint(base, head);
+  const verdict = judgeFingerprint(base, head, { notNative });
   console.log(`::${verdict.level}::${verdict.message}`);
   summary.push(`- ${verdict.message}`);
   if (base.hash !== head.hash) {

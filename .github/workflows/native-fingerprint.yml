@@ -6,13 +6,19 @@ name: Native fingerprint
 # Expo native fingerprint (@expo/fingerprint) of each app in the PR with the one at its merge base
 # on master, each measured with its own dependencies.
 #
-# The scripts come from master, so a PR cannot loosen the rules it is judged by. The workflow file
+# The scripts come from master and both sides are measured with the merge base's @expo/fingerprint,
+# so a PR cannot loosen the rules it is judged by nor change the measuring tool. The workflow file
 # itself still comes from the PR; the branch-protection step requires it from master with a
 # ruleset (plan Task 27).
+#
+# A fingerprint change that is not native (a build helper that moved, for instance) passes with a
+# warning when the PR description has a line "Not native because: <reason>"; reviewers judge it.
+# The check runs again when the description is edited.
 
 on:
   pull_request:
     branches: [master]
+    types: [opened, synchronize, reopened, edited]
 
 concurrency:
   group: native-fingerprint-${{ github.ref }}
@@ -60,15 +66,19 @@ jobs:
           cd "$RUNNER_TEMP/base"
           pnpm install --frozen-lockfile --prefer-offline
 
+      # Both sides with the merge base's @expo/fingerprint (the last argument).
       - name: Fingerprints
         run: |
           mkdir -p "$RUNNER_TEMP/fp"
           for app in client driver; do
-            node "$RUNNER_TEMP/rules/scripts/ci/native-fingerprint.mjs" . "$app" > "$RUNNER_TEMP/fp/head-$app.json"
-            node "$RUNNER_TEMP/rules/scripts/ci/native-fingerprint.mjs" "$RUNNER_TEMP/base" "$app" > "$RUNNER_TEMP/fp/base-$app.json"
+            node "$RUNNER_TEMP/rules/scripts/ci/native-fingerprint.mjs" . "$app" "$RUNNER_TEMP/fp/head-$app.json" "$RUNNER_TEMP/base"
+            node "$RUNNER_TEMP/rules/scripts/ci/native-fingerprint.mjs" "$RUNNER_TEMP/base" "$app" "$RUNNER_TEMP/fp/base-$app.json" "$RUNNER_TEMP/base"
           done
 
+      # The description goes in as data through env, never pasted into the script.
       - name: Compare with master
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
         run: node "$RUNNER_TEMP/rules/scripts/ci/compare-fingerprints.mjs" "$RUNNER_TEMP/fp" client driver
 
       # The PR's own copy of the rules is never used above. Its tests run here, last, so a broken

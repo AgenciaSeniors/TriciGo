@@ -1,7 +1,18 @@
 // node --test scripts/ci/fingerprint-rules.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { changedSources, compareVersions, judgeFingerprint, sourceSkipMask } from './lib/fingerprint-rules.mjs';
+import {
+  changedSources,
+  compareVersions,
+  easBuildNativeContents,
+  isNativePatch,
+  judgeFingerprint,
+  lifecycleScriptsContents,
+  missingRequiredSources,
+  nativePatchesContents,
+  notNativeReason,
+  sourceSkipMask,
+} from './lib/fingerprint-rules.mjs';
 
 const fp = (version, hash, sources = []) => ({ app: 'client', version, hash, sources });
 
@@ -72,8 +83,83 @@ test('changedSources names what was added, removed or changed', () => {
 });
 
 test('sourceSkipMask adds the skipped sources to the defaults', () => {
-  const SourceSkips = { None: 0, ExpoConfigVersions: 1, PackageJsonScriptsAll: 1024, GitIgnore: 2048, ExpoConfigAll: 256 };
-  assert.equal(sourceSkipMask(SourceSkips, 512), 512 | 1 | 1024 | 2048);
+  const SourceSkips = { None: 0, ExpoConfigVersions: 1, PackageJsonScriptsAll: 1024, GitIgnore: 2048, ExpoConfigExtraSection: 4096, ExpoConfigAll: 256 };
+  assert.equal(sourceSkipMask(SourceSkips, 512), 512 | 1 | 1024 | 2048 | 4096);
+});
+
+test('a native change without a bump passes with a warning when the PR says why it is not native', () => {
+  const r = judgeFingerprint(fp('1.8.0', 'h1'), fp('1.8.0', 'h2'), { notNative: 'only ajv moved, used by config plugins at build' });
+  assert.equal(r.ok, true);
+  assert.equal(r.level, 'warning');
+  assert.match(r.message, /Not native because: only ajv moved/);
+});
+
+test('the reason does not excuse a version that goes down', () => {
+  assert.equal(judgeFingerprint(fp('1.8.0', 'h1'), fp('1.7.0', 'h2'), { notNative: 'a long enough reason' }).ok, false);
+});
+
+test('notNativeReason reads the line of the PR description', () => {
+  assert.equal(notNativeReason('## Tests\r\nNot native because: only ajv moved\r\n'), 'only ajv moved');
+  assert.equal(notNativeReason('Not native because: short'), null);
+  assert.equal(notNativeReason('Not native because:'), null);
+  assert.equal(notNativeReason('<!-- Not native because: <reason> -->'), null);
+  assert.equal(notNativeReason(undefined), null);
+});
+
+test('easBuildNativeContents keeps what can change the binary', () => {
+  const eas = {
+    cli: { version: '>= 12' },
+    submit: { production: { ios: { appleId: 'x' } } },
+    build: {
+      base: { node: '20', resourceClass: 'large', env: { EXPO_PUBLIC_URL: 'a', SENTRY_ORG: 'o' }, android: { resourceClass: 'm', buildType: 'apk' } },
+      production: { extends: 'base', channel: 'production' },
+    },
+  };
+  const out = JSON.parse(easBuildNativeContents(eas));
+  assert.deepEqual(out, {
+    base: { android: { buildType: 'apk' }, env: { SENTRY_ORG: 'o' }, node: '20' },
+    production: { channel: 'production', extends: 'base' },
+  });
+  const changed = structuredClone(eas);
+  changed.submit.production.ios.appleId = 'y';
+  changed.build.base.env.EXPO_PUBLIC_URL = 'b';
+  changed.build.base.resourceClass = 'medium';
+  assert.equal(easBuildNativeContents(changed), easBuildNativeContents(eas));
+  changed.build.production.channel = 'beta';
+  assert.notEqual(easBuildNativeContents(changed), easBuildNativeContents(eas));
+});
+
+test('lifecycleScriptsContents keeps only the scripts a store build runs', () => {
+  const pkg = { scripts: { lint: 'eslint .', postinstall: 'patch', 'eas-build-pre-install': 'x', dev: 'expo start' } };
+  assert.equal(lifecycleScriptsContents(pkg), '{"eas-build-pre-install":"x","postinstall":"patch"}');
+  assert.equal(lifecycleScriptsContents({}), '{}');
+});
+
+test('isNativePatch looks at the patched paths', () => {
+  assert.equal(isNativePatch('diff --git a/ios/DomWebView.swift b/ios/DomWebView.swift\n'), true);
+  assert.equal(isNativePatch('diff --git a/android/build.gradle b/android/build.gradle\n'), true);
+  assert.equal(isNativePatch('diff --git a/src/cpp/Foo.cpp b/src/cpp/Foo.cpp\n'), true);
+  assert.equal(isNativePatch('diff --git a/build/index.js b/build/index.js\n'), false);
+  assert.equal(isNativePatch('diff --git a/lib/index.js b/lib/index.js\n+// see android/README\n'), false);
+});
+
+test('nativePatchesContents lists the native patches only, in order', () => {
+  const files = {
+    'patches/a.patch': 'diff --git a/ios/A.swift b/ios/A.swift\n+x\n',
+    'patches/b.patch': 'diff --git a/build/b.js b/build/b.js\n+y\n',
+  };
+  const out = JSON.parse(nativePatchesContents({ 'z@1': 'patches/a.patch', 'b@1': 'patches/b.patch' }, (p) => files[p]));
+  assert.deepEqual(out, [{ dependency: 'z@1', patch: files['patches/a.patch'] }]);
+  assert.equal(nativePatchesContents(undefined, () => ''), '[]');
+});
+
+test('missingRequiredSources names what @expo/fingerprint failed to read', () => {
+  const all = ['expoConfig', 'expoAutolinkingConfig:android', 'expoAutolinkingConfig:ios', 'rncoreAutolinkingConfig:android', 'rncoreAutolinkingConfig:ios']
+    .map((id) => ({ type: 'contents', id, hash: 'h' }));
+  assert.deepEqual(missingRequiredSources(all), []);
+  assert.deepEqual(missingRequiredSources(all.slice(1)), ['expoConfig']);
+  const nullHash = all.map((s) => (s.id === 'expoAutolinkingConfig:ios' ? { ...s, hash: null } : s));
+  assert.deepEqual(missingRequiredSources(nullHash), ['expoAutolinkingConfig:ios']);
 });
 
 test('sourceSkipMask refuses an installed version that lacks a skip', () => {

@@ -2018,7 +2018,24 @@ ready; ask Eduardo for the merge OK.
 >   driver; both apps use `appVersion` now, so that part was replaced.
 > - Measured locally (Windows, 2026-11-21): about 2 minutes per fingerprint; the same tree twice
 >   gives the same hash for each app; bumping only `expo.version` keeps the hash; adding an Android
->   permission changes `contents:expoConfig` and fails.
+>   permission changes `contents:expoConfig` and fails. On GitHub the whole job took 47 s.
+>
+> After the code review of the branch (checked against the installed `@expo/fingerprint` 0.16.6):
+> - `eas.json` was hashed whole, so a `submit`, `resourceClass` or `EXPO_PUBLIC_*` edit would have
+>   failed (4 of its last 8 commits). It is ignored and replaced by `easBuildNative`: the `build`
+>   profiles without those.
+> - The root `patches/` (pnpm `patchedDependencies`) was not seen: `@expo/fingerprint` looks for
+>   patches in the app folder only. `rootNativePatches` hashes the patches that touch a native path.
+> - Skipping all `package.json` scripts also skipped the ones a store build runs;
+>   `appLifecycleScripts` hashes `preinstall`, `install`, `postinstall`, `prepare` and `eas-build-*`.
+>   The `extra` section of the config is skipped too: every update carries it in its manifest.
+> - `@expo/fingerprint` swallows its own errors, so the generator fails unless `expoConfig` and the
+>   four autolinking sources are present with a hash, and refuses an app with
+>   `fingerprint.config.js` or `.fingerprintignore`. Both sides are measured with the merge base's
+>   `@expo/fingerprint`, and the result goes to a file, not stdout.
+> - A helper of the config plugins that moved (ajv, xmlbuilder, a lockfile-only override) changes
+>   the hash with nothing native. A line `Not native because: <reason>` in the PR description turns
+>   that failure into a warning; the job reruns when the description is edited.
 
 Files:
 - Create `scripts/ci/lib/fingerprint-rules.mjs` and `scripts/ci/fingerprint-rules.test.mjs`.
