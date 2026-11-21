@@ -5843,5 +5843,3 @@ export default function HomeScreen() {
   if (Platform.OS === 'web') return <WebHomeScreen />;
   return <NativeHomeScreen />;
 }
-
-import { nope } from './does-not-exist';
