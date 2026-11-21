@@ -16,6 +16,7 @@ import { formatTRC, formatCUP, triggerSelection, triggerHaptic, suggestPickupPoi
 import * as Location from 'expo-location';
 import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import { pickerInitialAddress } from '@/lib/pickerAddress';
+import { bookingCtaState, isDeliveryDraftComplete } from '@/lib/bookingCta';
 import * as Notifications from 'expo-notifications';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, blogService, type BlogPost, announcementService, type HomeAnnouncement, exchangeRateService, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
@@ -3768,13 +3769,15 @@ function SelectingView({ openPicker }: {
   }, [draft.pickup?.location?.latitude, draft.pickup?.location?.longitude, draft.dropoff?.location?.latitude, draft.dropoff?.location?.longitude, requestEstimate]);
 
   const isDelivery = draft.serviceType === 'mensajeria';
-  const deliveryValid = !isDelivery || (
-    draft.delivery.packageDescription.trim() &&
-    draft.delivery.recipientName.trim() &&
-    draft.delivery.recipientPhone.trim() &&
-    !!draft.delivery.deliveryVehicleType
-  );
-  const canEstimate = draft.pickup && draft.dropoff && deliveryValid;
+  // QA R5-05 / R5-11: what the request button says and whether it works.
+  const ctaState = bookingCtaState({
+    hasPickup: !!draft.pickup,
+    hasDropoff: !!draft.dropoff,
+    hasEstimate: !!selectedEstimate,
+    estimating: isFareEstimating,
+    isDelivery,
+    deliveryComplete: isDeliveryDraftComplete(draft.delivery),
+  });
 
   return (
     <View style={{ flex: 1 }}>
@@ -3879,7 +3882,7 @@ function SelectingView({ openPicker }: {
           {/* Close button — 44px touch target. Sticky-serviceType fix:
               closing SelectingView discards the whole draft (start fresh) so a
               half-configured mensajería order can't leak into the next trip. */}
-          <Pressable onPress={() => { resetDraft(); setFlowStep('idle'); }} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', elevation: 4, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, marginTop: 2 }}>
+          <Pressable onPress={() => { resetDraft(); setFlowStep('idle'); }} accessibilityRole="button" accessibilityLabel={t('close', { ns: 'common' })} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', elevation: 4, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, marginTop: 2 }}>
             <Ionicons name="close" size={22} color={colors.neutral[700]} />
           </Pressable>
 
@@ -3962,7 +3965,7 @@ function SelectingView({ openPicker }: {
 
           {/* Swap button — 40px + hitSlop for 56px touch area */}
           {draft.pickup && draft.dropoff && (
-            <Pressable onPress={() => { triggerHaptic('light'); swapPickupDropoff(); }} hitSlop={8} style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', elevation: 3, shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, marginTop: 14 }}>
+            <Pressable onPress={() => { triggerHaptic('light'); swapPickupDropoff(); }} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('ride.swap_locations_a11y', { defaultValue: 'Intercambiar recogida y destino' })} style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', elevation: 3, shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, marginTop: 14 }}>
               <Ionicons name="swap-vertical" size={18} color={colors.neutral[500]} />
             </Pressable>
           )}
@@ -4003,7 +4006,7 @@ function SelectingView({ openPicker }: {
         >
           {/* Header: back arrow + field label */}
           <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
-            <Pressable onPress={() => setSearchingField(null)} style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}>
+            <Pressable onPress={() => setSearchingField(null)} accessibilityRole="button" accessibilityLabel={t('back', { ns: 'common' })} style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}>
               <Ionicons name="arrow-back" size={24} color={tokens.ink.primary} />
             </Pressable>
             <Text variant="h4" style={{ flex: 1, marginLeft: 8 }}>
@@ -4461,6 +4464,12 @@ function SelectingView({ openPicker }: {
                 </Text>
               </View>
             )}
+            {/* QA R5-08: an invalid code used to leave no message here. */}
+            {promoResult && !promoResult.valid && (
+              <Text variant="caption" color="error" style={{ marginBottom: 8 }} accessibilityLiveRegion="polite">
+                {promoResult.error ?? t('ride.promo_invalid', { defaultValue: 'Código inválido' })}
+              </Text>
+            )}
 
             {/* Compartir viaje (solo triciclo) — descuento por asiento libre */}
             {draft.serviceType === 'triciclo_basico' && selectedEstimate && selectedEstimate.estimated_fare_cup > 0 && (
@@ -4508,7 +4517,36 @@ function SelectingView({ openPicker }: {
             )}
 
           </ScrollView>
-          <Button title={selectedEstimate ? `${t('ride.request', { defaultValue: 'Solicitar' })} ${t(`service_type.${draft.serviceType}` as const, { defaultValue: SERVICE_META[draft.serviceType]?.label ?? draft.serviceType })} · ${formatFare(netCup, netTrc)}` : isFareEstimating ? t('home.calculating', { defaultValue: 'Calculando tarifa...' }) : t('ride.select_locations', { defaultValue: 'Selecciona recogida y destino' })} size="lg" fullWidth onPress={debouncedConfirmRide} loading={isFareEstimating || validatingPromo} disabled={!selectedEstimate} style={{ marginTop: 8 }} />
+          {/* QA R5-05: the reason there is no price (e.g. a point outside Cuba).
+              QA R5-11: a delivery needs its form before it can be requested. */}
+          {ctaState.kind === 'no_price' && error ? (
+            <Text variant="caption" color="error" style={{ marginTop: 8, textAlign: 'center' }} accessibilityLiveRegion="polite">
+              {error}
+            </Text>
+          ) : ctaState.kind === 'complete_delivery' ? (
+            <Text variant="caption" color="secondary" style={{ marginTop: 8, textAlign: 'center' }}>
+              {t('delivery.incomplete_hint', { defaultValue: 'Completa los datos del envío: qué envías, quién lo recibe, su teléfono y el vehículo.' })}
+            </Text>
+          ) : null}
+          <Button
+            title={
+              ctaState.kind === 'select_locations'
+                ? t('ride.select_locations', { defaultValue: 'Selecciona recogida y destino' })
+                : ctaState.kind === 'calculating'
+                  ? t('home.calculating', { defaultValue: 'Calculando tarifa...' })
+                  : ctaState.kind === 'no_price'
+                    ? t('ride.no_price', { defaultValue: 'No pudimos calcular la tarifa' })
+                    : selectedEstimate
+                      ? `${isDelivery ? t('ride.request_delivery', { defaultValue: 'Solicitar envío' }) : `${t('ride.request', { defaultValue: 'Solicitar' })} ${t(`service_type.${draft.serviceType}` as const, { defaultValue: SERVICE_META[draft.serviceType]?.label ?? draft.serviceType })}`} · ${formatFare(netCup, netTrc)}`
+                      : t('ride.select_locations', { defaultValue: 'Selecciona recogida y destino' })
+            }
+            size="lg"
+            fullWidth
+            onPress={debouncedConfirmRide}
+            loading={isFareEstimating || validatingPromo}
+            disabled={ctaState.disabled}
+            style={{ marginTop: 8 }}
+          />
         </View>
       )}
     </View>

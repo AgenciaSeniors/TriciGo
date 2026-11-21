@@ -11,6 +11,8 @@
     "fallback_cta": "Mudar para Moto"
   },
   "delivery": {
+    "incomplete_title": "Faltam dados da entrega",
+    "incomplete_hint": "Preencha os dados da entrega: o que você envia, quem recebe, o telefone e o veículo.",
     "accompany": "Vou junto com o pacote",
     "description_placeholder": "Descrição do pacote",
     "details": "Dados da entrega",
@@ -124,6 +126,13 @@
   },
 
   "ride": {
+    "swap_locations_a11y": "Trocar embarque e destino",
+    "clear_search_a11y": "Limpar busca",
+    "no_price": "Não conseguimos calcular a tarifa",
+    "request_delivery": "Solicitar entrega",
+    "out_of_area_title": "Fora da área de serviço",
+    "out_of_area_pickup_msg": "O ponto de embarque está fora de Cuba. A TriciGo só opera dentro do país.",
+    "out_of_area_dropoff_msg": "O destino está fora de Cuba. A TriciGo só opera dentro do país.",
     "where_to": "Para onde você vai?",
     "passengers": "Passageiros",
     "share_ride_toggle": "Compartilhar viagem",

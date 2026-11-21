@@ -310,6 +310,7 @@ export default function SettingsScreen() {
               <Switch
                 value={notificationsEnabled}
                 onValueChange={handleNotificationToggle}
+                accessibilityLabel={t('profile.notifications_toggle')}
                 trackColor={{ false: tokens.line, true: tokens.accent.orange }}
                 thumbColor="#FFFFFF"
                 ios_backgroundColor={tokens.line}
@@ -328,6 +329,7 @@ export default function SettingsScreen() {
                   <Switch
                     value={categoryPrefs[cat.key] !== false}
                     onValueChange={(v) => handleCategoryToggle(cat.key, v)}
+                    accessibilityLabel={t(cat.labelKey)}
                     trackColor={{ false: tokens.line, true: tokens.accent.orange }}
                     thumbColor="#FFFFFF"
                     ios_backgroundColor={tokens.line}
@@ -346,7 +348,7 @@ export default function SettingsScreen() {
             label={t('profile.map_detail')}
             subtitle={t('profile.map_detail_desc')}
             isLast
-            right={<Switch value={mapDetail} onValueChange={setMapDetail} />}
+            right={<Switch value={mapDetail} onValueChange={setMapDetail} accessibilityLabel={t('profile.map_detail')} />}
           />
         </ProfileSection>
 
@@ -362,6 +364,7 @@ export default function SettingsScreen() {
               <Switch
                 value={smsEnabled}
                 disabled={smsLoading}
+                accessibilityLabel={t('profile.notif_sms')}
                 onValueChange={async (enabled) => {
                   if (!userId) return;
                   setSmsEnabled(enabled);
@@ -394,6 +397,7 @@ export default function SettingsScreen() {
                 <Switch
                   value={marketingEnabled}
                   disabled={marketingPending !== null}
+                  accessibilityLabel={t('profile.marketing_settings_title', { defaultValue: 'Novedades por WhatsApp, SMS y correo' })}
                   onValueChange={handleMarketingToggle}
                   trackColor={{ false: tokens.line, true: tokens.accent.orange }}
                   thumbColor="#FFFFFF"

@@ -11,6 +11,8 @@
     "fallback_cta": "Switch to Moto"
   },
   "delivery": {
+    "incomplete_title": "Delivery details missing",
+    "incomplete_hint": "Fill in the delivery details: what you are sending, who receives it, their phone and the vehicle.",
     "accompany": "I'm travelling with the package",
     "description_placeholder": "What's in the package",
     "details": "Delivery details",
@@ -124,6 +126,13 @@
   },
 
   "ride": {
+    "swap_locations_a11y": "Swap pickup and destination",
+    "clear_search_a11y": "Clear search",
+    "no_price": "We couldn't calculate the fare",
+    "request_delivery": "Request delivery",
+    "out_of_area_title": "Outside the service area",
+    "out_of_area_pickup_msg": "The pickup point is outside Cuba. TriciGo only operates inside the country.",
+    "out_of_area_dropoff_msg": "The destination is outside Cuba. TriciGo only operates inside the country.",
     "where_to": "Where to?",
     "passengers": "Passengers",
     "share_ride_toggle": "Share ride",
