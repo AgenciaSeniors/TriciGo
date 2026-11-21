@@ -599,7 +599,15 @@
     "label_driver_earnings": "Motorista",
     "label_total_charged": "Total cobrado",
     "label_trip_fare": "Tarifa da viagem",
-    "type_triciclo_premium": "Triciclo Premium"
+    "type_triciclo_premium": "Triciclo Premium",
+    "label_finished_via": "Como terminou",
+    "finished_via_driver_trail": "Finalizada pelo motorista com o GPS",
+    "finished_via_driver_trail_rider_confirmed": "Finalizada pelo motorista, com confirmação do passageiro",
+    "finished_via_driver_trail_cash_fallback": "Cobrada em dinheiro: o passageiro não respondeu",
+    "label_finish_requested": "Fim pedido pelo motorista",
+    "finish_waiting_rider": "Esperando o passageiro",
+    "finish_rider_confirmed": "O passageiro confirmou",
+    "finish_rider_rejected": "O passageiro disse que não"
   },
   "users": {
     "title": "Usuários",
