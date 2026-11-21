@@ -15,12 +15,14 @@ import {
   checkDescription,
   checkMigrations,
   checkTests,
+  checkWorkflows,
   isEmptySection,
   latestVerdict,
   migrationEdits,
   parseSections,
   reasonFor,
   stripComments,
+  workflowEdits,
 } from './lib/pr-gate.mjs';
 
 describe('git-read', () => {
@@ -263,6 +265,56 @@ describe('migrations', () => {
   });
 });
 
+describe('workflows', () => {
+  const ci = '.github/workflows/ci.yml';
+  const run = (changes, body = filledBody()) => checkWorkflows({ changes, body }).errors;
+  const withLine = (line) => filledBody({ Why: `The lint step was slow.\n\n${line}` });
+
+  test('changing, adding or deleting a workflow without a line fails and names it', () => {
+    for (const status of ['M', 'A', 'D']) {
+      const errors = run([{ status, path: ci }]);
+      assert.equal(errors.length, 1, status);
+      assert.match(errors[0], /\.github\/workflows\/ci\.yml/);
+      assert.match(errors[0], /Workflow edit: \.github\/workflows\/ci\.yml <reason>/);
+    }
+  });
+
+  test('a Workflow edit line with a real reason allows that file only', () => {
+    const body = withLine(`Workflow edit: ${ci} caches pnpm in the lint job`);
+    assert.deepEqual(run([{ status: 'M', path: ci }], body), []);
+    assert.equal(run([{ status: 'M', path: ci }, { status: 'A', path: '.github/workflows/new.yml' }], body).length, 1);
+  });
+
+  test('a short reason, the placeholder or a line inside a comment does not count', () => {
+    for (const line of [`Workflow edit: ${ci} short`, `Workflow edit: ${ci} <reason>`, `<!-- Workflow edit: ${ci} caches pnpm in the lint job -->`]) {
+      assert.equal(run([{ status: 'M', path: ci }], withLine(line)).length, 1, line);
+    }
+  });
+
+  test('a rename is covered by a line for its new or its old path', () => {
+    const change = { status: 'R', oldPath: ci, path: '.github/workflows/checks.yml' };
+    assert.equal(run([change]).length, 1);
+    assert.deepEqual(run([change], withLine('Workflow edit: .github/workflows/checks.yml the file got a clearer name')), []);
+    assert.deepEqual(run([change], withLine(`Workflow edit: ${ci} the file got a clearer name`)), []);
+  });
+
+  test('a rename into or out of the workflows folder counts', () => {
+    assert.equal(run([{ status: 'R', oldPath: ci, path: 'docs/old-ci.yml' }]).length, 1);
+    assert.equal(run([{ status: 'R', oldPath: 'docs/ci.yml', path: ci }]).length, 1);
+  });
+
+  test('other files under .github do not need a line', () => {
+    for (const path of ['.github/pull_request_template.md', '.github/workflows-notes.md', 'docs/workflows/ci.yml']) {
+      assert.deepEqual(run([{ status: 'M', path }]), [], path);
+    }
+  });
+
+  test('workflowEdits maps each path to its reason', () => {
+    const edits = workflowEdits(`Workflow edit: ${ci} caches pnpm in the lint job\nWorkflow edit: .github/workflows/x.yml short`);
+    assert.deepEqual([...edits.keys()], [ci]);
+  });
+});
+
 describe('cross-review', () => {
   const areas = [{ id: 'money', files: ['packages/api/src/services/wallet.service.ts'] }];
   const verdict = { verdict: 'APPROVED', workId: 'w1', sha: SHA };
@@ -348,6 +400,19 @@ describe('CLI', () => {
     const r = gate(filledBody());
     assert.equal(r.status, 1, r.stdout + r.stderr);
     assert.match(r.stdout, /00001_first\.sql is already on master/);
+  });
+
+  test('editing a workflow needs a Workflow edit line', () => {
+    g('checkout', '-q', '-B', 'workflow', 'master');
+    write('.github/workflows/ci.yml', 'name: CI\n');
+    commit('workflow');
+    let r = gate(filledBody());
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stdout, /### Workflows: FAIL/);
+    assert.match(r.stdout, /Workflow edit: \.github\/workflows\/ci\.yml <reason>/);
+    r = gate(filledBody({ Why: 'Workflow edit: .github/workflows/ci.yml adds the CI workflow of the repo' }));
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /### Workflows: ok/);
   });
 
   test('a change in a review area needs the verdict of its last sensitive commit', () => {

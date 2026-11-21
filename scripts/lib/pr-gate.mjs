@@ -83,14 +83,20 @@ export function reasonFor(body, label) {
   return match && realReason(match[1]) ? match[1] : null;
 }
 
-// `Migration edit: <path> <reason>` lines: Map(path -> reason), real reasons only.
-export function migrationEdits(body) {
+// `<label>: <path> <reason>` lines: Map(path -> reason), real reasons only.
+function editLines(body, label) {
   const edits = new Map();
-  for (const m of stripComments(body).matchAll(/^[ \t]*Migration edit:[ \t]+(\S+)[ \t]+(.+?)[ \t]*$/gm)) {
+  for (const m of stripComments(body).matchAll(new RegExp(`^[ \\t]*${label}:[ \\t]+(\\S+)[ \\t]+(.+?)[ \\t]*$`, 'gm'))) {
     if (realReason(m[2])) edits.set(m[1], m[2]);
   }
   return edits;
 }
+
+// `Migration edit: <path> <reason>` lines.
+export const migrationEdits = (body) => editLines(body, 'Migration edit');
+
+// `Workflow edit: <path> <reason>` lines.
+export const workflowEdits = (body) => editLines(body, 'Workflow edit');
 
 // The last valid `Cross-review: <verdict> <work-id> <sha>` line (round 2 comes after round 1).
 export function latestVerdict(body) {
@@ -171,6 +177,28 @@ export function checkMigrations({ changes, baseMigrations, masterMigrations = ba
       );
       if (taken) errors.push(`${path}: number ${number} is taken by the older open PR #${pr.number} (${taken}). The older PR keeps it.`);
     }
+  }
+  return result(errors);
+}
+
+const WORKFLOW = /^\.github\/workflows\//;
+
+// A PR runs its own copy of every workflow that triggers on pull_request, and this repository
+// cannot require workflows from master (that ruleset rule is for Enterprise organizations), so an
+// edited workflow could turn a required check green without checking anything. Each workflow file
+// the PR adds, changes, deletes or renames needs a `Workflow edit: <path> <reason>` line, which
+// puts the change in front of the reviewers. A rename is covered by a line for either path.
+// changes: changedFiles(fork, head) with renames.
+export function checkWorkflows({ changes, body }) {
+  const edits = workflowEdits(body);
+  const errors = [];
+  for (const change of changes) {
+    const paths = [change.path, change.oldPath].filter((path) => path && WORKFLOW.test(path));
+    if (paths.length === 0 || paths.some((path) => edits.has(path))) continue;
+    const named = WORKFLOW.test(change.path) ? change.path : paths[0];
+    errors.push(
+      `${named}: this PR changes a workflow, and a pull_request workflow runs as the PR wrote it, so the change could turn a required check green without checking anything. Add a line "Workflow edit: ${named} <reason>" for the reviewers.`,
+    );
   }
   return result(errors);
 }
