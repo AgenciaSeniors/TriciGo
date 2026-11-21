@@ -1,9 +1,9 @@
 // ============================================================
-// TriciGo — the driver app's answer to the silent keepalive nudge (00693)
+// TriciGo — the driver app's answer to the silent keepalive nudge (00694)
 //
 // When the phone stops the driver app, the server sends a data-only push after 5 minutes without
 // a heartbeat. The woken app answers with driver_keepalive: the heartbeat, plus the position when
-// it could read one. Before 00693 is applied the RPC does not exist (PGRST202): a plain heartbeat
+// it could read one. Before 00694 is applied the RPC does not exist (PGRST202): a plain heartbeat
 // still keeps the driver online.
 // ============================================================
 

@@ -546,7 +546,7 @@ export const driverService = {
   },
 
   /**
-   * The answer to the silent keepalive nudge (00693). The server sends it after 5 minutes without
+   * The answer to the silent keepalive nudge (00694). The server sends it after 5 minutes without
    * a heartbeat, when the phone has probably stopped the app; the woken app answers with the
    * heartbeat and, when it could read one, the position. Falls back to a plain heartbeat while the
    * server does not have driver_keepalive (PGRST202).

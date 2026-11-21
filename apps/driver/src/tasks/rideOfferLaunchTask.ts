@@ -32,7 +32,7 @@
 //   - The task body runs without React state; only module-scoped
 //     imports are available.
 //
-// The same task also answers the silent keepalive nudge (type 'driver_keepalive', 00693): after
+// The same task also answers the silent keepalive nudge (type 'driver_keepalive', 00694): after
 // 5 minutes without a heartbeat the server sends it to wake this app, also after the phone stopped
 // it, and the answer is a heartbeat plus the position when one is readable (keepaliveAnswer.ts).
 // expo-notifications hands every background message to the registered task, so one task serves

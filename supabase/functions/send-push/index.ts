@@ -172,7 +172,7 @@ async function filterByPreferences(
 }
 
 /**
- * The silent keepalive nudge (00693, nudge_stale_drivers). A data-only, high-priority message to
+ * The silent keepalive nudge (00694, nudge_stale_drivers). A data-only, high-priority message to
  * the Android tokens only: with no title or body FCM shows nothing and wakes the driver app's
  * background notification task, also after the phone stopped the app (not after a force stop).
  * The app answers with driver_keepalive. No inbox row: there is nothing for the driver to read.
@@ -305,7 +305,7 @@ Deno.serve(async (req) => {
         ? [user_id]
         : [];
 
-    // 00693: the silent nudge nudge_stale_drivers sends when a driver's heartbeat stops, which
+    // 00694: the silent nudge nudge_stale_drivers sends when a driver's heartbeat stops, which
     // wakes the driver app even after the phone stopped it. Server only, and it has no title or
     // body on purpose, so it is handled before the checks below.
     if (category === 'driver_keepalive') {

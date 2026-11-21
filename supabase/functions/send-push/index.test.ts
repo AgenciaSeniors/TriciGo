@@ -167,7 +167,7 @@ describe('send-push: internal calls', () => {
   });
 });
 
-// driver_keepalive (00693): the silent nudge that wakes a driver app the phone stopped. Data only,
+// driver_keepalive (00694): the silent nudge that wakes a driver app the phone stopped. Data only,
 // high priority, Android only, no visible notification and no inbox row.
 const keepalive = (headers: Record<string, string>) =>
   handler(

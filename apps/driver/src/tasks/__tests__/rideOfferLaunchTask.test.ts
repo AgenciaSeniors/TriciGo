@@ -16,7 +16,7 @@ vi.mock('react-native', () => ({ Platform: { OS: 'android' } }));
 const attempt = vi.fn(async (..._a: unknown[]) => 'foreground');
 vi.mock('@/lib/offerLaunch', () => ({ attemptOfferLaunch: (...a: unknown[]) => attempt(...a) }));
 
-// The keepalive answer (00693): the driver on shift, the location permission and the RPC.
+// The keepalive answer (00694): the driver on shift, the location permission and the RPC.
 const answerKeepalive = vi.fn(async (..._a: unknown[]) => undefined);
 vi.mock('@tricigo/api', () => ({
   driverService: { answerKeepalive: (...a: unknown[]) => answerKeepalive(...a) },
@@ -86,7 +86,7 @@ describe('the launch task', () => {
   });
 });
 
-describe('the keepalive nudge (00693)', () => {
+describe('the keepalive nudge (00694)', () => {
   const nudge = { data: { body: JSON.stringify({ type: 'driver_keepalive' }) } };
 
   beforeEach(() => {

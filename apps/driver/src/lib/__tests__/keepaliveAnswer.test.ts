@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { answerKeepaliveNudge, type KeepaliveDeps } from '../keepaliveAnswer';
 
-// The silent keepalive nudge (00693): the server sends it when this phone stopped sending
+// The silent keepalive nudge (00694): the server sends it when this phone stopped sending
 // heartbeats, and the woken app answers for the driver on shift on this device.
 
 function deps(overrides: Partial<KeepaliveDeps> = {}): KeepaliveDeps & { answer: ReturnType<typeof vi.fn> } {

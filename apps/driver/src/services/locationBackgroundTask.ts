@@ -99,7 +99,7 @@ async function readBgTaskContextRaw(): Promise<string | null> {
 
 /**
  * The driver on shift on this device, from the persisted ctx: null when there is no shift, or
- * when the ctx cannot be read or parsed. Used by the keepalive answer (00693), which runs in the
+ * when the ctx cannot be read or parsed. Used by the keepalive answer (00694), which runs in the
  * background push task, possibly in a JS runtime the phone just restarted.
  */
 export async function readBgTaskDriverId(): Promise<string | null> {

@@ -35,7 +35,7 @@ high-priority messages in check:
 
 ## Pieces
 
-1. **Migration 00693** (00692 is the support alert title, PR pending):
+1. **Migration 00694** (00692 is the support alert title, PR pending):
    - `driver_keepalive_nudges`: one row per nudge (driver, the heartbeat it answers, streak,
      answered_at, with_location). Lock table: RLS, no policies, service_role only.
    - `nudge_stale_drivers()`, cron `nudge-stale-drivers` every minute: online drivers 5 minutes or

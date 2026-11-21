@@ -1,4 +1,4 @@
--- 00693: a silent nudge keeps a driver online when the phone stops the app.
+-- 00694: a silent nudge keeps a driver online when the phone stops the app.
 --
 -- Most driver shifts are ended by the system, not by the driver: the phone stops the app in the
 -- background, its heartbeat stops, and auto_offline_stale_drivers takes the driver offline 10
@@ -229,24 +229,24 @@ BEGIN
   IF NOT (SELECT p.prosecdef FROM pg_catalog.pg_proc p WHERE p.oid = 'public.nudge_stale_drivers()'::regprocedure)
      OR NOT (SELECT p.prosecdef FROM pg_catalog.pg_proc p
              WHERE p.oid = 'public.driver_keepalive(uuid,double precision,double precision)'::regprocedure) THEN
-    RAISE EXCEPTION '00693: the keepalive functions must be SECURITY DEFINER';
+    RAISE EXCEPTION '00694: the keepalive functions must be SECURITY DEFINER';
   END IF;
   IF pg_catalog.has_function_privilege('anon', 'public.nudge_stale_drivers()', 'EXECUTE')
      OR pg_catalog.has_function_privilege('authenticated', 'public.nudge_stale_drivers()', 'EXECUTE')
      OR pg_catalog.has_function_privilege('anon', 'public.driver_keepalive(uuid,double precision,double precision)', 'EXECUTE') THEN
-    RAISE EXCEPTION '00693: a keepalive function is open to the wrong role';
+    RAISE EXCEPTION '00694: a keepalive function is open to the wrong role';
   END IF;
   IF NOT pg_catalog.has_function_privilege('authenticated', 'public.driver_keepalive(uuid,double precision,double precision)', 'EXECUTE') THEN
-    RAISE EXCEPTION '00693: drivers cannot call driver_keepalive';
+    RAISE EXCEPTION '00694: drivers cannot call driver_keepalive';
   END IF;
   IF pg_catalog.has_table_privilege('anon', 'public.driver_keepalive_nudges', 'SELECT,INSERT,UPDATE,DELETE')
      OR pg_catalog.has_table_privilege('authenticated', 'public.driver_keepalive_nudges', 'SELECT,INSERT,UPDATE,DELETE')
      OR NOT (SELECT c.relrowsecurity FROM pg_catalog.pg_class c
               WHERE c.oid = 'public.driver_keepalive_nudges'::regclass) THEN
-    RAISE EXCEPTION '00693: driver_keepalive_nudges is open to a client';
+    RAISE EXCEPTION '00694: driver_keepalive_nudges is open to a client';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'nudge-stale-drivers' AND active) THEN
-    RAISE EXCEPTION '00693: the nudge-stale-drivers job is not scheduled';
+    RAISE EXCEPTION '00694: the nudge-stale-drivers job is not scheduled';
   END IF;
 END
 $check$;
