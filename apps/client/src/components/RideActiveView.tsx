@@ -1026,35 +1026,6 @@ export function RideActiveView() {
         </View>
       )}
 
-      {finishRequestKey && isFinishAwaitingRider(activeRide) && !answeredFinishRequests.has(finishRequestKey) && (
-        <RideFinishConfirmCard
-          key={finishRequestKey}
-          rideId={activeRide.id}
-          driverName={rideWithDriver?.driver_name ?? t('ride.your_driver', { defaultValue: 'Tu chofer' })}
-          fareCup={riderExpectedFareCup(activeRide)}
-          isDark={isDark}
-          onAnswered={() => {
-            // Hide this exact request before the fetch, even while the poll still has stale data.
-            setAnsweredFinishRequests((previous) => new Set([...previous, finishRequestKey]));
-            const refresh = async () => {
-              try {
-                // Unlike getActiveRide, this also returns a ride that has just completed.
-                const fresh = await rideService.getRideWithDriver(activeRide.id);
-                if (fresh) {
-                  const store = useRideStore.getState();
-                  if (store.activeRide?.id !== fresh.id) return;
-                  store.updateRideFromRealtime(fresh);
-                  store.setRideWithDriver(fresh);
-                }
-              } catch {
-                // The ride watcher retries if this best-effort refresh fails.
-              }
-            };
-            void refresh();
-          }}
-        />
-      )}
-
       {/* BUG-244: rider confirmation modal. Driver tried to advance ride
           but GPS placed them >100m from pickup/dropoff. We let the rider
           visually confirm "yes I see them" to bypass the GPS gate. */}
@@ -1220,6 +1191,36 @@ export function RideActiveView() {
         contentContainerStyle={{ paddingBottom: 24 }}
         keyboardShouldPersistTaps="handled"
       >
+      {/* 00694: first thing under the action bar, where the floating SOS button can't cover it. */}
+      {finishRequestKey && isFinishAwaitingRider(activeRide) && !answeredFinishRequests.has(finishRequestKey) && (
+        <RideFinishConfirmCard
+          key={finishRequestKey}
+          rideId={activeRide.id}
+          driverName={rideWithDriver?.driver_name ?? t('ride.your_driver', { defaultValue: 'Tu chofer' })}
+          fareCup={riderExpectedFareCup(activeRide)}
+          isDark={isDark}
+          onAnswered={() => {
+            // Hide this exact request before the fetch, even while the poll still has stale data.
+            setAnsweredFinishRequests((previous) => new Set([...previous, finishRequestKey]));
+            const refresh = async () => {
+              try {
+                // Unlike getActiveRide, this also returns a ride that has just completed.
+                const fresh = await rideService.getRideWithDriver(activeRide.id);
+                if (fresh) {
+                  const store = useRideStore.getState();
+                  if (store.activeRide?.id !== fresh.id) return;
+                  store.updateRideFromRealtime(fresh);
+                  store.setRideWithDriver(fresh);
+                }
+              } catch {
+                // The ride watcher retries if this best-effort refresh fails.
+              }
+            };
+            void refresh();
+          }}
+        />
+      )}
+
       {/* Live-tracking state — UX: three overlapping banners (stale,
            last-seen, not-moving) used to cluster vertically with mixed
            messaging. Riders couldn't tell if any one of them was the

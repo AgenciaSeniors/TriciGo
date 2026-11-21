@@ -352,6 +352,13 @@ export function startRideWatcher(userId: string): () => void {
           (fresh as { payment_status?: string | null }).payment_status ?? null;
         const paymentStatusChanged = prevPaymentStatus !== newPaymentStatus;
 
+        // 00694 "Ya terminé el viaje": the driver's request and the passenger's answer
+        // change none of the columns above, and the card depends on them.
+        const finishChanged =
+          fresh.finish_requested_at !== pinned.finish_requested_at
+          || fresh.finish_confirmed_at !== pinned.finish_confirmed_at
+          || fresh.finish_rejected_at !== pinned.finish_rejected_at;
+
         if (
           fresh.status !== pinned.status
           || fresh.driver_id !== pinned.driver_id
@@ -361,6 +368,7 @@ export function startRideWatcher(userId: string): () => void {
           || estimatedChanged
           || serviceChanged
           || paymentStatusChanged
+          || finishChanged
         ) {
           // eslint-disable-next-line no-console
           console.log('[Watcher] ride changed', {
@@ -372,6 +380,7 @@ export function startRideWatcher(userId: string): () => void {
             estimated_changed: estimatedChanged,
             service_changed: serviceChanged,
             payment_status_changed: paymentStatusChanged,
+            finish_changed: finishChanged,
           });
 
           // Capture the previous status BEFORE the store update overwrites it.
