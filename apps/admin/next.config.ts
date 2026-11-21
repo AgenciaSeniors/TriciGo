@@ -32,7 +32,10 @@ const nextConfig: NextConfig = {
 
 export default withSentryConfig(nextConfig, {
   org: 'tricigo',
-  project: 'tricigo-admin',
+  // The panel reports to tricigo-web: deploy-admin.yml uses the same
+  // NEXT_PUBLIC_SENTRY_DSN secret as the web, and there is no tricigo-admin
+  // project in Sentry. Source maps go where the errors land.
+  project: 'tricigo-web',
   silent: !process.env.CI,
   widenClientFileUpload: true,
   authToken: process.env.SENTRY_AUTH_TOKEN,
