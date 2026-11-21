@@ -80,3 +80,14 @@ test('a bad accepted list, a missing report or half the report flags stop it wit
     assert.match(r.stderr, /^audit: /);
   }
 });
+
+test('--check-accepted only validates a list: 0 when valid, 2 when not', () => {
+  const good = file('good.json', [{ id: 'GHSA-xvch-5gv4-984h', module: 'minimist', reason: 'build tool only, never in a bundle', until: inAMonth }]);
+  const ok = cli('--check-accepted', good);
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  assert.match(ok.stdout, /is valid/);
+  const bad = cli('--check-accepted', file('no-module.json', [{ id: 'GHSA-xvch-5gv4-984h', reason: 'build tool only, never in a bundle', until: inAMonth }]));
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /"module" must name the package/);
+  assert.equal(cli('--check-accepted', file('broken.json', '[{')).status, 2);
+});

@@ -34,11 +34,14 @@ function readJson(path, what) {
 
 // The `pnpm audit --prod --json` report of a checkout, or null when pnpm gave none (twice). The
 // registry and the audit level are passed on the command line, which wins over any .npmrc of the
-// PR. Each call gets three minutes: four calls must fit in the job's time limit.
+// PR. pnpm audit runs a .pnpmfile.cjs (or a `pnpmfile`/`global-pnpmfile` named in .npmrc), which
+// would be the PR's own code: npm_config_ignore_pnpmfile turns that off, and an environment
+// setting wins over .npmrc. Each call gets three minutes: four calls must fit in the job.
 function audit(dir) {
   for (let attempt = 1; attempt <= 2; attempt++) {
     const r = spawnSync('pnpm', ['audit', '--prod', '--json', '--audit-level', 'low', '--registry', REGISTRY], {
       cwd: dir,
+      env: { ...process.env, npm_config_ignore_pnpmfile: 'true' },
       encoding: 'utf8',
       maxBuffer: 256 * 1024 * 1024,
       timeout: 3 * 60 * 1000,
@@ -62,13 +65,44 @@ const { values } = parseArgs({
     accepted: { type: 'string' },
     'base-report': { type: 'string' },
     'head-report': { type: 'string' },
+    'check-accepted': { type: 'string' },
   },
 });
 
 const today = new Date().toISOString().slice(0, 10);
+
+// --check-accepted <file> only validates a list (CI checks the PR's own copy, which it never uses).
+if (values['check-accepted'] !== undefined) {
+  const problems = validateAccepted(readJson(values['check-accepted'], 'the accepted list'), today);
+  if (problems.length) fail(problems.join(' '));
+  console.log(`${values['check-accepted']} is valid.`);
+  process.exit(0);
+}
+
 const accepted = readJson(values.accepted ?? 'security/audit-accepted.json', 'the accepted list');
 const invalid = validateAccepted(accepted, today);
 if (invalid.length) fail(invalid.join(' '));
+
+// The audit report of one commit, read in a temporary worktree so that what is audited is exactly
+// what was checked: nothing a step before this one left on disk counts.
+function auditCommit(ref, label) {
+  const dir = mkdtempSync(join(tmpdir(), `audit-${label}-`));
+  rmSync(dir, { recursive: true, force: true });
+  try {
+    git(['worktree', 'add', '--detach', dir, ref]);
+  } catch (error) {
+    fail(`cannot check out the ${label}: ${String(error.stderr || error.message).trim().split('\n')[0]}`);
+  }
+  try {
+    return audit(dir);
+  } finally {
+    try {
+      git(['worktree', 'remove', '--force', dir]);
+    } catch {
+      // a leftover temporary worktree is harmless; `git worktree prune` clears it
+    }
+  }
+}
 
 let baseReport;
 let headReport;
@@ -78,10 +112,12 @@ if (values['base-report'] !== undefined || values['head-report'] !== undefined) 
   headReport = readJson(values['head-report'], 'the head report');
 } else {
   if (!values.base) fail('--base is required');
-  // A PR that changes auditConfig is refused before auditing: it would hide advisories.
-  const fork = mergeBase(values.base, 'HEAD');
+  // A PR that changes auditConfig is refused before auditing: it would hide advisories. The check
+  // and the audit read the same two commits.
+  const head = git(['rev-parse', '--verify', 'HEAD^{commit}']).trim();
+  const fork = mergeBase(values.base, head);
   const read = (ref) => readBlobs(ref, ['package.json', 'pnpm-workspace.yaml']);
-  const [baseFiles, headFiles] = [read(fork), read('HEAD')];
+  const [baseFiles, headFiles] = [read(fork), read(head)];
   const parse = (text) => (text === undefined ? null : JSON.parse(text));
   const configProblems = auditConfigProblems({
     basePackage: parse(baseFiles.get('package.json')),
@@ -93,24 +129,10 @@ if (values['base-report'] !== undefined || values['head-report'] !== undefined) 
     for (const problem of configProblems) console.log(`::error::${problem}`);
     process.exit(1);
   }
-  const baseDir = mkdtempSync(join(tmpdir(), 'audit-base-'));
-  rmSync(baseDir, { recursive: true, force: true });
-  try {
-    git(['worktree', 'add', '--detach', baseDir, fork]);
-  } catch (error) {
-    fail(`cannot check out the base: ${String(error.stderr || error.message).trim().split('\n')[0]}`);
-  }
-  try {
-    baseReport = audit(baseDir);
-    headReport = audit(process.cwd());
-  } finally {
-    try {
-      git(['worktree', 'remove', '--force', baseDir]);
-    } catch {
-      // a leftover temporary worktree is harmless; `git worktree prune` clears it
-    }
-  }
-  if (!baseReport || !headReport) fail(`pnpm audit gave no report for the ${baseReport ? 'PR' : 'base'}`);
+  baseReport = auditCommit(fork, 'base');
+  if (!baseReport) fail('pnpm audit gave no report for the base');
+  headReport = auditCommit(head, 'head');
+  if (!headReport) fail('pnpm audit gave no report for the PR');
 }
 
 const result = newAdvisories(baseReport, headReport, accepted, today);

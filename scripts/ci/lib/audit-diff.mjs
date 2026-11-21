@@ -66,20 +66,17 @@ export function validateAccepted(list, today) {
   return problems;
 }
 
-// The `auditConfig` block of pnpm-workspace.yaml (pnpm 10 reads settings there), as text, or ''.
-export function workspaceAuditConfig(yaml) {
-  const lines = String(yaml ?? '').split(/\r?\n/);
-  const start = lines.findIndex((line) => /^auditConfig\s*:/.test(line));
-  if (start === -1) return '';
-  let end = start + 1;
-  while (end < lines.length && (/^\s/.test(lines[end]) || lines[end] === '')) end++;
-  return lines.slice(start, end).join('\n').trim();
-}
+// Whether a pnpm-workspace.yaml mentions auditConfig in any spelling YAML allows (quoted, inline,
+// kebab-case). pnpm 9 ignores it there; pnpm 10 reads settings from that file, and a PR can bump
+// pnpm through packageManager.
+export const mentionsAuditConfig = (yaml) => /audit[-_]?config/i.test(String(yaml ?? ''));
 
 // A PR that changes `auditConfig` (ignoreGhsas, ignoreCves) would hide advisories from its own
 // audit. Advisories are accepted in security/audit-accepted.json instead, which CI reads from
-// master. The .npmrc settings that could change the report (registry, audit level) are overridden
-// on the command line, so a .npmrc change is not refused.
+// master. In pnpm-workspace.yaml, rather than parsing YAML, any change to the file is refused when
+// either version mentions auditConfig. The .npmrc settings that could change the report (registry,
+// audit level, pnpmfile) are overridden on the command line and in the environment, so a .npmrc
+// change is not refused.
 export function auditConfigProblems({ basePackage, headPackage, baseWorkspace, headWorkspace }) {
   const problems = [];
   const config = (pkg) => JSON.stringify(pkg?.pnpm?.auditConfig ?? null);
@@ -87,8 +84,9 @@ export function auditConfigProblems({ basePackage, headPackage, baseWorkspace, h
   if (config(basePackage) !== config(headPackage)) {
     problems.push(`This PR changes pnpm.auditConfig in package.json, which hides advisories from the audit. ${instead}`);
   }
-  if (workspaceAuditConfig(baseWorkspace) !== workspaceAuditConfig(headWorkspace)) {
-    problems.push(`This PR changes auditConfig in pnpm-workspace.yaml, which hides advisories from the audit. ${instead}`);
+  const workspaceChanged = String(baseWorkspace ?? '') !== String(headWorkspace ?? '');
+  if (workspaceChanged && (mentionsAuditConfig(baseWorkspace) || mentionsAuditConfig(headWorkspace))) {
+    problems.push(`This PR changes pnpm-workspace.yaml, which mentions auditConfig: that setting hides advisories from the audit. ${instead}`);
   }
   return problems;
 }

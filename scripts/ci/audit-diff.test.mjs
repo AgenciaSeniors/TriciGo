@@ -1,7 +1,7 @@
 // node --test scripts/ci/audit-diff.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { auditConfigProblems, findings, newAdvisories, validateAccepted, workspaceAuditConfig } from './lib/audit-diff.mjs';
+import { auditConfigProblems, findings, mentionsAuditConfig, newAdvisories, validateAccepted } from './lib/audit-diff.mjs';
 
 const report = (...items) => ({
   advisories: Object.fromEntries(
@@ -72,16 +72,25 @@ test('a PR that changes auditConfig is refused; other config changes pass', () =
   assert.deepEqual(auditConfigProblems({ ...same, headWorkspace: `${ws}  - "packages/*"\n` }), []);
   const hidden = { ...base, pnpm: { ...base.pnpm, auditConfig: { ignoreGhsas: ['GHSA-2328-f5f3-gj25'] } } };
   assert.match(auditConfigProblems({ ...same, headPackage: hidden })[0], /pnpm\.auditConfig in package\.json/);
-  const wsHidden = `${ws}auditConfig:\n  ignoreGhsas:\n    - GHSA-2328-f5f3-gj25\n`;
-  assert.match(auditConfigProblems({ ...same, headWorkspace: wsHidden })[0], /auditConfig in pnpm-workspace\.yaml/);
+  for (const added of [
+    'auditConfig:\n  ignoreGhsas:\n    - GHSA-2328-f5f3-gj25\n',
+    '"auditConfig":\n  ignoreGhsas: ["GHSA-2328-f5f3-gj25"]\n',
+    "'auditConfig': {ignoreGhsas: [GHSA-2328-f5f3-gj25]}\n",
+    'audit-config:\n  ignoreGhsas: [GHSA-2328-f5f3-gj25]\n',
+  ]) {
+    assert.match(auditConfigProblems({ ...same, headWorkspace: ws + added })[0], /pnpm-workspace\.yaml, which mentions auditConfig/, added);
+  }
+  const inline = '{packages: ["apps/*"], auditConfig: {ignoreGhsas: [GHSA-2328-f5f3-gj25]}}\n';
+  assert.equal(auditConfigProblems({ ...same, headWorkspace: inline }).length, 1);
 });
 
-test('workspaceAuditConfig reads only the auditConfig block', () => {
-  assert.equal(workspaceAuditConfig('packages:\n  - a\n'), '');
-  assert.equal(workspaceAuditConfig(undefined), '');
-  assert.equal(
-    workspaceAuditConfig('packages:\n  - a\nauditConfig:\n  ignoreCves:\n    - CVE-1\ncatalog:\n  x: 1\n'),
-    'auditConfig:\n  ignoreCves:\n    - CVE-1',
-  );
-  assert.equal(workspaceAuditConfig('auditConfig:\r\n  ignoreCves:\r\n    - CVE-1\r\n'), 'auditConfig:\n  ignoreCves:\n    - CVE-1');
+test('once pnpm-workspace.yaml mentions auditConfig, any change to it is refused', () => {
+  const ws = 'packages:\n  - "apps/*"\nauditConfig:\n  ignoreCves:\n    - CVE-2026-1\n';
+  const pkg = { name: 'root' };
+  const change = (headWorkspace) => auditConfigProblems({ basePackage: pkg, headPackage: pkg, baseWorkspace: ws, headWorkspace });
+  assert.deepEqual(change(ws), []);
+  assert.equal(change(`${ws}    - CVE-2026-2\n`).length, 1);
+  assert.equal(change(ws.replace('apps/*', 'apps/**')).length, 1);
+  assert.equal(mentionsAuditConfig(undefined), false);
+  assert.equal(mentionsAuditConfig('packages:\n  - a\n'), false);
 });
