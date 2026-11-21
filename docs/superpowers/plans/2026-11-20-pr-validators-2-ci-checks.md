@@ -3378,6 +3378,20 @@ pollution fixed in 1.2.6). Record the link.
 
 ### Task 27: make the checks required
 
+> **As built (2026-11-21):** applied with `gh api -X PUT …/branches/master/protection` after Eduardo's OK.
+> - Each required check also names `"app_id": 15368` (GitHub Actions, read from the check runs of
+>   #1244), so a commit status set with a token does not satisfy it.
+> - The ruleset rule "Require workflows to pass before merging" exists only for organizations on
+>   Enterprise; this repository belongs to a personal account. Accepted risk: a PR can edit its own
+>   workflow (except the PR gate, which runs from master), so a change under `.github/workflows/` is
+>   reviewed as an access change.
+> - Before applying: the eight checks run on every PR with no path filter, no workflow pushes to
+>   master, and the last 200 commits of master all came through a PR.
+> - Read back: the eight checks, `admins: true`, `conversations: true`. The PRs open at that moment
+>   (#1237, #1230, #1174) turned BLOCKED, because their heads predate some of the checks; their next
+>   push runs them. Step 4 was replaced by that reading: a throwaway PR and a merge attempt would
+>   have needed a push of their own.
+>
 - [ ] **Step 1: Confirm each check ran green on `master` or on a merged PR**
 
 Run: `gh run list --branch master --limit 30 --json name,conclusion --jq '.[] | "\(.name) \(.conclusion)"' | sort -u`
