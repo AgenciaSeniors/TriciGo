@@ -18,7 +18,7 @@
 // ============================================================
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
-import { computeCacheKey, googlePlacesAutocomplete, type SearchBoxResult } from './_shared/google.ts';
+import { computeCacheKey, cubaProximity, googlePlacesAutocomplete, type SearchBoxResult } from './_shared/google.ts';
 import { getServiceKey } from '../_shared/service-key.ts';
 import { rateLimit } from '../_shared/rate-limiter.ts';
 
@@ -85,7 +85,7 @@ Deno.serve(async (req: Request) => {
   if (query.length < 2) {
     return jsonResponse({ data: [], source: 'google' }, 200);
   }
-  const proximity = body.proximity ?? null;
+  const proximity = cubaProximity(body.proximity);
   const limit = Math.min(Math.max(body.limit ?? 10, 1), 20);
   // Session token is passed through opaque — we don't validate the shape,
   // just forward it. Empty string is treated as absent so a buggy caller
