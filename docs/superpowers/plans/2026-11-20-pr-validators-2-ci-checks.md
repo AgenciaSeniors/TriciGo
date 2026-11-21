@@ -1714,6 +1714,38 @@ Expected: "PR gate" passes with one cross-review warning; "Lint, Type Check & Te
 
 # PR 2b — Builds and web lint
 
+> **As built:**
+> - The web lint found 12 errors. Eleven were `eslint-disable` comments naming
+>   `@next/next/no-img-element`, a rule from a plugin the shared config does not load (ESLint
+>   reports "Definition for rule … was not found"); the comments were removed. The twelfth was
+>   `prefer-const` in `track/share/[token]/page.tsx`. The 23 warnings stay: 16
+>   `react-hooks/exhaustive-deps` and 7 unused `eslint-disable` comments.
+> - The workflow takes the smoke script from master, like the other checks; until it is there, the
+>   PR's own copy runs with a warning.
+> - The script finds the server with `find` (`*/apps/<app>/server.js`): Next places the standalone
+>   tree relative to the workspace root it infers, so in a worktree nested under another checkout
+>   (which has its own lockfile) it lands deeper. It fails when the server does not answer within
+>   60 s or exits, and each request has a time limit.
+>
+> After the code review of the branch, the script also:
+> - fails when the port already answers before the server starts, which would check an old build;
+> - checks that its server is still running at the end;
+> - needs at least one route, each `/path=status`;
+> - requests one `/_next/static/` script linked from the first page expected to answer 200, so the
+>   static files copied next to the server are served. A 200 of a `'use client'` page proves only
+>   that the route exists.
+>
+> - Each job pins `ubuntu-24.04` (the deploys and eas-update run on `ubuntu-latest`, 24.04 today)
+>   and uses the same actions and Node as the job it mirrors: the deploys (checkout v6, pnpm
+>   v6.0.10, Node 20) and eas-update (checkout v4, pnpm v4.3.0, Node 22).
+> - The review found that the deploys never upload Sentry source maps: turbo runs the build in
+>   strict env mode and `SENTRY_AUTH_TOKEN` is not in `turbo.json`, so `@sentry/nextjs` logs "No
+>   auth token provided" in every deploy. That is fixed in its own PR, not here.
+> - The bundle job sets no `EXPO_PUBLIC_*` value: it checks that the apps bundle, and eas-update.yml
+>   still checks the values before an OTA.
+> - On GitHub the deploy builds take about 1.8 min (web) and 1.1 min (admin). Locally on Windows,
+>   both together took 21 min.
+
 Files:
 - Modify `apps/web/package.json` (lint script) and fix what the lint reports.
 - Create `scripts/ci/smoke-next.sh`.
