@@ -1,4 +1,4 @@
-// "Ya terminé el viaje" (00693). The phone only decides when to show the button: the
+// "Ya terminé el viaje" (00694). The phone only decides when to show the button: the
 // server checks the GPS trail before charging anything.
 import type { GeoPoint } from './geo';
 import { haversineDistance } from './geo';

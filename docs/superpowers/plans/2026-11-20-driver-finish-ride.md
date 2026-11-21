@@ -11,7 +11,7 @@
 **Spec:** `docs/superpowers/specs/2026-11-20-driver-finish-ride-design.md`. One change against it, decided while planning: the error for "this ride can't fall back to cash" is `needs_rider` (company rides and card payment methods), not `company_needs_rider`. Task 12 updates the spec.
 
 **Ground rules for this repo** (from `CLAUDE.md`; read the sections named when a task touches them):
-- Migration numbers: re-check `git ls-tree origin/master supabase/migrations/` and every open PR's files right before writing and again before applying (§ "Pre-flight para elegir número de migración"). This plan assumes **00693**.
+- Migration numbers: re-check `git ls-tree origin/master supabase/migrations/` and every open PR's files right before writing and again before applying (§ "Pre-flight para elegir número de migración"). This plan assumes **00694**.
 - Never `CREATE OR REPLACE` a live function from a git copy: patch the live body in place with an md5 guard (§ "Patch in-place para cambios de UNA línea"). The three live bodies this plan patches were read on 2026-11-20: `enforce_ride_update_columns` `0b912f46f8ec7e63eca4777c4b28c495`/4278, `notify_ride_status_change` `b99d013d5585771cfd2be51788ae1fa4`/3630, `notify_ride_status_sms` `7d5f465ef54704a7ac2740b13769f26f`/2017. If prod changed, stop and recompute.
 - No `DROP` in a migration sent by MCP (it waits for an approval that may never show): use `CREATE OR REPLACE TRIGGER`.
 - Copy for users: tuteo, no dash as punctuation, Spanish neutral. Keys with real copy go to es, en and pt.
@@ -24,10 +24,10 @@
 
 | File | Responsibility |
 |---|---|
-| `supabase/migrations/00693_driver_finish_ride.sql` (create) | Columns, trail proof, the two RPCs, the passenger push, three guarded patches |
-| `supabase/tests/00693/live-bodies.sql` (create) | The three live bodies plus `can_send_sms`, copied from prod, each with its md5 |
-| `supabase/tests/00693/scaffold-extra.sql` (create) | What the 00660 scaffold lacks: columns, `ride_splits`, `sms_log`, stubs, triggers |
-| `supabase/tests/00693/run.sh` (create) | Rehearsal: red without the migration, green with it |
+| `supabase/migrations/00694_driver_finish_ride.sql` (create) | Columns, trail proof, the two RPCs, the passenger push, three guarded patches |
+| `supabase/tests/00694/live-bodies.sql` (create) | The three live bodies plus `can_send_sms`, copied from prod, each with its md5 |
+| `supabase/tests/00694/scaffold-extra.sql` (create) | What the 00660 scaffold lacks: columns, `ride_splits`, `sms_log`, stubs, triggers |
+| `supabase/tests/00694/run.sh` (create) | Rehearsal: red without the migration, green with it |
 | `packages/types/src/ride.ts` (modify) | Four new optional `Ride` fields |
 | `packages/utils/src/finishRide.ts` (create) | Pure rules shared by the apps: when to offer the button, whether a request waits on the passenger |
 | `packages/utils/src/__tests__/finishRide.test.ts` (create) | Tests for those rules |
@@ -51,9 +51,9 @@
 ### Task 1: Rehearsal scaffold and a red runner
 
 **Files:**
-- Create: `supabase/tests/00693/live-bodies.sql`
-- Create: `supabase/tests/00693/scaffold-extra.sql`
-- Create: `supabase/tests/00693/run.sh`
+- Create: `supabase/tests/00694/live-bodies.sql`
+- Create: `supabase/tests/00694/scaffold-extra.sql`
+- Create: `supabase/tests/00694/run.sh`
 
 The runner builds on the 00660 rehearsal chain (00659 scaffold, 00659 migration, 00660 scaffold-extra with its live bodies, 00660 migration), which already has `rides`, `ride_location_events` with `received_at`, a `complete_ride_and_pay` stub that charges the snapshot total, the live `notify_ride_status_change` (md5 `b99d013d…`, same as prod) and `_ride_gps_departure_at`.
 
@@ -71,13 +71,13 @@ SELECT json_build_object(
   'pad', repeat('#', 120000)) AS out;
 ```
 
-Write `supabase/tests/00693/live-bodies.sql` with, for each function, a header line `-- live <name>: md5 <md5>` followed by its `def` text verbatim and a `;`. Check the md5s: `enforce_ride_update_columns 0b912f46f8ec7e63eca4777c4b28c495`, `notify_ride_status_sms 7d5f465ef54704a7ac2740b13769f26f`, `can_send_sms 6d9dd4185e713c6627298402c4867420`. Keep the two trigger definitions for Step 2. Save with LF line ends.
+Write `supabase/tests/00694/live-bodies.sql` with, for each function, a header line `-- live <name>: md5 <md5>` followed by its `def` text verbatim and a `;`. Check the md5s: `enforce_ride_update_columns 0b912f46f8ec7e63eca4777c4b28c495`, `notify_ride_status_sms 7d5f465ef54704a7ac2740b13769f26f`, `can_send_sms 6d9dd4185e713c6627298402c4867420`. Keep the two trigger definitions for Step 2. Save with LF line ends.
 
 - [ ] **Step 2: Write the scaffold additions**
 
 ```sql
--- supabase/tests/00693/scaffold-extra.sql
--- Additions to the 00660 rehearsal chain for 00693. Columns and tables mirror prod (2026-11-20).
+-- supabase/tests/00694/scaffold-extra.sql
+-- Additions to the 00660 rehearsal chain for 00694. Columns and tables mirror prod (2026-11-20).
 SET ROLE tricigo_owner;
 
 ALTER TABLE public.users ADD COLUMN IF NOT EXISTS sms_notifications_enabled boolean NOT NULL DEFAULT true;
@@ -125,9 +125,9 @@ If Step 1 printed different trigger definitions (another `WHEN`, other columns),
 
 ```bash
 #!/usr/bin/env bash
-# Rehearsal runner for migration 00693 (local Postgres 16 + PostGIS).
-#   supabase/tests/00693/run.sh none                                              -> RED
-#   supabase/tests/00693/run.sh supabase/migrations/00693_driver_finish_ride.sql  -> GREEN (+ x2, CRLF, negatives)
+# Rehearsal runner for migration 00694 (local Postgres 16 + PostGIS).
+#   supabase/tests/00694/run.sh none                                              -> RED
+#   supabase/tests/00694/run.sh supabase/migrations/00694_driver_finish_ride.sql  -> GREEN (+ x2, CRLF, negatives)
 # Base: the 00660 chain (00659 scaffold + migration, 00660 scaffold-extra + migration), then scaffold-extra.sql.
 set -u
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -280,7 +280,7 @@ if [ "$MIG" != "none" ]; then
   rm -f "$DIR/.crlf.sql"
   val "X2 and leaves the same bodies" \
     "SELECT string_agg(proname || ':' || md5(prosrc), ' ' ORDER BY proname) FROM pg_proc WHERE proname IN ('enforce_ride_update_columns','notify_ride_status_change','notify_ride_status_sms');" \
-    "enforce_ride_update_columns:5abe685b5af555628d0747d09569b2dd notify_ride_status_change:2674ba13c59fcb5ee94c8957573a08d6 notify_ride_status_sms:75e29af9875520ba386f7a50058c55f5" $CRLF_DB
+    "enforce_ride_update_columns:2291e64eda11e941e0d2903af2c4b5d1 notify_ride_status_change:ad07cfa2447b827c44e29da6fb6ff0f0 notify_ride_status_sms:0e6bcd37e0800aebe598eb47cefbf3c3" $CRLF_DB
   echo "== a live body the migration does not know stops it =="
   NEG_DB=pr693neg; fresh $NEG_DB || { echo "scaffold failed"; exit 1; }
   run $NEG_DB "CREATE OR REPLACE FUNCTION public.notify_ride_status_sms() RETURNS trigger LANGUAGE plpgsql AS \$f\$ BEGIN RETURN NEW; END \$f\$;" >/dev/null
@@ -295,7 +295,7 @@ echo "PASS=$PASS FAIL=$FAIL"; [ "$FAIL" -eq 0 ]
 Start the local Postgres 16 + PostGIS (`CLAUDE.md` § "En Windows, sin sandbox"; set `PGBIN` and `PGPORT`). Run:
 
 ```bash
-PGBIN=<path to pgsql/bin> PGPORT=<port> bash supabase/tests/00693/run.sh none
+PGBIN=<path to pgsql/bin> PGPORT=<port> bash supabase/tests/00694/run.sh none
 ```
 
 Expected: S1 and S2 pass, almost every other test fails (the functions don't exist), and P1 passes (the lock exists already). If S1 or S2 fail, fix the scaffold before going on.
@@ -303,8 +303,8 @@ Expected: S1 and S2 pass, almost every other test fails (the functions don't exi
 - [ ] **Step 5: Commit**
 
 ```bash
-git add supabase/tests/00693
-git commit -m "test(db): rehearsal for the driver finish-ride RPC (00693), red"
+git add supabase/tests/00694
+git commit -m "test(db): rehearsal for the driver finish-ride RPC (00694), red"
 ```
 
 ---
@@ -312,12 +312,12 @@ git commit -m "test(db): rehearsal for the driver finish-ride RPC (00693), red"
 ### Task 2: The migration
 
 **Files:**
-- Create: `supabase/migrations/00693_driver_finish_ride.sql`
+- Create: `supabase/migrations/00694_driver_finish_ride.sql`
 
 - [ ] **Step 1: Write the migration**
 
 ```sql
--- 00693_driver_finish_ride.sql
+-- 00694_driver_finish_ride.sql
 --
 -- "Ya terminé el viaje": a driver whose app still shows an earlier step finishes
 -- the ride from its GPS trail. Spec: docs/superpowers/specs/2026-11-20-driver-finish-ride-design.md.
@@ -650,48 +650,48 @@ BEGIN
     RETURN 'already';
   END IF;
   IF v_md5 IS DISTINCT FROM p_old_md5 THEN
-    RAISE EXCEPTION '00693: % has an unknown body (md5 %), expected %', p_fn, v_md5, p_old_md5;
+    RAISE EXCEPTION '00694: % has an unknown body (md5 %), expected %', p_fn, v_md5, p_old_md5;
   END IF;
   IF (length(v_src) - length(replace(v_src, v_from, ''))) / length(v_from) <> 1 THEN
-    RAISE EXCEPTION '00693: % does not contain the text to replace exactly once', p_fn;
+    RAISE EXCEPTION '00694: % does not contain the text to replace exactly once', p_fn;
   END IF;
   v_def := pg_get_functiondef(p_fn);
   EXECUTE replace(v_def, v_from, v_to);
   SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = p_fn;
   IF v_md5 IS DISTINCT FROM p_new_md5 THEN
-    RAISE EXCEPTION '00693: % ended with md5 %, expected %', p_fn, v_md5, p_new_md5;
+    RAISE EXCEPTION '00694: % ended with md5 %, expected %', p_fn, v_md5, p_new_md5;
   END IF;
   RETURN 'patched';
 END
 $p$;
 
 SELECT pg_temp.patch_fn('public.enforce_ride_update_columns()'::regprocedure,
-  '0b912f46f8ec7e63eca4777c4b28c495', '5abe685b5af555628d0747d09569b2dd',
+  '0b912f46f8ec7e63eca4777c4b28c495', '2291e64eda11e941e0d2903af2c4b5d1',
 $from1$              AND COALESCE(current_setting('app.ride_payment_to_mixed', true), '') = '1') THEN$from1$,
 $to1$              AND COALESCE(current_setting('app.ride_payment_to_mixed', true), '') = '1')
-     -- 00693: driver_finish_ride's cash fallback, while the ride is still active.
+     -- 00694: driver_finish_ride's cash fallback, while the ride is still active.
      AND NOT (OLD.status IN ('accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination')
               AND OLD.payment_method IN ('tricicoin', 'mixed') AND NEW.payment_method = 'cash'
               AND COALESCE(current_setting('app.ride_payment_to_cash', true), '') = '1') THEN$to1$);
 
 SELECT pg_temp.patch_fn('public.notify_ride_status_change()'::regprocedure,
-  'b99d013d5585771cfd2be51788ae1fa4', '2674ba13c59fcb5ee94c8957573a08d6',
+  'b99d013d5585771cfd2be51788ae1fa4', 'ad07cfa2447b827c44e29da6fb6ff0f0',
 $from2$BEGIN
   v_data := jsonb_build_object($from2$,
 $to2$BEGIN
-  -- 00693: driver_finish_ride walks the missing steps in one go; only 'completed' is news.
+  -- 00694: driver_finish_ride walks the missing steps in one go; only 'completed' is news.
   IF COALESCE(current_setting('app.ride_finish_walk', true), '') = '1' AND NEW.status <> 'completed' THEN
     RETURN NEW;
   END IF;
   v_data := jsonb_build_object($to2$);
 
 SELECT pg_temp.patch_fn('public.notify_ride_status_sms()'::regprocedure,
-  '7d5f465ef54704a7ac2740b13769f26f', '75e29af9875520ba386f7a50058c55f5',
+  '7d5f465ef54704a7ac2740b13769f26f', '0e6bcd37e0800aebe598eb47cefbf3c3',
 $from3$BEGIN
   CASE NEW.status
 $from3$,
 $to3$BEGIN
-  -- 00693: driver_finish_ride walks the missing steps in one go; only 'completed' is news.
+  -- 00694: driver_finish_ride walks the missing steps in one go; only 'completed' is news.
   IF COALESCE(current_setting('app.ride_finish_walk', true), '') = '1' AND NEW.status <> 'completed' THEN
     RETURN NEW;
   END IF;
@@ -722,14 +722,14 @@ $crlf$;
 
 The comment above holds a backslash: write the file with an editor, not with a shell heredoc (memory `reference_bash_tool_backslash_collapse`).
 
-The three patched md5s (`5abe685b…/4667`, `2674ba13…/3854`, `75e29af9…/2241`) were computed on 2026-11-20 from the live bodies with these exact replacements. If Task 1 found a different live md5, recompute them with the same replacements (the `patch.py` approach of 00692: read the body between the `$function$` markers, `assert body.count(from) == 1`, md5 of `body.replace(from, to)`).
+The three patched md5s (`2291e64e…/4667`, `ad07cfa2…/3854`, `0e6bcd37…/2241`) were computed on 2026-11-20 from the live bodies with these exact replacements. If Task 1 found a different live md5, recompute them with the same replacements (the `patch.py` approach of 00692: read the body between the `$function$` markers, `assert body.count(from) == 1`, md5 of `body.replace(from, to)`).
 
 `pg_temp` functions vanish with the session, so the migration has no `DROP`.
 
 - [ ] **Step 2: Run the rehearsal green**
 
 ```bash
-PGBIN=<path> PGPORT=<port> bash supabase/tests/00693/run.sh supabase/migrations/00693_driver_finish_ride.sql
+PGBIN=<path> PGPORT=<port> bash supabase/tests/00694/run.sh supabase/migrations/00694_driver_finish_ride.sql
 ```
 
 Expected: `FAIL=0`, every test passes (S1–S2, C1–C7, R1–R8, W1–W8, P1–P2, G1, X1–X2, N1).
@@ -746,8 +746,8 @@ Expected: both pass (the migration creates no table).
 - [ ] **Step 4: Commit**
 
 ```bash
-git add supabase/migrations/00693_driver_finish_ride.sql
-git commit -m "feat(db): driver_finish_ride, finish a ride from its GPS trail (00693)"
+git add supabase/migrations/00694_driver_finish_ride.sql
+git commit -m "feat(db): driver_finish_ride, finish a ride from its GPS trail (00694)"
 ```
 
 ---
@@ -760,11 +760,11 @@ git commit -m "feat(db): driver_finish_ride, finish a ride from its GPS trail (0
 
 With MCP `execute_sql`, run one `DO $probe$ … $probe$` block that: holds the migration text (without its last line if it ever gains one with `DROP`) in a `$mig$` literal and checks its md5 against the file's; builds a cash ride and a TriciCoin ride for QA Pasajero (`ebdf285e-5016-4a86-9d52-013da2eadb25`) with QA Moto (`defc7431-e647-4f66-972d-468416624750`, profile `2cde9fb0-8d2c-4a4d-9d3f-5310a3771a3f`) as in the 00692 trial (scheduled an hour ahead, then accepted), with trail points near the pickup and the destination; runs `EXECUTE c_mig` twice; acts as QA Moto (`set_config('request.jwt.claim.sub', …)`, `SET LOCAL ROLE authenticated`) to call `driver_finish_ride`; acts as QA Pasajero to answer; and ends with `RAISE EXCEPTION 'PROBE %', r` so nothing stays. Record: cash ride `completed` with one `ledger_transactions` row for its commission; no `net.http_request_queue` row for the skipped steps; the wallet ride `awaiting_rider`, then `completed` after the passenger confirms; the six bodies' md5. Afterwards confirm the probe rides are gone and the three live md5s are the old ones.
 
-- [ ] **Step 2: Ask Eduardo for the OK to apply** (AskUserQuestion with an explicit "Sí, autorizo aplicar la 00693 en prod" option).
+- [ ] **Step 2: Ask Eduardo for the OK to apply** (AskUserQuestion with an explicit "Sí, autorizo aplicar la 00694 en prod" option).
 
 - [ ] **Step 3: Re-check the number and apply**
 
-Run the migration-number check of the ground rules. Then `apply_migration` with name `00693_driver_finish_ride` and the file content. Verify by object:
+Run the migration-number check of the ground rules. Then `apply_migration` with name `00694_driver_finish_ride` and the file content. Verify by object:
 
 ```sql
 SELECT p.proname, md5(p.prosrc), length(p.prosrc), position(chr(13) IN p.prosrc) > 0 AS has_cr,
@@ -792,7 +792,7 @@ Expected: the three patched md5s from Task 2, no `\r`, `anon_x` false for the ne
 In `packages/types/src/ride.ts`, after `gps_check_distance_m?: number | null;`:
 
 ```ts
-  // 00693: "Ya terminé el viaje". driver_finish_ride sets finish_requested_at on a ride that
+  // 00694: "Ya terminé el viaje". driver_finish_ride sets finish_requested_at on a ride that
   // needs the passenger's OK; rider_respond_ride_finish sets one of the two answers.
   finish_requested_at?: string | null;
   finish_confirmed_at?: string | null;
@@ -859,7 +859,7 @@ Expected: FAIL, "Failed to resolve import ../finishRide".
 
 ```ts
 // packages/utils/src/finishRide.ts
-// "Ya terminé el viaje" (00693). The phone only decides when to show the button: the
+// "Ya terminé el viaje" (00694). The phone only decides when to show the button: the
 // server checks the GPS trail before charging anything.
 import type { GeoPoint } from './geo';
 import { haversineDistance } from './geo';
@@ -933,7 +933,7 @@ git commit -m "feat(utils): rules for the driver finish-ride button"
 Append inside `describe('driverService', …)` in `driver.test.ts`:
 
 ```ts
-  // ==================== finishRide (00693) ====================
+  // ==================== finishRide (00694) ====================
   describe('finishRide', () => {
     it('calls driver_finish_ride and returns a completed ride', async () => {
       mockRpc.mockResolvedValueOnce({
@@ -984,7 +984,7 @@ In `driver.service.ts`, add next to `updateRideStatus`:
 
 ```ts
   /**
-   * 00693 "Ya terminé el viaje". The server proves the trip from the GPS trail and charges it, or
+   * 00694 "Ya terminé el viaje". The server proves the trip from the GPS trail and charges it, or
    * answers 'awaiting_rider' when the passenger has to confirm. Business refusals come back as
    * AppError codes FINISH_<ERROR> (FINISH_NO_TRAIL_PROOF, FINISH_RIDER_REJECTED, FINISH_TOO_SOON,
    * FINISH_NEEDS_RIDER, FINISH_RIDE_CHANGED, ...); a network or PostgREST failure is thrown as is.
@@ -1021,7 +1021,7 @@ Check `AppError`'s constructor in `packages/api/src/errors.ts` (message, code, s
 Append inside the top-level `describe` of `ride.test.ts` (use the file's existing `mockRpc`):
 
 ```ts
-  describe('respondRideFinish (00693)', () => {
+  describe('respondRideFinish (00694)', () => {
     it('calls rider_respond_ride_finish and returns the answer', async () => {
       mockRpc.mockResolvedValueOnce({ data: { status: 'confirmed' }, error: null });
       await expect(rideService.respondRideFinish('r-1', true)).resolves.toBe('confirmed');
@@ -1039,7 +1039,7 @@ Append inside the top-level `describe` of `ride.test.ts` (use the file's existin
 In `ride.service.ts`, after `riderRespondToGpsUnavailable`:
 
 ```ts
-  /** 00693: the passenger answers "Tu chofer dice que el viaje terminó". It never charges. */
+  /** 00694: the passenger answers "Tu chofer dice que el viaje terminó". It never charges. */
   async respondRideFinish(rideId: string, confirm: boolean): Promise<'confirmed' | 'rejected'> {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase.rpc('rider_respond_ride_finish', {
@@ -1080,7 +1080,7 @@ git commit -m "feat(api): finishRide and respondRideFinish for the finish-ride b
 
 ```ts
 // apps/driver/src/hooks/useFinishRide.ts
-// 00693 "Ya terminé el viaje": the calls, the wait for the passenger and the 60 s cash option.
+// 00694 "Ya terminé el viaje": the calls, the wait for the passenger and the 60 s cash option.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { driverService, rideService } from '@tricigo/api';
 import { isNetworkError, logger, triggerHaptic } from '@tricigo/utils';
@@ -1372,7 +1372,7 @@ Replace `handleCancel` (~line 779):
 ```tsx
   const handleCancel = () => {
     triggerHaptic('warning');
-    // 00693: near the destination the trip was most likely made; finishing it charges it,
+    // 00694: near the destination the trip was most likely made; finishing it charges it,
     // cancelling loses it.
     if (offerFinish) {
       setFinishFromCancel(true);
@@ -1436,7 +1436,7 @@ git commit -m "feat(driver): Ya terminé el viaje banner and sheet"
 
 ```tsx
 // apps/client/src/components/RideFinishConfirmCard.tsx
-// 00693: the driver says the trip is over; the passenger confirms or says no.
+// 00694: the driver says the trip is over; the passenger confirms or says no.
 import React, { useState } from 'react';
 import { View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -1705,7 +1705,7 @@ Follow `CLAUDE.md` § "Rondas de prueba en el emulador". With the driver app on 
 
 - [ ] **Step 3: Document**
 
-Add to `CLAUDE.md` a section "### "Ya terminé el viaje" (00693, 2026-11-20)" covering: when the button shows; the server rules (trail proof, cash now, passenger OK otherwise, cash fallback after 60 s, company and cargo and split rides go to support); that the walk silences step pushes and SMS with `app.ride_finish_walk`; the patched bodies' md5s (`enforce_ride_update_columns` `5abe685b…/4667`, `notify_ride_status_change` `2674ba13…/3854`, `notify_ride_status_sms` `75e29af9…/2241`) and that a migration redefining them must keep the 00693 lines; the diagnosis query:
+Add to `CLAUDE.md` a section "### "Ya terminé el viaje" (00694, 2026-11-20)" covering: when the button shows; the server rules (trail proof, cash now, passenger OK otherwise, cash fallback after 60 s, company and cargo and split rides go to support); that the walk silences step pushes and SMS with `app.ride_finish_walk`; the patched bodies' md5s (`enforce_ride_update_columns` `2291e64e…/4667`, `notify_ride_status_change` `ad07cfa2…/3854`, `notify_ride_status_sms` `0e6bcd37…/2241`) and that a migration redefining them must keep the 00694 lines; the diagnosis query:
 
 ```sql
 SELECT outcome, count(*) FROM rpc_attempt_log
@@ -1713,13 +1713,13 @@ WHERE rpc_name IN ('driver_finish_ride', 'rider_respond_ride_finish') AND create
 GROUP BY 1 ORDER BY 2 DESC;
 ```
 
-In the spec, set "Status: approved, built in 00693", change `company_needs_rider` to `needs_rider` (company rides and card payment methods), and note that a driver-marked arrival keeps its wait while a function-filled arrival does not.
+In the spec, set "Status: approved, built in 00694", change `company_needs_rider` to `needs_rider` (company rides and card payment methods), and note that a driver-marked arrival keeps its wait while a function-filled arrival does not.
 
 - [ ] **Step 4: Commit, then ask for push and PR**
 
 ```bash
 git add CLAUDE.md docs/superpowers/specs/2026-11-20-driver-finish-ride-design.md
-git commit -m "docs: Ya terminé el viaje (00693)"
+git commit -m "docs: Ya terminé el viaje (00694)"
 ```
 
 Ask Eduardo for the OK to push and open the PR (PR body follows `.github/pull_request_template.md`; check it locally with `scripts/lib/pr-gate.mjs` as done for #1230). Tick "JavaScript only: can ship by OTA". After the merge, ask for the OTA of both apps (`eas-update.yml`, runtime 1.8.0); the web and admin deploy with the merge.

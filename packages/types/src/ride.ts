@@ -210,7 +210,7 @@ export interface Ride {
   gps_override_confirmed_at?: string | null;
   /** Distance (m) between the driver's reported GPS and the pickup point. */
   gps_check_distance_m?: number | null;
-  // 00693: "Ya terminé el viaje". driver_finish_ride sets finish_requested_at on a ride that
+  // 00694: "Ya terminé el viaje". driver_finish_ride sets finish_requested_at on a ride that
   // needs the passenger's OK; rider_respond_ride_finish sets one of the two answers.
   finish_requested_at?: string | null;
   finish_confirmed_at?: string | null;

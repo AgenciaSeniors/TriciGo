@@ -1,4 +1,4 @@
--- 00693_driver_finish_ride.sql
+-- 00694_driver_finish_ride.sql
 --
 -- "Ya terminé el viaje": a driver whose app still shows an earlier step finishes
 -- the ride from its GPS trail. Spec: docs/superpowers/specs/2026-11-20-driver-finish-ride-design.md.
@@ -403,48 +403,48 @@ BEGIN
     RETURN 'already';
   END IF;
   IF v_md5 IS DISTINCT FROM p_old_md5 THEN
-    RAISE EXCEPTION '00693: % has an unknown body (md5 %), expected %', p_fn, v_md5, p_old_md5;
+    RAISE EXCEPTION '00694: % has an unknown body (md5 %), expected %', p_fn, v_md5, p_old_md5;
   END IF;
   IF (length(v_src) - length(replace(v_src, v_from, ''))) / length(v_from) <> 1 THEN
-    RAISE EXCEPTION '00693: % does not contain the text to replace exactly once', p_fn;
+    RAISE EXCEPTION '00694: % does not contain the text to replace exactly once', p_fn;
   END IF;
   v_def := pg_get_functiondef(p_fn);
   EXECUTE replace(v_def, v_from, v_to);
   SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = p_fn;
   IF v_md5 IS DISTINCT FROM p_new_md5 THEN
-    RAISE EXCEPTION '00693: % ended with md5 %, expected %', p_fn, v_md5, p_new_md5;
+    RAISE EXCEPTION '00694: % ended with md5 %, expected %', p_fn, v_md5, p_new_md5;
   END IF;
   RETURN 'patched';
 END
 $p$;
 
 SELECT pg_temp.patch_fn('public.enforce_ride_update_columns()'::regprocedure,
-  '0b912f46f8ec7e63eca4777c4b28c495', '5abe685b5af555628d0747d09569b2dd',
+  '0b912f46f8ec7e63eca4777c4b28c495', '2291e64eda11e941e0d2903af2c4b5d1',
 $from1$              AND COALESCE(current_setting('app.ride_payment_to_mixed', true), '') = '1') THEN$from1$,
 $to1$              AND COALESCE(current_setting('app.ride_payment_to_mixed', true), '') = '1')
-     -- 00693: driver_finish_ride's cash fallback, while the ride is still active.
+     -- 00694: driver_finish_ride's cash fallback, while the ride is still active.
      AND NOT (OLD.status IN ('accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination')
               AND OLD.payment_method IN ('tricicoin', 'mixed') AND NEW.payment_method = 'cash'
               AND COALESCE(current_setting('app.ride_payment_to_cash', true), '') = '1') THEN$to1$);
 
 SELECT pg_temp.patch_fn('public.notify_ride_status_change()'::regprocedure,
-  'b99d013d5585771cfd2be51788ae1fa4', '2674ba13c59fcb5ee94c8957573a08d6',
+  'b99d013d5585771cfd2be51788ae1fa4', 'ad07cfa2447b827c44e29da6fb6ff0f0',
 $from2$BEGIN
   v_data := jsonb_build_object($from2$,
 $to2$BEGIN
-  -- 00693: driver_finish_ride walks the missing steps in one go; only 'completed' is news.
+  -- 00694: driver_finish_ride walks the missing steps in one go; only 'completed' is news.
   IF COALESCE(current_setting('app.ride_finish_walk', true), '') = '1' AND NEW.status <> 'completed' THEN
     RETURN NEW;
   END IF;
   v_data := jsonb_build_object($to2$);
 
 SELECT pg_temp.patch_fn('public.notify_ride_status_sms()'::regprocedure,
-  '7d5f465ef54704a7ac2740b13769f26f', '75e29af9875520ba386f7a50058c55f5',
+  '7d5f465ef54704a7ac2740b13769f26f', '0e6bcd37e0800aebe598eb47cefbf3c3',
 $from3$BEGIN
   CASE NEW.status
 $from3$,
 $to3$BEGIN
-  -- 00693: driver_finish_ride walks the missing steps in one go; only 'completed' is news.
+  -- 00694: driver_finish_ride walks the missing steps in one go; only 'completed' is news.
   IF COALESCE(current_setting('app.ride_finish_walk', true), '') = '1' AND NEW.status <> 'completed' THEN
     RETURN NEW;
   END IF;
@@ -482,30 +482,30 @@ DECLARE
 BEGIN
   FOREACH v_fn IN ARRAY c_rpcs LOOP
     IF has_function_privilege('anon', v_fn, 'EXECUTE') THEN
-      RAISE EXCEPTION '00693 check: anon can execute %', v_fn;
+      RAISE EXCEPTION '00694 check: anon can execute %', v_fn;
     END IF;
     IF NOT has_function_privilege('authenticated', v_fn, 'EXECUTE') THEN
-      RAISE EXCEPTION '00693 check: authenticated cannot execute %', v_fn;
+      RAISE EXCEPTION '00694 check: authenticated cannot execute %', v_fn;
     END IF;
   END LOOP;
   FOREACH v_fn IN ARRAY c_helpers LOOP
     IF has_function_privilege('anon', v_fn, 'EXECUTE') OR has_function_privilege('authenticated', v_fn, 'EXECUTE') THEN
-      RAISE EXCEPTION '00693 check: a client can execute %', v_fn;
+      RAISE EXCEPTION '00694 check: a client can execute %', v_fn;
     END IF;
   END LOOP;
   IF EXISTS (SELECT 1 FROM pg_proc p
              WHERE p.oid = ANY ((c_rpcs || c_helpers)::oid[]) AND position(chr(13) IN p.prosrc) > 0) THEN
-    RAISE EXCEPTION '00693 check: a new body holds a carriage return';
+    RAISE EXCEPTION '00694 check: a new body holds a carriage return';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_trigger
                  WHERE tgrelid = 'public.rides'::regclass AND tgname = 'rides_finish_state_reset'
                    AND tgfoid = 'public.tg_rides_finish_state_reset()'::regprocedure AND tgenabled = 'O') THEN
-    RAISE EXCEPTION '00693 check: rides_finish_state_reset is missing or disabled';
+    RAISE EXCEPTION '00694 check: rides_finish_state_reset is missing or disabled';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_trigger
                  WHERE tgrelid = 'public.rides'::regclass AND tgname = 'trg_notify_rider_finish_request'
                    AND tgfoid = 'public.notify_rider_finish_request()'::regprocedure AND tgenabled = 'O') THEN
-    RAISE EXCEPTION '00693 check: trg_notify_rider_finish_request is missing or disabled';
+    RAISE EXCEPTION '00694 check: trg_notify_rider_finish_request is missing or disabled';
   END IF;
   -- 00634: its guard stays the first BEFORE UPDATE row trigger on rides
   -- (tgtype bits: 1 = row, 2 = before, 16 = update).
@@ -514,7 +514,7 @@ BEGIN
     AND (tgtype & 1) = 1 AND (tgtype & 2) = 2 AND (tgtype & 16) = 16
   ORDER BY tgname COLLATE "C" LIMIT 1;
   IF v_first IS DISTINCT FROM 'rides_client_write_guard' THEN
-    RAISE EXCEPTION '00693 check: rides_client_write_guard must fire first among BEFORE UPDATE triggers on rides, % fires before it', v_first;
+    RAISE EXCEPTION '00694 check: rides_client_write_guard must fire first among BEFORE UPDATE triggers on rides, % fires before it', v_first;
   END IF;
 END
 $check$;

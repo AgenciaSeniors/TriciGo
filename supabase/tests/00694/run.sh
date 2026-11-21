@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Rehearsal runner for migration 00693 (local Postgres 16 + PostGIS).
-#   supabase/tests/00693/run.sh none                                              -> RED
-#   supabase/tests/00693/run.sh supabase/migrations/00693_driver_finish_ride.sql  -> GREEN (+ x2, CRLF, negatives)
+# Rehearsal runner for migration 00694 (local Postgres 16 + PostGIS).
+#   supabase/tests/00694/run.sh none                                              -> RED
+#   supabase/tests/00694/run.sh supabase/migrations/00694_driver_finish_ride.sql  -> GREEN (+ x2, CRLF, negatives)
 # Base: the 00660 chain (00659 scaffold + migration, 00660 scaffold-extra + migration), then scaffold-extra.sql.
 set -u
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -250,7 +250,7 @@ if [ "$MIG" != "none" ]; then
   rm -f "$DIR/.crlf.sql"
   val "X2 and leaves the same bodies" \
     "SELECT string_agg(proname || ':' || md5(prosrc), ' ' ORDER BY proname) FROM pg_proc WHERE proname IN ('enforce_ride_update_columns','notify_ride_status_change','notify_ride_status_sms');" \
-    "enforce_ride_update_columns:5abe685b5af555628d0747d09569b2dd notify_ride_status_change:2674ba13c59fcb5ee94c8957573a08d6 notify_ride_status_sms:75e29af9875520ba386f7a50058c55f5" $CRLF_DB
+    "enforce_ride_update_columns:2291e64eda11e941e0d2903af2c4b5d1 notify_ride_status_change:ad07cfa2447b827c44e29da6fb6ff0f0 notify_ride_status_sms:0e6bcd37e0800aebe598eb47cefbf3c3" $CRLF_DB
   echo "== a live body the migration does not know stops it =="
   NEG_DB=pr693neg
   # negcase <name> <sql run on a fresh base before the migration> <error the migration must stop with>
