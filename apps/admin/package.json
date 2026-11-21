@@ -18,7 +18,6 @@
     "@tricigo/theme": "workspace:*",
     "@tricigo/types": "workspace:*",
     "@tricigo/utils": "workspace:*",
-    "minimist": "1.2.5",
     "i18next": "^24.2.2",
     "lucide-react": "^0.460.0",
     "mapbox-gl": "^3.20.0",

@@ -108,9 +108,6 @@ importers:
       mapbox-gl:
         specifier: ^3.20.0
         version: 3.20.0
-      minimist:
-        specifier: 1.2.5
-        version: 1.2.5
       next:
         specifier: 15.5.29
         version: 15.5.29(@babel/core@7.29.0)(@opentelemetry/api@1.9.0)(@types/node@22.19.15)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
@@ -5520,9 +5517,6 @@ packages:
   minimatch@8.0.7:
     resolution: {integrity: sha512-V+1uQNdzybxa14e/p00HZnQNNcTjnRJjDxg2V8wtkjFctq4M7hXFws4oekyTP0Jebeq7QYtpFyOeBAjc88zvYg==}
     engines: {node: '>=16 || 14 >=14.17'}
-
-  minimist@1.2.5:
-    resolution: {integrity: sha512-FM9nNUYrRBAELZQT3xeZQ7fmMOBg6nWNmJKTcgsJeaLstP/UODVpGsr5OhXhhXg6f+qtJ8uiZ+PUxkDWcgIXLw==}
 
   minipass@4.2.8:
     resolution: {integrity: sha512-fNzuVyifolSLFL4NzpF+wEF4qrgqaaKX0haXPQEdQ7NKAN+WecoKMHV09YcuL/DHxrUsYQOK3MiuDf7Ip2OXfQ==}
@@ -13250,8 +13244,6 @@ snapshots:
   minimatch@8.0.7:
     dependencies:
       brace-expansion: 2.0.2
-
-  minimist@1.2.5: {}
 
   minipass@4.2.8: {}
 
