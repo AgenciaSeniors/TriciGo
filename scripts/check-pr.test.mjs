@@ -309,6 +309,21 @@ describe('workflows', () => {
     }
   });
 
+  test('a local action needs a line too', () => {
+    const action = '.github/actions/setup/action.yml';
+    assert.equal(run([{ status: 'A', path: action }]).length, 1);
+    assert.deepEqual(run([{ status: 'A', path: action }], withLine(`Workflow edit: ${action} shares the pnpm setup`)), []);
+  });
+
+  test('the path may sit between backticks, as markdown writes it', () => {
+    assert.deepEqual(run([{ status: 'M', path: ci }], withLine(`Workflow edit: \`${ci}\` caches pnpm in the lint job`)), []);
+    assert.deepEqual(
+      [...migrationEdits('Migration edit: `supabase/migrations/00650_x.sql` fixes a typo in a comment').keys()],
+      ['supabase/migrations/00650_x.sql'],
+    );
+    assert.equal(run([{ status: 'M', path: ci }], withLine(`Workflow edit: \`${ci} caches pnpm in the lint job`)).length, 1);
+  });
+
   test('workflowEdits maps each path to its reason', () => {
     const edits = workflowEdits(`Workflow edit: ${ci} caches pnpm in the lint job\nWorkflow edit: .github/workflows/x.yml short`);
     assert.deepEqual([...edits.keys()], [ci]);

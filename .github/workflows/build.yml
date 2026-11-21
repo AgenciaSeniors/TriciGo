@@ -10,8 +10,10 @@ name: Build
 #   values before it publishes an OTA.
 #
 # Only public values (the Supabase URL and publishable key, also in eas.json); no secret, no Sentry
-# token, so a PR build uploads nothing. The smoke script comes from master, so a PR cannot loosen
-# the check it is judged by.
+# token, so a PR build uploads nothing. The smoke script is taken from master right before it runs,
+# after the PR's install and build. That guards against mistakes, not against a PR set on cheating:
+# this file and the code the job runs come from the PR. A change here needs a "Workflow edit:" line
+# in the PR description, which the PR gate checks from master.
 
 on:
   pull_request:
@@ -34,17 +36,6 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Take the smoke script from master
-        run: |
-          mkdir -p "$RUNNER_TEMP/rules"
-          git fetch --no-tags --depth=1 origin master
-          if git cat-file -e FETCH_HEAD:scripts/ci/smoke-next.sh 2>/dev/null; then
-            git show FETCH_HEAD:scripts/ci/smoke-next.sh > "$RUNNER_TEMP/rules/smoke-next.sh"
-          else
-            echo "::warning::scripts/ci/smoke-next.sh is not on master yet: this PR is judged by its own copy."
-            cp scripts/ci/smoke-next.sh "$RUNNER_TEMP/rules/smoke-next.sh"
-          fi
-
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
 
       - uses: actions/setup-node@v6
@@ -60,6 +51,17 @@ jobs:
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://lqaufszburqvlslpcuac.supabase.co
           NEXT_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_hSzDS_2ivar8CGqUm-yd3w_-65h1Zsc
+
+      - name: Take the smoke script from master
+        run: |
+          mkdir -p "$RUNNER_TEMP/rules"
+          git fetch --no-tags --depth=1 origin master
+          if git cat-file -e FETCH_HEAD:scripts/ci/smoke-next.sh 2>/dev/null; then
+            git show FETCH_HEAD:scripts/ci/smoke-next.sh > "$RUNNER_TEMP/rules/smoke-next.sh"
+          else
+            echo "::warning::scripts/ci/smoke-next.sh is not on master yet: this PR is judged by its own copy."
+            cp scripts/ci/smoke-next.sh "$RUNNER_TEMP/rules/smoke-next.sh"
+          fi
 
       # The first route expected to answer 200 must be an HTML page: the script also requests
       # a /_next/static/ script that page links to.

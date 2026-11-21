@@ -83,11 +83,13 @@ export function reasonFor(body, label) {
   return match && realReason(match[1]) ? match[1] : null;
 }
 
-// `<label>: <path> <reason>` lines: Map(path -> reason), real reasons only.
+// `<label>: <path> <reason>` lines: Map(path -> reason), real reasons only. The path may sit
+// between backticks, as markdown writes it.
 function editLines(body, label) {
   const edits = new Map();
-  for (const m of stripComments(body).matchAll(new RegExp(`^[ \\t]*${label}:[ \\t]+(\\S+)[ \\t]+(.+?)[ \\t]*$`, 'gm'))) {
-    if (realReason(m[2])) edits.set(m[1], m[2]);
+  const line = new RegExp(`^[ \\t]*${label}:[ \\t]+(\`?)([^\\s\`]+)\\1[ \\t]+(.+?)[ \\t]*$`, 'gm');
+  for (const m of stripComments(body).matchAll(line)) {
+    if (realReason(m[3])) edits.set(m[2], m[3]);
   }
   return edits;
 }
@@ -181,13 +183,17 @@ export function checkMigrations({ changes, baseMigrations, masterMigrations = ba
   return result(errors);
 }
 
-const WORKFLOW = /^\.github\/workflows\//;
+// Workflows and the local actions they can use (`uses: ./.github/actions/x`).
+const WORKFLOW = /^\.github\/(workflows|actions)\//;
 
 // A PR runs its own copy of every workflow that triggers on pull_request, and this repository
 // cannot require workflows from master (that ruleset rule is for Enterprise organizations), so an
-// edited workflow could turn a required check green without checking anything. Each workflow file
-// the PR adds, changes, deletes or renames needs a `Workflow edit: <path> <reason>` line, which
-// puts the change in front of the reviewers. A rename is covered by a line for either path.
+// edited workflow could turn a required check green without checking anything. Each file under
+// .github/workflows/ or .github/actions/ the PR adds, changes, deletes or renames needs a
+// `Workflow edit: <path> <reason>` line, which puts the change in front of the reviewers. A
+// rename is covered by a line for either path. This does not stop a PR from changing what those
+// workflows run (its package.json scripts, its code): they guard against mistakes, and only this
+// gate, which runs from master, resists a PR set on cheating.
 // changes: changedFiles(fork, head) with renames.
 export function checkWorkflows({ changes, body }) {
   const edits = workflowEdits(body);
