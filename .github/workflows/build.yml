@@ -61,6 +61,8 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: https://lqaufszburqvlslpcuac.supabase.co
           NEXT_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_hSzDS_2ivar8CGqUm-yd3w_-65h1Zsc
 
+      # The first route expected to answer 200 must be an HTML page: the script also requests
+      # a /_next/static/ script that page links to.
       - name: Serve web and request its routes
         run: >-
           bash "$RUNNER_TEMP/rules/smoke-next.sh" web 3101

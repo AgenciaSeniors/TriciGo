@@ -1740,7 +1740,7 @@ Expected: "PR gate" passes with one cross-review warning; "Lint, Type Check & Te
 >   v6.0.10, Node 20) and eas-update (checkout v4, pnpm v4.3.0, Node 22).
 > - The review found that the deploys never upload Sentry source maps: turbo runs the build in
 >   strict env mode and `SENTRY_AUTH_TOKEN` is not in `turbo.json`, so `@sentry/nextjs` logs "No
->   auth token provided" in every deploy. That is fixed in its own PR, not here.
+>   auth token provided" in every deploy. That goes to its own PR, not this one.
 > - The bundle job sets no `EXPO_PUBLIC_*` value: it checks that the apps bundle, and eas-update.yml
 >   still checks the values before an OTA.
 > - On GitHub the deploy builds take about 1.8 min (web) and 1.1 min (admin). Locally on Windows,

@@ -89,13 +89,14 @@ done
 
 if [ -n "$first_page" ]; then
   html="${RUNNER_TEMP:-/tmp}/$app-page.html"
+  rm -f "$html"
   curl -s --max-time 30 -o "$html" "$base$first_page" || true
   asset=$(grep -o '/_next/static/[^"]*\.js' "$html" 2>/dev/null | head -1 || true)
   if [ -z "$asset" ]; then
     echo "::error::$app $first_page links no /_next/static/ script."
     failed=1
   else
-    got=$(curl -s -o /dev/null --max-time 30 -w '%{http_code}' "$base$asset" || true)
+    got=$(curl -s -g -o /dev/null --max-time 30 -w '%{http_code}' "$base$asset" || true)
     if [ "$got" = 200 ]; then
       echo "ok    $app $asset $got"
     else
