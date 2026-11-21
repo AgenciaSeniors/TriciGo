@@ -459,6 +459,8 @@ Ejemplos verificados en esta sesión:
 
 Si el usuario expresa autorización general ("avanzá con todo"), igual se respeta el patrón PR-por-PR — es deliberado, evita merges accidentales en cascada.
 
+**Protección de `master` (desde el 2026-11-21, parte 2 de los validadores).** Todo entra por PR, y ninguno se mergea con un chequeo requerido en rojo o pendiente ni con un hilo de revisión sin resolver, tampoco con la cuenta dueña (`enforce_admins`). Los chequeos requeridos son `Lint, Type Check & Test`, `PR gate`, `Build web and admin`, `Bundle client`, `Bundle driver`, `Native change vs version`, `Migration rehearsal` y `Secrets and dependency audit`, y cada uno cuenta solo si lo reporta GitHub Actions (app 15368). Un PR abierto antes de que existiera un chequeo queda bloqueado hasta su próximo push ("Update branch" alcanza). En una emergencia, con el OK de Eduardo para ese caso: `gh api -X DELETE repos/AgenciaSeniors/TriciGo/branches/master/protection/enforce_admins`, mergear, y volver a activarlo enseguida con `gh api -X POST repos/AgenciaSeniors/TriciGo/branches/master/protection/enforce_admins`. El JSON completo está en `docs/superpowers/plans/2026-11-20-pr-validators-2-ci-checks.md`, Task 27. Límite: la regla de GitHub que exige que los workflows salgan de `master` es solo para organizaciones con Enterprise, y este repositorio es de una cuenta personal. Un PR puede editar su propio workflow (salvo el del PR gate, que corre desde `master`), así que un cambio en `.github/workflows/` se revisa como un cambio de acceso.
+
 ### Crear PRs con cuerpo largo en PowerShell
 
 Heredocs (`@'…'@`) en PowerShell se rompen seguido cuando el body de la PR tiene markdown con backticks, comillas anidadas, o emojis. **Patrón canónico**:
