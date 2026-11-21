@@ -1367,7 +1367,7 @@ También sanos: los 3 botones flotantes del mapa en `driver/(tabs)/index.tsx` (`
 | RPC `get_destination_suggestions` | 00359 (+ 00360 fix) | Predicciones de destino history-aware; servicio RPC-first con fallback cliente |
 | RPCs de dirección cubana | **00554** | `find_intersection_point` v4 + `suggest_cross_streets` v2: nombres de 1-2 caracteres por palabra completa. Antes buscar la calle "L" matcheaba las 6.883 llamadas "Calle …" y devolvía Calle K |
 | Reverse geocode | 00547 + 00550 + **00570** | `get_nearest_cross_streets` con umbral 8 m (era 20, perdía callejones); `lookup_nearest_poi_ranked` **v3**: filtra por `tricigo_category` (la lista OSM excluía el 84,6 %) + **distancia EFECTIVA a la huella del landmark** (`cuba_pois.footprint_radius_m`, 6 semillas curadas) — el pin sobre la Manzana de Gómez dice Kempinski, no "Rooftop Pool & Bar" |
-| RPC `search_pois_smart` | 00362 trgm + 00550 | Nombres tolerantes a typos; river/lake/fountain salen de la lista de exclusión |
+| RPC `search_pois_smart` | 00362 trgm + 00550 + v2 (00583) + **00696** | Nombres tolerantes a typos; river/lake/fountain salen de la lista de exclusión. Desde 00696, sin origen, o con origen fuera de Cuba (bbox 19.3..23.7 / −85.2..−73.8), busca en todo el país: sin filtro ni término de distancia, `distance_m` NULL; con origen en Cuba, igual que antes |
 | `cuba_search_keywords` | **00551** | SOLO categorías genéricas — 10 marcas borradas (Coppelia/CADECA/ETECSA/Viazul…) porque el anti-placeholder hundía al lugar exacto buscado |
 | Resolver `searchResultEmoji` | `packages/utils/src/addressSearch.ts` | Emoji de categoría en TODO resultado: tricigo cat → calle 🛣️ / esquina 🔀 → categoría cruda → keyword del nombre → 📍 |
 | Anti-pin-inventado | 00546 + `isPlaceholderAddress` | Las sugerencias de transversal llevan coordenada `NaN` + `needsResolution` a propósito: antes se rellenaban con el GPS del pasajero y una dirección a medio escribir llegaba a viajes reales |
@@ -1540,6 +1540,7 @@ Referencia canónica: `apps/client/src/components/AddressSearchInput.tsx`. Mismo
 | *(00555–00569: otras áreas, no search)* | | |
 | **00570** | **Huella de landmarks** — `cuba_pois.footprint_radius_m` + `lookup_nearest_poi_ranked` v3 (PR #976, **aplicada 2026-08-21**) | El pin sobre un landmark-cuadra decía su sub-local: "Rooftop Pool & Bar" (11.6 m) le ganaba al Kempinski (23 m) porque las bandas de 10 m van contra el PUNTO que representa la cuadra. Distancia efectiva `GREATEST(0, cruda − huella)` en gather/bandas/orden/**`distance_m` devuelto**; desempates finales cruda + `p.id` |
 | **00571** | **Limpieza curada de `cuba_pois`** + el sync deja de resucitar filas desactivadas (PR #978, **aplicada 2026-08-21**) | 757 filas activas FUERA de Cuba (Bahamas/Caimán/cruceros), dupes tele-transportados de hoteles famosos ("Kempinski" en Nuevo Vedado a d=0), y el punto del admin "Parque Central" movido al parque real. **Paso 0 obligatorio**: `bulk_upsert_pois`/`apply_osm_delta_batch` forzaban `is_active=TRUE` al re-encontrar la fila upstream — sin ese parche, TODA limpieza no-admin se revertía en el sync semanal |
+| 00696 | `search_pois_smart`: búsqueda nacional sin origen o con origen fuera de Cuba | Bbox 19.3..23.7 / −85.2..−73.8: sin filtro ni término de distancia, `distance_m` NULL; con origen en Cuba, igual que antes |
 
 **Numeración próxima libre — calculala, no la leas de acá.** El número escrito en este archivo vence en horas: el 2026-08-21 caducó **dos veces el mismo día** (00571 se la llevó un merge, 00573 un PR abierto minutos después de documentarla). Son dos consultas y **hacen falta las dos**:
 
@@ -1571,6 +1572,10 @@ for pr in $(gh pr list --state open --json number --jq '.[].number'); do gh pr v
 - **`packages/api/src/__tests__/ride.integration.test.ts` mockea `@tricigo/utils` entero**: cualquier util nuevo que use `ride.service.ts` hay que agregarlo a ese `vi.mock` o la suite falla con "No 'X' export is defined on the mock".
 
 #### Debugging guide cuando aparezca un bug nuevo de search
+
+**Síntoma: "Sin ubicación (o desde el exterior) no aparece ningún lugar nuestro"**
+
+`search_pois_smart` antes de 00696 devolvía 0 filas sin origen y filtraba todo con 30 km desde afuera. El cliente pasa todo origen por `searchOriginInCuba` (`@tricigo/utils`) y la Edge Function por `cubaProximity`. Mapbox devuelve direcciones en inglés para muchos POIs aunque se pida `language=es`: las reescribe `localizeMapboxAddress`.
 
 **Síntoma: "No aparece lugar X en la búsqueda"**
 

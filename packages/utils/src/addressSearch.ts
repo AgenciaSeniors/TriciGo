@@ -11,7 +11,7 @@
 // the ranking + label + constants layer on top.
 // ============================================================
 
-import { haversineDistance, computeSpecificity, tricigoCategoryEmoji, isGenericStreetAddress, type SearchBoxResult } from './geo';
+import { haversineDistance, searchOriginInCuba, computeSpecificity, tricigoCategoryEmoji, isGenericStreetAddress, type SearchBoxResult } from './geo';
 import { stripAccents, fuzzyMatch } from './fuzzyMatch';
 import { CUBA_PROVINCES, CUBA_MUNICIPALITIES } from './cuba-geo';
 
@@ -336,6 +336,7 @@ export function scoreSearchResult(
   proximity?: GeoPointLike | null,
   frequentZones?: ReadonlyArray<GeoPointLike>,
 ): number {
+  const origin = searchOriginInCuba(proximity);
   const q = stripAccents(query.toLowerCase().trim());
   const name = stripAccents((result.place_name ?? '').toLowerCase().trim());
 
@@ -357,10 +358,10 @@ export function scoreSearchResult(
 
   // Distance — closer is better, normalized over a 20 km metro range
   let distScore = 0.5;
-  if (proximity) {
+  if (origin) {
     const dist = haversineDistance(
       { latitude: result.latitude, longitude: result.longitude },
-      proximity,
+      origin,
     );
     distScore = Math.max(0, 1 - dist / 20_000);
   }
@@ -409,16 +410,17 @@ export function rankSearchResults<T extends ScorableResult>(
   proximity?: GeoPointLike | null,
   frequentZones?: ReadonlyArray<GeoPointLike>,
 ): T[] {
+  const origin = searchOriginInCuba(proximity);
   return results
     .map((r, i) => ({
       r,
       i,
-      bucket: proximity
+      bucket: origin
         ? proximityBucket(
-            haversineDistance({ latitude: r.latitude, longitude: r.longitude }, proximity),
+            haversineDistance({ latitude: r.latitude, longitude: r.longitude }, origin),
           )
         : 0,
-      score: scoreSearchResult(r, query, proximity, frequentZones),
+      score: scoreSearchResult(r, query, origin, frequentZones),
     }))
     .sort((a, b) => a.bucket - b.bucket || b.score - a.score || a.i - b.i)
     .map((x) => x.r);

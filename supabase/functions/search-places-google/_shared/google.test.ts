@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { computeCacheKey, googlePlacesAutocomplete } from './google.ts';
+import { computeCacheKey, cubaProximity, googlePlacesAutocomplete } from './google.ts';
 
 // QA round 3 (2026-11-20):
 //   R3-04: "Vedado" came back as "Vedado, Havana, Cuba". The autocomplete call
@@ -159,5 +159,41 @@ describe('computeCacheKey', () => {
 
     expect(a.hash).toBe(b.hash);
     expect(a.proximityKey).toBe('23.14,-82.36');
+  });
+});
+
+describe('cubaProximity (QA R5-07)', () => {
+  it('keeps a point inside Cuba', () => {
+    expect(cubaProximity({ latitude: 23.1352, longitude: -82.3597 })).toEqual({ latitude: 23.1352, longitude: -82.3597 });
+    expect(cubaProximity({ latitude: 20.0247, longitude: -75.8219 })).toEqual({ latitude: 20.0247, longitude: -75.8219 });
+  });
+  it('drops a point outside Cuba', () => {
+    expect(cubaProximity({ latitude: -25.4572, longitude: -54.5894 })).toBeNull(); // Paraguay
+    expect(cubaProximity({ latitude: 25.7617, longitude: -80.1918 })).toBeNull();  // Miami
+    expect(cubaProximity({ latitude: 23.71, longitude: -82.36 })).toBeNull();      // just north of the bbox
+  });
+  it('keeps the bbox edge', () => {
+    expect(cubaProximity({ latitude: 23.7, longitude: -85.2 })).toEqual({ latitude: 23.7, longitude: -85.2 });
+  });
+  it('rejects what is not a finite point', () => {
+    expect(cubaProximity(null)).toBeNull();
+    expect(cubaProximity(undefined)).toBeNull();
+    expect(cubaProximity('23,-82')).toBeNull();
+    expect(cubaProximity({ latitude: '23.1', longitude: -82.3 })).toBeNull();
+    expect(cubaProximity({ latitude: Number.NaN, longitude: -82.3 })).toBeNull();
+  });
+});
+
+describe('national Google request', () => {
+  it('restricts autocomplete to Cuba when there is no proximity', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ suggestions: [] }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    await googlePlacesAutocomplete('capitolio', CONFIG, undefined);
+    const init = vi.mocked(fetch).mock.calls[0]?.[1];
+    const body = JSON.parse(String(init?.body));
+    expect(body.locationRestriction).toEqual({
+      rectangle: { low: { latitude: 19.5, longitude: -85 }, high: { latitude: 23.5, longitude: -74 } },
+    });
+    expect(body).not.toHaveProperty('locationBias');
   });
 });
