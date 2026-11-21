@@ -165,7 +165,9 @@
         "^apps/driver/app/\\(tabs\\)/profile\\.tsx$",
         "^apps/web/src/hooks/(useChat|useRiderLocationSharing)\\.ts$",
         "^scripts/ci/",
-        "^scripts/sql/"
+        "^scripts/sql/",
+        "^\\.gitleaks\\.toml$",
+        "^security/"
       ],
       "migrationWords": [
         "rls", "grant", "grants", "revoke", "policy", "policies", "role", "roles", "auth",

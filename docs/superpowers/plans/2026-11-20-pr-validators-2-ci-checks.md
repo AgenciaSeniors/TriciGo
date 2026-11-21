@@ -2888,6 +2888,40 @@ Expected: fails with `run.sh none exited 0 without a FAIL line`. Record the link
 
 # PR 2e — Secrets and new dependency advisories
 
+> **As built:** what the reviews of 2a and 2d taught was applied from the start.
+> - The workflow takes `scripts/ci`, `scripts/lib`, `.gitleaks.toml` and `security/` from master
+>   (`git archive`), so a PR cannot widen the allowlist or accept its own advisory. Such a change
+>   lands in its own PR first.
+> - The self-test takes the config path as its second argument.
+> - The audit CLI also compares two saved reports (`--base-report`/`--head-report`), which gives it
+>   offline tests: exit codes, the accepted list, bad input.
+> - `pnpm audit` gets a 3-minute limit per call (four calls fit in the 20-minute job), and the
+>   temporary worktree is removed even when the audit fails.
+> - The job pins `ubuntu-24.04`.
+>
+> After the code review of the branch:
+> - A PR cannot use its own suppressions. The workflow removes its `.gitleaksignore`, fails on an
+>   added inline allow comment of gitleaks (the marker is assembled in the shell, so no file of the
+>   repo carries it), and the audit fails on a change to `auditConfig` in package.json or
+>   pnpm-workspace.yaml. `pnpm audit` gets `--registry` and `--audit-level` on the command line, so
+>   a `.npmrc` change is not refused.
+> - Merge commits are scanned against their first parent in a second pass: the first pass
+>   (`--no-merges`) never reads the lines a merge brings of its own.
+> - The allowlist holds the three exact public values, anchored on the secret (`regexTarget =
+>   "secret"`), and the self-test also prints what the default rules alone do with them.
+> - An accepted advisory names its `module` and ends at most a year from today, on a real date.
+>
+> After the second review:
+> - The head is audited in a fresh worktree of the commit the auditConfig check read, and the PR's
+>   own tests run last, so nothing of the PR runs before the audit. `pnpm audit` runs a
+>   `.pnpmfile.cjs` (or a `pnpmfile`/`global-pnpmfile` named in `.npmrc`), measured with pnpm
+>   9.15.4: `npm_config_ignore_pnpmfile=true` in its environment turns all three off.
+> - In pnpm-workspace.yaml any change is refused when either version mentions auditConfig.
+> - `scripts/ci/gitleaks-scan.sh` holds the inline-comment check and both passes; the self-test runs
+>   it on a token added only by a merge and on a token behind the inline comment. The merge pass
+>   reads the first-parent line only, so other PRs' lines brought by "Update branch" are not read.
+> - The PR's own `.gitleaks.toml` and accepted list are validated without being used.
+
 Files:
 - Create `.gitleaks.toml`, `scripts/ci/gitleaks-selftest.sh`.
 - Create `scripts/ci/lib/audit-diff.mjs`, `scripts/ci/audit-diff.test.mjs`, `scripts/ci/audit-new-advisories.mjs`.
