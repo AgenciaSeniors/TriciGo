@@ -23,7 +23,7 @@ jobs:
   security:
     name: Secrets and dependency audit
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,12 +51,38 @@ jobs:
       - name: gitleaks self-test
         run: bash "$RUNNER_TEMP/rules/scripts/ci/gitleaks-selftest.sh" "$RUNNER_TEMP/gitleaks" "$RUNNER_TEMP/rules/.gitleaks.toml"
 
+      # gitleaks skips a line that carries its inline allow comment and the findings listed in a
+      # .gitleaksignore. Both would come from the PR itself, so the first fails the check and the
+      # second is removed: master's .gitleaks.toml is the only way to let a value through. The
+      # marker is assembled here, so this file does not carry it.
+      - name: No inline gitleaks allow comment added by this PR
+        run: |
+          base=$(git merge-base origin/master HEAD)
+          marker="gitleaks:""allow"
+          if git log --format= -p -U0 --cc --no-color --no-ext-diff "$base..HEAD" \
+              | grep -E '^[+ ]?\+' | grep -vE '^\+\+\+ ' | grep -F "$marker"; then
+            echo "::error::this PR adds the inline allow comment of gitleaks ($marker). A public value goes in .gitleaks.toml, in its own PR."
+            exit 1
+          fi
+
       - name: Secrets in the commits of this PR
         run: |
           base=$(git merge-base origin/master HEAD)
-          echo "scanning $(git rev-list --count "$base..HEAD") commit(s)"
-          "$RUNNER_TEMP/gitleaks" git . --config "$RUNNER_TEMP/rules/.gitleaks.toml" --log-opts="$base..HEAD" \
-            --no-banner --redact --exit-code 1
+          rm -f .gitleaksignore
+          mkdir -p "$RUNNER_TEMP/no-ignore"
+          scan() {
+            "$RUNNER_TEMP/gitleaks" git . --config "$RUNNER_TEMP/rules/.gitleaks.toml" \
+              --gitleaks-ignore-path "$RUNNER_TEMP/no-ignore" --log-opts="$1" --no-banner --redact --exit-code 1
+          }
+          echo "scanning $(git rev-list --count --no-merges "$base..HEAD") commit(s)"
+          scan "--no-merges $base..HEAD"
+          # A merge commit can bring lines of its own (a conflict resolution, or an edit made during
+          # the merge). Its diff against the first parent holds them.
+          merges=$(git rev-list --count --merges "$base..HEAD")
+          if [ "$merges" -gt 0 ]; then
+            echo "scanning $merges merge commit(s) against their first parent"
+            scan "--merges --diff-merges=first-parent $base..HEAD"
+          fi
 
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
 
