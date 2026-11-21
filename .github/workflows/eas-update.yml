@@ -1,23 +1,15 @@
 # Publish an OTA (JS-only) update via EAS Update.
 #
 # ALWAYS publish OTA updates through this workflow — never `eas update` from a
-# local machine. Two reasons, both verified:
+# local machine. The reason, verified: `eas update` bundles JS locally and does
+# NOT read the env block in eas.json (that only applies to `eas build`). Without
+# the EXPO_PUBLIC_* vars below, the bundle inlines an EMPTY Supabase URL and
+# Mapbox token — and ships that to the whole fleet over the air.
 #
-# 1. env inlining: `eas update` bundles JS locally and does NOT read the env
-#    block in eas.json (that only applies to `eas build`). Without the
-#    EXPO_PUBLIC_* vars below, the bundle inlines an EMPTY Supabase URL and
-#    Mapbox token — and ships that to the whole fleet over the air.
-#
-# 2. fingerprint parity (driver): apps/driver uses runtimeVersion policy
-#    "fingerprint", which content-hashes native-affecting files including the
-#    local config plugins (plugins/with-*.js). A Windows checkout (CRLF)
-#    produces a different hash than a Linux checkout (LF), so an update
-#    published from Windows would target a runtime no CI/EAS-built binary has
-#    and silently never arrive. Publishing from this Linux runner guarantees
-#    the hash matches Linux-built binaries.
-#
-# Corollary of (2): driver STORE builds must also be produced from a Linux
-# tree (eas-build.yml / GitHub Actions), not from a Windows machine.
+# Both apps use runtimeVersion { policy: "appVersion" }: an OTA reaches every
+# installed binary with the same expo.version. A native change needs an
+# expo.version bump and a store build first; native-fingerprint.yml checks that
+# on every PR.
 
 name: EAS Update (OTA)
 

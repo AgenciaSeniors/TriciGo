@@ -2003,6 +2003,23 @@ ready; ask Eduardo for the merge OK.
 
 # PR 2c — Native change vs version
 
+> **As built:**
+> - The workflow takes the generator, the comparison and the rules from master (`git archive`),
+>   like the other checks; until they are there, the PR's own copy runs with a warning. The PR's
+>   own rules tests run last.
+> - Besides `@expo/fingerprint`'s defaults, three sources are skipped: the version fields of the
+>   Expo config, the `package.json` scripts and the `.gitignore` files. None changes the binary.
+>   `sourceSkipMask` throws when the installed version lacks one of the flags, so a rename cannot
+>   silently stop skipping it.
+> - The version comes from the resolved Expo config (`@expo/config` `getConfig`): both apps have an
+>   `app.config.js` over `app.json`. A version that is not `x.y.z` fails instead of passing.
+> - The job pins `ubuntu-24.04` and uses the pnpm and Node of eas-update.yml.
+> - The header of eas-update.yml still described the old `fingerprint` runtime policy of the
+>   driver; both apps use `appVersion` now, so that part was replaced.
+> - Measured locally (Windows, 2026-11-21): about 2 minutes per fingerprint; the same tree twice
+>   gives the same hash for each app; bumping only `expo.version` keeps the hash; adding an Android
+>   permission changes `contents:expoConfig` and fails.
+
 Files:
 - Create `scripts/ci/lib/fingerprint-rules.mjs` and `scripts/ci/fingerprint-rules.test.mjs`.
 - Create `scripts/ci/native-fingerprint.mjs` and `scripts/ci/compare-fingerprints.mjs`.
