@@ -233,7 +233,6 @@ export function AvatarCropModal({ imageUrl, visible, onCancel, onConfirm }: Avat
           userSelect: 'none',
         }}
       >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           ref={imgRef}
           src={imageUrl}

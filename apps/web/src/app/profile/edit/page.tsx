@@ -316,7 +316,6 @@ export default function EditProfilePage() {
           }}
         >
           {avatarUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
             <img src={avatarUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
           ) : (
             <svg width="48" height="48" viewBox="0 0 24 24" fill="#ccc" stroke="none" aria-hidden="true">

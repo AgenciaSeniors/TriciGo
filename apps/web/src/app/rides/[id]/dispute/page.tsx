@@ -444,7 +444,6 @@ export default function RideDisputePage() {
       <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', marginBottom: '1.5rem' }}>
         {photos.map((p, index) => (
           <div key={p.previewUrl} style={{ position: 'relative', width: 80, height: 80 }}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={p.previewUrl}
               alt={t('dispute.evidence_photo', { defaultValue: 'Foto de evidencia {{n}}', n: index + 1 })}

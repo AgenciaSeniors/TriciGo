@@ -89,14 +89,12 @@ export function WebFooter() {
           title="NETOPIA Payments"
           aria-label="NETOPIA Payments"
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src="https://mny.ro/np-black-0.svg"
             alt="NETOPIA Payments"
             className="netopia-badge netopia-badge-light"
             loading="lazy"
           />
-          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src="https://mny.ro/np-white-0.svg"
             alt="NETOPIA Payments"

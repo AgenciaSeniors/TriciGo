@@ -54,7 +54,6 @@ export default async function OpengraphImage() {
             padding: 40,
           }}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={logoSrc} width={560} height={133} alt="TriciGo" />
           <div style={{ display: 'flex', fontSize: 54, fontWeight: 800, color: '#f8fafc', letterSpacing: -0.5 }}>
             Muévete por Cuba
