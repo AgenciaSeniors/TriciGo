@@ -15,11 +15,15 @@ here="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
+# The probe repositories need an author for every commit and merge; a CI runner has none.
+export GIT_AUTHOR_NAME=selftest GIT_AUTHOR_EMAIL=selftest@example.invalid
+export GIT_COMMITTER_NAME=selftest GIT_COMMITTER_EMAIL=selftest@example.invalid
+
 # commit_file DIR FILE CONTENT MESSAGE
 commit_file() {
   printf '%s\n' "$3" > "$1/$2"
   git -C "$1" add "$2"
-  git -C "$1" -c user.email=t@t -c user.name=t commit -q -m "$4"
+  git -C "$1" commit -q -m "$4"
 }
 
 # probe NAME CONFIG CONTENT -> prints the exit code of gitleaks on a one-commit repository holding CONTENT
