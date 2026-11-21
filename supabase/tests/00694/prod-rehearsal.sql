@@ -13,7 +13,7 @@
 -- Run prod-rehearsal.sql in the SQL Editor or through execute_sql, before applying 00694.
 DO $rehearsal$
 DECLARE
-  c_mig_md5  constant text := 'eefccfcf50b4420eb2ff00f636c98959';
+  c_mig_md5  constant text := 'c7439bd10bfc197b85d1e129817ffc39';
   v_mig      text := $mig$-- 00694: a silent nudge keeps a driver online when the phone stops the app.
 --
 -- Most driver shifts are ended by the system, not by the driver: the phone stops the app in the
@@ -210,12 +210,19 @@ $function$;
 REVOKE ALL ON FUNCTION public.driver_keepalive(uuid, double precision, double precision) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.driver_keepalive(uuid, double precision, double precision) TO authenticated, service_role;
 
--- 5. Every minute. cron.schedule keeps a paused job paused: switch it back on.
+-- 5. The nudge every minute, and the retention of its rows: 30 days to see how the nudges went (the
+--    streak and the daily cap only read the last day). About 100 rows a day measured, so one
+--    statement a day is enough. cron.schedule keeps a paused job paused: switch it back on.
 DO $cron$
 DECLARE
   v_job bigint;
 BEGIN
   v_job := cron.schedule('nudge-stale-drivers', '* * * * *', 'SELECT public.nudge_stale_drivers();');
+  IF EXISTS (SELECT 1 FROM cron.job WHERE jobid = v_job AND NOT active) THEN
+    PERFORM cron.alter_job(v_job, active := true);
+  END IF;
+  v_job := cron.schedule('prune-driver-keepalive-nudges', '23 3 * * *',
+    'DELETE FROM public.driver_keepalive_nudges WHERE sent_at < now() - interval ''30 days'';');
   IF EXISTS (SELECT 1 FROM cron.job WHERE jobid = v_job AND NOT active) THEN
     PERFORM cron.alter_job(v_job, active := true);
   END IF;
@@ -263,6 +270,9 @@ BEGIN
   END IF;
   IF NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'nudge-stale-drivers' AND active) THEN
     RAISE EXCEPTION '00694: the nudge-stale-drivers job is not scheduled';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'prune-driver-keepalive-nudges' AND active) THEN
+    RAISE EXCEPTION '00694: the prune-driver-keepalive-nudges job is not scheduled';
   END IF;
 END
 $check$;

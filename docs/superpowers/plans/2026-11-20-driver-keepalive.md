@@ -38,6 +38,7 @@ high-priority messages in check:
 1. **Migration 00694** (00692 is the support alert title, PR pending):
    - `driver_keepalive_nudges`: one row per nudge (driver, the heartbeat it answers, streak,
      answered_at, with_location). Lock table: RLS, no policies, service_role only.
+   - Cron `prune-driver-keepalive-nudges` (03:23 UTC) keeps 30 days of nudges (about 100 a day).
    - `nudge_stale_drivers()`, cron `nudge-stale-drivers` every minute: online drivers 5 minutes or
      more without a heartbeat and not yet nudged for this gap, within the limits above; one
      `send-push` call (`cron_http_post`, label `driver-keepalive`) with category `driver_keepalive`.
@@ -71,7 +72,10 @@ high-priority messages in check:
 - Migration rehearsed in prod inside a rolled-back block: a QA driver made stale is nudged once,
   not twice for the same gap, the streak and the daily cap stop it, and `driver_keepalive` writes
   the heartbeat and marks the nudge. Done on 2026-11-21 with `supabase/tests/00694/prod-rehearsal.sql`:
-  14 checks, 0 failures, 246 ms; afterwards prod had no table, function, job or setting of 00694.
+  14 checks, 0 failures; afterwards prod had no table, function, job or setting of 00694.
+- Local rehearsal for CI (`supabase/tests/00694/run.sh`, stubs for the heartbeat, the position and
+  the HTTP call): fails without the migration, passes with it applied twice and from a CRLF copy,
+  and fails when the streak limit, the one-nudge-per-gap rule or the retention job is removed.
 - Emulator: a logged-in driver, the app killed, a nudge sent, and the heartbeat arriving from the
   headless task. Done on 2026-11-21 for the location task (heartbeat with no screen after the
   entry-point fix). Still open: a nudge waking a process that is already dead. It has to be checked
