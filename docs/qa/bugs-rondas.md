@@ -1,6 +1,6 @@
 # Bugs de las rondas de prueba
 
-Registro de lo que encuentran las rondas de prueba en el emulador. Sirve para volver a probar cada bug cuando se arregla. Cómo se arma el emulador y con qué cuentas se prueba: `CLAUDE.md` § "Rondas de prueba en el emulador".
+Registro de lo que encuentran las rondas de prueba en el emulador. Sirve para volver a probar cada bug cuando se arregla. Cómo se arma el emulador y con qué cuentas se prueba: `CLAUDE.md` § "Rondas de prueba en el emulador". Para que otro dev haga una ronda con su Claude y reporte lo que encuentre: `docs/qa/guia-rondas.md`.
 
 **Estados:**
 - **abierto:** nadie lo está arreglando.
