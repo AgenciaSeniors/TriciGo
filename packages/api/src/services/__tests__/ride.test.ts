@@ -2805,3 +2805,52 @@ describe('rideService.getMySignupPromotion', () => {
     });
   });
 });
+
+describe('rideService.respondRideFinish (00694)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockRpc.mockReset();
+  });
+  afterEach(() => {
+    mockRpc.mockReset();
+  });
+
+  it('calls rider_respond_ride_finish and returns the answer', async () => {
+    mockRpc.mockResolvedValueOnce({ data: { status: 'confirmed' }, error: null });
+
+    await expect(rideService.respondRideFinish('r-1', true)).resolves.toBe('confirmed');
+    expect(mockRpc).toHaveBeenCalledWith('rider_respond_ride_finish', { p_ride_id: 'r-1', p_confirm: true });
+  });
+
+  it('returns rejected when the passenger says no', async () => {
+    mockRpc.mockResolvedValueOnce({ data: { status: 'rejected' }, error: null });
+
+    await expect(rideService.respondRideFinish('r-1', false)).resolves.toBe('rejected');
+    expect(mockRpc).toHaveBeenCalledWith('rider_respond_ride_finish', { p_ride_id: 'r-1', p_confirm: false });
+  });
+
+  it('maps an error answer to an AppError', async () => {
+    mockRpc.mockResolvedValueOnce({ data: { error: 'no_request' }, error: null });
+
+    await expect(rideService.respondRideFinish('r-1', false)).rejects.toMatchObject({
+      name: 'AppError', code: 'FINISH_RESPONSE_NO_REQUEST',
+    });
+  });
+
+  it('throws the PostgREST error as is', async () => {
+    mockRpc.mockResolvedValueOnce({ data: null, error: { message: 'Failed to fetch' } });
+
+    const err = await rideService.respondRideFinish('r-1', true).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toBeInstanceOf(AppError);
+    expect((err as Error).message).toBe('Failed to fetch');
+  });
+
+  it('turns a deadlock (40P01) into FINISH_RESPONSE_RETRY so the app can say "try again"', async () => {
+    mockRpc.mockResolvedValueOnce({ data: null, error: { code: '40P01', message: 'deadlock detected' } });
+
+    await expect(rideService.respondRideFinish('r-1', true)).rejects.toMatchObject({
+      name: 'AppError', code: 'FINISH_RESPONSE_RETRY', statusCode: 409,
+    });
+  });
+});
