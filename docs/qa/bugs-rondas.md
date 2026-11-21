@@ -36,7 +36,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 | R2-14 | Pasajero | Calificar y chat | Lector de pantalla: estrellas sin número y remitente del chat genérico | verificado (ronda 3) |
 | R3-01 | Pasajero | Inicio → "Tu último viaje" | "Volver a [destino]" termina en "Ubicación inválida" y no deja pedir el viaje | verificado (ronda 4) |
 | R3-02 | Pasajero | Elegir servicio | Con la app en inglés, el selector de servicio sigue casi todo en español | verificado (ronda 4) |
-| R3-03 | Pasajero | Buscar destino y parada | El campo de búsqueda no toma el foco al abrirse: hay que tocarlo | arreglado (#1234) |
+| R3-03 | Pasajero | Buscar destino y parada | El campo de búsqueda no toma el foco al abrirse: hay que tocarlo | verificado (ronda 5) |
 | R3-04 | Pasajero | Buscar destino | Las direcciones de Google llegan en inglés ("Vedado, Havana, Cuba") | verificado (ronda 4) |
 | R3-05 | Pasajero | Buscar destino | Elegir una zona de Google ("Vedado") ya no pide confirmar el punto en el mapa | verificado (ronda 4) |
 | R3-06 | Pasajero y conductor | Notificaciones | Abrir la app o volver al inicio borra todas sus notificaciones del teléfono | verificado (ronda 4) |
@@ -48,8 +48,19 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 | R4-03 | Pasajero | Pantallas claras | La hora y la batería de la barra de estado salen en blanco sobre el fondo crema (a confirmar fuera del dev client) | verificado (con #1234) |
 | R4-04 | Pasajero | Buscar destino y parada | "BUSCAR CERCA" sale en filas de 6 y 2, con las etiquetas pegadas ("HospitalesFarmaciasRestaurantes") | verificado (con #1234) |
 | R4-05 | Pasajero | Inicio → "Recientes" | La fila sale apilada: el punto, el nombre, "Hace 5h" y la flecha uno debajo del otro | verificado (con #1234) |
-| R4-06 | Pasajero | Centro de Seguridad | "Reportar Problema de Seguridad" lleva a la Ayuda, y la Ayuda dice que se reporta desde el Centro de Seguridad | arreglado (#1234) |
-| R4-07 | Pasajero | Elegir servicio | El subtítulo de Mensajería es "Delivery" en español, y repite el nombre en inglés y portugués | arreglado (#1234) |
+| R4-06 | Pasajero | Centro de Seguridad | "Reportar Problema de Seguridad" lleva a la Ayuda, y la Ayuda dice que se reporta desde el Centro de Seguridad | verificado (ronda 5) |
+| R4-07 | Pasajero | Elegir servicio | El subtítulo de Mensajería es "Delivery" en español, y repite el nombre en inglés y portugués | verificado (ronda 5) |
+| R5-01 | Pasajero | Regalo y formularios | Los avisos de validación salen técnicos: "Validation error: : Número cubano inválido…" | abierto |
+| R5-02 | Pasajero | Hojas con campos | Atrás con el teclado abierto cierra la hoja entera y se pierde lo escrito | abierto |
+| R5-03 | Pasajero | Ajustes | Los interruptores no tienen etiqueta para el lector de pantalla | abierto |
+| R5-04 | Pasajero | Buscar destino y elegir servicio | Volver, la X de borrar e Intercambiar recogida y destino no tienen etiqueta | abierto |
+| R5-05 | Pasajero | Elegir servicio | Con la recogida fuera de Cuba no hay precios y el botón dice "Selecciona recogida y destino", sin explicar por qué | abierto |
+| R5-06 | Pasajero | Buscar destino | Los lugares de Mapbox llegan en inglés ("Havana, Havana Province, Cuba") | en arreglo (#1245) |
+| R5-07 | Pasajero | Buscar destino | Sin ubicación o fuera de Cuba, la búsqueda no devuelve ninguno de nuestros lugares (El Capitolio no aparece) | en arreglo (#1245) |
+| R5-08 | Pasajero | Elegir servicio | Un código promocional que no existe no muestra ningún mensaje | abierto |
+| R5-09 | Pasajero | Notificaciones | Tres notificaciones al aceptar y dos al cancelar; las de la app caen en "Miscellaneous" | abierto |
+| R5-10 | Pasajero | Notificaciones | "Conductor cerca" sale sin el nombre del conductor | abierto |
+| R5-11 | Pasajero | Mensajería | Se puede pedir un envío con el formulario vacío: se crea sin destinatario, sin teléfono y sin vehículo | abierto |
 
 ## Fichas
 
@@ -273,6 +284,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Arreglo (#1224):** `AddressSearchInput` tiene `autoFocus`, que llama a `focus()` 150 ms después de montarse (con el `autoFocus` de `TextInput`, Android a veces no abre el teclado). Lo usan el buscador del inicio (destino, recogida y parada) y el de agregar parada durante el viaje. La etiqueta del campo para el lector de pantalla ya no está fija en "Buscar dirección": es el texto del campo.
 - **Vuelve a pasar (ronda 4, 2026-11-20), solo en el buscador de parada.** El de destino abre el teclado unos 4 s después (el emulador estaba cargado). El de "AGREGAR PARADA", en elegir servicio, queda con el foco pero sin teclado: `mInputShown=false` 30 s después, en dos intentos. logcat muestra `ImeTracker … onRequestShow at ORIGIN_CLIENT_SHOW_SOFT_INPUT` y enseguida `onFailed at PHASE_CLIENT_VIEW_SERVED`: el `focus()` de los 150 ms llega antes de que Android conecte el campo con el teclado. En el de destino, y en "Agregar parada" durante un viaje en curso, el mismo pedido termina en `onShown`. Para verlo: `adb logcat -d | grep ImeTracker` después de abrir cada buscador.
 - **Arreglo (#1234):** `scheduleAutoFocus` (`apps/client/src/lib/autoFocusInput.ts`) vuelve a intentar a los 600 ms y a los 1,4 s, con `blur()` y `focus()`, mientras el campo tenga el foco y el teclado no haya abierto. Un segundo `focus()` solo no sirve: React Native no enfoca de nuevo el campo que cree enfocado. Si la persona tocó otra cosa, no le saca el foco.
+- **Verificado (ronda 5, 2026-11-21):** en el teléfono, "AGREGAR PARADA · 0/3" abre "Buscar parada intermedia" con el teclado abierto sin tocar el campo (`mInputShown=true` al segundo intento de leerlo).
 
 ### R3-04 · Las direcciones de Google llegan en inglés
 
@@ -392,6 +404,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Esperado:** a decidir. Un formulario para elegir el viaje y contar qué pasó, o un ticket de soporte con el tema de seguridad ya elegido. Como mínimo, que la respuesta de la Ayuda no mande de vuelta al mismo lugar.
 - **Volver a probar:** los pasos de arriba.
 - **Arreglo (#1234):** el Centro de Seguridad abre la Ayuda con `?newTicket=safety`, que abre el formulario de ticket con el asunto "Problema de seguridad" ya escrito (`helpTicketPreset`). La respuesta de la pregunta frecuente ahora dice que durante un viaje se usa Seguridad o SOS y, si el viaje ya terminó, un ticket desde esa pantalla. No hay categoría de seguridad en los tickets: sumarla necesita migración y cambios en el panel.
+- **Verificado (ronda 5, 2026-11-21):** en el teléfono, "Reportar Problema de Seguridad" abre "Nuevo ticket" con "Problema con viaje" marcado y el asunto "Problema de seguridad". La pregunta frecuente dice "Durante un viaje, toca Seguridad o el botón SOS…".
 
 ### R4-07 · El subtítulo de Mensajería es "Delivery"
 
@@ -401,6 +414,97 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Esperado:** un subtítulo que diga algo y no repita el nombre ("Envía paquetes", por ejemplo), en los tres idiomas.
 - **Volver a probar:** `dump` de elegir servicio en cada idioma.
 - **Arreglo (#1234):** el subtítulo es "Paquetes", "Packages" y "Pacotes".
+- **Verificado (ronda 5, 2026-11-21):** en elegir servicio, la fila es "Mensajería, Paquetes, … Según vehículo".
+
+### R5-01 · "Validation error: : …" en los avisos de los formularios
+
+- **Ronda 5, 2026-11-21.** Enviar regalo → Teléfono → "+12025550140" → Buscar.
+- **Qué pasa:** el aviso dice "Validation error: : Número cubano inválido (+53 5XXXXXXX o 6XXXXXXX)".
+- **Causa:** `validate()` (`packages/api/src/schemas.ts:304`) lanza `Validation error: ${path}: ${mensaje}`, con el camino vacío cuando se valida un valor suelto, y las pantallas muestran el texto tal cual. Le pasa a todo lo que valida así: regalo por teléfono y por código, ticket de soporte, reseña, disputa, recarga y crear viaje. El chat lo detecta aparte (`chat.service.ts:18`) y la reserva web también (`book/page.tsx:994`).
+- **Esperado:** solo el mensaje en español ("Número cubano inválido…").
+- **Para decidir:** el regalo por teléfono acepta solo números cubanos (`cubanPhoneSchema`), aunque `find_user_by_phone` encuentra cuentas con número extranjero.
+- **Volver a probar:** los pasos de arriba y leer el aviso con `dump` en el primer segundo.
+
+### R5-02 · Atrás con el teclado abierto cierra la hoja entera
+
+- **Ronda 5, 2026-11-21.** Perfil → Lugares guardados → Agregar lugar → tocar "Casa" → tocar "Buscar dirección..." → Atrás.
+- **Qué pasa:** se cierra el teclado y también la hoja "Agregar lugar", y se pierde lo elegido. Pasó 2 de 2 veces.
+- **Causa probable:** `BottomSheet` (`packages/ui/src/BottomSheet.tsx:25`) es un `Modal` con `onRequestClose={onClose}`, y en Android ese aviso llega aunque Atrás solo haya cerrado el teclado. Lo usan muchas hojas con campos (ticket de soporte, lugares, regalos).
+- **Esperado:** el primer Atrás cierra solo el teclado.
+- **Volver a probar:** los pasos de arriba; también en "Nuevo ticket" de Ayuda con el teclado abierto.
+
+### R5-03 · Los interruptores de Ajustes no tienen etiqueta
+
+- **Ronda 5, 2026-11-21.** Perfil → Ajustes.
+- **Qué pasa:** los `Switch` de Notificaciones, Actualizaciones de viaje, Mensajes de chat, Créditos y pagos, Promociones y Mapa detallado salen sin texto ni descripción (`uiautomator dump`: `android.widget.Switch`, `text=""`, `content-desc=""`). El lector de pantalla dice "Activado, interruptor" sin decir de qué.
+- **Causa:** `apps/client/app/profile/settings.tsx:310`, `:328`, `:349`, `:362` y `:394`, sin `accessibilityLabel`.
+- **Esperado:** cada interruptor lleva el nombre de su fila.
+- **Volver a probar:** `uiautomator dump` en Ajustes y buscar los nodos `checkable="true"`.
+
+### R5-04 · Botones de ícono sin etiqueta
+
+- **Ronda 5, 2026-11-21.** Buscar destino y elegir servicio.
+- **Qué pasa:** salen con `desc=""`: Volver del buscador, Volver de elegir servicio, la X que borra el texto del buscador e Intercambiar recogida y destino.
+- **Causa:** por ejemplo, el de intercambiar (`apps/client/app/(tabs)/index.tsx:3965`) es un `Pressable` con un ícono y sin `accessibilityLabel`. En la ronda 3 (R3-08), "Back" pasó a español en otros botones, pero estos quedaron sin nada.
+- **Esperado:** "Volver", "Borrar" e "Intercambiar recogida y destino".
+- **Volver a probar:** `python scripts/qa/adb_ui.py dump | grep 'desc=""'` en esas dos pantallas.
+
+### R5-05 · Con la recogida fuera de Cuba, no hay precios ni explicación
+
+- **Ronda 5, 2026-11-21.** Teléfono en Foz do Iguaçu, con la recogida en la ubicación del GPS y el destino en el Hotel Nacional.
+- **Qué pasa:** ningún servicio muestra precio y el botón dice "Selecciona recogida y destino", deshabilitado, aunque las dos están elegidas. El log de la app dice `[MAP:route] fail … both mapbox and osrm returned null`.
+- **Causa:** el estimado falla y `useRide.ts` guarda el error con `setError`, pero la pantalla de elegir servicio no lo muestra. El aviso "El punto de recogida está fuera de Cuba. TriciGo solo opera dentro del país." existe (`useRide.ts:787`), pero solo sale al crear el viaje.
+- **Esperado:** el aviso de fuera de Cuba apenas se calcula el precio. Le pasa a quien pide un viaje para un familiar desde el exterior.
+- **Volver a probar:** sin ubicación de prueba, con un teléfono fuera de Cuba, o eligiendo como recogida una dirección de otro país.
+
+### R5-06 · Mapbox devuelve los lugares en inglés
+
+- **Ronda 5, 2026-11-21.** Buscar "capitolio" con la ubicación fuera de Cuba.
+- **Qué pasa:** "Cine Capitolio · Havana, Havana Province, Cuba" y "Las Tunas, Las Tunas Province, Cuba".
+- **Causa:** es lo que devuelve Mapbox aunque se le pida español. Se reprodujo con un pedido directo a `search/searchbox/v1/forward?q=capitolio&country=cu&language=es&types=poi,…`. De paso: Mapbox sí tiene algunos lugares de Cuba (cines, al menos).
+- **Esperado:** "La Habana" y el nombre de la provincia en español.
+- **Volver a probar:** el mismo pedido o la misma búsqueda.
+
+### R5-07 · Sin ubicación o fuera de Cuba, la búsqueda no devuelve ninguno de nuestros lugares
+
+- **Ronda 5, 2026-11-21.** Buscar "capitolio" con el teléfono fuera de Cuba.
+- **Qué pasa:** El Capitolio no aparece. Solo salen resultados de Mapbox y Google.
+- **Causa:** el cliente llama a `search_pois_smart` con `radius_m: 30000` (`packages/utils/src/geo.ts:3917`), y la función corta sin ubicación. Medido en prod: `search_pois_smart('capitolio', …)` devuelve 0 filas desde Paraguay, 0 con la ubicación NULL y 10 desde La Habana.
+- **Esperado:** sin ubicación, o con una ubicación fuera de Cuba, la búsqueda es nacional. También alcanza a quien está en Cuba y negó el permiso de ubicación.
+- **Volver a probar:** la consulta de arriba con NULL y desde (-25.4572, -54.5894), y en la app buscar "capitolio" sin permiso de ubicación.
+- **En arreglo (#1245):** junto con R5-06, con la migración 00696.
+
+### R5-08 · Un código promocional que no existe no muestra ningún mensaje
+
+- **Ronda 5, 2026-11-21.** Elegir servicio → Código promocional → "NOEXISTE" → Aplicar.
+- **Qué pasa:** no aparece nada debajo del campo. El servidor sí respondió (`rpc_attempt_log`: `validate_promo_code`, `invalid`, `{"code":"NOEXISTE"}`).
+- **Causa:** el bloque de la pantalla de elegir servicio dibuja solo el caso válido (`apps/client/app/(tabs)/index.tsx:4450`). La otra vista de la reserva sí muestra el error (`index.tsx:5118`).
+- **Esperado:** "Código no válido" (o el error que trae el servidor) debajo del campo.
+- **Volver a probar:** los pasos de arriba.
+
+### R5-09 · Las notificaciones del viaje llegan repetidas y en "Miscellaneous"
+
+- **Ronda 5, 2026-11-21.** Viaje en Moto aceptado por QA Moto y después cancelado por el conductor.
+- **Qué pasa:** al aceptar llegaron tres notificaciones: "Conductor asignado · Un conductor aceptó tu viaje" (canal `rides`, la del servidor), "Conductor asignado · Un conductor ha aceptado tu viaje" y "¡Conductor asignado! · Tu conductor viene en camino". Las dos últimas cayeron en el canal `expo_notifications_fallback_notification_channel`. Al cancelar llegaron dos: "Viaje cancelado · Tu viaje fue cancelado" (`rides`) y "Viaje cancelado · El conductor canceló el viaje. Puedes buscar otro conductor." (canal genérico).
+- **Causa:** `scheduleLocalNotification` (`apps/client/src/services/push.service.ts:81`) pone `channelId: 'rides'` dentro de `content`. En expo-notifications 55.0.18 el canal va en el `trigger` (`ChannelAwareTriggerInput`), así que Android usa el canal genérico. Además, la app publica su propia notificación del mismo evento que ya mandó el servidor (`rideStatusEffects.ts:62`, `:184`).
+- **Esperado:** una notificación por evento, en el canal `rides`.
+- **Volver a probar:** un viaje aceptado y cancelado, y leer `adb shell dumpsys notification --noredact` filtrando `pkg=app.tricigo.client` (título, texto y canal).
+
+### R5-10 · "Conductor cerca" sin el nombre del conductor
+
+- **Ronda 5, 2026-11-21.** El mismo viaje, apenas aceptado (QA Moto a ~2 min).
+- **Qué pasa:** la notificación dice " está a ~2 minutos del punto de recogida", sin nombre.
+- **Causa:** `useProximityAlert.ts:83` arma el texto con `driverName ?? ''`, y el nombre todavía no llegó: `rideStatusEffects.ts` lo pide aparte con `getRideWithDriver` después de aceptar.
+- **Esperado:** "QA Moto está a ~2 minutos…" o, sin nombre, "Tu conductor está a ~2 minutos…".
+- **Volver a probar:** un viaje con el chofer a menos de 2 minutos al aceptar.
+
+### R5-11 · Se puede pedir un envío con el formulario vacío
+
+- **Ronda 5, 2026-11-21.** Elegir servicio → Mensajería → sin llenar "Datos del envío" → "Solicitar viaje Mensajería".
+- **Qué pasa:** se crea un viaje de carga real (`062a40b8…`) con `recipient_name = ''`, `recipient_phone = ''`, `package_description = 'Delivery'` y `delivery_vehicle_type` nulo, y queda buscando conductor. Se canceló mientras buscaba: no salió ninguna oferta y María no recibió marca de cancelación.
+- **Causa:** `deliveryValid` y `canEstimate` se calculan en `apps/client/app/(tabs)/index.tsx:3771`, pero nada los usa: el botón sigue habilitado. `useRide.ts` no valida los campos antes de `createRide`, y `createDeliveryDetails` guarda los textos vacíos (`package_description || 'Delivery'`). El servidor (`delivery_details_client_guard`, 00655) tampoco los rechaza.
+- **Esperado:** el botón deshabilitado, o un aviso, hasta que estén el paquete, el destinatario, su teléfono y el vehículo. Además, el servidor debería rechazar un envío sin destinatario.
+- **Volver a probar:** los pasos de arriba, y comprobar por SQL que no se creó ningún viaje.
 
 ## Notas de la ronda 3 (2026-11-20)
 
@@ -427,3 +531,26 @@ No son bugs todavía. Quedan anotadas para decidir.
   - Otra sesión corría `pnpm list -r --depth Infinity` (2,8 GB) sobre `node_modules`, y el watcher de Metro no terminó de arrancar en 4 minutos dos veces seguidas ("Failed to start watch mode"). Se levantó con `CI=1` en el `.env` de la worktree, que apaga el watcher; para una ronda no hacen falta recargas.
   - Otra sesión usó el mismo emulador para la app del conductor (Metro en 8082) y cambió el GPS a São Paulo: el clima del inicio pasó a "25° · São Paulo". Si dos sesiones prueban a la vez, conviene repartirse el emulador. La app del conductor quedó "no responde" en segundo plano (`Input dispatching timed out`).
   - `type` sin un campo con foco abrió otra vez Ajustes por el atajo del dev client. Esperar `mInputShown=true` antes de escribir.
+
+## Notas de la ronda 5 (2026-11-21)
+
+No son bugs todavía. Quedan anotadas para decidir.
+
+- **Primera ronda en un teléfono real:** Samsung SM-E166P, Android 16, 360 dp, con el dev client del 27/06 y Metro en modo producción desde master `957c8a47`. Se conectó por depuración inalámbrica (cómo armarlo: `docs/qa/guia-rondas.md`).
+- **Etiquetas con comas:** muchas filas tienen una etiqueta de accesibilidad que empieza o termina con ", ", porque incluye el glifo vacío del ícono (", Reportar Problema de Seguridad, Reporta un problema con un viaje, ").
+- **Fechas viejas:** "Hace 186d" en Recientes. Se leería mejor "Hace 6 meses".
+- **Regalo:** el campo de teléfono tiene como etiqueta el texto de ejemplo "+53XXXXXXXX".
+- **Precio por km:** el resumen de Mensajería dice "719 CUP por km" junto a una tarifa en TRC. Se suma a la nota de "TC" y "TRC" de la ronda 3.
+- **Botón de Mensajería:** dice "Solicitar viaje Mensajería"; para un envío se leería mejor "Solicitar envío".
+- **No probado:**
+  - **Enviar el regalo:** ninguna cuenta de prueba se puede elegir como destinataria (QA tiene números de EE. UU. y ningún código).
+  - **Dividir la tarifa:** por lo mismo.
+  - **Viaje programado:** la app del pasajero no tiene cómo elegir la hora (`setScheduledAt` no lo llama ninguna pantalla; solo la web tiene "Programar viaje"), como corresponde a una función que todavía no se lanzó.
+  - **Cancelar dentro de los 2 minutos tras aceptar:** la captura de pantalla por Wi-Fi tardó 3 min y medio, y cancelar más tarde le habría bajado la calificación a María. El viaje lo canceló QA Moto.
+- **Calificar al chofer:** 4 estrellas al chofer del viaje de otra sesión. Funcionó ("¡Gracias por tu calificación!").
+- **Entorno:**
+  - **Ubicación de prueba:** en este Samsung, `cmd location providers add-test-provider` dura 2 segundos y el sistema la quita, aun con `appops … mock_location allow`. Para poner el GPS en La Habana hace falta una app de ubicación falsa, elegida en Opciones de desarrollador.
+  - **La conexión por Wi-Fi se cae** cuando el teléfono se apaga, cuando otra sesión reinicia el servidor de adb (pasó dos veces) y por momentos sin causa clara. Se reconecta con `adb connect <ip>:<puerto>`, y después hay que repetir `adb reverse`.
+  - **El bloqueo de pantalla:** "Pantalla siempre encendida" solo funciona con el teléfono cargando. Si no, se apaga y se bloquea, y desbloquearlo lo tiene que hacer una persona.
+  - **Metro se detiene** cuando se cierra la última pestaña del navegador del panel de la app de escritorio. El teléfono sigue con el paquete que tiene en memoria hasta que Android cierra la app.
+  - **`uiautomator dump` no responde** en la pantalla del viaje con chofer (el mapa se mueve). Ahí hace falta una captura, y por Wi-Fi tarda varios minutos.
