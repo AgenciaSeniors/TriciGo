@@ -2390,6 +2390,32 @@ Desde la 00660, `/rides/[id]/assist` también ayuda a un viaje `accepted`, `driv
   JOIN rides r ON r.id = d.ride_id ORDER BY d.released_at DESC LIMIT 20;
   ```
 
+### "Ya terminé el viaje": el chofer termina un viaje desde el rastro GPS (00694, 2026-11-21)
+
+El 19/11 dos choferes hicieron el viaje entero y lo cancelaron, porque su app seguía en un paso anterior: el servidor nunca recibió "Llegué" ni "Iniciar". La red andaba bien (miles de puntos de GPS y latidos). La plataforma perdió las dos comisiones. Diseño: `docs/superpowers/specs/2026-11-20-driver-finish-ride-design.md`. Ensayo: `supabase/tests/00694/run.sh` (sin la migración, 44 fallos; con ella, 59/59, aplicada dos veces, con copia CRLF y pruebas negativas).
+
+- **Cuándo aparece:** con el viaje en `accepted`, `driver_en_route`, `arrived_at_pickup` o `in_progress`, a 100 m o menos del destino (`shouldOfferFinishRide`, `@tricigo/utils`), salvo envíos. También al tocar "Cancelar" cerca del destino. Es solo una pista: decide el servidor.
+- **`driver_finish_ride(ride, expected_status, cash_fallback)`** (SECURITY DEFINER, `authenticated`):
+  - Prueba el viaje con el rastro del chofer actual (`_ride_trail_finish_proof`): un punto a 100 m o menos de la recogida y, después, otro a 100 m o menos del destino, ordenados por `recorded_at` (el reloj del celular, que puede ir una hora adelantado, pero todos los puntos son del mismo celular). Desde `in_progress` alcanza el del destino, recibido después de `pickup_at`.
+  - Efectivo: cobra enseguida (`finished_via = 'driver_trail'`).
+  - Billetera o empresa: deja `finish_requested_at` y espera al pasajero (`awaiting_rider`, con push `driver-finish-request`, categoría `system`). Si el pasajero confirma con `rider_respond_ride_finish`, la próxima llamada del chofer cobra (`driver_trail_rider_confirmed`). Si dice que no, `rider_rejected`: va a soporte.
+  - Sin respuesta, pasados 60 s, el chofer puede cobrar en efectivo: el viaje pasa a `cash` (bandera `app.ride_payment_to_cash`) y nunca toca la billetera del pasajero (`driver_trail_cash_fallback`). Una empresa o una tarjeta no tienen esa salida (`needs_rider`).
+  - Rechaza envíos, viajes divididos con invitados que aceptaron y cualquier estado distinto del que vio el chofer (`ride_changed`).
+  - Recorre los pasos que faltan, uno por UPDATE (así `enforce_ride_transition` revisa cada uno), y cobra con `complete_ride_and_pay` al precio del estimado. Una llegada que marcó el chofer conserva su espera; una que pone la función usa la hora del punto de la recogida como llegada y como salida, así que no cobra espera.
+  - Un error del cobro deshace todo y responde `charge_failed`; el texto queda en `rpc_attempt_log`. Toda respuesta queda ahí.
+- **El estado del pedido sigue al chofer:** `rides_finish_state_reset` borra las tres horas del pedido cuando cambia `driver_id` (liberación, reasignación), así el chofer siguiente no hereda un sí, un no ni una espera ajena.
+- **Pasos salteados sin avisos:** con `app.ride_finish_walk`, `notify_ride_status_change` y `notify_ride_status_sms` no avisan los pasos intermedios; solo sale el aviso de `completed`.
+- **Cuerpos tras 00694** (parche en sitio con verja md5; una migración que los redefina parte de estos y conserva sus líneas `-- 00694`): `enforce_ride_update_columns` `2291e64e…/4667`, `notify_ride_status_change` `ad07cfa2…/3854`, `notify_ride_status_sms` `0e6bcd37…/2241`. Nuevas: `driver_finish_ride` `b503ad3c…/8563`, `rider_respond_ride_finish` `ac22650b…/1322`, `_ride_trail_finish_proof` `ddd78669…/1610`, `_driver_finish_log` `392a45d6…/269`, `notify_rider_finish_request` `7f11048a…/1021`, `tg_rides_finish_state_reset` `383b3ee2…/129`.
+- **Estado: aplicada en prod el 2026-11-21** por MCP (`20261121143520`), dentro de un `DO` que solo la ejecutaba si el texto tenía el md5 del archivo (`409af9f0…`). Antes, ensayo en prod en un bloque revertido con QA Pasajero y QA Moto: efectivo cobrado con su comisión y solo los 2 avisos de `completed`; billetera en espera con 1 push, confirmada y cobrada; billetera sin respuesta cobrada en efectivo; sin punto en el destino, `no_trail_proof`. Verificado por objeto después: los nueve md5 de arriba, sin `\r`, `anon` sin EXECUTE y los dos triggers activos.
+- **Diagnóstico:**
+  ```sql
+  SELECT rpc_name, outcome, count(*) FROM rpc_attempt_log
+  WHERE rpc_name IN ('driver_finish_ride', 'rider_respond_ride_finish') AND created_at > now() - interval '7 days'
+  GROUP BY 1, 2 ORDER BY 3 DESC;
+  SELECT finished_via, count(*) FROM rides WHERE finished_via IS NOT NULL GROUP BY 1;
+  ```
+- **Sin explicar:** por qué las apps de esos dos choferes no mandaron los pasos. Hay que preguntarles qué vieron.
+
 ---
 
 ### Chat, soporte, objetos perdidos e incidentes: qué escribe un cliente (00653, 2026-10-11)

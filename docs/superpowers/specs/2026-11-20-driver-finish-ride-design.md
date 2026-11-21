@@ -1,6 +1,6 @@
 # Driver "I already finished the trip" button
 
-Date: 2026-11-20. Status: draft for approval.
+Date: 2026-11-20. Status: approved, built in 00694 (applied in prod on 2026-11-21).
 
 ## Intent
 
@@ -68,8 +68,8 @@ completion push and receipt go out.
 
 ## Server
 
-Migration `00694_driver_finish_ride.sql` (re-check the number against master and open PRs
-right before writing it). It goes after `00692_trail_current_driver_only.sql`, which makes
+Migration `00694_driver_finish_ride.sql` (planned as 00693; that number went to
+`00693_poi_admin_area_survives_sync` while this was being built). It goes after `00692_trail_current_driver_only.sql`, which makes
 every function that reads a ride's trail keep only its current driver's points.
 
 ### New columns on `rides`
@@ -113,12 +113,15 @@ SECURITY DEFINER, EXECUTE for `authenticated`. In order:
    - wallet ride, `p_cash_fallback`, and the request is at least 60 s old: set
      `payment_method = 'cash'` under the transaction flag `app.ride_payment_to_cash`, charge
      now, `driver_trail_cash_fallback`;
-   - company ride with `p_cash_fallback`: `company_needs_rider`;
+   - company ride, or a payment method other than `tricicoin`/`mixed`, with `p_cash_fallback`:
+     `needs_rider` (named `company_needs_rider` in the first draft);
    - otherwise: set `finish_requested_at = now()` if it is null and return `awaiting_rider`.
 6. To charge: move the ride through the missing steps, one UPDATE per step, as
    `admin_advance_active_ride` does. `driver_arrived_at` and `pickup_at` keep the values the
-   driver's own taps wrote. When this function fills them, both take the trail's departure
-   time (`_ride_gps_departure_at`), so a wait the driver never marked is not charged. Then
+   driver's own taps wrote. When this function fills the arrival, the arrival and the start
+   both take the time of the trail point at the pickup (as built; the draft said
+   `_ride_gps_departure_at`), so a wait the driver never marked is not charged. When the driver
+   marked the arrival himself, the start comes from `_ride_gps_departure_at` and the wait is kept. Then
    `complete_ride_and_pay` with the estimate's distance and duration (the snapshot sets the
    price). Return the amount to collect in cash, worked out from the ride row as
    `admin_complete_active_ride` does.
@@ -151,7 +154,7 @@ of `payment_method` made with a user's JWT, even inside an RPC. Add one exceptio
 
 - Banner, cancel interception and the three sheets in `DriverTripView`.
 - `driverService.finishRide(rideId, expectedStatus, cashFallback)` returns typed results
-  (`AppError` codes for `no_trail_proof`, `rider_rejected`, `company_needs_rider`,
+  (`AppError` codes for `no_trail_proof`, `rider_rejected`, `needs_rider`,
   `ride_changed`).
 - While `awaiting_rider`, the existing 5-second poll calls `finishRide` again when the ride
   row shows `finish_confirmed_at` or `finish_rejected_at`.
