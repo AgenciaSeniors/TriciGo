@@ -70,7 +70,8 @@ high-priority messages in check:
 - Driver helper tests (payload parsing, the reconnect card rule).
 - Migration rehearsed in prod inside a rolled-back block: a QA driver made stale is nudged once,
   not twice for the same gap, the streak and the daily cap stop it, and `driver_keepalive` writes
-  the heartbeat and marks the nudge.
+  the heartbeat and marks the nudge. Done on 2026-11-21 with `supabase/tests/00694/prod-rehearsal.sql`:
+  14 checks, 0 failures, 246 ms; afterwards prod had no table, function, job or setting of 00694.
 - Emulator: a logged-in driver, the app killed, a nudge sent, and the heartbeat arriving from the
   headless task. Done on 2026-11-21 for the location task (heartbeat with no screen after the
   entry-point fix). Still open: a nudge waking a process that is already dead. It has to be checked
