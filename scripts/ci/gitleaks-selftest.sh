@@ -1,26 +1,45 @@
 #!/usr/bin/env bash
-# Proves the gitleaks binary and its configuration work before the real scan: a planted token must
-# be found, and the public values of the allowlist must not be.
+# Proves the gitleaks binary, the configuration and the scan passes work before the real scan:
+#   - a planted token must be found;
+#   - the public values of the allowlist must not be;
+#   - a token added only by a merge commit must be found by scripts/ci/gitleaks-scan.sh;
+#   - an inline allow comment must fail scripts/ci/gitleaks-scan.sh.
 #   scripts/ci/gitleaks-selftest.sh <path-to-gitleaks> [<path-to-.gitleaks.toml>]
-# The config defaults to ./.gitleaks.toml; CI passes master's copy. The same public values are also
-# scanned with the default rules alone and the result is printed, so the log shows whether the
-# allowlist is what lets them through.
+# The config defaults to ./.gitleaks.toml; CI passes master's copy, and then the PR's own copy to
+# validate it. The public values are also scanned with the default rules alone and the result is
+# printed, so the log shows whether the allowlist is what lets them through.
 set -eu
 gl="$1"
 cfg="${2:-$(pwd)/.gitleaks.toml}"
+here="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
+
+# commit_file DIR FILE CONTENT MESSAGE
+commit_file() {
+  printf '%s\n' "$3" > "$1/$2"
+  git -C "$1" add "$2"
+  git -C "$1" -c user.email=t@t -c user.name=t commit -q -m "$4"
+}
 
 # probe NAME CONFIG CONTENT -> prints the exit code of gitleaks on a one-commit repository holding CONTENT
 probe() {
   local dir="$work/$1"
   mkdir -p "$dir"
   git -C "$dir" init -q
-  printf '%s\n' "$3" > "$dir/value.txt"
-  git -C "$dir" add value.txt
-  git -C "$dir" -c user.email=t@t -c user.name=t commit -q -m probe
+  commit_file "$dir" value.txt "$3" probe
   set +e
   "$gl" git "$dir" --config "$2" --no-banner --redact --exit-code 1 > "$work/$1.log" 2>&1
+  local code=$?
+  set -e
+  echo "$code"
+}
+
+# scan_probe NAME -> prints the exit code of gitleaks-scan.sh on the repository $work/NAME, from
+# the base recorded in $work/NAME.base
+scan_probe() {
+  set +e
+  bash "$here/gitleaks-scan.sh" "$gl" "$cfg" "$work/$1" "$(cat "$work/$1.base")" > "$work/$1.log" 2>&1
   local code=$?
   set -e
   echo "$code"
@@ -37,13 +56,42 @@ found=$(probe planted "$cfg" "GITHUB_TOKEN=$planted")
 public=$(probe public "$cfg" "$public_values")
 defaults=$(probe defaults-only "$work/defaults-only.toml" "$public_values")
 
+# A PR branch that merges master in ("Update branch") and adds the token only in that merge.
+m="$work/merge"
+mkdir -p "$m"
+git -C "$m" init -q -b master
+commit_file "$m" a.txt a base
+git -C "$m" checkout -q -b pr
+commit_file "$m" b.txt b "pr work"
+git -C "$m" checkout -q master
+commit_file "$m" c.txt c "master moves on"
+git -C "$m" checkout -q pr
+git -C "$m" merge -q --no-commit master > /dev/null
+commit_file "$m" merge-only.txt "GITHUB_TOKEN=$planted" "merge master into pr"
+git -C "$m" merge-base master HEAD > "$work/merge.base"
+merge_found=$(scan_probe merge)
+
+# A commit that hides the token behind the inline allow comment.
+a="$work/allow"
+mkdir -p "$a"
+git -C "$a" init -q
+commit_file "$a" a.txt a base
+git -C "$a" rev-parse HEAD > "$work/allow.base"
+commit_file "$a" value.txt "GITHUB_TOKEN=$planted # gitleaks:""allow" "hide a token"
+allow_found=$(scan_probe allow)
+
 status=0
-if [ "$found" != 1 ]; then echo "::error::gitleaks did not find a planted GitHub token (exit $found)"; cat "$work/planted.log"; status=1; fi
-if [ "$public" != 0 ]; then echo "::error::gitleaks flagged an allowlisted public value (exit $public)"; cat "$work/public.log"; status=1; fi
+fail() { echo "::error::$1"; cat "$work/$2.log"; status=1; }
+[ "$found" = 1 ] || fail "gitleaks did not find a planted GitHub token (exit $found)" planted
+[ "$public" = 0 ] || fail "gitleaks flagged an allowlisted public value (exit $public)" public
+[ "$merge_found" = 1 ] || fail "the scan did not find a token added only by a merge commit (exit $merge_found)" merge
+[ "$allow_found" = 1 ] || fail "the scan let an inline allow comment through (exit $allow_found)" allow
 if [ "$defaults" = 1 ]; then
   echo "::notice::without the allowlist, the default rules flag the public values: the allowlist is what lets them through."
 else
   echo "::notice::the default rules alone do not flag the public values (exit $defaults): the allowlist is not exercised by them."
 fi
-if [ "$status" = 0 ]; then echo "gitleaks self-test: the planted token is found, the public values pass."; fi
+if [ "$status" = 0 ]; then
+  echo "gitleaks self-test: the planted token is found, also when only a merge adds it; the public values pass; an inline allow comment fails."
+fi
 exit "$status"
