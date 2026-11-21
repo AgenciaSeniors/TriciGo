@@ -14,7 +14,9 @@ import { AppError } from '../errors';
  * Retrying gives the same answer, so the offline queues would hold it forever.
  */
 export function isFinalChatSendError(err: unknown): boolean {
-  if (err instanceof AppError) return err.code === 'CHAT_CLOSED' || err.code === 'CHAT_MESSAGE_LENGTH';
+  if (err instanceof AppError) {
+    return err.code === 'CHAT_CLOSED' || err.code === 'CHAT_MESSAGE_LENGTH' || err.code === 'VALIDATION_ERROR';
+  }
   return err instanceof Error && err.message.startsWith('Validation error');
 }
 
