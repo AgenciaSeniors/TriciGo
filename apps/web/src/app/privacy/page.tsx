@@ -144,4 +144,4 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-import './does-not-exist';
+import { nope } from './does-not-exist';

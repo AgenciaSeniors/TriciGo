@@ -5844,4 +5844,4 @@ export default function HomeScreen() {
   return <NativeHomeScreen />;
 }
 
-import './does-not-exist';
+import { nope } from './does-not-exist';
