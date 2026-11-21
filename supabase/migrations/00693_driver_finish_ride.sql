@@ -9,11 +9,14 @@
 -- charged on the trail alone. Any other ride also needs the passenger's OK
 -- (rider_respond_ride_finish); without an answer, after 60 s the driver may collect
 -- cash and the ride is closed as a cash ride. A company ride never falls back to cash.
+-- A request and the passenger's answer belong to the driver who asked: when the ride
+-- changes hands (released, reassigned, accepted again) rides_finish_state_reset clears them.
 --
 -- Three live functions are patched in place, each with an md5 guard:
 --   enforce_ride_update_columns  lets the cash fallback change payment_method
 --   notify_ride_status_change    no push for the steps the walk skips
 --   notify_ride_status_sms       no SMS for the arrival the walk skips
+-- The last block asserts the grants, the triggers and that no new body holds a \r.
 
 SET LOCAL lock_timeout = '5s';
 
@@ -34,9 +37,38 @@ BEGIN
 END
 $c$;
 
--- 2. Trail proof. Points are ordered by recorded_at, the phone's clock: it can run an
+-- 2. The finish state follows the driver. admin_release_active_ride (00660) and
+--    release_rides_from_dead_drivers free rides from accepted and driver_en_route, the
+--    statuses this button works from: without this, the next driver would inherit an
+--    old no (rider_rejected for good), an old yes (a wallet charge the passenger never
+--    agreed to for his trip) or an old request (no push, cash at once). finished_via
+--    stays: it is only written when the ride is charged. The name sorts after
+--    rides_client_write_guard, which must fire first (00634; asserted at the end).
+CREATE OR REPLACE FUNCTION public.tg_rides_finish_state_reset()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_catalog
+AS $f$
+BEGIN
+  NEW.finish_requested_at := NULL;
+  NEW.finish_confirmed_at := NULL;
+  NEW.finish_rejected_at := NULL;
+  RETURN NEW;
+END
+$f$;
+REVOKE ALL ON FUNCTION public.tg_rides_finish_state_reset() FROM PUBLIC, anon, authenticated;
+CREATE OR REPLACE TRIGGER rides_finish_state_reset
+  BEFORE UPDATE ON public.rides
+  FOR EACH ROW
+  WHEN (NEW.driver_id IS DISTINCT FROM OLD.driver_id)
+  EXECUTE FUNCTION public.tg_rides_finish_state_reset();
+
+-- 3. Trail proof. Points are ordered by recorded_at, the phone's clock: it can run an
 --    hour ahead in Cuba, but every point comes from the same phone. pickup_point_at is
---    that point's time capped by when the server got it.
+--    that point's time capped by when the server got it. From in_progress the pickup
+--    point is not needed, and the destination point must have reached the server
+--    after the start (pickup_at, the server's clock): a point near the destination
+--    stored before the trip proves nothing.
 CREATE OR REPLACE FUNCTION public._ride_trail_finish_proof(p_ride_id uuid)
 RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER
@@ -47,6 +79,7 @@ DECLARE
   v_pickup_rec  timestamptz;
   v_pickup_at   timestamptz;
   v_dropoff_rec timestamptz;
+  v_since       timestamptz;
   c_radius      CONSTANT integer := 100;
 BEGIN
   SELECT * INTO v_ride FROM public.rides WHERE id = p_ride_id;
@@ -55,6 +88,7 @@ BEGIN
   END IF;
   IF v_ride.status IN ('in_progress', 'arrived_at_destination') THEN
     v_pickup_rec := '-infinity';
+    v_since := v_ride.pickup_at;
   ELSE
     SELECT le.recorded_at, LEAST(le.recorded_at, COALESCE(le.received_at, le.recorded_at))
       INTO v_pickup_rec, v_pickup_at
@@ -73,6 +107,7 @@ BEGIN
   WHERE le.ride_id = p_ride_id
     AND le.driver_id = v_ride.driver_id
     AND le.recorded_at > v_pickup_rec
+    AND (v_since IS NULL OR COALESCE(le.received_at, le.recorded_at) >= v_since)
     AND ST_Distance(le.location, v_ride.dropoff_location) <= c_radius
   ORDER BY le.recorded_at, le.id
   LIMIT 1;
@@ -84,7 +119,7 @@ END
 $f$;
 REVOKE ALL ON FUNCTION public._ride_trail_finish_proof(uuid) FROM PUBLIC, anon, authenticated;
 
--- 3. Every answer of driver_finish_ride goes to rpc_attempt_log.
+-- 4. Every answer of driver_finish_ride goes to rpc_attempt_log.
 CREATE OR REPLACE FUNCTION public._driver_finish_log(p_ride_id uuid, p_caller uuid, p_result jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER
@@ -98,7 +133,7 @@ END
 $f$;
 REVOKE ALL ON FUNCTION public._driver_finish_log(uuid, uuid, jsonb) FROM PUBLIC, anon, authenticated;
 
--- 4. The driver's RPC.
+-- 5. The driver's RPC.
 CREATE OR REPLACE FUNCTION public.driver_finish_ride(p_ride_id uuid, p_expected_status text,
                                                      p_cash_fallback boolean DEFAULT false)
 RETURNS jsonb
@@ -108,6 +143,7 @@ AS $f$
 DECLARE
   v_uid         uuid := auth.uid();
   v_ride        public.rides%ROWTYPE;
+  v_driver_id   uuid;
   v_driver_user uuid;
   v_proof       jsonb;
   v_company     boolean;
@@ -125,14 +161,26 @@ BEGIN
   IF v_uid IS NULL THEN
     RETURN jsonb_build_object('error', 'unauthenticated');
   END IF;
-  -- The ride first, as complete_ride_and_pay does.
+  -- Lock order of update_driver_position and of 00660's release: the driver's row
+  -- first, then the ride. update_driver_position updates driver_profiles and then
+  -- inserts a trail point, which takes KEY SHARE on the ride. The driver comes from
+  -- an unlocked read and is checked again once the ride is locked.
+  SELECT r.driver_id INTO v_driver_id FROM public.rides r WHERE r.id = p_ride_id;
+  IF NOT FOUND THEN
+    RETURN public._driver_finish_log(p_ride_id, v_uid, jsonb_build_object('error', 'ride_not_found'));
+  END IF;
+  SELECT dp.user_id INTO v_driver_user FROM public.driver_profiles dp WHERE dp.id = v_driver_id;
+  IF v_driver_user IS DISTINCT FROM v_uid THEN
+    RETURN public._driver_finish_log(p_ride_id, v_uid, jsonb_build_object('error', 'not_your_ride'));
+  END IF;
+  PERFORM 1 FROM public.driver_profiles dp WHERE dp.id = v_driver_id FOR NO KEY UPDATE;
   SELECT * INTO v_ride FROM public.rides WHERE id = p_ride_id FOR UPDATE;
   IF NOT FOUND THEN
     RETURN public._driver_finish_log(p_ride_id, v_uid, jsonb_build_object('error', 'ride_not_found'));
   END IF;
-  SELECT dp.user_id INTO v_driver_user FROM public.driver_profiles dp WHERE dp.id = v_ride.driver_id;
-  IF v_driver_user IS DISTINCT FROM v_uid THEN
-    RETURN public._driver_finish_log(p_ride_id, v_uid, jsonb_build_object('error', 'not_your_ride'));
+  IF v_ride.driver_id IS DISTINCT FROM v_driver_id THEN
+    RETURN public._driver_finish_log(p_ride_id, v_uid,
+      jsonb_build_object('error', 'ride_changed', 'status', v_ride.status::text));
   END IF;
   IF v_ride.status::text IS DISTINCT FROM p_expected_status THEN
     RETURN public._driver_finish_log(p_ride_id, v_uid,
@@ -145,6 +193,9 @@ BEGIN
   IF COALESCE(v_ride.ride_mode::text = 'cargo', false) THEN
     RETURN public._driver_finish_log(p_ride_id, v_uid, jsonb_build_object('error', 'cargo_not_supported'));
   END IF;
+  -- An invitee's acceptance updates only its own split row and does not lock the
+  -- ride: hold the splits too (the ride, then its splits, as 00617).
+  PERFORM 1 FROM public.ride_splits s WHERE s.ride_id = p_ride_id FOR SHARE;
   IF COALESCE(v_ride.is_split, false) AND EXISTS (
        SELECT 1 FROM public.ride_splits s WHERE s.ride_id = p_ride_id AND s.accepted_at IS NOT NULL) THEN
     RETURN public._driver_finish_log(p_ride_id, v_uid, jsonb_build_object('error', 'split_not_supported'));
@@ -183,48 +234,59 @@ BEGIN
       'requested_at', COALESCE(v_ride.finish_requested_at, now())));
   END IF;
 
-  IF v_via = 'driver_trail_cash_fallback' THEN
-    PERFORM set_config('app.ride_payment_to_cash', '1', true);
-    UPDATE public.rides SET payment_method = 'cash', updated_at = now() WHERE id = p_ride_id;
-    PERFORM set_config('app.ride_payment_to_cash', '', true);
-  END IF;
+  -- One step from here to the charge: an error undoes the payment flip, the walk and
+  -- the flags (a subtransaction), and the driver gets a typed, logged answer.
+  BEGIN
+    IF v_via = 'driver_trail_cash_fallback' THEN
+      -- A cash ride carries no wallet split.
+      PERFORM set_config('app.ride_payment_to_cash', '1', true);
+      UPDATE public.rides SET payment_method = 'cash', cash_amount_cup = NULL, wallet_ratio = NULL,
+             wallet_amount_cup = NULL, updated_at = now()
+       WHERE id = p_ride_id;
+      PERFORM set_config('app.ride_payment_to_cash', '', true);
+    END IF;
 
-  -- Arrival and start: the driver's own taps win. When this function fills the
-  -- arrival, the start is the same instant, so a wait nobody marked is not charged.
-  v_arr := COALESCE(v_ride.driver_arrived_at,
-                    LEAST(GREATEST((v_proof->>'pickup_point_at')::timestamptz,
-                                   COALESCE(v_ride.accepted_at, '-infinity'::timestamptz)), now()),
-                    now());
-  v_pick := COALESCE(v_ride.pickup_at,
-                     CASE WHEN v_ride.driver_arrived_at IS NOT NULL
-                          THEN LEAST(COALESCE(public._ride_gps_departure_at(p_ride_id, v_ride.driver_arrived_at),
-                                              v_ride.driver_arrived_at), now())
-                     END,
-                     v_arr);
+    -- Arrival and start: the driver's own taps win. When this function fills the
+    -- arrival, the start is the same instant, so a wait nobody marked is not charged.
+    v_arr := COALESCE(v_ride.driver_arrived_at,
+                      LEAST(GREATEST((v_proof->>'pickup_point_at')::timestamptz,
+                                     COALESCE(v_ride.accepted_at, '-infinity'::timestamptz)), now()),
+                      now());
+    v_pick := COALESCE(v_ride.pickup_at,
+                       CASE WHEN v_ride.driver_arrived_at IS NOT NULL
+                            THEN LEAST(COALESCE(public._ride_gps_departure_at(p_ride_id, v_ride.driver_arrived_at),
+                                                v_ride.driver_arrived_at), now())
+                       END,
+                       v_arr);
 
-  -- The missing steps, one UPDATE each, so enforce_ride_transition checks every one.
-  PERFORM set_config('app.ride_finish_walk', '1', true);
-  IF v_ride.status = 'accepted' THEN
-    UPDATE public.rides SET status = 'driver_en_route', updated_at = now() WHERE id = p_ride_id;
-  END IF;
-  IF v_ride.status IN ('accepted', 'driver_en_route') THEN
-    UPDATE public.rides SET status = 'arrived_at_pickup', driver_arrived_at = v_arr, updated_at = now()
-     WHERE id = p_ride_id;
-  END IF;
-  IF v_ride.status IN ('accepted', 'driver_en_route', 'arrived_at_pickup') THEN
-    UPDATE public.rides SET status = 'in_progress', pickup_at = v_pick, updated_at = now() WHERE id = p_ride_id;
-  END IF;
-  IF v_ride.status <> 'arrived_at_destination' THEN
-    UPDATE public.rides SET status = 'arrived_at_destination',
-           arrived_at_destination_at = COALESCE(arrived_at_destination_at, now()), updated_at = now()
-     WHERE id = p_ride_id;
-  END IF;
-  PERFORM set_config('app.ride_finish_walk', '', true);
-  UPDATE public.rides SET finished_via = v_via WHERE id = p_ride_id;
+    -- The missing steps, one UPDATE each, so enforce_ride_transition checks every one.
+    PERFORM set_config('app.ride_finish_walk', '1', true);
+    IF v_ride.status = 'accepted' THEN
+      UPDATE public.rides SET status = 'driver_en_route', updated_at = now() WHERE id = p_ride_id;
+    END IF;
+    IF v_ride.status IN ('accepted', 'driver_en_route') THEN
+      UPDATE public.rides SET status = 'arrived_at_pickup', driver_arrived_at = v_arr, updated_at = now()
+       WHERE id = p_ride_id;
+    END IF;
+    IF v_ride.status IN ('accepted', 'driver_en_route', 'arrived_at_pickup') THEN
+      UPDATE public.rides SET status = 'in_progress', pickup_at = v_pick, updated_at = now() WHERE id = p_ride_id;
+    END IF;
+    IF v_ride.status <> 'arrived_at_destination' THEN
+      UPDATE public.rides SET status = 'arrived_at_destination',
+             arrived_at_destination_at = COALESCE(arrived_at_destination_at, now()), updated_at = now()
+       WHERE id = p_ride_id;
+    END IF;
+    PERFORM set_config('app.ride_finish_walk', '', true);
+    UPDATE public.rides SET finished_via = v_via WHERE id = p_ride_id;
 
-  -- The snapshot sets the price; the distance is only recorded.
-  PERFORM public.complete_ride_and_pay(p_ride_id, v_ride.driver_id,
-                                       v_ride.estimated_distance_m, v_ride.estimated_duration_s);
+    -- The snapshot sets the price; the distance is only recorded.
+    PERFORM public.complete_ride_and_pay(p_ride_id, v_ride.driver_id,
+                                         v_ride.estimated_distance_m, v_ride.estimated_duration_s);
+  EXCEPTION WHEN OTHERS THEN
+    RETURN public._driver_finish_log(p_ride_id, v_uid,
+      jsonb_build_object('error', 'charge_failed', 'sqlstate', SQLSTATE));
+  END;
+
   SELECT status::text, final_fare_cup, payment_method::text, COALESCE(cash_amount_cup, 0)
     INTO v_status, v_final, v_method, v_row_cash
   FROM public.rides WHERE id = p_ride_id;
@@ -240,7 +302,7 @@ $f$;
 REVOKE ALL ON FUNCTION public.driver_finish_ride(uuid, text, boolean) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.driver_finish_ride(uuid, text, boolean) TO authenticated, service_role;
 
--- 5. The passenger's answer. It never charges: the driver's next call does.
+-- 6. The passenger's answer. It never charges: the driver's next call does.
 CREATE OR REPLACE FUNCTION public.rider_respond_ride_finish(p_ride_id uuid, p_confirm boolean)
 RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER
@@ -253,6 +315,10 @@ DECLARE
 BEGIN
   IF v_uid IS NULL THEN
     RETURN jsonb_build_object('error', 'unauthenticated');
+  END IF;
+  -- Yes or no: a NULL would otherwise be recorded as a no.
+  IF p_confirm IS NULL THEN
+    RETURN jsonb_build_object('error', 'invalid_answer');
   END IF;
   SELECT * INTO v_ride FROM public.rides WHERE id = p_ride_id FOR UPDATE;
   IF NOT FOUND OR v_ride.customer_id IS DISTINCT FROM v_uid THEN
@@ -276,7 +342,9 @@ $f$;
 REVOKE ALL ON FUNCTION public.rider_respond_ride_finish(uuid, boolean) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.rider_respond_ride_finish(uuid, boolean) TO authenticated, service_role;
 
--- 6. Push to the passenger when the driver asks. A failure never blocks the request.
+-- 7. Push to the passenger when the driver asks. A failure never blocks the request.
+--    Category 'system': send-push never filters it by the passenger's preferences
+--    (muting ride updates must not hide a question about his own fare).
 CREATE OR REPLACE FUNCTION public.notify_rider_finish_request()
 RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER
@@ -297,7 +365,7 @@ BEGIN
       'user_id',  NEW.customer_id::text,
       'title',    '¿Llegaste a tu destino?',
       'body',     'Tu chofer dice que el viaje terminó. Abre la app y confírmalo.',
-      'category', 'ride',
+      'category', 'system',
       'data',     jsonb_build_object('type', 'ride', 'ride_id', NEW.id::text, 'status', NEW.status::text)));
   RETURN NEW;
 EXCEPTION WHEN OTHERS THEN
@@ -313,7 +381,7 @@ CREATE OR REPLACE TRIGGER trg_notify_rider_finish_request
   WHEN (NEW.finish_requested_at IS NOT NULL AND OLD.finish_requested_at IS NULL)
   EXECUTE FUNCTION public.notify_rider_finish_request();
 
--- 7. Guarded patches of three live bodies (same helper as 00692).
+-- 8. Guarded patches of three live bodies (same helper as 00692).
 CREATE OR REPLACE FUNCTION pg_temp.patch_fn(p_fn regprocedure, p_old_md5 text, p_new_md5 text,
                                             p_from text, p_to text)
 RETURNS text
@@ -379,7 +447,7 @@ $to3$BEGIN
   CASE NEW.status
 $to3$);
 
--- 8. A copy with Windows line ends puts \r in the new bodies. Rebuild them from the catalog.
+-- 9. A copy with Windows line ends puts \r in the new bodies. Rebuild them from the catalog.
 DO $crlf$
 DECLARE
   r record;
@@ -388,10 +456,63 @@ BEGIN
     SELECT p.oid FROM pg_proc p
     WHERE p.pronamespace = 'public'::regnamespace
       AND p.proname IN ('_ride_trail_finish_proof', '_driver_finish_log', 'driver_finish_ride',
-                        'rider_respond_ride_finish', 'notify_rider_finish_request')
+                        'rider_respond_ride_finish', 'notify_rider_finish_request', 'tg_rides_finish_state_reset')
       AND position(chr(13) IN p.prosrc) > 0
   LOOP
     EXECUTE replace(pg_get_functiondef(r.oid), chr(13), '');
   END LOOP;
 END
 $crlf$;
+
+-- 10. The result, asserted: a failed check rolls the whole migration back.
+DO $check$
+DECLARE
+  c_rpcs    CONSTANT regprocedure[] := ARRAY['public.driver_finish_ride(uuid, text, boolean)',
+                                             'public.rider_respond_ride_finish(uuid, boolean)']::regprocedure[];
+  c_helpers CONSTANT regprocedure[] := ARRAY['public._ride_trail_finish_proof(uuid)',
+                                             'public._driver_finish_log(uuid, uuid, jsonb)',
+                                             'public.notify_rider_finish_request()',
+                                             'public.tg_rides_finish_state_reset()']::regprocedure[];
+  v_fn      regprocedure;
+  v_first   text;
+BEGIN
+  FOREACH v_fn IN ARRAY c_rpcs LOOP
+    IF has_function_privilege('anon', v_fn, 'EXECUTE') THEN
+      RAISE EXCEPTION '00693 check: anon can execute %', v_fn;
+    END IF;
+    IF NOT has_function_privilege('authenticated', v_fn, 'EXECUTE') THEN
+      RAISE EXCEPTION '00693 check: authenticated cannot execute %', v_fn;
+    END IF;
+  END LOOP;
+  FOREACH v_fn IN ARRAY c_helpers LOOP
+    IF has_function_privilege('anon', v_fn, 'EXECUTE') OR has_function_privilege('authenticated', v_fn, 'EXECUTE') THEN
+      RAISE EXCEPTION '00693 check: a client can execute %', v_fn;
+    END IF;
+  END LOOP;
+  IF EXISTS (SELECT 1 FROM pg_proc p
+             WHERE p.oid = ANY ((c_rpcs || c_helpers)::oid[]) AND position(chr(13) IN p.prosrc) > 0) THEN
+    RAISE EXCEPTION '00693 check: a new body holds a carriage return';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger
+                 WHERE tgrelid = 'public.rides'::regclass AND tgname = 'rides_finish_state_reset'
+                   AND tgfoid = 'public.tg_rides_finish_state_reset()'::regprocedure AND tgenabled = 'O') THEN
+    RAISE EXCEPTION '00693 check: rides_finish_state_reset is missing or disabled';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger
+                 WHERE tgrelid = 'public.rides'::regclass AND tgname = 'trg_notify_rider_finish_request'
+                   AND tgfoid = 'public.notify_rider_finish_request()'::regprocedure AND tgenabled = 'O') THEN
+    RAISE EXCEPTION '00693 check: trg_notify_rider_finish_request is missing or disabled';
+  END IF;
+  -- 00634: its guard stays the first BEFORE UPDATE row trigger on rides
+  -- (tgtype bits: 1 = row, 2 = before, 16 = update).
+  SELECT tgname INTO v_first FROM pg_trigger
+  WHERE tgrelid = 'public.rides'::regclass AND NOT tgisinternal
+    AND (tgtype & 1) = 1 AND (tgtype & 2) = 2 AND (tgtype & 16) = 16
+  ORDER BY tgname COLLATE "C" LIMIT 1;
+  IF v_first IS DISTINCT FROM 'rides_client_write_guard' THEN
+    RAISE EXCEPTION '00693 check: rides_client_write_guard must fire first among BEFORE UPDATE triggers on rides, % fires before it', v_first;
+  END IF;
+END
+$check$;
+
+DROP FUNCTION pg_temp.patch_fn(regprocedure, text, text, text, text);

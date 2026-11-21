@@ -160,3 +160,45 @@ BEGIN
   RETURN NEW;
 EXCEPTION WHEN OTHERS THEN RETURN NEW;
 END; $function$;
+
+-- live tg_rides_client_write_guard: md5 dadf42ea83ba7ee425208128543162b0
+CREATE OR REPLACE FUNCTION public.tg_rides_client_write_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  -- The only columns the apps write on a ride directly: the share link, chained
+  -- rides and the fare split. Everything else belongs to the ride RPCs.
+  c_client_columns CONSTANT text[] := ARRAY[
+    'share_token', 'share_token_expires_at', 'next_ride_id', 'is_chained',
+    'is_split', 'status', 'updated_at'];
+BEGIN
+  -- Inside a SECURITY DEFINER RPC current_user is the function's owner, and the
+  -- service role, cron and SQL sessions are other roles: only a raw PostgREST
+  -- write from an app arrives here as anon or authenticated.
+  IF current_user NOT IN ('anon', 'authenticated') OR is_admin() THEN
+    RETURN NEW;
+  END IF;
+
+  IF NEW.status IS DISTINCT FROM OLD.status
+     AND NOT (OLD.status = 'completed' AND NEW.status = 'disputed'
+              AND EXISTS (SELECT 1 FROM ride_disputes d
+                          WHERE d.ride_id = NEW.id
+                            AND d.opened_by = auth.uid()
+                            AND d.status IN ('open', 'under_review', 'escalated'))) THEN
+    RAISE EXCEPTION USING
+      MESSAGE = 'El estado del viaje solo cambia desde la app: aceptar, llegar, iniciar, terminar o cancelar.',
+      DETAIL  = 'ride_status_via_rpc';
+  END IF;
+
+  IF (to_jsonb(NEW) - c_client_columns) IS DISTINCT FROM (to_jsonb(OLD) - c_client_columns) THEN
+    RAISE EXCEPTION USING
+      MESSAGE = 'Ese dato del viaje no se puede cambiar desde la app.',
+      DETAIL  = 'ride_column_via_rpc';
+  END IF;
+
+  RETURN NEW;
+END;
+$function$;
+-- prod trigger: CREATE TRIGGER rides_client_write_guard BEFORE UPDATE ON public.rides FOR EACH ROW EXECUTE FUNCTION tg_rides_client_write_guard()
