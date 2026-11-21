@@ -1,4 +1,4 @@
--- 00692: the support alert names the pickup in its title.
+-- 00695: the support alert names the pickup in its title.
 --
 -- Support asked for it on 2026-11-20. When a rider taps "Pide ayuda" or waits with no driver,
 -- the push to support said "Pasajero pide ayuda · Moto · F1A2B3C4" and put the addresses in the
@@ -25,7 +25,7 @@ BEGIN
   FROM pg_proc
   WHERE oid = 'public._support_alert_text(uuid,text)'::regprocedure;
   IF v_md5 NOT IN ('9ed7dc5fc6d2e26f76e94c0a5fd2a3f1', 'ac6b21fefbdce73a32ce41d25dd775ec') THEN
-    RAISE EXCEPTION '00692: _support_alert_text has a body this migration does not know (md5 %)', v_md5;
+    RAISE EXCEPTION '00695: _support_alert_text has a body this migration does not know (md5 %)', v_md5;
   END IF;
 END
 $guard$;
@@ -58,11 +58,11 @@ BEGIN
   FROM pg_proc
   WHERE oid = 'public._support_alert_text(uuid,text)'::regprocedure;
   IF v_md5 <> 'ac6b21fefbdce73a32ce41d25dd775ec' THEN
-    RAISE EXCEPTION '00692: the new _support_alert_text body did not land as written (md5 %)', v_md5;
+    RAISE EXCEPTION '00695: the new _support_alert_text body did not land as written (md5 %)', v_md5;
   END IF;
   IF has_function_privilege('anon', 'public._support_alert_text(uuid,text)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public._support_alert_text(uuid,text)', 'EXECUTE') THEN
-    RAISE EXCEPTION '00692: _support_alert_text is executable by a client (acl %)', v_acl;
+    RAISE EXCEPTION '00695: _support_alert_text is executable by a client (acl %)', v_acl;
   END IF;
 END
 $check$;
