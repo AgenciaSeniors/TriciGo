@@ -55,6 +55,15 @@ high-priority messages in check:
 5. **Driver app (OTA)**: when the app opens from scratch and the system took the driver offline in
    the last 3 hours, a card says so and offers "Volver a conectarme".
 
+6. **Driver app (OTA)**: the JS entry point (`apps/driver/index.ts`, package.json `main`) loads the
+   session storage and the background tasks before `expo-router/entry`. Found on the emulator: the
+   tasks were defined in modules imported by `app/_layout.tsx`, which expo-router only loads when it
+   renders, so in a headless start none of them existed (`No task registered for key
+   expo-task-manager`) and the Supabase client had no session storage. Without this piece the nudge
+   reaches a killed app and nothing answers it. The same applied to the offer launch (#817) and to
+   the location task after the process died. With it, a killed app sent a heartbeat at 05:11:21 UTC
+   with no screen and the driver came back online on its own.
+
 ## Verification
 
 - send-push handler tests (vitest, real handler with a fake Supabase).
@@ -62,5 +71,7 @@ high-priority messages in check:
 - Migration rehearsed in prod inside a rolled-back block: a QA driver made stale is nudged once,
   not twice for the same gap, the streak and the daily cap stop it, and `driver_keepalive` writes
   the heartbeat and marks the nudge.
-- Emulator: a logged-in driver, the app killed with `adb shell am kill`, a nudge sent, and the
-  heartbeat arriving from the headless task.
+- Emulator: a logged-in driver, the app killed, a nudge sent, and the heartbeat arriving from the
+  headless task. Done on 2026-11-21 for the location task (heartbeat with no screen after the
+  entry-point fix). Still open: a nudge waking a process that is already dead. The one attempt was
+  inconclusive (the emulator shut down 73 s after the send, with the app background-restricted).

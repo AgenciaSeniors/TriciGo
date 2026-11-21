@@ -3375,7 +3375,34 @@ COMMIT;
 - En **background**, un data-only nunca se presenta (`ExpoHandlingDelegate.shouldPresent()` exige title o text) → **los APKs viejos lo ignoran por completo**. En **foreground** sí llega al handler JS → con `shouldShowAlert:true` mostraría una **notificación vacía**: hay que gatear `ride_offer_launch` en los 3 handlers (driver `useNotifications`, client `useNotifications` **y** client `push.service.ts` — ambos setean el handler global y gana el del import order; el cliente puede recibirlo porque `user_devices` no distingue apps).
 - `RemoteMessageSerializer` espeja el JSON del `data.body` de FCM también como `dataString` (key cross-platform documentada) → sondear ambas.
 
-**Diagnóstico si reaparece "no se abre sola":** (1) ¿aparece la **burbuja flotante** al minimizar? Sí ⇒ el permiso `SYSTEM_ALERT_WINDOW` está OK (misma llave para burbuja y launch) y el problema es el canal, no el permiso. (2) versión del APK ≥ rebuild post-#817. (3) `launch_sent=N/M` en el summary log de `send-push`. (4) Sentry: `logger.warn('[rideOfferLaunch] …')`. El modo de falla es **silencioso-benigno**: siempre queda el push visible.
+**Diagnóstico si reaparece "no se abre sola":** (1) ¿aparece la **burbuja flotante** al minimizar? Sí ⇒ el permiso `SYSTEM_ALERT_WINDOW` está OK (misma llave para burbuja y launch) y el problema es el canal, no el permiso. (2) versión del APK ≥ rebuild post-#817. (3) `launch_sent=N/M` en el summary log de `send-push`. (4) Sentry: `logger.warn('[rideOfferLaunch] …')`. El modo de falla es **silencioso-benigno**: siempre queda el push visible. (5) Hasta el 2026-11-21 la tarea no existía cuando el proceso estaba muerto (ver la sección siguiente).
+
+### Las tareas en segundo plano del conductor se definen en la entrada JS, no en `_layout` (verificado 2026-11-21)
+
+**Síntoma:** cuando el sistema mata la app del conductor, no corre nada en segundo plano: ni el latido de la tarea de ubicación, ni las tareas de los pushes sin texto (`ride_offer_launch` de #817, `driver_keepalive` de 00694).
+
+**Causa:**
+- Los `TaskManager.defineTask` vivían en módulos que importaba `app/_layout.tsx`.
+- Cuando Android revive el proceso sin pantalla (un push sin texto, una ubicación para la tarea de fondo), React Native carga el JS pero no dibuja nada, y expo-router solo carga los archivos de rutas al dibujar. Así, la tarea no existe y expo-task-manager la descarta sin aviso.
+- Lo mismo pasaba con `configureStorage`, que estaba en `useAuth.ts`: sin él, el cliente de Supabase arranca sin sesión.
+
+**Evidencia en el emulador:**
+- Antes: con la app matada, el push llegó y el JS cargó, pero logcat dijo `No task registered for key expo-task-manager` (expo-task-manager registra esa clave al cargarse) y no hubo ningún latido.
+- Con el arreglo: latido a las 05:11:21 UTC, sin pantalla, y el conductor volvió a quedar en línea solo (00540).
+
+**Arreglo:** `apps/driver/index.ts` es el `main` del paquete. Importa, en este orden, `src/lib/authStorage` (la configuración de la sesión), las dos tareas y recién después `expo-router/entry`. Lo vigila `src/__tests__/backgroundEntry.test.ts`.
+
+**Regla:** toda tarea nueva (`defineTask`), y todo lo que necesite el código de fondo, se importa desde `index.ts`. Nunca solo desde una pantalla o un layout.
+
+**Lo que no arregla:** expo-location no reinicia su servicio desde segundo plano (`Foreground location task cannot be started while the app is in the background!`). Después de que el proceso muere, el servicio de ubicación no vuelve hasta que el conductor abre la app, y Android deja de mandar ubicaciones al rato. Ese hueco lo cubre el latido silencioso (00694).
+
+**Para probarlo en el emulador con el dev client:**
+- Al revivir sin pantalla, el dev client pide el JS al puerto por defecto (`10.0.2.2:8081`), no al de la sesión. Con Metro en 8082 falla con `Unable to load script`, que parece un bug y no lo es.
+- El arreglo es escribir `<string name="debug_http_host">localhost:8082</string>` en `/data/data/app.tricigo.driver/shared_prefs/app.tricigo.driver_preferences.xml`, con `adb root`, el dueño igual al uid de la app (`stat -c %u /data/data/app.tricigo.driver`) y `adb reverse tcp:8082 tcp:8082`. Desde Git Bash va con `MSYS_NO_PATHCONV=1`, o las rutas `/data/...` se rompen.
+- La URL que pide es `/.expo/.virtual-metro-entry.bundle`, no `/index.bundle` (esa da 404 en el monorepo).
+- `kill -9` no alcanza: el servicio pegajoso revive el proceso. `cmd appops set app.tricigo.driver RUN_ANY_IN_BACKGROUND ignore` imita a un fabricante restrictivo: Android para el servicio de ubicación a los ~2 min y mata el proceso ~1 min después (`cached idle & background restricted`). Para volver al estado normal, lo mismo con `allow`.
+
+**Pendiente:** confirmar que el push sin texto despierta un proceso ya muerto. La prueba del 2026-11-21 quedó sin resultado: el emulador se apagó 73 s después del envío, con la app restringida.
 
 ### `pg_cron` + `net.http_post` es CIEGO a los fallos de la Edge Function (verificado 2026-07-19)
 

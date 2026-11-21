@@ -26,14 +26,8 @@ import Toast from 'react-native-toast-message';
 import { registerSoundAssets, setupRuntimeLogging } from '@tricigo/utils';
 import { useDynamicOfflineMap } from '@/hooks/useDynamicOfflineMap';
 import { useAuthDeepLink } from '@/hooks/useAuthDeepLink';
-// FD1: importing for side effect — registers the TaskManager.defineTask
-// call at module scope. Must happen at JS bundle load (before the OS
-// can fire the task), so it lives in _layout (executed early on app
-// boot, including during background-launch recovery).
-import '@/services/locationBackgroundTask';
-// Push-driven offer auto-launch: same side-effect contract as above —
-// defineTask must be registered before FCM can fire the background task.
-import '@/tasks/rideOfferLaunchTask';
+// The background tasks (location, offer launch, keepalive) are defined by the JS entry point,
+// index.ts, not here: with no screen, expo-router never loads this file.
 import { AnimatedSplash } from '@/components/AnimatedSplash';
 import { useReportAppOpen } from '@/hooks/useReportAppOpen';
 import { Platform } from 'react-native';
