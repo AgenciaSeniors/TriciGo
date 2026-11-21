@@ -2418,6 +2418,7 @@ El 19/11 dos choferes hicieron el viaje entero y lo cancelaron, porque su app se
   GROUP BY 1, 2 ORDER BY 3 DESC;
   SELECT finished_via, count(*) FROM rides WHERE finished_via IS NOT NULL GROUP BY 1;
   ```
+- **En la app del chofer** (`useFinishRide`), un pedido sin respuesta se da por fallido a los 25 s (`withFinishTimeout`): el `fetch` de React Native no tiene tiempo límite, y en el emulador una respuesta perdida dejó la app sin volver a preguntar y sin hacer caso al toque de "Cobrar en efectivo". Mientras espera al pasajero, pregunta cada 5 s con la hoja abierta y cada 30 s con la hoja cerrada; esas consultas no bloquean los botones, y un toque que llega durante una se ejecuta después.
 - **Sin explicar:** por qué las apps de esos dos choferes no mandaron los pasos. Hay que preguntarles qué vieron.
 
 ---
@@ -3274,6 +3275,7 @@ SELECT public.accept_ride_v2('<ride_id>', '<driver_profile_id>');
 - **La oferta dura 60 s** (`offer_ttl_seconds`). Si vence, el cron la vuelve a armar a los ~2 min. Para no perderla, conviene un `DO` que espere con `pg_sleep(2)` hasta que haya una oferta con `expires_at > clock_timestamp()` y acepte en el mismo bloque.
 - **Una sola `update_driver_position` por llamada.** Dos en la misma sentencia tienen la misma hora y chocan con `idx_ride_location_dedup`.
 - **Al terminar, desconectar al chofer** (`is_online = false`). Si no, a los 10 min lo saca el cron y le deja el aviso de desconexión.
+- **Renovar `last_heartbeat_at` del chofer en cada paso de una prueba larga.** Con el emulador lento, la app puede pasar más de 12 min sin latido y `release_rides_from_dead_drivers` libera el viaje `accepted` a mitad de la prueba (pasó el 2026-11-21 con QA Confort).
 - **Primer viaje de punta a punta (2026-11-17):** María lo pidió desde la app (El Capitolio → Hotel Nacional, moto, efectivo). La única oferta fue para QA Moto, que llegó, hizo el viaje y cobró 2.463 CUP con 369 de comisión, y la app mostró cada estado. No salió ningún SMS.
 
 **Emulador** (`tricigo-test`, Android 14): GPU de la PC (`hw.gpu.mode = host`), 4 GB de RAM y 720×1600 a 320 dpi (360 dp de ancho, como un teléfono chico). Arranca en unos 50 s:
@@ -3288,6 +3290,7 @@ SELECT public.accept_ride_v2('<ride_id>', '<driver_profile_id>');
 - **Apagarlo:** si `adb emu kill` o `adb shell reboot -p` se cuelgan (pasó el 2026-11-17), cerrar los procesos `qemu-system-x86_64` y `emulator` (`Stop-Process`). No deja archivos: la carpeta `snapshots` no se crea con las opciones de arranque de arriba.
 - **Cortar internet sin cortar Metro:** `adb root` y `iptables -I OUTPUT -p tcp --dport 443 -j REJECT` (lo mismo con `ip6tables`); para devolverlo, lo mismo con `-D`. La red Wi-Fi sigue arriba, que es justo el caso común en Cuba (red sin internet).
 - **Apps instaladas:** los dev clients del 27/06 (`Downloads\tricigo-dev-apks`). Desde entonces el conductor solo sumó un módulo nativo, `expo-updates`, y el JS no lo importa.
+- **Si el arranque se queda en la GPU** (pasó el 2026-11-21, después de que el disco lleno tiró el emulador con exit 139): borrar los `*.lock` de la carpeta del AVD y arrancar con `-gpu swiftshader_indirect -no-window`. Anda, pero más lento: la app tardó hasta 16 s en traer un viaje, muestra "TriciGo Conductor no responde" al abrir (tocar "Esperar") y a veces la hoja del viaje queda baja (arrastrarla hacia arriba desde su contenido) o no aparece (atrás y abrir la app desde el lanzador). Esperar antes de leer la pantalla: la primera lectura puede ser de antes de que llegue la respuesta.
 - **Con poco disco, `-memory 2048`** (verificado 2026-11-20). Ahorra disco, pero después de un `adb reboot` el emulador quedó con casi 1 GB en swap y la app dio "TriciGo no responde". `adb shell am kill-all` lo destrabó.
 - **Notificaciones:** el dev client del pasajero no tiene el permiso. Se da con `adb shell pm grant app.tricigo.client android.permission.POST_NOTIFICATIONS`. Con el permiso, la próxima vez que la app vuelve al frente registra un token de push para la cuenta abierta: una fila nueva en `user_devices` de prod. Para leer una notificación con `adb shell dumpsys notification --noredact`, mandar antes la app a segundo plano (`key HOME`): al frente, la app borra sus notificaciones (R3-06).
 
