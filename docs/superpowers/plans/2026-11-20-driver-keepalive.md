@@ -73,5 +73,8 @@ high-priority messages in check:
   the heartbeat and marks the nudge.
 - Emulator: a logged-in driver, the app killed, a nudge sent, and the heartbeat arriving from the
   headless task. Done on 2026-11-21 for the location task (heartbeat with no screen after the
-  entry-point fix). Still open: a nudge waking a process that is already dead. The one attempt was
-  inconclusive (the emulator shut down 73 s after the send, with the app background-restricted).
+  entry-point fix). Still open: a nudge waking a process that is already dead. It has to be checked
+  on a real phone: on 2026-11-21 FCM delivered nothing to the emulator, not even a visible
+  notification to the passenger app, although Expo and FCM accepted every message (receipt `ok`).
+- The drop notice shows between 60 minutes and 3 hours after a drop: opening the app sooner sends a
+  heartbeat and the server puts the driver back online by itself (00540), seen twice on the emulator.

@@ -3401,8 +3401,13 @@ COMMIT;
 - El arreglo es escribir `<string name="debug_http_host">localhost:8082</string>` en `/data/data/app.tricigo.driver/shared_prefs/app.tricigo.driver_preferences.xml`, con `adb root`, el dueño igual al uid de la app (`stat -c %u /data/data/app.tricigo.driver`) y `adb reverse tcp:8082 tcp:8082`. Desde Git Bash va con `MSYS_NO_PATHCONV=1`, o las rutas `/data/...` se rompen.
 - La URL que pide es `/.expo/.virtual-metro-entry.bundle`, no `/index.bundle` (esa da 404 en el monorepo).
 - `kill -9` no alcanza: el servicio pegajoso revive el proceso. `cmd appops set app.tricigo.driver RUN_ANY_IN_BACKGROUND ignore` imita a un fabricante restrictivo: Android para el servicio de ubicación a los ~2 min y mata el proceso ~1 min después (`cached idle & background restricted`). Para volver al estado normal, lo mismo con `allow`.
+- Con el emulador lento, el proceso que revive el sistema puede morir por ANR mientras arranca (`Killing … bg anr`). No es un bug de la app.
 
-**Pendiente:** confirmar que el push sin texto despierta un proceso ya muerto. La prueba del 2026-11-21 quedó sin resultado: el emulador se apagó 73 s después del envío, con la app restringida.
+**Qué ve el conductor después de una caída:** si abre la app dentro de los 60 min, la app manda un latido y el servidor lo vuelve a poner en línea solo (00540). Medido dos veces en el emulador el 2026-11-21, también después de un `am force-stop`. Por eso el aviso «Te desconectamos a las…» (`systemDropNotice`) aparece entre los 60 min y las 3 h, o cuando esa restauración falla.
+
+**Pendiente:** confirmar en un teléfono real que el push sin texto despierta un proceso ya muerto.
+- En el emulador no se pudo: el 2026-11-21 FCM no le entregó nada, ni siquiera una notificación visible a la app del pasajero. Expo y FCM las aceptaron (recibo `ok`), y el emulador llegaba a `mtalk.google.com:5228`.
+- Un arranque del JS justo después del envío no prueba la entrega: con el JS sin cargar, la tarea de ubicación reintenta cada ~6 s.
 
 ### `pg_cron` + `net.http_post` es CIEGO a los fallos de la Edge Function (verificado 2026-07-19)
 
