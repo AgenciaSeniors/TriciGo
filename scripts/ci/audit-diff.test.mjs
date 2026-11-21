@@ -1,7 +1,7 @@
 // node --test scripts/ci/audit-diff.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findings, newAdvisories, validateAccepted } from './lib/audit-diff.mjs';
+import { auditConfigProblems, findings, newAdvisories, validateAccepted, workspaceAuditConfig } from './lib/audit-diff.mjs';
 
 const report = (...items) => ({
   advisories: Object.fromEntries(
@@ -11,6 +11,7 @@ const report = (...items) => ({
     ]),
   ),
 });
+const TODAY = '2026-11-20';
 
 test('findings keeps high and critical, per module version', () => {
   const f = findings(report(['GHSA-1', 'next', 'critical', '15.5.27'], ['GHSA-2', 'ws', 'moderate', '8.19.0']));
@@ -19,29 +20,68 @@ test('findings keeps high and critical, per module version', () => {
 
 test('an advisory already on master is not new', () => {
   const base = report(['GHSA-1', 'next', 'critical', '15.5.27']);
-  assert.deepEqual(newAdvisories(base, base, [], '2026-11-20').errors, []);
+  assert.deepEqual(newAdvisories(base, base, [], TODAY).errors, []);
 });
 
 test('a new high advisory fails, an accepted one only notices, an expired acceptance fails', () => {
   const base = report();
   const head = report(['GHSA-9', 'lodash', 'high', '4.17.20']);
-  assert.match(newAdvisories(base, head, [], '2026-11-20').errors[0], /GHSA-9 in lodash@4\.17\.20/);
-  const accepted = [{ id: 'GHSA-9', reason: 'build tool, never runs in production', until: '2026-12-31' }];
-  const ok = newAdvisories(base, head, accepted, '2026-11-20');
+  assert.match(newAdvisories(base, head, [], TODAY).errors[0], /GHSA-9 in lodash@4\.17\.20/);
+  const accepted = [{ id: 'GHSA-9', module: 'lodash', reason: 'build tool, never runs in production', until: '2026-12-31' }];
+  const ok = newAdvisories(base, head, accepted, TODAY);
   assert.deepEqual(ok.errors, []);
   assert.match(ok.notices[0], /accepted until 2026-12-31/);
   assert.match(newAdvisories(base, head, accepted, '2027-01-01').errors[0], /expired/);
 });
 
+test('an acceptance covers its module only, not the same advisory in another module', () => {
+  const head = report(['GHSA-9', 'lodash-es', 'high', '4.17.20']);
+  const accepted = [{ id: 'GHSA-9', module: 'lodash', reason: 'build tool, never runs in production', until: '2026-12-31' }];
+  assert.equal(newAdvisories(report(), head, accepted, TODAY).errors.length, 1);
+});
+
 test('the same advisory on a new version of the module is new', () => {
   const base = report(['GHSA-1', 'next', 'high', '15.5.26']);
   const head = report(['GHSA-1', 'next', 'high', '15.5.27']);
-  assert.equal(newAdvisories(base, head, [], '2026-11-20').errors.length, 1);
+  assert.equal(newAdvisories(base, head, [], TODAY).errors.length, 1);
 });
 
-test('validateAccepted wants an id, a real reason and a date', () => {
-  assert.deepEqual(validateAccepted([{ id: 'GHSA-9', reason: 'build tool only, reviewed', until: '2026-12-31' }]), []);
-  assert.equal(validateAccepted([{ id: 'GHSA-9', reason: 'ok', until: '2026-12-31' }]).length, 1);
-  assert.equal(validateAccepted([{ id: 'GHSA-9', reason: 'build tool only, reviewed', until: 'soon' }]).length, 1);
-  assert.equal(validateAccepted({}).length, 1);
+test('validateAccepted wants an id, a module, a real reason and a real date within a year', () => {
+  const entry = { id: 'GHSA-9', module: 'lodash', reason: 'build tool only, reviewed', until: '2026-12-31' };
+  assert.deepEqual(validateAccepted([entry], TODAY), []);
+  for (const bad of [
+    { ...entry, reason: 'ok' },
+    { ...entry, until: 'soon' },
+    { ...entry, until: '2026-02-30' },
+    { ...entry, until: '9999-12-31' },
+    { ...entry, module: '' },
+    { ...entry, id: 'CVE-1' },
+  ]) {
+    assert.equal(validateAccepted([bad], TODAY).length, 1, JSON.stringify(bad));
+  }
+  assert.equal(validateAccepted({}, TODAY).length, 1);
+});
+
+test('a PR that changes auditConfig is refused; other config changes pass', () => {
+  const base = { name: 'root', pnpm: { overrides: { a: '1' } } };
+  const ws = 'packages:\n  - "apps/*"\n';
+  const same = { basePackage: base, headPackage: base, baseWorkspace: ws, headWorkspace: ws };
+  assert.deepEqual(auditConfigProblems(same), []);
+  const overrides = { ...base, pnpm: { overrides: { a: '2' } } };
+  assert.deepEqual(auditConfigProblems({ ...same, headPackage: overrides }), []);
+  assert.deepEqual(auditConfigProblems({ ...same, headWorkspace: `${ws}  - "packages/*"\n` }), []);
+  const hidden = { ...base, pnpm: { ...base.pnpm, auditConfig: { ignoreGhsas: ['GHSA-2328-f5f3-gj25'] } } };
+  assert.match(auditConfigProblems({ ...same, headPackage: hidden })[0], /pnpm\.auditConfig in package\.json/);
+  const wsHidden = `${ws}auditConfig:\n  ignoreGhsas:\n    - GHSA-2328-f5f3-gj25\n`;
+  assert.match(auditConfigProblems({ ...same, headWorkspace: wsHidden })[0], /auditConfig in pnpm-workspace\.yaml/);
+});
+
+test('workspaceAuditConfig reads only the auditConfig block', () => {
+  assert.equal(workspaceAuditConfig('packages:\n  - a\n'), '');
+  assert.equal(workspaceAuditConfig(undefined), '');
+  assert.equal(
+    workspaceAuditConfig('packages:\n  - a\nauditConfig:\n  ignoreCves:\n    - CVE-1\ncatalog:\n  x: 1\n'),
+    'auditConfig:\n  ignoreCves:\n    - CVE-1',
+  );
+  assert.equal(workspaceAuditConfig('auditConfig:\r\n  ignoreCves:\r\n    - CVE-1\r\n'), 'auditConfig:\n  ignoreCves:\n    - CVE-1');
 });

@@ -50,11 +50,21 @@ test('a new critical advisory: exit 1, named', () => {
   assert.match(r.stdout, /critical GHSA-xvch-5gv4-984h in minimist@1\.2\.5/);
 });
 
+// An acceptance lasts at most a year, so the fixture's end date is computed from today.
+const inAMonth = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+
 test('an accepted advisory passes with a notice', () => {
-  const accepted = file('accepted.json', [{ id: 'GHSA-xvch-5gv4-984h', reason: 'build tool only, never in a bundle', until: '2999-12-31' }]);
+  const accepted = file('accepted.json', [{ id: 'GHSA-xvch-5gv4-984h', module: 'minimist', reason: 'build tool only, never in a bundle', until: inAMonth }]);
   const r = cli('--base-report', base, '--head-report', added, '--accepted', accepted);
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /accepted until 2999-12-31/);
+  assert.match(r.stdout, new RegExp(`accepted until ${inAMonth}`));
+});
+
+test('an acceptance for another module, or one more than a year away, does not pass', () => {
+  const otherModule = file('other-module.json', [{ id: 'GHSA-xvch-5gv4-984h', module: 'minimist-lite', reason: 'build tool only, never in a bundle', until: inAMonth }]);
+  assert.equal(cli('--base-report', base, '--head-report', added, '--accepted', otherModule).status, 1);
+  const forever = file('forever.json', [{ id: 'GHSA-xvch-5gv4-984h', module: 'minimist', reason: 'build tool only, never in a bundle', until: '2999-12-31' }]);
+  assert.equal(cli('--base-report', base, '--head-report', added, '--accepted', forever).status, 2);
 });
 
 test('a bad accepted list, a missing report or half the report flags stop it with exit 2', () => {

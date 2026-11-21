@@ -3,6 +3,7 @@
 // of them on 2026-11-20, so the check stops new ones without blocking on the old ones.
 
 const SERIOUS = new Set(['high', 'critical']);
+const MAX_ACCEPT_DAYS = 366;
 
 // Map("<GHSA>|<module>@<version>" -> { id, module, version, severity, title })
 export function findings(report) {
@@ -23,15 +24,16 @@ export function findings(report) {
   return out;
 }
 
-// accepted: [{ id, reason, until: 'YYYY-MM-DD' }]. today: 'YYYY-MM-DD'.
+// accepted: [{ id, module, reason, until: 'YYYY-MM-DD' }], already validated. An acceptance covers
+// that advisory in that module only. today: 'YYYY-MM-DD'.
 export function newAdvisories(baseReport, headReport, accepted, today) {
   const base = findings(baseReport);
-  const byId = new Map(accepted.map((entry) => [entry.id, entry]));
+  const byKey = new Map(accepted.map((entry) => [`${entry.id}|${entry.module}`, entry]));
   const errors = [];
   const notices = [];
   for (const [key, f] of findings(headReport)) {
     if (base.has(key)) continue;
-    const entry = byId.get(f.id);
+    const entry = byKey.get(`${f.id}|${f.module}`);
     if (entry && entry.until >= today) {
       notices.push(`${f.id} ${f.module}@${f.version} accepted until ${entry.until}: ${entry.reason}`);
       continue;
@@ -41,13 +43,52 @@ export function newAdvisories(baseReport, headReport, accepted, today) {
   return { errors, notices };
 }
 
-export function validateAccepted(list) {
+const isRealDate = (text) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const date = new Date(`${text}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === text;
+};
+
+// Problems of security/audit-accepted.json. today bounds `until`: an acceptance lasts at most a year,
+// so none is permanent.
+export function validateAccepted(list, today) {
   if (!Array.isArray(list)) return ['security/audit-accepted.json must be a JSON array.'];
+  const limit = new Date(`${today}T00:00:00Z`);
+  limit.setUTCDate(limit.getUTCDate() + MAX_ACCEPT_DAYS);
   const problems = [];
   for (const [i, entry] of list.entries()) {
     if (!/^GHSA-[\w-]+$/.test(entry?.id ?? '')) problems.push(`entry ${i}: "id" must be a GHSA id.`);
+    if (typeof entry?.module !== 'string' || entry.module.trim() === '') problems.push(`entry ${i}: "module" must name the package.`);
     if (typeof entry?.reason !== 'string' || entry.reason.trim().length < 10) problems.push(`entry ${i}: "reason" needs 10+ characters.`);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(entry?.until ?? '')) problems.push(`entry ${i}: "until" must be YYYY-MM-DD.`);
+    if (!isRealDate(entry?.until ?? '')) problems.push(`entry ${i}: "until" must be a real date, YYYY-MM-DD.`);
+    else if (new Date(`${entry.until}T00:00:00Z`) > limit) problems.push(`entry ${i}: "until" can be at most a year away.`);
+  }
+  return problems;
+}
+
+// The `auditConfig` block of pnpm-workspace.yaml (pnpm 10 reads settings there), as text, or ''.
+export function workspaceAuditConfig(yaml) {
+  const lines = String(yaml ?? '').split(/\r?\n/);
+  const start = lines.findIndex((line) => /^auditConfig\s*:/.test(line));
+  if (start === -1) return '';
+  let end = start + 1;
+  while (end < lines.length && (/^\s/.test(lines[end]) || lines[end] === '')) end++;
+  return lines.slice(start, end).join('\n').trim();
+}
+
+// A PR that changes `auditConfig` (ignoreGhsas, ignoreCves) would hide advisories from its own
+// audit. Advisories are accepted in security/audit-accepted.json instead, which CI reads from
+// master. The .npmrc settings that could change the report (registry, audit level) are overridden
+// on the command line, so a .npmrc change is not refused.
+export function auditConfigProblems({ basePackage, headPackage, baseWorkspace, headWorkspace }) {
+  const problems = [];
+  const config = (pkg) => JSON.stringify(pkg?.pnpm?.auditConfig ?? null);
+  const instead = 'Accept the advisory in security/audit-accepted.json instead, in its own PR.';
+  if (config(basePackage) !== config(headPackage)) {
+    problems.push(`This PR changes pnpm.auditConfig in package.json, which hides advisories from the audit. ${instead}`);
+  }
+  if (workspaceAuditConfig(baseWorkspace) !== workspaceAuditConfig(headWorkspace)) {
+    problems.push(`This PR changes auditConfig in pnpm-workspace.yaml, which hides advisories from the audit. ${instead}`);
   }
   return problems;
 }
