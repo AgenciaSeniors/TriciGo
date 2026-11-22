@@ -1,6 +1,8 @@
 <!--
 The repository is public: no secret, token, signed URL or real personal data in this PR.
 List the review areas with `pnpm review:areas` and read their checklists in docs/review/.
+A change to a file under .github/workflows/ or .github/actions/ needs a line, anywhere outside a comment:
+Workflow edit: <path> <reason>
 -->
 
 ## What changes

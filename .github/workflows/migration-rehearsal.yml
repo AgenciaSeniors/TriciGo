@@ -5,9 +5,10 @@ name: Migration rehearsal
 # the Supabase roles themselves and several check that postgres is not a superuser.
 #
 # This runs on pull_request because it has to execute the PR's own run.sh files. The planner and
-# the runner script are taken from master, so a PR cannot loosen the rules it is judged by; the
-# workflow file itself still comes from the PR, which the branch-protection step closes with a
-# ruleset that requires this workflow from master (plan Task 27).
+# the runner script are taken from master right before the rehearsals, after the PR's own tests and
+# the template. That guards against mistakes, not against a PR set on cheating: this file and the
+# run.sh files come from the PR. A change here needs a "Workflow edit:" line in the PR description,
+# which the PR gate checks from master.
 
 on:
   pull_request:
@@ -39,17 +40,6 @@ jobs:
       - name: Planner and runner tests (this PR's copy)
         run: node --test scripts/ci/rehearsal-plan.test.mjs scripts/ci/rehearse-changed-migrations.test.mjs
 
-      - name: Take the planner and the runner from master
-        run: |
-          mkdir -p "$RUNNER_TEMP/ci"
-          if git cat-file -e origin/master:scripts/ci/rehearse-changed-migrations.mjs 2>/dev/null; then
-            src=origin/master
-          else
-            src=HEAD
-            echo "::warning::scripts/ci/rehearse-changed-migrations.mjs is not on master yet: this PR is judged by its own copy."
-          fi
-          git archive "$src" scripts/ci scripts/lib | tar -x -C "$RUNNER_TEMP/ci"
-
       - name: Postgres client
         run: |
           bin=""
@@ -80,6 +70,17 @@ jobs:
           echo "$out"
           if [ "$code" != 1 ] || ! echo "$out" | grep -q '^FAIL'; then echo "::error::the template's RED run did not fail as it must (exit $code)"; exit 1; fi
           bash supabase/tests/_template/run.sh supabase/tests/_template/example-migration.sql || { echo "::error::the template's GREEN run failed"; exit 1; }
+
+      - name: Take the planner and the runner from master
+        run: |
+          mkdir -p "$RUNNER_TEMP/ci"
+          if git cat-file -e origin/master:scripts/ci/rehearse-changed-migrations.mjs 2>/dev/null; then
+            src=origin/master
+          else
+            src=HEAD
+            echo "::warning::scripts/ci/rehearse-changed-migrations.mjs is not on master yet: this PR is judged by its own copy."
+          fi
+          git archive "$src" scripts/ci scripts/lib | tar -x -C "$RUNNER_TEMP/ci"
 
       - name: Rehearse the migrations of this PR
         run: node "$RUNNER_TEMP/ci/scripts/ci/rehearse-changed-migrations.mjs" --base origin/master --head HEAD
