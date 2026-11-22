@@ -169,6 +169,7 @@
         "^apps/web/src/hooks/(useChat|useRiderLocationSharing)\\.ts$",
         "^scripts/ci/",
         "^scripts/sql/",
+        "^scripts/release/",
         "^\\.gitleaks\\.toml$",
         "^security/"
       ],

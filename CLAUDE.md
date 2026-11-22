@@ -2204,6 +2204,10 @@ Apagar: `... -e command exit` + `settings put global sysui_demo_allowed 0`. **Li
 
 ### Publicar una versión en las tiendas: qué funcionó y qué no (release 1.7.3, verificado 2026-09-25/27)
 
+**Desde el 2026-11-22 hay un workflow para esto: `store-release.yml`** (Actions → "Publish to the stores"). Compila las apps en EAS, las sube a las dos tiendas con sus novedades y las deja en borrador o las manda a revisión. Las claves viven en el environment `stores`, que pide la aprobación de Eduardo antes de cada uso. Corre solo desde `master` o desde `release/<versión>`, y las novedades salen de `apps/<app>/store-metadata/es/release-notes.txt`. La configuración inicial, el uso y qué hacer cuando se detiene están en `docs/runbooks/store-release.md`. Lo que sigue en esta sección es el camino a mano, que sigue sirviendo si el workflow se para. Dos cosas que el workflow ya resuelve y conviene saber:
+- `eas submit` (eas-cli 24.7.0) toma la clave de App Store solo de `eas.json` o de las credenciales guardadas en EAS, nunca de las variables `EXPO_ASC_*`. Por eso el workflow la escribe en la copia de `eas.json` del runner.
+- El workflow solo manda a revisión una versión en `PREPARE_FOR_SUBMISSION`. Una versión rechazada o cancelada se reenvía desde App Store Connect, para no crear un envío que después no se puede borrar.
+
 **Reparto que resultó más rápido.** Claude hace lo de terminal: verificar los builds, armar iOS y subirlo a App Store Connect con `eas submit`. El usuario hace lo de las consolas web: en Play Console subir el `.aab`, cargar las novedades y enviar a revisión; en App Store Connect crear la versión, elegir el build, cargar las novedades y enviar a revisión. Manejar Play Console con la extensión de Chrome costó más de lo que ahorró (ver abajo). Para que todo salga en un comando falta la API de Play (último punto).
 
 **1. Paridad antes de armar iOS.** Si Android ya está armado, iOS tiene que salir del mismo código de app:
