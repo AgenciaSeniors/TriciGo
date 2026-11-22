@@ -123,3 +123,30 @@ describe('R2-06: every button that sends the tracking link marks the ride as sha
     expect(passed).toBeDefined();
   });
 });
+
+describe('R2-06: a share that gets a token puts it in the ride on screen', () => {
+  // Cross-review fix-qa-round6-v3 R1-01: re-sharing from the safety sheet
+  // after "Dejar de compartir" left activeRide.share_token null.
+  const files = ['src/components/RideActiveView.tsx', 'src/components/SafetySheet.tsx', 'app/profile/safety.tsx'];
+
+  it('every handler that asks for or creates the token stores it', () => {
+    const handlers: string[] = [];
+    for (const rel of files) {
+      const file = parse(rel);
+      walk(file, (n) => {
+        if (!ts.isVariableDeclaration(n) || !n.initializer) return;
+        const init = n.initializer;
+        const isHandler =
+          ts.isArrowFunction(init) ||
+          ts.isFunctionExpression(init) ||
+          (ts.isCallExpression(init) && init.expression.getText() === 'useCallback');
+        if (!isHandler) return;
+        const text = init.getText();
+        if (!/\b(generateShareToken|getShareTokenForRide)\(/.test(text)) return;
+        handlers.push(`${rel}:${n.name.getText()}`);
+        expect(text, `${rel}:${n.name.getText()}`).toContain('rememberRideShareToken(');
+      });
+    }
+    expect(handlers.length).toBeGreaterThanOrEqual(3);
+  });
+});

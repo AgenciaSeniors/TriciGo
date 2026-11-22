@@ -15,6 +15,7 @@ import Toast from 'react-native-toast-message';
 import * as Clipboard from 'expo-clipboard';
 import { isTripShared, shareRideLink } from '@/lib/sharedTrip';
 import { rideShareDeps } from '@/lib/rideShareDeps';
+import { rememberRideShareToken } from '@/lib/rideShareToken';
 import { useRideSharedMark } from '@/hooks/useRideSharedMark';
 import { incidentService, rideService, trustedContactService, getSupabaseClient, deliveryService } from '@tricigo/api';
 import type { DeliveryDetails } from '@tricigo/api';
@@ -676,7 +677,7 @@ export function RideActiveView() {
       if (!token) {
         token = await rideService.generateShareToken(activeRide.id);
         // Update local ride with new token
-        useRideStore.getState().setActiveRide({ ...activeRide, share_token: token });
+        rememberRideShareToken(activeRide.id, token);
       }
       const url = buildShareUrl(token);
 

@@ -12,6 +12,7 @@ import { useTokens } from '@/hooks/useTokens';
 import { getErrorMessage, logger, cubaTimeZone } from '@tricigo/utils';
 import { shareRideLink } from '@/lib/sharedTrip';
 import { rideShareDeps } from '@/lib/rideShareDeps';
+import { rememberRideShareToken } from '@/lib/rideShareToken';
 import Toast from 'react-native-toast-message';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { useAuthStore } from '@/stores/auth.store';
@@ -90,6 +91,8 @@ export default function SafetyCenterScreen() {
       if (!token) {
         token = await rideService.generateShareToken(activeRide.id);
       }
+      // The ride screen shows "Dejar de compartir" only with the token in the store.
+      rememberRideShareToken(activeRide.id, token);
       const url = `https://tricigo.com/track/share/${token}`;
       // Stores the mark; the ride screen reads it when it gets the focus back (R2-06).
       await shareRideLink(activeRide.id, { message: t('safety.share_trip_message', { url }) }, rideShareDeps());
