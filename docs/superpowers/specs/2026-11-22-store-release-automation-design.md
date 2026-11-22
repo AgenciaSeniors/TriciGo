@@ -82,8 +82,9 @@ If EAS already has a finished `production` build of this exact commit and versio
 `eas build --profile production --non-interactive --wait`. A failed upload is then retried
 without paying for another 20-minute build.
 
-**Job 3, publish** (`environment: stores`). One leg per app and platform, `fail-fast: false`, so
-a failure in iOS does not stop Android. GitHub holds the job until Eduardo approves it, and the
+**Job 3, publish** (`environment: stores`). It starts only when every build leg succeeded, so the
+four binaries always come from the same commit. Then one leg per app and platform,
+`fail-fast: false`, so a failure while publishing iOS does not stop Android. GitHub holds the job until Eduardo approves it, and the
 store keys do not exist in the job before that. Each leg finds its build in EAS again by commit
 and version, so no output has to travel between jobs. In `check` mode the job runs right after
 preflight and only reads.
@@ -99,9 +100,11 @@ the past (otherwise 401) and `exp` within 20 minutes; a new token per request ba
 come from `eas.json` (`ascAppId`).
 
 1. **Upload** (`draft`, `review`): `eas submit -p ios --id <build> --non-interactive
-   --no-auto-testflight-setup` (no TestFlight group is created as a side effect), with the
-   key passed through `EXPO_ASC_API_KEY_PATH`, `EXPO_ASC_KEY_ID` and `EXPO_ASC_ISSUER_ID` and
-   written to a temporary file that the job deletes. Apple has no REST API to upload a binary.
+   --no-auto-testflight-setup` (no TestFlight group is created as a side effect). The key is
+   written to a temporary file that the job deletes, and the runner's copy of `eas.json` gets
+   `ascApiKeyPath`, `ascApiKeyId` and `ascApiKeyIssuerId` in `submit.production.ios` (eas-cli
+   24.7.0 reads the key only from there or from EAS). Nothing of it is committed. Apple has no
+   REST API to upload a binary.
 2. **Wait for processing:** poll `GET /v1/builds` filtered by app, build number and version
    every 60 s, for at most 60 minutes, until `processingState` is `VALID`. `INVALID` fails.
 3. **Version** for the `versionString` being published:
@@ -146,7 +149,9 @@ Token: RS256 JWT signed with the service account key (`iss` = `client_email`, sc
 
 All changes go in one edit:
 
-1. `edits.insert`, then `tracks.get production`.
+1. `edits.insert`, then `tracks.get production`. If the production track has any release
+   `inProgress` or `halted`, of this version code or another, the run stops: replacing the track
+   would drop that rollout. It is handled in Play Console.
 2. If the production track already has a release with this version code, it is not uploaded
    again: `draft` updates its notes, `review` moves a draft to `completed`, and a `completed`
    release is left alone (the edit is deleted, nothing committed).
@@ -202,8 +207,9 @@ both stores (`es-419` in Play, `es-ES` in the App Store). The check, run in CI a
 
 - Every step is safe to run again: builds are reused by commit, the App Store version is reused
   while it is editable, and Play skips a version code it already has.
-- HTTP 429 and 5xx are retried with backoff (at most 4 tries). A 4xx is never retried and its
-  body goes into the error.
+- GET, PUT, PATCH and DELETE are retried on 429, 5xx and network errors, with backoff (at most 4
+  tries). A POST is never retried unless the call is marked safe (the Google token exchange and
+  opening a Play edit). A 4xx is never retried and its body goes into the error.
 - Timeouts: build legs 60 minutes, iOS publish legs 90 minutes (upload plus processing), Android
   publish legs 30 minutes.
 
