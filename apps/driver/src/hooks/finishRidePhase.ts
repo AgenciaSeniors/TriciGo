@@ -13,9 +13,12 @@ export type FinishRideFailure =
 export const FINISH_TIMEOUT_MS = 25_000;
 
 /**
- * React Native's fetch has no timeout: an answer lost on the way back leaves the request pending
- * forever, and with it every later poll and tap (seen on the emulator on 2026-11-21). Give up after
- * `ms` with code FINISH_TIMEOUT. If the server did charge, the trip poll shows the completion.
+ * Bound the whole call, not only the HTTP request: the Supabase client aborts the request at 30 s
+ * (makeTimeoutFetch), but not what runs before it, such as reading the session. While a call is
+ * pending, the polls skip and a tap waits behind it. On the emulator on 2026-11-21 the hook sent
+ * nothing for 6 minutes and ignored the cash tap while other requests went through; the cause was
+ * not found. Give up after `ms` with code FINISH_TIMEOUT. If the server did charge, the trip poll
+ * shows the completion.
  */
 export function withFinishTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return new Promise((resolve, reject) => {

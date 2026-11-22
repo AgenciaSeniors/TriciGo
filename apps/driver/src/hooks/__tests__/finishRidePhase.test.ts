@@ -54,8 +54,7 @@ describe('finishRideFailure', () => {
   });
 });
 
-// Seen on the emulator on 2026-11-21: a poll reached the server, its answer never came back, and
-// React Native's fetch has no timeout, so every later poll and the cash tap were ignored.
+// A call that never settles must not keep the hook from polling or answering a tap.
 describe('withFinishTimeout', () => {
   it('gives up on a request that never answers', async () => {
     vi.useFakeTimers();

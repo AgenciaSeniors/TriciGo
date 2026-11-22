@@ -2430,7 +2430,7 @@ El 19/11 dos choferes hicieron el viaje entero y lo cancelaron, porque su app se
   GROUP BY 1, 2 ORDER BY 3 DESC;
   SELECT finished_via, count(*) FROM rides WHERE finished_via IS NOT NULL GROUP BY 1;
   ```
-- **En la app del chofer** (`useFinishRide`), un pedido sin respuesta se da por fallido a los 25 s (`withFinishTimeout`): el `fetch` de React Native no tiene tiempo límite, y en el emulador una respuesta perdida dejó la app sin volver a preguntar y sin hacer caso al toque de "Cobrar en efectivo". Mientras espera al pasajero, pregunta cada 5 s con la hoja abierta y cada 30 s con la hoja cerrada; esas consultas no bloquean los botones, y un toque que llega durante una se ejecuta después.
+- **En la app del chofer** (`useFinishRide`), toda la llamada se da por fallida a los 25 s (`withFinishTimeout`). El cliente de Supabase ya corta el pedido HTTP a los 30 s (`makeTimeoutFetch`), pero no lo que corre antes, como leer la sesión. En el emulador, el 2026-11-21, el hook pasó 6 minutos sin llamar al servidor ni hacer caso al toque de "Cobrar en efectivo" mientras los demás pedidos de la app salían; la causa no se encontró. Mientras espera al pasajero, pregunta cada 5 s con la hoja abierta y cada 30 s con la hoja cerrada; esas consultas no bloquean los botones, y un toque que llega durante una se ejecuta después.
 - **Sin explicar:** por qué las apps de esos dos choferes no mandaron los pasos. Hay que preguntarles qué vieron.
 
 ---
