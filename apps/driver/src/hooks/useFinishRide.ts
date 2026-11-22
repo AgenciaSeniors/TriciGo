@@ -62,8 +62,8 @@ export function useFinishRide() {
     }
   }, [trip]);
 
-  // fromPoll: the 5 s check while waiting for the passenger. A dropped connection there is
-  // expected (Cuba) and retried by the next tick, so it must not toast every 5 s.
+  // fromPoll: the background check while waiting for the passenger. A dropped connection there
+  // is expected (Cuba) and retried by the next tick, so it must not toast on every tick.
   const finishWith = useCallback(async (cashFallback: boolean, fromPoll = false) => {
     const local = useDriverRideStore.getState().activeTrip;
     const state = useDriverRideStore.getState();
