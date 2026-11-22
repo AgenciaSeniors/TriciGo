@@ -96,8 +96,12 @@ export default function SafetyCenterScreen() {
       const url = `https://tricigo.com/track/share/${token}`;
       // Stores the mark; the ride screen reads it when it gets the focus back (R2-06).
       await shareRideLink(activeRide.id, { message: t('safety.share_trip_message', { url }) }, rideShareDeps());
-    } catch {
-      // dismissed
+    } catch (err: unknown) {
+      // Share.share rejects on iOS when the rider cancels: that is not an error.
+      const message = err instanceof Error ? err.message : '';
+      if (message !== 'User did not share') {
+        Toast.show({ type: 'error', text1: t('ride.share_failed', { ns: 'rider' }) });
+      }
     } finally {
       setSharing(false);
     }

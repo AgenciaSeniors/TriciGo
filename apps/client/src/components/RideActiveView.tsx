@@ -15,7 +15,7 @@ import Toast from 'react-native-toast-message';
 import * as Clipboard from 'expo-clipboard';
 import { isTripShared, shareRideLink } from '@/lib/sharedTrip';
 import { rideShareDeps } from '@/lib/rideShareDeps';
-import { rememberRideShareToken } from '@/lib/rideShareToken';
+import { forgetRideShareToken, rememberRideShareToken } from '@/lib/rideShareToken';
 import { useRideSharedMark } from '@/hooks/useRideSharedMark';
 import { incidentService, rideService, trustedContactService, getSupabaseClient, deliveryService } from '@tricigo/api';
 import type { DeliveryDetails } from '@tricigo/api';
@@ -719,7 +719,7 @@ export function RideActiveView() {
     setIsRevoking(true);
     try {
       await rideService.revokeShareToken(activeRide.id, userId);
-      useRideStore.getState().setActiveRide({ ...activeRide, share_token: null });
+      forgetRideShareToken(activeRide.id);
       await clearShared();
       Toast.show({ type: 'success', text1: t('ride.share_revoked', { defaultValue: 'Se dejó de compartir' }) });
     } catch (err: unknown) {

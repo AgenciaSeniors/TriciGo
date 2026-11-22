@@ -1093,32 +1093,103 @@ describe('rideService.generateShareToken', () => {
     vi.clearAllMocks();
   });
 
-  it('generates and returns a token', async () => {
-    const mockIs = vi.fn().mockResolvedValue({ data: null, error: null });
+  function updateChain(result: { data: unknown; error: unknown }) {
+    const mockSelect = vi.fn().mockResolvedValue(result);
+    const mockIs = vi.fn(() => ({ select: mockSelect }));
     const mockEq = vi.fn(() => ({ is: mockIs }));
     const mockUpdate = vi.fn(() => ({ eq: mockEq }));
+    return { mockSelect, mockIs, mockEq, mockUpdate };
+  }
 
-    mockFrom.mockReturnValue({ update: mockUpdate });
+  it('generates and returns a token when the row changed', async () => {
+    const c = updateChain({ data: [{ share_token: 'x' }], error: null });
+    mockFrom.mockReturnValue({ update: c.mockUpdate });
 
     const result = await rideService.generateShareToken('r-1');
 
     expect(typeof result).toBe('string');
     expect(result.length).toBe(24);
     expect(mockFrom).toHaveBeenCalledWith('rides');
-    expect(mockUpdate).toHaveBeenCalledWith({ share_token: result });
-    expect(mockEq).toHaveBeenCalledWith('id', 'r-1');
-    expect(mockIs).toHaveBeenCalledWith('share_token', null);
+    expect(c.mockUpdate).toHaveBeenCalledWith({ share_token: result });
+    expect(c.mockEq).toHaveBeenCalledWith('id', 'r-1');
+    expect(c.mockIs).toHaveBeenCalledWith('share_token', null);
+    expect(c.mockSelect).toHaveBeenCalledWith('share_token');
+  });
+
+  // Cross-review of #1261: with no row changed it returned a token the server
+  // never stored, and the app shared a dead link.
+  it('returns the token the server has when another one got there first', async () => {
+    const c = updateChain({ data: [], error: null });
+    const mockSingle = vi.fn().mockResolvedValue({ data: { share_token: 'server-token' }, error: null });
+    const mockReadEq = vi.fn(() => ({ single: mockSingle }));
+    const mockRead = vi.fn(() => ({ eq: mockReadEq }));
+    mockFrom
+      .mockReturnValueOnce({ update: c.mockUpdate })
+      .mockReturnValueOnce({ select: mockRead });
+
+    await expect(rideService.generateShareToken('r-1')).resolves.toBe('server-token');
+    expect(mockRead).toHaveBeenCalledWith('share_token');
+  });
+
+  it('fails when no row changed and the server has no token', async () => {
+    const c = updateChain({ data: [], error: null });
+    const mockSingle = vi.fn().mockResolvedValue({ data: { share_token: null }, error: null });
+    mockFrom
+      .mockReturnValueOnce({ update: c.mockUpdate })
+      .mockReturnValueOnce({ select: vi.fn(() => ({ eq: vi.fn(() => ({ single: mockSingle })) })) });
+
+    await expect(rideService.generateShareToken('r-1')).rejects.toMatchObject({ code: 'SHARE_TOKEN_NOT_SAVED' });
   });
 
   it('throws on supabase error', async () => {
     const err = { message: 'Update failed', code: '42P01' };
-    const mockIs = vi.fn().mockResolvedValue({ data: null, error: err });
-    const mockEq = vi.fn(() => ({ is: mockIs }));
-    const mockUpdate = vi.fn(() => ({ eq: mockEq }));
-
-    mockFrom.mockReturnValue({ update: mockUpdate });
+    const c = updateChain({ data: null, error: err });
+    mockFrom.mockReturnValue({ update: c.mockUpdate });
 
     await expect(rideService.generateShareToken('r-1')).rejects.toEqual(err);
+  });
+});
+
+// ==================== revokeShareToken ====================
+describe('rideService.revokeShareToken', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  function revokeChain(result: { data: unknown; error: unknown }) {
+    const mockSelect = vi.fn().mockResolvedValue(result);
+    const mockEqCustomer = vi.fn(() => ({ select: mockSelect }));
+    const mockEqId = vi.fn(() => ({ eq: mockEqCustomer }));
+    const mockUpdate = vi.fn(() => ({ eq: mockEqId }));
+    return { mockSelect, mockEqCustomer, mockEqId, mockUpdate };
+  }
+
+  it("clears the token of the rider's ride", async () => {
+    const c = revokeChain({ data: [{ id: 'r-1' }], error: null });
+    mockFrom.mockReturnValue({ update: c.mockUpdate });
+
+    await expect(rideService.revokeShareToken('r-1', 'u-1')).resolves.toBeUndefined();
+    expect(c.mockUpdate).toHaveBeenCalledWith({ share_token: null, share_token_expires_at: null });
+    expect(c.mockEqId).toHaveBeenCalledWith('id', 'r-1');
+    expect(c.mockEqCustomer).toHaveBeenCalledWith('customer_id', 'u-1');
+    expect(c.mockSelect).toHaveBeenCalledWith('id');
+  });
+
+  // Access review of #1261: RLS answers 0 rows with no error (an expired
+  // session), and the app said "Se dejó de compartir" with the link still live.
+  it('fails when no row changed', async () => {
+    const c = revokeChain({ data: [], error: null });
+    mockFrom.mockReturnValue({ update: c.mockUpdate });
+
+    await expect(rideService.revokeShareToken('r-1', 'u-1')).rejects.toMatchObject({ code: 'SHARE_REVOKE_FAILED' });
+  });
+
+  it('throws on supabase error', async () => {
+    const err = { message: 'denied', code: '42501' };
+    const c = revokeChain({ data: null, error: err });
+    mockFrom.mockReturnValue({ update: c.mockUpdate });
+
+    await expect(rideService.revokeShareToken('r-1', 'u-1')).rejects.toEqual(err);
   });
 });
 

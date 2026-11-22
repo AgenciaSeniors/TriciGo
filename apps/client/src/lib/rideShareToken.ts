@@ -21,3 +21,18 @@ export function rememberRideShareToken(rideId: string, token: string | null | un
   if (!activeRide || activeRide.id !== rideId || activeRide.share_token === token) return;
   setActiveRide({ ...activeRide, share_token: token });
 }
+
+/**
+ * Clear the active ride's share token in the store after "Dejar de compartir".
+ *
+ * Like `rememberRideShareToken`, it reads the store at call time. Writing back
+ * the ride a handler captured before the request put an older status in the
+ * store (for example `driver_en_route` after the driver arrived), and the next
+ * poll fired the arrival sound and notification a second time (dispatch review
+ * of #1261).
+ */
+export function forgetRideShareToken(rideId: string): void {
+  const { activeRide, setActiveRide } = useRideStore.getState();
+  if (!activeRide || activeRide.id !== rideId || activeRide.share_token == null) return;
+  setActiveRide({ ...activeRide, share_token: null });
+}

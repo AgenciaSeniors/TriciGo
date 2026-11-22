@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Ride } from '@tricigo/types';
 import { isTripShared } from '../sharedTrip';
-import { rememberRideShareToken } from '../rideShareToken';
+import { forgetRideShareToken, rememberRideShareToken } from '../rideShareToken';
 import { useRideStore } from '@/stores/ride.store';
 
 // Cross-review fix-qa-round6-v3 R1-01: re-sharing from the safety sheet after
@@ -61,6 +61,32 @@ describe('rememberRideShareToken', () => {
     useRideStore.setState({ activeRide: current });
     rememberRideShareToken('ride-1', null);
     rememberRideShareToken('ride-1', 'same');
+    expect(useRideStore.getState().activeRide).toBe(current);
+  });
+});
+
+// Dispatch review of #1261: "Dejar de compartir" wrote back the ride captured
+// before the request, so an older status returned to the store.
+describe('forgetRideShareToken', () => {
+  it('clears the token and keeps the fields the store has now', () => {
+    useRideStore.setState({ activeRide: ride({ status: 'arrived_at_pickup', share_token: 'live' }) });
+    forgetRideShareToken('ride-1');
+    expect(useRideStore.getState().activeRide).toMatchObject({ status: 'arrived_at_pickup', share_token: null });
+  });
+
+  it('does not touch another ride', () => {
+    useRideStore.setState({ activeRide: ride({ id: 'ride-2', share_token: 'live' }) });
+    forgetRideShareToken('ride-1');
+    expect(useRideStore.getState().activeRide?.share_token).toBe('live');
+  });
+
+  it('does nothing without a ride or when the token is already gone', () => {
+    forgetRideShareToken('ride-1');
+    expect(useRideStore.getState().activeRide).toBeNull();
+
+    const current = ride({ share_token: null });
+    useRideStore.setState({ activeRide: current });
+    forgetRideShareToken('ride-1');
     expect(useRideStore.getState().activeRide).toBe(current);
   });
 });

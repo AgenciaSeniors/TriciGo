@@ -359,6 +359,11 @@ export function startRideWatcher(userId: string): () => void {
           || fresh.finish_confirmed_at !== pinned.finish_confirmed_at
           || fresh.finish_rejected_at !== pinned.finish_rejected_at;
 
+        // The share link (R2-06): "Dejar de compartir" shows only with the token
+        // in the store. Without this, a poll that left before a re-share put null
+        // back and no later poll fixed it (dispatch review of #1261).
+        const shareTokenChanged = (fresh.share_token ?? null) !== (pinned.share_token ?? null);
+
         if (
           fresh.status !== pinned.status
           || fresh.driver_id !== pinned.driver_id
@@ -369,6 +374,7 @@ export function startRideWatcher(userId: string): () => void {
           || serviceChanged
           || paymentStatusChanged
           || finishChanged
+          || shareTokenChanged
         ) {
           // eslint-disable-next-line no-console
           console.log('[Watcher] ride changed', {
