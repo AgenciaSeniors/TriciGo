@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { ValidationError } from '../errors';
-import { cubanPhoneSchema, validate } from '../schemas';
+import { createDisputeSchema, cubanPhoneSchema, validate } from '../schemas';
 
 describe('validate', () => {
   it('exposes only the schema message for an invalid Cuban phone', () => {
@@ -42,5 +42,34 @@ describe('validate', () => {
 
   it('returns parsed data on success', () => {
     expect(validate(cubanPhoneSchema, '55123456')).toBe('+5355123456');
+  });
+});
+
+
+describe('validate createDisputeSchema description', () => {
+  const dispute = {
+    ride_id: '00000000-0000-4000-8000-000000000001',
+    opened_by: '00000000-0000-4000-8000-000000000002',
+    reason: 'wrong_fare',
+  };
+
+  it.each([
+    [9, 'Describe el problema con al menos 10 caracteres.'],
+    [2001, 'La descripción no puede tener más de 2000 caracteres.'],
+  ])('rejects a description of %i characters with the exact Spanish message', (length, message) => {
+    const data = { ...dispute, description: 'a'.repeat(length) };
+
+    expect(() => validate(createDisputeSchema, data)).toThrow(ValidationError);
+    try {
+      validate(createDisputeSchema, data);
+    } catch (error) {
+      expect(error).toMatchObject({ message });
+    }
+  });
+
+  it.each([10, 2000])('accepts a description of %i characters', (length) => {
+    const data = { ...dispute, description: 'a'.repeat(length) };
+
+    expect(validate(createDisputeSchema, data)).toEqual(data);
   });
 });
