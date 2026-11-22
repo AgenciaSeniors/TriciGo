@@ -82,9 +82,12 @@ them. It fails when:
   edited workflow could turn a required check green without checking anything; the line puts the
   change in front of the reviewers;
 - it touches an area and the description has no `Cross-review: <verdict> <work-id> <sha>` line, the
-  sha is not a commit of the PR, or a file the PR changes in an area changed after it (merging
-  `master` into the PR does not count). While `crossReview.required` is `false` in `areas.json`
-  this rule only warns.
+  sha is not a commit of the PR, or a file the PR changes in an area changed after it. A file
+  only `master` changed, brought in by merging `master` into the PR, does not count; a file of an
+  area that both the PR and `master` changed does, even after a clean merge, because the check goes
+  by path (`cross-review-tricigo.mjs line --strict` says so before the gate does). Required since 2026-11-22 (`crossReview.required: true`
+  in `areas.json`); with it `false` the rule only warns. The line comes from the
+  `cross-review-tricigo` skill.
 
 What the line does not cover: the other required checks run on `pull_request`, so the code they
 run comes from the PR (its `package.json` scripts, its install hooks, its `run.sh` files), on a

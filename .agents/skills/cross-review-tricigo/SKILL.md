@@ -19,7 +19,9 @@ Design and decisions: `docs/superpowers/plans/2026-11-21-pr-validators-3-cross-r
 
 ## When it is required
 
-Whenever `pnpm review:areas` lists an area for the branch. Changes to the review rules themselves
+Whenever `pnpm review:areas` lists an area for the branch. The PR gate requires it since
+2026-11-22 (`crossReview.required: true`): without the line, or with a stale one, the PR cannot
+be merged. Changes to the review rules themselves
 (`docs/review/`, `AGENTS.md`, this skill, the reviewer agents, `scripts/cross-review-tricigo.mjs`)
 are in the access area, so they need it too. A plan for a change that touches money, dispatch or
 access, or crosses several modules, is reviewed first with `cross-plan-tricigo`.
@@ -97,8 +99,9 @@ this skill; return only the verdict asked for.
 3. Run `verify` in the background and `wait --rodada 2`.
    - `FIX_CONFIRMADO`: go to "Put it in the PR".
    - `FIX_NAO_CONFIRMADO`: the work id closes blocked. Fix what is left without a new review, say
-     so in the PR, and ask Eduardo: the PR has no verdict line, and once the cross-review is
-     required the gate stays red until he decides.
+     so in the PR, and ask Eduardo: the PR has no verdict line, so the gate stays red until he
+     decides (a third round with `--rodada-extra`, or the emergency path of the `master`
+     protection).
 
 ## Put it in the PR
 
@@ -115,6 +118,15 @@ because the gate will ask for a new review (`--strict` makes that an error).
 
 After the verdict, a commit that changes a file of a review area makes the line stale: the gate
 flags it. Review again with a new work id (`<id>-v2`, counted in the same family).
+
+**Never rebase the branch after the review.** A rebase rewrites the commits, the reviewed sha
+leaves the PR, and the gate refuses the line. The protection of `master` does not require the
+branch to be up to date, so usually nothing is needed. If the branch has to catch up (a conflict),
+merge `master` into it (`git merge origin/master`). A file only `master` changed does not count.
+A file of a review area that both `master` and the branch changed does count, even after a clean
+merge, because the gate compares files changed after the review by path: the line goes stale and
+the change needs a new review. Run `node scripts/cross-review-tricigo.mjs line --state <state.json>
+--strict` after the merge to know before the gate does.
 
 ## Where things are
 
