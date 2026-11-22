@@ -119,6 +119,23 @@ export async function publishAndroid({ play, packageName, version, versionCode, 
   }
 }
 
+// Fixed messages only: Node's JSON.parse error quotes part of the input, which here is a secret.
+export function parseServiceAccount(raw) {
+  if (!raw) throw new Error('PLAY_SERVICE_ACCOUNT_JSON must be set');
+  let sa;
+  try {
+    sa = JSON.parse(raw);
+  } catch {
+    throw new Error('PLAY_SERVICE_ACCOUNT_JSON is not valid JSON: paste the whole key file again');
+  }
+  for (const field of ['client_email', 'private_key', 'token_uri']) {
+    if (typeof sa?.[field] !== 'string' || !sa[field]) {
+      throw new Error(`PLAY_SERVICE_ACCOUNT_JSON has no ${field}: paste the whole key file again`);
+    }
+  }
+  return sa;
+}
+
 function summary(line) {
   console.log(line);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${line}\n`);
@@ -133,9 +150,7 @@ async function main(argv) {
     },
   });
   if (!['check', 'draft', 'review'].includes(values.mode)) throw new Error(`unknown mode ${values.mode}`);
-  const raw = process.env.PLAY_SERVICE_ACCOUNT_JSON;
-  if (!raw) throw new Error('PLAY_SERVICE_ACCOUNT_JSON must be set');
-  const play = createPlay({ serviceAccount: JSON.parse(raw) });
+  const play = createPlay({ serviceAccount: parseServiceAccount(process.env.PLAY_SERVICE_ACCOUNT_JSON) });
   const packageName = JSON.parse(readFileSync(`apps/${values.app}/app.json`, 'utf8')).expo.android.package;
   let notes = '';
   if (values.mode !== 'check') {
@@ -147,12 +162,12 @@ async function main(argv) {
     play, packageName, version: values.version, versionCode: values['version-code'], aabUrl: values['aab-url'], notes, mode: values.mode,
   });
   summary(`- Google Play, ${values.app}: **${result.outcome}**. ${result.reason}`);
-  process.exit(result.outcome === 'stopped' ? 2 : 0);
+  process.exitCode = result.outcome === 'stopped' ? 2 : 0;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   main(process.argv.slice(2)).catch((err) => {
     console.error(`::error::${err.message}`);
-    process.exit(1);
+    process.exitCode = 1;
   });
 }

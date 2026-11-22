@@ -30,7 +30,7 @@ export function createAsc({ keyId, issuerId, privateKeyPem, fetchImpl, sleep }) 
     }
     return cached.value;
   };
-  const call = (method, path, payload) => {
+  const call = (method, path, payload, { safeToRetry } = {}) => {
     const extra = payload ? jsonBody(payload) : { headers: {} };
     return request(`${API}${path}`, {
       method,
@@ -38,12 +38,13 @@ export function createAsc({ keyId, issuerId, privateKeyPem, fetchImpl, sleep }) 
       body: extra.body,
       fetchImpl,
       sleep,
+      safeToRetry,
     });
   };
   return {
     get: (path) => call('GET', path),
     post: (path, payload) => call('POST', path, payload),
-    patch: (path, payload) => call('PATCH', path, payload),
+    patch: (path, payload, options) => call('PATCH', path, payload, options),
   };
 }
 
@@ -150,14 +151,17 @@ export async function publishIos({ asc, appId, version, buildNumber, notes, mode
     throw new Error(`${err.message}\nThe empty review submission ${submissionId} now exists and cannot be deleted by API: check App Store Connect before running again.`);
   }
   try {
-    await asc.patch(`/v1/reviewSubmissions/${submissionId}`, {
-      data: { type: 'reviewSubmissions', id: submissionId, attributes: { submitted: true } },
-    });
+    // Never retried: a 5xx may come after Apple already submitted the version.
+    await asc.patch(
+      `/v1/reviewSubmissions/${submissionId}`,
+      { data: { type: 'reviewSubmissions', id: submissionId, attributes: { submitted: true } } },
+      { safeToRetry: false },
+    );
   } catch (err) {
     if (err.status === 409) {
       throw new Error(`${err.message}\nApple says the version is not ready: do not retry. Another submission is usually open; check App Store Connect.`);
     }
-    throw err;
+    throw new Error(`${err.message}\nThe version may already be submitted (review submission ${submissionId}): check App Store Connect before running again.`);
   }
   return { outcome: 'submitted', reason: `version ${version} (build ${buildNumber}) is waiting for review` };
 }
@@ -191,7 +195,8 @@ async function main(argv) {
   if (positionals[0] === 'has-build') {
     const build = await findBuild(asc, { appId, version: values.version, buildNumber: values['build-number'] });
     console.log(build ? `Apple already has build ${values['build-number']}` : `Apple does not have build ${values['build-number']}`);
-    process.exit(build ? 0 : 3);
+    process.exitCode = build ? 0 : 3;
+    return;
   }
   if (positionals[0] !== 'publish') throw new Error('usage: app-store.mjs has-build|publish ...');
   if (!['check', 'draft', 'review'].includes(values.mode)) throw new Error(`unknown mode ${values.mode}`);
@@ -206,12 +211,12 @@ async function main(argv) {
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   });
   summary(`- App Store, ${values.app}: **${result.outcome}**. ${result.reason}`);
-  process.exit(['stopped', 'left-draft'].includes(result.outcome) ? 2 : 0);
+  process.exitCode = ['stopped', 'left-draft'].includes(result.outcome) ? 2 : 0;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   main(process.argv.slice(2)).catch((err) => {
     console.error(`::error::${err.message}`);
-    process.exit(1);
+    process.exitCode = 1;
   });
 }

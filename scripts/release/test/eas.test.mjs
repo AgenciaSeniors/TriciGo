@@ -32,3 +32,19 @@ test('pickBuild takes the newest when two match', () => {
   );
   assert.equal(picked.id, 'new');
 });
+
+test('minimalProject keeps only what eas-cli needs to find the project, no plugins', async () => {
+  const { minimalProject } = await import('../lib/eas.mjs');
+  const real = {
+    expo: {
+      name: 'TriciGo', slug: 'tricigo-client', owner: 'edua2005', version: '1.8.1',
+      plugins: ['expo-router', ['@rnmapbox/maps', {}]], ios: { bundleIdentifier: 'app.tricigo.client' },
+      extra: { eas: { projectId: 'p1' }, other: 'x' },
+    },
+  };
+  const { appJson, packageJson } = minimalProject(real);
+  assert.deepEqual(appJson, { expo: { name: 'TriciGo', slug: 'tricigo-client', owner: 'edua2005', version: '1.8.1', extra: { eas: { projectId: 'p1' } } } });
+  assert.equal(packageJson.private, true);
+  assert.equal('dependencies' in packageJson, false);
+  assert.throws(() => minimalProject({ expo: { slug: 's', owner: 'o' } }), /projectId/);
+});

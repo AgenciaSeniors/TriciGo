@@ -71,6 +71,14 @@ test('the 409 "not ready" on submit is not retried', async () => {
   assert.equal(calls.filter((c) => c.method === 'PATCH' && c.url.endsWith('/S1')).length, 1);
 });
 
+test('a 5xx on submit is not retried and says the version may already be submitted', async () => {
+  const { fetchImpl, calls } = fakeFetch(routes({
+    [`PATCH ${API}/v1/reviewSubmissions/S1`]: { status: 502, text: 'Bad Gateway' },
+  }));
+  await assert.rejects(publishIos({ ...base, asc: asc(fetchImpl), mode: 'review' }), /may already be submitted \(review submission S1\)/);
+  assert.equal(calls.filter((c) => c.method === 'PATCH' && c.url.endsWith('/S1')).length, 1);
+});
+
 test('a failed item leaves a clear message about the empty submission', async () => {
   const { fetchImpl } = fakeFetch(routes({
     [`POST ${API}/v1/reviewSubmissionItems`]: { status: 409, json: { errors: [{ code: 'ITEM_PART_OF_ANOTHER_SUBMISSION' }] } },

@@ -199,6 +199,16 @@ both stores (`es-419` in Play, `es-ES` in the App Store). The check, run in CI a
   approval. "Prevent self-reviews" stays off, because Eduardo launches the runs.
 - Claude never approves a run, even though the API would accept the approval from Eduardo's
   token, and never reads or loads the keys.
+- GitHub creates a missing environment, unprotected, the first time a job names it. The preflight
+  reads `stores` with the run's token (`actions: read`) and fails when it is missing, has no
+  required reviewer, or accepts anything other than the branches `master` and `release/*`, so the
+  publish job never names it in that state. It also fails when `store-release.yml` or
+  `scripts/release/` differ from master.
+- The publish job does not install the repository's dependencies, so no install script runs
+  where the keys are: it finds the build from a minimal EAS project folder. Only the iOS upload
+  installs them, with `--ignore-scripts`, because `eas submit` reads the app's config. `eas submit`
+  sends the `.p8` to Expo's servers, which upload the build; the manual flow did the same.
+- The binary's download link is never printed: the logs of this repository are public.
 - Recommended: a new App Store Connect key with the App Manager role for CI, instead of the
   Admin key `4842VLU5R9`. App Manager can upload builds, edit versions and submit them.
 - Every script masks the tokens it creates (`::add-mask::`) and never prints a key or a token.

@@ -23,7 +23,17 @@ App Store. Design: `docs/superpowers/specs/2026-11-22-store-release-automation-d
 Users and Access > Integrations > App Store Connect API > a new key with the **App Manager**
 role. Keep the Admin key `4842VLU5R9` out of GitHub.
 
+The key does not stay only in GitHub: `eas submit` uploads the build from Expo's servers, so it
+sends them the content of the `.p8`. The manual flow already did the same. That is one more
+reason for a key with the App Manager role and not the Admin one.
+
 ### GitHub environment `stores`
+
+**Create it before the first run, with its reviewer and branches already set.** GitHub creates a
+missing environment, with no protection, the first time a job names it, and secrets added later
+to that environment would reach any branch without approval. The preflight refuses to go on
+when `stores` is missing, has no reviewer, or accepts other branches, so the publish job never
+names it in that state.
 
 Settings > Environments > New environment `stores`:
 
@@ -36,6 +46,17 @@ Settings > Environments > New environment `stores`:
 
 Then run the workflow in `check` mode from master. GitHub lists a manual workflow only once it
 is on the default branch, so this first run happens after the merge.
+
+## Who launches and who approves
+
+- Eduardo approves every `stores` deployment, from GitHub (web or app). **No agent approves
+  one**, even though Eduardo's token would let it (`POST .../pending_deployments`): the approval
+  is the human stop of this flow.
+- An agent dispatches the workflow only with Eduardo's OK for that run, as with the OTA
+  workflows.
+- The approval protects against a changed workflow, not the preflight: a branch can drop the
+  preflight. The preflight only catches mistakes (a release branch whose workflow or scripts
+  differ from master stops there).
 
 ## A release
 
@@ -62,16 +83,22 @@ is on the default branch, so this first run happens after the merge.
 | `Play will not send these changes to review automatically` | Send them from Play Console |
 | `... is inProgress in production` (or `halted`) | Finish or halt the staged rollout in Play Console, then run again |
 | `No finished EAS production build of <sha>` | The build job failed or was cancelled; run the workflow again |
+| `the GitHub environment "stores" does not exist` (or `has no required reviewer`) | Set up `stores` as above |
+| `store-release.yml or scripts/release differ from master` | Merge master into the release branch |
+| `The version may already be submitted` | Look in App Store Connect before running again |
+| `eas submit` fails reading the app config | The iOS leg installs with `--ignore-scripts`; if a config plugin needs an install script, the fix goes in the workflow |
 
 Running again is safe: the builds of the same commit are reused, the App Store version is
 reused while it is editable, Apple's copy of a build is not uploaded twice, and Play skips a
 version code it already has.
 
 **The reuse takes any finished `production` build of the commit and version, also one started
-from a PC.** EAS does not report whether that build included uncommitted changes, so start
+from a PC.** The build list eas-cli prints does not say whether that build included uncommitted
+changes (EAS knows it, but `build:list --json` does not include it), so start
 store builds by hand only from a clean checkout of the release commit (as the manual flow in
 CLAUDE.md already does), or let the workflow build. The "Reuse or build" step prints the build
-it took, with its id, so it can be checked in EAS.
+it took, with its id, so it can be checked in EAS. It never prints the download link of the
+binary: this repository and its logs are public.
 
 ## What the first real runs still have to confirm
 

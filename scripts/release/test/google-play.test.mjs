@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
-import { planPlay, publishAndroid, createPlay } from '../google-play.mjs';
+import { planPlay, publishAndroid, createPlay, parseServiceAccount } from '../google-play.mjs';
 import { fakeFetch } from './fake-fetch.mjs';
 
 const PKG = 'app.tricigo.client';
@@ -120,4 +120,13 @@ test('the upload is a POST and is not retried on 503', async () => {
   const { fetchImpl, calls } = fakeFetch(routes({ [`POST ${UPLOAD}/edits/E1/bundles`]: { status: 503, text: 'busy' } }));
   await assert.rejects(publishAndroid({ ...args, play: play(fetchImpl), mode: 'draft', fetchImpl }));
   assert.equal(calls.filter((c) => c.url.startsWith(UPLOAD)).length, 1);
+});
+
+test('a badly pasted service account key never shows up in the error', () => {
+  // Low-entropy on purpose: the secret scanner (gitleaks) flags anything that looks like a key.
+  const pasted = '{"private_key": PASTED HALF OF A KEY';
+  assert.throws(() => parseServiceAccount(pasted), (err) => !err.message.includes('PASTED') && /not valid JSON/.test(err.message));
+  assert.throws(() => parseServiceAccount('{"client_email":"x"}'), /no private_key/);
+  assert.throws(() => parseServiceAccount(''), /must be set/);
+  assert.equal(parseServiceAccount(JSON.stringify(sa)).client_email, sa.client_email);
 });
