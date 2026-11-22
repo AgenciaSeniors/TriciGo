@@ -9,6 +9,11 @@ import { Card } from '@tricigo/ui/Card';
 import { triggerSelection, trackEvent } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { reviewService, useFeatureFlag, blockService } from '@tricigo/api';
+import { useDriverStore } from '@/stores/driver.store';
+import { maybeRequestStoreReview } from '@/lib/storeReview';
+
+/** A driver is asked for a store rating once the account has this many completed trips. */
+const STORE_REVIEW_MIN_TRIPS = 5;
 
 // Fallback tags in case DB fetch fails
 const FALLBACK_POSITIVE_TAGS = [
@@ -82,6 +87,14 @@ export function RiderRatingSheet({
       setSubmitted(true);
       trackEvent('rider_rated', { ride_id: rideId, rating: selectedRating });
       setTimeout(() => onComplete(), 1200);
+
+      // The end of a trip is the moment to ask a driver who already works with the app for a
+      // store rating. The prompter decides (5+ trips, once every 120 days) and never throws.
+      const profile = useDriverStore.getState().profile;
+      const completedTrips = profile?.total_rides_completed ?? profile?.total_rides;
+      setTimeout(() => {
+        void maybeRequestStoreReview({ completedTrips, minTrips: STORE_REVIEW_MIN_TRIPS });
+      }, 1500);
     } catch (err) {
       console.error('Error submitting rider review:', err);
       setSubmitting(false);

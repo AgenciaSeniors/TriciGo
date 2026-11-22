@@ -250,3 +250,6 @@ export * from './motoDeportiva';
 
 export { localizeMapboxAddress } from './mapboxAddress';
 export { shouldSheetCloseOnBack } from './sheetBack';
+
+export { shouldAskForStoreReview, STORE_REVIEW_MIN_DAYS } from './storeReview';
+export type { StoreReviewInput } from './storeReview';
