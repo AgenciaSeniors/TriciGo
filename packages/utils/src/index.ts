@@ -198,6 +198,8 @@ export {
   supportHelpWhatsAppText,
 } from './searchWait';
 export { equalSplitSharePct, splitAmountTrc, requesterShareTrc } from './fareSplit';
+export { isSilentPush } from './silentPush';
+export type { PushContentLike } from './silentPush';
 export type {
   SearchWaitStage,
   SearchWaitInput,
@@ -242,3 +244,5 @@ export type { AssistOwnership } from './supportOwnership';
 export { shortAddress, riderAssistMessage, activeDriverAssistMessage } from './assistWhatsApp';
 export type { AssistWhatsAppMessage } from './assistWhatsApp';
 export * from './motoDeportiva';
+
+export { localizeMapboxAddress } from './mapboxAddress';

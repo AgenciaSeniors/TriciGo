@@ -160,8 +160,8 @@ export default function SharedTrackingPage() {
     if (isTerminalStatus(ride.status)) return;
 
     let cancelled = false;
-    let interval: ReturnType<typeof setInterval> | undefined;
 
+    // `interval` is declared below; poll reads it only after its first await, when it is set.
     const poll = async () => {
       try {
         const state = await rideService.getSharedTripState(token);
@@ -182,7 +182,7 @@ export default function SharedTrackingPage() {
             heading: state.driver_heading,
           });
         }
-        if (isTerminalStatus(state.status) && interval) {
+        if (isTerminalStatus(state.status)) {
           clearInterval(interval);
         }
       } catch {
@@ -191,8 +191,8 @@ export default function SharedTrackingPage() {
     };
 
     poll(); // immediate first sample
-    interval = setInterval(poll, 3000);
-    return () => { cancelled = true; if (interval) clearInterval(interval); };
+    const interval = setInterval(poll, 3000);
+    return () => { cancelled = true; clearInterval(interval); };
   }, [ride?.id, token]);
 
   /* ── Loading State ── */
@@ -374,7 +374,6 @@ export default function SharedTrackingPage() {
                       <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)', marginBottom: 4 }}>
                         {t('track.pickup_photo', { defaultValue: 'Recogida' })}
                       </div>
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={delivery.pickup_photo_url}
                         alt="Pickup"
@@ -387,7 +386,6 @@ export default function SharedTrackingPage() {
                       <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)', marginBottom: 4 }}>
                         {t('track.delivery_photo', { defaultValue: 'Entrega' })}
                       </div>
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={delivery.delivery_photo_url}
                         alt="Delivery"

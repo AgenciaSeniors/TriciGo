@@ -991,7 +991,7 @@ export default function BookPage() {
         setError('Debes iniciar sesión para solicitar un viaje.');
       } else if (msg.includes('outside the service area')) {
         setError('La ubicación está fuera del área de servicio.');
-      } else if (msg.includes('Validation error')) {
+      } else if ((err as { code?: string } | null)?.code === 'VALIDATION_ERROR') {
         setError('Datos del viaje incompletos. Verifica origen y destino.');
       } else {
         // Friendly message (network/abort/PostgREST) instead of the raw English

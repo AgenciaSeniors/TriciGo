@@ -1,6 +1,6 @@
 # Driver "I already finished the trip" button
 
-Date: 2026-11-20. Status: approved, built in 00694 (applied in prod on 2026-11-21).
+Date: 2026-11-20. Status: approved, built in 00697 (applied in prod on 2026-11-21 as 00694).
 
 ## Intent
 
@@ -68,8 +68,9 @@ completion push and receipt go out.
 
 ## Server
 
-Migration `00694_driver_finish_ride.sql` (planned as 00693; that number went to
-`00693_poi_admin_area_survives_sync` while this was being built). It goes after `00692_trail_current_driver_only.sql`, which makes
+Migration `00697_driver_finish_ride.sql` (planned as 00693; that number went to
+`00693_poi_admin_area_survives_sync` while this was being built. Applied in prod as 00694, a number
+`00694_driver_keepalive_nudge` took in master the same day, so the file moved to 00697 unchanged). It goes after `00692_trail_current_driver_only.sql`, which makes
 every function that reads a ride's trail keep only its current driver's points.
 
 ### New columns on `rides`
@@ -191,7 +192,7 @@ Tuteo, no dashes as punctuation. New keys in `driver.json` and `common.json` (es
 
 ## Tests
 
-- `supabase/tests/00694/run.sh`: red before the migration, green after, applied twice and from
+- `supabase/tests/00697/run.sh`: red before the migration, green after, applied twice and from
   a CRLF copy, with negative tests of each guard. Cases: cash ride from each starting status;
   no pickup point; pickup after dropoff; another driver; passenger confirms; passenger rejects;
   cash fallback before and after 60 s; company ride fallback; cargo; split ride; points from a

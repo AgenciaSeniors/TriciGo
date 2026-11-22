@@ -45,6 +45,30 @@ export const CUBA_BBOX = {
 };
 
 /**
+ * Cuba as search sees it: CUBA_BBOX plus the 0.2° margin of the post-fetch
+ * check below. The same box as search_pois_smart (00696) and
+ * searchOriginInCuba in @tricigo/utils.
+ */
+export const CUBA_SEARCH_BOUNDS = { minLat: 19.3, maxLat: 23.7, minLng: -85.2, maxLng: -73.8 } as const;
+
+/**
+ * The request's proximity when it is a finite point inside Cuba, otherwise
+ * null. A proximity outside Cuba (a relative booking from abroad, a GPS
+ * abroad) means no proximity: locationRestriction to Cuba, instead of a
+ * 25 km bias around Miami whose results the bbox check then drops
+ * (QA R5-07). The body is untrusted JSON, so the shape is checked here.
+ */
+export function cubaProximity(p: unknown): { latitude: number; longitude: number } | null {
+  if (!p || typeof p !== 'object') return null;
+  const { latitude, longitude } = p as { latitude?: unknown; longitude?: unknown };
+  if (typeof latitude !== 'number' || typeof longitude !== 'number') return null;
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  const b = CUBA_SEARCH_BOUNDS;
+  if (latitude < b.minLat || latitude > b.maxLat || longitude < b.minLng || longitude > b.maxLng) return null;
+  return { latitude, longitude };
+}
+
+/**
  * Calls Google Places Autocomplete (New) API and returns normalized results.
  * Throws on network errors or non-2xx HTTP responses (caller handles fallback).
  *
@@ -255,7 +279,7 @@ export async function googlePlacesAutocomplete(
     //
     // PR I (2026-05-25): log rejections so we notice when a real Cuban
     // venue is being silently dropped. Behaviour unchanged.
-    if (d.lat < 19.3 || d.lat > 23.7 || d.lng < -85.2 || d.lng > -73.8) {
+    if (d.lat < CUBA_SEARCH_BOUNDS.minLat || d.lat > CUBA_SEARCH_BOUNDS.maxLat || d.lng < CUBA_SEARCH_BOUNDS.minLng || d.lng > CUBA_SEARCH_BOUNDS.maxLng) {
       console.warn(
         '[search-places-google] bbox_reject placeId=%s mainText=%s lat=%f lng=%f',
         d.placeId, d.mainText, d.lat, d.lng,

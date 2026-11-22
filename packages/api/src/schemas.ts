@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ValidationError } from './errors';
 import { normalizeCubanPhone } from '@tricigo/utils';
 import type { DisputeReason, TicketCategory } from '@tricigo/types';
 
@@ -300,8 +301,9 @@ export const findDriversSchema = z.object({
 export function validate<T>(schema: z.ZodSchema<T>, data: unknown): T {
   const result = schema.safeParse(data);
   if (!result.success) {
-    const msg = result.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; ');
-    throw new Error(`Validation error: ${msg}`);
+    const issues = result.error.issues;
+    const msg = [...new Set(issues.map(i => i.message))].join('; ');
+    throw new ValidationError(msg, { issues });
   }
   return result.data;
 }

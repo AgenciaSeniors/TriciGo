@@ -12,6 +12,7 @@ vi.mock('../../client', () => ({
 
 // Import after mock is set up
 import { supportService } from '../support.service';
+import { ValidationError } from '../../errors';
 
 describe('supportService', () => {
   beforeEach(() => {
@@ -86,7 +87,7 @@ describe('supportService', () => {
           category: 'billing' as unknown as TicketCategory,
           subject: 'Charge issue',
         }),
-      ).rejects.toThrow(/Validation error/);
+      ).rejects.toThrow(ValidationError);
       expect(mockInsert).not.toHaveBeenCalled();
     });
 
@@ -100,7 +101,7 @@ describe('supportService', () => {
           category: 'payment_issue',
           subject: 'Charge issue',
         }),
-      ).rejects.toThrow(/Validation error/);
+      ).rejects.toThrow(ValidationError);
       expect(mockInsert).not.toHaveBeenCalled();
     });
   });

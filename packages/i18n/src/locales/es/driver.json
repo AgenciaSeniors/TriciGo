@@ -18,6 +18,9 @@
 
   "home": {
     "go_online": "Conectarme",
+    "system_drop_title": "Te desconectamos a las {{time}}",
+    "system_drop_subtitle": "Dejamos de recibir tu ubicación. Toca Conectarme para seguir recibiendo viajes.",
+    "system_drop_dismiss": "Ocultar",
     "whatsapp_group_title": "Grupo de WhatsApp de conductores",
     "whatsapp_group_subtitle": "Únete a la comunidad de conductores de TriciGo.",
     "whatsapp_group_join": "Unirme al grupo",

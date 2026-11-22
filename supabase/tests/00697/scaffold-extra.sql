@@ -1,5 +1,5 @@
--- supabase/tests/00694/scaffold-extra.sql
--- Additions to the 00660 rehearsal chain for 00694. Columns and tables mirror prod (2026-11-20).
+-- supabase/tests/00697/scaffold-extra.sql
+-- Additions to the 00660 rehearsal chain for 00697. Columns and tables mirror prod (2026-11-20).
 SET ROLE tricigo_owner;
 
 ALTER TABLE public.users ADD COLUMN IF NOT EXISTS sms_notifications_enabled boolean NOT NULL DEFAULT true;

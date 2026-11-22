@@ -1,4 +1,4 @@
--- Live bodies read from prod on 2026-11-20 for the 00694 rehearsal (pg_get_functiondef).
+-- Live bodies read from prod on 2026-11-20 for the 00697 rehearsal (applied in prod as 00694) (pg_get_functiondef).
 -- run.sh checks each md5 before applying the migration.
 
 -- live can_send_sms: md5 6d9dd4185e713c6627298402c4867420

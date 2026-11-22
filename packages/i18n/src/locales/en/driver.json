@@ -18,6 +18,9 @@
 
   "home": {
     "go_online": "Go online",
+    "system_drop_title": "We took you offline at {{time}}",
+    "system_drop_subtitle": "Your location stopped reaching us. Tap Go online to keep getting rides.",
+    "system_drop_dismiss": "Hide",
     "whatsapp_group_title": "Drivers WhatsApp group",
     "whatsapp_group_subtitle": "Join the TriciGo drivers community.",
     "whatsapp_group_join": "Join the group",

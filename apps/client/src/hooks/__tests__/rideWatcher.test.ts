@@ -241,7 +241,7 @@ describe('startRideWatcher', () => {
     expect(useRideStore.getState().rideWithDriver?.id).toBe('ride-1');
   });
 
-  // 00694, seen on the emulator on 2026-11-21: the driver asked to finish, the poll
+  // 00697, seen on the emulator on 2026-11-21: the driver asked to finish, the poll
   // brought finish_requested_at, and the passenger never saw the card because the
   // status, the driver and the fare had not changed.
   it('shows the driver finish request and the answer, with no status change', async () => {

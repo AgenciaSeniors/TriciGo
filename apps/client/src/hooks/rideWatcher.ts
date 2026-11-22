@@ -352,7 +352,7 @@ export function startRideWatcher(userId: string): () => void {
           (fresh as { payment_status?: string | null }).payment_status ?? null;
         const paymentStatusChanged = prevPaymentStatus !== newPaymentStatus;
 
-        // 00694 "Ya terminé el viaje": the driver's request and the passenger's answer
+        // 00697 "Ya terminé el viaje": the driver's request and the passenger's answer
         // change none of the columns above, and the card depends on them.
         const finishChanged =
           fresh.finish_requested_at !== pinned.finish_requested_at

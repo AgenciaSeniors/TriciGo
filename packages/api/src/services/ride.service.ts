@@ -1261,7 +1261,7 @@ export const rideService = {
   },
 
   /**
-   * 00694: the passenger answers "Tu chofer dice que el viaje terminó". It never charges: a
+   * 00697: the passenger answers "Tu chofer dice que el viaje terminó". It never charges: a
    * confirmation lets the driver's next driver_finish_ride close the ride. Refusals come back as
    * AppError codes FINISH_RESPONSE_<ERROR> (FINISH_RESPONSE_NO_REQUEST, ..._RIDE_NOT_ACTIVE, ...);
    * a deadlock with another call on the same ride (40P01) is FINISH_RESPONSE_RETRY, and any other

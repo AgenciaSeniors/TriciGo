@@ -2,7 +2,7 @@
   "name": "@tricigo/driver",
   "version": "1.0.0",
   "private": true,
-  "main": "expo-router/entry",
+  "main": "./index.ts",
   "scripts": {
     "dev": "expo start",
     "build": "tsc --noEmit",

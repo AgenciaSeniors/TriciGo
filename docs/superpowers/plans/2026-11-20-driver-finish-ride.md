@@ -1,5 +1,7 @@
 # Driver "Ya terminé el viaje" Implementation Plan
 
+> **Numbering:** this plan says 00693 and 00694. The migration shipped as `00697_driver_finish_ride.sql` (applied in prod as 00694); its rehearsal is `supabase/tests/00697/`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A driver who made the trip but whose app still shows an earlier step can finish and charge it from the trip screen, instead of cancelling it.

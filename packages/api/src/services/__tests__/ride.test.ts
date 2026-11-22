@@ -2806,7 +2806,7 @@ describe('rideService.getMySignupPromotion', () => {
   });
 });
 
-describe('rideService.respondRideFinish (00694)', () => {
+describe('rideService.respondRideFinish (00697)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockRpc.mockReset();

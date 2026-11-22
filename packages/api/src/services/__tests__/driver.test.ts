@@ -1295,7 +1295,7 @@ describe('driverService', () => {
     });
   });
 
-  // ==================== finishRide (00694) ====================
+  // ==================== finishRide (00697) ====================
   describe('finishRide', () => {
     it('calls driver_finish_ride and returns a completed ride', async () => {
       mockRpc.mockResolvedValueOnce({

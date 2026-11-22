@@ -1191,7 +1191,7 @@ export function RideActiveView() {
         contentContainerStyle={{ paddingBottom: 24 }}
         keyboardShouldPersistTaps="handled"
       >
-      {/* 00694: first thing under the action bar, where the floating SOS button can't cover it. */}
+      {/* 00697: first thing under the action bar, where the floating SOS button can't cover it. */}
       {finishRequestKey && isFinishAwaitingRider(activeRide) && !answeredFinishRequests.has(finishRequestKey) && (
         <RideFinishConfirmCard
           key={finishRequestKey}

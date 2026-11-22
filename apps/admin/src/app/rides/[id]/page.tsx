@@ -288,7 +288,7 @@ function AdminRideDetailPage() {
                 <dd className="text-sm font-medium">
                   {formatAdminDate(ride.finish_requested_at)}
                   <span className="block text-ink-muted">
-                    {/* Same rule as driver_finish_ride (00694): the later answer wins. */}
+                    {/* Same rule as driver_finish_ride (00697): the later answer wins. */}
                     {ride.finish_rejected_at
                       && !(ride.finish_confirmed_at && ride.finish_confirmed_at > ride.finish_rejected_at)
                       ? t('rides.finish_rider_rejected', { defaultValue: 'El pasajero dijo que no' })

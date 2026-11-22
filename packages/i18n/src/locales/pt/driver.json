@@ -18,6 +18,9 @@
 
   "home": {
     "go_online": "Ficar online",
+    "system_drop_title": "Deixamos você offline às {{time}}",
+    "system_drop_subtitle": "Paramos de receber sua localização. Toque em Ficar online para continuar recebendo corridas.",
+    "system_drop_dismiss": "Ocultar",
     "whatsapp_group_title": "Grupo de WhatsApp de motoristas",
     "whatsapp_group_subtitle": "Junte-se à comunidade de motoristas da TriciGo.",
     "whatsapp_group_join": "Entrar no grupo",

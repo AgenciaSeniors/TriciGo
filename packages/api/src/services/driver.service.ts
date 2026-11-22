@@ -29,7 +29,7 @@ import { uploadFileFromUri } from './_storage-upload';
 import { notificationService } from './notification.service';
 import { exchangeRateService } from './exchange-rate.service';
 
-/** 00694: driver_finish_ride closed and charged the ride. */
+/** 00697: driver_finish_ride closed and charged the ride. */
 export interface FinishRideCompleted {
   status: 'completed';
   finished_via: NonNullable<Ride['finished_via']>;
@@ -39,7 +39,7 @@ export interface FinishRideCompleted {
   wallet_amount_cup: number;
 }
 
-/** 00694: the trail did not prove the trip; the passenger has to confirm it. */
+/** 00697: the trail did not prove the trip; the passenger has to confirm it. */
 export interface FinishRideAwaitingRider {
   status: 'awaiting_rider';
   requested_at: string;
@@ -564,6 +564,31 @@ export const driverService = {
   },
 
   /**
+   * The answer to the silent keepalive nudge (00694). The server sends it after 5 minutes without
+   * a heartbeat, when the phone has probably stopped the app; the woken app answers with the
+   * heartbeat and, when it could read one, the position. Falls back to a plain heartbeat while the
+   * server does not have driver_keepalive (PGRST202).
+   */
+  async answerKeepalive(
+    driverId: string,
+    position: { latitude: number; longitude: number } | null,
+  ): Promise<void> {
+    const supabase = getSupabaseClient();
+    if (await skipWithoutSession(supabase, 'driver_keepalive')) return;
+    const { error } = await supabase.rpc('driver_keepalive', {
+      p_driver_id: driverId,
+      p_latitude: position?.latitude ?? null,
+      p_longitude: position?.longitude ?? null,
+    });
+    if (!error) return;
+    if (error.code === 'PGRST202') {
+      await supabase.rpc('driver_heartbeat', { p_driver_id: driverId });
+      return;
+    }
+    throw new Error(error.message || JSON.stringify(error));
+  },
+
+  /**
    * Accept a ride request.
    * Snapshots the driver's custom per-km rate and recalculates the fare
    * using the driver's rate (or platform default if not set).
@@ -735,7 +760,7 @@ export const driverService = {
   },
 
   /**
-   * 00694 "Ya terminé el viaje". The server proves the trip from the GPS trail and charges it, or
+   * 00697 "Ya terminé el viaje". The server proves the trip from the GPS trail and charges it, or
    * answers 'awaiting_rider' when the passenger has to confirm. Business refusals come back as
    * AppError codes FINISH_<ERROR> (FINISH_NO_TRAIL_PROOF, FINISH_RIDER_REJECTED, FINISH_TOO_SOON,
    * FINISH_NEEDS_RIDER, FINISH_RIDE_CHANGED, ...) with the rest of the answer in `details`

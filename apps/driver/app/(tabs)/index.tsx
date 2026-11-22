@@ -27,7 +27,9 @@ import {
   triggerHaptic,
   havanaMidnightUtc,
   emailNoticeVisible,
+  formatTime,
 } from '@tricigo/utils';
+import { systemDropNotice } from '@/lib/systemDropNotice';
 import { openNavigation } from '@/utils/navigation';
 import { useLocationStore } from '@/stores/location.store';
 import { useDriverStore } from '@/stores/driver.store';
@@ -752,6 +754,10 @@ function NativeDriverHomeScreen() {
   // Tolerant: an absent/empty key or an RPC error leaves the banner hidden.
   const [whatsappGroupUrl, setWhatsappGroupUrl] = useState<string | null>(null);
   const [whatsappBannerDismissed, setWhatsappBannerDismissed] = useState(false);
+  // The phone stopped the app and the system took the driver offline: say so
+  // above "Conectarme" (lib/systemDropNotice). Closing it lasts until the next drop.
+  const [dismissedDropAt, setDismissedDropAt] = useState<string | null>(null);
+  const systemDrop = systemDropNotice(profile, isOnline, serverNowMs(), dismissedDropAt);
   useEffect(() => {
     let cancelled = false;
     walletService.getConfigValue('driver_whatsapp_group_url')
@@ -1546,6 +1552,8 @@ function NativeDriverHomeScreen() {
         fatigueLevel={fatigueLevel}
         sessionHours={sessionHours}
         whatsappGroupUrl={whatsappBannerDismissed ? null : whatsappGroupUrl}
+        systemDropTime={systemDrop ? formatTime(systemDrop.dropAt) : null}
+        onDismissSystemDrop={() => setDismissedDropAt(systemDrop?.dropAt ?? null)}
         emailNotice={emailNotice}
         onToggleOnline={handleToggleOnline}
         onToggleBreak={handleToggleBreak}

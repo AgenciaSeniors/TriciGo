@@ -62,7 +62,6 @@ export default async function BlogOgImage({
 
         {/* Wordmark — top-left. */}
         <div style={{ display: 'flex', padding: '60px 72px 0' }}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={logoSrc} width={300} height={71} alt="TriciGo" />
         </div>
 

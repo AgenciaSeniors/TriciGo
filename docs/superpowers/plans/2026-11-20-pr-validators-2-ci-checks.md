@@ -1714,6 +1714,43 @@ Expected: "PR gate" passes with one cross-review warning; "Lint, Type Check & Te
 
 # PR 2b — Builds and web lint
 
+> **As built:**
+> - The web lint found 12 errors. Eleven were `eslint-disable` comments naming
+>   `@next/next/no-img-element`, a rule from a plugin the shared config does not load (ESLint
+>   reports "Definition for rule … was not found"); the comments were removed. The twelfth was
+>   `prefer-const` in `track/share/[token]/page.tsx`. The 23 warnings stay: 16
+>   `react-hooks/exhaustive-deps` and 7 unused `eslint-disable` comments.
+> - The workflow takes the smoke script from master, like the other checks; until it is there, the
+>   PR's own copy runs with a warning.
+> - The script finds the server with `find` (`*/apps/<app>/server.js`): Next places the standalone
+>   tree relative to the workspace root it infers, so in a worktree nested under another checkout
+>   (which has its own lockfile) it lands deeper. It fails when the server does not answer within
+>   60 s or exits, and each request has a time limit.
+>
+> After the code review of the branch, the script also:
+> - fails when the port already answers before the server starts, which would check an old build;
+> - checks that its server is still running at the end;
+> - needs at least one route, each `/path=status`;
+> - requests one `/_next/static/` script linked from the first page expected to answer 200, so the
+>   static files copied next to the server are served. A 200 of a `'use client'` page proves only
+>   that the route exists.
+>
+> - Each job pins `ubuntu-24.04` (the deploys and eas-update run on `ubuntu-latest`, 24.04 today)
+>   and uses the same actions and Node as the job it mirrors: the deploys (checkout v6, pnpm
+>   v6.0.10, Node 20) and eas-update (checkout v4, pnpm v4.3.0, Node 22).
+> - The review found that the deploys never upload Sentry source maps: turbo runs the build in
+>   strict env mode and `SENTRY_AUTH_TOKEN` is not in `turbo.json`, so `@sentry/nextjs` logs "No
+>   auth token provided" in every deploy. That goes to its own PR, not this one.
+> - The negative control of Task 12 needs a side-effect import (`import './does-not-exist';`). The
+>   named import written below is never used, so the TypeScript transform (SWC in Next, Babel in
+>   Metro) drops it as a possible type and never looks the module up: with it, all three jobs
+>   passed. With the side-effect import, the web build and the client bundle failed and the driver
+>   bundle passed.
+> - The bundle job sets no `EXPO_PUBLIC_*` value: it checks that the apps bundle, and eas-update.yml
+>   still checks the values before an OTA.
+> - On GitHub the deploy builds take about 1.8 min (web) and 1.1 min (admin). Locally on Windows,
+>   both together took 21 min.
+
 Files:
 - Modify `apps/web/package.json` (lint script) and fix what the lint reports.
 - Create `scripts/ci/smoke-next.sh`.
@@ -1965,6 +2002,49 @@ ready; ask Eduardo for the merge OK.
 ---
 
 # PR 2c — Native change vs version
+
+> **As built:**
+> - The workflow takes the generator, the comparison and the rules from master (`git archive`),
+>   like the other checks; until they are there, the PR's own copy runs with a warning. The PR's
+>   own rules tests run last.
+> - Besides `@expo/fingerprint`'s defaults, three sources are skipped: the version fields of the
+>   Expo config, the `package.json` scripts and the `.gitignore` files. None changes the binary.
+>   `sourceSkipMask` throws when the installed version lacks one of the flags, so a rename cannot
+>   silently stop skipping it.
+> - The version comes from the resolved Expo config (`@expo/config` `getConfig`): both apps have an
+>   `app.config.js` over `app.json`. A version that is not `x.y.z` fails instead of passing.
+> - The job pins `ubuntu-24.04` and uses the pnpm and Node of eas-update.yml.
+> - The header of eas-update.yml still described the old `fingerprint` runtime policy of the
+>   driver; both apps use `appVersion` now, so that part was replaced.
+> - Measured locally (Windows, 2026-11-21): about 2 minutes per fingerprint; the same tree twice
+>   gives the same hash for each app; bumping only `expo.version` keeps the hash; adding an Android
+>   permission changes `contents:expoConfig` and fails. On GitHub the whole job took 47 s.
+>
+> After the code review of the branch (checked against the installed `@expo/fingerprint` 0.16.6):
+> - `eas.json` was hashed whole, so a `submit`, `resourceClass` or `EXPO_PUBLIC_*` edit would have
+>   failed (4 of its last 8 commits). It is ignored and replaced by `easBuildNative`: the `build`
+>   profiles without those.
+> - The root `patches/` (pnpm `patchedDependencies`) was not seen: `@expo/fingerprint` looks for
+>   patches in the app folder only. `rootNativePatches` hashes them. After the second review a
+>   patch counts as native unless every path it touches is JavaScript, TypeScript or docs (not a
+>   codegen spec): react-native keeps its native code in `ReactAndroid/`, `React/` and
+>   `ReactCommon/`, with build files a list of native paths would miss.
+> - Skipping all `package.json` scripts also skipped the ones a store build runs;
+>   `appLifecycleScripts` hashes `preinstall`, `install`, `postinstall`, `prepare` and `eas-build-*`,
+>   and `rootLifecycleScripts` the same hooks of the root `package.json` (EAS installs at the root).
+>   The `extra` section of the config is skipped too: every update carries it in its manifest.
+> - `@expo/fingerprint` swallows its own errors, so the generator fails unless `expoConfig` and the
+>   four autolinking sources are present with a hash, and refuses an app with
+>   `fingerprint.config.js` or `.fingerprintignore`, and the result goes to a file, not stdout.
+> - Measuring both sides with the merge base's `@expo/fingerprint`, as the first review proposed,
+>   made both apps differ with nothing changed (CI run 44938969782): the hash covers the modules
+>   loaded while reading the config (semver, cross-spawn…), and those came from the other
+>   checkout. Each side uses its own tools again, and a pnpm patch of `@expo/fingerprint` or
+>   `@expo/config` is refused.
+> - A helper of the config plugins that moved (ajv, xmlbuilder, a lockfile-only override) changes
+>   the hash with nothing native. A line `Not native because: <reason>` in the PR description turns
+>   that failure into a warning; the job reruns when the description is edited. The line does not
+>   count inside an HTML comment or a fenced code block.
 
 Files:
 - Create `scripts/ci/lib/fingerprint-rules.mjs` and `scripts/ci/fingerprint-rules.test.mjs`.
@@ -3298,6 +3378,20 @@ pollution fixed in 1.2.6). Record the link.
 
 ### Task 27: make the checks required
 
+> **As built (2026-11-21):** applied with `gh api -X PUT …/branches/master/protection` after Eduardo's OK.
+> - Each required check also names `"app_id": 15368` (GitHub Actions, read from the check runs of
+>   #1244), so a commit status set with a token does not satisfy it.
+> - The ruleset rule "Require workflows to pass before merging" exists only for organizations on
+>   Enterprise; this repository belongs to a personal account. Accepted risk: a PR can edit its own
+>   workflow (except the PR gate, which runs from master), so a change under `.github/workflows/` is
+>   reviewed as an access change.
+> - Before applying: the eight checks run on every PR with no path filter, no workflow pushes to
+>   master, and the last 200 commits of master all came through a PR.
+> - Read back: the eight checks, `admins: true`, `conversations: true`. The PRs open at that moment
+>   (#1237, #1230, #1174) turned BLOCKED, because their heads predate some of the checks; their next
+>   push runs them. Step 4 was replaced by that reading: a throwaway PR and a merge attempt would
+>   have needed a push of their own.
+>
 - [ ] **Step 1: Confirm each check ran green on `master` or on a merged PR**
 
 Run: `gh run list --branch master --limit 30 --json name,conclusion --jq '.[] | "\(.name) \(.conclusion)"' | sort -u`
