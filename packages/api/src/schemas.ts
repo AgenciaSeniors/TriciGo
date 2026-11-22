@@ -177,7 +177,9 @@ export const createDisputeSchema = z.object({
   ride_id: uuidSchema,
   opened_by: uuidSchema,
   reason: z.enum(DISPUTE_REASONS),
-  description: z.string().min(10).max(2000),
+  description: z.string()
+    .min(10, 'Describe el problema con al menos 10 caracteres.')
+    .max(2000, 'La descripción no puede tener más de 2000 caracteres.'),
   evidence_urls: z.array(z.string().url()).max(5).optional(),
 });
 
