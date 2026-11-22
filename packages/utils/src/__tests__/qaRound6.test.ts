@@ -26,6 +26,15 @@ describe('joinAddressParts (R6-02)', () => {
     expect(joinAddressParts('Calle X, camaguey', 'Camagüey', 'Camagüey')).toBe('Calle X, camaguey');
   });
 
+  it('also drops a repetition that comes inside the address (cross-review v2 R1-03)', () => {
+    expect(joinAddressParts('Calle X, Matanzas, Matanzas', 'Matanzas', 'Matanzas')).toBe('Calle X, Matanzas');
+    expect(joinAddressParts('Calle X, CAMAGÜEY,  camaguey ', 'Camagüey', null)).toBe('Calle X, CAMAGÜEY');
+  });
+
+  it('keeps a repetition that is not consecutive', () => {
+    expect(joinAddressParts('Matanzas, Calle X', 'Matanzas', null)).toBe('Matanzas, Calle X, Matanzas');
+  });
+
   it('skips empty parts', () => {
     expect(joinAddressParts(null, 'Habana del Este', 'La Habana')).toBe('Habana del Este, La Habana');
     expect(joinAddressParts('  ', null, undefined)).toBe('');

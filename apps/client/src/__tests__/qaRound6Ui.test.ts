@@ -72,3 +72,54 @@ describe('R6-07: confirming a stop closes the add-stop sheet', () => {
     expect(tryText).toContain('setAddStopVisible(false)');
   });
 });
+
+describe('R2-06: every button that sends the tracking link marks the ride as shared', () => {
+  // Cross-review fix-qa-round6-v2 R1-01: the delivery "link + code" button
+  // shared the link without the mark and hid "Dejar de compartir".
+  const sf = parse('src/components/RideActiveView.tsx');
+
+  function body(name: string): string | undefined {
+    let text: string | undefined;
+    walk(sf, (n) => {
+      if (ts.isVariableDeclaration(n) && n.name.getText() === name && n.initializer) text = n.initializer.getText();
+    });
+    return text;
+  }
+
+  it('both share handlers go through shareRideLink', () => {
+    for (const name of ['handleShareTrip', 'handleShareDeliveryOtp']) {
+      expect(body(name), name).toContain('shareRideLink(');
+    }
+  });
+
+  it('no screen that shares a ride link calls Share.share directly', () => {
+    // The same class of defect: the safety sheet, Profile → Safety and the ride
+    // detail also shared the link without the mark.
+    for (const rel of [
+      'src/components/RideActiveView.tsx',
+      'src/components/SafetySheet.tsx',
+      'app/profile/safety.tsx',
+      'app/ride/[id].tsx',
+    ]) {
+      const file = parse(rel);
+      const direct: number[] = [];
+      walk(file, (n) => {
+        if (ts.isCallExpression(n) && n.expression.getText() === 'Share.share') {
+          direct.push(file.getLineAndCharacterOfPosition(n.getStart()).line + 1);
+        }
+      });
+      expect(direct, rel).toEqual([]);
+      expect(file.getText(), rel).toContain('shareRideLink(');
+    }
+  });
+
+  it('the safety sheet updates the ride screen when it shares', () => {
+    let passed: string | undefined;
+    walk(sf, (n) => {
+      if ((ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && n.tagName.getText() === 'SafetySheet') {
+        passed = attr(n.attributes, 'onTripShared');
+      }
+    });
+    expect(passed).toBeDefined();
+  });
+});

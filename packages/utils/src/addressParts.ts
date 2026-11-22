@@ -4,26 +4,30 @@ const norm = (s: string) => stripAccents(s.toLowerCase()).replace(/\s+/g, ' ').t
 
 /**
  * Join address parts ("Calle 129 …, Reparto Reynold García, Matanzas",
- * municipality, province) with ", ", trimming each part and skipping one
- * that repeats the segment right before it.
+ * municipality, province) with ", ", trimming every segment and skipping a
+ * segment that repeats the one right before it.
  *
  * Imported POI addresses often already end with their city, and a
  * provincial capital has the same municipality and province name, so a
  * plain join showed "…, Matanzas, Matanzas, Matanzas" (QA R6-02). The
- * comparison ignores case and accents. A part that only CONTAINS the
- * previous one ("La Habana Vieja" before "La Habana") is kept.
+ * repetition can also come inside the address itself ("Calle X, Matanzas,
+ * Matanzas"), so the parts are split on commas and compared segment by
+ * segment. The comparison ignores case and accents. A segment that only
+ * CONTAINS the previous one ("La Habana Vieja" before "La Habana") is kept,
+ * and so is a repetition that is not consecutive.
  */
 export function joinAddressParts(...parts: Array<string | null | undefined>): string {
   const out: string[] = [];
   let last = '';
   for (const raw of parts) {
-    const part = (raw ?? '').trim();
-    if (!part) continue;
-    const segments = part.split(',').map((s) => s.trim()).filter(Boolean);
-    const first = segments[0] ?? '';
-    if (segments.length === 1 && norm(first) === last) continue;
-    out.push(segments.join(', '));
-    last = norm(segments[segments.length - 1] ?? '');
+    for (const piece of (raw ?? '').split(',')) {
+      const segment = piece.trim();
+      if (!segment) continue;
+      const key = norm(segment);
+      if (key === last) continue;
+      out.push(segment);
+      last = key;
+    }
   }
   return out.join(', ');
 }

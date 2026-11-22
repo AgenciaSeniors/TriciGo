@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect, useRef, useMemo } from 'react';
-import { View, Pressable, Linking, Alert, ActivityIndicator, Dimensions, Animated, Share, ScrollView, Keyboard } from 'react-native';
+import { View, Pressable, Linking, Alert, ActivityIndicator, Dimensions, Animated, ScrollView, Keyboard } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -14,7 +14,9 @@ import { useTranslation } from '@tricigo/i18n';
 import Toast from 'react-native-toast-message';
 import * as Clipboard from 'expo-clipboard';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { isTripShared, sharedByRiderKey } from '@/lib/sharedTrip';
+import { isTripShared, shareRideLink, sharedByRiderKey } from '@/lib/sharedTrip';
+import { rideShareDeps } from '@/lib/rideShareDeps';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { incidentService, rideService, trustedContactService, getSupabaseClient, deliveryService } from '@tricigo/api';
 import type { DeliveryDetails } from '@tricigo/api';
 import type { RideSplit } from '@tricigo/types';
@@ -656,14 +658,18 @@ export function RideActiveView() {
   const [sharedByRider, setSharedByRider] = useState(false);
   const [autoShareContacts, setAutoShareContacts] = useState(0);
   const rideIdForShare = activeRide?.id;
-  useEffect(() => {
-    if (!rideIdForShare) return;
+  // Read on mount and again on focus: the link can also be shared from
+  // Profile → Safety or the ride detail, which only store the mark.
+  const readSharedMark = useCallback(() => {
+    if (!rideIdForShare) return () => {};
     let cancelled = false;
     AsyncStorage.getItem(sharedByRiderKey(rideIdForShare))
       .then((v) => { if (!cancelled) setSharedByRider(v === '1'); })
       .catch(() => { /* not shared */ });
     return () => { cancelled = true; };
   }, [rideIdForShare]);
+  useEffect(() => readSharedMark(), [readSharedMark]);
+  useRefreshOnFocus(readSharedMark);
   useEffect(() => {
     if (!userId) return;
     let cancelled = false;
@@ -673,6 +679,9 @@ export function RideActiveView() {
     return () => { cancelled = true; };
   }, [userId]);
   const tripShared = isTripShared({ shareToken: activeRide?.share_token, sharedByRider, autoShareContacts });
+  // Every button that sends the tracking link shares through here (R2-06).
+  const markTripShared = useCallback(() => setSharedByRider(true), []);
+  const shareDeps = useMemo(() => rideShareDeps(markTripShared), [markTripShared]);
 
   const handleShareTrip = useCallback(async () => {
     if (!activeRide) return;
@@ -686,21 +695,17 @@ export function RideActiveView() {
       }
       const url = buildShareUrl(token);
 
-      const shareResult = await Share.share({
-        message: t('ride.share_message', { url }),
-        url, // iOS uses this field
-      });
+      const shared = await shareRideLink(
+        activeRide.id,
+        { message: t('ride.share_message', { url }), url }, // iOS uses url
+        shareDeps,
+      );
       /* UX: Share.share() completes silently from the user's POV — they
          return from WhatsApp/SMS and see the same screen with no change.
          A light haptic + toast confirms "link compartido" so they know
          the loop closed. Only fires when the OS confirms the share
          actually happened (not on cancel/dismiss). */
-      if (shareResult.action === Share.sharedAction) {
-        // On Android, React Native resolves sharedAction as soon as the chooser
-        // opens (ShareModule.kt), so a cancelled chooser also counts: there is
-        // no signal for it. "Dejar de compartir" stays available (R2-06).
-        setSharedByRider(true);
-        AsyncStorage.setItem(sharedByRiderKey(activeRide.id), '1').catch(() => {});
+      if (shared) {
         triggerHaptic('light');
         Toast.show({
           type: 'success',
@@ -718,7 +723,7 @@ export function RideActiveView() {
     } finally {
       setIsSharing(false);
     }
-  }, [activeRide, t]);
+  }, [activeRide, t, shareDeps]);
 
   // ── Share revocation ──
   const [isRevoking, setIsRevoking] = useState(false);
@@ -949,8 +954,17 @@ export function RideActiveView() {
       url: trackUrl,
       otp: deliveryDetails.delivery_otp,
     });
-    await Share.share({ message });
-    triggerHaptic('light');
+    try {
+      // The message carries the tracking link, so it marks the ride as shared
+      // like "Compartir viaje" (cross-review fix-qa-round6-v2, R1-01).
+      await shareRideLink(activeRide.id, { message }, shareDeps);
+      triggerHaptic('light');
+    } catch (err: unknown) {
+      const reason = err instanceof Error ? err.message : '';
+      if (reason !== 'User did not share') {
+        Toast.show({ type: 'error', text1: t('ride.share_failed') });
+      }
+    }
   };
 
   const statusMessage: Record<string, string> = {
@@ -1817,6 +1831,7 @@ export function RideActiveView() {
         riderName={userFullName}
         driverName={rideWithDriver?.driver_name ?? null}
         vehiclePlate={rideWithDriver?.vehicle_plate ?? null}
+        onTripShared={markTripShared}
         latitude={driverPosition?.latitude ?? activeRide.pickup_location?.latitude ?? 0}
         longitude={driverPosition?.longitude ?? activeRide.pickup_location?.longitude ?? 0}
       />

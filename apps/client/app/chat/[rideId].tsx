@@ -19,6 +19,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useChatStore } from '@/stores/chat.store';
 import { useRideStore } from '@/stores/ride.store';
 import { useChatInit, useChatActions } from '@/hooks/useChat';
+import { useChatRideStatus } from '@/hooks/useChatRideStatus';
 import { chatSenderName } from '@/lib/chatSender';
 import { KeyboardAwareView } from '@/components/KeyboardAwareView';
 import type { ChatMessage } from '@tricigo/types';
@@ -29,7 +30,7 @@ import { getQuickRepliesForRole, triggerHaptic, cubaTimeZone, isRideChatOpen } f
 import { colors } from '@tricigo/theme';
 import NetInfo from '@react-native-community/netinfo';
 import Toast from 'react-native-toast-message';
-import { blockService, incidentService, chatService, rideService } from '@tricigo/api';
+import { blockService, incidentService, chatService } from '@tricigo/api';
 
 export default function ChatScreen() {
   const { rideId } = useLocalSearchParams<{ rideId: string }>();
@@ -52,21 +53,12 @@ export default function ChatScreen() {
   // answers chat_closed after it. Without the status, the composer stayed on
   // after the ride ended and every message vanished a second after sending
   // (QA R6-06). The store has the status of the ride on screen; a chat opened
-  // for another ride (from a notification) asks the server once.
+  // for another ride (from a notification) asks the server while it is open.
   const storeStatus =
     activeRide?.id === rideId ? activeRide.status
       : rideWithDriver?.id === rideId ? rideWithDriver.status
         : null;
-  const [fetchedStatus, setFetchedStatus] = useState<string | null>(null);
-  useEffect(() => {
-    if (storeStatus || !rideId) return;
-    let cancelled = false;
-    rideService.getRideWithDriver(rideId)
-      .then((r) => { if (!cancelled && r) setFetchedStatus(r.status); })
-      .catch(() => { /* unknown: leave the composer on, the server decides */ });
-    return () => { cancelled = true; };
-  }, [rideId, storeStatus]);
-  const rideStatus = storeStatus ?? fetchedStatus;
+  const rideStatus = useChatRideStatus(rideId, storeStatus);
   const chatOpen = rideStatus == null || isRideChatOpen(rideStatus);
 
   useChatInit(rideId!);
