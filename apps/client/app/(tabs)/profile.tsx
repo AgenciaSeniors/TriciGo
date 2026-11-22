@@ -442,6 +442,7 @@ function NativeProfileScreen() {
               </View>
               <Switch
                 value={isDark}
+                accessibilityLabel={t('profile.dark_mode', { defaultValue: 'Modo oscuro' })}
                 onValueChange={(v) => setThemeMode(v ? 'dark' : 'light')}
                 trackColor={{ false: tokens.line, true: tokens.accent.orange }}
                 thumbColor="#FFFFFF"

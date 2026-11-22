@@ -1,7 +1,6 @@
 import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
-import i18next from 'i18next';
 import type {
   Ride,
   RideWithDriver,
@@ -9,7 +8,6 @@ import type {
   FareEstimate,
   ServiceTypeSlug,
   PaymentMethod,
-  RideStatus,
   RidePreferences,
   PackageCategory,
   VehicleType,
@@ -22,21 +20,6 @@ import type { SignupPromotion } from '@tricigo/api';
 import { logger, deliveryVehicleToSlug } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { upsertSplit } from './rideSplits';
-
-const STATUS_NOTIFICATION_KEYS: Partial<Record<RideStatus, { title: string; body: string }>> = {
-  accepted: { title: 'rider:notifications.driver_assigned', body: 'rider:notifications.driver_assigned_body' },
-  arrived_at_pickup: { title: 'rider:notifications.driver_arrived', body: 'rider:notifications.driver_arrived_body' },
-  completed: { title: 'rider:notifications.trip_completed', body: 'rider:notifications.trip_completed_body' },
-};
-
-function scheduleLocalNotification(status: RideStatus) {
-  const keys = STATUS_NOTIFICATION_KEYS[status];
-  if (!keys) return;
-  Notifications.scheduleNotificationAsync({
-    content: { title: i18next.t(keys.title), body: i18next.t(keys.body) },
-    trigger: null,
-  }).catch((err) => { logger.warn('Failed to schedule local notification', { error: String(err) }); });
-}
 
 export type RideFlowStep =
   | 'idle'
@@ -417,9 +400,6 @@ export const useRideStore = create<RideState>((set, get) => ({
         });
         return;
       }
-
-      // Fire local notification on status change
-      scheduleLocalNotification(ride.status);
     }
 
     set({ activeRide: ride });

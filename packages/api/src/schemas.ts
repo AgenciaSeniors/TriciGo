@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ValidationError } from './errors';
 import { normalizeCubanPhone } from '@tricigo/utils';
 import type { DisputeReason, TicketCategory } from '@tricigo/types';
 
@@ -176,7 +177,9 @@ export const createDisputeSchema = z.object({
   ride_id: uuidSchema,
   opened_by: uuidSchema,
   reason: z.enum(DISPUTE_REASONS),
-  description: z.string().min(10).max(2000),
+  description: z.string()
+    .min(10, 'Describe el problema con al menos 10 caracteres.')
+    .max(2000, 'La descripción no puede tener más de 2000 caracteres.'),
   evidence_urls: z.array(z.string().url()).max(5).optional(),
 });
 
@@ -300,8 +303,9 @@ export const findDriversSchema = z.object({
 export function validate<T>(schema: z.ZodSchema<T>, data: unknown): T {
   const result = schema.safeParse(data);
   if (!result.success) {
-    const msg = result.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; ');
-    throw new Error(`Validation error: ${msg}`);
+    const issues = result.error.issues;
+    const msg = [...new Set(issues.map(i => i.message))].join('; ');
+    throw new ValidationError(msg, { issues });
   }
   return result.data;
 }

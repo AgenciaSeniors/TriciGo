@@ -15,7 +15,7 @@ vi.mock('../../client', () => ({
 
 // Import after mock is set up
 import { chatService, isFinalChatSendError } from '../chat.service';
-import { AppError } from '../../errors';
+import { AppError, ValidationError } from '../../errors';
 
 describe('chatService', () => {
   beforeEach(() => {
@@ -138,6 +138,14 @@ describe('chatService', () => {
       const err = await chatService.sendMessage(UUID.RIDE_1, UUID.USER_1, 'x'.repeat(1001)).catch((e) => e);
       expect(mockFrom).not.toHaveBeenCalled();
       expect(isFinalChatSendError(err)).toBe(true);
+    });
+
+    it('treats typed validation errors as final without a technical message prefix', () => {
+      expect(isFinalChatSendError(new ValidationError('Caracteres no permitidos'))).toBe(true);
+    });
+
+    it('keeps unrelated AppErrors retryable', () => {
+      expect(isFinalChatSendError(new AppError('Try again', 'TEMPORARY_ERROR', 503))).toBe(false);
     });
 
     it('keeps network and other errors retryable', async () => {

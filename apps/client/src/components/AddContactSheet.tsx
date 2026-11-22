@@ -122,6 +122,7 @@ export function AddContactSheet({ visible, onClose, userId, onAdded }: AddContac
         </View>
         <Switch
           value={autoShare}
+          accessibilityLabel={t('trusted_contacts.auto_share')}
           onValueChange={setAutoShare}
           trackColor={{ true: colors.primary[500], false: colors.neutral[300] }}
         />
@@ -136,6 +137,7 @@ export function AddContactSheet({ visible, onClose, userId, onAdded }: AddContac
         </View>
         <Switch
           value={isEmergency}
+          accessibilityLabel={t('trusted_contacts.is_emergency')}
           onValueChange={setIsEmergency}
           trackColor={{ true: colors.primary[500], false: colors.neutral[300] }}
         />

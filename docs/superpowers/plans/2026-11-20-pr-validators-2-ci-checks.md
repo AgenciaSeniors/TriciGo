@@ -30,7 +30,7 @@ updated in the same commit as this plan.
 | Spec said | Measured | Plan does |
 |---|---|---|
 | Rehearsals on the `supabase/postgres` image | 89 of the 90 `supabase/tests/*/run.sh` connect as a superuser `pgtest` on `127.0.0.1:${PGPORT:-5433}` and create `postgres`, `anon`, `authenticated`, `service_role` themselves; several assert that `postgres` is **not** a superuser. The Supabase image ships its own `postgres` and would break those checks. Production is Postgres **17.6** with PostGIS 3.3.7. | A plain `postgis/postgis:17-3.5` container pinned by digest, user `pgtest`, `max_connections=60`, `superuser_reserved_connections=3` (what 00690 needs). The contract is the one the rehearsals already follow: `run.sh none` fails, `run.sh <migration>` passes. A copyable template adds the simple `scaffold.sql` + `tests.sql` + `_t_fail` form. |
-| `pnpm audit --prod --audit-level high` must pass | It reports **78** high or critical advisories on `master` today (`pnpm audit --prod --json`, 2026-11-20). One is critical and runs in production: Next 15.5.27, GHSA-2464-fhr4-w9xw, "Unauthenticated Remote Code Execution in Image Optimization API when SVG files are used", fixed in 15.5.28. | The check fails only on high or critical advisories **this PR adds** compared with `master`, plus a reviewed accept list. The Next upgrade is a separate PR (see "Out of scope"). |
+| `pnpm audit --prod --audit-level high` must pass | It reports **78** high or critical advisories on `master` today (`pnpm audit --prod --json`, 2026-11-20). One is critical and runs in production: Next 15.5.27, GHSA-2464-fhr4-w9xw, "Unauthenticated Remote Code Execution in Image Optimization API when SVG files are used", fixed in 15.5.28. 15.5.29 also fixes three moderate ones published on 2026-11-19, so both apps went to **15.5.29** in #1229 (merged and deployed 2026-11-20). | The check fails only on high or critical advisories **this PR adds** compared with `master`, plus a reviewed accept list. The Next upgrade went in its own PR, #1229 (see "Out of scope"). |
 | The area map is read from the base commit | A new service added by the PR is unknown to the base map, so the PR would escape every area. | Areas are the **union** of the base map and the head map: the PR can add areas, never remove them. The gate scripts themselves come from `master` (`git archive`). |
 | Label `needs-store-build` | Adding a label needs a write token. | The fingerprint job prints a warning and a job summary instead. |
 | — | Migration number collisions happened five times (CLAUDE.md "Pre-flight para elegir número de migración"). | The gate fails a new migration whose number is on `master` or in an older open PR. |
@@ -1714,6 +1714,43 @@ Expected: "PR gate" passes with one cross-review warning; "Lint, Type Check & Te
 
 # PR 2b — Builds and web lint
 
+> **As built:**
+> - The web lint found 12 errors. Eleven were `eslint-disable` comments naming
+>   `@next/next/no-img-element`, a rule from a plugin the shared config does not load (ESLint
+>   reports "Definition for rule … was not found"); the comments were removed. The twelfth was
+>   `prefer-const` in `track/share/[token]/page.tsx`. The 23 warnings stay: 16
+>   `react-hooks/exhaustive-deps` and 7 unused `eslint-disable` comments.
+> - The workflow takes the smoke script from master, like the other checks; until it is there, the
+>   PR's own copy runs with a warning.
+> - The script finds the server with `find` (`*/apps/<app>/server.js`): Next places the standalone
+>   tree relative to the workspace root it infers, so in a worktree nested under another checkout
+>   (which has its own lockfile) it lands deeper. It fails when the server does not answer within
+>   60 s or exits, and each request has a time limit.
+>
+> After the code review of the branch, the script also:
+> - fails when the port already answers before the server starts, which would check an old build;
+> - checks that its server is still running at the end;
+> - needs at least one route, each `/path=status`;
+> - requests one `/_next/static/` script linked from the first page expected to answer 200, so the
+>   static files copied next to the server are served. A 200 of a `'use client'` page proves only
+>   that the route exists.
+>
+> - Each job pins `ubuntu-24.04` (the deploys and eas-update run on `ubuntu-latest`, 24.04 today)
+>   and uses the same actions and Node as the job it mirrors: the deploys (checkout v6, pnpm
+>   v6.0.10, Node 20) and eas-update (checkout v4, pnpm v4.3.0, Node 22).
+> - The review found that the deploys never upload Sentry source maps: turbo runs the build in
+>   strict env mode and `SENTRY_AUTH_TOKEN` is not in `turbo.json`, so `@sentry/nextjs` logs "No
+>   auth token provided" in every deploy. That goes to its own PR, not this one.
+> - The negative control of Task 12 needs a side-effect import (`import './does-not-exist';`). The
+>   named import written below is never used, so the TypeScript transform (SWC in Next, Babel in
+>   Metro) drops it as a possible type and never looks the module up: with it, all three jobs
+>   passed. With the side-effect import, the web build and the client bundle failed and the driver
+>   bundle passed.
+> - The bundle job sets no `EXPO_PUBLIC_*` value: it checks that the apps bundle, and eas-update.yml
+>   still checks the values before an OTA.
+> - On GitHub the deploy builds take about 1.8 min (web) and 1.1 min (admin). Locally on Windows,
+>   both together took 21 min.
+
 Files:
 - Modify `apps/web/package.json` (lint script) and fix what the lint reports.
 - Create `scripts/ci/smoke-next.sh`.
@@ -1965,6 +2002,49 @@ ready; ask Eduardo for the merge OK.
 ---
 
 # PR 2c — Native change vs version
+
+> **As built:**
+> - The workflow takes the generator, the comparison and the rules from master (`git archive`),
+>   like the other checks; until they are there, the PR's own copy runs with a warning. The PR's
+>   own rules tests run last.
+> - Besides `@expo/fingerprint`'s defaults, three sources are skipped: the version fields of the
+>   Expo config, the `package.json` scripts and the `.gitignore` files. None changes the binary.
+>   `sourceSkipMask` throws when the installed version lacks one of the flags, so a rename cannot
+>   silently stop skipping it.
+> - The version comes from the resolved Expo config (`@expo/config` `getConfig`): both apps have an
+>   `app.config.js` over `app.json`. A version that is not `x.y.z` fails instead of passing.
+> - The job pins `ubuntu-24.04` and uses the pnpm and Node of eas-update.yml.
+> - The header of eas-update.yml still described the old `fingerprint` runtime policy of the
+>   driver; both apps use `appVersion` now, so that part was replaced.
+> - Measured locally (Windows, 2026-11-21): about 2 minutes per fingerprint; the same tree twice
+>   gives the same hash for each app; bumping only `expo.version` keeps the hash; adding an Android
+>   permission changes `contents:expoConfig` and fails. On GitHub the whole job took 47 s.
+>
+> After the code review of the branch (checked against the installed `@expo/fingerprint` 0.16.6):
+> - `eas.json` was hashed whole, so a `submit`, `resourceClass` or `EXPO_PUBLIC_*` edit would have
+>   failed (4 of its last 8 commits). It is ignored and replaced by `easBuildNative`: the `build`
+>   profiles without those.
+> - The root `patches/` (pnpm `patchedDependencies`) was not seen: `@expo/fingerprint` looks for
+>   patches in the app folder only. `rootNativePatches` hashes them. After the second review a
+>   patch counts as native unless every path it touches is JavaScript, TypeScript or docs (not a
+>   codegen spec): react-native keeps its native code in `ReactAndroid/`, `React/` and
+>   `ReactCommon/`, with build files a list of native paths would miss.
+> - Skipping all `package.json` scripts also skipped the ones a store build runs;
+>   `appLifecycleScripts` hashes `preinstall`, `install`, `postinstall`, `prepare` and `eas-build-*`,
+>   and `rootLifecycleScripts` the same hooks of the root `package.json` (EAS installs at the root).
+>   The `extra` section of the config is skipped too: every update carries it in its manifest.
+> - `@expo/fingerprint` swallows its own errors, so the generator fails unless `expoConfig` and the
+>   four autolinking sources are present with a hash, and refuses an app with
+>   `fingerprint.config.js` or `.fingerprintignore`, and the result goes to a file, not stdout.
+> - Measuring both sides with the merge base's `@expo/fingerprint`, as the first review proposed,
+>   made both apps differ with nothing changed (CI run 44938969782): the hash covers the modules
+>   loaded while reading the config (semver, cross-spawn…), and those came from the other
+>   checkout. Each side uses its own tools again, and a pnpm patch of `@expo/fingerprint` or
+>   `@expo/config` is refused.
+> - A helper of the config plugins that moved (ajv, xmlbuilder, a lockfile-only override) changes
+>   the hash with nothing native. A line `Not native because: <reason>` in the PR description turns
+>   that failure into a warning; the job reruns when the description is edited. The line does not
+>   count inside an HTML comment or a fenced code block.
 
 Files:
 - Create `scripts/ci/lib/fingerprint-rules.mjs` and `scripts/ci/fingerprint-rules.test.mjs`.
@@ -2297,6 +2377,28 @@ Expected: passes with a warning "Needs a store build". Record the link.
 ---
 
 # PR 2d — Migration rehearsal in CI
+
+> **As built:** `scripts/lib/git-read.mjs` was already on master (PR 2a), so the runner imports it
+> directly. `scripts/sql/live-definitions.sql` names every object with its schema (`public.x`, and
+> `public.f(args)` for functions): run on prod, the first version printed `CREATE TABLE app_opens`
+> without `public.` because `regclass` drops the schema that is on the search path.
+>
+> After the code review of the branch:
+> - A file under `supabase/migrations/` not named `<number>_<name>.sql` is an error in the planner
+>   and in the PR gate (both skipped `00698-hyphen.sql`, `00700_fix.SQL`, `fix_rides.sql`).
+> - The planner reads renames: a pure rename (same blob) runs nothing, so renumbering a collision
+>   works. A changed migration with a runner runs GREEN.
+> - The runner streams each run, gives it 10 minutes, and refuses a `--head` that is not checked
+>   out. It now has CLI tests with fake `run.sh` files. In CI it comes from master (`git archive`),
+>   like the gate. The job pins `ubuntu-24.04`, because six old runners hard-code
+>   `/usr/lib/postgresql/16/bin`.
+> - The template keeps `_t_fail` in its own schema `rehearsal`, and a failed read of it stops the
+>   run instead of printing PASS.
+> - `live-definitions.sql` prints generated and identity columns, view options (`security_invoker`),
+>   materialized views, constraints, indexes and triggers. Aggregates are listed without failing the
+>   query.
+> - Production and CI sort text as `en_US.UTF-8`; the local `--no-locale` clusters do not
+>   (`supabase/tests/README.md`).
 
 Files:
 - Create `supabase/tests/_template/{run.sh,scaffold.sql,tests.sql,example-migration.sql}` and `supabase/tests/README.md`.
@@ -2866,6 +2968,40 @@ Expected: fails with `run.sh none exited 0 without a FAIL line`. Record the link
 
 # PR 2e — Secrets and new dependency advisories
 
+> **As built:** what the reviews of 2a and 2d taught was applied from the start.
+> - The workflow takes `scripts/ci`, `scripts/lib`, `.gitleaks.toml` and `security/` from master
+>   (`git archive`), so a PR cannot widen the allowlist or accept its own advisory. Such a change
+>   lands in its own PR first.
+> - The self-test takes the config path as its second argument.
+> - The audit CLI also compares two saved reports (`--base-report`/`--head-report`), which gives it
+>   offline tests: exit codes, the accepted list, bad input.
+> - `pnpm audit` gets a 3-minute limit per call (four calls fit in the 20-minute job), and the
+>   temporary worktree is removed even when the audit fails.
+> - The job pins `ubuntu-24.04`.
+>
+> After the code review of the branch:
+> - A PR cannot use its own suppressions. The workflow removes its `.gitleaksignore`, fails on an
+>   added inline allow comment of gitleaks (the marker is assembled in the shell, so no file of the
+>   repo carries it), and the audit fails on a change to `auditConfig` in package.json or
+>   pnpm-workspace.yaml. `pnpm audit` gets `--registry` and `--audit-level` on the command line, so
+>   a `.npmrc` change is not refused.
+> - Merge commits are scanned against their first parent in a second pass: the first pass
+>   (`--no-merges`) never reads the lines a merge brings of its own.
+> - The allowlist holds the three exact public values, anchored on the secret (`regexTarget =
+>   "secret"`), and the self-test also prints what the default rules alone do with them.
+> - An accepted advisory names its `module` and ends at most a year from today, on a real date.
+>
+> After the second review:
+> - The head is audited in a fresh worktree of the commit the auditConfig check read, and the PR's
+>   own tests run last, so nothing of the PR runs before the audit. `pnpm audit` runs a
+>   `.pnpmfile.cjs` (or a `pnpmfile`/`global-pnpmfile` named in `.npmrc`), measured with pnpm
+>   9.15.4: `npm_config_ignore_pnpmfile=true` in its environment turns all three off.
+> - In pnpm-workspace.yaml any change is refused when either version mentions auditConfig.
+> - `scripts/ci/gitleaks-scan.sh` holds the inline-comment check and both passes; the self-test runs
+>   it on a token added only by a merge and on a token behind the inline comment. The merge pass
+>   reads the first-parent line only, so other PRs' lines brought by "Update branch" are not read.
+> - The PR's own `.gitleaks.toml` and accepted list are validated without being used.
+
 Files:
 - Create `.gitleaks.toml`, `scripts/ci/gitleaks-selftest.sh`.
 - Create `scripts/ci/lib/audit-diff.mjs`, `scripts/ci/audit-diff.test.mjs`, `scripts/ci/audit-new-advisories.mjs`.
@@ -3242,6 +3378,20 @@ pollution fixed in 1.2.6). Record the link.
 
 ### Task 27: make the checks required
 
+> **As built (2026-11-21):** applied with `gh api -X PUT …/branches/master/protection` after Eduardo's OK.
+> - Each required check also names `"app_id": 15368` (GitHub Actions, read from the check runs of
+>   #1244), so a commit status set with a token does not satisfy it.
+> - The ruleset rule "Require workflows to pass before merging" exists only for organizations on
+>   Enterprise; this repository belongs to a personal account. Accepted risk: a PR can edit its own
+>   workflow (except the PR gate, which runs from master), so a change under `.github/workflows/` is
+>   reviewed as an access change.
+> - Before applying: the eight checks run on every PR with no path filter, no workflow pushes to
+>   master, and the last 200 commits of master all came through a PR.
+> - Read back: the eight checks, `admins: true`, `conversations: true`. The PRs open at that moment
+>   (#1237, #1230, #1174) turned BLOCKED, because their heads predate some of the checks; their next
+>   push runs them. Step 4 was replaced by that reading: a throwaway PR and a merge attempt would
+>   have needed a push of their own.
+>
 - [ ] **Step 1: Confirm each check ran green on `master` or on a merged PR**
 
 Run: `gh run list --branch master --limit 30 --json name,conclusion --jq '.[] | "\(.name) \(.conclusion)"' | sort -u`
@@ -3281,8 +3431,13 @@ Write `$TEMP/protection.json`:
 is one human account; the PR itself is still required.
 
 A required status check is matched by name. A PR could add its own workflow on `pull_request` with
-a job also called "PR gate" (found in the review of PR 2a; how branch protection weighs two runs
-with the same name was not verified). Before applying the payload, check whether the repository can
+a job also called "PR gate" (found in the review of PR 2a). Measured on the probe PR #1228
+(2026-11-20): with two "PR gate" check runs on the same head commit, a failure and a later success,
+`gh pr checks` showed only the later one as the check's state. So a spoof job that finishes after
+the real gate would hide its failure. The same applies to every required workflow that runs on
+`pull_request` (Migration rehearsal, Build, Native fingerprint, Security): the PR can edit the
+workflow file itself, even when its scripts come from master. The ruleset below should require all
+of them from `master`, not only the PR gate. Before applying the payload, check whether the repository can
 use a ruleset with "Require workflows to pass before merging" pinned to `.github/workflows/pr-gate.yml`
 on `master` (`gh api repos/AgenciaSeniors/TriciGo/rulesets` and the repository settings). If it
 can, require the gate that way and keep the other checks in branch protection; if it cannot, say so
@@ -3315,10 +3470,12 @@ Commit it in its own small docs PR (docs-only: no cross-review needed).
 
 ## Out of scope (follow-ups)
 
-- **Upgrade Next to 15.5.28 in `apps/web` and `apps/admin`** (GHSA-2464-fhr4-w9xw, critical, and
-  GHSA-p3m5-59mp-jv5r). The web image optimizer downloads images from our public Storage
-  (`next.config.ts` `remotePatterns`), so the RCE "when SVG files are used" needs checking against
-  what the public buckets accept. Its own PR, with a deploy.
+- **Done: Next 15.5.29 in `apps/web` and `apps/admin`** (#1229, merged and deployed 2026-11-20).
+  15.5.28 fixes GHSA-2464-fhr4-w9xw (critical) and GHSA-p3m5-59mp-jv5r. 15.5.29 also fixes
+  GHSA-7qx7-33qx-rqx2 (the image optimizer can be made to process an SVG with
+  `dangerouslyAllowSVG: false`), GHSA-f3mh-rxg3-f5g2 and GHSA-pc58-hwjq-p385, all published on
+  2026-11-19. The check of what the public buckets accept is in the PR description. Production
+  already ran sharp 0.35.5 (#1149), which is the workaround GHSA-2464 gives.
 - Running the 89 older rehearsals in CI: they run when a PR touches their folder (GREEN only).
 - Part 3 sets `crossReview.required` to `true` in `docs/review/areas.json`.
 

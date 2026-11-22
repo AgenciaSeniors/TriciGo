@@ -270,6 +270,35 @@ function AdminRideDetailPage() {
                 <dd className="text-sm font-medium">{labelFor(t, PAYMENT_LABEL, ride.payment_method)}</dd>
               </div>
             </div>
+            {ride.finished_via && (
+              <div>
+                <dt className="text-sm text-ink-muted">{t('rides.label_finished_via', { defaultValue: 'Cómo terminó' })}</dt>
+                <dd className="text-sm font-medium">
+                  {ride.finished_via === 'driver_trail'
+                    ? t('rides.finished_via_driver_trail', { defaultValue: 'Terminado por el chofer con el GPS' })
+                    : ride.finished_via === 'driver_trail_rider_confirmed'
+                      ? t('rides.finished_via_driver_trail_rider_confirmed', { defaultValue: 'Terminado por el chofer, con confirmación del pasajero' })
+                      : t('rides.finished_via_driver_trail_cash_fallback', { defaultValue: 'Cobrado en efectivo: el pasajero no respondió' })}
+                </dd>
+              </div>
+            )}
+            {ride.finish_requested_at && CANCELABLE_STATUSES.includes(ride.status) && (
+              <div>
+                <dt className="text-sm text-ink-muted">{t('rides.label_finish_requested', { defaultValue: 'Fin pedido por el chofer' })}</dt>
+                <dd className="text-sm font-medium">
+                  {formatAdminDate(ride.finish_requested_at)}
+                  <span className="block text-ink-muted">
+                    {/* Same rule as driver_finish_ride (00697): the later answer wins. */}
+                    {ride.finish_rejected_at
+                      && !(ride.finish_confirmed_at && ride.finish_confirmed_at > ride.finish_rejected_at)
+                      ? t('rides.finish_rider_rejected', { defaultValue: 'El pasajero dijo que no' })
+                      : ride.finish_confirmed_at
+                        ? t('rides.finish_rider_confirmed', { defaultValue: 'El pasajero confirmó' })
+                        : t('rides.finish_waiting_rider', { defaultValue: 'Esperando al pasajero' })}
+                  </span>
+                </dd>
+              </div>
+            )}
           </dl>
         </div>
 

@@ -187,7 +187,6 @@ export default function DriverProfilePage() {
       {/* Avatar + name + rating */}
       <section style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '1.25rem 0' }}>
         {avatarUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
           <img
             src={avatarUrl}
             alt={driverName}
@@ -276,7 +275,6 @@ export default function DriverProfilePage() {
             >
               <header style={{ display: 'flex', alignItems: 'center', gap: '0.625rem', marginBottom: '0.5rem' }}>
                 {review.reviewer_avatar_url ? (
-                  // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={review.reviewer_avatar_url}
                     alt={review.reviewer_first_name ?? '?'}

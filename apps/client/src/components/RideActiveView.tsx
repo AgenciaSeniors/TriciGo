@@ -8,7 +8,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { StopsList } from '@tricigo/ui';
-import { formatTRC, formatCUP, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, riderExpectedFareTrc } from '@tricigo/utils';
+import { formatTRC, formatCUP, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, riderExpectedFareTrc, isFinishAwaitingRider } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useTranslation } from '@tricigo/i18n';
 import Toast from 'react-native-toast-message';
@@ -41,6 +41,7 @@ import { AddressSearchInput } from '@/components/AddressSearchInput';
 import { ConfirmLocationScreen } from '@/components/ConfirmLocationScreen';
 import { ConfettiOverlay } from '@/components/ConfettiOverlay';
 import { ArrivalCard } from '@/components/ArrivalCard';
+import { RideFinishConfirmCard } from '@/components/RideFinishConfirmCard';
 import { ProximityBanner } from '@/components/ProximityBanner';
 import { useProximityAlert } from '@/hooks/useProximityAlert';
 import { useMapDetail } from '@/hooks/useMapDetail';
@@ -61,6 +62,10 @@ export function RideActiveView() {
     { key: 'arrived_at_destination', label: t('ride.status_arrived_at_destination', { defaultValue: 'At destination' }) },
   ];
   const activeRide = useRideStore((s) => s.activeRide);
+  const [answeredFinishRequests, setAnsweredFinishRequests] = useState<ReadonlySet<string>>(() => new Set());
+  const finishRequestKey = activeRide?.finish_requested_at
+    ? `${activeRide.id}:${activeRide.finish_requested_at}`
+    : null;
   const rideWithDriver = useRideStore((s) => s.rideWithDriver);
   const isLoading = useRideStore((s) => s.isLoading);
   const addSplit = useRideStore((s) => s.addSplit);
@@ -1186,6 +1191,36 @@ export function RideActiveView() {
         contentContainerStyle={{ paddingBottom: 24 }}
         keyboardShouldPersistTaps="handled"
       >
+      {/* 00697: first thing under the action bar, where the floating SOS button can't cover it. */}
+      {finishRequestKey && isFinishAwaitingRider(activeRide) && !answeredFinishRequests.has(finishRequestKey) && (
+        <RideFinishConfirmCard
+          key={finishRequestKey}
+          rideId={activeRide.id}
+          driverName={rideWithDriver?.driver_name ?? t('ride.your_driver', { defaultValue: 'Tu chofer' })}
+          fareCup={riderExpectedFareCup(activeRide)}
+          isDark={isDark}
+          onAnswered={() => {
+            // Hide this exact request before the fetch, even while the poll still has stale data.
+            setAnsweredFinishRequests((previous) => new Set([...previous, finishRequestKey]));
+            const refresh = async () => {
+              try {
+                // Unlike getActiveRide, this also returns a ride that has just completed.
+                const fresh = await rideService.getRideWithDriver(activeRide.id);
+                if (fresh) {
+                  const store = useRideStore.getState();
+                  if (store.activeRide?.id !== fresh.id) return;
+                  store.updateRideFromRealtime(fresh);
+                  store.setRideWithDriver(fresh);
+                }
+              } catch {
+                // The ride watcher retries if this best-effort refresh fails.
+              }
+            };
+            void refresh();
+          }}
+        />
+      )}
+
       {/* Live-tracking state — UX: three overlapping banners (stale,
            last-seen, not-moving) used to cluster vertically with mixed
            messaging. Riders couldn't tell if any one of them was the

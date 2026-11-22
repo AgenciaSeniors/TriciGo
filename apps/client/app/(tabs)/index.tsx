@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
-import { View, Pressable, ActivityIndicator, Platform, Switch, Image, Animated, ScrollView, StyleSheet, TextInput, Alert, Linking, AppState } from 'react-native';
+import { View, Pressable, ActivityIndicator, Platform, Switch, Image, Animated, ScrollView, StyleSheet, TextInput, Alert, Linking, AppState, StatusBar } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router, useFocusEffect } from 'expo-router';
@@ -15,6 +15,8 @@ import Toast from 'react-native-toast-message';
 import { formatTRC, formatCUP, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, formatArrivalTime, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, motoDeportivaCard as buildMotoDeportivaCard } from '@tricigo/utils';
 import * as Location from 'expo-location';
 import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
+import { pickerInitialAddress } from '@/lib/pickerAddress';
+import { bookingCtaState, isDeliveryDraftComplete } from '@/lib/bookingCta';
 import * as Notifications from 'expo-notifications';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, blogService, type BlogPost, announcementService, type HomeAnnouncement, exchangeRateService, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
@@ -1265,7 +1267,7 @@ function WebHomeScreen() {
 
               {/* Swap button */}
               <div style={{ display: 'flex', justifyContent: 'center', margin: '-4px 0' }}>
-                <Pressable onPress={handleSwap} style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: c.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
+                <Pressable onPress={handleSwap} accessibilityRole="button" accessibilityLabel={t('ride.swap_locations_a11y', { defaultValue: 'Intercambiar recogida y destino' })} style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: c.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
                   <Ionicons name="swap-vertical" size={18} color={c.textMuted} />
                 </Pressable>
               </div>
@@ -1936,7 +1938,8 @@ function NativeHomeScreen() {
             // coordinate and we know no address for it: passing the previous
             // label there would let the user confirm the old label pinned to
             // the new point, which is the mismatch 00537 exists to prevent.
-            initialAddress={picker.keepAddress ? draftEndpoint?.address ?? null : null}
+            // A zone keeps nothing: confirming uses the exact address of the pin (QA R4-02).
+            initialAddress={pickerInitialAddress(picker, draftEndpoint?.address)}
             seeded={!!picker.seed || picker.keepAddress}
             confirmPrompt={picker.confirm}
             confirmHint={picker.zoneHint ? 'zone' : null}
@@ -2416,6 +2419,9 @@ function IdleView() {
 
   return (
     <View style={{ flex: 1, backgroundColor: tokens.bg.paper }}>
+      {/* QA R4-03: nothing above this screen sets the status bar, so right after
+          launch it kept the splash's white icons on the cream background. */}
+      <StatusBar barStyle={mode === 'dark' ? 'light-content' : 'dark-content'} />
       <ScrollView
         contentContainerStyle={{
           paddingTop: insets.top + 8,
@@ -3273,7 +3279,7 @@ function SelectingView({ openPicker }: {
     setPromoCode,
     fareEstimate,
   } = useRideStore();
-  const { requestEstimate, confirmRide, validatePromo, validatingPromo } = useRideActions();
+  const { requestEstimate, refreshEstimate, confirmRide, validatePromo, validatingPromo } = useRideActions();
   const { card: motoCard, setWaitlist: setMotoWaitlist } = useMotoDeportivaStatus(true);
   // "Avísame": ask for push permission only while it is still undetermined
   // (shouldSpendPushPrompt); if the OS will not ask again, open the soft-ask
@@ -3745,7 +3751,8 @@ function SelectingView({ openPicker }: {
   // while the user is staring at the cards, so a stale estimate could
   // mismatch the actual fare charged. SelectingView only mounts during
   // flowStep='selecting', so unmount on confirm/cancel naturally clears
-  // the interval.
+  // the interval. refreshEstimate keeps the promo code's result, which
+  // requestEstimate clears (QA R5-08).
   useEffect(() => {
     if (!draft.pickup?.location || !draft.dropoff?.location) return;
     const intervalId = setInterval(() => {
@@ -3757,22 +3764,25 @@ function SelectingView({ openPicker }: {
         // eslint-disable-next-line no-console
         console.log('[FareRefresh] auto-refreshing estimate (60s TTL)');
       }
-      requestEstimate();
+      void refreshEstimate();
     }, 60_000);
     return () => clearInterval(intervalId);
-  }, [draft.pickup?.location?.latitude, draft.pickup?.location?.longitude, draft.dropoff?.location?.latitude, draft.dropoff?.location?.longitude, requestEstimate]);
+  }, [draft.pickup?.location?.latitude, draft.pickup?.location?.longitude, draft.dropoff?.location?.latitude, draft.dropoff?.location?.longitude, refreshEstimate]);
 
   const isDelivery = draft.serviceType === 'mensajeria';
-  const deliveryValid = !isDelivery || (
-    draft.delivery.packageDescription.trim() &&
-    draft.delivery.recipientName.trim() &&
-    draft.delivery.recipientPhone.trim() &&
-    !!draft.delivery.deliveryVehicleType
-  );
-  const canEstimate = draft.pickup && draft.dropoff && deliveryValid;
+  // QA R5-05 / R5-11: what the request button says and whether it works.
+  const ctaState = bookingCtaState({
+    hasPickup: !!draft.pickup,
+    hasDropoff: !!draft.dropoff,
+    hasEstimate: !!selectedEstimate,
+    estimating: isFareEstimating,
+    isDelivery,
+    deliveryComplete: isDeliveryDraftComplete(draft.delivery),
+  });
 
   return (
     <View style={{ flex: 1 }}>
+      <StatusBar barStyle={mode === 'dark' ? 'light-content' : 'dark-content'} />
       {/* Opens only on demand here ("Avísame" with notifications off); the idle screen owns the automatic prompt. */}
       <NotificationPermissionSheet autoPrompt={false} />
       {/* Fullscreen map with route */}
@@ -3873,7 +3883,7 @@ function SelectingView({ openPicker }: {
           {/* Close button — 44px touch target. Sticky-serviceType fix:
               closing SelectingView discards the whole draft (start fresh) so a
               half-configured mensajería order can't leak into the next trip. */}
-          <Pressable onPress={() => { resetDraft(); setFlowStep('idle'); }} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', elevation: 4, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, marginTop: 2 }}>
+          <Pressable onPress={() => { resetDraft(); setFlowStep('idle'); }} accessibilityRole="button" accessibilityLabel={t('close', { ns: 'common' })} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', elevation: 4, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, marginTop: 2 }}>
             <Ionicons name="close" size={22} color={colors.neutral[700]} />
           </Pressable>
 
@@ -3956,7 +3966,7 @@ function SelectingView({ openPicker }: {
 
           {/* Swap button — 40px + hitSlop for 56px touch area */}
           {draft.pickup && draft.dropoff && (
-            <Pressable onPress={() => { triggerHaptic('light'); swapPickupDropoff(); }} hitSlop={8} style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', elevation: 3, shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, marginTop: 14 }}>
+            <Pressable onPress={() => { triggerHaptic('light'); swapPickupDropoff(); }} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('ride.swap_locations_a11y', { defaultValue: 'Intercambiar recogida y destino' })} style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', elevation: 3, shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, marginTop: 14 }}>
               <Ionicons name="swap-vertical" size={18} color={colors.neutral[500]} />
             </Pressable>
           )}
@@ -3997,7 +4007,7 @@ function SelectingView({ openPicker }: {
         >
           {/* Header: back arrow + field label */}
           <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
-            <Pressable onPress={() => setSearchingField(null)} style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}>
+            <Pressable onPress={() => setSearchingField(null)} accessibilityRole="button" accessibilityLabel={t('back', { ns: 'common' })} style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}>
               <Ionicons name="arrow-back" size={24} color={tokens.ink.primary} />
             </Pressable>
             <Text variant="h4" style={{ flex: 1, marginLeft: 8 }}>
@@ -4455,6 +4465,12 @@ function SelectingView({ openPicker }: {
                 </Text>
               </View>
             )}
+            {/* QA R5-08: an invalid code used to leave no message here. */}
+            {promoResult && !promoResult.valid && (
+              <Text variant="caption" color="error" style={{ marginBottom: 8 }} accessibilityLiveRegion="polite">
+                {promoResult.error ?? t('ride.promo_invalid', { defaultValue: 'Código inválido' })}
+              </Text>
+            )}
 
             {/* Compartir viaje (solo triciclo) — descuento por asiento libre */}
             {draft.serviceType === 'triciclo_basico' && selectedEstimate && selectedEstimate.estimated_fare_cup > 0 && (
@@ -4480,6 +4496,9 @@ function SelectingView({ openPicker }: {
                   <Switch
                     value={draft.shareRide}
                     onValueChange={(val) => handleShareRideToggle(val)}
+                    // The row above is the switch for screen readers (QA R5-03).
+                    accessibilityElementsHidden
+                    importantForAccessibility="no-hide-descendants"
                     trackColor={{ false: '#D1D5DB', true: colors.brand.orange }}
                     thumbColor="white"
                   />
@@ -4502,7 +4521,36 @@ function SelectingView({ openPicker }: {
             )}
 
           </ScrollView>
-          <Button title={selectedEstimate ? `${t('ride.request', { defaultValue: 'Solicitar' })} ${t(`service_type.${draft.serviceType}` as const, { defaultValue: SERVICE_META[draft.serviceType]?.label ?? draft.serviceType })} · ${formatFare(netCup, netTrc)}` : isFareEstimating ? t('home.calculating', { defaultValue: 'Calculando tarifa...' }) : t('ride.select_locations', { defaultValue: 'Selecciona recogida y destino' })} size="lg" fullWidth onPress={debouncedConfirmRide} loading={isFareEstimating || validatingPromo} disabled={!selectedEstimate} style={{ marginTop: 8 }} />
+          {/* QA R5-05: the reason there is no price (e.g. a point outside Cuba).
+              QA R5-11: a delivery needs its form before it can be requested. */}
+          {ctaState.kind === 'no_price' && error ? (
+            <Text variant="caption" color="error" style={{ marginTop: 8, textAlign: 'center' }} accessibilityLiveRegion="polite">
+              {error}
+            </Text>
+          ) : ctaState.kind === 'complete_delivery' ? (
+            <Text variant="caption" color="secondary" style={{ marginTop: 8, textAlign: 'center' }}>
+              {t('delivery.incomplete_hint', { defaultValue: 'Completa los datos del envío: qué envías, quién lo recibe, su teléfono y el vehículo.' })}
+            </Text>
+          ) : null}
+          <Button
+            title={
+              ctaState.kind === 'select_locations'
+                ? t('ride.select_locations', { defaultValue: 'Selecciona recogida y destino' })
+                : ctaState.kind === 'calculating'
+                  ? t('home.calculating', { defaultValue: 'Calculando tarifa...' })
+                  : ctaState.kind === 'no_price'
+                    ? t('ride.no_price', { defaultValue: 'No pudimos calcular la tarifa' })
+                    : selectedEstimate
+                      ? `${isDelivery ? t('ride.request_delivery', { defaultValue: 'Solicitar envío' }) : `${t('ride.request', { defaultValue: 'Solicitar' })} ${t(`service_type.${draft.serviceType}` as const, { defaultValue: SERVICE_META[draft.serviceType]?.label ?? draft.serviceType })}`} · ${formatFare(netCup, netTrc)}`
+                      : t('ride.select_locations', { defaultValue: 'Selecciona recogida y destino' })
+            }
+            size="lg"
+            fullWidth
+            onPress={debouncedConfirmRide}
+            loading={isFareEstimating || validatingPromo}
+            disabled={ctaState.disabled}
+            style={{ marginTop: 8 }}
+          />
         </View>
       )}
     </View>
@@ -4829,7 +4877,7 @@ function ReviewingView() {
           </Text>
           <Pressable
             className="bg-red-500 rounded-lg px-3 py-1.5 ml-2"
-            onPress={requestEstimate}
+            onPress={() => requestEstimate()}
           >
             <Text variant="caption" color="inverse" className="font-semibold">
               {t('home.retry_estimate', { defaultValue: 'Reintentar' })}
@@ -5025,6 +5073,9 @@ function ReviewingView() {
               <Switch
                 value={draft.insuranceSelected}
                 onValueChange={(val) => setInsurance(val)}
+                // The row above is the switch for screen readers (QA R5-03).
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
                 trackColor={{ false: '#D1D5DB', true: colors.brand.orange }}
                 thumbColor="white"
               />
@@ -5056,6 +5107,9 @@ function ReviewingView() {
               <Switch
                 value={draft.shareRide}
                 onValueChange={(val) => setShareRide(val)}
+                // The row above is the switch for screen readers (QA R5-03).
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
                 trackColor={{ false: '#D1D5DB', true: colors.brand.orange }}
                 thumbColor="white"
               />

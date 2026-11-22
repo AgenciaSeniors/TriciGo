@@ -36,6 +36,8 @@ import {
   triggerHaptic,
   haversineDistance,
   isCargoRide,
+  shouldOfferFinishRide,
+  riderExpectedFareCup,
   logger,
 } from '@tricigo/utils';
 import type { GeoPoint } from '@tricigo/utils';
@@ -53,6 +55,9 @@ import type { DeliveryDetails } from '@tricigo/api';
 import { DRIVER_CANCELLATION_REASONS, type CancellationReasonCode } from '@tricigo/types';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { useDriverRideActions } from '@/hooks/useDriverRide';
+import { useFinishRide } from '@/hooks/useFinishRide';
+import { FinishRideBanner } from './trip/FinishRideBanner';
+import { FinishRideSheet } from './trip/FinishRideSheet';
 import { useRoutePolyline } from '@/hooks/useRoutePolyline';
 import { useLiveDriverRoute } from '@/hooks/useLiveDriverRoute';
 import { useRiderLocation } from '@/hooks/useRiderLocation';
@@ -292,6 +297,8 @@ export function DriverTripView() {
   useResponsive();
   const activeTrip = useDriverRideStore((s) => s.activeTrip);
   const driverProfile = useDriverStore((s) => s.profile);
+  const finishRide = useFinishRide();
+  const [finishFromCancel, setFinishFromCancel] = useState(false);
   const { advanceStatus, cancelTrip, isAdvancing, farPinPrompt, dismissFarPinPrompt } = useDriverRideActions();
 
   // Fix 4 (display conductor): commission rate live from platform_config
@@ -776,8 +783,23 @@ export function DriverTripView() {
     cancelTrip(code);
   };
 
+  const offerFinish = shouldOfferFinishRide({
+    status: activeTrip.status,
+    rideMode: activeTrip.ride_mode,
+    driver: driverLocation,
+    dropoff: activeTrip.dropoff_location ?? null,
+  });
+  const openFinish = (fromCancel: boolean) => {
+    setFinishFromCancel(fromCancel);
+    finishRide.open();
+  };
   const handleCancel = () => {
+    if (finishRide.busy || isAdvancing) return;
     triggerHaptic('warning');
+    if (offerFinish) {
+      openFinish(true);
+      return;
+    }
     setCancelReasonVisible(true);
   };
 
@@ -984,6 +1006,11 @@ export function DriverTripView() {
         targetType={liveHintTargetType}
       />
 
+      {/* While the passenger has not answered, keep a way back to the sheet even away from the destination. */}
+      {(offerFinish || finishRide.phase === 'awaiting_rider') && (
+        <FinishRideBanner onPress={() => openFinish(false)} disabled={isAdvancing || finishRide.busy} />
+      )}
+
       {/* 1. Action button — color-coded by phase, always visible at top */}
       {actionLabel && !(activeTrip.status === 'in_progress' && nextWaypoint) && !needsDeliveryPhoto && !needsPickupPhoto && (
         <Animated.View style={{ transform: [{ scale: nearDropoff ? pulseAnim : 1 }], marginBottom: 8 }}>
@@ -993,7 +1020,7 @@ export function DriverTripView() {
             fullWidth
             onPress={debouncedAdvanceStatus}
             loading={isAdvancing}
-            disabled={isAdvancing}
+            disabled={isAdvancing || finishRide.busy}
             style={{ backgroundColor: actionButtonColor, minHeight: 56 }}
           />
         </Animated.View>
@@ -1298,7 +1325,7 @@ export function DriverTripView() {
             </Text>
             <Pressable
               onPress={() => advanceStatus({ confirmFar: true })}
-              disabled={isAdvancing}
+              disabled={isAdvancing || finishRide.busy}
               accessibilityRole="button"
               accessibilityLabel={t('trip.far_pin_confirm', { defaultValue: 'El pasajero ya llegó — Finalizar aquí' })}
               style={{
@@ -1392,6 +1419,25 @@ export function DriverTripView() {
         </Pressable>
       </Modal>
 
+      <FinishRideSheet
+        visible={finishRide.visible}
+        phase={finishRide.phase}
+        busy={finishRide.busy}
+        cashAvailable={finishRide.cashAvailable}
+        cashAllowed={!activeTrip.corporate_account_id && ['tricicoin', 'mixed'].includes(activeTrip.payment_method)}
+        fromCancel={finishFromCancel}
+        pickupAddress={activeTrip.pickup_address}
+        dropoffAddress={activeTrip.dropoff_address}
+        fareCup={riderExpectedFareCup(activeTrip)}
+        rideShortCode={activeTrip.id.slice(0, 8)}
+        onConfirm={finishRide.confirm}
+        onCollectCash={finishRide.collectCash}
+        onClose={finishRide.close}
+        onCancelAnyway={() => {
+          finishRide.close();
+          setCancelReasonVisible(true);
+        }}
+      />
     </DraggableSheet>
   );
 }

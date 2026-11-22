@@ -1,6 +1,8 @@
 <!--
 The repository is public: no secret, token, signed URL or real personal data in this PR.
 List the review areas with `pnpm review:areas` and read their checklists in docs/review/.
+A change to a file under .github/workflows/ or .github/actions/ needs a line, anywhere outside a comment:
+Workflow edit: <path> <reason>
 -->
 
 ## What changes
@@ -32,9 +34,10 @@ No tests because: <reason> -->
 
 ## Cross-review
 
-<!-- When any review area is touched: the verdict line printed by the cross-review,
+<!-- When any review area is touched: the verdict line printed by
+`node scripts/cross-review-tricigo.mjs line --state <state.json>` (skill cross-review-tricigo),
 Cross-review: <APPROVED|APPROVED_WITH_RESERVATIONS|FIX_CONFIRMED> <work-id> <sha>
-plus the reservations accepted. Otherwise: Not required, no review area touched. -->
+plus the reservations accepted and what the reviewer checked. Otherwise: Not required, no review area touched. -->
 
 ## Native and OTA
 

@@ -1,0 +1,103 @@
+name: Build
+
+# Builds what the deploy builds and bundles what an OTA bundles, so a build error shows up in the
+# PR and not at deploy or OTA time.
+#
+# - web and admin: the same `next build` as deploy-web.yml and deploy-admin.yml (same actions and
+#   Node), then the standalone server is started and asked for a few routes.
+# - client and driver: the same `expo export` as eas-update.yml (same actions and Node). Without the
+#   EXPO_PUBLIC_* values: this checks that the apps bundle, and eas-update.yml still checks the
+#   values before it publishes an OTA.
+#
+# Only public values (the Supabase URL and publishable key, also in eas.json); no secret, no Sentry
+# token, so a PR build uploads nothing. The smoke script is taken from master right before it runs,
+# after the PR's install and build. That guards against mistakes, not against a PR set on cheating:
+# this file and the code the job runs come from the PR. A change here needs a "Workflow edit:" line
+# in the PR description, which the PR gate checks from master.
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  web-admin:
+    name: Build web and admin
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: next build (web and admin)
+        run: pnpm turbo run build --filter=@tricigo/web --filter=@tricigo/admin
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://lqaufszburqvlslpcuac.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_hSzDS_2ivar8CGqUm-yd3w_-65h1Zsc
+
+      - name: Take the smoke script from master
+        run: |
+          mkdir -p "$RUNNER_TEMP/rules"
+          git fetch --no-tags --depth=1 origin master
+          if git cat-file -e FETCH_HEAD:scripts/ci/smoke-next.sh 2>/dev/null; then
+            git show FETCH_HEAD:scripts/ci/smoke-next.sh > "$RUNNER_TEMP/rules/smoke-next.sh"
+          else
+            echo "::warning::scripts/ci/smoke-next.sh is not on master yet: this PR is judged by its own copy."
+            cp scripts/ci/smoke-next.sh "$RUNNER_TEMP/rules/smoke-next.sh"
+          fi
+
+      # The first route expected to answer 200 must be an HTML page: the script also requests
+      # a /_next/static/ script that page links to.
+      - name: Serve web and request its routes
+        run: >-
+          bash "$RUNNER_TEMP/rules/smoke-next.sh" web 3101
+          /=200 /privacy=200 /terms=200 /book=200 /recargar=200
+          /.well-known/assetlinks.json=200 /no-existe-esta-ruta=404
+
+      # A visitor without a session is sent to /login with 307 by the middleware.
+      - name: Serve admin and request its routes
+        run: bash "$RUNNER_TEMP/rules/smoke-next.sh" admin 3102 /login=200 /=307
+
+  bundle:
+    name: Bundle ${{ matrix.app }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [client, driver]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # The same command eas-update.yml runs before publishing an OTA. --clear: never reuse a
+      # Metro cache.
+      - name: expo export
+        working-directory: apps/${{ matrix.app }}
+        run: npx expo export --platform android --platform ios --output-dir "$RUNNER_TEMP/export" --clear

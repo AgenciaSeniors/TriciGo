@@ -1294,4 +1294,67 @@ describe('driverService', () => {
       ).rejects.toEqual(err);
     });
   });
+
+  // ==================== finishRide (00697) ====================
+  describe('finishRide', () => {
+    it('calls driver_finish_ride and returns a completed ride', async () => {
+      mockRpc.mockResolvedValueOnce({
+        data: {
+          status: 'completed', finished_via: 'driver_trail', final_fare_cup: 2142,
+          payment_method: 'cash', cash_amount_cup: 2142, wallet_amount_cup: 0,
+        },
+        error: null,
+      });
+      const result = await driverService.finishRide('r-1', 'accepted');
+      expect(mockRpc).toHaveBeenCalledWith('driver_finish_ride', {
+        p_ride_id: 'r-1', p_expected_status: 'accepted', p_cash_fallback: false,
+      });
+      expect(result).toMatchObject({ status: 'completed', cash_amount_cup: 2142 });
+    });
+
+    it('returns awaiting_rider as a result, not an error', async () => {
+      mockRpc.mockResolvedValueOnce({
+        data: { status: 'awaiting_rider', requested_at: '2026-11-20T10:00:00Z' },
+        error: null,
+      });
+      await expect(driverService.finishRide('r-1', 'accepted')).resolves.toMatchObject({
+        status: 'awaiting_rider', requested_at: '2026-11-20T10:00:00Z',
+      });
+    });
+
+    it('maps an error answer to a typed AppError', async () => {
+      mockRpc.mockResolvedValueOnce({ data: { error: 'no_trail_proof', reason: 'no_pickup_point' }, error: null });
+      await expect(driverService.finishRide('r-1', 'accepted')).rejects.toMatchObject({
+        name: 'AppError', code: 'FINISH_NO_TRAIL_PROOF', details: { reason: 'no_pickup_point' },
+      });
+    });
+
+    it('keeps the details of a too_soon answer for the retry countdown', async () => {
+      mockRpc.mockResolvedValueOnce({ data: { error: 'too_soon', retry_after_s: 42 }, error: null });
+      await expect(driverService.finishRide('r-1', 'in_progress')).rejects.toMatchObject({
+        code: 'FINISH_TOO_SOON', details: { retry_after_s: 42 },
+      });
+    });
+
+    it('sends p_cash_fallback when asked', async () => {
+      mockRpc.mockResolvedValueOnce({ data: { status: 'completed', finished_via: 'driver_trail_cash_fallback' }, error: null });
+      await driverService.finishRide('r-1', 'accepted', { cashFallback: true });
+      expect(mockRpc).toHaveBeenCalledWith('driver_finish_ride', expect.objectContaining({ p_cash_fallback: true }));
+    });
+
+    it('throws the PostgREST error as is', async () => {
+      mockRpc.mockResolvedValueOnce({ data: null, error: { message: 'Failed to fetch' } });
+      const err = await driverService.finishRide('r-1', 'accepted').catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(Error);
+      expect(err).not.toHaveProperty('code');
+      expect((err as Error).message).toBe('Failed to fetch');
+    });
+
+    it('turns a deadlock (40P01) into FINISH_RETRY so the app can say "try again"', async () => {
+      mockRpc.mockResolvedValueOnce({ data: null, error: { code: '40P01', message: 'deadlock detected' } });
+      await expect(driverService.finishRide('r-1', 'accepted')).rejects.toMatchObject({
+        name: 'AppError', code: 'FINISH_RETRY', statusCode: 409,
+      });
+    });
+  });
 });

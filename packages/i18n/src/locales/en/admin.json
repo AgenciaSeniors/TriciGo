@@ -599,7 +599,15 @@
     "label_driver_earnings": "Driver",
     "label_total_charged": "Total charged",
     "label_trip_fare": "Ride fare",
-    "type_triciclo_premium": "Triciclo Premium"
+    "type_triciclo_premium": "Triciclo Premium",
+    "label_finished_via": "How it ended",
+    "finished_via_driver_trail": "Finished by the driver from the GPS",
+    "finished_via_driver_trail_rider_confirmed": "Finished by the driver, confirmed by the rider",
+    "finished_via_driver_trail_cash_fallback": "Collected in cash: the rider didn't answer",
+    "label_finish_requested": "End requested by the driver",
+    "finish_waiting_rider": "Waiting for the rider",
+    "finish_rider_confirmed": "The rider confirmed",
+    "finish_rider_rejected": "The rider said no"
   },
   "users": {
     "title": "Users",

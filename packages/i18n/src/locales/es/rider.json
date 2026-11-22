@@ -11,6 +11,8 @@
     "fallback_cta": "Cambiar a Moto"
   },
   "delivery": {
+    "incomplete_title": "Faltan datos del envío",
+    "incomplete_hint": "Completa los datos del envío: qué envías, quién lo recibe, su teléfono y el vehículo.",
     "accompany": "Acompaño el envío",
     "description_placeholder": "Descripción del paquete",
     "details": "Datos del envío",
@@ -124,6 +126,13 @@
   },
 
   "ride": {
+    "swap_locations_a11y": "Intercambiar recogida y destino",
+    "clear_search_a11y": "Borrar búsqueda",
+    "no_price": "No pudimos calcular la tarifa",
+    "request_delivery": "Solicitar envío",
+    "out_of_area_title": "Fuera del área de servicio",
+    "out_of_area_pickup_msg": "El punto de recogida está fuera de Cuba. TriciGo solo opera dentro del país.",
+    "out_of_area_dropoff_msg": "El destino está fuera de Cuba. TriciGo solo opera dentro del país.",
     "where_to": "¿A dónde vas?",
     "passengers": "Pasajeros",
     "share_ride_toggle": "Compartir viaje",
@@ -485,6 +494,7 @@
     "realtime_tracking": "Seguimiento en tiempo real",
     "driver_approaching_title": "Conductor cerca",
     "driver_approaching_body": "{{name}} está a ~2 minutos del punto de recogida",
+    "driver_approaching_body_no_name": "Tu conductor está a ~2 minutos del punto de recogida",
     "approaching_destination_title": "Llegando a destino",
     "approaching_destination_body": "Estás a ~2 minutos de tu destino",
     "trip_started_notif": "Viaje iniciado",
@@ -514,7 +524,14 @@
     "driver_profile_verified": "Verificado",
     "driver_profile_reviews": "Últimas reseñas",
     "driver_profile_no_reviews": "Sin reseñas aún",
-    "driver_profile_vehicle": "Vehículo"
+    "driver_profile_vehicle": "Vehículo",
+    "finish_title": "¿Llegaste a tu destino?",
+    "finish_body": "{{driverName}} dice que el viaje terminó. Si confirmas, se cobran {{amount}}.",
+    "finish_yes": "Sí, llegué",
+    "finish_no": "No, todavía no",
+    "finish_thanks_yes": "Listo, tu viaje se cierra en unos segundos",
+    "finish_thanks_no": "Le avisamos a tu chofer",
+    "finish_error": "No se pudo enviar tu respuesta. Prueba de nuevo."
   },
 
   "dispute": {
@@ -577,13 +594,7 @@
     "type_promo": "Promoción",
     "type_referral_reward": "Recompensa de referido",
     "type_quest_completed": "Misión completada",
-    "type_system": "Sistema",
-    "driver_assigned": "Conductor asignado",
-    "driver_assigned_body": "Un conductor ha aceptado tu viaje",
-    "driver_arrived": "Tu conductor ha llegado",
-    "driver_arrived_body": "Tu conductor te está esperando",
-    "trip_completed": "Viaje completado",
-    "trip_completed_body": "Tu viaje ha finalizado"
+    "type_system": "Sistema"
   },
 
   "locations": {
@@ -596,7 +607,7 @@
     "moto_deportiva": "Exclusiva",
     "auto_standard": "Cómodo",
     "auto_confort": "Premium",
-    "mensajeria": "Delivery"
+    "mensajeria": "Paquetes"
   },
   "service_type": {
     "moto_deportiva": "Moto Deportiva",

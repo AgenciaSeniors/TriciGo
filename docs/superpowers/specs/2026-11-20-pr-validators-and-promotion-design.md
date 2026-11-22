@@ -210,7 +210,9 @@ skills, in `.claude/skills/` and `.agents/skills/` (so Codex can run them when i
 - TriciGo validation commands (lint, `check-types`, the vitest packages touched, the migration
   rehearsal, the builds) and the TriciGo rulebook (CLAUDE.md plus the checklists of the touched
   areas, injected into the prompt by the path map);
-- the review folder lives outside the repository (`~/.tricigo-reviews/<work-id>/`);
+- the review folder lives outside the tracked tree. As built (part 3): the runner keeps it in
+  `<git common dir>/cross-review/<work-id>/`, shared by every worktree of the checkout; it does not
+  take another location, so `~/.tricigo-reviews/` was dropped;
 - the skill ends by printing the verdict line for the PR description (1.3).
 
 When it is required: the code review whenever a sensitive area is touched; the plan review when

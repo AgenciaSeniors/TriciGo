@@ -226,7 +226,7 @@ export function startRideWatcher(userId: string): () => void {
   // This watcher also carries the persistent-search HEARTBEAT (see below).
   let lastBeatAt = 0;
 
-  const checkAndClearStale = async (foreground = false): Promise<void> => {
+  const runCheck = async (foreground = false): Promise<void> => {
     if (!mounted || !userId) return;
     const { activeRide: pinned, flowStep: fs, isLoading } = useRideStore.getState();
     if (!pinned) {
@@ -352,6 +352,13 @@ export function startRideWatcher(userId: string): () => void {
           (fresh as { payment_status?: string | null }).payment_status ?? null;
         const paymentStatusChanged = prevPaymentStatus !== newPaymentStatus;
 
+        // 00697 "Ya terminé el viaje": the driver's request and the passenger's answer
+        // change none of the columns above, and the card depends on them.
+        const finishChanged =
+          fresh.finish_requested_at !== pinned.finish_requested_at
+          || fresh.finish_confirmed_at !== pinned.finish_confirmed_at
+          || fresh.finish_rejected_at !== pinned.finish_rejected_at;
+
         if (
           fresh.status !== pinned.status
           || fresh.driver_id !== pinned.driver_id
@@ -361,6 +368,7 @@ export function startRideWatcher(userId: string): () => void {
           || estimatedChanged
           || serviceChanged
           || paymentStatusChanged
+          || finishChanged
         ) {
           // eslint-disable-next-line no-console
           console.log('[Watcher] ride changed', {
@@ -372,6 +380,7 @@ export function startRideWatcher(userId: string): () => void {
             estimated_changed: estimatedChanged,
             service_changed: serviceChanged,
             payment_status_changed: paymentStatusChanged,
+            finish_changed: finishChanged,
           });
 
           // Capture the previous status BEFORE the store update overwrites it.
@@ -411,6 +420,22 @@ export function startRideWatcher(userId: string): () => void {
     } catch (err) {
       // eslint-disable-next-line no-console
       console.warn('[Watcher] check failed', String(err));
+    }
+  };
+
+  // One check at a time (QA R5-09). Returning to the app ran the foreground
+  // check while the 3 s tick was still in flight, and on a slow network two
+  // ticks overlapped: each saw the same status change and fired its toast,
+  // sound and notification. Every request has a timeout (makeTimeoutFetch),
+  // so a check cannot hold this forever.
+  let checkInFlight = false;
+  const checkAndClearStale = async (foreground = false): Promise<void> => {
+    if (checkInFlight) return;
+    checkInFlight = true;
+    try {
+      await runCheck(foreground);
+    } finally {
+      checkInFlight = false;
     }
   };
 

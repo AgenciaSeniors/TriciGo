@@ -15,12 +15,14 @@ import {
   checkDescription,
   checkMigrations,
   checkTests,
+  checkWorkflows,
   isEmptySection,
   latestVerdict,
   migrationEdits,
   parseSections,
   reasonFor,
   stripComments,
+  workflowEdits,
 } from './lib/pr-gate.mjs';
 
 describe('git-read', () => {
@@ -216,6 +218,12 @@ describe('migrations', () => {
     assert.match(run([rename({ path: 'supabase/old/00651_b.sql' })])[0], /moves it out of supabase\/migrations/);
   });
 
+  test('a new file under supabase/migrations/ with a bad name fails', () => {
+    for (const path of ['supabase/migrations/00698-hyphen.sql', 'supabase/migrations/fix_rides.sql', 'supabase/migrations/2026/00700_x.sql']) {
+      assert.match(run([{ status: 'A', path }])[0] ?? '', /does not follow the name/, path);
+    }
+  });
+
   test('two new migrations of the PR may not share a number', () => {
     const errors = run([
       { status: 'A', path: 'supabase/migrations/00700_a.sql' },
@@ -254,6 +262,71 @@ describe('migrations', () => {
     ];
     assert.match(run([{ status: 'A', path: 'supabase/migrations/00652_c.sql' }], { openPrs })[0], /older open PR #40/);
     assert.deepEqual(run([{ status: 'A', path: 'supabase/migrations/00653_c.sql' }], { openPrs }), []);
+  });
+});
+
+describe('workflows', () => {
+  const ci = '.github/workflows/ci.yml';
+  const run = (changes, body = filledBody()) => checkWorkflows({ changes, body }).errors;
+  const withLine = (line) => filledBody({ Why: `The lint step was slow.\n\n${line}` });
+
+  test('changing, adding or deleting a workflow without a line fails and names it', () => {
+    for (const status of ['M', 'A', 'D']) {
+      const errors = run([{ status, path: ci }]);
+      assert.equal(errors.length, 1, status);
+      assert.match(errors[0], /\.github\/workflows\/ci\.yml/);
+      assert.match(errors[0], /Workflow edit: \.github\/workflows\/ci\.yml <reason>/);
+    }
+  });
+
+  test('a Workflow edit line with a real reason allows that file only', () => {
+    const body = withLine(`Workflow edit: ${ci} caches pnpm in the lint job`);
+    assert.deepEqual(run([{ status: 'M', path: ci }], body), []);
+    assert.equal(run([{ status: 'M', path: ci }, { status: 'A', path: '.github/workflows/new.yml' }], body).length, 1);
+  });
+
+  test('a short reason, the placeholder or a line inside a comment does not count', () => {
+    for (const line of [`Workflow edit: ${ci} short`, `Workflow edit: ${ci} <reason>`, `<!-- Workflow edit: ${ci} caches pnpm in the lint job -->`]) {
+      assert.equal(run([{ status: 'M', path: ci }], withLine(line)).length, 1, line);
+    }
+  });
+
+  test('a rename is covered by a line for its new or its old path', () => {
+    const change = { status: 'R', oldPath: ci, path: '.github/workflows/checks.yml' };
+    assert.equal(run([change]).length, 1);
+    assert.deepEqual(run([change], withLine('Workflow edit: .github/workflows/checks.yml the file got a clearer name')), []);
+    assert.deepEqual(run([change], withLine(`Workflow edit: ${ci} the file got a clearer name`)), []);
+  });
+
+  test('a rename into or out of the workflows folder counts', () => {
+    assert.equal(run([{ status: 'R', oldPath: ci, path: 'docs/old-ci.yml' }]).length, 1);
+    assert.equal(run([{ status: 'R', oldPath: 'docs/ci.yml', path: ci }]).length, 1);
+  });
+
+  test('other files under .github do not need a line', () => {
+    for (const path of ['.github/pull_request_template.md', '.github/workflows-notes.md', 'docs/workflows/ci.yml']) {
+      assert.deepEqual(run([{ status: 'M', path }]), [], path);
+    }
+  });
+
+  test('a local action needs a line too', () => {
+    const action = '.github/actions/setup/action.yml';
+    assert.equal(run([{ status: 'A', path: action }]).length, 1);
+    assert.deepEqual(run([{ status: 'A', path: action }], withLine(`Workflow edit: ${action} shares the pnpm setup`)), []);
+  });
+
+  test('the path may sit between backticks, as markdown writes it', () => {
+    assert.deepEqual(run([{ status: 'M', path: ci }], withLine(`Workflow edit: \`${ci}\` caches pnpm in the lint job`)), []);
+    assert.deepEqual(
+      [...migrationEdits('Migration edit: `supabase/migrations/00650_x.sql` fixes a typo in a comment').keys()],
+      ['supabase/migrations/00650_x.sql'],
+    );
+    assert.equal(run([{ status: 'M', path: ci }], withLine(`Workflow edit: \`${ci} caches pnpm in the lint job`)).length, 1);
+  });
+
+  test('workflowEdits maps each path to its reason', () => {
+    const edits = workflowEdits(`Workflow edit: ${ci} caches pnpm in the lint job\nWorkflow edit: .github/workflows/x.yml short`);
+    assert.deepEqual([...edits.keys()], [ci]);
   });
 });
 
@@ -342,6 +415,19 @@ describe('CLI', () => {
     const r = gate(filledBody());
     assert.equal(r.status, 1, r.stdout + r.stderr);
     assert.match(r.stdout, /00001_first\.sql is already on master/);
+  });
+
+  test('editing a workflow needs a Workflow edit line', () => {
+    g('checkout', '-q', '-B', 'workflow', 'master');
+    write('.github/workflows/ci.yml', 'name: CI\n');
+    commit('workflow');
+    let r = gate(filledBody());
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stdout, /### Workflows: FAIL/);
+    assert.match(r.stdout, /Workflow edit: \.github\/workflows\/ci\.yml <reason>/);
+    r = gate(filledBody({ Why: 'Workflow edit: .github/workflows/ci.yml adds the CI workflow of the repo' }));
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /### Workflows: ok/);
   });
 
   test('a change in a review area needs the verdict of its last sensitive commit', () => {

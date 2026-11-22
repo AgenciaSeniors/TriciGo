@@ -95,6 +95,10 @@ export interface HomeBottomSheetProps {
   /** The driver's unconfirmed address (null = nothing to confirm, or snoozed). */
   emailNotice?: { email: string; linkSent: boolean; resending: boolean } | null;
 
+  // ── Taken offline by the system ──
+  /** "HH:mm" of a drop by the system the driver has not closed (lib/systemDropNotice), or null. */
+  systemDropTime?: string | null;
+
   // ── Callbacks ──
   onToggleOnline: () => void;
   onToggleBreak: () => void;
@@ -107,6 +111,8 @@ export interface HomeBottomSheetProps {
   onJoinWhatsapp?: () => void;
   /** Dismiss the WhatsApp group banner (persisted by the parent). */
   onDismissWhatsapp?: () => void;
+  /** Close the taken-offline notice until the next drop. */
+  onDismissSystemDrop?: () => void;
   /** Send a new confirmation link to the unconfirmed address. */
   onResendEmailLink?: () => void;
   /** "Ahora no": hide the e-mail banner for a while (persisted by the parent). */
@@ -252,6 +258,7 @@ function SheetContent({
   sessionHours,
   whatsappGroupUrl,
   emailNotice,
+  systemDropTime,
   onToggleOnline,
   onToggleBreak,
   onSubmitSelfie,
@@ -260,6 +267,7 @@ function SheetContent({
   onOpenNotificationSettings,
   onJoinWhatsapp,
   onDismissWhatsapp,
+  onDismissSystemDrop,
   onResendEmailLink,
   onDismissEmailNotice,
   ctaScaleAnim,
@@ -328,6 +336,25 @@ function SheetContent({
             defaultValue: 'Abrir Ajustes',
           })}
           onActionPress={onOpenNotificationSettings}
+          palette={palette}
+        />
+      )}
+      {/* The system took the driver offline because his location stopped arriving
+          (usually the phone stopped the app, sometimes the network). The
+          "Conectarme" button right below is the way back, so no action here. */}
+      {!isOnline && !!systemDropTime && (
+        <Banner
+          variant="warning"
+          icon="cloud-offline-outline"
+          message={t('home.system_drop_title', {
+            time: systemDropTime,
+            defaultValue: 'Te desconectamos a las {{time}}',
+          })}
+          subtitle={t('home.system_drop_subtitle', {
+            defaultValue: 'Dejamos de recibir tu ubicación. Toca Conectarme para seguir recibiendo viajes.',
+          })}
+          onDismiss={onDismissSystemDrop}
+          dismissLabel={t('home.system_drop_dismiss', { defaultValue: 'Ocultar' })}
           palette={palette}
         />
       )}

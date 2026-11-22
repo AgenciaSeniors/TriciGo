@@ -11,7 +11,7 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { changedFiles, commitExists, isAncestor, listTree, mergeBase, readBlobs } from './lib/git-read.mjs';
 import { SERVICES_DIR, areasForChange, compileAreas, helperIndex, unionAreas } from './lib/review-areas.mjs';
-import { checkCrossReview, checkDescription, checkMigrations, checkTests, latestVerdict } from './lib/pr-gate.mjs';
+import { checkCrossReview, checkDescription, checkMigrations, checkTests, checkWorkflows, latestVerdict } from './lib/pr-gate.mjs';
 
 const MAP = 'docs/review/areas.json';
 const CODE_FILE = /\.(ts|tsx|js|mjs)$/;
@@ -98,13 +98,14 @@ try {
     }
   }
 
+  const withRenames = changedFiles(fork, head, { renames: true });
   const outcomes = [
     ['Description', checkDescription(body)],
     ['Tests', checkTests(changes, body)],
     [
       'Migrations',
       checkMigrations({
-        changes: changedFiles(fork, head, { renames: true }),
+        changes: withRenames,
         baseMigrations: listTree(fork, 'supabase/migrations'),
         masterMigrations: listTree(base, 'supabase/migrations'),
         body,
@@ -112,6 +113,7 @@ try {
         openPrs,
       }),
     ],
+    ['Workflows', checkWorkflows({ changes: withRenames, body })],
     [
       'Cross-review',
       checkCrossReview({

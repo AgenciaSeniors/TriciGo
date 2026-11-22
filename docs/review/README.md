@@ -3,7 +3,11 @@
 One definition of what is sensitive in TriciGo, read by every reviewer:
 
 - the Claude reviewer agents the author runs before asking for a review,
-- the local cross-review by Codex before the PR,
+- the reviewer agent of each touched area (`.claude/agents/reviewer-<area>.md`, read-only), run by
+  the author before the cross-review,
+- the local cross-review by the opposite model before the PR (`.claude/skills/cross-review-tricigo`,
+  the same file in `.agents/skills/` for Codex), which prints the `Cross-review:` line the PR gate
+  checks; a plan that touches money, dispatch or access is reviewed first with `cross-plan-tricigo`,
 - the Codex review bot on GitHub (through the summary in the root `AGENTS.md`).
 
 ## Which checklists apply to a change
@@ -71,10 +75,22 @@ them. It fails when:
   `Migration edit: <path> <reason>` (a rename with the very same blob is fine);
 - a new migration takes a number used on `master` as it is now, by an older open PR, or by another
   new migration of the same PR;
+- it adds, changes, deletes or renames a file under `.github/workflows/` or `.github/actions/`
+  without `Workflow edit: <path> <reason>` (for a rename, a line for either path; the path may be
+  in backticks). A PR runs its own copy of every `pull_request` workflow, and this repository
+  cannot require workflows from `master` (that ruleset rule is for Enterprise organizations), so an
+  edited workflow could turn a required check green without checking anything; the line puts the
+  change in front of the reviewers;
 - it touches an area and the description has no `Cross-review: <verdict> <work-id> <sha>` line, the
   sha is not a commit of the PR, or a file the PR changes in an area changed after it (merging
   `master` into the PR does not count). While `crossReview.required` is `false` in `areas.json`
   this rule only warns.
+
+What the line does not cover: the other required checks run on `pull_request`, so the code they
+run comes from the PR (its `package.json` scripts, its install hooks, its `run.sh` files), on a
+runner where it can do anything. Those workflows take their scripts from `master` right before
+using them, which guards against mistakes, not against a PR set on cheating. Only this gate,
+which runs from `master` and never runs the PR's code, resists that; the rest is review.
 
 A file name with a line break stops the gate (exit 2): `git cat-file --batch` reads one name per
 line, so such a name could hide the files after it.

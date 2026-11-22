@@ -5,8 +5,8 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n';
-import { getSupabaseClient, rideService, deliveryService, reviewService, nearbyService, trustedContactService, incidentService, notificationService, useFeatureFlag } from '@tricigo/api';
-import { formatCUP, generateReceiptHTML, haversineDistance, riderChargedTotal, shouldOfferMotoFallback } from '@tricigo/utils';
+import { AppError, getSupabaseClient, rideService, deliveryService, reviewService, nearbyService, trustedContactService, incidentService, notificationService, useFeatureFlag } from '@tricigo/api';
+import { formatCUP, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback } from '@tricigo/utils';
 import type { RideWithDriver, RideStatus, Waypoint } from '@tricigo/types';
 import { useDriverPosition } from '../../../hooks/useDriverPosition';
 import { useRiderLocationSharing } from '../../../hooks/useRiderLocationSharing';
@@ -309,6 +309,9 @@ export default function TrackRidePage() {
   >(null);
   const [maxStopsReached, setMaxStopsReached] = useState(false);
   const [gpsCheckSaidNo, setGpsCheckSaidNo] = useState(false);
+  const [finishBusy, setFinishBusy] = useState(false);
+  const finishSubmittingRef = useRef(false);
+  const [dismissedFinishRequests, setDismissedFinishRequests] = useState<ReadonlySet<string>>(() => new Set());
 
   // Completion extras state (parity con RideCompleteView).
   const [downloadingReceipt, setDownloadingReceipt] = useState(false);
@@ -370,6 +373,34 @@ export default function TrackRidePage() {
       setLoading(false);
     }
   }, [rideId, t, userId]);
+
+  const handleFinishResponse = async (confirm: boolean) => {
+    if (!ride || ride.id !== rideId || !isFinishAwaitingRider(ride) || finishSubmittingRef.current) return;
+    const requestKey = `${ride.id}:${ride.finish_requested_at}`;
+    if (dismissedFinishRequests.has(requestKey)) return;
+    finishSubmittingRef.current = true;
+    setFinishBusy(true);
+    try {
+      await rideService.respondRideFinish(rideId, confirm);
+      // Keep stale polls from bringing back a request already answered locally.
+      setDismissedFinishRequests((previous) => new Set([...previous, requestKey]));
+      await fetchRide();
+    } catch (err: unknown) {
+      if (err instanceof AppError && (
+        err.code === 'FINISH_RESPONSE_NO_REQUEST'
+        || err.code === 'FINISH_RESPONSE_RIDE_NOT_ACTIVE'
+        || err.code === 'FINISH_RESPONSE_NOT_YOUR_RIDE'
+      )) {
+        setDismissedFinishRequests((previous) => new Set([...previous, requestKey]));
+        await fetchRide();
+      } else {
+        alert(t('track.finish_error', { defaultValue: 'No se pudo enviar tu respuesta. Prueba de nuevo.' }));
+      }
+    } finally {
+      finishSubmittingRef.current = false;
+      setFinishBusy(false);
+    }
+  };
 
   const refetchWaypoints = useCallback(() => {
     rideService.getRideWaypoints(rideId).then(setWaypoints).catch(() => {});
@@ -997,6 +1028,35 @@ export default function TrackRidePage() {
                 <button type="button" onClick={() => { rideService.riderRespondToGpsUnavailable(rideId, false).then(() => fetchRide()).catch(() => {}); }}
                   style={{ flex: 1, padding: '0.6rem', borderRadius: '0.6rem', border: 'none', background: '#dc2626', color: '#fff', cursor: 'pointer', fontSize: '0.82rem', fontWeight: 700 }}>
                   {t('track.gps_cancel_free', { defaultValue: 'Cancelar sin cargo' })}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Passenger confirmation of the driver's finish request. */}
+          {!isTerminal && isFinishAwaitingRider(ride) && !dismissedFinishRequests.has(`${ride.id}:${ride.finish_requested_at}`) && (
+            <div className="track-card" style={{ background: 'rgba(255,77,0,0.08)', border: '1px solid var(--primary, #FF4D00)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+                <span style={{ color: 'var(--primary, #FF4D00)', flexShrink: 0 }} aria-hidden="true"><IconNavigate /></span>
+                <span style={{ fontSize: '0.9rem', color: 'var(--text-primary)', fontWeight: 700 }}>
+                  {t('track.finish_title', { defaultValue: '¿Llegaste a tu destino?' })}
+                </span>
+              </div>
+              <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', margin: '0 0 0.75rem' }}>
+                {t('track.finish_body', {
+                  driverName: ride.driver_name ?? 'Tu chofer',
+                  amount: formatCUP(riderChargedTotal(ride)),
+                  defaultValue: '{{driverName}} dice que el viaje terminó. Si confirmas, se cobran {{amount}}.',
+                })}
+              </p>
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <button type="button" disabled={finishBusy} onClick={() => { void handleFinishResponse(true); }}
+                  style={{ flex: 1, padding: '0.6rem', borderRadius: '0.6rem', border: 'none', background: 'var(--primary, #FF4D00)', color: '#fff', cursor: finishBusy ? 'not-allowed' : 'pointer', fontSize: '0.82rem', fontWeight: 700, opacity: finishBusy ? 0.7 : 1 }}>
+                  {t('track.finish_yes', { defaultValue: 'Sí, llegué' })}
+                </button>
+                <button type="button" disabled={finishBusy} onClick={() => { void handleFinishResponse(false); }}
+                  style={{ flex: 1, padding: '0.6rem', borderRadius: '0.6rem', border: '1px solid var(--border)', background: 'var(--bg-card)', cursor: finishBusy ? 'not-allowed' : 'pointer', fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)', opacity: finishBusy ? 0.7 : 1 }}>
+                  {t('track.finish_no', { defaultValue: 'No, todavía no' })}
                 </button>
               </div>
             </div>

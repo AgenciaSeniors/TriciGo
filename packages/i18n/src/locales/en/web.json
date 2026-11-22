@@ -458,7 +458,12 @@
     "fare": "Fare",
     "estimated": "Estimated",
     "driver": "Driver",
-    "cta_book": "Book your ride with TriciGo"
+    "cta_book": "Book your ride with TriciGo",
+    "finish_title": "Did you reach your destination?",
+    "finish_body": "{{driverName}} says the trip is over. If you confirm, {{amount}} is charged.",
+    "finish_yes": "Yes, I'm here",
+    "finish_no": "No, not yet",
+    "finish_error": "Your answer couldn't be sent. Try again."
   },
   "blog": {
     "title": "Blog",

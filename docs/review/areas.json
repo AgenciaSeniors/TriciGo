@@ -1,6 +1,6 @@
 {
   "ignore": [
-    "^(?!docs/review/|AGENTS\\.md$).*\\.md$",
+    "^(?!docs/review/|AGENTS\\.md$|\\.claude/(skills|agents)/|\\.agents/skills/).*\\.md$",
     "(^|/)__tests__/",
     "\\.test\\.(ts|tsx|js|mjs)$"
   ],
@@ -115,7 +115,7 @@
         "^apps/client/app/profile/corporate\\.tsx$",
         "^apps/admin/src/app/disputes/",
         "^apps/client/src/hooks/(useCorporateAccounts|useSignupPromotion)\\.ts$",
-        "^apps/driver/src/hooks/(useEarningsData|useDriverEarningsByZone)\\.ts$",
+        "^apps/driver/src/hooks/(useEarningsData|useDriverEarningsByZone|useFinishRide)\\.ts$",
         "^apps/client/src/stores/rideSplits\\.ts$",
         "^apps/admin/src/lib/approvalBonus\\.ts$",
         "^packages/api/src/services/(admin|driver)\\.service\\.ts$"
@@ -159,11 +159,18 @@
         "^docs/review/areas\\.json$",
         "^scripts/(review-areas|check-pr)\\.mjs$",
         "^scripts/lib/(review-areas|git-read|pr-gate)\\.mjs$",
+        "^scripts/(lib/)?cross-review-tricigo\\.mjs$",
+        "^\\.claude/(skills|agents)/",
+        "^\\.agents/skills/",
         "^docs/review/",
         "^AGENTS\\.md$",
         "^packages/api/src/services/(notification|support-shift)\\.service\\.ts$",
         "^apps/driver/app/\\(tabs\\)/profile\\.tsx$",
-        "^apps/web/src/hooks/(useChat|useRiderLocationSharing)\\.ts$"
+        "^apps/web/src/hooks/(useChat|useRiderLocationSharing)\\.ts$",
+        "^scripts/ci/",
+        "^scripts/sql/",
+        "^\\.gitleaks\\.toml$",
+        "^security/"
       ],
       "migrationWords": [
         "rls", "grant", "grants", "revoke", "policy", "policies", "role", "roles", "auth",
@@ -181,7 +188,8 @@
       "title": "Schema: every migration",
       "checklist": "docs/review/schema.md",
       "paths": [
-        "^supabase/migrations/"
+        "^supabase/migrations/",
+        "^supabase/tests/_template/"
       ]
     },
     "dispatch": {
@@ -206,7 +214,7 @@
         "^apps/driver/src/services/(locationBackgroundTask|locationBuffer|statusTransitionBuffer|systemOfflineRecovery)\\.ts$",
         "^apps/client/src/services/driverPositionCache\\.ts$",
         "^apps/client/src/hooks/(rideStatusEffects|rideWatcher|searchHeartbeat|useDriverPosition|useSearchingDrivers|useServiceProposal|useTripProgress|useProximityAlert|useDriverToPickupRoute|useETA|useRideOfferStats|useMotoDeportivaStatus|useOfflineSync)\\.ts$",
-        "^apps/driver/src/hooks/(useDriverLocation|useDriverProximityAlert|useLiveDriverRoute|useNearDropoffPulse|useRiderLocation|useTripAutoNavigation|useWaypointProximity|useSystemOfflineRecovery|useInAppNavigation|useDriverETA|useOverlayBubble)\\.ts$",
+        "^apps/driver/src/hooks/(useDriverLocation|useDriverProximityAlert|useLiveDriverRoute|useNearDropoffPulse|useRiderLocation|useTripAutoNavigation|useWaypointProximity|useSystemOfflineRecovery|useInAppNavigation|useDriverETA|useOverlayBubble|useFinishRide|finishRidePhase)\\.ts$",
         "^apps/(client|driver)/src/stores/ride\\.store\\.ts$",
         "^apps/driver/src/stores/(driver|location)\\.store\\.ts$",
         "^apps/admin/src/lib/(rideAssist|rideCancel)\\.ts$",
