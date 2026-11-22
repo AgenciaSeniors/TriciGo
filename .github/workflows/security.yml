@@ -3,10 +3,10 @@ name: Security
 # Secrets in the commits of the PR (gitleaks, pinned by checksum) and high or critical dependency
 # advisories the PR adds compared with master (pnpm audit).
 #
-# The scripts, the gitleaks config and the list of accepted advisories come from master, so a PR
-# cannot loosen the rules it is judged by: an allowlist entry or an accepted advisory lands in its
-# own PR first. The workflow file itself still comes from the PR; the branch-protection step
-# requires it from master with a ruleset (plan Task 27).
+# The scripts, the gitleaks config and the list of accepted advisories come from master, and
+# nothing of the PR runs before them: an allowlist entry or an accepted advisory lands in its own PR
+# first. This file itself comes from the PR, so a change here needs a "Workflow edit:" line in the
+# PR description, which the PR gate checks from master.
 
 on:
   pull_request:

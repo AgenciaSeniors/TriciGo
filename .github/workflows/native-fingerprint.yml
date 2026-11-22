@@ -6,10 +6,11 @@ name: Native fingerprint
 # Expo native fingerprint (@expo/fingerprint) of each app in the PR with the one at its merge base
 # on master, each measured with its own dependencies.
 #
-# The scripts come from master, so a PR cannot loosen the rules it is judged by, and a pnpm patch of
-# @expo/fingerprint or @expo/config (the measuring tools) is refused. The workflow file
-# itself still comes from the PR; the branch-protection step requires it from master with a
-# ruleset (plan Task 27).
+# The scripts are taken from master after both installs, right before they run, and a pnpm patch
+# of @expo/fingerprint or @expo/config (the measuring tools) is refused. That guards against
+# mistakes, not against a PR set on cheating: this file and the code the job runs (the installs,
+# the config plugins) come from the PR. A change here needs a "Workflow edit:" line in the PR
+# description, which the PR gate checks from master.
 #
 # A fingerprint change that is not native (a build helper that moved, for instance) passes with a
 # warning when the PR description has a line "Not native because: <reason>"; reviewers judge it.
@@ -37,18 +38,6 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Take the scripts from master
-        run: |
-          mkdir -p "$RUNNER_TEMP/rules"
-          if git cat-file -e origin/master:scripts/ci/native-fingerprint.mjs 2>/dev/null; then
-            src=origin/master
-          else
-            src=HEAD
-            echo "::warning::the fingerprint scripts are not on master yet: this PR is judged by its own copy."
-          fi
-          git archive "$src" scripts/ci/native-fingerprint.mjs scripts/ci/compare-fingerprints.mjs \
-            scripts/ci/lib/fingerprint-rules.mjs | tar -x -C "$RUNNER_TEMP/rules"
-
       # The same pnpm and Node as eas-update.yml, which publishes the OTAs.
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
 
@@ -65,6 +54,18 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/base" "$(git merge-base origin/master HEAD)"
           cd "$RUNNER_TEMP/base"
           pnpm install --frozen-lockfile --prefer-offline
+
+      - name: Take the scripts from master
+        run: |
+          mkdir -p "$RUNNER_TEMP/rules"
+          if git cat-file -e origin/master:scripts/ci/native-fingerprint.mjs 2>/dev/null; then
+            src=origin/master
+          else
+            src=HEAD
+            echo "::warning::the fingerprint scripts are not on master yet: this PR is judged by its own copy."
+          fi
+          git archive "$src" scripts/ci/native-fingerprint.mjs scripts/ci/compare-fingerprints.mjs \
+            scripts/ci/lib/fingerprint-rules.mjs | tar -x -C "$RUNNER_TEMP/rules"
 
       # Each side with its own @expo/fingerprint: the hash covers the modules loaded while reading
       # the config, so measuring one checkout with the other's tools changes what it sees.
