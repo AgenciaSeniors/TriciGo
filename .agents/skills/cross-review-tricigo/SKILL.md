@@ -120,9 +120,13 @@ After the verdict, a commit that changes a file of a review area makes the line 
 flags it. Review again with a new work id (`<id>-v2`, counted in the same family).
 
 **Never rebase the branch after the review.** A rebase rewrites the commits, the reviewed sha
-leaves the PR, and the gate refuses the line. To catch up with `master`, merge it into the branch
-(`git merge origin/master`): the gate does not count what a merge of `master` brings in. The
-protection of `master` does not require the branch to be up to date, so usually nothing is needed.
+leaves the PR, and the gate refuses the line. The protection of `master` does not require the
+branch to be up to date, so usually nothing is needed. If the branch has to catch up (a conflict),
+merge `master` into it (`git merge origin/master`). A file only `master` changed does not count.
+A file of a review area that both `master` and the branch changed does count, even after a clean
+merge, because the gate compares files changed after the review by path: the line goes stale and
+the change needs a new review. Run `node scripts/cross-review-tricigo.mjs line --state <state.json>
+--strict` after the merge to know before the gate does.
 
 ## Where things are
 
