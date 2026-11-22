@@ -92,8 +92,8 @@
     "apps/web/src/hooks/useUnreadChatCount.ts"
   ],
   "crossReview": {
-    "required": false,
-    "note": "Part 3 (cross-review skills) sets this to true. The PR gate reads it from master, never from the PR."
+    "required": true,
+    "note": "Required since 2026-11-22 (validators part 3). The PR gate reads it from master, never from the PR, so a PR that changes it is judged by the value already on master."
   },
   "areas": {
     "money": {
