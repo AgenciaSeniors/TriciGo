@@ -66,7 +66,6 @@ import * as TaskManager from 'expo-task-manager';
 import * as Location from 'expo-location';
 import * as SecureStore from 'expo-secure-store';
 import { driverService, locationService, getSupabaseClient, didAuthStorageReadFail } from '@tricigo/api';
-import type { RideStatus } from '@tricigo/types';
 import { bufferLocation, newClientEventId, type BufferedLocation } from './locationBuffer';
 import { SECURE_STORE_SERVICE } from '@/lib/secureStoreService';
 
@@ -136,10 +135,11 @@ interface BgTaskContext {
 // next call takes the initial-start path.
 let startedMode: BgTaskMode | null = null;
 
-// Bumped by every write or delete of the ctx. The task body captures it before
-// reading the ctx and writes only if it did not change meanwhile: an answer that
-// arrives late (the ride check, a sign-out) must not overwrite a newer ctx, such
-// as the next ride the driver accepted while the check was in flight.
+// Bumped before and after every write or delete of the ctx. The task body
+// captures it before reading the ctx, and the sign-out stop goes ahead only if it
+// did not change: a stop decided on an old ctx must not end a shift that started
+// meanwhile. Bumping after the write too covers a read that landed while a
+// write was still pending (it returned the old ctx with the new number).
 let ctxGeneration = 0;
 
 /**
@@ -163,6 +163,7 @@ export async function persistBgTaskContext(ctx: BgTaskContext): Promise<void> {
   } catch {
     // best-effort — if SecureStore fails, the task will skip uploads
   }
+  ctxGeneration += 1;
 }
 
 /**
@@ -183,6 +184,7 @@ export async function clearBgTaskContext(): Promise<void> {
   } catch {
     // best-effort
   }
+  ctxGeneration += 1;
 }
 
 // Per-mode location update options.
@@ -402,46 +404,6 @@ async function readSessionPresence(): Promise<'present' | 'absent' | 'unknown'> 
   return didAuthStorageReadFail() ? 'unknown' : 'absent';
 }
 
-// The statuses after which a ride takes no more points. A Record, so a new
-// status has to be placed here on purpose.
-const RIDE_OVER: Record<RideStatus, boolean> = {
-  searching: false,
-  accepted: false,
-  driver_en_route: false,
-  arrived_at_pickup: false,
-  in_progress: false,
-  arrived_at_destination: false,
-  completed: true,
-  canceled: true,
-  disputed: true,
-};
-
-/**
- * True only for the case the server cannot handle: the ride is over and is
- * still this driver's. tg_ride_location_events_guard keeps every point of the
- * ride's driver whatever the status, where the former rider and the share link
- * can read it. Everything else keeps recording, because the guard already drops
- * points the ride should not take (another driver, or no driver once the 00686
- * reclaim window is over) and keeps the ones it should: a ride released by
- * silence (searching, no driver) goes back to this driver on his next heartbeat
- * (00686), and its points are the record of the trip. An unreadable ride or an
- * error also keeps recording, so a bad connection never cuts a live trail.
- */
-async function rideOverForDriver(rideId: string, driverId: string): Promise<boolean> {
-  try {
-    const { data, error } = await getSupabaseClient()
-      .from('rides')
-      .select('status, driver_id')
-      .eq('id', rideId)
-      .maybeSingle();
-    if (error || !data) return false;
-    const row = data as { status?: RideStatus; driver_id?: string | null };
-    return row.driver_id === driverId && !!row.status && RIDE_OVER[row.status];
-  } catch {
-    return false;
-  }
-}
-
 TaskManager.defineTask(LOCATION_TASK, async ({ data, error }) => {
   if (error) {
     console.error('[bg-location-task] error:', error);
@@ -503,27 +465,25 @@ TaskManager.defineTask(LOCATION_TASK, async ({ data, error }) => {
   // of the task.
   //
   // Since the home screen no longer stops this service when it unmounts mid-
-  // shift (the app swiped away from recents), two things that used to reach the
-  // task through that screen are checked here, on the same ~60 s tick:
-  //   - A sign-out with the screen gone (an account blocked, "sign out on every
-  //     device", a refresh token revoked): no React listener is left, and the
-  //     login screen never mounts the hook. Only a session that is really gone
-  //     stops the task; in doubt (no network, a failed read) it carries on as
-  //     before, and the ride points still go to the buffer.
-  //   - A ride that ended with the screen gone (the rider or support cancelled
-  //     it): the 5 s poll that unbinds it lives on that screen, and the server
-  //     keeps every point of the ride's driver whatever the ride's status, where
-  //     the former rider and the share link can read it.
+  // shift (the app swiped away from recents), a sign-out that happens with the
+  // screen gone (an account blocked, "sign out on every device", a refresh token
+  // revoked) has no React listener left, and the login screen never mounts the
+  // hook. The task checks the session on the same tick. Only a session that is
+  // really gone stops it; in doubt (no network, a failed read) it carries on as
+  // before, and the ride points still go to the buffer. (A ride that ends with
+  // the screen gone is handled by the server: since 00698 the location guard
+  // drops every point recorded after a ride ended.)
   const nowMs = Date.now();
-  let rideId = ctx.rideId;
   if (nowMs - lastBgHeartbeatMs > BG_HEARTBEAT_MIN_INTERVAL_MS) {
     lastBgHeartbeatMs = nowMs;
     const session = await readSessionPresence();
     if (session === 'absent') {
-      // A shift started meanwhile (a sign-in that went online) has its own ctx.
+      // A shift started meanwhile (a sign-in that went online) has its own ctx:
+      // checked right before each step, with nothing awaited in between.
       if (ctxGeneration !== generationAtRead) return;
       startedMode = null;
       await Location.stopLocationUpdatesAsync(LOCATION_TASK).catch(() => {});
+      if (ctxGeneration !== generationAtRead) return;
       await clearBgTaskContext();
       return;
     }
@@ -532,27 +492,13 @@ TaskManager.defineTask(LOCATION_TASK, async ({ data, error }) => {
     } catch (hbErr) {
       console.warn('[bg-location-task] heartbeat failed:', hbErr);
     }
-    // Only in the background (the poll does it in the foreground), and only
-    // with a session: without one, RLS hides the ride and it would look over.
-    if (
-      rideId &&
-      session === 'present' &&
-      AppState.currentState !== 'active' &&
-      (await rideOverForDriver(rideId, ctx.driverId))
-    ) {
-      // This batch's points do not go to the finished ride either way. The ctx
-      // is unbound only if nothing rewrote it meanwhile (the next ride).
-      if (ctxGeneration === generationAtRead) {
-        await persistBgTaskContext({ ...ctx, rideId: null });
-      }
-      rideId = null;
-    }
   }
 
   // Ride-location upload only makes sense during an active trip. When the
   // driver is merely online (rideId null), the heartbeat above is the only
   // work this task does.
-  if (!rideId) return;
+  if (!ctx.rideId) return;
+  const rideId = ctx.rideId;
 
   // 00537 (incident b428022b): TaskManager delivers fixes ALSO while the app
   // is foregrounded, where useDriverLocation's watcher is already appending

@@ -1,23 +1,16 @@
 // ============================================================
-// TriciGo driver — what the background location task checks on its heartbeat tick
+// TriciGo driver — the background location task ends a shift whose session is gone
 //
 // Since the home screen no longer stops the service when it unmounts mid-shift (the app swiped
-// away from recents), two things that used to reach the task through that screen are checked by
-// the task itself, once per heartbeat (~60 s):
+// away from recents), a sign-out that happens afterwards (an account blocked, "sign out on every
+// device", a refresh token revoked) has no React listener left to stop it. On its heartbeat tick
+// (~60 s) the task checks the session and stops itself only when the storage holds none. A failed
+// read, or a null session that comes with an error (an expired token that could not refresh
+// without network), changes nothing: the batch goes on and the ride points still reach the
+// buffer. A stop decided on an old ctx never ends a shift that started meanwhile.
 //
-// - The session. A sign-out with the screen gone (an account blocked, "sign out on every device",
-//   a refresh token revoked) has no React listener left. The task stops itself only when the
-//   storage holds no session. A failed read, or a null session that comes with an error (an
-//   expired token that could not refresh without network), changes nothing: the batch goes on
-//   and the ride points still reach the buffer.
-// - The ride. The 5 s poll that unbinds a finished ride lives on the screen, and the server keeps
-//   every point of the ride's driver whatever the ride's status, where the former rider and the
-//   share link can read it. In the background, with a session, the task asks for the ride and
-//   stops recording against it only when it is over and still his. Everything else keeps
-//   recording: the server's guard drops what a ride should not take, and a ride released by
-//   silence goes back to this driver on his next heartbeat (00686).
-//
-// A late answer never overwrites a newer ctx (the next ride, a new shift).
+// A ride that ends with the screen gone is not the task's business: since 00698 the server's
+// location guard drops every point recorded after a ride ended.
 // ============================================================
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -32,7 +25,10 @@ vi.mock('expo-task-manager', () => ({
   isTaskRegisteredAsync: vi.fn(async () => true),
 }));
 
-const stopLocationUpdatesAsync = vi.fn(async (_task: string) => undefined);
+let stopGate: Promise<void> | null = null;
+const stopLocationUpdatesAsync = vi.fn(async (_task: string) => {
+  if (stopGate) await stopGate;
+});
 vi.mock('expo-location', () => ({
   stopLocationUpdatesAsync: (task: string) => stopLocationUpdatesAsync(task),
   startLocationUpdatesAsync: vi.fn(async () => undefined),
@@ -41,26 +37,21 @@ vi.mock('expo-location', () => ({
 }));
 
 let storedCtx: string | null = null;
+let writeGate: Promise<void> | null = null;
 const deleteItemAsync = vi.fn(async (_key: string, _opts?: unknown) => {
   storedCtx = null;
 });
 vi.mock('expo-secure-store', () => ({
   getItemAsync: vi.fn(async () => storedCtx),
   setItemAsync: vi.fn(async (_key: string, value: string) => {
+    if (writeGate) await writeGate;
     storedCtx = value;
   }),
   deleteItemAsync: (key: string, opts?: unknown) => deleteItemAsync(key, opts),
   AFTER_FIRST_UNLOCK: 0,
 }));
 
-let appState = 'background';
-vi.mock('react-native', () => ({
-  AppState: {
-    get currentState() {
-      return appState;
-    },
-  },
-}));
+vi.mock('react-native', () => ({ AppState: { currentState: 'background' } }));
 
 vi.mock('@/lib/secureStoreService', () => ({ SECURE_STORE_SERVICE: 'test-service' }));
 
@@ -76,16 +67,9 @@ let sessionResult: { data: { session: unknown }; error: unknown } = {
   data: { session: { access_token: 'x' } },
   error: null,
 };
-let getSessionThrows = false;
 let sessionGate: Promise<void> | null = null;
+let getSessionThrows = false;
 let storageReadFailed = false;
-let rideResult: { data: unknown; error: unknown } = {
-  data: { status: 'in_progress', driver_id: 'driver-profile-1' },
-  error: null,
-};
-const rideQuery = vi.fn(
-  async (_rideId: string): Promise<{ data: unknown; error: unknown }> => rideResult,
-);
 vi.mock('@tricigo/api', () => ({
   driverService: { sendHeartbeat: (driverId: string) => sendHeartbeat(driverId) },
   locationService: { recordRideLocation: (row: unknown) => recordRideLocation(row) },
@@ -97,13 +81,6 @@ vi.mock('@tricigo/api', () => ({
         return sessionResult;
       },
     },
-    from: (_table: string) => ({
-      select: (_cols: string) => ({
-        eq: (_col: string, rideId: string) => ({
-          maybeSingle: async () => rideQuery(rideId),
-        }),
-      }),
-    }),
   }),
   didAuthStorageReadFail: () => storageReadFailed,
 }));
@@ -113,192 +90,149 @@ const LOCATION = {
   timestamp: Date.parse('2026-11-22T13:00:00Z'),
 };
 const RIDE_CTX = { driverId: 'driver-profile-1', rideId: 'ride-1', mode: 'ride' };
+const NEW_SHIFT = { driverId: 'driver-profile-2', rideId: null, mode: 'online' } as const;
 
-async function runBatch() {
+function runBatch() {
   expect(taskBody).not.toBeNull();
-  await taskBody!({ data: { locations: [LOCATION] }, error: null });
+  return taskBody!({ data: { locations: [LOCATION] }, error: null });
 }
 
-function storedRideId(): string | null | undefined {
-  return storedCtx === null ? undefined : (JSON.parse(storedCtx) as { rideId: string | null }).rideId;
+function gate(): { promise: Promise<void>; open: () => void } {
+  let open!: () => void;
+  const promise = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { promise, open };
 }
 
-describe('background location task, heartbeat tick', () => {
+describe('background location task and the session', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
-    // The heartbeat throttle is module-scoped: load a fresh copy for every case.
+    // The heartbeat throttle and the ctx generation are module-scoped: a fresh copy every case.
     vi.resetModules();
     taskBody = null;
     storedCtx = JSON.stringify(RIDE_CTX);
-    appState = 'background';
     sessionResult = { data: { session: { access_token: 'x' } }, error: null };
-    getSessionThrows = false;
     sessionGate = null;
+    stopGate = null;
+    writeGate = null;
+    getSessionThrows = false;
     storageReadFailed = false;
-    rideQuery.mockImplementation(async () => rideResult);
-    rideResult = { data: { status: 'in_progress', driver_id: 'driver-profile-1' }, error: null };
     recordRideLocation.mockImplementation(async () => undefined);
     await import('../locationBackgroundTask');
   });
 
-  describe('the session', () => {
-    it('keeps working while the session is there', async () => {
-      await runBatch();
+  it('keeps working while the session is there', async () => {
+    await runBatch();
 
-      expect(sendHeartbeat).toHaveBeenCalledWith('driver-profile-1');
-      expect(recordRideLocation).toHaveBeenCalledTimes(1);
-      expect(stopLocationUpdatesAsync).not.toHaveBeenCalled();
+    expect(sendHeartbeat).toHaveBeenCalledWith('driver-profile-1');
+    expect(recordRideLocation).toHaveBeenCalledTimes(1);
+    expect(recordRideLocation.mock.calls[0]?.[0]).toMatchObject({ ride_id: 'ride-1' });
+    expect(stopLocationUpdatesAsync).not.toHaveBeenCalled();
+  });
+
+  it('stops itself and clears the shift when the storage holds no session', async () => {
+    sessionResult = { data: { session: null }, error: null };
+    await runBatch();
+
+    expect(stopLocationUpdatesAsync).toHaveBeenCalledWith('tricigo-driver-location-bg');
+    expect(deleteItemAsync).toHaveBeenCalled();
+    expect(storedCtx).toBeNull();
+    expect(sendHeartbeat).not.toHaveBeenCalled();
+    expect(recordRideLocation).not.toHaveBeenCalled();
+  });
+
+  it('carries on, buffering ride points, when the token could not refresh (no network)', async () => {
+    sessionResult = { data: { session: null }, error: new Error('Failed to fetch') };
+    recordRideLocation.mockImplementation(async () => {
+      throw new Error('Network request failed');
     });
+    await runBatch();
 
-    it('stops itself and clears the shift when the storage holds no session', async () => {
+    expect(stopLocationUpdatesAsync).not.toHaveBeenCalled();
+    expect(storedCtx).not.toBeNull();
+    expect(bufferLocation).toHaveBeenCalledTimes(1);
+  });
+
+  it('carries on when the session storage could not be read', async () => {
+    sessionResult = { data: { session: null }, error: null };
+    storageReadFailed = true;
+    await runBatch();
+
+    expect(stopLocationUpdatesAsync).not.toHaveBeenCalled();
+    expect(storedCtx).not.toBeNull();
+    expect(recordRideLocation).toHaveBeenCalledTimes(1);
+  });
+
+  it('carries on when reading the session throws', async () => {
+    getSessionThrows = true;
+    await runBatch();
+
+    expect(stopLocationUpdatesAsync).not.toHaveBeenCalled();
+    expect(storedCtx).not.toBeNull();
+  });
+
+  it('checks the session once per heartbeat tick, not on every batch', async () => {
+    await runBatch();
+    await runBatch();
+    await runBatch();
+
+    expect(sendHeartbeat).toHaveBeenCalledTimes(1);
+    expect(recordRideLocation).toHaveBeenCalledTimes(3);
+  });
+
+  describe('a stop decided on an old ctx never ends a newer shift', () => {
+    it('a shift that started while the session was being read', async () => {
+      const session = gate();
+      sessionGate = session.promise;
       sessionResult = { data: { session: null }, error: null };
-      await runBatch();
-
-      expect(stopLocationUpdatesAsync).toHaveBeenCalledWith('tricigo-driver-location-bg');
-      expect(deleteItemAsync).toHaveBeenCalled();
-      expect(storedCtx).toBeNull();
-      expect(sendHeartbeat).not.toHaveBeenCalled();
-      expect(recordRideLocation).not.toHaveBeenCalled();
-    });
-
-    it('carries on, buffering ride points, when the token could not refresh (no network)', async () => {
-      sessionResult = { data: { session: null }, error: new Error('Failed to fetch') };
-      recordRideLocation.mockImplementation(async () => {
-        throw new Error('Network request failed');
-      });
-      await runBatch();
-
-      expect(stopLocationUpdatesAsync).not.toHaveBeenCalled();
-      expect(storedRideId()).toBe('ride-1');
-      expect(bufferLocation).toHaveBeenCalledTimes(1);
-      // RLS would hide the ride without a session, so the ride is not asked for.
-      expect(rideQuery).not.toHaveBeenCalled();
-    });
-
-    it('carries on when the session storage could not be read', async () => {
-      sessionResult = { data: { session: null }, error: null };
-      storageReadFailed = true;
-      await runBatch();
-
-      expect(stopLocationUpdatesAsync).not.toHaveBeenCalled();
-      expect(storedRideId()).toBe('ride-1');
-      expect(rideQuery).not.toHaveBeenCalled();
-    });
-
-    it('does not end a shift that started while the session was being read', async () => {
-      let release: (() => void) | null = null;
-      sessionGate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      sessionResult = { data: { session: null }, error: null };
-      const pending = runBatch();
-      await vi.waitFor(() => expect(release).not.toBeNull());
+      const batch = runBatch();
 
       const { persistBgTaskContext } = await import('../locationBackgroundTask');
-      await persistBgTaskContext({ driverId: 'driver-profile-2', rideId: null, mode: 'online' });
-      release!();
-      await pending;
+      await persistBgTaskContext(NEW_SHIFT);
+      session.open();
+      await batch;
 
       expect(stopLocationUpdatesAsync).not.toHaveBeenCalled();
       expect(JSON.parse(storedCtx!)).toMatchObject({ driverId: 'driver-profile-2' });
     });
 
-    it('carries on when reading the session throws', async () => {
-      getSessionThrows = true;
-      await runBatch();
+    it('a shift whose ctx write was still pending when the batch read the old one', async () => {
+      const write = gate();
+      writeGate = write.promise;
+      sessionResult = { data: { session: null }, error: null };
+
+      // The new shift starts writing its ctx; the write does not land yet.
+      const { persistBgTaskContext } = await import('../locationBackgroundTask');
+      const persisting = persistBgTaskContext(NEW_SHIFT);
+      // A batch reads the old ctx meanwhile and finds no session.
+      const session = gate();
+      sessionGate = session.promise;
+      const batch = runBatch();
+      await Promise.resolve();
+      write.open();
+      await persisting;
+      session.open();
+      await batch;
 
       expect(stopLocationUpdatesAsync).not.toHaveBeenCalled();
-      expect(storedRideId()).toBe('ride-1');
-    });
-  });
-
-  describe('the ride', () => {
-    it.each(['completed', 'canceled', 'disputed'])(
-      'stops recording against a ride that is %s, and keeps the heartbeat',
-      async (status) => {
-        rideResult = { data: { status, driver_id: 'driver-profile-1' }, error: null };
-        await runBatch();
-
-        expect(rideQuery).toHaveBeenCalledWith('ride-1');
-        expect(recordRideLocation).not.toHaveBeenCalled();
-        expect(storedRideId()).toBeNull();
-        expect(sendHeartbeat).toHaveBeenCalledWith('driver-profile-1');
-        expect(stopLocationUpdatesAsync).not.toHaveBeenCalled();
-      },
-    );
-
-    it('keeps recording against a ride released by silence (00686 gives it back)', async () => {
-      rideResult = { data: { status: 'searching', driver_id: null }, error: null };
-      await runBatch();
-
-      expect(recordRideLocation).toHaveBeenCalledTimes(1);
-      expect(storedRideId()).toBe('ride-1');
+      expect(JSON.parse(storedCtx!)).toMatchObject({ driverId: 'driver-profile-2' });
     });
 
-    it('keeps recording when the ride is another driver\'s now (the server drops those points)', async () => {
-      rideResult = { data: { status: 'accepted', driver_id: 'someone-else' }, error: null };
-      await runBatch();
+    it('a shift that started while the stop was in flight', async () => {
+      const stop = gate();
+      stopGate = stop.promise;
+      sessionResult = { data: { session: null }, error: null };
+      const batch = runBatch();
+      await vi.waitFor(() => expect(stopLocationUpdatesAsync).toHaveBeenCalled());
 
-      expect(recordRideLocation).toHaveBeenCalledTimes(1);
-      expect(storedRideId()).toBe('ride-1');
-    });
-
-    it('keeps recording when the driver can no longer read the ride', async () => {
-      rideResult = { data: null, error: null };
-      await runBatch();
-
-      expect(recordRideLocation).toHaveBeenCalledTimes(1);
-      expect(storedRideId()).toBe('ride-1');
-    });
-
-    it('does not unbind the next ride when the answer about the previous one arrives late', async () => {
-      let answer: ((value: { data: unknown; error: unknown }) => void) | null = null;
-      rideQuery.mockImplementation(
-        () => new Promise<{ data: unknown; error: unknown }>((resolve) => {
-          answer = resolve;
-        }),
-      );
-      const pending = runBatch();
-      await vi.waitFor(() => expect(rideQuery).toHaveBeenCalledWith('ride-1'));
-
-      // The driver accepts ride-2 while the check of ride-1 is in flight.
       const { persistBgTaskContext } = await import('../locationBackgroundTask');
-      await persistBgTaskContext({ driverId: 'driver-profile-1', rideId: 'ride-2', mode: 'ride' });
-      answer!({ data: { status: 'canceled', driver_id: 'driver-profile-1' }, error: null });
-      await pending;
+      await persistBgTaskContext(NEW_SHIFT);
+      stop.open();
+      await batch;
 
-      expect(storedRideId()).toBe('ride-2');
-      expect(recordRideLocation).not.toHaveBeenCalled();
-
-      // The next batch (within the same heartbeat tick) records against ride-2.
-      await runBatch();
-      expect(recordRideLocation).toHaveBeenCalledTimes(1);
-      expect(recordRideLocation.mock.calls[0]?.[0]).toMatchObject({ ride_id: 'ride-2' });
-    });
-
-    it('keeps recording when the ride cannot be checked', async () => {
-      rideResult = { data: null, error: { message: 'Failed to fetch' } };
-      await runBatch();
-
-      expect(recordRideLocation).toHaveBeenCalledTimes(1);
-      expect(storedRideId()).toBe('ride-1');
-    });
-
-    it('does not ask for the ride in the foreground (the screen\'s poll does)', async () => {
-      appState = 'active';
-      await runBatch();
-
-      expect(rideQuery).not.toHaveBeenCalled();
-      expect(storedRideId()).toBe('ride-1');
-    });
-
-    it('asks for the ride once per heartbeat tick, not on every batch', async () => {
-      await runBatch();
-      await runBatch();
-      await runBatch();
-
-      expect(rideQuery).toHaveBeenCalledTimes(1);
-      expect(recordRideLocation).toHaveBeenCalledTimes(3);
+      expect(deleteItemAsync).not.toHaveBeenCalled();
+      expect(JSON.parse(storedCtx!)).toMatchObject({ driverId: 'driver-profile-2' });
     });
   });
 });
