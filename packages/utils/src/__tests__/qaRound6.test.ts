@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { capSearchResults } from '../addressSearch';
 import { joinAddressParts } from '../addressParts';
 import { balanceUsdValue } from '../currency';
@@ -75,6 +75,25 @@ describe('formatArrivalTime (R6-05)', () => {
     const out = formatArrivalTime(4, new Date('2026-11-22T04:20:00Z'));
     expect(out).toMatch(/^12:24\s?a\.\s?m\.$/);
     expect(out).not.toMatch(/AM|PM/);
+  });
+
+  it('pins the 12-hour cycle instead of leaving it to the ICU', () => {
+    // CI (Node 20) resolved hour12: true to h11 for 'es' and printed "0:24 a. m.".
+    const seen: Intl.DateTimeFormatOptions[] = [];
+    const Real = Intl.DateTimeFormat;
+    const spy = vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(function (locale?: string | string[], opts?: Intl.DateTimeFormatOptions) {
+      // A plain function: the code calls it with `new`.
+      seen.push(opts ?? {});
+      return new Real(locale, opts);
+    } as typeof Intl.DateTimeFormat);
+    try {
+      formatArrivalTime(4, new Date('2026-11-22T04:20:00Z'));
+    } finally {
+      spy.mockRestore();
+    }
+    const opts = seen.find((o) => o.minute === '2-digit');
+    expect(opts?.hourCycle).toBe('h12');
+    expect(opts?.hour12).toBeUndefined();
   });
 
   it('afternoon arrival', () => {

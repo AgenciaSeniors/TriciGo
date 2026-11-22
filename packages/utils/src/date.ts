@@ -228,7 +228,9 @@ export function formatArrivalTime(etaMinutes: number, now: Date = new Date()): s
   return new Intl.DateTimeFormat('es', {
     hour: 'numeric',
     minute: '2-digit',
-    hour12: true,
+    // hourCycle, not hour12: with hour12 each ICU picks the cycle, and the
+    // ICU of Node 20 picks h11 for 'es' ("0:24 a. m." after midnight).
+    hourCycle: 'h12',
     timeZone: cubaTimeZone(arrival),
   }).format(arrival);
 }
