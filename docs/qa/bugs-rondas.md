@@ -69,6 +69,13 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 | R6-06 | Pasajero | Chat del viaje | Con el viaje terminado, el chat deja escribir y el mensaje desaparece sin aviso | en arreglo (rama `fix/qa-round6`) |
 | R6-07 | Pasajero | Viaje en curso | Después de confirmar una parada, la hoja "Agregar parada" se vuelve a abrir | en arreglo (rama `fix/qa-round6`) |
 | R6-08 | Pasajero | Viaje completado y Mis viajes | El viaje terminado no muestra la parada | en arreglo (rama `fix/qa-round6`) |
+| R8-01 | Pasajero | Billetera, Recargar, Regalo y detalle del viaje | Con la app en inglés o portugués siguen en español "SALDO DISPONIBLE", "Regalar", los filtros, "Pago de viaje", casi toda la hoja de recarga, toda la pantalla de Regalo y "Tarifa del viaje" | abierto |
+| R8-02 | Pasajero | Billetera | El historial es una franja de 33 dp en un teléfono de 360×800: se ve una sola fila, cortada, y no hay forma de ver las demás | abierto |
+| R8-03 | Pasajero | Mis viajes → Filtros | "Tipo de servicio" y "Método de pago" se abren vacíos: el menú queda recortado | abierto |
+| R8-04 | Pasajero | Recargar | Con más de $500, "Pagar con tarjeta" no hace nada visible: el aviso queda detrás de la hoja y la vista previa no dice cuál es el máximo | abierto |
+| R8-05 | Pasajero | Ayuda | Dos respuestas contradicen la regla de cancelación: "la primera cancelación del día es gratis" y "si el conductor no aparece, puedes cancelar sin penalización" | abierto |
+| R8-06 | Pasajero | Ajustes | "Método de pago predeterminado" cambia con cada toque y se guarda en la cuenta, sin mostrar opciones | abierto |
+| R8-07 | Pasajero | Inicio y Billetera | La tarjeta del saldo tiene un rectángulo de color con bordes duros donde debería haber un brillo suave | abierto |
 
 ## Fichas
 
@@ -612,6 +619,84 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Volver a probar:** terminar un viaje con una parada.
 - **En arreglo (rama `fix/qa-round6`):** "Viaje completado" y el detalle muestran las paradas (`useRideStops`). El desglose todavía no separa el recargo de la parada.
 
+### R8-01 · Billetera, Recargar, Regalo y el detalle del viaje siguen en español en inglés y portugués
+
+- **Ronda 8, 2026-11-22.** App del pasajero con María, idioma cambiado en `RKStorage` como en R1-03.
+- **Qué pasa:**
+  - **Billetera:** en inglés salen bien "Trip credits", "Top up", "THIS MONTH" y "History", pero siguen en español "SALDO DISPONIBLE", "Regalar", los filtros "Todos", "Recargas", "Viajes", "Bonos" y "Ajustes", y cada fila del historial ("Pago de viaje #8de0d270"). En portugués, lo mismo.
+  - **Hoja de recarga:** en inglés solo el título dice "Request top-up". Siguen en español "Monto (USD)", "Pagas $20.60 USD (incluye $0.60 de comisión)", "Acreditas 19,300 TriciCoin…", "Pagas con tarjeta de forma segura sin salir de la app.", el aviso de que el saldo se canjea solo por viajes y "Pagar con tarjeta".
+  - **Regalo:** la pantalla entera sale en español ("Enviar regalo", "Tu saldo", "¿A quién le regalas?", "Código", "Teléfono", "Monto del regalo", "Saldo insuficiente", "Compartir mi código").
+  - **Detalle del viaje:** "Tarifa del viaje" en español entre "Fare breakdown" y "Final fare".
+- **Causa:** las claves no existen en ningún idioma y la pantalla muestra el `defaultValue` en español. Barrido de las pantallas con un script (cada `t()` contra `packages/i18n/src/locales/{en,pt}`):
+  - `apps/client/app/(tabs)/wallet.tsx`: `wallet.balance_label`, `wallet.gift`, `wallet.filter_*`, `wallet.recharge_amount_usd`, `wallet.recharge_preview_charge`, `wallet.recharge_preview_credit`, `wallet.recharge_inapp_hint`, `wallet.physical_service_disclaimer`, `wallet.pay_with_card`, `wallet.invalid_amount` y los textos de pago en curso. 43 claves en total, algunas de la versión web de la pantalla.
+  - `apps/client/app/wallet/gift.tsx`: 24 claves `gift.*`, todas.
+  - `apps/client/app/ride/[id].tsx`: `ride.trip_fare`, `ride.wait_charge`, `ride.tip` y las de la prueba de entrega (`delivery.*`).
+  - `apps/client/app/(tabs)/rides.tsx`: `service_types.*` (las opciones del filtro, que hoy no se ven por R8-03), `rides_history.no_rides_*`, `rides_history.error_title` y `ride.scheduled_rides_label`.
+  - Los errores de aplicar un código de referido están escritos en español en `packages/api/src/services/referral.service.ts:165`.
+- **Esperado:** todo en el idioma elegido. Una prueba como la del inicio (R2-12) que revise las claves de estas pantallas en es, en y pt.
+- **Volver a probar:** con la app en `en` y después en `pt`, `dump` en TriciCoin, en "Top up", en "Regalar" y en el detalle de un viaje completado.
+- **Evidencia:** en inglés, `#33 "SALDO DISPONIBLE"`, `#45 desc="Regalar"`, `#63 desc="Todos"` y `#80 "Pago de viaje #8de0d270"`, en dos aperturas de la app; en portugués, los mismos.
+
+### R8-02 · El historial de la Billetera es una franja de 33 dp
+
+- **Ronda 8, 2026-11-22.** Pestaña TriciCoin, emulador de 360×800 dp.
+- **Qué pasa:** la tarjeta del saldo, Recargar y Regalar, "ESTE MES" y los filtros ocupan toda la pantalla, y el historial queda en una franja de 67 px (33 dp) arriba de las pestañas. Se ve una sola fila, cortada arriba y abajo ("Pago de viaje #8de0d270 · Today"). Deslizar desde la tarjeta o las estadísticas no mueve nada; deslizar dentro de la franja mueve la lista de a una fila. Las otras filas no se ven.
+- **Causa:** la pantalla no se desplaza: todo el encabezado va en un `View` fijo (`apps/client/app/(tabs)/wallet.tsx:1309`) y la `FlatList` del historial (`:1598`) se lleva lo que sobra de alto. En `uiautomator`, la pantalla es un `ScrollView` con `scrollable=false` y la lista un `ScrollView` de `[28,1317][692,1384]`.
+- **Esperado:** el encabezado se desplaza junto con el historial (por ejemplo, dentro del `ListHeaderComponent` de la lista) y se pueden ver todos los movimientos.
+- **Volver a probar:** abrir TriciCoin en el emulador de 360×800 y deslizar hacia arriba; leer los límites de la lista con `uiautomator dump` (el `ScrollView` del historial tiene que ocupar casi toda la pantalla, o la pantalla entera tiene que desplazarse).
+- **Evidencia:** capturas antes y después de deslizar desde tres puntos distintos, iguales; y la lista de `[28,1317][692,1384]`.
+
+### R8-03 · Los filtros "Tipo de servicio" y "Método de pago" de Mis viajes se abren vacíos
+
+- **Ronda 8, 2026-11-22.** Mis viajes → Filtros.
+- **Qué pasa:** al tocar "Service type" (o "Tipo de servicio") la flecha se da vuelta, pero no aparece ninguna opción. Lo mismo con "Payment method". No se puede filtrar por servicio ni por método de pago. Los filtros de estado (Todos, Completados, Cancelados) sí funcionan.
+- **Causa:** el menú es un `View` con `absolute top-10` (`packages/ui/src/HistoryFilters.tsx:125`) dentro de un `ScrollView horizontal` (`:255`). En Android el `ScrollView` recorta lo que sale de su alto, y el menú queda invisible.
+- **Además, cuando se vea:** la lista de servicios (`apps/client/app/(tabs)/rides.tsx:473`) ofrece "Triciclo Premium", que está inactivo en `service_type_configs`, y no ofrece Confort (`auto_confort`, activo).
+- **Esperado:** el menú con las opciones a la vista, y la lista de servicios igual a la de los servicios activos.
+- **Volver a probar:** Mis viajes → Filtros → "Tipo de servicio", y una captura.
+- **Evidencia:** capturas con "Service type ⌃" y "Payment method ⌃" abiertos y sin opciones; `dump --all` sin ningún `menuitem`.
+
+### R8-04 · Con más de $500, "Pagar con tarjeta" no hace nada visible
+
+- **Ronda 8, 2026-11-22.** TriciCoin → Recargar → "Otro monto" = 600.
+- **Qué pasa:** la vista previa dice "Pagas $618.00 USD (incluye $18.00 de comisión)" y "Acreditas 579,000 TriciCoin…", sin decir que el máximo es $500, y "Pagar con tarjeta" está habilitado. Al tocarlo no pasa nada a la vista: la hoja sigue igual. Se tocó dos veces y no se creó ningún pago (`payment_intents` de María sin filas nuevas).
+- **Causa:** `submitRecharge` corta con el aviso "Monto inválido" cuando el monto pasa de `RECHARGE_LIMITS.customer.max` (`apps/client/app/(tabs)/wallet.tsx:925`), pero el aviso (`Toast`) se dibuja debajo del `Modal` de la hoja (`BottomSheet`, `:1644`) y no se ve. El botón solo se deshabilita por debajo del mínimo (`:1745`), y la vista previa solo avisa el mínimo.
+- **Esperado:** la vista previa avisa "Máximo $500 USD por recarga" y el botón queda deshabilitado, igual que con el mínimo.
+- **Volver a probar:** los pasos de arriba, sin pagar. Con 600 el código corta antes de crear el pago; con un monto válido el botón abre el pago de verdad.
+- **Evidencia:** captura 0,6 s después de tocar "Pagar con tarjeta", sin aviso; `SELECT … FROM payment_intents WHERE user_id = <María> AND created_at > now() - interval '30 minutes'` vacío.
+
+### R8-05 · La Ayuda contradice la regla de cancelación
+
+- **Ronda 8, 2026-11-22.** Perfil → Ayuda → Preguntas frecuentes.
+- **Qué pasa:**
+  - "¿Cómo cancelo un viaje?": "La primera cancelación del día es gratis; las siguientes pueden tener penalización."
+  - "El conductor no llegó, ¿qué hago?": "Si el conductor no aparece, puedes cancelar sin penalización y solicitar otro viaje."
+- **Causa:** los textos (`packages/i18n/src/locales/*/common.json`, `profile.faq_a3` y `profile.faq_a5`) son de antes de 00372–00374. `cancel_ride` no baja la calificación mientras se busca conductor ni en los 120 s después de que acepta. Pasado eso, la primera cancelación tardía de 24 horas no cuenta y las siguientes bajan la calificación. Los únicos motivos que nunca cuentan son `no_show`, `passenger_no_show`, `passenger_gone`, `breakdown`, `safety` y `emergency`: el pasajero que cancela porque el conductor no llega (`driver_delay`) sí recibe la marca. Es el mismo problema que R2-02 y R2-04, en la Ayuda.
+- **Esperado:** la regla actual, sin prometer "sin penalización" cuando la hay.
+- **Volver a probar:** abrir las dos preguntas y leerlas con `dump`.
+- **De paso:** la respuesta 4 dice que se recarga "con tarjeta o transferencias" (en la app solo hay tarjeta), y la 10 manda a "Perfil > Configuración" (la pantalla se llama "Ajustes").
+
+### R8-06 · "Método de pago predeterminado" cambia con cada toque
+
+- **Ronda 8, 2026-11-22.** Perfil → Ajustes (en portugués: "Método de pagamento padrão").
+- **Qué pasa:** cada toque pasa al método siguiente (TriciCoin → Mixto → Efectivo → TriciCoin) y lo guarda en la cuenta al instante, sin mostrar las opciones. Quien toca para ver qué hay deja cambiado el método de los viajes siguientes (desde R2-11 el viaje arranca con este método). Es el caso de R2-13, que ya se arregló para el idioma.
+- **Causa:** `togglePaymentMethod` (`apps/client/app/profile/settings.tsx:167`) recorre `PAYMENT_CYCLE`.
+- **Esperado:** una lista para elegir, como la del idioma.
+- **Volver a probar:** tocar la fila una vez y ver si aparece una lista. Si cambia, volver a tocar hasta dejar el valor de antes.
+- **Evidencia:** dos vueltas completas; con un solo toque, `customer_profiles.default_payment_method` pasó a `mixed`. Quedó otra vez en `tricicoin`. `customer_profiles.updated_at` no cambia con estas escrituras (sigue en 2026-06-07).
+
+### R8-07 · La tarjeta del saldo tiene un rectángulo con bordes duros
+
+- **Ronda 8, 2026-11-22.** Inicio y TriciCoin, tema claro.
+- **Qué pasa:**
+  - **Inicio:** arriba a la derecha de "SALDO DISPONIBLE" hay un rectángulo rosado liso que corta la tarjeta y termina a dos tercios del alto, con una esquina redondeada en el medio.
+  - **Billetera:** el brillo naranja termina en una línea vertical recta arriba de la tarjeta, y a la izquierda queda un rectángulo blanco.
+- **Causa:**
+  - **Inicio:** el "brillo radial" es un `View` de color plano de 140 px (`packages/ui/src/BalanceHeroCard.tsx:102`).
+  - **Billetera:** es un `LinearGradient` dentro de un cuadrado de 180 × 180 (`apps/client/app/(tabs)/wallet.tsx:1345`) que todavía no llegó a transparente en su borde izquierdo.
+- **Esperado:** un brillo que se desvanece sin bordes.
+- **Volver a probar:** captura del inicio y de TriciCoin en tema claro, y mirar la tarjeta del saldo.
+
 ## Notas de la ronda 3 (2026-11-20)
 
 No son bugs todavía. Quedan anotadas para decidir.
@@ -679,3 +764,37 @@ No son bugs todavía. Quedan anotadas para decidir.
   - Por Wi-Fi, una captura con `screencap` + `pull` tardó 0,2 s (en la ronda 5, 3 min y medio). `uiautomator dump` sigue fallando en "Buscando conductor" y en el viaje con chofer, y ahí se trabajó con capturas.
   - El botón "Tools" del dev client tapa "Centrar en mi ubicación"; tocarlo abre el menú del dev client.
   - A mitad de la ronda, Eduardo instaló TriciGo Conductor 1.8.0 desde Play en el mismo teléfono.
+
+## Notas de la ronda 8 (2026-11-22)
+
+No son bugs todavía. Quedan anotadas para decidir.
+
+- **Dónde:**
+  - **Dispositivo:** emulador `tricigo-test` (360×800 dp), dev client del 27/06 y María.
+  - **Código:** Metro en modo producción en el puerto 8083, con el código de master `48d487f9`.
+  - **Cómo:** fue exploratoria, y la ronda 7 volvía a probar #1257 al mismo tiempo. Hubo poco emulador, así que se recorrió primero el código y después se confirmó en pantalla.
+- **Candidatos sin reproducir** (vistos en el código, sin confirmar en el emulador):
+  - **Bandeja de notificaciones:** tocar una notificación con `ride_id` abre el detalle del viaje (`apps/client/app/notifications/index.tsx:176`). Tocar el mismo aviso en la barra del teléfono abre el inicio, donde está el viaje activo (`useNotifications.ts:194`). Con "¿Llegaste a tu destino?" (00697), desde la bandeja se llega a una pantalla sin los botones para responder.
+  - **Detalle del viaje:** "Método de pago" muestra TriciCoin en un viaje mixto (`apps/client/app/ride/[id].tsx:421`; solo distingue efectivo de TriciCoin). La duración real de un viaje terminado lleva la etiqueta "Tiempo estimado" (`ride.eta`); el lector de pantalla la anuncia como "Duración".
+  - **Lugares guardados:** una segunda "Casa" no reemplaza a la primera: el buscador sigue usando la primera (`resolveFixedPlaces`, `packages/utils/src/savedPlaces.ts`).
+  - **Chat:** las respuestas rápidas del pasajero son siempre las mismas, en cualquier estado del viaje (`packages/utils/src/chatQuickReplies.ts`). Es la nota de la ronda 6.
+  - **Recargar:** "25,50" se lee como 25 (`parseFloat`): con el teclado en español, la coma decimal se pierde.
+- **Textos y detalles:**
+  - **Billetera, "ESTE MES · VIAJES 4":** solo cuenta los viajes pagados con TriciCoin. María tenía 6 viajes completados en noviembre, 2 en efectivo.
+  - **Recargar:** "Acreditas 19,300 TriciCoin (≈ 19,300 CUP …)" repite el mismo número.
+  - **Regalo:** el campo del monto tiene como etiqueta el texto de ejemplo "0", igual que el de teléfono en la ronda 5.
+  - **Mismo código en dos pantallas:** Regalo ("Tu código para recibir regalos") y Referidos ("Tu código de referido") muestran el mismo código (`C277E3D9E3`), con nombres distintos.
+  - **Referidos:** un código que no existe muestra "Ha ocurrido un error · Código de referido inválido". Es un dato mal escrito, no un error de la app.
+  - **Nombre de Ajustes:** el menú del Perfil dice "Configuración" (pt "Configurações") y la pantalla se titula "Ajustes".
+  - **Saldo en dólares:** el inicio y la billetera muestran el mismo valor ($45.02 y, más tarde, $41.43). R2-09 lo vuelve a probar la ronda 7.
+- **No probado:**
+  - **Viaje completo con QA Moto:** el emulador lo usó la ronda 7 con viajes de María (el Samsung se había desconectado), y al liberarse el disco C tenía menos de 1 GB libre. Quedan sin mirar los avisos repetidos, las respuestas rápidas y el texto de la parada (notas de la ronda 6).
+  - **Bandeja de notificaciones:** la burbuja "Tools" del dev client tapa la campana del inicio y abre el menú del dev client.
+  - **Lugares guardados y Notificaciones:** no se recorrieron en inglés ni en portugués.
+  - **Ayuda en portugués.**
+- **Para próximas pruebas de Regalo:** QA Pasajero tiene el código `969481CCFE`, creado con `get_or_create_referral_code()` actuando como esa cuenta. Con él se llega hasta el monto. No se envió ningún regalo.
+- **Entorno:**
+  - **Emulador compartido:** dos sesiones lo usaron a la vez sin saberlo, porque una app abierta desde otro Metro no se distingue en `dump`. Antes de tocarlo, mirar `adb reverse --list`, los `uiautomator.Launcher` recientes en `logcat` y si María tiene un viaje activo. Una ronda que maneja un viaje usa capturas y no `uiautomator`, así que "nadie hizo `dump` hace 5 minutos" no prueba que el emulador esté libre.
+  - **Servidor de adb trabado:** quedó colgado (`adb devices` sin respuesta) con un Samsung `offline` por USB y otro por Wi-Fi. `adb kill-server` también se colgó; se cerró el proceso a la fuerza y se arrancó de nuevo, y eso desconecta el teléfono por Wi-Fi. Con dos dispositivos, todo comando necesita `-s emulator-5554` o `ANDROID_SERIAL`, también `adb_ui.py`.
+  - **Metro:** no arrancó el watcher ("Failed to start watch mode") y se levantó con `CI=1`. Se sacó al terminar.
+  - **Disco:** C llegó a 80 MB libres durante la ronda. `%TEMP%\metro-cache` (398 MB) no se puede borrar con un Metro abierto. Al cerrar el emulador y Metro quedaron 4,7 GB libres.
