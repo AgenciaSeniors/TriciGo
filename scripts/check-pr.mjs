@@ -85,7 +85,8 @@ try {
   // The reviewed commit must be a commit of the PR (an ancestor of the head that master does not
   // have). Merging master into the PR after the review moves the merge base past it, so the merge
   // base is not used here; the files changed after the review only count when the PR itself
-  // changes them, so what a merge of master brings in is left out.
+  // changes them, so a file only master changed is left out. The check goes by path: a file the
+  // PR changes counts whoever changed it after the review, also master through a clean merge.
   const verdict = latestVerdict(body);
   let reviewedIsAncestor = false;
   let sensitiveAfterReview = [];
