@@ -68,11 +68,15 @@ function areasOfRange(from, to) {
   return JSON.parse(r.stdout).areas;
 }
 
-// A path in a printed command. Forward slashes on Windows: Claude Code's shell there is Git Bash,
-// which eats the backslashes of an unquoted path; Python, git and PowerShell take either.
+// A path in a printed command, safe to paste in bash and in PowerShell. Forward slashes on
+// Windows: Claude Code's shell there is Git Bash, which eats the backslashes of an unquoted path;
+// Python, git and PowerShell take either. Anything beyond plain path characters goes in single
+// quotes, which both shells read literally; a path holding a single quote cannot be printed safely.
 const sh = (value) => {
   const path = process.platform === 'win32' ? value.replace(/\\/g, '/') : value;
-  return /[\s"]/.test(path) ? `"${path}"` : path;
+  if (/^[A-Za-z0-9_\/.:@%+=,-]+$/.test(path)) return path;
+  if (path.includes("'")) fail(`the path ${path} holds a single quote; use a folder and file name without one`);
+  return `'${path}'`;
 };
 const python = process.platform === 'win32' ? 'python' : 'python3';
 
@@ -184,7 +188,8 @@ try {
     if (fork === head) fail(`HEAD has no commits of its own on top of ${base}; there is nothing to review`);
     areas = areasOfRange(base, head);
     const paths = changedFiles(fork, head, { renames: false }).map((c) => c.path);
-    commands = validationCommands(paths, { tmpDir: tmpdir().replace(/\\/g, '/') });
+    const nativeFiles = areas.find((a) => a.id === 'native')?.files ?? [];
+    commands = validationCommands(paths, { tmpDir: tmpdir().replace(/\\/g, '/'), nativeFiles });
     const headFiles = new Set([...listTree(head, 'supabase/migrations'), ...listTree(head, 'supabase/tests')]);
     const firstLines = readBlobs(head, [...headFiles].filter((p) => MIGRATION.test(p)));
     const rehearsal = rehearsalCommands(

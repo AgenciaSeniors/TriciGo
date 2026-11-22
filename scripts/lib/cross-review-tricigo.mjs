@@ -29,7 +29,9 @@ export function decisionToEnglish(decision) {
 // The commands an author and a reviewer run for a set of changed paths: [{ command, why }],
 // lint and check-types first, each command once. Migrations come from rehearsalCommands.
 // tmpDir: where a command that writes a file writes it (never inside the repository).
-export function validationCommands(paths, { tmpDir = '/tmp' } = {}) {
+// nativeFiles: the files the review map puts in the native area (review-areas.mjs), which decide
+// the fingerprint commands, so this list never drifts from the map's native paths.
+export function validationCommands(paths, { tmpDir = '/tmp', nativeFiles = [] } = {}) {
   const list = [];
   const add = (command, why) => {
     if (!list.some((c) => c.command === command)) list.push({ command, why });
@@ -52,10 +54,10 @@ export function validationCommands(paths, { tmpDir = '/tmp' } = {}) {
   if (any(/^scripts\//)) add('node --test scripts/*.test.mjs scripts/ci/*.test.mjs', 'a repository script changed');
   if (any(/^packages\/i18n\//)) add('pnpm check:i18n', 'a locale changed: every locale has the same keys');
   if (any(/^supabase\/migrations\//)) add('pnpm check:migration-grants', 'a migration changed: new tables need explicit GRANTs');
-  const nativeOf = (app) => new RegExp(`^apps/${app}/(app\\.json|app\\.config\\.js|eas\\.json|package\\.json|plugins/)`);
-  const sharedNative = any(/^patches\//) || paths.includes('package.json');
+  // A native file outside both apps (root package.json, the lockfile, patches/) can change either.
+  const shared = nativeFiles.some((f) => !/^apps\/(client|driver)\//.test(f));
   for (const app of ['client', 'driver']) {
-    if (sharedNative || any(nativeOf(app))) {
+    if (shared || nativeFiles.some((f) => f.startsWith(`apps/${app}/`))) {
       add(
         `node scripts/ci/native-fingerprint.mjs . ${app} ${tmpDir}/fp-${app}.json`,
         `native config of the ${app === 'client' ? 'passenger' : 'driver'} app may have changed. This only measures the head; the required "Native change vs version" check also measures master with its own dependencies and compares them (scripts/ci/compare-fingerprints.mjs)`,
@@ -135,8 +137,11 @@ export function verdictLine(state, git) {
   if (rounds.length === 0) refuse('no round has finished.');
   const last = rounds[rounds.length - 1];
   const english = decisionToEnglish(last.result?.decision);
-  if (last.manual_intervention) refuse('the round was recorded by hand (record --from-raw); an approval never enters that way.');
-  if (last.dirty) refuse('the round ran on a tree with uncommitted changes; commit and review again.');
+  // Round 2 only re-checks the blockers of round 1, so the approval stands on every round.
+  for (const r of rounds) {
+    if (r.manual_intervention) refuse(`round ${r.round} was recorded by hand (record --from-raw); an approval never stands on such a round.`);
+    if (r.dirty) refuse(`round ${r.round} ran on a tree with uncommitted changes; commit and review again.`);
+  }
   if (!SHA.test(last.head_sha ?? '')) refuse(`the reviewed sha "${last.head_sha}" is not a full commit sha.`);
   if (state.scope !== 'range') refuse(`the review used --scope ${state.scope}; a TriciGo code review reviews commits (--scope range).`);
   const range = RANGE.exec(state.range ?? '');

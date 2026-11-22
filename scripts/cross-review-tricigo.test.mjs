@@ -44,14 +44,24 @@ describe('validation commands', () => {
       ['scripts/check-pr.mjs', 'node --test scripts/*.test.mjs scripts/ci/*.test.mjs'],
       ['packages/i18n/src/locales/es/common.json', 'pnpm check:i18n'],
       ['supabase/migrations/00700_x.sql', 'pnpm check:migration-grants'],
-      ['apps/client/app.json', 'node scripts/ci/native-fingerprint.mjs . client /tmp/x/fp-client.json'],
-      ['apps/driver/plugins/with-x.js', 'node scripts/ci/native-fingerprint.mjs . driver /tmp/x/fp-driver.json'],
-      ['patches/x.patch', 'node scripts/ci/native-fingerprint.mjs . client /tmp/x/fp-client.json'],
-      ['patches/x.patch', 'node scripts/ci/native-fingerprint.mjs . driver /tmp/x/fp-driver.json'],
     ];
     for (const [path, command] of rows) {
       assert.ok(commandsOf(validationCommands([path], { tmpDir: '/tmp/x' })).includes(command), `${path} -> ${command}`);
     }
+  });
+
+  test('the native fingerprint follows the files the map puts in native', () => {
+    const fp = (app) => `node scripts/ci/native-fingerprint.mjs . ${app} /tmp/x/fp-${app}.json`;
+    const apps = (nativeFiles) =>
+      ['client', 'driver'].filter((app) => commandsOf(validationCommands(nativeFiles, { tmpDir: '/tmp/x', nativeFiles })).includes(fp(app)));
+    assert.deepEqual(apps(['apps/client/app.json']), ['client']);
+    assert.deepEqual(apps(['apps/client/modules/demo/ios/Demo.swift']), ['client']);
+    assert.deepEqual(apps(['apps/client/react-native.config.js']), ['client']);
+    assert.deepEqual(apps(['apps/driver/plugins/with-x.js']), ['driver']);
+    assert.deepEqual(apps(['apps/driver/build-config/gradle.properties']), ['driver']);
+    for (const shared of ['patches/x.patch', 'pnpm-lock.yaml', 'package.json']) assert.deepEqual(apps([shared]), ['client', 'driver'], shared);
+    // Without the map's word, a path alone does not ask for it.
+    assert.deepEqual(commandsOf(validationCommands(['apps/client/app.json'], { tmpDir: '/tmp/x' })).filter((c) => c.includes('fingerprint')), []);
   });
 
   test('a command appears once even when several paths ask for it', () => {
@@ -185,6 +195,8 @@ describe('verdict line', () => {
       'an unconfirmed fix': [state({ rounds: [r1Blocked, round(2, 'FIX_NAO_CONFIRMADO', C)] }), /FIX_NAO_CONFIRMADO/],
       'a manual record': [state({ rounds: [round(1, 'APROVADO', B, { manual_intervention: { nota: 'x' } })] }), /by hand/],
       'a dirty tree': [state({ rounds: [round(1, 'APROVADO', B, { dirty: true })] }), /uncommitted/],
+      'a dirty round 1 under a confirmed fix': [state({ rounds: [round(1, 'BLOQUEADO', B, { dirty: true }), round(2, 'FIX_CONFIRMADO', C)] }), /round 1.*uncommitted/],
+      'a round 1 recorded by hand under a confirmed fix': [state({ rounds: [round(1, 'BLOQUEADO', B, { manual_intervention: { nota: 'x' } }), round(2, 'FIX_CONFIRMADO', C)] }), /round 1.*by hand/],
       'a short sha': [state({ rounds: [round(1, 'APROVADO', 'abc1234')] }), /full commit sha/],
       'scope working on a clean tree': [state({ scope: 'working', range: 'working' }), /--scope working/],
       'scope working with a valid range recorded': [state({ scope: 'working' }), /--scope working/],
@@ -332,6 +344,7 @@ describe('CLI', () => {
   write('docs/review/general.md', '# General\n- [ ] Tests prove the change.\n');
   write('docs/review/money.md', '# Money\n- [ ] The ledger balances.\n');
   write('docs/review/access.md', '# Access\n- [ ] RLS.\n');
+  write('docs/review/native.md', '# Native\n- [ ] Version bumped.\n');
   write('packages/api/src/services/wallet.service.ts', 'export const walletService = {};\n');
   const fork = commit('base');
   g('update-ref', 'refs/remotes/origin/master', fork);
@@ -353,6 +366,25 @@ describe('CLI', () => {
     const printed = r.stdout.split('\n').filter((l) => l.includes('cross_review.py'));
     assert.equal(printed.length, 2, r.stdout);
     for (const l of printed) assert.ok(!l.includes('\\'), `a backslash in: ${l}`);
+  });
+
+  test('a path with shell characters is quoted in the printed commands', () => {
+    const out = join(outside, 'ctx(1).md');
+    const r = cli(['context', '--work-id', 'w1', '--note', note, '--out', out, '--caller', 'claude']);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const shown = process.platform === 'win32' ? out.replace(/\\/g, '/') : out;
+    assert.ok(r.stdout.includes(`--context-file '${shown}'`), r.stdout);
+  });
+
+  test('a lockfile change asks for both fingerprints, from the real map', () => {
+    write('pnpm-lock.yaml', 'lockfileVersion: 9.0\n');
+    commit('lockfile');
+    const out = join(outside, 'ctx-lock.md');
+    const r = cli(['context', '--work-id', 'w1', '--note', note, '--out', out, '--caller', 'claude']);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const text = readFileSync(out, 'utf8');
+    assert.match(text, /native-fingerprint\.mjs \. client /);
+    assert.match(text, /native-fingerprint\.mjs \. driver /);
   });
 
   test('a dirty tree is refused for a code review', () => {
