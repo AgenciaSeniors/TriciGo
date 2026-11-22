@@ -25,10 +25,10 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 | R2-03 | Pasajero | Buscando conductor | El primer paso del indicador sale cortado: "Buscando cond…" | verificado (ronda 3) |
 | R2-04 | Pasajero | Hoja de cancelar | "Sin penalización (primera cancelación del día)" también sale cuando el motivo es otro | verificado (ronda 3) |
 | R2-05 | Pasajero | Viaje cancelado por otro | La notificación del teléfono dice siempre "Tu conductor canceló el viaje" | verificado (ronda 3) |
-| R2-06 | Pasajero | Viaje con chofer | Muestra "Viaje compartido · Dejar de compartir" aunque la persona no compartió nada | en arreglo (rama `fix/qa-round6`) |
+| R2-06 | Pasajero | Viaje con chofer | Muestra "Viaje compartido · Dejar de compartir" aunque la persona no compartió nada | verificado (ronda 7) |
 | R2-07 | Pasajero y conductor | Chat del viaje | En Android, el teclado tapa los mensajes, el campo de texto y el botón Enviar | verificado (ronda 3) |
-| R2-08 | Pasajero | Viaje en curso | Con Wi-Fi pero sin internet no aparece ningún aviso de "sin conexión" | en arreglo (rama `fix/qa-round6`) |
-| R2-09 | Pasajero | Inicio y billetera | El mismo saldo vale $60.18 en el inicio y ≈ $60.51 en la billetera | en arreglo (rama `fix/qa-round6`) |
+| R2-08 | Pasajero | Viaje en curso | Con Wi-Fi pero sin internet no aparece ningún aviso de "sin conexión" | verificado (ronda 7) |
+| R2-09 | Pasajero | Inicio y billetera | El mismo saldo vale $60.18 en el inicio y ≈ $60.51 en la billetera | verificado (ronda 7) |
 | R2-10 | Pasajero | Recargar | El monto muestra "20" pero "Pagar con tarjeta" sigue deshabilitado | verificado (ronda 3) |
 | R2-11 | Pasajero | Ajustes → elegir servicio | El método de pago predeterminado no se usa: los viajes salen en efectivo | verificado (ronda 3) |
 | R2-12 | Pasajero | Inicio | Con la app en inglés, el inicio sigue casi todo en español | verificado (ronda 3) |
@@ -40,7 +40,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 | R3-04 | Pasajero | Buscar destino | Las direcciones de Google llegan en inglés ("Vedado, Havana, Cuba") | verificado (ronda 4) |
 | R3-05 | Pasajero | Buscar destino | Elegir una zona de Google ("Vedado") ya no pide confirmar el punto en el mapa | verificado (ronda 4) |
 | R3-06 | Pasajero y conductor | Notificaciones | Abrir la app o volver al inicio borra todas sus notificaciones del teléfono | verificado (ronda 4) |
-| R3-07 | Pasajero | Notificaciones | Si el permiso se da durante la sesión, las notificaciones del viaje caen en el canal "Miscellaneous" | verificado en parte (ronda 4) |
+| R3-07 | Pasajero | Notificaciones | Si el permiso se da durante la sesión, las notificaciones del viaje caen en el canal "Miscellaneous" | verificado (ronda 7) |
 | R3-08 | Pasajero | Accesibilidad | "Back" en inglés, y "Copiado" en un botón que todavía no copió | verificado (ronda 4) |
 | R3-09 | Pasajero | Buscar destino | "23 y 12" sugiere "12 e/ Calle 12" | verificado (ronda 4) |
 | R4-01 | Pasajero | Buscar destino | Lugares con "Havana" como municipio ("Reparto Bahia · Havana, La Habana"): el sync semanal pisa el municipio que corrigió 00580 | verificado (ronda 6) |
@@ -61,14 +61,15 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 | R5-09 | Pasajero | Notificaciones | Tres notificaciones al aceptar y dos al cancelar; las de la app caen en "Miscellaneous" | verificado (ronda 6) |
 | R5-10 | Pasajero | Notificaciones | "Conductor cerca" sale sin el nombre del conductor | verificado (ronda 6) |
 | R5-11 | Pasajero | Mensajería | Se puede pedir un envío con el formulario vacío: se crea sin destinatario, sin teléfono y sin vehículo | verificado (ronda 6) |
-| R6-01 | Pasajero | Buscar recogida o destino | Sin ubicación en Cuba, "reparto bahia" muestra primero un lugar de Google ubicado en Camagüey y esconde el nuestro, de Habana del Este | en arreglo (rama `fix/qa-round6`) |
-| R6-02 | Pasajero | Buscar destino | Direcciones con la ciudad repetida: "Reparto Reynold García, Matanzas, Matanzas, Matanzas" | en arreglo (rama `fix/qa-round6`) |
-| R6-03 | Pasajero | Elegir servicio | Lector de pantalla: el servicio y el método de pago elegidos no se anuncian como elegidos | en arreglo (rama `fix/qa-round6`) |
-| R6-04 | Pasajero | Viaje en curso | Al empezar el viaje, "4.7 km restantes · ~1 min": sigue el tiempo que faltaba hasta la recogida | en arreglo (rama `fix/qa-round6`) |
-| R6-05 | Pasajero | Viaje en curso | "Llegas ~1:24 AM": con la hora del teléfono y "AM" en inglés | en arreglo (rama `fix/qa-round6`) |
-| R6-06 | Pasajero | Chat del viaje | Con el viaje terminado, el chat deja escribir y el mensaje desaparece sin aviso | en arreglo (rama `fix/qa-round6`) |
-| R6-07 | Pasajero | Viaje en curso | Después de confirmar una parada, la hoja "Agregar parada" se vuelve a abrir | en arreglo (rama `fix/qa-round6`) |
-| R6-08 | Pasajero | Viaje completado y Mis viajes | El viaje terminado no muestra la parada | en arreglo (rama `fix/qa-round6`) |
+| R6-01 | Pasajero | Buscar recogida o destino | Sin ubicación en Cuba, "reparto bahia" muestra primero un lugar de Google ubicado en Camagüey y esconde el nuestro, de Habana del Este | abierto (volvió a pasar en la ronda 7) |
+| R6-02 | Pasajero | Buscar destino | Direcciones con la ciudad repetida: "Reparto Reynold García, Matanzas, Matanzas, Matanzas" | verificado (ronda 7) |
+| R6-03 | Pasajero | Elegir servicio | Lector de pantalla: el servicio y el método de pago elegidos no se anuncian como elegidos | verificado (ronda 7) |
+| R6-04 | Pasajero | Viaje en curso | Al empezar el viaje, "4.7 km restantes · ~1 min": sigue el tiempo que faltaba hasta la recogida | verificado (ronda 7) |
+| R6-05 | Pasajero | Viaje en curso | "Llegas ~1:24 AM": con la hora del teléfono y "AM" en inglés | verificado (ronda 7) |
+| R6-06 | Pasajero | Chat del viaje | Con el viaje terminado, el chat deja escribir y el mensaje desaparece sin aviso | verificado (ronda 7) |
+| R6-07 | Pasajero | Viaje en curso | Después de confirmar una parada, la hoja "Agregar parada" se vuelve a abrir | verificado (ronda 7) |
+| R6-08 | Pasajero | Viaje completado y Mis viajes | El viaje terminado no muestra la parada | verificado (ronda 7) |
+| R7-01 | Pasajero | Buscar destino y parada | En un teléfono lento, el teclado se abre y se vuelve a cerrar solo al abrir el buscador | abierto |
 | R8-01 | Pasajero | Billetera, Recargar, Regalo y detalle del viaje | Con la app en inglés o portugués siguen en español "SALDO DISPONIBLE", "Regalar", los filtros, "Pago de viaje", casi toda la hoja de recarga, toda la pantalla de Regalo y "Tarifa del viaje" | abierto |
 | R8-02 | Pasajero | Billetera | El historial es una franja de 33 dp en un teléfono de 360×800: se ve una sola fila, cortada, y no hay forma de ver las demás | abierto |
 | R8-03 | Pasajero | Mis viajes → Filtros | "Tipo de servicio" y "Método de pago" se abren vacíos: el menú queda recortado | abierto |
@@ -199,7 +200,8 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Esperado:** el indicador solo cuando la persona compartió el viaje o tiene contactos de confianza que reciben el enlace.
 - **Volver a probar:** con un viaje aceptado de María, deslizar hasta "Compartir viaje" y ver si aparece "Viaje compartido".
 - **Sigue pasando (ronda 3, 2026-11-20):** viaje aceptado de QA Auto, "Viaje compartido · Dejar de compartir".
-- **En arreglo (rama `fix/qa-round6`):** el indicador sale solo si la persona compartió el enlace de ese viaje (se guarda por viaje) o tiene contactos de confianza con envío automático (`isTripShared`).
+- **Arreglado en #1257:** el indicador sale solo si la persona compartió el enlace de ese viaje o tiene contactos de confianza con envío automático (`isTripShared`). La marca se guarda por viaje (`useRideSharedMark`), y todo botón que manda el enlace la pone: "Compartir viaje", el enlace con código de un envío, el panel de seguridad, Perfil → Seguridad y el detalle del viaje (`shareRideLink`). En Android, abrir el menú de compartir y cancelarlo también cuenta, porque React Native no avisa la cancelación. Queda un caso aparte: volver a compartir desde el panel de seguridad después de "Dejar de compartir" no muestra el indicador (reserva de la revisión, se arregla en #1261).
+- **Verificado (ronda 7, emulador con master `48d487f9`):** viaje `dce7f65d` de María (sin contactos de confianza) aceptado por QA Moto, con el enlace ya creado por el servidor (`share_token` no nulo): solo se ve "Compartir viaje". Después de tocarlo y cerrar el selector de Android con Atrás, aparece "Viaje compartido · Dejar de compartir", como quedó decidido en #1257 (en Android, abrir el selector cuenta como compartir).
 
 ### R2-07 · En Android, el teclado tapa el chat
 
@@ -218,7 +220,8 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Causa:** `OfflineBanner` usa `useConnectivity`, que solo mira `NetInfo.isConnected` (si hay red), no si hay internet. En Cuba lo común es justamente tener red sin internet.
 - **Esperado:** un aviso cuando las llamadas al servidor fallan aunque haya red (por ejemplo, con `isInternetReachable` o contando pedidos fallidos).
 - **Volver a probar:** con un viaje en curso, cortar el HTTPS como arriba, esperar 30 s y sacar una captura. Después borrar la regla (`-D` en lugar de `-I`).
-- **En arreglo (rama `fix/qa-round6`):** NetInfo prueba nuestro servidor (`GET /auth/v1/health` con la clave pública; HEAD da 405) en vez de Google, y el estado en línea usa `isInternetReachable` (`isOnlineFromNetInfo`).
+- **Arreglado en #1257:** NetInfo prueba nuestro servidor (`GET /auth/v1/health` con la clave pública; HEAD da 405) en vez de Google, y el estado en línea usa `isInternetReachable` (`isOnlineFromNetInfo`).
+- **Verificado (ronda 7, emulador con master `48d487f9`):** viaje `dce7f65d` en curso, HTTPS cortado con `iptables` y `ip6tables` y la red Wi-Fi arriba. La franja amarilla "Sin conexión" ya estaba en la primera captura, a más tardar 75 s después del corte, y siguió en la de los 90 s. Sin internet, QA Moto llegó al destino y pidió terminar el viaje: al devolver internet, la franja se fue en menos de 15 s y la pantalla mostró al chofer en el destino y la tarjeta "¿Llegaste a tu destino?". NetInfo vuelve a mirar el servidor cada 60 s mientras hay conexión (`reachabilityLongTimeout`), así que el aviso puede tardar hasta un minuto y pico.
 
 ### R2-09 · Dos valores en dólares para el mismo saldo
 
@@ -226,7 +229,8 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Qué pasa:** el inicio muestra "↗ $60.18 USD" y la billetera "≈ $60.51". El inicio divide el saldo por la tasa del día (930); la billetera muestra el ancla en dólares (`anchor_usd_cents` = 6051). Las dos coinciden recién cuando la revaluación diaria ajusta el saldo a la tasa nueva.
 - **Esperado:** el mismo número en las dos pantallas.
 - **Volver a probar:** el día que cambie la tasa (`exchange_rates`), comparar el inicio con la pestaña TriciCoin antes de la revaluación diaria.
-- **En arreglo (rama `fix/qa-round6`):** el inicio usa el ancla en dólares cuando la billetera la tiene, como la pantalla de la billetera (`balanceUsdValue`).
+- **Arreglado en #1257:** el inicio usa el ancla en dólares cuando la billetera la tiene, como la pantalla de la billetera (`balanceUsdValue`).
+- **Verificado (ronda 7, emulador con master `48d487f9`):** la tasa pasó a 965 durante la ronda. María tenía 39,759 TC y un ancla de 4,143.43 centavos: dividiendo por la tasa daría $41.20, y el inicio ("↗ $41.43 USD") y la billetera ("≈ $41.43") muestran lo mismo. Antes, con la tasa en 960 y el saldo ya revaluado, las dos decían $45.02.
 
 ### R2-10 · Recargar: "20" en el monto, pero el botón deshabilitado
 
@@ -303,6 +307,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Vuelve a pasar (ronda 4, 2026-11-20), solo en el buscador de parada.** El de destino abre el teclado unos 4 s después (el emulador estaba cargado). El de "AGREGAR PARADA", en elegir servicio, queda con el foco pero sin teclado: `mInputShown=false` 30 s después, en dos intentos. logcat muestra `ImeTracker … onRequestShow at ORIGIN_CLIENT_SHOW_SOFT_INPUT` y enseguida `onFailed at PHASE_CLIENT_VIEW_SERVED`: el `focus()` de los 150 ms llega antes de que Android conecte el campo con el teclado. En el de destino, y en "Agregar parada" durante un viaje en curso, el mismo pedido termina en `onShown`. Para verlo: `adb logcat -d | grep ImeTracker` después de abrir cada buscador.
 - **Arreglo (#1234):** `scheduleAutoFocus` (`apps/client/src/lib/autoFocusInput.ts`) vuelve a intentar a los 600 ms y a los 1,4 s, con `blur()` y `focus()`, mientras el campo tenga el foco y el teclado no haya abierto. Un segundo `focus()` solo no sirve: React Native no enfoca de nuevo el campo que cree enfocado. Si la persona tocó otra cosa, no le saca el foco.
 - **Verificado (ronda 5, 2026-11-21):** en el teléfono, "AGREGAR PARADA · 0/3" abre "Buscar parada intermedia" con el teclado abierto sin tocar el campo (`mInputShown=true` al segundo intento de leerlo).
+- **Ronda 7:** en el emulador, los reintentos de este arreglo a veces cierran el teclado que estaba por abrirse. Es R7-01.
 
 ### R3-04 · Las direcciones de Google llegan en inglés
 
@@ -343,6 +348,17 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Volver a probar:** con una instalación nueva, dar el permiso desde la app, provocar una notificación del viaje y buscar `Channel 'rides'` en logcat.
 - **Arreglo (#1224):** el canal `rides` se crea en cada arranque, antes del chequeo de permiso y de `Device.isDevice`, y también al registrar el token después de dar el permiso. El nombre que muestra Android en Ajustes pasó de "Ride updates" a "Viajes".
 - **Verificado en parte (ronda 4, 2026-11-20):** el canal `rides` existe ("Viajes", importancia 4, con vibración) y la notificación de prueba cayó en él. No se probó en una instalación nueva: borrar los datos de la app cierra la sesión de María, y solo Eduardo puede volver a entrar con ella.
+- **Verificado (ronda 7, emulador con master `48d487f9`):** instalación nueva sin tocar la sesión de María, en un segundo usuario de Android. Antes de abrir la app, ese usuario no tenía ningún canal; al primer arranque, sin sesión y sin permiso de notificaciones, ya tenía `rides` ("Viajes", importancia 4). Como el canal existe desde el primer arranque, una notificación local no puede caer en el genérico aunque el permiso se dé durante la sesión. Cómo se armó:
+  ```
+  adb shell pm create-user qa-r7                 # da el id, por ejemplo 10
+  adb shell am start-user 10
+  adb shell pm install-existing --user 10 app.tricigo.client
+  adb shell am switch-user 10                    # sin esto, el JS no carga
+  adb shell am start --user 10 -a android.intent.action.VIEW -d "exp+tricigo-client://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081" app.tricigo.client
+  adb shell dumpsys notification | grep -A3 "AppSettings: app.tricigo.client (1010192)"
+  adb shell am switch-user 0
+  adb shell pm remove-user 10
+  ```
 
 ### R3-08 · "Back" en inglés y "Copiado" antes de copiar
 
@@ -556,7 +572,10 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Causa probable:** `scoreSearchResult` (`packages/utils/src/addressSearch.ts`) le resta 0,35 a una zona (`isZoneLevelResult`: "Reparto …"), y la fila de Google viene como `apartment_building`, sin esa resta. Sin origen en Cuba no hay distancia que hunda una fila mal ubicada, y con el tope de resultados la nuestra queda afuera. No es `dedupeSearchResults`: para dar por repetidos dos nombres parecidos exige que estén a menos de 5 km.
 - **Esperado:** nuestro "Reparto Bahia" en la lista.
 - **Volver a probar:** sin ubicación, o con el GPS fuera de Cuba, buscar "reparto bahia" en el buscador de recogida.
-- **En arreglo (rama `fix/qa-round6`):** en la búsqueda nacional, la mejor fila de nuestra base siempre entra en la lista: toma el último lugar si el tope la dejaba afuera (`capSearchResults`). En la app, su versión web y la web.
+- **Arreglado en #1257:** en la búsqueda nacional, la mejor fila de nuestra base que sobrevivió al dedupe siempre entra en la lista: toma el último lugar si el tope la dejaba afuera (`capSearchResults`). En la app, su versión web y la web.
+- **Vuelve a pasar (ronda 7, emulador con master `48d487f9`, GPS en Foz do Iguaçu):** "reparto bahia" en el buscador de destino muestra, en este orden, "Reparto Bahia Habana del este · G6C9+PG4, Camagüey", "Chef Bahía", "Villa BahÍA Real", "BAHIA Rooftop", "Hostal Morro_Bahia" y "El Bahía". No está ni nuestro "Reparto Bahia" ni otro lugar de Habana del Este, aunque `search_pois_smart('reparto bahia', NULL, NULL, 30000, 6)` lo sigue devolviendo primero.
+- **Causa (ronda 7):** Google devuelve dos filas para esa consulta (`google_places_cache`, clave nacional): "Reparto Bahía · Reparto Antonio Güiteras, La Habana" (`sublocality`, en 23.1441, −82.3099) y la de Camagüey. Nuestra fila está a unos 180 m de la primera y tiene el mismo nombre, así que `dedupeSearchResults` (`packages/utils/src/geo.ts`) la descarta. La fila de Google que la reemplaza es una zona: `isZoneLevelResult` le resta puntos, `rankSearchResults` la deja séptima y el tope de 6 la corta. `capSearchResults` (`packages/utils/src/addressSearch.ts`) solo rescata filas de `dedupedPois`, donde nuestra fila ya no está: toma "Chef Bahía", que ya estaba visible, y no cambia nada. El resultado es el de la pantalla: ni nuestra fila ni la de Google que la absorbió. Se reprodujo fuera de la app pasando esas dos filas de Google y las 6 de `search_pois_smart` por `dedupeSearchResults`, `rankSearchResults`, `searchResultCap` y `capSearchResults` (el script quedó en las notas de la sesión, no en el repo): la lista sale idéntica a la de la pantalla.
+- **Para arreglar:** el rescate tiene que contar también la fila de Google que absorbió a nuestra mejor fila, o mirar `poiResults` antes de la deduplicación.
 
 ### R6-02 · Direcciones con la ciudad repetida
 
@@ -565,7 +584,8 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Causa:** `searchPoisSupabase` (`packages/utils/src/geo.ts`) arma `[address, municipality, province].join(', ')` sin mirar si la dirección ya termina en el municipio. Medido en prod: 345 lugares activos tienen la dirección terminada en su municipio y 141 en su provincia, y 48 direcciones empiezan con un espacio (" Calle 129 …").
 - **Esperado:** cada parte una sola vez.
 - **Volver a probar:** buscar "chef bahia".
-- **En arreglo (rama `fix/qa-round6`):** `joinAddressParts` recorta los espacios y no repite una parte igual a la anterior.
+- **Arreglado en #1257:** `joinAddressParts` recorta los espacios y compara segmento por segmento, así que tampoco deja una repetición que ya venía dentro de la dirección ("Calle X, Matanzas, Matanzas").
+- **Verificado (ronda 7, emulador con master `48d487f9`):** "Chef Bahía · Calle 129 #14402 /144 y 146, Reparto Reynold García, Matanzas", sin la ciudad repetida y sin el espacio inicial.
 
 ### R6-03 · Lector de pantalla: el servicio y el pago elegidos no se anuncian
 
@@ -574,7 +594,8 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Causa:** la fila de servicio (`apps/client/app/(tabs)/index.tsx:4116`) tiene `accessibilityState={{ disabled: motoLocked }}`, sin `selected`, y el botón de pago (`:4393`) no tiene `accessibilityState`. `ServiceTypeCard` (`packages/ui`) sí lo tiene, pero esta pantalla arma sus propias filas.
 - **Esperado:** `selected: true` en el servicio y el pago elegidos.
 - **Volver a probar:** `uiautomator dump` y buscar `selected="true"` en esas filas.
-- **En arreglo (rama `fix/qa-round6`):** la fila de servicio y los botones de pago llevan `accessibilityState.selected`.
+- **Arreglado en #1257:** la fila de servicio y los botones de pago llevan `accessibilityState.selected`.
+- **Verificado (ronda 7, emulador con master `48d487f9`):** en el XML de `uiautomator dump`, Triciclo tiene `selected="true"` y los demás `false`; al tocar Moto, pasa a Moto. Con TriciCoin elegido, ese botón tiene `selected="true"`; al tocar Efectivo, pasa a Efectivo, y vuelve al tocar TriciCoin.
 
 ### R6-04 · Al empezar el viaje, sigue el tiempo que faltaba hasta la recogida
 
@@ -583,7 +604,8 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Causa:** `useETA` (`apps/client/src/hooks/useETA.ts`) no recalcula si el chofer se movió menos de `MIN_MOVE_M` desde el último cálculo, aunque haya cambiado el destino: al pasar a `in_progress` deja de ser la recogida y pasa a ser el destino. Se corrige cuando el chofer avanza.
 - **Esperado:** al cambiar de estado, el tiempo se calcula hasta el destino nuevo.
 - **Volver a probar:** un viaje que arranca sin que el chofer se mueva (por SQL, como en esta ronda).
-- **En arreglo (rama `fix/qa-round6`):** con un destino nuevo, `useETA` recalcula aunque el chofer no se haya movido (`etaNeedsRecalc`).
+- **Arreglado en #1257:** con un destino nuevo, `useETA` recalcula aunque el chofer no se haya movido (`etaNeedsRecalc`), y solo escribe la respuesta del último pedido.
+- **Verificado (ronda 7, emulador con master `48d487f9`):** QA Moto llegó al punto de recogida y pasó a "En viaje" sin moverse (viaje `dce7f65d`, El Capitolio → Hotel Nacional). La pantalla dijo "4.7 km restantes · ~12 min", el tiempo hasta el destino.
 
 ### R6-05 · "Llegas ~1:24 AM": hora del teléfono y en inglés
 
@@ -592,7 +614,8 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Causa:** `formatArrivalTime` (`packages/utils/src/date.ts:222`) usa `getHours()` en la zona del teléfono y escribe "AM" o "PM" a mano.
 - **Esperado:** hora de Cuba y el mismo formato que el resto de la app.
 - **Volver a probar:** un viaje en curso con el teléfono en otra zona horaria.
-- **En arreglo (rama `fix/qa-round6`):** `formatArrivalTime` usa la hora de Cuba y el formato en español ("12:24 a. m."). Vale también para la web.
+- **Arreglado en #1257:** `formatArrivalTime` usa la hora de Cuba y el formato en español con el ciclo de 12 horas fijo (`hourCycle: 'h12'`): con `hour12: true`, el Node 20 de CI daba "0:24 a. m.". Vale también para la web.
+- **Verificado (ronda 7, emulador con master `48d487f9`):** con el emulador en hora de São Paulo (`service call alarm 3 s16 America/Sao_Paulo`, el reloj en 3:53), el mismo viaje en curso dijo "Llegas ~3:04 p. m.": la hora de Cuba (2:53 p. m.) más los 12 minutos. En "En camino", "llega ~3:53 p. m." también salió en hora de Cuba.
 
 ### R6-06 · Con el viaje terminado, el chat deja escribir y el mensaje desaparece sin aviso
 
@@ -601,7 +624,8 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Causa a confirmar:** `useChat.ts:164` saca la burbuja y muestra un toast cuando el error es definitivo, pero el toast no apareció. La pantalla tampoco deshabilita el campo cuando el viaje termina.
 - **Esperado:** con el viaje terminado, el campo deshabilitado y un texto que diga que el chat se cerró.
 - **Volver a probar:** terminar un viaje con el chat abierto y escribir.
-- **En arreglo (rama `fix/qa-round6`):** con el viaje fuera de los estados en que el servidor acepta mensajes (`isRideChatOpen`, 00653), el chat muestra "El chat se cerró al terminar el viaje." en lugar del campo. Sigue sin saberse por qué no se vio el toast de `useChat.ts:164`.
+- **Arreglado en #1257:** con el viaje fuera de los estados en que el servidor acepta mensajes (`isRideChatOpen`, 00653), el chat muestra "El chat se cerró al terminar el viaje." en lugar del campo. Si el chat se abrió desde una notificación y el viaje no está en la app, pregunta el estado cada 20 s mientras siga abierto (`useRideChatStatus`). Sigue sin saberse por qué no se vio el toast de `useChat.ts:164`.
+- **Verificado (ronda 7, emulador con master `48d487f9`):** con el chat del viaje `dce7f65d` abierto, QA Moto terminó el viaje (`complete_ride_and_pay`). En menos de 8 s, el campo y las respuestas rápidas se reemplazaron por "El chat se cerró al terminar el viaje.". Queda arriba "Empieza la conversación · Toca una respuesta rápida o escribe abajo", que ya no aplica (ver las notas de la ronda 7).
 
 ### R6-07 · Después de confirmar una parada, la hoja "Agregar parada" se vuelve a abrir
 
@@ -609,7 +633,8 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Qué pasa:** la parada se agrega (en el servidor, la tarifa pasa de 3,140 a 3,542 TRC), pero la hoja "Agregar parada" queda abierta, vacía y con el teclado. Hay que cerrarla con Atrás.
 - **Esperado:** la hoja se cierra y se ve el viaje con la parada.
 - **Volver a probar:** los pasos de arriba.
-- **En arreglo (rama `fix/qa-round6`):** `confirmAddStop` cierra la hoja al agregar la parada.
+- **Arreglado en #1257:** `confirmAddStop` cierra la hoja al agregar la parada.
+- **Verificado (ronda 7, emulador con master `48d487f9`):** viaje `dce7f65d` en curso → "Agregar parada" → Coppelia → "¿Agregar esta parada? · +1.0 km · +401 CUP" → "Confirmar parada". La hoja se cerró sola, el teclado quedó cerrado y el viaje mostró "PRÓXIMA PARADA · Coppelia" con la tarifa en 1,923 TRC.
 
 ### R6-08 · El viaje terminado no muestra la parada
 
@@ -617,7 +642,16 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Qué pasa:** "Viaje completado" y el detalle en Mis viajes muestran solo Recogida → Destino; Coppelia no aparece. El desglose dice "Tarifa del viaje 3,542 CUP", sin separar los +402 de la parada.
 - **Esperado:** la parada en el recorrido.
 - **Volver a probar:** terminar un viaje con una parada.
-- **En arreglo (rama `fix/qa-round6`):** "Viaje completado" y el detalle muestran las paradas (`useRideStops`). El desglose todavía no separa el recargo de la parada.
+- **Arreglado en #1257:** "Viaje completado" y el detalle muestran las paradas de ese viaje (`useRideStops`). El desglose todavía no separa el recargo de la parada.
+- **Verificado (ronda 7, emulador con master `48d487f9`):** el viaje `dce7f65d`, terminado, muestra Recogida → "Parada 1 · Coppelia, Calle 23 e/ Calle K y Calle L…" → Destino en "Viaje completado" y en el detalle de Mis viajes, y la etiqueta para el lector de pantalla incluye la parada. La tarjeta de la lista de Mis viajes sigue mostrando solo recogida y destino, y el desglose dice "Tarifa del viaje 1,923 CUP" sin separar los +401.
+
+### R7-01 · En un teléfono lento, el teclado del buscador se abre y se vuelve a cerrar solo
+
+- **Ronda 7, 2026-11-22.** Emulador `tricigo-test` con master `48d487f9`, cuenta de María. "¿A dónde vas?" en el inicio y "Agregar parada" durante un viaje en curso.
+- **Qué pasa:** el campo queda con el foco pero sin teclado: `adb shell dumpsys input_method | grep mInputShown` da `false` a los 6 s, y hay que tocar el campo para escribir. Pasó en 4 de 6 aperturas: tres con el emulador cargado (Metro armando el paquete web) y una con el emulador tranquilo. En las otras dos, el teclado apareció a los 1 a 2,5 s.
+- **Causa probable:** los reintentos de `scheduleAutoFocus` (`apps/client/src/lib/autoFocusInput.ts`, el arreglo de R3-03 en #1234). A los 600 ms y a los 1,4 s, si `Keyboard.isVisible()` sigue en falso, hacen `blur()` y `focus()`. En un teléfono donde el teclado tarda más que eso en aparecer, `Keyboard.isVisible()` todavía es falso aunque el teclado ya está en camino, y el `blur()` lo cierra. En logcat se ve así: `onRequestShow`, `onRequestHide … HIDE_SOFT_INPUT` y otra vez `onRequestShow` en menos de 300 ms; después `onShown`, y enseguida `onRequestHide … HIDE_SOFT_INPUT_BY_INSETS_API` y `onHidden`. En el Samsung de la ronda 5, donde el teclado aparece rápido, no pasó.
+- **Esperado:** el teclado abierto, también en teléfonos lentos, que en Cuba son la mayoría.
+- **Volver a probar:** con el emulador, abrir cada buscador varias veces y en cada una mirar `mInputShown` a los 6 s y `adb logcat -d | grep "ImeTracker: app.tricigo.client"`. Para que pase más seguido, abrirlo mientras Metro arma un paquete.
 
 ### R8-01 · Billetera, Recargar, Regalo y el detalle del viaje siguen en español en inglés y portugués
 
@@ -765,6 +799,35 @@ No son bugs todavía. Quedan anotadas para decidir.
   - El botón "Tools" del dev client tapa "Centrar en mi ubicación"; tocarlo abre el menú del dev client.
   - A mitad de la ronda, Eduardo instaló TriciGo Conductor 1.8.0 desde Play en el mismo teléfono.
 
+## Notas de la ronda 7 (2026-11-22)
+
+No son bugs todavía. Quedan anotadas para decidir.
+
+- **Dónde:** emulador `tricigo-test` (Android 14, 360 dp), dev client del pasajero instalado el 16/11, Metro en modo producción con el código de master `48d487f9` (#1257 y #1250), y María. QA Moto hizo de chofer por SQL.
+- **#1250 (el chofer termina el viaje desde el rastro GPS), en la pantalla del pasajero:**
+  - **Viaje con TriciCoin en curso (`dce7f65d`):** con el chofer en el destino, `driver_finish_ride` respondió `awaiting_rider`. Llegó el push "¿Llegaste a tu destino? · Tu chofer dice que el viaje terminó. Abre la app y confírmalo." en el canal `rides`, y apareció la tarjeta "¿Llegaste a tu destino? · QA Moto dice que el viaje terminó. Si confirmas, se cobran 1,923 CUP." con "Sí, llegué" y "No, todavía no", debajo de la barra de Mensaje, Llamar y Seguridad. "No, todavía no" mostró "Le avisamos a tu chofer", la tarjeta se fue y el servidor guardó `rejected`. Después QA Moto terminó el viaje por el camino normal.
+  - **Viaje con TriciCoin trabado en "En camino" (`8de0d270`):** con rastro en la recogida y en el destino, la tarjeta apareció sobre "Tu conductor está en camino". "Sí, llegué" guardó `finish_confirmed_at`, la siguiente llamada del chofer lo cobró (`driver_trail_rider_confirmed`, 1,533 de la billetera) y la pantalla pasó de "En camino" a "Viaje completado · Pagado con TriciCoin".
+  - **Viaje en efectivo en "Aceptado" (`8baa55e6`):** el chofer lo terminó sin preguntar (`driver_trail`) y María vio "Viaje completado · 1,533 CUP · Pagado en efectivo".
+  - **Sin internet:** el pedido del primer viaje llegó mientras el emulador estaba sin HTTPS (R2-08). La tarjeta se vio después de volver la conexión; las capturas de los primeros 30 s no mostraban esa parte de la pantalla, así que no se midió cuánto tardó.
+- **Para decidir, de #1250:**
+  - La tarjeta dice "se cobran 1,923 CUP" en un viaje pagado con TriciCoin, y el resto de la pantalla dice TRC. Se suma a la nota de "TC" y "TRC" de la ronda 3.
+  - En 360 dp, "No, todavía no" se parte en dos líneas.
+- **Hora de llegada vieja:** con la posición del chofer desactualizada (sale el aviso "Posición desactualizada"), "Llegas ~3:05 p. m." siguió igual a las 3:15 p. m. `formatArrivalTime` suma los minutos a la hora del momento en que se dibuja la pantalla, y sin posiciones nuevas nada la vuelve a dibujar. Con el chofer mandando posiciones no se ve.
+- **Chat cerrado:** encima de "El chat se cerró al terminar el viaje." sigue "Empieza la conversación · Toca una respuesta rápida o escribe abajo".
+- **Notificaciones:**
+  - El push del servidor al terminar dice "Pago: $1.533 CUP", con "$" y punto de miles; la app escribe "1,533 CUP".
+  - La notificación local "Viaje completado" sale sin texto, como la local "¡Tu conductor llegó!" de la ronda 6.
+- **Mapa:** los nombres de los lugares del mapa salen en inglés ("Museum of the Revolution").
+- **No probado:**
+  - **Cancelar dentro de los 120 s después de que el chofer acepta:** entre la aceptación por SQL y el paso siguiente en la app pasaron 4 min y medio (la demora entre llamadas de la sesión). No se tocó nada en la app y el viaje (`28abac88`) lo canceló QA Moto. María no tiene ningún evento de cancelación nuevo.
+  - Un envío completo (sale un SMS real al destinatario) y la app del conductor (ninguna cuenta de prueba de chofer puede iniciar sesión).
+- **Entorno:**
+  - El primer Metro murió a los 8 min con "Failed to start watch mode"; con `CI=1` en el `.env` arrancó enseguida. Armar el paquete de producción tardó 7 min.
+  - `adb shell input text` con una frase entera llega desordenada al buscador ("reparto bahia" quedó "repraot abiha"). Letra por letra, con 0,4 s entre letras, llega bien.
+  - Con la app abierta en el mismo segundo que el `geo fix`, la recogida tomó la posición anterior (Foz do Iguaçu). Volviendo al inicio unos segundos después, tomó la nueva.
+  - Otra sesión ("Ronda 8") usó el mismo emulador al mismo tiempo: agregó un `adb reverse tcp:8083`, y el idioma guardado de la app del pasajero pasó a `en` y volvió a `es`. Antes de creerle a un resultado raro, mirar `adb reverse --list` y `tricigo_language`.
+  - Con el Samsung conectado por otra sesión, `adb -e` y `adb_ui.py` sin `ANDROID_SERIAL=emulator-5554` fallan con "more than one device/emulator".
+
 ## Notas de la ronda 8 (2026-11-22)
 
 No son bugs todavía. Quedan anotadas para decidir.
@@ -786,7 +849,7 @@ No son bugs todavía. Quedan anotadas para decidir.
   - **Mismo código en dos pantallas:** Regalo ("Tu código para recibir regalos") y Referidos ("Tu código de referido") muestran el mismo código (`C277E3D9E3`), con nombres distintos.
   - **Referidos:** un código que no existe muestra "Ha ocurrido un error · Código de referido inválido". Es un dato mal escrito, no un error de la app.
   - **Nombre de Ajustes:** el menú del Perfil dice "Configuración" (pt "Configurações") y la pantalla se titula "Ajustes".
-  - **Saldo en dólares:** el inicio y la billetera muestran el mismo valor ($45.02 y, más tarde, $41.43). R2-09 lo vuelve a probar la ronda 7.
+  - **Saldo en dólares:** el inicio y la billetera muestran el mismo valor ($45.02 y, más tarde, $41.43). Coincide con R2-09, verificado en la ronda 7.
 - **No probado:**
   - **Viaje completo con QA Moto:** el emulador lo usó la ronda 7 con viajes de María (el Samsung se había desconectado), y al liberarse el disco C tenía menos de 1 GB libre. Quedan sin mirar los avisos repetidos, las respuestas rápidas y el texto de la parada (notas de la ronda 6).
   - **Bandeja de notificaciones:** la burbuja "Tools" del dev client tapa la campana del inicio y abre el menú del dev client.
