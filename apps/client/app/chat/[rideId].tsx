@@ -19,7 +19,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useChatStore } from '@/stores/chat.store';
 import { useRideStore } from '@/stores/ride.store';
 import { useChatInit, useChatActions } from '@/hooks/useChat';
-import { useChatRideStatus } from '@/hooks/useChatRideStatus';
+import { useRideChatStatus } from '@/hooks/useRideChatStatus';
 import { chatSenderName } from '@/lib/chatSender';
 import { KeyboardAwareView } from '@/components/KeyboardAwareView';
 import type { ChatMessage } from '@tricigo/types';
@@ -58,7 +58,7 @@ export default function ChatScreen() {
     activeRide?.id === rideId ? activeRide.status
       : rideWithDriver?.id === rideId ? rideWithDriver.status
         : null;
-  const rideStatus = useChatRideStatus(rideId, storeStatus);
+  const rideStatus = useRideChatStatus(rideId, storeStatus);
   const chatOpen = rideStatus == null || isRideChatOpen(rideStatus);
 
   useChatInit(rideId!);

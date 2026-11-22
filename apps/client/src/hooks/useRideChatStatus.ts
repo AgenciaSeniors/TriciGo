@@ -18,7 +18,7 @@ export const CHAT_STATUS_POLL_MS = 20_000;
  * Unknown (no answer yet, or an error) is `null`: the composer stays on and
  * the server decides.
  */
-export function useChatRideStatus(
+export function useRideChatStatus(
   rideId: string | undefined,
   storeStatus: string | null,
   pollMs: number = CHAT_STATUS_POLL_MS,

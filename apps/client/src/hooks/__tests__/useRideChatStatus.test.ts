@@ -14,14 +14,14 @@ vi.mock('@tricigo/api', () => ({
   },
 }));
 
-import { useChatRideStatus } from '../useChatRideStatus';
+import { useRideChatStatus } from '../useRideChatStatus';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const POLL = 20_000;
 let latest: string | null = 'unset';
 function Probe(props: { rideId: string; storeStatus: string | null }) {
-  latest = useChatRideStatus(props.rideId, props.storeStatus, POLL);
+  latest = useRideChatStatus(props.rideId, props.storeStatus, POLL);
   return null;
 }
 
@@ -46,7 +46,7 @@ const tick = async () => {
   await act(async () => { vi.advanceTimersByTime(POLL); });
 };
 
-describe('useChatRideStatus', () => {
+describe('useRideChatStatus', () => {
   it('sees the ride end while the chat stays open', async () => {
     render('ride-A');
     await answer(0, 'in_progress');
