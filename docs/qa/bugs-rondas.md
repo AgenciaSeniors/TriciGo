@@ -50,17 +50,17 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 | R4-05 | Pasajero | Inicio → "Recientes" | La fila sale apilada: el punto, el nombre, "Hace 5h" y la flecha uno debajo del otro | verificado (con #1234) |
 | R4-06 | Pasajero | Centro de Seguridad | "Reportar Problema de Seguridad" lleva a la Ayuda, y la Ayuda dice que se reporta desde el Centro de Seguridad | verificado (ronda 5) |
 | R4-07 | Pasajero | Elegir servicio | El subtítulo de Mensajería es "Delivery" en español, y repite el nombre en inglés y portugués | verificado (ronda 5) |
-| R5-01 | Pasajero | Regalo y formularios | Los avisos de validación salen técnicos: "Validation error: : Número cubano inválido…" | abierto |
-| R5-02 | Pasajero | Hojas con campos | Atrás con el teclado abierto cierra la hoja entera y se pierde lo escrito | abierto |
-| R5-03 | Pasajero | Ajustes | Los interruptores no tienen etiqueta para el lector de pantalla | abierto |
-| R5-04 | Pasajero | Buscar destino y elegir servicio | Volver, la X de borrar e Intercambiar recogida y destino no tienen etiqueta | abierto |
-| R5-05 | Pasajero | Elegir servicio | Con la recogida fuera de Cuba no hay precios y el botón dice "Selecciona recogida y destino", sin explicar por qué | abierto |
-| R5-06 | Pasajero | Buscar destino | Los lugares de Mapbox llegan en inglés ("Havana, Havana Province, Cuba") | en arreglo (#1245) |
-| R5-07 | Pasajero | Buscar destino | Sin ubicación o fuera de Cuba, la búsqueda no devuelve ninguno de nuestros lugares (El Capitolio no aparece) | en arreglo (#1245) |
-| R5-08 | Pasajero | Elegir servicio | Un código promocional que no existe no muestra ningún mensaje | abierto |
-| R5-09 | Pasajero | Notificaciones | Tres notificaciones al aceptar y dos al cancelar; las de la app caen en "Miscellaneous" | abierto |
-| R5-10 | Pasajero | Notificaciones | "Conductor cerca" sale sin el nombre del conductor | abierto |
-| R5-11 | Pasajero | Mensajería | Se puede pedir un envío con el formulario vacío: se crea sin destinatario, sin teléfono y sin vehículo | abierto |
+| R5-01 | Pasajero | Regalo y formularios | Los avisos de validación salen técnicos: "Validation error: : Número cubano inválido…" | arreglado (#1248) |
+| R5-02 | Pasajero | Hojas con campos | Atrás con el teclado abierto cierra la hoja entera y se pierde lo escrito | en arreglo (rama `fix/qa-round5`) |
+| R5-03 | Pasajero | Ajustes | Los interruptores no tienen etiqueta para el lector de pantalla | en arreglo (rama `fix/qa-round5`) |
+| R5-04 | Pasajero | Buscar destino y elegir servicio | Volver, la X de borrar e Intercambiar recogida y destino no tienen etiqueta | en arreglo (rama `fix/qa-round5`) |
+| R5-05 | Pasajero | Elegir servicio | Con la recogida fuera de Cuba no hay precios y el botón dice "Selecciona recogida y destino", sin explicar por qué | en arreglo (rama `fix/qa-round5`) |
+| R5-06 | Pasajero | Buscar destino | Los lugares de Mapbox llegan en inglés ("Havana, Havana Province, Cuba") | arreglado (#1245) |
+| R5-07 | Pasajero | Buscar destino | Sin ubicación o fuera de Cuba, la búsqueda no devuelve ninguno de nuestros lugares (El Capitolio no aparece) | arreglado (#1245) |
+| R5-08 | Pasajero | Elegir servicio | Un código promocional que no existe no muestra ningún mensaje | en arreglo (rama `fix/qa-round5`) |
+| R5-09 | Pasajero | Notificaciones | Tres notificaciones al aceptar y dos al cancelar; las de la app caen en "Miscellaneous" | en arreglo (rama `fix/qa-round5`) |
+| R5-10 | Pasajero | Notificaciones | "Conductor cerca" sale sin el nombre del conductor | en arreglo (rama `fix/qa-round5`) |
+| R5-11 | Pasajero | Mensajería | Se puede pedir un envío con el formulario vacío: se crea sin destinatario, sin teléfono y sin vehículo | en arreglo (rama `fix/qa-round5`) |
 
 ## Fichas
 
@@ -432,6 +432,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Causa probable:** `BottomSheet` (`packages/ui/src/BottomSheet.tsx:25`) es un `Modal` con `onRequestClose={onClose}`, y en Android ese aviso llega aunque Atrás solo haya cerrado el teclado. Lo usan muchas hojas con campos (ticket de soporte, lugares, regalos).
 - **Esperado:** el primer Atrás cierra solo el teclado.
 - **Volver a probar:** los pasos de arriba; también en "Nuevo ticket" de Ayuda con el teclado abierto.
+- **Probado en el teléfono con el código de la rama:** con el teclado abierto en "Detalles de la recogida", el primer Atrás cerró solo el teclado (la hoja siguió abierta) y el segundo cerró la hoja. Tocar el fondo la sigue cerrando.
 
 ### R5-03 · Los interruptores de Ajustes no tienen etiqueta
 
@@ -440,6 +441,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Causa:** `apps/client/app/profile/settings.tsx:310`, `:328`, `:349`, `:362` y `:394`, sin `accessibilityLabel`.
 - **Esperado:** cada interruptor lleva el nombre de su fila.
 - **Volver a probar:** `uiautomator dump` en Ajustes y buscar los nodos `checkable="true"`.
+- **Probado en el teléfono con el código de la rama:** los siete interruptores tienen su nombre, también "Alertas por SMS" y "Novedades por WhatsApp, SMS y correo".
 
 ### R5-04 · Botones de ícono sin etiqueta
 
@@ -448,6 +450,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Causa:** por ejemplo, el de intercambiar (`apps/client/app/(tabs)/index.tsx:3965`) es un `Pressable` con un ícono y sin `accessibilityLabel`. En la ronda 3 (R3-08), "Back" pasó a español en otros botones, pero estos quedaron sin nada.
 - **Esperado:** "Volver", "Borrar" e "Intercambiar recogida y destino".
 - **Volver a probar:** `python scripts/qa/adb_ui.py dump | grep 'desc=""'` en esas dos pantallas.
+- **Probado en el teléfono con el código de la rama:** "Cerrar", "Intercambiar recogida y destino", "Volver" y "Borrar búsqueda".
 
 ### R5-05 · Con la recogida fuera de Cuba, no hay precios ni explicación
 
@@ -456,6 +459,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Causa:** el estimado falla y `useRide.ts` guarda el error con `setError`, pero la pantalla de elegir servicio no lo muestra. El aviso "El punto de recogida está fuera de Cuba. TriciGo solo opera dentro del país." existe (`useRide.ts:787`), pero solo sale al crear el viaje.
 - **Esperado:** el aviso de fuera de Cuba apenas se calcula el precio. Le pasa a quien pide un viaje para un familiar desde el exterior.
 - **Volver a probar:** sin ubicación de prueba, con un teléfono fuera de Cuba, o eligiendo como recogida una dirección de otro país.
+- **Probado en el teléfono con el código de la rama:** con la recogida en Foz do Iguaçu sale "El punto de recogida está fuera de Cuba. TriciGo solo opera dentro del país." y el botón dice "No pudimos calcular la tarifa"; intercambiando, sale el aviso del destino.
 
 ### R5-06 · Mapbox devuelve los lugares en inglés
 
@@ -480,6 +484,8 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Qué pasa:** no aparece nada debajo del campo. El servidor sí respondió (`rpc_attempt_log`: `validate_promo_code`, `invalid`, `{"code":"NOEXISTE"}`).
 - **Causa:** el bloque de la pantalla de elegir servicio dibuja solo el caso válido (`apps/client/app/(tabs)/index.tsx:4450`). La otra vista de la reserva sí muestra el error (`index.tsx:5118`).
 - **Esperado:** "Código no válido" (o el error que trae el servidor) debajo del campo.
+- **Segunda causa, encontrada al probar el arreglo:** el mensaje aparecía y se borraba al minuto. La pantalla vuelve a calcular el precio cada 60 s (BUG-223) con `requestEstimate`, que borra el resultado del código. A un código válido le pasaba lo mismo: el descuento desaparecía del botón sin aviso y el viaje salía sin la promoción. Ahora ese refresco conserva el resultado y vuelve a validar el código solo si cambió el precio (`promoNeedsRevalidation`, `apps/client/src/lib/promoRefresh.ts`).
+- **Probado en el teléfono con el código de la rama:** "Código inválido" seguía a los 79 s y a los 139 s. Con BIENVENIDA, "¡Descuento de 850 CUP aplicado!" y el botón en 2,548 TRC siguieron igual después de dos refrescos, con una sola validación en `rpc_attempt_log`.
 - **Volver a probar:** los pasos de arriba.
 
 ### R5-09 · Las notificaciones del viaje llegan repetidas y en "Miscellaneous"
@@ -489,6 +495,9 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Causa:** `scheduleLocalNotification` (`apps/client/src/services/push.service.ts:81`) pone `channelId: 'rides'` dentro de `content`. En expo-notifications 55.0.18 el canal va en el `trigger` (`ChannelAwareTriggerInput`), así que Android usa el canal genérico. Además, la app publica su propia notificación del mismo evento que ya mandó el servidor (`rideStatusEffects.ts:62`, `:184`).
 - **Esperado:** una notificación por evento, en el canal `rides`.
 - **Volver a probar:** un viaje aceptado y cancelado, y leer `adb shell dumpsys notification --noredact` filtrando `pkg=app.tricigo.client` (título, texto y canal).
+- **Segunda causa, encontrada al probar el arreglo:** al volver a la app después de que el chofer aceptó, el chequeo del vigilante y el tick de 3 s corrían juntos y los dos anunciaban el cambio: dos "¡Conductor asignado!" en el mismo segundo. Con red lenta pasa sin salir de la app. `rideWatcher` ahora hace un chequeo a la vez.
+- **Probado en el teléfono con el código de la rama:** al aceptar (con la app en segundo plano y al volver), el push del servidor y una sola local; al cancelar, lo mismo. Todas en el canal `rides`. La app en segundo plano no corre su JS: sus locales salen al volver a abrirla.
+- **Para decidir:** el push del servidor y la local siguen saliendo los dos por cada evento.
 
 ### R5-10 · "Conductor cerca" sin el nombre del conductor
 
@@ -497,6 +506,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Causa:** `useProximityAlert.ts:83` arma el texto con `driverName ?? ''`, y el nombre todavía no llegó: `rideStatusEffects.ts` lo pide aparte con `getRideWithDriver` después de aceptar.
 - **Esperado:** "QA Moto está a ~2 minutos…" o, sin nombre, "Tu conductor está a ~2 minutos…".
 - **Volver a probar:** un viaje con el chofer a menos de 2 minutos al aceptar.
+- **Probado con pruebas unitarias** (sin nombre, vacío, solo espacios y "Ana", con los textos reales de los tres idiomas). En el teléfono no se pudo forzar: con QA Moto a 110 m de la recogida, la app calculaba 4 min por la ruta. El push del servidor (00402) ya dice "Tu conductor está a ~2 minutos…".
 
 ### R5-11 · Se puede pedir un envío con el formulario vacío
 
@@ -505,6 +515,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Causa:** `deliveryValid` y `canEstimate` se calculan en `apps/client/app/(tabs)/index.tsx:3771`, pero nada los usa: el botón sigue habilitado. `useRide.ts` no valida los campos antes de `createRide`, y `createDeliveryDetails` guarda los textos vacíos (`package_description || 'Delivery'`). El servidor (`delivery_details_client_guard`, 00655) tampoco los rechaza.
 - **Esperado:** el botón deshabilitado, o un aviso, hasta que estén el paquete, el destinatario, su teléfono y el vehículo. Además, el servidor debería rechazar un envío sin destinatario.
 - **Volver a probar:** los pasos de arriba, y comprobar por SQL que no se creó ningún viaje.
+- **Probado en el teléfono con el código de la rama:** con el formulario vacío, "Solicitar envío" queda deshabilitado con "Completa los datos del envío: qué envías, quién lo recibe, su teléfono y el vehículo."; con los cuatro datos se habilita. No se pidió el envío.
 
 ## Notas de la ronda 3 (2026-11-20)
 
