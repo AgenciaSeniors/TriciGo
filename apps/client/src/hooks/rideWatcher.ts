@@ -226,7 +226,7 @@ export function startRideWatcher(userId: string): () => void {
   // This watcher also carries the persistent-search HEARTBEAT (see below).
   let lastBeatAt = 0;
 
-  const checkAndClearStale = async (foreground = false): Promise<void> => {
+  const runCheck = async (foreground = false): Promise<void> => {
     if (!mounted || !userId) return;
     const { activeRide: pinned, flowStep: fs, isLoading } = useRideStore.getState();
     if (!pinned) {
@@ -411,6 +411,22 @@ export function startRideWatcher(userId: string): () => void {
     } catch (err) {
       // eslint-disable-next-line no-console
       console.warn('[Watcher] check failed', String(err));
+    }
+  };
+
+  // One check at a time (QA R5-09). Returning to the app ran the foreground
+  // check while the 3 s tick was still in flight, and on a slow network two
+  // ticks overlapped: each saw the same status change and fired its toast,
+  // sound and notification. Every request has a timeout (makeTimeoutFetch),
+  // so a check cannot hold this forever.
+  let checkInFlight = false;
+  const checkAndClearStale = async (foreground = false): Promise<void> => {
+    if (checkInFlight) return;
+    checkInFlight = true;
+    try {
+      await runCheck(foreground);
+    } finally {
+      checkInFlight = false;
     }
   };
 
