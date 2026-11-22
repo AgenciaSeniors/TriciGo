@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import NetInfo from '@react-native-community/netinfo';
+import { isOnlineFromNetInfo } from '@/lib/connectivity';
 
 /**
  * Centralized connectivity hook.
@@ -10,7 +11,7 @@ export function useConnectivity() {
 
   useEffect(() => {
     const unsubscribe = NetInfo.addEventListener((state) => {
-      setIsConnected(state.isConnected ?? true);
+      setIsConnected(isOnlineFromNetInfo(state));
     });
     return () => unsubscribe();
   }, []);

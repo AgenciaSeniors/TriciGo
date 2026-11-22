@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { fetchRoute, haversineDistance, estimateRoadDistance } from '@tricigo/utils';
 import type { GeoPoint } from '@tricigo/utils';
+import { etaNeedsRecalc } from './etaRecalc';
 
 /** Average speed fallback: 20 km/h for Havana urban traffic */
 const FALLBACK_SPEED_MS = (20 * 1000) / 3600;
@@ -50,6 +51,10 @@ export function useETA({
   const [isCalculating, setIsCalculating] = useState(false);
   const lastCalcRef = useRef(0);
   const lastDriverPosRef = useRef<GeoPoint | null>(null);
+  const lastTargetKeyRef = useRef<string | null>(null);
+  // Only the latest request may write: a route for the previous destination
+  // that answers late must not overwrite the current ETA (cross-review R1-01).
+  const requestSeqRef = useRef(0);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -69,34 +74,48 @@ export function useETA({
       destination = dropoffLocation;
     } else if (rideStatus === 'arrived_at_pickup') {
       // Driver already at pickup — ETA is 0
+      requestSeqRef.current++;
+      lastTargetKeyRef.current = null;
+      setIsCalculating(false); // the dropped request will not clear it
       setEtaMinutes(0);
       setDistanceRemainingM(0);
       return;
     } else if (rideStatus === 'arrived_at_destination') {
       // Driver already at destination — ETA is 0
+      requestSeqRef.current++;
+      lastTargetKeyRef.current = null;
+      setIsCalculating(false); // the dropped request will not clear it
       setEtaMinutes(0);
       setDistanceRemainingM(0);
       return;
     } else {
       // Completed/canceled/etc — no ETA needed
+      requestSeqRef.current++;
+      lastTargetKeyRef.current = null;
+      setIsCalculating(false); // the dropped request will not clear it
       setEtaMinutes(null);
       return;
     }
 
     if (!destination) return;
 
-    // Throttle: skip if last calc was < THROTTLE_MS ago
+    // Throttle and skip-if-not-moved, unless the destination changed (R6-04).
     const now = Date.now();
-    if (now - lastCalcRef.current < THROTTLE_MS) return;
-
-    // Skip if driver hasn't moved enough
-    if (lastDriverPosRef.current) {
-      const moved = haversineDistance(lastDriverPosRef.current, driverLocation);
-      if (moved < MIN_MOVE_M && lastCalcRef.current > 0) return;
-    }
+    const targetKey = `${destination.latitude},${destination.longitude}`;
+    if (!etaNeedsRecalc({
+      now,
+      lastCalcAt: lastCalcRef.current,
+      throttleMs: THROTTLE_MS,
+      movedM: lastDriverPosRef.current ? haversineDistance(lastDriverPosRef.current, driverLocation) : null,
+      minMoveM: MIN_MOVE_M,
+      targetKey,
+      lastTargetKey: lastTargetKeyRef.current,
+    })) return;
 
     lastCalcRef.current = now;
     lastDriverPosRef.current = driverLocation;
+    lastTargetKeyRef.current = targetKey;
+    const seq = ++requestSeqRef.current;
     setIsCalculating(true);
 
     try {
@@ -105,7 +124,7 @@ export function useETA({
         { lat: destination.latitude, lng: destination.longitude },
       );
 
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || seq !== requestSeqRef.current) return;
 
       if (route) {
         // BUG-072: Show "< 1 min" (0) when ETA is under 1 minute instead of rounding up to 1
@@ -121,7 +140,7 @@ export function useETA({
         setEtaMinutes(rawMinutes < 1 ? 0 : Math.round(rawMinutes));
       }
     } catch {
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || seq !== requestSeqRef.current) return;
       // Fallback on error
       const straight = haversineDistance(driverLocation, destination);
       const road = estimateRoadDistance(straight);
@@ -129,7 +148,7 @@ export function useETA({
       const rawMinutes = seconds / 60;
       setEtaMinutes(rawMinutes < 1 ? 0 : Math.round(rawMinutes));
     } finally {
-      if (mountedRef.current) setIsCalculating(false);
+      if (mountedRef.current && seq === requestSeqRef.current) setIsCalculating(false);
     }
   }, [driverLocation, pickupLocation, dropoffLocation, rideStatus]);
 

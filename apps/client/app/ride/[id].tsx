@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { View, Pressable, Share, Alert } from 'react-native';
+import { View, Pressable, Alert } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import Toast from 'react-native-toast-message';
@@ -14,12 +14,15 @@ import type { DeliveryDetails } from '@tricigo/api';
 import { locationService } from '@tricigo/api/services/location';
 import { useFeatureFlag } from '@tricigo/api/hooks/useFeatureFlag';
 import { formatTRC, formatCUP, formatUSD, cupToUsd, DEFAULT_EXCHANGE_RATE, triggerHaptic, logger, formatTimestamp, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, getErrorMessage } from '@tricigo/utils';
+import { shareRideLink } from '@/lib/sharedTrip';
+import { rideShareDeps } from '@/lib/rideShareDeps';
 import { Ionicons } from '@expo/vector-icons';
 import type { RideWithDriver, RidePricingSnapshot, RideLocationEvent, RideDispute, LostItem } from '@tricigo/types';
 import { RideMapView } from '@/components/RideMapView';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { RouteSummary } from '@tricigo/ui/RouteSummary';
+import { useRideStops } from '@/hooks/useRideStops';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { colors } from '@tricigo/theme';
 import { SkeletonCard } from '@tricigo/ui/Skeleton';
@@ -29,6 +32,8 @@ export default function RideDetailScreen() {
   const { t } = useTranslation('rider');
   const { t: tc } = useTranslation('common');
   const { isTablet } = useResponsive();
+  // R6-08: the ride detail listed only pickup → dropoff, without its stops.
+  const stops = useRideStops(id, (n) => t('ride.stop_n', { n, defaultValue: 'Parada {{n}}' }));
 
   const STATUS_LABEL: Record<string, string> = {
     searching: t('ride.searching_driver'),
@@ -167,9 +172,12 @@ export default function RideDetailScreen() {
   const showTrc = ride.payment_method === 'tricicoin';
   const isCompleted = ride.status === 'completed';
 
+  // Both shares send the tracking link, so they store the "shared" mark the
+  // active ride screen reads (R2-06).
   const handleShare = () => {
     if (ride.share_token) {
-      Share.share({ message: buildShareUrl(ride.share_token) });
+      shareRideLink(ride.id, { message: buildShareUrl(ride.share_token) }, rideShareDeps())
+        .catch(() => { /* dismissed or no app */ });
     }
   };
 
@@ -186,8 +194,12 @@ export default function RideDetailScreen() {
       url: trackUrl,
       otp: deliveryDetails.delivery_otp,
     });
-    await Share.share({ message });
-    triggerHaptic('light');
+    try {
+      await shareRideLink(ride.id, { message }, rideShareDeps());
+      triggerHaptic('light');
+    } catch {
+      // dismissed or no app
+    }
   };
 
   const handleCopyOtp = async () => {
@@ -239,6 +251,7 @@ export default function RideDetailScreen() {
             dropoffAddress={ride.dropoff_address}
             pickupLabel={t('ride.pickup')}
             dropoffLabel={t('ride.dropoff')}
+            waypoints={stops}
           />
         </Card>
 

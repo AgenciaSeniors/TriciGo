@@ -647,6 +647,7 @@
     "message_sent": "Sent",
     "title": "Chat",
     "placeholder": "Type a message...",
+    "closed": "The chat closed when the ride ended.",
     "send": "Send",
     "no_messages": "No messages yet. Send the first one!",
     "chat_driver": "Chat with driver",

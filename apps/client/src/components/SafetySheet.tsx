@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { View, Pressable, Linking, Share, ActivityIndicator, Animated, Easing } from 'react-native';
+import { View, Pressable, Linking, ActivityIndicator, Animated, Easing } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { Text } from '@tricigo/ui/Text';
@@ -8,6 +8,8 @@ import { colors } from '@tricigo/theme';
 import Toast from 'react-native-toast-message';
 import { incidentService, rideService, trustedContactService } from '@tricigo/api';
 import { logger, triggerHaptic, buildShareUrl } from '@tricigo/utils';
+import { shareRideLink } from '@/lib/sharedTrip';
+import { rideShareDeps } from '@/lib/rideShareDeps';
 
 interface SafetySheetProps {
   visible: boolean;
@@ -19,6 +21,8 @@ interface SafetySheetProps {
   riderName?: string | null;
   driverName?: string | null;
   vehiclePlate?: string | null;
+  /** Called when the trip link was shared, to update the ride screen (R2-06). */
+  onTripShared?: () => void;
   latitude?: number;
   longitude?: number;
 }
@@ -33,6 +37,7 @@ export function SafetySheet({
   riderName,
   driverName,
   vehiclePlate,
+  onTripShared,
   latitude,
   longitude,
 }: SafetySheetProps) {
@@ -124,9 +129,8 @@ export function SafetySheet({
         token = await rideService.generateShareToken(rideId);
       }
       const url = buildShareUrl(token);
-      await Share.share({
-        message: t('safety.share_trip_message', { url }),
-      });
+      // Marks the ride as shared, like "Compartir viaje" (R2-06).
+      await shareRideLink(rideId, { message: t('safety.share_trip_message', { url }) }, rideShareDeps(onTripShared));
     } catch (err: unknown) {
       // Share.share rejects on iOS if user cancels — ignore that
       const message = err instanceof Error ? err.message : '';

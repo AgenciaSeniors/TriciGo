@@ -25,10 +25,10 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 | R2-03 | Pasajero | Buscando conductor | El primer paso del indicador sale cortado: "Buscando cond…" | verificado (ronda 3) |
 | R2-04 | Pasajero | Hoja de cancelar | "Sin penalización (primera cancelación del día)" también sale cuando el motivo es otro | verificado (ronda 3) |
 | R2-05 | Pasajero | Viaje cancelado por otro | La notificación del teléfono dice siempre "Tu conductor canceló el viaje" | verificado (ronda 3) |
-| R2-06 | Pasajero | Viaje con chofer | Muestra "Viaje compartido · Dejar de compartir" aunque la persona no compartió nada | abierto |
+| R2-06 | Pasajero | Viaje con chofer | Muestra "Viaje compartido · Dejar de compartir" aunque la persona no compartió nada | en arreglo (rama `fix/qa-round6`) |
 | R2-07 | Pasajero y conductor | Chat del viaje | En Android, el teclado tapa los mensajes, el campo de texto y el botón Enviar | verificado (ronda 3) |
-| R2-08 | Pasajero | Viaje en curso | Con Wi-Fi pero sin internet no aparece ningún aviso de "sin conexión" | abierto |
-| R2-09 | Pasajero | Inicio y billetera | El mismo saldo vale $60.18 en el inicio y ≈ $60.51 en la billetera | abierto |
+| R2-08 | Pasajero | Viaje en curso | Con Wi-Fi pero sin internet no aparece ningún aviso de "sin conexión" | en arreglo (rama `fix/qa-round6`) |
+| R2-09 | Pasajero | Inicio y billetera | El mismo saldo vale $60.18 en el inicio y ≈ $60.51 en la billetera | en arreglo (rama `fix/qa-round6`) |
 | R2-10 | Pasajero | Recargar | El monto muestra "20" pero "Pagar con tarjeta" sigue deshabilitado | verificado (ronda 3) |
 | R2-11 | Pasajero | Ajustes → elegir servicio | El método de pago predeterminado no se usa: los viajes salen en efectivo | verificado (ronda 3) |
 | R2-12 | Pasajero | Inicio | Con la app en inglés, el inicio sigue casi todo en español | verificado (ronda 3) |
@@ -61,14 +61,14 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 | R5-09 | Pasajero | Notificaciones | Tres notificaciones al aceptar y dos al cancelar; las de la app caen en "Miscellaneous" | verificado (ronda 6) |
 | R5-10 | Pasajero | Notificaciones | "Conductor cerca" sale sin el nombre del conductor | verificado (ronda 6) |
 | R5-11 | Pasajero | Mensajería | Se puede pedir un envío con el formulario vacío: se crea sin destinatario, sin teléfono y sin vehículo | verificado (ronda 6) |
-| R6-01 | Pasajero | Buscar recogida o destino | Sin ubicación en Cuba, "reparto bahia" muestra primero un lugar de Google ubicado en Camagüey y esconde el nuestro, de Habana del Este | abierto |
-| R6-02 | Pasajero | Buscar destino | Direcciones con la ciudad repetida: "Reparto Reynold García, Matanzas, Matanzas, Matanzas" | abierto |
-| R6-03 | Pasajero | Elegir servicio | Lector de pantalla: el servicio y el método de pago elegidos no se anuncian como elegidos | abierto |
-| R6-04 | Pasajero | Viaje en curso | Al empezar el viaje, "4.7 km restantes · ~1 min": sigue el tiempo que faltaba hasta la recogida | abierto |
-| R6-05 | Pasajero | Viaje en curso | "Llegas ~1:24 AM": con la hora del teléfono y "AM" en inglés | abierto |
-| R6-06 | Pasajero | Chat del viaje | Con el viaje terminado, el chat deja escribir y el mensaje desaparece sin aviso | abierto |
-| R6-07 | Pasajero | Viaje en curso | Después de confirmar una parada, la hoja "Agregar parada" se vuelve a abrir | abierto |
-| R6-08 | Pasajero | Viaje completado y Mis viajes | El viaje terminado no muestra la parada | abierto |
+| R6-01 | Pasajero | Buscar recogida o destino | Sin ubicación en Cuba, "reparto bahia" muestra primero un lugar de Google ubicado en Camagüey y esconde el nuestro, de Habana del Este | en arreglo (rama `fix/qa-round6`) |
+| R6-02 | Pasajero | Buscar destino | Direcciones con la ciudad repetida: "Reparto Reynold García, Matanzas, Matanzas, Matanzas" | en arreglo (rama `fix/qa-round6`) |
+| R6-03 | Pasajero | Elegir servicio | Lector de pantalla: el servicio y el método de pago elegidos no se anuncian como elegidos | en arreglo (rama `fix/qa-round6`) |
+| R6-04 | Pasajero | Viaje en curso | Al empezar el viaje, "4.7 km restantes · ~1 min": sigue el tiempo que faltaba hasta la recogida | en arreglo (rama `fix/qa-round6`) |
+| R6-05 | Pasajero | Viaje en curso | "Llegas ~1:24 AM": con la hora del teléfono y "AM" en inglés | en arreglo (rama `fix/qa-round6`) |
+| R6-06 | Pasajero | Chat del viaje | Con el viaje terminado, el chat deja escribir y el mensaje desaparece sin aviso | en arreglo (rama `fix/qa-round6`) |
+| R6-07 | Pasajero | Viaje en curso | Después de confirmar una parada, la hoja "Agregar parada" se vuelve a abrir | en arreglo (rama `fix/qa-round6`) |
+| R6-08 | Pasajero | Viaje completado y Mis viajes | El viaje terminado no muestra la parada | en arreglo (rama `fix/qa-round6`) |
 
 ## Fichas
 
@@ -192,6 +192,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Esperado:** el indicador solo cuando la persona compartió el viaje o tiene contactos de confianza que reciben el enlace.
 - **Volver a probar:** con un viaje aceptado de María, deslizar hasta "Compartir viaje" y ver si aparece "Viaje compartido".
 - **Sigue pasando (ronda 3, 2026-11-20):** viaje aceptado de QA Auto, "Viaje compartido · Dejar de compartir".
+- **En arreglo (rama `fix/qa-round6`):** el indicador sale solo si la persona compartió el enlace de ese viaje (se guarda por viaje) o tiene contactos de confianza con envío automático (`isTripShared`).
 
 ### R2-07 · En Android, el teclado tapa el chat
 
@@ -210,6 +211,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Causa:** `OfflineBanner` usa `useConnectivity`, que solo mira `NetInfo.isConnected` (si hay red), no si hay internet. En Cuba lo común es justamente tener red sin internet.
 - **Esperado:** un aviso cuando las llamadas al servidor fallan aunque haya red (por ejemplo, con `isInternetReachable` o contando pedidos fallidos).
 - **Volver a probar:** con un viaje en curso, cortar el HTTPS como arriba, esperar 30 s y sacar una captura. Después borrar la regla (`-D` en lugar de `-I`).
+- **En arreglo (rama `fix/qa-round6`):** NetInfo prueba nuestro servidor (`GET /auth/v1/health` con la clave pública; HEAD da 405) en vez de Google, y el estado en línea usa `isInternetReachable` (`isOnlineFromNetInfo`).
 
 ### R2-09 · Dos valores en dólares para el mismo saldo
 
@@ -217,6 +219,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Qué pasa:** el inicio muestra "↗ $60.18 USD" y la billetera "≈ $60.51". El inicio divide el saldo por la tasa del día (930); la billetera muestra el ancla en dólares (`anchor_usd_cents` = 6051). Las dos coinciden recién cuando la revaluación diaria ajusta el saldo a la tasa nueva.
 - **Esperado:** el mismo número en las dos pantallas.
 - **Volver a probar:** el día que cambie la tasa (`exchange_rates`), comparar el inicio con la pestaña TriciCoin antes de la revaluación diaria.
+- **En arreglo (rama `fix/qa-round6`):** el inicio usa el ancla en dólares cuando la billetera la tiene, como la pantalla de la billetera (`balanceUsdValue`).
 
 ### R2-10 · Recargar: "20" en el monto, pero el botón deshabilitado
 
@@ -546,6 +549,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Causa probable:** `scoreSearchResult` (`packages/utils/src/addressSearch.ts`) le resta 0,35 a una zona (`isZoneLevelResult`: "Reparto …"), y la fila de Google viene como `apartment_building`, sin esa resta. Sin origen en Cuba no hay distancia que hunda una fila mal ubicada, y con el tope de resultados la nuestra queda afuera. No es `dedupeSearchResults`: para dar por repetidos dos nombres parecidos exige que estén a menos de 5 km.
 - **Esperado:** nuestro "Reparto Bahia" en la lista.
 - **Volver a probar:** sin ubicación, o con el GPS fuera de Cuba, buscar "reparto bahia" en el buscador de recogida.
+- **En arreglo (rama `fix/qa-round6`):** en la búsqueda nacional, la mejor fila de nuestra base siempre entra en la lista: toma el último lugar si el tope la dejaba afuera (`capSearchResults`). En la app, su versión web y la web.
 
 ### R6-02 · Direcciones con la ciudad repetida
 
@@ -554,6 +558,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Causa:** `searchPoisSupabase` (`packages/utils/src/geo.ts`) arma `[address, municipality, province].join(', ')` sin mirar si la dirección ya termina en el municipio. Medido en prod: 345 lugares activos tienen la dirección terminada en su municipio y 141 en su provincia, y 48 direcciones empiezan con un espacio (" Calle 129 …").
 - **Esperado:** cada parte una sola vez.
 - **Volver a probar:** buscar "chef bahia".
+- **En arreglo (rama `fix/qa-round6`):** `joinAddressParts` recorta los espacios y no repite una parte igual a la anterior.
 
 ### R6-03 · Lector de pantalla: el servicio y el pago elegidos no se anuncian
 
@@ -562,6 +567,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Causa:** la fila de servicio (`apps/client/app/(tabs)/index.tsx:4116`) tiene `accessibilityState={{ disabled: motoLocked }}`, sin `selected`, y el botón de pago (`:4393`) no tiene `accessibilityState`. `ServiceTypeCard` (`packages/ui`) sí lo tiene, pero esta pantalla arma sus propias filas.
 - **Esperado:** `selected: true` en el servicio y el pago elegidos.
 - **Volver a probar:** `uiautomator dump` y buscar `selected="true"` en esas filas.
+- **En arreglo (rama `fix/qa-round6`):** la fila de servicio y los botones de pago llevan `accessibilityState.selected`.
 
 ### R6-04 · Al empezar el viaje, sigue el tiempo que faltaba hasta la recogida
 
@@ -570,6 +576,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Causa:** `useETA` (`apps/client/src/hooks/useETA.ts`) no recalcula si el chofer se movió menos de `MIN_MOVE_M` desde el último cálculo, aunque haya cambiado el destino: al pasar a `in_progress` deja de ser la recogida y pasa a ser el destino. Se corrige cuando el chofer avanza.
 - **Esperado:** al cambiar de estado, el tiempo se calcula hasta el destino nuevo.
 - **Volver a probar:** un viaje que arranca sin que el chofer se mueva (por SQL, como en esta ronda).
+- **En arreglo (rama `fix/qa-round6`):** con un destino nuevo, `useETA` recalcula aunque el chofer no se haya movido (`etaNeedsRecalc`).
 
 ### R6-05 · "Llegas ~1:24 AM": hora del teléfono y en inglés
 
@@ -578,6 +585,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Causa:** `formatArrivalTime` (`packages/utils/src/date.ts:222`) usa `getHours()` en la zona del teléfono y escribe "AM" o "PM" a mano.
 - **Esperado:** hora de Cuba y el mismo formato que el resto de la app.
 - **Volver a probar:** un viaje en curso con el teléfono en otra zona horaria.
+- **En arreglo (rama `fix/qa-round6`):** `formatArrivalTime` usa la hora de Cuba y el formato en español ("12:24 a. m."). Vale también para la web.
 
 ### R6-06 · Con el viaje terminado, el chat deja escribir y el mensaje desaparece sin aviso
 
@@ -586,6 +594,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Causa a confirmar:** `useChat.ts:164` saca la burbuja y muestra un toast cuando el error es definitivo, pero el toast no apareció. La pantalla tampoco deshabilita el campo cuando el viaje termina.
 - **Esperado:** con el viaje terminado, el campo deshabilitado y un texto que diga que el chat se cerró.
 - **Volver a probar:** terminar un viaje con el chat abierto y escribir.
+- **En arreglo (rama `fix/qa-round6`):** con el viaje fuera de los estados en que el servidor acepta mensajes (`isRideChatOpen`, 00653), el chat muestra "El chat se cerró al terminar el viaje." en lugar del campo. Sigue sin saberse por qué no se vio el toast de `useChat.ts:164`.
 
 ### R6-07 · Después de confirmar una parada, la hoja "Agregar parada" se vuelve a abrir
 
@@ -593,6 +602,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Qué pasa:** la parada se agrega (en el servidor, la tarifa pasa de 3,140 a 3,542 TRC), pero la hoja "Agregar parada" queda abierta, vacía y con el teclado. Hay que cerrarla con Atrás.
 - **Esperado:** la hoja se cierra y se ve el viaje con la parada.
 - **Volver a probar:** los pasos de arriba.
+- **En arreglo (rama `fix/qa-round6`):** `confirmAddStop` cierra la hoja al agregar la parada.
 
 ### R6-08 · El viaje terminado no muestra la parada
 
@@ -600,6 +610,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Qué pasa:** "Viaje completado" y el detalle en Mis viajes muestran solo Recogida → Destino; Coppelia no aparece. El desglose dice "Tarifa del viaje 3,542 CUP", sin separar los +402 de la parada.
 - **Esperado:** la parada en el recorrido.
 - **Volver a probar:** terminar un viaje con una parada.
+- **En arreglo (rama `fix/qa-round6`):** "Viaje completado" y el detalle muestran las paradas (`useRideStops`). El desglose todavía no separa el recargo de la parada.
 
 ## Notas de la ronda 3 (2026-11-20)
 

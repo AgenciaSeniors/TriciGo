@@ -216,17 +216,23 @@ export function formatTimestamp(
 }
 
 /**
- * Convert an ETA in minutes to a clock-time string (e.g. "2:35 PM").
- * Uses the device's local time.
+ * Convert an ETA in minutes to a Havana clock time ("1:24 a. m.").
+ *
+ * The ride happens in Cuba, so the arrival is Cuba time, like every other
+ * time in the app. It used the phone's clock and a hand-written "AM"/"PM", so a
+ * phone set to another time zone read "Llegas ~1:24 AM" while the chat of the
+ * same ride said "12:27 a.m." (QA R6-05).
  */
-export function formatArrivalTime(etaMinutes: number): string {
-  const arrival = new Date(Date.now() + etaMinutes * 60_000);
-  const hours = arrival.getHours();
-  const minutes = arrival.getMinutes();
-  const ampm = hours >= 12 ? 'PM' : 'AM';
-  const h = hours % 12 || 12;
-  const m = minutes.toString().padStart(2, '0');
-  return `${h}:${m} ${ampm}`;
+export function formatArrivalTime(etaMinutes: number, now: Date = new Date()): string {
+  const arrival = new Date(now.getTime() + etaMinutes * 60_000);
+  return new Intl.DateTimeFormat('es', {
+    hour: 'numeric',
+    minute: '2-digit',
+    // hourCycle, not hour12: with hour12 each ICU picks the cycle, and the
+    // ICU of Node 20 picks h11 for 'es' ("0:24 a. m." after midnight).
+    hourCycle: 'h12',
+    timeZone: cubaTimeZone(arrival),
+  }).format(arrival);
 }
 
 /**

@@ -647,6 +647,7 @@
     "message_sent": "Enviado",
     "title": "Chat",
     "placeholder": "Escreva uma mensagem...",
+    "closed": "O chat foi encerrado quando a viagem terminou.",
     "send": "Enviar",
     "no_messages": "Ainda sem mensagens. Envie a primeira!",
     "chat_driver": "Chat com motorista",

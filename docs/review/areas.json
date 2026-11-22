@@ -213,7 +213,7 @@
         "^apps/driver/app/\\(tabs\\)/trips\\.tsx$",
         "^apps/driver/src/services/(locationBackgroundTask|locationBuffer|statusTransitionBuffer|systemOfflineRecovery)\\.ts$",
         "^apps/client/src/services/driverPositionCache\\.ts$",
-        "^apps/client/src/hooks/(rideStatusEffects|rideWatcher|searchHeartbeat|useDriverPosition|useSearchingDrivers|useServiceProposal|useTripProgress|useProximityAlert|useDriverToPickupRoute|useETA|useRideOfferStats|useMotoDeportivaStatus|useOfflineSync)\\.ts$",
+        "^apps/client/src/hooks/(rideStatusEffects|rideWatcher|searchHeartbeat|useDriverPosition|useSearchingDrivers|useServiceProposal|useTripProgress|useProximityAlert|useDriverToPickupRoute|useETA|etaRecalc|useRideOfferStats|useMotoDeportivaStatus|useOfflineSync)\\.ts$",
         "^apps/driver/src/hooks/(useDriverLocation|useDriverProximityAlert|useLiveDriverRoute|useNearDropoffPulse|useRiderLocation|useTripAutoNavigation|useWaypointProximity|useSystemOfflineRecovery|useInAppNavigation|useDriverETA|useOverlayBubble|useFinishRide|finishRidePhase)\\.ts$",
         "^apps/(client|driver)/src/stores/ride\\.store\\.ts$",
         "^apps/driver/src/stores/(driver|location)\\.store\\.ts$",

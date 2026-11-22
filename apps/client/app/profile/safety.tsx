@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Pressable, Linking, Share, useColorScheme, StyleSheet } from 'react-native';
+import { View, Pressable, Linking, useColorScheme, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
@@ -10,6 +10,8 @@ import { useTranslation } from '@tricigo/i18n';
 import { customerService, incidentService, rideService, trustedContactService } from '@tricigo/api';
 import { useTokens } from '@/hooks/useTokens';
 import { getErrorMessage, logger, cubaTimeZone } from '@tricigo/utils';
+import { shareRideLink } from '@/lib/sharedTrip';
+import { rideShareDeps } from '@/lib/rideShareDeps';
 import Toast from 'react-native-toast-message';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { useAuthStore } from '@/stores/auth.store';
@@ -89,7 +91,8 @@ export default function SafetyCenterScreen() {
         token = await rideService.generateShareToken(activeRide.id);
       }
       const url = `https://tricigo.com/track/share/${token}`;
-      await Share.share({ message: t('safety.share_trip_message', { url }) });
+      // Stores the mark; the ride screen reads it when it gets the focus back (R2-06).
+      await shareRideLink(activeRide.id, { message: t('safety.share_trip_message', { url }) }, rideShareDeps());
     } catch {
       // dismissed
     } finally {

@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect, useRef, useMemo } from 'react';
-import { View, Pressable, Linking, Alert, ActivityIndicator, Dimensions, Animated, Share, ScrollView, Keyboard } from 'react-native';
+import { View, Pressable, Linking, Alert, ActivityIndicator, Dimensions, Animated, ScrollView, Keyboard } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -13,6 +13,9 @@ import { RIDE_CONFIG } from '@/config/ride';
 import { useTranslation } from '@tricigo/i18n';
 import Toast from 'react-native-toast-message';
 import * as Clipboard from 'expo-clipboard';
+import { isTripShared, shareRideLink } from '@/lib/sharedTrip';
+import { rideShareDeps } from '@/lib/rideShareDeps';
+import { useRideSharedMark } from '@/hooks/useRideSharedMark';
 import { incidentService, rideService, trustedContactService, getSupabaseClient, deliveryService } from '@tricigo/api';
 import type { DeliveryDetails } from '@tricigo/api';
 import type { RideSplit } from '@tricigo/types';
@@ -588,6 +591,9 @@ export function RideActiveView() {
       } as typeof waypoints[number];
       setWaypoints((prev) => [...prev, wpWithCoords]);
       setPendingStop(null);
+      // The sheet is open while `addStopVisible || pendingStop`: clearing only
+      // `pendingStop` swapped it back to the empty search (QA R6-07).
+      setAddStopVisible(false);
       // The recalc trigger (mig 00386) just updated estimated_fare_cup /
       // distance / duration server-side. Realtime is disabled (BUG-277) and
       // the 3s watcher would otherwise lag, so refetch the ride now to show
@@ -646,6 +652,22 @@ export function RideActiveView() {
   // ── Phase 4: Share trip live ──
   const [isSharing, setIsSharing] = useState(false);
 
+  // R2-06: the server creates the link on every accepted ride (for the trusted
+  // contacts' SMS), so its presence alone does not mean the ride is shared.
+  const { sharedByRider, markShared: markTripShared, clearShared } = useRideSharedMark(activeRide?.id);
+  const [autoShareContacts, setAutoShareContacts] = useState(0);
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    trustedContactService.getContacts(userId)
+      .then((cs) => { if (!cancelled) setAutoShareContacts(cs.filter((c) => c.auto_share).length); })
+      .catch(() => { /* no contacts known */ });
+    return () => { cancelled = true; };
+  }, [userId]);
+  const tripShared = isTripShared({ shareToken: activeRide?.share_token, sharedByRider, autoShareContacts });
+  // Every button that sends the tracking link shares through here (R2-06).
+  const shareDeps = useMemo(() => rideShareDeps(markTripShared), [markTripShared]);
+
   const handleShareTrip = useCallback(async () => {
     if (!activeRide) return;
     setIsSharing(true);
@@ -658,16 +680,17 @@ export function RideActiveView() {
       }
       const url = buildShareUrl(token);
 
-      const shareResult = await Share.share({
-        message: t('ride.share_message', { url }),
-        url, // iOS uses this field
-      });
+      const shared = await shareRideLink(
+        activeRide.id,
+        { message: t('ride.share_message', { url }), url }, // iOS uses url
+        shareDeps,
+      );
       /* UX: Share.share() completes silently from the user's POV — they
          return from WhatsApp/SMS and see the same screen with no change.
          A light haptic + toast confirms "link compartido" so they know
          the loop closed. Only fires when the OS confirms the share
          actually happened (not on cancel/dismiss). */
-      if (shareResult.action === Share.sharedAction) {
+      if (shared) {
         triggerHaptic('light');
         Toast.show({
           type: 'success',
@@ -685,7 +708,7 @@ export function RideActiveView() {
     } finally {
       setIsSharing(false);
     }
-  }, [activeRide, t]);
+  }, [activeRide, t, shareDeps]);
 
   // ── Share revocation ──
   const [isRevoking, setIsRevoking] = useState(false);
@@ -696,6 +719,7 @@ export function RideActiveView() {
     try {
       await rideService.revokeShareToken(activeRide.id, userId);
       useRideStore.getState().setActiveRide({ ...activeRide, share_token: null });
+      await clearShared();
       Toast.show({ type: 'success', text1: t('ride.share_revoked', { defaultValue: 'Se dejó de compartir' }) });
     } catch (err: unknown) {
       Toast.show({ type: 'error', text1: t('ride.share_revoke_failed', { defaultValue: 'Error al dejar de compartir' }) });
@@ -703,7 +727,7 @@ export function RideActiveView() {
     } finally {
       setIsRevoking(false);
     }
-  }, [activeRide, userId, t]);
+  }, [activeRide, userId, t, clearShared]);
 
   // Safety sheet state
   const [safetySheetVisible, setSafetySheetVisible] = useState(false);
@@ -914,8 +938,17 @@ export function RideActiveView() {
       url: trackUrl,
       otp: deliveryDetails.delivery_otp,
     });
-    await Share.share({ message });
-    triggerHaptic('light');
+    try {
+      // The message carries the tracking link, so it marks the ride as shared
+      // like "Compartir viaje" (cross-review fix-qa-round6-v2, R1-01).
+      await shareRideLink(activeRide.id, { message }, shareDeps);
+      triggerHaptic('light');
+    } catch (err: unknown) {
+      const reason = err instanceof Error ? err.message : '';
+      if (reason !== 'User did not share') {
+        Toast.show({ type: 'error', text1: t('ride.share_failed') });
+      }
+    }
   };
 
   const statusMessage: Record<string, string> = {
@@ -1471,7 +1504,7 @@ export function RideActiveView() {
       </Pressable>
 
       {/* Shared trip indicator + stop sharing */}
-      {activeRide.share_token && (
+      {tripShared && (
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginBottom: 8, gap: 12 }}>
           <Text style={{
             color: isDark ? '#9CA3AF' : '#6B7280',
@@ -1782,6 +1815,7 @@ export function RideActiveView() {
         riderName={userFullName}
         driverName={rideWithDriver?.driver_name ?? null}
         vehiclePlate={rideWithDriver?.vehicle_plate ?? null}
+        onTripShared={markTripShared}
         latitude={driverPosition?.latitude ?? activeRide.pickup_location?.latitude ?? 0}
         longitude={driverPosition?.longitude ?? activeRide.pickup_location?.longitude ?? 0}
       />
