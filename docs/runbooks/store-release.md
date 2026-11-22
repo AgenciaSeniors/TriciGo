@@ -67,6 +67,12 @@ Running again is safe: the builds of the same commit are reused, the App Store v
 reused while it is editable, Apple's copy of a build is not uploaded twice, and Play skips a
 version code it already has.
 
+**The reuse takes any finished `production` build of the commit and version, also one started
+from a PC.** EAS does not report whether that build included uncommitted changes, so start
+store builds by hand only from a clean checkout of the release commit (as the manual flow in
+CLAUDE.md already does), or let the workflow build. The "Reuse or build" step prints the build
+it took, with its id, so it can be checked in EAS.
+
 ## What the first real runs still have to confirm
 
 - That Play accepts the ~126 MB `.aab` through the simple media upload. If it does not, the

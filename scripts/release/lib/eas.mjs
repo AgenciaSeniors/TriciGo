@@ -1,4 +1,6 @@
 // Picks the EAS build to publish: finished, production profile, this commit and version.
+// Any such build is taken, also one started from a PC: EAS does not report whether it
+// included uncommitted changes (docs/runbooks/store-release.md says how to avoid that).
 // CLI: node scripts/release/lib/eas.mjs pick --platform ios --version 1.8.1 --commit <sha> < builds.json
 // Prints the build as JSON; exits 3 when there is none (the workflow then builds).
 import { readFileSync } from 'node:fs';
