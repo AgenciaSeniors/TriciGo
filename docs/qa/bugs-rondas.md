@@ -43,24 +43,32 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 | R3-07 | Pasajero | Notificaciones | Si el permiso se da durante la sesión, las notificaciones del viaje caen en el canal "Miscellaneous" | verificado en parte (ronda 4) |
 | R3-08 | Pasajero | Accesibilidad | "Back" en inglés, y "Copiado" en un botón que todavía no copió | verificado (ronda 4) |
 | R3-09 | Pasajero | Buscar destino | "23 y 12" sugiere "12 e/ Calle 12" | verificado (ronda 4) |
-| R4-01 | Pasajero | Buscar destino | Lugares con "Havana" como municipio ("Reparto Bahia · Havana, La Habana"): el sync semanal pisa el municipio que corrigió 00580 | arreglado (#1234, 00693 aplicada en prod) |
+| R4-01 | Pasajero | Buscar destino | Lugares con "Havana" como municipio ("Reparto Bahia · Havana, La Habana"): el sync semanal pisa el municipio que corrigió 00580 | verificado (ronda 6) |
 | R4-02 | Pasajero | Confirmar el pin de una zona | Confirmar sin mover el pin deja el barrio ("Cayo Hueso, La Habana") como dirección, aunque la pantalla mostraba la dirección exacta | verificado (con #1234) |
 | R4-03 | Pasajero | Pantallas claras | La hora y la batería de la barra de estado salen en blanco sobre el fondo crema (a confirmar fuera del dev client) | verificado (con #1234) |
 | R4-04 | Pasajero | Buscar destino y parada | "BUSCAR CERCA" sale en filas de 6 y 2, con las etiquetas pegadas ("HospitalesFarmaciasRestaurantes") | verificado (con #1234) |
 | R4-05 | Pasajero | Inicio → "Recientes" | La fila sale apilada: el punto, el nombre, "Hace 5h" y la flecha uno debajo del otro | verificado (con #1234) |
 | R4-06 | Pasajero | Centro de Seguridad | "Reportar Problema de Seguridad" lleva a la Ayuda, y la Ayuda dice que se reporta desde el Centro de Seguridad | verificado (ronda 5) |
 | R4-07 | Pasajero | Elegir servicio | El subtítulo de Mensajería es "Delivery" en español, y repite el nombre en inglés y portugués | verificado (ronda 5) |
-| R5-01 | Pasajero | Regalo y formularios | Los avisos de validación salen técnicos: "Validation error: : Número cubano inválido…" | arreglado (#1248) |
-| R5-02 | Pasajero | Hojas con campos | Atrás con el teclado abierto cierra la hoja entera y se pierde lo escrito | arreglado (#1253) |
-| R5-03 | Pasajero | Ajustes | Los interruptores no tienen etiqueta para el lector de pantalla | arreglado (#1253) |
-| R5-04 | Pasajero | Buscar destino y elegir servicio | Volver, la X de borrar e Intercambiar recogida y destino no tienen etiqueta | arreglado (#1253) |
-| R5-05 | Pasajero | Elegir servicio | Con la recogida fuera de Cuba no hay precios y el botón dice "Selecciona recogida y destino", sin explicar por qué | arreglado (#1253) |
+| R5-01 | Pasajero | Regalo y formularios | Los avisos de validación salen técnicos: "Validation error: : Número cubano inválido…" | verificado (ronda 6) |
+| R5-02 | Pasajero | Hojas con campos | Atrás con el teclado abierto cierra la hoja entera y se pierde lo escrito | verificado (ronda 6) |
+| R5-03 | Pasajero | Ajustes | Los interruptores no tienen etiqueta para el lector de pantalla | verificado (ronda 6) |
+| R5-04 | Pasajero | Buscar destino y elegir servicio | Volver, la X de borrar e Intercambiar recogida y destino no tienen etiqueta | verificado (ronda 6) |
+| R5-05 | Pasajero | Elegir servicio | Con la recogida fuera de Cuba no hay precios y el botón dice "Selecciona recogida y destino", sin explicar por qué | verificado (ronda 6) |
 | R5-06 | Pasajero | Buscar destino | Los lugares de Mapbox llegan en inglés ("Havana, Havana Province, Cuba") | verificado (ronda 5) |
 | R5-07 | Pasajero | Buscar destino | Sin ubicación o fuera de Cuba, la búsqueda no devuelve ninguno de nuestros lugares (El Capitolio no aparece) | verificado (ronda 5) |
-| R5-08 | Pasajero | Elegir servicio | Un código promocional que no existe no muestra ningún mensaje | arreglado (#1253) |
-| R5-09 | Pasajero | Notificaciones | Tres notificaciones al aceptar y dos al cancelar; las de la app caen en "Miscellaneous" | arreglado (#1253) |
-| R5-10 | Pasajero | Notificaciones | "Conductor cerca" sale sin el nombre del conductor | arreglado (#1253) |
-| R5-11 | Pasajero | Mensajería | Se puede pedir un envío con el formulario vacío: se crea sin destinatario, sin teléfono y sin vehículo | arreglado (#1253) |
+| R5-08 | Pasajero | Elegir servicio | Un código promocional que no existe no muestra ningún mensaje | verificado (ronda 6) |
+| R5-09 | Pasajero | Notificaciones | Tres notificaciones al aceptar y dos al cancelar; las de la app caen en "Miscellaneous" | verificado (ronda 6) |
+| R5-10 | Pasajero | Notificaciones | "Conductor cerca" sale sin el nombre del conductor | verificado (ronda 6) |
+| R5-11 | Pasajero | Mensajería | Se puede pedir un envío con el formulario vacío: se crea sin destinatario, sin teléfono y sin vehículo | verificado (ronda 6) |
+| R6-01 | Pasajero | Buscar recogida o destino | Sin ubicación en Cuba, "reparto bahia" muestra primero un lugar de Google ubicado en Camagüey y esconde el nuestro, de Habana del Este | abierto |
+| R6-02 | Pasajero | Buscar destino | Direcciones con la ciudad repetida: "Reparto Reynold García, Matanzas, Matanzas, Matanzas" | abierto |
+| R6-03 | Pasajero | Elegir servicio | Lector de pantalla: el servicio y el método de pago elegidos no se anuncian como elegidos | abierto |
+| R6-04 | Pasajero | Viaje en curso | Al empezar el viaje, "4.7 km restantes · ~1 min": sigue el tiempo que faltaba hasta la recogida | abierto |
+| R6-05 | Pasajero | Viaje en curso | "Llegas ~1:24 AM": con la hora del teléfono y "AM" en inglés | abierto |
+| R6-06 | Pasajero | Chat del viaje | Con el viaje terminado, el chat deja escribir y el mensaje desaparece sin aviso | abierto |
+| R6-07 | Pasajero | Viaje en curso | Después de confirmar una parada, la hoja "Agregar parada" se vuelve a abrir | abierto |
+| R6-08 | Pasajero | Viaje completado y Mis viajes | El viaje terminado no muestra la parada | abierto |
 
 ## Fichas
 
@@ -359,6 +367,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
   Tiene que dar 0 después del arreglo y seguir en 0 después del sync semanal siguiente. En la app, buscar "cayo hueso" y mirar la fila de "Cayo Cruz".
 - **Arreglo (#1234):** migración `00693`. El trigger solo sale temprano si no cambió ninguno de los tres campos (ubicación, municipio y provincia), así que una escritura del sync vuelve a tomar los valores del polígono. Cambia solo el cuerpo de la función, sin lock sobre `cuba_pois`. Además corrige las 13.530 filas. Ensayo (`supabase/tests/00693`): sin la migración fallan 4 chequeos y con ella aplicada dos veces da PASS. **No está aplicada en prod.**
 - **Aplicada en prod (2026-11-21):** la función por MCP (`00693_poi_admin_area_survives_sync_part1_function`, md5 `5000135d…`, sin retornos de carro) y el backfill en 8 tandas por rango de id: 14.071 filas, de 0,1 a 12,6 s cada una. Después: 0 filas con un municipio o una provincia distintos de su polígono, 5 lugares activos con "Havana" (caen fuera de todo polígono) y 210 municipios distintos entre los activos. Una escritura como la del sync sobre "Reparto Bahia", en un bloque que se deshizo, dejó "Habana del Este · La Habana". **Falta:** volver a correr la consulta de la ficha después del próximo sync semanal.
+- **Verificado en la base (ronda 6):** `cuba_pois` 214002, "Reparto Bahia", está en Habana del Este, La Habana. En la app no se ve, por R6-01.
 
 ### R4-02 · Confirmar el pin de una zona deja el barrio como dirección
 
@@ -424,6 +433,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Esperado:** solo el mensaje en español ("Número cubano inválido…").
 - **Para decidir:** el regalo por teléfono acepta solo números cubanos (`cubanPhoneSchema`), aunque `find_user_by_phone` encuentra cuentas con número extranjero.
 - **Volver a probar:** los pasos de arriba y leer el aviso con `dump` en el primer segundo.
+- **Verificado (ronda 6, teléfono con master `a7e90c05`):** regalo por teléfono a +12025550140: el aviso dice "Número cubano inválido (+53 5XXXXXXX o 6XXXXXXX)".
 
 ### R5-02 · Atrás con el teclado abierto cierra la hoja entera
 
@@ -433,6 +443,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Esperado:** el primer Atrás cierra solo el teclado.
 - **Volver a probar:** los pasos de arriba; también en "Nuevo ticket" de Ayuda con el teclado abierto.
 - **Probado en el teléfono con el código de la rama:** con el teclado abierto en "Detalles de la recogida", el primer Atrás cerró solo el teclado (la hoja siguió abierta) y el segundo cerró la hoja. Tocar el fondo la sigue cerrando.
+- **Verificado (ronda 6, teléfono con master `a7e90c05`):** en "Agregar lugar", con "Prueba" escrito, el primer Atrás cerró solo el teclado y el texto quedó; el segundo cerró la hoja.
 
 ### R5-03 · Los interruptores de Ajustes no tienen etiqueta
 
@@ -443,6 +454,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Volver a probar:** `uiautomator dump` en Ajustes y buscar los nodos `checkable="true"`.
 - **Probado en el teléfono con el código de la rama:** los siete interruptores tienen su nombre, también "Alertas por SMS" y "Novedades por WhatsApp, SMS y correo".
 - **Además:** se etiquetaron los otros 10 interruptores de la app (modo oscuro, preferencias de viaje, contactos de confianza y los de compartir viaje y seguro en la reserva). La guardia `apps/client/src/__tests__/a11yLabels.test.ts` falla si aparece un `Switch` sin etiqueta en la app, o un botón de solo ícono sin etiqueta en el buscador o en la reserva.
+- **Verificado (ronda 6, teléfono con master `a7e90c05`):** los ocho interruptores de Ajustes tienen su nombre en `dump`.
 
 ### R5-04 · Botones de ícono sin etiqueta
 
@@ -452,6 +464,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Esperado:** "Volver", "Borrar" e "Intercambiar recogida y destino".
 - **Volver a probar:** `python scripts/qa/adb_ui.py dump | grep 'desc=""'` en esas dos pantallas.
 - **Probado en el teléfono con el código de la rama:** "Cerrar", "Intercambiar recogida y destino", "Volver" y "Borrar búsqueda".
+- **Verificado (ronda 6, teléfono con master `a7e90c05`):** "Cerrar", "Intercambiar recogida y destino", "Volver" y "Borrar búsqueda".
 
 ### R5-05 · Con la recogida fuera de Cuba, no hay precios ni explicación
 
@@ -461,6 +474,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Esperado:** el aviso de fuera de Cuba apenas se calcula el precio. Le pasa a quien pide un viaje para un familiar desde el exterior.
 - **Volver a probar:** sin ubicación de prueba, con un teléfono fuera de Cuba, o eligiendo como recogida una dirección de otro país.
 - **Probado en el teléfono con el código de la rama:** con la recogida en Foz do Iguaçu sale "El punto de recogida está fuera de Cuba. TriciGo solo opera dentro del país." y el botón dice "No pudimos calcular la tarifa"; intercambiando, sale el aviso del destino.
+- **Verificado (ronda 6, teléfono con master `a7e90c05`):** con la recogida en Foz do Iguaçu, el aviso de fuera de Cuba y el botón "No pudimos calcular la tarifa".
 
 ### R5-06 · Mapbox devuelve los lugares en inglés
 
@@ -491,6 +505,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Segunda causa, encontrada al probar el arreglo:** el mensaje aparecía y se borraba al minuto. La pantalla vuelve a calcular el precio cada 60 s (BUG-223) con `requestEstimate`, que borra el resultado del código. A un código válido le pasaba lo mismo: el descuento desaparecía del botón sin aviso y el viaje salía sin la promoción. Ahora ese refresco conserva el resultado y vuelve a validar el código solo si cambió el precio (`promoNeedsRevalidation`, `apps/client/src/lib/promoRefresh.ts`).
 - **Probado en el teléfono con el código de la rama:** "Código inválido" seguía a los 79 s y a los 139 s. Con BIENVENIDA, "¡Descuento de 850 CUP aplicado!" y el botón en 2,548 TRC siguieron igual después de dos refrescos, con una sola validación en `rpc_attempt_log`.
 - **Volver a probar:** los pasos de arriba.
+- **Verificado (ronda 6, teléfono con master `a7e90c05`):** "XYZ999" muestra "Código inválido", y el aviso siguió ahí después del recálculo de cada minuto (75 s).
 
 ### R5-09 · Las notificaciones del viaje llegan repetidas y en "Miscellaneous"
 
@@ -502,6 +517,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Segunda causa, encontrada al probar el arreglo:** al volver a la app después de que el chofer aceptó, el chequeo del vigilante y el tick de 3 s corrían juntos y los dos anunciaban el cambio: dos "¡Conductor asignado!" en el mismo segundo. Con red lenta pasa sin salir de la app. `rideWatcher` ahora hace un chequeo a la vez.
 - **Probado en el teléfono con el código de la rama:** al aceptar (con la app en segundo plano y al volver), el push del servidor y una sola local; al cancelar, lo mismo. Todas en el canal `rides`. La app en segundo plano no corre su JS: sus locales salen al volver a abrirla.
 - **Para decidir:** el push del servidor y la local siguen saliendo los dos por cada evento.
+- **Verificado (ronda 6, teléfono con master `a7e90c05`):** con la app en segundo plano, al aceptar llegó solo el push "Conductor asignado"; al volver salió una local, "¡Conductor asignado!". Con la app al frente sale un push y una local por evento. Todas en `rides`.
 
 ### R5-10 · "Conductor cerca" sin el nombre del conductor
 
@@ -511,6 +527,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Esperado:** "QA Moto está a ~2 minutos…" o, sin nombre, "Tu conductor está a ~2 minutos…".
 - **Volver a probar:** un viaje con el chofer a menos de 2 minutos al aceptar.
 - **Probado con pruebas unitarias** (sin nombre, vacío, solo espacios y "Ana", con los textos reales de los tres idiomas). En el teléfono no se pudo forzar: con QA Moto a 110 m de la recogida, la app calculaba 4 min por la ruta. El push del servidor (00402) ya dice "Tu conductor está a ~2 minutos…".
+- **Verificado (ronda 6, teléfono con master `a7e90c05`):** con QA Moto en el punto de recogida, el aviso dentro de la app dijo "Conductor cerca · QA Moto está a ~2 minutos". La notificación del sistema es el push del servidor, que no lleva nombre.
 
 ### R5-11 · Se puede pedir un envío con el formulario vacío
 
@@ -520,6 +537,69 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Esperado:** el botón deshabilitado, o un aviso, hasta que estén el paquete, el destinatario, su teléfono y el vehículo. Además, el servidor debería rechazar un envío sin destinatario.
 - **Volver a probar:** los pasos de arriba, y comprobar por SQL que no se creó ningún viaje.
 - **Probado en el teléfono con el código de la rama:** con el formulario vacío, "Solicitar envío" queda deshabilitado con "Completa los datos del envío: qué envías, quién lo recibe, su teléfono y el vehículo."; con los cuatro datos se habilita. No se pidió el envío.
+- **Verificado (ronda 6, teléfono con master `a7e90c05`):** "Solicitar envío · 3,410 TRC" queda deshabilitado, con el aviso de los datos que faltan.
+
+### R6-01 · Sin ubicación en Cuba, "reparto bahia" muestra un lugar de Google en Camagüey y esconde el nuestro
+
+- **Ronda 6, 2026-11-22.** Buscador de recogida, con el GPS en Foz do Iguaçu (la búsqueda no tiene origen en Cuba).
+- **Qué pasa:** el primer resultado es "Reparto Bahia Habana del este · G6C9+PG4, Camagüey". En `google_places_cache` (query 'reparto bahia') está en 21.5218, −77.7812, en la ciudad de Camagüey. Nuestro "Reparto Bahia" (`cuba_pois` 214002, Habana del Este, 23.1425, −82.3104) es el primero que devuelve `search_pois_smart`, y no aparece. Elegir el de Google pone la recogida a unos 500 km.
+- **Causa probable:** `scoreSearchResult` (`packages/utils/src/addressSearch.ts`) le resta 0,35 a una zona (`isZoneLevelResult`: "Reparto …"), y la fila de Google viene como `apartment_building`, sin esa resta. Sin origen en Cuba no hay distancia que hunda una fila mal ubicada, y con el tope de resultados la nuestra queda afuera. No es `dedupeSearchResults`: para dar por repetidos dos nombres parecidos exige que estén a menos de 5 km.
+- **Esperado:** nuestro "Reparto Bahia" en la lista.
+- **Volver a probar:** sin ubicación, o con el GPS fuera de Cuba, buscar "reparto bahia" en el buscador de recogida.
+
+### R6-02 · Direcciones con la ciudad repetida
+
+- **Ronda 6, 2026-11-22.** Buscar "reparto bahia" o "chef bahia".
+- **Qué pasa:** "Chef Bahía · Calle 129 #14402 /144 y 146, Reparto Reynold García, Matanzas, Matanzas, Matanzas".
+- **Causa:** `searchPoisSupabase` (`packages/utils/src/geo.ts`) arma `[address, municipality, province].join(', ')` sin mirar si la dirección ya termina en el municipio. Medido en prod: 345 lugares activos tienen la dirección terminada en su municipio y 141 en su provincia, y 48 direcciones empiezan con un espacio (" Calle 129 …").
+- **Esperado:** cada parte una sola vez.
+- **Volver a probar:** buscar "chef bahia".
+
+### R6-03 · Lector de pantalla: el servicio y el pago elegidos no se anuncian
+
+- **Ronda 6, 2026-11-22.** Elegir servicio, con Moto y TriciCoin elegidos.
+- **Qué pasa:** en `uiautomator dump`, las filas de Triciclo, Moto, Auto y Confort y los botones Efectivo, TriciCoin y Mixto tienen `selected="false"`, también los elegidos. Con TalkBack no se sabe cuál está elegido.
+- **Causa:** la fila de servicio (`apps/client/app/(tabs)/index.tsx:4116`) tiene `accessibilityState={{ disabled: motoLocked }}`, sin `selected`, y el botón de pago (`:4393`) no tiene `accessibilityState`. `ServiceTypeCard` (`packages/ui`) sí lo tiene, pero esta pantalla arma sus propias filas.
+- **Esperado:** `selected: true` en el servicio y el pago elegidos.
+- **Volver a probar:** `uiautomator dump` y buscar `selected="true"` en esas filas.
+
+### R6-04 · Al empezar el viaje, sigue el tiempo que faltaba hasta la recogida
+
+- **Ronda 6, 2026-11-22.** Viaje en Moto: QA Moto pasa a "En viaje" sin moverse del punto de recogida.
+- **Qué pasa:** "En viaje · 4.7 km restantes · ~1 min". El ~1 min es lo que faltaba para llegar a la recogida.
+- **Causa:** `useETA` (`apps/client/src/hooks/useETA.ts`) no recalcula si el chofer se movió menos de `MIN_MOVE_M` desde el último cálculo, aunque haya cambiado el destino: al pasar a `in_progress` deja de ser la recogida y pasa a ser el destino. Se corrige cuando el chofer avanza.
+- **Esperado:** al cambiar de estado, el tiempo se calcula hasta el destino nuevo.
+- **Volver a probar:** un viaje que arranca sin que el chofer se mueva (por SQL, como en esta ronda).
+
+### R6-05 · "Llegas ~1:24 AM": hora del teléfono y en inglés
+
+- **Ronda 6, 2026-11-22.** El mismo viaje, en curso.
+- **Qué pasa:** "Llegas ~1:24 AM" con la hora del teléfono (en Brasil, UTC−3). El chat del mismo viaje dice "12:27 a.m.", en hora de Cuba.
+- **Causa:** `formatArrivalTime` (`packages/utils/src/date.ts:222`) usa `getHours()` en la zona del teléfono y escribe "AM" o "PM" a mano.
+- **Esperado:** hora de Cuba y el mismo formato que el resto de la app.
+- **Volver a probar:** un viaje en curso con el teléfono en otra zona horaria.
+
+### R6-06 · Con el viaje terminado, el chat deja escribir y el mensaje desaparece sin aviso
+
+- **Ronda 6, 2026-11-22.** Viaje completado mientras el chat estaba abierto.
+- **Qué pasa:** el campo y "Enviar" siguen activos. El mensaje sale con su ✓ y a los segundos desaparece. No se vio ningún aviso, ni en `dump` ni en la captura. El servidor rechazó los dos intentos: `POST /rest/v1/ride_messages` respondió 400 a las 04:32:57 y a las 04:35:55 UTC (`chat_closed`, 00653).
+- **Causa a confirmar:** `useChat.ts:164` saca la burbuja y muestra un toast cuando el error es definitivo, pero el toast no apareció. La pantalla tampoco deshabilita el campo cuando el viaje termina.
+- **Esperado:** con el viaje terminado, el campo deshabilitado y un texto que diga que el chat se cerró.
+- **Volver a probar:** terminar un viaje con el chat abierto y escribir.
+
+### R6-07 · Después de confirmar una parada, la hoja "Agregar parada" se vuelve a abrir
+
+- **Ronda 6, 2026-11-22.** Viaje en curso → "Agregar parada" → Coppelia → "Confirmar parada".
+- **Qué pasa:** la parada se agrega (en el servidor, la tarifa pasa de 3,140 a 3,542 TRC), pero la hoja "Agregar parada" queda abierta, vacía y con el teclado. Hay que cerrarla con Atrás.
+- **Esperado:** la hoja se cierra y se ve el viaje con la parada.
+- **Volver a probar:** los pasos de arriba.
+
+### R6-08 · El viaje terminado no muestra la parada
+
+- **Ronda 6, 2026-11-22.** El mismo viaje, terminado.
+- **Qué pasa:** "Viaje completado" y el detalle en Mis viajes muestran solo Recogida → Destino; Coppelia no aparece. El desglose dice "Tarifa del viaje 3,542 CUP", sin separar los +402 de la parada.
+- **Esperado:** la parada en el recorrido.
+- **Volver a probar:** terminar un viaje con una parada.
 
 ## Notas de la ronda 3 (2026-11-20)
 
@@ -569,3 +649,22 @@ No son bugs todavía. Quedan anotadas para decidir.
   - **El bloqueo de pantalla:** "Pantalla siempre encendida" solo funciona con el teléfono cargando. Si no, se apaga y se bloquea, y desbloquearlo lo tiene que hacer una persona.
   - **Metro se detiene** cuando se cierra la última pestaña del navegador del panel de la app de escritorio. El teléfono sigue con el paquete que tiene en memoria hasta que Android cierra la app.
   - **`uiautomator dump` no responde** en la pantalla del viaje con chofer (el mapa se mueve). Ahí hace falta una captura, y por Wi-Fi tarda varios minutos.
+
+## Notas de la ronda 6 (2026-11-22)
+
+No son bugs todavía. Quedan anotadas para decidir.
+
+- **Dónde:** Samsung SM-E166P por depuración inalámbrica, dev client del 27/06, Metro en modo producción con el código de master `a7e90c05`, y María. No incluye #1250 (`a09dfcf3`, el chofer termina el viaje desde el rastro GPS), que cambió la pantalla del viaje del pasajero. El GPS real estaba en Foz do Iguaçu, y la recogida se puso a mano en El Capitolio. No hubo emulador: el disco tenía 0,92 GB libres.
+- **Aislamiento de las cuentas de prueba (00685):** con 6 choferes reales en línea, las ofertas de los viajes de María solo le llegaron a QA Moto.
+- **Siguen abiertos:** R2-06 ("Viaje compartido · Dejar de compartir" sin haber compartido nada) y R2-09 (46,253 TC valen $48.18 en el inicio y ≈ $48.71 en la billetera).
+- **Notificaciones:** con la app al frente, cada evento sale dos veces, el push y la local: "Viaje iniciado" sale dos veces con casi el mismo texto, y la local "¡Tu conductor llegó!" no tiene texto. El mensaje del chat llega en el canal `rides`. Es lo que R5-09 dejó para decidir.
+- **Chat:** las respuestas rápidas "5 minutos más", "Ya salgo" y "Espera un momento" siguen saliendo con el viaje en curso.
+- **Parada:** la confirmación dice "+402 CUP" (lo demás está en TRC) y "El total final se calcula según la ruta real", pero se cobró el estimado más la parada: 3,542 (`strict_parity_applied`).
+- **Pasajeros:** los botones "−" y "+" tienen como etiqueta el mismo signo.
+- **Notas anteriores que siguen:** el viaje cancelado muestra "3,140 TRC" en Mis viajes (ronda 3), y "Lugares guardados" vacío tiene dos "Agregar lugar" (ronda 4).
+- **Cancelación:** se canceló a los 171 s de aceptado. Era la primera tardía del día: la hoja dijo "Sin penalización" y el servidor guardó el evento sin calificación (la gracia). No se llegó a probar dentro de los 120 s. Otra cancelación tardía de María antes de 24 h le bajaría la calificación, y es la cuenta de los revisores de las tiendas.
+- **No probado:** R2-08 (cortar internet corta también la depuración por Wi-Fi), R3-07, un envío completo (sale un SMS al destinatario) y la app del conductor (ninguna cuenta de prueba de chofer puede iniciar sesión).
+- **Entorno:**
+  - Por Wi-Fi, una captura con `screencap` + `pull` tardó 0,2 s (en la ronda 5, 3 min y medio). `uiautomator dump` sigue fallando en "Buscando conductor" y en el viaje con chofer, y ahí se trabajó con capturas.
+  - El botón "Tools" del dev client tapa "Centrar en mi ubicación"; tocarlo abre el menú del dev client.
+  - A mitad de la ronda, Eduardo instaló TriciGo Conductor 1.8.0 desde Play en el mismo teléfono.
