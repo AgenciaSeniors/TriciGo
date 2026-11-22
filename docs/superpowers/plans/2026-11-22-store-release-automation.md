@@ -37,7 +37,9 @@
 
 The voseo guard (`packages/utils/src/__tests__/copyTuteo.test.ts`, lines 331-334) already reads every `.md`/`.txt` under `apps/{client,driver}/store-metadata/es`, so the release notes are covered without touching it.
 
-All commands run from the worktree root. Test command for everything in this plan: `pnpm test:release` (after Task 1 adds it), or `node --test "scripts/release/**/*.test.mjs"`.
+All commands run from the worktree root. Test command for everything in this plan: `pnpm test:release` (after Task 1 adds it), which is `node scripts/release/run-tests.mjs`.
+
+Also created: `scripts/release/run-tests.mjs`, the test runner (Task 1), because the CI job runs Node 20.
 
 ---
 
@@ -76,11 +78,41 @@ four binaries always come from the same commit. Then one leg per app and platfor
 `fail-fast: false`, so a failure while publishing iOS does not stop Android.
 ```
 
-- [ ] **Step 3: Commit**
+- [ ] **Step 3: How `eas submit` gets the App Store key.** Read in eas-cli 24.7.0
+(`build/submit/ios/IosSubmitCommand.js`, `resolveAscApiKeySource`): it takes `ascApiKeyPath`,
+`ascApiKeyIssuerId` and `ascApiKeyId` from the submit profile in `eas.json`, or else the key
+stored in EAS. The `EXPO_ASC_*` variables are read only for build credentials and TestFlight
+setup. In "App Store", step 1, replace
+
+```
+   `--no-auto-testflight-setup` (no TestFlight group is created as a side effect), with the
+   key passed through `EXPO_ASC_API_KEY_PATH`, `EXPO_ASC_KEY_ID` and `EXPO_ASC_ISSUER_ID` and
+   written to a temporary file that the job deletes. Apple has no REST API to upload a binary.
+```
+
+with
+
+```
+   `--no-auto-testflight-setup` (no TestFlight group is created as a side effect). The key is
+   written to a temporary file that the job deletes, and the runner's copy of `eas.json` gets
+   `ascApiKeyPath`, `ascApiKeyId` and `ascApiKeyIssuerId` in `submit.production.ios` (eas-cli
+   24.7.0 reads the key only from there or from EAS). Nothing of it is committed. Apple has no
+   REST API to upload a binary.
+```
+
+- [ ] **Step 4: Play never replaces a staged rollout.** In "Google Play", after step 1, add:
+
+```
+   If the production track has any release `inProgress` or `halted`, of this version code or
+   another, the run stops: replacing the track would drop that rollout. It is handled in Play
+   Console.
+```
+
+- [ ] **Step 5: Commit**
 
 ```bash
 git add docs/superpowers/specs/2026-11-22-store-release-automation-design.md
-git commit -m "docs(release): POSTs are never retried; a failed build stops every publish"
+git commit -m "docs(release): retries, failed builds, the eas submit key and staged rollouts"
 ```
 
 ---
@@ -237,20 +269,49 @@ Novedades de TriciGo Conductor:
 • El chat queda por encima del teclado.
 ```
 
-- [ ] **Step 6: Add the package scripts**
+- [ ] **Step 6: Add a test runner that works on Node 20**
+
+The CI job that will run these tests (`ci.yml`, "Lint, Type Check & Test") uses Node 20, which does
+not expand a quoted glob in `node --test` (Node 22 does). The runner lists the files itself, so a
+new test file is never forgotten and the command behaves the same on 20, 22 and 24.
+
+`scripts/release/run-tests.mjs`:
+
+```js
+// Runs every scripts/release/test/*.test.mjs with node --test, on any Node >= 20.
+import { readdirSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const dir = join(dirname(fileURLToPath(import.meta.url)), 'test');
+const files = readdirSync(dir).filter((f) => f.endsWith('.test.mjs')).sort().map((f) => join(dir, f));
+if (!files.length) {
+  console.error('no test files in scripts/release/test');
+  process.exit(1);
+}
+console.log(`running ${files.length} test files`);
+const r = spawnSync(process.execPath, ['--test', ...files], { stdio: 'inherit' });
+process.exit(r.status ?? 1);
+```
+
+- [ ] **Step 7: Add the package scripts**
 
 In `package.json` `scripts`, after `"test:cross-review"`:
 
 ```json
-    "test:release": "node --test \"scripts/release/**/*.test.mjs\"",
+    "test:release": "node scripts/release/run-tests.mjs",
     "check:release-notes": "node scripts/release/release-notes.mjs client driver",
 ```
 
-- [ ] **Step 7: Run both**
+- [ ] **Step 8: Run both, also on Node 20**
 
-Run: `pnpm test:release` → PASS. Run: `pnpm check:release-notes` → two `ok` lines (463 and 447 characters).
+Run: `pnpm test:release` → `running 1 test files`, PASS.
+Run: `npx -y node@20 scripts/release/run-tests.mjs` → the same file count, PASS (this is the Node of
+the CI job).
+Run: `pnpm check:release-notes` → two `ok` lines (463 and 447 characters).
 
-- [ ] **Step 8: Commit**
+- [ ] **Step 9: Commit**
 
 ```bash
 git add scripts/release apps/client/store-metadata/es/release-notes.txt apps/driver/store-metadata/es/release-notes.txt package.json
@@ -882,17 +943,25 @@ test('editableAppInfo skips the live app info', () => {
   assert.equal(editableAppInfo([infos[0]]), null);
 });
 
+const ready = {
+  versionState: 'PREPARE_FOR_SUBMISSION', buildState: 'VALID', buildAttached: true, notesSet: true,
+  missingAge: [], openSubmissions: [], appInfoFound: true,
+};
+
 test('reviewBlockers lists every missing condition, incident 2026-09-09 included', () => {
-  assert.deepEqual(
-    reviewBlockers({ buildState: 'VALID', buildAttached: true, notesSet: true, missingAge: [], openSubmissions: [], appInfoFound: true }),
-    [],
-  );
+  assert.deepEqual(reviewBlockers(ready), []);
   const blockers = reviewBlockers({
-    buildState: 'PROCESSING', buildAttached: false, notesSet: false, missingAge: ['socialMedia'],
-    openSubmissions: [{ id: 's1', attributes: { state: 'UNRESOLVED_ISSUES' } }], appInfoFound: true,
+    ...ready, buildState: 'PROCESSING', buildAttached: false, notesSet: false, missingAge: ['socialMedia'],
+    openSubmissions: [{ id: 's1', attributes: { state: 'UNRESOLVED_ISSUES' } }],
   });
   assert.equal(blockers.length, 5);
   assert.match(blockers.join(' | '), /s1 is UNRESOLVED_ISSUES/);
+});
+
+test('only a version in PREPARE_FOR_SUBMISSION is sent to review from here', () => {
+  const blockers = reviewBlockers({ ...ready, versionState: 'DEVELOPER_REJECTED' });
+  assert.equal(blockers.length, 1);
+  assert.match(blockers[0], /DEVELOPER_REJECTED/);
 });
 ```
 
@@ -966,8 +1035,13 @@ export function editableAppInfo(appInfos) {
   );
 }
 
-export function reviewBlockers({ buildState, buildAttached, notesSet, missingAge, openSubmissions, appInfoFound }) {
+// A DEVELOPER_REJECTED version is updated (build and notes) but never submitted from here:
+// the spec allows a new submission only for a version in PREPARE_FOR_SUBMISSION.
+export function reviewBlockers({ versionState: state, buildState, buildAttached, notesSet, missingAge, openSubmissions, appInfoFound }) {
   const blockers = [];
+  if (state !== 'PREPARE_FOR_SUBMISSION') {
+    blockers.push(`the version is ${state}; only a version in PREPARE_FOR_SUBMISSION is sent to review from here`);
+  }
   if (buildState !== 'VALID') blockers.push(`the build is ${buildState}, not VALID`);
   if (!buildAttached) blockers.push('the build is not attached to the version');
   if (!notesSet) blockers.push('the release notes (whatsNew) are not set');
@@ -981,7 +1055,7 @@ export function reviewBlockers({ buildState, buildAttached, notesSet, missingAge
 - [ ] **Step 4: Run test to verify it passes**
 
 Run: `node --test scripts/release/test/app-store-decide.test.mjs`
-Expected: PASS, 11 tests.
+Expected: PASS, 12 tests.
 
 - [ ] **Step 5: Commit**
 
@@ -1015,7 +1089,8 @@ const base = { appId: 'APP1', version: '1.8.1', buildNumber: '45', notes: 'Noved
 const asc = (fetchImpl) => createAsc({ keyId: 'K', issuerId: 'I', privateKeyPem: pem, fetchImpl, sleep: async () => {} });
 
 const released = { id: 'v180', attributes: { versionString: '1.8.0', appVersionState: 'READY_FOR_DISTRIBUTION' } };
-const buildRow = (state) => ({ data: [{ id: 'B45', attributes: { processingState: state } }] });
+// fakeFetch serializes only the `json` field, so the build list goes inside it.
+const buildRow = (state) => ({ json: { data: [{ id: 'B45', attributes: { processingState: state } }] } });
 const routes = (over = {}) => ({
   [`GET ${API}/v1/builds`]: buildRow('VALID'),
   [`GET ${API}/v1/apps/APP1/appStoreVersions`]: { json: { data: [released] } },
@@ -1090,6 +1165,18 @@ test('an existing editable version gets this build and the notes', async () => {
   }));
   const r = await publishIos({ ...base, asc: asc(fetchImpl), mode: 'draft' });
   assert.equal(r.outcome, 'draft');
+  assert.deepEqual(writes(calls), ['PATCH /v1/appStoreVersions/v181/relationships/build', 'PATCH /v1/appStoreVersionLocalizations/L1']);
+});
+
+test('a DEVELOPER_REJECTED version gets the build and notes but is never submitted from here', async () => {
+  const canceled = { id: 'v181', attributes: { versionString: '1.8.1', appVersionState: 'DEVELOPER_REJECTED' } };
+  const { fetchImpl, calls } = fakeFetch(routes({
+    [`GET ${API}/v1/apps/APP1/appStoreVersions`]: { json: { data: [released, canceled] } },
+    [`PATCH ${API}/v1/appStoreVersions/v181/relationships/build`]: { status: 204, text: '' },
+  }));
+  const r = await publishIos({ ...base, asc: asc(fetchImpl), mode: 'review' });
+  assert.equal(r.outcome, 'left-draft');
+  assert.match(r.reason, /DEVELOPER_REJECTED/);
   assert.deepEqual(writes(calls), ['PATCH /v1/appStoreVersions/v181/relationships/build', 'PATCH /v1/appStoreVersionLocalizations/L1']);
 });
 
@@ -1256,6 +1343,7 @@ export async function publishIos({ asc, appId, version, buildNumber, notes, mode
   const q = new URLSearchParams({ 'filter[app]': appId, 'filter[platform]': 'IOS', 'filter[state]': OPEN_SUBMISSION_STATES.join(','), limit: '10' });
   const openSubmissions = (await asc.get(`/v1/reviewSubmissions?${q}`)).data;
   const blockers = reviewBlockers({
+    versionState: decision.action === 'create' ? 'PREPARE_FOR_SUBMISSION' : versionState(decision.version),
     buildState: build.attributes.processingState, buildAttached: true, notesSet: Boolean(notes),
     missingAge, openSubmissions, appInfoFound: Boolean(info),
   });
@@ -1351,12 +1439,12 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
 - [ ] **Step 4: Run test to verify it passes**
 
 Run: `node --test scripts/release/test/app-store.test.mjs`
-Expected: PASS, 10 tests.
+Expected: PASS, 11 tests.
 
 - [ ] **Step 5: Run every release test**
 
 Run: `pnpm test:release`
-Expected: PASS, 44 tests.
+Expected: `running 7 test files`, PASS, 46 tests.
 
 - [ ] **Step 6: Commit**
 
@@ -1434,6 +1522,15 @@ test('planPlay stops on a staged or halted release of the same version code', ()
   const staged = { name: '1.8.1 (41)', versionCodes: ['41'], status: 'inProgress' };
   const plan = planPlay({ releases: [staged] }, { versionCode: '41', version: '1.8.1', status: 'completed', notes: 'N' });
   assert.deepEqual([plan.commit, plan.outcome], [false, 'stopped']);
+});
+
+test('planPlay never replaces a staged or halted rollout of another version code', () => {
+  for (const status of ['inProgress', 'halted']) {
+    const other = { name: '1.8.0 (40)', versionCodes: ['40'], status, userFraction: 0.2 };
+    const plan = planPlay({ releases: [live, other] }, { versionCode: '41', version: '1.8.1', status: 'draft', notes: 'N' });
+    assert.deepEqual([plan.upload, plan.commit, plan.outcome], [false, false, 'stopped'], status);
+    assert.match(plan.reason, /1\.8\.0 \(40\)/);
+  }
 });
 
 test('draft: token, edit, track, download, upload, track update, validate, commit', async () => {
@@ -1521,7 +1618,16 @@ const HOST = 'https://androidpublisher.googleapis.com';
 
 export function planPlay(track, { versionCode, version, status, notes }) {
   const code = String(versionCode);
-  const existing = (track?.releases ?? []).find((r) => (r.versionCodes ?? []).map(String).includes(code));
+  const releases = track?.releases ?? [];
+  // tracks.update replaces the whole list: a staged or halted rollout of another version
+  // code would be dropped with its userFraction. That stays in Play Console.
+  const staged = releases.find(
+    (r) => ['inProgress', 'halted'].includes(r.status) && !(r.versionCodes ?? []).map(String).includes(code),
+  );
+  if (staged) {
+    return { upload: false, commit: false, outcome: 'stopped', reason: `${staged.name} is ${staged.status} in production; finish or halt it in Play Console first` };
+  }
+  const existing = releases.find((r) => (r.versionCodes ?? []).map(String).includes(code));
   const release = { name: `${version} (${code})`, versionCodes: [code], status, releaseNotes: [{ language: 'es-419', text: notes }] };
   const update = { track: 'production', releases: [release] };
   if (!existing) return { upload: true, commit: true, track: update };
@@ -1658,7 +1764,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
 - [ ] **Step 4: Run test to verify it passes**
 
 Run: `node --test scripts/release/test/google-play.test.mjs`
-Expected: PASS, 10 tests. If the 503 test sees a commit, the upload call is being retried: the upload must not pass `safeToRetry`.
+Expected: PASS, 11 tests. Then `pnpm test:release`: `running 8 test files`, 57 tests. If the 503 test sees a commit, the upload call is being retried: the upload must not pass `safeToRetry`.
 
 - [ ] **Step 5: Commit**
 
@@ -1858,8 +1964,20 @@ jobs:
           if [ "$rc" -ne 3 ]; then exit "$rc"; fi
           umask 077
           printf '%s' "$ASC_API_KEY_P8" > "$RUNNER_TEMP/asc.p8"
-          EXPO_ASC_API_KEY_PATH="$RUNNER_TEMP/asc.p8" EXPO_ASC_KEY_ID="$ASC_KEY_ID" EXPO_ASC_ISSUER_ID="$ASC_ISSUER_ID" \
-            eas submit -p ios --id "$BUILD_ID" --non-interactive --no-auto-testflight-setup
+          # eas-cli 24.7.0 takes the App Store key for `submit` only from eas.json or from EAS
+          # (IosSubmitCommand.resolveAscApiKeySource), not from EXPO_ASC_* variables. This edits
+          # the runner's copy only; nothing is committed.
+          node -e "
+            const fs = require('fs');
+            const j = JSON.parse(fs.readFileSync('eas.json', 'utf8'));
+            Object.assign(j.submit.production.ios, {
+              ascApiKeyPath: process.env.RUNNER_TEMP + '/asc.p8',
+              ascApiKeyId: process.env.ASC_KEY_ID,
+              ascApiKeyIssuerId: process.env.ASC_ISSUER_ID,
+            });
+            fs.writeFileSync('eas.json', JSON.stringify(j, null, 2));
+          "
+          eas submit -p ios --profile production --id "$BUILD_ID" --non-interactive --no-auto-testflight-setup
 
       - name: Delete the App Store key file
         if: always() && matrix.platform == 'ios'
@@ -1914,7 +2032,8 @@ Notes for the implementer:
 - `parseArgs` treats `--build-number ""` as an empty string; that is fine for `check`.
 - `setup-node` with `cache: ''` disables the cache; with `pnpm` and no pnpm installed it would fail, hence the expression.
 - GitHub lists a `workflow_dispatch` workflow only once the file is on the default branch. The first `check` run therefore happens after the merge, and a `release/<version>` branch must start from a master that already has this file.
-- `eas submit` reads the App Store key from `EXPO_ASC_API_KEY_PATH`, `EXPO_ASC_KEY_ID` and `EXPO_ASC_ISSUER_ID` (that is how the 1.7.3 and 1.8.0 builds went up from Eduardo's PC, with the same values in `eas.json`). If the first `draft` run shows `eas submit` asking for an Apple ID login instead, write the three values into `submit.production.ios` of the runner's copy of `eas.json` (`ascApiKeyPath`, `ascApiKeyId`, `ascApiKeyIssuerId`) before the call; never commit them.
+- `eas submit` reads the App Store key only from `submit.production.ios` in `eas.json` or from EAS (read in eas-cli 24.7.0, `build/submit/ios/IosSubmitCommand.js`, `resolveAscApiKeySource`). That is why the step writes the three fields into the runner's copy of `eas.json`, exactly as the 1.7.3 and 1.8.0 uploads did on Eduardo's PC.
+- The edited `eas.json` stays in the runner's checkout until the job ends; no later step reads it, and the key file it points to is deleted by the next step.
 
 - [ ] **Step 2: Parse it**
 
@@ -2030,7 +2149,8 @@ Then run the workflow in `check` mode from master.
 | `not sent to review: review submission ... is ...` | Another submission is open; send this one from the console |
 | `empty review submission ... cannot be deleted by API` | Check App Store Connect before any new run |
 | `Play will not send these changes to review automatically` | Send them from Play Console |
-| `version code N is inProgress` | Change the staged rollout in Play Console |
+| `... is inProgress in production` (or `halted`) | Finish or halt the staged rollout in Play Console, then run again |
+| `the version is DEVELOPER_REJECTED; only a version in PREPARE_FOR_SUBMISSION is sent` | The build and notes are set: send it from App Store Connect |
 
 Running again is safe: the builds of the same commit are reused, the App Store version is
 reused while it is editable, and Play skips a version code it already has.
@@ -2049,7 +2169,8 @@ Replace `#<PR>` with the PR number once it exists.
 - [ ] **Step 5: Run everything that this plan touches**
 
 Run, each separately, and keep the output for the PR:
-- `pnpm test:release` → PASS
+- `pnpm test:release` → `running 8 test files`, 57 tests, PASS
+- `npx -y node@20 scripts/release/run-tests.mjs` → the same, on the Node of the CI job
 - `pnpm check:release-notes` → two `ok`
 - `pnpm test:review-areas` → PASS
 - `pnpm test:pr-gate` → PASS
