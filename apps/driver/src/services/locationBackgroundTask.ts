@@ -136,11 +136,18 @@ interface BgTaskContext {
 // next call takes the initial-start path.
 let startedMode: BgTaskMode | null = null;
 
+// Bumped by every write or delete of the ctx. The task body captures it before
+// reading the ctx and writes only if it did not change meanwhile: an answer that
+// arrives late (the ride check, a sign-out) must not overwrite a newer ctx, such
+// as the next ride the driver accepted while the check was in flight.
+let ctxGeneration = 0;
+
 /**
  * Persist context the TaskManager task needs to upload locations.
  * Called by the React hook before starting the task.
  */
 export async function persistBgTaskContext(ctx: BgTaskContext): Promise<void> {
+  ctxGeneration += 1;
   try {
     // A plain write, deliberately. Never delete-then-write here: this runs on
     // every AppState → 'active' (useDriverLocation → startBgLocationTracking),
@@ -163,6 +170,7 @@ export async function persistBgTaskContext(ctx: BgTaskContext): Promise<void> {
  * goes offline so the next session starts clean.
  */
 export async function clearBgTaskContext(): Promise<void> {
+  ctxGeneration += 1;
   try {
     await SecureStore.deleteItemAsync(CTX_KEY, CTX_STORE_OPTIONS);
   } catch {
@@ -394,37 +402,41 @@ async function readSessionPresence(): Promise<'present' | 'absent' | 'unknown'> 
   return didAuthStorageReadFail() ? 'unknown' : 'absent';
 }
 
-// The statuses in which the ride's driver is still driving it. A Record, so a
-// new status has to be placed here on purpose.
-const RIDE_STILL_DRIVEN: Record<RideStatus, boolean> = {
+// The statuses after which a ride takes no more points. A Record, so a new
+// status has to be placed here on purpose.
+const RIDE_OVER: Record<RideStatus, boolean> = {
   searching: false,
-  accepted: true,
-  driver_en_route: true,
-  arrived_at_pickup: true,
-  in_progress: true,
-  arrived_at_destination: true,
-  completed: false,
-  canceled: false,
-  disputed: false,
+  accepted: false,
+  driver_en_route: false,
+  arrived_at_pickup: false,
+  in_progress: false,
+  arrived_at_destination: false,
+  completed: true,
+  canceled: true,
+  disputed: true,
 };
 
 /**
- * True when the task should stop recording against this ride: it ended, or it
- * is no longer this driver's (support released or reassigned it, so RLS no
- * longer lets him read it). False when the answer is unknown (an error), so a
- * bad connection never cuts a live trail.
+ * True only for the case the server cannot handle: the ride is over and is
+ * still this driver's. tg_ride_location_events_guard keeps every point of the
+ * ride's driver whatever the status, where the former rider and the share link
+ * can read it. Everything else keeps recording, because the guard already drops
+ * points the ride should not take (another driver, or no driver once the 00686
+ * reclaim window is over) and keeps the ones it should: a ride released by
+ * silence (searching, no driver) goes back to this driver on his next heartbeat
+ * (00686), and its points are the record of the trip. An unreadable ride or an
+ * error also keeps recording, so a bad connection never cuts a live trail.
  */
-async function rideNoLongerDriven(rideId: string, driverId: string): Promise<boolean> {
+async function rideOverForDriver(rideId: string, driverId: string): Promise<boolean> {
   try {
     const { data, error } = await getSupabaseClient()
       .from('rides')
       .select('status, driver_id')
       .eq('id', rideId)
       .maybeSingle();
-    if (error) return false;
-    if (!data) return true;
+    if (error || !data) return false;
     const row = data as { status?: RideStatus; driver_id?: string | null };
-    return row.driver_id !== driverId || !(row.status && RIDE_STILL_DRIVEN[row.status]);
+    return row.driver_id === driverId && !!row.status && RIDE_OVER[row.status];
   } catch {
     return false;
   }
@@ -449,6 +461,7 @@ TaskManager.defineTask(LOCATION_TASK, async ({ data, error }) => {
   // shut its own location updates down — killing the heartbeat and making the
   // driver unmatchable until he relaunched the app (Sentry TRICIGO-MOBILE-14).
   // Reads should now succeed (CTX_STORE_OPTIONS), so this flag is the safety net.
+  const generationAtRead = ctxGeneration;
   let raw: string | null = null;
   let ctxReadFailed = false;
   try {
@@ -507,6 +520,8 @@ TaskManager.defineTask(LOCATION_TASK, async ({ data, error }) => {
     lastBgHeartbeatMs = nowMs;
     const session = await readSessionPresence();
     if (session === 'absent') {
+      // A shift started meanwhile (a sign-in that went online) has its own ctx.
+      if (ctxGeneration !== generationAtRead) return;
       startedMode = null;
       await Location.stopLocationUpdatesAsync(LOCATION_TASK).catch(() => {});
       await clearBgTaskContext();
@@ -523,9 +538,13 @@ TaskManager.defineTask(LOCATION_TASK, async ({ data, error }) => {
       rideId &&
       session === 'present' &&
       AppState.currentState !== 'active' &&
-      (await rideNoLongerDriven(rideId, ctx.driverId))
+      (await rideOverForDriver(rideId, ctx.driverId))
     ) {
-      await persistBgTaskContext({ ...ctx, rideId: null });
+      // This batch's points do not go to the finished ride either way. The ctx
+      // is unbound only if nothing rewrote it meanwhile (the next ride).
+      if (ctxGeneration === generationAtRead) {
+        await persistBgTaskContext({ ...ctx, rideId: null });
+      }
       rideId = null;
     }
   }

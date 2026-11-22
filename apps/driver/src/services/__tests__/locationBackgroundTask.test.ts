@@ -13,8 +13,11 @@
 // - The ride. The 5 s poll that unbinds a finished ride lives on the screen, and the server keeps
 //   every point of the ride's driver whatever the ride's status, where the former rider and the
 //   share link can read it. In the background, with a session, the task asks for the ride and
-//   stops recording against it once it is over or no longer his. When it cannot tell, it keeps
-//   recording.
+//   stops recording against it only when it is over and still his. Everything else keeps
+//   recording: the server's guard drops what a ride should not take, and a ride released by
+//   silence goes back to this driver on his next heartbeat (00686).
+//
+// A late answer never overwrites a newer ctx (the next ride, a new shift).
 // ============================================================
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -74,12 +77,15 @@ let sessionResult: { data: { session: unknown }; error: unknown } = {
   error: null,
 };
 let getSessionThrows = false;
+let sessionGate: Promise<void> | null = null;
 let storageReadFailed = false;
 let rideResult: { data: unknown; error: unknown } = {
   data: { status: 'in_progress', driver_id: 'driver-profile-1' },
   error: null,
 };
-const rideQuery = vi.fn((_rideId: string) => rideResult);
+const rideQuery = vi.fn(
+  async (_rideId: string): Promise<{ data: unknown; error: unknown }> => rideResult,
+);
 vi.mock('@tricigo/api', () => ({
   driverService: { sendHeartbeat: (driverId: string) => sendHeartbeat(driverId) },
   locationService: { recordRideLocation: (row: unknown) => recordRideLocation(row) },
@@ -87,6 +93,7 @@ vi.mock('@tricigo/api', () => ({
     auth: {
       getSession: async () => {
         if (getSessionThrows) throw new Error('storage exploded');
+        if (sessionGate) await sessionGate;
         return sessionResult;
       },
     },
@@ -126,7 +133,9 @@ describe('background location task, heartbeat tick', () => {
     appState = 'background';
     sessionResult = { data: { session: { access_token: 'x' } }, error: null };
     getSessionThrows = false;
+    sessionGate = null;
     storageReadFailed = false;
+    rideQuery.mockImplementation(async () => rideResult);
     rideResult = { data: { status: 'in_progress', driver_id: 'driver-profile-1' }, error: null };
     recordRideLocation.mockImplementation(async () => undefined);
     await import('../locationBackgroundTask');
@@ -176,6 +185,24 @@ describe('background location task, heartbeat tick', () => {
       expect(rideQuery).not.toHaveBeenCalled();
     });
 
+    it('does not end a shift that started while the session was being read', async () => {
+      let release: (() => void) | null = null;
+      sessionGate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      sessionResult = { data: { session: null }, error: null };
+      const pending = runBatch();
+      await vi.waitFor(() => expect(release).not.toBeNull());
+
+      const { persistBgTaskContext } = await import('../locationBackgroundTask');
+      await persistBgTaskContext({ driverId: 'driver-profile-2', rideId: null, mode: 'online' });
+      release!();
+      await pending;
+
+      expect(stopLocationUpdatesAsync).not.toHaveBeenCalled();
+      expect(JSON.parse(storedCtx!)).toMatchObject({ driverId: 'driver-profile-2' });
+    });
+
     it('carries on when reading the session throws', async () => {
       getSessionThrows = true;
       await runBatch();
@@ -200,20 +227,53 @@ describe('background location task, heartbeat tick', () => {
       },
     );
 
-    it('stops recording against a ride that is now another driver\'s', async () => {
+    it('keeps recording against a ride released by silence (00686 gives it back)', async () => {
+      rideResult = { data: { status: 'searching', driver_id: null }, error: null };
+      await runBatch();
+
+      expect(recordRideLocation).toHaveBeenCalledTimes(1);
+      expect(storedRideId()).toBe('ride-1');
+    });
+
+    it('keeps recording when the ride is another driver\'s now (the server drops those points)', async () => {
       rideResult = { data: { status: 'accepted', driver_id: 'someone-else' }, error: null };
       await runBatch();
 
-      expect(recordRideLocation).not.toHaveBeenCalled();
-      expect(storedRideId()).toBeNull();
+      expect(recordRideLocation).toHaveBeenCalledTimes(1);
+      expect(storedRideId()).toBe('ride-1');
     });
 
-    it('stops recording against a ride the driver can no longer read', async () => {
+    it('keeps recording when the driver can no longer read the ride', async () => {
       rideResult = { data: null, error: null };
       await runBatch();
 
+      expect(recordRideLocation).toHaveBeenCalledTimes(1);
+      expect(storedRideId()).toBe('ride-1');
+    });
+
+    it('does not unbind the next ride when the answer about the previous one arrives late', async () => {
+      let answer: ((value: { data: unknown; error: unknown }) => void) | null = null;
+      rideQuery.mockImplementation(
+        () => new Promise<{ data: unknown; error: unknown }>((resolve) => {
+          answer = resolve;
+        }),
+      );
+      const pending = runBatch();
+      await vi.waitFor(() => expect(rideQuery).toHaveBeenCalledWith('ride-1'));
+
+      // The driver accepts ride-2 while the check of ride-1 is in flight.
+      const { persistBgTaskContext } = await import('../locationBackgroundTask');
+      await persistBgTaskContext({ driverId: 'driver-profile-1', rideId: 'ride-2', mode: 'ride' });
+      answer!({ data: { status: 'canceled', driver_id: 'driver-profile-1' }, error: null });
+      await pending;
+
+      expect(storedRideId()).toBe('ride-2');
       expect(recordRideLocation).not.toHaveBeenCalled();
-      expect(storedRideId()).toBeNull();
+
+      // The next batch (within the same heartbeat tick) records against ride-2.
+      await runBatch();
+      expect(recordRideLocation).toHaveBeenCalledTimes(1);
+      expect(recordRideLocation.mock.calls[0]?.[0]).toMatchObject({ ride_id: 'ride-2' });
     });
 
     it('keeps recording when the ride cannot be checked', async () => {
