@@ -1029,7 +1029,12 @@ function AddressSearchInputInner({
         />
         {isSearching && <ActivityIndicator size="small" color={colors.brand.orange} />}
         {query.length > 0 && !isSearching && (
-          <Pressable onPress={handleClear} hitSlop={8}>
+          <Pressable
+            onPress={handleClear}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={t('ride.clear_search_a11y', { defaultValue: 'Borrar búsqueda' })}
+          >
             <Ionicons name="close-circle" size={18} color={isDark ? darkColors.text.secondary : colors.neutral[400]} />
           </Pressable>
         )}

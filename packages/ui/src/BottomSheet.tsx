@@ -1,6 +1,7 @@
-import React from 'react';
-import { View, Pressable, Modal, KeyboardAvoidingView, Platform } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { View, Pressable, Modal, Keyboard, KeyboardAvoidingView, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { shouldSheetCloseOnBack } from '@tricigo/utils';
 
 export interface BottomSheetProps {
   visible: boolean;
@@ -16,13 +17,44 @@ export function BottomSheet({
   className,
 }: BottomSheetProps) {
   const insets = useSafeAreaInsets();
+  const keyboardVisible = useRef(Keyboard.isVisible());
+  const keyboardHiddenAt = useRef<number | null>(null);
+
+  useEffect(() => {
+    const showSubscription = Keyboard.addListener('keyboardDidShow', () => {
+      keyboardVisible.current = true;
+    });
+    const hideSubscription = Keyboard.addListener('keyboardDidHide', () => {
+      keyboardVisible.current = false;
+      keyboardHiddenAt.current = Date.now();
+    });
+    return () => {
+      showSubscription.remove();
+      hideSubscription.remove();
+    };
+  }, []);
+
+  const handleRequestClose = () => {
+    if (!onClose) return;
+    // Android can deliver keyboardDidHide before onRequestClose for the same Back.
+    if (!shouldSheetCloseOnBack({
+      keyboardVisible: keyboardVisible.current || Keyboard.isVisible(),
+      keyboardHiddenAt: keyboardHiddenAt.current,
+      now: Date.now(),
+    })) {
+      Keyboard.dismiss();
+      return;
+    }
+    onClose();
+  };
+
   return (
     <Modal
       visible={visible}
       transparent
       animationType="slide"
       statusBarTranslucent
-      onRequestClose={onClose}
+      onRequestClose={onClose ? handleRequestClose : undefined}
     >
       {/* KeyboardAvoidingView lifts the sheet above the keyboard so inputs
           and bottom action buttons stay reachable (critical on iOS — Android

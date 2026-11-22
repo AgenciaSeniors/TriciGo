@@ -262,6 +262,34 @@ describe('startRideWatcher', () => {
     expect(useRideStore.getState().activeRide?.finish_confirmed_at).toBe('2026-11-21T16:17:00Z');
   });
 
+  // QA R5-09, 2026-11-21, Samsung on Android 16: bringing the app back after
+  // the driver accepted showed "¡Conductor asignado!" twice. The foreground
+  // check and the 3 s tick overlapped, both saw searching -> accepted, and
+  // both fired the toast, sound and notification. A slow network (a check
+  // longer than 3 s) did the same without leaving the app.
+  it('announces a status change once when two checks overlap', async () => {
+    const searching = makeRide({ status: 'searching', driver_id: null });
+    const accepted = makeRide({ status: 'accepted' });
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    getActiveRide
+      .mockResolvedValueOnce(searching)
+      .mockImplementation(async () => { await gate; return accepted; });
+    getRideWithDriver.mockResolvedValue(withDriver(accepted));
+
+    stop = startRideWatcher('rider-1');
+    await settle();
+    expect(useRideStore.getState().activeRide?.status).toBe('searching');
+
+    await vi.advanceTimersByTimeAsync(3_000); // the 3 s tick is in flight
+    appStateListener?.('active');             // and the foreground check
+    release();
+    await settle();
+
+    expect(useRideStore.getState().activeRide?.status).toBe('accepted');
+    expect(fireRideStatusEffects).toHaveBeenCalledTimes(1);
+  });
+
   it('stops looking once stopped', async () => {
     getActiveRide.mockResolvedValue(null);
 

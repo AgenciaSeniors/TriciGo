@@ -2,7 +2,9 @@ import { useEffect, useRef, useCallback, useState } from 'react';
 import i18next from 'i18next';
 import Toast from 'react-native-toast-message';
 import { rideService, deliveryService, walletService, corporateService, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
-import { trackEvent, getErrorMessage, logger, mapLogger, deliveryVehicleToSlug, haversineDistance, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup } from '@tricigo/utils';
+import { trackEvent, getErrorMessage, logger, mapLogger, deliveryVehicleToSlug, haversineDistance, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba } from '@tricigo/utils';
+import { isDeliveryDraftComplete } from '@/lib/bookingCta';
+import { promoNeedsRevalidation } from '@/lib/promoRefresh';
 import { RIDE_CONFIG } from '@/config/ride';
 import { recentAddressService } from '@/services/recentAddresses';
 import { useAuthStore } from '@/stores/auth.store';
@@ -84,7 +86,12 @@ export function useRideActions() {
     };
   }, []);
 
-  const requestEstimate = useCallback(async () => {
+  /**
+   * `opts.keepPromo`: the 60 s re-price keeps the promo code's result (QA
+   * R5-08); refreshEstimate validates it again if the fare changed. Checked
+   * with `=== true` because a Pressable passes its press event here.
+   */
+  const requestEstimate = useCallback(async (opts?: { keepPromo?: boolean }) => {
     if (!draft.pickup || !draft.dropoff) return;
 
     // Validate coordinates are finite before estimation
@@ -94,6 +101,28 @@ export function useRideActions() {
         !Number.isFinite(draft.dropoff?.location?.longitude)) {
       Toast.show({ type: 'error', text1: i18next.t('rider:ride.invalid_location_title', { defaultValue: 'Ubicación inválida' }), text2: i18next.t('rider:ride.invalid_location_body', { defaultValue: 'Selecciona la recogida y el destino de nuevo' }) });
       return;
+    }
+
+    // QA R5-05: a point outside Cuba has no route and no price. Say so now,
+    // on the service screen, instead of a disabled button that asks for places
+    // that are already chosen. Same rule (and same demo-mode skip) as createRide.
+    if (process.env.EXPO_PUBLIC_DEMO_MODE !== 'true') {
+      const pickupOut = !isLocationInCuba(draft.pickup.location.latitude, draft.pickup.location.longitude);
+      const dropoffOut = !isLocationInCuba(draft.dropoff.location.latitude, draft.dropoff.location.longitude);
+      if (pickupOut || dropoffOut) {
+        setFareEstimate(null);
+        useRideStore.getState().setAllFareEstimates(null);
+        setError(
+          pickupOut
+            ? i18next.t('rider:ride.out_of_area_pickup_msg', {
+                defaultValue: 'El punto de recogida está fuera de Cuba. TriciGo solo opera dentro del país.',
+              })
+            : i18next.t('rider:ride.out_of_area_dropoff_msg', {
+                defaultValue: 'El destino está fuera de Cuba. TriciGo solo opera dentro del país.',
+              }),
+        );
+        return;
+      }
     }
 
     // Bug 8: Validate pickup ≠ dropoff (min 200m).
@@ -111,8 +140,9 @@ export function useRideActions() {
       return;
     }
 
-    // Bug 22: Clear stale promo result on re-estimate so it doesn't carry over
-    setPromoResult(null);
+    // Bug 22: Clear stale promo result on re-estimate so it doesn't carry over.
+    // Not on the 60 s re-price of the same route (keepPromo): see refreshEstimate.
+    if (opts?.keepPromo !== true) setPromoResult(null);
     // Same reason, and it matters more here: the partner discount belongs to a
     // specific destination. Carrying it across a destination change would show
     // a discount the server will not apply.
@@ -298,6 +328,24 @@ export function useRideActions() {
     }
   }, [user, validatingPromo, setPromoResult]);
 
+  /**
+   * The 60 s re-price of the booking screen (BUG-223). Unlike requestEstimate
+   * it keeps the promo code's result, and validates the code again only when
+   * the fare its discount is computed from changed (QA R5-08).
+   */
+  const refreshEstimate = useCallback(async () => {
+    const baseBefore = discountBaseCup(promoEstimateOf(useRideStore.getState()));
+    await requestEstimate({ keepPromo: true });
+    const after = useRideStore.getState();
+    if (promoNeedsRevalidation({
+      hasResult: after.promoResult != null,
+      baseBefore,
+      baseAfter: discountBaseCup(promoEstimateOf(after)),
+    })) {
+      void validatePromo({ auto: true });
+    }
+  }, [requestEstimate, validatePromo]);
+
   // Synchronous flag to prevent double-submission (state updates are async)
   const isSubmittingRef = useRef(false);
   const pendingRequestIdRef = useRef<string | null>(null);
@@ -465,6 +513,20 @@ export function useRideActions() {
         logger.warn('Corporate budget re-check failed', { error: String(corpErr) });
         // Allow ride to proceed — server will enforce budget limits
       }
+    }
+
+    // QA R5-11: a delivery with an empty form used to become a real cargo ride
+    // with no recipient, no phone and no vehicle. The button is disabled too;
+    // this covers any other way of getting here.
+    if (d.serviceType === 'mensajeria' && !isDeliveryDraftComplete(d.delivery)) {
+      isSubmittingRef.current = false;
+      pendingRequestIdRef.current = null;
+      Toast.show({
+        type: 'error',
+        text1: i18next.t('rider:delivery.incomplete_title', { defaultValue: 'Faltan datos del envío' }),
+        text2: i18next.t('rider:delivery.incomplete_hint', { defaultValue: 'Completa los datos del envío: qué envías, quién lo recibe, su teléfono y el vehículo.' }),
+      });
+      return;
     }
 
     // BUG-074: Validate scheduled ride is at least 15 minutes in the future
@@ -873,5 +935,5 @@ export function useRideActions() {
     }
   }, [user, setLoading, setError, resetAll]);
 
-  return { requestEstimate, confirmRide, cancelRide, validatePromo, validatingPromo };
+  return { requestEstimate, refreshEstimate, confirmRide, cancelRide, validatePromo, validatingPromo };
 }

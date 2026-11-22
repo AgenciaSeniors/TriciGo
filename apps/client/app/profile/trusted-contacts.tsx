@@ -158,6 +158,7 @@ export default function TrustedContactsScreen() {
                   </View>
                   <Switch
                     value={contact.auto_share}
+                    accessibilityLabel={`${t('trusted_contacts.auto_share')}, ${contact.name}`}
                     onValueChange={() => handleToggleAutoShare(contact)}
                     trackColor={{ true: colors.primary[500], false: isDark ? darkColors.border.default : colors.neutral[300] }}
                   />

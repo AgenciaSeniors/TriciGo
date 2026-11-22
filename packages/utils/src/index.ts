@@ -246,3 +246,4 @@ export type { AssistWhatsAppMessage } from './assistWhatsApp';
 export * from './motoDeportiva';
 
 export { localizeMapboxAddress } from './mapboxAddress';
+export { shouldSheetCloseOnBack } from './sheetBack';

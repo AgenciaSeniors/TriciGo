@@ -85,8 +85,7 @@ export async function scheduleLocalNotification(title: string, body: string): Pr
       body,
       // Omit sound instead of passing null — same muted behavior,
       // satisfies the NotificationContentInput type.
-      ...(Platform.OS === 'android' ? { channelId: 'rides' } : {}),
     },
-    trigger: null, // immediate
+    trigger: Platform.OS === 'android' ? { channelId: 'rides' } : null, // immediate
   });
 }

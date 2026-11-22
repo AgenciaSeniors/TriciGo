@@ -169,6 +169,7 @@ export default function RidePreferencesScreen() {
             </View>
             <Switch
               value={!!prefs.quiet_mode}
+              accessibilityLabel={t('preferences.quiet_mode')}
               onValueChange={toggleQuietMode}
               trackColor={{ false: colors.neutral[200], true: colors.primary[500] }}
             />
@@ -232,6 +233,7 @@ export default function RidePreferencesScreen() {
             </View>
             <Switch
               value={!!prefs.conversation_ok}
+              accessibilityLabel={t('preferences.conversation_ok')}
               onValueChange={toggleConversation}
               trackColor={{ false: colors.neutral[200], true: colors.primary[500] }}
             />
@@ -254,6 +256,7 @@ export default function RidePreferencesScreen() {
             </View>
             <Switch
               value={!!prefs.luggage_trunk}
+              accessibilityLabel={t('preferences.luggage_trunk')}
               onValueChange={toggleLuggage}
               trackColor={{ false: colors.neutral[200], true: colors.primary[500] }}
             />

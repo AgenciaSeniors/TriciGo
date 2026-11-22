@@ -11,6 +11,8 @@
     "fallback_cta": "Switch to Moto"
   },
   "delivery": {
+    "incomplete_title": "Delivery details missing",
+    "incomplete_hint": "Fill in the delivery details: what you are sending, who receives it, their phone and the vehicle.",
     "accompany": "I'm travelling with the package",
     "description_placeholder": "What's in the package",
     "details": "Delivery details",
@@ -124,6 +126,13 @@
   },
 
   "ride": {
+    "swap_locations_a11y": "Swap pickup and destination",
+    "clear_search_a11y": "Clear search",
+    "no_price": "We couldn't calculate the fare",
+    "request_delivery": "Request delivery",
+    "out_of_area_title": "Outside the service area",
+    "out_of_area_pickup_msg": "The pickup point is outside Cuba. TriciGo only operates inside the country.",
+    "out_of_area_dropoff_msg": "The destination is outside Cuba. TriciGo only operates inside the country.",
     "where_to": "Where to?",
     "passengers": "Passengers",
     "share_ride_toggle": "Share ride",
@@ -485,6 +494,7 @@
     "realtime_tracking": "Real-time tracking",
     "driver_approaching_title": "Driver nearby",
     "driver_approaching_body": "{{name}} is ~2 minutes from pickup",
+    "driver_approaching_body_no_name": "Your driver is ~2 minutes from pickup",
     "approaching_destination_title": "Arriving at destination",
     "approaching_destination_body": "You're ~2 minutes from your destination",
     "trip_started_notif": "Trip started",
@@ -584,13 +594,7 @@
     "type_promo": "Promotion",
     "type_referral_reward": "Referral reward",
     "type_quest_completed": "Quest completed",
-    "type_system": "System",
-    "driver_assigned": "Driver assigned",
-    "driver_assigned_body": "A driver has accepted your ride",
-    "driver_arrived": "Your driver has arrived",
-    "driver_arrived_body": "Your driver is waiting",
-    "trip_completed": "Trip completed",
-    "trip_completed_body": "Your trip has ended"
+    "type_system": "System"
   },
 
   "locations": {

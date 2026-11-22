@@ -3,7 +3,11 @@
 One definition of what is sensitive in TriciGo, read by every reviewer:
 
 - the Claude reviewer agents the author runs before asking for a review,
-- the local cross-review by Codex before the PR,
+- the reviewer agent of each touched area (`.claude/agents/reviewer-<area>.md`, read-only), run by
+  the author before the cross-review,
+- the local cross-review by the opposite model before the PR (`.claude/skills/cross-review-tricigo`,
+  the same file in `.agents/skills/` for Codex), which prints the `Cross-review:` line the PR gate
+  checks; a plan that touches money, dispatch or access is reviewed first with `cross-plan-tricigo`,
 - the Codex review bot on GitHub (through the summary in the root `AGENTS.md`).
 
 ## Which checklists apply to a change
