@@ -453,7 +453,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
 
       // National search (no origin in Cuba): our best local row keeps a
       // visible slot even when a mis-pinned provider row outranks it (R6-01).
-      const initial = capSearchResults(merged, searchResultCap(q), poiItems[0], !searchOriginInCuba(proximity ?? null));
+      const initial = capSearchResults(merged, searchResultCap(q), poiItems, !searchOriginInCuba(proximity ?? null));
       setResults(initial);
       setIsOpen(true);
       setActiveIndex(-1);

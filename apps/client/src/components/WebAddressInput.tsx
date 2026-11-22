@@ -397,7 +397,7 @@ export function WebAddressInput({
           const scored = capSearchResults(
             rankSearchResults(deduped, searchQuery, proximity ?? null),
             searchResultCap(searchQuery),
-            supabase[0],
+            supabase,
             !searchOriginInCuba(proximity ?? null),
           );
 

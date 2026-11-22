@@ -52,6 +52,9 @@ export function useETA({
   const lastCalcRef = useRef(0);
   const lastDriverPosRef = useRef<GeoPoint | null>(null);
   const lastTargetKeyRef = useRef<string | null>(null);
+  // Only the latest request may write: a route for the previous destination
+  // that answers late must not overwrite the current ETA (cross-review R1-01).
+  const requestSeqRef = useRef(0);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -71,16 +74,22 @@ export function useETA({
       destination = dropoffLocation;
     } else if (rideStatus === 'arrived_at_pickup') {
       // Driver already at pickup — ETA is 0
+      requestSeqRef.current++;
+      lastTargetKeyRef.current = null;
       setEtaMinutes(0);
       setDistanceRemainingM(0);
       return;
     } else if (rideStatus === 'arrived_at_destination') {
       // Driver already at destination — ETA is 0
+      requestSeqRef.current++;
+      lastTargetKeyRef.current = null;
       setEtaMinutes(0);
       setDistanceRemainingM(0);
       return;
     } else {
       // Completed/canceled/etc — no ETA needed
+      requestSeqRef.current++;
+      lastTargetKeyRef.current = null;
       setEtaMinutes(null);
       return;
     }
@@ -103,6 +112,7 @@ export function useETA({
     lastCalcRef.current = now;
     lastDriverPosRef.current = driverLocation;
     lastTargetKeyRef.current = targetKey;
+    const seq = ++requestSeqRef.current;
     setIsCalculating(true);
 
     try {
@@ -111,7 +121,7 @@ export function useETA({
         { lat: destination.latitude, lng: destination.longitude },
       );
 
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || seq !== requestSeqRef.current) return;
 
       if (route) {
         // BUG-072: Show "< 1 min" (0) when ETA is under 1 minute instead of rounding up to 1
@@ -127,7 +137,7 @@ export function useETA({
         setEtaMinutes(rawMinutes < 1 ? 0 : Math.round(rawMinutes));
       }
     } catch {
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || seq !== requestSeqRef.current) return;
       // Fallback on error
       const straight = haversineDistance(driverLocation, destination);
       const road = estimateRoadDistance(straight);
@@ -135,7 +145,7 @@ export function useETA({
       const rawMinutes = seconds / 60;
       setEtaMinutes(rawMinutes < 1 ? 0 : Math.round(rawMinutes));
     } finally {
-      if (mountedRef.current) setIsCalculating(false);
+      if (mountedRef.current && seq === requestSeqRef.current) setIsCalculating(false);
     }
   }, [driverLocation, pickupLocation, dropoffLocation, rideStatus]);
 

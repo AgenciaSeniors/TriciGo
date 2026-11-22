@@ -696,6 +696,9 @@ export function RideActiveView() {
          the loop closed. Only fires when the OS confirms the share
          actually happened (not on cancel/dismiss). */
       if (shareResult.action === Share.sharedAction) {
+        // On Android, React Native resolves sharedAction as soon as the chooser
+        // opens (ShareModule.kt), so a cancelled chooser also counts: there is
+        // no signal for it. "Dejar de compartir" stays available (R2-06).
         setSharedByRider(true);
         AsyncStorage.setItem(sharedByRiderKey(activeRide.id), '1').catch(() => {});
         triggerHaptic('light');

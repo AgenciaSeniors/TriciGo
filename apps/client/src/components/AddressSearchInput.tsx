@@ -428,7 +428,7 @@ function AddressSearchInputInner({
         const rankedResults: AddressSearchResult[] = capSearchResults(
           ranked,
           searchResultCap(text),
-          dedupedPois[0],
+          dedupedPois,
           !searchOriginInCuba(userLocation),
         ).map((r) => normalize(r));
 

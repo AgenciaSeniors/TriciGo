@@ -35,29 +35,37 @@ describe('joinAddressParts (R6-02)', () => {
 describe('capSearchResults (R6-01)', () => {
   const row = (name: string) => ({ place_name: name, latitude: 23, longitude: -82 });
   const ranked = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map(row);
-  const ours = ranked[6];
+  const ours = ranked[6]!;
 
   it('national search: our best local row takes the last slot when the cap left it out', () => {
-    const out = capSearchResults(ranked, 6, ours, true);
+    const out = capSearchResults(ranked, 6, [ours], true);
     expect(out).toHaveLength(6);
     expect(out.slice(0, 5)).toEqual(ranked.slice(0, 5));
     expect(out[5]).toBe(ours);
   });
 
   it('national search: nothing moves when our best row is already inside the cap', () => {
-    expect(capSearchResults(ranked, 6, ranked[2], true)).toEqual(ranked.slice(0, 6));
+    expect(capSearchResults(ranked, 6, [ranked[2]!, ours], true)).toEqual(ranked.slice(0, 6));
   });
 
   it('with an origin in Cuba, the distance ranking decides alone', () => {
-    expect(capSearchResults(ranked, 6, ours, false)).toEqual(ranked.slice(0, 6));
+    expect(capSearchResults(ranked, 6, [ours], false)).toEqual(ranked.slice(0, 6));
   });
 
-  it('without a best local row it is a plain cap', () => {
+  it('without local rows it is a plain cap', () => {
     expect(capSearchResults(ranked, 6, undefined, true)).toEqual(ranked.slice(0, 6));
+    expect(capSearchResults(ranked, 6, [], true)).toEqual(ranked.slice(0, 6));
   });
 
   it('does not add a row that is not in the ranked list (deduped away)', () => {
-    expect(capSearchResults(ranked, 6, row('x'), true)).toEqual(ranked.slice(0, 6));
+    expect(capSearchResults(ranked, 6, [row('x')], true)).toEqual(ranked.slice(0, 6));
+  });
+
+  it('first local row deduped away, second survives outside the cap: the second takes the slot', () => {
+    // Cross-review R1-02: the web components passed only the first POI.
+    const out = capSearchResults(ranked, 6, [row('x'), { ...ours }], true);
+    expect(out).toHaveLength(6);
+    expect(out[5]).toBe(ours); // matched by name and coordinates, returns the ranked row
   });
 });
 
