@@ -2,8 +2,13 @@
   "expo": {
     "name": "TriciGo",
     "slug": "tricigo-client",
-    "version": "1.8.0",
+    "version": "1.8.1",
     "newArchEnabled": false,
+    "locales": {
+      "es": "./locales/ios/es.json",
+      "en": "./locales/ios/en.json",
+      "pt": "./locales/ios/pt.json"
+    },
     "runtimeVersion": {
       "policy": "appVersion"
     },
@@ -78,7 +83,14 @@
       "./plugins/with-large-screen-compat",
       "./plugins/with-large-heap",
       "expo-router",
-      "expo-localization",
+      [
+        "expo-localization",
+        {
+          "supportedLocales": {
+            "ios": ["es", "en", "pt"]
+          }
+        }
+      ],
       "expo-apple-authentication",
       [
         "expo-notifications",
