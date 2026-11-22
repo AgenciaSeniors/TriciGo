@@ -1,6 +1,7 @@
 -- Checks of the rehearsal of 00698. Each case inserts one point through the real trigger and
--- checks whether it was stored. Without the migration the "dropped" cases keep their point and
--- run.sh none fails; with it they pass, and the "kept" cases show that nothing else changed.
+-- checks whether it was stored. Without the migration the "dropped" (D) cases keep their point
+-- and run.sh none fails; with it they pass, and the "kept" (K) cases show that nothing else
+-- changed. The trigger sets received_at := now(), so a case moves the ride's end, not the point.
 DO $t$
 DECLARE
   c_driver   constant uuid := '00000000-0000-0000-0000-0000000000d1';
@@ -20,15 +21,16 @@ BEGIN
     INSERT INTO rehearsal._t_fail VALUES ('K1 a ride in progress keeps its driver''s point', NULL);
   END IF;
 
-  -- K2: a point recorded before the ride was completed and uploaded late (offline buffer) is kept.
+  -- K2: a point the server receives before the ride's end time is kept (the line is the
+  -- server's clock: an end still in the future has not happened yet).
   v_ride := gen_random_uuid();
   INSERT INTO public.rides (id, customer_id, driver_id, status, accepted_at, completed_at)
-  VALUES (v_ride, c_customer, c_driver, 'completed', now() - interval '40 minutes', now() - interval '5 minutes');
+  VALUES (v_ride, c_customer, c_driver, 'completed', now() - interval '40 minutes', now() + interval '1 minute');
   INSERT INTO public.ride_location_events (ride_id, driver_id, location, recorded_at)
-  VALUES (v_ride, c_driver, 'p', now() - interval '10 minutes');
+  VALUES (v_ride, c_driver, 'p', now());
   SELECT EXISTS (SELECT 1 FROM public.ride_location_events WHERE ride_id = v_ride) INTO v_kept;
   IF NOT v_kept THEN
-    INSERT INTO rehearsal._t_fail VALUES ('K2 a point recorded before the end and uploaded late is kept', NULL);
+    INSERT INTO rehearsal._t_fail VALUES ('K2 a point received before the end is kept', NULL);
   END IF;
 
   -- K3: a ride released by silence, still searching, keeps the released driver's point (00686).
@@ -100,6 +102,29 @@ BEGIN
   SELECT EXISTS (SELECT 1 FROM public.ride_location_events WHERE ride_id = v_ride) INTO v_kept;
   IF v_kept THEN
     INSERT INTO rehearsal._t_fail VALUES ('D4 a phone clock running ahead does not keep a point after the end', NULL);
+  END IF;
+
+  -- D6: a point recorded before the end and uploaded after it (the offline buffer) is dropped
+  -- too: only the server's clock decides.
+  v_ride := gen_random_uuid();
+  INSERT INTO public.rides (id, customer_id, driver_id, status, accepted_at, completed_at)
+  VALUES (v_ride, c_customer, c_driver, 'completed', now() - interval '40 minutes', now() - interval '5 minutes');
+  INSERT INTO public.ride_location_events (ride_id, driver_id, location, recorded_at)
+  VALUES (v_ride, c_driver, 'p', now() - interval '10 minutes');
+  SELECT EXISTS (SELECT 1 FROM public.ride_location_events WHERE ride_id = v_ride) INTO v_kept;
+  IF v_kept THEN
+    INSERT INTO rehearsal._t_fail VALUES ('D6 a late upload of a point recorded before the end is dropped', NULL);
+  END IF;
+
+  -- D7: a phone whose clock runs an hour behind cannot slip a live point past the end.
+  v_ride := gen_random_uuid();
+  INSERT INTO public.rides (id, customer_id, driver_id, status, accepted_at, canceled_at)
+  VALUES (v_ride, c_customer, c_driver, 'canceled', now() - interval '10 minutes', now() - interval '1 minute');
+  INSERT INTO public.ride_location_events (ride_id, driver_id, location, recorded_at)
+  VALUES (v_ride, c_driver, 'p', now() - interval '1 hour');
+  SELECT EXISTS (SELECT 1 FROM public.ride_location_events WHERE ride_id = v_ride) INTO v_kept;
+  IF v_kept THEN
+    INSERT INTO rehearsal._t_fail VALUES ('D7 a phone clock running behind does not keep a point after the end', NULL);
   END IF;
 
   -- D5: a disputed ride (it ended when it was completed) drops a point recorded after that.

@@ -135,12 +135,22 @@ interface BgTaskContext {
 // next call takes the initial-start path.
 let startedMode: BgTaskMode | null = null;
 
-// Bumped before and after every write or delete of the ctx. The task body
-// captures it before reading the ctx, and the sign-out stop goes ahead only if it
-// did not change: a stop decided on an old ctx must not end a shift that started
-// meanwhile. Bumping after the write too covers a read that landed while a
-// write was still pending (it returned the old ctx with the new number).
+// Bumped before and after every write or delete of the ctx, which also counts
+// itself in ctxWritesInFlight while it runs. The task body captures the
+// generation before reading the ctx, and the sign-out stop goes ahead only if no
+// write is running and the generation did not change: a stop decided on an old
+// ctx must not end a shift that started meanwhile. The in-flight count covers a
+// write that began before the read and is still pending at the check (the read
+// returned the old ctx and the generation already had the write's first bump);
+// the bump after the write covers one that finished between the read and the
+// check.
 let ctxGeneration = 0;
+let ctxWritesInFlight = 0;
+
+/** True while the ctx is the one the task body read and nothing is rewriting it. */
+function ctxUnchangedSince(generation: number): boolean {
+  return ctxWritesInFlight === 0 && ctxGeneration === generation;
+}
 
 /**
  * Persist context the TaskManager task needs to upload locations.
@@ -148,6 +158,7 @@ let ctxGeneration = 0;
  */
 export async function persistBgTaskContext(ctx: BgTaskContext): Promise<void> {
   ctxGeneration += 1;
+  ctxWritesInFlight += 1;
   try {
     // A plain write, deliberately. Never delete-then-write here: this runs on
     // every AppState → 'active' (useDriverLocation → startBgLocationTracking),
@@ -162,8 +173,10 @@ export async function persistBgTaskContext(ctx: BgTaskContext): Promise<void> {
     await SecureStore.setItemAsync(CTX_KEY, JSON.stringify(ctx), CTX_STORE_OPTIONS);
   } catch {
     // best-effort — if SecureStore fails, the task will skip uploads
+  } finally {
+    ctxWritesInFlight -= 1;
+    ctxGeneration += 1;
   }
-  ctxGeneration += 1;
 }
 
 /**
@@ -172,19 +185,24 @@ export async function persistBgTaskContext(ctx: BgTaskContext): Promise<void> {
  */
 export async function clearBgTaskContext(): Promise<void> {
   ctxGeneration += 1;
+  ctxWritesInFlight += 1;
   try {
-    await SecureStore.deleteItemAsync(CTX_KEY, CTX_STORE_OPTIONS);
-  } catch {
-    // best-effort
+    try {
+      await SecureStore.deleteItemAsync(CTX_KEY, CTX_STORE_OPTIONS);
+    } catch {
+      // best-effort
+    }
+    try {
+      // Also the pre-rename copy, which readBgTaskContextRaw still falls back to —
+      // leaving it behind would resurrect a stale driverId/rideId after a stop.
+      await SecureStore.deleteItemAsync(CTX_KEY);
+    } catch {
+      // best-effort
+    }
+  } finally {
+    ctxWritesInFlight -= 1;
+    ctxGeneration += 1;
   }
-  try {
-    // Also the pre-rename copy, which readBgTaskContextRaw still falls back to —
-    // leaving it behind would resurrect a stale driverId/rideId after a stop.
-    await SecureStore.deleteItemAsync(CTX_KEY);
-  } catch {
-    // best-effort
-  }
-  ctxGeneration += 1;
 }
 
 // Per-mode location update options.
@@ -480,10 +498,10 @@ TaskManager.defineTask(LOCATION_TASK, async ({ data, error }) => {
     if (session === 'absent') {
       // A shift started meanwhile (a sign-in that went online) has its own ctx:
       // checked right before each step, with nothing awaited in between.
-      if (ctxGeneration !== generationAtRead) return;
+      if (!ctxUnchangedSince(generationAtRead)) return;
       startedMode = null;
       await Location.stopLocationUpdatesAsync(LOCATION_TASK).catch(() => {});
-      if (ctxGeneration !== generationAtRead) return;
+      if (!ctxUnchangedSince(generationAtRead)) return;
       await clearBgTaskContext();
       return;
     }

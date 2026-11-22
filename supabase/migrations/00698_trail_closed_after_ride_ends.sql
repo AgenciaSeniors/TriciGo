@@ -1,6 +1,6 @@
 -- 00698_trail_closed_after_ride_ends.sql
 --
--- A ride that ended takes no GPS point recorded after it ended.
+-- A ride that ended takes no GPS point the server receives after it ended.
 --
 -- tg_ride_location_events_guard keeps a point when its writer is the ride's driver,
 -- or the driver the dead-driver job released it from (00686), and never looks at the
@@ -18,18 +18,17 @@
 -- Measured on 2026-11-22, last 90 days: 179 points stored after their ride was
 -- completed (5 rides, up to 52 minutes after) and 15 after it was cancelled (8 rides).
 --
--- The rule compares LEAST(recorded_at, received_at) with the end; received_at is the
--- server's clock (00659) and recorded_at the phone's. A point recorded before the
--- end and uploaded late (the offline buffer) is kept when the phone's clock is
--- right. Clock skew moves the line both ways: a phone running behind lets through
--- as much as it is behind, and one running ahead (an hour is common in Cuba) loses
--- the late uploads of points recorded in that last stretch of the trip. Nothing
--- billed depends on them: the distance and the trail proofs are computed before the
--- ride ends. Dropping at write time is final: a ride an admin later moves from
--- cancelled to completed keeps no point recorded after the cancellation (none of
--- the 3 rides cancelled in progress in the last 90 days had one). Every ride that
--- ended has completed_at or canceled_at (0 without both on 2026-11-22); a disputed
--- ride ended when it was completed.
+-- The line is the server's clock: a point the server receives after the ride ended
+-- is dropped, whatever recorded_at says. recorded_at is the phone's clock, and a
+-- phone running behind (or one that lies) would move the line back; an hour off is
+-- common in Cuba. The cost: a point recorded before the end and uploaded after it
+-- (the offline buffer) is dropped too. Nothing billed depends on those points: the
+-- distance and the trail proofs are computed before the ride ends. Dropping at
+-- write time is final: a ride an admin later moves from cancelled to completed
+-- keeps no point received after the cancellation (none of the 3 rides cancelled
+-- in progress in the last 90 days had one). Every ride that ended has
+-- completed_at or canceled_at (0 without both on 2026-11-22); a disputed ride
+-- ended when it was completed.
 --
 -- Patched in place from the live body, guarded by its md5: a body that is neither
 -- the expected one nor the patched one stops the migration. Re-running it is a
@@ -42,22 +41,21 @@ DO $patch$
 DECLARE
   c_fn       constant regprocedure := 'public.tg_ride_location_events_guard()'::regprocedure;
   c_old_md5  constant text := '6d0986059b39608f0458172f2e9f37d8';
-  c_new_md5  constant text := '6ecb6703fb9e33ff86e646deeda9fb4f';
+  c_new_md5  constant text := '02a514c091d66eee721a7809ef4df644';
   v_from     text := replace($from$  -- The server's clock, whatever the writer sent.
   NEW.received_at := now();
 $from$, chr(13), '');
   v_to       text := replace($to$  -- The server's clock, whatever the writer sent.
   NEW.received_at := now();
-  -- 00698: a ride that ended takes no point recorded after it ended, whoever
-  -- sends it: the former rider and the share link read every point of the ride.
-  -- recorded_at is the phone's clock and received_at the server's: a late upload
-  -- of a point recorded before the end is kept unless the phone's clock runs
-  -- ahead past the end.
+  -- 00698: a ride that ended takes no point the server receives after it ended,
+  -- whoever sends it: the former rider and the share link read every point of
+  -- the ride. The line is the server's clock; recorded_at is the phone's and
+  -- could move it.
   IF EXISTS (
     SELECT 1 FROM public.rides r
     WHERE r.id = NEW.ride_id
       AND r.status IN ('completed', 'canceled', 'disputed')
-      AND LEAST(NEW.recorded_at, NEW.received_at) > COALESCE(r.completed_at, r.canceled_at)
+      AND NEW.received_at > COALESCE(r.completed_at, r.canceled_at)
   ) THEN
     RETURN NULL;
   END IF;
