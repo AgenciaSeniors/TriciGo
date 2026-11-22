@@ -15,6 +15,7 @@ import {
   stopBgLocationTracking,
 } from '@/services/locationBackgroundTask';
 import NetInfo from '@react-native-community/netinfo';
+import { useAuthStore } from '@/stores/auth.store';
 import { useLocationStore } from '@/stores/location.store';
 
 interface LocationState {
@@ -661,10 +662,26 @@ export function useDriverLocationTracking(
     }
   }, [driverId, isOnline]);
 
-  // Final stop on unmount (logout / app teardown). Separate empty-deps effect
-  // so it fires exactly once, with no concurrent start to race the ctx clear.
+  // Stop on unmount only when the shift is over. Separate empty-deps effect so
+  // it fires exactly once, with no concurrent start to race the ctx clear.
+  //
+  // Swiping the app away from recents destroys MainActivity and unmounts this
+  // screen, but the JS runtime and the foreground service keep running: that
+  // is a driver still on shift, not a teardown. Stopping there (as this effect
+  // did until 2026-11-22) unregistered the location task, so Samsung froze the
+  // process two minutes later and the cron set the driver offline; it also
+  // deleted the persisted ctx, so a keepalive push answered `no_shift`.
+  //
+  // A sign-out resets the auth store before the navigator leaves the screen, so
+  // the screen can unmount still holding the last on-shift props: read the
+  // store, not only the refs.
   useEffect(() => {
     return () => {
+      const onShift =
+        !!driverIdRef.current &&
+        isOnlineRef.current &&
+        useAuthStore.getState().isAuthenticated;
+      if (onShift) return;
       stopBgLocationTracking().catch(() => {});
     };
   }, []);

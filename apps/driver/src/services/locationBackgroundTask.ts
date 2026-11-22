@@ -41,13 +41,16 @@
 //     locationService.recordRideLocation, falling back to the
 //     locationBuffer if the upload fails (network down, etc.).
 //   - useDriverLocation calls `stopBgLocationTracking()` when the
-//     driver goes offline. The function stops the task and clears the
-//     persisted ctx.
+//     driver goes offline or signs out. The function stops the task and
+//     clears the persisted ctx. Swiping the app away from recents
+//     unmounts the screen but does NOT stop it: the driver is still on
+//     shift, and the foreground service keeps the runtime alive.
 //
 // Constraints:
 //   - This module's `TaskManager.defineTask` call MUST run before
 //     the OS can fire the task. Achieved by importing the module
-//     for its side effects from `apps/driver/app/_layout.tsx`.
+//     for its side effects from the JS entry point `apps/driver/index.ts`,
+//     before expo-router (see src/__tests__/backgroundEntry.test.ts).
 //   - The task body runs WITHOUT React state. It has access only to
 //     module-scoped imports and the persisted ctx. Hence the
 //     SecureStore round-trip on every batch.
@@ -326,7 +329,7 @@ export async function startBgLocationTracking(ctx: BgTaskContext): Promise<void>
  * Callers should route through `unbindBgLocationFromRide` in useDriverRide.ts
  * rather than calling this directly — demoting can START a service, so it must
  * not run for an off-shift driver. `stopBgLocationTracking` stays for what it
- * says it is for: the driver going off shift, and teardown.
+ * says it is for: the driver going off shift or signing out.
  */
 export async function demoteBgLocationToOnline(driverId: string): Promise<void> {
   await startBgLocationTracking({ driverId, rideId: null, mode: 'online' });
@@ -334,8 +337,9 @@ export async function demoteBgLocationToOnline(driverId: string): Promise<void> 
 
 /**
  * Stop background location tracking. Called when the driver goes offline or
- * the app tears down — NOT when a ride ends while they stay on shift, which
- * is what `demoteBgLocationToOnline` is for.
+ * signs out — NOT when a ride ends while they stay on shift, which is what
+ * `demoteBgLocationToOnline` is for, and NOT when the app is swiped away from
+ * recents (see the unmount effect in useDriverLocation.ts).
  */
 export async function stopBgLocationTracking(): Promise<void> {
   startedMode = null;

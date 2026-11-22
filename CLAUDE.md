@@ -3446,9 +3446,31 @@ COMMIT;
 
 **Qué ve el conductor después de una caída:** si abre la app dentro de los 60 min, la app manda un latido y el servidor lo vuelve a poner en línea solo (00540). Medido dos veces en el emulador el 2026-11-21, también después de un `am force-stop`. Por eso el aviso «Te desconectamos a las…» (`systemDropNotice`) aparece entre los 60 min y las 3 h, o cuando esa restauración falla.
 
-**Pendiente:** confirmar en un teléfono real que el push sin texto despierta un proceso ya muerto.
-- En el emulador no se pudo: el 2026-11-21 FCM no le entregó nada, ni siquiera una notificación visible a la app del pasajero. Expo y FCM las aceptaron (recibo `ok`), y el emulador llegaba a `mtalk.google.com:5228`.
+**El push sin texto, medido en el emulador el 2026-11-22.** Ese día FCM sí llegó al emulador: el 2026-11-21 no le había entregado nada, aunque Expo y FCM las aceptaron (recibo `ok`). Resultados:
+- Con la app congelada, contestó en 4,4 s.
+- Con la app muerta y restringida en segundo plano, FCM la revivió (`Start proc … for broadcast FirebaseInstanceIdReceiver`) y contestó en 25 s.
 - Un arranque del JS justo después del envío no prueba la entrega: con el JS sin cargar, la tarea de ubicación reintenta cada ~6 s.
+
+**Pendiente:** confirmar en un teléfono real que el push despierta un proceso ya muerto. En un Samsung, con la app en recientes y el teléfono bloqueado, el sistema la mantuvo viva 22 min (51 latidos), así que no hizo falta ningún aviso.
+
+### Cerrar la app del conductor desde recientes no termina el turno (verificado 2026-11-22)
+
+**Síntoma:** el conductor cierra la app desde recientes deslizándola, deja de mandar latidos y a los ~11 min el cron lo saca de línea. Aunque llegue el aviso silencioso, la app no contesta.
+
+**Causa (medida en un Samsung con la build de la tienda):** al quitar la tarea de recientes, Android destruye MainActivity y React desmonta la pantalla, pero el JS y el servicio en primer plano pueden seguir. La limpieza al desmontar de `useDriverLocation.ts` llamaba siempre a `stopBgLocationTracking()`.
+- 0,02 s después de `onHostDestroy`, el log mostró `TaskService: Unregistering task 'tricigo-driver-location-bg'`. Sin la tarea no queda servicio en primer plano.
+- El proceso quedó en caché vacío (procState 19) y a los 2 min Samsung lo congeló (`FreecessController FZ … reason: LEV`).
+- `stopBgLocationTracking()` también borra `tricigo_bg_location_ctx`. Sin ese contexto, `answerKeepaliveNudge` devuelve `no_shift`, así que el aviso silencioso nunca podía contestar.
+- No es cosa de expo-location: `onHostDestroy` de `LocationTaskConsumer` solo marca la app en pausa, y `onTaskRemoved` solo para el servicio con `killServiceOnDestroy`, que la app no usa.
+
+**Arreglo:** al desmontar, la app para el seguimiento solo si el turno terminó: sin conductor, fuera de línea, o con la sesión cerrada. La sesión se lee de `useAuthStore`, porque `SIGNED_OUT` vacía el store antes de que el navegador saque la pantalla, y la pantalla puede desmontarse con las últimas props todavía en línea. Lo cubre `apps/driver/src/hooks/__tests__/locationUnmount.test.ts`, que monta el hook con `react-dom` en jsdom.
+
+**Cómo probarlo en el emulador:**
+- `adb shell input swipe` no cierra la tarjeta en la pantalla de recientes del emulador.
+- `adb shell am stack remove <id de la tarea>` llama a la misma función del sistema que el gesto (`removeTask`). El id sale de `topResumedActivity` en `dumpsys activity activities` (`t110`, por ejemplo).
+- Con el arreglo, después de quitar la tarea, el proceso queda en procState 4 (servicio en primer plano) y no aparece `Unregistering task`.
+- "Forzar detención" en Ajustes no es lo mismo que cerrar desde recientes: deja la app con `stopped=true`, y ningún push le llega hasta que se vuelve a abrir.
+- Los avisos de prueba cuentan para el tope de `driver_keepalive_daily_cap` (12 en 24 h). Hay que mirarlo antes de una prueba larga.
 
 ### `pg_cron` + `net.http_post` es CIEGO a los fallos de la Edge Function (verificado 2026-07-19)
 
@@ -3896,7 +3918,7 @@ FROM ride_offers GROUP BY 1;
 
 **Dos trampas específicas de este caso, ambas reutilizables:**
 1. **Un viaje terminado sigue teniendo `id`.** El store CONSERVA el viaje `completed` para la pantalla de ganancias, así que `activeTrip?.id` no cambia al finalizar → el efecto de `[driverId, isOnline, activeRideId]` **no vuelve a correr** y nada reinicia nada. Si derivás una dependencia de un viaje activo, filtrá los estados terminales (`completed`/`canceled`) — ver `index.tsx` `trackedRideId`.
-2. **Desatar ≠ detener.** Para "que no siga subiendo contra este ride_id" alcanza con `demoteBgLocationToOnline(driverId)` (persiste ctx con `rideId: null`; la tarea sale temprano en `if (!ctx.rideId) return;` **después** del latido). `stopBgLocationTracking()` queda solo para online→offline y desmontaje.
+2. **Desatar ≠ detener.** Para "que no siga subiendo contra este ride_id" alcanza con `demoteBgLocationToOnline(driverId)` (persiste ctx con `rideId: null`; la tarea sale temprano en `if (!ctx.rideId) return;` **después** del latido). `stopBgLocationTracking()` queda solo para online→offline y el cierre de sesión. Cerrar la app desde recientes desmonta la pantalla pero no termina el turno: ver § "Cerrar la app del conductor desde recientes no termina el turno".
 
 **Métrica de verificación** (línea base ~2,1/conductor/día): `audit_log` con `table_name='driver_profiles'`, `changed_by IS NULL` = lo hizo el cron ⇒ desconexión forzada; con uuid = el conductor tocó el switch.
 
