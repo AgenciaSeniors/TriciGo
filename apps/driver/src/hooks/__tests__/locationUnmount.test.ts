@@ -134,6 +134,13 @@ describe('useDriverLocationTracking unmount', () => {
     expect(stopBgLocationTracking).toHaveBeenCalledTimes(1);
   });
 
+  it('stops tracking when the screen unmounts with no driver', async () => {
+    await mount({ driverId: null, isOnline: true });
+    await unmount();
+
+    expect(stopBgLocationTracking).toHaveBeenCalledTimes(1);
+  });
+
   it('stops tracking when the screen unmounts with the driver off shift', async () => {
     await mount({ driverId: DRIVER_ID, isOnline: false });
     await unmount();

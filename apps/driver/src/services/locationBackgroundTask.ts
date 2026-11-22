@@ -65,7 +65,8 @@ import { AppState } from 'react-native';
 import * as TaskManager from 'expo-task-manager';
 import * as Location from 'expo-location';
 import * as SecureStore from 'expo-secure-store';
-import { driverService, locationService } from '@tricigo/api';
+import { driverService, locationService, getSupabaseClient, didAuthStorageReadFail } from '@tricigo/api';
+import type { RideStatus } from '@tricigo/types';
 import { bufferLocation, newClientEventId, type BufferedLocation } from './locationBuffer';
 import { SECURE_STORE_SERVICE } from '@/lib/secureStoreService';
 
@@ -374,6 +375,61 @@ interface LocationTaskData {
 let lastBgHeartbeatMs = 0;
 const BG_HEARTBEAT_MIN_INTERVAL_MS = 55_000;
 
+/**
+ * Whether this device still has a Supabase session. 'absent' only when the
+ * storage was read and holds none: getSession() also returns a null session,
+ * with an error, when the access token expired and the refresh could not reach
+ * the server (auth-js 2.99.1 __loadSession), which is a driver without data,
+ * not a signed-out one. A failed storage read (the iOS keychain while locked)
+ * is 'unknown' too.
+ */
+async function readSessionPresence(): Promise<'present' | 'absent' | 'unknown'> {
+  try {
+    const { data, error } = await getSupabaseClient().auth.getSession();
+    if (data?.session) return 'present';
+    if (error) return 'unknown';
+  } catch {
+    return 'unknown';
+  }
+  return didAuthStorageReadFail() ? 'unknown' : 'absent';
+}
+
+// The statuses in which the ride's driver is still driving it. A Record, so a
+// new status has to be placed here on purpose.
+const RIDE_STILL_DRIVEN: Record<RideStatus, boolean> = {
+  searching: false,
+  accepted: true,
+  driver_en_route: true,
+  arrived_at_pickup: true,
+  in_progress: true,
+  arrived_at_destination: true,
+  completed: false,
+  canceled: false,
+  disputed: false,
+};
+
+/**
+ * True when the task should stop recording against this ride: it ended, or it
+ * is no longer this driver's (support released or reassigned it, so RLS no
+ * longer lets him read it). False when the answer is unknown (an error), so a
+ * bad connection never cuts a live trail.
+ */
+async function rideNoLongerDriven(rideId: string, driverId: string): Promise<boolean> {
+  try {
+    const { data, error } = await getSupabaseClient()
+      .from('rides')
+      .select('status, driver_id')
+      .eq('id', rideId)
+      .maybeSingle();
+    if (error) return false;
+    if (!data) return true;
+    const row = data as { status?: RideStatus; driver_id?: string | null };
+    return row.driver_id !== driverId || !(row.status && RIDE_STILL_DRIVEN[row.status]);
+  } catch {
+    return false;
+  }
+}
+
 TaskManager.defineTask(LOCATION_TASK, async ({ data, error }) => {
   if (error) {
     console.error('[bg-location-task] error:', error);
@@ -432,21 +488,52 @@ TaskManager.defineTask(LOCATION_TASK, async ({ data, error }) => {
   // driver matchable. driver_heartbeat is SECURITY DEFINER and uses the
   // persisted session, so it works headless. Best-effort — never throw out
   // of the task.
+  //
+  // Since the home screen no longer stops this service when it unmounts mid-
+  // shift (the app swiped away from recents), two things that used to reach the
+  // task through that screen are checked here, on the same ~60 s tick:
+  //   - A sign-out with the screen gone (an account blocked, "sign out on every
+  //     device", a refresh token revoked): no React listener is left, and the
+  //     login screen never mounts the hook. Only a session that is really gone
+  //     stops the task; in doubt (no network, a failed read) it carries on as
+  //     before, and the ride points still go to the buffer.
+  //   - A ride that ended with the screen gone (the rider or support cancelled
+  //     it): the 5 s poll that unbinds it lives on that screen, and the server
+  //     keeps every point of the ride's driver whatever the ride's status, where
+  //     the former rider and the share link can read it.
   const nowMs = Date.now();
+  let rideId = ctx.rideId;
   if (nowMs - lastBgHeartbeatMs > BG_HEARTBEAT_MIN_INTERVAL_MS) {
     lastBgHeartbeatMs = nowMs;
+    const session = await readSessionPresence();
+    if (session === 'absent') {
+      startedMode = null;
+      await Location.stopLocationUpdatesAsync(LOCATION_TASK).catch(() => {});
+      await clearBgTaskContext();
+      return;
+    }
     try {
       await driverService.sendHeartbeat(ctx.driverId);
     } catch (hbErr) {
       console.warn('[bg-location-task] heartbeat failed:', hbErr);
+    }
+    // Only in the background (the poll does it in the foreground), and only
+    // with a session: without one, RLS hides the ride and it would look over.
+    if (
+      rideId &&
+      session === 'present' &&
+      AppState.currentState !== 'active' &&
+      (await rideNoLongerDriven(rideId, ctx.driverId))
+    ) {
+      await persistBgTaskContext({ ...ctx, rideId: null });
+      rideId = null;
     }
   }
 
   // Ride-location upload only makes sense during an active trip. When the
   // driver is merely online (rideId null), the heartbeat above is the only
   // work this task does.
-  if (!ctx.rideId) return;
-  const rideId = ctx.rideId;
+  if (!rideId) return;
 
   // 00537 (incident b428022b): TaskManager delivers fixes ALSO while the app
   // is foregrounded, where useDriverLocation's watcher is already appending

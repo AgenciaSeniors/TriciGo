@@ -3465,6 +3465,15 @@ COMMIT;
 
 **Arreglo:** al desmontar, la app para el seguimiento solo si el turno terminó: sin conductor, fuera de línea, o con la sesión cerrada. La sesión se lee de `useAuthStore`, porque `SIGNED_OUT` vacía el store antes de que el navegador saque la pantalla, y la pantalla puede desmontarse con las últimas props todavía en línea. Lo cubre `apps/driver/src/hooks/__tests__/locationUnmount.test.ts`, que monta el hook con `react-dom` en jsdom.
 
+Que el servicio sobreviva a la pantalla trajo dos cosas que había que cerrar en el mismo arreglo. Las dos las revisa la tarea en el mismo tick del latido (~60 s), porque son avisos que antes le llegaban a través de la pantalla:
+- **Una sesión cerrada con la app cerrada** (cuenta bloqueada, "cerrar sesión en todos lados", refresh token revocado). Ya no queda ningún listener de React, y la pantalla de login no monta el hook. La tarea para el servicio y borra el contexto solo si el almacenamiento no tiene sesión. Con el token vencido y sin red, `getSession()` de auth-js 2.99.1 también devuelve `session: null`, pero con `error`. Ese caso, y una lectura fallida (`didAuthStorageReadFail`), siguen como antes: el latido se intenta y los puntos del viaje van al buffer. Un conductor sin datos no pierde el turno.
+- **Un viaje que termina con la app cerrada** (lo cancela el pasajero o soporte). El sondeo de 5 s que desata la tarea del viaje vive en la pantalla. `tg_ride_location_events_guard` acepta todo punto del conductor del viaje sin mirar el estado, y esos puntos los sigue leyendo el pasajero (`rl_select`) y cualquiera con el enlace de seguimiento durante 48 h (`get_shared_trip_state`). En segundo plano y con sesión, la tarea consulta el viaje: si ya no está en curso o no es de ese conductor, deja de subirle puntos (borra el viaje del contexto). Si no puede saberlo, sigue subiendo. Los puntos pueden seguir llegando hasta un minuto después de que el viaje termina.
+- **Descartado: desatar el viaje al desmontar la pantalla.** El pasajero perdía el rastro en pleno viaje, y `get_driver_position` cae a `driver_profiles.current_location`, que la tarea no actualiza, con la hora del último latido: el pasajero veía un marcador quieto con una hora reciente.
+- **Sin cerrar, pendiente en el servidor:** que `tg_ride_location_events_guard` descarte los puntos de un viaje terminado. Cubriría también las versiones viejas de la app y el minuto que queda abierto.
+- **Decisión de producto:** cerrar la app desde recientes ya no termina el turno. Para desconectarse hay que tocar "Desconectar".
+
+Lo cubren `apps/driver/src/hooks/__tests__/locationUnmount.test.ts` y `apps/driver/src/services/__tests__/locationBackgroundTask.test.ts`.
+
 **Cómo probarlo en el emulador:**
 - `adb shell input swipe` no cierra la tarjeta en la pantalla de recientes del emulador.
 - `adb shell am stack remove <id de la tarea>` llama a la misma función del sistema que el gesto (`removeTask`). El id sale de `topResumedActivity` en `dumpsys activity activities` (`t110`, por ejemplo).

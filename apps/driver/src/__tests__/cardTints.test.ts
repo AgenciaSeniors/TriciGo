@@ -163,6 +163,8 @@ const COLOR_CLASS =
   /^(dark:)?(bg|border)-(?!opacity|gradient|none|cover|contain|center|fixed|local|scroll|repeat|no-repeat|clip|origin|blend|top|bottom|left|right|solid|dashed|dotted|double|hidden|collapse|separate|spacing|[xytrblse]-|\d)/;
 
 describe('colors passed to <Card> through className', () => {
+  // Compiles the className of every <Card> through NativeWind: about 4 s alone, past the 5 s
+  // default when the suite shares a busy machine.
   it('are the colors that render', async () => {
     const usages = cardUsages();
     expect(usages.length).toBeGreaterThan(50); // the parser found the cards
@@ -196,5 +198,5 @@ describe('colors passed to <Card> through className', () => {
       }
     }
     expect(problems).toEqual([]);
-  });
+  }, 20_000);
 });
