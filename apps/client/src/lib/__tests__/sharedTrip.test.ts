@@ -45,6 +45,23 @@ describe('shareRideLink', () => {
     expect(isTripShared({ shareToken: 'abc', sharedByRider: d.markShared.mock.calls.length > 0, autoShareContacts: 0 })).toBe(true);
   });
 
+  it('stores the mark before showing it, so a read that starts after the mark sees it', async () => {
+    const order: string[] = [];
+    let release!: () => void;
+    const d = {
+      ...deps('sharedAction'),
+      remember: vi.fn(() => new Promise<void>((resolve) => { order.push('remember'); release = () => { order.push('stored'); resolve(); }; })),
+      markShared: vi.fn(() => { order.push('markShared'); }),
+    };
+    const done = shareRideLink('ride-1', { message: 'x' }, d);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(d.markShared).not.toHaveBeenCalled();
+    release();
+    await done;
+    expect(order).toEqual(['remember', 'stored', 'markShared']);
+  });
+
   it('a dismissed sheet changes nothing', async () => {
     const d = deps('dismissedAction');
     await expect(shareRideLink('ride-1', { message: 'x' }, d)).resolves.toBe(false);

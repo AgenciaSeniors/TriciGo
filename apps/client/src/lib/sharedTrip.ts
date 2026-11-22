@@ -29,7 +29,7 @@ export interface ShareRideLinkDeps {
   sharedAction: string;
   /** Persist the mark (AsyncStorage). A failure only loses it on the next open. */
   remember: (key: string) => Promise<unknown>;
-  /** Show the ride as shared now. */
+  /** Show the ride as shared now. Runs after `remember` settled. */
   markShared: () => void;
 }
 
@@ -51,11 +51,13 @@ export async function shareRideLink(
 ): Promise<boolean> {
   const result = await deps.share(content);
   if (result.action !== deps.sharedAction) return false;
-  deps.markShared();
+  // Store first: a read of the mark that starts after markShared must see it
+  // (cross-review fix-qa-round6-v2, round 2).
   try {
-    void deps.remember(sharedByRiderKey(rideId)).catch(() => { /* the mark only lives on screen */ });
+    await deps.remember(sharedByRiderKey(rideId));
   } catch {
     /* the mark only lives on screen */
   }
+  deps.markShared();
   return true;
 }

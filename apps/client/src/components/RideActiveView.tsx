@@ -13,10 +13,9 @@ import { RIDE_CONFIG } from '@/config/ride';
 import { useTranslation } from '@tricigo/i18n';
 import Toast from 'react-native-toast-message';
 import * as Clipboard from 'expo-clipboard';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { isTripShared, shareRideLink, sharedByRiderKey } from '@/lib/sharedTrip';
+import { isTripShared, shareRideLink } from '@/lib/sharedTrip';
 import { rideShareDeps } from '@/lib/rideShareDeps';
-import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { useRideSharedMark } from '@/hooks/useRideSharedMark';
 import { incidentService, rideService, trustedContactService, getSupabaseClient, deliveryService } from '@tricigo/api';
 import type { DeliveryDetails } from '@tricigo/api';
 import type { RideSplit } from '@tricigo/types';
@@ -655,21 +654,8 @@ export function RideActiveView() {
 
   // R2-06: the server creates the link on every accepted ride (for the trusted
   // contacts' SMS), so its presence alone does not mean the ride is shared.
-  const [sharedByRider, setSharedByRider] = useState(false);
+  const { sharedByRider, markShared: markTripShared, clearShared } = useRideSharedMark(activeRide?.id);
   const [autoShareContacts, setAutoShareContacts] = useState(0);
-  const rideIdForShare = activeRide?.id;
-  // Read on mount and again on focus: the link can also be shared from
-  // Profile → Safety or the ride detail, which only store the mark.
-  const readSharedMark = useCallback(() => {
-    if (!rideIdForShare) return () => {};
-    let cancelled = false;
-    AsyncStorage.getItem(sharedByRiderKey(rideIdForShare))
-      .then((v) => { if (!cancelled) setSharedByRider(v === '1'); })
-      .catch(() => { /* not shared */ });
-    return () => { cancelled = true; };
-  }, [rideIdForShare]);
-  useEffect(() => readSharedMark(), [readSharedMark]);
-  useRefreshOnFocus(readSharedMark);
   useEffect(() => {
     if (!userId) return;
     let cancelled = false;
@@ -680,7 +666,6 @@ export function RideActiveView() {
   }, [userId]);
   const tripShared = isTripShared({ shareToken: activeRide?.share_token, sharedByRider, autoShareContacts });
   // Every button that sends the tracking link shares through here (R2-06).
-  const markTripShared = useCallback(() => setSharedByRider(true), []);
   const shareDeps = useMemo(() => rideShareDeps(markTripShared), [markTripShared]);
 
   const handleShareTrip = useCallback(async () => {
@@ -734,8 +719,7 @@ export function RideActiveView() {
     try {
       await rideService.revokeShareToken(activeRide.id, userId);
       useRideStore.getState().setActiveRide({ ...activeRide, share_token: null });
-      setSharedByRider(false);
-      AsyncStorage.removeItem(sharedByRiderKey(activeRide.id)).catch(() => {});
+      await clearShared();
       Toast.show({ type: 'success', text1: t('ride.share_revoked', { defaultValue: 'Se dejó de compartir' }) });
     } catch (err: unknown) {
       Toast.show({ type: 'error', text1: t('ride.share_revoke_failed', { defaultValue: 'Error al dejar de compartir' }) });
@@ -743,7 +727,7 @@ export function RideActiveView() {
     } finally {
       setIsRevoking(false);
     }
-  }, [activeRide, userId, t]);
+  }, [activeRide, userId, t, clearShared]);
 
   // Safety sheet state
   const [safetySheetVisible, setSafetySheetVisible] = useState(false);
