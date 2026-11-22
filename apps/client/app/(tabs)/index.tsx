@@ -1267,7 +1267,7 @@ function WebHomeScreen() {
 
               {/* Swap button */}
               <div style={{ display: 'flex', justifyContent: 'center', margin: '-4px 0' }}>
-                <Pressable onPress={handleSwap} style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: c.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
+                <Pressable onPress={handleSwap} accessibilityRole="button" accessibilityLabel={t('ride.swap_locations_a11y', { defaultValue: 'Intercambiar recogida y destino' })} style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: c.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
                   <Ionicons name="swap-vertical" size={18} color={c.textMuted} />
                 </Pressable>
               </div>
@@ -4496,6 +4496,9 @@ function SelectingView({ openPicker }: {
                   <Switch
                     value={draft.shareRide}
                     onValueChange={(val) => handleShareRideToggle(val)}
+                    // The row above is the switch for screen readers (QA R5-03).
+                    accessibilityElementsHidden
+                    importantForAccessibility="no-hide-descendants"
                     trackColor={{ false: '#D1D5DB', true: colors.brand.orange }}
                     thumbColor="white"
                   />
@@ -5070,6 +5073,9 @@ function ReviewingView() {
               <Switch
                 value={draft.insuranceSelected}
                 onValueChange={(val) => setInsurance(val)}
+                // The row above is the switch for screen readers (QA R5-03).
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
                 trackColor={{ false: '#D1D5DB', true: colors.brand.orange }}
                 thumbColor="white"
               />
@@ -5101,6 +5107,9 @@ function ReviewingView() {
               <Switch
                 value={draft.shareRide}
                 onValueChange={(val) => setShareRide(val)}
+                // The row above is the switch for screen readers (QA R5-03).
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
                 trackColor={{ false: '#D1D5DB', true: colors.brand.orange }}
                 thumbColor="white"
               />

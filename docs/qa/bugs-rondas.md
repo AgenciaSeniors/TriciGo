@@ -442,6 +442,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Esperado:** cada interruptor lleva el nombre de su fila.
 - **Volver a probar:** `uiautomator dump` en Ajustes y buscar los nodos `checkable="true"`.
 - **Probado en el teléfono con el código de la rama:** los siete interruptores tienen su nombre, también "Alertas por SMS" y "Novedades por WhatsApp, SMS y correo".
+- **Además:** se etiquetaron los otros 10 interruptores de la app (modo oscuro, preferencias de viaje, contactos de confianza y los de compartir viaje y seguro en la reserva). La guardia `apps/client/src/__tests__/a11yLabels.test.ts` falla si aparece un `Switch` sin etiqueta en la app, o un botón de solo ícono sin etiqueta en el buscador o en la reserva.
 
 ### R5-04 · Botones de ícono sin etiqueta
 
