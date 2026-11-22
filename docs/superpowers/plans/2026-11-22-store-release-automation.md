@@ -2072,3 +2072,29 @@ git commit -m "docs(release): runbook, CI step and review map for the store rele
 - [ ] **Step 3:** Cross-review with the skill `cross-review-tricigo` (Codex reviews the commits), at most two rounds; paste its `Cross-review:` line into the PR. No rebase after the review.
 - [ ] **Step 4:** PR with the template, in Portuguese for the body and the English section headings (`reference_pr_gate_template`), including `Workflow edit: .github/workflows/store-release.yml new manual workflow that publishes to the stores behind the stores environment` and `Workflow edit: .github/workflows/ci.yml runs the release script tests`.
 - [ ] **Step 5:** Merge only with Eduardo's OK for this PR. Then Eduardo does the one-time setup, and the first run is `check` from master.
+
+---
+
+## Verification commands for the reviewer
+
+Commands that run today, before any code exists, to check the plan's premises:
+
+```bash
+# The voseo guard already reads every .txt under apps/{client,driver}/store-metadata/es
+sed -n '331,334p' packages/utils/src/__tests__/copyTuteo.test.ts
+
+# The pinned actions and eas-cli version the new workflow reuses
+grep -E "uses: (pnpm|expo)/|eas-version" .github/workflows/eas-build.yml
+
+# The App Store app ids and the Play package names the scripts read
+node -e "for (const a of ['client','driver']) { const e=require('./apps/'+a+'/eas.json').submit.production.ios; const x=require('./apps/'+a+'/app.json').expo; console.log(a, e.ascAppId, x.android.package, x.version) }"
+
+# Today .github/workflows/ is in the access area and scripts/release/ is not (Task 9 adds it)
+printf '.github/workflows/store-release.yml\0scripts/release/app-store.mjs\0' | node scripts/review-areas.mjs --stdin
+
+# Node 22+ runs node:test with a quoted glob (the test:release script relies on it)
+node --version
+
+# The release flow the workflow follows (bump merged only after both stores publish)
+grep -E "Publicar una versión en las tiendas" CLAUDE.md
+```
