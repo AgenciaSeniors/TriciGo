@@ -73,5 +73,19 @@ describe('useETA with a destination change', () => {
     await flush();
 
     expect(latest?.etaMinutes).toBe(0);
+    // Round 2: invalidating the request must not leave the spinner on.
+    expect(latest?.isCalculating).toBe(false);
   });
+
+  it.each(['arrived_at_destination', 'completed', 'canceled'])(
+    'no request left "calculating" after %s',
+    async (status) => {
+      act(() => root.render(React.createElement(Probe, { rideStatus: 'in_progress' })));
+      expect(latest?.isCalculating).toBe(true);
+      act(() => root.render(React.createElement(Probe, { rideStatus: status })));
+      pending[0]!.resolve({ duration_s: 300, distance_m: 900 });
+      await flush();
+      expect(latest?.isCalculating).toBe(false);
+    },
+  );
 });

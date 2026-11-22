@@ -76,6 +76,7 @@ export function useETA({
       // Driver already at pickup — ETA is 0
       requestSeqRef.current++;
       lastTargetKeyRef.current = null;
+      setIsCalculating(false); // the dropped request will not clear it
       setEtaMinutes(0);
       setDistanceRemainingM(0);
       return;
@@ -83,6 +84,7 @@ export function useETA({
       // Driver already at destination — ETA is 0
       requestSeqRef.current++;
       lastTargetKeyRef.current = null;
+      setIsCalculating(false); // the dropped request will not clear it
       setEtaMinutes(0);
       setDistanceRemainingM(0);
       return;
@@ -90,6 +92,7 @@ export function useETA({
       // Completed/canceled/etc — no ETA needed
       requestSeqRef.current++;
       lastTargetKeyRef.current = null;
+      setIsCalculating(false); // the dropped request will not clear it
       setEtaMinutes(null);
       return;
     }
