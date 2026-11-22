@@ -3,14 +3,40 @@
  *
  * On Android, focus() called while the screen that holds the field is still being set up can
  * focus the field without opening the keyboard: logcat shows `ImeTracker onFailed at
- * PHASE_CLIENT_VIEW_SERVED`. Calling focus() again does nothing, because React Native skips the
- * input it already thinks is focused, so a retry blurs first. It retries only while the field
- * still has the focus: if the rider tapped something else, the focus stays where they put it.
+ * PHASE_CLIENT_VIEW_SERVED`. So while the field still has the focus and the keyboard is not up,
+ * it asks for the keyboard again (`requestKeyboard`). If the rider tapped something else, the
+ * focus stays where they put it.
+ *
+ * A retry never blurs the field (QA R7-01). On a slow phone the keyboard takes longer than the
+ * retry to show, Keyboard.isVisible() is still false, and a blur closes the keyboard that was on
+ * its way: on the emulator it ended closed in 4 of 6 openings.
  */
 export interface FocusableInput {
   focus(): void;
-  blur(): void;
+  /** Ask the OS for the keyboard again for a field that already has the focus, without blurring it. */
+  requestKeyboard(): void;
   isFocused(): boolean;
+}
+
+/**
+ * The part of React Native's `TextInput.State` that `requestKeyboardFor` needs. `blurInput` is
+ * in TextInputState.js (React Native 0.83) but not in its TypeScript types, so it is optional.
+ */
+export interface TextInputFocusRecord {
+  blurInput?: (input: unknown) => void;
+}
+
+/**
+ * Ask Android for the keyboard again for a field that already has the focus. focus() skips the
+ * input React Native records as focused, so this clears only that JS record (`blurInput`, no
+ * native blur and no hide request) and calls focus(), which sends the native focus command:
+ * ReactEditText.requestFocusProgrammatically asks the keyboard to show. Without `blurInput` it
+ * does nothing rather than blur (R7-01).
+ */
+export function requestKeyboardFor(input: { focus(): void }, state: TextInputFocusRecord): void {
+  if (typeof state.blurInput !== 'function') return;
+  state.blurInput(input);
+  input.focus();
 }
 
 /** First focus, then the retries (ms after mount). */
@@ -42,8 +68,7 @@ export function scheduleAutoFocus(
           stop();
           return;
         }
-        input.blur();
-        input.focus();
+        input.requestKeyboard();
       }, delay),
     );
   });
