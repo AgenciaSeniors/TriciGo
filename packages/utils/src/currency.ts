@@ -163,6 +163,23 @@ export function trcToUsd(trc: number, exchangeRate: number): number {
 }
 
 /**
+ * Dollar value of a wallet balance, as the wallet screen shows it: the USD
+ * anchor when the wallet has one (00443/00458: the protected dollar value,
+ * which the daily revaluation follows), otherwise the balance over the day's
+ * rate. The home card divided by the rate even for anchored wallets, so the
+ * same balance read "$48.18" there and "≈ $48.71" in the wallet until the
+ * daily revaluation caught up (QA R2-09).
+ */
+export function balanceUsdValue(
+  availableTrc: number,
+  anchorUsdCents: number | null | undefined,
+  exchangeRate: number,
+): number {
+  if (anchorUsdCents != null && Number.isFinite(anchorUsdCents)) return anchorUsdCents / 100;
+  return trcToUsd(availableTrc, exchangeRate);
+}
+
+/**
  * Convert USD to TRC (= CUP) using the exchange rate.
  *
  * @param usd - amount in USD (e.g. 9.62)

@@ -20,6 +20,7 @@ import { RideMapView } from '@/components/RideMapView';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { RouteSummary } from '@tricigo/ui/RouteSummary';
+import { useRideStops } from '@/hooks/useRideStops';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { colors } from '@tricigo/theme';
 import { SkeletonCard } from '@tricigo/ui/Skeleton';
@@ -29,6 +30,8 @@ export default function RideDetailScreen() {
   const { t } = useTranslation('rider');
   const { t: tc } = useTranslation('common');
   const { isTablet } = useResponsive();
+  // R6-08: the ride detail listed only pickup → dropoff, without its stops.
+  const stops = useRideStops(id, (n) => t('ride.stop_n', { n, defaultValue: 'Parada {{n}}' }));
 
   const STATUS_LABEL: Record<string, string> = {
     searching: t('ride.searching_driver'),
@@ -239,6 +242,7 @@ export default function RideDetailScreen() {
             dropoffAddress={ride.dropoff_address}
             pickupLabel={t('ride.pickup')}
             dropoffLabel={t('ride.dropoff')}
+            waypoints={stops}
           />
         </Card>
 

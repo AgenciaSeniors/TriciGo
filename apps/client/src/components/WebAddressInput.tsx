@@ -14,6 +14,8 @@ import {
   suggestCrossStreetsSupabase,
   rankSearchResults,
   searchResultCap,
+  capSearchResults,
+  searchOriginInCuba,
   searchResultEmoji,
   SEARCH_DEBOUNCE_MS,
 } from '@tricigo/utils';
@@ -391,8 +393,13 @@ export function WebAddressInput({
           // Merge, dedup, rank
           const merged = [...external, ...supabase, ...nominatim];
           const deduped = deduplicateResults(merged);
-          const scored = rankSearchResults(deduped, searchQuery, proximity ?? null)
-            .slice(0, searchResultCap(searchQuery));
+          // National search: our best local row keeps a visible slot (R6-01).
+          const scored = capSearchResults(
+            rankSearchResults(deduped, searchQuery, proximity ?? null),
+            searchResultCap(searchQuery),
+            supabase[0],
+            !searchOriginInCuba(proximity ?? null),
+          );
 
           setResults(scored);
           // PR 4 of POI parity — derive attribution from external sources

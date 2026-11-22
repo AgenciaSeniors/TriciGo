@@ -426,6 +426,38 @@ export function rankSearchResults<T extends ScorableResult>(
     .map((x) => x.r);
 }
 
+/**
+ * Cap a ranked result list, keeping our own best match in it.
+ *
+ * In a national search (no origin in Cuba: the rider is abroad or denied the
+ * location permission) `rankSearchResults` has no distance to work with, so a
+ * provider row pinned in the wrong province can outrank our place and push it
+ * past the cap. QA R6-01: "reparto bahia" showed Google's "Reparto Bahia Habana
+ * del este" pinned in Camagüey, and our Habana del Este row, the first one
+ * `search_pois_smart` returned, was cut. There, `bestLocal` (the first local
+ * row that survived dedupe) takes the last visible slot when the cap left it
+ * out. With an origin in Cuba the proximity buckets already rank it, so the
+ * list is just capped.
+ */
+export function capSearchResults<T extends { place_name?: string; latitude: number; longitude: number }>(
+  ranked: ReadonlyArray<T>,
+  cap: number,
+  bestLocal: T | null | undefined,
+  national: boolean,
+): T[] {
+  const capped = ranked.slice(0, cap);
+  if (!national || !bestLocal || cap <= 0) return capped;
+  const same = (r: T) =>
+    r === bestLocal ||
+    (r.place_name === bestLocal.place_name &&
+      r.latitude === bestLocal.latitude &&
+      r.longitude === bestLocal.longitude);
+  if (capped.some(same)) return capped;
+  const match = ranked.find(same);
+  if (!match) return capped;
+  return [...capped.slice(0, Math.max(0, cap - 1)), match];
+}
+
 const GENERIC_PIN = '📍';
 
 // Raw provider/OSM/Foursquare category substring → emoji (first match wins).

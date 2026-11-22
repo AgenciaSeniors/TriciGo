@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useTranslation } from '@tricigo/i18n';
-import { haversineDistance, lookupIntersectionPoint, searchAddressSearchBox, searchAddressUnified, newSessionToken, searchPoisSupabase, searchStreetsSupabase, computeSpecificity, stripAccents, fuzzyMatch, isGenericStreetAddress, parseCubanAddress, suggestCrossStreetsSupabase, searchResultEmoji, rankSearchResults, searchResultCap, SEARCH_DEBOUNCE_MS, isProviderStreetResult, filterProviderStreetsByLocalAnchor } from '@tricigo/utils';
+import { haversineDistance, lookupIntersectionPoint, searchAddressSearchBox, searchAddressUnified, newSessionToken, searchPoisSupabase, searchStreetsSupabase, computeSpecificity, stripAccents, fuzzyMatch, isGenericStreetAddress, parseCubanAddress, suggestCrossStreetsSupabase, searchResultEmoji, rankSearchResults, searchResultCap, capSearchResults, searchOriginInCuba, SEARCH_DEBOUNCE_MS, isProviderStreetResult, filterProviderStreetsByLocalAnchor } from '@tricigo/utils';
 import type { SearchBoxResult, CubanParsed } from '@tricigo/utils';
 import { getSupabaseClient } from '@tricigo/api';
 
@@ -451,7 +451,9 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
       // Filter out invalid coordinates only — no distance limit (Cuba-wide app)
       merged = merged.filter(r => r.latitude && r.longitude && isFinite(r.latitude) && isFinite(r.longitude));
 
-      const initial = merged.slice(0, searchResultCap(q));
+      // National search (no origin in Cuba): our best local row keeps a
+      // visible slot even when a mis-pinned provider row outranks it (R6-01).
+      const initial = capSearchResults(merged, searchResultCap(q), poiItems[0], !searchOriginInCuba(proximity ?? null));
       setResults(initial);
       setIsOpen(true);
       setActiveIndex(-1);

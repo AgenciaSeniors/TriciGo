@@ -19,6 +19,7 @@ import { useRideStore } from '@/stores/ride.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { RouteSummary } from '@tricigo/ui/RouteSummary';
+import { useRideStops } from '@/hooks/useRideStops';
 import { DriverCard } from '@tricigo/ui/DriverCard';
 import { Input } from '@tricigo/ui/Input';
 import { Ionicons } from '@expo/vector-icons';
@@ -83,6 +84,8 @@ export function RideCompleteView() {
   const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
   const activeRide = useRideStore((s) => s.activeRide);
   const rideWithDriver = useRideStore((s) => s.rideWithDriver);
+  // R6-08: the finished ride listed only pickup → dropoff, without its stops.
+  const stops = useRideStops(activeRide?.id, (n) => t('ride.stop_n', { n, defaultValue: 'Parada {{n}}' }));
   const splits = useRideStore((s) => s.splits);
   const addSplit = useRideStore((s) => s.addSplit);
   const updateSplit = useRideStore((s) => s.updateSplit);
@@ -549,6 +552,7 @@ export function RideCompleteView() {
           dropoffAddress={activeRide.dropoff_address}
           pickupLabel={t('ride.pickup')}
           dropoffLabel={t('ride.dropoff')}
+          waypoints={stops}
         />
       </Card>
 

@@ -18,6 +18,7 @@ import { useDeepLinkHandler } from '@/hooks/useDeepLinkHandler';
 import { useAuthStore } from '@/stores/auth.store';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { applyStartupLanguage, bootI18n } from '@/lib/i18nStartup';
+import { isOnlineFromNetInfo, netInfoReachabilityConfig } from '@/lib/connectivity';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -32,6 +33,13 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+// "Online" means TriciGo answers, not just that there is a network (QA R2-08).
+const reachability = netInfoReachabilityConfig(
+  process.env.EXPO_PUBLIC_SUPABASE_URL ?? '',
+  process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '',
+);
+if (reachability) NetInfo.configure(reachability);
 
 // Initialize offline queue with AsyncStorage adapter
 initOfflineQueue({
@@ -82,7 +90,7 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
   // Subscribe to network state changes
   useEffect(() => {
     const unsubscribe = NetInfo.addEventListener((state) => {
-      setOnlineStatus(state.isConnected ?? true);
+      setOnlineStatus(isOnlineFromNetInfo(state));
     });
     return () => unsubscribe();
   }, []);

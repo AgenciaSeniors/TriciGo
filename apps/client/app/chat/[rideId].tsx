@@ -25,11 +25,11 @@ import type { ChatMessage } from '@tricigo/types';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { IconButton } from '@tricigo/ui/IconButton';
 import { QuickReplyBar } from '@tricigo/ui/QuickReplyBar';
-import { getQuickRepliesForRole, triggerHaptic, cubaTimeZone } from '@tricigo/utils';
+import { getQuickRepliesForRole, triggerHaptic, cubaTimeZone, isRideChatOpen } from '@tricigo/utils';
 import { colors } from '@tricigo/theme';
 import NetInfo from '@react-native-community/netinfo';
 import Toast from 'react-native-toast-message';
-import { blockService, incidentService, chatService } from '@tricigo/api';
+import { blockService, incidentService, chatService, rideService } from '@tricigo/api';
 
 export default function ChatScreen() {
   const { rideId } = useLocalSearchParams<{ rideId: string }>();
@@ -46,6 +46,28 @@ export default function ChatScreen() {
 
   const remoteTyping = useChatStore((s) => s.remoteTyping);
   const rideWithDriver = useRideStore((s) => s.rideWithDriver);
+  const activeRide = useRideStore((s) => s.activeRide);
+
+  // The server only takes messages while the ride is under way (00653) and
+  // answers chat_closed after it. Without the status, the composer stayed on
+  // after the ride ended and every message vanished a second after sending
+  // (QA R6-06). The store has the status of the ride on screen; a chat opened
+  // for another ride (from a notification) asks the server once.
+  const storeStatus =
+    activeRide?.id === rideId ? activeRide.status
+      : rideWithDriver?.id === rideId ? rideWithDriver.status
+        : null;
+  const [fetchedStatus, setFetchedStatus] = useState<string | null>(null);
+  useEffect(() => {
+    if (storeStatus || !rideId) return;
+    let cancelled = false;
+    rideService.getRideWithDriver(rideId)
+      .then((r) => { if (!cancelled && r) setFetchedStatus(r.status); })
+      .catch(() => { /* unknown: leave the composer on, the server decides */ });
+    return () => { cancelled = true; };
+  }, [rideId, storeStatus]);
+  const rideStatus = storeStatus ?? fetchedStatus;
+  const chatOpen = rideStatus == null || isRideChatOpen(rideStatus);
 
   useChatInit(rideId!);
   const { sendMessage, notifyTyping } = useChatActions(rideId!);
@@ -370,6 +392,14 @@ export default function ChatScreen() {
           </View>
         )}
 
+        {!chatOpen ? (
+          <View className="px-4 py-3 border-t border-neutral-100">
+            <Text variant="bodySmall" color="secondary" className="text-center">
+              {t('chat.closed', { defaultValue: 'El chat se cerró al terminar el viaje.' })}
+            </Text>
+          </View>
+        ) : (
+        <>
         {/* Quick replies */}
         <QuickReplyBar
           replies={quickReplies}
@@ -414,6 +444,8 @@ export default function ChatScreen() {
             </Text>
           )}
         </View>
+        </>
+        )}
       </KeyboardAwareView>
     </Screen>
   );

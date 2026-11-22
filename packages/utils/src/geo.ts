@@ -4,6 +4,7 @@
 // ============================================================
 
 import { localizeMapboxAddress } from './mapboxAddress';
+import { joinAddressParts } from './addressParts';
 import type { ServiceTypeSlug } from '@tricigo/types';
 // PR G — categorised debug logger; see packages/utils/src/mapLogger.ts.
 import { mapLogger, formatBbox } from './mapLogger';
@@ -3963,11 +3964,11 @@ export async function searchPoisSupabase(
         specificity = Math.max(specificity, 0.8);
       }
       return {
-        address: [r.address, r.municipality, r.province].filter(Boolean).join(', ') || name,
+        address: joinAddressParts(r.address as string | null, r.municipality as string | null, r.province as string | null) || name,
         latitude: r.latitude as number,
         longitude: r.longitude as number,
         place_name: name,
-        full_address: [r.address, r.municipality, r.province].filter(Boolean).join(', '),
+        full_address: joinAddressParts(r.address as string | null, r.municipality as string | null, r.province as string | null),
         category: (r.subcategory as string) || (r.category as string) || '',
         source: 'supabase' as const,
         specificity,
@@ -4075,11 +4076,11 @@ export async function searchStreetsSupabase(
     return data
       .filter((r: Record<string, unknown>) => !isSelfIntersectionLabel(String(r.address ?? '')))
       .map((r: Record<string, unknown>) => ({
-      address: [r.address, r.municipality, r.province].filter(Boolean).join(', '),
+      address: joinAddressParts(r.address as string | null, r.municipality as string | null, r.province as string | null),
       latitude: r.latitude as number,
       longitude: r.longitude as number,
       place_name: r.name as string,
-      full_address: [r.address, r.municipality, r.province].filter(Boolean).join(', '),
+      full_address: joinAddressParts(r.address as string | null, r.municipality as string | null, r.province as string | null),
       category: 'street',
       source: 'supabase' as const,
       specificity: computeSpecificity(r.name as string),
