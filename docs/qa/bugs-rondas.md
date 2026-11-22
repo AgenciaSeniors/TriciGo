@@ -51,16 +51,16 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 | R4-06 | Pasajero | Centro de Seguridad | "Reportar Problema de Seguridad" lleva a la Ayuda, y la Ayuda dice que se reporta desde el Centro de Seguridad | verificado (ronda 5) |
 | R4-07 | Pasajero | Elegir servicio | El subtítulo de Mensajería es "Delivery" en español, y repite el nombre en inglés y portugués | verificado (ronda 5) |
 | R5-01 | Pasajero | Regalo y formularios | Los avisos de validación salen técnicos: "Validation error: : Número cubano inválido…" | arreglado (#1248) |
-| R5-02 | Pasajero | Hojas con campos | Atrás con el teclado abierto cierra la hoja entera y se pierde lo escrito | en arreglo (rama `fix/qa-round5`) |
-| R5-03 | Pasajero | Ajustes | Los interruptores no tienen etiqueta para el lector de pantalla | en arreglo (rama `fix/qa-round5`) |
-| R5-04 | Pasajero | Buscar destino y elegir servicio | Volver, la X de borrar e Intercambiar recogida y destino no tienen etiqueta | en arreglo (rama `fix/qa-round5`) |
-| R5-05 | Pasajero | Elegir servicio | Con la recogida fuera de Cuba no hay precios y el botón dice "Selecciona recogida y destino", sin explicar por qué | en arreglo (rama `fix/qa-round5`) |
-| R5-06 | Pasajero | Buscar destino | Los lugares de Mapbox llegan en inglés ("Havana, Havana Province, Cuba") | arreglado (#1245) |
-| R5-07 | Pasajero | Buscar destino | Sin ubicación o fuera de Cuba, la búsqueda no devuelve ninguno de nuestros lugares (El Capitolio no aparece) | arreglado (#1245) |
-| R5-08 | Pasajero | Elegir servicio | Un código promocional que no existe no muestra ningún mensaje | en arreglo (rama `fix/qa-round5`) |
-| R5-09 | Pasajero | Notificaciones | Tres notificaciones al aceptar y dos al cancelar; las de la app caen en "Miscellaneous" | en arreglo (rama `fix/qa-round5`) |
-| R5-10 | Pasajero | Notificaciones | "Conductor cerca" sale sin el nombre del conductor | en arreglo (rama `fix/qa-round5`) |
-| R5-11 | Pasajero | Mensajería | Se puede pedir un envío con el formulario vacío: se crea sin destinatario, sin teléfono y sin vehículo | en arreglo (rama `fix/qa-round5`) |
+| R5-02 | Pasajero | Hojas con campos | Atrás con el teclado abierto cierra la hoja entera y se pierde lo escrito | arreglado (#1253) |
+| R5-03 | Pasajero | Ajustes | Los interruptores no tienen etiqueta para el lector de pantalla | arreglado (#1253) |
+| R5-04 | Pasajero | Buscar destino y elegir servicio | Volver, la X de borrar e Intercambiar recogida y destino no tienen etiqueta | arreglado (#1253) |
+| R5-05 | Pasajero | Elegir servicio | Con la recogida fuera de Cuba no hay precios y el botón dice "Selecciona recogida y destino", sin explicar por qué | arreglado (#1253) |
+| R5-06 | Pasajero | Buscar destino | Los lugares de Mapbox llegan en inglés ("Havana, Havana Province, Cuba") | verificado (ronda 5) |
+| R5-07 | Pasajero | Buscar destino | Sin ubicación o fuera de Cuba, la búsqueda no devuelve ninguno de nuestros lugares (El Capitolio no aparece) | verificado (ronda 5) |
+| R5-08 | Pasajero | Elegir servicio | Un código promocional que no existe no muestra ningún mensaje | arreglado (#1253) |
+| R5-09 | Pasajero | Notificaciones | Tres notificaciones al aceptar y dos al cancelar; las de la app caen en "Miscellaneous" | arreglado (#1253) |
+| R5-10 | Pasajero | Notificaciones | "Conductor cerca" sale sin el nombre del conductor | arreglado (#1253) |
+| R5-11 | Pasajero | Mensajería | Se puede pedir un envío con el formulario vacío: se crea sin destinatario, sin teléfono y sin vehículo | arreglado (#1253) |
 
 ## Fichas
 
@@ -469,6 +469,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Causa:** es lo que devuelve Mapbox aunque se le pida español. Se reprodujo con un pedido directo a `search/searchbox/v1/forward?q=capitolio&country=cu&language=es&types=poi,…`. De paso: Mapbox sí tiene algunos lugares de Cuba (cines, al menos).
 - **Esperado:** "La Habana" y el nombre de la provincia en español.
 - **Volver a probar:** el mismo pedido o la misma búsqueda.
+- **Verificado (ronda 5, teléfono con el código de master):** "cine capitolio" sale todo en español, sin "Province" ni "Havana".
 
 ### R5-07 · Sin ubicación o fuera de Cuba, la búsqueda no devuelve ninguno de nuestros lugares
 
@@ -477,7 +478,9 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Causa:** el cliente llama a `search_pois_smart` con `radius_m: 30000` (`packages/utils/src/geo.ts:3917`), y la función corta sin ubicación. Medido en prod: `search_pois_smart('capitolio', …)` devuelve 0 filas desde Paraguay, 0 con la ubicación NULL y 10 desde La Habana.
 - **Esperado:** sin ubicación, o con una ubicación fuera de Cuba, la búsqueda es nacional. También alcanza a quien está en Cuba y negó el permiso de ubicación.
 - **Volver a probar:** la consulta de arriba con NULL y desde (-25.4572, -54.5894), y en la app buscar "capitolio" sin permiso de ubicación.
-- **En arreglo (#1245):** junto con R5-06, con la migración 00696.
+- **Arreglado (#1245):** junto con R5-06, con la migración 00696.
+- **Verificado (ronda 5, teléfono con el código de master, GPS en Foz do Iguaçu):** "el capitolio" muestra "El Capitolio · Paseo de Marti, La Habana Vieja, La Habana" de `cuba_pois`, y `edge_logs` registra `search_pois_smart` desde el teléfono. Sin permiso de ubicación, "capitolio" muestra resultados de La Habana.
+- **Aparte, no es de R5-07:** sin permiso de ubicación, nuestro "El Capitolio" no aparece porque `dedupeSearchResults` se queda con los de Google ("Capitolio · 5M3V+44M" y "Capitolio Nacional de Cuba."). Pasa igual dentro de Cuba. Sí aparece "Capitolio Km 0 · Calle Prado" (`cuba_pois`).
 
 ### R5-08 · Un código promocional que no existe no muestra ningún mensaje
 
