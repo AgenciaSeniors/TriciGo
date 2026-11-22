@@ -3279,7 +3279,7 @@ function SelectingView({ openPicker }: {
     setPromoCode,
     fareEstimate,
   } = useRideStore();
-  const { requestEstimate, confirmRide, validatePromo, validatingPromo } = useRideActions();
+  const { requestEstimate, refreshEstimate, confirmRide, validatePromo, validatingPromo } = useRideActions();
   const { card: motoCard, setWaitlist: setMotoWaitlist } = useMotoDeportivaStatus(true);
   // "Avísame": ask for push permission only while it is still undetermined
   // (shouldSpendPushPrompt); if the OS will not ask again, open the soft-ask
@@ -3751,7 +3751,8 @@ function SelectingView({ openPicker }: {
   // while the user is staring at the cards, so a stale estimate could
   // mismatch the actual fare charged. SelectingView only mounts during
   // flowStep='selecting', so unmount on confirm/cancel naturally clears
-  // the interval.
+  // the interval. refreshEstimate keeps the promo code's result, which
+  // requestEstimate clears (QA R5-08).
   useEffect(() => {
     if (!draft.pickup?.location || !draft.dropoff?.location) return;
     const intervalId = setInterval(() => {
@@ -3763,10 +3764,10 @@ function SelectingView({ openPicker }: {
         // eslint-disable-next-line no-console
         console.log('[FareRefresh] auto-refreshing estimate (60s TTL)');
       }
-      requestEstimate();
+      void refreshEstimate();
     }, 60_000);
     return () => clearInterval(intervalId);
-  }, [draft.pickup?.location?.latitude, draft.pickup?.location?.longitude, draft.dropoff?.location?.latitude, draft.dropoff?.location?.longitude, requestEstimate]);
+  }, [draft.pickup?.location?.latitude, draft.pickup?.location?.longitude, draft.dropoff?.location?.latitude, draft.dropoff?.location?.longitude, refreshEstimate]);
 
   const isDelivery = draft.serviceType === 'mensajeria';
   // QA R5-05 / R5-11: what the request button says and whether it works.
@@ -4873,7 +4874,7 @@ function ReviewingView() {
           </Text>
           <Pressable
             className="bg-red-500 rounded-lg px-3 py-1.5 ml-2"
-            onPress={requestEstimate}
+            onPress={() => requestEstimate()}
           >
             <Text variant="caption" color="inverse" className="font-semibold">
               {t('home.retry_estimate', { defaultValue: 'Reintentar' })}
