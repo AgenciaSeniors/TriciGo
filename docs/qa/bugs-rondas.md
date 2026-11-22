@@ -193,7 +193,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Esperado:** el indicador solo cuando la persona compartió el viaje o tiene contactos de confianza que reciben el enlace.
 - **Volver a probar:** con un viaje aceptado de María, deslizar hasta "Compartir viaje" y ver si aparece "Viaje compartido".
 - **Sigue pasando (ronda 3, 2026-11-20):** viaje aceptado de QA Auto, "Viaje compartido · Dejar de compartir".
-- **Arreglado en #1257:** el indicador sale solo si la persona compartió el enlace de ese viaje (se guarda por viaje) o tiene contactos de confianza con envío automático (`isTripShared`).
+- **Arreglado en #1257:** el indicador sale solo si la persona compartió el enlace de ese viaje o tiene contactos de confianza con envío automático (`isTripShared`). La marca se guarda por viaje (`useRideSharedMark`), y todo botón que manda el enlace la pone: "Compartir viaje", el enlace con código de un envío, el panel de seguridad, Perfil → Seguridad y el detalle del viaje (`shareRideLink`). En Android, abrir el menú de compartir y cancelarlo también cuenta, porque React Native no avisa la cancelación. Queda un caso aparte: volver a compartir desde el panel de seguridad después de "Dejar de compartir" no muestra el indicador (reserva de la revisión, se arregla en #1261).
 - **Verificado (ronda 7, emulador con master `48d487f9`):** viaje `dce7f65d` de María (sin contactos de confianza) aceptado por QA Moto, con el enlace ya creado por el servidor (`share_token` no nulo): solo se ve "Compartir viaje". Después de tocarlo y cerrar el selector de Android con Atrás, aparece "Viaje compartido · Dejar de compartir", como quedó decidido en #1257 (en Android, abrir el selector cuenta como compartir).
 
 ### R2-07 · En Android, el teclado tapa el chat
@@ -565,7 +565,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Causa probable:** `scoreSearchResult` (`packages/utils/src/addressSearch.ts`) le resta 0,35 a una zona (`isZoneLevelResult`: "Reparto …"), y la fila de Google viene como `apartment_building`, sin esa resta. Sin origen en Cuba no hay distancia que hunda una fila mal ubicada, y con el tope de resultados la nuestra queda afuera. No es `dedupeSearchResults`: para dar por repetidos dos nombres parecidos exige que estén a menos de 5 km.
 - **Esperado:** nuestro "Reparto Bahia" en la lista.
 - **Volver a probar:** sin ubicación, o con el GPS fuera de Cuba, buscar "reparto bahia" en el buscador de recogida.
-- **Arreglado en #1257:** en la búsqueda nacional, la mejor fila de nuestra base siempre entra en la lista: toma el último lugar si el tope la dejaba afuera (`capSearchResults`). En la app, su versión web y la web.
+- **Arreglado en #1257:** en la búsqueda nacional, la mejor fila de nuestra base que sobrevivió al dedupe siempre entra en la lista: toma el último lugar si el tope la dejaba afuera (`capSearchResults`). En la app, su versión web y la web.
 - **Vuelve a pasar (ronda 7, emulador con master `48d487f9`, GPS en Foz do Iguaçu):** "reparto bahia" en el buscador de destino muestra, en este orden, "Reparto Bahia Habana del este · G6C9+PG4, Camagüey", "Chef Bahía", "Villa BahÍA Real", "BAHIA Rooftop", "Hostal Morro_Bahia" y "El Bahía". No está ni nuestro "Reparto Bahia" ni otro lugar de Habana del Este, aunque `search_pois_smart('reparto bahia', NULL, NULL, 30000, 6)` lo sigue devolviendo primero.
 - **Causa (ronda 7):** Google devuelve dos filas para esa consulta (`google_places_cache`, clave nacional): "Reparto Bahía · Reparto Antonio Güiteras, La Habana" (`sublocality`, en 23.1441, −82.3099) y la de Camagüey. Nuestra fila está a unos 180 m de la primera y tiene el mismo nombre, así que `dedupeSearchResults` (`packages/utils/src/geo.ts`) la descarta. La fila de Google que la reemplaza es una zona: `isZoneLevelResult` le resta puntos, `rankSearchResults` la deja séptima y el tope de 6 la corta. `capSearchResults` (`packages/utils/src/addressSearch.ts`) solo rescata filas de `dedupedPois`, donde nuestra fila ya no está: toma "Chef Bahía", que ya estaba visible, y no cambia nada. El resultado es el de la pantalla: ni nuestra fila ni la de Google que la absorbió. Se reprodujo fuera de la app pasando esas dos filas de Google y las 6 de `search_pois_smart` por `dedupeSearchResults`, `rankSearchResults`, `searchResultCap` y `capSearchResults` (el script quedó en las notas de la sesión, no en el repo): la lista sale idéntica a la de la pantalla.
 - **Para arreglar:** el rescate tiene que contar también la fila de Google que absorbió a nuestra mejor fila, o mirar `poiResults` antes de la deduplicación.
@@ -577,7 +577,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Causa:** `searchPoisSupabase` (`packages/utils/src/geo.ts`) arma `[address, municipality, province].join(', ')` sin mirar si la dirección ya termina en el municipio. Medido en prod: 345 lugares activos tienen la dirección terminada en su municipio y 141 en su provincia, y 48 direcciones empiezan con un espacio (" Calle 129 …").
 - **Esperado:** cada parte una sola vez.
 - **Volver a probar:** buscar "chef bahia".
-- **Arreglado en #1257:** `joinAddressParts` recorta los espacios y no repite una parte igual a la anterior.
+- **Arreglado en #1257:** `joinAddressParts` recorta los espacios y compara segmento por segmento, así que tampoco deja una repetición que ya venía dentro de la dirección ("Calle X, Matanzas, Matanzas").
 - **Verificado (ronda 7, emulador con master `48d487f9`):** "Chef Bahía · Calle 129 #14402 /144 y 146, Reparto Reynold García, Matanzas", sin la ciudad repetida y sin el espacio inicial.
 
 ### R6-03 · Lector de pantalla: el servicio y el pago elegidos no se anuncian
@@ -597,7 +597,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Causa:** `useETA` (`apps/client/src/hooks/useETA.ts`) no recalcula si el chofer se movió menos de `MIN_MOVE_M` desde el último cálculo, aunque haya cambiado el destino: al pasar a `in_progress` deja de ser la recogida y pasa a ser el destino. Se corrige cuando el chofer avanza.
 - **Esperado:** al cambiar de estado, el tiempo se calcula hasta el destino nuevo.
 - **Volver a probar:** un viaje que arranca sin que el chofer se mueva (por SQL, como en esta ronda).
-- **Arreglado en #1257:** con un destino nuevo, `useETA` recalcula aunque el chofer no se haya movido (`etaNeedsRecalc`).
+- **Arreglado en #1257:** con un destino nuevo, `useETA` recalcula aunque el chofer no se haya movido (`etaNeedsRecalc`), y solo escribe la respuesta del último pedido.
 - **Verificado (ronda 7, emulador con master `48d487f9`):** QA Moto llegó al punto de recogida y pasó a "En viaje" sin moverse (viaje `dce7f65d`, El Capitolio → Hotel Nacional). La pantalla dijo "4.7 km restantes · ~12 min", el tiempo hasta el destino.
 
 ### R6-05 · "Llegas ~1:24 AM": hora del teléfono y en inglés
@@ -607,7 +607,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Causa:** `formatArrivalTime` (`packages/utils/src/date.ts:222`) usa `getHours()` en la zona del teléfono y escribe "AM" o "PM" a mano.
 - **Esperado:** hora de Cuba y el mismo formato que el resto de la app.
 - **Volver a probar:** un viaje en curso con el teléfono en otra zona horaria.
-- **Arreglado en #1257:** `formatArrivalTime` usa la hora de Cuba y el formato en español ("12:24 a. m."). Vale también para la web.
+- **Arreglado en #1257:** `formatArrivalTime` usa la hora de Cuba y el formato en español con el ciclo de 12 horas fijo (`hourCycle: 'h12'`): con `hour12: true`, el Node 20 de CI daba "0:24 a. m.". Vale también para la web.
 - **Verificado (ronda 7, emulador con master `48d487f9`):** con el emulador en hora de São Paulo (`service call alarm 3 s16 America/Sao_Paulo`, el reloj en 3:53), el mismo viaje en curso dijo "Llegas ~3:04 p. m.": la hora de Cuba (2:53 p. m.) más los 12 minutos. En "En camino", "llega ~3:53 p. m." también salió en hora de Cuba.
 
 ### R6-06 · Con el viaje terminado, el chat deja escribir y el mensaje desaparece sin aviso
@@ -617,7 +617,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Causa a confirmar:** `useChat.ts:164` saca la burbuja y muestra un toast cuando el error es definitivo, pero el toast no apareció. La pantalla tampoco deshabilita el campo cuando el viaje termina.
 - **Esperado:** con el viaje terminado, el campo deshabilitado y un texto que diga que el chat se cerró.
 - **Volver a probar:** terminar un viaje con el chat abierto y escribir.
-- **Arreglado en #1257:** con el viaje fuera de los estados en que el servidor acepta mensajes (`isRideChatOpen`, 00653), el chat muestra "El chat se cerró al terminar el viaje." en lugar del campo. Sigue sin saberse por qué no se vio el toast de `useChat.ts:164`.
+- **Arreglado en #1257:** con el viaje fuera de los estados en que el servidor acepta mensajes (`isRideChatOpen`, 00653), el chat muestra "El chat se cerró al terminar el viaje." en lugar del campo. Si el chat se abrió desde una notificación y el viaje no está en la app, pregunta el estado cada 20 s mientras siga abierto (`useRideChatStatus`). Sigue sin saberse por qué no se vio el toast de `useChat.ts:164`.
 - **Verificado (ronda 7, emulador con master `48d487f9`):** con el chat del viaje `dce7f65d` abierto, QA Moto terminó el viaje (`complete_ride_and_pay`). En menos de 8 s, el campo y las respuestas rápidas se reemplazaron por "El chat se cerró al terminar el viaje.". Queda arriba "Empieza la conversación · Toca una respuesta rápida o escribe abajo", que ya no aplica (ver las notas de la ronda 7).
 
 ### R6-07 · Después de confirmar una parada, la hoja "Agregar parada" se vuelve a abrir
@@ -635,7 +635,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Qué pasa:** "Viaje completado" y el detalle en Mis viajes muestran solo Recogida → Destino; Coppelia no aparece. El desglose dice "Tarifa del viaje 3,542 CUP", sin separar los +402 de la parada.
 - **Esperado:** la parada en el recorrido.
 - **Volver a probar:** terminar un viaje con una parada.
-- **Arreglado en #1257:** "Viaje completado" y el detalle muestran las paradas (`useRideStops`). El desglose todavía no separa el recargo de la parada.
+- **Arreglado en #1257:** "Viaje completado" y el detalle muestran las paradas de ese viaje (`useRideStops`). El desglose todavía no separa el recargo de la parada.
 - **Verificado (ronda 7, emulador con master `48d487f9`):** el viaje `dce7f65d`, terminado, muestra Recogida → "Parada 1 · Coppelia, Calle 23 e/ Calle K y Calle L…" → Destino en "Viaje completado" y en el detalle de Mis viajes, y la etiqueta para el lector de pantalla incluye la parada. La tarjeta de la lista de Mis viajes sigue mostrando solo recogida y destino, y el desglose dice "Tarifa del viaje 1,923 CUP" sin separar los +401.
 
 ### R7-01 · En un teléfono lento, el teclado del buscador se abre y se vuelve a cerrar solo
