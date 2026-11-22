@@ -10,6 +10,25 @@
 
 **Spec:** `docs/superpowers/specs/2026-11-22-store-release-automation-design.md`.
 
+## Plan review
+
+Work id `store-release-plan` (Codex reviewed, `cross-plan-tricigo`).
+
+- **Round 1: `BLOQUEADO`.** Three blockers and one reservation, all fixed in this plan:
+  - CR-01: a `DEVELOPER_REJECTED` version reached a new review submission. Now only
+    `PREPARE_FOR_SUBMISSION` is sent (Task 5 `reviewBlockers`, tests in Tasks 5 and 6).
+  - CR-02: the CI job runs Node 20, which does not expand a quoted glob in `node --test`
+    (reproduced: `Could not find '...\**\*.test.mjs'`). Task 1 adds `run-tests.mjs`.
+  - CR-03: the App Store build fake was not in the `fakeFetch` format and broke 9 of the tests.
+  - CR-04 (reservation): a staged or halted rollout of another version code would have been
+    dropped from the track. `planPlay` now stops (Task 7).
+  - Found while checking a "to verify outside" item: eas-cli 24.7.0 takes the App Store key for
+    `submit` only from `eas.json` or EAS, not from `EXPO_ASC_*`. Task 8 writes it into the
+    runner's `eas.json`.
+- **Round 2: `FIX_CONFIRMADO`** for CR-01, CR-02 and CR-03; the 57 planned tests passed in the
+  reviewer's run. Left to check after implementing, by the author:
+  `npx -y node@20 scripts/release/run-tests.mjs` (Task 1 Step 8 and Task 9 Step 5).
+
 ---
 
 ## File map
