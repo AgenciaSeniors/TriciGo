@@ -21,6 +21,14 @@ interface ProximityAlertState {
   dismissDropoffBanner: () => void;
 }
 
+/** Shared pickup copy selection for the notification and the in-app banner. */
+export function getDriverApproachingMessage(driverName: string | null | undefined) {
+  const name = driverName?.trim();
+  return name
+    ? { key: 'ride.driver_approaching_body' as const, options: { name } }
+    : { key: 'ride.driver_approaching_body_no_name' as const, options: {} };
+}
+
 const PROXIMITY_ETA_THRESHOLD = 2; // minutes
 const BANNER_AUTO_DISMISS_MS = 15_000;
 
@@ -78,9 +86,10 @@ export function useProximityAlert({
       pickupNotifiedRef.current = true;
       triggerHaptic('medium');
       playSound('driver_arrived');
+      const message = getDriverApproachingMessage(driverName);
       scheduleLocalNotification(
         i18next.t('ride.driver_approaching_title', { ns: 'rider' }),
-        i18next.t('ride.driver_approaching_body', { ns: 'rider', name: driverName ?? '' }),
+        i18next.t(message.key, { ns: 'rider', ...message.options }),
       );
       setShowPickupBanner(true);
 

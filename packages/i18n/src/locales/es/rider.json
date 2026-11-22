@@ -494,6 +494,7 @@
     "realtime_tracking": "Seguimiento en tiempo real",
     "driver_approaching_title": "Conductor cerca",
     "driver_approaching_body": "{{name}} está a ~2 minutos del punto de recogida",
+    "driver_approaching_body_no_name": "Tu conductor está a ~2 minutos del punto de recogida",
     "approaching_destination_title": "Llegando a destino",
     "approaching_destination_body": "Estás a ~2 minutos de tu destino",
     "trip_started_notif": "Viaje iniciado",
@@ -586,13 +587,7 @@
     "type_promo": "Promoción",
     "type_referral_reward": "Recompensa de referido",
     "type_quest_completed": "Misión completada",
-    "type_system": "Sistema",
-    "driver_assigned": "Conductor asignado",
-    "driver_assigned_body": "Un conductor ha aceptado tu viaje",
-    "driver_arrived": "Tu conductor ha llegado",
-    "driver_arrived_body": "Tu conductor te está esperando",
-    "trip_completed": "Viaje completado",
-    "trip_completed_body": "Tu viaje ha finalizado"
+    "type_system": "Sistema"
   },
 
   "locations": {

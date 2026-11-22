@@ -494,6 +494,7 @@
     "realtime_tracking": "Real-time tracking",
     "driver_approaching_title": "Driver nearby",
     "driver_approaching_body": "{{name}} is ~2 minutes from pickup",
+    "driver_approaching_body_no_name": "Your driver is ~2 minutes from pickup",
     "approaching_destination_title": "Arriving at destination",
     "approaching_destination_body": "You're ~2 minutes from your destination",
     "trip_started_notif": "Trip started",
@@ -586,13 +587,7 @@
     "type_promo": "Promotion",
     "type_referral_reward": "Referral reward",
     "type_quest_completed": "Quest completed",
-    "type_system": "System",
-    "driver_assigned": "Driver assigned",
-    "driver_assigned_body": "A driver has accepted your ride",
-    "driver_arrived": "Your driver has arrived",
-    "driver_arrived_body": "Your driver is waiting",
-    "trip_completed": "Trip completed",
-    "trip_completed_body": "Your trip has ended"
+    "type_system": "System"
   },
 
   "locations": {
