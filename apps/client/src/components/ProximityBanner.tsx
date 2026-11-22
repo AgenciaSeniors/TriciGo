@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
+import { getDriverApproachingMessage } from '@/hooks/useProximityAlert';
 
 interface ProximityBannerProps {
   /** Type of proximity alert */
@@ -67,8 +68,9 @@ export function ProximityBanner({ type, driverName, etaMinutes, onDismiss }: Pro
     ? t('ride.driver_approaching_title', { defaultValue: 'Driver nearby' })
     : t('ride.approaching_destination_title', { defaultValue: 'Arriving at destination' });
 
+  const pickupMessage = getDriverApproachingMessage(driverName);
   const body = type === 'pickup'
-    ? t('ride.driver_approaching_body', { name: driverName ?? '', defaultValue: '{{name}} is ~2 minutes from pickup' })
+    ? t(pickupMessage.key, pickupMessage.options)
     : t('ride.approaching_destination_body', { defaultValue: "You're ~2 minutes from your destination" });
 
   const bgColor = COLORS[type];
