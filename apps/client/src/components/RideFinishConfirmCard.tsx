@@ -1,0 +1,105 @@
+import React, { useRef, useState } from 'react';
+import { View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import Toast from 'react-native-toast-message';
+import { Button, Text } from '@tricigo/ui';
+import { useTranslation } from '@tricigo/i18n';
+import { rideService } from '@tricigo/api';
+import { formatCUP, logger } from '@tricigo/utils';
+import { classifyRideFinishAnswerError } from '@/lib/rideFinishAnswer';
+
+interface RideFinishConfirmCardProps {
+  rideId: string;
+  driverName: string;
+  fareCup: number;
+  isDark: boolean;
+  onAnswered: () => void;
+}
+
+export function RideFinishConfirmCard({ rideId, driverName, fareCup, isDark, onAnswered }: RideFinishConfirmCardProps) {
+  const { t } = useTranslation('rider');
+  const [busy, setBusy] = useState<'yes' | 'no' | null>(null);
+  const submitting = useRef(false);
+
+  const answer = async (confirm: boolean) => {
+    if (submitting.current) return;
+    submitting.current = true;
+    setBusy(confirm ? 'yes' : 'no');
+    try {
+      const result = await rideService.respondRideFinish(rideId, confirm);
+      onAnswered();
+      Toast.show({
+        type: 'success',
+        text1: result === 'confirmed'
+          ? t('ride.finish_thanks_yes', { defaultValue: 'Listo, tu viaje se cierra en unos segundos' })
+          : t('ride.finish_thanks_no', { defaultValue: 'Le avisamos a tu chofer' }),
+      });
+    } catch (error: unknown) {
+      const kind = classifyRideFinishAnswerError(error);
+      if (kind === 'obsolete') {
+        onAnswered();
+      } else {
+        if (kind === 'unexpected') {
+          logger.warn('Unexpected ride finish answer error', {
+            rideId,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+        Toast.show({
+          type: 'error',
+          text1: t('ride.finish_error', { defaultValue: 'No se pudo enviar tu respuesta. Prueba de nuevo.' }),
+        });
+      }
+    } finally {
+      submitting.current = false;
+      setBusy(null);
+    }
+  };
+
+  return (
+    <View style={{
+      marginHorizontal: 16,
+      marginTop: 12,
+      marginBottom: 8,
+      padding: 16,
+      borderRadius: 16,
+      backgroundColor: isDark ? 'rgba(255,77,0,0.12)' : '#FFF5F0',
+      borderWidth: 1,
+      borderColor: '#FF4D00',
+    }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
+        <Ionicons name="flag" size={20} color="#FF4D00" />
+        <Text variant="body" style={{ fontWeight: '700', marginLeft: 8, flex: 1 }}>
+          {t('ride.finish_title', { defaultValue: '¿Llegaste a tu destino?' })}
+        </Text>
+      </View>
+      <Text variant="caption" color="secondary" style={{ marginBottom: 12 }}>
+        {t('ride.finish_body', {
+          defaultValue: '{{driverName}} dice que el viaje terminó. Si confirmas, se cobran {{amount}}.',
+          driverName,
+          amount: formatCUP(fareCup),
+        })}
+      </Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        <Button
+          title={t('ride.finish_yes', { defaultValue: 'Sí, llegué' })}
+          size="md"
+          loading={busy === 'yes'}
+          disabled={busy !== null}
+          onPress={() => void answer(true)}
+          style={{ flexGrow: 1, flexBasis: 120 }}
+        />
+        <Button
+          title={t('ride.finish_no', { defaultValue: 'No, todavía no' })}
+          size="md"
+          variant="outline"
+          forceDark={isDark}
+          loading={busy === 'no'}
+          disabled={busy !== null}
+          onPress={() => void answer(false)}
+          style={{ flexGrow: 1, flexBasis: 120 }}
+        />
+      </View>
+    </View>
+  );
+}

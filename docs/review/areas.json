@@ -115,7 +115,7 @@
         "^apps/client/app/profile/corporate\\.tsx$",
         "^apps/admin/src/app/disputes/",
         "^apps/client/src/hooks/(useCorporateAccounts|useSignupPromotion)\\.ts$",
-        "^apps/driver/src/hooks/(useEarningsData|useDriverEarningsByZone)\\.ts$",
+        "^apps/driver/src/hooks/(useEarningsData|useDriverEarningsByZone|useFinishRide)\\.ts$",
         "^apps/client/src/stores/rideSplits\\.ts$",
         "^apps/admin/src/lib/approvalBonus\\.ts$",
         "^packages/api/src/services/(admin|driver)\\.service\\.ts$"
@@ -214,7 +214,7 @@
         "^apps/driver/src/services/(locationBackgroundTask|locationBuffer|statusTransitionBuffer|systemOfflineRecovery)\\.ts$",
         "^apps/client/src/services/driverPositionCache\\.ts$",
         "^apps/client/src/hooks/(rideStatusEffects|rideWatcher|searchHeartbeat|useDriverPosition|useSearchingDrivers|useServiceProposal|useTripProgress|useProximityAlert|useDriverToPickupRoute|useETA|useRideOfferStats|useMotoDeportivaStatus|useOfflineSync)\\.ts$",
-        "^apps/driver/src/hooks/(useDriverLocation|useDriverProximityAlert|useLiveDriverRoute|useNearDropoffPulse|useRiderLocation|useTripAutoNavigation|useWaypointProximity|useSystemOfflineRecovery|useInAppNavigation|useDriverETA|useOverlayBubble)\\.ts$",
+        "^apps/driver/src/hooks/(useDriverLocation|useDriverProximityAlert|useLiveDriverRoute|useNearDropoffPulse|useRiderLocation|useTripAutoNavigation|useWaypointProximity|useSystemOfflineRecovery|useInAppNavigation|useDriverETA|useOverlayBubble|useFinishRide|finishRidePhase)\\.ts$",
         "^apps/(client|driver)/src/stores/ride\\.store\\.ts$",
         "^apps/driver/src/stores/(driver|location)\\.store\\.ts$",
         "^apps/admin/src/lib/(rideAssist|rideCancel)\\.ts$",

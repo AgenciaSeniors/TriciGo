@@ -134,7 +134,7 @@ const NEXT_STATUS: Partial<Record<RideStatus, RideStatus>> = {
  * Picking between them on the live shift state keeps the late-arrival safety the
  * unconditional stop used to give us for free.
  */
-function unbindBgLocationFromRide(driverId: string | undefined): void {
+export function unbindBgLocationFromRide(driverId: string | undefined): void {
   const onShift = useDriverStore.getState().isOnline;
   const done = driverId && onShift
     ? demoteBgLocationToOnline(driverId)

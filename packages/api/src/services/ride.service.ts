@@ -1260,6 +1260,32 @@ export const rideService = {
     return data as { canceled?: boolean };
   },
 
+  /**
+   * 00697: the passenger answers "Tu chofer dice que el viaje terminó". It never charges: a
+   * confirmation lets the driver's next driver_finish_ride close the ride. Refusals come back as
+   * AppError codes FINISH_RESPONSE_<ERROR> (FINISH_RESPONSE_NO_REQUEST, ..._RIDE_NOT_ACTIVE, ...);
+   * a deadlock with another call on the same ride (40P01) is FINISH_RESPONSE_RETRY, and any other
+   * network or PostgREST failure is thrown as is.
+   */
+  async respondRideFinish(rideId: string, confirm: boolean): Promise<'confirmed' | 'rejected'> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.rpc('rider_respond_ride_finish', {
+      p_ride_id: rideId,
+      p_confirm: confirm,
+    });
+    if (error) {
+      if ((error as { code?: string }).code === '40P01') {
+        throw new AppError(error.message || 'deadlock detected', 'FINISH_RESPONSE_RETRY', 409);
+      }
+      throw new Error(error.message || JSON.stringify(error));
+    }
+    const result = (data ?? {}) as { status?: 'confirmed' | 'rejected'; error?: string };
+    if (typeof result.error === 'string') {
+      throw new AppError(result.error, `FINISH_RESPONSE_${result.error.toUpperCase()}`, 400);
+    }
+    return result.status ?? (confirm ? 'confirmed' : 'rejected');
+  },
+
   async getActiveRide(userId: string): Promise<Ride | null> {
     const supabase = getSupabaseClient();
     // UX: `arrived_at_destination` was missing — if the driver tapped

@@ -524,7 +524,14 @@
     "driver_profile_verified": "Verificado",
     "driver_profile_reviews": "Últimas reseñas",
     "driver_profile_no_reviews": "Sin reseñas aún",
-    "driver_profile_vehicle": "Vehículo"
+    "driver_profile_vehicle": "Vehículo",
+    "finish_title": "¿Llegaste a tu destino?",
+    "finish_body": "{{driverName}} dice que el viaje terminó. Si confirmas, se cobran {{amount}}.",
+    "finish_yes": "Sí, llegué",
+    "finish_no": "No, todavía no",
+    "finish_thanks_yes": "Listo, tu viaje se cierra en unos segundos",
+    "finish_thanks_no": "Le avisamos a tu chofer",
+    "finish_error": "No se pudo enviar tu respuesta. Prueba de nuevo."
   },
 
   "dispute": {

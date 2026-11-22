@@ -241,6 +241,27 @@ describe('startRideWatcher', () => {
     expect(useRideStore.getState().rideWithDriver?.id).toBe('ride-1');
   });
 
+  // 00697, seen on the emulator on 2026-11-21: the driver asked to finish, the poll
+  // brought finish_requested_at, and the passenger never saw the card because the
+  // status, the driver and the fare had not changed.
+  it('shows the driver finish request and the answer, with no status change', async () => {
+    const ride = makeRide({ status: 'accepted', payment_method: 'tricicoin' });
+    const asked = { ...ride, finish_requested_at: '2026-11-21T16:16:23Z' } as Ride;
+    const answered = { ...asked, finish_confirmed_at: '2026-11-21T16:17:00Z' } as Ride;
+    getActiveRide.mockResolvedValueOnce(ride).mockResolvedValueOnce(asked).mockResolvedValue(answered);
+    getRideWithDriver.mockResolvedValue(withDriver(ride));
+
+    stop = startRideWatcher('rider-1');
+    await settle();
+    expect(useRideStore.getState().activeRide?.finish_requested_at ?? null).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(useRideStore.getState().activeRide?.finish_requested_at).toBe('2026-11-21T16:16:23Z');
+
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(useRideStore.getState().activeRide?.finish_confirmed_at).toBe('2026-11-21T16:17:00Z');
+  });
+
   // QA R5-09, 2026-11-21, Samsung on Android 16: bringing the app back after
   // the driver accepted showed "¡Conductor asignado!" twice. The foreground
   // check and the 3 s tick overlapped, both saw searching -> accepted, and
