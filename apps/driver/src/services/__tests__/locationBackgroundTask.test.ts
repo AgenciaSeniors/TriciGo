@@ -219,6 +219,28 @@ describe('background location task and the session', () => {
       expect(JSON.parse(storedCtx!)).toMatchObject({ driverId: 'driver-profile-2' });
     });
 
+    it('a shift whose ctx write started after the batch read and is still pending at the check', async () => {
+      const session = gate();
+      sessionGate = session.promise;
+      sessionResult = { data: { session: null }, error: null };
+      // The batch reads the old ctx and waits for the session.
+      const batch = runBatch();
+      await vi.waitFor(() => expect(storedCtx).toBe(JSON.stringify(RIDE_CTX)));
+
+      // The new shift starts writing its ctx; the write does not land before the check.
+      const write = gate();
+      writeGate = write.promise;
+      const { persistBgTaskContext } = await import('../locationBackgroundTask');
+      const persisting = persistBgTaskContext(NEW_SHIFT);
+      session.open();
+      await batch;
+      write.open();
+      await persisting;
+
+      expect(stopLocationUpdatesAsync).not.toHaveBeenCalled();
+      expect(JSON.parse(storedCtx!)).toMatchObject({ driverId: 'driver-profile-2' });
+    });
+
     it('a shift that started while the stop was in flight', async () => {
       const stop = gate();
       stopGate = stop.promise;
