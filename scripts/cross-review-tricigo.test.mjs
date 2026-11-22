@@ -44,13 +44,13 @@ describe('validation commands', () => {
       ['scripts/check-pr.mjs', 'node --test scripts/*.test.mjs scripts/ci/*.test.mjs'],
       ['packages/i18n/src/locales/es/common.json', 'pnpm check:i18n'],
       ['supabase/migrations/00700_x.sql', 'pnpm check:migration-grants'],
-      ['apps/client/app.json', 'node scripts/ci/native-fingerprint.mjs . client fp-client.json'],
-      ['apps/driver/plugins/with-x.js', 'node scripts/ci/native-fingerprint.mjs . driver fp-driver.json'],
-      ['patches/x.patch', 'node scripts/ci/native-fingerprint.mjs . client fp-client.json'],
-      ['patches/x.patch', 'node scripts/ci/native-fingerprint.mjs . driver fp-driver.json'],
+      ['apps/client/app.json', 'node scripts/ci/native-fingerprint.mjs . client /tmp/x/fp-client.json'],
+      ['apps/driver/plugins/with-x.js', 'node scripts/ci/native-fingerprint.mjs . driver /tmp/x/fp-driver.json'],
+      ['patches/x.patch', 'node scripts/ci/native-fingerprint.mjs . client /tmp/x/fp-client.json'],
+      ['patches/x.patch', 'node scripts/ci/native-fingerprint.mjs . driver /tmp/x/fp-driver.json'],
     ];
     for (const [path, command] of rows) {
-      assert.ok(commandsOf(validationCommands([path])).includes(command), `${path} -> ${command}`);
+      assert.ok(commandsOf(validationCommands([path], { tmpDir: '/tmp/x' })).includes(command), `${path} -> ${command}`);
     }
   });
 
@@ -173,30 +173,33 @@ describe('verdict line', () => {
     assert.deepEqual(out.reservations.map((r) => r.id), ['R1']);
   });
 
-  test('refuses every state that does not prove a review of the commits', () => {
+  test('refuses every state that does not prove a review of the commits, each for its own reason', () => {
     const r1Blocked = round(1, 'BLOQUEADO', B);
+    // [state, the reason the message must give, git (defaults to the linear history)]
     const cases = {
-      'another runner version': state({ version: 2 }),
-      'a plan review': state({ kind: 'plan' }),
-      'lite mode': state({ mode: 'lite' }),
-      'no rounds': state({ rounds: [] }),
-      'a block': state({ rounds: [r1Blocked] }),
-      'an unconfirmed fix': state({ rounds: [r1Blocked, round(2, 'FIX_NAO_CONFIRMADO', C)] }),
-      'a manual record': state({ rounds: [round(1, 'APROVADO', B, { manual_intervention: { nota: 'x' } })] }),
-      'a dirty tree': state({ rounds: [round(1, 'APROVADO', B, { dirty: true })] }),
-      'a short sha': state({ rounds: [round(1, 'APROVADO', 'abc1234')] }),
-      'scope working on a clean tree': state({ scope: 'working', range: 'working' }),
-      'scope staged on a clean tree': state({ scope: 'staged', range: 'staged' }),
-      'a range written with HEAD': state({ range: `${FORK}..HEAD` }),
-      'a range ending at another sha': state({ range: `${FORK}..${C}` }),
-      'a range that skips commits of the branch': state({ range: `${B}..${B}` }),
-      'a three-dot range': state({ range: `${FORK}...${B}` }),
-      'a round 2 sha that does not descend from round 1': state({ rounds: [r1Blocked, round(2, 'FIX_CONFIRMADO', X)] }),
-      'a reviewed sha that is not in HEAD': state({ range: `${FORK}..${X}`, rounds: [round(1, 'APROVADO', X)] }),
-      'a work id with a space': state({ work_id: 'two words' }),
+      'another runner version': [state({ version: 2 }), /version 2/],
+      'a plan review': [state({ kind: 'plan' }), /plan review/],
+      'lite mode': [state({ mode: 'lite' }), /lite/],
+      'no rounds': [state({ rounds: [] }), /no round/],
+      'a block': [state({ rounds: [r1Blocked] }), /BLOQUEADO.*not an approval/],
+      'an unconfirmed fix': [state({ rounds: [r1Blocked, round(2, 'FIX_NAO_CONFIRMADO', C)] }), /FIX_NAO_CONFIRMADO/],
+      'a manual record': [state({ rounds: [round(1, 'APROVADO', B, { manual_intervention: { nota: 'x' } })] }), /by hand/],
+      'a dirty tree': [state({ rounds: [round(1, 'APROVADO', B, { dirty: true })] }), /uncommitted/],
+      'a short sha': [state({ rounds: [round(1, 'APROVADO', 'abc1234')] }), /full commit sha/],
+      'scope working on a clean tree': [state({ scope: 'working', range: 'working' }), /--scope working/],
+      'scope working with a valid range recorded': [state({ scope: 'working' }), /--scope working/],
+      'scope staged on a clean tree': [state({ scope: 'staged', range: 'staged' }), /--scope staged/],
+      'a range written with HEAD': [state({ range: `${FORK}..HEAD` }), /not <sha>\.\.<sha>/],
+      'a three-dot range': [state({ range: `${FORK}...${B}` }), /not <sha>\.\.<sha>/],
+      'a range ending at another sha': [state({ range: `${FORK}..${C}` }), /round 1 reviewed/],
+      'a range that skips commits of the branch': [state({ range: `${B}..${B}` }), /after the merge base/],
+      'a round 2 sha that does not descend from round 1': [state({ rounds: [r1Blocked, round(2, 'FIX_CONFIRMADO', X)] }), /does not descend/],
+      'a reviewed sha that is not in HEAD': [state({ range: `${FORK}..${X}`, rounds: [round(1, 'APROVADO', X)] }), /not in HEAD/],
+      'a reviewed sha that master already has': [state(), /already in origin\/master/, { ...git, isAncestor: (a, b) => (b === 'origin/master' ? a === B || a === FORK : git.isAncestor(a, b)) }],
+      'a work id with a space': [state({ work_id: 'two words' }), /one token/],
     };
-    for (const [name, s] of Object.entries(cases)) {
-      assert.throws(() => verdictLine(s, git), CrossReviewError, name);
+    for (const [name, [s, reason, g = git]] of Object.entries(cases)) {
+      assert.throws(() => verdictLine(s, g), (error) => error instanceof CrossReviewError && reason.test(error.message), name);
     }
   });
 });
@@ -219,7 +222,7 @@ describe('context', () => {
       commands: [{ command: 'pnpm lint', why: 'always' }],
       problems: ['00706: has no rehearsal'],
     });
-    for (const piece of ['Goal: pay the bonus once.', 'Commits aaa..bbb', 'money', 'packages/api/src/services/wallet.service.ts', 'Tests prove the change.', 'The ledger balances.', '`pnpm lint`', '00706: has no rehearsal', 'CLAUDE.md']) {
+    for (const piece of ['Goal: pay the bonus once.', 'Commits aaa..bbb', 'money', 'packages/api/src/services/wallet.service.ts', 'Tests prove the change.', 'The ledger balances.', '`pnpm lint`', '00706: has no rehearsal', 'CLAUDE.md', 'Never touch production']) {
       assert.ok(text.includes(piece), piece);
     }
   });
@@ -346,6 +349,10 @@ describe('CLI', () => {
     assert.ok(text.includes('pnpm --filter @tricigo/api test'));
     assert.ok(r.stdout.includes(`--scope range --range ${fork}..${head}`), r.stdout);
     assert.ok(r.stdout.includes('--kind code'), r.stdout);
+    // Claude Code's shell on Windows is Git Bash, which eats backslashes in an unquoted path.
+    const printed = r.stdout.split('\n').filter((l) => l.includes('cross_review.py'));
+    assert.equal(printed.length, 2, r.stdout);
+    for (const l of printed) assert.ok(!l.includes('\\'), `a backslash in: ${l}`);
   });
 
   test('a dirty tree is refused for a code review', () => {

@@ -15,7 +15,7 @@
 // Any error prints one line to stderr and exits 2.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -68,7 +68,12 @@ function areasOfRange(from, to) {
   return JSON.parse(r.stdout).areas;
 }
 
-const sh = (value) => (/[\s"]/.test(value) ? `"${value}"` : value);
+// A path in a printed command. Forward slashes on Windows: Claude Code's shell there is Git Bash,
+// which eats the backslashes of an unquoted path; Python, git and PowerShell take either.
+const sh = (value) => {
+  const path = process.platform === 'win32' ? value.replace(/\\/g, '/') : value;
+  return /[\s"]/.test(path) ? `"${path}"` : path;
+};
 const python = process.platform === 'win32' ? 'python' : 'python3';
 
 function gitAdapter(base) {
@@ -179,7 +184,7 @@ try {
     if (fork === head) fail(`HEAD has no commits of its own on top of ${base}; there is nothing to review`);
     areas = areasOfRange(base, head);
     const paths = changedFiles(fork, head, { renames: false }).map((c) => c.path);
-    commands = validationCommands(paths);
+    commands = validationCommands(paths, { tmpDir: tmpdir().replace(/\\/g, '/') });
     const headFiles = new Set([...listTree(head, 'supabase/migrations'), ...listTree(head, 'supabase/tests')]);
     const firstLines = readBlobs(head, [...headFiles].filter((p) => MIGRATION.test(p)));
     const rehearsal = rehearsalCommands(

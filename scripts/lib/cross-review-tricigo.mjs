@@ -28,7 +28,8 @@ export function decisionToEnglish(decision) {
 
 // The commands an author and a reviewer run for a set of changed paths: [{ command, why }],
 // lint and check-types first, each command once. Migrations come from rehearsalCommands.
-export function validationCommands(paths) {
+// tmpDir: where a command that writes a file writes it (never inside the repository).
+export function validationCommands(paths, { tmpDir = '/tmp' } = {}) {
   const list = [];
   const add = (command, why) => {
     if (!list.some((c) => c.command === command)) list.push({ command, why });
@@ -56,8 +57,8 @@ export function validationCommands(paths) {
   for (const app of ['client', 'driver']) {
     if (sharedNative || any(nativeOf(app))) {
       add(
-        `node scripts/ci/native-fingerprint.mjs . ${app} fp-${app}.json`,
-        `native config of the ${app === 'client' ? 'passenger' : 'driver'} app may have changed; the "Native change vs version" check compares it with master`,
+        `node scripts/ci/native-fingerprint.mjs . ${app} ${tmpDir}/fp-${app}.json`,
+        `native config of the ${app === 'client' ? 'passenger' : 'driver'} app may have changed. This only measures the head; the required "Native change vs version" check also measures master with its own dependencies and compares them (scripts/ci/compare-fingerprints.mjs)`,
       );
     }
   }
@@ -107,6 +108,8 @@ export function buildContext({ workId, kind, note, planText, target, areas, chec
     '',
     'CLAUDE.md at the repository root is the rulebook (Spanish, about 700 KB: do not read it whole). The checklists below cite its sections by title in quotes; read the ones that apply with `grep -n "<title>" CLAUDE.md`. Do not edit any file.',
     '',
+    'Never touch production. TriciGo has one Supabase project and it is production: no Supabase MCP writes (`apply_migration`, `execute_sql` with DDL or DML, `deploy_edge_function`), no deploys, no migration applied, no message sent. A read-only query against production only when a checklist item asks for one. Migrations are rehearsed on a local Postgres (`supabase/tests/<number>/run.sh`).',
+    '',
   );
   const lists = ['docs/review/general.md', ...areas.map((a) => a.checklist)];
   for (const path of [...new Set(lists)]) {
@@ -148,6 +151,10 @@ export function verdictLine(state, git) {
     refuse(`round ${last.round} reviewed ${last.head_sha.slice(0, 12)}, which does not descend from round 1's ${first.head_sha.slice(0, 12)}.`);
   }
   if (!git.isAncestor(last.head_sha, git.head)) refuse(`the reviewed commit ${last.head_sha.slice(0, 12)} is not in HEAD.`);
+  // The PR gate wants a commit of the PR: one master does not have yet (check-pr.mjs).
+  if (git.isAncestor(last.head_sha, git.base)) {
+    refuse(`the reviewed commit ${last.head_sha.slice(0, 12)} is already in ${git.base}, so it is not a commit of the PR.`);
+  }
   const reservations = [];
   for (const r of rounds) {
     for (const item of r.result?.reservations ?? []) {
