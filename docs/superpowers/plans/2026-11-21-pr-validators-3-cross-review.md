@@ -17,6 +17,21 @@ left after round 2 is fixed without a new review). A first attempt at round 1 fa
 Codex's Windows sandbox could not start processes; a one-line `codex exec` check passed and the
 same command was run again, which does not count as a round.
 
+## As built (2026-11-22)
+
+- The fingerprint commands follow the files `review-areas.mjs` puts in `native` (both apps for a
+  file outside them: root `package.json`, `pnpm-lock.yaml`, `patches/`), not a second copy of the
+  map's native paths, and write to the temp folder. The table in Task 2 is kept for the other rows.
+- `line` also refuses a commit master already has (the gate's own rule), and checks the dirty and
+  hand-recorded marks on every round, not only the last (code review B1).
+- Printed paths use forward slashes on Windows (Git Bash eats backslashes) and go in single quotes
+  when they hold shell characters.
+- The reviewer's context says never to touch production.
+- End to end on this PR: reviewer agents of access and native, then the code review
+  `pr-validators-3-cross-review` (round 1 blocked on B1, round 2 `FIX_CONFIRMADO` on 97f5effe), and
+  the line checked against the real gate with `required: false` and with a local probe base set to
+  `true`. Details in the PR description.
+
 ## Goal
 
 An author (Claude Code or Codex) working in TriciGo can get the change reviewed by the opposite
