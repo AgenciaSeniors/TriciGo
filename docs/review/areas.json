@@ -1,6 +1,6 @@
 {
   "ignore": [
-    "^(?!docs/review/|AGENTS\\.md$).*\\.md$",
+    "^(?!docs/review/|AGENTS\\.md$|\\.claude/(skills|agents)/|\\.agents/skills/).*\\.md$",
     "(^|/)__tests__/",
     "\\.test\\.(ts|tsx|js|mjs)$"
   ],
@@ -159,6 +159,9 @@
         "^docs/review/areas\\.json$",
         "^scripts/(review-areas|check-pr)\\.mjs$",
         "^scripts/lib/(review-areas|git-read|pr-gate)\\.mjs$",
+        "^scripts/(lib/)?cross-review-tricigo\\.mjs$",
+        "^\\.claude/(skills|agents)/",
+        "^\\.agents/skills/",
         "^docs/review/",
         "^AGENTS\\.md$",
         "^packages/api/src/services/(notification|support-shift)\\.service\\.ts$",

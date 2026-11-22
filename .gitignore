@@ -69,8 +69,11 @@ google-services.json
 GoogleService-Info.plist
 google-service-account.json
 
-# Claude Code
-.claude/
+# Claude Code: worktrees, plans and local settings stay out; the repository
+# skills and reviewer agents (docs/review/README.md) are tracked.
+.claude/*
+!.claude/skills/
+!.claude/agents/
 
 # Deploy artifacts
 *.zip

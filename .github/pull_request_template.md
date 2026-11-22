@@ -34,9 +34,10 @@ No tests because: <reason> -->
 
 ## Cross-review
 
-<!-- When any review area is touched: the verdict line printed by the cross-review,
+<!-- When any review area is touched: the verdict line printed by
+`node scripts/cross-review-tricigo.mjs line --state <state.json>` (skill cross-review-tricigo),
 Cross-review: <APPROVED|APPROVED_WITH_RESERVATIONS|FIX_CONFIRMED> <work-id> <sha>
-plus the reservations accepted. Otherwise: Not required, no review area touched. -->
+plus the reservations accepted and what the reviewer checked. Otherwise: Not required, no review area touched. -->
 
 ## Native and OTA
 
