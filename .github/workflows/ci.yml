@@ -92,11 +92,13 @@ jobs:
 
       # The review map must classify every sensitive file of this tree (a renamed folder or an
       # unclassified service fails here), and the PR gate's rules have their own tests. The gate
-      # itself runs in pr-gate.yml.
-      - name: Review map and PR gate tests
+      # itself runs in pr-gate.yml. The cross-review tests also check that the two copies of each
+      # review skill are equal and that every area has its reviewer agent.
+      - name: Review map, PR gate and cross-review tests
         run: |
           pnpm test:review-areas
           pnpm test:pr-gate
+          pnpm test:cross-review
 
       - name: Type check
         run: pnpm check-types
