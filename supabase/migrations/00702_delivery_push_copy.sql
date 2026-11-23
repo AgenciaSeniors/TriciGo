@@ -10,7 +10,8 @@
 -- migration knows (md5): notify_ride_status_change has been rewritten by 00694, 00697 and 00699, and
 -- 00124 once lost cases by copying an old body. Each replacement is one line (newlines are chr(10)),
 -- so a copy of this file with Windows line ends patches the same text. Passenger rides keep every
--- text, and the driver's pushes do not change.
+-- text, and the driver's pushes do not change. On a delivery, "Conductor asignado", "Viaje cancelado"
+-- and the pickup proximity pushes keep their text too, as in the app.
 --
 -- Rehearsal: supabase/tests/00702/run.sh.
 
