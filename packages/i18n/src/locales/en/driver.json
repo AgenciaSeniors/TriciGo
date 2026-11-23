@@ -1011,5 +1011,63 @@
     "leave_confirm_body": "You'll stop receiving rides from this fleet. You can come back if its owner invites you again.",
     "left_done": "You left the fleet.",
     "error_leave_failed": "We couldn't remove you from the fleet. Check your connection and try again."
+  },
+
+  "signup_conflict": {
+    "phone_title": "That number already has an account",
+    "phone_body": "Sign in with that number and you will get to your usual account, with your balance and your trips.",
+    "phone_login": "Sign in with that number",
+    "change_number": "Enter another number",
+    "identity_title": "You already have a driver account",
+    "identity_body_phone": "Your ID is already on an account registered with the number ending in ••{{suffix}}.",
+    "identity_body_other": "Your ID is already on an account created with Google or an email.",
+    "recover": "Recover my account",
+    "support": "Contact support",
+    "support_hint": "Message us on WhatsApp and we will move your account to your new number.",
+    "back": "Back",
+    "rate_limited": "You checked many times in a row. Wait an hour and try again.",
+    "support_prefill": "Hi, I already have a TriciGo driver account and cannot sign in. I need to recover it."
+  },
+
+  "recover": {
+    "title": "Recover my account",
+    "intro": "We will send a code to your account email ({{email}}). With that code we move your account to this phone. Your balance, trips and documents stay the same.",
+    "sent": "We sent a code to {{email}}. Enter it here. It expires in 10 minutes.",
+    "code_label": "Email code",
+    "send": "Send me the code",
+    "submit": "Recover my account",
+    "resend": "Send another code",
+    "resend_in": "Send another code in {{count}} s",
+    "done": "Done, you are in your account.",
+    "moved_title": "Your account has your new number",
+    "login_with_new_number": "Sign out and sign in with your new number: you will get to your usual account.",
+    "go_login": "Sign out and sign in",
+    "error_not_empty": "This new account already has trips or balance, so we cannot merge it here. Message us on WhatsApp.",
+    "error_unavailable": "We cannot recover that account from the app. Message us on WhatsApp."
+  },
+
+  "email_code": {
+    "title": "Confirm your email",
+    "body": "We sent a code to {{email}}. Enter it here. It expires in 10 minutes; also check your spam folder.",
+    "input_label": "Email code",
+    "submit": "Confirm",
+    "resend": "Send another code",
+    "resend_in": "Send another code in {{count}} s",
+    "later": "Not now",
+    "confirm": "Confirm email",
+    "confirm_a11y": "Confirm the email {{email}} with a code",
+    "sent": "We sent a code to {{email}}. Tap “Confirm email” to enter it.",
+    "sent_short": "Code sent",
+    "confirmed": "Done, your email is confirmed.",
+    "error_wrong": "That code is not right. Check the latest email you got.",
+    "error_wrong_left_one": "That code is not right. You have 1 attempt left.",
+    "error_wrong_left_other": "That code is not right. You have {{count}} attempts left.",
+    "error_locked": "Too many wrong tries with that code. Ask for another one.",
+    "error_expired": "That code expired. Ask for another one.",
+    "error_wait": "You asked for several codes in a row. Wait a while and try again.",
+    "error_taken": "That email is used by another account. Change it in Edit profile.",
+    "error_send": "We could not send the email. Try again in a minute.",
+    "error_generic": "Something went wrong. Try again.",
+    "error_format": "The code has 6 digits."
   }
 }

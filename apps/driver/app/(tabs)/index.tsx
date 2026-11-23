@@ -52,6 +52,7 @@ import { isDriverOverlayAvailable } from '../../modules/driver-overlay';
 import { maybePromptOverlay } from '@/lib/overlayPrompt';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useEmailConfirmation } from '@/hooks/useEmailConfirmation';
+import { EmailCodeSheet } from '@/components/EmailCodeSheet';
 import * as Location from 'expo-location';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useDemandHotspots } from '@/hooks/useDemandHotspots';
@@ -801,15 +802,16 @@ function NativeDriverHomeScreen() {
     setEmailDismissedAt(now);
     if (emailDismissKey) AsyncStorage.setItem(emailDismissKey, String(now)).catch(() => {});
   }, [emailDismissKey]);
-  const resendEmail = emailConfirm.resend;
-  const resendEmailLink = useCallback(async () => {
-    const result = await resendEmail();
-    if (result.status === 'sent') {
+  // 00699: confirming the address is a code typed in the app, in EmailCodeSheet.
+  const [emailSheetOpen, setEmailSheetOpen] = useState(false);
+  const resendEmailLink = useCallback(() => setEmailSheetOpen(true), []);
+  const closeEmailSheet = useCallback((confirmed: boolean) => {
+    setEmailSheetOpen(false);
+    if (confirmed) {
       triggerHaptic('success');
-    } else if (result.status === 'failed') {
-      Toast.show({ type: 'error', text1: t(result.errorKey, { ns: 'common' }) });
+      Toast.show({ type: 'success', text1: t('email_code.confirmed', { defaultValue: 'Listo, tu correo quedó confirmado.' }) });
     }
-  }, [resendEmail, t]);
+  }, [t]);
   const emailStatus = emailConfirm.status;
   const emailNotice =
     emailStatus?.email && emailNoticeVisible(emailStatus.status, emailDismissedAt, Date.now())
@@ -1580,6 +1582,16 @@ function NativeDriverHomeScreen() {
         onCtaPressIn={onCtaPressIn}
         onCtaPressOut={onCtaPressOut}
       />
+
+      {emailStatus?.status === 'unconfirmed' && emailStatus.email && (
+        <EmailCodeSheet
+          visible={emailSheetOpen}
+          email={emailStatus.email}
+          onSend={emailConfirm.sendCode}
+          onVerify={emailConfirm.verifyCode}
+          onClose={closeEmailSheet}
+        />
+      )}
 
       {/* Blocking location permission — resumes the toggle once granted */}
       <LocationPermissionSheet

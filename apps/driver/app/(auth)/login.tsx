@@ -3,7 +3,7 @@ import { View, Image, Pressable, KeyboardAvoidingView, Platform, ScrollView, Ani
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as WebBrowser from 'expo-web-browser';
 import * as AppleAuthentication from 'expo-apple-authentication';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Toast from 'react-native-toast-message';
@@ -46,7 +46,10 @@ export default function LoginScreen() {
   const insets = useSafeAreaInsets();
   const { t: td } = useTranslation('driver');
   const { isPhone } = useResponsive();
-  const [phone, setPhone] = useState('');
+  // 00699: the onboarding sends a driver here with the number of the account they
+  // already have (signup conflict); fill it in so one tap sends the code.
+  const { phone: phoneParam } = useLocalSearchParams<{ phone?: string }>();
+  const [phone, setPhone] = useState(() => (typeof phoneParam === 'string' ? phoneParam.replace(/^\+53/, '') : ''));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [socialLoading, setSocialLoading] = useState(false);
@@ -193,7 +196,11 @@ export default function LoginScreen() {
               {t('auth.welcome', { defaultValue: 'Bienvenido' })}
             </Text>
             <Text variant="bodySmall" color="secondary" className="mb-6" style={{ color: midnightEmber.map.text.secondary }}>
-              {t('auth.enter_phone_description', { defaultValue: 'Ingresa tu número para comenzar' })}
+              {/* 00699: the same screen signs in and signs up; say so, or drivers look for
+                  a "Ya tengo cuenta" option that does not exist. */}
+              {t('auth.enter_phone_login_or_signup', {
+                defaultValue: 'Escribe tu número. Si ya tienes cuenta, entras; si no, la creamos.',
+              })}
             </Text>
 
             {/* Phone input with fixed Cuba +53 country prefix. */}

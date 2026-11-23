@@ -1,0 +1,211 @@
+// ============================================================
+// Recuperar mi cuenta (00699).
+//
+// The driver came in with a new number (or Google), and the carnet they typed in
+// "Datos personales" is already on their old account, which has a confirmed
+// e-mail. A code goes to that e-mail; with it, move-driver-phone deletes the empty
+// account the person is in now, moves its number to the old one, and hands back a
+// one-time sign-in for the old account. Balance, rides and documents never move:
+// they were always on the old account.
+// ============================================================
+import React, { useEffect, useState } from 'react';
+import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import Toast from 'react-native-toast-message';
+import { Screen } from '@tricigo/ui/Screen';
+import { Text } from '@tricigo/ui/Text';
+import { Input } from '@tricigo/ui/Input';
+import { Button } from '@tricigo/ui/Button';
+import { useTranslation } from '@tricigo/i18n';
+import { authService } from '@tricigo/api';
+import { emailCodeErrorKey, isValidOTP } from '@tricigo/utils';
+import { colors, midnightEmber } from '@tricigo/theme';
+import { useLogout } from '@/hooks/useLogout';
+import { useOpenSupportWhatsApp } from '@/hooks/useOpenSupportWhatsApp';
+
+type Stage = 'idle' | 'sent' | 'manual_login';
+
+export default function RecoverAccountScreen() {
+  const { t } = useTranslation('driver');
+  const params = useLocalSearchParams<{ identity?: string; email?: string }>();
+  const identity = typeof params.identity === 'string' ? params.identity : '';
+  const [emailMasked, setEmailMasked] = useState(typeof params.email === 'string' ? params.email : '');
+  const [stage, setStage] = useState<Stage>('idle');
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [resendIn, setResendIn] = useState(0);
+  const logout = useLogout();
+  const support = useOpenSupportWhatsApp();
+
+  useEffect(() => {
+    if (resendIn <= 0) return;
+    const id = setTimeout(() => setResendIn((s) => s - 1), 1000);
+    return () => clearTimeout(id);
+  }, [resendIn]);
+
+  const describe = (err: unknown) => {
+    const e = err as { code?: string; attemptsLeft?: number } | null;
+    const key = emailCodeErrorKey(e?.code);
+    if (e?.code === 'wrong_code' && typeof e.attemptsLeft === 'number') {
+      return t('email_code.error_wrong_left', {
+        count: e.attemptsLeft,
+        defaultValue: 'Ese código no es. Te quedan {{count}} intentos.',
+      });
+    }
+    return t(key, { defaultValue: t('email_code.error_generic', { defaultValue: 'No se pudo. Intenta de nuevo.' }) });
+  };
+
+  const sendCode = async () => {
+    setError('');
+    setBusy(true);
+    try {
+      const { emailMasked: masked } = await authService.sendRecoveryCode(identity);
+      if (masked) setEmailMasked(masked);
+      setStage('sent');
+      setResendIn(60);
+    } catch (err) {
+      setError(describe(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submit = async () => {
+    setError('');
+    if (!isValidOTP(code)) {
+      setError(t('email_code.error_format', { defaultValue: 'El código tiene 6 números.' }));
+      return;
+    }
+    setBusy(true);
+    try {
+      const { signedIn } = await authService.recoverDriverAccount(identity, code);
+      if (signedIn) {
+        Toast.show({ type: 'success', text1: t('recover.done', { defaultValue: 'Listo, ya estás en tu cuenta.' }), visibilityTime: 3000 });
+        // An approved driver inside onboarding/ is not redirected by the root layout.
+        router.replace('/(tabs)');
+        return;
+      }
+      setStage('manual_login');
+    } catch (err) {
+      setError(describe(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Screen bg="dark" statusBarStyle="light-content" padded>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+        <ScrollView contentContainerStyle={{ flexGrow: 1, paddingTop: 16 }} keyboardShouldPersistTaps="handled">
+          <View style={{ alignItems: 'center', marginBottom: 16 }}>
+            <Ionicons name="key-outline" size={48} color={colors.brand.orange} />
+          </View>
+
+          {stage === 'manual_login' ? (
+            <>
+              <Text variant="h3" color="inverse" className="mb-2 text-center">
+                {t('recover.moved_title', { defaultValue: 'Tu cuenta ya tiene tu número nuevo' })}
+              </Text>
+              <Text variant="body" className="mb-6 text-center" style={{ color: midnightEmber.map.text.secondary }}>
+                {t('recover.login_with_new_number', {
+                  defaultValue: 'Cierra sesión y entra con tu número nuevo: vas a llegar a tu cuenta de siempre.',
+                })}
+              </Text>
+              <Button
+                title={t('recover.go_login', { defaultValue: 'Cerrar sesión y entrar' })}
+                onPress={() => { logout().catch(() => {}); }}
+                fullWidth
+                size="lg"
+                forceDark
+              />
+            </>
+          ) : (
+            <>
+              <Text variant="h3" color="inverse" className="mb-2 text-center">
+                {t('recover.title', { defaultValue: 'Recuperar mi cuenta' })}
+              </Text>
+              <Text variant="body" className="mb-6 text-center" style={{ color: midnightEmber.map.text.secondary }}>
+                {stage === 'sent'
+                  ? t('recover.sent', {
+                      email: emailMasked,
+                      defaultValue: 'Te mandamos un código a {{email}}. Escríbelo aquí. Vence en 10 minutos.',
+                    })
+                  : t('recover.intro', {
+                      email: emailMasked,
+                      defaultValue: 'Te vamos a mandar un código al correo de tu cuenta ({{email}}). Con ese código pasamos tu cuenta a este teléfono. Tu saldo, tus viajes y tus documentos siguen igual.',
+                    })}
+              </Text>
+
+              {stage === 'sent' && (
+                <Input
+                  placeholder="123456"
+                  keyboardType="number-pad"
+                  maxLength={6}
+                  value={code}
+                  onChangeText={(v) => { setCode(v.replace(/\D/g, '')); if (error) setError(''); }}
+                  variant="dark"
+                  autoFocus
+                  accessibilityLabel={t('recover.code_label', { defaultValue: 'Código del correo' })}
+                />
+              )}
+
+              {error ? (
+                <Text variant="bodySmall" color="error" className="mt-2">
+                  {error}
+                </Text>
+              ) : null}
+
+              {stage === 'sent' ? (
+                <>
+                  <Button
+                    title={t('recover.submit', { defaultValue: 'Recuperar mi cuenta' })}
+                    onPress={submit}
+                    loading={busy}
+                    disabled={busy || code.length !== 6}
+                    fullWidth
+                    size="lg"
+                    forceDark
+                    className="mt-4"
+                  />
+                  <Button
+                    title={resendIn > 0
+                      ? t('recover.resend_in', { count: resendIn, defaultValue: 'Mandar otro código en {{count}} s' })
+                      : t('recover.resend', { defaultValue: 'Mandar otro código' })}
+                    variant="ghost"
+                    onPress={sendCode}
+                    disabled={busy || resendIn > 0}
+                    fullWidth
+                    forceDark
+                    className="mt-1"
+                  />
+                </>
+              ) : (
+                <Button
+                  title={t('recover.send', { defaultValue: 'Mandarme el código' })}
+                  onPress={sendCode}
+                  loading={busy}
+                  disabled={busy || !identity}
+                  fullWidth
+                  size="lg"
+                  forceDark
+                  className="mt-2"
+                />
+              )}
+
+              <Button
+                title={t('signup_conflict.support', { defaultValue: 'Escribir a soporte' })}
+                variant="ghost"
+                onPress={support}
+                fullWidth
+                forceDark
+                className="mt-4"
+              />
+            </>
+          )}
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </Screen>
+  );
+}

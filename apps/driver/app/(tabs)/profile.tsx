@@ -39,6 +39,7 @@ import Toast from 'react-native-toast-message';
 import { triggerHaptic } from '@tricigo/utils';
 import { useEmailConfirmation } from '@/hooks/useEmailConfirmation';
 import { EmailConfirmRow } from '@/components/EmailConfirmRow';
+import { EmailCodeSheet } from '@/components/EmailCodeSheet';
 
 const TABULAR: { fontVariant: ('tabular-nums')[] } = { fontVariant: ['tabular-nums'] };
 
@@ -83,13 +84,14 @@ function NativeDriverProfileScreen() {
   // "Confirma tu correo" (00643): shown under the phone while the address is
   // unconfirmed; cannot be dismissed here (the home banner can).
   const emailConfirm = useEmailConfirmation(user?.id);
-  const resendEmailLink = async () => {
-    const result = await emailConfirm.resend();
-    if (result.status === 'sent') {
+  // 00699: confirming the address is a code typed in the app, in EmailCodeSheet.
+  const [emailSheetOpen, setEmailSheetOpen] = useState(false);
+  const resendEmailLink = () => setEmailSheetOpen(true);
+  const closeEmailSheet = (confirmed: boolean) => {
+    setEmailSheetOpen(false);
+    if (confirmed) {
       triggerHaptic('success');
-      Toast.show({ type: 'success', text1: t('email_notice.sent_short', { defaultValue: 'Enlace enviado' }) });
-    } else if (result.status === 'failed') {
-      Toast.show({ type: 'error', text1: t(result.errorKey) });
+      Toast.show({ type: 'success', text1: t('email_code.confirmed', { ns: 'driver', defaultValue: 'Listo, tu correo quedó confirmado.' }) });
     }
   };
 
@@ -445,13 +447,22 @@ function NativeDriverProfileScreen() {
                   {user?.phone ?? ''}
                 </Text>
                 {emailConfirm.status?.status === 'unconfirmed' && emailConfirm.status.email && (
-                  <EmailConfirmRow
-                    email={emailConfirm.status.email}
-                    linkSent={emailConfirm.linkSent}
-                    resending={emailConfirm.resending}
-                    onResend={resendEmailLink}
-                    isDark={isDark}
-                  />
+                  <>
+                    <EmailConfirmRow
+                      email={emailConfirm.status.email}
+                      linkSent={emailConfirm.linkSent}
+                      resending={emailConfirm.resending}
+                      onResend={resendEmailLink}
+                      isDark={isDark}
+                    />
+                    <EmailCodeSheet
+                      visible={emailSheetOpen}
+                      email={emailConfirm.status.email}
+                      onSend={emailConfirm.sendCode}
+                      onVerify={emailConfirm.verifyCode}
+                      onClose={closeEmailSheet}
+                    />
+                  </>
                 )}
                 {statusInfo && (
                   <View

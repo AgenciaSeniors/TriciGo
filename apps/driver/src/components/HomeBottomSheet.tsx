@@ -446,17 +446,16 @@ function SheetContent({
           message={t('email_notice.title', { ns: 'common', defaultValue: 'Confirma tu correo' })}
           subtitle={
             emailNotice.linkSent
-              ? t('email_notice.sent', {
-                  ns: 'common',
+              ? t('email_code.sent', {
                   email: emailNotice.email,
-                  defaultValue: 'Enlace enviado a {{email}}. Revisa tu correo, también la carpeta de spam.',
+                  defaultValue: 'Te mandamos un código a {{email}}. Toca «Confirmar correo» para escribirlo.',
                 })
               : `${t('email_notice.body', {
                   ns: 'common',
                   defaultValue: 'Sin confirmarlo no te llegan recibos ni avisos de tu cuenta.',
                 })} ${emailNotice.email}`
           }
-          actionLabel={t('email_notice.resend', { ns: 'common', defaultValue: 'Reenviar enlace' })}
+          actionLabel={t('email_code.confirm', { defaultValue: 'Confirmar correo' })}
           onActionPress={onResendEmailLink}
           actionDisabled={emailNotice.resending}
           onDismiss={onDismissEmailNotice}
