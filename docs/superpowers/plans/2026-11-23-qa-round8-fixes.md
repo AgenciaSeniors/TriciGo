@@ -1,0 +1,192 @@
+# QA round 8 fixes (passenger app) Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Fix the open bugs of `docs/qa/bugs-rondas.md` that live in the passenger app: R7-02 and R8-01 to R8-09. R8-10 (the "Viaje completado" push text) is a database function and goes in its own PR with a migration and its rehearsal.
+
+**Architecture:** Every fix is client-side (Expo app, shared `packages/ui` and `packages/utils`, locale JSON). No server, schema or money logic changes: the wallet, gift and recharge fixes change layout, copy and a client-side validation that already exists. Behaviour that can be tested as a pure function moves into a helper with unit tests; layout fixes are checked on the source with the TypeScript AST, as `apps/client/src/__tests__/qaRound6Ui.test.ts` does, because the repo has no React Native renderer.
+
+**Tech Stack:** Expo / React Native, i18next (`@tricigo/i18n`), vitest, TypeScript compiler API for source tests.
+
+**Review areas the change touches:** `money` (`apps/client/app/(tabs)/wallet.tsx`, `apps/client/app/wallet/gift.tsx`, `packages/api/src/services/referral.service.ts`) and `dispatch` (`apps/client/app/(tabs)/rides.tsx`, `apps/client/app/ride/[id].tsx`). None of them changes how money moves or how a ride is dispatched: the money files only change copy, layout and the existing $500 cap check; the dispatch files only change copy and the list of filter options.
+
+---
+
+## Acceptance (one line per bug)
+
+| Bug | Done when |
+|---|---|
+| R7-02 | A search result is not shown twice when a history row (recent, saved or prediction) already stands for it. A hotel and the street of its entrance, both search results, still show both. |
+| R8-01 | With the app in English or Portuguese, the native wallet, the recharge sheet, the gift screen, the ride history and the ride detail show no Spanish copy. The referral errors are translated. A test fails if a literal `t()` key of those screens is missing in es, en or pt. |
+| R8-02 | On a 360×800 phone the wallet history scrolls with the whole screen: the balance card, actions, month stats and filters are the list header. |
+| R8-03 | The "Tipo de servicio" and "Método de pago" filters of Mis viajes show their options when opened. The service list is the active services (Triciclo, Moto, Moto Deportiva, Auto, Confort, Mensajería), not "Triciclo Premium". |
+| R8-04 | Above $500 the recharge preview says the maximum and "Pagar con tarjeta" is disabled, like below the minimum. |
+| R8-05 | The help answers about cancelling match `cancel_ride`: free while searching and in the 2 minutes after the driver accepts, the first late cancel of 24 h does not count, later ones lower the rating, and only the listed reasons never count. No "transferencias", and the settings screen is named as it is. |
+| R8-06 | "Método de pago predeterminado" opens a list (Efectivo, TriciCoin, Mixto) with the current one marked; a tap on the row never changes it. |
+| R8-07 | The balance cards (home and wallet) have a soft glow with no straight edge inside the card. |
+| R8-08 | With the ride in progress or at the destination, the rider's quick replies are not "5 minutos más", "Ya salgo" or "Espera un momento". The driver's "Estoy llegando" and "Estoy en la puerta" also stop once the ride started. |
+| R8-09 | The add-stop sheet shows the surcharge in the ride's currency (TRC when the ride is paid with TriciCoin) and says it is added to the ride's fare, in the app and the web. |
+
+## Decisions
+
+- **R8-01, which keys:** only literal `t('key', …)` calls of the native screens (the web branch of `wallet.tsx` keeps its keys; adding them is cheap, so the test covers the whole file where the extraction allows). Each missing key gets the current Spanish `defaultValue` as `es`, and an English and a Portuguese translation. Locale files are edited as text (insert lines inside the right section), never re-serialized: `json.dump` drops the blank lines between sections.
+- **R8-01, referral errors:** `referralService.applyReferralCode` throws `AppError` with a code (`REFERRAL_CODE_INVALID`, `REFERRAL_OWN_CODE`, `REFERRAL_ALREADY_USED`, `REFERRAL_PHONE_REQUIRED`) and the Spanish message it has today; the referral screen maps the code to a translated text. Callers that only read `.message` keep working.
+- **R8-02:** the screen title stays fixed; everything between the title and the list moves into `ListHeaderComponent`. Nothing else in the list changes (`onEndReached`, `RefreshControl`, empty states).
+- **R8-03:** the open dropdown's options render as a wrapped row of chips **below** the horizontal `ScrollView` of dropdowns, not as an `absolute` box inside it. Only one dropdown is open at a time (state lifted to `HistoryFilters`).
+- **R8-04:** a pure helper `rechargeAmountIssue(usd, min, max)` returns `null | 'below_min' | 'above_max'`; the preview shows the matching warning and the button uses it for `disabled`. The submit check at `wallet.tsx:925` stays as a second guard.
+- **R8-06:** same pattern as the language sheet (R2-13): a `BottomSheet` with radio rows; choosing writes `default_payment_method` once.
+- **R8-07:** home card: the flat 140 px rectangle becomes a large circle (diameter 220, half outside the card, clipped by the card's `overflow: hidden`) with the glow color, so its only edge is a curve; no new dependency in `packages/ui`. Wallet card: the gradient covers the whole card (`absoluteFillObject`) instead of a 180 px square, so it fades to transparent inside the card with no seam.
+- **R8-08:** `QuickReply` gets `beforePickup?: boolean`; `getQuickRepliesForRole(role, status?)` drops the before-pickup replies when `status` is `in_progress` or `arrived_at_destination`. Without a status it returns what it returns today (web keeps working unchanged).
+- **R8-09:** the surcharge uses `formatTRC` when `payment_method === 'tricicoin'` (the same rule as the fare line above it; TRC = CUP 1:1, `cupToTrc` is the identity), and `ride.confirm_stop_note` / `track.confirm_stop_note` say that the amount is added to the ride's fare.
+- **R7-02:** the dedupe of `AddressSearchInput.mergedResults` moves into a helper `isSameSearchRow(a, b)` in `apps/client/src/lib/searchRowDedupe.ts`. The "a POI never merges with a street" guard applies only between two search results; a history row merges with a search result under the same distance (< 100 m) and label-overlap (≥ 0.3) rule as any other pair.
+
+## Risks
+
+- **R8-01:** a wrong translation is a copy bug, not a crash. A key added under the wrong section of the JSON silently stays missing: the new test catches it.
+- **R8-02:** moving the header into the list can change keyboard or refresh behaviour; the recharge sheet is a `BottomSheet` outside the list and does not move.
+- **R8-03:** `packages/ui/HistoryFilters` is also used by the driver app's history (to check); the change keeps its props.
+- **R7-02:** merging more rows can hide a genuine second place. The label-overlap rule (names sharing ≥ 30 % of words, within 100 m) is the one the dedupe already uses for every other pair; a history row of a street ("Calle 21 y O") and a hotel at that corner do not share 30 % of words.
+- **R8-08:** the driver app gets the same filter if its chat knows the ride status; otherwise it is left as is.
+
+## Files
+
+- Modify: `apps/client/app/(tabs)/wallet.tsx` (R8-01 keys, R8-02 layout, R8-04 preview and button, R8-07 glow)
+- Create: `apps/client/src/lib/rechargeAmountIssue.ts` + test (R8-04)
+- Modify: `packages/ui/src/BalanceHeroCard.tsx` (R8-07)
+- Modify: `apps/client/app/wallet/gift.tsx` (R8-01, keys only)
+- Modify: `apps/client/app/(tabs)/rides.tsx` (R8-01 keys, R8-03 service list)
+- Modify: `apps/client/app/ride/[id].tsx` (R8-01 keys)
+- Modify: `packages/ui/src/HistoryFilters.tsx` (R8-03)
+- Modify: `apps/client/app/profile/settings.tsx` (R8-06)
+- Modify: `apps/client/app/profile/referral.tsx`, `packages/api/src/services/referral.service.ts` (+ its test) (R8-01 referral errors)
+- Modify: `packages/utils/src/chatQuickReplies.ts` (+ test), `apps/client/app/chat/[rideId].tsx`, `apps/driver/app/chat/[rideId].tsx` (R8-08)
+- Modify: `apps/client/src/components/RideActiveView.tsx`, `apps/web/src/app/track/[id]/page.tsx` (R8-09)
+- Create: `apps/client/src/lib/searchRowDedupe.ts` + test; modify `apps/client/src/components/AddressSearchInput.tsx` (R7-02)
+- Modify: `packages/i18n/src/locales/{es,en,pt}/{common,rider,web}.json` (R8-01, R8-05, R8-09)
+- Create: `apps/client/src/__tests__/qaRound8Copy.test.ts`, `apps/client/src/__tests__/qaRound8Ui.test.ts`
+- Modify: `docs/qa/bugs-rondas.md` (state of each bug)
+
+## Tasks
+
+### Task 1: R8-01 key coverage test (red)
+
+- [ ] Create `apps/client/src/__tests__/qaRound8Copy.test.ts` with the `usedKeys` / `exists` / `missing` helpers of `apps/client/src/components/__tests__/qaRound2Copy.test.ts` and these cases, each with a guard that the extraction is not empty:
+  - native wallet: the slice `function NativeWalletScreen` → `export default function WalletScreen` of `app/(tabs)/wallet.tsx`, namespace `common`;
+  - gift: all of `app/wallet/gift.tsx`, namespace `common`;
+  - ride history: the slice from the component that calls `useTranslation('rider')` to the end of `app/(tabs)/rides.tsx`, namespace `rider` (and the `common` component separately);
+  - ride detail: `app/ride/[id].tsx`, with the two namespaces it uses;
+  - referral screen error copy: the four `referral.error_*` keys in es, en and pt.
+- [ ] Run `pnpm --filter @tricigo/client exec vitest run src/__tests__/qaRound8Copy.test.ts` and keep the list of missing keys: that list is the work of Task 2.
+
+### Task 2: R8-01 translations (green)
+
+- [ ] For each missing key, insert it in the right section of `packages/i18n/src/locales/{es,en,pt}/{common,rider}.json` with a small script that edits text (opens the section's line range by indentation, appends before its closing brace, adds the comma to the previous last entry). `es` = the current `defaultValue`.
+- [ ] `referral.service.ts`: throw `new AppError(message, code, 400)` for P0001–P0004 (keep the Spanish message); update `packages/api/src/services/__tests__/referral*.test.ts` to assert the code. `referral.tsx`: show `t('referral.error_<code>')` when the error is an `AppError` with one of those codes, else the message.
+- [ ] Run the copy test until it passes; run `pnpm --filter @tricigo/api exec vitest run referral`.
+- [ ] Commit: `fix(client): translate the wallet, recharge, gift, ride history and detail (R8-01)`.
+
+### Task 3: R8-05 help answers
+
+- [ ] Add to `qaRound8Copy.test.ts`: for each language, `profile.faq_a3` and `profile.faq_a5` do not promise a free first cancel "del día" nor "sin penalización" when the driver does not show; `faq_a4` does not mention transfers; `faq_a10` names the settings screen with the same word as `profile.settings_title`.
+- [ ] Rewrite the four answers in es, en and pt. Spanish:
+  - a3: "Puedes cancelar desde la pantalla del viaje. Mientras se busca conductor, y durante 2 minutos después de que acepta, cancelar no baja tu calificación. Después, la primera cancelación de cada 24 horas tampoco; las siguientes sí."
+  - a4: "Puedes pagar en efectivo o con TriciCoin, tus créditos de viaje. Los recargas con tarjeta desde la pestaña TriciCoin."
+  - a5: "Escríbele o llámalo desde la pantalla del viaje. Si cancelas pasados 2 minutos desde que aceptó, cuenta como una cancelación tardía. Si algo salió mal, repórtalo desde el detalle del viaje."
+  - a10: "Ve a Perfil > Ajustes y toca Idioma preferido."
+- [ ] Commit: `fix(i18n): help answers follow the current cancellation rule (R8-05)`.
+
+### Task 4: R8-04 recharge cap
+
+- [ ] Test first, `apps/client/src/lib/__tests__/rechargeAmountIssue.test.ts`: `(19.99, 20, 500) → 'below_min'`, `(20, 20, 500) → null`, `(500, 20, 500) → null`, `(500.01, 20, 500) → 'above_max'`, `(NaN, …) → null`, `(0, …) → null`.
+- [ ] `apps/client/src/lib/rechargeAmountIssue.ts`:
+  ```ts
+  export type RechargeAmountIssue = 'below_min' | 'above_max' | null;
+  export function rechargeAmountIssue(usd: number, minUsd: number, maxUsd: number): RechargeAmountIssue {
+    if (!Number.isFinite(usd) || usd <= 0) return null;
+    if (usd < minUsd) return 'below_min';
+    if (usd > maxUsd) return 'above_max';
+    return null;
+  }
+  ```
+- [ ] In the recharge sheet of `wallet.tsx`: compute `issue` once; show `wallet.recharge_min_warning` or a new `wallet.recharge_max_warning` ("Máximo ${{max}} USD por recarga."); `disabled={isProcessing || !rechargeAmount || issue !== null || !(parseFloat(rechargeAmount) > 0)}`.
+- [ ] Source test in `qaRound8Ui.test.ts`: the pay button's `disabled` expression mentions the helper's result.
+- [ ] Commit: `fix(client): say the $500 cap in the recharge preview and disable the button above it (R8-04)`.
+
+### Task 5: R8-02 wallet history scrolls with the screen
+
+- [ ] Source test in `qaRound8Ui.test.ts`: in `NativeWalletScreen`, the `FlatList` has a `ListHeaderComponent`, and the hero card text `wallet.balance_label` and the filter chips are inside it (the JSX of the header is not a sibling of the list).
+- [ ] Move the block between the title row and the `FlatList` (migration banner, hero card, quick actions, month stats, history title, filter chips) into a `const listHeader = (<View>…</View>)` passed as `ListHeaderComponent`; give the `FlatList` `style={{ flex: 1 }}` and `contentContainerStyle={{ paddingBottom: 24 }}`.
+- [ ] Check on the emulator: the history rows scroll and the last one is reachable.
+- [ ] Commit: `fix(client): the wallet history scrolls with the screen (R8-02)`.
+
+### Task 6: R8-07 balance card glows
+
+- [ ] `BalanceHeroCard.tsx`: replace `styles.glow` with a circle: `{ position: 'absolute', width: 220, height: 220, borderRadius: 110, top: -90, right: -80, opacity: 0.9 }` (the card already has `overflow: 'hidden'`).
+- [ ] `wallet.tsx` hero: the glow `LinearGradient` uses `style={StyleSheet.absoluteFillObject}` with `start={{ x: 1, y: 0 }} end={{ x: 0.35, y: 0.8 }}`.
+- [ ] Check with a screenshot of the home and the wallet in light and dark theme.
+- [ ] Commit: `fix(ui): soft glow on the balance cards, no straight edges (R8-07)`.
+
+### Task 7: R8-03 history filters
+
+- [ ] Source test: in `packages/ui/src/HistoryFilters.tsx` no element with an `absolute` class is inside a `ScrollView`; `apps/client/app/(tabs)/rides.tsx` lists exactly the six active services and uses `service_type.*` keys.
+- [ ] `HistoryFilters`: lift `open: 'service' | 'payment' | null` into `HistoryFilters`; `DropdownChip` becomes the trigger only (`open`, `onToggle` props); below the dropdown row render the open list as `<View className="flex-row flex-wrap gap-2">` of `Chip`s, choosing closes it. Keep the props of `HistoryFilters`.
+- [ ] `rides.tsx`: `serviceTypes` = `['triciclo_basico','moto_standard','moto_deportiva','auto_standard','auto_confort','mensajeria']` mapped to `t('service_type.<slug>')`.
+- [ ] Check on the emulator: both filters show options and filtering by Moto works.
+- [ ] Commit: `fix(client): the history filters show their options and the active services (R8-03)`.
+
+### Task 8: R8-06 default payment method picker
+
+- [ ] Source test: the payment row's `onPress` opens a sheet and does not call the update; the sheet's rows have `accessibilityRole="radio"`.
+- [ ] `settings.tsx`: replace `togglePaymentMethod` with `selectPaymentMethod(next)` (closes the sheet, returns if equal, optimistic update + revert as today), a `paymentSheetVisible` state, and a `BottomSheet` like the language one with `PAYMENT_CYCLE` rows labelled `profile.payment_cash/tricicoin/mixed`.
+- [ ] Check on the emulator: a tap opens the list; choosing the current one writes nothing (`customer_profiles` unchanged).
+- [ ] Commit: `fix(client): the default payment method opens a list instead of cycling (R8-06)`.
+
+### Task 9: R8-08 quick replies by ride phase
+
+- [ ] Test first in `packages/utils/src/__tests__/chatQuickReplies.test.ts`: rider with `in_progress` or `arrived_at_destination` → only `thank_you`; rider with `accepted` → the four rider replies; rider without status → the four; driver with `in_progress` → only `thank_you`; driver with `driver_en_route` → the four driver replies (`arriving`, `at_door`, `five_more_min`, `thank_you`).
+- [ ] `chatQuickReplies.ts`: mark `arriving`, `at_door`, `five_more_min`, `on_my_way`, `wait_please` with `beforePickup: true`; add the optional `status` parameter.
+- [ ] Pass `rideStatus` in `apps/client/app/chat/[rideId].tsx` and, if it has the ride status, in `apps/driver/app/chat/[rideId].tsx`.
+- [ ] Commit: `fix(chat): no "Ya salgo" once the ride started (R8-08)`.
+
+### Task 10: R8-09 stop sheet currency and note
+
+- [ ] Source test: the add-stop sheet formats `extraFareCup` with `formatTRC` when the ride is paid with TriciCoin.
+- [ ] `RideActiveView.tsx`: `{showTrc ? formatTRC(pendingStop.extraFareCup) : formatCUP(pendingStop.extraFareCup)}` with `showTrc = activeRide.payment_method === 'tricicoin'`.
+- [ ] `rider.json` `ride.confirm_stop_note` and `web.json` `track.confirm_stop_note` in es/en/pt: "Este monto se suma a la tarifa del viaje." Update the web `defaultValue` and the web surcharge currency the same way.
+- [ ] Commit: `fix(client,web): the stop surcharge in the ride's currency and a true note (R8-09)`.
+
+### Task 11: R7-02 one row per place
+
+- [ ] Test first, `apps/client/src/lib/__tests__/searchRowDedupe.test.ts`: a recent "Capitolio Nacional de Cuba., 66 Cienfuegos, La Habana 10200" and a Google POI "Capitolio Nacional de Cuba." 10 m away → same; a POI "Hotel Bruzón" and an api street "Calle 25" 5 m away → not same; a recent "Calle 21 y O, Vedado" and a POI "Hotel Nacional de Cuba" 30 m away → not same; two rows 150 m apart → not same.
+- [ ] `searchRowDedupe.ts`: export `isSameSearchRow(a, b)` with the logic of the current `isDup` callback, applying the POI-vs-street guard only when both rows are search results (`priority === 4`).
+- [ ] `AddressSearchInput.tsx`: use the helper in the dedupe loop.
+- [ ] Commit: `fix(client): a search result does not repeat a history row (R7-02)`.
+
+### Task 12: verification and delivery
+
+- [ ] `pnpm check-types`, `pnpm --filter @tricigo/client test`, `pnpm --filter @tricigo/utils test -- chatQuickReplies`, `pnpm --filter @tricigo/api exec vitest run referral`, `pnpm lint` on the touched files.
+- [ ] Emulator pass with the bug cards' "Volver a probar" steps, in es and en.
+- [ ] Reviewer agents `reviewer-money` and `reviewer-dispatch`, then `cross-review-tricigo`.
+- [ ] Update `docs/qa/bugs-rondas.md`: each bug to "arreglado (#PR)" with one line of what changed.
+- [ ] PR with the template; push and merge only with Eduardo's OK.
+
+## Verification commands for the reviewer
+
+```bash
+# The bugs and their causes, as they are on master today
+grep -n "^| R7-02\|^| R8-0" docs/qa/bugs-rondas.md
+sed -n 1305,1320p 'apps/client/app/(tabs)/wallet.tsx'      # header View outside the FlatList (R8-02)
+sed -n 1596,1600p 'apps/client/app/(tabs)/wallet.tsx'      # the FlatList
+sed -n 120,128p packages/ui/src/HistoryFilters.tsx         # absolute menu (R8-03)
+sed -n 253,258p packages/ui/src/HistoryFilters.tsx         # inside a horizontal ScrollView
+sed -n 473,480p 'apps/client/app/(tabs)/rides.tsx'         # service list with triciclo_premium, no auto_confort
+sed -n 923,931p 'apps/client/app/(tabs)/wallet.tsx'        # the $500 check only on submit (R8-04)
+sed -n 1740,1746p 'apps/client/app/(tabs)/wallet.tsx'      # disabled only below the minimum
+sed -n 167,181p apps/client/app/profile/settings.tsx       # PAYMENT_CYCLE toggle (R8-06)
+cat packages/utils/src/chatQuickReplies.ts                 # replies by role only (R8-08)
+sed -n 1726,1744p apps/client/src/components/RideActiveView.tsx  # formatCUP + "ruta real" (R8-09)
+sed -n 940,965p apps/client/src/components/AddressSearchInput.tsx  # isPoiVsStreet guard (R7-02)
+# Current suites that must stay green
+pnpm --filter @tricigo/client exec vitest run src/components/__tests__/qaRound2Copy.test.ts src/__tests__/qaRound6Ui.test.ts
+pnpm --filter @tricigo/utils exec vitest run
+```
