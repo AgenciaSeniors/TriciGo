@@ -14,6 +14,7 @@ import {
   RECHARGE_LIMITS,
   translateNetopiaError,
   classifyWalletTxn,
+  getErrorMessage,
 } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import type { LedgerTransaction, WalletAccount, PaymentProviderConfig } from '@tricigo/types';
@@ -146,6 +147,12 @@ export default function WalletPage() {
     anchorUsdCents: number | null;
   }>({ available: 0, held: 0, availableUsdCents: null, heldUsdCents: null, migrationRate: null, migrationBonusPct: null, anchorUsdCents: null });
   const [balanceLoading, setBalanceLoading] = useState(true);
+  // No balance could be read yet: an error with a retry, not a balance of 0.
+  // Cleared by the first load that succeeds; a failed refresh after that
+  // keeps the balance on screen.
+  const balanceReadRef = useRef(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   // Wallet v2 migration banner (one-time, dismissible — parity con WalletMigrationBanner).
   const [migrationDismissed, setMigrationDismissed] = useState(true);
@@ -216,9 +223,13 @@ export default function WalletPage() {
           setAccount(acct);
           setExchangeRate(rate);
           setProviderConfig(config);
+          balanceReadRef.current = true;
+          setLoadError(null);
         }
       } catch (err) {
         console.error('Failed to load wallet:', err);
+        // Nothing read yet: the card would show a balance of 0 as fact.
+        if (!cancelled && !balanceReadRef.current) setLoadError(getErrorMessage(err));
       } finally {
         if (!cancelled) setBalanceLoading(false);
       }
@@ -226,7 +237,16 @@ export default function WalletPage() {
 
     loadWallet();
     return () => { cancelled = true; };
-  }, [userId]);
+  }, [userId, loadAttempt]);
+
+  // "Reintentar" on the load error: the first load again. `balanceLoading`
+  // goes up in the same render as the error comes down, or one frame of the
+  // card would show a balance of 0.
+  const retryLoad = useCallback(() => {
+    setBalanceLoading(true);
+    setLoadError(null);
+    setLoadAttempt((n) => n + 1);
+  }, []);
 
   // ── Load transactions ──
   const loadTransactions = useCallback(async (acctId: string, page: number) => {
@@ -361,6 +381,12 @@ export default function WalletPage() {
     if (!userId) return;
     const refresh = () => {
       if (document.hidden) return;
+      // No balance read yet. After a failed first load, coming back is a
+      // retry; a first load still running is left alone.
+      if (!balanceReadRef.current) {
+        if (loadError) retryLoad();
+        return;
+      }
       walletService.getBalance(userId).then(setBalance).catch(() => {});
       if (account) {
         walletService.getTransactions(account.id, 0, 20)
@@ -374,7 +400,7 @@ export default function WalletPage() {
       document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('focus', refresh);
     };
-  }, [userId, account]);
+  }, [userId, account, loadError, retryLoad]);
 
   // ── Auth gate ──
   if (authLoading) {
@@ -557,6 +583,20 @@ export default function WalletPage() {
           {balanceLoading ? (
             <div style={{ textAlign: 'center', padding: '1rem 0' }}>
               <p style={{ fontSize: '0.875rem', opacity: 0.8 }}>{t('wallet.loading_balance', { defaultValue: 'Cargando saldo...' })}</p>
+            </div>
+          ) : loadError ? (
+            <div role="alert" style={{ textAlign: 'center', padding: '0.5rem 0' }}>
+              <p style={{ fontSize: '1rem', fontWeight: 700, margin: '0 0 0.25rem' }}>
+                {t('wallet.load_error_title', { defaultValue: 'No pudimos cargar tu saldo' })}
+              </p>
+              <p style={{ fontSize: '0.8rem', opacity: 0.85, margin: '0 0 0.85rem', lineHeight: 1.4 }}>{loadError}</p>
+              <button
+                type="button"
+                onClick={retryLoad}
+                style={{ background: '#fff', color: 'var(--primary)', border: 'none', borderRadius: '999px', padding: '0.5rem 1.25rem', fontSize: '0.85rem', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', minHeight: '36px' }}
+              >
+                {t('wallet.load_error_retry', { defaultValue: 'Reintentar' })}
+              </button>
             </div>
           ) : (
             <>
@@ -862,7 +902,10 @@ export default function WalletPage() {
           </div>
         )}
 
-        {/* ═══ Transaction history ═══ */}
+        {/* ═══ Transaction history ═══
+            Not while the first load failed: without the account there is
+            nothing to list, and the skeleton would load forever. */}
+        {!loadError && (
         <div>
           {/* Persistent receipts link — antes /wallet/receipts sólo era
               alcanzable tras una recarga; ahora siempre desde el wallet. */}
@@ -989,6 +1032,7 @@ export default function WalletPage() {
             </div>
           )}
         </div>
+        )}
       </div>
     </main>
     </>

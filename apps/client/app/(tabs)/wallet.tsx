@@ -172,6 +172,13 @@ function WebWalletScreen() {
 
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  // No balance could be read yet: an error with a retry, not a balance of 0.
+  // Cleared by the first read that succeeds; a failed read after that keeps
+  // the balance on screen.
+  const balanceReadRef = useRef(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+
   // Fetch wallet data.
   // ensureAccount is idempotent on the server side, balance/account
   // queries don't depend on it, and the exchange rate is fully
@@ -190,6 +197,8 @@ function WebWalletScreen() {
       setBalance(balanceData);
       setAccountId(account?.id ?? null);
       if (rate) setExchangeRate(rate);
+      balanceReadRef.current = true;
+      setLoadError(null);
 
       if (account?.id && resetTxns) {
         const txns = await walletService.getTransactions(account.id, 0, PAGE_SIZE);
@@ -212,6 +221,8 @@ function WebWalletScreen() {
       }
     } catch (err) {
       logger.error('Wallet fetch error', { error: String(err) });
+      // Nothing read yet: the screen would show a balance of 0 as fact.
+      if (!balanceReadRef.current) setLoadError(getErrorMessage(err));
     }
   }, [userId]);
 
@@ -242,7 +253,16 @@ function WebWalletScreen() {
     }
     load();
     return () => { cancelled = true; };
-  }, [userId, fetchData]);
+  }, [userId, fetchData, loadAttempt]);
+
+  // "Reintentar" on the load error: the first load again. `loading` goes up
+  // in the same render as the error comes down, or one frame of the screen
+  // would show a balance of 0.
+  const retryLoad = useCallback(() => {
+    setLoading(true);
+    setLoadError(null);
+    setLoadAttempt((n) => n + 1);
+  }, []);
 
   // Refetch whenever the Wallet tab regains focus. The common flow is
   // "user opens wallet/recharge or NETOPIA browser flow, completes
@@ -380,6 +400,21 @@ function WebWalletScreen() {
       <Screen bg="cuban" padded>
         <View className="flex-1 justify-center items-center">
           <Text variant="body" color="secondary">{t('auth.login_required', { defaultValue: 'Inicia sesión para ver tus créditos de viaje' })}</Text>
+        </View>
+      </Screen>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <Screen bg="cuban" padded>
+        <View className="pt-4 flex-1">
+          <ErrorState
+            title={t('wallet.load_error_title', { defaultValue: 'No pudimos cargar tu saldo' })}
+            description={loadError}
+            onRetry={retryLoad}
+            retryLabel={t('retry', { defaultValue: 'Reintentar' })}
+          />
         </View>
       </Screen>
     );
