@@ -172,11 +172,16 @@ export default function WalletPage() {
   const [filter, setFilter] = useState<FilterTab>('all');
   // The last read of the movements failed, so the list on screen is older
   // than the balance above it, or was never read: "Sin transacciones" would
-  // be a lie. Only the newest read decides it, or a slow read that failed
-  // would put the notice back over a list a newer read just brought.
+  // be a lie. Reads are numbered: a read whose list a newer one already put
+  // on screen is dropped, success or failure, so a slow read that failed does
+  // not bring the notice back. A read is never dropped only because a newer
+  // one started: that one may still be running, and the screen would say
+  // "Sin transacciones" until it answers.
   const [movementsError, setMovementsError] = useState(false);
   const [retryingMovements, setRetryingMovements] = useState(false);
   const movementsReadRef = useRef(0);
+  const movementsAppliedRef = useRef(0);
+  const movementsFailedRef = useRef(0);
 
   // ── NETOPIA recharge state ──
   // The flow: user picks an amount → we call the edge function →
@@ -268,14 +273,19 @@ export default function WalletPage() {
     const read = ++movementsReadRef.current;
     try {
       const data = await walletService.getTransactions(acctId, 0, 20);
-      if (read !== movementsReadRef.current) return;
+      // A newer read already put its list on screen.
+      if (read <= movementsAppliedRef.current) return;
+      movementsAppliedRef.current = read;
       setTransactions(data as LedgerTransaction[]);
       setTxPage(0);
       setTxHasMore(data.length >= 20);
-      setMovementsError(false);
+      // Unless a newer read failed: then this list is still not up to date.
+      if (read > movementsFailedRef.current) setMovementsError(false);
     } catch (err) {
       console.error('Failed to load transactions:', err);
-      if (read === movementsReadRef.current) setMovementsError(true);
+      if (read <= movementsAppliedRef.current) return;
+      movementsFailedRef.current = Math.max(movementsFailedRef.current, read);
+      setMovementsError(true);
     }
   }, []);
 
@@ -353,11 +363,12 @@ export default function WalletPage() {
               try {
                 const bal = await walletService.getBalance(uid);
                 if (!cancelled) setBalance(bal);
-                const acct = accountRef.current;
-                // The new recharge must show in the list, or the notice
-                // must say the list is not up to date.
-                if (acct && !cancelled) await readMovements(acct.id);
               } catch { /* ignore — visual refresh, not critical */ }
+              // Outside the balance try: the new recharge must show in the
+              // list, or the notice must say the list is not up to date.
+              // readMovements never throws.
+              const acct = accountRef.current;
+              if (acct && !cancelled) await readMovements(acct.id);
             }
             // Poll for the receipt PDF (generated async post-webhook), 6×2s —
             // fire-and-forget so it doesn't block the success UI. Mirrors the

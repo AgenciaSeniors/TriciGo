@@ -305,6 +305,87 @@ describe('/wallet movements', () => {
     expect(screenText()).not.toContain('Sin transacciones');
   });
 
+  it('a good first read that lands while a newer one is still running shows the list', async () => {
+    // The tab regained focus during the first read (a slow link, or the page
+    // opened in a background tab): the first read must not be thrown away.
+    const first = deferred<typeof MOVEMENT[]>();
+    walletApi.getTransactions
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(deferred<typeof MOVEMENT[]>().promise);
+    await mount();
+    await focusTab();
+    expect(walletApi.getTransactions).toHaveBeenCalledTimes(2);
+
+    first.resolve([MOVEMENT]);
+    await settle();
+    expect(screenText()).toContain('Viaje al Capitolio');
+    expect(screenText()).not.toContain('Sin transacciones');
+  });
+
+  it('a first read that fails while a newer one is still running says so', async () => {
+    let failFirst!: (err: Error) => void;
+    walletApi.getTransactions
+      .mockReturnValueOnce(new Promise((_, reject) => { failFirst = reject; }))
+      .mockReturnValueOnce(deferred<typeof MOVEMENT[]>().promise);
+    await mount();
+    await focusTab();
+
+    failFirst(new Error('Network request failed'));
+    await settle();
+    expect(screenText()).toContain('No pudimos cargar tus movimientos');
+    expect(screenText()).not.toContain('Sin transacciones');
+  });
+
+  it('an older list that answers after a newer one does not replace it', async () => {
+    const NEWER = { ...MOVEMENT, id: 'tx-2', description: 'Recarga de hoy' };
+    const first = deferred<typeof MOVEMENT[]>();
+    walletApi.getTransactions
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce([NEWER, MOVEMENT]);
+    await mount();
+    await focusTab();
+    // The skeleton stays until the first load ends; then the newer list shows.
+
+    first.resolve([MOVEMENT]);
+    await settle();
+    expect(screenText()).toContain('Recarga de hoy');
+  });
+
+  it('an older list that answers after a newer read failed keeps the notice', async () => {
+    const first = deferred<typeof MOVEMENT[]>();
+    walletApi.getTransactions
+      .mockReturnValueOnce(first.promise)
+      .mockRejectedValueOnce(new Error('Network request failed'));
+    await mount();
+    await focusTab();
+    expect(screenText()).toContain('No pudimos cargar tus movimientos');
+
+    first.resolve([MOVEMENT]);
+    await settle();
+    expect(screenText()).toContain('Viaje al Capitolio');
+    expect(screenText()).toContain('No pudimos cargar tus movimientos');
+  });
+
+  it('after a card payment, a failed balance read still re-reads the movements', async () => {
+    window.history.replaceState({}, '', '/wallet?intent=pi-1');
+    const poll = deferred<{ status: string }>();
+    paymentApi.pollIntentStatus.mockReturnValueOnce(poll.promise);
+    try {
+      await mount();
+      expect(walletApi.getTransactions).toHaveBeenCalledTimes(1);
+
+      walletApi.getBalance.mockRejectedValueOnce(new Error('Network request failed'));
+      walletApi.getTransactions.mockRejectedValueOnce(new Error('Network request failed'));
+      poll.resolve({ status: 'completed' });
+      await settle();
+      // The list above does not have the recharge: the notice says so.
+      expect(walletApi.getTransactions).toHaveBeenCalledTimes(2);
+      expect(screenText()).toContain('No pudimos cargar tus movimientos');
+    } finally {
+      window.history.replaceState({}, '', '/');
+    }
+  });
+
   it('a slow read that fails after a newer one succeeded does not bring the notice back', async () => {
     walletApi.getTransactions.mockRejectedValueOnce(new Error('Network request failed'));
     await mount();

@@ -183,11 +183,16 @@ function WebWalletScreen() {
   const firstLoadDoneRef = useRef(false);
   // The last read of the movements failed, so the list on screen is older
   // than the balance above it, or was never read: "Sin transacciones" would
-  // be a lie. Only the newest read decides it, or a slow read that failed
-  // would put the notice back over a list a newer read just brought.
+  // be a lie. Reads are numbered: a read whose list a newer one already put
+  // on screen is dropped, success or failure, so a slow read that failed does
+  // not bring the notice back. A read is never dropped only because a newer
+  // one started: that one may still be running, and the screen would say
+  // "Sin transacciones" until it answers.
   const [movementsError, setMovementsError] = useState(false);
   const [retryingMovements, setRetryingMovements] = useState(false);
   const movementsReadRef = useRef(0);
+  const movementsAppliedRef = useRef(0);
+  const movementsFailedRef = useRef(0);
 
   // Fetch wallet data.
   // ensureAccount is idempotent on the server side, balance/account
@@ -223,15 +228,21 @@ function WebWalletScreen() {
       const read = ++movementsReadRef.current;
       try {
         const txns = await walletService.getTransactions(account.id, 0, PAGE_SIZE);
-        if (read === movementsReadRef.current) {
+        // Unless a newer read already put its list on screen.
+        if (read > movementsAppliedRef.current) {
+          movementsAppliedRef.current = read;
           setTransactions(txns as TransactionWithAmount[]);
           setPage(0);
           setHasMore((txns as TransactionWithAmount[]).length >= PAGE_SIZE);
-          setMovementsError(false);
+          // Unless a newer read failed: then this list is still not up to date.
+          if (read > movementsFailedRef.current) setMovementsError(false);
         }
       } catch (err) {
         logger.error('Wallet movements fetch error', { error: String(err) });
-        if (read === movementsReadRef.current) setMovementsError(true);
+        if (read > movementsAppliedRef.current) {
+          movementsFailedRef.current = Math.max(movementsFailedRef.current, read);
+          setMovementsError(true);
+        }
       }
     }
 

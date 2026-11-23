@@ -1000,6 +1000,69 @@ describe('TriciCoin (web) movements', () => {
     expect(screenText()).not.toContain('Sin transacciones');
   });
 
+  it('a good read that lands while a newer one is still running shows the list', async () => {
+    // The rider tapped "Reintentar" on a failed first load and the tab
+    // regained focus during that retry: the retry's read must not be thrown
+    // away, or the screen says "Sin transacciones".
+    walletApi.getBalance.mockRejectedValueOnce(new Error('Network request failed'));
+    await mount(WalletScreen);
+    expect(screenText()).toContain('No pudimos cargar tu saldo');
+
+    const retryRead = deferred<ReturnType<typeof movements>>();
+    walletApi.getTransactions
+      .mockReturnValueOnce(retryRead.promise)
+      .mockReturnValueOnce(deferred<ReturnType<typeof movements>>().promise);
+    click('Reintentar');
+    await settle();
+    await act(async () => { focusScreen(); });
+    await settle();
+    expect(walletApi.getTransactions).toHaveBeenCalledTimes(2);
+
+    retryRead.resolve(movements(1));
+    await settle();
+    expect(screenText()).toContain('Movimiento 0');
+    expect(screenText()).not.toContain('Sin transacciones');
+  });
+
+  it('an older list that answers after a newer one does not replace it', async () => {
+    walletApi.getBalance.mockRejectedValueOnce(new Error('Network request failed'));
+    await mount(WalletScreen);
+
+    const retryRead = deferred<ReturnType<typeof movements>>();
+    walletApi.getTransactions
+      .mockReturnValueOnce(retryRead.promise)
+      .mockResolvedValueOnce(movements(2));
+    click('Reintentar');
+    await settle();
+    await act(async () => { focusScreen(); });
+    await settle();
+    // The skeleton stays until the first load ends; then the newer list shows.
+
+    retryRead.resolve(movements(1));
+    await settle();
+    expect(screenText()).toContain('Movimiento 1');
+  });
+
+  it('an older list that answers after a newer read failed keeps the notice', async () => {
+    walletApi.getBalance.mockRejectedValueOnce(new Error('Network request failed'));
+    await mount(WalletScreen);
+
+    const retryRead = deferred<ReturnType<typeof movements>>();
+    walletApi.getTransactions
+      .mockReturnValueOnce(retryRead.promise)
+      .mockRejectedValueOnce(new Error('Network request failed'));
+    click('Reintentar');
+    await settle();
+    await act(async () => { focusScreen(); });
+    await settle();
+    expect(screenText()).toContain('No pudimos cargar tus movimientos');
+
+    retryRead.resolve(movements(1));
+    await settle();
+    expect(screenText()).toContain('Movimiento 0');
+    expect(screenText()).toContain('No pudimos cargar tus movimientos');
+  });
+
   it('a slow read that fails after a newer one succeeded does not bring the notice back', async () => {
     walletApi.getTransactions.mockRejectedValueOnce(new Error('Network request failed'));
     await mount(WalletScreen);
