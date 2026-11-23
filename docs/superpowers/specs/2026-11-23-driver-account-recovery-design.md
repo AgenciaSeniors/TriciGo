@@ -84,9 +84,10 @@ generic error, which is accepted.
 
 ### 3. Email codes (database + Edge Functions)
 
-Table `public.email_codes` (lock table: RLS without policies, GRANT to
-`service_role` only): `purpose` (`confirm_email` | `recover_account`),
-`user_id` (account the email belongs to), `requester_id` (session user),
+Table `public.account_email_codes` (lock table: RLS without policies, GRANT
+to `service_role` only), one row per requester and purpose: `purpose`
+(`confirm_email` | `recover_account`), `target_user_id` (account the email
+belongs to), `requester_id` (session user),
 `email`, `code_hash` (HMAC-SHA256 with a server secret), `attempts`,
 `expires_at` (10 min), `used_at`, `created_at`. A new code for the same
 purpose and requester replaces the previous one. 5 wrong attempts burn it.
@@ -130,11 +131,12 @@ The routine:
    as customer or driver, every wallet balance and held balance at 0, no
    ledger entries, no driver profile beyond `pending_verification`, not staff.
    Otherwise refuse with the reason (`target_not_empty`).
-3. Release the number from the empty account, set it on the old account with
-   `phone_confirm: true`, mirror `users.phone`, then delete the empty account
-   through the existing deletion helpers (`prepare_account_deletion`, storage
-   cleanup, `auth.admin.deleteUser`). If setting the phone fails, give the
-   number back to the empty account.
+3. Delete the empty account through the existing deletion helpers
+   (`prepare_account_deletion`, storage cleanup, `auth.admin.deleteUser`,
+   which frees its number), then set the number on the old account with
+   `phone_confirm: true` and mirror `users.phone`. If setting the phone fails,
+   the number is simply free: logging in with it creates a new empty account
+   and the move can be repeated.
 4. The old account keeps everything: TriciCoin, rides, rating, documents and
    approval all hang off the account, not the number.
 
@@ -163,8 +165,11 @@ The routine:
 
 - The typed carnet next to the carnet photo, and a required checkbox
   "El número coincide con la foto" before Approve (UI gate).
-- A warning when another driver profile has the same carnet, from
-  `admin_identity_duplicates(p_driver_profile_id)` (ops staff).
+- A warning when another driver profile has the same carnet. Admins and
+  operators already read every driver profile, and all 256 stored carnets
+  are clean 11-digit strings (2026-11-23), so the panel queries
+  `driver_profiles` by `identity_number` directly; no RPC (which would also
+  have to join the operator self-check lists of 00668-00674).
 - "Pasar a otro número": dialog with the new number and a reason, calls §4
   `staff`, shows `target_not_empty` and the other refusals in Spanish.
 
