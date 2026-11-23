@@ -52,6 +52,10 @@ export default defineConfig({
       '../../supabase/functions/admin-delete-pending-account/*.test.ts',
       // team-invitation-code (00664): supabase-js and the rate limiter replaced with vi.mock, Deno stubbed.
       '../../supabase/functions/team-invitation-code/*.test.ts',
+      // email-code and move-driver-phone (00699): supabase-js and the rate limiter replaced
+      // with vi.mock, fetch and Deno stubbed.
+      '../../supabase/functions/email-code/*.test.ts',
+      '../../supabase/functions/move-driver-phone/*.test.ts',
     ],
   },
 });
