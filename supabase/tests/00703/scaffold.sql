@@ -35,7 +35,8 @@ CREATE TABLE public.ride_location_events (
   client_event_id uuid);
 CREATE UNIQUE INDEX idx_ride_location_dedup ON public.ride_location_events (ride_id, recorded_at);
 
--- Stand-in for is_admin(): an admin only when the rehearsal says so (plpgsql, false without a session, as 00592).
+-- Stand-in for is_admin(): an admin only when the rehearsal says so. The real one is plpgsql (00592);
+-- pg_get_expr prints the call the same way, so the md5 guard does not depend on it.
 CREATE FUNCTION public.is_admin() RETURNS boolean LANGUAGE sql STABLE AS
 $$ SELECT coalesce(current_setting('rehearsal.is_admin', true), '') = '1' $$;
 GRANT EXECUTE ON FUNCTION public.is_admin() TO anon, authenticated, service_role;

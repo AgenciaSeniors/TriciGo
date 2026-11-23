@@ -17,7 +17,7 @@ INSERT INTO public.rides (id, customer_id, driver_id, status) VALUES
   -- D's, driven by A, disputed, with a point of B
   ('11111111-0000-4000-8000-000000000004', 'c0000000-0000-4000-8000-00000000000d', 'dd000000-0000-4000-8000-00000000000a', 'disputed');
 INSERT INTO public.ride_location_events (ride_id, driver_id, recorded_at) VALUES
-  ('11111111-0000-4000-8000-000000000001', 'dd000000-0000-4000-8000-00000000000b', now() - interval '30 minutes'),
+  ('11111111-0000-4000-8000-000000000001', 'dd000000-0000-4000-8000-00000000000b', '2026-11-23 12:00:00+00'),
   ('11111111-0000-4000-8000-000000000001', 'dd000000-0000-4000-8000-00000000000a', now() - interval '10 minutes'),
   ('11111111-0000-4000-8000-000000000001', 'dd000000-0000-4000-8000-00000000000a', now() - interval '9 minutes'),
   ('11111111-0000-4000-8000-000000000002', 'dd000000-0000-4000-8000-00000000000b', now() - interval '8 minutes'),
@@ -81,8 +81,10 @@ BEGIN
     INSERT INTO rehearsal._t_fail VALUES ('R-ADM admin reads every point', format('R1..R4 = %s; expected 3,2,1,2', v));
   END IF;
 
-  -- Driver A still writes his points the way the app does (upsert, ON CONFLICT DO NOTHING), also on a
-  -- (ride_id, recorded_at) that B already has.
+  -- Driver A still writes his points the way the app does: an upsert with the conflict target
+  -- (ride_id, recorded_at), which checks the new row against rl_select too, so a driver branch that
+  -- stopped covering his own points would reject every upload. Also on the (ride_id, recorded_at)
+  -- that B already has in R1: nothing is inserted and there is no error.
   PERFORM set_config('request.jwt.claim.sub', 'd0000000-0000-4000-8000-00000000000a', true);
   SET LOCAL ROLE authenticated;
   v_err := NULL;
@@ -91,8 +93,7 @@ BEGIN
     VALUES ('11111111-0000-4000-8000-000000000001', 'dd000000-0000-4000-8000-00000000000a', now())
     ON CONFLICT (ride_id, recorded_at) DO NOTHING;
     INSERT INTO public.ride_location_events (ride_id, driver_id, recorded_at)
-    SELECT '11111111-0000-4000-8000-000000000001', 'dd000000-0000-4000-8000-00000000000a', recorded_at
-    FROM (SELECT now() - interval '30 minutes' AS recorded_at) s
+    VALUES ('11111111-0000-4000-8000-000000000001', 'dd000000-0000-4000-8000-00000000000a', '2026-11-23 12:00:00+00')
     ON CONFLICT (ride_id, recorded_at) DO NOTHING;
   EXCEPTION WHEN OTHERS THEN
     v_err := SQLERRM;
@@ -101,6 +102,13 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', '', true);
   IF v_err IS NOT NULL THEN
     INSERT INTO rehearsal._t_fail VALUES ('W-A1 driver A inserts his point with ON CONFLICT DO NOTHING', v_err);
+  END IF;
+  -- R1 now has its 3 points plus A's new one; B's point at 12:00 is still B's.
+  IF (SELECT count(*) FROM public.ride_location_events WHERE ride_id = '11111111-0000-4000-8000-000000000001') IS DISTINCT FROM 4
+     OR (SELECT driver_id FROM public.ride_location_events
+         WHERE ride_id = '11111111-0000-4000-8000-000000000001' AND recorded_at = '2026-11-23 12:00:00+00')
+        IS DISTINCT FROM 'dd000000-0000-4000-8000-00000000000b'::uuid THEN
+    INSERT INTO rehearsal._t_fail VALUES ('W-A2 the upsert over B''s (ride_id, recorded_at) inserts nothing and keeps B''s point', NULL);
   END IF;
 
   -- The policy changed only its expression; rl_insert did not change.
