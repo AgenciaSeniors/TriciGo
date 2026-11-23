@@ -174,3 +174,70 @@ describe('stop note (R8-09)', () => {
     expect(tr(lng, 'rider', 'ride.confirm_stop_note')).toBe(tr(lng, 'web', 'track.confirm_stop_note'));
   });
 });
+
+// Cross-review R1-01: the web gift page passed only a defaultValue with the values already built
+// in. Once the key existed, i18next used the translation and the shared message said "{{code}}".
+describe('translations get their values (cross-review R1-01)', () => {
+  it.each(LANGUAGES)('the gift messages carry the code, the amount and the name in %s', (lng) => {
+    const t = i18n.getFixedT(lng, 'common');
+    const share = t('gift.share_code_message', { code: 'QA42' }) as string;
+    expect(share).toContain('QA42');
+    expect(share).not.toContain('{{');
+    const sent = t('gift.success_msg', { amount: '500 TRC', name: 'Ana' }) as string;
+    expect(sent).toContain('500 TRC');
+    expect(sent).toContain('Ana');
+  });
+
+  /** The text of the call that starts at `from` (`t(`), up to its closing parenthesis. */
+  function callAt(code: string, from: number): string {
+    let depth = 0;
+    let quote: string | null = null;
+    for (let i = from; i < code.length; i++) {
+      const c = code[i]!;
+      if (quote) {
+        if (c === '\\') i++;
+        else if (c === quote) quote = null;
+        continue;
+      }
+      if (c === "'" || c === '"' || c === '`') quote = c;
+      else if (c === '(') depth++;
+      else if (c === ')' && --depth === 0) return code.slice(from, i + 1);
+    }
+    return code.slice(from);
+  }
+
+  /** Every `fn('key', …)` call whose translation has {{placeholders}} the call does not pass. */
+  function missingValues(code: string, ns: string, fn = 't'): string[] {
+    const out: string[] = [];
+    for (const m of code.matchAll(new RegExp(`\\b${fn}\\(\\s*(['"])([^'"]+)\\1`, 'g'))) {
+      const raw = m[2]!;
+      const [keyNs, key] = raw.includes(':') ? (raw.split(':') as [string, string]) : [ns, raw];
+      const wanted = new Set(
+        LANGUAGES.flatMap((lng) => {
+          const value = i18n.getResource(lng, keyNs, key);
+          return typeof value === 'string' ? [...value.matchAll(/\{\{(\w+)\}\}/g)].map((p) => p[1]!) : [];
+        }),
+      );
+      if (wanted.size === 0) continue;
+      // Without its string literals, the call shows only the names it passes.
+      const call = callAt(code, m.index!).replace(/(['"`])(?:\\.|(?!\1)[^\\])*\1/g, "''");
+      for (const name of wanted) {
+        if (!new RegExp(`\\b${name}\\b`).test(call)) out.push(`${keyNs}:${key} needs ${name}`);
+      }
+    }
+    return out;
+  }
+
+  it.each([
+    ['../../app/(tabs)/wallet.tsx', 'common'],
+    ['../../app/wallet/gift.tsx', 'common'],
+    ['../../../driver/app/wallet/gift.tsx', 'common'],
+    ['../../../web/src/app/wallet/gift/page.tsx', 'common'],
+    ['../../app/(tabs)/rides.tsx', 'rider'],
+    ['../../app/ride/[id].tsx', 'rider'],
+    ['../components/RideActiveView.tsx', 'rider'],
+    ['../../app/profile/referral.tsx', 'common'],
+  ])('%s passes every value its translations use', (path, ns) => {
+    expect(missingValues(source(path), ns)).toEqual([]);
+  });
+});
