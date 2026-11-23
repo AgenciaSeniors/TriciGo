@@ -72,6 +72,21 @@ if [ "$MIG" != none ]; then
   out=$(apply "$MIG" 2>&1) && fails+=$'\n'"N3 a client allowed to execute the function stops the migration (it applied)"
   case "$out" in *"a client can execute"*) ;; *) fails+=$'\n'"N3 a client allowed to execute the function stops the migration with its own message";; esac
 
+  # N4: a trigger named trg_push_ride_completed that is not the deferred one stops the migration.
+  fresh
+  db -c "SET ROLE postgres; CREATE TRIGGER trg_push_ride_completed AFTER UPDATE OF status ON public.rides
+         FOR EACH ROW EXECUTE FUNCTION public.notify_ride_status_change('at_commit')" >/dev/null
+  out=$(apply "$MIG" 2>&1) && fails+=$'\n'"N4 an immediate trg_push_ride_completed stops the migration (it applied)"
+  case "$out" in *"is not the deferred trigger"*) ;; *) fails+=$'\n'"N4 an immediate trg_push_ride_completed stops the migration with its own message";; esac
+
+  # N5: an immediate trigger that passes an argument (it would not skip 'completed') stops the migration.
+  fresh
+  db -c "SET ROLE postgres; DROP TRIGGER trg_push_ride_status ON public.rides;
+         CREATE TRIGGER trg_push_ride_status AFTER UPDATE OF status ON public.rides FOR EACH ROW
+         WHEN ((old.status IS DISTINCT FROM new.status)) EXECUTE FUNCTION public.notify_ride_status_change('x')" >/dev/null
+  out=$(apply "$MIG" 2>&1) && fails+=$'\n'"N5 an immediate trigger with an argument stops the migration (it applied)"
+  case "$out" in *"trg_push_ride_status is not"*) ;; *) fails+=$'\n'"N5 an immediate trigger with an argument stops the migration with its own message";; esac
+
   rm -f "$tmp"
 fi
 
