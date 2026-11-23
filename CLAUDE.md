@@ -2397,7 +2397,7 @@ Desde la 00660, `/rides/[id]/assist` también ayuda a un viaje `accepted`, `driv
 - **Lo dispara la primera llamada de la app al volver:** `update_driver_position` (antes de guardar el punto) o `driver_heartbeat`, cada una en su propio bloque: si falla, la posición y el latido se guardan igual y queda `rpc_attempt_log` con `reclaim_failed`. Las ofertas que salieron mientras buscaba pasan a `superseded`, como en un `accept_ride_v2`, y el latido se renueva para que la pasada siguiente de la liberación no se lo vuelva a quitar.
 - **`tg_ride_location_events_guard` guarda los puntos del conductor liberado** mientras el viaje no tiene conductor (misma ventana). Son el registro del viaje, y su rastro si lo recupera. Con el viaje en `searching` no disparan el "Conductor cerca".
 - **La app del conductor no cambió:** ya vuelve a mostrar un viaje que le reasignan (el chequeo de 30 s o al volver al frente). El pasajero recibe de nuevo "Conductor asignado", y los contactos de confianza, otra vez el SMS del viaje.
-- **Cuerpos tras 00686** (parche en sitio con verja md5; una migración que los redefina parte de estos): `release_rides_from_dead_drivers` `90f9fe8b…/6457`, `update_driver_position` `bf109db4…/1714`, `driver_heartbeat` `81afe7bd…/2428`, `tg_ride_location_events_guard` `6d098605…/1113`, `_reclaim_released_ride` `638c9028…/2826`.
+- **Cuerpos tras 00686** (parche en sitio con verja md5; una migración que los redefina parte de estos): `release_rides_from_dead_drivers` `90f9fe8b…/6457`, `update_driver_position` `bf109db4…/1714`, `driver_heartbeat` `81afe7bd…/2428`, `tg_ride_location_events_guard` `6d098605…/1113` (00698 lo cambió a `02a514c0…/1611`), `_reclaim_released_ride` `638c9028…/2826`.
 - Ensayo: `supabase/tests/00686/run.sh` (sin la migración, 16 fallos; con ella, 37/37 con aplicación doble, copia CRLF y pruebas negativas). No necesita PostGIS. Con solo el servidor de Postgres a mano, `PSQL` acepta otro cliente con las mismas opciones de `psql`.
 - **Estado: aplicada en prod el 2026-11-18** por MCP (`20261118043445`), con un `DO` que leyó el archivo del commit `e3c430e9` desde `net._http_response` y lo ejecutó solo si su md5 era el del repo (`1dc5fd1c…`). Verificado por objeto: los cinco md5 de arriba, sin `\r`, y la tabla solo para `service_role`. Probado después en un bloque revertido con QA Moto y QA Pasajero: la liberación anotó el viaje, la posición de QA Moto se lo devolvió con su `accepted_at`, guardó su punto y dejó la oferta a QA Confort en `superseded`.
 - **Diagnóstico:**
@@ -3456,9 +3456,44 @@ COMMIT;
 
 **Qué ve el conductor después de una caída:** si abre la app dentro de los 60 min, la app manda un latido y el servidor lo vuelve a poner en línea solo (00540). Medido dos veces en el emulador el 2026-11-21, también después de un `am force-stop`. Por eso el aviso «Te desconectamos a las…» (`systemDropNotice`) aparece entre los 60 min y las 3 h, o cuando esa restauración falla.
 
-**Pendiente:** confirmar en un teléfono real que el push sin texto despierta un proceso ya muerto.
-- En el emulador no se pudo: el 2026-11-21 FCM no le entregó nada, ni siquiera una notificación visible a la app del pasajero. Expo y FCM las aceptaron (recibo `ok`), y el emulador llegaba a `mtalk.google.com:5228`.
+**El push sin texto, medido en el emulador el 2026-11-22.** Ese día FCM sí llegó al emulador: el 2026-11-21 no le había entregado nada, aunque Expo y FCM las aceptaron (recibo `ok`). Resultados:
+- Con la app congelada, contestó en 4,4 s.
+- Con la app muerta y restringida en segundo plano, FCM la revivió (`Start proc … for broadcast FirebaseInstanceIdReceiver`) y contestó en 25 s.
 - Un arranque del JS justo después del envío no prueba la entrega: con el JS sin cargar, la tarea de ubicación reintenta cada ~6 s.
+
+**Pendiente:** confirmar en un teléfono real que el push despierta un proceso ya muerto. En un Samsung, con la app en recientes y el teléfono bloqueado, el sistema la mantuvo viva 22 min (51 latidos), así que no hizo falta ningún aviso.
+
+### Cerrar la app del conductor desde recientes no termina el turno (verificado 2026-11-22)
+
+**Síntoma:** el conductor cierra la app desde recientes deslizándola, deja de mandar latidos y a los ~11 min el cron lo saca de línea. Aunque llegue el aviso silencioso, la app no contesta.
+
+**Causa (medida en un Samsung con la build de la tienda):** al quitar la tarea de recientes, Android destruye MainActivity y React desmonta la pantalla, pero el JS y el servicio en primer plano pueden seguir. La limpieza al desmontar de `useDriverLocation.ts` llamaba siempre a `stopBgLocationTracking()`.
+- 0,02 s después de `onHostDestroy`, el log mostró `TaskService: Unregistering task 'tricigo-driver-location-bg'`. Sin la tarea no queda servicio en primer plano.
+- El proceso quedó en caché vacío (procState 19) y a los 2 min Samsung lo congeló (`FreecessController FZ … reason: LEV`).
+- `stopBgLocationTracking()` también borra `tricigo_bg_location_ctx`. Sin ese contexto, `answerKeepaliveNudge` devuelve `no_shift`, así que el aviso silencioso nunca podía contestar.
+- No es cosa de expo-location: `onHostDestroy` de `LocationTaskConsumer` solo marca la app en pausa, y `onTaskRemoved` solo para el servicio con `killServiceOnDestroy`, que la app no usa.
+
+**Arreglo:** al desmontar, la app para el seguimiento solo si el turno terminó: sin conductor, fuera de línea, o con la sesión cerrada. La sesión se lee de `useAuthStore`, porque `SIGNED_OUT` vacía el store antes de que el navegador saque la pantalla, y la pantalla puede desmontarse con las últimas props todavía en línea. Lo cubre `apps/driver/src/hooks/__tests__/locationUnmount.test.ts`, que monta el hook con `react-dom` en jsdom.
+
+Que el servicio sobreviva a la pantalla trajo dos cosas que había que cerrar en el mismo arreglo:
+- **Un viaje que termina con la app cerrada** (lo cancela el pasajero o soporte). El sondeo de 5 s que desata la tarea del viaje vive en la pantalla, así que la tarea sigue subiendo puntos a ese viaje. `tg_ride_location_events_guard` los aceptaba sin mirar el estado, y esos puntos los lee el ex pasajero (`rl_select`) y cualquiera con el enlace de seguimiento durante 48 h (`get_shared_trip_state`). Ya pasaba antes del arreglo: en los 90 días al 2026-11-22, 179 puntos guardados después de completar el viaje (5 viajes, hasta 52 min después) y 15 después de cancelar (8 viajes). **00698** lo cierra en el servidor: la verja descarta todo punto de un viaje completado, cancelado o en disputa que el servidor recibe (`received_at`) después de `COALESCE(completed_at, canceled_at)`. Cubre también las versiones viejas de la app y un viaje liberado por silencio y después cancelado, que la excepción de 00686 aceptaba. Ensayo: `supabase/tests/00698/run.sh` (rojo, verde aplicada dos veces, copia CRLF y pruebas negativas de sus verjas). Lo que hay que saber:
+  - **La línea es la hora del servidor, nunca la del celular.** `recorded_at` la pone el celular, y uno atrasado (una hora es común en Cuba) o uno que miente movería la línea hacia atrás. La primera versión comparaba `LEAST(recorded_at, received_at)` y la revisión cruzada mostró que así un celular atrasado seguía filtrando posiciones. El costo: también se descarta un punto del buffer grabado antes del fin y subido después. Nada de lo que se cobra depende de esos puntos: la distancia y las pruebas del rastro se calculan antes de que el viaje termine.
+  - **Descartar al escribir es definitivo.** Si un admin pasa a mano un viaje de cancelado a completado, no quedan los puntos recibidos después de la cancelación (ninguno de los 3 viajes cancelados en curso en 90 días tenía uno).
+  - **La app no se entera.** Con la app cerrada desde recientes, después del fin el servicio sigue en modo viaje (GPS cada 3 s y la notificación "Compartiendo tu ubicación…") hasta que el conductor la abre, y el servidor descarta cada punto sin error. Es un costo aceptado de batería y datos.
+  - **Orden de despliegue: 00698 en producción antes del OTA del conductor.** Sin la migración, un viaje que el pasajero cancela mientras el conductor tiene la app cerrada le muestra al ex pasajero y al enlace de seguimiento la posición del conductor mientras la app siga cerrada, y eso es peor que master.
+- **Una sesión cerrada con la app cerrada** (cuenta bloqueada, "cerrar sesión en todos lados", refresh token revocado). Ya no queda ningún listener de React, y la pantalla de login no monta el hook. En cada tick del latido (~60 s), la tarea para el servicio y borra el contexto solo si el almacenamiento no tiene sesión. Con el token vencido y sin red, `getSession()` de auth-js 2.99.1 también devuelve `session: null`, pero con `error`. Ese caso, y una lectura fallida (`didAuthStorageReadFail`), siguen como antes: un conductor sin datos no pierde el turno. Un apagado decidido sobre un contexto viejo no termina un turno nuevo: `ctxGeneration` sube antes y después de cada escritura del contexto, y la tarea lo vuelve a mirar justo antes de parar el servicio y antes de borrar el contexto. Además, mientras haya una escritura en curso (`ctxWritesInFlight`), no apaga nada: una escritura que empezó antes de la lectura y sigue pendiente durante el chequeo no cambia la generación (la revisión cruzada lo reprodujo con el servicio parado al final).
+- **Descartado: desatar el viaje al desmontar la pantalla.** El pasajero perdía el rastro en pleno viaje, y `get_driver_position` cae a `driver_profiles.current_location`, que la tarea no actualiza, con la hora del último latido: el pasajero veía un marcador quieto con una hora reciente.
+- **Descartado: que la tarea consulte el viaje y lo desate.** La revisión cruzada encontró dos regresiones y una carrera. Una respuesta tardía borraba el viaje siguiente. Un viaje liberado por silencio quedaba desatado aunque 00686 se lo devolvía al conductor. Y un viaje liberado y después cancelado no se puede detectar desde la app, porque `r_select_driver` esconde un viaje sin conductor. Ese caso solo se cierra en el servidor.
+- **Decisión de producto:** cerrar la app desde recientes ya no termina el turno. Para desconectarse hay que tocar "Desconectar".
+
+Lo cubren `apps/driver/src/hooks/__tests__/locationUnmount.test.ts`, `apps/driver/src/services/__tests__/locationBackgroundTask.test.ts` y `supabase/tests/00698/`.
+
+**Cómo probarlo en el emulador:**
+- `adb shell input swipe` no cierra la tarjeta en la pantalla de recientes del emulador.
+- `adb shell am stack remove <id de la tarea>` llama a la misma función del sistema que el gesto (`removeTask`). El id sale de `topResumedActivity` en `dumpsys activity activities` (`t110`, por ejemplo).
+- Con el arreglo, después de quitar la tarea, el proceso queda en procState 4 (servicio en primer plano) y no aparece `Unregistering task`.
+- "Forzar detención" en Ajustes no es lo mismo que cerrar desde recientes: deja la app con `stopped=true`, y ningún push le llega hasta que se vuelve a abrir.
+- Los avisos de prueba cuentan para el tope de `driver_keepalive_daily_cap` (12 en 24 h). Hay que mirarlo antes de una prueba larga.
 
 ### `pg_cron` + `net.http_post` es CIEGO a los fallos de la Edge Function (verificado 2026-07-19)
 
@@ -3906,7 +3941,7 @@ FROM ride_offers GROUP BY 1;
 
 **Dos trampas específicas de este caso, ambas reutilizables:**
 1. **Un viaje terminado sigue teniendo `id`.** El store CONSERVA el viaje `completed` para la pantalla de ganancias, así que `activeTrip?.id` no cambia al finalizar → el efecto de `[driverId, isOnline, activeRideId]` **no vuelve a correr** y nada reinicia nada. Si derivás una dependencia de un viaje activo, filtrá los estados terminales (`completed`/`canceled`) — ver `index.tsx` `trackedRideId`.
-2. **Desatar ≠ detener.** Para "que no siga subiendo contra este ride_id" alcanza con `demoteBgLocationToOnline(driverId)` (persiste ctx con `rideId: null`; la tarea sale temprano en `if (!ctx.rideId) return;` **después** del latido). `stopBgLocationTracking()` queda solo para online→offline y desmontaje.
+2. **Desatar ≠ detener.** Para "que no siga subiendo contra este ride_id" alcanza con `demoteBgLocationToOnline(driverId)` (persiste ctx con `rideId: null`; la tarea sale temprano en `if (!ctx.rideId) return;` **después** del latido). `stopBgLocationTracking()` queda solo para online→offline y el cierre de sesión. Cerrar la app desde recientes desmonta la pantalla pero no termina el turno: ver § "Cerrar la app del conductor desde recientes no termina el turno".
 
 **Métrica de verificación** (línea base ~2,1/conductor/día): `audit_log` con `table_name='driver_profiles'`, `changed_by IS NULL` = lo hizo el cron ⇒ desconexión forzada; con uuid = el conductor tocó el switch.
 

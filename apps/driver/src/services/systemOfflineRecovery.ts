@@ -28,7 +28,9 @@
  *
  * It only acts while the app is on shift (driver.store keeps the shift through a system drop, see
  * shiftAfterServerRow), so a driver who tapped Desconectar, or killed the app to end the shift and
- * opens it the next day, is NOT put back online.
+ * opens it the next day, is NOT put back online. Swiping the app away from recents no longer ends
+ * the shift (2026-11-22): the background location service keeps running and sending heartbeats, so
+ * there is no drop to recover from.
  */
 
 export interface ServerOnlineState {
