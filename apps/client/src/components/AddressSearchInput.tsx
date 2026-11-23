@@ -1,10 +1,10 @@
 import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react';
-import { View, TextInput, Pressable, ActivityIndicator, ScrollView, Animated, Keyboard } from 'react-native';
+import { View, TextInput, Pressable, ActivityIndicator, ScrollView, Animated, Keyboard, UIManager, findNodeHandle } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { scheduleAutoFocus } from '../lib/autoFocusInput';
+import { requestKeyboardFor, scheduleAutoFocus } from '../lib/autoFocusInput';
 import { Text } from '@tricigo/ui/Text';
 import { searchAddress, searchOriginInCuba, reverseGeocode, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, fuzzyMatch, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, tokenOverlapRatio, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces } from '@tricigo/utils';
 import { SourceAttribution, inferAttributionSource } from '@tricigo/ui';
@@ -132,11 +132,27 @@ function AddressSearchInputInner({
   // focus() after mount, not the TextInput autoFocus prop: when the field
   // mounts in the same frame as the sheet that holds it, Android often skips
   // opening the keyboard for autoFocus (QA R3-03: mInputShown=false). The
-  // add-stop search still lost it on the first try, so it retries while the
-  // field is focused but the keyboard is not up (scheduleAutoFocus).
+  // add-stop search still lost it on the first try, so it asks for the
+  // keyboard again while the field is focused but the keyboard is not up,
+  // never blurring it (scheduleAutoFocus, QA R7-01).
   useEffect(() => {
     if (!autoFocus) return;
-    return scheduleAutoFocus(() => inputRef.current, () => Keyboard.isVisible());
+    return scheduleAutoFocus(
+      () => {
+        const input = inputRef.current;
+        if (!input) return null;
+        return {
+          focus: () => input.focus(),
+          isFocused: () => input.isFocused(),
+          requestKeyboard: () =>
+            requestKeyboardFor(input, {
+              findNodeHandle: (x) => findNodeHandle(x as TextInput),
+              dispatchViewManagerCommand: (tag, command, args) => UIManager.dispatchViewManagerCommand(tag, command, args),
+            }),
+        };
+      },
+      () => Keyboard.isVisible(),
+    );
   }, [autoFocus]);
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
@@ -425,10 +441,13 @@ function AddressSearchInputInner({
         // themselves, server-side, for the app and the web alike.)
         // National search (no origin in Cuba): our best local row keeps a
         // visible slot even when a mis-pinned provider row outranks it (R6-01).
+        // poiResults, not dedupedPois: when a provider row of the same place
+        // absorbed our best row, that provider row is the one to keep visible
+        // (R6-01, round 7).
         const rankedResults: AddressSearchResult[] = capSearchResults(
           ranked,
           searchResultCap(text),
-          dedupedPois,
+          poiResults,
           !searchOriginInCuba(userLocation),
         ).map((r) => normalize(r));
 
