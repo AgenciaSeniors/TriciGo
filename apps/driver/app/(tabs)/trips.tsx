@@ -40,6 +40,7 @@ import {
 } from '@tricigo/utils';
 import { walletService } from '@tricigo/api';
 import { tripNetEarnings } from '@/utils/tripNetEarnings';
+import { tripHistoryStatus, isPaidTrip, tripHistoryQueryStatuses, type TripHistoryStatus } from '@/utils/tripHistoryStatus';
 import type { Ride } from '@tricigo/types';
 import { cubanLight, cubanDark, colors } from '@tricigo/theme';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
@@ -57,6 +58,14 @@ const PAGE_SIZE = 20;
 
 // Tabular-nums style for number alignment
 const TABULAR: { fontVariant: ('tabular-nums')[] } = { fontVariant: ['tabular-nums'] };
+
+// The status pill of a trip card. Completed and canceled keep the colors they
+// had; a disputed trip (completed, under review) gets amber.
+const TRIP_STATUS_COLORS: Record<TripHistoryStatus, { tint: string; text: string; textDark: string }> = {
+  completed: { tint: '#22C55E', text: '#16A34A', textDark: '#16A34A' },
+  canceled: { tint: '#EF4444', text: '#DC2626', textDark: '#DC2626' },
+  disputed: { tint: '#F59E0B', text: '#B45309', textDark: '#FBBF24' },
+};
 
 function NativeTripsScreen() {
   const { t } = useTranslation('driver');
@@ -110,6 +119,14 @@ function NativeTripsScreen() {
     { value: 'mixed', label: t('rider:payment.mixed', { defaultValue: 'Mixto' }) },
   ];
 
+  const tripStatusLabel = useCallback((status: TripHistoryStatus) => (
+    status === 'completed'
+      ? t('trips_history.completed', { defaultValue: 'Completado' })
+      : status === 'disputed'
+        ? t('trips_history.disputed', { defaultValue: 'En disputa' })
+        : t('trips_history.canceled', { defaultValue: 'Cancelado' })
+  ), [t]);
+
   const filterLabels = useMemo(() => ({
     filters: t('trips_history.filters', { defaultValue: 'Filtros' }),
     all: t('trips_history.all_statuses', { defaultValue: 'Todos' }),
@@ -131,7 +148,7 @@ function NativeTripsScreen() {
           driverId: driverProfileId!,
           page,
           pageSize: PAGE_SIZE,
-          status: filters.status,
+          status: tripHistoryQueryStatuses(filters.status),
           serviceType: filters.serviceType as any,
           paymentMethod: filters.paymentMethod as any,
           dateFrom: filters.dateFrom,
@@ -170,7 +187,7 @@ function NativeTripsScreen() {
       driverId: driverProfileId,
       page: 0,
       pageSize: PAGE_SIZE,
-      status: filters.status,
+      status: tripHistoryQueryStatuses(filters.status),
       serviceType: filters.serviceType as any,
       paymentMethod: filters.paymentMethod as any,
       dateFrom: filters.dateFrom,
@@ -219,7 +236,7 @@ function NativeTripsScreen() {
         driverId: driverProfileId,
         page: 0,
         pageSize: PAGE_SIZE,
-        status: filters.status,
+        status: tripHistoryQueryStatuses(filters.status),
         serviceType: filters.serviceType as any,
         paymentMethod: filters.paymentMethod as any,
         dateFrom: filters.dateFrom,
@@ -237,24 +254,24 @@ function NativeTripsScreen() {
 
   // ── Trip card render (Cuban Modern) ────────────────────────────────
   const renderItem = useCallback(({ item }: { item: Ride & { commission_amount?: number | null } }) => {
-    const isCompleted = item.status === 'completed';
+    // A disputed trip was paid when it completed: it shows its earnings like a
+    // completed one, with its own pill.
+    const isCompleted = isPaidTrip(item.status);
+    const rowStatus = tripHistoryStatus(item.status);
     const netEarningsCup = isCompleted ? tripNetEarnings(item, commissionRate) : 0;
     const chargedCup = isCompleted ? riderChargedTotal(item) : (item.estimated_fare_cup ?? 0);
     const rate = item.exchange_rate_usd_cup ?? DEFAULT_EXCHANGE_RATE;
     const primaryUsd = ((isCompleted ? netEarningsCup : chargedCup)) / rate;
     const deduction = item.quota_deduction_amount ?? 0;
-    const statusColor = isCompleted ? '#22C55E' : '#EF4444';
-    const statusDarker = isCompleted ? '#16A34A' : '#DC2626';
+    const statusColor = TRIP_STATUS_COLORS[rowStatus].tint;
+    const statusDarker = TRIP_STATUS_COLORS[rowStatus][isDark ? 'textDark' : 'text'];
+    const statusLabel = tripStatusLabel(rowStatus);
 
     return (
       <Pressable
         onPress={() => router.push(`/trip/${item.id}`)}
         accessibilityRole="button"
-        accessibilityLabel={`${
-          isCompleted
-            ? t('trips_history.completed', { defaultValue: 'Completado' })
-            : t('trips_history.canceled', { defaultValue: 'Cancelado' })
-        }, ${item.pickup_address} → ${item.dropoff_address}, ${
+        accessibilityLabel={`${statusLabel}, ${item.pickup_address} → ${item.dropoff_address}, ${
           isCompleted
             ? t('trips_history.you_earned', { defaultValue: 'Ganaste' }) + ' ' + formatCUP(netEarningsCup)
             : formatCUP(chargedCup)
@@ -300,9 +317,7 @@ function NativeTripsScreen() {
                 letterSpacing: 0.6,
               }}
             >
-              {isCompleted
-                ? t('trips_history.completed', { defaultValue: 'Completado' })
-                : t('trips_history.canceled', { defaultValue: 'Cancelado' })}
+              {statusLabel}
             </Text>
           </View>
         </View>
@@ -432,7 +447,7 @@ function NativeTripsScreen() {
         </View>
       </Pressable>
     );
-  }, [t, commissionRate, palette, CARD_SHADOW]);
+  }, [t, commissionRate, palette, CARD_SHADOW, isDark, tripStatusLabel]);
 
   // ── Stagger entrance — header (0) + filters (1) + list area (2) ────
   const fadeAnim = useRef([

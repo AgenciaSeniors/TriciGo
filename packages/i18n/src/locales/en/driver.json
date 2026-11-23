@@ -615,6 +615,7 @@
     "no_trips": "No trips yet",
     "completed": "Completed",
     "canceled": "Canceled",
+    "disputed": "Disputed",
     "load_more": "Load more",
     "fare": "Earning",
     "date": "Date",

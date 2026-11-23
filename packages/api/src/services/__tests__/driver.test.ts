@@ -1060,7 +1060,9 @@ describe('driverService', () => {
       expect(mockFrom).toHaveBeenCalledWith('rides');
       expect(chain.select).toHaveBeenCalledWith('*');
       expect(chain.eq).toHaveBeenCalledWith('driver_id', 'd-1');
-      expect(chain.in).toHaveBeenCalledWith('status', ['completed', 'canceled']);
+      // A disputed trip was completed and paid, and stays in the history
+      // while the dispute is open (createDispute moves it to 'disputed').
+      expect(chain.in).toHaveBeenCalledWith('status', ['completed', 'canceled', 'disputed']);
       expect(chain.order).toHaveBeenCalledWith('created_at', { ascending: false });
       expect(chain.range).toHaveBeenCalledWith(20, 29);
       expect(result).toBeDefined();
@@ -1072,6 +1074,65 @@ describe('driverService', () => {
       mockFrom.mockReturnValueOnce(chain);
 
       await expect(driverService.getTripHistory('d-1')).rejects.toEqual(err);
+    });
+  });
+
+  // ==================== getTripHistoryFiltered ====================
+  describe('getTripHistoryFiltered', () => {
+    it('keeps a disputed trip in the default history', async () => {
+      const chain = createMockQueryChain({ data: [{ id: 'r-1', status: 'disputed' }], error: null });
+      mockFrom.mockReturnValueOnce(chain);
+
+      const result = await driverService.getTripHistoryFiltered({ driverId: 'd-1' });
+
+      expect(chain.eq).toHaveBeenCalledWith('driver_id', 'd-1');
+      expect(chain.in).toHaveBeenCalledWith('status', ['completed', 'canceled', 'disputed']);
+      expect(result.map((r) => r.id)).toEqual(['r-1']);
+    });
+
+    it('uses the statuses the caller asks for', async () => {
+      const chain = createMockQueryChain({ data: [], error: null });
+      mockFrom.mockReturnValueOnce(chain);
+
+      await driverService.getTripHistoryFiltered({ driverId: 'd-1', status: ['completed', 'disputed'] });
+
+      expect(chain.in).toHaveBeenCalledWith('status', ['completed', 'disputed']);
+    });
+  });
+
+  // ==================== getTripHistoryByDateRange ====================
+  describe('getTripHistoryByDateRange', () => {
+    it('counts a disputed trip as paid, with its final commission', async () => {
+      const chain = createMockQueryChain({
+        data: [
+          {
+            id: 'r-1',
+            status: 'disputed',
+            final_fare_cup: 2000,
+            ride_pricing_snapshots: [
+              { snapshot_type: 'estimate', commission_amount: 290 },
+              { snapshot_type: 'final', commission_amount: 300 },
+            ],
+          },
+        ],
+        error: null,
+      });
+      mockFrom.mockReturnValueOnce(chain);
+
+      const result = await driverService.getTripHistoryByDateRange(
+        'd-1',
+        '2026-11-01T00:00:00.000Z',
+        '2026-11-30T23:59:59.999Z',
+      );
+
+      // The earnings screen sums these rows: a disputed trip was paid when it
+      // completed and a dispute refund comes out of platform_revenue, never
+      // out of the driver's wallet, so it stays in the sum.
+      expect(chain.in).toHaveBeenCalledWith('status', ['completed', 'disputed']);
+      expect(chain.eq).not.toHaveBeenCalledWith('status', expect.anything());
+      expect(chain.gte).toHaveBeenCalledWith('completed_at', '2026-11-01T00:00:00.000Z');
+      expect(result).toHaveLength(1);
+      expect((result[0] as unknown as { commission_amount: number }).commission_amount).toBe(300);
     });
   });
 

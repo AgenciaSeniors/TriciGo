@@ -902,7 +902,9 @@ export const driverService = {
       .from('rides')
       .select('*')
       .eq('driver_id', driverId)
-      .in('status', ['completed', 'canceled'])
+      // Disputed: a completed trip under review (createDispute sets it,
+      // resolving the dispute sets it back to completed).
+      .in('status', ['completed', 'canceled', 'disputed'])
       .order('created_at', { ascending: false })
       .range(from, to);
     if (error) throw error;
@@ -929,7 +931,11 @@ export const driverService = {
       .from('rides')
       .select('id, status, created_at, completed_at, final_fare_cup, estimated_fare_cup, final_fare_trc, actual_distance_m, actual_duration_s, service_type, payment_method, pickup_address, dropoff_address, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, ride_pricing_snapshots(snapshot_type, commission_amount)')
       .eq('driver_id', driverId)
-      .eq('status', 'completed')
+      // A disputed trip was paid when it completed, and a dispute refund comes
+      // out of platform_revenue (process_dispute_refund), never out of the
+      // driver's wallet: its earnings stay in the period while the dispute is
+      // open. completed_at and the final snapshot do not change.
+      .in('status', ['completed', 'disputed'])
       .gte('completed_at', startDate)
       .lte('completed_at', endDate)
       .order('completed_at', { ascending: false })
@@ -960,7 +966,7 @@ export const driverService = {
     driverId: string;
     page?: number;
     pageSize?: number;
-    status?: ('completed' | 'canceled')[];
+    status?: ('completed' | 'canceled' | 'disputed')[];
     serviceType?: ServiceTypeSlug;
     paymentMethod?: PaymentMethod;
     dateFrom?: string;
@@ -983,8 +989,9 @@ export const driverService = {
       .select('*, ride_pricing_snapshots(snapshot_type, commission_amount)')
       .eq('driver_id', params.driverId);
 
-    // Status filter
-    const statuses = params.status ?? ['completed', 'canceled'];
+    // Status filter. A disputed trip is a completed one under review: without
+    // it a trip left the driver's history as soon as the rider opened a dispute.
+    const statuses = params.status ?? ['completed', 'canceled', 'disputed'];
     query = query.in('status', statuses);
 
     // Service type filter

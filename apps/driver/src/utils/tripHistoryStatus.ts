@@ -1,0 +1,34 @@
+/**
+ * How a past trip shows up for the driver. A disputed trip was completed and
+ * paid, and is under review: opening a dispute moves it from 'completed' to
+ * 'disputed', and resolving the dispute moves it back. A refund comes out of
+ * platform_revenue (process_dispute_refund), never out of the driver's wallet,
+ * so the trip keeps its place in "Viajes" and its earnings while the dispute
+ * is open. Same mapping as the rider's history.
+ */
+export type TripHistoryStatus = 'completed' | 'canceled' | 'disputed';
+
+/** The statuses of a trip the driver was paid for. */
+export const PAID_TRIP_STATUSES = ['completed', 'disputed'] as const;
+
+export function tripHistoryStatus(status: string | null | undefined): TripHistoryStatus {
+  if (status === 'completed' || status === 'disputed') return status;
+  return 'canceled';
+}
+
+export function isPaidTrip(status: string | null | undefined): boolean {
+  return status === 'completed' || status === 'disputed';
+}
+
+/**
+ * The statuses the "Viajes" list asks the server for. The filter chips only
+ * know completed and canceled, and "Completado" is the default: a disputed trip
+ * goes with the completed ones, as in the trip counter of the profile. Without
+ * a status ("Todos"), the service default already includes disputed trips.
+ */
+export function tripHistoryQueryStatuses(
+  status: readonly ('completed' | 'canceled')[] | undefined,
+): TripHistoryStatus[] | undefined {
+  if (!status) return undefined;
+  return status.flatMap((s): TripHistoryStatus[] => (s === 'completed' ? ['completed', 'disputed'] : [s]));
+}

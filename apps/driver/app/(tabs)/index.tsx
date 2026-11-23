@@ -31,6 +31,7 @@ import {
 } from '@tricigo/utils';
 import { systemDropNotice } from '@/lib/systemDropNotice';
 import { openNavigation } from '@/utils/navigation';
+import { PAID_TRIP_STATUSES } from '@/utils/tripHistoryStatus';
 import { useLocationStore } from '@/stores/location.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useAuthStore } from '@/stores/auth.store';
@@ -427,7 +428,9 @@ function NativeDriverHomeScreen() {
           .from('rides')
           .select('final_fare_cup, completed_at')
           .eq('driver_id', profile.id)
-          .eq('status', 'completed')
+          // A disputed trip was paid when it completed (the refund, if any,
+          // comes out of platform_revenue): it stays in today's earnings.
+          .in('status', [...PAID_TRIP_STATUSES])
           .gte('completed_at', sinceUtc.toISOString());
         if (error) {
           console.warn('[home/earnings] query error', error.message);
@@ -501,7 +504,7 @@ function NativeDriverHomeScreen() {
           .from('rides')
           .select('final_fare_cup, completed_at')
           .eq('driver_id', profile.id)
-          .eq('status', 'completed')
+          .in('status', [...PAID_TRIP_STATUSES])
           .gte('completed_at', yesterdayStartUtc.toISOString())
           .lt('completed_at', todayStartUtc.toISOString());
         if (error) {

@@ -15,6 +15,7 @@ import { formatCUP, getErrorMessage, cubaTimeZone } from '@tricigo/utils';
 import type { RideWithDriver, RidePricingSnapshot, RideLocationEvent, RideDispute, LostItem } from '@tricigo/types';
 import { RideMapView } from '@/components/RideMapView';
 import { TintedCard } from '@tricigo/ui/TintedCard';
+import { tripHistoryStatus, isPaidTrip } from '@/utils/tripHistoryStatus';
 
 export default function TripDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -49,16 +50,16 @@ export default function TripDetailScreen() {
             } catch { /* no dispute */ }
           }
 
-          // Fetch lost item if ride completed
-          if (rideData && rideData.status === 'completed') {
+          // Fetch lost item if the ride completed (a disputed ride did too)
+          if (rideData && isPaidTrip(rideData.status)) {
             try {
               const li = await lostItemService.getLostItemByRide(id);
               if (!cancelled) setLostItem(li);
             } catch { /* no lost item */ }
           }
 
-          // Fetch route location events for completed/canceled rides
-          if (rideData && (rideData.status === 'completed' || rideData.status === 'canceled')) {
+          // Fetch route location events for completed, disputed and canceled rides
+          if (rideData && (isPaidTrip(rideData.status) || rideData.status === 'canceled')) {
             try {
               const events = await locationService.getRideLocationEvents(id);
               if (!cancelled && events.length > 0) {
@@ -109,7 +110,14 @@ export default function TripDetailScreen() {
   }
 
   const fare = ride.final_fare_cup ?? ride.estimated_fare_cup;
-  const isCompleted = ride.status === 'completed';
+  // A disputed ride was completed and paid, and is under review: its own pill,
+  // not the red "Cancelado" one.
+  const rowStatus = tripHistoryStatus(ride.status);
+  const statusPill = {
+    completed: { bg: 'bg-green-100', text: 'text-green-700', label: t('trips_history.completed') },
+    disputed: { bg: 'bg-amber-100', text: 'text-amber-800', label: t('trips_history.disputed', { defaultValue: 'En disputa' }) },
+    canceled: { bg: 'bg-red-100', text: 'text-red-700', label: t('trips_history.canceled') },
+  }[rowStatus];
   // BUG-fare-display-parity: prefer snapshot `commission_amount` directo,
   // fallback a recalc con rate snapshoteada o live. Antes recalculaba
   // siempre `fare * rate`, causando drift de centavos cuando el snapshot
@@ -132,9 +140,9 @@ export default function TripDetailScreen() {
 
         <View className="flex-row items-center justify-between mb-4">
           <Text variant="h3" color="primary">{t('trip.trip_detail', { defaultValue: 'Detalle del viaje' })}</Text>
-          <View className={`px-3 py-1 rounded-full ${isCompleted ? 'bg-green-100' : 'bg-red-100'}`}>
-            <Text variant="caption" className={isCompleted ? 'text-green-700' : 'text-red-700'}>
-              {isCompleted ? t('trips_history.completed') : t('trips_history.canceled')}
+          <View className={`px-3 py-1 rounded-full ${statusPill.bg}`}>
+            <Text variant="caption" className={statusPill.text}>
+              {statusPill.label}
             </Text>
           </View>
         </View>
