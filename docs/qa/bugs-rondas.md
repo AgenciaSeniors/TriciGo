@@ -80,7 +80,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 | R8-07 | Pasajero | Inicio y Billetera | La tarjeta del saldo tiene un rectángulo de color con bordes duros donde debería haber un brillo suave | en arreglo (`fix/qa-round8`) |
 | R8-08 | Pasajero | Chat del viaje | Con el viaje en curso, las respuestas rápidas siguen siendo "5 minutos más", "Ya salgo" y "Espera un momento" | en arreglo (`fix/qa-round8`) |
 | R8-09 | Pasajero | Agregar parada | La confirmación dice "+403 CUP" en un viaje en TRC y "El total final se calcula según la ruta real", pero se cobra el estimado más la parada | en arreglo (`fix/qa-round8`) |
-| R8-10 | Pasajero | Notificaciones | "Viaje completado · Pago: $2.974 CUP": signo de dólar, punto de miles y "CUP" también en un viaje pagado con TriciCoin | abierto |
+| R8-10 | Pasajero | Notificaciones | "Viaje completado · Pago: $2.974 CUP": signo de dólar, punto de miles y "CUP" también en un viaje pagado con TriciCoin | en arreglo (`fix/ride-completed-push-text`) |
 
 ## Fichas
 
@@ -782,7 +782,8 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Qué pasa:** el push dice "Pago: $2.974 CUP. ¡Gracias por viajar con TriciGo!". Lleva un signo de dólar delante de un monto en CUP, usa punto de miles (la app usa coma: "2,974 TRC") y dice CUP aunque se pagó con TriciCoin. Sale igual en los últimos 6 viajes completados de María (`notifications`), en efectivo y con TriciCoin. Con la app en inglés o portugués llega en español.
 - **Causa:** `notify_ride_status_change` arma el texto fijo: `'Pago: $' || replace(to_char(NEW.final_fare_cup, 'FM999,999,999'), ',', '.') || ' CUP. …'`.
 - **Esperado:** el mismo formato que la pantalla "Viaje completado" ("2,974 TRC", o "CUP" si fue en efectivo), sin el "$".
-- **Volver a probar:** terminar un viaje y leer la notificación con `adb shell dumpsys notification --noredact`, o la fila en `notifications`.
+- **Arreglo (`fix/ride-completed-push-text`, migración 00699):** el push dice "Pago: 2,974 TRC. ¡Gracias por viajar con TriciGo!" en un viaje pagado con TriciCoin y "CUP" en cualquier otro. Sale al confirmar la transacción, desde el trigger diferido `trg_push_ride_completed`, así un viaje que `complete_ride_and_pay` pasa a `mixed` por falta de saldo también dice CUP. El texto sigue en español, como todos los pushes de esa función. Sin aplicar en prod.
+- **Volver a probar:** terminar un viaje y leer la notificación con `adb shell dumpsys notification --noredact`, o la fila en `notifications`. Probar también un viaje TriciCoin sin saldo: tiene que decir CUP.
 
 ## Notas de la ronda 3 (2026-11-20)
 
