@@ -25,10 +25,12 @@ fresh() {
 # Apply a migration file as postgres, the scaffold's owner, which is not a superuser (as in production).
 apply() { db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1"; }
 # The failures recorded by tests.sql, without carriage returns. No pipe: a failed read must stop the
-# script, never look like "no failures".
+# script, never look like "no failures". This runs inside $( ), where exit only leaves the subshell,
+# so every caller adds `|| exit 2`, and the message goes to stderr: on stdout it would be captured
+# and printed as a FAIL line, which CI would take as the expected RED.
 read_fails() {
   local out
-  out=$(db -c "SELECT name || coalesce(': ' || detail, '') FROM rehearsal._t_fail ORDER BY 1") || { echo "could not read rehearsal._t_fail"; exit 2; }
+  out=$(db -c "SELECT name || coalesce(': ' || detail, '') FROM rehearsal._t_fail ORDER BY 1") || { echo "could not read rehearsal._t_fail" >&2; exit 2; }
   printf '%s' "${out//$'\r'/}"
 }
 
@@ -40,7 +42,7 @@ if [ "$MIG" != none ]; then
   done
 fi
 db -f "$DIR/tests.sql" >/dev/null || { echo "FAIL tests.sql raised an error"; exit 1; }
-fails=$(read_fails)
+fails=$(read_fails) || exit 2
 
 if [ "$MIG" != none ]; then
   want_md5=$(sed -nE "s/.*c_new_md5 +constant text := '([0-9a-f]{32})'.*/\1/p" "$MIG")
@@ -51,9 +53,10 @@ if [ "$MIG" != none ]; then
   sed 's/$/\r/' "$MIG" > "$tmp"
   if apply "$tmp" >/dev/null 2>&1; then
     db -f "$DIR/tests.sql" >/dev/null || fails+=$'\n'"N1 tests.sql raised an error after a CRLF copy"
-    crlf_fails=$(read_fails)
+    crlf_fails=$(read_fails) || exit 2
     [ -n "$crlf_fails" ] && fails+=$'\n'"N1 a CRLF copy passes the tests: ${crlf_fails//$'\n'/; }"
-    got=$(db -c "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.notify_ride_status_change()'::regprocedure")
+    got=$(db -c "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.notify_ride_status_change()'::regprocedure") \
+      || { echo "could not read the body of notify_ride_status_change" >&2; exit 2; }
     [ "${got//$'\r'/}" = "$want_md5" ] || fails+=$'\n'"N1 a CRLF copy leaves the body md5 $want_md5: ${got//$'\r'/}"
   else
     fails+=$'\n'"N1 a CRLF copy applies"
