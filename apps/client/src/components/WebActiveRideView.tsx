@@ -2,6 +2,7 @@ import React, { useState, useCallback } from 'react';
 import { View, Platform } from 'react-native';
 import { useTranslation } from '@tricigo/i18n';
 import { useRideStore } from '@/stores/ride.store';
+import { rememberRideShareToken } from '@/lib/rideShareToken';
 import { useDriverPositionWithCache } from '@/hooks/useDriverPosition';
 import { useRoutePolyline } from '@/hooks/useRoutePolyline';
 import { useDriverToPickupRoute } from '@/hooks/useDriverToPickupRoute';
@@ -101,7 +102,7 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
       let token = activeRide.share_token;
       if (!token) {
         token = await rideService.generateShareToken(activeRide.id);
-        useRideStore.getState().setActiveRide({ ...activeRide, share_token: token });
+        rememberRideShareToken(activeRide.id, token);
       }
       const url = buildShareUrl(token);
       if (typeof navigator !== 'undefined' && navigator.share) {
