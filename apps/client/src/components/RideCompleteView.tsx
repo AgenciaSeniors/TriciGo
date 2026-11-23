@@ -9,7 +9,7 @@ import Toast from 'react-native-toast-message';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
-import { formatTRC, formatCUP, generateReceiptHTML, triggerSelection, triggerHaptic, trackEvent, getErrorMessage, logger, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, TIP_PERCENT_OPTIONS, tipAmountForPercent } from '@tricigo/utils';
+import { formatTRC, formatCUP, generateReceiptHTML, triggerSelection, triggerHaptic, trackEvent, getErrorMessage, logger, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, riderExpectedFareCup, riderExpectedFareTrc, completedSplitBreakdown, TIP_PERCENT_OPTIONS, tipAmountForPercent } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useTranslation } from '@tricigo/i18n';
 import { reviewService } from '@tricigo/api/services/review';
@@ -233,6 +233,20 @@ export function RideCompleteView() {
   const fareCup = riderChargedTotal(activeRide);
   const showTrc = activeRide.payment_method === 'tricicoin';
   const fareDisplay = showTrc && fareTrc != null ? formatTRC(fareTrc) : formatCUP(fareCup);
+  // Split card (QA R9-02): the rows as complete_ride_and_pay charged them. An
+  // invitee whose wallet fell short is charged what it held, the rest goes to
+  // cash and the split is still marked paid (00637), so "Tú" cannot be the fare
+  // minus amount_trc, nor "✓ Pagado" read off payment_status. The server splits
+  // final_fare_trc, without the tip; the tip is the requester's alone.
+  const splitBreakdown = activeRide.is_split && splits.length > 0
+    ? completedSplitBreakdown(
+        riderExpectedFareTrc(activeRide) ?? riderExpectedFareCup(activeRide),
+        activeRide.tip_amount ?? 0,
+        splits,
+      )
+    : null;
+  const splitsById = new Map(splits.map((s) => [s.id, s] as const));
+  const showSplitCard = !!splitBreakdown && splitBreakdown.participants.length > 0;
   const hasDriver = !!activeRide.driver_id && !!rideWithDriver?.driver_user_id;
 
   // Tip block: percentage chips are computed off the clean fare (no tip
@@ -492,10 +506,10 @@ export function RideCompleteView() {
           {t('ride.discount_applied', { defaultValue: 'Descuento aplicado' })}: -{formatCUP(activeRide.discount_amount_cup)}
         </Text>
       )}
-      {activeRide.discount_amount_cup === 0 && !activeRide.is_split && <View className="mb-4" />}
+      {activeRide.discount_amount_cup === 0 && !showSplitCard && <View className="mb-4" />}
 
       {/* Split breakdown */}
-      {activeRide.is_split && splits.length > 0 && (
+      {showSplitCard && splitBreakdown && (
         <Card variant="filled" padding="md" className="w-full mb-4">
           <View className="flex-row items-center mb-2">
             <Ionicons name="people" size={18} color={isDark ? darkColors.text.secondary : '#888888'} />
@@ -510,38 +524,49 @@ export function RideCompleteView() {
               {t('ride.split_you', { defaultValue: 'Tú' })}
             </Text>
             <Text variant="bodySmall" className="font-bold">
-              {formatTRC(
-                fareTrc != null
-                  ? Math.round(fareTrc - splits.reduce((sum, s) => sum + (s.amount_trc ?? Math.round(fareTrc * s.share_pct / 100)), 0))
-                  : 0
-              )}
+              {formatTRC(splitBreakdown.requesterTrc)}
             </Text>
           </View>
 
-          {/* Each participant */}
-          {splits.map((split) => (
-            <View key={split.id} className="flex-row justify-between items-center py-1 border-b border-neutral-100 dark:border-neutral-800">
-              <View className="flex-row items-center gap-1">
-                <Text variant="bodySmall">
-                  {split.user_name || split.user_phone || '...'}
-                </Text>
-                <Text variant="caption" color={split.payment_status === 'paid' ? 'accent' : 'secondary'}>
-                  {split.payment_status === 'paid'
-                    ? `✓ ${t('ride.split_paid', { defaultValue: 'Pagado' })}`
-                    : split.accepted_at
-                      ? t('ride.split_accepted', { defaultValue: 'Aceptado' })
-                      : t('ride.split_pending', { defaultValue: 'Pendiente' })}
-                </Text>
+          {/* Each participant: what the wallet paid and what was left to cash */}
+          {splitBreakdown.participants.map((part) => {
+            const split = splitsById.get(part.id);
+            return (
+              <View key={part.id} className="flex-row justify-between items-center py-1 border-b border-neutral-100 dark:border-neutral-800">
+                <View className="flex-row items-center gap-1 flex-1 mr-2">
+                  <Text variant="bodySmall" numberOfLines={1}>
+                    {split?.user_name || split?.user_phone || '...'}
+                  </Text>
+                  <Text variant="caption" color={part.status === 'paid' ? 'accent' : 'secondary'}>
+                    {part.status === 'paid'
+                      ? `✓ ${t('ride.split_paid', { defaultValue: 'Pagado' })}`
+                      : part.status === 'cash'
+                        ? t('ride.split_paid_cash', { defaultValue: 'En efectivo' })
+                        : part.status === 'partly_cash'
+                          ? t('ride.split_partly_cash', { defaultValue: 'Parte en efectivo' })
+                          : t('ride.split_accepted', { defaultValue: 'Aceptado' })}
+                  </Text>
+                </View>
+                <View className="items-end">
+                  <Text variant="bodySmall" className="font-bold">
+                    {part.status === 'paid' || part.status === 'partly_cash'
+                      ? formatTRC(part.walletTrc)
+                      : part.status === 'cash'
+                        ? formatCUP(part.cashTrc)
+                        : `~${formatTRC(part.expectedTrc)}`}
+                  </Text>
+                  {part.status === 'partly_cash' && (
+                    <Text variant="caption" color="secondary">
+                      {t('ride.split_cash_extra', {
+                        amount: formatCUP(part.cashTrc),
+                        defaultValue: '+ {{amount}} en efectivo',
+                      })}
+                    </Text>
+                  )}
+                </View>
               </View>
-              <Text variant="bodySmall" className="font-bold">
-                {split.amount_trc != null
-                  ? formatTRC(split.amount_trc)
-                  : fareTrc != null
-                    ? `~${formatTRC(Math.round(fareTrc * split.share_pct / 100))}`
-                    : `${split.share_pct}%`}
-              </Text>
-            </View>
-          ))}
+            );
+          })}
         </Card>
       )}
 
