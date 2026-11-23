@@ -45,7 +45,7 @@ import { Platform, useColorScheme, Linking, AppState } from 'react-native';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useNetopiaCheckout, PaymentLoadingOverlay } from '@/components/NetopiaCheckout';
 import { savePendingRecharge, loadPendingRecharge, clearPendingRecharge } from '@/lib/pendingRecharge';
-import { defaultRechargeAmountUsd } from '@/lib/rechargeAmount';
+import { defaultRechargeAmountUsd, rechargeAmountIssue } from '@/lib/rechargeAmount';
 import { getTransactionLabel, transactionTitle } from '@/lib/transactionTitle';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -1650,7 +1650,7 @@ function NativeWalletScreen() {
             const fee = computeRechargeFeeUsd(usdNum);
             const charge = computeRechargeChargeUsd(usdNum);
             const cupCredited = Math.round(usdNum * exchangeRate);
-            const belowMin = usdNum < MIN_RECHARGE_USD;
+            const issue = rechargeAmountIssue(usdNum, MIN_RECHARGE_USD, MAX_RECHARGE_USD);
             return (
               <View className="bg-neutral-50 dark:bg-neutral-800 rounded-lg p-3 mb-3">
                 <Text variant="bodySmall" className="font-semibold" style={{ color: colors.brand.orange }}>
@@ -1667,12 +1667,17 @@ function NativeWalletScreen() {
                     rate: Math.round(exchangeRate).toLocaleString(),
                   })}
                 </Text>
-                {belowMin && (
+                {issue && (
                   <Text variant="caption" style={{ marginTop: 6, color: isDark ? '#fbbf24' : '#b45309', fontWeight: '600' }}>
-                    {t('wallet.recharge_min_warning', {
-                      defaultValue: 'Mínimo ${{min}} USD por recarga.',
-                      min: MIN_RECHARGE_USD,
-                    })}
+                    {issue === 'below_min'
+                      ? t('wallet.recharge_min_warning', {
+                          defaultValue: 'Mínimo ${{min}} USD por recarga.',
+                          min: MIN_RECHARGE_USD,
+                        })
+                      : t('wallet.recharge_max_warning', {
+                          defaultValue: 'Máximo ${{max}} USD por recarga.',
+                          max: MAX_RECHARGE_USD,
+                        })}
                   </Text>
                 )}
               </View>
@@ -1704,7 +1709,11 @@ function NativeWalletScreen() {
             fullWidth
             onPress={debouncedSubmitRecharge}
             loading={rechargeSubmitting}
-            disabled={isProcessing || !rechargeAmount || parseFloat(rechargeAmount) < MIN_RECHARGE_USD}
+            disabled={
+              isProcessing ||
+              !(parseFloat(rechargeAmount) > 0) ||
+              rechargeAmountIssue(parseFloat(rechargeAmount), MIN_RECHARGE_USD, MAX_RECHARGE_USD) !== null
+            }
           />
         </View>
       </BottomSheet>
