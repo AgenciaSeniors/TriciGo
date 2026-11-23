@@ -14,6 +14,7 @@ import { triggerHaptic, trackEvent, playSound } from '@tricigo/utils';
 import { invalidatePredictionCache } from '@/services/predictionCache';
 import { scheduleLocalNotification } from '@/services/push.service';
 import { useRideStore } from '@/stores/ride.store';
+import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
 import type { Ride } from '@tricigo/types';
 
 
@@ -54,6 +55,9 @@ export function isRiderCancelInFlight(now: number = Date.now()): boolean {
  */
 export function fireRideStatusEffects(prevStatus: string | null | undefined, ride: Ride): void {
   const status = ride.status;
+  // QA R9-05: a delivery's sender is usually not in the car, so the trip copy is wrong for them.
+  const isDelivery = isDeliveryRide(ride);
+  const copy = (key: string) => i18next.t(rideCopyKey(key, isDelivery), { ns: 'rider' });
 
   if (status === 'accepted') {
     triggerHaptic('success');
@@ -88,8 +92,8 @@ export function fireRideStatusEffects(prevStatus: string | null | undefined, rid
     triggerHaptic('medium');
     playSound('ride_accepted');
     scheduleLocalNotification(
-      i18next.t('ride.trip_started_notif', { ns: 'rider' }),
-      i18next.t('ride.trip_started_body', { ns: 'rider' }),
+      copy('ride.trip_started_notif'),
+      copy('ride.trip_started_body'),
     );
   }
 
@@ -97,8 +101,8 @@ export function fireRideStatusEffects(prevStatus: string | null | undefined, rid
     triggerHaptic('success');
     playSound('destination_arrived');
     scheduleLocalNotification(
-      i18next.t('ride.arrived_at_destination_title', { ns: 'rider' }),
-      i18next.t('ride.arrived_at_destination_body', { ns: 'rider' }),
+      copy('ride.arrived_at_destination_title'),
+      copy('ride.arrived_at_destination_body'),
     );
   }
 
@@ -106,7 +110,7 @@ export function fireRideStatusEffects(prevStatus: string | null | undefined, rid
     triggerHaptic('success');
     playSound('trip_completed');
     trackEvent('ride_completed', { ride_id: ride.id, service_type: ride.service_type });
-    scheduleLocalNotification(i18next.t('ride.trip_completed_notif', { ns: 'rider' }), '');
+    scheduleLocalNotification(copy('ride.trip_completed_notif'), '');
     invalidatePredictionCache().catch(() => {});
 
     const fare = ride.final_fare_cup ?? ride.final_fare_trc;
@@ -127,8 +131,8 @@ export function fireRideStatusEffects(prevStatus: string | null | undefined, rid
     // Rating reminder 5 min out. resetAll() cancels it if the rider rates first.
     Notifications.scheduleNotificationAsync({
       content: {
-        title: i18next.t('ride.rate_reminder_title', { ns: 'rider' }),
-        body: i18next.t('ride.rate_reminder_body', { ns: 'rider' }),
+        title: copy('ride.rate_reminder_title'),
+        body: copy('ride.rate_reminder_body'),
         data: { type: 'ride', ride_id: ride.id, action: 'rate' },
       },
       trigger: { seconds: 300, type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL },

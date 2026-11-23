@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest';
+import {
+  DELIVERY_COPY_VARIANTS,
+  DELIVERY_PROOF_KEYS,
+  isDeliveryRide,
+  rideCopyKey,
+} from '../deliveryCopy';
+import es from '../../../../../packages/i18n/src/locales/es/rider.json';
+import en from '../../../../../packages/i18n/src/locales/en/rider.json';
+import pt from '../../../../../packages/i18n/src/locales/pt/rider.json';
+
+// QA R9-05: on a delivery the app talked to the sender as if they were riding
+// ("Llegaste a tu destino", "¡Disfruta el trayecto!", "Viaje completado").
+
+describe('isDeliveryRide', () => {
+  it('is true for a cargo ride', () => {
+    expect(isDeliveryRide({ ride_mode: 'cargo' })).toBe(true);
+  });
+
+  it.each([{ ride_mode: 'passenger' }, { ride_mode: null }, {}, null, undefined])(
+    'is false for %j',
+    (ride) => {
+      expect(isDeliveryRide(ride)).toBe(false);
+    },
+  );
+});
+
+describe('rideCopyKey', () => {
+  it('swaps a ride key for its delivery variant on a delivery', () => {
+    expect(rideCopyKey('ride.in_progress', true)).toBe('delivery_trip.in_progress');
+    expect(rideCopyKey('ride.trip_started_notif', true)).toBe('delivery_trip.trip_started_notif');
+    expect(rideCopyKey('ride.completed', true)).toBe('delivery_trip.completed');
+  });
+
+  it('keeps the ride key on a passenger ride', () => {
+    expect(rideCopyKey('ride.in_progress', false)).toBe('ride.in_progress');
+  });
+
+  it('keeps a key that has no delivery variant', () => {
+    // "Conductor asignado" is as true for a delivery as for a ride.
+    expect(rideCopyKey('ride.driver_assigned', true)).toBe('ride.driver_assigned');
+  });
+});
+
+type Dict = Record<string, unknown>;
+
+function lookup(dict: Dict, key: string): unknown {
+  return key.split('.').reduce<unknown>(
+    (node, part) => (node && typeof node === 'object' ? (node as Dict)[part] : undefined),
+    dict,
+  );
+}
+
+const placeholders = (text: string) => (text.match(/\{\{\s*(\w+)\s*\}\}/g) ?? []).sort();
+
+const deliveryKeys = [...Object.values(DELIVERY_COPY_VARIANTS), ...DELIVERY_PROOF_KEYS];
+
+describe.each([
+  ['es', es],
+  ['en', en],
+  ['pt', pt],
+] as const)('delivery copy in %s', (_lang, dict) => {
+  it.each(deliveryKeys)('has %s', (key) => {
+    const text = lookup(dict as Dict, key);
+    expect(typeof text).toBe('string');
+    expect((text as string).trim()).not.toBe('');
+  });
+
+  // A variant has to fill the same {{placeholders}} as the ride key it replaces,
+  // or the caller's options would leave a raw "{{time}}" on screen.
+  it.each(Object.entries(DELIVERY_COPY_VARIANTS))('%s and its variant take the same values', (rideKey, deliveryKey) => {
+    const rideText = lookup(dict as Dict, rideKey);
+    const deliveryText = lookup(dict as Dict, deliveryKey);
+    expect(typeof rideText).toBe('string');
+    expect(placeholders(deliveryText as string)).toEqual(placeholders(rideText as string));
+  });
+});

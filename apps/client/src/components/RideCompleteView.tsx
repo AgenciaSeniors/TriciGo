@@ -13,7 +13,8 @@ import { formatTRC, formatCUP, generateReceiptHTML, triggerSelection, triggerHap
 import { RIDE_CONFIG } from '@/config/ride';
 import { useTranslation } from '@tricigo/i18n';
 import { reviewService } from '@tricigo/api/services/review';
-import { rideService, notificationService, useFeatureFlag, getSupabaseClient } from '@tricigo/api';
+import { rideService, notificationService, useFeatureFlag, getSupabaseClient, deliveryService } from '@tricigo/api';
+import type { DeliveryDetails } from '@tricigo/api';
 import { darkColors } from '@tricigo/theme';
 import { useRideStore } from '@/stores/ride.store';
 import { useAuthStore } from '@/stores/auth.store';
@@ -24,6 +25,8 @@ import { DriverCard } from '@tricigo/ui/DriverCard';
 import { Input } from '@tricigo/ui/Input';
 import { Ionicons } from '@expo/vector-icons';
 import { ConfettiOverlay } from '@/components/ConfettiOverlay';
+import { DeliveryProofCard } from '@/components/DeliveryProofCard';
+import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
 import type { RideSplit } from '@tricigo/types';
 
 // Fallback tags in case DB fetch fails
@@ -92,6 +95,21 @@ export function RideCompleteView() {
   const setSplits = useRideStore((s) => s.setSplits);
   const resetAll = useRideStore((s) => s.resetAll);
   const userId = useAuthStore((s) => s.user?.id);
+
+  // QA R9-05: a delivery ends with who received the package, not like a ride.
+  const isDelivery = isDeliveryRide(activeRide);
+  const [deliveryDetails, setDeliveryDetails] = useState<DeliveryDetails | null>(null);
+  useEffect(() => {
+    if (!activeRide?.id || !isDelivery) {
+      setDeliveryDetails(null);
+      return;
+    }
+    let cancelled = false;
+    deliveryService.getDeliveryDetails(activeRide.id)
+      .then((dd) => { if (!cancelled) setDeliveryDetails(dd); })
+      .catch(() => { /* the proof is extra; the screen works without it */ });
+    return () => { cancelled = true; };
+  }, [activeRide?.id, isDelivery]);
 
   const [selectedRating, setSelectedRating] = useState<number | null>(null);
   const [comment, setComment] = useState('');
@@ -415,12 +433,14 @@ export function RideCompleteView() {
         <Text variant="h1" color="inverse">✓</Text>
       </View>
 
-      <Text variant="h3" className="mb-2">{isFirstRide ? t('ride.first_ride_title') : t('ride.completed')}</Text>
+      <Text variant="h3" className="mb-2">{isFirstRide ? t('ride.first_ride_title') : t(rideCopyKey('ride.completed', isDelivery))}</Text>
       {isFirstRide && (
         <Pressable onPress={() => router.push('/profile/referral')} className="mb-2">
           <Text variant="bodySmall" color="accent">{t('ride.invite_friends')} →</Text>
         </Pressable>
       )}
+
+      {isDelivery && deliveryDetails && <DeliveryProofCard details={deliveryDetails} />}
 
       {/* Mini driver card */}
       {rideWithDriver?.driver_name && (
@@ -649,11 +669,11 @@ export function RideCompleteView() {
                wrapping into the stars row); otherwise we fall back. */}
           <Text variant="caption" color="tertiary" className="mb-2">
             {rideWithDriver?.driver_name
-              ? t('ride.rate_driver_named', {
+              ? t(rideCopyKey('ride.rate_driver_named', isDelivery), {
                   name: rideWithDriver.driver_name.split(' ')[0],
                   defaultValue: `¿Cómo fue tu experiencia con ${rideWithDriver.driver_name.split(' ')[0]}?`,
                 })
-              : t('ride.rate_driver')}
+              : t(rideCopyKey('ride.rate_driver', isDelivery))}
           </Text>
 
           {/* Skip rating — UX: if the user already engaged (tapped a star,
