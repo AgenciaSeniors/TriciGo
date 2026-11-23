@@ -888,7 +888,7 @@ No son bugs todavía. Quedan anotadas para decidir.
   - **Billetera, "ESTE MES · VIAJES 4":** solo cuenta los viajes pagados con TriciCoin. María tenía 6 viajes completados en noviembre, 2 en efectivo.
   - **Recargar:** "Acreditas 19,300 TriciCoin (≈ 19,300 CUP …)" repite el mismo número.
   - **Regalo:** el campo del monto tiene como etiqueta el texto de ejemplo "0", igual que el de teléfono en la ronda 5.
-  - **Mismo código en dos pantallas:** Regalo ("Tu código para recibir regalos") y Referidos ("Tu código de referido") muestran el mismo código (`C277E3D9E3`), con nombres distintos.
+  - **Mismo código en dos pantallas:** Regalo ("Tu código para recibir regalos") y Referidos ("Tu código de referido") muestran el mismo código, con nombres distintos.
   - **Referidos:** un código que no existe muestra "Ha ocurrido un error · Código de referido inválido". Es un dato mal escrito, no un error de la app.
   - **Nombre de Ajustes:** el menú del Perfil dice "Configuración" (pt "Configurações") y la pantalla se titula "Ajustes".
   - **Saldo en dólares:** el inicio y la billetera muestran el mismo valor ($45.02 y, más tarde, $41.43). Coincide con R2-09, verificado en la ronda 7.
