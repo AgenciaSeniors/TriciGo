@@ -16,15 +16,15 @@
 
 | Bug | Done when |
 |---|---|
-| R7-02 | A search result is not shown twice when a history row (recent, saved or prediction) already stands for it. A hotel and the street of its entrance, both search results, still show both. |
-| R8-01 | With the app in English or Portuguese, the native wallet, the recharge sheet, the gift screen, the ride history and the ride detail show no Spanish copy. The referral errors are translated. A test fails if a literal `t()` key of those screens is missing in es, en or pt. |
+| R7-02 | A place that is both a history row (recent, saved or prediction) and a visible search result shows once, as the search result. It never disappears: a history row is dropped only while its search result is in the final visible list. Two different places stay apart even when close and similarly named ("Bar 21" and "Bar 23" 30 m apart), and a hotel and the street of its entrance, both search results, still show both. |
+| R8-01 | With the app in English or Portuguese, the native wallet, the recharge sheet, the gift screen, the native ride history and the ride detail show no Spanish copy, including the wallet history rows whose text the server generates ("Pago de viaje #…", "Ajuste por tipo de cambio (ancla USD)"). Free-text notes written by an admin on an adjustment or a bonus are shown as written. The referral errors are translated. A test fails if a literal `t()` key of those screens is missing in es, en or pt, and another checks the text of a history row in en and pt. |
 | R8-02 | On a 360×800 phone the wallet history scrolls with the whole screen: the balance card, actions, month stats and filters are the list header. |
 | R8-03 | The "Tipo de servicio" and "Método de pago" filters of Mis viajes show their options when opened. The service list is the active services (Triciclo, Moto, Moto Deportiva, Auto, Confort, Mensajería), not "Triciclo Premium". |
 | R8-04 | Above $500 the recharge preview says the maximum and "Pagar con tarjeta" is disabled, like below the minimum. |
-| R8-05 | The help answers about cancelling match `cancel_ride`: free while searching and in the 2 minutes after the driver accepts, the first late cancel of 24 h does not count, later ones lower the rating, and only the listed reasons never count. No "transferencias", and the settings screen is named as it is. |
+| R8-05 | The help answers about cancelling match `cancel_ride` without fixing a number of minutes: the free window is per service (`cancellation_fee_configs.free_cancel_window_s`: 120 s for every service and 180 s for Mensajería on 2026-11-23), so the answers say "the first minutes after the driver accepts" and point to the cancel sheet, which shows whether this cancel counts. They keep: free while searching, the first late cancel of 24 h does not count, later ones lower the rating. No "transferencias", and the settings screen is named as it is. |
 | R8-06 | "Método de pago predeterminado" opens a list (Efectivo, TriciCoin, Mixto) with the current one marked; a tap on the row never changes it. |
 | R8-07 | The balance cards (home and wallet) have a soft glow with no straight edge inside the card. |
-| R8-08 | With the ride in progress or at the destination, the rider's quick replies are not "5 minutos más", "Ya salgo" or "Espera un momento". The driver's "Estoy llegando" and "Estoy en la puerta" also stop once the ride started. |
+| R8-08 | With the ride in progress or at the destination, the rider's quick replies are not "5 minutos más", "Ya salgo" or "Espera un momento", in the app and the web chat. The driver's "Estoy llegando", "Estoy en la puerta" and "5 minutos más" also stop once the ride started. Each chat follows the ride status while it is open: the app with `useRideChatStatus` (already there), the driver app with the active trip of `useDriverRideStore` (its trip poller keeps the status current), and the web with the ride it already loads, read again every 20 s while the chat is open. |
 | R8-09 | The add-stop sheet shows the surcharge in the ride's currency (TRC when the ride is paid with TriciCoin) and says it is added to the ride's fare, in the app and the web. |
 
 ## Decisions
@@ -38,15 +38,19 @@
 - **R8-07:** home card: the flat 140 px rectangle becomes a large circle (diameter 220, half outside the card, clipped by the card's `overflow: hidden`) with the glow color, so its only edge is a curve; no new dependency in `packages/ui`. Wallet card: the gradient covers the whole card (`absoluteFillObject`) instead of a 180 px square, so it fades to transparent inside the card with no seam.
 - **R8-08:** `QuickReply` gets `beforePickup?: boolean`; `getQuickRepliesForRole(role, status?)` drops the before-pickup replies when `status` is `in_progress` or `arrived_at_destination`. Without a status it returns what it returns today (web keeps working unchanged).
 - **R8-09:** the surcharge uses `formatTRC` when `payment_method === 'tricicoin'` (the same rule as the fare line above it; TRC = CUP 1:1, `cupToTrc` is the identity), and `ride.confirm_stop_note` / `track.confirm_stop_note` say that the amount is added to the ride's fare.
-- **R7-02:** the dedupe of `AddressSearchInput.mergedResults` moves into a helper `isSameSearchRow(a, b)` in `apps/client/src/lib/searchRowDedupe.ts`. The "a POI never merges with a street" guard applies only between two search results; a history row merges with a search result under the same distance (< 100 m) and label-overlap (≥ 0.3) rule as any other pair.
+- **R7-02:** the whole selection of `AddressSearchInput.mergedResults` (dedupe, history slots, cap) moves into a pure helper `selectSearchRows(rows, cap)` in `apps/client/src/lib/searchRowSelection.ts`, so it is tested end to end. Inside it:
+  - rows of the same group dedupe as today (history with history; search with search, with the POI-vs-street guard);
+  - a history row and a search row are the same place only when they are within 100 m **and** the history row's name, the text before its first comma, normalized (lowercase, no accents, no punctuation), equals the search row's name (`displayName`, or its address when it has no name) normalized. Word overlap alone never merges them, so "Bar 21" and "Bar 23" stay apart;
+  - the visible list is built as today (2 history slots when there are search results, then the search rows, cut at `cap`), and then, repeatedly, a history row whose same place is a search row **in that visible list** is removed and the list is rebuilt. Removing a history row only makes room for search rows, so its search result stays visible and the place shows exactly once.
+- **R8-01, history rows:** a pure helper `transactionTitle(kind, description, label)` in `apps/client/src/lib/transactionTitle.ts` decides the text of a wallet history row. For the kinds whose description the server writes in Spanish (`ride`, `commission`, `fx`, `recharge`, `refund`, `gift`, `transfer`, `tip`, `penalty`, `insurance`) it returns the translated label, plus the reference `#xxxxxxxx` when the description has one. For `adjustment` and `bonus`, whose description is an admin's note or carries a code ("Bono de bienvenida - código SANTI45"), it returns the description, or the label when there is none. Measured in production (120 days of `ledger_transactions`): the generated patterns are "Pago de viaje #<id>", "Comision viaje efectivo #<id>" and "Ajuste por tipo de cambio (ancla USD)"; the rest are admin notes and bonus codes.
 
 ## Risks
 
 - **R8-01:** a wrong translation is a copy bug, not a crash. A key added under the wrong section of the JSON silently stays missing: the new test catches it.
 - **R8-02:** moving the header into the list can change keyboard or refresh behaviour; the recharge sheet is a `BottomSheet` outside the list and does not move.
 - **R8-03:** `packages/ui/HistoryFilters` is also used by the driver app's history (to check); the change keeps its props.
-- **R7-02:** merging more rows can hide a genuine second place. The label-overlap rule (names sharing ≥ 30 % of words, within 100 m) is the one the dedupe already uses for every other pair; a history row of a street ("Calle 21 y O") and a hotel at that corner do not share 30 % of words.
-- **R8-08:** the driver app gets the same filter if its chat knows the ride status; otherwise it is left as is.
+- **R7-02:** merging history with search rows could hide a place; the exact-name rule and "only while its search result stays visible" exist for that (cross-plan R1-01, R1-02). A history row of a street ("Calle 21 y O") and a hotel at that corner have different names and stay apart.
+- **R8-08:** without a known status (a driver chat opened for a ride that is not the active trip, a web chat whose read failed) the replies stay as today.
 
 ## Files
 
@@ -59,9 +63,10 @@
 - Modify: `packages/ui/src/HistoryFilters.tsx` (R8-03)
 - Modify: `apps/client/app/profile/settings.tsx` (R8-06)
 - Modify: `apps/client/app/profile/referral.tsx`, `packages/api/src/services/referral.service.ts` (+ its test) (R8-01 referral errors)
-- Modify: `packages/utils/src/chatQuickReplies.ts` (+ test), `apps/client/app/chat/[rideId].tsx`, `apps/driver/app/chat/[rideId].tsx` (R8-08)
+- Create: `apps/client/src/lib/transactionTitle.ts` + test (R8-01 history rows)
+- Modify: `packages/utils/src/chatQuickReplies.ts` (+ test), `apps/client/app/chat/[rideId].tsx`, `apps/driver/app/chat/[rideId].tsx`, `apps/web/src/app/chat/[rideId]/page.tsx` (R8-08)
 - Modify: `apps/client/src/components/RideActiveView.tsx`, `apps/web/src/app/track/[id]/page.tsx` (R8-09)
-- Create: `apps/client/src/lib/searchRowDedupe.ts` + test; modify `apps/client/src/components/AddressSearchInput.tsx` (R7-02)
+- Create: `apps/client/src/lib/searchRowSelection.ts` + test; modify `apps/client/src/components/AddressSearchInput.tsx` (R7-02)
 - Modify: `packages/i18n/src/locales/{es,en,pt}/{common,rider,web}.json` (R8-01, R8-05, R8-09)
 - Create: `apps/client/src/__tests__/qaRound8Copy.test.ts`, `apps/client/src/__tests__/qaRound8Ui.test.ts`
 - Modify: `docs/qa/bugs-rondas.md` (state of each bug)
@@ -81,18 +86,36 @@
 ### Task 2: R8-01 translations (green)
 
 - [ ] For each missing key, insert it in the right section of `packages/i18n/src/locales/{es,en,pt}/{common,rider}.json` with a small script that edits text (opens the section's line range by indentation, appends before its closing brace, adds the comma to the previous last entry). `es` = the current `defaultValue`.
+- [ ] History rows (cross-plan R1-03). Test first, `apps/client/src/lib/__tests__/transactionTitle.test.ts`, with the real `getTransactionLabel` labels resolved through i18n in en and pt:
+  - `('ride', 'Pago de viaje #8de0d270', label)` → "Ride payment #8de0d270" (en) and "Pagamento de viagem #8de0d270" (pt);
+  - `('fx', 'Ajuste por tipo de cambio (ancla USD)', label)` → the translated fx label, no Spanish;
+  - `('adjustment', 'Fundador', label)` → "Fundador"; `('bonus', 'Bono de bienvenida - código SANTI45', label)` → the same text;
+  - `('ride', null, label)` → the label;
+  - a source check that the native row renders `transactionTitle(...)` and not `item.description ||`.
+  Then `transactionTitle.ts`:
+  ```ts
+  const SERVER_WRITTEN = new Set(['ride', 'commission', 'fx', 'recharge', 'refund', 'gift', 'transfer', 'tip', 'penalty', 'insurance']);
+  export function transactionTitle(kind: string, description: string | null | undefined, label: string): string {
+    const text = description?.trim();
+    if (!text) return label;
+    if (!SERVER_WRITTEN.has(kind)) return text;
+    const ref = text.match(/#[0-9a-f]{8}\b/i)?.[0];
+    return ref ? `${label} ${ref}` : label;
+  }
+  ```
+  and use it in `renderTransaction` of the native wallet (`wallet.tsx:1189`).
 - [ ] `referral.service.ts`: throw `new AppError(message, code, 400)` for P0001–P0004 (keep the Spanish message); update `packages/api/src/services/__tests__/referral*.test.ts` to assert the code. `referral.tsx`: show `t('referral.error_<code>')` when the error is an `AppError` with one of those codes, else the message.
 - [ ] Run the copy test until it passes; run `pnpm --filter @tricigo/api exec vitest run referral`.
 - [ ] Commit: `fix(client): translate the wallet, recharge, gift, ride history and detail (R8-01)`.
 
 ### Task 3: R8-05 help answers
 
-- [ ] Add to `qaRound8Copy.test.ts`: for each language, `profile.faq_a3` and `profile.faq_a5` do not promise a free first cancel "del día" nor "sin penalización" when the driver does not show; `faq_a4` does not mention transfers; `faq_a10` names the settings screen with the same word as `profile.settings_title`.
+- [ ] Add to `qaRound8Copy.test.ts`: for each language, `profile.faq_a3` and `profile.faq_a5` do not promise a free first cancel "del día" (or "of the day", "do dia"), nor "sin penalización" (or "without penalty", "sem penalidade") when the driver does not show, and contain no fixed number of minutes (cross-plan R1-04: the window is per service, 180 s for Mensajería); `faq_a4` does not mention transfers; `faq_a10` names the settings screen with the same word as `profile.settings_title`.
 - [ ] Rewrite the four answers in es, en and pt. Spanish:
-  - a3: "Puedes cancelar desde la pantalla del viaje. Mientras se busca conductor, y durante 2 minutos después de que acepta, cancelar no baja tu calificación. Después, la primera cancelación de cada 24 horas tampoco; las siguientes sí."
+  - a3: "Puedes cancelar desde la pantalla del viaje. Mientras se busca conductor, y en los primeros minutos después de que acepta, cancelar no baja tu calificación. Después, la primera cancelación de cada 24 horas tampoco; las siguientes sí. Antes de confirmar, la app te dice si esta vez cuenta."
   - a4: "Puedes pagar en efectivo o con TriciCoin, tus créditos de viaje. Los recargas con tarjeta desde la pestaña TriciCoin."
-  - a5: "Escríbele o llámalo desde la pantalla del viaje. Si cancelas pasados 2 minutos desde que aceptó, cuenta como una cancelación tardía. Si algo salió mal, repórtalo desde el detalle del viaje."
-  - a10: "Ve a Perfil > Ajustes y toca Idioma preferido."
+  - a5: "Escríbele o llámalo desde la pantalla del viaje. Si decides cancelar, la app te dice antes de confirmar si esa cancelación cuenta para tu calificación. Si algo salió mal, repórtalo desde el detalle del viaje."
+  - a10: "Ve a Perfil > Configuración y toca Idioma preferido." (the menu row is "Configuración"; the test checks a10 contains the text of `profile.settings`, the row the rider taps).
 - [ ] Commit: `fix(i18n): help answers follow the current cancellation rule (R8-05)`.
 
 ### Task 4: R8-04 recharge cap
@@ -145,7 +168,11 @@
 
 - [ ] Test first in `packages/utils/src/__tests__/chatQuickReplies.test.ts`: rider with `in_progress` or `arrived_at_destination` → only `thank_you`; rider with `accepted` → the four rider replies; rider without status → the four; driver with `in_progress` → only `thank_you`; driver with `driver_en_route` → the four driver replies (`arriving`, `at_door`, `five_more_min`, `thank_you`).
 - [ ] `chatQuickReplies.ts`: mark `arriving`, `at_door`, `five_more_min`, `on_my_way`, `wait_please` with `beforePickup: true`; add the optional `status` parameter.
-- [ ] Pass `rideStatus` in `apps/client/app/chat/[rideId].tsx` and, if it has the ride status, in `apps/driver/app/chat/[rideId].tsx`.
+- [ ] Pass the status in each chat (cross-plan R1-05):
+  - `apps/client/app/chat/[rideId].tsx`: `rideStatus` (from `useRideChatStatus`, already there);
+  - `apps/driver/app/chat/[rideId].tsx`: `useDriverRideStore((s) => (s.activeTrip?.id === rideId ? s.activeTrip.status : null))`;
+  - `apps/web/src/app/chat/[rideId]/page.tsx`: keep the `status` of the ride it already loads with `getRideWithDriver`, and read it again every 20 s while the chat is open and the ride is not closed.
+  Source tests in `qaRound8Ui.test.ts`: each of the three passes a status argument to `getQuickRepliesForRole`.
 - [ ] Commit: `fix(chat): no "Ya salgo" once the ride started (R8-08)`.
 
 ### Task 10: R8-09 stop sheet currency and note
@@ -157,9 +184,17 @@
 
 ### Task 11: R7-02 one row per place
 
-- [ ] Test first, `apps/client/src/lib/__tests__/searchRowDedupe.test.ts`: a recent "Capitolio Nacional de Cuba., 66 Cienfuegos, La Habana 10200" and a Google POI "Capitolio Nacional de Cuba." 10 m away → same; a POI "Hotel Bruzón" and an api street "Calle 25" 5 m away → not same; a recent "Calle 21 y O, Vedado" and a POI "Hotel Nacional de Cuba" 30 m away → not same; two rows 150 m apart → not same.
-- [ ] `searchRowDedupe.ts`: export `isSameSearchRow(a, b)` with the logic of the current `isDup` callback, applying the POI-vs-street guard only when both rows are search results (`priority === 4`).
-- [ ] `AddressSearchInput.tsx`: use the helper in the dedupe loop.
+- [ ] Test first, `apps/client/src/lib/__tests__/searchRowSelection.test.ts`, on the whole pipeline (`selectSearchRows(rows, cap)` returns the visible rows):
+  - the R7-02 case: a recent "Capitolio Nacional de Cuba., 66 Cienfuegos, La Habana 10200" and a Google POI "Capitolio Nacional de Cuba." 10 m away → one row, the POI;
+  - the reviewer's case (R1-01): three history rows "Hotel Alfa", "Hotel Beta", "Hotel Gamma" and POIs "Hotel Gamma" (same place as the third) and "Hotel Delta" → "Hotel Gamma" visible exactly once, "Hotel Delta" visible;
+  - the reviewer's case (R1-02): a recent "Bar 21" and a POI "Bar 23" 30 m apart → both;
+  - a POI "Hotel Bruzón" and an api street "Calle 25" 5 m away → both;
+  - a recent "Calle 21 y O, Vedado" and a POI "Hotel Nacional de Cuba" 30 m away → both;
+  - a recent and a POI with the same name 150 m apart → both;
+  - a history row whose same place is a search result cut by the cap → the history row stays;
+  - with no search rows, history keeps its full list (today's behaviour).
+- [ ] `searchRowSelection.ts`: move the dedupe loop, the history slots and the cap out of `mergedResults` into `selectSearchRows`, add `sameHistoryAndSearchPlace(h, s)` (100 m and equal normalized names), and the rebuild loop described in Decisions.
+- [ ] `AddressSearchInput.tsx`: `mergedResults` builds `all` as today and calls `selectSearchRows(all, cap)`; the distance mapping after it stays.
 - [ ] Commit: `fix(client): a search result does not repeat a history row (R7-02)`.
 
 ### Task 12: verification and delivery
