@@ -925,9 +925,11 @@ export const driverService = {
     // changed between the ride's completion and the query — old rides
     // showed rates they weren't actually billed at. Reading the
     // snapshot is the source of truth.
+    // `tip_amount` is read by `tripNetEarnings` (fare − commission + tip):
+    // without it every tip counted as 0 in the earnings totals.
     const { data, error } = await supabase
       .from('rides')
-      .select('id, status, created_at, completed_at, final_fare_cup, estimated_fare_cup, final_fare_trc, actual_distance_m, actual_duration_s, service_type, payment_method, pickup_address, dropoff_address, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, ride_pricing_snapshots(snapshot_type, commission_amount)')
+      .select('id, status, created_at, completed_at, final_fare_cup, estimated_fare_cup, final_fare_trc, tip_amount, actual_distance_m, actual_duration_s, service_type, payment_method, pickup_address, dropoff_address, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, ride_pricing_snapshots(snapshot_type, commission_amount)')
       .eq('driver_id', driverId)
       .eq('status', 'completed')
       .gte('completed_at', startDate)
