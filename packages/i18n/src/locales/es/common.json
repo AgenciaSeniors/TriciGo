@@ -162,6 +162,8 @@
     "recharge_receipt_ready": "Comprobante listo",
     "tap_to_view_receipt": "Toca para ver el PDF",
     "recharge_failed": "El pago no se completó",
+    "load_error_title": "No pudimos cargar tu saldo",
+    "movements_error": "No pudimos cargar tus movimientos.",
     "recharge_pending": "Verificando tu pago…",
     "recharge_pending_hint": "Te avisaremos por notificación cuando termine.",
     "filter_all": "Todos",

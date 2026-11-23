@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { rideService, getSupabaseClient } from '@tricigo/api';
-import { formatTRC, formatCUP, getRelativeDay, formatTime, riderChargedTotal, riderChargedTotalTrc, generateHistoryCSV, cubaTimeZone } from '@tricigo/utils';
+import { formatTRC, formatCUP, getRelativeDay, formatTime, riderChargedTotal, riderChargedTotalTrc, generateHistoryCSV, cubaTimeZone, rideHistoryStatus } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import type { Ride, ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
@@ -432,10 +432,15 @@ export default function RidesPage() {
                 <div className="rides-list">
                   {group.rides.map((ride) => {
                     const cardIdx = globalCardIdx++;
-                    const statusClass = ride.status === 'completed' ? 'ride-status-badge--completed' : 'ride-status-badge--canceled';
-                    const statusLabel = ride.status === 'completed'
+                    // A disputed ride was completed and is under review: its
+                    // own badge, not the cancelled one.
+                    const rowStatus = rideHistoryStatus(ride.status);
+                    const statusClass = `ride-status-badge--${rowStatus}`;
+                    const statusLabel = rowStatus === 'completed'
                       ? t('rides.status_completed', { defaultValue: 'Completado' })
-                      : t('rides.status_canceled', { defaultValue: 'Cancelado' });
+                      : rowStatus === 'disputed'
+                        ? t('rides.status_disputed', { defaultValue: 'En disputa' })
+                        : t('rides.status_canceled', { defaultValue: 'Cancelado' });
                     const serviceType = (ride as any).service_type ?? '';
 
                     return (

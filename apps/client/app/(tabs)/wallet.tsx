@@ -36,6 +36,7 @@ import Toast from 'react-native-toast-message';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { AnimatedCard } from '@tricigo/ui/AnimatedCard';
 import { EmptyState } from '@tricigo/ui/EmptyState';
+import { ErrorState } from '@tricigo/ui/ErrorState';
 import { useAuthStore } from '@/stores/auth.store';
 import { useTokens } from '@/hooks/useTokens';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -773,6 +774,14 @@ function NativeWalletScreen() {
   const appliedSeqRef = useRef({ balance: 0, movements: 0, receipts: 0 });
   // Set once the first load ends; until then a focus has nothing to refresh.
   const firstLoadDoneRef = useRef(false);
+  // No balance could be read yet: an error with a retry, not a balance of 0.
+  // Cleared by the first read that succeeds.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  // The last read of the movements failed, so the list on screen is older
+  // than the balance above it, or was never read.
+  const [movementsError, setMovementsError] = useState(false);
+  const [retryingMovements, setRetryingMovements] = useState(false);
 
   // Fetch wallet data.
   // ensureAccount, balance, account, exchange rate have no dependencies
@@ -788,20 +797,30 @@ function NativeWalletScreen() {
       appliedSeqRef.current[part] = seq;
       return true;
     };
+    let account: Awaited<ReturnType<typeof walletService.getAccount>>;
     try {
-      const [, balanceData, account, rate] = await Promise.all([
+      const [, balanceData, accountRow, rate] = await Promise.all([
         walletService.ensureAccount(userId),
         walletService.getBalance(userId),
         walletService.getAccount(userId),
         exchangeRateService.getUsdCupRate().catch(() => null),
       ]);
+      account = accountRow;
       if (takes('balance')) {
         setBalance(balanceData);
         setAccountId(account?.id ?? null);
         if (rate) setExchangeRate(rate);
+        setLoadError(null);
       }
+    } catch (err) {
+      logger.error('Error fetching wallet', { error: String(err) });
+      // Nothing read yet: the screen would show a balance of 0 as fact.
+      if (appliedSeqRef.current.balance === 0) setLoadError(getErrorMessage(err));
+      return;
+    }
 
-      if (account?.id) {
+    if (account?.id) {
+      try {
         const pages = options?.keepLoadedPages ? pageRef.current + 1 : 1;
         const limit = pages * PAGE_SIZE;
         const txns = await walletService.getTransactions(account.id, 0, limit);
@@ -809,23 +828,28 @@ function NativeWalletScreen() {
           setTransactions(txns as TransactionWithAmount[]);
           setPage(pages - 1);
           setHasMore((txns as TransactionWithAmount[]).length >= limit);
+          // An older read can land after a newer balance: the list is only
+          // up to date once it is as new as the balance.
+          if (appliedSeqRef.current.movements >= appliedSeqRef.current.balance) setMovementsError(false);
         }
-      }
-
-      // Wallet v2 PR 4: load user receipts for the download button.
-      try {
-        const receipts = await walletService.getReceipts(userId, 100);
-        if (!takes('receipts')) return;
-        const map = new Map<string, { receipt_no: string; pdf_storage_path: string | null }>();
-        for (const r of receipts) {
-          map.set(r.payment_intent_id, { receipt_no: r.receipt_no, pdf_storage_path: r.pdf_storage_path });
-        }
-        setReceiptByPiId(map);
       } catch (err) {
-        logger.warn('Receipts fetch error (non-fatal)', { error: String(err) });
+        logger.error('Error fetching wallet movements', { error: String(err) });
+        // Unless a newer read of the movements already landed.
+        if (seq > appliedSeqRef.current.movements) setMovementsError(true);
       }
+    }
+
+    // Wallet v2 PR 4: load user receipts for the download button.
+    try {
+      const receipts = await walletService.getReceipts(userId, 100);
+      if (!takes('receipts')) return;
+      const map = new Map<string, { receipt_no: string; pdf_storage_path: string | null }>();
+      for (const r of receipts) {
+        map.set(r.payment_intent_id, { receipt_no: r.receipt_no, pdf_storage_path: r.pdf_storage_path });
+      }
+      setReceiptByPiId(map);
     } catch (err) {
-      logger.error('Error fetching wallet', { error: String(err) });
+      logger.warn('Receipts fetch error (non-fatal)', { error: String(err) });
     }
   }, [userId]);
 
@@ -845,7 +869,24 @@ function NativeWalletScreen() {
 
     load();
     return () => { cancelled = true; };
-  }, [userId, fetchData]);
+  }, [userId, fetchData, loadAttempt]);
+
+  // "Reintentar" on the load error: the first load again, with the skeleton.
+  const retryLoad = useCallback(() => {
+    setLoadError(null);
+    setLoadAttempt((n) => n + 1);
+  }, []);
+
+  // "Reintentar" on the movements notice: re-read them without cutting the
+  // list back to the first page.
+  const retryMovements = useCallback(async () => {
+    setRetryingMovements(true);
+    try {
+      await fetchData({ keepLoadedPages: true });
+    } finally {
+      setRetryingMovements(false);
+    }
+  }, [fetchData]);
 
   // This is a tab and stays mounted: re-read the balance and the movements on
   // screen when it regains focus or the app returns to the foreground, so a
@@ -1007,6 +1048,10 @@ function NativeWalletScreen() {
                 (r) => r.payment_intent_id === result.intentId && r.pdf_storage_path,
               );
               if (found?.pdf_storage_path) {
+                // Newer than any read of the receipts still in flight: a
+                // refresh on focus that read them before the PDF existed must
+                // not answer over this and hide "Comprobante".
+                appliedSeqRef.current.receipts = ++fetchSeqRef.current;
                 setReceiptByPiId((prev) => {
                   const next = new Map(prev);
                   next.set(found.payment_intent_id, {
@@ -1271,6 +1316,21 @@ function NativeWalletScreen() {
               style={{ height: 72, borderRadius: 14, backgroundColor: tokens.bg.elev1, marginBottom: 8, opacity: 1 - i * 0.12, ...CARD_SHADOW }}
             />
           ))}
+        </View>
+      </Screen>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <Screen bg="cuban" padded>
+        <View className="pt-4 flex-1" style={{ backgroundColor: tokens.bg.paper }}>
+          <ErrorState
+            title={t('wallet.load_error_title', { defaultValue: 'No pudimos cargar tu saldo' })}
+            description={loadError}
+            onRetry={retryLoad}
+            retryLabel={t('retry', { defaultValue: 'Reintentar' })}
+          />
         </View>
       </Screen>
     );
@@ -1547,6 +1607,38 @@ function NativeWalletScreen() {
                 <View style={{ flex: 1, height: 1, backgroundColor: tokens.line, marginLeft: 12 }} />
               </View>
 
+              {/* The balance above was read but the movements were not: say so
+                  instead of showing an old list (or "no movements") as current. */}
+              {movementsError && (
+                <View
+                  accessibilityRole="alert"
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    backgroundColor: tokens.bg.elev1,
+                    borderColor: tokens.line,
+                    borderWidth: 1,
+                    borderRadius: 14,
+                    paddingVertical: 10,
+                    paddingLeft: 14,
+                    paddingRight: 10,
+                    marginBottom: 12,
+                  }}
+                >
+                  <Ionicons name="cloud-offline-outline" size={18} color={tokens.ink.secondary} style={{ marginRight: 10 }} />
+                  <Text style={{ flex: 1, color: tokens.ink.primary, fontSize: 13, marginRight: 8 }}>
+                    {t('wallet.movements_error', { defaultValue: 'No pudimos cargar tus movimientos.' })}
+                  </Text>
+                  <Button
+                    title={t('retry', { defaultValue: 'Reintentar' })}
+                    variant="outline"
+                    size="sm"
+                    onPress={retryMovements}
+                    loading={retryingMovements}
+                  />
+                </View>
+              )}
+
               {/* Filter chips — clean implementation that doesn't fight the
                   parent layout. Wrapping the ScrollView in a fixed-height
                   container is enough to prevent the FlatList sibling from
@@ -1630,8 +1722,9 @@ function NativeWalletScreen() {
                recharge bottom sheet (web can't charge cards directly).
                Filter-empty → "Mostrar todos"; truly-empty → "Recargar
                saldo" as the primary because funding the wallet is the
-               natural first step on day 1. */
-            activeFilter !== 'all' ? (
+               natural first step on day 1. The movements notice above says
+               when they could not be read: "no movements" would be a lie. */
+            movementsError ? null : activeFilter !== 'all' ? (
               <EmptyState
                 icon="filter-outline"
                 title={t('wallet.no_results_title', { defaultValue: 'Sin resultados' })}

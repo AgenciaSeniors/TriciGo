@@ -641,6 +641,7 @@
     "request_ride": "Solicitar un viaje",
     "status_completed": "Completado",
     "status_canceled": "Cancelado",
+    "status_disputed": "En disputa",
     "card_aria": "Ver viaje de {{pickup}} a {{dropoff}}",
     "scheduled_title": "Viajes programados",
     "scheduled_badge": "Programado",

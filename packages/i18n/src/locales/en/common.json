@@ -162,6 +162,8 @@
     "recharge_receipt_ready": "Receipt ready",
     "tap_to_view_receipt": "Tap to view the PDF",
     "recharge_failed": "The payment didn't go through",
+    "load_error_title": "We couldn't load your balance",
+    "movements_error": "We couldn't load your transactions.",
     "recharge_pending": "Checking your payment…",
     "recharge_pending_hint": "We'll send you a notification when it's done.",
     "filter_all": "All",

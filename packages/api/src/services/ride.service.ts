@@ -1502,7 +1502,7 @@ export const rideService = {
     userId: string;
     page?: number;
     pageSize?: number;
-    status?: ('completed' | 'canceled')[];
+    status?: ('completed' | 'canceled' | 'disputed')[];
     serviceType?: ServiceTypeSlug;
     paymentMethod?: PaymentMethod;
     dateFrom?: string;
@@ -1519,8 +1519,10 @@ export const rideService = {
       .select('*')
       .eq('customer_id', params.userId);
 
-    // Status filter
-    const statuses = params.status ?? ['completed', 'canceled'];
+    // Status filter. A disputed ride is a completed one under review
+    // (createDispute sets it, resolving the dispute sets it back): without it
+    // a ride left the history as soon as the rider opened a dispute.
+    const statuses = params.status ?? ['completed', 'canceled', 'disputed'];
     query = query.in('status', statuses);
 
     // Service type filter. A delivery is stored with the chosen vehicle's slug

@@ -1,5 +1,5 @@
 import { describe, it, expect, assert } from 'vitest';
-import { generateWalletCSV, generateHistoryCSV } from '../historyExport';
+import { generateWalletCSV, generateHistoryCSV, rideHistoryStatus } from '../historyExport';
 
 describe('generateWalletCSV', () => {
   // Real prod shapes: a gift is ONE transfer_out for both parties; a tip is
@@ -87,5 +87,19 @@ describe('generateHistoryCSV service labels', () => {
   it('labels moto_deportiva instead of the raw slug', () => {
     expect(generateHistoryCSV([ride('moto_deportiva')], 'es').split('\n')[1]).toContain('Moto Deportiva');
     expect(generateHistoryCSV([ride('moto_deportiva')], 'en').split('\n')[1]).not.toContain('moto_deportiva');
+  });
+
+  it('labels a disputed ride instead of the raw status', () => {
+    const disputed = { ...ride('moto_standard'), status: 'disputed' };
+    expect(generateHistoryCSV([disputed], 'es').split('\n')[1]).toContain('En disputa');
+    expect(generateHistoryCSV([disputed], 'en').split('\n')[1]).toContain('Disputed');
+  });
+});
+
+describe('rideHistoryStatus', () => {
+  it('keeps completed and disputed, and shows every other status as cancelled', () => {
+    expect(rideHistoryStatus('completed')).toBe('completed');
+    expect(rideHistoryStatus('disputed')).toBe('disputed');
+    expect(rideHistoryStatus('canceled')).toBe('canceled');
   });
 });

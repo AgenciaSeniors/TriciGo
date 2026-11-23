@@ -173,3 +173,23 @@ describe('getRideHistory', () => {
     expect(ride.dropoff_location).toEqual({ latitude: 23.1431, longitude: -82.3815 });
   });
 });
+
+describe('getRideHistoryFiltered statuses', () => {
+  it('keeps a disputed ride in the default history', async () => {
+    const chain = chainable({ data: [rideRow({ status: 'disputed' })], error: null });
+    tableChains = { rides: chain };
+
+    await rideService.getRideHistoryFiltered({ userId: 'u1' });
+
+    expect(chain.in).toHaveBeenCalledWith('status', ['completed', 'canceled', 'disputed']);
+  });
+
+  it('uses the statuses the caller asks for', async () => {
+    const chain = chainable({ data: [], error: null });
+    tableChains = { rides: chain };
+
+    await rideService.getRideHistoryFiltered({ userId: 'u1', status: ['completed'] });
+
+    expect(chain.in).toHaveBeenCalledWith('status', ['completed']);
+  });
+});

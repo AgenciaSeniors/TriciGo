@@ -641,6 +641,7 @@
     "request_ride": "Request a ride",
     "status_completed": "Completed",
     "status_canceled": "Canceled",
+    "status_disputed": "Disputed",
     "card_aria": "View ride from {{pickup}} to {{dropoff}}",
     "scheduled_title": "Scheduled rides",
     "scheduled_badge": "Scheduled",

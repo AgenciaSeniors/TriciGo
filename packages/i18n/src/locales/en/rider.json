@@ -683,6 +683,7 @@
     "no_rides": "No rides yet",
     "completed": "Completed",
     "canceled": "Canceled",
+    "disputed": "Disputed",
     "load_more": "Load more",
     "fare": "Fare",
     "payment_method": "Payment method",
