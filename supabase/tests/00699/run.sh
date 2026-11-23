@@ -39,6 +39,7 @@ X2=d1000000-0000-4000-8000-000000000006
 S1=d1000000-0000-4000-8000-000000000007
 V1=d1000000-0000-4000-8000-000000000008
 U1=d1000000-0000-4000-8000-000000000009
+B1=d1000000-0000-4000-8000-00000000000b
 # quiet SQL -> run an expression without printing its result (psql 16 prints every statement's rows)
 quiet(){ printf "DO \$q\$ BEGIN PERFORM %s; END \$q\$;" "$1"; }
 AS(){ echo "SET LOCAL ROLE authenticated; $(quiet "set_config('request.jwt.claim.sub', '$1', true)")"; }
@@ -65,6 +66,7 @@ val "C4 the caller's own carnet does not count" "$(AS $D1) SELECT public.check_d
 val "C5 old account without a confirmed mail is not recoverable" "$(AS $N1) SELECT concat_ws('|', r->>'identity_taken', r->>'phone_suffix', coalesce(r->>'email_masked', '-'), r->>'recoverable') FROM (SELECT public.check_driver_signup_conflicts(NULL, '90020254321') r) s" "true|99|-|false"
 val "C6 anon cannot call it, authenticated can" "SELECT has_function_privilege('anon', 'public.check_driver_signup_conflicts(text,text)', 'EXECUTE')::text || has_function_privilege('authenticated', 'public.check_driver_signup_conflicts(text,text)', 'EXECUTE')::text" "falsetrue"
 val "C7 the eleventh call in an hour is rate limited" "DELETE FROM public.rate_limits; $(AS $U1) SELECT count(*) FROM generate_series(1, 10) g CROSS JOIN LATERAL (SELECT public.check_driver_signup_conflicts(NULL, g::text)) x; SELECT public.check_driver_signup_conflicts(NULL, NULL)->>'error'" "10;rate_limited"
+val "C9 a blocked old account is not recoverable and its mail is not shown" "$(AS $N1) SELECT concat_ws('|', r->>'identity_taken', coalesce(r->>'email_masked', '-'), r->>'recoverable') FROM (SELECT public.check_driver_signup_conflicts(NULL, '66040411111') r) s" "true|-|false"
 val "C8 without a session it answers nothing" "SET LOCAL ROLE authenticated; SELECT public.check_driver_signup_conflicts('+5355550171', '85010112345')::text" '{"error": "not_authenticated"}'
 
 # --- the carnet trigger --------------------------------------------------------------------
@@ -89,7 +91,14 @@ val "E9 no code to a synthetic address" "$SVC SELECT public.email_code_issue('$S
 val "E10 nothing to confirm when it is already confirmed" "$SVC SELECT public.email_code_issue('$V1', 'confirm_email')->>'result'" "already_confirmed"
 val "E11 no recovery code without a mailable address" "$SVC SELECT public.email_code_issue('$G1', 'recover_account', '90020254321')->>'result'" "no_email"
 val "E12 no recovery code for an unknown carnet" "$SVC SELECT public.email_code_issue('$G1', 'recover_account', '11111111111')->>'result'" "not_found"
-val "E13 clients cannot issue or check codes, service_role can" "SELECT string_agg(has_function_privilege(r, f, 'EXECUTE')::text, ',' ORDER BY r, f) FROM unnest(ARRAY['anon','authenticated','service_role']) r, unnest(ARRAY['public.email_code_issue(uuid,text,text)','public.email_code_check(uuid,text,text)']) f" "false,false,false,false,true,true"
+val "E13 clients cannot issue or check codes or revoke sessions, service_role can" "SELECT string_agg(has_function_privilege(r, f, 'EXECUTE')::text, ',' ORDER BY r, f) FROM unnest(ARRAY['anon','authenticated','service_role']) r, unnest(ARRAY['public._revoke_user_sessions(uuid)','public.email_code_check(uuid,text,text)','public.email_code_issue(uuid,text,text,text)']) f" "false,false,false,false,false,false,true,true,true"
+val "E15 a blocked old account gets no recovery code" "$SVC SELECT public.email_code_issue('$N1', 'recover_account', '66040411111')->>'result'" "not_found"
+val "E16 five recovery codes a day per old account, whoever asks" "DELETE FROM public.rate_limits; DELETE FROM public.account_email_codes; $SVC SELECT string_agg(public.email_code_issue(('f2000000-0000-4000-8000-' || lpad(g::text, 12, '0'))::uuid, 'recover_account', '85010112345')->>'result', ',' ORDER BY g) FROM generate_series(1, 6) g" "issued,issued,issued,issued,issued,too_many_day"
+R1=f1000000-0000-4000-8000-000000000001; R2=f1000000-0000-4000-8000-000000000002; R3=f1000000-0000-4000-8000-000000000003
+val "E17 ten wrong codes a day per old account lock every code for it" "DELETE FROM public.rate_limits; DELETE FROM public.account_email_codes; $SVC $(quiet "public.email_code_issue('$R1', 'recover_account', '85010112345')") $(quiet "public.email_code_issue('$R2', 'recover_account', '85010112345')") $(quiet "public.email_code_issue('$R3', 'recover_account', '85010112345')") SELECT string_agg(public.email_code_check(r, 'recover_account', 'abcdef')->>'result', ',' ORDER BY n) FROM (VALUES (1, '$R1'::uuid), (2, '$R1'), (3, '$R1'), (4, '$R1'), (5, '$R2'), (6, '$R2'), (7, '$R2'), (8, '$R2'), (9, '$R3'), (10, '$R3'), (11, '$R3')) v(n, r)" "wrong_code,wrong_code,wrong_code,wrong_code,wrong_code,wrong_code,wrong_code,wrong_code,wrong_code,wrong_code,locked"
+val "E18 a new address over a confirmed one gets its code; the same one is already confirmed" "DELETE FROM public.rate_limits; DELETE FROM public.account_email_codes; $SVC SELECT public.email_code_issue('$V1', 'confirm_email', NULL, 'Nuevo@X.com')->>'result'; SELECT (SELECT email FROM public.account_email_codes WHERE requester_id = '$V1') || '|' || (SELECT email FROM public.users WHERE id = '$V1'); SELECT public.email_code_issue('$V1', 'confirm_email', NULL, 'v1@x.com')->>'result'" "issued;nuevo@x.com|v1@x.com;already_confirmed"
+val "R1 revoking sessions empties both tables for that account only" "$SVC SELECT public._revoke_user_sessions('$D1')::text; RESET ROLE; SELECT (SELECT count(*) FROM auth.sessions WHERE user_id = '$D1') || '|' || (SELECT count(*) FROM auth.refresh_tokens WHERE user_id = '$D1')" "2;0|0"
+val "I1 the carnet key is callable by anyone (it is an index expression)" "SELECT has_function_privilege('anon', 'public._identity_key(text)', 'EXECUTE')::text" "true"
 val "E14 the code tables are lock tables" "SELECT string_agg(c.relname || ':' || c.relrowsecurity::text || ':' || (SELECT count(*) FROM pg_policy p WHERE p.polrelid = c.oid) || ':' || has_table_privilege('authenticated', c.oid, 'SELECT')::text, ',' ORDER BY c.relname) FROM pg_class c WHERE c.oid IN ('public.account_email_codes'::regclass, 'public.account_email_code_salt'::regclass)" "account_email_code_salt:true:0:false,account_email_codes:true:0:false"
 
 if [ "$MIG" != "none" ]; then

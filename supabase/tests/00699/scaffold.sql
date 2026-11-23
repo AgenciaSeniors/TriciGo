@@ -51,6 +51,15 @@ CREATE TABLE auth.users (
   email              text,
   banned_until       timestamptz
 );
+-- The two tables _revoke_user_sessions empties (prod: GoTrue's, user_id uuid / text).
+CREATE TABLE auth.sessions (
+  id      uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL
+);
+CREATE TABLE auth.refresh_tokens (
+  id      bigserial PRIMARY KEY,
+  user_id text NOT NULL
+);
 CREATE TABLE auth.identities (
   user_id       uuid NOT NULL,
   provider      text NOT NULL,

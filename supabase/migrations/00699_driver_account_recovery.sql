@@ -20,11 +20,16 @@
 --   4. account_email_codes + salt (lock tables).
 --   5. email_code_issue / email_code_check (service_role only): 6-digit codes,
 --      10 minutes, single use, 5 attempts; 60 s between codes, 3 an hour, 10 a
---      day per requester. Used by the email-code and move-driver-phone Edge
---      Functions to confirm an e-mail with the session open and to prove the
---      old account during a recovery.
---   6. Grants and self-checks.
+--      day per requester; and per account the codes prove, 5 recovery codes and
+--      10 wrong codes a day, whoever asks. Used by the email-code and
+--      move-driver-phone Edge Functions to confirm an e-mail with the session
+--      open and to prove the old account during a recovery.
+--   6. _revoke_user_sessions (service_role only): signs an account out everywhere
+--      when its number moves (the old phone may be lost or stolen).
+--   7. Grants and self-checks.
 -- ============================================================
+
+SET lock_timeout = '5s';
 
 DO $guard$
 BEGIN
@@ -81,8 +86,26 @@ AS $$
   WHERE public._identity_key(p_identity) IS NOT NULL
     AND public._identity_key(dp.identity_number) = public._identity_key(p_identity)
     AND dp.user_id IS DISTINCT FROM p_exclude_user
-  ORDER BY (dp.status::text = 'approved') DESC, dp.created_at DESC
+  ORDER BY (dp.status::text = 'approved') DESC, dp.created_at DESC, dp.id
   LIMIT 1
+$$;
+
+-- An account a recovery may sign into: active, not banned, not part of the team.
+CREATE OR REPLACE FUNCTION public._recoverable_account(p_user uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_catalog
+AS $$
+  SELECT coalesce((
+    SELECT u.is_active
+       AND u.role::text NOT IN ('admin', 'super_admin', 'operator', 'marketing')
+       AND (au.banned_until IS NULL OR au.banned_until <= now())
+    FROM public.users u
+    JOIN auth.users au ON au.id = u.id
+    WHERE u.id = p_user
+  ), false)
 $$;
 
 CREATE INDEX IF NOT EXISTS idx_driver_profiles_identity_key
@@ -92,7 +115,8 @@ CREATE INDEX IF NOT EXISTS idx_driver_profiles_identity_key
 -- {phone_taken, identity_taken, phone_suffix, email_masked, recoverable} for the caller,
 -- or {error: not_authenticated|rate_limited}. The phone is the one the caller typed, so
 -- nothing about its account is returned. For the carnet: the last two digits of the other
--- account's confirmed phone and its mailable e-mail, masked (00635 rule).
+-- account's confirmed phone and, only when a recovery could work (a mailable e-mail under
+-- the 00635 rule and an account _recoverable_account accepts), that e-mail masked.
 CREATE OR REPLACE FUNCTION public.check_driver_signup_conflicts(p_phone text, p_identity text)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -124,7 +148,9 @@ BEGIN
     SELECT right(au.phone, 2) INTO v_suffix
     FROM auth.users au
     WHERE au.id = v_owner AND au.phone_confirmed_at IS NOT NULL AND coalesce(au.phone, '') <> '';
-    v_mail := public._user_mailable_email(v_owner);
+    IF public._recoverable_account(v_owner) THEN
+      v_mail := public._user_mailable_email(v_owner);
+    END IF;
   END IF;
 
   RETURN jsonb_build_object(
@@ -218,9 +244,16 @@ $$;
 
 -- {result: issued, code, email, email_masked, expires_in_s} or {result: bad_purpose|
 -- not_found|no_email|already_confirmed|cooldown|too_many_hour|too_many_day[, retry_after_s]}.
--- confirm_email: the requester's own users.email. recover_account: the mailable e-mail of
--- the other driver profile holding p_identity.
-CREATE OR REPLACE FUNCTION public.email_code_issue(p_requester uuid, p_purpose text, p_identity text DEFAULT NULL)
+-- confirm_email: p_email (the address the caller is setting; email-code writes it to
+-- users.email only after this issued a code), or the requester's own users.email.
+-- recover_account: the mailable e-mail of the other driver profile holding p_identity, when
+-- _recoverable_account accepts that account; at most 5 such codes a day per account.
+CREATE OR REPLACE FUNCTION public.email_code_issue(
+  p_requester uuid,
+  p_purpose text,
+  p_identity text DEFAULT NULL,
+  p_email text DEFAULT NULL
+)
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -238,15 +271,19 @@ BEGIN
   IF p_purpose = 'confirm_email' THEN
     v_target := p_requester;
     SELECT u.email INTO v_email FROM public.users u WHERE u.id = p_requester;
+    -- Already confirmed only when it is the same address: a new one needs its own code.
+    IF EXISTS (SELECT 1 FROM public.users u
+               WHERE u.id = p_requester AND u.email_verified_at IS NOT NULL
+                 AND (p_email IS NULL OR lower(btrim(p_email)) = lower(btrim(coalesce(u.email, ''))))) THEN
+      RETURN jsonb_build_object('result', 'already_confirmed');
+    END IF;
+    v_email := coalesce(lower(btrim(p_email)), v_email);
     IF v_email IS NULL OR btrim(v_email) = '' OR v_email ~* '@tricigo\.(app|system)$' THEN
       RETURN jsonb_build_object('result', 'no_email');
     END IF;
-    IF EXISTS (SELECT 1 FROM public.users u WHERE u.id = p_requester AND u.email_verified_at IS NOT NULL) THEN
-      RETURN jsonb_build_object('result', 'already_confirmed');
-    END IF;
   ELSIF p_purpose = 'recover_account' THEN
     SELECT o.user_id INTO v_target FROM public._driver_identity_owner(p_identity, p_requester) o;
-    IF v_target IS NULL THEN
+    IF v_target IS NULL OR NOT public._recoverable_account(v_target) THEN
       RETURN jsonb_build_object('result', 'not_found');
     END IF;
     v_email := public._user_mailable_email(v_target);
@@ -272,6 +309,15 @@ BEGIN
   IF NOT v_limit.allowed THEN
     RETURN jsonb_build_object('result', 'too_many_day',
       'retry_after_s', greatest(1, ceil(extract(epoch FROM (v_limit.reset_at - now()))))::integer);
+  END IF;
+  -- Per account the codes go to, whoever asks: new accounts are cheap, the old one's
+  -- mailbox and its 6-digit space are not.
+  IF p_purpose = 'recover_account' THEN
+    SELECT * INTO v_limit FROM public.check_rate_limit('email-code-target:' || v_target::text, 5, 86400);
+    IF NOT v_limit.allowed THEN
+      RETURN jsonb_build_object('result', 'too_many_day',
+        'retry_after_s', greatest(1, ceil(extract(epoch FROM (v_limit.reset_at - now()))))::integer);
+    END IF;
   END IF;
 
   -- 4 random bytes; values from 4,294,000,000 up are dropped so all million codes are equally likely.
@@ -302,7 +348,8 @@ $$;
 
 -- {result: ok, target_user_id, email} (the code is deleted: single use) or
 -- {result: no_code|locked|code_expired|wrong_code[, attempts_left]}. A wrong or malformed
--- code costs one of the 5 attempts.
+-- code costs one of the 5 attempts, and counts toward 10 a day for the account it proves:
+-- past them every code for that account locks, whoever holds it.
 CREATE OR REPLACE FUNCTION public.email_code_check(p_requester uuid, p_purpose text, p_code text)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -312,6 +359,7 @@ AS $$
 DECLARE
   v_row      public.account_email_codes;
   v_attempts integer;
+  v_limit    record;
 BEGIN
   SELECT * INTO v_row FROM public.account_email_codes
    WHERE requester_id = p_requester AND purpose = p_purpose
@@ -330,7 +378,10 @@ BEGIN
     DELETE FROM public.account_email_codes WHERE requester_id = p_requester AND purpose = p_purpose;
     RETURN jsonb_build_object('result', 'ok', 'target_user_id', v_row.target_user_id, 'email', v_row.email);
   END IF;
-  UPDATE public.account_email_codes SET attempts = attempts + 1
+  SELECT * INTO v_limit FROM public.check_rate_limit(
+    'email-code-target-fail:' || v_row.target_user_id::text, 10, 86400);
+  UPDATE public.account_email_codes
+     SET attempts = CASE WHEN v_limit.allowed THEN attempts + 1 ELSE 5 END
    WHERE requester_id = p_requester AND purpose = p_purpose
   RETURNING attempts INTO v_attempts;
   IF v_attempts >= 5 THEN
@@ -340,21 +391,45 @@ BEGIN
 END;
 $$;
 
--- 6. Grants and self-checks ------------------------------------------------------------
+-- 6. Sign an account out everywhere --------------------------------------------------
+-- When a number moves to an account, the phone that had the old number may be lost or
+-- stolen: its sessions go. Same two statements as admin_set_user_active (00629).
+CREATE OR REPLACE FUNCTION public._revoke_user_sessions(p_user uuid)
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_catalog
+AS $$
+DECLARE
+  v_sessions integer;
+BEGIN
+  WITH s AS (DELETE FROM auth.sessions WHERE user_id = p_user RETURNING 1)
+  SELECT count(*) INTO v_sessions FROM s;
+  DELETE FROM auth.refresh_tokens WHERE user_id = p_user::text;
+  RETURN v_sessions;
+END;
+$$;
+
+-- 7. Grants and self-checks ------------------------------------------------------------
 REVOKE ALL ON FUNCTION
-  public._identity_key(text),
   public._mask_email(text),
   public._driver_identity_owner(text, uuid),
+  public._recoverable_account(uuid),
   public.check_driver_signup_conflicts(text, text),
   public.tg_driver_profiles_unique_identity(),
   public._email_code_hash(uuid, text, text),
-  public.email_code_issue(uuid, text, text),
-  public.email_code_check(uuid, text, text)
+  public.email_code_issue(uuid, text, text, text),
+  public.email_code_check(uuid, text, text),
+  public._revoke_user_sessions(uuid)
   FROM PUBLIC, anon, authenticated;
--- _identity_key is pure; the index on driver_profiles and the trigger evaluate it.
-GRANT EXECUTE ON FUNCTION public._identity_key(text) TO authenticated, service_role;
+-- _identity_key is pure and an index expression on driver_profiles: whoever writes a row
+-- evaluates it, so it stays executable by everyone (Postgres' default for a new function).
+GRANT EXECUTE ON FUNCTION public._identity_key(text) TO PUBLIC;
 GRANT EXECUTE ON FUNCTION public.check_driver_signup_conflicts(text, text) TO authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.email_code_issue(uuid, text, text), public.email_code_check(uuid, text, text)
+GRANT EXECUTE ON FUNCTION
+  public.email_code_issue(uuid, text, text, text),
+  public.email_code_check(uuid, text, text),
+  public._revoke_user_sessions(uuid)
   TO service_role;
 
 DO $check$
@@ -372,10 +447,12 @@ BEGIN
   END LOOP;
 
   FOREACH v_fn IN ARRAY ARRAY[
-    'public.email_code_issue(uuid, text, text)',
+    'public.email_code_issue(uuid, text, text, text)',
     'public.email_code_check(uuid, text, text)',
     'public._email_code_hash(uuid, text, text)',
-    'public._driver_identity_owner(text, uuid)'
+    'public._driver_identity_owner(text, uuid)',
+    'public._recoverable_account(uuid)',
+    'public._revoke_user_sessions(uuid)'
   ]::regprocedure[] LOOP
     IF has_function_privilege('anon', v_fn, 'EXECUTE')
        OR has_function_privilege('authenticated', v_fn, 'EXECUTE') THEN
@@ -396,3 +473,5 @@ BEGIN
   END IF;
 END
 $check$;
+
+RESET lock_timeout;
