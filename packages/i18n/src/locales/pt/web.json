@@ -576,6 +576,7 @@
     "retry": "Tentar novamente",
     "load_error_title": "Não conseguimos carregar seu saldo",
     "load_error_retry": "Tentar novamente",
+    "movements_error": "Não conseguimos carregar suas movimentações.",
     "this_month": "Este mês",
     "insight_spent": "Gasto",
     "insight_rides": "Viagens",

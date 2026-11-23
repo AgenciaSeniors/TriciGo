@@ -259,3 +259,68 @@ describe('/wallet load errors', () => {
     expect(screenText()).toContain(formatTriciCoin(5794));
   });
 });
+
+// ── The movements ───────────────────────────────────────────
+//
+// A failed read of the movements left the list empty, so the page said "Sin
+// transacciones" as if the rider had no movements. The native TriciCoin tab
+// says they could not be read, with a retry; so does this page now.
+
+describe('/wallet movements', () => {
+  beforeEach(() => {
+    walletApi.getBalance.mockResolvedValue(balance(5794));
+  });
+
+  it('says the movements could not be read, not that there are none', async () => {
+    walletApi.getTransactions.mockRejectedValueOnce(new Error('Network request failed'));
+    await mount();
+
+    expect(screenText()).toContain(formatTriciCoin(5794));
+    expect(screenText()).toContain('No pudimos cargar tus movimientos');
+    expect(screenText()).not.toContain('Sin transacciones');
+  });
+
+  it('"Reintentar" on the notice shows the movements once they are read', async () => {
+    walletApi.getTransactions.mockRejectedValueOnce(new Error('Network request failed'));
+    await mount();
+    expect(screenText()).toContain('No pudimos cargar tus movimientos');
+
+    walletApi.getTransactions.mockResolvedValueOnce([MOVEMENT]);
+    click('Reintentar');
+    await settle();
+    expect(screenText()).toContain('Viaje al Capitolio');
+    expect(screenText()).not.toContain('No pudimos cargar tus movimientos');
+  });
+
+  it('a failed refresh after a good read keeps the list and says it is not up to date', async () => {
+    await mount();
+    expect(screenText()).toContain('Viaje al Capitolio');
+    expect(screenText()).not.toContain('No pudimos cargar tus movimientos');
+
+    walletApi.getTransactions.mockRejectedValueOnce(new Error('Network request failed'));
+    await focusTab();
+    expect(walletApi.getTransactions).toHaveBeenCalledTimes(2);
+    expect(screenText()).toContain('Viaje al Capitolio');
+    expect(screenText()).toContain('No pudimos cargar tus movimientos');
+    expect(screenText()).not.toContain('Sin transacciones');
+  });
+
+  it('a slow read that fails after a newer one succeeded does not bring the notice back', async () => {
+    walletApi.getTransactions.mockRejectedValueOnce(new Error('Network request failed'));
+    await mount();
+
+    let failSlowRead!: (err: Error) => void;
+    walletApi.getTransactions.mockReturnValueOnce(new Promise((_, reject) => { failSlowRead = reject; }));
+    click('Reintentar');
+    await settle();
+    walletApi.getTransactions.mockResolvedValueOnce([MOVEMENT]);
+    await focusTab();
+    expect(screenText()).toContain('Viaje al Capitolio');
+    expect(screenText()).not.toContain('No pudimos cargar tus movimientos');
+
+    failSlowRead(new Error('Network request failed'));
+    await settle();
+    expect(screenText()).toContain('Viaje al Capitolio');
+    expect(screenText()).not.toContain('No pudimos cargar tus movimientos');
+  });
+});

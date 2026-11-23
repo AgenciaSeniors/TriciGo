@@ -181,6 +181,13 @@ function WebWalletScreen() {
   // Set once the first load ends; until then a focus has nothing to refresh,
   // and a read on focus that failed first would put the error over it.
   const firstLoadDoneRef = useRef(false);
+  // The last read of the movements failed, so the list on screen is older
+  // than the balance above it, or was never read: "Sin transacciones" would
+  // be a lie. Only the newest read decides it, or a slow read that failed
+  // would put the notice back over a list a newer read just brought.
+  const [movementsError, setMovementsError] = useState(false);
+  const [retryingMovements, setRetryingMovements] = useState(false);
+  const movementsReadRef = useRef(0);
 
   // Fetch wallet data.
   // ensureAccount is idempotent on the server side, balance/account
@@ -190,44 +197,67 @@ function WebWalletScreen() {
   // getAccount, so we wait for the wave before issuing it.
   const fetchData = useCallback(async (resetTxns = true) => {
     if (!userId) return;
+    let account: Awaited<ReturnType<typeof walletService.getAccount>>;
     try {
-      const [, balanceData, account, rate] = await Promise.all([
+      const [, balanceData, accountRow, rate] = await Promise.all([
         walletService.ensureAccount(userId),
         walletService.getBalance(userId),
         walletService.getAccount(userId),
         exchangeRateService.getUsdCupRate().catch(() => null),
       ]);
+      account = accountRow;
       setBalance(balanceData);
       setAccountId(account?.id ?? null);
       if (rate) setExchangeRate(rate);
       balanceReadRef.current = true;
       setLoadError(null);
-
-      if (account?.id && resetTxns) {
-        const txns = await walletService.getTransactions(account.id, 0, PAGE_SIZE);
-        setTransactions(txns as TransactionWithAmount[]);
-        setPage(0);
-        setHasMore((txns as TransactionWithAmount[]).length >= PAGE_SIZE);
-      }
-
-      // Wallet v2 PR 4: load user receipts so we can render the
-      // "Descargar comprobante" button on matching recharge txns.
-      try {
-        const receipts = await walletService.getReceipts(userId, 100);
-        const map = new Map<string, { receipt_no: string; pdf_storage_path: string | null }>();
-        for (const r of receipts) {
-          map.set(r.payment_intent_id, { receipt_no: r.receipt_no, pdf_storage_path: r.pdf_storage_path });
-        }
-        setReceiptByPiId(map);
-      } catch (err) {
-        logger.warn('Receipts fetch error (non-fatal)', { error: String(err) });
-      }
     } catch (err) {
       logger.error('Wallet fetch error', { error: String(err) });
       // Nothing read yet: the screen would show a balance of 0 as fact.
       if (!balanceReadRef.current) setLoadError(getErrorMessage(err));
+      return;
+    }
+
+    // In its own try: a failure here is not "no movements".
+    if (account?.id && resetTxns) {
+      const read = ++movementsReadRef.current;
+      try {
+        const txns = await walletService.getTransactions(account.id, 0, PAGE_SIZE);
+        if (read === movementsReadRef.current) {
+          setTransactions(txns as TransactionWithAmount[]);
+          setPage(0);
+          setHasMore((txns as TransactionWithAmount[]).length >= PAGE_SIZE);
+          setMovementsError(false);
+        }
+      } catch (err) {
+        logger.error('Wallet movements fetch error', { error: String(err) });
+        if (read === movementsReadRef.current) setMovementsError(true);
+      }
+    }
+
+    // Wallet v2 PR 4: load user receipts so we can render the
+    // "Descargar comprobante" button on matching recharge txns.
+    try {
+      const receipts = await walletService.getReceipts(userId, 100);
+      const map = new Map<string, { receipt_no: string; pdf_storage_path: string | null }>();
+      for (const r of receipts) {
+        map.set(r.payment_intent_id, { receipt_no: r.receipt_no, pdf_storage_path: r.pdf_storage_path });
+      }
+      setReceiptByPiId(map);
+    } catch (err) {
+      logger.warn('Receipts fetch error (non-fatal)', { error: String(err) });
     }
   }, [userId]);
+
+  // "Reintentar" on the movements notice.
+  const retryMovements = useCallback(async () => {
+    setRetryingMovements(true);
+    try {
+      await fetchData();
+    } finally {
+      setRetryingMovements(false);
+    }
+  }, [fetchData]);
 
   // Wallet v2 PR 4: open the receipt PDF via a fresh signed URL.
   const openReceipt = useCallback(async (storagePath: string, receiptNo: string) => {
@@ -468,6 +498,28 @@ function WebWalletScreen() {
           <Text variant="h4" className="mb-2">
             {t('wallet.history', { defaultValue: 'Historial' })}
           </Text>
+
+          {/* The balance above was read but the movements were not: say so
+              instead of showing an old list (or "no movements") as current. */}
+          {movementsError && (
+            <View
+              accessibilityRole="alert"
+              className="flex-row items-center rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 py-2.5 pl-3.5 pr-2.5 mb-3"
+            >
+              <Ionicons name="cloud-offline-outline" size={18} color={colors.neutral[500]} style={{ marginRight: 10 }} />
+              <Text variant="bodySmall" className="flex-1 mr-2">
+                {t('wallet.movements_error', { defaultValue: 'No pudimos cargar tus movimientos.' })}
+              </Text>
+              <Button
+                title={t('retry', { defaultValue: 'Reintentar' })}
+                variant="outline"
+                size="sm"
+                onPress={retryMovements}
+                loading={retryingMovements}
+              />
+            </View>
+          )}
+
           <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-4">
             <View className="flex-row gap-2">
               {filterOptions.map((opt) => (
@@ -508,8 +560,10 @@ function WebWalletScreen() {
                (all transactions = 0, filter = 'all') gets a push-to-home
                CTA so "your wallet is empty" doesn't feel like a dead end.
                A filter-empty (e.g., filtered to "Recargas" but never
-               recharged) gets a one-click clear. */
-            activeFilter !== 'all' ? (
+               recharged) gets a one-click clear. The movements notice
+               above says when they could not be read: "no movements"
+               would be a lie. */
+            movementsError ? null : activeFilter !== 'all' ? (
               <EmptyState
                 icon="filter-outline"
                 title={t('wallet.no_results_title', { defaultValue: 'Sin resultados' })}

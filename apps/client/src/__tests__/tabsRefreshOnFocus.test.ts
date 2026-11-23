@@ -940,3 +940,83 @@ describe('TriciCoin (web) load errors', () => {
     expect(screenText()).not.toContain('No pudimos cargar tu saldo');
   });
 });
+
+// ── TriciCoin, the client's web screen: the movements ───────
+//
+// The web screen read the balance and the movements in one try. When only the
+// movements failed, the list said "Sin transacciones" as if the rider had no
+// movements. The native screen says they could not be read, with a retry.
+
+describe('TriciCoin (web) movements', () => {
+  let platform: { OS: string };
+
+  beforeEach(async () => {
+    const rn = await import('react-native');
+    platform = (rn as unknown as { Platform: { OS: string } }).Platform;
+    platform.OS = 'web';
+    walletApi.ensureAccount.mockResolvedValue(undefined);
+    walletApi.getAccount.mockResolvedValue({ id: 'acc-1' });
+    walletApi.getBalance.mockResolvedValue(balance(5794));
+    walletApi.getTransactions.mockResolvedValue([]);
+    walletApi.getReceipts.mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    platform.OS = 'android';
+  });
+
+  it('says the movements could not be read, not that there are none', async () => {
+    walletApi.getTransactions.mockRejectedValueOnce(new Error('Network request failed'));
+    await mount(WalletScreen);
+
+    expect(screenText()).toContain(formatTriciCoin(5794));
+    expect(screenText()).toContain('No pudimos cargar tus movimientos');
+    expect(screenText()).not.toContain('Sin transacciones');
+  });
+
+  it('"Reintentar" on the notice shows the movements once they are read', async () => {
+    walletApi.getTransactions.mockRejectedValueOnce(new Error('Network request failed'));
+    await mount(WalletScreen);
+    expect(screenText()).toContain('No pudimos cargar tus movimientos');
+
+    walletApi.getTransactions.mockResolvedValueOnce(movements(2));
+    click('Reintentar');
+    await settle();
+    expect(screenText()).toContain('Movimiento 1');
+    expect(screenText()).not.toContain('No pudimos cargar tus movimientos');
+  });
+
+  it('a failed refresh after a good read keeps the list and says it is not up to date', async () => {
+    walletApi.getTransactions.mockResolvedValueOnce(movements(1));
+    await mount(WalletScreen);
+    expect(screenText()).toContain('Movimiento 0');
+    expect(screenText()).not.toContain('No pudimos cargar tus movimientos');
+
+    walletApi.getTransactions.mockRejectedValueOnce(new Error('Network request failed'));
+    await act(async () => { focusScreen(); });
+    await settle();
+    expect(screenText()).toContain('Movimiento 0');
+    expect(screenText()).toContain('No pudimos cargar tus movimientos');
+    expect(screenText()).not.toContain('Sin transacciones');
+  });
+
+  it('a slow read that fails after a newer one succeeded does not bring the notice back', async () => {
+    walletApi.getTransactions.mockRejectedValueOnce(new Error('Network request failed'));
+    await mount(WalletScreen);
+
+    let failSlowRead!: (err: Error) => void;
+    walletApi.getTransactions.mockReturnValueOnce(new Promise((_, reject) => { failSlowRead = reject; }));
+    click('Reintentar');
+    await settle();
+    walletApi.getTransactions.mockResolvedValueOnce(movements(1));
+    await act(async () => { focusScreen(); });
+    await settle();
+    expect(screenText()).toContain('Movimiento 0');
+    expect(screenText()).not.toContain('No pudimos cargar tus movimientos');
+
+    failSlowRead(new Error('Network request failed'));
+    await settle();
+    expect(screenText()).toContain('Movimiento 0');
+    expect(screenText()).not.toContain('No pudimos cargar tus movimientos');
+  });
+});

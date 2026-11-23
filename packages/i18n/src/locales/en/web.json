@@ -576,6 +576,7 @@
     "retry": "Try again",
     "load_error_title": "We couldn't load your balance",
     "load_error_retry": "Retry",
+    "movements_error": "We couldn't load your transactions.",
     "this_month": "This month",
     "insight_spent": "Spent",
     "insight_rides": "Rides",

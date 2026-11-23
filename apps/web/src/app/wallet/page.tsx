@@ -170,6 +170,13 @@ export default function WalletPage() {
   const [txHasMore, setTxHasMore] = useState(true);
   const [txLoadingMore, setTxLoadingMore] = useState(false);
   const [filter, setFilter] = useState<FilterTab>('all');
+  // The last read of the movements failed, so the list on screen is older
+  // than the balance above it, or was never read: "Sin transacciones" would
+  // be a lie. Only the newest read decides it, or a slow read that failed
+  // would put the notice back over a list a newer read just brought.
+  const [movementsError, setMovementsError] = useState(false);
+  const [retryingMovements, setRetryingMovements] = useState(false);
+  const movementsReadRef = useRef(0);
 
   // ── NETOPIA recharge state ──
   // The flow: user picks an amount → we call the edge function →
@@ -254,29 +261,48 @@ export default function WalletPage() {
     return data;
   }, []);
 
+  // Reads the first page of movements. Never throws: a failure sets the
+  // notice instead of leaving an empty list that reads as "no movements".
+  // Stable (no deps), so the mount-only NETOPIA-return closure can call it.
+  const readMovements = useCallback(async (acctId: string) => {
+    const read = ++movementsReadRef.current;
+    try {
+      const data = await walletService.getTransactions(acctId, 0, 20);
+      if (read !== movementsReadRef.current) return;
+      setTransactions(data as LedgerTransaction[]);
+      setTxPage(0);
+      setTxHasMore(data.length >= 20);
+      setMovementsError(false);
+    } catch (err) {
+      console.error('Failed to load transactions:', err);
+      if (read === movementsReadRef.current) setMovementsError(true);
+    }
+  }, []);
+
   useEffect(() => {
     if (!account) return;
     let cancelled = false;
 
     async function fetchTx() {
       setTxLoading(true);
-      try {
-        const data = await loadTransactions(account!.id, 0);
-        if (!cancelled) {
-          setTransactions(data);
-          setTxPage(0);
-          setTxHasMore(data.length >= 20);
-        }
-      } catch (err) {
-        console.error('Failed to load transactions:', err);
-      } finally {
-        if (!cancelled) setTxLoading(false);
-      }
+      await readMovements(account!.id);
+      if (!cancelled) setTxLoading(false);
     }
 
     fetchTx();
     return () => { cancelled = true; };
-  }, [account, loadTransactions]);
+  }, [account, readMovements]);
+
+  // "Reintentar" on the movements notice.
+  const retryMovements = useCallback(async () => {
+    if (!account) return;
+    setRetryingMovements(true);
+    try {
+      await readMovements(account.id);
+    } finally {
+      setRetryingMovements(false);
+    }
+  }, [account, readMovements]);
 
   // Refs so the mount-only NETOPIA-return closure below reads the CURRENT
   // auth/wallet state when its poll resolves. The original closure captured
@@ -328,10 +354,9 @@ export default function WalletPage() {
                 const bal = await walletService.getBalance(uid);
                 if (!cancelled) setBalance(bal);
                 const acct = accountRef.current;
-                if (acct) {
-                  const txns = await walletService.getTransactions(acct.id, 0, 20);
-                  if (!cancelled) setTransactions(txns as LedgerTransaction[]);
-                }
+                // The new recharge must show in the list, or the notice
+                // must say the list is not up to date.
+                if (acct && !cancelled) await readMovements(acct.id);
               } catch { /* ignore — visual refresh, not critical */ }
             }
             // Poll for the receipt PDF (generated async post-webhook), 6×2s —
@@ -395,11 +420,7 @@ export default function WalletPage() {
         return;
       }
       walletService.getBalance(userId).then(setBalance).catch(() => {});
-      if (account) {
-        walletService.getTransactions(account.id, 0, 20)
-          .then((d) => { setTransactions(d as LedgerTransaction[]); setTxPage(0); setTxHasMore(d.length >= 20); })
-          .catch(() => {});
-      }
+      if (account) void readMovements(account.id);
     };
     document.addEventListener('visibilitychange', refresh);
     window.addEventListener('focus', refresh);
@@ -407,7 +428,7 @@ export default function WalletPage() {
       document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('focus', refresh);
     };
-  }, [userId, account, loadError, retryLoad]);
+  }, [userId, account, loadError, retryLoad, readMovements]);
 
   // ── Auth gate ──
   if (authLoading) {
@@ -924,6 +945,34 @@ export default function WalletPage() {
               without the account there is nothing to list, and the skeleton
               would load forever. The receipts link above does not need it. */}
           {!loadError && (<>
+          {/* The balance above was read but the movements were not: say so
+              instead of showing an old list (or "no movements") as current. */}
+          {movementsError && (
+            <div
+              role="alert"
+              style={{
+                display: 'flex', alignItems: 'center', gap: '0.75rem',
+                padding: '0.65rem 0.75rem 0.65rem 0.9rem', marginBottom: '0.75rem',
+                borderRadius: 'var(--radius-md)', border: '1px solid var(--border)',
+                background: 'var(--bg-card)',
+              }}
+            >
+              <p style={{ flex: 1, margin: 0, fontSize: 'var(--text-sm)', color: 'var(--text-primary)', lineHeight: 1.4 }}>
+                {t('wallet.movements_error', { defaultValue: 'No pudimos cargar tus movimientos.' })}
+              </p>
+              <button
+                type="button"
+                onClick={retryMovements}
+                disabled={retryingMovements}
+                aria-busy={retryingMovements}
+                className="btn-base btn-secondary-outline"
+                style={{ flexShrink: 0, cursor: 'pointer' }}
+              >
+                {t('wallet.load_error_retry', { defaultValue: 'Reintentar' })}
+              </button>
+            </div>
+          )}
+
           <div className="wallet-filter-tabs" role="tablist" aria-label={t('wallet.filter_label', { defaultValue: 'Filtrar transacciones' })}>
             {FILTER_TAB_KEYS.map((tabKey) => {
               const tabLabel = filterTabLabel(tabKey, t);
@@ -957,7 +1006,9 @@ export default function WalletPage() {
 
           {txLoading && <WebSkeletonList count={4} />}
 
-          {!txLoading && filteredTx.length === 0 && (
+          {/* Not while the notice above says the movements could not be read:
+              "no movements" would be a lie. */}
+          {!txLoading && !movementsError && filteredTx.length === 0 && (
             <WebEmptyState
               icon="💰"
               title={filter !== 'all'
