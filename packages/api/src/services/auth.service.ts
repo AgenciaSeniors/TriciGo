@@ -67,6 +67,52 @@ async function asRateLimitError(error: unknown): Promise<RateLimitError | null> 
   return e;
 }
 
+/** A refusal of email-code or move-driver-phone, with the server's code. */
+export type CodeFunctionError = Error & {
+  code: string;
+  attemptsLeft?: number;
+  retryAfterS?: number;
+  blockers?: string[];
+};
+
+/**
+ * Calls email-code / move-driver-phone and turns a refusal into a CodeFunctionError.
+ * supabase-js wraps a non-2xx answer in a FunctionsHttpError whose context is the raw
+ * Response (same unwrapping as addBackupEmail).
+ */
+async function invokeCodeFunction(fn: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const supabase = getSupabaseClient();
+  const { data, error } = await supabase.functions.invoke(fn, { body });
+  const fail = (payload: Record<string, unknown> | null, fallback: string): never => {
+    const code = typeof payload?.error === 'string' ? payload.error : fallback;
+    const e = new Error(code) as CodeFunctionError;
+    e.code = code;
+    if (typeof payload?.attempts_left === 'number') e.attemptsLeft = payload.attempts_left;
+    if (typeof payload?.retry_after_s === 'number') e.retryAfterS = payload.retry_after_s;
+    if (Array.isArray(payload?.blockers)) e.blockers = payload.blockers as string[];
+    throw e;
+  };
+  if (error) {
+    const ctx = (error as { context?: Response } | null)?.context;
+    let payload: Record<string, unknown> | null = null;
+    if (ctx && typeof ctx.clone === 'function') {
+      try {
+        payload = await ctx.clone().json();
+      } catch {
+        payload = null;
+      }
+    }
+    // The per-IP limiter answers 429 with a body that is not one of these codes.
+    if (ctx?.status === 429 && typeof payload?.retry_after_s !== 'number') {
+      return fail({ error: 'rate_limited' }, 'rate_limited');
+    }
+    return fail(payload, fn + '_failed');
+  }
+  const res = (data ?? {}) as Record<string, unknown>;
+  if (res.error || res.success !== true) return fail(res, fn + '_failed');
+  return res;
+}
+
 export const authService = {
   /**
    * Send OTP to a phone number via Twilio SMS Edge Function.
@@ -660,6 +706,52 @@ export const authService = {
       throw e;
     }
     return data;
+  },
+
+  /**
+   * E-mail codes (00699 email-code). The driver app confirms its address by typing a
+   * code with the session open, instead of the link that confirm-email takes from
+   * anywhere. sendEmailCode stores the address unconfirmed and mails the code;
+   * verifyEmailCode confirms it. sendRecoveryCode mails a code to the confirmed
+   * address of the other driver account holding identityNumber, and answers with
+   * that address masked. Errors carry the server's code (wrong_code, locked,
+   * code_expired, cooldown, too_many_hour, too_many_day, no_email,
+   * email_already_taken, send_failed, rate_limited) and, when known, attemptsLeft
+   * and retryAfterS.
+   */
+  async sendEmailCode(email: string): Promise<{ emailMasked: string | null }> {
+    const data = await invokeCodeFunction('email-code', { action: 'send_confirm', email });
+    return { emailMasked: typeof data.email_masked === 'string' ? data.email_masked : null };
+  },
+
+  async verifyEmailCode(code: string): Promise<void> {
+    await invokeCodeFunction('email-code', { action: 'verify_confirm', code });
+  },
+
+  async sendRecoveryCode(identityNumber: string): Promise<{ emailMasked: string | null }> {
+    const data = await invokeCodeFunction('email-code', { action: 'send_recovery', identity_number: identityNumber });
+    return { emailMasked: typeof data.email_masked === 'string' ? data.email_masked : null };
+  },
+
+  /**
+   * Recover the old driver account with the code (00699 move-driver-phone, mode
+   * recover). The current, empty account is deleted and its number moves to the old
+   * account. With a token_hash the app signs straight into the old account; without
+   * one (its login address is not a real e-mail) the person signs in again with the
+   * number, which now belongs to the old account.
+   */
+  async recoverDriverAccount(identityNumber: string, code: string): Promise<{ signedIn: boolean; phoneMoved: boolean }> {
+    const data = await invokeCodeFunction('move-driver-phone', {
+      mode: 'recover',
+      identity_number: identityNumber,
+      code,
+    });
+    const phoneMoved = data.phone_moved === true;
+    const tokenHash = typeof data.token_hash === 'string' ? data.token_hash : null;
+    if (!tokenHash) return { signedIn: false, phoneMoved };
+    const supabase = getSupabaseClient();
+    const { error } = await supabase.auth.verifyOtp({ type: 'email', token_hash: tokenHash });
+    return { signedIn: !error, phoneMoved };
   },
 
   /**

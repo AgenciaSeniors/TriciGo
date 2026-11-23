@@ -26,3 +26,4 @@ export * from './lost-item';
 export * from './recurring-ride';
 export * from './block';
 export * from './partner-place';
+export * from './driver-recovery';
