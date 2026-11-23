@@ -41,13 +41,16 @@
 //     locationService.recordRideLocation, falling back to the
 //     locationBuffer if the upload fails (network down, etc.).
 //   - useDriverLocation calls `stopBgLocationTracking()` when the
-//     driver goes offline. The function stops the task and clears the
-//     persisted ctx.
+//     driver goes offline or signs out. The function stops the task and
+//     clears the persisted ctx. Swiping the app away from recents
+//     unmounts the screen but does NOT stop it: the driver is still on
+//     shift, and the foreground service keeps the runtime alive.
 //
 // Constraints:
 //   - This module's `TaskManager.defineTask` call MUST run before
 //     the OS can fire the task. Achieved by importing the module
-//     for its side effects from `apps/driver/app/_layout.tsx`.
+//     for its side effects from the JS entry point `apps/driver/index.ts`,
+//     before expo-router (see src/__tests__/backgroundEntry.test.ts).
 //   - The task body runs WITHOUT React state. It has access only to
 //     module-scoped imports and the persisted ctx. Hence the
 //     SecureStore round-trip on every batch.
@@ -62,7 +65,7 @@ import { AppState } from 'react-native';
 import * as TaskManager from 'expo-task-manager';
 import * as Location from 'expo-location';
 import * as SecureStore from 'expo-secure-store';
-import { driverService, locationService } from '@tricigo/api';
+import { driverService, locationService, getSupabaseClient, didAuthStorageReadFail } from '@tricigo/api';
 import { bufferLocation, newClientEventId, type BufferedLocation } from './locationBuffer';
 import { SECURE_STORE_SERVICE } from '@/lib/secureStoreService';
 
@@ -132,11 +135,30 @@ interface BgTaskContext {
 // next call takes the initial-start path.
 let startedMode: BgTaskMode | null = null;
 
+// Bumped before and after every write or delete of the ctx, which also counts
+// itself in ctxWritesInFlight while it runs. The task body captures the
+// generation before reading the ctx, and the sign-out stop goes ahead only if no
+// write is running and the generation did not change: a stop decided on an old
+// ctx must not end a shift that started meanwhile. The in-flight count covers a
+// write that began before the read and is still pending at the check (the read
+// returned the old ctx and the generation already had the write's first bump);
+// the bump after the write covers one that finished between the read and the
+// check.
+let ctxGeneration = 0;
+let ctxWritesInFlight = 0;
+
+/** True while the ctx is the one the task body read and nothing is rewriting it. */
+function ctxUnchangedSince(generation: number): boolean {
+  return ctxWritesInFlight === 0 && ctxGeneration === generation;
+}
+
 /**
  * Persist context the TaskManager task needs to upload locations.
  * Called by the React hook before starting the task.
  */
 export async function persistBgTaskContext(ctx: BgTaskContext): Promise<void> {
+  ctxGeneration += 1;
+  ctxWritesInFlight += 1;
   try {
     // A plain write, deliberately. Never delete-then-write here: this runs on
     // every AppState → 'active' (useDriverLocation → startBgLocationTracking),
@@ -151,6 +173,9 @@ export async function persistBgTaskContext(ctx: BgTaskContext): Promise<void> {
     await SecureStore.setItemAsync(CTX_KEY, JSON.stringify(ctx), CTX_STORE_OPTIONS);
   } catch {
     // best-effort — if SecureStore fails, the task will skip uploads
+  } finally {
+    ctxWritesInFlight -= 1;
+    ctxGeneration += 1;
   }
 }
 
@@ -159,17 +184,24 @@ export async function persistBgTaskContext(ctx: BgTaskContext): Promise<void> {
  * goes offline so the next session starts clean.
  */
 export async function clearBgTaskContext(): Promise<void> {
+  ctxGeneration += 1;
+  ctxWritesInFlight += 1;
   try {
-    await SecureStore.deleteItemAsync(CTX_KEY, CTX_STORE_OPTIONS);
-  } catch {
-    // best-effort
-  }
-  try {
-    // Also the pre-rename copy, which readBgTaskContextRaw still falls back to —
-    // leaving it behind would resurrect a stale driverId/rideId after a stop.
-    await SecureStore.deleteItemAsync(CTX_KEY);
-  } catch {
-    // best-effort
+    try {
+      await SecureStore.deleteItemAsync(CTX_KEY, CTX_STORE_OPTIONS);
+    } catch {
+      // best-effort
+    }
+    try {
+      // Also the pre-rename copy, which readBgTaskContextRaw still falls back to —
+      // leaving it behind would resurrect a stale driverId/rideId after a stop.
+      await SecureStore.deleteItemAsync(CTX_KEY);
+    } catch {
+      // best-effort
+    }
+  } finally {
+    ctxWritesInFlight -= 1;
+    ctxGeneration += 1;
   }
 }
 
@@ -326,7 +358,7 @@ export async function startBgLocationTracking(ctx: BgTaskContext): Promise<void>
  * Callers should route through `unbindBgLocationFromRide` in useDriverRide.ts
  * rather than calling this directly — demoting can START a service, so it must
  * not run for an off-shift driver. `stopBgLocationTracking` stays for what it
- * says it is for: the driver going off shift, and teardown.
+ * says it is for: the driver going off shift or signing out.
  */
 export async function demoteBgLocationToOnline(driverId: string): Promise<void> {
   await startBgLocationTracking({ driverId, rideId: null, mode: 'online' });
@@ -334,8 +366,9 @@ export async function demoteBgLocationToOnline(driverId: string): Promise<void> 
 
 /**
  * Stop background location tracking. Called when the driver goes offline or
- * the app tears down — NOT when a ride ends while they stay on shift, which
- * is what `demoteBgLocationToOnline` is for.
+ * signs out — NOT when a ride ends while they stay on shift, which is what
+ * `demoteBgLocationToOnline` is for, and NOT when the app is swiped away from
+ * recents (see the unmount effect in useDriverLocation.ts).
  */
 export async function stopBgLocationTracking(): Promise<void> {
   startedMode = null;
@@ -370,6 +403,25 @@ interface LocationTaskData {
 let lastBgHeartbeatMs = 0;
 const BG_HEARTBEAT_MIN_INTERVAL_MS = 55_000;
 
+/**
+ * Whether this device still has a Supabase session. 'absent' only when the
+ * storage was read and holds none: getSession() also returns a null session,
+ * with an error, when the access token expired and the refresh could not reach
+ * the server (auth-js 2.99.1 __loadSession), which is a driver without data,
+ * not a signed-out one. A failed storage read (the iOS keychain while locked)
+ * is 'unknown' too.
+ */
+async function readSessionPresence(): Promise<'present' | 'absent' | 'unknown'> {
+  try {
+    const { data, error } = await getSupabaseClient().auth.getSession();
+    if (data?.session) return 'present';
+    if (error) return 'unknown';
+  } catch {
+    return 'unknown';
+  }
+  return didAuthStorageReadFail() ? 'unknown' : 'absent';
+}
+
 TaskManager.defineTask(LOCATION_TASK, async ({ data, error }) => {
   if (error) {
     console.error('[bg-location-task] error:', error);
@@ -389,6 +441,7 @@ TaskManager.defineTask(LOCATION_TASK, async ({ data, error }) => {
   // shut its own location updates down — killing the heartbeat and making the
   // driver unmatchable until he relaunched the app (Sentry TRICIGO-MOBILE-14).
   // Reads should now succeed (CTX_STORE_OPTIONS), so this flag is the safety net.
+  const generationAtRead = ctxGeneration;
   let raw: string | null = null;
   let ctxReadFailed = false;
   try {
@@ -428,9 +481,30 @@ TaskManager.defineTask(LOCATION_TASK, async ({ data, error }) => {
   // driver matchable. driver_heartbeat is SECURITY DEFINER and uses the
   // persisted session, so it works headless. Best-effort — never throw out
   // of the task.
+  //
+  // Since the home screen no longer stops this service when it unmounts mid-
+  // shift (the app swiped away from recents), a sign-out that happens with the
+  // screen gone (an account blocked, "sign out on every device", a refresh token
+  // revoked) has no React listener left, and the login screen never mounts the
+  // hook. The task checks the session on the same tick. Only a session that is
+  // really gone stops it; in doubt (no network, a failed read) it carries on as
+  // before, and the ride points still go to the buffer. (A ride that ends with
+  // the screen gone is handled by the server: since 00698 the location guard
+  // drops every point recorded after a ride ended.)
   const nowMs = Date.now();
   if (nowMs - lastBgHeartbeatMs > BG_HEARTBEAT_MIN_INTERVAL_MS) {
     lastBgHeartbeatMs = nowMs;
+    const session = await readSessionPresence();
+    if (session === 'absent') {
+      // A shift started meanwhile (a sign-in that went online) has its own ctx:
+      // checked right before each step, with nothing awaited in between.
+      if (!ctxUnchangedSince(generationAtRead)) return;
+      startedMode = null;
+      await Location.stopLocationUpdatesAsync(LOCATION_TASK).catch(() => {});
+      if (!ctxUnchangedSince(generationAtRead)) return;
+      await clearBgTaskContext();
+      return;
+    }
     try {
       await driverService.sendHeartbeat(ctx.driverId);
     } catch (hbErr) {

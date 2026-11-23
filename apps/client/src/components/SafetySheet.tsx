@@ -10,6 +10,7 @@ import { incidentService, rideService, trustedContactService } from '@tricigo/ap
 import { logger, triggerHaptic, buildShareUrl } from '@tricigo/utils';
 import { shareRideLink } from '@/lib/sharedTrip';
 import { rideShareDeps } from '@/lib/rideShareDeps';
+import { rememberRideShareToken } from '@/lib/rideShareToken';
 
 interface SafetySheetProps {
   visible: boolean;
@@ -128,6 +129,8 @@ export function SafetySheet({
       if (!token) {
         token = await rideService.generateShareToken(rideId);
       }
+      // The ride screen shows "Dejar de compartir" only with the token in the store.
+      rememberRideShareToken(rideId, token);
       const url = buildShareUrl(token);
       // Marks the ride as shared, like "Compartir viaje" (R2-06).
       await shareRideLink(rideId, { message: t('safety.share_trip_message', { url }) }, rideShareDeps(onTripShared));

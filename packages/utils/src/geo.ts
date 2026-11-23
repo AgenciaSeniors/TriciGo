@@ -3645,57 +3645,47 @@ export function tokenOverlapRatio(a: string, b: string): number {
   return hits / Math.max(ta.size, tb.size);
 }
 
+interface SearchPlaceLike {
+  latitude: number;
+  longitude: number;
+  place_name?: string;
+  address?: string;
+}
+
 /**
- * Drop entries from `secondary` that duplicate any entry in `primary`.
- * A "duplicate" matches either by coordinate proximity (<=100 m) OR
- * by name token overlap (>=0.7). Returns the surviving secondary
- * entries in their original order.
+ * Whether two search rows are the same place, by the rule
+ * `dedupeSearchResults` drops on: within 100 m with names that share at least
+ * 30% of their words (a cafe and a bank on the same corner stay apart), or
+ * names that share at least 70% within 5 km ("Bar El Rincón" in La Habana and
+ * in Santiago stay apart). Exported so `capSearchResults` can find the row
+ * that stands for one of ours after the dedupe (QA R6-01, round 7).
+ */
+export function isSameSearchPlace(a: SearchPlaceLike, b: SearchPlaceLike): boolean {
+  const meters = haversineDistance(
+    { latitude: a.latitude, longitude: a.longitude },
+    { latitude: b.latitude, longitude: b.longitude },
+  );
+  const overlap = tokenOverlapRatio(a.place_name ?? a.address ?? '', b.place_name ?? b.address ?? '');
+  if (meters <= COORD_DEDUP_RADIUS_M && overlap >= 0.3) return true;
+  return overlap >= NAME_DEDUP_THRESHOLD && meters <= 5000;
+}
+
+/**
+ * Drop entries from `secondary` that duplicate any entry in `primary`
+ * (`isSameSearchPlace`). Returns the surviving secondary entries in their
+ * original order.
  *
  * Used by AddressSearchInput / AddressSearchBar / AddressAutocomplete
  * to suppress cuba_pois rows that already appear in Google search
  * results above them.
  */
-export function dedupeSearchResults<T extends {
-  latitude: number;
-  longitude: number;
-  place_name?: string;
-  address?: string;
-}>(
+export function dedupeSearchResults<T extends SearchPlaceLike>(
   primary: ReadonlyArray<T>,
   secondary: ReadonlyArray<T>,
 ): T[] {
   if (primary.length === 0 || secondary.length === 0) return [...secondary];
 
-  const survivors = secondary.filter((sec) => {
-    for (const pri of primary) {
-      // Coord-distance check
-      const meters = haversineDistance(
-        { latitude: sec.latitude, longitude: sec.longitude },
-        { latitude: pri.latitude, longitude: pri.longitude },
-      );
-      if (meters <= COORD_DEDUP_RADIUS_M) {
-        // Coordinates match — also do a quick name sanity check so we
-        // don't dedupe a cafe and a bank that happen to be on the same
-        // street corner. If names are completely unrelated keep both.
-        const nameA = sec.place_name ?? sec.address ?? '';
-        const nameB = pri.place_name ?? pri.address ?? '';
-        if (tokenOverlapRatio(nameA, nameB) >= 0.3) return false;
-      }
-      // Pure name match (works when one source lacks precise coords)
-      const nameA = sec.place_name ?? sec.address ?? '';
-      const nameB = pri.place_name ?? pri.address ?? '';
-      if (tokenOverlapRatio(nameA, nameB) >= NAME_DEDUP_THRESHOLD) {
-        // Names strongly match — also require proximity (< 5 km) to
-        // avoid deduping "Bar El Rincón" in Habana vs Santiago.
-        const meters = haversineDistance(
-          { latitude: sec.latitude, longitude: sec.longitude },
-          { latitude: pri.latitude, longitude: pri.longitude },
-        );
-        if (meters <= 5000) return false;
-      }
-    }
-    return true;
-  });
+  const survivors = secondary.filter((sec) => !primary.some((pri) => isSameSearchPlace(sec, pri)));
 
   const droppedCount = secondary.length - survivors.length;
   if (droppedCount > 0) {

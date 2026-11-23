@@ -2053,12 +2053,19 @@ export const rideService = {
    */
   async revokeShareToken(rideId: string, userId: string): Promise<void> {
     const supabase = getSupabaseClient();
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('rides')
       .update({ share_token: null, share_token_expires_at: null })
       .eq('id', rideId)
-      .eq('customer_id', userId);
+      .eq('customer_id', userId)
+      .select('id');
     if (error) throw error;
+    // RLS answers a write it does not let through (an expired session, another
+    // rider) with 0 rows and no error. Without this check the app said "Se dejó
+    // de compartir" while the link stayed live.
+    if (!data || data.length === 0) {
+      throw new AppError('revokeShareToken: the link was not revoked', 'SHARE_REVOKE_FAILED', 409);
+    }
   },
 
   /**
@@ -2085,13 +2092,19 @@ export const rideService = {
     crypto.getRandomValues(array);
     const token = Array.from(array, (b) => b.toString(16).padStart(2, '0')).join('');
     const supabase = getSupabaseClient();
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('rides')
       .update({ share_token: token })
       .eq('id', rideId)
-      .is('share_token', null);
+      .is('share_token', null)
+      .select('share_token');
     if (error) throw error;
-    return token;
+    if (data && data.length > 0) return token;
+    // No row changed: another token got there first, or the row is not ours to
+    // write. Returning our own token would share a link the server never stored.
+    const current = await this.getShareTokenForRide(rideId);
+    if (current) return current;
+    throw new AppError('generateShareToken: the link was not saved', 'SHARE_TOKEN_NOT_SAVED', 409);
   },
 
   // ==================== TIPS ====================
