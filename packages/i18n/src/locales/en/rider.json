@@ -357,7 +357,7 @@
     "stop_added": "Stop added",
     "max_stops_active": "Maximum stops reached",
     "confirm_stop_title": "Add this stop?",
-    "confirm_stop_note": "This is an estimate. The final total is based on the actual route.",
+    "confirm_stop_note": "This amount is added to the ride's fare.",
     "confirm_add_stop": "Confirm stop",
     "extra_distance": "Extra distance",
     "extra_fare": "Estimated extra fare",

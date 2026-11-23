@@ -160,3 +160,15 @@ describe('R8-08: each chat passes the ride status to its quick replies', () => {
     expect(web).toContain('isRideChatOpen(rideStatus)');
   });
 });
+
+describe('R8-09: the stop surcharge is in the ride currency', () => {
+  it.each([
+    ['apps/client/src/components/RideActiveView.tsx', "activeRide?.payment_method === 'tricicoin'"],
+    ['apps/web/src/app/track/[id]/page.tsx', "ride?.payment_method === 'tricicoin'"],
+  ])('%s', (rel, condition) => {
+    const code = parse(rel).getText();
+    expect(code).toContain(`${condition}\n`.trimEnd());
+    expect(code).toMatch(/formatTRC\(pendingStop\.extraFareCup\)/);
+    expect(code).not.toContain('según la ruta real');
+  });
+});

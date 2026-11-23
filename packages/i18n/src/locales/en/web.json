@@ -463,7 +463,8 @@
     "finish_body": "{{driverName}} says the trip is over. If you confirm, {{amount}} is charged.",
     "finish_yes": "Yes, I'm here",
     "finish_no": "No, not yet",
-    "finish_error": "Your answer couldn't be sent. Try again."
+    "finish_error": "Your answer couldn't be sent. Try again.",
+    "confirm_stop_note": "This amount is added to the ride's fare."
   },
   "blog": {
     "title": "Blog",

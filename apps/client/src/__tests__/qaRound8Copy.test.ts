@@ -165,3 +165,12 @@ describe('help answers (R8-05)', () => {
     expect(answer(lng, 10)).toContain(settings);
   });
 });
+
+describe('stop note (R8-09)', () => {
+  it.each(LANGUAGES)('says the surcharge is added to the fare in %s', (lng) => {
+    for (const [ns, key] of [['rider', 'ride.confirm_stop_note'], ['web', 'track.confirm_stop_note']] as const) {
+      expect(tr(lng, ns, key)).not.toMatch(/ruta real|actual route|rota real/i);
+    }
+    expect(tr(lng, 'rider', 'ride.confirm_stop_note')).toBe(tr(lng, 'web', 'track.confirm_stop_note'));
+  });
+});

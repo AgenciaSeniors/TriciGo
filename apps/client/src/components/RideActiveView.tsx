@@ -1729,16 +1729,19 @@ export function RideActiveView() {
                   {t('ride.extra_fare', { defaultValue: 'Tarifa adicional estimada' })}
                 </Text>
                 <Text variant="body" className="font-bold text-primary-600">
-                  {/* BUG-293: extra_fare is CUP-denominated (field name says
-                      so). Was using formatTRC which labelled it as TRC. */}
-                  +{formatCUP(pendingStop.extraFareCup)}
+                  {/* The surcharge is in CUP; a ride paid with TriciCoin shows it
+                      in TRC like the fare line above (1 TRC = 1 CUP), so the two
+                      add up on screen (QA R8-09). */}
+                  +{activeRide?.payment_method === 'tricicoin'
+                    ? formatTRC(pendingStop.extraFareCup)
+                    : formatCUP(pendingStop.extraFareCup)}
                 </Text>
               </View>
             </View>
 
             <Text variant="caption" color="secondary" className="mb-4 text-center">
               {t('ride.confirm_stop_note', {
-                defaultValue: 'Es una estimación. El total final se calcula según la ruta real.',
+                defaultValue: 'Este monto se suma a la tarifa del viaje.',
               })}
             </Text>
 

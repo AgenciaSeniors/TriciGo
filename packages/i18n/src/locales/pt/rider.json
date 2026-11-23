@@ -357,7 +357,7 @@
     "stop_added": "Parada adicionada",
     "max_stops_active": "Máximo de paradas atingido",
     "confirm_stop_title": "Adicionar esta parada?",
-    "confirm_stop_note": "É uma estimativa. O total final é calculado conforme a rota real.",
+    "confirm_stop_note": "Este valor é somado à tarifa da viagem.",
     "confirm_add_stop": "Confirmar parada",
     "extra_distance": "Distância adicional",
     "extra_fare": "Tarifa adicional estimada",

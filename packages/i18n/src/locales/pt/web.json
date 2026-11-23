@@ -463,7 +463,8 @@
     "finish_body": "{{driverName}} diz que a viagem terminou. Se você confirmar, são cobrados {{amount}}.",
     "finish_yes": "Sim, cheguei",
     "finish_no": "Não, ainda não",
-    "finish_error": "Não foi possível enviar sua resposta. Tente de novo."
+    "finish_error": "Não foi possível enviar sua resposta. Tente de novo.",
+    "confirm_stop_note": "Este valor é somado à tarifa da viagem."
   },
   "blog": {
     "title": "Blog",
