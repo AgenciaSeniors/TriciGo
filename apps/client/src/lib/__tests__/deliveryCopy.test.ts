@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   DELIVERY_COPY_VARIANTS,
   DELIVERY_PROOF_KEYS,
+  celebratesFirstRide,
+  completionTitleKey,
   isDeliveryRide,
+  ratedTitleKey,
   rideCopyKey,
 } from '../deliveryCopy';
 import es from '../../../../../packages/i18n/src/locales/es/rider.json';
@@ -44,6 +47,35 @@ describe('rideCopyKey', () => {
   it('keeps a key that has no delivery variant', () => {
     // "Conductor asignado" is as true for a delivery as for a ride.
     expect(rideCopyKey('ride.driver_assigned', true)).toBe('ride.driver_assigned');
+  });
+});
+
+// Cross-review R1-01: a user's first completed ride is celebrated with "¡Tu primer viaje con
+// TriciGo!", and that took priority over the delivery title.
+describe('end-of-ride titles', () => {
+  it('celebrates a first ride, never a first delivery (bigger tick, invite link)', () => {
+    expect(celebratesFirstRide(false, true)).toBe(true);
+    expect(celebratesFirstRide(true, true)).toBe(false);
+    expect(celebratesFirstRide(false, false)).toBe(false);
+    expect(celebratesFirstRide(true, false)).toBe(false);
+  });
+
+  it.each([
+    [true, false, 'delivery_trip.completed'],
+    [true, true, 'delivery_trip.completed'],
+    [false, false, 'ride.completed'],
+    [false, true, 'ride.first_ride_title'],
+  ])('completed screen: delivery %s, first ride %s -> %s', (isDelivery, isFirstRide, key) => {
+    expect(completionTitleKey(isDelivery, isFirstRide)).toBe(key);
+  });
+
+  it.each([
+    [true, false, 'ride.review_thanks'],
+    [true, true, 'ride.review_thanks'],
+    [false, false, 'ride.review_thanks'],
+    [false, true, 'ride.first_ride_title'],
+  ])('after rating: delivery %s, first ride %s -> %s', (isDelivery, isFirstRide, key) => {
+    expect(ratedTitleKey(isDelivery, isFirstRide)).toBe(key);
   });
 });
 

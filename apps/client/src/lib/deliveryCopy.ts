@@ -53,3 +53,22 @@ export function rideCopyKey(key: string, isDelivery: boolean): string {
   if (!Object.prototype.hasOwnProperty.call(DELIVERY_COPY_VARIANTS, key)) return key;
   return DELIVERY_COPY_VARIANTS[key as RideCopyKeyWithVariant];
 }
+
+/**
+ * Whether the end of the ride celebrates the user's first ride (bigger tick, "¡Tu primer viaje
+ * con TriciGo!", the invite link). A delivery is not a ride, so it never does (cross-review R1-01).
+ */
+export function celebratesFirstRide(isDelivery: boolean, isFirstRide: boolean): boolean {
+  return isFirstRide && !isDelivery;
+}
+
+/** Title of the end-of-ride screen, before rating. */
+export function completionTitleKey(isDelivery: boolean, isFirstRide: boolean): string {
+  if (celebratesFirstRide(isDelivery, isFirstRide)) return 'ride.first_ride_title';
+  return rideCopyKey('ride.completed', isDelivery);
+}
+
+/** Title of the end-of-ride screen, after rating. */
+export function ratedTitleKey(isDelivery: boolean, isFirstRide: boolean): string {
+  return celebratesFirstRide(isDelivery, isFirstRide) ? 'ride.first_ride_title' : 'ride.review_thanks';
+}

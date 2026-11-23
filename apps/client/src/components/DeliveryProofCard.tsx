@@ -6,10 +6,10 @@ import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
 import { formatTime } from '@tricigo/utils';
 import { colors } from '@tricigo/theme';
-import type { DeliveryDetails } from '@tricigo/api';
+import { deliveryProofRows, type DeliveryProofFields } from '@/lib/deliveryProof';
 
 interface DeliveryProofCardProps {
-  details: Pick<DeliveryDetails, 'recipient_name' | 'delivery_otp_validated_at' | 'delivery_photo_url'>;
+  details: DeliveryProofFields;
 }
 
 /**
@@ -19,7 +19,7 @@ interface DeliveryProofCardProps {
  */
 export function DeliveryProofCard({ details }: DeliveryProofCardProps) {
   const { t } = useTranslation('rider');
-  const recipient = details.recipient_name?.trim();
+  const { recipient, confirmedAt, photoUrl } = deliveryProofRows(details, formatTime);
 
   return (
     <Card variant="elevated" padding="lg" className="w-full mb-4">
@@ -34,18 +34,18 @@ export function DeliveryProofCard({ details }: DeliveryProofCardProps) {
           {t('delivery_trip.delivered_to', { name: recipient })}
         </Text>
       ) : null}
-      {details.delivery_otp_validated_at ? (
+      {confirmedAt ? (
         <Text variant="caption" color="secondary" className="mb-1">
-          {t('delivery_trip.code_confirmed_at', { time: formatTime(details.delivery_otp_validated_at) })}
+          {t('delivery_trip.code_confirmed_at', { time: confirmedAt })}
         </Text>
       ) : null}
-      {details.delivery_photo_url ? (
+      {photoUrl ? (
         <View className="mt-2">
           <Text variant="caption" color="secondary" className="mb-1">
             {t('delivery_trip.photo_label')}
           </Text>
           <Image
-            source={{ uri: details.delivery_photo_url }}
+            source={{ uri: photoUrl }}
             style={{ width: '100%', height: 180, borderRadius: 12 }}
             resizeMode="cover"
             accessibilityLabel={t('delivery_trip.photo_label')}

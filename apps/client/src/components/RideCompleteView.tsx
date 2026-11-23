@@ -26,7 +26,8 @@ import { Input } from '@tricigo/ui/Input';
 import { Ionicons } from '@expo/vector-icons';
 import { ConfettiOverlay } from '@/components/ConfettiOverlay';
 import { DeliveryProofCard } from '@/components/DeliveryProofCard';
-import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
+import { celebratesFirstRide, completionTitleKey, isDeliveryRide, ratedTitleKey, rideCopyKey } from '@/lib/deliveryCopy';
+import { loadDeliveryProof } from '@/lib/deliveryProof';
 import type { RideSplit } from '@tricigo/types';
 
 // Fallback tags in case DB fetch fails
@@ -105,9 +106,9 @@ export function RideCompleteView() {
       return;
     }
     let cancelled = false;
-    deliveryService.getDeliveryDetails(activeRide.id)
-      .then((dd) => { if (!cancelled) setDeliveryDetails(dd); })
-      .catch(() => { /* the proof is extra; the screen works without it */ });
+    // A failed read resolves to null: the proof is extra, the screen works without it.
+    void loadDeliveryProof(activeRide.id, isDelivery, (id) => deliveryService.getDeliveryDetails(id))
+      .then((dd) => { if (!cancelled) setDeliveryDetails(dd); });
     return () => { cancelled = true; };
   }, [activeRide?.id, isDelivery]);
 
@@ -125,6 +126,8 @@ export function RideCompleteView() {
   // the user gets feedback (was silently no-op on failure).
   const [downloadingReceipt, setDownloadingReceipt] = useState(false);
   const [isFirstRide, setIsFirstRide] = useState(false);
+  // Cross-review R1-01: a delivery never gets the first-ride celebration.
+  const celebrate = celebratesFirstRide(isDelivery, isFirstRide);
   const [showTipConfetti, setShowTipConfetti] = useState(false);
   const [customTipOpen, setCustomTipOpen] = useState(false);
   const [customTipValue, setCustomTipValue] = useState('');
@@ -231,7 +234,7 @@ export function RideCompleteView() {
   useEffect(() => {
     if (submitted) {
       // U3.1: Bigger bounce for first ride
-      if (isFirstRide) scaleAnim.setValue(0.5);
+      if (celebrate) scaleAnim.setValue(0.5);
       const anim = Animated.parallel([
         Animated.timing(fadeAnim, { toValue: 1, duration: 500, useNativeDriver: true }),
         Animated.spring(scaleAnim, { toValue: 1, friction: 4, tension: 40, useNativeDriver: true }),
@@ -239,7 +242,7 @@ export function RideCompleteView() {
       anim.start();
       return () => anim.stop();
     }
-  }, [submitted, fadeAnim, scaleAnim, isFirstRide]);
+  }, [submitted, fadeAnim, scaleAnim, celebrate]);
 
   if (!activeRide) return null;
 
@@ -405,11 +408,11 @@ export function RideCompleteView() {
   if (submitted) {
     return (
       <Animated.View style={{ flex: 1, paddingTop: 32, alignItems: 'center', justifyContent: 'center', opacity: fadeAnim, transform: [{ scale: scaleAnim }] }}>
-        <View className={`${isFirstRide ? 'w-24 h-24' : 'w-20 h-20'} rounded-full bg-success items-center justify-center mb-4`}>
+        <View className={`${celebrate ? 'w-24 h-24' : 'w-20 h-20'} rounded-full bg-success items-center justify-center mb-4`}>
           <Text variant="h1" color="inverse">✓</Text>
         </View>
-        <Text variant="h3">{isFirstRide ? t('ride.first_ride_title') : t('ride.review_thanks')}</Text>
-        {isFirstRide && (
+        <Text variant="h3">{t(ratedTitleKey(isDelivery, isFirstRide))}</Text>
+        {celebrate && (
           <Pressable onPress={() => router.push('/profile/referral')} className="mt-3">
             <Text variant="bodySmall" color="accent">{t('ride.invite_friends')} →</Text>
           </Pressable>
@@ -429,12 +432,12 @@ export function RideCompleteView() {
     <View className="flex-1 pt-8 items-center">
       {showTipConfetti && <ConfettiOverlay />}
       {/* Success icon — U3.1: larger for first ride */}
-      <View className={`${isFirstRide ? 'w-24 h-24' : 'w-20 h-20'} rounded-full bg-success items-center justify-center mb-4`}>
+      <View className={`${celebrate ? 'w-24 h-24' : 'w-20 h-20'} rounded-full bg-success items-center justify-center mb-4`}>
         <Text variant="h1" color="inverse">✓</Text>
       </View>
 
-      <Text variant="h3" className="mb-2">{isFirstRide ? t('ride.first_ride_title') : t(rideCopyKey('ride.completed', isDelivery))}</Text>
-      {isFirstRide && (
+      <Text variant="h3" className="mb-2">{t(completionTitleKey(isDelivery, isFirstRide))}</Text>
+      {celebrate && (
         <Pressable onPress={() => router.push('/profile/referral')} className="mb-2">
           <Text variant="bodySmall" color="accent">{t('ride.invite_friends')} →</Text>
         </Pressable>
