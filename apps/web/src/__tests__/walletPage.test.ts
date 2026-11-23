@@ -171,8 +171,10 @@ describe('/wallet load errors', () => {
 
     expect(screenText()).toContain('No pudimos cargar tu saldo');
     expect(screenText()).not.toContain(formatTriciCoin(0));
-    // Without the account there is nothing to list: no history that loads forever.
-    expect(screenText()).not.toContain('Historial de transacciones');
+    // Without the account there is nothing to list: no filters and no list
+    // that loads forever. The receipts link does not need the account.
+    expect(host.querySelector('[role="tablist"]')).toBeNull();
+    expect(host.querySelector('a[href="/wallet/receipts"]')).not.toBeNull();
     expect(walletApi.getTransactions).not.toHaveBeenCalled();
 
     walletApi.getBalance.mockResolvedValueOnce(balance(5794));
@@ -182,8 +184,31 @@ describe('/wallet load errors', () => {
     expect(screenText()).toContain(formatTriciCoin(5794));
     expect(screenText()).not.toContain('No pudimos cargar tu saldo');
     // The history comes back with the account.
-    expect(screenText()).toContain('Historial de transacciones');
+    expect(host.querySelector('[role="tablist"]')).not.toBeNull();
     expect(screenText()).toContain('Viaje al Capitolio');
+  });
+
+  it('back from a card payment after a failed first load, the card shows the new balance', async () => {
+    // NETOPIA sends the rider back to /wallet?intent=<id>.
+    window.history.replaceState({}, '', '/wallet?intent=pi-1');
+    const poll = deferred<{ status: string }>();
+    paymentApi.pollIntentStatus.mockReturnValueOnce(poll.promise);
+    walletApi.getReceipts.mockResolvedValue([{ payment_intent_id: 'pi-1', pdf_generated_at: '2026-11-23T14:00:00Z' }]);
+    walletApi.getBalance.mockRejectedValueOnce(new Error('Network request failed'));
+    try {
+      await mount();
+      expect(screenText()).toContain('No pudimos cargar tu saldo');
+
+      // The payment settled: the card must not keep the error next to
+      // "your balance was updated".
+      walletApi.getBalance.mockResolvedValueOnce(balance(15794));
+      poll.resolve({ status: 'completed' });
+      await settle();
+      expect(screenText()).toContain(formatTriciCoin(15794));
+      expect(screenText()).not.toContain('No pudimos cargar tu saldo');
+    } finally {
+      window.history.replaceState({}, '', '/');
+    }
   });
 
   it('"Reintentar" goes straight to loading, never to a balance of 0', async () => {

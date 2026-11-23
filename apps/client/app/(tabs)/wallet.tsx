@@ -178,6 +178,9 @@ function WebWalletScreen() {
   const balanceReadRef = useRef(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  // Set once the first load ends; until then a focus has nothing to refresh,
+  // and a read on focus that failed first would put the error over it.
+  const firstLoadDoneRef = useRef(false);
 
   // Fetch wallet data.
   // ensureAccount is idempotent on the server side, balance/account
@@ -250,6 +253,7 @@ function WebWalletScreen() {
       setLoading(true);
       await fetchData();
       if (!cancelled) setLoading(false);
+      firstLoadDoneRef.current = true;
     }
     load();
     return () => { cancelled = true; };
@@ -312,7 +316,8 @@ function WebWalletScreen() {
   useFocusEffect(
     useCallback(() => {
       if (userId) {
-        fetchData();
+        // The focus that comes with mounting finds the first load running.
+        if (firstLoadDoneRef.current) fetchData();
         void recoverPendingRecharge();
       }
     }, [userId, fetchData, recoverPendingRecharge])
@@ -405,7 +410,9 @@ function WebWalletScreen() {
     );
   }
 
-  if (loadError) {
+  // While a load runs ("Reintentar"), it decides: a read on focus that failed
+  // next to it does not put the error back over it.
+  if (loadError && !loading) {
     return (
       <Screen bg="cuban" padded>
         <View className="pt-4 flex-1">

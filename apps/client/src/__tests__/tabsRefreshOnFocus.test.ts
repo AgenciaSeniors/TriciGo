@@ -904,16 +904,37 @@ describe('TriciCoin (web) load errors', () => {
     expect(screenText()).not.toContain('No pudimos cargar tu saldo');
   });
 
-  it('does not show the error when the other read at mount already got the balance', async () => {
-    // The mount load reads first and the focus second; the focus answers
-    // first, then the mount load fails.
-    let failMountLoad!: (err: Error) => void;
+  it('does not show the error while the first load is still running', async () => {
+    // A read on focus that failed before the mount load answered put the error
+    // over a load that then succeeded. The focus that comes with mounting
+    // reads nothing now: the first load is the only read.
+    const mountLoad = deferred<ReturnType<typeof balance>>();
     walletApi.getBalance
-      .mockReturnValueOnce(new Promise((_resolve, reject) => { failMountLoad = reject; }))
-      .mockResolvedValueOnce(balance(5794));
+      .mockReturnValueOnce(mountLoad.promise)
+      .mockRejectedValueOnce(new Error('Network request failed'));
+    await mount(WalletScreen);
+    expect(walletApi.getBalance).toHaveBeenCalledTimes(1);
+    expect(screenText()).not.toContain('No pudimos cargar tu saldo');
+
+    mountLoad.resolve(balance(5794));
+    await settle();
+    expect(screenText()).toContain(formatTriciCoin(5794));
+    expect(screenText()).not.toContain('No pudimos cargar tu saldo');
+  });
+
+  it('a focus that fails while "Reintentar" is loading does not bring the error back', async () => {
+    walletApi.getBalance.mockRejectedValueOnce(new Error('Network request failed'));
     await mount(WalletScreen);
 
-    failMountLoad(new Error('Network request failed'));
+    const retry = deferred<ReturnType<typeof balance>>();
+    walletApi.getBalance.mockReturnValueOnce(retry.promise);
+    click('Reintentar');
+    walletApi.getBalance.mockRejectedValueOnce(new Error('Network request failed'));
+    await act(async () => { focusScreen(); });
+    await settle();
+    expect(screenText()).not.toContain('No pudimos cargar tu saldo');
+
+    retry.resolve(balance(5794));
     await settle();
     expect(screenText()).toContain(formatTriciCoin(5794));
     expect(screenText()).not.toContain('No pudimos cargar tu saldo');

@@ -318,15 +318,22 @@ export default function WalletPage() {
           // session has loaded, even though this effect mounted with nulls.
           const uid = userIdRef.current;
           if (uid) {
-            try {
-              const bal = await walletService.getBalance(uid);
-              if (!cancelled) setBalance(bal);
-              const acct = accountRef.current;
-              if (acct) {
-                const txns = await walletService.getTransactions(acct.id, 0, 20);
-                if (!cancelled) setTransactions(txns as LedgerTransaction[]);
-              }
-            } catch { /* ignore — visual refresh, not critical */ }
+            if (!balanceReadRef.current) {
+              // The first load failed (or is still running): load it all
+              // again, so the card shows the new balance and not the error
+              // next to "your balance was updated".
+              if (!cancelled) retryLoad();
+            } else {
+              try {
+                const bal = await walletService.getBalance(uid);
+                if (!cancelled) setBalance(bal);
+                const acct = accountRef.current;
+                if (acct) {
+                  const txns = await walletService.getTransactions(acct.id, 0, 20);
+                  if (!cancelled) setTransactions(txns as LedgerTransaction[]);
+                }
+              } catch { /* ignore — visual refresh, not critical */ }
+            }
             // Poll for the receipt PDF (generated async post-webhook), 6×2s —
             // fire-and-forget so it doesn't block the success UI. Mirrors the
             // mobile wallet's post-recharge receipt poll.
@@ -902,10 +909,7 @@ export default function WalletPage() {
           </div>
         )}
 
-        {/* ═══ Transaction history ═══
-            Not while the first load failed: without the account there is
-            nothing to list, and the skeleton would load forever. */}
-        {!loadError && (
+        {/* ═══ Transaction history ═══ */}
         <div>
           {/* Persistent receipts link — antes /wallet/receipts sólo era
               alcanzable tras una recarga; ahora siempre desde el wallet. */}
@@ -916,6 +920,10 @@ export default function WalletPage() {
             </Link>
           </div>
 
+          {/* Not the filters and the list while the first load failed:
+              without the account there is nothing to list, and the skeleton
+              would load forever. The receipts link above does not need it. */}
+          {!loadError && (<>
           <div className="wallet-filter-tabs" role="tablist" aria-label={t('wallet.filter_label', { defaultValue: 'Filtrar transacciones' })}>
             {FILTER_TAB_KEYS.map((tabKey) => {
               const tabLabel = filterTabLabel(tabKey, t);
@@ -1031,8 +1039,8 @@ export default function WalletPage() {
               )}
             </div>
           )}
+          </>)}
         </div>
-        )}
       </div>
     </main>
     </>
