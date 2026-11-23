@@ -45,7 +45,7 @@ const LANGUAGE_OPTIONS: { code: Language; nativeName: string }[] = [
   { code: 'en', nativeName: 'English' },
   { code: 'pt', nativeName: 'Português' },
 ];
-const PAYMENT_CYCLE: PaymentMethod[] = ['cash', 'tricicoin', 'mixed'];
+const PAYMENT_OPTIONS: PaymentMethod[] = ['cash', 'tricicoin', 'mixed'];
 
 export default function SettingsScreen() {
   const { t } = useTranslation('common');
@@ -164,28 +164,34 @@ export default function SettingsScreen() {
     }
   };
 
-  const togglePaymentMethod = async () => {
-    if (!customerProfile) return;
+  // QA R8-06: a tap used to switch to the next method, so a rider who only
+  // wanted to see the options changed their default without meaning to.
+  const [paymentSheetVisible, setPaymentSheetVisible] = useState(false);
+
+  const paymentOptionLabel = (method: PaymentMethod) =>
+    method === 'cash'
+      ? t('profile.payment_cash')
+      : method === 'tricicoin'
+        ? t('profile.payment_tricicoin')
+        : t('profile.payment_mixed');
+
+  const selectPaymentMethod = async (next: PaymentMethod) => {
+    setPaymentSheetVisible(false);
+    if (!customerProfile || next === paymentMethod) return;
     triggerHaptic('light');
-    const idx = PAYMENT_CYCLE.indexOf(paymentMethod);
-    const next = PAYMENT_CYCLE[(idx + 1) % PAYMENT_CYCLE.length]!;
+    const previous = paymentMethod;
     // Optimistic update
     setPaymentMethod(next);
     try {
       await customerService.updateProfile(customerProfile.id, { default_payment_method: next });
     } catch (err) {
       // Revert on error
-      setPaymentMethod(paymentMethod);
+      setPaymentMethod(previous);
       logger.warn('[Settings] Failed to update payment method:', { error: String(err) });
     }
   };
 
-  const paymentLabel =
-    paymentMethod === 'cash'
-      ? t('profile.payment_cash')
-      : paymentMethod === 'tricicoin'
-        ? t('profile.payment_tricicoin')
-        : t('profile.payment_mixed');
+  const paymentLabel = paymentOptionLabel(paymentMethod);
 
   const handleNotificationToggle = async (enabled: boolean) => {
     setNotificationsEnabled(enabled);
@@ -294,7 +300,7 @@ export default function SettingsScreen() {
             tint="#22C55E"
             label={t('profile.payment_method')}
             value={paymentLabel}
-            onPress={customerProfile ? togglePaymentMethod : undefined}
+            onPress={customerProfile ? () => setPaymentSheetVisible(true) : undefined}
             isLast
           />
         </ProfileSection>
@@ -490,6 +496,37 @@ export default function SettingsScreen() {
                 }}
               >
                 <Text variant="body" style={{ fontWeight: selected ? '600' : '400' }}>{nativeName}</Text>
+                {selected && <Ionicons name="checkmark" size={20} color={tokens.accent.orange} />}
+              </Pressable>
+            );
+          })}
+        </View>
+      </BottomSheet>
+
+      <BottomSheet visible={paymentSheetVisible} onClose={() => setPaymentSheetVisible(false)}>
+        <Text variant="h4" className="mb-3">{t('profile.payment_method')}</Text>
+        <View accessibilityRole="radiogroup">
+          {PAYMENT_OPTIONS.map((method, i) => {
+            const selected = method === paymentMethod;
+            const label = paymentOptionLabel(method);
+            return (
+              <Pressable
+                key={method}
+                onPress={() => { void selectPaymentMethod(method); }}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: selected }}
+                accessibilityLabel={label}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  minHeight: 48,
+                  paddingHorizontal: 4,
+                  borderBottomWidth: i === PAYMENT_OPTIONS.length - 1 ? 0 : 1,
+                  borderBottomColor: tokens.line,
+                }}
+              >
+                <Text variant="body" style={{ fontWeight: selected ? '600' : '400' }}>{label}</Text>
                 {selected && <Ionicons name="checkmark" size={20} color={tokens.accent.orange} />}
               </Pressable>
             );

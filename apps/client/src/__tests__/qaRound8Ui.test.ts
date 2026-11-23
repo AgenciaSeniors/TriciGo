@@ -117,3 +117,22 @@ describe('R8-03: the history filters show their options', () => {
     expect(body).toContain('flex-wrap');
   });
 });
+
+describe('R8-06: the default payment method opens a list', () => {
+  const settings = parse('apps/client/app/profile/settings.tsx');
+
+  it('tapping the row opens the sheet and saves nothing', () => {
+    const rows = tags(settings, 'ProfileRow').filter((r) => attr(r, 'label')?.includes('profile.payment_method'));
+    expect(rows).toHaveLength(1);
+    const onPress = attr(rows[0]!, 'onPress') ?? '';
+    expect(onPress).toContain('setPaymentSheetVisible(true)');
+    expect(onPress).not.toMatch(/updateProfile|select|toggle/i);
+  });
+
+  it('the sheet lists the three methods as radios', () => {
+    const radios = tags(settings, 'Pressable').filter((p) => attr(p, 'onPress')?.includes('selectPaymentMethod('));
+    expect(radios).toHaveLength(1);
+    expect(attr(radios[0]!, 'accessibilityRole')).toContain('"radio"');
+    expect(settings.getText()).toContain("const PAYMENT_OPTIONS: PaymentMethod[] = ['cash', 'tricicoin', 'mixed'];");
+  });
+});
