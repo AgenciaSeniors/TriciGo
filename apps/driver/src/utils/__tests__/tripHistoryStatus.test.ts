@@ -36,6 +36,12 @@ describe('isPaidTrip (whether the row shows "Ganaste")', () => {
     expect(isPaidTrip({ status: 'disputed' })).toBe(false);
   });
 
+  it('is false for a completed trip that was never charged (a dispute opened mid-trip and then resolved)', () => {
+    // Resolving a dispute sets status = 'completed' without charging, so a ride that went to
+    // disputed before completing comes back as completed with no completed_at.
+    expect(isPaidTrip({ status: 'completed', completed_at: null })).toBe(false);
+  });
+
   it('is false for a canceled trip', () => {
     expect(isPaidTrip({ status: 'canceled', completed_at: null })).toBe(false);
     expect(isPaidTrip({ status: null })).toBe(false);
