@@ -20,7 +20,7 @@ Una ronda es una pasada por la app como la haría una persona, buscando lo que e
 
 Puede haber varias rondas a la vez. Cada una tiene su número, su dispositivo y su parte de la app, y nunca usan la misma cuenta.
 
-**Dónde estamos (2026-11-22):** las rondas 1 a 6 probaron la app del pasajero en Android: buscar, elegir el servicio, el viaje, las notificaciones y la accesibilidad. Sus arreglos están en master y salieron por OTA. La ronda 7 vuelve a probar los arreglos de la 6, y la ronda 8 recorre la billetera, el perfil, los ajustes y los idiomas. La sección 9 dice qué no probó nadie.
+**Dónde estamos (2026-11-23):** las rondas 1 a 8 probaron la app del pasajero en Android: buscar, elegir el servicio, el viaje, las notificaciones, la accesibilidad, la billetera, el perfil, los ajustes y los idiomas. Los arreglos de las rondas 1 a 7 están en master y salieron por OTA. R7-02 y los diez bugs de la ronda 8 siguen abiertos. La sección 9 dice qué falta probar.
 
 ## 2. Herramientas
 
@@ -209,22 +209,33 @@ Sirve sin teléfono, y es la única forma de probar sin internet. Lo mismo que `
 
 ## 9. Qué falta probar
 
-Las rondas 1 a 6 (del 17 al 22 de noviembre de 2026) probaron solo la app del pasajero en Android, y la 7 y la 8, que están en curso, también son del pasajero. Lo que sigue no lo probó nadie.
+Las rondas 1 a 8 (del 17 al 22 de noviembre de 2026) probaron solo la app del pasajero, y solo en Android. Esto es lo que queda, de lo más urgente a lo menos. Los bugs que figuran como "abierto" en `docs/qa/bugs-rondas.md` no se vuelven a anotar: si se ven distintos, se suma una nota a su ficha.
 
-- **App del conductor, entera** (necesita la cuenta de conductor de prueba de la sección 3):
-  - entrar, el registro y los documentos;
-  - conectarse y desconectarse;
-  - la tarjeta de la oferta, aceptar, llegar, iniciar y terminar el viaje, y cobrar en efectivo;
-  - el chat, las ganancias, la billetera, el perfil y las notificaciones.
-- **Pasajero, lo que quedó afuera:**
-  - envíos (Mensajería) con la prueba de entrega, con un destinatario de ficción;
-  - viajes programados (la app todavía no deja elegir la hora; la web sí);
-  - dividir la tarifa y regalos entre cuentas de prueba;
-  - la tarjeta de Moto Deportiva;
-  - cancelar dentro de los 2 minutos después de que el chofer aceptó;
-  - objetos perdidos y disputas, solo en viajes de prueba.
-- **Web (tricigo.com):** pedir un viaje, seguir un viaje compartido y la recarga desde el exterior, hasta la pantalla de pago.
-- **Panel admin:** solo con una cuenta del equipo, y solo mirar: ninguna acción sobre cuentas o viajes reales.
+1. **Volver a probar en un teléfono real** los arreglos que ya salieron por OTA y solo se probaron en el emulador o en ningún lado:
+   - R6-01 y R7-01 (#1265), con los pasos de sus fichas;
+   - volver a compartir el enlace del viaje (#1261): después de "Dejar de compartir" y compartir otra vez, tiene que volver a aparecer "Dejar de compartir";
+   - el turno del conductor (#1264): con el conductor en línea, cerrar la app desde Recientes ya no lo saca de línea, y los latidos siguen llegando. Para salir de línea hay que tocar "Desconectar". Necesita la cuenta de conductor de la sección 3.
+2. **Confirmar o descartar** lo que la ronda 8 vio en el código sin llegar a verlo en pantalla (sus notas en `docs/qa/bugs-rondas.md`):
+   - tocar "¿Llegaste a tu destino?" en la bandeja de notificaciones de la app abre el detalle del viaje, sin los botones para responder;
+   - en un viaje pagado en parte con la billetera y en parte en efectivo, el detalle dice solo TriciCoin;
+   - una segunda "Casa" no reemplaza a la primera en Lugares guardados;
+   - en Recargar, "25,50" se lee como 25.
+3. **App del conductor, entera** (necesita la cuenta de conductor de prueba de la sección 3):
+   - entrar, el registro y los documentos;
+   - conectarse y desconectarse;
+   - la tarjeta de la oferta, aceptar, llegar, iniciar y terminar el viaje, cobrar en efectivo y "Ya terminé el viaje";
+   - el chat, las ganancias, la billetera, el perfil y las notificaciones.
+4. **iPhone.** Ninguna ronda se hizo en iOS. La 1.8.1 (#1263) declara español, inglés y portugués en iOS y traduce los textos de los permisos, así que hay que verlos con el build de TestFlight. Apple no muestra el pedido de calificación en TestFlight: ese punto no se ve ahí. Esta guía maneja teléfonos Android: con un iPhone, el dev prueba a mano y Claude le arma el reporte.
+5. **Pasajero, lo que quedó afuera:**
+   - envíos (Mensajería) con la prueba de entrega, con un destinatario de ficción (completarlo manda un SMS real a ese número);
+   - viajes programados (la app todavía no deja elegir la hora; la web sí);
+   - dividir la tarifa y regalos entre cuentas de prueba (el código de QA Pasajero para recibir regalos está en las notas de la ronda 8);
+   - la tarjeta de Moto Deportiva;
+   - cancelar dentro de los 2 minutos después de que el chofer aceptó;
+   - objetos perdidos y disputas, solo en viajes de prueba;
+   - Lugares guardados, Notificaciones y Ayuda en inglés y en portugués.
+6. **Web (tricigo.com):** pedir un viaje, seguir un viaje compartido y la recarga desde el exterior, hasta la pantalla de pago.
+7. **Panel admin:** solo con una cuenta del equipo, y solo mirar: ninguna acción sobre cuentas o viajes reales.
 
 ## 10. El reporte
 
