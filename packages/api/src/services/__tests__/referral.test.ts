@@ -133,7 +133,7 @@ describe('referralService', () => {
 
       await expect(
         referralService.applyReferralCode('referee-id', 'NOTREAL'),
-      ).rejects.toThrow('Código de referido inválido');
+      ).rejects.toMatchObject({ code: 'REFERRAL_CODE_INVALID', message: 'Código de referido inválido' });
     });
 
     it('maps P0002 → "No puedes usar tu propio código"', async () => {
@@ -144,7 +144,7 @@ describe('referralService', () => {
 
       await expect(
         referralService.applyReferralCode('referee-id', 'OWN12345'),
-      ).rejects.toThrow('No puedes usar tu propio código');
+      ).rejects.toMatchObject({ code: 'REFERRAL_OWN_CODE', message: 'No puedes usar tu propio código' });
     });
 
     it('maps P0003 → "Ya usaste un código de referido"', async () => {
@@ -155,7 +155,7 @@ describe('referralService', () => {
 
       await expect(
         referralService.applyReferralCode('referee-id', 'AAAA1111'),
-      ).rejects.toThrow('Ya usaste un código de referido');
+      ).rejects.toMatchObject({ code: 'REFERRAL_ALREADY_USED', message: 'Ya usaste un código de referido' });
     });
 
     it('maps P0004 → asks to confirm the phone (00658)', async () => {
@@ -166,7 +166,10 @@ describe('referralService', () => {
 
       await expect(
         referralService.applyReferralCode('referee-id', 'AAAA1111'),
-      ).rejects.toThrow('Confirma tu teléfono para usar un código de referido.');
+      ).rejects.toMatchObject({
+        code: 'REFERRAL_PHONE_REQUIRED',
+        message: 'Confirma tu teléfono para usar un código de referido.',
+      });
     });
 
     it('falls back to legacy path when RPC missing (PGRST202)', async () => {
@@ -187,7 +190,7 @@ describe('referralService', () => {
 
       await expect(
         referralService.applyReferralCode('referee-id', 'NOMATCH1'),
-      ).rejects.toThrow('Código de referido inválido');
+      ).rejects.toMatchObject({ code: 'REFERRAL_CODE_INVALID', message: 'Código de referido inválido' });
     });
 
     it('rethrows non-mapped errors', async () => {

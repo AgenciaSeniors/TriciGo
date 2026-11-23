@@ -100,11 +100,14 @@ function NativeTripsScreen() {
     { value: 'moto_standard', label: t('onboarding.moto', { defaultValue: 'Moto' }) },
     { value: 'moto_deportiva', label: t('trip.moto_deportiva_badge', { defaultValue: 'Moto Deportiva' }) },
     { value: 'auto_standard', label: t('onboarding.auto', { defaultValue: 'Auto' }) },
+    { value: 'auto_confort', label: t('onboarding.vehicle_confort', { defaultValue: 'Confort' }) },
   ];
 
   const paymentMethods = [
     { value: 'cash', label: t('common.cash', { defaultValue: 'Efectivo' }) },
     { value: 'tricicoin', label: t('trip.tricicoin', { defaultValue: 'TriciCoin' }) },
+    // A TriciCoin ride the wallet did not cover is stored as mixed (00637).
+    { value: 'mixed', label: t('rider:payment.mixed', { defaultValue: 'Mixto' }) },
   ];
 
   const filterLabels = useMemo(() => ({

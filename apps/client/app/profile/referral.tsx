@@ -21,6 +21,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { ErrorState } from '@tricigo/ui/ErrorState';
+import { referralErrorKey } from '@/lib/referralErrorText';
 import type { Referral } from '@tricigo/types';
 
 const STATUS_DISPLAY: Record<string, { bg: string; text: string; key: string }> = {
@@ -125,7 +126,8 @@ export default function ReferralScreen() {
       setHasBeenReferred(true);
       fetchData();
     } catch (err) {
-      const message = err instanceof Error ? err.message : t('profile.referral_error');
+      const key = referralErrorKey(err);
+      const message = key ? t(key) : err instanceof Error ? err.message : t('profile.referral_error');
       Toast.show({ type: 'error', text1: t('error'), text2: message });
     } finally {
       setSubmitting(false);

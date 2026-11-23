@@ -23,7 +23,15 @@
     "recipient_name": "Destinatario",
     "recipient_phone": "Teléfono",
     "vehicle": "Vehículo de envío",
-    "weight": "Peso estimado (kg)"
+    "weight": "Peso estimado (kg)",
+    "otp_share_message": "TriciGo: te envío un paquete. Sigue el viaje aquí: {{url}}\n\nCódigo para recibirlo: {{otp}}",
+    "otp_copied": "Código copiado",
+    "share_with_recipient": "Comparte con el destinatario",
+    "otp_helper": "El conductor pedirá este código al destinatario para confirmar la entrega.",
+    "otp_copy": "Copiar código",
+    "tap_to_copy": "Toca para copiar",
+    "share_link_and_otp": "Compartir enlace y código",
+    "recipient": "Destinatario"
   },
 
   "home": {
@@ -349,7 +357,7 @@
     "stop_added": "Parada agregada",
     "max_stops_active": "Máximo de paradas alcanzado",
     "confirm_stop_title": "¿Agregar esta parada?",
-    "confirm_stop_note": "Es una estimación. El total final se calcula según la ruta real.",
+    "confirm_stop_note": "Este monto se suma a la tarifa del viaje.",
     "confirm_add_stop": "Confirmar parada",
     "extra_distance": "Distancia adicional",
     "extra_fare": "Tarifa adicional estimada",
@@ -531,7 +539,12 @@
     "finish_no": "No, todavía no",
     "finish_thanks_yes": "Listo, tu viaje se cierra en unos segundos",
     "finish_thanks_no": "Le avisamos a tu chofer",
-    "finish_error": "No se pudo enviar tu respuesta. Prueba de nuevo."
+    "finish_error": "No se pudo enviar tu respuesta. Prueba de nuevo.",
+    "scheduled_rides_label": "VIAJES PROGRAMADOS",
+    "trip_fare": "Tarifa del viaje",
+    "wait_charge": "Cargo por espera",
+    "tip": "Propina",
+    "stop_estimate_unavailable": "No pudimos calcular ahora cuánto cuesta la parada. Si la agregas, su costo se suma a la tarifa del viaje."
   },
 
   "dispute": {
@@ -676,7 +689,13 @@
     "clear_filters": "Limpiar filtros",
     "export_csv": "Exportar CSV",
     "route_map": "Recorrido",
-    "no_route_data": "Sin datos de recorrido"
+    "no_route_data": "Sin datos de recorrido",
+    "error_title": "Error al cargar viajes",
+    "no_results_title": "Sin resultados",
+    "no_results_description": "No hay viajes que coincidan con los filtros seleccionados.",
+    "no_rides_title": "Aún no has hecho viajes",
+    "no_rides_description": "Cuando completes tu primer viaje aparecerá aquí con todos los detalles.",
+    "request_cta": "Pide tu primer viaje"
   },
 
   "nearby": {

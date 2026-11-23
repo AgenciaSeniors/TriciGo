@@ -49,13 +49,26 @@ export function BalanceHeroCard({
         },
       ]}
     >
-      {/* Radial glow on the right */}
-      <View
-        style={[
-          styles.glow,
-          { backgroundColor: tokens.accent.orangeGlow },
-        ]}
-      />
+      {/* Radial glow on the right: concentric rings, each a faint layer of the
+          glow color, so it fades out with no edge (QA R8-07: a flat 140 px
+          block drew a hard rectangle across the card). */}
+      {GLOW_RINGS.map((size) => (
+        <View
+          key={size}
+          pointerEvents="none"
+          style={[
+            styles.glowRing,
+            {
+              width: size,
+              height: size,
+              borderRadius: size / 2,
+              top: GLOW_CENTER.top - size / 2,
+              right: GLOW_CENTER.right - size / 2,
+              backgroundColor: tokens.accent.orangeGlow,
+            },
+          ]}
+        />
+      ))}
 
       <View style={styles.labelRow}>
         <View style={[styles.labelDiamond, { backgroundColor: tokens.accent.orange }]} />
@@ -91,6 +104,11 @@ export function BalanceHeroCard({
   return inner;
 }
 
+/** Diameters of the glow rings, largest first; their layers add up toward the center. */
+const GLOW_RINGS = [260, 245, 230, 215, 200, 185, 170, 155, 140, 125, 110, 95, 80, 65, 50, 35] as const;
+/** Center of the glow, measured from the card's top and right edges. */
+const GLOW_CENTER = { top: 10, right: 30 } as const;
+
 const styles = StyleSheet.create({
   card: {
     borderRadius: 24,
@@ -99,15 +117,11 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     position: 'relative',
   },
-  glow: {
+  glowRing: {
     position: 'absolute',
-    right: 0,
-    top: 0,
-    width: 140,
-    height: '100%',
-    opacity: 0.6,
-    borderBottomRightRadius: 24,
-    borderTopRightRadius: 24,
+    // 16 layers of 5 % add up to about the old glow at the center; each step
+    // between rings is one or two color levels, so no ring edge shows.
+    opacity: 0.05,
   },
   labelRow: {
     flexDirection: 'row',
