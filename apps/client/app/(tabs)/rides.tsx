@@ -563,7 +563,10 @@ function NativeRidesScreen() {
         // A failed quiet reload leaves the list it had on screen.
         if (!cancelled && !quiet) setError(getErrorMessage(err));
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+          setRefreshing(false);
+        }
         firstLoadDoneRef.current = true;
       }
     }
@@ -613,37 +616,16 @@ function NativeRidesScreen() {
     }
   }, [rides.length, page]);
 
-  const onRefresh = useCallback(async () => {
+  // Pull-to-refresh is the same quiet reload as a focus, so the history
+  // effect's cancellation orders the two, and it refreshes the scheduled rides
+  // too: reading them from the history query (which never returns them)
+  // emptied "VIAJES PROGRAMADOS" on every pull.
+  const onRefresh = useCallback(() => {
+    if (!userId) return;
     setRefreshing(true);
-    setPage(0);
-    try {
-      if (!userId) return;
-      const data = await rideService.getRideHistoryFiltered({
-        userId,
-        page: 0,
-        pageSize: PAGE_SIZE,
-        status: filters.status,
-        serviceType: filters.serviceType as ServiceTypeSlug | undefined,
-        paymentMethod: filters.paymentMethod as PaymentMethod | undefined,
-        dateFrom: filters.dateFrom,
-        dateTo: filters.dateTo,
-      });
-      const now = new Date();
-      const scheduled = data.filter(
-        (r: Ride) => r.is_scheduled && r.scheduled_at && new Date(r.scheduled_at) > now && r.status === 'searching',
-      );
-      const history = data.filter(
-        (r: Ride) => !(r.is_scheduled && r.scheduled_at && new Date(r.scheduled_at) > now && r.status === 'searching'),
-      );
-      setScheduledRides(scheduled);
-      setRides(history);
-    } catch (err) {
-      logger.error('Error refreshing rides', { error: String(err) });
-      setError(getErrorMessage(err));
-    } finally {
-      setRefreshing(false);
-    }
-  }, [userId, filters]);
+    quietReloadRef.current = true;
+    setReloadTick((n) => n + 1);
+  }, [userId]);
 
   const renderItem = useCallback(({ item, index }: { item: Ride; index: number }) => {
     // BUG-293: pick the right currency based on payment_method.

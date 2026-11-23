@@ -258,6 +258,45 @@ describe('Mis viajes (native) on focus', () => {
   });
 });
 
+describe('Mis viajes (native) pull-to-refresh', () => {
+  beforeEach(() => {
+    rideApi.getScheduledRides.mockResolvedValue([
+      ride('s', 'Coppelia', { status: 'searching', is_scheduled: true, scheduled_at: '2026-12-01T15:00:00Z' }),
+    ]);
+  });
+
+  it('keeps the scheduled rides on screen', async () => {
+    rideApi.getRideHistoryFiltered.mockResolvedValue([ride('a', 'Capitolio')]);
+    await mount(RidesScreen);
+    expect(screenText()).toContain('VIAJES PROGRAMADOS');
+
+    click('pull-to-refresh');
+    await settle();
+    // The history query never returns scheduled rides; reading them from it
+    // emptied the section on every pull.
+    expect(screenText()).toContain('VIAJES PROGRAMADOS');
+    expect(screenText()).toContain('Capitolio');
+  });
+
+  it('is not overwritten by a reload on focus that answers after it', async () => {
+    rideApi.getRideHistoryFiltered.mockResolvedValueOnce([ride('a', 'Capitolio')]);
+    await mount(RidesScreen);
+
+    const late = deferred<unknown[]>();
+    rideApi.getRideHistoryFiltered.mockReturnValueOnce(late.promise);
+    await act(async () => { focusScreen(); });
+
+    rideApi.getRideHistoryFiltered.mockResolvedValueOnce([ride('n', 'Viaje nuevo'), ride('a', 'Capitolio')]);
+    click('pull-to-refresh');
+    await settle();
+    expect(screenText()).toContain('Viaje nuevo');
+
+    late.resolve([ride('a', 'Capitolio')]);
+    await settle();
+    expect(screenText()).toContain('Viaje nuevo');
+  });
+});
+
 // ── TriciCoin ───────────────────────────────────────────────
 
 function balance(available: number) {
@@ -328,19 +367,70 @@ describe('TriciCoin (native) on focus', () => {
     expect(screenText()).toContain(formatTriciCoin(5594));
   });
 
-  it('re-reads every page of movements already loaded', async () => {
+  it('loads the next page of movements at the end of the list', async () => {
+    // Pages like walletService.getTransactions(accountId, page, pageSize).
+    const all = movements(25);
     walletApi.getBalance.mockResolvedValue(balance(5794));
-    walletApi.getTransactions.mockResolvedValueOnce(movements(20));
+    walletApi.getTransactions.mockImplementation(async (_id: string, page: number, size: number) =>
+      all.slice(page * size, page * size + size));
     await mount(WalletScreen);
-    walletApi.getTransactions.mockResolvedValueOnce(movements(3, 20));
+    expect(screenText()).not.toContain('Movimiento 20');
+
     click('end-reached');
     await settle();
-    expect(walletApi.getTransactions).toHaveBeenLastCalledWith('acc-1', 20, 20);
+    // A page index, not an offset: 20 asked for rows 400-419.
+    expect(walletApi.getTransactions).toHaveBeenLastCalledWith('acc-1', 1, 20);
+    expect(screenText()).toContain('Movimiento 24');
+  });
 
-    walletApi.getTransactions.mockResolvedValueOnce(movements(23));
+  it('re-reads every page of movements already loaded', async () => {
+    const all = movements(25);
+    walletApi.getBalance.mockResolvedValue(balance(5794));
+    walletApi.getTransactions.mockImplementation(async (_id: string, page: number, size: number) =>
+      all.slice(page * size, page * size + size));
+    await mount(WalletScreen);
+    click('end-reached');
+    await settle();
+
     await act(async () => { focusScreen(); });
     await settle();
 
     expect(walletApi.getTransactions).toHaveBeenLastCalledWith('acc-1', 0, 40);
+    expect(screenText()).toContain('Movimiento 0');
+    expect(screenText()).toContain('Movimiento 24');
+  });
+
+  it('does not put back an older balance that answers after a newer one', async () => {
+    walletApi.getBalance.mockResolvedValueOnce(balance(5794));
+    await mount(WalletScreen);
+
+    const late = deferred<ReturnType<typeof balance>>();
+    walletApi.getBalance.mockReturnValueOnce(late.promise);
+    await act(async () => { focusScreen(); });
+    walletApi.getBalance.mockResolvedValueOnce(balance(5594));
+    click('pull-to-refresh');
+    await settle();
+    expect(screenText()).toContain(formatTriciCoin(5594));
+
+    late.resolve(balance(5794));
+    await settle();
+    expect(screenText()).toContain(formatTriciCoin(5594));
+    expect(screenText()).not.toContain(formatTriciCoin(5794));
+  });
+
+  it('keeps what an older refresh read when the newer one fails', async () => {
+    walletApi.getBalance.mockResolvedValueOnce(balance(5794));
+    await mount(WalletScreen);
+
+    const focusRead = deferred<ReturnType<typeof balance>>();
+    walletApi.getBalance.mockReturnValueOnce(focusRead.promise);
+    await act(async () => { focusScreen(); });
+    walletApi.getBalance.mockRejectedValueOnce(new Error('Network request failed'));
+    click('pull-to-refresh');
+    await settle();
+
+    focusRead.resolve(balance(5594));
+    await settle();
+    expect(screenText()).toContain(formatTriciCoin(5594));
   });
 });

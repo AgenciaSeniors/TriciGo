@@ -70,6 +70,25 @@ describe('R9-08: the "not available" screen of lost item and dispute', () => {
     for (const rel of screens) expect(read(rel)).not.toContain('Feature not available');
   });
 
+  it('shows it while the feature flag is off, before the form', () => {
+    for (const [rel, flag, form] of [
+      ['app/ride/lost-item/[rideId].tsx', 'lost_and_found_enabled', 'lostItemService.'],
+      ['app/ride/dispute/[rideId].tsx', 'formal_disputes_enabled', 'disputeService.'],
+    ] as const) {
+      const code = read(rel);
+      const gate = code.match(new RegExp(`const (\\w+) = useFeatureFlag\\('${flag}'\\);`));
+      expect(gate, rel).not.toBeNull();
+      const guard = code.indexOf(`if (!${gate![1]}) {`);
+      const text = code.indexOf("t('common:errors.feature_unavailable'");
+      expect(guard, rel).toBeGreaterThan(-1);
+      // The unavailable text sits inside that early return, before any call
+      // that sends the form.
+      expect(text).toBeGreaterThan(guard);
+      expect(code.indexOf('return', guard)).toBeLessThan(text);
+      expect(code.indexOf(form)).toBeGreaterThan(text);
+    }
+  });
+
   it('reads the text from the locale files', () => {
     for (const rel of screens) expect(read(rel)).toContain("t('common:errors.feature_unavailable'");
     expect(i18n.getFixedT('es', 'common')('errors.feature_unavailable')).toBe('Esta función todavía no está disponible.');

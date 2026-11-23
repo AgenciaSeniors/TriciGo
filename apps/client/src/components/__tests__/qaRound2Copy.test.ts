@@ -52,8 +52,11 @@ function tr(lng: string, key: string, options?: Record<string, unknown>): string
 const home = source('../../../app/(tabs)/index.tsx');
 const idleView = between(home, 'function IdleView', 'function isValidCoordinate');
 const searchingView = between(home, 'function SearchingView', 'export default function HomeScreen');
-// The Mensajería form inside the service picker (QA R9-06).
-const deliveryForm = between(home, '{/* Delivery form — shown when mensajeria selected */}', '{/* Passenger count selector.');
+// The Mensajería form inside the service picker (QA R9-06), plus the vehicle
+// names and the "vehicle can't take it" note computed above the JSX.
+const deliveryForm =
+  between(home, 'const deliveryVehicleLabels', 'const selectedEstimateSlug') +
+  between(home, '{/* Delivery form — shown when mensajeria selected */}', '{/* Passenger count selector.');
 
 beforeAll(() => {
   bootI18n();

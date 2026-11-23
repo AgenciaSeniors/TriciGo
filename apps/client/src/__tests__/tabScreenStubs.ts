@@ -67,7 +67,15 @@ function FlatList(props: Props) {
     typeof props.onEndReached === 'function'
       ? createElement('button', { onClick: () => (props.onEndReached as () => void)() }, 'end-reached')
       : null,
+    // Stands for pulling the list down.
+    pullToRefresh(props.refreshControl),
   );
+}
+
+function pullToRefresh(control: unknown): ReactNode {
+  if (!isValidElement(control)) return null;
+  const onRefresh = (control.props as { onRefresh?: () => void }).onRefresh;
+  return typeof onRefresh === 'function' ? createElement('button', { onClick: () => onRefresh() }, 'pull-to-refresh') : null;
 }
 
 export const reactNativeStub = {

@@ -3449,6 +3449,15 @@ function SelectingView({ openPicker }: {
     }
   }, [selectedDeliveryOption, setDeliveryField]);
 
+  // The same names the service picker uses, so the vehicle chips and the
+  // note under them follow the app language (QA R9-06).
+  const deliveryVehicleLabels = useMemo<Record<'moto' | 'triciclo' | 'auto' | 'confort', string>>(() => ({
+    moto: t('service_type.moto_standard', { defaultValue: 'Moto' }),
+    triciclo: t('service_type.triciclo_basico', { defaultValue: 'Triciclo' }),
+    auto: t('service_type.auto_standard', { defaultValue: 'Auto' }),
+    confort: t('service_type.auto_confort', { defaultValue: 'Confort' }),
+  }), [t]);
+
   const deliveryBlockedNote = useMemo(() => {
     const blocked = deliveryVehicleOptions.filter((o) => !o.compatibility.compatible);
     if (blocked.length === 0) return null;
@@ -3458,10 +3467,10 @@ function SelectingView({ openPicker }: {
       });
     }
     const first = blocked[0]!;
-    const label = ({ moto: 'Moto', triciclo: 'Triciclo', auto: 'Auto', confort: 'Confort' } as const)[first.type];
+    const label = deliveryVehicleLabels[first.type];
     const reason = INCOMPATIBILITY_REASON_LABELS[first.compatibility.reason ?? '']?.[deliveryReasonLang];
     return reason ? `${label}: ${reason.toLowerCase()}` : null;
-  }, [deliveryVehicleOptions, deliveryReasonLang, t]);
+  }, [deliveryVehicleOptions, deliveryReasonLang, deliveryVehicleLabels, t]);
 
   // Compute selectedEstimate from allFareEstimates for the current service type.
   // Mensajería se cobra al precio del VEHÍCULO elegido (alinea con la web): resuelve
@@ -4185,14 +4194,7 @@ function SelectingView({ openPicker }: {
                 <Text variant="caption" color="tertiary" style={{ marginBottom: 4 }}>{t('delivery.vehicle', { defaultValue: 'Vehículo de envío' })}</Text>
                 <View style={{ flexDirection: 'row', gap: 8, marginBottom: 4 }}>
                   {(['moto', 'triciclo', 'auto', 'confort'] as const).map((vt) => {
-                    // The same names the service picker uses, so they follow
-                    // the app language (QA R9-06).
-                    const vLabel = ({
-                      moto: t('service_type.moto_standard', { defaultValue: 'Moto' }),
-                      triciclo: t('service_type.triciclo_basico', { defaultValue: 'Triciclo' }),
-                      auto: t('service_type.auto_standard', { defaultValue: 'Auto' }),
-                      confort: t('service_type.auto_confort', { defaultValue: 'Confort' }),
-                    })[vt];
+                    const vLabel = deliveryVehicleLabels[vt];
                     const isSel = draft.delivery.deliveryVehicleType === vt;
                     // Dispatch enforces accepts_cargo, weight and category
                     // fail-closed (00326 + 00512). Picking a vehicle that

@@ -318,7 +318,9 @@ function WebWalletScreen() {
     setLoadingMore(true);
     try {
       const nextPage = page + 1;
-      const txns = await walletService.getTransactions(accountId, nextPage * PAGE_SIZE, PAGE_SIZE);
+      // A page index: the service turns it into the row range. Passing
+      // nextPage * PAGE_SIZE asked for rows 400-419 and loaded nothing.
+      const txns = await walletService.getTransactions(accountId, nextPage, PAGE_SIZE);
       const typed = txns as TransactionWithAmount[];
       setTransactions((prev) => [...prev, ...typed]);
       setPage(nextPage);
@@ -764,9 +766,11 @@ function NativeWalletScreen() {
   // Pages of movements on screen, read when a refresh keeps them (below).
   const pageRef = useRef(0);
   useEffect(() => { pageRef.current = page; }, [page]);
-  // Only the latest fetch writes: an older one that answers later (a refresh
-  // on focus next to a pull-to-refresh) would put old figures back.
+  // Results are written in the order the fetches started: an older one that
+  // answers after a newer one (a refresh on focus next to a pull-to-refresh)
+  // is dropped, but if the newer one fails the older one still counts.
   const fetchSeqRef = useRef(0);
+  const appliedSeqRef = useRef({ balance: 0, movements: 0, receipts: 0 });
   // Set once the first load ends; until then a focus has nothing to refresh.
   const firstLoadDoneRef = useRef(false);
 
@@ -779,7 +783,11 @@ function NativeWalletScreen() {
   const fetchData = useCallback(async (options?: { keepLoadedPages?: boolean }) => {
     if (!userId) return;
     const seq = ++fetchSeqRef.current;
-    const isLatest = () => seq === fetchSeqRef.current;
+    const takes = (part: 'balance' | 'movements' | 'receipts') => {
+      if (seq <= appliedSeqRef.current[part]) return false;
+      appliedSeqRef.current[part] = seq;
+      return true;
+    };
     try {
       const [, balanceData, account, rate] = await Promise.all([
         walletService.ensureAccount(userId),
@@ -787,25 +795,27 @@ function NativeWalletScreen() {
         walletService.getAccount(userId),
         exchangeRateService.getUsdCupRate().catch(() => null),
       ]);
-      if (!isLatest()) return;
-      setBalance(balanceData);
-      setAccountId(account?.id ?? null);
-      if (rate) setExchangeRate(rate);
+      if (takes('balance')) {
+        setBalance(balanceData);
+        setAccountId(account?.id ?? null);
+        if (rate) setExchangeRate(rate);
+      }
 
       if (account?.id) {
         const pages = options?.keepLoadedPages ? pageRef.current + 1 : 1;
         const limit = pages * PAGE_SIZE;
         const txns = await walletService.getTransactions(account.id, 0, limit);
-        if (!isLatest()) return;
-        setTransactions(txns as TransactionWithAmount[]);
-        setPage(pages - 1);
-        setHasMore((txns as TransactionWithAmount[]).length >= limit);
+        if (takes('movements')) {
+          setTransactions(txns as TransactionWithAmount[]);
+          setPage(pages - 1);
+          setHasMore((txns as TransactionWithAmount[]).length >= limit);
+        }
       }
 
       // Wallet v2 PR 4: load user receipts for the download button.
       try {
         const receipts = await walletService.getReceipts(userId, 100);
-        if (!isLatest()) return;
+        if (!takes('receipts')) return;
         const map = new Map<string, { receipt_no: string; pdf_storage_path: string | null }>();
         for (const r of receipts) {
           map.set(r.payment_intent_id, { receipt_no: r.receipt_no, pdf_storage_path: r.pdf_storage_path });
@@ -861,7 +871,9 @@ function NativeWalletScreen() {
     setLoadingMore(true);
     try {
       const nextPage = page + 1;
-      const txns = await walletService.getTransactions(accountId, nextPage * PAGE_SIZE, PAGE_SIZE);
+      // A page index: the service turns it into the row range. Passing
+      // nextPage * PAGE_SIZE asked for rows 400-419 and loaded nothing.
+      const txns = await walletService.getTransactions(accountId, nextPage, PAGE_SIZE);
       const typed = txns as TransactionWithAmount[];
       setTransactions((prev) => [...prev, ...typed]);
       setPage(nextPage);
