@@ -17,8 +17,9 @@
 -- Both now count 'completed' and 'disputed'. Each one already filters on
 -- completed_at, so a ride that went to 'disputed' before completing
 -- (valid_transitions still allows in_progress and arrived_at_destination ->
--- disputed; no ride ever did it) was never charged and stays out. On 2026-11-23 there were no disputed rides
--- and formal_disputes_enabled was off: nothing that is shown today changes.
+-- disputed; no ride ever did it) was never charged and stays out. On
+-- 2026-11-23 there were no disputed rides and formal_disputes_enabled was off:
+-- nothing that is shown today changes.
 --
 -- Patched in place from the live bodies, one guarded replacement each: a body
 -- that is neither the expected one nor the patched one stops the migration.
