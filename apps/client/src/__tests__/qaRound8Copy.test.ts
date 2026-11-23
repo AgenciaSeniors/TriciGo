@@ -107,7 +107,7 @@ describe('ride history copy (R8-01)', () => {
   it('names every service of the history filter in es, en and pt', () => {
     const list = rides.match(/const HISTORY_SERVICE_TYPES = \[([^\]]+)\]/)?.[1] ?? '';
     const services = [...list.matchAll(/'(\w+)'/g)].map((m) => m[1]!);
-    expect(services).toContain('auto_confort');
+    expect(services).toEqual(['triciclo_basico', 'moto_standard', 'moto_deportiva', 'auto_standard', 'auto_confort', 'mensajeria']);
     expect(missing(services.map((service) => ({ ns: 'rider', key: `service_type.${service}` })))).toEqual([]);
   });
 

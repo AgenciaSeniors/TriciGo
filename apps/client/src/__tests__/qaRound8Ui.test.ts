@@ -94,3 +94,26 @@ describe('R8-07: the balance card glows have no straight edge', () => {
     expect(attr(glows[0]!, 'style')).toContain('StyleSheet.absoluteFillObject');
   });
 });
+
+describe('R8-03: the history filters show their options', () => {
+  const filters = parse('packages/ui/src/HistoryFilters.tsx');
+
+  it('no absolute menu lives inside a ScrollView, where it was clipped', () => {
+    for (const scroll of tags(filters, 'ScrollView')) {
+      const element = scroll.parent;
+      walk(element, (n) => {
+        if ((ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && /\babsolute\b/.test(attr(n, 'className') ?? '')) {
+          throw new Error(`absolute element inside a ScrollView: ${n.getText().slice(0, 80)}`);
+        }
+      });
+    }
+    // DropdownChip is rendered inside the ScrollView: it must not draw its own menu.
+    expect(fn(filters, 'DropdownChip').getText()).not.toMatch(/\babsolute\b/);
+  });
+
+  it('the open dropdown lists its options below the row', () => {
+    const body = fn(filters, 'HistoryFilters').getText();
+    expect(body).toContain('openDropdown &&');
+    expect(body).toContain('flex-wrap');
+  });
+});
