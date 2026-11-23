@@ -2465,7 +2465,7 @@ En un envío (`rides.ride_mode = 'cargo'`), quien lo manda casi nunca va en el a
 - **Siguen con texto de viaje en un envío, fuera de la 00702:** el SMS de `notify_ride_status_sms` ("TriciGo: Viaje completado") y el aviso a los contactos de confianza de `notify_trusted_contacts_on_complete` ("llegó a su destino de forma segura"), que no mira `ride_mode`.
 - **Cuerpos tras 00702** (parche en sitio con verja md5): `notify_ride_status_change` `77b86ba3…/5412` y `check_proximity_notification` `4c03b6ef…/3396`. Una migración que redefina cualquiera de las dos parte de estos cuerpos y conserva las líneas `-- 00702` (y en `notify_ride_status_change`, también el bloque `-- 00699`). Si no, un envío vuelve a recibir los push de viaje sin ningún error.
 - Ensayo: `supabase/tests/00702/run.sh` (sin la migración fallan los 5 casos de envío; con ella pasa todo, aplicada dos veces, con una copia CRLF y pruebas negativas de sus verjas). En Windows, psql necesita `PGCLIENTENCODING=UTF8` (`run.sh` ya lo exporta): sin eso lee los acentos del andamio en la página de códigos de la consola y el andamio corta con "is not the production body".
-- **Estado:** no aplicada en prod. Las apps no dependen de ella: los push solo llevan texto.
+- **Estado: aplicada en prod el 2026-11-23** por MCP (`20261123224936`), dentro de un `DO` que leyó el archivo del commit `43fd4f7a` desde `net._http_response` y lo ejecutó solo si su md5 era el del repo (`e3774ca5…`). Verificado por objeto: los dos md5 de arriba, sin `\r`, dueño `postgres`, SECURITY DEFINER y sin EXECUTE para `anon` ni `authenticated`. Probado antes y después en un bloque revertido con QA Pasajero y QA Moto: un envío completo (con su prueba de entrega) da los textos de paquete y uno de pasajero los de siempre.
 
 ---
 
