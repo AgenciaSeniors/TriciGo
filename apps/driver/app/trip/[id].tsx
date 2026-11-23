@@ -51,15 +51,15 @@ export default function TripDetailScreen() {
           }
 
           // Fetch lost item if the ride completed (a disputed ride did too)
-          if (rideData && isPaidTrip(rideData.status)) {
+          if (rideData && isPaidTrip(rideData)) {
             try {
               const li = await lostItemService.getLostItemByRide(id);
               if (!cancelled) setLostItem(li);
             } catch { /* no lost item */ }
           }
 
-          // Fetch route location events for completed, disputed and canceled rides
-          if (rideData && (isPaidTrip(rideData.status) || rideData.status === 'canceled')) {
+          // Fetch route location events for completed/canceled rides
+          if (rideData && (rideData.status === 'completed' || rideData.status === 'canceled')) {
             try {
               const events = await locationService.getRideLocationEvents(id);
               if (!cancelled && events.length > 0) {

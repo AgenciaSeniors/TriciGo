@@ -4,7 +4,7 @@
  * 'disputed', and resolving the dispute moves it back. A refund comes out of
  * platform_revenue (process_dispute_refund), never out of the driver's wallet,
  * so the trip keeps its place in "Viajes" and its earnings while the dispute
- * is open. Same mapping as the rider's history.
+ * is open.
  */
 export type TripHistoryStatus = 'completed' | 'canceled' | 'disputed';
 
@@ -16,8 +16,15 @@ export function tripHistoryStatus(status: string | null | undefined): TripHistor
   return 'canceled';
 }
 
-export function isPaidTrip(status: string | null | undefined): boolean {
-  return status === 'completed' || status === 'disputed';
+/**
+ * Whether a trip shows "Ganaste". valid_transitions still lets an in-progress
+ * ride go to 'disputed' (no ride ever did): that one was never charged and has
+ * no completed_at, so it shows no earnings. The earnings queries leave it out
+ * the same way, because they filter on completed_at.
+ */
+export function isPaidTrip(trip: { status?: string | null; completed_at?: string | null }): boolean {
+  if (trip.status === 'completed') return true;
+  return trip.status === 'disputed' && trip.completed_at != null;
 }
 
 /**

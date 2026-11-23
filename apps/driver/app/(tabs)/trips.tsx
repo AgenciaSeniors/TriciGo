@@ -256,7 +256,7 @@ function NativeTripsScreen() {
   const renderItem = useCallback(({ item }: { item: Ride & { commission_amount?: number | null } }) => {
     // A disputed trip was paid when it completed: it shows its earnings like a
     // completed one, with its own pill.
-    const isCompleted = isPaidTrip(item.status);
+    const isCompleted = isPaidTrip(item);
     const rowStatus = tripHistoryStatus(item.status);
     const netEarningsCup = isCompleted ? tripNetEarnings(item, commissionRate) : 0;
     const chargedCup = isCompleted ? riderChargedTotal(item) : (item.estimated_fare_cup ?? 0);

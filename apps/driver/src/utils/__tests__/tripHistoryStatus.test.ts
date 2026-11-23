@@ -23,14 +23,22 @@ describe('tripHistoryStatus (the pill of a trip in "Viajes" and its detail)', ()
 });
 
 describe('isPaidTrip (whether the row shows "Ganaste")', () => {
-  it('is true for a completed trip and for a disputed one, which was paid when it completed', () => {
-    expect(isPaidTrip('completed')).toBe(true);
-    expect(isPaidTrip('disputed')).toBe(true);
+  const at = '2026-11-22T00:23:11Z';
+
+  it('is true for a completed trip and for a disputed one that completed', () => {
+    expect(isPaidTrip({ status: 'completed', completed_at: at })).toBe(true);
+    expect(isPaidTrip({ status: 'disputed', completed_at: at })).toBe(true);
+  });
+
+  it('is false for a disputed trip that never completed, so it shows no earnings from the estimate', () => {
+    // valid_transitions still allows in_progress -> disputed; such a ride was never charged.
+    expect(isPaidTrip({ status: 'disputed', completed_at: null })).toBe(false);
+    expect(isPaidTrip({ status: 'disputed' })).toBe(false);
   });
 
   it('is false for a canceled trip', () => {
-    expect(isPaidTrip('canceled')).toBe(false);
-    expect(isPaidTrip(null)).toBe(false);
+    expect(isPaidTrip({ status: 'canceled', completed_at: null })).toBe(false);
+    expect(isPaidTrip({ status: null })).toBe(false);
   });
 
   it('agrees with the statuses the earnings queries ask for', () => {
