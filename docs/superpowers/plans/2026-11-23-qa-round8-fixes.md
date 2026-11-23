@@ -247,3 +247,19 @@ Work id `qa-round8-fixes-plan`, reviewed by Codex (`cross-plan-tricigo`).
   - R1-04: the help answers fixed 2 minutes, but the window is per service (180 s for Mensajería). The answers no longer state minutes.
   - R1-05 (reservation): the driver and web chats did not follow the ride status. Both now pass one.
 - **Round 2: FIX_NAO_CONFIRMADO.** R1-01, R1-02 and R1-04 confirmed. R1-03 not: deciding by the presentation kind would replace an admin's note on a positive adjustment, which the classifier calls `refund`. Fixed in the plan without a third round, as the skill says: the decision now reads the raw `type` and `reference_type`, and the test builds the label through the real classifier with a positive `adjustment`.
+
+## Area reviews of the code
+
+`pnpm review:areas` listed money, dispatch and access. The three read-only reviewers found no P0 or P1. What they found and what changed (commit `a6184da9`):
+
+- **Money P2:** deciding history titles by ledger type hid people's text: `send_gift` stores the sender's note in the description ("Feliz cumple"), and recharge rows carry the USD paid. `transactionTitle` now translates only the fixed server texts measured in production (180 days, 2026-11-23), each tied to the ledger types that write it: "Pago de viaje #…", "Comision viaje efectivo #…", "Comisión · viaje en efectivo", "Ajuste por tipo de cambio (ancla USD)", "Regalo", "Regalo recibido", "Transferencia enviada", "Recarga vía NETOPIA". Everything else stays as written.
+- **Money and dispatch P2:** when the stop estimate failed, the app showed "+0" next to the new note that the amount is added. Both the app and the web now say the cost could not be calculated, and show the note only with an amount.
+- **Dispatch P2:** the "Mensajería" history filter, reachable now that the options show, filtered `service_type = 'mensajeria'`, but deliveries are stored with the vehicle's slug and `ride_mode = 'cargo'`. It filters by `ride_mode` now, and a vehicle filter leaves deliveries out.
+- **Minor, also fixed:**
+  - Mixto in the payment filters, Confort in the driver's.
+  - Before-pickup quick replies also drop on closed rides.
+  - The web chat reads only `rides.status` and keeps polling while the status is unknown.
+  - A failed default payment save shows a toast, and one save runs at a time.
+  - A pasted `1e400` counts as above the recharge cap.
+  - Referral error codes are typed and shared with the invite deep link.
+- **Decided on the emulator:** the home glow uses 16 rings at 5 % (not 6 at 13 %): with 6, the steps between rings showed.
