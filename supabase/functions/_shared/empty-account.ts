@@ -5,8 +5,9 @@
 // that number to the driver's old account, and in a self-service recovery it
 // deletes the new account the driver signed in with. It only ever deletes an
 // account with nothing in it: the same blockers as admin-delete-pending-account
-// (system account, staff, money, rides) plus a driver application that was
-// already submitted. The deletion itself is the same three steps that function
+// (system account, staff, money, rides), plus any movement in its wallets
+// (a gift received and passed on leaves a zero balance and a history) and a
+// driver application that was already submitted. The deletion itself is the same three steps that function
 // runs: prepare_account_deletion, Storage cleanup, GoTrue.
 //
 // Pure decision plus a thin loader and deleter over an injected client, so
@@ -22,7 +23,13 @@ export const SYSTEM_USER_IDS: ReadonlySet<string> = new Set([
   '00000000-0000-0000-0000-000000000099',
 ]);
 
-export type AccountBlocker = 'system_account' | 'is_staff' | 'has_balance' | 'has_rides' | 'profile_submitted';
+export type AccountBlocker =
+  | 'system_account'
+  | 'is_staff'
+  | 'has_balance'
+  | 'has_history'
+  | 'has_rides'
+  | 'profile_submitted';
 
 export interface AccountFacts {
   userId: string;
@@ -31,6 +38,8 @@ export interface AccountFacts {
   driverStatus: string | null;
   walletBalance: number;
   walletHeld: number;
+  /** Ledger entries on any of its wallets. */
+  ledgerEntries: number;
   ridesAsCustomer: number;
   ridesAsDriver: number;
 }
@@ -40,6 +49,7 @@ export function accountBlockers(f: AccountFacts): AccountBlocker[] {
   if (SYSTEM_USER_IDS.has(f.userId)) out.push('system_account');
   if (isPanelRole(f.role)) out.push('is_staff');
   if (f.walletBalance !== 0 || f.walletHeld !== 0) out.push('has_balance');
+  if (f.ledgerEntries > 0) out.push('has_history');
   if (f.ridesAsCustomer > 0 || f.ridesAsDriver > 0) out.push('has_rides');
   if (f.driverStatus !== null && f.driverStatus !== 'pending_verification') out.push('profile_submitted');
   return out;
@@ -67,8 +77,16 @@ export async function loadAccountFacts(
     .from('driver_profiles').select('id, status').eq('user_id', userId).maybeSingle();
   if (dErr) throw new Error(`driver_profile_lookup_failed: ${(dErr as QueryError).message}`);
   const { data: wallets, error: wErr } = await admin
-    .from('wallet_accounts').select('balance, held_balance').eq('user_id', userId);
+    .from('wallet_accounts').select('id, balance, held_balance').eq('user_id', userId);
   if (wErr) throw new Error(`wallet_lookup_failed: ${(wErr as QueryError).message}`);
+  const walletIds = ((wallets ?? []) as { id?: string }[]).map((w) => w.id).filter((id): id is string => !!id);
+  let ledgerEntries = 0;
+  if (walletIds.length > 0) {
+    const { count, error: lErr } = await admin
+      .from('ledger_entries').select('id', { count: 'exact', head: true }).in('account_id', walletIds);
+    if (lErr) throw new Error(`ledger_lookup_failed: ${(lErr as QueryError).message}`);
+    ledgerEntries = count ?? 0;
+  }
   // 'canceled' (one L) is the ride_status label; a canceled ride is not history.
   const { count: asCustomer, error: cErr } = await admin
     .from('rides').select('id', { count: 'exact', head: true })
@@ -90,6 +108,7 @@ export async function loadAccountFacts(
     driverProfileId: (dp?.id as string | undefined) ?? null,
     walletBalance: rows.reduce((s, w) => s + Number(w.balance ?? 0), 0),
     walletHeld: rows.reduce((s, w) => s + Number(w.held_balance ?? 0), 0),
+    ledgerEntries,
     ridesAsCustomer: asCustomer ?? 0,
     ridesAsDriver: asDriver,
   };

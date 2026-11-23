@@ -154,7 +154,7 @@ describe('email-code', () => {
     expect(db.calls.some((c) => c.table === 'users' && c.op === 'update')).toBe(false);
   });
 
-  it('stores the address unconfirmed, then mails a code that never comes back in the response', async () => {
+  it('issues the code first, then stores the address unconfirmed and mails a code that never comes back', async () => {
     db.rpc.email_code_issue = issued();
     const res = await handler(call({ action: 'send_confirm', email: 'Ana@Example.com' }));
     expect(res.status).toBe(200);
@@ -163,9 +163,9 @@ describe('email-code', () => {
     expect(JSON.stringify(body)).not.toContain('123456');
     const update = db.calls.find((c) => c.table === 'users' && c.op === 'update');
     expect(update?.args[0]).toEqual({ email: 'ana@example.com', email_verified_at: null });
-    expect(order().indexOf('users:update')).toBeLessThan(order().indexOf('rpc:email_code_issue:rpc'));
+    expect(order().indexOf('rpc:email_code_issue:rpc')).toBeLessThan(order().indexOf('users:update'));
     expect(db.calls.find((c) => c.table === 'rpc:email_code_issue')?.args[0]).toEqual({
-      p_requester: USER_ID, p_purpose: 'confirm_email', p_identity: null,
+      p_requester: USER_ID, p_purpose: 'confirm_email', p_identity: null, p_email: 'ana@example.com',
     });
     expect(relay).toHaveBeenCalledTimes(1);
     expect(relayed()).toMatchObject({ recipient_email: 'ana@example.com', subject: 'Tu código para confirmar tu correo en TriciGo' });
@@ -178,6 +178,8 @@ describe('email-code', () => {
     expect(res.status).toBe(429);
     expect(await res.json()).toEqual({ error: 'cooldown', retry_after_s: 42 });
     expect(relay).not.toHaveBeenCalled();
+    // The stored address did not change: no code went out for the new one.
+    expect(db.calls.some((c) => c.table === 'users' && c.op === 'update')).toBe(false);
   });
 
   it('a wrong code says how many attempts are left and confirms nothing', async () => {
@@ -216,7 +218,7 @@ describe('email-code', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ success: true, email_masked: 'an…@example.com' });
     expect(db.calls.find((c) => c.table === 'rpc:email_code_issue')?.args[0]).toEqual({
-      p_requester: USER_ID, p_purpose: 'recover_account', p_identity: '85010112345',
+      p_requester: USER_ID, p_purpose: 'recover_account', p_identity: '85010112345', p_email: null,
     });
     expect(relayed()).toMatchObject({ recipient_email: 'viejo@gmail.com' });
   });

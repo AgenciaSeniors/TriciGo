@@ -140,16 +140,26 @@ Deno.serve(async (req) => {
         }
         if (authOwner && authOwner !== user.id) return json({ error: 'email_already_taken' }, 409);
 
-        // Stored unconfirmed first: email_code_issue mails the address it reads from users.
-        await admin.from('users').update({ email, email_verified_at: null }).eq('id', user.id);
+        // The code first, for the address being set: a refusal (cooldown, limits) leaves the
+        // stored address as it was. Only once a code exists is the new address written,
+        // unconfirmed (00611 clears email_verified_at on any change anyway).
         const { data: issued, error: issueErr } = await admin.rpc('email_code_issue', {
           p_requester: user.id,
           p_purpose: 'confirm_email',
           p_identity: null,
+          p_email: email,
         });
         if (issueErr) {
           console.error('[email-code] email_code_issue failed:', issueErr.message);
           return json({ error: 'internal' }, 500);
+        }
+        if ((issued as IssueResult | null)?.result === 'issued') {
+          const { error: writeErr } = await admin
+            .from('users').update({ email, email_verified_at: null }).eq('id', user.id);
+          if (writeErr) {
+            console.error('[email-code] storing the address failed:', writeErr.message);
+            return json({ error: 'internal' }, 500);
+          }
         }
         await admin.from('security_audit_log').insert({
           action: 'email_change_requested',
@@ -222,6 +232,7 @@ Deno.serve(async (req) => {
           p_requester: user.id,
           p_purpose: 'recover_account',
           p_identity: identity,
+          p_email: null,
         });
         if (issueErr) {
           console.error('[email-code] email_code_issue failed:', issueErr.message);
