@@ -674,3 +674,139 @@ describe('TriciCoin (native) receipt after a recharge', () => {
     expect(screenText()).toContain('Comprobante R-0001');
   });
 });
+
+// ── Findings of the zone reviews on the fixes above ─────────
+
+/**
+ * Everything React put on screen while `fn` ran, including what a later
+ * commit inside the same act() took away again: a state the rider sees for
+ * one frame is still a state they see.
+ */
+function renderedDuring(fn: () => void): string {
+  const observer = new MutationObserver(() => undefined);
+  observer.observe(host, { childList: true, subtree: true, characterData: true });
+  fn();
+  const records = observer.takeRecords();
+  observer.disconnect();
+  return records
+    .flatMap((r) => [...Array.from(r.addedNodes)].map((n) => n.textContent ?? ''))
+    .join(' | ');
+}
+
+describe('Mis viajes (native) review findings', () => {
+  beforeEach(() => {
+    rideApi.getScheduledRides.mockResolvedValue([]);
+  });
+
+  it('"Reintentar" after an offline first load also brings back the scheduled rides', async () => {
+    rideApi.getRideHistoryFiltered.mockRejectedValueOnce(new Error('Network request failed'));
+    rideApi.getScheduledRides.mockRejectedValueOnce(new Error('Network request failed'));
+    await mount(RidesScreen);
+    expect(screenText()).toContain('Error al cargar viajes');
+
+    rideApi.getRideHistoryFiltered.mockResolvedValueOnce([ride('a', 'Capitolio')]);
+    rideApi.getScheduledRides.mockResolvedValue([
+      ride('s', 'Coppelia', { status: 'searching', is_scheduled: true, scheduled_at: '2026-12-01T15:00:00Z' }),
+    ]);
+    click('Reintentar');
+    await settle();
+    expect(screenText()).toContain('Capitolio');
+    expect(screenText()).toContain('VIAJES PROGRAMADOS');
+  });
+
+  it('"Reintentar" goes straight to the skeleton, never to "Aún no has hecho viajes"', async () => {
+    rideApi.getRideHistoryFiltered.mockRejectedValueOnce(new Error('Network request failed'));
+    await mount(RidesScreen);
+
+    rideApi.getRideHistoryFiltered.mockReturnValueOnce(deferred<unknown[]>().promise);
+    const shown = renderedDuring(() => click('Reintentar'));
+    expect(shown).not.toContain('Aún no has hecho viajes');
+    expect(host.querySelector('[data-testid="skeleton"]')).not.toBeNull();
+  });
+
+  it('a second tap on "load more" while the page is loading does not skip a page', async () => {
+    rideApi.getRideHistoryFiltered.mockResolvedValueOnce(rides(20));
+    await mount(RidesScreen);
+    const next = deferred<unknown[]>();
+    rideApi.getRideHistoryFiltered.mockReturnValueOnce(next.promise);
+    click('rides_history.load_more');
+    click('rides_history.load_more');
+    await settle();
+    next.resolve(rides(20, 20));
+    await settle();
+    const pages = rideApi.getRideHistoryFiltered.mock.calls.map((c) => (c[0] as { page: number }).page);
+    expect(pages).toEqual([0, 1]);
+    expect(countRows()).toBe(40);
+  });
+
+  it('the web version of Mis viajes does not repeat a ride either', async () => {
+    const rn = await import('react-native');
+    const platform = (rn as unknown as { Platform: { OS: string } }).Platform;
+    platform.OS = 'web';
+    try {
+      rideApi.getRideHistoryFiltered.mockImplementation(async (a: { page: number }) => (a.page === 0 ? rides(20) : rides(20, 19)));
+      await mount(RidesScreen);
+      const more = Array.from(host.querySelectorAll('button')).find((b) => /load_more|Cargar/.test(b.textContent ?? ''));
+      if (!more) throw new Error('no "load more" on the web screen');
+      act(() => { more.click(); });
+      await settle();
+      expect((host.textContent ?? '').split('Recogida 19').length - 1).toBe(1);
+      expect((host.textContent ?? '').split('Recogida 38').length - 1).toBe(1);
+    } finally {
+      platform.OS = 'android';
+    }
+  });
+});
+
+describe('TriciCoin (native) review findings', () => {
+  beforeEach(() => {
+    walletApi.ensureAccount.mockResolvedValue(undefined);
+    walletApi.getAccount.mockResolvedValue({ id: 'acc-1' });
+    walletApi.getTransactions.mockResolvedValue([]);
+    walletApi.getReceipts.mockResolvedValue([]);
+  });
+
+  it('"Reintentar" goes straight to the skeleton, never to a balance of 0', async () => {
+    walletApi.getBalance.mockRejectedValueOnce(new Error('Network request failed'));
+    await mount(WalletScreen);
+
+    walletApi.getBalance.mockReturnValueOnce(deferred<ReturnType<typeof balance>>().promise);
+    const shown = renderedDuring(() => click('Reintentar'));
+    expect(shown).not.toContain('SALDO DISPONIBLE');
+    expect(screenText()).not.toContain('SALDO DISPONIBLE');
+  });
+
+  it('reaching the end of the list after the movements could not be read does not load page 2', async () => {
+    walletApi.getBalance.mockResolvedValue(balance(5794));
+    walletApi.getTransactions.mockRejectedValueOnce(new Error('Network request failed'));
+    await mount(WalletScreen);
+    expect(screenText()).toContain('No pudimos cargar tus movimientos');
+
+    click('end-reached');
+    await settle();
+    // Page 2 shown as the newest movements, with the 20 newest missing.
+    expect(walletApi.getTransactions).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not repeat a movement when a new one landed on top between two pages', async () => {
+    walletApi.getBalance.mockResolvedValue(balance(5794));
+    walletApi.getTransactions.mockResolvedValueOnce(movements(20));
+    await mount(WalletScreen);
+
+    // A ride payment landed in between: the page at offset 20 starts with the
+    // last movement already on screen. In a wallet, a repeated debit reads as
+    // a double charge.
+    walletApi.getTransactions.mockResolvedValueOnce(movements(20, 19));
+    click('end-reached');
+    await settle();
+    expect(countText('Movimiento 19')).toBe(1);
+    expect(countText('Movimiento 38')).toBe(1);
+
+    // The page came back full, so the next one is still read.
+    walletApi.getTransactions.mockResolvedValueOnce(movements(3, 39));
+    click('end-reached');
+    await settle();
+    expect(walletApi.getTransactions).toHaveBeenLastCalledWith('acc-1', 2, 20);
+    expect(countText('Movimiento 41')).toBe(1);
+  });
+});

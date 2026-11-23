@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { rideService, getSupabaseClient } from '@tricigo/api';
-import { formatTRC, formatCUP, getRelativeDay, formatTime, riderChargedTotal, riderChargedTotalTrc, generateHistoryCSV, cubaTimeZone, rideHistoryStatus } from '@tricigo/utils';
+import { formatTRC, formatCUP, getRelativeDay, formatTime, riderChargedTotal, riderChargedTotalTrc, generateHistoryCSV, cubaTimeZone, rideHistoryStatus, appendNewById } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import type { Ride, ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
@@ -142,11 +142,13 @@ export default function RidesPage() {
         ...(opts.dateFrom && { dateFrom: new Date(`${opts.dateFrom}T00:00:00-04:00`).toISOString() }),
         ...(opts.dateTo && { dateTo: new Date(`${opts.dateTo}T23:59:59-04:00`).toISOString() }),
       });
-      // History (completed/canceled) comes from getRideHistoryFiltered. Upcoming
+      // History (completed, canceled, disputed) comes from getRideHistoryFiltered. Upcoming
       // scheduled rides are status='searching', which that query CANNOT return,
       // so fetch them via the dedicated getScheduledRides (page 0 owns the list).
       if (append) {
-        setRides((prev) => [...prev, ...data]);
+        // A ride that lands on top between two pages shifts the next one:
+        // keep the first copy (hasMore below counts the page as it came).
+        setRides((prev) => appendNewById(prev, data));
       } else {
         setRides(data);
         rideService.getScheduledRides(uid).then(setScheduledRides).catch(() => setScheduledRides([]));

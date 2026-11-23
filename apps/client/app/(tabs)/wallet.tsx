@@ -30,6 +30,7 @@ import {
   signedLedgerAmountForAccount,
   classifyWalletTxn,
   walletTxnIcon,
+  appendNewById,
 } from '@tricigo/utils';
 import type { LedgerTransaction, LedgerEntryType } from '@tricigo/types';
 import Toast from 'react-native-toast-message';
@@ -323,7 +324,9 @@ function WebWalletScreen() {
       // nextPage * PAGE_SIZE asked for rows 400-419 and loaded nothing.
       const txns = await walletService.getTransactions(accountId, nextPage, PAGE_SIZE);
       const typed = txns as TransactionWithAmount[];
-      setTransactions((prev) => [...prev, ...typed]);
+      // A movement that lands on top between two pages shifts the next one: a
+      // repeated debit would read as a double charge.
+      setTransactions((prev) => appendNewById(prev, typed));
       setPage(nextPage);
       setHasMore(typed.length >= PAGE_SIZE);
     } catch (err) {
@@ -689,7 +692,9 @@ function NativeWalletScreen() {
   // native history capped at the first 20 rows; older movements were
   // unreachable on the phone.
   const [page, setPage] = useState(0);
-  const [hasMore, setHasMore] = useState(true);
+  // False until a page of movements is read: with the first read failed,
+  // reaching the end of the empty list loaded page 2 as the newest movements.
+  const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
 
   // Wallet v2 phase 2: dismissal state for the migration banner.
@@ -872,7 +877,10 @@ function NativeWalletScreen() {
   }, [userId, fetchData, loadAttempt]);
 
   // "Reintentar" on the load error: the first load again, with the skeleton.
+  // `loading` goes up in the same render as the error comes down, or one
+  // frame of the screen would show a balance of 0.
   const retryLoad = useCallback(() => {
+    setLoading(true);
     setLoadError(null);
     setLoadAttempt((n) => n + 1);
   }, []);
@@ -916,7 +924,9 @@ function NativeWalletScreen() {
       // nextPage * PAGE_SIZE asked for rows 400-419 and loaded nothing.
       const txns = await walletService.getTransactions(accountId, nextPage, PAGE_SIZE);
       const typed = txns as TransactionWithAmount[];
-      setTransactions((prev) => [...prev, ...typed]);
+      // A movement that lands on top between two pages shifts the next one: a
+      // repeated debit would read as a double charge.
+      setTransactions((prev) => appendNewById(prev, typed));
       setPage(nextPage);
       setHasMore(typed.length >= PAGE_SIZE);
     } catch (err) {

@@ -6,7 +6,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api/services/ride';
-import { formatTRC, formatCUP, formatUSD, cupToUsd, DEFAULT_EXCHANGE_RATE, formatTime, generateHistoryCSV, getRelativeDay, getErrorMessage, triggerSelection, logger, formatTimestamp, riderChargedTotal, riderChargedTotalTrc, rideHistoryStatus, type RideHistoryStatus } from '@tricigo/utils';
+import { formatTRC, formatCUP, formatUSD, cupToUsd, DEFAULT_EXCHANGE_RATE, formatTime, generateHistoryCSV, getRelativeDay, getErrorMessage, triggerSelection, logger, formatTimestamp, riderChargedTotal, riderChargedTotalTrc, rideHistoryStatus, type RideHistoryStatus, appendNewById } from '@tricigo/utils';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { AnimatedCard, StaggeredList } from '@tricigo/ui/AnimatedCard';
 import type { Ride, ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
@@ -44,12 +44,6 @@ const HISTORY_STATUS_COLORS: Record<RideHistoryStatus, { tint: string; text: str
   canceled: { tint: '#EF4444', text: '#DC2626', textDark: '#DC2626', web: '#ef4444' },
   disputed: { tint: '#F59E0B', text: '#B45309', textDark: '#FBBF24', web: '#d97706' },
 };
-
-/** `next` after `prev`, leaving out the rides `prev` already shows. */
-function appendNewRides(prev: Ride[], next: Ride[]): Ride[] {
-  const shown = new Set(prev.map((r) => r.id));
-  return [...prev, ...next.filter((r) => !shown.has(r.id))];
-}
 
 // Tabular-nums for monetary alignment (mirrors driver trips.tsx).
 const TABULAR: { fontVariant: ('tabular-nums')[] } = { fontVariant: ['tabular-nums'] };
@@ -144,7 +138,8 @@ function WebRidesScreen() {
         ...(tab !== 'all' && { status: [tab] }),
       });
       if (append) {
-        setRides((prev) => [...prev, ...data]);
+        // A ride that lands on top between two pages shifts the next one.
+        setRides((prev) => appendNewById(prev, data));
       } else {
         setRides(data);
       }
@@ -558,14 +553,15 @@ function NativeRidesScreen() {
             dateFrom: filters.dateFrom,
             dateTo: filters.dateTo,
           }),
-          // The scheduled rides have their own query (next effect), which runs
-          // only for page 0; a reload refreshes them too.
-          quiet ? rideService.getScheduledRides(userId!).catch(() => null) : Promise.resolve(null),
+          // The scheduled rides have their own query, read with the first
+          // page and with every reload, so "Reintentar" and a filter change
+          // bring them back too. A failed read leaves the section as it was.
+          quiet || page === 0 ? rideService.getScheduledRides(userId!).catch(() => null) : Promise.resolve(null),
         ]);
         if (!cancelled) {
-          // Scheduled rides are fetched separately (below) — they cannot come
-          // out of this list. `getRideHistoryFiltered` restricts status to
-          // ['completed','canceled'] by default, while a pending scheduled
+          // Scheduled rides come from their own query (above) — they cannot
+          // come out of this list. `getRideHistoryFiltered` restricts status
+          // to completed, canceled and disputed by default, while a pending scheduled
           // ride is 'searching', so the old filter over `data` could never
           // match and the "VIAJES PROGRAMADOS" section was permanently empty
           // — along with the Pressable inside it, which was unreachable.
@@ -581,7 +577,7 @@ function NativeRidesScreen() {
             // Offset pages shift when a ride lands on top between two "load
             // more" taps (a ride that just ended): the next page then starts
             // with a ride already on screen. Keep the first copy.
-            setRides((prev) => appendNewRides(prev, history));
+            setRides((prev) => appendNewById(prev, history));
           }
           setHasMore(data.length >= (quiet ? (page + 1) * PAGE_SIZE : PAGE_SIZE));
           if (scheduled) setScheduledRides(scheduled);
@@ -603,18 +599,6 @@ function NativeRidesScreen() {
     fetchRides();
     return () => { cancelled = true; };
   }, [userId, page, filters, reloadTick]);
-
-  // Scheduled rides come from their own query — page 0 owns the list, mirroring
-  // apps/web/src/app/rides/page.tsx. Failure leaves the section empty rather
-  // than breaking the history below it.
-  useEffect(() => {
-    if (!userId || page !== 0) return;
-    let cancelled = false;
-    rideService.getScheduledRides(userId)
-      .then((rows) => { if (!cancelled) setScheduledRides(rows); })
-      .catch(() => { if (!cancelled) setScheduledRides([]); });
-    return () => { cancelled = true; };
-  }, [userId, page]);
 
   const handleFilterChange = useCallback((newFilters: HistoryFilterState) => {
     triggerSelection();
@@ -943,7 +927,9 @@ function NativeRidesScreen() {
               setPage(0);
               // With the page already 0 the line above changes nothing, and the
               // history effect would not run again: the rider got "Aún no has
-              // hecho viajes". The tick re-runs it, with the skeleton.
+              // hecho viajes". The tick re-runs it; the skeleton goes up in the
+              // same render, so that empty state never shows in between.
+              setLoading(true);
               quietReloadRef.current = false;
               setReloadTick((n) => n + 1);
             }}

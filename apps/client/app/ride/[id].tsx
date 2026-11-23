@@ -43,6 +43,8 @@ export default function RideDetailScreen() {
     in_progress: t('ride.status_in_progress'),
     completed: t('ride.timestamp_completed'),
     canceled: t('ride.timestamp_canceled'),
+    // A completed ride under review: its history row opens this screen.
+    disputed: t('rides_history.disputed', { defaultValue: 'En disputa' }),
   };
 
   const disputesEnabled = useFeatureFlag('formal_disputes_enabled');
@@ -222,7 +224,7 @@ export default function RideDetailScreen() {
           rightAction={
             <StatusBadge
               label={STATUS_LABEL[ride.status] ?? ride.status}
-              variant={isCompleted ? 'success' : 'error'}
+              variant={isCompleted ? 'success' : ride.status === 'disputed' ? 'warning' : 'error'}
             />
           }
         />

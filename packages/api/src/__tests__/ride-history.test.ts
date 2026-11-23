@@ -184,6 +184,26 @@ describe('getRideHistoryFiltered statuses', () => {
     expect(chain.in).toHaveBeenCalledWith('status', ['completed', 'canceled', 'disputed']);
   });
 
+  it('breaks ties on the creation time by id, so two offset pages agree on the order', async () => {
+    const chain = chainable({ data: [], error: null });
+    tableChains = { rides: chain };
+
+    await rideService.getRideHistoryFiltered({ userId: 'u1' });
+
+    expect(chain.order).toHaveBeenNthCalledWith(1, 'created_at', { ascending: false });
+    expect(chain.order).toHaveBeenNthCalledWith(2, 'id', { ascending: false });
+  });
+
+  it('keeps a disputed ride in getRideHistory too (recent rides, first-ride check)', async () => {
+    const chain = chainable({ data: [], error: null });
+    tableChains = { rides: chain };
+
+    await rideService.getRideHistory('u1', 0, 2);
+
+    expect(chain.in).toHaveBeenCalledWith('status', ['completed', 'canceled', 'disputed']);
+    expect(chain.order).toHaveBeenNthCalledWith(2, 'id', { ascending: false });
+  });
+
   it('uses the statuses the caller asks for', async () => {
     const chain = chainable({ data: [], error: null });
     tableChains = { rides: chain };
