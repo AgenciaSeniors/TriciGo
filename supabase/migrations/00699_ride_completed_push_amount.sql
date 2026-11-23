@@ -11,6 +11,13 @@
 -- title, the data payload and the driver's push stay as they are. The text stays in Spanish,
 -- like every push this function sends.
 --
+-- Known gap, left as it is: a TriciCoin ride the wallet does not cover (00637) is completed as
+-- tricicoin and turned mixed by a later UPDATE of complete_ride_and_pay, which does not fire
+-- this trigger again (it fires on a status change). Its push says TRC while the screen shows
+-- CUP; the number is the same. Reading the wallet here to guess the shortfall would be fragile;
+-- the fix is to flip the method before the completion UPDATE, in complete_ride_and_pay (money,
+-- its own change). No completed ride since 2026-10-07 had wallet_ratio = 1.
+--
 -- Patched in place from the live body, guarded by its md5: a body that is neither the expected
 -- one nor the patched one stops the migration. Re-running it is a no-op. A copy with Windows
 -- line ends patches the same text, without carriage returns. The 00694 line of the live body

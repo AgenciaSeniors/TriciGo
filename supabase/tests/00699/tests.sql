@@ -42,7 +42,7 @@ BEGIN
   v_ride := pg_temp.complete(2974, 'cash');
   PERFORM pg_temp.expect('A2 cash ride', pg_temp.rider_body(v_ride), 'Pago: 2,974 CUP' || c_thanks);
 
-  -- A3: a mixed ride (TriciCoin the wallet did not cover, 00637) says CUP, with every separator.
+  -- A3: a ride completed as mixed says CUP, with every separator.
   v_ride := pg_temp.complete(1234567, 'mixed');
   PERFORM pg_temp.expect('A3 mixed ride, millions', pg_temp.rider_body(v_ride), 'Pago: 1,234,567 CUP' || c_thanks);
 
@@ -80,6 +80,17 @@ BEGIN
   INSERT INTO public.rides (id, customer_id, status, payment_method) VALUES (v_ride, '00000000-0000-0000-0000-0000000000c1', 'searching', 'cash');
   UPDATE public.rides SET status = 'accepted' WHERE id = v_ride;
   PERFORM pg_temp.expect('K4 accepted', pg_temp.rider_body(v_ride), 'Un conductor aceptó tu viaje');
+
+  -- K6: the known gap of the header. A TriciCoin ride the wallet does not cover is completed as
+  -- tricicoin and turned mixed afterwards (complete_ride_and_pay, 00637): one push, sent at the
+  -- completion, with TRC.
+  v_ride := gen_random_uuid();
+  INSERT INTO public.rides (id, customer_id, status, payment_method) VALUES (v_ride, '00000000-0000-0000-0000-0000000000c1', 'in_progress', 'tricicoin');
+  UPDATE public.rides SET status = 'completed', final_fare_cup = 2974 WHERE id = v_ride;
+  UPDATE public.rides SET payment_method = 'mixed' WHERE id = v_ride;
+  SELECT count(*) INTO v_calls FROM net._calls WHERE body->'data'->>'ride_id' = v_ride::text;
+  PERFORM pg_temp.expect('K6 one push for a shortfall ride', v_calls::text, '1');
+  PERFORM pg_temp.expect('K6 shortfall ride keeps TRC', pg_temp.rider_body(v_ride), 'Pago: 2,974 TRC' || c_thanks);
 
   -- K5: a step that driver_finish_ride walks through sends nothing (00694).
   v_ride := gen_random_uuid();
