@@ -146,3 +146,22 @@ describe('referral errors (R8-01)', () => {
     expect(tr('pt', 'common', 'profile.referral_error_own_code')).not.toBe(tr('es', 'common', 'profile.referral_error_own_code'));
   });
 });
+
+describe('help answers (R8-05)', () => {
+  const answer = (lng: string, n: number) => tr(lng, 'common', `profile.faq_a${n}`);
+
+  it.each(LANGUAGES)('follows the cancellation rule in %s', (lng) => {
+    // The free window is per service (120 s, 180 s for Mensajería): no fixed minutes.
+    for (const n of [3, 5]) expect(answer(lng, n)).not.toMatch(/\d+\s*(min|minuto|minute)/i);
+    expect(answer(lng, 3)).not.toMatch(/del día|of the day|do dia/i);
+    expect(answer(lng, 5)).not.toMatch(/sin penalizaci|without penalty|sem penalidade/i);
+  });
+
+  it.each(LANGUAGES)('names only what the app offers in %s', (lng) => {
+    expect(answer(lng, 4)).not.toMatch(/transfer/i);
+    // The settings row and the settings screen are called the same, and the answer uses that name.
+    const settings = tr(lng, 'common', 'profile.settings');
+    expect(tr(lng, 'common', 'profile.settings_title')).toBe(settings);
+    expect(answer(lng, 10)).toContain(settings);
+  });
+});
