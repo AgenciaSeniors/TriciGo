@@ -24,6 +24,7 @@ import { notificationService, authService, customerService, isAccountDeletionRef
 import { triggerHaptic, logger } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import Toast from 'react-native-toast-message';
 import type { Language, PaymentMethod, CustomerProfile } from '@tricigo/types';
 
 const NOTIF_PREF_KEY = '@tricigo/notifications_enabled';
@@ -175,19 +176,27 @@ export default function SettingsScreen() {
         ? t('profile.payment_tricicoin')
         : t('profile.payment_mixed');
 
+  // One save at a time: a second choice while the first is in flight could
+  // leave the screen showing one method and the server another.
+  const paymentSaving = useRef(false);
+
   const selectPaymentMethod = async (next: PaymentMethod) => {
     setPaymentSheetVisible(false);
-    if (!customerProfile || next === paymentMethod) return;
+    if (!customerProfile || next === paymentMethod || paymentSaving.current) return;
     triggerHaptic('light');
     const previous = paymentMethod;
+    paymentSaving.current = true;
     // Optimistic update
     setPaymentMethod(next);
     try {
       await customerService.updateProfile(customerProfile.id, { default_payment_method: next });
     } catch (err) {
-      // Revert on error
+      // Revert on error, and say so: the row would otherwise flip back silently.
       setPaymentMethod(previous);
+      Toast.show({ type: 'error', text1: t('errors.preferences_save_failed') });
       logger.warn('[Settings] Failed to update payment method:', { error: String(err) });
+    } finally {
+      paymentSaving.current = false;
     }
   };
 

@@ -19,7 +19,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { getSupabaseClient, rideService, chatService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
-import { getQuickRepliesForRole, cubaTimeZone, isRideChatOpen } from '@tricigo/utils';
+import { getQuickRepliesForRole, cubaTimeZone, shouldRefreshRideChatStatus } from '@tricigo/utils';
 import { useChat } from '@/hooks/useChat';
 
 const MAX_CHARS = 500;
@@ -92,17 +92,21 @@ export default function ChatPage() {
   }, [rideId]);
 
   // The ride moves on while the chat is open (the driver picks the rider up):
-  // read its status again every 20 s until it closes.
+  // read its status again every 20 s until it closes. While the status is
+  // still unknown (the first read failed) it keeps trying. Only the status
+  // column: the full getRideWithDriver also fetches the driver's phone.
   useEffect(() => {
-    if (!rideId || !isRideChatOpen(rideStatus)) return;
+    if (!rideId || !shouldRefreshRideChatStatus(rideStatus)) return;
     let cancelled = false;
     const timer = setInterval(() => {
-      rideService
-        .getRideWithDriver(rideId)
-        .then((ride) => {
-          if (!cancelled && ride) setRideStatus(ride.status);
-        })
-        .catch(() => { /* keep the last known status */ });
+      getSupabaseClient()
+        .from('rides')
+        .select('status')
+        .eq('id', rideId)
+        .maybeSingle()
+        .then(({ data }) => {
+          if (!cancelled && data?.status) setRideStatus(data.status as string);
+        }, () => { /* keep the last known status */ });
     }, 20_000);
     return () => {
       cancelled = true;

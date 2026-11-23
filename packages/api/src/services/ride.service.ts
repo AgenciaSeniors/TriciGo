@@ -1523,9 +1523,14 @@ export const rideService = {
     const statuses = params.status ?? ['completed', 'canceled'];
     query = query.in('status', statuses);
 
-    // Service type filter
-    if (params.serviceType) {
-      query = query.eq('service_type', params.serviceType);
+    // Service type filter. A delivery is stored with the chosen vehicle's slug
+    // and ride_mode 'cargo' (see isCargoRide in @tricigo/utils), so
+    // "Mensajería" filters by ride_mode (plus any legacy row stored as
+    // 'mensajeria'), and a vehicle filter leaves deliveries out.
+    if (params.serviceType === 'mensajeria') {
+      query = query.or('ride_mode.eq.cargo,service_type.eq.mensajeria');
+    } else if (params.serviceType) {
+      query = query.eq('service_type', params.serviceType).eq('ride_mode', 'passenger');
     }
 
     // Payment method filter

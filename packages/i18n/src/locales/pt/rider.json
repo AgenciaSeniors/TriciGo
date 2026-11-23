@@ -543,7 +543,8 @@
     "scheduled_rides_label": "VIAGENS AGENDADAS",
     "trip_fare": "Tarifa da viagem",
     "wait_charge": "Taxa de espera",
-    "tip": "Gorjeta"
+    "tip": "Gorjeta",
+    "stop_estimate_unavailable": "Não conseguimos calcular agora quanto custa a parada. Se você a adicionar, o custo é somado à tarifa da viagem."
   },
 
   "dispute": {

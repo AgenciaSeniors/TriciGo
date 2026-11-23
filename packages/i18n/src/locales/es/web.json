@@ -464,7 +464,8 @@
     "finish_yes": "Sí, llegué",
     "finish_no": "No, todavía no",
     "finish_error": "No se pudo enviar tu respuesta. Prueba de nuevo.",
-    "confirm_stop_note": "Este monto se suma a la tarifa del viaje."
+    "confirm_stop_note": "Este monto se suma a la tarifa del viaje.",
+    "stop_estimate_unavailable": "No pudimos calcular ahora cuánto cuesta la parada. Si la agregas, su costo se suma a la tarifa del viaje."
   },
   "blog": {
     "title": "Blog",

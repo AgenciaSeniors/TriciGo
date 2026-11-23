@@ -15,27 +15,19 @@ import { EmptyState } from '@tricigo/ui/EmptyState';
 import { Skeleton } from '@tricigo/ui/Skeleton';
 import { colors, darkColors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
-import { AppError, referralService, walletService } from '@tricigo/api';
+import { referralService, walletService } from '@tricigo/api';
 import { formatTriciCoinName, getErrorMessage, triggerHaptic } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { ErrorState } from '@tricigo/ui/ErrorState';
+import { referralErrorKey } from '@/lib/referralErrorText';
 import type { Referral } from '@tricigo/types';
 
 const STATUS_DISPLAY: Record<string, { bg: string; text: string; key: string }> = {
   pending: { bg: 'bg-yellow-100', text: 'text-yellow-700', key: 'profile.referral_status_pending' },
   rewarded: { bg: 'bg-green-100', text: 'text-green-700', key: 'profile.referral_status_rewarded' },
   invalidated: { bg: 'bg-red-100', text: 'text-red-700', key: 'profile.referral_status_invalidated' },
-};
-
-// The service keeps Spanish messages; the rider reads them in the app's
-// language (R8-01).
-const REFERRAL_ERROR_KEYS: Record<string, string> = {
-  REFERRAL_CODE_INVALID: 'profile.referral_error_code_invalid',
-  REFERRAL_OWN_CODE: 'profile.referral_error_own_code',
-  REFERRAL_ALREADY_USED: 'profile.referral_error_already_used',
-  REFERRAL_PHONE_REQUIRED: 'profile.referral_error_phone_required',
 };
 
 export default function ReferralScreen() {
@@ -134,7 +126,7 @@ export default function ReferralScreen() {
       setHasBeenReferred(true);
       fetchData();
     } catch (err) {
-      const key = err instanceof AppError ? REFERRAL_ERROR_KEYS[err.code] : undefined;
+      const key = referralErrorKey(err);
       const message = key ? t(key) : err instanceof Error ? err.message : t('profile.referral_error');
       Toast.show({ type: 'error', text1: t('error'), text2: message });
     } finally {

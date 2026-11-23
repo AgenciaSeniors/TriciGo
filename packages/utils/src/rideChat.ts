@@ -14,3 +14,12 @@ export const RIDE_CHAT_OPEN_STATUSES = [
 export function isRideChatOpen(status: string | null | undefined): boolean {
   return !!status && (RIDE_CHAT_OPEN_STATUSES as readonly string[]).includes(status);
 }
+
+/**
+ * Whether an open chat should read its ride's status again: while the status
+ * is unknown (the first read failed) or the chat is still open. A known
+ * closed status stops it (QA R8-08 review).
+ */
+export function shouldRefreshRideChatStatus(status: string | null | undefined): boolean {
+  return status == null || isRideChatOpen(status);
+}

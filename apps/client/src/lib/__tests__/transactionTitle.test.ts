@@ -62,9 +62,37 @@ describe('transactionTitle', () => {
     expect(title('en', row)).toBe('Bono de bienvenida - código SANTI45');
   });
 
-  it('translates a gift whatever its description says', () => {
-    const row = { type: 'transfer_out', reference_type: 'wallet_transfer', description: 'Regalo', amount: 1000 };
-    expect(title('en', row)).toBe('Gift received');
+  it('translates the default text of a gift, and keeps the note its sender wrote', () => {
+    const gift = { type: 'transfer_out', reference_type: 'wallet_transfer', amount: 1000 };
+    expect(title('en', { ...gift, description: 'Regalo' })).toBe('Gift received');
+    // Money review: send_gift stores the sender's note in the description.
+    expect(title('en', { ...gift, description: 'Feliz cumple, mamá' })).toBe('Feliz cumple, mamá');
+  });
+
+  it('keeps server text that carries detail the label lacks', () => {
+    const recharge = { type: 'recharge', reference_type: 'payment_intent', amount: 13600 };
+    expect(title('en', { ...recharge, description: 'Recarga vía NETOPIA: 13600 CUP (~$20.00 USD)' })).toBe(
+      'Recarga vía NETOPIA: 13600 CUP (~$20.00 USD)',
+    );
+    expect(title('en', { ...recharge, description: 'Recarga vía NETOPIA' })).toBe('Balance recharge');
+    expect(title('en', { type: 'ride_payment', description: 'Pago parcial viaje #8de0d270', amount: -800 })).toBe(
+      'Pago parcial viaje #8de0d270',
+    );
+    expect(title('en', { type: 'refund', description: 'Reembolso de recarga: -13600 CUP', amount: -13600 })).toBe(
+      'Reembolso de recarga: -13600 CUP',
+    );
+  });
+
+  it('translates the cash-ride commission in both of its forms', () => {
+    expect(title('en', { type: 'commission', description: 'Comision viaje efectivo #5f7ffc10', amount: -446 })).toBe(
+      'Commission #5f7ffc10',
+    );
+    expect(title('en', { type: 'commission', description: 'Comisión · viaje en efectivo', amount: -446 })).toBe('Commission');
+  });
+
+  it('does not translate a template written on another kind of row', () => {
+    const row = { type: 'adjustment', reference_type: 'admin_action', description: 'Pago de viaje #8de0d270', amount: 500 };
+    expect(title('en', row)).toBe('Pago de viaje #8de0d270');
   });
 
   it('shows the label when there is no description', () => {

@@ -480,6 +480,8 @@ function NativeRidesScreen() {
   const paymentMethods = [
     { value: 'cash', label: t('payment.cash', { defaultValue: 'Efectivo' }) },
     { value: 'tricicoin', label: t('payment.tricicoin', { defaultValue: 'TriciCoin' }) },
+    // A TriciCoin ride the wallet did not cover is stored as mixed (00637).
+    { value: 'mixed', label: t('payment.mixed', { defaultValue: 'Mixto' }) },
   ];
 
   const filterLabels = useMemo(() => ({

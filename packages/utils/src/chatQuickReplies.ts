@@ -23,15 +23,16 @@ export const QUICK_REPLIES: QuickReply[] = [
   { key: 'thank_you', icon: 'heart-outline', roles: ['driver', 'rider'] },
 ];
 
-/** Ride statuses after the pickup: the passenger is already in the vehicle. */
-const AFTER_PICKUP = new Set(['in_progress', 'arrived_at_destination']);
+/** Ride statuses before the pickup, when "Ya salgo" or "Estoy llegando" still make sense. */
+const BEFORE_PICKUP = new Set(['searching', 'accepted', 'driver_en_route', 'arrived_at_pickup']);
 
 /**
  * Returns quick-reply presets filtered by role and, when the chat knows it,
- * by the ride's status: after the pickup the before-pickup replies are
- * dropped (QA R8-08). Without a status every reply of the role is returned.
+ * by the ride's status: once the ride is past the pickup (in progress, at the
+ * destination, or closed) the before-pickup replies are dropped (QA R8-08).
+ * Without a status every reply of the role is returned.
  */
 export function getQuickRepliesForRole(role: 'rider' | 'driver', status?: string | null): QuickReply[] {
-  const started = status != null && AFTER_PICKUP.has(status);
-  return QUICK_REPLIES.filter((qr) => qr.roles.includes(role) && !(started && qr.beforePickup));
+  const pastPickup = status != null && !BEFORE_PICKUP.has(status);
+  return QUICK_REPLIES.filter((qr) => qr.roles.includes(role) && !(pastPickup && qr.beforePickup));
 }

@@ -105,7 +105,7 @@ export function BalanceHeroCard({
 }
 
 /** Diameters of the glow rings, largest first; their layers add up toward the center. */
-const GLOW_RINGS = [240, 205, 170, 135, 100, 65] as const;
+const GLOW_RINGS = [260, 245, 230, 215, 200, 185, 170, 155, 140, 125, 110, 95, 80, 65, 50, 35] as const;
 /** Center of the glow, measured from the card's top and right edges. */
 const GLOW_CENTER = { top: 10, right: 30 } as const;
 
@@ -119,7 +119,9 @@ const styles = StyleSheet.create({
   },
   glowRing: {
     position: 'absolute',
-    opacity: 0.13,
+    // 16 layers of 5 % add up to about the old glow at the center; each step
+    // between rings is one or two color levels, so no ring edge shows.
+    opacity: 0.05,
   },
   labelRow: {
     flexDirection: 'row',

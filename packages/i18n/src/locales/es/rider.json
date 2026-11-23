@@ -543,7 +543,8 @@
     "scheduled_rides_label": "VIAJES PROGRAMADOS",
     "trip_fare": "Tarifa del viaje",
     "wait_charge": "Cargo por espera",
-    "tip": "Propina"
+    "tip": "Propina",
+    "stop_estimate_unavailable": "No pudimos calcular ahora cuánto cuesta la parada. Si la agregas, su costo se suma a la tarifa del viaje."
   },
 
   "dispute": {

@@ -543,7 +543,8 @@
     "scheduled_rides_label": "SCHEDULED RIDES",
     "trip_fare": "Ride fare",
     "wait_charge": "Waiting charge",
-    "tip": "Tip"
+    "tip": "Tip",
+    "stop_estimate_unavailable": "We couldn't work out what the stop costs right now. If you add it, its cost is added to the ride's fare."
   },
 
   "dispute": {

@@ -1846,7 +1846,7 @@ export default function TrackRidePage() {
             {pendingStop.estimateFailed ? (
               <div style={{ background: 'var(--bg-light)', borderRadius: 12, padding: 14, marginBottom: 14 }}>
                 <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)', textAlign: 'center' }}>
-                  {t('track.stop_estimate_unavailable', { defaultValue: 'No pudimos estimar el costo adicional ahora. El desvío real se calculará y cobrará al finalizar el viaje.' })}
+                  {t('track.stop_estimate_unavailable', { defaultValue: 'No pudimos calcular ahora cuánto cuesta la parada. Si la agregas, su costo se suma a la tarifa del viaje.' })}
                 </p>
               </div>
             ) : (
@@ -1865,9 +1865,12 @@ export default function TrackRidePage() {
                 </div>
               </div>
             )}
-            <p style={{ fontSize: '0.76rem', color: 'var(--text-tertiary)', margin: '0 0 14px', textAlign: 'center' }}>
-              {t('track.confirm_stop_note', { defaultValue: 'Este monto se suma a la tarifa del viaje.' })}
-            </p>
+            {/* The note speaks of the amount above: only when there is one (QA R8-09 review). */}
+            {!pendingStop.estimateFailed && (
+              <p style={{ fontSize: '0.76rem', color: 'var(--text-tertiary)', margin: '0 0 14px', textAlign: 'center' }}>
+                {t('track.confirm_stop_note', { defaultValue: 'Este monto se suma a la tarifa del viaje.' })}
+              </p>
+            )}
             <div style={{ display: 'flex', gap: 10 }}>
               <button
                 type="button"

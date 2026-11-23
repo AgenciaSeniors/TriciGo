@@ -1,33 +1,31 @@
 /**
  * Text of a wallet history row (QA R8-01).
  *
- * The server writes some descriptions itself, in Spanish ("Pago de viaje
- * #8de0d270", "Comision viaje efectivo #…", "Ajuste por tipo de cambio (ancla
- * USD)", "Regalo", "Recarga"). Those rows show the translated label instead,
- * plus the reference when the description has one. Admin notes on an
- * adjustment ("Fundador") and bonus codes ("Bono de bienvenida - código
- * SANTI45") are written by people and stay as written.
+ * The server writes a few fixed descriptions, in Spanish. A row whose
+ * description is exactly one of them shows the translated label instead, plus
+ * the ride reference when the template has one. Any other description stays
+ * as written: an admin's note on an adjustment ("Fundador"), a bonus code
+ * ("Bono de bienvenida - código SANTI45"), the note a sender wrote on a gift
+ * ("Feliz cumple"), and server text with detail the label lacks ("Recarga vía
+ * NETOPIA: 13600 CUP (~$20.00 USD)", "Pago parcial viaje #…").
  *
- * The rule reads the raw ledger row, not the presentation kind:
+ * Each template is tied to the ledger types that write it, on the raw row:
  * classifyWalletTxn calls a positive adjustment a refund, and deciding by kind
- * would replace an admin's note with "Refund" (cross-plan R1-03).
+ * would replace an admin's note with "Refund" (cross-plan R1-03); matching by
+ * type alone hid gift notes (money review).
+ *
+ * The templates were measured in production (180 days of
+ * ledger_transactions, 2026-11-23).
  */
 
-const SERVER_WRITTEN_TYPES = new Set([
-  'ride_payment',
-  'ride_hold',
-  'ride_hold_release',
-  'redemption',
-  'commission',
-  'fx_revaluation',
-  'recharge',
-  'refund',
-  'transfer_in',
-  'transfer_out',
-  'insurance_premium',
-]);
-
-const SERVER_WRITTEN_REFERENCES = new Set(['tip', 'cancellation_penalty', 'wallet_transfer']);
+const SERVER_TEMPLATES: readonly { types: readonly string[]; pattern: RegExp }[] = [
+  { types: ['ride_payment', 'ride_hold', 'ride_hold_release', 'redemption'], pattern: /^Pago de viaje #[0-9a-f]{8}$/i },
+  { types: ['commission'], pattern: /^Comisi[oó]n viaje efectivo #[0-9a-f]{8}$/i },
+  { types: ['commission'], pattern: /^Comisión · viaje en efectivo$/ },
+  { types: ['fx_revaluation'], pattern: /^Ajuste por tipo de cambio \(ancla USD\)$/ },
+  { types: ['transfer_in', 'transfer_out'], pattern: /^(Regalo|Regalo recibido|Transferencia enviada|Transferencia recibida)$/ },
+  { types: ['recharge'], pattern: /^Recarga vía NETOPIA$/ },
+];
 
 export interface TitledTransaction {
   type?: string | null;
@@ -38,10 +36,10 @@ export interface TitledTransaction {
 export function transactionTitle(tx: TitledTransaction, label: string): string {
   const text = tx.description?.trim();
   if (!text) return label;
-  const serverWritten =
-    SERVER_WRITTEN_TYPES.has(tx.type ?? '') || SERVER_WRITTEN_REFERENCES.has(tx.reference_type ?? '');
-  if (!serverWritten) return text;
-  const ref = text.match(/#[0-9a-f]{8}\b/i)?.[0];
+  const type = tx.type ?? '';
+  const template = SERVER_TEMPLATES.some((t) => t.types.includes(type) && t.pattern.test(text));
+  if (!template) return text;
+  const ref = text.match(/#[0-9a-f]{8}$/i)?.[0];
   return ref ? `${label} ${ref}` : label;
 }
 

@@ -16,6 +16,7 @@ describe('rechargeAmountIssue', () => {
   it('flags an amount above the maximum', () => {
     expect(rechargeAmountIssue(500.01, 20, 500)).toBe('above_max');
     expect(rechargeAmountIssue(600, 20, 500)).toBe('above_max');
+    expect(rechargeAmountIssue(Number.parseFloat('1e400'), 20, 500)).toBe('above_max');
   });
 
   it('says nothing while there is no amount', () => {

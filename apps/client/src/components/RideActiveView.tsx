@@ -514,7 +514,7 @@ export function RideActiveView() {
 
   // I3: pending stop waiting for user confirmation + its fare delta preview.
   const [pendingStop, setPendingStop] = useState<
-    | { address: string; location: GeoPoint; extraDistanceKm: number; extraFareCup: number }
+    | { address: string; location: GeoPoint; extraDistanceKm: number; extraFareCup: number; estimateFailed?: boolean }
     | null
   >(null);
   const [estimatingStop, setEstimatingStop] = useState(false);
@@ -564,7 +564,9 @@ export function RideActiveView() {
           defaultValue: 'No pudimos calcular el costo extra. Puedes confirmar de todas formas.',
         }),
       });
-      setPendingStop({ address, location, extraDistanceKm: 0, extraFareCup: 0 });
+      // Without an estimate the sheet says so instead of showing "+0" next to
+      // a note that the amount is added (QA R8-09 review).
+      setPendingStop({ address, location, extraDistanceKm: 0, extraFareCup: 0, estimateFailed: true });
     } finally {
       setEstimatingStop(false);
     }
@@ -1712,6 +1714,16 @@ export function RideActiveView() {
               {pendingStop.address}
             </Text>
 
+            {pendingStop.estimateFailed ? (
+              <View className="bg-surface-elev rounded-2xl p-4 mb-4">
+                <Text variant="caption" color="secondary" className="text-center">
+                  {t('ride.stop_estimate_unavailable', {
+                    defaultValue: 'No pudimos calcular ahora cuánto cuesta la parada. Si la agregas, su costo se suma a la tarifa del viaje.',
+                  })}
+                </Text>
+              </View>
+            ) : (
+            <>
             <View className="bg-surface-elev rounded-2xl p-4 mb-4">
               <View className="flex-row justify-between items-center mb-2">
                 <Text variant="caption" color="secondary">
@@ -1744,6 +1756,8 @@ export function RideActiveView() {
                 defaultValue: 'Este monto se suma a la tarifa del viaje.',
               })}
             </Text>
+            </>
+            )}
 
             {/* Each Button sits in a flex-1 View rather than relying on Button's
                 fullWidth (= w-full), so the two buttons share the row and never

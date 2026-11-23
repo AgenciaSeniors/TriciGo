@@ -16,8 +16,8 @@ describe('getQuickRepliesForRole', () => {
     expect(keys('driver', 'driver_en_route')).toEqual(['arriving', 'at_door', 'five_more_min', 'thank_you']);
   });
 
-  it('drops the before-pickup replies once the ride started', () => {
-    for (const status of ['in_progress', 'arrived_at_destination']) {
+  it('drops the before-pickup replies once the ride started or closed', () => {
+    for (const status of ['in_progress', 'arrived_at_destination', 'completed', 'canceled', 'disputed']) {
       expect(keys('rider', status)).toEqual(['thank_you']);
       expect(keys('driver', status)).toEqual(['thank_you']);
     }

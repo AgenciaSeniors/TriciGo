@@ -18,8 +18,9 @@ export type RechargeAmountIssue = 'below_min' | 'above_max' | null;
  * Null while there is no amount yet: the sheet shows nothing then.
  */
 export function rechargeAmountIssue(usd: number, minUsd: number, maxUsd: number): RechargeAmountIssue {
-  if (!Number.isFinite(usd) || usd <= 0) return null;
+  if (Number.isNaN(usd) || usd <= 0) return null;
   if (usd < minUsd) return 'below_min';
+  // A pasted "1e400" parses to Infinity: above any cap (money review).
   if (usd > maxUsd) return 'above_max';
   return null;
 }
