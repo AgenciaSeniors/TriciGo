@@ -154,7 +154,40 @@
     "this_month": "Este mês",
     "total_spent": "Total gasto",
     "rides_count": "Viagens",
-    "avg_ride": "Média"
+    "avg_ride": "Média",
+    "receipt_open_failed": "Não foi possível abrir o comprovante",
+    "invalid_amount": "Valor inválido",
+    "recharge_no_url": "O processador não devolveu o link de pagamento",
+    "processing_recharge": "Verificando seu pagamento…",
+    "recharge_receipt_ready": "Comprovante pronto",
+    "tap_to_view_receipt": "Toque para ver o PDF",
+    "recharge_failed": "O pagamento não foi concluído",
+    "recharge_pending": "Verificando seu pagamento…",
+    "recharge_pending_hint": "Vamos avisar por notificação quando terminar.",
+    "filter_all": "Todos",
+    "filter_recharge": "Recargas",
+    "filter_rides": "Viagens",
+    "filter_bonus": "Bônus",
+    "filter_adjustment": "Ajustes",
+    "download_receipt_aria": "Baixar comprovante {{no}}",
+    "opening_receipt": "Abrindo…",
+    "download_receipt": "Comprovante",
+    "balance_label": "SALDO DISPONÍVEL",
+    "gift": "Presentear",
+    "no_results_title": "Sem resultados",
+    "no_results_desc": "Nenhuma movimentação corresponde a este filtro.",
+    "show_all": "Mostrar todos",
+    "no_transactions_first_desc": "Compre créditos de viagem ou peça uma viagem para ver suas movimentações aqui.",
+    "recharge_cta": "Recarregar saldo",
+    "recharge_amount_usd": "Valor (USD)",
+    "recharge_preview_charge": "Você paga US${{charge}} (inclui US${{fee}} de taxa)",
+    "recharge_preview_credit": "Você recebe {{cup}} TriciCoin (≈ {{cup}} CUP no câmbio de hoje: {{rate}} CUP/USD)",
+    "recharge_min_warning": "Mínimo de US${{min}} por recarga.",
+    "recharge_max_warning": "Máximo de US${{max}} por recarga.",
+    "recharge_inapp_hint": "Você paga com cartão com segurança, sem sair do app.",
+    "physical_service_disclaimer": "O saldo só pode ser usado em viagens físicas. Não desbloqueia conteúdo digital nem recursos premium no app.",
+    "pay_with_card": "Pagar com cartão",
+    "txn_insurance": "Seguro de viagem"
   },
 
   "profile": {
@@ -357,7 +390,12 @@
     "appearance": "Aparência",
     "theme_light": "Claro",
     "theme_dark": "Escuro",
-    "theme_system": "Sistema"
+    "theme_system": "Sistema",
+    "referral_share_success": "Código compartilhado",
+    "referral_error_code_invalid": "Esse código de indicação não é válido",
+    "referral_error_own_code": "Você não pode usar o seu próprio código",
+    "referral_error_already_used": "Você já usou um código de indicação",
+    "referral_error_phone_required": "Confirme seu telefone para usar um código de indicação."
   },
 
   "reviews": {
@@ -741,7 +779,11 @@
     "unblock": "Desbloquear",
     "unblock_confirm": "Você poderá ser pareado com {{name}} novamente.",
     "unblock_title": "Desbloquear usuário",
-    "unblocked_ok": "Usuário desbloqueado"
+    "unblocked_ok": "Usuário desbloqueado",
+    "block_driver": "Bloquear motorista",
+    "blocked_ok": "Motorista bloqueado",
+    "confirm_msg": "Você não será mais conectado a este motorista.",
+    "confirm_title": "Bloquear motorista?"
   },
   "devices": {
     "title": "Seus dispositivos",
@@ -787,5 +829,30 @@
     "error_rate_limited": "Você já pediu vários links. Espere um pouco e tente de novo.",
     "error_taken": "Outra conta já usa esse e-mail. Troque-o em Editar perfil.",
     "error_generic": "Não conseguimos enviar o link. Tente mais tarde."
+  },
+  "gift": {
+    "title": "Enviar presente",
+    "your_balance": "Seu saldo",
+    "find_recipient": "Para quem é o presente?",
+    "by_code": "Código",
+    "by_phone": "Telefone",
+    "code_placeholder": "Código do amigo",
+    "search": "Buscar",
+    "scan_qr": "Escanear QR",
+    "sending_to": "Presente para",
+    "change": "Trocar",
+    "amount": "Valor do presente",
+    "insufficient": "Saldo insuficiente",
+    "invalid_amount": "Valor inválido",
+    "message_optional": "Mensagem (opcional)",
+    "message_placeholder": "Feliz aniversário!",
+    "send": "Enviar presente",
+    "my_code": "Seu código para receber presentes",
+    "share_my_code": "Compartilhar meu código",
+    "recipient_not_found": "Usuário não encontrado",
+    "cannot_self": "Você não pode enviar um presente para si mesmo",
+    "success_title": "Presente enviado!",
+    "success_msg": "Você enviou {{amount}} para {{name}}",
+    "share_code_message": "Me mande um presente no TriciGo com o meu código: {{code}}"
   }
 }

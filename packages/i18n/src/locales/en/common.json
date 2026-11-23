@@ -154,7 +154,40 @@
     "this_month": "This month",
     "total_spent": "Total spent",
     "rides_count": "Rides",
-    "avg_ride": "Average"
+    "avg_ride": "Average",
+    "receipt_open_failed": "We couldn't open the receipt",
+    "invalid_amount": "Invalid amount",
+    "recharge_no_url": "The payment processor didn't return a payment link",
+    "processing_recharge": "Checking your payment…",
+    "recharge_receipt_ready": "Receipt ready",
+    "tap_to_view_receipt": "Tap to view the PDF",
+    "recharge_failed": "The payment didn't go through",
+    "recharge_pending": "Checking your payment…",
+    "recharge_pending_hint": "We'll send you a notification when it's done.",
+    "filter_all": "All",
+    "filter_recharge": "Top-ups",
+    "filter_rides": "Rides",
+    "filter_bonus": "Bonuses",
+    "filter_adjustment": "Adjustments",
+    "download_receipt_aria": "Download receipt {{no}}",
+    "opening_receipt": "Opening…",
+    "download_receipt": "Receipt",
+    "balance_label": "AVAILABLE BALANCE",
+    "gift": "Gift",
+    "no_results_title": "No results",
+    "no_results_desc": "No transactions match this filter.",
+    "show_all": "Show all",
+    "no_transactions_first_desc": "Buy trip credits or request a ride to see your activity here.",
+    "recharge_cta": "Top up balance",
+    "recharge_amount_usd": "Amount (USD)",
+    "recharge_preview_charge": "You pay ${{charge}} USD (includes a ${{fee}} fee)",
+    "recharge_preview_credit": "You get {{cup}} TriciCoin (≈ {{cup}} CUP at today's rate: {{rate}} CUP/USD)",
+    "recharge_min_warning": "Minimum ${{min}} USD per top-up.",
+    "recharge_max_warning": "Maximum ${{max}} USD per top-up.",
+    "recharge_inapp_hint": "You pay securely by card without leaving the app.",
+    "physical_service_disclaimer": "The balance can only be used for physical rides. It doesn't unlock digital content or premium features in the app.",
+    "pay_with_card": "Pay by card",
+    "txn_insurance": "Trip insurance"
   },
 
   "profile": {
@@ -357,7 +390,12 @@
     "appearance": "Appearance",
     "theme_light": "Light",
     "theme_dark": "Dark",
-    "theme_system": "System"
+    "theme_system": "System",
+    "referral_share_success": "Code shared",
+    "referral_error_code_invalid": "That referral code isn't valid",
+    "referral_error_own_code": "You can't use your own code",
+    "referral_error_already_used": "You've already used a referral code",
+    "referral_error_phone_required": "Confirm your phone number to use a referral code."
   },
 
   "reviews": {
@@ -741,7 +779,11 @@
     "unblock": "Unblock",
     "unblock_confirm": "You'll be able to be matched with {{name}} again.",
     "unblock_title": "Unblock user",
-    "unblocked_ok": "User unblocked"
+    "unblocked_ok": "User unblocked",
+    "block_driver": "Block driver",
+    "blocked_ok": "Driver blocked",
+    "confirm_msg": "You won't be matched with this driver again.",
+    "confirm_title": "Block this driver?"
   },
   "devices": {
     "title": "Your devices",
@@ -787,5 +829,30 @@
     "error_rate_limited": "You've asked for several links. Wait a while and try again.",
     "error_taken": "Another account already uses that email. Change it in Edit profile.",
     "error_generic": "We couldn't send the link. Try again later."
+  },
+  "gift": {
+    "title": "Send a gift",
+    "your_balance": "Your balance",
+    "find_recipient": "Who's the gift for?",
+    "by_code": "Code",
+    "by_phone": "Phone",
+    "code_placeholder": "Your friend's code",
+    "search": "Search",
+    "scan_qr": "Scan QR",
+    "sending_to": "Gift for",
+    "change": "Change",
+    "amount": "Gift amount",
+    "insufficient": "Not enough balance",
+    "invalid_amount": "Invalid amount",
+    "message_optional": "Message (optional)",
+    "message_placeholder": "Happy birthday!",
+    "send": "Send gift",
+    "my_code": "Your code to receive gifts",
+    "share_my_code": "Share my code",
+    "recipient_not_found": "User not found",
+    "cannot_self": "You can't send a gift to yourself",
+    "success_title": "Gift sent!",
+    "success_msg": "You sent {{amount}} to {{name}}",
+    "share_code_message": "Send me a gift on TriciGo with my code: {{code}}"
   }
 }

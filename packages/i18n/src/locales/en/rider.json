@@ -23,7 +23,15 @@
     "recipient_name": "Recipient",
     "recipient_phone": "Phone",
     "vehicle": "Delivery vehicle",
-    "weight": "Estimated weight (kg)"
+    "weight": "Estimated weight (kg)",
+    "otp_share_message": "TriciGo: I'm sending you a package. Track it here: {{url}}\n\nCode to receive it: {{otp}}",
+    "otp_copied": "Code copied",
+    "share_with_recipient": "Share with the recipient",
+    "otp_helper": "The driver will ask the recipient for this code to confirm the delivery.",
+    "otp_copy": "Copy code",
+    "tap_to_copy": "Tap to copy",
+    "share_link_and_otp": "Share link and code",
+    "recipient": "Recipient"
   },
 
   "home": {
@@ -531,7 +539,11 @@
     "finish_no": "No, not yet",
     "finish_thanks_yes": "Done, your trip closes in a few seconds",
     "finish_thanks_no": "We told your driver",
-    "finish_error": "Your answer couldn't be sent. Try again."
+    "finish_error": "Your answer couldn't be sent. Try again.",
+    "scheduled_rides_label": "SCHEDULED RIDES",
+    "trip_fare": "Ride fare",
+    "wait_charge": "Waiting charge",
+    "tip": "Tip"
   },
 
   "dispute": {
@@ -676,7 +688,13 @@
     "clear_filters": "Clear filters",
     "export_csv": "Export CSV",
     "route_map": "Route",
-    "no_route_data": "No route data available"
+    "no_route_data": "No route data available",
+    "error_title": "Couldn't load your rides",
+    "no_results_title": "No results",
+    "no_results_description": "No rides match the selected filters.",
+    "no_rides_title": "You haven't taken any rides yet",
+    "no_rides_description": "Your first ride will show up here with all its details.",
+    "request_cta": "Request your first ride"
   },
 
   "nearby": {

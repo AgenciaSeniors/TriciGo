@@ -23,7 +23,15 @@
     "recipient_name": "Destinatário",
     "recipient_phone": "Telefone",
     "vehicle": "Veículo de entrega",
-    "weight": "Peso estimado (kg)"
+    "weight": "Peso estimado (kg)",
+    "otp_share_message": "TriciGo: estou te enviando um pacote. Acompanhe aqui: {{url}}\n\nCódigo para receber: {{otp}}",
+    "otp_copied": "Código copiado",
+    "share_with_recipient": "Compartilhe com o destinatário",
+    "otp_helper": "O motorista vai pedir este código ao destinatário para confirmar a entrega.",
+    "otp_copy": "Copiar código",
+    "tap_to_copy": "Toque para copiar",
+    "share_link_and_otp": "Compartilhar link e código",
+    "recipient": "Destinatário"
   },
 
   "home": {
@@ -531,7 +539,11 @@
     "finish_no": "Não, ainda não",
     "finish_thanks_yes": "Pronto, sua viagem fecha em alguns segundos",
     "finish_thanks_no": "Avisamos seu motorista",
-    "finish_error": "Não foi possível enviar sua resposta. Tente de novo."
+    "finish_error": "Não foi possível enviar sua resposta. Tente de novo.",
+    "scheduled_rides_label": "VIAGENS AGENDADAS",
+    "trip_fare": "Tarifa da viagem",
+    "wait_charge": "Taxa de espera",
+    "tip": "Gorjeta"
   },
 
   "dispute": {
@@ -676,7 +688,13 @@
     "clear_filters": "Limpar filtros",
     "export_csv": "Exportar CSV",
     "route_map": "Percurso",
-    "no_route_data": "Sem dados de percurso"
+    "no_route_data": "Sem dados de percurso",
+    "error_title": "Erro ao carregar as viagens",
+    "no_results_title": "Sem resultados",
+    "no_results_description": "Nenhuma viagem corresponde aos filtros selecionados.",
+    "no_rides_title": "Você ainda não fez viagens",
+    "no_rides_description": "Sua primeira viagem aparecerá aqui com todos os detalhes.",
+    "request_cta": "Peça sua primeira viagem"
   },
 
   "nearby": {

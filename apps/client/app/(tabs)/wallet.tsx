@@ -46,6 +46,7 @@ import { RIDE_CONFIG } from '@/config/ride';
 import { useNetopiaCheckout, PaymentLoadingOverlay } from '@/components/NetopiaCheckout';
 import { savePendingRecharge, loadPendingRecharge, clearPendingRecharge } from '@/lib/pendingRecharge';
 import { defaultRechargeAmountUsd } from '@/lib/rechargeAmount';
+import { getTransactionLabel, transactionTitle } from '@/lib/transactionTitle';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -89,45 +90,6 @@ type TxnFilter =
   | 'ride_payment'
   | 'bonus'
   | 'adjustment';
-
-/** Human-readable i18n label from a classified transaction view (kind + direction). */
-function getTransactionLabel(
-  view: { kind: string; isCredit: boolean },
-  t: (key: string, opts?: Record<string, unknown>) => string,
-): string {
-  switch (view.kind) {
-    case 'recharge':
-      return t('wallet.txn_recharge', { defaultValue: 'Recarga de saldo' });
-    case 'ride':
-      return view.isCredit
-        ? t('wallet.txn_ride_earning', { defaultValue: 'Ingreso por viaje' })
-        : t('wallet.txn_ride_payment', { defaultValue: 'Pago de viaje' });
-    case 'commission':
-      return t('wallet.txn_commission', { defaultValue: 'Comisión' });
-    case 'gift':
-    case 'transfer':
-      return view.isCredit
-        ? t('wallet.txn_gift_received', { defaultValue: 'Regalo recibido' })
-        : t('wallet.txn_gift_sent', { defaultValue: 'Regalo enviado' });
-    case 'tip':
-      return view.isCredit
-        ? t('wallet.txn_tip_received', { defaultValue: 'Propina recibida' })
-        : t('wallet.txn_tip_sent', { defaultValue: 'Propina enviada' });
-    case 'penalty':
-      return t('wallet.txn_penalty', { defaultValue: 'Penalización por cancelación' });
-    case 'bonus':
-      return t('wallet.txn_bonus', { defaultValue: 'Bonificación' });
-    case 'refund':
-      return t('wallet.txn_refund', { defaultValue: 'Reembolso' });
-    case 'insurance':
-      return t('wallet.txn_insurance', { defaultValue: 'Seguro de viaje' });
-    case 'fx':
-      return t('wallet.txn_fx', { defaultValue: 'Ajuste por tipo de cambio' });
-    case 'adjustment':
-    default:
-      return t('wallet.txn_adjustment', { defaultValue: 'Ajuste' });
-  }
-}
 
 // TriciCoin images
 const tricoinLogo = require('../../assets/coins/tricoin-logo.png');
@@ -1186,7 +1148,7 @@ function NativeWalletScreen() {
                 numberOfLines={1}
                 style={{ color: tokens.ink.primary, fontWeight: '600', fontSize: 14 }}
               >
-                {item.description || getTransactionLabel(view, t)}
+                {transactionTitle(item, getTransactionLabel(view, t))}
               </Text>
               <Text style={{ color: tokens.ink.secondary, fontSize: 12, marginTop: 2 }}>
                 {getRelativeDay(item.created_at, t('today'), t('yesterday'))}

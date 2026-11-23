@@ -80,6 +80,9 @@ function webGroupRidesByDate(rides: Ride[]): { label: string; rides: Ride[] }[] 
   return Array.from(groups.entries()).map(([label, groupRides]) => ({ label, rides: groupRides }));
 }
 
+/** Services the history filter offers, in the order the booking screen shows them. */
+const HISTORY_SERVICE_TYPES = ['triciclo_basico', 'moto_standard', 'moto_deportiva', 'auto_standard', 'auto_confort', 'mensajeria'] as const;
+
 function WebRidesScreen() {
   const { t } = useTranslation('common');
   const userId = useAuthStore((s) => s.user?.id);
@@ -165,9 +168,9 @@ function WebRidesScreen() {
   }, [page, activeTab, fetchRides]);
 
   const filterTabs: { key: WebFilterTab; label: string }[] = useMemo(() => [
-    { key: 'all', label: t('rides_history.all_statuses', { defaultValue: 'Todos' }) },
-    { key: 'completed', label: t('rides_history.completed', { defaultValue: 'Completados' }) },
-    { key: 'canceled', label: t('rides_history.canceled', { defaultValue: 'Cancelados' }) },
+    { key: 'all', label: t('rider:rides_history.all_statuses', { defaultValue: 'Todos' }) },
+    { key: 'completed', label: t('rider:rides_history.completed', { defaultValue: 'Completados' }) },
+    { key: 'canceled', label: t('rider:rides_history.canceled', { defaultValue: 'Cancelados' }) },
   ], [t]);
 
   const dateGroups = webGroupRidesByDate(rides);
@@ -179,7 +182,7 @@ function WebRidesScreen() {
 
       <div style={{ maxWidth: 560, margin: '0 auto', padding: '24px 20px' }}>
         <h1 style={{ fontSize: 'clamp(1.5rem, 4vw, 2rem)', fontWeight: 800, marginBottom: 20, color: c.text }}>
-          {t('rides_history.title', { defaultValue: 'Historial de viajes' })}
+          {t('rider:rides_history.title', { defaultValue: 'Historial de viajes' })}
         </h1>
 
         {/* Filter tabs — identical to web */}
@@ -404,7 +407,7 @@ function WebRidesScreen() {
                             </span>
                             {(ride.tip_amount ?? 0) > 0 && (
                               <span style={{ fontSize: 11, fontWeight: 600, color: '#16a34a', marginTop: 2 }}>
-                                {t('ride.tip_included', { defaultValue: 'Propina incluida' })} +{rShowTrc && rTrc != null ? formatTRC(ride.tip_amount ?? 0) : formatCUP(ride.tip_amount ?? 0)}
+                                {t('rider:ride.tip_included', { defaultValue: 'Propina incluida' })} +{rShowTrc && rTrc != null ? formatTRC(ride.tip_amount ?? 0) : formatCUP(ride.tip_amount ?? 0)}
                               </span>
                             )}
                           </div>
@@ -436,7 +439,7 @@ function WebRidesScreen() {
                   opacity: loadingMore ? 0.5 : 1,
                 }}
               >
-                {loadingMore ? 'Cargando...' : t('rides_history.load_more', { defaultValue: 'Cargar más viajes' })}
+                {loadingMore ? 'Cargando...' : t('rider:rides_history.load_more', { defaultValue: 'Cargar más viajes' })}
               </button>
             )}
           </div>
@@ -470,14 +473,9 @@ function NativeRidesScreen() {
   const [page, setPage] = useState(0);
   const [filters, setFilters] = useState<HistoryFilterState>({});
 
-  const serviceTypes = [
-    { value: 'triciclo_basico', label: t('service_types.triciclo_basico', { defaultValue: 'Triciclo Básico' }) },
-    { value: 'triciclo_premium', label: t('service_types.triciclo_premium', { defaultValue: 'Triciclo Premium' }) },
-    { value: 'moto_standard', label: t('service_types.moto_standard', { defaultValue: 'Moto' }) },
-    { value: 'moto_deportiva', label: t('service_types.moto_deportiva', { defaultValue: 'Moto Deportiva' }) },
-    { value: 'auto_standard', label: t('service_types.auto_standard', { defaultValue: 'Auto' }) },
-    { value: 'mensajeria', label: t('service_types.mensajeria', { defaultValue: 'Mensajería' }) },
-  ];
+  // The services a rider can pick today (R8-03): triciclo_premium is no
+  // longer offered and auto_confort was missing.
+  const serviceTypes = HISTORY_SERVICE_TYPES.map((value) => ({ value, label: t(`service_type.${value}`) }));
 
   const paymentMethods = [
     { value: 'cash', label: t('payment.cash', { defaultValue: 'Efectivo' }) },
@@ -564,7 +562,7 @@ function NativeRidesScreen() {
     if (rides.length === 0) return;
     const cacheDir = FileSystem.cacheDirectory;
     if (!cacheDir) {
-      Toast.show({ type: 'error', text1: t('errors.export_unavailable', { defaultValue: 'Exportación no disponible' }) });
+      Toast.show({ type: 'error', text1: t('common:errors.export_unavailable', { defaultValue: 'Exportación no disponible' }) });
       return;
     }
     try {
@@ -895,7 +893,7 @@ function NativeRidesScreen() {
               setError(null);
               setPage(0);
             }}
-            retryLabel={t('common.retry', { defaultValue: 'Reintentar' })}
+            retryLabel={t('common:retry', { defaultValue: 'Reintentar' })}
           />
         ) : loading && page === 0 ? (
           <View className="py-4">
