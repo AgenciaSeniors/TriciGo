@@ -42,7 +42,10 @@
   - rows of the same group dedupe as today (history with history; search with search, with the POI-vs-street guard);
   - a history row and a search row are the same place only when they are within 100 m **and** the history row's name, the text before its first comma, normalized (lowercase, no accents, no punctuation), equals the search row's name (`displayName`, or its address when it has no name) normalized. Word overlap alone never merges them, so "Bar 21" and "Bar 23" stay apart;
   - the visible list is built as today (2 history slots when there are search results, then the search rows, cut at `cap`), and then, repeatedly, a history row whose same place is a search row **in that visible list** is removed and the list is rebuilt. Removing a history row only makes room for search rows, so its search result stays visible and the place shows exactly once.
-- **R8-01, history rows:** a pure helper `transactionTitle(kind, description, label)` in `apps/client/src/lib/transactionTitle.ts` decides the text of a wallet history row. For the kinds whose description the server writes in Spanish (`ride`, `commission`, `fx`, `recharge`, `refund`, `gift`, `transfer`, `tip`, `penalty`, `insurance`) it returns the translated label, plus the reference `#xxxxxxxx` when the description has one. For `adjustment` and `bonus`, whose description is an admin's note or carries a code ("Bono de bienvenida - código SANTI45"), it returns the description, or the label when there is none. Measured in production (120 days of `ledger_transactions`): the generated patterns are "Pago de viaje #<id>", "Comision viaje efectivo #<id>" and "Ajuste por tipo de cambio (ancla USD)"; the rest are admin notes and bonus codes.
+- **R8-01, history rows:** a pure helper `transactionTitle(tx, label)` in `apps/client/src/lib/transactionTitle.ts` decides the text of a wallet history row from the **raw** ledger row (`type`, `reference_type`, `description`), not from the presentation kind: `classifyWalletTxn` turns a positive `adjustment` into the kind `refund` (`packages/utils/src/ledger.ts:135`), so deciding by kind would replace an admin's note "Fundador" with "Refund" (cross-plan R1-03, round 2).
+  - Server-written, translated: `type` in `ride_payment`, `ride_hold`, `ride_hold_release`, `redemption`, `commission`, `fx_revaluation`, `recharge`, `refund`, `transfer_in`, `transfer_out`, `insurance_premium`, or `reference_type` in `tip`, `cancellation_penalty`, `wallet_transfer`. The row shows the translated label, plus the reference `#xxxxxxxx` when the description has one.
+  - Everything else keeps its description as written (`adjustment`, `promo_credit`, `quota_*`, a `referral` reference and any type the app does not know), or the label when there is no description.
+  - Measured in production (120 days of `ledger_transactions`): the generated patterns are "Pago de viaje #<id>", "Comision viaje efectivo #<id>", "Ajuste por tipo de cambio (ancla USD)", and "Regalo" / "Recarga" on transfers; the rest are admin notes on `adjustment` and codes on `promo_credit`.
 
 ## Risks
 
@@ -86,24 +89,31 @@
 ### Task 2: R8-01 translations (green)
 
 - [ ] For each missing key, insert it in the right section of `packages/i18n/src/locales/{es,en,pt}/{common,rider}.json` with a small script that edits text (opens the section's line range by indentation, appends before its closing brace, adds the comma to the previous last entry). `es` = the current `defaultValue`.
-- [ ] History rows (cross-plan R1-03). Test first, `apps/client/src/lib/__tests__/transactionTitle.test.ts`, with the real `getTransactionLabel` labels resolved through i18n in en and pt:
-  - `('ride', 'Pago de viaje #8de0d270', label)` → "Ride payment #8de0d270" (en) and "Pagamento de viagem #8de0d270" (pt);
-  - `('fx', 'Ajuste por tipo de cambio (ancla USD)', label)` → the translated fx label, no Spanish;
-  - `('adjustment', 'Fundador', label)` → "Fundador"; `('bonus', 'Bono de bienvenida - código SANTI45', label)` → the same text;
-  - `('ride', null, label)` → the label;
+- [ ] History rows (cross-plan R1-03). Test first, `apps/client/src/lib/__tests__/transactionTitle.test.ts`. Each case builds the label the way the row does (`getTransactionLabel(classifyWalletTxn(tx, accountId), t)` with the real classifier and i18n in en and pt), so the integration is covered, not only the helper:
+  - `ride_payment`, "Pago de viaje #8de0d270" → "Ride payment #8de0d270" (en) and "Pagamento de viagem #8de0d270" (pt);
+  - `fx_revaluation`, "Ajuste por tipo de cambio (ancla USD)" → the translated fx label, no Spanish;
+  - `adjustment` **positive** (+500, `reference_type: 'admin_action'`), "Fundador" → "Fundador" in en and pt (the reviewer's case: the classifier calls it `refund`);
+  - `adjustment` negative, "Corrección …" → the same text;
+  - `promo_credit`, "Bono de bienvenida - código SANTI45" → the same text;
+  - `ride_payment` with no description → the label;
   - a source check that the native row renders `transactionTitle(...)` and not `item.description ||`.
   Then `transactionTitle.ts`:
   ```ts
-  const SERVER_WRITTEN = new Set(['ride', 'commission', 'fx', 'recharge', 'refund', 'gift', 'transfer', 'tip', 'penalty', 'insurance']);
-  export function transactionTitle(kind: string, description: string | null | undefined, label: string): string {
-    const text = description?.trim();
+  const SERVER_WRITTEN_TYPES = new Set(['ride_payment', 'ride_hold', 'ride_hold_release', 'redemption', 'commission', 'fx_revaluation', 'recharge', 'refund', 'transfer_in', 'transfer_out', 'insurance_premium']);
+  const SERVER_WRITTEN_REFERENCES = new Set(['tip', 'cancellation_penalty', 'wallet_transfer']);
+  export function transactionTitle(
+    tx: { type?: string | null; reference_type?: string | null; description?: string | null },
+    label: string,
+  ): string {
+    const text = tx.description?.trim();
     if (!text) return label;
-    if (!SERVER_WRITTEN.has(kind)) return text;
+    const serverWritten = SERVER_WRITTEN_TYPES.has(tx.type ?? '') || SERVER_WRITTEN_REFERENCES.has(tx.reference_type ?? '');
+    if (!serverWritten) return text;
     const ref = text.match(/#[0-9a-f]{8}\b/i)?.[0];
     return ref ? `${label} ${ref}` : label;
   }
   ```
-  and use it in `renderTransaction` of the native wallet (`wallet.tsx:1189`).
+  and use it in `renderTransaction` of the native wallet (`wallet.tsx:1189`): `transactionTitle(item, getTransactionLabel(view, t))`.
 - [ ] `referral.service.ts`: throw `new AppError(message, code, 400)` for P0001–P0004 (keep the Spanish message); update `packages/api/src/services/__tests__/referral*.test.ts` to assert the code. `referral.tsx`: show `t('referral.error_<code>')` when the error is an `AppError` with one of those codes, else the message.
 - [ ] Run the copy test until it passes; run `pnpm --filter @tricigo/api exec vitest run referral`.
 - [ ] Commit: `fix(client): translate the wallet, recharge, gift, ride history and detail (R8-01)`.
@@ -225,3 +235,15 @@ sed -n 940,965p apps/client/src/components/AddressSearchInput.tsx  # isPoiVsStre
 pnpm --filter @tricigo/client exec vitest run src/components/__tests__/qaRound2Copy.test.ts src/__tests__/qaRound6Ui.test.ts
 pnpm --filter @tricigo/utils exec vitest run
 ```
+
+## Plan review
+
+Work id `qa-round8-fixes-plan`, reviewed by Codex (`cross-plan-tricigo`).
+
+- **Round 1: BLOQUEADO.** Four findings and one reservation, all checked against the code and accepted:
+  - R1-01: deduplicating before the history cap could erase the searched place. Now the whole selection is one tested helper and a history row leaves only while its search result is visible.
+  - R1-02: word overlap merged different places ("Bar 21" and "Bar 23"). Now history and search rows merge only with equal normalized names within 100 m.
+  - R1-03: new keys did not fix history rows, which show the server's Spanish description first. Added `transactionTitle`.
+  - R1-04: the help answers fixed 2 minutes, but the window is per service (180 s for Mensajería). The answers no longer state minutes.
+  - R1-05 (reservation): the driver and web chats did not follow the ride status. Both now pass one.
+- **Round 2: FIX_NAO_CONFIRMADO.** R1-01, R1-02 and R1-04 confirmed. R1-03 not: deciding by the presentation kind would replace an admin's note on a positive adjustment, which the classifier calls `refund`. Fixed in the plan without a third round, as the skill says: the decision now reads the raw `type` and `reference_type`, and the test builds the label through the real classifier with a positive `adjustment`.
