@@ -241,6 +241,7 @@
     "share_ride": "Compartilhar viagem",
     "sos": "SOS - Emergência",
     "rate_driver": "Avalie seu motorista",
+    "rate_driver_named": "Como foi sua experiência com {{name}}?",
     "rate_placeholder": "Como foi sua viagem?",
     "submit_review": "Enviar avaliação",
     "rating_tags_title": "O que se destacou?",
@@ -857,5 +858,29 @@
     "cash": "Dinheiro",
     "today": "Hoje",
     "yesterday": "Ontem"
+  },
+  "delivery_trip": {
+    "in_progress": "Seu pacote está a caminho",
+    "status_in_progress": "Pacote a caminho",
+    "trip_progress_arrival": "Chega ~{{time}}",
+    "approaching_destination_title": "Seu pacote está chegando",
+    "approaching_destination_body": "Chega ao destino em cerca de 2 minutos",
+    "arrived_at_destination_title": "Seu pacote chegou ao destino",
+    "arrived_at_destination_body": "O motorista está entregando seu pacote",
+    "status_arrived_at_destination": "Entregando",
+    "trip_started_notif": "Seu pacote está a caminho",
+    "trip_started_body": "O motorista pegou seu pacote e está indo ao destino.",
+    "trip_completed_notif": "Pacote entregue",
+    "completed": "Pacote entregue",
+    "rate_driver_named": "Como foi a entrega com {{name}}?",
+    "rate_driver": "Avalie a entrega",
+    "rate_reminder_title": "Como foi seu envio?",
+    "rate_reminder_body": "Avalie o motorista que levou seu pacote.",
+    "proof_title": "Entrega",
+    "delivered_to": "Entregue a {{name}}",
+    "code_confirmed_at": "Código confirmado às {{time}}",
+    "photo_label": "Foto da entrega",
+    "list_label": "Envio",
+    "list_delivered": "Entregue"
   }
 }
