@@ -1366,11 +1366,14 @@ export const driverService = {
     monday.setDate(now.getDate() - ((dayOfWeek + 6) % 7));
     monday.setHours(0, 0, 0, 0);
 
+    // A disputed trip is a completed one under review: it counts in the
+    // completed trips of its week and month. completed_at keeps out one that
+    // never completed.
     const { count: weekCount } = await supabase
       .from('rides')
       .select('id', { count: 'exact', head: true })
       .eq('driver_id', driverId)
-      .eq('status', 'completed')
+      .in('status', ['completed', 'disputed'])
       .gte('completed_at', monday.toISOString());
 
     // 4. Rides completed this month
@@ -1379,7 +1382,7 @@ export const driverService = {
       .from('rides')
       .select('id', { count: 'exact', head: true })
       .eq('driver_id', driverId)
-      .eq('status', 'completed')
+      .in('status', ['completed', 'disputed'])
       .gte('completed_at', monthStart.toISOString());
 
     // 5. Average response time (time from ride creation to acceptance)

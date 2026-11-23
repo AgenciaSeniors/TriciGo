@@ -1136,6 +1136,41 @@ describe('driverService', () => {
     });
   });
 
+  // ==================== getDriverStats ====================
+  describe('getDriverStats', () => {
+    it('counts a disputed trip in "this week" and "this month", which count completed trips', async () => {
+      const profileChain = createMockQueryChain();
+      profileChain.single.mockResolvedValue({
+        data: { acceptance_rate: 90, total_rides_offered: 10, total_rides: 5, total_rides_completed: 5, rating_avg: 4.8, match_score: 60 },
+        error: null,
+      });
+      const canceledResp = { data: null, error: null, count: 1 };
+      const weekResp = { data: null, error: null, count: 3 };
+      const monthResp = { data: null, error: null, count: 4 };
+      const canceledChain = createMockQueryChain(canceledResp);
+      const weekChain = createMockQueryChain(weekResp);
+      const monthChain = createMockQueryChain(monthResp);
+      const recentChain = createMockQueryChain({ data: [], error: null });
+      mockFrom
+        .mockReturnValueOnce(profileChain)
+        .mockReturnValueOnce(canceledChain)
+        .mockReturnValueOnce(weekChain)
+        .mockReturnValueOnce(monthChain)
+        .mockReturnValueOnce(recentChain);
+
+      const stats = await driverService.getDriverStats('d-1');
+
+      for (const chain of [weekChain, monthChain]) {
+        expect(chain.in).toHaveBeenCalledWith('status', ['completed', 'disputed']);
+        expect(chain.eq).not.toHaveBeenCalledWith('status', 'completed');
+        expect(chain.gte).toHaveBeenCalledWith('completed_at', expect.any(String));
+      }
+      expect(canceledChain.eq).toHaveBeenCalledWith('status', 'canceled');
+      expect(stats.ridesThisWeek).toBe(3);
+      expect(stats.ridesThisMonth).toBe(4);
+    });
+  });
+
   // ==================== checkEligibility ====================
   describe('checkEligibility', () => {
     it('calls rpc and returns boolean', async () => {
