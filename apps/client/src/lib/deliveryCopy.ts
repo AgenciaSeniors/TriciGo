@@ -49,5 +49,7 @@ export function isDeliveryRide(ride: { ride_mode?: string | null } | null | unde
 /** `key`, or its delivery variant when `isDelivery` and one exists. */
 export function rideCopyKey(key: string, isDelivery: boolean): string {
   if (!isDelivery) return key;
-  return DELIVERY_COPY_VARIANTS[key as RideCopyKeyWithVariant] ?? key;
+  // Own keys only: a plain lookup would return Object.prototype members ('__proto__', 'toString').
+  if (!Object.prototype.hasOwnProperty.call(DELIVERY_COPY_VARIANTS, key)) return key;
+  return DELIVERY_COPY_VARIANTS[key as RideCopyKeyWithVariant];
 }

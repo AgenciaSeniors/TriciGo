@@ -861,7 +861,7 @@
   },
   "delivery_trip": {
     "in_progress": "Your package is on its way",
-    "status_in_progress": "On its way",
+    "status_in_progress": "Package on its way",
     "trip_progress_arrival": "Arrives ~{{time}}",
     "approaching_destination_title": "Your package is almost there",
     "approaching_destination_body": "It reaches the destination in about 2 minutes",

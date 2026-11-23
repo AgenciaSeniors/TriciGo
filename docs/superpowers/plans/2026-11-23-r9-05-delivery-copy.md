@@ -25,7 +25,7 @@ Delivery copy applies to every cargo ride, also when the sender rides along ("Ac
 | Key (`delivery_trip.*`) | es | en | pt |
 |---|---|---|---|
 | `in_progress` | Tu paquete va en camino | Your package is on its way | Seu pacote está a caminho |
-| `status_in_progress` | En camino | On its way | A caminho |
+| `status_in_progress` | Paquete en camino | Package on its way | Pacote a caminho |
 | `trip_progress_arrival` | Llega ~{{time}} | Arrives ~{{time}} | Chega ~{{time}} |
 | `approaching_destination_title` | Tu paquete está por llegar | Your package is almost there | Seu pacote está chegando |
 | `approaching_destination_body` | Llega al destino en unos 2 minutos | It reaches the destination in about 2 minutes | Chega ao destino em cerca de 2 minutos |

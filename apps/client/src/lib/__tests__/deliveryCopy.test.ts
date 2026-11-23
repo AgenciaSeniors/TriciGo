@@ -36,6 +36,11 @@ describe('rideCopyKey', () => {
     expect(rideCopyKey('ride.in_progress', false)).toBe('ride.in_progress');
   });
 
+  // Review note (access): a plain object lookup would hand back Object.prototype members.
+  it.each(['__proto__', 'toString', 'constructor'])('returns %s unchanged', (key) => {
+    expect(rideCopyKey(key, true)).toBe(key);
+  });
+
   it('keeps a key that has no delivery variant', () => {
     // "Conductor asignado" is as true for a delivery as for a ride.
     expect(rideCopyKey('ride.driver_assigned', true)).toBe('ride.driver_assigned');
@@ -64,6 +69,15 @@ describe.each([
     const text = lookup(dict as Dict, key);
     expect(typeof text).toBe('string');
     expect((text as string).trim()).not.toBe('');
+  });
+
+  // Review note (dispatch): the stepper shows "En camino · 2/5" on the way to the pickup; the
+  // delivery's step 4 needs another name, or only the counter tells them apart.
+  it('names the delivery in-progress step apart from the driver en route step', () => {
+    const enRoute = lookup(dict as Dict, 'ride.status_driver_en_route');
+    const deliveryInProgress = lookup(dict as Dict, 'delivery_trip.status_in_progress');
+    expect(typeof enRoute).toBe('string');
+    expect(deliveryInProgress).not.toBe(enRoute);
   });
 
   // A variant has to fill the same {{placeholders}} as the ride key it replaces,
