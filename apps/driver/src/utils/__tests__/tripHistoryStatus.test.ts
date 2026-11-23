@@ -31,7 +31,7 @@ describe('isPaidTrip (whether the row shows "Ganaste")', () => {
   });
 
   it('is false for a disputed trip that never completed, so it shows no earnings from the estimate', () => {
-    // valid_transitions still allows in_progress -> disputed; such a ride was never charged.
+    // valid_transitions still allows in_progress or arrived_at_destination -> disputed; such a ride was never charged.
     expect(isPaidTrip({ status: 'disputed', completed_at: null })).toBe(false);
     expect(isPaidTrip({ status: 'disputed' })).toBe(false);
   });

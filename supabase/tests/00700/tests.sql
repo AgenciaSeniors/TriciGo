@@ -23,7 +23,10 @@ FROM (VALUES
   ('11111111-0000-4000-8000-000000000003', 'dd000000-0000-4000-8000-000000000001', 'disputed',  NULL,                       4000),
   ('11111111-0000-4000-8000-000000000004', 'dd000000-0000-4000-8000-000000000001', 'canceled',  NULL,                       8000),
   ('11111111-0000-4000-8000-000000000005', 'dd000000-0000-4000-8000-000000000002', 'completed', now() - interval '1 day',  16000),
-  ('11111111-0000-4000-8000-000000000006', 'dd000000-0000-4000-8000-000000000001', 'completed', now() - interval '60 days', 32000)
+  ('11111111-0000-4000-8000-000000000006', 'dd000000-0000-4000-8000-000000000001', 'completed', now() - interval '60 days', 32000),
+  -- canceled but carrying a completed_at: only the status filter keeps it out, so a patch that
+  -- drops or widens that filter fails T1-T3 and not just the md5 check
+  ('11111111-0000-4000-8000-000000000007', 'dd000000-0000-4000-8000-000000000001', 'canceled',  now() - interval '1 day',  64000)
 ) AS v(id, driver, status, completed_at, fare);
 
 DO $t$

@@ -17,9 +17,9 @@ export function tripHistoryStatus(status: string | null | undefined): TripHistor
 }
 
 /**
- * Whether a trip shows "Ganaste". valid_transitions still lets an in-progress
- * ride go to 'disputed' (no ride ever did): that one was never charged and has
- * no completed_at, so it shows no earnings. The earnings queries leave it out
+ * Whether a trip shows "Ganaste". valid_transitions still lets a ride go to
+ * 'disputed' from in_progress or arrived_at_destination (no ride ever did):
+ * that one was never charged and has no completed_at, so it shows no earnings. The earnings queries leave it out
  * the same way, because they filter on completed_at.
  */
 export function isPaidTrip(trip: { status?: string | null; completed_at?: string | null }): boolean {
