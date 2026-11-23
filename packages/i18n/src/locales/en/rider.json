@@ -247,6 +247,7 @@
     "share_ride": "Share ride",
     "sos": "SOS - Emergency",
     "rate_driver": "Rate your driver",
+    "rate_driver_named": "How was your experience with {{name}}?",
     "rate_placeholder": "How was your ride?",
     "submit_review": "Submit rating",
     "rating_tags_title": "What stood out?",
@@ -863,5 +864,29 @@
     "cash": "Cash",
     "today": "Today",
     "yesterday": "Yesterday"
+  },
+  "delivery_trip": {
+    "in_progress": "Your package is on its way",
+    "status_in_progress": "Package on its way",
+    "trip_progress_arrival": "Arrives ~{{time}}",
+    "approaching_destination_title": "Your package is almost there",
+    "approaching_destination_body": "It reaches the destination in about 2 minutes",
+    "arrived_at_destination_title": "Your package reached the destination",
+    "arrived_at_destination_body": "The driver is handing over your package",
+    "status_arrived_at_destination": "Delivering",
+    "trip_started_notif": "Your package is on its way",
+    "trip_started_body": "The driver picked up your package and is heading to the destination.",
+    "trip_completed_notif": "Package delivered",
+    "completed": "Package delivered",
+    "rate_driver_named": "How was the delivery with {{name}}?",
+    "rate_driver": "Rate the delivery",
+    "rate_reminder_title": "How was your delivery?",
+    "rate_reminder_body": "Rate the driver who took your package.",
+    "proof_title": "Delivery",
+    "delivered_to": "Delivered to {{name}}",
+    "code_confirmed_at": "Code confirmed at {{time}}",
+    "photo_label": "Delivery photo",
+    "list_label": "Delivery",
+    "list_delivered": "Delivered"
   }
 }

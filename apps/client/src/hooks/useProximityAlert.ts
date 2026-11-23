@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import { triggerHaptic, playSound } from '@tricigo/utils';
 import { scheduleLocalNotification } from '@/services/push.service';
 import i18next from 'i18next';
+import { rideCopyKey } from '@/lib/deliveryCopy';
 
 interface UseProximityAlertParams {
   /** Current ride ID — resets dedup refs when it changes */
@@ -12,6 +13,8 @@ interface UseProximityAlertParams {
   etaMinutes: number | null;
   /** Driver name for notification body */
   driverName: string | null;
+  /** A delivery: the dropoff notice talks about the package, not the rider (QA R9-05). */
+  isDelivery?: boolean;
 }
 
 interface ProximityAlertState {
@@ -27,6 +30,17 @@ export function getDriverApproachingMessage(driverName: string | null | undefine
   return name
     ? { key: 'ride.driver_approaching_body' as const, options: { name } }
     : { key: 'ride.driver_approaching_body_no_name' as const, options: {} };
+}
+
+/**
+ * Dropoff proximity copy, shared by the notification and the in-app banner. On a delivery
+ * the sender is usually not in the car, so it talks about the package (QA R9-05).
+ */
+export function getDestinationApproachingMessage(isDelivery: boolean) {
+  return {
+    title: rideCopyKey('ride.approaching_destination_title', isDelivery),
+    body: rideCopyKey('ride.approaching_destination_body', isDelivery),
+  };
 }
 
 const PROXIMITY_ETA_THRESHOLD = 2; // minutes
@@ -46,6 +60,7 @@ export function useProximityAlert({
   rideStatus,
   etaMinutes,
   driverName,
+  isDelivery = false,
 }: UseProximityAlertParams): ProximityAlertState {
   const [showPickupBanner, setShowPickupBanner] = useState(false);
   const [showDropoffBanner, setShowDropoffBanner] = useState(false);
@@ -107,9 +122,10 @@ export function useProximityAlert({
     ) {
       dropoffNotifiedRef.current = true;
       triggerHaptic('medium');
+      const dropoffCopy = getDestinationApproachingMessage(isDelivery);
       scheduleLocalNotification(
-        i18next.t('ride.approaching_destination_title', { ns: 'rider' }),
-        i18next.t('ride.approaching_destination_body', { ns: 'rider' }),
+        i18next.t(dropoffCopy.title, { ns: 'rider' }),
+        i18next.t(dropoffCopy.body, { ns: 'rider' }),
       );
       setShowDropoffBanner(true);
 
@@ -118,7 +134,7 @@ export function useProximityAlert({
         setShowDropoffBanner(false);
       }, BANNER_AUTO_DISMISS_MS);
     }
-  }, [etaMinutes, rideStatus, rideId, driverName]);
+  }, [etaMinutes, rideStatus, rideId, driverName, isDelivery]);
 
   const dismissPickupBanner = useCallback(() => {
     setShowPickupBanner(false);

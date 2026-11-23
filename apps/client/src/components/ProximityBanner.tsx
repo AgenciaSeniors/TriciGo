@@ -4,13 +4,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
-import { getDriverApproachingMessage } from '@/hooks/useProximityAlert';
+import { getDestinationApproachingMessage, getDriverApproachingMessage } from '@/hooks/useProximityAlert';
 
 interface ProximityBannerProps {
   /** Type of proximity alert */
   type: 'pickup' | 'dropoff';
   /** Driver name (only used for pickup type) */
   driverName?: string | null;
+  /** A delivery: the dropoff banner talks about the package (QA R9-05). */
+  isDelivery?: boolean;
   /** Current ETA in minutes */
   etaMinutes: number;
   /** Called when banner is dismissed (tap or auto) */
@@ -31,7 +33,7 @@ const ICONS = {
  * Animated proximity banner that slides in from the top.
  * Shows when driver is ~2 minutes from pickup or destination.
  */
-export function ProximityBanner({ type, driverName, etaMinutes, onDismiss }: ProximityBannerProps) {
+export function ProximityBanner({ type, driverName, etaMinutes, onDismiss, isDelivery = false }: ProximityBannerProps) {
   const { t } = useTranslation('rider');
   const insets = useSafeAreaInsets();
   const slideAnim = useRef(new Animated.Value(-100)).current;
@@ -64,14 +66,15 @@ export function ProximityBanner({ type, driverName, etaMinutes, onDismiss }: Pro
     }).start(() => onDismissRef.current());
   };
 
+  const dropoffMessage = getDestinationApproachingMessage(isDelivery);
   const title = type === 'pickup'
     ? t('ride.driver_approaching_title', { defaultValue: 'Driver nearby' })
-    : t('ride.approaching_destination_title', { defaultValue: 'Arriving at destination' });
+    : t(dropoffMessage.title, { defaultValue: 'Arriving at destination' });
 
   const pickupMessage = getDriverApproachingMessage(driverName);
   const body = type === 'pickup'
     ? t(pickupMessage.key, pickupMessage.options)
-    : t('ride.approaching_destination_body', { defaultValue: "You're ~2 minutes from your destination" });
+    : t(dropoffMessage.body, { defaultValue: "You're ~2 minutes from your destination" });
 
   const bgColor = COLORS[type];
   const icon = ICONS[type];
