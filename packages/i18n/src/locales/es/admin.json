@@ -463,12 +463,12 @@
     "identity_missing_check": "No escribió número: revisé la foto del carnet",
     "move_phone": "Pasar a otro número",
     "move_phone_title": "Pasar a otro número",
-    "move_phone_desc": "Úsalo cuando el conductor cambió de número. Antes, comprueba por WhatsApp que el carnet coincide con el de la cuenta. El saldo, los viajes y los documentos no se mueven: siguen en la cuenta.",
+    "move_phone_desc": "Úsalo cuando el conductor cambió de número. Pídele que entre una vez a la app con el número nuevo (le llega un código por SMS) y que te escriba desde ese número; comprueba también que el carnet coincide con el de la cuenta. El saldo, los viajes y los documentos no se mueven: siguen en la cuenta.",
     "move_phone_current": "Número actual: {{phone}}",
     "move_phone_new": "Número nuevo",
     "move_phone_reason": "Motivo",
     "move_phone_reason_ph": "Ej.: cambió de número, comprobado por WhatsApp",
-    "move_phone_note": "Si el número nuevo ya tiene una cuenta, se borra, pero solo si está vacía: sin viajes y sin saldo.",
+    "move_phone_note": "La cuenta que se creó con el número nuevo se borra, pero solo si está vacía: sin viajes, sin saldo y sin movimientos.",
     "move_phone_done": "Listo. El conductor ya entra con su número nuevo.",
     "move_phone_done_deleted": "Listo. La cuenta vacía que tenía ese número se borró y el conductor ya entra con su número nuevo.",
     "move_phone_confirm": "Pasar al número nuevo",
@@ -484,7 +484,13 @@
     "move_phone_error_target_not_empty": "El número nuevo ya tiene una cuenta con datos, así que no se borra:",
     "move_phone_error_forbidden": "Tu rol no puede cambiar números.",
     "move_phone_error_phone_move_failed": "Se liberó el número pero no se pudo poner en la cuenta. Inténtalo de nuevo.",
-    "move_phone_error_delete_failed": "No se pudo borrar la cuenta vacía que tenía ese número."
+    "move_phone_error_delete_failed": "No se pudo borrar la cuenta vacía que tenía ese número.",
+    "move_phone_preview": "Revisar número",
+    "move_phone_holder_title": "Esta cuenta tiene ese número y se va a borrar:",
+    "move_phone_holder_detail": "{{name}} · creada el {{date}}",
+    "move_phone_holder_blocked": "No se puede borrar porque:",
+    "move_phone_error_number_not_verified": "Ese número todavía no entró a TriciGo. Pídele al conductor que entre una vez con su número nuevo (le llega un código por SMS) y vuelve a revisar.",
+    "move_phone_error_holder_changed": "La cuenta de ese número cambió desde que la revisaste. Revisa de nuevo."
   },
   "rides": {
     "type_moto_deportiva": "Moto Deportiva",
@@ -754,7 +760,8 @@
     "level_updated": "Nivel actualizado",
     "wallet_frozen": "Congelada",
     "work_wallet": "Saldo de trabajo (TC)",
-    "delete_blocker_profile_submitted": "Ya envió su solicitud de conductor"
+    "delete_blocker_profile_submitted": "Ya envió su solicitud de conductor",
+    "delete_blocker_has_history": "Tiene movimientos de saldo"
   },
   "wallet_admin": {
     "title": "Créditos de viaje",

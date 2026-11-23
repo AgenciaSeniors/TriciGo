@@ -463,12 +463,12 @@
     "identity_missing_check": "No number typed: I checked the ID photo",
     "move_phone": "Move to another number",
     "move_phone_title": "Move to another number",
-    "move_phone_desc": "Use it when the driver changed number. First, check over WhatsApp that the ID matches the account. Balance, trips and documents do not move: they stay on the account.",
+    "move_phone_desc": "Use it when the driver changed number. Ask them to sign in once with the new number (they get an SMS code) and to message you from that number; also check that the ID matches the account. Balance, trips and documents do not move: they stay on the account.",
     "move_phone_current": "Current number: {{phone}}",
     "move_phone_new": "New number",
     "move_phone_reason": "Reason",
     "move_phone_reason_ph": "E.g.: changed number, checked over WhatsApp",
-    "move_phone_note": "If the new number already has an account, it is deleted, but only if it is empty: no trips and no balance.",
+    "move_phone_note": "The account created with the new number is deleted, but only if it is empty: no trips, no balance and no movements.",
     "move_phone_done": "Done. The driver now signs in with the new number.",
     "move_phone_done_deleted": "Done. The empty account that had that number was deleted and the driver now signs in with the new number.",
     "move_phone_confirm": "Move to the new number",
@@ -484,7 +484,13 @@
     "move_phone_error_target_not_empty": "The new number already has an account with data, so it is not deleted:",
     "move_phone_error_forbidden": "Your role cannot change numbers.",
     "move_phone_error_phone_move_failed": "The number was freed but could not be set on the account. Try again.",
-    "move_phone_error_delete_failed": "Could not delete the empty account that had that number."
+    "move_phone_error_delete_failed": "Could not delete the empty account that had that number.",
+    "move_phone_preview": "Check number",
+    "move_phone_holder_title": "This account has that number and will be deleted:",
+    "move_phone_holder_detail": "{{name}} · created on {{date}}",
+    "move_phone_holder_blocked": "It cannot be deleted because:",
+    "move_phone_error_number_not_verified": "That number has not signed in to TriciGo yet. Ask the driver to sign in once with the new number (they get an SMS code) and check again.",
+    "move_phone_error_holder_changed": "The account of that number changed since you checked it. Check again."
   },
   "rides": {
     "type_moto_deportiva": "Moto Deportiva",
@@ -754,7 +760,8 @@
     "level_updated": "Level updated",
     "wallet_frozen": "Frozen",
     "work_wallet": "Work balance (TC)",
-    "delete_blocker_profile_submitted": "It already sent a driver application"
+    "delete_blocker_profile_submitted": "It already sent a driver application",
+    "delete_blocker_has_history": "It has wallet movements"
   },
   "wallet_admin": {
     "title": "Trip credits",

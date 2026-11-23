@@ -18,10 +18,13 @@ import { Text } from '@tricigo/ui/Text';
 import { Input } from '@tricigo/ui/Input';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
-import { authService } from '@tricigo/api';
+import { authService, driverService } from '@tricigo/api';
 import { emailCodeErrorKey, isValidOTP } from '@tricigo/utils';
 import { colors, midnightEmber } from '@tricigo/theme';
 import { useLogout } from '@/hooks/useLogout';
+import { useAuthStore } from '@/stores/auth.store';
+import { useDriverStore } from '@/stores/driver.store';
+import { useOnboardingStore } from '@/stores/onboarding.store';
 import { useOpenSupportWhatsApp } from '@/hooks/useOpenSupportWhatsApp';
 
 type Stage = 'idle' | 'sent' | 'manual_login';
@@ -66,7 +69,13 @@ export default function RecoverAccountScreen() {
       setStage('sent');
       setResendIn(60);
     } catch (err) {
-      setError(describe(err));
+      // A code went out less than a minute ago: it is still good, just type it.
+      if ((err as { code?: string } | null)?.code === 'cooldown') {
+        setStage('sent');
+        setResendIn(60);
+      } else {
+        setError(describe(err));
+      }
     } finally {
       setBusy(false);
     }
@@ -80,14 +89,26 @@ export default function RecoverAccountScreen() {
     }
     setBusy(true);
     try {
-      const { signedIn } = await authService.recoverDriverAccount(identity, code);
-      if (signedIn) {
+      const { signedIn, phoneMoved, userId } = await authService.recoverDriverAccount(identity, code);
+      if (signedIn && userId) {
+        // The stores still hold the deleted account (its draft profile), and the auth
+        // listener loads the new one only later: route on the old account's own profile,
+        // or the root layout sends an approved driver back into the registration form.
+        useOnboardingStore.getState().reset();
+        const [profile, me] = await Promise.all([
+          driverService.getProfile(userId).catch(() => null),
+          authService.getCurrentUser().catch(() => null),
+        ]);
+        if (me) useAuthStore.getState().setUser(me);
+        if (profile) useDriverStore.getState().setProfile(profile);
         Toast.show({ type: 'success', text1: t('recover.done', { defaultValue: 'Listo, ya estás en tu cuenta.' }), visibilityTime: 3000 });
-        // An approved driver inside onboarding/ is not redirected by the root layout.
-        router.replace('/(tabs)');
+        if (!profile || profile.status === 'pending_verification') router.replace('/onboarding/personal-info');
+        else if (profile.status === 'approved') router.replace('/(tabs)');
+        else router.replace('/onboarding/pending');
         return;
       }
-      setStage('manual_login');
+      if (phoneMoved) setStage('manual_login');
+      else setError(t('recover.error_no_way_back', { defaultValue: 'No podemos pasarte a tu cuenta desde aquí. Escríbenos por WhatsApp.' }));
     } catch (err) {
       setError(describe(err));
     } finally {
@@ -134,7 +155,7 @@ export default function RecoverAccountScreen() {
                     })
                   : t('recover.intro', {
                       email: emailMasked,
-                      defaultValue: 'Te vamos a mandar un código al correo de tu cuenta ({{email}}). Con ese código pasamos tu cuenta a este teléfono. Tu saldo, tus viajes y tus documentos siguen igual.',
+                      defaultValue: 'Te vamos a mandar un código al correo de tu cuenta ({{email}}). Con ese código entras a tu cuenta de siempre: tu saldo, tus viajes y tus documentos siguen igual.',
                     })}
               </Text>
 

@@ -9,6 +9,7 @@ import { midnightEmber } from '@tricigo/theme';
 import type { SignupConflicts } from '@tricigo/types';
 import { useLogout } from '@/hooks/useLogout';
 import { useOpenSupportWhatsApp } from '@/hooks/useOpenSupportWhatsApp';
+import { setLoginPrefill } from '@/lib/loginPrefill';
 
 export interface SignupConflict {
   kind: 'phone_taken' | 'identity_taken';
@@ -45,6 +46,7 @@ export function SignupConflictModal({ conflict, onClose }: SignupConflictModalPr
   const loginWithThatNumber = async () => {
     setBusy(true);
     try {
+      setLoginPrefill(phone);
       await logout();
       router.replace({ pathname: '/(auth)/login', params: { phone } });
     } finally {

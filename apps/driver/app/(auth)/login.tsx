@@ -18,6 +18,7 @@ import { authService } from '@tricigo/api';
 import { isValidCubanPhone, normalizeCubanPhone, stripUrlSecrets } from '@tricigo/utils';
 import { colors, midnightEmber } from '@tricigo/theme';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
+import { consumeLoginPrefill } from '@/lib/loginPrefill';
 
 const vehicleRow = require('../../assets/login-hero.png');
 
@@ -49,7 +50,10 @@ export default function LoginScreen() {
   // 00699: the onboarding sends a driver here with the number of the account they
   // already have (signup conflict); fill it in so one tap sends the code.
   const { phone: phoneParam } = useLocalSearchParams<{ phone?: string }>();
-  const [phone, setPhone] = useState(() => (typeof phoneParam === 'string' ? phoneParam.replace(/^\+53/, '') : ''));
+  const [phone, setPhone] = useState(() => {
+    const prefill = typeof phoneParam === 'string' && phoneParam ? phoneParam : consumeLoginPrefill();
+    return prefill ? prefill.replace(/^\+53/, '') : '';
+  });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [socialLoading, setSocialLoading] = useState(false);

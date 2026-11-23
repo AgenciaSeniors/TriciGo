@@ -176,6 +176,17 @@ export default function ReviewScreen() {
       router.replace('/onboarding/pending');
     } catch (err) {
       console.error('Onboarding submit error:', err);
+      // 00699: the carnet is already on another driver profile (an old app version, or
+      // the check in Datos personales could not run).
+      const e = err as { details?: string; message?: string } | null;
+      if (e?.details === 'identity_number_taken' || /identity_number_taken/.test(e?.message ?? '')) {
+        const msg = t('signup_conflict.taken_on_submit', {
+          defaultValue: 'Ese carnet ya está en otra cuenta de conductor. Vuelve a Datos personales para recuperarla, o escríbenos por WhatsApp.',
+        });
+        setError(msg);
+        Toast.show({ type: 'error', text1: msg, visibilityTime: 5000 });
+        return;
+      }
       setError(t('errors.generic'));
       // Consistent with other onboarding screens: global toast in case
       // the inline red text is below the fold.

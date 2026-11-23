@@ -87,8 +87,10 @@ describe('authService e-mail codes', () => {
 describe('authService.recoverDriverAccount', () => {
   it('signs into the old account with the one-time token', async () => {
     sb.invoke.mockResolvedValueOnce({ data: { success: true, token_hash: 'tok', phone_moved: true }, error: null });
-    sb.verifyOtp.mockResolvedValueOnce({ data: {}, error: null });
-    await expect(authService.recoverDriverAccount('85010112345', '123456')).resolves.toEqual({ signedIn: true, phoneMoved: true });
+    sb.verifyOtp.mockResolvedValueOnce({ data: { user: { id: 'old-user' } }, error: null });
+    await expect(authService.recoverDriverAccount('85010112345', '123456')).resolves.toEqual({
+      signedIn: true, phoneMoved: true, userId: 'old-user',
+    });
     expect(sb.invoke).toHaveBeenCalledWith('move-driver-phone', {
       body: { mode: 'recover', identity_number: '85010112345', code: '123456' },
     });
@@ -97,7 +99,9 @@ describe('authService.recoverDriverAccount', () => {
 
   it('without a token the person signs in again with the number', async () => {
     sb.invoke.mockResolvedValueOnce({ data: { success: true, token_hash: null, phone_moved: true }, error: null });
-    await expect(authService.recoverDriverAccount('85010112345', '123456')).resolves.toEqual({ signedIn: false, phoneMoved: true });
+    await expect(authService.recoverDriverAccount('85010112345', '123456')).resolves.toEqual({
+      signedIn: false, phoneMoved: true, userId: null,
+    });
     expect(sb.verifyOtp).not.toHaveBeenCalled();
   });
 
@@ -112,14 +116,35 @@ describe('authService.recoverDriverAccount', () => {
 describe('adminService', () => {
   it('moveDriverToPhone throws an AppError with the server code and blockers', async () => {
     sb.invoke.mockResolvedValueOnce(httpError(409, { error: 'target_not_empty', blockers: ['has_balance'] }));
-    await expect(adminService.moveDriverToPhone('u1', '55550199', 'cambió de número')).rejects.toMatchObject({
+    await expect(adminService.moveDriverToPhone('u1', '55550199', 'cambió de número', 'u9')).rejects.toMatchObject({
       code: 'target_not_empty', details: { blockers: ['has_balance'] },
     });
   });
 
+  it('previewDriverPhoneMove reads the holder and sends no reason', async () => {
+    sb.invoke.mockResolvedValueOnce({
+      data: { success: true, holder: { user_id: 'u9', full_name: 'Nuevo', created_at: '2026-11-22', blockers: [] } },
+      error: null,
+    });
+    await expect(adminService.previewDriverPhoneMove('u1', '55550199')).resolves.toEqual({
+      userId: 'u9', fullName: 'Nuevo', createdAt: '2026-11-22', blockers: [],
+    });
+    expect(sb.invoke).toHaveBeenCalledWith('move-driver-phone', {
+      body: { mode: 'staff_preview', driver_user_id: 'u1', new_phone: '55550199' },
+    });
+  });
+
+  it('previewDriverPhoneMove passes number_not_verified on', async () => {
+    sb.invoke.mockResolvedValueOnce(httpError(409, { error: 'number_not_verified' }));
+    await expect(adminService.previewDriverPhoneMove('u1', '55550199')).rejects.toMatchObject({ code: 'number_not_verified' });
+  });
+
   it('moveDriverToPhone answers which account it deleted', async () => {
     sb.invoke.mockResolvedValueOnce({ data: { success: true, deleted_holder: 'u9' }, error: null });
-    await expect(adminService.moveDriverToPhone('u1', '55550199', 'cambió de número')).resolves.toEqual({ deletedHolder: 'u9' });
+    await expect(adminService.moveDriverToPhone('u1', '55550199', 'cambió de número', 'u9')).resolves.toEqual({ deletedHolder: 'u9' });
+    expect(sb.invoke).toHaveBeenCalledWith('move-driver-phone', {
+      body: { mode: 'staff', driver_user_id: 'u1', new_phone: '55550199', reason: 'cambió de número', expected_holder: 'u9' },
+    });
   });
 
   it('getIdentityDuplicates does not query for a carnet that is not 11 digits', async () => {

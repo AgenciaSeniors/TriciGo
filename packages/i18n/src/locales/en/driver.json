@@ -1015,6 +1015,7 @@
 
   "signup_conflict": {
     "phone_title": "That number already has an account",
+    "taken_on_submit": "That ID is already on another driver account. Go back to Personal info to recover it, or message us on WhatsApp.",
     "phone_body": "Sign in with that number and you will get to your usual account, with your balance and your trips.",
     "phone_login": "Sign in with that number",
     "change_number": "Enter another number",
@@ -1031,7 +1032,9 @@
 
   "recover": {
     "title": "Recover my account",
-    "intro": "We will send a code to your account email ({{email}}). With that code we move your account to this phone. Your balance, trips and documents stay the same.",
+    "error_phone_move_failed": "We could not move your number to the account. Sign out, sign in again with your number and try again.",
+    "error_no_way_back": "We cannot move you to your account from here. Message us on WhatsApp.",
+    "intro": "We will send a code to your account email ({{email}}). With that code you get into your usual account: your balance, trips and documents stay the same.",
     "sent": "We sent a code to {{email}}. Enter it here. It expires in 10 minutes.",
     "code_label": "Email code",
     "send": "Send me the code",
@@ -1042,7 +1045,7 @@
     "moved_title": "Your account has your new number",
     "login_with_new_number": "Sign out and sign in with your new number: you will get to your usual account.",
     "go_login": "Sign out and sign in",
-    "error_not_empty": "This new account already has trips or balance, so we cannot merge it here. Message us on WhatsApp.",
+    "error_not_empty": "This new account already has trips, balance or a submitted application, so we cannot merge it here. Message us on WhatsApp.",
     "error_unavailable": "We cannot recover that account from the app. Message us on WhatsApp."
   },
 

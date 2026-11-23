@@ -1015,6 +1015,7 @@
 
   "signup_conflict": {
     "phone_title": "Esse número já tem uma conta",
+    "taken_on_submit": "Essa identidade já está em outra conta de motorista. Volte a Dados pessoais para recuperá-la, ou escreva para nós no WhatsApp.",
     "phone_body": "Entre com esse número e você chega à sua conta de sempre, com seu saldo e suas viagens.",
     "phone_login": "Entrar com esse número",
     "change_number": "Digitar outro número",
@@ -1031,7 +1032,9 @@
 
   "recover": {
     "title": "Recuperar minha conta",
-    "intro": "Vamos enviar um código para o e-mail da sua conta ({{email}}). Com esse código passamos sua conta para este telefone. Seu saldo, suas viagens e seus documentos continuam iguais.",
+    "error_phone_move_failed": "Não conseguimos passar seu número para a conta. Saia, entre de novo com seu número e tente outra vez.",
+    "error_no_way_back": "Não podemos passar você para a sua conta daqui. Escreva para nós no WhatsApp.",
+    "intro": "Vamos enviar um código para o e-mail da sua conta ({{email}}). Com esse código você entra na sua conta de sempre: seu saldo, suas viagens e seus documentos continuam iguais.",
     "sent": "Enviamos um código para {{email}}. Digite aqui. Vence em 10 minutos.",
     "code_label": "Código do e-mail",
     "send": "Enviar o código",
@@ -1042,7 +1045,7 @@
     "moved_title": "Sua conta já tem seu número novo",
     "login_with_new_number": "Saia e entre com seu número novo: você chega à sua conta de sempre.",
     "go_login": "Sair e entrar",
-    "error_not_empty": "Esta conta nova já tem viagens ou saldo, então não podemos uni-la aqui. Escreva para nós no WhatsApp.",
+    "error_not_empty": "Esta conta nova já tem viagens, saldo ou uma solicitação enviada, então não podemos uni-la aqui. Escreva para nós no WhatsApp.",
     "error_unavailable": "Não podemos recuperar essa conta pelo app. Escreva para nós no WhatsApp."
   },
 

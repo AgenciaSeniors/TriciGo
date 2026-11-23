@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { adminService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
+import { formatAdminDate } from '@/lib/formatDate';
 
 interface MoveDriverPhoneDialogProps {
   open: boolean;
@@ -15,12 +16,15 @@ interface MoveDriverPhoneDialogProps {
   onMoved: () => void;
 }
 
+type Holder = { userId: string; fullName: string; createdAt: string | null; blockers: string[] };
+
 /**
- * "Pasar a otro número" (00699 move-driver-phone, mode staff). For a driver who
- * changed number: support checks the carnet over WhatsApp, then moves the account
- * to the new number. TriciCoin, rides and documents stay where they are, on the
- * account. If the new number already has an account, it must be empty (no rides, no
- * money); it is deleted. The server does every check; this is just the form.
+ * "Pasar a otro número" (00699 move-driver-phone), in two steps. For a driver who
+ * changed number: the driver signs in once with the new number, which creates an
+ * empty account holding it, and messages support from it. Step 1 shows that account;
+ * step 2 deletes exactly that account (only if it is still empty) and moves the
+ * driver to the number. TriciCoin, rides and documents stay on the driver's account.
+ * The server does every check; this is just the form.
  */
 export function MoveDriverPhoneDialog({
   open,
@@ -34,13 +38,15 @@ export function MoveDriverPhoneDialog({
   const { showToast } = useToast();
   const [phone, setPhone] = useState('');
   const [reason, setReason] = useState('');
-  const [saving, setSaving] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [holder, setHolder] = useState<Holder | null>(null);
   const [error, setError] = useState<{ code: string; blockers: string[] } | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setPhone('');
     setReason('');
+    setHolder(null);
     setError(null);
   }, [open]);
 
@@ -48,25 +54,42 @@ export function MoveDriverPhoneDialog({
 
   const digits = phone.replace(/\D/g, '');
   const looksValid = /^[56]\d{7}$/.test(digits) || /^53[56]\d{7}$/.test(digits);
-  const canSave = looksValid && reason.trim().length >= 5 && !saving;
+  const canPreview = looksValid && !busy;
+  const canMove = !!holder && holder.blockers.length === 0 && reason.trim().length >= 5 && !busy;
+
+  const fail = (err: unknown) => {
+    const e = err as { code?: string; details?: { blockers?: string[] } };
+    setError({ code: e.code ?? 'move_failed', blockers: e.details?.blockers ?? [] });
+  };
+
+  const handlePreview = async () => {
+    setBusy(true);
+    setError(null);
+    setHolder(null);
+    try {
+      setHolder(await adminService.previewDriverPhoneMove(driverUserId, phone));
+    } catch (err) {
+      fail(err);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleMove = async () => {
-    setSaving(true);
+    if (!holder) return;
+    setBusy(true);
     setError(null);
     try {
-      const { deletedHolder } = await adminService.moveDriverToPhone(driverUserId, phone, reason.trim());
-      showToast(
-        'success',
-        deletedHolder
-          ? t('drivers.move_phone_done_deleted', { defaultValue: 'Listo. La cuenta vacía que tenía ese número se borró y el conductor ya entra con su número nuevo.' })
-          : t('drivers.move_phone_done', { defaultValue: 'Listo. El conductor ya entra con su número nuevo.' }),
-      );
+      await adminService.moveDriverToPhone(driverUserId, phone, reason.trim(), holder.userId);
+      showToast('success', t('drivers.move_phone_done_deleted', {
+        defaultValue: 'Listo. La cuenta vacía que tenía ese número se borró y el conductor ya entra con su número nuevo.',
+      }));
       onMoved();
     } catch (err) {
-      const e = err as { code?: string; details?: { blockers?: string[] } };
-      setError({ code: e.code ?? 'move_failed', blockers: e.details?.blockers ?? [] });
+      fail(err);
+      if ((err as { code?: string }).code === 'holder_changed') setHolder(null);
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
   };
 
@@ -78,7 +101,7 @@ export function MoveDriverPhoneDialog({
         </h3>
         <p className="text-sm text-ink-muted mb-4">
           {t('drivers.move_phone_desc', {
-            defaultValue: 'Úsalo cuando el conductor cambió de número. Antes, comprueba por WhatsApp que el carnet coincide con el de la cuenta. El saldo, los viajes y los documentos no se mueven: siguen en la cuenta.',
+            defaultValue: 'Úsalo cuando el conductor cambió de número. Pídele que entre una vez a la app con el número nuevo (le llega un código por SMS) y que te escriba desde ese número; comprueba también que el carnet coincide con el de la cuenta. El saldo, los viajes y los documentos no se mueven: siguen en la cuenta.',
           })}
         </p>
 
@@ -92,29 +115,67 @@ export function MoveDriverPhoneDialog({
         <label className="block text-xs font-medium text-ink-muted mb-1" htmlFor="move-phone-input">
           {t('drivers.move_phone_new', { defaultValue: 'Número nuevo' })}
         </label>
-        <input
-          id="move-phone-input"
-          type="tel"
-          inputMode="tel"
-          value={phone}
-          onChange={(e) => setPhone(e.target.value)}
-          placeholder="5XXXXXXX"
-          className="w-full border border-line bg-surface text-ink rounded-lg px-3 py-2 text-sm mb-3 focus:outline-none focus:border-primary-500"
-        />
-        <label className="block text-xs font-medium text-ink-muted mb-1" htmlFor="move-phone-reason">
-          {t('drivers.move_phone_reason', { defaultValue: 'Motivo' })}
-        </label>
-        <input
-          id="move-phone-reason"
-          type="text"
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
-          placeholder={t('drivers.move_phone_reason_ph', { defaultValue: 'Ej.: cambió de número, comprobado por WhatsApp' })}
-          className="w-full border border-line bg-surface text-ink rounded-lg px-3 py-2 text-sm mb-2 focus:outline-none focus:border-primary-500"
-        />
+        <div className="flex gap-2 mb-3">
+          <input
+            id="move-phone-input"
+            type="tel"
+            inputMode="tel"
+            value={phone}
+            onChange={(e) => { setPhone(e.target.value); setHolder(null); setError(null); }}
+            placeholder="5XXXXXXX"
+            className="flex-1 border border-line bg-surface text-ink rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary-500"
+          />
+          <button
+            onClick={handlePreview}
+            disabled={!canPreview}
+            className="px-3 py-2 rounded-lg text-sm font-medium border border-line text-ink hover:bg-surface-sunken transition-colors disabled:opacity-50"
+          >
+            {t('drivers.move_phone_preview', { defaultValue: 'Revisar número' })}
+          </button>
+        </div>
+
+        {holder && (
+          <div className={`rounded-lg px-3 py-2 mb-3 text-sm ${holder.blockers.length > 0 ? 'bg-red-50 text-red-700' : 'bg-surface-sunken text-ink'}`}>
+            <p className="font-medium">
+              {holder.blockers.length > 0
+                ? t('drivers.move_phone_holder_blocked', { defaultValue: 'No se puede borrar porque:' })
+                : t('drivers.move_phone_holder_title', { defaultValue: 'Esta cuenta tiene ese número y se va a borrar:' })}
+            </p>
+            <p className="text-xs mt-0.5">
+              {t('drivers.move_phone_holder_detail', {
+                name: holder.fullName || '—',
+                date: holder.createdAt ? formatAdminDate(holder.createdAt) : '—',
+                defaultValue: '{{name}} · creada el {{date}}',
+              })}
+            </p>
+            {holder.blockers.length > 0 && (
+              <ul className="list-disc list-inside space-y-0.5 mt-1">
+                {holder.blockers.map((b) => (
+                  <li key={b}>{t(`users.delete_blocker_${b}`, { defaultValue: b })}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
+        {holder && holder.blockers.length === 0 && (
+          <>
+            <label className="block text-xs font-medium text-ink-muted mb-1" htmlFor="move-phone-reason">
+              {t('drivers.move_phone_reason', { defaultValue: 'Motivo' })}
+            </label>
+            <input
+              id="move-phone-reason"
+              type="text"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder={t('drivers.move_phone_reason_ph', { defaultValue: 'Ej.: cambió de número, comprobado por WhatsApp' })}
+              className="w-full border border-line bg-surface text-ink rounded-lg px-3 py-2 text-sm mb-2 focus:outline-none focus:border-primary-500"
+            />
+          </>
+        )}
         <p className="text-xs text-ink-subtle mb-4">
           {t('drivers.move_phone_note', {
-            defaultValue: 'Si el número nuevo ya tiene una cuenta, se borra, pero solo si está vacía: sin viajes y sin saldo.',
+            defaultValue: 'La cuenta que se creó con el número nuevo se borra, pero solo si está vacía: sin viajes, sin saldo y sin movimientos.',
           })}
         </p>
 
@@ -138,17 +199,17 @@ export function MoveDriverPhoneDialog({
         <div className="flex gap-3 justify-end">
           <button
             onClick={onClose}
-            disabled={saving}
+            disabled={busy}
             className="px-4 py-2 rounded-lg text-sm font-medium text-ink-muted hover:bg-surface-sunken transition-colors disabled:opacity-50"
           >
             {t('common.cancel')}
           </button>
           <button
             onClick={handleMove}
-            disabled={!canSave}
+            disabled={!canMove}
             className="px-4 py-2 rounded-lg text-sm font-medium bg-primary-600 text-white hover:bg-primary-700 transition-colors disabled:opacity-50"
           >
-            {saving
+            {busy && holder
               ? t('drivers.move_phone_saving', { defaultValue: 'Pasando…' })
               : t('drivers.move_phone_confirm', { defaultValue: 'Pasar al número nuevo' })}
           </button>

@@ -28,6 +28,8 @@ const ERROR_KEYS: Record<string, string> = {
   send_failed: 'email_code.error_send',
   target_not_empty: 'recover.error_not_empty',
   old_account_unavailable: 'recover.error_unavailable',
+  no_way_back: 'recover.error_no_way_back',
+  phone_move_failed: 'recover.error_phone_move_failed',
 };
 
 /** The driver.json key for an email-code or move-driver-phone error code. */

@@ -31,6 +31,8 @@ describe('emailCodeErrorKey', () => {
     expect(emailCodeErrorKey('email_already_taken')).toBe('email_code.error_taken');
     expect(emailCodeErrorKey('target_not_empty')).toBe('recover.error_not_empty');
     expect(emailCodeErrorKey('old_account_unavailable')).toBe('recover.error_unavailable');
+    expect(emailCodeErrorKey('no_way_back')).toBe('recover.error_no_way_back');
+    expect(emailCodeErrorKey('phone_move_failed')).toBe('recover.error_phone_move_failed');
   });
 
   it('anything else is the generic message', () => {

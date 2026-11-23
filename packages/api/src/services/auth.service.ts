@@ -740,7 +740,10 @@ export const authService = {
    * one (its login address is not a real e-mail) the person signs in again with the
    * number, which now belongs to the old account.
    */
-  async recoverDriverAccount(identityNumber: string, code: string): Promise<{ signedIn: boolean; phoneMoved: boolean }> {
+  async recoverDriverAccount(
+    identityNumber: string,
+    code: string,
+  ): Promise<{ signedIn: boolean; phoneMoved: boolean; userId: string | null }> {
     const data = await invokeCodeFunction('move-driver-phone', {
       mode: 'recover',
       identity_number: identityNumber,
@@ -748,10 +751,10 @@ export const authService = {
     });
     const phoneMoved = data.phone_moved === true;
     const tokenHash = typeof data.token_hash === 'string' ? data.token_hash : null;
-    if (!tokenHash) return { signedIn: false, phoneMoved };
+    if (!tokenHash) return { signedIn: false, phoneMoved, userId: null };
     const supabase = getSupabaseClient();
-    const { error } = await supabase.auth.verifyOtp({ type: 'email', token_hash: tokenHash });
-    return { signedIn: !error, phoneMoved };
+    const { data: verified, error } = await supabase.auth.verifyOtp({ type: 'email', token_hash: tokenHash });
+    return { signedIn: !error, phoneMoved, userId: error ? null : verified?.user?.id ?? null };
   },
 
   /**

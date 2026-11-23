@@ -463,12 +463,12 @@
     "identity_missing_check": "Não digitou número: conferi a foto da identidade",
     "move_phone": "Passar para outro número",
     "move_phone_title": "Passar para outro número",
-    "move_phone_desc": "Use quando o motorista mudou de número. Antes, confirme pelo WhatsApp que a identidade confere com a da conta. Saldo, viagens e documentos não se movem: continuam na conta.",
+    "move_phone_desc": "Use quando o motorista mudou de número. Peça que ele entre uma vez no app com o número novo (chega um código por SMS) e que escreva para você desse número; confirme também que a identidade confere com a da conta. Saldo, viagens e documentos não se movem: continuam na conta.",
     "move_phone_current": "Número atual: {{phone}}",
     "move_phone_new": "Número novo",
     "move_phone_reason": "Motivo",
     "move_phone_reason_ph": "Ex.: mudou de número, confirmado pelo WhatsApp",
-    "move_phone_note": "Se o número novo já tiver uma conta, ela é apagada, mas só se estiver vazia: sem viagens e sem saldo.",
+    "move_phone_note": "A conta criada com o número novo é apagada, mas só se estiver vazia: sem viagens, sem saldo e sem movimentações.",
     "move_phone_done": "Pronto. O motorista já entra com o número novo.",
     "move_phone_done_deleted": "Pronto. A conta vazia que tinha esse número foi apagada e o motorista já entra com o número novo.",
     "move_phone_confirm": "Passar para o número novo",
@@ -484,7 +484,13 @@
     "move_phone_error_target_not_empty": "O número novo já tem uma conta com dados, então ela não é apagada:",
     "move_phone_error_forbidden": "Seu papel não pode mudar números.",
     "move_phone_error_phone_move_failed": "O número foi liberado, mas não pôde ser colocado na conta. Tente de novo.",
-    "move_phone_error_delete_failed": "Não foi possível apagar a conta vazia que tinha esse número."
+    "move_phone_error_delete_failed": "Não foi possível apagar a conta vazia que tinha esse número.",
+    "move_phone_preview": "Verificar número",
+    "move_phone_holder_title": "Esta conta tem esse número e será apagada:",
+    "move_phone_holder_detail": "{{name}} · criada em {{date}}",
+    "move_phone_holder_blocked": "Não pode ser apagada porque:",
+    "move_phone_error_number_not_verified": "Esse número ainda não entrou na TriciGo. Peça ao motorista que entre uma vez com o número novo (chega um código por SMS) e verifique de novo.",
+    "move_phone_error_holder_changed": "A conta desse número mudou desde que você verificou. Verifique de novo."
   },
   "rides": {
     "type_moto_deportiva": "Moto Deportiva",
@@ -754,7 +760,8 @@
     "level_updated": "Nível atualizado",
     "wallet_frozen": "Congelada",
     "work_wallet": "Saldo de trabalho (TC)",
-    "delete_blocker_profile_submitted": "Já enviou a solicitação de motorista"
+    "delete_blocker_profile_submitted": "Já enviou a solicitação de motorista",
+    "delete_blocker_has_history": "Tem movimentações de saldo"
   },
   "wallet_admin": {
     "title": "Créditos de viagem",

@@ -1519,17 +1519,53 @@ export const adminService = {
   },
 
   /**
-   * Move a driver account to a new number (00699 move-driver-phone, mode staff).
-   * Admin and operator. An empty account holding the number is deleted first; one
-   * with rides or money is refused (target_not_empty, with the blockers in details).
-   * Throws AppError with the server's code: invalid_phone, reason_required, self,
-   * target_is_staff, not_a_driver, already_has_number, target_not_empty, forbidden,
-   * phone_move_failed.
+   * Step 1 of moving a driver to a new number (00699 move-driver-phone, staff_preview):
+   * the account that already holds the number. The number must belong to an account
+   * that confirmed it by SMS (the driver signed in once with it); a number nobody
+   * proved is refused with number_not_verified. Changes nothing.
    */
-  async moveDriverToPhone(driverUserId: string, newPhone: string, reason: string): Promise<{ deletedHolder: string | null }> {
+  async previewDriverPhoneMove(
+    driverUserId: string,
+    newPhone: string,
+  ): Promise<{ userId: string; fullName: string; createdAt: string | null; blockers: string[] }> {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase.functions.invoke('move-driver-phone', {
-      body: { mode: 'staff', driver_user_id: driverUserId, new_phone: newPhone, reason },
+      body: { mode: 'staff_preview', driver_user_id: driverUserId, new_phone: newPhone },
+    });
+    if (error) {
+      const parsed = await readFunctionErrorBody(error);
+      const code = parsed?.error ?? 'move_failed';
+      throw new AppError(code, code, (error as { context?: Response }).context?.status ?? 400);
+    }
+    const holder = (data as {
+      holder?: { user_id: string; full_name?: string; created_at?: string | null; blockers?: string[] };
+    } | null)?.holder;
+    if (!holder) throw new AppError('move_failed', 'move_failed');
+    return {
+      userId: holder.user_id,
+      fullName: holder.full_name ?? '',
+      createdAt: holder.created_at ?? null,
+      blockers: holder.blockers ?? [],
+    };
+  },
+
+  /**
+   * Step 2 (mode staff): deletes the previewed account (only if it is still the one
+   * that holds the number, and still empty) and moves the driver to the number.
+   * Admin and operator. Throws AppError with the server's code: invalid_phone,
+   * reason_required, self, target_is_staff, not_a_driver, already_has_number,
+   * number_not_verified, holder_changed, target_not_empty (blockers in details),
+   * forbidden, phone_move_failed.
+   */
+  async moveDriverToPhone(
+    driverUserId: string,
+    newPhone: string,
+    reason: string,
+    expectedHolder: string,
+  ): Promise<{ deletedHolder: string | null }> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.functions.invoke('move-driver-phone', {
+      body: { mode: 'staff', driver_user_id: driverUserId, new_phone: newPhone, reason, expected_holder: expectedHolder },
     });
     if (error) {
       const parsed = await readFunctionErrorBody(error);
