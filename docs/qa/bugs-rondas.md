@@ -81,6 +81,14 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 | R8-08 | Pasajero | Chat del viaje | Con el viaje en curso, las respuestas rápidas siguen siendo "5 minutos más", "Ya salgo" y "Espera un momento" | arreglado (#1269) |
 | R8-09 | Pasajero | Agregar parada | La confirmación dice "+403 CUP" en un viaje en TRC y "El total final se calcula según la ruta real", pero se cobra el estimado más la parada | arreglado (#1269) |
 | R8-10 | Pasajero | Notificaciones | "Viaje completado · Pago: $2.974 CUP": signo de dólar, punto de miles y "CUP" también en un viaje pagado con TriciCoin | arreglado (#1270) |
+| R9-01 | Pasajero | Viaje con TriciCoin | "Dividir tarifa" no aparece en ninguna pantalla: el botón está en una vista que no se muestra desde abril | abierto |
+| R9-02 | Pasajero | Viaje completado con tarifa dividida | Con un invitado sin saldo dice "Tú 4,120 TRC" y "QA Pasajero ✓ Pagado 0 TRC", y arriba "2,060 CUP con TriciCoin + 2,060 CUP en efectivo" | abierto |
+| R9-03 | Pasajero | TriciCoin y Mis viajes | Al volver a la pestaña no se actualizan: el saldo, el historial y los viajes nuevos aparecen recién al deslizar | abierto |
+| R9-04 | Pasajero | Viaje en curso (y toda hora que calcula la app) | En un teléfono con la hora puesta a mano desde el 1/11 dice "Llegas ~2:28 a. m." con el reloj en 1:27 | abierto |
+| R9-05 | Pasajero | Envío en curso y terminado | Le habla al remitente como si viajara ("Llegaste a tu destino", "¡Disfruta el trayecto!", "Viaje completado") y no muestra la entrega | abierto |
+| R9-06 | Pasajero | Formulario del envío | Con la app en inglés siguen en español los vehículos, las categorías y "Nombre" | abierto |
+| R9-07 | Pasajero | Formulario del envío | Lector de pantalla: la categoría elegida no se anuncia como seleccionada | abierto |
+| R9-08 | Pasajero | Objeto perdido y disputa | Con la función apagada, la pantalla dice "Feature not available", en inglés | abierto |
 
 ## Fichas
 
@@ -786,6 +794,118 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Arreglado en #1270 (migración 00699):** el push dice "Pago: 2,974 TRC. ¡Gracias por viajar con TriciGo!" en un viaje pagado con TriciCoin y "CUP" en cualquier otro. Sale al confirmar la transacción, desde el trigger diferido `trg_push_ride_completed`, así un viaje que `complete_ride_and_pay` pasa a `mixed` por falta de saldo también dice CUP. El texto sigue en español, como todos los pushes de esa función. Aplicada en prod el 2026-11-23.
 - **Volver a probar:** terminar un viaje y leer la notificación con `adb shell dumpsys notification --noredact`, o la fila en `notifications`. Probar también un viaje TriciCoin sin saldo: tiene que decir CUP.
 
+### R9-01 · "Dividir tarifa" no se puede abrir desde la app
+
+- **Ronda 9, 2026-11-23.** Pixel 6a con la app de Play 1.8.0 y la OTA de producción `01a2065d` (master `34e6130b`), una pasajera de prueba y QA Auto. Viaje `845c7811` (Auto, TriciCoin).
+- **Qué pasa:** en ningún estado del viaje aparece "Dividir tarifa". Aceptado: "Compartir viaje", la ruta, "Tarifa estimada 4,120 TRC" y "Cancelar viaje". En curso: lo mismo y "Agregar parada". Tampoco aparece en la selección de servicio antes de pedir. `find "Dividir"` → `not found`.
+- **Causa:**
+  - El botón y `FareSplitSheet` están solo en `ReviewingView` (`apps/client/app/(tabs)/index.tsx:5175-5214`), que se dibuja con `flowStep === 'reviewing'` (`index.tsx:1981`). Nada pone ese paso: `a298a627` (2026-04-19) quitó el último `setFlowStep('reviewing')`, cuando el pedido pasó a mostrar los precios en la misma pantalla.
+  - Además, el botón pide `activeRide?.id`, que antes de pedir el viaje no existe.
+  - `RideActiveView` se suscribe a `ride_splits` (`RideActiveView.tsx:479-513`) pero no dibuja los invitados ni "Tu parte".
+  - El botón se ofrecía también con el viaje `in_progress`, y la política `split_insert` solo deja invitar en `searching`, `accepted`, `driver_en_route` y `arrived_at_pickup`.
+  - En producción hay una sola fila en `ride_splits`: la de esta ronda.
+- **Esperado:** poder invitar a alguien a dividir un viaje con TriciCoin mientras el servidor lo acepta, y ver en la pantalla del viaje quién aceptó y cuánto paga cada uno.
+- **Para decidir:** la hoja busca al invitado con `walletService.findUserByPhone`, que valida con `cubanPhoneSchema` (`FareSplitSheet.tsx:71-78`). Con un número de otro país dice "Usuario no encontrado", así que QA Pasajero (+1 202 555 0140) no se puede invitar desde la app. Es lo mismo que R5-01 dejó abierto para el regalo por teléfono.
+- **Volver a probar:** pedir un viaje con TriciCoin, que QA Auto lo acepte por SQL (`accept_ride_v2`) y buscar el botón en cada estado. En las pantallas del viaje `dump` falla: captura.
+- **Para seguir la prueba,** la invitación se creó por SQL como la pasajera, igual que `rideService.createSplitInvite` (`is_split = true` y una fila en `ride_splits`), y QA Pasajero la aceptó por SQL. El servidor le puso 50 %.
+
+### R9-02 · Viaje dividido con un invitado sin saldo: el resumen dice otra cosa que el cobro
+
+- **Ronda 9, 2026-11-23.** "Viaje completado" del viaje `845c7811` (4.120 TRC, 50 % para QA Pasajero, que aceptó con 0 de saldo).
+- **Qué pasa:** la pantalla dice "Pagado: 2,060 CUP con TriciCoin + 2,060 CUP en efectivo" y, debajo, en "Dividir tarifa": "Tú · 4,120 TRC" y "QA Pasajero ✓ Pagado · 0 TRC". En la base:
+  - a la pasajera se le descontaron 2.060, y a QA Pasajero 0, con un asiento de 0 en su historial ("Pago parcial viaje #845c7811");
+  - el viaje quedó `mixed`, con `cash_amount_cup = 2060`;
+  - la fila del invitado quedó `amount_trc = 0` y `payment_status = paid`.
+
+  Nadie le avisó a quien pidió el viaje que la parte del invitado se cobraba en efectivo, ni al invitado que no tenía saldo.
+- **Causa:** "Tú" se calcula como la tarifa menos los `amount_trc` de los invitados (`RideCompleteView.tsx:515`), y con `amount_trc = 0` no resta nada. "✓ Pagado" sale de `payment_status`, que `complete_ride_and_pay` pone en `paid` aunque el monto sea 0 por falta de saldo (00637 pasa esa parte a efectivo).
+- **Esperado:** "Tú · 2,060 TRC" y la parte del invitado como "2,060 en efectivo", no "✓ Pagado · 0".
+- **Para decidir:**
+  - si se avisa a quien pidió el viaje que la parte del invitado se cobra en efectivo;
+  - si alguien sin saldo puede aceptar la invitación, o se le avisa al aceptar;
+  - si el servidor debería marcar esa parte como efectivo en vez de `paid`. Es un cambio en `complete_ride_and_pay` y necesita la revisión cruzada de dinero.
+- **Volver a probar:** un viaje con TriciCoin con un invitado al 50 % sin saldo (por SQL, como en R9-01). Completarlo como QA Auto con `complete_ride_and_pay`, leer "Viaje completado" con `dump` y comparar con:
+  ```sql
+  SELECT share_pct, amount_trc, payment_status FROM ride_splits WHERE ride_id = '<viaje>';
+  SELECT payment_method, cash_amount_cup, final_fare_cup FROM rides WHERE id = '<viaje>';
+  ```
+- **No probado:** el invitado que paga con su billetera. Para darle saldo a QA Pasajero había que regalárselo, y el regalo ya no se podía devolver entero.
+
+### R9-03 · TriciCoin y Mis viajes no se actualizan al volver a la pestaña
+
+- **Ronda 9, 2026-11-23.** Pestañas TriciCoin y Mis viajes, dos veces cada una.
+- **Qué pasa:**
+  - **TriciCoin:** después de mandar un regalo de 200, la pestaña siguió en "5,794 TC" y sin la fila del regalo, con el inicio ya en 5,594. Cambiar a Inicio y volver no la actualizó; deslizar hacia abajo sí. Cuando QA Pasajero devolvió el regalo por SQL, llegó el push "Recibiste un regalo" y el inicio pasó a 5,794, pero TriciCoin siguió en 5,594.
+  - **Mis viajes:** el viaje dividido recién terminado, y después el cancelado, aparecieron recién al deslizar.
+- **Causa:** en las dos pantallas, la versión web se actualiza al volver y la nativa no. Es la clase "stale-on-mount" de `CLAUDE.md`.
+  - En `apps/client/app/(tabs)/wallet.tsx`, `useFocusEffect` y el aviso de `AppState` están solo en `WebWalletScreen` (líneas 289-305). `NativeWalletScreen` (desde la línea 616) carga una sola vez.
+  - En `apps/client/app/(tabs)/rides.tsx`, `useRefreshOnFocus` está en `WebRidesScreen` (línea 162) y no en `NativeRidesScreen` (desde la línea 452).
+- **Esperado:** que se actualicen al volver a la pestaña, como el inicio.
+- **Volver a probar:** con TriciCoin abierta, mandar un regalo, volver y leer el saldo con `dump`. Comparar con `SELECT balance FROM wallet_accounts WHERE user_id = '<cuenta>' AND account_type = 'customer_cash'`. Con Mis viajes abierta, terminar o cancelar un viaje y volver.
+- **Evidencia:** TriciCoin `#28 "5,594 TC"` con la base en 5794 y el inicio en `SALDO DISPONIBLE, 5,794, TC`, dos veces.
+
+### R9-04 · En un teléfono con la hora puesta a mano, las horas que calcula la app salen una hora adelantadas
+
+- **Ronda 9, 2026-11-23.** Envío `3d80b6a7` en curso. El reloj del teléfono marcaba 1:27, faltaba ~1 min y la app decía "Llegas ~2:28 a. m.".
+- **Qué pasa:** el 2026-11-01 se apagó la hora automática del Pixel y se adelantó el reloj a mano, porque Android tiene la regla vieja de Cuba (UTC−5 desde el 1/11). El reloj se ve bien, pero la hora UTC del teléfono quedó 59 min adelantada. La app calcula con `Date.now()` y formatea en `America/Santo_Domingo` (UTC−4), así que muestra una hora de más. Las horas que vienen del servidor salen bien ("Creado 01:21").
+
+  | Teléfono | UTC del teléfono | Reloj que ve la persona | La app |
+  |---|---|---|---|
+  | Hora automática, regla vieja | correcta | una hora atrasado | bien (R6-05) |
+  | Hora puesta a mano | una hora adelantada | bien | una hora adelantada |
+
+- **Causa:** `cubaTimeZone()` (`packages/utils/src/date.ts:23-29`) arregla la zona horaria y supone que la UTC del teléfono es correcta. Lo usa `formatArrivalTime`, y todo lo que formatea a partir de `Date.now()` hereda el error.
+- **El desfase ya se mide:** `packages/api/src/serverClock.ts` (#1181, 2026-11-01) lo calcula con la cabecera `Date` de cada respuesta de Supabase y da `serverNowMs()`. Lo usan la app del conductor y `ride.service`, pero no las horas que muestra la app del pasajero.
+- **Esperado:** la hora real de Cuba en los dos tipos de teléfono.
+- **Volver a probar:** en un Android con zona `America/Havana` y la regla vieja, apagar la hora automática, adelantar el reloj una hora y abrir un viaje en curso. Para ver el desfase: `adb shell settings get global auto_time` (da `0`) y `adb shell dumpsys time_detector | grep "origin=manual"`.
+- **Evidencia:** `dumpsys time_detector` registra un ajuste manual el 2026-11-01 a las 13:08 UTC de +3.549 s, y el log de la app traía `06:36:34Z` cuando eran las 05:36 UTC. En pantalla se vio una vez.
+- **Además:** las horas que la app manda con hora propia (`recorded_at` de los puntos del viaje) también se corren. Lo que se cobra ya usa la hora del servidor (00659).
+
+### R9-05 · En un envío, la app le habla al remitente como si viajara y no muestra la entrega
+
+- **Ronda 9, 2026-11-23.** Envío `3d80b6a7` (Auto, efectivo, destinatario de ficción "QA Destinatario" con +1 202 555 0199), sin "Acompaño el envío".
+- **Qué pasa:**
+  - **En curso:** "Llegando a destino · Estás a ~2 minutos de tu destino" y "En viaje · Llegas ~…".
+  - **En destino:** "En destino · Llegaste a tu destino".
+  - **Notificaciones**, push y locales: "Viaje iniciado · Tu viaje ha comenzado. ¡Disfruta el trayecto!", "Llegaste a tu destino · Tu conductor ha llegado al punto de destino" y "Viaje completado · Pago: $4.120 CUP. ¡Gracias por viajar con TriciGo!" (el formato del monto es R8-10).
+  - **Al terminar:** "Viaje completado", la tarifa y "¿Cómo fue tu experiencia con QA?". No dice que se entregó, a quién, ni que el código se validó.
+  - **Mis viajes:** el detalle no muestra la entrega (destinatario, código, foto) y la lista no distingue el envío de un viaje.
+
+  Lo que sí está bien: la tarjeta "Comparte con el destinatario" con el código mientras dura el envío, y el código es el que valida el servidor.
+- **Causa:**
+  - `RideCompleteView.tsx` no mira `ride_mode`.
+  - Los textos de estado de `RideActiveView.tsx` (`statusMessage`, línea 957) son solo los del pasajero.
+  - `app/ride/[id].tsx` muestra el bloque del envío solo mientras está activo (`isCargoActive`, línea 212).
+  - En producción, `notify_ride_status_change` no menciona `ride_mode`.
+- **Esperado:** textos de envío ("Tu paquete va en camino", "Tu paquete llegó", "Entregado a …") y, al terminar y en el detalle, la prueba de entrega.
+- **Para decidir:** los textos, y si el push del servidor va en una migración aparte. Esa función ya perdió casos por copiar un cuerpo viejo (00124): partir de `pg_get_functiondef`.
+- **Volver a probar:** pedir un envío con un destinatario de ficción y avanzarlo como QA Auto (los pasos están en las notas de la ronda 9). Leer cada pantalla y `adb shell dumpsys notification --noredact` con la app en segundo plano.
+
+### R9-06 · Formulario del envío: vehículos, categorías y "Nombre" fijos en español
+
+- **Ronda 9, 2026-11-23.** Selección de servicio → Mensajería, con la app en English.
+- **Qué pasa:** lo demás sale en inglés ("Delivery details", "Delivery vehicle", "Recipient", "Category", "Request delivery"). Pero los vehículos dicen "Moto", "Triciclo", "Auto" y "Confort", el campo del destinatario dice "Nombre", y las categorías "Documentos", "Alimentos", "Paquete pequeño", "Paquete grande" y "Frágil" (esta queda fuera de la pantalla).
+- **Causa:** textos fijos en `apps/client/app/(tabs)/index.tsx`: los vehículos en la línea 4188 (`vLabel`), el campo en la 4227 (`placeholder="Nombre"`) y las categorías en la 4248 (`catLabels`).
+- **Esperado:** en el idioma elegido, también en portugués.
+- **Volver a probar:** con la app en `en` y en `pt`, `dump` del formulario de Mensajería.
+- **Evidencia:** `#91 "Moto"`, `#93 "Triciclo"`, `#100 "Nombre"`, `#106 "Documentos"` y `#110 "Paquete pequeño"`, junto a `#89 "Delivery vehicle"` y `#102 "Category"`.
+
+### R9-07 · Lector de pantalla: la categoría elegida del envío no se anuncia
+
+- **Ronda 9, 2026-11-23.** Formulario de Mensajería con "Documentos" elegido (resaltado en naranja).
+- **Qué pasa:** en el XML de `uiautomator`, "Documentos" tiene `selected="false"`, como las otras categorías. En la misma pantalla, el vehículo elegido y el pago tienen `selected="true"`. Pasó en dos aperturas.
+- **Causa:** el `Pressable` de las categorías (`index.tsx:4257`) no tiene `accessibilityRole` ni `accessibilityState`. El de los vehículos sí (líneas 4206-4207).
+- **Esperado:** la categoría elegida con `selected="true"`, como el vehículo (R6-03 lo arregló para el servicio y el pago).
+- **Volver a probar:** elegir una categoría y buscar su nodo en `adb shell uiautomator dump`.
+
+### R9-08 · "Feature not available" en inglés en objeto perdido y disputa
+
+- **Ronda 9, 2026-11-23.** Con la app en español, se abrieron `tricigo://ride/lost-item/<viaje>` y `tricigo://ride/dispute/<viaje>` con `adb shell am start -a android.intent.action.VIEW -d …`.
+- **Qué pasa:** las dos pantallas dicen solo "Feature not available".
+- **Causa:** texto fijo en `apps/client/app/ride/lost-item/[rideId].tsx:48` y `apps/client/app/ride/dispute/[rideId].tsx:57`. Se muestra porque `lost_and_found_enabled` y `formal_disputes_enabled` están apagados en producción desde marzo.
+- **Esperado:** el texto en el idioma de la app.
+- **Volver a probar:** los dos `am start` y `dump`.
+
 ## Notas de la ronda 3 (2026-11-20)
 
 No son bugs todavía. Quedan anotadas para decidir.
@@ -926,3 +1046,45 @@ No son bugs todavía. Quedan anotadas para decidir.
   - **Detalle de un viaje cancelado pagado con TriciCoin:** "Ride fare 1,533 CUP" en el desglose y "Estimated fare 1,533 TRC" debajo. Es la misma mezcla de monedas que R8-09, en otra pantalla.
   - **Disco:** el disco de datos del emulador (`userdata-qemu.img.qcow2`, en la carpeta del AVD `tricigo-test`) pesa 4,1 GB; con él, C quedó en 2,1 GB libres al apagar el emulador.
   - **`adb emu kill` se colgó;** se cerraron a la fuerza los procesos `qemu-system-x86_64` y `emulator`, sin tocar el servidor de adb (tiene el Samsung de otra sesión).
+
+## Notas de la ronda 9 (2026-11-23)
+
+No son bugs todavía. Quedan anotadas para decidir.
+
+- **Dónde:**
+  - **Dispositivo:** Pixel 6a (Android 17, unos 376 dp), por USB.
+  - **Código:** la app de Play 1.8.0 (versionCode 40) con la OTA de producción `01a2065d` (master `34e6130b`), no el dev client: la conexión de esa PC no alcanzaba para bajarlo. Las causas se comprobaron después en master `fcb31041`.
+  - **Cuentas:** una pasajera de prueba (`is_test`, SMS apagados, sin contactos de confianza) y QA Auto. QA Moto estaba en un viaje de la ronda 8.
+- **Funcionó:**
+  - **Moto Deportiva:** la tarjeta sale en gris ("Exclusiva · No disponible ahora") y tocarla no la elige. "Avísame" crea la fila en `moto_deportiva_waitlist` y cambia a "Te avisaremos". La suscripción sigue después de reiniciar la app, y en inglés también funciona. Al final se quitó la suscripción.
+  - **Envío:** con el formulario vacío, "Solicitar envío" sigue deshabilitado (R5-11). El SMS al destinatario salió solo al número de ficción (`sms_log`, `delivery_recipient_notify`, `sent`). Se cobró el estimado: 4.120 en efectivo, 618 de comisión.
+  - **Regalo por código:** 200 TC a QA Pasajero. Se devolvió por SQL con `send_gift`, y llegó el push "Recibiste un regalo".
+  - **Cancelar a los 110 s de que QA Auto aceptó** (`b5dddd43`): la hoja mostró "Sin penalización", y el servidor respondió `is_grace: true`, sin fila en `cancellation_rating_events`.
+- **No probado en la app:** objetos perdidos y disputas, apagados en producción. Se probaron por SQL, como la pasajera, dentro de un bloque que se deshizo:
+  - el objeto perdido quedó `reported`, con un push para el chofer;
+  - la disputa nació `open` y `normal`, con la contraparte puesta por el servidor, y el viaje pasó a `disputed`.
+- **Para decidir:**
+  - **Objetos perdidos y disputas:** si se encienden (R9-08). Hoy, abrir una disputa no avisa a la contraparte.
+  - **Números de otros países** al invitar a dividir y al regalar por teléfono (R9-01, R5-01). El teléfono del destinatario de un envío acepta cualquiera.
+  - **SMS al destinatario de un envío de prueba:** `notify_delivery_recipient_on_accept` no mira `is_test`, así que un envío de prueba con un número real le escribe a esa persona.
+  - **Un chofer QA de carga fijo:** los tres tienen `accepts_cargo = false`, y el despacho de envíos lo exige. Para la ronda se habilitó en QA Auto por SQL y después se revirtió.
+  - **Precio de madrugada:** el triciclo cuesta más que el auto en un viaje corto (5,250 contra 4,120 CUP por 0,5 km) y dice "Económico". Sale de la configuración de 00501.
+  - **"Te avisaremos"** en Moto Deportiva quita la suscripción con un toque, sin preguntar ni avisar.
+  - **"7833 CUP por km"** sale sin separador de miles al lado de "4,120 CUP", y en un viaje a tarifa mínima el número no dice nada útil.
+- **Textos y detalles:**
+  - Con el chofer en la recogida, el título y el recuadro dicen "Tu conductor llegó" dos veces, y en el mapa sigue la burbuja "2 min".
+  - Los avisos locales "¡Tu conductor llegó!" y "Viaje completado" salen sin texto (R5-09 y las notas de la ronda 8).
+  - El push final del viaje dividido dice "Pago: $4.120 CUP" y no menciona la parte en efectivo (R8-10).
+  - **Regalo:** el campo del mensaje tiene como etiqueta su ejemplo ("¡Feliz cumple!"), como el del monto (ronda 8).
+  - **Mis viajes:** un viaje cancelado del 15 de julio muestra "Detectando dirección..." como recogida (dato anterior a 00546).
+  - **Buscador:** "Parque Nacional Caguanes" sale dos veces, a 2,3 y a 13,6 km. Los dos puntos están a más de 11 km uno del otro, así que no es el caso de R7-02, pero se ve igual.
+- **Entorno:**
+  - **Sin dev client:** con la app de Play, la primera vez corría un paquete viejo que ya tenía en memoria ("Envío · Delivery", "Buscar cerca" en 6 + 2). Hubo que cerrarla a la fuerza y abrirla otra vez para que cargara la OTA, y se descartó lo visto antes. Para la próxima: `am force-stop app.tricigo.client`, abrirla y confirmar con un texto nuevo (el envío dice "Mensajería · Paquetes").
+  - **Envío completo sin la app del chofer:**
+    1. Habilitar la carga en el vehículo del chofer QA (`accepts_cargo`, `max_cargo_weight_kg`, `accepted_cargo_categories`) y revertirla al final.
+    2. Pedir el envío con un teléfono de ficción para el destinatario.
+    3. Como el chofer: `accept_ride_v2`, `update_ride_status_v2` hasta `arrived_at_destination` y `validate_delivery_otp` con el código que muestra la app.
+    4. Poner `delivery_photo_url` por SQL (la sube `upload-delivery-photo` con la sesión del chofer, que no hay) y llamar a `complete_ride_and_pay`.
+  - **QA Auto quedó 11 minutos sin latido** entre dos pruebas: puede que el cron lo haya sacado de línea.
+  - **"Depuración inalámbrica" no aparecía** en el Pixel, así que fue por USB.
+- **Datos de prueba que quedaron:** el envío `3d80b6a7` (completado, efectivo, con una `delivery_photo_url` de prueba), el viaje dividido `845c7811` (completado, `mixed`) y `b5dddd43` (cancelado sin marca). QA Pasajero tiene una billetera `customer_cash` en 0 y un asiento de 0 por el viaje dividido. No quedó ningún viaje abierto.
