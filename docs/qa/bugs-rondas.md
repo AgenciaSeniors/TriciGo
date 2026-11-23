@@ -77,6 +77,9 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 | R8-05 | Pasajero | Ayuda | Dos respuestas contradicen la regla de cancelación: "la primera cancelación del día es gratis" y "si el conductor no aparece, puedes cancelar sin penalización" | abierto |
 | R8-06 | Pasajero | Ajustes | "Método de pago predeterminado" cambia con cada toque y se guarda en la cuenta, sin mostrar opciones | abierto |
 | R8-07 | Pasajero | Inicio y Billetera | La tarjeta del saldo tiene un rectángulo de color con bordes duros donde debería haber un brillo suave | abierto |
+| R8-08 | Pasajero | Chat del viaje | Con el viaje en curso, las respuestas rápidas siguen siendo "5 minutos más", "Ya salgo" y "Espera un momento" | abierto |
+| R8-09 | Pasajero | Agregar parada | La confirmación dice "+403 CUP" en un viaje en TRC y "El total final se calcula según la ruta real", pero se cobra el estimado más la parada | abierto |
+| R8-10 | Pasajero | Notificaciones | "Viaje completado · Pago: $2.974 CUP": signo de dólar, punto de miles y "CUP" también en un viaje pagado con TriciCoin | abierto |
 
 ## Fichas
 
@@ -731,6 +734,29 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Esperado:** un brillo que se desvanece sin bordes.
 - **Volver a probar:** captura del inicio y de TriciCoin en tema claro, y mirar la tarjeta del saldo.
 
+### R8-08 · Con el viaje en curso, el chat ofrece "Ya salgo" y "Espera un momento"
+
+- **Ronda 8, 2026-11-22.** Viaje `5f7ffc10` de María con QA Moto, chat abierto con el viaje aceptado y otra vez en curso. Ya lo había anotado la ronda 6 en el teléfono.
+- **Qué pasa:** en los dos estados, las respuestas rápidas son "5 minutos más", "Ya salgo" y "Espera un momento". Con la persona ya arriba de la moto no tienen sentido.
+- **Causa:** `getQuickRepliesForRole('rider')` (`packages/utils/src/chatQuickReplies.ts`) filtra solo por rol y el chat (`apps/client/app/chat/[rideId].tsx:98`) no le pasa el estado del viaje.
+- **Esperado:** las respuestas de espera solo antes de la recogida. Con el viaje en curso, otras (por ejemplo, "Gracias").
+- **Volver a probar:** abrir el chat con el viaje aceptado y después en curso, y hacer `dump`.
+
+### R8-09 · El aviso de la parada dice CUP y "según la ruta real", y se cobra el estimado
+
+- **Ronda 8, 2026-11-22.** El mismo viaje en curso → "Agregar parada" → Coppelia. Ya lo había anotado la ronda 6 en el teléfono.
+- **Qué pasa:** la confirmación dice "Tarifa adicional estimada +403 CUP" y "Es una estimación. El total final se calcula según la ruta real.". El viaje va en TRC ("Tarifa estimada 2,571 TRC"), y `complete_ride_and_pay` cobró 2.974, exactamente 2.571 + 403, con `strict_parity_applied: true`: la ruta real no cambia nada. En la ronda 6 pasó lo mismo (3.140 + 402 = 3.542).
+- **Esperado:** el recargo en la moneda del viaje, y un texto que diga lo que pasa: se suma ese monto al precio acordado.
+- **Volver a probar:** agregar una parada en un viaje en curso, leer la confirmación con `dump` y comparar el cobro final con el estimado más el recargo.
+
+### R8-10 · "Viaje completado · Pago: $2.974 CUP"
+
+- **Ronda 8, 2026-11-22.** Notificación al terminar el viaje `5f7ffc10`, pagado con TriciCoin.
+- **Qué pasa:** el push dice "Pago: $2.974 CUP. ¡Gracias por viajar con TriciGo!". Lleva un signo de dólar delante de un monto en CUP, usa punto de miles (la app usa coma: "2,974 TRC") y dice CUP aunque se pagó con TriciCoin. Sale igual en los últimos 6 viajes completados de María (`notifications`), en efectivo y con TriciCoin. Con la app en inglés o portugués llega en español.
+- **Causa:** `notify_ride_status_change` arma el texto fijo: `'Pago: $' || replace(to_char(NEW.final_fare_cup, 'FM999,999,999'), ',', '.') || ' CUP. …'`.
+- **Esperado:** el mismo formato que la pantalla "Viaje completado" ("2,974 TRC", o "CUP" si fue en efectivo), sin el "$".
+- **Volver a probar:** terminar un viaje y leer la notificación con `adb shell dumpsys notification --noredact`, o la fila en `notifications`.
+
 ## Notas de la ronda 3 (2026-11-20)
 
 No son bugs todavía. Quedan anotadas para decidir.
@@ -840,7 +866,6 @@ No son bugs todavía. Quedan anotadas para decidir.
   - **Bandeja de notificaciones:** tocar una notificación con `ride_id` abre el detalle del viaje (`apps/client/app/notifications/index.tsx:176`). Tocar el mismo aviso en la barra del teléfono abre el inicio, donde está el viaje activo (`useNotifications.ts:194`). Con "¿Llegaste a tu destino?" (00697), desde la bandeja se llega a una pantalla sin los botones para responder.
   - **Detalle del viaje:** "Método de pago" muestra TriciCoin en un viaje mixto (`apps/client/app/ride/[id].tsx:421`; solo distingue efectivo de TriciCoin). La duración real de un viaje terminado lleva la etiqueta "Tiempo estimado" (`ride.eta`); el lector de pantalla la anuncia como "Duración".
   - **Lugares guardados:** una segunda "Casa" no reemplaza a la primera: el buscador sigue usando la primera (`resolveFixedPlaces`, `packages/utils/src/savedPlaces.ts`).
-  - **Chat:** las respuestas rápidas del pasajero son siempre las mismas, en cualquier estado del viaje (`packages/utils/src/chatQuickReplies.ts`). Es la nota de la ronda 6.
   - **Recargar:** "25,50" se lee como 25 (`parseFloat`): con el teclado en español, la coma decimal se pierde.
 - **Textos y detalles:**
   - **Billetera, "ESTE MES · VIAJES 4":** solo cuenta los viajes pagados con TriciCoin. María tenía 6 viajes completados en noviembre, 2 en efectivo.
@@ -850,8 +875,13 @@ No son bugs todavía. Quedan anotadas para decidir.
   - **Referidos:** un código que no existe muestra "Ha ocurrido un error · Código de referido inválido". Es un dato mal escrito, no un error de la app.
   - **Nombre de Ajustes:** el menú del Perfil dice "Configuración" (pt "Configurações") y la pantalla se titula "Ajustes".
   - **Saldo en dólares:** el inicio y la billetera muestran el mismo valor ($45.02 y, más tarde, $41.43). Coincide con R2-09, verificado en la ronda 7.
+- **Viaje con QA Moto** (`5f7ffc10`, Moto del Capitolio al Hotel Nacional con parada en Coppelia, TriciCoin, 2.974 TRC):
+  - **Aislamiento:** la única oferta fue para QA Moto.
+  - **Avisos repetidos:** con la app al frente llegó una sola notificación por evento: "Conductor asignado", "Viaje iniciado", "Llegaste a tu destino" y "Viaje completado", todas en `rides`. La que aparece sin título ni texto es el resumen de grupo que arma Android (`tag=ranker_group`), no un aviso de la app. Puede ser lo que la ronda 6 vio como "¡Tu conductor llegó!" sin texto.
+  - **"Llegando a destino · Estás a ~2 minutos de tu destino"** llegó junto con "Llegaste a tu destino", porque QA Moto saltó al destino con un solo cambio de posición. Es de la prueba, no de la app.
+  - **Siguen bien:** "Llegas ~9:34 p. m." en hora de Cuba (R6-05), la hoja de la parada se cierra al confirmar (R6-07), "Viaje completado" muestra "Parada 1 · Coppelia" (R6-08) y no aparece "Viaje compartido" (R2-06).
+  - **"Posición desactualizada"** aparece cuando el chofer no manda posición por unos minutos.
 - **No probado:**
-  - **Viaje completo con QA Moto:** el emulador lo usó la ronda 7 con viajes de María (el Samsung se había desconectado), y al liberarse el disco C tenía menos de 1 GB libre. Quedan sin mirar los avisos repetidos, las respuestas rápidas y el texto de la parada (notas de la ronda 6).
   - **Bandeja de notificaciones:** la burbuja "Tools" del dev client tapa la campana del inicio y abre el menú del dev client.
   - **Lugares guardados y Notificaciones:** no se recorrieron en inglés ni en portugués.
   - **Ayuda en portugués.**
@@ -861,3 +891,5 @@ No son bugs todavía. Quedan anotadas para decidir.
   - **Servidor de adb trabado:** quedó colgado (`adb devices` sin respuesta) con un Samsung `offline` por USB y otro por Wi-Fi. `adb kill-server` también se colgó; se cerró el proceso a la fuerza y se arrancó de nuevo, y eso desconecta el teléfono por Wi-Fi. Con dos dispositivos, todo comando necesita `-s emulator-5554` o `ANDROID_SERIAL`, también `adb_ui.py`.
   - **Metro:** no arrancó el watcher ("Failed to start watch mode") y se levantó con `CI=1`. Se sacó al terminar.
   - **Disco:** C llegó a 80 MB libres durante la ronda. `%TEMP%\metro-cache` (398 MB) no se puede borrar con un Metro abierto. Al cerrar el emulador y Metro quedaron 4,7 GB libres.
+  - **Emulador con 2 GB:** a pedido de la sesión de costos de Eduardo se arrancó con `-memory 2048`. A mitad del viaje se colgó: `adb shell echo` no respondía en 30 s y Windows marcaba qemu como `Responding: False`, aunque `adb devices` lo seguía listando. Se cerró y se arrancó de nuevo (45 s), y al abrir la app en frío apareció "TriciGo no responde" (con "Esperar" siguió bien). La sesión de María y el viaje en curso sobrevivieron al reinicio.
+  - **Para saber si el emulador sigue vivo:** una vez `Get-Process qemu-system-x86_64, emulator` no devolvió nada con el emulador corriendo, sin causa clara. `Get-CimInstance Win32_Process -Filter "Name='qemu-system-x86_64.exe'"` sí lo mostró.
