@@ -2206,6 +2206,9 @@ Apagar: `... -e command exit` + `settings put global sysui_demo_allowed 0`. **Li
 
 **Reparto que resultó más rápido.** Claude hace lo de terminal: verificar los builds, armar iOS y subirlo a App Store Connect con `eas submit`. El usuario hace lo de las consolas web: en Play Console subir el `.aab`, cargar las novedades y enviar a revisión; en App Store Connect crear la versión, elegir el build, cargar las novedades y enviar a revisión. Manejar Play Console con la extensión de Chrome costó más de lo que ahorró (ver abajo). Para que todo salga en un comando falta la API de Play (último punto).
 
+**0. La versión nueva sale de una rama `release/<versión>` y se mergea a master recién cuando las dos tiendas la publicaron.** Con `runtimeVersion: appVersion`, en cuanto master tiene la versión nueva cada OTA de `eas-update.yml` va a ese runtime, y la flota instalada (la versión anterior) deja de recibir arreglos hasta que actualiza. Mientras tanto la rama no rompe nada: master sigue en la versión anterior. Los builds de tienda se compilan desde la rama. Para la 1.8.1 la rama trajo además cambios nativos (idiomas de iOS, `expo-store-review`).
+- **Una carpeta llamada `ios/` en cualquier parte del repo queda fuera de git** (`.gitignore`: `ios/`), y EAS solo sube lo que git no ignora. Los textos de permisos por idioma (`expo.locales`) viven en `apps/<app>/locales/infoplist/`: con la primera ruta, `locales/ios/`, nunca entraron en el commit. Un archivo de `locales` que falta no hace fallar el build: Expo deja un aviso y saca ese idioma. Comprobarlo con `git ls-tree -r HEAD --name-only | grep locales/infoplist`.
+
 **1. Paridad antes de armar iOS.** Si Android ya está armado, iOS tiene que salir del mismo código de app:
 ```bash
 cd apps/client && npx eas-cli@latest build:view <build-id-android> --json   # gitCommitHash, appVersion, appBuildVersion

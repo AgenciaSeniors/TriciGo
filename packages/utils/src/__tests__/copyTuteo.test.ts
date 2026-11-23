@@ -310,7 +310,7 @@ function offenders(): string[] {
 
   // The iOS permission texts in Spanish (app.json `locales`, written to es.lproj/InfoPlist.strings).
   for (const app of ['client', 'driver']) {
-    const file = join(REPO, `apps/${app}/locales/ios/es.json`);
+    const file = join(REPO, `apps/${app}/locales/infoplist/es.json`);
     report(file, jsonStrings(JSON.parse(readFileSync(file, 'utf8'))));
   }
 

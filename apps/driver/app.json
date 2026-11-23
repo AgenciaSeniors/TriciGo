@@ -5,9 +5,9 @@
     "version": "1.8.1",
     "newArchEnabled": false,
     "locales": {
-      "es": "./locales/ios/es.json",
-      "en": "./locales/ios/en.json",
-      "pt": "./locales/ios/pt.json"
+      "es": "./locales/infoplist/es.json",
+      "en": "./locales/infoplist/en.json",
+      "pt": "./locales/infoplist/pt.json"
     },
     "runtimeVersion": {
       "policy": "appVersion"
@@ -29,10 +29,10 @@
       "associatedDomains": ["applinks:tricigo.com"],
       "infoPlist": {
         "CFBundleAllowMixedLocalizations": true,
-        "NSLocationWhenInUseUsageDescription": "TriciGo Conductor usa tu ubicación para mostrar viajes cercanos a ti y calcular el tiempo estimado de llegada.",
-        "NSLocationAlwaysAndWhenInUseUsageDescription": "TriciGo Conductor usa tu ubicación en segundo plano durante un viaje activo para que el pasajero pueda ver tu trayecto en tiempo real, incluso si la app está minimizada. Sin esto, el pasajero pierde tu ubicación cuando sales de la app.",
-        "NSPhotoLibraryUsageDescription": "TriciGo Conductor usa tus fotos para subir documentos del vehículo y tu foto de perfil.",
-        "NSCameraUsageDescription": "TriciGo Conductor usa la cámara para escanear documentos del vehículo y tomar tu foto de perfil.",
+        "NSLocationWhenInUseUsageDescription": "TriciGo Conductor usa tu ubicación para mostrarte viajes cercanos y calcular el tiempo de llegada.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "TriciGo Conductor usa tu ubicación en segundo plano mientras estás en línea, para que te lleguen viajes cercanos, y durante tus viajes, para que el pasajero vea tu trayecto en tiempo real aunque la app esté minimizada.",
+        "NSPhotoLibraryUsageDescription": "TriciGo Conductor usa tus fotos para subir tus documentos, la foto de tu vehículo, tu foto de perfil y la licencia de los conductores de tu flota.",
+        "NSCameraUsageDescription": "TriciGo Conductor usa la cámara para tus documentos, la foto de tu vehículo, tu foto de perfil, tus selfies de verificación y la foto de entrega de un envío, y para escanear el código QR de un amigo cuando le envías un regalo.",
         "UIBackgroundModes": [
           "location",
           "remote-notification"
@@ -116,7 +116,7 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "TriciGo necesita tu ubicación para el seguimiento de viajes activos.",
+          "locationAlwaysAndWhenInUsePermission": "TriciGo Conductor usa tu ubicación en segundo plano mientras estás en línea, para que te lleguen viajes cercanos, y durante tus viajes, para que el pasajero vea tu trayecto en tiempo real aunque la app esté minimizada.",
           "isAndroidBackgroundLocationEnabled": true,
           "isAndroidForegroundServiceEnabled": true
         }
@@ -130,7 +130,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "TriciGo necesita acceso a tus fotos para subir documentos."
+          "photosPermission": "TriciGo Conductor usa tus fotos para subir tus documentos, la foto de tu vehículo, tu foto de perfil y la licencia de los conductores de tu flota."
         }
       ],
       [
@@ -145,7 +145,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "TriciGo Conductor usa la cámara para escanear el código QR de un amigo y enviarle un regalo."
+          "cameraPermission": "TriciGo Conductor usa la cámara para tus documentos, la foto de tu vehículo, tu foto de perfil, tus selfies de verificación y la foto de entrega de un envío, y para escanear el código QR de un amigo cuando le envías un regalo."
         }
       ]
     ],

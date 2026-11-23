@@ -5,9 +5,9 @@
     "version": "1.8.1",
     "newArchEnabled": false,
     "locales": {
-      "es": "./locales/ios/es.json",
-      "en": "./locales/ios/en.json",
-      "pt": "./locales/ios/pt.json"
+      "es": "./locales/infoplist/es.json",
+      "en": "./locales/infoplist/en.json",
+      "pt": "./locales/infoplist/pt.json"
     },
     "runtimeVersion": {
       "policy": "appVersion"
@@ -31,9 +31,9 @@
       ],
       "infoPlist": {
         "CFBundleAllowMixedLocalizations": true,
-        "NSLocationWhenInUseUsageDescription": "TriciGo usa tu ubicación para mostrar conductores cercanos, calcular el viaje y compartirla con tu conductor cuando aceptes el viaje.",
-        "NSPhotoLibraryUsageDescription": "TriciGo necesita acceso a tus fotos para que puedas elegir una imagen de perfil.",
-        "NSCameraUsageDescription": "TriciGo usa la cámara para que puedas tomar tu foto de perfil.",
+        "NSLocationWhenInUseUsageDescription": "TriciGo usa tu ubicación para mostrarte conductores cercanos, calcular tu viaje y compartirla con tu conductor durante el viaje.",
+        "NSPhotoLibraryUsageDescription": "TriciGo usa tus fotos para que elijas tu foto de perfil, adjuntes fotos a un reclamo sobre un viaje y subas la licencia de los conductores de tu flota.",
+        "NSCameraUsageDescription": "TriciGo usa la cámara para tu foto de perfil y para escanear el código QR de un amigo cuando le envías un regalo.",
         "UIBackgroundModes": [
           "remote-notification"
         ],
@@ -102,7 +102,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "TriciGo necesita tu ubicación para encontrar conductores cercanos."
+          "locationWhenInUsePermission": "TriciGo usa tu ubicación para mostrarte conductores cercanos, calcular tu viaje y compartirla con tu conductor durante el viaje."
         }
       ],
       "@react-native-community/datetimepicker",
@@ -125,13 +125,13 @@
         }
       ],
       ["expo-image-picker", {
-        "photosPermission": "TriciGo necesita acceso a tus fotos para tu avatar.",
-        "cameraPermission": "TriciGo necesita acceso a la cámara para tu avatar."
+        "photosPermission": "TriciGo usa tus fotos para que elijas tu foto de perfil, adjuntes fotos a un reclamo sobre un viaje y subas la licencia de los conductores de tu flota.",
+        "cameraPermission": "TriciGo usa la cámara para tu foto de perfil y para escanear el código QR de un amigo cuando le envías un regalo."
       }],
       [
         "expo-camera",
         {
-          "cameraPermission": "TriciGo usa la cámara para escanear el código QR de un amigo y enviarle un regalo."
+          "cameraPermission": "TriciGo usa la cámara para tu foto de perfil y para escanear el código QR de un amigo cuando le envías un regalo."
         }
       ]
     ],
