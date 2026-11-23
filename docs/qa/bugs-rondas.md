@@ -70,16 +70,16 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 | R6-07 | Pasajero | Viaje en curso | Después de confirmar una parada, la hoja "Agregar parada" se vuelve a abrir | verificado (ronda 7) |
 | R6-08 | Pasajero | Viaje completado y Mis viajes | El viaje terminado no muestra la parada | verificado (ronda 7) |
 | R7-01 | Pasajero | Buscar destino y parada | En un teléfono lento, el teclado se abre y se vuelve a cerrar solo al abrir el buscador | arreglado (#1265) |
-| R7-02 | Pasajero | Buscar destino y recogida | Un lugar del historial que también sale en la búsqueda aparece dos veces: "Capitolio Nacional de Cuba." primero y cuarto | abierto |
-| R8-01 | Pasajero | Billetera, Recargar, Regalo y detalle del viaje | Con la app en inglés o portugués siguen en español "SALDO DISPONIBLE", "Regalar", los filtros, "Pago de viaje", casi toda la hoja de recarga, toda la pantalla de Regalo y "Tarifa del viaje" | abierto |
-| R8-02 | Pasajero | Billetera | El historial es una franja de 33 dp en un teléfono de 360×800: se ve una sola fila, cortada, y no hay forma de ver las demás | abierto |
-| R8-03 | Pasajero | Mis viajes → Filtros | "Tipo de servicio" y "Método de pago" se abren vacíos: el menú queda recortado | abierto |
-| R8-04 | Pasajero | Recargar | Con más de $500, "Pagar con tarjeta" no hace nada visible: el aviso queda detrás de la hoja y la vista previa no dice cuál es el máximo | abierto |
-| R8-05 | Pasajero | Ayuda | Dos respuestas contradicen la regla de cancelación: "la primera cancelación del día es gratis" y "si el conductor no aparece, puedes cancelar sin penalización" | abierto |
-| R8-06 | Pasajero | Ajustes | "Método de pago predeterminado" cambia con cada toque y se guarda en la cuenta, sin mostrar opciones | abierto |
-| R8-07 | Pasajero | Inicio y Billetera | La tarjeta del saldo tiene un rectángulo de color con bordes duros donde debería haber un brillo suave | abierto |
-| R8-08 | Pasajero | Chat del viaje | Con el viaje en curso, las respuestas rápidas siguen siendo "5 minutos más", "Ya salgo" y "Espera un momento" | abierto |
-| R8-09 | Pasajero | Agregar parada | La confirmación dice "+403 CUP" en un viaje en TRC y "El total final se calcula según la ruta real", pero se cobra el estimado más la parada | abierto |
+| R7-02 | Pasajero | Buscar destino y recogida | Un lugar del historial que también sale en la búsqueda aparece dos veces: "Capitolio Nacional de Cuba." primero y cuarto | en arreglo (`fix/qa-round8`) |
+| R8-01 | Pasajero | Billetera, Recargar, Regalo y detalle del viaje | Con la app en inglés o portugués siguen en español "SALDO DISPONIBLE", "Regalar", los filtros, "Pago de viaje", casi toda la hoja de recarga, toda la pantalla de Regalo y "Tarifa del viaje" | en arreglo (`fix/qa-round8`) |
+| R8-02 | Pasajero | Billetera | El historial es una franja de 33 dp en un teléfono de 360×800: se ve una sola fila, cortada, y no hay forma de ver las demás | en arreglo (`fix/qa-round8`) |
+| R8-03 | Pasajero | Mis viajes → Filtros | "Tipo de servicio" y "Método de pago" se abren vacíos: el menú queda recortado | en arreglo (`fix/qa-round8`) |
+| R8-04 | Pasajero | Recargar | Con más de $500, "Pagar con tarjeta" no hace nada visible: el aviso queda detrás de la hoja y la vista previa no dice cuál es el máximo | en arreglo (`fix/qa-round8`) |
+| R8-05 | Pasajero | Ayuda | Dos respuestas contradicen la regla de cancelación: "la primera cancelación del día es gratis" y "si el conductor no aparece, puedes cancelar sin penalización" | en arreglo (`fix/qa-round8`) |
+| R8-06 | Pasajero | Ajustes | "Método de pago predeterminado" cambia con cada toque y se guarda en la cuenta, sin mostrar opciones | en arreglo (`fix/qa-round8`) |
+| R8-07 | Pasajero | Inicio y Billetera | La tarjeta del saldo tiene un rectángulo de color con bordes duros donde debería haber un brillo suave | en arreglo (`fix/qa-round8`) |
+| R8-08 | Pasajero | Chat del viaje | Con el viaje en curso, las respuestas rápidas siguen siendo "5 minutos más", "Ya salgo" y "Espera un momento" | en arreglo (`fix/qa-round8`) |
+| R8-09 | Pasajero | Agregar parada | La confirmación dice "+403 CUP" en un viaje en TRC y "El total final se calcula según la ruta real", pero se cobra el estimado más la parada | en arreglo (`fix/qa-round8`) |
 | R8-10 | Pasajero | Notificaciones | "Viaje completado · Pago: $2.974 CUP": signo de dólar, punto de miles y "CUP" también en un viaje pagado con TriciCoin | abierto |
 
 ## Fichas
@@ -672,6 +672,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Causa:** la deduplicación final de `AddressSearchInput` (`mergedResults`) nunca junta un resultado de búsqueda con nombre (`source: 'poi'`) con una fila de otro tipo (`isPoiVsStreet`), para no juntar un hotel con la calle de su entrada. Las filas del historial no son `poi`, así que un lugar reciente que también sale en la búsqueda nunca se junta con su resultado. No viene de `capSearchResults`: nuestro "El Capitolio" ya estaba a la vista, y en ese caso devuelve los primeros seis tal cual.
 - **Esperado:** una sola fila por lugar.
 - **Volver a probar:** con un lugar del historial que también devuelva la búsqueda, buscarlo y mirar con `dump` si sale dos veces y cuál tiene emoji.
+- **Arreglo en `fix/qa-round8`:** la selección de filas de `AddressSearchInput` pasó a `selectSearchRows` (`apps/client/src/lib/searchRowSelection.ts`). Una fila del historial y un resultado son el mismo lugar si están a menos de 100 m y tienen el mismo nombre (normalizado, el historial hasta su primera coma), y la fila del historial sale solo mientras su resultado está a la vista, así el lugar aparece una vez y nunca desaparece. La superposición de palabras ya no junta "Bar 21" con "Bar 23". **Probado en el emulador:** "Hotel Nacional" muestra "Hotel Nacional de Cuba" una vez, como resultado, sin la fila de recientes.
 
 ### R8-01 · Billetera, Recargar, Regalo y el detalle del viaje siguen en español en inglés y portugués
 
@@ -690,6 +691,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Esperado:** todo en el idioma elegido. Una prueba como la del inicio (R2-12) que revise las claves de estas pantallas en es, en y pt.
 - **Volver a probar:** con la app en `en` y después en `pt`, `dump` en TriciCoin, en "Top up", en "Regalar" y en el detalle de un viaje completado.
 - **Evidencia:** en inglés, `#33 "SALDO DISPONIBLE"`, `#45 desc="Regalar"`, `#63 desc="Todos"` y `#80 "Pago de viaje #8de0d270"`, en dos aperturas de la app; en portugués, los mismos.
+- **Arreglo en `fix/qa-round8`:** las 80 claves que faltaban en es, en y pt (billetera, hoja de recarga, Regalo, Mis viajes, detalle del viaje), y `qaRound8Copy.test.ts` falla si vuelve a faltar una. Las filas del historial traducen solo los textos fijos del servidor medidos en producción ("Pago de viaje #…", "Ajuste por tipo de cambio (ancla USD)", "Regalo", …); una nota de un admin, un código de bono o la nota de un regalo quedan como están (`transactionTitle`). Los errores de referidos llevan un código que la pantalla traduce, también en el enlace de invitación. **Probado en el emulador en inglés:** billetera ("AVAILABLE BALANCE", "Ride payment #5f7ffc10", "Balance recharge"), Regalo, Mis viajes y el detalle del viaje.
 
 ### R8-02 · El historial de la Billetera es una franja de 33 dp
 
@@ -699,6 +701,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Esperado:** el encabezado se desplaza junto con el historial (por ejemplo, dentro del `ListHeaderComponent` de la lista) y se pueden ver todos los movimientos.
 - **Volver a probar:** abrir TriciCoin en el emulador de 360×800 y deslizar hacia arriba; leer los límites de la lista con `uiautomator dump` (el `ScrollView` del historial tiene que ocupar casi toda la pantalla, o la pantalla entera tiene que desplazarse).
 - **Evidencia:** capturas antes y después de deslizar desde tres puntos distintos, iguales; y la lista de `[28,1317][692,1384]`.
+- **Arreglo en `fix/qa-round8`:** la tarjeta del saldo, las acciones, "Este mes" y los filtros pasaron a ser el encabezado de la lista (`ListHeaderComponent`). **Probado en el emulador:** al deslizar, el encabezado sube y el historial ocupa la pantalla.
 
 ### R8-03 · Los filtros "Tipo de servicio" y "Método de pago" de Mis viajes se abren vacíos
 
@@ -709,6 +712,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Esperado:** el menú con las opciones a la vista, y la lista de servicios igual a la de los servicios activos.
 - **Volver a probar:** Mis viajes → Filtros → "Tipo de servicio", y una captura.
 - **Evidencia:** capturas con "Service type ⌃" y "Payment method ⌃" abiertos y sin opciones; `dump --all` sin ningún `menuitem`.
+- **Arreglo en `fix/qa-round8`:** las opciones del filtro abierto se muestran debajo de la fila de filtros, no en un menú recortado (`HistoryFilters`, también en el historial del conductor). La lista de servicios es la de hoy (Triciclo, Moto, Moto Deportiva, Auto, Confort, Mensajería), "Mensajería" busca los envíos por `ride_mode` y "Mixto" se sumó a los pagos. **Probado en el emulador:** las dos listas se abren, "Moto" filtra y "Delivery" (en inglés) encontró un envío cancelado del 21/11.
 
 ### R8-04 · Con más de $500, "Pagar con tarjeta" no hace nada visible
 
@@ -718,6 +722,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Esperado:** la vista previa avisa "Máximo $500 USD por recarga" y el botón queda deshabilitado, igual que con el mínimo.
 - **Volver a probar:** los pasos de arriba, sin pagar. Con 600 el código corta antes de crear el pago; con un monto válido el botón abre el pago de verdad.
 - **Evidencia:** captura 0,6 s después de tocar "Pagar con tarjeta", sin aviso; `SELECT … FROM payment_intents WHERE user_id = <María> AND created_at > now() - interval '30 minutes'` vacío.
+- **Arreglo en `fix/qa-round8`:** `rechargeAmountIssue` decide el aviso y el botón: arriba de $500 la vista previa dice "Máximo $500 USD por recarga." y "Pagar con tarjeta" queda deshabilitado. **Probado en el emulador** con 600.
 
 ### R8-05 · La Ayuda contradice la regla de cancelación
 
@@ -729,6 +734,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Esperado:** la regla actual, sin prometer "sin penalización" cuando la hay.
 - **Volver a probar:** abrir las dos preguntas y leerlas con `dump`.
 - **De paso:** la respuesta 4 dice que se recarga "con tarjeta o transferencias" (en la app solo hay tarjeta), y la 10 manda a "Perfil > Configuración" (la pantalla se llama "Ajustes").
+- **Arreglo en `fix/qa-round8`:** las respuestas 3 y 5 dicen la regla de `cancel_ride` sin fijar minutos (la ventana depende del servicio: 120 s, 180 s en Mensajería) y mandan a la hoja de cancelar, que avisa si cuenta. La 4 ya no menciona transferencias, y la pantalla de ajustes se titula "Configuración", como la fila que la abre. **Probado en el emulador.**
 
 ### R8-06 · "Método de pago predeterminado" cambia con cada toque
 
@@ -738,6 +744,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Esperado:** una lista para elegir, como la del idioma.
 - **Volver a probar:** tocar la fila una vez y ver si aparece una lista. Si cambia, volver a tocar hasta dejar el valor de antes.
 - **Evidencia:** dos vueltas completas; con un solo toque, `customer_profiles.default_payment_method` pasó a `mixed`. Quedó otra vez en `tricicoin`. `customer_profiles.updated_at` no cambia con estas escrituras (sigue en 2026-06-07).
+- **Arreglo en `fix/qa-round8`:** la fila abre una lista (Efectivo, TriciCoin, Mixto) con el actual marcado; elegir guarda una sola vez y avisa si falla. **Probado en el emulador:** el toque solo abre la lista, y elegir el mismo método no mandó ninguna escritura (registros de la API).
 
 ### R8-07 · La tarjeta del saldo tiene un rectángulo con bordes duros
 
@@ -750,6 +757,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
   - **Billetera:** es un `LinearGradient` dentro de un cuadrado de 180 × 180 (`apps/client/app/(tabs)/wallet.tsx:1345`) que todavía no llegó a transparente en su borde izquierdo.
 - **Esperado:** un brillo que se desvanece sin bordes.
 - **Volver a probar:** captura del inicio y de TriciCoin en tema claro, y mirar la tarjeta del saldo.
+- **Arreglo en `fix/qa-round8`:** en el inicio, 16 anillos concéntricos muy tenues en vez del bloque plano (sin dependencias nuevas en `packages/ui`); en la billetera, el degradado cubre toda la tarjeta. **Probado en el emulador:** con el contraste aumentado no se ve ningún borde ni escalón.
 
 ### R8-08 · Con el viaje en curso, el chat ofrece "Ya salgo" y "Espera un momento"
 
@@ -758,6 +766,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Causa:** `getQuickRepliesForRole('rider')` (`packages/utils/src/chatQuickReplies.ts`) filtra solo por rol y el chat (`apps/client/app/chat/[rideId].tsx:98`) no le pasa el estado del viaje.
 - **Esperado:** las respuestas de espera solo antes de la recogida. Con el viaje en curso, otras (por ejemplo, "Gracias").
 - **Volver a probar:** abrir el chat con el viaje aceptado y después en curso, y hacer `dump`.
+- **Arreglo en `fix/qa-round8`:** `getQuickRepliesForRole(rol, estado)` saca las respuestas de antes de la recogida cuando el viaje está en curso, en el destino o cerrado. Lo pasan el chat del pasajero, el del conductor y el de la web (que lee el estado cada 20 s). **Probado en el emulador** con QA Moto: aceptado, "5 minutos más", "Ya salgo" y "Espera un momento"; en curso, solo "¡Gracias!".
 
 ### R8-09 · El aviso de la parada dice CUP y "según la ruta real", y se cobra el estimado
 
@@ -765,6 +774,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Qué pasa:** la confirmación dice "Tarifa adicional estimada +403 CUP" y "Es una estimación. El total final se calcula según la ruta real.". El viaje va en TRC ("Tarifa estimada 2,571 TRC"), y `complete_ride_and_pay` cobró 2.974, exactamente 2.571 + 403, con `strict_parity_applied: true`: la ruta real no cambia nada. En la ronda 6 pasó lo mismo (3.140 + 402 = 3.542).
 - **Esperado:** el recargo en la moneda del viaje, y un texto que diga lo que pasa: se suma ese monto al precio acordado.
 - **Volver a probar:** agregar una parada en un viaje en curso, leer la confirmación con `dump` y comparar el cobro final con el estimado más el recargo.
+- **Arreglo en `fix/qa-round8`:** el recargo sale en TRC si el viaje se paga con TriciCoin, y la nota dice "Este monto se suma a la tarifa del viaje." Si el cálculo falla, la hoja lo dice en vez de mostrar "+0". En la app y la web. **Probado en el emulador:** Coppelia en un viaje en curso con TriciCoin muestra "+403 TRC" y la nota nueva.
 
 ### R8-10 · "Viaje completado · Pago: $2.974 CUP"
 
