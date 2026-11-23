@@ -38,6 +38,7 @@ import { AnimatedCard } from '@tricigo/ui/AnimatedCard';
 import { EmptyState } from '@tricigo/ui/EmptyState';
 import { useAuthStore } from '@/stores/auth.store';
 import { useTokens } from '@/hooks/useTokens';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useThemeStore } from '@/stores/theme.store';
 import { Input } from '@tricigo/ui/Input';
 import { colors, darkColors } from '@tricigo/theme';
@@ -760,12 +761,25 @@ function NativeWalletScreen() {
   const [receiptByPiId, setReceiptByPiId] = useState<Map<string, { receipt_no: string; pdf_storage_path: string | null }>>(new Map());
   const [openingReceipt, setOpeningReceipt] = useState<string | null>(null);
 
+  // Pages of movements on screen, read when a refresh keeps them (below).
+  const pageRef = useRef(0);
+  useEffect(() => { pageRef.current = page; }, [page]);
+  // Only the latest fetch writes: an older one that answers later (a refresh
+  // on focus next to a pull-to-refresh) would put old figures back.
+  const fetchSeqRef = useRef(0);
+  // Set once the first load ends; until then a focus has nothing to refresh.
+  const firstLoadDoneRef = useRef(false);
+
   // Fetch wallet data.
   // ensureAccount, balance, account, exchange rate have no dependencies
   // on each other — batch them into one wave. Only getTransactions
   // blocks on account.id, so it runs after.
-  const fetchData = useCallback(async () => {
+  // `keepLoadedPages` re-reads every page of movements already on screen
+  // instead of cutting the list back to the first one.
+  const fetchData = useCallback(async (options?: { keepLoadedPages?: boolean }) => {
     if (!userId) return;
+    const seq = ++fetchSeqRef.current;
+    const isLatest = () => seq === fetchSeqRef.current;
     try {
       const [, balanceData, account, rate] = await Promise.all([
         walletService.ensureAccount(userId),
@@ -773,20 +787,25 @@ function NativeWalletScreen() {
         walletService.getAccount(userId),
         exchangeRateService.getUsdCupRate().catch(() => null),
       ]);
+      if (!isLatest()) return;
       setBalance(balanceData);
       setAccountId(account?.id ?? null);
       if (rate) setExchangeRate(rate);
 
       if (account?.id) {
-        const txns = await walletService.getTransactions(account.id, 0, PAGE_SIZE);
+        const pages = options?.keepLoadedPages ? pageRef.current + 1 : 1;
+        const limit = pages * PAGE_SIZE;
+        const txns = await walletService.getTransactions(account.id, 0, limit);
+        if (!isLatest()) return;
         setTransactions(txns as TransactionWithAmount[]);
-        setPage(0);
-        setHasMore((txns as TransactionWithAmount[]).length >= PAGE_SIZE);
+        setPage(pages - 1);
+        setHasMore((txns as TransactionWithAmount[]).length >= limit);
       }
 
       // Wallet v2 PR 4: load user receipts for the download button.
       try {
         const receipts = await walletService.getReceipts(userId, 100);
+        if (!isLatest()) return;
         const map = new Map<string, { receipt_no: string; pdf_storage_path: string | null }>();
         for (const r of receipts) {
           map.set(r.payment_intent_id, { receipt_no: r.receipt_no, pdf_storage_path: r.pdf_storage_path });
@@ -811,11 +830,23 @@ function NativeWalletScreen() {
       setLoading(true);
       await fetchData();
       if (!cancelled) setLoading(false);
+      firstLoadDoneRef.current = true;
     }
 
     load();
     return () => { cancelled = true; };
   }, [userId, fetchData]);
+
+  // This is a tab and stays mounted: re-read the balance and the movements on
+  // screen when it regains focus or the app returns to the foreground, so a
+  // gift, a ride payment or a recharge shows without a pull-to-refresh (QA
+  // R9-03). Quietly: the screen stays up while it loads.
+  const refreshOnFocus = useCallback(() => {
+    // The focus that comes with mounting finds the first load still running.
+    if (!firstLoadDoneRef.current) return;
+    void fetchData({ keepLoadedPages: true });
+  }, [fetchData]);
+  useRefreshOnFocus(refreshOnFocus);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);

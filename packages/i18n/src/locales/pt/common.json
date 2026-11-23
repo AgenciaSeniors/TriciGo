@@ -586,7 +586,8 @@
     "invalid_tip": "Valor de gorjeta inválido",
     "sos_report_failed": "Falha ao registrar alerta SOS",
     "receipt_failed": "Falha ao enviar recibo",
-    "export_unavailable": "Exportação indisponível"
+    "export_unavailable": "Exportação indisponível",
+    "feature_unavailable": "Esta função ainda não está disponível."
   },
 
   "preferences": {

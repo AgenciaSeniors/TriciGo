@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { View, FlatList, Pressable, RefreshControl, Alert, Image, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
@@ -473,6 +473,22 @@ function NativeRidesScreen() {
   const [page, setPage] = useState(0);
   const [filters, setFilters] = useState<HistoryFilterState>({});
 
+  // This is a tab and stays mounted: reload what is on screen when it regains
+  // focus or the app returns to the foreground, so a ride that just ended or
+  // was cancelled shows up without a pull-to-refresh (QA R9-03). The reload
+  // runs through the history effect below, so its cancellation also covers a
+  // filter change or a "load more" that happens while it is in flight.
+  const [reloadTick, setReloadTick] = useState(0);
+  const quietReloadRef = useRef(false);
+  const firstLoadDoneRef = useRef(false);
+  const refreshOnFocus = useCallback(() => {
+    // The focus that comes with mounting finds the first load still running.
+    if (!userId || !firstLoadDoneRef.current) return;
+    quietReloadRef.current = true;
+    setReloadTick((n) => n + 1);
+  }, [userId]);
+  useRefreshOnFocus(refreshOnFocus);
+
   // The services a rider can pick today (R8-03): triciclo_premium is no
   // longer offered and auto_confort was missing.
   const serviceTypes = HISTORY_SERVICE_TYPES.map((value) => ({ value, label: t(`service_type.${value}`) }));
@@ -497,20 +513,30 @@ function NativeRidesScreen() {
   useEffect(() => {
     if (!userId) return;
     let cancelled = false;
-    setLoading(true);
+    // A reload on focus keeps the list on screen (no skeleton) and re-reads
+    // every page already loaded in one query, so the list is not cut back to
+    // the first page under the rider's finger.
+    const quiet = quietReloadRef.current;
+    quietReloadRef.current = false;
+    if (!quiet) setLoading(true);
 
     async function fetchRides() {
       try {
-        const data = await rideService.getRideHistoryFiltered({
-          userId: userId!,
-          page,
-          pageSize: PAGE_SIZE,
-          status: filters.status,
-          serviceType: filters.serviceType as ServiceTypeSlug | undefined,
-          paymentMethod: filters.paymentMethod as PaymentMethod | undefined,
-          dateFrom: filters.dateFrom,
-          dateTo: filters.dateTo,
-        });
+        const [data, scheduled] = await Promise.all([
+          rideService.getRideHistoryFiltered({
+            userId: userId!,
+            page: quiet ? 0 : page,
+            pageSize: quiet ? (page + 1) * PAGE_SIZE : PAGE_SIZE,
+            status: filters.status,
+            serviceType: filters.serviceType as ServiceTypeSlug | undefined,
+            paymentMethod: filters.paymentMethod as PaymentMethod | undefined,
+            dateFrom: filters.dateFrom,
+            dateTo: filters.dateTo,
+          }),
+          // The scheduled rides have their own query (next effect), which runs
+          // only for page 0; a reload refreshes them too.
+          quiet ? rideService.getScheduledRides(userId!).catch(() => null) : Promise.resolve(null),
+        ]);
         if (!cancelled) {
           // Scheduled rides are fetched separately (below) — they cannot come
           // out of this list. `getRideHistoryFiltered` restricts status to
@@ -524,23 +550,27 @@ function NativeRidesScreen() {
           const history = data.filter(
             (r: Ride) => !(r.is_scheduled && r.scheduled_at && new Date(r.scheduled_at) > now && r.status === 'searching'),
           );
-          if (page === 0) {
+          if (quiet || page === 0) {
             setRides(history);
           } else {
             setRides((prev) => [...prev, ...history]);
           }
+          if (scheduled) setScheduledRides(scheduled);
+          if (quiet) setError(null);
         }
       } catch (err) {
         logger.error('Error fetching rides', { error: String(err) });
-        if (!cancelled) setError(getErrorMessage(err));
+        // A failed quiet reload leaves the list it had on screen.
+        if (!cancelled && !quiet) setError(getErrorMessage(err));
       } finally {
         if (!cancelled) setLoading(false);
+        firstLoadDoneRef.current = true;
       }
     }
 
     fetchRides();
     return () => { cancelled = true; };
-  }, [userId, page, filters]);
+  }, [userId, page, filters, reloadTick]);
 
   // Scheduled rides come from their own query — page 0 owns the list, mirroring
   // apps/web/src/app/rides/page.tsx. Failure leaves the section empty rather
