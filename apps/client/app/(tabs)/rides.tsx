@@ -13,6 +13,7 @@ import type { Ride, ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
 import { useAuthStore } from '@/stores/auth.store';
 import { useTokens } from '@/hooks/useTokens';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { isDeliveryRide } from '@/lib/deliveryCopy';
 import { useThemeStore } from '@/stores/theme.store';
 import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { RouteSummary } from '@tricigo/ui/RouteSummary';
@@ -660,21 +661,25 @@ function NativeRidesScreen() {
     const rate = item.exchange_rate_usd_cup ?? DEFAULT_EXCHANGE_RATE;
     const fareUsd = cupToUsd(iCup ?? 0, rate);
     const rowStatus = rideHistoryStatus(item.status);
-    const statusColor = HISTORY_STATUS_COLORS[rowStatus].tint;
-    const statusDarker = HISTORY_STATUS_COLORS[rowStatus][isDark ? 'textDark' : 'text'];
+    // QA R9-05: a delivery looked like any other ride in the list.
+    const isDelivery = isDeliveryRide(item);
     const statusLabel =
       rowStatus === 'completed'
-        ? t('rides_history.completed')
+        ? (isDelivery ? t('delivery_trip.list_delivered') : t('rides_history.completed'))
         : rowStatus === 'disputed'
           ? t('rides_history.disputed', { defaultValue: 'En disputa' })
           : t('rides_history.canceled');
+    const dayLabel = getRelativeDay(item.created_at, t('common.today'), t('common.yesterday'));
+    const dayAndKind = isDelivery ? `${dayLabel} · ${t('delivery_trip.list_label')}` : dayLabel;
+    const statusColor = HISTORY_STATUS_COLORS[rowStatus].tint;
+    const statusDarker = HISTORY_STATUS_COLORS[rowStatus][isDark ? 'textDark' : 'text'];
 
     return (
       <AnimatedCard delay={Math.min(index * 60, 300)}>
         <Pressable
           onPress={() => router.push(`/ride/${item.id}`)}
           accessibilityRole="button"
-          accessibilityLabel={`${getRelativeDay(item.created_at, t('common.today'), t('common.yesterday'))}, ${statusLabel}, ${item.pickup_address} → ${item.dropoff_address}, ${fareLabel}`}
+          accessibilityLabel={`${dayAndKind}, ${statusLabel}, ${item.pickup_address} → ${item.dropoff_address}, ${fareLabel}`}
           style={({ pressed }) => [
             {
               backgroundColor: tokens.bg.elev1,
@@ -704,7 +709,7 @@ function NativeRidesScreen() {
                 />
               )}
               <Text style={{ color: tokens.ink.secondary, fontSize: 12, fontWeight: '600' }}>
-                {getRelativeDay(item.created_at, t('common.today'), t('common.yesterday'))}
+                {dayAndKind}
               </Text>
             </View>
             <View

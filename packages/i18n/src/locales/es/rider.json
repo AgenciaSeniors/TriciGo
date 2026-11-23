@@ -247,6 +247,7 @@
     "share_ride": "Compartir viaje",
     "sos": "SOS - Emergencia",
     "rate_driver": "Califica a tu conductor",
+    "rate_driver_named": "¿Cómo fue tu experiencia con {{name}}?",
     "rate_placeholder": "¿Cómo estuvo tu viaje?",
     "submit_review": "Enviar calificación",
     "rating_tags_title": "¿Qué destacó?",
@@ -864,5 +865,29 @@
     "cash": "Efectivo",
     "today": "Hoy",
     "yesterday": "Ayer"
+  },
+  "delivery_trip": {
+    "in_progress": "Tu paquete va en camino",
+    "status_in_progress": "Paquete en camino",
+    "trip_progress_arrival": "Llega ~{{time}}",
+    "approaching_destination_title": "Tu paquete está por llegar",
+    "approaching_destination_body": "Llega al destino en unos 2 minutos",
+    "arrived_at_destination_title": "Tu paquete llegó al destino",
+    "arrived_at_destination_body": "El conductor está entregando tu paquete",
+    "status_arrived_at_destination": "Entregando",
+    "trip_started_notif": "Tu paquete va en camino",
+    "trip_started_body": "El conductor recogió tu paquete y va al destino.",
+    "trip_completed_notif": "Paquete entregado",
+    "completed": "Paquete entregado",
+    "rate_driver_named": "¿Cómo fue el envío con {{name}}?",
+    "rate_driver": "Califica el envío",
+    "rate_reminder_title": "¿Cómo fue tu envío?",
+    "rate_reminder_body": "Califica al conductor que llevó tu paquete.",
+    "proof_title": "Entrega",
+    "delivered_to": "Entregado a {{name}}",
+    "code_confirmed_at": "Código confirmado a las {{time}}",
+    "photo_label": "Foto de la entrega",
+    "list_label": "Envío",
+    "list_delivered": "Entregado"
   }
 }

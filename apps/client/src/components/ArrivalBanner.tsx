@@ -4,12 +4,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
+import { rideCopyKey } from '@/lib/deliveryCopy';
 
 interface ArrivalBannerProps {
   /** Type of arrival event */
   type: 'pickup_arrival' | 'destination_arrival';
   /** Driver name (only used for pickup_arrival type) */
   driverName?: string | null;
+  /** A delivery: the destination banner talks about the package (QA R9-05). */
+  isDelivery?: boolean;
   /** Vehicle description, e.g. "Honda Wave Azul · ABC-123" (only used for pickup_arrival type) */
   vehicleDescription?: string | null;
   /** Called when banner is dismissed (tap or auto) */
@@ -33,7 +36,7 @@ const AUTO_DISMISS_MS = 10_000;
  * Animated arrival banner that slides in from the top.
  * Shows when the driver arrives at pickup or the rider reaches the destination.
  */
-export function ArrivalBanner({ type, driverName, vehicleDescription, onDismiss }: ArrivalBannerProps) {
+export function ArrivalBanner({ type, driverName, vehicleDescription, onDismiss, isDelivery = false }: ArrivalBannerProps) {
   const { t } = useTranslation('rider');
   const insets = useSafeAreaInsets();
   const slideAnim = useRef(new Animated.Value(-100)).current;
@@ -76,7 +79,7 @@ export function ArrivalBanner({ type, driverName, vehicleDescription, onDismiss 
 
   const title = type === 'pickup_arrival'
     ? t('ride.pickup_arrival_title', { defaultValue: 'Your driver is here' })
-    : t('ride.arrived_at_destination_title', { defaultValue: "You've arrived" });
+    : t(rideCopyKey('ride.arrived_at_destination_title', isDelivery), { defaultValue: "You've arrived" });
 
   const body = type === 'pickup_arrival'
     ? t('ride.pickup_arrival_body', {

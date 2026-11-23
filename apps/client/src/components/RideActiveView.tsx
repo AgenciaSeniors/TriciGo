@@ -48,6 +48,7 @@ import { ArrivalCard } from '@/components/ArrivalCard';
 import { RideFinishConfirmCard } from '@/components/RideFinishConfirmCard';
 import { ProximityBanner } from '@/components/ProximityBanner';
 import { useProximityAlert } from '@/hooks/useProximityAlert';
+import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
 import { useMapDetail } from '@/hooks/useMapDetail';
 import type { GeoPoint } from '@tricigo/utils';
 import { getRouteETA } from '@/services/mapbox.service';
@@ -58,12 +59,15 @@ export function RideActiveView() {
   const insets = useSafeAreaInsets();
   const { mapDetail } = useMapDetail();
 
+  // QA R9-05: a delivery's sender is usually not in the car, so the trip copy is wrong for them.
+  const isDelivery = useRideStore((s) => isDeliveryRide(s.activeRide));
+
   const RIDE_STEPS = [
     { key: 'accepted', label: t('ride.status_accepted') },
     { key: 'driver_en_route', label: t('ride.status_driver_en_route') },
     { key: 'arrived_at_pickup', label: t('ride.status_arrived_at_pickup') },
-    { key: 'in_progress', label: t('ride.status_in_progress') },
-    { key: 'arrived_at_destination', label: t('ride.status_arrived_at_destination', { defaultValue: 'At destination' }) },
+    { key: 'in_progress', label: t(rideCopyKey('ride.status_in_progress', isDelivery)) },
+    { key: 'arrived_at_destination', label: t(rideCopyKey('ride.status_arrived_at_destination', isDelivery), { defaultValue: 'At destination' }) },
   ];
   const activeRide = useRideStore((s) => s.activeRide);
   const [answeredFinishRequests, setAnsweredFinishRequests] = useState<ReadonlySet<string>>(() => new Set());
@@ -263,6 +267,7 @@ export function RideActiveView() {
     rideStatus: activeRide?.status ?? null,
     etaMinutes: displayEtaMinutes,
     driverName: rideWithDriver?.driver_name ?? null,
+    isDelivery,
   });
 
   // X3.2: Dynamic map height — 40% of screen
@@ -958,8 +963,8 @@ export function RideActiveView() {
     accepted: t('ride.driver_assigned'),
     driver_en_route: t('ride.driver_arriving'),
     arrived_at_pickup: t('ride.driver_arrived'),
-    in_progress: t('ride.in_progress'),
-    arrived_at_destination: t('ride.arrived_at_destination_title', { defaultValue: "You've arrived" }),
+    in_progress: t(rideCopyKey('ride.in_progress', isDelivery)),
+    arrived_at_destination: t(rideCopyKey('ride.arrived_at_destination_title', isDelivery), { defaultValue: "You've arrived" }),
   };
 
   return (
@@ -1143,6 +1148,7 @@ export function RideActiveView() {
       {proximityAlert.showDropoffBanner && (
         <ProximityBanner
           type="dropoff"
+          isDelivery={isDelivery}
           etaMinutes={displayEtaMinutes ?? 2}
           onDismiss={proximityAlert.dismissDropoffBanner}
         />
@@ -1395,7 +1401,7 @@ export function RideActiveView() {
                 ? t('ride.arriving', { defaultValue: 'Llegando' })
                 : t('ride.trip_progress_eta', { minutes: tripProgress.etaMinutes, defaultValue: '~{{minutes}} min' }))
               : undefined}
-            arrivalLabel={tripProgress.arrivalTime != null ? t('ride.trip_progress_arrival', { time: tripProgress.arrivalTime, defaultValue: 'Llegas ~{{time}}' }) : undefined}
+            arrivalLabel={tripProgress.arrivalTime != null ? t(rideCopyKey('ride.trip_progress_arrival', isDelivery), { time: tripProgress.arrivalTime, defaultValue: 'Llegas ~{{time}}' }) : undefined}
           />
         </View>
       )}
@@ -1430,6 +1436,7 @@ export function RideActiveView() {
       {showDestinationBanner && (
         <ArrivalBanner
           type="destination_arrival"
+          isDelivery={isDelivery}
           onDismiss={() => setShowDestinationBanner(false)}
         />
       )}

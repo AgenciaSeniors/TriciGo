@@ -23,6 +23,7 @@ import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { RouteSummary } from '@tricigo/ui/RouteSummary';
 import { useRideStops } from '@/hooks/useRideStops';
+import { DeliveryProofCard } from '@/components/DeliveryProofCard';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { colors } from '@tricigo/theme';
 import { SkeletonCard } from '@tricigo/ui/Skeleton';
@@ -211,6 +212,9 @@ export default function RideDetailScreen() {
     triggerHaptic('light');
   };
 
+  // QA R9-05: once delivered, the detail shows who received the package, when the code was
+  // confirmed and the photo. Before, the delivery block disappeared with the ride.
+  const isCargoDelivered = ride.ride_mode === 'cargo' && ride.status === 'completed';
   const isCargoActive = ride.ride_mode === 'cargo'
     && ['accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination'].includes(ride.status);
 
@@ -260,6 +264,8 @@ export default function RideDetailScreen() {
         {/* Delivery OTP — visible during active cargo rides so the
             customer can share the code with the recipient before the
             driver arrives. Bonus: surfaces recipient + package info. */}
+        {isCargoDelivered && deliveryDetails && <DeliveryProofCard details={deliveryDetails} />}
+
         {isCargoActive && deliveryDetails && (
           <Card variant="elevated" padding="lg" className="mb-4">
             <View className="flex-row items-center mb-2">

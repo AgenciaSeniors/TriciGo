@@ -85,10 +85,11 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 | R9-02 | Pasajero | Viaje completado con tarifa dividida | Con un invitado sin saldo dice "Tú 4,120 TRC" y "QA Pasajero ✓ Pagado 0 TRC", y arriba "2,060 CUP con TriciCoin + 2,060 CUP en efectivo" | abierto |
 | R9-03 | Pasajero | TriciCoin y Mis viajes | Al volver a la pestaña no se actualizan: el saldo, el historial y los viajes nuevos aparecen recién al deslizar | en arreglo (`claude/charming-meitner-4nf81o`) |
 | R9-04 | Pasajero | Viaje en curso (y toda hora que calcula la app) | En un teléfono con la hora puesta a mano desde el 1/11 dice "Llegas ~2:28 a. m." con el reloj en 1:27 | abierto |
-| R9-05 | Pasajero | Envío en curso y terminado | Le habla al remitente como si viajara ("Llegaste a tu destino", "¡Disfruta el trayecto!", "Viaje completado") y no muestra la entrega | abierto |
+| R9-05 | Pasajero | Envío en curso y terminado | Le habla al remitente como si viajara ("Llegaste a tu destino", "¡Disfruta el trayecto!", "Viaje completado") y no muestra la entrega | en arreglo (`fix/qa-r9-05`; el push, en una migración aparte) |
 | R9-06 | Pasajero | Formulario del envío | Con la app en inglés siguen en español los vehículos, las categorías y "Nombre" | en arreglo (`claude/charming-meitner-4nf81o`) |
 | R9-07 | Pasajero | Formulario del envío | Lector de pantalla: la categoría elegida no se anuncia como seleccionada | en arreglo (`claude/charming-meitner-4nf81o`) |
 | R9-08 | Pasajero | Objeto perdido y disputa | Con la función apagada, la pantalla dice "Feature not available", en inglés | en arreglo (`claude/charming-meitner-4nf81o`) |
+| R9-09 | Pasajero | Historial de TriciCoin | Un regalo recibido no aparece en el historial de quien lo recibe, ni deslizando: solo se ven los movimientos que creó la propia cuenta | abierto |
 
 ## Fichas
 
@@ -880,6 +881,9 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Esperado:** textos de envío ("Tu paquete va en camino", "Tu paquete llegó", "Entregado a …") y, al terminar y en el detalle, la prueba de entrega.
 - **Para decidir:** los textos, y si el push del servidor va en una migración aparte. Esa función ya perdió casos por copiar un cuerpo viejo (00124): partir de `pg_get_functiondef`.
 - **Volver a probar:** pedir un envío con un destinatario de ficción y avanzarlo como QA Auto (los pasos están en las notas de la ronda 9). Leer cada pantalla y `adb shell dumpsys notification --noredact` con la app en segundo plano.
+- **En arreglo en `fix/qa-r9-05`, la parte de la app:** `rideCopyKey` (`apps/client/src/lib/deliveryCopy.ts`) cambia cada texto `ride.*` por su variante `delivery_trip.*` en un envío (`ride_mode = 'cargo'`), también cuando el remitente acompaña el envío. La usan la pantalla del viaje, los avisos de proximidad y de llegada, las notificaciones locales, el final del viaje y el recordatorio de calificación. `DeliveryProofCard` muestra a quién se entregó, a qué hora se confirmó el código y la foto, al final y en el detalle. Mis viajes marca "Envío" y "Entregado". Los textos, en es, en y pt, están en `docs/superpowers/plans/2026-11-23-r9-05-delivery-copy.md`.
+- **Probado en el Samsung con el código de `fix/qa-r9-05` (envío `afecddad`, María, QA Auto por SQL, efectivo):** en curso, "En camino · 4/5" (después de la revisión de zona, ese paso dice "Paquete en camino" para que no se confunda con el 2/5), "Tu paquete va en camino" y "Llega ~1:29 p. m."; en el destino, "Entregando · 5/5" y "Tu paquete llegó al destino"; las notificaciones locales "Tu paquete va en camino · El conductor recogió tu paquete y va al destino." y "Tu paquete llegó al destino · El conductor está entregando tu paquete"; al terminar, "Paquete entregado", la tarjeta "Entrega" con "Entregado a QA Destinatario", "Código confirmado a las 13:21" y la foto, y "¿Cómo fue el envío con QA?"; en Mis viajes, "Hoy · Envío" y "ENTREGADO", y el detalle con la misma tarjeta. El aviso de proximidad de la app no saltó con las posiciones puestas por SQL; su texto lo cubre `proximityMessage.test.ts`.
+- **Falta el servidor:** los push siguen diciendo "Viaje iniciado", "Llegaste a tu destino" y "Viaje completado", y el de proximidad "Llegando a destino · Estás a ~2 minutos de tu destino". Salen de `notify_ride_status_change` y de `check_proximity_notification` (trigger `trg_proximity_check` en `ride_location_events`), que no miran `ride_mode`.
 
 ### R9-06 · Formulario del envío: vehículos, categorías y "Nombre" fijos en español
 
@@ -905,6 +909,15 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Causa:** texto fijo en `apps/client/app/ride/lost-item/[rideId].tsx:48` y `apps/client/app/ride/dispute/[rideId].tsx:57`. Se muestra porque `lost_and_found_enabled` y `formal_disputes_enabled` están apagados en producción desde marzo.
 - **Esperado:** el texto en el idioma de la app.
 - **Volver a probar:** los dos `am start` y `dump`.
+
+### R9-09 · Un regalo recibido no aparece en el historial de quien lo recibe
+
+- **Ronda 9, 2026-11-23**, visto al probar la rama de R9-03 en el Samsung con María.
+- **Qué pasa:** QA Pasajero le devolvió a María un regalo de 200 TC por SQL con `send_gift`. El saldo de TriciCoin pasó a 37,010, pero el historial no muestra el movimiento, ni al volver a la pestaña ni deslizando hacia abajo.
+- **Causa:** la política `lt_select` de `ledger_transactions` es `(created_by = auth.uid()) OR is_admin()`. Un regalo es una sola transacción que crea quien lo manda, así que quien lo recibe no la puede leer, aunque su propio `ledger_entries` esté en ella. Por lo mismo, la lista nunca muestra los ajustes por tipo de cambio (`fx_revaluation`, que crea la cuenta de plataforma): María tiene 89 y no se ve ninguno. Como SQL actuando como María, la transacción del regalo no aparece y la de su propio envío sí.
+- **Esperado:** quien recibe un regalo lo ve en su historial, con la nota.
+- **Para decidir:** si los ajustes por tipo de cambio también se muestran, o se siguen ocultando a propósito. Cambiar la política toca un área de revisión (acceso a datos de dinero) y necesita la revisión cruzada.
+- **Volver a probar:** mandarle un regalo a una cuenta de prueba y mirar su historial; como SQL actuando como el destinatario, `SELECT description FROM ledger_transactions ORDER BY created_at DESC LIMIT 3`.
 
 ## Notas de la ronda 3 (2026-11-20)
 
