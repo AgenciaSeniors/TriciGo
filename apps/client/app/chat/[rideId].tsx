@@ -95,7 +95,8 @@ export default function ChatScreen() {
     chatService.markRead(rideId).catch(() => { /* best-effort */ });
   }, [rideId, messages.length]);
 
-  const quickReplies = getQuickRepliesForRole('rider').map((qr) => ({
+  // After the pickup "Ya salgo" and "Espera un momento" make no sense (QA R8-08).
+  const quickReplies = getQuickRepliesForRole('rider', rideStatus).map((qr) => ({
     key: qr.key,
     icon: qr.icon,
     label: t(`chat.quick_${qr.key}` as any, { defaultValue: qr.key }),

@@ -136,3 +136,27 @@ describe('R8-06: the default payment method opens a list', () => {
     expect(settings.getText()).toContain("const PAYMENT_OPTIONS: PaymentMethod[] = ['cash', 'tricicoin', 'mixed'];");
   });
 });
+
+describe('R8-08: each chat passes the ride status to its quick replies', () => {
+  const calls = (rel: string) => {
+    const out: string[] = [];
+    walk(parse(rel), (n) => {
+      if (ts.isCallExpression(n) && n.expression.getText() === 'getQuickRepliesForRole') out.push(n.getText());
+    });
+    return out;
+  };
+
+  it.each([
+    ['apps/client/app/chat/[rideId].tsx', "getQuickRepliesForRole('rider', rideStatus)"],
+    ['apps/driver/app/chat/[rideId].tsx', "getQuickRepliesForRole('driver', rideStatus)"],
+    ['apps/web/src/app/chat/[rideId]/page.tsx', "getQuickRepliesForRole('rider', rideStatus)"],
+  ])('%s', (rel, expected) => {
+    expect(calls(rel)).toEqual([expected]);
+  });
+
+  it('the web chat reads the status again while the ride is open', () => {
+    const web = parse('apps/web/src/app/chat/[rideId]/page.tsx').getText();
+    expect(web).toContain('setInterval(');
+    expect(web).toContain('isRideChatOpen(rideStatus)');
+  });
+});

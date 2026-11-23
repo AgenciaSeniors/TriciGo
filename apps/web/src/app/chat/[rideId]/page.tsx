@@ -19,7 +19,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { getSupabaseClient, rideService, chatService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
-import { getQuickRepliesForRole, cubaTimeZone } from '@tricigo/utils';
+import { getQuickRepliesForRole, cubaTimeZone, isRideChatOpen } from '@tricigo/utils';
 import { useChat } from '@/hooks/useChat';
 
 const MAX_CHARS = 500;
@@ -37,6 +37,7 @@ export default function ChatPage() {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
+  const [rideStatus, setRideStatus] = useState<string | null>(null);
 
   // Connectivity banner (parity con el banner offline del chat móvil).
   useEffect(() => {
@@ -48,7 +49,8 @@ export default function ChatPage() {
     return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); };
   }, []);
 
-  const quickReplies = getQuickRepliesForRole('rider');
+  // After the pickup "Ya salgo" and "Espera un momento" make no sense (QA R8-08).
+  const quickReplies = getQuickRepliesForRole('rider', rideStatus);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -74,6 +76,7 @@ export default function ChatPage() {
       try {
         const ride = await rideService.getRideWithDriver(rideId);
         if (cancelled || !ride) return;
+        setRideStatus(ride.status);
         if (ride.driver_name) setDriverName(ride.driver_name.split(' ')[0] || ride.driver_name);
         const veh = [
           ride.vehicle_make,
@@ -87,6 +90,25 @@ export default function ChatPage() {
     })();
     return () => { cancelled = true; };
   }, [rideId]);
+
+  // The ride moves on while the chat is open (the driver picks the rider up):
+  // read its status again every 20 s until it closes.
+  useEffect(() => {
+    if (!rideId || !isRideChatOpen(rideStatus)) return;
+    let cancelled = false;
+    const timer = setInterval(() => {
+      rideService
+        .getRideWithDriver(rideId)
+        .then((ride) => {
+          if (!cancelled && ride) setRideStatus(ride.status);
+        })
+        .catch(() => { /* keep the last known status */ });
+    }, 20_000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [rideId, rideStatus]);
 
   const { messages, loading, remoteTyping, remotePresent, sendMessage, notifyTyping, sendError } = useChat(rideId, userId);
 
