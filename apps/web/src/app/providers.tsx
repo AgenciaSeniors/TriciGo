@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef, createContext, useContext } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { initI18n, i18n } from '@tricigo/i18n';
-import { getSupabaseClient, authService } from '@tricigo/api';
+import { getSupabaseClient, authService, installServerClock } from '@tricigo/api';
 import type { User } from '@supabase/supabase-js';
 
 // Initialize i18n synchronously at module load. The resources are bundled JSON
@@ -14,6 +14,12 @@ import type { User } from '@supabase/supabase-js';
 // to Spanish (matches <html lang="es"> and the canonical content); the user's
 // saved language is applied after mount, below.
 initI18n();
+
+// The times the site works out from "now" (the arrival time on /track, "Hoy"
+// and "Ayer") read the server's clock, learned from the Date header of every
+// Supabase response: a computer whose UTC is an hour off would show them an
+// hour off (QA R9-04). See installServerClock in @tricigo/api.
+installServerClock();
 
 // ── Auth Context ──
 interface AuthContextType {

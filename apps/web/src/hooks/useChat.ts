@@ -25,6 +25,7 @@
 import { useEffect, useCallback, useRef, useState } from 'react';
 import { AppError, chatService, isFinalChatSendError } from '@tricigo/api';
 import type { ChatMessage } from '@tricigo/types';
+import { clockNowMs } from '@tricigo/utils';
 
 const QUEUE_KEY = 'tricigo_chat_outgoing_queue';
 const TYPING_TIMEOUT_MS = 3000;
@@ -230,7 +231,8 @@ export function useChat(rideId: string | undefined, userId: string | null): UseC
         ride_id: rideId,
         sender_id: userId,
         body: trimmed,
-        created_at: new Date().toISOString(),
+        // Shown until the server's row replaces it, on the server's clock (QA R9-04).
+        created_at: new Date(clockNowMs()).toISOString(),
         _pending: true,
       },
     ]);
