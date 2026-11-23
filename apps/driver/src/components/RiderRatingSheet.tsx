@@ -10,6 +10,7 @@ import { triggerSelection, trackEvent } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { reviewService, useFeatureFlag, blockService } from '@tricigo/api';
 import { useDriverStore } from '@/stores/driver.store';
+import { useDriverRideStore } from '@/stores/ride.store';
 import { maybeRequestStoreReview } from '@/lib/storeReview';
 
 /** A driver is asked for a store rating once the account has this many completed trips. */
@@ -88,12 +89,20 @@ export function RiderRatingSheet({
       trackEvent('rider_rated', { ride_id: rideId, rating: selectedRating });
       setTimeout(() => onComplete(), 1200);
 
-      // The end of a trip is the moment to ask a driver who already works with the app for a
-      // store rating. The prompter decides (5+ trips, once every 120 days) and never throws.
+      // The end of a good trip is the moment to ask a driver who already works with the app for
+      // a store rating. The prompter decides (4+ stars, 5+ trips, once every 120 days) and never
+      // throws. The rating sheet would cover a new offer, so it is skipped while one is waiting.
       const profile = useDriverStore.getState().profile;
       const completedTrips = profile?.total_rides_completed ?? profile?.total_rides;
+      const ratingGiven = selectedRating;
       setTimeout(() => {
-        void maybeRequestStoreReview({ completedTrips, minTrips: STORE_REVIEW_MIN_TRIPS });
+        if (useDriverRideStore.getState().incomingRequests.length > 0) return;
+        void maybeRequestStoreReview({
+          rating: ratingGiven,
+          minRating: 4,
+          completedTrips,
+          minTrips: STORE_REVIEW_MIN_TRIPS,
+        });
       }, 1500);
     } catch (err) {
       console.error('Error submitting rider review:', err);

@@ -3,7 +3,9 @@ import { createStoreReviewPrompter, STORE_REVIEW_KEY, type StoreReviewDeps } fro
 
 const NOW = new Date('2026-11-22T12:00:00Z');
 
-function deps(over: { stored?: string | null; available?: boolean; hasAction?: boolean; requestFails?: boolean } = {}) {
+function deps(
+  over: { stored?: string | null; available?: boolean; hasAction?: boolean; requestFails?: boolean; moduleMissing?: boolean } = {},
+) {
   const store = new Map<string, string>();
   if (over.stored) store.set(STORE_REVIEW_KEY, over.stored);
   const requestReview = vi.fn(async () => {
@@ -14,10 +16,13 @@ function deps(over: { stored?: string | null; available?: boolean; hasAction?: b
       getItem: async (k) => store.get(k) ?? null,
       setItem: async (k, v) => void store.set(k, v),
     },
-    storeReview: {
-      isAvailableAsync: async () => over.available ?? true,
-      hasAction: async () => over.hasAction ?? true,
-      requestReview,
+    loadStoreReview: () => {
+      if (over.moduleMissing) throw new Error("Cannot find native module 'ExpoStoreReview'");
+      return {
+        isAvailableAsync: async () => over.available ?? true,
+        hasAction: async () => over.hasAction ?? true,
+        requestReview,
+      };
     },
     now: () => NOW,
   };
@@ -56,5 +61,19 @@ describe('createStoreReviewPrompter', () => {
   it('never throws, even when the native module fails', async () => {
     const { d } = deps({ requestFails: true });
     await expect(createStoreReviewPrompter(d)({ rating: 5, minRating: 4 })).resolves.toBe(false);
+  });
+
+  it('does not ask, and does not throw, in a binary without the native module', async () => {
+    const { d, store } = deps({ moduleMissing: true });
+    await expect(createStoreReviewPrompter(d)({ rating: 5, minRating: 4 })).resolves.toBe(false);
+    expect(store.has(STORE_REVIEW_KEY)).toBe(false);
+  });
+
+  it('refuses a second call while the first one is still running', async () => {
+    const { d, requestReview } = deps();
+    const ask = createStoreReviewPrompter(d);
+    const results = await Promise.all([ask({ rating: 5, minRating: 4 }), ask({ rating: 5, minRating: 4 })]);
+    expect(results).toEqual([true, false]);
+    expect(requestReview).toHaveBeenCalledTimes(1);
   });
 });
