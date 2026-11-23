@@ -1311,11 +1311,13 @@ function NativeWalletScreen() {
                       end={{ x: 1, y: 1 }}
                       style={StyleSheet.absoluteFillObject}
                     />
+                    {/* The glow covers the whole card and reaches transparent inside
+                        it: in a 180 px square it stopped at a straight edge (QA R8-07). */}
                     <LinearGradient
                       colors={[tokens.accent.orangeGlow, 'transparent']}
                       start={{ x: 1, y: 0 }}
-                      end={{ x: 0.3, y: 0.7 }}
-                      style={{ position: 'absolute', top: 0, right: 0, width: 180, height: 180 }}
+                      end={{ x: 0.35, y: 0.8 }}
+                      style={StyleSheet.absoluteFillObject}
                       pointerEvents="none"
                     />
                     <View style={{ padding: 24 }}>

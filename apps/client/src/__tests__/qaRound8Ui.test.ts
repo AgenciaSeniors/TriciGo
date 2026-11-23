@@ -79,3 +79,18 @@ describe('R8-02: the wallet history scrolls with the whole screen', () => {
     expect(siblings[0]!.getText()).toContain("t('wallet.title'");
   });
 });
+
+describe('R8-07: the balance card glows have no straight edge', () => {
+  it('the home card draws its glow as round rings, not a block', () => {
+    const card = parse('packages/ui/src/BalanceHeroCard.tsx').getText();
+    expect(card).not.toMatch(/height: '100%'/);
+    expect(card).toMatch(/const GLOW_RINGS = \[(\s*\d+,){3,}/);
+    expect(card).toContain('borderRadius: size / 2');
+  });
+
+  it('the wallet glow fills the card', () => {
+    const glows = tags(nativeWallet, 'LinearGradient').filter((g) => attr(g, 'colors')?.includes('orangeGlow'));
+    expect(glows).toHaveLength(1);
+    expect(attr(glows[0]!, 'style')).toContain('StyleSheet.absoluteFillObject');
+  });
+});
