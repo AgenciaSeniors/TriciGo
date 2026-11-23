@@ -1,10 +1,10 @@
 import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react';
-import { View, TextInput, Pressable, ActivityIndicator, ScrollView, Animated, Keyboard } from 'react-native';
+import { View, TextInput, Pressable, ActivityIndicator, ScrollView, Animated, Keyboard, UIManager, findNodeHandle } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { requestKeyboardFor, scheduleAutoFocus, type TextInputFocusRecord } from '../lib/autoFocusInput';
+import { requestKeyboardFor, scheduleAutoFocus } from '../lib/autoFocusInput';
 import { Text } from '@tricigo/ui/Text';
 import { searchAddress, searchOriginInCuba, reverseGeocode, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, fuzzyMatch, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, tokenOverlapRatio, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces } from '@tricigo/utils';
 import { SourceAttribution, inferAttributionSource } from '@tricigo/ui';
@@ -144,7 +144,11 @@ function AddressSearchInputInner({
         return {
           focus: () => input.focus(),
           isFocused: () => input.isFocused(),
-          requestKeyboard: () => requestKeyboardFor(input, TextInput.State as unknown as TextInputFocusRecord),
+          requestKeyboard: () =>
+            requestKeyboardFor(input, {
+              findNodeHandle: (x) => findNodeHandle(x as TextInput),
+              dispatchViewManagerCommand: (tag, command, args) => UIManager.dispatchViewManagerCommand(tag, command, args),
+            }),
         };
       },
       () => Keyboard.isVisible(),

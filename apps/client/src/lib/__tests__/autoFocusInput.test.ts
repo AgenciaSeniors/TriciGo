@@ -77,21 +77,21 @@ describe('scheduleAutoFocus', () => {
     expect(state.calls).toEqual(['focus']);
   });
 
-  it('requestKeyboardFor clears only the JS focus record, then focuses again', () => {
-    // React Native's focus() skips the input it already records as focused. blurInput clears that
-    // record without the native blur, so focus() sends the native focus command, which asks
-    // Android for the keyboard again (ReactEditText.requestFocusProgrammatically).
-    const calls: string[] = [];
-    const input = { focus: () => calls.push('focus') };
-    const state = { blurInput: (target: unknown) => calls.push(target === input ? 'blurInput(input)' : 'blurInput(?)') };
-    requestKeyboardFor(input, state);
-    expect(calls).toEqual(['blurInput(input)', 'focus']);
+  it('requestKeyboardFor sends the native focus command to the field, nothing else', () => {
+    // React Native's focus() skips the input it already records as focused, so the retry sends
+    // the native "focus" command itself: ReactTextInputManager runs requestFocusFromJS, which asks
+    // Android for the keyboard again. No blur, so no request to hide it.
+    const input = { tag: 42 };
+    const dispatch = vi.fn();
+    requestKeyboardFor(input, { findNodeHandle: (x) => (x === input ? 42 : null), dispatchViewManagerCommand: dispatch });
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledWith(42, 'focus', []);
   });
 
-  it('requestKeyboardFor does nothing when React Native has no blurInput', () => {
-    const focus = vi.fn();
-    requestKeyboardFor({ focus }, {});
-    expect(focus).not.toHaveBeenCalled();
+  it('requestKeyboardFor does nothing for a field without a native view', () => {
+    const dispatch = vi.fn();
+    requestKeyboardFor({}, { findNodeHandle: () => null, dispatchViewManagerCommand: dispatch });
+    expect(dispatch).not.toHaveBeenCalled();
   });
 
   it('does nothing after it is cancelled, or without an input', () => {

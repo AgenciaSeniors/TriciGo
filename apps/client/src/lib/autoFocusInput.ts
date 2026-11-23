@@ -18,25 +18,22 @@ export interface FocusableInput {
   isFocused(): boolean;
 }
 
-/**
- * The part of React Native's `TextInput.State` that `requestKeyboardFor` needs. `blurInput` is
- * in TextInputState.js (React Native 0.83) but not in its TypeScript types, so it is optional.
- */
-export interface TextInputFocusRecord {
-  blurInput?: (input: unknown) => void;
+/** The two React Native exports `requestKeyboardFor` needs, passed in so it can be tested. */
+export interface NativeCommandSender {
+  findNodeHandle(input: unknown): number | null;
+  dispatchViewManagerCommand(tag: number, command: string, args: unknown[]): void;
 }
 
 /**
  * Ask Android for the keyboard again for a field that already has the focus. focus() skips the
- * input React Native records as focused, so this clears only that JS record (`blurInput`, no
- * native blur and no hide request) and calls focus(), which sends the native focus command:
- * ReactEditText.requestFocusProgrammatically asks the keyboard to show. Without `blurInput` it
- * does nothing rather than blur (R7-01).
+ * input React Native records as focused, so this sends the native "focus" command itself:
+ * ReactTextInputManager runs ReactEditText.requestFocusFromJS, which calls showSoftInput again.
+ * It sends no blur, so nothing asks to hide the keyboard (R7-01).
  */
-export function requestKeyboardFor(input: { focus(): void }, state: TextInputFocusRecord): void {
-  if (typeof state.blurInput !== 'function') return;
-  state.blurInput(input);
-  input.focus();
+export function requestKeyboardFor(input: unknown, native: NativeCommandSender): void {
+  const tag = native.findNodeHandle(input);
+  if (tag == null) return;
+  native.dispatchViewManagerCommand(tag, 'focus', []);
 }
 
 /** First focus, then the retries (ms after mount). */
