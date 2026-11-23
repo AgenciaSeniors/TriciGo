@@ -1282,283 +1282,292 @@ function NativeWalletScreen() {
           </View>
         </View>
 
-        {/* Wallet v2 phase 2: one-time migration announcement (dismissible). */}
-        {!migrationBannerDismissed && balance.availableUsdCents != null && (
-          <WalletMigrationBanner
-            balanceUsdCents={balance.availableUsdCents}
-            bonusPct={balance.migrationBonusPct ?? 0}
-            onDismiss={dismissMigrationBanner}
-          />
-        )}
-
-        {/* Premium hero — 3-layer (gradient base + orange glow + content) with
-            orange-tinted shadow, mirroring the driver wallet. Replaces the flat
-            balance card. heroPrimary/heroSubtitle replicate BalanceBadge's
-            USD/legacy display so there's no figure regression. */}
-        <AnimatedCard delay={0}>
-          <View style={{ borderRadius: 24, marginBottom: 16, ...HERO_SHADOW }}>
-            <View style={{ borderRadius: 24, overflow: 'hidden' }}>
-              <LinearGradient
-                colors={isDark ? ['#11172A', '#18203A'] : ['#FFFFFF', '#FFFBF5']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={StyleSheet.absoluteFillObject}
-              />
-              <LinearGradient
-                colors={[tokens.accent.orangeGlow, 'transparent']}
-                start={{ x: 1, y: 0 }}
-                end={{ x: 0.3, y: 0.7 }}
-                style={{ position: 'absolute', top: 0, right: 0, width: 180, height: 180 }}
-                pointerEvents="none"
-              />
-              <View style={{ padding: 24 }}>
-                <Text
-                  style={{
-                    fontSize: 11,
-                    fontWeight: '700',
-                    letterSpacing: 1.6,
-                    color: tokens.ink.secondary,
-                    textTransform: 'uppercase',
-                    marginBottom: 10,
-                  }}
-                >
-                  {t('wallet.balance_label', { defaultValue: 'SALDO DISPONIBLE' })}
-                </Text>
-                <Text
-                  style={{
-                    fontFamily: 'Montserrat_800ExtraBold',
-                    fontSize: 42,
-                    letterSpacing: -1.2,
-                    lineHeight: 48,
-                    color: tokens.ink.primary,
-                    ...TABULAR,
-                  }}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                >
-                  {heroPrimary}
-                </Text>
-                <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8 }}>
-                  <View
-                    style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: tokens.accent.warm, marginRight: 8 }}
-                  />
-                  <Text style={{ fontSize: 15, fontWeight: '600', color: tokens.accent.warm, ...TABULAR }}>
-                    {heroSubtitle}
-                  </Text>
-                </View>
-                {heroHasHeld && (
-                  <View
-                    style={{
-                      marginTop: 16,
-                      alignSelf: 'flex-start',
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      backgroundColor: tokens.accent.orangeGlow,
-                      borderRadius: 9999,
-                      paddingHorizontal: 12,
-                      paddingVertical: 5,
-                    }}
-                  >
-                    <Ionicons name="lock-closed" size={11} color={tokens.accent.orange} style={{ marginRight: 5 }} />
-                    <Text style={{ color: tokens.accent.orange, fontSize: 12, fontWeight: '700', ...TABULAR }}>
-                      {t('wallet.held', { defaultValue: 'Retenido' })}: {heroHeldText}
-                    </Text>
-                  </View>
-                )}
-              </View>
-            </View>
-          </View>
-        </AnimatedCard>
-
-        {/* Quick actions — Recargar + Regalar as ONE continuous 50/50 segmented
-            bar (warm orange half + cool dusk half meeting flush, no gap), inset
-            like the balance card. Two-View technique (mirrors the hero card):
-            outer View carries the shadow (no overflow); inner View clips the two
-            gradients into one rounded bar (overflow:'hidden'). RN can't have both
-            overflow:'hidden' and a shadow on the same View. Gift is closed-loop:
-            TriciCoin can be sent to another active TriciGo user but stays
-            spend-only (rides), never cashed out. */}
-        <View style={{ alignSelf: 'stretch', borderRadius: 20, marginBottom: 24, ...QUICK_ACTIONS_SHADOW }}>
-          <View style={{ flexDirection: 'row', borderRadius: 20, overflow: 'hidden' }}>
-            <Pressable
-              onPress={handleRecharge}
-              accessibilityRole="button"
-              accessibilityLabel={t('wallet.recharge')}
-              style={{ width: quickActionHalf }}
-              android_ripple={{ color: 'rgba(255,255,255,0.18)' }}
-            >
-              {({ pressed }) => (
-                <LinearGradient
-                  colors={[colors.brand.orange, tokens.accent.warm]}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                  style={{
-                    width: '100%',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    paddingVertical: 18,
-                    paddingHorizontal: 12,
-                    minHeight: 96,
-                    opacity: pressed ? 0.9 : 1,
-                  }}
-                >
-                  <Ionicons name="add-circle" size={28} color="#FFFFFF" />
-                  <Text style={{ color: '#FFFFFF', fontFamily: 'Montserrat_700Bold', fontSize: 15, marginTop: 8, letterSpacing: 0.3 }}>
-                    {t('wallet.recharge')}
-                  </Text>
-                </LinearGradient>
-              )}
-            </Pressable>
-
-            <Pressable
-              onPress={() => router.push('/wallet/gift')}
-              accessibilityRole="button"
-              accessibilityLabel={t('wallet.gift', { defaultValue: 'Regalar' })}
-              style={{ width: quickActionHalf }}
-              android_ripple={{ color: 'rgba(255,255,255,0.18)' }}
-            >
-              {({ pressed }) => (
-                <LinearGradient
-                  colors={[tokens.accent.duskDeep, tokens.accent.dusk]}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                  style={{
-                    width: '100%',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    paddingVertical: 18,
-                    paddingHorizontal: 12,
-                    minHeight: 96,
-                    opacity: pressed ? 0.9 : 1,
-                  }}
-                >
-                  <Ionicons name="gift" size={28} color="#FFFFFF" />
-                  <Text style={{ color: '#FFFFFF', fontFamily: 'Montserrat_700Bold', fontSize: 15, marginTop: 8, letterSpacing: 0.3 }}>
-                    {t('wallet.gift', { defaultValue: 'Regalar' })}
-                  </Text>
-                </LinearGradient>
-              )}
-            </Pressable>
-          </View>
-        </View>
-
-        {/* BUG-280 — "Este mes" now hides when there are no rides this month
-            (previously showed "70,000 TC gastado / 0 viajes" because admin
-            adjustments and ride_holds counted as spending). Always-on stats
-            cards are visually noisy when there's nothing to show. */}
-        {monthlyInsights.ridesCount > 0 && (
-          <View className="mb-6">
-            <Text
-              variant="captionMono"
-              style={{ color: tokens.ink.subtle, marginBottom: 8 }}
-            >
-              {t('wallet.this_month', { defaultValue: 'ESTE MES' })}
-            </Text>
-            <View className="flex-row gap-3">
-              {[
-                { label: t('wallet.total_spent', { defaultValue: 'Total gastado' }), value: formatTriciCoin(monthlyInsights.totalSpent) },
-                { label: t('wallet.rides_count', { defaultValue: 'Viajes' }), value: String(monthlyInsights.ridesCount) },
-                { label: t('wallet.avg_ride', { defaultValue: 'Promedio' }), value: formatTriciCoin(monthlyInsights.avgRide) },
-              ].map((stat) => (
-                <View
-                  key={stat.label}
-                  style={{
-                    flex: 1,
-                    backgroundColor: tokens.bg.elev1,
-                    borderRadius: 16,
-                    padding: 16,
-                    ...CARD_SHADOW,
-                  }}
-                >
-                  <Text
-                    variant="captionMono"
-                    style={{ color: tokens.ink.secondary, marginBottom: 6 }}
-                  >
-                    {stat.label}
-                  </Text>
-                  <Text
-                    variant="numberMono"
-                    style={{ color: tokens.accent.orange, fontWeight: '600', fontSize: 17 }}
-                  >
-                    {stat.value}
-                  </Text>
-                </View>
-              ))}
-            </View>
-          </View>
-        )}
-
-        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
-          <Text style={{ color: tokens.ink.primary, fontSize: 16, fontWeight: '700', letterSpacing: -0.2 }}>
-            {t('wallet.history', { defaultValue: 'Historial' })}
-          </Text>
-          <View style={{ flex: 1, height: 1, backgroundColor: tokens.line, marginLeft: 12 }} />
-        </View>
-
-        {/* Filter chips — clean implementation that doesn't fight the
-            parent layout. Wrapping the ScrollView in a fixed-height
-            container is enough to prevent the FlatList sibling from
-            stretching it; no `items-start` / `self-start` / maxHeight
-            hacks needed. Each chip gets a fixed minHeight so the row
-            looks uniform regardless of which one is active. */}
-        <View style={{ height: 40, marginBottom: 12 }}>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ paddingRight: 16, alignItems: 'center' }}
-          >
-            <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-              {filterOptions.map((opt) => (
-                <Pressable
-                  key={opt.key}
-                  onPress={() => { triggerSelection(); setActiveFilter(opt.key); }}
-                  // HIG fix — extend the tap area on all 4 sides so the
-                  // 36pt-tall chip becomes a 48pt+ effective target.
-                  hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
-                  style={{
-                    height: 36,
-                    paddingHorizontal: 16,
-                    borderRadius: 999,
-                    borderWidth: 1,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor:
-                      activeFilter === opt.key
-                        ? tokens.accent.orange
-                        : tokens.bg.elev1,
-                    borderColor:
-                      activeFilter === opt.key
-                        ? tokens.accent.orange
-                        : tokens.line,
-                  }}
-                  accessibilityRole="radio"
-                  // a11y fix — VoiceOver was just announcing "radio button,
-                  // selected/not selected" without distinguishing chips.
-                  // Now each chip says its label ("Todos", "Recargas", etc.).
-                  accessibilityLabel={opt.label}
-                  accessibilityState={{ selected: activeFilter === opt.key }}
-                >
-                  <Text
-                    variant="caption"
-                    style={{
-                      fontWeight: '500',
-                      color:
-                        activeFilter === opt.key
-                          ? '#FFFFFF'
-                          : tokens.ink.secondary,
-                    }}
-                  >
-                    {opt.label}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-          </ScrollView>
-        </View>
-
         <FlatList
           data={filteredTransactions}
+          // The balance card, actions, month stats and filters scroll with the
+          // history: as a fixed block above the list they left the history a
+          // strip at the bottom of a small phone (QA R8-02).
+          ListHeaderComponent={
+            <View>
+              {/* Wallet v2 phase 2: one-time migration announcement (dismissible). */}
+              {!migrationBannerDismissed && balance.availableUsdCents != null && (
+                <WalletMigrationBanner
+                  balanceUsdCents={balance.availableUsdCents}
+                  bonusPct={balance.migrationBonusPct ?? 0}
+                  onDismiss={dismissMigrationBanner}
+                />
+              )}
+
+              {/* Premium hero — 3-layer (gradient base + orange glow + content) with
+                  orange-tinted shadow, mirroring the driver wallet. Replaces the flat
+                  balance card. heroPrimary/heroSubtitle replicate BalanceBadge's
+                  USD/legacy display so there's no figure regression. */}
+              <AnimatedCard delay={0}>
+                <View style={{ borderRadius: 24, marginBottom: 16, ...HERO_SHADOW }}>
+                  <View style={{ borderRadius: 24, overflow: 'hidden' }}>
+                    <LinearGradient
+                      colors={isDark ? ['#11172A', '#18203A'] : ['#FFFFFF', '#FFFBF5']}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                      style={StyleSheet.absoluteFillObject}
+                    />
+                    <LinearGradient
+                      colors={[tokens.accent.orangeGlow, 'transparent']}
+                      start={{ x: 1, y: 0 }}
+                      end={{ x: 0.3, y: 0.7 }}
+                      style={{ position: 'absolute', top: 0, right: 0, width: 180, height: 180 }}
+                      pointerEvents="none"
+                    />
+                    <View style={{ padding: 24 }}>
+                      <Text
+                        style={{
+                          fontSize: 11,
+                          fontWeight: '700',
+                          letterSpacing: 1.6,
+                          color: tokens.ink.secondary,
+                          textTransform: 'uppercase',
+                          marginBottom: 10,
+                        }}
+                      >
+                        {t('wallet.balance_label', { defaultValue: 'SALDO DISPONIBLE' })}
+                      </Text>
+                      <Text
+                        style={{
+                          fontFamily: 'Montserrat_800ExtraBold',
+                          fontSize: 42,
+                          letterSpacing: -1.2,
+                          lineHeight: 48,
+                          color: tokens.ink.primary,
+                          ...TABULAR,
+                        }}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                      >
+                        {heroPrimary}
+                      </Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8 }}>
+                        <View
+                          style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: tokens.accent.warm, marginRight: 8 }}
+                        />
+                        <Text style={{ fontSize: 15, fontWeight: '600', color: tokens.accent.warm, ...TABULAR }}>
+                          {heroSubtitle}
+                        </Text>
+                      </View>
+                      {heroHasHeld && (
+                        <View
+                          style={{
+                            marginTop: 16,
+                            alignSelf: 'flex-start',
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            backgroundColor: tokens.accent.orangeGlow,
+                            borderRadius: 9999,
+                            paddingHorizontal: 12,
+                            paddingVertical: 5,
+                          }}
+                        >
+                          <Ionicons name="lock-closed" size={11} color={tokens.accent.orange} style={{ marginRight: 5 }} />
+                          <Text style={{ color: tokens.accent.orange, fontSize: 12, fontWeight: '700', ...TABULAR }}>
+                            {t('wallet.held', { defaultValue: 'Retenido' })}: {heroHeldText}
+                          </Text>
+                        </View>
+                      )}
+                    </View>
+                  </View>
+                </View>
+              </AnimatedCard>
+
+              {/* Quick actions — Recargar + Regalar as ONE continuous 50/50 segmented
+                  bar (warm orange half + cool dusk half meeting flush, no gap), inset
+                  like the balance card. Two-View technique (mirrors the hero card):
+                  outer View carries the shadow (no overflow); inner View clips the two
+                  gradients into one rounded bar (overflow:'hidden'). RN can't have both
+                  overflow:'hidden' and a shadow on the same View. Gift is closed-loop:
+                  TriciCoin can be sent to another active TriciGo user but stays
+                  spend-only (rides), never cashed out. */}
+              <View style={{ alignSelf: 'stretch', borderRadius: 20, marginBottom: 24, ...QUICK_ACTIONS_SHADOW }}>
+                <View style={{ flexDirection: 'row', borderRadius: 20, overflow: 'hidden' }}>
+                  <Pressable
+                    onPress={handleRecharge}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('wallet.recharge')}
+                    style={{ width: quickActionHalf }}
+                    android_ripple={{ color: 'rgba(255,255,255,0.18)' }}
+                  >
+                    {({ pressed }) => (
+                      <LinearGradient
+                        colors={[colors.brand.orange, tokens.accent.warm]}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 1 }}
+                        style={{
+                          width: '100%',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          paddingVertical: 18,
+                          paddingHorizontal: 12,
+                          minHeight: 96,
+                          opacity: pressed ? 0.9 : 1,
+                        }}
+                      >
+                        <Ionicons name="add-circle" size={28} color="#FFFFFF" />
+                        <Text style={{ color: '#FFFFFF', fontFamily: 'Montserrat_700Bold', fontSize: 15, marginTop: 8, letterSpacing: 0.3 }}>
+                          {t('wallet.recharge')}
+                        </Text>
+                      </LinearGradient>
+                    )}
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() => router.push('/wallet/gift')}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('wallet.gift', { defaultValue: 'Regalar' })}
+                    style={{ width: quickActionHalf }}
+                    android_ripple={{ color: 'rgba(255,255,255,0.18)' }}
+                  >
+                    {({ pressed }) => (
+                      <LinearGradient
+                        colors={[tokens.accent.duskDeep, tokens.accent.dusk]}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 1 }}
+                        style={{
+                          width: '100%',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          paddingVertical: 18,
+                          paddingHorizontal: 12,
+                          minHeight: 96,
+                          opacity: pressed ? 0.9 : 1,
+                        }}
+                      >
+                        <Ionicons name="gift" size={28} color="#FFFFFF" />
+                        <Text style={{ color: '#FFFFFF', fontFamily: 'Montserrat_700Bold', fontSize: 15, marginTop: 8, letterSpacing: 0.3 }}>
+                          {t('wallet.gift', { defaultValue: 'Regalar' })}
+                        </Text>
+                      </LinearGradient>
+                    )}
+                  </Pressable>
+                </View>
+              </View>
+
+              {/* BUG-280 — "Este mes" now hides when there are no rides this month
+                  (previously showed "70,000 TC gastado / 0 viajes" because admin
+                  adjustments and ride_holds counted as spending). Always-on stats
+                  cards are visually noisy when there's nothing to show. */}
+              {monthlyInsights.ridesCount > 0 && (
+                <View className="mb-6">
+                  <Text
+                    variant="captionMono"
+                    style={{ color: tokens.ink.subtle, marginBottom: 8 }}
+                  >
+                    {t('wallet.this_month', { defaultValue: 'ESTE MES' })}
+                  </Text>
+                  <View className="flex-row gap-3">
+                    {[
+                      { label: t('wallet.total_spent', { defaultValue: 'Total gastado' }), value: formatTriciCoin(monthlyInsights.totalSpent) },
+                      { label: t('wallet.rides_count', { defaultValue: 'Viajes' }), value: String(monthlyInsights.ridesCount) },
+                      { label: t('wallet.avg_ride', { defaultValue: 'Promedio' }), value: formatTriciCoin(monthlyInsights.avgRide) },
+                    ].map((stat) => (
+                      <View
+                        key={stat.label}
+                        style={{
+                          flex: 1,
+                          backgroundColor: tokens.bg.elev1,
+                          borderRadius: 16,
+                          padding: 16,
+                          ...CARD_SHADOW,
+                        }}
+                      >
+                        <Text
+                          variant="captionMono"
+                          style={{ color: tokens.ink.secondary, marginBottom: 6 }}
+                        >
+                          {stat.label}
+                        </Text>
+                        <Text
+                          variant="numberMono"
+                          style={{ color: tokens.accent.orange, fontWeight: '600', fontSize: 17 }}
+                        >
+                          {stat.value}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+              )}
+
+              <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
+                <Text style={{ color: tokens.ink.primary, fontSize: 16, fontWeight: '700', letterSpacing: -0.2 }}>
+                  {t('wallet.history', { defaultValue: 'Historial' })}
+                </Text>
+                <View style={{ flex: 1, height: 1, backgroundColor: tokens.line, marginLeft: 12 }} />
+              </View>
+
+              {/* Filter chips — clean implementation that doesn't fight the
+                  parent layout. Wrapping the ScrollView in a fixed-height
+                  container is enough to prevent the FlatList sibling from
+                  stretching it; no `items-start` / `self-start` / maxHeight
+                  hacks needed. Each chip gets a fixed minHeight so the row
+                  looks uniform regardless of which one is active. */}
+              <View style={{ height: 40, marginBottom: 12 }}>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ paddingRight: 16, alignItems: 'center' }}
+                >
+                  <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                    {filterOptions.map((opt) => (
+                      <Pressable
+                        key={opt.key}
+                        onPress={() => { triggerSelection(); setActiveFilter(opt.key); }}
+                        // HIG fix — extend the tap area on all 4 sides so the
+                        // 36pt-tall chip becomes a 48pt+ effective target.
+                        hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                        style={{
+                          height: 36,
+                          paddingHorizontal: 16,
+                          borderRadius: 999,
+                          borderWidth: 1,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          backgroundColor:
+                            activeFilter === opt.key
+                              ? tokens.accent.orange
+                              : tokens.bg.elev1,
+                          borderColor:
+                            activeFilter === opt.key
+                              ? tokens.accent.orange
+                              : tokens.line,
+                        }}
+                        accessibilityRole="radio"
+                        // a11y fix — VoiceOver was just announcing "radio button,
+                        // selected/not selected" without distinguishing chips.
+                        // Now each chip says its label ("Todos", "Recargas", etc.).
+                        accessibilityLabel={opt.label}
+                        accessibilityState={{ selected: activeFilter === opt.key }}
+                      >
+                        <Text
+                          variant="caption"
+                          style={{
+                            fontWeight: '500',
+                            color:
+                              activeFilter === opt.key
+                                ? '#FFFFFF'
+                                : tokens.ink.secondary,
+                          }}
+                        >
+                          {opt.label}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </ScrollView>
+              </View>
+            </View>
+          }
+          style={{ flex: 1 }}
+          contentContainerStyle={{ paddingBottom: 24 }}
+          showsVerticalScrollIndicator={false}
           keyExtractor={(item) => item.id}
           renderItem={renderTransaction}
           onEndReached={loadMore}

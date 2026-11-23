@@ -58,3 +58,24 @@ describe('R8-04: the recharge sheet refuses an amount above the cap before payin
     expect(nativeWallet.getText()).toContain("t('wallet.recharge_max_warning'");
   });
 });
+
+describe('R8-02: the wallet history scrolls with the whole screen', () => {
+  const lists = tags(nativeWallet, 'FlatList');
+
+  it('the balance card and the filters are the header of the history list', () => {
+    expect(lists).toHaveLength(1);
+    const header = attr(lists[0]!, 'ListHeaderComponent') ?? '';
+    expect(header).toContain("t('wallet.balance_label'");
+    expect(header).toContain('filterOptions.map');
+    expect(header).toContain("t('wallet.history'");
+  });
+
+  it('nothing but the title row sits above the list', () => {
+    const list = lists[0]!;
+    const container = list.parent; // the self-closing list sits directly in the screen body
+    expect(container && ts.isJsxElement(container)).toBe(true);
+    const siblings = (container as ts.JsxElement).children.filter((c) => ts.isJsxElement(c) || ts.isJsxSelfClosingElement(c));
+    expect(siblings).toHaveLength(2);
+    expect(siblings[0]!.getText()).toContain("t('wallet.title'");
+  });
+});
