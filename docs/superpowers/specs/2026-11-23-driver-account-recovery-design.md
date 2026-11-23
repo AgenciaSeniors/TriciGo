@@ -154,8 +154,10 @@ The routine:
   `link-phone` remain as backstops).
 - **Recovery screen**: shows the masked email, sends the code (§3), takes it
   and calls §4 `recover`.
-- **Email confirmation**: the home banner, Profile → Edit and the onboarding
-  review use `send_confirm` + a code input instead of the link.
+- **Email confirmation**: the home banner, Profile and Profile → Edit use
+  `send_confirm` + a code input (EmailCodeSheet) instead of the link. The
+  onboarding review no longer mails anything: a code expires in 10 minutes and
+  the pending screen has nowhere to type it; the banner asks later.
 - **Copy**: login subtitle says the same screen logs in or creates the
   account; "Entrar con mi correo" says it only works with an email confirmed
   in the profile and points to support otherwise.

@@ -3234,6 +3234,40 @@ Cada mañana, cada cuenta con rol de panel (super_admin, admin, marketing) recib
 
 **Pendiente / residual:** `OTP_PASSWORD_SECRET` no se pudo setear desde el sandbox (sin CLI auth) → queda para el usuario (dashboard EF secrets o `npx supabase secrets set OTP_PASSWORD_SECRET=$(openssl rand -hex 32) --project-ref lqaufszburqvlslpcuac` desde un dir vacío tras `supabase login`); el fallback a service-role key funciona mientras tanto. Residual aceptado: el 1er login post-deploy de cada usuario existente escribe el password 1 vez (heal → revoca su única sesión previa; invisible). Una contraseña elegida ya no se pisa: desde 00664, con `users.password_set_at` puesto (o si no se puede leer) `verify-otp` entra por enlace mágico (Strategy B) y no prueba ni escribe la contraseña derivada. Detalle en § "Equipo del panel: aceptar con un código por correo".
 
+### Conductores que vuelven a registrarse: cuenta = número (00699, 2026-11-23)
+
+**Por qué pasa.** La cuenta es el número de teléfono. `verify-otp` busca la cuenta solo por teléfono y, si el número no existe, crea una cuenta nueva sin preguntar; la app ve que no hay perfil de conductor y abre el registro. La pantalla de login es la misma para entrar y para registrarse. Medido el 2026-11-22/23:
+- **Número nuevo o Google → segunda cuenta vacía.** 15 correos reales están en dos cuentas a la vez (en cada par, una es la del conductor por teléfono y la otra una cuenta solo de Google creada después), y 3 carnets están en dos perfiles de conductor, los seis aprobados.
+- **"Entrar con mi correo" no manda nada** si el correo no está confirmado (`users.email_verified_at`), y la pantalla dice "revisa tu correo" igual (anti-enumeración). 221 conductores tienen correo real y 30 lo tienen confirmado.
+- **Google solo recupera la cuenta si su correo de acceso (`auth.users.email`) es ese Gmail**, o sea si el correo está confirmado. En las cuentas por teléfono es `phone_<n>@tricigo.app` (134 conductores con un Gmail solo en el perfil).
+- **SMS gastado:** el registro de una cuenta de Google verificaba el teléfono con `send-sms-otp` + `link-phone`, que recién avisa `PHONE_TAKEN` después del código. Desde agosto: 27 de 28 `phone_taken` eran de 14 personas cuyo número era de su propia cuenta más vieja.
+- **No es mala conexión:** la 1.8.0 deja la carga del perfil fallida en el spinner (#801/#804/#1009), y en 24 h de `edge_logs` ningún conductor aprobado recibió por error un "sin perfil". Los conductores sin versión en `app_opens` (8 de 133 el 2026-11-23) tienen un build viejo.
+
+**Qué hace 00699** (diseño: `docs/superpowers/specs/2026-11-23-driver-account-recovery-design.md`):
+- `check_driver_signup_conflicts(phone, carnet)` (solo `authenticated`, 10/h): "Datos personales" la llama **antes** de cualquier SMS. Número tomado → "Entrar con ese número" (cierra sesión y abre el login con el número escrito). Carnet tomado → "Recuperar mi cuenta" (si la cuenta vieja tiene correo confirmado) o WhatsApp de soporte.
+- `trg_driver_profiles_unique_identity`: un carnet nuevo o cambiado no puede estar en otro perfil (DETAIL `identity_number_taken`). Los pares que ya existen siguen guardando su propio valor. Tiene que ser el último trigger BEFORE UPDATE de `driver_profiles` por nombre; la migración lo comprueba.
+- `account_email_codes` + `email_code_issue` / `email_code_check` (solo `service_role`): código de 6 dígitos con HMAC, 10 min, un uso, 5 intentos, 60 s entre códigos, 3 por hora y 10 por día por pedido.
+- EF `email-code`: `send_confirm` / `verify_confirm` (la app del conductor confirma el correo escribiendo el código con la sesión abierta: el enlace de `confirm-email` lo podía abrir el dueño de un correo mal escrito y después entrar a la cuenta) y `send_recovery`.
+- EF `move-driver-phone`: `recover` (la cuenta nueva vacía prueba la vieja con el código; se borra la vacía, su número pasa a la vieja y la app entra con un `token_hash` de un uso, sin otro SMS) y `staff` (admin u operador, botón "Pasar a otro número" en el detalle del conductor). Solo borra cuentas vacías (`_shared/empty-account.ts`: sin viajes, sin saldo, sin solicitud enviada, no del equipo). **El saldo, los viajes y los documentos nunca se mueven: están en la cuenta, no en el número.**
+- Panel: el carnet escrito junto a los documentos, casilla obligatoria "El número coincide con la foto" para aprobar, y aviso cuando el carnet está en otro perfil. Nada compara el número con la foto automáticamente.
+- La app del pasajero y la web siguen confirmando el correo con el enlace (pendiente).
+
+**Diagnóstico:**
+```sql
+-- correos reales en dos cuentas (la duplicada suele ser solo de Google)
+SELECT lower(email), count(*) FROM public.users
+WHERE email IS NOT NULL AND email NOT ILIKE '%@tricigo.app' GROUP BY 1 HAVING count(*) > 1;
+-- carnets en dos perfiles
+SELECT public._identity_key(identity_number) k, count(*) FROM public.driver_profiles
+WHERE public._identity_key(identity_number) IS NOT NULL GROUP BY 1 HAVING count(*) > 1;
+-- números movidos por soporte
+SELECT created_at, admin_id, target_id, new_values, reason FROM admin_actions
+WHERE action = 'move_driver_phone' ORDER BY created_at DESC LIMIT 20;
+```
+Recuperaciones hechas por el propio conductor: `security_audit_log` con `action = 'driver_account_recovered'`. Ensayo: `supabase/tests/00699/run.sh`.
+
+**Estado (2026-11-23): nada aplicado ni desplegado.** La migración, las dos funciones, la app (OTA) y el panel esperan el OK del dueño. Para probar en el celular, primero las piezas nuevas que nadie usa (consulta, tabla, funciones de códigos y las dos Edge Functions) y el trigger del carnet al final.
+
 ### Enlaces de login: nunca cambian la sesión de otra cuenta (verificado 2026-10-11)
 
 Google, Apple y el enlace de login por correo vuelven a las apps como `tricigo://auth/callback#access_token=…&refresh_token=…` (conductor: `tricigo-driver://`) y a la web como `…#access_token=…`. Cualquiera puede armar ese enlace con los tokens de su propia cuenta. Hasta octubre de 2026 las dos apps y la web lo tomaban siempre y reemplazaban la sesión, aunque hubiera otra cuenta abierta (las apps solo miraban `url.includes('auth/callback')`). Quien lo tocaba seguía usando la app dentro de la cuenta ajena, y sus viajes, lugares guardados, contactos de confianza y recargas con tarjeta quedaban ahí. Un anuncio del inicio (`home_announcements.cta_url`, que escriben admins y marketing) podía llevar ese enlace a todos.
