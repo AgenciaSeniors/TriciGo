@@ -1,12 +1,12 @@
 import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react';
-import { View, TextInput, Pressable, ActivityIndicator, ScrollView, Animated, Keyboard } from 'react-native';
+import { View, TextInput, Pressable, ActivityIndicator, ScrollView, Animated, Keyboard, UIManager, findNodeHandle } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { scheduleAutoFocus } from '../lib/autoFocusInput';
+import { requestKeyboardFor, scheduleAutoFocus } from '../lib/autoFocusInput';
 import { Text } from '@tricigo/ui/Text';
-import { searchAddress, searchOriginInCuba, reverseGeocode, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, fuzzyMatch, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, tokenOverlapRatio, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces } from '@tricigo/utils';
+import { searchAddress, searchOriginInCuba, reverseGeocode, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, fuzzyMatch, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces } from '@tricigo/utils';
 import { SourceAttribution, inferAttributionSource } from '@tricigo/ui';
 import { getSupabaseClient } from '@tricigo/api';
 import type { GeoPoint, AddressSearchResult, SearchBoxResult } from '@tricigo/utils';
@@ -19,6 +19,7 @@ import { useThemeStore } from '@/stores/theme.store';
 import type { RecentAddress } from '@/services/recentAddresses';
 import type { PredictedDestination } from '@tricigo/utils';
 import { getCachedResults, setCachedResults } from '@/services/geocodeCache';
+import { selectSearchRows } from '@/lib/searchRowSelection';
 
 /** Skeleton placeholder rows shown while searching */
 function SkeletonRows() {
@@ -132,11 +133,27 @@ function AddressSearchInputInner({
   // focus() after mount, not the TextInput autoFocus prop: when the field
   // mounts in the same frame as the sheet that holds it, Android often skips
   // opening the keyboard for autoFocus (QA R3-03: mInputShown=false). The
-  // add-stop search still lost it on the first try, so it retries while the
-  // field is focused but the keyboard is not up (scheduleAutoFocus).
+  // add-stop search still lost it on the first try, so it asks for the
+  // keyboard again while the field is focused but the keyboard is not up,
+  // never blurring it (scheduleAutoFocus, QA R7-01).
   useEffect(() => {
     if (!autoFocus) return;
-    return scheduleAutoFocus(() => inputRef.current, () => Keyboard.isVisible());
+    return scheduleAutoFocus(
+      () => {
+        const input = inputRef.current;
+        if (!input) return null;
+        return {
+          focus: () => input.focus(),
+          isFocused: () => input.isFocused(),
+          requestKeyboard: () =>
+            requestKeyboardFor(input, {
+              findNodeHandle: (x) => findNodeHandle(x as TextInput),
+              dispatchViewManagerCommand: (tag, command, args) => UIManager.dispatchViewManagerCommand(tag, command, args),
+            }),
+        };
+      },
+      () => Keyboard.isVisible(),
+    );
   }, [autoFocus]);
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
@@ -425,10 +442,13 @@ function AddressSearchInputInner({
         // themselves, server-side, for the app and the web alike.)
         // National search (no origin in Cuba): our best local row keeps a
         // visible slot even when a mis-pinned provider row outranks it (R6-01).
+        // poiResults, not dedupedPois: when a provider row of the same place
+        // absorbed our best row, that provider row is the one to keep visible
+        // (R6-01, round 7).
         const rankedResults: AddressSearchResult[] = capSearchResults(
           ranked,
           searchResultCap(text),
-          dedupedPois,
+          poiResults,
           !searchOriginInCuba(userLocation),
         ).map((r) => normalize(r));
 
@@ -918,37 +938,6 @@ function AddressSearchInputInner({
 
     const all = [...matchedPreds, ...matchedSvd, ...matchedRec, ...matchedApi];
 
-    // Dedup: collapse near-coincident items (<100m) UNLESS one is a POI
-    // and the other is a street — those represent different things even
-    // at the same coordinate (e.g. the entrance of "Hotel Bruzón" sits on
-    // "Calle 25"; both are useful suggestions).
-    const deduped: typeof all = [];
-    for (const item of all) {
-      const isDup = deduped.some((d) => {
-        const isPoiVsStreet =
-          (d.source === 'poi') !== (item.source === 'poi');
-        if (isPoiVsStreet) return false;
-        const dist = haversineDistance(
-          { latitude: d.latitude, longitude: d.longitude },
-          { latitude: item.latitude, longitude: item.longitude },
-        );
-        if (dist >= 100) return false;
-        // Same sanity gate dedupeSearchResults applies before collapsing on
-        // coordinates alone. Without it, two genuinely different places on the
-        // same block (a hotel and a restaurant 50 m apart) merged into one and
-        // whichever came first in `all` won — so a recent silently swallowed a
-        // co-located search result.
-        // History rows carry no displayName; only search results do.
-        const labelOf = (x: typeof item): string =>
-          ('displayName' in x && x.displayName ? x.displayName : x.address) || '';
-        return tokenOverlapRatio(labelOf(d), labelOf(item)) >= 0.3;
-      });
-      if (!isDup) deduped.push(item);
-    }
-
-    // Sort by priority
-    deduped.sort((a, b) => a.priority - b.priority);
-
     // PR I (2026-05-25): dynamic cap based on query specificity.
     // The "Hotel Boutique Malecon 663" bug surfaced because saved/recent
     // matches (priorities 2-3) can fill the top-5 slice and push real
@@ -960,25 +949,16 @@ function AddressSearchInputInner({
     // Short queries (1-2 words like "hotel" or "casa") keep the tight
     // cap of 5 — those are exploratory and a long list is overwhelming.
     const queryWordCount = queryLower.split(/\s+/).filter(w => w.length > 0).length;
-    const hasApiOrPoi = deduped.some((d) => d.source === 'api' || d.source === 'poi');
+    const hasApiOrPoi = all.some((d) => d.source === 'api' || d.source === 'poi');
     const cap = (queryWordCount >= 3 && hasApiOrPoi) ? 8 : 6;
 
-    // Slot budget. The cap-8-for-3-words rule above only widened the list; it
-    // left the underlying problem, which is that priorities 1-3 are sorted
-    // above priority 4 unconditionally and can therefore consume the whole
-    // slice. Cap the history tiers at 2 whenever there are search results, so
-    // at least 4 slots always belong to what the rider is actually typing.
-    // With an empty search (or an empty query, handled above) history keeps
-    // the full list — that is its real use case.
-    const HISTORY_SLOTS = 2;
-    const historyRows = deduped.filter((d) => d.priority < 4);
-    const searchRows = deduped.filter((d) => d.priority === 4);
-    const visible = searchRows.length > 0
-      ? [...historyRows.slice(0, HISTORY_SLOTS), ...searchRows]
-      : historyRows;
+    // Dedupe, history slots and cap (see searchRowSelection): a place that is
+    // both a history row and a visible search result shows once, as the
+    // search result (QA R7-02).
+    const visible = selectSearchRows(all, cap);
 
     // Add distance from user
-    return visible.slice(0, cap).map((item) => ({
+    return visible.map((item) => ({
       ...item,
       distanceKm: userLocation
         ? haversineDistance(userLocation, { latitude: item.latitude, longitude: item.longitude }) / 1000

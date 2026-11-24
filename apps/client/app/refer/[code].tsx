@@ -8,6 +8,7 @@ import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { referralService } from '@tricigo/api';
 import type { InviteCodeResult } from '@tricigo/api';
+import { referralErrorKey } from '@/lib/referralErrorText';
 import { useAuthStore } from '@/stores/auth.store';
 import { colors } from '@tricigo/theme';
 
@@ -57,7 +58,8 @@ export default function ReferralDeepLinkScreen() {
         }
       } catch (err) {
         if (!cancelled) {
-          const msg = err instanceof Error ? err.message : t('profile.referral_error');
+          const key = referralErrorKey(err);
+          const msg = key ? t(key) : err instanceof Error ? err.message : t('profile.referral_error');
           setError(msg);
         }
       } finally {

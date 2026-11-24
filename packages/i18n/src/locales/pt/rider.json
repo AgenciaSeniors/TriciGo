@@ -23,7 +23,15 @@
     "recipient_name": "Destinatário",
     "recipient_phone": "Telefone",
     "vehicle": "Veículo de entrega",
-    "weight": "Peso estimado (kg)"
+    "weight": "Peso estimado (kg)",
+    "otp_share_message": "TriciGo: estou te enviando um pacote. Acompanhe aqui: {{url}}\n\nCódigo para receber: {{otp}}",
+    "otp_copied": "Código copiado",
+    "share_with_recipient": "Compartilhe com o destinatário",
+    "otp_helper": "O motorista vai pedir este código ao destinatário para confirmar a entrega.",
+    "otp_copy": "Copiar código",
+    "tap_to_copy": "Toque para copiar",
+    "share_link_and_otp": "Compartilhar link e código",
+    "recipient": "Destinatário"
   },
 
   "home": {
@@ -233,6 +241,7 @@
     "share_ride": "Compartilhar viagem",
     "sos": "SOS - Emergência",
     "rate_driver": "Avalie seu motorista",
+    "rate_driver_named": "Como foi sua experiência com {{name}}?",
     "rate_placeholder": "Como foi sua viagem?",
     "submit_review": "Enviar avaliação",
     "rating_tags_title": "O que se destacou?",
@@ -349,7 +358,7 @@
     "stop_added": "Parada adicionada",
     "max_stops_active": "Máximo de paradas atingido",
     "confirm_stop_title": "Adicionar esta parada?",
-    "confirm_stop_note": "É uma estimativa. O total final é calculado conforme a rota real.",
+    "confirm_stop_note": "Este valor é somado à tarifa da viagem.",
     "confirm_add_stop": "Confirmar parada",
     "extra_distance": "Distância adicional",
     "extra_fare": "Tarifa adicional estimada",
@@ -531,7 +540,12 @@
     "finish_no": "Não, ainda não",
     "finish_thanks_yes": "Pronto, sua viagem fecha em alguns segundos",
     "finish_thanks_no": "Avisamos seu motorista",
-    "finish_error": "Não foi possível enviar sua resposta. Tente de novo."
+    "finish_error": "Não foi possível enviar sua resposta. Tente de novo.",
+    "scheduled_rides_label": "VIAGENS AGENDADAS",
+    "trip_fare": "Tarifa da viagem",
+    "wait_charge": "Taxa de espera",
+    "tip": "Gorjeta",
+    "stop_estimate_unavailable": "Não conseguimos calcular agora quanto custa a parada. Se você a adicionar, o custo é somado à tarifa da viagem."
   },
 
   "dispute": {
@@ -676,7 +690,13 @@
     "clear_filters": "Limpar filtros",
     "export_csv": "Exportar CSV",
     "route_map": "Percurso",
-    "no_route_data": "Sem dados de percurso"
+    "no_route_data": "Sem dados de percurso",
+    "error_title": "Erro ao carregar as viagens",
+    "no_results_title": "Sem resultados",
+    "no_results_description": "Nenhuma viagem corresponde aos filtros selecionados.",
+    "no_rides_title": "Você ainda não fez viagens",
+    "no_rides_description": "Sua primeira viagem aparecerá aqui com todos os detalhes.",
+    "request_cta": "Peça sua primeira viagem"
   },
 
   "nearby": {
@@ -838,5 +858,29 @@
     "cash": "Dinheiro",
     "today": "Hoje",
     "yesterday": "Ontem"
+  },
+  "delivery_trip": {
+    "in_progress": "Seu pacote está a caminho",
+    "status_in_progress": "Pacote a caminho",
+    "trip_progress_arrival": "Chega ~{{time}}",
+    "approaching_destination_title": "Seu pacote está chegando",
+    "approaching_destination_body": "Chega ao destino em cerca de 2 minutos",
+    "arrived_at_destination_title": "Seu pacote chegou ao destino",
+    "arrived_at_destination_body": "O motorista está entregando seu pacote",
+    "status_arrived_at_destination": "Entregando",
+    "trip_started_notif": "Seu pacote está a caminho",
+    "trip_started_body": "O motorista pegou seu pacote e está indo ao destino.",
+    "trip_completed_notif": "Pacote entregue",
+    "completed": "Pacote entregue",
+    "rate_driver_named": "Como foi a entrega com {{name}}?",
+    "rate_driver": "Avalie a entrega",
+    "rate_reminder_title": "Como foi seu envio?",
+    "rate_reminder_body": "Avalie o motorista que levou seu pacote.",
+    "proof_title": "Entrega",
+    "delivered_to": "Entregue a {{name}}",
+    "code_confirmed_at": "Código confirmado às {{time}}",
+    "photo_label": "Foto da entrega",
+    "list_label": "Envio",
+    "list_delivered": "Entregue"
   }
 }

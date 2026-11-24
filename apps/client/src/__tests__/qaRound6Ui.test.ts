@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import ts from 'typescript';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // QA round 6 (2026-11-22): R6-03 and R6-07, checked on the source because the
@@ -122,4 +122,68 @@ describe('R2-06: every button that sends the tracking link marks the ride as sha
     });
     expect(passed).toBeDefined();
   });
+});
+
+describe('R2-06: a share that gets a token puts it in the ride on screen', () => {
+  // Cross-review fix-qa-round6-v3 R1-01: re-sharing from the safety sheet
+  // after "Dejar de compartir" left activeRide.share_token null. The reviews
+  // of #1261 found one more handler (WebActiveRideView) outside a fixed list,
+  // so the guard reads every source file of the app.
+  function sourceFiles(dir: string): string[] {
+    const out: string[] = [];
+    for (const entry of readdirSync(join(APP, dir), { withFileTypes: true })) {
+      const rel = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (entry.name === 'node_modules' || entry.name === '__tests__') continue;
+        out.push(...sourceFiles(rel));
+      } else if (/\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) {
+        out.push(rel);
+      }
+    }
+    return out;
+  }
+
+  const sources = [...sourceFiles('app'), ...sourceFiles('src')].map((rel) => ({
+    rel,
+    raw: readFileSync(join(APP, rel), 'utf8'),
+  }));
+  const parsed = new Map<string, ts.SourceFile>();
+
+  /** Handlers (functions assigned to a name) whose body matches `call`. */
+  function handlersCalling(call: RegExp): Array<{ where: string; text: string }> {
+    const found: Array<{ where: string; text: string }> = [];
+    // Parse only the files that mention the call: parsing the whole app took
+    // more than the default 5 s on a loaded machine.
+    for (const { rel, raw } of sources.filter((s) => call.test(s.raw))) {
+      const file = parsed.get(rel) ?? ts.createSourceFile(rel, raw, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+      parsed.set(rel, file);
+      walk(file, (n) => {
+        if (!ts.isVariableDeclaration(n) || !n.initializer) return;
+        const init = n.initializer;
+        const isHandler =
+          ts.isArrowFunction(init) ||
+          ts.isFunctionExpression(init) ||
+          (ts.isCallExpression(init) && init.expression.getText() === 'useCallback');
+        if (!isHandler) return;
+        const text = init.getText();
+        if (call.test(text)) found.push({ where: `${rel}:${n.name.getText()}`, text });
+      });
+    }
+    return found;
+  }
+
+  it('every handler that asks for or creates the token stores it', () => {
+    const handlers = handlersCalling(/\b(generateShareToken|getShareTokenForRide)\(/);
+    expect(handlers.length).toBeGreaterThanOrEqual(4);
+    for (const h of handlers) expect(h.text, h.where).toContain('rememberRideShareToken(');
+  }, 30_000);
+
+  it('every handler that revokes the link clears it with the store as it is now', () => {
+    const handlers = handlersCalling(/\brevokeShareToken\(/);
+    expect(handlers.length).toBeGreaterThanOrEqual(1);
+    for (const h of handlers) {
+      expect(h.text, h.where).toContain('forgetRideShareToken(');
+      expect(h.text, h.where).not.toMatch(/setActiveRide\(\{\s*\.\.\.activeRide/);
+    }
+  }, 30_000);
 });

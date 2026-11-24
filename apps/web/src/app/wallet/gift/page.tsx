@@ -126,7 +126,16 @@ export default function GiftPage() {
         'customer_cash',
         idempotencyKeyRef.current,
       );
-      setFeedback({ kind: 'success', text: t('gift.success_msg', { defaultValue: `Le enviaste ${formatTRC(numericAmount)} a ${recipient.full_name}` }) });
+      // The key exists since the round 8 fixes: its {{amount}} and {{name}} need the values
+      // (a defaultValue with the text already built is no longer used).
+      setFeedback({
+        kind: 'success',
+        text: t('gift.success_msg', {
+          defaultValue: 'Le enviaste {{amount}} a {{name}}',
+          amount: formatTRC(numericAmount),
+          name: recipient.full_name,
+        }),
+      });
       setRecipient(null);
       setAmount('');
       setNote('');
@@ -152,7 +161,10 @@ export default function GiftPage() {
 
   async function handleShareCode() {
     if (!myCode) return;
-    const message = t('gift.share_code_message', { defaultValue: `Envíame un regalo en TriciGo con mi código: ${myCode}` });
+    const message = t('gift.share_code_message', {
+      defaultValue: 'Envíame un regalo en TriciGo con mi código: {{code}}',
+      code: myCode,
+    });
     try {
       if (typeof navigator !== 'undefined' && navigator.share) {
         await navigator.share({ text: message });

@@ -21,6 +21,24 @@ import type { Referral, ReferralStatus } from '@tricigo/types';
 import { getSupabaseClient } from '../client';
 import { AppError } from '../errors';
 
+/**
+ * Why a referral code was refused. The message stays in Spanish because
+ * callers compare it (complete-profile checks the invalid-code text); screens
+ * translate by `code` (R8-01).
+ */
+export const REFERRAL_ERROR_MESSAGES = {
+  REFERRAL_CODE_INVALID: 'Código de referido inválido',
+  REFERRAL_OWN_CODE: 'No puedes usar tu propio código',
+  REFERRAL_ALREADY_USED: 'Ya usaste un código de referido',
+  REFERRAL_PHONE_REQUIRED: 'Confirma tu teléfono para usar un código de referido.',
+} as const;
+
+export type ReferralErrorCode = keyof typeof REFERRAL_ERROR_MESSAGES;
+
+function referralError(code: ReferralErrorCode): AppError {
+  return new AppError(REFERRAL_ERROR_MESSAGES[code], code, 400);
+}
+
 const DEFAULT_BONUS_CUP = 500; // 500 CUP whole pesos
 
 function isMissingFunctionError(error: { code?: string; message?: string } | null): boolean {
@@ -162,11 +180,11 @@ export const referralService = {
 
     if (error) {
       // Custom error codes from the RPC
-      if (error.code === 'P0001') throw new Error('Código de referido inválido');
-      if (error.code === 'P0002') throw new Error('No puedes usar tu propio código');
-      if (error.code === 'P0003') throw new Error('Ya usaste un código de referido');
+      if (error.code === 'P0001') throw referralError('REFERRAL_CODE_INVALID');
+      if (error.code === 'P0002') throw referralError('REFERRAL_OWN_CODE');
+      if (error.code === 'P0003') throw referralError('REFERRAL_ALREADY_USED');
       // 00658: referral rewards are once per confirmed phone.
-      if (error.code === 'P0004') throw new Error('Confirma tu teléfono para usar un código de referido.');
+      if (error.code === 'P0004') throw referralError('REFERRAL_PHONE_REQUIRED');
 
       // Migration not yet applied — legacy fallback (works only for admins
       // due to RLS on users; non-admins get "invalid" same as before).
@@ -177,7 +195,7 @@ export const referralService = {
       throw error;
     }
 
-    throw new Error('Código de referido inválido');
+    throw referralError('REFERRAL_CODE_INVALID');
   },
 
   /**
@@ -388,13 +406,13 @@ async function applyReferralCodeLegacy(refereeId: string, normalizedCode: string
 
   if (userErr) throw userErr;
   if (!users || users.length === 0 || !users[0]) {
-    throw new Error('Código de referido inválido');
+    throw referralError('REFERRAL_CODE_INVALID');
   }
 
   const referrerId = users[0].id;
 
   if (referrerId === refereeId) {
-    throw new Error('No puedes usar tu propio código');
+    throw referralError('REFERRAL_OWN_CODE');
   }
 
   const { data: existingRef } = await supabase
@@ -404,7 +422,7 @@ async function applyReferralCodeLegacy(refereeId: string, normalizedCode: string
     .limit(1);
 
   if (existingRef && existingRef.length > 0) {
-    throw new Error('Ya usaste un código de referido');
+    throw referralError('REFERRAL_ALREADY_USED');
   }
 
   const { data, error } = await supabase

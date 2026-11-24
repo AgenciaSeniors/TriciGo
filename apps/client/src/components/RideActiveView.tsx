@@ -15,6 +15,7 @@ import Toast from 'react-native-toast-message';
 import * as Clipboard from 'expo-clipboard';
 import { isTripShared, shareRideLink } from '@/lib/sharedTrip';
 import { rideShareDeps } from '@/lib/rideShareDeps';
+import { forgetRideShareToken, rememberRideShareToken } from '@/lib/rideShareToken';
 import { useRideSharedMark } from '@/hooks/useRideSharedMark';
 import { incidentService, rideService, trustedContactService, getSupabaseClient, deliveryService } from '@tricigo/api';
 import type { DeliveryDetails } from '@tricigo/api';
@@ -47,6 +48,7 @@ import { ArrivalCard } from '@/components/ArrivalCard';
 import { RideFinishConfirmCard } from '@/components/RideFinishConfirmCard';
 import { ProximityBanner } from '@/components/ProximityBanner';
 import { useProximityAlert } from '@/hooks/useProximityAlert';
+import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
 import { useMapDetail } from '@/hooks/useMapDetail';
 import type { GeoPoint } from '@tricigo/utils';
 import { getRouteETA } from '@/services/mapbox.service';
@@ -57,12 +59,15 @@ export function RideActiveView() {
   const insets = useSafeAreaInsets();
   const { mapDetail } = useMapDetail();
 
+  // QA R9-05: a delivery's sender is usually not in the car, so the trip copy is wrong for them.
+  const isDelivery = useRideStore((s) => isDeliveryRide(s.activeRide));
+
   const RIDE_STEPS = [
     { key: 'accepted', label: t('ride.status_accepted') },
     { key: 'driver_en_route', label: t('ride.status_driver_en_route') },
     { key: 'arrived_at_pickup', label: t('ride.status_arrived_at_pickup') },
-    { key: 'in_progress', label: t('ride.status_in_progress') },
-    { key: 'arrived_at_destination', label: t('ride.status_arrived_at_destination', { defaultValue: 'At destination' }) },
+    { key: 'in_progress', label: t(rideCopyKey('ride.status_in_progress', isDelivery)) },
+    { key: 'arrived_at_destination', label: t(rideCopyKey('ride.status_arrived_at_destination', isDelivery), { defaultValue: 'At destination' }) },
   ];
   const activeRide = useRideStore((s) => s.activeRide);
   const [answeredFinishRequests, setAnsweredFinishRequests] = useState<ReadonlySet<string>>(() => new Set());
@@ -262,6 +267,7 @@ export function RideActiveView() {
     rideStatus: activeRide?.status ?? null,
     etaMinutes: displayEtaMinutes,
     driverName: rideWithDriver?.driver_name ?? null,
+    isDelivery,
   });
 
   // X3.2: Dynamic map height — 40% of screen
@@ -513,7 +519,7 @@ export function RideActiveView() {
 
   // I3: pending stop waiting for user confirmation + its fare delta preview.
   const [pendingStop, setPendingStop] = useState<
-    | { address: string; location: GeoPoint; extraDistanceKm: number; extraFareCup: number }
+    | { address: string; location: GeoPoint; extraDistanceKm: number; extraFareCup: number; estimateFailed?: boolean }
     | null
   >(null);
   const [estimatingStop, setEstimatingStop] = useState(false);
@@ -563,7 +569,9 @@ export function RideActiveView() {
           defaultValue: 'No pudimos calcular el costo extra. Puedes confirmar de todas formas.',
         }),
       });
-      setPendingStop({ address, location, extraDistanceKm: 0, extraFareCup: 0 });
+      // Without an estimate the sheet says so instead of showing "+0" next to
+      // a note that the amount is added (QA R8-09 review).
+      setPendingStop({ address, location, extraDistanceKm: 0, extraFareCup: 0, estimateFailed: true });
     } finally {
       setEstimatingStop(false);
     }
@@ -676,7 +684,7 @@ export function RideActiveView() {
       if (!token) {
         token = await rideService.generateShareToken(activeRide.id);
         // Update local ride with new token
-        useRideStore.getState().setActiveRide({ ...activeRide, share_token: token });
+        rememberRideShareToken(activeRide.id, token);
       }
       const url = buildShareUrl(token);
 
@@ -718,7 +726,7 @@ export function RideActiveView() {
     setIsRevoking(true);
     try {
       await rideService.revokeShareToken(activeRide.id, userId);
-      useRideStore.getState().setActiveRide({ ...activeRide, share_token: null });
+      forgetRideShareToken(activeRide.id);
       await clearShared();
       Toast.show({ type: 'success', text1: t('ride.share_revoked', { defaultValue: 'Se dejó de compartir' }) });
     } catch (err: unknown) {
@@ -955,8 +963,8 @@ export function RideActiveView() {
     accepted: t('ride.driver_assigned'),
     driver_en_route: t('ride.driver_arriving'),
     arrived_at_pickup: t('ride.driver_arrived'),
-    in_progress: t('ride.in_progress'),
-    arrived_at_destination: t('ride.arrived_at_destination_title', { defaultValue: "You've arrived" }),
+    in_progress: t(rideCopyKey('ride.in_progress', isDelivery)),
+    arrived_at_destination: t(rideCopyKey('ride.arrived_at_destination_title', isDelivery), { defaultValue: "You've arrived" }),
   };
 
   return (
@@ -1140,6 +1148,7 @@ export function RideActiveView() {
       {proximityAlert.showDropoffBanner && (
         <ProximityBanner
           type="dropoff"
+          isDelivery={isDelivery}
           etaMinutes={displayEtaMinutes ?? 2}
           onDismiss={proximityAlert.dismissDropoffBanner}
         />
@@ -1392,7 +1401,7 @@ export function RideActiveView() {
                 ? t('ride.arriving', { defaultValue: 'Llegando' })
                 : t('ride.trip_progress_eta', { minutes: tripProgress.etaMinutes, defaultValue: '~{{minutes}} min' }))
               : undefined}
-            arrivalLabel={tripProgress.arrivalTime != null ? t('ride.trip_progress_arrival', { time: tripProgress.arrivalTime, defaultValue: 'Llegas ~{{time}}' }) : undefined}
+            arrivalLabel={tripProgress.arrivalTime != null ? t(rideCopyKey('ride.trip_progress_arrival', isDelivery), { time: tripProgress.arrivalTime, defaultValue: 'Llegas ~{{time}}' }) : undefined}
           />
         </View>
       )}
@@ -1427,6 +1436,7 @@ export function RideActiveView() {
       {showDestinationBanner && (
         <ArrivalBanner
           type="destination_arrival"
+          isDelivery={isDelivery}
           onDismiss={() => setShowDestinationBanner(false)}
         />
       )}
@@ -1711,6 +1721,16 @@ export function RideActiveView() {
               {pendingStop.address}
             </Text>
 
+            {pendingStop.estimateFailed ? (
+              <View className="bg-surface-elev rounded-2xl p-4 mb-4">
+                <Text variant="caption" color="secondary" className="text-center">
+                  {t('ride.stop_estimate_unavailable', {
+                    defaultValue: 'No pudimos calcular ahora cuánto cuesta la parada. Si la agregas, su costo se suma a la tarifa del viaje.',
+                  })}
+                </Text>
+              </View>
+            ) : (
+            <>
             <View className="bg-surface-elev rounded-2xl p-4 mb-4">
               <View className="flex-row justify-between items-center mb-2">
                 <Text variant="caption" color="secondary">
@@ -1728,18 +1748,23 @@ export function RideActiveView() {
                   {t('ride.extra_fare', { defaultValue: 'Tarifa adicional estimada' })}
                 </Text>
                 <Text variant="body" className="font-bold text-primary-600">
-                  {/* BUG-293: extra_fare is CUP-denominated (field name says
-                      so). Was using formatTRC which labelled it as TRC. */}
-                  +{formatCUP(pendingStop.extraFareCup)}
+                  {/* The surcharge is in CUP; a ride paid with TriciCoin shows it
+                      in TRC like the fare line above (1 TRC = 1 CUP), so the two
+                      add up on screen (QA R8-09). */}
+                  +{activeRide?.payment_method === 'tricicoin'
+                    ? formatTRC(pendingStop.extraFareCup)
+                    : formatCUP(pendingStop.extraFareCup)}
                 </Text>
               </View>
             </View>
 
             <Text variant="caption" color="secondary" className="mb-4 text-center">
               {t('ride.confirm_stop_note', {
-                defaultValue: 'Es una estimación. El total final se calcula según la ruta real.',
+                defaultValue: 'Este monto se suma a la tarifa del viaje.',
               })}
             </Text>
+            </>
+            )}
 
             {/* Each Button sits in a flex-1 View rather than relying on Button's
                 fullWidth (= w-full), so the two buttons share the row and never

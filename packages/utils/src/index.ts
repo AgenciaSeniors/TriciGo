@@ -106,7 +106,7 @@ export {
 } from './addressSearch';
 export type { ScorableResult } from './addressSearch';
 export { joinAddressParts } from './addressParts';
-export { isRideChatOpen, RIDE_CHAT_OPEN_STATUSES } from './rideChat';
+export { isRideChatOpen, RIDE_CHAT_OPEN_STATUSES, shouldRefreshRideChatStatus } from './rideChat';
 export { QUICK_REPLIES, getQuickRepliesForRole } from './chatQuickReplies';
 export type { QuickReply } from './chatQuickReplies';
 export { getErrorMessage } from './errors';

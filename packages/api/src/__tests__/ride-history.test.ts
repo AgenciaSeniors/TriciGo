@@ -28,6 +28,7 @@ function chainable(terminalValue: { data: unknown; error: unknown } = { data: nu
   obj.gte = vi.fn(self);
   obj.lte = vi.fn(self);
   obj.in = vi.fn(self);
+  obj.or = vi.fn(self);
   obj.range = vi.fn(self);
   obj.is = vi.fn(self);
   obj.limit = vi.fn(self);
@@ -134,6 +135,31 @@ describe('getRideHistoryFiltered', () => {
     tableChains = { rides: chainable({ data: [], error: null }) };
 
     await expect(rideService.getRideHistoryFiltered({ userId: 'u1' })).resolves.toEqual([]);
+  });
+});
+
+describe('getRideHistoryFiltered service filter (R8-03 review)', () => {
+  // A delivery is stored with the vehicle's slug and ride_mode 'cargo'
+  // (isCargoRide): filtering "Mensajería" by service_type never matched one.
+  it('finds deliveries by ride_mode for "mensajeria"', async () => {
+    const chain = chainable({ data: [], error: null });
+    tableChains.rides = chain;
+
+    await rideService.getRideHistoryFiltered({ userId: 'u1', serviceType: 'mensajeria' });
+
+    expect(chain.or).toHaveBeenCalledWith('ride_mode.eq.cargo,service_type.eq.mensajeria');
+    expect(chain.eq).not.toHaveBeenCalledWith('service_type', 'mensajeria');
+  });
+
+  it('keeps deliveries out of a vehicle filter', async () => {
+    const chain = chainable({ data: [], error: null });
+    tableChains.rides = chain;
+
+    await rideService.getRideHistoryFiltered({ userId: 'u1', serviceType: 'moto_standard' });
+
+    expect(chain.eq).toHaveBeenCalledWith('service_type', 'moto_standard');
+    expect(chain.eq).toHaveBeenCalledWith('ride_mode', 'passenger');
+    expect(chain.or).not.toHaveBeenCalled();
   });
 });
 
