@@ -19,9 +19,9 @@ Design and decisions: `docs/superpowers/plans/2026-11-21-pr-validators-3-cross-r
 
 ## When it is required
 
-Whenever `pnpm review:areas` lists an area for the branch. The PR gate requires it since
-2026-11-22 (`crossReview.required: true`): without the line, or with a stale one, the PR cannot
-be merged. Changes to the review rules themselves
+Whenever `pnpm review:areas` lists an area for the branch. The PR gate required it from
+2026-11-22 to 2026-11-24 (`crossReview.required` in `docs/review/areas.json`). It is `false` for a
+while now, so a missing or stale line only warns. Changes to the review rules themselves
 (`docs/review/`, `AGENTS.md`, this skill, the reviewer agents, `scripts/cross-review-tricigo.mjs`)
 are in the access area, so they need it too. A plan for a change that touches money, dispatch or
 access, or crosses several modules, is reviewed first with `cross-plan-tricigo`.

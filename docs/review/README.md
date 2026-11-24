@@ -85,8 +85,8 @@ them. It fails when:
   sha is not a commit of the PR, or a file the PR changes in an area changed after it. A file
   only `master` changed, brought in by merging `master` into the PR, does not count; a file of an
   area that both the PR and `master` changed does, even after a clean merge, because the check goes
-  by path (`cross-review-tricigo.mjs line --strict` says so before the gate does). Required since 2026-11-22 (`crossReview.required: true`
-  in `areas.json`); with it `false` the rule only warns. The line comes from the
+  by path (`cross-review-tricigo.mjs line --strict` says so before the gate does). Required from 2026-11-22 to 2026-11-24 (`crossReview.required`
+  in `areas.json`, now `false` for a while); with it `false` the rule only warns. The line comes from the
   `cross-review-tricigo` skill.
 
 What the line does not cover: the other required checks run on `pull_request`, so the code they

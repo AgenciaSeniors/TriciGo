@@ -92,8 +92,8 @@
     "apps/web/src/hooks/useUnreadChatCount.ts"
   ],
   "crossReview": {
-    "required": true,
-    "note": "Required since 2026-11-22 (validators part 3). The PR gate reads it from master, never from the PR, so a PR that changes it is judged by the value already on master."
+    "required": false,
+    "note": "Required from 2026-11-22 (validators part 3) to 2026-11-24, when Eduardo turned it off for a while because there was not enough Claude usage to run cross-reviews; set it back to true to require the line again. While false, a missing or stale line only warns. The PR gate reads it from master, never from the PR, so a PR that changes it is judged by the value already on master."
   },
   "areas": {
     "money": {
