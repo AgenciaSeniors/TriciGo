@@ -45,6 +45,31 @@ describe('split store integration', () => {
     expect(store().splits).toEqual([{ ...b, accepted_at: '2026-11-24T12:00:00Z' }, c]);
   });
 
+  it('does not bring back an invite that arrived and was withdrawn while reading', async () => {
+    // Cross-review round 2: b was in neither the first nor the last list, so
+    // comparing those two alone let the late read restore it.
+    const b = { ...a, id: 'b' };
+    let resolve!: (splits: RideSplit[]) => void;
+    const read = store().refreshSplits('r1', () => new Promise((done) => { resolve = done; }));
+    store().addSplit(b); // realtime INSERT
+    store().removeSplit('b'); // the requester withdraws it
+    resolve([a, b]); // the read was taken before the withdrawal
+    await read;
+    expect(store().splits.map((s) => s.id)).toEqual(['a']);
+  });
+
+  it('keeps an invite that was withdrawn and then made again while reading', async () => {
+    const b = { ...a, id: 'b' };
+    let resolve!: (splits: RideSplit[]) => void;
+    const read = store().refreshSplits('r1', () => new Promise((done) => { resolve = done; }));
+    store().removeSplit('a');
+    store().addSplit({ ...a, share_pct: 33.33 });
+    store().addSplit(b);
+    resolve([a]);
+    await read;
+    expect(store().splits.map((s) => [s.id, s.share_pct])).toEqual([['a', 33.33], ['b', 50]]);
+  });
+
   it.each(['resetDraft', 'resetAll', 'changeRide', 'cancelRide'] as const)(
     'invalidates pending reads on %s',
     async (action) => {

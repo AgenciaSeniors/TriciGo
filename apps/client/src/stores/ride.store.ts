@@ -558,7 +558,10 @@ export const useRideStore = create<RideState>((set, get) => {
   },
   refreshSplits: splitReader.read,
   addSplit: (split) => set((s) => ({ splits: upsertSplit(s.splits, split) })),
-  removeSplit: (splitId) => set((s) => ({ splits: s.splits.filter((sp) => sp.id !== splitId) })),
+  removeSplit: (splitId) => {
+    splitReader.noteRemoved(splitId);
+    set((s) => ({ splits: s.splits.filter((sp) => sp.id !== splitId) }));
+  },
   updateSplit: (split) => set((s) => ({ splits: s.splits.map((sp) => sp.id === split.id ? { ...sp, ...split } : sp) })),
 
   setSearchingDrivers: (searchingDrivers) => set({ searchingDrivers }),

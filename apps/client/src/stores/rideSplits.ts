@@ -14,24 +14,42 @@ interface SplitReadState {
  * A read still lands after the screen that started it closes: the list lives
  * in the store, and the ride check below is what matters. Dropping it would
  * also drop the older read it superseded, and nothing would refresh the list.
+ *
+ * Comparing the list at the start and at the end does not see a row that
+ * arrived and was withdrawn in between, so the store reports each withdrawal
+ * (`noteRemoved`) and a read does not bring back one made after it started.
  */
 export function createSplitReader(
   getState: () => SplitReadState,
   apply: (splits: RideSplit[]) => void,
 ) {
   let sequence = 0;
+  let removals = 0;
+  const removedAt = new Map<string, number>();
   return {
-    invalidate: () => { sequence += 1; },
+    invalidate: () => {
+      sequence += 1;
+      removedAt.clear();
+    },
+    noteRemoved: (splitId: string) => {
+      removals += 1;
+      removedAt.set(splitId, removals);
+    },
     read: async (rideId: string, fetch: () => Promise<RideSplit[]>): Promise<void> => {
       if (getState().activeRide?.id !== rideId) return;
       const turn = ++sequence;
+      const removalsAtStart = removals;
       const before = new Map(getState().splits.map((s) => [s.id, s] as const));
       const fresh = await fetch();
       const state = getState();
       if (turn !== sequence || state.activeRide?.id !== rideId) return;
 
       const current = new Map(state.splits.map((s) => [s.id, s] as const));
-      const merged = fresh.filter((s) => !before.has(s.id) || current.has(s.id));
+      const withdrawnMeanwhile = (id: string) => (removedAt.get(id) ?? 0) > removalsAtStart;
+      // A row the store no longer has stays out if it was there when the read
+      // started or was withdrawn after that; a row the store has again is kept.
+      const merged = fresh.filter((s) =>
+        current.has(s.id) || (!before.has(s.id) && !withdrawnMeanwhile(s.id)));
       // A changed row wins over the read, even if that read omitted it. The
       // read still fills what the row lacks: a realtime row has no name.
       for (const split of state.splits) {

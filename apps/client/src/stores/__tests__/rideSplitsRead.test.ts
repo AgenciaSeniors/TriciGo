@@ -24,7 +24,8 @@ function harness(initial: RideSplit[]) {
     setRide: (id: string | null) => { state = { ...state, activeRide: id ? { id } : null }; },
     get: () => state.splits,
     add: (s: RideSplit) => apply(upsertSplit(state.splits, s)),
-    remove: (id: string) => apply(state.splits.filter((s) => s.id !== id)),
+    // As the store's removeSplit does.
+    remove: (id: string) => { reader.noteRemoved(id); apply(state.splits.filter((s) => s.id !== id)); },
     update: (s: RideSplit) => apply(state.splits.map((known) => known.id === s.id ? { ...known, ...s } : known)),
   };
 }
@@ -58,6 +59,26 @@ describe('shared split reads', () => {
     pending.resolve([split('a')]);
     await read;
     expect(h.get()).toEqual([]);
+  });
+
+  it('does not bring back an invite that arrived and was withdrawn while reading', async () => {
+    const h = harness([split('a')]);
+    const pending = deferred<RideSplit[]>();
+    const read = h.read('r1', () => pending.promise);
+    h.add(split('b'));
+    h.remove('b');
+    pending.resolve([split('a'), split('b')]);
+    await read;
+    expect(h.get().map((s) => s.id)).toEqual(['a']);
+  });
+
+  it('still lets a later read show an invite withdrawn before it started', async () => {
+    // The withdrawal failed on the server after all, or the invite was made
+    // again: a read that starts after the withdrawal trusts the server.
+    const h = harness([split('a'), split('b')]);
+    h.remove('b');
+    await h.read('r1', async () => [split('a'), split('b')]);
+    expect(h.get().map((s) => s.id)).toEqual(['a', 'b']);
   });
 
   it('keeps an acceptance received while reading', async () => {
