@@ -24,6 +24,18 @@ export function withKnownNames(fresh: RideSplit[], known: RideSplit[]): RideSpli
   });
 }
 
+/**
+ * Why an invite failed, for the sheet's message. split_insert refuses the
+ * insert with 42501 once the trip has started: the app's copy of the ride can
+ * lag the server by a few seconds, so the button may still be on screen.
+ */
+export function splitInviteErrorKind(err: unknown): 'only_tricicoin' | 'too_late' | 'other' {
+  const e = err as { message?: unknown; code?: unknown } | null;
+  if (e?.message === 'SPLIT_ONLY_TRICICOIN') return 'only_tricicoin';
+  if (e?.code === '42501') return 'too_late';
+  return 'other';
+}
+
 function stripUndefined<T extends object>(o: T): T {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
 }

@@ -63,7 +63,7 @@ describe('requesterShareTrc — "Tu parte" for whoever asked for the ride', () =
   });
 });
 
-describe('canInviteToSplit — when the requester can invite someone (split_insert policy)', () => {
+describe('canInviteToSplit — when the ride screen offers an invite (TriciCoin, before pickup)', () => {
   it.each(['searching', 'accepted', 'driver_en_route', 'arrived_at_pickup'])(
     'lets a TriciCoin ride invite while it is %s',
     (status) => {
@@ -72,12 +72,14 @@ describe('canInviteToSplit — when the requester can invite someone (split_inse
   );
 
   it.each(['in_progress', 'arrived_at_destination', 'completed', 'canceled', 'disputed'])(
-    'does not offer it once the ride is %s: the server rejects the insert',
+    'does not offer it once the ride is %s: split_insert rejects the insert',
     (status) => {
       expect(canInviteToSplit({ payment_method: 'tricicoin', status })).toBe(false);
     },
   );
 
+  // split_insert does not check the payment method: createSplitInvite does,
+  // and only a TriciCoin ride charges invitees.
   it.each(['cash', 'mixed', 'corporate'])('does not offer it on a %s ride', (payment_method) => {
     expect(canInviteToSplit({ payment_method, status: 'accepted' })).toBe(false);
   });
@@ -155,5 +157,55 @@ describe('completedSplitBreakdown — the split card of a completed ride (00637)
     const b = completedSplitBreakdown(4120, 0, [split({ payment_status: 'pending', amount_trc: null })]);
     expect(b.participants[0]).toEqual({ id: 's1', expectedTrc: 2060, walletTrc: 0, cashTrc: 0, status: 'accepted' });
     expect(b.requesterTrc).toBe(2060);
+  });
+
+  describe('the requester row, when the requester wallet fell short too', () => {
+    it('separates the requester cash part from the invitee cash (both short)', () => {
+      // Fare 4,120, invitee at 50 % with 0, requester with 1,000: the server
+      // charges the wallets 0 and 1,000 and leaves 3,120 to cash.
+      const b = completedSplitBreakdown(4120, 0, [split({ amount_trc: 0 })], {
+        payment_method: 'mixed',
+        cash_amount_cup: 3120,
+      });
+      expect(b.requesterTrc).toBe(2060);
+      expect(b.requester).toEqual({ walletTrc: 1000, cashTrc: 1060, status: 'partly_cash' });
+      expect(b.participants[0]).toMatchObject({ cashTrc: 2060, status: 'cash' });
+    });
+
+    it('shows only the requester in cash when the invitee paid', () => {
+      const b = completedSplitBreakdown(4120, 0, [split()], { payment_method: 'mixed', cash_amount_cup: 2060 });
+      expect(b.requester).toEqual({ walletTrc: 0, cashTrc: 2060, status: 'cash' });
+    });
+
+    it('keeps the tip on the wallet: add_tip debits it and never goes to cash', () => {
+      const b = completedSplitBreakdown(4120, 300, [split()], { payment_method: 'mixed', cash_amount_cup: 2060 });
+      expect(b.requesterTrc).toBe(2360);
+      expect(b.requester).toEqual({ walletTrc: 300, cashTrc: 2060, status: 'partly_cash' });
+    });
+
+    it('leaves the requester paid when all the ride cash is the invitee part', () => {
+      const b = completedSplitBreakdown(4120, 0, [split({ amount_trc: 0 })], {
+        payment_method: 'mixed',
+        cash_amount_cup: 2060,
+      });
+      expect(b.requester).toEqual({ walletTrc: 2060, cashTrc: 0, status: 'paid' });
+    });
+
+    it('does not guess while an invitee charge is not on screen yet', () => {
+      const b = completedSplitBreakdown(4120, 0, [split({ payment_status: 'pending', amount_trc: null })], {
+        payment_method: 'mixed',
+        cash_amount_cup: 3120,
+      });
+      expect(b.requester).toEqual({ walletTrc: 2060, cashTrc: 0, status: 'paid' });
+    });
+
+    it('never moves more than the requester share to cash, and ignores a TriciCoin ride', () => {
+      expect(
+        completedSplitBreakdown(4120, 0, [split()], { payment_method: 'mixed', cash_amount_cup: 9999 }).requester,
+      ).toEqual({ walletTrc: 0, cashTrc: 2060, status: 'cash' });
+      expect(
+        completedSplitBreakdown(4120, 0, [split()], { payment_method: 'tricicoin', cash_amount_cup: 500 }).requester,
+      ).toEqual({ walletTrc: 2060, cashTrc: 0, status: 'paid' });
+    });
   });
 });

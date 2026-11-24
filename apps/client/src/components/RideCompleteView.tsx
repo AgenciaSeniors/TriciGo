@@ -243,6 +243,7 @@ export function RideCompleteView() {
         riderExpectedFareTrc(activeRide) ?? riderExpectedFareCup(activeRide),
         activeRide.tip_amount ?? 0,
         splits,
+        activeRide,
       )
     : null;
   const splitsById = new Map(splits.map((s) => [s.id, s] as const));
@@ -518,14 +519,35 @@ export function RideCompleteView() {
             </Text>
           </View>
 
-          {/* Your share */}
+          {/* Your share: the requester's wallet can fall short too (00637) */}
           <View className="flex-row justify-between items-center py-1 border-b border-neutral-100 dark:border-neutral-800">
-            <Text variant="bodySmall">
-              {t('ride.split_you', { defaultValue: 'Tú' })}
-            </Text>
-            <Text variant="bodySmall" className="font-bold">
-              {formatTRC(splitBreakdown.requesterTrc)}
-            </Text>
+            <View className="flex-row items-center gap-1 flex-1 mr-2">
+              <Text variant="bodySmall">
+                {t('ride.split_you', { defaultValue: 'Tú' })}
+              </Text>
+              {splitBreakdown.requester.status !== 'paid' && (
+                <Text variant="caption" color="secondary">
+                  {splitBreakdown.requester.status === 'cash'
+                    ? t('ride.split_paid_cash', { defaultValue: 'En efectivo' })
+                    : t('ride.split_partly_cash', { defaultValue: 'Parte en efectivo' })}
+                </Text>
+              )}
+            </View>
+            <View className="items-end">
+              <Text variant="bodySmall" className="font-bold">
+                {splitBreakdown.requester.status === 'cash'
+                  ? formatCUP(splitBreakdown.requester.cashTrc)
+                  : formatTRC(splitBreakdown.requester.walletTrc)}
+              </Text>
+              {splitBreakdown.requester.status === 'partly_cash' && (
+                <Text variant="caption" color="secondary">
+                  {t('ride.split_cash_extra', {
+                    amount: formatCUP(splitBreakdown.requester.cashTrc),
+                    defaultValue: '+ {{amount}} en efectivo',
+                  })}
+                </Text>
+              )}
+            </View>
           </View>
 
           {/* Each participant: what the wallet paid and what was left to cash */}

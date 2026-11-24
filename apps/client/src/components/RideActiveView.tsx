@@ -492,11 +492,7 @@ export function RideActiveView() {
 
     if (!activeRide?.id || !activeRide.is_split) return;
 
-    // Fetch existing splits
-    rideService.getSplitsForRide(activeRide.id)
-      .then((existingSplits) => setSplits(existingSplits))
-      .catch(() => {});
-
+    // The list itself is read by the effect below.
     splitChannelRef.current = rideService.subscribeToSplits(
       activeRide.id,
       // Bugfix: realtime callbacks are typed `Record<string, unknown>`
@@ -517,15 +513,21 @@ export function RideActiveView() {
     };
   }, [activeRide?.id, activeRide?.is_split]);
 
-  // A declined invite deletes its row, and the channel above only hears inserts
-  // and updates: read the list again each time the ride moves on, so a decline
-  // does not stay on screen as "Pendiente" and "Tu parte" stays right.
+  // Read the splits when the ride becomes split and again each time it moves
+  // on: a declined invite deletes its row, and the channel above only hears
+  // inserts and updates, so a decline would stay on screen as "Pendiente".
+  // Only the newest read lands, so an older one cannot bring back a withdrawn
+  // invite or drop one just made.
+  const splitsReadSeqRef = useRef(0);
   useEffect(() => {
     if (!activeRide?.id || !activeRide.is_split) return;
+    const seq = ++splitsReadSeqRef.current;
     let cancelled = false;
     rideService.getSplitsForRide(activeRide.id)
       .then((fresh) => {
-        if (!cancelled) setSplits(withKnownNames(fresh, useRideStore.getState().splits));
+        if (!cancelled && seq === splitsReadSeqRef.current) {
+          setSplits(withKnownNames(fresh, useRideStore.getState().splits));
+        }
       })
       .catch(() => {});
     return () => { cancelled = true; };
@@ -1690,10 +1692,11 @@ export function RideActiveView() {
 
       {/* Dividir tarifa (QA R9-01). Until 2026-11 it lived only in the
           booking review, which nothing shows since a298a627, so no screen
-          offered it. It belongs here: the invite needs the ride, and the
-          split_insert policy accepts it only on a TriciCoin ride before
-          pickup (canInviteToSplit). Once the trip starts the invitees and
-          the shares stay on screen, without the button. */}
+          offered it. It belongs here: the invite needs the ride. The button
+          shows on a TriciCoin ride before pickup (canInviteToSplit): the
+          split_insert policy refuses invites once the trip starts, and
+          createSplitInvite refuses any other payment method. Once the trip
+          starts the invitees and the shares stay on screen, without it. */}
       {(() => {
         const canInvite = canInviteToSplit(activeRide);
         if (!canInvite && splits.length === 0) return null;

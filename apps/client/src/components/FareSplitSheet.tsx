@@ -10,7 +10,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { rideService, walletService } from '@tricigo/api';
 import { formatTRC, equalSplitSharePct, requesterShareTrc } from '@tricigo/utils';
 import { useRideStore } from '@/stores/ride.store';
-import { withKnownNames } from '@/stores/rideSplits';
+import { withKnownNames, splitInviteErrorKind } from '@/stores/rideSplits';
 import { useAuthStore } from '@/stores/auth.store';
 import { darkColors } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
@@ -95,6 +95,13 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
         user_phone: phone,
       });
       setPhone('');
+      // createSplitInvite set is_split on the server, and the ride watcher does
+      // not copy that column: without this the ride screen neither listens to
+      // the splits channel nor rereads the list until the next status change.
+      const current = useRideStore.getState().activeRide;
+      if (current?.id === rideId && !current.is_split) {
+        useRideStore.getState().setActiveRide({ ...current, is_split: true });
+      }
       // Read the shares back: the earlier invites just went down.
       try {
         const fresh = await rideService.getSplitsForRide(rideId);
@@ -103,9 +110,13 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
         // The realtime UPDATEs bring the new shares too.
       }
     } catch (err: unknown) {
-      const errObj = err as Record<string, unknown> | null;
-      if (typeof errObj?.message === 'string' && errObj.message === 'SPLIT_ONLY_TRICICOIN') {
+      const kind = splitInviteErrorKind(err);
+      if (kind === 'only_tricicoin') {
         Alert.alert('', t('ride.split_only_tricicoin', { defaultValue: 'Dividir tarifa solo disponible con TriciCoin' }));
+      } else if (kind === 'too_late') {
+        Alert.alert('', t('ride.split_invite_too_late', {
+          defaultValue: 'El viaje ya empezó: ya no puedes invitar a nadie a dividir.',
+        }));
       } else {
         Alert.alert('', t('common.error'));
       }
