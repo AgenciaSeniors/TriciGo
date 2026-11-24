@@ -4,14 +4,14 @@ Every new file `supabase/migrations/<number>_<name>.sql` comes with `supabase/te
 CI (`.github/workflows/migration-rehearsal.yml`) runs it on Postgres 17 + PostGIS, as production:
 
 - `run.sh none` must exit **1** and print at least one line starting with `FAIL`: the checks see
-  what the migration fixes. A `FAIL` line is only ever a check, so an infrastructure error never
-  counts as a good RED: the template exits 2, with the message on stderr, when the rehearsal
-  cannot run (scaffold failed, no server, the connection lost while `tests.sql` runs or while
-  `rehearsal._t_fail` is read). Its `run_tests` keeps psql's exit code: 3 (a statement of
-  `tests.sql` raised an error, with `ON_ERROR_STOP`) prints `FAIL tests.sql raised an error` and
-  exits 1; any other failure (2, the connection was lost; 1, psql could not run the file) exits 2.
-  A copy of the template runs `tests.sql` only through `run_tests`, also in a second pass such as
-  a CRLF copy.
+  what the migration fixes. The template exits 2 when the rehearsal cannot run (scaffold failed,
+  no server, a failed read of `rehearsal._t_fail`), so an infrastructure error does not count as a
+  good RED. Its `run_tests` keeps psql's exit code: 3 (a statement of `tests.sql` raised an error,
+  with `ON_ERROR_STOP`) prints `FAIL tests.sql raised an error` and exits 1; any other failure (2,
+  the connection was lost; 1, psql could not run the file) exits 2, with the message on stderr. A
+  copy of the template runs `tests.sql` only through `run_tests`, also in a second pass such as a
+  CRLF copy. An error the server raises inside a statement (a statement timeout, out of memory)
+  still makes psql exit 3, so it still prints that `FAIL` line.
   Older runners (their own `val`/`ok`/`ko` helpers) exit 1 without a `FAIL` line when the scaffold
   fails, but a psql call that fails inside a check prints a `FAIL` line, so a connection lost
   under `none` passes as RED. CI runs one only when its migration or folder changes: a new runner
