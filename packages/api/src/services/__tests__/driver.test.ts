@@ -1134,6 +1134,33 @@ describe('driverService', () => {
       expect(result).toHaveLength(1);
       expect((result[0] as unknown as { commission_amount: number }).commission_amount).toBe(300);
     });
+
+    it('asks for the tip, which the earnings screen adds to each trip', async () => {
+      const chain = createMockQueryChain({
+        data: [
+          {
+            id: 'r-1',
+            status: 'completed',
+            final_fare_cup: 2000,
+            tip_amount: 150,
+            ride_pricing_snapshots: [{ snapshot_type: 'final', commission_amount: 300 }],
+          },
+        ],
+        error: null,
+      });
+      mockFrom.mockReturnValueOnce(chain);
+
+      const result = await driverService.getTripHistoryByDateRange(
+        'd-1',
+        '2026-11-01T00:00:00.000Z',
+        '2026-11-30T23:59:59.999Z',
+      );
+
+      // tripNetEarnings is fare - commission + tip_amount; without the column every tip counted as 0.
+      const columns = String(chain.select.mock.calls[0]?.[0] ?? '').split(',').map((c) => c.trim());
+      expect(columns).toContain('tip_amount');
+      expect((result[0] as unknown as { tip_amount: number }).tip_amount).toBe(150);
+    });
   });
 
   // ==================== getDriverStats ====================
