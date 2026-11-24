@@ -29,7 +29,7 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
   const isDark = resolvedScheme === 'dark';
   const userId = useAuthStore((s) => s.user?.id);
   const splits = useRideStore((s) => s.splits);
-  const { addSplit, removeSplit, refreshSplits } = useRideStore();
+  const { addSplitForRide, removeSplit, refreshSplits } = useRideStore();
   const [phone, setPhone] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -81,7 +81,10 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
       const newPct = equalSplitSharePct(splits.length + 2); // + the new invitee and the requester
 
       const result = await rideService.createSplitInvite(rideId, invitedUser.id, userId, newPct);
-      addSplit({
+      // The ride may have ended or changed while the invite was in flight: its
+      // answer must not land on the next ride's list (cross-review R1-02).
+      if (useRideStore.getState().activeRide?.id !== rideId) return;
+      addSplitForRide(rideId, {
         ...result,
         user_name: invitedUser.full_name ?? phone,
         user_phone: phone,

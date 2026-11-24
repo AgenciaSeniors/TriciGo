@@ -19,7 +19,7 @@ import type { GeoPoint } from '@tricigo/utils';
 import type { SignupPromotion } from '@tricigo/api';
 import { logger, deliveryVehicleToSlug } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
-import { createSplitReader, upsertSplit, withConfirmedTip } from './rideSplits';
+import { createSplitReader, reconcileSplit, upsertSplit, withConfirmedTip } from './rideSplits';
 
 export type RideFlowStep =
   | 'idle'
@@ -222,6 +222,8 @@ interface RideState {
   refreshSplits: (rideId: string, fetch: () => Promise<RideSplit[]>) => Promise<void>;
   addConfirmedTip: (rideId: string, amount: number) => void;
   addSplit: (split: RideSplit) => void;
+  /** addSplit, only while `rideId` is still the active ride (an invite answer can land late). */
+  addSplitForRide: (rideId: string, split: RideSplit) => void;
   removeSplit: (splitId: string) => void;
   updateSplit: (split: RideSplit) => void;
   setSearchingDrivers: (drivers: SearchingDriverPresence[]) => void;
@@ -558,11 +560,15 @@ export const useRideStore = create<RideState>((set, get) => {
   },
   refreshSplits: splitReader.read,
   addSplit: (split) => set((s) => ({ splits: upsertSplit(s.splits, split) })),
+  addSplitForRide: (rideId, split) => {
+    if (get().activeRide?.id !== rideId) return;
+    set((s) => ({ splits: upsertSplit(s.splits, split) }));
+  },
   removeSplit: (splitId) => {
     splitReader.noteRemoved(splitId);
     set((s) => ({ splits: s.splits.filter((sp) => sp.id !== splitId) }));
   },
-  updateSplit: (split) => set((s) => ({ splits: s.splits.map((sp) => sp.id === split.id ? { ...sp, ...split } : sp) })),
+  updateSplit: (split) => set((s) => ({ splits: s.splits.map((sp) => sp.id === split.id ? reconcileSplit(sp, split) : sp) })),
 
   setSearchingDrivers: (searchingDrivers) => set({ searchingDrivers }),
   setAcceptedDriver: (acceptedDriverBroadcast) => set({ acceptedDriverBroadcast }),

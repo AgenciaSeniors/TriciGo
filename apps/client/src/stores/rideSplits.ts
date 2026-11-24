@@ -50,13 +50,16 @@ export function createSplitReader(
       // started or was withdrawn after that; a row the store has again is kept.
       const merged = fresh.filter((s) =>
         current.has(s.id) || (!before.has(s.id) && !withdrawnMeanwhile(s.id)));
-      // A changed row wins over the read, even if that read omitted it. The
-      // read still fills what the row lacks: a realtime row has no name.
+      // A changed row wins over the read, even if that read omitted it, but it
+      // cannot take the split back: a realtime acceptance that arrives while
+      // the read brings the payment keeps the payment (cross-review R1-01).
+      // The read still fills what the row lacks: a realtime row has no name.
       for (const split of state.splits) {
         if (before.get(split.id) !== split) {
           const index = merged.findIndex((s) => s.id === split.id);
-          if (index === -1) merged.push(split);
-          else merged[index] = { ...merged[index], ...stripUndefined(split) };
+          const fromRead = index === -1 ? undefined : merged[index];
+          if (!fromRead) merged.push(split);
+          else merged[index] = reconcileSplit(fromRead, split);
         }
       }
       apply(withKnownNames(merged, state.splits));
@@ -80,7 +83,32 @@ export function withConfirmedTip<T extends { id: string; tip_amount?: number | n
  */
 export function upsertSplit(splits: RideSplit[], split: RideSplit): RideSplit[] {
   if (!splits.some((s) => s.id === split.id)) return [...splits, split];
-  return splits.map((s) => (s.id === split.id ? { ...s, ...stripUndefined(split) } : s));
+  return splits.map((s) => (s.id === split.id ? reconcileSplit(s, split) : s));
+}
+
+/** How far a split went: 0 invited, 1 accepted, 2 charged (paid or failed). */
+function splitProgress(s: Pick<RideSplit, 'accepted_at' | 'paid_at' | 'payment_status'>): number {
+  if (s.paid_at || s.payment_status === 'paid' || s.payment_status === 'failed') return 2;
+  return s.accepted_at ? 1 : 0;
+}
+
+/**
+ * A split as a newer copy says, except that it never goes back. On the
+ * server an acceptance and a charge are one-way (00612: the invitee accepts
+ * once; complete_ride_and_pay marks the charge), so a copy that is behind the
+ * known one is a late event or read: it keeps the known acceptance and charge.
+ */
+export function reconcileSplit(known: RideSplit, incoming: Partial<RideSplit>): RideSplit {
+  const merged: RideSplit = { ...known, ...stripUndefined(incoming) };
+  if (splitProgress(known) > splitProgress(merged)) {
+    merged.accepted_at = known.accepted_at;
+    merged.payment_status = known.payment_status;
+    merged.amount_trc = known.amount_trc;
+    merged.paid_at = known.paid_at;
+  } else if (!merged.accepted_at && known.accepted_at) {
+    merged.accepted_at = known.accepted_at;
+  }
+  return merged;
 }
 
 /**

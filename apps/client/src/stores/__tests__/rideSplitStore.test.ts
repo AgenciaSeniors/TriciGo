@@ -45,6 +45,33 @@ describe('split store integration', () => {
     expect(store().splits).toEqual([{ ...b, accepted_at: '2026-11-24T12:00:00Z' }, c]);
   });
 
+  it('does not let a late realtime event undo a confirmed payment (R1-01)', () => {
+    const paid = {
+      ...a, accepted_at: '2026-11-24T12:00:00Z', payment_status: 'paid' as const,
+      amount_trc: 500, paid_at: '2026-11-24T12:30:00Z',
+    };
+    store().setSplits([paid]);
+    store().updateSplit({ ...a, accepted_at: '2026-11-24T12:00:00Z' }); // the acceptance, delivered late
+    expect(store().splits[0]).toMatchObject({
+      payment_status: 'paid', amount_trc: 500, paid_at: '2026-11-24T12:30:00Z', accepted_at: '2026-11-24T12:00:00Z',
+    });
+  });
+
+  it('does not let a late realtime event drop an acceptance', () => {
+    store().setSplits([{ ...a, accepted_at: '2026-11-24T12:00:00Z' }]);
+    store().addSplit({ ...a, share_pct: 33.33 }); // the INSERT, delivered late, with the lowered share
+    expect(store().splits[0]).toMatchObject({ accepted_at: '2026-11-24T12:00:00Z', share_pct: 33.33 });
+  });
+
+  it('ignores the answer to an invite made for a ride that is no longer current (R1-02)', () => {
+    store().setActiveRide({ id: 'r2', status: 'accepted' } as Ride);
+    store().setSplits([]);
+    store().addSplitForRide('r1', { ...a, id: 'old-invite' });
+    expect(store().splits).toEqual([]);
+    store().addSplitForRide('r2', { ...a, id: 'new-invite', ride_id: 'r2' });
+    expect(store().splits.map((s) => s.id)).toEqual(['new-invite']);
+  });
+
   it('does not bring back an invite that arrived and was withdrawn while reading', async () => {
     // Cross-review round 2: b was in neither the first nor the last list, so
     // comparing those two alone let the late read restore it.

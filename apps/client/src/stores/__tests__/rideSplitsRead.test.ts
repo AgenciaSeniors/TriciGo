@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RideSplit } from '@tricigo/types';
-import { createSplitReader, upsertSplit, withConfirmedTip } from '../rideSplits';
+import { createSplitReader, reconcileSplit, upsertSplit, withConfirmedTip } from '../rideSplits';
 import { completedSplitBreakdown } from '@tricigo/utils';
 
 const split = (id: string, extra: Partial<RideSplit> = {}): RideSplit => ({
@@ -26,7 +26,8 @@ function harness(initial: RideSplit[]) {
     add: (s: RideSplit) => apply(upsertSplit(state.splits, s)),
     // As the store's removeSplit does.
     remove: (id: string) => { reader.noteRemoved(id); apply(state.splits.filter((s) => s.id !== id)); },
-    update: (s: RideSplit) => apply(state.splits.map((known) => known.id === s.id ? { ...known, ...s } : known)),
+    // As the store's updateSplit does.
+    update: (s: RideSplit) => apply(state.splits.map((known) => known.id === s.id ? reconcileSplit(known, s) : known)),
   };
 }
 
@@ -59,6 +60,21 @@ describe('shared split reads', () => {
     pending.resolve([split('a')]);
     await read;
     expect(h.get()).toEqual([]);
+  });
+
+  it('keeps a payment the read confirmed when an earlier acceptance arrives meanwhile (R1-01)', async () => {
+    const h = harness([split('a')]);
+    const pending = deferred<RideSplit[]>();
+    const read = h.read('r1', () => pending.promise);
+    h.update(split('a', { accepted_at: '2026-11-24T12:00:00Z' })); // realtime, still pending
+    pending.resolve([split('a', {
+      accepted_at: '2026-11-24T12:00:00Z', payment_status: 'paid', amount_trc: 500, paid_at: '2026-11-24T12:30:00Z',
+    })]);
+    await read;
+    expect(h.get()[0]).toMatchObject({ payment_status: 'paid', amount_trc: 500 });
+    const shown = completedSplitBreakdown(4120, 0, h.get(), { payment_method: 'mixed', cash_amount_cup: 2620 });
+    expect(shown.requester).toMatchObject({ walletTrc: 1000, cashTrc: 1060 });
+    expect(shown.participants[0]).toMatchObject({ walletTrc: 500, cashTrc: 1560 });
   });
 
   it('does not bring back an invite that arrived and was withdrawn while reading', async () => {
