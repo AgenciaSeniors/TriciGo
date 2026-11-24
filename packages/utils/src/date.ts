@@ -33,7 +33,9 @@ export const CUBA_SUMMER_TIME_EXTENSION = {
  *
  * Only for comparing with "now" something the server wrote or what is about to
  * happen. A timestamp the device took itself (an offline queue item, a cached
- * position) is measured against Date.now(), not this.
+ * position) is measured against Date.now(), not this. Never for a session or
+ * token expiry: auth-js compares expires_at with the device clock, and
+ * clockSafeAuth.ts anchors it to that clock on purpose.
  */
 let clockSource: (() => number) | null = null;
 
