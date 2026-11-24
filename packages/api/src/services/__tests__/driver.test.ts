@@ -1075,6 +1075,79 @@ describe('driverService', () => {
     });
   });
 
+  // The earnings screen sums each trip with tripNetEarnings (fare − commission
+  // + tip), which reads `tip_amount` off these rows. A column left out of the
+  // select comes back undefined and the tip silently counts as 0.
+  /** Top-level columns of a PostgREST select, without embedded resources. */
+  function selectedColumns(select: string): string[] {
+    return select
+      .replace(/\w+\([^)]*\)/g, '')
+      .split(',')
+      .map((c) => c.trim())
+      .filter(Boolean);
+  }
+
+  describe('getTripHistoryByDateRange', () => {
+    it('asks for tip_amount, so a tip counts in the earnings totals', async () => {
+      const chain = createMockQueryChain({ data: [], error: null });
+      mockFrom.mockReturnValueOnce(chain);
+
+      await driverService.getTripHistoryByDateRange(
+        'd-1',
+        '2026-11-23T05:00:00.000Z',
+        '2026-11-24T04:59:59.999Z',
+      );
+
+      expect(mockFrom).toHaveBeenCalledWith('rides');
+      const select = chain.select.mock.calls[0]?.[0] as string;
+      expect(selectedColumns(select)).toEqual(
+        expect.arrayContaining(['final_fare_cup', 'estimated_fare_cup', 'tip_amount']),
+      );
+      expect(select).toContain('ride_pricing_snapshots(snapshot_type, commission_amount)');
+    });
+
+    it('returns the tip and the final snapshot commission on each trip', async () => {
+      const chain = createMockQueryChain({
+        data: [
+          {
+            id: 'r-1',
+            status: 'completed',
+            final_fare_cup: 2000,
+            tip_amount: 150,
+            pickup_lat: 23.1352,
+            pickup_lng: -82.3597,
+            dropoff_lat: 23.1415,
+            dropoff_lng: -82.3836,
+            ride_pricing_snapshots: [
+              { snapshot_type: 'estimate', commission_amount: 280 },
+              { snapshot_type: 'final', commission_amount: 300 },
+            ],
+          },
+        ],
+        error: null,
+      });
+      mockFrom.mockReturnValueOnce(chain);
+
+      const [trip] = await driverService.getTripHistoryByDateRange('d-1', 'a', 'b');
+
+      expect(trip).toMatchObject({ tip_amount: 150, commission_amount: 300 });
+      expect(trip).not.toHaveProperty('ride_pricing_snapshots', expect.anything());
+    });
+  });
+
+  describe('getTripHistoryFiltered', () => {
+    it('selects every ride column, tip_amount included', async () => {
+      const chain = createMockQueryChain({ data: [], error: null });
+      mockFrom.mockReturnValueOnce(chain);
+
+      await driverService.getTripHistoryFiltered({ driverId: 'd-1' });
+
+      const select = chain.select.mock.calls[0]?.[0] as string;
+      const columns = selectedColumns(select);
+      expect(columns.includes('*') || columns.includes('tip_amount')).toBe(true);
+    });
+  });
+
   // ==================== checkEligibility ====================
   describe('checkEligibility', () => {
     it('calls rpc and returns boolean', async () => {

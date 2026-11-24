@@ -30,6 +30,7 @@ import {
   formatTime,
 } from '@tricigo/utils';
 import { systemDropNotice } from '@/lib/systemDropNotice';
+import { HOME_EARNINGS_SELECT, homeDayEarnings } from '@/utils/homeDayEarnings';
 import { openNavigation } from '@/utils/navigation';
 import { useLocationStore } from '@/stores/location.store';
 import { useDriverStore } from '@/stores/driver.store';
@@ -425,7 +426,7 @@ function NativeDriverHomeScreen() {
         const sinceUtc = havanaMidnightUtc();
         const { data, error } = await supabase
           .from('rides')
-          .select('final_fare_cup, completed_at')
+          .select(HOME_EARNINGS_SELECT)
           .eq('driver_id', profile.id)
           .eq('status', 'completed')
           .gte('completed_at', sinceUtc.toISOString());
@@ -433,18 +434,13 @@ function NativeDriverHomeScreen() {
           console.warn('[home/earnings] query error', error.message);
           return;
         }
-        const rows = data ?? [];
-        const trips = rows.length;
-        const gross = rows.reduce(
-          (sum: number, r: { final_fare_cup: number | null }) => sum + (r.final_fare_cup ?? 0),
-          0,
-        );
-        const amount = Math.round(gross * (1 - commissionRate));
+        const { amount, trips, gross, tips } = homeDayEarnings(data ?? [], commissionRate);
         console.log('[home/earnings] fetched', {
           driver_id: profile.id,
           since_utc: sinceUtc.toISOString(),
           trips,
           gross,
+          tips,
           amount,
         });
         setTodayEarnings({ amount, trips });
@@ -499,7 +495,7 @@ function NativeDriverHomeScreen() {
         );
         const { data, error } = await supabase
           .from('rides')
-          .select('final_fare_cup, completed_at')
+          .select(HOME_EARNINGS_SELECT)
           .eq('driver_id', profile.id)
           .eq('status', 'completed')
           .gte('completed_at', yesterdayStartUtc.toISOString())
@@ -508,13 +504,7 @@ function NativeDriverHomeScreen() {
           console.warn('[home/earnings/yesterday] query error', error.message);
           return;
         }
-        const rows = data ?? [];
-        const trips = rows.length;
-        const gross = rows.reduce(
-          (sum: number, r: { final_fare_cup: number | null }) => sum + (r.final_fare_cup ?? 0),
-          0,
-        );
-        const amount = Math.round(gross * (1 - commissionRate));
+        const { amount, trips } = homeDayEarnings(data ?? [], commissionRate);
         setYesterdayEarnings({ amount, trips });
       } catch (err) {
         console.warn('[home/earnings/yesterday] exception', String(err));
