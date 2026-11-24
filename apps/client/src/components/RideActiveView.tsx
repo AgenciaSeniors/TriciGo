@@ -21,7 +21,6 @@ import { incidentService, rideService, trustedContactService, getSupabaseClient,
 import type { DeliveryDetails } from '@tricigo/api';
 import type { RideSplit } from '@tricigo/types';
 import { useRideStore } from '@/stores/ride.store';
-import { withKnownNames } from '@/stores/rideSplits';
 import { colors, darkColors } from '@tricigo/theme';
 import { useRideActions } from '@/hooks/useRide';
 import { useAuthStore } from '@/stores/auth.store';
@@ -81,7 +80,7 @@ export function RideActiveView() {
   const isLoading = useRideStore((s) => s.isLoading);
   const addSplit = useRideStore((s) => s.addSplit);
   const updateSplit = useRideStore((s) => s.updateSplit);
-  const setSplits = useRideStore((s) => s.setSplits);
+  const refreshSplits = useRideStore((s) => s.refreshSplits);
   const splits = useRideStore((s) => s.splits);
   const [splitSheetVisible, setSplitSheetVisible] = useState(false);
   const userId = useAuthStore((s) => s.user?.id);
@@ -521,22 +520,13 @@ export function RideActiveView() {
   // Read the splits when the ride becomes split and again each time it moves
   // on: a declined invite deletes its row, and the channel above only hears
   // inserts and updates, so a decline would stay on screen as "Pendiente".
-  // Only the newest read lands, so an older one cannot bring back a withdrawn
-  // invite or drop one just made.
-  const splitsReadSeqRef = useRef(0);
+  // The store coordinates reads across all screens and preserves mutations.
   useEffect(() => {
     if (!activeRide?.id || !activeRide.is_split) return;
-    const seq = ++splitsReadSeqRef.current;
-    let cancelled = false;
-    rideService.getSplitsForRide(activeRide.id)
-      .then((fresh) => {
-        if (!cancelled && seq === splitsReadSeqRef.current) {
-          setSplits(withKnownNames(fresh, useRideStore.getState().splits));
-        }
-      })
+    const rideId = activeRide.id;
+    refreshSplits(rideId, () => rideService.getSplitsForRide(rideId))
       .catch(() => {});
-    return () => { cancelled = true; };
-  }, [activeRide?.id, activeRide?.is_split, activeRide?.status, setSplits]);
+  }, [activeRide?.id, activeRide?.is_split, activeRide?.status, refreshSplits]);
 
   // I3: pending stop waiting for user confirmation + its fare delta preview.
   const [pendingStop, setPendingStop] = useState<

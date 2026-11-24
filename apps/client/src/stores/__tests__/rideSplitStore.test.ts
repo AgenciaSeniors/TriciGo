@@ -1,0 +1,74 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Ride, RideSplit } from '@tricigo/types';
+
+vi.mock('expo-notifications', () => ({
+  cancelScheduledNotificationAsync: vi.fn(async () => undefined),
+}));
+vi.mock('@react-native-async-storage/async-storage', () => ({
+  default: {
+    setItem: vi.fn(async () => undefined),
+    removeItem: vi.fn(async () => undefined),
+  },
+}));
+vi.mock('@tricigo/utils', () => ({
+  logger: { warn: vi.fn() },
+  deliveryVehicleToSlug: (v: string) => v,
+}));
+
+import { useRideStore } from '../ride.store';
+
+const store = () => useRideStore.getState();
+const a: RideSplit = {
+  id: 'a', ride_id: 'r1', user_id: 'guest', share_pct: 50,
+  amount_trc: null, payment_status: 'pending', invited_by: 'requester',
+  accepted_at: null, paid_at: null, created_at: '2026-10-06T00:00:00Z',
+};
+
+beforeEach(() => {
+  store().resetAll();
+  store().setActiveRide({ id: 'r1', status: 'completed', tip_amount: 100 } as Ride);
+  store().setSplits([a]);
+});
+
+describe('split store integration', () => {
+  it('preserves all three store mutations during a shared read', async () => {
+    const b = { ...a, id: 'b' };
+    const c = { ...a, id: 'c' };
+    store().addSplit(b);
+    let resolve!: (splits: RideSplit[]) => void;
+    const read = store().refreshSplits('r1', () => new Promise((done) => { resolve = done; }));
+    store().removeSplit('a');
+    store().updateSplit({ ...b, accepted_at: '2026-11-24T12:00:00Z' });
+    store().addSplit(c);
+    resolve([a, b]);
+    await read;
+    expect(store().splits).toEqual([{ ...b, accepted_at: '2026-11-24T12:00:00Z' }, c]);
+  });
+
+  it.each(['resetDraft', 'resetAll', 'changeRide', 'cancelRide'] as const)(
+    'invalidates pending reads on %s',
+    async (action) => {
+      let resolve!: (splits: RideSplit[]) => void;
+      const read = store().refreshSplits('r1', () => new Promise((done) => { resolve = done; }));
+      if (action === 'changeRide') store().setActiveRide({ id: 'r2' } as Ride);
+      else if (action === 'cancelRide') {
+        store().updateRideFromRealtime({ id: 'r1', status: 'canceled' } as Ride);
+      } else store()[action]();
+      store().setActiveRide({ id: 'r1' } as Ride);
+      const afterReset = store().splits;
+      resolve([{ ...a, id: 'stale' }]);
+      await read;
+      expect(store().splits).toBe(afterReset);
+    },
+  );
+
+  it('adds the confirmed tip to the latest store value rather than a render snapshot', () => {
+    store().addConfirmedTip('r1', 300);
+    expect(store().activeRide?.tip_amount).toBe(400);
+    store().addConfirmedTip('r1', 200);
+    expect(store().activeRide?.tip_amount).toBe(600);
+    store().setActiveRide({ id: 'r2', tip_amount: 0 } as Ride);
+    store().addConfirmedTip('r1', 300);
+    expect(store().activeRide?.tip_amount).toBe(0);
+  });
+});

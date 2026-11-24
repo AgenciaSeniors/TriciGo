@@ -10,7 +10,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { rideService, walletService } from '@tricigo/api';
 import { formatTRC, equalSplitSharePct, requesterShareTrc } from '@tricigo/utils';
 import { useRideStore } from '@/stores/ride.store';
-import { withKnownNames, splitInviteErrorKind } from '@/stores/rideSplits';
+import { splitInviteErrorKind } from '@/stores/rideSplits';
 import { useAuthStore } from '@/stores/auth.store';
 import { darkColors } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
@@ -29,7 +29,7 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
   const isDark = resolvedScheme === 'dark';
   const userId = useAuthStore((s) => s.user?.id);
   const splits = useRideStore((s) => s.splits);
-  const { addSplit, removeSplit, setSplits } = useRideStore();
+  const { addSplit, removeSplit, refreshSplits } = useRideStore();
   const [phone, setPhone] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -42,19 +42,11 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
   // inserts and updates.
   useEffect(() => {
     if (!visible) return;
-    let cancelled = false;
-    rideService
-      .getSplitsForRide(rideId)
-      .then((fresh) => {
-        if (!cancelled) setSplits(withKnownNames(fresh, useRideStore.getState().splits));
-      })
+    refreshSplits(rideId, () => rideService.getSplitsForRide(rideId))
       .catch(() => {
         // Keep the list the ride screen loaded.
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [visible, rideId, setSplits]);
+  }, [visible, rideId, refreshSplits]);
 
   const handleInvite = async () => {
     if (!phone.trim() || !userId) return;
@@ -104,8 +96,7 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
       }
       // Read the shares back: the earlier invites just went down.
       try {
-        const fresh = await rideService.getSplitsForRide(rideId);
-        setSplits(withKnownNames(fresh, useRideStore.getState().splits));
+        await refreshSplits(rideId, () => rideService.getSplitsForRide(rideId));
       } catch {
         // The realtime UPDATEs bring the new shares too.
       }

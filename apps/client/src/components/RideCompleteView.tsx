@@ -93,7 +93,8 @@ export function RideCompleteView() {
   const splits = useRideStore((s) => s.splits);
   const addSplit = useRideStore((s) => s.addSplit);
   const updateSplit = useRideStore((s) => s.updateSplit);
-  const setSplits = useRideStore((s) => s.setSplits);
+  const refreshSplits = useRideStore((s) => s.refreshSplits);
+  const addConfirmedTip = useRideStore((s) => s.addConfirmedTip);
   const resetAll = useRideStore((s) => s.resetAll);
   const userId = useAuthStore((s) => s.user?.id);
 
@@ -188,8 +189,8 @@ export function RideCompleteView() {
     if (!activeRide?.id || !activeRide.is_split) return;
 
     // Fetch current splits state
-    rideService.getSplitsForRide(activeRide.id)
-      .then((existingSplits) => setSplits(existingSplits))
+    const rideId = activeRide.id;
+    refreshSplits(rideId, () => rideService.getSplitsForRide(rideId))
       .catch(() => {});
 
     splitChannelRef.current = rideService.subscribeToSplits(
@@ -208,7 +209,7 @@ export function RideCompleteView() {
         splitChannelRef.current = null;
       }
     };
-  }, [activeRide?.id, activeRide?.is_split]);
+  }, [activeRide?.id, activeRide?.is_split, refreshSplits, addSplit, updateSplit]);
 
   // UBER-4.1: When rating changes, pre-select first tag of the appropriate category
   const ratingCategory = selectedRating ? (selectedRating >= 4 ? 'positive' : 'negative') : null;
@@ -293,6 +294,7 @@ export function RideCompleteView() {
     setSendingTip(true);
     try {
       await rideService.addTip(activeRide.id, userId, amount);
+      addConfirmedTip(activeRide.id, amount);
       setTipSent(true);
       setShowTipConfetti(true);
       triggerHaptic('success');

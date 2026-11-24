@@ -1,5 +1,60 @@
 import type { RideSplit } from '@tricigo/types';
 
+interface SplitReadState {
+  activeRide: { id: string } | null;
+  splits: RideSplit[];
+}
+
+/**
+ * One reader per store, shared by every screen. Only the last read started
+ * may land. Store mutations replace rows immutably, so a snapshot lets us
+ * preserve inserts, removals and updates made while that read was pending.
+ * No retries: every call makes exactly one request.
+ *
+ * A read still lands after the screen that started it closes: the list lives
+ * in the store, and the ride check below is what matters. Dropping it would
+ * also drop the older read it superseded, and nothing would refresh the list.
+ */
+export function createSplitReader(
+  getState: () => SplitReadState,
+  apply: (splits: RideSplit[]) => void,
+) {
+  let sequence = 0;
+  return {
+    invalidate: () => { sequence += 1; },
+    read: async (rideId: string, fetch: () => Promise<RideSplit[]>): Promise<void> => {
+      if (getState().activeRide?.id !== rideId) return;
+      const turn = ++sequence;
+      const before = new Map(getState().splits.map((s) => [s.id, s] as const));
+      const fresh = await fetch();
+      const state = getState();
+      if (turn !== sequence || state.activeRide?.id !== rideId) return;
+
+      const current = new Map(state.splits.map((s) => [s.id, s] as const));
+      const merged = fresh.filter((s) => !before.has(s.id) || current.has(s.id));
+      // A changed row wins over the read, even if that read omitted it. The
+      // read still fills what the row lacks: a realtime row has no name.
+      for (const split of state.splits) {
+        if (before.get(split.id) !== split) {
+          const index = merged.findIndex((s) => s.id === split.id);
+          if (index === -1) merged.push(split);
+          else merged[index] = { ...merged[index], ...stripUndefined(split) };
+        }
+      }
+      apply(withKnownNames(merged, state.splits));
+    },
+  };
+}
+
+/** Mirror a successful add_tip response in the current ride only. */
+export function withConfirmedTip<T extends { id: string; tip_amount?: number | null }>(
+  ride: T | null,
+  rideId: string,
+  amount: number,
+): T | null {
+  return ride?.id === rideId ? { ...ride, tip_amount: (ride.tip_amount ?? 0) + amount } : ride;
+}
+
 /**
  * Adds a split to the list, or merges it into the one with the same id. The
  * requester's own invite result and the realtime INSERT for it both arrive;
