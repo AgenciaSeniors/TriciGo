@@ -203,3 +203,38 @@ describe('fireRideStatusEffects — completed', () => {
     expect(toastShow).not.toHaveBeenCalled();
   });
 });
+
+// QA R9-05: on a delivery the sender got "Viaje iniciado · ¡Disfruta el trayecto!",
+// "Llegaste a tu destino" and "Viaje completado", as if they were riding.
+describe('fireRideStatusEffects — delivery copy', () => {
+  it('tells the sender the package is on its way when the trip starts', () => {
+    fireRideStatusEffects('arrived_at_pickup', makeRide({ status: 'in_progress', ride_mode: 'cargo' }));
+    expect(scheduleLocalNotification).toHaveBeenCalledWith(
+      'delivery_trip.trip_started_notif',
+      'delivery_trip.trip_started_body',
+    );
+  });
+
+  it('tells the sender the package reached the destination', () => {
+    fireRideStatusEffects('in_progress', makeRide({ status: 'arrived_at_destination', ride_mode: 'cargo' }));
+    expect(scheduleLocalNotification).toHaveBeenCalledWith(
+      'delivery_trip.arrived_at_destination_title',
+      'delivery_trip.arrived_at_destination_body',
+    );
+  });
+
+  it('says the package was delivered and asks to rate the delivery', () => {
+    fireRideStatusEffects('arrived_at_destination', makeRide({ status: 'completed', ride_mode: 'cargo' }));
+    expect(scheduleLocalNotification).toHaveBeenCalledWith('delivery_trip.trip_completed_notif', '');
+    const reminder = (scheduleNotificationAsync.mock.calls.at(-1) as unknown[] | undefined)?.[0] as
+      | { content?: { title?: string; body?: string } }
+      | undefined;
+    expect(reminder?.content?.title).toBe('delivery_trip.rate_reminder_title');
+    expect(reminder?.content?.body).toBe('delivery_trip.rate_reminder_body');
+  });
+
+  it('keeps the ride copy on a passenger ride', () => {
+    fireRideStatusEffects('arrived_at_pickup', makeRide({ status: 'in_progress', ride_mode: 'passenger' }));
+    expect(scheduleLocalNotification).toHaveBeenCalledWith('ride.trip_started_notif', 'ride.trip_started_body');
+  });
+});
