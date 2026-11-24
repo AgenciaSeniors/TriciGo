@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import type { Ride } from '@tricigo/types';
 import { periodEarningsStats } from '../periodEarningsStats';
@@ -21,6 +23,16 @@ const trips = [
   trip({ final_fare_cup: 5000, commission_amount: 750, tip_amount: 500, actual_duration_s: 1800 }),
   trip({ final_fare_cup: 5000, tip_amount: 0, actual_duration_s: 1800 }),
 ];
+
+describe('the earnings tab', () => {
+  it('takes its period figures from periodEarningsStats (an inline sum could drop the tips again)', () => {
+    const screen = readFileSync(resolve(__dirname, '../../../app/(tabs)/earnings.tsx'), 'utf8');
+    expect(screen).toMatch(/periodEarningsStats\(periodTrips, commissionRate\)/);
+    // No second formula for the net or the commission on the screen.
+    expect(screen).not.toMatch(/netEarnings\s*=/);
+    expect(screen).not.toMatch(/totalCommission\s*\+=/);
+  });
+});
 
 describe('periodEarningsStats (the main figure of the earnings tab)', () => {
   it('counts the tips in the net, like the chart, the goal card and the previous period', () => {
