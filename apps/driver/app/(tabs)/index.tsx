@@ -30,7 +30,7 @@ import {
   formatTime,
 } from '@tricigo/utils';
 import { systemDropNotice } from '@/lib/systemDropNotice';
-import { homeDayEarnings } from '@/utils/homeDayEarnings';
+import { HOME_EARNINGS_SELECT, homeDayEarnings } from '@/utils/homeDayEarnings';
 import { openNavigation } from '@/utils/navigation';
 import { useLocationStore } from '@/stores/location.store';
 import { useDriverStore } from '@/stores/driver.store';
@@ -426,7 +426,7 @@ function NativeDriverHomeScreen() {
         const sinceUtc = havanaMidnightUtc();
         const { data, error } = await supabase
           .from('rides')
-          .select('final_fare_cup, tip_amount, completed_at')
+          .select(HOME_EARNINGS_SELECT)
           .eq('driver_id', profile.id)
           .eq('status', 'completed')
           .gte('completed_at', sinceUtc.toISOString());
@@ -495,7 +495,7 @@ function NativeDriverHomeScreen() {
         );
         const { data, error } = await supabase
           .from('rides')
-          .select('final_fare_cup, tip_amount, completed_at')
+          .select(HOME_EARNINGS_SELECT)
           .eq('driver_id', profile.id)
           .eq('status', 'completed')
           .gte('completed_at', yesterdayStartUtc.toISOString())

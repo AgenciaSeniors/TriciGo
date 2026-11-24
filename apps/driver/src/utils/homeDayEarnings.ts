@@ -1,3 +1,9 @@
+/**
+ * The columns the home "Hoy" / "Ayer" queries select. `tip_amount` has to be
+ * here: a column left out comes back undefined and the tip counts as 0.
+ */
+export const HOME_EARNINGS_SELECT = 'final_fare_cup, tip_amount, completed_at';
+
 /** The columns of a completed ride the home "Hoy" / "Ayer" queries select. */
 export interface HomeEarningsRow {
   final_fare_cup: number | null;

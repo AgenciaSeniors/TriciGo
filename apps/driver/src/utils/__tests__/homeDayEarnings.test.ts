@@ -1,5 +1,21 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, it, expect } from 'vitest';
-import { homeDayEarnings } from '../homeDayEarnings';
+import { HOME_EARNINGS_SELECT, homeDayEarnings } from '../homeDayEarnings';
+
+describe('the home "Hoy" / "Ayer" queries', () => {
+  it('ask for the tip with the fare', () => {
+    const columns = HOME_EARNINGS_SELECT.split(',').map((c) => c.trim());
+    expect(columns).toEqual(expect.arrayContaining(['final_fare_cup', 'tip_amount', 'completed_at']));
+  });
+
+  it('both use that column list (an inline select could drop the tip again)', () => {
+    const home = readFileSync(resolve(__dirname, '../../../app/(tabs)/index.tsx'), 'utf8');
+    // The "Hoy" query and the "Ayer" query, and no other select of final_fare_cup on the home.
+    expect(home.match(/\.select\(HOME_EARNINGS_SELECT\)/g) ?? []).toHaveLength(2);
+    expect(home).not.toMatch(/\.select\(['"`][^'"`]*final_fare_cup/);
+  });
+});
 
 describe('homeDayEarnings (the "Hoy" / "Ayer" figures on the driver home)', () => {
   it('adds the tips to the fares after commission', () => {
