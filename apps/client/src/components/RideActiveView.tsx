@@ -8,7 +8,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { StopsList } from '@tricigo/ui';
-import { formatTRC, formatCUP, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, riderExpectedFareTrc, isFinishAwaitingRider } from '@tricigo/utils';
+import { formatTRC, formatCUP, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, riderExpectedFareTrc, isFinishAwaitingRider, canInviteToSplit, requesterShareTrc, splitAmountTrc } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useTranslation } from '@tricigo/i18n';
 import Toast from 'react-native-toast-message';
@@ -21,6 +21,7 @@ import { incidentService, rideService, trustedContactService, getSupabaseClient,
 import type { DeliveryDetails } from '@tricigo/api';
 import type { RideSplit } from '@tricigo/types';
 import { useRideStore } from '@/stores/ride.store';
+import { colors, darkColors } from '@tricigo/theme';
 import { useRideActions } from '@/hooks/useRide';
 import { useAuthStore } from '@/stores/auth.store';
 import { useThemeStore } from '@/stores/theme.store';
@@ -40,6 +41,7 @@ import { ETABadge } from '@tricigo/ui/ETABadge';
 import { DriverCard } from '@tricigo/ui/DriverCard';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { CancelRideSheet } from '@/components/CancelRideSheet';
+import { FareSplitSheet } from '@/components/FareSplitSheet';
 import { SafetySheet } from '@/components/SafetySheet';
 import { AddressSearchInput } from '@/components/AddressSearchInput';
 import { ConfirmLocationScreen } from '@/components/ConfirmLocationScreen';
@@ -78,7 +80,9 @@ export function RideActiveView() {
   const isLoading = useRideStore((s) => s.isLoading);
   const addSplit = useRideStore((s) => s.addSplit);
   const updateSplit = useRideStore((s) => s.updateSplit);
-  const setSplits = useRideStore((s) => s.setSplits);
+  const refreshSplits = useRideStore((s) => s.refreshSplits);
+  const splits = useRideStore((s) => s.splits);
+  const [splitSheetVisible, setSplitSheetVisible] = useState(false);
   const userId = useAuthStore((s) => s.user?.id);
   const userFullName = useAuthStore((s) => s.user?.full_name ?? null);
   const { cancelRide } = useRideActions();
@@ -492,11 +496,7 @@ export function RideActiveView() {
 
     if (!activeRide?.id || !activeRide.is_split) return;
 
-    // Fetch existing splits
-    rideService.getSplitsForRide(activeRide.id)
-      .then((existingSplits) => setSplits(existingSplits))
-      .catch(() => {});
-
+    // The list itself is read by the effect below.
     splitChannelRef.current = rideService.subscribeToSplits(
       activeRide.id,
       // Bugfix: realtime callbacks are typed `Record<string, unknown>`
@@ -516,6 +516,17 @@ export function RideActiveView() {
       }
     };
   }, [activeRide?.id, activeRide?.is_split]);
+
+  // Read the splits when the ride becomes split and again each time it moves
+  // on: a declined invite deletes its row, and the channel above only hears
+  // inserts and updates, so a decline would stay on screen as "Pendiente".
+  // The store coordinates reads across all screens and preserves mutations.
+  useEffect(() => {
+    if (!activeRide?.id || !activeRide.is_split) return;
+    const rideId = activeRide.id;
+    refreshSplits(rideId, () => rideService.getSplitsForRide(rideId))
+      .catch(() => {});
+  }, [activeRide?.id, activeRide?.is_split, activeRide?.status, refreshSplits]);
 
   // I3: pending stop waiting for user confirmation + its fare delta preview.
   const [pendingStop, setPendingStop] = useState<
@@ -1676,6 +1687,93 @@ export function RideActiveView() {
         );
       })()}
 
+      {/* Dividir tarifa (QA R9-01). Until 2026-11 it lived only in the
+          booking review, which nothing shows since a298a627, so no screen
+          offered it. It belongs here: the invite needs the ride. The button
+          shows on a TriciCoin ride before pickup (canInviteToSplit): the
+          split_insert policy refuses invites once the trip starts, and
+          createSplitInvite refuses any other payment method. Once the trip
+          starts the invitees and the shares stay on screen, without it. */}
+      {(() => {
+        const canInvite = canInviteToSplit(activeRide);
+        if (!canInvite && splits.length === 0) return null;
+        const fareTrc = riderExpectedFareTrc(activeRide) ?? riderExpectedFareCup(activeRide);
+        const hasSplits = splits.length > 0;
+        const headerLabel = hasSplits
+          ? t('ride.split_with_count', {
+              count: splits.length,
+              defaultValue: 'Dividido con {{count}} persona(s)',
+            })
+          : t('ride.split_fare', { defaultValue: 'Dividir tarifa' });
+        const header = (
+          <>
+            <Ionicons
+              name="people-outline"
+              size={20}
+              color={hasSplits ? colors.brand.orange : isDark ? darkColors.text.secondary : colors.neutral[500]}
+            />
+            <Text variant="body" color={hasSplits ? 'accent' : 'secondary'} className="ml-3 flex-1">
+              {headerLabel}
+            </Text>
+            {canInvite && (
+              <Ionicons
+                name="chevron-forward"
+                size={16}
+                color={isDark ? darkColors.text.secondary : colors.neutral[400]}
+              />
+            )}
+          </>
+        );
+        return (
+          <Card variant="outlined" padding="md" className="mb-4">
+            {canInvite ? (
+              <Pressable
+                className="flex-row items-center"
+                onPress={() => setSplitSheetVisible(true)}
+                accessibilityRole="button"
+                accessibilityLabel={headerLabel}
+              >
+                {header}
+              </Pressable>
+            ) : (
+              <View className="flex-row items-center">{header}</View>
+            )}
+            {hasSplits && (
+              <View className="mt-3">
+                <View className="flex-row justify-between items-center py-1">
+                  <Text variant="bodySmall">
+                    {t('ride.split_your_share', { defaultValue: 'Tu parte' })}
+                  </Text>
+                  <Text variant="bodySmall" className="font-bold">
+                    ~{formatTRC(requesterShareTrc(fareTrc, splits))}
+                  </Text>
+                </View>
+                {splits.map((split) => (
+                  <View
+                    key={split.id}
+                    className="flex-row justify-between items-center py-1 border-t border-neutral-100 dark:border-neutral-800"
+                  >
+                    <View className="flex-1 mr-2">
+                      <Text variant="bodySmall" numberOfLines={1}>
+                        {split.user_name || split.user_phone || '...'}
+                      </Text>
+                      <Text variant="caption" color={split.accepted_at ? 'accent' : 'secondary'}>
+                        {split.accepted_at
+                          ? t('ride.split_accepted', { defaultValue: 'Aceptado' })
+                          : t('ride.split_pending', { defaultValue: 'Pendiente' })}
+                      </Text>
+                    </View>
+                    <Text variant="bodySmall" className="font-bold">
+                      ~{formatTRC(splitAmountTrc(fareTrc, split.share_pct))}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            )}
+          </Card>
+        );
+      })()}
+
       {/* Cancel button */}
       {canCancel && (
         <>
@@ -1815,6 +1913,14 @@ export function RideActiveView() {
           </>
         )}
       </BottomSheet>
+
+      <FareSplitSheet
+        // Closes by itself once the trip starts: the server refuses new invites.
+        visible={splitSheetVisible && canInviteToSplit(activeRide)}
+        onClose={() => setSplitSheetVisible(false)}
+        rideId={activeRide.id}
+        estimatedFareTrc={riderExpectedFareTrc(activeRide) ?? riderExpectedFareCup(activeRide)}
+      />
 
       {/* Cancel ride bottom sheet */}
       <CancelRideSheet

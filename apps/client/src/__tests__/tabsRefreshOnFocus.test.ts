@@ -107,11 +107,13 @@ import WalletScreen from '../../app/(tabs)/wallet';
 interface Deferred<T> {
   promise: Promise<T>;
   resolve: (value: T) => void;
+  reject: (error: Error) => void;
 }
 function deferred<T>(): Deferred<T> {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((r) => { resolve = r; });
-  return { promise, resolve };
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((r, fail) => { resolve = r; reject = fail; });
+  return { promise, resolve, reject };
 }
 
 let root: Root | null = null;
@@ -179,6 +181,97 @@ function rides(count: number, from = 0) {
 describe('Mis viajes (native) on focus', () => {
   beforeEach(() => {
     rideApi.getScheduledRides.mockResolvedValue([]);
+  });
+
+  it.each(['success', 'error'])('does not restore scheduled rides from an initial %s after a newer empty result', async (outcome) => {
+    const initial = deferred<unknown[]>();
+    rideApi.getScheduledRides.mockReturnValueOnce(initial.promise);
+    rideApi.getRideHistoryFiltered.mockResolvedValue([ride('a', 'Capitolio')]);
+    await mount(RidesScreen);
+    expect(rideApi.getScheduledRides).toHaveBeenCalledTimes(1);
+
+    await act(async () => { focusScreen(); });
+    await settle();
+    expect(rideApi.getScheduledRides).toHaveBeenCalledTimes(2);
+    expect(screenText()).not.toContain('VIAJES PROGRAMADOS');
+
+    if (outcome === 'error') initial.reject(new Error('Network request failed'));
+    else initial.resolve([
+      ride('s', 'Coppelia', { status: 'searching', is_scheduled: true, scheduled_at: '2026-12-01T15:00:00Z' }),
+    ]);
+    await settle();
+    expect(screenText()).not.toContain('VIAJES PROGRAMADOS');
+    expect(screenText()).not.toContain('Error al cargar viajes');
+    expect(screenText()).toContain('Capitolio');
+  });
+
+  it('keeps newer scheduled rides when the initial request fails', async () => {
+    const initial = deferred<unknown[]>();
+    rideApi.getScheduledRides.mockReturnValueOnce(initial.promise);
+    rideApi.getRideHistoryFiltered.mockResolvedValue([ride('a', 'Capitolio')]);
+    await mount(RidesScreen);
+
+    rideApi.getScheduledRides.mockResolvedValueOnce([
+      ride('s', 'Coppelia', { status: 'searching', is_scheduled: true, scheduled_at: '2026-12-01T15:00:00Z' }),
+    ]);
+    await act(async () => { focusScreen(); });
+    await settle();
+    expect(screenText()).toContain('VIAJES PROGRAMADOS');
+
+    initial.reject(new Error('Network request failed'));
+    await settle();
+    expect(screenText()).toContain('VIAJES PROGRAMADOS');
+    expect(screenText()).not.toContain('Error al cargar viajes');
+  });
+
+  it.each(['filter', 'page'])('keeps a pending scheduled read after a history %s change', async (change) => {
+    const scheduled = deferred<unknown[]>();
+    rideApi.getRideHistoryFiltered.mockResolvedValue(rides(20));
+    if (change === 'filter') rideApi.getScheduledRides.mockReturnValueOnce(scheduled.promise);
+    await mount(RidesScreen);
+
+    if (change === 'page') {
+      rideApi.getScheduledRides.mockReturnValueOnce(scheduled.promise);
+      await act(async () => { focusScreen(); });
+      await settle();
+      rideApi.getRideHistoryFiltered.mockResolvedValueOnce(rides(5, 20));
+      click('rides_history.load_more');
+    } else {
+      rideApi.getRideHistoryFiltered.mockResolvedValueOnce([ride('c', 'Viaje cancelado', { status: 'canceled' })]);
+      click('filter-canceled');
+    }
+    await settle();
+    expect(rideApi.getScheduledRides).toHaveBeenCalledTimes(change === 'filter' ? 1 : 2);
+    expect(screenText()).toContain(change === 'filter' ? 'Viaje cancelado' : 'Recogida 24');
+
+    scheduled.resolve([
+      ride('s', 'Coppelia', { status: 'searching', is_scheduled: true, scheduled_at: '2026-12-01T15:00:00Z' }),
+    ]);
+    await settle();
+    expect(screenText()).toContain('VIAJES PROGRAMADOS');
+    expect(screenText()).toContain(change === 'filter' ? 'Viaje cancelado' : 'Recogida 24');
+  });
+
+  it.each([
+    ['focus', focusScreen],
+    ['foreground', appComesToForeground],
+  ] as const)('refreshes on %s while the initial history is pending', async (_event, returnToScreen) => {
+    const initial = deferred<unknown[]>();
+    rideApi.getRideHistoryFiltered.mockReturnValueOnce(initial.promise);
+    await mount(RidesScreen);
+    expect(rideApi.getRideHistoryFiltered).toHaveBeenCalledTimes(1);
+    expect(rideApi.getScheduledRides).toHaveBeenCalledTimes(1);
+
+    rideApi.getRideHistoryFiltered.mockResolvedValueOnce([ride('n', 'Viaje nuevo')]);
+    await act(async () => { returnToScreen(); });
+    await settle();
+    expect(rideApi.getRideHistoryFiltered).toHaveBeenCalledTimes(2);
+    expect(screenText()).toContain('Viaje nuevo');
+
+    initial.resolve([ride('a', 'Capitolio')]);
+    await settle();
+    expect(screenText()).toContain('Viaje nuevo');
+    expect(screenText()).not.toContain('Capitolio');
   });
 
   it('reloads the history and the scheduled rides when the tab regains focus, keeping the list on screen', async () => {
@@ -269,6 +362,23 @@ describe('Mis viajes (native) pull-to-refresh', () => {
     ]);
   });
 
+  it('applies the successful focus read when a newer pull-to-refresh fails', async () => {
+    rideApi.getRideHistoryFiltered.mockResolvedValueOnce([ride('a', 'Capitolio')]);
+    await mount(RidesScreen);
+
+    const focusRead = deferred<unknown[]>();
+    rideApi.getRideHistoryFiltered.mockReturnValueOnce(focusRead.promise);
+    await act(async () => { focusScreen(); });
+    rideApi.getRideHistoryFiltered.mockRejectedValueOnce(new Error('Network request failed'));
+    click('pull-to-refresh');
+    await settle();
+
+    focusRead.resolve([ride('n', 'Viaje nuevo'), ride('a', 'Capitolio')]);
+    await settle();
+    expect(screenText()).toContain('Viaje nuevo');
+    expect(screenText()).not.toContain('Error al cargar viajes');
+  });
+
   it('keeps the scheduled rides on screen', async () => {
     rideApi.getRideHistoryFiltered.mockResolvedValue([ride('a', 'Capitolio')]);
     await mount(RidesScreen);
@@ -334,6 +444,93 @@ describe('TriciCoin (native) on focus', () => {
     walletApi.getAccount.mockResolvedValue({ id: 'acc-1' });
     walletApi.getTransactions.mockResolvedValue([]);
     walletApi.getReceipts.mockResolvedValue([]);
+  });
+
+  it.each([
+    ['focus', focusScreen],
+    ['foreground', appComesToForeground],
+  ] as const)('refreshes on %s while the initial balance is pending', async (_event, returnToScreen) => {
+    const initial = deferred<ReturnType<typeof balance>>();
+    walletApi.getBalance.mockReturnValueOnce(initial.promise);
+    await mount(WalletScreen);
+    expect(walletApi.getBalance).toHaveBeenCalledTimes(1);
+
+    walletApi.getBalance.mockResolvedValueOnce(balance(5594));
+    await act(async () => { returnToScreen(); });
+    await settle();
+    expect(walletApi.getBalance).toHaveBeenCalledTimes(2);
+
+    initial.resolve(balance(5794));
+    await settle();
+    expect(screenText()).toContain(formatTriciCoin(5594));
+    expect(screenText()).not.toContain(formatTriciCoin(5794));
+    expect(walletApi.getTransactions).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a page loaded while a focus refresh of the first page was pending', async () => {
+    walletApi.getBalance.mockResolvedValue(balance(5794));
+    walletApi.getTransactions.mockResolvedValueOnce(movements(20));
+    await mount(WalletScreen);
+
+    const focusRead = deferred<unknown[]>();
+    walletApi.getTransactions.mockReturnValueOnce(focusRead.promise);
+    await act(async () => { focusScreen(); });
+    await settle();
+    expect(walletApi.getTransactions).toHaveBeenLastCalledWith('acc-1', 0, 20);
+
+    walletApi.getTransactions.mockResolvedValueOnce(movements(20, 20));
+    click('end-reached');
+    await settle();
+    expect(walletApi.getTransactions).toHaveBeenLastCalledWith('acc-1', 1, 20);
+    expect(screenText()).toContain('Movimiento 39');
+
+    focusRead.resolve(movements(20));
+    await settle();
+    expect(screenText()).toContain('Movimiento 0');
+    expect(screenText()).toContain('Movimiento 39');
+
+    walletApi.getTransactions.mockResolvedValueOnce(movements(40));
+    await act(async () => { focusScreen(); });
+    await settle();
+    expect(walletApi.getTransactions).toHaveBeenLastCalledWith('acc-1', 0, 40);
+    expect(screenText()).toContain('Movimiento 39');
+  });
+
+  it('keeps a page completed before a newer focus refresh answers, while applying its balance', async () => {
+    walletApi.getBalance.mockResolvedValue(balance(5594)).mockResolvedValueOnce(balance(5794));
+    walletApi.getTransactions.mockResolvedValueOnce(movements(20));
+    await mount(WalletScreen);
+
+    const nextPage = deferred<unknown[]>();
+    walletApi.getTransactions.mockReturnValueOnce(nextPage.promise);
+    click('end-reached');
+    await settle();
+    expect(walletApi.getTransactions).toHaveBeenLastCalledWith('acc-1', 1, 20);
+
+    const focusRead = deferred<unknown[]>();
+    walletApi.getTransactions.mockReturnValueOnce(focusRead.promise);
+    await act(async () => { focusScreen(); });
+    await settle();
+    expect(walletApi.getTransactions).toHaveBeenLastCalledWith('acc-1', 0, 20);
+
+    nextPage.resolve(movements(20, 20));
+    await settle();
+    expect(screenText()).toContain('Movimiento 39');
+
+    focusRead.resolve(movements(20));
+    await settle();
+    expect(screenText()).toContain('Movimiento 0');
+    expect(screenText()).toContain('Movimiento 39');
+    expect(screenText()).toContain(formatTriciCoin(5594));
+    expect(screenText()).not.toContain(formatTriciCoin(5794));
+
+    // An explicit pull still resets the list to the first page.
+    walletApi.getTransactions.mockResolvedValueOnce(movements(20));
+    click('pull-to-refresh');
+    await settle();
+    expect(walletApi.getTransactions).toHaveBeenLastCalledWith('acc-1', 0, 20);
+    expect(screenText()).toContain('Movimiento 19');
+    expect(screenText()).not.toContain('Movimiento 39');
   });
 
   it('re-reads the balance when the tab regains focus, keeping the screen up', async () => {

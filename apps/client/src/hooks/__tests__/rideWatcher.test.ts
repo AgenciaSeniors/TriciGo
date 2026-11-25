@@ -262,6 +262,24 @@ describe('startRideWatcher', () => {
     expect(useRideStore.getState().activeRide?.finish_confirmed_at).toBe('2026-11-21T16:17:00Z');
   });
 
+  // QA R9-01: an invite made outside the sheet (the web, or another device)
+  // sets is_split with no status change. The ride screen listens to the splits
+  // channel and reads the list only once the store has is_split.
+  it('brings is_split when the ride becomes split, with no status change', async () => {
+    const ride = makeRide({ status: 'accepted', payment_method: 'tricicoin' });
+    const split = { ...ride, is_split: true } as Ride;
+    getActiveRide.mockResolvedValueOnce(ride).mockResolvedValue(split);
+    getRideWithDriver.mockResolvedValue(withDriver(ride));
+
+    stop = startRideWatcher('rider-1');
+    await settle();
+    expect(useRideStore.getState().activeRide?.is_split ?? false).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(useRideStore.getState().activeRide?.is_split).toBe(true);
+    expect(fireRideStatusEffects).not.toHaveBeenCalled();
+  });
+
   // QA R5-09, 2026-11-21, Samsung on Android 16: bringing the app back after
   // the driver accepted showed "¡Conductor asignado!" twice. The foreground
   // check and the 3 s tick overlapped, both saw searching -> accepted, and
