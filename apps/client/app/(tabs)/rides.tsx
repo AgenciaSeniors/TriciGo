@@ -485,6 +485,13 @@ function NativeRidesScreen() {
     return () => { queryGenerationRef.current++; };
   }, [userId, page, filters]);
 
+  // Scheduled rides depend only on the rider, not the history's filters/pages.
+  const scheduledGenerationRef = useRef(0);
+  useEffect(() => {
+    scheduledGenerationRef.current++;
+    return () => { scheduledGenerationRef.current++; };
+  }, [userId]);
+
   // Tabs stay mounted: a real return must refresh even during the first load.
   // Suppress only the focus delivered by the hook's mounting effect.
   const [reloadTick, setReloadTick] = useState(0);
@@ -505,11 +512,11 @@ function NativeRidesScreen() {
   // A scheduled-read failure leaves the last successful result on screen.
   const fetchScheduledRides = useCallback(async () => {
     if (!userId) return;
-    const generation = queryGenerationRef.current;
+    const generation = scheduledGenerationRef.current;
     const seq = ++scheduledSeqRef.current;
     try {
       const rows = await rideService.getScheduledRides(userId);
-      if (generation !== queryGenerationRef.current || seq <= appliedSeqRef.current.scheduled) return;
+      if (generation !== scheduledGenerationRef.current || seq <= appliedSeqRef.current.scheduled) return;
       appliedSeqRef.current.scheduled = seq;
       setScheduledRides(rows);
     } catch {

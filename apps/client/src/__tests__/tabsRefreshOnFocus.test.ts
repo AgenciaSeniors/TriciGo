@@ -220,6 +220,34 @@ describe('Mis viajes (native) on focus', () => {
     expect(screenText()).not.toContain('Error al cargar viajes');
   });
 
+  it.each(['filter', 'page'])('keeps a pending scheduled read after a history %s change', async (change) => {
+    const scheduled = deferred<unknown[]>();
+    rideApi.getRideHistoryFiltered.mockResolvedValue(rides(20));
+    if (change === 'filter') rideApi.getScheduledRides.mockReturnValueOnce(scheduled.promise);
+    await mount(RidesScreen);
+
+    if (change === 'page') {
+      rideApi.getScheduledRides.mockReturnValueOnce(scheduled.promise);
+      await act(async () => { focusScreen(); });
+      await settle();
+      rideApi.getRideHistoryFiltered.mockResolvedValueOnce(rides(5, 20));
+      click('rides_history.load_more');
+    } else {
+      rideApi.getRideHistoryFiltered.mockResolvedValueOnce([ride('c', 'Viaje cancelado', { status: 'canceled' })]);
+      click('filter-canceled');
+    }
+    await settle();
+    expect(rideApi.getScheduledRides).toHaveBeenCalledTimes(change === 'filter' ? 1 : 2);
+    expect(screenText()).toContain(change === 'filter' ? 'Viaje cancelado' : 'Recogida 24');
+
+    scheduled.resolve([
+      ride('s', 'Coppelia', { status: 'searching', is_scheduled: true, scheduled_at: '2026-12-01T15:00:00Z' }),
+    ]);
+    await settle();
+    expect(screenText()).toContain('VIAJES PROGRAMADOS');
+    expect(screenText()).toContain(change === 'filter' ? 'Viaje cancelado' : 'Recogida 24');
+  });
+
   it.each([
     ['focus', focusScreen],
     ['foreground', appComesToForeground],
@@ -462,6 +490,43 @@ describe('TriciCoin (native) on focus', () => {
     await settle();
     expect(walletApi.getTransactions).toHaveBeenLastCalledWith('acc-1', 0, 40);
     expect(screenText()).toContain('Movimiento 39');
+  });
+
+  it('keeps a page completed before a newer focus refresh answers, while applying its balance', async () => {
+    walletApi.getBalance.mockResolvedValue(balance(5594)).mockResolvedValueOnce(balance(5794));
+    walletApi.getTransactions.mockResolvedValueOnce(movements(20));
+    await mount(WalletScreen);
+
+    const nextPage = deferred<unknown[]>();
+    walletApi.getTransactions.mockReturnValueOnce(nextPage.promise);
+    click('end-reached');
+    await settle();
+    expect(walletApi.getTransactions).toHaveBeenLastCalledWith('acc-1', 1, 20);
+
+    const focusRead = deferred<unknown[]>();
+    walletApi.getTransactions.mockReturnValueOnce(focusRead.promise);
+    await act(async () => { focusScreen(); });
+    await settle();
+    expect(walletApi.getTransactions).toHaveBeenLastCalledWith('acc-1', 0, 20);
+
+    nextPage.resolve(movements(20, 20));
+    await settle();
+    expect(screenText()).toContain('Movimiento 39');
+
+    focusRead.resolve(movements(20));
+    await settle();
+    expect(screenText()).toContain('Movimiento 0');
+    expect(screenText()).toContain('Movimiento 39');
+    expect(screenText()).toContain(formatTriciCoin(5594));
+    expect(screenText()).not.toContain(formatTriciCoin(5794));
+
+    // An explicit pull still resets the list to the first page.
+    walletApi.getTransactions.mockResolvedValueOnce(movements(20));
+    click('pull-to-refresh');
+    await settle();
+    expect(walletApi.getTransactions).toHaveBeenLastCalledWith('acc-1', 0, 20);
+    expect(screenText()).toContain('Movimiento 19');
+    expect(screenText()).not.toContain('Movimiento 39');
   });
 
   it('re-reads the balance when the tab regains focus, keeping the screen up', async () => {

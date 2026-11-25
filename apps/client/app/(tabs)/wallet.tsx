@@ -809,7 +809,10 @@ function NativeWalletScreen() {
         const pages = options?.keepLoadedPages ? pageRef.current + 1 : 1;
         const limit = pages * PAGE_SIZE;
         const txns = await walletService.getTransactions(account.id, 0, limit);
-        if (takes('movements')) {
+        // Pagination may have completed since this quiet read started. An
+        // incomplete replacement must not consume the applied sequence either.
+        const coversLoadedPages = !options?.keepLoadedPages || pages >= pageRef.current + 1;
+        if (coversLoadedPages && takes('movements')) {
           setTransactions(txns as TransactionWithAmount[]);
           pageRef.current = pages - 1;
           setPage(pages - 1);
