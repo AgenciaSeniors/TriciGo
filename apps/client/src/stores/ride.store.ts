@@ -19,7 +19,7 @@ import type { GeoPoint } from '@tricigo/utils';
 import type { SignupPromotion } from '@tricigo/api';
 import { logger, deliveryVehicleToSlug } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
-import { upsertSplit } from './rideSplits';
+import { createSplitReader, reconcileSplit, upsertSplit, withConfirmedTip } from './rideSplits';
 
 export type RideFlowStep =
   | 'idle'
@@ -219,7 +219,11 @@ interface RideState {
   setPrefetchedPickup: (pickup: LocationDraft | null) => void;
   swapPickupDropoff: () => void;
   setSplits: (splits: RideSplit[]) => void;
+  refreshSplits: (rideId: string, fetch: () => Promise<RideSplit[]>) => Promise<void>;
+  addConfirmedTip: (rideId: string, amount: number) => void;
   addSplit: (split: RideSplit) => void;
+  /** addSplit, only while `rideId` is still the active ride (an invite answer can land late). */
+  addSplitForRide: (rideId: string, split: RideSplit) => void;
   removeSplit: (splitId: string) => void;
   updateSplit: (split: RideSplit) => void;
   setSearchingDrivers: (drivers: SearchingDriverPresence[]) => void;
@@ -233,7 +237,9 @@ interface RideState {
   resetAll: () => void;
 }
 
-export const useRideStore = create<RideState>((set, get) => ({
+export const useRideStore = create<RideState>((set, get) => {
+  const splitReader = createSplitReader(get, (splits) => set({ splits }));
+  return {
   flowStep: 'idle',
   draft: { ...defaultDraft },
   fareEstimate: null,
@@ -368,7 +374,13 @@ export const useRideStore = create<RideState>((set, get) => ({
 
   setFareEstimate: (fareEstimate) => set({ fareEstimate, fareEstimatedAt: fareEstimate ? Date.now() : null }),
 
-  setActiveRide: (activeRide) => set({ activeRide }),
+  setActiveRide: (activeRide) => {
+    if (get().activeRide?.id !== activeRide?.id) splitReader.invalidate();
+    set({ activeRide });
+  },
+
+  addConfirmedTip: (rideId, amount) =>
+    set((s) => ({ activeRide: withConfirmedTip(s.activeRide, rideId, amount) })),
 
   setRideWithDriver: (rideWithDriver) => set({ rideWithDriver }),
 
@@ -429,6 +441,7 @@ export const useRideStore = create<RideState>((set, get) => ({
       // F009: Persist ride ID so review screen survives app restart
       AsyncStorage.setItem('@tricigo/pending_review_ride_id', ride.id).catch(() => {});
     } else if (ride.status === 'canceled') {
+      splitReader.invalidate();
       // Sticky-serviceType fix: also reset the draft so a canceled mensajería
       // order doesn't leave serviceType='mensajeria' stuck on the next
       // passenger trip. Preserve prefetchedPickup (GPS auto-fill on home).
@@ -541,10 +554,21 @@ export const useRideStore = create<RideState>((set, get) => ({
       fareEstimatedAt: null,
     })),
 
-  setSplits: (splits) => set({ splits }),
+  setSplits: (splits) => {
+    splitReader.invalidate();
+    set({ splits });
+  },
+  refreshSplits: splitReader.read,
   addSplit: (split) => set((s) => ({ splits: upsertSplit(s.splits, split) })),
-  removeSplit: (splitId) => set((s) => ({ splits: s.splits.filter((sp) => sp.id !== splitId) })),
-  updateSplit: (split) => set((s) => ({ splits: s.splits.map((sp) => sp.id === split.id ? { ...sp, ...split } : sp) })),
+  addSplitForRide: (rideId, split) => {
+    if (get().activeRide?.id !== rideId) return;
+    set((s) => ({ splits: upsertSplit(s.splits, split) }));
+  },
+  removeSplit: (splitId) => {
+    splitReader.noteRemoved(splitId);
+    set((s) => ({ splits: s.splits.filter((sp) => sp.id !== splitId) }));
+  },
+  updateSplit: (split) => set((s) => ({ splits: s.splits.map((sp) => sp.id === split.id ? reconcileSplit(sp, split) : sp) })),
 
   setSearchingDrivers: (searchingDrivers) => set({ searchingDrivers }),
   setAcceptedDriver: (acceptedDriverBroadcast) => set({ acceptedDriverBroadcast }),
@@ -578,7 +602,8 @@ export const useRideStore = create<RideState>((set, get) => ({
   // here meant closing the booking sheet silently discarded the quiet-mode /
   // temperature / conversation / luggage choices the rider had saved, so the
   // driver stopped receiving them mid-session with nothing to indicate it.
-  resetDraft: () =>
+  resetDraft: () => {
+    splitReader.invalidate();
     set((s) => ({
       draft: { ...freshDraft(s.defaultPaymentMethod), ridePreferences: s.draft.ridePreferences },
       fareEstimate: null,
@@ -591,9 +616,11 @@ export const useRideStore = create<RideState>((set, get) => ({
       partnerDiscount: null,
       splits: [],
       prefetchedPickup: null,
-    })),
+    }));
+  },
 
   resetAll: () => {
+    splitReader.invalidate();
     const { ratingReminderId } = get();
     if (ratingReminderId) {
       Notifications.cancelScheduledNotificationAsync(ratingReminderId).catch(() => {});
@@ -624,4 +651,5 @@ export const useRideStore = create<RideState>((set, get) => ({
       ratingReminderId: null,
     }));
   },
-}));
+  };
+});

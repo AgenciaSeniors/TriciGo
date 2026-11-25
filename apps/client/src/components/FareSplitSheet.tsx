@@ -10,7 +10,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { rideService, walletService } from '@tricigo/api';
 import { formatTRC, equalSplitSharePct, requesterShareTrc } from '@tricigo/utils';
 import { useRideStore } from '@/stores/ride.store';
-import { withKnownNames } from '@/stores/rideSplits';
+import { splitInviteErrorKind } from '@/stores/rideSplits';
 import { useAuthStore } from '@/stores/auth.store';
 import { darkColors } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
@@ -29,7 +29,7 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
   const isDark = resolvedScheme === 'dark';
   const userId = useAuthStore((s) => s.user?.id);
   const splits = useRideStore((s) => s.splits);
-  const { addSplit, removeSplit, setSplits } = useRideStore();
+  const { addSplitForRide, removeSplit, refreshSplits } = useRideStore();
   const [phone, setPhone] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -42,19 +42,11 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
   // inserts and updates.
   useEffect(() => {
     if (!visible) return;
-    let cancelled = false;
-    rideService
-      .getSplitsForRide(rideId)
-      .then((fresh) => {
-        if (!cancelled) setSplits(withKnownNames(fresh, useRideStore.getState().splits));
-      })
+    refreshSplits(rideId, () => rideService.getSplitsForRide(rideId))
       .catch(() => {
         // Keep the list the ride screen loaded.
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [visible, rideId, setSplits]);
+  }, [visible, rideId, refreshSplits]);
 
   const handleInvite = async () => {
     if (!phone.trim() || !userId) return;
@@ -89,23 +81,36 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
       const newPct = equalSplitSharePct(splits.length + 2); // + the new invitee and the requester
 
       const result = await rideService.createSplitInvite(rideId, invitedUser.id, userId, newPct);
-      addSplit({
+      // The ride may have ended or changed while the invite was in flight: its
+      // answer must not land on the next ride's list (cross-review R1-02).
+      if (useRideStore.getState().activeRide?.id !== rideId) return;
+      addSplitForRide(rideId, {
         ...result,
         user_name: invitedUser.full_name ?? phone,
         user_phone: phone,
       });
       setPhone('');
+      // createSplitInvite set is_split on the server, and the ride watcher does
+      // not copy that column: without this the ride screen neither listens to
+      // the splits channel nor rereads the list until the next status change.
+      const current = useRideStore.getState().activeRide;
+      if (current?.id === rideId && !current.is_split) {
+        useRideStore.getState().setActiveRide({ ...current, is_split: true });
+      }
       // Read the shares back: the earlier invites just went down.
       try {
-        const fresh = await rideService.getSplitsForRide(rideId);
-        setSplits(withKnownNames(fresh, useRideStore.getState().splits));
+        await refreshSplits(rideId, () => rideService.getSplitsForRide(rideId));
       } catch {
         // The realtime UPDATEs bring the new shares too.
       }
     } catch (err: unknown) {
-      const errObj = err as Record<string, unknown> | null;
-      if (typeof errObj?.message === 'string' && errObj.message === 'SPLIT_ONLY_TRICICOIN') {
+      const kind = splitInviteErrorKind(err);
+      if (kind === 'only_tricicoin') {
         Alert.alert('', t('ride.split_only_tricicoin', { defaultValue: 'Dividir tarifa solo disponible con TriciCoin' }));
+      } else if (kind === 'too_late') {
+        Alert.alert('', t('ride.split_invite_too_late', {
+          defaultValue: 'El viaje ya empezó: ya no puedes invitar a nadie a dividir.',
+        }));
       } else {
         Alert.alert('', t('common.error'));
       }
