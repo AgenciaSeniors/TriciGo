@@ -1007,3 +1007,133 @@ describe('TriciCoin (native) review findings', () => {
     expect(countText('Movimiento 41')).toBe(1);
   });
 });
+
+// ── TriciCoin, the client's web screen ──────────────────────
+//
+// WebWalletScreen had the bug the native screen had: a failed first load left
+// the balance at its default and the screen said "0 TC" as fact.
+
+/**
+ * Every text the screen showed while `fn` ran, also one a later render in the
+ * same act() replaced: the web screen keeps its balance node while loading and
+ * only swaps the text, so the added nodes alone would read the final text.
+ */
+function textsShownDuring(fn: () => void): string {
+  const observer = new MutationObserver(() => undefined);
+  observer.observe(host, { childList: true, subtree: true, characterData: true, characterDataOldValue: true });
+  fn();
+  const records = observer.takeRecords();
+  observer.disconnect();
+  return records
+    .flatMap((r) => [
+      ...Array.from(r.addedNodes).map((n) => n.textContent ?? ''),
+      ...Array.from(r.removedNodes).map((n) => n.textContent ?? ''),
+      r.oldValue ?? '',
+    ])
+    .join(' | ');
+}
+
+describe('TriciCoin (web) load errors', () => {
+  let platform: { OS: string };
+
+  beforeEach(async () => {
+    const rn = await import('react-native');
+    platform = (rn as unknown as { Platform: { OS: string } }).Platform;
+    platform.OS = 'web';
+    walletApi.ensureAccount.mockResolvedValue(undefined);
+    walletApi.getAccount.mockResolvedValue({ id: 'acc-1' });
+    walletApi.getTransactions.mockResolvedValue([]);
+    walletApi.getReceipts.mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    platform.OS = 'android';
+  });
+
+  it('shows an error with a retry, not a balance of 0, when the first load fails', async () => {
+    // The mount load and the focus that comes with it both read the balance.
+    walletApi.getBalance.mockRejectedValue(new Error('Network request failed'));
+    await mount(WalletScreen);
+
+    expect(screenText()).toContain('No pudimos cargar tu saldo');
+    expect(screenText()).not.toContain(formatTriciCoin(0));
+
+    walletApi.getBalance.mockResolvedValue(balance(5794));
+    click('Reintentar');
+    await settle();
+    expect(screenText()).toContain(formatTriciCoin(5794));
+    expect(screenText()).not.toContain('No pudimos cargar tu saldo');
+  });
+
+  it('"Reintentar" goes straight to loading, never to a balance of 0', async () => {
+    walletApi.getBalance.mockRejectedValue(new Error('Network request failed'));
+    await mount(WalletScreen);
+
+    walletApi.getBalance.mockReturnValue(deferred<ReturnType<typeof balance>>().promise);
+    const shown = textsShownDuring(() => click('Reintentar'));
+    // The screen came back, still loading.
+    expect(shown).toContain('Créditos TriciGo');
+    expect(shown).not.toContain(formatTriciCoin(0));
+    expect(screenText()).not.toContain(formatTriciCoin(0));
+  });
+
+  it('a focus after a failed first load shows the balance once it is read', async () => {
+    walletApi.getBalance.mockRejectedValue(new Error('Network request failed'));
+    await mount(WalletScreen);
+    expect(screenText()).toContain('No pudimos cargar tu saldo');
+
+    walletApi.getBalance.mockResolvedValue(balance(5794));
+    await act(async () => { focusScreen(); });
+    await settle();
+    expect(screenText()).toContain(formatTriciCoin(5794));
+    expect(screenText()).not.toContain('No pudimos cargar tu saldo');
+  });
+
+  it('a failed refresh after a good load keeps the balance on screen', async () => {
+    walletApi.getBalance.mockResolvedValue(balance(5794));
+    await mount(WalletScreen);
+    expect(screenText()).toContain(formatTriciCoin(5794));
+
+    walletApi.getBalance.mockRejectedValue(new Error('Network request failed'));
+    await act(async () => { focusScreen(); });
+    await settle();
+    expect(screenText()).toContain(formatTriciCoin(5794));
+    expect(screenText()).not.toContain('No pudimos cargar tu saldo');
+  });
+
+  it('does not show the error while the first load is still running', async () => {
+    // A read on focus that failed before the mount load answered put the error
+    // over a load that then succeeded. The focus that comes with mounting
+    // reads nothing now: the first load is the only read.
+    const mountLoad = deferred<ReturnType<typeof balance>>();
+    walletApi.getBalance
+      .mockReturnValueOnce(mountLoad.promise)
+      .mockRejectedValueOnce(new Error('Network request failed'));
+    await mount(WalletScreen);
+    expect(walletApi.getBalance).toHaveBeenCalledTimes(1);
+    expect(screenText()).not.toContain('No pudimos cargar tu saldo');
+
+    mountLoad.resolve(balance(5794));
+    await settle();
+    expect(screenText()).toContain(formatTriciCoin(5794));
+    expect(screenText()).not.toContain('No pudimos cargar tu saldo');
+  });
+
+  it('a focus that fails while "Reintentar" is loading does not bring the error back', async () => {
+    walletApi.getBalance.mockRejectedValueOnce(new Error('Network request failed'));
+    await mount(WalletScreen);
+
+    const retry = deferred<ReturnType<typeof balance>>();
+    walletApi.getBalance.mockReturnValueOnce(retry.promise);
+    click('Reintentar');
+    walletApi.getBalance.mockRejectedValueOnce(new Error('Network request failed'));
+    await act(async () => { focusScreen(); });
+    await settle();
+    expect(screenText()).not.toContain('No pudimos cargar tu saldo');
+
+    retry.resolve(balance(5794));
+    await settle();
+    expect(screenText()).toContain(formatTriciCoin(5794));
+    expect(screenText()).not.toContain('No pudimos cargar tu saldo');
+  });
+});

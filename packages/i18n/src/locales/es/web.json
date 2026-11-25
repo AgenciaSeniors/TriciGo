@@ -574,6 +574,8 @@
     "failed_short": "El pago no pudo ser procesado",
     "verify_error": "No se pudo verificar el estado del pago",
     "retry": "Intentar de nuevo",
+    "load_error_title": "No pudimos cargar tu saldo",
+    "load_error_retry": "Reintentar",
     "this_month": "Este mes",
     "insight_spent": "Gastado",
     "insight_rides": "Viajes",
