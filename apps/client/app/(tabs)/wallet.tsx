@@ -771,8 +771,11 @@ function NativeWalletScreen() {
   // is dropped, but if the newer one fails the older one still counts.
   const fetchSeqRef = useRef(0);
   const appliedSeqRef = useRef({ balance: 0, movements: 0, receipts: 0 });
-  // Set once the first load ends; until then a focus has nothing to refresh.
-  const firstLoadDoneRef = useRef(false);
+  const queryGenerationRef = useRef(0);
+  useEffect(() => {
+    queryGenerationRef.current++;
+    return () => { queryGenerationRef.current++; };
+  }, [userId]);
 
   // Fetch wallet data.
   // ensureAccount, balance, account, exchange rate have no dependencies
@@ -782,9 +785,10 @@ function NativeWalletScreen() {
   // instead of cutting the list back to the first one.
   const fetchData = useCallback(async (options?: { keepLoadedPages?: boolean }) => {
     if (!userId) return;
+    const generation = queryGenerationRef.current;
     const seq = ++fetchSeqRef.current;
     const takes = (part: 'balance' | 'movements' | 'receipts') => {
-      if (seq <= appliedSeqRef.current[part]) return false;
+      if (generation !== queryGenerationRef.current || seq <= appliedSeqRef.current[part]) return false;
       appliedSeqRef.current[part] = seq;
       return true;
     };
@@ -807,6 +811,7 @@ function NativeWalletScreen() {
         const txns = await walletService.getTransactions(account.id, 0, limit);
         if (takes('movements')) {
           setTransactions(txns as TransactionWithAmount[]);
+          pageRef.current = pages - 1;
           setPage(pages - 1);
           setHasMore((txns as TransactionWithAmount[]).length >= limit);
         }
@@ -840,7 +845,6 @@ function NativeWalletScreen() {
       setLoading(true);
       await fetchData();
       if (!cancelled) setLoading(false);
-      firstLoadDoneRef.current = true;
     }
 
     load();
@@ -851,12 +855,17 @@ function NativeWalletScreen() {
   // screen when it regains focus or the app returns to the foreground, so a
   // gift, a ride payment or a recharge shows without a pull-to-refresh (QA
   // R9-03). Quietly: the screen stays up while it loads.
+  const mountingRef = useRef(true);
   const refreshOnFocus = useCallback(() => {
-    // The focus that comes with mounting finds the first load still running.
-    if (!firstLoadDoneRef.current) return;
+    // Only the mounting focus is redundant, not returns during the first load.
+    if (mountingRef.current) return;
     void fetchData({ keepLoadedPages: true });
   }, [fetchData]);
   useRefreshOnFocus(refreshOnFocus);
+  useEffect(() => {
+    mountingRef.current = false;
+    return () => { mountingRef.current = true; };
+  }, []);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -868,20 +877,27 @@ function NativeWalletScreen() {
   // chips still filter the already-loaded set client-side, same as web/driver.
   const loadMore = useCallback(async () => {
     if (!accountId || loadingMore || !hasMore) return;
+    const generation = queryGenerationRef.current;
+    const seq = ++fetchSeqRef.current;
     setLoadingMore(true);
     try {
       const nextPage = page + 1;
       // A page index: the service turns it into the row range. Passing
       // nextPage * PAGE_SIZE asked for rows 400-419 and loaded nothing.
       const txns = await walletService.getTransactions(accountId, nextPage, PAGE_SIZE);
+      // Pagination and replacements share the successful-response order. A
+      // pending focus read of fewer pages cannot remove this completed page.
+      if (generation !== queryGenerationRef.current || seq <= appliedSeqRef.current.movements) return;
+      appliedSeqRef.current.movements = seq;
       const typed = txns as TransactionWithAmount[];
       setTransactions((prev) => [...prev, ...typed]);
+      pageRef.current = nextPage;
       setPage(nextPage);
       setHasMore(typed.length >= PAGE_SIZE);
     } catch (err) {
       logger.error('Error loading more transactions', { error: String(err) });
     } finally {
-      setLoadingMore(false);
+      if (generation === queryGenerationRef.current) setLoadingMore(false);
     }
   }, [accountId, page, loadingMore, hasMore]);
 
