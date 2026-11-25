@@ -3448,6 +3448,15 @@ function SelectingView({ openPicker }: {
     }
   }, [selectedDeliveryOption, setDeliveryField]);
 
+  // The same names the service picker uses, so the vehicle chips and the
+  // note under them follow the app language (QA R9-06).
+  const deliveryVehicleLabels = useMemo<Record<'moto' | 'triciclo' | 'auto' | 'confort', string>>(() => ({
+    moto: t('service_type.moto_standard', { defaultValue: 'Moto' }),
+    triciclo: t('service_type.triciclo_basico', { defaultValue: 'Triciclo' }),
+    auto: t('service_type.auto_standard', { defaultValue: 'Auto' }),
+    confort: t('service_type.auto_confort', { defaultValue: 'Confort' }),
+  }), [t]);
+
   const deliveryBlockedNote = useMemo(() => {
     const blocked = deliveryVehicleOptions.filter((o) => !o.compatibility.compatible);
     if (blocked.length === 0) return null;
@@ -3457,10 +3466,10 @@ function SelectingView({ openPicker }: {
       });
     }
     const first = blocked[0]!;
-    const label = ({ moto: 'Moto', triciclo: 'Triciclo', auto: 'Auto', confort: 'Confort' } as const)[first.type];
+    const label = deliveryVehicleLabels[first.type];
     const reason = INCOMPATIBILITY_REASON_LABELS[first.compatibility.reason ?? '']?.[deliveryReasonLang];
     return reason ? `${label}: ${reason.toLowerCase()}` : null;
-  }, [deliveryVehicleOptions, deliveryReasonLang, t]);
+  }, [deliveryVehicleOptions, deliveryReasonLang, deliveryVehicleLabels, t]);
 
   // Compute selectedEstimate from allFareEstimates for the current service type.
   // Mensajería se cobra al precio del VEHÍCULO elegido (alinea con la web): resuelve
@@ -4184,7 +4193,7 @@ function SelectingView({ openPicker }: {
                 <Text variant="caption" color="tertiary" style={{ marginBottom: 4 }}>{t('delivery.vehicle', { defaultValue: 'Vehículo de envío' })}</Text>
                 <View style={{ flexDirection: 'row', gap: 8, marginBottom: 4 }}>
                   {(['moto', 'triciclo', 'auto', 'confort'] as const).map((vt) => {
-                    const vLabel = ({ moto: 'Moto', triciclo: 'Triciclo', auto: 'Auto', confort: 'Confort' } as const)[vt];
+                    const vLabel = deliveryVehicleLabels[vt];
                     const isSel = draft.delivery.deliveryVehicleType === vt;
                     // Dispatch enforces accepts_cargo, weight and category
                     // fail-closed (00326 + 00512). Picking a vehicle that
@@ -4223,7 +4232,7 @@ function SelectingView({ openPicker }: {
                 <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
                   <View style={{ flex: 1 }}>
                     <Text variant="caption" color="tertiary" style={{ marginBottom: 2 }}>{t('delivery.recipient_name', { defaultValue: 'Destinatario' })}</Text>
-                    <TextInput value={draft.delivery.recipientName} onChangeText={(v) => setDeliveryField('recipientName', v)} placeholder="Nombre" placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]} style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary }} />
+                    <TextInput value={draft.delivery.recipientName} onChangeText={(v) => setDeliveryField('recipientName', v)} placeholder={t('delivery.recipient_name_placeholder', { defaultValue: 'Nombre' })} placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]} style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary }} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text variant="caption" color="tertiary" style={{ marginBottom: 2 }}>{t('delivery.recipient_phone', { defaultValue: 'Teléfono' })}</Text>
@@ -4245,15 +4254,22 @@ function SelectingView({ openPicker }: {
                        insert. */}
                     {(['documentos', 'comida', 'paquete_pequeno', 'paquete_grande', 'fragil'] as const).map((cat) => {
                       const catLabels: Record<typeof cat, string> = {
-                        documentos: 'Documentos',
-                        comida: 'Alimentos',
-                        paquete_pequeno: 'Paquete pequeño',
-                        paquete_grande: 'Paquete grande',
-                        fragil: 'Frágil',
+                        documentos: t('delivery.category_documents', { defaultValue: 'Documentos' }),
+                        comida: t('delivery.category_food', { defaultValue: 'Alimentos' }),
+                        paquete_pequeno: t('delivery.category_small_package', { defaultValue: 'Paquete pequeño' }),
+                        paquete_grande: t('delivery.category_large_package', { defaultValue: 'Paquete grande' }),
+                        fragil: t('delivery.category_fragile', { defaultValue: 'Frágil' }),
                       };
                       const isCatSel = draft.delivery.packageCategory === cat;
                       return (
-                        <Pressable key={cat} onPress={() => setDeliveryField('packageCategory', cat)} style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, borderWidth: 1, borderColor: isCatSel ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: isCatSel ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev1 : '#fff') }}>
+                        <Pressable
+                          key={cat}
+                          onPress={() => setDeliveryField('packageCategory', cat)}
+                          // Announced as chosen, like the vehicle chips (QA R9-07).
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: isCatSel }}
+                          accessibilityLabel={catLabels[cat]}
+                          style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, borderWidth: 1, borderColor: isCatSel ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: isCatSel ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev1 : '#fff') }}>
                           <Text variant="caption" style={{ color: isCatSel ? colors.brand.orange : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[600]), fontWeight: isCatSel ? '600' : '400' }}>{catLabels[cat]}</Text>
                         </Pressable>
                       );

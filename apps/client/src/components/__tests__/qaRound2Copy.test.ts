@@ -52,6 +52,11 @@ function tr(lng: string, key: string, options?: Record<string, unknown>): string
 const home = source('../../../app/(tabs)/index.tsx');
 const idleView = between(home, 'function IdleView', 'function isValidCoordinate');
 const searchingView = between(home, 'function SearchingView', 'export default function HomeScreen');
+// The Mensajería form inside the service picker (QA R9-06), plus the vehicle
+// names and the "vehicle can't take it" note computed above the JSX.
+const deliveryForm =
+  between(home, 'const deliveryVehicleLabels', 'const selectedEstimateSlug') +
+  between(home, '{/* Delivery form — shown when mensajeria selected */}', '{/* Passenger count selector.');
 
 beforeAll(() => {
   bootI18n();
@@ -79,6 +84,41 @@ describe('home screen copy (R2-12)', () => {
   it('reads the weather chip in the language of the app', () => {
     expect(tr('en', 'home.weather_a11y', { temp: 29, city: 'La Habana' })).toBe('29 degrees, La Habana');
     expect(tr('pt', 'home.weather_a11y_no_city', { temp: 29 })).toBe('29 graus');
+  });
+});
+
+describe('delivery form copy (R9-06)', () => {
+  it('reads the keys of the delivery form', () => {
+    const keys = usedKeys(deliveryForm, 'rider').map(({ ns, key }) => `${ns}:${key}`);
+    expect(keys).toEqual(
+      expect.arrayContaining([
+        'rider:delivery.vehicle',
+        'rider:service_type.moto_standard',
+        'rider:delivery.recipient_name_placeholder',
+        'rider:delivery.category_small_package',
+      ]),
+    );
+  });
+
+  it('has every key of the delivery form in es, en and pt', () => {
+    expect(missing(usedKeys(deliveryForm, 'rider'))).toEqual([]);
+  });
+
+  it('has no fixed Spanish label left: vehicles, categories and the recipient field', () => {
+    // `moto: 'Moto'` or `fragil: 'Frágil'` outside a defaultValue is a label
+    // that never changes language.
+    expect(deliveryForm).not.toMatch(
+      /(?<!defaultValue):\s*'(Moto|Triciclo|Auto|Confort|Documentos|Alimentos|Paquete pequeño|Paquete grande|Frágil)'/,
+    );
+    expect(deliveryForm).not.toMatch(/placeholder="\p{L}/u);
+  });
+
+  it('names the vehicles and the categories in the language of the app', () => {
+    expect(tr('en', 'service_type.moto_standard')).toBe('Motorcycle');
+    expect(tr('en', 'delivery.category_small_package')).toBe('Small package');
+    expect(tr('en', 'delivery.recipient_name_placeholder')).toBe('Name');
+    expect(tr('pt', 'delivery.category_large_package')).toBe('Pacote grande');
+    expect(tr('es', 'delivery.category_food')).toBe('Alimentos');
   });
 });
 

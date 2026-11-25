@@ -38,6 +38,7 @@ import { AnimatedCard } from '@tricigo/ui/AnimatedCard';
 import { EmptyState } from '@tricigo/ui/EmptyState';
 import { useAuthStore } from '@/stores/auth.store';
 import { useTokens } from '@/hooks/useTokens';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useThemeStore } from '@/stores/theme.store';
 import { Input } from '@tricigo/ui/Input';
 import { colors, darkColors } from '@tricigo/theme';
@@ -317,7 +318,9 @@ function WebWalletScreen() {
     setLoadingMore(true);
     try {
       const nextPage = page + 1;
-      const txns = await walletService.getTransactions(accountId, nextPage * PAGE_SIZE, PAGE_SIZE);
+      // A page index: the service turns it into the row range. Passing
+      // nextPage * PAGE_SIZE asked for rows 400-419 and loaded nothing.
+      const txns = await walletService.getTransactions(accountId, nextPage, PAGE_SIZE);
       const typed = txns as TransactionWithAmount[];
       setTransactions((prev) => [...prev, ...typed]);
       setPage(nextPage);
@@ -760,12 +763,35 @@ function NativeWalletScreen() {
   const [receiptByPiId, setReceiptByPiId] = useState<Map<string, { receipt_no: string; pdf_storage_path: string | null }>>(new Map());
   const [openingReceipt, setOpeningReceipt] = useState<string | null>(null);
 
+  // Pages of movements on screen, read when a refresh keeps them (below).
+  const pageRef = useRef(0);
+  useEffect(() => { pageRef.current = page; }, [page]);
+  // Results are written in the order the fetches started: an older one that
+  // answers after a newer one (a refresh on focus next to a pull-to-refresh)
+  // is dropped, but if the newer one fails the older one still counts.
+  const fetchSeqRef = useRef(0);
+  const appliedSeqRef = useRef({ balance: 0, movements: 0, receipts: 0 });
+  const queryGenerationRef = useRef(0);
+  useEffect(() => {
+    queryGenerationRef.current++;
+    return () => { queryGenerationRef.current++; };
+  }, [userId]);
+
   // Fetch wallet data.
   // ensureAccount, balance, account, exchange rate have no dependencies
   // on each other — batch them into one wave. Only getTransactions
   // blocks on account.id, so it runs after.
-  const fetchData = useCallback(async () => {
+  // `keepLoadedPages` re-reads every page of movements already on screen
+  // instead of cutting the list back to the first one.
+  const fetchData = useCallback(async (options?: { keepLoadedPages?: boolean }) => {
     if (!userId) return;
+    const generation = queryGenerationRef.current;
+    const seq = ++fetchSeqRef.current;
+    const takes = (part: 'balance' | 'movements' | 'receipts') => {
+      if (generation !== queryGenerationRef.current || seq <= appliedSeqRef.current[part]) return false;
+      appliedSeqRef.current[part] = seq;
+      return true;
+    };
     try {
       const [, balanceData, account, rate] = await Promise.all([
         walletService.ensureAccount(userId),
@@ -773,20 +799,31 @@ function NativeWalletScreen() {
         walletService.getAccount(userId),
         exchangeRateService.getUsdCupRate().catch(() => null),
       ]);
-      setBalance(balanceData);
-      setAccountId(account?.id ?? null);
-      if (rate) setExchangeRate(rate);
+      if (takes('balance')) {
+        setBalance(balanceData);
+        setAccountId(account?.id ?? null);
+        if (rate) setExchangeRate(rate);
+      }
 
       if (account?.id) {
-        const txns = await walletService.getTransactions(account.id, 0, PAGE_SIZE);
-        setTransactions(txns as TransactionWithAmount[]);
-        setPage(0);
-        setHasMore((txns as TransactionWithAmount[]).length >= PAGE_SIZE);
+        const pages = options?.keepLoadedPages ? pageRef.current + 1 : 1;
+        const limit = pages * PAGE_SIZE;
+        const txns = await walletService.getTransactions(account.id, 0, limit);
+        // Pagination may have completed since this quiet read started. An
+        // incomplete replacement must not consume the applied sequence either.
+        const coversLoadedPages = !options?.keepLoadedPages || pages >= pageRef.current + 1;
+        if (coversLoadedPages && takes('movements')) {
+          setTransactions(txns as TransactionWithAmount[]);
+          pageRef.current = pages - 1;
+          setPage(pages - 1);
+          setHasMore((txns as TransactionWithAmount[]).length >= limit);
+        }
       }
 
       // Wallet v2 PR 4: load user receipts for the download button.
       try {
         const receipts = await walletService.getReceipts(userId, 100);
+        if (!takes('receipts')) return;
         const map = new Map<string, { receipt_no: string; pdf_storage_path: string | null }>();
         for (const r of receipts) {
           map.set(r.payment_intent_id, { receipt_no: r.receipt_no, pdf_storage_path: r.pdf_storage_path });
@@ -817,6 +854,22 @@ function NativeWalletScreen() {
     return () => { cancelled = true; };
   }, [userId, fetchData]);
 
+  // This is a tab and stays mounted: re-read the balance and the movements on
+  // screen when it regains focus or the app returns to the foreground, so a
+  // gift, a ride payment or a recharge shows without a pull-to-refresh (QA
+  // R9-03). Quietly: the screen stays up while it loads.
+  const mountingRef = useRef(true);
+  const refreshOnFocus = useCallback(() => {
+    // Only the mounting focus is redundant, not returns during the first load.
+    if (mountingRef.current) return;
+    void fetchData({ keepLoadedPages: true });
+  }, [fetchData]);
+  useRefreshOnFocus(refreshOnFocus);
+  useEffect(() => {
+    mountingRef.current = false;
+    return () => { mountingRef.current = true; };
+  }, []);
+
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     await fetchData();
@@ -827,18 +880,27 @@ function NativeWalletScreen() {
   // chips still filter the already-loaded set client-side, same as web/driver.
   const loadMore = useCallback(async () => {
     if (!accountId || loadingMore || !hasMore) return;
+    const generation = queryGenerationRef.current;
+    const seq = ++fetchSeqRef.current;
     setLoadingMore(true);
     try {
       const nextPage = page + 1;
-      const txns = await walletService.getTransactions(accountId, nextPage * PAGE_SIZE, PAGE_SIZE);
+      // A page index: the service turns it into the row range. Passing
+      // nextPage * PAGE_SIZE asked for rows 400-419 and loaded nothing.
+      const txns = await walletService.getTransactions(accountId, nextPage, PAGE_SIZE);
+      // Pagination and replacements share the successful-response order. A
+      // pending focus read of fewer pages cannot remove this completed page.
+      if (generation !== queryGenerationRef.current || seq <= appliedSeqRef.current.movements) return;
+      appliedSeqRef.current.movements = seq;
       const typed = txns as TransactionWithAmount[];
       setTransactions((prev) => [...prev, ...typed]);
+      pageRef.current = nextPage;
       setPage(nextPage);
       setHasMore(typed.length >= PAGE_SIZE);
     } catch (err) {
       logger.error('Error loading more transactions', { error: String(err) });
     } finally {
-      setLoadingMore(false);
+      if (generation === queryGenerationRef.current) setLoadingMore(false);
     }
   }, [accountId, page, loadingMore, hasMore]);
 

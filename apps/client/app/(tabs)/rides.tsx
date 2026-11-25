@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { View, FlatList, Pressable, RefreshControl, Alert, Image, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
@@ -474,6 +474,56 @@ function NativeRidesScreen() {
   const [page, setPage] = useState(0);
   const [filters, setFilters] = useState<HistoryFilterState>({});
 
+  // Invalidate reads on query changes/unmount, not on another refresh. Within
+  // the same query, only a newer successful response supersedes an older one.
+  const queryGenerationRef = useRef(0);
+  const historySeqRef = useRef(0);
+  const scheduledSeqRef = useRef(0);
+  const appliedSeqRef = useRef({ history: 0, scheduled: 0 });
+  useEffect(() => {
+    queryGenerationRef.current++;
+    return () => { queryGenerationRef.current++; };
+  }, [userId, page, filters]);
+
+  // Scheduled rides depend only on the rider, not the history's filters/pages.
+  const scheduledGenerationRef = useRef(0);
+  useEffect(() => {
+    scheduledGenerationRef.current++;
+    return () => { scheduledGenerationRef.current++; };
+  }, [userId]);
+
+  // Tabs stay mounted: a real return must refresh even during the first load.
+  // Suppress only the focus delivered by the hook's mounting effect.
+  const [reloadTick, setReloadTick] = useState(0);
+  const quietReloadRef = useRef(false);
+  const mountingRef = useRef(true);
+  const refreshOnFocus = useCallback(() => {
+    if (!userId || mountingRef.current) return;
+    quietReloadRef.current = true;
+    setReloadTick((n) => n + 1);
+  }, [userId]);
+  useRefreshOnFocus(refreshOnFocus);
+  useEffect(() => {
+    mountingRef.current = false;
+    return () => { mountingRef.current = true; };
+  }, []);
+
+  // Both initial/page-zero reads and quiet reloads share the same ordering.
+  // A scheduled-read failure leaves the last successful result on screen.
+  const fetchScheduledRides = useCallback(async () => {
+    if (!userId) return;
+    const generation = scheduledGenerationRef.current;
+    const seq = ++scheduledSeqRef.current;
+    try {
+      const rows = await rideService.getScheduledRides(userId);
+      if (generation !== scheduledGenerationRef.current || seq <= appliedSeqRef.current.scheduled) return;
+      appliedSeqRef.current.scheduled = seq;
+      setScheduledRides(rows);
+    } catch {
+      // Scheduled rides are optional; their failure must not break history.
+    }
+  }, [userId]);
+
   // The services a rider can pick today (R8-03): triciclo_premium is no
   // longer offered and auto_confort was missing.
   const serviceTypes = HISTORY_SERVICE_TYPES.map((value) => ({ value, label: t(`service_type.${value}`) }));
@@ -497,22 +547,31 @@ function NativeRidesScreen() {
 
   useEffect(() => {
     if (!userId) return;
-    let cancelled = false;
-    setLoading(true);
+    const generation = queryGenerationRef.current;
+    const seq = ++historySeqRef.current;
+    const isCurrentQuery = () => generation === queryGenerationRef.current;
+    // A reload on focus keeps the list on screen (no skeleton) and re-reads
+    // every page already loaded in one query, so the list is not cut back to
+    // the first page under the rider's finger.
+    const quiet = quietReloadRef.current;
+    quietReloadRef.current = false;
+    if (!quiet) setLoading(true);
+    if (quiet) void fetchScheduledRides();
 
     async function fetchRides() {
       try {
         const data = await rideService.getRideHistoryFiltered({
           userId: userId!,
-          page,
-          pageSize: PAGE_SIZE,
+          page: quiet ? 0 : page,
+          pageSize: quiet ? (page + 1) * PAGE_SIZE : PAGE_SIZE,
           status: filters.status,
           serviceType: filters.serviceType as ServiceTypeSlug | undefined,
           paymentMethod: filters.paymentMethod as PaymentMethod | undefined,
           dateFrom: filters.dateFrom,
           dateTo: filters.dateTo,
         });
-        if (!cancelled) {
+        if (isCurrentQuery() && seq > appliedSeqRef.current.history) {
+          appliedSeqRef.current.history = seq;
           // Scheduled rides are fetched separately (below) — they cannot come
           // out of this list. `getRideHistoryFiltered` restricts status to
           // ['completed','canceled'] by default, while a pending scheduled
@@ -525,35 +584,35 @@ function NativeRidesScreen() {
           const history = data.filter(
             (r: Ride) => !(r.is_scheduled && r.scheduled_at && new Date(r.scheduled_at) > now && r.status === 'searching'),
           );
-          if (page === 0) {
+          if (quiet || page === 0) {
             setRides(history);
           } else {
             setRides((prev) => [...prev, ...history]);
           }
+          setError(null);
         }
       } catch (err) {
         logger.error('Error fetching rides', { error: String(err) });
-        if (!cancelled) setError(getErrorMessage(err));
+        // A failed quiet reload leaves the list it had on screen.
+        if (isCurrentQuery() && seq > appliedSeqRef.current.history && !quiet) setError(getErrorMessage(err));
       } finally {
-        if (!cancelled) setLoading(false);
+        if (isCurrentQuery()) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     }
 
     fetchRides();
-    return () => { cancelled = true; };
-  }, [userId, page, filters]);
+  }, [userId, page, filters, reloadTick, fetchScheduledRides]);
 
   // Scheduled rides come from their own query — page 0 owns the list, mirroring
   // apps/web/src/app/rides/page.tsx. Failure leaves the section empty rather
   // than breaking the history below it.
   useEffect(() => {
     if (!userId || page !== 0) return;
-    let cancelled = false;
-    rideService.getScheduledRides(userId)
-      .then((rows) => { if (!cancelled) setScheduledRides(rows); })
-      .catch(() => { if (!cancelled) setScheduledRides([]); });
-    return () => { cancelled = true; };
-  }, [userId, page]);
+    void fetchScheduledRides();
+  }, [userId, page, fetchScheduledRides]);
 
   const handleFilterChange = useCallback((newFilters: HistoryFilterState) => {
     triggerSelection();
@@ -584,37 +643,16 @@ function NativeRidesScreen() {
     }
   }, [rides.length, page]);
 
-  const onRefresh = useCallback(async () => {
+  // Pull-to-refresh is the same quiet reload as a focus, so successful
+  // responses share their ordering, and it refreshes the scheduled rides
+  // too: reading them from the history query (which never returns them)
+  // emptied "VIAJES PROGRAMADOS" on every pull.
+  const onRefresh = useCallback(() => {
+    if (!userId) return;
     setRefreshing(true);
-    setPage(0);
-    try {
-      if (!userId) return;
-      const data = await rideService.getRideHistoryFiltered({
-        userId,
-        page: 0,
-        pageSize: PAGE_SIZE,
-        status: filters.status,
-        serviceType: filters.serviceType as ServiceTypeSlug | undefined,
-        paymentMethod: filters.paymentMethod as PaymentMethod | undefined,
-        dateFrom: filters.dateFrom,
-        dateTo: filters.dateTo,
-      });
-      const now = new Date();
-      const scheduled = data.filter(
-        (r: Ride) => r.is_scheduled && r.scheduled_at && new Date(r.scheduled_at) > now && r.status === 'searching',
-      );
-      const history = data.filter(
-        (r: Ride) => !(r.is_scheduled && r.scheduled_at && new Date(r.scheduled_at) > now && r.status === 'searching'),
-      );
-      setScheduledRides(scheduled);
-      setRides(history);
-    } catch (err) {
-      logger.error('Error refreshing rides', { error: String(err) });
-      setError(getErrorMessage(err));
-    } finally {
-      setRefreshing(false);
-    }
-  }, [userId, filters]);
+    quietReloadRef.current = true;
+    setReloadTick((n) => n + 1);
+  }, [userId]);
 
   const renderItem = useCallback(({ item, index }: { item: Ride; index: number }) => {
     // BUG-293: pick the right currency based on payment_method.
