@@ -68,7 +68,6 @@ import { useRecentAddresses } from '@/hooks/useRecentAddresses';
 import { useDestinationPredictions } from '@/hooks/useDestinationPredictions';
 import { vehicleSelectionImages } from '@/utils/vehicleImages';
 import { SplitInviteCard } from '@/components/SplitInviteCard';
-import { FareSplitSheet } from '@/components/FareSplitSheet';
 import type { SavedLocation, ServiceTypeSlug, CorporateAccount, PackageCategory, PartnerDiscount } from '@tricigo/types';
 import { PACKAGE_CATEGORIES } from '@tricigo/types';
 import type { PredictedDestination } from '@tricigo/utils';
@@ -4570,7 +4569,7 @@ function ReviewingView() {
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const mode: 'light' | 'dark' = resolvedScheme;
   const tokens = mode === 'dark' ? cubanDark : cubanLight;
-  const { draft, fareEstimate, allFareEstimates, setFlowStep, setServiceType, isLoading, isFareEstimating, error, promoCode, promoResult, setPromoCode, splits, setInsurance, setRidePreferences, setShareRide, activeRide } = useRideStore();
+  const { draft, fareEstimate, allFareEstimates, setFlowStep, setServiceType, isLoading, isFareEstimating, error, promoCode, promoResult, setPromoCode, setInsurance, setRidePreferences, setShareRide } = useRideStore();
   const setPickupNotes = useRideStore((s) => s.setPickupNotes);
   const setDropoffNotes = useRideStore((s) => s.setDropoffNotes);
   const [reviewDetailsTarget, setReviewDetailsTarget] = useState<'pickup' | 'dropoff' | null>(null);
@@ -4592,7 +4591,6 @@ function ReviewingView() {
   const preferencesEnabled = useFeatureFlag('ride_preferences_enabled');
   const { accounts: corporateAccounts } = useCorporateAccounts();
   const debouncedConfirmRide = useDebouncePress(() => { triggerHaptic('medium'); confirmRide(); });
-  const [splitSheetVisible, setSplitSheetVisible] = useState(false);
 
   // U1.2: Pre-select most-used service type from ride history
   const [recentRides, setRecentRides] = useState<{ service_type?: string }[]>([]);
@@ -5170,47 +5168,6 @@ function ReviewingView() {
                 </Text>
               )}
             </Card>
-          )}
-
-          {/* Split fare — only for tricicoin AND when ride exists (has rideId) */}
-          {/* BUG-066: Guard against stale activeRide — only show split fare when ride is in a valid pre-completion state */}
-          {draft.paymentMethod === 'tricicoin' && fareEstimate && activeRide?.id && ['searching', 'accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress'].includes(activeRide.status) && (
-            <>
-              <Pressable
-                className={`flex-row items-center rounded-xl px-4 py-3 mb-6 ${
-                  splits.length > 0 ? 'bg-primary-50 border border-primary-500' : 'bg-neutral-100'
-                }`}
-                onPress={() => setSplitSheetVisible(true)}
-                accessibilityRole="button"
-                accessibilityLabel={t('ride.split_fare', { defaultValue: 'Dividir tarifa' })}
-              >
-                <Ionicons
-                  name="people-outline"
-                  size={20}
-                  color={splits.length > 0 ? colors.brand.orange : colors.neutral[500]}
-                />
-                <Text
-                  variant="body"
-                  color={splits.length > 0 ? 'accent' : 'secondary'}
-                  className="ml-3 flex-1"
-                >
-                  {splits.length > 0
-                    ? t('ride.split_with_count', {
-                        count: splits.length,
-                        defaultValue: 'Dividido con {{count}} persona(s)',
-                      })
-                    : t('ride.split_fare', { defaultValue: 'Dividir tarifa' })}
-                </Text>
-                <Ionicons name="chevron-forward" size={16} color={colors.neutral[400]} />
-              </Pressable>
-
-              <FareSplitSheet
-                visible={splitSheetVisible}
-                onClose={() => setSplitSheetVisible(false)}
-                rideId={activeRide?.id ?? ''}
-                estimatedFareTrc={fareEstimate.estimated_fare_trc}
-              />
-            </>
           )}
 
           {/* Ride preferences */}

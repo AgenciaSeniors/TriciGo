@@ -200,7 +200,18 @@ export {
   rideShortCode,
   supportHelpWhatsAppText,
 } from './searchWait';
-export { equalSplitSharePct, splitAmountTrc, requesterShareTrc } from './fareSplit';
+export {
+  equalSplitSharePct,
+  splitAmountTrc,
+  requesterShareTrc,
+  canInviteToSplit,
+  completedSplitBreakdown,
+} from './fareSplit';
+export type {
+  CompletedSplitStatus,
+  CompletedSplitParticipant,
+  CompletedSplitBreakdown,
+} from './fareSplit';
 export { isSilentPush } from './silentPush';
 export type { PushContentLike } from './silentPush';
 export type {

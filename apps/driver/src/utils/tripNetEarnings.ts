@@ -42,3 +42,23 @@ export function tripNetEarnings(
   const tip = trip.tip_amount ?? 0;
   return fare - commission + tip;
 }
+
+/**
+ * What the home "Hoy" and "Ayer" cards show for a set of paid trips: the fares
+ * net of the live commission rate, plus the tips. A tip goes to the driver
+ * whole (add_tip credits the full amount to the driver's tricicoin, with no
+ * commission, and never rewrites final_fare_cup), so it is added after the
+ * commission, as in tripNetEarnings.
+ */
+export function homeEarnings(
+  rows: readonly { final_fare_cup?: number | null; tip_amount?: number | null }[],
+  commissionRate: number,
+): { amount: number; trips: number; gross: number } {
+  let gross = 0;
+  let tips = 0;
+  for (const r of rows) {
+    gross += r.final_fare_cup ?? 0;
+    tips += r.tip_amount ?? 0;
+  }
+  return { amount: Math.round(gross * (1 - commissionRate)) + tips, trips: rows.length, gross };
+}

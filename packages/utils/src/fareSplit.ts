@@ -35,3 +35,111 @@ export function requesterShareTrc(
   const invitees = splits.reduce((sum, s) => sum + splitAmountTrc(fare, s.share_pct), 0);
   return Math.max(0, fare - invitees);
 }
+
+/**
+ * Ride statuses in which the requester can invite someone: the split_insert
+ * policy (00031) lets the requester insert an invite only before pickup.
+ */
+const SPLIT_INVITE_STATUSES: ReadonlySet<string> = new Set([
+  'searching',
+  'accepted',
+  'driver_en_route',
+  'arrived_at_pickup',
+]);
+
+/**
+ * Whether the ride screen offers "Dividir tarifa": a TriciCoin ride before
+ * pickup. split_insert refuses the invite once the trip starts; it does not
+ * check the payment method, but rideService.createSplitInvite rejects a cash,
+ * mixed or corporate ride, and only a TriciCoin ride charges invitees.
+ */
+export function canInviteToSplit(
+  ride: { payment_method?: string | null; status?: string | null } | null | undefined,
+): boolean {
+  if (!ride) return false;
+  return ride.payment_method === 'tricicoin' && SPLIT_INVITE_STATUSES.has(ride.status ?? '');
+}
+
+/**
+ * How an invitee's part of a completed ride was paid:
+ * - `paid`: the wallet paid the whole part;
+ * - `cash`: the wallet held nothing, the whole part went to cash;
+ * - `partly_cash`: the wallet paid what it held and the rest went to cash;
+ * - `accepted`: accepted, but the screen has not seen the charge yet.
+ */
+export type CompletedSplitStatus = 'paid' | 'cash' | 'partly_cash' | 'accepted';
+
+export interface CompletedSplitParticipant {
+  id: string;
+  /** ROUND(fare × share / 100): the part the server assigned the invitee. */
+  expectedTrc: number;
+  /** What the invitee's wallet paid (amount_trc). */
+  walletTrc: number;
+  /** What was left to cash because the wallet could not cover it. */
+  cashTrc: number;
+  status: CompletedSplitStatus;
+}
+
+export interface CompletedSplitBreakdown {
+  /** "Tú": the fare minus the accepted invitees' parts, plus the tip. */
+  requesterTrc: number;
+  /** How "Tú" was paid: walletTrc + cashTrc = requesterTrc. */
+  requester: { walletTrc: number; cashTrc: number; status: Exclude<CompletedSplitStatus, 'accepted'> };
+  participants: CompletedSplitParticipant[];
+}
+
+/**
+ * The split card of a completed ride, as complete_ride_and_pay charged it.
+ *
+ * The server charges each accepted invite ROUND(fare × share / 100) from the
+ * invitee's wallet, up to what the wallet holds; the rest goes to cash and the
+ * split is still marked paid, with amount_trc = what the wallet paid (00637).
+ * The requester pays the fare minus the accepted invitees' full parts (their
+ * cash parts are not moved onto the requester), and the tip alone (add_tip).
+ * An invite nobody answered is not charged: its part is in the requester's.
+ *
+ * The requester's own wallet is capped the same way, and the ride's
+ * cash_amount_cup adds up every payer's cash part (1 TRC = 1 CUP since 00379),
+ * so on a mixed ride the requester's cash is what is left after the
+ * invitees'. While an invitee's charge is not on screen yet that cannot be
+ * told apart, and the requester is shown as paid by wallet.
+ *
+ * `fareTrc` is the fare the server split (final_fare_trc), without the tip.
+ */
+export function completedSplitBreakdown(
+  fareTrc: number,
+  tipTrc: number,
+  splits: ReadonlyArray<{
+    id: string;
+    share_pct: number | string;
+    amount_trc?: number | null;
+    payment_status?: string | null;
+    accepted_at?: string | null;
+  }>,
+  ride?: { payment_method?: string | null; cash_amount_cup?: number | null } | null,
+): CompletedSplitBreakdown {
+  const fare = Math.max(0, Math.round(fareTrc));
+  const accepted = splits.filter((s) => s.accepted_at != null || s.payment_status === 'paid');
+  const participants = accepted.map((s): CompletedSplitParticipant => {
+    const expectedTrc = splitAmountTrc(fare, s.share_pct);
+    if (s.payment_status !== 'paid' || s.amount_trc == null) {
+      return { id: s.id, expectedTrc, walletTrc: 0, cashTrc: 0, status: 'accepted' };
+    }
+    const walletTrc = Math.min(Math.max(0, Math.round(s.amount_trc)), expectedTrc);
+    const cashTrc = expectedTrc - walletTrc;
+    const status: CompletedSplitStatus =
+      cashTrc === 0 ? 'paid' : walletTrc === 0 ? 'cash' : 'partly_cash';
+    return { id: s.id, expectedTrc, walletTrc, cashTrc, status };
+  });
+  const tip = Number.isFinite(tipTrc) ? Math.max(0, Math.round(tipTrc)) : 0;
+  const share = requesterShareTrc(fare, accepted);
+  let cashTrc = 0;
+  if (ride?.payment_method === 'mixed' && participants.every((p) => p.status !== 'accepted')) {
+    const rideCash = Math.max(0, Math.round(Number(ride.cash_amount_cup) || 0));
+    const inviteesCash = participants.reduce((sum, p) => sum + p.cashTrc, 0);
+    cashTrc = Math.min(Math.max(rideCash - inviteesCash, 0), share);
+  }
+  const walletTrc = share - cashTrc + tip;
+  const status = cashTrc === 0 ? 'paid' : walletTrc === 0 ? 'cash' : 'partly_cash';
+  return { requesterTrc: share + tip, requester: { walletTrc, cashTrc, status }, participants };
+}

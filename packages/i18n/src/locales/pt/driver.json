@@ -615,6 +615,7 @@
     "no_trips": "Você ainda não tem viagens",
     "completed": "Concluída",
     "canceled": "Cancelada",
+    "disputed": "Em disputa",
     "load_more": "Carregar mais",
     "fare": "Ganho",
     "date": "Data",
