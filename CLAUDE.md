@@ -3313,7 +3313,8 @@ Ensayo con la migración: 44/44 (aplicada dos veces, copia CRLF, pruebas negativ
 **Estado (2026-11-25): nada aplicado ni desplegado, y la rama `feat/driver-account-recovery` no está subida.** La migración, las dos funciones, la app (OTA) y el panel esperan el OK del dueño. Para probar en el celular, primero las piezas nuevas que nadie usa (consulta, tabla, funciones de códigos y las dos Edge Functions) y el trigger del carnet al final.
 - **Se escribió como 00699 y se renumeró a 00706** el 2026-11-25: mientras la rama estaba abierta, master usó 00699 para el push de «Viaje completado» (#1270, aplicada en prod) y 00700–00704, y el PR abierto #1287 reservó 00705. Fue un cambio de número solo; nada de esta rama se había aplicado.
 - **Una OTA de esta rama tiene que salir con master adentro**: si no, deshace en los celulares lo que master arregló después. El 2026-11-25 la rama ya tenía master mergeado (0 commits atrás).
-- **Pendiente de decisión:** si pasar a otro número a un conductor que tiene saldo queda solo para admins (hoy también puede un operador). Con la exigencia de un número ya confirmado por SMS el riesgo bajó, pero un operador engañado con el número de carnet, que no es secreto, todavía podría hacerlo.
+- **Decidido el 2026-11-26 (dueño): admins y operadores pueden pasar a otro número a cualquier conductor, tenga saldo o no.** El riesgo que queda: el carnet no es secreto y el aviso por correo no le llega a quien no tiene el correo confirmado, que es justo quien usa este camino. Por eso la guía de soporte pide dos comprobaciones antes de mover: escribir o llamar al número viejo y pedir una foto con el carnet en la mano.
+- **Guía para soporte:** `docs/SOPORTE_CUENTAS_CONDUCTORES.md` (qué ve el conductor, qué hacer en el panel y qué significa cada error).
 
 ### Enlaces de login: nunca cambian la sesión de otra cuenta (verificado 2026-10-11)
 
