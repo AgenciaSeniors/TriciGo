@@ -14,7 +14,7 @@ Spec: `docs/superpowers/specs/2026-11-23-driver-account-recovery-design.md`.
 
 ## Status and handoff (2026-11-25)
 
-Every task below is implemented and committed on `feat/driver-account-recovery`; a code review ran and its findings were fixed (commits `62ba6c26`..`b5cbbd4a`). The branch is local only: not pushed, no PR.
+Every task below is implemented and committed on `feat/driver-account-recovery`; a code review ran and its findings were fixed (commits `62ba6c26`..`b5cbbd4a`). Pushed 2026-11-26 as PR #1289 (open, not merged).
 
 - **Renumbered 00699 -> 00706** (`ac3934a7`): master took 00699 (#1270, applied in prod) and 00700-00704 while the branch was open, and the open PR #1287 holds 00705. Only the number changed.
 - **master merged in** (`84c9af91`, no conflicts). An OTA from this branch must include master, or it rolls back master's fixes on the phones.
@@ -22,7 +22,7 @@ Every task below is implemented and committed on `feat/driver-account-recovery`;
 - **Verified after the merge:** `pnpm check-types` passes; vitest utils 1461, api 1878, driver 260, all green; rehearsal without the migration exits 1 with 32 FAIL lines, with it 44/44; `check:migration-grants`, `check:i18n` and `check:ef-imports` pass.
 - **Decided 2026-11-26 (owner):** admins and operators can move any driver to another number, with or without a balance. No code change. To offset the risk, the support guide (`docs/SOPORTE_CUENTAS_CONDUCTORES.md`) asks for two checks first: contact the old number and get a photo holding the carnet.
 - **Known gap in staff mode:** if `setPhone` fails after the empty account is deleted (`phone_move_failed`), retrying at once answers `number_not_verified`, because no account holds the number any more. It works again after the driver signs in once more with the new number. Since 2026-11-26 the panel text says exactly that (es/en/pt), and the dialog drops the preview so support starts again from "Revisar número".
-- **Next steps, each with the owner's explicit OK:** push and open a PR (no merge); for phone testing, apply 00706 (the carnet trigger last), deploy `email-code` and `move-driver-phone`, then the driver OTA and the panel. Test with the demo accounts.
+- **Next steps, each with the owner's explicit OK:** for phone testing, apply 00706 (the carnet trigger last), deploy `email-code` and `move-driver-phone`, then the driver OTA and the panel. Test with the demo accounts.
 - **Not done on purpose:** the passenger app and the web still confirm the email by link; rows of `account_email_codes` are never pruned (one row per requester and purpose, overwritten on each code).
 
 ---
