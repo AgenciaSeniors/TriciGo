@@ -31,11 +31,13 @@ function rateLimitLocal(
     return { allowed: true, remaining: maxRequests - 1, retryAfterMs: 0 };
   }
 
-  if (entry.count >= maxRequests) {
+  // Count every call, denied or not, like check_rate_limit (00105). Callers that give
+  // a denied request's token back (send-sms-otp's send lock) would otherwise remove
+  // the token of the request that holds the bucket.
+  entry.count++;
+  if (entry.count > maxRequests) {
     return { allowed: false, remaining: 0, retryAfterMs: entry.resetAt - now };
   }
-
-  entry.count++;
   return { allowed: true, remaining: maxRequests - entry.count, retryAfterMs: 0 };
 }
 
