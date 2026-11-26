@@ -14,7 +14,7 @@ Spec: `docs/superpowers/specs/2026-11-23-driver-account-recovery-design.md`.
 
 ## Status and handoff (2026-11-25)
 
-Every task below is implemented and committed on `feat/driver-account-recovery`; a code review ran and its findings were fixed (commits `62ba6c26`..`b5cbbd4a`). Pushed 2026-11-26 as PR #1289 (open, not merged).
+Every task below is implemented and committed on `feat/driver-account-recovery`; a code review ran and its findings were fixed (commits `62ba6c26`..`b5cbbd4a`). Pushed 2026-11-26 as PR #1289 (open, not merged). The PR gate waits for the cross-review line (`cross-review-tricigo`), which could not run on the machine that opened the PR: neither the personal `cross-review` runner nor the Codex CLI is installed there. The rest of the description passes the gate.
 
 - **Renumbered 00699 -> 00706** (`ac3934a7`): master took 00699 (#1270, applied in prod) and 00700-00704 while the branch was open, and the open PR #1287 holds 00705. Only the number changed.
 - **master merged in** (`84c9af91`, no conflicts). An OTA from this branch must include master, or it rolls back master's fixes on the phones.
