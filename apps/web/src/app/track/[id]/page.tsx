@@ -6,7 +6,7 @@ import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n';
 import { AppError, getSupabaseClient, rideService, deliveryService, reviewService, nearbyService, trustedContactService, incidentService, notificationService, useFeatureFlag } from '@tricigo/api';
-import { formatCUP, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback } from '@tricigo/utils';
+import { formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback } from '@tricigo/utils';
 import type { RideWithDriver, RideStatus, Waypoint } from '@tricigo/types';
 import { useDriverPosition } from '../../../hooks/useDriverPosition';
 import { useRiderLocationSharing } from '../../../hooks/useRiderLocationSharing';
@@ -1846,7 +1846,7 @@ export default function TrackRidePage() {
             {pendingStop.estimateFailed ? (
               <div style={{ background: 'var(--bg-light)', borderRadius: 12, padding: 14, marginBottom: 14 }}>
                 <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)', textAlign: 'center' }}>
-                  {t('track.stop_estimate_unavailable', { defaultValue: 'No pudimos estimar el costo adicional ahora. El desvío real se calculará y cobrará al finalizar el viaje.' })}
+                  {t('track.stop_estimate_unavailable', { defaultValue: 'No pudimos calcular ahora cuánto cuesta la parada. Si la agregas, su costo se suma a la tarifa del viaje.' })}
                 </p>
               </div>
             ) : (
@@ -1861,13 +1861,16 @@ export default function TrackRidePage() {
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{t('track.extra_fare', { defaultValue: 'Tarifa adicional estimada' })}</span>
-                  <span style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--primary, #FF4D00)' }}>+{formatCUP(pendingStop.extraFareCup)}</span>
+                  <span style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--primary, #FF4D00)' }}>+{ride?.payment_method === 'tricicoin' ? formatTRC(pendingStop.extraFareCup) : formatCUP(pendingStop.extraFareCup)}</span>
                 </div>
               </div>
             )}
-            <p style={{ fontSize: '0.76rem', color: 'var(--text-tertiary)', margin: '0 0 14px', textAlign: 'center' }}>
-              {t('track.confirm_stop_note', { defaultValue: 'Es una estimación. El total final se calcula según la ruta real.' })}
-            </p>
+            {/* The note speaks of the amount above: only when there is one (QA R8-09 review). */}
+            {!pendingStop.estimateFailed && (
+              <p style={{ fontSize: '0.76rem', color: 'var(--text-tertiary)', margin: '0 0 14px', textAlign: 'center' }}>
+                {t('track.confirm_stop_note', { defaultValue: 'Este monto se suma a la tarifa del viaje.' })}
+              </p>
+            )}
             <div style={{ display: 'flex', gap: 10 }}>
               <button
                 type="button"

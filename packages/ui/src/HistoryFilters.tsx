@@ -72,27 +72,33 @@ function Chip({
   );
 }
 
+/**
+ * The button of a dropdown filter. Its options render below the row of
+ * dropdowns (see HistoryFilters): an absolute menu inside the horizontal
+ * ScrollView was clipped to the row and never showed (QA R8-03).
+ */
 function DropdownChip({
   label,
   options,
   value,
-  onChange,
+  open,
+  onToggle,
   dark,
 }: {
   label: string;
   options: { value: string; label: string }[];
   value?: string;
-  onChange: (value: string | undefined) => void;
+  open: boolean;
+  onToggle: () => void;
   dark?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
   const active = value != null;
   const selectedLabel = options.find((o) => o.value === value)?.label;
 
   return (
     <View className="mr-2">
       <Pressable
-        onPress={() => setOpen(!open)}
+        onPress={onToggle}
         accessibilityRole="button"
         accessibilityLabel={selectedLabel ?? label}
         accessibilityState={{ expanded: open }}
@@ -120,41 +126,6 @@ function DropdownChip({
           style={{ marginLeft: 4 }}
         />
       </Pressable>
-      {open && (
-        <View
-          className={`absolute top-10 left-0 z-50 rounded-lg shadow-lg min-w-[140px] ${
-            dark ? 'bg-neutral-800' : 'bg-white'
-          }`}
-        >
-          {options.map((opt) => (
-            <Pressable
-              key={opt.value}
-              onPress={() => {
-                onChange(opt.value === value ? undefined : opt.value);
-                setOpen(false);
-              }}
-              accessibilityRole="menuitem"
-              accessibilityLabel={opt.label}
-              accessibilityState={{ selected: opt.value === value }}
-              className={`px-3 py-2 ${
-                opt.value === value
-                  ? dark
-                    ? 'bg-neutral-700'
-                    : 'bg-primary-50'
-                  : ''
-              }`}
-            >
-              <Text
-                variant="caption"
-                color={dark ? 'inverse' : 'primary'}
-                className="font-medium"
-              >
-                {opt.label}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-      )}
     </View>
   );
 }
@@ -168,6 +139,7 @@ export function HistoryFilters({
   dark = false,
 }: HistoryFiltersProps) {
   const [expanded, setExpanded] = useState(false);
+  const [openDropdown, setOpenDropdown] = useState<'service' | 'payment' | null>(null);
 
   const hasActiveFilters =
     (filters.status && filters.status.length > 0 && filters.status.length < 2) ||
@@ -258,7 +230,8 @@ export function HistoryFilters({
                 label={labels.serviceType}
                 options={serviceTypes}
                 value={filters.serviceType}
-                onChange={(v) => onFilterChange({ ...filters, serviceType: v })}
+                open={openDropdown === 'service'}
+                onToggle={() => setOpenDropdown(openDropdown === 'service' ? null : 'service')}
                 dark={dark}
               />
             )}
@@ -267,11 +240,35 @@ export function HistoryFilters({
                 label={labels.paymentMethod}
                 options={paymentMethods}
                 value={filters.paymentMethod}
-                onChange={(v) => onFilterChange({ ...filters, paymentMethod: v })}
+                open={openDropdown === 'payment'}
+                onToggle={() => setOpenDropdown(openDropdown === 'payment' ? null : 'payment')}
                 dark={dark}
               />
             )}
           </ScrollView>
+
+          {/* Options of the open dropdown, wrapped below the row. A second tap
+              on the chosen option clears it. */}
+          {openDropdown && (
+            <View className="flex-row flex-wrap gap-y-2">
+              {(openDropdown === 'service' ? serviceTypes : paymentMethods)?.map((opt) => {
+                const key = openDropdown === 'service' ? 'serviceType' : 'paymentMethod';
+                const selected = filters[key] === opt.value;
+                return (
+                  <Chip
+                    key={opt.value}
+                    label={opt.label}
+                    active={selected}
+                    onPress={() => {
+                      onFilterChange({ ...filters, [key]: selected ? undefined : opt.value });
+                      setOpenDropdown(null);
+                    }}
+                    dark={dark}
+                  />
+                );
+              })}
+            </View>
+          )}
 
           {/* Clear filters */}
           {hasActiveFilters && (

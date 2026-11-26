@@ -935,7 +935,9 @@ export const driverService = {
       .from('rides')
       .select('*')
       .eq('driver_id', driverId)
-      .in('status', ['completed', 'canceled'])
+      // Disputed: a completed trip under review (createDispute sets it,
+      // resolving the dispute sets it back to completed).
+      .in('status', ['completed', 'canceled', 'disputed'])
       .order('created_at', { ascending: false })
       .range(from, to);
     if (error) throw error;
@@ -958,11 +960,17 @@ export const driverService = {
     // changed between the ride's completion and the query — old rides
     // showed rates they weren't actually billed at. Reading the
     // snapshot is the source of truth.
+    // tip_amount: add_tip credits the whole tip to the driver's tricicoin and
+    // never rewrites final_fare_cup, so tripNetEarnings adds it on top.
     const { data, error } = await supabase
       .from('rides')
-      .select('id, status, created_at, completed_at, final_fare_cup, estimated_fare_cup, final_fare_trc, actual_distance_m, actual_duration_s, service_type, payment_method, pickup_address, dropoff_address, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, ride_pricing_snapshots(snapshot_type, commission_amount)')
+      .select('id, status, created_at, completed_at, final_fare_cup, estimated_fare_cup, final_fare_trc, tip_amount, actual_distance_m, actual_duration_s, service_type, payment_method, pickup_address, dropoff_address, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, ride_pricing_snapshots(snapshot_type, commission_amount)')
       .eq('driver_id', driverId)
-      .eq('status', 'completed')
+      // A disputed trip was paid when it completed, and a dispute refund comes
+      // out of platform_revenue (process_dispute_refund), never out of the
+      // driver's wallet: its earnings stay in the period while the dispute is
+      // open. completed_at and the final snapshot do not change.
+      .in('status', ['completed', 'disputed'])
       .gte('completed_at', startDate)
       .lte('completed_at', endDate)
       .order('completed_at', { ascending: false })
@@ -993,7 +1001,7 @@ export const driverService = {
     driverId: string;
     page?: number;
     pageSize?: number;
-    status?: ('completed' | 'canceled')[];
+    status?: ('completed' | 'canceled' | 'disputed')[];
     serviceType?: ServiceTypeSlug;
     paymentMethod?: PaymentMethod;
     dateFrom?: string;
@@ -1016,8 +1024,9 @@ export const driverService = {
       .select('*, ride_pricing_snapshots(snapshot_type, commission_amount)')
       .eq('driver_id', params.driverId);
 
-    // Status filter
-    const statuses = params.status ?? ['completed', 'canceled'];
+    // Status filter. A disputed trip is a completed one under review: without
+    // it a trip left the driver's history as soon as the rider opened a dispute.
+    const statuses = params.status ?? ['completed', 'canceled', 'disputed'];
     query = query.in('status', statuses);
 
     // Service type filter
@@ -1392,11 +1401,14 @@ export const driverService = {
     monday.setDate(now.getDate() - ((dayOfWeek + 6) % 7));
     monday.setHours(0, 0, 0, 0);
 
+    // A disputed trip is a completed one under review: it counts in the
+    // completed trips of its week and month. completed_at keeps out one that
+    // never completed.
     const { count: weekCount } = await supabase
       .from('rides')
       .select('id', { count: 'exact', head: true })
       .eq('driver_id', driverId)
-      .eq('status', 'completed')
+      .in('status', ['completed', 'disputed'])
       .gte('completed_at', monday.toISOString());
 
     // 4. Rides completed this month
@@ -1405,7 +1417,7 @@ export const driverService = {
       .from('rides')
       .select('id', { count: 'exact', head: true })
       .eq('driver_id', driverId)
-      .eq('status', 'completed')
+      .in('status', ['completed', 'disputed'])
       .gte('completed_at', monthStart.toISOString());
 
     // 5. Average response time (time from ride creation to acceptance)

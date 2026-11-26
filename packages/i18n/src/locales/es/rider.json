@@ -21,9 +21,23 @@
     "package_category": "Categoría",
     "price_by_vehicle": "Según vehículo",
     "recipient_name": "Destinatario",
+    "recipient_name_placeholder": "Nombre",
+    "category_documents": "Documentos",
+    "category_food": "Alimentos",
+    "category_small_package": "Paquete pequeño",
+    "category_large_package": "Paquete grande",
+    "category_fragile": "Frágil",
     "recipient_phone": "Teléfono",
     "vehicle": "Vehículo de envío",
-    "weight": "Peso estimado (kg)"
+    "weight": "Peso estimado (kg)",
+    "otp_share_message": "TriciGo: te envío un paquete. Sigue el viaje aquí: {{url}}\n\nCódigo para recibirlo: {{otp}}",
+    "otp_copied": "Código copiado",
+    "share_with_recipient": "Comparte con el destinatario",
+    "otp_helper": "El conductor pedirá este código al destinatario para confirmar la entrega.",
+    "otp_copy": "Copiar código",
+    "tap_to_copy": "Toca para copiar",
+    "share_link_and_otp": "Compartir enlace y código",
+    "recipient": "Destinatario"
   },
 
   "home": {
@@ -233,6 +247,7 @@
     "share_ride": "Compartir viaje",
     "sos": "SOS - Emergencia",
     "rate_driver": "Califica a tu conductor",
+    "rate_driver_named": "¿Cómo fue tu experiencia con {{name}}?",
     "rate_placeholder": "¿Cómo estuvo tu viaje?",
     "submit_review": "Enviar calificación",
     "rating_tags_title": "¿Qué destacó?",
@@ -349,7 +364,7 @@
     "stop_added": "Parada agregada",
     "max_stops_active": "Máximo de paradas alcanzado",
     "confirm_stop_title": "¿Agregar esta parada?",
-    "confirm_stop_note": "Es una estimación. El total final se calcula según la ruta real.",
+    "confirm_stop_note": "Este monto se suma a la tarifa del viaje.",
     "confirm_add_stop": "Confirmar parada",
     "extra_distance": "Distancia adicional",
     "extra_fare": "Tarifa adicional estimada",
@@ -426,11 +441,15 @@
     "split_decline": "Rechazar",
     "split_you": "Tú",
     "split_paid": "Pagado",
+    "split_paid_cash": "En efectivo",
+    "split_partly_cash": "Parte en efectivo",
+    "split_cash_extra": "+ {{amount}} en efectivo",
     "split_decline_failed": "No se pudo rechazar la invitación. Inténtalo de nuevo.",
     "split_accept_failed": "No se pudo aceptar la invitación. Inténtalo de nuevo.",
     "split_invite_gone": "Esta invitación ya no está disponible: el viaje terminó o quien te invitó la retiró.",
     "split_already_accepted": "Ya aceptaste esta invitación: pagarás tu parte al terminar el viaje.",
     "split_withdraw_too_late": "El viaje ya empezó: ya no puedes quitar a nadie de la división.",
+    "split_invite_too_late": "El viaje ya empezó: ya no puedes invitar a nadie a dividir.",
     "split_withdraw_failed": "No se pudo quitar la invitación. Inténtalo de nuevo.",
     "safety_button": "Seguridad",
     "insurance_toggle": "Seguro de viaje",
@@ -531,7 +550,12 @@
     "finish_no": "No, todavía no",
     "finish_thanks_yes": "Listo, tu viaje se cierra en unos segundos",
     "finish_thanks_no": "Le avisamos a tu chofer",
-    "finish_error": "No se pudo enviar tu respuesta. Prueba de nuevo."
+    "finish_error": "No se pudo enviar tu respuesta. Prueba de nuevo.",
+    "scheduled_rides_label": "VIAJES PROGRAMADOS",
+    "trip_fare": "Tarifa del viaje",
+    "wait_charge": "Cargo por espera",
+    "tip": "Propina",
+    "stop_estimate_unavailable": "No pudimos calcular ahora cuánto cuesta la parada. Si la agregas, su costo se suma a la tarifa del viaje."
   },
 
   "dispute": {
@@ -676,7 +700,13 @@
     "clear_filters": "Limpiar filtros",
     "export_csv": "Exportar CSV",
     "route_map": "Recorrido",
-    "no_route_data": "Sin datos de recorrido"
+    "no_route_data": "Sin datos de recorrido",
+    "error_title": "Error al cargar viajes",
+    "no_results_title": "Sin resultados",
+    "no_results_description": "No hay viajes que coincidan con los filtros seleccionados.",
+    "no_rides_title": "Aún no has hecho viajes",
+    "no_rides_description": "Cuando completes tu primer viaje aparecerá aquí con todos los detalles.",
+    "request_cta": "Pide tu primer viaje"
   },
 
   "nearby": {
@@ -838,5 +868,29 @@
     "cash": "Efectivo",
     "today": "Hoy",
     "yesterday": "Ayer"
+  },
+  "delivery_trip": {
+    "in_progress": "Tu paquete va en camino",
+    "status_in_progress": "Paquete en camino",
+    "trip_progress_arrival": "Llega ~{{time}}",
+    "approaching_destination_title": "Tu paquete está por llegar",
+    "approaching_destination_body": "Llega al destino en unos 2 minutos",
+    "arrived_at_destination_title": "Tu paquete llegó al destino",
+    "arrived_at_destination_body": "El conductor está entregando tu paquete",
+    "status_arrived_at_destination": "Entregando",
+    "trip_started_notif": "Tu paquete va en camino",
+    "trip_started_body": "El conductor recogió tu paquete y va al destino.",
+    "trip_completed_notif": "Paquete entregado",
+    "completed": "Paquete entregado",
+    "rate_driver_named": "¿Cómo fue el envío con {{name}}?",
+    "rate_driver": "Califica el envío",
+    "rate_reminder_title": "¿Cómo fue tu envío?",
+    "rate_reminder_body": "Califica al conductor que llevó tu paquete.",
+    "proof_title": "Entrega",
+    "delivered_to": "Entregado a {{name}}",
+    "code_confirmed_at": "Código confirmado a las {{time}}",
+    "photo_label": "Foto de la entrega",
+    "list_label": "Envío",
+    "list_delivered": "Entregado"
   }
 }

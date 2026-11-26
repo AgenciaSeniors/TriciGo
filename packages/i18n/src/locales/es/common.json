@@ -156,7 +156,40 @@
     "this_month": "Este mes",
     "total_spent": "Total gastado",
     "rides_count": "Viajes",
-    "avg_ride": "Promedio"
+    "avg_ride": "Promedio",
+    "receipt_open_failed": "No pudimos abrir el comprobante",
+    "invalid_amount": "Monto inválido",
+    "recharge_no_url": "El procesador no devolvió URL de pago",
+    "processing_recharge": "Verificando tu pago…",
+    "recharge_receipt_ready": "Comprobante listo",
+    "tap_to_view_receipt": "Toca para ver el PDF",
+    "recharge_failed": "El pago no se completó",
+    "recharge_pending": "Verificando tu pago…",
+    "recharge_pending_hint": "Te avisaremos por notificación cuando termine.",
+    "filter_all": "Todos",
+    "filter_recharge": "Recargas",
+    "filter_rides": "Viajes",
+    "filter_bonus": "Bonos",
+    "filter_adjustment": "Ajustes",
+    "download_receipt_aria": "Descargar comprobante {{no}}",
+    "opening_receipt": "Abriendo…",
+    "download_receipt": "Comprobante",
+    "balance_label": "SALDO DISPONIBLE",
+    "gift": "Regalar",
+    "no_results_title": "Sin resultados",
+    "no_results_desc": "No hay transacciones que coincidan con este filtro.",
+    "show_all": "Mostrar todos",
+    "no_transactions_first_desc": "Compra créditos de viaje o pide un viaje para ver movimientos aquí.",
+    "recharge_cta": "Recargar saldo",
+    "recharge_amount_usd": "Monto (USD)",
+    "recharge_preview_charge": "Pagas ${{charge}} USD (incluye ${{fee}} de comisión)",
+    "recharge_preview_credit": "Acreditas {{cup}} TriciCoin (≈ {{cup}} CUP al cambio de hoy: {{rate}} CUP/USD)",
+    "recharge_min_warning": "Mínimo ${{min}} USD por recarga.",
+    "recharge_max_warning": "Máximo ${{max}} USD por recarga.",
+    "recharge_inapp_hint": "Pagas con tarjeta de forma segura sin salir de la app.",
+    "physical_service_disclaimer": "El saldo se canjea exclusivamente por viajes físicos. No desbloquea contenido digital ni funciones premium dentro de la app.",
+    "pay_with_card": "Pagar con tarjeta",
+    "txn_insurance": "Seguro de viaje"
   },
 
   "profile": {
@@ -228,7 +261,7 @@
     "no_emergency_contact": "Sin contacto de emergencia",
     "vehicle_info": "Vehículo",
     "documents": "Documentos",
-    "settings_title": "Ajustes",
+    "settings_title": "Configuración",
     "section_display": "Pantalla",
     "section_audio": "Audio",
     "section_work": "Trabajo",
@@ -247,11 +280,11 @@
     "faq_q2": "¿Cómo funciona el precio?",
     "faq_a2": "El precio se calcula según la distancia, el tiempo y el tipo de servicio. Verás una tarifa estimada antes de confirmar.",
     "faq_q3": "¿Cómo cancelo un viaje?",
-    "faq_a3": "Puedes cancelar desde la pantalla del viaje activo. La primera cancelación del día es gratis; las siguientes pueden tener penalización.",
+    "faq_a3": "Puedes cancelar desde la pantalla del viaje. Mientras se busca conductor, y en los primeros minutos después de que acepta, cancelar no baja tu calificación. Después, la primera cancelación de cada 24 horas tampoco; las siguientes sí. Antes de confirmar, la app te dice si esta vez cuenta.",
     "faq_q4": "¿Cómo funciona el pago y los créditos de viaje?",
-    "faq_a4": "Puedes pagar en efectivo o con TriciCoin desde tus créditos de viaje. Recarga tus créditos con tarjeta o transferencias.",
+    "faq_a4": "Puedes pagar en efectivo o con TriciCoin, tus créditos de viaje. Los recargas con tarjeta desde la pestaña TriciCoin.",
     "faq_q5": "El conductor no llegó, ¿qué hago?",
-    "faq_a5": "Si el conductor no aparece, puedes cancelar sin penalización y solicitar otro viaje. También puedes reportar el problema.",
+    "faq_a5": "Escríbele o llámalo desde la pantalla del viaje. Si decides cancelar, la app te dice antes de confirmar si esa cancelación cuenta para tu calificación. Si algo salió mal, cuéntanos desde Perfil > Ayuda.",
     "faq_q6": "Perdí un objeto durante el viaje",
     "faq_a6": "Ve al detalle del viaje completado y toca 'Objeto perdido'. Se notificará al conductor para que busque tu objeto.",
     "faq_q7": "¿Cómo contacto a soporte?",
@@ -261,7 +294,7 @@
     "faq_q9": "¿Cómo agrego un código promocional?",
     "faq_a9": "Al solicitar un viaje verás la opción de ingresar un código promocional. El descuento se aplica automáticamente.",
     "faq_q10": "¿Cómo cambio el idioma de la app?",
-    "faq_a10": "Ve a Perfil > Configuración y selecciona tu idioma preferido.",
+    "faq_a10": "Ve a Perfil > Configuración y toca Idioma preferido.",
     "help_search_faqs": "Buscar en preguntas frecuentes",
     "help_no_faq_results": "No se encontraron resultados",
     "help_faq_title": "Preguntas frecuentes",
@@ -359,7 +392,12 @@
     "appearance": "Apariencia",
     "theme_light": "Claro",
     "theme_dark": "Oscuro",
-    "theme_system": "Sistema"
+    "theme_system": "Sistema",
+    "referral_share_success": "Código compartido",
+    "referral_error_code_invalid": "Código de referido inválido",
+    "referral_error_own_code": "No puedes usar tu propio código",
+    "referral_error_already_used": "Ya usaste un código de referido",
+    "referral_error_phone_required": "Confirma tu teléfono para usar un código de referido."
   },
 
   "reviews": {
@@ -550,7 +588,8 @@
     "invalid_tip": "Monto de propina inválido",
     "sos_report_failed": "No se pudo registrar la alerta SOS",
     "receipt_failed": "No se pudo enviar el recibo",
-    "export_unavailable": "Exportación no disponible"
+    "export_unavailable": "Exportación no disponible",
+    "feature_unavailable": "Esta función todavía no está disponible."
   },
 
   "preferences": {
@@ -743,7 +782,11 @@
     "unblock": "Desbloquear",
     "unblock_confirm": "Volverás a poder emparejarte con {{name}}.",
     "unblock_title": "Desbloquear usuario",
-    "unblocked_ok": "Usuario desbloqueado"
+    "unblocked_ok": "Usuario desbloqueado",
+    "block_driver": "Bloquear conductor",
+    "blocked_ok": "Conductor bloqueado",
+    "confirm_msg": "No volverás a emparejarte con este conductor en el futuro.",
+    "confirm_title": "¿Bloquear conductor?"
   },
   "devices": {
     "title": "Tus dispositivos",
@@ -789,5 +832,30 @@
     "error_rate_limited": "Ya pediste varios enlaces. Espera un rato y vuelve a intentarlo.",
     "error_taken": "Ese correo ya lo usa otra cuenta. Cámbialo en Editar perfil.",
     "error_generic": "No pudimos enviar el enlace. Inténtalo más tarde."
+  },
+  "gift": {
+    "title": "Enviar regalo",
+    "your_balance": "Tu saldo",
+    "find_recipient": "¿A quién le regalas?",
+    "by_code": "Código",
+    "by_phone": "Teléfono",
+    "code_placeholder": "Código del amigo",
+    "search": "Buscar",
+    "scan_qr": "Escanear QR",
+    "sending_to": "Le regalas a",
+    "change": "Cambiar",
+    "amount": "Monto del regalo",
+    "insufficient": "Saldo insuficiente",
+    "invalid_amount": "Monto inválido",
+    "message_optional": "Mensaje (opcional)",
+    "message_placeholder": "¡Feliz cumple!",
+    "send": "Enviar regalo",
+    "my_code": "Tu código para recibir regalos",
+    "share_my_code": "Compartir mi código",
+    "recipient_not_found": "Usuario no encontrado",
+    "cannot_self": "No puedes regalarte a ti mismo",
+    "success_title": "¡Regalo enviado!",
+    "success_msg": "Le enviaste {{amount}} a {{name}}",
+    "share_code_message": "Envíame un regalo en TriciGo con mi código: {{code}}"
   }
 }

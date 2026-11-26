@@ -31,6 +31,8 @@ import {
 } from '@tricigo/utils';
 import { systemDropNotice } from '@/lib/systemDropNotice';
 import { openNavigation } from '@/utils/navigation';
+import { PAID_TRIP_STATUSES } from '@/utils/tripHistoryStatus';
+import { homeEarnings } from '@/utils/tripNetEarnings';
 import { useLocationStore } from '@/stores/location.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useAuthStore } from '@/stores/auth.store';
@@ -426,21 +428,18 @@ function NativeDriverHomeScreen() {
         const sinceUtc = havanaMidnightUtc();
         const { data, error } = await supabase
           .from('rides')
-          .select('final_fare_cup, completed_at')
+          .select('final_fare_cup, tip_amount, completed_at')
           .eq('driver_id', profile.id)
-          .eq('status', 'completed')
+          // A disputed trip was paid when it completed (the refund, if any,
+          // comes out of platform_revenue): it stays in today's earnings.
+          .in('status', [...PAID_TRIP_STATUSES])
           .gte('completed_at', sinceUtc.toISOString());
         if (error) {
           console.warn('[home/earnings] query error', error.message);
           return;
         }
-        const rows = data ?? [];
-        const trips = rows.length;
-        const gross = rows.reduce(
-          (sum: number, r: { final_fare_cup: number | null }) => sum + (r.final_fare_cup ?? 0),
-          0,
-        );
-        const amount = Math.round(gross * (1 - commissionRate));
+        // The tips go to the driver whole, on top of the net fares.
+        const { amount, trips, gross } = homeEarnings(data ?? [], commissionRate);
         console.log('[home/earnings] fetched', {
           driver_id: profile.id,
           since_utc: sinceUtc.toISOString(),
@@ -500,22 +499,16 @@ function NativeDriverHomeScreen() {
         );
         const { data, error } = await supabase
           .from('rides')
-          .select('final_fare_cup, completed_at')
+          .select('final_fare_cup, tip_amount, completed_at')
           .eq('driver_id', profile.id)
-          .eq('status', 'completed')
+          .in('status', [...PAID_TRIP_STATUSES])
           .gte('completed_at', yesterdayStartUtc.toISOString())
           .lt('completed_at', todayStartUtc.toISOString());
         if (error) {
           console.warn('[home/earnings/yesterday] query error', error.message);
           return;
         }
-        const rows = data ?? [];
-        const trips = rows.length;
-        const gross = rows.reduce(
-          (sum: number, r: { final_fare_cup: number | null }) => sum + (r.final_fare_cup ?? 0),
-          0,
-        );
-        const amount = Math.round(gross * (1 - commissionRate));
+        const { amount, trips } = homeEarnings(data ?? [], commissionRate);
         setYesterdayEarnings({ amount, trips });
       } catch (err) {
         console.warn('[home/earnings/yesterday] exception', String(err));

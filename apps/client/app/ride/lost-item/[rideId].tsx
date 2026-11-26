@@ -45,7 +45,9 @@ export default function LostItemReportScreen() {
       <Screen bg="cuban" padded>
         <View className="pt-4">
           <ScreenHeader title="" onBack={() => router.back()} />
-          <Text variant="body" color="tertiary">Feature not available</Text>
+          <Text variant="body" color="tertiary">
+            {t('common:errors.feature_unavailable', { defaultValue: 'Esta función todavía no está disponible.' })}
+          </Text>
         </View>
       </Screen>
     );

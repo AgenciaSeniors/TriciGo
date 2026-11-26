@@ -106,7 +106,7 @@ export {
 } from './addressSearch';
 export type { ScorableResult } from './addressSearch';
 export { joinAddressParts } from './addressParts';
-export { isRideChatOpen, RIDE_CHAT_OPEN_STATUSES } from './rideChat';
+export { isRideChatOpen, RIDE_CHAT_OPEN_STATUSES, shouldRefreshRideChatStatus } from './rideChat';
 export { QUICK_REPLIES, getQuickRepliesForRole } from './chatQuickReplies';
 export type { QuickReply } from './chatQuickReplies';
 export { getErrorMessage } from './errors';
@@ -200,7 +200,18 @@ export {
   rideShortCode,
   supportHelpWhatsAppText,
 } from './searchWait';
-export { equalSplitSharePct, splitAmountTrc, requesterShareTrc } from './fareSplit';
+export {
+  equalSplitSharePct,
+  splitAmountTrc,
+  requesterShareTrc,
+  canInviteToSplit,
+  completedSplitBreakdown,
+} from './fareSplit';
+export type {
+  CompletedSplitStatus,
+  CompletedSplitParticipant,
+  CompletedSplitBreakdown,
+} from './fareSplit';
 export { isSilentPush } from './silentPush';
 export type { PushContentLike } from './silentPush';
 export type {

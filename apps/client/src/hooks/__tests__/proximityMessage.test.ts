@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createInstance } from 'i18next';
-import { getDriverApproachingMessage } from '../useProximityAlert';
+import { getDestinationApproachingMessage, getDriverApproachingMessage } from '../useProximityAlert';
 import es from '../../../../../packages/i18n/src/locales/es/rider.json';
 import en from '../../../../../packages/i18n/src/locales/en/rider.json';
 import pt from '../../../../../packages/i18n/src/locales/pt/rider.json';
@@ -33,5 +33,23 @@ describe('pickup proximity copy shared by the notification and banner', () => {
       const message = getDriverApproachingMessage(name);
       expect(i18n.t(message.key, message.options)).toBe(name === 'Ana' ? named : unnamed);
     }
+  });
+});
+
+// QA R9-05: the dropoff proximity notice said "Estás a ~2 minutos de tu destino"
+// to a sender who was not in the car.
+describe('dropoff proximity copy', () => {
+  it('talks about the package on a delivery', () => {
+    expect(getDestinationApproachingMessage(true)).toEqual({
+      title: 'delivery_trip.approaching_destination_title',
+      body: 'delivery_trip.approaching_destination_body',
+    });
+  });
+
+  it('keeps the ride copy on a passenger ride', () => {
+    expect(getDestinationApproachingMessage(false)).toEqual({
+      title: 'ride.approaching_destination_title',
+      body: 'ride.approaching_destination_body',
+    });
   });
 });

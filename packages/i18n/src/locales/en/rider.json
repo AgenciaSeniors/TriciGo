@@ -21,9 +21,23 @@
     "package_category": "Category",
     "price_by_vehicle": "Depends on vehicle",
     "recipient_name": "Recipient",
+    "recipient_name_placeholder": "Name",
+    "category_documents": "Documents",
+    "category_food": "Food",
+    "category_small_package": "Small package",
+    "category_large_package": "Large package",
+    "category_fragile": "Fragile",
     "recipient_phone": "Phone",
     "vehicle": "Delivery vehicle",
-    "weight": "Estimated weight (kg)"
+    "weight": "Estimated weight (kg)",
+    "otp_share_message": "TriciGo: I'm sending you a package. Track it here: {{url}}\n\nCode to receive it: {{otp}}",
+    "otp_copied": "Code copied",
+    "share_with_recipient": "Share with the recipient",
+    "otp_helper": "The driver will ask the recipient for this code to confirm the delivery.",
+    "otp_copy": "Copy code",
+    "tap_to_copy": "Tap to copy",
+    "share_link_and_otp": "Share link and code",
+    "recipient": "Recipient"
   },
 
   "home": {
@@ -233,6 +247,7 @@
     "share_ride": "Share ride",
     "sos": "SOS - Emergency",
     "rate_driver": "Rate your driver",
+    "rate_driver_named": "How was your experience with {{name}}?",
     "rate_placeholder": "How was your ride?",
     "submit_review": "Submit rating",
     "rating_tags_title": "What stood out?",
@@ -349,7 +364,7 @@
     "stop_added": "Stop added",
     "max_stops_active": "Maximum stops reached",
     "confirm_stop_title": "Add this stop?",
-    "confirm_stop_note": "This is an estimate. The final total is based on the actual route.",
+    "confirm_stop_note": "This amount is added to the ride's fare.",
     "confirm_add_stop": "Confirm stop",
     "extra_distance": "Extra distance",
     "extra_fare": "Estimated extra fare",
@@ -426,11 +441,15 @@
     "split_decline": "Decline",
     "split_you": "You",
     "split_paid": "Paid",
+    "split_paid_cash": "In cash",
+    "split_partly_cash": "Partly in cash",
+    "split_cash_extra": "+ {{amount}} in cash",
     "split_decline_failed": "Couldn't decline the invitation. Try again.",
     "split_accept_failed": "Couldn't accept the invitation. Try again.",
     "split_invite_gone": "This invitation is no longer available: the ride ended or the person who invited you withdrew it.",
     "split_already_accepted": "You already accepted this invitation: you'll pay your share when the trip ends.",
     "split_withdraw_too_late": "The trip already started: you can no longer remove anyone from the split.",
+    "split_invite_too_late": "The trip already started: you can no longer invite anyone to split.",
     "split_withdraw_failed": "Couldn't remove the invitation. Try again.",
     "safety_button": "Safety",
     "insurance_toggle": "Trip insurance",
@@ -531,7 +550,12 @@
     "finish_no": "No, not yet",
     "finish_thanks_yes": "Done, your trip closes in a few seconds",
     "finish_thanks_no": "We told your driver",
-    "finish_error": "Your answer couldn't be sent. Try again."
+    "finish_error": "Your answer couldn't be sent. Try again.",
+    "scheduled_rides_label": "SCHEDULED RIDES",
+    "trip_fare": "Ride fare",
+    "wait_charge": "Waiting charge",
+    "tip": "Tip",
+    "stop_estimate_unavailable": "We couldn't work out what the stop costs right now. If you add it, its cost is added to the ride's fare."
   },
 
   "dispute": {
@@ -676,7 +700,13 @@
     "clear_filters": "Clear filters",
     "export_csv": "Export CSV",
     "route_map": "Route",
-    "no_route_data": "No route data available"
+    "no_route_data": "No route data available",
+    "error_title": "Couldn't load your rides",
+    "no_results_title": "No results",
+    "no_results_description": "No rides match the selected filters.",
+    "no_rides_title": "You haven't taken any rides yet",
+    "no_rides_description": "Your first ride will show up here with all its details.",
+    "request_cta": "Request your first ride"
   },
 
   "nearby": {
@@ -838,5 +868,29 @@
     "cash": "Cash",
     "today": "Today",
     "yesterday": "Yesterday"
+  },
+  "delivery_trip": {
+    "in_progress": "Your package is on its way",
+    "status_in_progress": "Package on its way",
+    "trip_progress_arrival": "Arrives ~{{time}}",
+    "approaching_destination_title": "Your package is almost there",
+    "approaching_destination_body": "It reaches the destination in about 2 minutes",
+    "arrived_at_destination_title": "Your package reached the destination",
+    "arrived_at_destination_body": "The driver is handing over your package",
+    "status_arrived_at_destination": "Delivering",
+    "trip_started_notif": "Your package is on its way",
+    "trip_started_body": "The driver picked up your package and is heading to the destination.",
+    "trip_completed_notif": "Package delivered",
+    "completed": "Package delivered",
+    "rate_driver_named": "How was the delivery with {{name}}?",
+    "rate_driver": "Rate the delivery",
+    "rate_reminder_title": "How was your delivery?",
+    "rate_reminder_body": "Rate the driver who took your package.",
+    "proof_title": "Delivery",
+    "delivered_to": "Delivered to {{name}}",
+    "code_confirmed_at": "Code confirmed at {{time}}",
+    "photo_label": "Delivery photo",
+    "list_label": "Delivery",
+    "list_delivered": "Delivered"
   }
 }

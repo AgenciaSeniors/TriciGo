@@ -18,6 +18,7 @@ import { getQuickRepliesForRole, cubaTimeZone } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
 import { useAuthStore } from '@/stores/auth.store';
 import { useChatStore } from '@/stores/chat.store';
+import { useDriverRideStore } from '@/stores/ride.store';
 import { useChatInit, useChatActions } from '@/hooks/useChat';
 import type { ChatMessage, RideWithRider } from '@tricigo/types';
 import { ChatBubble } from '@/components/chat/ChatBubble';
@@ -65,12 +66,17 @@ export default function ChatScreen() {
     chatService.markRead(rideId).catch(() => { /* best-effort */ });
   }, [rideId, messages.length]);
 
+  // The status of this chat's ride when it is the active trip (the trip poller
+  // keeps it current): after the pickup "Estoy llegando" and "Estoy en la
+  // puerta" make no sense (QA R8-08). Another ride's chat keeps every reply.
+  const rideStatus = useDriverRideStore((s) => (s.activeTrip?.id === rideId ? s.activeTrip.status : null));
+
   const driverQuickReplies = useMemo(
-    () => getQuickRepliesForRole('driver').map((qr) => ({
+    () => getQuickRepliesForRole('driver', rideStatus).map((qr) => ({
       id: qr.key,
       text: t(`chat.quick_${qr.key}` as never, { defaultValue: qr.key }),
     })),
-    [t],
+    [t, rideStatus],
   );
 
   /** Build a flat list of items that includes date separators interleaved with messages. */

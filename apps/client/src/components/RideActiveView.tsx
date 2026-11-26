@@ -8,7 +8,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { StopsList } from '@tricigo/ui';
-import { formatTRC, formatCUP, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, riderExpectedFareTrc, isFinishAwaitingRider } from '@tricigo/utils';
+import { formatTRC, formatCUP, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, riderExpectedFareTrc, isFinishAwaitingRider, canInviteToSplit, requesterShareTrc, splitAmountTrc } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useTranslation } from '@tricigo/i18n';
 import Toast from 'react-native-toast-message';
@@ -21,6 +21,7 @@ import { incidentService, rideService, trustedContactService, getSupabaseClient,
 import type { DeliveryDetails } from '@tricigo/api';
 import type { RideSplit } from '@tricigo/types';
 import { useRideStore } from '@/stores/ride.store';
+import { colors, darkColors } from '@tricigo/theme';
 import { useRideActions } from '@/hooks/useRide';
 import { useAuthStore } from '@/stores/auth.store';
 import { useThemeStore } from '@/stores/theme.store';
@@ -40,6 +41,7 @@ import { ETABadge } from '@tricigo/ui/ETABadge';
 import { DriverCard } from '@tricigo/ui/DriverCard';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { CancelRideSheet } from '@/components/CancelRideSheet';
+import { FareSplitSheet } from '@/components/FareSplitSheet';
 import { SafetySheet } from '@/components/SafetySheet';
 import { AddressSearchInput } from '@/components/AddressSearchInput';
 import { ConfirmLocationScreen } from '@/components/ConfirmLocationScreen';
@@ -48,6 +50,7 @@ import { ArrivalCard } from '@/components/ArrivalCard';
 import { RideFinishConfirmCard } from '@/components/RideFinishConfirmCard';
 import { ProximityBanner } from '@/components/ProximityBanner';
 import { useProximityAlert } from '@/hooks/useProximityAlert';
+import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
 import { useMapDetail } from '@/hooks/useMapDetail';
 import type { GeoPoint } from '@tricigo/utils';
 import { getRouteETA } from '@/services/mapbox.service';
@@ -58,12 +61,15 @@ export function RideActiveView() {
   const insets = useSafeAreaInsets();
   const { mapDetail } = useMapDetail();
 
+  // QA R9-05: a delivery's sender is usually not in the car, so the trip copy is wrong for them.
+  const isDelivery = useRideStore((s) => isDeliveryRide(s.activeRide));
+
   const RIDE_STEPS = [
     { key: 'accepted', label: t('ride.status_accepted') },
     { key: 'driver_en_route', label: t('ride.status_driver_en_route') },
     { key: 'arrived_at_pickup', label: t('ride.status_arrived_at_pickup') },
-    { key: 'in_progress', label: t('ride.status_in_progress') },
-    { key: 'arrived_at_destination', label: t('ride.status_arrived_at_destination', { defaultValue: 'At destination' }) },
+    { key: 'in_progress', label: t(rideCopyKey('ride.status_in_progress', isDelivery)) },
+    { key: 'arrived_at_destination', label: t(rideCopyKey('ride.status_arrived_at_destination', isDelivery), { defaultValue: 'At destination' }) },
   ];
   const activeRide = useRideStore((s) => s.activeRide);
   const [answeredFinishRequests, setAnsweredFinishRequests] = useState<ReadonlySet<string>>(() => new Set());
@@ -74,7 +80,9 @@ export function RideActiveView() {
   const isLoading = useRideStore((s) => s.isLoading);
   const addSplit = useRideStore((s) => s.addSplit);
   const updateSplit = useRideStore((s) => s.updateSplit);
-  const setSplits = useRideStore((s) => s.setSplits);
+  const refreshSplits = useRideStore((s) => s.refreshSplits);
+  const splits = useRideStore((s) => s.splits);
+  const [splitSheetVisible, setSplitSheetVisible] = useState(false);
   const userId = useAuthStore((s) => s.user?.id);
   const userFullName = useAuthStore((s) => s.user?.full_name ?? null);
   const { cancelRide } = useRideActions();
@@ -263,6 +271,7 @@ export function RideActiveView() {
     rideStatus: activeRide?.status ?? null,
     etaMinutes: displayEtaMinutes,
     driverName: rideWithDriver?.driver_name ?? null,
+    isDelivery,
   });
 
   // X3.2: Dynamic map height — 40% of screen
@@ -487,11 +496,7 @@ export function RideActiveView() {
 
     if (!activeRide?.id || !activeRide.is_split) return;
 
-    // Fetch existing splits
-    rideService.getSplitsForRide(activeRide.id)
-      .then((existingSplits) => setSplits(existingSplits))
-      .catch(() => {});
-
+    // The list itself is read by the effect below.
     splitChannelRef.current = rideService.subscribeToSplits(
       activeRide.id,
       // Bugfix: realtime callbacks are typed `Record<string, unknown>`
@@ -512,9 +517,20 @@ export function RideActiveView() {
     };
   }, [activeRide?.id, activeRide?.is_split]);
 
+  // Read the splits when the ride becomes split and again each time it moves
+  // on: a declined invite deletes its row, and the channel above only hears
+  // inserts and updates, so a decline would stay on screen as "Pendiente".
+  // The store coordinates reads across all screens and preserves mutations.
+  useEffect(() => {
+    if (!activeRide?.id || !activeRide.is_split) return;
+    const rideId = activeRide.id;
+    refreshSplits(rideId, () => rideService.getSplitsForRide(rideId))
+      .catch(() => {});
+  }, [activeRide?.id, activeRide?.is_split, activeRide?.status, refreshSplits]);
+
   // I3: pending stop waiting for user confirmation + its fare delta preview.
   const [pendingStop, setPendingStop] = useState<
-    | { address: string; location: GeoPoint; extraDistanceKm: number; extraFareCup: number }
+    | { address: string; location: GeoPoint; extraDistanceKm: number; extraFareCup: number; estimateFailed?: boolean }
     | null
   >(null);
   const [estimatingStop, setEstimatingStop] = useState(false);
@@ -564,7 +580,9 @@ export function RideActiveView() {
           defaultValue: 'No pudimos calcular el costo extra. Puedes confirmar de todas formas.',
         }),
       });
-      setPendingStop({ address, location, extraDistanceKm: 0, extraFareCup: 0 });
+      // Without an estimate the sheet says so instead of showing "+0" next to
+      // a note that the amount is added (QA R8-09 review).
+      setPendingStop({ address, location, extraDistanceKm: 0, extraFareCup: 0, estimateFailed: true });
     } finally {
       setEstimatingStop(false);
     }
@@ -956,8 +974,8 @@ export function RideActiveView() {
     accepted: t('ride.driver_assigned'),
     driver_en_route: t('ride.driver_arriving'),
     arrived_at_pickup: t('ride.driver_arrived'),
-    in_progress: t('ride.in_progress'),
-    arrived_at_destination: t('ride.arrived_at_destination_title', { defaultValue: "You've arrived" }),
+    in_progress: t(rideCopyKey('ride.in_progress', isDelivery)),
+    arrived_at_destination: t(rideCopyKey('ride.arrived_at_destination_title', isDelivery), { defaultValue: "You've arrived" }),
   };
 
   return (
@@ -1141,6 +1159,7 @@ export function RideActiveView() {
       {proximityAlert.showDropoffBanner && (
         <ProximityBanner
           type="dropoff"
+          isDelivery={isDelivery}
           etaMinutes={displayEtaMinutes ?? 2}
           onDismiss={proximityAlert.dismissDropoffBanner}
         />
@@ -1393,7 +1412,7 @@ export function RideActiveView() {
                 ? t('ride.arriving', { defaultValue: 'Llegando' })
                 : t('ride.trip_progress_eta', { minutes: tripProgress.etaMinutes, defaultValue: '~{{minutes}} min' }))
               : undefined}
-            arrivalLabel={tripProgress.arrivalTime != null ? t('ride.trip_progress_arrival', { time: tripProgress.arrivalTime, defaultValue: 'Llegas ~{{time}}' }) : undefined}
+            arrivalLabel={tripProgress.arrivalTime != null ? t(rideCopyKey('ride.trip_progress_arrival', isDelivery), { time: tripProgress.arrivalTime, defaultValue: 'Llegas ~{{time}}' }) : undefined}
           />
         </View>
       )}
@@ -1428,6 +1447,7 @@ export function RideActiveView() {
       {showDestinationBanner && (
         <ArrivalBanner
           type="destination_arrival"
+          isDelivery={isDelivery}
           onDismiss={() => setShowDestinationBanner(false)}
         />
       )}
@@ -1667,6 +1687,93 @@ export function RideActiveView() {
         );
       })()}
 
+      {/* Dividir tarifa (QA R9-01). Until 2026-11 it lived only in the
+          booking review, which nothing shows since a298a627, so no screen
+          offered it. It belongs here: the invite needs the ride. The button
+          shows on a TriciCoin ride before pickup (canInviteToSplit): the
+          split_insert policy refuses invites once the trip starts, and
+          createSplitInvite refuses any other payment method. Once the trip
+          starts the invitees and the shares stay on screen, without it. */}
+      {(() => {
+        const canInvite = canInviteToSplit(activeRide);
+        if (!canInvite && splits.length === 0) return null;
+        const fareTrc = riderExpectedFareTrc(activeRide) ?? riderExpectedFareCup(activeRide);
+        const hasSplits = splits.length > 0;
+        const headerLabel = hasSplits
+          ? t('ride.split_with_count', {
+              count: splits.length,
+              defaultValue: 'Dividido con {{count}} persona(s)',
+            })
+          : t('ride.split_fare', { defaultValue: 'Dividir tarifa' });
+        const header = (
+          <>
+            <Ionicons
+              name="people-outline"
+              size={20}
+              color={hasSplits ? colors.brand.orange : isDark ? darkColors.text.secondary : colors.neutral[500]}
+            />
+            <Text variant="body" color={hasSplits ? 'accent' : 'secondary'} className="ml-3 flex-1">
+              {headerLabel}
+            </Text>
+            {canInvite && (
+              <Ionicons
+                name="chevron-forward"
+                size={16}
+                color={isDark ? darkColors.text.secondary : colors.neutral[400]}
+              />
+            )}
+          </>
+        );
+        return (
+          <Card variant="outlined" padding="md" className="mb-4">
+            {canInvite ? (
+              <Pressable
+                className="flex-row items-center"
+                onPress={() => setSplitSheetVisible(true)}
+                accessibilityRole="button"
+                accessibilityLabel={headerLabel}
+              >
+                {header}
+              </Pressable>
+            ) : (
+              <View className="flex-row items-center">{header}</View>
+            )}
+            {hasSplits && (
+              <View className="mt-3">
+                <View className="flex-row justify-between items-center py-1">
+                  <Text variant="bodySmall">
+                    {t('ride.split_your_share', { defaultValue: 'Tu parte' })}
+                  </Text>
+                  <Text variant="bodySmall" className="font-bold">
+                    ~{formatTRC(requesterShareTrc(fareTrc, splits))}
+                  </Text>
+                </View>
+                {splits.map((split) => (
+                  <View
+                    key={split.id}
+                    className="flex-row justify-between items-center py-1 border-t border-neutral-100 dark:border-neutral-800"
+                  >
+                    <View className="flex-1 mr-2">
+                      <Text variant="bodySmall" numberOfLines={1}>
+                        {split.user_name || split.user_phone || '...'}
+                      </Text>
+                      <Text variant="caption" color={split.accepted_at ? 'accent' : 'secondary'}>
+                        {split.accepted_at
+                          ? t('ride.split_accepted', { defaultValue: 'Aceptado' })
+                          : t('ride.split_pending', { defaultValue: 'Pendiente' })}
+                      </Text>
+                    </View>
+                    <Text variant="bodySmall" className="font-bold">
+                      ~{formatTRC(splitAmountTrc(fareTrc, split.share_pct))}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            )}
+          </Card>
+        );
+      })()}
+
       {/* Cancel button */}
       {canCancel && (
         <>
@@ -1712,6 +1819,16 @@ export function RideActiveView() {
               {pendingStop.address}
             </Text>
 
+            {pendingStop.estimateFailed ? (
+              <View className="bg-surface-elev rounded-2xl p-4 mb-4">
+                <Text variant="caption" color="secondary" className="text-center">
+                  {t('ride.stop_estimate_unavailable', {
+                    defaultValue: 'No pudimos calcular ahora cuánto cuesta la parada. Si la agregas, su costo se suma a la tarifa del viaje.',
+                  })}
+                </Text>
+              </View>
+            ) : (
+            <>
             <View className="bg-surface-elev rounded-2xl p-4 mb-4">
               <View className="flex-row justify-between items-center mb-2">
                 <Text variant="caption" color="secondary">
@@ -1729,18 +1846,23 @@ export function RideActiveView() {
                   {t('ride.extra_fare', { defaultValue: 'Tarifa adicional estimada' })}
                 </Text>
                 <Text variant="body" className="font-bold text-primary-600">
-                  {/* BUG-293: extra_fare is CUP-denominated (field name says
-                      so). Was using formatTRC which labelled it as TRC. */}
-                  +{formatCUP(pendingStop.extraFareCup)}
+                  {/* The surcharge is in CUP; a ride paid with TriciCoin shows it
+                      in TRC like the fare line above (1 TRC = 1 CUP), so the two
+                      add up on screen (QA R8-09). */}
+                  +{activeRide?.payment_method === 'tricicoin'
+                    ? formatTRC(pendingStop.extraFareCup)
+                    : formatCUP(pendingStop.extraFareCup)}
                 </Text>
               </View>
             </View>
 
             <Text variant="caption" color="secondary" className="mb-4 text-center">
               {t('ride.confirm_stop_note', {
-                defaultValue: 'Es una estimación. El total final se calcula según la ruta real.',
+                defaultValue: 'Este monto se suma a la tarifa del viaje.',
               })}
             </Text>
+            </>
+            )}
 
             {/* Each Button sits in a flex-1 View rather than relying on Button's
                 fullWidth (= w-full), so the two buttons share the row and never
@@ -1791,6 +1913,14 @@ export function RideActiveView() {
           </>
         )}
       </BottomSheet>
+
+      <FareSplitSheet
+        // Closes by itself once the trip starts: the server refuses new invites.
+        visible={splitSheetVisible && canInviteToSplit(activeRide)}
+        onClose={() => setSplitSheetVisible(false)}
+        rideId={activeRide.id}
+        estimatedFareTrc={riderExpectedFareTrc(activeRide) ?? riderExpectedFareCup(activeRide)}
+      />
 
       {/* Cancel ride bottom sheet */}
       <CancelRideSheet

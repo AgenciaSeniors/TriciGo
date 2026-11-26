@@ -1060,7 +1060,9 @@ describe('driverService', () => {
       expect(mockFrom).toHaveBeenCalledWith('rides');
       expect(chain.select).toHaveBeenCalledWith('*');
       expect(chain.eq).toHaveBeenCalledWith('driver_id', 'd-1');
-      expect(chain.in).toHaveBeenCalledWith('status', ['completed', 'canceled']);
+      // A disputed trip was completed and paid, and stays in the history
+      // while the dispute is open (createDispute moves it to 'disputed').
+      expect(chain.in).toHaveBeenCalledWith('status', ['completed', 'canceled', 'disputed']);
       expect(chain.order).toHaveBeenCalledWith('created_at', { ascending: false });
       expect(chain.range).toHaveBeenCalledWith(20, 29);
       expect(result).toBeDefined();
@@ -1072,6 +1074,127 @@ describe('driverService', () => {
       mockFrom.mockReturnValueOnce(chain);
 
       await expect(driverService.getTripHistory('d-1')).rejects.toEqual(err);
+    });
+  });
+
+  // ==================== getTripHistoryFiltered ====================
+  describe('getTripHistoryFiltered', () => {
+    it('keeps a disputed trip in the default history', async () => {
+      const chain = createMockQueryChain({ data: [{ id: 'r-1', status: 'disputed' }], error: null });
+      mockFrom.mockReturnValueOnce(chain);
+
+      const result = await driverService.getTripHistoryFiltered({ driverId: 'd-1' });
+
+      expect(chain.eq).toHaveBeenCalledWith('driver_id', 'd-1');
+      expect(chain.in).toHaveBeenCalledWith('status', ['completed', 'canceled', 'disputed']);
+      expect(result.map((r) => r.id)).toEqual(['r-1']);
+    });
+
+    it('uses the statuses the caller asks for', async () => {
+      const chain = createMockQueryChain({ data: [], error: null });
+      mockFrom.mockReturnValueOnce(chain);
+
+      await driverService.getTripHistoryFiltered({ driverId: 'd-1', status: ['completed', 'disputed'] });
+
+      expect(chain.in).toHaveBeenCalledWith('status', ['completed', 'disputed']);
+    });
+  });
+
+  // ==================== getTripHistoryByDateRange ====================
+  describe('getTripHistoryByDateRange', () => {
+    it('counts a disputed trip as paid, with its final commission', async () => {
+      const chain = createMockQueryChain({
+        data: [
+          {
+            id: 'r-1',
+            status: 'disputed',
+            final_fare_cup: 2000,
+            ride_pricing_snapshots: [
+              { snapshot_type: 'estimate', commission_amount: 290 },
+              { snapshot_type: 'final', commission_amount: 300 },
+            ],
+          },
+        ],
+        error: null,
+      });
+      mockFrom.mockReturnValueOnce(chain);
+
+      const result = await driverService.getTripHistoryByDateRange(
+        'd-1',
+        '2026-11-01T00:00:00.000Z',
+        '2026-11-30T23:59:59.999Z',
+      );
+
+      // The earnings screen sums these rows: a disputed trip was paid when it
+      // completed and a dispute refund comes out of platform_revenue, never
+      // out of the driver's wallet, so it stays in the sum.
+      expect(chain.in).toHaveBeenCalledWith('status', ['completed', 'disputed']);
+      expect(chain.eq).not.toHaveBeenCalledWith('status', expect.anything());
+      expect(chain.gte).toHaveBeenCalledWith('completed_at', '2026-11-01T00:00:00.000Z');
+      expect(result).toHaveLength(1);
+      expect((result[0] as unknown as { commission_amount: number }).commission_amount).toBe(300);
+    });
+
+    it('asks for the tip, which the earnings screen adds to each trip', async () => {
+      const chain = createMockQueryChain({
+        data: [
+          {
+            id: 'r-1',
+            status: 'completed',
+            final_fare_cup: 2000,
+            tip_amount: 150,
+            ride_pricing_snapshots: [{ snapshot_type: 'final', commission_amount: 300 }],
+          },
+        ],
+        error: null,
+      });
+      mockFrom.mockReturnValueOnce(chain);
+
+      const result = await driverService.getTripHistoryByDateRange(
+        'd-1',
+        '2026-11-01T00:00:00.000Z',
+        '2026-11-30T23:59:59.999Z',
+      );
+
+      // tripNetEarnings is fare - commission + tip_amount; without the column every tip counted as 0.
+      const columns = String(chain.select.mock.calls[0]?.[0] ?? '').split(',').map((c) => c.trim());
+      expect(columns).toContain('tip_amount');
+      expect((result[0] as unknown as { tip_amount: number }).tip_amount).toBe(150);
+    });
+  });
+
+  // ==================== getDriverStats ====================
+  describe('getDriverStats', () => {
+    it('counts a disputed trip in "this week" and "this month", which count completed trips', async () => {
+      const profileChain = createMockQueryChain();
+      profileChain.single.mockResolvedValue({
+        data: { acceptance_rate: 90, total_rides_offered: 10, total_rides: 5, total_rides_completed: 5, rating_avg: 4.8, match_score: 60 },
+        error: null,
+      });
+      const canceledResp = { data: null, error: null, count: 1 };
+      const weekResp = { data: null, error: null, count: 3 };
+      const monthResp = { data: null, error: null, count: 4 };
+      const canceledChain = createMockQueryChain(canceledResp);
+      const weekChain = createMockQueryChain(weekResp);
+      const monthChain = createMockQueryChain(monthResp);
+      const recentChain = createMockQueryChain({ data: [], error: null });
+      mockFrom
+        .mockReturnValueOnce(profileChain)
+        .mockReturnValueOnce(canceledChain)
+        .mockReturnValueOnce(weekChain)
+        .mockReturnValueOnce(monthChain)
+        .mockReturnValueOnce(recentChain);
+
+      const stats = await driverService.getDriverStats('d-1');
+
+      for (const chain of [weekChain, monthChain]) {
+        expect(chain.in).toHaveBeenCalledWith('status', ['completed', 'disputed']);
+        expect(chain.eq).not.toHaveBeenCalledWith('status', 'completed');
+        expect(chain.gte).toHaveBeenCalledWith('completed_at', expect.any(String));
+      }
+      expect(canceledChain.eq).toHaveBeenCalledWith('status', 'canceled');
+      expect(stats.ridesThisWeek).toBe(3);
+      expect(stats.ridesThisMonth).toBe(4);
     });
   });
 
