@@ -308,6 +308,12 @@ function offenders(): string[] {
     report(file, jsonStrings(JSON.parse(readFileSync(file, 'utf8'))));
   }
 
+  // The iOS permission texts in Spanish (app.json `locales`, written to es.lproj/InfoPlist.strings).
+  for (const app of ['client', 'driver']) {
+    const file = join(REPO, `apps/${app}/locales/infoplist/es.json`);
+    report(file, jsonStrings(JSON.parse(readFileSync(file, 'utf8'))));
+  }
+
   const codeRoots = [
     ...['admin', 'client', 'driver', 'web'].flatMap((app) => [`apps/${app}/app`, `apps/${app}/src`]),
     ...readdirSync(join(REPO, 'packages')).map((pkg) => `packages/${pkg}/src`),
