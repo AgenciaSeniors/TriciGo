@@ -31,6 +31,23 @@ if [ "$MIG" != none ]; then
 fi
 
 db -f "$DIR/tests.sql" >/dev/null || { echo "FAIL tests.sql raised an error"; exit 1; }
+
+# 00705 only: the switch can be turned on by hand in production before this migration
+# is applied. A second database starts with sms_otp_paused = true; the migration must
+# keep it (ON CONFLICT DO NOTHING). A DO UPDATE would resume the SMS silently.
+if [ "$MIG" != none ]; then
+  PRE="${DB}_preset"
+  pre() { "$BIN/psql" "${CONN[@]}" -d "$PRE" -qAt -v ON_ERROR_STOP=1 "$@"; }
+  "$BIN/psql" "${CONN[@]}" -d postgres -qAt -v ON_ERROR_STOP=1 \
+    -c "DROP DATABASE IF EXISTS \"$PRE\" WITH (FORCE)" -c "CREATE DATABASE \"$PRE\"" >/dev/null || { echo "could not create $PRE"; exit 2; }
+  pre -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed ($PRE)"; exit 2; }
+  pre -c "INSERT INTO public.platform_config (key, value) VALUES ('sms_otp_paused', 'true'::jsonb)" >/dev/null || { echo "could not preset the switch"; exit 2; }
+  pre -1 -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" >/dev/null || { echo "FAIL migration (preset database)"; exit 1; }
+  kept=$(pre -c "SELECT value::text FROM public.platform_config WHERE key = 'sms_otp_paused'") || { echo "could not read $PRE"; exit 2; }
+  kept=${kept//$'\r'/}
+  "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$PRE\" WITH (FORCE)" >/dev/null 2>&1
+  [ "$kept" = "true" ] || db -c "INSERT INTO rehearsal._t_fail VALUES ('T4 a switch already set to true before the migration stays true', '${kept}')" >/dev/null
+fi
 # No pipe here: a failed read must stop the script, never look like "no failures".
 fails=$(db -c "SELECT name || coalesce(': ' || detail, '') FROM rehearsal._t_fail ORDER BY 1") || { echo "could not read rehearsal._t_fail"; exit 2; }
 fails=${fails//$'\r'/}
