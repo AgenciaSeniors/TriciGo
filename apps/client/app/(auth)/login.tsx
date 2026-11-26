@@ -15,7 +15,7 @@ import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { useTranslation } from '@tricigo/i18n';
 import { handleAuthLink, markLoginStarted } from '@/lib/authLink';
 import { authService, isRateLimitError, isSmsPausedError } from '@tricigo/api';
-import { isValidCubanPhone, normalizeCubanPhone, otpWait, triggerHaptic } from '@tricigo/utils';
+import { isValidCubanPhone, normalizeCubanPhone, otpWait, otpWaitSeconds, triggerHaptic } from '@tricigo/utils';
 import {
   DEMO_MODE,
   DEMO_DIAL_CODES,
@@ -78,7 +78,9 @@ export default function LoginScreen() {
   }, []);
 
   // A 429 from send-sms-otp: keep the button off until the server's wait ends.
-  // Changing the number turns it back on (the limit that usually trips is per number).
+  // Changing the number turns it back on: the per-number limits are the ones that
+  // trip in practice (measured 2026-11-26), and if it was the per-IP one the next
+  // try gets a 429 again and shows the wait again.
   const [blockedUntil, setBlockedUntil] = useState<number | null>(null);
   useEffect(() => {
     if (blockedUntil === null) return;
@@ -115,13 +117,13 @@ export default function LoginScreen() {
       await authService.sendOTP(normalized);
       router.push({ pathname: '/(auth)/verify-otp', params: { phone: normalized } });
     } catch (err) {
-      // While login-code SMS are paused (00705). Not "use Google or Apple": for an
-      // account made by phone that opens a new, empty account, which then asks
-      // for the same paused SMS on verify-phone.
       if (isRateLimitError(err)) {
-        setBlockedUntil(Date.now() + Math.max(1, err.retryAfterSec) * 1000);
+        setBlockedUntil(Date.now() + otpWaitSeconds(err.retryAfterSec) * 1000);
         setError(waitMessage(err.retryAfterSec));
       } else {
+        // While login-code SMS are paused (00705). Not "use Google or Apple": for an
+        // account made by phone that opens a new, empty account, which then asks
+        // for the same paused SMS on verify-phone.
         setError(isSmsPausedError(err) ? t('auth.sms_paused') : t('errors.generic'));
       }
     } finally {

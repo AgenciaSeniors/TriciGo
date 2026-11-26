@@ -15,7 +15,7 @@ import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { useTranslation } from '@tricigo/i18n';
 import { handleAuthLink, markLoginStarted } from '@/lib/authLink';
 import { authService, isRateLimitError, isSmsPausedError } from '@tricigo/api';
-import { isValidCubanPhone, normalizeCubanPhone, otpWait, stripUrlSecrets } from '@tricigo/utils';
+import { isValidCubanPhone, normalizeCubanPhone, otpWait, otpWaitSeconds, stripUrlSecrets } from '@tricigo/utils';
 import { colors, midnightEmber } from '@tricigo/theme';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 
@@ -77,7 +77,9 @@ export default function LoginScreen() {
   }, [fadeAnim, slideAnim]);
 
   // A 429 from send-sms-otp: keep the button off until the server's wait ends.
-  // Changing the number turns it back on (the limit that usually trips is per number).
+  // Changing the number turns it back on: the per-number limits are the ones that
+  // trip in practice (measured 2026-11-26), and if it was the per-IP one the next
+  // try gets a 429 again and shows the wait again.
   const [blockedUntil, setBlockedUntil] = useState<number | null>(null);
   useEffect(() => {
     if (blockedUntil === null) return;
@@ -119,7 +121,7 @@ export default function LoginScreen() {
     } catch (err) {
       if (isRateLimitError(err)) {
         const message = waitMessage(err.retryAfterSec);
-        setBlockedUntil(Date.now() + Math.max(1, err.retryAfterSec) * 1000);
+        setBlockedUntil(Date.now() + otpWaitSeconds(err.retryAfterSec) * 1000);
         setError(message);
         Toast.show({ type: 'error', text1: message, visibilityTime: 4000 });
         return;
