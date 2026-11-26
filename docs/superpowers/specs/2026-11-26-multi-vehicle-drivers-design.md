@@ -15,8 +15,10 @@ Some drivers own more than one vehicle (a moto and a triciclo, or one of each ty
 - **The driver can delete a vehicle** (sold it, does not want to work with it any more).
 - **Offers for every vehicle marked available.** Once the driver accepts a ride, his other vehicles stop being in service until that ride ends. When it ends (completed or canceled), every vehicle he had marked available is back in service, even if he is not next to it. The offer shows the vehicle type and the price, and the driver decides.
 - **"No tengo el ___ conmigo" on an offer:** declines the offer without counting against the driver's acceptance rate, and takes that vehicle out of service until his next ride ends or until he switches it on again.
-- **The same vehicle may be registered in several accounts** (a friend borrows the triciclo for a week), but it is never in service in two accounts at the same time.
+- **The same vehicle may be registered in several accounts** (a friend borrows the triciclo for a week). A vehicle with an approved plate is never in service in two accounts at the same time.
 - **When an account registers a plate that another account already has, the other accounts are notified.** No consent step: the owner may be away, which is exactly when he lends it. The reviewer sees the other accounts with that plate.
+- **"Mi vehículo no tiene chapa" for motos and triciclos:** many electric motos and triciclos in Cuba are legal and have no plate. A vehicle without a plate is never blocked by another account, since nothing can tell that two registrations are the same vehicle. The passenger sees "Sin chapa" with the vehicle's color, make, model and photo. Autos and Confort still need a plate. For a vehicle without a plate the reviewer accepts the same document as today (for example, the purchase invoice).
+- **The vehicles that work today with a filler plate become "Sin chapa" automatically.** The driver does nothing and keeps working.
 - **One vehicle per type, four at most.** Nobody drives two motos at once; two motos driven by two people is a fleet (`driver_fleets`), each person with an account.
 - **An Auto ride for a driver with an Auto and a Confort** is recorded with the Auto.
 - **License:** the reviewer checks the license already on file. If it does not cover the new vehicle type, the vehicle is rejected with that reason and the driver uploads the new license. Adding a vehicle asks for the type, its data, a photo, the registration (circulación) and the operating license when that type needs one. It does not ask again for the ID card or the driver's license.
@@ -35,7 +37,7 @@ Some drivers own more than one vehicle (a moto and a triciclo, or one of each ty
 - **Rejecting an offer never reaches the server.** `IncomingRideCard`'s `onReject` only hides the card; the offer stays `pending` and expires. `tg_ride_offer_refresh_acceptance` sets `acceptance_rate = accepted / all offers` (expired and superseded included), and the rate weighs 0.10 in the `find_best_drivers` composite. Average among approved drivers: 56.4 %.
 - `find_best_drivers` skips drivers with a ride in `accepted`, `driver_en_route`, `arrived_at_pickup` or `in_progress`, but not `arrived_at_destination`: there the driver can already receive offers of any type.
 - Functions that read `vehicles`: `_driver_can_serve_ride`, `admin_active_ride_context`, `admin_add_moto_deportiva_pilot`, `admin_get_online_drivers`, `admin_list_deliveries`, `admin_ride_assist_candidates`, `driver_heartbeat`, `find_best_drivers`, `find_nearby_vehicles`, `get_cargo_vehicle_caps`, `get_public_delivery_by_token`, `get_shared_ride_by_token`, `notify_offline_drivers_for_searching_rides`, `ops_set_driver_status`, `team_daily_metrics`, `tg_driver_profiles_protect_admin_fields`, `tg_vehicles_client_guard`. Client reads: `admin.service.ts`, `delivery.service.ts`, `driver.service.ts` (`getVehicle`, `registerVehicle`, `updateVehicle`, `updateVehicleCargo`), `ride.service.ts`; passenger screens that show the plate: `RideActiveView`, `RideCompleteView`, `WebActiveRideView`, `DriverProfileScreen`, `ride/[id]`, `chat/[rideId]`, and on the web `track/[id]`, `track/share/[token]`, `rides/[id]`, `chat/[rideId]`.
-- **Plates are not reliable today.** Of the 351 active vehicles of approved or in-review drivers, 74 (31 motos, 43 triciclos) share their plate with at least one other account, almost all of them placeholders: `X12345` in 22 accounts, `P123456` in 15, `P12345` in 12, and `P00000`, `X123456`, `X00000`, `P000000`, `A12345`. Three plates that look real are each in two accounts. No Auto or Confort plate is shared. **Cause:** the plate field in `onboarding/vehicle-info.tsx` and `profile/edit-vehicle.tsx` shows `P123456` as its placeholder, and `driver:error_plate_invalid` says "formato: X12345 o X123456". The three most repeated plates in prod are exactly those examples. The passenger is shown that plate.
+- **Plates are not reliable today.** Of the 351 active vehicles of approved or in-review drivers, 74 (31 motos, 43 triciclos) share their plate with at least one other account, almost all of them placeholders: `X12345` in 22 accounts, `P123456` in 15, `P12345` in 12, and `P00000`, `X123456`, `X00000`, `P000000`, `A12345`. Three plates that look real are each in two accounts. No Auto or Confort plate is shared. **Cause:** the plate field in `onboarding/vehicle-info.tsx` and `profile/edit-vehicle.tsx` shows `P123456` as its placeholder, and `driver:error_plate_invalid` says "formato: X12345 o X123456". The three most repeated plates in prod are exactly those examples. **Why there is no real plate:** many of those vehicles (electric motos and triciclos) legally have none, and the form gave the driver no way to say so (owner, 2026-11-26). The passenger is shown that filler plate.
 
 ## Design
 
@@ -46,7 +48,8 @@ Some drivers own more than one vehicle (a moto and a triciclo, or one of each ty
 - `review_status text NOT NULL DEFAULT 'pending'`, `CHECK (review_status IN ('pending', 'approved', 'rejected'))`, plus `review_reason text`, `reviewed_by uuid`, `reviewed_at timestamptz`. Backfill: the active vehicle of every approved or suspended driver becomes `approved`; every other vehicle stays `pending`.
 - `available boolean NOT NULL DEFAULT true`: the driver's "Disponible para viajes" switch.
 - `removed_at timestamptz`. `is_active = false` keeps meaning "no longer part of the account" (replaced during onboarding, or deleted by the driver); `removed_at` records when. A removed vehicle is hidden from the driver app and never in service.
-- `plate_key text`: the plate with only letters and digits, upper case (the same normalization as `plateKey` in `@tricigo/utils` and the 00650 guard). Set by trigger, and left `NULL` when the plate cannot identify the vehicle (see Plates).
+- `has_plate boolean NOT NULL DEFAULT true`, with `CHECK (has_plate OR type IN ('moto', 'triciclo'))`. When it is `false`, a trigger keeps `plate_number = 'Sin chapa'`: the column stays `NOT NULL`, and the installed apps, which show `plate_number`, show "Sin chapa" without an update.
+- `plate_key text`: the plate with only letters and digits, upper case (the same normalization as `plateKey` in `@tricigo/utils` and the 00650 guard). Set by trigger only for an approved vehicle with a plate that passes the checks, `NULL` otherwise (see Plates).
 - A partial unique index `(driver_id, type) WHERE is_active`: one vehicle per type. Auto and Confort are different types.
 
 `driver_documents.vehicle_id uuid REFERENCES vehicles ON DELETE SET NULL`, required for `vehicle_registration`, `vehicle_photo` and `operating_license`. Backfill: the driver's single active vehicle. A trigger fills it when an app that does not send it (every installed version) uploads during onboarding and the driver has exactly one active vehicle, and rejects the upload otherwise. The storage path rule of 00650 (`driver-docs/<driver_id>/`) does not change.
@@ -87,15 +90,17 @@ Because the other vehicles are released while the driver has a ride, the `arrive
 
 ### Plates
 
-- **New registrations and plate changes** are validated in the app and on the server. The fields drop the `P123456` placeholder and the error drops the `X12345 o X123456` examples. The text describes the format instead, without a value that can be copied: "Escribe la chapa tal como aparece en la circulación". The server rejects known placeholders: the values in the list above, all-zero digits, and ascending runs like `12345` (DETAIL `vehicle_plate_placeholder`).
-- **Existing vehicles:** the migration leaves `plate_key = NULL` for plates shared by more than one account at migration time or matching a placeholder pattern (about 78 vehicles). They keep working, but they get no exclusivity and trigger no notices. "Mis vehículos" shows them "Corrige la chapa". Correcting it sends that vehicle to review (the per-vehicle rule), and the reviewer confirms the plate against the circulación photo.
-- **`plate_key` is only set on approval.** The trigger computes it when the reviewer approves a vehicle whose plate passes the checks.
+- **"Mi vehículo no tiene chapa":** a checkbox in the vehicle form, only for motos and triciclos. Checked, the plate field disappears and the vehicle is saved with `has_plate = false`. A vehicle without a plate gets no exclusivity and triggers no notices: it is never blocked by another account. Unchecking it and writing a plate is a plate change, so that vehicle goes to review.
+- **New plates and plate changes** are validated in the app and on the server. The fields drop the `P123456` placeholder and the error drops the `X12345 o X123456` examples. The text describes the format instead, without a value that can be copied: "Escribe la chapa tal como aparece en la circulación". The server rejects a filler plate, using the rule in the next point (DETAIL `vehicle_plate_placeholder`, whose message points to the "no tiene chapa" checkbox for motos and triciclos).
+- **Existing vehicles with a filler plate** become `has_plate = false` in the migration. A plate is a filler when its whole `plate_key` matches `^[A-Z]{0,2}(0+|12345|123456|1234567)$` or `^[A-Z]{0,2}([0-9])\1{4,}$`. The rule is anchored on purpose, so a real plate that only contains `12345` is not touched. Measured on 2026-11-26: 74 active vehicles (44 triciclos, 30 motos; 71 approved, 3 in review), none an Auto or a Confort, and the anchored rule catches exactly the same vehicles as a loose one. Their drivers do nothing and keep working. The server uses the same rule to reject a filler plate on a new registration or a plate change.
+- **Real-looking plates registered in more than one account** (three today) keep their plate with `plate_key = NULL`, so they block nobody. They show up in the panel's vehicle queue as "Chapa repetida" until a reviewer checks them against the circulación.
+- **`plate_key` is only set on approval**, for a vehicle with a plate that passes the checks.
 - **Notice to the other accounts:** when the normalized plate of a registration or a plate change matches the `plate_key` of non-removed vehicles in other accounts, each of those accounts gets a push and an inbox entry ("Juan P. registró un vehículo con la chapa de tu triciclo"). The name is reduced to first name and initial with `_third_party_person_name`. It goes out at registration, before approval, so a false registration is found before it can work. Sent through `cron_http_post`, at most once per plate, registering account and day (`rate_limits`).
 
 ### Driver app
 
-- **Perfil → "Mis vehículos":** each vehicle with its type, plate, status ("En revisión", "Aprobado", "Rechazado: motivo", "Corrige la chapa") and the "Disponible para viajes" switch; "Eliminar" with a confirmation. "Agregar vehículo" at the top only offers the types the driver does not have yet, and hides itself when he has all four.
-- **"Agregar vehículo":** type, make, model, year, color, plate, capacity, photo, circulación, and the operating license when that type needs it. The vehicle and its documents are saved together and the vehicle stays "En revisión". Cargo settings stay per vehicle (`profile/cargo-settings`).
+- **Perfil → "Mis vehículos":** each vehicle with its type, plate (or "Sin chapa"), status ("En revisión", "Aprobado", "Rechazado: motivo") and the "Disponible para viajes" switch; "Eliminar" with a confirmation. "Agregar vehículo" at the top only offers the types the driver does not have yet, and hides itself when he has all four.
+- **"Agregar vehículo":** type, make, model, year, color, plate (or "Mi vehículo no tiene chapa" for a moto or a triciclo), capacity, photo, circulación (or what the reviewer accepts for a vehicle without a plate), and the operating license when that type needs it. The vehicle and its documents are saved together and the vehicle stays "En revisión". Cargo settings stay per vehicle (`profile/cargo-settings`).
 - **Home, next to "Conectarme":** "Trabajando con: Moto, Triciclo", plus a line for each vehicle that could not go into service ("El auto está en uso en otra cuenta"). The switch reads the state from `get_my_vehicle_service()`.
 - **Offer card:** the vehicle type in large letters, and "No tengo el ___ conmigo" when the driver has more than one vehicle in service.
 - **Changing the type or plate of an approved vehicle** warns that that vehicle goes to review, and that the others keep working.
@@ -103,13 +108,13 @@ Because the other vehicles are released while the driver has a ride, the `arrive
 
 ### Admin panel
 
-- **A "Vehículos en revisión" queue**, separate from new drivers. The admin and the operator (ops staff, as in 00672) see the vehicle's data and documents, the driver's license on file, and the other accounts with the same plate. They can approve, or reject with a reason, and the driver gets a push. Each decision is recorded in `admin_actions`. The first approval of a driver (`ops_set_driver_status`) approves his onboarding vehicle in the same call.
+- **A "Vehículos en revisión" queue**, separate from new drivers. The admin and the operator (ops staff, as in 00672) see the vehicle's data and documents, the driver's license on file, and the other accounts with the same plate. Vehicles with a real-looking plate registered in another account are marked "Chapa repetida". They can approve, or reject with a reason, and the driver gets a push. Each decision is recorded in `admin_actions`. The first approval of a driver (`ops_set_driver_status`) approves his onboarding vehicle in the same call.
 - **The driver detail page** lists every vehicle with its status and documents, instead of a single "Vehículo" card.
 - "Online drivers" and the live map show the vehicles each driver has in service.
 
 ### What the passenger sees
 
-- The vehicle of the ride (`rides.vehicle_id`): plate, color, photo. The same goes for the shared tracking link, the receipt, the web pages and the support view.
+- The vehicle of the ride (`rides.vehicle_id`): plate, color, photo. For a vehicle without a plate, "Sin chapa" next to the color, make, model and photo. The same goes for the shared tracking link, the receipt, the web pages and the support view.
 - **Installed passenger apps also get it right:** `v_select` changes so that a passenger can only read the vehicles that did their rides (`id IN (SELECT r.vehicle_id FROM rides r WHERE r.customer_id = auth.uid())`) instead of every vehicle of a driver they rode with. Their query (`driver_id`, `is_active`, `limit 1`) then finds the ride's vehicle without an update. 00644's own check rejects a new `SELECT` policy on `vehicles` when 00644 is run again; this change edits `v_select` and does not add a policy.
 
 ## Deliveries
@@ -117,7 +122,7 @@ Because the other vehicles are released while the driver has a ride, the `arrive
 Each one can be merged on its own:
 
 1. **The offer and the ride record their vehicle, and the passenger sees that one.** `rides.vehicle_id`, `ride_offers.vehicle_id`, the backfill, `find_best_drivers` returning the vehicle (still joining `vehicles.is_active`), `accept_ride_v2`, the readers, `v_select`, and the passenger app and web. Nobody notices a change.
-2. **Vehicles in service, one account per plate.** The new `vehicles` columns and their backfill, `plate_key` with the placeholder rule, `vehicle_service` with its triggers and RPCs, dispatch through `vehicle_service`, and the decline RPC (its button does not show yet, since every driver has one vehicle). The plate field and its error text change here too. Drivers with a single vehicle notice nothing: every plate shared today gets `plate_key = NULL`, so no account is blocked by another.
+2. **Vehicles in service, one account per plate.** The new `vehicles` columns and their backfill, the filler plates turned into "Sin chapa", `plate_key`, `vehicle_service` with its triggers and RPCs, dispatch through `vehicle_service`, and the decline RPC (its button does not show yet, since every driver has one vehicle). The vehicle forms gain the "Mi vehículo no tiene chapa" checkbox and lose the copyable examples, and the passenger screens show "Sin chapa". Drivers with a single vehicle notice nothing: no plate shared today gets a `plate_key`, so no account is blocked by another.
 3. **Several vehicles.** The rewrite of `tg_vehicles_client_guard` for per-vehicle review, documents per vehicle, "Mis vehículos" and "Agregar vehículo", the panel queue, the notices to other accounts, and the offer button.
 
 The changes look JS only, so OTA should be enough. The plan confirms that with `@expo/fingerprint`.
@@ -132,15 +137,19 @@ The changes look JS only, so OTA should be enough. The plan confirms that with `
   - the passenger reads only the ride's vehicle, and the installed apps' query shape returns it;
   - an Auto ride with Auto and Confort in service records the Auto;
   - a pilot still gets only Moto Deportiva;
-  - placeholder plates get `plate_key = NULL`.
+  - filler plates become `has_plate = false` with `plate_number = 'Sin chapa'`, and the real-looking shared plates keep their plate with `plate_key = NULL`;
+  - two accounts with the same vehicle without a plate can both be in service;
+  - an Auto or a Confort cannot be saved without a plate;
+  - a placeholder plate is rejected on a new registration and on a plate change.
 - **A rehearsal in prod inside a rolled-back block**, with the QA accounts (QA Moto, QA Auto, QA Confort, QA Pasajero).
 - **vitest** for the app logic (which vehicles the home lists, when the offer button shows, plate validation) and `pnpm check-types`.
 - **An emulator round** with the QA accounts for each delivery that changes a screen.
 - This touches dispatch and access: `cross-plan-tricigo` on the plan before code, then the dispatch, access and schema reviewers and `cross-review-tricigo` on each PR.
 
-## Open item (blocks delivery 3, not deliveries 1 and 2)
+## Accepted limits
 
-**Triciclos without a plate:** do all triciclos in Cuba carry one? If not, delivery 3 adds an explicit "Sin chapa" option for triciclos. Those vehicles get `plate_key = NULL` (no exclusivity, no notices), and the passenger sees the color and the photo. The three real-looking plates registered in two accounts today get `plate_key = NULL` like the placeholders, and their review settles which account they belong to.
+- **A borrowed vehicle without a plate can be in service in two accounts at once:** nothing identifies it. The account that does not have it receives its offers and declines them with "No tengo el ___ conmigo", which does not count against it.
+- **One vehicle without a plate could be used to approve several accounts.** The reviewer catches it by looking at the photos, as today.
 
 ## Out of scope
 
@@ -152,5 +161,6 @@ The changes look JS only, so OTA should be enough. The plan confirms that with `
 - **Bringing the other vehicles back when the driver returns near where he left them:** the app cannot know where the vehicles are if the driver left home without a ride, so it gave a certainty it does not have.
 - **One vehicle in service at a time, chosen with a selector:** loses "whichever ride comes first", which is the point of the feature.
 - **The owner's consent before another account registers his vehicle:** the lending owner may be away, which is exactly when he lends it. A notice plus the reviewer's check covers impersonation.
-- **Identifying the vehicle by plate as it is today:** 74 vehicles share placeholder plates, and exclusivity would block those drivers whenever two of them are online at once.
+- **Identifying the vehicle by plate as it is today:** 74 vehicles share filler plates, and exclusivity would block those drivers whenever two of them are online at once.
+- **Keeping the filler plates and allowing duplicates:** the data would keep lying, the passenger would keep seeing a fake plate, and new drivers would keep copying the examples.
 - **A wallet or account per vehicle:** one person, one account.
