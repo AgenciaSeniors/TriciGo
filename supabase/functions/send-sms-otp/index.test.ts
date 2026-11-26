@@ -47,6 +47,8 @@ const db = vi.hoisted(() => ({
   /** Tables whose reads fail (the pause switch and the cooldown must fail open). */
   failReads: new Set<string>(),
   nextId: 1,
+  /** Runs after a select on otp_codes returns: a verify landing between the read and the write. */
+  afterCodeRead: null as null | (() => void),
 }));
 
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
@@ -82,6 +84,11 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
         hit = [...hit].sort((a, b) => (asc ? cmp(a[col], b[col]) : cmp(b[col], a[col])));
       }
       hit = hit.slice(0, limit).map((r) => ({ ...r }));
+      if (op === 'select' && table === 'otp_codes' && db.afterCodeRead) {
+        const hook = db.afterCodeRead;
+        db.afterCodeRead = null;
+        hook();
+      }
       if (single === 'none') return { data: hit, error: null };
       return { data: hit[0] ?? null, error: null };
     };
@@ -151,6 +158,7 @@ beforeEach(() => {
   db.tables = { otp_codes: [], platform_config: [] };
   db.inserted = [];
   db.failReads.clear();
+  db.afterCodeRead = null;
 });
 
 /** Buckets whose key starts with one of `prefixes` are over their limit. */
@@ -224,6 +232,20 @@ describe('send-sms-otp per-number budget', () => {
   it('allows 3 codes per number every 10 minutes', async () => {
     await send();
     expect(callsFor('send-sms-otp:phone:')).toEqual([[PHONE_KEY, 3, 10 * MIN]]);
+  });
+
+  it('gives back the cooldown lock when the day budget is used up', async () => {
+    fill('otp-send-day:');
+    expect((await send()).status).toBe(429);
+    expect(limiter.counts.get(LOCK_KEY) ?? 0).toBe(0);
+    expect((await send()).status).toBe(429); // honest 429 again, not a held-back 200
+  });
+
+  it('gives back the cooldown lock when the shared budget for foreign numbers is used up', async () => {
+    const foreign = '+12025550199';
+    fill('send-sms-otp:foreign:');
+    expect((await send(foreign)).status).toBe(429);
+    expect(limiter.counts.get(`otp-send-lock:${foreign}`) ?? 0).toBe(0);
   });
 
   it('gives back the cooldown lock when the 10-minute budget is used up', async () => {
@@ -359,6 +381,14 @@ describe('send-sms-otp resend repeats a code that is still valid', () => {
     expect(db.inserted).toHaveLength(1);
     expect(db.inserted[0].code).not.toBe('246802');
     expect(smsText()).toContain(String(db.inserted[0].code));
+  });
+
+  it('issues a new code when the code uses its last attempt between the read and the resend', async () => {
+    const row = activeCode({ code: '246802', attempts: 4, sentAgoMs: 2 * MIN });
+    db.afterCodeRead = () => { row.attempts = 5; };
+    await send();
+    expect(db.inserted).toHaveLength(1);
+    expect(smsText()).not.toContain('246802');
   });
 
   it('issues a new code when the current one was first sent more than 20 minutes ago', async () => {
