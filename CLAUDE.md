@@ -3308,9 +3308,12 @@ WHERE action = 'move_driver_phone' ORDER BY created_at DESC LIMIT 20;
 ```
 Recuperaciones hechas por el propio conductor: `security_audit_log` con `action = 'driver_account_recovered'`. Ensayo: `supabase/tests/00706/run.sh`.
 
-Ensayo con la migración: 44/44 (aplicada dos veces, copia CRLF, pruebas negativas de sus tres autochequeos); sin ella fallan 32. En prod, el 2026-11-23 ningún trigger BEFORE UPDATE de `driver_profiles` ordena después de `trg_driver_profiles_unique_identity`; si alguien agrega uno, el autochequeo frena la migración.
+Ensayo con la migración: 44/44 (aplicada dos veces, copia CRLF, pruebas negativas de sus tres autochequeos); sin ella fallan 32. Si la base deja de contestar a mitad del ensayo, el runner sale con 2 y no con 1: la CI (`migration-rehearsal.yml`) toma un 1 con líneas `FAIL` como el rojo esperado. En prod, el 2026-11-23 ningún trigger BEFORE UPDATE de `driver_profiles` ordena después de `trg_driver_profiles_unique_identity`; si alguien agrega uno, el autochequeo frena la migración.
 
-**Estado (2026-11-23): nada aplicado ni desplegado.** La migración, las dos funciones, la app (OTA) y el panel esperan el OK del dueño. Para probar en el celular, primero las piezas nuevas que nadie usa (consulta, tabla, funciones de códigos y las dos Edge Functions) y el trigger del carnet al final.
+**Estado (2026-11-25): nada aplicado ni desplegado, y la rama `feat/driver-account-recovery` no está subida.** La migración, las dos funciones, la app (OTA) y el panel esperan el OK del dueño. Para probar en el celular, primero las piezas nuevas que nadie usa (consulta, tabla, funciones de códigos y las dos Edge Functions) y el trigger del carnet al final.
+- **Se escribió como 00699 y se renumeró a 00706** el 2026-11-25: mientras la rama estaba abierta, master usó 00699 para el push de «Viaje completado» (#1270, aplicada en prod) y 00700–00704, y el PR abierto #1287 reservó 00705. Fue un cambio de número solo; nada de esta rama se había aplicado.
+- **Una OTA de esta rama tiene que salir con master adentro**: si no, deshace en los celulares lo que master arregló después. El 2026-11-25 la rama ya tenía master mergeado (0 commits atrás).
+- **Pendiente de decisión:** si pasar a otro número a un conductor que tiene saldo queda solo para admins (hoy también puede un operador). Con la exigencia de un número ya confirmado por SMS el riesgo bajó, pero un operador engañado con el número de carnet, que no es secreto, todavía podría hacerlo.
 
 ### Enlaces de login: nunca cambian la sesión de otra cuenta (verificado 2026-10-11)
 

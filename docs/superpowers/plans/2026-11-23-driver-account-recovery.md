@@ -12,6 +12,18 @@ Spec: `docs/superpowers/specs/2026-11-23-driver-account-recovery-design.md`.
 
 **Nothing in this plan touches production.** No `apply_migration`, no function deploy, no OTA, no push, no merge. Each of those needs the owner's explicit OK later.
 
+## Status and handoff (2026-11-25)
+
+Every task below is implemented and committed on `feat/driver-account-recovery`; a code review ran and its findings were fixed (commits `62ba6c26`..`b5cbbd4a`). The branch is local only: not pushed, no PR.
+
+- **Renumbered 00699 -> 00706** (`ac3934a7`): master took 00699 (#1270, applied in prod) and 00700-00704 while the branch was open, and the open PR #1287 holds 00705. Only the number changed.
+- **master merged in** (`84c9af91`, no conflicts). An OTA from this branch must include master, or it rolls back master's fixes on the phones.
+- **Rehearsal runner** (`1908f0b9`): exits 2 when the database stops answering, so CI never takes a lost connection for the expected RED (the rule master adopted in #1279/#1281).
+- **Verified after the merge:** `pnpm check-types` passes; vitest utils 1461, api 1878, driver 260, all green; rehearsal without the migration exits 1 with 32 FAIL lines, with it 44/44; `check:migration-grants`, `check:i18n` and `check:ef-imports` pass.
+- **Open decision:** should moving a driver who has a balance to another number be admin-only (today an operator can too)? If yes: in `move-driver-phone` staff mode, require `isAdminRole` when the driver's wallet balance is above 0, show the reason in `MoveDriverPhoneDialog`, add a test and update CLAUDE.md.
+- **Next steps, each with the owner's explicit OK:** push and open a PR (no merge); for phone testing, apply 00706 (the carnet trigger last), deploy `email-code` and `move-driver-phone`, then the driver OTA and the panel. Test with the demo accounts.
+- **Not done on purpose:** the passenger app and the web still confirm the email by link; rows of `account_email_codes` are never pruned (one row per requester and purpose, overwritten on each code).
+
 ---
 
 ## File map
@@ -19,7 +31,7 @@ Spec: `docs/superpowers/specs/2026-11-23-driver-account-recovery-design.md`.
 | File | Responsibility |
 |---|---|
 | `supabase/migrations/00706_driver_account_recovery.sql` | RPC `check_driver_signup_conflicts`, trigger `trg_driver_profiles_unique_identity`, table `account_email_codes` + salt, `email_code_issue`, `email_code_check`, helpers |
-| `supabase/tests/00706/{run.sh,scaffold.sql,tests.sql}` | Local rehearsal (RED without, GREEN with, x2, CRLF copy, negative self-check proofs) |
+| `supabase/tests/00706/{run.sh,scaffold.sql,seed.sql}` | Local rehearsal (RED without, GREEN with, x2, CRLF copy, negative self-check proofs) |
 | `supabase/functions/_shared/empty-account.ts` (+ `.test.ts`) | Is an account empty, and delete it (prepare_account_deletion + storage + GoTrue) |
 | `supabase/functions/_shared/code-mail.ts` (+ `.test.ts`) | HTML of the code email (escaped) |
 | `supabase/functions/email-code/index.ts` (+ `index.test.ts`) | `send_confirm`, `verify_confirm`, `send_recovery` |
