@@ -1,7 +1,8 @@
 // ============================================================
 // How many login codes a phone number can get, and fail, in a day.
 //
-// send-sms-otp already allows 6 codes per number every 10 minutes, and
+// send-sms-otp already allows 3 codes per number every 10 minutes (6 until
+// 2026-11-26), and
 // verify-otp and link-phone 10 checks each per number every 10 minutes, in
 // separate buckets. Nothing capped the day: an attacker could make a number
 // receive 864 SMS a day (our D7 bill, and the owner's phone buzzing all day),
@@ -38,6 +39,58 @@ export const OTP_FAIL_DAILY_MAX = 20;
 // per real send and the rest of send-sms-otp:% as per-IP buckets.
 export const otpSendDayKey = (phone: string) => `otp-send-day:${phone}`;
 export const otpFailDayKey = (phone: string) => `otp-fail-day:${phone}`;
+
+// ── Resend cooldown and repeated codes (2026-11-26) ─────────────────────────
+// After a signup spike emptied the D7 balance, codes were marked delivered but
+// most did not arrive, and people kept asking for more. Two rules cut the SMS
+// that nobody can use:
+//
+//  1. A number texted less than OTP_RESEND_COOLDOWN_MS ago gets no new SMS; the
+//     caller answers exactly as if it had sent one. The apps open the resend
+//     button 60 s after the answer, so this never holds back a tap on it: it
+//     only catches double taps and repeated requests (3 within 300 ms were seen).
+//
+//  2. A resend while the current code is still valid texts the SAME code, so any
+//     SMS that arrives works. verify_cuba_otp (00213) checks only the newest
+//     active row and allows 5 attempts per row; the resend reuses that row and
+//     does not reset its attempts, so it adds no guesses. A new code (a new row
+//     with 5 fresh attempts, as before) is issued only when the current one used
+//     its attempts, expired, or was first sent CODE_REPEAT_MAX_AGE_MS ago, which
+//     caps a code's life at that plus OTP_TTL_MS (30 min).
+//
+// "When was this number last texted" is read from the code row: every send sets
+// expires_at to the send time + OTP_TTL_MS, and a send that D7 rejects puts it
+// back (or, for a brand-new row, moves it out of the cooldown). So
+// expires_at − OTP_TTL_MS is the last send. The rows are read and written by
+// send-sms-otp only; verify-otp and link-phone only read them through
+// verify_cuba_otp and the "recently verified" lookup, which ignore expires_at
+// of verified rows.
+export const OTP_TTL_MS = 10 * 60 * 1000;
+export const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
+export const OTP_MAX_ATTEMPTS = 5; // verify_cuba_otp, 00213
+export const CODE_REPEAT_MAX_AGE_MS = 20 * 60 * 1000;
+
+// Requests that arrive together all read "no recent SMS" before any of them
+// writes, so the first one also takes this one-token lock (60 s fixed window)
+// and the rest are held back. A send that does not go out gives it back. Not
+// under send-sms-otp: for the same reason as the day keys above.
+export const OTP_SEND_LOCK_WINDOW_MS = 60 * 1000;
+export const otpSendLockKey = (phone: string) => `otp-send-lock:${phone}`;
+
+const ms = (v: unknown): number => (typeof v === 'string' ? Date.parse(v) : NaN);
+
+/** True when the code row says the number was texted less than 60 s ago. Unreadable → false (send). */
+export function isWithinResendCooldown(row: { expires_at?: unknown }, nowMs: number): boolean {
+  const lastSend = ms(row.expires_at) - OTP_TTL_MS;
+  return Number.isFinite(lastSend) && lastSend > nowMs - OTP_RESEND_COOLDOWN_MS;
+}
+
+/** True when a resend should text this code again instead of a new one. Unreadable → false (new code). */
+export function canRepeatCode(row: { attempts?: unknown; created_at?: unknown }, nowMs: number): boolean {
+  const created = ms(row.created_at);
+  return typeof row.attempts === 'number' && row.attempts < OTP_MAX_ATTEMPTS
+    && Number.isFinite(created) && created > nowMs - CODE_REPEAT_MAX_AGE_MS;
+}
 
 /**
  * A six-digit login code. `byte % 10` over 0-255 makes 0-5 more likely than

@@ -1,45 +1,125 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Runs the real send-sms-otp handler. Replaced: supabase-js (esm.sh) with a fake
-// client that records otp_codes writes, the DB-backed rate limiter (the test decides
-// which buckets are full and sees every refund), and the D7 sender.
-const limiter = vi.hoisted(() => ({
-  rateLimit: vi.fn(),
-  refundRateLimit: vi.fn(async () => {}),
-  rateLimitResponse: vi.fn(
-    (retryAfterMs: number) =>
-      new Response(JSON.stringify({ error: 'Too many requests. Try again later.' }), {
-        status: 429,
-        headers: { 'Retry-After': String(Math.ceil(retryAfterMs / 1000)) },
-      }),
-  ),
+// Runs the real send-sms-otp handler. Replaced: supabase-js (esm.sh) with a small
+// in-memory database (otp_codes and platform_config rows, with the filters the
+// handler uses), the DB-backed rate limiter (an in-memory counter per key with the
+// same atomic "increment, then compare" as check_rate_limit; the test can force a
+// bucket full and sees every refund), and the D7 sender.
+
+const limiter = vi.hoisted(() => {
+  const counts = new Map<string, number>();
+  const full: string[] = [];
+  return {
+    counts,
+    full,
+    rateLimit: vi.fn(async (key: string, max: number) => {
+      const count = (counts.get(key) ?? 0) + 1;
+      counts.set(key, count);
+      const allowed = count <= max && !full.some((prefix) => key.startsWith(prefix));
+      return { allowed, remaining: allowed ? max - count : 0, retryAfterMs: allowed ? 0 : 3_600_000 };
+    }),
+    refundRateLimit: vi.fn(async (key: string) => {
+      const count = counts.get(key) ?? 0;
+      if (count > 0) counts.set(key, count - 1);
+    }),
+    rateLimitResponse: vi.fn(
+      (retryAfterMs: number) =>
+        new Response(JSON.stringify({ error: 'Too many requests. Try again later.' }), {
+          status: 429,
+          headers: { 'Retry-After': String(Math.ceil(retryAfterMs / 1000)) },
+        }),
+    ),
+  };
+});
+vi.mock('../_shared/rate-limiter.ts', () => ({
+  rateLimit: limiter.rateLimit,
+  refundRateLimit: limiter.refundRateLimit,
+  rateLimitResponse: limiter.rateLimitResponse,
 }));
-vi.mock('../_shared/rate-limiter.ts', () => limiter);
 
 const d7 = vi.hoisted(() => ({ sendSmsViaD7: vi.fn() }));
 vi.mock('../_shared/d7.ts', () => d7);
 
-const db = vi.hoisted(() => ({ inserted: [] as Array<Record<string, unknown>> }));
-vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
-  createClient: () => ({
-    from: () => {
-      const q: Record<string, unknown> = {};
-      for (const op of ['delete', 'eq', 'is']) q[op] = () => q;
-      q.insert = async (row: Record<string, unknown>) => {
-        db.inserted.push(row);
-        return { error: null };
-      };
-      q.then = (ok: (v: unknown) => unknown) => Promise.resolve({ error: null }).then(ok);
-      return q;
-    },
-    rpc: async () => ({ data: null, error: null }),
-    auth: { admin: { getUserById: async () => ({ data: { user: null } }) } },
-  }),
+type Row = Record<string, unknown>;
+const db = vi.hoisted(() => ({
+  tables: { otp_codes: [] as Row[], platform_config: [] as Row[] } as Record<string, Row[]>,
+  inserted: [] as Row[],
+  /** Tables whose reads fail (the pause switch and the cooldown must fail open). */
+  failReads: new Set<string>(),
+  nextId: 1,
 }));
+
+vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
+  type Filter = (r: Row) => boolean;
+  const cmp = (a: unknown, b: unknown) => (String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0);
+  function query(table: string) {
+    const filters: Filter[] = [];
+    let op: 'select' | 'update' | 'delete' | 'insert' = 'select';
+    let patch: Row = {};
+    let toInsert: Row | null = null;
+    let order: { col: string; asc: boolean } | null = null;
+    let limit = Infinity;
+    let single: 'none' | 'maybe' | 'one' = 'none';
+    const rows = () => db.tables[table] ?? (db.tables[table] = []);
+    const run = async () => {
+      if (op === 'insert') {
+        const row = { id: `row-${db.nextId++}`, attempts: 0, verified_at: null, created_at: new Date().toISOString(), ...toInsert };
+        rows().push(row);
+        db.inserted.push(row);
+        return { data: single === 'none' ? [row] : row, error: null };
+      }
+      if (op === 'select' && db.failReads.has(table)) {
+        return { data: null, error: { message: 'boom', code: '57014' } };
+      }
+      let hit = rows().filter((r) => filters.every((f) => f(r)));
+      if (op === 'delete') {
+        db.tables[table] = rows().filter((r) => !hit.includes(r));
+        return { data: null, error: null };
+      }
+      if (op === 'update') for (const r of hit) Object.assign(r, patch);
+      if (order) {
+        const { col, asc } = order;
+        hit = [...hit].sort((a, b) => (asc ? cmp(a[col], b[col]) : cmp(b[col], a[col])));
+      }
+      hit = hit.slice(0, limit).map((r) => ({ ...r }));
+      if (single === 'none') return { data: hit, error: null };
+      return { data: hit[0] ?? null, error: null };
+    };
+    const q: Record<string, unknown> = {
+      select: () => q,
+      insert: (row: Row) => { op = 'insert'; toInsert = row; return q; },
+      update: (p: Row) => { op = 'update'; patch = p; return q; },
+      delete: () => { op = 'delete'; return q; },
+      eq: (c: string, v: unknown) => { filters.push((r) => r[c] === v); return q; },
+      is: (c: string, v: unknown) => { filters.push((r) => (r[c] ?? null) === v); return q; },
+      gt: (c: string, v: unknown) => { filters.push((r) => cmp(r[c], v) > 0); return q; },
+      lt: (c: string, v: unknown) => { filters.push((r) => Number(r[c]) < Number(v)); return q; },
+      order: (col: string, o?: { ascending?: boolean }) => { order = { col, asc: o?.ascending !== false }; return q; },
+      limit: (n: number) => { limit = n; return q; },
+      maybeSingle: () => { single = 'maybe'; return q; },
+      single: () => { single = 'one'; return q; },
+      then: (ok: (v: unknown) => unknown, bad?: (e: unknown) => unknown) => run().then(ok, bad),
+    };
+    return q;
+  }
+  return {
+    createClient: () => ({
+      from: (table: string) => query(table),
+      rpc: async () => ({ data: null, error: null }),
+      auth: { admin: { getUserById: async () => ({ data: { user: null } }) } },
+    }),
+  };
+});
 
 const PHONE = '+5355512345';
 const DEMO = '+5355550100';
+const IP = '152.206.10.20';
 const DAY_KEY = `otp-send-day:${PHONE}`;
+const PHONE_KEY = `send-sms-otp:phone:${PHONE}`;
+const IP_KEY = `send-sms-otp:${IP}`;
+const LOCK_KEY = `otp-send-lock:${PHONE}`;
+const MIN = 60 * 1000;
+const SENT_BODY = { success: true, message: 'Verification sent via SMS', provider: 'd7' };
 const env: Record<string, string> = {
   SUPABASE_URL: 'https://example.supabase.co',
   SUPABASE_SECRET_KEYS: JSON.stringify({ default: 'sb_secret_TESTtestTESTtestTESTtest01' }),
@@ -61,75 +141,259 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  limiter.rateLimit.mockReset();
+  limiter.counts.clear();
+  limiter.full.length = 0;
+  limiter.rateLimit.mockClear();
   limiter.refundRateLimit.mockClear();
   limiter.rateLimitResponse.mockClear();
   d7.sendSmsViaD7.mockReset();
   d7.sendSmsViaD7.mockResolvedValue({ ok: true });
+  db.tables = { otp_codes: [], platform_config: [] };
   db.inserted = [];
+  db.failReads.clear();
 });
 
-/** Buckets whose key starts with one of `full` are over their limit; the rest have room. */
-function buckets(...full: string[]) {
-  limiter.rateLimit.mockImplementation(async (key: string) => {
-    const allowed = !full.some((prefix) => key.startsWith(prefix));
-    return { allowed, remaining: allowed ? 1 : 0, retryAfterMs: allowed ? 0 : 3_600_000 };
-  });
-}
+/** Buckets whose key starts with one of `prefixes` are over their limit. */
+const fill = (...prefixes: string[]) => limiter.full.push(...prefixes);
 
 const send = (phone = PHONE) =>
   handler(
     new Request('https://example.supabase.co/functions/v1/send-sms-otp', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '152.206.10.20' },
+      headers: { 'Content-Type': 'application/json', 'x-forwarded-for': IP },
       body: JSON.stringify({ phone }),
     }),
   );
 
-const dayCalls = () => limiter.rateLimit.mock.calls.filter(([key]) => String(key).startsWith('otp-send-day:'));
+const iso = (msFromNow: number) => new Date(Date.now() + msFromNow).toISOString();
+/** An active code for PHONE: last texted `sentAgoMs` ago (its expiry is that send + 10 min). */
+function activeCode(o: { code?: string; attempts?: number; sentAgoMs: number; createdAgoMs?: number }) {
+  const row = {
+    id: `seed-${db.nextId++}`,
+    phone: PHONE,
+    code: o.code ?? '135791',
+    attempts: o.attempts ?? 0,
+    verified_at: null,
+    created_at: iso(-(o.createdAgoMs ?? o.sentAgoMs)),
+    expires_at: iso(10 * MIN - o.sentAgoMs),
+  };
+  db.tables.otp_codes.push(row);
+  return row;
+}
+const pause = (value: unknown) => db.tables.platform_config.push({ key: 'sms_otp_paused', value });
+
+const callsFor = (prefix: string) => limiter.rateLimit.mock.calls.filter(([key]) => String(key).startsWith(prefix));
+const refundsFor = (key: string) => limiter.refundRateLimit.mock.calls.filter(([k]) => k === key);
+const smsText = (i = 0) => String(d7.sendSmsViaD7.mock.calls[i][1]);
 
 describe('send-sms-otp daily cap per number', () => {
   it('takes one token a day per number, from a budget of 15', async () => {
-    buckets();
     const res = await send();
     expect(res.status).toBe(200);
-    expect(dayCalls()).toEqual([[DAY_KEY, 15, 24 * 60 * 60 * 1000]]);
+    expect(callsFor('otp-send-day:')).toEqual([[DAY_KEY, 15, 24 * 60 * MIN]]);
     expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
   });
 
   it('sends nothing once the number used its day, and gives back the 10-minute token', async () => {
-    buckets('otp-send-day:');
+    fill('otp-send-day:');
     const res = await send();
     expect(res.status).toBe(429);
     expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
     expect(db.inserted).toEqual([]);
-    expect(limiter.refundRateLimit).toHaveBeenCalledWith(`send-sms-otp:phone:${PHONE}`, 10 * 60 * 1000);
-    expect(limiter.refundRateLimit).not.toHaveBeenCalledWith(DAY_KEY, expect.anything());
+    expect(refundsFor(PHONE_KEY)).toHaveLength(1);
+    expect(refundsFor(DAY_KEY)).toEqual([]);
   });
 
   it('gives the day token back when D7 does not send', async () => {
-    buckets();
     d7.sendSmsViaD7.mockResolvedValue({ ok: false, error: 'rejected' });
     const res = await send();
     expect(res.status).toBe(502);
-    expect(limiter.refundRateLimit).toHaveBeenCalledWith(DAY_KEY, 24 * 60 * 60 * 1000);
+    expect(limiter.refundRateLimit).toHaveBeenCalledWith(DAY_KEY, 24 * 60 * MIN);
   });
 
   it('leaves the store-review demo numbers out of it (fixed code, no SMS)', async () => {
-    buckets('otp-send-day:');
+    fill('otp-send-day:');
     const res = await send(DEMO);
     expect(res.status).toBe(200);
-    expect(dayCalls()).toEqual([]);
+    expect(callsFor('otp-send-day:')).toEqual([]);
     expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
+  });
+});
+
+describe('send-sms-otp per-number budget', () => {
+  it('allows 3 codes per number every 10 minutes', async () => {
+    await send();
+    expect(callsFor('send-sms-otp:phone:')).toEqual([[PHONE_KEY, 3, 10 * MIN]]);
+  });
+
+  it('gives back the cooldown lock when the 10-minute budget is used up', async () => {
+    fill('send-sms-otp:phone:');
+    const res = await send();
+    expect(res.status).toBe(429);
+    expect(limiter.counts.get(LOCK_KEY) ?? 0).toBe(0);
   });
 });
 
 describe('send-sms-otp code', () => {
   it('stores and texts the same six-digit code', async () => {
-    buckets();
     await send();
     const code = String(db.inserted[0]?.code);
     expect(code).toMatch(/^\d{6}$/);
-    expect(String(d7.sendSmsViaD7.mock.calls[0][1])).toContain(code);
+    expect(smsText()).toContain(code);
+  });
+});
+
+describe('send-sms-otp pause switch (platform_config.sms_otp_paused)', () => {
+  it.each([[true], ['true']])('sends nothing and answers sms_paused when the switch is %j', async (value) => {
+    pause(value);
+    const res = await send();
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ success: false, reason: 'sms_paused' });
+    expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
+    expect(db.inserted).toEqual([]);
+    // Every token it took is back: the IP token, and no per-number bucket was touched.
+    expect(limiter.counts.get(IP_KEY)).toBe(0);
+    expect(callsFor('send-sms-otp:phone:')).toEqual([]);
+    expect(callsFor('otp-send-day:')).toEqual([]);
+    expect(callsFor('otp-send-lock:')).toEqual([]);
+  });
+
+  it('keeps the store-review demo numbers working while paused', async () => {
+    pause(true);
+    const res = await send(DEMO);
+    expect(res.status).toBe(200);
+    expect(db.inserted).toEqual([expect.objectContaining({ phone: DEMO, code: '482915' })]);
+  });
+
+  it.each([[false], ['false']])('sends as normal when the switch is %j', async (value) => {
+    pause(value);
+    const res = await send();
+    expect(res.status).toBe(200);
+    expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends as normal when the switch cannot be read (fails open)', async () => {
+    db.failReads.add('platform_config');
+    const res = await send();
+    expect(res.status).toBe(200);
+    expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('send-sms-otp 60-second cooldown per number', () => {
+  it('sends nothing when the number was texted 30 s ago, with the same 200 body as a send', async () => {
+    activeCode({ sentAgoMs: 30_000 });
+    const res = await send();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(SENT_BODY);
+    expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
+    expect(db.inserted).toEqual([]);
+  });
+
+  it('does not take any per-number token for a request it holds back', async () => {
+    activeCode({ sentAgoMs: 30_000 });
+    await send();
+    expect(callsFor('send-sms-otp:phone:')).toEqual([]);
+    expect(callsFor('otp-send-day:')).toEqual([]);
+  });
+
+  it('sends one SMS for three requests that arrive together, and answers all three the same', async () => {
+    const responses = await Promise.all([send(), send(), send()]);
+    expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
+    expect(db.inserted).toHaveLength(1);
+    for (const res of responses) {
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual(SENT_BODY);
+    }
+    expect(callsFor('send-sms-otp:phone:')).toHaveLength(1);
+    expect(limiter.counts.get(PHONE_KEY)).toBe(1);
+    expect(limiter.counts.get(DAY_KEY)).toBe(1);
+  });
+
+  it('lets the resend button through 61 s after the last SMS', async () => {
+    activeCode({ sentAgoMs: 61_000 });
+    const res = await send();
+    expect(res.status).toBe(200);
+    expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not start the cooldown when D7 rejects the send', async () => {
+    d7.sendSmsViaD7.mockResolvedValueOnce({ ok: false, error: 'rejected' });
+    expect((await send()).status).toBe(502);
+    expect(limiter.counts.get(LOCK_KEY) ?? 0).toBe(0);
+    const retry = await send();
+    expect(retry.status).toBe(200);
+    expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(2);
+  });
+
+  it('sends when the cooldown check cannot read the codes (fails open)', async () => {
+    activeCode({ sentAgoMs: 30_000 });
+    db.failReads.add('otp_codes');
+    const res = await send();
+    expect(res.status).toBe(200);
+    expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
+  });
+
+  it('a request held back by the lock gives its own lock token back', async () => {
+    await Promise.all([send(), send()]);
+    expect(limiter.counts.get(LOCK_KEY)).toBe(1);
+  });
+});
+
+describe('send-sms-otp resend repeats a code that is still valid', () => {
+  it('texts the same code again, without a new row and without resetting the attempts', async () => {
+    const row = activeCode({ code: '246802', attempts: 2, sentAgoMs: 2 * MIN });
+    const res = await send();
+    expect(res.status).toBe(200);
+    expect(db.inserted).toEqual([]);
+    expect(smsText()).toContain('246802');
+    const stored = db.tables.otp_codes.find((r) => r.id === row.id)!;
+    expect(stored.attempts).toBe(2);
+    // The resend restarts the 10 minutes, so the SMS's "vence en 10 min" holds.
+    expect(Date.parse(String(stored.expires_at))).toBeGreaterThan(Date.now() + 9.9 * MIN);
+  });
+
+  it('issues a new code when the current one used its 5 attempts', async () => {
+    activeCode({ code: '246802', attempts: 5, sentAgoMs: 2 * MIN });
+    await send();
+    expect(db.inserted).toHaveLength(1);
+    expect(db.inserted[0].code).not.toBe('246802');
+    expect(smsText()).toContain(String(db.inserted[0].code));
+  });
+
+  it('issues a new code when the current one was first sent more than 20 minutes ago', async () => {
+    activeCode({ code: '246802', sentAgoMs: 2 * MIN, createdAgoMs: 21 * MIN });
+    await send();
+    expect(db.inserted).toHaveLength(1);
+  });
+
+  it('puts the old expiry back when D7 rejects the resend', async () => {
+    const row = activeCode({ code: '246802', sentAgoMs: 2 * MIN });
+    const before = row.expires_at;
+    d7.sendSmsViaD7.mockResolvedValueOnce({ ok: false, error: 'rejected' });
+    expect((await send()).status).toBe(502);
+    expect(db.tables.otp_codes.find((r) => r.id === row.id)!.expires_at).toBe(before);
+  });
+});
+
+describe('send-sms-otp rate-limit keys (watchdog 00556 and sms-delivery-health-check.sql)', () => {
+  it('adds no key under send-sms-otp: besides the per-phone and per-IP buckets', async () => {
+    await Promise.all([send(), send()]);
+    activeCode({ sentAgoMs: 10_000 });
+    await send();
+    const keys = new Set(limiter.rateLimit.mock.calls.map(([k]) => String(k)));
+    for (const key of keys) {
+      if (key.startsWith('send-sms-otp:')) expect([PHONE_KEY, IP_KEY]).toContain(key);
+    }
+  });
+
+  it('leaves send-sms-otp:phone: at one count per real send and 0 for a failed one', async () => {
+    await Promise.all([send(), send(), send()]);
+    expect(limiter.counts.get(PHONE_KEY)).toBe(1);
+    db.tables.otp_codes = [];
+    limiter.counts.clear();
+    d7.sendSmsViaD7.mockResolvedValueOnce({ ok: false, error: 'rejected' });
+    await send();
+    expect(limiter.counts.get(PHONE_KEY)).toBe(0);
   });
 });
