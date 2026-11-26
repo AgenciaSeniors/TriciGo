@@ -46,6 +46,8 @@ describe('wrapHtml header', () => {
   });
 
   it('joins the orange band and the hero into one block', () => {
+    // No bottom padding under the logo: the orange hero continues right below it.
+    expect(headerCell(html)).toMatch(/padding: 28px 32px 0;/);
     expect(cellAfterHeader(html)).toContain(`bgcolor="${COLORS.primary}"`);
   });
 
