@@ -1560,6 +1560,8 @@
     "whatsapp_invite_sent": "Convite enviado a {{count}} motorista(s).",
     "whatsapp_invite_none": "Não há motoristas aprovados para convidar.",
     "whatsapp_invite_error": "Não foi possível enviar o convite.",
+    "sms_otp_paused": "Pausar SMS de código de acesso",
+    "sms_otp_paused_help": "Se for true, o app deixa de enviar por SMS os códigos para entrar com o telefone (não gasta saldo da D7) e quem pedir vê um erro. Os SOS, os avisos a contatos de confiança e os SMS em massa continuam saindo. Volte para false para retomar. Vale na hora.",
     "competitor_tracking_enabled_help": "Interruptor mestre do observatório de preços da concorrência. false o interrompe.",
     "competitor_tracking_interval_min_help": "Minutos mínimos entre ciclos de captura (auto-pula se o cron rodar com mais frequência).",
     "competitor_tracking_stale_hours_help": "Horas sem cotações antes de o watchdog alertar \"parado\".",
