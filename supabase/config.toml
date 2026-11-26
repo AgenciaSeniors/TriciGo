@@ -434,7 +434,7 @@ verify_jwt = false
 verify_jwt = false
 [functions.confirm-email]
 verify_jwt = false
-# 00699: both need the caller's session (the gateway checks it; the function reads the user).
+# 00706: both need the caller's session (the gateway checks it; the function reads the user).
 [functions.email-code]
 verify_jwt = true
 [functions.move-driver-phone]

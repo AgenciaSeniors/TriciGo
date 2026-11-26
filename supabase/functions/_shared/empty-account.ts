@@ -1,5 +1,5 @@
 // ============================================================
-// Empty account — can it be deleted to free its phone number? (00699)
+// Empty account — can it be deleted to free its phone number? (00706)
 //
 // move-driver-phone deletes the account that holds the new number before giving
 // that number to the driver's old account, and in a self-service recovery it

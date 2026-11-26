@@ -95,7 +95,7 @@ export default function EmailLoginScreen() {
                     'Si confirmaste {{email}} en tu cuenta, te llegó un enlace para entrar. Vence en 1 hora. Si nunca lo confirmaste, no va a llegar: escríbenos por WhatsApp.',
                 })}
               </Text>
-              {/* 00699: the link only goes to a confirmed address, and most drivers never
+              {/* 00706: the link only goes to a confirmed address, and most drivers never
                   confirmed one. Without a way out they waited for a mail that never came. */}
               <Button
                 title={t('auth.email_link_support', { defaultValue: 'Escribir a soporte' })}

@@ -4,7 +4,7 @@
 
 **Goal:** Stop drivers from landing in an empty second account (new number or Google), let them recover their old account, let support move an account to a new number, and make email confirmation require the session.
 
-**Architecture:** One migration (00699) adds a signup-conflict RPC, a one-carnet-per-profile trigger and an email-code table with issue/check functions (service role only). Two new Edge Functions (`email-code`, `move-driver-phone`) do the session checks, send mail and move numbers; the empty-account check and deletion live in a shared, testable module. The driver app calls the RPC before any onboarding SMS and adds a recovery screen and a code-based email confirmation; the panel gets a carnet check before approval, a duplicate warning and a "Pasar a otro número" button.
+**Architecture:** One migration (00706) adds a signup-conflict RPC, a one-carnet-per-profile trigger and an email-code table with issue/check functions (service role only). Two new Edge Functions (`email-code`, `move-driver-phone`) do the session checks, send mail and move numbers; the empty-account check and deletion live in a shared, testable module. The driver app calls the RPC before any onboarding SMS and adds a recovery screen and a code-based email confirmation; the panel gets a carnet check before approval, a duplicate warning and a "Pasar a otro número" button.
 
 **Tech Stack:** Postgres 16 / Supabase (plpgsql, pgcrypto), Deno Edge Functions (tested with vitest from `packages/api`), Expo Router + React Native (driver app), Next.js 15 (admin panel), i18next.
 
@@ -18,8 +18,8 @@ Spec: `docs/superpowers/specs/2026-11-23-driver-account-recovery-design.md`.
 
 | File | Responsibility |
 |---|---|
-| `supabase/migrations/00699_driver_account_recovery.sql` | RPC `check_driver_signup_conflicts`, trigger `trg_driver_profiles_unique_identity`, table `account_email_codes` + salt, `email_code_issue`, `email_code_check`, helpers |
-| `supabase/tests/00699/{run.sh,scaffold.sql,tests.sql}` | Local rehearsal (RED without, GREEN with, x2, CRLF copy, negative self-check proofs) |
+| `supabase/migrations/00706_driver_account_recovery.sql` | RPC `check_driver_signup_conflicts`, trigger `trg_driver_profiles_unique_identity`, table `account_email_codes` + salt, `email_code_issue`, `email_code_check`, helpers |
+| `supabase/tests/00706/{run.sh,scaffold.sql,tests.sql}` | Local rehearsal (RED without, GREEN with, x2, CRLF copy, negative self-check proofs) |
 | `supabase/functions/_shared/empty-account.ts` (+ `.test.ts`) | Is an account empty, and delete it (prepare_account_deletion + storage + GoTrue) |
 | `supabase/functions/_shared/code-mail.ts` (+ `.test.ts`) | HTML of the code email (escaped) |
 | `supabase/functions/email-code/index.ts` (+ `index.test.ts`) | `send_confirm`, `verify_confirm`, `send_recovery` |
@@ -65,11 +65,11 @@ Expected: `server is running`. Confirm the PID on port 5447 is the first line of
 
 ---
 
-### Task 2: Migration 00699 — check, trigger, email codes
+### Task 2: Migration 00706 — check, trigger, email codes
 
 **Files:**
-- Create: `supabase/migrations/00699_driver_account_recovery.sql`
-- Create: `supabase/tests/00699/scaffold.sql`, `supabase/tests/00699/tests.sql`, `supabase/tests/00699/run.sh`
+- Create: `supabase/migrations/00706_driver_account_recovery.sql`
+- Create: `supabase/tests/00706/scaffold.sql`, `supabase/tests/00706/tests.sql`, `supabase/tests/00706/run.sh`
 
 - [ ] **Step 1: Re-check the number is free** (master + every open PR):
 
@@ -79,11 +79,11 @@ git ls-tree origin/master supabase/migrations/ | awk -F'\t' '{print $2}' | sort 
 for pr in $(gh pr list --state open --json number --jq '.[].number'); do gh pr view $pr --json files --jq '.files[].path' | grep supabase/migrations; done
 ```
 
-Expected: newest on master `00698_…`, no open PR with `00699`. If taken, use the next free number everywhere in this plan.
+Expected: newest on master `00698_…`, no open PR with `00706`. If taken, use the next free number everywhere in this plan.
 
 - [ ] **Step 2: Capture the live bodies the migration depends on** into the scaffold, byte for byte (`pg_get_functiondef` via MCP `execute_sql`, read-only): `public._normalize_cuban_phone(text)`, `public._user_id_by_verified_phone(text)`, `public._user_mailable_email(uuid)`, `public.check_rate_limit(text,integer,integer)`. Plus minimal tables: `auth.users (id, phone, phone_confirmed_at, email, email_confirmed_at, banned_until)`, `auth.identities (user_id, provider, identity_data jsonb)`, `public.users (id, role text, is_active, email, email_verified_at, phone, full_name)`, `public.driver_profiles (id, user_id, status text, identity_number, created_at)`, `public.rate_limits` as in prod (`\d public.rate_limits`), roles `anon`, `authenticated`, `service_role`, a non-superuser owner `postgres`, `auth.uid()` reading `request.jwt.claim.sub`. Reuse `supabase/tests/00664/scaffold.sql` and `supabase/tests/00635/` pieces where they already match prod; add a header comment with the md5 of every copied body.
 
-- [ ] **Step 3: Write the failing tests** in `supabase/tests/00699/tests.sql` (one `SELECT` per case, `run.sh` compares the output):
+- [ ] **Step 3: Write the failing tests** in `supabase/tests/00706/tests.sql` (one `SELECT` per case, `run.sh` compares the output):
 
 ```sql
 -- seed: D1 old driver (approved, phone +5355550171 confirmed, carnet 85010112345, email ok@x.com mailable),
@@ -117,14 +117,14 @@ SELECT has_function_privilege('anon', 'public.check_driver_signup_conflicts(text
 
 Write each case in full in the file (seed `INSERT`s first). Expected values are the trailing comments.
 
-- [ ] **Step 4: Write `run.sh`** following `supabase/tests/00664/run.sh` (same `ok/ko/val/fresh/apply_err` helpers, `PGBIN`/`PGPORT`/`PYTHON` overridable, `tr -d '\r'` on every psql output). Modes: `none` (scaffold + seed + tests, expect the 00699 cases to FAIL) and `<migration path>` (apply twice, then tests, then a CRLF copy into a fresh DB, then negative proofs: for each self-check in the migration, break its invariant in a fresh DB and expect the migration to abort).
+- [ ] **Step 4: Write `run.sh`** following `supabase/tests/00664/run.sh` (same `ok/ko/val/fresh/apply_err` helpers, `PGBIN`/`PGPORT`/`PYTHON` overridable, `tr -d '\r'` on every psql output). Modes: `none` (scaffold + seed + tests, expect the 00706 cases to FAIL) and `<migration path>` (apply twice, then tests, then a CRLF copy into a fresh DB, then negative proofs: for each self-check in the migration, break its invariant in a fresh DB and expect the migration to abort).
 
-- [ ] **Step 5: Run RED**: `PGBIN=$BIN PGPORT=5447 PYTHON=python bash supabase/tests/00699/run.sh none` → every 00699 case FAIL (functions missing).
+- [ ] **Step 5: Run RED**: `PGBIN=$BIN PGPORT=5447 PYTHON=python bash supabase/tests/00706/run.sh none` → every 00706 case FAIL (functions missing).
 
 - [ ] **Step 6: Write the migration**
 
 ```sql
--- 00699_driver_account_recovery.sql
+-- 00706_driver_account_recovery.sql
 -- Spec: docs/superpowers/specs/2026-11-23-driver-account-recovery-design.md
 -- 1. public._identity_key, public._mask_email, public._driver_identity_owner (helpers)
 -- 2. public.check_driver_signup_conflicts(text, text): authenticated, 10/h
@@ -138,11 +138,11 @@ BEGIN
   IF to_regprocedure('public._user_id_by_verified_phone(text)') IS NULL
      OR to_regprocedure('public._user_mailable_email(uuid)') IS NULL
      OR to_regprocedure('public.check_rate_limit(text, integer, integer)') IS NULL THEN
-    RAISE EXCEPTION '00699: needs _user_id_by_verified_phone (00598), _user_mailable_email (00635), check_rate_limit';
+    RAISE EXCEPTION '00706: needs _user_id_by_verified_phone (00598), _user_mailable_email (00635), check_rate_limit';
   END IF;
   IF to_regprocedure('extensions.gen_random_bytes(integer)') IS NULL
      OR to_regprocedure('extensions.hmac(text, text, text)') IS NULL THEN
-    RAISE EXCEPTION '00699: needs pgcrypto in schema extensions';
+    RAISE EXCEPTION '00706: needs pgcrypto in schema extensions';
   END IF;
 END
 $guard$;
@@ -412,23 +412,23 @@ BEGIN
     IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = v_tbl)
        OR EXISTS (SELECT 1 FROM pg_policy WHERE polrelid = v_tbl)
        OR has_table_privilege('anon', v_tbl, 'SELECT') OR has_table_privilege('authenticated', v_tbl, 'SELECT') THEN
-      RAISE EXCEPTION '00699: % must be a lock table', v_tbl;
+      RAISE EXCEPTION '00706: % must be a lock table', v_tbl;
     END IF;
   END LOOP;
   FOREACH v_fn IN ARRAY ARRAY['public.email_code_issue(uuid, text, text)', 'public.email_code_check(uuid, text, text)',
                               'public._email_code_hash(uuid, text, text)', 'public._driver_identity_owner(text, uuid)']::regprocedure[] LOOP
     IF has_function_privilege('anon', v_fn, 'EXECUTE') OR has_function_privilege('authenticated', v_fn, 'EXECUTE') THEN
-      RAISE EXCEPTION '00699: % must not be callable by clients', v_fn;
+      RAISE EXCEPTION '00706: % must not be callable by clients', v_fn;
     END IF;
   END LOOP;
   IF has_function_privilege('anon', 'public.check_driver_signup_conflicts(text, text)', 'EXECUTE') THEN
-    RAISE EXCEPTION '00699: anon must not call check_driver_signup_conflicts';
+    RAISE EXCEPTION '00706: anon must not call check_driver_signup_conflicts';
   END IF;
   IF (SELECT tgname FROM pg_trigger
       WHERE tgrelid = 'public.driver_profiles'::regclass AND NOT tgisinternal
         AND tgtype & 2 = 2 AND tgtype & 16 = 16
       ORDER BY tgname DESC LIMIT 1) IS DISTINCT FROM 'trg_driver_profiles_unique_identity' THEN
-    RAISE EXCEPTION '00699: the carnet trigger must be the last BEFORE UPDATE trigger of driver_profiles';
+    RAISE EXCEPTION '00706: the carnet trigger must be the last BEFORE UPDATE trigger of driver_profiles';
   END IF;
 END
 $check$;
@@ -436,14 +436,14 @@ $check$;
 
 Note: `has_function_privilege` with `PUBLIC` revoked and `anon` lacking a grant covers the default `EXECUTE TO PUBLIC` of new functions. `pnpm check:migration-grants` must pass (both tables have `service_role`).
 
-- [ ] **Step 7: Run GREEN**: `PGBIN=$BIN PGPORT=5447 PYTHON=python bash supabase/tests/00699/run.sh supabase/migrations/00699_driver_account_recovery.sql` → all PASS, `0 FAIL`.
+- [ ] **Step 7: Run GREEN**: `PGBIN=$BIN PGPORT=5447 PYTHON=python bash supabase/tests/00706/run.sh supabase/migrations/00706_driver_account_recovery.sql` → all PASS, `0 FAIL`.
 - [ ] **Step 8: `pnpm check:migration-grants`** → passes. Also `pnpm test:migration-grants`.
 - [ ] **Step 9: Copy guard** — `node -e` check that the file has no `\r` and that `copyTuteo` passes: `pnpm --filter @tricigo/utils test copyTuteo`.
 - [ ] **Step 10: Commit**
 
 ```bash
-git add supabase/migrations/00699_driver_account_recovery.sql supabase/tests/00699
-git commit -m "feat(db): signup conflict check, one carnet per driver, email codes (00699)"
+git add supabase/migrations/00706_driver_account_recovery.sql supabase/tests/00706
+git commit -m "feat(db): signup conflict check, one carnet per driver, email codes (00706)"
 ```
 
 ---
@@ -489,7 +489,7 @@ describe('accountBlockers', () => {
 
 ```ts
 // ============================================================
-// Empty account — can it be deleted to free its phone number? (00699)
+// Empty account — can it be deleted to free its phone number? (00706)
 //
 // move-driver-phone deletes the account that holds the new number before giving
 // that number to the old driver account. It only ever deletes an account that
@@ -623,7 +623,7 @@ describe('code mail', () => {
 - [ ] **Step 3: Implement**
 
 ```ts
-// The e-mail that carries a 6-digit code (00699). Raw HTML through send-email's
+// The e-mail that carries a 6-digit code (00706). Raw HTML through send-email's
 // legacy path, like send-login-email-link: no template to register or redeploy.
 export type CodePurpose = 'confirm_email' | 'recover_account';
 
@@ -938,7 +938,7 @@ The phone of the own session is never `phone_taken` (the RPC excludes the caller
 - [ ] **Step 1:** `pnpm check-types` → all projects pass.
 - [ ] **Step 2:** `pnpm test` (turbo) → all pass; note any failure that also fails on `origin/master` (baseline) separately.
 - [ ] **Step 3:** `pnpm check:migration-grants`, `pnpm test:migration-grants`, `pnpm check:ef-types` (may not reach esm.sh; then the strict `tsc` checks of Tasks 5/6 stand in).
-- [ ] **Step 4:** Re-run `supabase/tests/00699/run.sh` GREEN.
+- [ ] **Step 4:** Re-run `supabase/tests/00706/run.sh` GREEN.
 - [ ] **Step 5:** `git log --oneline origin/master..HEAD` and `git diff --stat origin/master...HEAD` match the file map.
-- [ ] **Step 6:** Update CLAUDE.md with a short section "Recuperar una cuenta de conductor (00699)" (what each piece does, how to diagnose, that nothing of it is applied yet) and commit `docs: driver account recovery`.
-- [ ] **Step 7: Stop.** Report to the owner. Pushing the branch, applying 00699, deploying the two functions, the OTA and the panel deploy each wait for an explicit OK. For the phone test, propose applying only the unused pieces first (RPC, table, issue/check, the two functions) and the carnet trigger last.
+- [ ] **Step 6:** Update CLAUDE.md with a short section "Recuperar una cuenta de conductor (00706)" (what each piece does, how to diagnose, that nothing of it is applied yet) and commit `docs: driver account recovery`.
+- [ ] **Step 7: Stop.** Report to the owner. Pushing the branch, applying 00706, deploying the two functions, the OTA and the panel deploy each wait for an explicit OK. For the phone test, propose applying only the unused pieces first (RPC, table, issue/check, the two functions) and the carnet trigger last.

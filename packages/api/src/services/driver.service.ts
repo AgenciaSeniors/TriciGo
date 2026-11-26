@@ -130,7 +130,7 @@ export const driverService = {
 
   /**
    * Whether the number and the carnet typed in onboarding are already on another
-   * account (00699 check_driver_signup_conflicts), asked BEFORE the SMS that
+   * account (00706 check_driver_signup_conflicts), asked BEFORE the SMS that
    * verifies the number. 'rate_limited' after 10 checks in an hour. Null when the
    * check cannot run (migration not applied, network): the form then goes on as
    * before, and the carnet trigger and link-phone stay as backstops.

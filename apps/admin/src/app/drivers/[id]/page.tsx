@@ -131,7 +131,7 @@ function AdminDriverDetailPage() {
   const [showAllEvents, setShowAllEvents] = useState(false);
   const [contract, setContract] = useState<DriverContract | null>(null);
   const [generatingContract, setGeneratingContract] = useState(false);
-  // 00699: other driver profiles with this carnet, the carnet-vs-photo check that
+  // 00706: other driver profiles with this carnet, the carnet-vs-photo check that
   // gates approval, and the "Pasar a otro número" dialog.
   const [identityDuplicates, setIdentityDuplicates] = useState<
     { id: string; userId: string; status: string; fullName: string; phone: string | null }[]
@@ -204,7 +204,7 @@ function AdminDriverDetailPage() {
     };
   }, [driver?.documents]);
 
-  // 00699: the same carnet on another driver profile. A hint for the reviewer, never a gate.
+  // 00706: the same carnet on another driver profile. A hint for the reviewer, never a gate.
   const identityNumber = (driver?.profile as (DriverProfile & { identity_number?: string | null }) | undefined)?.identity_number ?? null;
   const profileId = driver?.profile?.id ?? null;
   useEffect(() => {
@@ -374,7 +374,7 @@ function AdminDriverDetailPage() {
     if (!id) return;
     // 00491: a driver cannot be approved without a registered active vehicle.
     // Block early with a clear message (the service + DB trigger enforce it too).
-    // 00699: nothing compares the typed carnet with its photo automatically.
+    // 00706: nothing compares the typed carnet with its photo automatically.
     if (!idMatchConfirmed) {
       setActionsMenuOpen(false);
       showToast('error', t('drivers.identity_check_required', {
@@ -580,7 +580,7 @@ function AdminDriverDetailPage() {
                     </button>
                   )}
 
-                  {/* 00699: a driver who changed number — move the account to the new one. */}
+                  {/* 00706: a driver who changed number — move the account to the new one. */}
                   {canReview && (
                     <>
                       <div className="border-t border-line my-1" />
@@ -632,7 +632,7 @@ function AdminDriverDetailPage() {
         </div>
       </header>
 
-      {/* 00699: the same carnet is on another driver account. */}
+      {/* 00706: the same carnet is on another driver account. */}
       {identityDuplicates.length > 0 && (
         <div role="alert" className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           <p className="font-medium flex items-center gap-2">
@@ -676,7 +676,7 @@ function AdminDriverDetailPage() {
               )}
             </div>
 
-            {/* 00699: the typed carnet next to the photos, and the check that gates approval. */}
+            {/* 00706: the typed carnet next to the photos, and the check that gates approval. */}
             {status !== 'approved' && (
               <div className="mb-4 rounded-lg border border-line bg-surface-sunken px-3 py-2.5">
                 <p className="text-xs text-ink-muted">

@@ -1,5 +1,5 @@
 // ============================================================
-// The e-mail that carries a 6-digit code (00699): confirming one's own address
+// The e-mail that carries a 6-digit code (00706): confirming one's own address
 // in the driver app, or proving the old account during a recovery.
 //
 // Raw HTML through send-email's legacy path, like send-login-email-link: no

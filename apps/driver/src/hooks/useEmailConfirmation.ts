@@ -11,7 +11,7 @@ import { useRefreshOnFocus } from './useRefreshOnFocus';
  * goes away once the link is opened. Null without a session, or when the status
  * cannot be read (the notice then stays hidden).
  *
- * 00699: the driver app confirms with a code typed in the app (EmailCodeSheet), not
+ * 00706: the driver app confirms with a code typed in the app (EmailCodeSheet), not
  * with the link. `sendCode()` mails a code to the same address and `verifyCode(code)`
  * confirms it; both throw the server's error (`code`, `attemptsLeft`). `linkSent` is
  * true after a code was sent in this session, or while the server holds a still-valid

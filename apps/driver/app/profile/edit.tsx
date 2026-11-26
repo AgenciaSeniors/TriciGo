@@ -73,7 +73,7 @@ export default function EditProfileScreen() {
   const [avatarUrl, setAvatarUrl] = useState<string | null>(user?.avatar_url ?? null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [saving, setSaving] = useState(false);
-  // 00699: the new address is confirmed with a code typed here, right after saving.
+  // 00706: the new address is confirmed with a code typed here, right after saving.
   const [codeSheetEmail, setCodeSheetEmail] = useState<string | null>(null);
   // Pending crop — when the user picks a photo, we open the AvatarCropModal
   // (parity D1 with client). Stays null until the modal confirms or cancels.
@@ -312,7 +312,7 @@ export default function EditProfileScreen() {
       // tenían uno guardado así y durante el apagón de SMS del 15-ago (15 h sin
       // códigos) ninguno pudo usarlo. Ahora, cuando cambia, lo promovemos a
       // identidad real y el conductor lo confirma con un código que escribe acá
-      // mismo (00699: el enlace lo podía abrir cualquiera que recibiera el correo).
+      // mismo (00706: el enlace lo podía abrir cualquiera que recibiera el correo).
       //
       // Va DESPUÉS del guardado y con su propio catch a propósito: si esto falla,
       // el nombre ya quedó guardado y no se pierde el trabajo del conductor. El

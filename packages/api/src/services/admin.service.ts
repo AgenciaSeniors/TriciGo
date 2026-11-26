@@ -1484,7 +1484,7 @@ export const adminService = {
   },
 
   /**
-   * Other driver profiles with the same carnet (00699). Admins and operators read
+   * Other driver profiles with the same carnet (00706). Admins and operators read
    * every driver profile, and every stored carnet is a clean 11-digit string, so a
    * plain equality finds them. Empty on any failure: the warning is a hint, not a gate.
    */
@@ -1519,7 +1519,7 @@ export const adminService = {
   },
 
   /**
-   * Step 1 of moving a driver to a new number (00699 move-driver-phone, staff_preview):
+   * Step 1 of moving a driver to a new number (00706 move-driver-phone, staff_preview):
    * the account that already holds the number. The number must belong to an account
    * that confirmed it by SMS (the driver signed in once with it); a number nobody
    * proved is refused with number_not_verified. Changes nothing.

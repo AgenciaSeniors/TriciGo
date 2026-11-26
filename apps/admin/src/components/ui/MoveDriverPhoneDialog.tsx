@@ -19,7 +19,7 @@ interface MoveDriverPhoneDialogProps {
 type Holder = { userId: string; fullName: string; createdAt: string | null; blockers: string[] };
 
 /**
- * "Pasar a otro número" (00699 move-driver-phone), in two steps. For a driver who
+ * "Pasar a otro número" (00706 move-driver-phone), in two steps. For a driver who
  * changed number: the driver signs in once with the new number, which creates an
  * empty account holding it, and messages support from it. Step 1 shows that account;
  * step 2 deletes exactly that account (only if it is still empty) and moves the

@@ -1,5 +1,5 @@
 -- ============================================================
--- 00699 — Driver account recovery: signup conflict check, one carnet per
+-- 00706 — Driver account recovery: signup conflict check, one carnet per
 -- driver profile, e-mail codes.
 -- Spec: docs/superpowers/specs/2026-11-23-driver-account-recovery-design.md
 --
@@ -36,11 +36,11 @@ BEGIN
   IF to_regprocedure('public._user_id_by_verified_phone(text)') IS NULL
      OR to_regprocedure('public._user_mailable_email(uuid)') IS NULL
      OR to_regprocedure('public.check_rate_limit(text, integer, integer)') IS NULL THEN
-    RAISE EXCEPTION '00699: needs _user_id_by_verified_phone (00598), _user_mailable_email (00635) and check_rate_limit';
+    RAISE EXCEPTION '00706: needs _user_id_by_verified_phone (00598), _user_mailable_email (00635) and check_rate_limit';
   END IF;
   IF to_regprocedure('extensions.gen_random_bytes(integer)') IS NULL
      OR to_regprocedure('extensions.hmac(text, text, text)') IS NULL THEN
-    RAISE EXCEPTION '00699: needs pgcrypto in schema extensions';
+    RAISE EXCEPTION '00706: needs pgcrypto in schema extensions';
   END IF;
 END
 $guard$;
@@ -442,7 +442,7 @@ BEGIN
        OR EXISTS (SELECT 1 FROM pg_policy WHERE polrelid = v_tbl)
        OR has_table_privilege('anon', v_tbl, 'SELECT')
        OR has_table_privilege('authenticated', v_tbl, 'SELECT') THEN
-      RAISE EXCEPTION '00699: % must be a lock table (RLS on, no policies, no client privileges)', v_tbl;
+      RAISE EXCEPTION '00706: % must be a lock table (RLS on, no policies, no client privileges)', v_tbl;
     END IF;
   END LOOP;
 
@@ -456,12 +456,12 @@ BEGIN
   ]::regprocedure[] LOOP
     IF has_function_privilege('anon', v_fn, 'EXECUTE')
        OR has_function_privilege('authenticated', v_fn, 'EXECUTE') THEN
-      RAISE EXCEPTION '00699: % must not be callable by clients', v_fn;
+      RAISE EXCEPTION '00706: % must not be callable by clients', v_fn;
     END IF;
   END LOOP;
 
   IF has_function_privilege('anon', 'public.check_driver_signup_conflicts(text, text)', 'EXECUTE') THEN
-    RAISE EXCEPTION '00699: anon must not call check_driver_signup_conflicts';
+    RAISE EXCEPTION '00706: anon must not call check_driver_signup_conflicts';
   END IF;
 
   -- Last BEFORE UPDATE trigger by name, so it sees the row after every other one.
@@ -469,7 +469,7 @@ BEGIN
       WHERE t.tgrelid = 'public.driver_profiles'::regclass AND NOT t.tgisinternal
         AND t.tgtype & 2 = 2 AND t.tgtype & 16 = 16
       ORDER BY t.tgname DESC LIMIT 1) IS DISTINCT FROM 'trg_driver_profiles_unique_identity' THEN
-    RAISE EXCEPTION '00699: trg_driver_profiles_unique_identity must be the last BEFORE UPDATE trigger of driver_profiles';
+    RAISE EXCEPTION '00706: trg_driver_profiles_unique_identity must be the last BEFORE UPDATE trigger of driver_profiles';
   END IF;
 END
 $check$;

@@ -7,7 +7,7 @@ import { colors, cubanDark, cubanLight } from '@tricigo/theme';
 interface EmailConfirmRowProps {
   /** The unconfirmed address (get_my_email_status). */
   email: string;
-  /** A code was sent in this session (or a link before 00699 is still valid). */
+  /** A code was sent in this session (or a link before 00706 is still valid). */
   linkSent: boolean;
   resending: boolean;
   onResend: () => void;
@@ -18,7 +18,7 @@ interface EmailConfirmRowProps {
  * Profile row under the phone number while the account's e-mail is not confirmed:
  * the address, its state ("Sin confirmar" / "Código enviado", text plus a mark,
  * never color alone) and a "Confirmar correo" action that opens EmailCodeSheet
- * (00699: a code typed in the app, not a link). Not dismissible.
+ * (00706: a code typed in the app, not a link). Not dismissible.
  *
  * Colors measured for small text (WCAG AA 4.5:1) on every hero surface:
  * state #92400E 6.1–7.1:1 light, #FFB547 9.2–11:1 dark; action #BF3800

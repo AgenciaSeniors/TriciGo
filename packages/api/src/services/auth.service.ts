@@ -709,7 +709,7 @@ export const authService = {
   },
 
   /**
-   * E-mail codes (00699 email-code). The driver app confirms its address by typing a
+   * E-mail codes (00706 email-code). The driver app confirms its address by typing a
    * code with the session open, instead of the link that confirm-email takes from
    * anywhere. sendEmailCode stores the address unconfirmed and mails the code;
    * verifyEmailCode confirms it. sendRecoveryCode mails a code to the confirmed
@@ -734,7 +734,7 @@ export const authService = {
   },
 
   /**
-   * Recover the old driver account with the code (00699 move-driver-phone, mode
+   * Recover the old driver account with the code (00706 move-driver-phone, mode
    * recover). The current, empty account is deleted and its number moves to the old
    * account. With a token_hash the app signs straight into the old account; without
    * one (its login address is not a real e-mail) the person signs in again with the

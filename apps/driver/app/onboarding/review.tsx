@@ -108,10 +108,10 @@ export default function ReviewScreen() {
         phone: personalInfo.phone || undefined,
       });
 
-      // 1a. The address is confirmed later, with a code typed in the app (00699):
+      // 1a. The address is confirmed later, with a code typed in the app (00706):
       // the home banner and Profile open the code sheet. No mail is sent here,
       // because a code expires in 10 minutes and the pending screen has nowhere to
-      // type it. Before 00699 this sent confirm-email's link, which whoever got the
+      // type it. Before 00706 this sent confirm-email's link, which whoever got the
       // mail could open.
 
       // 1b. Marketing consent (optional). Written only when it differs from
@@ -176,7 +176,7 @@ export default function ReviewScreen() {
       router.replace('/onboarding/pending');
     } catch (err) {
       console.error('Onboarding submit error:', err);
-      // 00699: the carnet is already on another driver profile (an old app version, or
+      // 00706: the carnet is already on another driver profile (an old app version, or
       // the check in Datos personales could not run).
       const e = err as { details?: string; message?: string } | null;
       if (e?.details === 'identity_number_taken' || /identity_number_taken/.test(e?.message ?? '')) {

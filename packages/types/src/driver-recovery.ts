@@ -1,4 +1,4 @@
-// Driver account recovery (00699): what the onboarding learns before any SMS.
+// Driver account recovery (00706): what the onboarding learns before any SMS.
 
 /** check_driver_signup_conflicts, for the signed-in caller. */
 export interface SignupConflicts {

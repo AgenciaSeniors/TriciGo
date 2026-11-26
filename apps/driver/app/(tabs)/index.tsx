@@ -802,7 +802,7 @@ function NativeDriverHomeScreen() {
     setEmailDismissedAt(now);
     if (emailDismissKey) AsyncStorage.setItem(emailDismissKey, String(now)).catch(() => {});
   }, [emailDismissKey]);
-  // 00699: confirming the address is a code typed in the app, in EmailCodeSheet.
+  // 00706: confirming the address is a code typed in the app, in EmailCodeSheet.
   const [emailSheetOpen, setEmailSheetOpen] = useState(false);
   const resendEmailLink = useCallback(() => setEmailSheetOpen(true), []);
   const closeEmailSheet = useCallback((confirmed: boolean) => {

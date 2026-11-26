@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Rehearsal runner for migration 00699 (driver account recovery; local Postgres 16).
-#   supabase/tests/00699/run.sh none
-#       -> scaffold + seed, tests without 00699 (RED: every 00699 case fails)
-#   supabase/tests/00699/run.sh supabase/migrations/00699_driver_account_recovery.sql
-#       -> scaffold + seed + 00699 x2 (idempotency) + tests, a CRLF copy, and negative
+# Rehearsal runner for migration 00706 (driver account recovery; local Postgres 16).
+#   supabase/tests/00706/run.sh none
+#       -> scaffold + seed, tests without 00706 (RED: every 00706 case fails)
+#   supabase/tests/00706/run.sh supabase/migrations/00706_driver_account_recovery.sql
+#       -> scaffold + seed + 00706 x2 (idempotency) + tests, a CRLF copy, and negative
 #          proofs of the self-checks (GREEN)
 # The migration is applied as postgres, the scaffold's non-superuser owner (as in prod).
 # Cluster setup: see CLAUDE.md § "Cómo probar migraciones SQL de verdad sin tocar prod".
-# Other clusters: PGBIN=<dir with psql> PGPORT=<port> supabase/tests/00699/run.sh ...
+# Other clusters: PGBIN=<dir with psql> PGPORT=<port> supabase/tests/00706/run.sh ...
 set -u
 export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
 DIR="$(cd "$(dirname "$0")" && pwd)"

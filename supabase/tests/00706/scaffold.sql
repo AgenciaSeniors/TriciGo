@@ -1,5 +1,5 @@
--- Scaffold for the 00699 rehearsal (driver account recovery).
--- Prod's objects as of 2026-11-23, reduced to the columns 00699 reads. Every object belongs to a
+-- Scaffold for the 00706 rehearsal (driver account recovery).
+-- Prod's objects as of 2026-11-23, reduced to the columns 00706 reads. Every object belongs to a
 -- NON-superuser role named postgres, as in prod. auth.uid() reads request.jwt.claim.sub like
 -- PostgREST. driver_profiles has RLS with an own-row policy, as in prod, so the rehearsal shows
 -- that the carnet trigger needs SECURITY DEFINER to see other drivers' rows.

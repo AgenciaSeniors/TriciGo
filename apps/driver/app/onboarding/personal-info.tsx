@@ -259,7 +259,7 @@ export default function PersonalInfoScreen() {
   const [sendingCode, setSendingCode] = useState(false);
   const [resendTimer, setResendTimer] = useState(0);
   const [pendingPhone, setPendingPhone] = useState('');
-  // 00699: the number or the carnet already belongs to another account.
+  // 00706: the number or the carnet already belongs to another account.
   const [conflict, setConflict] = useState<SignupConflict | null>(null);
 
   useEffect(() => {
@@ -355,7 +355,7 @@ export default function PersonalInfoScreen() {
     const finalPhone = phone.trim().startsWith('+53') ? phone.trim() : `+53${phone.trim()}`;
     const normalizedPhone = normalizeCubanPhone(finalPhone);
 
-    // 00699: before any SMS, ask whether this number or this carnet already belongs
+    // 00706: before any SMS, ask whether this number or this carnet already belongs
     // to another account. A driver who changed number, or who came in with Google,
     // lands here with an empty account: send them back to the one they have. The
     // caller's own number is never "taken", so the shortcut below keeps working.

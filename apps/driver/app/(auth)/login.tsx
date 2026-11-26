@@ -47,7 +47,7 @@ export default function LoginScreen() {
   const insets = useSafeAreaInsets();
   const { t: td } = useTranslation('driver');
   const { isPhone } = useResponsive();
-  // 00699: the onboarding sends a driver here with the number of the account they
+  // 00706: the onboarding sends a driver here with the number of the account they
   // already have (signup conflict); fill it in so one tap sends the code.
   const { phone: phoneParam } = useLocalSearchParams<{ phone?: string }>();
   const [phone, setPhone] = useState(() => {
@@ -200,7 +200,7 @@ export default function LoginScreen() {
               {t('auth.welcome', { defaultValue: 'Bienvenido' })}
             </Text>
             <Text variant="bodySmall" color="secondary" className="mb-6" style={{ color: midnightEmber.map.text.secondary }}>
-              {/* 00699: the same screen signs in and signs up; say so, or drivers look for
+              {/* 00706: the same screen signs in and signs up; say so, or drivers look for
                   a "Ya tengo cuenta" option that does not exist. */}
               {t('auth.enter_phone_login_or_signup', {
                 defaultValue: 'Escribe tu número. Si ya tienes cuenta, entras; si no, la creamos.',

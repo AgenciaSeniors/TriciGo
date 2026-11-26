@@ -6,7 +6,7 @@ import { orderSupportPhones, primarySupportPhone, supportWhatsAppUrl } from '@tr
 import { useSupportPhone } from './useSupportPhone';
 
 /**
- * Opens support's WhatsApp with a message about recovering an account (00699): the
+ * Opens support's WhatsApp with a message about recovering an account (00706): the
  * operator on shift when the server names one (00683), else the first configured number
  * (00682), like the pending screen. Falls back to a phone call when WhatsApp is missing.
  */

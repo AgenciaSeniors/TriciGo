@@ -1,4 +1,4 @@
--- Seed for the 00699 rehearsal. Loaded before the migration, as superuser, so the two
+-- Seed for the 00706 rehearsal. Loaded before the migration, as superuser, so the two
 -- profiles that already share a carnet (X1, X2) exist the way the three pairs exist in prod.
 --   D1 old approved driver: phone 5355550171 confirmed, e-mail ok@x.com confirmed, carnet 85010112345
 --   N1 new empty account: phone 5355550134 confirmed, no driver profile data

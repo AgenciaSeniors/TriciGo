@@ -27,7 +27,7 @@ interface SignupConflictModalProps {
 
 /**
  * What onboarding shows when the number or the carnet typed in "Datos personales"
- * already belongs to another account (00699). Shown BEFORE the SMS that verifies the
+ * already belongs to another account (00706). Shown BEFORE the SMS that verifies the
  * number, so a second account never costs one.
  *  - phone_taken: signing in with that number lands in the account the person
  *    already has, so the button signs out and opens the login with it filled in.

@@ -1,5 +1,5 @@
 // ============================================================
-// TriciGo — email-code (00699)
+// TriciGo — email-code (00706)
 //
 // Six-digit codes by e-mail, typed in the app with the session open. Three
 // actions, all for the signed-in caller:

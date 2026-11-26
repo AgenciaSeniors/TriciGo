@@ -1,4 +1,4 @@
-// Driver account recovery (00699): what the onboarding does after the signup check,
+// Driver account recovery (00706): what the onboarding does after the signup check,
 // and which driver.json message goes with each server answer.
 import type { SignupConflictAction, SignupConflicts } from '@tricigo/types';
 

@@ -23,7 +23,7 @@ interface EmailCodeSheetProps {
 }
 
 /**
- * "Confirma tu correo" with a code (00699). The code goes to the address and is
+ * "Confirma tu correo" with a code (00706). The code goes to the address and is
  * typed here, with the session open, so the owner of a mistyped address cannot
  * confirm it (confirm-email's link could be opened by anyone who got the mail).
  * Opening the sheet sends a code unless one was just sent; a code sent less than a

@@ -84,7 +84,7 @@ function NativeDriverProfileScreen() {
   // "Confirma tu correo" (00643): shown under the phone while the address is
   // unconfirmed; cannot be dismissed here (the home banner can).
   const emailConfirm = useEmailConfirmation(user?.id);
-  // 00699: confirming the address is a code typed in the app, in EmailCodeSheet.
+  // 00706: confirming the address is a code typed in the app, in EmailCodeSheet.
   const [emailSheetOpen, setEmailSheetOpen] = useState(false);
   const resendEmailLink = () => setEmailSheetOpen(true);
   const closeEmailSheet = (confirmed: boolean) => {

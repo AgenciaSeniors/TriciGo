@@ -183,7 +183,7 @@ The routine:
 
 ## Testing
 
-- Migration: `supabase/tests/00699/run.sh` against local Postgres with the
+- Migration: `supabase/tests/00706/run.sh` against local Postgres with the
   live bodies it depends on; RED without the migration, GREEN with it applied
   twice and from a CRLF copy, plus negative tests of its self-checks.
 - Edge Functions: vitest handler tests in `packages/api` (pattern of
