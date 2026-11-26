@@ -102,6 +102,8 @@
     "phone_taken": "Esse número já está em uso por outra conta",
     "phone_taken_existing_account": "Esse número já tem uma conta TriciGo. Saia e entre com seu telefone.",
     "otp_rate_limited_body": "Muitos códigos. Aguarde alguns minutos antes de pedir outro.",
+    "otp_rate_limited_wait_minutes": "Você pediu códigos demais para este número. Aguarde {{count}} min e tente de novo.",
+    "otp_rate_limited_wait_hours": "Você pediu códigos demais para este número. Aguarde {{count}} h e tente de novo.",
     "sms_paused_email_login": "No momento não podemos enviar códigos por SMS. Se você já confirmou seu e-mail, entre com «Continuar com meu e-mail». Se não, tente mais tarde.",
     "sms_paused_resend": "No momento não podemos reenviar o código por SMS. Se já chegou um, digite-o. Se não, tente mais tarde.",
     "sms_paused": "No momento não podemos enviar códigos por SMS. Tente mais tarde.",

@@ -98,6 +98,8 @@
     "phone_taken": "Ese número ya está en uso por otra cuenta",
     "phone_taken_existing_account": "Este número ya tiene una cuenta TriciGo. Cierra sesión e inicia con tu teléfono.",
     "otp_rate_limited_body": "Demasiados códigos. Espera unos minutos antes de pedir otro.",
+    "otp_rate_limited_wait_minutes": "Pediste demasiados códigos para este número. Espera {{count}} min y vuelve a intentarlo.",
+    "otp_rate_limited_wait_hours": "Pediste demasiados códigos para este número. Espera {{count}} h y vuelve a intentarlo.",
     "sms_paused_email_login": "Por ahora no podemos enviar códigos por SMS. Si ya confirmaste tu correo, entra con «Continuar con mi correo». Si no, inténtalo más tarde.",
     "sms_paused_resend": "Ahora no podemos reenviar el código por SMS. Si ya te llegó uno, escríbelo. Si no, inténtalo más tarde.",
     "sms_paused": "Por ahora no podemos enviar códigos por SMS. Inténtalo más tarde.",

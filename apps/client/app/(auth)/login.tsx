@@ -14,8 +14,8 @@ import { Button } from '@tricigo/ui/Button';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { useTranslation } from '@tricigo/i18n';
 import { handleAuthLink, markLoginStarted } from '@/lib/authLink';
-import { authService, isSmsPausedError } from '@tricigo/api';
-import { isValidCubanPhone, normalizeCubanPhone, triggerHaptic } from '@tricigo/utils';
+import { authService, isRateLimitError, isSmsPausedError } from '@tricigo/api';
+import { isValidCubanPhone, normalizeCubanPhone, otpWait, triggerHaptic } from '@tricigo/utils';
 import {
   DEMO_MODE,
   DEMO_DIAL_CODES,
@@ -77,6 +77,25 @@ export default function LoginScreen() {
       .catch(() => setAppleAvailable(false));
   }, []);
 
+  // A 429 from send-sms-otp: keep the button off until the server's wait ends.
+  // Changing the number turns it back on (the limit that usually trips is per number).
+  const [blockedUntil, setBlockedUntil] = useState<number | null>(null);
+  useEffect(() => {
+    if (blockedUntil === null) return;
+    const id = setTimeout(() => {
+      setBlockedUntil(null);
+      setError('');
+    }, Math.max(0, blockedUntil - Date.now()));
+    return () => clearTimeout(id);
+  }, [blockedUntil]);
+  const waitMessage = (retryAfterSec: number) => {
+    const wait = otpWait(retryAfterSec);
+    return t(
+      wait.unit === 'hours' ? 'auth.otp_rate_limited_wait_hours' : 'auth.otp_rate_limited_wait_minutes',
+      { count: wait.count },
+    );
+  };
+
   const handleSendCode = async () => {
     setError('');
 
@@ -99,7 +118,12 @@ export default function LoginScreen() {
       // While login-code SMS are paused (00705). Not "use Google or Apple": for an
       // account made by phone that opens a new, empty account, which then asks
       // for the same paused SMS on verify-phone.
-      setError(isSmsPausedError(err) ? t('auth.sms_paused') : t('errors.generic'));
+      if (isRateLimitError(err)) {
+        setBlockedUntil(Date.now() + Math.max(1, err.retryAfterSec) * 1000);
+        setError(waitMessage(err.retryAfterSec));
+      } else {
+        setError(isSmsPausedError(err) ? t('auth.sms_paused') : t('errors.generic'));
+      }
     } finally {
       setLoading(false);
     }
@@ -195,7 +219,13 @@ export default function LoginScreen() {
                   placeholder={DEMO_MODE ? '999999999' : '5XXXXXXX o 6XXXXXXX'}
                   keyboardType="phone-pad"
                   value={phone}
-                  onChangeText={setPhone}
+                  onChangeText={(v) => {
+                    setPhone(v);
+                    if (blockedUntil !== null) {
+                      setBlockedUntil(null);
+                      setError('');
+                    }
+                  }}
                   autoFocus
                 />
               </View>
@@ -257,7 +287,7 @@ export default function LoginScreen() {
                 handleSendCode();
               }}
               loading={loading}
-              disabled={loading}
+              disabled={loading || blockedUntil !== null}
               fullWidth
               size="lg"
               className="mt-2"
