@@ -7,14 +7,16 @@
 #          proofs of the self-checks (GREEN)
 # The migration is applied as postgres, the scaffold's non-superuser owner (as in prod).
 # Cluster setup: see CLAUDE.md § "Cómo probar migraciones SQL de verdad sin tocar prod".
-# Other clusters: PGBIN=<dir with psql> PGPORT=<port> supabase/tests/00706/run.sh ...
+# Other clusters: PGBIN=<dir with psql> PGHOST=<host> PGPORT=<port> PGUSER=<superuser> supabase/tests/00706/run.sh ...
+# Exit 0 pass, 1 a check failed (the RED run must exit 1 with FAIL lines), 2 the rehearsal could not
+# run: the scaffold failed or the database stopped answering, so the FAIL lines prove nothing.
 set -u
 export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
 DIR="$(cd "$(dirname "$0")" && pwd)"
 MIG="${1:-none}"
 BIN="${PGBIN:-/usr/lib/postgresql/16/bin}"
-CONN="-h 127.0.0.1 -p ${PGPORT:-5433} -U pgtest"
-DB="${RUN_DB:-pr699}"
+CONN="-h ${PGHOST:-127.0.0.1} -p ${PGPORT:-5433} -U ${PGUSER:-pgtest}"
+DB="${RUN_DB:-pr706}"
 P="$BIN/psql $CONN -d $DB -qAt -v ON_ERROR_STOP=1"
 AS_OWNER="SET SESSION AUTHORIZATION postgres; SET search_path = ''"
 PASS=0; FAIL=0
@@ -104,21 +106,24 @@ val "E14 the code tables are lock tables" "SELECT string_agg(c.relname || ':' ||
 if [ "$MIG" != "none" ]; then
   # A CRLF copy, as when the file is pasted into the SQL Editor from Windows.
   CR="$(mktemp)"; sed 's/$/\r/' "$MIG" > "$CR"
-  fresh pr699_crlf && r=$(apply pr699_crlf "$CR")
+  fresh pr706_crlf && r=$(apply pr706_crlf "$CR")
   [ "$r" = applied ] && ok "X1 a CRLF copy applies" || ko "X1 a CRLF copy applies" "$r"
-  r=$($BIN/psql $CONN -d pr699_crlf -qAt -c "$(AS $N1) SELECT public.check_driver_signup_conflicts(NULL, '85010112345')->>'identity_taken'" 2>&1 | tr -d '\r' | tail -1)
+  r=$($BIN/psql $CONN -d pr706_crlf -qAt -c "$(AS $N1) SELECT public.check_driver_signup_conflicts(NULL, '85010112345')->>'identity_taken'" 2>&1 | tr -d '\r' | tail -1)
   [ "$r" = true ] && ok "X2 the CRLF copy behaves" || ko "X2 the CRLF copy behaves" "$r"
   rm -f "$CR"
 
   # Negative proofs: break an invariant first; the migration must refuse.
-  fresh pr699_np1 && $BIN/psql $CONN -d pr699_np1 -qAt -c "CREATE TABLE public.account_email_codes (requester_id uuid, purpose text, target_user_id uuid, email text, code_hash text, attempts smallint DEFAULT 0, expires_at timestamptz, sent_at timestamptz DEFAULT now(), PRIMARY KEY (requester_id, purpose)); ALTER TABLE public.account_email_codes OWNER TO postgres; ALTER TABLE public.account_email_codes ENABLE ROW LEVEL SECURITY; CREATE POLICY leak ON public.account_email_codes FOR SELECT TO authenticated USING (true)" >/dev/null 2>&1
-  r=$(apply pr699_np1 "$MIG"); echo "$r" | grep -q "must be a lock table" && ok "N1 refuses a code table with a policy" || ko "N1 refuses a code table with a policy" "$r"
-  fresh pr699_np2 && $BIN/psql $CONN -d pr699_np2 -qAt -c "CREATE TRIGGER trg_driver_profiles_zz BEFORE UPDATE ON public.driver_profiles FOR EACH ROW EXECUTE FUNCTION public.tg_stub_noop()" >/dev/null 2>&1
-  r=$(apply pr699_np2 "$MIG"); echo "$r" | grep -q "must be the last BEFORE UPDATE trigger" && ok "N2 refuses when another trigger sorts after it" || ko "N2 refuses when another trigger sorts after it" "$r"
-  fresh pr699_np3 && $BIN/psql $CONN -d pr699_np3 -qAt -c "DROP FUNCTION public._user_mailable_email(uuid)" >/dev/null 2>&1
-  r=$(apply pr699_np3 "$MIG"); echo "$r" | grep -q "needs _user_id_by_verified_phone" && ok "N3 refuses without its dependencies" || ko "N3 refuses without its dependencies" "$r"
-  for d in pr699_crlf pr699_np1 pr699_np2 pr699_np3; do $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $d" >/dev/null 2>&1; done
+  fresh pr706_np1 && $BIN/psql $CONN -d pr706_np1 -qAt -c "CREATE TABLE public.account_email_codes (requester_id uuid, purpose text, target_user_id uuid, email text, code_hash text, attempts smallint DEFAULT 0, expires_at timestamptz, sent_at timestamptz DEFAULT now(), PRIMARY KEY (requester_id, purpose)); ALTER TABLE public.account_email_codes OWNER TO postgres; ALTER TABLE public.account_email_codes ENABLE ROW LEVEL SECURITY; CREATE POLICY leak ON public.account_email_codes FOR SELECT TO authenticated USING (true)" >/dev/null 2>&1
+  r=$(apply pr706_np1 "$MIG"); echo "$r" | grep -q "must be a lock table" && ok "N1 refuses a code table with a policy" || ko "N1 refuses a code table with a policy" "$r"
+  fresh pr706_np2 && $BIN/psql $CONN -d pr706_np2 -qAt -c "CREATE TRIGGER trg_driver_profiles_zz BEFORE UPDATE ON public.driver_profiles FOR EACH ROW EXECUTE FUNCTION public.tg_stub_noop()" >/dev/null 2>&1
+  r=$(apply pr706_np2 "$MIG"); echo "$r" | grep -q "must be the last BEFORE UPDATE trigger" && ok "N2 refuses when another trigger sorts after it" || ko "N2 refuses when another trigger sorts after it" "$r"
+  fresh pr706_np3 && $BIN/psql $CONN -d pr706_np3 -qAt -c "DROP FUNCTION public._user_mailable_email(uuid)" >/dev/null 2>&1
+  r=$(apply pr706_np3 "$MIG"); echo "$r" | grep -q "needs _user_id_by_verified_phone" && ok "N3 refuses without its dependencies" || ko "N3 refuses without its dependencies" "$r"
+  for d in pr706_crlf pr706_np1 pr706_np2 pr706_np3; do $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $d" >/dev/null 2>&1; done
 fi
 
+# A lost connection makes every later check print FAIL, which a RED run would pass off as the
+# expected failure (#1281): if the database no longer answers, nothing above proves anything.
+$P -c "SELECT 1" >/dev/null 2>&1 || { echo "the database stopped answering; the results above prove nothing" >&2; exit 2; }
 echo "---- $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
