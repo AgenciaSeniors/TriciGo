@@ -144,7 +144,7 @@ export default function VerifyPhoneScreen() {
         visibilityTime: 2500,
       });
     } catch (err) {
-      setError(isSmsPausedError(err) ? t('auth.sms_paused') : t('errors.generic'));
+      setError(isSmsPausedError(err) ? t('auth.sms_paused_resend') : t('errors.generic'));
     }
   };
 

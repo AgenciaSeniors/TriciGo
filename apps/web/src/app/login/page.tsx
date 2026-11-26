@@ -208,8 +208,10 @@ export default function LoginPage() {
         setResendTimer(err.retryAfterSec);
         setError(t('auth.otp_rate_limited_body', { defaultValue: 'Demasiados códigos. Espera unos minutos antes de pedir otro.' }));
       } else if (isSmsPausedError(err)) {
-        // While login-code SMS are paused (00705), point to the other ways in.
-        setError(t('auth.sms_paused_login'));
+        // While login-code SMS are paused (00705). Not "use Google or Apple": for an
+        // account made by phone that opens a new, empty account, which then asks
+        // for the same paused SMS on verify-phone.
+        setError(t('auth.sms_paused'));
       } else {
         setError(t('auth.send_otp_failed'));
       }
@@ -263,7 +265,7 @@ export default function LoginPage() {
         setResendTimer(err.retryAfterSec);
         setError(t('auth.otp_rate_limited_body', { defaultValue: 'Demasiados códigos. Espera unos minutos antes de pedir otro.' }));
       } else if (isSmsPausedError(err)) {
-        setError(t('auth.sms_paused'));
+        setError(t('auth.sms_paused_resend'));
       } else {
         setError(t('auth.send_otp_failed'));
       }

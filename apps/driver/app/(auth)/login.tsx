@@ -98,10 +98,12 @@ export default function LoginScreen() {
       await authService.sendOTP(normalized);
       router.push({ pathname: '/(auth)/verify-otp', params: { phone: normalized } });
     } catch (err) {
-      // While login-code SMS are paused (00705), point to the other ways in.
-      const message = isSmsPausedError(err) ? t('auth.sms_paused_login') : t('errors.generic');
+      // While login-code SMS are paused (00705), point to the email login below,
+      // which opens the driver's own account (Google would make a new one).
+      const paused = isSmsPausedError(err);
+      const message = paused ? t('auth.sms_paused_email_login') : t('errors.generic');
       setError(message);
-      Toast.show({ type: 'error', text1: message, visibilityTime: 4000 });
+      Toast.show({ type: 'error', text1: message, visibilityTime: paused ? 4000 : 2500 });
     } finally {
       setLoading(false);
     }

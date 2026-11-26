@@ -144,7 +144,7 @@ export default function VerifyOTPScreen() {
           visibilityTime: 3000,
         });
       } else if (isSmsPausedError(err)) {
-        setError(t('auth.sms_paused'));
+        setError(t('auth.sms_paused_resend'));
       } else {
         setError(t('errors.generic'));
       }

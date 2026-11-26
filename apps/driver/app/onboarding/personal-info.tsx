@@ -431,7 +431,7 @@ export default function PersonalInfoScreen() {
       setOtpError(
         isRateLimitError(err)
           ? tc('auth.otp_rate_limited_body')
-          : isSmsPausedError(err) ? tc('auth.sms_paused') : tc('auth.send_otp_failed'),
+          : isSmsPausedError(err) ? tc('auth.sms_paused_resend') : tc('auth.send_otp_failed'),
       );
     }
   };

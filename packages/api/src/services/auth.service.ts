@@ -42,6 +42,9 @@ export function isSmsPausedError(err: unknown): err is SmsPausedError {
   return err instanceof Error && (err as SmsPausedError).code === 'sms_paused';
 }
 
+// The 503 and `reason: 'sms_paused'` are a string contract with
+// supabase/functions/send-sms-otp/index.ts (the pause switch branch). If one side
+// renames it, the apps fall back to their generic message.
 async function asSmsPausedError(error: unknown): Promise<SmsPausedError | null> {
   const ctx = (error as { context?: Response } | null)?.context;
   if (!ctx || ctx.status !== 503) return null;

@@ -102,7 +102,7 @@ export default function VerifyPhonePage() {
       await authService.linkPhone(normalizedPhone || normalizeCubanPhone(phone));
       setResendTimer(60);
     } catch (err) {
-      setError(isSmsPausedError(err) ? t('auth.sms_paused') : t('errors.generic', { defaultValue: 'Algo salió mal. Intenta de nuevo.' }));
+      setError(isSmsPausedError(err) ? t('auth.sms_paused_resend') : t('errors.generic', { defaultValue: 'Algo salió mal. Intenta de nuevo.' }));
     }
   }
 

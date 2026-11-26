@@ -156,8 +156,8 @@ export default function VerifyOTPScreen() {
           visibilityTime: 3000,
         });
       } else if (isSmsPausedError(err)) {
-        setError(t('auth.sms_paused'));
-        Toast.show({ type: 'error', text1: t('auth.sms_paused'), visibilityTime: 4000 });
+        setError(t('auth.sms_paused_resend'));
+        Toast.show({ type: 'error', text1: t('auth.sms_paused_resend'), visibilityTime: 4000 });
       } else {
         setError(t('errors.generic'));
         Toast.show({ type: 'error', text1: t('errors.generic'), visibilityTime: 2500 });

@@ -96,8 +96,10 @@ export default function LoginScreen() {
       await authService.sendOTP(normalized);
       router.push({ pathname: '/(auth)/verify-otp', params: { phone: normalized } });
     } catch (err) {
-      // While login-code SMS are paused (00705), point to the other ways in.
-      setError(isSmsPausedError(err) ? t('auth.sms_paused_login') : t('errors.generic'));
+      // While login-code SMS are paused (00705). Not "use Google or Apple": for an
+      // account made by phone that opens a new, empty account, which then asks
+      // for the same paused SMS on verify-phone.
+      setError(isSmsPausedError(err) ? t('auth.sms_paused') : t('errors.generic'));
     } finally {
       setLoading(false);
     }
