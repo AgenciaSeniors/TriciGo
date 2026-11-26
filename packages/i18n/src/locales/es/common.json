@@ -98,6 +98,8 @@
     "phone_taken": "Ese número ya está en uso por otra cuenta",
     "phone_taken_existing_account": "Este número ya tiene una cuenta TriciGo. Cierra sesión e inicia con tu teléfono.",
     "otp_rate_limited_body": "Demasiados códigos. Espera unos minutos antes de pedir otro.",
+    "sms_paused_login": "Por ahora no podemos enviar códigos por SMS. Entra con otra opción de esta pantalla o inténtalo más tarde.",
+    "sms_paused": "Por ahora no podemos enviar códigos por SMS. Inténtalo más tarde.",
     "google_login_failed": "Error al iniciar con Google.",
     "apple_login_failed": "Error al iniciar con Apple.",
     "or_continue_with": "o continúa con",

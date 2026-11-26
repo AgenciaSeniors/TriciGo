@@ -14,7 +14,7 @@ import { Button } from '@tricigo/ui/Button';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { useTranslation } from '@tricigo/i18n';
 import { handleAuthLink, markLoginStarted } from '@/lib/authLink';
-import { authService } from '@tricigo/api';
+import { authService, isSmsPausedError } from '@tricigo/api';
 import { isValidCubanPhone, normalizeCubanPhone, triggerHaptic } from '@tricigo/utils';
 import {
   DEMO_MODE,
@@ -95,8 +95,9 @@ export default function LoginScreen() {
     try {
       await authService.sendOTP(normalized);
       router.push({ pathname: '/(auth)/verify-otp', params: { phone: normalized } });
-    } catch {
-      setError(t('errors.generic'));
+    } catch (err) {
+      // While login-code SMS are paused (00705), point to the other ways in.
+      setError(isSmsPausedError(err) ? t('auth.sms_paused_login') : t('errors.generic'));
     } finally {
       setLoading(false);
     }
