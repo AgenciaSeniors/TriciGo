@@ -3315,6 +3315,7 @@ Ensayo con la migración: 44/44 (aplicada dos veces, copia CRLF, pruebas negativ
 - **Una OTA de esta rama tiene que salir con master adentro**: si no, deshace en los celulares lo que master arregló después. El 2026-11-25 la rama ya tenía master mergeado (0 commits atrás).
 - **Decidido el 2026-11-26 (dueño): admins y operadores pueden pasar a otro número a cualquier conductor, tenga saldo o no.** El riesgo que queda: el carnet no es secreto y el aviso por correo no le llega a quien no tiene el correo confirmado, que es justo quien usa este camino. Por eso la guía de soporte pide dos comprobaciones antes de mover: escribir o llamar al número viejo y pedir una foto con el carnet en la mano.
 - **Guía para soporte:** `docs/SOPORTE_CUENTAS_CONDUCTORES.md` (qué ve el conductor, qué hacer en el panel y qué significa cada error).
+- **Si `move-driver-phone` responde `phone_move_failed` en el modo de soporte**, la cuenta vacía ya se borró y ninguna cuenta tiene el número, así que reintentar da `number_not_verified`. Funciona de nuevo cuando el conductor vuelve a entrar con el número nuevo (otro SMS, que crea otra cuenta vacía). El panel lo dice así y vuelve al paso «Revisar número» (2026-11-26; antes decía «Inténtalo de nuevo»).
 
 ### Enlaces de login: nunca cambian la sesión de otra cuenta (verificado 2026-10-11)
 

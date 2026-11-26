@@ -62,7 +62,7 @@ Al pasar la cuenta:
 | «El conductor ya tiene ese número» | No hay nada que pasar: que entre con ese número. |
 | «Ese número no es un móvil cubano» | Revisa el número: 8 dígitos que empiezan con 5 o 6. |
 | «Es una cuenta del equipo» | Las cuentas del panel no se cambian desde aquí: escálalo. |
-| «Se liberó el número pero no se pudo poner en la cuenta» | La cuenta vacía ya se borró, pero el número no llegó a la cuenta del conductor. **Reintentar enseguida no funciona.** Pídele al conductor que entre otra vez a la app con el número nuevo (le llega otro SMS) y repite desde «Revisar número». |
+| «La cuenta vacía se borró, pero el número no llegó a la cuenta del conductor…» | **Reintentar enseguida no funciona**, porque ya no hay ninguna cuenta con ese número. Pídele al conductor que entre otra vez a la app con el número nuevo (le llega otro SMS) y repite desde «Revisar número»: el panel vuelve solo a ese paso. Es un error raro. |
 | «No se pudo borrar la cuenta vacía…» o «No se pudo pasar la cuenta al número nuevo» | Espera un minuto e inténtalo otra vez. Si se repite, escálalo. |
 
 ## Al aprobar conductores nuevos

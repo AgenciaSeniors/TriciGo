@@ -483,7 +483,7 @@
     "move_phone_error_already_has_number": "El conductor ya tiene ese número.",
     "move_phone_error_target_not_empty": "El número nuevo ya tiene una cuenta con datos, así que no se borra:",
     "move_phone_error_forbidden": "Tu rol no puede cambiar números.",
-    "move_phone_error_phone_move_failed": "Se liberó el número pero no se pudo poner en la cuenta. Inténtalo de nuevo.",
+    "move_phone_error_phone_move_failed": "La cuenta vacía se borró, pero el número no llegó a la cuenta del conductor. Pídele que entre otra vez a la app con el número nuevo (le llega un código por SMS) y repite desde «Revisar número».",
     "move_phone_error_delete_failed": "No se pudo borrar la cuenta vacía que tenía ese número.",
     "move_phone_preview": "Revisar número",
     "move_phone_holder_title": "Esta cuenta tiene ese número y se va a borrar:",

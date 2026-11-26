@@ -483,7 +483,7 @@
     "move_phone_error_already_has_number": "O motorista já tem esse número.",
     "move_phone_error_target_not_empty": "O número novo já tem uma conta com dados, então ela não é apagada:",
     "move_phone_error_forbidden": "Seu papel não pode mudar números.",
-    "move_phone_error_phone_move_failed": "O número foi liberado, mas não pôde ser colocado na conta. Tente de novo.",
+    "move_phone_error_phone_move_failed": "A conta vazia foi apagada, mas o número não chegou à conta do motorista. Peça ao motorista que entre de novo no app com o número novo (chega um código por SMS) e repita a partir de “Verificar número”.",
     "move_phone_error_delete_failed": "Não foi possível apagar a conta vazia que tinha esse número.",
     "move_phone_preview": "Verificar número",
     "move_phone_holder_title": "Esta conta tem esse número e será apagada:",

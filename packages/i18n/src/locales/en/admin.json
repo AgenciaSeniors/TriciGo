@@ -483,7 +483,7 @@
     "move_phone_error_already_has_number": "The driver already has that number.",
     "move_phone_error_target_not_empty": "The new number already has an account with data, so it is not deleted:",
     "move_phone_error_forbidden": "Your role cannot change numbers.",
-    "move_phone_error_phone_move_failed": "The number was freed but could not be set on the account. Try again.",
+    "move_phone_error_phone_move_failed": "The empty account was deleted, but the number did not reach the driver's account. Ask the driver to sign in again with the new number (they get an SMS code) and start over from “Check number”.",
     "move_phone_error_delete_failed": "Could not delete the empty account that had that number.",
     "move_phone_preview": "Check number",
     "move_phone_holder_title": "This account has that number and will be deleted:",
