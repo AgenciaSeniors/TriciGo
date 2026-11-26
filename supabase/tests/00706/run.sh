@@ -45,7 +45,10 @@ B1=d1000000-0000-4000-8000-00000000000b
 # quiet SQL -> run an expression without printing its result (psql 16 prints every statement's rows)
 quiet(){ printf "DO \$q\$ BEGIN PERFORM %s; END \$q\$;" "$1"; }
 AS(){ echo "SET LOCAL ROLE authenticated; $(quiet "set_config('request.jwt.claim.sub', '$1', true)")"; }
-SVC="SET LOCAL ROLE service_role;"
+SVC="SET LOCAL ROLE service_role;"  # calls the functions as the Edge Functions do
+# Read lock tables as the rehearsal's superuser (RESET ROLE), never as service_role: the role is
+# cluster-wide, and in CI the template's scaffold creates it first without BYPASSRLS, so RLS hides
+# the rows from it there (E18 failed only in CI for that reason).
 
 fresh "$DB" || { echo "scaffold failed"; exit 2; }
 
@@ -98,7 +101,7 @@ val "E15 a blocked old account gets no recovery code" "$SVC SELECT public.email_
 val "E16 five recovery codes a day per old account, whoever asks" "DELETE FROM public.rate_limits; DELETE FROM public.account_email_codes; $SVC SELECT string_agg(public.email_code_issue(('f2000000-0000-4000-8000-' || lpad(g::text, 12, '0'))::uuid, 'recover_account', '85010112345')->>'result', ',' ORDER BY g) FROM generate_series(1, 6) g" "issued,issued,issued,issued,issued,too_many_day"
 R1=f1000000-0000-4000-8000-000000000001; R2=f1000000-0000-4000-8000-000000000002; R3=f1000000-0000-4000-8000-000000000003
 val "E17 ten wrong codes a day per old account lock every code for it" "DELETE FROM public.rate_limits; DELETE FROM public.account_email_codes; $SVC $(quiet "public.email_code_issue('$R1', 'recover_account', '85010112345')") $(quiet "public.email_code_issue('$R2', 'recover_account', '85010112345')") $(quiet "public.email_code_issue('$R3', 'recover_account', '85010112345')") SELECT string_agg(public.email_code_check(r, 'recover_account', 'abcdef')->>'result', ',' ORDER BY n) FROM (VALUES (1, '$R1'::uuid), (2, '$R1'), (3, '$R1'), (4, '$R1'), (5, '$R2'), (6, '$R2'), (7, '$R2'), (8, '$R2'), (9, '$R3'), (10, '$R3'), (11, '$R3')) v(n, r)" "wrong_code,wrong_code,wrong_code,wrong_code,wrong_code,wrong_code,wrong_code,wrong_code,wrong_code,wrong_code,locked"
-val "E18 a new address over a confirmed one gets its code; the same one is already confirmed" "DELETE FROM public.rate_limits; DELETE FROM public.account_email_codes; $SVC SELECT public.email_code_issue('$V1', 'confirm_email', NULL, 'Nuevo@X.com')->>'result'; SELECT (SELECT email FROM public.account_email_codes WHERE requester_id = '$V1') || '|' || (SELECT email FROM public.users WHERE id = '$V1'); SELECT public.email_code_issue('$V1', 'confirm_email', NULL, 'v1@x.com')->>'result'" "issued;nuevo@x.com|v1@x.com;already_confirmed"
+val "E18 a new address over a confirmed one gets its code; the same one is already confirmed" "DELETE FROM public.rate_limits; DELETE FROM public.account_email_codes; $SVC SELECT public.email_code_issue('$V1', 'confirm_email', NULL, 'Nuevo@X.com')->>'result'; RESET ROLE; SELECT (SELECT email FROM public.account_email_codes WHERE requester_id = '$V1') || '|' || (SELECT email FROM public.users WHERE id = '$V1'); $SVC SELECT public.email_code_issue('$V1', 'confirm_email', NULL, 'v1@x.com')->>'result'" "issued;nuevo@x.com|v1@x.com;already_confirmed"
 val "R1 revoking sessions empties both tables for that account only" "$SVC SELECT public._revoke_user_sessions('$D1')::text; RESET ROLE; SELECT (SELECT count(*) FROM auth.sessions WHERE user_id = '$D1') || '|' || (SELECT count(*) FROM auth.refresh_tokens WHERE user_id = '$D1')" "2;0|0"
 val "I1 the carnet key is callable by anyone (it is an index expression)" "SELECT has_function_privilege('anon', 'public._identity_key(text)', 'EXECUTE')::text" "true"
 val "E14 the code tables are lock tables" "SELECT string_agg(c.relname || ':' || c.relrowsecurity::text || ':' || (SELECT count(*) FROM pg_policy p WHERE p.polrelid = c.oid) || ':' || has_table_privilege('authenticated', c.oid, 'SELECT')::text, ',' ORDER BY c.relname) FROM pg_class c WHERE c.oid IN ('public.account_email_codes'::regclass, 'public.account_email_code_salt'::regclass)" "account_email_code_salt:true:0:false,account_email_codes:true:0:false"
