@@ -64,6 +64,7 @@
     "apps/driver/src/hooks/useNearbyDrivers.ts",
     "apps/driver/src/hooks/useNotifications.ts",
     "apps/driver/src/hooks/useNotificationsBlocked.ts",
+    "apps/driver/src/hooks/useOpenSupportWhatsApp.ts",
     "apps/driver/src/hooks/usePopularLocations.ts",
     "apps/driver/src/hooks/useRefreshOnFocus.ts",
     "apps/driver/src/hooks/useReportAppOpen.ts",
