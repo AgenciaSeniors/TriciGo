@@ -144,7 +144,7 @@
         "^apps/admin/src/app/(auth|login|equipo|invitacion|sin-acceso|settings|users|forgot-password|reset-password)/",
         "^apps/(client|driver)/app/\\(auth\\)/",
         "^apps/web/src/app/(auth|login|verify-phone|account)/",
-        "^supabase/functions/(auto-admin|confirm-email|delete-account|admin-delete-pending-account|link-phone|register-login-device|request-password-reset|send-login-email-link|send-sms-otp|set-password-after-otp|verify-otp|verify-whatsapp-otp|verify-selfie|add-email-with-verification|team-invitation-code|storage-upload|expo-proxy)/",
+        "^supabase/functions/(auto-admin|confirm-email|delete-account|admin-delete-pending-account|link-phone|register-login-device|request-password-reset|send-login-email-link|send-sms-otp|set-password-after-otp|verify-otp|verify-whatsapp-otp|verify-selfie|add-email-with-verification|team-invitation-code|storage-upload|expo-proxy|email-code|move-driver-phone)/",
         "^supabase/functions/_shared/",
         "^supabase/config\\.toml$",
         "^\\.github/workflows/",

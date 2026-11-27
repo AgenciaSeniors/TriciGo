@@ -47,6 +47,21 @@ in prod on 2026-11-22/23:
 6. Existing duplicates are left as they are.
 7. Nothing goes to production until the owner tests it.
 
+Added after the zone reviews (2026-11-26 and 2026-11-27):
+
+8. Admins and operators can move any driver to another number, with or
+   without a balance.
+9. A draft (`pending_verification`) or a rejected profile holds no carnet:
+   the check runs when a profile is submitted or a submitted profile's carnet
+   changes. Otherwise anyone could park a stranger's carnet on a draft. This
+   refines decision 1; §2 below describes the first version.
+10. A move made by support freezes the account's gifts for 72 hours, and every
+    move sends an SMS to the old number: support needs no money role, so a
+    move must not hand an insider a wallet to drain.
+
+The implementation as it stands is described in CLAUDE.md § "Conductores que
+vuelven a registrarse" and in the plan's "Zone reviews and fixes".
+
 ## Design
 
 ### 1. Signup conflict check (database)

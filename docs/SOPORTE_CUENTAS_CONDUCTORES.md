@@ -2,7 +2,7 @@
 
 Guía para el equipo de soporte (admins y operadores del panel). Explica qué ve el conductor en la app, qué hacer en el panel y qué significa cada error.
 
-> **Estado (2026-11-26):** esto llega a la app y al panel con la migración 00706 (rama `feat/driver-account-recovery`). Todavía **no está en producción**. Detalle técnico: sección «Conductores que vuelven a registrarse» de `CLAUDE.md`.
+> **Estado (2026-11-27):** esto llega a la app y al panel con la migración 00706 (rama `feat/driver-account-recovery`). Todavía **no está en producción**. Detalle técnico: sección «Conductores que vuelven a registrarse» de `CLAUDE.md`.
 
 ## Lo que hay que saber primero
 
@@ -21,12 +21,17 @@ Guía para el equipo de soporte (admins y operadores del panel). Explica qué ve
 | «Pediste varios códigos seguidos. Espera un rato» | Pidió demasiados códigos: hay 60 segundos entre códigos, como mucho 3 por hora y 10 por día. Una cuenta vieja recibe como mucho 5 códigos de recuperación por día. | Que espere y lo intente más tarde. Si es urgente, se la pasas tú. |
 | «Te equivocaste muchas veces con ese código» | Escribió mal el código 5 veces. | Que pida otro código. |
 | «No podemos pasarte a tu cuenta desde aquí», «No podemos recuperar esa cuenta desde la app» o «Esta cuenta nueva ya tiene viajes, saldo…» | La app no puede hacerlo sola. | Se la pasas tú, o la escalas (ver los errores del panel). |
+| «Tu cuenta tiene un viaje en curso» | La cuenta vieja tiene un viaje sin terminar. | Que lo termine. Si el viaje quedó trabado, resuélvelo desde «Viajes» y que lo intente de nuevo. |
+| «No pudimos terminar de pasarte a tu cuenta» | La cuenta vacía ya se borró, pero no se pudieron cerrar las sesiones de la vieja, así que el número no se movió. | Que cierre sesión, entre otra vez con su número nuevo (le llega un SMS) y pida un código nuevo. |
+| «Tu cuenta ya está lista», con «Cerrar sesión y entrar» | Se cortó la conexión justo al entrar. La cuenta ya se pasó. | Que cierre sesión y entre con «Continuar con Google» o «Entrar con mi correo», con el correo donde le llegó el código. |
 
 El mensaje de WhatsApp que manda el botón «Escribir a soporte» dice: *«Hola, ya tengo una cuenta de conductor en TriciGo y no puedo entrar. Necesito recuperarla.»*
 
 ## Pasar la cuenta a otro número (en el panel)
 
 **Lo pueden hacer los admins y los operadores**, tenga saldo el conductor o no.
+
+**No se puede** si el conductor tiene un viaje en curso (termínalo o cancélalo antes desde «Viajes») ni si su cuenta está bloqueada.
 
 ### Antes de tocar nada
 
@@ -48,16 +53,22 @@ El mensaje de WhatsApp que manda el botón «Escribir a soporte» dice: *«Hola,
 7. Dile al conductor que **cierre sesión (o cierre y abra la app) y entre con su número nuevo**: va a llegar a su cuenta de siempre.
 
 Al pasar la cuenta:
-- se cierran todas las sesiones del conductor, por si el teléfono viejo se perdió o lo robaron;
-- si tiene un correo confirmado, le llega un aviso de que su número cambió;
+- se cierran todas las sesiones del conductor, queda **desconectado** y su teléfono viejo **deja de recibir notificaciones**, por si se perdió o lo robaron. Tiene que conectarse otra vez desde el teléfono nuevo;
+- **durante 72 horas la cuenta no puede enviar regalos.** Si el conductor pregunta, es a propósito: es una protección por si el cambio no lo pidió él. Recibir regalos y trabajar sigue normal;
+- le llega un **SMS al número viejo** avisando del cambio, y si tiene un correo confirmado, también un correo;
 - el cambio queda registrado con quién lo hizo y el motivo.
+
+**Esto queda registrado a tu nombre.** Mover una cuenta a un número que no es del conductor es robarle la cuenta, y se nota: el dueño recibe el SMS, los regalos quedan congelados y el registro dice quién lo hizo.
 
 ## Errores del panel y qué hacer
 
 | Mensaje | Qué hacer |
 |---|---|
 | «Ese número todavía no entró a TriciGo…» | Pídele que entre una vez con el número nuevo (le llega un SMS) y vuelve a tocar «Revisar número». También sale si escribiste mal el número. |
-| «El número nuevo ya tiene una cuenta con datos, así que no se borra:» (con los motivos) | La cuenta del número nuevo tiene viajes, saldo, movimientos o una solicitud de conductor enviada. El botón no la borra: escala el caso al equipo de desarrollo. **No apruebes esa cuenta nueva.** |
+| «El número nuevo ya tiene una cuenta con datos, así que no se borra:» (con los motivos) | La cuenta del número nuevo tiene viajes, saldo, movimientos, pagos, una empresa, una solicitud de conductor enviada, o está bloqueada. El botón no la borra: escala el caso al equipo de desarrollo. **No apruebes esa cuenta nueva.** |
+| «El conductor tiene un viaje en curso» | Termínalo o cancélalo desde «Viajes» y vuelve a intentarlo. |
+| «La cuenta del conductor está bloqueada» | No se mueve una cuenta bloqueada. Si el bloqueo ya no corresponde, desbloquéala primero (o escálalo). |
+| «La cuenta vacía se borró, pero no se pudieron cerrar las sesiones del conductor…» | El número no se movió. Pídele que entre otra vez con el número nuevo y repite desde «Revisar número». Si se repite, escálalo. |
 | «La cuenta de ese número cambió desde que la revisaste» | Toca «Revisar número» otra vez y vuelve a comprobar lo que muestra. |
 | «El conductor ya tiene ese número» | No hay nada que pasar: que entre con ese número. |
 | «Ese número no es un móvil cubano» | Revisa el número: 8 dígitos que empiezan con 5 o 6. |
@@ -68,7 +79,12 @@ Al pasar la cuenta:
 ## Al aprobar conductores nuevos
 
 - En **«Documentos»** aparece **«Número de carnet que escribió el conductor»**. Compáralo con la foto del carnet y marca **«El número coincide con la foto del carnet»**. Sin esa casilla, el panel no deja aprobar.
+- Un conductor que todavía no envió su solicitud no reserva su carnet: dos personas pueden tener un borrador con el mismo número, y el sistema frena al segundo que intenta **enviar** la solicitud («Ese carnet ya está en otra cuenta de conductor»). Si alguien escribe que no puede enviar su solicitud por eso y la otra cuenta es de otra persona, revisa las dos.
 - Si arriba aparece en rojo **«Este carnet también está en otra cuenta de conductor»**, **no apruebes**. Lo más probable es que sea la misma persona con un número nuevo: abre la cuenta original desde el enlace del aviso y usa «Pasar a otro número». Si son personas distintas (un error al escribir el carnet, o alguien usando un carnet ajeno), investiga antes de seguir.
+
+## Un número que vuelve a otra persona
+
+Los bonos de una sola vez (la bienvenida, el bono de aprobación del conductor, los referidos) van atados al **teléfono**, no a la cuenta. Si ETECSA le da a otra persona un número que ya tuvo un conductor, esa persona no cobra esos bonos: el número ya los cobró. Si alguien pregunta por eso, escálalo.
 
 ## Para que no vuelva a pasar
 
