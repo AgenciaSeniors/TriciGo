@@ -18,7 +18,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import { ensureDriverProfile } from '@/lib/ensureDriverProfile';
 import { SwitchAccountFooter } from '@/components/onboarding/SwitchAccountFooter';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
-import { isValidPlateNumber, sanitizeText, PACKAGE_CATEGORY_LABELS } from '@tricigo/utils';
+import { isValidPlateNumber, isValidVehicleYear, sanitizeText, PACKAGE_CATEGORY_LABELS } from '@tricigo/utils';
 import type { VehicleType, PackageCategory, ServiceTypeSlug } from '@tricigo/types';
 import { PACKAGE_CATEGORIES } from '@tricigo/types';
 
@@ -151,8 +151,7 @@ export default function VehicleInfoScreen() {
     if (!selectedSlug) e.type = t('onboarding.error_vehicle_type_required');
     if (!sanitizeText(make)) e.make = t('onboarding.error_make_required');
     if (!sanitizeText(model)) e.model = t('onboarding.error_model_required');
-    const y = parseInt(year, 10);
-    if (!y || y < 1990 || y > new Date().getFullYear()) e.year = t('onboarding.error_year_invalid');
+    if (!isValidVehicleYear(year)) e.year = t('onboarding.error_year_invalid');
     if (!sanitizeText(color)) e.color = t('onboarding.error_color_required');
     if (!isValidPlateNumber(plateNumber.trim().toUpperCase())) e.plate = t('onboarding.error_plate_invalid');
     const c = parseInt(capacity, 10);
