@@ -1662,3 +1662,5 @@ Task 4 is JS in `packages/api`: it reaches the installed passenger apps with an 
 - **R2 (P2), the SOS message read the plate by driver.** `broadcast-emergency` reads it with the service role, outside `v_select`. Fixed in this delivery: `_shared/ride-vehicle.ts` with tests (Task 4 Step 8) and the redeploy (Task 7 Step 5).
 
 Found while preparing round 1, before Codex saw the plan: the passenger receipt (`getReceiptData`) also read the plate by driver; added as Task 4 Step 6.
+
+**Round 2 (2026-11-27, plan at 00c6b2b3): FIX_CONFIRMADO.** Codex checked B1 only, as round 2 does: the re-arm on `UPDATE OF status`, the active-vehicle check on assignment, the kept history and the acceptance cases T18 to T22, plus an in-memory model of the predicates with extra cases (an expired offer with a NULL vehicle, an intermediate `expired` that keeps the vehicle, no active replacement). It ran `ride.test.ts` (151 passed) and `check:migration-grants` again. R1 and R2 were reservations and were not re-evaluated; their fixes are the ones listed above. No SQL of this plan has run on Postgres yet: that is Tasks 1, 2 and 6.
