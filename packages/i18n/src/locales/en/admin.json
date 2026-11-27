@@ -2035,7 +2035,7 @@
     "col_last_ride": "Last ride",
     "col_city": "City",
     "page_eyebrow": "Growth · segments",
-    "page_description": "User cuts by behavior. Explore each cohort to understand it better.",
+    "page_description": "The same passenger groups you can pick in Campaigns. The CSV has the whole segment.",
     "load_error": "Could not load segments.",
     "type_new_users": "Newcomers",
     "type_power_users": "Power users",
@@ -2061,7 +2061,22 @@
     "start_eyebrow": "Start here",
     "start_title": "Pick a segment above",
     "start_description": "Each card opens the detailed list of who composes it.",
-    "start_hint": "Segments are calculated on the last recorded activity."
+    "start_hint": "Segments are calculated on the last recorded activity.",
+    "type_never_rode": "Never asked",
+    "type_missed_ride": "No driver",
+    "type_lapsed": "Rode, 30+ days without asking",
+    "desc_never_rode": "Signed up and never asked for a ride.",
+    "desc_missed_ride": "Asked, got no driver and did not ride again. The same list as No driver.",
+    "desc_lapsed": "Rode at least once and asked for nothing in over 30 days.",
+    "desc_new_users": "Signed up in the last 7 days.",
+    "desc_power_users": "Asked for more than 10 rides.",
+    "desc_inactive": "Asked for nothing in 30 days. Includes people who never asked.",
+    "desc_by_city": "Passengers in one province.",
+    "total_label": "{{n}} people",
+    "export_all": "Export CSV ({{n}})",
+    "exporting": "Exporting…",
+    "export_done": "{{n}} people exported.",
+    "export_error": "Could not export: {{message}}"
   },
   "campaigns": {
     "title": "Campaigns",
@@ -2155,7 +2170,10 @@
     "toast_scheduled_at": "Campaign scheduled for {{when}} (Cuba time)",
     "toast_already_sending": "The campaign is already being sent. Check its status in the list.",
     "warn_send_failed": "Saved, but sending did not respond: {{error}}. Check its status in the list.",
-    "warn_not_recorded": "The send went out, but the list could not save the result. Check the counts before sending it again."
+    "warn_not_recorded": "The send went out, but the list could not save the result. Check the counts before sending it again.",
+    "segment_never_rode": "Never asked",
+    "segment_missed_ride": "No driver",
+    "segment_lapsed": "Rode, 30+ days without asking"
   },
   "status_registry": {
     "ride": {

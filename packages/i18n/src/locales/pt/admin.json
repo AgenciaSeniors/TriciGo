@@ -2035,7 +2035,7 @@
     "col_last_ride": "Última viagem",
     "col_city": "Cidade",
     "page_eyebrow": "Crescimento · segmentos",
-    "page_description": "Cortes de usuários por comportamento. Explore cada coorte para entender melhor.",
+    "page_description": "Os mesmos grupos de passageiros que você pode escolher em Campanhas. O CSV traz o segmento completo.",
     "load_error": "Não foi possível carregar os segmentos.",
     "type_new_users": "Recém-chegados",
     "type_power_users": "Power users",
@@ -2061,7 +2061,22 @@
     "start_eyebrow": "Comece por aqui",
     "start_title": "Escolha um segmento acima",
     "start_description": "Cada cartão abre a lista detalhada de quem o compõe.",
-    "start_hint": "Os segmentos são calculados sobre a última atividade registrada."
+    "start_hint": "Os segmentos são calculados sobre a última atividade registrada.",
+    "type_never_rode": "Nunca pediram",
+    "type_missed_ride": "Sem motorista",
+    "type_lapsed": "Viajaram, +30 dias sem pedir",
+    "desc_never_rode": "Se cadastraram e nunca pediram uma viagem.",
+    "desc_missed_ride": "Pediram, não conseguiram motorista e não voltaram a viajar. A mesma lista de Sem motorista.",
+    "desc_lapsed": "Viajaram pelo menos uma vez e não pedem nada há mais de 30 dias.",
+    "desc_new_users": "Se cadastraram nos últimos 7 dias.",
+    "desc_power_users": "Pediram mais de 10 viagens.",
+    "desc_inactive": "Não pediram nada em 30 dias. Inclui quem nunca pediu.",
+    "desc_by_city": "Passageiros de uma província.",
+    "total_label": "{{n}} pessoas",
+    "export_all": "Exportar CSV ({{n}})",
+    "exporting": "Exportando…",
+    "export_done": "{{n}} pessoas exportadas.",
+    "export_error": "Não foi possível exportar: {{message}}"
   },
   "campaigns": {
     "title": "Campanhas",
@@ -2155,7 +2170,10 @@
     "toast_scheduled_at": "Campanha agendada para {{when}} (horário de Cuba)",
     "toast_already_sending": "A campanha já está sendo enviada. Confira o status na lista.",
     "warn_send_failed": "Salva, mas o envio não respondeu: {{error}}. Confira o status na lista.",
-    "warn_not_recorded": "O envio saiu, mas a lista não conseguiu salvar o resultado. Antes de enviá-la de novo, confira os contadores."
+    "warn_not_recorded": "O envio saiu, mas a lista não conseguiu salvar o resultado. Antes de enviá-la de novo, confira os contadores.",
+    "segment_never_rode": "Nunca pediram",
+    "segment_missed_ride": "Sem motorista",
+    "segment_lapsed": "Viajaram, +30 dias sem pedir"
   },
   "status_registry": {
     "ride": {
