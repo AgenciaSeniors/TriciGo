@@ -1,0 +1,351 @@
+-- Checks of the rehearsal of 00707. Each check that does not hold inserts a row into
+-- rehearsal._t_fail. Without the migration T1, T2, T3, T5 and T6 fail.
+CREATE FUNCTION rehearsal.has_cols() RETURNS boolean LANGUAGE sql AS $$
+  SELECT count(*) = 2 FROM information_schema.columns
+  WHERE table_schema = 'public' AND column_name = 'vehicle_id' AND table_name IN ('rides', 'ride_offers') $$;
+CREATE FUNCTION rehearsal.fail(p_name text, p_detail text DEFAULT NULL) RETURNS void LANGUAGE sql AS $$
+  INSERT INTO rehearsal._t_fail VALUES (p_name, p_detail) $$;
+GRANT EXECUTE ON FUNCTION rehearsal.fail(text, text) TO PUBLIC;
+
+-- T1 the columns, both ON DELETE SET NULL.
+DO $t$
+BEGIN
+  IF NOT rehearsal.has_cols() THEN
+    PERFORM rehearsal.fail('T1 rides.vehicle_id and ride_offers.vehicle_id exist');
+  ELSIF (SELECT count(*) FROM pg_constraint
+         WHERE contype = 'f' AND confrelid = 'public.vehicles'::regclass AND confdeltype = 'n'
+           AND conrelid IN ('public.rides'::regclass, 'public.ride_offers'::regclass)) <> 2 THEN
+    PERFORM rehearsal.fail('T1b both reference vehicles ON DELETE SET NULL');
+  END IF;
+END
+$t$;
+
+-- T2 the backfill gives each old ride its driver's vehicle for its service.
+DO $t$
+DECLARE v uuid;
+BEGIN
+  IF NOT rehearsal.has_cols() THEN PERFORM rehearsal.fail('T2 backfill (no column)'); RETURN; END IF;
+  SELECT vehicle_id INTO v FROM public.rides WHERE id = 'd0000000-0000-4000-8000-000000000001';
+  IF v IS DISTINCT FROM 'c0000000-0000-4000-8000-000000000003' THEN
+    PERFORM rehearsal.fail('T2 the old Confort ride gets the Confort', v::text);
+  END IF;
+  SELECT vehicle_id INTO v FROM public.rides WHERE id = 'd0000000-0000-4000-8000-000000000003';
+  IF v IS DISTINCT FROM 'c0000000-0000-4000-8000-000000000002' THEN
+    PERFORM rehearsal.fail('T2b the Auto delivery gets the Auto, not the newer Confort', v::text);
+  END IF;
+  SELECT vehicle_id INTO v FROM public.rides WHERE id = 'd0000000-0000-4000-8000-000000000010';
+  IF v IS DISTINCT FROM 'c0000000-0000-4000-8000-000000000001' THEN
+    PERFORM rehearsal.fail('T2c the old moto ride gets the moto', v::text);
+  END IF;
+END
+$t$;
+
+-- T3 a passenger reads only the vehicles recorded on their own rides. a…04 rode the Auto (d…03)
+-- and the moto (d…10) of driver b…01, never his Confort.
+DO $t$
+DECLARE v_all text; v_one text;
+BEGIN
+  PERFORM set_config('role', 'authenticated', true);
+  PERFORM set_config('request.jwt.claim.sub', 'a0000000-0000-4000-8000-000000000004', true);
+  SELECT string_agg(plate_number, ',' ORDER BY plate_number) INTO v_all FROM public.vehicles;
+  IF v_all IS DISTINCT FROM 'A222222,M111111' THEN
+    PERFORM rehearsal.fail('T3 a passenger reads only the vehicles of their rides', v_all);
+  END IF;
+  IF rehearsal.has_cols() THEN
+    -- T3b what Task 4 reads: the vehicle by the ride's vehicle_id, right for each ride.
+    SELECT v.plate_number INTO v_one FROM public.vehicles v
+    WHERE v.id = (SELECT r.vehicle_id FROM public.rides r WHERE r.id = 'd0000000-0000-4000-8000-000000000003');
+    IF v_one IS DISTINCT FROM 'A222222' THEN
+      PERFORM rehearsal.fail('T3b reading by vehicle_id gives the delivery''s Auto', v_one);
+    END IF;
+    SELECT v.plate_number INTO v_one FROM public.vehicles v
+    WHERE v.id = (SELECT r.vehicle_id FROM public.rides r WHERE r.id = 'd0000000-0000-4000-8000-000000000010');
+    IF v_one IS DISTINCT FROM 'M111111' THEN
+      PERFORM rehearsal.fail('T3b reading by vehicle_id gives the moto ride''s moto', v_one);
+    END IF;
+  END IF;
+  -- T3c the installed apps' query (driver_id + is_active + limit 1) with two active vehicles of the
+  -- same driver that the passenger rode: it returns one of them, maybe not the current ride's.
+  -- That is the limit in "Before a driver can have two vehicles"; here it only must never return a
+  -- vehicle the passenger did not ride.
+  SELECT plate_number INTO v_one FROM public.vehicles
+  WHERE driver_id = 'b0000000-0000-4000-8000-000000000001' AND is_active LIMIT 1;
+  IF v_one IS NULL OR v_one NOT IN ('A222222', 'M111111') THEN
+    PERFORM rehearsal.fail('T3c the installed apps'' query returns a vehicle of the passenger''s rides', v_one);
+  END IF;
+END
+$t$;
+
+-- T3d delivery 1 as it is in prod: one active vehicle per driver. With the moto of b…01 inactive
+-- (a vehicle replaced after a past ride), the installed apps' query returns the current Auto.
+UPDATE public.vehicles SET is_active = false WHERE id = 'c0000000-0000-4000-8000-000000000001';
+DO $t$
+DECLARE v_one text;
+BEGIN
+  PERFORM set_config('role', 'authenticated', true);
+  PERFORM set_config('request.jwt.claim.sub', 'a0000000-0000-4000-8000-000000000004', true);
+  SELECT plate_number INTO v_one FROM public.vehicles
+  WHERE driver_id = 'b0000000-0000-4000-8000-000000000001' AND is_active LIMIT 1;
+  IF v_one IS DISTINCT FROM 'A222222' THEN
+    PERFORM rehearsal.fail('T3d with one active vehicle the installed apps'' query returns it', v_one);
+  END IF;
+END
+$t$;
+UPDATE public.vehicles SET is_active = true WHERE id = 'c0000000-0000-4000-8000-000000000001';
+
+-- T4 a driver still reads all his own vehicles.
+DO $t$
+DECLARE v_all text;
+BEGIN
+  PERFORM set_config('role', 'authenticated', true);
+  PERFORM set_config('request.jwt.claim.sub', 'a0000000-0000-4000-8000-000000000002', true);
+  SELECT string_agg(plate_number, ',' ORDER BY plate_number) INTO v_all FROM public.vehicles;
+  IF v_all IS DISTINCT FROM 'A222222,C333333,M111111' THEN
+    PERFORM rehearsal.fail('T4 a driver reads his own vehicles', v_all);
+  END IF;
+END
+$t$;
+
+-- T5 / T6 the public links show the ride's vehicle.
+DO $t$
+DECLARE v text;
+BEGIN
+  SELECT vehicle_plate INTO v FROM public.get_shared_ride_by_token('tok-old');
+  IF v IS DISTINCT FROM 'C333333' THEN
+    PERFORM rehearsal.fail('T5 the shared tracking link shows the ride''s vehicle', v);
+  END IF;
+  SELECT vehicle_plate INTO v FROM public.get_public_delivery_by_token('tok-cargo');
+  IF v IS DISTINCT FROM 'A222222' THEN
+    PERFORM rehearsal.fail('T6 the delivery link shows the ride''s vehicle', v);
+  END IF;
+END
+$t$;
+
+-- T7 to T13 the triggers, on every path that sets a driver.
+DO $t$
+DECLARE v uuid;
+BEGIN
+  IF NOT rehearsal.has_cols() THEN PERFORM rehearsal.fail('T7 triggers (no column)'); RETURN; END IF;
+
+  INSERT INTO public.ride_offers (ride_id, driver_profile_id)
+  VALUES ('d0000000-0000-4000-8000-000000000002', 'b0000000-0000-4000-8000-000000000001');
+  SELECT vehicle_id INTO v FROM public.ride_offers
+  WHERE ride_id = 'd0000000-0000-4000-8000-000000000002' AND driver_profile_id = 'b0000000-0000-4000-8000-000000000001';
+  IF v IS DISTINCT FROM 'c0000000-0000-4000-8000-000000000002' THEN
+    PERFORM rehearsal.fail('T7 an Auto offer is for the Auto, not the newer Confort', v::text);
+  END IF;
+
+  -- The offer decides: point it at the Confort, then accept.
+  UPDATE public.ride_offers SET vehicle_id = 'c0000000-0000-4000-8000-000000000003'
+  WHERE ride_id = 'd0000000-0000-4000-8000-000000000002';
+  UPDATE public.rides SET driver_id = 'b0000000-0000-4000-8000-000000000001', status = 'accepted'
+  WHERE id = 'd0000000-0000-4000-8000-000000000002';
+  SELECT vehicle_id INTO v FROM public.rides WHERE id = 'd0000000-0000-4000-8000-000000000002';
+  IF v IS DISTINCT FROM 'c0000000-0000-4000-8000-000000000003' THEN
+    PERFORM rehearsal.fail('T8 accepting takes the vehicle of the driver''s offer', v::text);
+  END IF;
+
+  UPDATE public.rides SET vehicle_id = 'c0000000-0000-4000-8000-000000000004'
+  WHERE id = 'd0000000-0000-4000-8000-000000000002';
+  SELECT vehicle_id INTO v FROM public.rides WHERE id = 'd0000000-0000-4000-8000-000000000002';
+  IF v IS DISTINCT FROM 'c0000000-0000-4000-8000-000000000003' THEN
+    PERFORM rehearsal.fail('T9 a vehicle of another driver is replaced', v::text);
+  END IF;
+
+  UPDATE public.rides SET driver_id = NULL, status = 'searching'
+  WHERE id = 'd0000000-0000-4000-8000-000000000002';
+  SELECT vehicle_id INTO v FROM public.rides WHERE id = 'd0000000-0000-4000-8000-000000000002';
+  IF v IS NOT NULL THEN
+    PERFORM rehearsal.fail('T10 a ride without a driver has no vehicle', v::text);
+  END IF;
+
+  -- Support assigns it, with no offer, to a driver whose only vehicle is a triciclo.
+  UPDATE public.rides SET driver_id = 'b0000000-0000-4000-8000-000000000002', status = 'accepted'
+  WHERE id = 'd0000000-0000-4000-8000-000000000002';
+  SELECT vehicle_id INTO v FROM public.rides WHERE id = 'd0000000-0000-4000-8000-000000000002';
+  IF v IS DISTINCT FROM 'c0000000-0000-4000-8000-000000000004' THEN
+    PERFORM rehearsal.fail('T11 without an offer, the driver''s vehicle (any type when none matches)', v::text);
+  END IF;
+
+  INSERT INTO public.rides (id, customer_id, driver_id, service_type, status)
+  VALUES ('d0000000-0000-4000-8000-000000000004', 'a0000000-0000-4000-8000-000000000001',
+          'b0000000-0000-4000-8000-000000000001', 'auto_confort', 'accepted');
+  SELECT vehicle_id INTO v FROM public.rides WHERE id = 'd0000000-0000-4000-8000-000000000004';
+  IF v IS DISTINCT FROM 'c0000000-0000-4000-8000-000000000003' THEN
+    PERFORM rehearsal.fail('T12 a ride created with a driver gets his vehicle for the service', v::text);
+  END IF;
+
+  INSERT INTO public.rides (id, customer_id, driver_id, service_type, status)
+  VALUES ('d0000000-0000-4000-8000-000000000005', 'a0000000-0000-4000-8000-000000000001',
+          'b0000000-0000-4000-8000-000000000001', 'moto_standard', 'accepted');
+  SELECT vehicle_id INTO v FROM public.rides WHERE id = 'd0000000-0000-4000-8000-000000000005';
+  IF v IS DISTINCT FROM 'c0000000-0000-4000-8000-000000000001' THEN
+    PERFORM rehearsal.fail('T13 a moto ride gets the moto', v::text);
+  END IF;
+END
+$t$;
+
+-- T14 / T15 the admin readers.
+DO $t$
+DECLARE v_src text;
+BEGIN
+  SELECT prosrc INTO v_src FROM pg_proc WHERE oid = 'public.admin_active_ride_context(uuid)'::regprocedure;
+  IF (length(v_src) - length(replace(v_src, 'v.id = v_ride.vehicle_id', ''))) / length('v.id = v_ride.vehicle_id') <> 2
+     OR position('v.is_active ORDER BY v.created_at' IN v_src) > 0 THEN
+    PERFORM rehearsal.fail('T14 admin_active_ride_context reads the ride''s vehicle');
+  END IF;
+  SELECT prosrc INTO v_src FROM pg_proc
+  WHERE oid = 'public.admin_list_deliveries(text,text,text,timestamptz,timestamptz,integer,integer)'::regprocedure;
+  IF position('ON v.id = r.vehicle_id' IN v_src) = 0 OR position('v.is_active = TRUE' IN v_src) > 0 THEN
+    PERFORM rehearsal.fail('T15 admin_list_deliveries reads the ride''s vehicle');
+  END IF;
+END
+$t$;
+
+-- T16 the client write guard is still the first BEFORE UPDATE trigger of rides (00634).
+DO $t$
+DECLARE v_first text;
+BEGIN
+  SELECT tgname INTO v_first FROM pg_trigger
+  WHERE tgrelid = 'public.rides'::regclass AND NOT tgisinternal AND (tgtype & 2) = 2 AND (tgtype & 16) = 16
+  ORDER BY tgname LIMIT 1;
+  IF v_first IS DISTINCT FROM 'rides_client_write_guard' THEN
+    PERFORM rehearsal.fail('T16 rides_client_write_guard is the first BEFORE UPDATE trigger', v_first);
+  END IF;
+END
+$t$;
+
+-- T17 clients cannot call the helper or the trigger functions.
+DO $t$
+DECLARE v_fn text;
+BEGIN
+  FOREACH v_fn IN ARRAY ARRAY['public._driver_vehicle_for_service(uuid,text)',
+                              'public.tg_rides_set_vehicle()', 'public.tg_ride_offers_set_vehicle()'] LOOP
+    IF to_regprocedure(v_fn) IS NULL THEN
+      PERFORM rehearsal.fail('T17 exists: ' || v_fn);
+    ELSIF has_function_privilege('anon', v_fn, 'EXECUTE') OR has_function_privilege('authenticated', v_fn, 'EXECUTE') THEN
+      PERFORM rehearsal.fail('T17 clients cannot execute ' || v_fn);
+    END IF;
+  END LOOP;
+END
+$t$;
+
+-- T18 to T21 a vehicle replaced between an offer and its acceptance (plan review R1/B1). Driver
+-- b…03 starts with moto c…05 active and moto c…06 inactive. "Swap" = the active one becomes
+-- inactive and the other active, as when a re-registration replaces a vehicle (00650).
+CREATE FUNCTION rehearsal.swap_b03() RETURNS void LANGUAGE sql AS $$
+  UPDATE public.vehicles SET is_active = NOT is_active
+  WHERE driver_id = 'b0000000-0000-4000-8000-000000000003' $$;
+
+-- T18 dispatch re-arms an expired offer with ON CONFLICT DO UPDATE (00524): the offer and the ride
+-- take the vehicle active now.
+DO $t$
+DECLARE v uuid;
+BEGIN
+  IF NOT rehearsal.has_cols() THEN PERFORM rehearsal.fail('T18 re-armed offers (no column)'); RETURN; END IF;
+  INSERT INTO public.ride_offers (ride_id, driver_profile_id)
+  VALUES ('d0000000-0000-4000-8000-000000000006', 'b0000000-0000-4000-8000-000000000003');
+  SELECT vehicle_id INTO v FROM public.ride_offers WHERE ride_id = 'd0000000-0000-4000-8000-000000000006';
+  IF v IS DISTINCT FROM 'c0000000-0000-4000-8000-000000000005' THEN
+    PERFORM rehearsal.fail('T18 the first offer is for the active moto', v::text);
+  END IF;
+  UPDATE public.ride_offers SET status = 'expired' WHERE ride_id = 'd0000000-0000-4000-8000-000000000006';
+  PERFORM rehearsal.swap_b03();
+  INSERT INTO public.ride_offers (ride_id, driver_profile_id)
+  VALUES ('d0000000-0000-4000-8000-000000000006', 'b0000000-0000-4000-8000-000000000003')
+  ON CONFLICT (ride_id, driver_profile_id) DO UPDATE SET status = 'pending'
+  WHERE ride_offers.status = 'expired';
+  SELECT vehicle_id INTO v FROM public.ride_offers WHERE ride_id = 'd0000000-0000-4000-8000-000000000006';
+  IF v IS DISTINCT FROM 'c0000000-0000-4000-8000-000000000006' THEN
+    PERFORM rehearsal.fail('T18b a dispatch re-arm takes the vehicle active now', v::text);
+  END IF;
+  UPDATE public.rides SET driver_id = 'b0000000-0000-4000-8000-000000000003', status = 'accepted'
+  WHERE id = 'd0000000-0000-4000-8000-000000000006';
+  SELECT vehicle_id INTO v FROM public.rides WHERE id = 'd0000000-0000-4000-8000-000000000006';
+  IF v IS DISTINCT FROM 'c0000000-0000-4000-8000-000000000006' THEN
+    PERFORM rehearsal.fail('T18c accepting the re-armed offer records the vehicle active now', v::text);
+  END IF;
+END
+$t$;
+
+-- T19 support re-arms an offer in two UPDATEs, through 'expired' (00628). Now c…06 is active.
+DO $t$
+DECLARE v uuid;
+BEGIN
+  IF NOT rehearsal.has_cols() THEN PERFORM rehearsal.fail('T19 support re-arm (no column)'); RETURN; END IF;
+  INSERT INTO public.ride_offers (ride_id, driver_profile_id)
+  VALUES ('d0000000-0000-4000-8000-000000000007', 'b0000000-0000-4000-8000-000000000003');
+  UPDATE public.ride_offers SET status = 'superseded' WHERE ride_id = 'd0000000-0000-4000-8000-000000000007';
+  PERFORM rehearsal.swap_b03();
+  UPDATE public.ride_offers SET status = 'expired' WHERE ride_id = 'd0000000-0000-4000-8000-000000000007';
+  UPDATE public.ride_offers SET status = 'pending' WHERE ride_id = 'd0000000-0000-4000-8000-000000000007';
+  SELECT vehicle_id INTO v FROM public.ride_offers WHERE ride_id = 'd0000000-0000-4000-8000-000000000007';
+  IF v IS DISTINCT FROM 'c0000000-0000-4000-8000-000000000005' THEN
+    PERFORM rehearsal.fail('T19 a support re-arm takes the vehicle active now', v::text);
+  END IF;
+  UPDATE public.rides SET driver_id = 'b0000000-0000-4000-8000-000000000003', status = 'accepted'
+  WHERE id = 'd0000000-0000-4000-8000-000000000007';
+  SELECT vehicle_id INTO v FROM public.rides WHERE id = 'd0000000-0000-4000-8000-000000000007';
+  IF v IS DISTINCT FROM 'c0000000-0000-4000-8000-000000000005' THEN
+    PERFORM rehearsal.fail('T19b accepting it records the vehicle active now', v::text);
+  END IF;
+END
+$t$;
+
+-- T20 an offer made before the migration has no vehicle; accepting it records the driver's.
+DO $t$
+DECLARE v uuid; v_n integer;
+BEGIN
+  IF NOT rehearsal.has_cols() THEN PERFORM rehearsal.fail('T20 old offer (no column)'); RETURN; END IF;
+  SELECT count(*) INTO v_n FROM public.ride_offers
+  WHERE ride_id = 'd0000000-0000-4000-8000-000000000008' AND vehicle_id IS NULL;
+  IF v_n <> 1 THEN
+    PERFORM rehearsal.fail('T20 the offer made before the migration has no vehicle', v_n::text);
+  END IF;
+  UPDATE public.rides SET driver_id = 'b0000000-0000-4000-8000-000000000002', status = 'accepted'
+  WHERE id = 'd0000000-0000-4000-8000-000000000008';
+  SELECT vehicle_id INTO v FROM public.rides WHERE id = 'd0000000-0000-4000-8000-000000000008';
+  IF v IS DISTINCT FROM 'c0000000-0000-4000-8000-000000000004' THEN
+    PERFORM rehearsal.fail('T20b accepting it records the driver''s vehicle', v::text);
+  END IF;
+END
+$t$;
+
+-- T21 a pending offer whose vehicle was replaced without a re-arm: accepting it does not put the
+-- replaced vehicle on the ride. Now c…05 is active.
+DO $t$
+DECLARE v uuid;
+BEGIN
+  IF NOT rehearsal.has_cols() THEN PERFORM rehearsal.fail('T21 stale offer (no column)'); RETURN; END IF;
+  INSERT INTO public.ride_offers (ride_id, driver_profile_id)
+  VALUES ('d0000000-0000-4000-8000-000000000009', 'b0000000-0000-4000-8000-000000000003');
+  PERFORM rehearsal.swap_b03();
+  UPDATE public.rides SET driver_id = 'b0000000-0000-4000-8000-000000000003', status = 'accepted'
+  WHERE id = 'd0000000-0000-4000-8000-000000000009';
+  SELECT vehicle_id INTO v FROM public.rides WHERE id = 'd0000000-0000-4000-8000-000000000009';
+  IF v IS DISTINCT FROM 'c0000000-0000-4000-8000-000000000006' THEN
+    PERFORM rehearsal.fail('T21 a stale offer does not put the replaced vehicle on the ride', v::text);
+  END IF;
+END
+$t$;
+
+-- T22 a ride that keeps its driver keeps the vehicle it recorded, also once that vehicle is no
+-- longer active (history): d…10 recorded the moto c…01 of b…01.
+UPDATE public.vehicles SET is_active = false WHERE id = 'c0000000-0000-4000-8000-000000000001';
+DO $t$
+DECLARE v uuid;
+BEGIN
+  IF NOT rehearsal.has_cols() THEN PERFORM rehearsal.fail('T22 history (no column)'); RETURN; END IF;
+  UPDATE public.rides SET driver_id = driver_id WHERE id = 'd0000000-0000-4000-8000-000000000010';
+  SELECT vehicle_id INTO v FROM public.rides WHERE id = 'd0000000-0000-4000-8000-000000000010';
+  IF v IS DISTINCT FROM 'c0000000-0000-4000-8000-000000000001' THEN
+    PERFORM rehearsal.fail('T22 rewriting the same driver keeps the recorded vehicle', v::text);
+  END IF;
+  UPDATE public.rides SET vehicle_id = NULL WHERE id = 'd0000000-0000-4000-8000-000000000010';
+  SELECT vehicle_id INTO v FROM public.rides WHERE id = 'd0000000-0000-4000-8000-000000000010';
+  IF v IS DISTINCT FROM 'c0000000-0000-4000-8000-000000000001' THEN
+    PERFORM rehearsal.fail('T22b clearing it keeps the recorded vehicle', v::text);
+  END IF;
+END
+$t$;
+UPDATE public.vehicles SET is_active = true WHERE id = 'c0000000-0000-4000-8000-000000000001';
