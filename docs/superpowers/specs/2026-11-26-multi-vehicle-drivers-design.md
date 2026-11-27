@@ -114,16 +114,17 @@ Because the other vehicles are released while the driver has a ride, the `arrive
 
 ### What the passenger sees
 
-- The vehicle of the ride (`rides.vehicle_id`): plate, color, photo. For a vehicle without a plate, "Sin chapa" next to the color, make, model and photo. The same goes for the shared tracking link, the receipt, the web pages and the support view.
-- **Installed passenger apps also get it right:** `v_select` changes so that a passenger can only read the vehicles that did their rides (`id IN (SELECT r.vehicle_id FROM rides r WHERE r.customer_id = auth.uid())`) instead of every vehicle of a driver they rode with. Their query (`driver_id`, `is_active`, `limit 1`) then finds the ride's vehicle without an update. 00644's own check rejects a new `SELECT` policy on `vehicles` when 00644 is run again; this change edits `v_select` and does not add a policy.
+- The vehicle of the ride (`rides.vehicle_id`): plate, color, photo. For a vehicle without a plate, "Sin chapa" next to the color, make, model and photo. The same goes for the shared tracking link, the receipt, the SOS message to trusted contacts, the web pages and the support view.
+- **`v_select`** changes so that a passenger can only read the vehicles recorded on their rides (`id IN (SELECT r.vehicle_id FROM rides r WHERE r.customer_id = auth.uid())`) instead of every vehicle of a driver they rode with. 00644's own check rejects a new `SELECT` policy on `vehicles` when 00644 is run again; this change edits `v_select` and does not add a policy.
+- **Installed passenger apps** that predate delivery 1 read the vehicle by `driver_id` + `is_active` + `limit 1`. With the new policy that is the ride's vehicle while the driver has one active vehicle. With two active vehicles that the passenger rode both, they can show the other plate: RLS cannot know which ride the query is for (plan review of delivery 1, R1). So delivery 3 starts only when those builds are gone (no passenger build without delivery 1 in `app_opens` for 14 days, 00622) or behind a forced minimum version. Delivery 1's app change is JS only and ships by OTA.
 
 ## Deliveries
 
 Each one can be merged on its own:
 
-1. **The offer and the ride record their vehicle, and the passenger sees that one.** `rides.vehicle_id`, `ride_offers.vehicle_id`, the backfill, the readers, `v_select`, and the passenger app and web. Two triggers fill the columns with one helper (`_driver_vehicle_for_service`), so `find_best_drivers`, `dispatch_ride` and `accept_ride_v2` do not change in this delivery; delivery 2 makes the helper read `vehicle_service`. Nobody notices a change. Plan: `docs/superpowers/plans/2026-11-26-multi-vehicle-1-vehicle-on-ride.md`.
+1. **The offer and the ride record their vehicle, and the passenger sees that one.** `rides.vehicle_id`, `ride_offers.vehicle_id` (also recalculated when an offer is re-armed), the backfill, the readers, `v_select`, the passenger app and web, the receipt and the SOS message. Two triggers fill the columns with one helper (`_driver_vehicle_for_service`), so `find_best_drivers`, `dispatch_ride` and `accept_ride_v2` do not change in this delivery; delivery 2 makes the helper read `vehicle_service`. Nobody notices a change. Plan: `docs/superpowers/plans/2026-11-26-multi-vehicle-1-vehicle-on-ride.md`.
 2. **Vehicles in service, one account per plate.** The new `vehicles` columns and their backfill, the filler plates turned into "Sin chapa", `plate_key`, `vehicle_service` with its triggers and RPCs, dispatch through `vehicle_service`, and the decline RPC (its button does not show yet, since every driver has one vehicle). The vehicle forms gain the "Mi vehículo no tiene chapa" checkbox and lose the copyable examples, and the passenger screens show "Sin chapa". Drivers with a single vehicle notice nothing: no plate shared today gets a `plate_key`, so no account is blocked by another.
-3. **Several vehicles.** The rewrite of `tg_vehicles_client_guard` for per-vehicle review, documents per vehicle, "Mis vehículos" and "Agregar vehículo", the panel queue, the notices to other accounts, and the offer button.
+3. **Several vehicles.** The rewrite of `tg_vehicles_client_guard` for per-vehicle review, documents per vehicle, "Mis vehículos" and "Agregar vehículo", the panel queue, the notices to other accounts, and the offer button. It starts only when the passenger builds without delivery 1 are gone (see "What the passenger sees").
 
 The changes look JS only, so OTA should be enough. The plan confirms that with `@expo/fingerprint`.
 
@@ -134,7 +135,8 @@ The changes look JS only, so OTA should be enough. The plan confirms that with `
   - accepting a ride narrows service to the ride's vehicle, and the end of the ride widens it again, skipping what another account took;
   - going offline releases everything;
   - a decline for "vehicle not with me" does not move the acceptance rate;
-  - the passenger reads only the ride's vehicle, and the installed apps' query shape returns it;
+  - the passenger reads only the vehicles of their rides, and the installed apps' query shape returns the ride's vehicle while the driver has one active vehicle;
+  - an offer re-armed after its vehicle was replaced (by dispatch and by support) records the vehicle active now, and so does the ride that accepts it;
   - an Auto ride with Auto and Confort in service records the Auto;
   - a pilot still gets only Moto Deportiva;
   - filler plates become `has_plate = false` with `plate_number = 'Sin chapa'`, and the real-looking shared plates keep their plate with `plate_key = NULL`;

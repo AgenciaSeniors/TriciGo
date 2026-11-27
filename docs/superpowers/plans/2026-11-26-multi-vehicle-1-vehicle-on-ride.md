@@ -4,7 +4,7 @@
 
 **Goal:** every ride offer and every ride record the vehicle that serves it, and the passenger, the shared tracking link, the delivery link and the admin read that vehicle instead of "an active vehicle of the driver".
 
-**Architecture:** two nullable columns (`rides.vehicle_id`, `ride_offers.vehicle_id`) filled by two SECURITY DEFINER triggers that use one helper (`_driver_vehicle_for_service`), so every path that sets a driver (accept, support assignment, reclaim, release) is covered without touching `accept_ride_v2`, `dispatch_ride` or `find_best_drivers`. Four reader functions are patched in place (md5-guarded) and the `v_select` policy is altered so a passenger can only read the vehicles of their own rides, which also fixes the installed passenger apps. Two TypeScript changes, in `rideService.getRideWithDriver` and in the passenger receipt (`getReceiptData`).
+**Architecture:** two nullable columns (`rides.vehicle_id`, `ride_offers.vehicle_id`) filled by two SECURITY DEFINER triggers that use one helper (`_driver_vehicle_for_service`), so every path that sets a driver (accept, support assignment, reclaim, release) and every path that re-arms an offer (dispatch's `ON CONFLICT DO UPDATE`, support's re-offer) is covered without touching `accept_ride_v2`, `dispatch_ride` or `find_best_drivers`. A new assignment never takes a vehicle that is no longer active, and a ride that keeps its driver keeps the vehicle it recorded. Four reader functions are patched in place (md5-guarded) and the `v_select` policy is altered so a passenger can only read the vehicles recorded on their own rides. The installed passenger apps read `vehicles` by `driver_id` + `is_active` + `limit 1`: with the new policy that is the ride's vehicle only while the driver has one active vehicle, which is every driver during this delivery (00650 keeps it at one), so the old builds have to be gone before a driver can have two (§ "Before a driver can have two vehicles"). Three code changes: `rideService.getRideWithDriver`, the passenger receipt (`getReceiptData`) and the SOS message (`broadcast-emergency`, through a shared helper).
 
 **Tech Stack:** Postgres 17 (Supabase), plpgsql, the migration rehearsal harness (`supabase/tests/`), TypeScript, vitest.
 
@@ -39,6 +39,16 @@ cat "$LIVE/writers-and-counts.txt"
 grep '"v_select"' "$LIVE/vehicles-policies-and-triggers.txt"
 # The passenger's current vehicle read (driver_id + is_active + limit 1), the one Task 4 changes.
 sed -n '1135,1165p' packages/api/src/services/ride.service.ts
+# The receipt plate (Task 4 Step 6) and the SOS plate (Task 4 Step 8), both read by driver today.
+sed -n '2821,2836p' packages/api/src/services/ride.service.ts
+sed -n '146,156p' supabase/functions/broadcast-emergency/index.ts
+# How offers are re-armed (the trigger has to cover both): dispatch's ON CONFLICT DO UPDATE and
+# support's two UPDATEs. trg_notify_driver_reoffer (AFTER UPDATE OF status) already fires on both.
+grep -n -A7 'ON CONFLICT (ride_id, driver_profile_id) DO UPDATE' supabase/migrations/00524_driver_network_expansion.sql
+sed -n '964,976p' supabase/migrations/00628_support_assisted_matching.sql
+grep 'trg_notify_driver_reoffer' "$LIVE/vehicles-policies-and-triggers.txt"
+# How a vehicle gets replaced before (re-)approval: a new registration deactivates the older one (00650).
+sed -n '270,282p' supabase/migrations/00650_driver_vehicle_review.sql
 # The rehearsal template the plan copies, and the suites that pass today.
 ls supabase/tests/_template/
 pnpm --filter @tricigo/api exec vitest run src/services/__tests__/ride.test.ts   # 151 passed on 2026-11-27
@@ -55,7 +65,18 @@ pnpm -s check:migration-grants                                                  
 - Modify: `packages/types/src/ride.ts` (`interface Ride`, after `driver_id`).
 - Modify: `packages/api/src/services/ride.service.ts` (`getRideWithDriver`, the "Fetch vehicle" block, around line 1145, and `getReceiptData`, the passenger plate, around line 2834).
 - Modify: `packages/api/src/services/__tests__/ride.test.ts` (new `describe` at the end).
+- Create: `supabase/functions/_shared/ride-vehicle.ts` — the plate of the vehicle that serves a ride, for Edge Functions.
+- Create: `supabase/functions/_shared/ride-vehicle.test.ts` (already inside the vitest include `../../supabase/functions/_shared/**/*.test.ts`).
+- Modify: `supabase/functions/broadcast-emergency/index.ts` (the plate in the SOS message).
+- Modify: `docs/superpowers/specs/2026-11-26-multi-vehicle-drivers-design.md` (the passenger section and the deliveries, after the plan review).
 - Modify: `CLAUDE.md` (a short section after the migration is applied).
+
+## Before a driver can have two vehicles
+
+Not part of this delivery's code, but this delivery is what makes it possible, and the plan review (round 1, R1) showed the policy alone does not cover it:
+
+- **Installed passenger builds.** A build without Task 4 reads `vehicles` by `driver_id` + `is_active` + `limit 1`. With the new `v_select` it sees only vehicles recorded on the passenger's own rides, so with one active vehicle per driver it gets the ride's vehicle. If a driver has two active vehicles and the passenger rode both, it can show the other plate: RLS cannot know which ride the query is for. Task 4 is JS only (`packages/api`), so it reaches the installed binaries by OTA and the web by deploy. The plan of the delivery that lets a driver add a second vehicle (delivery 3 of the spec) has to measure with `app_opens` (00622) that no passenger build without Task 4 opened in the last 14 days, or add a forced minimum version, before the first driver gets a second active vehicle.
+- **Readers that pick "a vehicle of the driver" for something other than a ride** (`find_best_drivers`, `find_nearby_vehicles`, `admin_get_online_drivers`, `admin_ride_assist_candidates`, `driver_heartbeat`, `notify_offline_drivers_for_searching_rides`, the admin fleet map in `admin.service.ts`, `generate-driver-contract`) are dispatch, eligibility and fleet views: delivery 2 decides each one with `vehicle_service`. Listed from prod on 2026-11-27 (`prosrc` that reads `vehicles`).
 
 ---
 
@@ -240,27 +261,44 @@ END
 $md5$;
 
 -- Test data. Driver b…01 has three active vehicles (no guard here stops it), inserted oldest
--- first: moto, auto, confort. Driver b…02 has one triciclo.
+-- first: moto, auto, confort. Driver b…02 has one triciclo. Driver b…03 has two motos, only the
+-- first one active: the tests swap them to replace a vehicle between an offer and its re-arm.
 INSERT INTO public.users (id, full_name) VALUES
   ('a0000000-0000-4000-8000-000000000001', 'Pasajera Uno'),
   ('a0000000-0000-4000-8000-000000000002', 'Chofer Uno'),
   ('a0000000-0000-4000-8000-000000000003', 'Chofer Dos'),
-  ('a0000000-0000-4000-8000-000000000004', 'Pasajero Dos');
+  ('a0000000-0000-4000-8000-000000000004', 'Pasajero Dos'),
+  ('a0000000-0000-4000-8000-000000000005', 'Chofer Tres');
 INSERT INTO public.driver_profiles (id, user_id, rating_avg) VALUES
   ('b0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000002', 4.8),
-  ('b0000000-0000-4000-8000-000000000002', 'a0000000-0000-4000-8000-000000000003', 4.5);
-INSERT INTO public.vehicles (id, driver_id, type, make, model, year, color, plate_number, created_at) VALUES
-  ('c0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000001', 'moto', 'Honda', 'CG', 2018, 'Rojo', 'M111111', '2026-01-01'),
-  ('c0000000-0000-4000-8000-000000000002', 'b0000000-0000-4000-8000-000000000001', 'auto', 'Lada', '2107', 1990, 'Blanco', 'A222222', '2026-02-01'),
-  ('c0000000-0000-4000-8000-000000000003', 'b0000000-0000-4000-8000-000000000001', 'confort', 'Kia', 'Rio', 2015, 'Gris', 'C333333', '2026-03-01'),
-  ('c0000000-0000-4000-8000-000000000004', 'b0000000-0000-4000-8000-000000000002', 'triciclo', 'Local', 'Electrico', 2022, 'Azul', 'T444444', '2026-01-15');
+  ('b0000000-0000-4000-8000-000000000002', 'a0000000-0000-4000-8000-000000000003', 4.5),
+  ('b0000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-000000000005', 4.6);
+INSERT INTO public.vehicles (id, driver_id, type, make, model, year, color, plate_number, is_active, created_at) VALUES
+  ('c0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000001', 'moto', 'Honda', 'CG', 2018, 'Rojo', 'M111111', true, '2026-01-01'),
+  ('c0000000-0000-4000-8000-000000000002', 'b0000000-0000-4000-8000-000000000001', 'auto', 'Lada', '2107', 1990, 'Blanco', 'A222222', true, '2026-02-01'),
+  ('c0000000-0000-4000-8000-000000000003', 'b0000000-0000-4000-8000-000000000001', 'confort', 'Kia', 'Rio', 2015, 'Gris', 'C333333', true, '2026-03-01'),
+  ('c0000000-0000-4000-8000-000000000004', 'b0000000-0000-4000-8000-000000000002', 'triciclo', 'Local', 'Electrico', 2022, 'Azul', 'T444444', true, '2026-01-15'),
+  ('c0000000-0000-4000-8000-000000000005', 'b0000000-0000-4000-8000-000000000003', 'moto', 'Suzuki', 'GN', 2016, 'Negro', 'M555555', true, '2026-01-01'),
+  ('c0000000-0000-4000-8000-000000000006', 'b0000000-0000-4000-8000-000000000003', 'moto', 'Yamaha', 'YBR', 2020, 'Azul', 'M666666', false, '2026-04-01');
 -- d…01: a finished Confort ride of passenger a…01 with driver b…01 (backfill: the Confort).
 -- d…02: an Auto ride of a…01 still searching.
 -- d…03: a delivery (cargo) of passenger a…04 with driver b…01 on an Auto service (backfill: the Auto).
+-- d…06, d…07, d…09: moto rides of a…01 still searching (re-arm and stale-offer tests, driver b…03).
+-- d…08: a moto ride of a…01 still searching, with a pending offer to b…02 made before the
+--       migration (its vehicle_id starts NULL).
+-- d…10: a finished moto ride of passenger a…04 with driver b…01 (backfill: the moto). With d…03,
+--       a…04 rode two vehicles of the same driver.
 INSERT INTO public.rides (id, customer_id, driver_id, service_type, status, ride_mode, share_token) VALUES
   ('d0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000001', 'auto_confort', 'completed', 'passenger', 'tok-old'),
   ('d0000000-0000-4000-8000-000000000002', 'a0000000-0000-4000-8000-000000000001', NULL, 'auto_standard', 'searching', 'passenger', NULL),
-  ('d0000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-000000000004', 'b0000000-0000-4000-8000-000000000001', 'auto_standard', 'in_progress', 'cargo', 'tok-cargo');
+  ('d0000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-000000000004', 'b0000000-0000-4000-8000-000000000001', 'auto_standard', 'in_progress', 'cargo', 'tok-cargo'),
+  ('d0000000-0000-4000-8000-000000000006', 'a0000000-0000-4000-8000-000000000001', NULL, 'moto_standard', 'searching', 'passenger', NULL),
+  ('d0000000-0000-4000-8000-000000000007', 'a0000000-0000-4000-8000-000000000001', NULL, 'moto_standard', 'searching', 'passenger', NULL),
+  ('d0000000-0000-4000-8000-000000000008', 'a0000000-0000-4000-8000-000000000001', NULL, 'moto_standard', 'searching', 'passenger', NULL),
+  ('d0000000-0000-4000-8000-000000000009', 'a0000000-0000-4000-8000-000000000001', NULL, 'moto_standard', 'searching', 'passenger', NULL),
+  ('d0000000-0000-4000-8000-000000000010', 'a0000000-0000-4000-8000-000000000004', 'b0000000-0000-4000-8000-000000000001', 'moto_standard', 'completed', 'passenger', NULL);
+INSERT INTO public.ride_offers (ride_id, driver_profile_id, status) VALUES
+  ('d0000000-0000-4000-8000-000000000008', 'b0000000-0000-4000-8000-000000000002', 'pending');
 INSERT INTO public.delivery_details (ride_id, recipient_name) VALUES
   ('d0000000-0000-4000-8000-000000000003', 'Destinataria');
 
@@ -305,27 +343,65 @@ BEGIN
   IF v IS DISTINCT FROM 'c0000000-0000-4000-8000-000000000002' THEN
     PERFORM rehearsal.fail('T2b the Auto delivery gets the Auto, not the newer Confort', v::text);
   END IF;
+  SELECT vehicle_id INTO v FROM public.rides WHERE id = 'd0000000-0000-4000-8000-000000000010';
+  IF v IS DISTINCT FROM 'c0000000-0000-4000-8000-000000000001' THEN
+    PERFORM rehearsal.fail('T2c the old moto ride gets the moto', v::text);
+  END IF;
 END
 $t$;
 
--- T3 a passenger reads only the vehicles of their own rides, also with the query shape of the
--- installed passenger apps (driver_id + is_active + limit 1).
+-- T3 a passenger reads only the vehicles recorded on their own rides. a…04 rode the Auto (d…03)
+-- and the moto (d…10) of driver b…01, never his Confort.
 DO $t$
 DECLARE v_all text; v_one text;
 BEGIN
   PERFORM set_config('role', 'authenticated', true);
   PERFORM set_config('request.jwt.claim.sub', 'a0000000-0000-4000-8000-000000000004', true);
   SELECT string_agg(plate_number, ',' ORDER BY plate_number) INTO v_all FROM public.vehicles;
-  IF v_all IS DISTINCT FROM 'A222222' THEN
+  IF v_all IS DISTINCT FROM 'A222222,M111111' THEN
     PERFORM rehearsal.fail('T3 a passenger reads only the vehicles of their rides', v_all);
   END IF;
+  IF rehearsal.has_cols() THEN
+    -- T3b what Task 4 reads: the vehicle by the ride's vehicle_id, right for each ride.
+    SELECT v.plate_number INTO v_one FROM public.vehicles v
+    WHERE v.id = (SELECT r.vehicle_id FROM public.rides r WHERE r.id = 'd0000000-0000-4000-8000-000000000003');
+    IF v_one IS DISTINCT FROM 'A222222' THEN
+      PERFORM rehearsal.fail('T3b reading by vehicle_id gives the delivery''s Auto', v_one);
+    END IF;
+    SELECT v.plate_number INTO v_one FROM public.vehicles v
+    WHERE v.id = (SELECT r.vehicle_id FROM public.rides r WHERE r.id = 'd0000000-0000-4000-8000-000000000010');
+    IF v_one IS DISTINCT FROM 'M111111' THEN
+      PERFORM rehearsal.fail('T3b reading by vehicle_id gives the moto ride''s moto', v_one);
+    END IF;
+  END IF;
+  -- T3c the installed apps' query (driver_id + is_active + limit 1) with two active vehicles of the
+  -- same driver that the passenger rode: it returns one of them, maybe not the current ride's.
+  -- That is the limit in "Before a driver can have two vehicles"; here it only must never return a
+  -- vehicle the passenger did not ride.
   SELECT plate_number INTO v_one FROM public.vehicles
   WHERE driver_id = 'b0000000-0000-4000-8000-000000000001' AND is_active LIMIT 1;
-  IF v_one IS DISTINCT FROM 'A222222' THEN
-    PERFORM rehearsal.fail('T3b the installed apps'' query returns the ride''s vehicle', v_one);
+  IF v_one IS NULL OR v_one NOT IN ('A222222', 'M111111') THEN
+    PERFORM rehearsal.fail('T3c the installed apps'' query returns a vehicle of the passenger''s rides', v_one);
   END IF;
 END
 $t$;
+
+-- T3d delivery 1 as it is in prod: one active vehicle per driver. With the moto of b…01 inactive
+-- (a vehicle replaced after a past ride), the installed apps' query returns the current Auto.
+UPDATE public.vehicles SET is_active = false WHERE id = 'c0000000-0000-4000-8000-000000000001';
+DO $t$
+DECLARE v_one text;
+BEGIN
+  PERFORM set_config('role', 'authenticated', true);
+  PERFORM set_config('request.jwt.claim.sub', 'a0000000-0000-4000-8000-000000000004', true);
+  SELECT plate_number INTO v_one FROM public.vehicles
+  WHERE driver_id = 'b0000000-0000-4000-8000-000000000001' AND is_active LIMIT 1;
+  IF v_one IS DISTINCT FROM 'A222222' THEN
+    PERFORM rehearsal.fail('T3d with one active vehicle the installed apps'' query returns it', v_one);
+  END IF;
+END
+$t$;
+UPDATE public.vehicles SET is_active = true WHERE id = 'c0000000-0000-4000-8000-000000000001';
 
 -- T4 a driver still reads all his own vehicles.
 DO $t$
@@ -463,6 +539,126 @@ BEGIN
   END LOOP;
 END
 $t$;
+
+-- T18 to T21 a vehicle replaced between an offer and its acceptance (plan review R1/B1). Driver
+-- b…03 starts with moto c…05 active and moto c…06 inactive. "Swap" = the active one becomes
+-- inactive and the other active, as when a re-registration replaces a vehicle (00650).
+CREATE FUNCTION rehearsal.swap_b03() RETURNS void LANGUAGE sql AS $$
+  UPDATE public.vehicles SET is_active = NOT is_active
+  WHERE driver_id = 'b0000000-0000-4000-8000-000000000003' $$;
+
+-- T18 dispatch re-arms an expired offer with ON CONFLICT DO UPDATE (00524): the offer and the ride
+-- take the vehicle active now.
+DO $t$
+DECLARE v uuid;
+BEGIN
+  IF NOT rehearsal.has_cols() THEN PERFORM rehearsal.fail('T18 re-armed offers (no column)'); RETURN; END IF;
+  INSERT INTO public.ride_offers (ride_id, driver_profile_id)
+  VALUES ('d0000000-0000-4000-8000-000000000006', 'b0000000-0000-4000-8000-000000000003');
+  SELECT vehicle_id INTO v FROM public.ride_offers WHERE ride_id = 'd0000000-0000-4000-8000-000000000006';
+  IF v IS DISTINCT FROM 'c0000000-0000-4000-8000-000000000005' THEN
+    PERFORM rehearsal.fail('T18 the first offer is for the active moto', v::text);
+  END IF;
+  UPDATE public.ride_offers SET status = 'expired' WHERE ride_id = 'd0000000-0000-4000-8000-000000000006';
+  PERFORM rehearsal.swap_b03();
+  INSERT INTO public.ride_offers (ride_id, driver_profile_id)
+  VALUES ('d0000000-0000-4000-8000-000000000006', 'b0000000-0000-4000-8000-000000000003')
+  ON CONFLICT (ride_id, driver_profile_id) DO UPDATE SET status = 'pending'
+  WHERE ride_offers.status = 'expired';
+  SELECT vehicle_id INTO v FROM public.ride_offers WHERE ride_id = 'd0000000-0000-4000-8000-000000000006';
+  IF v IS DISTINCT FROM 'c0000000-0000-4000-8000-000000000006' THEN
+    PERFORM rehearsal.fail('T18b a dispatch re-arm takes the vehicle active now', v::text);
+  END IF;
+  UPDATE public.rides SET driver_id = 'b0000000-0000-4000-8000-000000000003', status = 'accepted'
+  WHERE id = 'd0000000-0000-4000-8000-000000000006';
+  SELECT vehicle_id INTO v FROM public.rides WHERE id = 'd0000000-0000-4000-8000-000000000006';
+  IF v IS DISTINCT FROM 'c0000000-0000-4000-8000-000000000006' THEN
+    PERFORM rehearsal.fail('T18c accepting the re-armed offer records the vehicle active now', v::text);
+  END IF;
+END
+$t$;
+
+-- T19 support re-arms an offer in two UPDATEs, through 'expired' (00628). Now c…06 is active.
+DO $t$
+DECLARE v uuid;
+BEGIN
+  IF NOT rehearsal.has_cols() THEN PERFORM rehearsal.fail('T19 support re-arm (no column)'); RETURN; END IF;
+  INSERT INTO public.ride_offers (ride_id, driver_profile_id)
+  VALUES ('d0000000-0000-4000-8000-000000000007', 'b0000000-0000-4000-8000-000000000003');
+  UPDATE public.ride_offers SET status = 'superseded' WHERE ride_id = 'd0000000-0000-4000-8000-000000000007';
+  PERFORM rehearsal.swap_b03();
+  UPDATE public.ride_offers SET status = 'expired' WHERE ride_id = 'd0000000-0000-4000-8000-000000000007';
+  UPDATE public.ride_offers SET status = 'pending' WHERE ride_id = 'd0000000-0000-4000-8000-000000000007';
+  SELECT vehicle_id INTO v FROM public.ride_offers WHERE ride_id = 'd0000000-0000-4000-8000-000000000007';
+  IF v IS DISTINCT FROM 'c0000000-0000-4000-8000-000000000005' THEN
+    PERFORM rehearsal.fail('T19 a support re-arm takes the vehicle active now', v::text);
+  END IF;
+  UPDATE public.rides SET driver_id = 'b0000000-0000-4000-8000-000000000003', status = 'accepted'
+  WHERE id = 'd0000000-0000-4000-8000-000000000007';
+  SELECT vehicle_id INTO v FROM public.rides WHERE id = 'd0000000-0000-4000-8000-000000000007';
+  IF v IS DISTINCT FROM 'c0000000-0000-4000-8000-000000000005' THEN
+    PERFORM rehearsal.fail('T19b accepting it records the vehicle active now', v::text);
+  END IF;
+END
+$t$;
+
+-- T20 an offer made before the migration has no vehicle; accepting it records the driver's.
+DO $t$
+DECLARE v uuid; v_n integer;
+BEGIN
+  IF NOT rehearsal.has_cols() THEN PERFORM rehearsal.fail('T20 old offer (no column)'); RETURN; END IF;
+  SELECT count(*) INTO v_n FROM public.ride_offers
+  WHERE ride_id = 'd0000000-0000-4000-8000-000000000008' AND vehicle_id IS NULL;
+  IF v_n <> 1 THEN
+    PERFORM rehearsal.fail('T20 the offer made before the migration has no vehicle', v_n::text);
+  END IF;
+  UPDATE public.rides SET driver_id = 'b0000000-0000-4000-8000-000000000002', status = 'accepted'
+  WHERE id = 'd0000000-0000-4000-8000-000000000008';
+  SELECT vehicle_id INTO v FROM public.rides WHERE id = 'd0000000-0000-4000-8000-000000000008';
+  IF v IS DISTINCT FROM 'c0000000-0000-4000-8000-000000000004' THEN
+    PERFORM rehearsal.fail('T20b accepting it records the driver''s vehicle', v::text);
+  END IF;
+END
+$t$;
+
+-- T21 a pending offer whose vehicle was replaced without a re-arm: accepting it does not put the
+-- replaced vehicle on the ride. Now c…05 is active.
+DO $t$
+DECLARE v uuid;
+BEGIN
+  IF NOT rehearsal.has_cols() THEN PERFORM rehearsal.fail('T21 stale offer (no column)'); RETURN; END IF;
+  INSERT INTO public.ride_offers (ride_id, driver_profile_id)
+  VALUES ('d0000000-0000-4000-8000-000000000009', 'b0000000-0000-4000-8000-000000000003');
+  PERFORM rehearsal.swap_b03();
+  UPDATE public.rides SET driver_id = 'b0000000-0000-4000-8000-000000000003', status = 'accepted'
+  WHERE id = 'd0000000-0000-4000-8000-000000000009';
+  SELECT vehicle_id INTO v FROM public.rides WHERE id = 'd0000000-0000-4000-8000-000000000009';
+  IF v IS DISTINCT FROM 'c0000000-0000-4000-8000-000000000006' THEN
+    PERFORM rehearsal.fail('T21 a stale offer does not put the replaced vehicle on the ride', v::text);
+  END IF;
+END
+$t$;
+
+-- T22 a ride that keeps its driver keeps the vehicle it recorded, also once that vehicle is no
+-- longer active (history): d…10 recorded the moto c…01 of b…01.
+UPDATE public.vehicles SET is_active = false WHERE id = 'c0000000-0000-4000-8000-000000000001';
+DO $t$
+DECLARE v uuid;
+BEGIN
+  IF NOT rehearsal.has_cols() THEN PERFORM rehearsal.fail('T22 history (no column)'); RETURN; END IF;
+  UPDATE public.rides SET driver_id = driver_id WHERE id = 'd0000000-0000-4000-8000-000000000010';
+  SELECT vehicle_id INTO v FROM public.rides WHERE id = 'd0000000-0000-4000-8000-000000000010';
+  IF v IS DISTINCT FROM 'c0000000-0000-4000-8000-000000000001' THEN
+    PERFORM rehearsal.fail('T22 rewriting the same driver keeps the recorded vehicle', v::text);
+  END IF;
+  UPDATE public.rides SET vehicle_id = NULL WHERE id = 'd0000000-0000-4000-8000-000000000010';
+  SELECT vehicle_id INTO v FROM public.rides WHERE id = 'd0000000-0000-4000-8000-000000000010';
+  IF v IS DISTINCT FROM 'c0000000-0000-4000-8000-000000000001' THEN
+    PERFORM rehearsal.fail('T22b clearing it keeps the recorded vehicle', v::text);
+  END IF;
+END
+$t$;
+UPDATE public.vehicles SET is_active = true WHERE id = 'c0000000-0000-4000-8000-000000000001';
 ```
 
 - [ ] **Step 5: Run the rehearsal without the migration**
@@ -470,7 +666,7 @@ $t$;
 ```bash
 bash supabase/tests/00707/run.sh none
 ```
-Expected: exit 1 with at least `FAIL T1 …`, `FAIL T2 backfill (no column)`, `FAIL T3 …`, `FAIL T5 …` or `FAIL T6 …`, `FAIL T7 triggers (no column)`, `FAIL T14 …`, `FAIL T15 …`, `FAIL T17 …`. Exit 2 means the scaffold failed: fix it (most often a pasted body without its `;`, or an md5 mismatch).
+Expected: exit 1 with at least `FAIL T1 …`, `FAIL T2 backfill (no column)`, `FAIL T3 …`, `FAIL T5 …` or `FAIL T6 …`, `FAIL T7 triggers (no column)`, `FAIL T14 …`, `FAIL T15 …`, `FAIL T17 …` and `FAIL T18` to `FAIL T22 … (no column)`. T3c and T3d may fail or pass without the migration (the old policy shows every vehicle of the driver, in no order); with it they must pass. Exit 2 means the scaffold failed: fix it (most often a pasted body without its `;`, or an md5 mismatch).
 
 - [ ] **Step 6: Commit**
 
@@ -502,19 +698,25 @@ git commit -m "test(migrations): rehearsal for the ride recording its vehicle (0
 -- 2. _driver_vehicle_for_service(driver, service): the driver's active vehicle for a service, exact
 --    type first (the order of _vehicle_types_for_service: an Auto ride prefers the Auto to the
 --    Confort), then any other active vehicle, newest first.
--- 3. Triggers fill the columns. ride_offers: on INSERT. rides: on INSERT and whenever driver_id or
+-- 3. Triggers fill the columns. ride_offers: on INSERT and when an offer is re-armed (status back to
+--    'pending': dispatch's ON CONFLICT DO UPDATE in 00524, support's re-offer in 00628), keeping
+--    its vehicle only while it is still active. rides: on INSERT and whenever driver_id or
 --    vehicle_id is written (accept_ride_v2, support assignment, the 00686 reclaim, the dead-driver
---    release, admin edits), with the vehicle of that driver's offer first, then the helper. A
---    vehicle that is not the driver's is replaced; a ride without a driver has no vehicle.
+--    release, anonymize_old_rides, admin edits). A new driver gets the vehicle of his offer while
+--    it is still active, else the helper: a stale offer never puts a replaced vehicle on the ride.
+--    A ride that keeps its driver keeps the vehicle it recorded, active or not (history). A vehicle
+--    that is not the driver's is never kept; a ride without a driver has no vehicle.
 -- 4. Backfill of the rides with a driver (126 on 2026-11-26) with his current vehicle, which is what
 --    the passenger sees today. The block aborts if anything else in rides changed.
 -- 5. In-place patches, md5-guarded, of the four functions that read "an active vehicle of the
 --    driver": get_shared_ride_by_token, get_public_delivery_by_token, admin_list_deliveries and
 --    admin_active_ride_context read the ride's vehicle. A later CREATE OR REPLACE of any of them
 --    has to keep reading rides.vehicle_id.
--- 6. v_select: a passenger reads only the vehicles of their own rides (was: every vehicle of every
---    driver they rode with). The installed passenger apps read vehicles by driver_id + is_active +
---    limit 1; with this policy that query returns the ride's vehicle.
+-- 6. v_select: a passenger reads only the vehicles recorded on their own rides (was: every vehicle
+--    of every driver they rode with). The installed passenger apps read vehicles by driver_id +
+--    is_active + limit 1; with this policy that is the ride's vehicle while the driver has one
+--    active vehicle, which 00650 still guarantees. Before a driver can have two, those builds have
+--    to be gone: RLS cannot tell which ride their query is for.
 --
 -- Rehearsal: supabase/tests/00707/run.sh and negative.sh.
 
@@ -562,10 +764,16 @@ SECURITY DEFINER
 SET search_path = ''
 AS $fn$
 BEGIN
-  -- 00707: an offer records the vehicle it is for.
+  -- 00707: an offer records the vehicle it is for, when it is made and again when it is re-armed
+  -- (status back to 'pending': dispatch's ON CONFLICT DO UPDATE does not write vehicle_id, and
+  -- support re-arms with plain UPDATEs). The vehicle picked first may have been replaced since,
+  -- so it stays only while it is still an active vehicle of this driver.
+  IF TG_OP = 'UPDATE' AND NOT (NEW.status = 'pending' AND OLD.status IS DISTINCT FROM 'pending') THEN
+    RETURN NEW;
+  END IF;
   IF NEW.vehicle_id IS NULL OR NOT EXISTS (
        SELECT 1 FROM public.vehicles v
-       WHERE v.id = NEW.vehicle_id AND v.driver_id = NEW.driver_profile_id) THEN
+       WHERE v.id = NEW.vehicle_id AND v.driver_id = NEW.driver_profile_id AND v.is_active) THEN
     NEW.vehicle_id := public._driver_vehicle_for_service(
       NEW.driver_profile_id,
       (SELECT r.service_type FROM public.rides r WHERE r.id = NEW.ride_id));
@@ -576,7 +784,7 @@ $fn$;
 REVOKE ALL ON FUNCTION public.tg_ride_offers_set_vehicle() FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE TRIGGER ride_offers_set_vehicle
-  BEFORE INSERT ON public.ride_offers
+  BEFORE INSERT OR UPDATE OF status ON public.ride_offers
   FOR EACH ROW EXECUTE FUNCTION public.tg_ride_offers_set_vehicle();
 
 CREATE OR REPLACE FUNCTION public.tg_rides_set_vehicle()
@@ -597,12 +805,25 @@ BEGIN
     NEW.vehicle_id := NULL;
     RETURN NEW;
   END IF;
-  IF NEW.vehicle_id IS NOT NULL AND EXISTS (
-       SELECT 1 FROM public.vehicles v WHERE v.id = NEW.vehicle_id AND v.driver_id = NEW.driver_id) THEN
+  IF TG_OP = 'UPDATE' AND NEW.driver_id IS NOT DISTINCT FROM OLD.driver_id THEN
+    -- Same driver: what the ride recorded stays, also once that vehicle is no longer active
+    -- (history). A vehicle of this driver written explicitly (the backfill, an admin) is kept.
+    IF EXISTS (SELECT 1 FROM public.vehicles v WHERE v.id = NEW.vehicle_id AND v.driver_id = NEW.driver_id) THEN
+      RETURN NEW;
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.vehicles v WHERE v.id = OLD.vehicle_id AND v.driver_id = NEW.driver_id) THEN
+      NEW.vehicle_id := OLD.vehicle_id;
+      RETURN NEW;
+    END IF;
+  ELSIF EXISTS (SELECT 1 FROM public.vehicles v
+                WHERE v.id = NEW.vehicle_id AND v.driver_id = NEW.driver_id AND v.is_active) THEN
     RETURN NEW;
   END IF;
+  -- A new driver: the vehicle of his offer while it is still active, else the helper. A stale
+  -- offer never puts a replaced vehicle on the ride.
   SELECT o.vehicle_id INTO v_offer_vehicle
   FROM public.ride_offers o
+  JOIN public.vehicles v ON v.id = o.vehicle_id AND v.driver_id = NEW.driver_id AND v.is_active
   WHERE o.ride_id = NEW.id AND o.driver_profile_id = NEW.driver_id;
   NEW.vehicle_id := coalesce(v_offer_vehicle,
                              public._driver_vehicle_for_service(NEW.driver_id, NEW.service_type));
@@ -697,8 +918,9 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.rides'::regclass
                  AND tgname = 'rides_set_vehicle' AND tgenabled = 'O')
      OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.ride_offers'::regclass
-                    AND tgname = 'ride_offers_set_vehicle' AND tgenabled = 'O') THEN
-    RAISE EXCEPTION '00707: a vehicle trigger is missing or disabled';
+                    AND tgname = 'ride_offers_set_vehicle' AND tgenabled = 'O'
+                    AND position('BEFORE INSERT OR UPDATE OF status' IN pg_get_triggerdef(oid)) > 0) THEN
+    RAISE EXCEPTION '00707: a vehicle trigger is missing, disabled, or does not cover re-armed offers';
   END IF;
 
   SELECT tgname INTO v_first FROM pg_trigger
@@ -832,6 +1054,27 @@ expect_fail "N3 a backfill that changes another column" \
   "SET ROLE postgres; CREATE FUNCTION public.tg_touch() RETURNS trigger LANGUAGE plpgsql AS \$x\$ BEGIN NEW.pickup_address := 'changed'; RETURN NEW; END \$x\$; CREATE TRIGGER rides_zz_touch BEFORE UPDATE ON public.rides FOR EACH ROW EXECUTE FUNCTION public.tg_touch();" \
   "the backfill changed more than rides.vehicle_id"
 
+# The offer trigger is created by the migration itself, so this case edits a copy of it.
+expect_fail_edited() {  # $1 name, $2 sed expression for the migration, $3 text the error must contain
+  fresh
+  local edited; edited="$(mktemp)"
+  sed "$2" "$MIG" > "$edited"
+  if cmp -s "$MIG" "$edited"; then echo "FAIL $1: the edit changed nothing"; failed=1; rm -f "$edited"; return; fi
+  if out=$(db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$edited" 2>&1); then
+    echo "FAIL $1: the migration did not refuse"; failed=1
+  else
+    case "$out" in
+      *"$3"*) echo "ok $1" ;;
+      *) echo "FAIL $1: refused with another error: ${out//$'\r'/}"; failed=1 ;;
+    esac
+  fi
+  rm -f "$edited"
+}
+
+expect_fail_edited "N4 an offer trigger that misses re-armed offers" \
+  's/BEFORE INSERT OR UPDATE OF status ON public.ride_offers/BEFORE INSERT ON public.ride_offers/' \
+  "does not cover re-armed offers"
+
 "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1
 exit $failed
 ```
@@ -842,7 +1085,7 @@ exit $failed
 chmod +x supabase/tests/00707/negative.sh
 bash supabase/tests/00707/negative.sh supabase/migrations/00707_vehicle_on_ride.sql
 ```
-Expected: three `ok N…` lines, exit 0. The CI only runs `run.sh`: say in the PR that `negative.sh` was run and paste its output (or that it could not run on this PC).
+Expected: four `ok N…` lines, exit 0. The CI only runs `run.sh`: say in the PR that `negative.sh` was run and paste its output (or that it could not run on this PC).
 
 - [ ] **Step 3: Commit**
 
@@ -859,6 +1102,8 @@ git commit -m "test(migrations): negative tests of 00707's self-checks"
 - Modify: `packages/types/src/ride.ts` (`interface Ride`)
 - Modify: `packages/api/src/services/ride.service.ts` (`getRideWithDriver`, "Fetch vehicle"; `getReceiptData`, passenger plate)
 - Test: `packages/api/src/services/__tests__/ride.test.ts`
+- Create: `supabase/functions/_shared/ride-vehicle.ts`, `supabase/functions/_shared/ride-vehicle.test.ts`
+- Modify: `supabase/functions/broadcast-emergency/index.ts`
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -1077,6 +1322,153 @@ git add packages/types/src/ride.ts packages/api/src/services/ride.service.ts pac
 git commit -m "feat(api): the passenger reads the vehicle the ride records (00707)"
 ```
 
+- [ ] **Step 8: The SOS message names the ride's vehicle**
+
+`broadcast-emergency` (`index.ts`, around line 151) reads the plate for the passenger's SOS with the service role, by `driver_id` + `is_active` + `limit 1`; `v_select` does not apply to it (plan review R2). The read goes to a shared helper that Edge Functions can reuse, with the same fallback as the receipt.
+
+Create `supabase/functions/_shared/ride-vehicle.test.ts`:
+
+```ts
+import { describe, expect, it } from 'vitest';
+import { rideVehiclePlate, type RideVehicleClient } from './ride-vehicle';
+
+type Answer = { data: unknown; error: { code?: string; message: string } | null };
+
+// A fake client: rides answers the vehicle_id query; vehicles filters an in-memory table by the
+// eq() calls it receives.
+function client(rideAnswer: Answer, vehicles: { id: string; driver_id: string; is_active: boolean; plate_number: string }[]) {
+  const calls: string[] = [];
+  const admin: RideVehicleClient = {
+    from(table) {
+      const filters: [string, unknown][] = [];
+      const builder = {
+        select(columns: string) { calls.push(`${table}.select(${columns})`); return builder; },
+        eq(column: string, value: unknown) { filters.push([column, value]); calls.push(`${table}.eq(${column})`); return builder; },
+        limit() { return builder; },
+        async maybeSingle() {
+          if (table === 'rides') return rideAnswer;
+          const row = vehicles.find((v) => filters.every(([c, x]) => (v as Record<string, unknown>)[c] === x));
+          return { data: row ? { plate_number: row.plate_number } : null, error: null };
+        },
+      };
+      return builder;
+    },
+  };
+  return { admin, calls };
+}
+
+const RIDE = 'd0000000-0000-4000-8000-000000000003';
+const DRIVER = 'b0000000-0000-4000-8000-000000000001';
+const TWO_ACTIVE = [
+  { id: 'moto', driver_id: DRIVER, is_active: true, plate_number: 'M111111' },
+  { id: 'auto', driver_id: DRIVER, is_active: true, plate_number: 'A222222' },
+];
+
+describe('rideVehiclePlate', () => {
+  it('names the vehicle the ride records, with two active vehicles of the driver', async () => {
+    const { admin, calls } = client({ data: { vehicle_id: 'auto' }, error: null }, TWO_ACTIVE);
+    expect(await rideVehiclePlate(admin, RIDE, DRIVER)).toBe('A222222');
+    expect(calls).toContain('vehicles.eq(id)');
+    expect(calls).not.toContain('vehicles.eq(driver_id)');
+  });
+
+  it('names no vehicle when the ride records none', async () => {
+    const { admin, calls } = client({ data: { vehicle_id: null }, error: null }, TWO_ACTIVE);
+    expect(await rideVehiclePlate(admin, RIDE, DRIVER)).toBeNull();
+    expect(calls.some((c) => c.startsWith('vehicles.'))).toBe(false);
+  });
+
+  it('falls back to the driver active vehicle before 00707 (the column does not exist)', async () => {
+    const { admin, calls } = client(
+      { data: null, error: { code: '42703', message: 'column rides.vehicle_id does not exist' } },
+      [TWO_ACTIVE[0]],
+    );
+    expect(await rideVehiclePlate(admin, RIDE, DRIVER)).toBe('M111111');
+    expect(calls).toContain('vehicles.eq(driver_id)');
+  });
+});
+```
+
+Run `pnpm --filter @tricigo/api exec vitest run ride-vehicle`: it fails (the module does not exist).
+
+Create `supabase/functions/_shared/ride-vehicle.ts`:
+
+```ts
+// ============================================================
+// The plate of the vehicle that serves a ride (shared, Deno)
+// ============================================================
+// Migration 00707 records it in rides.vehicle_id. Before 00707 the column does
+// not exist (the select errors) and the driver's active vehicle is the only
+// thing to show. A ride that records no vehicle names none. Callers use the
+// service-role client, so RLS does not narrow anything here.
+// ============================================================
+
+interface QueryResult {
+  data: unknown;
+  error: { message: string } | null;
+}
+
+interface VehicleQuery {
+  select(columns: string): VehicleQuery;
+  eq(column: string, value: unknown): VehicleQuery;
+  limit(count: number): VehicleQuery;
+  maybeSingle(): PromiseLike<QueryResult>;
+}
+
+/** The part of the supabase-js client this helper uses. */
+export interface RideVehicleClient {
+  from(table: 'rides' | 'vehicles'): VehicleQuery;
+}
+
+function plateOf(data: unknown): string | null {
+  return (data as { plate_number?: string | null } | null)?.plate_number ?? null;
+}
+
+export async function rideVehiclePlate(
+  client: RideVehicleClient,
+  rideId: string,
+  driverId: string,
+): Promise<string | null> {
+  const { data: ride, error } = await client.from('rides').select('vehicle_id').eq('id', rideId).maybeSingle();
+  if (!error) {
+    const vehicleId = (ride as { vehicle_id?: string | null } | null)?.vehicle_id ?? null;
+    if (!vehicleId) return null;
+    const { data } = await client.from('vehicles').select('plate_number').eq('id', vehicleId).maybeSingle();
+    return plateOf(data);
+  }
+  const { data } = await client
+    .from('vehicles')
+    .select('plate_number')
+    .eq('driver_id', driverId)
+    .eq('is_active', true)
+    .limit(1)
+    .maybeSingle();
+  return plateOf(data);
+}
+```
+
+Run the test again: three pass.
+
+In `supabase/functions/broadcast-emergency/index.ts`, add `import { rideVehiclePlate } from '../_shared/ride-vehicle.ts';` next to the other `_shared` imports, and replace the vehicles read inside the `Promise.all` and the line that cleans it:
+
+```ts
+          const [{ data: du }, plate] = await Promise.all([
+            admin.from('users').select('full_name').eq('id', driverUserId).maybeSingle(),
+            rideVehiclePlate(admin, ride.id, ride.driver_id),
+          ]);
+          driverName = smsPersonName(du?.full_name);
+          vehiclePlate = cleanSmsField(plate, 15);
+```
+
+Type-check the function without Deno (CLAUDE.md, "Un `index.ts` entero también se puede chequear sin Deno"): first on the file before the change, to have its baseline, then after; the change must not add a diagnostic. `pnpm check:ef-types` runs in CI.
+
+- [ ] **Step 9: Commit**
+
+```bash
+git add supabase/functions/_shared/ride-vehicle.ts supabase/functions/_shared/ride-vehicle.test.ts supabase/functions/broadcast-emergency/index.ts
+git commit -m "fix(sos): name the vehicle the ride records in the SOS message (00707)"
+```
+
 ---
 
 ### Task 5: Whole-repo checks
@@ -1092,11 +1484,11 @@ pnpm lint
 pnpm check:migration-grants
 pnpm review:areas
 ```
-Expected: the first four pass. `review:areas` lists the areas this branch touches (at least dispatch, access and schema): read `docs/review/general.md` and each listed area's file, and check each point against the rehearsal and the tests.
+Expected: the first four pass. `review:areas` lists the areas this branch touches (at least dispatch, access, schema and edge-functions): read `docs/review/general.md` and each listed area's file, and check each point against the rehearsal and the tests.
 
 - [ ] **Step 2: Run the area reviewers**
 
-Dispatch the read-only agents for the listed areas (`reviewer-dispatch`, `reviewer-access`, `reviewer-schema`) on the branch. Fix what they find with a new commit each, and rerun Tasks 2 to 4 if the migration changes.
+Dispatch the read-only agents for the listed areas (`reviewer-dispatch`, `reviewer-access`, `reviewer-schema`, `reviewer-edge-functions`) on the branch. Fix what they find with a new commit each, and rerun Tasks 2 to 4 if the migration changes.
 
 ---
 
@@ -1116,6 +1508,8 @@ DECLARE
   v_qa_rider constant uuid := 'ebdf285e-5016-4a86-9d52-013da2eadb25';   -- QA Pasajero
   v_qa_moto  constant uuid := '2cde9fb0-8d2c-4a4d-9d3f-5310a3771a3f';   -- QA Moto (driver_profiles.id)
   v_veh uuid;
+  v_old uuid;
+  v_new uuid;
   v_tok text;
   v_plate text;
   v_seen text;
@@ -1148,8 +1542,22 @@ BEGIN
   INSERT INTO public.ride_offers (ride_id, driver_profile_id, composite_score, distance_m, expires_at)
   VALUES (v_ride, v_qa_moto, 0.7, 500, now() + interval '2 minutes');
   SELECT vehicle_id INTO v_veh FROM public.ride_offers WHERE ride_id = v_ride;
-  v_res := v_res || jsonb_build_object('offer_vehicle_is_qa_moto',
-    v_veh = (SELECT id FROM public.vehicles WHERE driver_id = v_qa_moto AND is_active));
+  v_old := (SELECT id FROM public.vehicles WHERE driver_id = v_qa_moto AND is_active);
+  v_res := v_res || jsonb_build_object('offer_vehicle_is_qa_moto', v_veh = v_old);
+
+  -- Plan review B1: the offer expires, QA Moto's moto is replaced, and the offer is re-armed the
+  -- way dispatch_ride does it (ON CONFLICT DO UPDATE without vehicle_id). Rolled back with the rest.
+  INSERT INTO public.vehicles (driver_id, type, make, model, year, color, plate_number)
+  VALUES (v_qa_moto, 'moto', 'Prueba', 'Reemplazo', 2024, 'Verde', 'QA0141B') RETURNING id INTO v_new;
+  UPDATE public.vehicles SET is_active = false WHERE id = v_old;
+  UPDATE public.ride_offers SET status = 'expired' WHERE ride_id = v_ride;
+  INSERT INTO public.ride_offers (ride_id, driver_profile_id, composite_score, distance_m, expires_at)
+  VALUES (v_ride, v_qa_moto, 0.7, 500, now() + interval '2 minutes')
+  ON CONFLICT (ride_id, driver_profile_id) DO UPDATE
+    SET status = 'pending', expires_at = EXCLUDED.expires_at, responded_at = NULL
+  WHERE ride_offers.status = 'expired';
+  v_res := v_res || jsonb_build_object('rearmed_offer_takes_new_vehicle',
+    (SELECT vehicle_id FROM public.ride_offers WHERE ride_id = v_ride) = v_new);
 
   UPDATE public.rides SET driver_id = v_qa_moto, status = 'accepted', accepted_at = now() WHERE id = v_ride;
   SELECT vehicle_id, share_token INTO v_veh, v_tok FROM public.rides WHERE id = v_ride;
@@ -1179,8 +1587,10 @@ The two `<…>` markers are filled when building the file: the migration text, a
 `execute_sql` returns the error `PROBE {...}`. Expected:
 - `missing` = 0, and `rides_with_vehicle` about 126 or more;
 - `md5`: the four values equal to the ones from Task 2 Step 4;
-- `offer_vehicle_is_qa_moto`, `ride_vehicle_is_offer_vehicle` and `rider_sees_only_ride_vehicles` true;
-- `shared_link_plate` = QA Moto's plate.
+- `offer_vehicle_is_qa_moto`, `rearmed_offer_takes_new_vehicle`, `ride_vehicle_is_offer_vehicle` and `rider_sees_only_ride_vehicles` true;
+- `shared_link_plate` = `QA0141B`, the replacement moto.
+
+The `vehicles` writes run without a JWT, which `tg_vehicles_client_guard` lets through (`IF auth.uid() IS NULL OR public.is_admin() … RETURN NEW`, read from prod on 2026-11-27).
 
 Then confirm by object that nothing stayed (`SELECT column_name FROM information_schema.columns WHERE table_name = 'rides' AND column_name = 'vehicle_id'` gives no row). The block sends nothing out: every push or SMS a trigger queues is rolled back with it (QA accounts have SMS off).
 
@@ -1196,7 +1606,7 @@ Then confirm by object that nothing stayed (`SELECT column_name FROM information
 ```bash
 git push -u origin feat/multi-vehicle-drivers
 ```
-The PR description follows `.github/pull_request_template.md`: how it was validated with the output (`run.sh none` failing, `run.sh` passing, the CRLF run, `negative.sh`, vitest, `check-types`), the areas from `review:areas`, "Native: none (packages/api and packages/types only, JS)", and "Migration 00707: not applied; the code reads with or without it". The PR includes the spec and this plan. It needs the `Cross-review: <verdict> <id> <sha>` line (required for review areas since 2026-11-22), from `cross-review-tricigo` run on the commits before the push.
+The PR description follows `.github/pull_request_template.md`: how it was validated with the output (`run.sh none` failing, `run.sh` passing, the CRLF run, `negative.sh`, vitest, `check-types`), the areas from `review:areas`, "Native: none (packages/api and packages/types only, JS; reaches installed apps by OTA)", "Edge Function `broadcast-emergency` to redeploy after the merge", and "Migration 00707: not applied; the code reads with or without it". The PR includes the spec and this plan. It needs the `Cross-review: <verdict> <id> <sha>` line (required for review areas since 2026-11-22), from `cross-review-tricigo` run on the commits before the push.
 
 - [ ] **Step 2: Apply the migration** (with the owner's OK for this migration)
 
@@ -1209,9 +1619,12 @@ By MCP `apply_migration`, name `00707_vehicle_on_ride`. It has no `DROP`, `DELET
 ```markdown
 ### Cada viaje guarda su vehículo (00707, 2026-11-26)
 
-`rides.vehicle_id` y `ride_offers.vehicle_id` dicen con qué vehículo es cada viaje y cada oferta. Los llenan dos triggers (`rides_set_vehicle`, `ride_offers_set_vehicle`) con `_driver_vehicle_for_service(conductor, servicio)`: el vehículo activo del tipo exacto primero (un viaje Auto prefiere el Auto al Confort) y, si no hay, cualquier vehículo activo. En `rides` gana el vehículo de la oferta de ese conductor. Cubre todo camino que pone un conductor (aceptar, soporte, el reclamo de 00686, las liberaciones) sin tocar `accept_ride_v2` ni el despacho.
+`rides.vehicle_id` y `ride_offers.vehicle_id` dicen con qué vehículo es cada viaje y cada oferta. Los llenan dos triggers (`rides_set_vehicle`, `ride_offers_set_vehicle`) con `_driver_vehicle_for_service(conductor, servicio)`: el vehículo activo del tipo exacto primero (un viaje Auto prefiere el Auto al Confort) y, si no hay, cualquier vehículo activo. Cubre todo camino que pone un conductor (aceptar, soporte, el reclamo de 00686, las liberaciones) sin tocar `accept_ride_v2` ni el despacho.
 
-- **El pasajero lee solo los vehículos de sus viajes** (`v_select`). Las apps instaladas buscan el vehículo por `driver_id` + `is_active` + `limit 1`, y con esta política esa consulta devuelve el del viaje.
+- **Una oferta se recalcula cuando se rearma** (vuelve a `pending`, por el `ON CONFLICT DO UPDATE` de `dispatch_ride` o por soporte) y conserva su vehículo solo si sigue activo.
+- **Un conductor nuevo en el viaje** recibe el vehículo de su oferta si sigue activo y, si no, el del helper: una oferta vieja nunca pone en el viaje un vehículo reemplazado. **Un viaje que conserva su conductor conserva el vehículo que guardó**, aunque ya no esté activo (historial). `anonymize_old_rides` borra `driver_id` y con él `vehicle_id`.
+- **El pasajero lee solo los vehículos guardados en sus viajes** (`v_select`). Las apps instaladas sin la entrega 1 buscan el vehículo por `driver_id` + `is_active` + `limit 1`: aciertan mientras cada conductor tenga un solo vehículo activo. Antes de que un conductor pueda tener dos, esas versiones tienen que haber desaparecido (medir con `app_opens`, 00622) o hace falta una versión mínima forzada: la RLS no sabe de qué viaje es la consulta.
+- **El SOS, el recibo y la pantalla del viaje leen el vehículo del viaje:** `broadcast-emergency` con `_shared/ride-vehicle.ts`, `getReceiptData` y `getRideWithDriver`, los tres con respaldo por conductor si la columna no existe.
 - **Cuatro funciones leen el vehículo del viaje:** `get_shared_ride_by_token`, `get_public_delivery_by_token`, `admin_list_deliveries` y `admin_active_ride_context` (md5 tras 00707: <the four values>). Una migración que las redefina parte de estos cuerpos y sigue leyendo `rides.vehicle_id`.
 - **`rides_set_vehicle` va después de `rides_client_write_guard`**, que tiene que seguir siendo el primer trigger BEFORE UPDATE de `rides` (00634), y que no deja escribir `vehicle_id` a los clientes.
 - Ensayo: `supabase/tests/00707/run.sh` y `negative.sh`. Es la entrega 1 de `docs/superpowers/specs/2026-11-26-multi-vehicle-drivers-design.md`.
@@ -1229,3 +1642,23 @@ git push
 ```bash
 gh pr merge <number> --squash --delete-branch
 ```
+
+- [ ] **Step 5: Redeploy `broadcast-emergency`** (with the owner's OK for this deploy)
+
+Before, compare what is deployed with master (`npx supabase@2.122.0 functions download --use-api broadcast-emergency`): a redeploy ships everything master changed in that function. Deploy from an LF export of master that includes `supabase/functions`, `supabase/config.toml` and `supabase/templates` (CLAUDE.md, § "CLI de Supabase"), with `verify_jwt = false` as in `config.toml`. Then download it again and compare with master file by file. The function works with or without 00707, so the order against the migration does not matter.
+
+- [ ] **Step 6: OTA of the passenger app**
+
+Task 4 is JS in `packages/api`: it reaches the installed passenger apps with an OTA on their runtime (owner's call, as every OTA). Until then, the installed apps read the vehicle through the `driver_id` query, which is right while every driver has one active vehicle.
+
+## Plan review
+
+`cross-plan-tricigo`, work id `multi-vehicle-1-plan`, Codex as reviewer (runner state in `.git/cross-review/multi-vehicle-1-plan/` of the main checkout).
+
+**Round 1 (2026-11-27, plan at faf66d7f): BLOQUEADO.** Codex ran the API suite (1820 tests), the API type check, `check:migration-grants` and the reviewer commands of this plan, all passing; no Postgres was available to it either, so its SQL probes were structural or simulated in memory.
+
+- **B1 (P1), re-armed offers kept the old vehicle.** The offer trigger ran only on INSERT, `dispatch_ride` re-arms with `ON CONFLICT DO UPDATE` without `vehicle_id` (00524) and support with plain UPDATEs (00628), and `tg_rides_set_vehicle` took the offer's vehicle without checking it was still active. A vehicle replaced between an expired offer and its re-arm (a re-registration under 00650 deactivates the older one) ended up on the ride. Fixed: the offer trigger also runs on `UPDATE OF status` when the offer goes back to `pending` and keeps its vehicle only while active; a new driver on a ride gets the offer's vehicle only while active, else the helper; a ride that keeps its driver keeps what it recorded (history). New rehearsal cases T18 (dispatch re-arm), T19 (support re-arm), T20 (offer older than the migration), T21 (stale pending offer), T22 (history), a self-check that the offer trigger covers `UPDATE OF status` with its negative test N4, and a re-arm in the prod probe.
+- **R1 (P2), the promise about installed passenger apps was false.** With two active vehicles of the same driver that the passenger rode both, their `driver_id` + `is_active` + `limit 1` query can return the other one; RLS cannot know which ride it is for. Fixed in the text (Architecture, the migration comment, CLAUDE.md, the spec) and as a precondition: delivery 3 starts only when those builds are gone (`app_opens`) or behind a forced minimum version (§ "Before a driver can have two vehicles"). T3 now covers two rides of the same passenger and driver with different vehicles (T3, T3b, T3c) and a replaced, inactive vehicle (T3d).
+- **R2 (P2), the SOS message read the plate by driver.** `broadcast-emergency` reads it with the service role, outside `v_select`. Fixed in this delivery: `_shared/ride-vehicle.ts` with tests (Task 4 Step 8) and the redeploy (Task 7 Step 5).
+
+Found while preparing round 1, before Codex saw the plan: the passenger receipt (`getReceiptData`) also read the plate by driver; added as Task 4 Step 6.
