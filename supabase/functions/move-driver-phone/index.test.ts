@@ -32,7 +32,7 @@ const w = vi.hoisted(() => ({
   updateError: null as { message: string } | null,
   // Fails only the call that also moves the login address.
   updateEmailError: null as { message: string } | null,
-  revokeError: null as { message: string } | null,
+  revokeError: null as { message: string; details?: string } | null,
   prepareError: null as { message: string; code?: string; details?: string } | null,
   insertError: {} as Record<string, { message: string }>,
   inserts: [] as { table: string; row: Record<string, unknown> }[],
@@ -445,6 +445,15 @@ describe('move-driver-phone — staff', () => {
     expect(sms()).toHaveLength(1);
     expect(sms()[0].body).toMatchObject({ user_id: OLD, phone: '+5355550171', event_type: 'driver_phone_moved' });
     expect(String(sms()[0].body.body)).toContain('terminado en 34');
+  });
+
+  it('a trip accepted while the empty account was being deleted stops the move before the number changes', async () => {
+    w.revokeError = { message: 'El conductor tiene un viaje en curso.', details: 'driver_on_trip' };
+    const res = await staff();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'driver_on_trip' });
+    expect(w.calls.some((c) => c.startsWith('updateUserById'))).toBe(false);
+    expect(sms()).toHaveLength(0);
   });
 
   it('when the driver cannot be signed out, the number does not move', async () => {

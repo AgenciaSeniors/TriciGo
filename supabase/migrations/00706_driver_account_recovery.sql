@@ -52,8 +52,9 @@ BEGIN
      OR to_regprocedure('extensions.hmac(text, text, text)') IS NULL THEN
     RAISE EXCEPTION '00706: needs pgcrypto in schema extensions';
   END IF;
-  IF to_regclass('public.wallet_transfers') IS NULL OR to_regclass('public.user_devices') IS NULL THEN
-    RAISE EXCEPTION '00706: needs wallet_transfers and user_devices';
+  IF to_regclass('public.wallet_transfers') IS NULL OR to_regclass('public.user_devices') IS NULL
+     OR to_regclass('public.rides') IS NULL THEN
+    RAISE EXCEPTION '00706: needs wallet_transfers, user_devices and rides';
   END IF;
 END
 $guard$;
@@ -488,6 +489,18 @@ DECLARE
   v_sessions integer;
   v_devices  integer;
 BEGIN
+  -- The Edge Function checks for a trip first, but deleting the empty account takes seconds:
+  -- a trip accepted in between stops the move here, under the driver row's lock (driver row
+  -- first, as release_rides_from_dead_drivers does), before anything is signed out.
+  PERFORM 1 FROM public.driver_profiles WHERE user_id = p_user FOR NO KEY UPDATE;
+  IF EXISTS (SELECT 1 FROM public.rides r JOIN public.driver_profiles dp ON dp.id = r.driver_id
+             WHERE dp.user_id = p_user
+               AND r.status::text IN ('accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination')) THEN
+    RAISE EXCEPTION USING
+      ERRCODE = 'P0001',
+      MESSAGE = 'El conductor tiene un viaje en curso.',
+      DETAIL  = 'driver_on_trip';
+  END IF;
   WITH s AS (DELETE FROM auth.sessions WHERE user_id = p_user RETURNING 1)
   SELECT count(*) INTO v_sessions FROM s;
   DELETE FROM auth.refresh_tokens WHERE user_id = p_user::text;

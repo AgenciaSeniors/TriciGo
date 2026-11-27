@@ -102,6 +102,12 @@ CREATE TABLE public.user_devices (
   platform   text NOT NULL DEFAULT 'android',
   UNIQUE (user_id, push_token)
 );
+-- rides, reduced to what _revoke_user_sessions reads (prod's status is the ride_status enum).
+CREATE TABLE public.rides (
+  id        uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  driver_id uuid REFERENCES public.driver_profiles (id),
+  status    text NOT NULL
+);
 CREATE TABLE public.wallet_transfers (
   id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   from_user_id uuid NOT NULL,

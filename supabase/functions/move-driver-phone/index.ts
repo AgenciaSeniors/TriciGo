@@ -134,14 +134,14 @@ Deno.serve(async (req) => {
     // The phone with the old number may be lost or stolen: its sessions go, the driver goes
     // offline and its push devices are forgotten (ride offers carry the pickup address). With
     // freezeBy (a move made by support) its gifts are frozen for 72 hours. Never skipped: a
-    // failure stops the move before the number changes.
-    const signOutEverywhere = async (userId: string, freezeBy: string | null): Promise<boolean> => {
+    // failure stops the move before the number changes. The function also refuses when a trip
+    // was accepted after onTrip() looked (deleting the empty account takes seconds).
+    const signOutEverywhere = async (userId: string, freezeBy: string | null): Promise<'ok' | 'on_trip' | 'failed'> => {
       const { error } = await admin.rpc('_revoke_user_sessions', { p_user: userId, p_freeze_gifts_by: freezeBy });
-      if (error) {
-        console.error(`${TAG} revoking the sessions of ${userId} failed:`, error.message);
-        return false;
-      }
-      return true;
+      if (!error) return 'ok';
+      if ((error as { details?: string | null }).details === 'driver_on_trip') return 'on_trip';
+      console.error(`${TAG} revoking the sessions of ${userId} failed:`, error.message);
+      return 'failed';
     };
 
     // A short notice to the number the account had, so its owner learns of a move they did
@@ -234,7 +234,9 @@ Deno.serve(async (req) => {
         if ('blockers' in deleted) return json({ error: 'target_not_empty', blockers: deleted.blockers }, 409);
         return json({ error: 'delete_failed' }, 500);
       }
-      if (!(await signOutEverywhere(oldId, null))) return json({ error: 'revoke_failed' }, 500);
+      const signedOut = await signOutEverywhere(oldId, null);
+      if (signedOut === 'on_trip') return json({ error: 'driver_on_trip' }, 409);
+      if (signedOut !== 'ok') return json({ error: 'revoke_failed' }, 500);
       const phoneMoved = myPhone ? await setPhone(oldId, myPhone, old.auth.email) : false;
       // Without the number and without a link the person would be locked out; the link,
       // when there is one, still gets them in.
@@ -317,7 +319,9 @@ Deno.serve(async (req) => {
         if ('blockers' in deleted) return json({ error: 'target_not_empty', blockers: deleted.blockers }, 409);
         return json({ error: 'delete_failed' }, 500);
       }
-      if (!(await signOutEverywhere(driverId, user.id))) return json({ error: 'revoke_failed' }, 500);
+      const signedOut = await signOutEverywhere(driverId, user.id);
+      if (signedOut === 'on_trip') return json({ error: 'driver_on_trip' }, 409);
+      if (signedOut !== 'ok') return json({ error: 'revoke_failed' }, 500);
       if (!(await setPhone(driverId, phone, driver.auth.email))) return json({ error: 'phone_move_failed' }, 500);
 
       // The record of who moved whom (supabase-js returns the error, it does not throw).
