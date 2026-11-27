@@ -52,6 +52,9 @@ export default defineConfig({
       '../../supabase/functions/admin-delete-pending-account/*.test.ts',
       // team-invitation-code (00664): supabase-js and the rate limiter replaced with vi.mock, Deno stubbed.
       '../../supabase/functions/team-invitation-code/*.test.ts',
+      // broadcast-emergency (00707): the esm.sh supabase-js is replaced with the real one from
+      // node_modules, fetch stubs GoTrue, PostgREST and send-sms, the rate limiter is mocked.
+      '../../supabase/functions/broadcast-emergency/*.test.ts',
     ],
   },
 });

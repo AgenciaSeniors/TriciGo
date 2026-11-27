@@ -148,10 +148,11 @@ Deno.serve(async (req) => {
         // contacts get the driver's own name as the sender, as before.
         if (isPassenger && ride.driver_id && driverUserId) {
           // 00707: the plate of the vehicle that serves this ride, not any
-          // active vehicle of the driver.
+          // active vehicle of the driver. The plate is optional: a failure
+          // here must never keep the SOS from going out.
           const [{ data: du }, plate] = await Promise.all([
             admin.from('users').select('full_name').eq('id', driverUserId).maybeSingle(),
-            rideVehiclePlate((table) => admin.from(table), ride.id, ride.driver_id),
+            rideVehiclePlate((table) => admin.from(table), ride.id, ride.driver_id).catch(() => null),
           ]);
           driverName = smsPersonName(du?.full_name);
           vehiclePlate = cleanSmsField(plate, 15);

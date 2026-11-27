@@ -70,6 +70,13 @@ function isMissingNotesColumn(err: { code?: string; message?: string } | null | 
   return /\b(pickup|dropoff)_notes\b/.test(err.message ?? '');
 }
 
+/** PostgREST's error for a select of rides.vehicle_id before migration 00707. */
+function isMissingVehicleIdColumn(err: { code?: string; message?: string } | null | undefined): boolean {
+  if (!err) return false;
+  if (err.code === '42703') return true;
+  return /vehicle_id/.test(err.message ?? '') && /does not exist|schema cache/i.test(err.message ?? '');
+}
+
 /** 00665: the promotion linked to the code the user registered with, when the server would apply it now. */
 export interface SignupPromotion {
   /** The promotion's code; the booking screens put it in the promo field. */
@@ -2839,23 +2846,26 @@ export const rideService = {
         ? await supabase.from('users').select('full_name').eq('id', driverUserId).maybeSingle()
         : { data: null };
       // 00707: the plate of the vehicle that served this ride. Before 00707
-      // rides has no vehicle_id (the select errors) and the driver's vehicle
-      // from the embed is the only thing to show.
+      // rides has no vehicle_id (the select errors with 42703) and the
+      // driver's vehicle from the embed is the only thing to show. Any other
+      // error prints no plate: a wrong plate on a receipt is worse than none.
       const { data: rideVehicle, error: rideVehicleErr } = await supabase
         .from('rides')
         .select('vehicle_id')
         .eq('id', rideId)
         .maybeSingle();
-      let vehiclePlate: string | null;
+      let vehiclePlate: string | null = null;
       if (!rideVehicleErr) {
         const vehicleId = (rideVehicle as { vehicle_id: string | null } | null)?.vehicle_id ?? null;
         const { data: vehicle } = vehicleId
           ? await supabase.from('vehicles').select('plate_number').eq('id', vehicleId).maybeSingle()
           : { data: null };
         vehiclePlate = (vehicle as { plate_number: string } | null)?.plate_number ?? null;
-      } else {
+      } else if (isMissingVehicleIdColumn(rideVehicleErr)) {
         const vehicleArr = driverProfile?.vehicles as { plate_number: string }[] | { plate_number: string } | null | undefined;
         vehiclePlate = Array.isArray(vehicleArr) ? vehicleArr[0]?.plate_number ?? null : vehicleArr?.plate_number ?? null;
+      } else {
+        logger.warn('receipt_vehicle_read_failed', { code: rideVehicleErr.code });
       }
 
       // BUG-fare-display-parity: el PDF passenger muestra

@@ -3040,4 +3040,9 @@ describe('rideService.getReceiptData — plate of the ride vehicle (00707)', () 
     wire({ data: null, error: { code: '42703', message: 'column rides.vehicle_id does not exist' } });
     expect(await passengerPlate()).toBe('M111111');
   });
+
+  it('prints no plate on any other error, never the driver vehicle', async () => {
+    wire({ data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } });
+    expect(await passengerPlate()).toBeNull();
+  });
 });
