@@ -2066,7 +2066,7 @@
     "type_missed_ride": "Sin chofer",
     "type_lapsed": "Viajaron, +30 días sin pedir",
     "desc_never_rode": "Se registraron y nunca pidieron un viaje.",
-    "desc_missed_ride": "Pidieron, no consiguieron chofer y no volvieron a viajar. La misma lista de Sin chofer.",
+    "desc_missed_ride": "Pidieron, no consiguieron chofer y no volvieron a viajar. La lista de Sin chofer, sin los conductores.",
     "desc_lapsed": "Viajaron al menos una vez y no piden nada hace más de 30 días.",
     "desc_new_users": "Se registraron en los últimos 7 días.",
     "desc_power_users": "Pidieron más de 10 viajes.",

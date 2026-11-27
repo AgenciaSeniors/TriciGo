@@ -4,8 +4,9 @@
 --
 -- Marketing asked (2026-11-27) to message three groups without handing phone lists to the operators:
 --   never_rode   people who never asked for a ride (1,836 real passengers that day),
---   missed_ride  the /missed-rides list: a request canceled with no driver after waiting
---                support_alert_after_s, and no ride taken after it (97),
+--   missed_ride  the passengers of the /missed-rides list: a request canceled with no driver
+--                after waiting support_alert_after_s, and no ride taken after it (85; the list
+--                also shows 6 drivers, and a passenger campaign never reaches drivers),
 --   lapsed       people who rode at least once and asked for nothing in 30 days (8).
 -- Campaigns (00649) already send push and e-mail per segment; it lacked these groups. The existing
 -- "inactive" segment (1,902) is mostly people who never asked for a ride, so a "come back" message
@@ -28,7 +29,7 @@
 -- Rehearsal: supabase/tests/00707/run.sh. Plan: docs/superpowers/plans/2026-11-27-marketing-segments.md.
 
 -- 0. Guard ---------------------------------------------------------------------------------
--- campaign_recipient_ids must still be the 00649 body (md5 0f037a10…, as in prod on 2026-11-27)
+-- campaign_recipient_ids must still be the 00649 body (md5 0f037a10a8d65df81887bbb123e0a0ab, as in prod on 2026-11-27)
 -- or this migration's own. Anything else means someone changed it since: start from that body.
 DO $guard$
 DECLARE
@@ -255,7 +256,7 @@ REVOKE ALL ON FUNCTION public.admin_segment_users(text, uuid, integer, integer) 
 GRANT EXECUTE ON FUNCTION public.admin_segment_users(text, uuid, integer, integer) TO authenticated;
 
 -- 5. Carriage returns ----------------------------------------------------------------------
--- Pasted from Windows, every body above would keep a \r per line: it still runs, but its md5 is no
+-- Pasted from Windows, every body above would keep a carriage return per line: it still runs, but its md5 is no
 -- longer the one the asserts expect. Recreate them from the catalog without it (grants are kept).
 DO $crlf$
 DECLARE

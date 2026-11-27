@@ -17,7 +17,7 @@ Marketing asked (4 voice notes) for: a full CSV export of a segment; one place t
 | Group (real passengers, `is_test` excluded) | People | With a push token | Proven e-mail + consent |
 |---|---|---|---|
 | Never asked for a ride | 1,836 | 667 | 51 |
-| No driver: the `/missed-rides` list (`_missed_rider_summary`, eligible) | 97 | ~40 | ~5 |
+| No driver: the passengers of the `/missed-rides` list (`_missed_rider_summary`, eligible; the list also shows 6 drivers) | 85 | ~40 | ~5 |
 | Rode at least once, nothing asked in 30 days | 8 | 3 | 0 |
 
 - The existing "Inactivos" segment (1,902) is mostly people who never asked for a ride, so a "come back" message there reaches people who never rode.
@@ -28,7 +28,7 @@ Marketing asked (4 voice notes) for: a full CSV export of a segment; one place t
 All three: `users.role = 'customer'`, `is_active`, `NOT is_test`. For a driver campaign they return nobody, and the panel only offers them for Pasajeros.
 
 - `never_rode`: no row in `rides` with `customer_id = user` (any status).
-- `missed_ride`: `eligible` rows of `_missed_rider_summary(NULL)` (the same list as `/missed-rides` and the automatic apology: a passenger request canceled with no driver after waiting `support_alert_after_s`, and no ride taken after it).
+- `missed_ride`: `eligible` rows of `_missed_rider_summary(NULL)` whose account is a passenger (the `/missed-rides` list and the automatic apology: a passenger request canceled with no driver after waiting `support_alert_after_s`, and no ride taken after it). Drivers who asked for a ride as passengers stay out, as in every passenger campaign.
 - `lapsed`: at least one `completed` ride as customer, and no ride of any status created in the last 30 days.
 
 The five existing segments keep their exact bodies (no `is_test` filter, as today). The rehearsal proves it by comparing every seeded campaign's recipients before and after the migration.
@@ -43,8 +43,8 @@ The five existing segments keep their exact bodies (no `is_test` filter, as toda
   - Closing asserts: CHECK values, privileges, the helper owner-only.
 - Create `supabase/tests/00707/{run.sh,extra.sql,seed.sql}`: 00649 scaffold + the real 00649 migration + `extra.sql` (columns and functions 00707 reads, `_missed_rider_summary` copied from prod) + seed; RED with `none`, GREEN with the migration applied twice.
 - Modify `packages/api/src/services/campaign.service.ts`: `CampaignSegment` union; `segmentCounts()`, `segmentUsers()`, `exportSegment()` (pages of 1000 until a short page).
-- Create `packages/utils/src/csv.ts` (+ test): `toCsv(headers, rows)` with quote escaping, a guard against spreadsheet formulas (`=`, `@`, tab, CR, and `+`/`-` unless the cell is only digits, spaces and dots, so phone numbers stay as they are) and a UTF-8 BOM.
-- Modify `apps/admin/src/app/segments/page.tsx`: seven cards from `segmentCounts()`, the list from `segmentUsers()`, the export from `exportSegment()` + `toCsv`.
+- Create `packages/utils/src/csvCell.ts` (+ test): one CSV cell with quote escaping and a guard against spreadsheet formulas (`=`, `@`, tab, CR, and `+`/`-` unless the cell is a number, so phone numbers and signed amounts stay as they are). `apps/admin/src/lib/exportCsv.ts` (the panel's shared exporter, which already writes the UTF-8 BOM) uses it, so every export of the panel gets the guard.
+- Modify `apps/admin/src/app/segments/page.tsx`: seven cards from `segmentCounts()`, the list from `segmentUsers()`, the export from `exportSegment()` + `exportToCsv`.
 - Modify `apps/admin/src/app/campaigns/page.tsx`: the three new segments (only for Pasajeros; switching to Conductores resets a passenger-only segment to `all`), and a one-line description of the chosen segment.
 - Modify `packages/i18n/src/locales/{es,en,pt}/admin.json`: segment names and descriptions.
 

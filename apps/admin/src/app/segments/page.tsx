@@ -85,7 +85,7 @@ export default function SegmentsPage() {
   const segmentDescription = (type: SegmentType): string => {
     const fallbacks: Record<SegmentType, string> = {
       never_rode: 'Se registraron y nunca pidieron un viaje.',
-      missed_ride: 'Pidieron, no consiguieron chofer y no volvieron a viajar. La misma lista de Sin chofer.',
+      missed_ride: 'Pidieron, no consiguieron chofer y no volvieron a viajar. La lista de Sin chofer, sin los conductores.',
       lapsed: 'Viajaron al menos una vez y no piden nada hace más de 30 días.',
       new_users: 'Se registraron en los últimos 7 días.',
       power_users: 'Pidieron más de 10 viajes.',

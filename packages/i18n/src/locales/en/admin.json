@@ -2066,7 +2066,7 @@
     "type_missed_ride": "No driver",
     "type_lapsed": "Rode, 30+ days without asking",
     "desc_never_rode": "Signed up and never asked for a ride.",
-    "desc_missed_ride": "Asked, got no driver and did not ride again. The same list as No driver.",
+    "desc_missed_ride": "Asked, got no driver and did not ride again. The No driver list, without drivers.",
     "desc_lapsed": "Rode at least once and asked for nothing in over 30 days.",
     "desc_new_users": "Signed up in the last 7 days.",
     "desc_power_users": "Asked for more than 10 rides.",

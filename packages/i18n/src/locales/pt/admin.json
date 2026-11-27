@@ -2066,7 +2066,7 @@
     "type_missed_ride": "Sem motorista",
     "type_lapsed": "Viajaram, +30 dias sem pedir",
     "desc_never_rode": "Se cadastraram e nunca pediram uma viagem.",
-    "desc_missed_ride": "Pediram, não conseguiram motorista e não voltaram a viajar. A mesma lista de Sem motorista.",
+    "desc_missed_ride": "Pediram, não conseguiram motorista e não voltaram a viajar. A lista de Sem motorista, sem os motoristas.",
     "desc_lapsed": "Viajaram pelo menos uma vez e não pedem nada há mais de 30 dias.",
     "desc_new_users": "Se cadastraram nos últimos 7 dias.",
     "desc_power_users": "Pediram mais de 10 viagens.",
