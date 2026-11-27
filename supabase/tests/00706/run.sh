@@ -42,6 +42,8 @@ S1=d1000000-0000-4000-8000-000000000007
 V1=d1000000-0000-4000-8000-000000000008
 U1=d1000000-0000-4000-8000-000000000009
 B1=d1000000-0000-4000-8000-00000000000b
+Q1=d1000000-0000-4000-8000-00000000000c
+Q2=d1000000-0000-4000-8000-00000000000d
 # quiet SQL -> run an expression without printing its result (psql 16 prints every statement's rows)
 quiet(){ printf "DO \$q\$ BEGIN PERFORM %s; END \$q\$;" "$1"; }
 AS(){ echo "SET LOCAL ROLE authenticated; $(quiet "set_config('request.jwt.claim.sub', '$1', true)")"; }
@@ -73,15 +75,36 @@ val "C6 anon cannot call it, authenticated can" "SELECT has_function_privilege('
 val "C7 the eleventh call in an hour is rate limited" "DELETE FROM public.rate_limits; $(AS $U1) SELECT count(*) FROM generate_series(1, 10) g CROSS JOIN LATERAL (SELECT public.check_driver_signup_conflicts(NULL, g::text)) x; SELECT public.check_driver_signup_conflicts(NULL, NULL)->>'error'" "10;rate_limited"
 val "C9 a blocked old account is not recoverable and its mail is not shown" "$(AS $N1) SELECT concat_ws('|', r->>'identity_taken', coalesce(r->>'email_masked', '-'), r->>'recoverable') FROM (SELECT public.check_driver_signup_conflicts(NULL, '66040411111') r) s" "true|-|false"
 val "C8 without a session it answers nothing" "SET LOCAL ROLE authenticated; SELECT public.check_driver_signup_conflicts('+5355550171', '85010112345')::text" '{"error": "not_authenticated"}'
+val "C10 a duplicate pair's own carnet is not taken for it (the trigger lets it keep it)" "$(AS $X2) SELECT public.check_driver_signup_conflicts(NULL, '77030311111')->>'identity_taken'" "false"
 
 # --- the carnet trigger --------------------------------------------------------------------
-err "T1 a new driver cannot take another driver's carnet" "$(AS $N1) UPDATE public.driver_profiles SET identity_number = '85010112345' WHERE user_id = '$N1'" "identity_number_taken"
+# A draft holds no carnet: writing one is never refused (it tells nobody whether it is taken),
+# and the check runs when the profile is submitted.
+val "T1 a draft can save any carnet" "$(AS $N1) UPDATE public.driver_profiles SET identity_number = '85010112345' WHERE user_id = '$N1' RETURNING 'ok'" "ok"
+err "T1b submitting it with another driver's carnet is refused" "$(AS $N1) UPDATE public.driver_profiles SET status = 'under_review' WHERE user_id = '$N1'" "identity_number_taken"
 val "T2 an existing duplicate keeps saving its own value" "$(AS $X2) UPDATE public.driver_profiles SET identity_number = '77030311111' WHERE user_id = '$X2' RETURNING 'ok'" "ok"
 val "T3 the same digits written with a space count as the same value" "$(AS $X2) UPDATE public.driver_profiles SET identity_number = '770303 11111' WHERE user_id = '$X2' RETURNING 'ok'" "ok"
-err "T4 a new profile cannot be created with a taken carnet" "$(AS $G1) INSERT INTO public.driver_profiles (user_id, identity_number) VALUES ('$G1', '90020254321')" "identity_number_taken"
+err "T4 a profile cannot be created already submitted with a taken carnet" "$(AS $G1) INSERT INTO public.driver_profiles (user_id, status, identity_number) VALUES ('$G1', 'under_review', '90020254321')" "identity_number_taken"
 val "T5 a free carnet is accepted" "$(AS $G1) INSERT INTO public.driver_profiles (user_id, identity_number) VALUES ('$G1', '12345678901') RETURNING 'ok'" "ok"
 val "T6 RLS hides the other rows from the driver, the trigger still saw them" "$(AS $N1) SELECT count(*) FROM public.driver_profiles" "1"
 val "T7 the trigger is the last BEFORE UPDATE trigger" "SELECT tgname FROM pg_trigger WHERE tgrelid = 'public.driver_profiles'::regclass AND NOT tgisinternal AND tgtype & 2 = 2 AND tgtype & 16 = 16 ORDER BY tgname DESC LIMIT 1" "trg_driver_profiles_unique_identity"
+val "T8 a draft's carnet is not taken for anyone" "$(AS $S1) SELECT public.check_driver_signup_conflicts(NULL, '12345678901')->>'identity_taken'" "false"
+val "T8b so another person can submit it" "$(AS $S1) INSERT INTO public.driver_profiles (user_id, status, identity_number) VALUES ('$S1', 'under_review', '12345678901') RETURNING 'ok'" "ok"
+err "T8c and the draft is refused when it is submitted later" "$(AS $G1) UPDATE public.driver_profiles SET status = 'under_review' WHERE user_id = '$G1'" "identity_number_taken"
+val "T9 rejecting a profile is never refused" "UPDATE public.driver_profiles SET status = 'rejected' WHERE user_id = '$N1' RETURNING 'ok'" "ok"
+val "T9b a rejected profile holds no carnet" "UPDATE public.driver_profiles SET status = 'rejected' WHERE user_id = '$S1'; $(AS $G1) UPDATE public.driver_profiles SET status = 'under_review' WHERE user_id = '$G1' RETURNING 'ok'" "ok"
+err "T9c a rejected profile that applies again is checked" "$(AS $S1) UPDATE public.driver_profiles SET status = 'under_review' WHERE user_id = '$S1'" "identity_number_taken"
+val "T10 a draft may hold a malformed carnet" "$(AS $V1) INSERT INTO public.driver_profiles (user_id, identity_number) VALUES ('$V1', '850101123450') RETURNING 'ok'" "ok"
+err "T10b but it cannot be submitted" "$(AS $V1) UPDATE public.driver_profiles SET status = 'under_review' WHERE user_id = '$V1'" "identity_number_invalid"
+val "T11 an upsert of a driver's own carnet passes" "$(AS $D1) INSERT INTO public.driver_profiles (user_id, status, identity_number) VALUES ('$D1', 'approved', '85010112345') ON CONFLICT (user_id) DO UPDATE SET identity_number = EXCLUDED.identity_number RETURNING 'ok'" "ok"
+val "T12 a duplicate pair still goes online and is suspended and restored" "$(AS $X2) UPDATE public.driver_profiles SET is_online = true WHERE user_id = '$X2' RETURNING 'ok'; RESET ROLE; UPDATE public.driver_profiles SET status = 'suspended' WHERE user_id = '$X2' RETURNING 'ok'; UPDATE public.driver_profiles SET status = 'approved' WHERE user_id = '$X2' RETURNING 'ok'" "ok;ok;ok"
+# Two submissions of the same carnet at once: the advisory lock makes the second wait for the
+# first, so it sees the first row and is refused. Without the lock both rows would be saved.
+$P -c "BEGIN; $(AS $Q1) INSERT INTO public.driver_profiles (user_id, status, identity_number) VALUES ('$Q1', 'under_review', '44444444444'); SELECT pg_sleep(2); COMMIT;" >/dev/null 2>&1 &
+BG=$!; sleep 0.8
+err "T13 two submissions of one carnet at once: the second is refused" "$(AS $Q2) INSERT INTO public.driver_profiles (user_id, status, identity_number) VALUES ('$Q2', 'under_review', '44444444444')" "identity_number_taken"
+wait $BG
+val "T13b and only one profile holds it" "SELECT count(*) FROM public.driver_profiles WHERE identity_number = '44444444444'" "1"
 
 # --- e-mail codes --------------------------------------------------------------------------
 val "E1 a recovery code goes to the old account's confirmed mail" "DELETE FROM public.rate_limits; $SVC SELECT concat_ws('|', r->>'result', r->>'email', r->>'email_masked', ((r->>'code') ~ '^[0-9]{6}$')::text) FROM (SELECT public.email_code_issue('$N1', 'recover_account', '85010112345') r) s" "issued|ok@x.com|o…@x.com|true"
@@ -96,15 +119,27 @@ val "E9 no code to a synthetic address" "$SVC SELECT public.email_code_issue('$S
 val "E10 nothing to confirm when it is already confirmed" "$SVC SELECT public.email_code_issue('$V1', 'confirm_email')->>'result'" "already_confirmed"
 val "E11 no recovery code without a mailable address" "$SVC SELECT public.email_code_issue('$G1', 'recover_account', '90020254321')->>'result'" "no_email"
 val "E12 no recovery code for an unknown carnet" "$SVC SELECT public.email_code_issue('$G1', 'recover_account', '11111111111')->>'result'" "not_found"
-val "E13 clients cannot issue or check codes or revoke sessions, service_role can" "SELECT string_agg(has_function_privilege(r, f, 'EXECUTE')::text, ',' ORDER BY r, f) FROM unnest(ARRAY['anon','authenticated','service_role']) r, unnest(ARRAY['public._revoke_user_sessions(uuid)','public.email_code_check(uuid,text,text)','public.email_code_issue(uuid,text,text,text)']) f" "false,false,false,false,false,false,true,true,true"
+val "E13 clients cannot issue or check codes or revoke sessions, service_role can" "SELECT string_agg(has_function_privilege(r, f, 'EXECUTE')::text, ',' ORDER BY r, f) FROM unnest(ARRAY['anon','authenticated','service_role']) r, unnest(ARRAY['public._revoke_user_sessions(uuid,uuid)','public.email_code_check(uuid,text,text)','public.email_code_issue(uuid,text,text,text)']) f" "false,false,false,false,false,false,true,true,true"
 val "E15 a blocked old account gets no recovery code" "$SVC SELECT public.email_code_issue('$N1', 'recover_account', '66040411111')->>'result'" "not_found"
 val "E16 five recovery codes a day per old account, whoever asks" "DELETE FROM public.rate_limits; DELETE FROM public.account_email_codes; $SVC SELECT string_agg(public.email_code_issue(('f2000000-0000-4000-8000-' || lpad(g::text, 12, '0'))::uuid, 'recover_account', '85010112345')->>'result', ',' ORDER BY g) FROM generate_series(1, 6) g" "issued,issued,issued,issued,issued,too_many_day"
 R1=f1000000-0000-4000-8000-000000000001; R2=f1000000-0000-4000-8000-000000000002; R3=f1000000-0000-4000-8000-000000000003
 val "E17 ten wrong codes a day per old account lock every code for it" "DELETE FROM public.rate_limits; DELETE FROM public.account_email_codes; $SVC $(quiet "public.email_code_issue('$R1', 'recover_account', '85010112345')") $(quiet "public.email_code_issue('$R2', 'recover_account', '85010112345')") $(quiet "public.email_code_issue('$R3', 'recover_account', '85010112345')") SELECT string_agg(public.email_code_check(r, 'recover_account', 'abcdef')->>'result', ',' ORDER BY n) FROM (VALUES (1, '$R1'::uuid), (2, '$R1'), (3, '$R1'), (4, '$R1'), (5, '$R2'), (6, '$R2'), (7, '$R2'), (8, '$R2'), (9, '$R3'), (10, '$R3'), (11, '$R3')) v(n, r)" "wrong_code,wrong_code,wrong_code,wrong_code,wrong_code,wrong_code,wrong_code,wrong_code,wrong_code,wrong_code,locked"
 val "E18 a new address over a confirmed one gets its code; the same one is already confirmed" "DELETE FROM public.rate_limits; DELETE FROM public.account_email_codes; $SVC SELECT public.email_code_issue('$V1', 'confirm_email', NULL, 'Nuevo@X.com')->>'result'; RESET ROLE; SELECT (SELECT email FROM public.account_email_codes WHERE requester_id = '$V1') || '|' || (SELECT email FROM public.users WHERE id = '$V1'); $SVC SELECT public.email_code_issue('$V1', 'confirm_email', NULL, 'v1@x.com')->>'result'" "issued;nuevo@x.com|v1@x.com;already_confirmed"
-val "R1 revoking sessions empties both tables for that account only" "$SVC SELECT public._revoke_user_sessions('$D1')::text; RESET ROLE; SELECT (SELECT count(*) FROM auth.sessions WHERE user_id = '$D1') || '|' || (SELECT count(*) FROM auth.refresh_tokens WHERE user_id = '$D1')" "2;0|0"
+$P -c "DELETE FROM public.rate_limits; DELETE FROM public.account_email_codes" >/dev/null 2>&1
+$P -c "BEGIN; $SVC SELECT public.email_code_issue('$Q1', 'confirm_email', NULL, 'q1@x.com'); SELECT pg_sleep(2); COMMIT;" >/dev/null 2>&1 &
+BG=$!; sleep 0.8
+val "E19 two taps at once: the second waits and keeps the first code" "$SVC SELECT public.email_code_issue('$Q1', 'confirm_email', NULL, 'q1@x.com')->>'result'" "cooldown"
+wait $BG
+OLDC=f3000000-0000-4000-8000-000000000001
+val "E20 codes past their day are deleted on the next issue" "INSERT INTO public.account_email_codes (requester_id, purpose, target_user_id, email, code_hash, expires_at, sent_at) VALUES ('$OLDC', 'confirm_email', '$OLDC', 'old@x.com', repeat('a', 64), now() - interval '2 days', now() - interval '2 days'); $SVC SELECT public.email_code_issue('$Q2', 'confirm_email', NULL, 'q2@x.com')->>'result'; RESET ROLE; SELECT count(*) FROM public.account_email_codes WHERE requester_id = '$OLDC'" "issued;0"
+val "E21 five confirmation codes a day per address, whoever sets it" "DELETE FROM public.rate_limits; DELETE FROM public.account_email_codes; $SVC SELECT string_agg(public.email_code_issue(('f4000000-0000-4000-8000-' || lpad(g::text, 12, '0'))::uuid, 'confirm_email', NULL, CASE WHEN g % 2 = 0 THEN 'Same@X.com' ELSE 'same@x.com ' END)->>'result', ',' ORDER BY g) FROM generate_series(1, 6) g" "issued,issued,issued,issued,issued,too_many_day"
+val "R1 a move signs the account out, takes it offline and forgets its push devices" "$SVC SELECT concat_ws('|', r->>'sessions', r->>'devices', r->>'gifts_frozen') FROM (SELECT public._revoke_user_sessions('$D1') r) s; RESET ROLE; SELECT concat_ws('|', (SELECT count(*) FROM auth.sessions WHERE user_id = '$D1'), (SELECT count(*) FROM auth.refresh_tokens WHERE user_id = '$D1'), (SELECT is_online::text || ',' || (auto_offline_at IS NULL)::text FROM public.driver_profiles WHERE user_id = '$D1'), (SELECT count(*) FROM public.user_devices WHERE user_id = '$D1'), (SELECT count(*) FROM public.user_devices WHERE user_id = '$N1'))" "2|2|false;0|0|false,true|0|1"
+val "R2 a move made by support freezes the account's gifts" "$SVC SELECT public._revoke_user_sessions('$P1', '$D1')->>'gifts_frozen'; RESET ROLE; SELECT (frozen_until > now() + interval '71 hours')::text || '|' || reason FROM public.account_gift_freezes WHERE user_id = '$P1'" "true;true|staff_phone_move"
+err "R3 a frozen account cannot send a gift" "INSERT INTO public.wallet_transfers (from_user_id, to_user_id, amount) VALUES ('$P1', '$V1', 100)" "gift_frozen_after_phone_move"
+val "R4 gifts to it and the reversal of one still go through" "WITH g AS (INSERT INTO public.wallet_transfers (from_user_id, to_user_id, amount) VALUES ('$V1', '$P1', 50) RETURNING id) INSERT INTO public.wallet_transfers (from_user_id, to_user_id, amount, reversal_of) SELECT '$P1', '$V1', 50, id FROM g RETURNING 'ok'" "ok"
+val "R5 the freeze ends after 72 hours" "UPDATE public.account_gift_freezes SET frozen_until = now() - interval '1 second' WHERE user_id = '$P1'; INSERT INTO public.wallet_transfers (from_user_id, to_user_id, amount) VALUES ('$P1', '$V1', 100) RETURNING 'ok'" "ok"
 val "I1 the carnet key is callable by anyone (it is an index expression)" "SELECT has_function_privilege('anon', 'public._identity_key(text)', 'EXECUTE')::text" "true"
-val "E14 the code tables are lock tables" "SELECT string_agg(c.relname || ':' || c.relrowsecurity::text || ':' || (SELECT count(*) FROM pg_policy p WHERE p.polrelid = c.oid) || ':' || has_table_privilege('authenticated', c.oid, 'SELECT')::text, ',' ORDER BY c.relname) FROM pg_class c WHERE c.oid IN ('public.account_email_codes'::regclass, 'public.account_email_code_salt'::regclass)" "account_email_code_salt:true:0:false,account_email_codes:true:0:false"
+val "E14 the code and freeze tables are lock tables" "SELECT string_agg(c.relname || ':' || c.relrowsecurity::text || ':' || (SELECT count(*) FROM pg_policy p WHERE p.polrelid = c.oid) || ':' || has_table_privilege('authenticated', c.oid, 'SELECT')::text, ',' ORDER BY c.relname) FROM pg_class c WHERE c.relname IN ('account_email_codes', 'account_email_code_salt', 'account_gift_freezes') AND c.relnamespace = 'public'::regnamespace" "account_email_code_salt:true:0:false,account_email_codes:true:0:false,account_gift_freezes:true:0:false"
 
 if [ "$MIG" != "none" ]; then
   # A CRLF copy, as when the file is pasted into the SQL Editor from Windows.

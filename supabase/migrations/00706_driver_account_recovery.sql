@@ -14,19 +14,29 @@
 --   2. check_driver_signup_conflicts(phone, carnet): for the signed-in caller,
 --      whether the number or the carnet is already on another account. Called
 --      by the driver app BEFORE any onboarding SMS. 10 calls an hour.
---   3. trg_driver_profiles_unique_identity: a carnet new or changed on a driver
---      profile cannot already be on another one. Existing duplicates keep
---      saving their own value.
+--   3. trg_driver_profiles_unique_identity: a profile that is submitted, approved
+--      or suspended cannot hold a carnet another such profile holds. Drafts
+--      (pending_verification) and rejected profiles hold no carnet (owner,
+--      2026-11-27): otherwise anyone could park a stranger's carnet on a draft
+--      and block their registration. The check runs when a carnet changes on a
+--      submitted profile and when a profile is submitted. Existing duplicates
+--      keep saving their own value.
 --   4. account_email_codes + salt (lock tables).
 --   5. email_code_issue / email_code_check (service_role only): 6-digit codes,
 --      10 minutes, single use, 5 attempts; 60 s between codes, 3 an hour, 10 a
---      day per requester; and per account the codes prove, 5 recovery codes and
---      10 wrong codes a day, whoever asks. Used by the email-code and
---      move-driver-phone Edge Functions to confirm an e-mail with the session
---      open and to prove the old account during a recovery.
---   6. _revoke_user_sessions (service_role only): signs an account out everywhere
---      when its number moves (the old phone may be lost or stolen).
---   7. Grants and self-checks.
+--      day per requester; per account the codes prove, 5 recovery codes and
+--      10 wrong codes a day, whoever asks; per address a confirmation code goes
+--      to, 5 a day. Used by the email-code and move-driver-phone Edge Functions
+--      to confirm an e-mail with the session open and to prove the old account
+--      during a recovery.
+--   6. _revoke_user_sessions (service_role only): when an account's number moves,
+--      signs it out everywhere, takes the driver offline and forgets its push
+--      devices (the old phone may be lost or stolen). After a move made by
+--      support it also freezes the account's gifts for 72 hours.
+--   7. account_gift_freezes (lock table) + trg_wallet_transfers_gift_freeze: a
+--      frozen account cannot send gifts. Support moves need no money role, so an
+--      insider who moved a driver to their own SIM cannot drain the TriciCoin.
+--   8. Grants and self-checks.
 -- ============================================================
 
 SET lock_timeout = '5s';
@@ -41,6 +51,9 @@ BEGIN
   IF to_regprocedure('extensions.gen_random_bytes(integer)') IS NULL
      OR to_regprocedure('extensions.hmac(text, text, text)') IS NULL THEN
     RAISE EXCEPTION '00706: needs pgcrypto in schema extensions';
+  END IF;
+  IF to_regclass('public.wallet_transfers') IS NULL OR to_regclass('public.user_devices') IS NULL THEN
+    RAISE EXCEPTION '00706: needs wallet_transfers and user_devices';
   END IF;
 END
 $guard$;
@@ -73,6 +86,18 @@ AS $$
   END
 $$;
 
+-- The statuses whose profile holds its carnet: submitted, approved, suspended. A draft
+-- (pending_verification) or a rejected profile holds none.
+CREATE OR REPLACE FUNCTION public._driver_status_holds_identity(p_status text)
+RETURNS boolean
+LANGUAGE sql
+IMMUTABLE
+PARALLEL SAFE
+SET search_path = pg_catalog
+AS $$
+  SELECT coalesce(p_status IN ('under_review', 'approved', 'suspended'), false)
+$$;
+
 -- The other driver profile holding this carnet: approved first, then the newest.
 CREATE OR REPLACE FUNCTION public._driver_identity_owner(p_identity text, p_exclude_user uuid)
 RETURNS TABLE (user_id uuid, driver_profile_id uuid)
@@ -85,6 +110,7 @@ AS $$
   FROM public.driver_profiles dp
   WHERE public._identity_key(p_identity) IS NOT NULL
     AND public._identity_key(dp.identity_number) = public._identity_key(p_identity)
+    AND public._driver_status_holds_identity(dp.status::text)
     AND dp.user_id IS DISTINCT FROM p_exclude_user
   ORDER BY (dp.status::text = 'approved') DESC, dp.created_at DESC, dp.id
   LIMIT 1
@@ -143,7 +169,14 @@ BEGIN
     v_holder := public._user_id_by_verified_phone(p_phone);
   END IF;
 
-  SELECT o.user_id INTO v_owner FROM public._driver_identity_owner(p_identity, v_uid) o;
+  -- When the caller's own submitted profile already holds this carnet (one of the existing
+  -- duplicate pairs), the trigger lets it keep it: nothing is taken for this caller.
+  IF NOT EXISTS (SELECT 1 FROM public.driver_profiles d
+                 WHERE d.user_id = v_uid
+                   AND public._driver_status_holds_identity(d.status::text)
+                   AND public._identity_key(d.identity_number) = public._identity_key(p_identity)) THEN
+    SELECT o.user_id INTO v_owner FROM public._driver_identity_owner(p_identity, v_uid) o;
+  END IF;
   IF v_owner IS NOT NULL THEN
     SELECT right(au.phone, 2) INTO v_suffix
     FROM auth.users au
@@ -164,6 +197,11 @@ $$;
 
 -- 3. One carnet per driver profile -----------------------------------------------------
 -- SECURITY DEFINER: the writer (a driver) cannot see other profiles through RLS.
+-- Acts only on a row that holds its carnet (_driver_status_holds_identity): a draft can save
+-- any value, so writing one tells nobody whether a carnet is taken, and a rejection is never
+-- refused. It checks when such a row is inserted, when its carnet changes, and when a draft
+-- or a rejected profile is submitted. The advisory lock makes two submissions of the same
+-- carnet wait for each other, so the second sees the first.
 CREATE OR REPLACE FUNCTION public.tg_driver_profiles_unique_identity()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -171,19 +209,34 @@ SECURITY DEFINER
 SET search_path = public, pg_catalog
 AS $$
 DECLARE
-  v_key text := public._identity_key(NEW.identity_number);
+  v_key text;
 BEGIN
-  IF v_key IS NULL THEN
+  IF NOT public._driver_status_holds_identity(NEW.status::text) THEN
     RETURN NEW;
   END IF;
-  IF TG_OP = 'UPDATE' THEN
-    IF v_key IS NOT DISTINCT FROM public._identity_key(OLD.identity_number) THEN
-      RETURN NEW;  -- the existing duplicate pairs keep saving their own value
+  IF TG_OP = 'UPDATE' AND public._driver_status_holds_identity(OLD.status::text)
+     AND NEW.identity_number IS NOT DISTINCT FROM OLD.identity_number THEN
+    RETURN NEW;
+  END IF;
+  v_key := public._identity_key(NEW.identity_number);
+  IF v_key IS NULL THEN
+    IF btrim(coalesce(NEW.identity_number, '')) <> '' THEN
+      RAISE EXCEPTION USING
+        ERRCODE = 'P0001',
+        MESSAGE = 'El número de carnet tiene que tener 11 dígitos.',
+        DETAIL  = 'identity_number_invalid';
     END IF;
+    RETURN NEW;
+  END IF;
+  IF TG_OP = 'UPDATE' AND public._driver_status_holds_identity(OLD.status::text)
+     AND v_key = public._identity_key(OLD.identity_number) THEN
+    RETURN NEW;  -- the same digits written another way; the existing duplicate pairs keep theirs
   END IF;
   PERFORM pg_advisory_xact_lock(hashtext('driver-identity:' || v_key));
   IF EXISTS (SELECT 1 FROM public.driver_profiles d
-             WHERE d.id <> NEW.id AND public._identity_key(d.identity_number) = v_key) THEN
+             WHERE d.id <> NEW.id AND d.user_id IS DISTINCT FROM NEW.user_id
+               AND public._driver_status_holds_identity(d.status::text)
+               AND public._identity_key(d.identity_number) = v_key) THEN
     RAISE EXCEPTION USING
       ERRCODE = 'P0001',
       MESSAGE = 'Ese carnet ya está en otra cuenta de conductor. Escríbenos por WhatsApp y te ayudamos a recuperarla.',
@@ -195,7 +248,7 @@ $$;
 
 DROP TRIGGER IF EXISTS trg_driver_profiles_unique_identity ON public.driver_profiles;
 CREATE TRIGGER trg_driver_profiles_unique_identity
-  BEFORE INSERT OR UPDATE OF identity_number ON public.driver_profiles
+  BEFORE INSERT OR UPDATE OF identity_number, status ON public.driver_profiles
   FOR EACH ROW EXECUTE FUNCTION public.tg_driver_profiles_unique_identity();
 
 -- 4. E-mail codes ----------------------------------------------------------------------
@@ -247,7 +300,8 @@ $$;
 -- confirm_email: p_email (the address the caller is setting; email-code writes it to
 -- users.email only after this issued a code), or the requester's own users.email.
 -- recover_account: the mailable e-mail of the other driver profile holding p_identity, when
--- _recoverable_account accepts that account; at most 5 such codes a day per account.
+-- _recoverable_account accepts that account; at most 5 such codes a day per account, and 5
+-- confirmation codes a day per address.
 CREATE OR REPLACE FUNCTION public.email_code_issue(
   p_requester uuid,
   p_purpose text,
@@ -268,6 +322,9 @@ DECLARE
   v_n      bigint;
   v_code   text;
 BEGIN
+  -- Two taps at once wait for each other, so the second sees the first code and answers
+  -- cooldown instead of replacing it (the first e-mail would then carry a dead code).
+  PERFORM pg_advisory_xact_lock(hashtext('email-code:' || p_requester::text || ':' || coalesce(p_purpose, '')));
   IF p_purpose = 'confirm_email' THEN
     v_target := p_requester;
     SELECT u.email INTO v_email FROM public.users u WHERE u.id = p_requester;
@@ -318,7 +375,18 @@ BEGIN
       RETURN jsonb_build_object('result', 'too_many_day',
         'retry_after_s', greatest(1, ceil(extract(epoch FROM (v_limit.reset_at - now()))))::integer);
     END IF;
+  ELSE
+    -- Per address a confirmation goes to, whoever sets it (the key is a hash: rate_limits
+    -- keeps no address).
+    SELECT * INTO v_limit FROM public.check_rate_limit('email-code-to:' || md5(lower(btrim(v_email))), 5, 86400);
+    IF NOT v_limit.allowed THEN
+      RETURN jsonb_build_object('result', 'too_many_day',
+        'retry_after_s', greatest(1, ceil(extract(epoch FROM (v_limit.reset_at - now()))))::integer);
+    END IF;
   END IF;
+
+  -- Codes past their day carry an address and an account and prove nothing any more.
+  DELETE FROM public.account_email_codes WHERE expires_at < now() - interval '1 day';
 
   -- 4 random bytes; values from 4,294,000,000 up are dropped so all million codes are equally likely.
   LOOP
@@ -393,24 +461,81 @@ $$;
 
 -- 6. Sign an account out everywhere --------------------------------------------------
 -- When a number moves to an account, the phone that had the old number may be lost or
--- stolen: its sessions go. Same two statements as admin_set_user_active (00629).
-CREATE OR REPLACE FUNCTION public._revoke_user_sessions(p_user uuid)
-RETURNS integer
+-- stolen. Its sessions go and the driver goes offline, as in admin_set_user_active (00629);
+-- with auto_offline_at cleared a heartbeat from that phone does not bring the driver back
+-- (00540). Its push devices go too: ride offers carry the pickup address. Whatever phone the
+-- person uses now registers again when it signs in. With p_freeze_gifts_by (a move made by
+-- support) the account cannot send gifts for 72 hours (section 7).
+CREATE TABLE IF NOT EXISTS public.account_gift_freezes (
+  user_id      uuid PRIMARY KEY,
+  frozen_until timestamptz NOT NULL,
+  reason       text NOT NULL,
+  created_by   uuid,
+  created_at   timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.account_gift_freezes ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.account_gift_freezes FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.account_gift_freezes TO service_role;
+
+DROP FUNCTION IF EXISTS public._revoke_user_sessions(uuid);
+CREATE OR REPLACE FUNCTION public._revoke_user_sessions(p_user uuid, p_freeze_gifts_by uuid DEFAULT NULL)
+RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_catalog
 AS $$
 DECLARE
   v_sessions integer;
+  v_devices  integer;
 BEGIN
   WITH s AS (DELETE FROM auth.sessions WHERE user_id = p_user RETURNING 1)
   SELECT count(*) INTO v_sessions FROM s;
   DELETE FROM auth.refresh_tokens WHERE user_id = p_user::text;
-  RETURN v_sessions;
+  UPDATE public.driver_profiles SET is_online = false, auto_offline_at = NULL
+  WHERE user_id = p_user AND (is_online OR auto_offline_at IS NOT NULL);
+  WITH d AS (DELETE FROM public.user_devices WHERE user_id = p_user RETURNING 1)
+  SELECT count(*) INTO v_devices FROM d;
+  IF p_freeze_gifts_by IS NOT NULL THEN
+    INSERT INTO public.account_gift_freezes (user_id, frozen_until, reason, created_by)
+    VALUES (p_user, now() + interval '72 hours', 'staff_phone_move', p_freeze_gifts_by)
+    ON CONFLICT (user_id) DO UPDATE
+      SET frozen_until = greatest(public.account_gift_freezes.frozen_until, EXCLUDED.frozen_until),
+          reason = EXCLUDED.reason, created_by = EXCLUDED.created_by, created_at = now();
+  END IF;
+  RETURN jsonb_build_object('sessions', v_sessions, 'devices', v_devices,
+                            'gifts_frozen', p_freeze_gifts_by IS NOT NULL);
 END;
 $$;
 
--- 7. Grants and self-checks ------------------------------------------------------------
+-- 7. Gift freeze -----------------------------------------------------------------------
+-- send_gift writes a wallet_transfers row with kind 'gift' in the same transaction as the
+-- ledger entries, so refusing the row refuses the gift. Reversals (reversal_of set) and gifts
+-- from the platform account are not gifts of the frozen account.
+CREATE OR REPLACE FUNCTION public.tg_wallet_transfers_gift_freeze()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_catalog
+AS $$
+BEGIN
+  IF NEW.kind = 'gift' AND NEW.reversal_of IS NULL
+     AND EXISTS (SELECT 1 FROM public.account_gift_freezes f
+                 WHERE f.user_id = NEW.from_user_id AND f.frozen_until > now()) THEN
+    RAISE EXCEPTION USING
+      ERRCODE = 'P0001',
+      MESSAGE = 'Por seguridad, después de un cambio de número no puedes enviar regalos durante 72 horas.',
+      DETAIL  = 'gift_frozen_after_phone_move';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_wallet_transfers_gift_freeze ON public.wallet_transfers;
+CREATE TRIGGER trg_wallet_transfers_gift_freeze
+  BEFORE INSERT ON public.wallet_transfers
+  FOR EACH ROW EXECUTE FUNCTION public.tg_wallet_transfers_gift_freeze();
+
+-- 8. Grants and self-checks ------------------------------------------------------------
 REVOKE ALL ON FUNCTION
   public._mask_email(text),
   public._driver_identity_owner(text, uuid),
@@ -420,16 +545,18 @@ REVOKE ALL ON FUNCTION
   public._email_code_hash(uuid, text, text),
   public.email_code_issue(uuid, text, text, text),
   public.email_code_check(uuid, text, text),
-  public._revoke_user_sessions(uuid)
+  public._revoke_user_sessions(uuid, uuid),
+  public.tg_wallet_transfers_gift_freeze()
   FROM PUBLIC, anon, authenticated;
--- _identity_key is pure and an index expression on driver_profiles: whoever writes a row
--- evaluates it, so it stays executable by everyone (Postgres' default for a new function).
-GRANT EXECUTE ON FUNCTION public._identity_key(text) TO PUBLIC;
+-- _identity_key and _driver_status_holds_identity are pure; the first is an index expression
+-- on driver_profiles: whoever writes a row evaluates it, so both stay executable by everyone
+-- (Postgres' default for a new function).
+GRANT EXECUTE ON FUNCTION public._identity_key(text), public._driver_status_holds_identity(text) TO PUBLIC;
 GRANT EXECUTE ON FUNCTION public.check_driver_signup_conflicts(text, text) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION
   public.email_code_issue(uuid, text, text, text),
   public.email_code_check(uuid, text, text),
-  public._revoke_user_sessions(uuid)
+  public._revoke_user_sessions(uuid, uuid)
   TO service_role;
 
 DO $check$
@@ -437,7 +564,8 @@ DECLARE
   v_fn  regprocedure;
   v_tbl regclass;
 BEGIN
-  FOREACH v_tbl IN ARRAY ARRAY['public.account_email_codes', 'public.account_email_code_salt']::regclass[] LOOP
+  FOREACH v_tbl IN ARRAY ARRAY['public.account_email_codes', 'public.account_email_code_salt',
+                               'public.account_gift_freezes']::regclass[] LOOP
     IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = v_tbl)
        OR EXISTS (SELECT 1 FROM pg_policy WHERE polrelid = v_tbl)
        OR has_table_privilege('anon', v_tbl, 'SELECT')
@@ -452,7 +580,8 @@ BEGIN
     'public._email_code_hash(uuid, text, text)',
     'public._driver_identity_owner(text, uuid)',
     'public._recoverable_account(uuid)',
-    'public._revoke_user_sessions(uuid)'
+    'public._revoke_user_sessions(uuid, uuid)',
+    'public.tg_wallet_transfers_gift_freeze()'
   ]::regprocedure[] LOOP
     IF has_function_privilege('anon', v_fn, 'EXECUTE')
        OR has_function_privilege('authenticated', v_fn, 'EXECUTE') THEN
@@ -470,6 +599,12 @@ BEGIN
         AND t.tgtype & 2 = 2 AND t.tgtype & 16 = 16
       ORDER BY t.tgname DESC LIMIT 1) IS DISTINCT FROM 'trg_driver_profiles_unique_identity' THEN
     RAISE EXCEPTION '00706: trg_driver_profiles_unique_identity must be the last BEFORE UPDATE trigger of driver_profiles';
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger t
+                 WHERE t.tgrelid = 'public.wallet_transfers'::regclass
+                   AND t.tgname = 'trg_wallet_transfers_gift_freeze' AND t.tgenabled <> 'D') THEN
+    RAISE EXCEPTION '00706: trg_wallet_transfers_gift_freeze is missing or disabled';
   END IF;
 END
 $check$;

@@ -83,14 +83,34 @@ CREATE TABLE public.users (
 );
 CREATE TABLE public.driver_profiles (
   id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id         uuid NOT NULL REFERENCES public.users (id),
+  user_id         uuid NOT NULL UNIQUE REFERENCES public.users (id),
   status          public.driver_status NOT NULL DEFAULT 'pending_verification',
   identity_number text,
+  is_online       boolean NOT NULL DEFAULT false,
+  auto_offline_at timestamptz,
   created_at      timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE public.driver_profiles ENABLE ROW LEVEL SECURITY;
 CREATE POLICY dp_own ON public.driver_profiles FOR ALL TO authenticated
   USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
+
+-- Push devices (00006) and the gift rows send_gift writes (00009 + 00343), reduced.
+CREATE TABLE public.user_devices (
+  id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id    uuid NOT NULL REFERENCES public.users (id) ON DELETE CASCADE,
+  push_token text,
+  platform   text NOT NULL DEFAULT 'android',
+  UNIQUE (user_id, push_token)
+);
+CREATE TABLE public.wallet_transfers (
+  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  from_user_id uuid NOT NULL,
+  to_user_id   uuid NOT NULL,
+  amount       integer NOT NULL CHECK (amount > 0),
+  kind         text NOT NULL DEFAULT 'gift',
+  reversal_of  uuid REFERENCES public.wallet_transfers (id),
+  created_at   timestamptz NOT NULL DEFAULT now()
+);
 
 CREATE TABLE public.rate_limits (
   key          text NOT NULL,
