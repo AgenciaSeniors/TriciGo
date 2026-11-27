@@ -1142,22 +1142,30 @@ export const rideService = {
           }
         }
 
-        // Fetch vehicle
-        const { data: vehicle } = await supabase
-          .from('vehicles')
-          .select('make, model, color, plate_number, photo_url, year')
-          .eq('driver_id', rideData.driver_id)
-          .eq('is_active', true)
-          .limit(1)
-          .maybeSingle();
+        // Fetch vehicle: the one that serves this ride (00707). Before 00707
+        // the row has no vehicle_id key, and the driver's active vehicle is
+        // the only thing to show; with the column, a null means no vehicle.
+        const hasVehicleColumn = Object.prototype.hasOwnProperty.call(ride, 'vehicle_id');
+        const rideVehicleId = rideData.vehicle_id ?? null;
+        if (!hasVehicleColumn || rideVehicleId) {
+          const vehicleQuery = supabase
+            .from('vehicles')
+            .select('make, model, color, plate_number, photo_url, year');
+          const { data: vehicle } = await (rideVehicleId
+            ? vehicleQuery.eq('id', rideVehicleId)
+            : vehicleQuery.eq('driver_id', rideData.driver_id).eq('is_active', true)
+          )
+            .limit(1)
+            .maybeSingle();
 
-        if (vehicle) {
-          result.vehicle_make = vehicle.make;
-          result.vehicle_model = vehicle.model;
-          result.vehicle_color = vehicle.color;
-          result.vehicle_plate = vehicle.plate_number;
-          result.vehicle_photo_url = vehicle.photo_url ?? null;
-          result.vehicle_year = vehicle.year ?? null;
+          if (vehicle) {
+            result.vehicle_make = vehicle.make;
+            result.vehicle_model = vehicle.model;
+            result.vehicle_color = vehicle.color;
+            result.vehicle_plate = vehicle.plate_number;
+            result.vehicle_photo_url = vehicle.photo_url ?? null;
+            result.vehicle_year = vehicle.year ?? null;
+          }
         }
       }
     }
@@ -2830,8 +2838,25 @@ export const rideService = {
       const { data: driverUser } = driverUserId
         ? await supabase.from('users').select('full_name').eq('id', driverUserId).maybeSingle()
         : { data: null };
-      const vehicleArr = driverProfile?.vehicles as { plate_number: string }[] | { plate_number: string } | null | undefined;
-      const vehiclePlate = Array.isArray(vehicleArr) ? vehicleArr[0]?.plate_number ?? null : vehicleArr?.plate_number ?? null;
+      // 00707: the plate of the vehicle that served this ride. Before 00707
+      // rides has no vehicle_id (the select errors) and the driver's vehicle
+      // from the embed is the only thing to show.
+      const { data: rideVehicle, error: rideVehicleErr } = await supabase
+        .from('rides')
+        .select('vehicle_id')
+        .eq('id', rideId)
+        .maybeSingle();
+      let vehiclePlate: string | null;
+      if (!rideVehicleErr) {
+        const vehicleId = (rideVehicle as { vehicle_id: string | null } | null)?.vehicle_id ?? null;
+        const { data: vehicle } = vehicleId
+          ? await supabase.from('vehicles').select('plate_number').eq('id', vehicleId).maybeSingle()
+          : { data: null };
+        vehiclePlate = (vehicle as { plate_number: string } | null)?.plate_number ?? null;
+      } else {
+        const vehicleArr = driverProfile?.vehicles as { plate_number: string }[] | { plate_number: string } | null | undefined;
+        vehiclePlate = Array.isArray(vehicleArr) ? vehicleArr[0]?.plate_number ?? null : vehicleArr?.plate_number ?? null;
+      }
 
       // BUG-fare-display-parity: el PDF passenger muestra
       // "subtotal + surge + tip - discount = total cobrado". Antes

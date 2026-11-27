@@ -79,6 +79,8 @@ export interface Ride {
   id: string;
   customer_id: string;
   driver_id: string | null;
+  /** 00707: the vehicle that serves the ride (null without a driver). Absent before 00707. */
+  vehicle_id?: string | null;
   service_type: ServiceTypeSlug;
   status: RideStatus;
   payment_method: PaymentMethod;
