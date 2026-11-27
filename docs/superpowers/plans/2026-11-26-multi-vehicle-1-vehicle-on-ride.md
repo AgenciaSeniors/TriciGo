@@ -1330,7 +1330,7 @@ Create `supabase/functions/_shared/ride-vehicle.test.ts`:
 
 ```ts
 import { describe, expect, it } from 'vitest';
-import { rideVehiclePlate, type RideVehicleClient } from './ride-vehicle';
+import { rideVehiclePlate, type RideVehicleFrom } from './ride-vehicle';
 
 type Answer = { data: unknown; error: { code?: string; message: string } | null };
 
@@ -1338,21 +1338,19 @@ type Answer = { data: unknown; error: { code?: string; message: string } | null 
 // eq() calls it receives.
 function client(rideAnswer: Answer, vehicles: { id: string; driver_id: string; is_active: boolean; plate_number: string }[]) {
   const calls: string[] = [];
-  const admin: RideVehicleClient = {
-    from(table) {
-      const filters: [string, unknown][] = [];
-      const builder = {
-        select(columns: string) { calls.push(`${table}.select(${columns})`); return builder; },
-        eq(column: string, value: unknown) { filters.push([column, value]); calls.push(`${table}.eq(${column})`); return builder; },
-        limit() { return builder; },
-        async maybeSingle() {
-          if (table === 'rides') return rideAnswer;
-          const row = vehicles.find((v) => filters.every(([c, x]) => (v as Record<string, unknown>)[c] === x));
-          return { data: row ? { plate_number: row.plate_number } : null, error: null };
-        },
-      };
-      return builder;
-    },
+  const admin: RideVehicleFrom = (table) => {
+    const filters: [string, unknown][] = [];
+    const builder = {
+      select(columns: string) { calls.push(`${table}.select(${columns})`); return builder; },
+      eq(column: string, value: unknown) { filters.push([column, value]); calls.push(`${table}.eq(${column})`); return builder; },
+      limit() { return builder; },
+      async maybeSingle() {
+        if (table === 'rides') return rideAnswer;
+        const row = vehicles.find((v) => filters.every(([c, x]) => (v as Record<string, unknown>)[c] === x));
+        return { data: row ? { plate_number: row.plate_number } : null, error: null };
+      },
+    };
+    return builder;
   };
   return { admin, calls };
 }
@@ -1408,36 +1406,42 @@ interface QueryResult {
   error: { message: string } | null;
 }
 
-interface VehicleQuery {
-  select(columns: string): VehicleQuery;
-  eq(column: string, value: unknown): VehicleQuery;
-  limit(count: number): VehicleQuery;
+interface VehicleFilter {
+  eq(column: string, value: unknown): VehicleFilter;
+  limit(count: number): VehicleFilter;
   maybeSingle(): PromiseLike<QueryResult>;
 }
 
-/** The part of the supabase-js client this helper uses. */
-export interface RideVehicleClient {
-  from(table: 'rides' | 'vehicles'): VehicleQuery;
+/** The part of a supabase-js query builder this helper uses. */
+export interface RideVehicleTable {
+  select(columns: string): VehicleFilter;
 }
+
+/**
+ * `(table) => admin.from(table)`. It returns unknown so the caller's client is
+ * never compared with these types: the supabase-js generics make that check
+ * too deep for TypeScript (TS2589).
+ */
+export type RideVehicleFrom = (table: 'rides' | 'vehicles') => unknown;
 
 function plateOf(data: unknown): string | null {
   return (data as { plate_number?: string | null } | null)?.plate_number ?? null;
 }
 
 export async function rideVehiclePlate(
-  client: RideVehicleClient,
+  from: RideVehicleFrom,
   rideId: string,
   driverId: string,
 ): Promise<string | null> {
-  const { data: ride, error } = await client.from('rides').select('vehicle_id').eq('id', rideId).maybeSingle();
+  const table = (name: 'rides' | 'vehicles') => from(name) as RideVehicleTable;
+  const { data: ride, error } = await table('rides').select('vehicle_id').eq('id', rideId).maybeSingle();
   if (!error) {
     const vehicleId = (ride as { vehicle_id?: string | null } | null)?.vehicle_id ?? null;
     if (!vehicleId) return null;
-    const { data } = await client.from('vehicles').select('plate_number').eq('id', vehicleId).maybeSingle();
+    const { data } = await table('vehicles').select('plate_number').eq('id', vehicleId).maybeSingle();
     return plateOf(data);
   }
-  const { data } = await client
-    .from('vehicles')
+  const { data } = await table('vehicles')
     .select('plate_number')
     .eq('driver_id', driverId)
     .eq('is_active', true)
@@ -1449,12 +1453,14 @@ export async function rideVehiclePlate(
 
 Run the test again: three pass.
 
+The helper takes `(table) => admin.from(table)` and not the client: passing the supabase-js client to a structural interface gives TS2345, and narrowing the interface gives TS2589 (the generics are too deep). A function that returns `unknown` is never compared.
+
 In `supabase/functions/broadcast-emergency/index.ts`, add `import { rideVehiclePlate } from '../_shared/ride-vehicle.ts';` next to the other `_shared` imports, and replace the vehicles read inside the `Promise.all` and the line that cleans it:
 
 ```ts
           const [{ data: du }, plate] = await Promise.all([
             admin.from('users').select('full_name').eq('id', driverUserId).maybeSingle(),
-            rideVehiclePlate(admin, ride.id, ride.driver_id),
+            rideVehiclePlate((table) => admin.from(table), ride.id, ride.driver_id),
           ]);
           driverName = smsPersonName(du?.full_name);
           vehiclePlate = cleanSmsField(plate, 15);
