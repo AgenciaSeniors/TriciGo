@@ -112,6 +112,9 @@ export default function SegmentsPage() {
 
   // Only the latest request may fill the table: switching segments fast must not show an older page.
   const requestRef = useRef(0);
+  // The province picked right now. A by_city count that comes back for another one (picked before,
+  // or cleared since) is dropped, whatever order the answers arrive in.
+  const cityRef = useRef('');
 
   useEffect(() => {
     cityService.getAllCities().then(setCities).catch(() => {});
@@ -147,7 +150,9 @@ export default function SegmentsPage() {
       if (request !== requestRef.current) return;
       setUsers(result.users);
       setTotal(result.total);
-      if (segment === 'by_city') setCounts((prev) => ({ ...prev, by_city: result.total }));
+      if (segment === 'by_city' && cityRef.current === cityId) {
+        setCounts((prev) => ({ ...prev, by_city: result.total }));
+      }
     } catch (err) {
       if (request !== requestRef.current) return;
       setUsers([]);
@@ -177,8 +182,18 @@ export default function SegmentsPage() {
 
   const handleCityChange = (cityId: string) => {
     setSelectedCityId(cityId);
+    cityRef.current = cityId;
+    setCounts((prev) => ({ ...prev, by_city: null }));
     if (!cityId) {
-      setCounts((prev) => ({ ...prev, by_city: null }));
+      if (activeSegment === 'by_city') {
+        // Drop the previous province's list, and any page of it still on its way.
+        requestRef.current += 1;
+        setUsers([]);
+        setTotal(0);
+        setPage(0);
+        setUsersLoading(false);
+        setUsersError(null);
+      }
       return;
     }
     if (activeSegment === 'by_city') {
@@ -187,7 +202,9 @@ export default function SegmentsPage() {
     } else {
       campaignService
         .segmentUsers('by_city', { cityId, limit: 1 })
-        .then((r) => setCounts((prev) => ({ ...prev, by_city: r.total })))
+        .then((r) => {
+          if (cityRef.current === cityId) setCounts((prev) => ({ ...prev, by_city: r.total }));
+        })
         .catch(() => {});
     }
   };
@@ -201,6 +218,7 @@ export default function SegmentsPage() {
 
   const handleExportCSV = async () => {
     if (!activeSegment || exporting) return;
+    if (activeSegment === 'by_city' && !selectedCityId) return;
     setExporting(true);
     try {
       const all = await campaignService.exportSegment(
@@ -285,7 +303,8 @@ export default function SegmentsPage() {
     },
   ];
 
-  const canExport = !!activeSegment && total > 0 && !usersLoading;
+  const canExport =
+    !!activeSegment && total > 0 && !usersLoading && (activeSegment !== 'by_city' || !!selectedCityId);
 
   return (
     <div className="flex flex-col gap-5">
