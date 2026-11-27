@@ -1266,23 +1266,26 @@ describe('rideService.getReceiptData — plate of the ride vehicle (00707)', () 
     mockFrom.mockImplementation(() => createMockQueryChain());
   });
 
+  async function passengerPlate() {
+    const data = await rideService.getReceiptData(UUID.RIDE_1, 'passenger');
+    assert(data.variant === 'passenger');
+    return data.vehiclePlate;
+  }
+
   it('prints the plate of the vehicle the ride records', async () => {
     const { vehicleChain } = wire({ data: { vehicle_id: AUTO_ID }, error: null });
-    const data = await rideService.getReceiptData(UUID.RIDE_1, 'passenger');
+    expect(await passengerPlate()).toBe('A222222');
     expect(vehicleChain.eq).toHaveBeenCalledWith('id', AUTO_ID);
-    expect(data.vehiclePlate).toBe('A222222');
   });
 
   it('prints no plate when the ride records no vehicle', async () => {
     wire({ data: { vehicle_id: null }, error: null });
-    const data = await rideService.getReceiptData(UUID.RIDE_1, 'passenger');
-    expect(data.vehiclePlate).toBeNull();
+    expect(await passengerPlate()).toBeNull();
   });
 
   it('falls back to the driver vehicle before 00707 (the column does not exist)', async () => {
     wire({ data: null, error: { code: '42703', message: 'column rides.vehicle_id does not exist' } });
-    const data = await rideService.getReceiptData(UUID.RIDE_1, 'passenger');
-    expect(data.vehiclePlate).toBe('M111111');
+    expect(await passengerPlate()).toBe('M111111');
   });
 });
 ```
