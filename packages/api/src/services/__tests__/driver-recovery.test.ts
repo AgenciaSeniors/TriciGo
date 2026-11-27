@@ -89,7 +89,7 @@ describe('authService.recoverDriverAccount', () => {
     sb.invoke.mockResolvedValueOnce({ data: { success: true, token_hash: 'tok', phone_moved: true }, error: null });
     sb.verifyOtp.mockResolvedValueOnce({ data: { user: { id: 'old-user' } }, error: null });
     await expect(authService.recoverDriverAccount('85010112345', '123456')).resolves.toEqual({
-      signedIn: true, phoneMoved: true, userId: 'old-user',
+      signedIn: true, phoneMoved: true, userId: 'old-user', hadLink: true,
     });
     expect(sb.invoke).toHaveBeenCalledWith('move-driver-phone', {
       body: { mode: 'recover', identity_number: '85010112345', code: '123456' },
@@ -100,9 +100,29 @@ describe('authService.recoverDriverAccount', () => {
   it('without a token the person signs in again with the number', async () => {
     sb.invoke.mockResolvedValueOnce({ data: { success: true, token_hash: null, phone_moved: true }, error: null });
     await expect(authService.recoverDriverAccount('85010112345', '123456')).resolves.toEqual({
-      signedIn: false, phoneMoved: true, userId: null,
+      signedIn: false, phoneMoved: true, userId: null, hadLink: false,
     });
     expect(sb.verifyOtp).not.toHaveBeenCalled();
+  });
+
+  it('tries the one-time sign-in once more when the network drops it', async () => {
+    sb.invoke.mockResolvedValueOnce({ data: { success: true, token_hash: 'tok', phone_moved: false }, error: null });
+    sb.verifyOtp
+      .mockResolvedValueOnce({ data: { user: null }, error: { message: 'Network request failed' } })
+      .mockResolvedValueOnce({ data: { user: { id: 'old-user' } }, error: null });
+    await expect(authService.recoverDriverAccount('85010112345', '123456')).resolves.toEqual({
+      signedIn: true, phoneMoved: false, userId: 'old-user', hadLink: true,
+    });
+    expect(sb.verifyOtp).toHaveBeenCalledTimes(2);
+  });
+
+  it('says there was a link when both tries fail, so the app does not send the person to support', async () => {
+    sb.invoke.mockResolvedValueOnce({ data: { success: true, token_hash: 'tok', phone_moved: false }, error: null });
+    sb.verifyOtp.mockResolvedValue({ data: { user: null }, error: { message: 'Network request failed' } });
+    await expect(authService.recoverDriverAccount('85010112345', '123456')).resolves.toEqual({
+      signedIn: false, phoneMoved: false, userId: null, hadLink: true,
+    });
+    sb.verifyOtp.mockReset();
   });
 
   it('a refusal keeps its code and blockers', async () => {

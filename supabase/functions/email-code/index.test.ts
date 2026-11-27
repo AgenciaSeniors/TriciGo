@@ -22,6 +22,11 @@ const db = vi.hoisted(() => ({
   user: null as { id: string } | null,
   /** users row found by ilike(email): the owner of an address. */
   emailOwner: null as { id: string } | null,
+  /** a second account with the same address (users.email is not unique). */
+  emailOwner2: null as { id: string } | null,
+  emailLookupError: null as { message: string } | null,
+  /** failure of every security_audit_log insert. */
+  auditError: null as { message: string } | null,
   /** auth.users owner of an address (lookup_auth_user_by_contact). */
   authOwner: null as string | null,
   /** users.email of the caller when read by id. */
@@ -36,17 +41,25 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
     let selected = '';
     let byEmail = false;
     let isUpdate = false;
+    let isInsert = false;
+    let notId: unknown = undefined;
     const q: Record<string, unknown> = {};
     const step = (op: string) => (...args: unknown[]) => {
       db.calls.push({ table, op, args });
       if (op === 'select') selected = String(args[0] ?? '');
       if (op === 'ilike') byEmail = true;
       if (op === 'update') isUpdate = true;
+      if (op === 'insert') isInsert = true;
+      if (op === 'neq' && args[0] === 'id') notId = args[1];
       return q;
     };
-    for (const op of ['select', 'ilike', 'eq', 'update', 'insert']) q[op] = step(op);
+    for (const op of ['select', 'ilike', 'eq', 'neq', 'limit', 'update', 'insert']) q[op] = step(op);
     const result = () => {
-      if (table === 'users' && byEmail) return { data: db.emailOwner, error: null };
+      if (isInsert) return { data: null, error: table === 'security_audit_log' ? db.auditError : null };
+      if (table === 'users' && byEmail) {
+        const rows = [db.emailOwner, db.emailOwner2].filter((r): r is { id: string } => !!r && r.id !== notId);
+        return { data: rows, error: db.emailLookupError };
+      }
       if (table === 'users' && isUpdate && selected) return { data: db.stampRows, error: null };
       if (table === 'users' && selected.includes('email')) return { data: { email: db.ownEmail }, error: null };
       return { data: null, error: null };
@@ -109,6 +122,9 @@ beforeEach(() => {
   db.calls = [];
   db.user = { id: USER_ID };
   db.emailOwner = null;
+  db.emailOwner2 = null;
+  db.emailLookupError = null;
+  db.auditError = null;
   db.authOwner = null;
   db.ownEmail = 'ana@example.com';
   db.rpc = {};
@@ -242,5 +258,64 @@ describe('email-code', () => {
     db.rpc.email_code_issue = issued();
     await handler(call({ action: 'send_confirm', email: 'ana@example.com' }));
     expect(limiter.rateLimit).toHaveBeenCalledWith('email-code-ip:152.206.10.20', 20, 3_600_000);
+  });
+
+  it('asking for addresses is counted per account too: 10 an hour', async () => {
+    db.rpc.email_code_issue = issued();
+    limiter.rateLimit.mockImplementation(async (key: string) =>
+      key.startsWith('email-code-user:')
+        ? { allowed: false, remaining: 0, retryAfterMs: 1000 }
+        : { allowed: true, remaining: 1, retryAfterMs: 0 });
+    const res = await handler(call({ action: 'send_confirm', email: 'ana@example.com' }));
+    expect(res.status).toBe(429);
+    expect(limiter.rateLimit).toHaveBeenCalledWith(`email-code-user:${USER_ID}`, 10, 3_600_000);
+    expect(db.calls.some((c) => c.table === 'users' && c.op === 'ilike')).toBe(false);
+  });
+
+  it('an address on two other accounts is still taken', async () => {
+    db.emailOwner = { id: USER_ID };
+    db.emailOwner2 = { id: OLD_ID };
+    const res = await handler(call({ action: 'send_confirm', email: 'ana@example.com' }));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'email_already_taken' });
+  });
+
+  it('the caller\'s own address is not taken', async () => {
+    db.emailOwner = { id: USER_ID };
+    db.rpc.email_code_issue = issued();
+    const res = await handler(call({ action: 'send_confirm', email: 'ana@example.com' }));
+    expect(res.status).toBe(200);
+  });
+
+  it('an address that another account holds only in auth.users is taken', async () => {
+    db.authOwner = OLD_ID;
+    const res = await handler(call({ action: 'send_confirm', email: 'ana@example.com' }));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'email_already_taken' });
+    expect(db.calls.some((c) => c.table === 'rpc:email_code_issue')).toBe(false);
+  });
+
+  it('a failed address lookup refuses instead of letting the address through', async () => {
+    db.emailLookupError = { message: 'timeout' };
+    db.rpc.email_code_issue = issued();
+    const res = await handler(call({ action: 'send_confirm', email: 'ana@example.com' }));
+    expect(res.status).toBe(500);
+    expect(db.calls.some((c) => c.table === 'rpc:email_code_issue')).toBe(false);
+  });
+
+  it('a refused code writes no audit row', async () => {
+    db.rpc.email_code_issue = { result: 'cooldown', retry_after_s: 10 };
+    await handler(call({ action: 'send_confirm', email: 'ana@example.com' }));
+    expect(db.calls.some((c) => c.table === 'security_audit_log')).toBe(false);
+  });
+
+  it('a failed audit row is logged', async () => {
+    db.rpc.email_code_check = { result: 'ok', target_user_id: USER_ID, email: 'ana@example.com' };
+    db.auditError = { message: 'insert failed' };
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await handler(call({ action: 'verify_confirm', code: '123456' }));
+    expect(res.status).toBe(200);
+    expect(spy.mock.calls.some((c) => String(c[0]).includes('audit row for the confirmation'))).toBe(true);
+    spy.mockRestore();
   });
 });

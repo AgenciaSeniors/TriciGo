@@ -743,7 +743,7 @@ export const authService = {
   async recoverDriverAccount(
     identityNumber: string,
     code: string,
-  ): Promise<{ signedIn: boolean; phoneMoved: boolean; userId: string | null }> {
+  ): Promise<{ signedIn: boolean; phoneMoved: boolean; userId: string | null; hadLink: boolean }> {
     const data = await invokeCodeFunction('move-driver-phone', {
       mode: 'recover',
       identity_number: identityNumber,
@@ -751,10 +751,13 @@ export const authService = {
     });
     const phoneMoved = data.phone_moved === true;
     const tokenHash = typeof data.token_hash === 'string' ? data.token_hash : null;
-    if (!tokenHash) return { signedIn: false, phoneMoved, userId: null };
+    if (!tokenHash) return { signedIn: false, phoneMoved, userId: null, hadLink: false };
+    // The account move already happened on the server: one more try if the network drops the
+    // sign-in (the link is single use, so a second try only helps when the first never arrived).
     const supabase = getSupabaseClient();
-    const { data: verified, error } = await supabase.auth.verifyOtp({ type: 'email', token_hash: tokenHash });
-    return { signedIn: !error, phoneMoved, userId: error ? null : verified?.user?.id ?? null };
+    let { data: verified, error } = await supabase.auth.verifyOtp({ type: 'email', token_hash: tokenHash });
+    if (error) ({ data: verified, error } = await supabase.auth.verifyOtp({ type: 'email', token_hash: tokenHash }));
+    return { signedIn: !error, phoneMoved, userId: error ? null : verified?.user?.id ?? null, hadLink: true };
   },
 
   /**

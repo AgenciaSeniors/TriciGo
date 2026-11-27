@@ -113,6 +113,7 @@ Deno.serve(async (req) => {
           }),
         });
         sent = res.ok;
+        if (!res.ok) console.error(`[email-code] send-email answered ${res.status} for a ${purpose} code`);
       } catch (e) {
         console.error('[email-code] send-email call failed:', String(e));
       }
@@ -126,10 +127,20 @@ Deno.serve(async (req) => {
         if (!email || !EMAIL_RE.test(email) || isReservedLoginEmail(email)) {
           return json({ error: 'invalid_email' }, 400);
         }
+        // Asking for an address tells whether another account has it: 10 an hour per account,
+        // on top of the 20 per IP (add-email-with-verification allows 5 and 10).
+        const rlUser = await rateLimit(`email-code-user:${user.id}`, 10, 60 * 60 * 1000);
+        if (!rlUser.allowed) return rateLimitResponse(rlUser.retryAfterMs, corsHeaders);
         // Same two checks as add-email-with-verification: public.users (any casing) and auth.users.
-        const { data: owner } = await admin
-          .from('users').select('id').ilike('email', email.replace(/[%_]/g, '\\$&')).maybeSingle();
-        if (owner && owner.id !== user.id) return json({ error: 'email_already_taken' }, 409);
+        // users.email is not unique (some addresses sit on two accounts), so look for any other
+        // account with it, and fail closed when the lookup fails.
+        const { data: others, error: ownerErr } = await admin
+          .from('users').select('id').ilike('email', email.replace(/[%_]/g, '\\$&')).neq('id', user.id).limit(1);
+        if (ownerErr) {
+          console.error('[email-code] address lookup failed:', ownerErr.message);
+          return json({ error: 'internal' }, 500);
+        }
+        if ((others ?? []).length > 0) return json({ error: 'email_already_taken' }, 409);
         const { data: authOwner, error: lookupErr } = await admin.rpc('lookup_auth_user_by_contact', {
           p_email: email,
           p_phone: null,
@@ -160,13 +171,14 @@ Deno.serve(async (req) => {
             console.error('[email-code] storing the address failed:', writeErr.message);
             return json({ error: 'internal' }, 500);
           }
+          const { error: auditErr } = await admin.from('security_audit_log').insert({
+            action: 'email_change_requested',
+            actor_id: user.id,
+            target_id: user.id,
+            details: { method: 'code' },
+          });
+          if (auditErr) console.error(`[email-code] audit row for the address change of ${user.id} failed:`, auditErr.message);
         }
-        await admin.from('security_audit_log').insert({
-          action: 'email_change_requested',
-          actor_id: user.id,
-          target_id: user.id,
-          details: { method: 'code' },
-        }).then(() => {}, () => {});
         return await mailCode('confirm_email', (issued ?? {}) as IssueResult);
       }
 
@@ -216,12 +228,13 @@ Deno.serve(async (req) => {
           return json({ error: 'internal' }, 500);
         }
         if (!stamped || (stamped as unknown[]).length === 0) return json({ error: 'code_expired' }, 400);
-        await admin.from('security_audit_log').insert({
+        const { error: auditErr } = await admin.from('security_audit_log').insert({
           action: 'email_verified',
           actor_id: user.id,
           target_id: user.id,
           details: { method: 'code' },
-        }).then(() => {}, () => {});
+        });
+        if (auditErr) console.error(`[email-code] audit row for the confirmation of ${user.id} failed:`, auditErr.message);
         return json({ success: true }, 200);
       }
 

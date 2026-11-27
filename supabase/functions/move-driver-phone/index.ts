@@ -26,13 +26,23 @@
 // WHAT MOVES AND WHAT NEVER MOVES. Only the phone number moves. TriciCoin, rides,
 // rating, documents and the approval hang off the account id, not the number, so
 // the old account keeps all of it. The only account ever deleted is an empty one
-// (_shared/empty-account.ts: no rides, no money, no wallet history, no submitted
-// application, not staff), through the same steps as admin-delete-pending-account.
-// The old account is signed out everywhere (the old phone may be lost or stolen).
+// (_shared/empty-account.ts: no rides, no money, no wallet history, no payments, no
+// company, not blocked, no submitted application, not staff), through the same steps
+// as admin-delete-pending-account. Neither mode moves a driver in the middle of a trip
+// (driver_on_trip) or a blocked one (driver_blocked, staff mode).
 //
-// ORDER. The empty account is deleted before the number is set, because
-// auth.users.phone is unique. If setting it then fails, the number is simply free:
-// signing in with it creates a new empty account and the move can be repeated.
+// THE OLD ACCOUNT. The phone with the old number may be lost or stolen: the account is
+// signed out everywhere, taken offline and its push devices are forgotten
+// (_revoke_user_sessions). After a move by support its gifts are frozen for 72 hours:
+// support needs no money role, so a move must not hand anyone a wallet to drain. The old
+// number gets an SMS about the move, and the login address phone_<old>@tricigo.app
+// becomes phone_<new>@tricigo.app, so the old number can open an account again.
+//
+// ORDER. The empty account is deleted first (it can still be refused, and then nothing
+// has changed), then the old account is signed out (a failure stops the move:
+// revoke_failed), then the number is set; auth.users.phone is unique, so the deletion
+// has to come before it. If setting it fails, the number is simply free: signing in
+// with it creates a new empty account and the move can be repeated.
 // ============================================================
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { rateLimit, rateLimitResponse } from '../_shared/rate-limiter.ts';
@@ -54,6 +64,8 @@ const corsHeaders = {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TAG = '[move-driver-phone]';
+// ride_status values of a trip that is under way.
+const ACTIVE_TRIP_STATUSES = ['accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination'];
 
 /** A Cuban mobile as +53XXXXXXXX, or null. */
 export function cubanMobile(raw: unknown): string | null {
@@ -93,9 +105,23 @@ Deno.serve(async (req) => {
     const adminClient = admin as unknown as AdminClient;
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
 
-    // Sets a confirmed number on an account and mirrors it in public.users.
-    const setPhone = async (userId: string, phone: string): Promise<boolean> => {
-      const { error } = await admin.auth.admin.updateUserById(userId, { phone, phone_confirm: true });
+    // Sets a confirmed number on an account and mirrors it in public.users. An account made by
+    // verify-otp logs in with phone_<number>@tricigo.app; that address moves with the number, or
+    // the old number could never open an account again (verify-otp's createUser would hit the
+    // address and answer account_conflict). The address of the new number was freed when the
+    // empty account was deleted; if GoTrue still refuses it, only the phone moves.
+    const setPhone = async (userId: string, phone: string, loginEmail: string | null | undefined): Promise<boolean> => {
+      const synthetic = loginEmail && isReservedLoginEmail(loginEmail)
+        ? `phone_${phone.replace(/\D/g, '')}@tricigo.app`
+        : null;
+      let { error } = await admin.auth.admin.updateUserById(
+        userId,
+        synthetic ? { phone, phone_confirm: true, email: synthetic, email_confirm: true } : { phone, phone_confirm: true },
+      );
+      if (error && synthetic) {
+        console.error(`${TAG} moving the login address of ${userId} failed, moving the phone only:`, error.message);
+        ({ error } = await admin.auth.admin.updateUserById(userId, { phone, phone_confirm: true }));
+      }
       if (error) {
         console.error(`${TAG} setting the phone of ${userId} failed:`, error.message);
         return false;
@@ -105,10 +131,33 @@ Deno.serve(async (req) => {
       return true;
     };
 
-    // The old account's other devices go: the phone with the old number may be lost or stolen.
-    const signOutEverywhere = async (userId: string) => {
-      const { error } = await admin.rpc('_revoke_user_sessions', { p_user: userId });
-      if (error) console.error(`${TAG} revoking the sessions of ${userId} failed:`, error.message);
+    // The phone with the old number may be lost or stolen: its sessions go, the driver goes
+    // offline and its push devices are forgotten (ride offers carry the pickup address). With
+    // freezeBy (a move made by support) its gifts are frozen for 72 hours. Never skipped: a
+    // failure stops the move before the number changes.
+    const signOutEverywhere = async (userId: string, freezeBy: string | null): Promise<boolean> => {
+      const { error } = await admin.rpc('_revoke_user_sessions', { p_user: userId, p_freeze_gifts_by: freezeBy });
+      if (error) {
+        console.error(`${TAG} revoking the sessions of ${userId} failed:`, error.message);
+        return false;
+      }
+      return true;
+    };
+
+    // A short notice to the number the account had, so its owner learns of a move they did
+    // not ask for. GSM text without accents, like the other SMS.
+    const smsOldNumber = async (userId: string, oldPhone: string | null | undefined, text: string) => {
+      if (!oldPhone) return;
+      try {
+        const res = await fetch(`${supabaseUrl}/functions/v1/send-sms`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', apikey: serviceKey, Authorization: `Bearer ${serviceKey}` },
+          body: JSON.stringify({ user_id: userId, phone: e164(String(oldPhone)), body: text, event_type: 'driver_phone_moved' }),
+        });
+        if (!res.ok) console.error(`${TAG} notice SMS to the old number of ${userId} answered ${res.status}`);
+      } catch (e) {
+        console.error(`${TAG} notice SMS to the old number of ${userId} failed:`, String(e));
+      }
     };
 
     // users row, driver profile and auth user of an account; throws on a failed lookup, so a
@@ -125,7 +174,22 @@ Deno.serve(async (req) => {
       return { row, profile, auth: authData?.user ?? null };
     };
 
+    // A driver in the middle of a trip keeps their session until it ends: support finishes or
+    // cancels the trip first.
+    const onTrip = async (driverProfileId: string): Promise<boolean> => {
+      const { count, error } = await admin
+        .from('rides').select('id', { count: 'exact', head: true })
+        .eq('driver_id', driverProfileId).in('status', ACTIVE_TRIP_STATUSES);
+      if (error) throw new Error(`trip_lookup_failed: ${error.message}`);
+      return (count ?? 0) > 0;
+    };
+
     if (body.mode === 'recover') {
+      // The caller's own account must be deletable before the code is spent.
+      const facts = await loadAccountFacts(adminClient, user.id);
+      const blockers = accountBlockers(facts);
+      if (blockers.length > 0) return json({ error: 'target_not_empty', blockers }, 409);
+
       const { data: checked, error: checkErr } = await admin.rpc('email_code_check', {
         p_requester: user.id,
         p_purpose: 'recover_account',
@@ -149,13 +213,10 @@ Deno.serve(async (req) => {
           || isPanelRole(old.row.role) || isAccountBanned(old.auth.banned_until)) {
         return json({ error: 'old_account_unavailable' }, 409);
       }
+      if (await onTrip(old.profile.id)) return json({ error: 'driver_on_trip' }, 409);
 
-      const facts = await loadAccountFacts(adminClient, user.id);
-      const blockers = accountBlockers(facts);
-      if (blockers.length > 0) return json({ error: 'target_not_empty', blockers }, 409);
-
-      const { data: me } = await admin.auth.admin.getUserById(user.id);
-      const myPhone = me?.user?.phone && me.user.phone_confirmed_at ? e164(String(me.user.phone)) : null;
+      // The caller's confirmed number, from the session itself (no second lookup that could fail).
+      const myPhone = user.phone && user.phone_confirmed_at ? e164(String(user.phone)) : null;
 
       // The way back in, settled before anything is deleted. A sign-in link only for the
       // address the code went to, and only when it is the old account's login address.
@@ -168,23 +229,33 @@ Deno.serve(async (req) => {
       }
       if (!myPhone && !tokenHash) return json({ error: 'no_way_back' }, 409);
 
-      await signOutEverywhere(oldId);
       const deleted = await deleteEmptyAccount(adminClient, user.id, TAG);
       if (!deleted.ok) {
         if ('blockers' in deleted) return json({ error: 'target_not_empty', blockers: deleted.blockers }, 409);
         return json({ error: 'delete_failed' }, 500);
       }
-      const phoneMoved = myPhone ? await setPhone(oldId, myPhone) : false;
+      if (!(await signOutEverywhere(oldId, null))) return json({ error: 'revoke_failed' }, 500);
+      const phoneMoved = myPhone ? await setPhone(oldId, myPhone, old.auth.email) : false;
       // Without the number and without a link the person would be locked out; the link,
       // when there is one, still gets them in.
       if (myPhone && !phoneMoved && !tokenHash) return json({ error: 'phone_move_failed' }, 500);
 
-      await admin.from('security_audit_log').insert({
+      const { error: auditErr } = await admin.from('security_audit_log').insert({
         action: 'driver_account_recovered',
         actor_id: oldId,
         target_id: oldId,
-        details: { deleted_account: user.id, phone_moved: phoneMoved },
-      }).then(() => {}, () => {});
+        details: {
+          deleted_account: user.id,
+          phone_moved: phoneMoved,
+          old_phone: old.auth.phone ?? null,
+          new_phone: phoneMoved ? myPhone : null,
+        },
+      });
+      if (auditErr) console.error(`${TAG} audit row for the recovery of ${oldId} (deleted ${user.id}) failed:`, auditErr.message);
+      if (phoneMoved && myPhone) {
+        await smsOldNumber(oldId, old.auth.phone,
+          `TriciGo: tu cuenta de conductor ahora entra con el numero terminado en ${myPhone.slice(-2)}. Si no fuiste tu, escribenos por WhatsApp enseguida.`);
+      }
       console.log(`${TAG} recovered ${oldId}; deleted ${user.id}; phone moved: ${phoneMoved}`);
       return json({ success: true, token_hash: tokenHash, phone_moved: phoneMoved }, 200);
     }
@@ -207,6 +278,9 @@ Deno.serve(async (req) => {
       if (!driver.row || !driver.auth) return json({ error: 'not_found' }, 404);
       if (isPanelRole(driver.row.role)) return json({ error: 'target_is_staff' }, 409);
       if (!driver.profile) return json({ error: 'not_a_driver' }, 404);
+      // A blocked account stays blocked: unblock it first, deliberately.
+      if (!driver.row.is_active || isAccountBanned(driver.auth.banned_until)) return json({ error: 'driver_blocked' }, 409);
+      if (await onTrip(driver.profile.id)) return json({ error: 'driver_on_trip' }, 409);
 
       const { data: holderId, error: lookupErr } = await admin.rpc('lookup_auth_user_by_contact', {
         p_email: null,
@@ -243,28 +317,31 @@ Deno.serve(async (req) => {
         if ('blockers' in deleted) return json({ error: 'target_not_empty', blockers: deleted.blockers }, 409);
         return json({ error: 'delete_failed' }, 500);
       }
-      await signOutEverywhere(driverId);
-      if (!(await setPhone(driverId, phone))) return json({ error: 'phone_move_failed' }, 500);
+      if (!(await signOutEverywhere(driverId, user.id))) return json({ error: 'revoke_failed' }, 500);
+      if (!(await setPhone(driverId, phone, driver.auth.email))) return json({ error: 'phone_move_failed' }, 500);
 
-      try {
-        await admin.from('admin_actions').insert({
-          admin_id: user.id,
-          action: 'move_driver_phone',
-          target_type: 'user',
-          target_id: driverId,
-          old_values: { phone: driver.auth.phone ?? null },
-          new_values: { phone, deleted_holder: String(holderId) },
-          reason,
-        });
-      } catch (e) {
-        console.error(`${TAG} audit insert failed:`, String(e));
+      // The record of who moved whom (supabase-js returns the error, it does not throw).
+      const { error: auditErr } = await admin.from('admin_actions').insert({
+        admin_id: user.id,
+        action: 'move_driver_phone',
+        target_type: 'user',
+        target_id: driverId,
+        old_values: { phone: driver.auth.phone ?? null },
+        new_values: { phone, deleted_holder: String(holderId), gifts_frozen_hours: 72 },
+        reason,
+      });
+      if (auditErr) {
+        console.error(`${TAG} audit row for the move of ${driverId} by ${user.id} (deleted holder ${holderId}) failed:`, auditErr.message);
       }
+
+      await smsOldNumber(driverId, driver.auth.phone,
+        `TriciGo: soporte paso tu cuenta de conductor al numero terminado en ${phone.slice(-2)}. Si no lo pediste, escribenos por WhatsApp enseguida.`);
 
       // Tell the owner, at the address the account proved (00635), that the number changed.
       try {
         const to = await fetchMailableEmail(admin as unknown as MailableEmailClient, driverId);
         if (to) {
-          await fetch(`${supabaseUrl}/functions/v1/send-email`, {
+          const res = await fetch(`${supabaseUrl}/functions/v1/send-email`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${serviceKey}`, apikey: serviceKey },
             body: JSON.stringify({
@@ -273,12 +350,14 @@ Deno.serve(async (req) => {
               template: '<!DOCTYPE html><html lang="es"><body style="font-family:system-ui,sans-serif;max-width:600px;margin:0 auto;padding:24px;color:#111">'
                 + '<h2 style="color:#ff6a00;border-bottom:2px solid #ff6a00;padding-bottom:8px">TriciGo</h2>'
                 + `<p>Soporte pasó tu cuenta de conductor al número terminado en ${phone.slice(-2)}. Tu saldo, tus viajes y tus documentos siguen igual.</p>`
+                + '<p>Por seguridad, durante 72 horas la cuenta no puede enviar regalos.</p>'
                 + '<p>Si no lo pediste, escríbenos por WhatsApp enseguida.</p>'
                 + '<p style="color:#777;font-size:12px">TriciGo — movilidad urbana en Cuba. No responder.</p>'
                 + '</body></html>',
               data: {},
             }),
           });
+          if (!res.ok) console.error(`${TAG} notice mail to the owner of ${driverId} answered ${res.status}`);
         }
       } catch (e) {
         console.error(`${TAG} notice to the owner failed:`, String(e));

@@ -19,6 +19,9 @@ interface Account {
   balance: number;
   rides: number;
   ledger: number;
+  onTrip: boolean;
+  payments: number;
+  companies: number;
 }
 
 const w = vi.hoisted(() => ({
@@ -27,22 +30,30 @@ const w = vi.hoisted(() => ({
   accounts: {} as Record<string, Account>,
   rpc: {} as Record<string, unknown>,
   updateError: null as { message: string } | null,
+  // Fails only the call that also moves the login address.
+  updateEmailError: null as { message: string } | null,
+  revokeError: null as { message: string } | null,
+  prepareError: null as { message: string; code?: string; details?: string } | null,
+  insertError: {} as Record<string, { message: string }>,
   inserts: [] as { table: string; row: Record<string, unknown> }[],
+  fetches: [] as { url: string; body: Record<string, unknown> }[],
 }));
 
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
   function query(table: string) {
     const f: Record<string, unknown> = {};
     let patch: Record<string, unknown> | null = null;
+    let inserted = false;
     const q: Record<string, unknown> = {};
     q.select = () => q;
     q.eq = (c: string, v: unknown) => { f[c] = v; return q; };
     q.neq = () => q;
     q.in = (c: string, v: unknown) => { f[c] = v; return q; };
     q.update = (p: Record<string, unknown>) => { patch = p; return q; };
-    q.insert = (row: Record<string, unknown>) => { w.inserts.push({ table, row }); return q; };
-    const acc = () => w.accounts[String(f.id ?? f.user_id ?? f.customer_id ?? '')];
+    q.insert = (row: Record<string, unknown>) => { w.inserts.push({ table, row }); inserted = true; return q; };
+    const acc = () => w.accounts[String(f.id ?? f.user_id ?? f.customer_id ?? f.created_by ?? '')];
     const result = () => {
+      if (inserted) return { data: null, error: w.insertError[table] ?? null };
       if (patch) {
         w.calls.push(`update:${table}:${String(f.id)}:${JSON.stringify(patch)}`);
         return { data: null, error: null };
@@ -58,7 +69,16 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
         const owner = ids[0]?.replace(/^w-/, '') ?? '';
         return { count: w.accounts[owner]?.ledger ?? 0, error: null };
       }
-      if (table === 'rides') return { count: 'customer_id' in f ? acc()?.rides ?? 0 : 0, error: null };
+      if (table === 'rides') {
+        // A trip under way: driver_id with a list of statuses.
+        if (Array.isArray(f.status)) {
+          const a = Object.values(w.accounts).find((x) => x.profile?.id === f.driver_id);
+          return { count: a?.onTrip ? 1 : 0, error: null };
+        }
+        return { count: 'customer_id' in f ? acc()?.rides ?? 0 : 0, error: null };
+      }
+      if (table === 'payment_intents') return { count: acc()?.payments ?? 0, error: null };
+      if (table === 'corporate_accounts') return { count: acc()?.companies ?? 0, error: null };
       return { data: null, error: null };
     };
     q.maybeSingle = async () => result();
@@ -68,8 +88,11 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
   return {
     createClient: () => ({
       auth: {
-        getUser: async () =>
-          w.caller ? { data: { user: { id: w.caller } }, error: null } : { data: { user: null }, error: { message: 'bad jwt' } },
+        getUser: async () => {
+          if (!w.caller) return { data: { user: null }, error: { message: 'bad jwt' } };
+          const a = w.accounts[w.caller];
+          return { data: { user: { id: w.caller, phone: a?.phone ?? null, phone_confirmed_at: a?.phone_confirmed_at ?? null } }, error: null };
+        },
         admin: {
           getUserById: async (id: string) => {
             const a = w.accounts[id];
@@ -80,6 +103,7 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
           updateUserById: async (id: string, attrs: Record<string, unknown>) => {
             w.calls.push(`updateUserById:${id}:${JSON.stringify(attrs)}`);
             if (w.updateError) return { data: null, error: w.updateError };
+            if (attrs.email && w.updateEmailError) return { data: null, error: w.updateEmailError };
             if (attrs.phone && w.accounts[id]) w.accounts[id].phone = String(attrs.phone);
             return { data: null, error: null };
           },
@@ -96,9 +120,11 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
       },
       from: (table: string) => query(table),
       rpc: async (fn: string, args: Record<string, unknown>) => {
-        w.calls.push(`rpc:${fn}${fn === '_revoke_user_sessions' ? `:${String(args.p_user)}` : ''}`);
-        if (fn === 'prepare_account_deletion') return { data: {}, error: null };
-        if (fn === '_revoke_user_sessions') return { data: 2, error: null };
+        w.calls.push(`rpc:${fn}${fn === '_revoke_user_sessions'
+          ? `:${String(args.p_user)}${args.p_freeze_gifts_by ? `:freeze-by:${String(args.p_freeze_gifts_by)}` : ''}`
+          : ''}`);
+        if (fn === 'prepare_account_deletion') return w.prepareError ? { data: null, error: w.prepareError } : { data: {}, error: null };
+        if (fn === '_revoke_user_sessions') return w.revokeError ? { data: null, error: w.revokeError } : { data: { sessions: 2 }, error: null };
         if (fn === 'mailable_user_emails') return { data: [], error: null };
         if (fn === 'lookup_auth_user_by_contact') {
           const digits = String(args.p_phone ?? '').replace(/\D/g, '');
@@ -126,20 +152,28 @@ const MKT = 'a0000000-0000-4000-8000-000000000004';
 let handler: (req: Request) => Promise<Response>;
 beforeAll(async () => {
   vi.stubGlobal('Deno', { env: { get: (n: string) => env[n] }, serve: (h: typeof handler) => { handler = h; } });
-  vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: { body?: string }) => {
+    w.fetches.push({ url: String(url), body: JSON.parse(init?.body ?? '{}') });
+    return new Response('{}', { status: 200 });
+  }));
   await import('./index.ts');
 });
 
 const base = (over: Partial<Account>): Account => ({
   role: 'customer', is_active: true, phone: null, phone_confirmed_at: null, email: 'x@tricigo.app',
-  banned_until: null, profile: null, balance: 0, rides: 0, ledger: 0, ...over,
+  banned_until: null, profile: null, balance: 0, rides: 0, ledger: 0, onTrip: false, payments: 0, companies: 0, ...over,
 });
 
 beforeEach(() => {
   w.calls = [];
   w.inserts = [];
+  w.fetches = [];
   w.rpc = {};
   w.updateError = null;
+  w.updateEmailError = null;
+  w.revokeError = null;
+  w.prepareError = null;
+  w.insertError = {};
   w.caller = NEW;
   w.accounts = {
     [OLD]: base({ role: 'driver', phone: '5355550171', phone_confirmed_at: '2026-07-01', email: 'viejo@gmail.com', profile: { id: 'p-old', status: 'approved' } }),
@@ -158,6 +192,7 @@ const post = (body: Record<string, unknown>) =>
 
 const ok = { result: 'ok', target_user_id: OLD, email: 'viejo@gmail.com' };
 const changed = () => w.calls.filter((c) => /^(deleteUser|updateUserById|rpc:_revoke)/.test(c));
+const sms = () => w.fetches.filter((f) => f.url.endsWith('/functions/v1/send-sms'));
 
 describe('move-driver-phone — recover', () => {
   it('counts calls per client IP', async () => {
@@ -191,17 +226,106 @@ describe('move-driver-phone — recover', () => {
     expect(changed()).toEqual([]);
   });
 
-  it('signs the old account out, deletes the empty one, then moves the number and hands back a sign-in', async () => {
+  it('deletes the empty account, signs the old one out, then moves the number and hands back a sign-in', async () => {
     w.rpc.email_code_check = ok;
     const res = await post({ mode: 'recover', code: '123456' });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ success: true, token_hash: 'hash-for-viejo@gmail.com', phone_moved: true });
     expect(changed()).toEqual([
-      `rpc:_revoke_user_sessions:${OLD}`,
       `deleteUser:${NEW}`,
+      `rpc:_revoke_user_sessions:${OLD}`,
       `updateUserById:${OLD}:{"phone":"+5355550134","phone_confirm":true}`,
     ]);
     expect(w.calls).toContain(`update:users:${OLD}:{"phone":"+5355550134"}`);
+    // The old number hears about it; the self-service recovery freezes nothing.
+    expect(sms()).toHaveLength(1);
+    expect(sms()[0].body).toMatchObject({ user_id: OLD, phone: '+5355550171', event_type: 'driver_phone_moved' });
+    expect(String(sms()[0].body.body)).toContain('terminado en 34');
+    const audit = w.inserts.find((i) => i.table === 'security_audit_log');
+    expect(audit?.row).toMatchObject({
+      action: 'driver_account_recovered',
+      details: { deleted_account: NEW, phone_moved: true, old_phone: '5355550171', new_phone: '+5355550134' },
+    });
+  });
+
+  it('checks the new account before the code is spent', async () => {
+    w.rpc.email_code_check = ok;
+    w.accounts[NEW].payments = 1;
+    const res = await post({ mode: 'recover', code: '123456' });
+    expect(await res.json()).toMatchObject({ error: 'target_not_empty', blockers: ['has_payments'] });
+    expect(w.calls).not.toContain('rpc:email_code_check');
+  });
+
+  it('a refusal of the database step comes back with its reason, and nobody is signed out', async () => {
+    w.rpc.email_code_check = ok;
+    w.prepareError = { message: 'pago', code: 'P0001', details: 'deletion_payment_pending' };
+    const res = await post({ mode: 'recover', code: '123456' });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'target_not_empty', blockers: ['payment_pending'] });
+    expect(changed()).toEqual([]);
+  });
+
+  it('when the old account cannot be signed out, the number does not move', async () => {
+    w.rpc.email_code_check = ok;
+    w.revokeError = { message: 'Could not find the function' };
+    const res = await post({ mode: 'recover', code: '123456' });
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'revoke_failed' });
+    expect(w.calls.some((c) => c.startsWith('updateUserById'))).toBe(false);
+  });
+
+  it('never moves a driver in the middle of a trip', async () => {
+    w.rpc.email_code_check = ok;
+    w.accounts[OLD].onTrip = true;
+    const res = await post({ mode: 'recover', code: '123456' });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'driver_on_trip' });
+    expect(changed()).toEqual([]);
+  });
+
+  it('a synthetic login address moves with the number, so the old number can open an account again', async () => {
+    w.rpc.email_code_check = { ...ok, email: 'viejo@gmail.com' };
+    w.accounts[OLD].email = 'phone_5355550171@tricigo.app';
+    const res = await post({ mode: 'recover', code: '123456' });
+    expect(await res.json()).toEqual({ success: true, token_hash: null, phone_moved: true });
+    expect(changed()).toContain(
+      `updateUserById:${OLD}:{"phone":"+5355550134","phone_confirm":true,"email":"phone_5355550134@tricigo.app","email_confirm":true}`,
+    );
+  });
+
+  it('an unconfirmed number of the caller is not moved', async () => {
+    w.rpc.email_code_check = ok;
+    w.accounts[NEW].phone_confirmed_at = null;
+    const res = await post({ mode: 'recover', code: '123456' });
+    expect(await res.json()).toEqual({ success: true, token_hash: 'hash-for-viejo@gmail.com', phone_moved: false });
+    expect(w.calls.some((c) => c.startsWith('updateUserById'))).toBe(false);
+  });
+
+  it('the code of the caller\'s own account is refused', async () => {
+    w.rpc.email_code_check = { ...ok, target_user_id: NEW };
+    const res = await post({ mode: 'recover', code: '123456' });
+    expect(await res.json()).toEqual({ error: 'same_account' });
+    expect(changed()).toEqual([]);
+  });
+
+  it('never recovers into a banned or blocked account', async () => {
+    w.rpc.email_code_check = ok;
+    w.accounts[OLD].banned_until = '2999-01-01T00:00:00Z';
+    expect(await (await post({ mode: 'recover', code: '123456' })).json()).toEqual({ error: 'old_account_unavailable' });
+    w.accounts[OLD].banned_until = null;
+    w.accounts[OLD].is_active = false;
+    expect(await (await post({ mode: 'recover', code: '123456' })).json()).toEqual({ error: 'old_account_unavailable' });
+    expect(changed()).toEqual([]);
+  });
+
+  it('a failed audit row is logged and the recovery still answers', async () => {
+    w.rpc.email_code_check = ok;
+    w.insertError.security_audit_log = { message: 'insert failed' };
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await post({ mode: 'recover', code: '123456' });
+    expect(res.status).toBe(200);
+    expect(spy.mock.calls.some((c) => String(c[0]).includes('audit row for the recovery'))).toBe(true);
+    spy.mockRestore();
   });
 
   it('a Google account has no number to move: it only signs in to the old account', async () => {
@@ -303,19 +427,93 @@ describe('move-driver-phone — staff', () => {
     expect(changed()).toEqual([]);
   });
 
-  it('an empty holder is deleted first; the driver is signed out and gets the number; admin_actions records it', async () => {
+  it('an empty holder is deleted first; the driver is signed out, gifts frozen, and gets the number; admin_actions records it', async () => {
     const res = await staff();
     expect(res.status).toBe(200);
     expect(changed()).toEqual([
       `deleteUser:${NEW}`,
-      `rpc:_revoke_user_sessions:${OLD}`,
+      `rpc:_revoke_user_sessions:${OLD}:freeze-by:${OPS}`,
       `updateUserById:${OLD}:{"phone":"+5355550134","phone_confirm":true}`,
     ]);
     const audit = w.inserts.find((i) => i.table === 'admin_actions');
     expect(audit?.row).toMatchObject({
       admin_id: OPS, action: 'move_driver_phone', target_type: 'user', target_id: OLD,
-      old_values: { phone: '5355550171' }, new_values: { phone: '+5355550134', deleted_holder: NEW }, reason: 'cambió de número',
+      old_values: { phone: '5355550171' },
+      new_values: { phone: '+5355550134', deleted_holder: NEW, gifts_frozen_hours: 72 },
+      reason: 'cambió de número',
     });
+    expect(sms()).toHaveLength(1);
+    expect(sms()[0].body).toMatchObject({ user_id: OLD, phone: '+5355550171', event_type: 'driver_phone_moved' });
+    expect(String(sms()[0].body.body)).toContain('terminado en 34');
+  });
+
+  it('when the driver cannot be signed out, the number does not move', async () => {
+    w.revokeError = { message: 'boom' };
+    const res = await staff();
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'revoke_failed' });
+    expect(w.calls.some((c) => c.startsWith('updateUserById'))).toBe(false);
+    expect(sms()).toHaveLength(0);
+  });
+
+  it('a synthetic login address moves with the number; if GoTrue refuses it, only the phone moves', async () => {
+    w.accounts[OLD].email = 'phone_5355550171@tricigo.app';
+    w.updateEmailError = { message: 'email address already registered' };
+    const res = await staff();
+    expect(res.status).toBe(200);
+    expect(changed().filter((c) => c.startsWith('updateUserById'))).toEqual([
+      `updateUserById:${OLD}:{"phone":"+5355550134","phone_confirm":true,"email":"phone_5355550134@tricigo.app","email_confirm":true}`,
+      `updateUserById:${OLD}:{"phone":"+5355550134","phone_confirm":true}`,
+    ]);
+  });
+
+  it('a failed audit row is logged, with who moved whom', async () => {
+    w.insertError.admin_actions = { message: 'insert failed' };
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await staff();
+    expect(res.status).toBe(200);
+    const line = spy.mock.calls.map((c) => String(c[0])).find((c) => c.includes('audit row for the move'));
+    expect(line).toContain(OLD);
+    expect(line).toContain(OPS);
+    spy.mockRestore();
+  });
+
+  it('never moves a driver in the middle of a trip, nor a blocked or banned one', async () => {
+    w.accounts[OLD].onTrip = true;
+    expect(await (await staff()).json()).toEqual({ error: 'driver_on_trip' });
+    expect(await (await post({ mode: 'staff_preview', driver_user_id: OLD, new_phone: '55550134' })).json()).toEqual({ error: 'driver_on_trip' });
+    w.accounts[OLD].onTrip = false;
+    w.accounts[OLD].is_active = false;
+    expect(await (await staff()).json()).toEqual({ error: 'driver_blocked' });
+    w.accounts[OLD].is_active = true;
+    w.accounts[OLD].banned_until = '2999-01-01T00:00:00Z';
+    expect(await (await staff()).json()).toEqual({ error: 'driver_blocked' });
+    expect(changed()).toEqual([]);
+  });
+
+  it('never moves a staff account', async () => {
+    w.accounts[OLD].role = 'operator';
+    const res = await staff();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'target_is_staff' });
+    expect(changed()).toEqual([]);
+  });
+
+  it('a holder whose number is not confirmed is not a proven number', async () => {
+    w.accounts[NEW].phone_confirmed_at = null;
+    const res = await staff();
+    expect(await res.json()).toEqual({ error: 'number_not_verified' });
+    expect(changed()).toEqual([]);
+  });
+
+  it('a blocked holder, or one with payments or a company, is not deleted', async () => {
+    w.accounts[NEW].is_active = false;
+    expect(await (await staff()).json()).toMatchObject({ error: 'target_not_empty', blockers: ['is_blocked'] });
+    w.accounts[NEW].is_active = true;
+    w.accounts[NEW].payments = 2;
+    w.accounts[NEW].companies = 1;
+    expect(await (await staff()).json()).toMatchObject({ error: 'target_not_empty', blockers: ['has_payments', 'owns_company'] });
+    expect(changed()).toEqual([]);
   });
 
   it('a holder with money is refused, and nothing is deleted', async () => {
