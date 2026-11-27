@@ -14,6 +14,14 @@
 // - 600px max width (industry standard, mobile collapses to 100%)
 // - System font stack (no @font-face — webmail clients strip it)
 // - Hosted PNG logo (CIDs and base64 fail on iOS Mail dark mode)
+//
+// Dark mode: the logo is ONE all-white image on the brand orange band.
+// The Gmail apps (Android and iOS) ignore prefers-color-scheme and darken
+// light backgrounds on their own, but never touch images, so a dark logo on
+// the white card (or a light/dark swap) disappears there: that was the
+// header from #395 until 2026-11. The orange is a mid-lightness color the
+// clients leave alone, so the band and the hero look the same everywhere.
+// Do not move the logo back onto the white card.
 // ============================================================
 
 // ── Design tokens — re-exported from the shared brand module so
@@ -115,7 +123,7 @@ export function wrapHtml(opts: LayoutOptions): string {
   const heroBlock = hero
     ? `
       <tr>
-        <td bgcolor="${COLORS.primary}" style="padding: 32px 32px 28px; text-align: center;">
+        <td bgcolor="${COLORS.primary}" style="padding: 20px 32px 28px; text-align: center;">
           <h1 style="margin: 0 0 ${hero.subtitle ? '8px' : '0'}; font-family: ${FONT_STACK}; font-size: 24px; font-weight: 700; color: #FFFFFF; letter-spacing: -0.01em;">
             ${escapeHtml(hero.title)}
           </h1>
@@ -155,15 +163,6 @@ export function wrapHtml(opts: LayoutOptions): string {
   <meta name="color-scheme" content="light dark">
   <meta name="supported-color-schemes" content="light dark">
   <title>TriciGo</title>
-  <style>
-    /* Light/dark logo swap. Clients that honor prefers-color-scheme show the
-       white wordmark on dark backgrounds; clients that strip <style> simply
-       keep the default-visible dark wordmark (graceful fallback). */
-    @media (prefers-color-scheme: dark) {
-      .logo-light { display: none !important; }
-      .logo-dark { display: block !important; }
-    }
-  </style>
 </head>
 <body style="margin: 0; padding: 0; background-color: ${COLORS.bgPage}; font-family: ${FONT_STACK};">
 ${preheaderBlock}
@@ -172,20 +171,15 @@ ${preheaderBlock}
     <td align="center" style="padding: 24px 12px;">
       <table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" style="max-width: 600px; width: 100%; background-color: ${COLORS.bgCard}; border-radius: 12px; overflow: hidden; box-shadow: 0 1px 3px rgba(15,23,42,0.05);">
         <tr>
-          <td style="padding: 28px 32px 20px; text-align: center;">
+          <td bgcolor="${COLORS.primary}" style="padding: 28px 32px ${hero ? '0' : '24px'}; text-align: center; background-color: ${COLORS.primary};">
             <a href="${WEB_ORIGIN}" target="_blank" rel="noopener"
                style="display: inline-block; text-decoration: none;">
-              <!-- Transparent, antialiased wordmark (3x: 504x120, shown at 168x40 —
-                   crisp on high-DPI mail apps; regenerated from the HD master by
-                   scripts/regenerate-brand-images.js). Light/dark swap: dark wordmark
-                   by default (and the fallback when a client strips the <style> rule),
-                   white wordmark on dark backgrounds via prefers-color-scheme. -->
-              <img class="logo-light" src="${WEB_ORIGIN}/logo-email-light.png" alt="TriciGo" width="168" height="40"
-                   style="display: block; width: 168px; height: 40px; border: 0; outline: none; -ms-interpolation-mode: bicubic;">
-              <!-- alt="" so the swap's second image doesn't duplicate "TriciGo"
-                   in inbox preview text; the visible/fallback light logo carries the alt. -->
-              <img class="logo-dark" src="${WEB_ORIGIN}/logo-email-dark.png" alt="" width="168" height="40"
-                   style="display: none; width: 168px; height: 40px; border: 0; outline: none; -ms-interpolation-mode: bicubic;">
+              <!-- All-white wordmark (3x: 504x120, shown at 168x40, crisp on high-DPI
+                   mail apps; regenerated from the HD master by
+                   scripts/regenerate-brand-images.js). The alt text is styled white so
+                   it still reads on the orange when a client blocks images. -->
+              <img src="${WEB_ORIGIN}/logo-email-on-orange.png" alt="TriciGo" width="168" height="40"
+                   style="display: block; width: 168px; height: 40px; border: 0; outline: none; -ms-interpolation-mode: bicubic; font-family: ${FONT_STACK}; font-size: 24px; font-weight: 700; color: #FFFFFF;">
             </a>
           </td>
         </tr>
