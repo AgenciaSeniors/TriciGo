@@ -16,7 +16,7 @@ function chain(table: string) {
   calls.push(entry);
   const queued = results.shift() ?? { data: [], error: null };
   const proxy: Record<string, unknown> = {};
-  for (const op of ['select', 'eq', 'in', 'gte', 'lt', 'lte', 'or', 'ilike', 'order', 'range', 'limit', 'maybeSingle', 'single']) {
+  for (const op of ['select', 'eq', 'in', 'gt', 'gte', 'lt', 'lte', 'or', 'ilike', 'order', 'range', 'limit', 'maybeSingle', 'single']) {
     proxy[op] = (...args: unknown[]) => {
       entry.ops.push([op, args]);
       return proxy;
@@ -43,6 +43,7 @@ vi.mock('../../client', () => ({
 }));
 
 import { panelReadService, parseProductFailures } from '../panel-read.service';
+import { driverSearch, postgrestQuote } from '../_search';
 
 beforeEach(() => {
   calls.length = 0;
@@ -104,7 +105,7 @@ describe('panelReadService.getDrivers', () => {
     const rows = await panelReadService.getDrivers(0, 20, { search: 'Die', vehicleType: 'triciclo', ratingMin: 4 });
     expect(calls[0]!.table).toBe('panel_driver_profiles');
     expect(calls[0]!.ops).toEqual(expect.arrayContaining([
-      ['ilike', ['full_name', '%Die%']],
+      ['or', ['full_name.ilike."%Die%",plate_number.ilike."%Die%"']],
       ['eq', ['vehicle_type', 'triciclo']],
       ['gte', ['rating_avg', 4]],
     ]));
@@ -118,6 +119,75 @@ describe('panelReadService.getDrivers', () => {
     await panelReadService.getDrivers(0, 20, { status: 'approved' });
     expect(calls[0]!.ops.some(([op, args]) => op === 'eq' && args[0] === 'status')).toBe(false);
     expect(calls[1]!.ops).toContainEqual(['eq', ['status', 'approved']]);
+  });
+
+  it('searches by phone when the text is a phone number, in any way it is written', async () => {
+    await panelReadService.getDrivers(0, 20, { search: '+53 5555-0100' });
+    await panelReadService.getDrivers(0, 20, { search: '5555 0100' });
+    expect(calls[0]!.ops).toContainEqual(['ilike', ['phone', '%5355550100%']]);
+    expect(calls[1]!.ops).toContainEqual(['ilike', ['phone', '%55550100%']]);
+    expect(calls[0]!.ops.some(([op]) => op === 'or')).toBe(false);
+  });
+
+  it('filters by province, connection, trips and sign-up date', async () => {
+    const now = Date.parse('2026-11-27T20:00:00.000Z');
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    try {
+      await panelReadService.getDrivers(0, 20, { province: 'la_habana', connection: 'online', trips: 'none', registered: 'last_7d' });
+      await panelReadService.getDrivers(0, 20, { connection: 'active_7d', trips: 'some', registered: 'last_30d' });
+      await panelReadService.getDrivers(0, 20, { connection: 'inactive_7d' });
+    } finally {
+      vi.useRealTimers();
+    }
+    const sevenDaysAgo = new Date(now - 7 * 86_400_000).toISOString();
+    const thirtyDaysAgo = new Date(now - 30 * 86_400_000).toISOString();
+    expect(calls[0]!.ops).toEqual(expect.arrayContaining([
+      ['eq', ['province', 'la_habana']],
+      ['eq', ['is_online', true]],
+      ['eq', ['total_rides_completed', 0]],
+      ['gte', ['created_at', sevenDaysAgo]],
+    ]));
+    expect(calls[1]!.ops).toEqual(expect.arrayContaining([
+      ['gte', ['last_heartbeat_at', sevenDaysAgo]],
+      ['gt', ['total_rides_completed', 0]],
+      ['gte', ['created_at', thirtyDaysAgo]],
+    ]));
+    expect(calls[2]!.ops).toContainEqual(['lt', ['last_heartbeat_at', sevenDaysAgo]]);
+  });
+
+  it('adds no filter for an empty search or the "any" options', async () => {
+    await panelReadService.getDrivers(0, 20, { search: '   ' });
+    const ops = calls[0]!.ops.map(([op]) => op);
+    expect(ops).toEqual(['select', 'order', 'range']);
+  });
+});
+
+describe('driverSearch', () => {
+  it('reads a phone number written with spaces, dashes, dots, parentheses or a plus', () => {
+    expect(driverSearch('+53 5 555-0100')).toEqual({ kind: 'phone', pattern: '%5355550100%' });
+    expect(driverSearch('(53) 5555.0100')).toEqual({ kind: 'phone', pattern: '%5355550100%' });
+    expect(driverSearch('555')).toEqual({ kind: 'phone', pattern: '%555%' });
+  });
+
+  it('searches name and plate for anything else, and for fewer than 3 digits', () => {
+    expect(driverSearch('Ana')).toEqual({ kind: 'text', or: 'full_name.ilike."%Ana%",plate_number.ilike."%Ana%"' });
+    expect(driverSearch('P123456')).toMatchObject({ kind: 'text' });
+    expect(driverSearch('12')).toMatchObject({ kind: 'text' });
+  });
+
+  it('keeps a comma, a parenthesis, a quote or a wildcard inside the value', () => {
+    expect(driverSearch('Pérez, Ana')).toEqual({
+      kind: 'text', or: 'full_name.ilike."%Pérez, Ana%",plate_number.ilike."%Pérez, Ana%"',
+    });
+    // % and _ are escaped for LIKE (\% \_), and the backslash is escaped again for PostgREST.
+    expect(postgrestQuote('%50\\%%')).toBe('"%50\\\\%%"');
+    expect(postgrestQuote('el "Flaco"')).toBe('"el \\"Flaco\\""');
+  });
+
+  it('answers null for an empty search', () => {
+    expect(driverSearch('')).toBeNull();
+    expect(driverSearch('   ')).toBeNull();
   });
 });
 
