@@ -4,19 +4,46 @@
 
 **Goal:** every ride offer and every ride record the vehicle that serves it, and the passenger, the shared tracking link, the delivery link and the admin read that vehicle instead of "an active vehicle of the driver".
 
-**Architecture:** two nullable columns (`rides.vehicle_id`, `ride_offers.vehicle_id`) filled by two SECURITY DEFINER triggers that use one helper (`_driver_vehicle_for_service`), so every path that sets a driver (accept, support assignment, reclaim, release) is covered without touching `accept_ride_v2`, `dispatch_ride` or `find_best_drivers`. Four reader functions are patched in place (md5-guarded) and the `v_select` policy is altered so a passenger can only read the vehicles of their own rides, which also fixes the installed passenger apps. One TypeScript change in `rideService.getRideWithDriver`.
+**Architecture:** two nullable columns (`rides.vehicle_id`, `ride_offers.vehicle_id`) filled by two SECURITY DEFINER triggers that use one helper (`_driver_vehicle_for_service`), so every path that sets a driver (accept, support assignment, reclaim, release) is covered without touching `accept_ride_v2`, `dispatch_ride` or `find_best_drivers`. Four reader functions are patched in place (md5-guarded) and the `v_select` policy is altered so a passenger can only read the vehicles of their own rides, which also fixes the installed passenger apps. Two TypeScript changes, in `rideService.getRideWithDriver` and in the passenger receipt (`getReceiptData`).
 
 **Tech Stack:** Postgres 17 (Supabase), plpgsql, the migration rehearsal harness (`supabase/tests/`), TypeScript, vitest.
 
 **Spec:** `docs/superpowers/specs/2026-11-26-multi-vehicle-drivers-design.md` (delivery 1). Deliveries 2 and 3 get their own plans once this one is applied, because they start from the bodies this one changes.
 
-**Review before code:** this plan touches dispatch (`ride_offers`) and access (`v_select`). CLAUDE.md asks for `cross-plan-tricigo` on it before implementing. That skill needs the `cross-review` runner and Codex, which this PC (Luis Manuel's) does not have: Eduardo runs it, or the owner decides to skip it for this plan.
+**Review before code:** this plan touches dispatch (`ride_offers`) and access (`v_select`). CLAUDE.md asks for `cross-plan-tricigo` on it before implementing. The `cross-review` runner and Codex were installed on this PC (Luis Manuel's) on 2026-11-27; the review result goes in the "Plan review" section at the end.
 
 **Measured in prod on 2026-11-26** (the numbers the migration and the tests rely on):
 - 340 approved drivers, each with exactly one active vehicle; 126 rides with a driver out of 453.
 - Live bodies (md5 of `prosrc` / length): `get_shared_ride_by_token(text)` `1d7c2393b23815fdcc7f32060444cde9`/1037, `get_public_delivery_by_token(text)` `fcc1b33723bb0b9bbd2368db29021873`/1042, `admin_list_deliveries(text,text,text,timestamptz,timestamptz,integer,integer)` `c065b9a2ca22fbecf51eec77fb18aa37`/2383, `admin_active_ride_context(uuid)` `200497cb339a889966af5794ddda2fad`/5609, `_vehicle_types_for_service(text)` `5299ab645064c495257109e7e53c6e4e`/554.
 - The text to replace appears exactly once in the first three (`ON v.driver_id = r.driver_id AND v.is_active = true` in the first, `... = TRUE` in the other two) and exactly twice in `admin_active_ride_context` (`v.driver_id = dp.id AND v.is_active ORDER BY v.created_at DESC LIMIT 1`). `admin_active_ride_context` declares `v_ride public.rides%ROWTYPE` and fills it with `SELECT *`.
 - BEFORE UPDATE triggers of `rides`, by name: `rides_client_write_guard` first (00634 requires it), `rides_enforce_active_city`, `rides_finish_state_reset`, `rides_sync_coords_trg`, `rides_validate_promo_discount`, `trg_*`. `enforce_ride_update_columns` is a deny list and does not mention `vehicle_id`. `rides_client_write_guard` is an allow list without `vehicle_id`, so a client cannot write it.
+
+**Re-measured on 2026-11-27, before the plan review:** the five md5 values above are unchanged; 00707 is still free (master ends at 00704, open PRs hold 00705, 00706, 00662, 00569); 471 approved drivers, none with two or more active vehicles; 127 rides with a driver out of 458, none whose driver lacks an active vehicle. Functions whose body updates `rides` and assigns `driver_id` (regex over `prosrc`): `_reclaim_released_ride`, `accept_ride_v2`, `admin_assign_ride_to_driver`, `admin_release_active_ride`, `anonymize_old_rides`, `complete_ride_and_pay`, `release_rides_from_dead_drivers`, `update_ride_status_v2`, all SECURITY DEFINER. Functions that insert into `ride_offers`: `dispatch_ride`, `admin_offer_ride_to_driver`.
+
+## Verification commands for the reviewer
+
+There is no Postgres on this PC, so the migration cannot be rehearsed before it is written. The live definitions it depends on were exported from prod (read-only) on 2026-11-27 to a folder outside the repository; its path is in the review note (`$LIVE` below). Each file starts with its `md5(prosrc)/length`.
+
+```bash
+# The text each reader patch replaces appears the expected number of times in the live body (1, 1, 1, 2).
+grep -ciE 'ON v.driver_id = r.driver_id AND v.is_active = true' "$LIVE/get_shared_ride_by_token.sql" "$LIVE/get_public_delivery_by_token.sql" "$LIVE/admin_list_deliveries.sql"
+grep -o 'v.driver_id = dp.id AND v.is_active ORDER BY v.created_at DESC LIMIT 1' "$LIVE/admin_active_ride_context.sql" | wc -l
+grep -n 'v_ride' "$LIVE/admin_active_ride_context.sql" | head
+# BEFORE UPDATE triggers of rides in name order; rides_set_vehicle would sort after rides_client_write_guard.
+grep -E 'BEFORE (INSERT OR )?UPDATE.* ON public.rides ' "$LIVE/vehicles-policies-and-triggers.txt" | sed -E 's/CREATE (CONSTRAINT )?TRIGGER ([^ ]+).*/\2/' | sort
+# What a client may write in rides (allow list) and what the deny list blocks.
+grep -n "c_client_columns\|ARRAY\[" "$LIVE/tg_rides_client_write_guard.sql"
+grep -n "driver_id\|vehicle" "$LIVE/enforce_ride_update_columns.sql"
+# Who writes rides.driver_id and who inserts ride_offers, and the current v_select.
+cat "$LIVE/writers-and-counts.txt"
+grep '"v_select"' "$LIVE/vehicles-policies-and-triggers.txt"
+# The passenger's current vehicle read (driver_id + is_active + limit 1), the one Task 4 changes.
+sed -n '1135,1165p' packages/api/src/services/ride.service.ts
+# The rehearsal template the plan copies, and the suites that pass today.
+ls supabase/tests/_template/
+pnpm --filter @tricigo/api exec vitest run src/services/__tests__/ride.test.ts   # 151 passed on 2026-11-27
+pnpm -s check:migration-grants                                                   # passes on 2026-11-27
+```
 
 ## Files
 
@@ -26,7 +53,7 @@
 - Create: `supabase/tests/00707/tests.sql` — the checks.
 - Create: `supabase/tests/00707/negative.sh` — negative tests of the migration's self-checks.
 - Modify: `packages/types/src/ride.ts` (`interface Ride`, after `driver_id`).
-- Modify: `packages/api/src/services/ride.service.ts` (`getRideWithDriver`, the "Fetch vehicle" block, around line 1145).
+- Modify: `packages/api/src/services/ride.service.ts` (`getRideWithDriver`, the "Fetch vehicle" block, around line 1145, and `getReceiptData`, the passenger plate, around line 2834).
 - Modify: `packages/api/src/services/__tests__/ride.test.ts` (new `describe` at the end).
 - Modify: `CLAUDE.md` (a short section after the migration is applied).
 
@@ -830,7 +857,7 @@ git commit -m "test(migrations): negative tests of 00707's self-checks"
 
 **Files:**
 - Modify: `packages/types/src/ride.ts` (`interface Ride`)
-- Modify: `packages/api/src/services/ride.service.ts` (`getRideWithDriver`, "Fetch vehicle")
+- Modify: `packages/api/src/services/ride.service.ts` (`getRideWithDriver`, "Fetch vehicle"; `getReceiptData`, passenger plate)
 - Test: `packages/api/src/services/__tests__/ride.test.ts`
 
 - [ ] **Step 1: Write the failing tests**
@@ -954,7 +981,96 @@ pnpm --filter @tricigo/api exec vitest run src/services/__tests__/ride.test.ts
 ```
 Expected: the whole file passes, the three new tests included.
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 6: The passenger receipt shows the plate of the ride's vehicle**
+
+`getReceiptData(rideId, 'passenger')` reads the plate with an embed, `driver_profiles.select('user_id, vehicles(plate_number)')`, and takes the first row: today any vehicle of the driver, after the new `v_select` any vehicle of any of the passenger's rides with that driver. Its ride select lists columns by name, so adding `vehicle_id` there would fail before 00707 (42703); the plate is read with a separate query that falls back to the embed on any error.
+
+Append to `packages/api/src/services/__tests__/ride.test.ts`:
+
+```ts
+describe('rideService.getReceiptData — plate of the ride vehicle (00707)', () => {
+  const AUTO_ID = 'c0000000-0000-4000-8000-000000000002';
+  const ride = {
+    id: UUID.RIDE_1, customer_id: UUID.USER_1, driver_id: UUID.DRIVER_1, service_type: 'auto_standard',
+    payment_method: 'cash', pickup_address: 'A', dropoff_address: 'B', final_fare_cup: 1000,
+    estimated_fare_cup: 1000, final_fare_trc: 1000, estimated_fare_trc: 1000, discount_amount_cup: 0,
+    surge_multiplier: 1, tip_amount: 0, exchange_rate_usd_cup: null, actual_distance_m: 1000,
+    estimated_distance_m: 1000, actual_duration_s: 300, estimated_duration_s: 300,
+    completed_at: '2026-11-27T12:00:00Z', created_at: '2026-11-27T11:50:00Z',
+  };
+
+  function wire(rideVehicle: { data: unknown; error: unknown }) {
+    const rideChain = createMockQueryChain({ data: ride, error: null });
+    const rideVehicleChain = createMockQueryChain(rideVehicle);
+    const vehicleChain = createMockQueryChain({ data: { plate_number: 'A222222' }, error: null });
+    const profileChain = createMockQueryChain({
+      data: { user_id: UUID.USER_2, vehicles: [{ plate_number: 'M111111' }] }, error: null,
+    });
+    const emptyChain = createMockQueryChain({ data: null, error: null });
+    let rideCalls = 0;
+    mockFrom.mockImplementation(((table: string) => {
+      if (table === 'rides') return rideCalls++ === 0 ? rideChain : rideVehicleChain;
+      if (table === 'vehicles') return vehicleChain;
+      if (table === 'driver_profiles') return profileChain;
+      return emptyChain;
+    }) as never);
+    return { vehicleChain };
+  }
+
+  afterEach(() => {
+    mockFrom.mockImplementation(() => createMockQueryChain());
+  });
+
+  it('prints the plate of the vehicle the ride records', async () => {
+    const { vehicleChain } = wire({ data: { vehicle_id: AUTO_ID }, error: null });
+    const data = await rideService.getReceiptData(UUID.RIDE_1, 'passenger');
+    expect(vehicleChain.eq).toHaveBeenCalledWith('id', AUTO_ID);
+    expect(data.vehiclePlate).toBe('A222222');
+  });
+
+  it('prints no plate when the ride records no vehicle', async () => {
+    wire({ data: { vehicle_id: null }, error: null });
+    const data = await rideService.getReceiptData(UUID.RIDE_1, 'passenger');
+    expect(data.vehiclePlate).toBeNull();
+  });
+
+  it('falls back to the driver vehicle before 00707 (the column does not exist)', async () => {
+    wire({ data: null, error: { code: '42703', message: 'column rides.vehicle_id does not exist' } });
+    const data = await rideService.getReceiptData(UUID.RIDE_1, 'passenger');
+    expect(data.vehiclePlate).toBe('M111111');
+  });
+});
+```
+
+Run `pnpm --filter @tricigo/api exec vitest run src/services/__tests__/ride.test.ts -t "plate of the ride vehicle"`: the first two fail (the plate comes from the embed). If the receipt reads another table this wiring does not answer and the test throws, add that table to `wire` rather than changing the service.
+
+In `getReceiptData`, inside `if (variant === 'passenger')`, replace the two lines that compute `vehicleArr` and `vehiclePlate` by:
+
+```ts
+      // 00707: the plate of the vehicle that served this ride. Before 00707
+      // rides has no vehicle_id (the select errors) and the driver's vehicle
+      // from the embed is the only thing to show.
+      const { data: rideVehicle, error: rideVehicleErr } = await supabase
+        .from('rides')
+        .select('vehicle_id')
+        .eq('id', rideId)
+        .maybeSingle();
+      let vehiclePlate: string | null;
+      if (!rideVehicleErr) {
+        const vehicleId = (rideVehicle as { vehicle_id: string | null } | null)?.vehicle_id ?? null;
+        const { data: vehicle } = vehicleId
+          ? await supabase.from('vehicles').select('plate_number').eq('id', vehicleId).maybeSingle()
+          : { data: null };
+        vehiclePlate = (vehicle as { plate_number: string } | null)?.plate_number ?? null;
+      } else {
+        const vehicleArr = driverProfile?.vehicles as { plate_number: string }[] | { plate_number: string } | null | undefined;
+        vehiclePlate = Array.isArray(vehicleArr) ? vehicleArr[0]?.plate_number ?? null : vehicleArr?.plate_number ?? null;
+      }
+```
+
+Run the whole file again: it passes, the six new tests included.
+
+- [ ] **Step 7: Commit**
 
 ```bash
 git add packages/types/src/ride.ts packages/api/src/services/ride.service.ts packages/api/src/services/__tests__/ride.test.ts
@@ -1080,7 +1196,7 @@ Then confirm by object that nothing stayed (`SELECT column_name FROM information
 ```bash
 git push -u origin feat/multi-vehicle-drivers
 ```
-The PR description follows `.github/pull_request_template.md`: how it was validated with the output (`run.sh none` failing, `run.sh` passing, the CRLF run, `negative.sh`, vitest, `check-types`), the areas from `review:areas`, "Native: none (packages/api and packages/types only, JS)", and "Migration 00707: not applied; the code reads with or without it". The PR includes the spec and this plan. It needs the `Cross-review: <verdict> <id> <sha>` line (required for review areas since 2026-11-22): the cross-review runs on Eduardo's PC with `cross-review-tricigo`.
+The PR description follows `.github/pull_request_template.md`: how it was validated with the output (`run.sh none` failing, `run.sh` passing, the CRLF run, `negative.sh`, vitest, `check-types`), the areas from `review:areas`, "Native: none (packages/api and packages/types only, JS)", and "Migration 00707: not applied; the code reads with or without it". The PR includes the spec and this plan. It needs the `Cross-review: <verdict> <id> <sha>` line (required for review areas since 2026-11-22), from `cross-review-tricigo` run on the commits before the push.
 
 - [ ] **Step 2: Apply the migration** (with the owner's OK for this migration)
 
