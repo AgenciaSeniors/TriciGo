@@ -220,6 +220,7 @@ DO $t$
 DECLARE v_fn text;
 BEGIN
   FOREACH v_fn IN ARRAY ARRAY['public._driver_vehicle_for_service(uuid,text)',
+                              'public._vehicle_serves_ride(uuid,uuid,text)',
                               'public.tg_rides_set_vehicle()', 'public.tg_ride_offers_set_vehicle()'] LOOP
     IF to_regprocedure(v_fn) IS NULL THEN
       PERFORM rehearsal.fail('T17 exists: ' || v_fn);
@@ -349,3 +350,118 @@ BEGIN
 END
 $t$;
 UPDATE public.vehicles SET is_active = true WHERE id = 'c0000000-0000-4000-8000-000000000001';
+
+-- T23 to T27, from the area reviews of the code.
+
+-- T23 a client cannot write rides.vehicle_id (v_select trusts it): the live 00634 guard refuses it,
+-- to another vehicle and to NULL. a…04 on their own delivery d…03.
+DO $t$
+DECLARE v_val text; v_detail text; v_msg text;
+BEGIN
+  FOREACH v_val IN ARRAY ARRAY['c0000000-0000-4000-8000-000000000004', NULL] LOOP
+    v_detail := NULL;
+    BEGIN
+      PERFORM set_config('role', 'authenticated', true);
+      PERFORM set_config('request.jwt.claim.sub', 'a0000000-0000-4000-8000-000000000004', true);
+      UPDATE public.rides SET vehicle_id = v_val::uuid WHERE id = 'd0000000-0000-4000-8000-000000000003';
+      v_detail := 'no error';
+    EXCEPTION WHEN OTHERS THEN
+      GET STACKED DIAGNOSTICS v_detail = PG_EXCEPTION_DETAIL, v_msg = MESSAGE_TEXT;
+    END;
+    PERFORM set_config('role', 'none', true);
+    IF v_detail IS DISTINCT FROM 'ride_column_via_rpc' THEN
+      PERFORM rehearsal.fail('T23 a client cannot write rides.vehicle_id = ' || coalesce(v_val, 'NULL'),
+                             coalesce(v_detail, '') || ' / ' || coalesce(v_msg, ''));
+    END IF;
+  END LOOP;
+END
+$t$;
+
+-- T24 a ride created with a user's JWT starts without a vehicle, even naming a driver and a vehicle
+-- (in prod rides_normalize_scheduling also clears the driver; the scaffold does not have it, so this
+-- proves the trigger on its own), and the passenger cannot read that vehicle. a…04 never rode the
+-- triciclo c…04 (a…01 did, in T11).
+DO $t$
+DECLARE v uuid; v_n integer;
+BEGIN
+  IF NOT rehearsal.has_cols() THEN PERFORM rehearsal.fail('T24 client insert (no column)'); RETURN; END IF;
+  PERFORM set_config('role', 'authenticated', true);
+  PERFORM set_config('request.jwt.claim.sub', 'a0000000-0000-4000-8000-000000000004', true);
+  INSERT INTO public.rides (id, customer_id, driver_id, vehicle_id, service_type, status)
+  VALUES ('d0000000-0000-4000-8000-000000000011', 'a0000000-0000-4000-8000-000000000004',
+          'b0000000-0000-4000-8000-000000000002', 'c0000000-0000-4000-8000-000000000004',
+          'triciclo_basico', 'searching');
+  SELECT count(*) INTO v_n FROM public.vehicles WHERE id = 'c0000000-0000-4000-8000-000000000004';
+  PERFORM set_config('role', 'none', true);
+  SELECT vehicle_id INTO v FROM public.rides WHERE id = 'd0000000-0000-4000-8000-000000000011';
+  IF v IS NOT NULL THEN
+    PERFORM rehearsal.fail('T24 a ride created by a client starts without a vehicle', v::text);
+  END IF;
+  IF v_n <> 0 THEN
+    PERFORM rehearsal.fail('T24b the passenger cannot read the vehicle named in the insert', v_n::text);
+  END IF;
+END
+$t$;
+
+-- T25 support changes the service, then dispatch re-arms the offer: the offer and the ride take a
+-- vehicle that serves the new service (b…01 has moto, Auto and Confort active).
+DO $t$
+DECLARE v uuid;
+BEGIN
+  IF NOT rehearsal.has_cols() THEN PERFORM rehearsal.fail('T25 service change (no column)'); RETURN; END IF;
+  INSERT INTO public.rides (id, customer_id, service_type, status)
+  VALUES ('d0000000-0000-4000-8000-000000000012', 'a0000000-0000-4000-8000-000000000004', 'auto_standard', 'searching');
+  INSERT INTO public.ride_offers (ride_id, driver_profile_id)
+  VALUES ('d0000000-0000-4000-8000-000000000012', 'b0000000-0000-4000-8000-000000000001');
+  UPDATE public.ride_offers SET status = 'expired' WHERE ride_id = 'd0000000-0000-4000-8000-000000000012';
+  UPDATE public.rides SET service_type = 'moto_standard' WHERE id = 'd0000000-0000-4000-8000-000000000012';
+  INSERT INTO public.ride_offers (ride_id, driver_profile_id)
+  VALUES ('d0000000-0000-4000-8000-000000000012', 'b0000000-0000-4000-8000-000000000001')
+  ON CONFLICT (ride_id, driver_profile_id) DO UPDATE SET status = 'pending'
+  WHERE ride_offers.status = 'expired';
+  SELECT vehicle_id INTO v FROM public.ride_offers WHERE ride_id = 'd0000000-0000-4000-8000-000000000012';
+  IF v IS DISTINCT FROM 'c0000000-0000-4000-8000-000000000001' THEN
+    PERFORM rehearsal.fail('T25 a re-armed offer takes a vehicle for the new service', v::text);
+  END IF;
+  -- Even if the offer still pointed at the Auto, accepting must not record it on a moto ride.
+  UPDATE public.ride_offers SET vehicle_id = 'c0000000-0000-4000-8000-000000000002'
+  WHERE ride_id = 'd0000000-0000-4000-8000-000000000012';
+  UPDATE public.rides SET driver_id = 'b0000000-0000-4000-8000-000000000001', status = 'accepted'
+  WHERE id = 'd0000000-0000-4000-8000-000000000012';
+  SELECT vehicle_id INTO v FROM public.rides WHERE id = 'd0000000-0000-4000-8000-000000000012';
+  IF v IS DISTINCT FROM 'c0000000-0000-4000-8000-000000000001' THEN
+    PERFORM rehearsal.fail('T25b accepting never records a vehicle of another type', v::text);
+  END IF;
+END
+$t$;
+
+-- T26 admin_list_deliveries runs, as an admin, and lists the delivery once with its own vehicle
+-- (before 00707 it joined every active vehicle of the driver: three rows for d…03).
+DO $t$
+DECLARE v_n integer; v_type text;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', 'a0000000-0000-4000-8000-000000000009', true);
+  SELECT count(*), max(vehicle_type) INTO v_n, v_type
+  FROM public.admin_list_deliveries() WHERE ride_id = 'd0000000-0000-4000-8000-000000000003';
+  IF v_n <> 1 OR v_type IS DISTINCT FROM 'auto' THEN
+    PERFORM rehearsal.fail('T26 admin_list_deliveries lists the delivery once with its Auto', v_n || ' ' || coalesce(v_type, 'NULL'));
+  END IF;
+END
+$t$;
+
+-- T27 deleting a vehicle leaves the rides it served without a vehicle, never another one of the
+-- driver: the Confort c…03 served d…01 and d…04.
+DO $t$
+DECLARE v_bad text;
+BEGIN
+  IF NOT rehearsal.has_cols() THEN PERFORM rehearsal.fail('T27 delete (no column)'); RETURN; END IF;
+  DELETE FROM public.vehicles WHERE id = 'c0000000-0000-4000-8000-000000000003';
+  SELECT string_agg(id::text || '=' || coalesce(vehicle_id::text, 'NULL'), ', ') INTO v_bad
+  FROM public.rides
+  WHERE id IN ('d0000000-0000-4000-8000-000000000001', 'd0000000-0000-4000-8000-000000000004')
+    AND vehicle_id IS NOT NULL;
+  IF v_bad IS NOT NULL THEN
+    PERFORM rehearsal.fail('T27 a deleted vehicle leaves its rides without a vehicle', v_bad);
+  END IF;
+END
+$t$;

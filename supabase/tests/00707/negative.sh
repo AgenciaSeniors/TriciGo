@@ -40,6 +40,10 @@ expect_fail "N3 a backfill that changes another column" \
   "SET ROLE postgres; CREATE FUNCTION public.tg_touch() RETURNS trigger LANGUAGE plpgsql AS \$x\$ BEGIN NEW.pickup_address := 'changed'; RETURN NEW; END \$x\$; CREATE TRIGGER rides_zz_touch BEFORE UPDATE ON public.rides FOR EACH ROW EXECUTE FUNCTION public.tg_touch();" \
   "the backfill changed more than rides.vehicle_id"
 
+expect_fail "N5 a client write guard that lets clients write vehicle_id" \
+  "SET ROLE postgres; DO \$x\$ BEGIN EXECUTE replace(pg_get_functiondef('public.tg_rides_client_write_guard()'::regprocedure), '''is_split'', ', '''is_split'', ''vehicle_id'', '); END \$x\$;" \
+  "does not keep clients off rides.vehicle_id"
+
 # The offer trigger is created by the migration itself, so this case edits a copy of it.
 expect_fail_edited() {  # $1 name, $2 sed expression for the migration, $3 text the error must contain
   fresh

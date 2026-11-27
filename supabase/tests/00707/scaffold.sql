@@ -25,7 +25,7 @@ CREATE TYPE public.vehicle_type AS ENUM ('triciclo', 'moto', 'auto', 'confort');
 CREATE TYPE public.ride_status AS ENUM ('searching', 'accepted', 'driver_en_route', 'arrived_at_pickup',
   'in_progress', 'arrived_at_destination', 'completed', 'canceled', 'disputed');
 
-CREATE TABLE public.users (id uuid PRIMARY KEY, full_name text, avatar_url text);
+CREATE TABLE public.users (id uuid PRIMARY KEY, full_name text, avatar_url text, role text NOT NULL DEFAULT 'customer');
 CREATE TABLE public.driver_profiles (
   id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES public.users(id), rating_avg numeric);
 CREATE TABLE public.vehicles (
@@ -37,7 +37,7 @@ CREATE TABLE public.vehicles (
 CREATE TABLE public.rides (
   id uuid PRIMARY KEY,
   customer_id uuid NOT NULL REFERENCES public.users(id),
-  driver_id uuid REFERENCES public.driver_profiles(id),
+  driver_id uuid REFERENCES public.driver_profiles(id) ON DELETE SET NULL,  -- as in prod (00438)
   service_type text NOT NULL,
   status public.ride_status NOT NULL DEFAULT 'searching',
   ride_mode text NOT NULL DEFAULT 'passenger',
@@ -45,7 +45,9 @@ CREATE TABLE public.rides (
   dropoff_lat double precision, dropoff_lng double precision, dropoff_address text,
   estimated_duration_s integer, accepted_at timestamptz, pickup_at timestamptz,
   arrived_at_destination_at timestamptz, completed_at timestamptz, canceled_at timestamptz,
-  share_token text, share_token_expires_at timestamptz);
+  share_token text, share_token_expires_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(), estimated_fare_cup integer,
+  delivery_recipient_notified_at timestamptz);
 CREATE TABLE public.ride_offers (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   ride_id uuid NOT NULL REFERENCES public.rides(id) ON DELETE CASCADE,
@@ -54,10 +56,17 @@ CREATE TABLE public.ride_offers (
   UNIQUE (ride_id, driver_profile_id));
 CREATE TABLE public.delivery_details (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), ride_id uuid REFERENCES public.rides(id),
-  recipient_name text, package_description text, package_category text,
-  pickup_photo_url text, delivery_photo_url text);
+  recipient_name text, recipient_phone text, package_description text, package_category text,
+  pickup_photo_url text, delivery_photo_url text, delivery_otp_validated_at timestamptz);
+
+-- Read by the client write guard (its plan needs the table even when the status does not change).
+CREATE TABLE public.ride_disputes (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), ride_id uuid REFERENCES public.rides(id),
+  opened_by uuid, status text NOT NULL DEFAULT 'open');
 
 GRANT SELECT ON public.vehicles, public.driver_profiles, public.rides TO authenticated;
+-- The apps write rides directly only through the 00634 allow list (r_update in prod).
+GRANT INSERT, UPDATE ON public.rides TO authenticated;
 
 -- is_admin() is plpgsql in prod (00592); a stub that says "not an admin" is enough here.
 CREATE FUNCTION public.is_admin() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
@@ -71,9 +80,47 @@ CREATE POLICY v_select ON public.vehicles FOR SELECT USING (
   OR (driver_id IN (SELECT r.driver_id FROM public.rides r WHERE r.customer_id = (SELECT auth.uid())))
   OR public.is_admin());
 
--- 00634's client write guard: only its name and its place matter here.
-CREATE FUNCTION public.tg_rides_client_write_guard() RETURNS trigger LANGUAGE plpgsql AS
-$$ BEGIN RETURN NEW; END $$;
+-- 00634's client write guard, the live body (md5 checked below): it keeps clients off
+-- rides.vehicle_id, which v_select trusts after 00707.
+CREATE OR REPLACE FUNCTION public.tg_rides_client_write_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  -- The only columns the apps write on a ride directly: the share link, chained
+  -- rides and the fare split. Everything else belongs to the ride RPCs.
+  c_client_columns CONSTANT text[] := ARRAY[
+    'share_token', 'share_token_expires_at', 'next_ride_id', 'is_chained',
+    'is_split', 'status', 'updated_at'];
+BEGIN
+  -- Inside a SECURITY DEFINER RPC current_user is the function's owner, and the
+  -- service role, cron and SQL sessions are other roles: only a raw PostgREST
+  -- write from an app arrives here as anon or authenticated.
+  IF current_user NOT IN ('anon', 'authenticated') OR is_admin() THEN
+    RETURN NEW;
+  END IF;
+
+  IF NEW.status IS DISTINCT FROM OLD.status
+     AND NOT (OLD.status = 'completed' AND NEW.status = 'disputed'
+              AND EXISTS (SELECT 1 FROM ride_disputes d
+                          WHERE d.ride_id = NEW.id
+                            AND d.opened_by = auth.uid()
+                            AND d.status IN ('open', 'under_review', 'escalated'))) THEN
+    RAISE EXCEPTION USING
+      MESSAGE = 'El estado del viaje solo cambia desde la app: aceptar, llegar, iniciar, terminar o cancelar.',
+      DETAIL  = 'ride_status_via_rpc';
+  END IF;
+
+  IF (to_jsonb(NEW) - c_client_columns) IS DISTINCT FROM (to_jsonb(OLD) - c_client_columns) THEN
+    RAISE EXCEPTION USING
+      MESSAGE = 'Ese dato del viaje no se puede cambiar desde la app.',
+      DETAIL  = 'ride_column_via_rpc';
+  END IF;
+
+  RETURN NEW;
+END;
+$function$;
 CREATE TRIGGER rides_client_write_guard BEFORE UPDATE ON public.rides
   FOR EACH ROW EXECUTE FUNCTION public.tg_rides_client_write_guard();
 
@@ -356,6 +403,10 @@ BEGIN
   IF v_bad IS NOT NULL THEN
     RAISE EXCEPTION 'scaffold: pasted bodies differ from prod: %', v_bad;
   END IF;
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.tg_rides_client_write_guard()'::regprocedure)
+     IS DISTINCT FROM 'dadf42ea83ba7ee425208128543162b0' THEN
+    RAISE EXCEPTION 'scaffold: the pasted client write guard differs from prod';
+  END IF;
 END
 $md5$;
 
@@ -368,6 +419,8 @@ INSERT INTO public.users (id, full_name) VALUES
   ('a0000000-0000-4000-8000-000000000003', 'Chofer Dos'),
   ('a0000000-0000-4000-8000-000000000004', 'Pasajero Dos'),
   ('a0000000-0000-4000-8000-000000000005', 'Chofer Tres');
+INSERT INTO public.users (id, full_name, role) VALUES
+  ('a0000000-0000-4000-8000-000000000009', 'Admin Uno', 'admin');
 INSERT INTO public.driver_profiles (id, user_id, rating_avg) VALUES
   ('b0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000002', 4.8),
   ('b0000000-0000-4000-8000-000000000002', 'a0000000-0000-4000-8000-000000000003', 4.5),

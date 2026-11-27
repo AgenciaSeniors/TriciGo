@@ -10,15 +10,19 @@
 -- 1. rides.vehicle_id and ride_offers.vehicle_id, REFERENCES vehicles ON DELETE SET NULL.
 -- 2. _driver_vehicle_for_service(driver, service): the driver's active vehicle for a service, exact
 --    type first (the order of _vehicle_types_for_service: an Auto ride prefers the Auto to the
---    Confort), then any other active vehicle, newest first.
+--    Confort), then any other active vehicle, newest first. _vehicle_serves_ride(vehicle, driver,
+--    service): the vehicle is an active vehicle of that driver whose type serves the service.
 -- 3. Triggers fill the columns. ride_offers: on INSERT and when an offer is re-armed (status back to
 --    'pending': dispatch's ON CONFLICT DO UPDATE in 00524, support's re-offer in 00628), keeping
---    its vehicle only while it is still active. rides: on INSERT and whenever driver_id or
---    vehicle_id is written (accept_ride_v2, support assignment, the 00686 reclaim, the dead-driver
---    release, anonymize_old_rides, admin edits). A new driver gets the vehicle of his offer while
---    it is still active, else the helper: a stale offer never puts a replaced vehicle on the ride.
---    A ride that keeps its driver keeps the vehicle it recorded, active or not (history). A vehicle
---    that is not the driver's is never kept; a ride without a driver has no vehicle.
+--    its vehicle only while it still serves the ride (active, and a type for the ride's current
+--    service: support can change the service before a re-arm). rides: on INSERT and whenever
+--    driver_id or vehicle_id is written (accept_ride_v2, support assignment, the 00686 reclaim, the
+--    dead-driver release, anonymize_old_rides, admin edits). A new driver gets the vehicle of his
+--    offer while it still serves the ride, else the helper: a stale offer never puts a replaced
+--    vehicle on the ride. A ride that keeps its driver keeps the vehicle it recorded, active or not
+--    (history), and none if that vehicle is deleted. A vehicle that is not the driver's is never
+--    kept; a ride without a driver has no vehicle; a ride created with a user's JWT starts without
+--    one, whatever the INSERT says.
 -- 4. Backfill of the rides with a driver (126 on 2026-11-26) with his current vehicle, which is what
 --    the passenger sees today. The block aborts if anything else in rides changed.
 -- 5. In-place patches, md5-guarded, of the four functions that read "an active vehicle of the
@@ -34,6 +38,11 @@
 -- Rehearsal: supabase/tests/00707/run.sh and negative.sh.
 
 SET lock_timeout = '5s';
+
+-- vehicles first: step 6 needs it exclusively, and a passenger's read of vehicles locks vehicles and
+-- then rides (through v_select). Taking it only at step 6, after rides, deadlocks with that read
+-- (reproduced in review); in this order the read waits.
+LOCK TABLE public.vehicles IN ACCESS EXCLUSIVE MODE;
 
 -- 1. Columns. rides first, then ride_offers: the order accept_ride_v2 locks them in.
 ALTER TABLE public.rides
@@ -69,6 +78,22 @@ AS $fn$
 $fn$;
 REVOKE ALL ON FUNCTION public._driver_vehicle_for_service(uuid, text) FROM PUBLIC, anon, authenticated;
 
+CREATE OR REPLACE FUNCTION public._vehicle_serves_ride(p_vehicle_id uuid, p_driver_id uuid, p_service_type text)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SET search_path = ''
+AS $fn$
+  -- 00707: an active vehicle of this driver whose type serves the service
+  -- (_vehicle_types_for_service; NULL, as for mensajeria, means any type).
+  SELECT EXISTS (
+    SELECT 1 FROM public.vehicles v
+    WHERE v.id = p_vehicle_id AND v.driver_id = p_driver_id AND v.is_active
+      AND (public._vehicle_types_for_service(p_service_type) IS NULL
+           OR v.type = ANY (public._vehicle_types_for_service(p_service_type))))
+$fn$;
+REVOKE ALL ON FUNCTION public._vehicle_serves_ride(uuid, uuid, text) FROM PUBLIC, anon, authenticated;
+
 -- 3. The triggers.
 CREATE OR REPLACE FUNCTION public.tg_ride_offers_set_vehicle()
 RETURNS trigger
@@ -76,20 +101,19 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
 AS $fn$
+DECLARE
+  v_service text;
 BEGIN
   -- 00707: an offer records the vehicle it is for, when it is made and again when it is re-armed
   -- (status back to 'pending': dispatch's ON CONFLICT DO UPDATE does not write vehicle_id, and
-  -- support re-arms with plain UPDATEs). The vehicle picked first may have been replaced since,
-  -- so it stays only while it is still an active vehicle of this driver.
+  -- support re-arms with plain UPDATEs). The vehicle picked first may have been replaced since, or
+  -- support may have changed the ride's service, so it stays only while it still serves the ride.
   IF TG_OP = 'UPDATE' AND NOT (NEW.status = 'pending' AND OLD.status IS DISTINCT FROM 'pending') THEN
     RETURN NEW;
   END IF;
-  IF NEW.vehicle_id IS NULL OR NOT EXISTS (
-       SELECT 1 FROM public.vehicles v
-       WHERE v.id = NEW.vehicle_id AND v.driver_id = NEW.driver_profile_id AND v.is_active) THEN
-    NEW.vehicle_id := public._driver_vehicle_for_service(
-      NEW.driver_profile_id,
-      (SELECT r.service_type FROM public.rides r WHERE r.id = NEW.ride_id));
+  SELECT r.service_type INTO v_service FROM public.rides r WHERE r.id = NEW.ride_id;
+  IF NOT public._vehicle_serves_ride(NEW.vehicle_id, NEW.driver_profile_id, v_service) THEN
+    NEW.vehicle_id := public._driver_vehicle_for_service(NEW.driver_profile_id, v_service);
   END IF;
   RETURN NEW;
 END
@@ -118,26 +142,39 @@ BEGIN
     NEW.vehicle_id := NULL;
     RETURN NEW;
   END IF;
+  -- A ride created with a user's JWT (an app, or an RPC on its behalf) starts without a vehicle,
+  -- whatever the INSERT says: v_select lets a passenger read the vehicle of their own rides, so
+  -- this column must never come from a client. rides_normalize_scheduling also clears driver_id
+  -- for those callers; this does not depend on the two triggers' order.
+  IF TG_OP = 'INSERT' AND auth.uid() IS NOT NULL THEN
+    NEW.vehicle_id := NULL;
+    RETURN NEW;
+  END IF;
   IF TG_OP = 'UPDATE' AND NEW.driver_id IS NOT DISTINCT FROM OLD.driver_id THEN
     -- Same driver: what the ride recorded stays, also once that vehicle is no longer active
     -- (history). A vehicle of this driver written explicitly (the backfill, an admin) is kept.
     IF EXISTS (SELECT 1 FROM public.vehicles v WHERE v.id = NEW.vehicle_id AND v.driver_id = NEW.driver_id) THEN
       RETURN NEW;
     END IF;
-    IF EXISTS (SELECT 1 FROM public.vehicles v WHERE v.id = OLD.vehicle_id AND v.driver_id = NEW.driver_id) THEN
-      NEW.vehicle_id := OLD.vehicle_id;
+    IF OLD.vehicle_id IS NOT NULL THEN
+      -- The recorded vehicle, or none once it is deleted (ON DELETE SET NULL lands here): never
+      -- another vehicle the ride did not use.
+      NEW.vehicle_id := CASE WHEN EXISTS (SELECT 1 FROM public.vehicles v
+                                          WHERE v.id = OLD.vehicle_id AND v.driver_id = NEW.driver_id)
+                             THEN OLD.vehicle_id END;
       RETURN NEW;
     END IF;
-  ELSIF EXISTS (SELECT 1 FROM public.vehicles v
-                WHERE v.id = NEW.vehicle_id AND v.driver_id = NEW.driver_id AND v.is_active) THEN
+    -- Nothing recorded yet (a ride from before 00707): computed below.
+  ELSIF TG_OP = 'UPDATE' AND public._vehicle_serves_ride(NEW.vehicle_id, NEW.driver_id, NEW.service_type) THEN
+    -- A new driver with a vehicle of his that serves the ride, written explicitly (an admin).
     RETURN NEW;
   END IF;
-  -- A new driver: the vehicle of his offer while it is still active, else the helper. A stale
-  -- offer never puts a replaced vehicle on the ride.
+  -- A new driver (or an INSERT without a JWT): the vehicle of his offer while it still serves the
+  -- ride, else the helper. A stale offer never puts a replaced vehicle on the ride.
   SELECT o.vehicle_id INTO v_offer_vehicle
   FROM public.ride_offers o
-  JOIN public.vehicles v ON v.id = o.vehicle_id AND v.driver_id = NEW.driver_id AND v.is_active
-  WHERE o.ride_id = NEW.id AND o.driver_profile_id = NEW.driver_id;
+  WHERE o.ride_id = NEW.id AND o.driver_profile_id = NEW.driver_id
+    AND public._vehicle_serves_ride(o.vehicle_id, NEW.driver_id, NEW.service_type);
   NEW.vehicle_id := coalesce(v_offer_vehicle,
                              public._driver_vehicle_for_service(NEW.driver_id, NEW.service_type));
   RETURN NEW;
@@ -243,6 +280,15 @@ BEGIN
     RAISE EXCEPTION '00707: the client write guard (00634) is not the first BEFORE UPDATE trigger of rides: %', v_first;
   END IF;
 
+  -- v_select trusts rides.vehicle_id: the client write guard must keep it out of its allow list
+  -- and keep comparing the whole row.
+  SELECT p.prosrc INTO v_qual FROM pg_proc p
+  WHERE p.oid = 'public.tg_rides_client_write_guard()'::regprocedure;
+  IF v_qual IS NULL OR position('''vehicle_id''' IN v_qual) > 0
+     OR position('to_jsonb(NEW) - c_client_columns' IN v_qual) = 0 THEN
+    RAISE EXCEPTION '00707: the client write guard (00634) does not keep clients off rides.vehicle_id';
+  END IF;
+
   SELECT count(*) INTO v_missing FROM public.rides r
   WHERE r.driver_id IS NOT NULL AND r.vehicle_id IS NULL
     AND EXISTS (SELECT 1 FROM public.vehicles v WHERE v.driver_id = r.driver_id AND v.is_active);
@@ -267,6 +313,7 @@ BEGIN
   END IF;
 
   FOREACH v_fn IN ARRAY ARRAY['public._driver_vehicle_for_service(uuid,text)',
+                              'public._vehicle_serves_ride(uuid,uuid,text)',
                               'public.tg_rides_set_vehicle()', 'public.tg_ride_offers_set_vehicle()'] LOOP
     IF has_function_privilege('anon', v_fn, 'EXECUTE') OR has_function_privilege('authenticated', v_fn, 'EXECUTE') THEN
       RAISE EXCEPTION '00707: clients can execute %', v_fn;
