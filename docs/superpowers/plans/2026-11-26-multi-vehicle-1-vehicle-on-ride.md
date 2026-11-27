@@ -1519,6 +1519,8 @@ DECLARE
   v_veh uuid;
   v_old uuid;
   v_new uuid;
+  v_admin uuid;
+  v_moto_user uuid;
   v_tok text;
   v_plate text;
   v_seen text;
@@ -1575,6 +1577,36 @@ BEGIN
     'ride_vehicle_is_offer_vehicle', v_veh = (SELECT vehicle_id FROM public.ride_offers WHERE ride_id = v_ride),
     'shared_link_plate', v_plate);
 
+  -- admin_active_ride_context (the support page) shows the ride's vehicle. It cannot run in the
+  -- scaffold (PostGIS and support helpers): it runs here, as any active admin, while accepted.
+  SELECT id INTO v_admin FROM public.users WHERE role IN ('admin', 'super_admin') AND is_active
+  ORDER BY created_at LIMIT 1;
+  PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+  v_res := v_res || jsonb_build_object('support_vehicle_label',
+    public.admin_active_ride_context(v_ride) -> 'driver' ->> 'vehicle_label');
+
+  -- The money path does not change (area review): walk the ride to in_progress as SQL, then QA
+  -- Moto completes it with the real complete_ride_and_pay. Its vehicle must stay the same.
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  PERFORM set_config('request.jwt.claims', '', true);
+  UPDATE public.rides SET status = 'driver_en_route' WHERE id = v_ride;
+  UPDATE public.rides SET status = 'arrived_at_pickup', driver_arrived_at = now() WHERE id = v_ride;
+  UPDATE public.rides SET status = 'in_progress', pickup_at = now() WHERE id = v_ride;
+  SELECT user_id INTO v_moto_user FROM public.driver_profiles WHERE id = v_qa_moto;
+  PERFORM set_config('request.jwt.claim.sub', v_moto_user::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_moto_user, 'role', 'authenticated')::text, true);
+  PERFORM public.complete_ride_and_pay(v_ride, v_qa_moto, 3000, 600);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  PERFORM set_config('request.jwt.claims', '', true);
+  v_res := v_res || (SELECT jsonb_build_object(
+      'completed_status', r.status, 'completed_vehicle_kept', r.vehicle_id = v_new,
+      'estimated_fare_cup', r.estimated_fare_cup, 'final_fare_cup', r.final_fare_cup,
+      'discount_amount_cup', r.discount_amount_cup,
+      'ride_ledger_rows', (SELECT count(*) FROM public.ledger_transactions t
+                           WHERE t.reference_type = 'ride' AND t.reference_id::text = r.id::text))
+    FROM public.rides r WHERE r.id = v_ride);
+
   -- QA Pasajero sees exactly the vehicles of their rides.
   SELECT string_agg(DISTINCT vehicle_id::text, ',' ORDER BY vehicle_id::text) INTO v_expected
   FROM public.rides WHERE customer_id = v_qa_rider AND vehicle_id IS NOT NULL;
@@ -1597,7 +1629,10 @@ The two `<…>` markers are filled when building the file: the migration text, a
 - `missing` = 0, and `rides_with_vehicle` about 126 or more;
 - `md5`: the four values equal to the ones from Task 2 Step 4;
 - `offer_vehicle_is_qa_moto`, `rearmed_offer_takes_new_vehicle`, `ride_vehicle_is_offer_vehicle` and `rider_sees_only_ride_vehicles` true;
-- `shared_link_plate` = `QA0141B`, the replacement moto.
+- `shared_link_plate` = `QA0141B`, the replacement moto, and `support_vehicle_label` ends in `QA0141B`;
+- `completed_status` = `completed`, `completed_vehicle_kept` true, `final_fare_cup` = `estimated_fare_cup − discount_amount_cup` (strict parity, no wait), and `ride_ledger_rows` ≥ 1 (the commission).
+
+Read-only preflight, run on 2026-11-27 (area review): of the 127 rides with a driver, 0 have insurance and 0 have lat/lng columns out of sync with their geography, so the backfill does not make `trg_rides_validate_insurance` or `rides_sync_coords_trg` rewrite a row (the md5 guard would abort the apply).
 
 The `vehicles` writes run without a JWT, which `tg_vehicles_client_guard` lets through (`IF auth.uid() IS NULL OR public.is_admin() … RETURN NEW`, read from prod on 2026-11-27).
 
@@ -1619,7 +1654,7 @@ The PR description follows `.github/pull_request_template.md`: how it was valida
 
 - [ ] **Step 2: Apply the migration** (with the owner's OK for this migration)
 
-By MCP `apply_migration`, name `00707_vehicle_on_ride`. It has no `DROP`, `DELETE` or `TRUNCATE`, so it should not wait for an approval in the app. Then verify by object: the two columns and FKs, the two triggers enabled, the four readers with the md5 from Task 2 Step 4 and no `\r` in them, `v_select` with `vehicle_id`, the three new functions not executable by `anon`/`authenticated`.
+By MCP `apply_migration`, name `00707_vehicle_on_ride`. It has no `DROP`, `DELETE` or `TRUNCATE`, so it should not wait for an approval in the app. Then verify by object: the two columns and FKs, the two triggers enabled, the four readers with the md5 from Task 2 Step 4 and no `\r` in them, `v_select` with `vehicle_id`, the four new functions (`_driver_vehicle_for_service`, `_vehicle_serves_ride` and the two trigger functions) not executable by `anon`/`authenticated`.
 
 - [ ] **Step 3: Document in CLAUDE.md, on the same branch**
 
@@ -1630,12 +1665,14 @@ By MCP `apply_migration`, name `00707_vehicle_on_ride`. It has no `DROP`, `DELET
 
 `rides.vehicle_id` y `ride_offers.vehicle_id` dicen con qué vehículo es cada viaje y cada oferta. Los llenan dos triggers (`rides_set_vehicle`, `ride_offers_set_vehicle`) con `_driver_vehicle_for_service(conductor, servicio)`: el vehículo activo del tipo exacto primero (un viaje Auto prefiere el Auto al Confort) y, si no hay, cualquier vehículo activo. Cubre todo camino que pone un conductor (aceptar, soporte, el reclamo de 00686, las liberaciones) sin tocar `accept_ride_v2` ni el despacho.
 
-- **Una oferta se recalcula cuando se rearma** (vuelve a `pending`, por el `ON CONFLICT DO UPDATE` de `dispatch_ride` o por soporte) y conserva su vehículo solo si sigue activo.
-- **Un conductor nuevo en el viaje** recibe el vehículo de su oferta si sigue activo y, si no, el del helper: una oferta vieja nunca pone en el viaje un vehículo reemplazado. **Un viaje que conserva su conductor conserva el vehículo que guardó**, aunque ya no esté activo (historial). `anonymize_old_rides` borra `driver_id` y con él `vehicle_id`.
+- **Una oferta se recalcula cuando se rearma** (vuelve a `pending`, por el `ON CONFLICT DO UPDATE` de `dispatch_ride` o por soporte) y conserva su vehículo solo si sigue sirviendo al viaje: activo y de un tipo del servicio actual (`_vehicle_serves_ride`; soporte puede cambiar el servicio antes de rearmar).
+- **Un conductor nuevo en el viaje** recibe el vehículo de su oferta si sigue sirviendo y, si no, el del helper: una oferta vieja nunca pone en el viaje un vehículo reemplazado ni de otro tipo. **Un viaje que conserva su conductor conserva el vehículo que guardó**, aunque ya no esté activo (historial), y queda sin vehículo si ese vehículo se borra. `anonymize_old_rides` borra `driver_id` y con él `vehicle_id`.
+- **Un viaje creado con el JWT de un usuario nace sin vehículo**, diga lo que diga el INSERT: `v_select` confía en esta columna. No depende del orden con `rides_normalize_scheduling`.
 - **El pasajero lee solo los vehículos guardados en sus viajes** (`v_select`). Las apps instaladas sin la entrega 1 buscan el vehículo por `driver_id` + `is_active` + `limit 1`: aciertan mientras cada conductor tenga un solo vehículo activo. Antes de que un conductor pueda tener dos, esas versiones tienen que haber desaparecido (medir con `app_opens`, 00622) o hace falta una versión mínima forzada: la RLS no sabe de qué viaje es la consulta.
-- **El SOS, el recibo y la pantalla del viaje leen el vehículo del viaje:** `broadcast-emergency` con `_shared/ride-vehicle.ts`, `getReceiptData` y `getRideWithDriver`, los tres con respaldo por conductor si la columna no existe.
-- **Cuatro funciones leen el vehículo del viaje:** `get_shared_ride_by_token`, `get_public_delivery_by_token`, `admin_list_deliveries` y `admin_active_ride_context` (md5 tras 00707: <the four values>). Una migración que las redefina parte de estos cuerpos y sigue leyendo `rides.vehicle_id`.
-- **`rides_set_vehicle` va después de `rides_client_write_guard`**, que tiene que seguir siendo el primer trigger BEFORE UPDATE de `rides` (00634), y que no deja escribir `vehicle_id` a los clientes.
+- **El SOS, el recibo y la pantalla del viaje leen el vehículo del viaje:** `broadcast-emergency` con `_shared/ride-vehicle.ts`, `getReceiptData` y `getRideWithDriver`. Usan el vehículo activo del conductor solo si la columna no existe (42703); con cualquier otro error no muestran chapa.
+- **Cuatro funciones leen el vehículo del viaje:** `get_shared_ride_by_token`, `get_public_delivery_by_token`, `admin_list_deliveries` y `admin_active_ride_context` (md5 tras 00707: <the four values>). Una migración que las redefina parte de estos cuerpos y sigue leyendo `rides.vehicle_id`. `get_public_delivery_by_token` y `admin_list_deliveries` no tienen ningún `CREATE` en `supabase/migrations/` (se crearon a mano): su cuerpo de antes de 00707 está en `supabase/tests/00707/scaffold.sql`.
+- **`rides_set_vehicle` va después de `rides_client_write_guard`**, que tiene que seguir siendo el primer trigger BEFORE UPDATE de `rides` (00634), y que no deja escribir `vehicle_id` a los clientes. El autochequeo de 00707 falla si esa guarda agrega `vehicle_id` a su lista o deja de comparar la fila entera.
+- **La migración bloquea `vehicles` antes que `rides`:** una lectura de `vehicles` del pasajero bloquea `vehicles` y después `rides` (por `v_select`); en el orden inverso, la aplicación chocaba con esa lectura (bloqueo mutuo reproducido en la revisión).
 - Ensayo: `supabase/tests/00707/run.sh` y `negative.sh`. Es la entrega 1 de `docs/superpowers/specs/2026-11-26-multi-vehicle-drivers-design.md`.
 - **Estado: aplicada en prod el <fecha>** por MCP (`<version>`), verificada por objeto.
 ```
@@ -1673,3 +1710,18 @@ Task 4 is JS in `packages/api`: it reaches the installed passenger apps with an 
 Found while preparing round 1, before Codex saw the plan: the passenger receipt (`getReceiptData`) also read the plate by driver; added as Task 4 Step 6.
 
 **Round 2 (2026-11-27, plan at 00c6b2b3): FIX_CONFIRMADO.** Codex checked B1 only, as round 2 does: the re-arm on `UPDATE OF status`, the active-vehicle check on assignment, the kept history and the acceptance cases T18 to T22, plus an in-memory model of the predicates with extra cases (an expired offer with a NULL vehicle, an intermediate `expired` that keeps the vehicle, no active replacement). It ran `ride.test.ts` (151 passed) and `check:migration-grants` again. R1 and R2 were reservations and were not re-evaluated; their fixes are the ones listed above. No SQL of this plan has run on Postgres yet: that is Tasks 1, 2 and 6.
+
+## Area reviews of the code (2026-11-27)
+
+After Tasks 1 to 4, the five area reviewers (`reviewer-schema`, `reviewer-dispatch`, `reviewer-access`, `reviewer-edge-functions`, `reviewer-money`) read the branch at ee52eeee. None found a P0 or P1. What changed because of them (the repository is the source of truth from here: the code blocks of Tasks 1, 2 and 4 above are the reviewed plan, and the files grew past them):
+
+- **Dispatch P2, a kept vehicle of the wrong type.** Support can change a ride's service and then re-arm its offers; the offer and the ride kept a vehicle that was active but no longer served the new service. New `_vehicle_serves_ride(vehicle, driver, service)` (active, the driver's, a type of `_vehicle_types_for_service`); both triggers use it. Test T25.
+- **Access P2, the INSERT trusted `vehicle_id`.** `v_select` lets a passenger read the vehicles recorded on their rides, and on INSERT the trigger kept any active vehicle of the named driver. Only `rides_normalize_scheduling` clearing `driver_id` first (by trigger name order) stopped a passenger from reading any driver's plate. Now a ride created with a user's JWT starts without a vehicle, and an INSERT without a JWT ignores the given `vehicle_id`. The scaffold has the live 00634 guard (md5 checked) instead of a stub, and a self-check fails if that guard lets clients write `vehicle_id` (negative test N5). Tests T23 (client UPDATE refused) and T24 (client INSERT).
+- **Schema and dispatch P3, deadlock at apply.** `LOCK TABLE public.vehicles IN ACCESS EXCLUSIVE MODE` first: a passenger read of `vehicles` locks `vehicles` and then `rides`, and the migration took them in the other order (reproduced by two reviewers).
+- **Access, schema and dispatch P3, deleting a vehicle.** `ON DELETE SET NULL` fired the ride trigger with the same driver, which then picked another vehicle. Now a ride that recorded a vehicle keeps it or, if it is gone, keeps none. Test T27.
+- **Access P3, the admin readers never ran.** `admin_list_deliveries` now runs in the rehearsal as an admin (T26: before 00707 it listed the delivery once per active vehicle of the driver). `admin_active_ride_context` needs PostGIS and the support helpers, so it runs in the prod probe (Task 6).
+- **Edge Functions P3s.** The SOS helper uses the driver's active vehicle only while the column does not exist (42703); any other error gives no plate (the receipt too), with a log line. It checks the ride still has the same driver, and its call is wrapped in `.catch(() => null)`. New handler test `broadcast-emergency/index.test.ts` with the real supabase-js and a stubbed fetch: 4 of its 7 cases fail on master's `index.ts`. Not changed: the double period after a name with no plate ("Carlos H..") comes from `buildSosSmsBody` and predates this branch.
+- **Money P3s.** No money function reads `vehicles` or `vehicle_id`, and the backfill reaches no money trigger (reviewer probe). The prod probe now completes the QA ride with the real `complete_ride_and_pay`, and the read-only preflight of the backfill gave 0 rows.
+- **Schema P3, two readers without a CREATE in git.** Written down in the CLAUDE.md section; capturing their full bodies as migrations is left for a follow-up.
+
+Mutations of the final migration, each removing one guard (the offer's vehicle check on accept, the re-arm check, the same-driver branch, the re-arm branch, the JWT check on INSERT, the type check, the deleted-vehicle branch): every one makes the rehearsal fail.
