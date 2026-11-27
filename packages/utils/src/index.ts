@@ -74,6 +74,7 @@ export type {
   TripLifecycleEvent,
 } from './mapLogger';
 export { generateHistoryCSV, generateWalletCSV } from './historyExport';
+export { csvCell } from './csvCell';
 export { clusterDestinations, scorePredictions } from './destinationPredictor';
 export { pinConfidence, pickerZoomFor, isNearScreenPoint, coordsEqual } from './mapPicker';
 export { trimNotes, ADDRESS_NOTES_MAX } from './addressNotes';
