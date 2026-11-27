@@ -7,7 +7,8 @@
 --   missed_ride  the passengers of the /missed-rides list: a request canceled with no driver
 --                after waiting support_alert_after_s, and no ride taken after it (85; the list
 --                also shows 6 drivers, and a passenger campaign never reaches drivers),
---   lapsed       people who rode at least once and asked for nothing in 30 days (8).
+--   lapsed       people who rode at least once (a completed or disputed ride) and asked for
+--                nothing in 30 days (8).
 -- Campaigns (00649) already send push and e-mail per segment; it lacked these groups. The existing
 -- "inactive" segment (1,902) is mostly people who never asked for a ride, so a "come back" message
 -- there reaches people who never rode.
@@ -22,7 +23,9 @@
 -- 2. _campaign_segment_user_ids(segment, audience, city): the five 00649 branches, copied from the
 --    live campaign_recipient_ids, plus the three new ones (passengers only; is_test excluded).
 -- 3. campaign_recipient_ids reads the campaign and calls it. Refuses a body it does not know.
--- 4. admin_segment_counts() and admin_segment_users(...): admin or marketing, or 42501.
+-- 4. admin_segment_counts() and admin_segment_users(...): admin or marketing, or 42501. The e-mail
+--    a row carries is only a proven one (mailable_user_emails, 00635): the CSV goes to outside
+--    mailers, and a mistyped address belongs to a stranger.
 -- 5. Carriage returns pasted into a function body (SQL Editor on Windows) are removed.
 -- 6. Asserts.
 --
@@ -116,11 +119,12 @@ BEGIN
       JOIN public.users u ON u.id = m.user_id
      WHERE m.eligible AND u.role::text = 'customer';
 
-  -- 00707: at least one completed ride, and no ride of any status asked for in 30 days.
+  -- 00707: at least one ride taken (completed or disputed, as _missed_rider_summary counts it), and
+  -- no ride of any status asked for in 30 days.
   ELSIF v_segment = 'lapsed' AND v_audience = 'customer' THEN
     SELECT array_agg(u.id) INTO v_ids FROM public.users u
     WHERE u.role::text = 'customer' AND u.is_active AND NOT COALESCE(u.is_test, false)
-      AND EXISTS (SELECT 1 FROM public.rides r WHERE r.customer_id = u.id AND r.status = 'completed')
+      AND EXISTS (SELECT 1 FROM public.rides r WHERE r.customer_id = u.id AND r.status IN ('completed', 'disputed'))
       AND NOT EXISTS (SELECT 1 FROM public.rides r
                       WHERE r.customer_id = u.id AND r.created_at >= now() - interval '30 days');
   END IF;
@@ -191,6 +195,8 @@ GRANT EXECUTE ON FUNCTION public.admin_segment_counts() TO authenticated;
 
 -- One page of the passengers of a segment, newest account first, with the segment's total on every
 -- row. p_limit is capped at 1000 (PostgREST's cap on a set): the panel pages through for the export.
+-- email is the proven address or NULL (mailable_user_emails, the rule every sender follows, 00635).
+-- rides_count and last_ride_at count requests of any status, as the page always did.
 CREATE OR REPLACE FUNCTION public.admin_segment_users(
   p_segment text,
   p_city_id uuid DEFAULT NULL,
@@ -239,12 +245,15 @@ BEGIN
       FROM public.rides r
      WHERE r.customer_id = ANY (v_ids)
      GROUP BY r.customer_id
+  ), proven AS (
+    SELECT m.user_id, m.email FROM public.mailable_user_emails(v_ids) m
   )
-  SELECT u.id, u.full_name::text, u.phone::text, u.email::text,
+  SELECT u.id, u.full_name::text, u.phone::text, proven.email::text,
          COALESCE(st.n, 0)::bigint, st.last_at, c.name::text, u.marketing_opt_in,
          count(*) OVER ()
     FROM public.users u
     LEFT JOIN st ON st.customer_id = u.id
+    LEFT JOIN proven ON proven.user_id = u.id
     LEFT JOIN public.cities c ON c.id = u.city_id
    WHERE u.id = ANY (v_ids)
    ORDER BY u.created_at DESC, u.id
@@ -291,10 +300,10 @@ BEGIN
   END IF;
 
   SELECT string_agg(f || ':' || m, ', ') INTO v_bad FROM (VALUES
-      ('public._campaign_segment_user_ids(text, text, uuid)', '2fd5b3cb692df0a527fe6d75f072ceb8'),
+      ('public._campaign_segment_user_ids(text, text, uuid)', '40a0f3820dcfe1d42edcf151cdc1bf44'),
       ('public.campaign_recipient_ids(uuid)', 'c52ed1a40b565b8a8c7b3fc5f436236f'),
       ('public.admin_segment_counts()', 'f2b318fa539b40a9b70f6b8f8acfcd70'),
-      ('public.admin_segment_users(text, uuid, integer, integer)', 'd3527ea92c46472b76b95287a28dd29e')
+      ('public.admin_segment_users(text, uuid, integer, integer)', '2e5b64ed976e79ebcfaacadeeb0d30ae')
     ) AS e(f, m)
    WHERE (SELECT md5(p.prosrc) FROM pg_proc p WHERE p.oid = to_regprocedure(e.f)) IS DISTINCT FROM e.m;
   IF v_bad IS NOT NULL THEN

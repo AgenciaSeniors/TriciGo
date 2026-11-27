@@ -20,12 +20,17 @@ describe('csvCell', () => {
     expect(csvCell('a\rb')).toBe('"a\rb"');
   });
 
+  it('quotes a semicolon or a tab too: Spanish Excel splits cells on ";"', () => {
+    expect(csvCell('Juan;=1+1')).toBe('"Juan;=1+1"');
+    expect(csvCell('Ana\t=1+1')).toBe('"Ana\t=1+1"');
+  });
+
   it('keeps a spreadsheet from running a name as a formula', () => {
     expect(csvCell('=HYPERLINK("http://x","clic")')).toBe('"\'=HYPERLINK(""http://x"",""clic"")"');
     expect(csvCell('@SUM(A1)')).toBe("'@SUM(A1)");
     expect(csvCell('+1+cmd|calc')).toBe("'+1+cmd|calc");
     expect(csvCell('-2+3')).toBe("'-2+3");
-    expect(csvCell('\t=1')).toBe("'\t=1");
+    expect(csvCell('\t=1')).toBe('"\'\t=1"');
   });
 
   it('leaves phone numbers and signed amounts alone', () => {

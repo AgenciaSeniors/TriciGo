@@ -28,7 +28,7 @@ hasv(){ local r; r=$($P -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | paste -
 as(){ printf "SET LOCAL request.jwt.claim.sub = '%s'; SET LOCAL ROLE authenticated;" "$1"; }
 SVC="SET LOCAL request.jwt.claim.sub = ''; SET LOCAL ROLE service_role;"
 ADMIN=a0000000-0000-4000-8000-0000000000a1; MKT=a0000000-0000-4000-8000-0000000000b1
-CUST=a0000000-0000-4000-8000-0000000000e1
+CUST=a0000000-0000-4000-8000-0000000000e1; OPS=a0000000-0000-4000-8000-000000000715
 HAV=c1000000-0000-4000-8000-000000000001; STG=c1000000-0000-4000-8000-000000000002
 
 # build DBNAME: a fresh database with the base loaded
@@ -72,7 +72,7 @@ echo "== new segments (campaign_recipient_ids, as service_role) =="
 val "N1 never_rode: never asked for a ride; test and blocked excluded" "$(rcp never_rode customer)" "c_new,n_city,n_never"
 val "N2 missed_ride: the /missed-rides list; came back, test, driver, blocked and a 10 s cancel excluded" \
   "$(rcp missed_ride customer)" "m_missed"
-val "N3 lapsed: completed once, nothing asked in 30 days" "$(rcp lapsed customer)" "c_power,l_lapsed"
+val "N3 lapsed: rode once (completed or disputed), nothing asked in 30 days" "$(rcp lapsed customer)" "c_power,l_disputed,l_lapsed"
 val "N4 never_rode for drivers reaches nobody" "$(rcp never_rode driver)" "-"
 val "N5 missed_ride for drivers reaches nobody" "$(rcp missed_ride driver)" "-"
 val "N6 lapsed for drivers reaches nobody" "$(rcp lapsed driver)" "-"
@@ -88,7 +88,7 @@ val "E1 every 00649 campaign keeps its exact recipients" \
 echo "== admin_segment_counts =="
 val "C1 admin sees the counts" \
   "BEGIN; $(as $ADMIN) SELECT c->>'never_rode', c->>'missed_ride', c->>'lapsed', c->>'new_users', c->>'power_users'
-     FROM public.admin_segment_counts() c; ROLLBACK;" "3|1|2|1|1"
+     FROM public.admin_segment_counts() c; ROLLBACK;" "3|1|3|1|1"
 val "C2 inactive equals what an inactive campaign reaches" \
   "BEGIN; $(as $ADMIN) SELECT (public.admin_segment_counts()->>'inactive')::int
      = cardinality((SELECT ids FROM public.zz_baseline WHERE id = 'ca000000-0000-4000-8000-000000000004')); ROLLBACK;" "t"
@@ -98,6 +98,8 @@ hasv "C4 a passenger is refused" \
   "BEGIN; $(as $CUST) SELECT public.admin_segment_counts(); ROLLBACK;" "42501.*segments_forbidden"
 hasv "C5 anon cannot run it" \
   "BEGIN; SET LOCAL ROLE anon; SELECT public.admin_segment_counts(); ROLLBACK;" "42501"
+hasv "C6 an operator is refused" \
+  "BEGIN; $(as $OPS) SELECT public.admin_segment_counts(); ROLLBACK;" "42501.*segments_forbidden"
 
 echo "== admin_segment_users =="
 val "U1 never_rode, newest account first, total on every row" \
@@ -108,6 +110,12 @@ val "U2 paging: offset 1, limit 1" \
 val "U3 a row carries phone, e-mail, province and consent" \
   "BEGIN; $(as $MKT) SELECT phone, email, city_name, marketing_opt_in, rides_count FROM public.admin_segment_users('never_rode', NULL, 20, 0)
      WHERE full_name = 'n_never'; ROLLBACK;" "+5355500701|n@example.com|La Habana|t|0"
+val "U12 an unproven e-mail is not carried" \
+  "BEGIN; $(as $ADMIN) SELECT coalesce(email, '-') FROM public.admin_segment_users('missed_ride', NULL, 20, 0)
+     WHERE full_name = 'm_missed'; ROLLBACK;" "-"
+val "U13 an e-mail proven by Google comes trimmed" \
+  "BEGIN; $(as $ADMIN) SELECT email FROM public.admin_segment_users('never_rode', NULL, 20, 0)
+     WHERE full_name = 'n_city'; ROLLBACK;" "City@Example.com"
 val "U4 rides and last ride" \
   "BEGIN; $(as $ADMIN) SELECT rides_count, (now()::date - last_ride_at::date) FROM public.admin_segment_users('lapsed', NULL, 20, 0)
      WHERE full_name = 'l_lapsed'; ROLLBACK;" "1|40"
@@ -134,6 +142,8 @@ hasv "U9 a passenger is refused" \
   "BEGIN; $(as $CUST) SELECT * FROM public.admin_segment_users('never_rode', NULL, 20, 0); ROLLBACK;" "42501.*segments_forbidden"
 hasv "U10 anon cannot run it" \
   "BEGIN; SET LOCAL ROLE anon; SELECT * FROM public.admin_segment_users('never_rode', NULL, 20, 0); ROLLBACK;" "42501"
+hasv "U11 an operator is refused" \
+  "BEGIN; $(as $OPS) SELECT * FROM public.admin_segment_users('never_rode', NULL, 20, 0); ROLLBACK;" "42501.*segments_forbidden"
 
 echo "== privileges =="
 val "P1 only the owner runs the segment helper; service_role runs the recipients" \

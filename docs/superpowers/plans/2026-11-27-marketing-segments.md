@@ -29,7 +29,7 @@ All three: `users.role = 'customer'`, `is_active`, `NOT is_test`. For a driver c
 
 - `never_rode`: no row in `rides` with `customer_id = user` (any status).
 - `missed_ride`: `eligible` rows of `_missed_rider_summary(NULL)` whose account is a passenger (the `/missed-rides` list and the automatic apology: a passenger request canceled with no driver after waiting `support_alert_after_s`, and no ride taken after it). Drivers who asked for a ride as passengers stay out, as in every passenger campaign.
-- `lapsed`: at least one `completed` ride as customer, and no ride of any status created in the last 30 days.
+- `lapsed`: at least one ride taken as customer (`completed` or `disputed`, as `_missed_rider_summary` counts it), and no ride of any status created in the last 30 days.
 
 The five existing segments keep their exact bodies (no `is_test` filter, as today). The rehearsal proves it by comparing every seeded campaign's recipients before and after the migration.
 
@@ -39,7 +39,7 @@ The five existing segments keep their exact bodies (no `is_test` filter, as toda
   - `_campaign_segment_user_ids(p_segment text, p_audience text, p_city uuid) RETURNS uuid[]`: the five existing branches copied verbatim from the live `campaign_recipient_ids` (md5 `0f037a10…/2094`), plus the three new ones. SECURITY DEFINER, owner-only EXECUTE.
   - `campaign_recipient_ids(uuid)` reads the campaign and calls the helper. Refuses to replace a body that is neither the 00649 one nor its own.
   - `campaigns_segment_type_chk` gets the three new values.
-  - `admin_segment_counts() RETURNS jsonb`: counts of the passenger segments (all but `by_city`). `admin_segment_users(p_segment, p_city_id, p_limit, p_offset)`: one page of people with name, phone, e-mail (synthetic `phone_<n>@tricigo.app` hidden), rides, last ride, province, marketing consent and the segment total. Both: SECURITY DEFINER, `is_admin() OR is_marketing()` or `42501`, `p_limit` capped at 1000, `GRANT EXECUTE … TO authenticated`.
+  - `admin_segment_counts() RETURNS jsonb`: counts of the passenger segments (all but `by_city`). `admin_segment_users(p_segment, p_city_id, p_limit, p_offset)`: one page of people with name, phone, the e-mail only when it is proven (`mailable_user_emails`, 00635: the CSV goes to outside mailers, and 75 of 756 passenger e-mails were not proven on 2026-11-27), requests and last request of any status, province, marketing consent and the segment total. Both: SECURITY DEFINER, `is_admin() OR is_marketing()` or `42501`, `p_limit` capped at 1000, `GRANT EXECUTE … TO authenticated`.
   - Closing asserts: CHECK values, privileges, the helper owner-only.
 - Create `supabase/tests/00707/{run.sh,extra.sql,seed.sql}`: 00649 scaffold + the real 00649 migration + `extra.sql` (columns and functions 00707 reads, `_missed_rider_summary` copied from prod) + seed; RED with `none`, GREEN with the migration applied twice.
 - Modify `packages/api/src/services/campaign.service.ts`: `CampaignSegment` union; `segmentCounts()`, `segmentUsers()`, `exportSegment()` (pages of 1000 until a short page).

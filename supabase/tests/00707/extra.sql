@@ -18,7 +18,39 @@ ALTER TABLE public.rides
   ADD COLUMN IF NOT EXISTS pickup_address text,
   ADD COLUMN IF NOT EXISTS dropoff_address text;
 
+ALTER TABLE public.users ADD COLUMN IF NOT EXISTS email_verified_at timestamptz;
+CREATE TABLE IF NOT EXISTS auth.identities (
+  user_id uuid NOT NULL REFERENCES auth.users(id),
+  provider text NOT NULL,
+  identity_data jsonb NOT NULL DEFAULT '{}'::jsonb
+);
+
 CREATE TABLE IF NOT EXISTS public.platform_config (key text PRIMARY KEY, value jsonb);
+
+-- LIVE (prod md5 58def9245ceb43b710a57ef01c450572, from 00635).
+CREATE OR REPLACE FUNCTION public.mailable_user_emails(p_user_ids uuid[])
+ RETURNS TABLE(user_id uuid, email text)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT u.id, btrim(u.email)
+  FROM public.users u
+  WHERE u.id = ANY (p_user_ids)
+    AND btrim(coalesce(u.email, '')) <> ''
+    AND (
+      u.email_verified_at IS NOT NULL
+      OR EXISTS (
+        SELECT 1
+        FROM auth.identities i
+        WHERE i.user_id = u.id
+          AND i.provider IN ('google', 'apple')
+          AND lower(i.identity_data->>'email_verified') = 'true'
+          AND lower(btrim(i.identity_data->>'email')) = lower(btrim(u.email))
+      )
+    );
+$function$;
+REVOKE ALL ON FUNCTION public.mailable_user_emails(uuid[]) FROM PUBLIC, anon, authenticated;
 
 -- LIVE (prod, 2026-11-27).
 CREATE OR REPLACE FUNCTION public.get_platform_config_numeric(p_key text, p_fallback numeric DEFAULT NULL::numeric)

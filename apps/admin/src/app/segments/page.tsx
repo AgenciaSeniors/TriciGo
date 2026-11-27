@@ -211,12 +211,12 @@ export default function SegmentsPage() {
         all as unknown as Record<string, unknown>[],
         [
           { key: 'full_name', label: t('segments.csv_name', { defaultValue: 'Nombre' }) },
-          { key: 'email', label: t('segments.csv_email', { defaultValue: 'Email' }) },
+          { key: 'email', label: t('segments.csv_email', { defaultValue: 'Correo confirmado' }) },
           { key: 'phone', label: t('segments.csv_phone', { defaultValue: 'Teléfono' }) },
-          { key: 'rides_count', label: t('segments.csv_rides', { defaultValue: 'Viajes' }) },
+          { key: 'rides_count', label: t('segments.csv_rides', { defaultValue: 'Viajes pedidos' }) },
           {
             key: 'last_ride_at',
-            label: t('segments.csv_last_ride', { defaultValue: 'Último viaje' }),
+            label: t('segments.csv_last_ride', { defaultValue: 'Último pedido' }),
             format: (v) => (typeof v === 'string' ? v.split('T')[0] ?? '' : ''),
           },
           { key: 'city_name', label: t('segments.csv_city', { defaultValue: 'Ciudad' }) },
@@ -256,14 +256,14 @@ export default function SegmentsPage() {
     },
     {
       id: 'email',
-      header: t('segments.col_email', { defaultValue: 'Email' }),
+      header: t('segments.col_email', { defaultValue: 'Correo confirmado' }),
       cell: (u) => u.email ?? <span className="text-ink-subtle">—</span>,
       hideBelow: 'lg',
       secondary: true,
     },
     {
       id: 'rides_count',
-      header: t('segments.col_rides', { defaultValue: 'Viajes' }),
+      header: t('segments.col_rides', { defaultValue: 'Viajes pedidos' }),
       cell: (u) => u.rides_count,
       align: 'right',
       mono: true,
@@ -271,7 +271,7 @@ export default function SegmentsPage() {
     },
     {
       id: 'last_ride_at',
-      header: t('segments.col_last_ride', { defaultValue: 'Último viaje' }),
+      header: t('segments.col_last_ride', { defaultValue: 'Último pedido' }),
       cell: (u) => <span className="text-ink-muted">{formatAdminDate(u.last_ride_at)}</span>,
       hideBelow: 'lg',
       width: '170px',
