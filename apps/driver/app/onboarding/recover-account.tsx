@@ -27,7 +27,7 @@ import { useDriverStore } from '@/stores/driver.store';
 import { useOnboardingStore } from '@/stores/onboarding.store';
 import { useOpenSupportWhatsApp } from '@/hooks/useOpenSupportWhatsApp';
 
-type Stage = 'idle' | 'sent' | 'manual_login';
+type Stage = 'idle' | 'sent' | 'manual_login' | 'signin_failed';
 
 export default function RecoverAccountScreen() {
   const { t } = useTranslation('driver');
@@ -89,25 +89,35 @@ export default function RecoverAccountScreen() {
     }
     setBusy(true);
     try {
-      const { signedIn, phoneMoved, userId } = await authService.recoverDriverAccount(identity, code);
+      const { signedIn, phoneMoved, userId, hadLink } = await authService.recoverDriverAccount(identity, code);
       if (signedIn && userId) {
         // The stores still hold the deleted account (its draft profile), and the auth
         // listener loads the new one only later: route on the old account's own profile,
         // or the root layout sends an approved driver back into the registration form.
         useOnboardingStore.getState().reset();
-        const [profile, me] = await Promise.all([
-          driverService.getProfile(userId).catch(() => null),
+        const [result, me] = await Promise.all([
+          driverService.getProfileResilient(userId),
           authService.getCurrentUser().catch(() => null),
         ]);
         if (me) useAuthStore.getState().setUser(me);
-        if (profile) useDriverStore.getState().setProfile(profile);
         Toast.show({ type: 'success', text1: t('recover.done', { defaultValue: 'Listo, ya estás en tu cuenta.' }), visibilityTime: 3000 });
+        if (!result.ok) {
+          // The old account's profile did not load (a bad connection). Never route on the
+          // deleted account's draft: drop it and let the root layout hold its spinner and
+          // retry; the auth listener loads the old account and the layout routes from it.
+          useDriverStore.getState().reset();
+          useDriverStore.getState().setProfileError();
+          return;
+        }
+        const profile = result.profile;
+        useDriverStore.getState().setProfile(profile);
         if (!profile || profile.status === 'pending_verification') router.replace('/onboarding/personal-info');
         else if (profile.status === 'approved') router.replace('/(tabs)');
         else router.replace('/onboarding/pending');
         return;
       }
       if (phoneMoved) setStage('manual_login');
+      else if (hadLink) setStage('signin_failed');
       else setError(t('recover.error_no_way_back', { defaultValue: 'No podemos pasarte a tu cuenta desde aquí. Escríbenos por WhatsApp.' }));
     } catch (err) {
       setError(describe(err));
@@ -124,15 +134,21 @@ export default function RecoverAccountScreen() {
             <Ionicons name="key-outline" size={48} color={colors.brand.orange} />
           </View>
 
-          {stage === 'manual_login' ? (
+          {stage === 'manual_login' || stage === 'signin_failed' ? (
             <>
               <Text variant="h3" color="inverse" className="mb-2 text-center">
-                {t('recover.moved_title', { defaultValue: 'Tu cuenta ya tiene tu número nuevo' })}
+                {stage === 'manual_login'
+                  ? t('recover.moved_title', { defaultValue: 'Tu cuenta ya tiene tu número nuevo' })
+                  : t('recover.signin_failed_title', { defaultValue: 'Tu cuenta ya está lista' })}
               </Text>
               <Text variant="body" className="mb-6 text-center" style={{ color: midnightEmber.map.text.secondary }}>
-                {t('recover.login_with_new_number', {
-                  defaultValue: 'Cierra sesión y entra con tu número nuevo: vas a llegar a tu cuenta de siempre.',
-                })}
+                {stage === 'manual_login'
+                  ? t('recover.login_with_new_number', {
+                      defaultValue: 'Cierra sesión y entra con tu número nuevo: vas a llegar a tu cuenta de siempre.',
+                    })
+                  : t('recover.signin_failed_body', {
+                      defaultValue: 'Se cortó la conexión al entrar. Cierra sesión y entra con el correo donde te llegó el código, con «Continuar con Google» o con «Entrar con mi correo»: vas a llegar a tu cuenta de siempre.',
+                    })}
               </Text>
               <Button
                 title={t('recover.go_login', { defaultValue: 'Cerrar sesión y entrar' })}

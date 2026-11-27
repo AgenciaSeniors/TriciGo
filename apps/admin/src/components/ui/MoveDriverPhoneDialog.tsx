@@ -90,7 +90,7 @@ export function MoveDriverPhoneDialog({
       // The previewed account is gone or no longer the one holding the number: start over
       // from "Revisar número" (after phone_move_failed the driver signs in again first).
       const code = (err as { code?: string }).code;
-      if (code === 'holder_changed' || code === 'phone_move_failed') setHolder(null);
+      if (code === 'holder_changed' || code === 'phone_move_failed' || code === 'revoke_failed') setHolder(null);
     } finally {
       setBusy(false);
     }
@@ -179,6 +179,9 @@ export function MoveDriverPhoneDialog({
         <p className="text-xs text-ink-subtle mb-4">
           {t('drivers.move_phone_note', {
             defaultValue: 'La cuenta que se creó con el número nuevo se borra, pero solo si está vacía: sin viajes, sin saldo y sin movimientos.',
+          })}{' '}
+          {t('drivers.move_phone_after', {
+            defaultValue: 'Al pasarla se cierran todas sus sesiones, se le manda un SMS al número viejo y la cuenta no puede enviar regalos durante 72 horas.',
           })}
         </p>
 

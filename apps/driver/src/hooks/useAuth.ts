@@ -122,7 +122,9 @@ async function applyDriverProfile(
   } else {
     const cachedProfile = await readCachedProfile();
     if (!mounted.current) return;
-    if (cachedProfile) setProfile(cachedProfile);
+    // The cache may still hold another account's profile (a recovery deletes the account the
+    // device was in): use it only for the account it belongs to.
+    if (cachedProfile && (cachedProfile as { user_id?: string }).user_id === user.id) setProfile(cachedProfile);
     else setProfileError();
   }
 }

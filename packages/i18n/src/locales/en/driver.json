@@ -1047,7 +1047,11 @@
     "login_with_new_number": "Sign out and sign in with your new number: you will get to your usual account.",
     "go_login": "Sign out and sign in",
     "error_not_empty": "This new account already has trips, balance or a submitted application, so we cannot merge it here. Message us on WhatsApp.",
-    "error_unavailable": "We cannot recover that account from the app. Message us on WhatsApp."
+    "error_unavailable": "We cannot recover that account from the app. Message us on WhatsApp.",
+    "error_on_trip": "Your account has a trip in progress. Finish it and try again.",
+    "error_revoke_failed": "We couldn't finish moving you to your account. Sign out, sign in again with your number and ask for a new code.",
+    "signin_failed_title": "Your account is ready",
+    "signin_failed_body": "The connection dropped while signing in. Sign out and sign in with the email the code went to, through \"Continue with Google\" or \"Sign in with my email\": you will land in your usual account."
   },
 
   "email_code": {

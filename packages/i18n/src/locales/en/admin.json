@@ -490,7 +490,11 @@
     "move_phone_holder_detail": "{{name}} · created on {{date}}",
     "move_phone_holder_blocked": "It cannot be deleted because:",
     "move_phone_error_number_not_verified": "That number has not signed in to TriciGo yet. Ask the driver to sign in once with the new number (they get an SMS code) and check again.",
-    "move_phone_error_holder_changed": "The account of that number changed since you checked it. Check again."
+    "move_phone_error_holder_changed": "The account of that number changed since you checked it. Check again.",
+    "move_phone_error_driver_on_trip": "The driver has a trip in progress. Finish or cancel it from \"Rides\" and try again.",
+    "move_phone_error_driver_blocked": "The driver's account is blocked. Unblock it first, if that is right.",
+    "move_phone_error_revoke_failed": "The empty account was deleted, but the driver's sessions could not be closed, so the number did not move. Ask them to sign in again with the new number and start over from \"Check number\".",
+    "move_phone_after": "Moving it closes all their sessions, sends an SMS to the old number, and the account cannot send gifts for 72 hours."
   },
   "rides": {
     "type_moto_deportiva": "Moto Deportiva",
@@ -761,7 +765,10 @@
     "wallet_frozen": "Frozen",
     "work_wallet": "Work balance (TC)",
     "delete_blocker_profile_submitted": "It already sent a driver application",
-    "delete_blocker_has_history": "It has wallet movements"
+    "delete_blocker_has_history": "It has wallet movements",
+    "delete_blocker_is_blocked": "The account is blocked",
+    "delete_blocker_has_payments": "It has payments on record",
+    "delete_blocker_owns_company": "It created a company account"
   },
   "wallet_admin": {
     "title": "Trip credits",

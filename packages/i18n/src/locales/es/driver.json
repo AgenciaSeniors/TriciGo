@@ -1047,7 +1047,11 @@
     "login_with_new_number": "Cierra sesión y entra con tu número nuevo: vas a llegar a tu cuenta de siempre.",
     "go_login": "Cerrar sesión y entrar",
     "error_not_empty": "Esta cuenta nueva ya tiene viajes, saldo o una solicitud enviada, así que no la podemos unir sola. Escríbenos por WhatsApp.",
-    "error_unavailable": "No podemos recuperar esa cuenta desde la app. Escríbenos por WhatsApp."
+    "error_unavailable": "No podemos recuperar esa cuenta desde la app. Escríbenos por WhatsApp.",
+    "error_on_trip": "Tu cuenta tiene un viaje en curso. Termínalo y vuelve a intentarlo.",
+    "error_revoke_failed": "No pudimos terminar de pasarte a tu cuenta. Cierra sesión, entra otra vez con tu número y pide un código nuevo.",
+    "signin_failed_title": "Tu cuenta ya está lista",
+    "signin_failed_body": "Se cortó la conexión al entrar. Cierra sesión y entra con el correo donde te llegó el código, con «Continuar con Google» o con «Entrar con mi correo»: vas a llegar a tu cuenta de siempre."
   },
 
   "email_code": {

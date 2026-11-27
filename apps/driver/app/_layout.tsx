@@ -254,6 +254,13 @@ function RootNavigator() {
       return;
     }
 
+    // Authenticated and approved but still in onboarding (a recovery that landed in the old,
+    // approved account after the screen had routed) → home
+    if (isAuthenticated && driverProfile?.status === 'approved' && inOnboarding) {
+      router.replace('/(tabs)');
+      return;
+    }
+
     // Authenticated, no profile or pending_verification → onboarding
     if (
       isAuthenticated &&

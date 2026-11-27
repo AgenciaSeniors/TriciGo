@@ -30,6 +30,8 @@ const ERROR_KEYS: Record<string, string> = {
   old_account_unavailable: 'recover.error_unavailable',
   no_way_back: 'recover.error_no_way_back',
   phone_move_failed: 'recover.error_phone_move_failed',
+  revoke_failed: 'recover.error_revoke_failed',
+  driver_on_trip: 'recover.error_on_trip',
 };
 
 /** The driver.json key for an email-code or move-driver-phone error code. */

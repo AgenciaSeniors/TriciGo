@@ -1047,7 +1047,11 @@
     "login_with_new_number": "Saia e entre com seu número novo: você chega à sua conta de sempre.",
     "go_login": "Sair e entrar",
     "error_not_empty": "Esta conta nova já tem viagens, saldo ou uma solicitação enviada, então não podemos uni-la aqui. Escreva para nós no WhatsApp.",
-    "error_unavailable": "Não podemos recuperar essa conta pelo app. Escreva para nós no WhatsApp."
+    "error_unavailable": "Não podemos recuperar essa conta pelo app. Escreva para nós no WhatsApp.",
+    "error_on_trip": "Sua conta tem uma viagem em andamento. Termine-a e tente de novo.",
+    "error_revoke_failed": "Não conseguimos terminar de passar você para a sua conta. Saia, entre de novo com seu número e peça um código novo.",
+    "signin_failed_title": "Sua conta está pronta",
+    "signin_failed_body": "A conexão caiu ao entrar. Saia e entre com o e-mail onde chegou o código, por \"Continuar com Google\" ou \"Entrar com meu e-mail\": você vai chegar à sua conta de sempre."
   },
 
   "email_code": {

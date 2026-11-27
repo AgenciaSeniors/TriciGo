@@ -490,7 +490,11 @@
     "move_phone_holder_detail": "{{name}} · criada em {{date}}",
     "move_phone_holder_blocked": "Não pode ser apagada porque:",
     "move_phone_error_number_not_verified": "Esse número ainda não entrou na TriciGo. Peça ao motorista que entre uma vez com o número novo (chega um código por SMS) e verifique de novo.",
-    "move_phone_error_holder_changed": "A conta desse número mudou desde que você verificou. Verifique de novo."
+    "move_phone_error_holder_changed": "A conta desse número mudou desde que você verificou. Verifique de novo.",
+    "move_phone_error_driver_on_trip": "O motorista tem uma viagem em andamento. Termine-a ou cancele-a em \"Viagens\" e tente de novo.",
+    "move_phone_error_driver_blocked": "A conta do motorista está bloqueada. Desbloqueie-a primeiro, se for o caso.",
+    "move_phone_error_revoke_failed": "A conta vazia foi apagada, mas não foi possível encerrar as sessões do motorista, então o número não mudou. Peça que ele entre de novo com o número novo e repita desde \"Revisar número\".",
+    "move_phone_after": "Ao passar, todas as sessões dele são encerradas, um SMS é enviado ao número antigo e a conta não pode enviar presentes por 72 horas."
   },
   "rides": {
     "type_moto_deportiva": "Moto Deportiva",
@@ -761,7 +765,10 @@
     "wallet_frozen": "Congelada",
     "work_wallet": "Saldo de trabalho (TC)",
     "delete_blocker_profile_submitted": "Já enviou a solicitação de motorista",
-    "delete_blocker_has_history": "Tem movimentações de saldo"
+    "delete_blocker_has_history": "Tem movimentações de saldo",
+    "delete_blocker_is_blocked": "A conta está bloqueada",
+    "delete_blocker_has_payments": "Tem pagamentos registrados",
+    "delete_blocker_owns_company": "Criou uma conta de empresa"
   },
   "wallet_admin": {
     "title": "Créditos de viagem",

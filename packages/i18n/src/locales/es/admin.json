@@ -490,7 +490,11 @@
     "move_phone_holder_detail": "{{name}} · creada el {{date}}",
     "move_phone_holder_blocked": "No se puede borrar porque:",
     "move_phone_error_number_not_verified": "Ese número todavía no entró a TriciGo. Pídele al conductor que entre una vez con su número nuevo (le llega un código por SMS) y vuelve a revisar.",
-    "move_phone_error_holder_changed": "La cuenta de ese número cambió desde que la revisaste. Revisa de nuevo."
+    "move_phone_error_holder_changed": "La cuenta de ese número cambió desde que la revisaste. Revisa de nuevo.",
+    "move_phone_error_driver_on_trip": "El conductor tiene un viaje en curso. Termínalo o cancélalo desde «Viajes» y vuelve a intentarlo.",
+    "move_phone_error_driver_blocked": "La cuenta del conductor está bloqueada. Desbloquéala primero, si corresponde.",
+    "move_phone_error_revoke_failed": "La cuenta vacía se borró, pero no se pudieron cerrar las sesiones del conductor, así que el número no se movió. Pídele que entre otra vez con el número nuevo y repite desde «Revisar número».",
+    "move_phone_after": "Al pasarla se cierran todas sus sesiones, se le manda un SMS al número viejo y la cuenta no puede enviar regalos durante 72 horas."
   },
   "rides": {
     "type_moto_deportiva": "Moto Deportiva",
@@ -761,7 +765,10 @@
     "wallet_frozen": "Congelada",
     "work_wallet": "Saldo de trabajo (TC)",
     "delete_blocker_profile_submitted": "Ya envió su solicitud de conductor",
-    "delete_blocker_has_history": "Tiene movimientos de saldo"
+    "delete_blocker_has_history": "Tiene movimientos de saldo",
+    "delete_blocker_is_blocked": "La cuenta está bloqueada",
+    "delete_blocker_has_payments": "Tiene pagos registrados",
+    "delete_blocker_owns_company": "Creó una cuenta de empresa"
   },
   "wallet_admin": {
     "title": "Créditos de viaje",
