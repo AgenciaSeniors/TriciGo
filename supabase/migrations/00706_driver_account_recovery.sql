@@ -30,7 +30,8 @@
 --      to confirm an e-mail with the session open and to prove the old account
 --      during a recovery.
 --   6. _revoke_user_sessions (service_role only): when an account's number moves,
---      signs it out everywhere, takes the driver offline and forgets its push
+--      ends the driver's pending ride offers, refuses if a trip is on, signs the
+--      account out everywhere, takes the driver offline and forgets its push
 --      devices (the old phone may be lost or stolen). After a move made by
 --      support it also freezes the account's gifts for 72 hours.
 --   7. account_gift_freezes (lock table) + trg_wallet_transfers_gift_freeze: a
@@ -53,8 +54,8 @@ BEGIN
     RAISE EXCEPTION '00706: needs pgcrypto in schema extensions';
   END IF;
   IF to_regclass('public.wallet_transfers') IS NULL OR to_regclass('public.user_devices') IS NULL
-     OR to_regclass('public.rides') IS NULL THEN
-    RAISE EXCEPTION '00706: needs wallet_transfers, user_devices and rides';
+     OR to_regclass('public.rides') IS NULL OR to_regclass('public.ride_offers') IS NULL THEN
+    RAISE EXCEPTION '00706: needs wallet_transfers, user_devices, rides and ride_offers';
   END IF;
 END
 $guard$;
@@ -488,10 +489,17 @@ AS $$
 DECLARE
   v_sessions integer;
   v_devices  integer;
+  v_offers   integer;
 BEGIN
   -- The Edge Function checks for a trip first, but deleting the empty account takes seconds:
-  -- a trip accepted in between stops the move here, under the driver row's lock (driver row
-  -- first, as release_rides_from_dead_drivers does), before anything is signed out.
+  -- a trip accepted in between stops the move here, before anything is signed out.
+  -- accept_ride_v2 locks the ride, then the pending offer, then (ride_offers_refresh_acceptance)
+  -- the driver row; this takes the same order. The driver's pending offers end first: an accept
+  -- that already holds one makes this wait for its commit, so the trip check below sees its ride;
+  -- an accept that comes later finds the offer expired (offer_not_found_or_expired).
+  UPDATE public.ride_offers SET status = 'expired', expires_at = least(expires_at, now())
+   WHERE status = 'pending' AND driver_profile_id IN (SELECT id FROM public.driver_profiles WHERE user_id = p_user);
+  GET DIAGNOSTICS v_offers = ROW_COUNT;
   PERFORM 1 FROM public.driver_profiles WHERE user_id = p_user FOR NO KEY UPDATE;
   IF EXISTS (SELECT 1 FROM public.rides r JOIN public.driver_profiles dp ON dp.id = r.driver_id
              WHERE dp.user_id = p_user
@@ -515,7 +523,7 @@ BEGIN
       SET frozen_until = greatest(public.account_gift_freezes.frozen_until, EXCLUDED.frozen_until),
           reason = EXCLUDED.reason, created_by = EXCLUDED.created_by, created_at = now();
   END IF;
-  RETURN jsonb_build_object('sessions', v_sessions, 'devices', v_devices,
+  RETURN jsonb_build_object('sessions', v_sessions, 'devices', v_devices, 'offers', v_offers,
                             'gifts_frozen', p_freeze_gifts_by IS NOT NULL);
 END;
 $$;

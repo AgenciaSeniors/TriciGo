@@ -88,6 +88,7 @@ CREATE TABLE public.driver_profiles (
   identity_number text,
   is_online       boolean NOT NULL DEFAULT false,
   auto_offline_at timestamptz,
+  acceptance_rate numeric NOT NULL DEFAULT 100,
   created_at      timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE public.driver_profiles ENABLE ROW LEVEL SECURITY;
@@ -108,6 +109,26 @@ CREATE TABLE public.rides (
   driver_id uuid REFERENCES public.driver_profiles (id),
   status    text NOT NULL
 );
+-- ride_offers (00120) and the trigger that keeps acceptance_rate (00155), reduced. When an
+-- offer changes status the trigger writes the driver row, so accept_ride_v2 locks the ride,
+-- then the offer, then the driver row: R0c and R0d need that order.
+CREATE TABLE public.ride_offers (
+  id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  ride_id           uuid NOT NULL REFERENCES public.rides (id) ON DELETE CASCADE,
+  driver_profile_id uuid NOT NULL,
+  status            text NOT NULL DEFAULT 'pending'
+                    CHECK (status IN ('pending', 'accepted', 'rejected', 'expired', 'superseded')),
+  expires_at        timestamptz NOT NULL DEFAULT now() + interval '1 minute'
+);
+CREATE FUNCTION public.tg_ride_offer_refresh_acceptance() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_catalog AS $$
+BEGIN
+  IF NEW.status = OLD.status THEN RETURN NEW; END IF;
+  UPDATE public.driver_profiles SET acceptance_rate = acceptance_rate WHERE id = NEW.driver_profile_id;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER ride_offers_refresh_acceptance AFTER UPDATE OF status ON public.ride_offers
+  FOR EACH ROW EXECUTE FUNCTION public.tg_ride_offer_refresh_acceptance();
 CREATE TABLE public.wallet_transfers (
   id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   from_user_id uuid NOT NULL,

@@ -135,7 +135,25 @@ val "E20 codes past their day are deleted on the next issue" "INSERT INTO public
 val "E21 five confirmation codes a day per address, whoever sets it" "DELETE FROM public.rate_limits; DELETE FROM public.account_email_codes; $SVC SELECT string_agg(public.email_code_issue(('f4000000-0000-4000-8000-' || lpad(g::text, 12, '0'))::uuid, 'confirm_email', NULL, CASE WHEN g % 2 = 0 THEN 'Same@X.com' ELSE 'same@x.com ' END)->>'result', ',' ORDER BY g) FROM generate_series(1, 6) g" "issued,issued,issued,issued,issued,too_many_day"
 err "R0 a trip accepted before the sign-out stops the move" "INSERT INTO public.rides (driver_id, status) VALUES ('e1000000-0000-4000-8000-000000000001', 'accepted'); $SVC SELECT public._revoke_user_sessions('$D1')" "driver_on_trip"
 val "R0b and nothing was signed out" "SELECT (SELECT count(*) FROM auth.sessions WHERE user_id = '$D1') || '|' || (SELECT is_online::text FROM public.driver_profiles WHERE user_id = '$D1') || '|' || (SELECT count(*) FROM public.user_devices WHERE user_id = '$D1')" "2|true|2"
-val "R1 a move signs the account out, takes it offline and forgets its push devices" "DELETE FROM public.rides; $SVC SELECT concat_ws('|', r->>'sessions', r->>'devices', r->>'gifts_frozen') FROM (SELECT public._revoke_user_sessions('$D1') r) s; RESET ROLE; SELECT concat_ws('|', (SELECT count(*) FROM auth.sessions WHERE user_id = '$D1'), (SELECT count(*) FROM auth.refresh_tokens WHERE user_id = '$D1'), (SELECT is_online::text || ',' || (auto_offline_at IS NULL)::text FROM public.driver_profiles WHERE user_id = '$D1'), (SELECT count(*) FROM public.user_devices WHERE user_id = '$D1'), (SELECT count(*) FROM public.user_devices WHERE user_id = '$N1'))" "2|2|false;0|0|false,true|0|1"
+# A trip accepted at the same moment (accept_ride_v2's order: the ride, then the offer, then the
+# writes; the offer's status change writes the driver row). The accept holds the ride and the offer
+# and has written the ride when the sign-out starts: the sign-out must wait for it and refuse.
+RID=b1000000-0000-4000-8000-000000000001; OF1=b2000000-0000-4000-8000-000000000001; OF2=b2000000-0000-4000-8000-000000000002
+OFFERS(){ echo "DELETE FROM public.rides; INSERT INTO public.rides (id, status) VALUES ('$RID', 'searching'); INSERT INTO public.ride_offers (id, ride_id, driver_profile_id) VALUES ('$OF1', '$RID', '$1'), ('$OF2', '$RID', 'e1000000-0000-4000-8000-000000000004')"; }
+$P -c "$(OFFERS e1000000-0000-4000-8000-000000000001)" >/dev/null 2>&1
+$P -c "BEGIN; SELECT 1 FROM public.rides WHERE id = '$RID' FOR UPDATE; SELECT 1 FROM public.ride_offers WHERE id = '$OF1' AND status = 'pending' FOR UPDATE; UPDATE public.rides SET status = 'accepted', driver_id = 'e1000000-0000-4000-8000-000000000001' WHERE id = '$RID'; SELECT pg_sleep(2); UPDATE public.ride_offers SET status = 'accepted' WHERE id = '$OF1'; COMMIT;" >/dev/null 2>&1 &
+BG=$!; sleep 0.8
+err "R0c an accept in flight when the sign-out starts stops the move" "$SVC SELECT public._revoke_user_sessions('$D1')" "driver_on_trip"
+wait $BG
+# The other order: the sign-out runs first; an accept that comes during it waits and finds no offer.
+$P -c "$(OFFERS e1000000-0000-4000-8000-000000000005)" >/dev/null 2>&1
+$P -c "BEGIN; $SVC SELECT public._revoke_user_sessions('d1000000-0000-4000-8000-000000000005'); SELECT pg_sleep(2); COMMIT;" >/dev/null 2>&1 &
+BG=$!; sleep 0.8
+val "R0d an accept that comes during the sign-out finds no pending offer" "SELECT count(*) FROM (SELECT 1 FROM public.ride_offers WHERE id = '$OF1' AND status = 'pending' AND expires_at > now() FOR UPDATE) o" "0"
+wait $BG
+$P -c "$(OFFERS e1000000-0000-4000-8000-000000000001)" >/dev/null 2>&1
+val "R1 a move signs the account out, takes it offline and forgets its push devices" "$SVC SELECT concat_ws('|', r->>'sessions', r->>'devices', r->>'gifts_frozen') FROM (SELECT public._revoke_user_sessions('$D1') r) s; RESET ROLE; SELECT concat_ws('|', (SELECT count(*) FROM auth.sessions WHERE user_id = '$D1'), (SELECT count(*) FROM auth.refresh_tokens WHERE user_id = '$D1'), (SELECT is_online::text || ',' || (auto_offline_at IS NULL)::text FROM public.driver_profiles WHERE user_id = '$D1'), (SELECT count(*) FROM public.user_devices WHERE user_id = '$D1'), (SELECT count(*) FROM public.user_devices WHERE user_id = '$N1'))" "2|2|false;0|0|false,true|0|1"
+val "R1b and ends its pending ride offers, not another driver's" "SELECT string_agg(id::text || ':' || status, ',' ORDER BY id) FROM public.ride_offers" "$OF1:expired,$OF2:pending"
 val "R2 a move made by support freezes the account's gifts" "$SVC SELECT public._revoke_user_sessions('$P1', '$D1')->>'gifts_frozen'; RESET ROLE; SELECT (frozen_until > now() + interval '71 hours')::text || '|' || reason FROM public.account_gift_freezes WHERE user_id = '$P1'" "true;true|staff_phone_move"
 err "R3 a frozen account cannot send a gift" "INSERT INTO public.wallet_transfers (from_user_id, to_user_id, amount) VALUES ('$P1', '$V1', 100)" "gift_frozen_after_phone_move"
 val "R4 gifts to it and the reversal of one still go through" "WITH g AS (INSERT INTO public.wallet_transfers (from_user_id, to_user_id, amount) VALUES ('$V1', '$P1', 50) RETURNING id) INSERT INTO public.wallet_transfers (from_user_id, to_user_id, amount, reversal_of) SELECT '$P1', '$V1', 50, id FROM g RETURNING 'ok'" "ok"
