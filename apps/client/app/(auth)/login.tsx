@@ -15,7 +15,7 @@ import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { useTranslation } from '@tricigo/i18n';
 import { handleAuthLink, markLoginStarted } from '@/lib/authLink';
 import { authService, isRateLimitError, isSmsPausedError } from '@tricigo/api';
-import { isValidCubanPhone, normalizeCubanPhone, otpWait, otpWaitSeconds, triggerHaptic } from '@tricigo/utils';
+import { createOtpSendGate, isValidCubanPhone, normalizeCubanPhone, triggerHaptic, type OtpWait } from '@tricigo/utils';
 import {
   DEMO_MODE,
   DEMO_DIAL_CODES,
@@ -80,8 +80,10 @@ export default function LoginScreen() {
   // A 429 from send-sms-otp: keep the button off until the server's wait ends.
   // Changing the number turns it back on: the per-number limits are the ones that
   // trip in practice (measured 2026-11-26), and if it was the per-IP one the next
-  // try gets a 429 again and shows the wait again.
+  // try gets a 429 again and shows the wait again. The gate ignores a 429 that
+  // arrives after the number changed: it belongs to the number that was sent.
   const [blockedUntil, setBlockedUntil] = useState<number | null>(null);
+  const [otpGate] = useState(createOtpSendGate);
   useEffect(() => {
     if (blockedUntil === null) return;
     const id = setTimeout(() => {
@@ -90,8 +92,14 @@ export default function LoginScreen() {
     }, Math.max(0, blockedUntil - Date.now()));
     return () => clearTimeout(id);
   }, [blockedUntil]);
-  const waitMessage = (retryAfterSec: number) => {
-    const wait = otpWait(retryAfterSec);
+  const numberChanged = () => {
+    otpGate.edit();
+    if (blockedUntil !== null) {
+      setBlockedUntil(null);
+      setError('');
+    }
+  };
+  const waitMessage = (wait: OtpWait) => {
     return t(
       wait.unit === 'hours' ? 'auth.otp_rate_limited_wait_hours' : 'auth.otp_rate_limited_wait_minutes',
       { count: wait.count },
@@ -112,14 +120,19 @@ export default function LoginScreen() {
     const normalized = DEMO_MODE
       ? normalizeDemoPhone(phone, dialCode)
       : normalizeCubanPhone(phone);
+    const ticket = otpGate.send();
     setLoading(true);
     try {
       await authService.sendOTP(normalized);
       router.push({ pathname: '/(auth)/verify-otp', params: { phone: normalized } });
     } catch (err) {
       if (isRateLimitError(err)) {
-        setBlockedUntil(Date.now() + otpWaitSeconds(err.retryAfterSec) * 1000);
-        setError(waitMessage(err.retryAfterSec));
+        // Null when the number changed while this send was out.
+        const block = otpGate.rateLimited(ticket, err.retryAfterSec, Date.now());
+        if (block) {
+          setBlockedUntil(block.untilMs);
+          setError(waitMessage(block.wait));
+        }
       } else {
         // While login-code SMS are paused (00705). Not "use Google or Apple": for an
         // account made by phone that opens a new, empty account, which then asks
@@ -223,10 +236,7 @@ export default function LoginScreen() {
                   value={phone}
                   onChangeText={(v) => {
                     setPhone(v);
-                    if (blockedUntil !== null) {
-                      setBlockedUntil(null);
-                      setError('');
-                    }
+                    numberChanged();
                   }}
                   autoFocus
                 />
@@ -244,7 +254,7 @@ export default function LoginScreen() {
                     {DEMO_DIAL_CODES.map((d) => (
                       <Pressable
                         key={d.code}
-                        onPress={() => { setDialCode(d.code); setDialPickerOpen(false); }}
+                        onPress={() => { setDialCode(d.code); numberChanged(); setDialPickerOpen(false); }}
                         style={({ pressed }) => ({
                           flexDirection: 'row',
                           alignItems: 'center',

@@ -15,7 +15,7 @@ import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { useTranslation } from '@tricigo/i18n';
 import { handleAuthLink, markLoginStarted } from '@/lib/authLink';
 import { authService, isRateLimitError, isSmsPausedError } from '@tricigo/api';
-import { isValidCubanPhone, normalizeCubanPhone, otpWait, otpWaitSeconds, stripUrlSecrets } from '@tricigo/utils';
+import { createOtpSendGate, isValidCubanPhone, normalizeCubanPhone, stripUrlSecrets, type OtpWait } from '@tricigo/utils';
 import { colors, midnightEmber } from '@tricigo/theme';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 
@@ -79,8 +79,10 @@ export default function LoginScreen() {
   // A 429 from send-sms-otp: keep the button off until the server's wait ends.
   // Changing the number turns it back on: the per-number limits are the ones that
   // trip in practice (measured 2026-11-26), and if it was the per-IP one the next
-  // try gets a 429 again and shows the wait again.
+  // try gets a 429 again and shows the wait again. The gate ignores a 429 that
+  // arrives after the number changed: it belongs to the number that was sent.
   const [blockedUntil, setBlockedUntil] = useState<number | null>(null);
+  const [otpGate] = useState(createOtpSendGate);
   useEffect(() => {
     if (blockedUntil === null) return;
     const id = setTimeout(() => {
@@ -89,8 +91,7 @@ export default function LoginScreen() {
     }, Math.max(0, blockedUntil - Date.now()));
     return () => clearTimeout(id);
   }, [blockedUntil]);
-  const waitMessage = (retryAfterSec: number) => {
-    const wait = otpWait(retryAfterSec);
+  const waitMessage = (wait: OtpWait) => {
     return t(
       wait.unit === 'hours' ? 'auth.otp_rate_limited_wait_hours' : 'auth.otp_rate_limited_wait_minutes',
       { count: wait.count },
@@ -113,6 +114,7 @@ export default function LoginScreen() {
       return;
     }
 
+    const ticket = otpGate.send();
     setLoading(true);
     try {
       const normalized = normalizeCubanPhone(phone);
@@ -120,8 +122,11 @@ export default function LoginScreen() {
       router.push({ pathname: '/(auth)/verify-otp', params: { phone: normalized } });
     } catch (err) {
       if (isRateLimitError(err)) {
-        const message = waitMessage(err.retryAfterSec);
-        setBlockedUntil(Date.now() + otpWaitSeconds(err.retryAfterSec) * 1000);
+        // Null when the number changed while this send was out.
+        const block = otpGate.rateLimited(ticket, err.retryAfterSec, Date.now());
+        if (!block) return;
+        const message = waitMessage(block.wait);
+        setBlockedUntil(block.untilMs);
         setError(message);
         Toast.show({ type: 'error', text1: message, visibilityTime: 4000 });
         return;
@@ -142,6 +147,7 @@ export default function LoginScreen() {
   // now looks valid.
   const handlePhoneChange = (v: string) => {
     setPhone(v);
+    otpGate.edit();
     if (error) setError('');
     if (blockedUntil !== null) setBlockedUntil(null);
   };
