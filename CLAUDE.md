@@ -4458,7 +4458,7 @@ El 2026-11-25 un pico de altas (unas 500 cuentas, hasta 450 SMS por hora) vació
 - Un pedido frenado mientras el envío que tiene el candado sigue en curso recibe "enviado". Si ese envío después falla, la espera se libera y el reenvío funciona.
 - Dentro de los 60 s, un número cuyo código gastó sus 5 intentos recibe un 200 sin código nuevo. El botón de reenviar de las apps espera 60 s, así que en la práctica no pasa.
 
-**Estado (2026-11-28):** la 00705 está aplicada en prod desde el 2026-11-26 (`20261126130420`; el valor es el jsonb `false`). `send-sms-otp` v49, desplegada ese día desde `720f9f3d`, tiene todo menos el arreglo de las fichas: hay que desplegarla de nuevo desde `7f5bd51e`, con el OK de Eduardo. Las apps muestran los mensajes nuevos recién con el OTA de #1288 y #1291.
+**Estado (2026-11-28):** la 00705 está aplicada en prod desde el 2026-11-26 (`20261126130420`; el valor es el jsonb `false`). `send-sms-otp` v49, desplegada ese día desde `720f9f3d`, no tiene el arreglo de las fichas (`7f5bd51e`) ni el del código repetido (`36c4821e`): hay que desplegarla de nuevo desde `36c4821e` o una versión posterior, con el OK de Eduardo. Las apps muestran los mensajes nuevos recién con el OTA de #1288 y #1291.
 
 **Diagnóstico:**
 ```sql
