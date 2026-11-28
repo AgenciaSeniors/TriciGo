@@ -13,9 +13,12 @@ import { authService, deviceService, isRateLimitError, isSmsPausedError } from '
 import {
   formatOtpCountdown,
   isValidOTP,
+  otpCountdownLeft,
   otpResendSeconds,
-  otpSecondsLeft,
+  otpWait,
   parseOtpResendWait,
+  startOtpCountdown,
+  tickOtpCountdown,
   triggerHaptic,
 } from '@tricigo/utils';
 import { colors, darkColors } from '@tricigo/theme';
@@ -37,16 +40,11 @@ export default function VerifyOTPScreen() {
   // The resend button counts down to a deadline, not by ticks (JS timers stop in the
   // background, and after a 429 the wait can be hours). It starts with the `wait` param,
   // what was left of the login's 429 when the person tapped "¿Ya te llegó un código?",
-  // or with 60 s after a send (no param).
-  const [resendUntil, setResendUntil] = useState(() => Date.now() + parseOtpResendWait(wait) * 1000);
-  const [now, setNow] = useState(() => Date.now());
-  const resendTimer = otpSecondsLeft(resendUntil, now);
+  // or with 60 s after a send (no param). A phone clock set back does not make it grow.
+  const [countdown, setCountdown] = useState(() => startOtpCountdown(parseOtpResendWait(wait), Date.now()));
+  const resendTimer = otpCountdownLeft(countdown);
   const counting = resendTimer > 0;
-  const holdResend = (sec: number) => {
-    const start = Date.now();
-    setNow(start);
-    setResendUntil(start + sec * 1000);
-  };
+  const holdResend = (sec: number) => setCountdown(startOtpCountdown(sec, Date.now()));
   // UX: auto-submit guard so we don't fire handleVerify twice if the user
   // pastes then also taps Verify. Same pattern shipped in driver R5.
   const autoVerifiedRef = useRef(false);
@@ -59,7 +57,7 @@ export default function VerifyOTPScreen() {
   // Use a stable effect that only re-runs when the countdown starts or ends (not on every tick)
   useEffect(() => {
     if (!counting) return;
-    const interval = setInterval(() => setNow(Date.now()), 1000);
+    const interval = setInterval(() => setCountdown((c) => tickOtpCountdown(c, Date.now())), 1000);
     return () => clearInterval(interval);
   }, [counting]);
 
@@ -148,11 +146,19 @@ export default function VerifyOTPScreen() {
       // Rate limited (429): keep the button disabled for the server-provided
       // cooldown and tell the user why, instead of a vague generic error.
       if (isRateLimitError(err)) {
-        holdResend(otpResendSeconds(err.retryAfterSec));
+        // The exact wait goes in the error line: a toast shows one line, and "unos minutos"
+        // read wrong next to a countdown that can be hours after the day cap.
+        const sec = otpResendSeconds(err.retryAfterSec);
+        holdResend(sec);
+        const wait = otpWait(sec);
+        setError(
+          t(wait.unit === 'hours' ? 'auth.otp_rate_limited_wait_hours' : 'auth.otp_rate_limited_wait_minutes', {
+            count: wait.count,
+          }),
+        );
         Toast.show({
           type: 'error',
           text1: t('auth.otp_rate_limited_title', { defaultValue: 'Demasiados códigos' }),
-          text2: t('auth.otp_rate_limited_body', { defaultValue: 'Espera unos minutos antes de pedir otro código.' }),
           visibilityTime: 3000,
         });
       } else if (isSmsPausedError(err)) {

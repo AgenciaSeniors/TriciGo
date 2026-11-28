@@ -74,8 +74,8 @@ export function createOtpSendGate(): OtpSendGate {
  * After a 429 the login offers the code screen ("¿Ya te llegó un código? Escríbelo"): a code
  * from an earlier send can still be valid (a resend repeats the live code, which lives up to
  * 30 min), and with the day cap the wait can be almost 24 h. The offer is shown after every
- * 429 for the number on screen: the server does not say whether a live code exists, and must
- * not, or anyone could learn whether a number got an SMS recently.
+ * 429 for the number on screen, decided in the app from the 429 alone: send-sms-otp does not say
+ * whether a live code exists, and the offer adds no way to learn it.
  *
  * The code screen's resend timer then starts with what is left of the server's wait instead
  * of 60 s. These helpers carry that wait through the route param.
@@ -86,9 +86,13 @@ export function otpResendSeconds(sec: number): number {
   return Math.ceil(otpWaitSeconds(sec));
 }
 
-/** The `wait` route param the login passes when the offer is tapped: what is left of the block. */
-export function otpResendWaitParam(untilMs: number, nowMs: number): string {
-  return String(otpResendSeconds((untilMs - nowMs) / 1000));
+/**
+ * The `wait` route param the login passes when the offer is tapped: what is left of the block.
+ * The block is a countdown started at the 429, so a phone clock set back before the tap does not
+ * make the wait grow.
+ */
+export function otpResendWaitParam(block: OtpCountdown, nowMs: number): string {
+  return String(otpResendSeconds(otpCountdownLeft(tickOtpCountdown(block, nowMs))));
 }
 
 /**
@@ -108,6 +112,31 @@ export function parseOtpResendWait(param: string | string[] | undefined): number
  */
 export function otpSecondsLeft(untilMs: number, nowMs: number): number {
   return Math.max(0, Math.ceil((untilMs - nowMs) / 1000));
+}
+
+/**
+ * The code screen's resend countdown. A clock that goes forward is time that passed (the app may
+ * have been in the background), so it counts. A clock that goes back is the phone's time being
+ * changed (Cuban phones often run with a wrong clock and correct it on their own), and would make
+ * the wait grow: the deadline moves back with it.
+ */
+export interface OtpCountdown {
+  untilMs: number;
+  seenMs: number;
+}
+
+export function startOtpCountdown(sec: number, nowMs: number): OtpCountdown {
+  return { untilMs: nowMs + sec * 1000, seenMs: nowMs };
+}
+
+export function tickOtpCountdown(countdown: OtpCountdown, nowMs: number): OtpCountdown {
+  const back = Math.max(0, countdown.seenMs - nowMs);
+  return { untilMs: countdown.untilMs - back, seenMs: nowMs };
+}
+
+/** Whole seconds left on the countdown, as of its last tick. */
+export function otpCountdownLeft(countdown: OtpCountdown): number {
+  return otpSecondsLeft(countdown.untilMs, countdown.seenMs);
 }
 
 /** The countdown on the resend button: `0:59`, `9:42`, `23:15:02`. A day-cap wait in seconds would read `86400s`. */

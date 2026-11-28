@@ -4,7 +4,10 @@ import {
   formatOtpCountdown,
   otpResendSeconds,
   otpResendWaitParam,
+  startOtpCountdown,
+  tickOtpCountdown,
   otpSecondsLeft,
+  otpCountdownLeft,
   otpWait,
   otpWaitSeconds,
   parseOtpResendWait,
@@ -120,21 +123,28 @@ describe('otpResendWaitParam / parseOtpResendWait', () => {
   const NOW = 1_700_000_000_000;
 
   it('passes what is left of the block when the offer is tapped', () => {
-    expect(otpResendWaitParam(NOW + 540_000, NOW)).toBe('540');
+    const block = startOtpCountdown(540, NOW);
+    expect(otpResendWaitParam(block, NOW)).toBe('540');
     // Tapped 2 min after the 429 of a 9 min wait: 7 min left, not 9.
-    expect(otpResendWaitParam(NOW + 540_000, NOW + 120_000)).toBe('420');
+    expect(otpResendWaitParam(block, NOW + 120_000)).toBe('420');
     // A part of a second still counts as a second: never shorter than the real wait.
-    expect(otpResendWaitParam(NOW + 539_001, NOW)).toBe('540');
+    expect(otpResendWaitParam(block, NOW + 999)).toBe('540');
+  });
+
+  it('does not grow when the phone clock went back between the 429 and the tap', () => {
+    const block = startOtpCountdown(540, NOW);
+    expect(otpResendWaitParam(block, NOW - 3_600_000)).toBe('540');
+    expect(otpResendWaitParam(block, NOW - 86_400_000)).toBe('540');
   });
 
   it('keeps the day-cap wait (up to 24 h)', () => {
-    expect(otpResendWaitParam(NOW + 86_400_000, NOW)).toBe('86400');
+    expect(otpResendWaitParam(startOtpCountdown(86_400, NOW), NOW)).toBe('86400');
     expect(parseOtpResendWait('86400')).toBe(86_400);
   });
 
   it('round-trips through the route param', () => {
-    for (const ms of [1, 999, 1_000, 61_500, 3_600_000, 86_400_000]) {
-      expect(parseOtpResendWait(otpResendWaitParam(NOW + ms, NOW))).toBe(otpResendSeconds(ms / 1000));
+    for (const sec of [0.001, 0.999, 1, 61.5, 3_600, 86_400]) {
+      expect(parseOtpResendWait(otpResendWaitParam(startOtpCountdown(sec, NOW), NOW))).toBe(otpResendSeconds(sec));
     }
   });
 
@@ -193,5 +203,38 @@ describe('formatOtpCountdown', () => {
     expect(formatOtpCountdown(0)).toBe('0:00');
     expect(formatOtpCountdown(-3)).toBe('0:00');
     expect(formatOtpCountdown(Number.NaN)).toBe('0:00');
+  });
+});
+
+describe('startOtpCountdown / tickOtpCountdown', () => {
+  const NOW = 1_700_000_000_000;
+
+  it('starts at the given wait and goes down with the clock', () => {
+    let c = startOtpCountdown(540, NOW);
+    expect(otpCountdownLeft(c)).toBe(540);
+    c = tickOtpCountdown(c, NOW + 1_000);
+    expect(otpCountdownLeft(c)).toBe(539);
+  });
+
+  it('counts the time the app spent in the background', () => {
+    const c = tickOtpCountdown(startOtpCountdown(86_400, NOW), NOW + 7_200_000);
+    expect(otpCountdownLeft(c)).toBe(79_200);
+  });
+
+  it('does not grow when the phone clock goes back (auto time correcting itself)', () => {
+    let c = startOtpCountdown(60, NOW);
+    c = tickOtpCountdown(c, NOW + 10_000); // 50 s left
+    c = tickOtpCountdown(c, NOW + 10_000 - 3_600_000); // clock set back 1 h
+    expect(otpCountdownLeft(c)).toBe(50);
+    c = tickOtpCountdown(c, NOW + 11_000 - 3_600_000); // one more second passes
+    expect(otpCountdownLeft(c)).toBe(49);
+  });
+
+  it('ends at 0 and stays there', () => {
+    let c = startOtpCountdown(60, NOW);
+    c = tickOtpCountdown(c, NOW + 60_000);
+    expect(otpCountdownLeft(c)).toBe(0);
+    c = tickOtpCountdown(c, NOW + 61_000);
+    expect(otpCountdownLeft(c)).toBe(0);
   });
 });

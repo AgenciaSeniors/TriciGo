@@ -15,7 +15,15 @@ import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { useTranslation } from '@tricigo/i18n';
 import { handleAuthLink, markLoginStarted } from '@/lib/authLink';
 import { authService, isRateLimitError, isSmsPausedError } from '@tricigo/api';
-import { createOtpSendGate, isValidCubanPhone, normalizeCubanPhone, otpResendWaitParam, stripUrlSecrets, type OtpWait } from '@tricigo/utils';
+import {
+  createOtpSendGate,
+  isValidCubanPhone,
+  normalizeCubanPhone,
+  otpResendWaitParam,
+  stripUrlSecrets,
+  type OtpCountdown,
+  type OtpWait,
+} from '@tricigo/utils';
 import { colors, midnightEmber } from '@tricigo/theme';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 
@@ -83,21 +91,26 @@ export default function LoginScreen() {
   // arrives after the number changed: it belongs to the number that was sent.
   // While blocked the screen offers the code screen for that number: a code from an
   // earlier send can still be valid (see otpResendWaitParam).
-  const [blocked, setBlocked] = useState<{ untilMs: number; phone: string } | null>(null);
+  const [blocked, setBlocked] = useState<{ countdown: OtpCountdown; phone: string } | null>(null);
   const [otpGate] = useState(createOtpSendGate);
   useEffect(() => {
     if (blocked === null) return;
     const id = setTimeout(() => {
       setBlocked(null);
       setError('');
-    }, Math.max(0, blocked.untilMs - Date.now()));
+    }, Math.max(0, blocked.countdown.untilMs - Date.now()));
     return () => clearTimeout(id);
   }, [blocked]);
+  // A double tap would stack two code screens. Math.abs: a clock set back must not hold the button.
+  const lastOfferTapRef = useRef(0);
   const enterExistingCode = () => {
     if (blocked === null) return;
+    const now = Date.now();
+    if (Math.abs(now - lastOfferTapRef.current) < 1000) return;
+    lastOfferTapRef.current = now;
     router.push({
       pathname: '/(auth)/verify-otp',
-      params: { phone: blocked.phone, wait: otpResendWaitParam(blocked.untilMs, Date.now()) },
+      params: { phone: blocked.phone, wait: otpResendWaitParam(blocked.countdown, now) },
     });
   };
   const waitMessage = (wait: OtpWait) => {
@@ -132,10 +145,11 @@ export default function LoginScreen() {
     } catch (err) {
       if (isRateLimitError(err)) {
         // Null when the number changed while this send was out.
-        const block = otpGate.rateLimited(ticket, err.retryAfterSec, Date.now());
+        const now = Date.now();
+        const block = otpGate.rateLimited(ticket, err.retryAfterSec, now);
         if (!block) return;
         const message = waitMessage(block.wait);
-        setBlocked({ untilMs: block.untilMs, phone: normalized });
+        setBlocked({ countdown: { untilMs: block.untilMs, seenMs: now }, phone: normalized });
         setError(message);
         Toast.show({ type: 'error', text1: message, visibilityTime: 4000 });
         return;
