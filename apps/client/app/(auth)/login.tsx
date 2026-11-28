@@ -14,8 +14,8 @@ import { Button } from '@tricigo/ui/Button';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { useTranslation } from '@tricigo/i18n';
 import { handleAuthLink, markLoginStarted } from '@/lib/authLink';
-import { authService, isSmsPausedError } from '@tricigo/api';
-import { isValidCubanPhone, normalizeCubanPhone, triggerHaptic } from '@tricigo/utils';
+import { authService, isRateLimitError, isSmsPausedError } from '@tricigo/api';
+import { createOtpSendGate, isValidCubanPhone, normalizeCubanPhone, triggerHaptic, type OtpWait } from '@tricigo/utils';
 import {
   DEMO_MODE,
   DEMO_DIAL_CODES,
@@ -77,6 +77,35 @@ export default function LoginScreen() {
       .catch(() => setAppleAvailable(false));
   }, []);
 
+  // A 429 from send-sms-otp: keep the button off until the server's wait ends.
+  // Changing the number turns it back on: the per-number limits are the ones that
+  // trip in practice (measured 2026-11-26), and if it was the per-IP one the next
+  // try gets a 429 again and shows the wait again. The gate ignores a 429 that
+  // arrives after the number changed: it belongs to the number that was sent.
+  const [blockedUntil, setBlockedUntil] = useState<number | null>(null);
+  const [otpGate] = useState(createOtpSendGate);
+  useEffect(() => {
+    if (blockedUntil === null) return;
+    const id = setTimeout(() => {
+      setBlockedUntil(null);
+      setError('');
+    }, Math.max(0, blockedUntil - Date.now()));
+    return () => clearTimeout(id);
+  }, [blockedUntil]);
+  const numberChanged = () => {
+    otpGate.edit();
+    if (blockedUntil !== null) {
+      setBlockedUntil(null);
+      setError('');
+    }
+  };
+  const waitMessage = (wait: OtpWait) => {
+    return t(
+      wait.unit === 'hours' ? 'auth.otp_rate_limited_wait_hours' : 'auth.otp_rate_limited_wait_minutes',
+      { count: wait.count },
+    );
+  };
+
   const handleSendCode = async () => {
     setError('');
 
@@ -91,15 +120,25 @@ export default function LoginScreen() {
     const normalized = DEMO_MODE
       ? normalizeDemoPhone(phone, dialCode)
       : normalizeCubanPhone(phone);
+    const ticket = otpGate.send();
     setLoading(true);
     try {
       await authService.sendOTP(normalized);
       router.push({ pathname: '/(auth)/verify-otp', params: { phone: normalized } });
     } catch (err) {
-      // While login-code SMS are paused (00705). Not "use Google or Apple": for an
-      // account made by phone that opens a new, empty account, which then asks
-      // for the same paused SMS on verify-phone.
-      setError(isSmsPausedError(err) ? t('auth.sms_paused') : t('errors.generic'));
+      if (isRateLimitError(err)) {
+        // Null when the number changed while this send was out.
+        const block = otpGate.rateLimited(ticket, err.retryAfterSec, Date.now());
+        if (block) {
+          setBlockedUntil(block.untilMs);
+          setError(waitMessage(block.wait));
+        }
+      } else {
+        // While login-code SMS are paused (00705). Not "use Google or Apple": for an
+        // account made by phone that opens a new, empty account, which then asks
+        // for the same paused SMS on verify-phone.
+        setError(isSmsPausedError(err) ? t('auth.sms_paused') : t('errors.generic'));
+      }
     } finally {
       setLoading(false);
     }
@@ -195,7 +234,10 @@ export default function LoginScreen() {
                   placeholder={DEMO_MODE ? '999999999' : '5XXXXXXX o 6XXXXXXX'}
                   keyboardType="phone-pad"
                   value={phone}
-                  onChangeText={setPhone}
+                  onChangeText={(v) => {
+                    setPhone(v);
+                    numberChanged();
+                  }}
                   autoFocus
                 />
               </View>
@@ -212,7 +254,7 @@ export default function LoginScreen() {
                     {DEMO_DIAL_CODES.map((d) => (
                       <Pressable
                         key={d.code}
-                        onPress={() => { setDialCode(d.code); setDialPickerOpen(false); }}
+                        onPress={() => { setDialCode(d.code); numberChanged(); setDialPickerOpen(false); }}
                         style={({ pressed }) => ({
                           flexDirection: 'row',
                           alignItems: 'center',
@@ -257,7 +299,7 @@ export default function LoginScreen() {
                 handleSendCode();
               }}
               loading={loading}
-              disabled={loading}
+              disabled={loading || blockedUntil !== null}
               fullWidth
               size="lg"
               className="mt-2"
