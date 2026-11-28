@@ -53,8 +53,8 @@ The rider app and the web build the card from the same pure helper in `@tricigo/
 
 ### Data
 
-- `rides.fare_raise_pct smallint NOT NULL DEFAULT 0` (0 to `fare_raise_max_pct`) and `rides.fare_raise_cup integer NOT NULL DEFAULT 0` (the raise in CUP, fixed when it is made).
-- `ride_fare_raises` (lock table: RLS with no policies, GRANT to `service_role` only): `id`, `ride_id`, `step_pct`, `total_pct`, `fare_before_cup`, `fare_after_cup`, `created_at`. One row per raise. Support reads it through `admin_ride_assist_context`, and the measurement query uses it. Uses `uuid DEFAULT gen_random_uuid()` (no sequence grants).
+- `rides.fare_raise_pct smallint NOT NULL DEFAULT 0` (0 to `fare_raise_max_pct`), `rides.fare_raise_cup integer NOT NULL DEFAULT 0` (the raise in CUP, fixed when it is made) and `rides.fare_raised_at timestamptz` (the last raise, for `too_soon` and the card's cooldown).
+- `ride_fare_raises` (lock table: RLS with no policies, GRANT to `service_role` only): `id`, `ride_id`, `step_pct`, `total_pct`, `fare_before_cup`, `fare_after_cup`, `offers_notified`, `created_at`. One row per raise. Support reads it through `admin_ride_fare_raises(ride_id)` (ops staff only), and the measurement query uses it. Uses `uuid DEFAULT gen_random_uuid()` (no sequence grants).
 - `platform_config`: `fare_raise_enabled` (false until rollout), `fare_raise_after_s` (45), `fare_raise_steps_pct` (`[10,20,30]`), `fare_raise_max_pct` (50), `fare_raise_min_interval_s` (30). All in `KNOWN_KEYS` of the admin platform-config page with es/en/pt help text.
 
 ### `raise_ride_fare(p_ride_id uuid, p_step_pct int, p_expected_fare_cup int)`
@@ -69,7 +69,7 @@ It locks the ride `FOR UPDATE` first (same order as `accept_ride_v2` and `cancel
 | `not_found` | no ride, or the caller is not its rider (`customer_id = auth.uid()`) |
 | `not_searching` | status is not `searching`, or the ride has a driver |
 | `not_allowed` | corporate, split, or scheduled and not due |
-| `too_early` | less than `fare_raise_after_s` since the later of `created_at` and the last vehicle type change |
+| `too_early` | less than `fare_raise_after_s` since the search started (`created_at`, or `scheduled_at` for a scheduled ride) |
 | `too_soon` | less than `fare_raise_min_interval_s` since the last raise |
 | `invalid_step` | `p_step_pct` not in `fare_raise_steps_pct` |
 | `max_reached` | `fare_raise_pct + p_step_pct > fare_raise_max_pct` |
@@ -85,16 +85,19 @@ It locks the ride `FOR UPDATE` first (same order as `accept_ride_v2` and `cancel
 - Discounts (promo, shared ride, partner place) stay as they were, computed on the fare before the raise: `rides_validate_promo_discount` does not fire on `estimated_fare_cup`. A promo must not pay for the raise.
 - `tg_rides_validate_insurance` fires on every UPDATE and recomputes the premium on the new fare, as with a service change. Today `trip_insurance_enabled` is off, so the premium stays 0.
 - Invariant: `pre_waypoints_total` and the stops surcharge never include the raise, and every function that recomputes the estimate adds the raise last. Today that is `recalc_ride_estimate_with_waypoints`, which uses `COALESCE(pre_waypoints_total, total)` as its base. Without a patch, a stop added after a raise would drop the raise (when a stop existed before) or charge it twice. The patch, from the live body with an md5 guard, uses `COALESCE(pre_waypoints_total, total - fare_raise_cup)` as the base and adds `fare_raise_cup` at the end. The plan lists every writer of `pre_waypoints_total` and of `estimated_fare_cup` and checks each one.
-- `enforce_ride_update_columns` is `SECURITY DEFINER` and sees the rider's JWT. If it refuses a rider's change of the estimate, the RPC sets a transaction flag (`app.ride_fare_raise`) around its single UPDATE and the trigger lets that change pass, the pattern of `app.ride_payment_to_mixed` (00637). `rides_client_write_guard` passes because the RPC runs as its owner.
+- Triggers on the ride UPDATE, checked against the live bodies on 2026-11-28: `enforce_ride_update_columns` forbids only the driver to change the estimate, and its customer branch does not look at it; `rides_client_write_guard` passes because the RPC runs as its owner; `trg_rides_validate_corporate` does nothing for a ride without a company. No transaction flag is needed for the price.
 
 ### Re-notifying drivers
 
 In the same transaction, after the price:
 
-1. Every offer of the ride in `pending`, `expired` or `rejected` goes back to `pending` with a fresh `expires_at` (`offer_ttl_seconds`) and `responded_at = NULL`. This bypasses `reoffer_cooldown_s` on purpose: the price changed.
-2. `dispatch_ride(p_ride_id)` adds drivers that were never offered, with the radius the ride's age allows today.
-3. Each re-armed or new offer gets one push. The title says the rider raised: "El pasajero subió la oferta: 3.190 CUP". Today `trg_notify_driver_reoffer` pushes only on `expired → pending`; the plan makes a refreshed `pending` offer push too, once per raise, and makes `notify_driver_new_offer` pick the raise title when the ride has a raise made in the last `offer_ttl_seconds`.
-4. `offers_notified` in the response is the number of offers re-armed or created.
+The same mechanism `_apply_ride_service_change` uses for a vehicle type change (00628):
+
+1. Every offer of the ride in `pending`, `expired` or `rejected` is set to `expired` with an `expires_at` older than `reoffer_cooldown_s`. This bypasses the cooldown on purpose: the price changed. `acceptance_rate` does not move (it counts accepted offers over all offers, and neither number changes).
+2. `dispatch_ride(p_ride_id)` re-arms those rows on the same row, with a fresh TTL, for every driver `find_best_drivers` still returns (online, free, in range for the ride's age), and inserts offers for drivers never offered. A driver who went offline is not re-offered.
+3. The pushes come from the existing triggers: `trg_notify_driver_reoffer` on `expired → pending` and `trg_notify_driver_new_offer` on insert, one per offer. The RPC sets the transaction flag `app.ride_fare_raise` around `dispatch_ride`, and `notify_driver_new_offer` (patched, md5 guard) titles those pushes "El pasajero subió la oferta"; the body already carries the new fare.
+4. A `dispatch_ride` error never undoes the raise: the offers stay expired and `retry_dispatch_expired_rides` picks the ride up within a minute.
+5. `offers_notified` in the response is the number of pending offers after the dispatch.
 
 Cost: at most 5 raises per ride (10 % steps up to 50 %), 30 s apart, so a driver gets at most 5 pushes for one ride.
 
@@ -106,9 +109,10 @@ Cost: at most 5 raises per ride (10 % steps up to 50 %), 30 s apart, so a driver
 
 ## Support and admin
 
-- The waiting-ride banner (`useSupportWaitingRides`) and the assist page (`/rides/[id]/assist`) show "Subió la oferta +20 % (3.480 CUP)" and the number of raises, from `admin_ride_assist_context` (extended with the raise columns and the `ride_fare_raises` rows).
+- The assist page (`/rides/[id]/assist`) has a section "Oferta del pasajero": "Subió la oferta +20 % (3.480 CUP)" and one line per raise, from `admin_ride_fare_raises(ride_id)`.
+- The waiting-ride banner (`useSupportWaitingRides`) keeps its fields and shows the current fare, raise included. `admin_support_waiting_rides` returns a table with fixed columns, and adding one means dropping and recreating it; not worth it for a line the assist page already shows.
 - No new support action. Support's offers and direct assignment use the ride's current fare, so the driver sees the raised price.
-- A vehicle type change (`_apply_ride_service_change`) resets `fare_raise_pct` and `fare_raise_cup` to 0: the new type has its own price, the one support puts in the proposal. The raise card can show again `fare_raise_after_s` after the change (the check uses the later of `created_at` and the last service change).
+- A vehicle type change (`_apply_ride_service_change`, patched with an md5 guard) resets `fare_raise_pct`, `fare_raise_cup` and `fare_raised_at`: the new type has its own price, the one support puts in the proposal. The rider can raise again right away, since the search already passed 45 s.
 - The missed-ride apology (00674, 00681) does not change.
 - The ride detail page shows the raise in the price breakdown.
 
@@ -116,7 +120,7 @@ Cost: at most 5 raises per ride (10 % steps up to 50 %), 30 s apart, so a driver
 
 - Every refusal is a code in `{error}` with no side effect. The apps map each code to a Spanish message (tuteo).
 - A network error keeps the card; the retry carries the same `p_expected_fare_cup`, so a raise that did go through answers `fare_changed` instead of raising twice. The app then refetches the ride.
-- A push that cannot be enqueued never undoes the raise: the push goes through `cron_http_post` in its own block and a failure is logged in `rpc_attempt_log` (`push_failed`), as in 00628.
+- A push that cannot be enqueued never undoes the raise: `notify_driver_new_offer` already catches its own errors, and a `dispatch_ride` error is caught in its own block and logged in `rpc_attempt_log` (`dispatch_failed`).
 
 ## Testing
 
