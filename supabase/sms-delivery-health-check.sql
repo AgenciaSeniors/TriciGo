@@ -35,14 +35,17 @@ GROUP BY recipient
 HAVING count(*) FILTER (WHERE status='delivered') = 0
 ORDER BY attempts DESC;
 
--- 3) Phones self-locked by the per-phone rate limit (count>PHONE_MAX=6).
+-- 3) Phones that used the per-phone rate limit (count>=PHONE_MAX=3; it was 6
+--    until 2026-11-26). The 3rd accepted send in a 10-min window fills it.
 --    After the 00491 refund fix, a phone should only appear here if it made
---    >6 *accepted* sends in one 10-min window (genuine spam), NOT because its
---    sends failed. A failing number showing up here = refund not working.
+--    3 *accepted* sends in one 10-min window, NOT because its sends failed. A
+--    failing number showing up here = refund not working. Requests held back
+--    by the 60 s cooldown or by the sms_otp_paused switch write no row here.
+--    A count above 3 means requests that got a 429 (they keep their token).
 SELECT split_part(key,':',3) AS phone, count, window_start
 FROM rate_limits
 WHERE key LIKE 'send-sms-otp:phone:%'
-  AND count > 6
+  AND count >= 3
   AND split_part(key,':',3) NOT IN ('+5355550100','+5355550101')   -- demo accounts
   AND window_start > now() - interval '7 days'
 ORDER BY count DESC, window_start DESC;

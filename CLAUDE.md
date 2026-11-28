@@ -4459,8 +4459,53 @@ Hasta acá solo había topes cada 10 minutos: 6 códigos por número en `send-sm
 - Las claves no empiezan con `send-sms-otp:` ni `verify-otp:` a propósito: el vigilante de SMS (00556) y `sms-delivery-health-check.sql` leen `send-sms-otp:phone:%` como "un envío real".
 - Quien gasta el cupo de un número deja a su dueño sin login por OTP hasta que cambia el día UTC. Ya se podía hacer llenando los baldes de 10 minutos sin parar; es el precio de bajar las adivinanzas de miles a 20 por día.
 - Los dígitos del código ya no salen de `byte % 10` (que hacía 0-5 más probables que 6-9): `generateOtpCode` descarta los bytes 250-255.
+- **Desde la 00705 (2026-11-26) el tope de 10 minutos es de 3 códigos por número**, no 6, y hay espera de 60 s e interruptor de pausa: ver § "Freno de SMS de login".
 
 **Cuentas demo de las tiendas** (`+5355550100` pasajero, `+5355550101` conductor): su código fijo vive solo en el secret `DEMO_OTP_CODE`. El que estaba activo el 2026-10-09 figuraba en varios documentos de este repo, que es público, y sigue en el historial de git: hay que rotarlo (cambiar el secret y cargarlo en las dos consolas). Con ese código cualquiera entraba como el pasajero demo, que tenía 46.593 CUP y podía regalarlos a cualquier cuenta (probado en un bloque revertido), o como el conductor demo, que está aprobado y recibiría ofertas de pasajeros reales (`find_best_drivers` no mira `is_test`). El código no se escribe nunca en el repo: se carga a mano en App Store Connect y Play Console. Rotarlo deja en el aire una revisión que esté en curso, así que se coordina con las tiendas.
+
+### Freno de SMS de login: interruptor, espera de 60 s y código repetido (00705, 2026-11-26)
+
+El 2026-11-25 un pico de altas (unas 500 cuentas, hasta 450 SMS por hora) vació el saldo de D7. Después de recargar, D7 marcaba los códigos como entregados pero la mayoría no llegaba: cada SMS era plata gastada en nada, y no había forma de frenarlos sin un deploy. #1287 agregó un interruptor y tres frenos en `send-sms-otp` (`supabase/functions/_shared/otp-budget.ts`).
+
+- **Interruptor `platform_config.sms_otp_paused`.** La 00705 lo crea en `false` (`ON CONFLICT DO NOTHING`, así que no pisa un valor puesto antes). Con `true` (el jsonb o el texto `"true"`), `send-sms-otp` no manda SMS ni guarda código, responde **503** `{ success: false, reason: 'sms_paused' }` y devuelve la ficha por IP, la única que tomó.
+  - Los números demo de las tiendas siguen andando. Un error al leer el interruptor cuenta como "no pausado": un interruptor roto no puede frenar los logins.
+  - Solo lo lee `send-sms-otp`: los SMS de SOS, de contactos de confianza y los masivos siguen saliendo.
+  - Se cambia desde el panel (Settings → Platform config, solo super_admin; queda en `admin_actions`) o con SQL, y rige desde el pedido siguiente, sin deploy:
+    ```sql
+    UPDATE public.platform_config SET value = 'true'::jsonb  WHERE key = 'sms_otp_paused';  -- pausar
+    UPDATE public.platform_config SET value = 'false'::jsonb WHERE key = 'sms_otp_paused';  -- reanudar
+    ```
+  - Mientras está pausado no se escribe ninguna fila `send-sms-otp:phone:`, así que el vigilante de SMS (00556) no lo toma por una caída de D7.
+  - Las apps dicen que los SMS están pausados (#1288): `auth.sms_paused` en el login del pasajero y de la web, `auth.sms_paused_email_login` en el del conductor (lo manda a «Continuar con mi correo», que abre su propia cuenta) y `auth.sms_paused_resend` al reenviar. **Ese mensaje no sugiere Google ni Apple:** para una cuenta hecha por teléfono abre una cuenta nueva y vacía, que después pide el mismo SMS pausado en verify-phone.
+- **Espera de 60 s por número.** Un número que recibió un SMS hace menos de 60 s recibe el mismo 200 que un envío y ningún SMS, sin tomar fichas por número. Los pedidos que llegan juntos leen todos "sin SMS reciente" antes de que alguno escriba, así que el primero toma además un candado de una ficha, `otp-send-lock:<teléfono>` (ventana fija de 60 s, fuera del prefijo `send-sms-otp:` por el vigilante), y los demás se frenan. Un envío que D7 rechaza no arranca la espera.
+- **El último envío se lee del código.** Cada envío pone `expires_at = ahora + 10 min` en su fila de `otp_codes`, así que `expires_at − 10 min` es el último envío. Un envío rechazado lo vuelve atrás (si la fila era nueva, la deja justo fuera de la espera). No hay otra columna para esto: si se cambia cómo se calcula `expires_at`, la espera deja de funcionar sin ningún error.
+- **El reenvío repite el código vigente**, en la misma fila y sin reiniciar los intentos, así que sirve cualquier SMS que llegue y no suma adivinanzas: `verify_cuba_otp` (00213) mira solo la fila activa más nueva, con 5 intentos por fila. Sale un código nuevo cuando al actual le quedan menos de 2 intentos o se mandó por primera vez hace 20 min, así que un código vive como mucho 30 min (antes, 10). Dos y no uno: un chequeo que llega mientras sale el SMS gasta uno, y con uno solo la persona recibiría un código sin intentos (hilo del bot de Codex en #1287). Dos chequeos en ese mismo segundo todavía pueden agotarlo: el código responde `too_many_attempts` y el reenvío, 60 s después, da uno nuevo.
+- **3 códigos por número cada 10 min** (eran 6). De 560 altas por teléfono que salieron bien, 506 necesitaron un SMS y solo 9 más de 3. El tope diario sigue en 15 porque cuenta envíos que D7 aceptó: el 2026-11-26 había 49 números con 8 o más ese día, casi todos de una caída de D7 en que no llegó nada, y un tope de 8 los habría dejado sin login el resto del día. Simulado sobre envíos reales, la espera y el tope de 3 habrían ahorrado el 10 % de los envíos en un mes normal y el 28 % la noche del 25. `sms-delivery-health-check.sql` (sección 3) marca un número desde 3 envíos en la ventana.
+- **Los logins dicen cuánto esperar después de un 429** (#1291): "Se pidieron demasiados códigos. Espera N min y vuelve a intentarlo." (`auth.otp_rate_limited_wait_minutes` / `_hours`), y el botón queda apagado hasta que termina la espera. Cambiar el número lo vuelve a prender. `createOtpSendGate` (`packages/utils/src/otpWait.ts`) descarta un 429 que llega después de cambiar el número, porque es del número anterior.
+
+**Una ficha se devuelve donde se contó** (arreglo de la revisión cruzada, `7f5bd51e`). Si `check_rate_limit` falla, `rateLimit` cuenta la llamada en la memoria del isolate. `refundRateLimit` la devolvía siempre por `refund_rate_limit`, que no libera nada que la base no contó: el candado quedaba tomado 60 s después de un rechazo de D7, y el reintento recibía un 200 "enviado" sin SMS.
+- `rateLimit` devuelve `source: 'db' | 'memory'`, y `refundRateLimit(clave, ventana, source)` devuelve la ficha ahí. Sin el tercer argumento se comporta como antes.
+- **Quien devuelve una ficha le pasa el `source` de la llamada que la tomó.** `send-sms-otp` lo anota por pedido (`take` / `giveBack`).
+- `verify-otp` y `link-phone` todavía devuelven `otp-fail-day:` sin el `source`. Ahí el error va para el lado seguro: con la base fallando, cuentan un fallo de más en ese isolate, nunca un "enviado" falso.
+- Para probarlo: `send-sms-otp/index.test.ts` puede cambiar el limitador falso por el real (`limiter.real`), que habla con el `rpc()` de la base falsa, y `_shared/rate-limiter.db-fallback.test.ts` prueba el limitador con un cliente configurado.
+
+**Límites aceptados:**
+- Un pedido frenado responde más rápido que un envío real, así que el tiempo de respuesta dice si un número recibió un SMS en el último minuto.
+- Mientras está pausado no salta el tope por IP: cada pedido devuelve su ficha (y cuesta 3 lecturas de la base).
+- El candado usa ventanas alineadas al minuto: pedidos que llegan juntos justo en el cambio de minuto (o con el limitador de la base caído, en isolates distintos) todavía pueden mandar 2 SMS.
+- Un pedido frenado mientras el envío que tiene el candado sigue en curso recibe "enviado". Si ese envío después falla, la espera se libera y el reenvío funciona.
+- Dentro de los 60 s, un número cuyo código gastó sus 5 intentos recibe un 200 sin código nuevo. El botón de reenviar de las apps espera 60 s, así que en la práctica no pasa.
+
+**Estado (2026-11-28):** la 00705 está aplicada en prod desde el 2026-11-26 (`20261126130420`; el valor es el jsonb `false`). `send-sms-otp` v49, desplegada ese día desde `720f9f3d`, no tiene el arreglo de las fichas (`7f5bd51e`) ni el del código repetido (`36c4821e`): hay que desplegarla de nuevo desde `36c4821e` o una versión posterior, con el OK de Eduardo. Las apps muestran los mensajes nuevos recién con el OTA de #1288 y #1291.
+
+**Diagnóstico:**
+```sql
+SELECT value FROM public.platform_config WHERE key = 'sms_otp_paused';          -- ¿está pausado?
+SELECT key, count, window_start FROM public.rate_limits                          -- candados y topes de la última hora
+WHERE (key LIKE 'otp-send-lock:%' OR key LIKE 'send-sms-otp:phone:%') AND window_start > now() - interval '1 hour'
+ORDER BY window_start DESC LIMIT 20;
+```
+En los logs de `send-sms-otp`: `held back: number texted less than 60 s ago` (la espera), `held back: another send for this number is in progress` (el candado) y `paused by platform_config.sms_otp_paused: no SMS sent` (el interruptor).
 
 ### Escrituras directas de clientes que decidían dinero o una revisión (00612, 2026-10-06)
 
