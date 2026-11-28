@@ -134,6 +134,7 @@ beforeAll(async () => {
 beforeEach(() => {
   limiter.rateLimit.mockReset();
   limiter.refundRateLimit.mockClear();
+  failSource = 'db';
   db.verify = { data: { ok: false, error: 'invalid_code', attempts_remaining: 3 }, error: null };
   db.recentlyVerified = false;
   db.rpcs = [];
@@ -147,12 +148,17 @@ beforeEach(() => {
   for (const fn of Object.values(auth)) fn.mockReset();
 });
 
+// Where the fake limiter says it counted the day token (the real one answers 'memory'
+// when check_rate_limit fails); every other bucket is counted in the database.
+let failSource: 'db' | 'memory' = 'db';
 function buckets(...full: string[]) {
   limiter.rateLimit.mockImplementation(async (key: string) => {
     const allowed = !full.some((prefix) => key.startsWith(prefix));
-    return { allowed, remaining: allowed ? 1 : 0, retryAfterMs: allowed ? 0 : 3_600_000 };
+    const source = key.startsWith('otp-fail-day:') ? failSource : 'db';
+    return { allowed, remaining: allowed ? 1 : 0, retryAfterMs: allowed ? 0 : 3_600_000, source };
   });
 }
+const failRefunds = () => limiter.refundRateLimit.mock.calls.filter((c: unknown[]) => c[0] === FAIL_KEY);
 
 const verify = (phone = PHONE, code = '123456') =>
   handler(
@@ -174,7 +180,7 @@ describe('verify-otp daily budget of failed codes per number', () => {
     buckets();
     const res = await verify();
     expect(res.status).toBe(400);
-    expect(limiter.refundRateLimit).not.toHaveBeenCalledWith(FAIL_KEY, DAY);
+    expect(failRefunds()).toEqual([]);
   });
 
   it('keeps it for an expired code too: a guess against a code verified in the last 3 minutes', async () => {
@@ -182,14 +188,14 @@ describe('verify-otp daily budget of failed codes per number', () => {
     db.verify = { data: { ok: false, error: 'no_active_code' }, error: null };
     const res = await verify();
     expect(res.status).toBe(400);
-    expect(limiter.refundRateLimit).not.toHaveBeenCalledWith(FAIL_KEY, DAY);
+    expect(failRefunds()).toEqual([]);
   });
 
   it('gives the token back when the code is right', async () => {
     buckets();
     db.verify = { data: { ok: true }, error: null };
     await verify();
-    expect(limiter.refundRateLimit).toHaveBeenCalledWith(FAIL_KEY, DAY);
+    expect(limiter.refundRateLimit).toHaveBeenCalledWith(FAIL_KEY, DAY, 'db');
   });
 
   it('gives it back on the 3-minute re-mint of a code that was already right', async () => {
@@ -197,7 +203,7 @@ describe('verify-otp daily budget of failed codes per number', () => {
     db.verify = { data: { ok: false, error: 'no_active_code' }, error: null };
     db.recentlyVerified = true;
     await verify();
-    expect(limiter.refundRateLimit).toHaveBeenCalledWith(FAIL_KEY, DAY);
+    expect(limiter.refundRateLimit).toHaveBeenCalledWith(FAIL_KEY, DAY, 'db');
   });
 
   it('gives it back when the check itself fails (nothing was guessed)', async () => {
@@ -205,7 +211,7 @@ describe('verify-otp daily budget of failed codes per number', () => {
     db.verify = { data: null, error: { message: 'db down' } };
     const res = await verify();
     expect(res.status).toBe(503);
-    expect(limiter.refundRateLimit).toHaveBeenCalledWith(FAIL_KEY, DAY);
+    expect(limiter.refundRateLimit).toHaveBeenCalledWith(FAIL_KEY, DAY, 'db');
   });
 
   it('does not check any code once the number spent its budget', async () => {
@@ -290,5 +296,26 @@ describe('verify-otp keeps a password the person chose', () => {
     expect(res.status).toBe(200);
     expect(auth.getUserById).toHaveBeenCalledTimes(2);
     expect(auth.generateLink).toHaveBeenCalledWith({ type: 'magiclink', email: 'carl@gmail.com' });
+  });
+});
+
+describe('verify-otp gives the day token back where the limiter counted it', () => {
+  // When check_rate_limit fails, the limiter counts the token in the isolate's memory.
+  // Given back through refund_rate_limit, it freed nothing and stayed counted as a
+  // failed check (cross-review sms-send-brake-v2, same class as R1).
+  it('gives it back to memory after a right code, when that is where it was counted', async () => {
+    buckets();
+    failSource = 'memory';
+    db.verify = { data: { ok: true }, error: null };
+    await verify();
+    expect(failRefunds()).toEqual([[FAIL_KEY, DAY, 'memory']]);
+  });
+
+  it('and when the check itself fails', async () => {
+    buckets();
+    failSource = 'memory';
+    db.verify = { data: null, error: { message: 'db down' } };
+    expect((await verify()).status).toBe(503);
+    expect(failRefunds()).toEqual([[FAIL_KEY, DAY, 'memory']]);
   });
 });

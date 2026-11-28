@@ -59,6 +59,9 @@ const db = vi.hoisted(() => ({
   /** Answers rpc() calls when set (the real rate limiter's check/refund_rate_limit). */
   rpc: null as null | ((name: string, args: unknown) => { data: unknown; error: unknown }),
   rpcCalls: [] as string[],
+  /** Updates on otp_codes after this many succeed answer { error } like PostgREST (null = never). */
+  failUpdatesAfter: null as null | number,
+  updates: 0,
 }));
 
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
@@ -87,6 +90,12 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
       if (op === 'delete') {
         db.tables[table] = rows().filter((r) => !hit.includes(r));
         return { data: null, error: null };
+      }
+      if (op === 'update' && table === 'otp_codes') {
+        db.updates += 1;
+        if (db.failUpdatesAfter !== null && db.updates > db.failUpdatesAfter) {
+          return { data: null, error: { message: 'canceling statement due to statement timeout', code: '57014' } };
+        }
       }
       if (op === 'update') for (const r of hit) Object.assign(r, patch);
       if (order) {
@@ -175,6 +184,8 @@ beforeEach(() => {
   db.afterCodeRead = null;
   db.rpc = null;
   db.rpcCalls = [];
+  db.failUpdatesAfter = null;
+  db.updates = 0;
 });
 
 /** Buckets whose key starts with one of `prefixes` are over their limit. */
@@ -507,5 +518,41 @@ describe('send-sms-otp when check_rate_limit fails and the limiter counts in mem
     const retry = await send(phone);
     expect(retry.status).toBe(200);
     expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('send-sms-otp when giving back the expiry fails', () => {
+  // When D7 rejects a send, undoExpiry puts the code's expires_at back so the retry is
+  // not held back by the 60 s cooldown. PostgREST answers a failed update with
+  // { error } instead of throwing, so the failure has to be read from that answer
+  // (cross-review sms-send-brake-v2, R1).
+  it('logs a new code whose expiry could not be moved out of the cooldown', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    d7.sendSmsViaD7.mockResolvedValueOnce({ ok: false, error: 'rejected' });
+    db.failUpdatesAfter = 0;
+    expect((await send()).status).toBe(502);
+    expect(logged.mock.calls.some(([m]) => String(m).includes('could not undo the code expiry'))).toBe(true);
+    logged.mockRestore();
+  });
+
+  it('logs a repeated code whose old expiry could not be put back', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    activeCode({ code: '246802', sentAgoMs: 2 * MIN });
+    d7.sendSmsViaD7.mockResolvedValueOnce({ ok: false, error: 'rejected' });
+    db.failUpdatesAfter = 1; // the repeat lands, the rollback fails
+    expect((await send()).status).toBe(502);
+    expect(logged.mock.calls.some(([m]) => String(m).includes('could not undo the code expiry'))).toBe(true);
+    logged.mockRestore();
+  });
+
+  it('then holds the retry back for at most the 60 s cooldown, the accepted cost', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    d7.sendSmsViaD7.mockResolvedValueOnce({ ok: false, error: 'rejected' });
+    db.failUpdatesAfter = 0;
+    expect((await send()).status).toBe(502);
+    const retry = await send();
+    expect(retry.status).toBe(200);
+    expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
+    logged.mockRestore();
   });
 });

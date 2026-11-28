@@ -381,7 +381,9 @@ Deno.serve(async (req) => {
     // spends one); otherwise a new code is issued, as before.
     // Every path sets expires_at = now + OTP_TTL_MS, which is how the cooldown
     // knows when the number was last texted; `undoExpiry` puts it back when D7
-    // does not send, so a failed send starts no cooldown.
+    // does not send, so a failed send starts no cooldown. PostgREST answers a failed
+    // update with { error } instead of throwing, so undoExpiry throws it: a rollback
+    // that fails is logged, and the retry may then be held back for the 60 s cooldown.
     const newExpiry = new Date(Date.now() + OTP_TTL_MS).toISOString();
     let code: string | null = null;
     let undoExpiry: (() => Promise<void>) | null = null;
@@ -401,7 +403,8 @@ Deno.serve(async (req) => {
           code = current.code;
           const previousExpiry = current.expires_at;
           undoExpiry = async () => {
-            await supabase.from('otp_codes').update({ expires_at: previousExpiry }).eq('id', current.id);
+            const { error } = await supabase.from('otp_codes').update({ expires_at: previousExpiry }).eq('id', current.id);
+            if (error) throw new Error(error.message);
           };
         }
       } catch (e) {
@@ -431,9 +434,10 @@ Deno.serve(async (req) => {
       undoExpiry = insertedId
         ? async () => {
           const outsideCooldown = Date.now() + OTP_TTL_MS - OTP_RESEND_COOLDOWN_MS - 1000;
-          await supabase.from('otp_codes')
+          const { error } = await supabase.from('otp_codes')
             .update({ expires_at: new Date(outsideCooldown).toISOString() })
             .eq('id', insertedId);
+          if (error) throw new Error(error.message);
         }
         : null;
     }

@@ -4486,7 +4486,7 @@ El 2026-11-25 un pico de altas (unas 500 cuentas, hasta 450 SMS por hora) vació
 **Una ficha se devuelve donde se contó** (arreglo de la revisión cruzada, `7f5bd51e`). Si `check_rate_limit` falla, `rateLimit` cuenta la llamada en la memoria del isolate. `refundRateLimit` la devolvía siempre por `refund_rate_limit`, que no libera nada que la base no contó: el candado quedaba tomado 60 s después de un rechazo de D7, y el reintento recibía un 200 "enviado" sin SMS.
 - `rateLimit` devuelve `source: 'db' | 'memory'`, y `refundRateLimit(clave, ventana, source)` devuelve la ficha ahí. Sin el tercer argumento se comporta como antes.
 - **Quien devuelve una ficha le pasa el `source` de la llamada que la tomó.** `send-sms-otp` lo anota por pedido (`take` / `giveBack`).
-- `verify-otp` y `link-phone` todavía devuelven `otp-fail-day:` sin el `source`. Ahí el error va para el lado seguro: con la base fallando, cuentan un fallo de más en ese isolate, nunca un "enviado" falso.
+- `verify-otp` y `link-phone` también devuelven `otp-fail-day:` con el `source` (desde el 2026-11-28). Hasta entonces lo devolvían a la base, y con `check_rate_limit` fallando cada código correcto quedaba contado como un fallo en ese isolate.
 - Para probarlo: `send-sms-otp/index.test.ts` puede cambiar el limitador falso por el real (`limiter.real`), que habla con el `rpc()` de la base falsa, y `_shared/rate-limiter.db-fallback.test.ts` prueba el limitador con un cliente configurado.
 
 **Límites aceptados:**
@@ -4494,9 +4494,10 @@ El 2026-11-25 un pico de altas (unas 500 cuentas, hasta 450 SMS por hora) vació
 - Mientras está pausado no salta el tope por IP: cada pedido devuelve su ficha (y cuesta 3 lecturas de la base).
 - El candado usa ventanas alineadas al minuto: pedidos que llegan juntos justo en el cambio de minuto (o con el limitador de la base caído, en isolates distintos) todavía pueden mandar 2 SMS.
 - Un pedido frenado mientras el envío que tiene el candado sigue en curso recibe "enviado". Si ese envío después falla, la espera se libera y el reenvío funciona.
+- Si D7 rechaza un envío y además falla el `UPDATE` que vuelve atrás el `expires_at`, el reintento queda frenado como mucho 60 s con un 200 y sin SMS. PostgREST responde ese fallo con `{ error }` en vez de lanzar: desde el 2026-11-28, `undoExpiry` lo lanza y queda en el log (`could not undo the code expiry`).
 - Dentro de los 60 s, un número cuyo código gastó sus 5 intentos recibe un 200 sin código nuevo. El botón de reenviar de las apps espera 60 s, así que en la práctica no pasa.
 
-**Estado (2026-11-28):** la 00705 está aplicada en prod desde el 2026-11-26 (`20261126130420`; el valor es el jsonb `false`). `send-sms-otp` v49, desplegada ese día desde `720f9f3d`, no tiene el arreglo de las fichas (`7f5bd51e`) ni el del código repetido (`36c4821e`): hay que desplegarla de nuevo desde `36c4821e` o una versión posterior, con el OK de Eduardo. Las apps muestran los mensajes nuevos recién con el OTA de #1288 y #1291.
+**Estado (2026-11-28):** la 00705 está aplicada en prod desde el 2026-11-26 (`20261126130420`; el valor es el jsonb `false`). `send-sms-otp` v50 se desplegó el 2026-11-28 desde `dbf20222` (los 7 archivos idénticos a master, `verify_jwt` en false). El OTA de #1288 y #1291 salió ese día al 10 % (runtime 1.8.1). El arreglo de R1 y de `otp-fail-day` (2026-11-28) necesita redesplegar `send-sms-otp`, `verify-otp` y `link-phone`. Si la CLI responde `401 Invalid access token` justo después de `supabase login`, otro login seguido del deploy en la misma terminal funcionó (el token queda en el Administrador de credenciales de Windows).
 
 **Diagnóstico:**
 ```sql
