@@ -42,7 +42,7 @@ beforeEach(() => {
 
 describe('rider verify-otp: resend while SMS are paused', () => {
   beforeEach(() => {
-    setSearchParams({ phone: '+5352345678' });
+    setSearchParams({ phone: '+5350000001' });
   });
 
   it('says the resend is paused', async () => {
@@ -53,7 +53,7 @@ describe('rider verify-otp: resend while SMS are paused', () => {
 
     await press(getButton(RESEND));
 
-    expect(backend.calls('send-sms-otp')[0]!.body).toEqual({ phone: '+5352345678' });
+    expect(backend.calls('send-sms-otp')[0]!.body).toEqual({ phone: '+5350000001' });
     expect(screenText()).toContain(tr('auth.sms_paused_resend'));
     expect(screenText()).not.toContain(tr('errors.generic'));
   });
@@ -75,10 +75,10 @@ describe('rider verify-phone: linking a phone while SMS are paused', () => {
     backend.onFunction('send-sms-otp', () => smsPausedResponse());
     await renderScreen(VerifyPhoneScreen);
 
-    await typeInto(getField('5XXXXXXX o 6XXXXXXX'), '52345678');
+    await typeInto(getField('5XXXXXXX o 6XXXXXXX'), '50000001');
     await press(getButton('Enviar código'));
 
-    expect(backend.calls('send-sms-otp')[0]!.body).toEqual({ phone: '+5352345678' });
+    expect(backend.calls('send-sms-otp')[0]!.body).toEqual({ phone: '+5350000001' });
     expect(screenText()).toContain(tr('auth.sms_paused'));
     expect(screenText()).not.toContain(tr('errors.generic'));
     expect(queryAllButtons(RESEND)).toHaveLength(0);
@@ -87,7 +87,7 @@ describe('rider verify-phone: linking a phone while SMS are paused', () => {
   it('the resend says the resend is paused', async () => {
     backend.onFunction('send-sms-otp', () => smsSentResponse());
     await renderScreen(VerifyPhoneScreen);
-    await typeInto(getField('5XXXXXXX o 6XXXXXXX'), '52345678');
+    await typeInto(getField('5XXXXXXX o 6XXXXXXX'), '50000001');
     await press(getButton('Enviar código'));
     await advance(60_000);
 
@@ -102,14 +102,14 @@ describe('rider verify-phone: linking a phone while SMS are paused', () => {
 
 describe('rider verify-otp: opened from the login after a 429 (#1299)', () => {
   beforeEach(() => {
-    setSearchParams({ phone: '+5352345678', wait: '480' });
+    setSearchParams({ phone: '+5350000001', wait: '480' });
   });
 
   it('asks for the last code that arrived and holds the resend for the rest of the wait', async () => {
     backend.onFunction('send-sms-otp', () => smsSentResponse());
     await renderScreen(VerifyOtpScreen);
 
-    expect(screenText()).toContain(tr('auth.otp_subtitle_existing_code', { phone: '+5352345678' }));
+    expect(screenText()).toContain(tr('auth.otp_subtitle_existing_code', { phone: '+5350000001' }));
     expect(isDisabled(getButton(`${RESEND} (8:00)`))).toBe(true);
 
     await advance(479_000);

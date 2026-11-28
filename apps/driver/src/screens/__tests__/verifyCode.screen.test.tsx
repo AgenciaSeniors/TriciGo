@@ -53,7 +53,7 @@ beforeEach(() => {
 
 describe('driver verify-otp: resend while SMS are paused', () => {
   beforeEach(() => {
-    setSearchParams({ phone: '+5352345678' });
+    setSearchParams({ phone: '+5350000001' });
   });
 
   it('says the resend is paused, inline and in a toast', async () => {
@@ -64,7 +64,7 @@ describe('driver verify-otp: resend while SMS are paused', () => {
     await press(getButton(RESEND));
 
     const message = tr('auth.sms_paused_resend');
-    expect(backend.calls('send-sms-otp')[0]!.body).toEqual({ phone: '+5352345678' });
+    expect(backend.calls('send-sms-otp')[0]!.body).toEqual({ phone: '+5350000001' });
     expect(screenText()).toContain(message);
     expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', text1: message }));
   });
@@ -92,9 +92,9 @@ const GOOGLE_DRIVER = {
 function fillPersonalInfo() {
   useOnboardingStore.getState().setPersonalInfo({
     full_name: 'Juan Pérez',
-    phone: '52345678',
+    phone: '50000001',
     email: 'conductor@example.com',
-    identity_number: '90010112345',
+    identity_number: '00010100000',
     province: 'la_habana',
     municipality: 'playa',
     address: 'Calle 23 e/ L y M',
@@ -115,7 +115,7 @@ describe('driver onboarding: verifying a typed phone while SMS are paused', () =
 
     await press(getButton('Siguiente'));
 
-    expect(backend.calls('send-sms-otp')[0]!.body).toEqual({ phone: '+5352345678' });
+    expect(backend.calls('send-sms-otp')[0]!.body).toEqual({ phone: '+5350000001' });
     expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', text1: tr('auth.sms_paused') }));
     expect(router.push).not.toHaveBeenCalled();
   });
@@ -147,7 +147,7 @@ describe('driver edit profile: changing the phone while SMS are paused', () => {
   beforeEach(() => {
     useAuthStore.getState().setUser({
       ...GOOGLE_DRIVER,
-      phone: '+5352345678',
+      phone: '+5350000001',
       role: 'driver',
     } as unknown as User);
   });
@@ -156,10 +156,10 @@ describe('driver edit profile: changing the phone while SMS are paused', () => {
     backend.onFunction('send-sms-otp', () => smsPausedResponse());
     await renderScreen(EditProfileScreen);
 
-    await typeInto(getField(tr('profile.phone')), '+5353456789');
+    await typeInto(getField(tr('profile.phone')), '+5350000002');
     await press(getButton(tr('save')));
 
-    expect(backend.calls('send-sms-otp')[0]!.body).toEqual({ phone: '+5353456789' });
+    expect(backend.calls('send-sms-otp')[0]!.body).toEqual({ phone: '+5350000002' });
     expect(Alert.alert).toHaveBeenCalledWith('Error', tr('auth.sms_paused'));
   });
 
@@ -167,7 +167,7 @@ describe('driver edit profile: changing the phone while SMS are paused', () => {
     backend.onFunction('send-sms-otp', () => new Response('{"error":"boom"}', { status: 500 }));
     await renderScreen(EditProfileScreen);
 
-    await typeInto(getField(tr('profile.phone')), '+5353456789');
+    await typeInto(getField(tr('profile.phone')), '+5350000002');
     await press(getButton(tr('save')));
 
     expect(Alert.alert).toHaveBeenCalledWith('Error', tr('errors.generic'));
@@ -176,14 +176,14 @@ describe('driver edit profile: changing the phone while SMS are paused', () => {
 
 describe('driver verify-otp: opened from the login after a 429 (#1299)', () => {
   beforeEach(() => {
-    setSearchParams({ phone: '+5352345678', wait: '480' });
+    setSearchParams({ phone: '+5350000001', wait: '480' });
   });
 
   it('asks for the last code that arrived and holds the resend for the rest of the wait', async () => {
     backend.onFunction('send-sms-otp', () => smsSentResponse());
     await renderScreen(VerifyOtpScreen);
 
-    expect(screenText()).toContain(tr('auth.otp_subtitle_existing_code', { phone: '+5352345678' }));
+    expect(screenText()).toContain(tr('auth.otp_subtitle_existing_code', { phone: '+5350000001' }));
     expect(isDisabled(getButton(`${RESEND} (8:00)`))).toBe(true);
 
     await advance(479_000);

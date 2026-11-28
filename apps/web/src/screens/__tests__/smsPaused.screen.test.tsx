@@ -76,10 +76,10 @@ describe('web /login while login-code SMS are paused', () => {
     backend.onFunction('send-sms-otp', () => smsPausedResponse());
     await renderScreen(LoginPage);
 
-    await typeInto(getField(PHONE_FIELD), '+5352345678');
+    await typeInto(getField(PHONE_FIELD), '+5350000001');
     await press(getButton(SEND));
 
-    expect(backend.calls('send-sms-otp')[0]!.body).toEqual({ phone: '+5352345678' });
+    expect(backend.calls('send-sms-otp')[0]!.body).toEqual({ phone: '+5350000001' });
     expect(screenText()).toContain(tr('auth.sms_paused'));
     expect(screenText()).not.toContain(tr('auth.send_otp_failed'));
     expect(() => getField('000000')).toThrow();
@@ -89,7 +89,7 @@ describe('web /login while login-code SMS are paused', () => {
     backend.onFunction('send-sms-otp', () => new Response('{"error":"boom"}', { status: 500 }));
     await renderScreen(LoginPage);
 
-    await typeInto(getField(PHONE_FIELD), '+5352345678');
+    await typeInto(getField(PHONE_FIELD), '+5350000001');
     await press(getButton(SEND));
 
     expect(screenText()).toContain(tr('auth.send_otp_failed'));
@@ -99,7 +99,7 @@ describe('web /login while login-code SMS are paused', () => {
   it('the resend says the resend is paused', async () => {
     backend.onFunction('send-sms-otp', () => smsSentResponse());
     await renderScreen(LoginPage);
-    await typeInto(getField(PHONE_FIELD), '+5352345678');
+    await typeInto(getField(PHONE_FIELD), '+5350000001');
     await press(getButton(SEND));
     await advance(60_000);
 
@@ -114,7 +114,7 @@ describe('web /login while login-code SMS are paused', () => {
     backend.onFunction('send-sms-otp', () => rateLimitedResponse(600));
     await renderScreen(LoginPage);
 
-    await typeInto(getField(PHONE_FIELD), '+5352345678');
+    await typeInto(getField(PHONE_FIELD), '+5350000001');
     await press(getButton(SEND));
 
     expect(screenText()).toContain(tr('auth.otp_rate_limited_body'));
@@ -131,10 +131,10 @@ describe('web /verify-phone while login-code SMS are paused', () => {
     backend.onFunction('send-sms-otp', () => smsPausedResponse());
     await renderScreen(VerifyPhonePage);
 
-    await typeInto(getField(PHONE_FIELD), '+5352345678');
+    await typeInto(getField(PHONE_FIELD), '+5350000001');
     await press(getButton(SEND));
 
-    expect(backend.calls('send-sms-otp')[0]!.body).toEqual({ phone: '+5352345678' });
+    expect(backend.calls('send-sms-otp')[0]!.body).toEqual({ phone: '+5350000001' });
     expect(screenText()).toContain(tr('auth.sms_paused'));
     expect(screenText()).not.toContain(tr('errors.generic'));
   });
@@ -142,7 +142,7 @@ describe('web /verify-phone while login-code SMS are paused', () => {
   it('the resend says the resend is paused', async () => {
     backend.onFunction('send-sms-otp', () => smsSentResponse());
     await renderScreen(VerifyPhonePage);
-    await typeInto(getField(PHONE_FIELD), '+5352345678');
+    await typeInto(getField(PHONE_FIELD), '+5350000001');
     await press(getButton(SEND));
     await advance(60_000);
 

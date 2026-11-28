@@ -51,10 +51,10 @@ describe('driver login: login-code SMS paused', () => {
     backend.onFunction('send-sms-otp', () => smsPausedResponse());
     await renderScreen(LoginScreen);
 
-    await sendCodeFor('52345678');
+    await sendCodeFor('50000001');
 
     const message = tr('auth.sms_paused_email_login');
-    expect(backend.calls('send-sms-otp')[0]!.body).toEqual({ phone: '+5352345678' });
+    expect(backend.calls('send-sms-otp')[0]!.body).toEqual({ phone: '+5350000001' });
     expect(screenText()).toContain(message);
     expect(screenText()).not.toContain(tr('errors.generic'));
     expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', text1: message }));
@@ -65,7 +65,7 @@ describe('driver login: login-code SMS paused', () => {
   it('the email login it points to is on the screen', async () => {
     backend.onFunction('send-sms-otp', () => smsPausedResponse());
     await renderScreen(LoginScreen);
-    await sendCodeFor('52345678');
+    await sendCodeFor('50000001');
 
     await press(getButton(tr('auth.sign_in_email')));
 
@@ -76,7 +76,7 @@ describe('driver login: login-code SMS paused', () => {
     backend.onFunction('send-sms-otp', () => new Response('{"error":"boom"}', { status: 500 }));
     await renderScreen(LoginScreen);
 
-    await sendCodeFor('52345678');
+    await sendCodeFor('50000001');
 
     expect(screenText()).toContain(tr('errors.generic'));
     expect(screenText()).not.toContain(tr('auth.sms_paused_email_login'));
@@ -86,9 +86,9 @@ describe('driver login: login-code SMS paused', () => {
     backend.onFunction('send-sms-otp', () => smsSentResponse());
     await renderScreen(LoginScreen);
 
-    await sendCodeFor('52345678');
+    await sendCodeFor('50000001');
 
-    expect(router.push).toHaveBeenCalledWith({ pathname: '/(auth)/verify-otp', params: { phone: '+5352345678' } });
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/(auth)/verify-otp', params: { phone: '+5350000001' } });
   });
 });
 
@@ -101,7 +101,7 @@ describe('driver login: too many codes (429)', () => {
     backend.onFunction('send-sms-otp', () => rateLimitedResponse(600));
     await renderScreen(LoginScreen);
 
-    await sendCodeFor('52345678');
+    await sendCodeFor('50000001');
 
     const message = tr('auth.otp_rate_limited_wait_minutes', { count: 10 });
     expect(screenText()).toContain(message);
@@ -123,7 +123,7 @@ describe('driver login: too many codes (429)', () => {
     backend.onFunction('send-sms-otp', () => rateLimitedResponse(5 * 3600));
     await renderScreen(LoginScreen);
 
-    await sendCodeFor('52345678');
+    await sendCodeFor('50000001');
 
     expect(screenText()).toContain(tr('auth.otp_rate_limited_wait_hours', { count: 5 }));
     expect(isDisabled(getButton(SEND))).toBe(true);
@@ -132,10 +132,10 @@ describe('driver login: too many codes (429)', () => {
   it('changing the number turns the button back on', async () => {
     backend.onFunction('send-sms-otp', () => rateLimitedResponse(600));
     await renderScreen(LoginScreen);
-    await sendCodeFor('52345678');
+    await sendCodeFor('50000001');
     expect(isDisabled(getButton(SEND))).toBe(true);
 
-    await typeInto(getField(PHONE_FIELD), '53456789');
+    await typeInto(getField(PHONE_FIELD), '50000002');
 
     expect(isDisabled(getButton(SEND))).toBe(false);
     expect(screenText()).not.toContain(tr('auth.otp_rate_limited_wait_minutes', { count: 10 }));
@@ -146,8 +146,8 @@ describe('driver login: too many codes (429)', () => {
     backend.onFunction('send-sms-otp', () => new Promise<Response>((resolve) => { answer = resolve; }));
     await renderScreen(LoginScreen);
 
-    await sendCodeFor('52345678');
-    await typeInto(getField(PHONE_FIELD), '53456789');
+    await sendCodeFor('50000001');
+    await typeInto(getField(PHONE_FIELD), '50000002');
     answer(rateLimitedResponse(600));
     await advance(0);
 
@@ -168,21 +168,21 @@ describe('driver login: after a 429, the offer to type a code that already arriv
     await renderScreen(LoginScreen);
     expect(queryAllButtons(OFFER())).toHaveLength(0);
 
-    await sendCodeFor('52345678');
+    await sendCodeFor('50000001');
     await advance(120_000);
     await press(getButton(OFFER()));
 
     expect(router.push).toHaveBeenCalledTimes(1);
     expect(router.push).toHaveBeenCalledWith({
       pathname: '/(auth)/verify-otp',
-      params: { phone: '+5352345678', wait: '480' },
+      params: { phone: '+5350000001', wait: '480' },
     });
   });
 
   it('a double tap opens one code screen', async () => {
     backend.onFunction('send-sms-otp', () => rateLimitedResponse(600));
     await renderScreen(LoginScreen);
-    await sendCodeFor('52345678');
+    await sendCodeFor('50000001');
 
     await press(getButton(OFFER()));
     await press(getButton(OFFER()));
@@ -193,10 +193,10 @@ describe('driver login: after a 429, the offer to type a code that already arriv
   it('goes away when the number changes and when the wait ends', async () => {
     backend.onFunction('send-sms-otp', () => rateLimitedResponse(600));
     await renderScreen(LoginScreen);
-    await sendCodeFor('52345678');
+    await sendCodeFor('50000001');
     expect(queryAllButtons(OFFER())).toHaveLength(1);
 
-    await typeInto(getField(PHONE_FIELD), '53456789');
+    await typeInto(getField(PHONE_FIELD), '50000002');
     expect(queryAllButtons(OFFER())).toHaveLength(0);
 
     await press(getButton(SEND));
@@ -209,7 +209,7 @@ describe('driver login: after a 429, the offer to type a code that already arriv
     backend.onFunction('send-sms-otp', () => smsPausedResponse());
     await renderScreen(LoginScreen);
 
-    await sendCodeFor('52345678');
+    await sendCodeFor('50000001');
 
     expect(queryAllButtons(OFFER())).toHaveLength(0);
   });
