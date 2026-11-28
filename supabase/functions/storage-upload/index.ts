@@ -31,7 +31,10 @@
 //   upsert is ignored under fleet-docs/: those files are never replaced
 //   (see _shared/fleet-docs.ts), so reusing a name fails the upload and
 //   leaves that file as it was.
-// Returns: { ok: true } | { error } with 4xx/5xx.
+//   Under driver-docs/, a path a driver_documents row points at is refused
+//   with 409 document_locked, except for a platform admin (TG-25, see
+//   _shared/driver-docs.ts). A path with no row keeps upsert, for the retry.
+// Returns: { ok: true } | { error, reason? } with 4xx/5xx.
 // ============================================================
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
@@ -42,6 +45,7 @@ import {
   storageUpsert,
   type FleetDocLookups,
 } from '../_shared/fleet-docs.ts';
+import { checkDriverDocReplace, DOCUMENT_LOCKED_REASON } from '../_shared/driver-docs.ts';
 import { isAdminRole, isOpsRole } from '../_shared/panel-roles.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') || '').split(',').filter(Boolean);
@@ -311,6 +315,24 @@ Deno.serve(async (req: Request) => {
     const mimePattern = ALLOWED_MIME[bucket];
     if (mimePattern && !mimePattern.test(contentType)) {
       return jsonResponse(req, { error: 'unsupported_media_type' }, 415);
+    }
+
+    // A reviewed driver document stays the file the admin saw (TG-25). After the
+    // authorization above, so only someone allowed in the folder learns a row exists.
+    const replace = await checkDriverDocReplace(bucket, segs, path, {
+      documentAt: async (storagePath) => {
+        const { data, error } = await admin
+          .from('driver_documents')
+          .select('id')
+          .eq('storage_path', storagePath)
+          .limit(1);
+        if (error) throw new UploadError(503, 'db_error', error.message);
+        return (data?.length ?? 0) > 0;
+      },
+      isAdmin,
+    });
+    if (replace === 'document_locked') {
+      return jsonResponse(req, { error: 'document_locked', reason: DOCUMENT_LOCKED_REASON }, 409);
     }
 
     // ─── 4. Upload via service-role (bypasses Storage RLS) ───

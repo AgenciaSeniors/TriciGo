@@ -3,6 +3,15 @@
 // ============================================================
 
 import { getSupabaseClient } from '../client';
+import { AppError } from '../errors';
+
+/**
+ * storage-upload refuses a driver-docs/ path a driver_documents row already points at (TG-25):
+ * the file stays the one the admin reviewed. uploadDocument names every upload anew, so uploading
+ * again from the screen writes a new path and goes through.
+ */
+const DOCUMENT_LOCKED_MESSAGE =
+  'Este archivo ya está registrado y no se puede reemplazar. Vuelve a subir el documento.';
 
 /**
  * Upload a local file (native `file://`, `content://`, or `ph://` URI on RN)
@@ -142,14 +151,19 @@ async function invokeStorageUpload(
       // gateway-level errors have no JSON body, so fall back to error.message.
       let detail = error.message;
       let hasJsonBody = false;
+      let code: unknown;
       try {
         const body = await (error as { context?: Response }).context?.json?.();
         if (body?.error) {
           hasJsonBody = true;
+          code = body.error;
           detail = body.reason ? `${body.error}: ${body.reason}` : body.error;
         }
       } catch {
         /* no JSON body — keep error.message */
+      }
+      if (code === 'document_locked') {
+        throw new AppError(DOCUMENT_LOCKED_MESSAGE, 'DOCUMENT_LOCKED', 409);
       }
       // A structured `{ error }` body is a deliberate EF response (denial /
       // validation) → final. A bodyless FunctionsFetchError is a network-level

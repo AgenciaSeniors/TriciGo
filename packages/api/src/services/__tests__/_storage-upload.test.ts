@@ -13,6 +13,8 @@ vi.mock('../../client', () => ({
 
 // Import after the mock is set up.
 import { uploadFileFromUri } from '../_storage-upload';
+import { AppError } from '../../errors';
+import { getErrorMessage } from '@tricigo/utils';
 
 describe('uploadFileFromUri', () => {
   beforeEach(() => {
@@ -265,5 +267,30 @@ describe('uploadFileFromUri', () => {
       uploadFileFromUri('driver-documents', 'p', 'file:///x.jpg', { fileName: 'x.jpg', upsert: true }),
     ).rejects.toThrow('forbidden');
     expect(mockFunctionsInvoke).toHaveBeenCalledTimes(1); // no retry on a denial
+  });
+
+  it('turns a 409 document_locked into AppError DOCUMENT_LOCKED, with a Spanish message, and does not retry', async () => {
+    // TG-25: storage-upload refuses a driver-docs/ path a driver_documents row already points at.
+    const httpErr = {
+      message: 'Edge Function returned a non-2xx status code',
+      context: {
+        json: async () => ({ error: 'document_locked', reason: 'Este archivo ya está registrado y no se puede reemplazar.' }),
+      },
+    };
+    mockFunctionsInvoke.mockResolvedValueOnce({ data: null, error: httpErr });
+
+    const err = await uploadFileFromUri('driver-documents', 'driver-docs/d1/drivers_license/1-a.jpg', 'file:///a.jpg', {
+      fileName: 'a.jpg',
+      upsert: true,
+    }).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(AppError);
+    expect((err as AppError).code).toBe('DOCUMENT_LOCKED');
+    expect((err as AppError).statusCode).toBe(409);
+    expect((err as AppError).message).toMatch(/no se puede reemplazar/);
+    expect((err as AppError).message).not.toMatch(/document_locked/);
+    // getErrorMessage is what the driver app's alerts print.
+    expect(getErrorMessage(err)).toBe((err as AppError).message);
+    expect(mockFunctionsInvoke).toHaveBeenCalledTimes(1);
   });
 });
