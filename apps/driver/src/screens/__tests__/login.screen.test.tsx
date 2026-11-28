@@ -17,6 +17,7 @@ import {
   getField,
   isDisabled,
   press,
+  queryAllButtons,
   renderScreen,
   screenText,
   typeInto,
@@ -152,5 +153,64 @@ describe('driver login: too many codes (429)', () => {
 
     expect(isDisabled(getButton(SEND))).toBe(false);
     expect(screenText()).not.toContain(tr('auth.otp_rate_limited_wait_minutes', { count: 10 }));
+  });
+});
+
+describe('driver login: after a 429, the offer to type a code that already arrived (#1299)', () => {
+  const OFFER = () => tr('auth.have_code_enter_it');
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date('2026-11-28T15:00:00Z') });
+  });
+
+  it('opens the code screen for that number with what is left of the wait', async () => {
+    backend.onFunction('send-sms-otp', () => rateLimitedResponse(600));
+    await renderScreen(LoginScreen);
+    expect(queryAllButtons(OFFER())).toHaveLength(0);
+
+    await sendCodeFor('52345678');
+    await advance(120_000);
+    await press(getButton(OFFER()));
+
+    expect(router.push).toHaveBeenCalledTimes(1);
+    expect(router.push).toHaveBeenCalledWith({
+      pathname: '/(auth)/verify-otp',
+      params: { phone: '+5352345678', wait: '480' },
+    });
+  });
+
+  it('a double tap opens one code screen', async () => {
+    backend.onFunction('send-sms-otp', () => rateLimitedResponse(600));
+    await renderScreen(LoginScreen);
+    await sendCodeFor('52345678');
+
+    await press(getButton(OFFER()));
+    await press(getButton(OFFER()));
+
+    expect(router.push).toHaveBeenCalledTimes(1);
+  });
+
+  it('goes away when the number changes and when the wait ends', async () => {
+    backend.onFunction('send-sms-otp', () => rateLimitedResponse(600));
+    await renderScreen(LoginScreen);
+    await sendCodeFor('52345678');
+    expect(queryAllButtons(OFFER())).toHaveLength(1);
+
+    await typeInto(getField(PHONE_FIELD), '53456789');
+    expect(queryAllButtons(OFFER())).toHaveLength(0);
+
+    await press(getButton(SEND));
+    expect(queryAllButtons(OFFER())).toHaveLength(1);
+    await advance(600_000);
+    expect(queryAllButtons(OFFER())).toHaveLength(0);
+  });
+
+  it('is not offered while SMS are paused', async () => {
+    backend.onFunction('send-sms-otp', () => smsPausedResponse());
+    await renderScreen(LoginScreen);
+
+    await sendCodeFor('52345678');
+
+    expect(queryAllButtons(OFFER())).toHaveLength(0);
   });
 });

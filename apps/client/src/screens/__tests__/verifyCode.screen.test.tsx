@@ -13,6 +13,7 @@ import {
   advance,
   getButton,
   getField,
+  isDisabled,
   press,
   queryAllButtons,
   renderScreen,
@@ -21,6 +22,7 @@ import {
 } from '@tricigo/screen-test/dom';
 import {
   installFakeSupabase,
+  rateLimitedResponse,
   smsPausedResponse,
   smsSentResponse,
   type FakeSupabase,
@@ -95,5 +97,37 @@ describe('rider verify-phone: linking a phone while SMS are paused', () => {
     expect(backend.calls('send-sms-otp')).toHaveLength(2);
     expect(screenText()).toContain(tr('auth.sms_paused_resend'));
     expect(screenText()).not.toContain(tr('errors.generic'));
+  });
+});
+
+describe('rider verify-otp: opened from the login after a 429 (#1299)', () => {
+  beforeEach(() => {
+    setSearchParams({ phone: '+5352345678', wait: '480' });
+  });
+
+  it('asks for the last code that arrived and holds the resend for the rest of the wait', async () => {
+    backend.onFunction('send-sms-otp', () => smsSentResponse());
+    await renderScreen(VerifyOtpScreen);
+
+    expect(screenText()).toContain(tr('auth.otp_subtitle_existing_code', { phone: '+5352345678' }));
+    expect(isDisabled(getButton(`${RESEND} (8:00)`))).toBe(true);
+
+    await advance(479_000);
+    expect(isDisabled(getButton(`${RESEND} (0:01)`))).toBe(true);
+
+    await advance(1_000);
+    expect(isDisabled(getButton(RESEND))).toBe(false);
+    expect(backend.calls('send-sms-otp')).toHaveLength(0);
+  });
+
+  it('a resend that gets a 429 says the exact wait and holds the button for it', async () => {
+    backend.onFunction('send-sms-otp', () => rateLimitedResponse(3 * 3600));
+    await renderScreen(VerifyOtpScreen);
+    await advance(480_000);
+
+    await press(getButton(RESEND));
+
+    expect(screenText()).toContain(tr('auth.otp_rate_limited_wait_hours', { count: 3 }));
+    expect(isDisabled(getButton(`${RESEND} (3:00:00)`))).toBe(true);
   });
 });
