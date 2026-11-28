@@ -400,12 +400,28 @@ describe('send-sms-otp resend repeats a code that is still valid', () => {
     expect(smsText()).toContain(String(db.inserted[0].code));
   });
 
-  it('issues a new code when the code uses its last attempt between the read and the resend', async () => {
-    const row = activeCode({ code: '246802', attempts: 4, sentAgoMs: 2 * MIN });
-    db.afterCodeRead = () => { row.attempts = 5; };
+  it('issues a new code when a check leaves one attempt between the read and the resend', async () => {
+    const row = activeCode({ code: '246802', attempts: 3, sentAgoMs: 2 * MIN });
+    db.afterCodeRead = () => { row.attempts = 4; };
     await send();
     expect(db.inserted).toHaveLength(1);
     expect(smsText()).not.toContain('246802');
+  });
+
+  it('a check that lands while the SMS is out never leaves the texted code without attempts', async () => {
+    // verify_cuba_otp checks the newest active row. Here it runs while D7 is sending, on
+    // a code with one attempt left: the texted code must still have one when the SMS lands.
+    activeCode({ code: '246802', attempts: 4, sentAgoMs: 2 * MIN });
+    d7.sendSmsViaD7.mockImplementationOnce(async () => {
+      const newest = db.tables.otp_codes
+        .filter((r) => r.phone === PHONE && r.verified_at === null)
+        .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
+      newest.attempts = Number(newest.attempts) + 1;
+      return { ok: true };
+    });
+    expect((await send()).status).toBe(200);
+    const texted = db.tables.otp_codes.find((r) => smsText().includes(String(r.code)))!;
+    expect(Number(texted.attempts)).toBeLessThan(5);
   });
 
   it('issues a new code when the current one was first sent more than 20 minutes ago', async () => {

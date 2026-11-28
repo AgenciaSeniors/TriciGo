@@ -86,9 +86,15 @@ describe('resend cooldown and repeated codes', () => {
     expect(isWithinResendCooldown({ expires_at: null }, NOW)).toBe(false);
   });
 
-  it('repeats a code with attempts left that was first sent less than 20 minutes ago', () => {
+  it('repeats a code with two or more attempts left that was first sent less than 20 minutes ago', () => {
     expect(canRepeatCode({ attempts: 0, created_at: createdAgo(60_000) }, NOW)).toBe(true);
-    expect(canRepeatCode({ attempts: 4, created_at: createdAgo(19 * 60_000) }, NOW)).toBe(true);
+    expect(canRepeatCode({ attempts: 3, created_at: createdAgo(19 * 60_000) }, NOW)).toBe(true);
+  });
+
+  it('issues a new code when only one attempt is left, so a check during the send cannot use it up', () => {
+    // A repeated code keeps its attempts. With one left, a check that lands while the SMS
+    // is out would leave the person holding a code with none (Codex review on #1287).
+    expect(canRepeatCode({ attempts: 4, created_at: createdAgo(60_000) }, NOW)).toBe(false);
   });
 
   it('issues a new code once the current one used its 5 attempts or is 20 minutes old', () => {

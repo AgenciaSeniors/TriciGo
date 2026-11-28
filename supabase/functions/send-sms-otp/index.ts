@@ -6,7 +6,7 @@ import { getServiceKey } from '../_shared/service-key.ts';
 import { configFlag } from '../_shared/fx-sync-outcome.ts';
 import {
   OTP_DAY_MS,
-  OTP_MAX_ATTEMPTS,
+  OTP_REPEAT_ATTEMPTS_BELOW,
   OTP_RESEND_COOLDOWN_MS,
   OTP_SEND_DAILY_MAX,
   OTP_SEND_LOCK_WINDOW_MS,
@@ -377,7 +377,8 @@ Deno.serve(async (req) => {
     // A resend while the current code is valid repeats it (see canRepeatCode):
     // the same row, its attempts untouched, its expiry restarted so the SMS's
     // "vence en 10 min" holds. The update only lands on a row that is still
-    // unverified with attempts left; otherwise a new code is issued, as before.
+    // unverified with at least two attempts left (a check that lands while the SMS is out
+    // spends one); otherwise a new code is issued, as before.
     // Every path sets expires_at = now + OTP_TTL_MS, which is how the cooldown
     // knows when the number was last texted; `undoExpiry` puts it back when D7
     // does not send, so a failed send starts no cooldown.
@@ -392,7 +393,7 @@ Deno.serve(async (req) => {
           .update({ expires_at: newExpiry })
           .eq('id', current.id)
           .is('verified_at', null)
-          .lt('attempts', OTP_MAX_ATTEMPTS)
+          .lt('attempts', OTP_REPEAT_ATTEMPTS_BELOW)
           .select('id');
         if (repeatError) {
           console.warn('[send-sms-otp] could not repeat the current code, issuing a new one:', repeatError.message);

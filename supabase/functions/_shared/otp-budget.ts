@@ -54,9 +54,14 @@ export const otpFailDayKey = (phone: string) => `otp-fail-day:${phone}`;
 //     SMS that arrives works. verify_cuba_otp (00213) checks only the newest
 //     active row and allows 5 attempts per row; the resend reuses that row and
 //     does not reset its attempts, so it adds no guesses. A new code (a new row
-//     with 5 fresh attempts, as before) is issued only when the current one used
-//     its attempts, expired, or was first sent CODE_REPEAT_MAX_AGE_MS ago, which
-//     caps a code's life at that plus OTP_TTL_MS (30 min).
+//     with 5 fresh attempts, as before) is issued when the current one has fewer
+//     than OTP_REPEAT_MIN_ATTEMPTS_LEFT attempts left, expired, or was first sent
+//     CODE_REPEAT_MAX_AGE_MS ago, which caps a code's life at that plus
+//     OTP_TTL_MS (30 min). Two attempts left, not one: a check that lands while
+//     the SMS is out spends one, and with one left the person would get a code
+//     with none (Codex review on #1287). Two checks in that same second can still
+//     do it; the code then answers too_many_attempts and the next resend, 60 s
+//     later, issues a new one.
 //
 // "When was this number last texted" is read from the code row: every send sets
 // expires_at to the send time + OTP_TTL_MS, and a send that D7 rejects puts it
@@ -68,6 +73,9 @@ export const otpFailDayKey = (phone: string) => `otp-fail-day:${phone}`;
 export const OTP_TTL_MS = 10 * 60 * 1000;
 export const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
 export const OTP_MAX_ATTEMPTS = 5; // verify_cuba_otp, 00213
+export const OTP_REPEAT_MIN_ATTEMPTS_LEFT = 2;
+/** A code is repeated only while its attempts are below this (3 used at most). */
+export const OTP_REPEAT_ATTEMPTS_BELOW = OTP_MAX_ATTEMPTS - OTP_REPEAT_MIN_ATTEMPTS_LEFT + 1;
 export const CODE_REPEAT_MAX_AGE_MS = 20 * 60 * 1000;
 
 // Requests that arrive together all read "no recent SMS" before any of them
@@ -88,7 +96,7 @@ export function isWithinResendCooldown(row: { expires_at?: unknown }, nowMs: num
 /** True when a resend should text this code again instead of a new one. Unreadable → false (new code). */
 export function canRepeatCode(row: { attempts?: unknown; created_at?: unknown }, nowMs: number): boolean {
   const created = ms(row.created_at);
-  return typeof row.attempts === 'number' && row.attempts < OTP_MAX_ATTEMPTS
+  return typeof row.attempts === 'number' && row.attempts < OTP_REPEAT_ATTEMPTS_BELOW
     && Number.isFinite(created) && created > nowMs - CODE_REPEAT_MAX_AGE_MS;
 }
 
