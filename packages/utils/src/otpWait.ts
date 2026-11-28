@@ -69,3 +69,53 @@ export function createOtpSendGate(): OtpSendGate {
     },
   };
 }
+
+/**
+ * After a 429 the login offers the code screen ("¿Ya te llegó un código? Escríbelo"): a code
+ * from an earlier send can still be valid (a resend repeats the live code, which lives up to
+ * 30 min), and with the day cap the wait can be almost 24 h. The offer is shown after every
+ * 429 for the number on screen: the server does not say whether a live code exists, and must
+ * not, or anyone could learn whether a number got an SMS recently.
+ *
+ * The code screen's resend timer then starts with what is left of the server's wait instead
+ * of 60 s. These helpers carry that wait through the route param.
+ */
+
+/** Seconds the code screen's resend timer counts down from: `otpWaitSeconds`, rounded up. */
+export function otpResendSeconds(sec: number): number {
+  return Math.ceil(otpWaitSeconds(sec));
+}
+
+/** The `wait` route param the login passes when the offer is tapped: what is left of the block. */
+export function otpResendWaitParam(untilMs: number, nowMs: number): string {
+  return String(otpResendSeconds((untilMs - nowMs) / 1000));
+}
+
+/**
+ * Reads the `wait` route param on the code screen. Without it (the normal path after a send)
+ * the timer starts at 60 s, as before. It is a deep-link param, so anything else is cleaned
+ * the same way as a 429: broken values give 60 s and nothing waits more than a day.
+ */
+export function parseOtpResendWait(param: string | string[] | undefined): number {
+  const raw = Array.isArray(param) ? param[0] : param;
+  return otpResendSeconds(raw === undefined ? Number.NaN : Number(raw));
+}
+
+/**
+ * Whole seconds left until `untilMs`, never below 0. The code screen counts from a deadline
+ * and not by ticks: JS timers stop while the app is in the background, and with an hours-long
+ * wait a tick counter would come back behind the real one.
+ */
+export function otpSecondsLeft(untilMs: number, nowMs: number): number {
+  return Math.max(0, Math.ceil((untilMs - nowMs) / 1000));
+}
+
+/** The countdown on the resend button: `0:59`, `9:42`, `23:15:02`. A day-cap wait in seconds would read `86400s`. */
+export function formatOtpCountdown(sec: number): string {
+  const total = Number.isFinite(sec) && sec > 0 ? Math.ceil(sec) : 0;
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = String(total % 60).padStart(2, '0');
+  if (hours > 0) return `${hours}:${String(minutes).padStart(2, '0')}:${seconds}`;
+  return `${minutes}:${seconds}`;
+}

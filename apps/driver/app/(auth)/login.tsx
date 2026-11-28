@@ -15,7 +15,7 @@ import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { useTranslation } from '@tricigo/i18n';
 import { handleAuthLink, markLoginStarted } from '@/lib/authLink';
 import { authService, isRateLimitError, isSmsPausedError } from '@tricigo/api';
-import { createOtpSendGate, isValidCubanPhone, normalizeCubanPhone, stripUrlSecrets, type OtpWait } from '@tricigo/utils';
+import { createOtpSendGate, isValidCubanPhone, normalizeCubanPhone, otpResendWaitParam, stripUrlSecrets, type OtpWait } from '@tricigo/utils';
 import { colors, midnightEmber } from '@tricigo/theme';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 
@@ -81,16 +81,25 @@ export default function LoginScreen() {
   // trip in practice (measured 2026-11-26), and if it was the per-IP one the next
   // try gets a 429 again and shows the wait again. The gate ignores a 429 that
   // arrives after the number changed: it belongs to the number that was sent.
-  const [blockedUntil, setBlockedUntil] = useState<number | null>(null);
+  // While blocked the screen offers the code screen for that number: a code from an
+  // earlier send can still be valid (see otpResendWaitParam).
+  const [blocked, setBlocked] = useState<{ untilMs: number; phone: string } | null>(null);
   const [otpGate] = useState(createOtpSendGate);
   useEffect(() => {
-    if (blockedUntil === null) return;
+    if (blocked === null) return;
     const id = setTimeout(() => {
-      setBlockedUntil(null);
+      setBlocked(null);
       setError('');
-    }, Math.max(0, blockedUntil - Date.now()));
+    }, Math.max(0, blocked.untilMs - Date.now()));
     return () => clearTimeout(id);
-  }, [blockedUntil]);
+  }, [blocked]);
+  const enterExistingCode = () => {
+    if (blocked === null) return;
+    router.push({
+      pathname: '/(auth)/verify-otp',
+      params: { phone: blocked.phone, wait: otpResendWaitParam(blocked.untilMs, Date.now()) },
+    });
+  };
   const waitMessage = (wait: OtpWait) => {
     return t(
       wait.unit === 'hours' ? 'auth.otp_rate_limited_wait_hours' : 'auth.otp_rate_limited_wait_minutes',
@@ -115,9 +124,9 @@ export default function LoginScreen() {
     }
 
     const ticket = otpGate.send();
+    const normalized = normalizeCubanPhone(phone);
     setLoading(true);
     try {
-      const normalized = normalizeCubanPhone(phone);
       await authService.sendOTP(normalized);
       router.push({ pathname: '/(auth)/verify-otp', params: { phone: normalized } });
     } catch (err) {
@@ -126,7 +135,7 @@ export default function LoginScreen() {
         const block = otpGate.rateLimited(ticket, err.retryAfterSec, Date.now());
         if (!block) return;
         const message = waitMessage(block.wait);
-        setBlockedUntil(block.untilMs);
+        setBlocked({ untilMs: block.untilMs, phone: normalized });
         setError(message);
         Toast.show({ type: 'error', text1: message, visibilityTime: 4000 });
         return;
@@ -149,7 +158,7 @@ export default function LoginScreen() {
     setPhone(v);
     otpGate.edit();
     if (error) setError('');
-    if (blockedUntil !== null) setBlockedUntil(null);
+    if (blocked !== null) setBlocked(null);
   };
 
   return (
@@ -269,11 +278,23 @@ export default function LoginScreen() {
               title={t('auth.send_code')}
               onPress={handleSendCode}
               loading={loading}
-              disabled={phone.length < 7 || loading || blockedUntil !== null}
+              disabled={phone.length < 7 || loading || blocked !== null}
               fullWidth
               size="lg"
               className="mt-3"
             />
+
+            {blocked !== null ? (
+              <Button
+                title={t('auth.have_code_enter_it')}
+                variant="ghost"
+                onPress={enterExistingCode}
+                disabled={loading}
+                forceDark
+                fullWidth
+                className="mt-2"
+              />
+            ) : null}
 
             {/* Divider */}
             <View className="flex-row items-center my-6">

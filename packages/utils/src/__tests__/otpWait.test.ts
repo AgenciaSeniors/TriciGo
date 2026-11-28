@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { createOtpSendGate, otpWait, otpWaitSeconds } from '../otpWait';
+import {
+  createOtpSendGate,
+  formatOtpCountdown,
+  otpResendSeconds,
+  otpResendWaitParam,
+  otpSecondsLeft,
+  otpWait,
+  otpWaitSeconds,
+  parseOtpResendWait,
+} from '../otpWait';
 
 describe('otpWait', () => {
   it('rounds seconds up to whole minutes, at least 1', () => {
@@ -87,5 +96,102 @@ describe('createOtpSendGate', () => {
     const ticket = a.send();
     b.edit();
     expect(a.rateLimited(ticket, 60, NOW)).not.toBeNull();
+  });
+});
+
+// After a 429 the login offers the code screen ("¿Ya te llegó un código?"), passing what is
+// left of the server's wait so the screen's resend timer starts there and not at 60 s.
+describe('otpResendSeconds', () => {
+  it('is the cleaned wait in whole seconds, rounded up', () => {
+    expect(otpResendSeconds(540)).toBe(540);
+    expect(otpResendSeconds(12.2)).toBe(13);
+    expect(otpResendSeconds(90_000)).toBe(86_400);
+  });
+
+  it('turns a missing or broken value into one minute, like otpWaitSeconds', () => {
+    expect(otpResendSeconds(0)).toBe(60);
+    expect(otpResendSeconds(-5)).toBe(60);
+    expect(otpResendSeconds(Number.NaN)).toBe(60);
+    expect(otpResendSeconds(Number.POSITIVE_INFINITY)).toBe(60);
+  });
+});
+
+describe('otpResendWaitParam / parseOtpResendWait', () => {
+  const NOW = 1_700_000_000_000;
+
+  it('passes what is left of the block when the offer is tapped', () => {
+    expect(otpResendWaitParam(NOW + 540_000, NOW)).toBe('540');
+    // Tapped 2 min after the 429 of a 9 min wait: 7 min left, not 9.
+    expect(otpResendWaitParam(NOW + 540_000, NOW + 120_000)).toBe('420');
+    // A part of a second still counts as a second: never shorter than the real wait.
+    expect(otpResendWaitParam(NOW + 539_001, NOW)).toBe('540');
+  });
+
+  it('keeps the day-cap wait (up to 24 h)', () => {
+    expect(otpResendWaitParam(NOW + 86_400_000, NOW)).toBe('86400');
+    expect(parseOtpResendWait('86400')).toBe(86_400);
+  });
+
+  it('round-trips through the route param', () => {
+    for (const ms of [1, 999, 1_000, 61_500, 3_600_000, 86_400_000]) {
+      expect(parseOtpResendWait(otpResendWaitParam(NOW + ms, NOW))).toBe(otpResendSeconds(ms / 1000));
+    }
+  });
+
+  it('starts at 60 s without the param: the normal path after a send', () => {
+    expect(parseOtpResendWait(undefined)).toBe(60);
+  });
+
+  it('takes the first value when the router hands an array', () => {
+    expect(parseOtpResendWait(['300', '9'])).toBe(300);
+    expect(parseOtpResendWait([])).toBe(60);
+  });
+
+  it('cleans a broken or hand-made param (it is a deep-link param)', () => {
+    expect(parseOtpResendWait('')).toBe(60);
+    expect(parseOtpResendWait('abc')).toBe(60);
+    expect(parseOtpResendWait('-5')).toBe(60);
+    expect(parseOtpResendWait('Infinity')).toBe(60);
+    expect(parseOtpResendWait('999999')).toBe(86_400);
+    expect(parseOtpResendWait('12.5')).toBe(13);
+  });
+});
+
+describe('otpSecondsLeft', () => {
+  const NOW = 1_700_000_000_000;
+
+  it('counts from a deadline, so a timer that slept in the background is not behind', () => {
+    const until = NOW + 86_400_000;
+    // Two hours in the background: the screen shows 22 h left, not 24 h minus a few ticks.
+    expect(otpSecondsLeft(until, NOW + 7_200_000)).toBe(79_200);
+  });
+
+  it('rounds up and stops at 0', () => {
+    expect(otpSecondsLeft(NOW + 59_001, NOW)).toBe(60);
+    expect(otpSecondsLeft(NOW, NOW)).toBe(0);
+    expect(otpSecondsLeft(NOW - 5_000, NOW)).toBe(0);
+  });
+});
+
+describe('formatOtpCountdown', () => {
+  it('shows minutes and seconds under an hour', () => {
+    expect(formatOtpCountdown(60)).toBe('1:00');
+    expect(formatOtpCountdown(59)).toBe('0:59');
+    expect(formatOtpCountdown(5)).toBe('0:05');
+    expect(formatOtpCountdown(582)).toBe('9:42');
+    expect(formatOtpCountdown(3_599)).toBe('59:59');
+  });
+
+  it('adds hours for the day cap instead of "86400s"', () => {
+    expect(formatOtpCountdown(3_600)).toBe('1:00:00');
+    expect(formatOtpCountdown(83_702)).toBe('23:15:02');
+    expect(formatOtpCountdown(86_400)).toBe('24:00:00');
+  });
+
+  it('never shows a fraction or a negative value', () => {
+    expect(formatOtpCountdown(12.2)).toBe('0:13');
+    expect(formatOtpCountdown(0)).toBe('0:00');
+    expect(formatOtpCountdown(-3)).toBe('0:00');
+    expect(formatOtpCountdown(Number.NaN)).toBe('0:00');
   });
 });
