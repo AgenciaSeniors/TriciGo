@@ -50,6 +50,16 @@ const adapter = {
 
 let refreshCalls = 0;
 let refreshStatus = 200;
+let restRejections = 0;
+
+/** PostgREST checks the token's `exp` against the SERVER clock. */
+function tokenExpiredOnServer(_input: unknown, init?: { headers?: HeadersInit }): boolean {
+  const auth = new Headers(init?.headers).get('authorization') ?? '';
+  const parts = auth.replace(/^Bearer\s+/i, '').split('.');
+  if (parts.length !== 3) return false;
+  const payload = JSON.parse(Buffer.from(parts[1] ?? '', 'base64url').toString('utf8')) as { exp?: number };
+  return typeof payload.exp === 'number' && payload.exp <= serverNowS();
+}
 const fetchMock = vi.fn();
 
 function storeSession() {
@@ -69,11 +79,12 @@ beforeEach(() => {
   memory.clear();
   refreshCalls = 0;
   refreshStatus = 200;
+  restRejections = 0;
   skewMs = SKEW_MS;
   process.env.EXPO_PUBLIC_SUPABASE_URL = URL_BASE;
   process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY = 'sb_publishable_test';
   fetchMock.mockReset();
-  fetchMock.mockImplementation(async (input: unknown) => {
+  fetchMock.mockImplementation(async (input: unknown, init?: { headers?: HeadersInit }) => {
     const url = String(typeof input === 'string' ? input : (input as { url?: string }).url);
     if (url.includes('/auth/v1/token')) {
       refreshCalls += 1;
@@ -85,6 +96,13 @@ beforeEach(() => {
       }
       return new Response(JSON.stringify(serverToken(refreshCalls)), {
         status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (url.includes('/rest/v1/') && tokenExpiredOnServer(input, init)) {
+      restRejections += 1;
+      return new Response(JSON.stringify({ code: 'PGRST303', details: null, hint: null, message: 'JWT expired' }), {
+        status: 401,
         headers: { 'Content-Type': 'application/json' },
       });
     }
@@ -173,4 +191,59 @@ describe('phone clock one hour ahead of the server', () => {
     expect(JSON.parse(memory.get('sb-tricigo-auth') as string).refresh_token).not.toBe('rt-0');
     expect(events).not.toContain('SIGNED_OUT');
   }, 20_000);
+});
+
+describe('phone clock that goes back after a refresh (driver, 2026-11-26)', () => {
+  // The phone read 2026-12-31 when the session was refreshed, so the stored
+  // expiry is the end of December. Then the clock went back to the real date:
+  // auth-js thought the token was good for 35 more days and never refreshed,
+  // while the server rejected it once it expired. 2,087 requests got 401.
+  const SERVER_REFRESHED_AT = Date.UTC(2026, 10, 26, 22, 44, 8);
+  const AHEAD_MS = 35 * 24 * 60 * 60 * 1000;
+
+  async function stuckClient() {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    skewMs = AHEAD_MS;
+    vi.setSystemTime(SERVER_REFRESHED_AT + AHEAD_MS);
+    // A session issued two hours earlier: expired on both clocks, so the
+    // first request refreshes it with the clock still 35 days ahead.
+    vi.setSystemTime(SERVER_REFRESHED_AT + AHEAD_MS - 2 * 3600_000);
+    storeSession();
+    vi.setSystemTime(SERVER_REFRESHED_AT + AHEAD_MS);
+    const client = await buildClient();
+    await client.auth.stopAutoRefresh();
+    await client.from('rides').select('id');
+    expect(refreshCalls).toBe(1);
+
+    // The clock goes back to the real date, 2.5 hours later: the refreshed
+    // token (one hour) has expired on the server.
+    skewMs = 0;
+    vi.setSystemTime(SERVER_REFRESHED_AT + 2.5 * 3600_000);
+    return client;
+  }
+
+  it('refreshes the session after the server rejects the token', async () => {
+    const client = await stuckClient();
+
+    const first = await client.from('rides').select('id');
+    expect(first.error?.code).toBe('PGRST303');
+    await vi.waitFor(() => expect(refreshCalls).toBe(2));
+
+    const second = await client.from('rides').select('id');
+    expect(second.error).toBeNull();
+    expect(restRejections).toBe(1);
+  });
+
+  it('a burst of rejected requests makes one refresh', async () => {
+    const client = await stuckClient();
+
+    const results = await Promise.all(Array.from({ length: 5 }, () => client.from('rides').select('id')));
+    expect(results.every((r) => r.error?.code === 'PGRST303')).toBe(true);
+    await vi.waitFor(() => expect(refreshCalls).toBe(2));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(refreshCalls).toBe(2);
+
+    const after = await client.from('rides').select('id');
+    expect(after.error).toBeNull();
+  });
 });
