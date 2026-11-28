@@ -8,7 +8,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Input } from '@tricigo/ui/Input';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
-import { authService } from '@tricigo/api';
+import { authService, isSmsPausedError } from '@tricigo/api';
 import { isValidCubanPhone, normalizeCubanPhone, isValidOTP, triggerHaptic } from '@tricigo/utils';
 import { DEMO_MODE, DEMO_DIAL_CODES, isValidDemoPhone, normalizeDemoPhone } from '@/config/demo';
 import { colors, darkColors } from '@tricigo/theme';
@@ -84,8 +84,8 @@ export default function VerifyPhoneScreen() {
       await authService.linkPhone(normalized);
       setStep('otp');
       setResendTimer(60);
-    } catch {
-      setError(t('errors.generic'));
+    } catch (err) {
+      setError(isSmsPausedError(err) ? t('auth.sms_paused') : t('errors.generic'));
     } finally {
       setLoading(false);
     }
@@ -143,8 +143,8 @@ export default function VerifyPhoneScreen() {
         text2: t('auth.resend_success_body', { defaultValue: 'Revisa los mensajes del teléfono.' }),
         visibilityTime: 2500,
       });
-    } catch {
-      setError(t('errors.generic'));
+    } catch (err) {
+      setError(isSmsPausedError(err) ? t('auth.sms_paused_resend') : t('errors.generic'));
     }
   };
 

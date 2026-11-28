@@ -13,7 +13,7 @@ import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { AnimatedCard } from '@tricigo/ui/AnimatedCard';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber } from '@tricigo/theme';
-import { authService, driverService, isRateLimitError, referralService } from '@tricigo/api';
+import { authService, driverService, isRateLimitError, isSmsPausedError, referralService } from '@tricigo/api';
 import type { InviteCodeResult } from '@tricigo/api';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuthStore } from '@/stores/auth.store';
@@ -398,7 +398,9 @@ export default function PersonalInfoScreen() {
     } catch (err) {
       Toast.show({
         type: 'error',
-        text1: isRateLimitError(err) ? tc('auth.otp_rate_limited_body') : tc('auth.send_otp_failed'),
+        text1: isRateLimitError(err)
+          ? tc('auth.otp_rate_limited_body')
+          : isSmsPausedError(err) ? tc('auth.sms_paused') : tc('auth.send_otp_failed'),
         visibilityTime: 3000,
       });
     } finally {
@@ -450,7 +452,11 @@ export default function PersonalInfoScreen() {
         visibilityTime: 2500,
       });
     } catch (err) {
-      setOtpError(isRateLimitError(err) ? tc('auth.otp_rate_limited_body') : tc('auth.send_otp_failed'));
+      setOtpError(
+        isRateLimitError(err)
+          ? tc('auth.otp_rate_limited_body')
+          : isSmsPausedError(err) ? tc('auth.sms_paused_resend') : tc('auth.send_otp_failed'),
+      );
     }
   };
 

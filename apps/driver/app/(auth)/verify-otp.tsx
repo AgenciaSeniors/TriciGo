@@ -7,7 +7,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Input } from '@tricigo/ui/Input';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
-import { authService, deviceService, driverService, isRateLimitError } from '@tricigo/api';
+import { authService, deviceService, driverService, isRateLimitError, isSmsPausedError } from '@tricigo/api';
 import { isValidOTP } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
@@ -155,6 +155,9 @@ export default function VerifyOTPScreen() {
           text2: t('auth.otp_rate_limited_body', { defaultValue: 'Espera unos minutos antes de pedir otro código.' }),
           visibilityTime: 3000,
         });
+      } else if (isSmsPausedError(err)) {
+        setError(t('auth.sms_paused_resend'));
+        Toast.show({ type: 'error', text1: t('auth.sms_paused_resend'), visibilityTime: 4000 });
       } else {
         setError(t('errors.generic'));
         Toast.show({ type: 'error', text1: t('errors.generic'), visibilityTime: 2500 });

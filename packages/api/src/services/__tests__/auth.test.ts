@@ -34,7 +34,7 @@ vi.mock('../../client', () => ({
 }));
 
 // Import after mock is set up
-import { authService, isAccountDeletionRefusal } from '../auth.service';
+import { authService, isAccountDeletionRefusal, isSmsPausedError, isRateLimitError } from '../auth.service';
 import { AppError } from '../../errors';
 
 describe('authService', () => {
@@ -59,6 +59,48 @@ describe('authService', () => {
       mockFunctions.invoke.mockResolvedValue({ data: null, error: err });
 
       await expect(authService.sendOTP('+573001234567')).rejects.toEqual(err);
+    });
+
+    // send-sms-otp answers 503 { reason: 'sms_paused' } while platform_config.sms_otp_paused
+    // is on (00705): the UI needs a stable code to say so instead of a generic error.
+    const pausedError = () => Object.assign(new Error('503'), {
+      context: new Response(JSON.stringify({ success: false, error: 'Login codes by SMS are paused', reason: 'sms_paused' }), { status: 503 }),
+    });
+
+    it('turns the paused answer of send-sms-otp into sms_paused', async () => {
+      mockFunctions.invoke.mockResolvedValue({ data: null, error: pausedError() });
+
+      const err = await authService.sendOTP('+5355512345').catch((e) => e);
+      expect(isSmsPausedError(err)).toBe(true);
+      expect(err).toMatchObject({ code: 'sms_paused' });
+      expect(isRateLimitError(err)).toBe(false);
+    });
+
+    it('keeps any other 503 as the raw error', async () => {
+      const raw = Object.assign(new Error('503'), {
+        context: new Response(JSON.stringify({ error: 'SMS service not configured' }), { status: 503 }),
+      });
+      mockFunctions.invoke.mockResolvedValue({ data: null, error: raw });
+
+      const err = await authService.sendOTP('+5355512345').catch((e) => e);
+      expect(err).toBe(raw);
+      expect(isSmsPausedError(err)).toBe(false);
+    });
+
+    it('keeps a 429 as rate_limited', async () => {
+      const ctx = new Response(JSON.stringify({ error: 'Too many requests.', retryAfterSec: 120 }), { status: 429 });
+      mockFunctions.invoke.mockResolvedValue({ data: null, error: Object.assign(new Error('429'), { context: ctx }) });
+
+      const err = await authService.sendOTP('+5355512345').catch((e) => e);
+      expect(isRateLimitError(err)).toBe(true);
+      expect(isSmsPausedError(err)).toBe(false);
+    });
+
+    it('linkPhone also turns the paused answer into sms_paused', async () => {
+      mockFunctions.invoke.mockResolvedValue({ data: null, error: pausedError() });
+
+      const err = await authService.linkPhone('+5355512345').catch((e) => e);
+      expect(isSmsPausedError(err)).toBe(true);
     });
   });
 
