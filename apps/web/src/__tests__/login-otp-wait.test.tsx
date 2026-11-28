@@ -254,5 +254,8 @@ describe('web login after too many login codes', () => {
     await resend(rateLimited(7_200));
     expect(resendButton().textContent).toBe('auth.resend_code (2:00:00)');
     expect(alertText()).toBe('auth.otp_rate_limited_wait_hours {"count":2}');
+    // A code went out on the first send, so the line stays true, as on the apps' code screen
+    // after a resend 429 (cross-review R1).
+    expect(subtitle()).toBe(`auth.otp_sent_to ${PHONE}`);
   });
 });

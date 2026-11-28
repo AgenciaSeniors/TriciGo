@@ -24,9 +24,11 @@ Follow-up of #1299 ("Not in this PR": the web login). Same helpers, same message
 4. **The message says the exact wait**: `auth.otp_rate_limited_wait_minutes` / `_hours` from `otpWait`,
    on the first send and on a resend.
 5. **The label is a clock** (`formatOtpCountdown`: `1:00`, `9:42`, `23:59:59`).
-6. **Subtitle after a 429**: "Escribe el último código que te llegó por SMS al {{phone}}"
+6. **Subtitle after a 429 on the first send**: "Escribe el último código que te llegó por SMS al {{phone}}"
    (`auth.otp_subtitle_existing_code`, decision 7 of #1299). A successful send or resend goes back to
-   "Enviamos un código a".
+   "Enviamos un código a". A 429 on a resend keeps the subtitle as it was: after a send that went
+   through, "Enviamos un código a" is still true, and the apps' code screen also keeps its subtitle after
+   a resend 429 (cross-review R1, accepted as parity; the test pins it).
 7. **A successful resend clears the wait message** (it already cleared the error before sending; the test
    pins it).
 8. **An answer for a number no longer on screen changes nothing** (`createOtpSendGate`, as in the apps;
