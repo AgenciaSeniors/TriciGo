@@ -8,7 +8,7 @@
  */
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { authService, getSupabaseClient } from '@tricigo/api';
+import { authService, getSupabaseClient, isSmsPausedError } from '@tricigo/api';
 import { isValidCubanPhone, normalizeCubanPhone } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { useAuth } from '../providers';
@@ -54,8 +54,8 @@ export default function VerifyPhonePage() {
       await authService.linkPhone(normalized);
       setStep('otp');
       setResendTimer(60);
-    } catch {
-      setError(t('errors.generic', { defaultValue: 'Algo salió mal. Intenta de nuevo.' }));
+    } catch (err) {
+      setError(isSmsPausedError(err) ? t('auth.sms_paused') : t('errors.generic', { defaultValue: 'Algo salió mal. Intenta de nuevo.' }));
     } finally {
       setLoading(false);
     }
@@ -101,8 +101,8 @@ export default function VerifyPhonePage() {
     try {
       await authService.linkPhone(normalizedPhone || normalizeCubanPhone(phone));
       setResendTimer(60);
-    } catch {
-      setError(t('errors.generic', { defaultValue: 'Algo salió mal. Intenta de nuevo.' }));
+    } catch (err) {
+      setError(isSmsPausedError(err) ? t('auth.sms_paused_resend') : t('errors.generic', { defaultValue: 'Algo salió mal. Intenta de nuevo.' }));
     }
   }
 
