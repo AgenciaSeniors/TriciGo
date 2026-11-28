@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { View, Image, Pressable, KeyboardAvoidingView, Platform, ScrollView, Linking, Modal } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as WebBrowser from 'expo-web-browser';
@@ -15,7 +15,15 @@ import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { useTranslation } from '@tricigo/i18n';
 import { handleAuthLink, markLoginStarted } from '@/lib/authLink';
 import { authService, isRateLimitError, isSmsPausedError } from '@tricigo/api';
-import { createOtpSendGate, isValidCubanPhone, normalizeCubanPhone, triggerHaptic, type OtpWait } from '@tricigo/utils';
+import {
+  createOtpSendGate,
+  isValidCubanPhone,
+  normalizeCubanPhone,
+  otpResendWaitParam,
+  triggerHaptic,
+  type OtpCountdown,
+  type OtpWait,
+} from '@tricigo/utils';
 import {
   DEMO_MODE,
   DEMO_DIAL_CODES,
@@ -82,22 +90,36 @@ export default function LoginScreen() {
   // trip in practice (measured 2026-11-26), and if it was the per-IP one the next
   // try gets a 429 again and shows the wait again. The gate ignores a 429 that
   // arrives after the number changed: it belongs to the number that was sent.
-  const [blockedUntil, setBlockedUntil] = useState<number | null>(null);
+  // While blocked the screen offers the code screen for that number: a code from an
+  // earlier send can still be valid (see otpResendWaitParam).
+  const [blocked, setBlocked] = useState<{ countdown: OtpCountdown; phone: string } | null>(null);
   const [otpGate] = useState(createOtpSendGate);
   useEffect(() => {
-    if (blockedUntil === null) return;
+    if (blocked === null) return;
     const id = setTimeout(() => {
-      setBlockedUntil(null);
+      setBlocked(null);
       setError('');
-    }, Math.max(0, blockedUntil - Date.now()));
+    }, Math.max(0, blocked.countdown.untilMs - Date.now()));
     return () => clearTimeout(id);
-  }, [blockedUntil]);
+  }, [blocked]);
   const numberChanged = () => {
     otpGate.edit();
-    if (blockedUntil !== null) {
-      setBlockedUntil(null);
+    if (blocked !== null) {
+      setBlocked(null);
       setError('');
     }
+  };
+  // A double tap would stack two code screens. Math.abs: a clock set back must not hold the button.
+  const lastOfferTapRef = useRef(0);
+  const enterExistingCode = () => {
+    if (blocked === null) return;
+    const now = Date.now();
+    if (Math.abs(now - lastOfferTapRef.current) < 1000) return;
+    lastOfferTapRef.current = now;
+    router.push({
+      pathname: '/(auth)/verify-otp',
+      params: { phone: blocked.phone, wait: otpResendWaitParam(blocked.countdown, now) },
+    });
   };
   const waitMessage = (wait: OtpWait) => {
     return t(
@@ -128,9 +150,10 @@ export default function LoginScreen() {
     } catch (err) {
       if (isRateLimitError(err)) {
         // Null when the number changed while this send was out.
-        const block = otpGate.rateLimited(ticket, err.retryAfterSec, Date.now());
+        const now = Date.now();
+        const block = otpGate.rateLimited(ticket, err.retryAfterSec, now);
         if (block) {
-          setBlockedUntil(block.untilMs);
+          setBlocked({ countdown: { untilMs: block.untilMs, seenMs: now }, phone: normalized });
           setError(waitMessage(block.wait));
         }
       } else {
@@ -299,11 +322,22 @@ export default function LoginScreen() {
                 handleSendCode();
               }}
               loading={loading}
-              disabled={loading || blockedUntil !== null}
+              disabled={loading || blocked !== null}
               fullWidth
               size="lg"
               className="mt-2"
             />
+
+            {blocked !== null ? (
+              <Button
+                title={t('auth.have_code_enter_it')}
+                variant="ghost"
+                onPress={enterExistingCode}
+                disabled={loading}
+                fullWidth
+                className="mt-2"
+              />
+            ) : null}
 
             {/* Divider */}
             <View className="flex-row items-center my-6">
