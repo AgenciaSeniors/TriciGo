@@ -3,6 +3,9 @@
   "version": "0.0.1",
   "private": true,
   "description": "Renders whole screens of the apps and the panel into jsdom for vitest. Test-only: the apps list it in devDependencies.",
+  "scripts": {
+    "test": "vitest run"
+  },
   "exports": {
     "./dom": "./src/dom.ts",
     "./fakeSupabase": "./src/fakeSupabase.ts",

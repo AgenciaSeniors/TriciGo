@@ -1,5 +1,11 @@
-// Screen tests — stand-in for expo-secure-store: an in-memory map.
+// Screen tests — stand-in for expo-secure-store: an in-memory map, emptied by
+// the screen-test setup before each test (clearSecureStore).
 const items = new Map<string, string>();
+
+/** Empties the store. Not part of expo-secure-store: the setup calls it. */
+export function clearSecureStore(): void {
+  items.clear();
+}
 
 export async function getItemAsync(key: string): Promise<string | null> {
   return items.has(key) ? items.get(key)! : null;

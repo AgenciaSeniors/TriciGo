@@ -7,7 +7,8 @@
 // (next/navigation, next/link) and the app's own providers are mocked in each
 // test with vi.mock: what a page needs from them differs from page to page.
 //
-// A test file is `src/**/*.screen.test.tsx`. Usage, in the app's vitest.config.ts:
+// A screen test is `src/screens/__tests__/<name>.screen.test.tsx`; the config runs
+// every `src/**/*.test.{ts,tsx}` of the app. Usage, in the app's vitest.config.ts:
 //   export default defineConfig(webScreenConfig(src));
 // ============================================================
 
@@ -28,7 +29,9 @@ export function webScreenConfig(appSrc: string) {
       name: 'screens',
       globals: true,
       environment: 'jsdom' as const,
-      include: ['src/**/*.screen.test.tsx'],
+      // Every test of the app, not only the screens: the web and the panel have no
+      // other vitest project, so a test the include missed would run nowhere.
+      include: ['src/**/*.test.{ts,tsx}'],
       setupFiles: [here('./setup-web.ts')],
     },
   };

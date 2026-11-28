@@ -5,7 +5,7 @@ import { nativeScreenProject } from '@tricigo/screen-test/native';
 const src = fileURLToPath(new URL('./src', import.meta.url));
 
 // Two projects. `unit`: plain-TypeScript modules and hooks (*.test.ts), as before.
-// `screens`: whole screens rendered into jsdom (*.screen.test.tsx), with
+// `screens`: whole screens rendered into jsdom (*.test.tsx), with
 // react-native as react-native-web and the Expo modules stubbed; see
 // packages/screen-test/src/config.ts. Screens live in app/, where expo-router turns
 // every file into a route, so their tests live in src/screens/__tests__.

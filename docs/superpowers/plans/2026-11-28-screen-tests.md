@@ -23,7 +23,8 @@ tests on all three PRs, and the threads were closed with Eduardo's OK as separat
   in the apps' devDependencies. A folder outside the workspace could not resolve
   `@tricigo/*` (pnpm links them only inside each app).
 - **React Native apps**: a second vitest project, `screens`
-  (`src/**/*.screen.test.tsx`, jsdom), next to the existing `unit` project.
+  (`src/**/*.test.tsx`, jsdom; screen tests are named `*.screen.test.tsx`), next to the existing
+  `unit` project (`*.test.ts`).
   `react-native` resolves to react-native-web with `Platform.OS = 'android'` and
   `Alert.alert` as a spy; the native-only Expo modules resolve to small stand-ins in
   `src/stubs`. The screen, its hooks and stores, `@tricigo/ui`, `@tricigo/api`,

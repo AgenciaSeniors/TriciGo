@@ -8,7 +8,8 @@
 // the Expo modules are the stand-ins in ./stubs, and the backend is a fake
 // fetch behind a real supabase-js client (./fakeSupabase.ts).
 //
-// A test file is `src/**/*.screen.test.tsx`. Usage, in an app's vitest.config.ts:
+// A test file is `src/screens/__tests__/<name>.screen.test.tsx`; the project runs
+// every `src/**/*.test.tsx`. Usage, in an app's vitest.config.ts:
 //   projects: [unitProject, nativeScreenProject(appRoot)]
 // ============================================================
 
@@ -80,7 +81,9 @@ export function nativeScreenProject(appSrc: string) {
       name: 'screens',
       globals: true,
       environment: 'jsdom',
-      include: ['src/**/*.screen.test.tsx'],
+      // Every .test.tsx: the unit project of the apps takes .test.ts, so a .tsx test
+      // named any other way would run nowhere.
+      include: ['src/**/*.test.tsx'],
       setupFiles: [here('./setup-native.ts')],
     },
   };

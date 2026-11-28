@@ -5,6 +5,7 @@ import { i18n, initI18n } from '@tricigo/i18n';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { cleanupScreens } from './dom';
 import { setSearchParams } from './stubs/expo-router';
+import { clearSecureStore } from './stubs/expo-secure-store';
 
 // The store builds: the Cuban +53 number field, not the demo dial-code picker.
 // Set before the test file imports a screen, because src/config/demo.ts reads it
@@ -18,6 +19,7 @@ beforeEach(async () => {
   await i18n.changeLanguage('es');
   setSearchParams({});
   await AsyncStorage.clear();
+  clearSecureStore();
 });
 
 afterEach(async () => {
