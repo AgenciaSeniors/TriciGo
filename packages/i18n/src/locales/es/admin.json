@@ -1449,6 +1449,17 @@
     "toast_review_kept": "Reseña mantenida"
   },
   "platform_config": {
+    "fare_raise_enabled": "Subir la oferta",
+    "fare_raise_enabled_help": "Permite que el pasajero suba su oferta cuando nadie aceptó la primera ronda (TG-34).",
+    "fare_raise_after_s": "Espera para subir la oferta (segundos)",
+    "fare_raise_after_s_help": "Segundos de búsqueda antes de mostrar la opción (por defecto 45).",
+    "fare_raise_steps_pct": "Pasos de la subida (%)",
+    "fare_raise_steps_pct_help": "Porcentajes que ve el pasajero, separados por coma, por ejemplo 10, 20, 30. Cada uno entre 1 y 100.",
+    "fare_raise_steps_pct_invalid": "Los pasos tienen que ser números enteros del 1 al 100, separados por coma (por ejemplo 10, 20, 30).",
+    "fare_raise_max_pct": "Subida máxima (%)",
+    "fare_raise_max_pct_help": "Tope de la suma de subidas de un viaje (por defecto 50).",
+    "fare_raise_min_interval_s": "Tiempo entre subidas (segundos)",
+    "fare_raise_min_interval_s_help": "Segundos entre una subida y la siguiente (por defecto 30).",
     "partner_places_discovery_radius_m_help": "Radio en metros dentro del cual el pasajero ve lugares aliados en el inicio. 15000 = 15 km. No afecta el descuento: eso lo decide el radio propio de cada lugar.",
     "title": "Configuración de plataforma",
     "subtitle": "Parámetros globales del sistema",
@@ -2710,6 +2721,11 @@
     "no_results_body": "Prueba con otra pestaña o limpia la búsqueda."
   },
   "ride_assist": {
+    "fare_raise_card": "Oferta del pasajero",
+    "fare_raise_none": "El pasajero no subió su oferta.",
+    "fare_raise_reset": "La subida se anuló porque cambió el tipo de vehículo.",
+    "fare_raise_total": "Subió la oferta +{{pct}} % ({{price}})",
+    "fare_raise_row": "+{{step}} % · {{before}} → {{after}} · {{offers}} ofertas",
     "banner_title_single": "1 viaje esperando conductor",
     "banner_title_many": "{{count}} viajes esperando conductor",
     "banner_help": "Un pasajero pidió ayuda",

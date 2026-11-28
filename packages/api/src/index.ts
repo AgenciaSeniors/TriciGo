@@ -64,6 +64,9 @@ export type {
   OutreachChannel,
 } from './services/launch-pulse.service';
 export { rideAssistService, RIDE_ASSIST_UNAVAILABLE, isProposalGone } from './services/ride-assist.service';
+export { AppError } from './errors';
+export { fareRaiseService, FARE_RAISE_UNAVAILABLE } from './services/fare-raise.service';
+export type { FareRaiseResult, RideFareRaises, FareRaiseRow } from './services/fare-raise.service';
 export type {
   SupportWaitingRide,
   AssistOwner,
