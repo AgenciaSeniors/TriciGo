@@ -24,13 +24,13 @@ const SAFE_NAME_MAX = 120;
  * extension is. Callers keep the original name in their own rows (file_name).
  */
 export function storageSafeFileName(name: string): string {
-  const safe = name
+  const cleaned = name
     .trim()
     .replace(/[^A-Za-z0-9._-]+/g, '_')
-    .replace(/\.{2,}/g, '.')
-    .replace(/^[._]+/, '');
-  if (!/[A-Za-z0-9]/.test(safe)) return 'archivo';
-  return safe.length > SAFE_NAME_MAX ? safe.slice(-SAFE_NAME_MAX) : safe;
+    .replace(/\.{2,}/g, '.');
+  // Cut first, then drop what may now lead: the rules hold for what is returned.
+  const safe = cleaned.slice(-SAFE_NAME_MAX).replace(/^[._]+/, '');
+  return /[A-Za-z0-9]/.test(safe) ? safe : 'archivo';
 }
 
 /**

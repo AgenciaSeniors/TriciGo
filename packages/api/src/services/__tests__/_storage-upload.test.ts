@@ -49,6 +49,13 @@ describe('storageSafeFileName', () => {
     expect(safe).toHaveLength(120);
     expect(safe.endsWith('.pdf')).toBe(true);
   });
+
+  it('applies the rules after cutting: no leading dot, never only punctuation', () => {
+    const dots = storageSafeFileName(`a${'._'.repeat(100)}b.jpg`);
+    expect(dots.length).toBeLessThanOrEqual(120);
+    expect(dots).not.toMatch(/^[._]/);
+    expect(storageSafeFileName(`a${'-'.repeat(300)}`)).toBe('archivo');
+  });
 });
 
 describe('uploadFileFromUri', () => {

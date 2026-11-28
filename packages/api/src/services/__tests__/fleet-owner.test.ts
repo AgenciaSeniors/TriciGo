@@ -1239,6 +1239,16 @@ describe('fleetService.uploadMemberLicenseFromUri', () => {
     expect(db.fleet_members[0]).toMatchObject({ license_doc_path: PATH });
   });
 
+  it("cleans the picker's name in the key and keeps it whole for the upload (TG-25)", async () => {
+    uploadFileFromUri.mockResolvedValue(undefined);
+    const dirty = `fleet-docs/${ACCOUNT_A}/m1/1700000000000-Licencia_2.jpg`;
+
+    expect(await fleetService.uploadMemberLicenseFromUri({ ...params, file_name: 'Licencia #2.jpg' }))
+      .toEqual({ storage_path: dirty });
+    expect(uploadFileFromUri).toHaveBeenCalledWith('driver-documents', dirty, params.uri,
+      expect.objectContaining({ fileName: 'Licencia #2.jpg' }));
+  });
+
   it('counts the 409 of a retry whose first attempt landed as success', async () => {
     // storage-upload answers { error: 'upload_failed', reason } with the 409 of Storage.
     uploadFileFromUri.mockRejectedValue(new Error('upload_failed: The resource already exists'));

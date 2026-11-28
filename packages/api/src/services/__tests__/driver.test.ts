@@ -338,6 +338,20 @@ describe('driverService', () => {
       expect(result).toEqual(mockCheck);
     });
 
+    it('cleans the file name in the key it records (TG-25)', async () => {
+      const chain = createMockQueryChain();
+      chain.single.mockResolvedValue({ data: { id: 'chk-1' }, error: null });
+      mockFrom.mockReturnValueOnce(chain);
+
+      await driverService.uploadSelfieCheck('chk-1', 'd-1', 'file:///tmp/s.jpg', 'selfie #1?.jpg');
+
+      const form = (mockFunctionsInvoke.mock.calls[0]![1] as { body: FormData }).body;
+      expect(form.get('path')).toBe('selfie-checks/d-1/chk-1/selfie_1_.jpg');
+      expect(chain.update).toHaveBeenCalledWith(expect.objectContaining({
+        storage_path: 'selfie-checks/d-1/chk-1/selfie_1_.jpg',
+      }));
+    });
+
     it('throws when the storage-upload EF returns an error', async () => {
       // Normalized to an Error with the real message (see uploadDocument test).
       const uploadErr = { message: 'Network request failed', code: '500' };
