@@ -21,6 +21,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { RouteSummary } from '@tricigo/ui/RouteSummary';
 import { useRideStops } from '@/hooks/useRideStops';
+import { maybeRequestStoreReview } from '@/lib/storeReview';
 import { DriverCard } from '@tricigo/ui/DriverCard';
 import { Input } from '@tricigo/ui/Input';
 import { Ionicons } from '@expo/vector-icons';
@@ -332,6 +333,13 @@ export function RideCompleteView() {
 
       // F009: Clear pending review — review submitted successfully
       AsyncStorage.removeItem('@tricigo/pending_review_ride_id').catch(() => {});
+
+      // A good trip is the moment to ask for a store rating. The delay lets the thanks
+      // show first; the prompter decides (4+ stars, once every 120 days) and never throws.
+      const ratingGiven = selectedRating;
+      setTimeout(() => {
+        void maybeRequestStoreReview({ rating: ratingGiven, minRating: 4 });
+      }, 1500);
 
       // Cancel rating reminder if it was scheduled
       const reminderId = useRideStore.getState().ratingReminderId;

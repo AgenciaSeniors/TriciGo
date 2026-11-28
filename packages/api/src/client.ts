@@ -8,6 +8,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { StorageAdapter } from './storage';
 import { makeTimeoutFetch } from './timeoutFetch';
+import { makeSessionRecovery } from './sessionRecovery';
 import { PENDING_LOGIN_STORAGE_KEY, shouldAcceptUrlSession } from '@tricigo/utils/authCallback';
 
 declare const process: { env: Record<string, string | undefined> };
@@ -251,6 +252,9 @@ export function getSupabaseClient(): SupabaseClient {
   const supabaseUrl = getEnvVar('SUPABASE_URL');
   const supabaseAnonKey = getEnvVar('SUPABASE_ANON_KEY');
 
+  // Set once the client exists: the fetch has to be built before it.
+  let recoverSession: (() => void) | null = null;
+
   const clientInstance = createClient(supabaseUrl, supabaseAnonKey, {
     auth: {
       persistSession: true,
@@ -267,7 +271,8 @@ export function getSupabaseClient(): SupabaseClient {
     global: {
       // Bound every HTTP request with a timeout so a stalled connection
       // surfaces as an error instead of an infinite spinner (PASS #3).
-      fetch: makeTimeoutFetch(),
+      // A token PostgREST rejects starts a refresh (sessionRecovery.ts).
+      fetch: makeTimeoutFetch({ onUserTokenRejected: () => recoverSession?.() }),
     },
     realtime: {
       params: {
@@ -275,6 +280,8 @@ export function getSupabaseClient(): SupabaseClient {
       },
     },
   });
+
+  recoverSession = makeSessionRecovery(() => clientInstance.auth.refreshSession());
 
   // Patch locks as a safety net (belt + suspenders)
   if (_isWeb) patchClientLocks(clientInstance);

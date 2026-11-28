@@ -1,10 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Download,
   Flame,
+  History,
+  Hourglass,
+  Loader2,
   MapPinned,
+  SearchX,
   Snowflake,
   Sparkles,
   UserCog,
@@ -12,47 +16,65 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
-import { getSupabaseClient } from '@tricigo/api';
-import { cityService } from '@tricigo/api';
+import { campaignService, cityService, type SegmentCountKey, type SegmentUser } from '@tricigo/api';
 import { getErrorMessage } from '@tricigo/utils';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { KpiCard } from '@/components/dashboard/KpiCard';
 import { SectionCard } from '@/components/dashboard/SectionCard';
+import { useToast } from '@/components/ui/AdminToast';
+import { exportToCsv } from '@/lib/exportCsv';
 import { formatAdminDate } from '@/lib/formatDate';
 
-type SegmentType = 'new_users' | 'power_users' | 'inactive' | 'by_city';
-
-type SegmentUser = {
-  id: string;
-  full_name: string | null;
-  email: string | null;
-  phone: string | null;
-  rides_count: number;
-  last_ride_date: string | null;
-  city_name: string | null;
-  // mig 00618 — null = never asked about marketing messages.
-  marketing_opt_in: boolean | null;
-};
+// The passenger segments of Campaigns (00707): the server decides who is in each one
+// (admin_segment_counts / admin_segment_users), so this page shows who a campaign would reach.
+type SegmentType = SegmentCountKey | 'by_city';
 
 type City = { id: string; name: string; slug: string };
 
 const PAGE_SIZE = 20;
 
+const SEGMENT_ORDER: SegmentType[] = [
+  'never_rode',
+  'missed_ride',
+  'lapsed',
+  'new_users',
+  'power_users',
+  'inactive',
+  'by_city',
+];
+
 const SEGMENT_META: Record<
   SegmentType,
   { icon: LucideIcon; tone: 'default' | 'primary' | 'success' | 'warning' | 'danger' | 'info' }
 > = {
+  never_rode: { icon: Hourglass, tone: 'info' },
+  missed_ride: { icon: SearchX, tone: 'danger' },
+  lapsed: { icon: History, tone: 'warning' },
   new_users: { icon: Sparkles, tone: 'success' },
   power_users: { icon: Flame, tone: 'primary' },
   inactive: { icon: Snowflake, tone: 'warning' },
   by_city: { icon: MapPinned, tone: 'info' },
 };
 
+const EMPTY_COUNTS: Record<SegmentType, number | null> = {
+  never_rode: null,
+  missed_ride: null,
+  lapsed: null,
+  new_users: null,
+  power_users: null,
+  inactive: null,
+  by_city: null,
+};
+
 export default function SegmentsPage() {
   const { t } = useTranslation('admin');
+  const { showToast } = useToast();
 
   const segmentLabel = (type: SegmentType): string => {
     const fallbacks: Record<SegmentType, string> = {
+      never_rode: 'Nunca pidieron',
+      missed_ride: 'Sin chofer',
+      lapsed: 'Viajaron, +30 días sin pedir',
       new_users: 'Recién llegados',
       power_users: 'Power users',
       inactive: 'Inactivos',
@@ -60,23 +82,39 @@ export default function SegmentsPage() {
     };
     return t(`segments.type_${type}`, { defaultValue: fallbacks[type] });
   };
-  const [error, setError] = useState<string | null>(null);
+  const segmentDescription = (type: SegmentType): string => {
+    const fallbacks: Record<SegmentType, string> = {
+      never_rode: 'Se registraron y nunca pidieron un viaje.',
+      missed_ride: 'Pidieron, no consiguieron chofer y no volvieron a viajar. La lista de Sin chofer, sin los conductores.',
+      lapsed: 'Viajaron al menos una vez y no piden nada hace más de 30 días.',
+      new_users: 'Se registraron en los últimos 7 días.',
+      power_users: 'Pidieron más de 10 viajes.',
+      inactive: 'No pidieron nada en 30 días. Incluye a quien nunca pidió.',
+      by_city: 'Pasajeros de una provincia.',
+    };
+    return t(`segments.desc_${type}`, { defaultValue: fallbacks[type] });
+  };
 
-  const [counts, setCounts] = useState<Record<SegmentType, number>>({
-    new_users: 0,
-    power_users: 0,
-    inactive: 0,
-    by_city: 0,
-  });
+  const [error, setError] = useState<string | null>(null);
+  const [counts, setCounts] = useState<Record<SegmentType, number | null>>(EMPTY_COUNTS);
   const [countsLoading, setCountsLoading] = useState(true);
 
   const [activeSegment, setActiveSegment] = useState<SegmentType | null>(null);
   const [users, setUsers] = useState<SegmentUser[]>([]);
+  const [total, setTotal] = useState(0);
   const [usersLoading, setUsersLoading] = useState(false);
+  const [usersError, setUsersError] = useState<string | null>(null);
   const [page, setPage] = useState(0);
+  const [exporting, setExporting] = useState(false);
 
   const [cities, setCities] = useState<City[]>([]);
   const [selectedCityId, setSelectedCityId] = useState('');
+
+  // Only the latest request may fill the table: switching segments fast must not show an older page.
+  const requestRef = useRef(0);
+  // The province picked right now. A by_city count that comes back for another one (picked before,
+  // or cleared since) is dropped, whatever order the answers arrive in.
+  const cityRef = useRef('');
 
   useEffect(() => {
     cityService.getAllCities().then(setCities).catch(() => {});
@@ -86,50 +124,8 @@ export default function SegmentsPage() {
     setCountsLoading(true);
     setError(null);
     try {
-      const supabase = getSupabaseClient();
-      const now = new Date();
-      const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
-      const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString();
-
-      const { count: newCount } = await supabase
-        .from('users')
-        .select('*', { count: 'exact', head: true })
-        .gte('created_at', sevenDaysAgo);
-
-      const { data: powerData } = await supabase.rpc('count_power_users', {}).maybeSingle();
-      let powerCount = (powerData as { count?: number } | null)?.count ?? 0;
-      if (!powerData) {
-        const { data: rideGroups } = await supabase
-          .from('panel_rides')
-          .select('customer_id')
-          .not('customer_id', 'is', null);
-        if (rideGroups) {
-          const rideCounts: Record<string, number> = {};
-          for (const r of rideGroups) {
-            rideCounts[r.customer_id] = (rideCounts[r.customer_id] || 0) + 1;
-          }
-          powerCount = Object.values(rideCounts).filter((c) => c > 10).length;
-        }
-      }
-
-      const { data: activeRiders } = await supabase
-        .from('panel_rides')
-        .select('customer_id')
-        .gte('created_at', thirtyDaysAgo)
-        .not('customer_id', 'is', null);
-      const activeRiderIds = new Set((activeRiders ?? []).map((r) => r.customer_id));
-      const { count: totalCustomers } = await supabase
-        .from('users')
-        .select('*', { count: 'exact', head: true })
-        .eq('role', 'customer');
-      const inactiveCount = (totalCustomers ?? 0) - activeRiderIds.size;
-
-      setCounts({
-        new_users: newCount ?? 0,
-        power_users: powerCount,
-        inactive: Math.max(0, inactiveCount),
-        by_city: 0,
-      });
+      const c = await campaignService.segmentCounts();
+      setCounts((prev) => ({ ...prev, ...c }));
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -141,187 +137,131 @@ export default function SegmentsPage() {
     void loadCounts();
   }, [loadCounts]);
 
-  const loadSegmentUsers = useCallback(
-    async (segment: SegmentType, pageNum: number, cityId?: string) => {
-      setUsersLoading(true);
-      try {
-        const supabase = getSupabaseClient();
-        const now = new Date();
-        const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
-        const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString();
-        const offset = pageNum * PAGE_SIZE;
-
-        let userIds: string[] = [];
-
-        if (segment === 'new_users') {
-          const { data } = await supabase
-            .from('users')
-            .select('id')
-            .gte('created_at', sevenDaysAgo)
-            .range(offset, offset + PAGE_SIZE - 1);
-          userIds = (data ?? []).map((u) => u.id);
-        } else if (segment === 'power_users') {
-          const { data: allRides } = await supabase
-            .from('panel_rides')
-            .select('customer_id')
-            .not('customer_id', 'is', null);
-          if (allRides) {
-            const rideCounts: Record<string, number> = {};
-            for (const r of allRides) {
-              rideCounts[r.customer_id] = (rideCounts[r.customer_id] || 0) + 1;
-            }
-            userIds = Object.entries(rideCounts)
-              .filter(([, c]) => c > 10)
-              .map(([id]) => id)
-              .slice(offset, offset + PAGE_SIZE);
-          }
-        } else if (segment === 'inactive') {
-          const { data: activeRiders } = await supabase
-            .from('panel_rides')
-            .select('customer_id')
-            .gte('created_at', thirtyDaysAgo)
-            .not('customer_id', 'is', null);
-          const activeSet = new Set((activeRiders ?? []).map((r) => r.customer_id));
-          const { data: allCustomers } = await supabase
-            .from('users')
-            .select('id')
-            .eq('role', 'customer');
-          const inactiveIds = (allCustomers ?? [])
-            .filter((u) => !activeSet.has(u.id))
-            .map((u) => u.id);
-          userIds = inactiveIds.slice(offset, offset + PAGE_SIZE);
-        } else if (segment === 'by_city' && cityId) {
-          const { data } = await supabase
-            .from('users')
-            .select('id')
-            .eq('city_id', cityId)
-            .range(offset, offset + PAGE_SIZE - 1);
-          userIds = (data ?? []).map((u) => u.id);
-        }
-
-        if (userIds.length === 0) {
-          setUsers([]);
-          return;
-        }
-
-        const { data: profiles } = await supabase
-          .from('users')
-          .select('id, full_name, email, phone, city_id, marketing_opt_in')
-          .in('id', userIds);
-
-        const { data: rides } = await supabase
-          .from('panel_rides')
-          .select('customer_id, created_at')
-          .in('customer_id', userIds);
-
-        const rideStats: Record<string, { count: number; lastRide: string | null }> = {};
-        for (const ride of rides ?? []) {
-          if (!rideStats[ride.customer_id]) rideStats[ride.customer_id] = { count: 0, lastRide: null };
-          const stat = rideStats[ride.customer_id]!;
-          stat.count++;
-          if (!stat.lastRide || ride.created_at > stat.lastRide) stat.lastRide = ride.created_at;
-        }
-
-        const cityIds = [...new Set((profiles ?? []).map((p) => p.city_id).filter(Boolean))];
-        const cityMap: Record<string, string> = {};
-        if (cityIds.length > 0) {
-          const { data: citiesData } = await supabase
-            .from('cities')
-            .select('id, name')
-            .in('id', cityIds as string[]);
-          for (const c of citiesData ?? []) cityMap[c.id] = c.name;
-        }
-
-        const result: SegmentUser[] = (profiles ?? []).map((p) => ({
-          id: p.id,
-          full_name: p.full_name,
-          email: p.email,
-          phone: p.phone,
-          rides_count: rideStats[p.id]?.count ?? 0,
-          last_ride_date: rideStats[p.id]?.lastRide ?? null,
-          city_name: p.city_id ? cityMap[p.city_id] ?? null : null,
-          marketing_opt_in: p.marketing_opt_in ?? null,
-        }));
-
-        setUsers(result);
-      } catch {
-        setUsers([]);
-      } finally {
-        setUsersLoading(false);
+  const loadUsers = useCallback(async (segment: SegmentType, pageNum: number, cityId: string) => {
+    const request = ++requestRef.current;
+    setUsersLoading(true);
+    setUsersError(null);
+    try {
+      const result = await campaignService.segmentUsers(segment, {
+        cityId: segment === 'by_city' ? cityId : null,
+        limit: PAGE_SIZE,
+        offset: pageNum * PAGE_SIZE,
+      });
+      if (request !== requestRef.current) return;
+      setUsers(result.users);
+      setTotal(result.total);
+      if (segment === 'by_city' && cityRef.current === cityId) {
+        setCounts((prev) => ({ ...prev, by_city: result.total }));
       }
-    },
-    [],
-  );
+    } catch (err) {
+      if (request !== requestRef.current) return;
+      setUsers([]);
+      setTotal(0);
+      setUsersError(getErrorMessage(err));
+    } finally {
+      if (request === requestRef.current) setUsersLoading(false);
+    }
+  }, []);
 
   const handleViewUsers = (segment: SegmentType) => {
     setActiveSegment(segment);
     setPage(0);
-    if (segment === 'by_city' && !selectedCityId) return;
-    void loadSegmentUsers(segment, 0, selectedCityId);
+    if (segment === 'by_city' && !selectedCityId) {
+      setUsers([]);
+      setTotal(0);
+      return;
+    }
+    void loadUsers(segment, 0, selectedCityId);
   };
 
-  useEffect(() => {
-    if (activeSegment && (activeSegment !== 'by_city' || selectedCityId)) {
-      void loadSegmentUsers(activeSegment, page, selectedCityId);
-    }
-
-  }, [page]);
+  const handlePageChange = (next: number) => {
+    if (!activeSegment) return;
+    setPage(next);
+    void loadUsers(activeSegment, next, selectedCityId);
+  };
 
   const handleCityChange = (cityId: string) => {
     setSelectedCityId(cityId);
-    if (activeSegment === 'by_city' && cityId) {
+    cityRef.current = cityId;
+    setCounts((prev) => ({ ...prev, by_city: null }));
+    if (!cityId) {
+      if (activeSegment === 'by_city') {
+        // Drop the previous province's list, and any page of it still on its way.
+        requestRef.current += 1;
+        setUsers([]);
+        setTotal(0);
+        setPage(0);
+        setUsersLoading(false);
+        setUsersError(null);
+      }
+      return;
+    }
+    if (activeSegment === 'by_city') {
       setPage(0);
-      void loadSegmentUsers('by_city', 0, cityId);
-      const supabase = getSupabaseClient();
-      supabase
-        .from('users')
-        .select('*', { count: 'exact', head: true })
-        .eq('city_id', cityId)
-        .then(({ count }) => {
-          setCounts((prev) => ({ ...prev, by_city: count ?? 0 }));
-        });
+      void loadUsers('by_city', 0, cityId);
+    } else {
+      campaignService
+        .segmentUsers('by_city', { cityId, limit: 1 })
+        .then((r) => {
+          if (cityRef.current === cityId) setCounts((prev) => ({ ...prev, by_city: r.total }));
+        })
+        .catch(() => {});
     }
   };
 
-  const handleExportCSV = () => {
-    if (users.length === 0) return;
-    const headers = [
-      t('segments.csv_name', { defaultValue: 'Nombre' }),
-      t('segments.csv_email', { defaultValue: 'Email' }),
-      t('segments.csv_phone', { defaultValue: 'Teléfono' }),
-      t('segments.csv_rides', { defaultValue: 'Viajes' }),
-      t('segments.csv_last_ride', { defaultValue: 'Último viaje' }),
-      t('segments.csv_city', { defaultValue: 'Ciudad' }),
-      t('segments.csv_marketing', { defaultValue: 'Acepta novedades' }),
-    ];
-    const rows = users.map((u) => [
-      u.full_name ?? '',
-      u.email ?? '',
-      u.phone ?? '',
-      String(u.rides_count),
-      u.last_ride_date ? new Date(u.last_ride_date).toISOString().split('T')[0] : '',
-      u.city_name ?? '',
-      u.marketing_opt_in === true
-        ? t('segments.csv_yes', { defaultValue: 'Sí' })
-        : u.marketing_opt_in === false
-          ? t('segments.csv_no', { defaultValue: 'No' })
-          : t('segments.csv_unknown', { defaultValue: 'Sin respuesta' }),
-    ]);
-    const csv = [headers.join(','), ...rows.map((r) => r.map((v) => `"${v}"`).join(','))].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `segment_${activeSegment}_${new Date().toISOString().split('T')[0]}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+  const optInLabel = (v: boolean | null): string =>
+    v === true
+      ? t('segments.csv_yes', { defaultValue: 'Sí' })
+      : v === false
+        ? t('segments.csv_no', { defaultValue: 'No' })
+        : t('segments.csv_unknown', { defaultValue: 'Sin respuesta' });
+
+  const handleExportCSV = async () => {
+    if (!activeSegment || exporting) return;
+    if (activeSegment === 'by_city' && !selectedCityId) return;
+    setExporting(true);
+    try {
+      const all = await campaignService.exportSegment(
+        activeSegment,
+        activeSegment === 'by_city' ? selectedCityId : null,
+      );
+      exportToCsv(
+        all as unknown as Record<string, unknown>[],
+        [
+          { key: 'full_name', label: t('segments.csv_name', { defaultValue: 'Nombre' }) },
+          { key: 'email', label: t('segments.csv_email', { defaultValue: 'Correo confirmado' }) },
+          { key: 'phone', label: t('segments.csv_phone', { defaultValue: 'Teléfono' }) },
+          { key: 'rides_count', label: t('segments.csv_rides', { defaultValue: 'Viajes pedidos' }) },
+          {
+            key: 'last_ride_at',
+            label: t('segments.csv_last_ride', { defaultValue: 'Último pedido' }),
+            format: (v) => (typeof v === 'string' ? v.split('T')[0] ?? '' : ''),
+          },
+          { key: 'city_name', label: t('segments.csv_city', { defaultValue: 'Ciudad' }) },
+          {
+            key: 'marketing_opt_in',
+            label: t('segments.csv_marketing', { defaultValue: 'Acepta novedades' }),
+            format: (v) => optInLabel(typeof v === 'boolean' ? v : null),
+          },
+        ],
+        `segment_${activeSegment}`,
+      );
+      showToast('success', t('segments.export_done', { n: all.length, defaultValue: 'Se exportaron {{n}} personas.' }));
+    } catch (err) {
+      showToast('error', t('segments.export_error', {
+        message: getErrorMessage(err),
+        defaultValue: 'No se pudo exportar: {{message}}',
+      }));
+    } finally {
+      setExporting(false);
+    }
   };
 
   const columns: DataColumn<SegmentUser>[] = [
     {
       id: 'full_name',
       header: t('segments.col_name', { defaultValue: 'Nombre' }),
-      cell: (u) => <span className="font-medium text-ink">{u.full_name ?? t('segments.no_name', { defaultValue: 'Sin nombre' })}</span>,
+      cell: (u) => <span className="font-medium text-ink">{u.full_name || t('segments.no_name', { defaultValue: 'Sin nombre' })}</span>,
       primary: true,
     },
     {
@@ -334,23 +274,23 @@ export default function SegmentsPage() {
     },
     {
       id: 'email',
-      header: t('segments.col_email', { defaultValue: 'Email' }),
+      header: t('segments.col_email', { defaultValue: 'Correo confirmado' }),
       cell: (u) => u.email ?? <span className="text-ink-subtle">—</span>,
       hideBelow: 'lg',
       secondary: true,
     },
     {
       id: 'rides_count',
-      header: t('segments.col_rides', { defaultValue: 'Viajes' }),
+      header: t('segments.col_rides', { defaultValue: 'Viajes pedidos' }),
       cell: (u) => u.rides_count,
       align: 'right',
       mono: true,
       width: '90px',
     },
     {
-      id: 'last_ride_date',
-      header: t('segments.col_last_ride', { defaultValue: 'Último viaje' }),
-      cell: (u) => <span className="text-ink-muted">{formatAdminDate(u.last_ride_date)}</span>,
+      id: 'last_ride_at',
+      header: t('segments.col_last_ride', { defaultValue: 'Último pedido' }),
+      cell: (u) => <span className="text-ink-muted">{formatAdminDate(u.last_ride_at)}</span>,
       hideBelow: 'lg',
       width: '170px',
     },
@@ -363,6 +303,9 @@ export default function SegmentsPage() {
     },
   ];
 
+  const canExport =
+    !!activeSegment && total > 0 && !usersLoading && (activeSegment !== 'by_city' || !!selectedCityId);
+
   return (
     <div className="flex flex-col gap-5">
       <div>
@@ -373,21 +316,24 @@ export default function SegmentsPage() {
           {t('segments.title', { defaultValue: 'Segmentos' })}
         </h1>
         <p className="mt-0.5 text-[12.5px] text-ink-muted">
-          {t('segments.page_description', { defaultValue: 'Cortes de usuarios por comportamiento. Explora cada cohorte para entenderla mejor.' })}
+          {t('segments.page_description', {
+            defaultValue: 'Los mismos grupos de pasajeros que puedes elegir en Campañas. El CSV trae el segmento completo.',
+          })}
         </p>
       </div>
 
       {error && (
-        <div className="admin-card border-red-500/30 bg-red-500/5 px-5 py-3 text-[13px] text-red-600 dark:text-red-400">
+        <div role="alert" className="admin-card border-red-500/30 bg-red-500/5 px-5 py-3 text-[13px] text-red-600 dark:text-red-400">
           {error}
         </div>
       )}
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
-        {(Object.keys(SEGMENT_META) as SegmentType[]).map((type) => {
+        {SEGMENT_ORDER.map((type) => {
           const meta = SEGMENT_META[type];
           const Icon = meta.icon;
           const active = activeSegment === type;
+          const count = counts[type];
           return (
             <div
               key={type}
@@ -395,12 +341,14 @@ export default function SegmentsPage() {
                 active ? 'ring-2 ring-primary-500/40' : ''
               }`}
             >
-              <KpiCardBlock
+              <KpiCard
                 label={segmentLabel(type)}
-                value={countsLoading ? '—' : String(counts[type])}
+                value={countsLoading && type !== 'by_city' ? '—' : count == null ? '—' : String(count)}
                 tone={meta.tone}
                 icon={Icon}
               />
+
+              <p className="text-[12px] leading-snug text-ink-muted">{segmentDescription(type)}</p>
 
               {type === 'by_city' && (
                 <select
@@ -422,7 +370,7 @@ export default function SegmentsPage() {
                 type="button"
                 onClick={() => handleViewUsers(type)}
                 disabled={type === 'by_city' && !selectedCityId}
-                className="inline-flex items-center justify-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-[11.5px] font-medium text-ink transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40"
+                className="mt-auto inline-flex items-center justify-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-[11.5px] font-medium text-ink transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {t('segments.view_users', { defaultValue: 'Ver usuarios' })}
               </button>
@@ -435,22 +383,20 @@ export default function SegmentsPage() {
         <SectionCard
           eyebrow={t('segments.section_result_eyebrow', { defaultValue: 'Resultado' })}
           title={segmentLabel(activeSegment)}
-          description={`${t('segments.page_label', { defaultValue: 'Página' })} ${page + 1}`}
-          action={
-            users.length > 0
-              ? undefined
-              : undefined
-          }
+          description={t('segments.total_label', { n: total, defaultValue: '{{n}} personas' })}
         >
           <div className="mb-3 flex justify-end">
             <button
               type="button"
-              onClick={handleExportCSV}
-              disabled={users.length === 0}
+              onClick={() => void handleExportCSV()}
+              disabled={!canExport || exporting}
+              aria-busy={exporting}
               className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-[12px] font-medium text-ink transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40"
             >
-              <Download className="h-3.5 w-3.5" />
-              {t('segments.export_csv', { defaultValue: 'Exportar CSV' })}
+              {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+              {exporting
+                ? t('segments.exporting', { defaultValue: 'Exportando…' })
+                : t('segments.export_all', { n: total, defaultValue: 'Exportar CSV ({{n}})' })}
             </button>
           </div>
           <DataTable<SegmentUser>
@@ -458,13 +404,17 @@ export default function SegmentsPage() {
             rows={users}
             keyField="id"
             loading={usersLoading}
+            error={usersError}
+            onRetry={() => {
+              if (activeSegment) void loadUsers(activeSegment, page, selectedCityId);
+            }}
             empty={{
               icon: UsersIcon,
               title: t('segments.empty_title', { defaultValue: 'Sin usuarios en este segmento' }),
               body: t('segments.empty_body', { defaultValue: 'Todavía no hay nadie que cumpla las condiciones.' }),
             }}
-            pagination={{ page, pageSize: PAGE_SIZE, hasMore: users.length === PAGE_SIZE }}
-            onPaginationChange={(next) => setPage(next.page)}
+            pagination={{ page, pageSize: PAGE_SIZE, total }}
+            onPaginationChange={(next) => handlePageChange(next.page)}
           />
         </SectionCard>
       )}
@@ -483,18 +433,4 @@ export default function SegmentsPage() {
       )}
     </div>
   );
-}
-
-function KpiCardBlock({
-  label,
-  value,
-  tone,
-  icon,
-}: {
-  label: string;
-  value: string;
-  tone: 'default' | 'primary' | 'success' | 'warning' | 'danger' | 'info';
-  icon: LucideIcon;
-}) {
-  return <KpiCard label={label} value={value} tone={tone} icon={icon} />;
 }
