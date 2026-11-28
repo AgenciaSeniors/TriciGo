@@ -31,6 +31,7 @@ import { AssistCandidates } from '@/components/support/AssistCandidates';
 import { assistErrorKey } from '@/components/support/assistErrors';
 import { AssistOwnerStrip } from '@/components/support/AssistOwnerStrip';
 import { AssistServiceChange } from '@/components/support/AssistServiceChange';
+import { AssistFareRaise } from '@/components/support/AssistFareRaise';
 import { telLink, waitLabel } from '@/components/support/supportFormat';
 import { formatAdminDate } from '@/lib/formatDate';
 import { usePanelCan } from '@/lib/usePanelCan';
@@ -309,6 +310,8 @@ export default function RideAssistPage() {
               </div>
             </section>
           </div>
+
+          <AssistFareRaise key={`${ride.id}:${ride.service_type}`} rideId={ride.id} fareCup={ride.estimated_fare_cup} className={`${CARD} mb-6`} />
 
           <section className={`${CARD} mb-6`}>
             <h2 className="mb-4 text-lg font-bold">{t('ride_assist.offers_card')}</h2>

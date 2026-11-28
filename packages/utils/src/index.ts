@@ -202,6 +202,15 @@ export {
   supportHelpWhatsAppText,
 } from './searchWait';
 export {
+  DEFAULT_FARE_RAISE_CONFIG,
+  fareRaiseAmount,
+  fareRaiseOptions,
+  fareRaiseCardState,
+  fareRaiseEligible,
+  parseFareRaiseSteps,
+} from './fareRaise';
+export type { FareRaiseConfig, FareRaiseOption, FareRaiseCardState } from './fareRaise';
+export {
   equalSplitSharePct,
   splitAmountTrc,
   requesterShareTrc,

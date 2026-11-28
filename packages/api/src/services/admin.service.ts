@@ -1736,9 +1736,10 @@ export const adminService = {
   },
 
   /**
-   * Update a platform config value (upsert).
+   * Update a platform config value (upsert). A string is stored as a jsonb string; a list (the
+   * steps of fare_raise_steps_pct) as a jsonb array.
    */
-  async updatePlatformConfig(key: string, value: string): Promise<void> {
+  async updatePlatformConfig(key: string, value: string | number[]): Promise<void> {
     const supabase = getSupabaseClient();
     const { error } = await supabase
       .from('platform_config')

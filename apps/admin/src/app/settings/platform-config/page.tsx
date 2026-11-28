@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { adminService } from '@tricigo/api/services/admin';
 import { notificationService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
-import { parseSupportPhones, SUPPORT_PHONES_CONFIG_KEY } from '@tricigo/utils';
+import { parseFareRaiseSteps, parseSupportPhones, SUPPORT_PHONES_CONFIG_KEY } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
 
@@ -166,6 +166,11 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   support_alert_after_s: { type: 'number', helpKey: 'platform_config.support_alert_after_s_help' },
   support_offer_ttl_s: { type: 'number', helpKey: 'platform_config.support_offer_ttl_s_help' },
   support_proposal_ttl_s: { type: 'number', helpKey: 'platform_config.support_proposal_ttl_s_help' },
+  fare_raise_enabled: { type: 'select', helpKey: 'platform_config.fare_raise_enabled_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
+  fare_raise_after_s: { type: 'number', helpKey: 'platform_config.fare_raise_after_s_help' },
+  fare_raise_steps_pct: { type: 'text', helpKey: 'platform_config.fare_raise_steps_pct_help' },
+  fare_raise_max_pct: { type: 'number', helpKey: 'platform_config.fare_raise_max_pct_help' },
+  fare_raise_min_interval_s: { type: 'number', helpKey: 'platform_config.fare_raise_min_interval_s_help' },
   support_alert_email: { type: 'text', helpKey: 'platform_config.support_alert_email_help' },
   support_help_keepalive_s: { type: 'number', helpKey: 'platform_config.support_help_keepalive_s_help' },
 
@@ -223,13 +228,17 @@ export default function PlatformConfigPage() {
 
     // The support numbers are stored as "+<digits>, +<digits>". A value the apps
     // could not open is refused here instead of silently falling back on every phone.
+    // The raise steps go in as a jsonb array, the form raise_ride_fare and the apps read.
+    const steps = key === 'fare_raise_steps_pct' ? parseFareRaiseSteps(raw) : undefined;
     const value = key === SUPPORT_PHONES_CONFIG_KEY
       ? parseSupportPhones(raw)?.join(', ') ?? null
-      : raw;
+      : steps === null ? null : steps ? steps.join(', ') : raw;
     if (value === null) {
       setSavedKey(null);
       setErrorKey(key);
-      showToast('error', t('platform_config.support_whatsapp_phones_invalid'));
+      showToast('error', t(steps === null
+        ? 'platform_config.fare_raise_steps_pct_invalid'
+        : 'platform_config.support_whatsapp_phones_invalid'));
       return;
     }
 
@@ -238,7 +247,7 @@ export default function PlatformConfigPage() {
     setErrorKey(null);
 
     try {
-      await adminService.updatePlatformConfig(key, value);
+      await adminService.updatePlatformConfig(key, steps ?? value);
       setConfigs((prev) =>
         prev.map((c) => c.key === key ? { ...c, value } : c),
       );

@@ -12,8 +12,8 @@ type TimestampedRide = Ride & { _receivedAt: number };
 
 interface DriverRideState {
   incomingRequests: TimestampedRide[];
-  /** Ride ids the driver explicitly refused this session (see dismissRequest). */
-  dismissedRequestIds: string[];
+  /** Rides refused this session, with the fare refused (see dismissRequest). */
+  dismissedRequests: Record<string, number | null>;
   activeTrip: Ride | null;
   isAdvancing: boolean;
   isDriverCanceling: boolean;
@@ -39,7 +39,7 @@ interface DriverRideState {
 export const useDriverRideStore = create<DriverRideState>((set, get) => ({
   incomingRequests: [],
   /** Offers the driver explicitly turned down this session. */
-  dismissedRequestIds: [],
+  dismissedRequests: {},
   activeTrip: null,
   isAdvancing: false,
   isDriverCanceling: false,
@@ -49,15 +49,8 @@ export const useDriverRideStore = create<DriverRideState>((set, get) => ({
     let added = false;
     set((s) => {
       const cached = s.incomingRequests.find((r) => r.id === ride.id) ?? null;
-      // Don't resurrect one the driver just turned down. `addRequest` only
-      // ever checked the CURRENT list, which "No me sirve" had just removed
-      // from — so the 30s `getSearchingRides` poll re-added the very offer
-      // they declined, reopened the full-screen card, and fired another
-      // "Nueva solicitud de viaje" notification for it. There is no
-      // server-side decline to lean on (ride_offers is REVOKEd from
-      // `authenticated` and no decline RPC exists), so the refusal has to be
-      // remembered here, for the session: the normal re-offer re-arms it
-      // every few minutes with a later expiry.
+      // Remember the fare the driver refused so an ordinary re-offer cannot
+      // resurrect it. Only a higher fare makes a dismissed offer eligible again.
       //
       // The same offer is heard many times (realtime, then every poll), but a
       // copy that expires LATER than the one on screen is a newer offer:
@@ -66,9 +59,10 @@ export const useDriverRideStore = create<DriverRideState>((set, get) => ({
       const action = decideIncomingOffer(
         ride.offer_expires_at,
         cached ? { expiresAt: cached.offer_expires_at } : null,
-        s.dismissedRequestIds.includes(ride.id),
+        ride.id in s.dismissedRequests ? { fareCup: s.dismissedRequests[ride.id] ?? null } : null,
         // Offer expiries are server timestamps: compare with the server's clock.
         serverNowMs(),
+        ride.estimated_fare_cup ?? null,
       );
       if (action === 'ignore') return s;
       const fresh: TimestampedRide = { ...ride, _receivedAt: Date.now() };
@@ -105,13 +99,19 @@ export const useDriverRideStore = create<DriverRideState>((set, get) => ({
 
   // Explicit "No me sirve". Kept separate from `removeRequest` (which also
   // runs for expiry and for accept) so only a deliberate refusal is
-  // remembered. Capped so a long shift cannot grow it without bound; offers
-  // live 30s, so anything past the recent few is already irrelevant.
+  // remembered at its current fare. Cap the history for long shifts.
   dismissRequest: (rideId) =>
-    set((s) => ({
-      incomingRequests: s.incomingRequests.filter((r) => r.id !== rideId),
-      dismissedRequestIds: [rideId, ...s.dismissedRequestIds.filter((id) => id !== rideId)].slice(0, 50),
-    })),
+    set((s) => {
+      const fare = s.incomingRequests.find((r) => r.id === rideId)?.estimated_fare_cup ?? null;
+      const entries = [
+        [rideId, fare] as const,
+        ...Object.entries(s.dismissedRequests).filter(([id]) => id !== rideId),
+      ];
+      return {
+        incomingRequests: s.incomingRequests.filter((r) => r.id !== rideId),
+        dismissedRequests: Object.fromEntries(entries.slice(0, 50)),
+      };
+    }),
 
   /**
    * Remove expired requests.

@@ -1449,6 +1449,17 @@
     "toast_review_kept": "Review kept"
   },
   "platform_config": {
+    "fare_raise_enabled": "Raise the offer",
+    "fare_raise_enabled_help": "Allows the rider to raise the offer when nobody accepted the first round (TG-34).",
+    "fare_raise_after_s": "Wait before raising the offer (seconds)",
+    "fare_raise_after_s_help": "Seconds of searching before showing the option (default 45).",
+    "fare_raise_steps_pct": "Raise steps (%)",
+    "fare_raise_steps_pct_help": "Percentages shown to the rider, separated by commas, for example 10, 20, 30. Each between 1 and 100.",
+    "fare_raise_steps_pct_invalid": "The steps must be whole numbers from 1 to 100, separated by commas (for example 10, 20, 30).",
+    "fare_raise_max_pct": "Maximum raise (%)",
+    "fare_raise_max_pct_help": "Cap on the sum of raises for a ride (default 50).",
+    "fare_raise_min_interval_s": "Time between raises (seconds)",
+    "fare_raise_min_interval_s_help": "Seconds between one raise and the next (default 30).",
     "partner_places_discovery_radius_m_help": "Radius in metres within which a passenger sees partner places on the home. 15000 = 15 km. Does not affect the discount — each place has its own radius for that.",
     "title": "Platform Configuration",
     "subtitle": "Global system parameters",
@@ -2712,6 +2723,11 @@
     "no_results_body": "Try another tab or clear the search."
   },
   "ride_assist": {
+    "fare_raise_card": "Rider's offer",
+    "fare_raise_none": "The rider didn't raise the offer.",
+    "fare_raise_reset": "The raise was cancelled because the vehicle type changed.",
+    "fare_raise_total": "Raised the offer +{{pct}} % ({{price}})",
+    "fare_raise_row": "+{{step}} % · {{before}} → {{after}} · {{offers}} offers",
     "banner_title_single": "1 ride waiting for a driver",
     "banner_title_many": "{{count}} rides waiting for a driver",
     "banner_help": "A rider asked for help",

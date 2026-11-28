@@ -637,6 +637,8 @@ export function useIncomingRequests(isOnline: boolean) {
           removeRequest(ride.id);
         }
       },
+      // Re-armed offer: the push owns sound and launching; just refresh the list.
+      (ride) => addRequest(ride, 'realtime'),
     );
 
     // Fallback polling every 30s in case realtime disconnects silently

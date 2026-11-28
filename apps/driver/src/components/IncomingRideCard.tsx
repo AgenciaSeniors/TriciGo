@@ -460,6 +460,7 @@ function IncomingRideCardInner({
         <View style={{
           flexDirection: 'row',
           alignItems: 'baseline',
+          flexWrap: 'wrap',
           gap: 10,
           marginBottom: 10,
         }}
@@ -489,6 +490,22 @@ function IncomingRideCardInner({
                 fontWeight: '700',
               }}>
                 +{surgePercent}%
+              </RNText>
+            </View>
+          )}
+          {(ride.fare_raise_cup ?? 0) > 0 && (
+            <View style={{
+              backgroundColor: midnightEmber.accent[300],
+              paddingHorizontal: 9,
+              paddingVertical: 3,
+              borderRadius: midnightEmber.radius.pill,
+            }}>
+              <RNText style={{
+                ...midnightEmber.text.dataSm,
+                color: midnightEmber.accent[800],
+                fontWeight: '700',
+              }}>
+                {t('home.offer_raised_label', { amount: formatCUP(ride.fare_raise_cup ?? 0) })}
               </RNText>
             </View>
           )}
