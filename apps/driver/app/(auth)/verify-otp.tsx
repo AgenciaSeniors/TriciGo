@@ -154,6 +154,8 @@ export default function VerifyOTPScreen() {
     try {
       await authService.sendOTP(phone!);
       holdResend(60);
+      // A wait or paused-SMS message from an earlier try is no longer true (cross-review R1).
+      setError('');
       Toast.show({
         type: 'success',
         text1: t('auth.resend_success_title', { defaultValue: 'Código reenviado' }),
