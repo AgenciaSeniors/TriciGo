@@ -119,6 +119,10 @@ export {
   type CampaignSegment,
   type CampaignSendResult,
   type CampaignChannelResult,
+  PASSENGER_ONLY_SEGMENTS,
+  type SegmentCountKey,
+  type SegmentUser,
+  type SegmentPage,
 } from './services/campaign.service';
 export {
   teamService,
@@ -143,6 +147,9 @@ export {
   type PanelDriverListItem,
   type PanelRideFilters,
   type PanelDriverFilters,
+  type DriverConnectionFilter,
+  type DriverTripsFilter,
+  type DriverRegisteredFilter,
   type PanelRideDetail,
   type PanelDriverDocument,
   type PanelChurnRisk,

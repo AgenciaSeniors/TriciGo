@@ -61,11 +61,10 @@ export const BRAND_RGB = {
 // Logo strategy:
 //   - LOGO_URL: the wordmark PNG, used by the *PDF* (where we have full
 //     control of the canvas color so contrast is fine).
-//   - LOGO_ICON_URL: square icon (192×192 source, displayed at 48×48 =
-//     retina-4x). Used in *email* headers because Gmail Android force-
-//     applies dark mode and the wordmark's black "Trici" disappears
-//     against the dark background. The icon is single-color (orange on
-//     white pin) and reads correctly on every theme.
+//   - LOGO_ICON_URL: square icon (192×192 source). Not used by the email
+//     header any more: it shows the all-white wordmark on the orange band
+//     (logo-email-on-orange.png, see the header of
+//     email-templates/_layout.ts for why it must not sit on the white card).
 const DEFAULT_LOGO_URL = 'https://tricigo.com/logo-wordmark.png';
 export const LOGO_URL =
   (typeof Deno !== 'undefined' ? Deno.env.get('EMAIL_LOGO_URL') : undefined) ??

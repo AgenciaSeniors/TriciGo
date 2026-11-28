@@ -7,6 +7,7 @@ import {
   getSupabaseClient,
   campaignService,
   AppError,
+  PASSENGER_ONLY_SEGMENTS,
   type CampaignChannel,
   type CampaignSegment,
   type CampaignSendResult,
@@ -55,7 +56,8 @@ type Promotion = {
 
 type City = { id: string; name: string; slug: string };
 
-const SEGMENT_KEYS = ['new_users', 'power_users', 'inactive', 'all', 'by_city'] as const;
+// 00707: never_rode, missed_ride and lapsed exist only for passengers (PASSENGER_ONLY_SEGMENTS).
+const SEGMENT_KEYS = ['never_rode', 'missed_ride', 'lapsed', 'new_users', 'power_users', 'inactive', 'all', 'by_city'] as const;
 const CHANNEL_KEYS = ['push', 'email', 'both'] as const;
 const AUDIENCE_KEYS = ['customer', 'driver'] as const;
 
@@ -68,6 +70,7 @@ export default function CampaignsPage() {
     const fallbacks: Record<string, string> = {
       new_users: 'Recién llegados', power_users: 'Power users', inactive: 'Inactivos',
       all: 'Todos', by_city: 'Por ciudad',
+      never_rode: 'Nunca pidieron', missed_ride: 'Sin chofer', lapsed: 'Viajaron, +30 días sin pedir',
     };
     return t(`campaigns.segment_${v}`, { defaultValue: fallbacks[v] ?? v });
   };
@@ -79,7 +82,20 @@ export default function CampaignsPage() {
     const fallbacks: Record<string, string> = { customer: 'Pasajeros', driver: 'Conductores' };
     return t(`campaigns.audience_${v}`, { defaultValue: fallbacks[v] ?? v });
   };
-  const SEGMENT_OPTIONS = SEGMENT_KEYS.map((v) => ({ value: v, label: segmentLabel(v) }));
+  // Who each segment reaches, under the select. Same text as the Segments page.
+  const segmentHint = (v: string): string | null => {
+    const fallbacks: Record<string, string> = {
+      never_rode: 'Se registraron y nunca pidieron un viaje.',
+      missed_ride: 'Pidieron, no consiguieron chofer y no volvieron a viajar. La lista de Sin chofer, sin los conductores.',
+      lapsed: 'Viajaron al menos una vez y no piden nada hace más de 30 días.',
+      new_users: 'Se registraron en los últimos 7 días.',
+      power_users: 'Pidieron más de 10 viajes.',
+      inactive: 'No pidieron nada en 30 días. Incluye a quien nunca pidió.',
+    };
+    // The descriptions are about passengers: for drivers the segments mean something else.
+    if (formAudience !== 'customer' || !fallbacks[v]) return null;
+    return t(`segments.desc_${v}`, { defaultValue: fallbacks[v] });
+  };
   const CHANNEL_OPTIONS = CHANNEL_KEYS.map((v) => ({ value: v, label: channelLabel(v) }));
   const AUDIENCE_OPTIONS = AUDIENCE_KEYS.map((v) => ({ value: v, label: audienceLabel(v) }));
   const { showToast } = useToast();
@@ -95,6 +111,9 @@ export default function CampaignsPage() {
   const [formName, setFormName] = useState('');
   const [formAudience, setFormAudience] = useState<'customer' | 'driver'>('customer');
   const [formSegment, setFormSegment] = useState('new_users');
+  const SEGMENT_OPTIONS = SEGMENT_KEYS
+    .filter((v) => formAudience === 'customer' || !PASSENGER_ONLY_SEGMENTS.includes(v))
+    .map((v) => ({ value: v, label: segmentLabel(v) }));
   const [formCityId, setFormCityId] = useState('');
   const [formChannel, setFormChannel] = useState('push');
   const [formTitle, setFormTitle] = useState('');
@@ -477,7 +496,14 @@ export default function CampaignsPage() {
             <FormField label={t('campaigns.field_audience', { defaultValue: 'Audiencia' })}>
               <select
                 value={formAudience}
-                onChange={(e) => setFormAudience(e.target.value as 'customer' | 'driver')}
+                onChange={(e) => {
+                  const audience = e.target.value as 'customer' | 'driver';
+                  setFormAudience(audience);
+                  // A passenger-only segment reaches no driver: fall back to all drivers.
+                  if (audience === 'driver' && PASSENGER_ONLY_SEGMENTS.includes(formSegment as CampaignSegment)) {
+                    setFormSegment('all');
+                  }
+                }}
                 className={inputCls(false)}
               >
                 {AUDIENCE_OPTIONS.map((o) => (
@@ -496,6 +522,9 @@ export default function CampaignsPage() {
                   <option key={o.value} value={o.value}>{o.label}</option>
                 ))}
               </select>
+              {segmentHint(formSegment) && (
+                <span className="text-[11px] text-ink-muted">{segmentHint(formSegment)}</span>
+              )}
             </FormField>
 
             {formSegment === 'by_city' && (
