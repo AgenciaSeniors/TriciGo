@@ -4631,6 +4631,27 @@ Hasta 00605, cualquier cuenta con sesión podía insertar su propia fila en `pub
 
 **Estado:** 00592 **aplicada a prod el 2026-09-22 18:12 UTC** por MCP tras el merge de #1009 (`schema_migrations` la registra por timestamp `20260922181201`; verificar por objeto: `is_admin` con `lanname = 'plpgsql'`, cuerpo md5 `22cb75e91980d512498034cd33e1eda2` = byte a byte el del archivo). Verificado en prod justo después del apply, en una sola petición multi-sentencia con `SET LOCAL ROLE`: como `anon`, `is_admin()` = false **sin error**, lectura de `blog_posts` publicados OK (3 filas) y UPDATE sobre `driver_profiles` = 0 filas sin error; admin → true, customer → false; `anon` sigue sin EXECUTE en `current_user_role()`. Con las APKs actuales el texto crudo de RLS ya no aparece (el servidor devuelve 0 filas y la app vieja lo reporta como `session_expired`); el login honesto y el heartbeat que se salta sin sesión requieren **rebuild de las dos apps**. Si a un conductor todavía le falla "Conectarme": cerrar la app por completo y reabrirla; si persiste, Perfil → Cerrar sesión → volver a entrar.
 
+### Token vencido que la app nunca renueva: un 401 de PostgREST pide sesión nueva (2026-11-27)
+
+**Síntoma.** Un conductor con iPhone (1.8.1) "no puede conectarse" y ve el saldo en 0, aunque la cuenta está aprobada y la billetera tiene plata. En `edge_logs`, todos sus pedidos a `/rest/v1/` devuelven 401 durante horas con el mismo `session_id` y el mismo `issued_at`, y en `auth_logs` no hay ningún `/token` después.
+
+**Causa.** `anchorSessionExpiry` (`packages/api/src/clockSafeAuth.ts`, #1181) guarda `expires_at` con el reloj del teléfono, para que un reloj corrido una hora no dispare refrescos en bucle. Funciona mientras el reloj quede donde estaba al refrescar. A las 22:43 UTC del 2026-11-26 ese teléfono marcaba el 31 de diciembre (un latido llegó con `last_heartbeat_at = 2026-12-31T22:43:14.857Z`). La sesión se refrescó un minuto después y quedó guardada con vencimiento a fin de diciembre. Después el reloj volvió a la fecha real: auth-js creía que al token le quedaban 35 días y no lo renovó más, y el servidor lo rechazó desde que venció. Fueron 2.087 pedidos con 401 en un día.
+
+**Arreglo** (`packages/api/src/sessionRecovery.ts`). El fetch compartido de `getSupabaseClient()` llama a `auth.refreshSession()` cuando PostgREST responde 401 a un pedido con token de usuario (el bearer es un JWT distinto del `apikey`). Es un refresh a la vez y como mucho uno cada 30 s, con la distancia en valor absoluto, así un reloj que salta hacia atrás no frena los refrescos. No cuentan los 401 de `/auth/v1/`, `/functions/v1/` y `/storage/v1/`, ni los de pedidos sin sesión. El pedido rechazado no se reintenta: el siguiente sale con el token nuevo. Si el refresh token también está muerto, auth-js borra la sesión y la app va al login, en lugar de quedar trabada. Los clientes del panel admin no tienen este enganche.
+
+**Para salir sin el arreglo** (builds anteriores al OTA): poner fecha y hora automáticas en el teléfono, y después Perfil → Cerrar sesión y volver a entrar. Reinstalar la app puede no alcanzar en iPhone: el llavero conserva la sesión.
+
+**Cómo detectarlo:**
+```sql
+-- edge_logs (query_logs): un mismo token con muchos 401 durante más de 3 horas
+select log_attributes['request.sb.jwt.authorization.payload.subject'] as sub,
+  log_attributes['request.sb.jwt.authorization.payload.issued_at'] as iat,
+  countIf(log_attributes['response.status_code'] = '401') as n401, min(timestamp), max(timestamp)
+from logs where source = 'edge_logs' and log_attributes['request.path'] like '/rest/v1/%'
+  and log_attributes['request.sb.jwt.authorization.payload.role'] = 'authenticated'
+group by sub, iat having n401 > 50 and max(timestamp) - min(timestamp) > 3 * 3600
+```
+
 ### Tarifas: cómo se fijan y cómo cambiarlas (verificado 2026-09-24, mig 00593)
 
 **Modelo.** `pricing_rules` tiene 4 franjas por servicio (00–06, 06–12, 12–18, 18–24, hora del celular). Precio = `max(base + km × per_km + min × per_min, mínima)` (`calculateBaseFare`); los minutos salen de la duración neutra de OSRM, no de la del vehículo. El único recargo es el clima. **La fuente de verdad son las columnas `*_usd`**: `recompute_cup_from_usd_prices()` deriva los CUP con la tasa vigente y el cron de FX lo corre en cada cambio de tasa. Una migración que escriba solo CUP se revierte en el próximo cambio de tasa: escribir USD y llamar a `recompute_cup_from_usd_prices()`.
