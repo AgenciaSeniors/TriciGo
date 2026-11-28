@@ -2,11 +2,12 @@
 # Rehearsal runner for migration 00709 (driver documents are not rewritten after review, TG-25).
 # Local Postgres 16 or 17, no Supabase stack.
 #   supabase/tests/00709/run.sh none
-#       -> scaffold + seed + tests (RED: a driver can rewrite their reviewed file through Storage,
+#       -> scaffold + seed + tests (RED: a driver can write their reviewed file through Storage,
 #          and the documents whose file changed are still approved)
 #   supabase/tests/00709/run.sh supabase/migrations/00709_driver_docs_write_once.sql
 #       -> scaffold + seed + migration x2 (idempotency) + tests (GREEN), then the negative tests of
-#          the checks and a CRLF copy, each on a fresh database.
+#          the checks, a review committed while the migration waits (two sessions) and a CRLF
+#          copy, each on a fresh database.
 # Everything the migration runs, it runs as postgres, the scaffold's non-superuser owner. The
 # driver's probes run as authenticated, under RLS.
 # Env: PGBIN (default /usr/lib/postgresql/16/bin), PGPORT (5433), PGHOST (127.0.0.1), PGUSER
@@ -47,8 +48,9 @@ drop_db(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1 WITH 
 
 echo "== build =="
 build "$DB"
-val "S0 base: storage.objects has the 00210 UPDATE policy" \
-  "SELECT count(*) FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'driver_documents_update'" "1"
+val "S0 base: storage.objects has the 00118 INSERT and the 00210 UPDATE policies" \
+  "SELECT count(*) FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects'
+   AND policyname IN ('driver_documents_insert', 'driver_documents_update')" "2"
 
 if [ "$MIG" != "none" ]; then
   echo "== apply migration (1st, one transaction, as postgres) =="
@@ -57,7 +59,7 @@ if [ "$MIG" != "none" ]; then
   $P -1 -c "SET ROLE postgres" -f "$MIG" >/dev/null || { echo "FAIL migration (pass 2, not idempotent)"; exit 1; }
 fi
 
-echo "== a driver cannot rewrite a file through the Storage API =="
+echo "== a driver cannot write in the bucket through the Storage API =="
 val "R1 UPDATE of a reviewed file in their own folder changes no row" \
   "BEGIN; $(as $DRIVER_A) WITH u AS (UPDATE storage.objects SET metadata = '{\"x\": 1}' WHERE bucket_id = 'driver-documents' AND name = '$Q1' RETURNING 1)
    SELECT count(*) FROM u; ROLLBACK;" "0"
@@ -67,73 +69,110 @@ hasv "R2 an upsert onto the reviewed file is refused" \
 val "R3 a rename onto another name in their folder changes no row" \
   "BEGIN; $(as $DRIVER_A) WITH u AS (UPDATE storage.objects SET name = '$NEW_A' WHERE bucket_id = 'driver-documents' AND name = '$Q1' RETURNING 1)
    SELECT count(*) FROM u; ROLLBACK;" "0"
-val "R4 a DELETE of their own file changes no row" \
+val "R4 a DELETE of their own file changes no row (control: there never was a DELETE policy)" \
   "BEGIN; $(as $DRIVER_A) WITH d AS (DELETE FROM storage.objects WHERE bucket_id = 'driver-documents' AND name = '$Q1' RETURNING 1)
    SELECT count(*) FROM d; ROLLBACK;" "0"
-hasv "R5 a plain INSERT onto the existing name fails as a duplicate (control)" \
-  "BEGIN; $(as $DRIVER_A) INSERT INTO storage.objects (bucket_id, name) VALUES ('driver-documents', '$Q1'); ROLLBACK;" "23505"
-val "R6 a new file in their own folder still goes in (control: the INSERT policy stays)" \
-  "BEGIN; $(as $DRIVER_A) WITH i AS (INSERT INTO storage.objects (bucket_id, name) VALUES ('driver-documents', '$NEW_A') RETURNING 1)
-   SELECT count(*) FROM i; ROLLBACK;" "1"
-hasv "R7 a file in another driver's folder is refused (control)" \
+hasv "R5 a direct INSERT onto the reviewed key is refused by RLS" \
+  "BEGIN; $(as $DRIVER_A) INSERT INTO storage.objects (bucket_id, name) VALUES ('driver-documents', '$Q1'); ROLLBACK;" "42501"
+hasv "R6 a direct INSERT of a new file in their own folder is refused: uploads go through storage-upload" \
+  "BEGIN; $(as $DRIVER_A) INSERT INTO storage.objects (bucket_id, name) VALUES ('driver-documents', '$NEW_A'); ROLLBACK;" "42501"
+hasv "R7 a reviewed key whose object went missing cannot be recreated directly" \
+  "BEGIN; DELETE FROM storage.objects WHERE bucket_id = 'driver-documents' AND name = '$Q1';
+   $(as $DRIVER_A) INSERT INTO storage.objects (bucket_id, name) VALUES ('driver-documents', '$Q1'); ROLLBACK;" "42501"
+hasv "R8 a file in another driver's folder is refused (control)" \
   "BEGIN; $(as $DRIVER_A) INSERT INTO storage.objects (bucket_id, name) VALUES ('driver-documents', '$B_FILE'); ROLLBACK;" "42501"
-val "R8 they still see their own files (control: the SELECT policy stays)" \
-  "BEGIN; $(as $DRIVER_A) SELECT count(*) FROM storage.objects WHERE bucket_id = 'driver-documents'; ROLLBACK;" "4"
-val "R9 their own avatar is still theirs to update (another bucket is left alone)" \
+val "R9 they still see their own files (control: the SELECT policy stays)" \
+  "BEGIN; $(as $DRIVER_A) SELECT count(*) FROM storage.objects WHERE bucket_id = 'driver-documents'; ROLLBACK;" "6"
+val "R10 their own avatar is still theirs to update (another bucket is left alone)" \
   "BEGIN; $(as $DRIVER_A) WITH u AS (UPDATE storage.objects SET metadata = '{\"x\": 1}' WHERE bucket_id = 'avatars' RETURNING 1)
    SELECT count(*) FROM u; ROLLBACK;" "1"
-val "R10 the policies left on the bucket: insert and select" \
+val "R11 the only policy left on the bucket is the read one" \
   "SELECT string_agg(policyname, ',' ORDER BY policyname COLLATE \"C\") FROM pg_policies
    WHERE schemaname = 'storage' AND tablename = 'objects' AND coalesce(qual, '') || coalesce(with_check, '') LIKE '%driver-documents%'" \
-  "driver_documents_insert,driver_documents_select"
+  "driver_documents_select"
 
-echo "== the documents whose file changed after review go back to pending =="
-val "D1 still approved: the ones reviewed after their last change" \
-  "SELECT string_agg(right(id::text, 2), ',' ORDER BY id) FROM public.driver_documents WHERE is_verified" "03,05,06,f1"
-val "D2 reopened: d1 (a later row), d2 (the object changed), d7 (no verified_at, object changed)" \
+echo "== the documents whose file was uploaded again after review go back to pending =="
+val "D1 still approved: reviewed after their last upload, a newer approved row, or only updated_at moved" \
+  "SELECT string_agg(right(id::text, 2), ',' ORDER BY id) FROM public.driver_documents WHERE is_verified" "02,03,05,06,09,a9,f1"
+val "D2 reopened: d1, d7 (no verified_at), d10 and l10a (the second re-upload nobody saw)" \
   "SELECT string_agg(right(id::text, 2), ',' ORDER BY id) FROM public.driver_documents
-   WHERE id IN ('dd000000-0000-4000-8000-000000000001', 'dd000000-0000-4000-8000-000000000002', 'dd000000-0000-4000-8000-000000000007')
-     AND NOT is_verified AND verified_by IS NULL AND verified_at IS NULL AND rejection_reason IS NULL" "01,02,07"
+   WHERE NOT is_verified AND verified_by IS NULL AND verified_at IS NULL AND rejection_reason IS NULL
+     AND id IN (SELECT target_id::uuid FROM public.admin_actions)" "01,07,10,b0"
 val "D3 a rejected document keeps its rejection and reviewer" \
   "SELECT rejection_reason || '|' || (verified_by IS NOT NULL) FROM public.driver_documents WHERE id = 'dd000000-0000-4000-8000-000000000008'" \
   "Foto borrosa|true"
 val "D4 one admin_actions row per reopened document, as the platform account, once" \
-  "SELECT count(*) || '|' || string_agg(right(target_id, 2), ',' ORDER BY target_id) || '|' || bool_and(admin_id = '00000000-0000-0000-0000-000000000001'
+  "SELECT count(*) || '|' || bool_and(admin_id = '00000000-0000-0000-0000-000000000001'
           AND action = 'reopen_document' AND target_type = 'driver_document')
-   FROM public.admin_actions" "3|01,02,07|true"
+   FROM public.admin_actions" "4|true"
 val "D5 the log keeps the review the document had" \
   "SELECT (old_values->>'is_verified') || '|' || (old_values->>'verified_by') || '|' || ((old_values->>'verified_at')::timestamptz = '2026-07-02 10:00+00')
    FROM public.admin_actions WHERE target_id = 'dd000000-0000-4000-8000-000000000001'" \
   "true|a0000000-0000-4000-8000-0000000000a1|true"
-val "D6 the log says why, and which file" \
-  "SELECT reason || '|' || (new_values->>'storage_path') FROM public.admin_actions WHERE target_id = 'dd000000-0000-4000-8000-000000000002'" \
-  "00709 (TG-25): el archivo cambió después de la revisión|driver-docs/$DP_A/drivers_license/IMG_2.jpg"
+val "D6 the reopen clears notes and scores, as a new upload, and logs them" \
+  "SELECT coalesce(d.verification_notes, '-') || '|' || coalesce(d.face_match_score::text, '-') || '|'
+          || (a.old_values->>'verification_notes') || '|' || (a.old_values->>'face_match_score')
+   FROM public.driver_documents d JOIN public.admin_actions a ON a.target_id = d.id::text
+   WHERE d.id = 'dd000000-0000-4000-8000-000000000010'" \
+  "-|-|Coincide con la cédula|0.91"
+val "D7 the log says why, and which file" \
+  "SELECT reason || '|' || (new_values->>'storage_path') FROM public.admin_actions WHERE target_id = 'dd000000-0000-4000-8000-000000000001'" \
+  "00709 (TG-25): el archivo cambió después de la revisión|driver-docs/$DP_A/national_id/IMG_1.jpg"
 
 if [ "$MIG" != "none" ]; then
   echo "== negative tests of the checks (fresh database, nothing applied) =="
   NEG="${DB}_neg"; build "$NEG"
   PN="$BIN/psql $CONN -d $NEG -qAt -v ON_ERROR_STOP=1"
-  r=$($PN -1 -c "SET ROLE postgres; CREATE POLICY own_delete ON storage.objects FOR DELETE TO authenticated USING (owner = auth.uid());" \
-        -f "$MIG" 2>&1 | tr -d '\r')
-  if echo "$r" | grep -q "00709: a client can still rewrite or delete files in driver-documents through own_delete (DELETE)"; then
-    ok "G1 a DELETE policy that names no bucket stops the migration"; else ko "G1 bucket-less DELETE" "$r"; fi
-  r=$($PN -1 -c "SET ROLE postgres; CREATE POLICY dd_rewrite ON storage.objects FOR UPDATE TO public USING (bucket_id = 'driver-documents');" \
-        -f "$MIG" 2>&1 | tr -d '\r')
-  if echo "$r" | grep -q "00709: a client can still rewrite or delete files in driver-documents through dd_rewrite (UPDATE)"; then
-    ok "G2 another UPDATE policy on the bucket stops the migration"; else ko "G2 other UPDATE policy" "$r"; fi
-  r=$($PN -1 -c "SET ROLE postgres; DROP POLICY driver_documents_select ON storage.objects;" -f "$MIG" 2>&1 | tr -d '\r')
-  if echo "$r" | grep -q "00709: driver_documents_select is missing"; then
-    ok "G3 a missing SELECT policy stops the migration"; else ko "G3 missing select" "$r"; fi
-  r=$($PN -1 -c "SET ROLE postgres; DROP POLICY driver_documents_update ON storage.objects;
-        $(sed -n '/^-- Checks -/,$p' "$MIG")" 2>&1 | tr -d '\r')
-  if echo "$r" | grep -q "00709: an approved document whose file changed after its review is still approved"; then
-    ok "G4 the checks see an approved document whose file changed"; else ko "G4 reopen check" "$r"; fi
-  r=$($PN -1 -c "SET ROLE postgres; $(sed -n '/^-- Checks -/,$p' "$MIG")" 2>&1 | tr -d '\r')
-  if echo "$r" | grep -q "00709: storage.objects still has driver_documents_update"; then
-    ok "G5 the checks see the UPDATE policy"; else ko "G5 policy check" "$r"; fi
-  r=$($PN -c "SELECT count(*) FROM public.admin_actions" 2>&1 | tr -d '\r')
-  if [ "$r" = "0" ]; then ok "G6 a stopped migration leaves nothing behind"; else ko "G6 rollback" "admin_actions has [$r] rows"; fi
+  neg(){ # neg NAME "SETUP SQL" EXPECTED-TEXT
+    local r; r=$($PN -1 -c "SET ROLE postgres; $2" -f "$MIG" 2>&1 | tr -d '\r')
+    if echo "$r" | grep -qF "$3"; then ok "$1"; else ko "$1" "$r"; fi; }
+  neg "G1 a DELETE policy that names no bucket stops the migration" \
+    "CREATE POLICY own_delete ON storage.objects FOR DELETE TO authenticated USING (owner = auth.uid());" \
+    "00709: a client could write in storage.objects through a policy 00709 does not know: own_delete (DELETE)"
+  neg "G2 another UPDATE policy on the bucket stops the migration" \
+    "CREATE POLICY dd_rewrite ON storage.objects FOR UPDATE TO public USING (bucket_id = 'driver-documents');" \
+    "does not know: dd_rewrite (UPDATE)"
+  neg "G3 a policy that reaches the bucket by exclusion (bucket_id <> 'avatars') stops the migration" \
+    "CREATE POLICY not_avatars ON storage.objects FOR DELETE TO authenticated USING (bucket_id <> 'avatars' AND owner = auth.uid());" \
+    "does not know: not_avatars (DELETE)"
+  neg "G4 a known name redefined to reach driver-documents stops the migration" \
+    "CREATE POLICY delivery_photos_insert ON storage.objects FOR INSERT TO authenticated WITH CHECK (bucket_id = 'driver-documents');" \
+    "does not know: delivery_photos_insert (INSERT)"
+  neg "G5 a missing SELECT policy stops the migration" \
+    "DROP POLICY driver_documents_select ON storage.objects;" \
+    "00709: driver_documents_select is missing"
+  neg "G6 more than 25 documents to reopen stops the migration" \
+    "RESET ROLE; INSERT INTO public.driver_documents (driver_id, document_type, storage_path, uploaded_at, is_verified, verified_by, verified_at, mime_type)
+       SELECT 'd0000000-0000-4000-8000-0000000000a1', 'national_id', 'driver-docs/d0000000-0000-4000-8000-0000000000a1/national_id/X' || g || '.jpg',
+              t, ok, CASE WHEN ok THEN 'a0000000-0000-4000-8000-0000000000a1'::uuid END, CASE WHEN ok THEN '2026-07-02 10:00+00'::timestamptz END, 'image/jpeg'
+         FROM generate_series(1, 26) g, (VALUES ('2026-07-01 10:00+00'::timestamptz, true), ('2026-07-10 10:00+00'::timestamptz, false)) v(t, ok);
+     SET ROLE postgres;" \
+    "00709: would reopen 30 documents, more than the 25 expected"
+  r=$($PN -1 -c "SET ROLE postgres; $(sed -n '/^-- 3\. Checks -/,$p' "$MIG")" 2>&1 | tr -d '\r')
+  if echo "$r" | grep -qF "does not know: driver_documents_insert (INSERT), driver_documents_update (UPDATE)"; then
+    ok "G7 the checks alone see the two driver policies"; else ko "G7 checks alone" "$r"; fi
+  r=$($PN -c "SELECT (SELECT count(*) FROM public.admin_actions) || '|' || (SELECT count(*) FROM pg_policies WHERE schemaname = 'storage'
+        AND policyname IN ('driver_documents_insert', 'driver_documents_update'))" 2>&1 | tr -d '\r')
+  if [ "$r" = "0|2" ]; then ok "G8 a stopped migration leaves nothing behind"; else ko "G8 rollback" "got [$r]"; fi
   drop_db "$NEG"
+
+  echo "== a review committed while the migration waits is kept (two sessions) =="
+  RACE="${DB}_race"; build "$RACE"
+  PR="$BIN/psql $CONN -d $RACE -qAt -v ON_ERROR_STOP=1"
+  # Session 1 re-reviews d1 and holds the row lock for 3 s; the migration starts meanwhile, waits on
+  # that row and must not undo the review it did not see.
+  $PR -c "BEGIN; UPDATE public.driver_documents SET verified_at = now() WHERE id = 'dd000000-0000-4000-8000-000000000001';
+          SELECT pg_sleep(3); COMMIT;" >/dev/null 2>&1 &
+  S1=$!
+  sleep 1
+  $PR -1 -c "SET ROLE postgres" -f "$MIG" >/dev/null 2>&1; MRC=$?
+  wait $S1
+  r=$($PR -c "SELECT is_verified || '|' || (verified_at > '2026-11-01') || '|' ||
+                (SELECT count(*) FROM public.admin_actions WHERE target_id = 'dd000000-0000-4000-8000-000000000001')
+              FROM public.driver_documents WHERE id = 'dd000000-0000-4000-8000-000000000001'" 2>&1 | tr -d '\r')
+  if [ "$MRC" = "0" ] && [ "$r" = "true|true|0" ]; then ok "RC1 the concurrent review stays and is not logged as reopened"
+  else ko "RC1 race" "migration exit [$MRC], d1 [$r]"; fi
+  drop_db "$RACE"
 
   echo "== CRLF copy on a fresh database =="
   CRLF="$(mktemp)"
@@ -141,10 +180,10 @@ if [ "$MIG" != "none" ]; then
   XDB="${DB}_crlf"; build "$XDB"
   PX="$BIN/psql $CONN -d $XDB -qAt -v ON_ERROR_STOP=1"
   if $PX -1 -c "SET ROLE postgres" -f "$CRLF" >/dev/null 2>&1; then
-    r=$($PX -c "SELECT (SELECT count(*) FROM pg_policies WHERE schemaname = 'storage' AND policyname = 'driver_documents_update')
+    r=$($PX -c "SELECT (SELECT count(*) FROM pg_policies WHERE schemaname = 'storage' AND policyname LIKE 'driver_documents_%')
                  || '|' || (SELECT count(*) FROM public.admin_actions)
                  || '|' || (SELECT reason FROM public.admin_actions LIMIT 1)" | tr -d '\r')
-    if [ "$r" = "0|3|00709 (TG-25): el archivo cambió después de la revisión" ]; then
+    if [ "$r" = "1|4|00709 (TG-25): el archivo cambió después de la revisión" ]; then
       ok "X1 a CRLF copy applies the same"; else ko "X1 CRLF" "got [$r]"; fi
   else
     ko "X1 CRLF" "the CRLF copy did not apply: $($PX -1 -c "SET ROLE postgres" -f "$CRLF" 2>&1 | tr -d '\r' | tail -3)"

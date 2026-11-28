@@ -254,6 +254,25 @@ describe('driverService', () => {
       expect(result).toEqual(mockDoc);
     });
 
+    it("cleans the picker's name in the key and keeps it whole in the row", async () => {
+      // storage-upload refuses a key the request URL would rewrite (`#`, `?`, edge spaces…), and
+      // the PDF picker passes the device's name as is (TG-25).
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(1760000000000);
+      mockFunctionsInvoke.mockResolvedValueOnce({ data: { path: 'ignored' }, error: null });
+      const chain = createMockQueryChain();
+      chain.single.mockResolvedValue({ data: { id: 'doc-1' }, error: null });
+      mockFrom.mockReturnValueOnce(chain);
+
+      await driverService.uploadDocument('d-1', 'license', 'file:///x.pdf', 'Licencia #2 ñ?.pdf ', 'application/pdf');
+
+      expect(uploadedPath()).toBe('driver-docs/d-1/license/1760000000000-Licencia_2_.pdf');
+      expect(chain.insert).toHaveBeenCalledWith(expect.objectContaining({
+        storage_path: 'driver-docs/d-1/license/1760000000000-Licencia_2_.pdf',
+        file_name: 'Licencia #2 ñ?.pdf ',
+      }));
+    });
+
     it('never reuses a path when the same file name is uploaded again', async () => {
       vi.useFakeTimers({ toFake: ['Date'] });
       vi.setSystemTime(1760000000000);

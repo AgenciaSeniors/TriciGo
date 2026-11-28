@@ -276,7 +276,11 @@ let signedUrlResult: { data: { signedUrl: string } | null; error: { message: str
 };
 const { uploadFileFromUri } = vi.hoisted(() => ({ uploadFileFromUri: vi.fn() }));
 
-vi.mock('../_storage-upload', () => ({ uploadFileFromUri }));
+vi.mock('../_storage-upload', async (importOriginal) => ({
+  // The real name cleaning, so the paths asserted below are the ones the service builds.
+  storageSafeFileName: (await importOriginal<typeof import('../_storage-upload')>()).storageSafeFileName,
+  uploadFileFromUri,
+}));
 
 vi.mock('../../client', () => ({
   getSupabaseClient: () => ({

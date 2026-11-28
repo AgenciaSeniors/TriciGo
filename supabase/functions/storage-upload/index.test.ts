@@ -33,39 +33,55 @@ const db = vi.hoisted(() => ({
 
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
   type Filters = Record<string, unknown>;
-  type Answer = { data: unknown; error: { message: string } | null };
+  type Answer = { data: unknown; error: { message: string; code?: string } | null };
 
-  function answer(table: string, filters: Filters): Answer {
+  // The rows a filtered select returns, or the error it fails with.
+  function rows(table: string, filters: Filters): { rows: unknown[] } | { error: { message: string } } {
     if (table === 'users') {
-      return { data: db.user && filters.id === db.user.id ? { role: db.role } : null, error: null };
+      return { rows: db.user && filters.id === db.user.id ? [{ role: db.role }] : [] };
     }
     if (table === 'driver_profiles') {
       const own = db.user && filters.user_id === db.user.id && db.ownProfiles.includes(String(filters.id));
-      return { data: own ? { id: filters.id } : null, error: null };
+      return { rows: own ? [{ id: filters.id }] : [] };
     }
     if (table === 'driver_documents') {
       db.documentLookups.push(String(filters.storage_path));
-      if (db.documentLookupError) return { data: null, error: db.documentLookupError };
-      const rows = db.documentPaths.filter((p) => p === filters.storage_path).map((_, i) => ({ id: `doc-${i}` }));
-      return { data: rows, error: null };
+      if (db.documentLookupError) return { error: db.documentLookupError };
+      return { rows: db.documentPaths.filter((p) => p === filters.storage_path).map((_, i) => ({ id: `doc-${i}` })) };
     }
     throw new Error(`unexpected table ${table}`);
   }
 
+  // Like postgrest-js 2.108.2: awaiting the builder gives the (limited) array; maybeSingle gives
+  // one object or null, and PGRST116 for two rows or more. It never throws.
   function query(table: string) {
     const filters: Filters = {};
+    let limit = Infinity;
+    const list = (): Answer => {
+      const r = rows(table, filters);
+      return 'error' in r ? { data: null, error: r.error } : { data: r.rows.slice(0, limit), error: null };
+    };
     const builder = {
       select: () => builder,
       eq: (column: string, value: unknown) => {
         filters[column] = value;
         return builder;
       },
-      limit: () => builder,
-      maybeSingle: async () => answer(table, filters),
+      limit: (n: number) => {
+        limit = n;
+        return builder;
+      },
+      maybeSingle: async (): Promise<Answer> => {
+        const a = list();
+        if (a.error) return a;
+        const found = a.data as unknown[];
+        if (found.length > 1) {
+          return { data: null, error: { code: 'PGRST116', message: 'JSON object requested, multiple (or no) rows returned' } };
+        }
+        return { data: found[0] ?? null, error: null };
+      },
       then: (resolve: (a: Answer) => unknown, reject?: (e: unknown) => unknown) =>
-        Promise.resolve()
-          .then(() => answer(table, filters))
-          .then(resolve, reject),
+        Promise.resolve().then(list).then(resolve, reject),
     };
     return builder;
   }
@@ -155,6 +171,20 @@ describe('storage-upload: driver documents are never rewritten once a row points
     expect(db.uploads).toEqual([]);
   });
 
+  it('refuses a path that two rows point at (53 such paths in production)', async () => {
+    db.documentPaths = [DOC, DOC];
+    const res = await upload({ bucket: 'driver-documents', path: DOC, upsert: true });
+    expect(res.status).toBe(409);
+    expect(db.uploads).toEqual([]);
+  });
+
+  it('logs the refusal with the driver profile only', async () => {
+    db.documentPaths = [DOC];
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await upload({ bucket: 'driver-documents', path: DOC, upsert: true });
+    expect(warn).toHaveBeenCalledWith('[storage-upload] document_locked', DP);
+  });
+
   it('refuses it without upsert too: a missing object behind a reviewed row is not refilled', async () => {
     db.documentPaths = [DOC];
     const res = await upload({ bucket: 'driver-documents', path: DOC, upsert: false });
@@ -216,6 +246,39 @@ describe('storage-upload: driver documents are never rewritten once a row points
     expect(res.status).toBe(403);
     expect(db.documentLookups).toEqual([]);
     expect(db.uploads).toEqual([]);
+  });
+
+  // storage-js pastes the path into the request URL, and the URL parser rewrites it: these all
+  // reach the reviewed key (or another user's folder) while the lookup saw a different string.
+  it.each([
+    ['a . segment', `driver-docs/${DP}/./drivers_license/1760000000000-licencia.jpg`],
+    ['a trailing space', `${DOC} `],
+    ['a query string', `${DOC}?x=1`],
+    ['a fragment', `${DOC}#x`],
+    ['a tab inside the name', DOC.replace('licencia', 'licen\tcia')],
+    ['a newline inside the name', DOC.replace('licencia', 'licen\ncia')],
+  ])('refuses a spelling of the reviewed key with %s, with 400 and no upload', async (_label, path) => {
+    db.documentPaths = [DOC];
+    const res = await upload({ bucket: 'driver-documents', path, upsert: true });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('invalid_path');
+    expect(db.uploads).toEqual([]);
+  });
+
+  it.each([
+    ['driver-documents', `driver-docs/${DP}/.\t./${OTHER_DP}/drivers_license/1760000000000-licencia.jpg`],
+    ['avatars', `${USER_ID}/.\t./00000000-0000-4000-8000-0000000000bb/avatar.jpg`],
+  ])('refuses .<TAB>. out of the authorized folder in %s', async (bucket, path) => {
+    const res = await upload({ bucket, path, upsert: true });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('invalid_path');
+    expect(db.uploads).toEqual([]);
+  });
+
+  it('still uploads a name with inner spaces and accents', async () => {
+    const path = `driver-docs/${DP}/national_id/1760000000000-Mi carné.jpg`;
+    expect((await upload({ bucket: 'driver-documents', path, upsert: true })).status).toBe(200);
+    expect(db.uploads.map((u) => u.path)).toEqual([path]);
   });
 
   it('does not look up driver_documents for a selfie or another bucket', async () => {

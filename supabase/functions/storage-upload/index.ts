@@ -47,6 +47,7 @@ import {
 } from '../_shared/fleet-docs.ts';
 import { checkDriverDocReplace, DOCUMENT_LOCKED_REASON } from '../_shared/driver-docs.ts';
 import { isAdminRole, isOpsRole } from '../_shared/panel-roles.ts';
+import { safeStoragePath } from '../_shared/storage-path.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') || '').split(',').filter(Boolean);
 const MAX_BYTES = 15 * 1024 * 1024; // 15 MB — generous cap for ID/vehicle/avatar photos.
@@ -98,16 +99,6 @@ function jsonResponse(req: Request, body: unknown, status: number): Response {
   });
 }
 
-// Split a storage key into NON-EMPTY segments, rejecting traversal / absolute
-// paths. Returns null if the path is unsafe or empty.
-function safeSegments(path: string): string[] | null {
-  if (!path || path.startsWith('/') || path.includes('..') || path.includes('\\')) return null;
-  if (path.includes('%') || path.includes('\0')) return null; // no percent-encoding / null bytes
-  const segs = path.split('/');
-  if (segs.some((s) => s.trim() === '')) return null; // no empty / whitespace-only segments
-  if (segs.length < 1) return null;
-  return segs;
-}
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
@@ -168,7 +159,9 @@ Deno.serve(async (req: Request) => {
     if (!bucket) {
       return jsonResponse(req, { error: 'missing_bucket' }, 400);
     }
-    const segs = safeSegments(path);
+    // Only a key the request URL cannot rewrite: everything below authorizes and looks up this
+    // exact string (_shared/storage-path.ts).
+    const segs = safeStoragePath(path);
     if (!segs) {
       return jsonResponse(req, { error: 'invalid_path' }, 400);
     }
@@ -332,6 +325,8 @@ Deno.serve(async (req: Request) => {
       isAdmin,
     });
     if (replace === 'document_locked') {
+      // The driver profile id only: enough to tell an old app from a crafted request in the logs.
+      console.warn('[storage-upload] document_locked', segs[1]);
       return jsonResponse(req, { error: 'document_locked', reason: DOCUMENT_LOCKED_REASON }, 409);
     }
 

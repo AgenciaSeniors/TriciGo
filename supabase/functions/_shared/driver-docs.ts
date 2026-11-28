@@ -21,8 +21,10 @@
 //    (onboarding.service.addDocument), so they never need to rewrite.
 //  - selfie-checks/ and fleet-docs/ (see fleet-docs.ts) are not looked at here.
 //
-// The Storage policy driver_documents_update let a driver do the same through the Storage API
-// directly; migration 00709 drops it.
+// The Storage policies driver_documents_update and driver_documents_insert let a driver do the
+// same through the Storage API directly; migration 00709 drops them. The path this compares is
+// the exact key Storage writes: storage-upload accepts only paths the request URL cannot rewrite
+// (storage-path.ts), or `<reviewed key>?x=1` would reach the reviewed file and miss the lookup.
 //
 // Pure module with no remote imports, so packages/api's vitest runs its test unmodified. The
 // function supplies the database lookups.

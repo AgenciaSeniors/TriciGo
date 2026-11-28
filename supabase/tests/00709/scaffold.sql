@@ -80,8 +80,9 @@ BEGIN
   RETURN EXISTS (SELECT 1 FROM public.users WHERE id = auth.uid() AND role IN ('admin', 'super_admin'));
 END $$;
 
--- The review guard as 00650 left it: it runs on the migration's UPDATE (no JWT there, so it lets
--- the reopen through, as in production).
+-- A reduced copy of the review guard (00612, 00650; production runs the 00672-patched body, which
+-- also checks the folder on INSERT and lets an operator's ops_* call through). Without a JWT it
+-- does nothing, in every version: that is how the migration's UPDATE runs.
 CREATE OR REPLACE FUNCTION public.tg_driver_documents_protect_review()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -140,7 +141,8 @@ END
 $function$;
 GRANT EXECUTE ON FUNCTION storage.foldername(text) TO PUBLIC;
 
--- Supabase's storage moves updated_at on every UPDATE, an upsert onto an existing name included.
+-- Supabase's storage moves updated_at on every UPDATE of the row, an upsert onto an existing name
+-- and any housekeeping write included. That is why 00709 does not read it.
 CREATE OR REPLACE FUNCTION storage.update_updated_at_column() RETURNS trigger
 LANGUAGE plpgsql AS $function$
 BEGIN

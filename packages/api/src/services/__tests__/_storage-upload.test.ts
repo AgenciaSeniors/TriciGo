@@ -12,9 +12,44 @@ vi.mock('../../client', () => ({
 }));
 
 // Import after the mock is set up.
-import { uploadFileFromUri } from '../_storage-upload';
+import { storageSafeFileName, uploadFileFromUri } from '../_storage-upload';
 import { AppError } from '../../errors';
 import { getErrorMessage } from '@tricigo/utils';
+
+// storage-upload refuses a key the request URL would rewrite (supabase/functions/_shared/
+// storage-path.ts). A picker's file name can carry any of those characters, so the services build
+// the key's last segment with storageSafeFileName and keep the original name in their own rows.
+describe('storageSafeFileName', () => {
+  it.each([
+    ['licencia.jpg', 'licencia.jpg'],
+    ['IMG_1234.HEIC', 'IMG_1234.HEIC'],
+    ['national_id-1760000000000.jpg', 'national_id-1760000000000.jpg'],
+    ['Mi carnet.pdf', 'Mi_carnet.pdf'],
+    ['carné ñ.pdf', 'carn_.pdf'],
+    ['factura #3?.pdf', 'factura_3_.pdf'],
+    ['tab\tname.jpg', 'tab_name.jpg'],
+    ['trailing.pdf ', 'trailing.pdf'],
+    ['  padded name.jpg  ', 'padded_name.jpg'],
+    ['a..b.jpg', 'a.b.jpg'],
+    ['../../x.jpg', 'x.jpg'],
+    ['.hidden.jpg', 'hidden.jpg'],
+    ['50%.jpg', '50_.jpg'],
+  ])('%j -> %j', (name, safe) => {
+    expect(storageSafeFileName(name)).toBe(safe);
+  });
+
+  it('never returns an empty name', () => {
+    expect(storageSafeFileName('')).toBe('archivo');
+    expect(storageSafeFileName('???')).toBe('archivo');
+    expect(storageSafeFileName('...')).toBe('archivo');
+  });
+
+  it('keeps the end of a long name, where the extension is', () => {
+    const safe = storageSafeFileName(`${'x'.repeat(300)}.pdf`);
+    expect(safe).toHaveLength(120);
+    expect(safe.endsWith('.pdf')).toBe(true);
+  });
+});
 
 describe('uploadFileFromUri', () => {
   beforeEach(() => {

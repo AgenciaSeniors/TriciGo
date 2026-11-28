@@ -13,6 +13,26 @@ import { AppError } from '../errors';
 const DOCUMENT_LOCKED_MESSAGE =
   'Este archivo ya está registrado y no se puede reemplazar. Vuelve a subir el documento.';
 
+const SAFE_NAME_MAX = 120;
+
+/**
+ * A file name that is safe as the last segment of a storage key. storage-upload refuses a key the
+ * request URL would rewrite (`?`, `#`, `%`, control characters, `.`/`..`, whitespace at an edge:
+ * supabase/functions/_shared/storage-path.ts), and a picker's name can carry any of them. Keeps
+ * letters, digits, `.`, `_` and `-` of the trimmed name, turns every other run into `_`, collapses
+ * dot runs and drops leading dots and underscores. Never empty; at most 120 characters, keeping the end, where the
+ * extension is. Callers keep the original name in their own rows (file_name).
+ */
+export function storageSafeFileName(name: string): string {
+  const safe = name
+    .trim()
+    .replace(/[^A-Za-z0-9._-]+/g, '_')
+    .replace(/\.{2,}/g, '.')
+    .replace(/^[._]+/, '');
+  if (!/[A-Za-z0-9]/.test(safe)) return 'archivo';
+  return safe.length > SAFE_NAME_MAX ? safe.slice(-SAFE_NAME_MAX) : safe;
+}
+
 /**
  * Upload a local file (native `file://`, `content://`, or `ph://` URI on RN)
  * to a Supabase Storage bucket via the `storage-upload` Edge Function.
