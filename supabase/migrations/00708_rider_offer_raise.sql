@@ -1,7 +1,8 @@
 -- 00708: the rider raises the fare when nobody took the first round ("Sube tu oferta", TG-34).
 -- Design: docs/superpowers/specs/2026-11-28-rider-offer-raise-design.md
 --
--- 1. rides.fare_raise_pct, fare_raise_cup, fare_raised_at; ride_fare_raises (one row per raise).
+-- 1. rides.fare_raise_pct, fare_raise_cup, fare_raised_at, always 0/0/NULL on INSERT (only
+--    raise_ride_fare writes them); ride_fare_raises (one row per raise).
 -- 2. platform_config: fare_raise_enabled (false until the apps are out), fare_raise_after_s,
 --    fare_raise_steps_pct, fare_raise_max_pct, fare_raise_min_interval_s.
 -- 3. raise_ride_fare(ride, step, expected fare): the rider's RPC. The raise is part of the fare and
@@ -14,7 +15,9 @@
 --      pre_waypoints_total, so a stop changed before or after a raise counts it once;
 --    * _apply_ride_service_change: a vehicle type change resets the raise (the new type has its
 --      own price);
---    * notify_driver_new_offer: a push sent inside a raise is titled "El pasajero subió la oferta".
+--    * notify_driver_new_offer: a push sent inside a raise is titled "El pasajero subió la oferta";
+--    * notify_dispatch_retry: the dispatch round a raise starts sends the rider no "Seguimos
+--      buscando" push (the rider just raised).
 -- Literals that span lines are built with chr(10), so a CRLF copy of this file patches the same.
 SET lock_timeout = '3s';
 
@@ -33,6 +36,23 @@ BEGIN
   END IF;
 END
 $chk$;
+
+-- The fare before a raise is estimated_fare_cup - fare_raise_cup, so the raise columns belong to
+-- raise_ride_fare: a ride is always created without a raise. Without this a rider could insert a
+-- fare_raise_cup and turn a "raise" into a cut below the fare the floor checked.
+CREATE OR REPLACE FUNCTION public.tg_rides_fare_raise_insert_reset()
+RETURNS trigger LANGUAGE plpgsql SET search_path = public, pg_catalog
+AS $fn$
+BEGIN
+  NEW.fare_raise_pct := 0;
+  NEW.fare_raise_cup := 0;
+  NEW.fare_raised_at := NULL;
+  RETURN NEW;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION public.tg_rides_fare_raise_insert_reset() FROM PUBLIC, anon, authenticated;
+CREATE OR REPLACE TRIGGER rides_fare_raise_insert_reset BEFORE INSERT ON public.rides
+  FOR EACH ROW EXECUTE FUNCTION public.tg_rides_fare_raise_insert_reset();
 
 CREATE TABLE IF NOT EXISTS public.ride_fare_raises (
   id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -72,7 +92,8 @@ AS $fn$
 DECLARE
   v_after_s integer := GREATEST(0, public.get_platform_config_numeric('fare_raise_after_s', 45))::int;
   v_gap_s   integer := GREATEST(0, public.get_platform_config_numeric('fare_raise_min_interval_s', 30))::int;
-  v_max_pct integer := GREATEST(0, public.get_platform_config_numeric('fare_raise_max_pct', 50))::int;
+  -- rides_fare_raise_range caps fare_raise_pct at 100: a larger setting refuses with max_reached.
+  v_max_pct integer := LEAST(100, GREATEST(0, public.get_platform_config_numeric('fare_raise_max_pct', 50)))::int;
   v_steps   jsonb;
   v_base    integer;
   v_new     integer;
@@ -117,6 +138,11 @@ BEGIN
   -- with 1.2 times the fare (the rule of _ride_service_change_error, 00628).
   v_base := COALESCE(p_ride.estimated_fare_cup, 0) - COALESCE(p_ride.fare_raise_cup, 0);
   v_new  := v_base + public._fare_raise_amount(v_base, COALESCE(p_ride.fare_raise_pct, 0) + p_step_pct);
+  -- A raise never lowers the fare. The INSERT trigger keeps fare_raise_cup honest; this holds even
+  -- if something else writes it.
+  IF v_base <= 0 OR v_new <= COALESCE(p_ride.estimated_fare_cup, 0) THEN
+    RETURN 'not_allowed';
+  END IF;
   IF p_ride.payment_method::text = 'tricicoin' AND NOT EXISTS (
        SELECT 1 FROM public.wallet_accounts w
        WHERE w.user_id = p_ride.customer_id
@@ -167,10 +193,12 @@ BEGIN
   v_fare  := v_base + v_raise;
 
   -- 1. The estimate snapshot: complete_ride_and_pay charges its total. Updated in place, as
-  --    recalc_ride_estimate_with_waypoints does; a rebuild would read today's rates.
+  --    recalc_ride_estimate_with_waypoints does; a rebuild would read today's rates. The commission
+  --    shown keeps the snapshot's own rate (complete_ride_and_pay charges from the stored rates).
   SELECT (value #>> '{}')::numeric INTO v_rate FROM public.platform_config WHERE key = 'commission_rate';
   UPDATE public.ride_pricing_snapshots
-     SET subtotal = v_fare, total = v_fare, commission_amount = ROUND(v_fare * COALESCE(v_rate, 0.15))::int
+     SET subtotal = v_fare, total = v_fare,
+         commission_amount = ROUND(v_fare * COALESCE(commission_rate, v_rate, 0.15))::int
    WHERE ride_id = p_ride_id AND snapshot_type = 'estimate';
 
   -- 2. The ride. rides_validate_promo_discount does not fire on these columns, so the discounts
@@ -310,6 +338,23 @@ BEGIN
     END IF;
     EXECUTE replace(v_def, v_old, v_new);
   END IF;
+
+  -- 5d. notify_dispatch_retry: dispatch_ride bumps dispatch_round, and rounds 2 and 3 push the rider.
+  SELECT prosrc, pg_get_functiondef(oid) INTO v_src, v_def FROM pg_proc
+   WHERE oid = 'public.notify_dispatch_retry()'::regprocedure;
+  IF position('-- 00708' IN v_src) = 0 THEN
+    IF md5(v_src) <> '07b7af045a99651b5e426a1f78a1b7f7' THEN
+      RAISE EXCEPTION '00708: notify_dispatch_retry is not the body this migration was written for (md5 %)', md5(v_src);
+    END IF;
+    v_old := '  IF NEW.status <> ''searching'' THEN RETURN NEW; END IF;';
+    v_new := v_old || nl
+          || '  -- 00708: the round a raise starts; the rider just raised and needs no "Seguimos buscando".' || nl
+          || '  IF COALESCE(current_setting(''app.ride_fare_raise'', true), '''') = ''1'' THEN RETURN NEW; END IF;';
+    IF (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old) <> 1 THEN
+      RAISE EXCEPTION '00708: dispatch retry literal not found exactly once';
+    END IF;
+    EXECUTE replace(v_def, v_old, v_new);
+  END IF;
 END
 $patch$;
 
@@ -323,7 +368,8 @@ BEGIN
   FOR r IN
     SELECT p.oid FROM pg_proc p
     WHERE p.pronamespace = 'public'::regnamespace
-      AND p.proname IN ('_fare_raise_amount', '_fare_raise_error', 'raise_ride_fare', 'admin_ride_fare_raises')
+      AND p.proname IN ('_fare_raise_amount', '_fare_raise_error', 'raise_ride_fare', 'admin_ride_fare_raises',
+                        'tg_rides_fare_raise_insert_reset')
       AND position(chr(13) IN p.prosrc) > 0
   LOOP
     EXECUTE replace(pg_get_functiondef(r.oid), chr(13), '');
@@ -346,9 +392,14 @@ BEGIN
   IF EXISTS (SELECT 1 FROM pg_proc
              WHERE oid IN ('public.recalc_ride_estimate_with_waypoints(uuid)'::regprocedure,
                            'public._apply_ride_service_change(uuid,text,integer)'::regprocedure,
-                           'public.notify_driver_new_offer()'::regprocedure)
+                           'public.notify_driver_new_offer()'::regprocedure,
+                           'public.notify_dispatch_retry()'::regprocedure)
                AND position('-- 00708' IN prosrc) = 0) THEN
     RAISE EXCEPTION '00708: a patch did not land';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'rides_fare_raise_insert_reset'
+                 AND tgrelid = 'public.rides'::regclass AND tgenabled = 'O') THEN
+    RAISE EXCEPTION '00708: rides_fare_raise_insert_reset is missing or disabled';
   END IF;
 END
 $assert$;

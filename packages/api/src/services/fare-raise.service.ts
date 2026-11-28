@@ -76,7 +76,8 @@ export const fareRaiseService = {
       // jsonb comes back as a JS boolean or, saved from the admin panel, as the string "true".
       enabled: (flag === true || flag === 'true') && steps !== null,
       stepsPct: steps ?? DEFAULT_FARE_RAISE_CONFIG.stepsPct,
-      maxPct: num(map.get('fare_raise_max_pct'), DEFAULT_FARE_RAISE_CONFIG.maxPct),
+      // The server caps the raise at 100 % (rides_fare_raise_range).
+      maxPct: Math.min(num(map.get('fare_raise_max_pct'), DEFAULT_FARE_RAISE_CONFIG.maxPct), 100),
       afterS: num(map.get('fare_raise_after_s'), DEFAULT_FARE_RAISE_CONFIG.afterS),
       minIntervalS: num(map.get('fare_raise_min_interval_s'), DEFAULT_FARE_RAISE_CONFIG.minIntervalS),
     };

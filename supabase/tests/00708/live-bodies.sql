@@ -239,3 +239,59 @@ BEGIN
 END;
 $function$
 ;
+
+CREATE OR REPLACE FUNCTION public.notify_dispatch_retry()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  v_service_key TEXT;
+  v_headers     JSONB;
+  v_body        TEXT;
+BEGIN
+  IF NEW.status <> 'searching' THEN RETURN NEW; END IF;
+  IF NEW.dispatch_round IS NULL OR OLD.dispatch_round IS NULL THEN RETURN NEW; END IF;
+  IF NEW.dispatch_round <= OLD.dispatch_round THEN RETURN NEW; END IF;
+  IF NEW.dispatch_round NOT IN (2, 3) THEN RETURN NEW; END IF;
+  IF NEW.customer_id IS NULL THEN RETURN NEW; END IF;
+
+  v_body := CASE NEW.dispatch_round
+    WHEN 2 THEN 'Seguimos buscando un conductor cercano. Gracias por tu paciencia.'
+    WHEN 3 THEN 'Ampliamos la búsqueda a más conductores. Pronto te confirmamos.'
+    ELSE 'Seguimos buscando conductor.'
+  END;
+
+  v_service_key := get_service_role_key();
+  IF v_service_key IS NULL OR v_service_key = '' THEN
+    RETURN NEW;
+  END IF;
+
+  v_headers := jsonb_build_object(
+    'Content-Type',  'application/json',
+    'Authorization', 'Bearer ' || v_service_key,
+    'apikey',        v_service_key
+  );
+
+  PERFORM net.http_post(
+    url     := 'https://lqaufszburqvlslpcuac.supabase.co/functions/v1/send-push',
+    headers := v_headers,
+    body    := jsonb_build_object(
+      'user_id', NEW.customer_id::text,
+      'title',   'Buscando conductor',
+      'body',    v_body,
+      'category', 'ride_matching',
+      'data', jsonb_build_object(
+        'type',           'ride_matching',
+        'ride_id',        NEW.id::text,
+        'dispatch_round', NEW.dispatch_round
+      )
+    )
+  );
+
+  RETURN NEW;
+EXCEPTION WHEN OTHERS THEN
+  RETURN NEW;
+END;
+$function$;

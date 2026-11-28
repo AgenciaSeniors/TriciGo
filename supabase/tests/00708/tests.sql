@@ -126,6 +126,9 @@ BEGIN
   SELECT count(*) INTO n FROM stub.push WHERE body->>'title' = 'El pasajero subió la oferta';
   PERFORM rehearsal._t('T4 one push per driver, with the raise title', n = 3, n::text);
   PERFORM rehearsal._t('T4 the flag does not outlive the raise', coalesce(current_setting('app.ride_fare_raise', true), '') = '');
+  PERFORM rehearsal._t('T4 the round the raise starts sends the rider no "Buscando conductor"',
+    NOT EXISTS (SELECT 1 FROM stub.push WHERE body->>'title' = 'Buscando conductor'),
+    (SELECT string_agg(body::text, ' | ') FROM stub.push WHERE body->>'title' = 'Buscando conductor'));
 
   -- An offer outside a raise keeps its usual title.
   DELETE FROM stub.push;
@@ -200,6 +203,42 @@ BEGIN
   v := rehearsal.as_user(R, '10000000-0000-0000-0000-000000000022', 10, 2000);
   PERFORM rehearsal._t('T11 unreadable steps refuse every step', v->>'error' = 'invalid_step', v::text);
   UPDATE public.platform_config SET value = '[10, 20, 30]'::jsonb WHERE key = 'fare_raise_steps_pct';
+
+  -- A ride is created without a raise, whatever the INSERT says (the fare before a raise is
+  -- estimated_fare_cup - fare_raise_cup).
+  INSERT INTO public.rides (id, customer_id, created_at, payment_method, estimated_fare_cup, estimated_fare_trc,
+                            estimated_distance_m, pickup_address, fare_raise_pct, fare_raise_cup, fare_raised_at)
+  VALUES ('10000000-0000-0000-0000-000000000030', R, now() - interval '60 s', 'cash', 10000, 10000, 5000, 'Calle 23',
+          0, 8500, now() - interval '1 hour');
+  INSERT INTO public.ride_pricing_snapshots (ride_id, snapshot_type, subtotal, total, commission_rate, commission_amount)
+  VALUES ('10000000-0000-0000-0000-000000000030', 'estimate', 10000, 10000, 0.10, 1000);
+  SELECT * INTO rr FROM public.rides WHERE id = '10000000-0000-0000-0000-000000000030';
+  PERFORM rehearsal._t('T12 an INSERT cannot carry a raise', rr.fare_raise_pct = 0 AND rr.fare_raise_cup = 0
+    AND rr.fare_raised_at IS NULL, row_to_json(rr)::text);
+  v := rehearsal.as_user(R, '10000000-0000-0000-0000-000000000030', 10, 10000);
+  PERFORM rehearsal._t('T12 a raise on it is base + 10 %', (v->>'fare_cup')::int = 11000, v::text);
+  PERFORM rehearsal._t('T12 the snapshot keeps its own commission rate', (SELECT commission_amount FROM public.ride_pricing_snapshots
+    WHERE ride_id = '10000000-0000-0000-0000-000000000030' AND snapshot_type = 'estimate') = 1100);
+
+  -- A raise never lowers the fare, even if fare_raise_cup was written by something else.
+  PERFORM rehearsal.new_ride('10000000-0000-0000-0000-000000000031', R, 10000);
+  UPDATE public.rides SET fare_raise_cup = 8500 WHERE id = '10000000-0000-0000-0000-000000000031';
+  v := rehearsal.as_user(R, '10000000-0000-0000-0000-000000000031', 10, 10000);
+  SELECT * INTO rr FROM public.rides WHERE id = '10000000-0000-0000-0000-000000000031';
+  PERFORM rehearsal._t('T12 a raise that would lower the fare is refused', v->>'error' = 'not_allowed'
+    AND rr.estimated_fare_cup = 10000, v::text);
+
+  -- fare_raise_max_pct above 100: the CHECK caps the column at 100, so the RPC refuses with max_reached.
+  UPDATE public.platform_config SET value = '150'::jsonb WHERE key = 'fare_raise_max_pct';
+  PERFORM rehearsal.new_ride('10000000-0000-0000-0000-000000000032', R, 2000);
+  UPDATE public.rides SET fare_raise_pct = 100, fare_raise_cup = 1000 WHERE id = '10000000-0000-0000-0000-000000000032';
+  BEGIN
+    v := rehearsal.as_user(R, '10000000-0000-0000-0000-000000000032', 10, 2000);
+    PERFORM rehearsal._t('T13 max above 100 refuses with max_reached', v->>'error' = 'max_reached', v::text);
+  EXCEPTION WHEN OTHERS THEN
+    PERFORM rehearsal._t('T13 max above 100 refuses with max_reached', false, SQLERRM);
+  END;
+  UPDATE public.platform_config SET value = '50'::jsonb WHERE key = 'fare_raise_max_pct';
 END $t$;
 
 -- Patches are idempotent and carry their marker.
@@ -212,7 +251,10 @@ BEGIN
     WHERE oid = 'public.notify_driver_new_offer()'::regprocedure) = 1);
   PERFORM rehearsal._t('TP service change patched once', (SELECT (length(prosrc) - length(replace(prosrc, '-- 00708', ''))) / 8 FROM pg_proc
     WHERE oid = 'public._apply_ride_service_change(uuid,text,integer)'::regprocedure) = 1);
+  PERFORM rehearsal._t('TP dispatch retry patched once', (SELECT (length(prosrc) - length(replace(prosrc, '-- 00708', ''))) / 8 FROM pg_proc
+    WHERE oid = 'public.notify_dispatch_retry()'::regprocedure) = 1);
   PERFORM rehearsal._t('TP no carriage returns in patched bodies', NOT EXISTS (SELECT 1 FROM pg_proc
     WHERE proname IN ('recalc_ride_estimate_with_waypoints', 'notify_driver_new_offer', '_apply_ride_service_change',
-                      'raise_ride_fare', '_fare_raise_error', 'admin_ride_fare_raises') AND position(chr(13) IN prosrc) > 0));
+                      'notify_dispatch_retry', 'raise_ride_fare', '_fare_raise_error', 'admin_ride_fare_raises',
+                      'tg_rides_fare_raise_insert_reset') AND position(chr(13) IN prosrc) > 0));
 END $tp$;

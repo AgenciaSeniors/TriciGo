@@ -55,7 +55,7 @@ CREATE TABLE public.ride_offers (
   composite_score numeric, distance_m double precision, offered_at timestamptz NOT NULL DEFAULT now(),
   expires_at timestamptz NOT NULL, responded_at timestamptz, UNIQUE (ride_id, driver_profile_id));
 CREATE TABLE public.ride_pricing_snapshots (ride_id uuid NOT NULL, snapshot_type text NOT NULL,
-  subtotal integer, total integer, commission_amount integer, pre_waypoints_total integer,
+  subtotal integer, total integer, commission_rate numeric, commission_amount integer, pre_waypoints_total integer,
   distance_m integer, duration_s integer);
 CREATE TABLE public.ride_splits (ride_id uuid NOT NULL);
 CREATE TABLE public.ride_waypoints (ride_id uuid NOT NULL);
@@ -114,6 +114,10 @@ CREATE TRIGGER trg_notify_driver_new_offer AFTER INSERT ON public.ride_offers
 CREATE TRIGGER trg_notify_driver_reoffer AFTER UPDATE OF status ON public.ride_offers
   FOR EACH ROW WHEN (old.status = 'expired' AND new.status = 'pending')
   EXECUTE FUNCTION public.notify_driver_new_offer();
+-- And the rider's "Buscando conductor" push of rounds 2 and 3 (status is text here, an enum in prod).
+CREATE TRIGGER trg_notify_dispatch_retry AFTER UPDATE OF dispatch_round ON public.rides
+  FOR EACH ROW WHEN (new.dispatch_round > old.dispatch_round AND new.status = 'searching')
+  EXECUTE FUNCTION public.notify_dispatch_retry();
 
 DO $md5$
 DECLARE r record;
@@ -121,7 +125,8 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('public.recalc_ride_estimate_with_waypoints(uuid)', '7309e89e31bd6b52549b375e43a6e8df'),
     ('public.notify_driver_new_offer()', '6226f91fe0acacd99b298718a3c35937'),
-    ('public._apply_ride_service_change(uuid,text,integer)', '7bbc900894549274d58b0e77b52b83cf')) v(fn, want)
+    ('public._apply_ride_service_change(uuid,text,integer)', '7bbc900894549274d58b0e77b52b83cf'),
+    ('public.notify_dispatch_retry()', '07b7af045a99651b5e426a1f78a1b7f7')) v(fn, want)
   LOOP
     IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = r.fn::regprocedure) IS DISTINCT FROM r.want THEN
       RAISE EXCEPTION 'scaffold: % is not the production body', r.fn;

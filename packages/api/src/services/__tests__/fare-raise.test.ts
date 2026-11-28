@@ -55,6 +55,14 @@ describe('fareRaiseService.getConfig', () => {
     ], error: null });
     await expect(fareRaiseService.getConfig()).resolves.toMatchObject({ enabled: true, stepsPct: [10, 20, 30], maxPct: 50 });
   });
+  it('caps the raise at 100 %, like the server', async () => {
+    inFn.mockResolvedValue({ data: [
+      { key: 'fare_raise_enabled', value: true },
+      { key: 'fare_raise_steps_pct', value: [10, 20, 30] },
+      { key: 'fare_raise_max_pct', value: 150 },
+    ], error: null });
+    await expect(fareRaiseService.getConfig()).resolves.toMatchObject({ maxPct: 100 });
+  });
   it('is off when the steps cannot be read, since the server would refuse every step', async () => {
     inFn.mockResolvedValue({ data: [
       { key: 'fare_raise_enabled', value: true },
