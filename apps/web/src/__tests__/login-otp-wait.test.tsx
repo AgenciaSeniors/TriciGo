@@ -83,18 +83,34 @@ const alertText = () => container.querySelector('[role="alert"]')?.textContent ?
 const subtitle = () =>
   [...container.querySelectorAll('p')].map((p) => p.textContent ?? '').find((s) => s.startsWith('auth.otp_')) ?? '';
 
-async function sendCode(result: Error | 'ok') {
-  if (result === 'ok') sendOTP.mockResolvedValueOnce(undefined);
-  else sendOTP.mockRejectedValueOnce(result);
+function typePhone(value: string) {
   const input = container.querySelector<HTMLInputElement>('#login-phone')!;
   const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
   act(() => {
-    setValue.call(input, PHONE);
+    setValue.call(input, value);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
+}
+
+async function sendCode(result: Error | 'ok', phone = PHONE) {
+  if (result === 'ok') sendOTP.mockResolvedValueOnce(undefined);
+  else sendOTP.mockRejectedValueOnce(result);
+  typePhone(phone);
   await act(async () => {
     button('auth.send_code').click();
   });
+}
+
+/** The next send stays out until the test answers it. */
+function holdNextSend() {
+  let answer!: { resolve: () => void; reject: (err: Error) => void };
+  sendOTP.mockImplementationOnce(
+    () => new Promise<void>((resolve, reject) => { answer = { resolve: () => resolve(), reject }; }),
+  );
+  return {
+    ok: () => act(async () => { answer.resolve(); }),
+    fail: (err: Error) => act(async () => { answer.reject(err); }),
+  };
 }
 
 async function resend(result: Error | 'ok') {
@@ -177,6 +193,58 @@ describe('web login after too many login codes', () => {
     expect(alertText()).toBeNull();
     expect(resendButton().textContent).toBe('auth.resend_code (1:00)');
     expect(subtitle()).toBe(`auth.otp_sent_to ${PHONE}`);
+  });
+
+  // An answer for a number that is no longer on screen changes nothing (the apps' createOtpSendGate,
+  // cross-review R1 of #1291; access reviewer P2 here).
+  it('a late 429 for the previous number does not hold the new number', async () => {
+    const OTHER = '+5355550188';
+    await sendCode('ok');
+    act(() => vi.advanceTimersByTime(60_000));
+    const lateResend = holdNextSend();
+    await act(async () => { resendButton().click(); });
+
+    act(() => button('← auth.change_number').click());
+    await sendCode('ok', OTHER);
+    expect(resendButton().textContent).toBe('auth.resend_code (1:00)');
+
+    await lateResend.fail(rateLimited(86_400));
+    expect(resendButton().textContent).toBe('auth.resend_code (1:00)');
+    expect(alertText()).toBeNull();
+    expect(subtitle()).toBe(`auth.otp_sent_to ${OTHER}`);
+  });
+
+  it('a late resend that went through for the previous number does not restart the clock', async () => {
+    const OTHER = '+5355550188';
+    await sendCode('ok');
+    act(() => vi.advanceTimersByTime(60_000));
+    const lateResend = holdNextSend();
+    await act(async () => { resendButton().click(); });
+
+    act(() => button('← auth.change_number').click());
+    await sendCode('ok', OTHER);
+    act(() => vi.advanceTimersByTime(30_000));
+
+    await lateResend.ok();
+    expect(resendButton().textContent).toBe('auth.resend_code (0:30)');
+    expect(container.textContent).not.toContain('auth.resend_success_body');
+  });
+
+  it('a number edited while its send is out: the late answer does not open the code step', async () => {
+    const pending = holdNextSend();
+    typePhone(PHONE);
+    await act(async () => { button('auth.send_code').click(); });
+    typePhone('+5355550188');
+    await pending.fail(rateLimited(86_400));
+    expect(container.querySelector('#login-phone')).not.toBeNull();
+    expect(alertText()).toBeNull();
+
+    const pendingOk = holdNextSend();
+    typePhone(PHONE);
+    await act(async () => { button('auth.send_code').click(); });
+    typePhone('+5355550188');
+    await pendingOk.ok();
+    expect(container.querySelector('#login-phone')).not.toBeNull();
   });
 
   it('a resend that hits the cap says the exact wait', async () => {

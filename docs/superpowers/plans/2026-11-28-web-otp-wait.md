@@ -29,6 +29,14 @@ Follow-up of #1299 ("Not in this PR": the web login). Same helpers, same message
    "Enviamos un código a".
 7. **A successful resend clears the wait message** (it already cleared the error before sending; the test
    pins it).
+8. **An answer for a number no longer on screen changes nothing** (`createOtpSendGate`, as in the apps;
+   access reviewer P2). A resend can be out when the person taps "Cambiar número" and sends another
+   number: its late 429 held the new number's resend up to 24 h with "Espera 24 h", and its late success
+   restarted the new number's clock and showed "Código reenviado". The same for a first send while the
+   number is edited (the field stays editable while it is out): a late answer no longer opens the code
+   step for the old number. `edit()` on the phone field, the dial code and "Cambiar número"; the gate
+   gains `current(ticket)` for the success path. Other errors (paused SMS, generic) still show, as in the
+   apps.
 
 ## Tests
 
@@ -43,5 +51,8 @@ It fails on master: `(86400s)`, the vague message and the tick counter.
 
 - A double click on "Reenviar" can send twice before the first answer (no `loading` guard on resend). The
   server's 60 s cooldown answers the second one with 200 and no SMS.
-- The code step shows the phone as typed (`phone`), and verifies `normalizedPhone`, the number sent. If the
-  number is edited while a send is out they differ; older than this change.
+- After going back with "Cambiar número", "Enviar código" is not held by the countdown; sending the same
+  number again gets the server's own 429 (and costs a per-IP token). The apps re-enable it on any edit too.
+- The wait message stays on screen after the countdown ends (same in the apps).
+- `jsdom` comes hoisted from `isomorphic-dompurify`, as for the client, driver and api jsdom tests; no
+  package declares it.
