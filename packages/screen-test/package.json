@@ -1,0 +1,25 @@
+{
+  "name": "@tricigo/screen-test",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Renders whole screens of the apps and the panel into jsdom for vitest. Test-only: the apps list it in devDependencies.",
+  "exports": {
+    "./dom": "./src/dom.ts",
+    "./fakeSupabase": "./src/fakeSupabase.ts",
+    "./i18n": "./src/i18n.ts",
+    "./native": "./src/config.ts",
+    "./expo-router": "./src/stubs/expo-router.ts",
+    "./web": "./src/web.ts"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.1",
+    "@tricigo/api": "workspace:*",
+    "@tricigo/i18n": "workspace:*",
+    "react-native-web": "~0.21.2"
+  },
+  "peerDependencies": {
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "vitest": "^4.0.18"
+  }
+}
