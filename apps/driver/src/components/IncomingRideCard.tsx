@@ -45,7 +45,7 @@
  *     `midnightEmber.text.*` styles explícitamente.
  */
 import React, { useMemo, useRef, useCallback, useState, useEffect } from 'react';
-import { View, Animated, Pressable, Text as RNText, Easing, ActivityIndicator } from 'react-native';
+import { View, Animated, Pressable, Text as RNText, Easing, ActivityIndicator, AppState } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
 import { formatCUP, cupToTrcCentavos, haversineDistance, jitterLocation, triggerHaptic, isCargoRide, cubaTimeZone } from '@tricigo/utils';
@@ -56,6 +56,9 @@ import { useLocationStore } from '@/stores/location.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useAuthStore } from '@/stores/auth.store';
 import type { Ride, SearchingDriverPresence } from '@tricigo/types';
+
+import { offerDeadlineMs, offerElapsedFraction, offerSecondsLeft } from '@/utils/offerCountdown';
+import { reportOfferShown } from '@/utils/offerEvents';
 
 interface ServiceConfig {
   base_fare_cup: number;
@@ -201,28 +204,23 @@ function IncomingRideCardInner({
     return 'short';
   }, [netEarnings, pickupDistanceKm]);
 
-  // ── Offer expiry countdown ────────────────────────────
-  // Inaction now DECLINES the offer (industry-standard). The countdown
-  // runs the server offer window (offer_expires_at, else 30s — matching
-  // the stale-request sweep in useIncomingRequests). When it hits 0 we
-  // call onReject to dismiss the offer locally; the ride stays `searching`
-  // for other drivers. UNA sola progress bar arriba, intensidad del color
-  // sigue una familia (accent → accent oscuro → danger).
-  const OFFER_WINDOW_MS = 30_000;
-
-  const computeWindowMs = useCallback(() => {
-    const expiresAt = ride.offer_expires_at
-      ? new Date(ride.offer_expires_at).getTime()
-      : null;
-    // A server timestamp, measured against the server's clock (serverClock.ts).
-    return expiresAt ? Math.max(0, expiresAt - serverNowMs()) : OFFER_WINDOW_MS;
-  }, [ride.offer_expires_at]);
-
-  const progressAnim = useRef(new Animated.Value(0)).current;
-  const [secondsLeft, setSecondsLeft] = useState(() =>
-    Math.max(1, Math.ceil(computeWindowMs() / 1000)),
+  // Inaction DECLINES the offer: when the window runs out the card calls
+  // onExpire and the ride stays `searching` for other drivers.
+  //
+  // TG-34: the seconds are recomputed from the server clock on every tick and
+  // whenever the app comes back to the front. Android stops React Native
+  // timers while the app is in the background or the screen is off
+  // (JavaTimerManager.onHostPause), so a countdown that only subtracted 1 per
+  // tick froze and, on resume, showed seconds that no longer existed: the
+  // driver tapped "Aceptar" on an offer that was long gone.
+  const deadlineMs = useMemo(
+    () => offerDeadlineMs(ride.offer_expires_at, serverNowMs()),
+    // A new deadline only when the offer itself changes: support extended or
+    // re-armed it (00628), or the rider raised the fare, and the store
+    // refreshed this card in place with a later expiry.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ride.id, ride.offer_expires_at],
   );
-  const expiredFiredRef = useRef(false);
 
   // An accept is in flight. Two jobs: drive the button's spinner/disabled
   // state, and STOP the countdown from throwing the card away underneath a
@@ -237,65 +235,108 @@ function IncomingRideCardInner({
   const mountedRef = useRef(true);
   useEffect(() => () => { mountedRef.current = false; }, []);
 
-  useEffect(() => {
-    expiredFiredRef.current = false;
+  const progressAnim = useRef(new Animated.Value(0)).current;
+  const windowStartRef = useRef(serverNowMs());
+  const [secondsLeft, setSecondsLeft] = useState(() => offerSecondsLeft(deadlineMs, serverNowMs()));
+  // expirePending: the window just ran out and the expiry effect has not run
+  // yet. expireDone: it already ran for this deadline, so a later resume does
+  // not fire it twice. expiredWhileAway: it ran out while the app was not in
+  // front (seen on resume), for the funnel.
+  const expirePendingRef = useRef(false);
+  // Also render when a card already at zero expires on resume.
+  const [expirySequence, setExpirySequence] = useState(0);
+  const expireDoneRef = useRef(false);
+  const expiredWhileAwayRef = useRef(false);
 
-    const totalMs = computeWindowMs();
-    const totalS = Math.max(1, Math.ceil(totalMs / 1000));
-    setSecondsLeft(totalS);
-
-    progressAnim.setValue(0);
+  const syncProgress = useCallback((nowMs: number) => {
+    progressAnim.stopAnimation();
+    progressAnim.setValue(offerElapsedFraction(windowStartRef.current, deadlineMs, nowMs));
     Animated.timing(progressAnim, {
       toValue: 1,
-      duration: Math.max(0, totalMs),
+      duration: Math.max(0, deadlineMs - nowMs),
       easing: Easing.linear,
       useNativeDriver: false,
     }).start();
+  }, [deadlineMs, progressAnim]);
 
-    const interval = setInterval(() => {
-      // Hold the clock while an accept is travelling. The request is the
-      // driver's answer to this offer; letting the timer discard the card
-      // mid-flight is what turned a slow network into "acepté y se cayó".
-      // Whatever the server replies, useDriverRide removes the request on
-      // both the success and the failure path, so the card can't get stuck.
-      if (acceptingRef.current) return;
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          clearInterval(interval);
-          expiredFiredRef.current = true;
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
+  const tick = useCallback((fromResume: boolean) => {
+    // Hold the clock while an accept is travelling. Whatever the server
+    // replies, useDriverRide removes the request on both paths.
+    if (acceptingRef.current || AppState.currentState !== 'active') return;
+    const left = offerSecondsLeft(deadlineMs, serverNowMs());
+    setSecondsLeft(left);
+    if (left === 0 && !expireDoneRef.current) {
+      expireDoneRef.current = true;
+      expirePendingRef.current = true;
+      expiredWhileAwayRef.current = fromResume;
+      setExpirySequence((sequence) => sequence + 1);
+    }
+  }, [deadlineMs]);
 
-    return () => clearInterval(interval);
-    // Restarts when the same ride comes back with a later expiry: support
-    // extended or re-armed the offer (00628), and the store refreshed this
-    // card in place instead of mounting a new one.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ride.id, ride.offer_expires_at]);
+  useEffect(() => {
+    expirePendingRef.current = false;
+    expireDoneRef.current = false;
+    expiredWhileAwayRef.current = false;
+    windowStartRef.current = serverNowMs();
+    syncProgress(windowStartRef.current);
+    tick(false);
+    const interval = setInterval(() => tick(false), 1000);
+    let previousState = AppState.currentState;
+    const sub = AppState.addEventListener('change', (state) => {
+      const resumed = previousState !== 'active' && state === 'active';
+      previousState = state;
+      if (!resumed) return;
+      syncProgress(serverNowMs());
+      tick(true);
+    });
+    return () => {
+      clearInterval(interval);
+      sub.remove();
+      progressAnim.stopAnimation();
+    };
+  }, [ride.id, deadlineMs, progressAnim, syncProgress, tick]);
 
   // Side-effect of the offer expiring (outside setState). Declines the
   // offer — the mirror image of the old auto-accept: no action = no ride.
   useEffect(() => {
-    if (expiredFiredRef.current && secondsLeft === 0) {
-      expiredFiredRef.current = false;
-      triggerHaptic('warning');
-      trackValidationEvent('driver_ride_offer_expired', {
-        profit_level: profitTier,
-        distance_km: pickupDistanceKm,
-        net_earnings: netEarnings,
-      }, ride.id);
-      Toast.show({
-        type: 'info',
-        text1: t('home.offer_expired', { defaultValue: 'Oferta expirada' }),
-        visibilityTime: 1500,
-      });
-      onExpire?.(ride.id);
-    }
+    if (!expirePendingRef.current || secondsLeft !== 0) return;
+    expirePendingRef.current = false;
+    triggerHaptic('warning');
+    trackValidationEvent('driver_ride_offer_expired', {
+      profit_level: profitTier,
+      distance_km: pickupDistanceKm,
+      net_earnings: netEarnings,
+      expired_while_away: expiredWhileAwayRef.current,
+    }, ride.id);
+    Toast.show({
+      type: 'info',
+      text1: t('home.offer_expired', { defaultValue: 'Oferta expirada' }),
+      visibilityTime: 1500,
+    });
+    onExpire?.(ride.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [secondsLeft]);
+  }, [secondsLeft, expirySequence, ride.id, deadlineMs]);
+
+  // TG-34 funnel: the driver could see the offer, because the card is up while
+  // the app is in front. Once per offer (ride id and expiry), when the card
+  // mounts in front or the app comes back to the front with time left.
+  const shownKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    const key = `${ride.id}|${ride.offer_expires_at ?? ''}`;
+    const report = () => {
+      if (shownKeyRef.current === key) return;
+      const left = offerSecondsLeft(deadlineMs, serverNowMs());
+      if (left === 0) return;
+      shownKeyRef.current = key;
+      reportOfferShown(ride.id, { seconds_left: left, distance_km: pickupDistanceKm, net_earnings: netEarnings });
+    };
+    if (AppState.currentState === 'active') report();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') report();
+    });
+    return () => sub.remove();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ride.id, ride.offer_expires_at, deadlineMs]);
 
   // ── Handlers ──────────────────────────────────────────
   const handleReject = useCallback(() => {
