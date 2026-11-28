@@ -545,7 +545,7 @@ describe('send-sms-otp when giving back the expiry fails', () => {
     logged.mockRestore();
   });
 
-  it('then holds the retry back for at most the 60 s cooldown, the accepted cost', async () => {
+  it('then holds the immediate retry back with a 200 and no SMS, the accepted cost', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     d7.sendSmsViaD7.mockResolvedValueOnce({ ok: false, error: 'rejected' });
     db.failUpdatesAfter = 0;
