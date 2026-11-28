@@ -66,6 +66,10 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   // ── Other ──
   cash_enabled: { type: 'text', helpKey: 'platform_config.cash_enabled_help' },
   wallet_enabled: { type: 'text', helpKey: 'platform_config.wallet_enabled_help' },
+  // ── Login-code SMS pause switch (00705) ──
+  // true stops every login-code SMS from send-sms-otp; SOS, trusted contacts and
+  // bulk SMS keep sending. Read on each request, so it takes effect at once.
+  sms_otp_paused: { type: 'select', helpKey: 'platform_config.sms_otp_paused_help', options: [{ label: 'false', value: 'false' }, { label: 'true', value: 'true' }] },
   // ── Operations notifications ──
   business_notification_email: { type: 'text', helpKey: 'platform_config.business_notification_email_help' },
   // ── Platform config ──

@@ -1586,6 +1586,8 @@
     "whatsapp_invite_sent": "Invitation sent to {{count}} driver(s).",
     "whatsapp_invite_none": "No approved drivers to invite.",
     "whatsapp_invite_error": "Could not send the invitation.",
+    "sms_otp_paused": "Pause login-code SMS",
+    "sms_otp_paused_help": "When true, the app stops texting the phone login codes (no D7 balance is spent) and anyone who asks for one sees an error. SOS, trusted-contact and bulk SMS keep sending. Set it back to false to resume. Takes effect at once.",
     "competitor_tracking_enabled_help": "Master switch for the competitor price observatory. false stops it.",
     "competitor_tracking_interval_min_help": "Minimum minutes between capture cycles (self-skips if the cron runs more often).",
     "competitor_tracking_stale_hours_help": "Hours without quotes before the watchdog alerts \"stopped\".",

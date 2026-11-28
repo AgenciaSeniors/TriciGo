@@ -1,3 +1,5 @@
+import { AppState } from 'react-native';
+import { offerReceivedProps, reportOfferReceived, type OfferSource } from '@/utils/offerEvents';
 import { create } from 'zustand';
 import * as Notifications from 'expo-notifications';
 import type { Ride } from '@tricigo/types';
@@ -20,7 +22,7 @@ interface DriverRideState {
    *  DriverTripView renders the "¿El pasajero ya llegó?" modal from this. */
   farPinPrompt: { distanceM: number | null } | null;
 
-  addRequest: (ride: Ride) => void;
+  addRequest: (ride: Ride, source?: OfferSource) => void;
   removeRequest: (rideId: string) => void;
   /** Explicit refusal — also remembered so the poll cannot re-add it. */
   dismissRequest: (rideId: string) => void;
@@ -43,7 +45,8 @@ export const useDriverRideStore = create<DriverRideState>((set, get) => ({
   isDriverCanceling: false,
   farPinPrompt: null,
 
-  addRequest: (ride) =>
+  addRequest: (ride, source = 'poll') => {
+    let added = false;
     set((s) => {
       const cached = s.incomingRequests.find((r) => r.id === ride.id) ?? null;
       // Don't resurrect one the driver just turned down. `addRequest` only
@@ -74,6 +77,7 @@ export const useDriverRideStore = create<DriverRideState>((set, get) => ({
       if (action === 'replace') {
         return { incomingRequests: s.incomingRequests.map((r) => (r.id === ride.id ? fresh : r)) };
       }
+      added = true;
       // Local notification for new ride request
       Notifications.scheduleNotificationAsync({
         content: {
@@ -83,7 +87,16 @@ export const useDriverRideStore = create<DriverRideState>((set, get) => ({
         trigger: null,
       }).catch(() => { /* best-effort: local notification */ });
       return { incomingRequests: [fresh, ...s.incomingRequests.filter((r) => r.id !== ride.id)] };
-    }),
+    });
+    // TG-34 funnel: the offer reached the app. Reported outside set() so the
+    // store update stays free of side effects.
+    if (added) {
+      reportOfferReceived(
+        ride.id,
+        offerReceivedProps(ride.offer_expires_at, source, AppState.currentState ?? 'unknown', serverNowMs()),
+      );
+    }
+  },
 
   removeRequest: (rideId) =>
     set((s) => ({
