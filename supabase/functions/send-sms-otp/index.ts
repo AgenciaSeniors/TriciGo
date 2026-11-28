@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
-import { rateLimit, rateLimitResponse, refundRateLimit } from '../_shared/rate-limiter.ts';
+import { rateLimit, rateLimitResponse, refundRateLimit, type RateLimitSource } from '../_shared/rate-limiter.ts';
 import { resolveDemoOtp } from '../_shared/demo-otp.ts';
 import { sendSmsViaD7 } from '../_shared/d7.ts';
 import { getServiceKey } from '../_shared/service-key.ts';
@@ -151,9 +151,21 @@ Deno.serve(async (req) => {
   }
 
   try {
+    // Every token this request takes, and where the limiter counted it. A give-back
+    // goes to the same place: when check_rate_limit fails the limiter counts in this
+    // isolate's memory, and a give-back sent to the database there freed nothing (the
+    // send lock then held every retry back for 60 s with a "sent" 200 and no SMS).
+    const took = new Map<string, RateLimitSource>();
+    const take = async (key: string, max: number, windowMs: number) => {
+      const r = await rateLimit(key, max, windowMs);
+      took.set(key, r.source);
+      return r;
+    };
+    const giveBack = (key: string, windowMs: number) => refundRateLimit(key, windowMs, took.get(key));
+
     // Per-IP rate limit (see IP_MAX above). CGNAT-tolerant.
     const clientIP = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown';
-    const rl = await rateLimit(`send-sms-otp:${clientIP}`, IP_MAX, IP_WINDOW_MS);
+    const rl = await take(`send-sms-otp:${clientIP}`, IP_MAX, IP_WINDOW_MS);
     if (!rl.allowed) return rateLimitResponse(rl.retryAfterMs, getCorsHeaders(req));
 
     const { phone } = await req.json();
@@ -255,7 +267,7 @@ Deno.serve(async (req) => {
     // back. No send-sms-otp:phone: row is written, so the SMS watchdog (00556)
     // sees no failed sends while paused and does not report an outage.
     if (await smsOtpPaused(supabase)) {
-      await refundRateLimit(`send-sms-otp:${clientIP}`, IP_WINDOW_MS);
+      await giveBack(`send-sms-otp:${clientIP}`, IP_WINDOW_MS);
       console.warn('[send-sms-otp] paused by platform_config.sms_otp_paused: no SMS sent');
       return new Response(
         JSON.stringify({ success: false, error: 'Login codes by SMS are paused', reason: 'sms_paused' }),
@@ -280,13 +292,13 @@ Deno.serve(async (req) => {
     // through. A held-back request gives its own increment back, so a lock held
     // by a send that later fails drops to 0 when that send gives it back.
     const lockKey = otpSendLockKey(normalizedPhone);
-    const lock = await rateLimit(lockKey, 1, OTP_SEND_LOCK_WINDOW_MS);
+    const lock = await take(lockKey, 1, OTP_SEND_LOCK_WINDOW_MS);
     if (!lock.allowed) {
-      await refundRateLimit(lockKey, OTP_SEND_LOCK_WINDOW_MS);
+      await giveBack(lockKey, OTP_SEND_LOCK_WINDOW_MS);
       console.log('[send-sms-otp] held back: another send for this number is in progress');
       return sentResponse();
     }
-    const releaseLock = () => refundRateLimit(lockKey, OTP_SEND_LOCK_WINDOW_MS);
+    const releaseLock = () => giveBack(lockKey, OTP_SEND_LOCK_WINDOW_MS);
 
     // Refund both budgets when a send fails downstream (provider reject /
     // misconfig / DB error) so a user who never received a code isn't locked
@@ -294,16 +306,16 @@ Deno.serve(async (req) => {
     const isForeign = !normalizedPhone.startsWith('+53');
     let foreignCapped = isForeign; // narrowed below, before any refund can run
     const refundOtpBudget = async () => {
-      await refundRateLimit(`send-sms-otp:phone:${normalizedPhone}`, PHONE_WINDOW_MS);
-      await refundRateLimit(otpSendDayKey(normalizedPhone), OTP_DAY_MS);
-      await refundRateLimit(`send-sms-otp:${clientIP}`, IP_WINDOW_MS);
-      if (foreignCapped) await refundRateLimit(FOREIGN_KEY, FOREIGN_WINDOW_MS);
+      await giveBack(`send-sms-otp:phone:${normalizedPhone}`, PHONE_WINDOW_MS);
+      await giveBack(otpSendDayKey(normalizedPhone), OTP_DAY_MS);
+      await giveBack(`send-sms-otp:${clientIP}`, IP_WINDOW_MS);
+      if (foreignCapped) await giveBack(FOREIGN_KEY, FOREIGN_WINDOW_MS);
       await releaseLock();
     };
 
     // BUG-186: per-phone rate limit. Caps OTP-spam of one victim number
     // (an attacker rotating IPs). See PHONE_MAX above.
-    const rlPhone = await rateLimit(`send-sms-otp:phone:${normalizedPhone}`, PHONE_MAX, PHONE_WINDOW_MS);
+    const rlPhone = await take(`send-sms-otp:phone:${normalizedPhone}`, PHONE_MAX, PHONE_WINDOW_MS);
     if (!rlPhone.allowed) {
       await releaseLock();
       return rateLimitResponse(rlPhone.retryAfterMs, getCorsHeaders(req));
@@ -312,9 +324,9 @@ Deno.serve(async (req) => {
     // And a day cap per number (see _shared/otp-budget.ts): the 10-minute bucket
     // alone let one number receive 864 codes a day, and every code is 5 more
     // guesses at it. This send goes out on no SMS, so give back the 10-minute token.
-    const rlPhoneDay = await rateLimit(otpSendDayKey(normalizedPhone), OTP_SEND_DAILY_MAX, OTP_DAY_MS);
+    const rlPhoneDay = await take(otpSendDayKey(normalizedPhone), OTP_SEND_DAILY_MAX, OTP_DAY_MS);
     if (!rlPhoneDay.allowed) {
-      await refundRateLimit(`send-sms-otp:phone:${normalizedPhone}`, PHONE_WINDOW_MS);
+      await giveBack(`send-sms-otp:phone:${normalizedPhone}`, PHONE_WINDOW_MS);
       await releaseLock();
       return rateLimitResponse(rlPhoneDay.retryAfterMs, getCorsHeaders(req));
     }
@@ -340,12 +352,12 @@ Deno.serve(async (req) => {
       }
     }
     if (foreignCapped) {
-      const rlForeign = await rateLimit(FOREIGN_KEY, FOREIGN_DAILY_MAX, FOREIGN_WINDOW_MS);
+      const rlForeign = await take(FOREIGN_KEY, FOREIGN_DAILY_MAX, FOREIGN_WINDOW_MS);
       if (!rlForeign.allowed) {
         console.warn('[send-sms-otp] daily budget for foreign numbers used up');
         // This send went out on no SMS, so give back the per-phone tokens it took.
-        await refundRateLimit(`send-sms-otp:phone:${normalizedPhone}`, PHONE_WINDOW_MS);
-        await refundRateLimit(otpSendDayKey(normalizedPhone), OTP_DAY_MS);
+        await giveBack(`send-sms-otp:phone:${normalizedPhone}`, PHONE_WINDOW_MS);
+        await giveBack(otpSendDayKey(normalizedPhone), OTP_DAY_MS);
         await releaseLock();
         return rateLimitResponse(rlForeign.retryAfterMs, getCorsHeaders(req));
       }

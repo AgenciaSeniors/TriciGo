@@ -4,21 +4,27 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 // in-memory database (otp_codes and platform_config rows, with the filters the
 // handler uses), the DB-backed rate limiter (an in-memory counter per key with the
 // same atomic "increment, then compare" as check_rate_limit; the test can force a
-// bucket full and sees every refund), and the D7 sender.
+// bucket full and sees every refund), and the D7 sender. A test can swap the fake
+// limiter for the real _shared/rate-limiter.ts (`limiter.real`), which then talks
+// to the fake database's rpc().
 
+type RealLimiter = typeof import('../_shared/rate-limiter.ts');
 const limiter = vi.hoisted(() => {
   const counts = new Map<string, number>();
   const full: string[] = [];
-  return {
+  const self = {
     counts,
     full,
-    rateLimit: vi.fn(async (key: string, max: number) => {
+    real: null as null | RealLimiter,
+    rateLimit: vi.fn(async (key: string, max: number, windowMs: number) => {
+      if (self.real) return self.real.rateLimit(key, max, windowMs);
       const count = (counts.get(key) ?? 0) + 1;
       counts.set(key, count);
       const allowed = count <= max && !full.some((prefix) => key.startsWith(prefix));
-      return { allowed, remaining: allowed ? max - count : 0, retryAfterMs: allowed ? 0 : 3_600_000 };
+      return { allowed, remaining: allowed ? max - count : 0, retryAfterMs: allowed ? 0 : 3_600_000, source: 'db' as const };
     }),
-    refundRateLimit: vi.fn(async (key: string) => {
+    refundRateLimit: vi.fn(async (key: string, windowMs: number, source?: 'db' | 'memory') => {
+      if (self.real) return self.real.refundRateLimit(key, windowMs, source);
       const count = counts.get(key) ?? 0;
       if (count > 0) counts.set(key, count - 1);
     }),
@@ -30,6 +36,7 @@ const limiter = vi.hoisted(() => {
         }),
     ),
   };
+  return self;
 });
 vi.mock('../_shared/rate-limiter.ts', () => ({
   rateLimit: limiter.rateLimit,
@@ -49,6 +56,9 @@ const db = vi.hoisted(() => ({
   nextId: 1,
   /** Runs after a select on otp_codes returns: a verify landing between the read and the write. */
   afterCodeRead: null as null | (() => void),
+  /** Answers rpc() calls when set (the real rate limiter's check/refund_rate_limit). */
+  rpc: null as null | ((name: string, args: unknown) => { data: unknown; error: unknown }),
+  rpcCalls: [] as string[],
 }));
 
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
@@ -112,7 +122,10 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
   return {
     createClient: () => ({
       from: (table: string) => query(table),
-      rpc: async () => ({ data: null, error: null }),
+      rpc: async (name: string, args: unknown) => {
+        db.rpcCalls.push(name);
+        return db.rpc ? db.rpc(name, args) : { data: null, error: null };
+      },
       auth: { admin: { getUserById: async () => ({ data: { user: null } }) } },
     }),
   };
@@ -150,6 +163,7 @@ beforeAll(async () => {
 beforeEach(() => {
   limiter.counts.clear();
   limiter.full.length = 0;
+  limiter.real = null;
   limiter.rateLimit.mockClear();
   limiter.refundRateLimit.mockClear();
   limiter.rateLimitResponse.mockClear();
@@ -159,6 +173,8 @@ beforeEach(() => {
   db.inserted = [];
   db.failReads.clear();
   db.afterCodeRead = null;
+  db.rpc = null;
+  db.rpcCalls = [];
 });
 
 /** Buckets whose key starts with one of `prefixes` are over their limit. */
@@ -216,7 +232,8 @@ describe('send-sms-otp daily cap per number', () => {
     d7.sendSmsViaD7.mockResolvedValue({ ok: false, error: 'rejected' });
     const res = await send();
     expect(res.status).toBe(502);
-    expect(limiter.refundRateLimit).toHaveBeenCalledWith(DAY_KEY, 24 * 60 * MIN);
+    // Given back where the limiter counted it (the fake limiter answers 'db').
+    expect(limiter.refundRateLimit).toHaveBeenCalledWith(DAY_KEY, 24 * 60 * MIN, 'db');
   });
 
   it('leaves the store-review demo numbers out of it (fixed code, no SMS)', async () => {
@@ -425,5 +442,54 @@ describe('send-sms-otp rate-limit keys (watchdog 00556 and sms-delivery-health-c
     d7.sendSmsViaD7.mockResolvedValueOnce({ ok: false, error: 'rejected' });
     await send();
     expect(limiter.counts.get(PHONE_KEY)).toBe(0);
+  });
+});
+
+describe('send-sms-otp when check_rate_limit fails and the limiter counts in memory', () => {
+  // The real _shared/rate-limiter.ts, with a configured client whose check_rate_limit
+  // errors (so every token is counted in this isolate's memory) and whose
+  // refund_rate_limit answers fine. A give-back has to land in memory, where the token
+  // was taken: sent to the database, the send lock stayed taken for 60 s and the retry
+  // got a "sent" 200 with no SMS. The memory outlives a test, so each test has its own
+  // number.
+  let n = 0;
+  const nextPhone = () => `+53555123${60 + n++}`;
+  const lockKey = (phone: string) => `otp-send-lock:${phone}`;
+
+  beforeEach(async () => {
+    limiter.real = await vi.importActual<RealLimiter>('../_shared/rate-limiter.ts');
+    db.rpc = (name) =>
+      name === 'check_rate_limit'
+        ? { data: null, error: { message: 'canceling statement due to statement timeout', code: '57014' } }
+        : { data: null, error: null };
+  });
+
+  it('gives the lock back in memory when D7 rejects the send, so the immediate retry texts', async () => {
+    const phone = nextPhone();
+    d7.sendSmsViaD7.mockResolvedValueOnce({ ok: false, error: 'rejected' });
+    expect((await send(phone)).status).toBe(502);
+    const retry = await send(phone);
+    expect(retry.status).toBe(200);
+    expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(2);
+    expect(db.rpcCalls).not.toContain('refund_rate_limit');
+  });
+
+  it('requests held back by the lock give their own token back and leave the holder holding it', async () => {
+    const phone = nextPhone();
+    const responses = await Promise.all([send(phone), send(phone), send(phone)]);
+    expect(responses.map((r) => r.status)).toEqual([200, 200, 200]);
+    expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
+    // The holder's token is still there: one more taker is refused.
+    expect((await limiter.real!.rateLimit(lockKey(phone), 1, 60_000)).allowed).toBe(false);
+  });
+
+  it('frees the lock for a retry when the holder of a burst fails at D7', async () => {
+    const phone = nextPhone();
+    d7.sendSmsViaD7.mockResolvedValueOnce({ ok: false, error: 'rejected' });
+    const burst = await Promise.all([send(phone), send(phone), send(phone)]);
+    expect(burst.map((r) => r.status).sort()).toEqual([200, 200, 502]);
+    const retry = await send(phone);
+    expect(retry.status).toBe(200);
+    expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(2);
   });
 });
