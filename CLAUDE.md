@@ -2022,7 +2022,7 @@ El admin app (`apps/admin/`) usa **react-leaflet** para mapas (`live-map`, `flee
 
 Diseño: `docs/superpowers/specs/2026-11-28-rider-offer-raise-design.md`. Plan: `docs/superpowers/plans/2026-11-28-rider-offer-raise.md`. Análisis con números: comentario del 28/11 en TG-34.
 
-- **Si el conductor vio una oferta lo dice `validation_events`, no `ride_offers.status`.** `driver_ride_offer_received` registra que la oferta entró a la lista de la app (`source` realtime o poll, `app_state`, `seconds_left`). `driver_ride_offer_shown` registra que la tarjeta estuvo visible con la app al frente. Las otras dos son `driver_ride_rejected` y `driver_ride_offer_expired`; esta última trae `expired_while_away: true` cuando la oferta venció con la app en segundo plano y la tarjeta lo notó al volver al frente. La consulta guardada es `scripts/sql/offer-funnel.sql`. "Rechazar" no llega al servidor: solo descarta la oferta en el teléfono.
+- **Si el conductor vio una oferta lo dice `validation_events`, no `ride_offers.status`.** `driver_ride_offer_received` registra que la oferta entró a la lista de la app (`source` realtime o poll, `app_state`, `seconds_left`). `driver_ride_offer_shown` registra que la tarjeta estuvo visible con la app al frente. Las otras dos son `driver_ride_rejected` y `driver_ride_offer_expired`; esta última trae `expired_while_away: true` cuando la oferta venció con la app en segundo plano y la tarjeta lo notó al volver al frente. La consulta guardada es `scripts/sql/offer-funnel.sql`. Hasta la 00711, "Rechazar" no llegaba al servidor: solo descartaba la oferta en el teléfono (ver § "«Rechazar» llega al servidor").
 - **La cuenta regresiva sale del reloj del servidor.** `IncomingRideCard` calcula los segundos que quedan desde `offer_expires_at` con `serverNowMs()`, en cada tick y cada vez que la app vuelve al frente (`apps/driver/src/utils/offerCountdown.ts`). En Android, React Native frena los timers en segundo plano (`JavaTimerManager.onHostPause`). Por eso, restar 1 por tick mostraba al volver segundos que ya no existían.
 - **La subida.** `raise_ride_fare(ride, paso, precio_esperado)` es la función del pasajero:
   - Pasos de +10, +20 o +30 % (`fare_raise_steps_pct`). En total, hasta `fare_raise_max_pct` (50; el CHECK de la columna pone un tope fijo de 100).
@@ -2048,6 +2048,31 @@ Diseño: `docs/superpowers/specs/2026-11-28-rider-offer-raise-design.md`. Plan: 
   WHERE rpc_name = 'raise_ride_fare' AND created_at > now() - interval '7 days' GROUP BY 1;
   SELECT f.ride_id, f.step_pct, f.total_pct, f.fare_before_cup, f.fare_after_cup, f.offers_notified, f.created_at
   FROM ride_fare_raises f ORDER BY f.created_at DESC LIMIT 20;
+  ```
+
+### «Rechazar» llega al servidor y lanza la ronda siguiente (TG-41, 00711)
+
+Plan: `docs/superpowers/plans/2026-11-29-reject-offer-tg41.md`.
+
+- **`reject_ride_offer(p_ride_id)`** es la función del conductor:
+  - SECURITY DEFINER, solo para el conductor de la oferta (`driver_profiles.user_id = auth.uid()`).
+  - Recibe el viaje, no la oferta: la app solo conoce el `ride_id`, y `UNIQUE (ride_id, driver_profile_id)` hace del par una oferta.
+  - Pasa una oferta `pending` (viva o vencida) o `expired` a `rejected` con `responded_at`.
+  - Repetirla, o rechazar una `accepted` o `superseded`, no cambia nada (`already_rejected`, `not_open`).
+  - Bloquea el viaje y después relee la oferta, en el mismo orden que `accept_ride_v2` y `dispatch_ride`.
+  - Deja una fila en `rpc_attempt_log` por llamada.
+- **Una oferta `rejected` nunca se vuelve a ofrecer en un reintento:** `dispatch_ride` solo reactiva filas `expired` pasado `reoffer_cooldown_s`. La 00711 lo comprueba al aplicarse. `raise_ride_fare` (00708) sí la vuelve a ofrecer, a propósito.
+- **La ronda inmediata.** Si era la última oferta viva de un viaje que sigue buscando, ya despachado y no programado para más tarde, llama a `dispatch_ride`.
+  - Una ronda que no ofrece a nadie se deshace en una subtransacción. `dispatch_ride` sube `dispatch_round` y `last_dispatched_at` aunque cree 0 ofertas, así que quedarse con esa ronda correría el cron de reintentos 30 s y le mandaría al pasajero un «Seguimos buscando» inútil.
+  - Ese es el caso común: casi todos los rechazos llegan dentro de los 45 s de la etapa 1, donde los cercanos ya tenían la oferta.
+  - Un error del despacho no deshace el rechazo: queda `dispatch_failed` y el viaje lo toma el cron.
+- **App del conductor:** `handleReject` cierra la tarjeta como antes y después llama a `rideOfferService.reject` sin esperarlo (`rejectOfferInBackground`). Antes de la migración la llamada responde `unavailable` (`PGRST202`) y no pasa nada más.
+- **Una migración que redefina `dispatch_ride`** tiene que conservar `WHERE ride_offers.status = 'expired'` en su `ON CONFLICT`, o los rechazados vuelven a sonar.
+- **Ensayo:** `supabase/tests/00711/run.sh`. Necesita PostGIS: corre el `dispatch_ride` real, reconstruido de los parches de 00524, 00525, 00630 y 00685 y comprobado por md5. Tiene dos carreras con sesiones paralelas, que dependen de `pg_stat_activity`. El nombre de la base sale de la carpeta, así que dos corridas a la vez de la misma carpeta se pisan: para correr en paralelo, copiar la carpeta con otro nombre.
+- **Diagnóstico:**
+  ```sql
+  SELECT outcome, metadata->>'next_round' AS next_round, count(*) FROM rpc_attempt_log
+  WHERE rpc_name = 'reject_ride_offer' AND created_at > now() - interval '7 days' GROUP BY 1, 2 ORDER BY 3 DESC;
   ```
 
 ### Patrones reutilizables (de las features Regalo + Compartir viaje)
