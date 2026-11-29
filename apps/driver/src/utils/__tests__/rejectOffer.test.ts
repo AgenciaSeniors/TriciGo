@@ -1,22 +1,31 @@
 import { describe, it, expect, vi } from 'vitest';
 import { rejectOfferInBackground } from '../rejectOffer';
 
-function deps(reject: (rideId: string) => Promise<unknown>) {
+const SEEN = '2026-11-29T03:34:58.743363+00:00';
+
+function deps(reject: (rideId: string, seen: string | null) => Promise<unknown>, seen: () => string | null = () => SEEN) {
   const order: string[] = [];
   return {
     order,
+    seenExpiryOf: vi.fn((id: string) => { order.push(`seen:${id}`); return seen(); }),
     dismiss: vi.fn((id: string) => { order.push(`dismiss:${id}`); }),
-    reject: vi.fn((id: string) => { order.push(`reject:${id}`); return reject(id); }),
+    reject: vi.fn((id: string, s: string | null) => { order.push(`reject:${id}:${s}`); return reject(id, s); }),
     onError: vi.fn(),
   };
 }
 
 describe('rejectOfferInBackground', () => {
-  it('closes the card first, then tells the server', () => {
-    const d = deps(() => Promise.resolve({ status: 'rejected' }));
+  it('reads the card expiry, closes the card, then tells the server with that expiry', () => {
+    const d = deps(() => Promise.resolve('rejected'));
     rejectOfferInBackground('r1', d);
-    expect(d.order).toEqual(['dismiss:r1', 'reject:r1']);
+    expect(d.order).toEqual(['seen:r1', 'dismiss:r1', `reject:r1:${SEEN}`]);
     expect(d.onError).not.toHaveBeenCalled();
+  });
+
+  it('sends null when the card has no expiry', () => {
+    const d = deps(() => Promise.resolve('rejected'), () => null);
+    rejectOfferInBackground('r1', d);
+    expect(d.reject).toHaveBeenCalledWith('r1', null);
   });
 
   it('does not wait for the server: the card is closed while the call is still pending', () => {
@@ -24,7 +33,7 @@ describe('rejectOfferInBackground', () => {
     const d = deps(() => new Promise((resolve) => { settle = resolve; }));
     rejectOfferInBackground('r1', d);
     expect(d.dismiss).toHaveBeenCalledWith('r1');
-    settle({ status: 'rejected' });
+    settle('rejected');
   });
 
   it('reports a failed call and does not throw', async () => {
@@ -41,14 +50,25 @@ describe('rejectOfferInBackground', () => {
     const boom = new Error('no client');
     const d = deps(() => { throw boom; });
     expect(() => rejectOfferInBackground('r1', d)).not.toThrow();
-    expect(d.order).toEqual(['dismiss:r1', 'reject:r1']);
+    expect(d.order).toEqual(['seen:r1', 'dismiss:r1', `reject:r1:${SEEN}`]);
     expect(d.onError).toHaveBeenCalledWith('r1', boom);
   });
 
-  it('an answer of unavailable (migration not applied) is not an error', async () => {
-    const d = deps(() => Promise.resolve({ status: 'unavailable', nextRound: null }));
-    rejectOfferInBackground('r1', d);
-    await Promise.resolve();
-    expect(d.onError).not.toHaveBeenCalled();
+  it('still closes the card and refuses when reading the expiry fails', () => {
+    const boom = new Error('store gone');
+    const d = deps(() => Promise.resolve('rejected'), () => { throw boom; });
+    expect(() => rejectOfferInBackground('r1', d)).not.toThrow();
+    expect(d.dismiss).toHaveBeenCalledWith('r1');
+    expect(d.reject).toHaveBeenCalledWith('r1', null);
+    expect(d.onError).toHaveBeenCalledWith('r1', boom);
+  });
+
+  it('answers that change nothing (unavailable, offer_changed) are not errors', async () => {
+    for (const answer of ['unavailable', 'offer_changed']) {
+      const d = deps(() => Promise.resolve(answer));
+      rejectOfferInBackground('r1', d);
+      await Promise.resolve();
+      expect(d.onError).not.toHaveBeenCalled();
+    }
   });
 });

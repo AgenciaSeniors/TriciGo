@@ -24,6 +24,24 @@ CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS
 $$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
 GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
 CREATE SCHEMA IF NOT EXISTS stub AUTHORIZATION postgres;
+-- For the race steps of run.sh: waits (up to 10 s) until p_n sessions whose application_name matches
+-- p_app are blocked on a lock (p_lock) or sleeping in pg_sleep (not p_lock). True when they are.
+-- Owned by the superuser that builds the scaffold, SECURITY DEFINER: R3 calls it from inside
+-- find_best_drivers, where postgres (not a superuser) would not see other sessions' wait_event.
+CREATE FUNCTION stub.wait_for(p_app text, p_n int, p_lock boolean) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+BEGIN
+  FOR i IN 1..200 LOOP
+    PERFORM pg_stat_clear_snapshot();
+    IF (SELECT count(*) FROM pg_stat_activity
+         WHERE datname = current_database() AND application_name LIKE p_app
+           AND CASE WHEN p_lock THEN wait_event_type = 'Lock' ELSE wait_event = 'PgSleep' END) >= p_n THEN
+      RETURN true;
+    END IF;
+    PERFORM pg_sleep(0.05);
+  END LOOP;
+  RETURN false;
+END $$;
+GRANT EXECUTE ON FUNCTION stub.wait_for(text, int, boolean) TO PUBLIC;
 
 SET ROLE postgres;
 
@@ -43,7 +61,8 @@ CREATE TYPE public.ride_status AS ENUM ('searching', 'accepted', 'driver_en_rout
   'in_progress', 'arrived_at_destination', 'completed', 'canceled', 'disputed');
 
 CREATE TABLE public.users (id uuid PRIMARY KEY, is_test boolean NOT NULL DEFAULT false);
-CREATE TABLE public.driver_profiles (id uuid PRIMARY KEY, user_id uuid NOT NULL UNIQUE REFERENCES public.users(id));
+CREATE TABLE public.driver_profiles (id uuid PRIMARY KEY, user_id uuid NOT NULL UNIQUE REFERENCES public.users(id),
+  acceptance_rate numeric, total_rides_offered integer);
 CREATE TABLE public.customer_profiles (user_id uuid PRIMARY KEY, rating_avg numeric);
 CREATE TABLE public.user_blocks (blocker_id uuid NOT NULL, blocked_id uuid NOT NULL);
 CREATE TABLE public.rides (
@@ -82,7 +101,8 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $$;
 -- Every candidate within the radius it is given (0 = no limit), nearest first, as the live one ranks
--- them. rehearsal.fbd_fail = '1' makes it raise, to test a dispatch that errors.
+-- them. rehearsal.fbd_fail = '1' makes it raise, to test a dispatch that errors; rehearsal.fbd_wait_for =
+-- an application_name pattern makes it wait until such a session is blocked on a lock (race R3).
 CREATE FUNCTION public.find_best_drivers(p_pickup_lat double precision, p_pickup_lng double precision,
   p_service_type text, p_limit integer DEFAULT 5, p_radius_m integer DEFAULT 5000, p_is_delivery boolean DEFAULT false,
   p_estimated_trip_distance_m integer DEFAULT NULL::integer, p_package_category text DEFAULT NULL::text,
@@ -95,6 +115,9 @@ LANGUAGE plpgsql AS $$
 BEGIN
   IF coalesce(current_setting('rehearsal.fbd_fail', true), '') = '1' THEN
     RAISE EXCEPTION 'rehearsal: find_best_drivers failed';
+  END IF;
+  IF coalesce(current_setting('rehearsal.fbd_wait_for', true), '') <> '' THEN
+    PERFORM stub.wait_for(current_setting('rehearsal.fbd_wait_for'), 1, true);
   END IF;
   INSERT INTO stub.fbd_calls (radius_m) VALUES (p_radius_m);
   RETURN QUERY
@@ -134,12 +157,25 @@ CREATE TRIGGER trg_notify_driver_reoffer AFTER UPDATE OF status ON public.ride_o
   EXECUTE FUNCTION public.notify_driver_new_offer();
 CREATE TRIGGER trg_notify_dispatch_retry AFTER UPDATE OF dispatch_round ON public.rides
   FOR EACH ROW EXECUTE FUNCTION public.notify_dispatch_retry();
+-- The KPI triggers of production (00152, 00155; bodies of 00412): every offer insert and every status
+-- change updates the driver's driver_profiles row.
+CREATE TRIGGER ride_offers_increment_offered AFTER INSERT ON public.ride_offers
+  FOR EACH ROW EXECUTE FUNCTION public.tg_ride_offer_increment_offered();
+CREATE TRIGGER ride_offers_refresh_acceptance AFTER UPDATE OF status ON public.ride_offers
+  FOR EACH ROW EXECUTE FUNCTION public.tg_ride_offer_refresh_acceptance();
 
 DO $md5$
 BEGIN
   IF (SELECT md5(prosrc) || '/' || length(prosrc) FROM pg_proc
        WHERE oid = 'public.dispatch_ride(uuid,integer)'::regprocedure) IS DISTINCT FROM '36b69c9e4c3cb6235d780e41099ea150/5837' THEN
     RAISE EXCEPTION 'scaffold: dispatch_ride is not the production body';
+  END IF;
+  -- The two KPI trigger bodies as 00412 writes them (production to be confirmed, see the PR).
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.tg_ride_offer_increment_offered()'::regprocedure)
+       IS DISTINCT FROM '34482879e7d798ba9c96c5c8ae67a993'
+     OR (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.tg_ride_offer_refresh_acceptance()'::regprocedure)
+       IS DISTINCT FROM '3643ec69ce31c4bef3081e52fde629c4' THEN
+    RAISE EXCEPTION 'scaffold: a KPI trigger is not the 00412 body';
   END IF;
 END $md5$;
 
@@ -178,32 +214,23 @@ BEGIN
           ST_SetSRID(ST_MakePoint(-82.3666, 23.1357), 4326)::geography, 4000);
   RETURN public.dispatch_ride(p_id);
 END $$;
--- Calls reject_ride_offer as a signed-in user (p_uid NULL: a session without sub).
-CREATE FUNCTION stub.reject_as(p_uid uuid, p_ride uuid) RETURNS jsonb LANGUAGE plpgsql AS $$
+-- Calls reject_ride_offer as a signed-in user (p_uid NULL: a session without sub). p_seen is the
+-- offer_expires_at of the card; by default the offer's current expiry, as the app sends it.
+CREATE FUNCTION stub.reject_as(p_uid uuid, p_ride uuid, p_seen timestamptz DEFAULT 'infinity') RETURNS jsonb
+LANGUAGE plpgsql AS $$
 DECLARE v jsonb;
 BEGIN
+  IF p_seen = 'infinity' THEN
+    SELECT o.expires_at INTO p_seen FROM public.ride_offers o JOIN public.driver_profiles dp ON dp.id = o.driver_profile_id
+     WHERE o.ride_id = p_ride AND dp.user_id = p_uid;
+  END IF;
   PERFORM set_config('request.jwt.claim.sub', coalesce(p_uid::text, ''), true);
   SET LOCAL ROLE authenticated;
-  v := public.reject_ride_offer(p_ride);
+  v := public.reject_ride_offer(p_ride, p_seen);
   RESET ROLE;
   PERFORM set_config('request.jwt.claim.sub', '', true);
   RETURN v;
 END $$;
 GRANT USAGE ON SCHEMA stub TO PUBLIC;
--- For the race steps of run.sh: waits (up to 10 s) until p_n sessions whose application_name matches
--- p_app are blocked on a lock (p_lock) or sleeping in pg_sleep (not p_lock). True when they are.
-CREATE FUNCTION stub.wait_for(p_app text, p_n int, p_lock boolean) RETURNS boolean LANGUAGE plpgsql AS $$
-BEGIN
-  FOR i IN 1..200 LOOP
-    PERFORM pg_stat_clear_snapshot();
-    IF (SELECT count(*) FROM pg_stat_activity
-         WHERE application_name LIKE p_app
-           AND CASE WHEN p_lock THEN wait_event_type = 'Lock' ELSE wait_event = 'PgSleep' END) >= p_n THEN
-      RETURN true;
-    END IF;
-    PERFORM pg_sleep(0.05);
-  END LOOP;
-  RETURN false;
-END $$;
 
 RESET ROLE;

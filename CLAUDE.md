@@ -2054,26 +2054,32 @@ Diseño: `docs/superpowers/specs/2026-11-28-rider-offer-raise-design.md`. Plan: 
 
 Plan: `docs/superpowers/plans/2026-11-29-reject-offer-tg41.md`.
 
-- **`reject_ride_offer(p_ride_id)`** es la función del conductor:
+- **`reject_ride_offer(p_ride_id, p_offer_expires_at)`** es la función del conductor:
   - SECURITY DEFINER, solo para el conductor de la oferta (`driver_profiles.user_id = auth.uid()`).
   - Recibe el viaje, no la oferta: la app solo conoce el `ride_id`, y `UNIQUE (ride_id, driver_profile_id)` hace del par una oferta.
+  - **Va atada a la oferta que mostró la tarjeta:** `p_offer_expires_at` es su `offer_expires_at`. Cada reactivación le pone otra expiración: «Sube tu oferta», el «Ofrecer» y el cambio de tipo de soporte, el cron pasado el enfriamiento. Un rechazo que llega después responde `offer_changed` y deja la oferta nueva como está. Si no, en una red lenta el rechazo de la tarjeta vieja se llevaba la oferta subida. Hasta 1 ms de diferencia es la misma oferta; con NULL no se compara.
   - Pasa una oferta `pending` (viva o vencida) o `expired` a `rejected` con `responded_at`.
-  - Repetirla, o rechazar una `accepted` o `superseded`, no cambia nada (`already_rejected`, `not_open`).
-  - Bloquea el viaje y después relee la oferta, en el mismo orden que `accept_ride_v2` y `dispatch_ride`.
-  - Deja una fila en `rpc_attempt_log` por llamada.
-- **Una oferta `rejected` nunca se vuelve a ofrecer en un reintento:** `dispatch_ride` solo reactiva filas `expired` pasado `reoffer_cooldown_s`. La 00711 lo comprueba al aplicarse. `raise_ride_fare` (00708) sí la vuelve a ofrecer, a propósito.
-- **La ronda inmediata.** Si era la última oferta viva de un viaje que sigue buscando, ya despachado y no programado para más tarde, llama a `dispatch_ride`.
-  - Una ronda que no ofrece a nadie se deshace en una subtransacción. `dispatch_ride` sube `dispatch_round` y `last_dispatched_at` aunque cree 0 ofertas, así que quedarse con esa ronda correría el cron de reintentos 30 s y le mandaría al pasajero un «Seguimos buscando» inútil.
-  - Ese es el caso común: casi todos los rechazos llegan dentro de los 45 s de la etapa 1, donde los cercanos ya tenían la oferta.
+  - Repetirla, o rechazar una `accepted` o `superseded`, no cambia nada (`already_rejected`, `not_open`), y esas respuestas no bloquean nada.
+  - Si hay algo que cambiar, bloquea el viaje y relee la oferta, en el mismo orden que `accept_ride_v2` y `dispatch_ride`.
+  - Responde solo `status` y `offer_status`. Lo de la ronda va a `rpc_attempt_log`, una fila por llamada: si no, el conductor sabría si otros tienen la oferta.
+- **Una oferta `rejected` nunca se vuelve a ofrecer en un reintento:** `dispatch_ride` solo reactiva filas `expired` pasado `reoffer_cooldown_s`. La 00711 lo comprueba al aplicarse (no puede haber un `'rejected'` en el cuerpo). `raise_ride_fare` (00708) y `admin_offer_ride_to_driver` (00628) sí la vuelven a ofrecer, a propósito.
+- **La ronda inmediata.** Si la oferta rechazada estaba viva y era la última de un viaje que sigue buscando, ya despachado y no programado para más tarde, llama a `dispatch_ride`.
+  - Una oferta ya vencida no frenaba al cron de reintentos, así que no lanza ronda: el viaje lo toma el cron. Así la función tampoco toca las filas que está bloqueando el cron que vence ofertas.
+  - Una ronda que no ofrece a nadie se deshace en una subtransacción. `dispatch_ride` sube `dispatch_round` y `last_dispatched_at` aunque cree 0 ofertas, así que quedarse con esa ronda correría el cron de reintentos 30 s y le mandaría al pasajero un «Seguimos buscando» inútil. Ese es el caso común: casi todos los rechazos llegan dentro de los 45 s de la etapa 1, donde los cercanos ya tenían la oferta.
+  - **La ronda espera como mucho 500 ms un bloqueo** (`lock_timeout` dentro de la subtransacción, la mitad del `deadlock_timeout` de prod). Los triggers de KPI de `ride_offers` (00412) actualizan `driver_profiles`. El rechazo tiene la fila de su conductor, y la ronda necesita la de cada conductor al que le ofrece, que la aceptación de otro conductor puede tener mientras espera la del primero. Sin el límite, el detector de deadlocks podía abortar la aceptación. Con él, la ronda cede, el rechazo queda y la ronda la corre el cron.
   - Un error del despacho no deshace el rechazo: queda `dispatch_failed` y el viaje lo toma el cron.
-- **App del conductor:** `handleReject` cierra la tarjeta como antes y después llama a `rideOfferService.reject` sin esperarlo (`rejectOfferInBackground`). Antes de la migración la llamada responde `unavailable` (`PGRST202`) y no pasa nada más.
+- **App del conductor:** `handleReject` lee el `offer_expires_at` de la tarjeta, la cierra como antes y después llama a `rideOfferService.reject` sin esperarlo (`rejectOfferInBackground`). Antes de la migración la llamada responde `unavailable` (`PGRST202`) y no pasa nada más.
 - **Una migración que redefina `dispatch_ride`** tiene que conservar `WHERE ride_offers.status = 'expired'` en su `ON CONFLICT`, o los rechazados vuelven a sonar.
-- **Ensayo:** `supabase/tests/00711/run.sh`. Necesita PostGIS: corre el `dispatch_ride` real, reconstruido de los parches de 00524, 00525, 00630 y 00685 y comprobado por md5. Tiene dos carreras con sesiones paralelas, que dependen de `pg_stat_activity`. El nombre de la base sale de la carpeta, así que dos corridas a la vez de la misma carpeta se pisan: para correr en paralelo, copiar la carpeta con otro nombre.
+- **Ensayo:** `supabase/tests/00711/run.sh`.
+  - Necesita PostGIS: corre el `dispatch_ride` real, reconstruido de los parches de 00524, 00525, 00630 y 00685, y los dos triggers de KPI de 00412, todo comprobado por md5.
+  - Tres carreras con sesiones paralelas (R1–R3) que se ordenan mirando `pg_stat_activity` de su propia base. La función que espera es SECURITY DEFINER del superusuario: `postgres` no ve el `wait_event` de otras sesiones.
+  - El nombre de la base y del rol de prueba salen de la carpeta, así que dos corridas a la vez de la misma carpeta se pisan. Para correr en paralelo, copiar la carpeta con otro nombre.
 - **Diagnóstico:**
   ```sql
   SELECT outcome, metadata->>'next_round' AS next_round, count(*) FROM rpc_attempt_log
   WHERE rpc_name = 'reject_ride_offer' AND created_at > now() - interval '7 days' GROUP BY 1, 2 ORDER BY 3 DESC;
   ```
+  Muchos `offer_changed` querrían decir que la app manda la expiración en otro formato.
 
 ### Patrones reutilizables (de las features Regalo + Compartir viaje)
 

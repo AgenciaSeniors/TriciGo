@@ -12,7 +12,8 @@ MIG="${1:?usage: run.sh none|<migration file>}"
 BIN="${PGBIN:-/usr/lib/postgresql/16/bin}"
 CONN=(-h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5433}" -U "${PGUSER:-pgtest}")
 DB="rehearsal_$(basename "$DIR")"
-GRANTEE=rehearsal_00711_grantee
+# Named after the database, so two runs from different folders do not share it.
+GRANTEE="${DB}_grantee"
 db() { "$BIN/psql" "${CONN[@]}" -d "$DB" -qAt -v ON_ERROR_STOP=1 "$@"; }
 
 # A fresh database with the scaffold and the failure table.
@@ -35,7 +36,7 @@ read_fails() {
 }
 body_md5() {
   local out
-  out=$(db -c "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.reject_ride_offer(uuid)'::regprocedure") || { echo "could not read the body" >&2; exit 2; }
+  out=$(db -c "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.reject_ride_offer(uuid,timestamptz)'::regprocedure") || { echo "could not read the body" >&2; exit 2; }
   printf '%s' "${out//$'\r'/}"
 }
 
@@ -45,6 +46,8 @@ U1=00000000-0000-0000-0000-0000000000d1
 U2=00000000-0000-0000-0000-0000000000d2
 RA=40000000-0000-0000-0000-0000000000a1
 RB=40000000-0000-0000-0000-0000000000b1
+RX=40000000-0000-0000-0000-0000000000c1
+RY=40000000-0000-0000-0000-0000000000c2
 # Two sessions at once. tests.sql reads what they left (R1, R2). A holder takes the ride lock and keeps
 # it until the refusals are blocked on it, so the order does not depend on timing.
 races() {
@@ -77,6 +80,31 @@ races() {
   PGAPPNAME=race_rej2 db -c "SELECT stub.wait_for('race_holder', 1, false); SELECT stub.reject_as('$U2', '$RB');" >/dev/null 2>&1 &
   local rej2=$!
   wait "$holder" "$rej1" "$rej2"
+
+  # R3: D1 refuses ride X (its round offers X to D2) while D2 accepts ride Y, where D1 also had an
+  # offer. The KPI triggers of ride_offers (00412) lock driver_profiles rows: the accept holds D2's and
+  # needs D1's, the round holds D1's and needs D2's. The accept starts waiting first, so without the
+  # round's lock_timeout the deadlock detector would abort the accept.
+  db -c "SELECT stub.set_candidates(ARRAY['D1']); SELECT stub.new_ride('$RX', 90);
+         SELECT stub.set_candidates(ARRAY['D1', 'D2']); SELECT stub.new_ride('$RY', 20, '00000000-0000-0000-0000-0000000000a2');" >/dev/null || { echo "could not set up R3"; exit 2; }
+  # The accept, as accept_ride_v2 writes it: ride lock, its offer accepted, then the others superseded.
+  PGAPPNAME=race_acc db -c "BEGIN;
+    SELECT 1 FROM public.rides WHERE id = '$RY' FOR UPDATE;
+    UPDATE public.ride_offers SET status = 'accepted', responded_at = now() WHERE ride_id = '$RY' AND driver_profile_id = '$D2';
+    SELECT stub.wait_for('race_rej3_go', 1, false);
+    UPDATE public.ride_offers SET status = 'superseded', responded_at = now() WHERE ride_id = '$RY' AND driver_profile_id <> '$D2' AND status = 'pending';
+    UPDATE public.rides SET status = 'accepted', driver_id = '$D2' WHERE id = '$RY';
+    COMMIT;" >/dev/null 2>&1 &
+  holder=$!
+  # The refusal waits until the accept holds D2's row, then pauses inside find_best_drivers (after its
+  # own offer took D1's row) until the accept is blocked on D1's row.
+  PGAPPNAME=race_rej3 db -c "SELECT stub.wait_for('race_acc', 1, false);
+    SELECT set_config('application_name', 'race_rej3_go', false);
+    SELECT set_config('rehearsal.fbd_wait_for', 'race_acc', false);
+    SELECT stub.set_candidates(ARRAY['D1', 'D2']);
+    SELECT stub.reject_as('$U1', '$RX');" >/dev/null 2>&1 &
+  rej=$!
+  wait "$holder" "$rej"
 }
 
 fresh
@@ -116,6 +144,15 @@ if [ "$MIG" != none ]; then
          END \$p\$;" >/dev/null || { echo "could not set up N2"; exit 2; }
   out=$(apply "$MIG" 2>&1) && fails+=$'\n'"N2 a dispatch_ride that re-arms rejected offers stops the migration (it applied)"
   case "$out" in *"no longer re-arms only expired offers"*) ;; *) fails+=$'\n'"N2 it stops it with its own message";; esac
+
+  # N6: one that re-arms rejected offers in an OR next to the expired clause stops it too.
+  fresh
+  db -c "SET ROLE postgres; DO \$p\$ DECLARE v text; BEGIN
+           v := pg_get_functiondef('public.dispatch_ride(uuid,integer)'::regprocedure);
+           EXECUTE replace(v, 'WHERE ride_offers.status = ''expired''', 'WHERE (ride_offers.status = ''expired'' OR ride_offers.status = ''rejected'')');
+         END \$p\$;" >/dev/null || { echo "could not set up N6"; exit 2; }
+  out=$(apply "$MIG" 2>&1) && fails+=$'\n'"N6 a dispatch_ride with an OR for rejected offers stops the migration (it applied)"
+  case "$out" in *"no longer re-arms only expired offers"*) ;; *) fails+=$'\n'"N6 it stops it with its own message";; esac
 
   # N3: a client that can execute dispatch_ride stops it.
   fresh

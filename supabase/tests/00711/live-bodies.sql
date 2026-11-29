@@ -1,6 +1,8 @@
 -- Live bodies the 00711 rehearsal runs, byte for byte: dispatch_ride after 00685 (rebuilt from the
 -- in-place patches of 00524, 00525, 00630 and 00685 in git; its md5 is checked in scaffold.sql against the
--- one CLAUDE.md records for production) and _dispatch_same_test_world (00685).
+-- one CLAUDE.md records for production), _dispatch_same_test_world (00685), and the two ride_offers
+-- triggers that lock driver_profiles rows: tg_ride_offer_increment_offered and
+-- tg_ride_offer_refresh_acceptance (00412, the last migration that defines them).
 CREATE OR REPLACE FUNCTION public.dispatch_ride(p_ride_id uuid, p_radius_m integer DEFAULT 5000)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -131,3 +133,55 @@ AS $fn$
   SELECT COALESCE((SELECT u.is_test FROM public.users u WHERE u.id = p_customer_id), false)
        = COALESCE((SELECT u.is_test FROM public.users u WHERE u.id = p_driver_user_id), false);
 $fn$;
+
+CREATE OR REPLACE FUNCTION public.tg_ride_offer_increment_offered()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+BEGIN
+  PERFORM set_config('app.trusted_driver_update', '1', true);
+  UPDATE driver_profiles
+     SET total_rides_offered = COALESCE(total_rides_offered, 0) + 1
+   WHERE id = NEW.driver_profile_id;
+  RETURN NEW;
+END;
+$function$;
+
+-- 4) tg_ride_offer_refresh_acceptance — acceptance_rate.
+CREATE OR REPLACE FUNCTION public.tg_ride_offer_refresh_acceptance()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  v_total    integer;
+  v_accepted integer;
+BEGIN
+  -- Only act on terminal-state transitions
+  IF NEW.status = OLD.status THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT COUNT(*) INTO v_total
+  FROM ride_offers
+  WHERE driver_profile_id = NEW.driver_profile_id;
+
+  SELECT COUNT(*) INTO v_accepted
+  FROM ride_offers
+  WHERE driver_profile_id = NEW.driver_profile_id
+    AND status = 'accepted';
+
+  PERFORM set_config('app.trusted_driver_update', '1', true);
+  UPDATE driver_profiles
+     SET acceptance_rate = CASE
+       WHEN v_total = 0 THEN 100.0
+       ELSE LEAST(100.0, ROUND(100.0 * v_accepted::numeric / v_total, 1))
+     END
+   WHERE id = NEW.driver_profile_id;
+
+  RETURN NEW;
+END;
+$function$;

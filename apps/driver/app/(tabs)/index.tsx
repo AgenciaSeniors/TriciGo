@@ -1142,12 +1142,15 @@ function NativeDriverHomeScreen() {
   // Explicit refusal: remember it, so the 30s poll cannot hand the same
   // offer straight back with a fresh notification. Then tell the server
   // (TG-41): the offer stops being pending and the next dispatch round can
-  // start at once instead of when the offer expires. Never awaited.
+  // start at once instead of when the offer expires. Never awaited. The
+  // card's expiry binds the refusal to the offer the driver saw.
   const handleReject = useCallback(
     (rideId: string) =>
       rejectOfferInBackground(rideId, {
+        seenExpiryOf: (id) =>
+          useDriverRideStore.getState().incomingRequests.find((r) => r.id === id)?.offer_expires_at ?? null,
         dismiss: dismissRequest,
-        reject: (id) => rideOfferService.reject(id),
+        reject: (id, seen) => rideOfferService.reject(id, seen),
         onError: (id, err) => logger.warn('[Offer] refusal did not reach the server', { rideId: id, error: getErrorMessage(err) }),
       }),
     [dismissRequest],
