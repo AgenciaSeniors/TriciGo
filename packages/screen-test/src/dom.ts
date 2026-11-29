@@ -1,0 +1,178 @@
+// ============================================================
+// Screen tests — render a screen into jsdom and act on it like a person:
+// find text and buttons by what they say, type into a field, press.
+//
+// Every action runs inside React's act(), so state updates, effects and the
+// promises they start settle before the next line of the test.
+// ============================================================
+
+import { act, createElement, type ComponentType } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { vi } from 'vitest';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+export interface RenderedScreen {
+  container: HTMLElement;
+  unmount(): Promise<void>;
+}
+
+const mounted: RenderedScreen[] = [];
+
+export async function renderScreen<P extends object>(Screen: ComponentType<P>, props?: P): Promise<RenderedScreen> {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  let root: Root | null = createRoot(container);
+  await act(async () => {
+    root!.render(createElement(Screen, (props ?? {}) as P));
+  });
+  const rendered: RenderedScreen = {
+    container,
+    async unmount() {
+      if (!root) return;
+      const r = root;
+      root = null;
+      await act(async () => r.unmount());
+      container.remove();
+    },
+  };
+  mounted.push(rendered);
+  return rendered;
+}
+
+/** Unmount whatever the test left rendered. The screen-test setup calls it after each test. */
+export async function cleanupScreens(): Promise<void> {
+  while (mounted.length) await mounted.pop()!.unmount();
+  document.body.innerHTML = '';
+}
+
+/**
+ * Lets pending promises (a request to the fake backend goes through several)
+ * and timers scheduled with 0 ms run. Works with real and with fake timers.
+ */
+export async function flush(): Promise<void> {
+  await act(async () => {
+    for (let i = 0; i < 3; i++) {
+      if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(0);
+      else await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+  });
+}
+
+/** Moves fake timers forward (vi.useFakeTimers()) and lets the screen react. */
+export async function advance(ms: number): Promise<void> {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+  await flush();
+}
+
+function normalize(s: string | null | undefined): string {
+  return (s ?? '').replace(/\s+/g, ' ').trim();
+}
+
+/** Text the person can read on screen: the whole document, modals and portals included. */
+export function screenText(): string {
+  return normalize(document.body.textContent);
+}
+
+function matches(text: string, expected: string | RegExp): boolean {
+  return typeof expected === 'string' ? text === normalize(expected) : expected.test(text);
+}
+
+/**
+ * The innermost elements whose own text is `expected` (a string must match the
+ * whole text, after collapsing spaces).
+ */
+export function queryAllByText(expected: string | RegExp): HTMLElement[] {
+  const all = Array.from(document.body.querySelectorAll<HTMLElement>('*'));
+  const hits = all.filter((el) => matches(normalize(el.textContent), expected));
+  return hits.filter((el) => !hits.some((other) => other !== el && el.contains(other)));
+}
+
+export function getByText(expected: string | RegExp): HTMLElement {
+  const hits = queryAllByText(expected);
+  if (hits.length === 0) {
+    throw new Error(`No element with text ${String(expected)}. Screen text: «${screenText()}»`);
+  }
+  return hits[0]!;
+}
+
+/** Buttons (role="button", <button>) whose text or accessible name is `name`. */
+export function queryAllButtons(name: string | RegExp): HTMLElement[] {
+  const buttons = Array.from(document.body.querySelectorAll<HTMLElement>('[role="button"], button'));
+  return buttons.filter(
+    (b) => matches(normalize(b.textContent), name) || matches(normalize(b.getAttribute('aria-label')), name),
+  );
+}
+
+export function getButton(name: string | RegExp): HTMLElement {
+  const hits = queryAllButtons(name);
+  if (hits.length !== 1) {
+    throw new Error(`Expected one button named ${String(name)}, found ${hits.length}. Screen text: «${screenText()}»`);
+  }
+  return hits[0]!;
+}
+
+/** True when the button does not respond to a press (react-native-web sets aria-disabled; DOM buttons set disabled). */
+export function isDisabled(el: HTMLElement): boolean {
+  return el.getAttribute('aria-disabled') === 'true' || (el as HTMLButtonElement).disabled === true;
+}
+
+export async function press(el: HTMLElement): Promise<void> {
+  await act(async () => {
+    el.click();
+  });
+  await flush();
+}
+
+/** Text fields: <input> and <textarea>, by placeholder or accessible name. */
+export function getField(name: string | RegExp): HTMLInputElement | HTMLTextAreaElement {
+  const fields = Array.from(document.body.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea'));
+  const hits = fields.filter(
+    (f) => matches(normalize(f.getAttribute('placeholder')), name) || matches(normalize(f.getAttribute('aria-label')), name),
+  );
+  if (hits.length !== 1) {
+    throw new Error(`Expected one field named ${String(name)}, found ${hits.length}.`);
+  }
+  return hits[0]!;
+}
+
+/** A <select> by its accessible name. */
+export function getSelect(name: string | RegExp): HTMLSelectElement {
+  const hits = Array.from(document.body.querySelectorAll<HTMLSelectElement>('select')).filter((s) =>
+    matches(normalize(s.getAttribute('aria-label')), name),
+  );
+  if (hits.length !== 1) {
+    throw new Error(`Expected one select named ${String(name)}, found ${hits.length}.`);
+  }
+  return hits[0]!;
+}
+
+/** Pick an option of a <select> as the person would, by its value. */
+export async function selectOption(select: HTMLSelectElement, value: string): Promise<void> {
+  if (!Array.from(select.options).some((o) => o.value === value)) {
+    throw new Error(`The select has no option ${value}: ${Array.from(select.options).map((o) => o.value).join(', ')}`);
+  }
+  const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!;
+  await act(async () => {
+    setter.call(select, value);
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await flush();
+}
+
+/**
+ * Replace the field's value as if the person typed it. React tracks the value
+ * set through the property, so it is set with the prototype's setter and an
+ * input event is dispatched, which is what React listens to.
+ */
+export async function typeInto(field: HTMLInputElement | HTMLTextAreaElement, value: string): Promise<void> {
+  const proto = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, 'value')!.set!;
+  await act(async () => {
+    setter.call(field, value);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await flush();
+}
