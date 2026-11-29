@@ -235,6 +235,48 @@ describe('check-sms-balance (TG-29)', () => {
     expect(emails.length).toBe(2);
   });
 
+  // Codex bot review of #1305: after a partial top-up the next email is the next time it gets worse,
+  // not a reminder counted from an old email.
+  it('a partial top-up restarts the reminders: none on that run nor on the next one', async () => {
+    balance = 15;
+    db.samples = [{ taken_at: at(30), balance_usd: 0.1 }];
+    db.config.set('sms_balance_status', 'empty');
+    db.config.set('sms_balance_alerted_status', 'empty');
+    db.config.set('sms_balance_alerted_at', at(25 * 60));
+    const first = await run();
+    expect(first.body.status).toBe('low');
+    expect(first.body.alert).toBeNull();
+    expect(db.config.get('sms_balance_alerted_status')).toBe('low');
+    expect(db.config.get('sms_balance_alerted_at')).toBe(at(0));
+
+    vi.setSystemTime(NOW + 30 * 60_000);
+    balance = 14.9;
+    const second = await run();
+    expect(second.body.status).toBe('low');
+    expect(second.body.alert).toBeNull();
+    expect(emails).toEqual([]);
+
+    // 24 h after the top-up, still low: the reminder of 'low'.
+    vi.setSystemTime(NOW + 24 * 60 * 60_000);
+    db.samples = [];
+    balance = 14;
+    const third = await run();
+    expect(third.body.alert).toBe('reminder');
+    expect(emails.length).toBe(2);
+  });
+
+  it('a lost baseline stamp is a 502, not a silent 200', async () => {
+    balance = 15;
+    db.samples = [{ taken_at: at(30), balance_usd: 0.1 }];
+    db.config.set('sms_balance_status', 'empty');
+    db.config.set('sms_balance_alerted_status', 'empty');
+    db.config.set('sms_balance_alerted_at', at(30));
+    db.failKeys = new Set(['sms_balance_alerted_at']);
+    const { status, body } = await run();
+    expect(status).toBe(502);
+    expect(body.detail.join(' ')).toContain('baseline');
+  });
+
   it('the recovery email does not claim more than is true', async () => {
     balance = 100;
     db.config.set('sms_balance_status', 'short');

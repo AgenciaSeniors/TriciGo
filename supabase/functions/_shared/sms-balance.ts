@@ -118,6 +118,11 @@ export interface AlertDecision {
    * sms_balance_alerted_status, the caller stores it without sending anything.
    */
   baseline: BalanceLevel;
+  /**
+   * A top-up lowered the baseline: the caller stores now as sms_balance_alerted_at too, so the
+   * reminders of the new level count from the top-up and not from an older email.
+   */
+  restartReminders?: boolean;
 }
 
 /** True when the balance is higher than the latest earlier sample (a top-up). */
@@ -137,7 +142,7 @@ export function isTopUp(samples: BalanceSample[], nowMs: number, balanceUsd: num
  * After a top-up that leaves the balance better but still not ok (empty, then $15), the better
  * level becomes the baseline without an email: otherwise the next 'short' would not count as
  * worse than the 'empty' already told, and the early warning before the second exhaustion would
- * not go out.
+ * not go out. Its reminders count from the top-up (restartReminders).
  */
 export function decideBalanceAlert(input: AlertInput): AlertDecision {
   const told: BalanceLevel = isBalanceLevel(input.alertedStatus)
@@ -146,9 +151,10 @@ export function decideBalanceAlert(input: AlertInput): AlertDecision {
       ? input.prevStatus
       : 'ok';
   // A partial top-up (better, still not ok) makes that level the new baseline, and that run sends
-  // nothing: the next email is the next time it gets worse, or the reminder of the new level.
+  // nothing. The reminder clock starts again there: the next email is the next time it gets worse,
+  // or the reminder of the new level once its interval has passed since the top-up.
   if (input.toppedUp && input.level !== 'ok' && LEVEL_RANK[input.level] < LEVEL_RANK[told]) {
-    return { kind: null, baseline: input.level };
+    return { kind: null, baseline: input.level, restartReminders: true };
   }
 
   if (input.level === 'ok') return { kind: told === 'ok' ? null : 'recovery', baseline: told };

@@ -150,18 +150,19 @@ describe('top-ups', () => {
 
   it('a partial top-up after empty becomes the baseline without an email', () => {
     const r = decideBalanceAlert({ ...d, level: 'low', toppedUp: true });
-    expect(r).toEqual({ kind: null, baseline: 'low' });
+    expect(r).toEqual({ kind: null, baseline: 'low', restartReminders: true });
   });
 
   // Codex bot review of #1305: the run that lowers the baseline sent a reminder when the last
   // email was older than the new level's reminder interval.
-  it('the run that lowers the baseline sends nothing, however old the last email is', () => {
-    expect(decideBalanceAlert({ ...d, level: 'short', toppedUp: true, lastAlertMs: NOW - 3 * HOUR })).toEqual({ kind: null, baseline: 'short' });
-    expect(decideBalanceAlert({ ...d, level: 'low', toppedUp: true, lastAlertMs: NOW - 30 * HOUR })).toEqual({ kind: null, baseline: 'low' });
-    expect(decideBalanceAlert({ ...d, level: 'short', toppedUp: true, lastAlertMs: Number.NaN })).toEqual({ kind: null, baseline: 'short' });
+  it('the run that lowers the baseline sends nothing, however old the last email is, and restarts the reminders', () => {
+    const quiet = (level: 'short' | 'low') => ({ kind: null, baseline: level, restartReminders: true });
+    expect(decideBalanceAlert({ ...d, level: 'short', toppedUp: true, lastAlertMs: NOW - 3 * HOUR })).toEqual(quiet('short'));
+    expect(decideBalanceAlert({ ...d, level: 'low', toppedUp: true, lastAlertMs: NOW - 30 * HOUR })).toEqual(quiet('low'));
+    expect(decideBalanceAlert({ ...d, level: 'short', toppedUp: true, lastAlertMs: Number.NaN })).toEqual(quiet('short'));
   });
 
-  it('after that, the reminders of the new level run from the last email', () => {
+  it('after that, the reminder of the new level comes once its interval has passed', () => {
     expect(decideBalanceAlert({ ...d, level: 'short', alertedStatus: 'short', lastAlertMs: NOW - 3 * HOUR }).kind).toBe('reminder');
   });
 
