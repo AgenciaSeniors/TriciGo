@@ -140,12 +140,16 @@ export function isTopUp(samples: BalanceSample[], nowMs: number, balanceUsd: num
  * not go out.
  */
 export function decideBalanceAlert(input: AlertInput): AlertDecision {
-  let told: BalanceLevel = isBalanceLevel(input.alertedStatus)
+  const told: BalanceLevel = isBalanceLevel(input.alertedStatus)
     ? input.alertedStatus
     : isBalanceLevel(input.prevStatus)
       ? input.prevStatus
       : 'ok';
-  if (input.toppedUp && input.level !== 'ok' && LEVEL_RANK[input.level] < LEVEL_RANK[told]) told = input.level;
+  // A partial top-up (better, still not ok) makes that level the new baseline, and that run sends
+  // nothing: the next email is the next time it gets worse, or the reminder of the new level.
+  if (input.toppedUp && input.level !== 'ok' && LEVEL_RANK[input.level] < LEVEL_RANK[told]) {
+    return { kind: null, baseline: input.level };
+  }
 
   if (input.level === 'ok') return { kind: told === 'ok' ? null : 'recovery', baseline: told };
   if (LEVEL_RANK[input.level] > LEVEL_RANK[told]) return { kind: 'escalation', baseline: told };
