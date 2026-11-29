@@ -66,6 +66,8 @@ export type {
 export { rideAssistService, RIDE_ASSIST_UNAVAILABLE, isProposalGone } from './services/ride-assist.service';
 export { AppError } from './errors';
 export { fareRaiseService, FARE_RAISE_UNAVAILABLE } from './services/fare-raise.service';
+export { rideOfferService } from './services/ride-offer.service';
+export type { RideOfferRejectResult, RideOfferRejectStatus, RideOfferNextRound } from './services/ride-offer.service';
 export type { FareRaiseResult, RideFareRaises, FareRaiseRow } from './services/fare-raise.service';
 export type {
   SupportWaitingRide,

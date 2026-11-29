@@ -16,7 +16,7 @@ import Toast from 'react-native-toast-message';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from '@tricigo/i18n';
-import { driverService, getSupabaseClient, walletService, useFeatureFlag, notificationService, trackValidationEvent, serverNowMs } from '@tricigo/api';
+import { driverService, getSupabaseClient, walletService, useFeatureFlag, notificationService, trackValidationEvent, serverNowMs, rideOfferService } from '@tricigo/api';
 import {
   cubaTimeZone,
   HAVANA_CENTER,
@@ -38,6 +38,7 @@ import { useDriverStore } from '@/stores/driver.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { useNotificationStore } from '@/stores/notification.store';
 import { useDriverRideStore } from '@/stores/ride.store';
+import { rejectOfferInBackground } from '@/utils/rejectOffer';
 import {
   useDriverRideInit,
   useIncomingRequests,
@@ -1139,8 +1140,18 @@ function NativeDriverHomeScreen() {
 
   const handleAccept = useCallback((rideId: string) => acceptRide(rideId), [acceptRide]);
   // Explicit refusal: remember it, so the 30s poll cannot hand the same
-  // offer straight back with a fresh notification.
-  const handleReject = useCallback((rideId: string) => dismissRequest(rideId), [dismissRequest]);
+  // offer straight back with a fresh notification. Then tell the server
+  // (TG-41): the offer stops being pending and the next dispatch round can
+  // start at once instead of when the offer expires. Never awaited.
+  const handleReject = useCallback(
+    (rideId: string) =>
+      rejectOfferInBackground(rideId, {
+        dismiss: dismissRequest,
+        reject: (id) => rideOfferService.reject(id),
+        onError: (id, err) => logger.warn('[Offer] refusal did not reach the server', { rideId: id, error: getErrorMessage(err) }),
+      }),
+    [dismissRequest],
+  );
   // Silent expiry (countdown hit 0, driver never touched the card): drop it
   // locally only, WITHOUT remembering it — otherwise a distracted driver's
   // un-acted offer would be suppressed for the session and the server
