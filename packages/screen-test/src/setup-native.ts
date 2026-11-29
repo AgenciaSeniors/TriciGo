@@ -1,5 +1,5 @@
 // Screen tests — runs before every screen test of the React Native apps
-// (see nativeScreenProject in ./config.ts).
+// (see nativeScreenProject in ./config.mjs).
 import { afterEach, beforeEach, vi } from 'vitest';
 import { i18n, initI18n } from '@tricigo/i18n';
 import AsyncStorage from '@react-native-async-storage/async-storage';

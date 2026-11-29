@@ -10,9 +10,15 @@
     "./dom": "./src/dom.ts",
     "./fakeSupabase": "./src/fakeSupabase.ts",
     "./i18n": "./src/i18n.ts",
-    "./native": "./src/config.ts",
+    "./native": {
+      "types": "./src/config.d.mts",
+      "default": "./src/config.mjs"
+    },
     "./expo-router": "./src/stubs/expo-router.ts",
-    "./web": "./src/web.ts"
+    "./web": {
+      "types": "./src/web.d.mts",
+      "default": "./src/web.mjs"
+    }
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",
@@ -20,9 +26,11 @@
     "@tricigo/i18n": "workspace:*",
     "react-native-web": "~0.21.2"
   },
+  "devDependencies": {
+    "vitest": "^4.0.18"
+  },
   "peerDependencies": {
     "react": "19.2.0",
-    "react-dom": "19.2.0",
-    "vitest": "^4.0.18"
+    "react-dom": "19.2.0"
   }
 }

@@ -8,7 +8,7 @@ const src = fileURLToPath(new URL('./src', import.meta.url));
 // the offline queues and services, where a silent bug is most expensive.
 // `screens`: whole screens rendered into jsdom (*.test.tsx), with
 // react-native as react-native-web and the Expo modules stubbed; see
-// packages/screen-test/src/config.ts. Screens live in app/, where expo-router turns
+// packages/screen-test/src/config.mjs. Screens live in app/, where expo-router turns
 // every file into a route, so their tests live in src/screens/__tests__.
 export default defineConfig({
   test: {

@@ -1,5 +1,5 @@
 // ============================================================
-// Screen tests — what `react-native` resolves to (see ./config.ts).
+// Screen tests — what `react-native` resolves to (see ./config.mjs).
 //
 // react-native-web renders the real component tree into react-dom, so a screen
 // keeps its own layout components (View, Pressable, TextInput, Modal, Animated)

@@ -11,15 +11,19 @@
 // A test file is `src/screens/__tests__/<name>.screen.test.tsx`; the project runs
 // every `src/**/*.test.tsx`. Usage, in an app's vitest.config.ts:
 //   projects: [unitProject, nativeScreenProject(appRoot)]
+//
+// Plain JavaScript on purpose, with its types in ./config.d.mts: vitest loads an
+// app's vitest.config.ts with Node itself, and Node 20 (CI) cannot run a .ts file
+// imported from a package. Everything else in this package goes through vite and
+// stays TypeScript.
 // ============================================================
 
 import { fileURLToPath } from 'node:url';
-import type { Plugin } from 'vite';
 
-const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
+const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 
 // Native-only modules a screen imports, and the stand-in each one gets.
-const NATIVE_STUBS: Record<string, string> = {
+const NATIVE_STUBS = {
   'react-native': here('./react-native.ts'),
   'expo-router': here('./stubs/expo-router.ts'),
   '@expo/vector-icons': here('./stubs/vector-icons.tsx'),
@@ -47,28 +51,30 @@ const NATIVE_STUBS: Record<string, string> = {
  * Metro resolves it to an asset id; here it becomes an object with the path, so
  * an <Image> renders without loading a binary file as JavaScript.
  */
-export function assetRequirePlugin(): Plugin {
+/** @returns {import('vitest/config').Plugin} */
+export function assetRequirePlugin() {
   const ASSET = /\brequire\(\s*(['"])([^'"]+\.(?:png|jpe?g|gif|webp|bmp|svg|ttf|otf|mp3|wav|mp4|lottie|json))\1\s*\)/g;
   return {
     name: 'tricigo-screen-test-asset-require',
     enforce: 'pre',
     transform(code, id) {
-      if (id.includes('node_modules') || !/\.[jt]sx?$/.test(id.split('?')[0]!)) return null;
+      if (id.includes('node_modules') || !/\.[jt]sx?$/.test(id.split('?')[0])) return null;
       if (!ASSET.test(code)) return null;
       ASSET.lastIndex = 0;
-      return { code: code.replace(ASSET, (_m, _q, path: string) => `({ uri: ${JSON.stringify(path)} })`), map: null };
+      return { code: code.replace(ASSET, (_m, _q, path) => `({ uri: ${JSON.stringify(path)} })`), map: null };
     },
   };
 }
 
-export function nativeScreenProject(appSrc: string) {
+/** @param {string} appSrc @returns {import('vitest/config').TestProjectInlineConfiguration} */
+export function nativeScreenProject(appSrc) {
   return {
     plugins: [assetRequirePlugin()],
     resolve: {
       alias: [
         { find: '@', replacement: appSrc },
         ...Object.entries(NATIVE_STUBS).map(([find, replacement]) => ({
-          find: new RegExp(`^${find.replace(/[.*+?^${}()|[\]\/]/g, '\$&')}$`),
+          find: new RegExp(`^${find.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}$`),
           replacement,
         })),
       ],

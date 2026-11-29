@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config';
 import { fileURLToPath } from 'node:url';
-import { nativeScreenProject } from './src/config';
+import { nativeScreenProject } from './src/config.mjs';
 
 // The harness's own tests: what every screen test relies on between tests
 // (storage emptied, route params reset, spies cleared). They run under the same

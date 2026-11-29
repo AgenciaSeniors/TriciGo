@@ -1,5 +1,5 @@
 // Screen tests — runs before every screen test of the Next.js apps (apps/web,
-// apps/admin): see webScreenProject in ./web.ts.
+// apps/admin): see webScreenConfig in ./web.mjs.
 import { afterEach, beforeEach, vi } from 'vitest';
 import { i18n, initI18n } from '@tricigo/i18n';
 import { cleanupScreens } from './dom';

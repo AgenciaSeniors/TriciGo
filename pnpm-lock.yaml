@@ -699,6 +699,7 @@ importers:
       react-native-web:
         specifier: ~0.21.2
         version: 0.21.2(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
+    devDependencies:
       vitest:
         specifier: ^4.0.18
         version: 4.1.0(@opentelemetry/api@1.9.0)(@types/node@22.19.15)(jsdom@28.1.0)(vite@8.0.0(@types/node@22.19.15)(jiti@1.21.7)(terser@5.46.0)(yaml@2.8.2))

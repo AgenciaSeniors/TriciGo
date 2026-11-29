@@ -10,17 +10,20 @@
 // A screen test is `src/screens/__tests__/<name>.screen.test.tsx`; the config runs
 // every `src/**/*.test.{ts,tsx}` of the app. Usage, in the app's vitest.config.ts:
 //   export default defineConfig(webScreenConfig(src));
+//
+// Plain JavaScript on purpose, with its types in ./web.d.mts: see ./config.mjs.
 // ============================================================
 
 import { fileURLToPath } from 'node:url';
 
-const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
+const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 
-export function webScreenConfig(appSrc: string) {
+/** @param {string} appSrc @returns {import('vitest/config').ViteUserConfig} */
+export function webScreenConfig(appSrc) {
   return {
     // The apps' tsconfig has "jsx": "preserve" for Next.js; the test has to
     // compile JSX itself.
-    oxc: { jsx: { runtime: 'automatic' as const } },
+    oxc: { jsx: { runtime: 'automatic' } },
     resolve: {
       alias: { '@': appSrc },
       dedupe: ['react', 'react-dom'],
@@ -28,7 +31,7 @@ export function webScreenConfig(appSrc: string) {
     test: {
       name: 'screens',
       globals: true,
-      environment: 'jsdom' as const,
+      environment: 'jsdom',
       // Every test of the app, not only the screens: the web and the panel have no
       // other vitest project, so a test the include missed would run nowhere.
       include: ['src/**/*.test.{ts,tsx}'],
