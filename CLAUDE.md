@@ -4541,6 +4541,42 @@ ORDER BY window_start DESC LIMIT 20;
 ```
 En los logs de `send-sms-otp`: `held back: number texted less than 60 s ago` (la espera), `held back: another send for this number is in progress` (el candado) y `paused by platform_config.sms_otp_paused: no SMS sent` (el interruptor).
 
+### Vigilantes de SMS: saldo agotado, saldo que se acaba y nadie que entra (00710, TG-29, 2026-11-28)
+
+El 25-11 D7 se quedó sin saldo (21:02 UTC del 25-11 a 02:35 UTC del 26-11). Hasta las 04:55 marcó como entregados códigos que no llegaban, y ningún vigilante avisó:
+- `check_sms_delivery_health` (00556) mira los reembolsos, y D7 respondía "aceptado".
+- `check_sms_delivery_rate` (00566) mira rachas de `un_delivered`, y no hubo ninguna.
+- `process-sms-dlr` descartó 2239 acuses como `unknown` sin loguear el texto.
+- `check-sms-balance` miraba cada 6 h y ya estaba en `low`, así que la caída a cero no mandó nada.
+
+Desde la 00710 hay tres señales, cada una con su propio estado en `platform_config`. Plan: `docs/superpowers/plans/2026-11-28-sms-watchdogs-tg29.md`. Ensayo: `supabase/tests/00710/run.sh`.
+
+- **Saldo agotado, en segundos.** `process-sms-dlr` compara los estados sin mayúsculas y reconoce `insufficient_credit`, `not_reachable` y `spam_content` (la lista de "Get Status" de D7; la página de acuses solo documenta cuatro estados). Los tres son fallos finales, como `un_delivered`. Con cada `insufficient_credit` llama a `alert_sms_insufficient_credit`, que manda un correo (etiqueta `sms-credit-alert`) como mucho cada `sms_credit_alert_cooldown_min` (60). Entre acuses simultáneos gana uno solo. Un estado que no conoce queda en el log con su texto (`unknown status raw="…"`). Si la base todavía no acepta un estado nuevo (23514), lo guarda como `failed`, así D7 no recibe un 500.
+  - **El acuse solo no prueba nada: el aviso se respalda en el saldo de D7.** El secreto del webhook va en la URL y queda en los logs de Supabase, y el upsert del propio webhook crea una fila para cualquier `request_id`, así que ni el acuse ni la fila prueban que la cuenta se quedó sin saldo (la revisión cruzada lo reprodujo: un acuse inventado mandado dos veces pasaba). El webhook pregunta primero `sms_credit_alert_due()` (con el aviso ya mandado, no lee el saldo en toda la espera), toma el cupo de lectura del minuto (`rate_limits`, clave `d7-balance-read:credit-alert`, una por minuto y aparte de la espera: una ráfaga de acuses lee el saldo una sola vez, y un acuse del minuto siguiente lo vuelve a leer, así un saldo ilegible no le quita el aviso a uno agotado que llega después), lee el saldo de D7 con su propia clave (`_shared/d7-balance.ts`, el mismo lector de `check-sms-balance`) y se lo pasa a `alert_sms_insufficient_credit(request_id, saldo)`. Solo avisa con el saldo agotado (≤ `sms_balance_empty_usd`). Con saldo por encima, o sin poder leerlo, no avisa ni gasta la espera: ahí el acuse no prueba nada (la segunda ronda de la revisión lo reprodujo con un 503 del saldo). Ese caso lo ven `check-sms-balance`, que responde 502 si no puede leer el saldo, y el vigilante de entradas. Así tampoco importa si el acuse llega antes de que `_shared/d7.ts` registre el envío.
+  - El `request_id` solo aparece en el correo, y solo con la forma de D7 (un UUID). `sms_credit_detail`, que lee la clave publicable, guarda solo la hora y el saldo.
+  - Sin destinatarios o sin la clave del vault, la espera no se marca.
+  - Los logs del webhook no llevan el teléfono, y el `request_id` va en una sola línea.
+- **Saldo que se acaba.** `check-sms-balance` corre a los :07 y :37. Guarda una muestra por corrida en `sms_balance_samples` (tabla candado, 8 días) y mide el gasto contra la muestra de hace ~1 h (`_shared/sms-balance.ts`). Una recarga corta la medición. Los niveles son `ok` < `low` (≤ `sms_balance_alert_usd`) < `short` (se acaba en menos de `sms_balance_runway_alert_hours`, 6) < `empty` (≤ `sms_balance_empty_usd`, $0,50).
+  - Avisa cuando el nivel empeora respecto del último correo que salió (`sms_balance_alerted_status`, que la migración copia de `sms_balance_status`), al recuperarse, y como recordatorio cada 24 h en `low` y cada 2 h en `short` o `empty`.
+  - Después de una recarga que deja el saldo mejor pero todavía no `ok` (de `empty` a `low`), ese nivel pasa a ser la base sin mandar correo. Así, si vuelve a acabarse rápido, el aviso de `short` sale enseguida.
+  - Si no puede leer o escribir las muestras, o el sello del último aviso, avisa igual y responde 502, que ve `check_cron_http_failures`. Sin el sello, el aviso se repetiría en cada corrida.
+  - `sms_balance_usd` y `sms_balance_error` dejaron de auditarse: con la corrida cada 30 min serían 48 filas por día en `admin_actions`.
+- **Nadie entra con el código.** `check_sms_login_flow` corre cada 5 min y es SQL puro. Cuenta los números a los que se les mandó un código (`rate_limits`, claves `send-sms-otp:phone:*` con `count >= 1`, sin los `+536`, a los que D7 no llega, ni en los pedidos ni en las entradas) en ventanas de 10 min que empezaron en la última hora y terminaron hace 10 min o más. Los compara con los códigos verificados en los últimos 45 min (`otp_codes.verified_at`, que incluye `link-phone`) de números a los que se les mandó un SMS de verdad en los 50 min anteriores (una fila `send-sms-otp:phone:` con `count >= 1`). El código demo de las tiendas se guarda sin mandar SMS ni escribir esa fila, así que un login de demo no tapa un corte ni anuncia una recuperación.
+  - Si 5 números o más pidieron código y nadie entró, el estado pasa a `failing`. Con una sola entrada vuelve a `ok`. Con menos pedidos conserva el estado anterior, así un corte de noche no se lee como recuperación. Avisa al cambiar (etiqueta `sms-login-alert`).
+  - **Un aviso cuenta recién cuando salió.** Lo último que se le dijo al equipo queda en `sms_login_alerted_status`, aparte del estado. Sin destinatarios no sale nada, y la corrida siguiente que los tenga manda el aviso. Si todos los correos de un aviso respondieron con error (`cron_http_calls` contra `net._http_response`), se vuelve a mandar, como mucho cada 10 min. Un aviso sin respuesta todavía, o con la respuesta ya podada (6 h), cuenta como llegado. Si el aviso de corte nunca llegó, la recuperación no se manda.
+  - Medido contra 29 días, evaluado cada 5 min: 1 falso aviso (gente que pidió y se fue a la 1 de la madrugada en Cuba), y el corte del 25-11 se habría visto a las 21:50, 48 min después de empezar. Es la única señal que ve "D7 dice entregado y no llega".
+  - Los umbrales están en `sms_login_watch_*`, y los prefijos excluidos en `sms_login_watch_exclude_prefixes`. Cuando TG-37 dé ruta a los `+536`, hay que sacarlos de ahí.
+- **Los ajustes se pueden editar desde el panel** (Settings → Platform config). El panel los guarda como texto: los números se leen igual (`_sms_cfg_int`, que redondea un decimal y usa el valor por defecto con algo que no es un número), y los prefijos se aceptan separados por comas, con o sin los corchetes.
+- **Lo que no cubre:** la degradación parcial (que entre la mitad), los 2239 acuses viejos que quedaron en `sent` y una sonda sintética. La racha de 00566 sigue contando solo `delivered` y `un_delivered`. `sms_login_detail` (cuántos pidieron y cuántos entraron) se lee con la clave publicable, como los demás `*_detail`: son conteos, sin números de teléfono.
+- **Orden de despliegue:** primero la migración y después `process-sms-dlr` (`verify_jwt=false`) y `check-sms-balance` (`verify_jwt=true`). Desplegadas antes, las dos siguen andando: el RPC que falta solo queda en el log, el estado nuevo se guarda como `failed`, y sin la tabla de muestras se ven `low` y `empty` (con un 502 en cada corrida).
+
+```sql
+SELECT key, value FROM platform_config
+WHERE key IN ('sms_login_status', 'sms_login_detail', 'sms_login_since_at', 'sms_login_alerted_status', 'sms_balance_status',
+              'sms_balance_detail', 'sms_balance_alerted_status', 'sms_credit_alerted_at', 'sms_credit_detail');
+SELECT taken_at, balance_usd FROM sms_balance_samples ORDER BY taken_at DESC LIMIT 6;
+```
+
 ### Escrituras directas de clientes que decidían dinero o una revisión (00612, 2026-10-06)
 
 Barrido de las columnas que un JWT de cliente puede escribir por PostgREST (políticas RLS + GRANT + triggers `*_protect_*`). Tres casos reales, reproducidos en prod con cuentas de prueba dentro de bloques revertidos:
