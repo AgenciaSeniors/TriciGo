@@ -17,6 +17,7 @@
   },
 
   "home": {
+    "offer_raised_label": "+{{amount}} from the rider",
     "go_online": "Go online",
     "system_drop_title": "We took you offline at {{time}}",
     "system_drop_subtitle": "Your location stopped reaching us. Tap Go online to keep getting rides.",

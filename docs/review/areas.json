@@ -100,9 +100,9 @@
       "title": "Money: wallet, payments, fares, promotions, gifts, bonuses and referrals",
       "checklist": "docs/review/money.md",
       "paths": [
-        "^packages/api/src/services/(wallet|payment|promotion|referral|invoice|exchange-rate|corporate|quest|acquisition-code|fraud)\\.service\\.ts$",
+        "^packages/api/src/services/(wallet|payment|promotion|referral|invoice|exchange-rate|corporate|quest|acquisition-code|fraud|fare-raise)\\.service\\.ts$",
         "^packages/api/src/services/_corporate-(balance|rides)\\.ts$",
-        "^packages/utils/src/(ledger|fareCalculator|farePresentation|fareSplit|currency|signupPromo|receipt-template|netopia-errors)\\.ts$",
+        "^packages/utils/src/(ledger|fareCalculator|farePresentation|fareSplit|fareRaise|currency|signupPromo|receipt-template|netopia-errors)\\.ts$",
         "^supabase/functions/(create-netopia-payment-intent|create-netopia-recharge-intent|create-ride-payment-link|create-stripe-payment-intent|create-stripe-recharge-intent|process-netopia-webhook|process-stripe-webhook|generate-recharge-receipt|resolve-recharge-recipient|mint-netopia-proxy-credential|sync-exchange-rate)/",
         "^apps/(client|driver)/app/(wallet|gift|promo|refer)/",
         "^apps/web/src/app/(wallet|recargar|gift|promo|refer|refunds)/",
@@ -196,7 +196,7 @@
       "title": "Dispatch: ride state, offers, matching, presence and the live trip",
       "checklist": "docs/review/dispatch.md",
       "paths": [
-        "^packages/api/src/services/(ride|matching|presence|location|nearby|recurring-ride|ride-assist|missed-ride|moto-deportiva|delivery)\\.service\\.ts$",
+        "^packages/api/src/services/(ride|matching|presence|location|nearby|recurring-ride|ride-assist|missed-ride|moto-deportiva|delivery|fare-raise)\\.service\\.ts$",
         "^packages/api/src/services/_(realtime-status|ride-coordinates)\\.ts$",
         "^packages/utils/src/(activeRidePoller|ride-config|sharedRequest|offlineQueue|motoDeportiva|missedRideOutreach|test-vehicles)\\.ts$",
         "^apps/driver/src/tasks/",

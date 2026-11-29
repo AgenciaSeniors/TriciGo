@@ -49,6 +49,11 @@ devDependency and a dependency of `isomorphic-dompurify`), so no package is adde
 `next/navigation`, `next/link`, `@tricigo/api` (send only), i18n, `useAuth` and the device registration.
 It fails on master: `(86400s)`, the vague message and the tick counter.
 
+After #1300 (screen tests) reached master, the merge kept its one-line `apps/web/vitest.config.ts`
+(`webScreenConfig`, same jsdom, JSX and `@` alias, include `src/**/*.test.{ts,tsx}`), and the 429 case of
+`src/screens/__tests__/smsPaused.screen.test.tsx` now checks the exact wait, the `10:00` clock and the
+existing-code subtitle.
+
 ## Not in this PR
 
 - A double click on "Reenviar" can send twice before the first answer (no `loading` guard on resend). The

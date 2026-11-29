@@ -41,6 +41,15 @@
   },
 
   "home": {
+    "fare_raise_title": "No encontramos un conductor cerca todavía",
+    "fare_raise_body": "Si subes tu oferta, más conductores pueden aceptar, también de más lejos.",
+    "fare_raise_option": "+{{pct}} % · +{{amount}}",
+    "fare_raise_done": "Subiste tu oferta a {{price}}. Ya les avisamos a los conductores.",
+    "fare_raise_maxed": "Ya subiste tu oferta al máximo (+{{pct}} %).",
+    "fare_raise_error_fare_changed": "El precio cambió. Revisa el nuevo precio y vuelve a intentarlo.",
+    "fare_raise_error_rider_balance_too_low": "Tu saldo de TriciCoin no alcanza para ese precio.",
+    "fare_raise_error_too_soon": "Espera unos segundos para volver a subir tu oferta.",
+    "fare_raise_error_generic": "No pudimos subir tu oferta. Inténtalo de nuevo.",
     "weather_surge_label": "Mal tiempo",
     "back": "Volver",
     "detecting_address": "Detectando dirección...",

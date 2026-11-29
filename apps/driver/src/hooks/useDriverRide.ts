@@ -608,7 +608,7 @@ export function useIncomingRequests(isOnline: boolean) {
     // Fetch existing searching rides
     rideService.getSearchingRides().then((rides) => {
       for (const ride of rides) {
-        addRequest(ride);
+        addRequest(ride, 'poll');
       }
     }).catch((err) => console.warn('[DriverRide] Failed to fetch rides:', err));
 
@@ -616,7 +616,7 @@ export function useIncomingRequests(isOnline: boolean) {
     channelRef.current = rideService.subscribeToNewRides(
       // On INSERT (new searching ride)
       (ride) => {
-        addRequest(ride);
+        addRequest(ride, 'realtime');
         triggerHaptic('warning');
         playSound('new_request');
         // Android: if the driver is in another app, pull TriciGo on top so
@@ -637,13 +637,15 @@ export function useIncomingRequests(isOnline: boolean) {
           removeRequest(ride.id);
         }
       },
+      // Re-armed offer: the push owns sound and launching; just refresh the list.
+      (ride) => addRequest(ride, 'realtime'),
     );
 
     // Fallback polling every 30s in case realtime disconnects silently
     const pollInterval = setInterval(async () => {
       try {
         const rides = await rideService.getSearchingRides();
-        for (const ride of rides) addRequest(ride);
+        for (const ride of rides) addRequest(ride, 'poll');
       } catch { /* best-effort fallback */ }
       // A ride support assigns directly comes with no offer (00628): useDriverRideInit's trip
       // poll looks for it, also over TripCompleteView, where this poll is off.
