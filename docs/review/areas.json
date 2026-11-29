@@ -196,7 +196,7 @@
       "title": "Dispatch: ride state, offers, matching, presence and the live trip",
       "checklist": "docs/review/dispatch.md",
       "paths": [
-        "^packages/api/src/services/(ride|matching|presence|location|nearby|recurring-ride|ride-assist|missed-ride|moto-deportiva|delivery|fare-raise)\\.service\\.ts$",
+        "^packages/api/src/services/(ride|matching|presence|location|nearby|recurring-ride|ride-assist|ride-offer|missed-ride|moto-deportiva|delivery|fare-raise)\\.service\\.ts$",
         "^packages/api/src/services/_(realtime-status|ride-coordinates)\\.ts$",
         "^packages/utils/src/(activeRidePoller|ride-config|sharedRequest|offlineQueue|motoDeportiva|missedRideOutreach|test-vehicles)\\.ts$",
         "^apps/driver/src/tasks/",
