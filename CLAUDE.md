@@ -4569,7 +4569,7 @@ Desde la 00710 hay tres señales, cada una con su propio estado en `platform_con
 - **Los ajustes se pueden editar desde el panel** (Settings → Platform config). El panel los guarda como texto: los números se leen igual (`_sms_cfg_int`, que redondea un decimal y usa el valor por defecto con algo que no es un número), y los prefijos se aceptan separados por comas, con o sin los corchetes.
 - **Lo que no cubre:** la degradación parcial (que entre la mitad), los 2239 acuses viejos que quedaron en `sent` y una sonda sintética. La racha de 00566 sigue contando solo `delivered` y `un_delivered`. `sms_login_detail` (cuántos pidieron y cuántos entraron) se lee con la clave publicable, como los demás `*_detail`: son conteos, sin números de teléfono.
 - **Orden de despliegue:** primero la migración y después `process-sms-dlr` (`verify_jwt=false`) y `check-sms-balance` (`verify_jwt=true`). Desplegadas antes, las dos siguen andando: el RPC que falta solo queda en el log, el estado nuevo se guarda como `failed`, y sin la tabla de muestras se ven `low` y `empty` (con un 502 en cada corrida). La 00712 solo cambia `check_sms_login_flow`, que no depende de las funciones: se puede aplicar antes o después.
-- **Estado (2026-11-29):** 00710 aplicada en prod (`20261129023933`). `process-sms-dlr` y `check-sms-balance` todavía no están desplegadas, y la 00712 todavía no está aplicada.
+- **Estado (2026-11-29):** 00710 aplicada en prod (`20261129023933`) y 00712 también (`20261129045113`; cuerpo de `check_sms_login_flow` md5 `9c4f1242…`, 12004 caracteres). `process-sms-dlr` y `check-sms-balance` todavía no están desplegadas.
 
 ```sql
 SELECT key, value FROM platform_config
