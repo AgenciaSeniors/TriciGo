@@ -4531,7 +4531,7 @@ El 2026-11-25 un pico de altas (unas 500 cuentas, hasta 450 SMS por hora) vació
 - Si D7 rechaza un envío y además falla el `UPDATE` que vuelve atrás el `expires_at`, el reintento queda frenado como mucho 60 s con un 200 y sin SMS. PostgREST responde ese fallo con `{ error }` en vez de lanzar: desde el 2026-11-28, `undoExpiry` lo lanza y queda en el log (`could not undo the code expiry`).
 - Dentro de los 60 s, un número cuyo código gastó sus 5 intentos recibe un 200 sin código nuevo. El botón de reenviar de las apps espera 60 s, así que en la práctica no pasa.
 
-**Estado (2026-11-28):** la 00705 está aplicada en prod desde el 2026-11-26 (`20261126130420`; el valor es el jsonb `false`). `send-sms-otp` v50 se desplegó el 2026-11-28 desde `dbf20222` (los 7 archivos idénticos a master, `verify_jwt` en false). El OTA de #1288 y #1291 salió ese día al 10 % (runtime 1.8.1). El arreglo de R1 y de `otp-fail-day` (2026-11-28) necesita redesplegar `send-sms-otp`, `verify-otp` y `link-phone`, desde una exportación LF y comparando antes lo desplegado con master (ver § "Operación: deploys, migraciones y merges").
+**Estado (2026-11-29):** la 00705 está aplicada en prod desde el 2026-11-26 (`20261126130420`; el valor es el jsonb `false`). El 2026-11-29 se desplegaron `send-sms-otp` v51, `verify-otp` v47 y `link-phone` v16 desde `9beda735` (#1298: el arreglo de R1 y de `otp-fail-day`), con `verify_jwt` en false. Bajados después con `functions download --use-api`, los 10 archivos son idénticos a master. Las apps (runtime 1.8.1) tienen los dos OTA al 100 %: el de #1288 y #1291 salió el 2026-11-28 al 10 % y se amplió ese mismo día, y el de #1299 salió el 2026-11-28 al 10 % y se amplió el 2026-11-29.
 
 **Diagnóstico:**
 ```sql
