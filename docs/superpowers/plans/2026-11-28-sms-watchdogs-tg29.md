@@ -135,3 +135,17 @@ Round 4 (`sms-watchdogs-tg29-replan-2`, authorized by Eduardo) answered `APROVAD
 - [ ] `pnpm check:migration-grants`, `pnpm --filter @tricigo/utils test` (tuteo guard), `pnpm check-types`, the vitest folders, `pnpm review:areas`.
 - [ ] Rehearsal in prod inside one `DO` block that ends in an exception (nothing stays): apply the migration, run `check_sms_login_flow` with fake requests and no verifications, check that `net.http_request_queue` got the emails, run `alert_sms_insufficient_credit` twice.
 - [ ] Cross review, PR with the template. Deploy order, each step with Eduardo's OK: migration, merge, then deploy `process-sms-dlr` (`verify_jwt=false`) and `check-sms-balance` (`verify_jwt=true`) from a LF export of master.
+
+## Follow-up after #1305 (2026-11-29)
+
+#1305 was merged and 00710 applied in prod (`20261129023933`) before the Edge Functions were deployed. The Codex bot left two P2 findings on it; both are fixed before the deploy, in a new PR.
+
+### Task 6: a partial top-up restarts the balance reminders
+- `decideBalanceAlert` returned `reminder` on the run that lowers the baseline whenever the last email was older than the new level's interval (an `empty` balance topped up into `low` with an old email). Now that run returns no email and `restartReminders: true`, and `check-sms-balance` stores `sms_balance_alerted_at` with the new baseline. The next email is the next time it gets worse, or the new level's reminder once its interval has passed since the top-up.
+- Tests: `_shared/sms-balance.test.ts` (the quiet run, however old the last email is) and `check-sms-balance/index.test.ts` (no email on the top-up run nor 30 min later, the `low` reminder 24 h after the top-up, a lost stamp is a 502). Red before the change.
+
+### Task 7: 00712, an outage alert that failed never announces its recovery
+- `check_sms_login_flow` (00710) checked whether the last alert was delivered only once it was 10 min old. If every email of the outage alert failed at once and someone entered on the next run, it sent the recovery of an outage nobody had heard of and overwrote the failed alert's record.
+- 00712 checks delivery on every run. The 10 min only hold back resending the same alert; when the status already changed, the failed alert is dropped at once. It refuses a body that is not 00710's (md5 `60d6485f…`, measured in prod) nor its own.
+- Rehearsal `supabase/tests/00712/run.sh`: the scaffold is 00710's plus 00710 itself (the md5 is checked), and the tests are 00710's login checks plus G0, L15 and L16. `run.sh none` fails G0, L15 and L16; the migration passes twice, from a CRLF copy, and refuses an unknown body. Five mutations of the change (no brake, the 00710 gate, the brake inverted, a 5-min brake, a failed recovery read as `unknown`) each fail it.
+- Order: 00712 does not depend on the Edge Functions. Each step still needs Eduardo's OK: push, PR, applying 00712, merge, deploying `process-sms-dlr` (`verify_jwt=false`) and `check-sms-balance` (`verify_jwt=true`) from a LF export of master.
