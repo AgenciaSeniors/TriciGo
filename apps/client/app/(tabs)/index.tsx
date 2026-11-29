@@ -84,6 +84,7 @@ import { useRideOfferStats } from '@/hooks/useRideOfferStats';
 import { DriverInfoMiniCard } from '@/components/DriverInfoMiniCard';
 import { AcceptedDriverCard } from '@/components/AcceptedDriverCard';
 import { ServiceProposalCard } from '@/components/ServiceProposalCard';
+import { FareRaiseCard } from '@/components/FareRaiseCard';
 import { SupportHelpButton } from '@/components/SupportHelpButton';
 import { useServiceProposal } from '@/hooks/useServiceProposal';
 import { WebActiveRideView } from '@/components/WebActiveRideView';
@@ -5700,6 +5701,18 @@ function SearchingView() {
                 onDone={(accepted) => void onProposalDone(proposal.id, accepted)}
               />
             </View>
+          )}
+          {activeRide && (
+            <FareRaiseCard
+              key={activeRide.id}
+              ride={activeRide}
+              onRaised={() => {
+                if (!customerId) return;
+                void rideService.getActiveRide(customerId).then((fresh) => {
+                  if (fresh?.status === 'searching') useRideStore.getState().updateRideFromRealtime(fresh);
+                }).catch(() => {});
+              }}
+            />
           )}
           <Animated.View style={{ opacity: searchFadeAnim }}>
             <Text variant="bodySmall" color="secondary" className="mb-2 text-center">

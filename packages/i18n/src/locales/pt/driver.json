@@ -17,6 +17,7 @@
   },
 
   "home": {
+    "offer_raised_label": "+{{amount}} do passageiro",
     "go_online": "Ficar online",
     "system_drop_title": "Deixamos você offline às {{time}}",
     "system_drop_subtitle": "Paramos de receber sua localização. Toque em Ficar online para continuar recebendo corridas.",

@@ -56,6 +56,9 @@ export default defineConfig({
       // with vi.mock, fetch and Deno stubbed.
       '../../supabase/functions/email-code/*.test.ts',
       '../../supabase/functions/move-driver-phone/*.test.ts',
+      // process-sms-dlr and check-sms-balance (TG-29, 00710): supabase-js and fetch replaced, Deno stubbed.
+      '../../supabase/functions/process-sms-dlr/*.test.ts',
+      '../../supabase/functions/check-sms-balance/*.test.ts',
     ],
   },
 });

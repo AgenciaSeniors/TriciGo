@@ -19,6 +19,7 @@ import { TipFlow } from '../../../components/TipFlow';
 import { AddressAutocomplete } from '../../../components/AddressAutocomplete';
 import { FareSplitCard } from './FareSplitCard';
 import { SupportHelpCard } from './SupportHelpCard';
+import { FareRaiseCard } from './FareRaiseCard';
 import { StopPickerMap } from './StopPickerMap';
 import './track.css';
 
@@ -993,6 +994,9 @@ export default function TrackRidePage() {
               sharedRide={!!ride.shared_ride}
               onChanged={fetchRide}
             />
+          )}
+          {ride.status === 'searching' && userId === ride.customer_id && (
+            <FareRaiseCard key={ride.id} ride={ride} onRaised={fetchRide} />
           )}
 
           {/* Proximity banner — el conductor entró en ~300m del punto activo
