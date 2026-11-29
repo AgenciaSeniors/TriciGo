@@ -100,6 +100,18 @@ describe('createOtpSendGate', () => {
     b.edit();
     expect(a.rateLimited(ticket, 60, NOW)).not.toBeNull();
   });
+
+  // The web login also drops a late success for the number that was replaced: it would restart
+  // the resend clock of the new number and show "Código reenviado" (access reviewer, P2).
+  it('says whether any answer still belongs to the number on screen', () => {
+    const gate = createOtpSendGate();
+    const old = gate.send();
+    expect(gate.current(old)).toBe(true);
+    gate.edit();
+    const now = gate.send();
+    expect(gate.current(old)).toBe(false);
+    expect(gate.current(now)).toBe(true);
+  });
 });
 
 // After a 429 the login offers the code screen ("¿Ya te llegó un código?"), passing what is

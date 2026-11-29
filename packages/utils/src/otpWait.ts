@@ -47,23 +47,28 @@ export interface OtpSendBlock {
  *
  * One gate per screen. `send()` when a send starts gives its ticket; `edit()` on every
  * change of the number or of its dial code; `rateLimited(ticket, retryAfterSec, now)`
- * gives the block for that send's 429, or null when the number changed since.
+ * gives the block for that send's 429, or null when the number changed since;
+ * `current(ticket)` says whether any other answer to that send (a success) still belongs
+ * to the number on screen.
  */
 export interface OtpSendGate {
   send(): number;
   edit(): void;
+  current(ticket: number): boolean;
   rateLimited(ticket: number, retryAfterSec: number, nowMs: number): OtpSendBlock | null;
 }
 
 export function createOtpSendGate(): OtpSendGate {
   let edits = 0;
+  const current = (ticket: number) => ticket === edits;
   return {
     send: () => edits,
     edit: () => {
       edits += 1;
     },
+    current,
     rateLimited: (ticket, retryAfterSec, nowMs) => {
-      if (ticket !== edits) return null;
+      if (!current(ticket)) return null;
       const sec = otpWaitSeconds(retryAfterSec);
       return { untilMs: nowMs + sec * 1000, wait: otpWait(sec) };
     },
