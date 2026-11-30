@@ -24,14 +24,16 @@ So a move to the next provider that only reacts to a synchronous rejection does 
 
 - **No behaviour change in this delivery.** The registry has only `d7`. Without an `sms_routes` row, with an unreadable one or with a malformed one, every number resolves to `['d7']`. The existing handler tests mock `../_shared/d7.ts`; `sms.ts` imports the same module (`./d7.ts`), so those tests keep intercepting the real call and pass unchanged. That is the proof that the three functions still send what they sent.
 - **The route table** is `platform_config.sms_routes`, a JSON object: `{ "default": ["d7"], "+536": ["d7"] }`.
-  - Keys are `default` or `+` followed by 1 to 15 digits. The longest prefix that matches the number wins, so a full number can be routed on its own (useful to test delivery 2 with one phone).
+  - Keys are `default` or `+` followed by **1 to 6 digits**, and the longest prefix that matches the number wins. **No route for a single number:** `platform_config` is readable with the publishable key for every key that `platform_config_is_secret` (00517) does not classify as secret, and `sms_routes` is not one, so a full number in the table would be public (plan review round 1, B1). Six digits after the `+` reach `+5363`/`+5364` and finer blocks of 10,000 numbers, never one person. A test with one phone in delivery 2 needs storage that is not public; that is decided there.
   - The panel stores values as text (CLAUDE.md, "Vigilantes de SMS": "El panel los guarda como texto"), so a JSON string is parsed too.
-  - Provider names that are not registered are dropped and logged; an entry left empty is ignored. Delivery 2 can then put the new provider's name in the table before or after its deploy without breaking anything.
+  - Provider names that are not registered are dropped; an entry left empty is ignored. Delivery 2 can then put the new provider's name in the table before or after its deploy without breaking anything. The warning says **how many** keys and names were dropped, never which: they are free text from the panel (round 1, R1).
   - A table that cannot be read or parsed means `['d7']`, logged with a warning. A broken table must not stop logins (same rule as `sms_otp_paused`).
+  - **The read has a limit of 1.5 s** (`ROUTES_READ_TIMEOUT_MS`). Past it the query is aborted and the number goes to `['d7']`. Without the limit, a `platform_config` read that hangs would hold the login code, the SOS and the campaign before any provider is called (round 1, B2).
   - No migration here: with no row, the default is `['d7']`. Delivery 2 seeds the row and adds it to the panel's `KNOWN_KEYS`.
 - **The send loop** tries the providers of the chain in order and stops at the first that accepts. A provider that answers `ok: false` or throws counts as "did not accept" and the next one gets the **same message object** (same text, same `code`). There is never a new code per provider and never two providers at once.
   - A provider without its secret still gets its turn and fails fast with its own "not configured" error (D7 already does that). This keeps today's D7 path byte for byte, and in delivery 2 a missing secret of the new provider simply falls through to the next one.
   - `send-sms-otp` keeps its early 503 "SMS service not configured" check, now as "no provider of this number's chain is configured", before it stores a code.
+  - When no provider accepts, the result keeps the last attempt's `requestId`: D7 can return one with a rejection, and `send-sms` writes it to `sms_log.twilio_sid` today (round 1, R2).
 - **`SmsMessage.code`** carries the login code next to the text. D7 ignores it. A verification API in delivery 2 (Prelude takes `options.custom_code`) can send the same code.
 - **Responses do not change.** `send-sms-otp` keeps answering `provider: 'd7'` (the demo branch answers the same body on purpose, so the demo cannot be told apart). Delivery 2 decides what that field says.
 - **Logs** name the provider and never the phone number.
@@ -44,7 +46,8 @@ So a move to the next provider that only reacts to a synchronous rejection does 
 
 ## Risks
 
-- **The table is read on every login code** (one more `platform_config` read, the same kind as the `sms_otp_paused` read). A slow or failing read falls back to D7: it cannot stop a login, only add the read's latency.
+- **The table is read on every login code** (one more `platform_config` read, the same kind as the `sms_otp_paused` read). A failing read falls back to D7, and a slow one adds at most 1.5 s before it does.
+- **A provider that hangs holds the next one.** D7's `fetch` in `_shared/d7.ts` has no time limit today, and this delivery does not add one (it would change D7's path). Delivery 2 must give each provider's send its own limit before a second provider is registered, or a hanging first provider keeps the second from being tried.
 - **A provider that throws after it sent** (a timeout after D7 accepted) would make the next provider send the same code again. Only with two providers (delivery 2); the same code twice is harmless and costs one more SMS.
 - **Logging `result.attempts` in `send-sms-otp`** prints the providers' error objects. D7's `errors` payload is what `[d7] send:` already logs today, so it adds no new personal data; it must stay without the phone number.
 
@@ -71,6 +74,12 @@ grep -n -E "platform_config|maybeSingle|const pause" supabase/functions/send-sms
 
 # 6. vitest already runs supabase/functions/_shared/**/*.test.ts, so sms.test.ts needs no config change.
 grep -n "_shared/\*\*" packages/api/vitest.config.ts
+
+# 7. Why the table has no per-number keys: which platform_config keys are hidden from the publishable key.
+grep -n -A3 "p_key ~" supabase/migrations/00517_platform_config_hide_secrets_from_anon.sql
+
+# 8. supabase-js has abortSignal on the query builder (the read limit aborts the query with it).
+grep -n "abortSignal" node_modules/@supabase/postgrest-js/dist/index.d.mts
 ```
 
 ## Out of scope (later deliveries of TG-37)
@@ -124,7 +133,7 @@ describe('parseSmsRoutes', () => {
   it('reads an object of prefix -> ordered provider names', () => {
     expect(parseSmsRoutes({ default: ['d7', 'other'], '+536': ['other', 'd7'] }, KNOWN)).toEqual({
       routes: { default: ['d7', 'other'], '+536': ['other', 'd7'] },
-      ignored: [],
+      ignored: 0,
     });
   });
 
@@ -142,7 +151,7 @@ describe('parseSmsRoutes', () => {
   it('drops providers that are not registered and an entry left empty', () => {
     expect(parseSmsRoutes({ default: ['d7', 'mesagio'], '+536': ['mesagio'] }, KNOWN)).toEqual({
       routes: { default: ['d7'] },
-      ignored: ['default: mesagio', '+536: mesagio'],
+      ignored: 2,
     });
   });
 
@@ -150,17 +159,26 @@ describe('parseSmsRoutes', () => {
     expect(parseSmsRoutes({ default: ['other', 'd7', 'other'] }, KNOWN)?.routes).toEqual({ default: ['other', 'd7'] });
   });
 
-  it.each([['536'], ['+53a'], [''], ['+'], ['+1234567890123456']])('ignores the key %j', (key) => {
-    expect(parseSmsRoutes({ [key]: ['d7'] }, KNOWN)).toEqual({ routes: {}, ignored: [key] });
+  it.each([['536'], ['+53a'], [''], ['+']])('ignores the key %j', (key) => {
+    expect(parseSmsRoutes({ [key]: ['d7'] }, KNOWN)).toEqual({ routes: {}, ignored: 1 });
+  });
+
+  // platform_config is readable with the publishable key (00517): a full number would be public.
+  it.each([['+5363123456'], ['+1202555']])('refuses %j, longer than 6 digits', (key) => {
+    expect(parseSmsRoutes({ [key]: ['d7'] }, KNOWN)).toEqual({ routes: {}, ignored: 1 });
+  });
+
+  it('takes a prefix of exactly 6 digits', () => {
+    expect(parseSmsRoutes({ '+536312': ['other'] }, KNOWN)?.routes).toEqual({ '+536312': ['other'] });
   });
 
   it('ignores an entry that is not a list', () => {
-    expect(parseSmsRoutes({ default: 'd7' }, KNOWN)).toEqual({ routes: {}, ignored: ['default'] });
+    expect(parseSmsRoutes({ default: 'd7' }, KNOWN)).toEqual({ routes: {}, ignored: 1 });
   });
 });
 
 describe('resolveSmsChain', () => {
-  const routes = { default: ['d7', 'other'], '+536': ['other', 'd7'], '+5363000000': ['d7'] };
+  const routes = { default: ['d7', 'other'], '+536': ['other', 'd7'], '+5363': ['d7'] };
 
   it('is D7 alone with no table', () => {
     expect(resolveSmsChain(null, '+5363123456')).toEqual(['d7']);
@@ -168,8 +186,8 @@ describe('resolveSmsChain', () => {
   });
 
   it('takes the longest prefix that matches', () => {
-    expect(resolveSmsChain(routes, '+5363123456')).toEqual(['other', 'd7']);
-    expect(resolveSmsChain(routes, '+5363000000')).toEqual(['d7']);
+    expect(resolveSmsChain(routes, '+5364123456')).toEqual(['other', 'd7']);
+    expect(resolveSmsChain(routes, '+5363123456')).toEqual(['d7']);
   });
 
   it('takes the default when no prefix matches', () => {
@@ -205,12 +223,14 @@ Create `supabase/functions/_shared/sms.ts` with this first part:
 //
 // The route table is platform_config.sms_routes, edited from the panel:
 //   { "default": ["d7"], "+536": ["d7"] }
-// Keys are "default" or "+" and 1 to 15 digits; the longest prefix that
-// matches the number wins, so a full number works too. Each value is the
-// ordered list of providers to try. Names that are not in SMS_PROVIDERS
-// are dropped (and logged), an entry left empty is ignored, and a table
-// that cannot be read or parsed means DEFAULT_CHAIN: a broken table must
-// not stop logins.
+// Keys are "default" or "+" and 1 to 6 digits; the longest prefix that
+// matches the number wins. No key for one number: platform_config is
+// readable with the publishable key (00517), so a full number there would
+// be public. Each value is the ordered list of providers to try. Names
+// that are not in SMS_PROVIDERS are dropped (the log says how many, not
+// which), an entry left empty is ignored, and a table that cannot be read
+// in ROUTES_READ_TIMEOUT_MS or parsed means DEFAULT_CHAIN: a broken table
+// must not stop logins.
 //
 // Delivery 1 registers D7 only, so every SMS goes to D7 as before.
 // Delivery 2 adds the second provider; delivery 3 moves to the next
@@ -225,16 +245,17 @@ export const DEFAULT_CHAIN: readonly string[] = ['d7'];
 /** 'default' or '+<digits>' -> provider names, in the order they are tried. */
 export type SmsRoutes = Record<string, string[]>;
 
-const PREFIX_RE = /^\+\d{1,15}$/;
+/** At most 6 digits: a block of numbers, never one person (the table is public, see above). */
+const PREFIX_RE = /^\+\d{1,6}$/;
 
 /**
  * Parses the route table. Accepts the object or its JSON text. Null when it is not an object.
- * `ignored` names what was dropped, for the log: a bad key, or "key: name" for an unknown provider.
+ * `ignored` counts what was dropped (bad keys and unknown provider names), for the log.
  */
 export function parseSmsRoutes(
   value: unknown,
   known: readonly string[],
-): { routes: SmsRoutes; ignored: string[] } | null {
+): { routes: SmsRoutes; ignored: number } | null {
   let table = value;
   if (typeof table === 'string') {
     try {
@@ -246,10 +267,10 @@ export function parseSmsRoutes(
   if (!table || typeof table !== 'object' || Array.isArray(table)) return null;
 
   const routes: SmsRoutes = {};
-  const ignored: string[] = [];
+  let ignored = 0;
   for (const [key, list] of Object.entries(table as Record<string, unknown>)) {
     if ((key !== 'default' && !PREFIX_RE.test(key)) || !Array.isArray(list)) {
-      ignored.push(key);
+      ignored += 1;
       continue;
     }
     const names: string[] = [];
@@ -257,7 +278,7 @@ export function parseSmsRoutes(
       if (typeof name === 'string' && known.includes(name)) {
         if (!names.includes(name)) names.push(name);
       } else {
-        ignored.push(`${key}: ${String(name)}`);
+        ignored += 1;
       }
     }
     if (names.length > 0) routes[key] = names;
@@ -305,6 +326,7 @@ Change the import line of `sms.test.ts` to:
 ```ts
 import {
   DEFAULT_CHAIN,
+  ROUTES_READ_TIMEOUT_MS,
   d7Provider,
   loadSmsRoutes,
   parseSmsRoutes,
@@ -336,24 +358,30 @@ function fakeProvider(name: string, results: Array<Partial<SmsProviderResult> | 
   return Object.assign(provider, { calls });
 }
 
-/** A fake service client that answers the platform_config read with `answer`. */
-function fakeDb(answer: { data?: unknown; error?: unknown } | Error) {
+/** A fake service client that answers the platform_config read with `answer` ('hang' never answers). */
+function fakeDb(answer: { data?: unknown; error?: unknown } | Error | 'hang') {
   const reads: string[] = [];
+  const signals: AbortSignal[] = [];
   const db = {
     from: (table: string) => {
       reads.push(table);
       const q = {
         select: () => q,
         eq: () => q,
-        maybeSingle: async () => {
-          if (answer instanceof Error) throw answer;
-          return { data: answer.data ?? null, error: answer.error ?? null };
+        abortSignal: (signal: AbortSignal) => {
+          signals.push(signal);
+          return q;
+        },
+        maybeSingle: () => {
+          if (answer === 'hang') return new Promise(() => {});
+          if (answer instanceof Error) return Promise.reject(answer);
+          return Promise.resolve({ data: answer.data ?? null, error: answer.error ?? null });
         },
       };
       return q;
     },
   };
-  return Object.assign(db, { reads });
+  return Object.assign(db, { reads, signals });
 }
 
 const MESSAGE: SmsMessage = { phone: '+5363123456', body: 'Tu código TriciGo es 482915.', code: '482915', eventType: 'otp' };
@@ -378,6 +406,38 @@ describe('loadSmsRoutes', () => {
       '+536': ['d7'],
     });
   });
+
+  it('says how many entries it dropped, never which (they can be phone numbers)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await loadSmsRoutes(fakeDb({ data: { value: { '+12025550199': ['future-provider', 'd7'], '+536': ['x9'] } } }) as never);
+    const logged = warn.mock.calls.flat().map(String).join(' ');
+    expect(logged).toContain('2');
+    expect(logged).not.toContain('12025550199');
+    expect(logged).not.toContain('future-provider');
+    expect(logged).not.toContain('x9');
+  });
+
+  describe('a read that does not answer', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it('gives up after ROUTES_READ_TIMEOUT_MS, aborts the query and returns null', async () => {
+      const db = fakeDb('hang');
+      const read = loadSmsRoutes(db as never);
+      await vi.advanceTimersByTimeAsync(ROUTES_READ_TIMEOUT_MS);
+      expect(await read).toBeNull();
+      expect(db.signals[0].aborted).toBe(true);
+    });
+
+    it('lets the SMS go out through D7 once the limit passes', async () => {
+      d7.sendSmsViaD7.mockReset();
+      d7.sendSmsViaD7.mockResolvedValue({ ok: true, status: 200, requestId: 'req-1' });
+      const sent = sendSms(MESSAGE, { db: fakeDb('hang') as never });
+      await vi.advanceTimersByTimeAsync(ROUTES_READ_TIMEOUT_MS);
+      expect(await sent).toMatchObject({ ok: true, provider: 'd7' });
+      expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
+    });
+  });
 });
 
 describe('sendSms', () => {
@@ -387,7 +447,7 @@ describe('sendSms', () => {
     const res = await sendSms(MESSAGE, { chain: [a, b] });
     expect(res).toMatchObject({ ok: true, provider: 'a', requestId: 'a-1' });
     expect(b.calls).toEqual([]);
-    expect(res.attempts).toEqual([{ provider: 'a', ok: true, status: 200 }]);
+    expect(res.attempts).toEqual([{ provider: 'a', ok: true, status: 200, requestId: 'a-1' }]);
   });
 
   it('gives the next provider the same message when one does not accept', async () => {
@@ -399,7 +459,7 @@ describe('sendSms', () => {
     expect(b.calls[0].code).toBe(a.calls[0].code);
     expect(res.attempts).toEqual([
       { provider: 'a', ok: false, status: 400, error: 'rejected' },
-      { provider: 'b', ok: true, status: 200 },
+      { provider: 'b', ok: true, status: 200, requestId: 'b-1' },
     ]);
   });
 
@@ -418,6 +478,13 @@ describe('sendSms', () => {
     expect(res).toMatchObject({ ok: false, status: 502, error: 'second' });
     expect(res.provider).toBeUndefined();
     expect(res.attempts.map((x) => x.provider)).toEqual(['a', 'b']);
+  });
+
+  it('keeps the request id of the last rejected attempt (send-sms logs it)', async () => {
+    const a = fakeProvider('a', [{ ok: false, status: 200, requestId: 'req-rejected', error: 'blocked' }]);
+    const res = await sendSms(MESSAGE, { chain: [a] });
+    expect(res).toMatchObject({ ok: false, status: 200, requestId: 'req-rejected', error: 'blocked' });
+    expect(res.attempts).toEqual([{ provider: 'a', ok: false, status: 200, requestId: 'req-rejected', error: 'blocked' }]);
   });
 
   it('fails without sending when the chain is empty', async () => {
@@ -524,6 +591,7 @@ export interface SmsAttempt {
   provider: string;
   ok: boolean;
   status: number;
+  requestId?: string;
   error?: unknown;
 }
 
@@ -548,18 +616,38 @@ export const d7Provider: SmsProvider = {
 
 export const SMS_PROVIDERS: Readonly<Record<string, SmsProvider>> = { d7: d7Provider };
 
-/** The route table, or null (DEFAULT_CHAIN for every number) when it is missing, unreadable or not a table. */
+/** How long the route table read may take before every number goes to DEFAULT_CHAIN. */
+export const ROUTES_READ_TIMEOUT_MS = 1500;
+
+/**
+ * The route table, or null (DEFAULT_CHAIN for every number) when it is missing, unreadable,
+ * slower than `timeoutMs` (the query is aborted) or not a table.
+ */
 export async function loadSmsRoutes(
   db: SupabaseClient | undefined,
   known: readonly string[] = Object.keys(SMS_PROVIDERS),
+  timeoutMs: number = ROUTES_READ_TIMEOUT_MS,
 ): Promise<SmsRoutes | null> {
   if (!db) return null;
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const { data, error } = await db
+    const read = db
       .from('platform_config')
       .select('value')
       .eq('key', SMS_ROUTES_KEY)
+      .abortSignal(controller.signal)
       .maybeSingle();
+    const late = new Promise<'late'>((resolve) => {
+      timer = setTimeout(() => resolve('late'), timeoutMs);
+    });
+    const answer = await Promise.race([read, late]);
+    if (answer === 'late') {
+      controller.abort();
+      console.warn(`[sms] sms_routes took more than ${timeoutMs} ms to read, using the default`);
+      return null;
+    }
+    const { data, error } = answer;
     if (error) {
       console.warn('[sms] could not read sms_routes, using the default:', (error as { message?: string }).message);
       return null;
@@ -570,11 +658,14 @@ export async function loadSmsRoutes(
       console.warn('[sms] sms_routes is not a table, using the default');
       return null;
     }
-    if (parsed.ignored.length > 0) console.warn('[sms] sms_routes ignored:', parsed.ignored.join(', '));
+    // A count only: the keys and names are free text from the panel.
+    if (parsed.ignored > 0) console.warn(`[sms] sms_routes: dropped ${parsed.ignored} invalid entries`);
     return parsed.routes;
   } catch (e) {
     console.warn('[sms] could not read sms_routes, using the default:', e instanceof Error ? e.message : String(e));
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -618,16 +709,19 @@ export async function sendSms(
     } catch (e) {
       last = { ok: false, status: 0, error: e instanceof Error ? e.message : String(e) };
     }
-    attempts.push(
-      last.ok
-        ? { provider: provider.name, ok: true, status: last.status }
-        : { provider: provider.name, ok: false, status: last.status, error: last.error },
-    );
+    attempts.push({
+      provider: provider.name,
+      ok: last.ok,
+      status: last.status,
+      ...(last.requestId !== undefined ? { requestId: last.requestId } : {}),
+      ...(last.ok ? {} : { error: last.error }),
+    });
     if (last.ok) return { ...last, provider: provider.name, attempts };
     const next = chain[i + 1];
     if (next) console.warn(`[sms] ${provider.name} did not accept the message, trying ${next.name}`);
   }
-  return { ok: false, status: last.status, error: last.error, attempts };
+  // The last attempt's requestId stays: D7 can return one with a rejection, and send-sms logs it.
+  return { ok: false, status: last.status, requestId: last.requestId, error: last.error, attempts };
 }
 ```
 
@@ -687,9 +781,17 @@ describe('only sms.ts talks to D7', () => {
 Run: `cd packages/api && npx vitest run ../../supabase/functions/_shared/sms.test.ts -t "only sms.ts"`
 Expected: FAIL, the list also has `send-bulk-sms/index.ts`, `send-sms-otp/index.ts` and `send-sms/index.ts`.
 
-- [ ] **Step 2: Write the two characterization tests of `send-sms-otp`**
+- [ ] **Step 2: Write the characterization tests of `send-sms-otp` and `send-sms`**
 
-They pass before and after the change; they pin the paths the change touches. Append to `supabase/functions/send-sms-otp/index.test.ts`:
+They pass before and after the change; they pin the paths the change touches.
+
+The fake database of `send-sms-otp/index.test.ts` has no `abortSignal`, which `loadSmsRoutes` calls: without it the read throws, falls back to D7 and the table tests below would pass without ever reading the row. In its `const q: Record<string, unknown> = {` object, after `single: () => { single = 'one'; return q; },`, add:
+
+```ts
+      abortSignal: () => q,
+```
+
+Append to `supabase/functions/send-sms-otp/index.test.ts`:
 
 ```ts
 describe('send-sms-otp provider chain (_shared/sms.ts)', () => {
@@ -723,7 +825,21 @@ describe('send-sms-otp provider chain (_shared/sms.ts)', () => {
 });
 ```
 
-Run: `cd packages/api && npx vitest run ../../supabase/functions/send-sms-otp/index.test.ts`
+Append to `supabase/functions/send-sms/index.test.ts` (round 1, R2):
+
+```ts
+describe('send-sms audit log', () => {
+  it('keeps the request id of a rejected send in sms_log.twilio_sid', async () => {
+    d7.sendSmsViaD7.mockResolvedValue({ ok: false, status: 200, requestId: 'req-rejected', error: 'blocked' });
+    const res = await send({});
+    expect(await res.json()).toEqual({ success: false, error: 'SMS provider failed' });
+    expect(db.logged).toHaveLength(1);
+    expect(db.logged[0]).toMatchObject({ twilio_sid: 'req-rejected', status: 'failed' });
+  });
+});
+```
+
+Run: `cd packages/api && npx vitest run ../../supabase/functions/send-sms-otp/index.test.ts ../../supabase/functions/send-sms/index.test.ts`
 Expected: PASS (they describe today's behaviour). If the first one fails on a `limiter.counts` key, read how the existing tests in this file check a give-back and use the same helper; do not change what it asserts.
 
 - [ ] **Step 3: Move `send-sms-otp` to `sendSms`**
@@ -859,8 +975,9 @@ Add, after the section "Vigilantes de SMS: saldo agotado, saldo que se acaba y n
 
 Todos los SMS (códigos, avisos de viaje, SOS, campañas) salen por `sendSms()` de `supabase/functions/_shared/sms.ts`. Solo ese archivo importa `_shared/d7.ts`, y una prueba de `sms.test.ts` falla si otra función lo importa directo.
 
-- **La tabla de rutas** es `platform_config.sms_routes`: para cada prefijo, la lista de proveedores en el orden en que se prueban, por ejemplo `{ "default": ["d7"], "+536": ["d7"] }`. Gana el prefijo más largo que coincide (un número entero también sirve). Se acepta también como texto, como la guarda el panel.
-- **Si la tabla falta, no se puede leer o está mal escrita**, todo sale por D7 (`DEFAULT_CHAIN`), con un aviso en el log. Un nombre de proveedor que no está registrado se descarta. Una tabla rota no puede frenar los logins.
+- **La tabla de rutas** es `platform_config.sms_routes`: para cada prefijo, la lista de proveedores en el orden en que se prueban, por ejemplo `{ "default": ["d7"], "+536": ["d7"] }`. Gana el prefijo más largo que coincide. Se acepta también como texto, como la guarda el panel.
+- **Un prefijo tiene como mucho 6 dígitos, nunca un número entero:** `platform_config` se lee con la clave publicable (00517) y `sms_routes` no es una clave secreta, así que un número ahí sería público.
+- **Si la tabla falta, no se puede leer en 1,5 s o está mal escrita**, todo sale por D7 (`DEFAULT_CHAIN`), con un aviso en el log que dice cuántas entradas se descartaron, nunca cuáles. Un nombre de proveedor que no está registrado se descarta. Una tabla rota o lenta no puede frenar los logins.
 - **Si un proveedor no acepta el mensaje** (error HTTP, error en la respuesta, red, sin su secret), se prueba el siguiente de la lista con el mismo texto y el mismo código. Nunca se genera un código por proveedor ni se manda por dos a la vez.
 - **Hoy solo está registrado D7**, así que todo sale como antes. La entrega 2 de TG-37 suma el segundo proveedor y carga la tabla; la entrega 3 pasa al siguiente proveedor también con el acuse de fallo y con el reenvío. Ojo: D7 acepta los envíos a +536 y los falla después (acuse `un_delivered` a los ~10 s), así que el paso por rechazo solo no les da ruta.
 - Plan: `docs/superpowers/plans/2026-11-29-sms-routes-tg37-delivery-1.md`.
@@ -884,4 +1001,15 @@ Template `.github/pull_request_template.md`, with:
 ## Self-review
 
 - Spec coverage (TG-37 "Cómo se hace" 2 and 3, first bullet of 4): one interface (Task 3), the route table with prefix, fallback and text form (Task 1, Task 2 `loadSmsRoutes`), the move on rejection with the same code (Task 2). Steps 4 (second and third bullet), 5, 6 and 7 of the ticket are deliveries 2 and 3.
-- Names used across tasks: `parseSmsRoutes`, `resolveSmsChain`, `loadSmsRoutes`, `smsChainFor`, `sendSms`, `d7Provider`, `SMS_PROVIDERS`, `DEFAULT_CHAIN`, `SMS_ROUTES_KEY`, `SmsMessage`, `SmsProvider`, `SmsProviderResult`, `SmsSendResult`, `SmsAttempt`, `SmsRoutes`, `SmsChainOptions`.
+- Names used across tasks: `parseSmsRoutes`, `resolveSmsChain`, `loadSmsRoutes`, `smsChainFor`, `sendSms`, `d7Provider`, `SMS_PROVIDERS`, `DEFAULT_CHAIN`, `SMS_ROUTES_KEY`, `ROUTES_READ_TIMEOUT_MS`, `SmsMessage`, `SmsProvider`, `SmsProviderResult`, `SmsSendResult`, `SmsAttempt`, `SmsRoutes`, `SmsChainOptions`.
+
+## Plan review
+
+Work id `sms-routes-tg37-plan` (Codex, `cross-plan-tricigo`).
+
+- **Round 1: BLOQUEADO.** The reviewer ran the baseline (4 files, 71 tests), the import and mock greps and `check-ef-pinned-imports`, and probed the proposed `sms.ts` in memory.
+  - **B1 (P1):** routes by full number would sit in `platform_config`, which the publishable key reads for every key that `platform_config_is_secret` (00517) does not classify, so the numbers would be public. Fixed: keys are `default` or `+` and 1 to 6 digits; a longer key is dropped (tests `refuses "+5363123456"`, `takes a prefix of exactly 6 digits`). A per-number test route in delivery 2 needs storage that is not public.
+  - **B2 (P1):** the read of `sms_routes` had no time limit, so a hanging read held every SMS before any provider was called. Fixed: `ROUTES_READ_TIMEOUT_MS` (1.5 s) with the query aborted through `abortSignal`, then `DEFAULT_CHAIN` (tests `gives up after ROUTES_READ_TIMEOUT_MS…`, `lets the SMS go out through D7 once the limit passes`). The fake database of `send-sms-otp/index.test.ts` gets `abortSignal`, or the table tests there would never read the row.
+  - **R1 (P2):** the warning printed the dropped keys and names, which could be a phone number. Fixed: it prints a count only (test `says how many entries it dropped, never which`).
+  - **R2 (P2):** a send that no provider accepted lost the `requestId` of the last attempt, which `send-sms` writes to `sms_log.twilio_sid` today. Fixed: the failure result and every attempt keep `requestId` (tests in `sms.test.ts` and `send-sms/index.test.ts`).
+  - Same class, not named by the reviewer: a provider whose send hangs holds the next one. D7's `fetch` has no limit today; adding one changes D7's path, so it is a requirement of delivery 2, written in Risks.
