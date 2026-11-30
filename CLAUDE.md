@@ -4588,7 +4588,10 @@ Todos los SMS (códigos, avisos de viaje, SOS, campañas) salen por `sendSms()` 
 - **Si la tabla falta, no se puede leer en 1,5 s o está mal escrita**, todo sale por D7 (`DEFAULT_CHAIN`). El aviso del log dice cuántas entradas se descartaron, nunca cuáles. Un nombre de proveedor que no está registrado se descarta. Una tabla rota o lenta no puede frenar los logins.
 - **Si un proveedor no acepta el mensaje** (error HTTP, error en la respuesta, red, sin su secret), se prueba el siguiente de la lista con el mismo texto y el mismo código. Nunca se genera un código por proveedor ni se manda por dos a la vez. Si ninguno acepta, el resultado conserva el `requestId` del último intento, que `send-sms` guarda en `sms_log.twilio_sid`.
 - **Hoy solo está registrado D7**, así que todo sale como antes. La entrega 2 de TG-37 suma el segundo proveedor y carga la tabla; la entrega 3 pasa al siguiente proveedor también con el acuse de fallo y con el reenvío. D7 acepta los envíos a +536 y los falla después (acuse `un_delivered` a los ~10 s), así que el paso por rechazo solo no les da ruta.
-- **Pendiente para la entrega 2:** el `fetch` de D7 no tiene límite de tiempo. Antes de registrar un segundo proveedor, cada envío necesita su propio límite: si no, un proveedor colgado impide probar el siguiente.
+- **Pendiente para la entrega 2:**
+  - El `fetch` de D7 no tiene límite de tiempo. Antes de registrar un segundo proveedor, cada envío necesita su propio límite: si no, un proveedor colgado impide probar el siguiente.
+  - Un error de red de D7 puede llegar después de que D7 tomó el mensaje. Con dos proveedores, el siguiente mandaría el mismo código otra vez: no rompe nada, pero se paga dos veces. Hay que decidirlo junto con el límite de tiempo.
+  - El límite de 6 dígitos solo vale al leer la tabla: nada impide guardar un número entero en `platform_config.sms_routes`, y esa fila se serviría con la clave publicable. Cuando la clave entre en `KNOWN_KEYS` del panel, hay que rechazar al guardar toda clave que no sea `default` ni un prefijo de 1 a 6 dígitos (en el panel o con una verja en la base).
 - Plan y revisión del plan (Codex, `sms-routes-tg37-plan`, FIX_CONFIRMADO): `docs/superpowers/plans/2026-11-29-sms-routes-tg37-delivery-1.md`.
 
 ### Escrituras directas de clientes que decidían dinero o una revisión (00612, 2026-10-06)

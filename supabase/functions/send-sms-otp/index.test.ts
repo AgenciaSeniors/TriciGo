@@ -576,6 +576,14 @@ describe('send-sms-otp provider chain (_shared/sms.ts)', () => {
     }
   });
 
+  it('texts the code to D7 with the tracker and eventType otp, so sms_deliveries gets its row', async () => {
+    const res = await send();
+    expect(res.status).toBe(200);
+    expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
+    expect(d7.sendSmsViaD7.mock.calls[0][0]).toBe(PHONE);
+    expect(d7.sendSmsViaD7.mock.calls[0][2]).toEqual({ tracker: expect.anything(), eventType: 'otp' });
+  });
+
   it.each([['{oops'], [{ '+535': ['messaggio'] }], [['d7']]])(
     'still sends the code through D7 when sms_routes is %j',
     async (value) => {

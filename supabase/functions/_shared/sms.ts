@@ -3,7 +3,8 @@
 // number from the route table and moves to the next one when a provider
 // does not accept the message.
 //
-// The route table is platform_config.sms_routes, edited from the panel:
+// The route table is platform_config.sms_routes (delivery 2 seeds it and
+// adds it to the panel's KNOWN_KEYS; until then there is no row):
 //   { "default": ["d7"], "+536": ["d7"] }
 // Keys are "default" or "+" and 1 to 6 digits; the longest prefix that
 // matches the number wins. No key for one number: platform_config is

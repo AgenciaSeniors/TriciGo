@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, posix, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -67,7 +67,7 @@ describe('parseSmsRoutes', () => {
   });
 
   // platform_config is readable with the publishable key (00517): a full number would be public.
-  it.each([['+5363123456'], ['+1202555']])('refuses %j, longer than 6 digits', (key) => {
+  it.each([['+5363555012'], ['+1202555']])('refuses %j, longer than 6 digits', (key) => {
     expect(parseSmsRoutes({ [key]: ['d7'] }, KNOWN)).toEqual({ routes: {}, ignored: 1 });
   });
 
@@ -84,13 +84,13 @@ describe('resolveSmsChain', () => {
   const routes = { default: ['d7', 'other'], '+536': ['other', 'd7'], '+5363': ['d7'] };
 
   it('is D7 alone with no table', () => {
-    expect(resolveSmsChain(null, '+5363123456')).toEqual(['d7']);
+    expect(resolveSmsChain(null, '+5363555012')).toEqual(['d7']);
     expect(DEFAULT_CHAIN).toEqual(['d7']);
   });
 
   it('takes the longest prefix that matches', () => {
-    expect(resolveSmsChain(routes, '+5364123456')).toEqual(['other', 'd7']);
-    expect(resolveSmsChain(routes, '+5363123456')).toEqual(['d7']);
+    expect(resolveSmsChain(routes, '+5364555012')).toEqual(['other', 'd7']);
+    expect(resolveSmsChain(routes, '+5363555012')).toEqual(['d7']);
   });
 
   it('takes the default when no prefix matches', () => {
@@ -150,7 +150,7 @@ function fakeDb(answer: { data?: unknown; error?: unknown } | Error | 'hang') {
   return Object.assign(db, { reads, signals });
 }
 
-const MESSAGE: SmsMessage = { phone: '+5363123456', body: 'Tu código TriciGo es 482915.', code: '482915', eventType: 'otp' };
+const MESSAGE: SmsMessage = { phone: '+5363555012', body: 'Tu código TriciGo es 482915.', code: '482915', eventType: 'otp' };
 
 describe('loadSmsRoutes', () => {
   it('reads platform_config.sms_routes', async () => {
@@ -287,12 +287,12 @@ describe('smsChainFor', () => {
   it('maps the names of the chain to registered providers, in order', async () => {
     const a = fakeProvider('a');
     const b = fakeProvider('b');
-    const chain = await smsChainFor('+5363123456', { routes: { '+536': ['b', 'a'] }, providers: { a, b } });
+    const chain = await smsChainFor('+5363555012', { routes: { '+536': ['b', 'a'] }, providers: { a, b } });
     expect(chain.map((p) => p.name)).toEqual(['b', 'a']);
   });
 
   it('is D7 alone with the real registry and no table', async () => {
-    const chain = await smsChainFor('+5363123456', { routes: null });
+    const chain = await smsChainFor('+5363555012', { routes: null });
     expect(chain).toEqual([d7Provider]);
   });
 });
@@ -333,10 +333,35 @@ describe('only sms.ts talks to D7', () => {
       return e.name.endsWith('.ts') && !e.name.endsWith('.test.ts') ? [path] : [];
     });
 
-  it('no function imports _shared/d7.ts but _shared/sms.ts', () => {
+  // Every relative specifier: `from '…'` (imports, type imports, re-exports), `import('…')` and `import '…'`.
+  const SPECIFIER_RE = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(['"])(\.{1,2}\/[^'"]+)\1/g;
+
+  /** Whether `source`, the file `fileRel` (relative to supabase/functions), reaches D7's sender. */
+  const talksToD7 = (source: string, fileRel: string): boolean => {
+    for (const match of source.matchAll(SPECIFIER_RE)) {
+      if (posix.normalize(posix.join(posix.dirname(fileRel), match[2])) === '_shared/d7.ts') return true;
+    }
+    return source.includes('api.d7networks.com/messages/v1/send');
+  };
+
+  it.each([
+    ['a named import', 'x/index.ts', "import { sendSmsViaD7 } from '../_shared/d7.ts';", true],
+    ['a type-only import', 'x/index.ts', "import type { D7SendResult } from '../_shared/d7.ts';", true],
+    ['a dynamic import', 'x/index.ts', "const d7 = await import('../_shared/d7.ts');", true],
+    ['an import for its side effects', 'x/index.ts', "import '../_shared/d7.ts';", true],
+    ['a re-export', 'x/index.ts', "export { sendSmsViaD7 } from '../_shared/d7.ts';", true],
+    ['an import from a nested folder', '_shared/competitors/a.ts', "import { sendSmsViaD7 } from '../d7.ts';", true],
+    ['a raw call to the send URL', 'x/index.ts', "await fetch('https://api.d7networks.com/messages/v1/send', {});", true],
+    ['the balance helper', 'x/index.ts', "import { fetchD7Balance } from '../_shared/d7-balance.ts';", false],
+    ['the sender of this file', 'x/index.ts', "import { sendSms } from '../_shared/sms.ts';", false],
+  ])('sees %s', (_label, fileRel, source, expected) => {
+    expect(talksToD7(source, fileRel)).toBe(expected);
+  });
+
+  it('no function reaches _shared/d7.ts or the D7 send URL but _shared/sms.ts', () => {
     const importers = sources(functionsDir)
-      .filter((file) => /from\s+['"](?:\.\.\/_shared\/|\.\/)d7\.ts['"]/.test(readFileSync(file, 'utf8')))
-      .map((file) => relative(functionsDir, file).replaceAll('\\', '/'));
+      .map((file) => relative(functionsDir, file).replaceAll('\\', '/'))
+      .filter((fileRel) => fileRel !== '_shared/d7.ts' && talksToD7(readFileSync(join(functionsDir, fileRel), 'utf8'), fileRel));
     expect(importers).toEqual(['_shared/sms.ts']);
   });
 });

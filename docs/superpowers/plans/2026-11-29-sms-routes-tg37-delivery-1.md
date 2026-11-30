@@ -85,6 +85,9 @@ grep -n "abortSignal" node_modules/@supabase/postgrest-js/dist/index.d.mts
 ## Out of scope (later deliveries of TG-37)
 
 - Delivery 2: the second provider (adapter, secret, DLR webhook with raw status, balance and health watchdog), the `sms_routes` seed and panel entry, `+536` out of `sms_login_watch_exclude_prefixes`, and lowering `sms_balance_alert_usd` when D7 becomes the backup.
+- Also for delivery 2, from the zone reviews of the code (P3):
+  - The 6-digit rule only applies when the function reads the table. Nothing stops a super_admin from saving a full number in `platform_config.sms_routes`, and that row is served to the publishable key. When the key enters the panel's `KNOWN_KEYS`, refuse on save any key that is not `default` or `^\+\d{1,6}$` (in the panel, or with a check in the database).
+  - A D7 network error can come after D7 took the message; with two providers the next one would text the same code again. Decide it together with the per-provider time limit.
 - Delivery 3: on a failed final DLR of a code that is still valid and unused, resend that code through the next provider (once per code and provider); on a resend asked by the person, use the next provider.
 
 ## Files
