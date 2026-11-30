@@ -1,5 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_CHAIN, parseSmsRoutes, resolveSmsChain } from './sms.ts';
+import {
+  DEFAULT_CHAIN,
+  ROUTES_READ_TIMEOUT_MS,
+  d7Provider,
+  loadSmsRoutes,
+  parseSmsRoutes,
+  resolveSmsChain,
+  sendSms,
+  smsChainFor,
+  type SmsMessage,
+  type SmsProvider,
+  type SmsProviderResult,
+} from './sms.ts';
 
 // Runs the real sms.ts. Replaced: Deno (its env), and _shared/d7.ts, whose calls the D7 provider makes.
 const d7 = vi.hoisted(() => ({ sendSmsViaD7: vi.fn() }));
@@ -90,5 +102,221 @@ describe('resolveSmsChain', () => {
     const chain = resolveSmsChain(routes, '+5355512345');
     chain.push('x');
     expect(routes.default).toEqual(['d7', 'other']);
+  });
+});
+
+/** A provider that answers `results` in order (an Error is thrown), then accepts. */
+function fakeProvider(name: string, results: Array<Partial<SmsProviderResult> | Error> = []) {
+  const calls: SmsMessage[] = [];
+  const provider: SmsProvider = {
+    name,
+    configured: () => true,
+    send: async (message) => {
+      calls.push(message);
+      const next = results.shift() ?? { ok: true, status: 200, requestId: `${name}-1` };
+      if (next instanceof Error) throw next;
+      return { ok: false, status: 0, ...next };
+    },
+  };
+  return Object.assign(provider, { calls });
+}
+
+/** A fake service client that answers the platform_config read with `answer` ('hang' never answers). */
+function fakeDb(answer: { data?: unknown; error?: unknown } | Error | 'hang') {
+  const reads: string[] = [];
+  const signals: AbortSignal[] = [];
+  const db = {
+    from: (table: string) => {
+      reads.push(table);
+      const q = {
+        select: () => q,
+        eq: () => q,
+        abortSignal: (signal: AbortSignal) => {
+          signals.push(signal);
+          return q;
+        },
+        maybeSingle: () => {
+          if (answer === 'hang') return new Promise(() => {});
+          if (answer instanceof Error) return Promise.reject(answer);
+          return Promise.resolve({ data: answer.data ?? null, error: answer.error ?? null });
+        },
+      };
+      return q;
+    },
+  };
+  return Object.assign(db, { reads, signals });
+}
+
+const MESSAGE: SmsMessage = { phone: '+5363123456', body: 'Tu código TriciGo es 482915.', code: '482915', eventType: 'otp' };
+
+describe('loadSmsRoutes', () => {
+  it('reads platform_config.sms_routes', async () => {
+    const db = fakeDb({ data: { value: { '+536': ['d7'] } } });
+    expect(await loadSmsRoutes(db as never)).toEqual({ '+536': ['d7'] });
+    expect(db.reads).toEqual(['platform_config']);
+  });
+
+  it('is null with no row, a read error, a client that throws or a table that is not one', async () => {
+    expect(await loadSmsRoutes(fakeDb({ data: null }) as never)).toBeNull();
+    expect(await loadSmsRoutes(fakeDb({ error: { message: 'boom' } }) as never)).toBeNull();
+    expect(await loadSmsRoutes(fakeDb(new Error('network')) as never)).toBeNull();
+    expect(await loadSmsRoutes(fakeDb({ data: { value: '{oops' } }) as never)).toBeNull();
+    expect(await loadSmsRoutes(undefined)).toBeNull();
+  });
+
+  it('drops a provider that is not registered (only d7 is, in delivery 1)', async () => {
+    expect(await loadSmsRoutes(fakeDb({ data: { value: { '+536': ['messaggio', 'd7'] } } }) as never)).toEqual({
+      '+536': ['d7'],
+    });
+  });
+
+  it('says how many entries it dropped, never which (they can be phone numbers)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await loadSmsRoutes(
+      fakeDb({ data: { value: { '+12025550199': ['future-provider', 'd7'], '+536': ['x9'] } } }) as never,
+    );
+    const logged = warn.mock.calls.flat().map(String).join(' ');
+    expect(logged).toContain('dropped 2');
+    expect(logged).not.toContain('12025550199');
+    expect(logged).not.toContain('future-provider');
+    expect(logged).not.toContain('x9');
+  });
+
+  describe('a read that does not answer', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it('gives up after ROUTES_READ_TIMEOUT_MS, aborts the query and returns null', async () => {
+      const db = fakeDb('hang');
+      const read = loadSmsRoutes(db as never);
+      await vi.advanceTimersByTimeAsync(ROUTES_READ_TIMEOUT_MS);
+      expect(await read).toBeNull();
+      expect(db.signals[0].aborted).toBe(true);
+    });
+
+    it('lets the SMS go out through D7 once the limit passes', async () => {
+      d7.sendSmsViaD7.mockReset();
+      d7.sendSmsViaD7.mockResolvedValue({ ok: true, status: 200, requestId: 'req-1' });
+      const sent = sendSms(MESSAGE, { db: fakeDb('hang') as never });
+      await vi.advanceTimersByTimeAsync(ROUTES_READ_TIMEOUT_MS - 1);
+      expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await sent).toMatchObject({ ok: true, provider: 'd7' });
+      expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
+    });
+  });
+});
+
+describe('sendSms', () => {
+  it('stops at the first provider that accepts', async () => {
+    const a = fakeProvider('a');
+    const b = fakeProvider('b');
+    const res = await sendSms(MESSAGE, { chain: [a, b] });
+    expect(res).toMatchObject({ ok: true, provider: 'a', requestId: 'a-1' });
+    expect(b.calls).toEqual([]);
+    expect(res.attempts).toEqual([{ provider: 'a', ok: true, status: 200, requestId: 'a-1' }]);
+  });
+
+  it('gives the next provider the same message when one does not accept', async () => {
+    const a = fakeProvider('a', [{ ok: false, status: 400, error: 'rejected' }]);
+    const b = fakeProvider('b');
+    const res = await sendSms(MESSAGE, { chain: [a, b] });
+    expect(res).toMatchObject({ ok: true, provider: 'b', requestId: 'b-1' });
+    expect(b.calls).toEqual([MESSAGE]);
+    expect(b.calls[0].code).toBe(a.calls[0].code);
+    expect(res.attempts).toEqual([
+      { provider: 'a', ok: false, status: 400, error: 'rejected' },
+      { provider: 'b', ok: true, status: 200, requestId: 'b-1' },
+    ]);
+  });
+
+  it('counts a provider that throws as one that did not accept', async () => {
+    const a = fakeProvider('a', [new Error('socket hang up')]);
+    const b = fakeProvider('b');
+    const res = await sendSms(MESSAGE, { chain: [a, b] });
+    expect(res).toMatchObject({ ok: true, provider: 'b' });
+    expect(res.attempts[0]).toEqual({ provider: 'a', ok: false, status: 0, error: 'socket hang up' });
+  });
+
+  it('fails with the last error when no provider accepts', async () => {
+    const a = fakeProvider('a', [{ ok: false, status: 400, error: 'first' }]);
+    const b = fakeProvider('b', [{ ok: false, status: 502, error: 'second' }]);
+    const res = await sendSms(MESSAGE, { chain: [a, b] });
+    expect(res).toMatchObject({ ok: false, status: 502, error: 'second' });
+    expect(res.provider).toBeUndefined();
+    expect(res.attempts.map((x) => x.provider)).toEqual(['a', 'b']);
+  });
+
+  it('keeps the request id of the last rejected attempt (send-sms logs it)', async () => {
+    const a = fakeProvider('a', [{ ok: false, status: 200, requestId: 'req-rejected', error: 'blocked' }]);
+    const res = await sendSms(MESSAGE, { chain: [a] });
+    expect(res).toMatchObject({ ok: false, status: 200, requestId: 'req-rejected', error: 'blocked' });
+    expect(res.attempts).toEqual([
+      { provider: 'a', ok: false, status: 200, requestId: 'req-rejected', error: 'blocked' },
+    ]);
+  });
+
+  it('fails without sending when the chain is empty', async () => {
+    const res = await sendSms(MESSAGE, { chain: [] });
+    expect(res).toEqual({ ok: false, status: 0, error: 'sms_not_configured', attempts: [] });
+  });
+
+  it('reads the table once from db when it gets no chain or routes', async () => {
+    const db = fakeDb({ data: { value: { default: ['b', 'a'] } } });
+    const a = fakeProvider('a');
+    const b = fakeProvider('b', [{ ok: false, status: 400 }]);
+    const res = await sendSms(MESSAGE, { db: db as never, providers: { a, b } });
+    expect(db.reads).toEqual(['platform_config']);
+    expect(res.provider).toBe('a');
+    expect(b.calls).toHaveLength(1);
+  });
+
+  it('uses routes it is given without reading the table', async () => {
+    const db = fakeDb({ data: { value: { default: ['b'] } } });
+    const a = fakeProvider('a');
+    const res = await sendSms(MESSAGE, { db: db as never, routes: { default: ['a'] }, providers: { a } });
+    expect(db.reads).toEqual([]);
+    expect(res.provider).toBe('a');
+  });
+});
+
+describe('smsChainFor', () => {
+  it('maps the names of the chain to registered providers, in order', async () => {
+    const a = fakeProvider('a');
+    const b = fakeProvider('b');
+    const chain = await smsChainFor('+5363123456', { routes: { '+536': ['b', 'a'] }, providers: { a, b } });
+    expect(chain.map((p) => p.name)).toEqual(['b', 'a']);
+  });
+
+  it('is D7 alone with the real registry and no table', async () => {
+    const chain = await smsChainFor('+5363123456', { routes: null });
+    expect(chain).toEqual([d7Provider]);
+  });
+});
+
+describe('d7Provider', () => {
+  beforeEach(() => {
+    d7.sendSmsViaD7.mockReset();
+    d7.sendSmsViaD7.mockResolvedValue({ ok: true, status: 200, requestId: 'req-1' });
+  });
+
+  it('passes the phone, the text and the options D7 took before', async () => {
+    const db = {} as never;
+    await d7Provider.send({ phone: '+5355512345', body: 'hola', eventType: 'fleet_invite' }, db);
+    expect(d7.sendSmsViaD7).toHaveBeenCalledWith('+5355512345', 'hola', { tracker: db, eventType: 'fleet_invite' });
+  });
+
+  it('passes the data coding only when the caller chose one', async () => {
+    await d7Provider.send({ phone: '+5355512345', body: 'hola', dataCoding: 'text' });
+    expect(d7.sendSmsViaD7.mock.calls[0][2]).toEqual({ tracker: undefined, eventType: undefined, dataCoding: 'text' });
+    await d7Provider.send({ phone: '+5355512345', body: 'hola' });
+    expect(Object.keys(d7.sendSmsViaD7.mock.calls[1][2])).not.toContain('dataCoding');
+  });
+
+  it('is configured when D7_API_TOKEN is set', () => {
+    delete env.D7_API_TOKEN;
+    expect(d7Provider.configured()).toBe(false);
+    env.D7_API_TOKEN = 'd7-test';
+    expect(d7Provider.configured()).toBe(true);
   });
 });
