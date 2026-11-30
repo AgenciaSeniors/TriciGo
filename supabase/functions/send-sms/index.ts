@@ -1,9 +1,10 @@
-// send-sms — internal-only SMS sender. D7 Networks is the SOLE provider
-// (Twilio removed 2026-06-07). Used by broadcast-emergency (SOS), the
+// send-sms — internal-only SMS sender. Sends through _shared/sms.ts (D7
+// Networks only until TG-37 delivery 2; Twilio removed 2026-06-07). Used by
+// broadcast-emergency (SOS), the
 // trusted-contact auto-share trigger (tracking link), and other
 // server-side notifications. apikey === SUPABASE_SERVICE_ROLE_KEY.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
-import { sendSmsViaD7 } from '../_shared/d7.ts';
+import { sendSms } from '../_shared/sms.ts';
 import { getServiceKey, isServiceKeyToken } from '../_shared/service-key.ts';
 
 const corsHeaders = {
@@ -29,15 +30,19 @@ Deno.serve(async (req) => {
 
     const supabase = createClient(Deno.env.get('SUPABASE_URL')!, serviceRoleKey);
 
-    // ── D7 Networks (sole SMS provider, Cuba + rest of world) ──
-    // gsm7: true is the caller saying the text fits GSM-7 (see sendSmsViaD7). Anything else stays unicode.
-    const result = await sendSmsViaD7(phone, body, {
-      tracker: supabase,
-      eventType: event_type || 'unknown',
-      ...(gsm7 === true ? { dataCoding: 'text' as const } : {}),
-    });
+    // ── Through _shared/sms.ts (the providers come from platform_config.sms_routes) ──
+    // gsm7: true is the caller saying the text fits GSM-7 (see _shared/d7.ts). Anything else stays unicode.
+    const result = await sendSms(
+      {
+        phone,
+        body,
+        eventType: event_type || 'unknown',
+        ...(gsm7 === true ? { dataCoding: 'text' as const } : {}),
+      },
+      { db: supabase },
+    );
 
-    // Audit log. The legacy `twilio_sid` column now stores the D7 request_id.
+    // Audit log. The legacy `twilio_sid` column stores the provider's request_id.
     await supabase.from('sms_log').insert({
       user_id: user_id || null, phone, message_body: body,
       ride_id: ride_id || null, event_type: event_type || 'unknown',

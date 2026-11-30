@@ -1,0 +1,367 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, posix, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  DEFAULT_CHAIN,
+  ROUTES_READ_TIMEOUT_MS,
+  d7Provider,
+  loadSmsRoutes,
+  parseSmsRoutes,
+  resolveSmsChain,
+  sendSms,
+  smsChainFor,
+  type SmsMessage,
+  type SmsProvider,
+  type SmsProviderResult,
+} from './sms.ts';
+
+// Runs the real sms.ts. Replaced: Deno (its env), and _shared/d7.ts, whose calls the D7 provider makes.
+const d7 = vi.hoisted(() => ({ sendSmsViaD7: vi.fn() }));
+vi.mock('./d7.ts', () => d7);
+
+const env: Record<string, string> = {};
+beforeEach(() => {
+  vi.stubGlobal('Deno', { env: { get: (name: string) => env[name] } });
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+const KNOWN = ['d7', 'other'];
+
+describe('parseSmsRoutes', () => {
+  it('reads an object of prefix -> ordered provider names', () => {
+    expect(parseSmsRoutes({ default: ['d7', 'other'], '+536': ['other', 'd7'] }, KNOWN)).toEqual({
+      routes: { default: ['d7', 'other'], '+536': ['other', 'd7'] },
+      ignored: 0,
+    });
+  });
+
+  it('reads the same table stored as text, as the panel saves it', () => {
+    expect(parseSmsRoutes('{"default":["d7"],"+536":["other"]}', KNOWN)?.routes).toEqual({
+      default: ['d7'],
+      '+536': ['other'],
+    });
+  });
+
+  it.each([['{not json'], [['d7']], [42], [null], [true]])('is null for %j', (value) => {
+    expect(parseSmsRoutes(value, KNOWN)).toBeNull();
+  });
+
+  it('drops providers that are not registered and an entry left empty', () => {
+    expect(parseSmsRoutes({ default: ['d7', 'mesagio'], '+536': ['mesagio'] }, KNOWN)).toEqual({
+      routes: { default: ['d7'] },
+      ignored: 2,
+    });
+  });
+
+  it('keeps the first of a repeated name', () => {
+    expect(parseSmsRoutes({ default: ['other', 'd7', 'other'] }, KNOWN)?.routes).toEqual({ default: ['other', 'd7'] });
+  });
+
+  it.each([['536'], ['+53a'], [''], ['+']])('ignores the key %j', (key) => {
+    expect(parseSmsRoutes({ [key]: ['d7'] }, KNOWN)).toEqual({ routes: {}, ignored: 1 });
+  });
+
+  // platform_config is readable with the publishable key (00517): a full number would be public.
+  it.each([['+5363555012'], ['+1202555']])('refuses %j, longer than 6 digits', (key) => {
+    expect(parseSmsRoutes({ [key]: ['d7'] }, KNOWN)).toEqual({ routes: {}, ignored: 1 });
+  });
+
+  it('takes a prefix of exactly 6 digits', () => {
+    expect(parseSmsRoutes({ '+536312': ['other'] }, KNOWN)?.routes).toEqual({ '+536312': ['other'] });
+  });
+
+  it('ignores an entry that is not a list', () => {
+    expect(parseSmsRoutes({ default: 'd7' }, KNOWN)).toEqual({ routes: {}, ignored: 1 });
+  });
+});
+
+describe('resolveSmsChain', () => {
+  const routes = { default: ['d7', 'other'], '+536': ['other', 'd7'], '+5363': ['d7'] };
+
+  it('is D7 alone with no table', () => {
+    expect(resolveSmsChain(null, '+5363555012')).toEqual(['d7']);
+    expect(DEFAULT_CHAIN).toEqual(['d7']);
+  });
+
+  it('takes the longest prefix that matches', () => {
+    expect(resolveSmsChain(routes, '+5364555012')).toEqual(['other', 'd7']);
+    expect(resolveSmsChain(routes, '+5363555012')).toEqual(['d7']);
+  });
+
+  it('takes the default when no prefix matches', () => {
+    expect(resolveSmsChain(routes, '+5355512345')).toEqual(['d7', 'other']);
+  });
+
+  it('is D7 alone when nothing matches and there is no default', () => {
+    expect(resolveSmsChain({ '+536': ['other'] }, '+5355512345')).toEqual(['d7']);
+  });
+
+  it('returns a copy', () => {
+    const chain = resolveSmsChain(routes, '+5355512345');
+    chain.push('x');
+    expect(routes.default).toEqual(['d7', 'other']);
+  });
+});
+
+/** A provider that answers `results` in order (an Error is thrown), then accepts. */
+function fakeProvider(name: string, results: Array<Partial<SmsProviderResult> | Error> = []) {
+  const calls: SmsMessage[] = [];
+  const provider: SmsProvider = {
+    name,
+    configured: () => true,
+    send: async (message) => {
+      calls.push(message);
+      const next = results.shift() ?? { ok: true, status: 200, requestId: `${name}-1` };
+      if (next instanceof Error) throw next;
+      return { ok: false, status: 0, ...next };
+    },
+  };
+  return Object.assign(provider, { calls });
+}
+
+/** A fake service client that answers the platform_config read with `answer` ('hang' never answers). */
+function fakeDb(answer: { data?: unknown; error?: unknown } | Error | 'hang') {
+  const reads: string[] = [];
+  const signals: AbortSignal[] = [];
+  const db = {
+    from: (table: string) => {
+      reads.push(table);
+      const q = {
+        select: () => q,
+        eq: () => q,
+        abortSignal: (signal: AbortSignal) => {
+          signals.push(signal);
+          return q;
+        },
+        maybeSingle: () => {
+          if (answer === 'hang') return new Promise(() => {});
+          if (answer instanceof Error) return Promise.reject(answer);
+          return Promise.resolve({ data: answer.data ?? null, error: answer.error ?? null });
+        },
+      };
+      return q;
+    },
+  };
+  return Object.assign(db, { reads, signals });
+}
+
+const MESSAGE: SmsMessage = { phone: '+5363555012', body: 'Tu código TriciGo es 482915.', code: '482915', eventType: 'otp' };
+
+describe('loadSmsRoutes', () => {
+  it('reads platform_config.sms_routes', async () => {
+    const db = fakeDb({ data: { value: { '+536': ['d7'] } } });
+    expect(await loadSmsRoutes(db as never)).toEqual({ '+536': ['d7'] });
+    expect(db.reads).toEqual(['platform_config']);
+  });
+
+  it('is null with no row, a read error, a client that throws or a table that is not one', async () => {
+    expect(await loadSmsRoutes(fakeDb({ data: null }) as never)).toBeNull();
+    expect(await loadSmsRoutes(fakeDb({ error: { message: 'boom' } }) as never)).toBeNull();
+    expect(await loadSmsRoutes(fakeDb(new Error('network')) as never)).toBeNull();
+    expect(await loadSmsRoutes(fakeDb({ data: { value: '{oops' } }) as never)).toBeNull();
+    expect(await loadSmsRoutes(undefined)).toBeNull();
+  });
+
+  it('drops a provider that is not registered (only d7 is, in delivery 1)', async () => {
+    expect(await loadSmsRoutes(fakeDb({ data: { value: { '+536': ['messaggio', 'd7'] } } }) as never)).toEqual({
+      '+536': ['d7'],
+    });
+  });
+
+  it('says how many entries it dropped, never which (they can be phone numbers)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await loadSmsRoutes(
+      fakeDb({ data: { value: { '+12025550199': ['future-provider', 'd7'], '+536': ['x9'] } } }) as never,
+    );
+    const logged = warn.mock.calls.flat().map(String).join(' ');
+    expect(logged).toContain('dropped 2');
+    expect(logged).not.toContain('12025550199');
+    expect(logged).not.toContain('future-provider');
+    expect(logged).not.toContain('x9');
+  });
+
+  describe('a read that does not answer', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it('gives up after ROUTES_READ_TIMEOUT_MS, aborts the query and returns null', async () => {
+      const db = fakeDb('hang');
+      const read = loadSmsRoutes(db as never);
+      await vi.advanceTimersByTimeAsync(ROUTES_READ_TIMEOUT_MS);
+      expect(await read).toBeNull();
+      expect(db.signals[0].aborted).toBe(true);
+    });
+
+    it('lets the SMS go out through D7 once the limit passes', async () => {
+      d7.sendSmsViaD7.mockReset();
+      d7.sendSmsViaD7.mockResolvedValue({ ok: true, status: 200, requestId: 'req-1' });
+      const sent = sendSms(MESSAGE, { db: fakeDb('hang') as never });
+      await vi.advanceTimersByTimeAsync(ROUTES_READ_TIMEOUT_MS - 1);
+      expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await sent).toMatchObject({ ok: true, provider: 'd7' });
+      expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
+    });
+  });
+});
+
+describe('sendSms', () => {
+  it('stops at the first provider that accepts', async () => {
+    const a = fakeProvider('a');
+    const b = fakeProvider('b');
+    const res = await sendSms(MESSAGE, { chain: [a, b] });
+    expect(res).toMatchObject({ ok: true, provider: 'a', requestId: 'a-1' });
+    expect(b.calls).toEqual([]);
+    expect(res.attempts).toEqual([{ provider: 'a', ok: true, status: 200, requestId: 'a-1' }]);
+  });
+
+  it('gives the next provider the same message when one does not accept', async () => {
+    const a = fakeProvider('a', [{ ok: false, status: 400, error: 'rejected' }]);
+    const b = fakeProvider('b');
+    const res = await sendSms(MESSAGE, { chain: [a, b] });
+    expect(res).toMatchObject({ ok: true, provider: 'b', requestId: 'b-1' });
+    expect(b.calls).toEqual([MESSAGE]);
+    expect(b.calls[0].code).toBe(a.calls[0].code);
+    expect(res.attempts).toEqual([
+      { provider: 'a', ok: false, status: 400, error: 'rejected' },
+      { provider: 'b', ok: true, status: 200, requestId: 'b-1' },
+    ]);
+  });
+
+  it('counts a provider that throws as one that did not accept', async () => {
+    const a = fakeProvider('a', [new Error('socket hang up')]);
+    const b = fakeProvider('b');
+    const res = await sendSms(MESSAGE, { chain: [a, b] });
+    expect(res).toMatchObject({ ok: true, provider: 'b' });
+    expect(res.attempts[0]).toEqual({ provider: 'a', ok: false, status: 0, error: 'socket hang up' });
+  });
+
+  it('fails with the last error when no provider accepts', async () => {
+    const a = fakeProvider('a', [{ ok: false, status: 400, error: 'first' }]);
+    const b = fakeProvider('b', [{ ok: false, status: 502, error: 'second' }]);
+    const res = await sendSms(MESSAGE, { chain: [a, b] });
+    expect(res).toMatchObject({ ok: false, status: 502, error: 'second' });
+    expect(res.provider).toBeUndefined();
+    expect(res.attempts.map((x) => x.provider)).toEqual(['a', 'b']);
+  });
+
+  it('keeps the request id of the last rejected attempt (send-sms logs it)', async () => {
+    const a = fakeProvider('a', [{ ok: false, status: 200, requestId: 'req-rejected', error: 'blocked' }]);
+    const res = await sendSms(MESSAGE, { chain: [a] });
+    expect(res).toMatchObject({ ok: false, status: 200, requestId: 'req-rejected', error: 'blocked' });
+    expect(res.attempts).toEqual([
+      { provider: 'a', ok: false, status: 200, requestId: 'req-rejected', error: 'blocked' },
+    ]);
+  });
+
+  it('fails without sending when the chain is empty', async () => {
+    const res = await sendSms(MESSAGE, { chain: [] });
+    expect(res).toEqual({ ok: false, status: 0, error: 'sms_not_configured', attempts: [] });
+  });
+
+  it('reads the table once from db when it gets no chain or routes', async () => {
+    const db = fakeDb({ data: { value: { default: ['b', 'a'] } } });
+    const a = fakeProvider('a');
+    const b = fakeProvider('b', [{ ok: false, status: 400 }]);
+    const res = await sendSms(MESSAGE, { db: db as never, providers: { a, b } });
+    expect(db.reads).toEqual(['platform_config']);
+    expect(res.provider).toBe('a');
+    expect(b.calls).toHaveLength(1);
+  });
+
+  it('uses routes it is given without reading the table', async () => {
+    const db = fakeDb({ data: { value: { default: ['b'] } } });
+    const a = fakeProvider('a');
+    const res = await sendSms(MESSAGE, { db: db as never, routes: { default: ['a'] }, providers: { a } });
+    expect(db.reads).toEqual([]);
+    expect(res.provider).toBe('a');
+  });
+});
+
+describe('smsChainFor', () => {
+  it('maps the names of the chain to registered providers, in order', async () => {
+    const a = fakeProvider('a');
+    const b = fakeProvider('b');
+    const chain = await smsChainFor('+5363555012', { routes: { '+536': ['b', 'a'] }, providers: { a, b } });
+    expect(chain.map((p) => p.name)).toEqual(['b', 'a']);
+  });
+
+  it('is D7 alone with the real registry and no table', async () => {
+    const chain = await smsChainFor('+5363555012', { routes: null });
+    expect(chain).toEqual([d7Provider]);
+  });
+});
+
+describe('d7Provider', () => {
+  beforeEach(() => {
+    d7.sendSmsViaD7.mockReset();
+    d7.sendSmsViaD7.mockResolvedValue({ ok: true, status: 200, requestId: 'req-1' });
+  });
+
+  it('passes the phone, the text and the options D7 took before', async () => {
+    const db = {} as never;
+    await d7Provider.send({ phone: '+5355512345', body: 'hola', eventType: 'fleet_invite' }, db);
+    expect(d7.sendSmsViaD7).toHaveBeenCalledWith('+5355512345', 'hola', { tracker: db, eventType: 'fleet_invite' });
+  });
+
+  it('passes the data coding only when the caller chose one', async () => {
+    await d7Provider.send({ phone: '+5355512345', body: 'hola', dataCoding: 'text' });
+    expect(d7.sendSmsViaD7.mock.calls[0][2]).toEqual({ tracker: undefined, eventType: undefined, dataCoding: 'text' });
+    await d7Provider.send({ phone: '+5355512345', body: 'hola' });
+    expect(Object.keys(d7.sendSmsViaD7.mock.calls[1][2])).not.toContain('dataCoding');
+  });
+
+  it('is configured when D7_API_TOKEN is set', () => {
+    delete env.D7_API_TOKEN;
+    expect(d7Provider.configured()).toBe(false);
+    env.D7_API_TOKEN = 'd7-test';
+    expect(d7Provider.configured()).toBe(true);
+  });
+});
+
+describe('only sms.ts talks to D7', () => {
+  const functionsDir = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const sources = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+      const path = join(dir, e.name);
+      if (e.isDirectory()) return sources(path);
+      return e.name.endsWith('.ts') && !e.name.endsWith('.test.ts') ? [path] : [];
+    });
+
+  // Every relative specifier: `from '…'` (imports, type imports, re-exports), `import('…')` and `import '…'`.
+  const SPECIFIER_RE = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(['"])(\.{1,2}\/[^'"]+)\1/g;
+
+  /** Whether `source`, the file `fileRel` (relative to supabase/functions), reaches D7's sender. */
+  const talksToD7 = (source: string, fileRel: string): boolean => {
+    for (const match of source.matchAll(SPECIFIER_RE)) {
+      if (posix.normalize(posix.join(posix.dirname(fileRel), match[2])) === '_shared/d7.ts') return true;
+    }
+    return source.includes('api.d7networks.com/messages/v1/send');
+  };
+
+  it.each([
+    ['a named import', 'x/index.ts', "import { sendSmsViaD7 } from '../_shared/d7.ts';", true],
+    ['a type-only import', 'x/index.ts', "import type { D7SendResult } from '../_shared/d7.ts';", true],
+    ['a dynamic import', 'x/index.ts', "const d7 = await import('../_shared/d7.ts');", true],
+    ['an import for its side effects', 'x/index.ts', "import '../_shared/d7.ts';", true],
+    ['a re-export', 'x/index.ts', "export { sendSmsViaD7 } from '../_shared/d7.ts';", true],
+    ['an import from a nested folder', '_shared/competitors/a.ts', "import { sendSmsViaD7 } from '../d7.ts';", true],
+    ['a raw call to the send URL', 'x/index.ts', "await fetch('https://api.d7networks.com/messages/v1/send', {});", true],
+    ['the balance helper', 'x/index.ts', "import { fetchD7Balance } from '../_shared/d7-balance.ts';", false],
+    ['the sender of this file', 'x/index.ts', "import { sendSms } from '../_shared/sms.ts';", false],
+  ])('sees %s', (_label, fileRel, source, expected) => {
+    expect(talksToD7(source, fileRel)).toBe(expected);
+  });
+
+  it('no function reaches _shared/d7.ts or the D7 send URL but _shared/sms.ts', () => {
+    const importers = sources(functionsDir)
+      .map((file) => relative(functionsDir, file).replaceAll('\\', '/'))
+      .filter((fileRel) => fileRel !== '_shared/d7.ts' && talksToD7(readFileSync(join(functionsDir, fileRel), 'utf8'), fileRel));
+    expect(importers).toEqual(['_shared/sms.ts']);
+  });
+});

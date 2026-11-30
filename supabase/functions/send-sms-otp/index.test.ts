@@ -124,6 +124,7 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
       limit: (n: number) => { limit = n; return q; },
       maybeSingle: () => { single = 'maybe'; return q; },
       single: () => { single = 'one'; return q; },
+      abortSignal: () => q,
       then: (ok: (v: unknown) => unknown, bad?: (e: unknown) => unknown) => run().then(ok, bad),
     };
     return q;
@@ -555,4 +556,42 @@ describe('send-sms-otp when giving back the expiry fails', () => {
     expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
     logged.mockRestore();
   });
+});
+
+describe('send-sms-otp provider chain (_shared/sms.ts)', () => {
+  it('answers 503 and gives every token back when no provider of the chain is configured', async () => {
+    const token = env.D7_API_TOKEN;
+    delete env.D7_API_TOKEN;
+    try {
+      const res = await send();
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: 'SMS service not configured' });
+      expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
+      expect(db.inserted).toEqual([]);
+      expect(limiter.counts.get(PHONE_KEY)).toBe(0);
+      expect(limiter.counts.get(DAY_KEY)).toBe(0);
+      expect(limiter.counts.get(IP_KEY)).toBe(0);
+    } finally {
+      env.D7_API_TOKEN = token;
+    }
+  });
+
+  it('texts the code to D7 with the tracker and eventType otp, so sms_deliveries gets its row', async () => {
+    const res = await send();
+    expect(res.status).toBe(200);
+    expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
+    expect(d7.sendSmsViaD7.mock.calls[0][0]).toBe(PHONE);
+    expect(d7.sendSmsViaD7.mock.calls[0][2]).toEqual({ tracker: expect.anything(), eventType: 'otp' });
+  });
+
+  it.each([['{oops'], [{ '+535': ['messaggio'] }], [['d7']]])(
+    'still sends the code through D7 when sms_routes is %j',
+    async (value) => {
+      db.tables.platform_config.push({ key: 'sms_routes', value });
+      const res = await send();
+      expect(res.status).toBe(200);
+      expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
+      expect(smsText()).toContain(String(db.inserted[0]?.code));
+    },
+  );
 });

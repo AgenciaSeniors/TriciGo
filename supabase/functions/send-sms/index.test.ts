@@ -91,3 +91,13 @@ describe('send-sms data coding', () => {
     expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
   });
 });
+
+describe('send-sms audit log', () => {
+  it('keeps the request id of a rejected send in sms_log.twilio_sid', async () => {
+    d7.sendSmsViaD7.mockResolvedValue({ ok: false, status: 200, requestId: 'req-rejected', error: 'blocked' });
+    const res = await send({});
+    expect(await res.json()).toEqual({ success: false, error: 'SMS provider failed' });
+    expect(db.logged).toHaveLength(1);
+    expect(db.logged[0]).toMatchObject({ twilio_sid: 'req-rejected', status: 'failed' });
+  });
+});
