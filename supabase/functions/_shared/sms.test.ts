@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_CHAIN,
@@ -318,5 +321,22 @@ describe('d7Provider', () => {
     expect(d7Provider.configured()).toBe(false);
     env.D7_API_TOKEN = 'd7-test';
     expect(d7Provider.configured()).toBe(true);
+  });
+});
+
+describe('only sms.ts talks to D7', () => {
+  const functionsDir = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const sources = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+      const path = join(dir, e.name);
+      if (e.isDirectory()) return sources(path);
+      return e.name.endsWith('.ts') && !e.name.endsWith('.test.ts') ? [path] : [];
+    });
+
+  it('no function imports _shared/d7.ts but _shared/sms.ts', () => {
+    const importers = sources(functionsDir)
+      .filter((file) => /from\s+['"](?:\.\.\/_shared\/|\.\/)d7\.ts['"]/.test(readFileSync(file, 'utf8')))
+      .map((file) => relative(functionsDir, file).replaceAll('\\', '/'));
+    expect(importers).toEqual(['_shared/sms.ts']);
   });
 });
