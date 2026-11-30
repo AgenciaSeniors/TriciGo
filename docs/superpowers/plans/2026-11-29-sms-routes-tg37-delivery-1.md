@@ -36,6 +36,43 @@ So a move to the next provider that only reacts to a synchronous rejection does 
 - **Responses do not change.** `send-sms-otp` keeps answering `provider: 'd7'` (the demo branch answers the same body on purpose, so the demo cannot be told apart). Delivery 2 decides what that field says.
 - **Logs** name the provider and never the phone number.
 
+## Acceptance
+
+- Every test that exists today in `_shared/d7.test.ts`, `send-sms-otp/index.test.ts`, `send-sms/index.test.ts` and `process-sms-dlr` passes unchanged.
+- The new unit tests of `sms.ts` pass, and the guard fails if any function other than `_shared/sms.ts` imports `_shared/d7.ts`.
+- After the deploy, a login code to a `+535` phone still arrives and its `sms_deliveries` row says `provider = 'd7'`.
+
+## Risks
+
+- **The table is read on every login code** (one more `platform_config` read, the same kind as the `sms_otp_paused` read). A slow or failing read falls back to D7: it cannot stop a login, only add the read's latency.
+- **A provider that throws after it sent** (a timeout after D7 accepted) would make the next provider send the same code again. Only with two providers (delivery 2); the same code twice is harmless and costs one more SMS.
+- **Logging `result.attempts` in `send-sms-otp`** prints the providers' error objects. D7's `errors` payload is what `[d7] send:` already logs today, so it adds no new personal data; it must stay without the phone number.
+
+## Verification commands for the reviewer
+
+Run from the repository root of this branch:
+
+```bash
+# 1. The current SMS suites pass (baseline: 4 files, 71 tests on 2026-11-29).
+cd packages/api && npx vitest run ../../supabase/functions/_shared/d7.test.ts ../../supabase/functions/send-sms-otp/index.test.ts ../../supabase/functions/send-sms/index.test.ts ../../supabase/functions/process-sms-dlr; cd ../..
+
+# 2. Who imports the D7 sender today (the guard of Task 3 must end with only _shared/sms.ts).
+git grep -n -E "from '(\.\./_shared/|\./)d7\.ts'" -- supabase/functions
+
+# 3. The handler tests mock the same module sms.ts will import, so they keep seeing the real D7 call.
+git grep -n "vi.mock('../_shared/d7.ts'" -- supabase/functions
+
+# 4. The two places send-sms-otp changes: the configured check and the send call.
+grep -n -E "D7_API_TOKEN|sendSmsViaD7|SMS service not configured|D7 send failed" supabase/functions/send-sms-otp/index.ts
+
+# 5. The fake database of the send-sms-otp test already answers platform_config reads (select/eq/maybeSingle),
+#    so a sms_routes row can be seeded the way the pause switch is.
+grep -n -E "platform_config|maybeSingle|const pause" supabase/functions/send-sms-otp/index.test.ts
+
+# 6. vitest already runs supabase/functions/_shared/**/*.test.ts, so sms.test.ts needs no config change.
+grep -n "_shared/\*\*" packages/api/vitest.config.ts
+```
+
 ## Out of scope (later deliveries of TG-37)
 
 - Delivery 2: the second provider (adapter, secret, DLR webhook with raw status, balance and health watchdog), the `sms_routes` seed and panel entry, `+536` out of `sms_login_watch_exclude_prefixes`, and lowering `sms_balance_alert_usd` when D7 becomes the backup.
