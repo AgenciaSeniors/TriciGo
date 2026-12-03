@@ -1727,3 +1727,19 @@ After Tasks 1 to 4, the five area reviewers (`reviewer-schema`, `reviewer-dispat
 - **Schema P3, two readers without a CREATE in git.** Written down in the CLAUDE.md section; capturing their full bodies as migrations is left for a follow-up.
 
 Mutations of the final migration, each removing one guard (the offer's vehicle check on accept, the re-arm check, the same-driver branch, the re-arm branch, the JWT check on INSERT, the type check, the deleted-vehicle branch): every one makes the rehearsal fail.
+
+## Code review (cross-review-tricigo)
+
+Work id `multi-vehicle-1`, Codex as reviewer, range from the merge base 23fdd067.
+
+**Round 1 (2026-11-27, at bf3700be): BLOQUEADO.** B1 (P1): with the same driver and no recorded vehicle, `tg_rides_set_vehicle` picked one. A passenger's no-op UPDATE (`SET vehicle_id = NULL` when it was already NULL, or `SET driver_id = driver_id`), which the 00634 guard lets through because nothing changes, tied a ride whose vehicle had been deleted to the driver's replacement, and `v_select` then showed that plate. Codex reproduced it on the scaffold. Everything else it ran passed (lint, types, 1841 API tests, imports, grants, RED/GREEN, negative tests, CRLF); `check:ef-types` was inconclusive for lack of Deno.
+
+**Fix (e76f9762):** the same-driver branch never picks a vehicle; only a new driver reaches the offer/helper lookup. Test T28 repeats the reproduction, and mutation M8 (the round 1 branch) fails it.
+
+**Between the rounds:** the model changed (one chosen vehicle, up to 3; 9b08d1ae, ffe2824e) and the migration was renumbered from 00707 to 00713 (84d49c7a).
+
+**Round 2 (2026-12-03, range bf3700be..84d49c7a): FIX_CONFIRMADO.** Codex ran the round 1 code against T28 (it fails) and the fix (it passes), with the backfill and new-driver assignments still passing. No new findings. Line for the PR:
+
+```
+Cross-review: FIX_CONFIRMED multi-vehicle-1 84d49c7a9063a56aa84661fd8a3c27287b814375
+```
