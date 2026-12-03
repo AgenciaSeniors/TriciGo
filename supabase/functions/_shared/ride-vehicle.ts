@@ -1,7 +1,7 @@
 // ============================================================
 // The plate of the vehicle that serves a ride (shared, Deno)
 // ============================================================
-// Migration 00707 records it in rides.vehicle_id. Before 00707 the column does
+// Migration 00713 records it in rides.vehicle_id. Before 00713 the column does
 // not exist (the select fails with 42703) and the driver's active vehicle is
 // the only thing to show. Any other error gives no plate: in a message about a
 // ride, no plate is honest and a wrong one is not. A ride that records no
@@ -37,7 +37,7 @@ export interface RideVehicleTable {
  */
 export type RideVehicleFrom = (table: 'rides' | 'vehicles') => unknown;
 
-/** The error PostgREST gives for rides.vehicle_id before migration 00707. */
+/** The error PostgREST gives for rides.vehicle_id before migration 00713. */
 export function isMissingVehicleColumn(error: QueryError | null): boolean {
   if (!error) return false;
   if (error.code === '42703') return true;
@@ -64,7 +64,7 @@ export async function rideVehiclePlate(
       console.warn('[ride-vehicle] rides.vehicle_id read failed, no plate:', error.code ?? 'no code');
       return null;
     }
-    console.warn('[ride-vehicle] rides.vehicle_id does not exist yet (00707): using the driver\'s active vehicle');
+    console.warn('[ride-vehicle] rides.vehicle_id does not exist yet (00713): using the driver\'s active vehicle');
     const { data, error: fallbackError } = await table('vehicles')
       .select('plate_number')
       .eq('driver_id', driverId)

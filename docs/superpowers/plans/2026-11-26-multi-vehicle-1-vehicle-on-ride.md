@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-11-26-multi-vehicle-drivers-design.md` (delivery 1). Deliveries 2 and 3 get their own plans once this one is applied, because they start from the bodies this one changes.
 
+**Number:** written as 00707 and renumbered to 00713 on 2026-12-03, after master took 00707 on 2026-11-28 (`00707_campaign_segments_never_rode_missed_lapsed`). Commits before that date name it 00707.
+
 **Review before code:** this plan touches dispatch (`ride_offers`) and access (`v_select`). CLAUDE.md asks for `cross-plan-tricigo` on it before implementing. The `cross-review` runner and Codex were installed on this PC (Luis Manuel's) on 2026-11-27; the review result goes in the "Plan review" section at the end.
 
 **Measured in prod on 2026-11-26** (the numbers the migration and the tests rely on):
@@ -18,7 +20,7 @@
 - The text to replace appears exactly once in the first three (`ON v.driver_id = r.driver_id AND v.is_active = true` in the first, `... = TRUE` in the other two) and exactly twice in `admin_active_ride_context` (`v.driver_id = dp.id AND v.is_active ORDER BY v.created_at DESC LIMIT 1`). `admin_active_ride_context` declares `v_ride public.rides%ROWTYPE` and fills it with `SELECT *`.
 - BEFORE UPDATE triggers of `rides`, by name: `rides_client_write_guard` first (00634 requires it), `rides_enforce_active_city`, `rides_finish_state_reset`, `rides_sync_coords_trg`, `rides_validate_promo_discount`, `trg_*`. `enforce_ride_update_columns` is a deny list and does not mention `vehicle_id`. `rides_client_write_guard` is an allow list without `vehicle_id`, so a client cannot write it.
 
-**Re-measured on 2026-11-27, before the plan review:** the five md5 values above are unchanged; 00707 is still free (master ends at 00704, open PRs hold 00705, 00706, 00662, 00569); 471 approved drivers, none with two or more active vehicles; 127 rides with a driver out of 458, none whose driver lacks an active vehicle. Functions whose body updates `rides` and assigns `driver_id` (regex over `prosrc`): `_reclaim_released_ride`, `accept_ride_v2`, `admin_assign_ride_to_driver`, `admin_release_active_ride`, `anonymize_old_rides`, `complete_ride_and_pay`, `release_rides_from_dead_drivers`, `update_ride_status_v2`, all SECURITY DEFINER. Functions that insert into `ride_offers`: `dispatch_ride`, `admin_offer_ride_to_driver`.
+**Re-measured on 2026-11-27, before the plan review:** the five md5 values above are unchanged; the number then planned, 00707, was still free (master ended at 00704, open PRs held 00705, 00706, 00662, 00569); 471 approved drivers, none with two or more active vehicles; 127 rides with a driver out of 458, none whose driver lacks an active vehicle. Functions whose body updates `rides` and assigns `driver_id` (regex over `prosrc`): `_reclaim_released_ride`, `accept_ride_v2`, `admin_assign_ride_to_driver`, `admin_release_active_ride`, `anonymize_old_rides`, `complete_ride_and_pay`, `release_rides_from_dead_drivers`, `update_ride_status_v2`, all SECURITY DEFINER. Functions that insert into `ride_offers`: `dispatch_ride`, `admin_offer_ride_to_driver`.
 
 ## Verification commands for the reviewer
 
@@ -57,11 +59,11 @@ pnpm -s check:migration-grants                                                  
 
 ## Files
 
-- Create: `supabase/migrations/00707_vehicle_on_ride.sql` — the migration.
-- Create: `supabase/tests/00707/run.sh` — copy of `supabase/tests/_template/run.sh`.
-- Create: `supabase/tests/00707/scaffold.sql` — the live objects the migration touches, with test data.
-- Create: `supabase/tests/00707/tests.sql` — the checks.
-- Create: `supabase/tests/00707/negative.sh` — negative tests of the migration's self-checks.
+- Create: `supabase/migrations/00713_vehicle_on_ride.sql` — the migration.
+- Create: `supabase/tests/00713/run.sh` — copy of `supabase/tests/_template/run.sh`.
+- Create: `supabase/tests/00713/scaffold.sql` — the live objects the migration touches, with test data.
+- Create: `supabase/tests/00713/tests.sql` — the checks.
+- Create: `supabase/tests/00713/negative.sh` — negative tests of the migration's self-checks.
 - Modify: `packages/types/src/ride.ts` (`interface Ride`, after `driver_id`).
 - Modify: `packages/api/src/services/ride.service.ts` (`getRideWithDriver`, the "Fetch vehicle" block, around line 1145, and `getReceiptData`, the passenger plate, around line 2834).
 - Modify: `packages/api/src/services/__tests__/ride.test.ts` (new `describe` at the end).
@@ -92,14 +94,14 @@ git branch --show-current
 ```
 Expected: `feat/multi-vehicle-drivers`.
 
-- [ ] **Step 2: Confirm 00707 is still free**
+- [ ] **Step 2: Confirm 00713 is still free**
 
 ```bash
 git fetch origin master -q
 git ls-tree origin/master supabase/migrations/ | awk -F'\t' '{print $2}' | sort -r | head -5
 for pr in $(gh pr list --state open --json number --jq '.[].number'); do gh pr view $pr --json files --jq '.files[].path' | grep supabase/migrations && echo "  ^ #$pr"; done
 ```
-Expected: master ends at `00704`, open PRs hold `00705`, `00706`, `00662`, `00569`. If anything holds `00707`, use the next free number everywhere in this plan (file names, the `00707:` prefixes in messages, `supabase/tests/<number>/`).
+On 2026-12-03 master ended at `00712` and open PRs held `00706`, `00709`, `00711`, `00662`, `00569`. If anything holds `00713`, use the next free number everywhere in this plan (file names, the `00713:` prefixes in messages, `supabase/tests/<number>/`).
 
 - [ ] **Step 3: Install dependencies (once per worktree)**
 
@@ -118,16 +120,16 @@ This PC has no Postgres (checked 2026-11-26). Either push the branch and read th
 ### Task 1: Rehearsal scaffold and failing checks
 
 **Files:**
-- Create: `supabase/tests/00707/run.sh`
-- Create: `supabase/tests/00707/scaffold.sql`
-- Create: `supabase/tests/00707/tests.sql`
+- Create: `supabase/tests/00713/run.sh`
+- Create: `supabase/tests/00713/scaffold.sql`
+- Create: `supabase/tests/00713/tests.sql`
 
 - [ ] **Step 1: Copy the template runner**
 
 ```bash
-mkdir -p supabase/tests/00707
-cp supabase/tests/_template/run.sh supabase/tests/00707/run.sh
-chmod +x supabase/tests/00707/run.sh
+mkdir -p supabase/tests/00713
+cp supabase/tests/_template/run.sh supabase/tests/00713/run.sh
+chmod +x supabase/tests/00713/run.sh
 ```
 
 - [ ] **Step 2: Capture the five live function definitions**
@@ -141,12 +143,12 @@ WITH names(name) AS (VALUES ('public._vehicle_types_for_service'), ('public.get_
 
 Keep the `definition` column of the five `function` rows. Check that their `md5` column matches the md5/length list at the top of this plan; if one differs, prod changed since 2026-11-26: stop and update the migration's guard values (Task 2) after reading what changed.
 
-- [ ] **Step 3: Write `supabase/tests/00707/scaffold.sql`**
+- [ ] **Step 3: Write `supabase/tests/00713/scaffold.sql`**
 
 The five definitions from Step 2 go where the file says, in the order shown. Each one ends in `$function$` with no semicolon: add `;` after each (CLAUDE.md, "el texto de `pg_get_functiondef` termina en `$function$` sin punto y coma"). Creating a plpgsql function compiles its declarations: if `admin_list_deliveries` or `admin_active_ride_context` fails because a `%TYPE` or `%ROWTYPE` names a table or column the scaffold lacks, add that column (or a minimal table) above, never edit the pasted body.
 
 ```sql
--- Scaffold of the rehearsal of migration 00707: the objects the migration touches, copied from
+-- Scaffold of the rehearsal of migration 00713: the objects the migration touches, copied from
 -- production on 2026-11-26 (tables reduced to the columns the migration, the five functions and
 -- tests.sql read), plus test data.
 SET client_min_messages = warning;
@@ -305,10 +307,10 @@ INSERT INTO public.delivery_details (ride_id, recipient_name) VALUES
 RESET ROLE;
 ```
 
-- [ ] **Step 4: Write `supabase/tests/00707/tests.sql`**
+- [ ] **Step 4: Write `supabase/tests/00713/tests.sql`**
 
 ```sql
--- Checks of the rehearsal of 00707. Each check that does not hold inserts a row into
+-- Checks of the rehearsal of 00713. Each check that does not hold inserts a row into
 -- rehearsal._t_fail. Without the migration T1, T2, T3, T5 and T6 fail.
 CREATE FUNCTION rehearsal.has_cols() RETURNS boolean LANGUAGE sql AS $$
   SELECT count(*) = 2 FROM information_schema.columns
@@ -664,15 +666,15 @@ UPDATE public.vehicles SET is_active = true WHERE id = 'c0000000-0000-4000-8000-
 - [ ] **Step 5: Run the rehearsal without the migration**
 
 ```bash
-bash supabase/tests/00707/run.sh none
+bash supabase/tests/00713/run.sh none
 ```
 Expected: exit 1 with at least `FAIL T1 …`, `FAIL T2 backfill (no column)`, `FAIL T3 …`, `FAIL T5 …` or `FAIL T6 …`, `FAIL T7 triggers (no column)`, `FAIL T14 …`, `FAIL T15 …`, `FAIL T17 …` and `FAIL T18` to `FAIL T22 … (no column)`. T3c and T3d may fail or pass without the migration (the old policy shows every vehicle of the driver, in no order); with it they must pass. Exit 2 means the scaffold failed: fix it (most often a pasted body without its `;`, or an md5 mismatch).
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add supabase/tests/00707/
-git commit -m "test(migrations): rehearsal for the ride recording its vehicle (00707)"
+git add supabase/tests/00713/
+git commit -m "test(migrations): rehearsal for the ride recording its vehicle (00713)"
 ```
 
 ---
@@ -680,12 +682,12 @@ git commit -m "test(migrations): rehearsal for the ride recording its vehicle (0
 ### Task 2: The migration
 
 **Files:**
-- Create: `supabase/migrations/00707_vehicle_on_ride.sql`
+- Create: `supabase/migrations/00713_vehicle_on_ride.sql`
 
 - [ ] **Step 1: Write the migration**
 
 ```sql
--- 00707: every ride offer and every ride record the vehicle that serves it, and the passenger
+-- 00713: every ride offer and every ride record the vehicle that serves it, and the passenger
 -- reads that vehicle.
 --
 -- Delivery 1 of docs/superpowers/specs/2026-11-26-multi-vehicle-drivers-design.md. Today neither
@@ -718,7 +720,7 @@ git commit -m "test(migrations): rehearsal for the ride recording its vehicle (0
 --    active vehicle, which 00650 still guarantees. Before a driver can have two, those builds have
 --    to be gone: RLS cannot tell which ride their query is for.
 --
--- Rehearsal: supabase/tests/00707/run.sh and negative.sh.
+-- Rehearsal: supabase/tests/00713/run.sh and negative.sh.
 
 SET lock_timeout = '5s';
 
@@ -732,9 +734,9 @@ CREATE INDEX IF NOT EXISTS idx_rides_vehicle_id
 CREATE INDEX IF NOT EXISTS idx_ride_offers_vehicle_id
   ON public.ride_offers (vehicle_id) WHERE vehicle_id IS NOT NULL;
 COMMENT ON COLUMN public.rides.vehicle_id IS
-  '00707: the vehicle that serves the ride. Written by tg_rides_set_vehicle; clients cannot write it.';
+  '00713: the vehicle that serves the ride. Written by tg_rides_set_vehicle; clients cannot write it.';
 COMMENT ON COLUMN public.ride_offers.vehicle_id IS
-  '00707: the vehicle the offer is for. Written by tg_ride_offers_set_vehicle.';
+  '00713: the vehicle the offer is for. Written by tg_ride_offers_set_vehicle.';
 
 -- 2. The helper.
 CREATE OR REPLACE FUNCTION public._driver_vehicle_for_service(p_driver_id uuid, p_service_type text)
@@ -743,7 +745,7 @@ LANGUAGE sql
 STABLE
 SET search_path = ''
 AS $fn$
-  -- 00707: the vehicle a driver uses for a service. Exact type first (the order of
+  -- 00713: the vehicle a driver uses for a service. Exact type first (the order of
   -- _vehicle_types_for_service), then any other active vehicle, newest first, so a ride always
   -- shows the vehicle the driver has. Delivery 2 of the multi-vehicle design replaces "active"
   -- with "in service".
@@ -764,7 +766,7 @@ SECURITY DEFINER
 SET search_path = ''
 AS $fn$
 BEGIN
-  -- 00707: an offer records the vehicle it is for, when it is made and again when it is re-armed
+  -- 00713: an offer records the vehicle it is for, when it is made and again when it is re-armed
   -- (status back to 'pending': dispatch's ON CONFLICT DO UPDATE does not write vehicle_id, and
   -- support re-arms with plain UPDATEs). The vehicle picked first may have been replaced since,
   -- so it stays only while it is still an active vehicle of this driver.
@@ -796,7 +798,7 @@ AS $fn$
 DECLARE
   v_offer_vehicle uuid;
 BEGIN
-  -- 00707: a ride records the vehicle of its driver. Fires on INSERT and when driver_id or
+  -- 00713: a ride records the vehicle of its driver. Fires on INSERT and when driver_id or
   -- vehicle_id is written, so accept_ride_v2, support assignments, the 00686 reclaim and the
   -- releases are all covered. Named rides_set_vehicle so it sorts after rides_client_write_guard,
   -- which must stay the first BEFORE UPDATE trigger (00634) and does not let clients write
@@ -851,7 +853,7 @@ BEGIN
   SELECT md5(coalesce(string_agg((to_jsonb(r) - 'vehicle_id' - 'updated_at')::text, '|' ORDER BY r.id), ''))
     INTO v_after FROM public.rides r;
   IF v_before IS DISTINCT FROM v_after THEN
-    RAISE EXCEPTION '00707: the backfill changed more than rides.vehicle_id';
+    RAISE EXCEPTION '00713: the backfill changed more than rides.vehicle_id';
   END IF;
 END
 $backfill$;
@@ -882,10 +884,10 @@ BEGIN
       CONTINUE;
     END IF;
     IF md5(v_src) <> v_row.old_md5 THEN
-      RAISE EXCEPTION '00707: % has an unknown body (md5 %): not patched', v_row.fn, md5(v_src);
+      RAISE EXCEPTION '00713: % has an unknown body (md5 %): not patched', v_row.fn, md5(v_src);
     END IF;
     IF (length(v_src) - length(replace(v_src, v_row.old_txt, ''))) / length(v_row.old_txt) <> v_row.n THEN
-      RAISE EXCEPTION '00707: % does not contain "%" exactly % time(s)', v_row.fn, v_row.old_txt, v_row.n;
+      RAISE EXCEPTION '00713: % does not contain "%" exactly % time(s)', v_row.fn, v_row.old_txt, v_row.n;
     END IF;
     EXECUTE replace(pg_get_functiondef(v_row.fn), v_row.old_txt, v_row.new_txt);
   END LOOP;
@@ -912,7 +914,7 @@ BEGIN
   IF (SELECT count(*) FROM pg_constraint
       WHERE contype = 'f' AND confrelid = 'public.vehicles'::regclass AND confdeltype = 'n'
         AND conrelid IN ('public.rides'::regclass, 'public.ride_offers'::regclass)) <> 2 THEN
-    RAISE EXCEPTION '00707: rides.vehicle_id and ride_offers.vehicle_id must reference vehicles ON DELETE SET NULL';
+    RAISE EXCEPTION '00713: rides.vehicle_id and ride_offers.vehicle_id must reference vehicles ON DELETE SET NULL';
   END IF;
 
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.rides'::regclass
@@ -920,21 +922,21 @@ BEGIN
      OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.ride_offers'::regclass
                     AND tgname = 'ride_offers_set_vehicle' AND tgenabled = 'O'
                     AND position('BEFORE INSERT OR UPDATE OF status' IN pg_get_triggerdef(oid)) > 0) THEN
-    RAISE EXCEPTION '00707: a vehicle trigger is missing, disabled, or does not cover re-armed offers';
+    RAISE EXCEPTION '00713: a vehicle trigger is missing, disabled, or does not cover re-armed offers';
   END IF;
 
   SELECT tgname INTO v_first FROM pg_trigger
   WHERE tgrelid = 'public.rides'::regclass AND NOT tgisinternal AND (tgtype & 2) = 2 AND (tgtype & 16) = 16
   ORDER BY tgname LIMIT 1;
   IF v_first IS DISTINCT FROM 'rides_client_write_guard' THEN
-    RAISE EXCEPTION '00707: the client write guard (00634) is not the first BEFORE UPDATE trigger of rides: %', v_first;
+    RAISE EXCEPTION '00713: the client write guard (00634) is not the first BEFORE UPDATE trigger of rides: %', v_first;
   END IF;
 
   SELECT count(*) INTO v_missing FROM public.rides r
   WHERE r.driver_id IS NOT NULL AND r.vehicle_id IS NULL
     AND EXISTS (SELECT 1 FROM public.vehicles v WHERE v.driver_id = r.driver_id AND v.is_active);
   IF v_missing > 0 THEN
-    RAISE EXCEPTION '00707: % ride(s) with a driver who has a vehicle have no vehicle_id', v_missing;
+    RAISE EXCEPTION '00713: % ride(s) with a driver who has a vehicle have no vehicle_id', v_missing;
   END IF;
 
   IF EXISTS (SELECT 1 FROM pg_proc p
@@ -944,19 +946,19 @@ BEGIN
                              'public.admin_active_ride_context(uuid)'::regprocedure)
                AND (position('v.driver_id = r.driver_id AND v.is_active' IN p.prosrc) > 0
                     OR position('v.driver_id = dp.id AND v.is_active' IN p.prosrc) > 0)) THEN
-    RAISE EXCEPTION '00707: a reader still reads "an active vehicle of the driver"';
+    RAISE EXCEPTION '00713: a reader still reads "an active vehicle of the driver"';
   END IF;
 
   SELECT pg_get_expr(polqual, polrelid) INTO v_qual FROM pg_policy
   WHERE polrelid = 'public.vehicles'::regclass AND polname = 'v_select';
   IF v_qual IS NULL OR position('vehicle_id' IN v_qual) = 0 OR position('r.driver_id' IN v_qual) > 0 THEN
-    RAISE EXCEPTION '00707: v_select does not limit passengers to the vehicles of their rides: %', v_qual;
+    RAISE EXCEPTION '00713: v_select does not limit passengers to the vehicles of their rides: %', v_qual;
   END IF;
 
   FOREACH v_fn IN ARRAY ARRAY['public._driver_vehicle_for_service(uuid,text)',
                               'public.tg_rides_set_vehicle()', 'public.tg_ride_offers_set_vehicle()'] LOOP
     IF has_function_privilege('anon', v_fn, 'EXECUTE') OR has_function_privilege('authenticated', v_fn, 'EXECUTE') THEN
-      RAISE EXCEPTION '00707: clients can execute %', v_fn;
+      RAISE EXCEPTION '00713: clients can execute %', v_fn;
     END IF;
   END LOOP;
 END
@@ -968,15 +970,15 @@ NOTIFY pgrst, 'reload schema';
 - [ ] **Step 2: Run the rehearsal with the migration**
 
 ```bash
-bash supabase/tests/00707/run.sh supabase/migrations/00707_vehicle_on_ride.sql
+bash supabase/tests/00713/run.sh supabase/migrations/00713_vehicle_on_ride.sql
 ```
 Expected: `PASS` (the runner applies it twice, so this also proves it is idempotent).
 
 - [ ] **Step 3: Run it from a CRLF copy**
 
 ```bash
-sed 's/$/\r/' supabase/migrations/00707_vehicle_on_ride.sql > "$TMP/00707_crlf.sql"
-bash supabase/tests/00707/run.sh "$TMP/00707_crlf.sql"
+sed 's/$/\r/' supabase/migrations/00713_vehicle_on_ride.sql > "$TMP/00713_crlf.sql"
+bash supabase/tests/00713/run.sh "$TMP/00713_crlf.sql"
 ```
 Expected: `PASS`.
 
@@ -998,8 +1000,8 @@ Expected: four `FAIL MD5 …` lines with `md5/length`. Keep them for Task 6 (pro
 - [ ] **Step 5: Commit**
 
 ```bash
-git add supabase/migrations/00707_vehicle_on_ride.sql
-git commit -m "feat(rides): every offer and ride record the vehicle that serves it (00707)"
+git add supabase/migrations/00713_vehicle_on_ride.sql
+git commit -m "feat(rides): every offer and ride record the vehicle that serves it (00713)"
 ```
 
 ---
@@ -1007,22 +1009,22 @@ git commit -m "feat(rides): every offer and ride record the vehicle that serves 
 ### Task 3: Negative tests of the self-checks
 
 **Files:**
-- Create: `supabase/tests/00707/negative.sh`
+- Create: `supabase/tests/00713/negative.sh`
 
 - [ ] **Step 1: Write the script**
 
 ```bash
 #!/usr/bin/env bash
-# Negative tests of 00707's self-checks: each case breaks one thing the migration must refuse, and
+# Negative tests of 00713's self-checks: each case breaks one thing the migration must refuse, and
 # the migration has to fail with the expected message.
-#   supabase/tests/00707/negative.sh supabase/migrations/00707_vehicle_on_ride.sql
+#   supabase/tests/00713/negative.sh supabase/migrations/00713_vehicle_on_ride.sql
 set -u
 export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
 DIR="$(cd "$(dirname "$0")" && pwd)"
 MIG="${1:?usage: negative.sh <migration file>}"
 BIN="${PGBIN:-/usr/lib/postgresql/16/bin}"
 CONN=(-h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5433}" -U "${PGUSER:-pgtest}")
-DB="rehearsal_00707_neg"
+DB="rehearsal_00713_neg"
 db() { "$BIN/psql" "${CONN[@]}" -d "$DB" -qAt -v ON_ERROR_STOP=1 "$@"; }
 fresh() {
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -v ON_ERROR_STOP=1 \
@@ -1082,16 +1084,16 @@ exit $failed
 - [ ] **Step 2: Run it**
 
 ```bash
-chmod +x supabase/tests/00707/negative.sh
-bash supabase/tests/00707/negative.sh supabase/migrations/00707_vehicle_on_ride.sql
+chmod +x supabase/tests/00713/negative.sh
+bash supabase/tests/00713/negative.sh supabase/migrations/00713_vehicle_on_ride.sql
 ```
 Expected: four `ok N…` lines, exit 0. The CI only runs `run.sh`: say in the PR that `negative.sh` was run and paste its output (or that it could not run on this PC).
 
 - [ ] **Step 3: Commit**
 
 ```bash
-git add supabase/tests/00707/negative.sh
-git commit -m "test(migrations): negative tests of 00707's self-checks"
+git add supabase/tests/00713/negative.sh
+git commit -m "test(migrations): negative tests of 00713's self-checks"
 ```
 
 ---
@@ -1110,7 +1112,7 @@ git commit -m "test(migrations): negative tests of 00707's self-checks"
 Append to `packages/api/src/services/__tests__/ride.test.ts`:
 
 ```ts
-describe('rideService.getRideWithDriver — the vehicle of the ride (00707)', () => {
+describe('rideService.getRideWithDriver — the vehicle of the ride (00713)', () => {
   const RIDE_ID = UUID.RIDE_1;
   const DRIVER_ID = UUID.DRIVER_1;
   const AUTO_ID = 'c0000000-0000-4000-8000-000000000002';
@@ -1161,7 +1163,7 @@ describe('rideService.getRideWithDriver — the vehicle of the ride (00707)', ()
     expect(result?.vehicle_plate).toBeNull();
   });
 
-  it('falls back to the driver active vehicle before 00707 (no vehicle_id column)', async () => {
+  it('falls back to the driver active vehicle before 00713 (no vehicle_id column)', async () => {
     const { vehicleChain } = wire({ ...baseRide });
     const result = await rideService.getRideWithDriver(RIDE_ID);
     expect(vehicleChain.eq).toHaveBeenCalledWith('driver_id', DRIVER_ID);
@@ -1183,7 +1185,7 @@ Expected: the first two tests FAIL (the service filters by `driver_id` and alway
 In `packages/types/src/ride.ts`, inside `export interface Ride`, right after `driver_id: string | null;`:
 
 ```ts
-  /** 00707: the vehicle that serves the ride (null without a driver). Absent before 00707. */
+  /** 00713: the vehicle that serves the ride (null without a driver). Absent before 00713. */
   vehicle_id?: string | null;
 ```
 
@@ -1192,7 +1194,7 @@ In `packages/types/src/ride.ts`, inside `export interface Ride`, right after `dr
 In `packages/api/src/services/ride.service.ts`, replace the block that starts with `// Fetch vehicle` and ends with the `if (vehicle) { … }` that fills `result.vehicle_*` by:
 
 ```ts
-        // Fetch vehicle: the one that serves this ride (00707). Before 00707
+        // Fetch vehicle: the one that serves this ride (00713). Before 00713
         // the row has no vehicle_id key, and the driver's active vehicle is
         // the only thing to show; with the column, a null means no vehicle.
         const hasVehicleColumn = Object.prototype.hasOwnProperty.call(ride, 'vehicle_id');
@@ -1228,12 +1230,12 @@ Expected: the whole file passes, the three new tests included.
 
 - [ ] **Step 6: The passenger receipt shows the plate of the ride's vehicle**
 
-`getReceiptData(rideId, 'passenger')` reads the plate with an embed, `driver_profiles.select('user_id, vehicles(plate_number)')`, and takes the first row: today any vehicle of the driver, after the new `v_select` any vehicle of any of the passenger's rides with that driver. Its ride select lists columns by name, so adding `vehicle_id` there would fail before 00707 (42703); the plate is read with a separate query that falls back to the embed on any error.
+`getReceiptData(rideId, 'passenger')` reads the plate with an embed, `driver_profiles.select('user_id, vehicles(plate_number)')`, and takes the first row: today any vehicle of the driver, after the new `v_select` any vehicle of any of the passenger's rides with that driver. Its ride select lists columns by name, so adding `vehicle_id` there would fail before 00713 (42703); the plate is read with a separate query that falls back to the embed on any error.
 
 Append to `packages/api/src/services/__tests__/ride.test.ts`:
 
 ```ts
-describe('rideService.getReceiptData — plate of the ride vehicle (00707)', () => {
+describe('rideService.getReceiptData — plate of the ride vehicle (00713)', () => {
   const AUTO_ID = 'c0000000-0000-4000-8000-000000000002';
   const ride = {
     id: UUID.RIDE_1, customer_id: UUID.USER_1, driver_id: UUID.DRIVER_1, service_type: 'auto_standard',
@@ -1283,7 +1285,7 @@ describe('rideService.getReceiptData — plate of the ride vehicle (00707)', () 
     expect(await passengerPlate()).toBeNull();
   });
 
-  it('falls back to the driver vehicle before 00707 (the column does not exist)', async () => {
+  it('falls back to the driver vehicle before 00713 (the column does not exist)', async () => {
     wire({ data: null, error: { code: '42703', message: 'column rides.vehicle_id does not exist' } });
     expect(await passengerPlate()).toBe('M111111');
   });
@@ -1295,7 +1297,7 @@ Run `pnpm --filter @tricigo/api exec vitest run src/services/__tests__/ride.test
 In `getReceiptData`, inside `if (variant === 'passenger')`, replace the two lines that compute `vehicleArr` and `vehiclePlate` by:
 
 ```ts
-      // 00707: the plate of the vehicle that served this ride. Before 00707
+      // 00713: the plate of the vehicle that served this ride. Before 00713
       // rides has no vehicle_id (the select errors) and the driver's vehicle
       // from the embed is the only thing to show.
       const { data: rideVehicle, error: rideVehicleErr } = await supabase
@@ -1322,7 +1324,7 @@ Run the whole file again: it passes, the six new tests included.
 
 ```bash
 git add packages/types/src/ride.ts packages/api/src/services/ride.service.ts packages/api/src/services/__tests__/ride.test.ts
-git commit -m "feat(api): the passenger reads the vehicle the ride records (00707)"
+git commit -m "feat(api): the passenger reads the vehicle the ride records (00713)"
 ```
 
 - [ ] **Step 8: The SOS message names the ride's vehicle**
@@ -1379,7 +1381,7 @@ describe('rideVehiclePlate', () => {
     expect(calls.some((c) => c.startsWith('vehicles.'))).toBe(false);
   });
 
-  it('falls back to the driver active vehicle before 00707 (the column does not exist)', async () => {
+  it('falls back to the driver active vehicle before 00713 (the column does not exist)', async () => {
     const { admin, calls } = client(
       { data: null, error: { code: '42703', message: 'column rides.vehicle_id does not exist' } },
       [TWO_ACTIVE[0]],
@@ -1398,7 +1400,7 @@ Create `supabase/functions/_shared/ride-vehicle.ts`:
 // ============================================================
 // The plate of the vehicle that serves a ride (shared, Deno)
 // ============================================================
-// Migration 00707 records it in rides.vehicle_id. Before 00707 the column does
+// Migration 00713 records it in rides.vehicle_id. Before 00713 the column does
 // not exist (the select errors) and the driver's active vehicle is the only
 // thing to show. A ride that records no vehicle names none. Callers use the
 // service-role client, so RLS does not narrow anything here.
@@ -1475,7 +1477,7 @@ Type-check the function without Deno (CLAUDE.md, "Un `index.ts` entero también 
 
 ```bash
 git add supabase/functions/_shared/ride-vehicle.ts supabase/functions/_shared/ride-vehicle.test.ts supabase/functions/broadcast-emergency/index.ts
-git commit -m "fix(sos): name the vehicle the ride records in the SOS message (00707)"
+git commit -m "fix(sos): name the vehicle the ride records in the SOS message (00713)"
 ```
 
 ---
@@ -1507,7 +1509,7 @@ Dispatch the read-only agents for the listed areas (`reviewer-dispatch`, `review
 
 - [ ] **Step 1: Build the probe**
 
-Write `<scratchpad>/00707-prod-probe.sql`: the whole migration file pasted between `$mig$` delimiters (the migration uses no `$mig$` tag, so it is safe), followed by checks with the QA accounts of CLAUDE.md (§ "Rondas de prueba en el emulador"), ending in an exception that rolls everything back:
+Write `<scratchpad>/00713-prod-probe.sql`: the whole migration file pasted between `$mig$` delimiters (the migration uses no `$mig$` tag, so it is safe), followed by checks with the QA accounts of CLAUDE.md (§ "Rondas de prueba en el emulador"), ending in an exception that rolls everything back:
 
 ```sql
 DO $probe$
@@ -1526,7 +1528,7 @@ DECLARE
   v_seen text;
   v_expected text;
 BEGIN
-  IF md5($mig$<paste supabase/migrations/00707_vehicle_on_ride.sql here, unchanged>$mig$) <> '<md5 of the file>' THEN
+  IF md5($mig$<paste supabase/migrations/00713_vehicle_on_ride.sql here, unchanged>$mig$) <> '<md5 of the file>' THEN
     RAISE EXCEPTION 'PROBE the pasted migration is not the file';
   END IF;
   EXECUTE $mig$<the same text>$mig$;
@@ -1621,7 +1623,7 @@ END
 $probe$;
 ```
 
-The two `<…>` markers are filled when building the file: the migration text, and its md5 computed locally (`md5sum supabase/migrations/00707_vehicle_on_ride.sql`, on the LF file).
+The two `<…>` markers are filled when building the file: the migration text, and its md5 computed locally (`md5sum supabase/migrations/00713_vehicle_on_ride.sql`, on the LF file).
 
 - [ ] **Step 2: Run it through the MCP and read the result**
 
@@ -1650,18 +1652,18 @@ Then confirm by object that nothing stayed (`SELECT column_name FROM information
 ```bash
 git push -u origin feat/multi-vehicle-drivers
 ```
-The PR description follows `.github/pull_request_template.md`: how it was validated with the output (`run.sh none` failing, `run.sh` passing, the CRLF run, `negative.sh`, vitest, `check-types`), the areas from `review:areas`, "Native: none (packages/api and packages/types only, JS; reaches installed apps by OTA)", "Edge Function `broadcast-emergency` to redeploy after the merge", and "Migration 00707: not applied; the code reads with or without it". The PR includes the spec and this plan. It needs the `Cross-review: <verdict> <id> <sha>` line (required for review areas since 2026-11-22), from `cross-review-tricigo` run on the commits before the push.
+The PR description follows `.github/pull_request_template.md`: how it was validated with the output (`run.sh none` failing, `run.sh` passing, the CRLF run, `negative.sh`, vitest, `check-types`), the areas from `review:areas`, "Native: none (packages/api and packages/types only, JS; reaches installed apps by OTA)", "Edge Function `broadcast-emergency` to redeploy after the merge", and "Migration 00713: not applied; the code reads with or without it". The PR includes the spec and this plan. It needs the `Cross-review: <verdict> <id> <sha>` line (required for review areas since 2026-11-22), from `cross-review-tricigo` run on the commits before the push.
 
 - [ ] **Step 2: Apply the migration** (with the owner's OK for this migration)
 
-By MCP `apply_migration`, name `00707_vehicle_on_ride`. It has no `DROP`, `DELETE` or `TRUNCATE`, so it should not wait for an approval in the app. Then verify by object: the two columns and FKs, the two triggers enabled, the four readers with the md5 from Task 2 Step 4 and no `\r` in them, `v_select` with `vehicle_id`, the four new functions (`_driver_vehicle_for_service`, `_vehicle_serves_ride` and the two trigger functions) not executable by `anon`/`authenticated`.
+By MCP `apply_migration`, name `00713_vehicle_on_ride`. It has no `DROP`, `DELETE` or `TRUNCATE`, so it should not wait for an approval in the app. Then verify by object: the two columns and FKs, the two triggers enabled, the four readers with the md5 from Task 2 Step 4 and no `\r` in them, `v_select` with `vehicle_id`, the four new functions (`_driver_vehicle_for_service`, `_vehicle_serves_ride` and the two trigger functions) not executable by `anon`/`authenticated`.
 
 - [ ] **Step 3: Document in CLAUDE.md, on the same branch**
 
 `CLAUDE.md` is not in a review area, so this commit does not make the `Cross-review:` line stale (check with `pnpm review:areas` and `line --strict` of the cross-review skill before pushing). Add a section under "Operación: deploys, migraciones y merges", in the same style as the others:
 
 ```markdown
-### Cada viaje guarda su vehículo (00707, 2026-11-26)
+### Cada viaje guarda su vehículo (00713, 2026-11-26)
 
 `rides.vehicle_id` y `ride_offers.vehicle_id` dicen con qué vehículo es cada viaje y cada oferta. Los llenan dos triggers (`rides_set_vehicle`, `ride_offers_set_vehicle`) con `_driver_vehicle_for_service(conductor, servicio)`: el vehículo activo del tipo exacto primero (un viaje Auto prefiere el Auto al Confort) y, si no hay, cualquier vehículo activo. Cubre todo camino que pone un conductor (aceptar, soporte, el reclamo de 00686, las liberaciones) sin tocar `accept_ride_v2` ni el despacho.
 
@@ -1670,16 +1672,16 @@ By MCP `apply_migration`, name `00707_vehicle_on_ride`. It has no `DROP`, `DELET
 - **Un viaje creado con el JWT de un usuario nace sin vehículo**, diga lo que diga el INSERT: `v_select` confía en esta columna. No depende del orden con `rides_normalize_scheduling`.
 - **El pasajero lee solo los vehículos guardados en sus viajes** (`v_select`). Las apps instaladas sin la entrega 1 buscan el vehículo por `driver_id` + `is_active` + `limit 1`, o sea el vehículo elegido del conductor. Como el conductor tiene un solo vehículo elegido y no lo puede cambiar con un viaje en curso, durante el viaje esas apps aciertan; en un viaje viejo muestran el vehículo elegido hoy si el pasajero también viajó en él, o ninguno.
 - **El SOS, el recibo y la pantalla del viaje leen el vehículo del viaje:** `broadcast-emergency` con `_shared/ride-vehicle.ts`, `getReceiptData` y `getRideWithDriver`. Usan el vehículo activo del conductor solo si la columna no existe (42703); con cualquier otro error no muestran chapa.
-- **Cuatro funciones leen el vehículo del viaje:** `get_shared_ride_by_token`, `get_public_delivery_by_token`, `admin_list_deliveries` y `admin_active_ride_context` (md5 tras 00707: <the four values>). Una migración que las redefina parte de estos cuerpos y sigue leyendo `rides.vehicle_id`. `get_public_delivery_by_token` y `admin_list_deliveries` no tienen ningún `CREATE` en `supabase/migrations/` (se crearon a mano): su cuerpo de antes de 00707 está en `supabase/tests/00707/scaffold.sql`.
-- **`rides_set_vehicle` va después de `rides_client_write_guard`**, que tiene que seguir siendo el primer trigger BEFORE UPDATE de `rides` (00634), y que no deja escribir `vehicle_id` a los clientes. El autochequeo de 00707 falla si esa guarda agrega `vehicle_id` a su lista o deja de comparar la fila entera.
+- **Cuatro funciones leen el vehículo del viaje:** `get_shared_ride_by_token`, `get_public_delivery_by_token`, `admin_list_deliveries` y `admin_active_ride_context` (md5 tras 00713: <the four values>). Una migración que las redefina parte de estos cuerpos y sigue leyendo `rides.vehicle_id`. `get_public_delivery_by_token` y `admin_list_deliveries` no tienen ningún `CREATE` en `supabase/migrations/` (se crearon a mano): su cuerpo de antes de 00713 está en `supabase/tests/00713/scaffold.sql`.
+- **`rides_set_vehicle` va después de `rides_client_write_guard`**, que tiene que seguir siendo el primer trigger BEFORE UPDATE de `rides` (00634), y que no deja escribir `vehicle_id` a los clientes. El autochequeo de 00713 falla si esa guarda agrega `vehicle_id` a su lista o deja de comparar la fila entera.
 - **La migración bloquea `vehicles` antes que `rides`:** una lectura de `vehicles` del pasajero bloquea `vehicles` y después `rides` (por `v_select`); en el orden inverso, la aplicación chocaba con esa lectura (bloqueo mutuo reproducido en la revisión).
-- Ensayo: `supabase/tests/00707/run.sh` y `negative.sh`. Es la entrega 1 de `docs/superpowers/specs/2026-11-26-multi-vehicle-drivers-design.md`.
+- Ensayo: `supabase/tests/00713/run.sh` y `negative.sh`. Es la entrega 1 de `docs/superpowers/specs/2026-11-26-multi-vehicle-drivers-design.md`.
 - **Estado: aplicada en prod el <fecha>** por MCP (`<version>`), verificada por objeto.
 ```
 
 ```bash
 git add CLAUDE.md
-git commit -m "docs: record that every ride records its vehicle (00707)"
+git commit -m "docs: record that every ride records its vehicle (00713)"
 git push
 ```
 
@@ -1691,7 +1693,7 @@ gh pr merge <number> --squash --delete-branch
 
 - [ ] **Step 5: Redeploy `broadcast-emergency`** (with the owner's OK for this deploy)
 
-Before, compare what is deployed with master (`npx supabase@2.122.0 functions download --use-api broadcast-emergency`): a redeploy ships everything master changed in that function. Deploy from an LF export of master that includes `supabase/functions`, `supabase/config.toml` and `supabase/templates` (CLAUDE.md, § "CLI de Supabase"), with `verify_jwt = false` as in `config.toml`. Then download it again and compare with master file by file. The function works with or without 00707, so the order against the migration does not matter.
+Before, compare what is deployed with master (`npx supabase@2.122.0 functions download --use-api broadcast-emergency`): a redeploy ships everything master changed in that function. Deploy from an LF export of master that includes `supabase/functions`, `supabase/config.toml` and `supabase/templates` (CLAUDE.md, § "CLI de Supabase"), with `verify_jwt = false` as in `config.toml`. Then download it again and compare with master file by file. The function works with or without 00713, so the order against the migration does not matter.
 
 - [ ] **Step 6: OTA of the passenger app**
 
@@ -1719,7 +1721,7 @@ After Tasks 1 to 4, the five area reviewers (`reviewer-schema`, `reviewer-dispat
 - **Access P2, the INSERT trusted `vehicle_id`.** `v_select` lets a passenger read the vehicles recorded on their rides, and on INSERT the trigger kept any active vehicle of the named driver. Only `rides_normalize_scheduling` clearing `driver_id` first (by trigger name order) stopped a passenger from reading any driver's plate. Now a ride created with a user's JWT starts without a vehicle, and an INSERT without a JWT ignores the given `vehicle_id`. The scaffold has the live 00634 guard (md5 checked) instead of a stub, and a self-check fails if that guard lets clients write `vehicle_id` (negative test N5). Tests T23 (client UPDATE refused) and T24 (client INSERT).
 - **Schema and dispatch P3, deadlock at apply.** `LOCK TABLE public.vehicles IN ACCESS EXCLUSIVE MODE` first: a passenger read of `vehicles` locks `vehicles` and then `rides`, and the migration took them in the other order (reproduced by two reviewers).
 - **Access, schema and dispatch P3, deleting a vehicle.** `ON DELETE SET NULL` fired the ride trigger with the same driver, which then picked another vehicle. Now a ride that recorded a vehicle keeps it or, if it is gone, keeps none. Test T27.
-- **Access P3, the admin readers never ran.** `admin_list_deliveries` now runs in the rehearsal as an admin (T26: before 00707 it listed the delivery once per active vehicle of the driver). `admin_active_ride_context` needs PostGIS and the support helpers, so it runs in the prod probe (Task 6).
+- **Access P3, the admin readers never ran.** `admin_list_deliveries` now runs in the rehearsal as an admin (T26: before 00713 it listed the delivery once per active vehicle of the driver). `admin_active_ride_context` needs PostGIS and the support helpers, so it runs in the prod probe (Task 6).
 - **Edge Functions P3s.** The SOS helper uses the driver's active vehicle only while the column does not exist (42703); any other error gives no plate (the receipt too), with a log line. It checks the ride still has the same driver, and its call is wrapped in `.catch(() => null)`. New handler test `broadcast-emergency/index.test.ts` with the real supabase-js and a stubbed fetch: 4 of its 7 cases fail on master's `index.ts`. Not changed: the double period after a name with no plate ("Carlos H..") comes from `buildSosSmsBody` and predates this branch.
 - **Money P3s.** No money function reads `vehicles` or `vehicle_id`, and the backfill reaches no money trigger (reviewer probe). The prod probe now completes the QA ride with the real `complete_ride_and_pay`, and the read-only preflight of the backfill gave 0 rows.
 - **Schema P3, two readers without a CREATE in git.** Written down in the CLAUDE.md section; capturing their full bodies as migrations is left for a follow-up.

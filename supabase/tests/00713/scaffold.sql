@@ -1,4 +1,4 @@
--- Scaffold of the rehearsal of migration 00707: the objects the migration touches, copied from
+-- Scaffold of the rehearsal of migration 00713: the objects the migration touches, copied from
 -- production on 2026-11-26 (tables reduced to the columns the migration, the five functions and
 -- tests.sql read), plus test data.
 SET client_min_messages = warning;
@@ -81,7 +81,7 @@ CREATE POLICY v_select ON public.vehicles FOR SELECT USING (
   OR public.is_admin());
 
 -- 00634's client write guard, the live body (md5 checked below): it keeps clients off
--- rides.vehicle_id, which v_select trusts after 00707.
+-- rides.vehicle_id, which v_select trusts after 00713.
 CREATE OR REPLACE FUNCTION public.tg_rides_client_write_guard()
  RETURNS trigger
  LANGUAGE plpgsql

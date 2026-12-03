@@ -1,4 +1,4 @@
--- Checks of the rehearsal of 00707. Each check that does not hold inserts a row into
+-- Checks of the rehearsal of 00713. Each check that does not hold inserts a row into
 -- rehearsal._t_fail. Without the migration T1, T2, T3, T5 and T6 fail.
 CREATE FUNCTION rehearsal.has_cols() RETURNS boolean LANGUAGE sql AS $$
   SELECT count(*) = 2 FROM information_schema.columns
@@ -436,7 +436,7 @@ END
 $t$;
 
 -- T26 admin_list_deliveries runs, as an admin, and lists the delivery once with its own vehicle
--- (before 00707 it joined every active vehicle of the driver: three rows for d…03).
+-- (before 00713 it joined every active vehicle of the driver: three rows for d…03).
 DO $t$
 DECLARE v_n integer; v_type text;
 BEGIN

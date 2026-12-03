@@ -70,7 +70,7 @@ function isMissingNotesColumn(err: { code?: string; message?: string } | null | 
   return /\b(pickup|dropoff)_notes\b/.test(err.message ?? '');
 }
 
-/** PostgREST's error for a select of rides.vehicle_id before migration 00707. */
+/** PostgREST's error for a select of rides.vehicle_id before migration 00713. */
 function isMissingVehicleIdColumn(err: { code?: string; message?: string } | null | undefined): boolean {
   if (!err) return false;
   if (err.code === '42703') return true;
@@ -1149,7 +1149,7 @@ export const rideService = {
           }
         }
 
-        // Fetch vehicle: the one that serves this ride (00707). Before 00707
+        // Fetch vehicle: the one that serves this ride (00713). Before 00713
         // the row has no vehicle_id key, and the driver's active vehicle is
         // the only thing to show; with the column, a null means no vehicle.
         const hasVehicleColumn = Object.prototype.hasOwnProperty.call(ride, 'vehicle_id');
@@ -2845,7 +2845,7 @@ export const rideService = {
       const { data: driverUser } = driverUserId
         ? await supabase.from('users').select('full_name').eq('id', driverUserId).maybeSingle()
         : { data: null };
-      // 00707: the plate of the vehicle that served this ride. Before 00707
+      // 00713: the plate of the vehicle that served this ride. Before 00713
       // rides has no vehicle_id (the select errors with 42703) and the
       // driver's vehicle from the embed is the only thing to show. Any other
       // error prints no plate: a wrong plate on a receipt is worse than none.

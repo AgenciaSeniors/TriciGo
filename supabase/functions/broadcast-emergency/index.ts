@@ -147,7 +147,7 @@ Deno.serve(async (req) => {
         // The passenger's contacts need to know who is driving. The driver's
         // contacts get the driver's own name as the sender, as before.
         if (isPassenger && ride.driver_id && driverUserId) {
-          // 00707: the plate of the vehicle that serves this ride, not any
+          // 00713: the plate of the vehicle that serves this ride, not any
           // active vehicle of the driver. The plate is optional: a failure
           // here must never keep the SOS from going out.
           const [{ data: du }, plate] = await Promise.all([

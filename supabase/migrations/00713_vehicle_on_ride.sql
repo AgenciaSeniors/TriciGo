@@ -1,4 +1,4 @@
--- 00707: every ride offer and every ride record the vehicle that serves it, and the passenger
+-- 00713: every ride offer and every ride record the vehicle that serves it, and the passenger
 -- reads that vehicle.
 --
 -- Delivery 1 of docs/superpowers/specs/2026-11-26-multi-vehicle-drivers-design.md. Today neither
@@ -34,7 +34,7 @@
 --    is_active + limit 1: the driver's active vehicle, which during a ride is the ride's vehicle
 --    (a driver works with one chosen vehicle and cannot change it with a ride in progress).
 --
--- Rehearsal: supabase/tests/00707/run.sh and negative.sh.
+-- Rehearsal: supabase/tests/00713/run.sh and negative.sh.
 
 SET lock_timeout = '5s';
 
@@ -53,9 +53,9 @@ CREATE INDEX IF NOT EXISTS idx_rides_vehicle_id
 CREATE INDEX IF NOT EXISTS idx_ride_offers_vehicle_id
   ON public.ride_offers (vehicle_id) WHERE vehicle_id IS NOT NULL;
 COMMENT ON COLUMN public.rides.vehicle_id IS
-  '00707: the vehicle that serves the ride. Written by tg_rides_set_vehicle; clients cannot write it.';
+  '00713: the vehicle that serves the ride. Written by tg_rides_set_vehicle; clients cannot write it.';
 COMMENT ON COLUMN public.ride_offers.vehicle_id IS
-  '00707: the vehicle the offer is for. Written by tg_ride_offers_set_vehicle.';
+  '00713: the vehicle the offer is for. Written by tg_ride_offers_set_vehicle.';
 
 -- 2. The helper.
 CREATE OR REPLACE FUNCTION public._driver_vehicle_for_service(p_driver_id uuid, p_service_type text)
@@ -64,7 +64,7 @@ LANGUAGE sql
 STABLE
 SET search_path = ''
 AS $fn$
-  -- 00707: the vehicle a driver uses for a service. Exact type first (the order of
+  -- 00713: the vehicle a driver uses for a service. Exact type first (the order of
   -- _vehicle_types_for_service), then any other active vehicle, newest first, so a ride always
   -- shows the vehicle the driver has. Delivery 2 of the multi-vehicle design replaces "active"
   -- with "in service".
@@ -83,7 +83,7 @@ LANGUAGE sql
 STABLE
 SET search_path = ''
 AS $fn$
-  -- 00707: an active vehicle of this driver whose type serves the service
+  -- 00713: an active vehicle of this driver whose type serves the service
   -- (_vehicle_types_for_service; NULL, as for mensajeria, means any type).
   SELECT EXISTS (
     SELECT 1 FROM public.vehicles v
@@ -103,7 +103,7 @@ AS $fn$
 DECLARE
   v_service text;
 BEGIN
-  -- 00707: an offer records the vehicle it is for, when it is made and again when it is re-armed
+  -- 00713: an offer records the vehicle it is for, when it is made and again when it is re-armed
   -- (status back to 'pending': dispatch's ON CONFLICT DO UPDATE does not write vehicle_id, and
   -- support re-arms with plain UPDATEs). The vehicle picked first may have been replaced since, or
   -- support may have changed the ride's service, so it stays only while it still serves the ride.
@@ -132,7 +132,7 @@ AS $fn$
 DECLARE
   v_offer_vehicle uuid;
 BEGIN
-  -- 00707: a ride records the vehicle of its driver. Fires on INSERT and when driver_id or
+  -- 00713: a ride records the vehicle of its driver. Fires on INSERT and when driver_id or
   -- vehicle_id is written, so accept_ride_v2, support assignments, the 00686 reclaim and the
   -- releases are all covered. Named rides_set_vehicle so it sorts after rides_client_write_guard,
   -- which must stay the first BEFORE UPDATE trigger (00634) and does not let clients write
@@ -199,7 +199,7 @@ BEGIN
   SELECT md5(coalesce(string_agg((to_jsonb(r) - 'vehicle_id' - 'updated_at')::text, '|' ORDER BY r.id), ''))
     INTO v_after FROM public.rides r;
   IF v_before IS DISTINCT FROM v_after THEN
-    RAISE EXCEPTION '00707: the backfill changed more than rides.vehicle_id';
+    RAISE EXCEPTION '00713: the backfill changed more than rides.vehicle_id';
   END IF;
 END
 $backfill$;
@@ -230,10 +230,10 @@ BEGIN
       CONTINUE;
     END IF;
     IF md5(v_src) <> v_row.old_md5 THEN
-      RAISE EXCEPTION '00707: % has an unknown body (md5 %): not patched', v_row.fn, md5(v_src);
+      RAISE EXCEPTION '00713: % has an unknown body (md5 %): not patched', v_row.fn, md5(v_src);
     END IF;
     IF (length(v_src) - length(replace(v_src, v_row.old_txt, ''))) / length(v_row.old_txt) <> v_row.n THEN
-      RAISE EXCEPTION '00707: % does not contain "%" exactly % time(s)', v_row.fn, v_row.old_txt, v_row.n;
+      RAISE EXCEPTION '00713: % does not contain "%" exactly % time(s)', v_row.fn, v_row.old_txt, v_row.n;
     END IF;
     EXECUTE replace(pg_get_functiondef(v_row.fn), v_row.old_txt, v_row.new_txt);
   END LOOP;
@@ -260,7 +260,7 @@ BEGIN
   IF (SELECT count(*) FROM pg_constraint
       WHERE contype = 'f' AND confrelid = 'public.vehicles'::regclass AND confdeltype = 'n'
         AND conrelid IN ('public.rides'::regclass, 'public.ride_offers'::regclass)) <> 2 THEN
-    RAISE EXCEPTION '00707: rides.vehicle_id and ride_offers.vehicle_id must reference vehicles ON DELETE SET NULL';
+    RAISE EXCEPTION '00713: rides.vehicle_id and ride_offers.vehicle_id must reference vehicles ON DELETE SET NULL';
   END IF;
 
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.rides'::regclass
@@ -268,14 +268,14 @@ BEGIN
      OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.ride_offers'::regclass
                     AND tgname = 'ride_offers_set_vehicle' AND tgenabled = 'O'
                     AND position('BEFORE INSERT OR UPDATE OF status' IN pg_get_triggerdef(oid)) > 0) THEN
-    RAISE EXCEPTION '00707: a vehicle trigger is missing, disabled, or does not cover re-armed offers';
+    RAISE EXCEPTION '00713: a vehicle trigger is missing, disabled, or does not cover re-armed offers';
   END IF;
 
   SELECT tgname INTO v_first FROM pg_trigger
   WHERE tgrelid = 'public.rides'::regclass AND NOT tgisinternal AND (tgtype & 2) = 2 AND (tgtype & 16) = 16
   ORDER BY tgname LIMIT 1;
   IF v_first IS DISTINCT FROM 'rides_client_write_guard' THEN
-    RAISE EXCEPTION '00707: the client write guard (00634) is not the first BEFORE UPDATE trigger of rides: %', v_first;
+    RAISE EXCEPTION '00713: the client write guard (00634) is not the first BEFORE UPDATE trigger of rides: %', v_first;
   END IF;
 
   -- v_select trusts rides.vehicle_id: the client write guard must keep it out of its allow list
@@ -284,14 +284,14 @@ BEGIN
   WHERE p.oid = 'public.tg_rides_client_write_guard()'::regprocedure;
   IF v_qual IS NULL OR position('''vehicle_id''' IN v_qual) > 0
      OR position('to_jsonb(NEW) - c_client_columns' IN v_qual) = 0 THEN
-    RAISE EXCEPTION '00707: the client write guard (00634) does not keep clients off rides.vehicle_id';
+    RAISE EXCEPTION '00713: the client write guard (00634) does not keep clients off rides.vehicle_id';
   END IF;
 
   SELECT count(*) INTO v_missing FROM public.rides r
   WHERE r.driver_id IS NOT NULL AND r.vehicle_id IS NULL
     AND EXISTS (SELECT 1 FROM public.vehicles v WHERE v.driver_id = r.driver_id AND v.is_active);
   IF v_missing > 0 THEN
-    RAISE EXCEPTION '00707: % ride(s) with a driver who has a vehicle have no vehicle_id', v_missing;
+    RAISE EXCEPTION '00713: % ride(s) with a driver who has a vehicle have no vehicle_id', v_missing;
   END IF;
 
   IF EXISTS (SELECT 1 FROM pg_proc p
@@ -301,20 +301,20 @@ BEGIN
                              'public.admin_active_ride_context(uuid)'::regprocedure)
                AND (position('v.driver_id = r.driver_id AND v.is_active' IN p.prosrc) > 0
                     OR position('v.driver_id = dp.id AND v.is_active' IN p.prosrc) > 0)) THEN
-    RAISE EXCEPTION '00707: a reader still reads "an active vehicle of the driver"';
+    RAISE EXCEPTION '00713: a reader still reads "an active vehicle of the driver"';
   END IF;
 
   SELECT pg_get_expr(polqual, polrelid) INTO v_qual FROM pg_policy
   WHERE polrelid = 'public.vehicles'::regclass AND polname = 'v_select';
   IF v_qual IS NULL OR position('vehicle_id' IN v_qual) = 0 OR position('r.driver_id' IN v_qual) > 0 THEN
-    RAISE EXCEPTION '00707: v_select does not limit passengers to the vehicles of their rides: %', v_qual;
+    RAISE EXCEPTION '00713: v_select does not limit passengers to the vehicles of their rides: %', v_qual;
   END IF;
 
   FOREACH v_fn IN ARRAY ARRAY['public._driver_vehicle_for_service(uuid,text)',
                               'public._vehicle_serves_ride(uuid,uuid,text)',
                               'public.tg_rides_set_vehicle()', 'public.tg_ride_offers_set_vehicle()'] LOOP
     IF has_function_privilege('anon', v_fn, 'EXECUTE') OR has_function_privilege('authenticated', v_fn, 'EXECUTE') THEN
-      RAISE EXCEPTION '00707: clients can execute %', v_fn;
+      RAISE EXCEPTION '00713: clients can execute %', v_fn;
     END IF;
   END LOOP;
 END

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // Runs the real broadcast-emergency handler with the real supabase-js and a stubbed fetch that
 // stands in for GoTrue, PostgREST and send-sms. Only the rate limiter is replaced (it is DB-backed).
 // What it checks: the plate in the passenger's SOS message is the vehicle the ride records
-// (00707), and the SOS goes out whatever happens to that read.
+// (00713), and the SOS goes out whatever happens to that read.
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', async () => await import('@supabase/supabase-js'));
 vi.mock('../_shared/rate-limiter.ts', () => ({
   rateLimit: vi.fn(async () => ({ allowed: true, remaining: 1, retryAfterMs: 0 })),
@@ -93,7 +93,7 @@ beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 
-describe('broadcast-emergency: the plate in the passenger SOS (00707)', () => {
+describe('broadcast-emergency: the plate in the passenger SOS (00713)', () => {
   it('names the vehicle the ride records, not any active vehicle of the driver', async () => {
     mode = 'recorded';
     const r = await sos();
@@ -102,7 +102,7 @@ describe('broadcast-emergency: the plate in the passenger SOS (00707)', () => {
     expect(smsBodies[0]).toContain('Carlos H. / A222222.');
   });
 
-  it('before 00707 (the column does not exist) names the driver active vehicle', async () => {
+  it('before 00713 (the column does not exist) names the driver active vehicle', async () => {
     mode = 'missing_column';
     const r = await sos();
     expect(r.status).toBe(200);
@@ -124,7 +124,7 @@ describe('broadcast-emergency: the plate in the passenger SOS (00707)', () => {
     expect(smsBodies[0]).not.toMatch(/M111111|A222222/);
   });
 
-  it('names no plate on a read error after 00707, never another vehicle', async () => {
+  it('names no plate on a read error after 00713, never another vehicle', async () => {
     mode = 'timeout';
     const r = await sos();
     expect(r.status).toBe(200);

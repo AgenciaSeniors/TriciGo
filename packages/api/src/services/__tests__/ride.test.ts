@@ -2926,7 +2926,7 @@ describe('rideService.respondRideFinish (00697)', () => {
   });
 });
 
-describe('rideService.getRideWithDriver — the vehicle of the ride (00707)', () => {
+describe('rideService.getRideWithDriver — the vehicle of the ride (00713)', () => {
   const RIDE_ID = UUID.RIDE_1;
   const DRIVER_ID = UUID.DRIVER_1;
   const AUTO_ID = 'c0000000-0000-4000-8000-000000000002';
@@ -2977,7 +2977,7 @@ describe('rideService.getRideWithDriver — the vehicle of the ride (00707)', ()
     expect(result?.vehicle_plate).toBeNull();
   });
 
-  it('falls back to the driver active vehicle before 00707 (no vehicle_id column)', async () => {
+  it('falls back to the driver active vehicle before 00713 (no vehicle_id column)', async () => {
     const { vehicleChain } = wire({ ...baseRide });
     const result = await rideService.getRideWithDriver(RIDE_ID);
     expect(vehicleChain.eq).toHaveBeenCalledWith('driver_id', DRIVER_ID);
@@ -2986,7 +2986,7 @@ describe('rideService.getRideWithDriver — the vehicle of the ride (00707)', ()
   });
 });
 
-describe('rideService.getReceiptData — plate of the ride vehicle (00707)', () => {
+describe('rideService.getReceiptData — plate of the ride vehicle (00713)', () => {
   const AUTO_ID = 'c0000000-0000-4000-8000-000000000002';
   const ride = {
     id: UUID.RIDE_1, customer_id: UUID.USER_1, driver_id: UUID.DRIVER_1, service_type: 'auto_standard',
@@ -3036,7 +3036,7 @@ describe('rideService.getReceiptData — plate of the ride vehicle (00707)', () 
     expect(await passengerPlate()).toBeNull();
   });
 
-  it('falls back to the driver vehicle before 00707 (the column does not exist)', async () => {
+  it('falls back to the driver vehicle before 00713 (the column does not exist)', async () => {
     wire({ data: null, error: { code: '42703', message: 'column rides.vehicle_id does not exist' } });
     expect(await passengerPlate()).toBe('M111111');
   });

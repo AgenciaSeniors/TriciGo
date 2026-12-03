@@ -56,7 +56,7 @@ describe('rideVehiclePlate', () => {
     expect(calls.some((c) => c.startsWith('vehicles.'))).toBe(false);
   });
 
-  it('falls back to the driver active vehicle before 00707 (the column does not exist)', async () => {
+  it('falls back to the driver active vehicle before 00713 (the column does not exist)', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { admin, calls } = client({ data: null, error: MISSING_COLUMN }, [
       { id: 'old', driver_id: DRIVER, is_active: false, plate_number: 'X999999' },
@@ -80,7 +80,7 @@ describe('rideVehiclePlate', () => {
 });
 
 describe('isMissingVehicleColumn', () => {
-  it('recognizes the error of a select before 00707', () => {
+  it('recognizes the error of a select before 00713', () => {
     expect(isMissingVehicleColumn(MISSING_COLUMN)).toBe(true);
     expect(isMissingVehicleColumn({ message: "Could not find the 'vehicle_id' column of 'rides' in the schema cache" })).toBe(true);
   });
