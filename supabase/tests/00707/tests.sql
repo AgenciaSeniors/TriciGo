@@ -465,3 +465,35 @@ BEGIN
   END IF;
 END
 $t$;
+
+-- T28 (cross-review round 1, B1) a passenger's no-op UPDATE never ties an old ride to a vehicle it
+-- did not use. After T27, d…01 (a…01's ride with b…01) has no vehicle: its Confort was deleted. b…01
+-- registers a replacement; a…01 sends the two no-ops the 00634 guard lets through.
+INSERT INTO public.vehicles (id, driver_id, type, make, model, year, color, plate_number, is_active, created_at)
+VALUES ('c0000000-0000-4000-8000-000000000007', 'b0000000-0000-4000-8000-000000000001', 'confort',
+        'Kia', 'Picanto', 2019, 'Rojo', 'R777777', true, '2026-05-01');
+DO $t$
+DECLARE v uuid; v_n integer;
+BEGIN
+  IF NOT rehearsal.has_cols() THEN PERFORM rehearsal.fail('T28 no-op updates (no column)'); RETURN; END IF;
+  -- Starts from T27's result; if T27 failed, a NULL update is a real change and the guard refuses it.
+  SELECT vehicle_id INTO v FROM public.rides WHERE id = 'd0000000-0000-4000-8000-000000000001';
+  IF v IS NOT NULL THEN
+    PERFORM rehearsal.fail('T28 precondition: d…01 has no vehicle after T27', v::text);
+    RETURN;
+  END IF;
+  PERFORM set_config('role', 'authenticated', true);
+  PERFORM set_config('request.jwt.claim.sub', 'a0000000-0000-4000-8000-000000000001', true);
+  UPDATE public.rides SET vehicle_id = NULL WHERE id = 'd0000000-0000-4000-8000-000000000001';
+  UPDATE public.rides SET driver_id = driver_id WHERE id = 'd0000000-0000-4000-8000-000000000001';
+  SELECT count(*) INTO v_n FROM public.vehicles WHERE id = 'c0000000-0000-4000-8000-000000000007';
+  PERFORM set_config('role', 'none', true);
+  SELECT vehicle_id INTO v FROM public.rides WHERE id = 'd0000000-0000-4000-8000-000000000001';
+  IF v IS NOT NULL THEN
+    PERFORM rehearsal.fail('T28 a no-op update keeps a ride without a vehicle', v::text);
+  END IF;
+  IF v_n <> 0 THEN
+    PERFORM rehearsal.fail('T28b the passenger cannot read the replacement vehicle', v_n::text);
+  END IF;
+END
+$t$;

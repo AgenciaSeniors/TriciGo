@@ -31,9 +31,8 @@
 --    has to keep reading rides.vehicle_id.
 -- 6. v_select: a passenger reads only the vehicles recorded on their own rides (was: every vehicle
 --    of every driver they rode with). The installed passenger apps read vehicles by driver_id +
---    is_active + limit 1; with this policy that is the ride's vehicle while the driver has one
---    active vehicle, which 00650 still guarantees. Before a driver can have two, those builds have
---    to be gone: RLS cannot tell which ride their query is for.
+--    is_active + limit 1: the driver's active vehicle, which during a ride is the ride's vehicle
+--    (a driver works with one chosen vehicle and cannot change it with a ride in progress).
 --
 -- Rehearsal: supabase/tests/00707/run.sh and negative.sh.
 
@@ -151,20 +150,19 @@ BEGIN
     RETURN NEW;
   END IF;
   IF TG_OP = 'UPDATE' AND NEW.driver_id IS NOT DISTINCT FROM OLD.driver_id THEN
-    -- Same driver: what the ride recorded stays, also once that vehicle is no longer active
-    -- (history). A vehicle of this driver written explicitly (the backfill, an admin) is kept.
+    -- Same driver: this branch never picks a vehicle. What the ride recorded stays, also once
+    -- that vehicle is no longer active (history), and none once it is deleted (ON DELETE SET NULL
+    -- lands here). A vehicle of this driver written explicitly (the backfill, an admin) is kept.
+    -- Picking one here let a passenger's no-op UPDATE (SET vehicle_id = NULL, or
+    -- SET driver_id = driver_id, which the 00634 guard lets through because nothing changes)
+    -- tie an old ride to a vehicle it never used, whose plate v_select would then show them.
     IF EXISTS (SELECT 1 FROM public.vehicles v WHERE v.id = NEW.vehicle_id AND v.driver_id = NEW.driver_id) THEN
       RETURN NEW;
     END IF;
-    IF OLD.vehicle_id IS NOT NULL THEN
-      -- The recorded vehicle, or none once it is deleted (ON DELETE SET NULL lands here): never
-      -- another vehicle the ride did not use.
-      NEW.vehicle_id := CASE WHEN EXISTS (SELECT 1 FROM public.vehicles v
-                                          WHERE v.id = OLD.vehicle_id AND v.driver_id = NEW.driver_id)
-                             THEN OLD.vehicle_id END;
-      RETURN NEW;
-    END IF;
-    -- Nothing recorded yet (a ride from before 00707): computed below.
+    NEW.vehicle_id := CASE WHEN EXISTS (SELECT 1 FROM public.vehicles v
+                                        WHERE v.id = OLD.vehicle_id AND v.driver_id = NEW.driver_id)
+                           THEN OLD.vehicle_id END;
+    RETURN NEW;
   ELSIF TG_OP = 'UPDATE' AND public._vehicle_serves_ride(NEW.vehicle_id, NEW.driver_id, NEW.service_type) THEN
     -- A new driver with a vehicle of his that serves the ride, written explicitly (an admin).
     RETURN NEW;
