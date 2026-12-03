@@ -37,6 +37,9 @@ export default defineConfig({
       '../../supabase/functions/notify-document-rejection/*.test.ts',
       // register-login-device: supabase-js replaced with vi.mock, the rate limiter too.
       '../../supabase/functions/register-login-device/*.test.ts',
+      // broadcast-emergency (00713): the esm.sh supabase-js is replaced with the real one from
+      // node_modules, fetch stubs GoTrue, PostgREST and send-sms, the rate limiter is mocked.
+      '../../supabase/functions/broadcast-emergency/*.test.ts',
       // process-netopia-webhook: supabase-js and jose (both esm.sh) replaced with vi.mock.
       '../../supabase/functions/process-netopia-webhook/*.test.ts',
       // send-sms-otp, verify-otp and link-phone: daily OTP budgets per number.
@@ -52,9 +55,6 @@ export default defineConfig({
       '../../supabase/functions/admin-delete-pending-account/*.test.ts',
       // team-invitation-code (00664): supabase-js and the rate limiter replaced with vi.mock, Deno stubbed.
       '../../supabase/functions/team-invitation-code/*.test.ts',
-      // broadcast-emergency (00713): the esm.sh supabase-js is replaced with the real one from
-      // node_modules, fetch stubs GoTrue, PostgREST and send-sms, the rate limiter is mocked.
-      '../../supabase/functions/broadcast-emergency/*.test.ts',
     ],
   },
 });
