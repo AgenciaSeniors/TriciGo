@@ -110,10 +110,41 @@ const nextConfig: NextConfig = {
           { key: 'Cache-Control', value: 'public, max-age=3600, stale-while-revalidate=86400' },
         ],
       },
+      // Private screens, and pages whose URL carries a token, a code or an id:
+      // never in a search index (TG-16). A page with its own metadata.robots
+      // keeps it; this header also covers the 'use client' pages that have none.
       {
         source: '/(rides|wallet|profile|notifications)(.*)',
         headers: [
           { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        ],
+      },
+      {
+        source:
+          '/(account|app|auth|chat|ride|track|driver-profile|gift|refer|promo|resumen-diario|login|complete-profile|verify-phone)/:path*',
+        headers: [
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        ],
+      },
+      {
+        source: '/support/:ticketId+',
+        headers: [
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        ],
+      },
+      // The token in a share link is the access to the trip: the page must not
+      // send its URL to another site in the Referer. These come after '/(.*)',
+      // so they replace its Referrer-Policy (for the same key, the last match wins).
+      {
+        source: '/(track|ride)/share/:token*',
+        headers: [
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+        ],
+      },
+      {
+        source: '/driver-profile/:userId*',
+        headers: [
+          { key: 'Referrer-Policy', value: 'no-referrer' },
         ],
       },
       // BUG-202: Android Digital Asset Links + iOS Universal Links files

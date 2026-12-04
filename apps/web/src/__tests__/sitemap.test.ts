@@ -1,0 +1,68 @@
+// ============================================================
+// The web's sitemap (src/app/sitemap.ts), TG-16.
+//
+// Every public page is listed, /delivery-policy included; static pages carry
+// no lastModified (a date that is always "now" says nothing); a blog post
+// carries the date it was last edited; the region-neutral pages stay out.
+// ============================================================
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const posts = vi.hoisted(() => ({ rows: [] as { slug: string; updated_at: string }[], fail: false }));
+
+vi.mock('@supabase/supabase-js', () => ({
+  createClient: () => ({
+    from: () => {
+      const query = {
+        select: () => query,
+        eq: () => query,
+        order: () => query,
+        limit: async () => {
+          if (posts.fail) throw new Error('network down');
+          return { data: posts.rows, error: null };
+        },
+      };
+      return query;
+    },
+  }),
+}));
+
+import sitemap from '../app/sitemap';
+
+beforeEach(() => {
+  posts.rows = [];
+  posts.fail = false;
+});
+
+describe('sitemap', () => {
+  it('lists the public pages, /delivery-policy included, without a made-up date', async () => {
+    const entries = await sitemap();
+    const urls = entries.map((e) => e.url);
+    for (const path of ['', '/book', '/blog', '/empresas', '/conductores', '/support', '/privacy', '/terms', '/refunds', '/delivery-policy', '/contact', '/aml', '/cookies']) {
+      expect(urls).toContain(`https://tricigo.com${path}`);
+    }
+    expect(new Set(urls).size).toBe(urls.length);
+    for (const entry of entries) expect(entry.lastModified, entry.url).toBeUndefined();
+  });
+
+  it('a blog post carries the date it was last edited', async () => {
+    posts.rows = [{ slug: 'como-pedir-un-triciclo', updated_at: '2026-11-02T10:00:00.000Z' }];
+    const entries = await sitemap();
+    const post = entries.find((e) => e.url === 'https://tricigo.com/blog/como-pedir-un-triciclo');
+    expect(post?.lastModified).toEqual(new Date('2026-11-02T10:00:00.000Z'));
+  });
+
+  it('keeps the region-neutral and private pages out', async () => {
+    const urls = (await sitemap()).map((e) => e.url);
+    for (const url of urls) {
+      expect(url).not.toMatch(/\/(transporte|uber-cuba|triciclo|moto|mensajeria|auto|login|track|ride|refer|promo|gift|recargar)(\/|$)/);
+    }
+  });
+
+  it('without the blog posts it still lists the static pages', async () => {
+    posts.fail = true;
+    const urls = (await sitemap()).map((e) => e.url);
+    expect(urls).toContain('https://tricigo.com/delivery-policy');
+    expect(urls.some((u) => u.includes('/blog/'))).toBe(false);
+  });
+});

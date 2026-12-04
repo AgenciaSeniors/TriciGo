@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 export const metadata: Metadata = {
-  title: 'Política de Cookies — TriciGo',
+  title: 'Política de Cookies',
   description:
     'Qué cookies y tecnologías de almacenamiento usa TriciGo, para qué, y cómo controlarlas.',
   alternates: {
