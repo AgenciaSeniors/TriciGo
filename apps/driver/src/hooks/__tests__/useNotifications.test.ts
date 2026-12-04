@@ -25,7 +25,7 @@ vi.mock('expo-notifications', () => ({
   addNotificationResponseReceivedListener: vi.fn(() => ({ remove: vi.fn() })),
   getLastNotificationResponseAsync: vi.fn(async () => null),
   setBadgeCountAsync: vi.fn(async () => undefined),
-  AndroidImportance: { HIGH: 4 },
+  AndroidImportance: { HIGH: 4, MAX: 5 },
 }));
 
 vi.mock('expo-constants', () => ({
@@ -129,6 +129,40 @@ describe('registerPushTokenForUser', () => {
     await registerPushTokenForUser('user-1');
 
     expect(setNotificationChannelAsync).toHaveBeenCalledWith('rides', expect.anything());
+  });
+
+  // TG-40: the offers get their own channel, so a driver who mutes the other notices keeps
+  // hearing the offers. Android freezes a channel's sound and vibration when it is created,
+  // so these values are what every driver keeps.
+  it('creates the ride offers channel, louder than the rides channel and with its own vibration', async () => {
+    await registerPushTokenForUser('user-1');
+
+    const calls = setNotificationChannelAsync.mock.calls as unknown as Array<
+      [string, { name: string; importance: number; vibrationPattern?: number[] }]
+    >;
+    const offers = calls.find(([id]) => id === 'ride_offers')?.[1];
+    const rides = calls.find(([id]) => id === 'rides')?.[1];
+    expect(offers).toBeDefined();
+    expect(rides).toBeDefined();
+    expect(offers!.name).toBe('Ofertas de viaje');
+    expect(offers!.importance).toBe(5);
+    expect(offers!.vibrationPattern).toBeDefined();
+    expect(offers!.vibrationPattern).not.toEqual(rides!.vibrationPattern);
+  });
+
+  it('still registers the token when the ride offers channel cannot be created', async () => {
+    permissions.status = 'granted';
+    setNotificationChannelAsync.mockImplementation(async (id: string) => {
+      if (id === 'ride_offers') throw new Error('channel refused');
+      return undefined;
+    });
+    try {
+      const result = await registerPushTokenForUser('user-1');
+      expect(result).toBe('registered');
+      expect(registerPushToken).toHaveBeenCalledTimes(1);
+    } finally {
+      setNotificationChannelAsync.mockImplementation(async () => undefined);
+    }
   });
 });
 

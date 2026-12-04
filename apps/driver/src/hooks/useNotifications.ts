@@ -11,6 +11,8 @@ import {
   pushTokenRetryDelayMs,
   PUSH_TOKEN_MAX_ATTEMPTS,
   isSilentPush,
+  RIDES_CHANNEL_ID,
+  RIDE_OFFERS_CHANNEL_ID,
 } from '@tricigo/utils';
 import type { PushRegistrationOutcome } from '@tricigo/utils';
 import { Platform, AppState } from 'react-native';
@@ -157,20 +159,46 @@ function handleNotificationNavigation(data: Record<string, unknown> | undefined)
 }
 
 /**
- * Android: ensure the high-importance 'rides' channel exists so
- * killed-app pushes (the server sends channelId:'rides') make sound +
- * heads-up. Creating a channel needs no permission and is idempotent,
- * so it runs before the pref/permission gates — a device whose channel
- * is missing stays silent even after the user re-enables everything.
- * Mirrors the client (apps/client/src/services/push.service.ts).
+ * Vibration of the ride offers channel: three long pulses, against the short
+ * double buzz of 'rides', so a driver can tell an offer from any other notice
+ * with the phone in a pocket.
  */
-async function ensureAndroidRidesChannel() {
+const RIDE_OFFER_VIBRATION = [0, 600, 300, 600, 300, 600];
+
+/**
+ * Android: ensure the high-importance channels exist so killed-app pushes
+ * make sound + heads-up. send-push names one on every push
+ * (supabase/functions/_shared/push-channels.ts): 'ride_offers' for an offer,
+ * 'rides' for everything else. Creating a channel needs no permission and is
+ * idempotent, so it runs before the pref/permission gates — a device whose
+ * channel is missing stays silent even after the user re-enables everything.
+ *
+ * TG-40: offers get their own channel so a driver who mutes the other notices
+ * keeps hearing the offers. Android freezes a channel's sound, vibration and
+ * importance the first time it is created: calling this again only updates the
+ * name. That is why 'rides' could be renamed from "Viajes y ofertas", and why a
+ * custom offer sound will need a new channel id.
+ *
+ * The client app creates 'rides' too (apps/client/src/lib/appNotifications.ts).
+ */
+async function ensureAndroidChannels() {
   if (Platform.OS !== 'android') return;
-  await Notifications.setNotificationChannelAsync('rides', {
-    name: 'Viajes y ofertas',
+  await Notifications.setNotificationChannelAsync(RIDES_CHANNEL_ID, {
+    name: 'Viajes y avisos',
     importance: Notifications.AndroidImportance.HIGH,
     vibrationPattern: [0, 250, 250, 250],
   });
+  try {
+    await Notifications.setNotificationChannelAsync(RIDE_OFFERS_CHANNEL_ID, {
+      name: 'Ofertas de viaje',
+      description: 'Suena cuando te llega un viaje para aceptar.',
+      importance: Notifications.AndroidImportance.MAX,
+      vibrationPattern: RIDE_OFFER_VIBRATION,
+    });
+  } catch {
+    // Never block the token registration that runs after this: without the
+    // channel, an offer still shows, on expo-notifications' fallback channel.
+  }
 }
 
 /**
@@ -285,7 +313,7 @@ export async function registerPushTokenForUser(
   };
 
   try {
-    await ensureAndroidRidesChannel();
+    await ensureAndroidChannels();
 
     const permissions = await Notifications.getPermissionsAsync();
     let state = classifyPushPermission(permissions);
@@ -375,8 +403,8 @@ export function useNotificationSetup(userId: string | null | undefined) {
 
     async function register() {
       try {
-        // Before the pref gate on purpose — see ensureAndroidRidesChannel.
-        await ensureAndroidRidesChannel();
+        // Before the pref gate on purpose — see ensureAndroidChannels.
+        await ensureAndroidChannels();
 
         const pref = await AsyncStorage.getItem(NOTIF_PREF_KEY);
         if (pref === 'false') return;
