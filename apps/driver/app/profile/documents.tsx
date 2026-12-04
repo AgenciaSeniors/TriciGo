@@ -19,6 +19,7 @@ import { driverService } from '@tricigo/api';
 import { getErrorMessage, cubaTimeZone } from '@tricigo/utils';
 import { useDriverStore } from '@/stores/driver.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { documentUploadErrorMessage } from '@/lib/documentUploadError';
 import { ensurePickerPermission } from '@/lib/ensurePickerPermission';
 import {
   markPickerLaunch,
@@ -107,11 +108,11 @@ export default function DocumentsScreen() {
       // Show the real cause (e.g. `db_error: ...` / `upload_failed: ...` from the
       // storage-upload EF) instead of a generic "Error", so a failed re-upload is
       // diagnosable — mirrors onboarding/documents.tsx.
-      Alert.alert(t('common.error', { defaultValue: 'Error' }), getErrorMessage(err));
+      Alert.alert(t('common.error', { defaultValue: 'Error' }), documentUploadErrorMessage(err, tc));
     } finally {
       setReuploading(null);
     }
-  }, [driverId, fetchData, t]);
+  }, [driverId, fetchData, t, tc]);
 
   const reuploadImage = useCallback(async (docType: DocumentType, source?: 'camera' | 'gallery') => {
     if (!driverId) return;
@@ -209,11 +210,11 @@ export default function DocumentsScreen() {
       await fetchData();
     } catch (err) {
       // Show the real cause instead of a generic "Error" — see reuploadImage.
-      Alert.alert(t('common.error', { defaultValue: 'Error' }), getErrorMessage(err));
+      Alert.alert(t('common.error', { defaultValue: 'Error' }), documentUploadErrorMessage(err, tc));
     } finally {
       setReuploading(null);
     }
-  }, [driverId, fetchData, t]);
+  }, [driverId, fetchData, t, tc]);
 
   const handleReupload = useCallback((docType: DocumentType) => {
     if (PDF_ELIGIBLE_TYPES.includes(docType)) {
