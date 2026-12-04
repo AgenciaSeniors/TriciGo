@@ -7,6 +7,7 @@ import { WebHeader } from './web-header';
 import { WebFooter } from './web-footer';
 import { JsonLd } from '../components/JsonLd';
 import { siteJsonLd } from '../lib/siteJsonLd';
+import { siteMetadata } from '../lib/siteMetadata';
 import { DemoBanner } from '../components/DemoBanner';
 import { WebOfflineBanner } from '../components/WebOfflineBanner';
 import { ActiveRideBanner } from '../components/ActiveRideBanner';
@@ -26,55 +27,8 @@ const montserrat = localFont({
   fallback: ['system-ui', 'sans-serif'],
 });
 
-export const metadata: Metadata = {
-  title: {
-    default: 'TriciGo — Pide tu viaje | Triciclos, motos y autos',
-    template: '%s | TriciGo',
-  },
-  description:
-    'Pide un viaje con TriciGo. Triciclos, motos y autos disponibles 24/7. Pago con saldo digital o efectivo. Descarga gratis.',
-  keywords: ['taxi app', 'transporte', 'triciclo taxi', 'pedir taxi', 'TriciGo', 'ride hailing', 'pedicab', 'movilidad urbana'],
-  manifest: '/manifest.json',
-  icons: {
-    icon: [
-      { url: '/favicon.png', type: 'image/png', sizes: '32x32' },
-      { url: '/icon-192.png', type: 'image/png', sizes: '192x192' },
-    ],
-    apple: '/apple-touch-icon.png',
-  },
-  openGraph: {
-    type: 'website',
-    locale: 'es',
-    url: 'https://tricigo.com',
-    siteName: 'TriciGo',
-    title: 'TriciGo — Pide tu viaje',
-    description:
-      'Solicita un viaje con TriciGo. Triciclos, motos y autos al mejor precio.',
-    // og:image is provided by the file-based app/opengraph-image.tsx (dynamic,
-    // uses the real wordmark logo). No explicit `images` here so it isn't
-    // overridden by the old static /og-image.png.
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title: 'TriciGo — Pide tu viaje',
-    description:
-      'Solicita un viaje con TriciGo. Rápido, seguro y al mejor precio.',
-    // twitter:image also comes from app/opengraph-image.tsx (Next reuses it for Twitter).
-  },
-  metadataBase: new URL('https://tricigo.com'),
-  alternates: {
-    canonical: 'https://tricigo.com',
-    // No `languages` hreflang map: there are no localized routes — every
-    // language is served from the same URL (Spanish-first, <html lang="es">),
-    // so pointing es/en at the same URL was misleading. Re-add real hreflang
-    // only when localized /en routes exist.
-  },
-  // Smart App Banner for iPhone Safari visitors (passenger app). App Store
-  // search autocorrects "TriciGo" to "trivago" in the US, CA, GB and most of
-  // Latin America, so a direct install path from the site matters.
-  // /conductores overrides this with the driver app.
-  itunes: { appId: '6785157005' },
-};
+// What every page inherits; no canonical or og:url, see lib/siteMetadata.ts (TG-16).
+export const metadata: Metadata = siteMetadata;
 
 // The site-wide JSON-LD blocks, linked by @id: see lib/siteJsonLd.ts (TG-16).
 
