@@ -13,6 +13,8 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
+import { metadata as blogLayout } from '../app/blog/layout';
+import { siteMetadata } from '../lib/siteMetadata';
 
 // jsdom gives import.meta.url a non-file scheme, so resolve from the test's folder.
 const APP = [resolve(__dirname, '../app'), resolve(process.cwd(), 'src/app'), resolve(process.cwd(), 'apps/web/src/app')].find((p) =>
@@ -47,7 +49,14 @@ describe('web page titles', () => {
 
   it('finds the titles it checks', () => {
     // A guard that matches nothing would pass forever.
-    const blog = readFileSync(join(APP, 'blog/layout.tsx'), 'utf8');
-    expect(blog).toMatch(/\n {2}title: 'Blog',/);
+    const contact = readFileSync(join(APP, 'contact/page.tsx'), 'utf8');
+    expect(contact).toMatch(/\n {2}title: 'Contacto',/);
+  });
+
+  // TG-50. A layout whose title is a plain string ends the root template for
+  // the pages below it: blog posts showed "TriciCoin: …" with no "| TriciGo".
+  it('the blog layout passes the template on to its posts', () => {
+    const root = siteMetadata.title as { template: string };
+    expect(blogLayout.title).toEqual({ default: 'Blog', template: root.template });
   });
 });

@@ -41,7 +41,9 @@ export async function generateMetadata({
   }
   const url = `${SITE}/blog/${post.slug}`;
   return {
-    title: post.title_es,
+    // The blog layout adds "| TriciGo"; a title that already names TriciGo is
+    // used as it is, so the brand does not show twice (TG-50).
+    title: /tricigo/i.test(post.title_es) ? { absolute: post.title_es } : post.title_es,
     description: post.excerpt_es,
     alternates: { canonical: url },
     openGraph: {
