@@ -16,7 +16,7 @@ const PLAY_DRIVER = 'https://play.google.com/store/apps/details?id=app.tricigo.d
 const APPSTORE_DRIVER = 'https://apps.apple.com/app/id6785157051';
 
 export const metadata: Metadata = {
-  title: 'Hazte conductor de TriciGo — Genera ingresos con tu vehículo',
+  title: { absolute: 'Hazte conductor de TriciGo — Genera ingresos con tu vehículo' },
   description:
     'Maneja con TriciGo: triciclo, moto o auto. Horarios flexibles, precio claro por viaje y cobros sin regateo. Regístrate gratis y empieza a ganar.',
   alternates: { canonical: `${SITE}/conductores` },

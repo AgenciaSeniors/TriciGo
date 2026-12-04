@@ -13,7 +13,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 export const metadata: Metadata = {
-  title: 'TriciGo Empresas — Movilidad corporativa',
+  title: { absolute: 'TriciGo Empresas — Movilidad corporativa' },
   description:
     'Solución de movilidad para empresas: recarga vía NETOPIA, control de presupuesto, flotas exclusivas, reportes por empleado y facturas mensuales. Solicita tu cuenta corporativa.',
   alternates: {

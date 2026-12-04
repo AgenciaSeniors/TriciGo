@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Contacto — TriciGo',
+  title: 'Contacto',
   description:
     'Ponte en contacto con el equipo de TriciGo. Correo de soporte y datos del operador del servicio.',
   alternates: {

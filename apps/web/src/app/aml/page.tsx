@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 export const metadata: Metadata = {
-  title: 'Política de Prevención de Lavado de Dinero (AML) — TriciGo',
+  title: 'Política de Prevención de Lavado de Dinero (AML)',
   description:
     'Política AML y de uso aceptable de TriciGo: límites de recarga, monitoreo de fraude y derechos reservados de la plataforma.',
   alternates: {

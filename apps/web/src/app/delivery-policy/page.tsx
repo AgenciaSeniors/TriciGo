@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 export const metadata: Metadata = {
-  title: 'Política de Prestación del Servicio — TriciGo',
+  title: 'Política de Prestación del Servicio',
   description:
     'Cómo y cuándo se presta el servicio TriciGo: viajes y mensajería bajo demanda, y acreditación inmediata de recargas TriciCoin.',
   alternates: {

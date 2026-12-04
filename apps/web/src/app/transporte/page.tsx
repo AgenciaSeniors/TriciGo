@@ -10,7 +10,7 @@ import { getAllProvinces } from '@/lib/coverage';
 const SITE = 'https://tricigo.com';
 
 export const metadata: Metadata = {
-  title: 'Transporte con TriciGo — Cobertura por provincia',
+  title: { absolute: 'Transporte con TriciGo — Cobertura por provincia' },
   description:
     'Pide triciclos, motos y autos con TriciGo en múltiples ciudades. Elige tu zona y conoce el servicio de movilidad bajo demanda disponible.',
   alternates: { canonical: `${SITE}/transporte` },

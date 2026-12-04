@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Blog — TriciGo',
+  title: 'Blog',
   description:
     'Noticias, consejos y actualizaciones sobre movilidad urbana. Lee el blog de TriciGo.',
   alternates: {
