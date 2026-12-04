@@ -29,6 +29,12 @@ const db = vi.hoisted(() => ({
   documentLookups: [] as string[],
   uploads: [] as UploadCall[],
   uploadError: null as { message: string; statusCode?: string } | null,
+  /** What Storage holds: the first byte of each object, by `bucket/path`. */
+  objects: new Map<string, number>(),
+  /** Holds the next upload inside Storage until this resolves (a slow write). */
+  holdNextUpload: null as Promise<void> | null,
+  /** How Storage answers a taken key without upsert: HTTP 409, or HTTP 400 with statusCode "409". */
+  duplicateStatus: 409 as number,
 }));
 
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
@@ -100,9 +106,23 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
         from: (table: string) => query(table),
         storage: {
           from: (bucket: string) => ({
-            upload: async (path: string, _bytes: Uint8Array, opts: UploadCall['opts']) => {
+            // Like Storage: without upsert a taken key is refused when the object is written (after
+            // the bytes went up), not when the request arrives.
+            upload: async (path: string, bytes: Uint8Array, opts: UploadCall['opts']) => {
               db.uploads.push({ bucket, path, opts });
-              return db.uploadError ? { data: null, error: db.uploadError } : { data: { path }, error: null };
+              const hold = db.holdNextUpload;
+              db.holdNextUpload = null;
+              if (hold) await hold;
+              if (db.uploadError) return { data: null, error: db.uploadError };
+              const key = `${bucket}/${path}`;
+              if (!opts.upsert && db.objects.has(key)) {
+                return {
+                  data: null,
+                  error: { message: 'The resource already exists', status: db.duplicateStatus, statusCode: '409' },
+                };
+              }
+              db.objects.set(key, bytes[0]);
+              return { data: { path }, error: null };
             },
           }),
         },
@@ -139,12 +159,16 @@ beforeEach(() => {
   db.documentLookups = [];
   db.uploads = [];
   db.uploadError = null;
+  db.objects = new Map();
+  db.holdNextUpload = null;
+  db.duplicateStatus = 409;
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
-function upload(fields: { bucket: string; path: string; upsert?: boolean; type?: string }) {
+function upload(fields: { bucket: string; path: string; upsert?: boolean; type?: string; byte?: number }) {
   const form = new FormData();
-  form.append('file', new File([new Uint8Array([1, 2, 3])], 'doc.jpg', { type: fields.type ?? 'image/jpeg' }));
+  const bytes = new Uint8Array([fields.byte ?? 1, 2, 3]);
+  form.append('file', new File([bytes], 'doc.jpg', { type: fields.type ?? 'image/jpeg' }));
   form.append('bucket', fields.bucket);
   form.append('path', fields.path);
   if (fields.upsert !== undefined) form.append('upsert', String(fields.upsert));
@@ -192,18 +216,55 @@ describe('storage-upload: driver documents are never rewritten once a row points
     expect(db.uploads).toEqual([]);
   });
 
-  it('uploads a new path with the upsert the app asked for', async () => {
+  it('uploads a new path create-only, whatever upsert the app sent', async () => {
     const res = await upload({ bucket: 'driver-documents', path: DOC, upsert: true });
     expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
     expect(db.documentLookups).toEqual([DOC]);
-    expect(db.uploads).toEqual([{ bucket: 'driver-documents', path: DOC, opts: { contentType: 'image/jpeg', upsert: true } }]);
+    expect(db.uploads).toEqual([{ bucket: 'driver-documents', path: DOC, opts: { contentType: 'image/jpeg', upsert: false } }]);
+    expect(db.objects.get(`driver-documents/${DOC}`)).toBe(1);
   });
 
-  it('lets the same-path retry rewrite the object its first attempt saved, before the row exists', async () => {
-    // uploadFileFromUri retries once with the same path; the row is inserted after it returns.
-    expect((await upload({ bucket: 'driver-documents', path: DOC, upsert: true })).status).toBe(200);
-    expect((await upload({ bucket: 'driver-documents', path: DOC, upsert: true })).status).toBe(200);
-    expect(db.uploads.map((u) => u.opts.upsert)).toEqual([true, true]);
+  it.each([409, 400])(
+    'answers the same-path retry with success and keeps what its first attempt saved (Storage HTTP %i)',
+    async (status) => {
+      // uploadFileFromUri retries once with the same path; the row is inserted after it returns.
+      db.duplicateStatus = status;
+      expect((await upload({ bucket: 'driver-documents', path: DOC, upsert: true, byte: 1 })).status).toBe(200);
+      const retry = await upload({ bucket: 'driver-documents', path: DOC, upsert: true, byte: 9 });
+      expect(retry.status).toBe(200);
+      expect(await retry.json()).toEqual({ ok: true, existing: true });
+      expect(db.uploads.map((u) => u.opts.upsert)).toEqual([false, false]);
+      expect(db.objects.get(`driver-documents/${DOC}`)).toBe(1);
+    },
+  );
+
+  it('keeps the registered file when a slower upload of the same key lands after it (cross-review B1)', async () => {
+    // A passes the lookup (no row yet) and stalls inside Storage. B uploads the same key, its row
+    // is inserted and the admin reviews it. Then A finishes: the reviewed file must stay.
+    let releaseA!: () => void;
+    db.holdNextUpload = new Promise<void>((resolve) => {
+      releaseA = resolve;
+    });
+    const slow = upload({ bucket: 'driver-documents', path: DOC, upsert: true, byte: 2 });
+    await vi.waitFor(() => expect(db.uploads).toHaveLength(1));
+    expect((await upload({ bucket: 'driver-documents', path: DOC, upsert: true, byte: 1 })).status).toBe(200);
+    db.documentPaths = [DOC];
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    releaseA();
+    const late = await slow;
+    expect(late.status).toBe(409);
+    expect((await late.json()).error).toBe('document_locked');
+    expect(warn).toHaveBeenCalledWith('[storage-upload] document_locked', DP);
+    expect(db.objects.get(`driver-documents/${DOC}`)).toBe(1);
+    expect(db.uploads.map((u) => u.opts.upsert)).toEqual([false, false]);
+  });
+
+  it('still reports any other Storage failure as upload_failed', async () => {
+    db.uploadError = { message: 'Payload too large', statusCode: '413' };
+    const res = await upload({ bucket: 'driver-documents', path: DOC, upsert: true });
+    expect(res.status).toBe(413);
+    expect((await res.json()).error).toBe('upload_failed');
   });
 
   it('uploads a new path even when an older document of the same type has a row', async () => {
@@ -213,13 +274,26 @@ describe('storage-upload: driver documents are never rewritten once a row points
     expect(db.uploads.map((u) => u.path)).toEqual([other]);
   });
 
-  it.each(['admin', 'super_admin'])('lets a platform %s rewrite a path that has a row', async (role) => {
+  it.each(['admin', 'super_admin'])('lets a platform %s put back a missing object behind a row', async (role) => {
     db.role = role;
     db.ownProfiles = [];
     db.documentPaths = [DOC];
     const res = await upload({ bucket: 'driver-documents', path: DOC, upsert: true });
     expect(res.status).toBe(200);
     expect(db.uploads).toHaveLength(1);
+    expect(db.objects.get(`driver-documents/${DOC}`)).toBe(1);
+  });
+
+  it.each(['admin', 'super_admin'])('does not let a platform %s rewrite the file behind a row', async (role) => {
+    db.role = role;
+    db.ownProfiles = [];
+    db.documentPaths = [DOC];
+    db.objects.set(`driver-documents/${DOC}`, 1);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const res = await upload({ bucket: 'driver-documents', path: DOC, upsert: true, byte: 7 });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe('document_locked');
+    expect(db.objects.get(`driver-documents/${DOC}`)).toBe(1);
   });
 
   it('refuses an operator: the panel always uploads under a new name', async () => {

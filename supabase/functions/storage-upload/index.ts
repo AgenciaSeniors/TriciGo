@@ -45,7 +45,13 @@ import {
   storageUpsert,
   type FleetDocLookups,
 } from '../_shared/fleet-docs.ts';
-import { checkDriverDocReplace, DOCUMENT_LOCKED_REASON } from '../_shared/driver-docs.ts';
+import {
+  checkDriverDocReplace,
+  DOCUMENT_LOCKED_REASON,
+  driverDocTakenVerdict,
+  isDriverDocKey,
+  isStorageDuplicate,
+} from '../_shared/driver-docs.ts';
 import { isAdminRole, isOpsRole } from '../_shared/panel-roles.ts';
 import { safeStoragePath } from '../_shared/storage-path.ts';
 
@@ -312,30 +318,37 @@ Deno.serve(async (req: Request) => {
 
     // A reviewed driver document stays the file the admin saw (TG-25). After the
     // authorization above, so only someone allowed in the folder learns a row exists.
-    const replace = await checkDriverDocReplace(bucket, segs, path, {
-      documentAt: async (storagePath) => {
-        const { data, error } = await admin
-          .from('driver_documents')
-          .select('id')
-          .eq('storage_path', storagePath)
-          .limit(1);
-        if (error) throw new UploadError(503, 'db_error', error.message);
-        return (data?.length ?? 0) > 0;
-      },
-      isAdmin,
-    });
-    if (replace === 'document_locked') {
+    const documentAt = async (storagePath: string) => {
+      const { data, error } = await admin
+        .from('driver_documents')
+        .select('id')
+        .eq('storage_path', storagePath)
+        .limit(1);
+      if (error) throw new UploadError(503, 'db_error', error.message);
+      return (data?.length ?? 0) > 0;
+    };
+    const documentLocked = () => {
       // The driver profile id only: enough to tell an old app from a crafted request in the logs.
       console.warn('[storage-upload] document_locked', segs[1]);
       return jsonResponse(req, { error: 'document_locked', reason: DOCUMENT_LOCKED_REASON }, 409);
-    }
+    };
+    const replace = await checkDriverDocReplace(bucket, segs, path, { documentAt, isAdmin });
+    if (replace === 'document_locked') return documentLocked();
 
     // ─── 4. Upload via service-role (bypasses Storage RLS) ───
+    // Driver documents are create-only (TG-25): Storage refuses a taken key at the moment it
+    // writes, so an upload that passed the lookup above while another was still running cannot
+    // land on top of a file registered meanwhile. See driver-docs.ts.
+    const createOnly = isDriverDocKey(bucket, segs);
     const bytes = new Uint8Array(await file.arrayBuffer());
     const { error: uploadErr } = await admin.storage.from(bucket).upload(path, bytes, {
       contentType,
-      upsert: storageUpsert(bucket, segs, requestedUpsert),
+      upsert: createOnly ? false : storageUpsert(bucket, segs, requestedUpsert),
     });
+    if (uploadErr && createOnly && isStorageDuplicate(uploadErr)) {
+      if ((await driverDocTakenVerdict(path, { documentAt })) === 'document_locked') return documentLocked();
+      return jsonResponse(req, { ok: true, existing: true }, 200);
+    }
     if (uploadErr) {
       const status = (uploadErr as { statusCode?: number | string }).statusCode;
       throw new UploadError(Number(status) || 502, 'upload_failed', uploadErr.message);

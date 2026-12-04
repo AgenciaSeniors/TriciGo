@@ -90,10 +90,9 @@ describe('storageUpsert', () => {
   });
 
   it("keeps the caller's flag anywhere else", () => {
-    // driver-docs/ keeps the caller's flag here: uploadFileFromUri retries once
-    // with the same path, and the retry has to rewrite the file its first attempt
-    // saved. What a row already points at is refused before this, in
-    // driver-docs.ts (TG-25).
+    // driver-docs/ keeps the caller's flag here, but storage-upload never uses
+    // it: a driver document is uploaded create-only, and a taken key is answered
+    // from the rows (driver-docs.ts, TG-25).
     const driverDoc = ['driver-docs', '00000000-0000-4000-8000-000000000301', 'drivers_license', 'IMG_1234.jpg'];
     expect(storageUpsert('driver-documents', driverDoc, true)).toBe(true);
     expect(storageUpsert('driver-documents', driverDoc, false)).toBe(false);

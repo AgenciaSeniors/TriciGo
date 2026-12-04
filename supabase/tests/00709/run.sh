@@ -148,6 +148,14 @@ if [ "$MIG" != "none" ]; then
          FROM generate_series(1, 26) g, (VALUES ('2026-07-01 10:00+00'::timestamptz, true), ('2026-07-10 10:00+00'::timestamptz, false)) v(t, ok);
      SET ROLE postgres;" \
     "00709: would reopen 30 documents, more than the 25 expected"
+  # Cross-review R1: a known policy that names only its own bucket but reaches every bucket.
+  neg "G9 a known policy widened with OR stops the migration" \
+    "RESET ROLE; ALTER POLICY \"Users can update own avatar\" ON storage.objects
+       WITH CHECK (bucket_id = 'avatars' OR owner = auth.uid()); SET ROLE postgres;" \
+    "does not know: Users can update own avatar (UPDATE)"
+  neg "G10 a known policy given to another role stops the migration" \
+    "RESET ROLE; ALTER POLICY \"Users can update own avatar\" ON storage.objects TO authenticated, anon; SET ROLE postgres;" \
+    "does not know: Users can update own avatar (UPDATE)"
   r=$($PN -1 -c "SET ROLE postgres; $(sed -n '/^-- 3\. Checks -/,$p' "$MIG")" 2>&1 | tr -d '\r')
   if echo "$r" | grep -qF "does not know: driver_documents_insert (INSERT), driver_documents_update (UPDATE)"; then
     ok "G7 the checks alone see the two driver policies"; else ko "G7 checks alone" "$r"; fi
@@ -155,6 +163,16 @@ if [ "$MIG" != "none" ]; then
         AND policyname IN ('driver_documents_insert', 'driver_documents_update'))" 2>&1 | tr -d '\r')
   if [ "$r" = "0|2" ]; then ok "G8 a stopped migration leaves nothing behind"; else ko "G8 rollback" "got [$r]"; fi
   drop_db "$NEG"
+
+  # The known definitions are compared as pg_policies prints them with search_path = public. With
+  # storage and auth on the path it prints foldername() and uid() unqualified: the check has to set
+  # its own path, or it stops a good migration.
+  SP="${DB}_sp"; build "$SP"
+  if $BIN/psql $CONN -d $SP -qAt -v ON_ERROR_STOP=1 -1 -c "SET ROLE postgres; SET search_path = storage, auth, public;" -f "$MIG" >/dev/null 2>&1 \
+     && [ "$($BIN/psql $CONN -d $SP -qAt -c "SELECT count(*) FROM pg_policies WHERE schemaname = 'storage' AND policyname IN ('driver_documents_insert', 'driver_documents_update')")" = "0" ]; then
+    ok "G11 the check does not depend on the session's search_path"
+  else ko "G11 search_path" "the migration stopped with search_path = storage, auth, public"; fi
+  drop_db "$SP"
 
   echo "== a review committed while the migration waits is kept (two sessions) =="
   RACE="${DB}_race"; build "$RACE"

@@ -36,8 +36,15 @@ ways to rewrite a reviewed file remained:
   - the function looks the path up before uploading; if a row points at it and the caller is not
     a platform admin (`admin`, `super_admin`), it answers **409 `document_locked`** and uploads
     nothing, whatever the `upsert` flag says;
-  - a path with no row keeps the caller's `upsert`, which `uploadFileFromUri`'s same-path retry
-    needs (the row is inserted after the upload returns);
+  - every upload under `driver-docs/` goes to Storage without `upsert`, whatever the caller sent,
+    so Storage refuses a taken key at the moment it writes. The lookup runs before the upload and
+    cannot stop, on its own, an upload that passed it while another one of the same key was still
+    running (cross-review B1). A taken key is answered from the rows: with a row, 409
+    `document_locked`; without one it is `uploadFileFromUri`'s same-path retry finding what its
+    first attempt saved (the row is inserted after the upload returns), answered 200
+    `{ ok, existing: true }` with nothing written;
+  - a platform admin passes the lookup: it can put back an object missing behind a row, never
+    replace one that is there;
   - operators don't pass: the panel uploads under a new name every time;
   - the lookup runs after the per-bucket authorization, so a caller who may not write the folder
     learns nothing; a failed lookup answers 503 `db_error` and uploads nothing.
@@ -46,8 +53,9 @@ ways to rewrite a reviewed file remained:
 ## Client
 
 - `uploadFileFromUri` turns the 409 `document_locked` into `AppError('DOCUMENT_LOCKED', 409)` with
-  a Spanish message and doesn't retry it. Installed apps print the function's `reason`, which tells
-  the driver to update the app.
+  a Spanish message and doesn't retry it. The driver's documents screens show
+  `common:errors.document_locked` in the app's language (`documentUploadErrorMessage`, cross-review
+  R2). Installed apps print the function's `reason`, which tells the driver to update the app.
 - `storageSafeFileName` cleans the file part of every key the services build from a picker's name
   (driver documents, selfies, fleet licences, the panel's extension), so a real name with `#`, `?`
   or edge spaces gets a valid key instead of the new 400. The rows keep the original name.
@@ -64,8 +72,11 @@ ways to rewrite a reviewed file remained:
 2. Drops `driver_documents_update` and `driver_documents_insert` on `storage.objects`. No client
    writes this bucket directly (measured 2026-10-07). Reading stays.
 3. Aborts if any permissive INSERT, UPDATE, DELETE or ALL policy for `anon`, `authenticated` or
-   `public` on `storage.objects` is not one of the known policies of other buckets, listed by name
-   and each kept to its bucket.
+   `public` on `storage.objects` is not exactly one of the known policies of other buckets: same
+   command, same roles and the same md5 of `qual || '|' || with_check` (read from production on
+   2026-12-03, with `search_path = public`). Each starts with `bucket_id = '<its bucket>' AND`.
+   Finding the bucket in the text was not enough: `bucket_id = 'avatars' OR owner = auth.uid()`
+   names only avatars and reaches every bucket (cross-review R1).
 
 The driver's status does not change, and no dispatch gate reads `driver_documents`. The panel's
 "Aprobar" stays disabled while a required document is pending, so a reopened driver who goes back
@@ -78,8 +89,11 @@ to review later needs the documents reviewed first.
 - `storage-upload/index.test.ts`, the real handler with supabase-js mocked like postgrest-js
   (`limit`, `maybeSingle` with PGRST116):
   - 409 on a path with one row or two;
-  - a new path and the same-path retry go up with upsert;
-  - admin passes, operator gets 409;
+  - a new path goes up without upsert, whatever the app sent; the same-path retry gets 200
+    `existing` and keeps what the first attempt saved (Storage answering 409 or 400/"409");
+  - two uploads of the same key: the slower one, released after the faster one was registered,
+    gets 409 and the registered file stays (cross-review B1);
+  - admin puts back a missing object but gets 409 on one that is there; operator gets 409;
   - 503 on a failed lookup;
   - 400 for each spelling of the reviewed key and for `.<TAB>.` out of the folder (driver documents
     and avatars).

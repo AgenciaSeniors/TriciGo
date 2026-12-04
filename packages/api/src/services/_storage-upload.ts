@@ -13,6 +13,15 @@ import { AppError } from '../errors';
 const DOCUMENT_LOCKED_MESSAGE =
   'Este archivo ya está registrado y no se puede reemplazar. Vuelve a subir el documento.';
 
+/**
+ * Whether an upload failed because storage-upload refused a driver document a row already points
+ * at. The error's message is Spanish, for callers without i18n; screens show the translated
+ * `common:errors.document_locked` instead.
+ */
+export function isDocumentLockedError(err: unknown): boolean {
+  return err instanceof AppError && err.code === 'DOCUMENT_LOCKED';
+}
+
 const SAFE_NAME_MAX = 120;
 
 /**
@@ -68,9 +77,11 @@ export function storageSafeFileName(name: string): string {
  * timeout/network-class failure (the common transient case in Cuba).
  * A real denial (forbidden/too_large/etc. — a `{ error }` body) is NOT retried.
  * The path is fixed for the whole call, which is why `upsert` is required.
- * With upsert (avatar, selfie, driver documents, dispute evidence) a retry
- * rewrites the object the first attempt may have written. Without it, a retry
- * after a first attempt that did land fails with 409.
+ * With upsert (avatar, selfie, dispute evidence) a retry rewrites the object
+ * the first attempt may have written. Without it, a retry after a first attempt
+ * that did land fails with 409. Driver documents are the exception:
+ * storage-upload writes them create-only whatever the flag says, and answers a
+ * retry that finds what its first attempt saved with success (TG-25).
  *
  * Throws on failure (gateway error, timeout, or an `{ error }` body from the EF).
  */

@@ -14,6 +14,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber } from '@tricigo/theme';
 import { driverService } from '@tricigo/api';
 import { getErrorMessage } from '@tricigo/utils';
+import { documentUploadErrorMessage } from '@/lib/documentUploadError';
 import { useAuthStore } from '@/stores/auth.store';
 import { useOnboardingStore } from '@/stores/onboarding.store';
 import { SwitchAccountFooter } from '@/components/onboarding/SwitchAccountFooter';
@@ -53,6 +54,7 @@ const DOC_LABELS: Record<DocumentType, string> = {
 
 export default function DocumentsScreen() {
   const { t } = useTranslation('driver');
+  const { t: tc } = useTranslation('common');
   const STEPS = useSteps();
   const user = useAuthStore((s) => s.user);
   const {
@@ -162,7 +164,7 @@ export default function DocumentsScreen() {
       setDocumentUploaded(docType);
       console.log('[Documents] Upload success:', docType);
     } catch (err) {
-      const msg = getErrorMessage(err);
+      const msg = documentUploadErrorMessage(err, tc);
       console.error('[Documents] Upload failed:', docType, msg);
       setDocumentError(docType, `${t('onboarding.error_upload_failed')} (${msg})`);
       setDocumentUploading(docType, false);

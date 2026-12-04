@@ -223,8 +223,9 @@ export const driverService = {
     // Upload file to Supabase Storage (RN-safe via FormData — see _storage-upload.ts).
     // Every upload gets its own object: keyed by the bare file name, a re-upload
     // of the same photo replaced the object behind a row the admin had already
-    // approved. upsert stays on so a retry of this same call rewrites its own
-    // object instead of failing with 409.
+    // approved. storage-upload ignores upsert under driver-docs/ (create-only,
+    // TG-25) and answers a retry of this same call that finds its own object
+    // with success; older functions still need the flag for that retry.
     // The key's file part is cleaned (storageSafeFileName); the row keeps the original name.
     const storagePath = `driver-docs/${driverId}/${documentType}/${Date.now()}-${storageSafeFileName(fileName)}`;
     await uploadFileFromUri('driver-documents', storagePath, filePath, {

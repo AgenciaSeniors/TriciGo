@@ -111,33 +111,43 @@ RESET lock_timeout;
 -- 3. Checks -----------------------------------------------------------------------------------------
 DO $check$
 DECLARE
-  v_bad text;
+  v_bad  text;
+  v_path text := current_setting('search_path');
 BEGIN
   -- Every policy that lets a client (anon, authenticated, public) write in storage.objects must be
-  -- one of these, each kept to its own bucket. A new one is reviewed and added here on purpose.
-  WITH known(policyname, bucket) AS (
-    VALUES ('Users can upload own avatar', 'avatars'),
-           ('Users can update own avatar', 'avatars'),
-           ('Users can delete own avatar', 'avatars'),
-           ('receipts_service_write', 'receipts'),
-           ('driver_contracts_service_write', 'driver-contracts'),
-           ('delivery_photos_insert', 'delivery-photos'),
-           ('delivery_photos_update', 'delivery-photos'),
-           ('dispute_evidence_insert', 'dispute-evidence')
+  -- one of these, exactly: same command, same roles and the same USING and WITH CHECK, compared by
+  -- md5(qual || '|' || with_check) as pg_policies prints them. Each one starts with
+  -- `bucket_id = '<its bucket>' AND`, so none reaches driver-documents. Finding the bucket somewhere
+  -- in the text was not enough: `bucket_id = 'avatars' OR owner = auth.uid()` names only avatars
+  -- and reaches every bucket (cross-review R1). The definitions are the ones production had on
+  -- 2026-12-03, except "Users can delete own avatar", which is 00025's (production no longer has
+  -- it). A changed or new policy is reviewed and added here on purpose.
+  --
+  -- pg_policies qualifies a name by the search_path, so the comparison runs with search_path =
+  -- public, the one the hashes were read with.
+  PERFORM set_config('search_path', 'public', true);
+  WITH known(policyname, cmd, roles, def_md5) AS (
+    VALUES ('Users can upload own avatar',    'INSERT', '{authenticated}', '1274f9b51b102c13a8e67f634d6a3ed5'),
+           ('Users can update own avatar',    'UPDATE', '{authenticated}', '261757452f26e7c3442d8ca877b73f50'),
+           ('Users can delete own avatar',    'DELETE', '{public}',        '0d004febf33e05229f884642959ba4bc'),
+           ('receipts_service_write',         'INSERT', '{public}',        'b8c56f618d438238681bec27294f1da4'),
+           ('driver_contracts_service_write', 'INSERT', '{public}',        '62196a4f810e684e9673a2b575bf51c4'),
+           ('delivery_photos_insert',         'INSERT', '{authenticated}', 'd3f290ca6dcafe7853bfd50a501e0f8a'),
+           ('delivery_photos_update',         'UPDATE', '{authenticated}', '6d1def346f7eb3bca265d56d1f1112aa'),
+           ('dispute_evidence_insert',        'INSERT', '{authenticated}', '471e15fe3eb9a9bc8946075f71762401')
   )
   SELECT string_agg(p.policyname || ' (' || p.cmd || ')', ', ' ORDER BY p.policyname)
     INTO v_bad
     FROM pg_policies p
-    LEFT JOIN known k ON k.policyname = p.policyname
+    LEFT JOIN known k
+      ON k.policyname = p.policyname AND k.cmd = p.cmd AND k.roles = p.roles::text
+     AND k.def_md5 = md5(coalesce(p.qual, '') || '|' || coalesce(p.with_check, ''))
    WHERE p.schemaname = 'storage' AND p.tablename = 'objects'
      AND p.permissive = 'PERMISSIVE'
      AND p.cmd IN ('INSERT', 'UPDATE', 'DELETE', 'ALL')
      AND p.roles && ARRAY['anon', 'authenticated', 'public']::name[]
-     AND (
-       k.policyname IS NULL
-       OR coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '') NOT LIKE '%bucket_id = ''' || k.bucket || '''%'
-       OR coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '') LIKE '%driver-documents%'
-     );
+     AND k.policyname IS NULL;
+  PERFORM set_config('search_path', v_path, true);
   IF v_bad IS NOT NULL THEN
     RAISE EXCEPTION '00709: a client could write in storage.objects through a policy 00709 does not know: %', v_bad;
   END IF;
