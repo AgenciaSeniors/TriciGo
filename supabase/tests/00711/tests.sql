@@ -9,7 +9,7 @@ LANGUAGE sql AS $$ SELECT * FROM public.ride_offers WHERE ride_id = p_ride AND d
 CREATE OR REPLACE FUNCTION rehearsal.last_log(p_ride uuid) RETURNS jsonb
 LANGUAGE sql AS $$
   SELECT jsonb_build_object('outcome', outcome) || coalesce(metadata, '{}') FROM public.rpc_attempt_log
-   WHERE rpc_name = 'reject_ride_offer' AND target_id = p_ride AND outcome <> 'dispatch_failed'
+   WHERE rpc_name = 'reject_ride_offer' AND target_id = p_ride
    ORDER BY id DESC LIMIT 1
 $$;
 
@@ -312,9 +312,18 @@ BEGIN
   PERFORM set_config('rehearsal.fbd_fail', '', true);
   PERFORM rehearsal._t('T11 the refusal stands', v->>'status' = 'rejected' AND (rehearsal.offer(K, D1)).status = 'rejected', v::text);
   PERFORM rehearsal._t('T11 the log says failed', rehearsal.last_log(K)->>'next_round' = 'failed', rehearsal.last_log(K)::text);
-  PERFORM rehearsal._t('T11 the error is logged',
-    EXISTS (SELECT 1 FROM public.rpc_attempt_log WHERE rpc_name = 'reject_ride_offer' AND target_id = K
-             AND outcome = 'dispatch_failed' AND metadata->>'error' LIKE '%find_best_drivers failed%'));
+  PERFORM rehearsal._t('T11 the error is in the call''s row',
+    rehearsal.last_log(K)->>'outcome' = 'rejected'
+    AND rehearsal.last_log(K)->>'dispatch_error' LIKE '%find_best_drivers failed%'
+    AND rehearsal.last_log(K)->>'dispatch_sqlstate' IS NOT NULL, rehearsal.last_log(K)::text);
+  -- One call, one row: the rollout query (outcome x next_round) counts calls.
+  PERFORM rehearsal._t('T11 one row for the one call',
+    (SELECT count(*) FROM public.rpc_attempt_log WHERE rpc_name = 'reject_ride_offer' AND target_id = K) = 1,
+    (SELECT string_agg(outcome || ' ' || coalesce(metadata::text, ''), '; ') FROM public.rpc_attempt_log WHERE target_id = K));
+  PERFORM rehearsal._t('T11 the rollout query counts it once as rejected/failed',
+    (SELECT string_agg(outcome || '/' || coalesce(nr, '-') || '=' || n, ',')
+       FROM (SELECT outcome, metadata->>'next_round' AS nr, count(*) AS n FROM public.rpc_attempt_log
+              WHERE rpc_name = 'reject_ride_offer' AND target_id = K GROUP BY 1, 2) q) = 'rejected/failed=1');
   PERFORM rehearsal._t('T11 the round is left to the retry cron', (SELECT dispatch_round FROM public.rides WHERE id = K) = 1);
 END $t11$;
 
@@ -443,7 +452,7 @@ BEGIN
   PERFORM rehearsal._t('R3 the refusal stands', (rehearsal.offer(RX, D1)).status = 'rejected');
   PERFORM rehearsal._t('R3 its round gave up on the lock and is left to the retry cron',
     rehearsal.last_log(RX)->>'next_round' = 'failed'
-    AND EXISTS (SELECT 1 FROM public.rpc_attempt_log WHERE rpc_name = 'reject_ride_offer' AND target_id = RX
-                 AND outcome = 'dispatch_failed' AND metadata->>'sqlstate' = '55P03'),
+    AND rehearsal.last_log(RX)->>'dispatch_sqlstate' = '55P03'
+    AND (SELECT count(*) FROM public.rpc_attempt_log WHERE rpc_name = 'reject_ride_offer' AND target_id = RX) = 1,
     (SELECT string_agg(outcome || ' ' || coalesce(metadata::text, ''), '; ') FROM public.rpc_attempt_log WHERE target_id = RX));
 END $r$;

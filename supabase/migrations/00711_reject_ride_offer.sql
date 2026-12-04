@@ -57,6 +57,7 @@ DECLARE
   v_dispatch     jsonb;
   v_created      integer := 0;
   v_lock_timeout text;
+  v_dispatch_err jsonb := '{}'::jsonb;
 BEGIN
   IF v_uid IS NULL THEN
     PERFORM public.log_rpc_attempt('reject_ride_offer', NULL, p_ride_id, 'unauthenticated', '{}'::jsonb);
@@ -124,10 +125,10 @@ BEGIN
         WHEN SQLSTATE 'TG041' THEN
           v_next := 'nothing_new';
         WHEN OTHERS THEN
+          -- Goes into the call's own row below: one row per call, so a count of rows is a count of calls.
           v_next := 'failed';
           v_created := 0;
-          PERFORM public.log_rpc_attempt('reject_ride_offer', v_uid, p_ride_id, 'dispatch_failed',
-            jsonb_build_object('sqlstate', SQLSTATE, 'error', SQLERRM));
+          v_dispatch_err := jsonb_build_object('dispatch_sqlstate', SQLSTATE, 'dispatch_error', SQLERRM);
       END;
     END IF;
   END IF;
@@ -135,7 +136,8 @@ BEGIN
   PERFORM public.log_rpc_attempt('reject_ride_offer', v_uid, p_ride_id, v_status,
     jsonb_build_object('offer_id', v_offer.id, 'offer_status', v_before, 'seconds_left', v_seconds_left,
                        'seen_expires_at', p_offer_expires_at, 'offer_expires_at', v_offer.expires_at,
-                       'ride_status', v_ride.status::text, 'next_round', v_next, 'offers_created', v_created));
+                       'ride_status', v_ride.status::text, 'next_round', v_next, 'offers_created', v_created)
+      || v_dispatch_err);
   RETURN jsonb_build_object('status', v_status, 'offer_status', v_before);
 END
 $function$;

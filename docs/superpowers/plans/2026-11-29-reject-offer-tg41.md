@@ -82,9 +82,9 @@ refused ride again only at a higher fare (`decideIncomingOffer`).
   drivers it offers to, which another driver's accept or the expiry cron may hold while waiting for
   the refusal's. Without the timeout the deadlock detector could abort the other side (an accept);
   with it, the round gives up first, the refusal stands and the retry cron runs the round.
-- A dispatch error never undoes the rejection: it is logged (`dispatch_failed`) and the cron
-  retries.
-- Every call leaves one `rpc_attempt_log` row (`rpc_name = 'reject_ride_offer'`, target = ride),
+- A dispatch error never undoes the rejection: the call's row says `next_round = 'failed'`, with
+  `dispatch_sqlstate` and `dispatch_error`, and the cron retries.
+- Every call leaves exactly one `rpc_attempt_log` row, also when the round fails (`rpc_name = 'reject_ride_offer'`, target = ride),
   with the offer, its previous status, the seconds it had left, both expiries and the next-round
   result (`offered` | `nothing_new` | `failed` | `not_needed`).
 - Self-checks in the migration: SECURITY DEFINER, no EXECUTE for `anon`, the owner can execute
