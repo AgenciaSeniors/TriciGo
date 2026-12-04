@@ -49,7 +49,7 @@ Three PRs, in this order. Each can run as its own task. The only shared file is 
 | Function | Cases |
 |---|---|
 | `confirm-email` | Missing or malformed token → `invalid_token`. Expired or used token → `invalid_or_expired`. Address taken by another account → `email_already_taken`. Rate limit → 429. Main path: it writes the email and stamps `email_verified_at` with the exact email in the `WHERE` (00611). The token cannot be used twice. |
-| `request-password-reset` | Rate limit → 429. Unknown address and known address give the same answer. Only an address with `email_verified_at` gets the email. Each request leaves a `security_audit_log` row. |
+| `request-password-reset` | Rate limit → 429. Unknown address and known address give the same answer. Only an address with `email_verified_at` gets the email. Each request that passes the rate limit leaves a `security_audit_log` row (a throttled one returns 429 before auditing, on purpose). |
 | `send-login-email-link` | Invalid address → `invalid_email`. Unknown app → `invalid_app`. Rate limit → 429. Unknown address and known address give the same answer. The link goes only to a proven address, and the redirect stays on our own hosts. |
 | `set-password-after-otp` | No session → 401. Account without a confirmed phone → 403 `phone_not_confirmed`. Weak password → `invalid_password`. Main path: it sets the password for the caller only, stamps `users.password_set_at` (00664) and writes the audit row. |
 | `upload-delivery-photo` | No session → 401. A driver who is not on that ride → `forbidden_not_ride_driver`. Ride in a phase that does not take a photo → `invalid_phase`. Wrong file type or too large → `invalid_file_type`/`file_too_large`. Main path: the path is `delivery-photos/<ride>/…` and `delivery_details` gets the URL. |
@@ -60,7 +60,7 @@ Three PRs, in this order. Each can run as its own task. The only shared file is 
 
 | Function | Cases |
 |---|---|
-| `create-stripe-payment-intent` | `stripe_enabled` off → `stripe_disabled` before anything else. The rest are the same cases as `create-netopia-payment-intent` (session, role, limits, FX, corporate, velocity). |
+| `create-stripe-payment-intent` | `stripe_enabled` off → `stripe_disabled`, after the session and owner checks and before anything is written or sent to Stripe. It fails closed: a missing row, a DB error or `false` all mean off. The rest are the same cases as `create-netopia-payment-intent` (session, role, limits, FX, corporate, velocity). |
 | `create-stripe-recharge-intent` | `stripe_disabled`. The same cases as `create-netopia-recharge-intent`. |
 | `process-stripe-webhook` | Not a POST → 405. Bad signature → 400 `invalid_signature`. Another event type, or a session that is not `paid` → 200 without credit. A paid event claims the intent (`pending`/`created`/`failed`/`expired` → `processing`) and credits only through `process_recharge_payment`. An intent already `completed`, or a claim that updates 0 rows, credits nothing. |
 | `create-ride-payment-link` | No session → 401. A ride that is not the caller's → 403, unless the caller is admin or super_admin. A method other than `tropipay` → `invalid_payment_method`. Ride not completed → `ride_not_completed`. Payment not pending → `payment_not_pending`. Without credentials → `not_configured`. |
