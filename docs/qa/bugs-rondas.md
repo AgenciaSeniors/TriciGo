@@ -84,7 +84,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 | R9-01 | Pasajero | Viaje con TriciCoin | "Dividir tarifa" no aparece en ninguna pantalla: el botón está en una vista que no se muestra desde abril | en arreglo (`claude/serene-cerf-rzfc28`) |
 | R9-02 | Pasajero | Viaje completado con tarifa dividida | Con un invitado sin saldo dice "Tú 4,120 TRC" y "QA Pasajero ✓ Pagado 0 TRC", y arriba "2,060 CUP con TriciCoin + 2,060 CUP en efectivo" | en arreglo (`claude/serene-cerf-rzfc28`) |
 | R9-03 | Pasajero | TriciCoin y Mis viajes | Al volver a la pestaña no se actualizan: el saldo, el historial y los viajes nuevos aparecen recién al deslizar | en arreglo (`claude/charming-meitner-4nf81o`) |
-| R9-04 | Pasajero | Viaje en curso (y toda hora que calcula la app) | En un teléfono con la hora puesta a mano desde el 1/11 dice "Llegas ~2:28 a. m." con el reloj en 1:27 | abierto |
+| R9-04 | Pasajero | Viaje en curso (y toda hora que calcula la app) | En un teléfono con la hora puesta a mano desde el 1/11 dice "Llegas ~2:28 a. m." con el reloj en 1:27 | en arreglo (#1319) |
 | R9-05 | Pasajero | Envío en curso y terminado | Le habla al remitente como si viajara ("Llegaste a tu destino", "¡Disfruta el trayecto!", "Viaje completado") y no muestra la entrega | arreglado (#1276, y el push en #1279; 00702 aplicada) |
 | R9-06 | Pasajero | Formulario del envío | Con la app en inglés siguen en español los vehículos, las categorías y "Nombre" | en arreglo (`claude/charming-meitner-4nf81o`) |
 | R9-07 | Pasajero | Formulario del envío | Lector de pantalla: la categoría elegida no se anuncia como seleccionada | en arreglo (`claude/charming-meitner-4nf81o`) |
@@ -863,6 +863,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Volver a probar:** en un Android con zona `America/Havana` y la regla vieja, apagar la hora automática, adelantar el reloj una hora y abrir un viaje en curso. Para ver el desfase: `adb shell settings get global auto_time` (da `0`) y `adb shell dumpsys time_detector | grep "origin=manual"`.
 - **Evidencia:** `dumpsys time_detector` registra un ajuste manual el 2026-11-01 a las 13:08 UTC de +3.549 s, y el log de la app traía `06:36:34Z` cuando eran las 05:36 UTC. En pantalla se vio una vez.
 - **Además:** las horas que la app manda con hora propia (`recorded_at` de los puntos del viaje) también se corren. Lo que se cobra ya usa la hora del servidor (00659).
+- **Arreglo en #1319:** la hora de llegada (`useTripProgress`, `RideActiveView` y la vista previa del precio), la cuenta regresiva "N conductores evaluando · Ns" y el filtro de viajes programados usan `serverNowMs()`, como la app del conductor. Lo cubren `tripProgressServerClock.test.tsx` (con el teléfono una hora adelantado, la llegada sale del reloj del servidor) y una guarda sobre el código (`serverClockTimes.test.ts`). Sin probar en un teléfono todavía. Los `recorded_at` que manda la app quedan como estaban.
 
 ### R9-05 · En un envío, la app le habla al remitente como si viajara y no muestra la entrega
 
