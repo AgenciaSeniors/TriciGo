@@ -38,6 +38,20 @@ jobs:
           sudo docker image prune --all --force > /dev/null 2>&1 || true
           df -h /
 
+      - name: Add swap
+        # Since the repository went private (2026-11-27) the hosted runner is the
+        # small one: on 2026-12-04 both builds lost the runner mid-compile ("lost
+        # communication with the server"), which is what an out-of-memory kill
+        # looks like. Swap keeps the kernel from killing the runner.
+        run: |
+          free -m
+          sudo fallocate -l 6G /swapfile-build
+          sudo chmod 600 /swapfile-build
+          sudo mkswap /swapfile-build > /dev/null
+          sudo swapon /swapfile-build
+          nproc
+          free -m
+
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -110,35 +124,45 @@ jobs:
           cd apps/client
           pnpm exec expo prebuild --platform android --no-install --clean
 
-      - name: Bump Gradle JVM heap (prevent OOM)
+      - name: Size Gradle for the runner's memory
+        # 3 GB for Gradle, Kotlin compiled inside Gradle's process instead of a
+        # second JVM, and two workers (the runner has two cores). The old 6 GB
+        # heap, plus JAVA_TOOL_OPTIONS giving every JVM another 6 GB, did not fit.
         run: |
           cd apps/client/android
-          if grep -q "^org.gradle.jvmargs=" gradle.properties; then
-            sed -i 's|^org.gradle.jvmargs=.*|org.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8|' gradle.properties
-          else
-            echo "" >> gradle.properties
-            echo "org.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" >> gradle.properties
-          fi
-          grep "^org.gradle.jvmargs" gradle.properties
+          sed -i '/^org.gradle.jvmargs=/d; /^org.gradle.workers.max=/d; /^kotlin.compiler.execution.strategy=/d' gradle.properties
+          {
+            echo ""
+            echo "org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
+            echo "org.gradle.workers.max=2"
+            echo "kotlin.compiler.execution.strategy=in-process"
+          } >> gradle.properties
+          grep -E "^(org.gradle.jvmargs|org.gradle.workers.max|kotlin.compiler.execution.strategy)=" gradle.properties
 
       - name: Build debug APK (dev client, JS served by Metro)
         env:
-          NODE_OPTIONS: --max_old_space_size=4096
-          GRADLE_OPTS: "-Xmx6g -Dfile.encoding=UTF-8"
-          JAVA_TOOL_OPTIONS: "-Xmx6g"
+          NODE_OPTIONS: --max_old_space_size=2048
+          GRADLE_OPTS: "-Dfile.encoding=UTF-8"
         # Only arm64-v8a (phones) and x86_64 (the emulator): this APK is for testing,
         # not for the stores. With the four default ABIs the native build took 61
         # minutes for the client on 2026-12-04, and the driver runner ran out of
         # memory compiling them ("lost communication with the server"). A 32-bit
         # phone can't install this APK.
         run: |
+          # Free memory once a minute, in this step's log: a lost runner leaves
+          # no other trace of how close it got.
+          (while true; do echo "[mem $(date -u +%H:%M:%S)] $(free -m | awk '/Mem:/ {printf "used %s avail %s", $3, $7} /Swap:/ {printf " swap %s", $3}')"; sleep 60; done) &
+          MONITOR=$!
+          trap 'kill $MONITOR' EXIT
           cd apps/client/android
           chmod +x ./gradlew
           ./gradlew assembleDebug --no-daemon --stacktrace -PreactNativeArchitectures=arm64-v8a,x86_64
 
-      - name: Disk usage after the build
+      - name: Disk and memory after the build
         if: always()
-        run: df -h /
+        run: |
+          df -h /
+          free -m
 
       - name: Locate + rename APK
         id: apk
