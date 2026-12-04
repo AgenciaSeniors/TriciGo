@@ -8,7 +8,11 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const posts = vi.hoisted(() => ({ rows: [] as { slug: string; updated_at: string }[], fail: false }));
+const posts = vi.hoisted(() => ({
+  rows: [] as { slug: string; updated_at: string }[],
+  fail: false,
+  limit: 0,
+}));
 
 vi.mock('@supabase/supabase-js', () => ({
   createClient: () => ({
@@ -17,7 +21,8 @@ vi.mock('@supabase/supabase-js', () => ({
         select: () => query,
         eq: () => query,
         order: () => query,
-        limit: async () => {
+        limit: async (n: number) => {
+          posts.limit = n;
           if (posts.fail) throw new Error('network down');
           return { data: posts.rows, error: null };
         },
@@ -32,6 +37,7 @@ import sitemap from '../app/sitemap';
 beforeEach(() => {
   posts.rows = [];
   posts.fail = false;
+  posts.limit = 0;
 });
 
 describe('sitemap', () => {
@@ -50,6 +56,13 @@ describe('sitemap', () => {
     const entries = await sitemap();
     const post = entries.find((e) => e.url === 'https://tricigo.com/blog/como-pedir-un-triciclo');
     expect(post?.lastModified).toEqual(new Date('2026-11-02T10:00:00.000Z'));
+  });
+
+  it('lists up to 1000 posts, as many as one request returns (TG-16, gap 10)', async () => {
+    posts.rows = Array.from({ length: 150 }, (_, i) => ({ slug: `post-${i}`, updated_at: '2026-11-02T10:00:00.000Z' }));
+    const entries = await sitemap();
+    expect(posts.limit).toBe(1000);
+    expect(entries.filter((e) => e.url.startsWith('https://tricigo.com/blog/'))).toHaveLength(150);
   });
 
   it('keeps the region-neutral and private pages out', async () => {

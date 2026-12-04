@@ -25,7 +25,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${baseUrl}/cookies`, changeFrequency: 'yearly', priority: 0.3 },
   ];
 
-  // Dynamic blog posts
+  // Every published post. 1000 is the most rows PostgREST returns in one
+  // request; the index (/blog) paginates the same list (TG-16, gap 10).
   let blogRoutes: MetadataRoute.Sitemap = [];
   try {
     const supabase = createClient(supabaseUrl, supabaseAnonKey);
@@ -34,7 +35,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       .select('slug, updated_at')
       .eq('is_published', true)
       .order('published_at', { ascending: false })
-      .limit(100);
+      .limit(1000);
 
     if (posts) {
       blogRoutes = posts.map((post) => ({
