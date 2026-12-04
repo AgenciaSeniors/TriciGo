@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fakeClient, type Query, type Row } from './test-helpers';
+import { fakeClient, type Query, type Row } from '../_shared/__tests__/fake-supabase';
 
 // Exercise the real receipt, storage and email flow; only remote PDF primitives
 // are replaced. This checks delivery and idempotency, not PDF layout/rendering.

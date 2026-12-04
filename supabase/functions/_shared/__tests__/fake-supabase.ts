@@ -1,5 +1,6 @@
-// In-memory supabase-js boundary. Filters are evaluated, writes persist, and every
-// query is recorded so an incorrect account/filter cannot silently pass.
+// In-memory supabase-js boundary for Edge Function handler tests. Test-only: no index.ts imports it,
+// so it is never deployed. Filters are evaluated, writes persist, and every query is recorded so an
+// incorrect account or filter cannot silently pass.
 export type Row = Record<string, unknown>;
 export type Query = { table: string; op: string; values?: Row; filters: [string, unknown][]; columns?: string };
 export function fakeClient(state: {

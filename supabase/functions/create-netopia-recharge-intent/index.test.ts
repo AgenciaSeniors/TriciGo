@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fakeClient, type Query, type Row } from './test-helpers';
+import { fakeClient, type Query, type Row } from '../_shared/__tests__/fake-supabase';
 
 // No session is required: the authoritative recipient is resolved by the real handler.
 const db = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, queries: [] as Query[], getUser: vi.fn(), rpc: vi.fn(), upload: vi.fn() }));

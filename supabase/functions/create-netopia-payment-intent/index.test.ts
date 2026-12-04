@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fakeClient, type Query, type Row } from './test-helpers';
+import { fakeClient, type Query, type Row } from '../_shared/__tests__/fake-supabase';
 
 // Real handler and shared money/access guards; only remote Supabase and the limiter are replaced.
 const db = vi.hoisted(() => ({
