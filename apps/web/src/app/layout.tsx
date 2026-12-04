@@ -6,6 +6,7 @@ import { I18nProvider } from './providers';
 import { WebHeader } from './web-header';
 import { WebFooter } from './web-footer';
 import { JsonLd } from '../components/JsonLd';
+import { siteJsonLd } from '../lib/siteJsonLd';
 import { DemoBanner } from '../components/DemoBanner';
 import { WebOfflineBanner } from '../components/WebOfflineBanner';
 import { ActiveRideBanner } from '../components/ActiveRideBanner';
@@ -75,99 +76,15 @@ export const metadata: Metadata = {
   itunes: { appId: '6785157005' },
 };
 
-const organizationJsonLd = {
-  '@context': 'https://schema.org',
-  '@type': 'Organization',
-  name: 'TriciGo',
-  legalName: 'MACH DIGITAL TECH S.R.L.',
-  url: 'https://tricigo.com',
-  logo: 'https://tricigo.com/logo-wordmark.png',
-  // Official brand profiles — strengthens entity recognition / knowledge panel.
-  sameAs: [
-    'https://facebook.com/tricigoapp',
-    'https://www.instagram.com/tricigo_app',
-    'https://play.google.com/store/apps/details?id=app.tricigo.client',
-  ],
-  description:
-    'Plataforma de transporte urbano. Solicita triciclos, motos y autos de forma rápida y segura.',
-  taxID: '54552055',
-  address: {
-    '@type': 'PostalAddress',
-    streetAddress: 'Str. Lungă nr. 149, Ap. P3',
-    addressLocality: 'Brașov',
-    addressCountry: 'RO',
-  },
-  contactPoint: {
-    '@type': 'ContactPoint',
-    email: 'soporte@tricigo.com',
-    contactType: 'customer service',
-    availableLanguage: ['Spanish', 'English'],
-  },
-};
-
-// WebSite schema: lets Google show the brand name in results and declares a
-// sitewide search target (the blog supports ?q=). Enables the sitelinks
-// searchbox when Google chooses to render it.
-const webSiteJsonLd = {
-  '@context': 'https://schema.org',
-  '@type': 'WebSite',
-  name: 'TriciGo',
-  url: 'https://tricigo.com',
-  inLanguage: 'es',
-  publisher: { '@type': 'Organization', name: 'TriciGo', url: 'https://tricigo.com' },
-  potentialAction: {
-    '@type': 'SearchAction',
-    target: {
-      '@type': 'EntryPoint',
-      urlTemplate: 'https://tricigo.com/blog?q={search_term_string}',
-    },
-    'query-input': 'required name=search_term_string',
-  },
-};
-
-const localBusinessJsonLd = {
-  '@context': 'https://schema.org',
-  '@type': 'LocalBusiness',
-  name: 'TriciGo',
-  legalName: 'MACH DIGITAL TECH S.R.L.',
-  url: 'https://tricigo.com',
-  description:
-    'Servicio de transporte bajo demanda. Triciclos, motos y autos.',
-  address: {
-    '@type': 'PostalAddress',
-    streetAddress: 'Str. Lungă nr. 149, Ap. P3',
-    addressLocality: 'Brașov',
-    addressCountry: 'RO',
-  },
-  priceRange: '$',
-};
-
-// MobileApplication schema: declares the published Android app so Google can
-// associate the brand entity with its Play listing (knowledge panel / app
-// understanding). No aggregateRating yet — omitted on purpose rather than faked.
-const appJsonLd = {
-  '@context': 'https://schema.org',
-  '@type': 'MobileApplication',
-  name: 'TriciGo',
-  operatingSystem: 'ANDROID',
-  applicationCategory: 'TravelApplication',
-  url: 'https://play.google.com/store/apps/details?id=app.tricigo.client',
-  installUrl: 'https://play.google.com/store/apps/details?id=app.tricigo.client',
-  downloadUrl: 'https://play.google.com/store/apps/details?id=app.tricigo.client',
-  description:
-    'Pide triciclos, motos y autos con TriciGo. Mira el precio antes de viajar, en las ciudades donde estamos.',
-  publisher: { '@type': 'Organization', name: 'TriciGo', url: 'https://tricigo.com' },
-  offers: { '@type': 'Offer', price: '0', priceCurrency: 'CUP' },
-};
+// The site-wide JSON-LD blocks, linked by @id: see lib/siteJsonLd.ts (TG-16).
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="es" className={montserrat.variable}>
       <head>
-        <JsonLd data={organizationJsonLd} />
-        <JsonLd data={webSiteJsonLd} />
-        <JsonLd data={localBusinessJsonLd} />
-        <JsonLd data={appJsonLd} />
+        {siteJsonLd.map((block) => (
+          <JsonLd key={block['@id']} data={block} />
+        ))}
       </head>
       <body className="font-sans antialiased">
         {/* Demo-mode banner — fixed at top, only renders when

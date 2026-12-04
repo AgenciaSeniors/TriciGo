@@ -11,6 +11,8 @@
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { JsonLd } from '@/components/JsonLd';
+import { corporateServiceJsonLd } from '@/lib/siteJsonLd';
 
 export const metadata: Metadata = {
   title: { absolute: 'TriciGo Empresas — Movilidad corporativa' },
@@ -105,6 +107,7 @@ function FeatureCard({
 export default function EmpresasPage() {
   return (
     <main style={{ maxWidth: 800, margin: '0 auto', padding: '3rem 1.5rem' }}>
+      <JsonLd data={corporateServiceJsonLd} />
       {/* Hero */}
       <h1
         style={{
