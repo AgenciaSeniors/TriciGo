@@ -79,6 +79,9 @@ export default async function BlogPage({
           aria-label="Buscar en el blog"
           style={{
             flex: 1,
+            // Without it the box keeps its natural width (size=20, so it
+            // depends on the font) and pushes "Buscar" past a 360 px screen.
+            minWidth: 0,
             padding: '0.7rem 1rem',
             borderRadius: '0.75rem',
             border: '1.5px solid var(--border)',
