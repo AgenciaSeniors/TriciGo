@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { JsonLd } from '@/components/JsonLd';
 import { AIRPORT, getAllRouteSlugs, getRouteBySlug } from '@/lib/airport-routes';
+import { pageShareMetadata } from '@/lib/siteMetadata';
 
 const SITE = 'https://tricigo.com';
 
@@ -28,7 +29,7 @@ export async function generateMetadata({
     title,
     description: r.metaDescription,
     alternates: { canonical: url },
-    openGraph: { title, description: r.metaDescription, url, siteName: 'TriciGo' },
+    ...pageShareMetadata({ title, description: r.metaDescription, url }),
   };
 }
 

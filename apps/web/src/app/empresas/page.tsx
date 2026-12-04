@@ -13,6 +13,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { JsonLd } from '@/components/JsonLd';
 import { corporateServiceJsonLd } from '@/lib/siteJsonLd';
+import { pageShareMetadata } from '@/lib/siteMetadata';
 
 export const metadata: Metadata = {
   title: { absolute: 'TriciGo Empresas — Movilidad corporativa' },
@@ -21,12 +22,12 @@ export const metadata: Metadata = {
   alternates: {
     canonical: 'https://tricigo.com/empresas',
   },
-  openGraph: {
+  ...pageShareMetadata({
     title: 'TriciGo Empresas — Movilidad corporativa',
     description:
       'Cuenta corporativa B2B con flotas, control de presupuesto y reportes mensuales.',
     url: 'https://tricigo.com/empresas',
-  },
+  }),
 };
 
 function Section({

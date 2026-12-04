@@ -7,6 +7,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { JsonLd } from '@/components/JsonLd';
 import { UBER_CUBA } from '@/lib/uber-cuba-content';
+import { pageShareMetadata } from '@/lib/siteMetadata';
 
 const SITE = 'https://tricigo.com';
 const URL = `${SITE}/uber-cuba`;
@@ -18,12 +19,11 @@ export const metadata: Metadata = {
   // surface region-neutral. Reachable only by direct URL.
   robots: { index: false, follow: false },
   alternates: { canonical: URL },
-  openGraph: {
+  ...pageShareMetadata({
     title: UBER_CUBA.metaTitle,
     description: UBER_CUBA.metaDescription,
     url: URL,
-    siteName: 'TriciGo',
-  },
+  }),
 };
 
 export default function UberCubaPage() {

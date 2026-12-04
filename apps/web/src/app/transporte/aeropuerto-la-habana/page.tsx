@@ -6,6 +6,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { JsonLd } from '@/components/JsonLd';
 import { AIRPORT, AIRPORT_ROUTES } from '@/lib/airport-routes';
+import { pageShareMetadata } from '@/lib/siteMetadata';
 
 const SITE = 'https://tricigo.com';
 
@@ -14,12 +15,12 @@ export const metadata: Metadata = {
   description:
     'Cómo llegar del Aeropuerto José Martí a El Vedado, La Habana Vieja, Miramar o las Playas del Este sin que te claven. Reserva con TriciGo y mira el precio en CUP antes de subir.',
   alternates: { canonical: `${SITE}${AIRPORT.hubPath}` },
-  openGraph: {
+  ...pageShareMetadata({
     title: 'Taxi del aeropuerto de La Habana — precios y rutas al centro',
     description:
       'Del Aeropuerto José Martí al Vedado, Habana Vieja, Miramar o Playas del Este. Precio en CUP antes de subir, sin sobrecobro.',
     url: `${SITE}${AIRPORT.hubPath}`,
-  },
+  }),
 };
 
 export default function AirportHubPage() {

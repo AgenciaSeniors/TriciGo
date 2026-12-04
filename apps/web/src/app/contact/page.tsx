@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { pageShareMetadata } from '@/lib/siteMetadata';
 
 export const metadata: Metadata = {
   title: 'Contacto',
@@ -7,11 +8,11 @@ export const metadata: Metadata = {
   alternates: {
     canonical: 'https://tricigo.com/contact',
   },
-  openGraph: {
+  ...pageShareMetadata({
     title: 'Contacto — TriciGo',
     description: 'Ponte en contacto con el equipo de TriciGo.',
     url: 'https://tricigo.com/contact',
-  },
+  }),
 };
 
 const CONTACT_PHONE = '+5545998622511';
