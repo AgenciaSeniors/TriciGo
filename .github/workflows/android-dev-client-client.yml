@@ -22,6 +22,20 @@ jobs:
     timeout-minutes: 45
 
     steps:
+      - name: Free disk space on the runner
+        # The native build of four ABIs fills the runner's disk: on 2026-12-04
+        # the client build died with "No space left on device" in
+        # react-native-reanimated (armeabi-v7a). This removes preinstalled
+        # toolchains these jobs never use. It keeps the Android SDK and NDK,
+        # Java, Node and the hosted tool cache that setup-node and setup-java use.
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost \
+            /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium \
+            /opt/hostedtoolcache/CodeQL /opt/microsoft /opt/google
+          sudo docker image prune --all --force > /dev/null 2>&1 || true
+          df -h /
+
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -114,6 +128,10 @@ jobs:
           cd apps/client/android
           chmod +x ./gradlew
           ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Disk usage after the build
+        if: always()
+        run: df -h /
 
       - name: Locate + rename APK
         id: apk
