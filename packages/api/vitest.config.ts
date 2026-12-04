@@ -46,6 +46,8 @@ export default defineConfig({
       '../../supabase/functions/link-phone/*.test.ts',
       // send-sms (00676): supabase-js and the D7 sender replaced with vi.mock, Deno stubbed.
       '../../supabase/functions/send-sms/*.test.ts',
+      // send-bulk-sms (TG-37): supabase-js and the D7 sender replaced with vi.mock, Deno stubbed.
+      '../../supabase/functions/send-bulk-sms/*.test.ts',
       // delete-account (00657) and admin-delete-pending-account: supabase-js replaced
       // with vi.mock (Storage kept in memory), Deno stubbed.
       '../../supabase/functions/delete-account/*.test.ts',
@@ -54,6 +56,9 @@ export default defineConfig({
       '../../supabase/functions/team-invitation-code/*.test.ts',
       // storage-upload (TG-25): supabase-js replaced with vi.mock (tables and Storage), Deno stubbed.
       '../../supabase/functions/storage-upload/*.test.ts',
+      // process-sms-dlr and check-sms-balance (TG-29, 00710): supabase-js and fetch replaced, Deno stubbed.
+      '../../supabase/functions/process-sms-dlr/*.test.ts',
+      '../../supabase/functions/check-sms-balance/*.test.ts',
     ],
   },
 });

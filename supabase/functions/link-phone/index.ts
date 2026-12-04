@@ -193,7 +193,7 @@ Deno.serve(async (req) => {
     });
     if (rpcError) {
       console.error('[link-phone] verify_cuba_otp RPC failed:', rpcError);
-      await refundRateLimit(failKey, OTP_DAY_MS); // nothing was checked
+      await refundRateLimit(failKey, OTP_DAY_MS, rlFail.source); // nothing was checked
       return jsonResponse(req, { error: 'Verification service unavailable' }, 503);
     }
     const result = rpcResult as { ok: boolean; error?: string; attempts_remaining?: number };
@@ -213,7 +213,8 @@ Deno.serve(async (req) => {
     }
     // Do not log the phone number (PII) — same policy as verify-otp.
     console.log('[link-phone] code verified for user', user.id);
-    await refundRateLimit(failKey, OTP_DAY_MS);
+    // Back where the limiter counted it: in memory when check_rate_limit failed.
+    await refundRateLimit(failKey, OTP_DAY_MS, rlFail.source);
 
     // ─── 4. Anti-collision: phone must not belong to another ACTIVE user ───
     // Checked AFTER code validation so an authenticated attacker can't use

@@ -16,6 +16,9 @@
 SELECT substring(regexp_replace(recipient,'^\+?53',''),1,1) AS etecsa_prefix,
        count(*) FILTER (WHERE status='delivered')    AS delivered,
        count(*) FILTER (WHERE status='un_delivered') AS un_delivered,
+       -- 00710: D7's other final failures (insufficient_credit = no balance in the account).
+       count(*) FILTER (WHERE status IN ('insufficient_credit','not_reachable','spam_content',
+                                         'failed','rejected','expired')) AS other_failed,
        count(*) FILTER (WHERE status='sent')         AS stuck_sent,
        count(*)                                       AS total,
        round(100.0*count(*) FILTER (WHERE status='delivered')/nullif(count(*),0),1) AS pct_delivered

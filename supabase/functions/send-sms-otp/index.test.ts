@@ -59,6 +59,9 @@ const db = vi.hoisted(() => ({
   /** Answers rpc() calls when set (the real rate limiter's check/refund_rate_limit). */
   rpc: null as null | ((name: string, args: unknown) => { data: unknown; error: unknown }),
   rpcCalls: [] as string[],
+  /** Updates on otp_codes after this many succeed answer { error } like PostgREST (null = never). */
+  failUpdatesAfter: null as null | number,
+  updates: 0,
 }));
 
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
@@ -88,6 +91,12 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
         db.tables[table] = rows().filter((r) => !hit.includes(r));
         return { data: null, error: null };
       }
+      if (op === 'update' && table === 'otp_codes') {
+        db.updates += 1;
+        if (db.failUpdatesAfter !== null && db.updates > db.failUpdatesAfter) {
+          return { data: null, error: { message: 'canceling statement due to statement timeout', code: '57014' } };
+        }
+      }
       if (op === 'update') for (const r of hit) Object.assign(r, patch);
       if (order) {
         const { col, asc } = order;
@@ -115,6 +124,7 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
       limit: (n: number) => { limit = n; return q; },
       maybeSingle: () => { single = 'maybe'; return q; },
       single: () => { single = 'one'; return q; },
+      abortSignal: () => q,
       then: (ok: (v: unknown) => unknown, bad?: (e: unknown) => unknown) => run().then(ok, bad),
     };
     return q;
@@ -175,6 +185,8 @@ beforeEach(() => {
   db.afterCodeRead = null;
   db.rpc = null;
   db.rpcCalls = [];
+  db.failUpdatesAfter = null;
+  db.updates = 0;
 });
 
 /** Buckets whose key starts with one of `prefixes` are over their limit. */
@@ -508,4 +520,78 @@ describe('send-sms-otp when check_rate_limit fails and the limiter counts in mem
     expect(retry.status).toBe(200);
     expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(2);
   });
+});
+
+describe('send-sms-otp when giving back the expiry fails', () => {
+  // When D7 rejects a send, undoExpiry puts the code's expires_at back so the retry is
+  // not held back by the 60 s cooldown. PostgREST answers a failed update with
+  // { error } instead of throwing, so the failure has to be read from that answer
+  // (cross-review sms-send-brake-v2, R1).
+  it('logs a new code whose expiry could not be moved out of the cooldown', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    d7.sendSmsViaD7.mockResolvedValueOnce({ ok: false, error: 'rejected' });
+    db.failUpdatesAfter = 0;
+    expect((await send()).status).toBe(502);
+    expect(logged.mock.calls.some(([m]) => String(m).includes('could not undo the code expiry'))).toBe(true);
+    logged.mockRestore();
+  });
+
+  it('logs a repeated code whose old expiry could not be put back', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    activeCode({ code: '246802', sentAgoMs: 2 * MIN });
+    d7.sendSmsViaD7.mockResolvedValueOnce({ ok: false, error: 'rejected' });
+    db.failUpdatesAfter = 1; // the repeat lands, the rollback fails
+    expect((await send()).status).toBe(502);
+    expect(logged.mock.calls.some(([m]) => String(m).includes('could not undo the code expiry'))).toBe(true);
+    logged.mockRestore();
+  });
+
+  it('then holds the immediate retry back with a 200 and no SMS, the accepted cost', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    d7.sendSmsViaD7.mockResolvedValueOnce({ ok: false, error: 'rejected' });
+    db.failUpdatesAfter = 0;
+    expect((await send()).status).toBe(502);
+    const retry = await send();
+    expect(retry.status).toBe(200);
+    expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
+    logged.mockRestore();
+  });
+});
+
+describe('send-sms-otp provider chain (_shared/sms.ts)', () => {
+  it('answers 503 and gives every token back when no provider of the chain is configured', async () => {
+    const token = env.D7_API_TOKEN;
+    delete env.D7_API_TOKEN;
+    try {
+      const res = await send();
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: 'SMS service not configured' });
+      expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
+      expect(db.inserted).toEqual([]);
+      expect(limiter.counts.get(PHONE_KEY)).toBe(0);
+      expect(limiter.counts.get(DAY_KEY)).toBe(0);
+      expect(limiter.counts.get(IP_KEY)).toBe(0);
+    } finally {
+      env.D7_API_TOKEN = token;
+    }
+  });
+
+  it('texts the code to D7 with the tracker and eventType otp, so sms_deliveries gets its row', async () => {
+    const res = await send();
+    expect(res.status).toBe(200);
+    expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
+    expect(d7.sendSmsViaD7.mock.calls[0][0]).toBe(PHONE);
+    expect(d7.sendSmsViaD7.mock.calls[0][2]).toEqual({ tracker: expect.anything(), eventType: 'otp' });
+  });
+
+  it.each([['{oops'], [{ '+535': ['messaggio'] }], [['d7']]])(
+    'still sends the code through D7 when sms_routes is %j',
+    async (value) => {
+      db.tables.platform_config.push({ key: 'sms_routes', value });
+      const res = await send();
+      expect(res.status).toBe(200);
+      expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
+      expect(smsText()).toContain(String(db.inserted[0]?.code));
+    },
+  );
 });
