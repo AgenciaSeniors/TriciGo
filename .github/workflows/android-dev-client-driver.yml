@@ -19,7 +19,9 @@ jobs:
   build:
     name: Build driver dev client APK
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # 45 was too short on 2026-12-04: the driver build was cut off mid-way.
+    # The 2026-11-11 build step alone took 28.5 minutes.
+    timeout-minutes: 75
 
     steps:
       - name: Free disk space on the runner
