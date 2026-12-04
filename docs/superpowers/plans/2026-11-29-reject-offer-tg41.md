@@ -96,10 +96,13 @@ refused ride again only at a higher fare (`decideIncomingOffer`).
 - `rideOfferService.reject(rideId, seenExpiresAt)` in `packages/api`: calls the RPC and returns the
   server's `status`; `PGRST202` (function not applied yet) returns `'unavailable'`; any other error
   throws.
-- Driver app: `handleReject` reads the card's `offer_expires_at`, closes the card (`dismissRequest`,
-  as today), then fires the call without awaiting it (`rejectOfferInBackground`,
-  `apps/driver/src/utils/rejectOffer.ts`); a failure is only logged. The `driver_ride_rejected`
-  validation event stays in the card.
+- Driver app: the card passes `handleReject` the `offer_expires_at` of the offer it rendered
+  (`onReject(rideId, offer_expires_at)`); `rejectOfferInBackground` closes the card (`dismissRequest`,
+  as today), then fires the call without awaiting it (`apps/driver/src/utils/rejectOffer.ts`); a
+  failure is only logged. The expiry is never read back from the store at tap time (code review
+  R1): a stale callback would send a re-armed offer's expiry, and a repeated tap after the card
+  closed would send NULL, which compares nothing. Without an expiry the card closes and no refusal
+  is sent. The `driver_ride_rejected` validation event stays in the card.
 - `scripts/sql/offer-funnel.sql`: a `rejected` row counts as "rechazada en la app" too.
 
 ## Tests
@@ -116,9 +119,10 @@ refused ride again only at a higher fare (`decideIncomingOffer`).
   rejection, grants. Races with parallel sessions: a refusal against an accept of the same ride (R1),
   two refusals of the last two offers (R2), and a refusal whose round needs a row another driver's
   accept holds (R3, the deadlock).
-- vitest: the service (`packages/api`) and `rejectOfferInBackground` (`apps/driver`). The few lines in
-  `index.tsx` that hand the store to the helper have no test: the driver app has no React Native
-  renderer.
+- vitest: the service (`packages/api`) and `rejectOfferInBackground` (`apps/driver`), also with the
+  real store: a tap repeated after the card closed and a callback from before a re-arm both send
+  the card's expiry, never NULL or the new one. The card's one-line call and `index.tsx` have no
+  test: the driver app has no React Native renderer.
 
 ## Out of scope (to decide)
 

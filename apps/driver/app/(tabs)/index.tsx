@@ -1143,12 +1143,12 @@ function NativeDriverHomeScreen() {
   // offer straight back with a fresh notification. Then tell the server
   // (TG-41): the offer stops being pending and the next dispatch round can
   // start at once instead of when the offer expires. Never awaited. The
-  // card's expiry binds the refusal to the offer the driver saw.
+  // card passes the expiry of the offer it rendered, which binds the refusal
+  // to the offer the driver saw (never read back from the store: see
+  // rejectOffer.ts).
   const handleReject = useCallback(
-    (rideId: string) =>
-      rejectOfferInBackground(rideId, {
-        seenExpiryOf: (id) =>
-          useDriverRideStore.getState().incomingRequests.find((r) => r.id === id)?.offer_expires_at ?? null,
+    (rideId: string, seenExpiresAt: string | null) =>
+      rejectOfferInBackground(rideId, seenExpiresAt, {
         dismiss: dismissRequest,
         reject: (id, seen) => rideOfferService.reject(id, seen),
         onError: (id, err) => logger.warn('[Offer] refusal did not reach the server', { rideId: id, error: getErrorMessage(err) }),
@@ -1603,7 +1603,7 @@ function NativeDriverHomeScreen() {
             <IncomingRideCard
               ride={firstRide}
               onAccept={() => handleAccept(firstRide.id)}
-              onReject={() => handleReject(firstRide.id)}
+              onReject={handleReject}
               onExpire={() => handleExpire(firstRide.id)}
               driverCustomRateCup={profile?.custom_per_km_rate_cup ?? null}
               serviceConfig={serviceConfigs[firstRide.service_type] ?? null}

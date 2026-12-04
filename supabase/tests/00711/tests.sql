@@ -389,6 +389,16 @@ BEGIN
   v := stub.reject_as(U1, M);
   PERFORM rehearsal._t('T13 refusing the offer on screen works', v->>'status' = 'rejected', v::text);
 
+  -- A tap repeated on that card after the offer was re-armed again (00708 re-arms a rejected offer
+  -- on purpose): the repeated call carries the card's expiry (cross-review R1), so it answers
+  -- offer_changed and the newer offer stays pending.
+  seen := (rehearsal.offer(M, D1)).expires_at;
+  UPDATE public.ride_offers SET status = 'pending', responded_at = NULL, expires_at = now() + interval '45 seconds'
+   WHERE ride_id = M AND driver_profile_id = D1;
+  v := stub.reject_as(U1, M, seen);
+  PERFORM rehearsal._t('T13 a repeated tap after a second re-arm answers offer_changed', v->>'status' = 'offer_changed', v::text);
+  PERFORM rehearsal._t('T13 and the second re-armed offer stays pending', (rehearsal.offer(M, D1)).status = 'pending');
+
   -- Without the expiry (an unknown card), the refusal applies to whatever offer is open.
   PERFORM stub.new_ride(N, 90);
   v := stub.reject_as(U1, N, NULL);
