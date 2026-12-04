@@ -14,14 +14,30 @@ const languages = [
 
 const PAYMENT_METHODS: PaymentMethod[] = ['cash', 'tricicoin', 'mixed'];
 
+// One switch per notification category, the same four (and labels) as the
+// app's settings (apps/client/app/profile/settings.tsx). Each is a column of
+// notification_preferences that send-push reads before sending (TG-18).
+const NOTIF_CATEGORIES = [
+  { key: 'ride_updates', labelKey: 'profile.notif_rides' },
+  { key: 'chat_messages', labelKey: 'profile.notif_chat' },
+  { key: 'payment_updates', labelKey: 'profile.notif_wallet' },
+  { key: 'promotions', labelKey: 'profile.notif_promos' },
+] as const;
+type NotifCategory = (typeof NOTIF_CATEGORIES)[number]['key'];
+const ALL_ON: Record<NotifCategory, boolean> = {
+  ride_updates: true,
+  chat_messages: true,
+  payment_updates: true,
+  promotions: true,
+};
+
 export default function SettingsPage() {
   const { t, i18n } = useTranslation();
   const [userId, setUserId] = useState<string | null>(null);
   const [user, setUser] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [language, setLanguage] = useState('es');
-  const [pushNotifications, setPushNotifications] = useState(true);
-  const [emailNotifications, setEmailNotifications] = useState(true);
+  const [categoryPrefs, setCategoryPrefs] = useState<Record<NotifCategory, boolean>>(ALL_ON);
   const [smsNotifications, setSmsNotifications] = useState(false);
   const [prefsLoading, setPrefsLoading] = useState(false);
   const [darkMode, setDarkMode] = useState<'light' | 'dark' | 'system'>('system');
@@ -60,18 +76,12 @@ export default function SettingsPage() {
       notificationService.getSmsPreference(userId),
     ]).then(([prefs, sms]) => {
       if (prefs) {
-        // The web exposes ONE coarse "push" switch over three columns
-        // that `handleTogglePush` writes together. It used to read back
-        // only `ride_updates`, so a user who disabled just chat or
-        // payments in the mobile app saw this switch ON — and toggling
-        // it would then overwrite all three. Deriving it from all three
-        // means "on" honestly means "all push categories on"; anything
-        // partial reads as off, and turning it on re-enables the set.
-        // Per-category control stays in the mobile app.
-        setPushNotifications(
-          prefs.ride_updates && prefs.chat_messages && prefs.payment_updates,
-        );
-        setEmailNotifications(prefs.promotions);
+        setCategoryPrefs({
+          ride_updates: prefs.ride_updates,
+          chat_messages: prefs.chat_messages,
+          payment_updates: prefs.payment_updates,
+          promotions: prefs.promotions,
+        });
       }
       setSmsNotifications(sms);
     }).catch(() => {}).finally(() => setPrefsLoading(false));
@@ -107,23 +117,15 @@ export default function SettingsPage() {
     }
   }
 
-  async function handleTogglePush() {
-    const newVal = !pushNotifications;
-    setPushNotifications(newVal);
+  // Writes only the category that was touched, so a change made in the app to
+  // another category is never overwritten from here.
+  function handleToggleCategory(category: NotifCategory) {
+    const newVal = !categoryPrefs[category];
+    setCategoryPrefs((prev) => ({ ...prev, [category]: newVal }));
     if (userId) {
-      notificationService.updatePreferences(userId, {
-        ride_updates: newVal,
-        chat_messages: newVal,
-        payment_updates: newVal,
-      }).catch(() => setPushNotifications(!newVal));
-    }
-  }
-
-  async function handleToggleEmail() {
-    const newVal = !emailNotifications;
-    setEmailNotifications(newVal);
-    if (userId) {
-      notificationService.updatePreferences(userId, { promotions: newVal }).catch(() => setEmailNotifications(!newVal));
+      notificationService
+        .updatePreferences(userId, { [category]: newVal })
+        .catch(() => setCategoryPrefs((prev) => ({ ...prev, [category]: !newVal })));
     }
   }
 
@@ -352,39 +354,34 @@ export default function SettingsPage() {
           {t('web.notifications', { defaultValue: 'Notificaciones' })}
         </h2>
         <div style={{ background: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid var(--border-light)', overflow: 'hidden' }}>
-          {/* Push */}
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '1rem 1.25rem',
-            borderBottom: '1px solid var(--border-light)',
-          }}>
-            <div>
-              <p style={{ margin: 0, fontSize: '0.95rem', fontWeight: 500, color: 'var(--text-primary)' }}>{t('web.push_notifications', { defaultValue: 'Notificaciones push' })}</p>
-              <p style={{ margin: '0.25rem 0 0', fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>{t('web.realtime_alerts', { defaultValue: 'Alertas en tiempo real' })}</p>
-            </div>
-            <button onClick={handleTogglePush} disabled={prefsLoading} style={toggleStyle(pushNotifications)}>
-              <div style={toggleKnobStyle(pushNotifications)} />
-            </button>
-          </div>
-
-          {/* Email */}
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '1rem 1.25rem',
-            borderBottom: '1px solid var(--border-light)',
-          }}>
-            <div>
-              <p style={{ margin: 0, fontSize: '0.95rem', fontWeight: 500, color: 'var(--text-primary)' }}>{t('web.email_notifications', { defaultValue: 'Correo electrónico' })}</p>
-              <p style={{ margin: '0.25rem 0 0', fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>{t('web.receipts_promos', { defaultValue: 'Recibos y promociones' })}</p>
-            </div>
-            <button onClick={handleToggleEmail} disabled={prefsLoading} style={toggleStyle(emailNotifications)}>
-              <div style={toggleKnobStyle(emailNotifications)} />
-            </button>
-          </div>
+          {NOTIF_CATEGORIES.map(({ key, labelKey }) => {
+            const label = t(labelKey);
+            return (
+              <div
+                key={key}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '1rem 1.25rem',
+                  borderBottom: '1px solid var(--border-light)',
+                }}
+              >
+                <p style={{ margin: 0, fontSize: '0.95rem', fontWeight: 500, color: 'var(--text-primary)' }}>{label}</p>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={categoryPrefs[key]}
+                  aria-label={label}
+                  onClick={() => handleToggleCategory(key)}
+                  disabled={prefsLoading}
+                  style={toggleStyle(categoryPrefs[key])}
+                >
+                  <div style={toggleKnobStyle(categoryPrefs[key])} />
+                </button>
+              </div>
+            );
+          })}
 
           {/* SMS */}
           <div style={{
