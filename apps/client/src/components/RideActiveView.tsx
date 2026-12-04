@@ -17,7 +17,7 @@ import { isTripShared, shareRideLink } from '@/lib/sharedTrip';
 import { rideShareDeps } from '@/lib/rideShareDeps';
 import { forgetRideShareToken, rememberRideShareToken } from '@/lib/rideShareToken';
 import { useRideSharedMark } from '@/hooks/useRideSharedMark';
-import { incidentService, rideService, trustedContactService, getSupabaseClient, deliveryService } from '@tricigo/api';
+import { incidentService, rideService, trustedContactService, getSupabaseClient, deliveryService, serverNowMs } from '@tricigo/api';
 import type { DeliveryDetails } from '@tricigo/api';
 import type { RideSplit } from '@tricigo/types';
 import { useRideStore } from '@/stores/ride.store';
@@ -1429,7 +1429,7 @@ export function RideActiveView() {
                     ? t('ride.distance_eta_clock', {
                         distance: displayDistanceKm !== null ? displayDistanceKm.toFixed(1) : (haversineDistance(driverPosition, activeRide.pickup_location) / 1000).toFixed(1),
                         eta: displayEtaMinutes,
-                        time: formatArrivalTime(displayEtaMinutes),
+                        time: formatArrivalTime(displayEtaMinutes, new Date(serverNowMs())),
                       })
                     : t('ride.eta_driver_arriving', { minutes: displayEtaMinutes })
               }

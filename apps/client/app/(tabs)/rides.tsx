@@ -6,6 +6,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api/services/ride';
+import { serverNowMs } from '@tricigo/api/serverClock';
 import { formatTRC, formatCUP, formatUSD, cupToUsd, DEFAULT_EXCHANGE_RATE, formatTime, generateHistoryCSV, getRelativeDay, getErrorMessage, triggerSelection, logger, formatTimestamp, riderChargedTotal, riderChargedTotalTrc } from '@tricigo/utils';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { AnimatedCard, StaggeredList } from '@tricigo/ui/AnimatedCard';
@@ -580,7 +581,8 @@ function NativeRidesScreen() {
           // — along with the Pressable inside it, which was unreachable.
           // `getScheduledRides` exists for exactly this and was used only by
           // the web. Same split the web does in apps/web/src/app/rides/page.tsx.
-          const now = new Date();
+          // scheduled_at is the server's time (R9-04: a phone an hour ahead hid the next hour's rides).
+          const now = new Date(serverNowMs());
           const history = data.filter(
             (r: Ride) => !(r.is_scheduled && r.scheduled_at && new Date(r.scheduled_at) > now && r.status === 'searching'),
           );

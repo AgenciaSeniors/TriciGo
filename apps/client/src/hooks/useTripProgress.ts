@@ -1,5 +1,6 @@
 import { useEffect, useRef, useMemo, useState } from 'react';
 import { projectPointOnPolyline, formatArrivalTime } from '@tricigo/utils';
+import { serverNowMs } from '@tricigo/api/serverClock';
 import type { GeoPoint } from '@tricigo/utils';
 
 /** Minimum interval between recalculations (ms) */
@@ -117,7 +118,9 @@ export function useTripProgress({
       distanceRemainingM: progress.distanceRemainingM,
       distanceRemainingKm: remainingKm.toFixed(1),
       etaMinutes: scaledEta,
-      arrivalTime: scaledEta != null && scaledEta > 0 ? formatArrivalTime(scaledEta) : null,
+      // The server's clock, not the phone's: a phone set an hour ahead by hand
+      // (common in Cuba since 2026-11-01) showed every arrival an hour late (R9-04).
+      arrivalTime: scaledEta != null && scaledEta > 0 ? formatArrivalTime(scaledEta, new Date(serverNowMs())) : null,
       isActive: true,
     };
   }, [isActive, progress, etaMinutes]);
