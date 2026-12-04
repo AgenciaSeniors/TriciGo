@@ -126,10 +126,15 @@ jobs:
           NODE_OPTIONS: --max_old_space_size=4096
           GRADLE_OPTS: "-Xmx6g -Dfile.encoding=UTF-8"
           JAVA_TOOL_OPTIONS: "-Xmx6g"
+        # Only arm64-v8a (phones) and x86_64 (the emulator): this APK is for testing,
+        # not for the stores. With the four default ABIs the native build took 61
+        # minutes for the client on 2026-12-04, and the driver runner ran out of
+        # memory compiling them ("lost communication with the server"). A 32-bit
+        # phone can't install this APK.
         run: |
           cd apps/client/android
           chmod +x ./gradlew
-          ./gradlew assembleDebug --no-daemon --stacktrace
+          ./gradlew assembleDebug --no-daemon --stacktrace -PreactNativeArchitectures=arm64-v8a,x86_64
 
       - name: Disk usage after the build
         if: always()
