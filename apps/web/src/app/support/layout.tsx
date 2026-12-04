@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { pageShareMetadata } from '@/lib/siteMetadata';
 
 export const metadata: Metadata = {
   title: 'Soporte',
@@ -6,10 +7,11 @@ export const metadata: Metadata = {
   alternates: {
     canonical: 'https://tricigo.com/support',
   },
-  openGraph: {
+  ...pageShareMetadata({
     title: 'Soporte — TriciGo',
     description: 'Centro de ayuda y soporte de TriciGo.',
-  },
+    url: 'https://tricigo.com/support',
+  }),
 };
 
 export default function SupportLayout({ children }: { children: React.ReactNode }) {

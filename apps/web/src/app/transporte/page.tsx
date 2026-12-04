@@ -6,6 +6,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { JsonLd } from '@/components/JsonLd';
 import { getAllProvinces } from '@/lib/coverage';
+import { pageShareMetadata } from '@/lib/siteMetadata';
 
 const SITE = 'https://tricigo.com';
 
@@ -14,12 +15,12 @@ export const metadata: Metadata = {
   description:
     'Pide triciclos, motos y autos con TriciGo en múltiples ciudades. Elige tu zona y conoce el servicio de movilidad bajo demanda disponible.',
   alternates: { canonical: `${SITE}/transporte` },
-  openGraph: {
+  ...pageShareMetadata({
     title: 'Transporte con TriciGo — Cobertura por provincia',
     description:
       'Triciclos, motos y autos bajo demanda en tu zona. Elige tu provincia o ciudad.',
     url: `${SITE}/transporte`,
-  },
+  }),
 };
 
 export default function TransporteHubPage() {

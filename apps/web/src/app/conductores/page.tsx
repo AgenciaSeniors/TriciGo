@@ -10,6 +10,7 @@ import { Suspense } from 'react';
 import Link from 'next/link';
 import { JsonLd } from '@/components/JsonLd';
 import { ReferralCapture } from './ReferralCapture';
+import { pageShareMetadata } from '@/lib/siteMetadata';
 
 const SITE = 'https://tricigo.com';
 const PLAY_DRIVER = 'https://play.google.com/store/apps/details?id=app.tricigo.driver';
@@ -20,12 +21,12 @@ export const metadata: Metadata = {
   description:
     'Maneja con TriciGo: triciclo, moto o auto. Horarios flexibles, precio claro por viaje y cobros sin regateo. Regístrate gratis y empieza a ganar.',
   alternates: { canonical: `${SITE}/conductores` },
-  openGraph: {
+  ...pageShareMetadata({
     title: 'Hazte conductor de TriciGo',
     description:
       'Convierte tu vehículo en una fuente de ingreso. Tú eliges cuándo manejar y qué viajes aceptar.',
     url: `${SITE}/conductores`,
-  },
+  }),
   // Smart App Banner points at the driver app here (the root layout uses the
   // passenger app).
   itunes: { appId: '6785157051' },

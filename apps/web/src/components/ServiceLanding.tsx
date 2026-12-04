@@ -8,6 +8,7 @@ import Image from 'next/image';
 import { notFound } from 'next/navigation';
 import { JsonLd } from '@/components/JsonLd';
 import { getService, getOtherServices } from '@/lib/services';
+import { pageShareMetadata } from '@/lib/siteMetadata';
 
 const SITE = 'https://tricigo.com';
 
@@ -24,12 +25,11 @@ export function buildServiceMetadata(slug: string): Metadata {
     // hold the public surface region-neutral. Reachable by direct URL + footer.
     robots: { index: false, follow: false },
     alternates: { canonical: url },
-    openGraph: {
+    ...pageShareMetadata({
       title: svc.content.metaTitle,
       description: svc.content.metaDescription,
       url,
-      siteName: 'TriciGo',
-    },
+    }),
   };
 }
 

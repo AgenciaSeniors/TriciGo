@@ -9,6 +9,7 @@ import { notFound } from 'next/navigation';
 import { JsonLd } from '@/components/JsonLd';
 import { getAllProvinceSlugs, getProvinceBySlug } from '@/lib/coverage';
 import { getCitiesForProvince } from '@/lib/cities';
+import { pageShareMetadata } from '@/lib/siteMetadata';
 
 const SITE = 'https://tricigo.com';
 
@@ -39,12 +40,11 @@ export async function generateMetadata({
     title,
     description: p.content.metaDescription,
     alternates: { canonical: url },
-    openGraph: {
+    ...pageShareMetadata({
       title,
       description: p.content.metaDescription,
       url,
-      siteName: 'TriciGo',
-    },
+    }),
   };
 }
 

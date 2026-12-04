@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { pageShareMetadata } from '@/lib/siteMetadata';
 
 export const metadata: Metadata = {
   title: 'Política de Cookies',
@@ -8,11 +9,11 @@ export const metadata: Metadata = {
   alternates: {
     canonical: 'https://tricigo.com/cookies',
   },
-  openGraph: {
+  ...pageShareMetadata({
     title: 'Política de Cookies — TriciGo',
     description: 'Qué cookies usa TriciGo y cómo controlarlas.',
     url: 'https://tricigo.com/cookies',
-  },
+  }),
 };
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {

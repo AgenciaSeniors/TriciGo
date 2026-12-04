@@ -1,5 +1,57 @@
 import type { Metadata } from 'next';
 
+/** What every share card of the site carries. */
+const SITE_OPEN_GRAPH = { type: 'website', locale: 'es', siteName: 'TriciGo' } as const;
+
+/**
+ * The site's share card, drawn by app/opengraph-image.tsx. Keep alt, size and
+ * type equal to that file's exports (src/__tests__/shareMetadata.test.ts checks).
+ * Next serves it at /opengraph-image; on its own it adds a hash to the URL.
+ */
+export const SITE_SHARE_IMAGE = {
+  url: '/opengraph-image',
+  width: 1200,
+  height: 630,
+  alt: 'TriciGo — Muévete por Cuba',
+  type: 'image/png',
+} as const;
+
+export interface PageShare {
+  title: string;
+  description: string;
+  /** og:url. Leave it out to let the share card use the address that was shared. */
+  url?: string;
+}
+
+/**
+ * openGraph and twitter for a page or layout with its own share title (TG-16, gap 5).
+ *
+ * A page's openGraph replaces the root layout's whole, it is not merged:
+ * siteName, type and locale were lost. Set in a page.tsx it also lost the site
+ * image, because Next adds app/opengraph-image.tsx only at the root layer, so
+ * /conductores, /empresas and /transporte were shared with no picture. And no
+ * page set twitter, so X showed the home page's title for all of them.
+ */
+export function pageShareMetadata({ title, description, url }: PageShare): Required<
+  Pick<Metadata, 'openGraph' | 'twitter'>
+> {
+  return {
+    openGraph: {
+      ...SITE_OPEN_GRAPH,
+      title,
+      description,
+      ...(url ? { url } : {}),
+      images: [SITE_SHARE_IMAGE],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description,
+      images: [{ url: SITE_SHARE_IMAGE.url, alt: SITE_SHARE_IMAGE.alt }],
+    },
+  };
+}
+
 /**
  * Metadata of the root layout: what every page inherits unless it sets its own.
  * It lives here, not in app/layout.tsx, so a test can import it without the
@@ -28,9 +80,7 @@ export const siteMetadata: Metadata = {
     apple: '/apple-touch-icon.png',
   },
   openGraph: {
-    type: 'website',
-    locale: 'es',
-    siteName: 'TriciGo',
+    ...SITE_OPEN_GRAPH,
     title: 'TriciGo — Pide tu viaje',
     description:
       'Solicita un viaje con TriciGo. Triciclos, motos y autos al mejor precio.',

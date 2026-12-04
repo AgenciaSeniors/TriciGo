@@ -8,6 +8,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { JsonLd } from '@/components/JsonLd';
 import { getAllCityParams, getCityBySlug } from '@/lib/cities';
+import { pageShareMetadata } from '@/lib/siteMetadata';
 
 const SITE = 'https://tricigo.com';
 
@@ -52,12 +53,11 @@ export async function generateMetadata({
     title,
     description: city.content.metaDescription,
     alternates: { canonical: url },
-    openGraph: {
+    ...pageShareMetadata({
       title,
       description: city.content.metaDescription,
       url,
-      siteName: 'TriciGo',
-    },
+    }),
   };
 }
 

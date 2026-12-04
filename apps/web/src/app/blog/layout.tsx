@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { pageShareMetadata } from '@/lib/siteMetadata';
 
 export const metadata: Metadata = {
   title: 'Blog',
@@ -7,12 +8,12 @@ export const metadata: Metadata = {
   alternates: {
     canonical: 'https://tricigo.com/blog',
   },
-  openGraph: {
+  ...pageShareMetadata({
     title: 'Blog — TriciGo',
     description:
       'Noticias, consejos y actualizaciones sobre movilidad urbana.',
     url: 'https://tricigo.com/blog',
-  },
+  }),
 };
 
 export default function BlogLayout({ children }: { children: React.ReactNode }) {
