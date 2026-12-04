@@ -1,20 +1,16 @@
 import type { Metadata } from 'next';
+import { pageShareMetadata } from '@/lib/siteMetadata';
 
+// The link a rider's trusted contacts get by SMS. The root template adds
+// " | TriciGo" to the tab title; the share card keeps the brand, because the
+// template does not apply to it, and carries the site image (TG-16).
 export const metadata: Metadata = {
-  title: 'Seguimiento de viaje — TriciGo',
+  title: 'Seguimiento de viaje',
   description: 'Sigue el recorrido de tu viaje en tiempo real con TriciGo.',
-  openGraph: {
+  ...pageShareMetadata({
     title: 'Seguimiento de viaje — TriciGo',
     description: 'Sigue el recorrido de tu viaje en tiempo real.',
-    siteName: 'TriciGo',
-    type: 'website',
-    locale: 'es_ES',
-  },
-  twitter: {
-    card: 'summary',
-    title: 'Seguimiento de viaje — TriciGo',
-    description: 'Sigue el recorrido de tu viaje en tiempo real con TriciGo.',
-  },
+  }),
 };
 
 export default function SharedTrackingLayout({

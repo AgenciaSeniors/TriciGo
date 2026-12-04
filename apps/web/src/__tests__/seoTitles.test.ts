@@ -22,8 +22,8 @@ const APP = [resolve(__dirname, '../app'), resolve(process.cwd(), 'src/app'), re
 )!;
 
 // Still with the brand, left for a change that goes through the review of its
-// area (docs/review/areas.json puts these files in money and dispatch).
-const PENDING = new Set(['refunds/page.tsx', 'track/share/[token]/layout.tsx']);
+// area (docs/review/areas.json puts this file in money).
+const PENDING = new Set(['refunds/page.tsx']);
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
