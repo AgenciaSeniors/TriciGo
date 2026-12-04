@@ -19,21 +19,13 @@
 //   - its own check fails (the content it must show, listed in PAGES).
 // The browser talks to production Supabase with the public key, as tricigo.com does: it only reads.
 // On a failure it saves a screenshot and the page text under $RUNNER_TEMP/web-browser-smoke/.
+// inspectPage, which runs the checks on one page, is exported for smoke-web-browser.test.mjs.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-
-const port = Number(process.argv[2] ?? 3103);
-if (!Number.isInteger(port) || port < 1024 || port > 65535) {
-  console.log(`::error::usage: smoke-web-browser.mjs [port], got '${process.argv[2]}'`);
-  process.exit(1);
-}
-const base = `http://127.0.0.1:${port}`;
-const outDir = path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'web-browser-smoke');
-fs.rmSync(outDir, { recursive: true, force: true });
-fs.mkdirSync(outDir, { recursive: true });
+import { fileURLToPath } from 'node:url';
 
 const WIDTH = 360;
 const NAV_TIMEOUT_MS = 45_000;
@@ -41,265 +33,16 @@ const NAV_TIMEOUT_MS = 45_000;
 const UNKNOWN_SHARE_TOKEN = '000000000000000000000000';
 
 // ---------------------------------------------------------------------------------------------
-// Playwright, from the checkout (this file may run from $RUNNER_TEMP).
-let chromium;
-try {
-  ({ chromium } = createRequire(path.join(process.cwd(), 'package.json'))('@playwright/test'));
-} catch (err) {
-  console.log(
-    `::error::@playwright/test is not installed in ${process.cwd()}: run pnpm install --frozen-lockfile ` +
-      `from the repository root. ${err.message}`,
-  );
-  process.exit(1);
-}
-
-// ---------------------------------------------------------------------------------------------
-// The standalone server. In CI it is at apps/web/.next/standalone/apps/web/server.js; a checkout
-// nested inside another one with its own lockfile (a worktree) puts it deeper.
-const src = path.join('apps', 'web');
-const standalone = path.join(src, '.next', 'standalone');
-function findServers(dir, found = []) {
-  let entries;
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return found;
-  }
-  for (const entry of entries) {
-    if (entry.name === 'node_modules') continue;
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) findServers(full, found);
-    else if (entry.name === 'server.js' && full.endsWith(path.join('apps', 'web', 'server.js'))) found.push(full);
-  }
-  return found;
-}
-const servers = findServers(standalone);
-if (servers.length !== 1) {
-  console.log(
-    `::error::expected one standalone server for web under ${standalone}, found ${servers.length}: ` +
-      'the build did not produce it.',
-  );
-  process.exit(1);
-}
-const serverDir = path.dirname(servers[0]);
-// The deploy copies the static files and public/ next to server.js the same way.
-fs.cpSync(path.join(src, '.next', 'static'), path.join(serverDir, '.next', 'static'), { recursive: true });
-if (fs.existsSync(path.join(src, 'public'))) {
-  fs.cpSync(path.join(src, 'public'), path.join(serverDir, 'public'), { recursive: true });
-}
-
-async function answers(url, ms) {
-  try {
-    await fetch(url, { signal: AbortSignal.timeout(ms), redirect: 'manual' });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-// Something already answering on the port would answer for this build.
-if (await answers(`${base}/`, 2000)) {
-  console.log(`::error::port ${port} already answers before the web server starts.`);
-  process.exit(1);
-}
-
-const logPath = path.join(outDir, 'web-server.log');
-const logFd = fs.openSync(logPath, 'w');
-const server = spawn(process.execPath, [servers[0]], {
-  env: { ...process.env, PORT: String(port), HOSTNAME: '127.0.0.1', NODE_ENV: 'production' },
-  stdio: ['ignore', logFd, logFd],
-});
-let serverExited = false;
-server.on('exit', () => {
-  serverExited = true;
-});
-const stopServer = () => {
-  if (!serverExited) server.kill();
-};
-process.on('exit', stopServer);
-for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.on(signal, () => {
-    stopServer();
-    process.exit(1);
-  });
-}
-
-function printServerLog() {
-  const lines = fs.readFileSync(logPath, 'utf8').trimEnd().split('\n');
-  console.log('--- web server log (last 60 lines) ---');
-  console.log(lines.slice(-60).join('\n'));
-}
-
-let up = false;
-const deadline = Date.now() + 60_000;
-while (Date.now() < deadline && !serverExited) {
-  if (await answers(`${base}/`, 5000)) {
-    up = true;
-    break;
-  }
-  await new Promise((r) => setTimeout(r, 500));
-}
-if (!up) {
-  console.log(`::error::the web server did not answer on port ${port} within 60 s, or it exited.`);
-  printServerLog();
-  process.exit(1);
-}
-
-// ---------------------------------------------------------------------------------------------
-// The pages. `check` returns the problems it finds, and may leave in `found` what a later page
-// opens (the first blog post, a province). This file runs from master, so a check must not depend
-// on copy that a PR can change: texts come from the Spanish locale of the checkout, and headings
-// are only required to be there.
-const found = {};
-const webEs = JSON.parse(fs.readFileSync(path.join('packages', 'i18n', 'src', 'locales', 'es', 'web.json'), 'utf8'));
-function webText(key) {
-  const value = key.split('.').reduce((node, part) => node?.[part], webEs);
-  if (typeof value !== 'string' || !value.trim()) throw new Error(`web.json has no text for ${key}`);
-  return value.trim();
-}
-
-async function visibleHeading(page, level = 'h1') {
-  const heading = page.locator(level).first();
-  try {
-    await heading.waitFor({ state: 'visible', timeout: 10_000 });
-    return { text: (await heading.innerText()).trim() };
-  } catch {
-    return { text: null };
-  }
-}
-
-async function notFoundPage(page) {
-  return page.evaluate(() => {
-    const robots = document.querySelector('meta[name="robots"]')?.getAttribute('content') ?? '';
-    return /noindex/i.test(robots) && /could not be found|no encontrad/i.test(document.body?.innerText ?? '');
-  });
-}
-
-const PAGES = [
-  {
-    path: '/',
-    async check(page) {
-      const { text } = await visibleHeading(page);
-      return text ? [] : ['no visible <h1>'];
-    },
-  },
-  {
-    path: '/blog',
-    async check(page) {
-      const problems = [];
-      const { text } = await visibleHeading(page);
-      if (!text) problems.push('no visible <h1>');
-      const href = await page.evaluate(() => {
-        const link = [...document.querySelectorAll('main a[href^="/blog/"]')].find((a) =>
-          /^\/blog\/[^/?#]+$/.test(a.getAttribute('href') ?? ''),
-        );
-        return link?.getAttribute('href') ?? null;
-      });
-      if (href) found.post = href;
-      else problems.push('lists no post (/blog/<slug> link): the blog query returned nothing, or Supabase did not answer');
-      return problems;
-    },
-  },
-  {
-    path: () => found.post,
-    label: 'first blog post',
-    async check(page) {
-      if (await notFoundPage(page)) return ['shows the not-found page'];
-      const { text } = await visibleHeading(page);
-      return text ? [] : ['no visible <h1>'];
-    },
-  },
-  {
-    path: '/transporte',
-    async check(page) {
-      const hrefs = await page.evaluate(() =>
-        [...document.querySelectorAll('main a[href^="/transporte/"]')].map((a) => a.getAttribute('href')),
-      );
-      const provinces = hrefs.filter(
-        (h) => /^\/transporte\/[a-z0-9-]+$/.test(h) && h !== '/transporte/aeropuerto-la-habana',
-      );
-      found.province = provinces.includes('/transporte/la-habana') ? '/transporte/la-habana' : provinces[0];
-      return found.province ? [] : ['lists no province (/transporte/<slug> link)'];
-    },
-  },
-  {
-    path: () => found.province,
-    label: 'province page',
-    async check(page) {
-      if (await notFoundPage(page)) return ['shows the not-found page'];
-      const { text } = await visibleHeading(page);
-      return text ? [] : ['no visible <h1>'];
-    },
-  },
-  {
-    path: '/recargar',
-    async check(page) {
-      const { text } = await visibleHeading(page);
-      return text ? [] : ['no visible <h1>'];
-    },
-  },
-  {
-    // Without a session the page sends the visitor to /login.
-    path: '/book',
-    async check(page) {
-      try {
-        await page.waitForURL((url) => url.pathname === '/login', { timeout: 20_000 });
-      } catch {
-        return [`did not send a visitor without a session to /login (now at ${new URL(page.url()).pathname})`];
-      }
-      try {
-        await page.locator('input[type="tel"]').first().waitFor({ state: 'visible', timeout: 10_000 });
-      } catch {
-        return ['/login shows no phone field'];
-      }
-      return [];
-    },
-  },
-  {
-    // Without a session the page asks the visitor to sign in.
-    path: '/support',
-    async check(page) {
-      const prompt = webText('support.login_prompt');
-      try {
-        await page.getByText(prompt, { exact: true }).first().waitFor({ state: 'visible', timeout: 15_000 });
-        await page
-          .locator('a[href^="/login?return=/support"]')
-          .filter({ hasText: webText('support.login_link'), visible: true })
-          .first()
-          .waitFor({ state: 'visible', timeout: 5_000 });
-        return [];
-      } catch {
-        return [`does not show "${prompt}" with a link to /login`];
-      }
-    },
-  },
-  {
-    // A share link nobody has: the page must say the link is not valid. "Error al cargar el viaje"
-    // means the lookup itself failed.
-    path: `/track/share/${UNKNOWN_SHARE_TOKEN}`,
-    async check(page) {
-      const invalid = webText('track.invalid_link');
-      const loadError = webText('track.error_loading');
-      try {
-        await page.getByText(invalid, { exact: true }).first().waitFor({ state: 'visible', timeout: 15_000 });
-        return [];
-      } catch {
-        const failedLookup = await page.getByText(loadError, { exact: true }).count();
-        return [failedLookup ? `shows "${loadError}": the share-link lookup failed` : `does not show "${invalid}"`];
-      }
-    },
-  },
-];
-
-// ---------------------------------------------------------------------------------------------
 // The checks every page goes through.
-async function genericProblems(page) {
+async function genericProblems(page, { suspenseTimeoutMs }) {
   const problems = [];
 
   // Streamed Suspense content arrives as <div hidden id="S:n"> and a script moves it into place.
   // One that stays hidden means that script never ran: the page shows its fallback forever.
   const hidden = await page
-    .waitForFunction(() => document.querySelectorAll('div[hidden][id^="S:"]').length === 0, null, { timeout: 10_000 })
+    .waitForFunction(() => document.querySelectorAll('div[hidden][id^="S:"]').length === 0, null, {
+      timeout: suspenseTimeoutMs,
+    })
     .then(() => 0)
     .catch(() => page.evaluate(() => document.querySelectorAll('div[hidden][id^="S:"]').length));
   if (hidden > 0) problems.push(`${hidden} streamed Suspense boundary(ies) still hidden (div[hidden][id^="S:"])`);
@@ -348,80 +91,347 @@ async function genericProblems(page) {
   });
   if (overflow) {
     problems.push(
-      `scrolls sideways at ${overflow.viewport} px (content is ${overflow.width} px wide, scrolled ${overflow.scrolled} px)` +
+      `scrolls sideways at ${overflow.viewport} px (content is ${overflow.width} px wide, ` +
+        `scrolled ${overflow.scrolled} px)` +
         (overflow.elements.length ? `; widest: ${overflow.elements.join('; ')}` : ''),
     );
   }
   return problems;
 }
 
-async function visit(browser, spec) {
-  const target = typeof spec.path === 'function' ? spec.path() : spec.path;
-  const name = spec.label ? `${spec.label} (${target ?? 'none'})` : target;
-  if (!target) return { name, problems: ['skipped: the page that lists it failed'] };
-
+// Opens `url` in a fresh 360 px window and returns what is wrong with it: a non-200 document,
+// console errors, uncaught exceptions, the problems of `check(page)` and those of genericProblems.
+// `shot` (a path without extension) saves a screenshot and the page text when there is a problem.
+export async function inspectPage(
+  browser,
+  url,
+  { check = async () => [], shot = null, suspenseTimeoutMs = 10_000, settleMs = 1000 } = {},
+) {
   const context = await browser.newContext({ viewport: { width: WIDTH, height: 780 }, locale: 'es-ES' });
   const page = await context.newPage();
+  const origin = new URL(url).origin;
   const problems = [];
   page.on('console', (msg) => {
     if (msg.type() !== 'error') return;
     const loc = msg.location();
-    const where = loc?.url ? ` (${loc.url.replace(base, '')}${loc.lineNumber ? `:${loc.lineNumber}` : ''})` : '';
+    const where = loc?.url ? ` (${loc.url.replace(origin, '')}${loc.lineNumber ? `:${loc.lineNumber}` : ''})` : '';
     problems.push(`console error: ${msg.text().slice(0, 500)}${where}`);
   });
   page.on('pageerror', (err) => {
     problems.push(`uncaught exception: ${(err.stack || err.message).split('\n').slice(0, 4).join(' | ').slice(0, 600)}`);
   });
 
-  const started = Date.now();
   try {
-    const response = await page.goto(base + target, { waitUntil: 'load', timeout: NAV_TIMEOUT_MS });
+    const response = await page.goto(url, { waitUntil: 'load', timeout: NAV_TIMEOUT_MS });
     const status = response?.status();
     if (status !== 200) problems.push(`the document answered ${status}, expected 200`);
     // Let client code fetch and render. Pages that keep polling never go idle: that is fine.
     await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {});
-    problems.push(...(await spec.check(page)));
-    problems.push(...(await genericProblems(page)));
+    problems.push(...(await check(page)));
+    problems.push(...(await genericProblems(page, { suspenseTimeoutMs })));
     // Errors that client effects log a moment after the content shows up.
-    await page.waitForTimeout(1000);
+    await page.waitForTimeout(settleMs);
   } catch (err) {
     problems.push(`could not open or check the page: ${err.message.split('\n')[0]}`);
   }
 
-  if (problems.length) {
-    const slug = target.replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '') || 'home';
-    await page.screenshot({ path: path.join(outDir, `${slug}.png`), fullPage: true }).catch(() => {});
+  if (problems.length && shot) {
+    await page.screenshot({ path: `${shot}.png`, fullPage: true }).catch(() => {});
     const text = await page.evaluate(() => document.body?.innerText ?? '').catch(() => '');
-    fs.writeFileSync(path.join(outDir, `${slug}.txt`), `${page.url()}\n\n${text}`);
+    fs.writeFileSync(`${shot}.txt`, `${page.url()}\n\n${text}`);
   }
   await context.close();
-  return { name, problems, seconds: ((Date.now() - started) / 1000).toFixed(1) };
+  return problems;
 }
 
-let failed = false;
-const browser = await chromium.launch();
-try {
-  for (const spec of PAGES) {
-    const { name, problems, seconds } = await visit(browser, spec);
-    if (problems.length === 0) {
-      console.log(`ok    web ${name} (${seconds} s)`);
-      continue;
+// ---------------------------------------------------------------------------------------------
+// The pages. `check` returns the problems it finds, and may leave in `found` what a later page
+// opens (the first blog post, a province). This file runs from master, so a check must not depend
+// on copy that a PR can change: texts come from the Spanish locale of the checkout, and headings
+// are only required to be there.
+function webPages(webText) {
+  const found = {};
+
+  async function visibleHeading(page) {
+    const heading = page.locator('h1').first();
+    try {
+      await heading.waitFor({ state: 'visible', timeout: 10_000 });
+      return (await heading.innerText()).trim() || null;
+    } catch {
+      return null;
     }
-    failed = true;
-    console.log(`::error::web ${name}: ${problems[0]}`);
-    for (const problem of problems.slice(1)) console.log(`      ${problem}`);
   }
-} finally {
-  await browser.close();
+  const hasHeading = async (page) => ((await visibleHeading(page)) ? [] : ['no visible <h1>']);
+
+  async function notFoundPage(page) {
+    return page.evaluate(() => {
+      const robots = document.querySelector('meta[name="robots"]')?.getAttribute('content') ?? '';
+      return /noindex/i.test(robots) && /could not be found|no encontrad/i.test(document.body?.innerText ?? '');
+    });
+  }
+
+  return [
+    { path: '/', check: hasHeading },
+    {
+      path: '/blog',
+      async check(page) {
+        const problems = await hasHeading(page);
+        const href = await page.evaluate(() => {
+          const link = [...document.querySelectorAll('main a[href^="/blog/"]')].find((a) =>
+            /^\/blog\/[^/?#]+$/.test(a.getAttribute('href') ?? ''),
+          );
+          return link?.getAttribute('href') ?? null;
+        });
+        if (href) found.post = href;
+        else problems.push('lists no post (/blog/<slug> link): the blog query returned nothing, or Supabase did not answer');
+        return problems;
+      },
+    },
+    {
+      path: () => found.post,
+      label: 'first blog post',
+      async check(page) {
+        if (await notFoundPage(page)) return ['shows the not-found page'];
+        return hasHeading(page);
+      },
+    },
+    {
+      path: '/transporte',
+      async check(page) {
+        const hrefs = await page.evaluate(() =>
+          [...document.querySelectorAll('main a[href^="/transporte/"]')].map((a) => a.getAttribute('href')),
+        );
+        const provinces = hrefs.filter(
+          (h) => /^\/transporte\/[a-z0-9-]+$/.test(h) && h !== '/transporte/aeropuerto-la-habana',
+        );
+        found.province = provinces.includes('/transporte/la-habana') ? '/transporte/la-habana' : provinces[0];
+        return found.province ? [] : ['lists no province (/transporte/<slug> link)'];
+      },
+    },
+    {
+      path: () => found.province,
+      label: 'province page',
+      async check(page) {
+        if (await notFoundPage(page)) return ['shows the not-found page'];
+        return hasHeading(page);
+      },
+    },
+    { path: '/recargar', check: hasHeading },
+    {
+      // Without a session the page sends the visitor to /login.
+      path: '/book',
+      async check(page) {
+        try {
+          await page.waitForURL((url) => url.pathname === '/login', { timeout: 20_000 });
+        } catch {
+          return [`did not send a visitor without a session to /login (now at ${new URL(page.url()).pathname})`];
+        }
+        try {
+          await page.locator('input[type="tel"]').first().waitFor({ state: 'visible', timeout: 10_000 });
+        } catch {
+          return ['/login shows no phone field'];
+        }
+        return [];
+      },
+    },
+    {
+      // Without a session the page asks the visitor to sign in.
+      path: '/support',
+      async check(page) {
+        const prompt = webText('support.login_prompt');
+        try {
+          await page.getByText(prompt, { exact: true }).first().waitFor({ state: 'visible', timeout: 15_000 });
+          await page
+            .locator('a[href^="/login?return=/support"]')
+            .filter({ hasText: webText('support.login_link'), visible: true })
+            .first()
+            .waitFor({ state: 'visible', timeout: 5_000 });
+          return [];
+        } catch {
+          return [`does not show "${prompt}" with a link to /login`];
+        }
+      },
+    },
+    {
+      // A share link nobody has: the page must say the link is not valid. "Error al cargar el viaje"
+      // means the lookup itself failed.
+      path: `/track/share/${UNKNOWN_SHARE_TOKEN}`,
+      async check(page) {
+        const invalid = webText('track.invalid_link');
+        const loadError = webText('track.error_loading');
+        try {
+          await page.getByText(invalid, { exact: true }).first().waitFor({ state: 'visible', timeout: 15_000 });
+          return [];
+        } catch {
+          const failedLookup = await page.getByText(loadError, { exact: true }).count();
+          return [failedLookup ? `shows "${loadError}": the share-link lookup failed` : `does not show "${invalid}"`];
+        }
+      },
+    },
+  ];
 }
 
-if (serverExited) {
-  console.log('::error::the web server exited while the pages were being checked.');
-  failed = true;
+// ---------------------------------------------------------------------------------------------
+// The standalone server. In CI it is at apps/web/.next/standalone/apps/web/server.js; a checkout
+// nested inside another one with its own lockfile (a worktree) puts it deeper.
+function findServers(dir, found = []) {
+  let entries;
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return found;
+  }
+  for (const entry of entries) {
+    if (entry.name === 'node_modules') continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) findServers(full, found);
+    else if (entry.name === 'server.js' && full.endsWith(path.join('apps', 'web', 'server.js'))) found.push(full);
+  }
+  return found;
 }
-if (failed) {
-  printServerLog();
-  console.log(`Screenshots and page text: ${outDir}`);
+
+async function answers(url, ms) {
+  try {
+    await fetch(url, { signal: AbortSignal.timeout(ms), redirect: 'manual' });
+    return true;
+  } catch {
+    return false;
+  }
 }
-stopServer();
-process.exit(failed ? 1 : 0);
+
+async function main() {
+  const port = Number(process.argv[2] ?? 3103);
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+    console.log(`::error::usage: smoke-web-browser.mjs [port], got '${process.argv[2]}'`);
+    return 1;
+  }
+  const base = `http://127.0.0.1:${port}`;
+  const outDir = path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'web-browser-smoke');
+  fs.rmSync(outDir, { recursive: true, force: true });
+  fs.mkdirSync(outDir, { recursive: true });
+
+  // Playwright and the texts, from the checkout (this file may run from $RUNNER_TEMP).
+  let chromium;
+  try {
+    ({ chromium } = createRequire(path.join(process.cwd(), 'package.json'))('@playwright/test'));
+  } catch (err) {
+    console.log(
+      `::error::@playwright/test is not installed in ${process.cwd()}: run pnpm install --frozen-lockfile ` +
+        `from the repository root. ${err.message}`,
+    );
+    return 1;
+  }
+  const webEs = JSON.parse(fs.readFileSync(path.join('packages', 'i18n', 'src', 'locales', 'es', 'web.json'), 'utf8'));
+  const webText = (key) => {
+    const value = key.split('.').reduce((node, part) => node?.[part], webEs);
+    if (typeof value !== 'string' || !value.trim()) throw new Error(`web.json has no text for ${key}`);
+    return value.trim();
+  };
+
+  const src = path.join('apps', 'web');
+  const standalone = path.join(src, '.next', 'standalone');
+  const servers = findServers(standalone);
+  if (servers.length !== 1) {
+    console.log(
+      `::error::expected one standalone server for web under ${standalone}, found ${servers.length}: ` +
+        'the build did not produce it.',
+    );
+    return 1;
+  }
+  const serverDir = path.dirname(servers[0]);
+  // The deploy copies the static files and public/ next to server.js the same way.
+  fs.cpSync(path.join(src, '.next', 'static'), path.join(serverDir, '.next', 'static'), { recursive: true });
+  if (fs.existsSync(path.join(src, 'public'))) {
+    fs.cpSync(path.join(src, 'public'), path.join(serverDir, 'public'), { recursive: true });
+  }
+
+  // Something already answering on the port would answer for this build.
+  if (await answers(`${base}/`, 2000)) {
+    console.log(`::error::port ${port} already answers before the web server starts.`);
+    return 1;
+  }
+
+  const logPath = path.join(outDir, 'web-server.log');
+  const logFd = fs.openSync(logPath, 'w');
+  const server = spawn(process.execPath, [servers[0]], {
+    env: { ...process.env, PORT: String(port), HOSTNAME: '127.0.0.1', NODE_ENV: 'production' },
+    stdio: ['ignore', logFd, logFd],
+  });
+  let serverExited = false;
+  server.on('exit', () => {
+    serverExited = true;
+  });
+  const stopServer = () => {
+    if (!serverExited) server.kill();
+  };
+  process.on('exit', stopServer);
+  for (const signal of ['SIGINT', 'SIGTERM']) {
+    process.on(signal, () => {
+      stopServer();
+      process.exit(1);
+    });
+  }
+  const printServerLog = () => {
+    const lines = fs.readFileSync(logPath, 'utf8').trimEnd().split('\n');
+    console.log('--- web server log (last 60 lines) ---');
+    console.log(lines.slice(-60).join('\n'));
+  };
+
+  let up = false;
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline && !serverExited) {
+    if (await answers(`${base}/`, 5000)) {
+      up = true;
+      break;
+    }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  if (!up) {
+    console.log(`::error::the web server did not answer on port ${port} within 60 s, or it exited.`);
+    printServerLog();
+    return 1;
+  }
+
+  let failed = false;
+  const browser = await chromium.launch();
+  try {
+    for (const spec of webPages(webText)) {
+      const target = typeof spec.path === 'function' ? spec.path() : spec.path;
+      const name = spec.label ? `${spec.label} (${target ?? 'none'})` : target;
+      const started = Date.now();
+      const problems = target
+        ? await inspectPage(browser, base + target, {
+            check: spec.check,
+            shot: path.join(outDir, target.replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '') || 'home'),
+          })
+        : ['skipped: the page that lists it failed'];
+      if (problems.length === 0) {
+        console.log(`ok    web ${name} (${((Date.now() - started) / 1000).toFixed(1)} s)`);
+        continue;
+      }
+      failed = true;
+      console.log(`::error::web ${name}: ${problems[0]}`);
+      for (const problem of problems.slice(1)) console.log(`      ${problem}`);
+    }
+  } finally {
+    await browser.close();
+  }
+
+  if (serverExited) {
+    console.log('::error::the web server exited while the pages were being checked.');
+    failed = true;
+  }
+  if (failed) {
+    printServerLog();
+    console.log(`Screenshots and page text: ${outDir}`);
+  }
+  stopServer();
+  return failed ? 1 : 0;
+}
+
+// Run only when executed, not when the test imports inspectPage. Real paths, so a symlinked
+// directory (/tmp on macOS) does not turn the run into a silent no-op.
+const entry = process.argv[1] && fs.existsSync(process.argv[1]) ? fs.realpathSync(process.argv[1]) : null;
+if (entry && entry === fs.realpathSync(fileURLToPath(import.meta.url))) {
+  process.exit(await main());
+}
