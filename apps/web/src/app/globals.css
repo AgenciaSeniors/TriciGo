@@ -1895,8 +1895,17 @@ a.bento-tile:hover {
   max-width: var(--max-width);
   margin: 0 auto;
   display: grid;
-  grid-template-columns: 2fr 1fr 1fr;
+  /* One column per block: brand, Links, Servicios, Legal. With three, Legal
+     dropped alone to a second row (TG-49; src/__tests__/footerGrid.test.tsx). */
+  grid-template-columns: 2fr 1fr 1fr 1fr;
   gap: var(--space-3xl);
+}
+
+/* Tablets and small laptops: a smaller gap, so the four columns fit. */
+@media (max-width: 1024px) {
+  .footer-grid {
+    gap: var(--space-xl);
+  }
 }
 
 .footer-brand-name {
