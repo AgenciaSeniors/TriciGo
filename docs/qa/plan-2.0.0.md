@@ -251,3 +251,9 @@ Cada bug medio que no se arregle antes del 20/12 necesita una decisión escrita 
   - acceso: `confirm-email`, `request-password-reset`, `send-login-email-link`, `set-password-after-otp`, `upload-delivery-photo`, `broadcast-emergency`, `verify-whatsapp-otp` y `generate-driver-contract`.
 
   `storage-upload` ya tiene la suya en #1304.
+
+**En curso (04/12), PRs sin mergear:**
+
+- **TG-45:** #1321 agrega una prueba de pantalla que pide un viaje de punta a punta en el inicio del pasajero (sesión, destino, tarifa, "Solicitar viaje" y "Buscando conductor") y el caso de un viaje que el servidor rechaza. Corre en cada PR. Los flujos de `.maestro/flows/` siguen rotos: borrarlos o arreglarlos es la decisión que queda.
+- **TG-47:** #1313 (NETOPIA, 66 pruebas), #1314 (acceso, 86) y #1315 (Stripe, 80). Salieron tres bugs, cada uno con su PR: #1316 (el webhook de Stripe no se puede reintentar si el abono falla), #1317 (`__proto__` en el enlace de login) y #1318 (sin límite de tamaño en la recarga con Stripe). Esos tres esperan la revisión cruzada.
+- **TG-44:** los dos APK de desarrollo fallaron el 04/12 (el del pasajero por falta de disco en el runner, el del conductor por el límite de 45 minutos). El arreglo está en la rama local `fix/dev-client-apk-disk-space` y no se pudo subir: el token de `gh` no tiene el permiso `workflow`.
