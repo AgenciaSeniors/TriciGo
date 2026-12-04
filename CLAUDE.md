@@ -3548,6 +3548,17 @@ COMMIT;
 
 **Diagnóstico si reaparece "no se abre sola":** (1) ¿aparece la **burbuja flotante** al minimizar? Sí ⇒ el permiso `SYSTEM_ALERT_WINDOW` está OK (misma llave para burbuja y launch) y el problema es el canal, no el permiso. (2) versión del APK ≥ rebuild post-#817. (3) `launch_sent=N/M` en el summary log de `send-push`. (4) Sentry: `logger.warn('[rideOfferLaunch] …')`. El modo de falla es **silencioso-benigno**: siempre queda el push visible. (5) Hasta el 2026-11-21 la tarea no existía cuando el proceso estaba muerto (ver la sección siguiente).
 
+### Las ofertas de viaje van por su propio canal de Android (TG-40, 2026-12-04)
+
+Hasta TG-40, `send-push` mandaba todo por el canal `rides`, con el mismo sonido. Un conductor que silenciaba ese canal para callar los avisos de «conéctate» (21 por conductor en 28 días, contra 7 ofertas) silenciaba también las ofertas.
+
+- **Los canales.** `send-push` elige el canal con `androidChannelFor(category)` (`supabase/functions/_shared/push-channels.ts`): `ride_offers` para `ride_offer` y `rides` para todo lo demás. Los ids están copiados en `packages/utils/src/pushChannels.ts`, que usa la app, y `push-channels.test.ts` falla si las dos copias difieren.
+- **Lo que crea la app del conductor.** `ensureAndroidChannels` (`apps/driver/src/hooks/useNotifications.ts`) crea `ride_offers` con importancia máxima, el sonido por defecto y una vibración propia (tres pulsos largos, contra el doble pulso corto de `rides`). También le cambia el nombre a `rides`, de «Viajes y ofertas» a «Viajes y avisos».
+- **Android congela el sonido, la vibración y la importancia de un canal la primera vez que se crea.** Volver a llamar a `setNotificationChannelAsync` solo cambia el nombre y la descripción. Un sonido propio para las ofertas necesita el archivo de sonido dentro del build de tienda **y** un id de canal nuevo (por ejemplo `ride_offers_v2`, borrando `ride_offers`). Cambiar los valores de `ride_offers` en el código no le cambia nada a quien ya tiene el canal.
+- **Una instalación sin el canal no pierde la oferta.** Expo entrega los push de Android como mensajes de datos que arma `expo-notifications`. Si el canal pedido no existe, la versión 55 la muestra en su canal de respaldo `expo_notifications_fallback_notification_channel`, creado con importancia alta (`BaseNotificationBuilder.kt`). Sale con sonido y aparece arriba, igual que antes. Le pasa a la app del conductor sin el OTA y a la del pasajero, que no crea `ride_offers`: `user_devices` no distingue apps, así que a un conductor que también tiene la app del pasajero le puede llegar ahí.
+- **Solo JavaScript:** sale por OTA.
+- **Orden de despliegue:** primero el OTA del conductor y después `send-push`. Así, cuando las ofertas empiezan a salir por `ride_offers`, la mayoría de los teléfonos ya tiene el canal. Al revés tampoco se pierde nada: las ofertas van al canal de respaldo hasta que llega el OTA.
+
 ### Las tareas en segundo plano del conductor se definen en la entrada JS, no en `_layout` (verificado 2026-11-21)
 
 **Síntoma:** cuando el sistema mata la app del conductor, no corre nada en segundo plano: ni el latido de la tarea de ubicación, ni las tareas de los pushes sin texto (`ride_offer_launch` de #817, `driver_keepalive` de 00694).

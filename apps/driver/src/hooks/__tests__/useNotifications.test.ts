@@ -152,8 +152,8 @@ describe('registerPushTokenForUser', () => {
 
   it('still registers the token when the ride offers channel cannot be created', async () => {
     permissions.status = 'granted';
-    setNotificationChannelAsync.mockImplementation(async (id: string) => {
-      if (id === 'ride_offers') throw new Error('channel refused');
+    setNotificationChannelAsync.mockImplementation(async (...args: unknown[]) => {
+      if (args[0] === 'ride_offers') throw new Error('channel refused');
       return undefined;
     });
     try {
