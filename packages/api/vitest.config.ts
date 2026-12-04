@@ -69,6 +69,20 @@ export default defineConfig({
       // process-sms-dlr and check-sms-balance (TG-29, 00710): supabase-js and fetch replaced, Deno stubbed.
       '../../supabase/functions/process-sms-dlr/*.test.ts',
       '../../supabase/functions/check-sms-balance/*.test.ts',
+      // confirm-email handler (TG-47): token redemption and exact-email verification stamp.
+      '../../supabase/functions/confirm-email/*.test.ts',
+      // request-password-reset handler (TG-47): proven email recovery and audit records.
+      '../../supabase/functions/request-password-reset/*.test.ts',
+      // send-login-email-link handler (TG-47): verified login identity and server-owned redirects.
+      '../../supabase/functions/send-login-email-link/*.test.ts',
+      // set-password-after-otp handler (TG-47): confirmed-phone session and caller-only password writes.
+      '../../supabase/functions/set-password-after-otp/*.test.ts',
+      // upload-delivery-photo handler (TG-47): ride driver ownership and phase-specific Storage writes.
+      '../../supabase/functions/upload-delivery-photo/*.test.ts',
+      // broadcast-emergency handler (TG-47): caller contacts and database-only SOS context.
+      '../../supabase/functions/broadcast-emergency/*.test.ts',
+      // generate-driver-contract handler (TG-47): ops authorization, idempotency and proven recipients.
+      '../../supabase/functions/generate-driver-contract/*.test.ts',
     ],
   },
 });
