@@ -35,6 +35,34 @@ export async function getPublishedPostsServer(limit = 50): Promise<BlogPost[]> {
   }
 }
 
+/** What the blog index shows of a post. */
+export type BlogListItem = Pick<
+  BlogPost,
+  'id' | 'slug' | 'title_es' | 'excerpt_es' | 'cover_image_url' | 'published_at'
+>;
+
+/**
+ * Every published post, newest first, with only the columns the index shows
+ * (no body). The index searches and paginates this list in memory. 1000 is the
+ * most rows PostgREST returns in one request.
+ */
+export async function getPublishedPostListServer(): Promise<BlogListItem[]> {
+  const supabase = getClient();
+  if (!supabase) return [];
+  try {
+    const { data, error } = await supabase
+      .from('blog_posts')
+      .select('id, slug, title_es, excerpt_es, cover_image_url, published_at')
+      .eq('is_published', true)
+      .order('published_at', { ascending: false })
+      .limit(1000);
+    if (error) return [];
+    return (data ?? []) as BlogListItem[];
+  } catch {
+    return [];
+  }
+}
+
 export async function getPostBySlugServer(slug: string): Promise<BlogPost | null> {
   const supabase = getClient();
   if (!supabase) return null;
