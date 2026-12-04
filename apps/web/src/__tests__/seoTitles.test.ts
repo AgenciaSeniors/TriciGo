@@ -14,6 +14,7 @@ import { describe, expect, it } from 'vitest';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { metadata as blogLayout } from '../app/blog/layout';
+import { metadata as recargarLayout } from '../app/recargar/layout';
 import { siteMetadata } from '../lib/siteMetadata';
 
 // jsdom gives import.meta.url a non-file scheme, so resolve from the test's folder.
@@ -22,8 +23,8 @@ const APP = [resolve(__dirname, '../app'), resolve(process.cwd(), 'src/app'), re
 )!;
 
 // Still with the brand, left for a change that goes through the review of its
-// area (docs/review/areas.json puts these files in money and dispatch).
-const PENDING = new Set(['refunds/page.tsx', 'track/share/[token]/layout.tsx']);
+// area (docs/review/areas.json puts this file in dispatch).
+const PENDING = new Set(['track/share/[token]/layout.tsx']);
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -58,5 +59,12 @@ describe('web page titles', () => {
   it('the blog layout passes the template on to its posts', () => {
     const root = siteMetadata.title as { template: string };
     expect(blogLayout.title).toEqual({ default: 'Blog', template: root.template });
+  });
+
+  // TG-50. /recargar is a client page with no metadata of its own, so its tab
+  // and its Google result showed the home page's title.
+  it('/recargar has its own title and canonical', () => {
+    expect(recargarLayout.title).toBe('Recargar billetera');
+    expect(recargarLayout.alternates?.canonical).toBe('https://tricigo.com/recargar');
   });
 });

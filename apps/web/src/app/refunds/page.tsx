@@ -1,19 +1,22 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { pageShareMetadata } from '@/lib/siteMetadata';
 
+// The root template adds " | TriciGo" to the title (TG-50). The share card
+// keeps the brand: the template does not apply to it.
 export const metadata: Metadata = {
-  title: 'Política de Reembolsos y Cancelaciones — TriciGo',
+  title: 'Política de Reembolsos y Cancelaciones',
   description:
     'Conoce las condiciones de cancelación de viajes, reembolso de créditos no consumidos y disputas en TriciGo.',
   alternates: {
     canonical: 'https://tricigo.com/refunds',
   },
-  openGraph: {
+  ...pageShareMetadata({
     title: 'Política de Reembolsos y Cancelaciones — TriciGo',
     description:
       'Condiciones de cancelación de viajes, reembolso de créditos y disputas en TriciGo.',
     url: 'https://tricigo.com/refunds',
-  },
+  }),
 };
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
