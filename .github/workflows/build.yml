@@ -91,6 +91,11 @@ jobs:
       - name: Open web pages in Chromium
         run: node "$RUNNER_TEMP/rules/smoke-web-browser.mjs" 3103
 
+      # The PR's own copy of the browser smoke is never run above. Its tests run here, last, so a
+      # broken check is caught before it reaches master, where it would judge every PR.
+      - name: Test the browser smoke's checks
+        run: node --test scripts/ci/smoke-web-browser.test.mjs
+
       - name: Keep the browser smoke screenshots
         if: failure()
         uses: actions/upload-artifact@v7

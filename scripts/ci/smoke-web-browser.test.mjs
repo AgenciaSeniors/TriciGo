@@ -24,7 +24,8 @@ const PAGES = {
   '/book-error': doc('<h2>Error al cargar la reserva</h2>'),
   '/client-crash': doc('<h2>Application error: a client-side exception has occurred (see the browser console).</h2>'),
   '/console-error': doc('<h1>x</h1><script>console.error("fixture console error")</script>'),
-  '/late-console-error': doc('<h1>x</h1><script>setTimeout(() => console.error("fixture late error"), 200)</script>'),
+  // Logged 700 ms after load: after the network went idle (500 ms) and the checks ran.
+  '/late-console-error': doc('<h1>x</h1><script>setTimeout(() => console.error("fixture late error"), 700)</script>'),
   '/uncaught': doc('<h1>x</h1><script>setTimeout(() => { throw new Error("fixture throw"); }, 0)</script>'),
   '/missing-asset': doc('<h1>x</h1><img src="/no-such-image.png" alt="">'),
   '/hidden-suspense': doc('<h1>x</h1><div hidden id="S:0"><p>tarde</p></div>'),
@@ -108,7 +109,7 @@ describe('smoke-web-browser checks', { concurrency: true }, () => {
   });
 
   test('a console error logged after the page settled', async () => {
-    assertCaught(await inspect('/late-console-error'), /^console error: fixture late error/);
+    assertCaught(await inspect('/late-console-error', { settleMs: 1000 }), /^console error: fixture late error/);
   });
 
   test('an uncaught exception', async () => {
