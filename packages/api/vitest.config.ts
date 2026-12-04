@@ -39,6 +39,14 @@ export default defineConfig({
       '../../supabase/functions/register-login-device/*.test.ts',
       // process-netopia-webhook: supabase-js and jose (both esm.sh) replaced with vi.mock.
       '../../supabase/functions/process-netopia-webhook/*.test.ts',
+      // create-stripe-payment-intent: real handler, external clients mocked and Deno stubbed.
+      '../../supabase/functions/create-stripe-payment-intent/*.test.ts',
+      // create-stripe-recharge-intent: real handler, external clients mocked and Deno stubbed.
+      '../../supabase/functions/create-stripe-recharge-intent/*.test.ts',
+      // process-stripe-webhook: real handler, external clients mocked and Deno stubbed.
+      '../../supabase/functions/process-stripe-webhook/*.test.ts',
+      // create-ride-payment-link: real handler, external clients mocked and Deno stubbed.
+      '../../supabase/functions/create-ride-payment-link/*.test.ts',
       // create-netopia-payment-intent (TG-47): authenticated recharge limits, ownership and NETOPIA request.
       '../../supabase/functions/create-netopia-payment-intent/*.test.ts',
       // create-netopia-recharge-intent (TG-47): public diaspora recharge resolves recipients server-side.
