@@ -46,7 +46,10 @@ let chromium;
 try {
   ({ chromium } = createRequire(path.join(process.cwd(), 'package.json'))('@playwright/test'));
 } catch (err) {
-  console.log(`::error::@playwright/test is not installed in ${process.cwd()}: run pnpm install --frozen-lockfile from the repository root. ${err.message}`);
+  console.log(
+    `::error::@playwright/test is not installed in ${process.cwd()}: run pnpm install --frozen-lockfile ` +
+      `from the repository root. ${err.message}`,
+  );
   process.exit(1);
 }
 
@@ -72,7 +75,10 @@ function findServers(dir, found = []) {
 }
 const servers = findServers(standalone);
 if (servers.length !== 1) {
-  console.log(`::error::expected one standalone server for web under ${standalone}, found ${servers.length}: the build did not produce it.`);
+  console.log(
+    `::error::expected one standalone server for web under ${standalone}, found ${servers.length}: ` +
+      'the build did not produce it.',
+  );
   process.exit(1);
 }
 const serverDir = path.dirname(servers[0]);
@@ -141,8 +147,9 @@ if (!up) {
 
 // ---------------------------------------------------------------------------------------------
 // The pages. `check` returns the problems it finds, and may leave in `found` what a later page
-// opens (the first blog post, a province). Texts come from the Spanish locale of the checkout, so a
-// copy change does not break this check.
+// opens (the first blog post, a province). This file runs from master, so a check must not depend
+// on copy that a PR can change: texts come from the Spanish locale of the checkout, and headings
+// are only required to be there.
 const found = {};
 const webEs = JSON.parse(fs.readFileSync(path.join('packages', 'i18n', 'src', 'locales', 'es', 'web.json'), 'utf8'));
 function webText(key) {
@@ -181,7 +188,7 @@ const PAGES = [
     async check(page) {
       const problems = [];
       const { text } = await visibleHeading(page);
-      if (text !== 'Blog') problems.push(`the <h1> is ${JSON.stringify(text)}, expected "Blog"`);
+      if (!text) problems.push('no visible <h1>');
       const href = await page.evaluate(() => {
         const link = [...document.querySelectorAll('main a[href^="/blog/"]')].find((a) =>
           /^\/blog\/[^/?#]+$/.test(a.getAttribute('href') ?? ''),
@@ -208,7 +215,9 @@ const PAGES = [
       const hrefs = await page.evaluate(() =>
         [...document.querySelectorAll('main a[href^="/transporte/"]')].map((a) => a.getAttribute('href')),
       );
-      const provinces = hrefs.filter((h) => /^\/transporte\/[a-z0-9-]+$/.test(h) && h !== '/transporte/aeropuerto-la-habana');
+      const provinces = hrefs.filter(
+        (h) => /^\/transporte\/[a-z0-9-]+$/.test(h) && h !== '/transporte/aeropuerto-la-habana',
+      );
       found.province = provinces.includes('/transporte/la-habana') ? '/transporte/la-habana' : provinces[0];
       return found.province ? [] : ['lists no province (/transporte/<slug> link)'];
     },
@@ -219,7 +228,7 @@ const PAGES = [
     async check(page) {
       if (await notFoundPage(page)) return ['shows the not-found page'];
       const { text } = await visibleHeading(page);
-      return text && text.startsWith('Transporte en') ? [] : [`the <h1> is ${JSON.stringify(text)}, expected "Transporte en …"`];
+      return text ? [] : ['no visible <h1>'];
     },
   },
   {
@@ -298,7 +307,9 @@ async function genericProblems(page) {
   const boundary = await page.evaluate(() => {
     const text = document.body?.innerText ?? '';
     const headings = [...document.querySelectorAll('h1, h2')].map((h) => h.textContent.trim());
-    if (headings.includes('Algo salió mal') || text.includes('Ha ocurrido un error inesperado')) return 'global-error.tsx ("Algo salió mal")';
+    if (headings.includes('Algo salió mal') || text.includes('Ha ocurrido un error inesperado')) {
+      return 'global-error.tsx ("Algo salió mal")';
+    }
     if (headings.includes('Error al cargar la reserva')) return 'book/error.tsx ("Error al cargar la reserva")';
     if (text.includes('Application error: a client-side exception has occurred')) return "Next's client crash page";
     return null;
@@ -323,11 +334,17 @@ async function genericProblems(page) {
     const innermost = wide.filter((el) => !wide.some((other) => other !== el && el.contains(other)));
     const describe = (el) => {
       const r = el.getBoundingClientRect();
-      const cls = typeof el.className === 'string' && el.className.trim() ? `.${el.className.trim().split(/\s+/).slice(0, 3).join('.')}` : '';
+      const classes = typeof el.className === 'string' ? el.className.trim().split(/\s+/).filter(Boolean) : [];
+      const cls = classes.length ? `.${classes.slice(0, 3).join('.')}` : '';
       const text = (el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 40);
       return `<${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''}${cls}> right=${Math.round(r.right)}px "${text}"`;
     };
-    return { scrolled, width: document.documentElement.scrollWidth, viewport, elements: innermost.slice(0, 5).map(describe) };
+    return {
+      scrolled,
+      width: document.documentElement.scrollWidth,
+      viewport,
+      elements: innermost.slice(0, 5).map(describe),
+    };
   });
   if (overflow) {
     problems.push(
