@@ -10,6 +10,7 @@
     "./dom": "./src/dom.ts",
     "./fakeSupabase": "./src/fakeSupabase.ts",
     "./i18n": "./src/i18n.ts",
+    "./network": "./src/noNetwork.ts",
     "./native": {
       "types": "./src/config.d.mts",
       "default": "./src/config.mjs"
