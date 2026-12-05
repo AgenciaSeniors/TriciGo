@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Runs the real send-sms-otp handler. Replaced: supabase-js (esm.sh) with a small
 // in-memory database (otp_codes and platform_config rows, with the filters the
@@ -581,7 +581,7 @@ describe('send-sms-otp provider chain (_shared/sms.ts)', () => {
     expect(res.status).toBe(200);
     expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
     expect(d7.sendSmsViaD7.mock.calls[0][0]).toBe(PHONE);
-    expect(d7.sendSmsViaD7.mock.calls[0][2]).toEqual({ tracker: expect.anything(), eventType: 'otp' });
+    expect(d7.sendSmsViaD7.mock.calls[0][2]).toEqual({ tracker: expect.anything(), eventType: 'otp', signal: expect.any(AbortSignal) });
   });
 
   it.each([['{oops'], [{ '+535': ['messaggio'] }], [['d7']]])(
@@ -594,4 +594,75 @@ describe('send-sms-otp provider chain (_shared/sms.ts)', () => {
       expect(smsText()).toContain(String(db.inserted[0]?.code));
     },
   );
+});
+
+// TG-37 delivery 2: the real _shared/digits.ts behind the real _shared/sms.ts; only fetch is replaced.
+describe('send-sms-otp through Digits Cloud (_shared/digits.ts)', () => {
+  const ROUTES = { default: ['d7', 'digits'], '+5355': ['digits', 'd7'] };
+  let fetchSpy: ReturnType<typeof vi.spyOn>;
+  let digitsAnswer: { status: number; json: unknown };
+
+  beforeEach(() => {
+    env.DIGITS_PUBLIC_KEY = 'pk_test';
+    env.DIGITS_SECRET_KEY = 'sk_test';
+    digitsAnswer = { status: 200, json: { success: true, message: 'ok', data: { id: 'msg-1', status: 1, phone: PHONE } } };
+    fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      new Response(JSON.stringify(digitsAnswer.json), { status: digitsAnswer.status }),
+    );
+  });
+  afterEach(() => {
+    fetchSpy.mockRestore();
+    delete env.DIGITS_PUBLIC_KEY;
+    delete env.DIGITS_SECRET_KEY;
+  });
+
+  const digitsBody = (i = 0) => JSON.parse(String((fetchSpy.mock.calls[i][1] as RequestInit).body));
+  const storedCode = () => String(db.inserted.find((r) => typeof r.code === 'string')?.code);
+
+  it('sends the code it stored to Digits first for a number whose prefix routes there, and D7 is not called', async () => {
+    db.tables.platform_config.push({ key: 'sms_routes', value: ROUTES });
+    const res = await send();
+    expect(res.status).toBe(200);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(String(fetchSpy.mock.calls[0][0])).toBe('https://api.totp.digits-cloud.com/api/Otp/Send');
+    expect(digitsBody()).toMatchObject({ phone: PHONE, code: storedCode(), language: 'es' });
+    expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
+    expect(db.inserted.find((r) => r.provider === 'digits')).toMatchObject({ request_id: 'msg-1', status: 'sent' });
+  });
+
+  it('falls back to D7 with the same code when Digits refuses', async () => {
+    db.tables.platform_config.push({ key: 'sms_routes', value: ROUTES });
+    digitsAnswer = { status: 400, json: { success: false, message: 'refused' } };
+    const res = await send();
+    expect(res.status).toBe(200);
+    expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
+    expect(smsText()).toContain(digitsBody().code);
+    expect(digitsBody().code).toBe(storedCode());
+  });
+
+  it('goes to D7 when the Digits keys are missing', async () => {
+    delete env.DIGITS_SECRET_KEY;
+    db.tables.platform_config.push({ key: 'sms_routes', value: ROUTES });
+    const res = await send();
+    expect(res.status).toBe(200);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps D7 first for a number on the default route', async () => {
+    db.tables.platform_config.push({ key: 'sms_routes', value: { default: ['d7', 'digits'] } });
+    await send();
+    expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('tries Digits first on the default route while the D7 balance is empty', async () => {
+    db.tables.platform_config.push({ key: 'sms_routes', value: { default: ['d7', 'digits'] } });
+    db.tables.platform_config.push({ key: 'sms_balance_status', value: 'empty' });
+    const res = await send();
+    expect(res.status).toBe(200);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(digitsBody().code).toBe(storedCode());
+    expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
+  });
 });

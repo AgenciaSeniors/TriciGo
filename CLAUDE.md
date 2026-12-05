@@ -4599,12 +4599,38 @@ Todos los SMS (códigos, avisos de viaje, SOS, campañas) salen por `sendSms()` 
 - **Un prefijo tiene como mucho 6 dígitos, nunca un número entero:** `platform_config` se lee con la clave publicable (00517) y `sms_routes` no es una clave secreta, así que un número ahí sería público.
 - **Si la tabla falta, no se puede leer en 1,5 s o está mal escrita**, todo sale por D7 (`DEFAULT_CHAIN`). El aviso del log dice cuántas entradas se descartaron, nunca cuáles. Un nombre de proveedor que no está registrado se descarta. Una tabla rota o lenta no puede frenar los logins.
 - **Si un proveedor no acepta el mensaje** (error HTTP, error en la respuesta, red, sin su secret), se prueba el siguiente de la lista con el mismo texto y el mismo código. Nunca se genera un código por proveedor ni se manda por dos a la vez. Si ninguno acepta, el resultado conserva el `requestId` del último intento, que `send-sms` guarda en `sms_log.twilio_sid`.
-- **Hoy solo está registrado D7**, así que todo sale como antes. La entrega 2 de TG-37 suma el segundo proveedor y carga la tabla; la entrega 3 pasa al siguiente proveedor también con el acuse de fallo y con el reenvío. D7 acepta los envíos a +536 y los falla después (acuse `un_delivered` a los ~10 s), así que el paso por rechazo solo no les da ruta.
-- **Pendiente para la entrega 2:**
-  - El `fetch` de D7 no tiene límite de tiempo. Antes de registrar un segundo proveedor, cada envío necesita su propio límite: si no, un proveedor colgado impide probar el siguiente.
-  - Un error de red de D7 puede llegar después de que D7 tomó el mensaje. Con dos proveedores, el siguiente mandaría el mismo código otra vez: no rompe nada, pero se paga dos veces. Hay que decidirlo junto con el límite de tiempo.
-  - El límite de 6 dígitos solo vale al leer la tabla: nada impide guardar un número entero en `platform_config.sms_routes`, y esa fila se serviría con la clave publicable. Cuando la clave entre en `KNOWN_KEYS` del panel, hay que rechazar al guardar toda clave que no sea `default` ni un prefijo de 1 a 6 dígitos (en el panel o con una verja en la base).
+- **Desde la entrega 2 hay dos proveedores registrados, D7 y Digits Cloud** (sección siguiente). La entrega 3 pasa al siguiente proveedor también con el acuse de fallo y con el reenvío. D7 acepta los envíos a +536 y los falla después (acuse `un_delivered` a los ~10 s), así que el paso por rechazo solo no les da ruta: por eso los +536 van primero a Digits.
+- **Pendiente:** el límite de 6 dígitos solo vale al leer la tabla: nada impide guardar un número entero en `platform_config.sms_routes`, y esa fila se serviría con la clave publicable. Cuando la clave entre en `KNOWN_KEYS` del panel, hay que rechazar al guardar toda clave que no sea `default` ni un prefijo de 1 a 6 dígitos (en el panel o con una verja en la base).
 - Plan y revisión del plan (Codex, `sms-routes-tg37-plan`, FIX_CONFIRMADO): `docs/superpowers/plans/2026-11-29-sms-routes-tg37-delivery-1.md`.
+
+### Digits Cloud, el segundo proveedor de SMS (TG-37, entrega 2, 2026-12-05)
+
+D7 no entrega a los +5363/+5364 y Prelude tampoco (aceptado y `undeliverable` de ETECSA al segundo, 2026-12-01). Digits Cloud (producto TOTP, portal `portal.totp.digits-cloud.com`) manda desde el código corto de ETECSA **8900**, o sea por una ruta de adentro de Cuba. Su primera prueba, el 2026-12-05, volvió `DELIVERED` de un +5363. Cuesta **$0,01 por segmento** a Cuba, y la cuenta solo manda a 8 países (Cuba, EE. UU., México, Brasil, España, Uruguay, Grecia y Paraguay): cualquier otro se rechaza. Plan: `docs/superpowers/plans/2026-12-05-sms-digits-tg37-delivery-2.md`.
+
+- **`_shared/digits.ts`:** solo lo importa `sms.ts`, y una prueba de `sms.test.ts` falla si otro archivo lo importa o llama a `api.totp.digits-cloud.com`.
+  - Cada pedido lleva `X-Public-Key` y `X-SecretHash`, el HMAC-SHA256 en Base64 del cuerpo exacto con la clave secreta. Secrets: `DIGITS_PUBLIC_KEY` y `DIGITS_SECRET_KEY`. La secreta se ve una sola vez al crear la credencial en el portal (Clientes → TriciGo → API) y va directo a los secrets de Supabase, nunca por un chat.
+  - **Un código de login va a `/api/Otp/Send` con NUESTRO código** (`code`): Digits nunca lo vence, el mismo código puede salir por D7 y por Digits, y `verify-otp` lo sigue comprobando en nuestra base. `/api/Otp/Verify` no se llama. `DIGITS_OTP_TEMPLATE` (opcional) nombra la plantilla. Sin ese secret se usa la plantilla por defecto de la cuenta, que dice "Caduca en 5 min" aunque el código dure más.
+  - **Cualquier otro texto va a `/api/Message/Send`, que está apagado en la cuenta** ("SMS de texto libre: No habilitados. Lo activa un administrador", o sea Digits). Mientras tanto se rechaza y se pasa al siguiente proveedor, igual que hoy. Cuando lo activen, los avisos de viaje y el SOS a los +536 empiezan a llegar sin deploy.
+  - Aceptado es HTTP 2xx, `success: true` y un id de mensaje. Ese id va a `sms_deliveries.request_id` con `provider = 'digits'` y `status = 'sent'`. Sin el webhook de Digits, la fila queda en `sent`: ningún vigilante lee `sent` como falla.
+  - `reference` es `tg-<uuid>`, uno nuevo por envío y nunca armado con el teléfono, porque aparece en su portal y en su webhook.
+  - Los logs llevan la ruta, el estado HTTP, `success`, el id y el `message` con las tiras de 6 dígitos o más tapadas. Nunca el teléfono ni el código, aunque la respuesta repite el teléfono.
+- **Cada proveedor tiene 10 s** (`PROVIDER_SEND_TIMEOUT_MS`, el pendiente de la entrega 1). `sendSms` aborta el pedido con un `AbortSignal`, que `d7.ts` y `digits.ts` le pasan a `fetch`, y además deja de esperar por su cuenta. Un envío cortado por tiempo puede haber salido igual, y entonces el siguiente proveedor manda el mismo texto y el mismo código otra vez: se paga un SMS más y no confunde a nadie.
+- **D7 va al final de la fila mientras su saldo está vacío.** `loadSmsRoutes` lee `sms_balance_status` junto con `sms_routes`, en paralelo y dentro del mismo límite de 1,5 s. Con `empty` (lo escribe `check-sms-balance` a los :07 y :37 cuando el saldo es ≤ `sms_balance_empty_usd`), mueve `d7` al final de cada lista (`demoteProvider`). Si no puede leer el saldo, no cambia nada. Hace falta porque D7 acepta los envíos sin saldo y los falla después (25-11), así que el rechazo nunca saltaría solo. Como mucho pasan unos 30 min entre que D7 se queda sin saldo y la corrida siguiente de `check-sms-balance`.
+- **La tabla de rutas** la carga la 00727 (`ON CONFLICT DO NOTHING`): `{"default": ["d7", "digits"], "+536": ["digits", "d7"]}`. Se puede aplicar antes o después del deploy: el código viejo descarta el nombre `digits`, y sin las claves Digits falla enseguida y se prueba el siguiente. Para poner Digits primero en todos los números se cambia la fila, sin deploy:
+  ```sql
+  UPDATE public.platform_config SET value = '{"default": ["digits", "d7"], "+536": ["digits", "d7"]}'::jsonb WHERE key = 'sms_routes';
+  ```
+- **Pendiente:**
+  - El webhook de entrega de Digits: hay que pedirles los campos, cómo se verifica que el aviso viene de ellos y qué significa cada valor numérico de `status`. Va con la entrega 3.
+  - Un vigilante del saldo de Digits (`GET /api/Account/Balance`). Mientras tanto, conviene prender el aviso de crédito bajo en el portal.
+  - Sacar `+536` de `sms_login_watch_exclude_prefixes` cuando se vean logins reales de +536 por Digits, así el vigilante cubre también a Digits.
+  - Una plantilla de código con nuestro texto, nombrada en `DIGITS_OTP_TEMPLATE`.
+
+```sql
+-- ¿Por dónde salieron los SMS de la última hora?
+SELECT provider, status, count(*) FROM public.sms_deliveries
+WHERE created_at > now() - interval '1 hour' GROUP BY 1, 2 ORDER BY 1, 2;
+```
 
 ### Escrituras directas de clientes que decidían dinero o una revisión (00612, 2026-10-06)
 

@@ -1,7 +1,8 @@
 // ============================================================
 // Shared D7 Networks SMS sender.
 //
-// D7 is TriciGo's SOLE SMS provider (Cuba + rest of world).
+// D7 is TriciGo's main SMS provider (Cuba + rest of world); Digits Cloud
+// (_shared/digits.ts) is the second one since TG-37 delivery 2.
 // Nothing calls this file directly but _shared/sms.ts, which picks the
 // provider per number (TG-37); a guard in sms.test.ts keeps it that way.
 // Twilio + Meta WhatsApp fallback were fully removed 2026-06-07
@@ -37,11 +38,15 @@ const D7_URL = 'https://api.d7networks.com/messages/v1/send';
  *
  * When `opts.tracker` (a service-role Supabase client) is provided,
  * inserts an sms_deliveries row (status 'sent') for DLR correlation.
+ *
+ * `opts.signal` aborts the request: _shared/sms.ts gives every provider a
+ * time limit, so a D7 that hangs does not keep the next provider from
+ * being tried.
  */
 export async function sendSmsViaD7(
   phone: string,
   body: string,
-  opts?: { tracker?: SupabaseClient; eventType?: string; dataCoding?: 'text' | 'unicode' },
+  opts?: { tracker?: SupabaseClient; eventType?: string; dataCoding?: 'text' | 'unicode'; signal?: AbortSignal },
 ): Promise<D7SendResult> {
   const token = Deno.env.get('D7_API_TOKEN');
   if (!token) {
@@ -69,10 +74,12 @@ export async function sendSmsViaD7(
         }],
         message_globals: { originator: sender },
       }),
+      ...(opts?.signal ? { signal: opts.signal } : {}),
     });
   } catch (err) {
-    console.error('[d7] network error:', (err as Error).message);
-    return { ok: false, status: 0, error: (err as Error).message };
+    const aborted = opts?.signal?.aborted === true;
+    console.error(`[d7] ${aborted ? 'timed out' : 'network error'}:`, (err as Error).message);
+    return { ok: false, status: 0, error: aborted ? 'timeout' : (err as Error).message };
   }
 
   const result = await res.json().catch(() => ({} as Record<string, unknown>));

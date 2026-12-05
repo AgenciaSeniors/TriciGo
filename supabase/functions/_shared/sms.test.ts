@@ -4,8 +4,12 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_CHAIN,
+  PROVIDER_SEND_TIMEOUT_MS,
   ROUTES_READ_TIMEOUT_MS,
+  SMS_PROVIDERS,
   d7Provider,
+  demoteProvider,
+  digitsProvider,
   loadSmsRoutes,
   parseSmsRoutes,
   resolveSmsChain,
@@ -16,9 +20,11 @@ import {
   type SmsProviderResult,
 } from './sms.ts';
 
-// Runs the real sms.ts. Replaced: Deno (its env), and _shared/d7.ts, whose calls the D7 provider makes.
+// Runs the real sms.ts. Replaced: Deno (its env), and _shared/d7.ts and _shared/digits.ts, whose calls the providers make.
 const d7 = vi.hoisted(() => ({ sendSmsViaD7: vi.fn() }));
 vi.mock('./d7.ts', () => d7);
+const digits = vi.hoisted(() => ({ sendSmsViaDigits: vi.fn(), digitsConfigured: vi.fn(() => false) }));
+vi.mock('./digits.ts', () => digits);
 
 const env: Record<string, string> = {};
 beforeEach(() => {
@@ -150,13 +156,40 @@ function fakeDb(answer: { data?: unknown; error?: unknown } | Error | 'hang') {
   return Object.assign(db, { reads, signals });
 }
 
+/** A fake service client that answers each platform_config key on its own (a missing key: no row). */
+function fakeDbByKey(answers: Record<string, { data?: unknown; error?: unknown } | Error>) {
+  const keys: string[] = [];
+  const db = {
+    from: () => {
+      let key = '';
+      const q = {
+        select: () => q,
+        eq: (_col: string, value: string) => {
+          key = value;
+          keys.push(value);
+          return q;
+        },
+        abortSignal: () => q,
+        maybeSingle: () => {
+          const answer = answers[key] ?? { data: null };
+          if (answer instanceof Error) return Promise.reject(answer);
+          return Promise.resolve({ data: answer.data ?? null, error: answer.error ?? null });
+        },
+      };
+      return q;
+    },
+  };
+  return Object.assign(db, { keys });
+}
+
 const MESSAGE: SmsMessage = { phone: '+5363555012', body: 'Tu código TriciGo es 482915.', code: '482915', eventType: 'otp' };
 
 describe('loadSmsRoutes', () => {
   it('reads platform_config.sms_routes', async () => {
     const db = fakeDb({ data: { value: { '+536': ['d7'] } } });
     expect(await loadSmsRoutes(db as never)).toEqual({ '+536': ['d7'] });
-    expect(db.reads).toEqual(['platform_config']);
+    // The sms_routes row and the sms_balance_status row, read together.
+    expect(db.reads).toEqual(['platform_config', 'platform_config']);
   });
 
   it('is null with no row, a read error, a client that throws or a table that is not one', async () => {
@@ -183,6 +216,37 @@ describe('loadSmsRoutes', () => {
     expect(logged).not.toContain('12025550199');
     expect(logged).not.toContain('future-provider');
     expect(logged).not.toContain('x9');
+  });
+
+  describe('with the D7 balance empty (sms_balance_status)', () => {
+    const ROUTES = { data: { value: { default: ['d7', 'digits'], '+536': ['digits', 'd7'] } } };
+
+    it('reads sms_routes and sms_balance_status', async () => {
+      const db = fakeDbByKey({ sms_routes: ROUTES });
+      await loadSmsRoutes(db as never);
+      expect(db.keys.sort()).toEqual(['sms_balance_status', 'sms_routes']);
+    });
+
+    it.each([['empty'], ['"empty"'], [' empty ']])('tries D7 last while the status is %j', async (value) => {
+      const db = fakeDbByKey({ sms_routes: ROUTES, sms_balance_status: { data: { value } } });
+      expect(await loadSmsRoutes(db as never)).toEqual({ default: ['digits', 'd7'], '+536': ['digits', 'd7'] });
+    });
+
+    it.each([['ok'], ['low'], ['short'], [null], [{ status: 'empty' }]])('leaves the table as it is with %j', async (value) => {
+      const db = fakeDbByKey({ sms_routes: ROUTES, sms_balance_status: { data: { value } } });
+      expect(await loadSmsRoutes(db as never)).toEqual(ROUTES.data.value);
+    });
+
+    it('leaves the table as it is when the balance cannot be read', async () => {
+      expect(await loadSmsRoutes(fakeDbByKey({ sms_routes: ROUTES, sms_balance_status: { error: { message: 'boom' } } }) as never))
+        .toEqual(ROUTES.data.value);
+      expect(await loadSmsRoutes(fakeDbByKey({ sms_routes: ROUTES, sms_balance_status: new Error('network') }) as never))
+        .toEqual(ROUTES.data.value);
+    });
+
+    it('is still null (D7 alone) with no table', async () => {
+      expect(await loadSmsRoutes(fakeDbByKey({ sms_balance_status: { data: { value: 'empty' } } }) as never)).toBeNull();
+    });
   });
 
   describe('a read that does not answer', () => {
@@ -264,12 +328,67 @@ describe('sendSms', () => {
     expect(res).toEqual({ ok: false, status: 0, error: 'sms_not_configured', attempts: [] });
   });
 
+  describe('a provider that does not answer', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    /** A provider whose send never settles; it keeps the signal it got. */
+    function hangingProvider(name: string) {
+      const signals: AbortSignal[] = [];
+      const provider: SmsProvider = {
+        name,
+        configured: () => true,
+        send: (_message, _db, signal) => {
+          if (signal) signals.push(signal);
+          return new Promise(() => {});
+        },
+      };
+      return Object.assign(provider, { signals });
+    }
+
+    it('aborts it after the time limit and tries the next one with the same message', async () => {
+      const a = hangingProvider('a');
+      const b = fakeProvider('b');
+      const sent = sendSms(MESSAGE, { chain: [a, b], sendTimeoutMs: 50 });
+      await vi.advanceTimersByTimeAsync(49);
+      expect(b.calls).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      const res = await sent;
+      expect(a.signals[0].aborted).toBe(true);
+      expect(res).toMatchObject({ ok: true, provider: 'b' });
+      expect(b.calls).toEqual([MESSAGE]);
+      expect(res.attempts[0]).toEqual({ provider: 'a', ok: false, status: 0, error: 'timeout' });
+    });
+
+    it('uses PROVIDER_SEND_TIMEOUT_MS by default', async () => {
+      const a = hangingProvider('a');
+      const sent = sendSms(MESSAGE, { chain: [a] });
+      await vi.advanceTimersByTimeAsync(PROVIDER_SEND_TIMEOUT_MS);
+      expect(await sent).toMatchObject({ ok: false, error: 'timeout' });
+    });
+
+    it('gives a provider that answers in time a signal that is not aborted', async () => {
+      let got: AbortSignal | undefined;
+      const a: SmsProvider = {
+        name: 'a',
+        configured: () => true,
+        send: async (_m, _db, signal) => {
+          got = signal;
+          return { ok: true, status: 200, requestId: 'a-1' };
+        },
+      };
+      await sendSms(MESSAGE, { chain: [a] });
+      await vi.advanceTimersByTimeAsync(PROVIDER_SEND_TIMEOUT_MS);
+      expect(got?.aborted).toBe(false);
+    });
+  });
+
   it('reads the table once from db when it gets no chain or routes', async () => {
     const db = fakeDb({ data: { value: { default: ['b', 'a'] } } });
     const a = fakeProvider('a');
     const b = fakeProvider('b', [{ ok: false, status: 400 }]);
     const res = await sendSms(MESSAGE, { db: db as never, providers: { a, b } });
-    expect(db.reads).toEqual(['platform_config']);
+    expect(db.reads).toEqual(['platform_config', 'platform_config']);
     expect(res.provider).toBe('a');
     expect(b.calls).toHaveLength(1);
   });
@@ -289,6 +408,16 @@ describe('smsChainFor', () => {
     const b = fakeProvider('b');
     const chain = await smsChainFor('+5363555012', { routes: { '+536': ['b', 'a'] }, providers: { a, b } });
     expect(chain.map((p) => p.name)).toEqual(['b', 'a']);
+  });
+
+  it('knows Digits Cloud in the real registry', async () => {
+    expect(Object.keys(SMS_PROVIDERS)).toEqual(['d7', 'digits']);
+    const chain = await smsChainFor('+5363555012', { routes: { default: ['d7', 'digits'], '+536': ['digits', 'd7'] } });
+    expect(chain).toEqual([digitsProvider, d7Provider]);
+    expect(await smsChainFor('+5355512345', { routes: { default: ['d7', 'digits'], '+536': ['digits', 'd7'] } })).toEqual([
+      d7Provider,
+      digitsProvider,
+    ]);
   });
 
   it('is D7 alone with the real registry and no table', async () => {
@@ -321,6 +450,56 @@ describe('d7Provider', () => {
     expect(d7Provider.configured()).toBe(false);
     env.D7_API_TOKEN = 'd7-test';
     expect(d7Provider.configured()).toBe(true);
+  });
+});
+
+describe('d7Provider and the time limit', () => {
+  it('passes the signal to D7 when it gets one', async () => {
+    d7.sendSmsViaD7.mockReset();
+    d7.sendSmsViaD7.mockResolvedValue({ ok: true, status: 200, requestId: 'req-1' });
+    const signal = new AbortController().signal;
+    await d7Provider.send({ phone: '+5355512345', body: 'hola' }, undefined, signal);
+    expect(d7.sendSmsViaD7.mock.calls[0][2]).toEqual({ tracker: undefined, eventType: undefined, signal });
+  });
+});
+
+describe('digitsProvider', () => {
+  beforeEach(() => {
+    digits.sendSmsViaDigits.mockReset();
+    digits.sendSmsViaDigits.mockResolvedValue({ ok: true, status: 200, requestId: 'msg-1' });
+  });
+
+  it('passes the phone, the text, OUR code, the event, the tracker and the signal', async () => {
+    const db = {} as never;
+    const signal = new AbortController().signal;
+    const res = await digitsProvider.send(MESSAGE, db, signal);
+    expect(res).toEqual({ ok: true, status: 200, requestId: 'msg-1' });
+    expect(digits.sendSmsViaDigits).toHaveBeenCalledWith(
+      { phone: MESSAGE.phone, body: MESSAGE.body, code: '482915', eventType: 'otp' },
+      { tracker: db, signal },
+    );
+  });
+
+  it('is configured when _shared/digits.ts says so', () => {
+    digits.digitsConfigured.mockReturnValueOnce(true);
+    expect(digitsProvider.configured()).toBe(true);
+    expect(digitsProvider.configured()).toBe(false);
+  });
+});
+
+describe('demoteProvider', () => {
+  it('moves the provider to the end of every list that has another one', () => {
+    expect(demoteProvider({ default: ['d7', 'digits'], '+536': ['digits', 'd7'], '+1': ['d7'] }, 'd7')).toEqual({
+      default: ['digits', 'd7'],
+      '+536': ['digits', 'd7'],
+      '+1': ['d7'],
+    });
+  });
+
+  it('leaves lists without it alone and does not change the input', () => {
+    const routes = { default: ['d7', 'digits'], '+52': ['digits'] };
+    expect(demoteProvider(routes, 'd7')).toEqual({ default: ['digits', 'd7'], '+52': ['digits'] });
+    expect(routes.default).toEqual(['d7', 'digits']);
   });
 });
 
@@ -362,6 +541,41 @@ describe('only sms.ts talks to D7', () => {
     const importers = sources(functionsDir)
       .map((file) => relative(functionsDir, file).replaceAll('\\', '/'))
       .filter((fileRel) => fileRel !== '_shared/d7.ts' && talksToD7(readFileSync(join(functionsDir, fileRel), 'utf8'), fileRel));
+    expect(importers).toEqual(['_shared/sms.ts']);
+  });
+});
+
+describe('only sms.ts talks to Digits Cloud', () => {
+  const functionsDir = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const sources = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+      const path = join(dir, e.name);
+      if (e.isDirectory()) return sources(path);
+      return e.name.endsWith('.ts') && !e.name.endsWith('.test.ts') ? [path] : [];
+    });
+  const SPECIFIER_RE = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(['"])(\.{1,2}\/[^'"]+)\1/g;
+
+  /** Whether `source`, the file `fileRel` (relative to supabase/functions), reaches Digits' sender. */
+  const talksToDigits = (source: string, fileRel: string): boolean => {
+    for (const match of source.matchAll(SPECIFIER_RE)) {
+      if (posix.normalize(posix.join(posix.dirname(fileRel), match[2])) === '_shared/digits.ts') return true;
+    }
+    return source.includes('api.totp.digits-cloud.com');
+  };
+
+  it.each([
+    ['a named import', 'x/index.ts', "import { sendSmsViaDigits } from '../_shared/digits.ts';", true],
+    ['a dynamic import', 'x/index.ts', "const d = await import('../_shared/digits.ts');", true],
+    ['a raw call to the API', 'x/index.ts', "await fetch('https://api.totp.digits-cloud.com/api/Otp/Send', {});", true],
+    ['the sender of this file', 'x/index.ts', "import { sendSms } from '../_shared/sms.ts';", false],
+  ])('sees %s', (_label, fileRel, source, expected) => {
+    expect(talksToDigits(source, fileRel)).toBe(expected);
+  });
+
+  it('no function reaches _shared/digits.ts or the Digits API but _shared/sms.ts', () => {
+    const importers = sources(functionsDir)
+      .map((file) => relative(functionsDir, file).replaceAll('\\', '/'))
+      .filter((fileRel) => fileRel !== '_shared/digits.ts' && talksToDigits(readFileSync(join(functionsDir, fileRel), 'utf8'), fileRel));
     expect(importers).toEqual(['_shared/sms.ts']);
   });
 });
