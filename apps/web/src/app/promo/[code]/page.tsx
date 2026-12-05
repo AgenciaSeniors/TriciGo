@@ -81,7 +81,7 @@ export default function PromoLandingPage() {
         {/* Logo */}
         <div style={{ marginBottom: 'var(--space-lg)' }}>
           <h1 style={{ fontSize: 'var(--text-3xl)', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
-            Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
+            Trici<span style={{ color: 'var(--primary-display)' }}>Go</span>
           </h1>
         </div>
 

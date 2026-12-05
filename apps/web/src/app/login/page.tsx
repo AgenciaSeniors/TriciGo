@@ -410,7 +410,7 @@ export default function LoginPage() {
         {/* Brand */}
         <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
           <h1 style={{ fontSize: '2.5rem', fontWeight: 800, margin: 0 }}>
-            Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
+            Trici<span style={{ color: 'var(--primary-display)' }}>Go</span>
           </h1>
           <p style={{ color: 'var(--text-tertiary)', fontSize: '0.9rem', marginTop: '0.5rem' }}>
             {t('auth.subtitle')}

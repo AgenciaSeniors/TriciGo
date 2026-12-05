@@ -131,6 +131,15 @@ describe('orange text and orange buttons (TG-57)', () => {
     expect(SYSTEM_DARK['--primary-on-white']).toBeUndefined();
   });
 
+  it('the brand orange reaches the 3:1 of large text on every background, for --primary-display', () => {
+    expect(CSS).toMatch(/--primary-display:\s*var\(--primary\);/);
+    for (const theme of [LIGHT, DARK, SYSTEM_DARK]) {
+      for (const bg of BACKGROUNDS) {
+        expect(contrast(theme['--primary']!, theme[bg]!), `--primary on ${bg}`).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+
   it('the brand orange itself does not change', () => {
     expect(LIGHT['--primary']).toBe('#ff4d00');
     expect(DARK['--primary']).toBe('#ff6d38');

@@ -118,7 +118,7 @@ export default function HomeClient() {
             <div>
               <h1>
                 {t('home.hero_title_1')}<br />
-                <span style={{ color: 'var(--primary-text)' }}>{t('home.hero_title_2')}</span>
+                <span style={{ color: 'var(--primary-display)' }}>{t('home.hero_title_2')}</span>
               </h1>
               <p>{t('home.hero_subtitle')}</p>
               <div className="hero__buttons">

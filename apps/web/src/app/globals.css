@@ -82,6 +82,9 @@
   /* Orange text on a surface that stays white in every theme (a white button
      on an orange section): it cannot follow the theme. */
   --primary-on-white: #b23600;
+  /* Orange for large text (the accent of an h1 or h2): 3:1 is enough there, so
+     it keeps the brand orange in every theme. */
+  --primary-display: var(--primary);
   --text: #111111;
   --text-primary: #1a1a1a;
   --text-secondary: #666;
@@ -450,9 +453,10 @@ body {
   background: var(--bg-light);
 }
 
+/* TG-57: text on the brand orange is black, as on the orange buttons. */
 .section--orange {
   background: var(--primary);
-  color: #ffffff;
+  color: var(--on-primary);
 }
 
 .container {
@@ -892,15 +896,20 @@ a.bento-tile:hover {
 .bento-tile--primary {
   background: var(--gradient-primary);
   border-color: transparent;
-  color: #fff;
+  color: var(--on-primary);  /* TG-57 */
 }
 .bento-tile--primary h3,
-.bento-tile--primary p { color: #fff; }
-.bento-tile--primary p { color: rgba(255, 255, 255, 0.92); }
+.bento-tile--primary p { color: var(--on-primary); }
 .bento-tile--primary .bento-icon {
-  background: rgba(255, 255, 255, 0.18);
-  color: #fff;
+  background: rgba(0, 0, 0, 0.1);
+  color: var(--on-primary);
 }
+.bento-tile--primary .bento-btn--ghost {
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--on-primary);
+  border-color: rgba(0, 0, 0, 0.35);
+}
+.bento-tile--primary .bento-btn--ghost:hover { background: rgba(0, 0, 0, 0.12); }
 
 /* Dark (corporate) variant */
 .bento-tile--dark {
@@ -1401,7 +1410,7 @@ a.bento-tile:hover {
   padding: 1.5rem;
   border-radius: 1rem;
   background: var(--primary);
-  color: white;
+  color: var(--on-primary);  /* TG-57 */
   margin-bottom: 1.5rem;
 }
 
