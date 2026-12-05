@@ -13,7 +13,7 @@
 // data: { full_name, reason }  (reason may be empty)
 // ============================================================
 
-import { wrapHtml, COLORS, FONT_STACK, escapeHtml, detailRow } from './_layout.ts';
+import { wrapHtml, COLORS, FONT_STACK, detailRow, greeting } from './_layout.ts';
 
 export interface DriverRejectedData {
   full_name: string;
@@ -23,7 +23,6 @@ export interface DriverRejectedData {
 export const driverRejectedSubject = 'Tu solicitud TriciGo Conductor — actualización';
 
 export function driverRejectedHtml(data: DriverRejectedData): string {
-  const name = data.full_name?.trim() || 'Hola';
   const reason = data.reason?.trim();
 
   const reasonBlock = reason
@@ -32,7 +31,7 @@ export function driverRejectedHtml(data: DriverRejectedData): string {
 
   const body = `
     <p style="margin: 0 0 16px; font-family: ${FONT_STACK}; font-size: 16px; color: ${COLORS.ink};">
-      Hola, <strong>${escapeHtml(name)}</strong>.
+      ${greeting(data.full_name)}
     </p>
     <p style="margin: 0 0 16px;">
       Revisamos tu solicitud para ser conductor en TriciGo y por ahora
