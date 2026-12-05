@@ -4,9 +4,9 @@ name: Build
 # PR and not at deploy or OTA time.
 #
 # - web and admin: the same `next build` as deploy-web.yml and deploy-admin.yml (same actions and
-#   Node), then the standalone server is started and asked for a few routes. The web's pages are
-#   also opened in Chromium (scripts/ci/smoke-web-browser.mjs): a 'use client' page that crashes in
-#   the browser still answers 200.
+#   Node), then the standalone server is started and asked for a few routes. Pages of the web and
+#   of the panel are also opened in Chromium (scripts/ci/smoke-web-browser.mjs): a 'use client'
+#   page that crashes in the browser still answers 200.
 # - client and driver: the same `expo export` as eas-update.yml (same actions and Node). Without the
 #   EXPO_PUBLIC_* values: this checks that the apps bundle, and eas-update.yml still checks the
 #   values before it publishes an OTA.
@@ -89,7 +89,13 @@ jobs:
       # exception, a streamed Suspense boundary left hidden, sideways scrolling, or missing content.
       # The browser reads production Supabase with the public key, as tricigo.com does.
       - name: Open web pages in Chromium
-        run: node "$RUNNER_TEMP/rules/smoke-web-browser.mjs" 3103
+        run: node "$RUNNER_TEMP/rules/smoke-web-browser.mjs" web 3103
+
+      # The same checks on six pages of the panel, without a session (CI has no panel account):
+      # /login, /forgot-password, an unknown invitation, /sin-acceso, and two protected pages the
+      # middleware must send to /login with the page in `redirect`.
+      - name: Open admin pages in Chromium
+        run: node "$RUNNER_TEMP/rules/smoke-web-browser.mjs" admin 3104
 
       # The PR's own copy of the browser smoke is never run above. Its tests run here, last, so a
       # broken check is caught before it reaches master, where it would judge every PR.
