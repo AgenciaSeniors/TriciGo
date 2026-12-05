@@ -35,6 +35,8 @@ export default defineConfig({
       '../../supabase/functions/send-team-digest/*.test.ts',
       '../../supabase/functions/team-digest-unsubscribe/*.test.ts',
       '../../supabase/functions/notify-document-rejection/*.test.ts',
+      // notify-business-movement: supabase-js replaced with vi.mock, Resend (fetch) stubbed.
+      '../../supabase/functions/notify-business-movement/*.test.ts',
       // register-login-device: supabase-js replaced with vi.mock, the rate limiter too.
       '../../supabase/functions/register-login-device/*.test.ts',
       // process-netopia-webhook: supabase-js and jose (both esm.sh) replaced with vi.mock.

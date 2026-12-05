@@ -8,7 +8,10 @@
 //
 // Business email is read from platform_config.business_notification_email
 // (set via admin /settings/platform-config). If not configured, no-op.
-// Uses Resend (same as send-email function).
+// Uses Resend (same as send-email function). The setting holds several
+// addresses separated by commas, and Resend takes several recipients only
+// as an array: each address gets its own e-mail, as in the team's other
+// alerts (_shared/recipient-list.ts).
 //
 // BUG-181 fix: this EF previously had NO authentication. Any
 // authenticated user could spam the business email by calling
@@ -18,6 +21,7 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { getServiceKey, isServiceKeyToken } from '../_shared/service-key.ts';
+import { recipientList } from '../_shared/recipient-list.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map(s => s.trim()).filter(Boolean);
 
@@ -107,12 +111,9 @@ Deno.serve(async (req) => {
       .eq('key', 'business_notification_email')
       .single();
 
-    const rawValue = cfg?.value;
-    const businessEmail = typeof rawValue === 'string'
-      ? (rawValue.startsWith('"') ? JSON.parse(rawValue) : rawValue)
-      : rawValue;
+    const recipients = recipientList(cfg?.value);
 
-    if (!businessEmail || typeof businessEmail !== 'string' || !businessEmail.includes('@')) {
+    if (recipients.length === 0) {
       console.log('[notify-business-movement] No business email configured — skipping');
       return new Response(JSON.stringify({ ok: true, skipped: 'no_email_configured' }), {
         status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -211,27 +212,45 @@ Deno.serve(async (req) => {
       });
     }
 
-    const r = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${resendApiKey}` },
-      body: JSON.stringify({
-        from: 'TriciGo <noreply@tricigo.com>',
-        reply_to: 'soporte@tricigo.com', // replies reach the support inbox
-        to: businessEmail,
-        subject,
-        html,
-      }),
-    });
+    // One e-mail per address, one after the other: a refused address does not stop the rest.
+    const emailIds: string[] = [];
+    const errors: unknown[] = [];
+    for (const [index, to] of recipients.entries()) {
+      try {
+        const r = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${resendApiKey}` },
+          body: JSON.stringify({
+            from: 'TriciGo <noreply@tricigo.com>',
+            reply_to: 'soporte@tricigo.com', // replies reach the support inbox
+            to: [to],
+            subject,
+            html,
+          }),
+        });
+        const result = await r.json().catch(() => null);
+        if (r.ok && result?.id) {
+          emailIds.push(result.id);
+        } else {
+          // The recipient's position in the list, not the address.
+          console.error(`[notify-business-movement] Resend refused recipient #${index + 1}:`, r.status, result);
+          errors.push(result ?? { status: r.status });
+        }
+      } catch (err) {
+        console.error(`[notify-business-movement] Resend call for recipient #${index + 1} threw:`, (err as Error).message);
+        errors.push({ error: (err as Error).message });
+      }
+    }
 
-    const result = await r.json();
-    if (!r.ok) {
-      console.error('[notify-business-movement] Resend error:', result);
-      return new Response(JSON.stringify({ ok: false, error: 'send_failed', detail: result }), {
+    const sent = emailIds.length;
+    const failed = errors.length;
+    if (sent === 0) {
+      return new Response(JSON.stringify({ ok: false, error: 'send_failed', sent, failed, detail: errors }), {
         status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 
-    return new Response(JSON.stringify({ ok: true, email_id: result.id }), {
+    return new Response(JSON.stringify({ ok: true, sent, failed, email_ids: emailIds }), {
       status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
   } catch (err) {
