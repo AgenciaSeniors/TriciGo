@@ -297,6 +297,8 @@
     "delivery_instructions": "Special instructions (optional)",
     "delivery_choose_vehicle": "Choose a vehicle for your delivery",
     "delivery_incompatible": "Not compatible with your package",
+    "delivery_no_vehicle_fits": "No vehicle can carry this package. Check the weight, the measurements or the category.",
+    "delivery_vehicle_blocked": "That vehicle cannot carry this package. Choose another one.",
     "category_documentos": "Documents",
     "category_comida": "Food",
     "category_paquete_pequeno": "Small package",

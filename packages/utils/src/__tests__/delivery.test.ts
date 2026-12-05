@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { isCargoRide, deliveryVehicleToSlug } from '../delivery';
+import {
+  isCargoRide,
+  deliveryVehicleToSlug,
+  isPackageCompatible,
+  deliveryVehicleOptions,
+  DELIVERY_VEHICLE_TYPES,
+  type VehicleCargoCapabilities,
+} from '../delivery';
 
 // The driver's active-trip badge asked `service_type === 'triciclo_cargo'`,
 // which is never the service type of a mensajería order: those are stored with
@@ -42,8 +49,8 @@ describe('deliveryVehicleToSlug', () => {
     expect(deliveryVehicleToSlug('moto')).toBe('moto_standard');
     expect(deliveryVehicleToSlug('triciclo')).toBe('triciclo_basico');
     expect(deliveryVehicleToSlug('auto')).toBe('auto_standard');
-    // confort prices at confort rates; find_best_drivers pools auto% so it
-    // still dispatches across auto and confort drivers.
+    // confort prices at confort rates, and since 00650 dispatch offers it
+    // only to confort drivers.
     expect(deliveryVehicleToSlug('confort')).toBe('auto_confort');
   });
 
@@ -51,5 +58,88 @@ describe('deliveryVehicleToSlug', () => {
     for (const v of ['moto', 'triciclo', 'auto', 'confort'] as const) {
       expect(deliveryVehicleToSlug(v)).not.toBe('mensajeria');
     }
+  });
+});
+
+// get_cargo_vehicle_caps returns, per vehicle type, the largest limit any
+// active cargo vehicle declares, the union of their categories and how many
+// there are. A vehicle with no limit for a dimension is skipped by dispatch
+// (find_best_drivers: `v.max_cargo_weight_kg IS NOT NULL AND ... >= weight`),
+// so a type where no vehicle declares the limit cannot take a package that
+// states it.
+function caps(type: VehicleCargoCapabilities['type'], over: Partial<VehicleCargoCapabilities> = {}): VehicleCargoCapabilities {
+  return {
+    type,
+    maxWeightKg: 20,
+    maxLengthCm: 60,
+    maxWidthCm: 40,
+    maxHeightCm: 40,
+    acceptedCategories: ['documentos', 'comida', 'paquete_pequeno'],
+    availableCount: 3,
+    ...over,
+  };
+}
+
+describe('isPackageCompatible', () => {
+  it('accepts a package inside every limit', () => {
+    expect(isPackageCompatible({ weightKg: 5, lengthCm: 30, category: 'comida' }, caps('moto'))).toEqual({ compatible: true });
+  });
+
+  it('names the first limit the package passes', () => {
+    expect(isPackageCompatible({ weightKg: 25 }, caps('moto')).reason).toBe('exceeds_weight');
+    expect(isPackageCompatible({ lengthCm: 61 }, caps('moto')).reason).toBe('exceeds_length');
+    expect(isPackageCompatible({ widthCm: 41 }, caps('moto')).reason).toBe('exceeds_width');
+    expect(isPackageCompatible({ heightCm: 41 }, caps('moto')).reason).toBe('exceeds_height');
+    expect(isPackageCompatible({ category: 'fragil' }, caps('moto')).reason).toBe('category_not_accepted');
+  });
+
+  it('treats a limit no vehicle declares as one the package cannot meet, like dispatch', () => {
+    expect(isPackageCompatible({ weightKg: 1 }, caps('moto', { maxWeightKg: null })).reason).toBe('exceeds_weight');
+    expect(isPackageCompatible({ lengthCm: 1 }, caps('moto', { maxLengthCm: null })).reason).toBe('exceeds_length');
+    expect(isPackageCompatible({ widthCm: 1 }, caps('moto', { maxWidthCm: null })).reason).toBe('exceeds_width');
+    expect(isPackageCompatible({ heightCm: 1 }, caps('moto', { maxHeightCm: null })).reason).toBe('exceeds_height');
+    expect(isPackageCompatible({ category: 'comida' }, caps('moto', { acceptedCategories: [] })).reason).toBe('category_not_accepted');
+  });
+
+  it('ignores a limit the package does not state', () => {
+    const none = caps('moto', { maxWeightKg: null, maxLengthCm: null, maxWidthCm: null, maxHeightCm: null, acceptedCategories: [] });
+    expect(isPackageCompatible({}, none)).toEqual({ compatible: true });
+  });
+
+  it('blocks a type with no cargo vehicles', () => {
+    expect(isPackageCompatible({}, caps('moto', { availableCount: 0 })).reason).toBe('no_vehicles_available');
+  });
+});
+
+describe('deliveryVehicleOptions', () => {
+  it('lists the four delivery vehicles in the order both pickers show', () => {
+    expect(DELIVERY_VEHICLE_TYPES).toEqual(['moto', 'triciclo', 'auto', 'confort']);
+    expect(deliveryVehicleOptions([], {}).map((o) => o.type)).toEqual(['moto', 'triciclo', 'auto', 'confort']);
+  });
+
+  it('blocks nothing while the capabilities are unknown (loading, or the read failed)', () => {
+    // A failed read is not "no vehicle can carry it": the rider app used to
+    // grey out all four for the rest of the session after one failed request.
+    const options = deliveryVehicleOptions(null, { weightKg: 500, category: 'fragil' });
+    expect(options.every((o) => o.compatibility.compatible)).toBe(true);
+  });
+
+  it('blocks a vehicle type that has no cargo vehicles in a loaded list', () => {
+    const options = deliveryVehicleOptions([caps('moto'), caps('auto')], {});
+    expect(options.find((o) => o.type === 'triciclo')!.compatibility).toEqual({ compatible: false, reason: 'no_vehicles_available' });
+    expect(options.find((o) => o.type === 'moto')!.compatibility.compatible).toBe(true);
+  });
+
+  it('checks every stated limit against each type', () => {
+    const options = deliveryVehicleOptions(
+      [caps('moto', { maxWidthCm: 30 }), caps('triciclo', { maxWidthCm: 120 }), caps('auto'), caps('confort')],
+      { weightKg: 4, widthCm: 50, category: 'paquete_pequeno' },
+    );
+    expect(options.map((o) => [o.type, o.compatibility.reason ?? 'ok'])).toEqual([
+      ['moto', 'exceeds_width'],
+      ['triciclo', 'ok'],
+      ['auto', 'exceeds_width'],
+      ['confort', 'exceeds_width'],
+    ]);
   });
 });

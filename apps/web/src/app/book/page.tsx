@@ -1,12 +1,12 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { useTranslation } from '@tricigo/i18n';
-import { formatTRC, formatTRCasUSD, formatCUP, findNearestPreset, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill } from '@tricigo/utils';
-import type { LocationPreset } from '@tricigo/utils';
+import { formatTRC, formatTRCasUSD, formatCUP, findNearestPreset, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions } from '@tricigo/utils';
+import type { LocationPreset, VehicleCargoCapabilities } from '@tricigo/utils';
 import { rideService, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, type SignupPromotion } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug, PaymentMethod, NearbyVehicle, VehicleType, CorporateAccount, PackageCategory, RidePreferences } from '@tricigo/types';
 import { useGeolocation } from '../../hooks/useGeolocation';
@@ -17,6 +17,7 @@ import { useAuth } from '../providers';
 import { AddressAutocomplete } from '@/components/AddressAutocomplete';
 import { SplitInviteBanner } from '@/components/SplitInviteBanner';
 import { HomeDashboard } from '@/components/HomeDashboard';
+import { DeliveryVehiclePicker, blockedReason, packageSpecsFromForm, reasonLang } from '@/components/DeliveryVehiclePicker';
 
 /* Dynamic import — Mapbox GL JS requires `window` */
 function MapLoadingFallback() {
@@ -70,7 +71,7 @@ function isValidRecipientPhone(phone: string): boolean {
 
 export default function BookPage() {
   const router = useRouter();
-  const { t } = useTranslation('web');
+  const { t, i18n } = useTranslation('web');
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const mapboxToken = process.env.NEXT_PUBLIC_MAPBOX_TOKEN || '';
 
@@ -269,6 +270,25 @@ export default function BookPage() {
     package_width_cm: '',
     package_height_cm: '',
   });
+
+  // Which vehicles can take this package (TG-9 point 2). Dispatch skips a
+  // vehicle that cannot (00524), so picking one that none can gets zero offers.
+  // Read once a delivery is chosen. Until it arrives, or if the read fails,
+  // nothing is blocked: the server still filters.
+  const [cargoCaps, setCargoCaps] = useState<VehicleCargoCapabilities[] | null>(null);
+  useEffect(() => {
+    if (serviceType !== 'mensajeria' || cargoCaps) return;
+    let alive = true;
+    deliveryService.getCargoVehicleCaps()
+      .then((caps) => { if (alive) setCargoCaps(caps); })
+      .catch(() => { /* unknown: deliveryVehicleOptions blocks nothing */ });
+    return () => { alive = false; };
+  }, [serviceType, cargoCaps]);
+  const deliveryOptions = useMemo(
+    () => deliveryVehicleOptions(cargoCaps, packageSpecsFromForm(deliveryDetails)),
+    [cargoCaps, deliveryDetails],
+  );
+  const deliveryLang = reasonLang(i18n.language);
 
   /* ─── Nearby vehicles state ─── */
   const [nearbyVehicles, setNearbyVehicles] = useState<NearbyVehicle[]>([]);
@@ -807,6 +827,13 @@ export default function BookPage() {
       }
       if (!isValidRecipientPhone(deliveryDetails.recipient_phone)) {
         setError(t('book.delivery_phone_invalid', { defaultValue: 'Ingresa un número de teléfono válido para el destinatario' }));
+        return;
+      }
+      // The vehicle stays selected when a new weight, measure or category
+      // rules it out: say so instead of booking a delivery nobody is offered.
+      const chosen = deliveryOptions.find((o) => o.type === serviceTypeToVehicleType(deliveryVehicle));
+      if (blockedReason(chosen, deliveryLang)) {
+        setError(t('book.delivery_vehicle_blocked', { defaultValue: 'Ese vehículo no puede llevar este paquete. Elige otro.' }));
         return;
       }
     }
@@ -1536,33 +1563,17 @@ export default function BookPage() {
               {/* Vehicle selector for delivery */}
               <div style={{ marginBottom: '0.75rem' }}>
                 <label style={labelStyle}>{t('book.delivery_choose_vehicle', { defaultValue: 'Vehículo para el envío' })} *</label>
-                <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.35rem', flexWrap: 'wrap' }}>
-                  {([
-                    { slug: 'moto_standard' as ServiceTypeSlug, icon: '/images/vehicles/moto.png', label: 'Moto' },
-                    { slug: 'triciclo_basico' as ServiceTypeSlug, icon: '/images/vehicles/triciclo.png', label: 'Triciclo' },
-                    { slug: 'auto_standard' as ServiceTypeSlug, icon: '/images/vehicles/auto.png', label: 'Auto' },
-                    { slug: 'auto_confort' as ServiceTypeSlug, icon: '/images/vehicles/confort.png', label: 'Confort' },
-                  ]).map(v => {
-                    const vEst = allEstimates[v.slug];
-                    return (
-                    <button key={v.slug} type="button"
-                      onClick={() => setDeliveryVehicle(v.slug)}
-                      style={{
-                        display: 'flex', alignItems: 'center', gap: '0.35rem',
-                        padding: '0.45rem 0.7rem', borderRadius: '0.6rem', fontSize: '0.75rem', fontWeight: 600,
-                        border: deliveryVehicle === v.slug ? '2px solid var(--primary)' : '1px solid var(--border)',
-                        background: deliveryVehicle === v.slug ? 'rgba(255,77,0,0.08)' : 'var(--bg-card)',
-                        color: deliveryVehicle === v.slug ? 'var(--primary)' : 'var(--text-secondary)',
-                        cursor: 'pointer', transition: 'all 0.15s',
-                      }}
-                    >
-                      <img src={v.icon} alt={v.label} style={{ width: 22, height: 22, objectFit: 'contain' }} />
-                      {v.label}
-                      {vEst && <span style={{ fontSize: '0.65rem', opacity: 0.8 }}>{formatPrice(vEst.estimated_fare_cup, vEst.estimated_fare_trc)}</span>}
-                    </button>
-                    );
-                  })}
-                </div>
+                <DeliveryVehiclePicker
+                  selected={deliveryVehicle}
+                  onSelect={setDeliveryVehicle}
+                  options={deliveryOptions}
+                  lang={deliveryLang}
+                  priceFor={(slug) => {
+                    const vEst = allEstimates[slug];
+                    return vEst ? formatPrice(vEst.estimated_fare_cup, vEst.estimated_fare_trc) : null;
+                  }}
+                  noVehicleFitsText={t('book.delivery_no_vehicle_fits', { defaultValue: 'Ningún vehículo puede llevar este paquete. Revisa el peso, las medidas o la categoría.' })}
+                />
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                 {/* Recipient row */}

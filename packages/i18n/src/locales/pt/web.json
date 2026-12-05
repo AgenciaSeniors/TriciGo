@@ -297,6 +297,8 @@
     "delivery_instructions": "Instruções especiais (opcional)",
     "delivery_choose_vehicle": "Escolha um veículo para sua entrega",
     "delivery_incompatible": "Não compatível com seu pacote",
+    "delivery_no_vehicle_fits": "Nenhum veículo pode levar este pacote. Revise o peso, as medidas ou a categoria.",
+    "delivery_vehicle_blocked": "Esse veículo não pode levar este pacote. Escolha outro.",
     "category_documentos": "Documentos",
     "category_comida": "Comida",
     "category_paquete_pequeno": "Pacote pequeno",
