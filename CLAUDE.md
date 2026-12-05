@@ -2927,6 +2927,17 @@ El panel tardaba en cargar los datos, pero la base no era la causa. En 24 h, Pos
 - **Pendiente, aparte:** envolver `is_admin()` en `(SELECT …)` en las políticas que todavía lo llaman por fila (rides, users, driver_profiles, wallet_accounts, ledger, audit_log…) y crear índices `created_at DESC` en rides, users y driver_profiles. Hoy cuestan entre 1 y 13 ms; con miles de filas pesarían.
 - **Cómo medir:** en `edge_logs`, filtrar por referer `admin.tricigo.com` y comparar `x_envoy_upstream_service_time` (PostgREST más la base) con el tiempo hasta el origen. Si el primero es chico y la página igual tarda, el problema son las idas y vueltas, no la base.
 
+### Colores de la web: el naranja como texto (TG-57, 2026-12-05)
+
+El naranja de la marca (`--primary`, `#FF4D00`; en el tema oscuro `#FF6D38`) da 3,3:1 sobre blanco y no llega a los 4,5:1 que pide un texto chico. Decisión de Eduardo: el naranja de la marca no cambia, y en `apps/web/src/app/globals.css` hay cuatro tokens para usarlo bien:
+
+- **`--primary-text`** para texto y enlaces naranjas: `#b23600` en claro (4,56:1 o más sobre los fondos claros y sobre los tintes naranjas de 10 % y 20 %); en oscuro queda `#FF6D38`.
+- **`--on-primary`** (negro) para el texto sobre un botón o una superficie naranja. El blanco da 3,3:1 en claro y 2,8:1 en oscuro.
+- **`--primary-on-white`** para texto naranja sobre algo que es blanco en los dos temas (un botón blanco dentro de una sección naranja). `--primary-text` no sirve ahí: en oscuro vale `#FF6D38`, que da 2,8:1 sobre blanco.
+- **`--primary-display`** (el naranja de la marca) solo para el acento de un título grande (h1, h2): un texto grande pide 3:1.
+
+`color: var(--primary)` no se usa en ningún lado, y un fondo naranja fijo con texto blanco fijo tampoco: `apps/web/src/__tests__/textContrast.test.ts` falla en los dos casos. Los fondos, bordes e íconos siguen con `--primary`.
+
 ### Rol `marketing` en el panel admin (00641/00642, PR #1115)
 
 Marketing entra al panel con su propio rol, no como admin. Diseño y decisiones: `docs/superpowers/specs/2026-10-08-marketing-role-design.md`. Ensayo: `supabase/tests/00642/run.sh` (con `none` falla la parte de marketing; con la migración, aplicada dos veces, pasa todo, incluidas las pruebas negativas).
