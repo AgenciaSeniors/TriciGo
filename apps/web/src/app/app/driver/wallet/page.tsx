@@ -91,7 +91,7 @@ export default function DriverAppWalletBridge() {
           }}
         >
           <span>
-            Trici<span style={{ color: 'var(--primary)' }}>Go</span>
+            Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
           </span>
           <span
             style={{
@@ -100,7 +100,7 @@ export default function DriverAppWalletBridge() {
               padding: '0.15rem 0.45rem',
               borderRadius: '999px',
               background: 'var(--primary-alpha-10)',
-              color: 'var(--primary)',
+              color: 'var(--primary-text)',
               textTransform: 'uppercase',
               letterSpacing: '0.06em',
             }}

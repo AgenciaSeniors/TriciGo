@@ -739,7 +739,7 @@ export default function TrackRidePage() {
       <div className="track-page" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <div style={{ textAlign: 'center', color: 'var(--text-tertiary)' }}>
           <div style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>
-            Trici<span style={{ color: 'var(--primary)' }}>Go</span>
+            Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
           </div>
           <p style={{ fontSize: '0.875rem' }}>Cargando...</p>
         </div>
@@ -1209,7 +1209,7 @@ export default function TrackRidePage() {
                                 padding: '0.35rem 0.7rem', borderRadius: '999px', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer',
                                 border: on ? '2px solid var(--primary)' : '1px solid var(--border)',
                                 background: on ? 'rgba(255,77,0,0.08)' : 'var(--bg-card)',
-                                color: on ? 'var(--primary)' : 'var(--text-secondary)',
+                                color: on ? 'var(--primary-text)' : 'var(--text-secondary)',
                               }}
                             >
                               {t(`track.tag_${key}`, { defaultValue: RATING_TAG_LABELS_ES[key] ?? key })}
@@ -1462,7 +1462,7 @@ export default function TrackRidePage() {
                   <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)', marginBottom: 2 }}>
                     Código para el destinatario
                   </div>
-                  <div style={{ fontSize: '1.7rem', fontWeight: 800, letterSpacing: 8, color: 'var(--primary)' }}>
+                  <div style={{ fontSize: '1.7rem', fontWeight: 800, letterSpacing: 8, color: 'var(--primary-text)' }}>
                     {deliveryDetails.delivery_otp}
                   </div>
                   <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)', marginTop: 2 }}>
@@ -1482,7 +1482,7 @@ export default function TrackRidePage() {
                 )}
                 <div style={{ display: 'flex', gap: 12, marginTop: 4 }}>
                   {deliveryDetails.package_category && (
-                    <span style={{ fontSize: 'var(--text-xs)', fontWeight: 600, background: 'rgba(255,77,0,0.1)', color: 'var(--primary)', padding: '3px 10px', borderRadius: 'var(--radius-full)' }}>
+                    <span style={{ fontSize: 'var(--text-xs)', fontWeight: 600, background: 'rgba(255,77,0,0.1)', color: 'var(--primary-text)', padding: '3px 10px', borderRadius: 'var(--radius-full)' }}>
                       {deliveryDetails.package_category.replace(/_/g, ' ')}
                     </span>
                   )}

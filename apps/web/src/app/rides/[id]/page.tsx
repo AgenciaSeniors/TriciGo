@@ -221,7 +221,7 @@ export default function RideDetailPage() {
       <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <div style={{ textAlign: 'center', color: 'var(--text-tertiary)' }}>
           <div style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>
-            Trici<span style={{ color: 'var(--primary)' }}>Go</span>
+            Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
           </div>
           <p style={{ fontSize: '0.875rem' }}>Cargando...</p>
         </div>
@@ -234,7 +234,7 @@ export default function RideDetailPage() {
       <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <div style={{ textAlign: 'center', color: 'var(--text-tertiary)' }}>
           <div style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>
-            Trici<span style={{ color: 'var(--primary)' }}>Go</span>
+            Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
           </div>
           <p style={{ fontSize: '0.875rem' }}>Cargando...</p>
         </div>
@@ -245,7 +245,7 @@ export default function RideDetailPage() {
   return (
     <main style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '1rem' }}>
       <div style={{ maxWidth: 500, width: '100%' }}>
-        <Link href="/rides" aria-label="Volver al historial de viajes" style={{ color: 'var(--primary)', textDecoration: 'none', fontSize: '0.875rem' }}>
+        <Link href="/rides" aria-label="Volver al historial de viajes" style={{ color: 'var(--primary-text)', textDecoration: 'none', fontSize: '0.875rem' }}>
           &larr; Historial de viajes
         </Link>
 
@@ -264,7 +264,7 @@ export default function RideDetailPage() {
               href="/rides"
               style={{
                 display: 'inline-block', marginTop: '1rem', padding: '0.75rem 1.5rem',
-                background: 'var(--primary)', color: 'white', borderRadius: '0.75rem',
+                background: 'var(--primary)', color: 'var(--on-primary)', borderRadius: '0.75rem',
                 textDecoration: 'none', fontWeight: 600, fontSize: '0.875rem',
               }}
             >
@@ -301,7 +301,7 @@ export default function RideDetailPage() {
                       <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: 0 }}>Recogida</p>
                       <p style={{ fontSize: '0.875rem', color: 'var(--text-primary)', margin: 0 }}>{ride.pickup_address}</p>
                       {ride.pickup_notes && (
-                        <p style={{ fontSize: '0.75rem', color: 'var(--primary)', margin: '0.15rem 0 0', whiteSpace: 'pre-line' }}>{ride.pickup_notes}</p>
+                        <p style={{ fontSize: '0.75rem', color: 'var(--primary-text)', margin: '0.15rem 0 0', whiteSpace: 'pre-line' }}>{ride.pickup_notes}</p>
                       )}
                     </div>
                   </div>
@@ -312,7 +312,7 @@ export default function RideDetailPage() {
                       <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: 0 }}>Destino</p>
                       <p style={{ fontSize: '0.875rem', color: 'var(--text-primary)', margin: 0 }}>{ride.dropoff_address}</p>
                       {ride.dropoff_notes && (
-                        <p style={{ fontSize: '0.75rem', color: 'var(--primary)', margin: '0.15rem 0 0', whiteSpace: 'pre-line' }}>{ride.dropoff_notes}</p>
+                        <p style={{ fontSize: '0.75rem', color: 'var(--primary-text)', margin: '0.15rem 0 0', whiteSpace: 'pre-line' }}>{ride.dropoff_notes}</p>
                       )}
                     </div>
                   </div>
@@ -349,7 +349,7 @@ export default function RideDetailPage() {
                     <div style={{
                       width: 44, height: 44, borderRadius: '50%', background: 'var(--bg-hover)',
                       display: 'flex', alignItems: 'center', justifyContent: 'center',
-                      fontSize: '1.25rem', fontWeight: 700, color: 'var(--primary)', flexShrink: 0,
+                      fontSize: '1.25rem', fontWeight: 700, color: 'var(--primary-text)', flexShrink: 0,
                       overflow: 'hidden',
                     }}>
                       {ride.driver_avatar_url
@@ -573,7 +573,7 @@ export default function RideDetailPage() {
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <span style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)' }}>Total final</span>
                       <div style={{ textAlign: 'right' }}>
-                        <span style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--primary)' }}>
+                        <span style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--primary-text)' }}>
                           {formatCUP(totalCup)}
                         </span>
                         <p style={{ margin: '0.15rem 0 0', fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>

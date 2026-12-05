@@ -184,7 +184,7 @@ export default function ReferralPage() {
         <p style={{ color: 'var(--text-secondary)' }}>
           {t('web.referral_login_required', { defaultValue: 'Inicia sesión para ver tu código de referido' })}
         </p>
-        <Link href="/login" style={{ color: 'var(--primary)', fontWeight: 600, textDecoration: 'none' }}>
+        <Link href="/login" style={{ color: 'var(--primary-text)', fontWeight: 600, textDecoration: 'none' }}>
           {t('web.login', { defaultValue: 'Iniciar sesión' })}
         </Link>
       </div>
@@ -272,7 +272,7 @@ export default function ReferralPage() {
               fontSize: '1.75rem',
               fontWeight: 800,
               letterSpacing: '0.15em',
-              color: 'var(--primary)',
+              color: 'var(--primary-text)',
               margin: 0,
               fontFamily: 'monospace',
             }}>
@@ -333,7 +333,7 @@ export default function ReferralPage() {
               style={{
                 padding: '0.75rem',
                 background: 'var(--bg-page)',
-                color: 'var(--primary)',
+                color: 'var(--primary-text)',
                 border: '1px solid var(--border)',
                 borderRadius: '0.75rem',
                 cursor: myCode ? 'pointer' : 'not-allowed',
@@ -387,7 +387,7 @@ export default function ReferralPage() {
               style={{
                 padding: '0.75rem 1.25rem',
                 background: 'var(--primary)',
-                color: '#fff',
+                color: 'var(--on-primary)',
                 border: 'none',
                 borderRadius: '0.75rem',
                 fontSize: '0.9rem',
@@ -526,7 +526,7 @@ export default function ReferralPage() {
               height: 32,
               borderRadius: '50%',
               background: 'var(--primary)',
-              color: '#fff',
+              color: 'var(--on-primary)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -557,7 +557,7 @@ function StatBox({ label, value, accent = false }: { label: string; value: strin
         margin: 0,
         fontSize: '1.25rem',
         fontWeight: 700,
-        color: accent ? 'var(--primary)' : 'var(--text-primary)',
+        color: accent ? 'var(--primary-text)' : 'var(--text-primary)',
         fontVariantNumeric: 'tabular-nums',
       }}>
         {value}

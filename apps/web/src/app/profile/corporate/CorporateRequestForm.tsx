@@ -129,7 +129,7 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
         borderRadius: '0.5rem',
         border: selected ? '1.5px solid var(--primary)' : '1px solid var(--border-light)',
         background: selected ? 'var(--primary)' : 'var(--bg-card)',
-        color: selected ? '#fff' : 'var(--text-secondary)',
+        color: selected ? 'var(--on-primary)' : 'var(--text-secondary)',
         fontSize: '0.8rem',
         fontWeight: 500,
         cursor: 'pointer',
@@ -218,7 +218,7 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
           <span style={{
             width: 20, height: 20, borderRadius: 4, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
             border: requiresInvoice ? '2px solid var(--primary)' : '2px solid var(--border-light)',
-            background: requiresInvoice ? 'var(--primary)' : 'transparent', color: '#fff', fontSize: '0.7rem',
+            background: requiresInvoice ? 'var(--primary)' : 'transparent', color: requiresInvoice ? 'var(--on-primary)' : '#fff', fontSize: '0.7rem',
           }}>{requiresInvoice ? '✓' : ''}</span>
           <span style={{ fontSize: '0.88rem', color: 'var(--text-primary)' }}>Requiero factura mensual</span>
         </button>
@@ -240,7 +240,7 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
         onClick={handleSubmit}
         disabled={!canSubmit}
         style={{
-          width: '100%', padding: '0.8rem', background: 'var(--primary)', color: '#fff',
+          width: '100%', padding: '0.8rem', background: 'var(--primary)', color: 'var(--on-primary)',
           border: 'none', borderRadius: '0.5rem', fontSize: '0.95rem', fontWeight: 700,
           cursor: canSubmit ? 'pointer' : 'not-allowed', opacity: canSubmit ? 1 : 0.55,
         }}

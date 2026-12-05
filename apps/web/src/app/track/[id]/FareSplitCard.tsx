@@ -122,7 +122,7 @@ export function FareSplitCard({ rideId, userId, estimatedFareTrc }: Props) {
           onClick={handleInvite}
           disabled={inviting || !phone.trim()}
           style={{
-            padding: '0.6rem 1rem', background: 'var(--primary)', color: '#fff', border: 'none',
+            padding: '0.6rem 1rem', background: 'var(--primary)', color: 'var(--on-primary)', border: 'none',
             borderRadius: '0.5rem', fontSize: '0.85rem', fontWeight: 600,
             cursor: inviting || !phone.trim() ? 'not-allowed' : 'pointer', opacity: inviting || !phone.trim() ? 0.6 : 1, whiteSpace: 'nowrap',
           }}

@@ -127,7 +127,7 @@ export default function ReferralLandingPage() {
         {/* Brand */}
         <div style={{ marginBottom: 'var(--space-lg)' }}>
           <h1 style={{ fontSize: 'var(--text-3xl)', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
-            Trici<span style={{ color: 'var(--primary)' }}>Go</span>
+            Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
           </h1>
         </div>
 
@@ -191,7 +191,7 @@ export default function ReferralLandingPage() {
               fontSize: 'var(--text-2xl)',
               fontWeight: 800,
               letterSpacing: '0.15em',
-              color: 'var(--primary)',
+              color: 'var(--primary-text)',
               fontFamily: 'monospace',
               margin: 0,
             }}
@@ -264,7 +264,7 @@ export default function ReferralLandingPage() {
           href="/"
           style={{
             fontSize: 'var(--text-sm)',
-            color: 'var(--primary)',
+            color: 'var(--primary-text)',
             textDecoration: 'none',
             marginTop: 'var(--space-md)',
             display: 'inline-block',
@@ -295,7 +295,7 @@ const primaryCtaStyle: CSSProperties = {
 /** Text-style store links under the "no app?" note. */
 const storeLinkStyle: CSSProperties = {
   fontSize: 'var(--text-sm)',
-  color: 'var(--primary)',
+  color: 'var(--primary-text)',
   fontWeight: 600,
   textDecoration: 'none',
 };

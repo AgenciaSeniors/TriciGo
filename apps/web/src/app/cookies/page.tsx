@@ -91,7 +91,7 @@ export default function CookiesPage() {
           escríbenos a{' '}
           <a
             href="mailto:soporte@tricigo.com"
-            style={{ color: 'var(--primary)', fontWeight: 600, textDecoration: 'none' }}
+            style={{ color: 'var(--primary-text)', fontWeight: 600, textDecoration: 'none' }}
           >
             soporte@tricigo.com
           </a>
@@ -107,7 +107,7 @@ export default function CookiesPage() {
       </Section>
 
       <p style={{ marginTop: '2.5rem', fontSize: '0.85rem' }}>
-        <Link href="/privacy" style={{ color: 'var(--primary)', fontWeight: 600, textDecoration: 'none' }}>
+        <Link href="/privacy" style={{ color: 'var(--primary-text)', fontWeight: 600, textDecoration: 'none' }}>
           Ver la Política de Privacidad
         </Link>
       </p>

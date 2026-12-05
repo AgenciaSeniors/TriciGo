@@ -196,7 +196,7 @@ export default function RidesPage() {
       <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <div style={{ textAlign: 'center', color: 'var(--text-tertiary)' }}>
           <div style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>
-            Trici<span style={{ color: 'var(--primary)' }}>Go</span>
+            Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
           </div>
           <p style={{ fontSize: '0.875rem' }}>{t('rides.loading', { defaultValue: 'Cargando...' })}</p>
         </div>
@@ -241,7 +241,7 @@ export default function RidesPage() {
   return (
     <main className="page-main">
       <div className="page-container">
-        <Link href="/" aria-label={t('rides.back_home', { defaultValue: 'Volver al inicio' })} style={{ color: 'var(--primary)', textDecoration: 'none', fontSize: '0.875rem' }}>
+        <Link href="/" aria-label={t('rides.back_home', { defaultValue: 'Volver al inicio' })} style={{ color: 'var(--primary-text)', textDecoration: 'none', fontSize: '0.875rem' }}>
           {t('rides.back_home_link', { defaultValue: '← Inicio' })}
         </Link>
 
@@ -281,7 +281,7 @@ export default function RidesPage() {
           <button
             type="button"
             onClick={() => setShowFilters((s) => !s)}
-            style={{ background: 'none', border: 'none', color: 'var(--primary)', fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer', padding: '0.25rem 0' }}
+            style={{ background: 'none', border: 'none', color: 'var(--primary-text)', fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer', padding: '0.25rem 0' }}
           >
             {showFilters
               ? t('rides.filters_less', { defaultValue: '− Menos filtros' })
@@ -377,7 +377,7 @@ export default function RidesPage() {
                         </span>
                       </div>
                       <span style={{
-                        flexShrink: 0, fontSize: '0.7rem', fontWeight: 700, color: 'var(--primary)',
+                        flexShrink: 0, fontSize: '0.7rem', fontWeight: 700, color: 'var(--primary-text)',
                         border: '1px solid var(--primary)', borderRadius: '999px', padding: '0.15rem 0.55rem',
                       }}>
                         {t('rides.scheduled_badge', { defaultValue: 'Programado' })}

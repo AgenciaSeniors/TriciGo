@@ -103,7 +103,7 @@ export default function AmlPage() {
           Para consultas sobre esta política, escríbenos a{' '}
           <a
             href="mailto:soporte@tricigo.com"
-            style={{ color: 'var(--primary)', fontWeight: 600, textDecoration: 'none' }}
+            style={{ color: 'var(--primary-text)', fontWeight: 600, textDecoration: 'none' }}
           >
             soporte@tricigo.com
           </a>
@@ -112,7 +112,7 @@ export default function AmlPage() {
       </Section>
 
       <p style={{ marginTop: '2.5rem', fontSize: '0.85rem' }}>
-        <Link href="/terms" style={{ color: 'var(--primary)', fontWeight: 600, textDecoration: 'none' }}>
+        <Link href="/terms" style={{ color: 'var(--primary-text)', fontWeight: 600, textDecoration: 'none' }}>
           Ver los Términos y Condiciones
         </Link>
       </p>

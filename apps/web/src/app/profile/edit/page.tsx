@@ -248,7 +248,7 @@ export default function EditProfilePage() {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '60vh', gap: '1rem' }}>
         <p style={{ color: 'var(--text-secondary)' }}>{t('web.login_required_edit', { defaultValue: 'Inicia sesión para editar tu perfil' })}</p>
-        <Link href="/login" style={{ color: 'var(--primary)', fontWeight: 600, textDecoration: 'none' }}>
+        <Link href="/login" style={{ color: 'var(--primary-text)', fontWeight: 600, textDecoration: 'none' }}>
           {t('web.login', { defaultValue: 'Iniciar sesión' })}
         </Link>
       </div>
@@ -328,7 +328,7 @@ export default function EditProfilePage() {
             style={{
               position: 'absolute', bottom: 0, right: 0,
               width: 28, height: 28, borderRadius: '50%',
-              background: 'var(--primary)', color: 'white',
+              background: 'var(--primary)', color: 'var(--on-primary)',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
               fontSize: '0.875rem', boxShadow: '0 2px 4px rgba(0,0,0,0.2)',
             }}
@@ -342,7 +342,7 @@ export default function EditProfilePage() {
           disabled={uploadingAvatar}
           style={{
             background: 'transparent', border: 0,
-            color: uploadingAvatar ? 'var(--text-tertiary)' : 'var(--primary)',
+            color: uploadingAvatar ? 'var(--text-tertiary)' : 'var(--primary-text)',
             fontSize: '0.85rem', fontWeight: 600,
             cursor: uploadingAvatar ? 'wait' : 'pointer',
           }}
@@ -453,7 +453,7 @@ export default function EditProfilePage() {
             marginTop: '0.5rem',
             padding: '0.875rem',
             background: 'var(--primary)',
-            color: '#fff',
+            color: 'var(--on-primary)',
             border: 'none',
             borderRadius: '0.75rem',
             fontSize: '0.95rem',

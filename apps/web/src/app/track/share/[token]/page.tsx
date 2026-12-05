@@ -286,7 +286,7 @@ export default function SharedTrackingPage() {
           {/* Shared branding */}
           <div style={{ textAlign: 'center', paddingBottom: 4 }}>
             <h2 style={{ fontSize: 'var(--text-lg)', fontWeight: 800, margin: 0 }}>
-              Trici<span style={{ color: 'var(--primary)' }}>Go</span>
+              Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
             </h2>
             <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)' }}>
               {t('track.shared_tracking', { defaultValue: 'Seguimiento compartido' })}
@@ -363,7 +363,7 @@ export default function SharedTrackingPage() {
                 </div>
               )}
               {delivery.package_category && (
-                <div style={{ display: 'inline-block', padding: '2px 8px', background: 'rgba(255,77,0,0.08)', color: 'var(--primary)', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-xs)', fontWeight: 600, textTransform: 'capitalize', marginBottom: 8 }}>
+                <div style={{ display: 'inline-block', padding: '2px 8px', background: 'rgba(255,77,0,0.08)', color: 'var(--primary-text)', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-xs)', fontWeight: 600, textTransform: 'capitalize', marginBottom: 8 }}>
                   {delivery.package_category.replace(/_/g, ' ')}
                 </div>
               )}

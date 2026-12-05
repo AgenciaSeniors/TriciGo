@@ -144,7 +144,7 @@ export default function ConductoresPage() {
           rel="noopener noreferrer"
           style={{
             display: 'inline-block', padding: '0.85rem 1.4rem', borderRadius: '0.75rem',
-            background: 'var(--primary)', color: '#fff', fontWeight: 700, fontSize: '0.95rem',
+            background: 'var(--primary)', color: 'var(--on-primary)', fontWeight: 700, fontSize: '0.95rem',
             textDecoration: 'none',
           }}
         >
@@ -180,7 +180,7 @@ export default function ConductoresPage() {
             <span
               style={{
                 width: 34, height: 34, borderRadius: '50%', flexShrink: 0,
-                background: 'var(--primary)', color: '#fff', fontWeight: 800, fontSize: '0.95rem',
+                background: 'var(--primary)', color: 'var(--on-primary)', fontWeight: 800, fontSize: '0.95rem',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
               }}
             >
@@ -265,7 +265,7 @@ export default function ConductoresPage() {
           rel="noopener noreferrer"
           style={{
             display: 'inline-block', padding: '0.8rem 1.5rem', borderRadius: '0.75rem',
-            background: '#fff', color: 'var(--primary)', fontWeight: 800, fontSize: '0.95rem',
+            background: '#fff', color: 'var(--primary-on-white)', fontWeight: 800, fontSize: '0.95rem',
             textDecoration: 'none',
           }}
         >

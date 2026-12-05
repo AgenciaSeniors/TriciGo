@@ -138,7 +138,7 @@ export default function ReceiptsPage() {
         <Link
           href="/wallet"
           aria-label={t('receipts.back_credits_aria', { defaultValue: 'Volver a mis créditos' })}
-          style={{ color: 'var(--primary)', textDecoration: 'none', fontSize: '0.875rem' }}
+          style={{ color: 'var(--primary-text)', textDecoration: 'none', fontSize: '0.875rem' }}
         >
           {t('receipts.back_credits', { defaultValue: '← Mis créditos' })}
         </Link>

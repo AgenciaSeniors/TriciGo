@@ -91,7 +91,7 @@ export default function SafetyPage() {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '60vh', gap: '1rem' }}>
         <p style={{ color: 'var(--text-secondary)' }}>{t('web.login_required_safety', { defaultValue: 'Inicia sesión para ver la configuración de seguridad' })}</p>
-        <Link href="/login" style={{ color: 'var(--primary)', fontWeight: 600, textDecoration: 'none' }}>
+        <Link href="/login" style={{ color: 'var(--primary-text)', fontWeight: 600, textDecoration: 'none' }}>
           {t('web.login', { defaultValue: 'Iniciar sesión' })}
         </Link>
       </div>
@@ -194,7 +194,7 @@ export default function SafetyPage() {
               style={{
                 padding: '0.5rem 1rem',
                 background: 'var(--primary)',
-                color: '#fff',
+                color: 'var(--on-primary)',
                 border: 'none',
                 borderRadius: '0.5rem',
                 fontSize: '0.8rem',
@@ -235,7 +235,7 @@ export default function SafetyPage() {
               marginTop: '1rem',
               padding: '0.6rem 1.5rem',
               background: 'transparent',
-              color: 'var(--primary)',
+              color: 'var(--primary-text)',
               border: '1px solid var(--primary)',
               borderRadius: '0.5rem',
               fontSize: '0.85rem',
@@ -268,7 +268,7 @@ export default function SafetyPage() {
             <button
               onClick={handleShareTrip}
               disabled={sharing}
-              style={{ width: '100%', padding: '0.7rem', background: 'var(--primary)', color: '#fff', border: 'none', borderRadius: '0.5rem', fontSize: '0.9rem', fontWeight: 600, cursor: sharing ? 'not-allowed' : 'pointer', opacity: sharing ? 0.7 : 1 }}
+              style={{ width: '100%', padding: '0.7rem', background: 'var(--primary)', color: 'var(--on-primary)', border: 'none', borderRadius: '0.5rem', fontSize: '0.9rem', fontWeight: 600, cursor: sharing ? 'not-allowed' : 'pointer', opacity: sharing ? 0.7 : 1 }}
             >
               {sharing ? t('web.share_trip_sharing', { defaultValue: 'Compartiendo...' }) : t('web.share_now', { defaultValue: 'Compartir ahora' })}
             </button>

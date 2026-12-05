@@ -104,7 +104,7 @@ export default function ClientAppWalletBridge() {
             color: 'var(--text-primary)',
           }}
         >
-          Trici<span style={{ color: 'var(--primary)' }}>Go</span>
+          Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
         </div>
 
         {/* Visual anchor — gradient banner with return arrow */}

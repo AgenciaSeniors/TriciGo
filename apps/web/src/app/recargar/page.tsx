@@ -231,7 +231,7 @@ export default function RechargePage() {
       {/* Identity */}
       <div style={{ textAlign: 'center', marginBottom: '1.75rem' }}>
         <div style={{ fontSize: '1.35rem', fontWeight: 800, letterSpacing: '-0.02em', marginBottom: '0.85rem' }}>
-          Trici<span style={{ color: 'var(--primary)' }}>Go</span>
+          Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
         </div>
         <h1 style={{ fontSize: '1.7rem', fontWeight: 800, letterSpacing: '-0.02em', lineHeight: 1.15, margin: 0 }}>
           {t('recharge.title')}
@@ -321,7 +321,7 @@ export default function RechargePage() {
           <div style={{ height: 1, background: 'var(--border-light)', margin: '0.65rem 0' }} />
           <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
             <span style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', fontWeight: 600 }}>{t('recharge.will_receive')}</span>
-            <span style={{ color: 'var(--primary)', fontWeight: 800, fontSize: '1.15rem', fontVariantNumeric: 'tabular-nums' }}>
+            <span style={{ color: 'var(--primary-text)', fontWeight: 800, fontSize: '1.15rem', fontVariantNumeric: 'tabular-nums' }}>
               {willReceive.toLocaleString('es-CU')} TriciCoin
             </span>
           </div>
@@ -391,7 +391,7 @@ export default function RechargePage() {
           onMouseEnter={() => setBtnHover(true)} onMouseLeave={() => setBtnHover(false)}
           style={{
             width: '100%', height: 52, borderRadius: 13, border: 'none',
-            background: 'var(--primary)', color: '#fff', fontWeight: 800, fontSize: '1.02rem',
+            background: 'var(--primary)', color: 'var(--on-primary)', fontWeight: 800, fontSize: '1.02rem',
             cursor: submitting || !canPay ? 'default' : 'pointer',
             opacity: submitting || !canPay ? 0.55 : 1,
             display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem',

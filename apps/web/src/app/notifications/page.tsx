@@ -330,7 +330,7 @@ export default function NotificationsPage() {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100vh' }}>
         <div style={{ textAlign: 'center', color: 'var(--text-tertiary)' }}>
           <div style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>
-            Trici<span style={{ color: 'var(--primary)' }}>Go</span>
+            Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
           </div>
           <p style={{ fontSize: '0.875rem' }}>Cargando...</p>
         </div>
@@ -371,7 +371,7 @@ export default function NotificationsPage() {
                 height: 22,
                 borderRadius: 11,
                 background: 'var(--primary)',
-                color: '#fff',
+                color: 'var(--on-primary)',
                 fontSize: '0.7rem',
                 fontWeight: 700,
                 padding: '0 6px',
@@ -387,7 +387,7 @@ export default function NotificationsPage() {
             style={{
               background: 'none',
               border: 'none',
-              color: 'var(--primary)',
+              color: 'var(--primary-text)',
               fontSize: '0.85rem',
               fontWeight: 600,
               cursor: 'pointer',
@@ -414,7 +414,7 @@ export default function NotificationsPage() {
               borderRadius: '999px',
               border: '1px solid var(--border)',
               background: filter === option ? 'var(--primary)' : 'var(--bg-page)',
-              color: filter === option ? 'white' : 'var(--text-primary)',
+              color: filter === option ? 'var(--on-primary)' : 'var(--text-primary)',
               fontSize: '0.8rem',
               fontWeight: filter === option ? 600 : 500,
               cursor: 'pointer',
@@ -446,7 +446,7 @@ export default function NotificationsPage() {
               marginTop: '0.5rem',
               background: 'none',
               border: 'none',
-              color: 'var(--primary)',
+              color: 'var(--primary-text)',
               fontSize: '0.85rem',
               fontWeight: 600,
               cursor: 'pointer',

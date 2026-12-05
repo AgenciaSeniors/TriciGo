@@ -73,6 +73,15 @@
   --primary: #FF4D00;
   --primary-light: #FF6B2C;
   --primary-dark: #e04400;
+  /* TG-57: orange as text (links, labels) and the text on an orange button.
+     #b23600 reaches 4.5:1 on every light background and on the orange tints;
+     black reaches 5:1 on --primary and on its hover. The brand orange itself
+     does not change. */
+  --primary-text: #b23600;
+  --on-primary: #000000;
+  /* Orange text on a surface that stays white in every theme (a white button
+     on an orange section): it cannot follow the theme. */
+  --primary-on-white: #b23600;
   --text: #111111;
   --text-primary: #1a1a1a;
   --text-secondary: #666;
@@ -153,6 +162,8 @@
   --primary: #FF6D38;
   --primary-light: #FF8A5C;
   --primary-dark: #FF4D00;
+  --primary-text: #FF6D38;  /* TG-57: already 5.3:1 or more on the dark backgrounds */
+  --on-primary: #000000;
   --text: #f5f5f5;
   --text-primary: #f5f5f5;
   --text-secondary: #a0a0a0;
@@ -194,6 +205,8 @@
     --primary: #FF6D38;
     --primary-light: #FF8A5C;
     --primary-dark: #FF4D00;
+    --primary-text: #FF6D38;  /* TG-57, as [data-theme="dark"] */
+    --on-primary: #000000;
     --text: #f5f5f5;
     --text-primary: #f5f5f5;
     --text-secondary: #a0a0a0;
@@ -298,7 +311,7 @@ body {
 
 .btn-primary-solid {
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);
 }
 
 .btn-primary-solid:hover:not(:disabled) {
@@ -309,7 +322,7 @@ body {
 
 .btn-secondary-outline {
   background: transparent;
-  color: var(--primary);
+  color: var(--primary-text);
   border: 1.5px solid var(--primary);
 }
 
@@ -630,7 +643,7 @@ body {
   min-width: 48px;
   border-radius: 12px;
   background: var(--primary-alpha-10);
-  color: var(--primary);
+  color: var(--primary-text);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -678,7 +691,7 @@ body {
 .btn-primary {
   display: inline-block;
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);
   padding: 1rem 2.5rem;
   border-radius: 0.75rem;
   font-size: 1.1rem;
@@ -860,7 +873,7 @@ a.bento-tile:hover {
   min-width: 44px;
   border-radius: var(--radius-md);
   background: var(--primary-alpha-10);
-  color: var(--primary);
+  color: var(--primary-text);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -946,7 +959,7 @@ a.bento-tile:hover {
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--primary);
+  color: var(--primary-text);
   background: var(--primary-alpha-10);
   padding: 0.3rem 0.8rem;
   border-radius: var(--radius-full);
@@ -957,7 +970,7 @@ a.bento-tile:hover {
 .bento-link {
   font-size: 0.85rem;
   font-weight: 600;
-  color: var(--primary);
+  color: var(--primary-text);
   margin-top: auto;
   padding-top: 0.85rem;
 }
@@ -982,7 +995,7 @@ a.bento-tile:hover {
 }
 .bento-btn--white {
   background: #fff;
-  color: var(--primary);
+  color: var(--primary-on-white);
 }
 .bento-tile--dark .bento-btn--white { color: #15151f; }
 .bento-btn--white:hover {
@@ -1041,7 +1054,7 @@ a.bento-tile:hover {
   font-size: 1.4rem;
   font-weight: 400;
   line-height: 1;
-  color: var(--primary);
+  color: var(--primary-text);
   transition: transform var(--transition-base);
 }
 .faq-item[open] summary::after { content: '\2212'; }
@@ -1135,12 +1148,12 @@ a.bento-tile:hover {
 }
 .rides-filter-tab:hover {
   border-color: var(--primary);
-  color: var(--primary);
+  color: var(--primary-text);
 }
 .rides-filter-tab--active {
   background: var(--primary);
   border-color: var(--primary);
-  color: white;
+  color: var(--on-primary);
 }
 
 .rides-date-header {
@@ -1730,7 +1743,7 @@ a.bento-tile:hover {
   padding: 0.3rem 0.75rem;
   border-radius: var(--radius-full);
   background: var(--primary-alpha-10);
-  color: var(--primary);
+  color: var(--primary-text);
   font-size: var(--text-xs);
   font-weight: 600;
   margin-top: var(--space-sm);
@@ -1789,7 +1802,7 @@ a.bento-tile:hover {
   min-width: 40px;
   border-radius: var(--radius-md);
   background: var(--primary-alpha-10);
-  color: var(--primary);
+  color: var(--primary-text);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1877,7 +1890,7 @@ a.bento-tile:hover {
 }
 
 .nav-link-animated:hover {
-  color: var(--primary);
+  color: var(--primary-text);
 }
 
 .nav-link-animated:hover::after {
@@ -1916,7 +1929,7 @@ a.bento-tile:hover {
 .footer-brand-name {
   font-size: var(--text-xl);
   font-weight: 800;
-  color: var(--primary);
+  color: var(--primary-text);
   margin-bottom: var(--space-sm);
 }
 
@@ -1991,7 +2004,7 @@ a.bento-tile:hover {
 }
 
 .footer-link:hover {
-  color: var(--primary);
+  color: var(--primary-text);
 }
 
 /* ── Footer social icons (Facebook / Instagram / email) ── */

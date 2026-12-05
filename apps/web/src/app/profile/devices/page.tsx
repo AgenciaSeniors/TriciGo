@@ -127,7 +127,7 @@ export default function DevicesPage() {
           <button
             onClick={loadDevices}
             style={{
-              padding: '0.65rem 1.25rem', background: 'transparent', color: 'var(--primary)',
+              padding: '0.65rem 1.25rem', background: 'transparent', color: 'var(--primary-text)',
               border: '1px solid var(--primary)', borderRadius: '0.5rem', fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer',
             }}
           >
@@ -178,7 +178,7 @@ export default function DevicesPage() {
                   alignItems: 'center',
                   justifyContent: 'center',
                   marginRight: '1rem',
-                  color: 'var(--primary)',
+                  color: 'var(--primary-text)',
                   flexShrink: 0,
                 }}>
                   <DeviceIcon />
@@ -190,7 +190,7 @@ export default function DevicesPage() {
                       <span style={{
                         fontSize: '0.7rem',
                         fontWeight: 600,
-                        color: 'var(--primary)',
+                        color: 'var(--primary-text)',
                         background: 'rgba(255,77,0,0.1)',
                         borderRadius: '0.4rem',
                         padding: '0.1rem 0.45rem',

@@ -372,7 +372,7 @@ export default function RideDisputePage() {
         <Link
           href={backHref}
           style={{
-            display: 'inline-block', padding: '0.875rem 2.5rem', background: 'var(--primary)', color: '#fff',
+            display: 'inline-block', padding: '0.875rem 2.5rem', background: 'var(--primary)', color: 'var(--on-primary)',
             borderRadius: '0.75rem', textDecoration: 'none', fontWeight: 600, fontSize: '0.95rem',
           }}
         >
@@ -506,7 +506,7 @@ export default function RideDisputePage() {
         disabled={!reason || !description.trim() || submitting || processingPhotos}
         style={{
           display: 'block', width: '100%', padding: '0.875rem',
-          background: 'var(--primary)', color: '#fff', border: 'none', borderRadius: '0.75rem',
+          background: 'var(--primary)', color: 'var(--on-primary)', border: 'none', borderRadius: '0.75rem',
           fontSize: '0.95rem', fontWeight: 600,
           cursor: submitting ? 'not-allowed' : 'pointer',
           opacity: !reason || !description.trim() || submitting || processingPhotos ? 0.6 : 1,

@@ -222,7 +222,7 @@ export default function RidePreferencesPage() {
                       fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer',
                       border: selected ? '1.5px solid var(--primary)' : '1px solid var(--border)',
                       background: selected ? 'rgba(255,77,0,0.08)' : 'transparent',
-                      color: selected ? 'var(--primary)' : 'var(--text-secondary)',
+                      color: selected ? 'var(--primary-text)' : 'var(--text-secondary)',
                     }}
                   >
                     {opt.icon} {t(opt.labelKey, { defaultValue: opt.labelDefault })}
@@ -281,14 +281,14 @@ export default function RidePreferencesPage() {
                   >
                     <span aria-hidden="true" style={{ fontSize: '1.1rem' }}>{opt.icon}</span>
                     <div style={{ flex: 1 }}>
-                      <div style={{ fontSize: '0.88rem', fontWeight: 600, color: selected ? 'var(--primary)' : 'var(--text-primary)' }}>
+                      <div style={{ fontSize: '0.88rem', fontWeight: 600, color: selected ? 'var(--primary-text)' : 'var(--text-primary)' }}>
                         {t(opt.labelKey, { defaultValue: opt.labelDefault })}
                       </div>
                       <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', marginTop: 1 }}>
                         {t(opt.descKey, { defaultValue: opt.descDefault })}
                       </div>
                     </div>
-                    <span aria-hidden="true" style={{ fontSize: '1rem', color: selected ? 'var(--primary)' : 'var(--border)' }}>
+                    <span aria-hidden="true" style={{ fontSize: '1rem', color: selected ? 'var(--primary-text)' : 'var(--border)' }}>
                       {selected ? '✓' : '○'}
                     </span>
                   </button>

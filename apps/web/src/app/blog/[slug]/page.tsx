@@ -159,7 +159,7 @@ export default async function BlogPostPage({
                 <h3 style={{ fontSize: '0.98rem', fontWeight: 700, marginBottom: '0.4rem', color: 'var(--text-primary)', lineHeight: 1.35 }}>
                   {r.title_es}
                 </h3>
-                <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--primary)' }}>Leer &rarr;</span>
+                <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--primary-text)' }}>Leer &rarr;</span>
               </Link>
             ))}
           </div>

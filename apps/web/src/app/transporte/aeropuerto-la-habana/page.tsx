@@ -90,7 +90,7 @@ export default function AirportHubPage() {
             display: 'inline-block',
             padding: '0.85rem 1.75rem',
             background: 'var(--primary)',
-            color: '#fff',
+            color: 'var(--on-primary)',
             borderRadius: '0.75rem',
             fontSize: '0.95rem',
             fontWeight: 700,
@@ -102,9 +102,9 @@ export default function AirportHubPage() {
       </div>
 
       <p style={{ marginTop: '2rem', color: 'var(--text-secondary)', fontSize: '0.92rem', lineHeight: 1.6 }}>
-        ¿Quieres más contexto antes de viajar? Lee <Link href="/blog/transporte-cuba-turistas" style={{ color: 'var(--primary)' }}>transporte en Cuba para turistas</Link>,
-        las <Link href="/blog/tarifas-transporte-cuba-2026" style={{ color: 'var(--primary)' }}>tarifas de transporte 2026</Link> o
-        cómo <Link href="/blog/no-te-estafen-precio-taxi-cuba" style={{ color: 'var(--primary)' }}>evitar que te estafen</Link>.
+        ¿Quieres más contexto antes de viajar? Lee <Link href="/blog/transporte-cuba-turistas" style={{ color: 'var(--primary-text)' }}>transporte en Cuba para turistas</Link>,
+        las <Link href="/blog/tarifas-transporte-cuba-2026" style={{ color: 'var(--primary-text)' }}>tarifas de transporte 2026</Link> o
+        cómo <Link href="/blog/no-te-estafen-precio-taxi-cuba" style={{ color: 'var(--primary-text)' }}>evitar que te estafen</Link>.
       </p>
     </main>
   );

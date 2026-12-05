@@ -660,7 +660,7 @@ export default function CorporatePage() {
                           onClick={() => handleRecharge(acc.id)}
                           disabled={recharging || !rechargeAmount}
                           style={{
-                            padding: '0.6rem 1rem', background: 'var(--primary)', color: '#fff',
+                            padding: '0.6rem 1rem', background: 'var(--primary)', color: 'var(--on-primary)',
                             border: 'none', borderRadius: '0.5rem', fontSize: '0.85rem',
                             fontWeight: 600, cursor: recharging ? 'not-allowed' : 'pointer',
                             opacity: recharging ? 0.7 : 1, whiteSpace: 'nowrap',
@@ -682,7 +682,7 @@ export default function CorporatePage() {
                     <button
                       onClick={() => handleToggleBilling(acc.id)}
                       style={{
-                        padding: '0.35rem 0.75rem', background: 'transparent', color: 'var(--primary)',
+                        padding: '0.35rem 0.75rem', background: 'transparent', color: 'var(--primary-text)',
                         border: '1px solid var(--primary)', borderRadius: '0.4rem', fontSize: '0.78rem',
                         fontWeight: 600, cursor: 'pointer',
                       }}
@@ -708,7 +708,7 @@ export default function CorporatePage() {
                                   </div>
                                   <div style={{ textAlign: 'right' }}>
                                     <p style={{ margin: 0, fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{t('corporate_billing_total_spent', { defaultValue: 'Total gastado' })}</p>
-                                    <p style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: 'var(--primary)' }}>{formatTRC(billingSummary.total_spent_trc)}</p>
+                                    <p style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: 'var(--primary-text)' }}>{formatTRC(billingSummary.total_spent_trc)}</p>
                                   </div>
                                 </div>
                                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -863,7 +863,7 @@ export default function CorporatePage() {
                                 borderRadius: '0.4rem',
                                 border: checked ? '1.5px solid var(--primary)' : '1px solid var(--border-light)',
                                 background: checked ? 'var(--primary)' : 'var(--bg-card)',
-                                color: checked ? '#fff' : 'var(--text-secondary)',
+                                color: checked ? 'var(--on-primary)' : 'var(--text-secondary)',
                                 fontSize: '0.8rem',
                                 fontWeight: 500,
                                 cursor: 'pointer',
@@ -908,7 +908,7 @@ export default function CorporatePage() {
                         onClick={() => savePolicies(acc.id)}
                         disabled={saving}
                         style={{
-                          flex: 1, padding: '0.65rem', background: 'var(--primary)', color: '#fff',
+                          flex: 1, padding: '0.65rem', background: 'var(--primary)', color: 'var(--on-primary)',
                           border: 'none', borderRadius: '0.5rem', fontSize: '0.9rem', fontWeight: 600,
                           cursor: saving ? 'not-allowed' : 'pointer', opacity: saving ? 0.7 : 1,
                         }}
@@ -936,7 +936,7 @@ export default function CorporatePage() {
                     onClick={() => startEditing(acc)}
                     style={{
                       width: '100%', padding: '0.65rem', marginTop: '0.5rem',
-                      background: 'transparent', color: 'var(--primary)',
+                      background: 'transparent', color: 'var(--primary-text)',
                       border: '1px solid var(--primary)', borderRadius: '0.5rem',
                       fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer',
                     }}
@@ -1034,7 +1034,7 @@ export default function CorporatePage() {
                                       flex: 1, padding: '0.5rem', borderRadius: '0.4rem',
                                       border: on ? '1.5px solid var(--primary)' : '1px solid var(--border-light)',
                                       background: on ? 'rgba(255,77,0,0.08)' : 'var(--bg-card)',
-                                      color: on ? 'var(--primary)' : 'var(--text-secondary)',
+                                      color: on ? 'var(--primary-text)' : 'var(--text-secondary)',
                                       fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer',
                                     }}
                                   >
@@ -1050,7 +1050,7 @@ export default function CorporatePage() {
                                 onClick={() => handleAddEmployee(acc.id)}
                                 disabled={addingEmployee || !newEmpPhone.trim()}
                                 style={{
-                                  flex: 1, padding: '0.6rem', background: 'var(--primary)', color: '#fff',
+                                  flex: 1, padding: '0.6rem', background: 'var(--primary)', color: 'var(--on-primary)',
                                   border: 'none', borderRadius: '0.5rem', fontSize: '0.85rem', fontWeight: 600,
                                   cursor: addingEmployee || !newEmpPhone.trim() ? 'not-allowed' : 'pointer',
                                   opacity: addingEmployee || !newEmpPhone.trim() ? 0.6 : 1,
@@ -1074,7 +1074,7 @@ export default function CorporatePage() {
                             onClick={() => setShowAddEmployee(true)}
                             style={{
                               width: '100%', padding: '0.6rem', marginTop: '0.6rem',
-                              background: 'transparent', color: 'var(--primary)',
+                              background: 'transparent', color: 'var(--primary-text)',
                               border: '1px solid var(--primary)', borderRadius: '0.5rem',
                               fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer',
                             }}
@@ -1191,7 +1191,7 @@ export default function CorporatePage() {
                         onClick={() => handleDownloadInvoice(acc.id)}
                         disabled={generatingInvoice}
                         style={{
-                          padding: '0.5rem 1rem', background: 'var(--primary)', color: '#fff',
+                          padding: '0.5rem 1rem', background: 'var(--primary)', color: 'var(--on-primary)',
                           border: 'none', borderRadius: '0.5rem', fontSize: '0.82rem',
                           fontWeight: 600, cursor: generatingInvoice ? 'not-allowed' : 'pointer',
                           opacity: generatingInvoice ? 0.7 : 1,

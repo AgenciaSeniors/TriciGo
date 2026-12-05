@@ -45,7 +45,7 @@ export default function ContactPage() {
           Para dudas, incidencias o solicitudes, escríbenos a{' '}
           <a
             href="mailto:soporte@tricigo.com"
-            style={{ color: 'var(--primary)', fontWeight: 600, textDecoration: 'none' }}
+            style={{ color: 'var(--primary-text)', fontWeight: 600, textDecoration: 'none' }}
           >
             soporte@tricigo.com
           </a>
@@ -59,7 +59,7 @@ export default function ContactPage() {
             También puedes comunicarte con nosotros por teléfono al{' '}
             <a
               href={`tel:${CONTACT_PHONE}`}
-              style={{ color: 'var(--primary)', fontWeight: 600, textDecoration: 'none' }}
+              style={{ color: 'var(--primary-text)', fontWeight: 600, textDecoration: 'none' }}
             >
               {CONTACT_PHONE}
             </a>

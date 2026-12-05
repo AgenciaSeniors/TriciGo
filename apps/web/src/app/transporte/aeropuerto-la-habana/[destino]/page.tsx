@@ -107,7 +107,7 @@ export default async function AirportRoutePage({
           display: 'inline-block',
           padding: '0.85rem 1.75rem',
           background: 'var(--primary)',
-          color: '#fff',
+          color: 'var(--on-primary)',
           borderRadius: '0.75rem',
           fontSize: '0.95rem',
           fontWeight: 700,
@@ -145,16 +145,16 @@ export default async function AirportRoutePage({
         </p>
         <Link
           href="/book"
-          style={{ display: 'inline-block', padding: '0.85rem 1.75rem', background: 'var(--primary)', color: '#fff', borderRadius: '0.75rem', fontSize: '0.95rem', fontWeight: 700, textDecoration: 'none' }}
+          style={{ display: 'inline-block', padding: '0.85rem 1.75rem', background: 'var(--primary)', color: 'var(--on-primary)', borderRadius: '0.75rem', fontSize: '0.95rem', fontWeight: 700, textDecoration: 'none' }}
         >
           Pedir mi viaje
         </Link>
       </div>
 
       <p style={{ marginTop: '2rem', color: 'var(--text-secondary)', fontSize: '0.92rem', lineHeight: 1.6 }}>
-        Más rutas y consejos: <Link href={AIRPORT.hubPath} style={{ color: 'var(--primary)' }}>taxi del aeropuerto de La Habana</Link>,
-        <Link href="/transporte/la-habana" style={{ color: 'var(--primary)' }}> transporte en La Habana</Link> y
-        <Link href="/blog/transporte-cuba-turistas" style={{ color: 'var(--primary)' }}> transporte en Cuba para turistas</Link>.
+        Más rutas y consejos: <Link href={AIRPORT.hubPath} style={{ color: 'var(--primary-text)' }}>taxi del aeropuerto de La Habana</Link>,
+        <Link href="/transporte/la-habana" style={{ color: 'var(--primary-text)' }}> transporte en La Habana</Link> y
+        <Link href="/blog/transporte-cuba-turistas" style={{ color: 'var(--primary-text)' }}> transporte en Cuba para turistas</Link>.
       </p>
     </main>
   );

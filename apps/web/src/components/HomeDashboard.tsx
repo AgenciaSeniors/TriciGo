@@ -155,7 +155,7 @@ export function HomeDashboard({ userId, onRebook, onApplyPromo }: {
                 {t('home.dashboard_rebook', { defaultValue: 'Pedir de nuevo' })}
               </span>
             </span>
-            <span style={{ color: 'var(--primary)', fontWeight: 700 }}>→</span>
+            <span style={{ color: 'var(--primary-text)', fontWeight: 700 }}>→</span>
           </button>
         </section>
       )}
@@ -193,7 +193,7 @@ export function HomeDashboard({ userId, onRebook, onApplyPromo }: {
                 )}
                 <div style={{ padding: '0.75rem 0.9rem' }}>
                   <span style={{
-                    display: 'inline-block', background: 'var(--primary)', color: '#fff',
+                    display: 'inline-block', background: 'var(--primary)', color: 'var(--on-primary)',
                     borderRadius: 999, padding: '3px 9px', fontSize: '0.62rem', fontWeight: 700,
                     letterSpacing: '0.06em', textTransform: 'uppercase',
                   }}>
@@ -261,7 +261,7 @@ export function HomeDashboard({ userId, onRebook, onApplyPromo }: {
                   <span style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-tertiary)', letterSpacing: '0.04em', marginBottom: 4 }}>
                     🏷️ {p.code}
                   </span>
-                  <span style={{ display: 'block', fontSize: '1.25rem', fontWeight: 800, color: 'var(--primary)' }}>
+                  <span style={{ display: 'block', fontSize: '1.25rem', fontWeight: 800, color: 'var(--primary-text)' }}>
                     {headline}
                   </span>
                   {expiry && (
@@ -303,7 +303,7 @@ export function HomeDashboard({ userId, onRebook, onApplyPromo }: {
                       <p style={{ margin: '0.25rem 0 0', fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>{a.body_es}</p>
                     )}
                     {a.cta_label_es && tappable && (
-                      <span style={{ display: 'inline-block', marginTop: '0.6rem', fontSize: '0.8rem', fontWeight: 700, color: 'var(--primary)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                      <span style={{ display: 'inline-block', marginTop: '0.6rem', fontSize: '0.8rem', fontWeight: 700, color: 'var(--primary-text)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
                         {a.cta_label_es} →
                       </span>
                     )}

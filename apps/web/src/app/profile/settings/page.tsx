@@ -176,7 +176,7 @@ export default function SettingsPage() {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '60vh', gap: '1rem' }}>
         <p style={{ color: 'var(--text-secondary)' }}>{t('web.login_required', { defaultValue: 'Inicia sesión para ver la configuración' })}</p>
-        <Link href="/login" style={{ color: 'var(--primary)', fontWeight: 600, textDecoration: 'none' }}>
+        <Link href="/login" style={{ color: 'var(--primary-text)', fontWeight: 600, textDecoration: 'none' }}>
           {t('web.login', { defaultValue: 'Iniciar sesión' })}
         </Link>
       </div>
@@ -278,7 +278,7 @@ export default function SettingsPage() {
                 style={{
                   flex: 1, padding: '0.875rem 0.5rem',
                   background: on ? 'var(--primary)' : 'transparent',
-                  color: on ? '#fff' : 'var(--text-primary)',
+                  color: on ? 'var(--on-primary)' : 'var(--text-primary)',
                   border: 'none', cursor: customerProfile ? 'pointer' : 'not-allowed',
                   fontWeight: on ? 600 : 400, fontSize: '0.875rem', transition: 'all 0.2s',
                 }}
@@ -321,7 +321,7 @@ export default function SettingsPage() {
                 flex: 1,
                 padding: '0.875rem 0.5rem',
                 background: darkMode === mode ? 'var(--primary)' : 'transparent',
-                color: darkMode === mode ? 'white' : 'var(--text-primary)',
+                color: darkMode === mode ? 'var(--on-primary)' : 'var(--text-primary)',
                 border: 'none',
                 cursor: 'pointer',
                 fontWeight: darkMode === mode ? 600 : 400,

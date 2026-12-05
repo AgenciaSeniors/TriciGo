@@ -99,7 +99,7 @@ export default function TicketDetailPage() {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh' }}>
         <div style={{ textAlign: 'center', color: 'var(--text-tertiary)' }}>
           <div style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>
-            Trici<span style={{ color: 'var(--primary)' }}>Go</span>
+            Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
           </div>
           <p style={{ fontSize: '0.875rem' }}>Cargando...</p>
         </div>
@@ -138,7 +138,7 @@ export default function TicketDetailPage() {
             {/* Original ticket description as the first bubble */}
             {ticket?.description && (
               <div style={{ alignSelf: 'flex-end', maxWidth: '80%' }}>
-                <div style={{ padding: '0.75rem 1rem', borderRadius: '1rem 1rem 0.25rem 1rem', background: 'var(--primary)', color: 'white' }}>
+                <div style={{ padding: '0.75rem 1rem', borderRadius: '1rem 1rem 0.25rem 1rem', background: 'var(--primary)', color: 'var(--on-primary)' }}>
                   <p style={{ margin: 0, fontSize: '0.9rem', lineHeight: 1.4 }}>{ticket.description}</p>
                 </div>
               </div>
@@ -156,7 +156,7 @@ export default function TicketDetailPage() {
                       padding: '0.75rem 1rem',
                       borderRadius: isOwn ? '1rem 1rem 0.25rem 1rem' : '1rem 1rem 1rem 0.25rem',
                       background: isOwn ? 'var(--primary)' : m.is_admin ? 'rgba(59,130,246,0.12)' : 'var(--bg-card)',
-                      color: isOwn ? 'white' : 'var(--text-primary)',
+                      color: isOwn ? 'var(--on-primary)' : 'var(--text-primary)',
                       border: isOwn ? 'none' : '1px solid var(--border-light)',
                     }}>
                       {m.is_admin && (
@@ -200,7 +200,7 @@ export default function TicketDetailPage() {
           <button
             type="submit"
             disabled={!messageText.trim() || sending}
-            style={{ width: 44, height: 44, borderRadius: '50%', border: 'none', background: messageText.trim() ? 'var(--primary)' : 'var(--border)', color: 'white', cursor: messageText.trim() ? 'pointer' : 'not-allowed', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
+            style={{ width: 44, height: 44, borderRadius: '50%', border: 'none', background: messageText.trim() ? 'var(--primary)' : 'var(--border)', color: messageText.trim() ? 'var(--on-primary)' : 'white', cursor: messageText.trim() ? 'pointer' : 'not-allowed', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
             aria-label="Enviar mensaje"
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="22" y1="2" x2="11" y2="13" /><polygon points="22 2 15 22 11 13 2 9 22 2" /></svg>

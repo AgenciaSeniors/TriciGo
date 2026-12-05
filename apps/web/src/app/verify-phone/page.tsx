@@ -209,7 +209,7 @@ export default function VerifyPhonePage() {
               type="button"
               onClick={handleResend}
               disabled={resendTimer > 0}
-              style={{ background: 'none', border: 'none', color: resendTimer > 0 ? 'var(--text-tertiary)' : 'var(--primary)', cursor: resendTimer > 0 ? 'default' : 'pointer', fontSize: '0.875rem' }}
+              style={{ background: 'none', border: 'none', color: resendTimer > 0 ? 'var(--text-tertiary)' : 'var(--primary-text)', cursor: resendTimer > 0 ? 'default' : 'pointer', fontSize: '0.875rem' }}
             >
               {resendTimer > 0
                 ? `${t('auth.resend_code', { defaultValue: 'Reenviar código' })} (${resendTimer}s)`
@@ -218,7 +218,7 @@ export default function VerifyPhonePage() {
             <button
               type="button"
               onClick={() => { setStep('phone'); setOtp(''); setError(null); }}
-              style={{ background: 'none', border: 'none', color: 'var(--primary)', cursor: 'pointer', fontSize: '0.875rem' }}
+              style={{ background: 'none', border: 'none', color: 'var(--primary-text)', cursor: 'pointer', fontSize: '0.875rem' }}
             >
               ← {t('auth.change_phone', { defaultValue: 'Cambiar número' })}
             </button>

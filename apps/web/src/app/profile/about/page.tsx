@@ -58,7 +58,7 @@ export default function AboutPage() {
         <div style={{
           width: 72, height: 72, borderRadius: '1rem', background: 'var(--primary)',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
-          margin: '0 auto 1rem', fontSize: '2rem', color: '#fff', fontWeight: 800,
+          margin: '0 auto 1rem', fontSize: '2rem', color: 'var(--on-primary)', fontWeight: 800,
         }}>
           T
         </div>
@@ -102,7 +102,7 @@ export default function AboutPage() {
         </h3>
         <a
           href="mailto:soporte@tricigo.com"
-          style={{ color: 'var(--primary)', fontSize: '0.95rem', fontWeight: 500, textDecoration: 'none' }}
+          style={{ color: 'var(--primary-text)', fontSize: '0.95rem', fontWeight: 500, textDecoration: 'none' }}
         >
           soporte@tricigo.com
         </a>

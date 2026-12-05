@@ -95,7 +95,7 @@ export default async function BlogPage({
             borderRadius: '0.75rem',
             border: 'none',
             background: 'var(--primary)',
-            color: '#fff',
+            color: 'var(--on-primary)',
             fontWeight: 700,
             fontSize: '0.9rem',
             fontFamily: 'inherit',
@@ -186,7 +186,7 @@ export default async function BlogPage({
           }}
         >
           {slice.page > 1 ? (
-            <Link href={blogPageHref(slice.page - 1, query)} rel="prev" style={{ color: 'var(--primary)', fontWeight: 700 }}>
+            <Link href={blogPageHref(slice.page - 1, query)} rel="prev" style={{ color: 'var(--primary-text)', fontWeight: 700 }}>
               ← Más recientes
             </Link>
           ) : (
@@ -196,7 +196,7 @@ export default async function BlogPage({
             {`Página ${slice.page} de ${slice.pages}`}
           </span>
           {slice.page < slice.pages ? (
-            <Link href={blogPageHref(slice.page + 1, query)} rel="next" style={{ color: 'var(--primary)', fontWeight: 700 }}>
+            <Link href={blogPageHref(slice.page + 1, query)} rel="next" style={{ color: 'var(--primary-text)', fontWeight: 700 }}>
               Anteriores →
             </Link>
           ) : (

@@ -1030,7 +1030,7 @@ export default function BookPage() {
         <Link
           href="/"
           aria-label="Volver al inicio"
-          style={{ color: 'var(--primary)', textDecoration: 'none', fontSize: '0.875rem' }}
+          style={{ color: 'var(--primary-text)', textDecoration: 'none', fontSize: '0.875rem' }}
         >
           {t('book.back')}
         </Link>
@@ -1386,7 +1386,7 @@ export default function BookPage() {
                   background: 'var(--bg-accent, rgba(255,77,0,0.05))',
                   border: '1px solid var(--primary)',
                   fontSize: '0.8rem',
-                  color: 'var(--primary)',
+                  color: 'var(--primary-text)',
                   fontWeight: 600,
                   textAlign: 'center',
                 }}
@@ -1472,7 +1472,7 @@ export default function BookPage() {
                               <span
                                 role="button"
                                 onClick={(e) => { e.stopPropagation(); void (motoCard.waitlist === 'join' ? onNotifyMotoDeportiva() : setMotoWaitlist(false)); }}
-                                style={{ display: 'inline-block', marginTop: 4, fontSize: '0.75rem', fontWeight: 700, color: 'var(--primary)', cursor: 'pointer' }}
+                                style={{ display: 'inline-block', marginTop: 4, fontSize: '0.75rem', fontWeight: 700, color: 'var(--primary-text)', cursor: 'pointer' }}
                               >
                                 {motoCard.waitlist === 'join'
                                   ? t('moto_deportiva.notify_me', { defaultValue: 'Avísame' })
@@ -1484,7 +1484,7 @@ export default function BookPage() {
                           <div style={{ width: 60, height: 14, borderRadius: 4, background: 'var(--border-light)', animation: 'pulse 1.5s ease-in-out infinite' }} />
                         ) : est ? (
                           <>
-                            <div style={{ fontWeight: 700, fontSize: '1rem', color: isSelected ? 'var(--primary)' : 'var(--text-primary)', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '0.25rem' }}>
+                            <div style={{ fontWeight: 700, fontSize: '1rem', color: isSelected ? 'var(--primary-text)' : 'var(--text-primary)', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '0.25rem' }}>
                               {paymentMethod === 'tricicoin' && <img src="/images/coins/tricoin-small.png" alt="TRC" style={{ width: 32, height: 32 }} />}
                               {formatPrice(est.estimated_fare_cup, est.estimated_fare_trc)}
                             </div>
@@ -1552,7 +1552,7 @@ export default function BookPage() {
                         padding: '0.45rem 0.7rem', borderRadius: '0.6rem', fontSize: '0.75rem', fontWeight: 600,
                         border: deliveryVehicle === v.slug ? '2px solid var(--primary)' : '1px solid var(--border)',
                         background: deliveryVehicle === v.slug ? 'rgba(255,77,0,0.08)' : 'var(--bg-card)',
-                        color: deliveryVehicle === v.slug ? 'var(--primary)' : 'var(--text-secondary)',
+                        color: deliveryVehicle === v.slug ? 'var(--primary-text)' : 'var(--text-secondary)',
                         cursor: 'pointer', transition: 'all 0.15s',
                       }}
                     >
@@ -1597,7 +1597,7 @@ export default function BookPage() {
                           padding: '0.4rem 0.7rem', borderRadius: '2rem', fontSize: '0.75rem', fontWeight: 600,
                           border: deliveryDetails.package_category === c.value ? '2px solid var(--primary)' : '1px solid var(--border)',
                           background: deliveryDetails.package_category === c.value ? 'rgba(255,77,0,0.08)' : 'var(--bg-card)',
-                          color: deliveryDetails.package_category === c.value ? 'var(--primary)' : 'var(--text-secondary)',
+                          color: deliveryDetails.package_category === c.value ? 'var(--primary-text)' : 'var(--text-secondary)',
                           cursor: 'pointer', transition: 'all 0.15s',
                         }}
                       >{c.icon} {c.label}</button>
@@ -1748,7 +1748,7 @@ export default function BookPage() {
                       </span>
                     </>
                   ) : (
-                    <span style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--primary)', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                    <span style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--primary-text)', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
                       {paymentMethod === 'tricicoin' && <img src="/images/coins/tricoin-small.png" alt="TRC" style={{ width: 36, height: 36 }} />}
                       {/* displayFareCup/Trc subtract the shared-ride discount so
                           the headline reconciles with the Solicitar button. */}
@@ -1775,7 +1775,7 @@ export default function BookPage() {
                 {(selectedEstimate?.surge_multiplier ?? 0) > 1 && (
                   <span
                     style={{
-                      color: 'white',
+                      color: 'var(--on-primary)',
                       background: 'var(--primary)',
                       fontWeight: 700,
                       padding: '0.125rem 0.5rem',
@@ -1837,7 +1837,7 @@ export default function BookPage() {
                         >
                           <span style={{ display: 'block' }}>{acc.name}</span>
                           {remaining !== null && (
-                            <span style={{ display: 'block', fontSize: '0.65rem', color: isSelected ? 'var(--primary)' : 'var(--text-tertiary)', marginTop: 2 }}>
+                            <span style={{ display: 'block', fontSize: '0.65rem', color: isSelected ? 'var(--primary-text)' : 'var(--text-tertiary)', marginTop: 2 }}>
                               {formatTRC(remaining)} {t('book.remaining', { defaultValue: 'disp.' })}
                             </span>
                           )}
@@ -1847,7 +1847,7 @@ export default function BookPage() {
                   </div>
                   {selectedCorporateId && (
                     <div style={{ marginTop: '0.5rem', background: 'var(--primary-alpha-10)', borderRadius: '0.5rem', padding: '0.5rem 0.75rem' }}>
-                      <span style={{ fontSize: '0.75rem', color: 'var(--primary)', fontWeight: 500 }}>
+                      <span style={{ fontSize: '0.75rem', color: 'var(--primary-text)', fontWeight: 500 }}>
                         {t('book.riding_as_corporate', {
                           defaultValue: 'Viaje a cargo de {{company}}',
                           company: corporateAccounts.find((a) => a.id === selectedCorporateId)?.name ?? '',
@@ -2035,7 +2035,7 @@ export default function BookPage() {
                     borderRadius: '0.5rem',
                     border: 'none',
                     background: !promoCode.trim() || !selectedEstimate || promoValidating || signupPromoBlocked ? '#ccc' : 'var(--primary)',
-                    color: 'white',
+                    color: !promoCode.trim() || !selectedEstimate || promoValidating || signupPromoBlocked ? 'white' : 'var(--on-primary)',
                     fontSize: '0.8rem',
                     fontWeight: 600,
                     cursor: !promoCode.trim() || !selectedEstimate || promoValidating || signupPromoBlocked ? 'not-allowed' : 'pointer',
@@ -2131,7 +2131,7 @@ export default function BookPage() {
                 {ridePreferencesEnabled && (() => {
                   const hasActive = Object.values(ridePrefs).some(Boolean);
                   const pillStyle = {
-                    fontSize: '0.68rem', fontWeight: 600 as const, color: 'var(--primary)',
+                    fontSize: '0.68rem', fontWeight: 600 as const, color: 'var(--primary-text)',
                     background: 'rgba(255,77,0,0.12)', padding: '0.15rem 0.5rem', borderRadius: '999px',
                   };
                   return (
@@ -2230,7 +2230,7 @@ export default function BookPage() {
                 borderRadius: '0.75rem',
                 border: 'none',
                 background: !selectedEstimate ? '#ccc' : isRequesting ? '#ccc' : 'var(--primary)',
-                color: 'white',
+                color: !selectedEstimate || isRequesting ? 'white' : 'var(--on-primary)',
                 fontSize: '1rem',
                 fontWeight: 700,
                 cursor: !selectedEstimate || isRequesting ? 'not-allowed' : 'pointer',
@@ -2280,7 +2280,7 @@ export default function BookPage() {
               borderRadius: '0.75rem',
               border: 'none',
               background: !selectedEstimate ? '#ccc' : isRequesting ? '#ccc' : 'var(--primary)',
-              color: 'white',
+              color: !selectedEstimate || isRequesting ? 'white' : 'var(--on-primary)',
               fontSize: '1rem',
               fontWeight: 700,
               cursor: !selectedEstimate || isRequesting ? 'not-allowed' : 'pointer',

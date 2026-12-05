@@ -382,7 +382,7 @@ export default function WalletPage() {
       <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <div style={{ textAlign: 'center', color: 'var(--text-tertiary)' }}>
           <div style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>
-            Trici<span style={{ color: 'var(--primary)' }}>Go</span>
+            Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
           </div>
           <p style={{ fontSize: '0.875rem' }}>{t('wallet.loading', { defaultValue: 'Cargando...' })}</p>
         </div>
@@ -516,7 +516,7 @@ export default function WalletPage() {
     <>
     <main className="page-main">
       <div className="page-container">
-        <Link href="/" aria-label={t('wallet.back_home', { defaultValue: 'Volver al inicio' })} style={{ color: 'var(--primary)', textDecoration: 'none', fontSize: '0.875rem' }}>
+        <Link href="/" aria-label={t('wallet.back_home', { defaultValue: 'Volver al inicio' })} style={{ color: 'var(--primary-text)', textDecoration: 'none', fontSize: '0.875rem' }}>
           {t('wallet.back_home_link', { defaultValue: '← Inicio' })}
         </Link>
 
@@ -600,7 +600,7 @@ export default function WalletPage() {
           <span style={{
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             width: '2.6rem', height: '2.6rem', borderRadius: '0.7rem', flexShrink: 0,
-            background: 'rgba(255,77,0,0.16)', color: 'var(--primary)',
+            background: 'rgba(255,77,0,0.16)', color: 'var(--primary-text)',
           }}>
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 12 20 22 4 22 4 12" /><rect x="2" y="7" width="20" height="5" /><line x1="12" y1="22" x2="12" y2="7" /><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z" /><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z" /></svg>
           </span>
@@ -634,7 +634,7 @@ export default function WalletPage() {
                       padding: '0.4rem 0.8rem',
                       fontSize: '0.8rem',
                       background: rechargeAmount === String(amt) ? 'var(--primary)' : 'var(--bg-hover)',
-                      color: rechargeAmount === String(amt) ? '#fff' : 'var(--text-secondary)',
+                      color: rechargeAmount === String(amt) ? 'var(--on-primary)' : 'var(--text-secondary)',
                       cursor: 'pointer',
                       borderRadius: '2rem',
                       border: 'none',
@@ -709,7 +709,7 @@ export default function WalletPage() {
                 style={{
                   width: 56, height: 56, borderRadius: '50%',
                   background: 'var(--primary-alpha-10)',
-                  color: 'var(--primary)',
+                  color: 'var(--primary-text)',
                   display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                   marginBottom: '0.75rem',
                 }}
@@ -868,7 +868,7 @@ export default function WalletPage() {
               alcanzable tras una recarga; ahora siempre desde el wallet. */}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', margin: '0 0 0.75rem' }}>
             <p style={{ fontSize: '1rem', fontWeight: 700, margin: 0 }}>{t('wallet.history_title', { defaultValue: 'Historial de transacciones' })}</p>
-            <Link href="/wallet/receipts" style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--primary)', textDecoration: 'none', flexShrink: 0 }}>
+            <Link href="/wallet/receipts" style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--primary-text)', textDecoration: 'none', flexShrink: 0 }}>
               {t('wallet.view_receipts', { defaultValue: 'Ver recibos →' })}
             </Link>
           </div>
@@ -888,7 +888,7 @@ export default function WalletPage() {
                   borderRadius: 'var(--radius-full)',
                   border: 'none',
                   background: filter === tabKey ? 'var(--primary)' : 'var(--bg-hover)',
-                  color: filter === tabKey ? 'white' : 'var(--text-secondary)',
+                  color: filter === tabKey ? 'var(--on-primary)' : 'var(--text-secondary)',
                   fontWeight: filter === tabKey ? 600 : 500,
                   fontSize: 'var(--text-sm)',
                   cursor: 'pointer',

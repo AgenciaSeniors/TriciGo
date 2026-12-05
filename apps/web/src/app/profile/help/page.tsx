@@ -66,7 +66,7 @@ export default function HelpPage() {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '60vh', gap: '1rem' }}>
         <p style={{ color: 'var(--text-secondary)' }}>{t('help.login_prompt', { defaultValue: 'Inicia sesión para acceder a la ayuda' })}</p>
-        <Link href="/login" style={{ color: 'var(--primary)', fontWeight: 600, textDecoration: 'none' }}>
+        <Link href="/login" style={{ color: 'var(--primary-text)', fontWeight: 600, textDecoration: 'none' }}>
           {t('help.login_link', { defaultValue: 'Iniciar sesión' })}
         </Link>
       </div>
@@ -166,7 +166,7 @@ export default function HelpPage() {
             display: 'inline-block',
             padding: '0.75rem 1.5rem',
             background: 'var(--primary)',
-            color: '#fff',
+            color: 'var(--on-primary)',
             borderRadius: '0.75rem',
             textDecoration: 'none',
             fontSize: '0.9rem',

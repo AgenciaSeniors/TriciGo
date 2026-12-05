@@ -72,7 +72,7 @@ export default function UberCubaPage() {
           display: 'inline-block',
           padding: '0.85rem 1.75rem',
           background: 'var(--primary)',
-          color: '#fff',
+          color: 'var(--on-primary)',
           borderRadius: '0.75rem',
           fontSize: '0.95rem',
           fontWeight: 700,
@@ -104,14 +104,14 @@ export default function UberCubaPage() {
       {/* Internal links */}
       <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', lineHeight: 1.7, marginTop: '2rem' }}>
         Conoce los servicios de TriciGo —{' '}
-        <Link href="/triciclo" style={{ color: 'var(--primary)', fontWeight: 600 }}>triciclo</Link>,{' '}
-        <Link href="/moto" style={{ color: 'var(--primary)', fontWeight: 600 }}>moto</Link>,{' '}
-        <Link href="/auto" style={{ color: 'var(--primary)', fontWeight: 600 }}>auto</Link> y{' '}
-        <Link href="/mensajeria" style={{ color: 'var(--primary)', fontWeight: 600 }}>mensajería</Link>
+        <Link href="/triciclo" style={{ color: 'var(--primary-text)', fontWeight: 600 }}>triciclo</Link>,{' '}
+        <Link href="/moto" style={{ color: 'var(--primary-text)', fontWeight: 600 }}>moto</Link>,{' '}
+        <Link href="/auto" style={{ color: 'var(--primary-text)', fontWeight: 600 }}>auto</Link> y{' '}
+        <Link href="/mensajeria" style={{ color: 'var(--primary-text)', fontWeight: 600 }}>mensajería</Link>
         {' '}— o mira la{' '}
-        <Link href="/transporte" style={{ color: 'var(--primary)', fontWeight: 600 }}>cobertura por provincia</Link>
+        <Link href="/transporte" style={{ color: 'var(--primary-text)', fontWeight: 600 }}>cobertura por provincia</Link>
         {' '}y la guía de{' '}
-        <Link href="/blog/transporte-cuba-turistas" style={{ color: 'var(--primary)', fontWeight: 600 }}>transporte en Cuba para turistas</Link>.
+        <Link href="/blog/transporte-cuba-turistas" style={{ color: 'var(--primary-text)', fontWeight: 600 }}>transporte en Cuba para turistas</Link>.
       </p>
 
       {/* CTA */}
@@ -124,11 +124,11 @@ export default function UberCubaPage() {
         </p>
         <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', flexWrap: 'wrap' }}>
           <a href="https://play.google.com/store/apps/details?id=app.tricigo.client" target="_blank" rel="noopener noreferrer"
-            style={{ padding: '0.75rem 1.4rem', background: 'var(--primary)', color: '#fff', borderRadius: '0.75rem', fontSize: '0.9rem', fontWeight: 700, textDecoration: 'none' }}>
+            style={{ padding: '0.75rem 1.4rem', background: 'var(--primary)', color: 'var(--on-primary)', borderRadius: '0.75rem', fontSize: '0.9rem', fontWeight: 700, textDecoration: 'none' }}>
             Google Play
           </a>
           <a href="https://apps.apple.com/app/id6785157005" target="_blank" rel="noopener noreferrer"
-            style={{ padding: '0.75rem 1.4rem', background: 'transparent', color: 'var(--primary)', border: '1px solid var(--primary)', borderRadius: '0.75rem', fontSize: '0.9rem', fontWeight: 700, textDecoration: 'none' }}>
+            style={{ padding: '0.75rem 1.4rem', background: 'transparent', color: 'var(--primary-text)', border: '1px solid var(--primary)', borderRadius: '0.75rem', fontSize: '0.9rem', fontWeight: 700, textDecoration: 'none' }}>
             App Store
           </a>
         </div>

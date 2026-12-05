@@ -689,7 +689,7 @@ export default function BookingMap({
                 borderRadius: '0.5rem',
                 border: 'none',
                 background: selectionStep === 'pickup' ? '#22c55e' : '#FF4D00',
-                color: 'white',
+                color: selectionStep === 'pickup' ? 'white' : 'var(--on-primary)',
                 fontSize: '0.9rem',
                 fontWeight: 700,
                 cursor: centerAddressLoading ? 'wait' : 'pointer',

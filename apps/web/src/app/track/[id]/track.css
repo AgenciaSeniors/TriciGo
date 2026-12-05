@@ -59,7 +59,7 @@
 
 .track-back-link {
   font-size: var(--text-sm);
-  color: var(--primary);
+  color: var(--primary-text);
   text-decoration: none;
   font-weight: 600;
   display: inline-flex;
@@ -329,7 +329,7 @@
 .track-fare-amount {
   font-size: var(--text-2xl);
   font-weight: 800;
-  color: var(--primary);
+  color: var(--primary-text);
   letter-spacing: -0.02em;
 }
 
@@ -358,7 +358,7 @@
 .track-eta-badge svg {
   width: 16px;
   height: 16px;
-  color: var(--primary);
+  color: var(--primary-text);
 }
 
 .track-eta-badge--urgent {
@@ -400,7 +400,7 @@
 }
 .track-action-btn--share:hover {
   border-color: var(--primary);
-  color: var(--primary);
+  color: var(--primary-text);
 }
 
 .track-action-btn--whatsapp {
@@ -520,7 +520,7 @@
   font-size: var(--text-xs);
   font-weight: 600;
   background: var(--primary);
-  color: white;
+  color: var(--on-primary);
   padding: 2px 10px;
   border-radius: var(--radius-full);
   margin-left: auto;
@@ -548,7 +548,7 @@
 
 .track-status-badge--searching {
   background: rgba(255, 77, 0, 0.08);
-  color: var(--primary);
+  color: var(--primary-text);
 }
 
 .track-status-badge--active {
@@ -685,7 +685,7 @@
   font-size: var(--text-sm);
 }
 .track-powered-logo span {
-  color: var(--primary);
+  color: var(--primary-text);
 }
 
 /* ── Responsive — Mobile Bottom Sheet ── */

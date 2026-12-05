@@ -38,7 +38,7 @@ export default function BookError({
           onClick={() => window.location.reload()}
           style={{
             background: '#FF4D00',
-            color: 'white',
+            color: 'var(--on-primary)',
             border: 'none',
             padding: '0.65rem 1.5rem',
             borderRadius: '0.5rem',

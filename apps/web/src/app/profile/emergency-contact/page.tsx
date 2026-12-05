@@ -126,7 +126,7 @@ export default function EmergencyContactPage() {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh' }}>
         <div style={{ textAlign: 'center', color: 'var(--text-tertiary)' }}>
           <div style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>
-            Trici<span style={{ color: 'var(--primary)' }}>Go</span>
+            Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
           </div>
           <p style={{ fontSize: '0.875rem' }}>Cargando...</p>
         </div>
@@ -183,7 +183,7 @@ export default function EmergencyContactPage() {
           <button
             onClick={handleSave}
             disabled={!valid || saving}
-            style={{ width: '100%', padding: '0.875rem', borderRadius: '0.75rem', border: 'none', background: valid && !saving ? 'var(--primary)' : 'var(--border)', color: valid && !saving ? 'white' : 'var(--text-tertiary)', fontWeight: 600, fontSize: '0.95rem', cursor: valid && !saving ? 'pointer' : 'not-allowed' }}
+            style={{ width: '100%', padding: '0.875rem', borderRadius: '0.75rem', border: 'none', background: valid && !saving ? 'var(--primary)' : 'var(--border)', color: valid && !saving ? 'var(--on-primary)' : 'var(--text-tertiary)', fontWeight: 600, fontSize: '0.95rem', cursor: valid && !saving ? 'pointer' : 'not-allowed' }}
           >
             {saving ? 'Guardando...' : t('save', { defaultValue: 'Guardar' })}
           </button>

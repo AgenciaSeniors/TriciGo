@@ -79,7 +79,7 @@ export default function RefundsPage() {
           pedimos que primero te pongas en contacto con nuestro equipo de soporte escribiendo a{' '}
           <a
             href="mailto:soporte@tricigo.com"
-            style={{ color: 'var(--primary)', fontWeight: 600, textDecoration: 'none' }}
+            style={{ color: 'var(--primary-text)', fontWeight: 600, textDecoration: 'none' }}
           >
             soporte@tricigo.com
           </a>
@@ -93,7 +93,7 @@ export default function RefundsPage() {
           Para cualquier consulta sobre reembolsos o cancelaciones, escríbenos a{' '}
           <a
             href="mailto:soporte@tricigo.com"
-            style={{ color: 'var(--primary)', fontWeight: 600, textDecoration: 'none' }}
+            style={{ color: 'var(--primary-text)', fontWeight: 600, textDecoration: 'none' }}
           >
             soporte@tricigo.com
           </a>
@@ -102,7 +102,7 @@ export default function RefundsPage() {
       </Section>
 
       <p style={{ marginTop: '2.5rem', fontSize: '0.85rem' }}>
-        <Link href="/contact" style={{ color: 'var(--primary)', fontWeight: 600, textDecoration: 'none' }}>
+        <Link href="/contact" style={{ color: 'var(--primary-text)', fontWeight: 600, textDecoration: 'none' }}>
           Ir a la página de contacto
         </Link>
       </p>

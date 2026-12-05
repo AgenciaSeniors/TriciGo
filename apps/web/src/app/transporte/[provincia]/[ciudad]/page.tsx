@@ -137,7 +137,7 @@ export default async function CityPage({
           display: 'inline-block',
           padding: '0.85rem 1.75rem',
           background: 'var(--primary)',
-          color: '#fff',
+          color: 'var(--on-primary)',
           borderRadius: '0.75rem',
           fontSize: '0.95rem',
           fontWeight: 700,
@@ -196,13 +196,13 @@ export default async function CityPage({
       </h2>
       <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', lineHeight: 1.7 }}>
         Mira todo el{' '}
-        <Link href={`/transporte/${city.provinceSlug}`} style={{ color: 'var(--primary)', fontWeight: 600 }}>
+        <Link href={`/transporte/${city.provinceSlug}`} style={{ color: 'var(--primary-text)', fontWeight: 600 }}>
           transporte en {city.provinceName}
         </Link>
         {blogLinks.map((b, i) => (
           <span key={b.href}>
             {i === 0 ? ', o lee sobre ' : ' y '}
-            <Link href={b.href} style={{ color: 'var(--primary)', fontWeight: 600 }}>{b.label}</Link>
+            <Link href={b.href} style={{ color: 'var(--primary-text)', fontWeight: 600 }}>{b.label}</Link>
           </span>
         ))}
         .
@@ -218,11 +218,11 @@ export default async function CityPage({
         </p>
         <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', flexWrap: 'wrap' }}>
           <a href="https://play.google.com/store/apps/details?id=app.tricigo.client" target="_blank" rel="noopener noreferrer"
-            style={{ padding: '0.75rem 1.4rem', background: 'var(--primary)', color: '#fff', borderRadius: '0.75rem', fontSize: '0.9rem', fontWeight: 700, textDecoration: 'none' }}>
+            style={{ padding: '0.75rem 1.4rem', background: 'var(--primary)', color: 'var(--on-primary)', borderRadius: '0.75rem', fontSize: '0.9rem', fontWeight: 700, textDecoration: 'none' }}>
             Google Play
           </a>
           <a href="https://apps.apple.com/app/id6785157005" target="_blank" rel="noopener noreferrer"
-            style={{ padding: '0.75rem 1.4rem', background: 'transparent', color: 'var(--primary)', border: '1px solid var(--primary)', borderRadius: '0.75rem', fontSize: '0.9rem', fontWeight: 700, textDecoration: 'none' }}>
+            style={{ padding: '0.75rem 1.4rem', background: 'transparent', color: 'var(--primary-text)', border: '1px solid var(--primary)', borderRadius: '0.75rem', fontSize: '0.9rem', fontWeight: 700, textDecoration: 'none' }}>
             App Store
           </a>
         </div>

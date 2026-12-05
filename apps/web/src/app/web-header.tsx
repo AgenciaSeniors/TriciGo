@@ -143,7 +143,7 @@ export function WebHeader() {
           height: isSm ? 16 : 18,
           borderRadius: 'var(--radius-full)',
           background: 'var(--primary)',
-          color: '#fff',
+          color: 'var(--on-primary)',
           fontSize: '0.6rem',
           fontWeight: 700,
           display: 'inline-flex',
@@ -186,7 +186,7 @@ export function WebHeader() {
                 key={l.href}
                 href={l.href}
                 style={{
-                  color: pathname.startsWith(l.href) ? 'var(--primary)' : 'var(--text-primary)',
+                  color: pathname.startsWith(l.href) ? 'var(--primary-text)' : 'var(--text-primary)',
                   textDecoration: 'none',
                   fontWeight: pathname.startsWith(l.href) ? 600 : 500,
                   fontSize: 'var(--text-md)',
@@ -213,7 +213,7 @@ export function WebHeader() {
             }}>
               <div style={{
                 width: 36, height: 36, borderRadius: '50%',
-                background: 'var(--gradient-primary)', color: 'white',
+                background: 'var(--gradient-primary)', color: 'var(--on-primary)',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
                 fontSize: '0.85rem', fontWeight: 700, overflow: 'hidden',
               }}>
@@ -252,7 +252,7 @@ export function WebHeader() {
               href={l.href}
               className="nav-link-animated"
               style={{
-                color: pathname.startsWith(l.href) ? 'var(--primary)' : undefined,
+                color: pathname.startsWith(l.href) ? 'var(--primary-text)' : undefined,
                 position: 'relative',
                 fontWeight: pathname.startsWith(l.href) ? 600 : undefined,
                 fontSize: 'var(--text-base)',
@@ -265,7 +265,7 @@ export function WebHeader() {
           ))}
           <div style={{
             width: 34, height: 34, borderRadius: '50%',
-            background: 'var(--gradient-primary)', color: 'white',
+            background: 'var(--gradient-primary)', color: 'var(--on-primary)',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             fontSize: '0.8rem', fontWeight: 700, overflow: 'hidden',
             boxShadow: 'var(--shadow-sm)',

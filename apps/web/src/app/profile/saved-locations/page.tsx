@@ -169,7 +169,7 @@ export default function SavedLocationsPage() {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '60vh', gap: '1rem' }}>
         <p style={{ color: 'var(--text-secondary)' }}>{t('web.login_required_locations', { defaultValue: 'Inicia sesión para ver tus ubicaciones' })}</p>
-        <Link href="/login" style={{ color: 'var(--primary)', fontWeight: 600, textDecoration: 'none' }}>
+        <Link href="/login" style={{ color: 'var(--primary-text)', fontWeight: 600, textDecoration: 'none' }}>
           {t('web.login', { defaultValue: 'Iniciar sesión' })}
         </Link>
       </div>
@@ -238,7 +238,7 @@ export default function SavedLocationsPage() {
             onMapClick={selectMode ? handleMapClick : undefined}
           />
           {selectMode && (
-            <p style={{ fontSize: '0.8rem', color: 'var(--primary)', fontWeight: 500, textAlign: 'center', margin: '0.5rem 0 0' }}>
+            <p style={{ fontSize: '0.8rem', color: 'var(--primary-text)', fontWeight: 500, textAlign: 'center', margin: '0.5rem 0 0' }}>
               {t('web.tap_map_to_select', { defaultValue: 'Toca el mapa para seleccionar la ubicación' })}
             </p>
           )}
@@ -291,7 +291,7 @@ export default function SavedLocationsPage() {
                 alignItems: 'center',
                 justifyContent: 'center',
                 marginRight: '1rem',
-                color: 'var(--primary)',
+                color: 'var(--primary-text)',
                 flexShrink: 0,
                 transition: 'background 0.15s ease',
               }}>
@@ -361,7 +361,7 @@ export default function SavedLocationsPage() {
                     flex: 1, padding: '0.5rem', borderRadius: '0.5rem', cursor: 'pointer', fontSize: '0.85rem', fontWeight: 600,
                     border: `1px solid ${active ? 'var(--primary)' : 'var(--border)'}`,
                     background: active ? 'rgba(255,77,0,0.08)' : 'var(--bg-page)',
-                    color: active ? 'var(--primary)' : 'var(--text-secondary)',
+                    color: active ? 'var(--primary-text)' : 'var(--text-secondary)',
                   }}
                 >
                   {label}
@@ -415,7 +415,7 @@ export default function SavedLocationsPage() {
               width: '100%',
               padding: '0.65rem',
               background: selectMode ? 'rgba(255,77,0,0.08)' : 'transparent',
-              color: 'var(--primary)',
+              color: 'var(--primary-text)',
               border: `1px solid ${selectMode ? 'var(--primary)' : 'var(--border)'}`,
               borderRadius: '0.5rem',
               fontSize: '0.85rem',
@@ -468,7 +468,7 @@ export default function SavedLocationsPage() {
               onClick={handleSave}
               disabled={!formLabel.trim() || !formAddress.trim()}
               style={{
-                flex: 1, padding: '0.75rem', background: 'var(--primary)', color: '#fff',
+                flex: 1, padding: '0.75rem', background: 'var(--primary)', color: 'var(--on-primary)',
                 border: 'none', borderRadius: '0.5rem', fontSize: '0.9rem', fontWeight: 600,
                 cursor: !formLabel.trim() || !formAddress.trim() ? 'not-allowed' : 'pointer',
                 opacity: !formLabel.trim() || !formAddress.trim() ? 0.6 : 1,
@@ -486,7 +486,7 @@ export default function SavedLocationsPage() {
           onClick={handleAddNew}
           style={{
             display: 'block', width: '100%', padding: '0.875rem',
-            background: 'transparent', color: 'var(--primary)', border: '1px solid var(--primary)',
+            background: 'transparent', color: 'var(--primary-text)', border: '1px solid var(--primary)',
             borderRadius: '0.75rem', fontSize: '0.95rem', fontWeight: 600, cursor: 'pointer',
           }}
         >

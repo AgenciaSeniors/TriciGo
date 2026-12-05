@@ -82,7 +82,7 @@ export default function RideShareTokenRedirect() {
             display: 'inline-block',
             padding: '0.625rem 1.25rem',
             background: 'var(--primary)',
-            color: 'white',
+            color: 'var(--on-primary)',
             borderRadius: 'var(--radius-md)',
             textDecoration: 'none',
             fontWeight: 600,

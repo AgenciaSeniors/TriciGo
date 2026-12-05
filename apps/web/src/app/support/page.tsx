@@ -128,7 +128,7 @@ export default function SupportPage() {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '60vh', gap: '1rem' }}>
         <p style={{ color: 'var(--text-secondary)' }}>{t('support.login_prompt', { defaultValue: 'Inicia sesión para ver tus tickets' })}</p>
-        <Link href="/login?return=/support" style={{ color: 'var(--primary)', fontWeight: 600, textDecoration: 'none' }}>{t('support.login_link', { defaultValue: 'Iniciar sesión' })}</Link>
+        <Link href="/login?return=/support" style={{ color: 'var(--primary-text)', fontWeight: 600, textDecoration: 'none' }}>{t('support.login_link', { defaultValue: 'Iniciar sesión' })}</Link>
       </div>
     );
   }
@@ -154,7 +154,7 @@ export default function SupportPage() {
             borderRadius: '0.75rem',
             border: 'none',
             background: 'var(--primary)',
-            color: 'white',
+            color: 'var(--on-primary)',
             fontWeight: 600,
             fontSize: '0.875rem',
             cursor: 'pointer',
@@ -283,7 +283,7 @@ export default function SupportPage() {
               borderRadius: '0.75rem',
               border: 'none',
               background: subject.trim() && description.trim() ? 'var(--primary)' : 'var(--border)',
-              color: subject.trim() && description.trim() ? 'white' : 'var(--text-tertiary)',
+              color: subject.trim() && description.trim() ? 'var(--on-primary)' : 'var(--text-tertiary)',
               fontWeight: 600,
               fontSize: '0.95rem',
               cursor: subject.trim() && description.trim() ? 'pointer' : 'not-allowed',

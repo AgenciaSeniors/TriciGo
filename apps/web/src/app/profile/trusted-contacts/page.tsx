@@ -170,7 +170,7 @@ export default function TrustedContactsPage() {
       {error && (
         <div style={{ background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.3)', borderRadius: '0.75rem', padding: '1rem', marginBottom: '1rem' }}>
           <p style={{ color: '#c53030', margin: 0, fontSize: '0.9rem' }}>{error}</p>
-          <button onClick={() => { setError(null); loadContacts(); }} style={{ marginTop: '0.5rem', color: 'var(--primary)', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: '0.85rem' }}>
+          <button onClick={() => { setError(null); loadContacts(); }} style={{ marginTop: '0.5rem', color: 'var(--primary-text)', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: '0.85rem' }}>
             {t('common.retry', { defaultValue: 'Reintentar' })}
           </button>
         </div>
@@ -251,7 +251,7 @@ export default function TrustedContactsPage() {
           onClick={() => setShowForm(true)}
           style={{
             display: 'block', width: '100%', marginTop: '1.5rem', padding: '0.875rem',
-            background: 'transparent', color: 'var(--primary)', border: '1px solid var(--primary)',
+            background: 'transparent', color: 'var(--primary-text)', border: '1px solid var(--primary)',
             borderRadius: '0.75rem', fontSize: '0.95rem', fontWeight: 600, cursor: 'pointer',
           }}
         >
@@ -348,7 +348,7 @@ export default function TrustedContactsPage() {
             <button
               onClick={handleAdd} disabled={adding || !newName.trim() || !newPhone.trim()}
               style={{
-                flex: 1, padding: '0.75rem', background: 'var(--primary)', color: '#fff',
+                flex: 1, padding: '0.75rem', background: 'var(--primary)', color: 'var(--on-primary)',
                 border: 'none', borderRadius: '0.5rem', fontSize: '0.9rem', fontWeight: 600,
                 cursor: adding ? 'not-allowed' : 'pointer', opacity: adding || !newName.trim() || !newPhone.trim() ? 0.6 : 1,
               }}

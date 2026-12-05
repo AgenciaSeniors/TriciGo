@@ -217,7 +217,7 @@ export default function CompleteProfilePage() {
             style={{
               width: '100%', padding: '0.875rem', borderRadius: 'var(--radius-md)', border: 'none',
               background: fullName.trim().length >= 2 && !saving ? 'var(--primary)' : 'var(--border)',
-              color: fullName.trim().length >= 2 && !saving ? 'white' : 'var(--text-tertiary)',
+              color: fullName.trim().length >= 2 && !saving ? 'var(--on-primary)' : 'var(--text-tertiary)',
               fontSize: '1rem', fontWeight: 600, fontFamily: 'inherit',
               cursor: fullName.trim().length >= 2 && !saving ? 'pointer' : 'not-allowed',
             }}

@@ -23,7 +23,7 @@ export default function GiftCodeLanding() {
     <main style={{ minHeight: '60vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
       <div style={{ textAlign: 'center', color: 'var(--text-tertiary)' }}>
         <div style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>
-          Trici<span style={{ color: 'var(--primary)' }}>Go</span>
+          Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
         </div>
         <p style={{ fontSize: '0.875rem' }}>{t('gift.opening', { defaultValue: 'Abriendo regalo…' })}</p>
       </div>

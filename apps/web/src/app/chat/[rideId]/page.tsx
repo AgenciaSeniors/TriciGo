@@ -170,7 +170,7 @@ export default function ChatPage() {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh' }}>
         <div style={{ textAlign: 'center', color: 'var(--text-tertiary)' }}>
           <div style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>
-            Trici<span style={{ color: 'var(--primary)' }}>Go</span>
+            Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
           </div>
           <p style={{ fontSize: '0.875rem' }}>Cargando...</p>
         </div>
@@ -250,7 +250,7 @@ export default function ChatPage() {
                     padding: '0.75rem 1rem',
                     borderRadius: isMine ? '1rem 1rem 0.25rem 1rem' : '1rem 1rem 1rem 0.25rem',
                     background: isMine ? 'var(--primary)' : 'var(--bg-card)',
-                    color: isMine ? 'white' : 'var(--text-primary)',
+                    color: isMine ? 'var(--on-primary)' : 'var(--text-primary)',
                     border: isMine ? 'none' : '1px solid var(--border-light)',
                     opacity: isPending ? 0.6 : 1,
                   }}
@@ -394,7 +394,7 @@ export default function ChatPage() {
             borderRadius: '50%',
             border: 'none',
             background: text.trim() ? 'var(--primary)' : 'var(--border)',
-            color: 'white',
+            color: text.trim() ? 'var(--on-primary)' : 'white',
             cursor: text.trim() ? 'pointer' : 'not-allowed',
             display: 'flex',
             alignItems: 'center',

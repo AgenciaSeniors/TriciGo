@@ -68,7 +68,7 @@ export function ReferralCapture() {
         style={{
           padding: '0.5rem 1rem', borderRadius: '0.6rem', border: '1px solid var(--primary)',
           background: copied ? 'var(--primary)' : 'transparent',
-          color: copied ? '#fff' : 'var(--primary)', fontWeight: 700, fontSize: '0.85rem',
+          color: copied ? 'var(--on-primary)' : 'var(--primary-text)', fontWeight: 700, fontSize: '0.85rem',
           cursor: 'pointer',
         }}
       >

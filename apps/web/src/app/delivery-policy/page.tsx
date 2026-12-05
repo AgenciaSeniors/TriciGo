@@ -66,7 +66,7 @@ export default function DeliveryPolicyPage() {
           escríbenos (ver &ldquo;Contacto&rdquo; abajo) indicando la fecha y el monto:
           lo investigamos y acreditamos manualmente si corresponde. Las
           devoluciones de recargas se rigen por nuestra{' '}
-          <Link href="/refunds" style={{ color: 'var(--primary)' }}>Política de Reembolsos</Link>.
+          <Link href="/refunds" style={{ color: 'var(--primary-text)' }}>Política de Reembolsos</Link>.
         </p>
       </Section>
 
@@ -83,7 +83,7 @@ export default function DeliveryPolicyPage() {
           Si no hay conductores disponibles, la solicitud se cancela sin costo.
           Las cancelaciones de viajes ya aceptados se rigen por la política de
           cancelación descrita en nuestros{' '}
-          <Link href="/terms" style={{ color: 'var(--primary)' }}>Términos y Condiciones</Link>.
+          <Link href="/terms" style={{ color: 'var(--primary-text)' }}>Términos y Condiciones</Link>.
         </p>
       </Section>
 
@@ -109,11 +109,11 @@ export default function DeliveryPolicyPage() {
       <Section title="Contacto">
         <p>
           Para cualquier incidencia con la prestación del servicio:{' '}
-          <a href="mailto:soporte@tricigo.com" style={{ color: 'var(--primary)' }}>
+          <a href="mailto:soporte@tricigo.com" style={{ color: 'var(--primary-text)' }}>
             soporte@tricigo.com
           </a>{' '}
           o desde la sección Ayuda de la app. Datos completos de la empresa en{' '}
-          <Link href="/contact" style={{ color: 'var(--primary)' }}>Contacto</Link>.
+          <Link href="/contact" style={{ color: 'var(--primary-text)' }}>Contacto</Link>.
         </p>
       </Section>
     </main>
