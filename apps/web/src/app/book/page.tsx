@@ -12,6 +12,7 @@ import type { FareEstimate, ServiceTypeSlug, PaymentMethod, NearbyVehicle, Vehic
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { useDestinationPredictions } from '../../hooks/useDestinationPredictions';
 import { useMotoDeportivaStatus, isMotoDeportivaRequestable, refreshMotoDeportivaStatus } from '../../hooks/useMotoDeportivaStatus';
+import { trackPromoApplied, trackRideRequested } from '../../lib/rideEvents';
 import { fetchRoute, reverseGeocode } from '../../services/geoService';
 import { useAuth } from '../providers';
 import { AddressAutocomplete } from '@/components/AddressAutocomplete';
@@ -699,7 +700,7 @@ export default function BookPage() {
   }, [pickup?.latitude, pickup?.longitude, dropoff?.latitude, dropoff?.longitude, waypoints]);
 
   /* ─── Promo code validation ─── */
-  async function handleApplyPromo() {
+  async function handleApplyPromo(opts?: { auto?: boolean }) {
     const req = ++promoReqRef.current;
     const code = promoCode.trim();
     if (!code) return;
@@ -722,6 +723,8 @@ export default function BookPage() {
       if (req !== promoReqRef.current) return;
       if (result.valid && result.promotion) {
         setPromoResult({ valid: true, promoId: result.promotion.id, discount: result.discountAmount });
+        // Like the app: a code the rider applied, not the signup code applied on its own.
+        if (!opts?.auto) trackPromoApplied(code, result.discountAmount);
       } else {
         const msgs: Record<string, string> = {
           invalid: t('book.promo_error_invalid', { defaultValue: 'Código no válido' }),
@@ -760,7 +763,7 @@ export default function BookPage() {
       fareCup: signupPromoFareCup,
       eligible: signupPromoEligible,
     });
-    if (action === 'validate') void handleApplyPromo();
+    if (action === 'validate') void handleApplyPromo({ auto: true });
     else if (action === 'clear') setPromoResult(null);
     // handleApplyPromo is recreated every render; the inputs it reads are listed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -945,6 +948,12 @@ export default function BookPage() {
         // Schedule a future ride — only when the toggle is on AND a date is
         // picked. The spread keeps scheduled_at absent for on-demand rides.
         ...(isScheduled && scheduleDate && { scheduled_at: new Date(scheduleDate).toISOString() }),
+      });
+      trackRideRequested({
+        rideId: ride.id,
+        serviceType: activeSlug,
+        paymentMethod,
+        hasPromo: !!promoResult?.valid,
       });
 
       // Delivery details as a blocking step — cancel the ride if it fails so it
@@ -2028,7 +2037,7 @@ export default function BookPage() {
               )) : (
                 <button
                   type="button"
-                  onClick={handleApplyPromo}
+                  onClick={() => handleApplyPromo()}
                   disabled={!promoCode.trim() || !selectedEstimate || promoValidating || signupPromoBlocked}
                   style={{
                     padding: '0.5rem 1rem',
