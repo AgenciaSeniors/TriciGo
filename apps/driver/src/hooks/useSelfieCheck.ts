@@ -4,11 +4,7 @@ import { driverService } from '@tricigo/api';
 import type { SelfieCheck } from '@tricigo/types';
 import { useDriverStore } from '@/stores/driver.store';
 import { compressDocument } from '@/lib/compressDocument';
-import {
-  markPickerLaunch,
-  clearPickerMarker,
-  consumeRecoveredPickerAsset,
-} from '@/lib/cameraRecovery';
+import { launchPickerWithRecovery, consumeRecoveredPickerAsset } from '@/lib/cameraRecovery';
 
 const RECOVERY_FLOW = 'selfie-check';
 
@@ -82,14 +78,14 @@ export function useSelfieCheck() {
       // Open camera. Mark the launch first: on low-RAM Android the OS may kill
       // our process while the camera is foregrounded; the marker lets the
       // relaunched app recover the captured photo (see cameraRecovery.ts).
-      await markPickerLaunch(RECOVERY_FLOW);
-      const result = await ImagePicker.launchCameraAsync({
-        mediaTypes: 'images',
-        quality: 0.8,
-        allowsEditing: false,
-        cameraType: ImagePicker.CameraType.front,
-      });
-      await clearPickerMarker(); // returned alive — no recovery needed
+      const result = await launchPickerWithRecovery(RECOVERY_FLOW, undefined, () =>
+        ImagePicker.launchCameraAsync({
+          mediaTypes: 'images',
+          quality: 0.8,
+          allowsEditing: false,
+          cameraType: ImagePicker.CameraType.front,
+        }),
+      );
 
       if (result.canceled || !result.assets?.[0]) {
         setLoading(false);

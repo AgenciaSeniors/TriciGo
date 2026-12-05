@@ -13,18 +13,14 @@ import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber } from '@tricigo/theme';
 import { driverService } from '@tricigo/api';
-import { getErrorMessage } from '@tricigo/utils';
+import { getErrorMessage, isUnreadablePickedPhoto } from '@tricigo/utils';
 import { documentUploadErrorMessage } from '@/lib/documentUploadError';
 import { useAuthStore } from '@/stores/auth.store';
 import { useOnboardingStore } from '@/stores/onboarding.store';
 import { SwitchAccountFooter } from '@/components/onboarding/SwitchAccountFooter';
 import { compressDocument, formatSizeDelta } from '@/lib/compressDocument';
 import { ensureDriverProfile } from '@/lib/ensureDriverProfile';
-import {
-  markPickerLaunch,
-  clearPickerMarker,
-  consumeRecoveredPickerAsset,
-} from '@/lib/cameraRecovery';
+import { launchPickerWithRecovery, consumeRecoveredPickerAsset } from '@/lib/cameraRecovery';
 import type { DocumentType } from '@tricigo/types';
 
 const RECOVERY_FLOW = 'onboarding-doc';
@@ -204,29 +200,45 @@ export default function DocumentsScreen() {
       }
     }
 
-    // Mark the launch: on low-RAM Android the OS may kill our process while
-    // the camera (or Google Photos) is foregrounded. The marker lets the
-    // relaunched app recover the photo and resume the upload (cameraRecovery.ts).
-    await markPickerLaunch(RECOVERY_FLOW, { docType });
-    const result = useCamera
-      ? await ImagePicker.launchCameraAsync(
-          isSelfie
-            ? { quality: 0.7, allowsEditing: true, cameraType: ImagePicker.CameraType.front }
-            // Vehicle photo is rectangular — back camera, no forced square crop.
-            : { mediaTypes: ['images'], quality: 0.7, allowsEditing: false },
-        )
-      : await ImagePicker.launchImageLibraryAsync({
-          mediaTypes: ['images'],
-          quality: 0.7,
-          // Documents (ID, license, registration, vehicle photo) are rectangular.
-          // The forced OS square-crop window was far too cramped to frame a whole
-          // document, so skip editing and upload the full photo for human review.
-          allowsEditing: false,
-        });
-    await clearPickerMarker(); // returned alive — no recovery needed
+    try {
+      // Mark the launch: on low-RAM Android the OS may kill our process while
+      // the camera (or Google Photos) is foregrounded. The marker lets the
+      // relaunched app recover the photo and resume the upload (cameraRecovery.ts).
+      const result = await launchPickerWithRecovery(RECOVERY_FLOW, { docType }, () =>
+        useCamera
+          ? ImagePicker.launchCameraAsync(
+              isSelfie
+                ? { quality: 0.7, allowsEditing: true, cameraType: ImagePicker.CameraType.front }
+                // Vehicle photo is rectangular — back camera, no forced square crop.
+                : { mediaTypes: ['images'], quality: 0.7, allowsEditing: false },
+            )
+          : ImagePicker.launchImageLibraryAsync({
+              mediaTypes: ['images'],
+              quality: 0.7,
+              // Documents (ID, license, registration, vehicle photo) are rectangular.
+              // The forced OS square-crop window was far too cramped to frame a whole
+              // document, so skip editing and upload the full photo for human review.
+              allowsEditing: false,
+            }),
+      );
 
-    if (result.canceled || !result.assets[0]) return;
-    await processPickedAsset(docType, result.assets[0]);
+      if (result.canceled || !result.assets[0]) return;
+      await processPickedAsset(docType, result.assets[0]);
+    } catch (err) {
+      showPickFailure(docType, err);
+    }
+  };
+
+  // The picker or the compression failed before the upload started. pickImage runs from a
+  // tap with nobody awaiting it, so before this the rejection went nowhere: the picker closed
+  // and the tile stayed as it was. One driver tried 19 times with a photo in iCloud (Sentry
+  // TRICIGO-MOBILE-14). uploadFile shows its own errors and never throws.
+  const showPickFailure = (docType: DocumentType, err: unknown) => {
+    console.error('[Documents] Photo pick failed:', docType, getErrorMessage(err));
+    setDocumentError(
+      docType,
+      isUnreadablePickedPhoto(err) ? tc('errors.photo_unreadable') : tc('errors.photo_picker_failed'),
+    );
   };
 
   // Shared tail of pickImage (compress + upload) — also the re-entry point for
@@ -264,7 +276,7 @@ export default function DocumentsScreen() {
       if (cancelled || !rec) return;
       const docType = rec.meta.docType as DocumentType | undefined;
       if (!docType || !(docType in DOC_LABELS)) return;
-      void processPickedAsset(docType, rec.asset);
+      processPickedAsset(docType, rec.asset).catch((err) => showPickFailure(docType, err));
     });
     return () => { cancelled = true; };
     // processPickedAsset is a plain per-render function; the consume is

@@ -22,16 +22,13 @@ import {
   realEmail,
   emailNoticeErrorKey,
   profileEmailSavePlan,
+  isUnreadablePickedPhoto,
 } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { ensurePickerPermission } from '@/lib/ensurePickerPermission';
 import { resizeImageForCrop } from '@/lib/compressDocument';
-import {
-  markPickerLaunch,
-  clearPickerMarker,
-  consumeRecoveredPickerAsset,
-} from '@/lib/cameraRecovery';
+import { launchPickerWithRecovery, consumeRecoveredPickerAsset } from '@/lib/cameraRecovery';
 import type { Vehicle } from '@tricigo/types';
 
 const RECOVERY_FLOW = 'avatar-edit';
@@ -139,18 +136,18 @@ export default function EditProfileScreen() {
     try {
       // Mark the launch so the relaunched app can recover the photo if the OS
       // kills our process while the camera/gallery is open (cameraRecovery.ts).
-      await markPickerLaunch(RECOVERY_FLOW);
       // quality 0.8 (not 1): the crop modal outputs a 384px JPEG anyway.
-      const pickerResult = useGallery
-        ? await ImagePicker.launchImageLibraryAsync({
-            mediaTypes: ImagePicker.MediaTypeOptions.Images,
-            quality: 0.8,
-          })
-        : await ImagePicker.launchCameraAsync({
-            mediaTypes: ImagePicker.MediaTypeOptions.Images,
-            quality: 0.8,
-          });
-      await clearPickerMarker(); // returned alive — no recovery needed
+      const pickerResult = await launchPickerWithRecovery(RECOVERY_FLOW, undefined, () =>
+        useGallery
+          ? ImagePicker.launchImageLibraryAsync({
+              mediaTypes: ImagePicker.MediaTypeOptions.Images,
+              quality: 0.8,
+            })
+          : ImagePicker.launchCameraAsync({
+              mediaTypes: ImagePicker.MediaTypeOptions.Images,
+              quality: 0.8,
+            }),
+      );
 
       if (pickerResult.canceled || !pickerResult.assets[0]) return;
 
@@ -164,8 +161,8 @@ export default function EditProfileScreen() {
       const safe = await resizeImageForCrop(asset.uri, asset.width, asset.height);
       // Open the shared crop modal — confirm dispara el upload real.
       setPendingCrop({ uri: safe.uri, width: safe.width, height: safe.height });
-    } catch {
-      Alert.alert('Error', t('errors.generic'));
+    } catch (err) {
+      Alert.alert('Error', isUnreadablePickedPhoto(err) ? t('errors.photo_unreadable') : t('errors.generic'));
     }
   };
 
