@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// Opens pages of the web in Chromium, against the standalone server that `next build` left, and
-// fails when one of them is broken in the browser. smoke-next.sh only asks for status codes, and a
-// 'use client' page that crashes in the browser still answers 200.
-//   node scripts/ci/smoke-web-browser.mjs [port]
-// Run from the repository root after `next build` of apps/web and after
-// `pnpm exec playwright install --with-deps --only-shell chromium`. @playwright/test is a pinned
+// Opens pages of the web or of the admin panel in Chromium, against the standalone server that
+// `next build` left, and fails when one of them is broken in the browser. smoke-next.sh only asks
+// for status codes, and a 'use client' page that crashes in the browser still answers 200.
+//   node scripts/ci/smoke-web-browser.mjs [web|admin] [port]      (web on 3103, admin on 3104)
+// A first argument that is a number is the port of the web. Run from the repository root after
+// `next build` of the app and after `pnpm exec playwright install --with-deps --only-shell chromium`. @playwright/test is a pinned
 // devDependency of the repository root and is loaded from the checkout in the current directory,
 // so this file also works when .github/workflows/build.yml runs the copy it took from master (that
 // keeps a PR from loosening the check it is judged by).
@@ -18,7 +18,9 @@
 //   - it scrolls sideways in a 360 px wide window;
 //   - its own check fails (the content it must show, listed in PAGES).
 // The browser talks to production Supabase with the public key, as tricigo.com does: it only reads.
-// On a failure it saves a screenshot and the page text under $RUNNER_TEMP/web-browser-smoke/.
+// The panel is opened without a session (CI has no panel account), so it covers the public pages
+// and the middleware sending a visitor to /login.
+// On a failure it saves a screenshot and the page text under $RUNNER_TEMP/web-browser-smoke/<app>/.
 // inspectPage, which runs the checks on one page, is exported for smoke-web-browser.test.mjs.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -31,6 +33,9 @@ const WIDTH = 360;
 const NAV_TIMEOUT_MS = 45_000;
 // A token that matches the share-link format (24 hex characters) and belongs to no ride.
 const UNKNOWN_SHARE_TOKEN = '000000000000000000000000';
+// A token that matches the team invitation format (64 hex characters) and belongs to no invitation.
+const UNKNOWN_INVITATION_TOKEN = '0'.repeat(64);
+const DEFAULT_PORTS = { web: 3103, admin: 3104 };
 
 // ---------------------------------------------------------------------------------------------
 // The checks every page goes through.
@@ -54,6 +59,10 @@ async function genericProblems(page, { suspenseTimeoutMs }) {
       return 'global-error.tsx ("Algo salió mal")';
     }
     if (headings.includes('Error al cargar la reserva')) return 'book/error.tsx ("Error al cargar la reserva")';
+    // The panel's global-error.tsx: an "Error" heading over "Algo salió mal".
+    if (headings.includes('Error') && text.includes('Algo salió mal')) {
+      return 'the panel\'s global-error.tsx ("Error", "Algo salió mal")';
+    }
     if (text.includes('Application error: a client-side exception has occurred')) return "Next's client crash page";
     return null;
   });
@@ -272,9 +281,81 @@ function webPages(webText) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// The standalone server. In CI it is at apps/web/.next/standalone/apps/web/server.js; a checkout
-// nested inside another one with its own lockfile (a worktree) puts it deeper.
-function findServers(dir, found = []) {
+// The panel's pages, opened without a session: the public ones, and two protected ones the
+// middleware must send to /login with the page in `redirect`. Texts come from the Spanish admin
+// locale of the checkout.
+function adminPages(adminText) {
+  async function landsOnLogin(page, from) {
+    try {
+      await page.waitForURL((url) => url.pathname === '/login', { timeout: 20_000 });
+    } catch {
+      return [`did not send a visitor without a session to /login (now at ${new URL(page.url()).pathname})`];
+    }
+    const problems = [];
+    if (from !== null) {
+      const redirect = new URL(page.url()).searchParams.get('redirect');
+      if (redirect !== from) problems.push(`/login has redirect=${redirect}, expected ${from}`);
+    }
+    try {
+      await page.locator('input[type="email"]').first().waitFor({ state: 'visible', timeout: 10_000 });
+      await page.locator('input[type="password"]').first().waitFor({ state: 'visible', timeout: 5_000 });
+      await page
+        .locator('button[type="submit"]')
+        .filter({ hasText: adminText('login.login_button'), visible: true })
+        .first()
+        .waitFor({ state: 'visible', timeout: 5_000 });
+    } catch {
+      problems.push('/login does not show the e-mail and password fields and its button');
+    }
+    return problems;
+  }
+
+  async function showsText(page, key, timeout = 15_000) {
+    const text = adminText(key);
+    try {
+      await page.getByText(text, { exact: true }).first().waitFor({ state: 'visible', timeout });
+      return [];
+    } catch {
+      return [`does not show "${text}"`];
+    }
+  }
+
+  return [
+    { path: '/login', check: (page) => landsOnLogin(page, null) },
+    { path: '/', check: (page) => landsOnLogin(page, '/') },
+    { path: '/drivers', check: (page) => landsOnLogin(page, '/drivers') },
+    {
+      path: '/forgot-password',
+      async check(page) {
+        const problems = await showsText(page, 'forgot_password.title');
+        try {
+          await page.locator('input[type="email"]').first().waitFor({ state: 'visible', timeout: 5_000 });
+        } catch {
+          problems.push('shows no e-mail field');
+        }
+        return problems;
+      },
+    },
+    {
+      // An invitation nobody has: the page asks Supabase and must say it does not exist.
+      // "No pudimos cargar la invitación" means the lookup itself failed.
+      path: `/invitacion/${UNKNOWN_INVITATION_TOKEN}`,
+      async check(page) {
+        const problems = await showsText(page, 'invitation.not_found');
+        if (problems.length && (await page.getByText(adminText('invitation.load_error'), { exact: true }).count())) {
+          return [`shows "${adminText('invitation.load_error')}": the invitation lookup failed`];
+        }
+        return problems;
+      },
+    },
+    { path: '/sin-acceso', check: (page) => showsText(page, 'no_access.title') },
+  ];
+}
+
+// ---------------------------------------------------------------------------------------------
+// The standalone server. In CI it is at apps/<app>/.next/standalone/apps/<app>/server.js; a
+// checkout nested inside another one with its own lockfile (a worktree) puts it deeper.
+export function findServers(dir, app, found = []) {
   let entries;
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -284,8 +365,8 @@ function findServers(dir, found = []) {
   for (const entry of entries) {
     if (entry.name === 'node_modules') continue;
     const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) findServers(full, found);
-    else if (entry.name === 'server.js' && full.endsWith(path.join('apps', 'web', 'server.js'))) found.push(full);
+    if (entry.isDirectory()) findServers(full, app, found);
+    else if (entry.name === 'server.js' && full.endsWith(path.join('apps', app, 'server.js'))) found.push(full);
   }
   return found;
 }
@@ -299,14 +380,34 @@ async function answers(url, ms) {
   }
 }
 
-async function main() {
-  const port = Number(process.argv[2] ?? 3103);
+// [web|admin] [port] -> { app, port }, or { error }. A first argument that is a number is the
+// port of the web.
+export function parseArgs(args) {
+  let [first, second] = args;
+  let app = 'web';
+  if (first === 'web' || first === 'admin') {
+    app = first;
+  } else if (first !== undefined && /^\d+$/.test(first) && second === undefined) {
+    second = first;
+  } else if (first !== undefined) {
+    return { error: `expected web or admin, got '${first}'` };
+  }
+  const port = second === undefined ? DEFAULT_PORTS[app] : Number(second);
   if (!Number.isInteger(port) || port < 1024 || port > 65535) {
-    console.log(`::error::usage: smoke-web-browser.mjs [port], got '${process.argv[2]}'`);
+    return { error: `expected a port between 1024 and 65535, got '${second}'` };
+  }
+  return { app, port };
+}
+
+async function main() {
+  const parsed = parseArgs(process.argv.slice(2));
+  if (parsed.error) {
+    console.log(`::error::usage: smoke-web-browser.mjs [web|admin] [port]: ${parsed.error}`);
     return 1;
   }
+  const { app, port } = parsed;
   const base = `http://127.0.0.1:${port}`;
-  const outDir = path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'web-browser-smoke');
+  const outDir = path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'web-browser-smoke', app);
   fs.rmSync(outDir, { recursive: true, force: true });
   fs.mkdirSync(outDir, { recursive: true });
 
@@ -321,19 +422,19 @@ async function main() {
     );
     return 1;
   }
-  const webEs = JSON.parse(fs.readFileSync(path.join('packages', 'i18n', 'src', 'locales', 'es', 'web.json'), 'utf8'));
-  const webText = (key) => {
-    const value = key.split('.').reduce((node, part) => node?.[part], webEs);
-    if (typeof value !== 'string' || !value.trim()) throw new Error(`web.json has no text for ${key}`);
+  const locale = JSON.parse(fs.readFileSync(path.join('packages', 'i18n', 'src', 'locales', 'es', `${app}.json`), 'utf8'));
+  const text = (key) => {
+    const value = key.split('.').reduce((node, part) => node?.[part], locale);
+    if (typeof value !== 'string' || !value.trim()) throw new Error(`${app}.json has no text for ${key}`);
     return value.trim();
   };
 
-  const src = path.join('apps', 'web');
+  const src = path.join('apps', app);
   const standalone = path.join(src, '.next', 'standalone');
-  const servers = findServers(standalone);
+  const servers = findServers(standalone, app);
   if (servers.length !== 1) {
     console.log(
-      `::error::expected one standalone server for web under ${standalone}, found ${servers.length}: ` +
+      `::error::expected one standalone server for ${app} under ${standalone}, found ${servers.length}: ` +
         'the build did not produce it.',
     );
     return 1;
@@ -347,11 +448,11 @@ async function main() {
 
   // Something already answering on the port would answer for this build.
   if (await answers(`${base}/`, 2000)) {
-    console.log(`::error::port ${port} already answers before the web server starts.`);
+    console.log(`::error::port ${port} already answers before the ${app} server starts.`);
     return 1;
   }
 
-  const logPath = path.join(outDir, 'web-server.log');
+  const logPath = path.join(outDir, `${app}-server.log`);
   const logFd = fs.openSync(logPath, 'w');
   const server = spawn(process.execPath, [servers[0]], {
     env: { ...process.env, PORT: String(port), HOSTNAME: '127.0.0.1', NODE_ENV: 'production' },
@@ -373,7 +474,7 @@ async function main() {
   }
   const printServerLog = () => {
     const lines = fs.readFileSync(logPath, 'utf8').trimEnd().split('\n');
-    console.log('--- web server log (last 60 lines) ---');
+    console.log(`--- ${app} server log (last 60 lines) ---`);
     console.log(lines.slice(-60).join('\n'));
   };
 
@@ -387,7 +488,7 @@ async function main() {
     await new Promise((r) => setTimeout(r, 500));
   }
   if (!up) {
-    console.log(`::error::the web server did not answer on port ${port} within 60 s, or it exited.`);
+    console.log(`::error::the ${app} server did not answer on port ${port} within 60 s, or it exited.`);
     printServerLog();
     return 1;
   }
@@ -395,7 +496,7 @@ async function main() {
   let failed = false;
   const browser = await chromium.launch();
   try {
-    for (const spec of webPages(webText)) {
+    for (const spec of app === 'web' ? webPages(text) : adminPages(text)) {
       const target = typeof spec.path === 'function' ? spec.path() : spec.path;
       const name = spec.label ? `${spec.label} (${target ?? 'none'})` : target;
       const started = Date.now();
@@ -406,11 +507,11 @@ async function main() {
           })
         : ['skipped: the page that lists it failed'];
       if (problems.length === 0) {
-        console.log(`ok    web ${name} (${((Date.now() - started) / 1000).toFixed(1)} s)`);
+        console.log(`ok    ${app} ${name} (${((Date.now() - started) / 1000).toFixed(1)} s)`);
         continue;
       }
       failed = true;
-      console.log(`::error::web ${name}: ${problems[0]}`);
+      console.log(`::error::${app} ${name}: ${problems[0]}`);
       for (const problem of problems.slice(1)) console.log(`      ${problem}`);
     }
   } finally {
@@ -418,7 +519,7 @@ async function main() {
   }
 
   if (serverExited) {
-    console.log('::error::the web server exited while the pages were being checked.');
+    console.log(`::error::the ${app} server exited while the pages were being checked.`);
     failed = true;
   }
   if (failed) {
