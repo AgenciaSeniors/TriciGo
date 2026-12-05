@@ -3373,6 +3373,18 @@ Google, Apple y el enlace de login por correo vuelven a las apps como `tricigo:/
   - Solo mira textos: un token cuyo nombre está en otro texto o en una clave (`{ token: '…' }`, los argumentos de un `console.*`) no se tacha. Hoy nada manda uno así.
   - **Una ruta nueva que lleve un secreto en la ruta** se suma a `SHARE_PATH_RE` en `sentryPrivacy.ts`; un secreto en la query, con un nombre que termine en `token`. Replay no está activo en la web (no hay `replayIntegration`), así que `replaysOnErrorSampleRate` no hace nada; si se activa, sus eventos no pasan por `beforeSend`.
 
+### PostHog en la web: solo con consentimiento (TG-16, 2026-12-05)
+
+tricigo.com usa el mismo proyecto de PostHog que los apps, pero solo después de que la persona toca "Aceptar" en el aviso de cookies.
+
+- **Sin respuesta, o con "Solo esenciales", `posthog-js` ni se carga.** El banner es `components/CookieConsent.tsx`, la respuesta queda en `localStorage` (`tricigo_cookie_consent`, con versión) y la carga es un `import()` dinámico en `lib/webAnalytics.ts`. No hay que agregar PostHog en ningún otro lugar: todo `trackEvent`/`identifyUser`/`resetAnalytics` de `@tricigo/utils` llega a PostHog cuando la persona aceptó, y no hace nada cuando no.
+- **Los eventos usan los nombres de los apps.** Un evento de la web que también existe en un app lleva el mismo nombre y las mismas propiedades; la propiedad `$lib` de PostHog distingue web de app. El único evento propio de la web es `store_link_clicked` (los enlaces a las tiendas).
+- **Las URLs no llevan secretos:** `before_send` pasa cada evento por `scrubUrlSecrets` (el limpiador de Sentry) y descarta todo mientras la analítica está apagada. Una ruta nueva con un secreto en la URL se suma ahí (`sentryPrivacy.ts`), y queda cubierta para los dos.
+- **Configuración:** sin autocapture, sin grabación, sin surveys, sin scripts del CDN de PostHog (`disable_external_dependency_loading`) y sin flags (`advanced_disable_flags`): solo sale `/e/`. Por eso la CSP solo suma los hosts de PostHog en `connect-src`. Prender una de esas funciones exige revisar la CSP y `/cookies`.
+- **`/cookies` tiene que decir la verdad:** si la web empieza a guardar algo nuevo en el navegador (otra clave de `localStorage`, una cookie, un script de terceros), se suma a esa página. Retirar el consentimiento desde ahí apaga PostHog y borra sus cookies y claves `ph_*`.
+- **La clave llega al build por variables del repositorio**, no por secretos: `NEXT_PUBLIC_POSTHOG_API_KEY`, `NEXT_PUBLIC_POSTHOG_HOST` y `NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION` (Settings → Secrets and variables → Actions → Variables), que `deploy-web.yml` pasa a `next build`. Son públicas: terminan en el HTML y el JS. turbo las infiere por ser `NEXT_PUBLIC_*`. Sin la variable, la función queda apagada.
+- **Para probarlo sin ensuciar el proyecto:** compilar con una clave falsa (`NEXT_PUBLIC_POSTHOG_API_KEY=phc_local_test_… npx next build`): PostHog responde 200 a `/e/`, pero una clave que no existe no guarda nada en ningún proyecto.
+
 ### Cuentas de prueba aisladas del despacho (00685)
 
 Para que un agente pueda hacer rondas de prueba en prod, un viaje de una cuenta de prueba (`users.is_test`) no puede sonarle a un chofer real, y un viaje real no puede ir a un chofer de prueba. El chofer demo de las tiendas (Carlos Hernández) está aprobado y se conecta cuando Apple o Google revisan la app.

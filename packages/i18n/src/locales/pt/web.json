@@ -40,6 +40,14 @@
     "error_region": "Pagamentos com cartão não estão disponíveis no seu país. Peça a alguém no exterior para fazer a recarga."
   },
   "offline": "Sem conexão — verifique sua rede.",
+  "cookie_consent": {
+    "label": "Aviso de cookies",
+    "title": "Cookies no TriciGo",
+    "body": "Usamos cookies essenciais para o site funcionar. Se você aceitar, também usamos o PostHog para medir como o site é usado e melhorá-lo. Você pode mudar sua escolha quando quiser.",
+    "accept": "Aceitar",
+    "essential_only": "Somente essenciais",
+    "more": "Saiba mais"
+  },
   "support": {
     "title": "Suporte",
     "new_ticket": "+ Novo chamado",
