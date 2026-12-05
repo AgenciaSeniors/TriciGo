@@ -12,11 +12,11 @@ import { BalanceBadge } from '@tricigo/ui/BalanceBadge';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { ServiceTypeCard } from '@tricigo/ui/ServiceTypeCard';
 import Toast from 'react-native-toast-message';
-import { formatTRC, formatCUP, balanceUsdValue, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, formatArrivalTime, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, motoDeportivaCard as buildMotoDeportivaCard } from '@tricigo/utils';
+import { formatTRC, formatCUP, balanceUsdValue, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, formatArrivalTime, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, motoDeportivaCard as buildMotoDeportivaCard, deliveryAmount } from '@tricigo/utils';
 import * as Location from 'expo-location';
 import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import { pickerInitialAddress } from '@/lib/pickerAddress';
-import { bookingCtaState, isDeliveryDraftComplete } from '@/lib/bookingCta';
+import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete } from '@/lib/bookingCta';
 import * as Notifications from 'expo-notifications';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, blogService, type BlogPost, announcementService, type HomeAnnouncement, exchangeRateService, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
@@ -117,7 +117,11 @@ const WEB_SERVICES: { name: string; desc: string; slug: ServiceTypeSlug; img: an
   // until then (top-down markers/auto_clasico.png looked off in card UI).
   { name: 'Auto', desc: 'Cómodo', slug: 'auto_standard', img: require('../../assets/vehicles/selection/auto.png') },
   { name: 'Confort', desc: 'Premium', slug: 'auto_confort', img: require('../../assets/vehicles/selection/confort.png') },
-  { name: 'Envío', desc: 'Delivery', slug: 'mensajeria', img: require('../../assets/vehicles/selection/mensajeria.png') },
+  // TG-9 point 5: no "Envío" here. This screen is the app's web build, which is
+  // not deployed anywhere, and its delivery form validated and saved the package
+  // differently from the app and from tricigo.com/book. Deliveries on the web go
+  // through apps/web. The delivery code below is unreachable until this screen
+  // is removed.
 ];
 
 const DELIVERY_VEHICLES: { slug: ServiceTypeSlug; label: string; img: any }[] = [
@@ -3428,11 +3432,21 @@ function SelectingView({ openPicker }: {
   // asked of the rider.
   const deliverySpecs = useMemo(
     () => ({
-      weightKg: draft.delivery.estimatedWeightKg ? parseFloat(draft.delivery.estimatedWeightKg) : undefined,
+      weightKg: deliveryAmount(draft.delivery.estimatedWeightKg, 'weight'),
+      // TG-9 point 4: dispatch also checks the measures (find_best_drivers).
+      lengthCm: deliveryAmount(draft.delivery.packageLengthCm, 'measure'),
+      widthCm: deliveryAmount(draft.delivery.packageWidthCm, 'measure'),
+      heightCm: deliveryAmount(draft.delivery.packageHeightCm, 'measure'),
       category: draft.delivery.packageCategory ?? undefined,
     }),
-    [draft.delivery.estimatedWeightKg, draft.delivery.packageCategory],
+    [draft.delivery.estimatedWeightKg, draft.delivery.packageLengthCm, draft.delivery.packageWidthCm,
+     draft.delivery.packageHeightCm, draft.delivery.packageCategory],
   );
+  // The same form rules as the web (TG-9 point 6). A field typed wrong gets a
+  // line under it; an empty required one is covered by the note above the button.
+  const deliveryProblems = useMemo(() => deliveryDraftProblems(draft.delivery), [draft.delivery]);
+  const deliveryFieldInvalid = (field: 'recipient_phone' | 'weight' | 'measures') =>
+    deliveryProblems.some((p) => p.field === field && p.code === 'invalid');
   const { options: deliveryVehicleOptions } = useDeliveryVehicles(deliverySpecs);
   const deliveryReasonLang: 'es' | 'en' | 'pt' =
     i18n.language?.startsWith('en') ? 'en' : i18n.language?.startsWith('pt') ? 'pt' : 'es';
@@ -4240,6 +4254,11 @@ function SelectingView({ openPicker }: {
                     <TextInput value={draft.delivery.recipientPhone} onChangeText={(v) => setDeliveryField('recipientPhone', v)} placeholder="+53 5..." placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]} keyboardType="phone-pad" style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary }} />
                   </View>
                 </View>
+                {deliveryFieldInvalid('recipient_phone') && (
+                  <Text variant="caption" color="error" style={{ marginTop: -4, marginBottom: 8, fontSize: 11 }}>
+                    {t('delivery.phone_invalid', { defaultValue: 'Revisa el teléfono: un número cubano tiene 8 dígitos, y uno de otro país empieza con +.' })}
+                  </Text>
+                )}
                 {/* Package category chips */}
                 <Text variant="caption" color="tertiary" style={{ marginBottom: 4 }}>{t('delivery.package_category', { defaultValue: 'Categoría' })}</Text>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>
@@ -4284,7 +4303,38 @@ function SelectingView({ openPicker }: {
                      string — server-side parses to number via fare
                      estimate. Stripping non-digits keeps the input
                      numeric-looking without breaking the store type. */}
-                <TextInput value={draft.delivery.estimatedWeightKg} onChangeText={(v) => setDeliveryField('estimatedWeightKg', v.replace(/[^0-9.]/g, ''))} placeholder={t('delivery.weight', { defaultValue: 'Peso estimado (kg)' })} placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]} keyboardType="numeric" style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary, marginBottom: 8 }} />
+                <TextInput value={draft.delivery.estimatedWeightKg} onChangeText={(v) => setDeliveryField('estimatedWeightKg', v.replace(',', '.').replace(/[^0-9.]/g, ''))} placeholder={t('delivery.weight', { defaultValue: 'Peso estimado (kg)' })} placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]} keyboardType="numeric" style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary, marginBottom: 8 }} />
+                {deliveryFieldInvalid('weight') && (
+                  <Text variant="caption" color="error" style={{ marginTop: -4, marginBottom: 8, fontSize: 11 }}>
+                    {t('delivery.weight_invalid', { defaultValue: 'El peso tiene que ser un número entre 0,1 y 1000 kg.' })}
+                  </Text>
+                )}
+                {/* TG-9 point 4: the measures, optional. Dispatch checks them
+                    against each vehicle, like the weight; the web already asked. */}
+                <Text variant="caption" color="tertiary" style={{ marginBottom: 2 }}>{t('delivery.measures', { defaultValue: 'Medidas en cm (opcional)' })}</Text>
+                <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
+                  {([
+                    ['packageLengthCm', t('delivery.length', { defaultValue: 'Largo' })],
+                    ['packageWidthCm', t('delivery.width', { defaultValue: 'Ancho' })],
+                    ['packageHeightCm', t('delivery.height', { defaultValue: 'Alto' })],
+                  ] as const).map(([field, label]) => (
+                    <TextInput
+                      key={field}
+                      value={draft.delivery[field]}
+                      onChangeText={(v) => setDeliveryField(field, v.replace(',', '.').replace(/[^0-9.]/g, ''))}
+                      placeholder={label}
+                      accessibilityLabel={`${label} (cm)`}
+                      placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]}
+                      keyboardType="numeric"
+                      style={{ flex: 1, backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary }}
+                    />
+                  ))}
+                </View>
+                {deliveryFieldInvalid('measures') && (
+                  <Text variant="caption" color="error" style={{ marginTop: -4, marginBottom: 8, fontSize: 11 }}>
+                    {t('delivery.measures_invalid', { defaultValue: 'Las medidas tienen que ser números mayores que 0.' })}
+                  </Text>
+                )}
                 {/* Special instructions */}
                 <TextInput value={draft.delivery.specialInstructions} onChangeText={(v) => setDeliveryField('specialInstructions', v)} placeholder={t('delivery.instructions', { defaultValue: 'Instrucciones especiales (opcional)' })} placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]} style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary, marginBottom: 8 }} />
                 {/* Client accompanies toggle */}
@@ -4548,7 +4598,9 @@ function SelectingView({ openPicker }: {
             </Text>
           ) : ctaState.kind === 'complete_delivery' ? (
             <Text variant="caption" color="secondary" style={{ marginTop: 8, textAlign: 'center' }}>
-              {t('delivery.incomplete_hint', { defaultValue: 'Completa los datos del envío: qué envías, quién lo recibe, su teléfono y el vehículo.' })}
+              {deliveryProblems.some((p) => p.code === 'invalid')
+                ? t('delivery.fix_hint', { defaultValue: 'Revisa los datos del envío marcados en rojo.' })
+                : t('delivery.incomplete_hint', { defaultValue: 'Completa los datos del envío: qué envías, quién lo recibe, su teléfono y el vehículo.' })}
             </Text>
           ) : null}
           <Button
