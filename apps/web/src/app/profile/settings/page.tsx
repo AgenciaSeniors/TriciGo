@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { getSupabaseClient, notificationService, customerService, authService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
+import { changeWebLanguage } from '@tricigo/i18n/web';
 import type { CustomerProfile, PaymentMethod } from '@tricigo/types';
 
 const languages = [
@@ -15,7 +16,7 @@ const languages = [
 const PAYMENT_METHODS: PaymentMethod[] = ['cash', 'tricicoin', 'mixed'];
 
 export default function SettingsPage() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [userId, setUserId] = useState<string | null>(null);
   const [user, setUser] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -153,15 +154,25 @@ export default function SettingsPage() {
   }
 
   function handleLanguageChange(code: string) {
+    const previous = language;
     setLanguage(code);
-    i18n.changeLanguage(code);
     localStorage.setItem('tricigo_language', code);
-    document.documentElement.lang = code;
-    // Persist to public.users so the language syncs across devices (parity con
-    // el users.preferred_language del settings móvil). Best-effort.
-    if (userId) {
-      void getSupabaseClient().from('users').update({ preferred_language: code }).eq('id', userId).then(() => {}, () => {});
-    }
+    // The first switch to English or Portuguese downloads its texts (TG-62).
+    // If that fails (no data), the page stays in the language it had.
+    changeWebLanguage(code).then(
+      (lng) => {
+        document.documentElement.lang = lng;
+        // Persist to public.users so the language syncs across devices (parity con
+        // el users.preferred_language del settings móvil). Best-effort.
+        if (userId) {
+          void getSupabaseClient().from('users').update({ preferred_language: lng }).eq('id', userId).then(() => {}, () => {});
+        }
+      },
+      () => {
+        setLanguage(previous);
+        localStorage.setItem('tricigo_language', previous);
+      },
+    );
   }
 
   if (authLoading) {
