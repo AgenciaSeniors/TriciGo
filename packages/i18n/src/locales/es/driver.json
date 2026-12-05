@@ -759,7 +759,8 @@
     "cat_paquete_pequeno": "Paquete pequeño",
     "cat_paquete_grande": "Paquete grande",
     "cat_fragil": "Frágil",
-    "weight_kg": "{{weight}} kg"
+    "weight_kg": "{{weight}} kg",
+    "measures_cm": "{{length}} × {{width}} × {{height}} cm"
   },
 
   "profile": {
