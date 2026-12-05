@@ -1,22 +1,31 @@
 import { defineConfig } from 'vitest/config';
 import { fileURLToPath } from 'node:url';
+import { nativeScreenProject } from '@tricigo/screen-test/native';
 
-// Mirrors apps/driver/vitest.config.ts. The client app had no test setup at
-// all, so everything here was covered only by tsc — and tsc cannot tell you
-// that a timer is cleared before it ever fires.
-//
-// Deliberately narrow, for the same reason the driver's is: plain-TypeScript
-// modules. There is no React Native renderer in this repo, so hook *bodies*
-// stay out of reach; logic that needs coverage gets lifted into plain
-// functions (see src/hooks/searchHeartbeat.ts) and tested directly.
+const src = fileURLToPath(new URL('./src', import.meta.url));
+
+// Two projects. `unit`: plain-TypeScript modules and hooks (*.test.ts), as before.
+// `screens`: whole screens rendered into jsdom (*.test.tsx), with
+// react-native as react-native-web and the Expo modules stubbed; see
+// packages/screen-test/src/config.mjs. Screens live in app/, where expo-router turns
+// every file into a route, so their tests live in src/screens/__tests__.
 export default defineConfig({
   test: {
-    globals: true,
-    include: ['src/**/*.test.ts'],
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'unit',
+          globals: true,
+          include: ['src/**/*.test.ts'],
+        },
+      },
+      nativeScreenProject(src),
+    ],
   },
   resolve: {
     alias: {
-      '@': fileURLToPath(new URL('./src', import.meta.url)),
+      '@': src,
     },
   },
 });

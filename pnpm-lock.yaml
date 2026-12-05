@@ -127,6 +127,9 @@ importers:
       '@tricigo/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@tricigo/screen-test':
+        specifier: workspace:*
+        version: link:../../packages/screen-test
       '@types/node':
         specifier: ^22.0.0
         version: 22.19.15
@@ -350,6 +353,9 @@ importers:
       '@tricigo/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@tricigo/screen-test':
+        specifier: workspace:*
+        version: link:../../packages/screen-test
       '@types/react':
         specifier: ~19.2.14
         version: 19.2.14
@@ -564,6 +570,9 @@ importers:
       '@tricigo/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@tricigo/screen-test':
+        specifier: workspace:*
+        version: link:../../packages/screen-test
       '@types/react':
         specifier: ~19.2.14
         version: 19.2.14
@@ -628,6 +637,9 @@ importers:
       '@sentry/nextjs':
         specifier: ^10.43.0
         version: 10.43.0(@opentelemetry/context-async-hooks@2.6.0(@opentelemetry/api@1.9.0))(@opentelemetry/core@2.6.0(@opentelemetry/api@1.9.0))(@opentelemetry/sdk-trace-base@2.6.0(@opentelemetry/api@1.9.0))(next@15.5.29(@babel/core@7.29.0)(@opentelemetry/api@1.9.0)(@types/node@22.19.15)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.0(react@19.2.0))(react@19.2.0))(react@19.2.0)(webpack@5.105.4)
+      '@tricigo/screen-test':
+        specifier: workspace:*
+        version: link:../../packages/screen-test
       '@types/leaflet':
         specifier: ^1.9.21
         version: 1.9.21
@@ -666,6 +678,31 @@ importers:
       react-i18next:
         specifier: ^15.4.1
         version: 15.7.4(i18next@24.2.3(typescript@5.9.3))(react-dom@19.2.0(react@19.2.0))(react-native@0.83.4(@babel/core@7.29.0)(@react-native/metro-config@0.85.2(@babel/core@7.29.0))(@types/react@19.2.14)(react@19.2.0))(react@19.2.0)(typescript@5.9.3)
+
+  packages/screen-test:
+    dependencies:
+      '@supabase/supabase-js':
+        specifier: ^2.49.1
+        version: 2.99.1
+      '@tricigo/api':
+        specifier: workspace:*
+        version: link:../api
+      '@tricigo/i18n':
+        specifier: workspace:*
+        version: link:../i18n
+      react:
+        specifier: 19.2.0
+        version: 19.2.0
+      react-dom:
+        specifier: 19.2.0
+        version: 19.2.0(react@19.2.0)
+      react-native-web:
+        specifier: ~0.21.2
+        version: 0.21.2(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
+    devDependencies:
+      vitest:
+        specifier: ^4.0.18
+        version: 4.1.0(@opentelemetry/api@1.9.0)(@types/node@22.19.15)(jsdom@28.1.0)(vite@8.0.0(@types/node@22.19.15)(jiti@1.21.7)(terser@5.46.0)(yaml@2.8.2))
 
   packages/theme: {}
 

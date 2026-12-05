@@ -1,19 +1,32 @@
 import { defineConfig } from 'vitest/config';
 import { fileURLToPath } from 'node:url';
+import { nativeScreenProject } from '@tricigo/screen-test/native';
 
-// The driver app had no test setup at all, so anything shipped here was covered
-// only by tsc. This is deliberately narrow: plain-TypeScript modules under
-// src/services, which is where the offline queues live and where a silent bug
-// is most expensive. Component/hook testing would need a React Native renderer
-// and is a separate decision.
+const src = fileURLToPath(new URL('./src', import.meta.url));
+
+// Two projects. `unit`: plain-TypeScript modules and hooks (*.test.ts), as before:
+// the offline queues and services, where a silent bug is most expensive.
+// `screens`: whole screens rendered into jsdom (*.test.tsx), with
+// react-native as react-native-web and the Expo modules stubbed; see
+// packages/screen-test/src/config.mjs. Screens live in app/, where expo-router turns
+// every file into a route, so their tests live in src/screens/__tests__.
 export default defineConfig({
   test: {
-    globals: true,
-    include: ['src/**/*.test.ts'],
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'unit',
+          globals: true,
+          include: ['src/**/*.test.ts'],
+        },
+      },
+      nativeScreenProject(src),
+    ],
   },
   resolve: {
     alias: {
-      '@': fileURLToPath(new URL('./src', import.meta.url)),
+      '@': src,
     },
   },
 });

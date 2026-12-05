@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint . --config ../../tools/lint-rules.config.mjs",
-    "check-types": "tsc --noEmit"
+    "check-types": "tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
     "@stripe/react-stripe-js": "^3.6.0",
@@ -28,6 +29,7 @@
   },
   "devDependencies": {
     "@sentry/nextjs": "^10.43.0",
+    "@tricigo/screen-test": "workspace:*",
     "@types/leaflet": "^1.9.21",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",

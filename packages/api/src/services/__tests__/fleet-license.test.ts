@@ -67,6 +67,18 @@ describe('fleetService.uploadMemberLicense', () => {
     expect(sentForm(1).get('path')).toBe(second.storage_path);
   });
 
+  it("cleans the picker's name in the key (TG-25: storage-upload refuses a key the URL rewrites)", async () => {
+    const { storage_path } = await fleetService.uploadMemberLicense({
+      fleet_member_id: MEMBER,
+      corporate_account_id: CORP,
+      file: new Blob(['licence scan'], { type: 'image/jpeg' }),
+      file_name: 'Licencia #2 .jpg',
+      mime_type: 'image/jpeg',
+    });
+    expect(storage_path).toBe(`fleet-docs/${CORP}/${MEMBER}/1790510400000-Licencia_2_.jpg`);
+    expect(sentForm().get('path')).toBe(storage_path);
+  });
+
   it('points license_doc_path at the file it just uploaded', async () => {
     const { storage_path } = await upload();
     expect(from).toHaveBeenCalledWith('fleet_members');

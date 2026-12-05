@@ -596,7 +596,8 @@
     "sos_report_failed": "Falha ao registrar alerta SOS",
     "receipt_failed": "Falha ao enviar recibo",
     "export_unavailable": "Exportação indisponível",
-    "feature_unavailable": "Esta função ainda não está disponível."
+    "feature_unavailable": "Esta função ainda não está disponível.",
+    "document_locked": "Este arquivo já está registrado e não pode ser substituído. Envie o documento de novo."
   },
 
   "preferences": {

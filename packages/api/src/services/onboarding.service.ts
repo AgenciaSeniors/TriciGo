@@ -102,7 +102,10 @@ export const onboardingService = {
    */
   async addDocument(driverId: string, documentType: string, file: File): Promise<DriverDocument> {
     const supabase = getSupabaseClient();
-    const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
+    // Only a plain extension goes into the storage key: storage-upload refuses one the request URL
+    // would rewrite, and a name with no dot would put the whole name here.
+    const rawExt = file.name.includes('.') ? (file.name.split('.').pop() ?? '').toLowerCase() : '';
+    const ext = /^[a-z0-9]{1,8}$/.test(rawExt) ? rawExt : file.type === 'application/pdf' ? 'pdf' : 'jpg';
     const fileName = `${documentType}_${Date.now()}.${ext}`;
     const storagePath = `driver-docs/${driverId}/${documentType}/${fileName}`;
     const mimeType = file.type || 'image/jpeg';

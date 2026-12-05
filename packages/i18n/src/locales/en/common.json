@@ -596,7 +596,8 @@
     "sos_report_failed": "Failed to report SOS alert",
     "receipt_failed": "Failed to send receipt",
     "export_unavailable": "Export unavailable",
-    "feature_unavailable": "This feature isn't available yet."
+    "feature_unavailable": "This feature isn't available yet.",
+    "document_locked": "This file is already registered and can't be replaced. Upload the document again."
   },
 
   "preferences": {

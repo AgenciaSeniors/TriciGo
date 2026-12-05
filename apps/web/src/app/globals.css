@@ -76,7 +76,10 @@
   --text: #111111;
   --text-primary: #1a1a1a;
   --text-secondary: #666;
-  --text-tertiary: #999;
+  /* TG-57: #999 gave 2.5-2.85:1 on the light backgrounds. #6c6c6c is the
+     lightest gray with 4.5:1 on all of them (#fff, #fafafa, #f8f9fa, #f5f5f5,
+     #f0f0f0): 4.61-5.25:1. Checked in src/__tests__/textContrast.test.ts. */
+  --text-tertiary: #6c6c6c;
   --border: #e5e5e5;
   --border-light: #f0f0f0;
   --bg: #ffffff;
@@ -153,7 +156,9 @@
   --text: #f5f5f5;
   --text-primary: #f5f5f5;
   --text-secondary: #a0a0a0;
-  --text-tertiary: #666666;
+  /* TG-57: #666666 gave 2.58-3.36:1. #909090: 4.64-6.04:1 on #0d0d1a,
+     #1a1a2e and #252540 (src/__tests__/textContrast.test.ts). */
+  --text-tertiary: #909090;
   --border: #333333;
   --border-light: #222222;
   --bg: #0d0d1a;
@@ -192,7 +197,7 @@
     --text: #f5f5f5;
     --text-primary: #f5f5f5;
     --text-secondary: #a0a0a0;
-    --text-tertiary: #666666;
+    --text-tertiary: #909090;  /* TG-57, as [data-theme="dark"] */
     --border: #333333;
     --border-light: #222222;
     --bg: #0d0d1a;
@@ -1895,8 +1900,17 @@ a.bento-tile:hover {
   max-width: var(--max-width);
   margin: 0 auto;
   display: grid;
-  grid-template-columns: 2fr 1fr 1fr;
+  /* One column per block: brand, Links, Servicios, Legal. With three, Legal
+     dropped alone to a second row (TG-49; src/__tests__/footerGrid.test.tsx). */
+  grid-template-columns: 2fr 1fr 1fr 1fr;
   gap: var(--space-3xl);
+}
+
+/* Tablets and small laptops: a smaller gap, so the four columns fit. */
+@media (max-width: 1024px) {
+  .footer-grid {
+    gap: var(--space-xl);
+  }
 }
 
 .footer-brand-name {

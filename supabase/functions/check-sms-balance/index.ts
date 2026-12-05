@@ -291,7 +291,7 @@ Deno.serve(async (req) => {
   // cada sms_balance_urgent_realert_hours (2).
   const lastAlertMs = Date.parse(cfgVal(rows, 'sms_balance_alerted_at') ?? '');
   const alertedStatus = cfgVal(rows, 'sms_balance_alerted_status');
-  const { kind, baseline } = decideBalanceAlert({
+  const { kind, baseline, restartReminders } = decideBalanceAlert({
     level: status,
     prevStatus,
     alertedStatus,
@@ -353,9 +353,13 @@ Deno.serve(async (req) => {
       persistErrors.push(`stamp: ${stampError.code ?? ''} ${stampError.message}`);
     }
   } else if (!kind && baseline !== alertedStatus) {
-    // A top-up moved the baseline (see decideBalanceAlert), or the key is still missing.
+    // A top-up moved the baseline (see decideBalanceAlert), or the key is still missing. After a
+    // top-up the reminders count from now.
     const { error: baselineError } = await supabase.from('platform_config').upsert(
-      [{ key: 'sms_balance_alerted_status', value: baseline }],
+      [
+        { key: 'sms_balance_alerted_status', value: baseline },
+        ...(restartReminders ? [{ key: 'sms_balance_alerted_at', value: nowIso }] : []),
+      ],
       { onConflict: 'key' },
     );
     if (baselineError) persistErrors.push(`baseline: ${baselineError.code ?? ''} ${baselineError.message}`);

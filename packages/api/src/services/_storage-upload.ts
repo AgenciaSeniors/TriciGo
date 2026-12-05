@@ -3,6 +3,44 @@
 // ============================================================
 
 import { getSupabaseClient } from '../client';
+import { AppError } from '../errors';
+
+/**
+ * storage-upload refuses a driver-docs/ path a driver_documents row already points at (TG-25):
+ * the file stays the one the admin reviewed. uploadDocument names every upload anew, so uploading
+ * again from the screen writes a new path and goes through.
+ */
+const DOCUMENT_LOCKED_MESSAGE =
+  'Este archivo ya está registrado y no se puede reemplazar. Vuelve a subir el documento.';
+
+/**
+ * Whether an upload failed because storage-upload refused a driver document a row already points
+ * at. The error's message is Spanish, for callers without i18n; screens show the translated
+ * `common:errors.document_locked` instead.
+ */
+export function isDocumentLockedError(err: unknown): boolean {
+  return err instanceof AppError && err.code === 'DOCUMENT_LOCKED';
+}
+
+const SAFE_NAME_MAX = 120;
+
+/**
+ * A file name that is safe as the last segment of a storage key. storage-upload refuses a key the
+ * request URL would rewrite (`?`, `#`, `%`, control characters, `.`/`..`, whitespace at an edge:
+ * supabase/functions/_shared/storage-path.ts), and a picker's name can carry any of them. Keeps
+ * letters, digits, `.`, `_` and `-` of the trimmed name, turns every other run into `_`, collapses
+ * dot runs and drops leading dots and underscores. Never empty; at most 120 characters, keeping the end, where the
+ * extension is. Callers keep the original name in their own rows (file_name).
+ */
+export function storageSafeFileName(name: string): string {
+  const cleaned = name
+    .trim()
+    .replace(/[^A-Za-z0-9._-]+/g, '_')
+    .replace(/\.{2,}/g, '.');
+  // Cut first, then drop what may now lead: the rules hold for what is returned.
+  const safe = cleaned.slice(-SAFE_NAME_MAX).replace(/^[._]+/, '');
+  return /[A-Za-z0-9]/.test(safe) ? safe : 'archivo';
+}
 
 /**
  * Upload a local file (native `file://`, `content://`, or `ph://` URI on RN)
@@ -39,9 +77,11 @@ import { getSupabaseClient } from '../client';
  * timeout/network-class failure (the common transient case in Cuba).
  * A real denial (forbidden/too_large/etc. — a `{ error }` body) is NOT retried.
  * The path is fixed for the whole call, which is why `upsert` is required.
- * With upsert (avatar, selfie, driver documents, dispute evidence) a retry
- * rewrites the object the first attempt may have written. Without it, a retry
- * after a first attempt that did land fails with 409.
+ * With upsert (avatar, selfie, dispute evidence) a retry rewrites the object
+ * the first attempt may have written. Without it, a retry after a first attempt
+ * that did land fails with 409. Driver documents are the exception:
+ * storage-upload writes them create-only whatever the flag says, and answers a
+ * retry that finds what its first attempt saved with success (TG-25).
  *
  * Throws on failure (gateway error, timeout, or an `{ error }` body from the EF).
  */
@@ -142,14 +182,19 @@ async function invokeStorageUpload(
       // gateway-level errors have no JSON body, so fall back to error.message.
       let detail = error.message;
       let hasJsonBody = false;
+      let code: unknown;
       try {
         const body = await (error as { context?: Response }).context?.json?.();
         if (body?.error) {
           hasJsonBody = true;
+          code = body.error;
           detail = body.reason ? `${body.error}: ${body.reason}` : body.error;
         }
       } catch {
         /* no JSON body — keep error.message */
+      }
+      if (code === 'document_locked') {
+        throw new AppError(DOCUMENT_LOCKED_MESSAGE, 'DOCUMENT_LOCKED', 409);
       }
       // A structured `{ error }` body is a deliberate EF response (denial /
       // validation) → final. A bodyless FunctionsFetchError is a network-level

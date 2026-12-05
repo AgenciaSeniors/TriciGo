@@ -1,7 +1,7 @@
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { rateLimit, rateLimitResponse, refundRateLimit, type RateLimitSource } from '../_shared/rate-limiter.ts';
 import { resolveDemoOtp } from '../_shared/demo-otp.ts';
-import { sendSmsViaD7 } from '../_shared/d7.ts';
+import { sendSms, smsChainFor } from '../_shared/sms.ts';
 import { getServiceKey } from '../_shared/service-key.ts';
 import { configFlag } from '../_shared/fx-sync-outcome.ts';
 import {
@@ -140,11 +140,11 @@ function normalizePhone(raw: string): string {
   return cleaned.startsWith('+') ? cleaned : `+${cleaned}`;
 }
 
-// D7 Networks is the SOLE OTP/SMS provider (Cuba + rest of world).
-// Twilio Verify + Meta WhatsApp fallback were removed 2026-06-07.
-// All phones now follow one flow: generate a 6-digit code, store it in
-// otp_codes, and deliver via D7. verify-otp validates against otp_codes
-// (verify_cuba_otp RPC) for every phone.
+// Every phone follows one flow: generate a 6-digit code, store it in
+// otp_codes, and text it through _shared/sms.ts (the providers come from
+// platform_config.sms_routes; D7 alone until TG-37 delivery 2). Twilio
+// Verify + Meta WhatsApp fallback were removed 2026-06-07. verify-otp
+// validates against otp_codes (verify_cuba_otp RPC) for every phone.
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: getCorsHeaders(req) });
@@ -363,9 +363,10 @@ Deno.serve(async (req) => {
       }
     }
 
-    // ── All phones → D7 Networks SMS + otp_codes (sole provider) ──
-    if (!Deno.env.get('D7_API_TOKEN')) {
-      console.error('[send-sms-otp] D7_API_TOKEN not configured');
+    // ── The providers for this number (_shared/sms.ts, platform_config.sms_routes) ──
+    const smsChain = await smsChainFor(normalizedPhone, { db: supabase });
+    if (!smsChain.some((p) => p.configured())) {
+      console.error('[send-sms-otp] no SMS provider of this number is configured');
       await refundOtpBudget();
       return new Response(
         JSON.stringify({ error: 'SMS service not configured' }),
@@ -380,8 +381,10 @@ Deno.serve(async (req) => {
     // unverified with at least two attempts left (a check that lands while the SMS is out
     // spends one); otherwise a new code is issued, as before.
     // Every path sets expires_at = now + OTP_TTL_MS, which is how the cooldown
-    // knows when the number was last texted; `undoExpiry` puts it back when D7
-    // does not send, so a failed send starts no cooldown.
+    // knows when the number was last texted; `undoExpiry` puts it back when no
+    // provider sends, so a failed send starts no cooldown. PostgREST answers a failed
+    // update with { error } instead of throwing, so undoExpiry throws it: a rollback
+    // that fails is logged, and the retry may then be held back for the 60 s cooldown.
     const newExpiry = new Date(Date.now() + OTP_TTL_MS).toISOString();
     let code: string | null = null;
     let undoExpiry: (() => Promise<void>) | null = null;
@@ -401,7 +404,8 @@ Deno.serve(async (req) => {
           code = current.code;
           const previousExpiry = current.expires_at;
           undoExpiry = async () => {
-            await supabase.from('otp_codes').update({ expires_at: previousExpiry }).eq('id', current.id);
+            const { error } = await supabase.from('otp_codes').update({ expires_at: previousExpiry }).eq('id', current.id);
+            if (error) throw new Error(error.message);
           };
         }
       } catch (e) {
@@ -426,26 +430,31 @@ Deno.serve(async (req) => {
         );
       }
       const insertedId = (inserted as { id?: string } | null)?.id;
-      // A code D7 did not send stays valid (D7 may still deliver it late), but
-      // its expiry moves to just outside the cooldown, so the retry sends.
+      // A code no provider sent stays valid (a provider may still deliver it late),
+      // but its expiry moves to just outside the cooldown, so the retry sends.
       undoExpiry = insertedId
         ? async () => {
           const outsideCooldown = Date.now() + OTP_TTL_MS - OTP_RESEND_COOLDOWN_MS - 1000;
-          await supabase.from('otp_codes')
+          const { error } = await supabase.from('otp_codes')
             .update({ expires_at: new Date(outsideCooldown).toISOString() })
             .eq('id', insertedId);
+          if (error) throw new Error(error.message);
         }
         : null;
     }
 
-    const result = await sendSmsViaD7(
-      normalizedPhone,
-      `Tu código TriciGo es ${code}. Vence en 10 min. No lo compartas.`,
-      { tracker: supabase, eventType: 'otp' },
+    const result = await sendSms(
+      {
+        phone: normalizedPhone,
+        body: `Tu código TriciGo es ${code}. Vence en 10 min. No lo compartas.`,
+        code,
+        eventType: 'otp',
+      },
+      { db: supabase, chain: smsChain },
     );
 
     if (!result.ok) {
-      console.error('[send-sms-otp] D7 send failed:', JSON.stringify(result.error));
+      console.error('[send-sms-otp] no SMS provider accepted the code:', JSON.stringify(result.attempts));
       // No SMS went out → give the rate-limit tokens back so the user can retry,
       // and take the code out of the cooldown.
       try {
