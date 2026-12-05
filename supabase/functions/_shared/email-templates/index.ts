@@ -111,6 +111,11 @@ import {
   teamInvitationCodeSubject,
   type TeamInvitationCodeData,
 } from './team_invitation_code.ts';
+import {
+  driverWelcomeHtml,
+  driverWelcomeSubject,
+  type DriverWelcomeData,
+} from './driver_welcome.ts';
 
 export type TemplateKey =
   | 'welcome'
@@ -133,7 +138,8 @@ export type TemplateKey =
   | 'trusted_contact_ride_started'
   | 'trusted_contact_ride_completed'
   | 'team_invitation'
-  | 'team_invitation_code';
+  | 'team_invitation_code'
+  | 'driver_welcome';
 
 export interface RenderedTemplate {
   subject: string;
@@ -246,7 +252,7 @@ export function renderTemplate(
     case 'driver_approved': {
       const d = data as DriverApprovedData;
       return {
-        subject: subjectOverride ?? driverApprovedSubject,
+        subject: subjectOverride ?? driverApprovedSubject(d),
         html: driverApprovedHtml(d),
       };
     }
@@ -299,6 +305,13 @@ export function renderTemplate(
         html: teamInvitationCodeHtml(d),
       };
     }
+    case 'driver_welcome': {
+      const d = data as DriverWelcomeData;
+      return {
+        subject: subjectOverride ?? driverWelcomeSubject,
+        html: driverWelcomeHtml(d),
+      };
+    }
     default: {
       // Exhaustiveness check — TS will flag this if a TemplateKey
       // case is missing above.
@@ -337,7 +350,8 @@ export function isTemplateKey(key: string): key is TemplateKey {
     key === 'trusted_contact_ride_started' ||
     key === 'trusted_contact_ride_completed' ||
     key === 'team_invitation' ||
-    key === 'team_invitation_code'
+    key === 'team_invitation_code' ||
+    key === 'driver_welcome'
   );
 }
 
