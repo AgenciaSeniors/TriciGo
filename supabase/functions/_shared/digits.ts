@@ -87,11 +87,17 @@ export function scrubDigitsText(text: unknown, secrets: readonly string[]): stri
 /**
  * Sends one SMS through Digits Cloud. `opts.tracker` (the service-role client) records an
  * sms_deliveries row with provider 'digits' when the message is accepted. `opts.signal`
- * aborts the request (_shared/sms.ts gives every provider a time limit).
+ * aborts the request (_shared/sms.ts gives every provider a time limit), and `opts.onAccepted`
+ * tells it the moment Digits accepted, so a slow insert after that is not a failed send.
  */
 export async function sendSmsViaDigits(
   message: DigitsMessage,
-  opts: { tracker?: SupabaseClient; signal?: AbortSignal } = {},
+  opts: {
+    tracker?: SupabaseClient;
+    signal?: AbortSignal;
+    /** Called as soon as Digits accepted, before the sms_deliveries row is written (sms.ts stops its clock here). */
+    onAccepted?: (result: DigitsSendResult) => void;
+  } = {},
 ): Promise<DigitsSendResult> {
   const publicKey = Deno.env.get('DIGITS_PUBLIC_KEY');
   const secretKey = Deno.env.get('DIGITS_SECRET_KEY');
@@ -137,6 +143,7 @@ export async function sendSmsViaDigits(
     | null;
   const id = typeof json?.data?.id === 'string' && json.data.id.length > 0 ? json.data.id : undefined;
   const accepted = res.ok && json?.success === true && id !== undefined;
+  if (accepted) opts.onAccepted?.({ ok: true, status: res.status, requestId: id });
   const answer = scrubDigitsText(json?.message, [message.phone, message.code ?? '']);
   // Never the phone number: the response data echoes it, so only these fields are logged.
   console.log('[digits] send:', JSON.stringify({

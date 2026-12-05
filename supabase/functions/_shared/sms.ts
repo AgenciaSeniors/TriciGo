@@ -115,8 +115,15 @@ export interface SmsProvider {
   /**
    * `db` is the service-role client the provider records sms_deliveries with.
    * `signal` is aborted when the provider's time limit passes (sendSms).
+   * `onAccepted` must be called as soon as the provider accepted, before any slow
+   * bookkeeping (the sms_deliveries insert): the time limit only covers the acceptance.
    */
-  send(message: SmsMessage, db?: SupabaseClient, signal?: AbortSignal): Promise<SmsProviderResult>;
+  send(
+    message: SmsMessage,
+    db?: SupabaseClient,
+    signal?: AbortSignal,
+    onAccepted?: (result: SmsProviderResult) => void,
+  ): Promise<SmsProviderResult>;
 }
 
 export interface SmsAttempt {
@@ -138,12 +145,13 @@ export interface SmsSendResult extends SmsProviderResult {
 export const d7Provider: SmsProvider = {
   name: 'd7',
   configured: () => !!Deno.env.get('D7_API_TOKEN'),
-  send: (message, db, signal) =>
+  send: (message, db, signal, onAccepted) =>
     sendSmsViaD7(message.phone, message.body, {
       tracker: db,
       eventType: message.eventType,
       ...(message.dataCoding ? { dataCoding: message.dataCoding } : {}),
       ...(signal ? { signal } : {}),
+      ...(onAccepted ? { onAccepted } : {}),
     }),
 };
 
@@ -154,10 +162,10 @@ export const d7Provider: SmsProvider = {
 export const digitsProvider: SmsProvider = {
   name: 'digits',
   configured: digitsConfigured,
-  send: (message, db, signal) =>
+  send: (message, db, signal, onAccepted) =>
     sendSmsViaDigits(
       { phone: message.phone, body: message.body, code: message.code, eventType: message.eventType },
-      { tracker: db, signal },
+      { tracker: db, signal, ...(onAccepted ? { onAccepted } : {}) },
     ),
 };
 
@@ -167,8 +175,11 @@ export const SMS_PROVIDERS: Readonly<Record<string, SmsProvider>> = { d7: d7Prov
 export const ROUTES_READ_TIMEOUT_MS = 1500;
 
 /**
- * How long one provider may take to accept a message before the next one is tried. A send that
- * times out may still have gone out: the next provider then sends the same text and code once more.
+ * How long one provider may take to accept a message before the next one is tried. It covers the
+ * acceptance only: once a provider called onAccepted, a slow sms_deliveries insert does not turn the
+ * send into a failure (sendSms returns the acceptance and the insert finishes on its own). A send
+ * that times out before its acceptance arrived may still have gone out: the next provider then
+ * sends the same text and code once more.
  */
 export const PROVIDER_SEND_TIMEOUT_MS = 10_000;
 
@@ -307,16 +318,27 @@ export async function sendSms(
   for (const [i, provider] of chain.entries()) {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // Set by the provider the moment it accepted: from then on the send is done, whatever its
+    // bookkeeping (the sms_deliveries insert) takes. Never a fallback or a refund after it.
+    let accepted: SmsProviderResult | undefined;
+    const onAccepted = (result: SmsProviderResult) => {
+      if (result.ok && accepted === undefined) accepted = result;
+    };
     const late = new Promise<SmsProviderResult>((resolve) => {
       timer = setTimeout(() => {
+        if (accepted) {
+          console.warn(`[sms] ${provider.name} accepted; its sms_deliveries record is still being written`);
+          resolve(accepted);
+          return;
+        }
         controller.abort();
         resolve({ ok: false, status: 0, error: 'timeout' });
       }, timeoutMs);
     });
     try {
-      last = await Promise.race([provider.send(message, opts.db, controller.signal), late]);
+      last = await Promise.race([provider.send(message, opts.db, controller.signal, onAccepted), late]);
     } catch (e) {
-      last = { ok: false, status: 0, error: e instanceof Error ? e.message : String(e) };
+      last = accepted ?? { ok: false, status: 0, error: e instanceof Error ? e.message : String(e) };
     } finally {
       clearTimeout(timer);
     }

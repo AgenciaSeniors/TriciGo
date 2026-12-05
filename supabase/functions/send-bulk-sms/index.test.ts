@@ -76,8 +76,8 @@ describe('send-bulk-sms', () => {
     // One load of the routes: the sms_routes row and the two balance rows, read together.
     expect(db.reads.filter((t) => t === 'platform_config')).toHaveLength(3);
     expect(d7.sendSmsViaD7.mock.calls).toEqual([
-      ['+5355512345', 'TriciGo: hola', { tracker: expect.anything(), eventType: 'bulk_campaign', signal: expect.any(AbortSignal) }],
-      ['+5355512346', 'TriciGo: hola', { tracker: expect.anything(), eventType: 'bulk_campaign', signal: expect.any(AbortSignal) }],
+      ['+5355512345', 'TriciGo: hola', { tracker: expect.anything(), eventType: 'bulk_campaign', signal: expect.any(AbortSignal), onAccepted: expect.any(Function) }],
+      ['+5355512346', 'TriciGo: hola', { tracker: expect.anything(), eventType: 'bulk_campaign', signal: expect.any(AbortSignal), onAccepted: expect.any(Function) }],
     ]);
   });
 

@@ -41,12 +41,20 @@ const D7_URL = 'https://api.d7networks.com/messages/v1/send';
  *
  * `opts.signal` aborts the request: _shared/sms.ts gives every provider a
  * time limit, so a D7 that hangs does not keep the next provider from
- * being tried.
+ * being tried. `opts.onAccepted` tells it the moment D7 accepted: a slow
+ * sms_deliveries insert after that is not a failed send.
  */
 export async function sendSmsViaD7(
   phone: string,
   body: string,
-  opts?: { tracker?: SupabaseClient; eventType?: string; dataCoding?: 'text' | 'unicode'; signal?: AbortSignal },
+  opts?: {
+    tracker?: SupabaseClient;
+    eventType?: string;
+    dataCoding?: 'text' | 'unicode';
+    signal?: AbortSignal;
+    /** Called as soon as D7 accepted, before the sms_deliveries row is written (sms.ts stops its clock here). */
+    onAccepted?: (result: D7SendResult) => void;
+  },
 ): Promise<D7SendResult> {
   const token = Deno.env.get('D7_API_TOKEN');
   if (!token) {
@@ -99,6 +107,7 @@ export async function sendSmsViaD7(
     Array.isArray(errors) ? errors.length > 0 : Object.keys(errors as object).length > 0
   );
   const accepted = res.ok && !!requestId && !hasErrors;
+  if (accepted) opts?.onAccepted?.({ ok: true, status: res.status, requestId });
 
   // Best-effort delivery tracking — process-sms-dlr updates the status later.
   if (accepted && opts?.tracker) {

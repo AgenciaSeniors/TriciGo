@@ -62,12 +62,12 @@ describe('send-sms data coding', () => {
 
   it('does not ask for it without the field', async () => {
     await send({});
-    expect(d7Options()).toEqual({ tracker: expect.anything(), eventType: 'fleet_invite', signal: expect.any(AbortSignal) });
+    expect(d7Options()).toEqual({ tracker: expect.anything(), eventType: 'fleet_invite', signal: expect.any(AbortSignal), onAccepted: expect.any(Function) });
   });
 
   it.each([[false], [null], ['true'], [1], [{}]])('does not ask for it with gsm7: %j', async (gsm7) => {
     await send({ gsm7 });
-    expect(d7Options()).toEqual({ tracker: expect.anything(), eventType: 'fleet_invite', signal: expect.any(AbortSignal) });
+    expect(d7Options()).toEqual({ tracker: expect.anything(), eventType: 'fleet_invite', signal: expect.any(AbortSignal), onAccepted: expect.any(Function) });
   });
 
   it('passes the phone and the text as they came', async () => {

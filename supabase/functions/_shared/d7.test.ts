@@ -90,3 +90,34 @@ describe('sendSmsViaD7 time limit and tracking', () => {
     expect(errors.join('\n')).not.toContain('5355512345');
   });
 });
+
+describe('sendSmsViaD7 onAccepted', () => {
+  it('is called with the request id before the sms_deliveries insert finishes', async () => {
+    const order: string[] = [];
+    let release!: () => void;
+    const tracker = {
+      from: () => ({
+        insert: () => {
+          order.push('insert started');
+          return new Promise((resolve) => {
+            release = () => resolve({ error: null });
+          });
+        },
+      }),
+    };
+    const sent = sendSmsViaD7('+5355512345', 'hola', {
+      tracker: tracker as never,
+      onAccepted: (r) => order.push(`accepted ${r.requestId}`),
+    });
+    await vi.waitFor(() => expect(order).toEqual(['accepted req-1', 'insert started']));
+    release();
+    expect((await sent).ok).toBe(true);
+  });
+
+  it('is not called when D7 refuses', async () => {
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify({ errors: ['blocked'] }), { status: 200 }));
+    const onAccepted = vi.fn();
+    await sendSmsViaD7('+5355512345', 'hola', { onAccepted });
+    expect(onAccepted).not.toHaveBeenCalled();
+  });
+});

@@ -62,6 +62,10 @@ const db = vi.hoisted(() => ({
   /** Updates on otp_codes after this many succeed answer { error } like PostgREST (null = never). */
   failUpdatesAfter: null as null | number,
   updates: 0,
+  /** Inserts into these tables never answer (a slow sms_deliveries write after the provider accepted). */
+  hangInsertTables: new Set<string>(),
+  /** How many inserts were left hanging. */
+  hungInserts: 0,
 }));
 
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
@@ -77,6 +81,10 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
     let single: 'none' | 'maybe' | 'one' = 'none';
     const rows = () => db.tables[table] ?? (db.tables[table] = []);
     const run = async () => {
+      if (op === 'insert' && db.hangInsertTables.has(table)) {
+        db.hungInserts += 1;
+        return new Promise<never>(() => {});
+      }
       if (op === 'insert') {
         const row = { id: `row-${db.nextId++}`, attempts: 0, verified_at: null, created_at: new Date().toISOString(), ...toInsert };
         rows().push(row);
@@ -187,6 +195,8 @@ beforeEach(() => {
   db.rpcCalls = [];
   db.failUpdatesAfter = null;
   db.updates = 0;
+  db.hangInsertTables.clear();
+  db.hungInserts = 0;
 });
 
 /** Buckets whose key starts with one of `prefixes` are over their limit. */
@@ -581,7 +591,7 @@ describe('send-sms-otp provider chain (_shared/sms.ts)', () => {
     expect(res.status).toBe(200);
     expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
     expect(d7.sendSmsViaD7.mock.calls[0][0]).toBe(PHONE);
-    expect(d7.sendSmsViaD7.mock.calls[0][2]).toEqual({ tracker: expect.anything(), eventType: 'otp', signal: expect.any(AbortSignal) });
+    expect(d7.sendSmsViaD7.mock.calls[0][2]).toEqual({ tracker: expect.anything(), eventType: 'otp', signal: expect.any(AbortSignal), onAccepted: expect.any(Function) });
   });
 
   it.each([['{oops'], [{ '+535': ['messaggio'] }], [['d7']]])(
@@ -628,6 +638,26 @@ describe('send-sms-otp through Digits Cloud (_shared/digits.ts)', () => {
     expect(digitsBody()).toMatchObject({ phone: PHONE, code: storedCode(), language: 'es' });
     expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
     expect(db.inserted.find((r) => r.provider === 'digits')).toMatchObject({ request_id: 'msg-1', status: 'sent' });
+  });
+
+  // Cross-review R1-01: the 10 s limit covers the acceptance, never the bookkeeping after it.
+  it('counts the code as sent when Digits accepted and the sms_deliveries insert never finishes: no D7, no refund', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      db.hangInsertTables.add('sms_deliveries');
+      db.tables.platform_config.push({ key: 'sms_routes', value: ROUTES });
+      const pending = send();
+      // Digits answered and the insert started: only then let the 10 s limit pass.
+      await vi.waitFor(() => expect(db.hungInserts).toBe(1));
+      await vi.advanceTimersByTimeAsync(10_000);
+      const res = await pending;
+      expect(res.status).toBe(200);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
+      expect(limiter.refundRateLimit).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('falls back to D7 with the same code when Digits refuses', async () => {

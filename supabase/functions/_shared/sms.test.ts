@@ -396,6 +396,41 @@ describe('sendSms', () => {
       expect(await sent).toMatchObject({ ok: false, error: 'timeout' });
     });
 
+    /** A provider that accepts at once and then never finishes (or throws in) its bookkeeping. */
+    function acceptsThenStalls(name: string, then: 'hang' | 'throw') {
+      const signals: AbortSignal[] = [];
+      const provider: SmsProvider = {
+        name,
+        configured: () => true,
+        send: (_message, _db, signal, onAccepted) => {
+          if (signal) signals.push(signal);
+          onAccepted?.({ ok: true, status: 200, requestId: `${name}-1` });
+          return then === 'hang' ? new Promise(() => {}) : Promise.reject(new Error('insert blew up'));
+        },
+      };
+      return Object.assign(provider, { signals });
+    }
+
+    it('keeps a send the provider accepted when its bookkeeping outlasts the limit: no next provider', async () => {
+      const a = acceptsThenStalls('a', 'hang');
+      const b = fakeProvider('b');
+      const sent = sendSms(MESSAGE, { chain: [a, b], sendTimeoutMs: 50 });
+      await vi.advanceTimersByTimeAsync(50);
+      const res = await sent;
+      expect(res).toMatchObject({ ok: true, provider: 'a', requestId: 'a-1' });
+      expect(b.calls).toEqual([]);
+      expect(a.signals[0].aborted).toBe(false);
+      expect(res.attempts).toEqual([{ provider: 'a', ok: true, status: 200, requestId: 'a-1' }]);
+    });
+
+    it('keeps a send the provider accepted when its bookkeeping then throws', async () => {
+      const a = acceptsThenStalls('a', 'throw');
+      const b = fakeProvider('b');
+      const res = await sendSms(MESSAGE, { chain: [a, b], sendTimeoutMs: 50 });
+      expect(res).toMatchObject({ ok: true, provider: 'a', requestId: 'a-1' });
+      expect(b.calls).toEqual([]);
+    });
+
     it('gives a provider that answers in time a signal that is not aborted', async () => {
       let got: AbortSignal | undefined;
       const a: SmsProvider = {

@@ -243,3 +243,35 @@ describe('scrubDigitsText', () => {
     expect(scrubDigitsText({ a: 1 }, [])).toBeNull();
   });
 });
+
+describe('sendSmsViaDigits onAccepted', () => {
+  it('is called with the message id before the sms_deliveries insert finishes', async () => {
+    fetchMock.mockResolvedValue(accepted('msg-7'));
+    const order: string[] = [];
+    let release!: () => void;
+    const tracker = {
+      from: () => ({
+        insert: () => {
+          order.push('insert started');
+          return new Promise((resolve) => {
+            release = () => resolve({ error: null });
+          });
+        },
+      }),
+    };
+    const sent = sendSmsViaDigits(
+      { phone: PHONE, body: 'x', code: '482915' },
+      { tracker: tracker as never, onAccepted: (r) => order.push(`accepted ${r.requestId}`) },
+    );
+    await vi.waitFor(() => expect(order).toEqual(['accepted msg-7', 'insert started']));
+    release();
+    expect((await sent).ok).toBe(true);
+  });
+
+  it('is not called when Digits refuses', async () => {
+    fetchMock.mockResolvedValue(answer(400, { success: false, message: 'no' }));
+    const onAccepted = vi.fn();
+    await sendSmsViaDigits({ phone: PHONE, body: 'x', code: '482915' }, { onAccepted });
+    expect(onAccepted).not.toHaveBeenCalled();
+  });
+});
