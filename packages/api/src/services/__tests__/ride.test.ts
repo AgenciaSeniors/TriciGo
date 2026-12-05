@@ -2448,6 +2448,7 @@ describe('createRide — corporate rejections reach the rider in Spanish (00625)
     ['EXCEEDS_RIDE_CAP', 'El viaje supera el tope por viaje que fijó la empresa.'],
     ['EXCEEDS_MONTHLY_BUDGET', 'El viaje supera lo que le queda al presupuesto mensual de la empresa.'],
     ['SERVICE_TYPE_NOT_ALLOWED', 'La empresa no paga viajes en este tipo de vehículo.'],
+    ['DELIVERY_NOT_ALLOWED', 'La empresa no paga envíos.'],
     ['OUTSIDE_ALLOWED_HOURS', 'La empresa no paga viajes a esta hora.'],
   ])('the pre-check reason %s is shown as a sentence, not a code', async (reason, message) => {
     vi.mocked(corporateService.validateCorporateRide).mockResolvedValueOnce({ valid: false, reason });
@@ -2457,6 +2458,19 @@ describe('createRide — corporate rejections reach the rider in Spanish (00625)
     expect(err.code).toBe(reason);
     expect(err.statusCode).toBe(400);
     expect(insert).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [undefined, 'passenger'],
+    ['passenger', 'passenger'],
+    ['cargo', 'cargo'],
+  ] as const)('the pre-check learns whether the ride is a delivery (ride_mode %s)', async (rideMode, expected) => {
+    vi.mocked(corporateService.validateCorporateRide).mockResolvedValueOnce({ valid: false, reason: 'DELIVERY_NOT_ALLOWED' });
+    insertResult({ data: { id: 'never' }, error: null });
+    await rideService.createRide({ ...BASE, ...(rideMode ? { ride_mode: rideMode } : {}) }).catch(() => undefined);
+    expect(corporateService.validateCorporateRide).toHaveBeenCalledWith(
+      COMPANY, 'user-1', 5000, 'triciclo_basico', expected,
+    );
   });
 
   it('an unknown pre-check reason still reads as a sentence', async () => {

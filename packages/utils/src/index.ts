@@ -124,6 +124,7 @@ export type { AnnouncementCtaAction, AnnouncementCtaTarget } from './announcemen
 export { translateNetopiaError } from './netopia-errors';
 export { deliveryVehicleToSlug, isCargoRide, isPackageCompatible, PACKAGE_CATEGORY_LABELS, INCOMPATIBILITY_REASON_LABELS } from './delivery';
 export type { PackageSpecs, VehicleCargoCapabilities, CompatibilityResult } from './delivery';
+export { corporateRideKind, corporateAllowsRide } from './corporatePolicy';
 export { logger, setLogContext, clearLogContext } from './logger';
 // Crash-proof star-rating formatter (rating_avg can be null for new accounts).
 export { formatRating } from './rating';
