@@ -105,6 +105,7 @@ async function processWelcomeEmails(supabase: ReturnType<typeof getSupabase>): P
     .eq('template', 'welcome');
 
   const sentSet = new Set((alreadySent ?? []).map((r: { user_id: string }) => r.user_id));
+  const driversOnly = await driverOnlyAccounts(supabase, userIds);
   const mailable = await fetchMailableEmails(supabase, userIds);
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
@@ -113,6 +114,7 @@ async function processWelcomeEmails(supabase: ReturnType<typeof getSupabase>): P
   let count = 0;
   for (const user of newUsers) {
     if (sentSet.has(user.id)) continue;
+    if (driversOnly.has(user.id)) continue;
     const email = mailable.get(user.id);
     if (!email) continue;
 
@@ -132,6 +134,41 @@ async function processWelcomeEmails(supabase: ReturnType<typeof getSupabase>): P
   }
 
   return count;
+}
+
+/**
+ * Accounts that signed up to drive: a driver profile, or only the driver app opened
+ * (app_opens, 00622). The welcome is the rider's ("Pedir mi primer viaje"), so they do not get
+ * it, unless they also opened the rider app. Measured on 2026-12-04: 113 of the 313 welcomes of
+ * the last 60 days went to accounts with a driver profile.
+ *
+ * When either table cannot be read the job welcomes as it did before: a missed welcome is not
+ * sent again, a misworded one is only misworded.
+ */
+async function driverOnlyAccounts(
+  supabase: ReturnType<typeof getSupabase>,
+  userIds: string[],
+): Promise<Set<string>> {
+  const [profiles, opens] = await Promise.all([
+    supabase.from('driver_profiles').select('user_id').in('user_id', userIds),
+    supabase.from('app_opens').select('user_id, app').in('user_id', userIds),
+  ]);
+  if (profiles.error || opens.error) {
+    console.error(
+      '[behavioral-emails] Could not read the driver signals, welcoming everyone:',
+      profiles.error?.message ?? opens.error?.message,
+    );
+    return new Set();
+  }
+  const riderApp = new Set<string>();
+  const drivers = new Set<string>();
+  for (const row of (profiles.data ?? []) as Array<{ user_id: string }>) drivers.add(row.user_id);
+  for (const row of (opens.data ?? []) as Array<{ user_id: string; app: string }>) {
+    if (row.app === 'client') riderApp.add(row.user_id);
+    if (row.app === 'driver') drivers.add(row.user_id);
+  }
+  for (const id of riderApp) drivers.delete(id);
+  return drivers;
 }
 
 // ── Job B: Win-back email for inactive users (last ride 7+ days ago) ──
