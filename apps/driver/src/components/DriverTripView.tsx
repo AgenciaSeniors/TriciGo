@@ -77,6 +77,7 @@ import { useLocationStore } from '@/stores/location.store';
 import { useDriverProximityAlert } from '@/hooks/useDriverProximityAlert';
 import { midnightEmber } from '@tricigo/theme';
 import { DeliveryPhotoSheet } from './DeliveryPhotoSheet';
+import { deliveryProofProgress } from '@/lib/deliveryProof';
 import { useTripAutoNavigation } from '@/hooks/useTripAutoNavigation';
 import { useNearDropoffPulse } from '@/hooks/useNearDropoffPulse';
 import { useWaypointProximity } from '@/hooks/useWaypointProximity';
@@ -343,10 +344,16 @@ export function DriverTripView() {
   const [deliveryDetails, setDeliveryDetails] = useState<DeliveryDetails | null>(null);
   const [pickupPhotoUploaded, setPickupPhotoUploaded] = useState(false);
   const [deliveryPhotoUploaded, setDeliveryPhotoUploaded] = useState(false);
+  // What the server row already has counts too: after an app restart the local
+  // flags start false, and the photos and the recipient's code were asked for again.
+  const proof = deliveryProofProgress(deliveryDetails, {
+    pickupUploaded: pickupPhotoUploaded,
+    deliveryUploaded: deliveryPhotoUploaded,
+  });
   const needsPickupPhoto =
-    isDeliveryRide && activeTrip?.status === 'arrived_at_pickup' && !pickupPhotoUploaded;
+    isDeliveryRide && activeTrip?.status === 'arrived_at_pickup' && !proof.pickupDone;
   const needsDeliveryPhoto =
-    isDeliveryRide && activeTrip?.status === 'in_progress' && !deliveryPhotoUploaded;
+    isDeliveryRide && activeTrip?.status === 'in_progress' && !proof.deliveryDone;
 
   // ── Misc ──
   const lastAdvancePressRef = useRef(0);
@@ -1085,6 +1092,7 @@ export function DriverTripView() {
           recipientName={deliveryDetails?.recipient_name}
           recipientPhone={deliveryDetails?.recipient_phone}
           specialInstructions={deliveryDetails?.special_instructions}
+          otpValidatedAt={deliveryDetails?.delivery_otp_validated_at}
         />
       )}
 
