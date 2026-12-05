@@ -516,8 +516,10 @@ async function buildReceiptPdf(args: PdfArgs): Promise<Uint8Array> {
   // as TC directly to avoid double-accounting USD and TC on the same row.
   y = drawSectionHeader(page, helvBold, 'Detalle de la transacción', left, y, ink, primary);
   y = drawRow(page, helv, helvBold, 'Recarga solicitada', fmtUsd(amounts.usdRequested), left, right, y, text, muted);
-  y = drawRow(page, helv, helvBold, 'Comisión de servicio (3%)', fmtUsd(amounts.feeUsd), left, right, y, text, muted);
-  y = drawRow(page, helv, helvBold, 'Cargo total a tu tarjeta', fmtUsd(amounts.usdCharged), left, right, y, ink, muted, true);
+  // One PDF for whoever paid and, for a diaspora recharge, for the recipient too: no "tu tarjeta",
+  // and no fixed "(3%)" (the fee has a $0.50 minimum, or the intent's own fee_usd).
+  y = drawRow(page, helv, helvBold, 'Comisión de servicio', fmtUsd(amounts.feeUsd), left, right, y, text, muted);
+  y = drawRow(page, helv, helvBold, 'Cargo total a la tarjeta', fmtUsd(amounts.usdCharged), left, right, y, ink, muted, true);
   y = drawTotalRow(page, helvBold, 'TriciCoin acreditados', `${formatTcAmount(amounts.tcCredited)} TC`, left, right, y, primary, ink);
   if (amounts.exchangeRate > 0) {
     y = drawHelperLine(

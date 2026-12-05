@@ -36,7 +36,8 @@ export interface WalletReceiptData {
   /**
    * RECARGA V2 amounts (additive fee model).
    *   - usdRequested:  the net USD the user picked (e.g. $20).
-   *   - feeUsd:        the additive service fee (3% min $0.50).
+   *   - feeUsd:        the additive service fee (3% min $0.50, or the intent's fee_usd).
+   *                    The copy shows no percentage: on a small recharge it is the minimum.
    *   - usdCharged:    what hit the card (= usdRequested + feeUsd).
    *   - tcCredited:    TriciCoin (= CUP) deposited in the wallet.
    *   - exchangeRate:  the USD→CUP snapshot at intent creation time.
@@ -90,8 +91,13 @@ function renderUser(data: WalletReceiptData): string {
       ${detailRow('Fecha', dateLabel, { muted: true })}
       ${payerName ? detailRow('Recargado por', payerName, { strong: true }) : ''}
       ${detailRow('Recarga solicitada', fmtUsd(amounts.usdRequested))}
-      ${detailRow('Comisión de servicio (3%)', fmtUsd(amounts.feeUsd), { muted: true })}
-      ${detailRow('Cargo total a tu tarjeta', fmtUsd(amounts.usdCharged), { strong: true })}
+      ${detailRow('Comisión de servicio', fmtUsd(amounts.feeUsd), { muted: true })}
+      ${detailRow(
+        // A diaspora recharge was paid by someone else's card.
+        payerName ? 'Cargo total a la tarjeta' : 'Cargo total a tu tarjeta',
+        fmtUsd(amounts.usdCharged),
+        { strong: true },
+      )}
       ${totalRow('TriciCoin acreditados', fmtTrc(amounts.tcCredited))}
     </table>
     <p style="margin: 16px 0 0; font-family: ${FONT_STACK}; font-size: 12px; color: ${COLORS.muted}; line-height: 1.5;">
@@ -133,7 +139,7 @@ function renderPayer(data: WalletReceiptData): string {
       ${detailRow('Fecha', dateLabel, { muted: true })}
       ${detailRow('Destinatario', recipientName)}
       ${detailRow('Recarga solicitada', fmtUsd(amounts.usdRequested))}
-      ${detailRow('Comisión de servicio (3%)', fmtUsd(amounts.feeUsd), { muted: true })}
+      ${detailRow('Comisión de servicio', fmtUsd(amounts.feeUsd), { muted: true })}
       ${detailRow('Cargo total a tu tarjeta', fmtUsd(amounts.usdCharged), { strong: true })}
       ${totalRow('Acreditado a su billetera', fmtTrc(amounts.tcCredited))}
     </table>
