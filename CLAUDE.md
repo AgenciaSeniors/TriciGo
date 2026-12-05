@@ -2133,6 +2133,7 @@ SELECT recompute_user_level('<user_id>');
 - **No-show**: un driver que cancela con reason `%no_show%` NO se penaliza (el pasajero no apareció; penalizar al rider no-show queda como mejora futura — requiere prueba server-side).
 - **Recálculo**: `rating_avg` = AVG(reviews visibles + eventos no-gracia dentro de `cancel_rating_event_window_days`). Sin eventos reproduce el AVG de reviews **exacto** (no altera ratings existentes). Verificado en prod: 1 evento de 3.0★ sobre 6 reviews de 4.5 → 4.29.
 - **Menor prioridad de matching**: el driver es **automático** (su `rating_avg` ya pesa 20% en `find_best_drivers` → menos estrellas, menos ofertas); el rider es el **gate** de `dispatch_ride` (configurable, `low_rating_rider_threshold=0` lo desactiva).
+- **Corrección (2026-12-05, TG-64): para conductores, esto no tiene efecto.** Desde 00524 la oferta va a todos los elegibles a la vez (`dispatch_offer_limit = 0`): las estrellas solo ordenan la lista. Además, en 90 días ningún conductor recibió un evento con estrellas: todo cayó en la gracia, en un motivo exento o en "la primera en 24 h". El castigo real de los conductores es la pausa de ofertas de 00726 (sección siguiente).
 
 **Tunables `platform_config`** (sin redeploy): `cancel_rating_value_second` (3.0), `cancel_rating_value_third` (2.0), `cancel_rating_event_window_days` (90; 0 = permanente), `low_rating_rider_threshold` (3.0; **0 desactiva el gate**), `low_rating_rider_dispatch_limit` (5), `low_rating_rider_radius_m` (3000).
 
@@ -2149,6 +2150,24 @@ FROM cancellation_rating_events ORDER BY created_at DESC LIMIT 20;
 ```
 
 ---
+
+### Pausa de ofertas a conductores que cancelan, y el motivo (00726, TG-64)
+
+Decidido por Eduardo el 2026-12-05 (TG-64). Medido en 90 días de cuentas reales: 24 de 69 viajes aceptados los canceló el conductor (20 conductores, 18 una sola vez), 14 en los primeros 2 minutos, y ningún castigo aplicado. Plan: `docs/superpowers/plans/2026-12-05-driver-cancel-pause-tg64.md`. Ensayo: `supabase/tests/00726/run.sh`.
+
+- **Cada cancelación de un conductor queda en `driver_cancellations`** (tabla-candado: RLS sin políticas, solo `service_role`): motivo, texto opcional (300 caracteres), estado del viaje, segundos desde que aceptó, distancia a la recogida, veredicto, pausa y revisión. La migración copió las cancelaciones anteriores como `kind = 'history'`, que nunca cuentan.
+- **El veredicto lo decide `_driver_cancellation_assess`**, en este orden:
+  1. `trip_done`: el rastro GPS pasó por la recogida y llegó al destino (`_ride_trail_finish_proof`, 00697). No cuenta y va a revisión: probablemente el viaje se hizo por fuera de la app.
+  2. `exempt_reason`: avería, seguridad, emergencia. No cuenta; desde la 2.ª en la ventana va a revisión.
+  3. `no_show_verified`: "El pasajero no apareció" con el viaje en `arrived_at_pickup`, 5 min de espera (`driver_no_show_wait_s`) y el conductor a 150 m o menos de la recogida (ahora o en el rastro). **Un no-show sin verificar cuenta**, y desde 00726 tampoco exime de las estrellas.
+  4. `grace`: dentro de `free_cancel_window_s` desde que aceptó (120 s; 180 s mensajería). No cuenta, salvo que ya haya otra rápida en la ventana: `quick_repeat`, cuenta.
+  5. `counted`.
+- **Una cancelación que cuenta es el strike n de la ventana** (`driver_cancel_window_days`, 7) y deja al conductor sin ofertas 15, 60 o 1440 minutos (`driver_cancel_pause_1/2/3_min`). Desde el strike 3 va a revisión. `driver_cancel_pause_enabled = false` quita todas las pausas al instante; las cancelaciones se siguen registrando. Todo se edita en Settings → Platform config.
+- **Dónde se aplica la pausa:** una línea en `find_best_drivers` (`AND NOT public._driver_offers_paused(dp.id)`), que cubre las ofertas nuevas y las vencidas que se vuelven a armar. Al pausar, las ofertas pendientes del conductor pasan a `expired`. **No se aplica** al aviso "Conéctate" (`notify_offline_drivers_for_searching_rides`): el PR #1353 (TG-9) parchea esa función con verjas md5, y tocarla acá rompería una de las dos migraciones. Tampoco a la oferta o asignación manual de soporte: lo decide la persona.
+- **Cuerpos tras 00726:** `cancel_ride` `6df978f0…/6662` (cuerpo entero sobre el vivo `a10b32fa…`), `find_best_drivers` `f64ea326…/5951` (una línea sobre `401af518…`). Una migración que redefina cualquiera de las dos parte de estos cuerpos y conserva sus líneas `-- 00726`; si no, la pausa deja de aplicarse sin ningún error.
+- **RPC:** `driver_cancel_ride(ride, reason, note)` (la app nueva; pasa el texto a `cancel_ride` por la variable de transacción `app.driver_cancel_note`), `preview_driver_cancellation` (lo que muestra la hoja), `get_my_offer_pause` (el aviso del inicio), `admin_driver_cancellations` y `admin_driver_cancellation_summary` (admin, operador y marketing, sin cuentas de prueba), `ops_review_driver_cancellation` (admin y operador: marcar revisada y quitar la pausa; nunca sobre uno mismo).
+- **App del conductor (JS, va por OTA):** la hoja de cancelar (`CancelTripSheet`) tiene dos pasos: el motivo y después qué pasa, el texto y la confirmación. "El pasajero no apareció" sale de la lista: queda solo el botón que aparece después de 5 min en la recogida. Antes de 00726 la app cae a `cancel_ride` sin el texto. Un toast y un aviso en el inicio dicen hasta qué hora no hay ofertas.
+- **Panel:** `/driver-cancellations` ("Cancelaciones de choferes") para admin, operador y marketing (marketing solo lee): totales del período, motivos, conductores que más cancelan, lista con el texto del conductor y CSV.
 
 ### Correo de "nuevo dispositivo" con cuerpo `security_new_device` — trigger huérfano + template key desincronizada (verificado 2026-06-01)
 

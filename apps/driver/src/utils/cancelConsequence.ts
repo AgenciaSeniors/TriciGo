@@ -1,0 +1,101 @@
+// ============================================================
+// What the driver reads before and after cancelling a ride (00726, TG-64).
+//
+// The server decides (preview_driver_cancellation, cancel_ride); these only turn its answer into
+// a sentence. A preview that could not be read gives no sentence at all: saying "nothing happens"
+// without knowing would be a promise the server may not keep.
+// ============================================================
+
+import {
+  DRIVER_CANCEL_NOTE_MAX,
+  DRIVER_CANCEL_NOTE_REQUIRED,
+  type CancellationReasonCode,
+  type DriverCancellationPreview,
+} from '@tricigo/types';
+
+type T = (key: string, options?: Record<string, unknown>) => string;
+
+/** "15 minutos", "1 hora", "24 horas". */
+export function pauseDuration(minutes: number, t: T): string {
+  if (minutes >= 60 && minutes % 60 === 0) {
+    const hours = minutes / 60;
+    return hours === 1
+      ? t('trip.pause_one_hour', { defaultValue: '1 hora' })
+      : t('trip.pause_hours', { count: hours, defaultValue: '{{count}} horas' });
+  }
+  return t('trip.pause_minutes', { count: minutes, defaultValue: '{{count}} minutos' });
+}
+
+/**
+ * The line under the reason: what cancelling now does. `formatTime` turns the pause's end into
+ * "HH:mm" in Cuba. Null when the preview is unknown.
+ */
+export function cancelConsequence(
+  preview: DriverCancellationPreview | null,
+  t: T,
+  formatTime: (iso: string) => string,
+): string | null {
+  if (!preview) return null;
+  switch (preview.kind) {
+    case 'grace':
+      return t('trip.cancel_effect_grace', {
+        defaultValue: 'No cuenta: aceptaste hace muy poco. Si vuelves a cancelar rápido esta semana, sí contará.',
+      });
+    case 'exempt_reason':
+      return t('trip.cancel_effect_exempt', {
+        defaultValue: 'Este motivo no te quita ofertas. Si lo usas seguido, el equipo de TriciGo lo revisa.',
+      });
+    case 'no_show_verified':
+      return t('trip.cancel_effect_no_show', {
+        defaultValue: 'No cuenta: esperaste al pasajero en el punto de recogida.',
+      });
+    case 'trip_done':
+      return t('trip.cancel_effect_trip_done', {
+        defaultValue: 'Parece que ya hiciste el viaje. El equipo de TriciGo va a revisar esta cancelación.',
+      });
+    default:
+      if (preview.pause_minutes > 0) {
+        const duration = pauseDuration(preview.pause_minutes, t);
+        return preview.pause_until
+          ? t('trip.cancel_effect_pause_until', {
+            duration,
+            time: formatTime(preview.pause_until),
+            defaultValue: 'Si cancelas, no recibirás ofertas durante {{duration}}, hasta las {{time}}.',
+          })
+          : t('trip.cancel_effect_pause', {
+            duration,
+            defaultValue: 'Si cancelas, no recibirás ofertas durante {{duration}}.',
+          });
+      }
+      return t('trip.cancel_effect_counted', {
+        defaultValue: 'Esta cancelación queda en tu historial.',
+      });
+  }
+}
+
+/** Whether this reason needs the text. */
+export function cancelNoteRequired(reason: CancellationReasonCode | null): boolean {
+  return !!reason && DRIVER_CANCEL_NOTE_REQUIRED.includes(reason);
+}
+
+/** Whether the sheet can send: a reason, and the text when it is required, within the limit. */
+export function canSendCancellation(reason: CancellationReasonCode | null, note: string): boolean {
+  if (!reason) return false;
+  const text = note.trim();
+  if (text.length > DRIVER_CANCEL_NOTE_MAX) return false;
+  return !cancelNoteRequired(reason) || text.length > 0;
+}
+
+/** The toast after a cancellation that started a pause, or null when it did not. */
+export function pauseToast(
+  pauseUntil: string | null | undefined,
+  pauseMinutes: number,
+  t: T,
+  formatTime: (iso: string) => string,
+): string | null {
+  if (!pauseUntil || pauseMinutes <= 0) return null;
+  return t('trip.cancel_paused_toast', {
+    time: formatTime(pauseUntil),
+    defaultValue: 'No recibirás ofertas hasta las {{time}}.',
+  });
+}

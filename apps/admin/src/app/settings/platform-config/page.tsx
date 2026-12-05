@@ -135,6 +135,16 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   low_rating_rider_dispatch_limit: { type: 'number', helpKey: 'platform_config.low_rating_rider_dispatch_limit_help' },
   low_rating_rider_radius_m: { type: 'number', helpKey: 'platform_config.low_rating_rider_radius_m_help' },
 
+  // ── Pause of offers for drivers who cancel (00726, TG-64) ──
+  driver_cancel_pause_enabled: { type: 'select', helpKey: 'platform_config.driver_cancel_pause_enabled_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
+  driver_cancel_window_days: { type: 'number', helpKey: 'platform_config.driver_cancel_window_days_help' },
+  driver_cancel_pause_1_min: { type: 'number', helpKey: 'platform_config.driver_cancel_pause_1_min_help' },
+  driver_cancel_pause_2_min: { type: 'number', helpKey: 'platform_config.driver_cancel_pause_2_min_help' },
+  driver_cancel_pause_3_min: { type: 'number', helpKey: 'platform_config.driver_cancel_pause_3_min_help' },
+  driver_cancel_exempt_review_count: { type: 'number', helpKey: 'platform_config.driver_cancel_exempt_review_count_help' },
+  driver_no_show_wait_s: { type: 'number', helpKey: 'platform_config.driver_no_show_wait_s_help' },
+  driver_no_show_radius_m: { type: 'number', helpKey: 'platform_config.driver_no_show_radius_m_help' },
+
   // ── Support shift: handover of rides nobody opens (00683) ──
   support_handoff_after_s: { type: 'number', helpKey: 'platform_config.support_handoff_after_s_help' },
   support_auto_offshift_misses: { type: 'number', helpKey: 'platform_config.support_auto_offshift_misses_help' },

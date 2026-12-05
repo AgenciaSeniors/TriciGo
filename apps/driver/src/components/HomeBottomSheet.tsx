@@ -98,6 +98,8 @@ export interface HomeBottomSheetProps {
   // ── Taken offline by the system ──
   /** "HH:mm" of a drop by the system the driver has not closed (lib/systemDropNotice), or null. */
   systemDropTime?: string | null;
+  /** "HH:mm" when the pause of offers after cancelling a ride ends (00726), or null. */
+  offerPauseTime?: string | null;
 
   // ── Callbacks ──
   onToggleOnline: () => void;
@@ -259,6 +261,7 @@ function SheetContent({
   whatsappGroupUrl,
   emailNotice,
   systemDropTime,
+  offerPauseTime,
   onToggleOnline,
   onToggleBreak,
   onSubmitSelfie,
@@ -355,6 +358,22 @@ function SheetContent({
           })}
           onDismiss={onDismissSystemDrop}
           dismissLabel={t('home.system_drop_dismiss', { defaultValue: 'Ocultar' })}
+          palette={palette}
+        />
+      )}
+      {/* 00726 (TG-64): a counted cancellation stops offers for a while. Online or not, the
+          driver needs to know why nothing arrives. */}
+      {!!offerPauseTime && (
+        <Banner
+          variant="warning"
+          icon="pause-circle-outline"
+          message={t('home.offer_pause_title', {
+            time: offerPauseTime,
+            defaultValue: 'Sin ofertas hasta las {{time}}',
+          })}
+          subtitle={t('home.offer_pause_subtitle', {
+            defaultValue: 'Cancelaste un viaje. Puedes seguir conectado, pero no te llegarán viajes hasta esa hora.',
+          })}
           palette={palette}
         />
       )}

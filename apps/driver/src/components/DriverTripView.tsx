@@ -52,12 +52,13 @@ import {
 } from '@tricigo/api';
 import Toast from 'react-native-toast-message';
 import type { DeliveryDetails } from '@tricigo/api';
-import { DRIVER_CANCELLATION_REASONS, type CancellationReasonCode } from '@tricigo/types';
+import type { CancellationReasonCode } from '@tricigo/types';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { useDriverRideActions } from '@/hooks/useDriverRide';
 import { useFinishRide } from '@/hooks/useFinishRide';
 import { FinishRideBanner } from './trip/FinishRideBanner';
 import { FinishRideSheet } from './trip/FinishRideSheet';
+import { CancelTripSheet } from './trip/CancelTripSheet';
 import { useRoutePolyline } from '@/hooks/useRoutePolyline';
 import { useLiveDriverRoute } from '@/hooks/useLiveDriverRoute';
 import { useRiderLocation } from '@/hooks/useRiderLocation';
@@ -95,21 +96,6 @@ import type { RideStatus } from '@tricigo/types';
 
 // ─── Local helpers (kept here because they're tightly coupled to the
 // orchestrator's internal model of trip status) ─────────────────────
-
-// Fallback labels for the structured cancellation reasons (migration 00486).
-// i18n `trip.cancel_reason_<code>` overrides these when present.
-const DRIVER_REASON_LABELS: Record<CancellationReasonCode, string> = {
-  no_show: 'El pasajero no apareció',
-  breakdown: 'Avería / problema mecánico',
-  safety: 'Seguridad / incomodidad',
-  emergency: 'Emergencia',
-  changed_plans: 'Cambio de planes',
-  other: 'Otro motivo',
-  // Not offered to drivers, but typed for completeness.
-  driver_delay: 'Demora',
-  wrong_price: 'Precio incorrecto',
-  passenger_gone: 'El pasajero no está',
-};
 
 function useTripSteps() {
   const { t } = useTranslation('driver');
@@ -657,10 +643,9 @@ export function DriverTripView() {
   // container background no longer needs to encode status.
   const stepperTint = midnightEmber.map.bg.surface;
 
-  // Cancel now requires a STRUCTURED reason (migration 00486): legit reasons
-  // (no_show / breakdown / safety / emergency) are exempt from the reputation
-  // penalty; the rest go through the normal progression. The old free-text
-  // 'Cancelado por el conductor' never matched the exemption gate.
+  // Cancel requires a STRUCTURED reason (00486). Since 00726 (TG-64) a counted
+  // cancellation pauses offers; breakdown / safety / emergency do not, and a
+  // no-show only when the server verifies the driver waited at the pickup.
   // NOTE: declared here (above the early returns below) — a hook after an
   // early return violates the rules of hooks and crashes on the render where
   // the component returns early.
@@ -778,9 +763,9 @@ export function DriverTripView() {
     );
   };
 
-  const submitCancel = (code: CancellationReasonCode) => {
+  const submitCancel = (code: CancellationReasonCode, note: string | null) => {
     setCancelReasonVisible(false);
-    cancelTrip(code);
+    cancelTrip(code, note);
   };
 
   const offerFinish = shouldOfferFinishRide({
@@ -1354,70 +1339,14 @@ export function DriverTripView() {
         </View>
       </Modal>
 
-      {/* Structured cancellation reason picker (migration 00486). Replaces the
-          old 2-string Alert; legit reasons are exempt from the reputation hit. */}
-      <Modal
+      {/* Cancel sheet (00726, TG-64): the reason, what cancelling does (the pause of offers),
+          an optional text (required for "Otro motivo"). Exempt reasons do not pause. */}
+      <CancelTripSheet
         visible={cancelReasonVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setCancelReasonVisible(false)}
-      >
-        <Pressable
-          onPress={() => setCancelReasonVisible(false)}
-          style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'flex-end' }}
-        >
-          <Pressable
-            onPress={() => { /* swallow taps on the card */ }}
-            style={{
-              backgroundColor: midnightEmber.map.bg.elevated,
-              borderTopLeftRadius: midnightEmber.radius.sheet,
-              borderTopRightRadius: midnightEmber.radius.sheet,
-              paddingHorizontal: 20,
-              paddingTop: 20,
-              paddingBottom: 32,
-            }}
-          >
-            <Text variant="h4" style={{ color: midnightEmber.map.text.primary, marginBottom: 4 }}>
-              {t('trip.cancel_title', { defaultValue: 'Cancelar viaje' })}
-            </Text>
-            <Text variant="caption" style={{ color: midnightEmber.map.text.secondary, marginBottom: 16 }}>
-              {t('trip.cancel_reason_label', { defaultValue: '¿Por qué cancelas el viaje?' })}
-            </Text>
-            {DRIVER_CANCELLATION_REASONS.map((code) => (
-              <Pressable
-                key={code}
-                onPress={() => submitCancel(code)}
-                accessibilityRole="button"
-                accessibilityLabel={t(`trip.cancel_reason_${code}`, { defaultValue: DRIVER_REASON_LABELS[code] })}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  paddingVertical: 14,
-                  paddingHorizontal: 16,
-                  marginBottom: 8,
-                  borderRadius: midnightEmber.radius.card,
-                  borderWidth: 1,
-                  borderColor: midnightEmber.map.line.hairline,
-                }}
-              >
-                <Ionicons name="chevron-forward" size={18} color={midnightEmber.map.text.tertiary} />
-                <Text variant="body" style={{ color: midnightEmber.map.text.primary, marginLeft: 8 }}>
-                  {t(`trip.cancel_reason_${code}`, { defaultValue: DRIVER_REASON_LABELS[code] })}
-                </Text>
-              </Pressable>
-            ))}
-            <Pressable
-              onPress={() => setCancelReasonVisible(false)}
-              accessibilityRole="button"
-              style={{ paddingVertical: 14, alignItems: 'center', marginTop: 4 }}
-            >
-              <Text variant="body" style={{ color: midnightEmber.map.text.secondary, fontWeight: '600' }}>
-                {t('trip.cancel_dismiss', { defaultValue: 'No, volver' })}
-              </Text>
-            </Pressable>
-          </Pressable>
-        </Pressable>
-      </Modal>
+        rideId={activeTrip.id}
+        onClose={() => setCancelReasonVisible(false)}
+        onConfirm={submitCancel}
+      />
 
       <FinishRideSheet
         visible={finishRide.visible}

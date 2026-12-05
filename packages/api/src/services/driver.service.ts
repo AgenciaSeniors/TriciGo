@@ -21,7 +21,7 @@ import type {
   PaymentMethod,
   SelfieCheck,
 } from '@tricigo/types';
-import type { DriverStatus, RideStatus } from '@tricigo/types';
+import type { DriverOfferPause, DriverStatus, RideStatus } from '@tricigo/types';
 import { logger } from '@tricigo/utils';
 import { AppError } from '../errors';
 import { getSupabaseClient } from '../client';
@@ -552,6 +552,23 @@ export const driverService = {
       p_ride_id: params.rideId ?? null,
     });
     if (error) throw new Error(error.message || JSON.stringify(error));
+  },
+
+  /**
+   * The driver's active pause of offers after cancelling a ride (00726, TG-64): null when there is
+   * none, undefined when it could not be read (keep what the app knows). The banner is a hint: the
+   * server enforces the pause.
+   */
+  async getMyOfferPause(): Promise<DriverOfferPause | null | undefined> {
+    try {
+      const { data, error } = await getSupabaseClient().rpc('get_my_offer_pause');
+      if (error) return undefined;
+      const r = data as Record<string, unknown> | null;
+      if (!r || typeof r.paused_until !== 'string') return null;
+      return { paused_until: r.paused_until, strike: r.strike == null ? null : Number(r.strike) };
+    } catch {
+      return undefined;
+    }
   },
 
   /**

@@ -4,7 +4,7 @@ import i18next from 'i18next';
 import Toast from 'react-native-toast-message';
 import { attemptOfferLaunch } from '@/lib/offerLaunch';
 import { rideService, driverService, locationService, notificationService, presenceService, executeOrQueue, getOnlineStatus, logRideValidationEvent, ACCEPT_PREFLIGHT_TIMEOUT_MS } from '@tricigo/api';
-import { triggerHaptic, playSound, logger, mapLogger, isNetworkError, haversineDistance } from '@tricigo/utils';
+import { triggerHaptic, playSound, logger, mapLogger, isNetworkError, haversineDistance, formatTime } from '@tricigo/utils';
 import { demoteBgLocationToOnline, stopBgLocationTracking } from '@/services/locationBackgroundTask';
 import {
   initStatusTransitionBuffer,
@@ -17,7 +17,9 @@ import { useDriverStore } from '@/stores/driver.store';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { useLocationStore } from '@/stores/location.store';
-import type { RideStatus, DriverAcceptedBroadcast, Vehicle } from '@tricigo/types';
+import type { CancellationReasonCode, RideStatus, DriverAcceptedBroadcast, Vehicle } from '@tricigo/types';
+import { useOfferPauseStore } from '@/stores/offerPause.store';
+import { pauseToast } from '@/utils/cancelConsequence';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { onRideAssignedPush, shouldAnnounceAssignedRide } from '@/utils/rideAssignedPush';
 import { isStatusAhead } from '@/utils/tripStatusOrder';
@@ -1354,7 +1356,7 @@ export function useDriverRideActions() {
     }
   }, [profile]);
 
-  const cancelTrip = useCallback(async (reason?: string) => {
+  const cancelTrip = useCallback(async (reason: CancellationReasonCode, note?: string | null) => {
     const { activeTrip } = useDriverRideStore.getState();
     if (!activeTrip) return;
 
@@ -1376,8 +1378,16 @@ export function useDriverRideActions() {
     };
 
     try {
-      await rideService.cancelRide(activeTrip.id, user?.id, reason);
+      // 00726 (TG-64): the reason, the driver's text, and the pause of offers it may start.
+      const { driverCancellation } = await rideService.driverCancelRide(activeTrip.id, reason, note);
       clearTrip();
+      const until = driverCancellation?.pause_until ?? null;
+      const toast = pauseToast(until, driverCancellation?.pause_minutes ?? 0,
+        (key, opts) => i18next.t(`driver:${key}`, opts), formatTime);
+      if (until && toast) {
+        useOfferPauseStore.getState().setPausedUntil(until);
+        Toast.show({ type: 'info', text1: toast, visibilityTime: 6000 });
+      }
     } catch (err: unknown) {
       // The ride was already terminal before this call landed: the passenger or
       // an admin cancelled it first, or this is a double-tap. The trip IS gone,
@@ -1394,7 +1404,12 @@ export function useDriverRideActions() {
       const errMsg = err instanceof Error ? err.message : String(err);
       logger.error('[DriverRide] cancelTrip failed', { error: errMsg, rideId: activeTrip.id });
       useDriverRideStore.getState().setDriverCanceling(false);
-      Toast.show({ type: 'error', text1: i18next.t('driver:trip.cancel_failed') });
+      // The sheet only sends what the server accepts; these come from an older server or a race.
+      const code = (err as { code?: string })?.code;
+      const text2 = code === 'DRIVER_CANCEL_NOTE_REQUIRED'
+        ? i18next.t('driver:trip.cancel_note_required', { defaultValue: 'Escribe qué pasó para poder cancelar.' })
+        : undefined;
+      Toast.show({ type: 'error', text1: i18next.t('driver:trip.cancel_failed'), text2 });
     }
   }, [user, reset, profile?.id]);
 

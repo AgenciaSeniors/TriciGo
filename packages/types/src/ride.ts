@@ -431,6 +431,11 @@ export type CancellationReasonCode =
   | 'driver_delay'
   | 'wrong_price'
   | 'other'
+  // Driver reasons added by 00726 (TG-64). They count like the others.
+  | 'too_far'
+  | 'accepted_by_mistake'
+  | 'rider_asked'
+  | 'cant_find_rider'
   // Exentos — no penalizan la reputación.
   | 'no_show'
   | 'passenger_gone'
@@ -448,10 +453,61 @@ export const PASSENGER_CANCELLATION_REASONS: readonly CancellationReasonCode[] =
   'changed_plans', 'driver_delay', 'wrong_price', 'safety', 'other',
 ];
 
-/** Reasons a DRIVER can pick when cancelling. `no_show` is sent by the "passenger no-show" button. */
+/**
+ * Reasons a DRIVER can pick in the cancel sheet (00726). `no_show` is not in the list: only the
+ * "passenger did not show up" button sends it, and the server counts it as exempt only when the
+ * driver arrived, waited and was near the pickup.
+ */
 export const DRIVER_CANCELLATION_REASONS: readonly CancellationReasonCode[] = [
-  'no_show', 'breakdown', 'safety', 'emergency', 'changed_plans', 'other',
+  'too_far', 'accepted_by_mistake', 'rider_asked', 'cant_find_rider',
+  'breakdown', 'safety', 'emergency', 'changed_plans', 'other',
 ];
+
+/** Longest text a driver can add to a cancellation (00726). */
+export const DRIVER_CANCEL_NOTE_MAX = 300;
+
+/** Driver reasons that need the text (00726: "other" says nothing without it). */
+export const DRIVER_CANCEL_NOTE_REQUIRED: readonly CancellationReasonCode[] = ['other'];
+
+/**
+ * How the server judged a driver's cancellation (00726):
+ * counted / quick_repeat start or lengthen a pause of offers; grace (the first minutes after
+ * accepting), exempt_reason (breakdown, safety, emergency), no_show_verified and trip_done (the GPS
+ * trail reached the destination: sent to review) do not; history is a cancellation from before 00726.
+ */
+export type DriverCancellationKind =
+  | 'counted' | 'quick_repeat' | 'grace' | 'exempt_reason' | 'no_show_verified' | 'trip_done' | 'history';
+
+/** What the cancel sheet shows before the driver confirms (preview_driver_cancellation). */
+export interface DriverCancellationPreview {
+  kind: DriverCancellationKind;
+  counted: boolean;
+  /** Which counted cancellation in the window this would be (1, 2, 3...), or null. */
+  strike: number | null;
+  /** Minutes without offers this cancellation starts; 0 when it does not pause. */
+  pause_minutes: number;
+  /** When the pause would end (the longest active one wins), or null. */
+  pause_until: string | null;
+  /** Seconds after accepting that still count as the grace window. */
+  grace_seconds: number | null;
+  window_days: number | null;
+}
+
+/** What the server did with a driver's cancellation (cancel_ride's driver_cancellation). */
+export interface DriverCancellationResult {
+  kind: DriverCancellationKind;
+  counted: boolean;
+  strike: number | null;
+  pause_minutes: number;
+  pause_until: string | null;
+  needs_review: boolean;
+}
+
+/** The driver's active pause of offers (get_my_offer_pause). */
+export interface DriverOfferPause {
+  paused_until: string;
+  strike: number | null;
+}
 
 /** True when a reason code is exempt from the reputation penalty. */
 export function isExemptCancellationReason(code?: string | null): boolean {
