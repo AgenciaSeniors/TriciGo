@@ -285,7 +285,7 @@
     "waypoint_completed": "Stop {{n}} completed",
     "earned_this_ride": "Trip fare: {{amount}}",
     "passenger_no_show": "Passenger no-show",
-    "cancel_no_show": "Cancel - no charge",
+    "cancel_no_show": "Cancel ride",
     "view_preferences": "View preferences",
     "hide_preferences": "Hide preferences",
     "waiting_passenger": "Waiting",

@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DriverCancellationPreview } from '@tricigo/types';
 import {
-  cancelConsequence, cancelNoteRequired, canSendCancellation, pauseDuration, pauseToast,
+  cancelConsequence, cancelNoteRequired, canSendCancellation, noShowButtonVisible, pauseDuration, pauseToast,
 } from '../cancelConsequence';
 
 // Returns the default text with its {{placeholders}} filled, like i18next with no translation.
@@ -12,7 +12,21 @@ const hhmm = (iso: string) => iso.slice(11, 16);
 
 const preview = (over: Partial<DriverCancellationPreview>): DriverCancellationPreview => ({
   kind: 'counted', counted: true, strike: 1, pause_minutes: 15, pause_until: '2026-12-05T16:15:00Z',
-  grace_seconds: 120, window_days: 7, ...over,
+  grace_seconds: 120, window_days: 7, changes_at: null, ...over,
+});
+
+describe('noShowButtonVisible', () => {
+  const arrived = '2026-12-05T16:00:00Z';
+  const at = (mmss: string) => Date.parse(`2026-12-05T16:${mmss}Z`);
+  it('shows after 5 minutes at the pickup, by the clock it is given', () => {
+    expect(noShowButtonVisible('arrived_at_pickup', arrived, at('04:59'))).toBe(false);
+    expect(noShowButtonVisible('arrived_at_pickup', arrived, at('05:00'))).toBe(true);
+  });
+  it('never before arriving or without an arrival time', () => {
+    expect(noShowButtonVisible('driver_en_route', arrived, at('10:00'))).toBe(false);
+    expect(noShowButtonVisible('arrived_at_pickup', null, at('10:00'))).toBe(false);
+    expect(noShowButtonVisible('arrived_at_pickup', 'not a date', at('10:00'))).toBe(false);
+  });
 });
 
 describe('pauseDuration', () => {

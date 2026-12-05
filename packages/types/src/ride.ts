@@ -491,6 +491,11 @@ export interface DriverCancellationPreview {
   /** Seconds after accepting that still count as the grace window. */
   grace_seconds: number | null;
   window_days: number | null;
+  /**
+   * When this verdict changes by itself (the grace window ends, the no-show wait is over), or null.
+   * The sheet asks again then, so it never shows a promise the server would not keep.
+   */
+  changes_at: string | null;
 }
 
 /** What the server did with a driver's cancellation (cancel_ride's driver_cancellation). */

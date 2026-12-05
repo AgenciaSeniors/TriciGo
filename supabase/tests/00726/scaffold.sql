@@ -46,6 +46,8 @@ CREATE TABLE public.vehicles (
   accepted_cargo_categories text[], max_cargo_weight_kg numeric, max_cargo_length_cm integer,
   max_cargo_width_cm integer, max_cargo_height_cm integer);
 CREATE TABLE public.moto_deportiva_pilots (driver_profile_id uuid PRIMARY KEY);
+CREATE TABLE public.service_type_configs (slug text PRIMARY KEY, is_active boolean NOT NULL DEFAULT true);
+INSERT INTO public.service_type_configs VALUES ('moto_deportiva', true);
 CREATE TABLE public.corporate_accounts (id uuid PRIMARY KEY, is_fleet_owner boolean NOT NULL DEFAULT false);
 CREATE TABLE public.driver_fleets (id uuid PRIMARY KEY, corporate_account_id uuid NOT NULL);
 CREATE TABLE public.fleet_members (id uuid PRIMARY KEY, fleet_id uuid NOT NULL, driver_id uuid, status text NOT NULL);
@@ -99,7 +101,10 @@ BEGIN
     ('public.cancel_ride(uuid,text)', 'a10b32faa70317e5bd2c02dfa9e1da5c'),
     ('public.find_best_drivers(double precision,double precision,text,integer,integer,boolean,integer,text,numeric,integer,integer,integer,uuid)', '401af5186bc34c13559d75a0f7e19cfe'),
     ('public._ride_trail_finish_proof(uuid)', 'ddd7866920eddf5a442f40e9f4f9d311'),
-    ('public._md_driver_allowed(uuid,text)', 'f8e411514956d0ccaf0484363a4154f9')) v(fn, want)
+    ('public._md_driver_allowed(uuid,text)', 'f8e411514956d0ccaf0484363a4154f9'),
+    ('public._moto_deportiva_is_on()', '2fda16649885f712b48463a8ac130298'),
+    ('public._moto_deportiva_raw_status()', '3952fad16248c4bc3cd12a0c47de58fa'),
+    ('public._ops_target_refusal(uuid)', '55a2f2930bbe799fe9617521330e5979')) v(fn, want)
   LOOP
     IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = r.fn::regprocedure) IS DISTINCT FROM r.want THEN
       RAISE EXCEPTION 'scaffold: % is not the production body', r.fn;

@@ -4,8 +4,10 @@
 //   2. what happens (preview_driver_cancellation), an optional text (required for "Otro
 //      motivo") and the confirmation.
 // "El pasajero no apareció" is not in the list: the trip screen offers it as its own button after
-// 5 minutes at the pickup, and the server only takes it as a no-show when the driver arrived,
-// waited and was near the pickup.
+// 5 minutes at the pickup, which opens this sheet on that reason (initialReason): the server only
+// takes it as a no-show when the driver arrived, waited and was near the pickup.
+// A verdict that changes by itself (the grace window ends, the no-show wait is over) comes with
+// changes_at, and the sheet asks again then: it never shows a promise the server would not keep.
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react';
@@ -13,7 +15,7 @@ import { Modal, Pressable, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
-import { rideService } from '@tricigo/api';
+import { rideService, serverNowMs } from '@tricigo/api';
 import { formatTime } from '@tricigo/utils';
 import { midnightEmber } from '@tricigo/theme';
 import {
@@ -45,13 +47,15 @@ export const DRIVER_REASON_LABELS: Record<CancellationReasonCode, string> = {
 interface Props {
   visible: boolean;
   rideId: string;
+  /** The reason to open on (step 2), or null for the list. */
+  initialReason?: CancellationReasonCode | null;
   onClose: () => void;
   onConfirm: (reason: CancellationReasonCode, note: string | null) => void;
 }
 
 const c = midnightEmber;
 
-export function CancelTripSheet({ visible, rideId, onClose, onConfirm }: Props) {
+export function CancelTripSheet({ visible, rideId, initialReason = null, onClose, onConfirm }: Props) {
   const { t } = useTranslation('driver');
   const [reason, setReason] = useState<CancellationReasonCode | null>(null);
   const [note, setNote] = useState('');
@@ -59,22 +63,13 @@ export function CancelTripSheet({ visible, rideId, onClose, onConfirm }: Props) 
   const [preview, setPreview] = useState<DriverCancellationPreview | null | undefined>(undefined);
   const request = useRef(0);
 
-  // A closed sheet starts over the next time it opens.
-  useEffect(() => {
-    if (!visible) {
-      setReason(null);
-      setNote('');
-      setPreview(undefined);
-      request.current += 1;
-    }
-  }, [visible]);
-
   const label = (code: CancellationReasonCode) =>
     t(`trip.cancel_reason_${code}`, { defaultValue: DRIVER_REASON_LABELS[code] });
 
-  const pick = (code: CancellationReasonCode) => {
-    setReason(code);
-    setPreview(undefined);
+  // Asks the server what cancelling with this reason does. `fresh` clears the line first (a new
+  // reason); a re-check keeps the old line until the new answer comes.
+  const askPreview = (code: CancellationReasonCode, fresh: boolean) => {
+    if (fresh) setPreview(undefined);
     const id = ++request.current;
     rideService.previewDriverCancellation(rideId, code).then((p) => {
       if (request.current === id) setPreview(p);
@@ -82,6 +77,37 @@ export function CancelTripSheet({ visible, rideId, onClose, onConfirm }: Props) 
       if (request.current === id) setPreview(null);
     });
   };
+
+  const pick = (code: CancellationReasonCode) => {
+    setReason(code);
+    askPreview(code, true);
+  };
+
+  // A closed sheet starts over the next time it opens; it opens on initialReason when given.
+  useEffect(() => {
+    if (!visible) {
+      setReason(null);
+      setNote('');
+      setPreview(undefined);
+      request.current += 1;
+    } else if (initialReason) {
+      pick(initialReason);
+    }
+    // pick only reads props that the sheet opening already captured.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, initialReason]);
+
+  // The verdict changes by itself at changes_at (server time): ask again then.
+  const changesAt = preview?.changes_at ?? null;
+  useEffect(() => {
+    if (!visible || !reason || !changesAt) return undefined;
+    const at = Date.parse(changesAt);
+    if (!Number.isFinite(at)) return undefined;
+    // At least 1 s, so a clock that disagrees with the server never makes a tight loop.
+    const timer = setTimeout(() => askPreview(reason, false), Math.max(1000, at - serverNowMs() + 1000));
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, reason, changesAt]);
 
   const back = () => {
     request.current += 1;

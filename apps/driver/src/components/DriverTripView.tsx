@@ -49,6 +49,7 @@ import {
   walletService,
   trustedContactService,
   getSupabaseClient,
+  serverNowMs,
 } from '@tricigo/api';
 import Toast from 'react-native-toast-message';
 import type { DeliveryDetails } from '@tricigo/api';
@@ -59,6 +60,7 @@ import { useFinishRide } from '@/hooks/useFinishRide';
 import { FinishRideBanner } from './trip/FinishRideBanner';
 import { FinishRideSheet } from './trip/FinishRideSheet';
 import { CancelTripSheet } from './trip/CancelTripSheet';
+import { noShowButtonVisible } from '@/utils/cancelConsequence';
 import { useRoutePolyline } from '@/hooks/useRoutePolyline';
 import { useLiveDriverRoute } from '@/hooks/useLiveDriverRoute';
 import { useRiderLocation } from '@/hooks/useRiderLocation';
@@ -650,6 +652,8 @@ export function DriverTripView() {
   // early return violates the rules of hooks and crashes on the render where
   // the component returns early.
   const [cancelReasonVisible, setCancelReasonVisible] = useState(false);
+  // The reason the sheet opens on: null for the list, 'no_show' from the no-show button.
+  const [cancelInitialReason, setCancelInitialReason] = useState<CancellationReasonCode | null>(null);
 
   if (!activeTrip) return null;
 
@@ -785,6 +789,15 @@ export function DriverTripView() {
       openFinish(true);
       return;
     }
+    setCancelInitialReason(null);
+    setCancelReasonVisible(true);
+  };
+  // The no-show opens the same sheet, on its own reason: the server only takes it as a no-show
+  // after the wait, near the pickup, and the sheet says first what cancelling does (00726).
+  const openNoShow = () => {
+    if (finishRide.busy || isAdvancing) return;
+    triggerHaptic('warning');
+    setCancelInitialReason('no_show');
     setCancelReasonVisible(true);
   };
 
@@ -1128,9 +1141,9 @@ export function DriverTripView() {
           hero block at the top of the sheet. The standalone components
           are gone — their content lives in the same visual zone now. */}
 
-      {/* No-show button — appears after 5 min wait */}
-      {activeTrip.status === 'arrived_at_pickup' && activeTrip.driver_arrived_at &&
-        Math.floor((Date.now() - new Date(activeTrip.driver_arrived_at).getTime()) / 60000) >= 5 && (
+      {/* No-show button: after 5 min of waiting, by the server's clock (a phone that runs ahead
+          would show it at once, and the server does not take it as a no-show before the wait). */}
+      {noShowButtonVisible(activeTrip.status, activeTrip.driver_arrived_at, serverNowMs()) && (
         <Pressable
           style={{
             backgroundColor: midnightEmber.state.warning,
@@ -1143,7 +1156,7 @@ export function DriverTripView() {
             alignItems: 'center',
             justifyContent: 'center',
           }}
-          onPress={() => cancelTrip('no_show')}
+          onPress={openNoShow}
           accessibilityRole="button"
           accessibilityLabel={`${t('trip.passenger_no_show')} — ${t('trip.cancel_no_show')}`}
         >
@@ -1344,6 +1357,7 @@ export function DriverTripView() {
       <CancelTripSheet
         visible={cancelReasonVisible}
         rideId={activeTrip.id}
+        initialReason={cancelInitialReason}
         onClose={() => setCancelReasonVisible(false)}
         onConfirm={submitCancel}
       />

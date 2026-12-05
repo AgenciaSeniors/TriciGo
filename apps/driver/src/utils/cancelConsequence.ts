@@ -73,6 +73,20 @@ export function cancelConsequence(
   }
 }
 
+/** Minutes at the pickup before the trip screen offers "Pasajero no aparece" (the server waits 300 s too). */
+export const NO_SHOW_WAIT_MINUTES = 5;
+
+/**
+ * Whether the trip screen shows the no-show button. `serverNow` is the server's clock
+ * (serverNowMs): the arrival time is the server's, and a phone that runs an hour ahead would show
+ * the button at once, for a no-show the server does not take yet.
+ */
+export function noShowButtonVisible(status: string, arrivedAt: string | null | undefined, serverNow: number): boolean {
+  if (status !== 'arrived_at_pickup' || !arrivedAt) return false;
+  const at = Date.parse(arrivedAt);
+  return Number.isFinite(at) && serverNow - at >= NO_SHOW_WAIT_MINUTES * 60_000;
+}
+
 /** Whether this reason needs the text. */
 export function cancelNoteRequired(reason: CancellationReasonCode | null): boolean {
   return !!reason && DRIVER_CANCEL_NOTE_REQUIRED.includes(reason);

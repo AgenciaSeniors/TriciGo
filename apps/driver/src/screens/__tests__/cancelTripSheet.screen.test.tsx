@@ -10,6 +10,7 @@ import {
 import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { CancelTripSheet } from '@/components/trip/CancelTripSheet';
+import type { CancellationReasonCode } from '@tricigo/types';
 
 const D = { ns: 'driver' };
 let backend: FakeSupabase;
@@ -25,8 +26,8 @@ function previewBody(req: { body: unknown }): Record<string, unknown> {
            grace_seconds: 120, window_days: 7 };
 }
 
-async function open() {
-  await renderScreen(CancelTripSheet, { visible: true, rideId: 'ride-1', onClose, onConfirm });
+async function open(initialReason: CancellationReasonCode | null = null) {
+  await renderScreen(CancelTripSheet, { visible: true, rideId: 'ride-1', initialReason, onClose, onConfirm });
 }
 
 beforeEach(() => {
@@ -90,6 +91,35 @@ describe('driver cancel sheet', () => {
     expect(screenText()).not.toContain('no recibirás ofertas');
     await press(getButton(tr('trip.cancel_submit', D)));
     expect(onConfirm).toHaveBeenCalledWith('changed_plans', null);
+  });
+
+  it('the no-show button opens on that reason, with what the server will do', async () => {
+    await open('no_show');
+    await waitFor(() => expect(screenText()).toContain('no recibirás ofertas durante 15 minutos'));
+    expect(screenText()).toContain(tr('trip.cancel_reason_no_show', D));
+    expect(queryAllButtons(tr('trip.cancel_reason_too_far', D))).toHaveLength(0);
+    const req = backend.requests.find((r) => r.path.endsWith('/rpc/preview_driver_cancellation'));
+    expect(req?.body).toEqual({ p_ride_id: 'ride-1', p_reason: 'no_show' });
+    await press(getButton(tr('trip.cancel_submit', D)));
+    expect(onConfirm).toHaveBeenCalledWith('no_show', null);
+  });
+
+  it('asks again when the verdict changes by itself (the grace runs out)', async () => {
+    let calls = 0;
+    backend.onPath('/rest/v1/rpc/preview_driver_cancellation', () => {
+      calls += 1;
+      return calls === 1
+        ? json({ kind: 'grace', counted: false, strike: null, pause_minutes: 0, grace_seconds: 120, window_days: 7,
+                 changes_at: new Date(Date.now() + 200).toISOString() })
+        : json({ kind: 'counted', counted: true, strike: 1, pause_minutes: 15, pause_until: '2026-12-05T16:15:00Z',
+                 grace_seconds: 120, window_days: 7, changes_at: null });
+    });
+    await open();
+    await press(getButton(tr('trip.cancel_reason_too_far', D)));
+    await waitFor(() => expect(screenText()).toContain(tr('trip.cancel_effect_grace', D)));
+    await waitFor(() => expect(screenText()).toContain('no recibirás ofertas durante 15 minutos'), 5000);
+    expect(screenText()).not.toContain(tr('trip.cancel_effect_grace', D));
+    expect(calls).toBe(2);
   });
 
   it('"Elegir otro motivo" goes back to the list', async () => {

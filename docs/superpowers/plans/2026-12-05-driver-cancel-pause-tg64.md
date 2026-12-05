@@ -36,10 +36,14 @@ Stars: unchanged, except that for drivers the star exemption follows the same ve
 
 ## Apps
 
-- Driver app (JavaScript only, goes by OTA): the cancel sheet becomes two steps (reason, then consequence, text and confirm); "the rider did not show up" leaves the list and stays only as the button after 5 min at the pickup; a toast and a home banner with the pause.
+- Driver app (JavaScript only, goes by OTA): the cancel sheet becomes two steps (reason, then consequence, text and confirm); "the rider did not show up" leaves the list and stays only as the button after 5 min at the pickup (server clock), which opens the same sheet on that reason; a toast and a home banner with the pause.
 - Panel: `/driver-cancellations` for admin, operator and marketing (read only for marketing): totals, reasons, drivers, list, CSV; review and lift-pause actions with `drivers.review`.
 
 ## Validation
 
 - `supabase/tests/00726/run.sh none` fails; `run.sh supabase/migrations/00726_*.sql` passes (twice applied, CRLF copy, negative checks).
 - `pnpm --filter @tricigo/api test`, `pnpm --filter @tricigo/driver test` (screen test of the sheet), `pnpm --filter @tricigo/admin test`, `pnpm check-types`, `pnpm lint`.
+
+## Release order
+
+Merge, then the driver OTA, then the migration. Old apps show the no-show button by the phone's clock and cancel at once; once 00726 is applied, an unverified no-show counts, so the migration waits until most drivers have the OTA. Before the migration the new app falls back to `cancel_ride` without the text, and the panel page says it is not available yet.

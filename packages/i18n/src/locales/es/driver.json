@@ -285,7 +285,7 @@
     "waypoint_completed": "Parada {{n}} completada",
     "earned_this_ride": "Tarifa del viaje: {{amount}}",
     "passenger_no_show": "Pasajero no aparece",
-    "cancel_no_show": "Cancelar sin cargo",
+    "cancel_no_show": "Cancelar viaje",
     "view_preferences": "Ver preferencias",
     "hide_preferences": "Ocultar preferencias",
     "waiting_passenger": "Esperando",

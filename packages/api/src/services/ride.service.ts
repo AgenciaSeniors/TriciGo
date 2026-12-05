@@ -1474,6 +1474,7 @@ export const rideService = {
         pause_until: (r.pause_until as string | null | undefined) ?? null,
         grace_seconds: r.grace_seconds == null ? null : Number(r.grace_seconds),
         window_days: r.window_days == null ? null : Number(r.window_days),
+        changes_at: (r.changes_at as string | null | undefined) ?? null,
       };
     } catch {
       return null;

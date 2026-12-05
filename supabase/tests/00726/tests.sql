@@ -308,7 +308,9 @@ BEGIN
     row_to_json(d)::text);
   PERFORM rehearsal._t('S15 the review is in admin_actions',
     EXISTS (SELECT 1 FROM public.admin_actions WHERE admin_id = O AND action = 'review_driver_cancellation' AND target_id = d.id::text));
-  PERFORM rehearsal._t('S15 D2 still paused by its other cancellations', public._driver_offers_paused(D2));
+  PERFORM rehearsal._t('S15 lifting the pause lifts all of D2''s pauses', NOT public._driver_offers_paused(D2));
+  PERFORM rehearsal._t('S15 every pause of D2 ended',
+    NOT EXISTS (SELECT 1 FROM public.driver_cancellations WHERE driver_profile_id = D2 AND pause_until > now()));
   INSERT INTO public.rides (id, customer_id, driver_id, status, pickup_location, dropoff_location)
   VALUES ('00000000-0000-0000-0000-0000000f0010', C, D7, 'canceled',
     ST_SetSRID(ST_MakePoint(-82.36, 23.13), 4326)::geography, ST_SetSRID(ST_MakePoint(-82.38, 23.14), 4326)::geography);
@@ -325,5 +327,82 @@ BEGIN
   EXCEPTION WHEN check_violation THEN
     NULL;
   END;
+  -- S17: an operator never acts on a team member who also drives; an admin does.
+  INSERT INTO public.users (id, full_name, role) VALUES ('00000000-0000-0000-0000-0000000000a4', 'Admin Conductor', 'admin');
+  INSERT INTO public.driver_profiles (id, user_id) VALUES ('00000000-0000-0000-0000-00000000dd08', '00000000-0000-0000-0000-0000000000a4');
+  INSERT INTO public.rides (id, customer_id, driver_id, status, pickup_location, dropoff_location)
+  VALUES ('00000000-0000-0000-0000-0000000f0013', C, '00000000-0000-0000-0000-00000000dd08', 'canceled',
+    ST_SetSRID(ST_MakePoint(-82.36, 23.13), 4326)::geography, ST_SetSRID(ST_MakePoint(-82.38, 23.14), 4326)::geography);
+  INSERT INTO public.driver_cancellations (ride_id, driver_profile_id, kind, counted, pause_minutes, pause_until)
+  VALUES ('00000000-0000-0000-0000-0000000f0013', '00000000-0000-0000-0000-00000000dd08', 'counted', true, 15, now() + interval '15 minutes');
+  v := rehearsal.as_user(O, format('SELECT public.ops_review_driver_cancellation(%L, true, NULL)',
+    (rehearsal.dc('00000000-0000-0000-0000-0000000f0013')).id));
+  PERFORM rehearsal._t('S17 an operator cannot act on a team member', v->>'error' = 'target_is_staff', v::text);
+  PERFORM rehearsal._t('S17 the team member is still paused', public._driver_offers_paused('00000000-0000-0000-0000-00000000dd08'));
+  v := rehearsal.as_user(A, format('SELECT public.ops_review_driver_cancellation(%L, true, NULL)',
+    (rehearsal.dc('00000000-0000-0000-0000-0000000f0013')).id));
+  PERFORM rehearsal._t('S17 an admin can', (v->>'pause_lifted')::boolean, v::text);
+
+  -- S18: a typo in the settings never stops a cancellation: the values are clamped.
+  INSERT INTO public.users (id, full_name, role) VALUES ('00000000-0000-0000-0000-0000000000d9', 'Conductor Nueve', 'driver');
+  INSERT INTO public.driver_profiles (id, user_id) VALUES ('00000000-0000-0000-0000-00000000dd09', '00000000-0000-0000-0000-0000000000d9');
+  UPDATE public.platform_config SET value = '3000000000'::jsonb WHERE key = 'driver_cancel_pause_1_min';
+  UPDATE public.platform_config SET value = '99999999'::jsonb WHERE key = 'driver_cancel_window_days';
+  PERFORM rehearsal.mk_ride('00000000-0000-0000-0000-0000000f0014', '00000000-0000-0000-0000-00000000dd09', 'accepted', interval '10 minutes');
+  v := rehearsal.as_user('00000000-0000-0000-0000-0000000000d9', $q$SELECT public.driver_cancel_ride('00000000-0000-0000-0000-0000000f0014', 'too_far', NULL)$q$);
+  d := rehearsal.dc('00000000-0000-0000-0000-0000000f0014');
+  PERFORM rehearsal._t('S18 the cancellation goes through', (v->>'success')::boolean, v::text);
+  PERFORM rehearsal._t('S18 the pause is clamped to 30 days',
+    d.strike = 1 AND d.pause_minutes = 43200 AND d.pause_until = now() + interval '43200 minutes', row_to_json(d)::text);
+  UPDATE public.platform_config SET value = '15'::jsonb WHERE key = 'driver_cancel_pause_1_min';
+  UPDATE public.platform_config SET value = '7'::jsonb WHERE key = 'driver_cancel_window_days';
+
+  -- S19: the preview says when its verdict changes by itself.
+  PERFORM rehearsal.mk_ride('00000000-0000-0000-0000-0000000f0011', D3, 'accepted', interval '30 seconds');
+  v := rehearsal.as_user(U3, $q$SELECT public.preview_driver_cancellation('00000000-0000-0000-0000-0000000f0011', 'too_far')$q$);
+  PERFORM rehearsal._t('S19 grace ends when the free window does',
+    v->>'kind' = 'grace' AND (v->>'changes_at')::timestamptz = now() - interval '30 seconds' + interval '120 seconds', v::text);
+  PERFORM rehearsal.mk_ride('00000000-0000-0000-0000-0000000f0012', D5, 'arrived_at_pickup', interval '15 minutes', interval '2 minutes');
+  v := rehearsal.as_user(U5, $q$SELECT public.preview_driver_cancellation('00000000-0000-0000-0000-0000000f0012', 'no_show')$q$);
+  PERFORM rehearsal._t('S19 a no-show is verified once the wait is over',
+    v->>'kind' = 'counted' AND (v->>'changes_at')::timestamptz = now() - interval '2 minutes' + interval '300 seconds', v::text);
+  v := rehearsal.as_user(U3, $q$SELECT public.preview_driver_cancellation('00000000-0000-0000-0000-0000000f000f', 'too_far')$q$);
+  PERFORM rehearsal._t('S19 a counted verdict has no change time', v->'changes_at' = 'null'::jsonb, v::text);
+
+  -- S20: driver_cancel_ride is only for the ride's driver.
+  v := rehearsal.as_user(C, $q$SELECT public.driver_cancel_ride('00000000-0000-0000-0000-0000000f0011', 'too_far', NULL)$q$);
+  PERFORM rehearsal._t('S20 the passenger cannot use it', v->>'error' = 'unauthorized', v::text);
+  PERFORM rehearsal._t('S20 the ride is still active',
+    (SELECT status::text FROM public.rides WHERE id = '00000000-0000-0000-0000-0000000f0011') = 'accepted');
+
+  -- S21: if the assessment or the record fails, the ride still cancels and the failure is logged.
+  ALTER TABLE public.driver_cancellations ADD CONSTRAINT rehearsal_no_too_far CHECK (reason_code IS DISTINCT FROM 'too_far') NOT VALID;
+  v := rehearsal.as_user(U3, $q$SELECT public.driver_cancel_ride('00000000-0000-0000-0000-0000000f0011', 'too_far', NULL)$q$);
+  PERFORM rehearsal._t('S21 a failed record does not stop the cancellation',
+    (v->>'success')::boolean AND v->'driver_cancellation' = 'null'::jsonb, v::text);
+  PERFORM rehearsal._t('S21 the failed record is logged',
+    EXISTS (SELECT 1 FROM public.rpc_attempt_log WHERE rpc_name = 'driver_cancellation' AND outcome = 'record_failed'
+             AND target_id = '00000000-0000-0000-0000-0000000f0011'));
+  ALTER TABLE public.driver_cancellations DROP CONSTRAINT rehearsal_no_too_far;
+  ALTER TABLE public.driver_cancellations RENAME TO driver_cancellations_away;
+  v := rehearsal.as_user(U5, $q$SELECT public.driver_cancel_ride('00000000-0000-0000-0000-0000000f0012', 'no_show', NULL)$q$);
+  ALTER TABLE public.driver_cancellations_away RENAME TO driver_cancellations;
+  PERFORM rehearsal._t('S21 a failed assessment does not stop the cancellation', (v->>'success')::boolean, v::text);
+  PERFORM rehearsal._t('S21 the failed assessment is logged',
+    EXISTS (SELECT 1 FROM public.rpc_attempt_log WHERE rpc_name = 'driver_cancellation' AND outcome = 'assess_failed'
+             AND target_id = '00000000-0000-0000-0000-0000000f0012'));
+
+  -- S22: a paused Moto Deportiva pilot is not available.
+  INSERT INTO public.users (id, full_name, role) VALUES ('00000000-0000-0000-0000-0000000000da', 'Piloto', 'driver');
+  INSERT INTO public.driver_profiles (id, user_id) VALUES ('00000000-0000-0000-0000-00000000dd0a', '00000000-0000-0000-0000-0000000000da');
+  INSERT INTO public.moto_deportiva_pilots VALUES ('00000000-0000-0000-0000-00000000dd0a');
+  PERFORM rehearsal._t('S22 an online pilot is available', public._moto_deportiva_raw_status() = 'available');
+  INSERT INTO public.rides (id, customer_id, driver_id, status, pickup_location, dropoff_location)
+  VALUES ('00000000-0000-0000-0000-0000000f0015', C, '00000000-0000-0000-0000-00000000dd0a', 'canceled',
+    ST_SetSRID(ST_MakePoint(-82.36, 23.13), 4326)::geography, ST_SetSRID(ST_MakePoint(-82.38, 23.14), 4326)::geography);
+  INSERT INTO public.driver_cancellations (ride_id, driver_profile_id, kind, counted, pause_minutes, pause_until)
+  VALUES ('00000000-0000-0000-0000-0000000f0015', '00000000-0000-0000-0000-00000000dd0a', 'counted', true, 15, now() + interval '15 minutes');
+  PERFORM rehearsal._t('S22 a paused pilot is not available', public._moto_deportiva_raw_status() = 'busy',
+    public._moto_deportiva_raw_status());
 END $t$;
 \endif

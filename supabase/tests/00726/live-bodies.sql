@@ -485,3 +485,68 @@ BEGIN
   LIMIT (CASE WHEN p_limit > 0 THEN p_limit END);
 END;
 $function$;
+
+CREATE OR REPLACE FUNCTION public._moto_deportiva_is_on()
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+  SELECT COALESCE((SELECT is_active FROM public.service_type_configs WHERE slug = 'moto_deportiva'), false)
+$function$;
+
+CREATE OR REPLACE FUNCTION public._moto_deportiva_raw_status()
+ RETURNS text
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+BEGIN
+  IF NOT public._moto_deportiva_is_on() THEN
+    RETURN 'off';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.moto_deportiva_pilots mp
+    JOIN public.driver_profiles dp ON dp.id = mp.driver_profile_id
+    WHERE dp.is_online AND dp.status = 'approved' AND NOT dp.is_on_break
+      AND COALESCE(dp.last_heartbeat_at, now()) > now() - interval '3 minutes'
+      AND dp.is_financially_eligible AND dp.match_score > 10
+      AND NOT EXISTS (SELECT 1 FROM public.rides r WHERE r.driver_id = dp.id
+                       AND r.status IN ('accepted','driver_en_route','arrived_at_pickup','in_progress','arrived_at_destination'))
+  ) AND NOT EXISTS (
+    -- Someone already asked for it in the last 150 s: the pilot is about to be busy.
+    SELECT 1 FROM public.rides r WHERE r.service_type = 'moto_deportiva' AND r.status = 'searching'
+      AND r.created_at > now() - interval '150 seconds'
+  ) THEN
+    RETURN 'available';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.moto_deportiva_pilots mp
+    JOIN public.driver_profiles dp ON dp.id = mp.driver_profile_id
+    WHERE dp.is_online AND dp.status = 'approved'
+      AND COALESCE(dp.last_heartbeat_at, now()) > now() - interval '3 minutes'
+  ) THEN
+    RETURN 'busy';
+  END IF;
+  RETURN 'offline';
+END
+$function$;
+
+CREATE OR REPLACE FUNCTION public._ops_target_refusal(p_user_id uuid)
+ RETURNS text
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+BEGIN
+  IF p_user_id IS NOT NULL AND p_user_id = auth.uid() THEN
+    RETURN 'self_action';
+  END IF;
+  IF NOT public.is_admin()
+     AND COALESCE((SELECT u.role::text FROM public.users u WHERE u.id = p_user_id), 'customer')
+         NOT IN ('customer', 'driver') THEN
+    RETURN 'target_is_staff';
+  END IF;
+  RETURN NULL;
+END
+$function$;

@@ -144,15 +144,16 @@ AS $fn$
 DECLARE
   v_driver        uuid := p_ride.driver_id;
   v_reason        text := COALESCE(p_reason, '');
-  v_days          integer := GREATEST(1, public.get_platform_config_numeric('driver_cancel_window_days', 7)::int);
+  -- Every setting is clamped before its cast: a typo in the panel must never make a cancellation fail.
+  v_days          integer := GREATEST(1, LEAST(365, COALESCE(public.get_platform_config_numeric('driver_cancel_window_days', 7), 7)))::int;
   v_since         timestamptz;
   v_window_s      integer;
   v_secs          integer;
   v_dist          integer;
   v_proof         jsonb;
   v_trip_done     boolean := false;
-  v_wait_s        integer := GREATEST(0, public.get_platform_config_numeric('driver_no_show_wait_s', 300)::int);
-  v_radius        integer := GREATEST(1, public.get_platform_config_numeric('driver_no_show_radius_m', 150)::int);
+  v_wait_s        integer := GREATEST(0, LEAST(86400, COALESCE(public.get_platform_config_numeric('driver_no_show_wait_s', 300), 300)))::int;
+  v_radius        integer := GREATEST(1, LEAST(10000, COALESCE(public.get_platform_config_numeric('driver_no_show_radius_m', 150), 150)))::int;
   v_no_show_ok    boolean := false;
   v_kind          text;
   v_counted       boolean := false;
@@ -160,6 +161,7 @@ DECLARE
   v_minutes       integer := 0;
   v_review        boolean := false;
   v_review_reason text;
+  v_changes_at    timestamptz;
 BEGIN
   IF v_driver IS NULL THEN
     RETURN NULL;
@@ -205,7 +207,7 @@ BEGIN
     IF (SELECT count(*) FROM public.driver_cancellations dc
          WHERE dc.driver_profile_id = v_driver AND dc.kind = 'exempt_reason'
            AND dc.created_at > v_since AND dc.ride_id <> p_ride.id) + 1
-       >= GREATEST(1, public.get_platform_config_numeric('driver_cancel_exempt_review_count', 2)::int) THEN
+       >= GREATEST(1, LEAST(1000, COALESCE(public.get_platform_config_numeric('driver_cancel_exempt_review_count', 2), 2)))::int THEN
       v_review := true;
       v_review_reason := 'exempt_repeat';
     END IF;
@@ -230,16 +232,25 @@ BEGIN
                   WHERE dc.driver_profile_id = v_driver AND dc.counted
                     AND dc.created_at > v_since AND dc.ride_id <> p_ride.id)::int + 1;
     IF public._driver_cancel_pause_enabled() THEN
-      v_minutes := GREATEST(0, CASE v_strike
+      -- At most 30 days.
+      v_minutes := GREATEST(0, LEAST(43200, COALESCE(CASE v_strike
         WHEN 1 THEN public.get_platform_config_numeric('driver_cancel_pause_1_min', 15)
         WHEN 2 THEN public.get_platform_config_numeric('driver_cancel_pause_2_min', 60)
         ELSE        public.get_platform_config_numeric('driver_cancel_pause_3_min', 1440)
-      END)::int;
+      END, 0)))::int;
     END IF;
     IF v_strike >= 3 THEN
       v_review := true;
       v_review_reason := COALESCE(v_review_reason, 'repeat');
     END IF;
+  END IF;
+
+  IF v_kind = 'grace' AND p_ride.accepted_at IS NOT NULL THEN
+    v_changes_at := p_ride.accepted_at + make_interval(secs => v_window_s);
+  ELSIF v_reason IN ('no_show', 'passenger_no_show', 'passenger_gone') AND NOT v_no_show_ok
+        AND p_ride.status = 'arrived_at_pickup' AND p_ride.driver_arrived_at IS NOT NULL
+        AND p_ride.driver_arrived_at > now() - make_interval(secs => v_wait_s) THEN
+    v_changes_at := p_ride.driver_arrived_at + make_interval(secs => v_wait_s);
   END IF;
 
   RETURN jsonb_build_object(
@@ -255,7 +266,8 @@ BEGIN
     'grace_seconds', v_window_s,
     'distance_to_pickup_m', v_dist,
     'from_status', p_ride.status::text,
-    'window_days', v_days
+    'window_days', v_days,
+    'changes_at', v_changes_at
   );
 END
 $fn$;
@@ -301,7 +313,7 @@ BEGIN
   -- ring. Expired with a past expiry, so the re-arm cooldown runs from now.
   IF v_id IS NOT NULL AND v_until IS NOT NULL THEN
     UPDATE public.ride_offers
-       SET status = 'expired', expires_at = LEAST(expires_at, now()), responded_at = now()
+       SET status = 'expired', expires_at = LEAST(expires_at, now())
      WHERE driver_profile_id = p_ride.driver_id AND status = 'pending';
   END IF;
 
@@ -321,7 +333,7 @@ $fn$;
 DO $cr$
 DECLARE
   c_live text := 'a10b32faa70317e5bd2c02dfa9e1da5c';
-  c_new  text := '6df978f0110d1524130463c757520c5c';
+  c_new  text := '7ca1b01a63325b34448f0d96ea7cd0f1';
   v_md5  text;
 BEGIN
   SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = 'public.cancel_ride(uuid,text)'::regprocedure;
@@ -387,8 +399,15 @@ BEGIN
   v_canceled_by := v_caller_uid;
 
   -- 00726: the driver's verdict is read before the UPDATE (the trail proof reads the live status).
+  -- A failure here never stops the cancellation: it is logged and the ride cancels as before 00726.
   IF v_is_driver AND NOT v_is_customer THEN
-    v_assess := public._driver_cancellation_assess(v_ride, p_reason);
+    BEGIN
+      v_assess := public._driver_cancellation_assess(v_ride, p_reason);
+    EXCEPTION WHEN OTHERS THEN
+      v_assess := NULL;
+      PERFORM log_rpc_attempt('driver_cancellation', v_caller_uid, p_ride_id, 'assess_failed',
+        jsonb_build_object('sqlstate', SQLSTATE, 'error', SQLERRM));
+    END;
   END IF;
 
   UPDATE rides SET
@@ -465,7 +484,13 @@ BEGIN
 
   -- 00726: the driver's cancellation, and the pause of offers when it counts.
   IF v_assess IS NOT NULL THEN
-    v_dc := public._driver_cancellation_record(v_ride, p_reason, v_assess);
+    BEGIN
+      v_dc := public._driver_cancellation_record(v_ride, p_reason, v_assess);
+    EXCEPTION WHEN OTHERS THEN
+      v_dc := NULL;
+      PERFORM log_rpc_attempt('driver_cancellation', v_caller_uid, p_ride_id, 'record_failed',
+        jsonb_build_object('sqlstate', SQLSTATE, 'error', SQLERRM));
+    END;
   END IF;
 
   PERFORM log_rpc_attempt('cancel_ride', v_caller_uid, p_ride_id, 'success',
@@ -540,6 +565,35 @@ BEGIN
 END
 $fbd$;
 
+DO $md$
+DECLARE
+  c_live text := '3952fad16248c4bc3cd12a0c47de58fa';
+  c_new  text := '25ff0c6437d67c9e1a933859216a229b';
+  c_old  text := E'      AND dp.is_financially_eligible AND dp.match_score > 10\n';
+  c_add  text := E'      AND NOT public._driver_offers_paused(dp.id)  -- 00726\n';
+  v_oid  regprocedure := 'public._moto_deportiva_raw_status()'::regprocedure;
+  v_md5  text;
+  v_def  text;
+BEGIN
+  SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = v_oid;
+  IF v_md5 = c_new THEN
+    RAISE NOTICE '00726: _moto_deportiva_raw_status already patched';
+  ELSIF v_md5 = c_live THEN
+    v_def := pg_get_functiondef(v_oid);
+    IF (length(v_def) - length(replace(v_def, c_old, ''))) / length(c_old) <> 1 THEN
+      RAISE EXCEPTION '00726: the eligibility line of _moto_deportiva_raw_status is not there exactly once';
+    END IF;
+    EXECUTE replace(v_def, c_old, c_old || c_add);
+  ELSE
+    RAISE EXCEPTION '00726: _moto_deportiva_raw_status has an unknown body (md5 %): re-read it from production and redo the patch', v_md5;
+  END IF;
+  SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = v_oid;
+  IF v_md5 <> c_new THEN
+    RAISE EXCEPTION '00726: _moto_deportiva_raw_status has md5 % after the patch, expected %', v_md5, c_new;
+  END IF;
+END
+$md$;
+
 -- ── f. RPCs ──────────────────────────────────────────────────────────────────────────────────────
 -- What the new driver app calls: checks the reason and the text, then cancel_ride.
 CREATE OR REPLACE FUNCTION public.driver_cancel_ride(p_ride_id uuid, p_reason text, p_note text DEFAULT NULL)
@@ -554,6 +608,12 @@ DECLARE
 BEGIN
   IF auth.uid() IS NULL THEN
     RETURN jsonb_build_object('error', 'unauthenticated');
+  END IF;
+  -- Only the ride's driver (cancel_ride answers a ride that does not exist).
+  IF EXISTS (SELECT 1 FROM public.rides r WHERE r.id = p_ride_id) AND NOT EXISTS (
+       SELECT 1 FROM public.rides r JOIN public.driver_profiles dp ON dp.id = r.driver_id
+        WHERE r.id = p_ride_id AND dp.user_id = auth.uid()) THEN
+    RETURN jsonb_build_object('error', 'unauthorized');
   END IF;
   IF p_reason IS NULL OR NOT (p_reason = ANY (public._driver_cancel_reason_codes())) THEN
     RETURN jsonb_build_object('error', 'invalid_reason');
@@ -754,7 +814,8 @@ BEGIN
 END
 $fn$;
 
--- Mark a cancellation reviewed, and lift its pause. Admins and operators, never on oneself.
+-- Mark a cancellation reviewed, and lift the driver's pause (every active one, so the driver gets
+-- offers again). Admins and operators, never on oneself; an operator never on a team member.
 CREATE OR REPLACE FUNCTION public.ops_review_driver_cancellation(
   p_id uuid, p_lift_pause boolean DEFAULT false, p_note text DEFAULT NULL)
 RETURNS jsonb
@@ -768,6 +829,8 @@ DECLARE
   v_driver uuid;
   v_note   text := left(NULLIF(btrim(COALESCE(p_note, '')), ''), 300);
   v_lift   boolean;
+  v_refuse text;
+  v_until  timestamptz;
 BEGIN
   IF NOT public.is_ops_staff() THEN
     RETURN jsonb_build_object('error', 'forbidden');
@@ -777,19 +840,25 @@ BEGIN
     RETURN jsonb_build_object('error', 'not_found');
   END IF;
   SELECT user_id INTO v_driver FROM public.driver_profiles WHERE id = v_row.driver_profile_id;
-  IF v_driver = v_uid THEN
-    RETURN jsonb_build_object('error', 'self_action');
+  v_refuse := public._ops_target_refusal(v_driver);
+  IF v_refuse IS NOT NULL THEN
+    RETURN jsonb_build_object('error', v_refuse);
   END IF;
-  v_lift := COALESCE(p_lift_pause, false) AND v_row.pause_until IS NOT NULL AND v_row.pause_until > now();
+  SELECT max(dc.pause_until) INTO v_until FROM public.driver_cancellations dc
+   WHERE dc.driver_profile_id = v_row.driver_profile_id AND dc.pause_until > now();
+  v_lift := COALESCE(p_lift_pause, false) AND v_until IS NOT NULL;
 
   UPDATE public.driver_cancellations
-     SET reviewed_at = now(), reviewed_by = v_uid, review_note = COALESCE(v_note, review_note),
-         pause_until = CASE WHEN v_lift THEN now() ELSE pause_until END
+     SET reviewed_at = now(), reviewed_by = v_uid, review_note = COALESCE(v_note, review_note)
    WHERE id = p_id;
+  IF v_lift THEN
+    UPDATE public.driver_cancellations SET pause_until = now()
+     WHERE driver_profile_id = v_row.driver_profile_id AND pause_until > now();
+  END IF;
 
   INSERT INTO public.admin_actions (admin_id, action, target_type, target_id, old_values, new_values, reason)
   VALUES (v_uid, 'review_driver_cancellation', 'driver_cancellation', p_id::text,
-          jsonb_build_object('pause_until', v_row.pause_until, 'reviewed_at', v_row.reviewed_at),
+          jsonb_build_object('pause_until', v_until, 'reviewed_at', v_row.reviewed_at),
           jsonb_build_object('pause_lifted', v_lift, 'driver_profile_id', v_row.driver_profile_id),
           v_note);
 

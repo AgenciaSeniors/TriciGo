@@ -79,13 +79,13 @@ describe('rideService.previewDriverCancellation', () => {
   it('maps the preview', async () => {
     mockRpc.mockResolvedValueOnce({
       data: { kind: 'counted', counted: true, strike: 2, pause_minutes: 60, pause_until: '2026-12-05T17:00:00Z',
-              grace_seconds: 120, window_days: 7, reason_exempt: false },
+              grace_seconds: 120, window_days: 7, reason_exempt: false, changes_at: '2026-12-05T16:02:00Z' },
       error: null,
     });
     const p = await rideService.previewDriverCancellation('ride-1', 'too_far');
     expect(mockRpc).toHaveBeenCalledWith('preview_driver_cancellation', { p_ride_id: 'ride-1', p_reason: 'too_far' });
     expect(p).toEqual({ kind: 'counted', counted: true, strike: 2, pause_minutes: 60,
-      pause_until: '2026-12-05T17:00:00Z', grace_seconds: 120, window_days: 7 });
+      pause_until: '2026-12-05T17:00:00Z', grace_seconds: 120, window_days: 7, changes_at: '2026-12-05T16:02:00Z' });
   });
 
   it('is null when the server refuses or the function is missing', async () => {
