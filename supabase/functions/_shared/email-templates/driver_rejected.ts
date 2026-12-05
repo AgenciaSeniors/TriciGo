@@ -11,6 +11,10 @@
 // fixes it.
 //
 // data: { full_name, reason }  (reason may be empty)
+//
+// send_driver_status_email() passes no reason for a rejection today: the one the panel asks for
+// stays in admin_actions. Without a reason the e-mail sends the applicant to the documents and to
+// support, the same as the push ("Revisa tus documentos"), instead of "corrigiendo lo indicado".
 // ============================================================
 
 import { wrapHtml, COLORS, FONT_STACK, detailRow, greeting } from './_layout.ts';
@@ -39,8 +43,11 @@ export function driverRejectedHtml(data: DriverRejectedData): string {
     </p>
     ${reasonBlock}
     <p style="margin: 16px 0 0; font-family: ${FONT_STACK}; font-size: 14px; color: ${COLORS.text}; line-height: 1.6;">
-      Puedes volver a postularte corrigiendo lo indicado. Si crees que se trata
-      de un error, contáctanos y lo revisamos.
+      ${
+        reason
+          ? 'Puedes volver a postularte corrigiendo lo indicado. Si crees que se trata de un error, contáctanos y lo revisamos.'
+          : 'Revisa tus documentos en la app TriciGo Conductor. Si quieres saber qué corregir, o crees que se trata de un error, escríbenos a soporte@tricigo.com y lo revisamos.'
+      }
     </p>
   `;
 
@@ -48,7 +55,7 @@ export function driverRejectedHtml(data: DriverRejectedData): string {
     preheader: 'Actualización sobre tu solicitud de conductor en TriciGo.',
     hero: {
       title: 'Actualización de tu solicitud',
-      subtitle: 'Revisa los detalles y vuelve a postularte.',
+      subtitle: reason ? 'Revisa el motivo y vuelve a postularte.' : 'Revisa tus documentos en la app.',
     },
     body,
     footerNote:
