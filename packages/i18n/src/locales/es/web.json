@@ -228,6 +228,7 @@
     "estimating": "Calculando...",
     "get_estimate": "Obtener estimación",
     "estimated_fare": "Tarifa estimada",
+    "zone_min_fare_note": "Tarifa mínima de zona: {{zone}}",
     "payment_method": "Método de pago",
     "payment_cash": "Efectivo",
     "payment_tricicoin": "TriciCoin",

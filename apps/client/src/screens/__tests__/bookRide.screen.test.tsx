@@ -25,6 +25,7 @@ import {
   type FakeRequest,
   type FakeSupabase,
 } from '@tricigo/screen-test/fakeSupabase';
+import * as Location from 'expo-location';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import HomeScreen from '../../../app/(tabs)/index';
@@ -164,5 +165,34 @@ describe('rider books a ride from the home screen', () => {
     expect(screenText()).not.toContain('Buscando conductor cercano…');
     // The rider can try again from the same screen.
     expect(getButton('Solicitar viaje Triciclo · 1,250 CUP')).toBeTruthy();
+  }, 30000);
+
+  it('a zone minimum (00725) sets the price, is named under it and goes to the server', async () => {
+    // The rider stands at the airport's Terminal 3. The fake backend has no
+    // geography: it answers this route with a zone minimum for the triciclo, as
+    // get_zone_fare_minimums would for a ride that leaves the airport (in
+    // production the airport has Auto and Confort rows). Another pickup than the
+    // tests above also keeps the estimate's 20 s request cache out of the way.
+    (Location as unknown as { setFakeLocation: (lat: number, lng: number) => void }).setFakeLocation(22.9972, -82.407);
+    backend.onPath('/rest/v1/rpc/get_zone_fare_minimums', () =>
+      json([{ service_type: 'triciclo_basico', min_fare_cup: 24500, zone_name: 'Aeropuerto José Martí' }]),
+    );
+    await renderScreen(HomeScreen);
+    await waitFor(() => getByText('¿A dónde vamos hoy?'));
+    await press(getByText('Buscar dirección o lugar…').closest('[role="search"]') as HTMLElement);
+    await waitFor(() => getByText('Lugares populares'));
+    await press(getByText('Hotel Nacional'));
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 24,500 CUP'));
+
+    expect(screenText()).toContain('Tarifa mínima de zona: Aeropuerto José Martí');
+    expect(screenText()).not.toContain('Se aplicó tarifa mínima');
+    const zoneCalls = backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/get_zone_fare_minimums'));
+    expect(zoneCalls.length).toBeGreaterThanOrEqual(1);
+    expect(zoneCalls[0]!.body).toMatchObject({ p_pickup_lat: 22.9972, p_pickup_lng: -82.407 });
+
+    await press(getButton('Solicitar viaje Triciclo · 24,500 CUP'));
+    await waitFor(() => getByText('Buscando conductor cercano…'));
+    expect(rideInserts()).toHaveLength(1);
+    expect(rideInserts()[0]!.body).toMatchObject({ service_type: 'triciclo_basico', estimated_fare_cup: 24500 });
   }, 30000);
 });

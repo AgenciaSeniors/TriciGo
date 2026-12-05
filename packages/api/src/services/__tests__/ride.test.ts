@@ -304,6 +304,107 @@ describe('rideService.getLocalFareEstimate', () => {
   });
 });
 
+describe('rideService.getLocalFareEstimate — zone minimum (00725)', () => {
+  const AUTO_CONFIG = { ...TRICICLO_CONFIG, id: 'config-auto', slug: 'auto_standard', min_fare_cup: 1974 };
+  const AIRPORT = 'Aeropuerto José Martí';
+
+  // Every table answers the Auto config; the RPCs answer per name. zoneAnswer is
+  // a value, or a function called at RPC time (a rejected promise made earlier
+  // would count as unhandled).
+  function setUp(zoneAnswer: unknown) {
+    const chain = createMockQueryChain();
+    chain.single.mockResolvedValue({ data: AUTO_CONFIG, error: null });
+    chain.maybeSingle.mockResolvedValue({ data: null, error: null });
+    mockFrom.mockImplementation(() => chain);
+    mockRpc.mockImplementation((fn: string) =>
+      fn === 'get_zone_fare_minimums'
+        ? (typeof zoneAnswer === 'function' ? (zoneAnswer as () => unknown)() : zoneAnswer)
+        : Promise.resolve({ data: 1, error: null }));
+    return chain;
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockRpc.mockReset();
+  });
+
+  it('uses the zone minimum as the floor and names the zone', async () => {
+    setUp(Promise.resolve({
+      data: [
+        { service_type: 'auto_confort', min_fare_cup: 29400, zone_name: AIRPORT },
+        { service_type: 'auto_standard', min_fare_cup: 24500, zone_name: AIRPORT },
+      ],
+      error: null,
+    }));
+    // Terminal 3 to 500 m north: the band fare is far under the airport minimum.
+    const estimate = await rideService.getLocalFareEstimate({
+      service_type: 'auto_standard', pickup_lat: 22.9972, pickup_lng: -82.4070, dropoff_lat: 23.0017, dropoff_lng: -82.4070,
+    });
+    expect(estimate.estimated_fare_cup).toBe(24500);
+    expect(estimate.estimated_fare_trc).toBe(24500);
+    expect(estimate.min_fare_applied).toBe(true);
+    expect(estimate.min_fare_cup).toBe(24500);
+    expect(estimate.zone_min_fare_cup).toBe(24500);
+    expect(estimate.pricing_zone_name).toBe(AIRPORT);
+    expect(mockRpc).toHaveBeenCalledWith('get_zone_fare_minimums', {
+      p_pickup_lat: 22.9972, p_pickup_lng: -82.4070, p_dropoff_lat: 23.0017, p_dropoff_lng: -82.4070,
+    });
+  });
+
+  it('keeps a band fare that is already above the zone minimum, and still names nothing', async () => {
+    setUp(Promise.resolve({ data: [{ service_type: 'auto_standard', min_fare_cup: 500, zone_name: AIRPORT }], error: null }));
+    const estimate = await rideService.getLocalFareEstimate({
+      service_type: 'auto_standard', pickup_lat: 22.9972, pickup_lng: -82.4071, dropoff_lat: 23.1375, dropoff_lng: -82.3964,
+    });
+    expect(estimate.estimated_fare_cup).toBeGreaterThan(500);
+    expect(estimate.zone_min_fare_cup).toBeUndefined();
+    expect(estimate.pricing_zone_name).toBeUndefined();
+  });
+
+  it('ignores a minimum for another service', async () => {
+    setUp(Promise.resolve({ data: [{ service_type: 'auto_confort', min_fare_cup: 29400, zone_name: AIRPORT }], error: null }));
+    const estimate = await rideService.getLocalFareEstimate({
+      service_type: 'auto_standard', pickup_lat: 22.9972, pickup_lng: -82.4072, dropoff_lat: 23.0017, dropoff_lng: -82.4072,
+    });
+    expect(estimate.estimated_fare_cup).toBeLessThan(24500);
+    expect(estimate.zone_min_fare_cup).toBeUndefined();
+  });
+
+  it.each([
+    ['the RPC is missing (00725 not applied)', () => Promise.resolve({ data: null, error: { code: 'PGRST202', message: 'not found' } })],
+    ['the RPC rejects', () => Promise.reject(new Error('Network request failed'))],
+    ['the RPC throws', () => { throw new Error('boom'); }],
+    ['the RPC answers nothing', () => undefined],
+  ])('quotes as before when %s', async (_label, answer) => {
+    setUp(answer);
+    const estimate = await rideService.getLocalFareEstimate({
+      service_type: 'auto_standard', pickup_lat: 22.9972, pickup_lng: -82.4073, dropoff_lat: 23.0017, dropoff_lng: -82.4073,
+    });
+    expect(estimate.estimated_fare_cup).toBeGreaterThanOrEqual(1974);
+    expect(estimate.estimated_fare_cup).toBeLessThan(24500);
+    expect(estimate.zone_min_fare_cup).toBeUndefined();
+  });
+
+  it('asks once per route for every service of the home screen', async () => {
+    setUp(Promise.resolve({ data: [], error: null }));
+    const trip = { pickup_lat: 22.9972, pickup_lng: -82.4074, dropoff_lat: 23.1375, dropoff_lng: -82.3964 };
+    await Promise.all([
+      rideService.getLocalFareEstimate({ ...trip, service_type: 'auto_standard' }),
+      rideService.getLocalFareEstimate({ ...trip, service_type: 'auto_confort' }),
+      rideService.getLocalFareEstimate({ ...trip, service_type: 'triciclo_basico' }),
+    ]);
+    expect(mockRpc.mock.calls.filter(([fn]) => fn === 'get_zone_fare_minimums')).toHaveLength(1);
+  });
+
+  it('reads only the pricing rules without a zone', async () => {
+    const chain = setUp(Promise.resolve({ data: [], error: null }));
+    await rideService.getLocalFareEstimate({
+      service_type: 'auto_standard', pickup_lat: 22.9972, pickup_lng: -82.4075, dropoff_lat: 23.1375, dropoff_lng: -82.3964,
+    });
+    expect(chain.is).toHaveBeenCalledWith('zone_id', null);
+  });
+});
+
 describe('rideService.addWaypointToActiveRide', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -2534,6 +2635,39 @@ describe('createRide — a fare above the tariff ceiling (00631)', () => {
     );
     expect((err as AppError).code).toBe('FARE_ABOVE_CEILING');
     expect((err as AppError).statusCode).toBe(400);
+  });
+});
+
+describe('createRide — a fare under the zone minimum (00725)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetUser.mockResolvedValue({ data: { user: { id: 'user-1' } }, error: null });
+  });
+
+  it("is shown with the server's Spanish message and a stable code", async () => {
+    const message = 'El precio de este viaje cambió. Vuelve a calcularlo; si sigue igual, actualiza la app.';
+    mockFrom.mockReturnValue({
+      insert: vi.fn().mockReturnValue({
+        select: vi.fn().mockReturnValue({
+          single: vi.fn().mockResolvedValue({
+            data: null,
+            error: { code: 'P0001', message, details: 'zone_fare_minimum', hint: 'estimated_fare_cup 20000 is below the zone minimum 24500 for auto_standard' },
+          }),
+        }),
+      }),
+    });
+    const err = await rideService.createRide({
+      service_type: 'auto_standard', payment_method: 'cash',
+      pickup_latitude: 22.9972, pickup_longitude: -82.4070, pickup_address: 'Terminal 3',
+      dropoff_latitude: 23.1375, dropoff_longitude: -82.3964, dropoff_address: 'Hotel Nacional',
+      estimated_fare_cup: 20000,
+    }).then(
+      () => { throw new Error('createRide did not reject'); },
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(AppError);
+    expect((err as AppError).message).toBe(message);
+    expect((err as AppError).code).toBe('ZONE_FARE_MINIMUM');
   });
 });
 

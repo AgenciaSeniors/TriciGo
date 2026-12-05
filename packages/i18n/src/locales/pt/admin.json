@@ -1451,6 +1451,7 @@
   "platform_config": {
     "fare_raise_enabled": "Aumentar a oferta",
     "fare_raise_enabled_help": "Permite que o passageiro aumente sua oferta quando ninguém aceitou a primeira rodada (TG-34).",
+    "zone_fare_floor_enforced_help": "Rejeita uma viagem de zona (aeroporto) cotada abaixo do mínimo. Ative quando quase ninguém usar uma versão do app anterior à que cota o mínimo (TG-36, com a 2.0.0).",
     "fare_raise_after_s": "Espera para aumentar a oferta (segundos)",
     "fare_raise_after_s_help": "Segundos de busca antes de mostrar a opção (padrão 45).",
     "fare_raise_steps_pct": "Passos do aumento (%)",

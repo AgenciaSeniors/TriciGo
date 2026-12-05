@@ -144,8 +144,8 @@ Every patch starts from the live body (`pg_get_functiondef`) with an md5 guard, 
   `PGRST202`, the migration not applied yet) means "no zone minimum": the quote never fails because
   of the zone.
 - `FareEstimate` gets two optional fields, `zone_min_fare_cup` and `pricing_zone_name`. The rider
-  app and the web show one line under the price when the minimum applied: "Incluye la tarifa mínima
-  del aeropuerto" (es/en/pt). The driver's offer card is unchanged: it already shows the fare.
+  app and the web show one line under the price when the minimum applied: "Tarifa mínima de zona:
+  Aeropuerto José Martí" (es/en/pt). The driver's offer card is unchanged: it already shows the fare.
 - `createRide` turns `DETAIL = 'zone_fare_minimum'` into an `AppError` with the server's sentence,
   like `fare_above_ceiling`.
 - The panel's re-quote (`/rides/[id]/assist`) uses the same function, so support quotes the minimum

@@ -1757,6 +1757,12 @@ export default function BookPage() {
                   )}
                 </div>
               </div>
+              {/* 00725: a zone minimum (the airport) set this price: say so. */}
+              {selectedEstimate?.pricing_zone_name && (
+                <p style={{ margin: '0 0 0.5rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                  {t('book.zone_min_fare_note', { zone: selectedEstimate.pricing_zone_name })}
+                </p>
+              )}
               <div
                 className="booking-fare-details"
                 style={{ display: 'flex', gap: '1rem', fontSize: '0.8rem', color: 'var(--text-secondary)', flexWrap: 'wrap' }}

@@ -410,6 +410,7 @@
     "eta_calculating": "Calculando...",
     "subtotal": "Subtotal",
     "min_fare_note": "Tarifa mínima aplicada",
+    "zone_min_fare_note": "Tarifa mínima da zona: {{zone}}",
     "fare_range": "Faixa estimada",
     "cancel_policy_title": "Política de cancelamento",
     "cancel_policy_free": "1o cancelamento do dia: grátis",

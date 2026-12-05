@@ -4389,6 +4389,12 @@ function SelectingView({ openPicker }: {
                     {t('ride.cup_per_km', { amount: Math.round(selectedEstimate.estimated_fare_cup / (selectedEstimate.estimated_distance_m / 1000)), defaultValue: '{{amount}} CUP por km' })}
                   </Text>
                 )}
+                {/* 00725: a zone minimum (the airport) set this price: say so. */}
+                {selectedEstimate.pricing_zone_name ? (
+                  <Text variant="caption" color="secondary" style={{ marginTop: 4 }}>
+                    {t('ride.zone_min_fare_note', { zone: selectedEstimate.pricing_zone_name })}
+                  </Text>
+                ) : null}
                 {shareDiscountCup > 0 && (
                   <Text variant="caption" style={{ color: MAP_COLORS.pickup, marginTop: 4, fontWeight: '600' }}>
                     {t('ride.share_ride_toggle', { defaultValue: 'Compartir viaje' })} · −{formatCUP(shareDiscountCup)} (−{shareFreeSeats * SHARE_PCT}%)
@@ -5028,7 +5034,9 @@ function ReviewingView() {
                       : t('ride.discount', { defaultValue: 'Descuento' }))
                 : undefined}
               minFareApplied={fareEstimate.min_fare_applied}
-              minFareNote={fareEstimate.min_fare_applied ? t('ride.min_fare_note', { defaultValue: 'Se aplicó tarifa mínima' }) : undefined}
+              minFareNote={fareEstimate.pricing_zone_name
+                ? t('ride.zone_min_fare_note', { zone: fareEstimate.pricing_zone_name })
+                : fareEstimate.min_fare_applied ? t('ride.min_fare_note', { defaultValue: 'Se aplicó tarifa mínima' }) : undefined}
               fareRangeMinTrc={fareEstimate.fare_range_min_trc}
               fareRangeMaxTrc={fareEstimate.fare_range_max_trc}
               fareRangeLabel={t('ride.fare_range', { defaultValue: 'Rango estimado' })}

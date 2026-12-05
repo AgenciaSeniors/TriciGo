@@ -10,6 +10,7 @@ import type {
   RidePricingSnapshot,
   RideTransition,
   FareEstimate,
+  ZoneFareMinimum,
   ServiceTypeConfig,
   PricingRule,
   Promotion,
@@ -145,6 +146,31 @@ export interface CreateRideParams {
     client_accompanies?: boolean;
     delivery_vehicle_type?: string | null;
   };
+}
+
+// ─── Zone minimums (00725: the airport) ───
+// One call per route, shared by the service cards of the home screen. Any error
+// (the migration not applied yet, no network) means "no zone minimum": the quote
+// never fails because of the zone, and the server accepts it while
+// zone_fare_floor_enforced is off.
+async function fetchZoneFareMinimums(
+  supabase: ReturnType<typeof getSupabaseClient>,
+  pickupLat: number, pickupLng: number, dropoffLat: number, dropoffLng: number,
+): Promise<ZoneFareMinimum[]> {
+  try {
+    const res = await supabase.rpc('get_zone_fare_minimums', {
+      p_pickup_lat: pickupLat,
+      p_pickup_lng: pickupLng,
+      p_dropoff_lat: dropoffLat,
+      p_dropoff_lng: dropoffLng,
+    });
+    if (!res || res.error || !Array.isArray(res.data)) return [];
+    return (res.data as ZoneFareMinimum[]).filter(
+      (z) => typeof z?.service_type === 'string' && Number.isFinite(Number(z.min_fare_cup)),
+    );
+  } catch {
+    return [];
+  }
 }
 
 // ─── In-flight request dedupe (coalesces concurrent calls) ───
@@ -382,8 +408,9 @@ export const rideService = {
     const stops = params.waypoints ?? [];
     const hasStops = stops.length > 0;
     const directRouteKey = `route:${params.pickup_lat.toFixed(6)},${params.pickup_lng.toFixed(6)}->${params.dropoff_lat.toFixed(6)},${params.dropoff_lng.toFixed(6)}`;
+    const zoneKey = `zonemin:${params.pickup_lat.toFixed(6)},${params.pickup_lng.toFixed(6)}->${params.dropoff_lat.toFixed(6)},${params.dropoff_lng.toFixed(6)}`;
 
-    const [configResult, rulesResult, routeResult, surgeResult, experimentResult, exchangeRate, directRouteResult] =
+    const [configResult, rulesResult, routeResult, surgeResult, experimentResult, exchangeRate, directRouteResult, zoneMinimums] =
       await Promise.all([
         supabase
           .from('service_type_configs')
@@ -391,11 +418,14 @@ export const rideService = {
           .eq('slug', params.service_type)
           .eq('is_active', true)
           .single(),
+        // 00725: a zone never lives in pricing_rules (the apps installed before it
+        // would apply such a row citywide); read only the citywide rules.
         supabase
           .from('pricing_rules')
           .select('*')
           .eq('service_type', params.service_type)
-          .eq('is_active', true),
+          .eq('is_active', true)
+          .is('zone_id', null),
         dedupe(routeKey, () =>
           allRoutePoints.length > 2
             ? fetchMultiStopRoute(allRoutePoints).catch(() => null)
@@ -425,6 +455,9 @@ export const rideService = {
               ).catch(() => null),
             )
           : Promise.resolve(null),
+        dedupe(zoneKey, () =>
+          fetchZoneFareMinimums(supabase, params.pickup_lat, params.pickup_lng, params.dropoff_lat, params.dropoff_lng),
+        ),
       ]);
 
     if (configResult.error) throw configResult.error;
@@ -460,6 +493,15 @@ export const rideService = {
         minFare = matchingRule.min_fare_cup;
         ruleId = matchingRule.id;
       }
+    }
+
+    // 00725: the zone minimum (the airport) works like the band's minimum fare.
+    // It is reported only when it is what lifted the floor.
+    const zoneMin = zoneMinimums.find((z) => z.service_type === params.service_type);
+    let zoneMinApplied: ZoneFareMinimum | undefined;
+    if (zoneMin && Number(zoneMin.min_fare_cup) > minFare) {
+      minFare = Number(zoneMin.min_fare_cup);
+      zoneMinApplied = zoneMin;
     }
 
     // BUG-221: separate two durations.
@@ -637,6 +679,9 @@ export const rideService = {
       insurance_premium_trc: insurancePremiumTrc,
       insurance_available: insuranceAvailable,
       insurance_coverage_desc: insuranceCoverageDesc,
+      ...(zoneMinApplied && fareResult.minFareApplied
+        ? { zone_min_fare_cup: minFare, pricing_zone_name: zoneMinApplied.zone_name }
+        : {}),
     };
   },
 
@@ -767,11 +812,13 @@ export const rideService = {
       // An estimate above what the tariff could produce (00631): the server's
       // message is a sentence for the rider; the HINT carries the numbers.
       // A ride without a price, or a sixth pending scheduled ride (00655): same.
+      // A fare under the zone minimum (00725, only with the floor switch on): same.
       if (
         (error.details === 'fare_above_ceiling'
           || error.details === 'fare_required'
           || error.details === 'scheduled_limit'
-          || error.details === 'moto_deportiva_unavailable')
+          || error.details === 'moto_deportiva_unavailable'
+          || error.details === 'zone_fare_minimum')
         && error.message
       ) {
         throw new AppError(error.message, error.details.toUpperCase(), 400);

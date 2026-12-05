@@ -228,6 +228,7 @@
     "estimating": "Calculating...",
     "get_estimate": "Get estimate",
     "estimated_fare": "Estimated fare",
+    "zone_min_fare_note": "Zone minimum fare: {{zone}}",
     "payment_method": "Payment method",
     "payment_cash": "Cash",
     "payment_tricicoin": "TriciCoin",
