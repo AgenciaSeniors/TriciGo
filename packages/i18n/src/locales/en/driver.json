@@ -260,6 +260,7 @@
     "depart_from_stop": "Continue from Stop {{n}}",
     "waypoint_completed": "Stop {{n}} completed",
     "earned_this_ride": "Trip fare: {{amount}}",
+    "wait_included": "Includes {{minutes}} min of waiting",
     "passenger_no_show": "Passenger no-show",
     "cancel_no_show": "Cancel - no charge",
     "view_preferences": "View preferences",
