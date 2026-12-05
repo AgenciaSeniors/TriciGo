@@ -4811,10 +4811,11 @@ group by sub, iat having n401 > 50 and max(timestamp) - min(timestamp) > 3 * 360
 | 00501 | Noche y madrugada = tarifa publicada de La Nave (se subieron: hay pocos conductores a esas horas) |
 | 00569 (#965) | Tarde = La Nave exacto. **Aplicada en prod, PR sin mergear** |
 | **00593** | **Fase 1 contra Cinco**: mínimas de día (moto 580, triciclo 1.250, auto 1.450) + Confort = auto × 1,3 en todo |
+| **00723** (TG-36) | **Tarde, solo el precio por km** (a 980 CUP/USD): triciclo 162 → 295 y moto 237 → 275 (también `moto_deportiva`, que copia a la moto). Base, minuto y mínima sin cambios |
 
 **Lo que se sabe de Cinco** (14 capturas, 22–24 sept): es más barato que La Nave en viaje corto. Tiene precio dinámico (el mismo viaje llegó a costar 2,4 veces más en un día) y muestra siempre un "−10 %" sobre un precio tachado. Sin recargo cobraba moto 585 y auto 1.480 CUP por un viaje corto en Centro Habana. **Esas capturas solo sirven para calibrar la mínima**: los viajes reales de TriciGo tienen mediana 4,8 km (solo 23 de 221 miden 2 km o menos). Para tocar la tarifa por km hacen falta capturas de ~5 y ~10 km sin recargo. El observatorio de #1004 lo automatiza.
 
-**Pendiente.** Fase 2, noche y madrugada, a decidir después de medir la fase 1: moto 810 / 1.040, triciclo 1.750 / 2.250, auto 2.030 / 2.610. **Anomalía de la tarde:** el triciclo cobra 1.070 + 119/km, así que un viaje de 4,7 km cuesta ~1.630 a las 12:00 contra 2.490 a las 11:59.
+**Pendiente.** Fase 2, noche y madrugada, a decidir después de medir la fase 1: moto 810 / 1.040, triciclo 1.750 / 2.250, auto 2.030 / 2.610. **Anomalía de la tarde** (a 980 CUP/USD, tras 00723): el triciclo cobra 1.456 + 295/km sin precio por minuto, así que un viaje de 5 km cuesta 2.931 a las 12:00 contra unos 3.400 a 3.600 a las 11:59 (según los minutos del viaje) (antes de 00723, 2.266). La tarde sigue siendo la franja más barata por km. **Para medir el efecto de una tarifa,** repreciar los pedidos reales de la franja con `estimated_distance_m` y las dos tarifas (consulta en el comentario 10198 de TG-36 y en la descripción del PR de 00723).
 
 **Probar un cambio de tarifas sin dejar nada en prod:** un `DO` que aplica los `UPDATE`, llama a `recompute`, verifica y termina con `RAISE EXCEPTION '<valores>'` (la excepción deshace todo y devuelve los valores en el mensaje). Para el piso: insertar dentro de otro `DO` que termina en excepción un viaje **programado** (`scheduled_at` futuro, no se despacha a nadie) con la mínima nueva, y otro un peso por debajo, que debe rechazarse.
 
