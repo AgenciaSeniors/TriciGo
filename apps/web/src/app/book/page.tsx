@@ -391,7 +391,7 @@ export default function BookPage() {
     loading: geoLoading,
     error: geoError,
     requestLocation,
-  } = useGeolocation();
+  } = useGeolocation({ enabled: !authLoading && isAuthenticated });  // TG-59: not before the session gate
   const userLocation = userLat && userLng ? { latitude: userLat, longitude: userLng } : null;
 
   /* ─── Destination predictions (clustered from completed-ride history) ─── */
