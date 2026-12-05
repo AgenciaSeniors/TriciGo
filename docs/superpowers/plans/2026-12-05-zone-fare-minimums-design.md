@@ -1,7 +1,9 @@
 # Zone fare minimums (TG-36, part B): design
 
-> **Status:** design only, waiting for Eduardo's OK. Nothing is implemented. After the OK, the
-> task-by-task plan is written with superpowers:writing-plans and this file links to it.
+> **Status:** approved by Eduardo on 2026-12-05 ("Sí, con esas": the recommendations of decisions
+> 1 to 4). Decision 5 had no recommendation and stays open; until he answers, the point stays
+> outside the airport (see "Decisions"). Implementation plan:
+> `docs/superpowers/plans/2026-12-05-zone-fare-minimums.md`.
 
 **Goal:** a ride that starts or ends at José Martí airport costs at least 25 USD in Auto and 30 USD
 in Confort. Playas del Este is a second zone, set up but off until Eduardo turns it on. Triciclo and
@@ -69,6 +71,10 @@ How the app learns the minimum:
   (`is_active = false`). Turning a zone on or off is the existing toggle in Configuración → Zonas.
   They keep `type = 'operational'`: adding a value to the `zone_type` enum needs its own migration,
   and nothing reads the type for logic.
+- **`zones.boundary` becomes `geography(MultiPolygon, 4326)`** (it is `geography(Polygon)` today),
+  because the airport is three separate circles. The 4 existing rows convert with `ST_Multi`.
+  Nothing depends on the type: no view reads the column, the panel never selects it, and
+  `get_driver_earnings_by_zone` uses `ST_Contains` on a geometry, which takes both.
 - **`zone_fare_minimums`** (new):
 
   | Column | Meaning |
@@ -83,8 +89,9 @@ How the app learns the minimum:
   (like `pricing_rules`, 00292); explicit GRANTs including `service_role` (CI's
   `check:migration-grants`). `recompute_cup_from_usd_prices()` is patched in place (md5 guard) to
   also derive `min_fare_cup`, so the minimum follows the dollar like every other price.
-- Seeded rows: airport Auto 25 USD and Confort 30 USD (24,500 and 29,400 CUP at 980); Playas del
-  Este with the values Eduardo picks (decision 4), on a zone that starts off.
+- Seeded rows: airport Auto 25 USD and Confort 30 USD (24,500 and 29,400 CUP at 980). Playas del
+  Este is created off and **without minimums**: turning the zone on does nothing until a migration
+  adds the values Eduardo picks (decision 4), so nobody can switch on a beach price by accident.
 
 ### When a minimum applies
 
@@ -164,43 +171,46 @@ Every patch starts from the live body (`pg_get_functiondef`) with an md5 guard, 
   |---|---|---|
   | Terminal 3 (international, the main curb) | 22.9972, -82.4070 | 400 m |
   | Terminal 2 | 23.0019, -82.3962 | 150 m |
-  | Terminal 1 (domestic, Avenida Van Troi) | 22.9962, -82.3928 | 300 m |
+  | Terminal 1 (domestic, Avenida Van Troi) | 22.9962, -82.3928 | 200 m |
 
   Measured on production data: 9 of the 10 past airport requests fall inside, and so do the 7
   airport places listed at Terminal 2. The one outside is a point named "Aeropuerto José Martí" at
   22.9892, -82.4092, 950 m south of Terminal 3; decision 5 is whether it belongs to the airport.
-  Terminal 2 has the small circle because the Alturas del Aeropuerto neighbourhood starts right
-  behind it: the nearest place to stay ("Hospedaje MIGABY") is 71 m outside the zone, the next
+  Terminal 1 has 200 m because a barbershop of the neighbourhood to its east sits 260 m from its
+  center. Terminal 2 has the small circle because the Alturas del Aeropuerto neighbourhood starts
+  right behind it: the nearest place to stay ("Hospedaje MIGABY") is 71 m outside the zone, the next
   ones ("Cuba Hostal Aeropuerto", "Hospedaje Anyely", "Hostal Aeropuerto") 280 to 353 m.
 - **Playas del Este:** the coastal strip north of the Vía Blanca from Bacuranao (-82.245) to the east
   end of Guanabo (-82.10), between latitude 23.155 and the sea. It starts off; the exact polygon is
   checked on a map before turning it on.
 - Editing a boundary is SQL (or a migration) for now: the panel cannot draw polygons.
 
-## Decisions for Eduardo
+## Decisions (Eduardo, 2026-12-05)
 
-1. **Server floor:** off at launch and on with 2.0.0 (recommended), or on from the first day (1.8.0
-   users get "Actualiza la app" at the airport in Auto and Confort).
-2. **Rides with both ends inside the zone** keep the normal fare (recommended), or pay the minimum
-   too.
-3. **Deliveries** keep their price (recommended), or the minimum applies to them too.
-4. **Playas del Este:** the minimums for Auto and Confort. The market quotes 55 USD for a transfer
-   from La Habana; with the same 25 and 30 USD as the airport, Centro ↔ Santa María del Mar (22 km,
-   19 to 30 USD in Auto today) would cost at least 25.
-5. **The point at 22.9892, -82.4092:** part of the airport or not.
+1. **Server floor:** off at launch (`zone_fare_floor_enforced = false`), on with the 2.0.0 update.
+2. **Rides with both ends inside the zone** keep the normal fare.
+3. **Deliveries** keep their price.
+4. **Playas del Este:** the zone is created off and without minimums until Eduardo picks them. For
+   reference, the market quotes 55 USD for a transfer from La Habana; with the airport's 25 and 30
+   USD, Centro ↔ Santa María del Mar (22 km, 19 to 30 USD in Auto today) would cost at least 25.
+5. **The point at 22.9892, -82.4092:** open. It stays outside the airport for now; adding it later
+   is a fourth circle in a small migration.
 
 ## Rollout (each step with its own OK)
 
-1. **PR 1, migration and rehearsal:** table, zones, helper, RPC, the in-place patches of four
-   functions (the fare trigger's ceiling and switchable floor, the snapshot, the service change,
-   the recompute), the `zone_id` CHECK. Safe to apply
-   before the apps change: the installed apps keep quoting the old fare and the switch is off.
-2. **PR 2, apps:** `packages/api` estimate and `createRide`, the line under the price (rider app and
-   web), the panel's pricing form. OTA (1.8.1), web deploy, panel deploy. If it ships before the
-   migration, the RPC is missing and the quote stays as today.
-3. **Measure** with the TG-36 query (airport requests and how many paid the minimum, from the
+One PR holds the migration and the app changes; each half works without the other, so the
+production steps can go in any order:
+
+1. **Merge:** deploys the web and the panel. Until the migration is applied, the RPC is missing
+   and every quote stays as today.
+2. **Apply the migration:** table, zones, helper, RPC, the in-place changes of four functions (the
+   fare trigger's ceiling and switchable floor, the snapshot, the service change, the recompute),
+   the `zone_id` CHECK. The installed apps keep quoting the old fare and the switch is off, so
+   nobody is rejected.
+3. **OTA** to 1.8.1: the rider app quotes the minimum.
+4. **Measure** with the TG-36 query (airport requests and how many paid the minimum, from the
    snapshot).
-4. **Turn the floor switch on** when decision 1 says so.
+5. **Turn the floor switch on** when decision 1 says so.
 
 ## Testing
 
