@@ -1,0 +1,141 @@
+// ============================================================
+// /terms and /privacy with their text in the server's HTML (TG-16).
+//
+// Before, both pages were 'use client' and loaded the CMS in a useEffect, so
+// the HTML the server sent said "Cargando" and a crawler (or a phone without
+// JavaScript) never saw the text. Now page.tsx reads the CMS on the server
+// (lib/cms-server.ts) and hands it to the client component, which renders it
+// on the first render. The browser asks the CMS only when the server could
+// not read it.
+// ============================================================
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import React from 'react';
+import { renderToString } from 'react-dom/server';
+import { i18n } from '@tricigo/i18n';
+import { flush, renderScreen, screenText } from '@tricigo/screen-test/dom';
+
+const cms = vi.hoisted(() => ({
+  getContent: vi.fn(),
+}));
+vi.mock('@tricigo/api/services/cms', () => ({ cmsService: { getContent: cms.getContent } }));
+
+import TermsContent from '../app/terms/TermsContent';
+
+/** Retries `check` (real timers) until it passes or 3 s go by. */
+async function waitFor(check: () => void): Promise<void> {
+  const deadline = Date.now() + 3000;
+  for (;;) {
+    try {
+      check();
+      return;
+    } catch (error) {
+      if (Date.now() > deadline) throw error;
+      await flush();
+    }
+  }
+}
+import PrivacyContent from '../app/privacy/PrivacyContent';
+
+const TERMS = {
+  title_es: 'Términos de Servicio de TriciGo',
+  title_en: 'TriciGo Terms of Service',
+  body_es: '1. Aceptación\nAl usar TriciGo aceptas estas condiciones.',
+  body_en: '1. Acceptance\nBy using TriciGo you accept these terms.',
+};
+const PRIVACY = {
+  title_es: 'Política de Privacidad',
+  title_en: 'Privacy Policy',
+  body_es: 'Guardamos tu teléfono para el inicio de sesión.',
+  body_en: 'We keep your phone number for sign-in.',
+};
+
+beforeEach(async () => {
+  cms.getContent.mockReset();
+  await i18n.changeLanguage('es');
+});
+
+describe('legal pages render the CMS text on the server', () => {
+  it.each([
+    ['terms', TermsContent, TERMS],
+    ['privacy', PrivacyContent, PRIVACY],
+  ] as const)('%s: the server HTML has the title and the text', (_slug, Page, content) => {
+    const html = renderToString(<Page initialContent={content} />);
+    expect(html).toContain(content.title_es);
+    expect(html).toContain(content.body_es.split('\n').at(-1)!);
+    expect(html).not.toContain(i18n.t('web:blog.loading'));
+  });
+
+  it('with the text from the server, the browser does not ask the CMS again', async () => {
+    await renderScreen(TermsContent, { initialContent: TERMS });
+    expect(screenText()).toContain('Al usar TriciGo aceptas estas condiciones.');
+    expect(cms.getContent).not.toHaveBeenCalled();
+  });
+
+  it('a reader in English gets the English text after the page loads', async () => {
+    await i18n.changeLanguage('en');
+    await renderScreen(PrivacyContent, { initialContent: PRIVACY });
+    await waitFor(() => expect(screenText()).toContain('We keep your phone number for sign-in.'));
+    expect(screenText()).not.toContain(PRIVACY.body_es);
+  });
+
+  it('when the server could not read the CMS, the browser asks for it', async () => {
+    cms.getContent.mockResolvedValue({ id: 'x', slug: 'terms', updated_at: '', updated_by: null, ...TERMS });
+    const html = renderToString(<TermsContent initialContent={null} />);
+    expect(html).toContain(i18n.t('web:blog.loading'));
+
+    await renderScreen(TermsContent, { initialContent: null });
+    await waitFor(() => expect(screenText()).toContain('Al usar TriciGo aceptas estas condiciones.'));
+    expect(cms.getContent).toHaveBeenCalledWith('terms');
+  });
+
+  it('without CMS text anywhere, the page shows its built-in text', async () => {
+    cms.getContent.mockResolvedValue(null);
+    await renderScreen(TermsContent, { initialContent: null });
+    await waitFor(() => expect(screenText()).toContain(i18n.t('web:terms.acceptance_title')));
+  });
+});
+
+describe('lib/cms-server', () => {
+  it('reads one page with the anon key, and gives null on an error or a missing env', async () => {
+    vi.resetModules();
+    vi.doMock('server-only', () => ({}));
+    const rows = { data: TERMS as unknown, error: null as unknown };
+    const select = vi.fn();
+    vi.doMock('@supabase/supabase-js', () => ({
+      createClient: () => ({
+        from: (table: string) => {
+          const q = {
+            select: (cols: string) => {
+              select(table, cols);
+              return q;
+            },
+            eq: () => q,
+            maybeSingle: async () => rows,
+          };
+          return q;
+        },
+      }),
+    }));
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://example.supabase.co');
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'sb_publishable_test');
+    try {
+      const { getCmsContentServer } = await import('../lib/cms-server');
+      expect(await getCmsContentServer('terms')).toEqual(TERMS);
+      expect(select).toHaveBeenCalledWith('cms_content', 'title_es, title_en, body_es, body_en');
+
+      rows.data = null;
+      rows.error = { message: 'boom' };
+      expect(await getCmsContentServer('terms')).toBeNull();
+
+      vi.resetModules();
+      vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', '');
+      const fresh = await import('../lib/cms-server');
+      expect(await fresh.getCmsContentServer('terms')).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+      vi.doUnmock('server-only');
+      vi.doUnmock('@supabase/supabase-js');
+    }
+  });
+});

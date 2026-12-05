@@ -17,6 +17,7 @@
   },
 
   "home": {
+    "offer_raised_label": "+{{amount}} del pasajero",
     "go_online": "Conectarme",
     "system_drop_title": "Te desconectamos a las {{time}}",
     "system_drop_subtitle": "Dejamos de recibir tu ubicación. Toca Conectarme para seguir recibiendo viajes.",

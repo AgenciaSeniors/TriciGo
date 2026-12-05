@@ -1865,11 +1865,13 @@ export const rideService = {
    * offers targeted at them (see migration 00120). On INSERT we fetch
    * the full ride row (which the driver can now SELECT via the
    * updated r_select_driver policy). On UPDATE we notify the caller
-   * so expired/superseded offers can be removed from UI.
+   * so expired/superseded offers can be removed from UI, and optionally
+   * fetch re-armed pending offers for onRearm.
    */
   subscribeToNewRides(
     onInsert: (ride: Ride) => void,
     onUpdate: (ride: Ride) => void,
+    onRearm?: (ride: Ride) => void,
   ) {
     const supabase = getSupabaseClient();
     return supabase
@@ -1915,10 +1917,27 @@ export const rideService = {
           table: 'ride_offers',
         },
         async (payload) => {
-          const offer = payload.new as { ride_id: string; status: string };
+          const offer = payload.new as { ride_id: string; status: string; expires_at: string };
+          if (offer.status === 'pending') {
+            if (!onRearm) return;
+            const { data: ride, error } = await supabase
+              .from('rides')
+              .select('*')
+              .eq('id', offer.ride_id)
+              .maybeSingle();
+            if (error || !ride) return;
+            // The ride may have been taken while the row was read: the other driver's accept
+            // supersedes this offer, and a card added after that would show a ride that is gone.
+            const live = ride as { status?: string; driver_id?: string | null };
+            if (live.status !== 'searching' || live.driver_id) return;
+            onRearm({
+              ...transformRideCoordinates(ride as Record<string, unknown>),
+              offer_expires_at: offer.expires_at,
+            } as Ride);
+            return;
+          }
           // Any offer leaving 'pending' means the ride is no longer
-          // available to this driver — fetch minimal info to let UI remove it.
-          if (offer.status === 'pending') return;
+          // available to this driver; let the UI remove it.
           onUpdate({ id: offer.ride_id, status: offer.status === 'accepted' ? 'accepted' : 'canceled' } as unknown as Ride);
         },
       )

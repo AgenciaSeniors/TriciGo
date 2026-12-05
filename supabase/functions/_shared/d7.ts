@@ -2,6 +2,8 @@
 // Shared D7 Networks SMS sender.
 //
 // D7 is TriciGo's SOLE SMS provider (Cuba + rest of world).
+// Nothing calls this file directly but _shared/sms.ts, which picks the
+// provider per number (TG-37); a guard in sms.test.ts keeps it that way.
 // Twilio + Meta WhatsApp fallback were fully removed 2026-06-07
 // (Twilio doesn't deliver to Cuba; D7 delivers globally — verified
 // ~9s delivery to +53 with DLR confirmation).

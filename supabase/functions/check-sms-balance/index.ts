@@ -11,12 +11,17 @@
 // (send-bulk-sms) y el SOS de emergencia (broadcast-emergency). 11 personas quedaron
 // fuera: 3 conductores aprobados y 8 registros nuevos que nunca pudieron completarse.
 //
-// RELACIÓN CON 00556 (son complementarios, no redundantes)
-//   • 00556 (SQL) detecta el apagón YA ocurrido, ~6 h después, vía rate_limits.
-//     Cubre cualquier causa: token revocado, ruta bloqueada, red, caída de D7.
-//   • Esta función PREVIENE el modo de falla más común — quedarse sin saldo —
-//     avisando con ~11 días de anticipación al ritmo de consumo actual.
-// Ninguna reemplaza a la otra: una mira la causa, la otra el efecto.
+// SEGUNDO CORTE (2026-11-25, TG-29 / 00710)
+// Un pico de altas gastó $24 en menos de 3 h y D7 se quedó sin saldo de 21:02 a 02:35
+// UTC. Esta función miraba el saldo cada 6 h y ya estaba en 'low', así que la caída a
+// cero no mandó nada nuevo: el recordatorio se repetía solo cada 24 h. Desde 00710:
+//   • corre cada 30 min y guarda una muestra por corrida en public.sms_balance_samples;
+//   • proyecta con el gasto de la última hora (_shared/sms-balance.ts);
+//   • tiene cuatro niveles, ok < low < short (se acaba en menos de
+//     sms_balance_runway_alert_hours) < empty (≤ sms_balance_empty_usd), y avisa cada
+//     vez que el nivel empeora respecto del último correo que salió.
+// El primer acuse insufficient_credit avisa además por su lado (process-sms-dlr →
+// alert_sms_insufficient_credit), sin esperar a esta corrida.
 //
 // POR QUÉ UNA EF Y NO SQL (a diferencia de 00503/00556)
 // El D7_API_TOKEN vive como secret de Edge Function, no en la base, así que la
@@ -24,11 +29,8 @@
 // se entera" YA está cubierto: el cron la invoca vía public.cron_http_post, y
 // check_cron_http_failures() (00506/00507) alerta si deja de devolver 2xx.
 //
-// Endpoint (docs oficiales de D7, verificado 2026-08-07):
-//   GET https://api.d7networks.com/messages/v1/balance
-//   Accept: application/json · Authorization: Bearer <token>
-//   200 → { "balance": 99.9999999 }
-//   401 → { "detail": { "code": "ACCESS_TOKEN_...", "message": "..." } }
+// El saldo se lee con _shared/d7-balance.ts (GET /messages/v1/balance de D7), que también usa
+// process-sms-dlr antes de mandar el aviso de saldo agotado.
 //
 // verify_jwt = true: la invoca pg_cron con el service-role Bearer, igual que
 // sync-weather y sync-exchange-rate.
@@ -36,9 +38,21 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { getServiceKey, isServiceKeyToken } from '../_shared/service-key.ts';
+import { fetchD7Balance } from '../_shared/d7-balance.ts';
+import {
+  assessBalance,
+  decideBalanceAlert,
+  isTopUp,
+  type AlertKind,
+  type BalanceAssessment,
+  type BalanceSample,
+} from '../_shared/sms-balance.ts';
 
-const D7_BALANCE_URL = 'https://api.d7networks.com/messages/v1/balance';
 const DEFAULT_ALERT_USD = 20;
+const DEFAULT_EMPTY_USD = 0.5;
+const DEFAULT_RUNWAY_HOURS = 6;
+const SAMPLE_KEEP_MS = 8 * 86_400_000;
+const SAMPLE_READ_MS = 26 * 3_600_000;
 
 /** Lee un valor de platform_config tolerando el jsonb string-entrecomillado. */
 function cfgVal(rows: Array<{ key: string; value: unknown }>, key: string): string | null {
@@ -46,6 +60,12 @@ function cfgVal(rows: Array<{ key: string; value: unknown }>, key: string): stri
   if (raw == null) return null;
   if (typeof raw === 'string') return raw.startsWith('"') ? JSON.parse(raw) : raw;
   return String(raw);
+}
+
+/** Número positivo de platform_config, o el valor por defecto. */
+function cfgNum(rows: Array<{ key: string; value: unknown }>, key: string, fallback: number): number {
+  const n = Number.parseFloat(cfgVal(rows, key) ?? '');
+  return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
 function esc(s: unknown): string {
@@ -57,6 +77,95 @@ function json(body: unknown, status: number) {
     status,
     headers: { 'Content-Type': 'application/json' },
   });
+}
+
+/** Una línea para sms_balance_detail y el log. */
+function describe(a: BalanceAssessment): string {
+  const parts: string[] = [];
+  parts.push(a.burnPerHour === null ? 'gasto por hora: sin muestra de hace 1 h' : `gasto ${a.burnPerHour.toFixed(2)} USD/h`);
+  if (a.hoursLeft !== null) parts.push(`se acaba en ~${a.hoursLeft.toFixed(1)} h`);
+  if (a.burnPerDay !== null) parts.push(`${a.burnPerDay.toFixed(2)} USD/día`);
+  return parts.join(' · ');
+}
+
+function row(label: string, value: string, last = false): string {
+  const border = last ? '' : 'border-bottom:1px solid #eee;';
+  return `<tr><td style="padding:6px;${border}"><b>${label}</b></td>`
+    + `<td style="padding:6px;${border}text-align:right">${value}</td></tr>`;
+}
+
+function buildEmail(
+  kind: AlertKind,
+  a: BalanceAssessment,
+  balance: number,
+  thresholdUsd: number,
+  nowIso: string,
+): { subject: string; html: string } {
+  const open = '<!DOCTYPE html><html lang="es"><body style="font-family:system-ui,sans-serif;max-width:600px;margin:0 auto;padding:24px;color:#111">';
+  const foot = '<p style="color:#777;font-size:12px">Vigilante automático del saldo de SMS (check-sms-balance, 00710). '
+    + 'Umbrales en platform_config: sms_balance_alert_usd, sms_balance_empty_usd, sms_balance_runway_alert_hours. No respondas.</p>'
+    + '</body></html>';
+  const money = `$${balance.toFixed(2)}`;
+
+  if (kind === 'recovery') {
+    return {
+      subject: '[TriciGo] Saldo de SMS recuperado',
+      html: open
+        + '<h2 style="color:#059669;border-bottom:2px solid #059669;padding-bottom:8px">Saldo de SMS recuperado</h2>'
+        // The last email may have been 'short' (fast spending with money above the threshold),
+        // so this says what is true in every case: above the threshold and not running out soon.
+        + `<p>El saldo de D7 está bien otra vez: por encima del umbral y sin un gasto que lo agote pronto. Saldo actual: <b>${esc(money)}</b>.</p>`
+        + foot,
+    };
+  }
+
+  const again = kind === 'reminder' ? 'SIGUE: ' : '';
+  const table = '<table style="width:100%;border-collapse:collapse;margin:16px 0">'
+    + row('Saldo actual', esc(money))
+    + row('Umbral de aviso', esc(`$${thresholdUsd}`))
+    + (a.burnPerHour !== null ? row('Gasto de la última hora', esc(`${a.burnPerHour.toFixed(2)} USD/h`)) : '')
+    + (a.hoursLeft !== null ? row('Se acaba en', esc(`~${a.hoursLeft.toFixed(1)} h`)) : '')
+    + (a.daysLeft !== null && a.burnPerDay !== null ? row('Autonomía al ritmo del día', esc(`~${a.daysLeft} días (${a.burnPerDay.toFixed(2)} USD/día)`)) : '')
+    + row('Fecha (UTC)', esc(nowIso), true)
+    + '</table>';
+  const what = '<p><b>Qué hacer:</b> recargar en <code>app.d7networks.com</code>. A ~$0.07 por SMS a Cuba, '
+    + 'cada $10 rinden ~140 códigos. Con la recarga automática de D7 activada, esto deja de depender '
+    + 'de que alguien mire el correo.</p>';
+
+  if (a.level === 'empty') {
+    return {
+      subject: `[TriciGo] ${again}D7 se quedó sin saldo (${money}): los códigos de entrada no llegan`,
+      html: open
+        + '<h2 style="color:#dc2626;border-bottom:2px solid #dc2626;padding-bottom:8px">D7 sin saldo</h2>'
+        + '<p>El saldo de D7 está prácticamente en cero. D7 sigue <b>aceptando</b> los envíos pero no los '
+        + 'entrega: <b>nadie puede iniciar sesión por teléfono</b>, y tampoco salen el <b>SOS</b> ni el link de '
+        + 'viaje a contactos de confianza.</p>'
+        + table + what + foot,
+    };
+  }
+  if (a.level === 'short') {
+    const hours = a.hoursLeft !== null ? `~${a.hoursLeft.toFixed(1)} h` : 'pocas horas';
+    return {
+      subject: `[TriciGo] ${again}El saldo de SMS se acaba en ${hours} al ritmo de la última hora`,
+      html: open
+        + '<h2 style="color:#dc2626;border-bottom:2px solid #dc2626;padding-bottom:8px">El saldo de SMS se acaba pronto</h2>'
+        + `<p>Al gasto de la última hora, el saldo de D7 llega a cero en <b>${esc(hours)}</b>. Cuando llegue, `
+        + 'dejan de salir los códigos de verificación y <b>nadie podrá iniciar sesión</b>.</p>'
+        + table + what + foot,
+    };
+  }
+  return {
+    subject: kind === 'reminder'
+      ? `[TriciGo] Saldo de SMS SIGUE bajo (${money}): recarga D7`
+      : '[TriciGo] Saldo de SMS bajo: recarga D7 antes de que nadie pueda entrar',
+    html: open
+      + '<h2 style="color:#d97706;border-bottom:2px solid #d97706;padding-bottom:8px">Saldo de SMS bajo</h2>'
+      + `<p>El saldo de D7 bajó de <b>$${esc(thresholdUsd)}</b>. Cuando llegue a cero, `
+      + 'dejan de salir los códigos de verificación y <b>nadie podrá iniciar sesión</b> '
+      + '(conductores ni pasajeros), además del <b>SOS de emergencia</b> y el link de viaje '
+      + 'a contactos de confianza.</p>'
+      + table + what + foot,
+  };
 }
 
 Deno.serve(async (req) => {
@@ -79,21 +188,23 @@ Deno.serve(async (req) => {
     .select('key, value')
     .in('key', [
       'sms_balance_alert_usd',
-      'sms_balance_usd',
-      'sms_balance_at',
+      'sms_balance_empty_usd',
+      'sms_balance_runway_alert_hours',
       'sms_balance_status',
       'sms_balance_alerted_at',
+      'sms_balance_alerted_status',
       'sms_balance_realert_hours',
+      'sms_balance_urgent_realert_hours',
       'business_notification_email',
     ]);
   const rows = (cfgData ?? []) as Array<{ key: string; value: unknown }>;
 
-  const rawThreshold = Number.parseFloat(cfgVal(rows, 'sms_balance_alert_usd') ?? '');
-  const thresholdUsd = Number.isFinite(rawThreshold) && rawThreshold > 0 ? rawThreshold : DEFAULT_ALERT_USD;
-
+  const thresholdUsd = cfgNum(rows, 'sms_balance_alert_usd', DEFAULT_ALERT_USD);
+  const emptyUsd = cfgNum(rows, 'sms_balance_empty_usd', DEFAULT_EMPTY_USD);
+  const runwayAlertHours = cfgNum(rows, 'sms_balance_runway_alert_hours', DEFAULT_RUNWAY_HOURS);
+  const realertHours = cfgNum(rows, 'sms_balance_realert_hours', 24);
+  const urgentRealertHours = cfgNum(rows, 'sms_balance_urgent_realert_hours', 2);
   const prevStatus = cfgVal(rows, 'sms_balance_status') ?? 'unknown';
-  const prevBalance = Number.parseFloat(cfgVal(rows, 'sms_balance_usd') ?? '');
-  const prevAtMs = Date.parse(cfgVal(rows, 'sms_balance_at') ?? '');
 
   // ── Consultar el saldo a D7 ───────────────────────────────────────────────
   const token = Deno.env.get('D7_API_TOKEN');
@@ -104,30 +215,9 @@ Deno.serve(async (req) => {
     return json({ ok: false, error: 'd7_not_configured' }, 503);
   }
 
-  let balance: number | null = null;
-  let fetchError = '';
-  try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 12_000);
-    const res = await fetch(D7_BALANCE_URL, {
-      headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
-      signal: ctrl.signal,
-    });
-    clearTimeout(timer);
-    const payload = await res.json().catch(() => ({} as Record<string, unknown>));
-    if (!res.ok) {
-      // Un 401 acá es token revocado/rotado — la MISMA causa que dejaría el envío
-      // muerto, así que conviene que salga por el canal de fallos del cron.
-      fetchError = `http_${res.status}: ${JSON.stringify(payload).slice(0, 300)}`;
-    } else {
-      const raw = (payload as { balance?: unknown }).balance;
-      const parsed = typeof raw === 'number' ? raw : Number.parseFloat(String(raw));
-      if (Number.isFinite(parsed)) balance = parsed;
-      else fetchError = `unparseable_balance: ${JSON.stringify(payload).slice(0, 300)}`;
-    }
-  } catch (err) {
-    fetchError = `network: ${(err as Error).message}`;
-  }
+  // Un 401 acá es token revocado/rotado — la MISMA causa que dejaría el envío muerto, así
+  // que sale por el canal de fallos del cron (502 abajo).
+  const { balance, error: fetchError } = await fetchD7Balance(token);
 
   if (balance === null) {
     console.error('[check-sms-balance] balance fetch failed:', fetchError);
@@ -139,94 +229,88 @@ Deno.serve(async (req) => {
     return json({ ok: false, error: 'balance_unavailable', detail: fetchError }, 502);
   }
 
-  // ── Autonomía estimada, derivada de dos lecturas reales de saldo ──────────
-  // Se calcula del consumo OBSERVADO (no de un precio por SMS hardcodeado, que
-  // varía por destino). Si el saldo subió, hubo recarga → no hay burn que medir.
-  let burnPerDay: number | null = null;
-  let daysLeft: number | null = null;
-  if (Number.isFinite(prevBalance) && Number.isFinite(prevAtMs)) {
-    const elapsedDays = (nowMs - prevAtMs) / 86_400_000;
-    const spent = prevBalance - balance;
-    if (elapsedDays >= 0.2 && spent > 0) {
-      burnPerDay = spent / elapsedDays;
-      if (burnPerDay > 0) daysLeft = Math.floor(balance / burnPerDay);
+  // ── Muestras: el gasto se mide contra ellas, no contra la lectura anterior ──
+  // Lo que no se pudo leer o escribir termina en un 502 al final, después de avisar: así
+  // check_cron_http_failures ve que la proyección dejó de funcionar o que el sello no quedó
+  // (sin sello, el aviso se repetiría en cada corrida).
+  const persistErrors: string[] = [];
+  let samples: BalanceSample[] = [];
+  const { data: sampleRows, error: sampleReadError } = await supabase
+    .from('sms_balance_samples')
+    .select('taken_at, balance_usd')
+    .gte('taken_at', new Date(nowMs - SAMPLE_READ_MS).toISOString())
+    .order('taken_at', { ascending: true });
+  if (sampleReadError) {
+    // Sin la tabla (00710 sin aplicar) se sigue con el saldo solo: niveles low/empty sí, runway no.
+    console.error('[check-sms-balance] samples read failed:', sampleReadError.code, sampleReadError.message);
+    persistErrors.push(`samples_read: ${sampleReadError.code ?? ''} ${sampleReadError.message}`);
+  } else {
+    samples = ((sampleRows ?? []) as Array<{ taken_at: string; balance_usd: number | string }>)
+      .map((r) => ({ takenAtMs: Date.parse(r.taken_at), balanceUsd: Number(r.balance_usd) }));
+  }
+
+  const assessment = assessBalance({ balanceUsd: balance, nowMs, samples, thresholdUsd, emptyUsd, runwayAlertHours });
+  const status = assessment.level;
+  const detail = describe(assessment);
+
+  const { error: sampleWriteError } = await supabase
+    .from('sms_balance_samples')
+    .insert({ taken_at: nowIso, balance_usd: balance });
+  if (sampleWriteError) {
+    console.error('[check-sms-balance] sample insert failed:', sampleWriteError.code, sampleWriteError.message);
+    persistErrors.push(`sample_insert: ${sampleWriteError.code ?? ''} ${sampleWriteError.message}`);
+  } else {
+    const { error: pruneError } = await supabase
+      .from('sms_balance_samples')
+      .delete()
+      .lt('taken_at', new Date(nowMs - SAMPLE_KEEP_MS).toISOString());
+    if (pruneError) {
+      console.error('[check-sms-balance] sample prune failed:', pruneError.message);
+      persistErrors.push(`sample_prune: ${pruneError.message}`);
     }
   }
 
-  const status = balance <= thresholdUsd ? 'low' : 'ok';
-
-  await supabase.from('platform_config').upsert(
+  const { error: stateError } = await supabase.from('platform_config').upsert(
     [
       { key: 'sms_balance_usd', value: balance },
       { key: 'sms_balance_at', value: nowIso },
       { key: 'sms_balance_status', value: status },
+      { key: 'sms_balance_detail', value: detail },
       { key: 'sms_balance_error', value: '' },
     ],
     { onConflict: 'key' },
   );
+  if (stateError) {
+    console.error('[check-sms-balance] state write failed:', stateError.code, stateError.message);
+    persistErrors.push(`state: ${stateError.code ?? ''} ${stateError.message}`);
+  }
 
-  // ── Alertar en transición, y RECORDAR mientras siga bajo ─────────────────
-  // Solo-en-transición dejaba un hueco peligroso: el 2026-08-15 el saldo llevaba días
-  // en 'low' ($10.42, ~4 días de autonomía) y los cuatro chequeos de ese día loguearon
-  // emails_sent:0. El aviso se había mandado una vez, hacía días, y nadie lo tenía
-  // presente — el estado 'low' es justamente el que hay que repetir hasta que se actúe,
-  // porque termina en el apagón del 06-ago (31 h sin SMS). El recordatorio va cada
-  // sms_balance_realert_hours (default 24) y con el cron cada 6 h eso es 1 correo/día.
-  const rawRealert = Number.parseFloat(cfgVal(rows, 'sms_balance_realert_hours') ?? '');
-  const realertHours = Number.isFinite(rawRealert) && rawRealert > 0 ? rawRealert : 24;
+  // ── Avisar cuando empeora, al recuperarse y como recordatorio ───────────────
+  // El recordatorio de 'low' sigue cada sms_balance_realert_hours (24): el 2026-08-15 el
+  // saldo llevaba días en 'low' y nadie lo tenía presente. 'short' y 'empty' se repiten
+  // cada sms_balance_urgent_realert_hours (2).
   const lastAlertMs = Date.parse(cfgVal(rows, 'sms_balance_alerted_at') ?? '');
-  const isReminder = status === 'low' && prevStatus === 'low'
-    && (!Number.isFinite(lastAlertMs) || nowMs - lastAlertMs >= realertHours * 3_600_000);
-
-  const shouldAlert = (status === 'low' && prevStatus !== 'low')
-    || (status === 'ok' && prevStatus === 'low')
-    || isReminder;
+  const alertedStatus = cfgVal(rows, 'sms_balance_alerted_status');
+  const { kind, baseline, restartReminders } = decideBalanceAlert({
+    level: status,
+    prevStatus,
+    alertedStatus,
+    lastAlertMs,
+    nowMs,
+    realertHours,
+    urgentRealertHours,
+    toppedUp: isTopUp(samples, nowMs, balance),
+  });
 
   let emailsSent = 0;
-  if (shouldAlert) {
+  if (kind) {
     const to = cfgVal(rows, 'business_notification_email') ?? '';
     const recipients = to.split(',').map((s) => s.trim()).filter((s) => s.includes('@'));
 
     if (!recipients.length) {
       console.log('[check-sms-balance] no business_notification_email — skip alert');
     } else {
-      const runwayRow = daysLeft !== null
-        ? `<tr><td style="padding:6px;border-bottom:1px solid #eee"><b>Autonomía estimada</b></td>`
-          + `<td style="padding:6px;border-bottom:1px solid #eee;text-align:right">~${daysLeft} días`
-          + ` (${burnPerDay!.toFixed(2)} USD/día)</td></tr>`
-        : '';
-
-      const subject = status !== 'low'
-        ? '[TriciGo] Saldo de SMS recuperado'
-        : isReminder
-          ? `[TriciGo] Saldo de SMS SIGUE bajo ($${balance.toFixed(2)}) — recarga D7`
-          : '[TriciGo] Saldo de SMS bajo — recarga D7 antes de que nadie pueda entrar';
-
-      const html = status === 'low'
-        ? '<!DOCTYPE html><html lang="es"><body style="font-family:system-ui,sans-serif;max-width:600px;margin:0 auto;padding:24px;color:#111">'
-          + '<h2 style="color:#d97706;border-bottom:2px solid #d97706;padding-bottom:8px">Saldo de SMS bajo</h2>'
-          + `<p>El saldo de D7 bajó de <b>$${esc(thresholdUsd)}</b>. Cuando llegue a cero, `
-          + 'dejan de salir los códigos de verificación y <b>nadie podrá iniciar sesión</b> '
-          + '(conductores ni pasajeros), además del <b>SOS de emergencia</b> y el link de viaje '
-          + 'a contactos de confianza.</p>'
-          + '<table style="width:100%;border-collapse:collapse;margin:16px 0">'
-          + `<tr><td style="padding:6px;border-bottom:1px solid #eee"><b>Saldo actual</b></td><td style="padding:6px;border-bottom:1px solid #eee;text-align:right">$${esc(balance.toFixed(2))}</td></tr>`
-          + `<tr><td style="padding:6px;border-bottom:1px solid #eee"><b>Umbral de aviso</b></td><td style="padding:6px;border-bottom:1px solid #eee;text-align:right">$${esc(thresholdUsd)}</td></tr>`
-          + runwayRow
-          + `<tr><td style="padding:6px"><b>Fecha (UTC)</b></td><td style="padding:6px;text-align:right">${esc(nowIso)}</td></tr>`
-          + '</table>'
-          + '<p><b>Qué hacer:</b> recargar en <code>app.d7networks.com</code>. A ~$0.07 por SMS a Cuba, '
-          + 'cada $10 rinden ~140 códigos. Si D7 ofrece recarga automática, activarla evita '
-          + 'que esto vuelva a depender de que alguien mire el correo.</p>'
-          + '<p style="color:#777;font-size:12px">Watchdog automático de saldo SMS. Umbral editable en '
-          + 'platform_config.sms_balance_alert_usd. No responder.</p>'
-          + '</body></html>'
-        : '<!DOCTYPE html><html lang="es"><body style="font-family:system-ui,sans-serif;max-width:600px;margin:0 auto;padding:24px;color:#111">'
-          + '<h2 style="color:#059669;border-bottom:2px solid #059669;padding-bottom:8px">Saldo de SMS recuperado</h2>'
-          + `<p>El saldo de D7 volvió a subir por encima del umbral. Saldo actual: <b>$${esc(balance.toFixed(2))}</b>.</p>`
-          + '<p style="color:#777;font-size:12px">Watchdog automático de saldo SMS. No responder.</p>'
-          + '</body></html>';
-
+      const { subject, html } = buildEmail(kind, assessment, balance, thresholdUsd, nowIso);
       for (const rcpt of recipients) {
         try {
           const r = await fetch(`${supabaseUrl}/functions/v1/send-email`, {
@@ -255,29 +339,52 @@ Deno.serve(async (req) => {
   }
 
   // Solo se estampa si algún correo SALIÓ: si send-email falla, el próximo chequeo
-  // reintenta el recordatorio en vez de callarse 24 h por un envío que nadie recibió.
+  // reintenta en vez de callarse por un envío que nadie recibió.
   if (emailsSent > 0) {
-    await supabase.from('platform_config').upsert(
-      [{ key: 'sms_balance_alerted_at', value: nowIso }],
+    const { error: stampError } = await supabase.from('platform_config').upsert(
+      [
+        { key: 'sms_balance_alerted_at', value: nowIso },
+        { key: 'sms_balance_alerted_status', value: status },
+      ],
       { onConflict: 'key' },
     );
+    if (stampError) {
+      console.error('[check-sms-balance] alert stamp write failed:', stampError.code, stampError.message);
+      persistErrors.push(`stamp: ${stampError.code ?? ''} ${stampError.message}`);
+    }
+  } else if (!kind && baseline !== alertedStatus) {
+    // A top-up moved the baseline (see decideBalanceAlert), or the key is still missing. After a
+    // top-up the reminders count from now.
+    const { error: baselineError } = await supabase.from('platform_config').upsert(
+      [
+        { key: 'sms_balance_alerted_status', value: baseline },
+        ...(restartReminders ? [{ key: 'sms_balance_alerted_at', value: nowIso }] : []),
+      ],
+      { onConflict: 'key' },
+    );
+    if (baselineError) persistErrors.push(`baseline: ${baselineError.code ?? ''} ${baselineError.message}`);
   }
 
   console.log('[check-sms-balance]', JSON.stringify({
-    balance, threshold: thresholdUsd, status, prev: prevStatus, days_left: daysLeft,
-    reminder: isReminder, emails_sent: emailsSent,
+    balance, threshold: thresholdUsd, status, prev: prevStatus, alert: kind,
+    burn_per_hour: assessment.burnPerHour, hours_left: assessment.hoursLeft,
+    days_left: assessment.daysLeft, samples: samples.length, emails_sent: emailsSent,
   }));
 
   return json({
-    ok: true,
+    ok: persistErrors.length === 0,
+    ...(persistErrors.length ? { error: 'persist_failed', detail: persistErrors } : {}),
     balance,
     threshold_usd: thresholdUsd,
     status,
     prev: prevStatus,
-    burn_per_day: burnPerDay,
-    days_left: daysLeft,
+    burn_per_hour: assessment.burnPerHour,
+    hours_left: assessment.hoursLeft,
+    burn_per_day: assessment.burnPerDay,
+    days_left: assessment.daysLeft,
     transitioned: status !== prevStatus,
-    reminder: isReminder,
+    alert: kind,
+    reminder: kind === 'reminder',
     emails_sent: emailsSent,
-  }, 200);
+  }, persistErrors.length ? 502 : 200);
 });

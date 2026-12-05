@@ -100,6 +100,12 @@ export interface Ride {
 
   // Estimates (set at request time)
   estimated_fare_cup: number;
+  /** 00708 (TG-34): total raise the rider made, in % of the fare before it (0-50). */
+  fare_raise_pct?: number;
+  /** 00708: the raise in CUP, already inside estimated_fare_cup. */
+  fare_raise_cup?: number;
+  /** 00708: when the rider last raised. */
+  fare_raised_at?: string | null;
   estimated_distance_m: number;
   estimated_duration_s: number;
 

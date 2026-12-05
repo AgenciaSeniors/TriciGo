@@ -1,19 +1,20 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { pageShareMetadata } from '@/lib/siteMetadata';
 
 export const metadata: Metadata = {
-  title: 'Política de Prevención de Lavado de Dinero (AML) — TriciGo',
+  title: 'Política de Prevención de Lavado de Dinero (AML)',
   description:
     'Política AML y de uso aceptable de TriciGo: límites de recarga, monitoreo de fraude y derechos reservados de la plataforma.',
   alternates: {
     canonical: 'https://tricigo.com/aml',
   },
-  openGraph: {
+  ...pageShareMetadata({
     title: 'Política AML y de Uso Aceptable — TriciGo',
     description:
       'Política de prevención de lavado de dinero y uso aceptable de los créditos TriciCoin.',
     url: 'https://tricigo.com/aml',
-  },
+  }),
 };
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {

@@ -2,8 +2,8 @@ export { getSupabaseClient, getSupabaseAdmin, setSupabaseClient } from './client
 export * from './schemas';
 export * from './errors';
 export type { SupabaseClient } from './client';
-export { authService, isAccountDeletionRefusal, isRateLimitError } from './services/auth.service';
-export type { RateLimitError } from './services/auth.service';
+export { authService, isAccountDeletionRefusal, isRateLimitError, isSmsPausedError } from './services/auth.service';
+export type { RateLimitError, SmsPausedError } from './services/auth.service';
 export { poiService, TRICIGO_CATEGORIES } from './services/poi.service';
 export type { Poi, PoiInput, PoiSource, TriciGoCategory, PoiListFilters, PoiListResult } from './services/poi.service';
 export { walletService } from './services/wallet.service';
@@ -26,7 +26,7 @@ export { configureStorage, didAuthStorageReadFail, AUTH_STORAGE_KEY } from './cl
 export { serverNowMs, serverClockOffsetMs } from './serverClock';
 export { completeAuthCallback } from './authCallback';
 export type { AuthCallbackHooks, AuthCallbackOutcome } from './authCallback';
-export { uploadFileFromUri } from './services/_storage-upload';
+export { uploadFileFromUri, isDocumentLockedError } from './services/_storage-upload';
 export { customerService } from './services/customer.service';
 export { chatService, isFinalChatSendError } from './services/chat.service';
 export { incidentService } from './services/incident.service';
@@ -64,6 +64,9 @@ export type {
   OutreachChannel,
 } from './services/launch-pulse.service';
 export { rideAssistService, RIDE_ASSIST_UNAVAILABLE, isProposalGone } from './services/ride-assist.service';
+export { AppError } from './errors';
+export { fareRaiseService, FARE_RAISE_UNAVAILABLE } from './services/fare-raise.service';
+export type { FareRaiseResult, RideFareRaises, FareRaiseRow } from './services/fare-raise.service';
 export type {
   SupportWaitingRide,
   AssistOwner,
@@ -119,6 +122,10 @@ export {
   type CampaignSegment,
   type CampaignSendResult,
   type CampaignChannelResult,
+  PASSENGER_ONLY_SEGMENTS,
+  type SegmentCountKey,
+  type SegmentUser,
+  type SegmentPage,
 } from './services/campaign.service';
 export {
   teamService,
@@ -143,6 +150,9 @@ export {
   type PanelDriverListItem,
   type PanelRideFilters,
   type PanelDriverFilters,
+  type DriverConnectionFilter,
+  type DriverTripsFilter,
+  type DriverRegisteredFilter,
   type PanelRideDetail,
   type PanelDriverDocument,
   type PanelChurnRisk,

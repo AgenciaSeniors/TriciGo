@@ -1,4 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { COLORS, WEB_ORIGIN } from '../_shared/email-templates/_layout.ts';
 
 // Runs the real send-bulk-email handler (admin campaigns). supabase-js (esm.sh) is
 // replaced with a fake client over an in-memory users table, and fetch is stubbed so
@@ -16,6 +17,7 @@ const db = vi.hoisted(() => ({
   rpcError: null as { message: string } | null,
   sessions: {} as Record<string, string>,
   roles: {} as Record<string, string>,
+  promotions: {} as Record<string, string>,
 }));
 
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
@@ -35,7 +37,9 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
     q.single = () => Promise.resolve(
       table === 'users' && idEq && db.roles[idEq]
         ? { data: { role: db.roles[idEq] }, error: null }
-        : { data: null, error: { message: 'no rows' } },
+        : table === 'promotions' && idEq && db.promotions[idEq]
+          ? { data: { code: db.promotions[idEq] }, error: null }
+          : { data: null, error: { message: 'no rows' } },
     );
     q.then = (ok: (v: unknown) => unknown, ko: (e: unknown) => unknown) => {
       const rows = table !== 'users' ? [] : db.users.filter((u) =>
@@ -105,6 +109,7 @@ beforeEach(() => {
   db.proven = { [PROVEN]: 'Proven@x.test', [NO_OPT]: 'noopt@x.test' };
   db.sessions = { 'jwt-marketing': 'u-marketing', 'jwt-customer': 'u-customer' };
   db.roles = { 'u-marketing': 'marketing', 'u-customer': 'customer' };
+  db.promotions = {};
 });
 
 const campaign = () => handler(new Request('https://example.supabase.co/functions/v1/send-bulk-email', {
@@ -147,5 +152,55 @@ describe('send-bulk-email: who may send a campaign (00642)', () => {
   it('a customer may not', async () => {
     expect((await campaignAs('jwt-customer')).status).toBe(403);
     expect(sent).toEqual([]);
+  });
+});
+
+const campaignTo = (extra: Record<string, unknown> = {}) => handler(new Request('https://example.supabase.co/functions/v1/send-bulk-email', {
+  method: 'POST',
+  headers: { apikey: SERVICE_KEY, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ user_ids: [PROVEN], subject: 'Promo', body_html: '<p>Hola</p>', ...extra }),
+}));
+
+const provenUser = () => db.users.find((u) => u.id === PROVEN)!;
+
+// Campaign emails reach drivers and riders, so they get the same header as every other
+// email (#1290): the all-white logo on the brand orange, which Gmail's dark mode leaves
+// alone. The old hand-written page had no logo at all.
+describe('send-bulk-email: the campaign email uses the brand layout', () => {
+  it('has the shared header: one all-white logo on the brand orange, no dark-mode swap', async () => {
+    await campaignTo();
+    const { html } = sent[0];
+    const imgs = [...html.matchAll(/<img\b[^>]*>/g)].map((m) => m[0]);
+    expect(imgs).toHaveLength(1);
+    expect(imgs[0]).toContain(`src="${WEB_ORIGIN}/logo-email-on-orange.png"`);
+    const img = html.indexOf('<img');
+    expect(html.slice(html.lastIndexOf('<td', img), img)).toContain(`bgcolor="${COLORS.primary}"`);
+    expect(html).not.toMatch(/prefers-color-scheme/);
+  });
+
+  it('greets the recipient by name, escaped, and keeps the campaign body', async () => {
+    provenUser().full_name = 'Flor <b>';
+    await campaignTo({ body_html: '<p>Viaja el sábado</p>' });
+    expect(sent[0].html).toContain('Hola Flor &lt;b&gt;,');
+    // The layout turns every non-ASCII character into an entity (asciiSafeHtml).
+    expect(sent[0].html).toContain('<p>Viaja el s&#225;bado</p>');
+  });
+
+  it('without a name, the greeting is just "Hola,"', async () => {
+    provenUser().full_name = null;
+    await campaignTo();
+    expect(sent[0].html).toContain('Hola,');
+    expect(sent[0].html).not.toContain('Hola ,');
+  });
+
+  it('shows the promo code when the campaign has one', async () => {
+    db.promotions = { 'promo-1': 'VERANO<26>' };
+    await campaignTo({ promo_code_id: 'promo-1' });
+    expect(sent[0].html).toContain('VERANO&lt;26&gt;');
+  });
+
+  it('tells the reader how to stop getting these emails', async () => {
+    await campaignTo();
+    expect(sent[0].html).toContain('Responde a este mensaje y te damos de baja.');
   });
 });

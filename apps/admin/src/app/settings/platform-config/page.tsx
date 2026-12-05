@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { adminService } from '@tricigo/api/services/admin';
 import { notificationService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
-import { parseSupportPhones, SUPPORT_PHONES_CONFIG_KEY } from '@tricigo/utils';
+import { parseFareRaiseSteps, parseSupportPhones, SUPPORT_PHONES_CONFIG_KEY } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
 
@@ -66,6 +66,22 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   // ── Other ──
   cash_enabled: { type: 'text', helpKey: 'platform_config.cash_enabled_help' },
   wallet_enabled: { type: 'text', helpKey: 'platform_config.wallet_enabled_help' },
+  // ── Login-code SMS pause switch (00705) ──
+  // true stops every login-code SMS from send-sms-otp; SOS, trusted contacts and
+  // bulk SMS keep sending. Read on each request, so it takes effect at once.
+  sms_otp_paused: { type: 'select', helpKey: 'platform_config.sms_otp_paused_help', options: [{ label: 'false', value: 'false' }, { label: 'true', value: 'true' }] },
+  // ── SMS watchdogs (00710, TG-29) ──
+  // The SQL reads the numbers whether they are saved as numbers or as text, and the prefixes
+  // as a jsonb array or as comma-separated text (with or without the brackets).
+  sms_credit_alert_cooldown_min: { type: 'number', helpKey: 'platform_config.sms_credit_alert_cooldown_min_help' },
+  sms_login_watch_min_phones: { type: 'number', helpKey: 'platform_config.sms_login_watch_min_phones_help' },
+  sms_login_watch_window_min: { type: 'number', helpKey: 'platform_config.sms_login_watch_window_min_help' },
+  sms_login_watch_grace_min: { type: 'number', helpKey: 'platform_config.sms_login_watch_grace_min_help' },
+  sms_login_watch_silence_min: { type: 'number', helpKey: 'platform_config.sms_login_watch_silence_min_help' },
+  sms_login_watch_exclude_prefixes: { type: 'text', helpKey: 'platform_config.sms_login_watch_exclude_prefixes_help' },
+  sms_balance_empty_usd: { type: 'number', helpKey: 'platform_config.sms_balance_empty_usd_help' },
+  sms_balance_runway_alert_hours: { type: 'number', helpKey: 'platform_config.sms_balance_runway_alert_hours_help' },
+  sms_balance_urgent_realert_hours: { type: 'number', helpKey: 'platform_config.sms_balance_urgent_realert_hours_help' },
   // ── Operations notifications ──
   business_notification_email: { type: 'text', helpKey: 'platform_config.business_notification_email_help' },
   // ── Platform config ──
@@ -162,6 +178,11 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   support_alert_after_s: { type: 'number', helpKey: 'platform_config.support_alert_after_s_help' },
   support_offer_ttl_s: { type: 'number', helpKey: 'platform_config.support_offer_ttl_s_help' },
   support_proposal_ttl_s: { type: 'number', helpKey: 'platform_config.support_proposal_ttl_s_help' },
+  fare_raise_enabled: { type: 'select', helpKey: 'platform_config.fare_raise_enabled_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
+  fare_raise_after_s: { type: 'number', helpKey: 'platform_config.fare_raise_after_s_help' },
+  fare_raise_steps_pct: { type: 'text', helpKey: 'platform_config.fare_raise_steps_pct_help' },
+  fare_raise_max_pct: { type: 'number', helpKey: 'platform_config.fare_raise_max_pct_help' },
+  fare_raise_min_interval_s: { type: 'number', helpKey: 'platform_config.fare_raise_min_interval_s_help' },
   support_alert_email: { type: 'text', helpKey: 'platform_config.support_alert_email_help' },
   support_help_keepalive_s: { type: 'number', helpKey: 'platform_config.support_help_keepalive_s_help' },
 
@@ -219,13 +240,17 @@ export default function PlatformConfigPage() {
 
     // The support numbers are stored as "+<digits>, +<digits>". A value the apps
     // could not open is refused here instead of silently falling back on every phone.
+    // The raise steps go in as a jsonb array, the form raise_ride_fare and the apps read.
+    const steps = key === 'fare_raise_steps_pct' ? parseFareRaiseSteps(raw) : undefined;
     const value = key === SUPPORT_PHONES_CONFIG_KEY
       ? parseSupportPhones(raw)?.join(', ') ?? null
-      : raw;
+      : steps === null ? null : steps ? steps.join(', ') : raw;
     if (value === null) {
       setSavedKey(null);
       setErrorKey(key);
-      showToast('error', t('platform_config.support_whatsapp_phones_invalid'));
+      showToast('error', t(steps === null
+        ? 'platform_config.fare_raise_steps_pct_invalid'
+        : 'platform_config.support_whatsapp_phones_invalid'));
       return;
     }
 
@@ -234,7 +259,7 @@ export default function PlatformConfigPage() {
     setErrorKey(null);
 
     try {
-      await adminService.updatePlatformConfig(key, value);
+      await adminService.updatePlatformConfig(key, steps ?? value);
       setConfigs((prev) =>
         prev.map((c) => c.key === key ? { ...c, value } : c),
       );

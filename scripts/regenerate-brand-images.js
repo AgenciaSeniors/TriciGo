@@ -322,6 +322,13 @@ async function regenerateWordmarks() {
   const white = cloneImg(content);
   recolorComponents(white, WHITE, ORANGE);
 
+  // All-white wordmark (bolt, G and o too) for the email header, which sits
+  // on the orange band. The orange letters of the other variants would vanish
+  // on orange. See the header comment in email-templates/_layout.ts for why
+  // the logo lives on orange.
+  const mono = cloneImg(content);
+  recolorComponents(mono, WHITE, WHITE);
+
   // Same canvas sizes + filenames as today → zero code changes.
   const DARK_TARGETS = [
     ['apps/client/assets/logo-wordmark.png', 600, 143],
@@ -341,8 +348,13 @@ async function regenerateWordmarks() {
     ['apps/web/public/logo-email-dark.png', 504, 120],
     ['apps/admin/public/logo-wordmark-white.png', 400, 96],
   ];
+  const MONO_TARGETS = [
+    // 3x of the 168x40 <img> in email-templates/_layout.ts, like the others.
+    ['apps/web/public/logo-email-on-orange.png', 504, 120],
+  ];
   for (const [file, w, h] of DARK_TARGETS) await writePng(dark, w, h, P(file));
   for (const [file, w, h] of WHITE_TARGETS) await writePng(white, w, h, P(file));
+  for (const [file, w, h] of MONO_TARGETS) await writePng(mono, w, h, P(file));
 }
 
 // ---------- 2) notification-icon (client): drop frame + specks ----------
@@ -593,6 +605,12 @@ async function defringeWebIcons() {
 
 (async () => {
   await regenerateWordmarks();
+  // `--only=wordmarks` stops here, so adding a wordmark variant does not
+  // re-run the icon and sprite fixes below.
+  if (process.argv.includes('--only=wordmarks')) {
+    console.log('Done (wordmarks only).');
+    return;
+  }
   await fixNotificationIcon();
   await cleanStrays();
   await fixIconSeam(); // must run BEFORE regenerateIcon512 (512/192 derive from the master)

@@ -159,6 +159,25 @@ describe('onboardingService.addDocument', () => {
     });
   });
 
+  // storage-upload refuses a key the request URL would rewrite (TG-25): only a plain extension
+  // goes in, and a name with no usable one gets it from the type.
+  it.each([
+    ['x.pdf?#', 'application/pdf', 'pdf'],
+    ['x.jpg?#', 'image/png', 'jpg'],
+    ['scan', 'application/pdf', 'pdf'],
+    ['scan', 'image/png', 'jpg'],
+    ['contrato.final ', 'application/pdf', 'pdf'],
+    ['FOTO.JPEG', 'image/jpeg', 'jpeg'],
+  ])('builds a clean key for %j (%s): .%s', async (name, type, ext) => {
+    mockInvoke.mockResolvedValueOnce(ok({ path: 'x' }));
+    mockRpc.mockResolvedValueOnce(ok({ success: true, document: { id: 'doc-9' } }));
+
+    await onboardingService.addDocument('d-1', 'drivers_license', new File(['x'], name, { type }));
+
+    const path = String((mockInvoke.mock.calls[0]![1].body as FormData).get('path'));
+    expect(path).toMatch(new RegExp(`^driver-docs/d-1/drivers_license/drivers_license_\\d+\\.${ext}$`));
+  });
+
   it('records nothing when the upload fails', async () => {
     mockInvoke.mockResolvedValueOnce(ok({ error: 'forbidden' }));
 

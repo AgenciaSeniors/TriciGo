@@ -74,6 +74,7 @@ export type {
   TripLifecycleEvent,
 } from './mapLogger';
 export { generateHistoryCSV, generateWalletCSV } from './historyExport';
+export { csvCell } from './csvCell';
 export { clusterDestinations, scorePredictions } from './destinationPredictor';
 export { pinConfidence, pickerZoomFor, isNearScreenPoint, coordsEqual } from './mapPicker';
 export { trimNotes, ADDRESS_NOTES_MAX } from './addressNotes';
@@ -201,6 +202,15 @@ export {
   supportHelpWhatsAppText,
 } from './searchWait';
 export {
+  DEFAULT_FARE_RAISE_CONFIG,
+  fareRaiseAmount,
+  fareRaiseOptions,
+  fareRaiseCardState,
+  fareRaiseEligible,
+  parseFareRaiseSteps,
+} from './fareRaise';
+export type { FareRaiseConfig, FareRaiseOption, FareRaiseCardState } from './fareRaise';
+export {
   equalSplitSharePct,
   splitAmountTrc,
   requesterShareTrc,
@@ -261,3 +271,7 @@ export * from './motoDeportiva';
 
 export { localizeMapboxAddress } from './mapboxAddress';
 export { shouldSheetCloseOnBack } from './sheetBack';
+export * from './otpWait';
+
+export { shouldAskForStoreReview, STORE_REVIEW_MIN_DAYS } from './storeReview';
+export type { StoreReviewInput } from './storeReview';

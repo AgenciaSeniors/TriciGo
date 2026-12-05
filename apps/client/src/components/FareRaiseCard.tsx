@@ -1,0 +1,115 @@
+import React, { useEffect, useState } from 'react';
+import { View } from 'react-native';
+import { Text } from '@tricigo/ui/Text';
+import { Button } from '@tricigo/ui/Button';
+import { useTranslation } from '@tricigo/i18n';
+import { AppError, fareRaiseService, serverNowMs } from '@tricigo/api';
+import {
+  fareRaiseCardState,
+  fareRaiseEligible,
+  fareRaiseOptions,
+  formatCUP,
+  type FareRaiseConfig,
+} from '@tricigo/utils';
+import type { Ride } from '@tricigo/types';
+
+interface FareRaiseCardProps {
+  ride: Ride;
+  /** Re-reads the ride so the new price shows at once, not at the next 3 s poll. */
+  onRaised: () => void;
+}
+
+const KNOWN_ERRORS = new Set(['fare_changed', 'rider_balance_too_low', 'too_soon']);
+
+/**
+ * "Sube tu oferta" (TG-34, 00708). From 45 s of searching, the rider raises the fare by a step;
+ * every driver who had the offer gets it again at the new price.
+ */
+export function FareRaiseCard({ ride, onRaised }: FareRaiseCardProps) {
+  const { t } = useTranslation('rider');
+  const [config, setConfig] = useState<(FareRaiseConfig & { enabled: boolean }) | null>(null);
+  const [now, setNow] = useState(() => serverNowMs());
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    void fareRaiseService.getConfig().then((c) => alive && setConfig(c));
+    return () => { alive = false; };
+  }, []);
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(serverNowMs()), 1_000);
+    return () => clearInterval(id);
+  }, []);
+
+  if (!config) return null;
+  const raisePct = ride.fare_raise_pct ?? 0;
+  const raiseCup = ride.fare_raise_cup ?? 0;
+  const state = fareRaiseCardState(
+    {
+      enabled: config.enabled,
+      status: ride.status,
+      hasDriver: !!ride.driver_id,
+      eligible: fareRaiseEligible(ride),
+      startedAtMs: Math.max(Date.parse(ride.created_at), ride.scheduled_at ? Date.parse(ride.scheduled_at) : 0),
+      raisedAtMs: ride.fare_raised_at ? Date.parse(ride.fare_raised_at) : null,
+      raisePct,
+      nowMs: now,
+    },
+    config,
+  );
+  if (state === 'hidden') return null;
+
+  const options = fareRaiseOptions({ fareCup: ride.estimated_fare_cup, raisePct, raiseCup }, config);
+
+  const onRaise = async (stepPct: number) => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await fareRaiseService.raise(ride.id, stepPct, ride.estimated_fare_cup);
+      setNotice(t('home.fare_raise_done', { price: formatCUP(res.fareCup) }));
+      onRaised();
+    } catch (err) {
+      const code = err instanceof AppError ? err.code : '';
+      if (code === 'not_searching') return; // a driver took it: the ride poll moves the screen on
+      if (code === 'fare_changed') onRaised();
+      setNotice(t(KNOWN_ERRORS.has(code) ? `home.fare_raise_error_${code}` : 'home.fare_raise_error_generic'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <View className="w-full px-8 mb-4">
+      <View className="rounded-2xl border border-primary-500 bg-primary-500/[0.08] p-4">
+        <Text variant="body" className="font-bold mb-1">{t('home.fare_raise_title')}</Text>
+        {state === 'maxed' ? (
+          <Text variant="bodySmall" color="secondary">{t('home.fare_raise_maxed', { pct: raisePct })}</Text>
+        ) : (
+          <>
+            <Text variant="bodySmall" color="secondary" className="mb-3">{t('home.fare_raise_body')}</Text>
+            {state === 'options' && (
+              <View className="gap-2">
+                {options.map((o) => (
+                  <Button
+                    key={o.stepPct}
+                    title={t('home.fare_raise_option', { pct: o.stepPct, amount: formatCUP(o.addCup) })}
+                    variant="secondary"
+                    size="md"
+                    fullWidth
+                    disabled={busy}
+                    onPress={() => void onRaise(o.stepPct)}
+                  />
+                ))}
+              </View>
+            )}
+          </>
+        )}
+        {notice && (
+          <Text variant="caption" color="secondary" className="mt-3 text-center">{notice}</Text>
+        )}
+      </View>
+    </View>
+  );
+}

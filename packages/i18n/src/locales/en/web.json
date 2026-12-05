@@ -411,6 +411,15 @@
     "cta_delivery": "View delivery in progress"
   },
   "track": {
+    "fare_raise_title": "We haven't found a driver nearby yet",
+    "fare_raise_body": "If you raise your offer, more drivers can accept, including ones farther away.",
+    "fare_raise_option": "+{{pct}} % · +{{amount}}",
+    "fare_raise_done": "You raised your offer to {{price}}. We've told the drivers.",
+    "fare_raise_maxed": "You've already raised your offer to the maximum (+{{pct}} %).",
+    "fare_raise_error_fare_changed": "The price changed. Check the new price and try again.",
+    "fare_raise_error_rider_balance_too_low": "Your TriciCoin balance doesn't cover that price.",
+    "fare_raise_error_too_soon": "Wait a few seconds before raising your offer again.",
+    "fare_raise_error_generic": "We couldn't raise your offer. Try again.",
     "support_help_cta": "No driver showing up? Ask for help",
     "support_help_hint": "We help you get one on WhatsApp. The search keeps running meanwhile.",
     "support_help_again": "Open WhatsApp with support again",
