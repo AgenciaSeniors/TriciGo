@@ -157,6 +157,9 @@ export interface FareEstimate {
   zone_min_fare_cup?: number;
   /** Name of that zone, for the note under the price ("Aeropuerto José Martí"). */
   pricing_zone_name?: string;
+  /** The same quote for a delivery, which keeps its vehicle's price (00725). Present only
+   *  when a zone minimum lifted this passenger quote; read it with estimateForRideMode. */
+  delivery_estimate?: FareEstimate;
 }
 
 /** A row of get_zone_fare_minimums (00725): the zone minimum of one service for a route. */

@@ -27,9 +27,13 @@
 --      (false), the snapshot's two new columns, CHECK (pricing_rules.zone_id IS NULL).
 --   3. _zone_fare_minimum() (the one rule), _zone_fare_floor_enforced(),
 --      get_zone_fare_minimums() (the RPC the apps call; anon and authenticated).
---   4. Four live functions rewritten from production's bodies (md5-guarded):
---      tg_rides_validate_estimated_fare  ceiling counts the zone minimum; floor
---                                        behind the switch (DETAIL zone_fare_minimum)
+--   4. Two triggers: zones_fare_minimum_guard (a zone with minimums is changed or
+--      deleted only by a super admin; others may rename it) and zone_fare_minimums_cup
+--      (a minimum takes its CUP when it is added or its dollars change).
+--   5. Four live functions rewritten from production's bodies (md5-guarded):
+--      tg_rides_validate_estimated_fare  ceiling counts the zone minimum (times the
+--                                        surge and an active experiment, no 50 %);
+--                                        floor behind the switch (DETAIL zone_fare_minimum)
 --      _write_ride_estimate_snapshot     records zone_min_fare / pricing_zone_id
 --      _ride_service_change_error        the 5x range counts it; floor behind the switch
 --      recompute_cup_from_usd_prices     derives zone_fare_minimums.min_fare_cup
@@ -43,6 +47,13 @@
 -- A later migration that redefines any of the four functions must keep the lines
 -- marked 00725.
 --
+-- LOCKS: a client's ride insert reads pricing_rules (fare trigger) and then writes
+-- ride_pricing_snapshots (estimate snapshot); a ride with no session reads them the
+-- other way round. This migration takes both, and zones, in one LOCK at the start,
+-- with a lock_timeout under production's deadlock_timeout (1 s): in a lock cycle
+-- with a ride, the migration gives up and rolls back, never the ride's snapshot.
+-- If it fails with 55P03 or 40P01, run it again.
+--
 -- IDEMPOTENT: every step checks before it acts; re-running changes nothing.
 --
 -- ROLLBACK
@@ -51,6 +62,10 @@
 --   DROP FUNCTION public.get_zone_fare_minimums(double precision, double precision, double precision, double precision);
 --   DROP FUNCTION public._zone_fare_minimum(text, text, geography, geography);
 --   DROP FUNCTION public._zone_fare_floor_enforced();
+--   DROP TRIGGER zones_fare_minimum_guard ON public.zones;
+--   DROP FUNCTION public.tg_zones_fare_minimum_guard();
+--   DROP TRIGGER zone_fare_minimums_cup ON public.zone_fare_minimums;
+--   DROP FUNCTION public.tg_zone_fare_minimums_cup();
 --   ALTER TABLE public.pricing_rules DROP CONSTRAINT pricing_rules_zone_id_unused;
 --   ALTER TABLE public.ride_pricing_snapshots DROP COLUMN zone_min_fare, DROP COLUMN pricing_zone_id;
 --   DROP TABLE public.zone_fare_minimums;
@@ -58,7 +73,8 @@
 --   DELETE FROM public.platform_config WHERE key = 'zone_fare_floor_enforced';
 --   (zones.boundary can stay a MultiPolygon.)
 
-SET LOCAL lock_timeout = '5s';
+SET lock_timeout = '500ms';
+LOCK TABLE public.pricing_rules, public.ride_pricing_snapshots, public.zones IN ACCESS EXCLUSIVE MODE;
 
 -- ── Guard: the four functions are production's bodies (or this migration's) ──
 DO $guard$
@@ -67,9 +83,9 @@ BEGIN
   SELECT string_agg(e.name || ' ' || coalesce(md5(replace(p.prosrc, chr(13), '')) || '/' || length(replace(p.prosrc, chr(13), '')), 'missing'), ', ')
     INTO v_bad
   FROM (VALUES
-    ('tg_rides_validate_estimated_fare', '7640f61352e98a66fb890eb03f1f036c/3283', 'd86eba3bbdcc18f89a8fc8e7ccca49a8/4544'),
+    ('tg_rides_validate_estimated_fare', '7640f61352e98a66fb890eb03f1f036c/3283', 'dd6175282efbc6d805c19a77cedba82b/5319'),
     ('_write_ride_estimate_snapshot',    '34756a7ea1e38b482cd1c1e0aa9865a7/4248', '73b01d2c08c3df99ce319a203d380b55/4869'),
-    ('_ride_service_change_error',       'f782b9188ac8807f9592be7e5508e09e/3148', '6d9a7048068c1f5cfb0e5314f85a1b83/3715'),
+    ('_ride_service_change_error',       'f782b9188ac8807f9592be7e5508e09e/3148', 'f0a582bb615ed4c710e4973b7455a419/3825'),
     ('recompute_cup_from_usd_prices',    'efe8f2d7403b9637be4caff2250b841e/1300', '4109692d7eb7f65f82729fdf6f05d571/1466')
   ) AS e(name, old_sig, new_sig)
   LEFT JOIN pg_proc p ON p.proname = e.name AND p.pronamespace = 'public'::regnamespace
@@ -110,7 +126,7 @@ ON CONFLICT (id) DO NOTHING;
 -- ── 3. The minimums ──
 CREATE TABLE IF NOT EXISTS public.zone_fare_minimums (
   id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  zone_id      uuid NOT NULL REFERENCES public.zones(id) ON DELETE CASCADE,
+  zone_id      uuid NOT NULL REFERENCES public.zones(id) ON DELETE RESTRICT,
   service_type text NOT NULL REFERENCES public.service_type_configs(slug),
   min_fare_usd numeric NOT NULL CHECK (min_fare_usd > 0),
   min_fare_cup integer NOT NULL DEFAULT 0 CHECK (min_fare_cup >= 0),
@@ -146,6 +162,73 @@ REVOKE ALL ON public.zone_fare_minimums FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.zone_fare_minimums TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.zone_fare_minimums TO service_role;
 
+-- A minimum takes its CUP when it is added or its dollars change.
+CREATE OR REPLACE FUNCTION public.tg_zone_fare_minimums_cup()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  v_rate numeric;
+BEGIN
+  -- 00725: a minimum added, or its dollars changed, takes its CUP at once, with
+  -- the rate recompute_cup_from_usd_prices() uses.
+  SELECT usd_cup_rate INTO v_rate FROM public.exchange_rates WHERE is_current = true LIMIT 1;
+  IF v_rate IS NULL OR v_rate <= 0 THEN
+    SELECT (value #>> '{}')::numeric INTO v_rate FROM public.platform_config WHERE key = 'exchange_rate_fallback_cup';
+  END IF;
+  NEW.min_fare_cup := ROUND(NEW.min_fare_usd * COALESCE(v_rate, 520));
+  NEW.updated_at := now();
+  RETURN NEW;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.tg_zone_fare_minimums_cup() FROM PUBLIC, anon, authenticated;
+CREATE OR REPLACE TRIGGER zone_fare_minimums_cup
+  BEFORE INSERT OR UPDATE OF min_fare_usd ON public.zone_fare_minimums
+  FOR EACH ROW EXECUTE FUNCTION public.tg_zone_fare_minimums_cup();
+
+-- A zone with minimums is a price: only a super admin changes or deletes it.
+CREATE OR REPLACE FUNCTION public.tg_zones_fare_minimum_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+BEGIN
+  -- 00725: a zone with fare minimums is a price, and prices are the super
+  -- admin's (00292). Any other client may rename it, nothing else. SECURITY
+  -- INVOKER on purpose: current_user tells a client from the service role or a
+  -- migration.
+  IF current_user NOT IN ('anon', 'authenticated') OR public.is_super_admin() THEN
+    RETURN COALESCE(NEW, OLD);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.zone_fare_minimums m WHERE m.zone_id = OLD.id) THEN
+    RETURN COALESCE(NEW, OLD);
+  END IF;
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION USING
+      ERRCODE = 'P0001',
+      MESSAGE = 'Solo un super admin puede cambiar o borrar una zona con tarifa mínima.',
+      DETAIL = 'zone_super_admin_only';
+  END IF;
+  IF NEW.id IS DISTINCT FROM OLD.id
+     OR NEW.is_active IS DISTINCT FROM OLD.is_active
+     OR ST_AsBinary(NEW.boundary) IS DISTINCT FROM ST_AsBinary(OLD.boundary) THEN
+    RAISE EXCEPTION USING
+      ERRCODE = 'P0001',
+      MESSAGE = 'Solo un super admin puede cambiar o borrar una zona con tarifa mínima.',
+      DETAIL = 'zone_super_admin_only';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.tg_zones_fare_minimum_guard() FROM PUBLIC, anon, authenticated;
+CREATE OR REPLACE TRIGGER zones_fare_minimum_guard
+  BEFORE UPDATE OR DELETE ON public.zones
+  FOR EACH ROW EXECUTE FUNCTION public.tg_zones_fare_minimum_guard();
+
 INSERT INTO public.zone_fare_minimums (zone_id, service_type, min_fare_usd) VALUES
   ('c3f0a1e2-7d4b-4e8a-9b61-0a1f2e3d0725', 'auto_standard', 25),
   ('c3f0a1e2-7d4b-4e8a-9b61-0a1f2e3d0725', 'auto_confort', 30)
@@ -157,6 +240,8 @@ ON CONFLICT (key) DO NOTHING;
 ALTER TABLE public.ride_pricing_snapshots ADD COLUMN IF NOT EXISTS zone_min_fare integer;
 ALTER TABLE public.ride_pricing_snapshots ADD COLUMN IF NOT EXISTS pricing_zone_id uuid
   REFERENCES public.zones(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_ride_pricing_snapshots_pricing_zone_id
+  ON public.ride_pricing_snapshots (pricing_zone_id) WHERE pricing_zone_id IS NOT NULL;
 
 -- A pricing rule with a zone would be applied citywide by every app.
 DO $zone_check$
@@ -213,8 +298,8 @@ CREATE OR REPLACE FUNCTION public.get_zone_fare_minimums(
  SET search_path TO 'public', 'pg_catalog'
 AS $function$
   -- 00725: for the apps' quote. One row per service with a minimum for this
-  -- pickup and dropoff (passenger rides). Prices are public; the zones and the
-  -- table stay closed to clients.
+  -- pickup and dropoff (passenger rides). Prices are public; the
+  -- zone_fare_minimums table stays closed to clients.
   SELECT s.service_type, zm.min_fare_cup, zm.zone_name
   FROM (SELECT DISTINCT m.service_type FROM public.zone_fare_minimums m WHERE m.is_active) s
   CROSS JOIN LATERAL public._zone_fare_minimum(
@@ -249,6 +334,7 @@ DECLARE
   v_route_km numeric;
   v_ceiling numeric;
   v_zone_min integer;
+  v_zone_mult numeric := 1;
 BEGIN
   -- 00631: the only surge left is the weather one, which get_weather_surge()
   -- keeps in [1, 3]. A client may not declare more (the snapshot keeps it and
@@ -314,7 +400,7 @@ BEGIN
   -- driver a share of it, so the fare a client declares must be one the
   -- tariff could produce: the most expensive band of the service, a route of
   -- 4 x the straight distance + 5 km driven at 10 km/h (6 min per km), the
-  -- surge, and 50 % on top. 00725: never under the zone minimum.
+  -- surge, and 50 % on top. 00725: and the zone minimum, below.
   IF v_client THEN
     SELECT max(t.base_fare_cup), max(t.per_km_rate_cup), max(t.per_minute_rate_cup), max(t.min_fare_cup)
       INTO v_base, v_per_km, v_per_min, v_min_fare
@@ -328,10 +414,26 @@ BEGIN
 
     v_route_km := ST_Distance(NEW.pickup_location, NEW.dropoff_location) / 1000.0 * 4 + 5;
     v_ceiling := ceil(
-      GREATEST(COALESCE(v_min_fare, 0), COALESCE(v_zone_min, 0),
+      GREATEST(COALESCE(v_min_fare, 0),
                COALESCE(v_base, 0) + COALESCE(v_per_km, 0) * v_route_km
                  + COALESCE(v_per_min, 0) * v_route_km * 6)
       * NEW.surge_multiplier * 1.5);
+
+    -- 00725: the zone minimum times the surge and the highest active pricing
+    -- experiment of the service. No 50 % on top: that margin is for the route,
+    -- and the minimum does not depend on it (a promo above the commission pays
+    -- the driver a share of whatever fits under the ceiling).
+    IF v_zone_min IS NOT NULL THEN
+      BEGIN
+        SELECT GREATEST(1, COALESCE(max(GREATEST(e.variant_a_multiplier, e.variant_b_multiplier)), 1))
+          INTO v_zone_mult
+        FROM public.pricing_experiments e
+        WHERE e.status = 'active' AND e.service_type = NEW.service_type;
+      EXCEPTION WHEN OTHERS THEN
+        v_zone_mult := 1.5;
+      END;
+      v_ceiling := GREATEST(v_ceiling, ceil(v_zone_min * NEW.surge_multiplier * v_zone_mult));
+    END IF;
 
     IF v_ceiling > 0 AND NEW.estimated_fare_cup > v_ceiling THEN
       RAISE EXCEPTION USING
@@ -537,10 +639,15 @@ BEGIN
     RETURN 'fare_below_minimum';
   END IF;
   -- 00725: the zone minimum of the new type (the airport). It always widens the
-  -- range below; it is a floor only with zone_fare_floor_enforced on.
-  SELECT zm.min_fare_cup INTO v_zone_min
-  FROM public._zone_fare_minimum(p_service_type, p_ride.ride_mode,
-                                 p_ride.pickup_location, p_ride.dropoff_location) zm;
+  -- range below; it is a floor only with zone_fare_floor_enforced on. A failed
+  -- lookup means no zone.
+  BEGIN
+    SELECT zm.min_fare_cup INTO v_zone_min
+    FROM public._zone_fare_minimum(p_service_type, p_ride.ride_mode,
+                                   p_ride.pickup_location, p_ride.dropoff_location) zm;
+  EXCEPTION WHEN OTHERS THEN
+    v_zone_min := NULL;
+  END;
   IF v_zone_min IS NOT NULL AND p_fare_cup < v_zone_min AND public._zone_fare_floor_enforced() THEN
     RETURN 'fare_below_minimum';
   END IF;
@@ -617,7 +724,8 @@ BEGIN
     WHERE p.pronamespace = 'public'::regnamespace
       AND p.proname IN ('tg_rides_validate_estimated_fare', '_write_ride_estimate_snapshot',
                         '_ride_service_change_error', 'recompute_cup_from_usd_prices',
-                        '_zone_fare_minimum', '_zone_fare_floor_enforced', 'get_zone_fare_minimums')
+                        '_zone_fare_minimum', '_zone_fare_floor_enforced', 'get_zone_fare_minimums',
+                        'tg_zones_fare_minimum_guard', 'tg_zone_fare_minimums_cup')
       AND position(chr(13) IN p.prosrc) > 0
   LOOP
     EXECUTE replace(pg_get_functiondef(r.oid), chr(13), '');
@@ -634,13 +742,15 @@ DECLARE
 BEGIN
   SELECT string_agg(e.name || ' ' || coalesce(md5(p.prosrc) || '/' || length(p.prosrc), 'missing'), ', ') INTO v_bad
   FROM (VALUES
-    ('tg_rides_validate_estimated_fare', 'd86eba3bbdcc18f89a8fc8e7ccca49a8/4544'),
+    ('tg_rides_validate_estimated_fare', 'dd6175282efbc6d805c19a77cedba82b/5319'),
     ('_write_ride_estimate_snapshot',    '73b01d2c08c3df99ce319a203d380b55/4869'),
-    ('_ride_service_change_error',       '6d9a7048068c1f5cfb0e5314f85a1b83/3715'),
+    ('_ride_service_change_error',       'f0a582bb615ed4c710e4973b7455a419/3825'),
     ('recompute_cup_from_usd_prices',    '4109692d7eb7f65f82729fdf6f05d571/1466'),
     ('_zone_fare_minimum',               '3f4a1762f7f0dbcccb0f914bbc74ee6e/590'),
     ('_zone_fare_floor_enforced',        'a3f02230034f885ec2fd326084c5f17e/303'),
-    ('get_zone_fare_minimums',           'd510a1e8daf1644834fc8231a584ba7d/603')
+    ('get_zone_fare_minimums',           '0b6520f29087eec59ac15697ebc4b226/609'),
+    ('tg_zones_fare_minimum_guard',      '6a5ad302d949288d725a4c0270995c81/1109'),
+    ('tg_zone_fare_minimums_cup',        'a35ea57df0979e649ac43cda315bb2ef/546')
   ) AS e(name, sig)
   LEFT JOIN pg_proc p ON p.proname = e.name AND p.pronamespace = 'public'::regnamespace
   WHERE coalesce(md5(p.prosrc) || '/' || length(p.prosrc), '') <> e.sig;
@@ -675,6 +785,21 @@ BEGIN
     RAISE EXCEPTION '00725: pricing_rules_zone_id_unused is missing';
   END IF;
 
+  SELECT count(*) INTO v_n FROM pg_trigger
+  WHERE NOT tgisinternal AND tgenabled = 'O'
+    AND ((tgrelid = 'public.zones'::regclass AND tgname = 'zones_fare_minimum_guard'
+          AND tgfoid = 'public.tg_zones_fare_minimum_guard()'::regprocedure)
+      OR (tgrelid = 'public.zone_fare_minimums'::regclass AND tgname = 'zone_fare_minimums_cup'
+          AND tgfoid = 'public.tg_zone_fare_minimums_cup()'::regprocedure));
+  IF v_n <> 2 THEN
+    RAISE EXCEPTION '00725: the zone triggers are missing (% of 2)', v_n;
+  END IF;
+
+  IF (SELECT confdeltype FROM pg_constraint WHERE conrelid = 'public.zone_fare_minimums'::regclass
+      AND contype = 'f' AND confrelid = 'public.zones'::regclass) IS DISTINCT FROM 'r' THEN
+    RAISE EXCEPTION '00725: zone_fare_minimums.zone_id must be ON DELETE RESTRICT';
+  END IF;
+
   -- The rule itself, on the seeded airport (while it and its Auto minimum are on):
   -- Terminal 3 to Vedado has the Auto minimum; Terminal 3 to Terminal 1 (both
   -- inside) and a delivery have none.
@@ -694,3 +819,5 @@ BEGIN
   END IF;
 END
 $check$;
+
+RESET lock_timeout;

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { useTranslation } from '@tricigo/i18n';
-import { formatTRC, formatTRCasUSD, formatCUP, findNearestPreset, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill } from '@tricigo/utils';
+import { formatTRC, formatTRCasUSD, formatCUP, findNearestPreset, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, getErrorMessage, trimNotes, discountBaseCup, estimateForRideMode, isSignupPromoCode, signupPromoAction, signupPromoPrefill } from '@tricigo/utils';
 import type { LocationPreset } from '@tricigo/utils';
 import { rideService, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, type SignupPromotion } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug, PaymentMethod, NearbyVehicle, VehicleType, CorporateAccount, PackageCategory, RidePreferences } from '@tricigo/types';
@@ -132,7 +132,7 @@ export default function BookPage() {
   const [estimateLoading, setEstimateLoading] = useState(false);
   const [deliveryVehicle, setDeliveryVehicle] = useState<ServiceTypeSlug>('moto_standard');
   const selectedEstimate = serviceType === 'mensajeria'
-    ? allEstimates[deliveryVehicle] || null
+    ? estimateForRideMode(allEstimates[deliveryVehicle], true) || null
     : allEstimates[serviceType] || null;
 
   // Deep link: /book?service=<slug> preselects the service. Campaign CTAs use
@@ -878,9 +878,10 @@ export default function BookPage() {
         });
         setAllEstimates(prev => ({ ...prev, [activeSlug]: reEstimated }));
         fareEstimatedAtRef.current = Date.now();
-        freshEstimate = reEstimated;
+        // A delivery keeps its vehicle's price, without the zone minimum (00725).
+        freshEstimate = estimateForRideMode(reEstimated, isDelivery) ?? reEstimated;
         const oldFare = selectedEstimate.estimated_fare_cup;
-        const newFare = reEstimated.estimated_fare_cup;
+        const newFare = freshEstimate.estimated_fare_cup;
         if (oldFare > 0 && Math.abs(newFare - oldFare) / oldFare > 0.05) {
           setError(t('book.price_updated', {
             defaultValue: `El precio se actualizó de ${formatCUP(oldFare)} a ${formatCUP(newFare)}. Revisa y confirma de nuevo.`,
@@ -1411,7 +1412,7 @@ export default function BookPage() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', opacity: pickup && dropoff ? 1 : 0.5, pointerEvents: pickup && dropoff ? 'auto' : 'none' }}>
                 {SERVICE_TYPE_KEYS.filter((svc) => svc.slug !== 'moto_deportiva' || motoCard.visible).map((svc) => {
                   const isMensajeria = svc.slug === 'mensajeria';
-                  const est = isMensajeria ? allEstimates[deliveryVehicle] : allEstimates[svc.slug];
+                  const est = isMensajeria ? estimateForRideMode(allEstimates[deliveryVehicle], true) : allEstimates[svc.slug];
                   const isSelected = serviceType === svc.slug;
                   const isLoading = estimateLoading && !est;
                   const vt = serviceTypeToVehicleType(svc.slug) as VehicleType | null;
@@ -1543,7 +1544,7 @@ export default function BookPage() {
                     { slug: 'auto_standard' as ServiceTypeSlug, icon: '/images/vehicles/auto.png', label: 'Auto' },
                     { slug: 'auto_confort' as ServiceTypeSlug, icon: '/images/vehicles/confort.png', label: 'Confort' },
                   ]).map(v => {
-                    const vEst = allEstimates[v.slug];
+                    const vEst = estimateForRideMode(allEstimates[v.slug], true);
                     return (
                     <button key={v.slug} type="button"
                       onClick={() => setDeliveryVehicle(v.slug)}

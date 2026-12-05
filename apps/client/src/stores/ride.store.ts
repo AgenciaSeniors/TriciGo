@@ -17,7 +17,7 @@ import type {
 } from '@tricigo/types';
 import type { GeoPoint } from '@tricigo/utils';
 import type { SignupPromotion } from '@tricigo/api';
-import { logger, deliveryVehicleToSlug } from '@tricigo/utils';
+import { logger, deliveryVehicleToSlug, estimateForRideMode } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { createSplitReader, reconcileSplit, upsertSplit, withConfirmedTip } from './rideSplits';
 
@@ -344,7 +344,7 @@ export const useRideStore = create<RideState>((set, get) => {
         serviceType === 'mensajeria' && s.draft.delivery.deliveryVehicleType
           ? deliveryVehicleToSlug(s.draft.delivery.deliveryVehicleType)
           : serviceType;
-      const candidate = s.allFareEstimates?.[effSlug] ?? null;
+      const candidate = estimateForRideMode(s.allFareEstimates?.[effSlug], serviceType === 'mensajeria') ?? null;
       if (candidate) {
         return {
           draft: { ...s.draft, serviceType },
@@ -500,7 +500,7 @@ export const useRideStore = create<RideState>((set, get) => {
       // el precio del vehículo anterior. Alinea con la web.
       const vt = delivery.deliveryVehicleType;
       if (field === 'deliveryVehicleType' && s.draft.serviceType === 'mensajeria' && vt) {
-        const candidate = s.allFareEstimates?.[deliveryVehicleToSlug(vt)] ?? null;
+        const candidate = estimateForRideMode(s.allFareEstimates?.[deliveryVehicleToSlug(vt)], true) ?? null;
         if (candidate) {
           return { draft: { ...s.draft, delivery }, fareEstimate: candidate, fareEstimatedAt: Date.now() };
         }

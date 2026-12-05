@@ -2,7 +2,7 @@ import { useEffect, useRef, useCallback, useState } from 'react';
 import i18next from 'i18next';
 import Toast from 'react-native-toast-message';
 import { rideService, deliveryService, walletService, corporateService, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
-import { trackEvent, getErrorMessage, logger, mapLogger, deliveryVehicleToSlug, haversineDistance, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba } from '@tricigo/utils';
+import { trackEvent, getErrorMessage, logger, mapLogger, deliveryVehicleToSlug, haversineDistance, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, estimateForRideMode, isLocationInCuba } from '@tricigo/utils';
 import { isDeliveryDraftComplete } from '@/lib/bookingCta';
 import { promoNeedsRevalidation } from '@/lib/promoRefresh';
 import { RIDE_CONFIG } from '@/config/ride';
@@ -27,7 +27,8 @@ function promoEstimateOf(state: ReturnType<typeof useRideStore.getState>) {
     d.serviceType === 'mensajeria' && d.delivery.deliveryVehicleType
       ? deliveryVehicleToSlug(d.delivery.deliveryVehicleType)
       : d.serviceType;
-  return state.allFareEstimates?.[slug] ?? state.fareEstimate;
+  // A delivery reads its own copy of the vehicle's quote (00725).
+  return estimateForRideMode(state.allFareEstimates?.[slug], d.serviceType === 'mensajeria') ?? state.fareEstimate;
 }
 
 /**
@@ -164,7 +165,7 @@ export function useRideActions() {
           ? deliveryVehicleToSlug(draft.delivery.deliveryVehicleType)
           : draft.serviceType;
 
-      const estimate = await rideService.getLocalFareEstimate({
+      const quote = await rideService.getLocalFareEstimate({
         service_type: primarySlug,
         pickup_lat: draft.pickup.location.latitude,
         pickup_lng: draft.pickup.location.longitude,
@@ -172,6 +173,10 @@ export function useRideActions() {
         dropoff_lng: draft.dropoff.location.longitude,
         waypoints: validWaypoints.length > 0 ? validWaypoints : undefined,
       });
+      // A delivery keeps its vehicle's price, without the zone minimum (00725).
+      // allFareEstimates keeps the whole quote: the passenger card of the same
+      // vehicle reads it.
+      const estimate = estimateForRideMode(quote, draft.serviceType === 'mensajeria') ?? quote;
       setFareEstimate(estimate);
 
       // Partner-place discount for this destination. Display only: the amount
@@ -209,7 +214,7 @@ export function useRideActions() {
       const { setAllFareEstimates } = useRideStore.getState();
       // Seed with current estimate
       const estimates: Partial<Record<import('@tricigo/types').ServiceTypeSlug, import('@tricigo/types').FareEstimate>> = {
-        [primarySlug]: estimate,
+        [primarySlug]: quote,
       };
       setAllFareEstimates({ ...estimates });
       // Fire background estimates
@@ -388,7 +393,8 @@ export function useRideActions() {
       d.serviceType === 'mensajeria' && d.delivery.deliveryVehicleType
         ? deliveryVehicleToSlug(d.delivery.deliveryVehicleType)
         : d.serviceType;
-    const selectedFare = allFareEstimates?.[effectiveServiceType] ?? fareEstimate;
+    const selectedFare =
+      estimateForRideMode(allFareEstimates?.[effectiveServiceType], d.serviceType === 'mensajeria') ?? fareEstimate;
     if (!d.pickup || !d.dropoff) {
       isSubmittingRef.current = false;
       pendingRequestIdRef.current = null;

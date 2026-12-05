@@ -81,6 +81,17 @@ INSERT INTO public.zones (id, name, type, boundary, is_active) VALUES
 ALTER TABLE public.zones ENABLE ROW LEVEL SECURITY;
 CREATE POLICY z_select ON public.zones FOR SELECT USING (true);
 CREATE POLICY z_admin ON public.zones USING (public.is_admin());
+-- Production's grants on zones (2026-12-05): authenticated may write; RLS decides.
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.zones TO anon, authenticated;
+
+-- What the fare trigger reads of the pricing experiments (none exist in production).
+CREATE TABLE public.pricing_experiments (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name text NOT NULL DEFAULT 'rehearsal',
+  status text NOT NULL DEFAULT 'draft',
+  variant_a_multiplier numeric(3,2) NOT NULL DEFAULT 1.0,
+  variant_b_multiplier numeric(3,2) NOT NULL DEFAULT 1.0,
+  service_type text);
 
 CREATE TABLE public.pricing_rules (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

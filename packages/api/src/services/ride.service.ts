@@ -496,7 +496,9 @@ export const rideService = {
     }
 
     // 00725: the zone minimum (the airport) works like the band's minimum fare.
-    // It is reported only when it is what lifted the floor.
+    // It is reported only when it is what lifted the floor. A delivery keeps the
+    // band's minimum (the server leaves deliveries out of the zone).
+    const bandMinFare = minFare;
     const zoneMin = zoneMinimums.find((z) => z.service_type === params.service_type);
     let zoneMinApplied: ZoneFareMinimum | undefined;
     if (zoneMin && Number(zoneMin.min_fare_cup) > minFare) {
@@ -543,21 +545,23 @@ export const rideService = {
 
     // Calculate fare using pure function — uses fareDuration (neutral)
     const isCargo = params.service_type === 'triciclo_cargo';
-    const fareResult = isCargo
-      ? calculateCargoFare({
-          durationMin: fareDurationMin > 0 ? fareDurationMin : 60, // default 1 hour
-          baseFare,
-          perMinRate,
-          minimumFare: minFare,
-        })
-      : calculateBaseFare({
-          distanceKm,
-          durationMin: fareDurationMin,
-          baseFare,
-          perKmRate,
-          perMinRate,
-          minimumFare: minFare,
-        });
+    const fareWithMinimum = (minimumFare: number) =>
+      isCargo
+        ? calculateCargoFare({
+            durationMin: fareDurationMin > 0 ? fareDurationMin : 60, // default 1 hour
+            baseFare,
+            perMinRate,
+            minimumFare,
+          })
+        : calculateBaseFare({
+            distanceKm,
+            durationMin: fareDurationMin,
+            baseFare,
+            perKmRate,
+            perMinRate,
+            minimumFare,
+          });
+    const fareResult = fareWithMinimum(minFare);
 
     // ─── Weather surge (global, the only surge left) ───
     // Bad weather (rain / storm / extreme / cold front) is the sole factor that
@@ -570,9 +574,8 @@ export const rideService = {
       surgeType = 'weather';
     }
 
-    let surgedFare = applySurge(fareResult.fare, surgeMultiplier);
-
     // ─── A/B Pricing Experiment (conditional user check) ───
+    let experimentMultiplier = 1.0;
     try {
       const experiment = experimentResult.data;
       if (experiment) {
@@ -585,9 +588,9 @@ export const rideService = {
           const variant = isVariantB ? 'b' : 'a';
           const multiplier = isVariantB ? experiment.variant_b_multiplier : experiment.variant_a_multiplier;
 
-          // Apply experiment multiplier to fare
+          // Applied to the fare below.
           if (multiplier && multiplier !== 1.0) {
-            surgedFare = Math.round(surgedFare * multiplier);
+            experimentMultiplier = multiplier;
           }
 
           // Increment rides counter (non-blocking, fire-and-forget). A quote made for someone
@@ -613,76 +616,104 @@ export const rideService = {
           perKmCup: svcConfig.per_km_rate_cup,
         })
       : 0;
-    const totalFare = surgedFare + stopsSurchargeCup;
-
-    // ─── Exchange Rate: convert CUP → TRC ───
-    const estimatedFareTrc = cupToTrc(totalFare);
-
-    // ─── Fare Range (min-max considering traffic variance) ───
-    // The stops' surcharge is fixed: it moves both ends by the same amount.
-    const fareRange = calculateFareRange({
-      fareCup: surgedFare,
-      surgeMultiplier,
-      exchangeRate,
-    });
     const stopsSurchargeTrc = cupToTrc(stopsSurchargeCup);
 
-    // ─── Insurance Premium (optional) ───
-    let insurancePremiumCup: number | undefined;
-    let insurancePremiumTrc: number | undefined;
-    let insuranceAvailable = false;
-    let insuranceCoverageDesc: string | undefined;
-
+    // ─── Insurance (optional) ───
+    let insuranceConfig: TripInsuranceConfig | null = null;
     try {
-      const insuranceConfig = await this.getInsuranceConfig(params.service_type);
-      if (insuranceConfig) {
-        insuranceAvailable = true;
-        const premium = this.calculateInsurancePremium(totalFare, insuranceConfig);
-        insurancePremiumCup = premium;
-        insurancePremiumTrc = cupToTrc(premium);
-        insuranceCoverageDesc = insuranceConfig.coverage_description_es;
-      }
+      insuranceConfig = await this.getInsuranceConfig(params.service_type);
     } catch {
       // Insurance not available — not critical
     }
 
-    return {
-      service_type: params.service_type,
-      estimated_fare_cup: totalFare,
-      estimated_fare_trc: estimatedFareTrc,
-      stops_surcharge_cup: stopsSurchargeCup,
-      estimated_distance_m: Math.round(roadDistance),
-      // BUG-221 (final): expose PER-VEHICLE duration to the client so each
-      // card shows the realistic ETA for that specific service (moto 25,
-      // triciclo 64, auto 30, confort 28). The FARE component still uses
-      // fareDuration (neutral 40 km/h) internally so slow vehicles aren't
-      // punished — but the user-facing "min" reflects what they'll actually
-      // experience in the trip.
-      estimated_duration_s: displayDuration,
-      surge_multiplier: surgeMultiplier,
-      surge_type: surgeType,
-      pricing_rule_id: ruleId,
-      per_km_rate_cup: perKmRate,
-      base_fare_cup: baseFare,
-      per_minute_rate_cup: perMinRate,
-      min_fare_applied: fareResult.minFareApplied,
-      // BUG-fare-audit-followup Cambio 3: exponer el min_fare efectivo
-      // (puede venir de la pricing rule o del service default) para que
-      // el client lo pase a createRide y el RPC lo use como floor.
-      min_fare_cup: minFare,
-      exchange_rate_usd_cup: exchangeRate,
-      fare_range_min_cup: fareRange.minFareCup + stopsSurchargeCup,
-      fare_range_max_cup: fareRange.maxFareCup + stopsSurchargeCup,
-      fare_range_min_trc: fareRange.minFareTrc + stopsSurchargeTrc,
-      fare_range_max_trc: fareRange.maxFareTrc + stopsSurchargeTrc,
-      insurance_premium_cup: insurancePremiumCup,
-      insurance_premium_trc: insurancePremiumTrc,
-      insurance_available: insuranceAvailable,
-      insurance_coverage_desc: insuranceCoverageDesc,
-      ...(zoneMinApplied && fareResult.minFareApplied
-        ? { zone_min_fare_cup: minFare, pricing_zone_name: zoneMinApplied.zone_name }
-        : {}),
+    // The quote for a fare (the passenger one, and the delivery one when a zone
+    // minimum applies): surge, experiment, stops, range and insurance on top.
+    const buildEstimate = (
+      fare: { fare: number; minFareApplied: boolean },
+      floorCup: number,
+      zone: ZoneFareMinimum | undefined,
+    ): FareEstimate => {
+      let surgedFare = applySurge(fare.fare, surgeMultiplier);
+      if (experimentMultiplier !== 1.0) {
+        surgedFare = Math.round(surgedFare * experimentMultiplier);
+      }
+      const totalFare = surgedFare + stopsSurchargeCup;
+
+      // ─── Exchange Rate: convert CUP → TRC ───
+      const estimatedFareTrc = cupToTrc(totalFare);
+
+      // ─── Fare Range (min-max considering traffic variance) ───
+      // The stops' surcharge is fixed: it moves both ends by the same amount.
+      const fareRange = calculateFareRange({
+        fareCup: surgedFare,
+        surgeMultiplier,
+        exchangeRate,
+      });
+
+      // ─── Insurance Premium (optional) ───
+      let insurancePremiumCup: number | undefined;
+      let insurancePremiumTrc: number | undefined;
+      let insuranceAvailable = false;
+      let insuranceCoverageDesc: string | undefined;
+
+      try {
+        if (insuranceConfig) {
+          insuranceAvailable = true;
+          const premium = this.calculateInsurancePremium(totalFare, insuranceConfig);
+          insurancePremiumCup = premium;
+          insurancePremiumTrc = cupToTrc(premium);
+          insuranceCoverageDesc = insuranceConfig.coverage_description_es;
+        }
+      } catch {
+        // Insurance not available — not critical
+      }
+
+      return {
+        service_type: params.service_type,
+        estimated_fare_cup: totalFare,
+        estimated_fare_trc: estimatedFareTrc,
+        stops_surcharge_cup: stopsSurchargeCup,
+        estimated_distance_m: Math.round(roadDistance),
+        // BUG-221 (final): expose PER-VEHICLE duration to the client so each
+        // card shows the realistic ETA for that specific service (moto 25,
+        // triciclo 64, auto 30, confort 28). The FARE component still uses
+        // fareDuration (neutral 40 km/h) internally so slow vehicles aren't
+        // punished — but the user-facing "min" reflects what they'll actually
+        // experience in the trip.
+        estimated_duration_s: displayDuration,
+        surge_multiplier: surgeMultiplier,
+        surge_type: surgeType,
+        pricing_rule_id: ruleId,
+        per_km_rate_cup: perKmRate,
+        base_fare_cup: baseFare,
+        per_minute_rate_cup: perMinRate,
+        min_fare_applied: fare.minFareApplied,
+        // BUG-fare-audit-followup Cambio 3: exponer el min_fare efectivo
+        // (puede venir de la pricing rule o del service default) para que
+        // el client lo pase a createRide y el RPC lo use como floor.
+        min_fare_cup: floorCup,
+        exchange_rate_usd_cup: exchangeRate,
+        fare_range_min_cup: fareRange.minFareCup + stopsSurchargeCup,
+        fare_range_max_cup: fareRange.maxFareCup + stopsSurchargeCup,
+        fare_range_min_trc: fareRange.minFareTrc + stopsSurchargeTrc,
+        fare_range_max_trc: fareRange.maxFareTrc + stopsSurchargeTrc,
+        insurance_premium_cup: insurancePremiumCup,
+        insurance_premium_trc: insurancePremiumTrc,
+        insurance_available: insuranceAvailable,
+        insurance_coverage_desc: insuranceCoverageDesc,
+        ...(zone && fare.minFareApplied
+          ? { zone_min_fare_cup: floorCup, pricing_zone_name: zone.zone_name }
+          : {}),
+      };
     };
+
+    const estimate = buildEstimate(fareResult, minFare, zoneMinApplied);
+    // A delivery keeps its vehicle's price: when the zone minimum is what set
+    // this fare, the delivery copy is the same quote with the band's minimum.
+    if (zoneMinApplied && fareResult.minFareApplied) {
+      estimate.delivery_estimate = buildEstimate(fareWithMinimum(bandMinFare), bandMinFare, undefined);
+    }
+    return estimate;
   },
 
   /**

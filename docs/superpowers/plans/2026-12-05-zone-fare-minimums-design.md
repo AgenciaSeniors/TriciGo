@@ -79,7 +79,7 @@ How the app learns the minimum:
 
   | Column | Meaning |
   |---|---|
-  | `zone_id` | FK to `zones`, `ON DELETE CASCADE` |
+  | `zone_id` | FK to `zones`, `ON DELETE RESTRICT` |
   | `service_type` | `auto_standard`, `auto_confort`, … (UNIQUE with `zone_id`) |
   | `min_fare_usd` | The minimum, source of truth (`> 0`) |
   | `min_fare_cup` | Derived from the current exchange rate |
@@ -116,8 +116,9 @@ How the app learns the minimum:
 - **`get_zone_fare_minimums(pickup_lat, pickup_lng, dropoff_lat, dropoff_lng)`**: the RPC for the
   apps. Returns one row per service with a minimum for that pair of points (service, CUP, zone
   name). Executable by `anon` and `authenticated` (the web quotes before sign-in).
-- **Ceiling (00631), patched in place:** `GREATEST(highest band minimum, zone minimum, route
-  formula) × surge × 1.5`. Without this, a legitimate short airport ride is rejected: Auto from the
+- **Ceiling (00631), patched in place:** `GREATEST(GREATEST(highest band minimum, route formula) ×
+  surge × 1.5, zone minimum × surge × highest active experiment)`. The zone term has no 50 % on top
+  (see "Promo collusion" under Risks). Without this, a legitimate short airport ride is rejected: Auto from the
   terminal to a hostel 500 m away has a ceiling of 19,980 CUP today, under the 24,500 minimum
   (Confort: 27,600 under 29,400).
 - **Floor, patched in place:** for clients, a fare under the zone minimum is rejected with `P0001`,
@@ -233,6 +234,23 @@ production steps can go in any order:
 - The weather surge multiplies the minimum, as it does with every band minimum.
 - The server still does not recompute the fare (pre-existing): between the floor and the ceiling,
   a modified client can declare less. The switch closes that only for the zone minimum.
+- **Promo collusion (money review, 2026-12-05).** A promo above the commission (25 % against 15 %)
+  pays the driver 10 % of whatever fare fits under the ceiling, once per phone. The zone term of
+  the ceiling is the minimum times the declared surge and the highest active experiment, with no
+  50 % on top: at surge 3 a 500 m airport Auto tops out at 73,500 CUP (7,350 for the driver),
+  against 59,887 outside the zone. With the 50 % it was 110,250. The real lever is the surge: the
+  client declares it and 00631 only bounds it to [1, 3]. Tying it to `get_weather_surge()` would
+  close this for every ride; it is a follow-up, not part of this change.
+- **Deliveries (money and access reviews).** The apps quote a delivery with the vehicle's slug and
+  keep one quote per slug, shared with the passenger card. A passenger quote lifted by the zone
+  minimum carries `delivery_estimate` (the same quote with the band minimum), and every place that
+  picks a delivery price reads it through `estimateForRideMode`.
+- **Admins and the zone (access review).** `zones` lets any admin write (00001). A trigger keeps a
+  zone with minimums for the super admin: others may only rename it.
+- **Locks when applying (access review).** A client's ride insert reads `pricing_rules` and then
+  writes `ride_pricing_snapshots`. The migration takes both (and `zones`) in one LOCK at the start
+  with a 500 ms lock_timeout, under production's 1 s deadlock_timeout, so in a cycle the migration
+  gives up and the ride keeps its estimate snapshot.
 
 ## Out of scope
 

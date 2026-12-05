@@ -349,6 +349,25 @@ describe('rideService.getLocalFareEstimate — zone minimum (00725)', () => {
     expect(mockRpc).toHaveBeenCalledWith('get_zone_fare_minimums', {
       p_pickup_lat: 22.9972, p_pickup_lng: -82.4070, p_dropoff_lat: 23.0017, p_dropoff_lng: -82.4070,
     });
+    // A delivery keeps its vehicle's price: the copy without the zone minimum.
+    const delivery = estimate.delivery_estimate;
+    expect(delivery).toBeDefined();
+    expect(delivery!.estimated_fare_cup).toBeGreaterThanOrEqual(1974);
+    expect(delivery!.estimated_fare_cup).toBeLessThan(24500);
+    expect(delivery!.estimated_fare_trc).toBe(delivery!.estimated_fare_cup);
+    expect(delivery!.min_fare_cup).toBe(1974);
+    expect(delivery!.zone_min_fare_cup).toBeUndefined();
+    expect(delivery!.pricing_zone_name).toBeUndefined();
+    expect(delivery!.delivery_estimate).toBeUndefined();
+    expect(delivery!.fare_range_max_cup).toBeLessThan(24500);
+  });
+
+  it('adds no delivery copy when the zone minimum did not set the fare', async () => {
+    setUp(Promise.resolve({ data: [{ service_type: 'auto_standard', min_fare_cup: 500, zone_name: AIRPORT }], error: null }));
+    const estimate = await rideService.getLocalFareEstimate({
+      service_type: 'auto_standard', pickup_lat: 22.9972, pickup_lng: -82.4076, dropoff_lat: 23.1375, dropoff_lng: -82.3964,
+    });
+    expect(estimate.delivery_estimate).toBeUndefined();
   });
 
   it('keeps a band fare that is already above the zone minimum, and still names nothing', async () => {

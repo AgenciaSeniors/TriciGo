@@ -22,7 +22,8 @@ GRANT ALL ON rehearsal.rides_made TO PUBLIC;
 -- A client (authenticated, not an admin unless p_app_role says so) inserts a ride. Returns 'ok' or
 -- 'error:<DETAIL or message>'. A successful ride is kept under p_tag.
 CREATE FUNCTION rehearsal.client_insert(p_tag text, p_app_role text, p_service text, p_mode text,
-                                         p_from geometry, p_to geometry, p_fare int) RETURNS text
+                                         p_from geometry, p_to geometry, p_fare int,
+                                         p_surge numeric DEFAULT 1) RETURNS text
 LANGUAGE plpgsql AS $$
 DECLARE
   v_id  uuid;
@@ -34,9 +35,9 @@ BEGIN
   PERFORM set_config('role', 'authenticated', true);
   BEGIN
     INSERT INTO public.rides (customer_id, service_type, ride_mode, pickup_location, dropoff_location,
-                              estimated_fare_cup, estimated_fare_trc)
+                              estimated_fare_cup, estimated_fare_trc, surge_multiplier)
     VALUES ('aaaaaaaa-0000-4000-8000-000000000725', p_service, p_mode, p_from::geography, p_to::geography,
-            p_fare, p_fare)
+            p_fare, p_fare, p_surge)
     RETURNING id INTO v_id;
     v_res := 'ok';
   EXCEPTION WHEN OTHERS THEN
@@ -49,6 +50,33 @@ BEGIN
   IF v_id IS NOT NULL AND p_tag IS NOT NULL THEN
     INSERT INTO rehearsal.rides_made VALUES (p_tag, v_id);
   END IF;
+  RETURN v_res;
+END
+$$;
+
+-- A client with an app role (admin, super_admin) runs one statement. Returns 'ok:<rows>' or
+-- 'error:<DETAIL or message>'.
+CREATE FUNCTION rehearsal.as_client(p_app_role text, p_sql text) RETURNS text
+LANGUAGE plpgsql AS $$
+DECLARE
+  v_res text;
+  v_det text;
+  v_n   bigint;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-4000-8000-000000000725', true);
+  PERFORM set_config('rehearsal.role', coalesce(p_app_role, ''), true);
+  PERFORM set_config('role', 'authenticated', true);
+  BEGIN
+    EXECUTE p_sql;
+    GET DIAGNOSTICS v_n = ROW_COUNT;
+    v_res := 'ok:' || v_n;
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_det = PG_EXCEPTION_DETAIL;
+    v_res := 'error:' || coalesce(nullif(v_det, ''), SQLERRM);
+  END;
+  PERFORM set_config('role', 'none', true);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  PERFORM set_config('rehearsal.role', '', true);
   RETURN v_res;
 END
 $$;
@@ -326,3 +354,105 @@ BEGIN
   END IF;
 END
 $z15$;
+
+-- Z16: the zone term of the ceiling is the minimum times the surge, with no 50 % on top: a short
+-- airport Auto passes at 24,500 and fails one peso above; with surge 3 the line is 73,500.
+DO $z16$
+DECLARE v text;
+BEGIN
+  v := rehearsal.client_insert(NULL, NULL, 'auto_standard', 'passenger', rehearsal.t3(), rehearsal.near_t3(), 24501);
+  IF v <> 'error:fare_above_ceiling' THEN PERFORM rehearsal.fail('Z16 short airport Auto at 24501 is above the ceiling', v); END IF;
+  v := rehearsal.client_insert(NULL, NULL, 'auto_standard', 'passenger', rehearsal.t3(), rehearsal.near_t3(), 73500, 3);
+  IF v <> 'ok' THEN PERFORM rehearsal.fail('Z16 surge 3 airport Auto at 73500 passes', v); END IF;
+  v := rehearsal.client_insert(NULL, NULL, 'auto_standard', 'passenger', rehearsal.t3(), rehearsal.near_t3(), 73501, 3);
+  IF v <> 'error:fare_above_ceiling' THEN PERFORM rehearsal.fail('Z16 surge 3 airport Auto at 73501 is above the ceiling', v); END IF;
+EXCEPTION WHEN OTHERS THEN
+  PERFORM rehearsal.fail('Z16 the zone ceiling', SQLERRM);
+END
+$z16$;
+
+-- Z17: an active pricing experiment of the service lifts the zone term by its highest variant.
+DO $z17$
+DECLARE v text;
+BEGIN
+  INSERT INTO public.pricing_experiments (status, variant_a_multiplier, variant_b_multiplier, service_type)
+  VALUES ('active', 1.00, 1.20, 'auto_standard');
+  v := rehearsal.client_insert(NULL, NULL, 'auto_standard', 'passenger', rehearsal.t3(), rehearsal.near_t3(), 29400);
+  IF v <> 'ok' THEN PERFORM rehearsal.fail('Z17 experiment 1.2: airport Auto at 29400 passes', v); END IF;
+  v := rehearsal.client_insert(NULL, NULL, 'auto_standard', 'passenger', rehearsal.t3(), rehearsal.near_t3(), 29401);
+  IF v <> 'error:fare_above_ceiling' THEN PERFORM rehearsal.fail('Z17 experiment 1.2: airport Auto at 29401 is above the ceiling', v); END IF;
+  UPDATE public.pricing_experiments SET status = 'completed';
+  v := rehearsal.client_insert(NULL, NULL, 'auto_standard', 'passenger', rehearsal.t3(), rehearsal.near_t3(), 29400);
+  IF v <> 'error:fare_above_ceiling' THEN PERFORM rehearsal.fail('Z17 an ended experiment no longer counts', v); END IF;
+EXCEPTION WHEN OTHERS THEN
+  PERFORM rehearsal.fail('Z17 experiments', SQLERRM);
+END
+$z17$;
+
+-- Z18: a zone with minimums is a price. An admin may rename the airport, nothing else; a super
+-- admin may switch it off; an admin may still switch a zone without minimums.
+DO $z18$
+DECLARE v text;
+  c_ap  constant text := 'c3f0a1e2-7d4b-4e8a-9b61-0a1f2e3d0725';
+  c_pe  constant text := 'c3f0a1e2-7d4b-4e8a-9b61-0a1f2e3d0726';
+BEGIN
+  v := rehearsal.as_client('admin', format('UPDATE public.zones SET name = %L WHERE id = %L', 'Aeropuerto José Martí (HAV)', c_ap));
+  IF v <> 'ok:1' THEN PERFORM rehearsal.fail('Z18 admin renames the airport', v); END IF;
+  v := rehearsal.as_client('admin', format('UPDATE public.zones SET name = %L WHERE id = %L', 'Aeropuerto José Martí', c_ap));
+  v := rehearsal.as_client('admin', format('UPDATE public.zones SET is_active = false WHERE id = %L', c_ap));
+  IF v <> 'error:zone_super_admin_only' THEN PERFORM rehearsal.fail('Z18 admin cannot switch the airport off', v); END IF;
+  v := rehearsal.as_client('admin', format(
+    'UPDATE public.zones SET boundary = ST_Multi(ST_Buffer(ST_SetSRID(ST_MakePoint(-82.3964, 23.1375), 4326)::geography, 3000)::geometry)::geography WHERE id = %L', c_ap));
+  IF v <> 'error:zone_super_admin_only' THEN PERFORM rehearsal.fail('Z18 admin cannot move the airport', v); END IF;
+  v := rehearsal.as_client('admin', format('DELETE FROM public.zones WHERE id = %L', c_ap));
+  IF v <> 'error:zone_super_admin_only' THEN PERFORM rehearsal.fail('Z18 admin cannot delete the airport', v); END IF;
+  v := rehearsal.as_client('admin', format('UPDATE public.zones SET is_active = true WHERE id = %L', c_pe));
+  IF v <> 'ok:1' THEN PERFORM rehearsal.fail('Z18 admin switches a zone without minimums', v); END IF;
+  v := rehearsal.as_client('admin', format('UPDATE public.zones SET is_active = false WHERE id = %L', c_pe));
+  v := rehearsal.as_client('super_admin', format('UPDATE public.zones SET is_active = false WHERE id = %L', c_ap));
+  IF v <> 'ok:1' THEN PERFORM rehearsal.fail('Z18 super admin switches the airport off', v); END IF;
+  v := rehearsal.as_client('super_admin', format('UPDATE public.zones SET is_active = true WHERE id = %L', c_ap));
+  IF v <> 'ok:1' THEN PERFORM rehearsal.fail('Z18 super admin switches the airport back on', v); END IF;
+  IF (SELECT name || is_active::text FROM public.zones WHERE id = c_ap::uuid) <> 'Aeropuerto José Martítrue'
+     OR (SELECT is_active FROM public.zones WHERE id = c_pe::uuid) THEN
+    PERFORM rehearsal.fail('Z18 the zones end as they started', NULL);
+  END IF;
+EXCEPTION WHEN OTHERS THEN
+  PERFORM rehearsal.fail('Z18 the zone guard', SQLERRM);
+END
+$z18$;
+
+-- Z19: a minimum takes its CUP when it is added or its dollars change (rate 980), without waiting
+-- for the exchange-rate recompute.
+DO $z19$
+DECLARE v int;
+BEGIN
+  UPDATE public.zone_fare_minimums SET min_fare_usd = 26
+  WHERE zone_id = 'c3f0a1e2-7d4b-4e8a-9b61-0a1f2e3d0725' AND service_type = 'auto_standard'
+  RETURNING min_fare_cup INTO v;
+  IF v IS DISTINCT FROM 25480 THEN PERFORM rehearsal.fail('Z19 a changed minimum takes its CUP', coalesce(v::text, 'none')); END IF;
+  UPDATE public.zone_fare_minimums SET min_fare_usd = 25
+  WHERE zone_id = 'c3f0a1e2-7d4b-4e8a-9b61-0a1f2e3d0725' AND service_type = 'auto_standard';
+  INSERT INTO public.zone_fare_minimums (zone_id, service_type, min_fare_usd)
+  VALUES ('c3f0a1e2-7d4b-4e8a-9b61-0a1f2e3d0726', 'auto_confort', 20)
+  RETURNING min_fare_cup INTO v;
+  IF v IS DISTINCT FROM 19600 THEN PERFORM rehearsal.fail('Z19 a new minimum takes its CUP', coalesce(v::text, 'none')); END IF;
+  DELETE FROM public.zone_fare_minimums WHERE zone_id = 'c3f0a1e2-7d4b-4e8a-9b61-0a1f2e3d0726';
+EXCEPTION WHEN OTHERS THEN
+  PERFORM rehearsal.fail('Z19 the CUP of a minimum', SQLERRM);
+END
+$z19$;
+
+-- Z20: deleting a zone with minimums fails even for the service role: the minimums go first.
+DO $z20$
+BEGIN
+  BEGIN
+    DELETE FROM public.zones WHERE id = 'c3f0a1e2-7d4b-4e8a-9b61-0a1f2e3d0725';
+    PERFORM rehearsal.fail('Z20 the airport cannot be deleted with its minimums', 'deleted');
+  EXCEPTION WHEN foreign_key_violation THEN
+    NULL;
+  END;
+EXCEPTION WHEN OTHERS THEN
+  PERFORM rehearsal.fail('Z20 the zone delete', SQLERRM);
+END
+$z20$;
