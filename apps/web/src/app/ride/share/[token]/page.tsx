@@ -23,7 +23,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { rideService, getSupabaseClient } from '@tricigo/api';
 
 export default function RideShareTokenRedirect() {

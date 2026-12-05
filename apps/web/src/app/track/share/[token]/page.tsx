@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback, useMemo } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { rideService, deliveryService, getSupabaseClient } from '@tricigo/api';
 import type { PublicDeliveryView } from '@tricigo/api';
 import type { SharedRideView, RideStatus } from '@tricigo/types';

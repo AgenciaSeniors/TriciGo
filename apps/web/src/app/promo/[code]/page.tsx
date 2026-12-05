@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { getSupabaseClient } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 
 // Shared with /book so the code survives the guest → login round-trip.
 const PENDING_PROMO_KEY = 'tricigo_pending_promo';

@@ -11,7 +11,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { getSupabaseClient, customerService, trustedContactService } from '@tricigo/api';
 import { isValidCubanPhone } from '@tricigo/utils';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import type { CustomerProfile, TrustedContact } from '@tricigo/types';
 
 export default function EmergencyContactPage() {

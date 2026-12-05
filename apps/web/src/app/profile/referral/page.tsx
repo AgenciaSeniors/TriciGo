@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { getSupabaseClient, referralService, walletService } from '@tricigo/api';
 import { getErrorMessage, cubaTimeZone } from '@tricigo/utils';
 import type { Referral } from '@tricigo/types';

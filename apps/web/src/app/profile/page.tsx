@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { authService, getSupabaseClient } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import type { EmailConfirmationStatus } from '@tricigo/types';
 import { realEmail } from '@tricigo/utils';
 import { EmailConfirmNotice } from '@/components/EmailConfirmNotice';

@@ -20,7 +20,7 @@ import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter, useParams } from 'next/navigation';
 import { getSupabaseClient, rideService, disputeService, useFeatureFlag } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { getErrorMessage } from '@tricigo/utils';
 import type { RideWithDriver, RideDispute, DisputeReason } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';

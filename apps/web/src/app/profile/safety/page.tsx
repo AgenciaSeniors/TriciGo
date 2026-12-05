@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { getSupabaseClient, customerService, incidentService, rideService } from '@tricigo/api';
 import type { IncidentReport, Ride } from '@tricigo/types';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { cubaTimeZone } from '@tricigo/utils';
 
 const INCIDENT_TYPE_LABELS: Record<string, string> = {

@@ -9,7 +9,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { authService, getSupabaseClient, referralService } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { useAuth } from '../providers';
 
 // Mirror of LoginPage's PENDING_REFERRAL_KEY (a /refer/CODE or ?ref=CODE

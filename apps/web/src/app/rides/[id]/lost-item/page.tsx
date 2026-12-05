@@ -19,7 +19,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter, useParams } from 'next/navigation';
 import { getSupabaseClient, rideService, lostItemService, useFeatureFlag } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { getErrorMessage } from '@tricigo/utils';
 import type { RideWithDriver, LostItem, LostItemCategory } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';

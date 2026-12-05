@@ -1,6 +1,6 @@
 'use client';
 
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { useFeatureFlag } from '@tricigo/api';
 
 export function WebFooter() {

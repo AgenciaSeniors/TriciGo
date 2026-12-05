@@ -17,7 +17,7 @@ import {
   tickOtpCountdown,
 } from '@tricigo/utils';
 import { PENDING_LOGIN_STORAGE_KEY, serializePendingLogin } from '@tricigo/utils/authCallback';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { useAuth } from '../providers';
 import { registerWebLoginDevice } from '@/lib/webDevice';
 import { DEMO_MODE, DEMO_DIAL_CODES, isValidDemoPhone, normalizeDemoPhone } from '@/config/demo';

@@ -9,7 +9,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { getSupabaseClient, supportService } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import type { SupportTicket, TicketMessage } from '@tricigo/types';
 import { cubaTimeZone } from '@tricigo/utils';
 
