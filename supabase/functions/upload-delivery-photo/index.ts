@@ -23,6 +23,14 @@
 // `phase` ('pickup' | 'delivery'). Sent by deliveryService.uploadDeliveryPhoto
 // via supabase.functions.invoke (which attaches the session JWT).
 // Returns: { ok: true, publicUrl } | { error } with 4xx/5xx.
+//
+// TG-9 point 9: the photo has to fit the ride. Only a delivery (ride_mode
+// 'cargo') takes photos (409 not_a_delivery). The driver uploads the pickup
+// photo while the ride is at the pickup and the delivery photo on the way or at
+// the destination; at any other step it is refused (409 wrong_ride_status), so a
+// finished or canceled delivery's evidence cannot be replaced. Admins (support)
+// skip the step check. Since 00720 the server refuses to start a delivery
+// without the pickup photo, and only this function writes it.
 // ============================================================
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
@@ -36,6 +44,12 @@ const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') || '').split(',').filte
 // buffered fully in Deno memory before storage.
 const MAX_BYTES = 8 * 1024 * 1024; // 8 MB — generous for a compressed photo
 const ALLOWED_MIME = /^image\/(jpe?g|png|webp|heic|heif)$/i;
+
+// The ride steps at which the driver can upload each photo (see the header).
+const PHASE_STATUSES: Record<'pickup' | 'delivery', readonly string[]> = {
+  pickup: ['arrived_at_pickup'],
+  delivery: ['in_progress', 'arrived_at_destination'],
+};
 
 function getCorsHeaders(req: Request): Record<string, string> {
   const origin = req.headers.get('Origin') ?? '';
@@ -118,7 +132,7 @@ Deno.serve(async (req: Request) => {
     // ─── 3. Ownership: caller must be the DRIVER of the ride (or admin) ───
     const { data: ride, error: rideErr } = await admin
       .from('rides')
-      .select('driver_id')
+      .select('driver_id, status, ride_mode')
       .eq('id', rideId)
       .single();
     if (rideErr || !ride) {
@@ -138,6 +152,14 @@ Deno.serve(async (req: Request) => {
     const isDriverOfRide = !!dp?.id && ride.driver_id === dp.id;
     if (!isAdmin && !isDriverOfRide) {
       return jsonResponse(req, { error: 'forbidden_not_ride_driver' }, 403);
+    }
+
+    // ─── 3b. The photo has to fit the ride (TG-9 point 9, see the header) ───
+    if (ride.ride_mode !== 'cargo') {
+      return jsonResponse(req, { error: 'not_a_delivery' }, 409);
+    }
+    if (!isAdmin && !PHASE_STATUSES[phase].includes(String(ride.status))) {
+      return jsonResponse(req, { error: 'wrong_ride_status' }, 409);
     }
 
     // ─── 4. Upload to delivery-photos via service-role (bypasses RLS) ───

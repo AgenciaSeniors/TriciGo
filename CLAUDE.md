@@ -3373,6 +3373,18 @@ Google, Apple y el enlace de login por correo vuelven a las apps como `tricigo:/
   - Solo mira textos: un token cuyo nombre está en otro texto o en una clave (`{ token: '…' }`, los argumentos de un `console.*`) no se tacha. Hoy nada manda uno así.
   - **Una ruta nueva que lleve un secreto en la ruta** se suma a `SHARE_PATH_RE` en `sentryPrivacy.ts`; un secreto en la query, con un nombre que termine en `token`. Replay no está activo en la web (no hay `replayIntegration`), así que `replaysOnErrorSampleRate` no hace nada; si se activa, sus eventos no pasan por `beforeSend`.
 
+### Envíos: la foto de recogida (00720, 2026-12-05)
+
+La app del conductor pide una foto del paquete al recogerlo y esconde "Iniciar viaje" hasta subirla, pero hasta la 00720 el servidor no lo exigía: los dos envíos que llegaron a empezar en prod (cuentas de prueba, 2026-11-23) no tienen esa foto.
+
+- **`tg_rides_require_delivery_proof` no deja que el conductor pase un envío a `in_progress` sin `delivery_details.pickup_photo_url`.** Responde con MESSAGE "Toma la foto del paquete antes de empezar el envío." (la app la muestra) y DETAIL `pickup_photo_required`. Solo cuando el que mueve el viaje es su conductor (`auth.uid()` es el usuario del conductor asignado). Soporte (`admin_advance_active_ride`, admins y operadores), el cron y el service role siguen como antes: la foto de recogida es una prueba, el cobro no depende de ella. La regla de terminar (código del destinatario y foto de entrega) no cambió.
+- **`upload-delivery-photo` acepta cada foto solo en su paso del viaje:** la de recogida con el viaje en `arrived_at_pickup` y la de entrega en `in_progress` o `arrived_at_destination`. En otro paso responde 409 `wrong_ride_status`, y con un viaje que no es un envío, 409 `not_a_delivery`. Así no se puede cambiar la prueba de un envío terminado o cancelado. Los admins se saltan el paso. Es la única que escribe las dos columnas de foto: el conductor no puede actualizar `delivery_details` por la API.
+- **Lo que no cierra:** las políticas de Storage `delivery_photos_insert` / `_update` todavía dejan al conductor reescribir el archivo en el bucket por la API de Storage (ver § "Storage y los JWT ES256").
+- **Una ronda de prueba por SQL** que pasa un envío a `in_progress` como el conductor tiene que poner antes `pickup_photo_url` (como service role).
+- **Cuerpo tras 00720** (parche en sitio con verja md5): `fae9a2d6…`. Una migración que redefina la función parte de este cuerpo y conserva el bloque `-- 00720`.
+- Ensayo: `supabase/tests/00720/run.sh` (sin la migración, 2 fallas; con ella, 16/16). Pruebas de la función: `supabase/functions/upload-delivery-photo/index.test.ts`.
+- **Estado:** ni la migración aplicada ni la función desplegada.
+
 ### Cuentas de prueba aisladas del despacho (00685)
 
 Para que un agente pueda hacer rondas de prueba en prod, un viaje de una cuenta de prueba (`users.is_test`) no puede sonarle a un chofer real, y un viaje real no puede ir a un chofer de prueba. El chofer demo de las tiendas (Carlos Hernández) está aprobado y se conecta cuando Apple o Google revisan la app.

@@ -200,7 +200,9 @@ const writes = (table: string) =>
   db.queries.filter((q) => q.table === table && q.op !== 'select');
 
 beforeEach(() => {
-  db.rows.rides = [{ id: RIDE, driver_id: DRIVER }];
+  db.rows.rides = [
+    { id: RIDE, driver_id: DRIVER, ride_mode: 'cargo', status: 'in_progress' },
+  ];
   db.rows.driver_profiles = [{ id: DRIVER, user_id: USER }];
   db.rows.users = [{ id: USER, role: 'driver' }];
   db.rows.delivery_details = [{ ride_id: RIDE }, { ride_id: 'other-ride' }];
@@ -283,9 +285,13 @@ describe('upload-delivery-photo handler', () => {
     await error(await photo(), 404, 'ride_not_found');
     expect(db.uploads).toEqual([]);
   });
-  it.each(['pickup', 'delivery'])(
+  it.each([
+    ['pickup', 'arrived_at_pickup'],
+    ['delivery', 'in_progress'],
+  ])(
     'stores the %s photo and writes only that phase and ride',
-    async (phase) => {
+    async (phase, status) => {
+      db.rows.rides[0].status = status;
       const response = await photo({ phase });
       const path = `${RIDE}/${phase}-${RIDE}-1796385600000.jpg`;
       const publicUrl = `https://example.supabase.co/storage/v1/object/public/delivery-photos/${path}`;
@@ -314,4 +320,43 @@ describe('upload-delivery-photo handler', () => {
       ]);
     },
   );
+  it('rejects a ride that is not a delivery', async () => {
+    db.rows.rides[0].ride_mode = 'passenger';
+    await error(await photo({ phase: 'delivery' }), 409, 'not_a_delivery');
+    expect(db.uploads).toEqual([]);
+    expect(writes('delivery_details')).toEqual([]);
+  });
+  it.each([
+    ['pickup', 'driver_en_route'],
+    ['pickup', 'in_progress'],
+    ['pickup', 'completed'],
+    ['delivery', 'arrived_at_pickup'],
+    ['delivery', 'completed'],
+    ['delivery', 'canceled'],
+  ])(
+    'refuses the %s photo while the ride is %s',
+    async (phase, status) => {
+      db.rows.rides[0].status = status;
+      await error(await photo({ phase }), 409, 'wrong_ride_status');
+      expect(db.uploads).toEqual([]);
+      expect(writes('delivery_details')).toEqual([]);
+    },
+  );
+  it('takes the delivery photo at the destination', async () => {
+    db.rows.rides[0].status = 'arrived_at_destination';
+    const response = await photo({ phase: 'delivery' });
+    expect(response.status).toBe(200);
+    expect(db.uploads).toHaveLength(1);
+    expect(writes('delivery_details')).toHaveLength(1);
+  });
+  it('lets an admin (support) upload at any step of a delivery', async () => {
+    db.rows.users = [{ id: USER, role: 'admin' }];
+    db.rows.driver_profiles = [];
+    db.rows.rides[0].status = 'completed';
+    const response = await photo({ phase: 'pickup' });
+    expect(response.status).toBe(200);
+    expect(writes('delivery_details')).toEqual([
+      expect.objectContaining({ filters: [['ride_id', RIDE]] }),
+    ]);
+  });
 });
