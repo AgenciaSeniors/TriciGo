@@ -2,12 +2,12 @@
 // TriciGo — send-bulk-sms edge function
 //
 // Sends an SMS to many users at once through _shared/sms.ts (the route
-// table is read once per call; D7 Networks only until TG-37 delivery 2).
+// table is read once per call; D7 and Digits Cloud since TG-37 delivery 2).
 // Called from the admin /campaigns page when channel='sms' or 'both'.
 // Non-blocking per-recipient.
 //
 // Throttled to ~10 SMS/sec. Provider credentials are Edge Function secrets
-// (D7_API_TOKEN for D7).
+// (D7_API_TOKEN for D7, DIGITS_PUBLIC_KEY and DIGITS_SECRET_KEY for Digits).
 //
 // BUG-179 fix: this EF previously had NO authentication. Any
 // authenticated user could call it with arbitrary user_ids and

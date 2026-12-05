@@ -3,6 +3,7 @@ import { dirname, join, posix, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  BALANCE_STATUS_MAX_AGE_MS,
   DEFAULT_CHAIN,
   PROVIDER_SEND_TIMEOUT_MS,
   ROUTES_READ_TIMEOUT_MS,
@@ -156,8 +157,8 @@ function fakeDb(answer: { data?: unknown; error?: unknown } | Error | 'hang') {
   return Object.assign(db, { reads, signals });
 }
 
-/** A fake service client that answers each platform_config key on its own (a missing key: no row). */
-function fakeDbByKey(answers: Record<string, { data?: unknown; error?: unknown } | Error>) {
+/** A fake service client that answers each platform_config key on its own (a missing key: no row; 'hang': never). */
+function fakeDbByKey(answers: Record<string, { data?: unknown; error?: unknown } | Error | 'hang'>) {
   const keys: string[] = [];
   const db = {
     from: () => {
@@ -172,6 +173,7 @@ function fakeDbByKey(answers: Record<string, { data?: unknown; error?: unknown }
         abortSignal: () => q,
         maybeSingle: () => {
           const answer = answers[key] ?? { data: null };
+          if (answer === 'hang') return new Promise(() => {});
           if (answer instanceof Error) return Promise.reject(answer);
           return Promise.resolve({ data: answer.data ?? null, error: answer.error ?? null });
         },
@@ -188,8 +190,8 @@ describe('loadSmsRoutes', () => {
   it('reads platform_config.sms_routes', async () => {
     const db = fakeDb({ data: { value: { '+536': ['d7'] } } });
     expect(await loadSmsRoutes(db as never)).toEqual({ '+536': ['d7'] });
-    // The sms_routes row and the sms_balance_status row, read together.
-    expect(db.reads).toEqual(['platform_config', 'platform_config']);
+    // The sms_routes row and the two balance rows (status and time), read together.
+    expect(db.reads).toEqual(['platform_config', 'platform_config', 'platform_config']);
   });
 
   it('is null with no row, a read error, a client that throws or a table that is not one', async () => {
@@ -221,31 +223,58 @@ describe('loadSmsRoutes', () => {
   describe('with the D7 balance empty (sms_balance_status)', () => {
     const ROUTES = { data: { value: { default: ['d7', 'digits'], '+536': ['digits', 'd7'] } } };
 
-    it('reads sms_routes and sms_balance_status', async () => {
+    const fresh = () => ({ data: { value: new Date(Date.now() - 30 * 60 * 1000).toISOString() } });
+
+    it('reads sms_routes, sms_balance_status and sms_balance_at', async () => {
       const db = fakeDbByKey({ sms_routes: ROUTES });
       await loadSmsRoutes(db as never);
-      expect(db.keys.sort()).toEqual(['sms_balance_status', 'sms_routes']);
+      expect(db.keys.sort()).toEqual(['sms_balance_at', 'sms_balance_status', 'sms_routes']);
     });
 
-    it.each([['empty'], ['"empty"'], [' empty ']])('tries D7 last while the status is %j', async (value) => {
-      const db = fakeDbByKey({ sms_routes: ROUTES, sms_balance_status: { data: { value } } });
+    it.each([['empty'], ['"empty"'], [' empty ']])('tries D7 last while the status is %j and was read recently', async (value) => {
+      const db = fakeDbByKey({ sms_routes: ROUTES, sms_balance_status: { data: { value } }, sms_balance_at: fresh() });
       expect(await loadSmsRoutes(db as never)).toEqual({ default: ['digits', 'd7'], '+536': ['digits', 'd7'] });
     });
 
     it.each([['ok'], ['low'], ['short'], [null], [{ status: 'empty' }]])('leaves the table as it is with %j', async (value) => {
-      const db = fakeDbByKey({ sms_routes: ROUTES, sms_balance_status: { data: { value } } });
+      const db = fakeDbByKey({ sms_routes: ROUTES, sms_balance_status: { data: { value } }, sms_balance_at: fresh() });
+      expect(await loadSmsRoutes(db as never)).toEqual(ROUTES.data.value);
+    });
+
+    // check-sms-balance changes neither row when D7's balance API fails: an old 'empty' may be a topped-up D7.
+    it.each([
+      ['older than BALANCE_STATUS_MAX_AGE_MS', { data: { value: new Date(Date.now() - BALANCE_STATUS_MAX_AGE_MS - 60_000).toISOString() } }],
+      ['missing', { data: null }],
+      ['not a date', { data: { value: 'yesterday' } }],
+      ['far in the future', { data: { value: new Date(Date.now() + 60 * 60 * 1000).toISOString() } }],
+    ])('ignores an empty status whose time is %s', async (_label, at) => {
+      const db = fakeDbByKey({ sms_routes: ROUTES, sms_balance_status: { data: { value: 'empty' } }, sms_balance_at: at });
       expect(await loadSmsRoutes(db as never)).toEqual(ROUTES.data.value);
     });
 
     it('leaves the table as it is when the balance cannot be read', async () => {
-      expect(await loadSmsRoutes(fakeDbByKey({ sms_routes: ROUTES, sms_balance_status: { error: { message: 'boom' } } }) as never))
+      expect(await loadSmsRoutes(fakeDbByKey({ sms_routes: ROUTES, sms_balance_status: { error: { message: 'boom' } }, sms_balance_at: fresh() }) as never))
         .toEqual(ROUTES.data.value);
-      expect(await loadSmsRoutes(fakeDbByKey({ sms_routes: ROUTES, sms_balance_status: new Error('network') }) as never))
+      expect(await loadSmsRoutes(fakeDbByKey({ sms_routes: ROUTES, sms_balance_status: new Error('network'), sms_balance_at: fresh() }) as never))
+        .toEqual(ROUTES.data.value);
+      expect(await loadSmsRoutes(fakeDbByKey({ sms_routes: ROUTES, sms_balance_status: { data: { value: 'empty' } }, sms_balance_at: new Error('network') }) as never))
         .toEqual(ROUTES.data.value);
     });
 
     it('is still null (D7 alone) with no table', async () => {
-      expect(await loadSmsRoutes(fakeDbByKey({ sms_balance_status: { data: { value: 'empty' } } }) as never)).toBeNull();
+      expect(await loadSmsRoutes(fakeDbByKey({ sms_balance_status: { data: { value: 'empty' } }, sms_balance_at: fresh() }) as never)).toBeNull();
+    });
+
+    describe('a balance read that does not answer', () => {
+      beforeEach(() => vi.useFakeTimers());
+      afterEach(() => vi.useRealTimers());
+
+      it('keeps the table as it is once the limit passes (the routes are not thrown away)', async () => {
+        const db = fakeDbByKey({ sms_routes: ROUTES, sms_balance_status: 'hang', sms_balance_at: fresh() });
+        const read = loadSmsRoutes(db as never);
+        await vi.advanceTimersByTimeAsync(ROUTES_READ_TIMEOUT_MS);
+        expect(await read).toEqual(ROUTES.data.value);
+      });
     });
   });
 
@@ -388,7 +417,7 @@ describe('sendSms', () => {
     const a = fakeProvider('a');
     const b = fakeProvider('b', [{ ok: false, status: 400 }]);
     const res = await sendSms(MESSAGE, { db: db as never, providers: { a, b } });
-    expect(db.reads).toEqual(['platform_config', 'platform_config']);
+    expect(db.reads).toEqual(['platform_config', 'platform_config', 'platform_config']);
     expect(res.provider).toBe('a');
     expect(b.calls).toHaveLength(1);
   });

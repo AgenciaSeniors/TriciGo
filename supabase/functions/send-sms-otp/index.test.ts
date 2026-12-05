@@ -659,6 +659,7 @@ describe('send-sms-otp through Digits Cloud (_shared/digits.ts)', () => {
   it('tries Digits first on the default route while the D7 balance is empty', async () => {
     db.tables.platform_config.push({ key: 'sms_routes', value: { default: ['d7', 'digits'] } });
     db.tables.platform_config.push({ key: 'sms_balance_status', value: 'empty' });
+    db.tables.platform_config.push({ key: 'sms_balance_at', value: new Date().toISOString() });
     const res = await send();
     expect(res.status).toBe(200);
     expect(fetchSpy).toHaveBeenCalledTimes(1);

@@ -68,9 +68,20 @@ export async function digitsSignature(secretKey: string, body: string): Promise<
   return btoa(bin);
 }
 
-/** Masks runs of 6 or more digits: an error text from Digits may quote the phone number. */
-function maskDigits(text: unknown): string | null {
-  return typeof text === 'string' ? text.replace(/\+?\d[\d ]{5,}\d/g, '[number]') : null;
+/**
+ * An error text from Digits, without the phone number or the code: they are replaced where they
+ * appear (with or without + and 53), and then any run of 6 or more digits, spaces, dots, dashes
+ * or brackets that starts and ends with a digit ("482915", "+53-6355-5012", "(+53) 63555012").
+ */
+export function scrubDigitsText(text: unknown, secrets: readonly string[]): string | null {
+  if (typeof text !== 'string') return null;
+  let out = text;
+  const literals = secrets
+    .flatMap((s) => [s, s.replace(/^\+/, ''), s.replace(/^\+53/, '')])
+    .filter((s) => s.length >= 4)
+    .sort((a, b) => b.length - a.length);
+  for (const literal of literals) out = out.split(literal).join('[number]');
+  return out.replace(/\+?\d[\d\s().-]{4,}\d/g, '[number]');
 }
 
 /**
@@ -126,7 +137,7 @@ export async function sendSmsViaDigits(
     | null;
   const id = typeof json?.data?.id === 'string' && json.data.id.length > 0 ? json.data.id : undefined;
   const accepted = res.ok && json?.success === true && id !== undefined;
-  const answer = maskDigits(json?.message);
+  const answer = scrubDigitsText(json?.message, [message.phone, message.code ?? '']);
   // Never the phone number: the response data echoes it, so only these fields are logged.
   console.log('[digits] send:', JSON.stringify({
     path,
@@ -138,7 +149,8 @@ export async function sendSmsViaDigits(
 
   if (accepted && opts.tracker) {
     try {
-      await opts.tracker.from('sms_deliveries').insert({
+      // supabase-js answers a failed insert with { error } instead of throwing.
+      const tracked = await opts.tracker.from('sms_deliveries').insert({
         request_id: id,
         recipient: message.phone,
         originator: null,
@@ -156,6 +168,10 @@ export async function sendSmsViaDigits(
           event_type: message.eventType ?? null,
         },
       });
+      const trackError = (tracked as { error?: { code?: string; message?: string } | null } | null | undefined)?.error;
+      if (trackError) {
+        console.error('[digits] sms_deliveries insert failed (non-fatal):', trackError.code ?? '', trackError.message ?? '');
+      }
     } catch (trackErr) {
       console.error('[digits] sms_deliveries insert failed (non-fatal):', (trackErr as Error).message);
     }

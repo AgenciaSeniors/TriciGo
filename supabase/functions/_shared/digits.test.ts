@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DIGITS_API_URL, digitsConfigured, digitsSignature, sendSmsViaDigits } from './digits.ts';
+import { DIGITS_API_URL, digitsConfigured, digitsSignature, scrubDigitsText, sendSmsViaDigits } from './digits.ts';
 
 // Runs the real digits.ts. Replaced: Deno (its env) and fetch.
 const PHONE = '+5363555012';
@@ -45,12 +45,14 @@ function request(i = 0) {
   return { url, init, headers: init.headers as Record<string, string>, body: JSON.parse(String(init.body)) };
 }
 
-function fakeTracker(fail = false) {
+/** 'throw' throws like a broken client; 'error' answers { error } like supabase-js does. */
+function fakeTracker(fail: false | 'throw' | 'error' = false) {
   const rows: Record<string, unknown>[] = [];
   const tracker = {
     from: (table: string) => ({
       insert: async (row: Record<string, unknown>) => {
-        if (fail) throw new Error('db down');
+        if (fail === 'throw') throw new Error('db down');
+        if (fail === 'error') return { data: null, error: { code: '23505', message: 'duplicate key value' } };
         rows.push({ table, ...row });
         return { error: null };
       },
@@ -198,10 +200,46 @@ describe('sendSmsViaDigits', () => {
     expect(res).toEqual({ ok: false, status: 0, error: 'timeout' });
   });
 
-  it('stays accepted when the sms_deliveries insert fails', async () => {
+  it.each([['throws'], ['answers { error }']])('stays accepted when the sms_deliveries insert %s, and says so in the log', async (how) => {
     fetchMock.mockResolvedValue(accepted('msg-3'));
-    const res = await sendSmsViaDigits({ phone: PHONE, body: 'x', code: '482915' }, { tracker: fakeTracker(true) as never });
+    const tracker = fakeTracker(how === 'throws' ? 'throw' : 'error');
+    const res = await sendSmsViaDigits({ phone: PHONE, body: 'x', code: '482915' }, { tracker: tracker as never });
     expect(res.ok).toBe(true);
     expect(res.requestId).toBe('msg-3');
+    const logged = logs.join('\n');
+    expect(logged).toContain('sms_deliveries insert failed');
+    expect(logged).not.toContain('5363555012');
+  });
+
+  it('masks the code and the phone when Digits quotes them, in the result and in the logs', async () => {
+    fetchMock.mockResolvedValue(answer(400, { success: false, message: 'El codigo 482915 ya fue enviado a 5363555012 (63555012)' }));
+    const res = await sendSmsViaDigits({ phone: PHONE, body: 'x', code: '482915' });
+    const seen = JSON.stringify(res) + logs.join('\n');
+    expect(seen).not.toContain('482915');
+    expect(seen).not.toContain('63555012');
+  });
+});
+
+describe('scrubDigitsText', () => {
+  it.each([
+    ['El codigo 482915 ya fue usado', 'El codigo [number] ya fue usado'],
+    ['Numero +53-63-555-012 invalido', 'Numero [number] invalido'],
+    ['Numero (+53) 63555012', 'Numero ([number]'],
+    ['Numero +53 6355 5012', 'Numero [number]'],
+    ['Saldo insuficiente', 'Saldo insuficiente'],
+    ['Plantilla 12345 no existe', 'Plantilla 12345 no existe'],
+  ])('%j -> %j', (text, expected) => {
+    expect(scrubDigitsText(text, [])).toBe(expected);
+  });
+
+  it('replaces the phone and the code it is given, with or without + and 53', () => {
+    expect(scrubDigitsText('a +5363555012 b 5363555012 c 63555012 d 4829', ['+5363555012', '4829'])).toBe(
+      'a [number] b [number] c [number] d [number]',
+    );
+  });
+
+  it('is null when there is no text', () => {
+    expect(scrubDigitsText(undefined, [])).toBeNull();
+    expect(scrubDigitsText({ a: 1 }, [])).toBeNull();
   });
 });

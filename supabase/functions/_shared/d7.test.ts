@@ -53,3 +53,40 @@ describe('sendSmsViaD7 data coding', () => {
     });
   });
 });
+
+describe('sendSmsViaD7 time limit and tracking', () => {
+  it('passes the signal to fetch and says timeout when it was aborted', async () => {
+    const controller = new AbortController();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    fetchMock.mockImplementation(async (_url: string, init: RequestInit) => {
+      expect(init.signal).toBe(controller.signal);
+      controller.abort();
+      throw new DOMException('The operation was aborted.', 'AbortError');
+    });
+    expect(await sendSmsViaD7('+5355512345', 'hola', { signal: controller.signal })).toEqual({
+      ok: false,
+      status: 0,
+      error: 'timeout',
+    });
+  });
+
+  it('sends no signal when it gets none (the request is unchanged)', async () => {
+    await sendSmsViaD7('+5355512345', 'hola');
+    expect(Object.keys(fetchMock.mock.calls[0][1])).not.toContain('signal');
+  });
+
+  it('logs an sms_deliveries insert that answers { error }, without the phone, and stays accepted', async () => {
+    const errors: string[] = [];
+    vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => {
+      errors.push(a.map(String).join(' '));
+    });
+    const tracker = {
+      from: () => ({ insert: async () => ({ data: null, error: { code: '23505', message: 'duplicate key value' } }) }),
+    };
+    const res = await sendSmsViaD7('+5355512345', 'hola', { tracker: tracker as never });
+    expect(res.ok).toBe(true);
+    expect(errors.join('\n')).toContain('sms_deliveries insert failed');
+    expect(errors.join('\n')).toContain('23505');
+    expect(errors.join('\n')).not.toContain('5355512345');
+  });
+});

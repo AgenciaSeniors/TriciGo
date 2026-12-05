@@ -103,7 +103,8 @@ export async function sendSmsViaD7(
   // Best-effort delivery tracking — process-sms-dlr updates the status later.
   if (accepted && opts?.tracker) {
     try {
-      await opts.tracker.from('sms_deliveries').insert({
+      // supabase-js answers a failed insert with { error } instead of throwing.
+      const tracked = await opts.tracker.from('sms_deliveries').insert({
         request_id: requestId,
         recipient: phone,
         originator: sender,
@@ -112,6 +113,10 @@ export async function sendSmsViaD7(
         sent_at: new Date().toISOString(),
         raw_dlr: { initial_send_response: result, event_type: opts?.eventType ?? null },
       });
+      const trackError = (tracked as { error?: { code?: string; message?: string } | null } | null | undefined)?.error;
+      if (trackError) {
+        console.error('[d7] sms_deliveries insert failed (non-fatal):', trackError.code ?? '', trackError.message ?? '');
+      }
     } catch (trackErr) {
       console.error('[d7] sms_deliveries insert failed (non-fatal):', (trackErr as Error).message);
     }

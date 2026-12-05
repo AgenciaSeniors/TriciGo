@@ -3,9 +3,9 @@
 // number from the route table and moves to the next one when a provider
 // does not accept the message.
 //
-// The route table is platform_config.sms_routes (delivery 2 seeds it and
-// adds it to the panel's KNOWN_KEYS; until then there is no row):
-//   { "default": ["d7"], "+536": ["d7"] }
+// The route table is platform_config.sms_routes (00727 seeds it; it is not
+// in the panel's KNOWN_KEYS yet, so it is edited with SQL):
+//   { "default": ["d7", "digits"], "+536": ["digits", "d7"] }
 // Keys are "default" or "+" and 1 to 6 digits; the longest prefix that
 // matches the number wins. No key for one number: platform_config is
 // readable with the publishable key (00517), so a full number there would
@@ -172,8 +172,12 @@ export const ROUTES_READ_TIMEOUT_MS = 1500;
  */
 export const PROVIDER_SEND_TIMEOUT_MS = 10_000;
 
-/** Written by check-sms-balance every 30 min (ok, low, short, empty). */
+/** Written by check-sms-balance every 30 min (ok, low, short, empty), together with SMS_BALANCE_AT_KEY. */
 export const SMS_BALANCE_STATUS_KEY = 'sms_balance_status';
+/** When check-sms-balance last read D7's balance (ISO time). A failed read changes neither row. */
+export const SMS_BALANCE_AT_KEY = 'sms_balance_at';
+/** An 'empty' status older than this is ignored: D7 may have been topped up while its balance API failed. */
+export const BALANCE_STATUS_MAX_AGE_MS = 2 * 60 * 60 * 1000;
 
 /** Moves `name` to the end of every list that has another provider: tried last, not dropped. */
 export function demoteProvider(routes: SmsRoutes, name: string): SmsRoutes {
@@ -184,16 +188,29 @@ export function demoteProvider(routes: SmsRoutes, name: string): SmsRoutes {
   return out;
 }
 
-/** True when the value of sms_balance_status is 'empty' (a jsonb string, or text with quotes). */
-function isEmptyBalance(value: unknown): boolean {
-  return typeof value === 'string' && value.trim().replace(/^"+|"+$/g, '') === 'empty';
+/** A string value of platform_config: the jsonb string, or text with quotes as the panel saves it. */
+function configText(value: unknown): string | null {
+  return typeof value === 'string' ? value.trim().replace(/^"+|"+$/g, '') : null;
+}
+
+type ConfigRead = { data: unknown; error: unknown };
+
+/**
+ * Whether D7's balance is empty right now: sms_balance_status is 'empty' and sms_balance_at is
+ * at most BALANCE_STATUS_MAX_AGE_MS old. Anything missing, unreadable or stale is "not known".
+ */
+export function isD7BalanceEmpty(status: ConfigRead, at: ConfigRead, nowMs: number): boolean {
+  if (status.error || at.error) return false;
+  if (configText((status.data as { value?: unknown } | null)?.value) !== 'empty') return false;
+  const atMs = Date.parse(configText((at.data as { value?: unknown } | null)?.value) ?? '');
+  return Number.isFinite(atMs) && nowMs - atMs <= BALANCE_STATUS_MAX_AGE_MS && atMs - nowMs <= 5 * 60 * 1000;
 }
 
 /**
  * The route table, or null (DEFAULT_CHAIN for every number) when it is missing, unreadable,
- * slower than `timeoutMs` (the queries are aborted) or not a table. While sms_balance_status
- * is 'empty', D7 is moved to the end of every list (demoteProvider); a balance that cannot be
- * read leaves the table as it is.
+ * slower than `timeoutMs` (the queries are aborted) or not a table. While D7's balance is empty
+ * (isD7BalanceEmpty), D7 is moved to the end of every list (demoteProvider). The balance rows are
+ * read in parallel under the same limit; when they fail or come late, the table is used as it is.
  */
 export async function loadSmsRoutes(
   db: SupabaseClient | undefined,
@@ -204,26 +221,24 @@ export async function loadSmsRoutes(
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const readKey = (key: string) =>
-      db.from('platform_config').select('value').eq('key', key).abortSignal(controller.signal).maybeSingle();
-    // Both rows together, under one limit. A failed balance read only means D7 keeps its place.
-    const both = Promise.all([
-      readKey(SMS_ROUTES_KEY),
-      Promise.resolve(readKey(SMS_BALANCE_STATUS_KEY)).catch((e: unknown) => ({
-        data: null,
-        error: { message: e instanceof Error ? e.message : String(e) },
-      })),
-    ]);
+    const readKey = (key: string): Promise<ConfigRead> =>
+      Promise.resolve(
+        db.from('platform_config').select('value').eq('key', key).abortSignal(controller.signal).maybeSingle(),
+      ) as Promise<ConfigRead>;
     const late = new Promise<'late'>((resolve) => {
       timer = setTimeout(() => resolve('late'), timeoutMs);
     });
-    const answer = await Promise.race([both, late]);
+    const routesRead = readKey(SMS_ROUTES_KEY);
+    const balanceRead = Promise.all([readKey(SMS_BALANCE_STATUS_KEY), readKey(SMS_BALANCE_AT_KEY)]).then(
+      ([status, at]) => isD7BalanceEmpty(status, at, Date.now()),
+      () => false,
+    );
+    const answer = await Promise.race([routesRead, late]);
     if (answer === 'late') {
-      controller.abort();
       console.warn(`[sms] sms_routes took more than ${timeoutMs} ms to read, using the default`);
       return null;
     }
-    const [{ data, error }, balance] = answer;
+    const { data, error } = answer;
     if (error) {
       console.warn('[sms] could not read sms_routes, using the default:', (error as { message?: string }).message);
       return null;
@@ -236,7 +251,9 @@ export async function loadSmsRoutes(
     }
     // A count only: the keys and names are free text from the panel.
     if (parsed.ignored > 0) console.warn(`[sms] sms_routes: dropped ${parsed.ignored} invalid entries`);
-    if (!balance.error && isEmptyBalance((balance.data as { value?: unknown } | null)?.value)) {
+    // Within the same limit: a balance read still running when it passes counts as "not known".
+    const empty = await Promise.race([balanceRead, late.then(() => false)]);
+    if (empty) {
       console.warn('[sms] the D7 balance is empty (sms_balance_status), trying D7 last');
       return demoteProvider(parsed.routes, 'd7');
     }
@@ -246,6 +263,8 @@ export async function loadSmsRoutes(
     return null;
   } finally {
     clearTimeout(timer);
+    // Ends whatever query is still running (a finished one ignores it).
+    controller.abort();
   }
 }
 
