@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   BALANCE_STATUS_MAX_AGE_MS,
   DEFAULT_CHAIN,
+  DIGITS_SEND_TIMEOUT_MS,
   PROVIDER_SEND_TIMEOUT_MS,
   ROUTES_READ_TIMEOUT_MS,
   SMS_PROVIDERS,
@@ -396,6 +397,44 @@ describe('sendSms', () => {
       expect(await sent).toMatchObject({ ok: false, error: 'timeout' });
     });
 
+    it("waits a provider's own limit when it has one, and only then tries the next", async () => {
+      const a = Object.assign(hangingProvider('a'), { sendTimeoutMs: 15_000 });
+      const b = fakeProvider('b');
+      const sent = sendSms(MESSAGE, { chain: [a, b] });
+      await vi.advanceTimersByTimeAsync(PROVIDER_SEND_TIMEOUT_MS);
+      expect(a.signals[0].aborted).toBe(false);
+      expect(b.calls).toEqual([]);
+      await vi.advanceTimersByTimeAsync(15_000 - PROVIDER_SEND_TIMEOUT_MS);
+      const res = await sent;
+      expect(a.signals[0].aborted).toBe(true);
+      expect(res).toMatchObject({ ok: true, provider: 'b' });
+      expect(res.attempts[0]).toEqual({ provider: 'a', ok: false, status: 0, error: 'timeout' });
+    });
+
+    it("gives the next provider its own limit, not the one before's", async () => {
+      const a = fakeProvider('a', [{ ok: false, status: 400 }]);
+      const b = Object.assign(hangingProvider('b'), { sendTimeoutMs: 15_000 });
+      const c = hangingProvider('c');
+      const sent = sendSms(MESSAGE, { chain: [a, b, c] });
+      await vi.advanceTimersByTimeAsync(PROVIDER_SEND_TIMEOUT_MS);
+      expect(b.signals[0].aborted).toBe(false);
+      expect(c.signals).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(15_000 - PROVIDER_SEND_TIMEOUT_MS);
+      expect(b.signals[0].aborted).toBe(true);
+      expect(c.signals).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(PROVIDER_SEND_TIMEOUT_MS - 1);
+      expect(c.signals[0].aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect((await sent).attempts.map((x) => x.error)).toEqual([undefined, 'timeout', 'timeout']);
+    });
+
+    it("lets the caller's sendTimeoutMs override a provider's own limit", async () => {
+      const a = Object.assign(hangingProvider('a'), { sendTimeoutMs: 15_000 });
+      const sent = sendSms(MESSAGE, { chain: [a], sendTimeoutMs: 50 });
+      await vi.advanceTimersByTimeAsync(50);
+      expect(await sent).toMatchObject({ ok: false, error: 'timeout' });
+    });
+
     /** A provider that accepts at once and then never finishes (or throws in) its bookkeeping. */
     function acceptsThenStalls(name: string, then: 'hang' | 'throw') {
       const signals: AbortSignal[] = [];
@@ -548,6 +587,13 @@ describe('digitsProvider', () => {
     digits.digitsConfigured.mockReturnValueOnce(true);
     expect(digitsProvider.configured()).toBe(true);
     expect(digitsProvider.configured()).toBe(false);
+  });
+
+  // 2026-12-06 12:08 UTC: the first Digits send after the deploy took more than 10 s to be accepted.
+  it('gets 20 s to accept (DIGITS_SEND_TIMEOUT_MS); D7 keeps the default limit', () => {
+    expect(DIGITS_SEND_TIMEOUT_MS).toBe(20_000);
+    expect(digitsProvider.sendTimeoutMs).toBe(DIGITS_SEND_TIMEOUT_MS);
+    expect(d7Provider.sendTimeoutMs).toBeUndefined();
   });
 });
 
