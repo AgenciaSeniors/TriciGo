@@ -18,10 +18,10 @@
 //    the same code can go out through D7 and through Digits, and verify-otp
 //    keeps checking it in our database. DIGITS_OTP_TEMPLATE names the
 //    template; unset, the account's default template is used.
-//  - Any other text goes to POST /api/Message/Send. Free text is OFF on the
-//    account until Digits enables it (the portal says an administrator turns
-//    it on): until then those sends are refused, and _shared/sms.ts moves to
-//    the next provider exactly as it does for any refusal.
+//  - Any other text goes to POST /api/Message/Send. Free text is a permission
+//    Digits turns on per account; ours was enabled on 2026-12-06. If it is ever
+//    turned off, those sends are refused and _shared/sms.ts moves to the next
+//    provider exactly as it does for any refusal.
 //  - Every answer is { success, message, data }. `ok` here means HTTP 2xx,
 //    success === true and a message id.
 //
