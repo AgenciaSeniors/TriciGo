@@ -1377,7 +1377,11 @@ function RideMapViewInner({
                 style's lowest label layer: under the street names and under
                 the route lines (added on top of the style). The style race
                 above drops a layer's paint if it mounts before the style
-                loads, hence the styleReady gate. */}
+                loads, hence the styleReady gate. Both layers carry a key:
+                the glow mounts later than the moto, and without keys React
+                hands the moto's native layer to the glow (Mapbox logs
+                "Changing id from: driver-marker-glow to driver-marker-icon")
+                and the moto disappears. */}
             <MapboxGL.ShapeSource
               id="driver-marker-src"
               onPress={() => {
@@ -1405,25 +1409,8 @@ function RideMapViewInner({
                 },
               }}
             >
-              {driverLook.glow && styleReady && (
-                <MapboxGL.SymbolLayer
-                  id="driver-marker-glow"
-                  belowLayerID={MAP_STYLE_FIRST_LABEL_LAYER_ID}
-                  style={{
-                    iconImage: MOTO_DEPORTIVA_GLOW_IMAGE,
-                    iconSize: DRIVER_ICON_SIZE * driverLook.scale,
-                    iconOpacity: driverMarkerOpacity,
-                    // Never hidden by, and never hiding, a label in collision.
-                    iconAllowOverlap: true,
-                    iconIgnorePlacement: true,
-                    iconAnchor: 'center',
-                    iconRotate: ['get', 'heading'],
-                    iconRotationAlignment: 'map',
-                    iconPitchAlignment: 'map',
-                  }}
-                />
-              )}
               <MapboxGL.SymbolLayer
+                key="driver-marker-icon"
                 id="driver-marker-icon"
                 style={{
                   iconImage: ['get', 'icon'],
@@ -1449,6 +1436,25 @@ function RideMapViewInner({
                   iconPitchAlignment: 'map',
                 }}
               />
+              {driverLook.glow && styleReady && (
+                <MapboxGL.SymbolLayer
+                  key="driver-marker-glow"
+                  id="driver-marker-glow"
+                  belowLayerID={MAP_STYLE_FIRST_LABEL_LAYER_ID}
+                  style={{
+                    iconImage: MOTO_DEPORTIVA_GLOW_IMAGE,
+                    iconSize: DRIVER_ICON_SIZE * driverLook.scale,
+                    iconOpacity: driverMarkerOpacity,
+                    // Never hidden by, and never hiding, a label in collision.
+                    iconAllowOverlap: true,
+                    iconIgnorePlacement: true,
+                    iconAnchor: 'center',
+                    iconRotate: ['get', 'heading'],
+                    iconRotationAlignment: 'map',
+                    iconPitchAlignment: 'map',
+                  }}
+                />
+              )}
             </MapboxGL.ShapeSource>
           </>
         )}
