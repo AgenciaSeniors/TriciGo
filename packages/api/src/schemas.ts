@@ -15,7 +15,10 @@ import type { DisputeReason, TicketCategory } from '@tricigo/types';
 type AssertNever<T extends never> = T;
 
 // Base validators
-export const uuidSchema = z.string().uuid('ID inválido');
+// guid(), not uuid(): since zod 4, uuid() only accepts RFC 9562 ids, and the
+// seeded system accounts (…0001 platform, …0099 anonymous) are not. guid() is
+// the 8-4-4-4-12 hex check zod 3's uuid() did.
+export const uuidSchema = z.string().guid('ID inválido');
 // Accept any of the three ways a Cuban user types their number — "+53 5/6XXXXXXX",
 // "53 5/6XXXXXXX" (no +) or the bare local "5/6XXXXXXX" — and canonicalize to E.164
 // "+53 5/6XXXXXXX" BEFORE the strict regex runs. Cuban mobiles start with 5 (legacy)
@@ -85,7 +88,7 @@ export const createRideSchema = z.object({
   corporate_account_id: uuidSchema.optional(),
   insurance_selected: z.boolean().optional(),
   insurance_premium_cup: z.number().nonnegative().optional(),
-  rider_preferences: z.record(z.unknown()).optional(),
+  rider_preferences: z.record(z.string(), z.unknown()).optional(),
   ride_mode: z.enum(['passenger', 'cargo']).optional(),
   // Ratio of fare to pay via wallet (TriciCoin) vs cash, for mixed payment.
   // 0 = all cash, 1 = all wallet. Defaults to 0 on rides without wallet split.
