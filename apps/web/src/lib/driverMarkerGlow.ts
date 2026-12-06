@@ -5,9 +5,15 @@
 // canvas, labels included. The Moto Deportiva's orange glow has to sit
 // UNDER the street names and the route, so it is a symbol layer of its own
 // placed before the style's lowest label layer, fed the same position and
-// heading as the DOM marker on every animation frame.
+// heading as the DOM marker on every animation frame. `setData` goes through
+// mapbox-gl's worker, so the glow can trail the moto by a frame; it is
+// radial and soft, so that does not show.
+//
+// A failure here never breaks the tracking page: the glow is decoration,
+// and the moto still shows without it.
 // ============================================================
 
+import type mapboxgl from 'mapbox-gl';
 import type { SymbolLayerSpecification } from 'mapbox-gl';
 import { driverMarkerLook, MAP_STYLE_FIRST_LABEL_LAYER_ID } from '@tricigo/utils';
 
@@ -36,7 +42,8 @@ export function glowingVehiclePx(markerType: string): number {
 }
 
 /** The glow layer, and the layer it goes before (none when the style lacks
- *  it: mapbox-gl throws on an unknown `beforeId`). */
+ *  it: mapbox-gl reports an unknown `beforeId` as an error and skips the
+ *  layer). */
 export function driverGlowLayer(
   markerType: string,
   styleHasLabelLayer: boolean,
@@ -68,4 +75,81 @@ export function driverGlowFeature(lng: number, lat: number, heading: number): Ge
     geometry: { type: 'Point', coordinates: [lng, lat] },
     properties: { heading },
   };
+}
+
+/** The parts of a mapbox-gl map the glow uses. */
+export type GlowMap = Pick<
+  mapboxgl.Map,
+  'getSource' | 'addSource' | 'removeSource' | 'getLayer' | 'addLayer' | 'removeLayer' | 'hasImage' | 'addImage' | 'loadImage'
+>;
+
+type Warn = (message: string, detail?: unknown) => void;
+const defaultWarn: Warn = (message, detail) => console.warn(`[TrackingMap] ${message}`, detail);
+
+/**
+ * Adds the glow source, then its layer once the PNG is loaded. Returns a
+ * function that stops a load still in flight from adding the layer (call
+ * it on unmount or when the marker type changes).
+ */
+export function addDriverGlow(map: GlowMap, markerType: string, warn: Warn = defaultWarn): () => void {
+  let canceled = false;
+  const cancel = () => { canceled = true; };
+  try {
+    if (!map.getSource(DRIVER_GLOW_SOURCE_ID)) {
+      map.addSource(DRIVER_GLOW_SOURCE_ID, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    }
+  } catch (error) {
+    warn('Moto Deportiva glow source not added:', error);
+    return cancel;
+  }
+  const addLayer = () => {
+    if (canceled) return;
+    try {
+      if (map.getLayer(DRIVER_GLOW_LAYER_ID)) return;
+      const { layer, beforeId } = driverGlowLayer(markerType, !!map.getLayer(MAP_STYLE_FIRST_LABEL_LAYER_ID));
+      map.addLayer(layer, beforeId);
+    } catch (error) {
+      warn('Moto Deportiva glow layer not added:', error);
+    }
+  };
+  if (map.hasImage(DRIVER_GLOW_IMAGE_ID)) {
+    addLayer();
+    return cancel;
+  }
+  map.loadImage(DRIVER_GLOW_IMAGE_URL, (error, image) => {
+    if (canceled) return;
+    if (error || !image) {
+      warn('Moto Deportiva glow image failed to load:', error);
+      return;
+    }
+    try {
+      if (!map.hasImage(DRIVER_GLOW_IMAGE_ID)) map.addImage(DRIVER_GLOW_IMAGE_ID, image, { pixelRatio: DRIVER_GLOW_PIXEL_RATIO });
+    } catch (addError) {
+      warn('Moto Deportiva glow image not added:', addError);
+      return;
+    }
+    addLayer();
+  });
+  return cancel;
+}
+
+/** Takes the glow off the map, if it is there. */
+export function removeDriverGlow(map: GlowMap, warn: Warn = defaultWarn): void {
+  try {
+    if (map.getLayer(DRIVER_GLOW_LAYER_ID)) map.removeLayer(DRIVER_GLOW_LAYER_ID);
+    if (map.getSource(DRIVER_GLOW_SOURCE_ID)) map.removeSource(DRIVER_GLOW_SOURCE_ID);
+  } catch (error) {
+    warn('Moto Deportiva glow not removed:', error);
+  }
+}
+
+/** Moves the glow to the marker, or hides it with `null`. */
+export function setDriverGlowPosition(
+  map: Pick<mapboxgl.Map, 'getSource'>,
+  position: { lng: number; lat: number; rotation: number } | null,
+): void {
+  const source = map.getSource(DRIVER_GLOW_SOURCE_ID) as mapboxgl.GeoJSONSource | undefined;
+  source?.setData(position
+    ? driverGlowFeature(position.lng, position.lat, position.rotation)
+    : { type: 'FeatureCollection', features: [] });
 }

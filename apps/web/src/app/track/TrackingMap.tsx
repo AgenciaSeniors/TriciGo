@@ -13,19 +13,14 @@ import {
   MARKER,
   ROUTE,
   driverMarkerLook,
-  MAP_STYLE_FIRST_LABEL_LAYER_ID,
 } from '@tricigo/utils';
 import { MAPBOX_TOKEN, HAS_MAPBOX_TOKEN } from '@/config/mapbox';
 import {
-  DRIVER_GLOW_IMAGE_ID,
-  DRIVER_GLOW_IMAGE_URL,
-  DRIVER_GLOW_LAYER_ID,
-  DRIVER_GLOW_PIXEL_RATIO,
-  DRIVER_GLOW_SOURCE_ID,
-  driverGlowFeature,
-  driverGlowLayer,
+  addDriverGlow,
   driverMarkerImageUrl,
   glowingVehiclePx,
+  removeDriverGlow,
+  setDriverGlowPosition,
 } from '@/lib/driverMarkerGlow';
 import { MapUnavailable } from '@/components/MapUnavailable';
 
@@ -319,42 +314,21 @@ export default function TrackingMap({
   // Moto Deportiva glow (TG-66): a symbol layer before the style's lowest
   // label layer, so it sits under the street names and under the route
   // (added on top of the style). The layer waits for its PNG; until then
-  // only the moto shows.
+  // only the moto shows. Any other marker type takes it off.
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapReady || !hasDriverGlow || !vehicleType) return;
-    if (!map.getSource(DRIVER_GLOW_SOURCE_ID)) {
-      map.addSource(DRIVER_GLOW_SOURCE_ID, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    if (!map || !mapReady) return;
+    if (!hasDriverGlow || !vehicleType) {
+      removeDriverGlow(map);
+      return;
     }
-    let canceled = false;
-    const addLayer = () => {
-      if (canceled || map.getLayer(DRIVER_GLOW_LAYER_ID)) return;
-      const { layer, beforeId } = driverGlowLayer(vehicleType, !!map.getLayer(MAP_STYLE_FIRST_LABEL_LAYER_ID));
-      map.addLayer(layer, beforeId);
-    };
-    if (map.hasImage(DRIVER_GLOW_IMAGE_ID)) {
-      addLayer();
-    } else {
-      map.loadImage(DRIVER_GLOW_IMAGE_URL, (error, image) => {
-        if (canceled) return;
-        if (error || !image) {
-          console.warn('[TrackingMap] Moto Deportiva glow image failed to load:', error?.message ?? error);
-          return;
-        }
-        if (!map.hasImage(DRIVER_GLOW_IMAGE_ID)) map.addImage(DRIVER_GLOW_IMAGE_ID, image, { pixelRatio: DRIVER_GLOW_PIXEL_RATIO });
-        addLayer();
-      });
-    }
-    return () => { canceled = true; };
+    return addDriverGlow(map, vehicleType);
   }, [mapReady, hasDriverGlow, vehicleType]);
 
-  // Same position and rotation as the DOM marker, set in the same frame.
+  // The DOM marker's position and rotation, set on the same animation frame.
   const syncDriverGlow = useCallback((position: { lng: number; lat: number; rotation: number } | null) => {
-    if (!hasDriverGlow) return;
-    const source = mapRef.current?.getSource(DRIVER_GLOW_SOURCE_ID) as mapboxgl.GeoJSONSource | undefined;
-    source?.setData(position
-      ? driverGlowFeature(position.lng, position.lat, position.rotation)
-      : { type: 'FeatureCollection', features: [] });
+    if (!hasDriverGlow || !mapRef.current) return;
+    setDriverGlowPosition(mapRef.current, position);
   }, [hasDriverGlow]);
 
   useEffect(() => {

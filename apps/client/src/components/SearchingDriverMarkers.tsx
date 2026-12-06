@@ -193,11 +193,10 @@ function MotoDeportivaSearchMarkers({
     type: 'FeatureCollection' as const,
     features: drivers
       .filter((d) => acceptedDriverId === null || d.driverId === acceptedDriverId)
-      .map((d) => ({ id: d.driverId, coordinate: toCoord(d.location) }))
-      .filter(({ coordinate }) => Number.isFinite(coordinate[0]) && Number.isFinite(coordinate[1]))
-      .map(({ id, coordinate }) => ({
+      .map((d) => toCoord(d.location))
+      .filter((coordinate) => Number.isFinite(coordinate[0]) && Number.isFinite(coordinate[1]))
+      .map((coordinate) => ({
         type: 'Feature' as const,
-        id,
         geometry: { type: 'Point' as const, coordinates: coordinate },
         properties: {},
       })),
