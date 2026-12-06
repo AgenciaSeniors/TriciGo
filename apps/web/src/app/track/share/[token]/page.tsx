@@ -8,6 +8,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { rideService, deliveryService, getSupabaseClient } from '@tricigo/api';
 import type { PublicDeliveryView } from '@tricigo/api';
 import type { SharedRideView, RideStatus } from '@tricigo/types';
+import { rideDriverMarkerType } from '@tricigo/utils';
 import '../../[id]/track.css';
 
 const TrackingMap = dynamic(() => import('../../TrackingMap'), { ssr: false });
@@ -266,7 +267,7 @@ export default function SharedTrackingPage() {
             driverLat={driverLocation?.lat}
             driverLng={driverLocation?.lng}
             driverHeading={driverLocation?.heading ?? undefined}
-            vehicleType={ride.vehicle_type ?? undefined}
+            vehicleType={rideDriverMarkerType(ride.service_type, ride.vehicle_type)}
             waypoints={ride.waypoints}
             rideStatus={ride.status}
             style={{ width: '100%', height: '100%', borderRadius: 0 }}

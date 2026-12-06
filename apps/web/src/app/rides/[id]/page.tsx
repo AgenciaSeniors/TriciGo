@@ -6,7 +6,7 @@ import { useRouter, useParams } from 'next/navigation';
 import Link from 'next/link';
 import { rideService, getSupabaseClient, notificationService, deliveryService, disputeService, lostItemService, useFeatureFlag } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
-import { formatTRC, formatTRCasUSD, formatCUP, getRelativeDay, formatTime, formatDate, DEFAULT_EXCHANGE_RATE, generateReceiptHTML, riderChargedTotal, riderChargedTotalTrc } from '@tricigo/utils';
+import { formatTRC, formatTRCasUSD, formatCUP, getRelativeDay, formatTime, formatDate, DEFAULT_EXCHANGE_RATE, generateReceiptHTML, riderChargedTotal, riderChargedTotalTrc, rideDriverMarkerType } from '@tricigo/utils';
 import type { RideWithDriver, RideSplit, RidePricingSnapshot, RideDispute, LostItem } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { TipFlow } from '@/components/TipFlow';
@@ -333,7 +333,7 @@ export default function RideDetailPage() {
                       pickupLng={pLng}
                       dropoffLat={dLat}
                       dropoffLng={dLng}
-                      vehicleType={ride.vehicle_type ?? undefined}
+                      vehicleType={rideDriverMarkerType(ride.service_type, ride.vehicle_type)}
                       rideStatus={ride.status}
                       style={{ width: '100%', height: '100%', borderRadius: 0 }}
                     />

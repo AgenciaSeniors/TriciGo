@@ -12,6 +12,17 @@ export const MAP_STYLE_LIGHT = 'mapbox://styles/mapbox/light-v11';
  *  when the app theme resolves to dark. */
 export const MAP_STYLE_DARK = 'mapbox://styles/mapbox/dark-v11';
 
+/** The lowest label layer of light-v11 and dark-v11 (street names; every
+ *  other label sits above it). A layer added with `belowLayerID` /
+ *  `beforeId` set to this draws under all the style's text, and under the
+ *  route lines too, since those are added on top of the style. The Moto
+ *  Deportiva glow (TG-66) lives there.
+ *  If a style change drops this layer, @rnmapbox/maps waits for it forever
+ *  and the glow never draws (the moto still does). To check the order:
+ *  GET https://api.mapbox.com/styles/v1/mapbox/light-v11?access_token=…
+ *  and look for the first layer with `"type": "symbol"`. */
+export const MAP_STYLE_FIRST_LABEL_LAYER_ID = 'road-label-simple';
+
 /** Navigation night mode. 8461c114 dropped this as dead code and it was —
  *  the driver kept its own copy of the literal, so nothing imported it.
  *  #974 (on master) deleted that copy: the driver's RideMapView and its

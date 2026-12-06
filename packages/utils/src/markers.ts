@@ -45,3 +45,72 @@ export function vehicleMarkerRotationOffset(
   if (!vehicleType) return 0;
   return VEHICLE_MARKER_ROTATION_OFFSET_DEG[vehicleType] ?? 0;
 }
+
+// ============================================================
+// Which marker a ride's driver gets on the rider's map (TG-66)
+//
+// The marker types are the PNG names under assets/vehicles/markers
+// (`triciclo`, `moto`, `auto`, `confort`, `mensajeria`), plus
+// `moto_deportiva`, which is not a PNG: it is the moto drawn a little
+// larger over a soft orange glow (option A of the 2026-12-05 mockup).
+// ============================================================
+
+/** Marker type of the Moto Deportiva (service `moto_deportiva`, 00679). */
+export const MOTO_DEPORTIVA_MARKER = 'moto_deportiva';
+
+/**
+ * Marker type for a service type slug, for maps that only know the ride's
+ * service (the rider's active ride). The pilot of a Moto Deportiva rides a
+ * moto, but the ride gets its own marker.
+ */
+export function serviceMarkerType(serviceType: string | null | undefined): string {
+  const slug = serviceType ?? '';
+  if (slug === 'moto_deportiva') return MOTO_DEPORTIVA_MARKER;
+  if (slug.startsWith('auto_confort')) return 'confort';
+  if (slug.startsWith('auto_')) return 'auto';
+  if (slug.startsWith('moto_')) return 'moto';
+  if (slug.startsWith('triciclo_')) return 'triciclo';
+  return 'auto';
+}
+
+/**
+ * Marker type for a ride's driver on maps that know the driver's vehicle
+ * type (`vehicles.type`): the Moto Deportiva marker on a Moto Deportiva
+ * ride, the vehicle's own marker on any other.
+ */
+export function rideDriverMarkerType(
+  serviceType: string | null | undefined,
+  vehicleType: string | null | undefined,
+): string | undefined {
+  if (serviceType === 'moto_deportiva') return MOTO_DEPORTIVA_MARKER;
+  return vehicleType ?? undefined;
+}
+
+/** How a map draws a driver marker type. */
+export interface DriverMarkerLook {
+  /** The vehicle PNG (a name under assets/vehicles/markers). */
+  vehicle: string;
+  /** Whether the soft orange glow (`moto_deportiva_glow.png`) is drawn under
+   *  the vehicle, below the street labels and the route. */
+  glow: boolean;
+  /** Multiplier on the map's normal size for a driver marker. The glow PNG is
+   *  measured against the vehicle PNG, so it is drawn with the same size. */
+  scale: number;
+  /** Whether the map's usual pulse ring is drawn. The glow takes its place. */
+  pulse: boolean;
+}
+
+/**
+ * Look of a driver marker type. Unknown and missing types keep the
+ * caller's default vehicle (`fallback`), with no glow.
+ */
+export function driverMarkerLook(
+  markerType: string | null | undefined,
+  fallback = 'auto',
+): DriverMarkerLook {
+  if (markerType === MOTO_DEPORTIVA_MARKER) {
+    // The mockup draws the moto at 80 px where today's moto is 72 px.
+    return { vehicle: 'moto', glow: true, scale: 1.1, pulse: false };
+  }
+  return { vehicle: markerType || fallback, glow: false, scale: 1, pulse: true };
+}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
 import {
@@ -12,8 +12,21 @@ import {
   MAP_COLORS,
   MARKER,
   ROUTE,
+  driverMarkerLook,
+  MAP_STYLE_FIRST_LABEL_LAYER_ID,
 } from '@tricigo/utils';
 import { MAPBOX_TOKEN, HAS_MAPBOX_TOKEN } from '@/config/mapbox';
+import {
+  DRIVER_GLOW_IMAGE_ID,
+  DRIVER_GLOW_IMAGE_URL,
+  DRIVER_GLOW_LAYER_ID,
+  DRIVER_GLOW_PIXEL_RATIO,
+  DRIVER_GLOW_SOURCE_ID,
+  driverGlowFeature,
+  driverGlowLayer,
+  driverMarkerImageUrl,
+  glowingVehiclePx,
+} from '@/lib/driverMarkerGlow';
 import { MapUnavailable } from '@/components/MapUnavailable';
 
 mapboxgl.accessToken = MAPBOX_TOKEN;
@@ -26,6 +39,8 @@ export interface TrackingMapProps {
   driverLat?: number;
   driverLng?: number;
   driverHeading?: number;
+  /** Driver marker type: a vehicle type, or `moto_deportiva` for the moto
+   *  over the orange glow (TG-66; `rideDriverMarkerType` in @tricigo/utils). */
   vehicleType?: string;
   nearbyVehicles?: Array<{ latitude: number; longitude: number; heading?: number | null; vehicle_type?: string }>;
   /** Intermediate stops in visit order (pickup → waypoints → dropoff).
@@ -83,6 +98,13 @@ function createDropoffMarkerEl(): HTMLDivElement {
 
 function createDriverMarkerEl(vehicleType?: string): HTMLDivElement {
   const el = document.createElement('div');
+  // The Moto Deportiva: the moto alone, no circle, no pulse. Its glow is a
+  // map layer under the labels (see syncDriverGlow below).
+  if (vehicleType && driverMarkerLook(vehicleType).glow) {
+    const px = glowingVehiclePx(vehicleType);
+    el.innerHTML = `<img src="${driverMarkerImageUrl(vehicleType)}" style="display:block;width:${px}px;height:${px}px;object-fit:contain;" alt="" />`;
+    return el;
+  }
   const s = MARKER.driver.size;
   const r = MARKER.driver.ringSize;
   const vehicleImg = vehicleType
@@ -292,11 +314,55 @@ export default function TrackingMap({
      restarts the glide from the marker's current mid-glide position,
      so movement chains seamlessly. */
   const driverAnimRef = useRef<number | null>(null);
+  const hasDriverGlow = !!vehicleType && driverMarkerLook(vehicleType).glow;
+
+  // Moto Deportiva glow (TG-66): a symbol layer before the style's lowest
+  // label layer, so it sits under the street names and under the route
+  // (added on top of the style). The layer waits for its PNG; until then
+  // only the moto shows.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !hasDriverGlow || !vehicleType) return;
+    if (!map.getSource(DRIVER_GLOW_SOURCE_ID)) {
+      map.addSource(DRIVER_GLOW_SOURCE_ID, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    }
+    let canceled = false;
+    const addLayer = () => {
+      if (canceled || map.getLayer(DRIVER_GLOW_LAYER_ID)) return;
+      const { layer, beforeId } = driverGlowLayer(vehicleType, !!map.getLayer(MAP_STYLE_FIRST_LABEL_LAYER_ID));
+      map.addLayer(layer, beforeId);
+    };
+    if (map.hasImage(DRIVER_GLOW_IMAGE_ID)) {
+      addLayer();
+    } else {
+      map.loadImage(DRIVER_GLOW_IMAGE_URL, (error, image) => {
+        if (canceled) return;
+        if (error || !image) {
+          console.warn('[TrackingMap] Moto Deportiva glow image failed to load:', error?.message ?? error);
+          return;
+        }
+        if (!map.hasImage(DRIVER_GLOW_IMAGE_ID)) map.addImage(DRIVER_GLOW_IMAGE_ID, image, { pixelRatio: DRIVER_GLOW_PIXEL_RATIO });
+        addLayer();
+      });
+    }
+    return () => { canceled = true; };
+  }, [mapReady, hasDriverGlow, vehicleType]);
+
+  // Same position and rotation as the DOM marker, set in the same frame.
+  const syncDriverGlow = useCallback((position: { lng: number; lat: number; rotation: number } | null) => {
+    if (!hasDriverGlow) return;
+    const source = mapRef.current?.getSource(DRIVER_GLOW_SOURCE_ID) as mapboxgl.GeoJSONSource | undefined;
+    source?.setData(position
+      ? driverGlowFeature(position.lng, position.lat, position.rotation)
+      : { type: 'FeatureCollection', features: [] });
+  }, [hasDriverGlow]);
+
   useEffect(() => {
     if (!mapRef.current || !mapReady) return;
 
     if (driverLat == null || driverLng == null) {
       if (driverMarkerRef.current) { driverMarkerRef.current.remove(); driverMarkerRef.current = null; }
+      syncDriverGlow(null);
       return;
     }
 
@@ -314,6 +380,7 @@ export default function TrackingMap({
       })
         .setLngLat([targetLng, targetLat])
         .addTo(mapRef.current);
+      syncDriverGlow({ lng: targetLng, lat: targetLat, rotation: targetRot });
       return;
     }
 
@@ -326,6 +393,7 @@ export default function TrackingMap({
     if (reducedMotion) {
       marker.setLngLat([targetLng, targetLat]);
       if (driverHeading != null) marker.setRotation(targetRot);
+      syncDriverGlow({ lng: targetLng, lat: targetLat, rotation: marker.getRotation() });
       return;
     }
 
@@ -342,11 +410,11 @@ export default function TrackingMap({
     const t0 = performance.now();
     const step = (now: number) => {
       const t = Math.min(1, (now - t0) / ANIM_MS);
-      marker.setLngLat([
-        fromLng + (targetLng - fromLng) * t,
-        fromLat + (targetLat - fromLat) * t,
-      ]);
+      const lng = fromLng + (targetLng - fromLng) * t;
+      const lat = fromLat + (targetLat - fromLat) * t;
+      marker.setLngLat([lng, lat]);
       if (driverHeading != null) marker.setRotation(fromRot + rotDelta * t);
+      syncDriverGlow({ lng, lat, rotation: marker.getRotation() });
       driverAnimRef.current = t < 1 ? requestAnimationFrame(step) : null;
     };
     driverAnimRef.current = requestAnimationFrame(step);
@@ -357,7 +425,7 @@ export default function TrackingMap({
         driverAnimRef.current = null;
       }
     };
-  }, [driverLat, driverLng, driverHeading, mapReady]);
+  }, [driverLat, driverLng, driverHeading, mapReady, syncDriverGlow]);
 
   /* ── Fetch and draw STATIC route (pickup → dropoff, used pre-trip) ── */
   // Stable dep key for waypoints so reference changes don't re-fetch.

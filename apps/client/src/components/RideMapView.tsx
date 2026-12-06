@@ -3,7 +3,7 @@ import { View, Text, Animated, AppState, Platform, Image, TouchableOpacity, Pres
 import { Ionicons } from '@expo/vector-icons';
 import { colors, darkColors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
-import { MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_COLORS, MARKER, ROUTE, haversineDistance, snapDriverToRoute, smoothHeading, vehicleMarkerRotationOffset, useAnimatedCoordinate, useAnimatedHeading, estimateVehicleEtaMinutes, formatVehicleEtaMinutes, formatVehicleDistance, triggerSelection, triggerHaptic, POI_LAYER_ID, POI_SOURCE_ID, poiNameFromFeature, isNearScreenPoint, coordsEqual } from '@tricigo/utils';
+import { MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_COLORS, MARKER, ROUTE, haversineDistance, snapDriverToRoute, smoothHeading, vehicleMarkerRotationOffset, useAnimatedCoordinate, useAnimatedHeading, estimateVehicleEtaMinutes, formatVehicleEtaMinutes, formatVehicleDistance, triggerSelection, triggerHaptic, POI_LAYER_ID, POI_SOURCE_ID, poiNameFromFeature, isNearScreenPoint, coordsEqual, driverMarkerLook, MAP_STYLE_FIRST_LABEL_LAYER_ID } from '@tricigo/utils';
 import { PlacesLayer } from './PlacesLayer';
 import { StopMarker } from '@tricigo/ui';
 import { useThemeStore } from '@/stores/theme.store';
@@ -14,20 +14,14 @@ import { useAnimatedVehicles } from '@/hooks/useAnimatedVehicles';
 import { WebMapView } from './WebMapView';
 import { mapLogger } from '@tricigo/utils';
 import { SearchingDriverMarkers } from './SearchingDriverMarkers';
+import { MAP_MARKER_IMAGES, MOTO_DEPORTIVA_GLOW_IMAGE, markerVehicleImage } from './mapMarkerImages';
 import type { SearchingDriverPresence } from '@tricigo/types';
 
 // Token before any MapView mounts — see the note in lib/mapbox.ts.
 ensureMapboxToken();
 
-// Vehicle marker images (top-down view)
-// BUG-218: "auto" is the Cuban classic almendrón, NOT a modern sedan.
-const vehicleMarkerImages: Record<string, any> = {
-  'marker-triciclo': require('../../assets/vehicles/markers/triciclo.png'),
-  'marker-moto': require('../../assets/vehicles/markers/moto.png'),
-  'marker-auto': require('../../assets/vehicles/markers/auto_clasico.png'),
-  'marker-confort': require('../../assets/vehicles/markers/confort.png'),
-  'marker-mensajeria': require('../../assets/vehicles/markers/mensajeria.png'),
-};
+// Active driver icon size; nearby vehicles use 0.55 (see their layer).
+const DRIVER_ICON_SIZE = 0.85;
 
 // Service slugs whose marker has no inherent "front" direction — rotation
 // by bearing would feel arbitrary (e.g. mensajeria is rendered as a square
@@ -74,7 +68,9 @@ interface RideMapViewProps {
   acceptedDriverLocation?: GeoPoint | null;
   /** Route from driver's current position to pickup (blue dashed line) */
   driverToPickupRoute?: GeoPoint[] | null;
-  /** Vehicle type slug for driver marker (triciclo, moto, auto, confort) */
+  /** Driver marker type: a vehicle (triciclo, moto, auto, confort,
+   *  mensajeria) or `moto_deportiva`, which draws the moto over an orange
+   *  glow (TG-66; see `driverMarkerLook` in @tricigo/utils). */
   vehicleType?: string;
   height?: number;
   /** When true, map fills all available space via flex:1 instead of fixed height */
@@ -612,6 +608,7 @@ function RideMapViewInner({
   // `> 0` check but formats to null, which would leave an empty pill
   // floating over the driver.
   const driverEtaLabel = formatVehicleEtaMinutes(driverEtaMinutes);
+  const driverLook = driverMarkerLook(vehicleType);
 
   const tappedVehicle = useMemo(() => {
     if (!tappedVehicleId || !nearbyVehicles) return null;
@@ -1330,7 +1327,7 @@ function RideMapViewInner({
             AND the nearby-vehicles SymbolLayer further down. Mounting once at
             the map root avoids "image not loaded" race when nearbyGeoJSON is
             empty but a driver marker is being rendered. */}
-        <MapboxGL.Images images={vehicleMarkerImages} />
+        <MapboxGL.Images images={MAP_MARKER_IMAGES} />
 
         {/* Driver marker — Uber/Bolt-style smooth animation.
             BUG-marker-position-lag (2026-05-24): switched from MarkerView
@@ -1347,30 +1344,40 @@ function RideMapViewInner({
             new non-standard asset enters the fleet. */}
         {renderedDriverCoord && (
           <>
-            {/* Pulse ring (drawn first so it sits BELOW the icon) */}
-            <MapboxGL.ShapeSource
-              id="driver-pulse-src"
-              shape={{
-                type: 'Feature',
-                geometry: {
-                  type: 'Point',
-                  coordinates: [renderedDriverCoord.longitude, renderedDriverCoord.latitude],
-                },
-                properties: {},
-              }}
-            >
-              <MapboxGL.CircleLayer
-                id="driver-pulse-circle"
-                style={{
-                  circleRadius: pulseRadiusPx,
-                  circleColor: MAP_COLORS.driver,
-                  circleOpacity: 0.15 * driverMarkerOpacity,
-                  circlePitchAlignment: 'map',
+            {/* Pulse ring (drawn first so it sits BELOW the icon). The Moto
+                Deportiva has no ring: its glow marks the spot (TG-66). */}
+            {driverLook.pulse && (
+              <MapboxGL.ShapeSource
+                id="driver-pulse-src"
+                shape={{
+                  type: 'Feature',
+                  geometry: {
+                    type: 'Point',
+                    coordinates: [renderedDriverCoord.longitude, renderedDriverCoord.latitude],
+                  },
+                  properties: {},
                 }}
-              />
-            </MapboxGL.ShapeSource>
+              >
+                <MapboxGL.CircleLayer
+                  id="driver-pulse-circle"
+                  style={{
+                    circleRadius: pulseRadiusPx,
+                    circleColor: MAP_COLORS.driver,
+                    circleOpacity: 0.15 * driverMarkerOpacity,
+                    circlePitchAlignment: 'map',
+                  }}
+                />
+              </MapboxGL.ShapeSource>
+            )}
 
-            {/* Vehicle icon (rotates with smoothed heading) */}
+            {/* Vehicle icon (rotates with smoothed heading). The Moto
+                Deportiva glow is a second layer of this SAME source, so the
+                glow and the moto get every position in the same update and
+                cannot drift apart or flicker. The glow sits below the
+                style's lowest label layer: under the street names and under
+                the route lines (added on top of the style). The style race
+                above drops a layer's paint if it mounts before the style
+                loads, hence the styleReady gate. */}
             <MapboxGL.ShapeSource
               id="driver-marker-src"
               onPress={() => {
@@ -1390,7 +1397,7 @@ function RideMapViewInner({
                   coordinates: [renderedDriverCoord.longitude, renderedDriverCoord.latitude],
                 },
                 properties: {
-                  icon: vehicleType ? `marker-${vehicleType}` : 'marker-auto',
+                  icon: markerVehicleImage(vehicleType),
                   heading:
                     (vehicleType && NON_ROTATING_MARKERS.has(vehicleType))
                       ? 0
@@ -1398,6 +1405,24 @@ function RideMapViewInner({
                 },
               }}
             >
+              {driverLook.glow && styleReady && (
+                <MapboxGL.SymbolLayer
+                  id="driver-marker-glow"
+                  belowLayerID={MAP_STYLE_FIRST_LABEL_LAYER_ID}
+                  style={{
+                    iconImage: MOTO_DEPORTIVA_GLOW_IMAGE,
+                    iconSize: DRIVER_ICON_SIZE * driverLook.scale,
+                    iconOpacity: driverMarkerOpacity,
+                    // Never hidden by, and never hiding, a label in collision.
+                    iconAllowOverlap: true,
+                    iconIgnorePlacement: true,
+                    iconAnchor: 'center',
+                    iconRotate: ['get', 'heading'],
+                    iconRotationAlignment: 'map',
+                    iconPitchAlignment: 'map',
+                  }}
+                />
+              )}
               <MapboxGL.SymbolLayer
                 id="driver-marker-icon"
                 style={{
@@ -1405,7 +1430,8 @@ function RideMapViewInner({
                   // 0.85 = comparable to MARKER.driver.size = 45 (PR #185 1.5×
                   // sizing). Calibrate on-device against nearby vehicles
                   // (iconSize 0.55) — active driver should pop slightly larger.
-                  iconSize: 0.85,
+                  // The Moto Deportiva is 10% larger (TG-66 mockup).
+                  iconSize: DRIVER_ICON_SIZE * driverLook.scale,
                   iconAllowOverlap: true,
                   iconAnchor: 'center',
                   iconRotate: ['get', 'heading'],
@@ -1551,6 +1577,8 @@ function RideMapViewInner({
           <SearchingDriverMarkers
             drivers={searchingDrivers}
             acceptedDriverId={acceptedDriverId ?? null}
+            markerType={vehicleType}
+            styleReady={styleReady}
           />
         )}
       </MapboxGL.MapView>
