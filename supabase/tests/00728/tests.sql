@@ -13,9 +13,14 @@ SELECT rehearsal.t('T1 the migration creates check_spatial_ref_sys()', false);
 \endif
 
 \if :has_watchdog
-CREATE FUNCTION rehearsal.check() RETURNS jsonb LANGUAGE sql SECURITY DEFINER
-AS $$ SELECT public.check_spatial_ref_sys() $$;
-ALTER FUNCTION rehearsal.check() OWNER TO postgres;
+-- p_backdate moves the last email an hour back first, so the 15-minute window between emails
+-- never hides the change a test makes (T16 tests the window itself).
+CREATE FUNCTION rehearsal.check(p_backdate boolean DEFAULT true) RETURNS jsonb LANGUAGE sql SECURITY DEFINER AS $$
+  UPDATE public.platform_config SET value = to_jsonb((now() - interval '1 hour')::text)
+  WHERE key = 'srid_health_alerted_at' AND p_backdate;
+  SELECT public.check_spatial_ref_sys();
+$$;
+ALTER FUNCTION rehearsal.check(boolean) OWNER TO postgres;
 CREATE FUNCTION rehearsal.health() RETURNS jsonb LANGUAGE sql SECURITY DEFINER
 AS $$ SELECT public.spatial_ref_sys_health_now() $$;
 ALTER FUNCTION rehearsal.health() OWNER TO postgres;
@@ -62,7 +67,8 @@ BEGIN
     EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'check-spatial-ref-sys' AND schedule = '3-58/5 * * * *'
                                      AND command = 'SELECT public.check_spatial_ref_sys();'));
   PERFORM rehearsal.t('T1f seed: ok and the grants of 2026-12-06',
-    rehearsal.cfg('srid_health_status') = 'ok' AND rehearsal.cfg('srid_grants_status') = 'anon=rawdD authenticated=rawdD',
+    rehearsal.cfg('srid_health_status') = 'ok' AND rehearsal.cfg('srid_grants_status') = 'anon=rawdD authenticated=rawdD'
+    AND rehearsal.cfg('srid_problems_status') = '',
     rehearsal.cfg('srid_health_status') || ' / ' || rehearsal.cfg('srid_grants_status'));
   PERFORM rehearsal.t('T1g the applies sent nothing', rehearsal.qmax() = 0);
 END
@@ -190,6 +196,28 @@ BEGIN
 END
 $t$;
 
+-- T19: after the good news, a write on a single column is still a write: not good news again.
+SET ROLE supabase_admin;
+GRANT UPDATE (srtext) ON public.spatial_ref_sys TO anon;
+RESET ROLE;
+DO $t$
+DECLARE r jsonb; q bigint := rehearsal.qmax();
+BEGIN
+  r := rehearsal.check();
+  PERFORM rehearsal.t('T19a a column UPDATE counts as w', r ->> 'grants' = 'anon=rw authenticated=r', r::text);
+  PERFORM rehearsal.t('T19b the email says the writes came back, not good news',
+    (SELECT count(*) FROM rehearsal.mails(q)
+      WHERE subject = '[TriciGo] Cambiaron los permisos de spatial_ref_sys'
+        AND template LIKE '%volvieron a poder escribir%' AND template NOT LIKE '%TG-27 se puede cerrar%') = 2
+    AND (SELECT count(*) FROM rehearsal.mails(q)) = 2);
+END
+$t$;
+SET ROLE supabase_admin;
+REVOKE UPDATE (srtext) ON public.spatial_ref_sys FROM anon;
+RESET ROLE;
+SELECT rehearsal.t('T19c closed again: the good news again',
+  rehearsal.check() ->> 'subject' = '[TriciGo] Supabase quitó la escritura de anon y authenticated en spatial_ref_sys');
+
 -- T9: a write granted to PUBLIC counts for anon and authenticated too.
 SET ROLE supabase_admin;
 GRANT DELETE ON public.spatial_ref_sys TO PUBLIC;
@@ -270,14 +298,29 @@ SET rehearsal.service_key = 'none';
 SELECT rehearsal.t('T12d no change and no key: the run succeeds', (rehearsal.check() ->> 'emails_sent')::int = 0);
 RESET rehearsal.service_key;
 
--- T13: the backup is checked too.
+-- T13: the backup is checked too, and a tampered backup is never offered as the restore source.
 UPDATE public.spatial_ref_sys_baseline SET proj4text = '+proj=longlat +ellps=intl' WHERE srid = 4326;
 SELECT rehearsal.t('T13a a tampered backup fails',
   (rehearsal.health() -> 'problems') = '["la copia spatial_ref_sys_baseline no coincide con la fila de 2026-12-06"]', rehearsal.health()::text);
+DO $t$
+DECLARE r jsonb; q bigint := rehearsal.qmax();
+BEGIN
+  r := rehearsal.check();
+  PERFORM rehearsal.t('T13b the alert says not to restore from it',
+    r ->> 'status' = 'failing' AND (SELECT count(*) FROM rehearsal.mails(q)
+      WHERE template LIKE '%No restaures desde la copia%' AND template NOT LIKE '%ON CONFLICT%') = 1, r::text);
+END
+$t$;
 UPDATE public.spatial_ref_sys_baseline SET proj4text = '+proj=longlat +datum=WGS84 +no_defs ' WHERE srid = 4326;
-SELECT rehearsal.t('T13b fixed', rehearsal.health() ->> 'status' = 'ok', rehearsal.health()::text);
+SELECT rehearsal.t('T13c fixed: recovery', rehearsal.check() ->> 'subject' = '[TriciGo] spatial_ref_sys recuperada');
 
--- T14: the table is gone (renamed by its owner): failing, no error.
+-- T14: while row 4326 is already missing, the table is renamed by its owner and comes back:
+-- "sigue alterada" both times, never the good news, and no "volvieron" paragraph after "sin tabla".
+SET ROLE anon;
+DELETE FROM public.spatial_ref_sys WHERE srid = 4326;
+RESET ROLE;
+SELECT rehearsal.t('T14a row missing: alert',
+  rehearsal.check() ->> 'subject' = '[TriciGo] spatial_ref_sys alterada: la búsqueda y el despacho pueden fallar');
 SET ROLE supabase_admin;
 ALTER TABLE public.spatial_ref_sys RENAME TO spatial_ref_sys_gone;
 RESET ROLE;
@@ -285,22 +328,119 @@ DO $t$
 DECLARE r jsonb; q bigint := rehearsal.qmax();
 BEGIN
   r := rehearsal.check();
-  PERFORM rehearsal.t('T14a missing table: failing', r ->> 'status' = 'failing'
+  PERFORM rehearsal.t('T14b missing table: still failing, no error', r ->> 'status' = 'failing'
     AND (r -> 'problems') ? 'la tabla public.spatial_ref_sys no existe' AND r ->> 'grants' = 'sin tabla', r::text);
-  PERFORM rehearsal.t('T14b and it says so', (SELECT count(*) FROM rehearsal.mails(q)) = 1);
+  PERFORM rehearsal.t('T14c the email is "sigue alterada", not the good news',
+    (SELECT count(*) FROM rehearsal.mails(q) WHERE subject = '[TriciGo] spatial_ref_sys sigue alterada: cambió lo que falla') = 1
+    AND (SELECT count(*) FROM rehearsal.mails(q)) = 1);
 END
 $t$;
 SET ROLE supabase_admin;
 ALTER TABLE public.spatial_ref_sys_gone RENAME TO spatial_ref_sys;
 RESET ROLE;
 DO $t$
-DECLARE r jsonb;
+DECLARE r jsonb; q bigint := rehearsal.qmax();
 BEGIN
   r := rehearsal.check();
-  PERFORM rehearsal.t('T14c back: ok, grants as before', r ->> 'status' = 'ok' AND r ->> 'grants' = 'anon=rawdD authenticated=rawdD'
-    AND (r ->> 'emails_sent')::int = 1, r::text);
+  PERFORM rehearsal.t('T14d back, row still missing: "sigue alterada" without "volvieron"',
+    r ->> 'grants' = 'anon=rawdD authenticated=rawdD'
+    AND (SELECT count(*) FROM rehearsal.mails(q) WHERE subject = '[TriciGo] spatial_ref_sys sigue alterada: cambió lo que falla'
+           AND template NOT LIKE '%volvieron a poder escribir%' AND template LIKE '%ON CONFLICT%') = 1, r::text);
 END
 $t$;
+SELECT rehearsal.restore();
+SELECT rehearsal.t('T14e restored: recovery', rehearsal.check() ->> 'subject' = '[TriciGo] spatial_ref_sys recuperada');
+
+-- T16: at most one email every 15 minutes; a change inside the window waits and is sent after it.
+SET ROLE anon;
+DELETE FROM public.spatial_ref_sys WHERE srid = 4326;
+RESET ROLE;
+SELECT rehearsal.t('T16a alert', rehearsal.check() ->> 'status' = 'failing');
+SELECT rehearsal.restore();
+DO $t$
+DECLARE r jsonb; q bigint := rehearsal.qmax();
+BEGIN
+  r := rehearsal.check(false);
+  PERFORM rehearsal.t('T16b inside the window: pending, nothing sent',
+    (r ->> 'pending')::boolean AND NOT EXISTS (SELECT 1 FROM rehearsal.mails(q))
+    AND rehearsal.cfg('srid_health_status') = 'failing'
+    AND rehearsal.cfg('srid_health_detail') LIKE '%aviso en espera%', r::text);
+  r := rehearsal.check();
+  PERFORM rehearsal.t('T16c after the window: the recovery goes out',
+    r ->> 'subject' = '[TriciGo] spatial_ref_sys recuperada' AND (SELECT count(*) FROM rehearsal.mails(q)) = 1, r::text);
+END
+$t$;
+
+-- T17: what fails changes while it stays failing: one email each time, then the recovery.
+SET ROLE anon;
+DELETE FROM public.spatial_ref_sys WHERE srid = 4326;
+RESET ROLE;
+SELECT rehearsal.t('T17a alert', rehearsal.check() ->> 'status' = 'failing');
+SET ROLE anon;
+DELETE FROM public.spatial_ref_sys WHERE srid BETWEEN 5000 AND 5599;
+RESET ROLE;
+DO $t$
+DECLARE r jsonb; q bigint := rehearsal.qmax();
+BEGIN
+  r := rehearsal.check();
+  PERFORM rehearsal.t('T17b a new problem while failing: "sigue alterada" with both',
+    (SELECT count(*) FROM rehearsal.mails(q) WHERE subject = '[TriciGo] spatial_ref_sys sigue alterada: cambió lo que falla'
+       AND template LIKE '%falta la fila del SRID 4326%' AND template LIKE '%quedan 7899 filas%') = 1, r::text);
+END
+$t$;
+SELECT rehearsal.restore();
+SELECT rehearsal.t('T17c the row back, rows still missing: "sigue alterada"',
+  rehearsal.check() ->> 'subject' = '[TriciGo] spatial_ref_sys sigue alterada: cambió lo que falla'
+  AND rehearsal.cfg('srid_problems_status') = 'quedan 7900 filas (el 2026-12-06 había 8500)', rehearsal.cfg('srid_problems_status'));
+INSERT INTO public.spatial_ref_sys (srid, auth_name, auth_srid, srtext, proj4text)
+SELECT g, 'EPSG', g, 'filler ' || g, '+proj=filler' FROM generate_series(5000, 5599) AS g;
+SELECT rehearsal.t('T17d all back: recovery', rehearsal.check() ->> 'subject' = '[TriciGo] spatial_ref_sys recuperada'
+  AND rehearsal.cfg('srid_problems_status') = '');
+
+-- T18: losing SELECT breaks geography like losing the row: an alert, never the good news.
+SET ROLE supabase_admin;
+REVOKE ALL ON public.spatial_ref_sys FROM anon, authenticated, PUBLIC;
+RESET ROLE;
+DO $t$
+DECLARE r jsonb; q bigint := rehearsal.qmax();
+BEGIN
+  r := rehearsal.check();
+  PERFORM rehearsal.t('T18a no SELECT: failing', r ->> 'status' = 'failing' AND r ->> 'grants' = 'anon= authenticated='
+    AND (r -> 'problems') ? 'anon o authenticated ya no pueden leer la tabla', r::text);
+  PERFORM rehearsal.t('T18b the email is the alert',
+    (SELECT count(*) FROM rehearsal.mails(q)
+      WHERE subject = '[TriciGo] spatial_ref_sys alterada: la búsqueda y el despacho pueden fallar'
+        AND template NOT LIKE '%TG-27 se puede cerrar%') = 1);
+END
+$t$;
+SET ROLE supabase_admin;
+GRANT ALL ON public.spatial_ref_sys TO anon, authenticated;
+GRANT SELECT ON public.spatial_ref_sys TO PUBLIC;
+RESET ROLE;
+SELECT rehearsal.t('T18c grants back: recovery', rehearsal.check() ->> 'subject' = '[TriciGo] spatial_ref_sys recuperada');
+
+-- T20: the writes are revoked while the table is still broken: "Cambiaron los permisos", not the good news.
+SET ROLE anon;
+DELETE FROM public.spatial_ref_sys WHERE srid = 4326;
+RESET ROLE;
+SELECT rehearsal.t('T20a alert', rehearsal.check() ->> 'status' = 'failing');
+SET ROLE supabase_admin;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.spatial_ref_sys FROM anon, authenticated;
+RESET ROLE;
+DO $t$
+DECLARE r jsonb; q bigint := rehearsal.qmax();
+BEGIN
+  r := rehearsal.check();
+  PERFORM rehearsal.t('T20b read-only while broken: no good news',
+    r ->> 'grants' = 'anon=r authenticated=r'
+    AND (SELECT count(*) FROM rehearsal.mails(q)
+      WHERE subject = '[TriciGo] Cambiaron los permisos de spatial_ref_sys'
+        AND template LIKE '%La tabla sigue alterada.%' AND template LIKE '%ON CONFLICT%'
+        AND template NOT LIKE '%TG-27 se puede cerrar%') = 1, r::text);
+END
+$t$;
+SELECT rehearsal.restore();
+SELECT rehearsal.t('T20c restored: recovery', rehearsal.check() ->> 'subject' = '[TriciGo] spatial_ref_sys recuperada');
 
 -- T15: every email body is a full page.
 SELECT rehearsal.t('T15 the bodies are complete',

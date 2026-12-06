@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Rehearsal of 00728 (TG-27, watchdog for public.spatial_ref_sys), from supabase/tests/_template.
 # scaffold.sql copies production's spatial_ref_sys (owner, row 4326, 8500 rows, ACL); tests.sql
-# attacks it as anon and checks what the watchdog says and emails. After GREEN, N1-N7 below.
+# attacks it as anon and checks what the watchdog says and emails. After GREEN, N1-N10 below.
 #   supabase/tests/<number>/run.sh none                         -> scaffold + tests: must FAIL (exit 1)
 #   supabase/tests/<number>/run.sh supabase/migrations/<file>   -> scaffold + migration twice + tests: must PASS
 # Exit 0 pass, 1 a check failed or the migration failed, 2 the rehearsal could not run.
@@ -34,9 +34,10 @@ db -f "$DIR/tests.sql" >/dev/null || { echo "FAIL tests.sql raised an error"; ex
 # 00728 only, after GREEN. Each one applies a variant to a fresh scaffold:
 #   N1 the live row 4326 was changed before the apply: the migration must abort, not copy it;
 #   N2 a CRLF copy (pasted from Windows into the SQL Editor) applies, and the watchdog says ok;
-#   N3-N7 a copy that breaks one self-check must abort: clients can run the watchdog, the job is
-#   not scheduled, the check swallows its errors, it calls net.http_post, service_role cannot
-#   read the backup.
+#   N3-N10 a copy that breaks one self-check must abort: clients can run the watchdog, the job is
+#   not scheduled, the check swallows its errors (also split over two lines), it calls
+#   net.http_post, service_role cannot read the backup, the backup has a policy or anon can write it.
+
 if [ "$MIG" != none ]; then
   NEG="${DB}_neg"
   neg() { "$BIN/psql" "${CONN[@]}" -d "$NEG" -qAt -v ON_ERROR_STOP=1 "$@"; }
@@ -80,6 +81,12 @@ if [ "$MIG" != none ]; then
   variant 'N6 the migration aborts when the check calls net.http_post'
   grep -v '^GRANT SELECT ON public.spatial_ref_sys_baseline TO service_role;' "$MIG" > "$VARIANT"
   variant 'N7 the migration aborts when service_role cannot read the backup'
+  perl -pe "print \"  BEGIN PERFORM 1; EXCEPTION WHEN\n      OTHERS THEN NULL; END;\n\" if /^  RETURN jsonb_build_object\('status', v_status, 'grants'/" "$MIG" > "$VARIANT"
+  variant 'N8 the migration aborts when WHEN and OTHERS are on two lines'
+  perl -pe "print \"CREATE POLICY rehearsal_open ON public.spatial_ref_sys_baseline FOR SELECT USING (true);\n\" if /^-- ── Self-checks/" "$MIG" > "$VARIANT"
+  variant 'N9 the migration aborts when the backup has a policy'
+  perl -pe "print \"GRANT INSERT ON public.spatial_ref_sys_baseline TO anon;\n\" if /^-- ── Self-checks/" "$MIG" > "$VARIANT"
+  variant 'N10 the migration aborts when anon can write the backup'
 
   rm -f "$VARIANT"
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$NEG\" WITH (FORCE)" >/dev/null 2>&1
