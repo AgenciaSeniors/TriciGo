@@ -687,8 +687,8 @@ export const rideService = {
 
     const supabase = getSupabaseClient();
 
-    // The rider's id from the local session, not getUser(): without internet
-    // getUser() came back empty and the rider read "Sesión expirada" (TG-91).
+    // GoTrue confirms the rider (a revoked session stops here), and a call
+    // that got no answer is "Sin conexión", not "Sesión expirada" (TG-91).
     const user = { id: await requireCallerId(supabase) };
 
     // Snapshot exchange rate at ride creation for consistent pricing

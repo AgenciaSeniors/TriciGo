@@ -125,6 +125,19 @@ describe('fireRideStatusEffects — cancellation wording', () => {
     expect(scheduleLocalNotification).toHaveBeenCalled();
   });
 
+  // The server reaps a scheduled ride 10 min after its time whatever the app
+  // reports (00407): there nobody took it, and "saliste de la app" is not true.
+  it('a scheduled ride nobody took keeps "No encontramos conductor"', () => {
+    fireRideStatusEffects(
+      'searching',
+      makeRide({ status: 'canceled', cancellation_reason: 'searching_abandoned', is_scheduled: true }),
+    );
+
+    const toast = lastToast();
+    expect(toast?.text1).toBe('rider:ride.search_expired_title');
+    expect(toast?.text2).toBe('rider:ride.search_expired_msg');
+  });
+
   // An admin/dispatcher cancel has no driver to blame. Saying "the driver
   // cancelled" would be a plain lie, and these toasts now actually reach users.
   it('stays neutral when no driver was ever assigned', () => {

@@ -95,7 +95,7 @@ import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useHomeBalance } from '@/hooks/useHomeBalance';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { WalletShortNotice } from '@/components/WalletShortNotice';
-import { walletCoversFare } from '@tricigo/utils';
+import { getErrorMessage, isNetworkError, walletCoversFare } from '@tricigo/utils';
 
 // Map fallback; Havana in prod, configurable for demo (see config/demo.ts).
 const MAP_FALLBACK_CENTER: [number, number] = getMapFallbackCoordLngLat();
@@ -1075,7 +1075,8 @@ function WebHomeScreen() {
       if ((err as { code?: string } | null)?.code === 'MOTO_DEPORTIVA_UNAVAILABLE') {
         setError(msg);
         void motoDeportivaService.getStatus().then((st) => useMotoDeportivaStore.getState().setStatus(st));
-      } else if (msg.includes('Not authenticated')) setError('Debes iniciar sesión.');
+      } else if (isNetworkError(err)) setError(getErrorMessage(err));
+      else if (msg.includes('Not authenticated')) setError('Debes iniciar sesión.');
       else if (msg.includes('outside the service area')) setError('Ubicación fuera del área de servicio.');
       else setError(`Error: ${msg}`);
     } finally {
@@ -3595,6 +3596,11 @@ function SelectingView({ openPicker }: {
     walletService.getBalance(user.id).then((b) => setWalletBalance(b.available ?? 0)).catch(() => {});
   }, [user?.id]);
   useRefreshOnFocus(refetchWalletBalance);
+  // A failed request reads the balance again: the check at the tap may have found
+  // it short (the notice then offers its two ways out), or a recharge may have landed.
+  useEffect(() => {
+    if (error) refetchWalletBalance();
+  }, [error, refetchWalletBalance]);
 
   // Nearest driver ETA
   const nearbyVehicles = useNearbyVehicles(
@@ -3664,6 +3670,8 @@ function SelectingView({ openPicker }: {
   // the draft always had one.
   const handlePaymentMethodChange = useCallback((method: 'cash' | 'tricicoin' | 'mixed') => {
     setPaymentMethod(method);
+    // The reason under the button was about the old method (TG-81).
+    useRideStore.getState().setError(null);
   }, [setPaymentMethod]);
 
   // Predictive pickup: suggest a better pickup point near a road
@@ -3803,6 +3811,7 @@ function SelectingView({ openPicker }: {
     deliveryComplete: isDeliveryDraftComplete(draft.delivery),
   });
   // TG-81: TriciCoin chosen and the balance does not cover it: warn before the tap.
+  // The button stays on: the tap reads the balance fresh and decides (a gift may have landed).
   const walletShort =
     ctaState.kind === 'request' && draft.paymentMethod === 'tricicoin' && walletBalance !== null
     && !walletCoversFare(walletBalance, selectedEstimate?.estimated_fare_trc ?? 0);
@@ -4638,7 +4647,7 @@ function SelectingView({ openPicker }: {
             fullWidth
             onPress={debouncedConfirmRide}
             loading={isFareEstimating || validatingPromo}
-            disabled={ctaState.disabled || walletShort}
+            disabled={ctaState.disabled}
             style={{ marginTop: 8 }}
           />
         </View>
@@ -5616,7 +5625,7 @@ function SearchingView() {
   const fallbackMessage = SEARCH_MESSAGES[searchPhase] ?? SEARCH_MESSAGES[0];
   const searchMessage = (() => {
     if (!online) {
-      return t('home.searching_offline', { defaultValue: 'Sin conexión. Seguimos buscando; verás al conductor cuando vuelva la red.' });
+      return t('home.searching_offline', { defaultValue: 'Sin conexión. Seguimos buscando unos minutos; verás al conductor cuando vuelva la red.' });
     }
     if (showExpandingMsg) {
       return t('home.expanding_moment', { defaultValue: 'Ampliando búsqueda…' });

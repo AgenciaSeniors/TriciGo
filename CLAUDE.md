@@ -4860,14 +4860,16 @@ from logs where source = 'edge_logs' and log_attributes['request.path'] like '/r
 group by sub, iat having n401 > 50 and max(timestamp) - min(timestamp) > 3 * 3600
 ```
 
-### Sin internet no es «Sesión expirada»: quién llama sale de la sesión local (TG-91, 2026-12-08)
+### Sin internet no es «Sesión expirada» (TG-91, 2026-12-08)
 
 `auth.getUser()` le pregunta a GoTrue por la red. Sin internet devuelve un usuario vacío, y `createRide` lanzaba `AuthError` (401), que `getErrorMessage` muestra como «Sesión expirada. Inicia sesión de nuevo.». En las pruebas del 6/12, con Wi-Fi sin internet, pedir un viaje quedaba así.
 
-- **Para saber quién llama, `requireCallerId()`** (`packages/api/src/services/_caller.ts`): lee la sesión en memoria con `getSession()`, que solo sale a la red para renovar un token vencido. Si la renovación no llegó al servidor (`AuthRetryableFetchError`) lanza `NetworkError` (status 0, «Sin conexión a internet»); sin sesión, `AuthError`. `currentCallerId()` es la versión que nunca lanza. El servidor sigue validando el token en el pedido (RLS), así que no se confía en nada nuevo.
-- **Un pedido que no llegó al servidor también es `NetworkError`.** postgrest-js no rechaza cuando falla el `fetch`: resuelve con `{ code: '', message: 'TypeError: Network request failed' }`. `isPostgrestTransportError` (`packages/api/src/errors.ts`) lo reconoce; sin eso, `createRide` mostraba «createRide failed: TypeError: Network request failed».
-- **El cartel «Sin conexión» del pasajero** se vuelve a medir enseguida cuando un pedido del cliente compartido no tuvo respuesta (`setNetworkFailureListener` → `NetInfo.refresh()`, como mucho cada 5 s). NetInfo solo medía cada 60 s mientras había conexión, así que el cartel tardaba unos 30 s.
-- **Otros `getUser()` que quedan** (promociones, CMS, notificaciones, admin, `getCurrentUser`) son del panel o validan la sesión a propósito. Uno nuevo que solo quiera el id de quien llama usa `requireCallerId`.
+- **Para saber quién llama, `requireCallerId()`** (`packages/api/src/services/_caller.ts`): sigue preguntándole a GoTrue con `getUser()`, pero separa las dos fallas. Si GoTrue no contestó (`AuthRetryableFetchError`: sin red, el timeout de `makeTimeoutFetch`, un 502-504) lanza `NetworkError` (status 0, «Sin conexión a internet»); si contestó que no hay sesión, `AuthError`.
+  - **No reemplazarlo por `getSession()`.** PostgREST solo mira la firma y el vencimiento del token, no si la sesión sigue viva. `getUser()` es lo único en la app que frena a una cuenta recién bloqueada (`admin_set_user_active` borra sus sesiones) o a un «cerrar sesión en todos lados»: GoTrue responde `session_not_found` y auth-js borra la sesión local. Con `getSession()`, esa cuenta pedía y despachaba viajes durante la hora que le queda al token (revisión de acceso, 2026-12-08).
+  - `currentCallerId()` sí lee la sesión en memoria y nunca lanza: es para usos que no deciden nada, como elegir la variante de un experimento de precio.
+- **Un pedido que no llegó al servidor también es `NetworkError`.** postgrest-js no rechaza cuando falla el `fetch`: resuelve con `{ code: '', message: 'TypeError: Network request failed' }`. `isPostgrestTransportError` (`packages/api/src/errors.ts`) lo reconoce; sin eso, `createRide` mostraba «createRide failed: TypeError: Network request failed». Si el INSERT llegó y solo se perdió la respuesta, el viaje existe: no se duplica (índice `rides_one_active_per_customer`, 00231) y el vigilante del viaje lo encuentra en menos de 20 s.
+- **El cartel «Sin conexión» del pasajero** se vuelve a medir enseguida cuando un pedido del cliente compartido no tuvo respuesta (`setNetworkFailureListener` → `NetInfo.refresh()`, como mucho cada 5 s, con `Math.abs` por el reloj corrido). Solo cuenta el `fetch` que falló: un 429 al renovar el token es una respuesta, no una caída. NetInfo solo medía cada 60 s mientras había conexión, así que el cartel tardaba unos 30 s.
+- **El saldo del inicio** guarda el último leído por cuenta (`@tricigo/last_balance:<id>`, `useHomeBalance`) para mostrarlo sin red con «Último saldo conocido». Se borra al cerrar sesión. Nunca decide un cobro: el chequeo al pedir lee el saldo de nuevo.
 
 ### Tarifas: cómo se fijan y cómo cambiarlas (verificado 2026-09-24, mig 00593)
 

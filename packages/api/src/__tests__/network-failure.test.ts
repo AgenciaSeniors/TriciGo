@@ -26,6 +26,17 @@ describe('makeTimeoutFetch onNetworkFailure', () => {
     expect(onNetworkFailure).not.toHaveBeenCalled();
   });
 
+  it('is not called for a 429 on a token renewal: an answer turned into an error is not a lost connection', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response('{}', { status: 429 })) as typeof fetch;
+    const onNetworkFailure = vi.fn();
+    const err = await makeTimeoutFetch({ onNetworkFailure })(
+      'https://x.supabase.co/auth/v1/token?grant_type=refresh_token',
+      { method: 'POST' },
+    ).catch((e: unknown) => e);
+    expect((err as Error).name).toBe('RefreshRateLimitedError');
+    expect(onNetworkFailure).not.toHaveBeenCalled();
+  });
+
   it('is not called when the caller aborted the request', async () => {
     const controller = new AbortController();
     globalThis.fetch = vi.fn((_input: unknown, init?: RequestInit) =>

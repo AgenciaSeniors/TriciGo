@@ -1,11 +1,11 @@
 // ============================================================
 // TG-91: a rider on a Wi-Fi without internet taps "Solicitar viaje".
 //
-// createRide used to ask GoTrue for the user over the network
-// (auth.getUser()). Offline that comes back empty, createRide threw AuthError
-// (401) and the rider read "Sesión expirada. Inicia sesión de nuevo." The
-// caller now comes from the local session, and a renewal that cannot reach the
-// server is a network error.
+// createRide asks GoTrue for the user (auth.getUser()). Offline that came
+// back empty, createRide threw AuthError (401) and the rider read "Sesión
+// expirada. Inicia sesión de nuevo." It still asks GoTrue (the only in-app
+// check that the session was not revoked), but a call that never got an
+// answer is now a network error, not an expired session.
 // ============================================================
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -57,60 +57,71 @@ beforeEach(() => {
 });
 
 describe('requireCallerId', () => {
-  it('reads the user from the local session, without asking GoTrue', async () => {
-    mockGetSession.mockResolvedValue({ data: { session: { user: { id: RIDER_ID } } }, error: null });
+  it('asks GoTrue and returns the confirmed user', async () => {
+    mockGetUser.mockResolvedValue({ data: { user: { id: RIDER_ID } }, error: null });
     await expect(requireCallerId()).resolves.toBe(RIDER_ID);
-    expect(mockGetUser).not.toHaveBeenCalled();
+    expect(mockGetUser).toHaveBeenCalledTimes(1);
   });
 
-  it('a renewal that could not reach the server is a network error, not an expired session', async () => {
-    mockGetSession.mockResolvedValue({ data: { session: null }, error: retryableFetchError() });
+  it('GoTrue out of reach is a network error, not an expired session', async () => {
     const err = await requireCallerId().catch((e: unknown) => e);
     expect(err).toBeInstanceOf(NetworkError);
     expect(getErrorMessage(err)).toBe('Sin conexión a internet. Verifica tu red e intenta de nuevo.');
   });
 
-  it('a rejected network call inside getSession is a network error too', async () => {
-    mockGetSession.mockRejectedValue(new TypeError('Network request failed'));
+  it('a retryable error thrown by getUser is a network error too', async () => {
+    mockGetUser.mockRejectedValue(retryableFetchError());
     await expect(requireCallerId()).rejects.toBeInstanceOf(NetworkError);
   });
 
   it('no session at all is still an auth error', async () => {
-    mockGetSession.mockResolvedValue({ data: { session: null }, error: null });
+    mockGetUser.mockResolvedValue({
+      data: { user: null },
+      error: Object.assign(new Error('Auth session missing!'), { name: 'AuthSessionMissingError', status: 400 }),
+    });
     const err = await requireCallerId().catch((e: unknown) => e);
     expect(err).toBeInstanceOf(AuthError);
     expect(getErrorMessage(err)).toBe('Sesión expirada. Inicia sesión de nuevo.');
   });
 
-  it('a refresh token the server refused is an auth error', async () => {
-    mockGetSession.mockResolvedValue({
-      data: { session: null },
-      error: Object.assign(new Error('Invalid Refresh Token'), { name: 'AuthApiError', status: 400 }),
+  it('a session the server revoked (blocked account) is an auth error, even with a token in memory', async () => {
+    // The local session is still there; GoTrue says it no longer exists.
+    mockGetSession.mockResolvedValue({ data: { session: { user: { id: RIDER_ID } } }, error: null });
+    mockGetUser.mockResolvedValue({
+      data: { user: null },
+      error: Object.assign(new Error('Session from session_id claim in JWT does not exist'), { name: 'AuthSessionMissingError', status: 403 }),
     });
     await expect(requireCallerId()).rejects.toBeInstanceOf(AuthError);
   });
 
-  it('currentCallerId never throws', async () => {
-    mockGetSession.mockResolvedValue({ data: { session: null }, error: retryableFetchError() });
+  it('an unexpected error is not hidden as "no internet"', async () => {
+    mockGetUser.mockRejectedValue(new TypeError('storage adapter broke'));
+    const err = await requireCallerId().catch((e: unknown) => e);
+    expect(err).not.toBeInstanceOf(NetworkError);
+    expect(err).toBeInstanceOf(TypeError);
+  });
+
+  it('currentCallerId reads the session in memory and never throws', async () => {
+    mockGetSession.mockResolvedValue({ data: { session: { user: { id: RIDER_ID } } }, error: null });
+    await expect(currentCallerId()).resolves.toBe(RIDER_ID);
+    mockGetSession.mockRejectedValue(retryableFetchError());
     await expect(currentCallerId()).resolves.toBeNull();
   });
 });
 
 describe('rideService.createRide offline (TG-91)', () => {
-  it('with a session in memory it creates the ride for that rider and never calls getUser', async () => {
-    mockGetSession.mockResolvedValue({ data: { session: { user: { id: RIDER_ID } } }, error: null });
+  it('online it creates the ride for the rider GoTrue confirms', async () => {
+    mockGetUser.mockResolvedValue({ data: { user: { id: RIDER_ID } }, error: null });
     mockInsertSingle.mockResolvedValue({ data: { id: 'ride-1', customer_id: RIDER_ID, status: 'searching' }, error: null });
 
     await rideService.createRide(PARAMS);
 
-    expect(mockGetUser).not.toHaveBeenCalled();
     const insertCall = (mockSupabase.from.mock.results[0]!.value as { insert: ReturnType<typeof vi.fn> }).insert.mock.calls[0]![0];
     expect(insertCall).toMatchObject({ customer_id: RIDER_ID, status: 'searching' });
   });
 
   it('without internet the rider reads "Sin conexión", not "Sesión expirada"', async () => {
-    mockGetSession.mockResolvedValue({ data: { session: null }, error: retryableFetchError() });
-
+    // beforeEach: getUser cannot reach GoTrue.
     const err = await rideService.createRide(PARAMS).catch((e: unknown) => e);
 
     expect(err).toBeInstanceOf(NetworkError);
@@ -120,7 +131,7 @@ describe('rideService.createRide offline (TG-91)', () => {
   });
 
   it('an insert that never reaches the server is "Sin conexión", not a raw English message', async () => {
-    mockGetSession.mockResolvedValue({ data: { session: { user: { id: RIDER_ID } } }, error: null });
+    mockGetUser.mockResolvedValue({ data: { user: { id: RIDER_ID } }, error: null });
     // What postgrest-js resolves with when fetch itself fails.
     mockInsertSingle.mockResolvedValue({
       data: null,
@@ -134,7 +145,7 @@ describe('rideService.createRide offline (TG-91)', () => {
   });
 
   it('a server refusal keeps its own message', async () => {
-    mockGetSession.mockResolvedValue({ data: { session: { user: { id: RIDER_ID } } }, error: null });
+    mockGetUser.mockResolvedValue({ data: { user: { id: RIDER_ID } }, error: null });
     mockInsertSingle.mockResolvedValue({
       data: null,
       error: { message: 'new row violates row-level security policy', details: '', hint: '', code: '42501' },

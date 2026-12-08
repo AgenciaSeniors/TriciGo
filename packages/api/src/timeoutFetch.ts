@@ -75,8 +75,9 @@ export function makeTimeoutFetch(options: TimeoutFetchOptions = {}) {
           } catch { /* recovery is best-effort; the caller still gets its response */ }
         }
         return adjustAuthResponse(String(url), res);
-      })
-      .catch((err: unknown) => {
+      }, (err: unknown) => {
+        // Only the fetch itself failing: an answer the code above turns into an
+        // error (a 429 on a token renewal) is not a lost connection.
         if (options.onNetworkFailure && !callerSignal?.aborted) {
           try {
             options.onNetworkFailure();

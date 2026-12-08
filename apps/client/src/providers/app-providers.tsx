@@ -48,9 +48,10 @@ if (reachability) NetInfo.configure(reachability);
 let lastConnectivityRecheck = 0;
 setNetworkFailureListener(() => {
   const now = Date.now();
-  if (now - lastConnectivityRecheck < 5_000) return;
+  // Math.abs: a phone clock set back an hour must not stop the re-checks.
+  if (Math.abs(now - lastConnectivityRecheck) < 5_000) return;
   lastConnectivityRecheck = now;
-  void NetInfo.refresh();
+  NetInfo.refresh().catch(() => { /* the next failure or NetInfo's own check tries again */ });
 });
 
 // Initialize offline queue with AsyncStorage adapter

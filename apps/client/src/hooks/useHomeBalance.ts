@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { walletService } from '@tricigo/api';
+import { getOnlineStatus, walletService } from '@tricigo/api';
 import { logger } from '@tricigo/utils';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 
@@ -31,7 +31,8 @@ interface StoredBalance {
   anchorUsdCents: number | null;
 }
 
-const keyFor = (userId: string) => `@tricigo/last_balance:${userId}`;
+const KEY_PREFIX = '@tricigo/last_balance:';
+const keyFor = (userId: string) => `${KEY_PREFIX}${userId}`;
 
 /** The last balance read for `userId` on this phone, or null. */
 export async function loadLastBalance(userId: string): Promise<StoredBalance | null> {
@@ -57,6 +58,16 @@ export async function saveLastBalance(userId: string, balance: StoredBalance): P
   }
 }
 
+/** Forget every stored balance on this phone: on sign-out the balance does not stay behind. */
+export async function clearLastBalances(): Promise<void> {
+  try {
+    const keys = (await AsyncStorage.getAllKeys()).filter((k) => k.startsWith(KEY_PREFIX));
+    if (keys.length) await AsyncStorage.multiRemove(keys);
+  } catch {
+    // Best effort.
+  }
+}
+
 /** The home card's balance for `userId`, read again on focus and when the app comes back. */
 export function useHomeBalance(userId: string | undefined): HomeBalance {
   const [balance, setBalance] = useState<HomeBalance>(LOADING);
@@ -71,7 +82,8 @@ export function useHomeBalance(userId: string | undefined): HomeBalance {
     void loadLastBalance(userId).then((stored) => {
       if (cancelled || !stored) return;
       setBalance((cur) => {
-        if (cur.kind === 'loading') return { kind: 'loading', ...stored };
+        // Already known to be offline: say so now, not after the read times out.
+        if (cur.kind === 'loading') return { kind: getOnlineStatus() ? 'loading' : 'cached', ...stored };
         if (cur.kind === 'unavailable') return { kind: 'cached', ...stored };
         return cur;
       });
@@ -79,8 +91,10 @@ export function useHomeBalance(userId: string | undefined): HomeBalance {
     return () => { cancelled = true; };
   }, [userId]);
 
+  const requestedFor = useRef<string | undefined>(undefined);
   const refresh = useCallback(() => {
     if (!userId) return;
+    requestedFor.current = userId;
     walletService
       .getBalance(userId)
       .then((b) => {
@@ -99,5 +113,10 @@ export function useHomeBalance(userId: string | undefined): HomeBalance {
   }, [userId]);
 
   useRefreshOnFocus(refresh);
+  // The focus subscription is made once: another account on a screen that stays
+  // focused reads its balance here. After useRefreshOnFocus, so mount reads once.
+  useEffect(() => {
+    if (userId && requestedFor.current !== userId) refresh();
+  }, [userId, refresh]);
   return balance;
 }

@@ -27,6 +27,7 @@ import { setOnlineStatus } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import HomeScreen from '../../../app/(tabs)/index';
+import { clearLastBalances } from '@/hooks/useHomeBalance';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
 vi.mock('@/components/WebMapView', () => ({ WebMapView: () => null, default: () => null }));
@@ -122,7 +123,7 @@ describe('TG-91: searching for a driver without internet', () => {
     // What app-providers does when NetInfo says TriciGo does not answer.
     setOnlineStatus(false);
     await waitFor(() =>
-      expect(screenText()).toContain('Sin conexión. Seguimos buscando; verás al conductor cuando vuelva la red.'),
+      expect(screenText()).toContain('Sin conexión. Seguimos buscando unos minutos; verás al conductor cuando vuelva la red.'),
     );
     expect(screenText()).not.toContain('Ampliando');
 
@@ -168,6 +169,19 @@ describe('TG-91: the home balance without internet', () => {
   }, 30000);
 });
 
+describe('TG-91: the stored balance does not outlive the session', () => {
+  it('sign-out forgets every stored balance and nothing else', async () => {
+    await AsyncStorage.setItem(`@tricigo/last_balance:${RIDER.id}`, JSON.stringify({ available: 4150, anchorUsdCents: null }));
+    await AsyncStorage.setItem('@tricigo/last_balance:someone-else', JSON.stringify({ available: 10, anchorUsdCents: null }));
+
+    await clearLastBalances();
+
+    expect(await AsyncStorage.getItem(`@tricigo/last_balance:${RIDER.id}`)).toBeNull();
+    expect(await AsyncStorage.getItem('@tricigo/last_balance:someone-else')).toBeNull();
+    expect(await AsyncStorage.getItem('@tricigo/onboarding_completed')).toBe('true');
+  });
+});
+
 describe('TG-81: TriciCoin with a balance that does not cover the ride', () => {
   it('warns before the tap, with "Recargar" and "Pagar en efectivo"', async () => {
     await reviewTripToHotelNacional();
@@ -175,8 +189,18 @@ describe('TG-81: TriciCoin with a balance that does not cover the ride', () => {
     await press(getButton('TriciCoin'));
     await waitFor(() => getByText('No tienes saldo suficiente. Recarga o paga en efectivo.'));
 
+    // The button stays on: the tap reads the balance again and decides.
     const request = await waitFor(() => getButton(/^Solicitar viaje Triciclo · /));
-    expect(isDisabled(request)).toBe(true);
+    expect(isDisabled(request)).toBe(false);
+    let asked = false;
+    backend.onPath('/rest/v1/rides', (req) => {
+      if (req.method === 'POST') asked = true;
+      return emptyRestResponse(req);
+    });
+    await press(request);
+    await waitFor(() => expect(useRideStore.getState().error).toBe('No tienes saldo suficiente. Recarga o paga en efectivo.'));
+    expect(asked).toBe(false);
+    expect(getByText('No tienes saldo suficiente. Recarga o paga en efectivo.')).toBeTruthy();
 
     await press(getButton('Recargar'));
     expect(router.push).toHaveBeenCalledWith('/(tabs)/wallet');
@@ -185,6 +209,28 @@ describe('TG-81: TriciCoin with a balance that does not cover the ride', () => {
     await waitFor(() => expect(screenText()).not.toContain('No tienes saldo suficiente'));
     expect(useRideStore.getState().draft.paymentMethod).toBe('cash');
     expect(isDisabled(await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP')))).toBe(false);
+    // The reason under the button was about TriciCoin: it goes with the change.
+    expect(useRideStore.getState().error).toBeNull();
+  }, 30000);
+
+  it('a recharge that lands while the warning is up: the tap reads it and asks for the ride', async () => {
+    await reviewTripToHotelNacional();
+    await press(getButton('TriciCoin'));
+    await waitFor(() => getByText('No tienes saldo suficiente. Recarga o paga en efectivo.'));
+
+    // A gift or a recharge lands; the card still holds the balance it read.
+    backend.onPath('/rest/v1/wallet_accounts', (req) =>
+      restRowsResponse(req, [{ balance: 5000, held_balance: 0, balance_usd_cents: null, held_balance_usd_cents: null, migration_rate: null, migration_bonus_pct: null, anchor_usd_cents: null }]),
+    );
+    let asked = false;
+    backend.onPath('/rest/v1/rides', (req) => {
+      if (req.method !== 'POST') return emptyRestResponse(req);
+      asked = true;
+      return json({ ...(req.body as object), id: '44444444-4444-4444-8444-444444444444', created_at: new Date().toISOString() }, { status: 201 });
+    });
+
+    await press(getButton(/^Solicitar viaje Triciclo · /));
+    await waitFor(() => expect(asked).toBe(true));
   }, 30000);
 
   it('a balance that covers it shows no warning', async () => {

@@ -174,11 +174,17 @@ export function fireRideStatusEffects(prevStatus: string | null | undefined, rid
       // next tap on "Cancelar" hit `ride_already_closed`.
       // The server reaps a search when the app stopped reporting it (closed,
       // in the background, or offline), not because no driver took it: say so
-      // (TG-80). "No encontramos conductor" was not true.
-      const title = i18next.t('rider:ride.search_abandoned_title', { defaultValue: 'Cancelamos tu búsqueda' });
-      const body = i18next.t('rider:ride.search_abandoned_msg', {
-        defaultValue: 'Saliste de la app o te quedaste sin conexión. Pídelo de nuevo cuando quieras.',
-      });
+      // (TG-80). "No encontramos conductor" was not true. A scheduled ride is the
+      // exception: the server reaps it 10 min after its time whatever the app
+      // reports (00407), so there nobody took it.
+      const title = ride.is_scheduled
+        ? i18next.t('rider:ride.search_expired_title', { defaultValue: 'No encontramos conductor' })
+        : i18next.t('rider:ride.search_abandoned_title', { defaultValue: 'Cancelamos tu búsqueda' });
+      const body = ride.is_scheduled
+        ? i18next.t('rider:ride.search_expired_msg', { defaultValue: 'Nadie tomó tu viaje esta vez. Puedes pedirlo de nuevo.' })
+        : i18next.t('rider:ride.search_abandoned_msg', {
+          defaultValue: 'Saliste de la app o te quedaste sin conexión. Pídelo de nuevo cuando quieras.',
+        });
       Toast.show({ type: 'info', text1: title, text2: body, visibilityTime: 6000 });
       scheduleLocalNotification(title, body);
       return;
