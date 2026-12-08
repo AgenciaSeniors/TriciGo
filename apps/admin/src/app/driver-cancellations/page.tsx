@@ -30,7 +30,7 @@ const DAYS: Days[] = ['7', '30', '90'];
 const LIMIT = 200;
 
 /** The reasons a cancellation can carry, in the order the driver sees them, then the older ones. */
-export const REASON_LABELS: Record<string, string> = {
+const REASON_LABELS: Record<string, string> = {
   too_far: 'La recogida está muy lejos',
   accepted_by_mistake: 'Aceptó por error',
   rider_asked: 'El pasajero pidió cancelar',

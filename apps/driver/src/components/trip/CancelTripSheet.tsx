@@ -8,6 +8,10 @@
 // takes it as a no-show when the driver arrived, waited and was near the pickup.
 // A verdict that changes by itself (the grace window ends, the no-show wait is over) comes with
 // changes_at, and the sheet asks again then: it never shows a promise the server would not keep.
+// "Cancelar viaje" waits for the verdict of the chosen reason: it is off while the verdict loads and
+// again from changes_at until the new one comes, so the driver never confirms on a consequence
+// they have not seen or that expired. A verdict that fails, or takes over PREVIEW_TIMEOUT_MS, is
+// unknown: no line, and the driver can cancel.
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react';
@@ -55,6 +59,9 @@ interface Props {
 
 const c = midnightEmber;
 
+/** After this long without an answer the verdict counts as unknown and the driver can cancel. */
+export const PREVIEW_TIMEOUT_MS = 10_000;
+
 export function CancelTripSheet({ visible, rideId, initialReason = null, onClose, onConfirm }: Props) {
   const { t } = useTranslation('driver');
   const [reason, setReason] = useState<CancellationReasonCode | null>(null);
@@ -66,21 +73,26 @@ export function CancelTripSheet({ visible, rideId, initialReason = null, onClose
   const label = (code: CancellationReasonCode) =>
     t(`trip.cancel_reason_${code}`, { defaultValue: DRIVER_REASON_LABELS[code] });
 
-  // Asks the server what cancelling with this reason does. `fresh` clears the line first (a new
-  // reason); a re-check keeps the old line until the new answer comes.
-  const askPreview = (code: CancellationReasonCode, fresh: boolean) => {
-    if (fresh) setPreview(undefined);
+  // Asks the server what cancelling with this reason does. The line goes back to "Revisando…" (and
+  // the button off) until the answer comes: a new reason, and a verdict that expired, both start
+  // over. No answer in PREVIEW_TIMEOUT_MS counts as unknown.
+  const askPreview = (code: CancellationReasonCode) => {
+    setPreview(undefined);
     const id = ++request.current;
-    rideService.previewDriverCancellation(rideId, code).then((p) => {
+    let done = false;
+    const settle = (p: DriverCancellationPreview | null) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
       if (request.current === id) setPreview(p);
-    }).catch(() => {
-      if (request.current === id) setPreview(null);
-    });
+    };
+    const timer = setTimeout(() => settle(null), PREVIEW_TIMEOUT_MS);
+    rideService.previewDriverCancellation(rideId, code).then(settle, () => settle(null));
   };
 
   const pick = (code: CancellationReasonCode) => {
     setReason(code);
-    askPreview(code, true);
+    askPreview(code);
   };
 
   // A closed sheet starts over the next time it opens; it opens on initialReason when given.
@@ -97,14 +109,16 @@ export function CancelTripSheet({ visible, rideId, initialReason = null, onClose
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, initialReason]);
 
-  // The verdict changes by itself at changes_at (server time): ask again then.
+  // The verdict changes by itself at changes_at (server time): it is dropped right then and asked
+  // again. A changes_at already past by the server's clock is asked again after 1 s, so a clock
+  // that disagrees never makes a tight loop.
   const changesAt = preview?.changes_at ?? null;
   useEffect(() => {
     if (!visible || !reason || !changesAt) return undefined;
     const at = Date.parse(changesAt);
     if (!Number.isFinite(at)) return undefined;
-    // At least 1 s, so a clock that disagrees with the server never makes a tight loop.
-    const timer = setTimeout(() => askPreview(reason, false), Math.max(1000, at - serverNowMs() + 1000));
+    const left = at - serverNowMs();
+    const timer = setTimeout(() => askPreview(reason), left > 0 ? left : 1000);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, reason, changesAt]);
@@ -117,7 +131,8 @@ export function CancelTripSheet({ visible, rideId, initialReason = null, onClose
   };
 
   const required = cancelNoteRequired(reason);
-  const canSend = canSendCancellation(reason, note);
+  // The verdict of this reason is known (or known to be unknown): only then can it be confirmed.
+  const canSend = canSendCancellation(reason, note) && preview !== undefined;
   const consequence = preview === undefined
     ? t('trip.cancel_effect_loading', { defaultValue: 'Revisando qué pasa si cancelas…' })
     : cancelConsequence(preview, t, formatTime);
