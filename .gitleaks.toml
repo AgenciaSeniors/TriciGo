@@ -23,7 +23,7 @@ regexes = [
 ]
 
 [[allowlists]]
-description = "md5 of a function body that a migration rehearsal lists next to the function's name. A name with a keyword of generic-api-key in it makes the hash look like a key. Entry: public.get_shared_ride_by_token, as live in production (00707 scaffold)."
+description = "md5 of a function body that a migration rehearsal lists next to the function's name. A name with a keyword of generic-api-key in it makes the hash look like a key. Entry: public.get_shared_ride_by_token, as live in production (00713 scaffold, first committed as 00707, and its plan). A new scaffold can avoid this by naming the function as 'public.fn(args)'::regprocedure, which the rule does not flag."
 regexTarget = "secret"
 regexes = [
   '''^1d7c2393b23815fdcc7f32060444cde9$''',
