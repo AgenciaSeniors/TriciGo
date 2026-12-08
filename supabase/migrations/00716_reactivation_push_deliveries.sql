@@ -38,8 +38,8 @@ SET lock_timeout = '5s';
 
 DO $patch$
 DECLARE
-  c_base CONSTANT text := '402135b9becf4b57411e6ccf626a095f';  -- after 00714
-  c_new  CONSTANT text := '912a07ff8162bf2524fc95baf798bb55';
+  c_base CONSTANT text := '028212856e674508b0f386c9b836a1d6';  -- after 00714
+  c_new  CONSTANT text := '169dbc8b959c8366565eca55a08ab6fc';
   v_md5  text;
   v_def  text;
   v_out  text;
