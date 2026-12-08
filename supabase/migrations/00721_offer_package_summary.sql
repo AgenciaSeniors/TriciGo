@@ -13,7 +13,9 @@
 -- the driver who accepts, through get_delivery_details_for_ride.
 --
 -- It answers only for a delivery (ride_mode 'cargo') and only to:
---   - a driver with a pending offer for that ride (ride_offers.status 'pending');
+--   - a driver with a pending offer for that ride that has not expired
+--     (ride_offers.status 'pending' and expires_at in the future: the status
+--     becomes 'expired' only when the dispatch cron gets to it);
 --   - the ride's assigned driver;
 --   - an admin.
 -- Anyone else gets zero rows, so a stranger learns nothing about the ride.
@@ -54,6 +56,9 @@ BEGIN
         WHERE o.ride_id = p_ride_id
           AND o.driver_profile_id = v_my_profile
           AND o.status = 'pending'
+          -- A pending offer past its expiry no longer authorizes: the status
+          -- turns 'expired' only when the dispatch cron runs (00120).
+          AND o.expires_at > now()
       );
   END IF;
 

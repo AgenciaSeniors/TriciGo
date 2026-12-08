@@ -27,7 +27,7 @@ apply_err(){ local out; if out=$("$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP
 
 RIDER=c1000000-0000-0000-0000-000000000001
 ADMIN=c1000000-0000-0000-0000-000000000002
-U(){ echo "c2000000-0000-0000-0000-00000000000$1"; }   # driver users 1..6
+U(){ echo "c2000000-0000-0000-0000-00000000000$1"; }   # driver users 1..8
 P(){ echo "d3000000-0000-0000-0000-00000000000$1"; }   # their driver profiles
 R1=e1000000-0000-0000-0000-000000000001   # delivery searching a driver
 R2=e1000000-0000-0000-0000-000000000002   # delivery assigned to driver 4
@@ -35,15 +35,19 @@ R3=e1000000-0000-0000-0000-000000000003   # passenger ride (with a stray deliver
 # Driver 1: pending offer on R1. Driver 2: expired offer on R1. Driver 3: no offer.
 # Driver 4: assigned to R2. Driver 5: pending offer on the passenger ride R3.
 # Driver 6: offer on R1 that became superseded when another driver accepted.
+# Driver 7: offer on R1 still 'pending' but past its expiry (the cron has not run yet).
+# Driver 8: offer on R1 'pending' with no expiry at all (NULL must deny).
 SEED="TRUNCATE users, driver_profiles, rides, ride_offers, delivery_details;
 INSERT INTO users (id, role) VALUES ('$RIDER', 'customer'), ('$ADMIN', 'admin'),
-  ('$(U 1)', 'driver'), ('$(U 2)', 'driver'), ('$(U 3)', 'driver'), ('$(U 4)', 'driver'), ('$(U 5)', 'driver'), ('$(U 6)', 'driver');
+  ('$(U 1)', 'driver'), ('$(U 2)', 'driver'), ('$(U 3)', 'driver'), ('$(U 4)', 'driver'), ('$(U 5)', 'driver'), ('$(U 6)', 'driver'), ('$(U 7)', 'driver'), ('$(U 8)', 'driver');
 INSERT INTO driver_profiles (id, user_id) VALUES
-  ('$(P 1)', '$(U 1)'), ('$(P 2)', '$(U 2)'), ('$(P 3)', '$(U 3)'), ('$(P 4)', '$(U 4)'), ('$(P 5)', '$(U 5)'), ('$(P 6)', '$(U 6)');
+  ('$(P 1)', '$(U 1)'), ('$(P 2)', '$(U 2)'), ('$(P 3)', '$(U 3)'), ('$(P 4)', '$(U 4)'), ('$(P 5)', '$(U 5)'), ('$(P 6)', '$(U 6)'), ('$(P 7)', '$(U 7)'), ('$(P 8)', '$(U 8)');
 INSERT INTO rides (id, customer_id, driver_id, ride_mode) VALUES
   ('$R1', '$RIDER', NULL, 'cargo'), ('$R2', '$RIDER', '$(P 4)', 'cargo'), ('$R3', '$RIDER', NULL, 'passenger');
-INSERT INTO ride_offers (ride_id, driver_profile_id, status) VALUES
-  ('$R1', '$(P 1)', 'pending'), ('$R1', '$(P 2)', 'expired'), ('$R1', '$(P 6)', 'superseded'), ('$R3', '$(P 5)', 'pending');
+INSERT INTO ride_offers (ride_id, driver_profile_id, status, expires_at) VALUES
+  ('$R1', '$(P 1)', 'pending', now() + interval '1 minute'), ('$R1', '$(P 2)', 'expired', now() - interval '1 minute'),
+  ('$R1', '$(P 6)', 'superseded', now() + interval '1 minute'), ('$R3', '$(P 5)', 'pending', now() + interval '1 minute'),
+  ('$R1', '$(P 7)', 'pending', now() - interval '1 minute'), ('$R1', '$(P 8)', 'pending', NULL);
 INSERT INTO delivery_details (ride_id, package_description, recipient_name, recipient_phone, estimated_weight_kg,
   special_instructions, package_category, package_length_cm, package_width_cm, package_height_cm, client_accompanies, delivery_otp) VALUES
   ('$R1', 'Caja de libros', 'Ana', '+5352223344', 3.5, 'Llamar al llegar', 'paquete_pequeno', 40, 30, 20, false, '1234'),
@@ -69,6 +73,8 @@ checks(){
   val "T7 the rider gets nothing here (they use get_delivery_details_for_ride)" "$(AS $RIDER $R1)" "" "$db"
   val "T8 a passenger ride answers nothing, even with a pending offer" "$(AS $(U 5) $R3)" "" "$db"
   val "T9 a superseded offer shows nothing" "$(AS $(U 6) $R1)" "" "$db"
+  val "T12 a pending offer past its expiry shows nothing (before the cron marks it expired)" "$(AS $(U 7) $R1)" "" "$db"
+  val "T13 a pending offer with no expiry shows nothing" "$(AS $(U 8) $R1)" "" "$db"
   val "T10 no JWT shows nothing" "SET ROLE authenticated; SELECT count(*) FROM public.get_offer_package('$R1');" "0" "$db"
   local r; r=$(run "$db" "SET ROLE anon; SELECT count(*) FROM public.get_offer_package('$R1');")
   if echo "$r" | grep -q "permission denied"; then ok "T11 anon cannot call it"; else ko "T11 anon cannot call it" "$r"; fi
