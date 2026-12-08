@@ -107,6 +107,19 @@ export function isPackageCompatible(
 /** The four vehicles mensajería offers, in the order both pickers show them. */
 export const DELIVERY_VEHICLE_TYPES: readonly VehicleType[] = ['moto', 'triciclo', 'auto', 'confort'];
 
+/**
+ * The vehicle types dispatch offers each delivery choice to, as
+ * _vehicle_types_for_service decides for its service slug (00669; Confort only
+ * to Confort since 00650). Auto (auto_standard) goes to auto and confort.
+ * Keep it in step with that function.
+ */
+export const DELIVERY_DISPATCH_POOL: Readonly<Record<VehicleType, readonly VehicleType[]>> = {
+  moto: ['moto'],
+  triciclo: ['triciclo'],
+  auto: ['auto', 'confort'],
+  confort: ['confort'],
+};
+
 export interface DeliveryVehicleOption {
   type: VehicleType;
   compatibility: CompatibilityResult;
@@ -122,6 +135,11 @@ export interface DeliveryVehicleOption {
  * app greyed out all four for the rest of the session).
  *
  * A type missing from a loaded list has no active vehicle that accepts cargo.
+ *
+ * Each choice is checked against the vehicles dispatch offers it to
+ * (DELIVERY_DISPATCH_POOL): an Auto delivery can be carried by a Confort, so it
+ * is open when either fits. When none fits, the reason is the first vehicle's
+ * of the pool that exists (the chosen type's own first).
  */
 export function deliveryVehicleOptions(
   caps: readonly VehicleCargoCapabilities[] | null,
@@ -129,9 +147,15 @@ export function deliveryVehicleOptions(
 ): DeliveryVehicleOption[] {
   return DELIVERY_VEHICLE_TYPES.map((type) => {
     if (caps == null) return { type, compatibility: { compatible: true } };
-    const typeCaps = caps.find((c) => c.type === type);
-    if (!typeCaps) return { type, compatibility: { compatible: false, reason: 'no_vehicles_available' } };
-    return { type, compatibility: isPackageCompatible(pkg, typeCaps) };
+    let refusal: CompatibilityResult | null = null;
+    for (const poolType of DELIVERY_DISPATCH_POOL[type]) {
+      const typeCaps = caps.find((c) => c.type === poolType);
+      if (!typeCaps) continue;
+      const result = isPackageCompatible(pkg, typeCaps);
+      if (result.compatible) return { type, compatibility: result };
+      refusal ??= result;
+    }
+    return { type, compatibility: refusal ?? { compatible: false, reason: 'no_vehicles_available' } };
   });
 }
 

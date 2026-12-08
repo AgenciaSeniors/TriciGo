@@ -142,4 +142,53 @@ describe('deliveryVehicleOptions', () => {
       ['confort', 'exceeds_width'],
     ]);
   });
+
+  // Dispatch offers an Auto delivery (auto_standard) to auto and confort drivers,
+  // and a Confort one (auto_confort) only to confort (_vehicle_types_for_service,
+  // 00669). The picker has to answer for the same pool, or it blocks an option the
+  // server would serve and pushes the rider to the dearer Confort.
+  it('offers Auto when only a Confort can carry the package', () => {
+    const options = deliveryVehicleOptions(
+      [caps('auto', { maxWeightKg: 20 }), caps('confort', { maxWeightKg: 300 })],
+      { weightKg: 30 },
+    );
+    expect(options.find((o) => o.type === 'auto')!.compatibility).toEqual({ compatible: true });
+    expect(options.find((o) => o.type === 'confort')!.compatibility).toEqual({ compatible: true });
+  });
+
+  it('offers Auto when there is no auto vehicle but a Confort fits', () => {
+    const options = deliveryVehicleOptions([caps('confort')], { weightKg: 5 });
+    expect(options.find((o) => o.type === 'auto')!.compatibility).toEqual({ compatible: true });
+  });
+
+  it('keeps Confort to Confort vehicles: a big Auto does not open it', () => {
+    const options = deliveryVehicleOptions(
+      [caps('auto', { maxWeightKg: 300 }), caps('confort', { maxWeightKg: 20 })],
+      { weightKg: 30 },
+    );
+    expect(options.find((o) => o.type === 'auto')!.compatibility).toEqual({ compatible: true });
+    expect(options.find((o) => o.type === 'confort')!.compatibility).toEqual({ compatible: false, reason: 'exceeds_weight' });
+  });
+
+  it('blocks Auto when neither pool vehicle fits, naming the Auto limit first', () => {
+    const options = deliveryVehicleOptions(
+      [caps('auto', { maxWeightKg: 20 }), caps('confort', { maxWeightKg: 25, maxLengthCm: 10 })],
+      { weightKg: 30, lengthCm: 50 },
+    );
+    expect(options.find((o) => o.type === 'auto')!.compatibility).toEqual({ compatible: false, reason: 'exceeds_weight' });
+  });
+
+  it('names the Confort limit when there is no auto vehicle and the Confort does not fit', () => {
+    const options = deliveryVehicleOptions([caps('confort', { maxWeightKg: 20 })], { weightKg: 30 });
+    expect(options.find((o) => o.type === 'auto')!.compatibility).toEqual({ compatible: false, reason: 'exceeds_weight' });
+  });
+
+  it('does not lend vehicles to moto or triciclo', () => {
+    const options = deliveryVehicleOptions(
+      [caps('moto', { maxWeightKg: 5 }), caps('auto', { maxWeightKg: 300 }), caps('confort', { maxWeightKg: 300 })],
+      { weightKg: 30 },
+    );
+    expect(options.find((o) => o.type === 'moto')!.compatibility).toEqual({ compatible: false, reason: 'exceeds_weight' });
+    expect(options.find((o) => o.type === 'triciclo')!.compatibility).toEqual({ compatible: false, reason: 'no_vehicles_available' });
+  });
 });
