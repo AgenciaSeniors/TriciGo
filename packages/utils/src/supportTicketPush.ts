@@ -10,10 +10,16 @@ export const SUPPORT_TICKET_PUSH_TYPE = 'support_ticket';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** The ticket screen for a support push; null for any other push or a ticket id that is not a uuid. */
-export function supportTicketRoute(data: unknown): string | null {
+/** The ticket a support push is about; null for any other push or a ticket id that is not a uuid. */
+export function supportTicketId(data: unknown): string | null {
   if (!data || typeof data !== 'object') return null;
   const { type, ticket_id: ticketId } = data as Record<string, unknown>;
   if (type !== SUPPORT_TICKET_PUSH_TYPE || typeof ticketId !== 'string' || !UUID.test(ticketId)) return null;
-  return `/profile/ticket-detail?ticketId=${ticketId}`;
+  return ticketId;
+}
+
+/** The ticket screen of the rider and driver apps for a support push; null for any other push. */
+export function supportTicketRoute(data: unknown): string | null {
+  const ticketId = supportTicketId(data);
+  return ticketId ? `/profile/ticket-detail?ticketId=${ticketId}` : null;
 }

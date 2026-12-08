@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { supportTicketRoute } from '../supportTicketPush';
+import { supportTicketId, supportTicketRoute } from '../supportTicketPush';
 
 const TICKET = 'c7320000-0000-4000-8000-000000000001';
 
@@ -24,5 +24,13 @@ describe('supportTicketRoute', () => {
     for (const ticketId of [undefined, 42, '', 'abc', `${TICKET}&x=1`, `../${TICKET}`, `${TICKET} `]) {
       expect(supportTicketRoute({ type: 'support_ticket', ticket_id: ticketId })).toBeNull();
     }
+  });
+});
+
+describe('supportTicketId', () => {
+  it('the ticket of a support push, for the web inbox (/support/<id>)', () => {
+    expect(supportTicketId({ type: 'support_ticket', ticket_id: TICKET })).toBe(TICKET);
+    expect(supportTicketId({ type: 'system', ticket_id: TICKET })).toBeNull();
+    expect(supportTicketId({ type: 'support_ticket', ticket_id: 'x' })).toBeNull();
   });
 });
