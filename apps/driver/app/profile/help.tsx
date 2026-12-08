@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import { View, Pressable, FlatList, Alert, TextInput, useColorScheme, Linking } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -12,6 +12,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
 import { supportService, useSupportPhones } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useSupportPhone } from '@/hooks/useSupportPhone';
 import type { SupportTicket, TicketCategory } from '@tricigo/types';
 import { cubaTimeZone, formatSupportPhone, orderSupportPhones, supportWhatsAppUrl } from '@tricigo/utils';
@@ -74,9 +75,9 @@ export default function DriverHelpScreen() {
     }
   }, [userId]);
 
-  useEffect(() => {
-    fetchTickets();
-  }, [fetchTickets]);
+  // Again on every return to the screen and to the app: support changes a ticket's status from
+  // the panel, and a list loaded once kept saying "Abierto" (TG-94).
+  useRefreshOnFocus(fetchTickets);
 
   const handleCreateTicket = () => {
     setCategory('ride_issue');

@@ -18,6 +18,7 @@ import { supportService, useSupportPhones } from '@tricigo/api';
 import { getErrorMessage, logger, triggerHaptic, formatTimestamp, formatSupportPhone, orderSupportPhones, primarySupportPhone, supportWhatsAppUrl } from '@tricigo/utils';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { useAuthStore } from '@/stores/auth.store';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useSupportPhone } from '@/hooks/useSupportPhone';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import type { SupportTicket, TicketCategory } from '@tricigo/types';
@@ -110,9 +111,9 @@ export default function HelpScreen() {
     }
   }, [userId]);
 
-  useEffect(() => {
-    fetchTickets();
-  }, [fetchTickets]);
+  // Again on every return to the screen and to the app: support changes a ticket's status from
+  // the panel, and a list loaded once kept saying "Abierto" (TG-94).
+  useRefreshOnFocus(fetchTickets);
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
