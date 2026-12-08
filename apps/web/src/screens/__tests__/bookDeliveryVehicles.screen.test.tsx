@@ -102,6 +102,52 @@ describe('web /book, delivery vehicles', () => {
     expect(screenText()).toContain('Moto: excede peso máximo');
   });
 
+  it('keeps Auto open when only a Confort can carry the package, as dispatch does', async () => {
+    // An Auto delivery (auto_standard) is offered to auto and confort drivers.
+    backend.onPath('/rest/v1/rpc/get_cargo_vehicle_caps', () =>
+      json([
+        capsRow('moto', { max_weight_kg: 20 }),
+        capsRow('triciclo', { max_weight_kg: 20 }),
+        capsRow('auto', { max_weight_kg: 20 }),
+        capsRow('confort', { max_weight_kg: 300 }),
+      ]),
+    );
+    await renderScreen(BookPage);
+    await waitFor(() => expect(backend.requests.some((r) => r.path.endsWith('/rpc/get_cargo_vehicle_caps'))).toBe(true), WAIT_MS);
+
+    await typeInto(getField('0.5'), '30');
+
+    await waitFor(() => expect(isDisabled(vehicleButton('Moto'))).toBe(true), WAIT_MS);
+    expect(isDisabled(vehicleButton('Auto'))).toBe(false);
+    expect(isDisabled(vehicleButton('Confort'))).toBe(false);
+    expect(screenText()).not.toContain('Auto: excede peso máximo');
+  });
+
+  it('reads the capabilities again when the tab comes back after a minute', async () => {
+    let rows: unknown[] = [];
+    backend.onPath('/rest/v1/rpc/get_cargo_vehicle_caps', () => json(rows));
+    const reads = () => backend.requests.filter((r) => r.path.endsWith('/rpc/get_cargo_vehicle_caps')).length;
+    await renderScreen(BookPage);
+    await waitFor(() => expect(isDisabled(vehicleButton('Moto'))).toBe(true), WAIT_MS);
+    expect(reads()).toBe(1);
+
+    // Drivers with cargo vehicles connect while the page stays open.
+    rows = [capsRow('moto'), capsRow('triciclo'), capsRow('auto'), capsRow('confort')];
+    window.dispatchEvent(new Event('focus'));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(reads()).toBe(1); // a fresh read is not repeated on every focus
+
+    const realNow = Date.now.bind(Date);
+    const now = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + 61_000);
+    try {
+      window.dispatchEvent(new Event('focus'));
+      await waitFor(() => expect(isDisabled(vehicleButton('Moto'))).toBe(false), WAIT_MS);
+      expect(reads()).toBe(2);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it('a vehicle type with no cargo vehicles cannot be picked', async () => {
     backend.onPath('/rest/v1/rpc/get_cargo_vehicle_caps', () =>
       json([capsRow('moto'), capsRow('triciclo'), capsRow('auto')]),

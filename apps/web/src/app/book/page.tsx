@@ -59,6 +59,9 @@ const SERVICE_TYPE_KEYS: { slug: ServiceTypeSlug; abbr: string; label: string; d
 
 type SelectionStep = 'pickup' | 'dropoff' | 'done';
 
+/** How old the delivery vehicle capabilities can be before the tab re-reads them on focus. */
+const CARGO_CAPS_MAX_AGE_MS = 60_000;
+
 export default function BookPage() {
   const router = useRouter();
   const { t, i18n } = useTranslation('web');
@@ -263,17 +266,41 @@ export default function BookPage() {
 
   // Which vehicles can take this package (TG-9 point 2). Dispatch skips a
   // vehicle that cannot (00524), so picking one that none can gets zero offers.
-  // Read once a delivery is chosen. Until it arrives, or if the read fails,
-  // nothing is blocked: the server still filters.
+  // Read once a delivery is chosen, and again when the tab comes back (focus,
+  // visible, online) if the last read is older than CARGO_CAPS_MAX_AGE_MS:
+  // drivers connect and disconnect while the page stays open. Until the first
+  // read arrives, or if it fails, nothing is blocked: the server still filters.
+  // A failed refresh keeps the last list.
   const [cargoCaps, setCargoCaps] = useState<VehicleCargoCapabilities[] | null>(null);
+  const cargoCapsReadAt = useRef(0);
+  const [cargoCapsTick, setCargoCapsTick] = useState(0);
   useEffect(() => {
-    if (serviceType !== 'mensajeria' || cargoCaps) return;
+    if (serviceType !== 'mensajeria') return;
+    if (Date.now() - cargoCapsReadAt.current < CARGO_CAPS_MAX_AGE_MS) return;
     let alive = true;
     deliveryService.getCargoVehicleCaps()
-      .then((caps) => { if (alive) setCargoCaps(caps); })
-      .catch(() => { /* unknown: deliveryVehicleOptions blocks nothing */ });
+      .then((caps) => {
+        if (!alive) return;
+        cargoCapsReadAt.current = Date.now();
+        setCargoCaps(caps);
+      })
+      .catch(() => { /* unknown: keep what we had (null blocks nothing) */ });
     return () => { alive = false; };
-  }, [serviceType, cargoCaps]);
+  }, [serviceType, cargoCapsTick]);
+  useEffect(() => {
+    if (serviceType !== 'mensajeria') return;
+    const again = () => {
+      if (document.visibilityState !== 'hidden') setCargoCapsTick((n) => n + 1);
+    };
+    window.addEventListener('focus', again);
+    window.addEventListener('online', again);
+    document.addEventListener('visibilitychange', again);
+    return () => {
+      window.removeEventListener('focus', again);
+      window.removeEventListener('online', again);
+      document.removeEventListener('visibilitychange', again);
+    };
+  }, [serviceType]);
   const deliveryOptions = useMemo(
     () => deliveryVehicleOptions(cargoCaps, packageSpecsFromForm(deliveryDetails)),
     [cargoCaps, deliveryDetails],
