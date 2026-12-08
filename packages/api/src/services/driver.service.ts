@@ -737,26 +737,30 @@ export const driverService = {
       return result;
     }
 
-    // Delivery-specific notifications
-    const { data: rideData } = await supabase
-      .from('rides')
-      .select('customer_id, ride_mode')
-      .eq('id', rideId)
-      .single();
-    if (rideData?.ride_mode === 'cargo') {
-      const msgs: Record<string, { title: string; body: string }> = {
-        arrived_at_pickup: { title: 'Conductor en punto de recogida', body: 'El conductor llegó al punto de recogida de tu paquete' },
-        in_progress: { title: 'Tu paquete está en camino', body: 'El conductor recogió tu paquete y va en camino al destino' },
-      };
-      const msg = msgs[status];
-      if (msg) {
-        notificationService.notifyUser(
+    // Delivery-specific notifications. Not awaited: the step is done once the RPC answered, and
+    // on a slow line a second request here doubled the driver's wait (TG-76: "Llegué" spun for a
+    // minute with the arrival already saved).
+    const msgs: Record<string, { title: string; body: string }> = {
+      arrived_at_pickup: { title: 'Conductor en punto de recogida', body: 'El conductor llegó al punto de recogida de tu paquete' },
+      in_progress: { title: 'Tu paquete está en camino', body: 'El conductor recogió tu paquete y va en camino al destino' },
+    };
+    const msg = msgs[status];
+    if (msg) {
+      void Promise.resolve(
+        supabase
+          .from('rides')
+          .select('customer_id, ride_mode')
+          .eq('id', rideId)
+          .single(),
+      ).then(({ data: rideData }) => {
+        if (rideData?.ride_mode !== 'cargo') return;
+        return notificationService.notifyUser(
           rideData.customer_id,
           msg.title,
           msg.body,
           { ride_id: rideId, type: `delivery_${status}` },
-        ).catch(() => { /* non-blocking */ });
-      }
+        );
+      }).catch(() => { /* non-blocking */ });
     }
     return result;
   },

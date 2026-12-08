@@ -8,7 +8,6 @@ import { triggerHaptic, playSound, logger, mapLogger, isNetworkError, haversineD
 import { demoteBgLocationToOnline, stopBgLocationTracking } from '@/services/locationBackgroundTask';
 import {
   initStatusTransitionBuffer,
-  bufferTransition,
   flushTransitions,
 } from '@/services/statusTransitionBuffer';
 import type { BufferedTransition, FlushVerdict } from '@/services/statusTransitionBuffer';
@@ -22,6 +21,16 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 import { onRideAssignedPush, shouldAnnounceAssignedRide } from '@/utils/rideAssignedPush';
 import { isStatusAhead } from '@/utils/tripStatusOrder';
 import { withServerCompletion } from '@/utils/completedTrip';
+import {
+  ACCEPT_REREAD_TIMEOUT_MS,
+  REREAD_TIMEOUT_MS,
+  STEP_TIMEOUT_MS,
+  acceptErrorCode,
+  describeError,
+  isConnectionFailure,
+  stepLanded,
+  withActionTimeout,
+} from '@/utils/rideActionOutcome';
 
 /** Cached vehicle info for broadcast — loaded once per session */
 let cachedVehicle: Vehicle | null = null;
@@ -680,7 +689,9 @@ export function useDriverRideActions() {
     };
   }, []);
 
-  // Replay status taps that were queued while the driver had no coverage.
+  // Replay status taps that an older build queued while the driver had no coverage. Since TG-96
+  // (2026-12) a failed step is no longer queued (see advanceStatus); this only drains what is
+  // left on the phone, 12 h at most (MAX_AGE_MS). Those drivers were told it would be sent.
   // Mirrors the GPS buffer's strategy (locationBuffer, BUG-273 v2): NetInfo
   // only fires on a connectivity STATE change, and on Cuban networks the
   // connection often stays nominally "online" while individual POSTs fail, so
@@ -745,27 +756,9 @@ export function useDriverRideActions() {
     const earlierAttemptPending = acceptAttemptedRideIds.includes(rideId);
     markAcceptAttempt(rideId);
 
-    try {
-      // #9b: refresh heartbeat right before accepting. Android throttles the
-      // JS heartbeat timer in background, so accept_ride_v2's >3min stale gate
-      // can reject an otherwise-valid accept. One fresh beat heals that race.
-      //
-      // Time-boxed: this beat is a courtesy, and an un-bounded await let it
-      // hold the whole accept hostage. Measured on driver 438528b0
-      // (2026-08-14): connectivity blackouts of 28-99s straddling both of his
-      // offer windows, offers that expired in his hand, and ZERO
-      // accept_ride_v2 attempts logged server-side — the taps never left the
-      // phone. If the beat can't land in time we go straight to the accept;
-      // worst case the stale gate trips and the driver gets the existing
-      // "Reconectando… toca aceptar de nuevo" toast, which is honest.
-      await withTimeout(
-        driverService.sendHeartbeat(profile.id),
-        ACCEPT_PREFLIGHT_TIMEOUT_MS,
-      ).catch(() => {});
-
-      // 1. RPC call FIRST — database determines who wins the race
-      const ride = await driverService.acceptRideWithEligibility(rideId, profile.id);
-
+    // The ride is this driver's: from the accept's own answer, or from a read-back that found the
+    // accept had landed although its answer got lost (TG-96 point 1).
+    const showAccepted = (ride: Awaited<ReturnType<typeof driverService.acceptRideWithEligibility>>) => {
       // PR G — emit lifecycle log on accept (mirrors the rider side's
       // [MAP:ride] feed so grep can correlate both perspectives).
       mapLogger.tripLifecycle({
@@ -813,16 +806,35 @@ export function useDriverRideActions() {
           useDriverRideStore.getState().updateActiveTrip(updated);
         });
       }
+    };
+
+    try {
+      // #9b: refresh heartbeat right before accepting. Android throttles the
+      // JS heartbeat timer in background, so accept_ride_v2's >3min stale gate
+      // can reject an otherwise-valid accept. One fresh beat heals that race.
+      //
+      // Time-boxed: this beat is a courtesy, and an un-bounded await let it
+      // hold the whole accept hostage. Measured on driver 438528b0
+      // (2026-08-14): connectivity blackouts of 28-99s straddling both of his
+      // offer windows, offers that expired in his hand, and ZERO
+      // accept_ride_v2 attempts logged server-side — the taps never left the
+      // phone. If the beat can't land in time we go straight to the accept;
+      // worst case the stale gate trips and the driver gets the existing
+      // "Reconectando… toca aceptar de nuevo" toast, which is honest.
+      await withTimeout(
+        driverService.sendHeartbeat(profile.id),
+        ACCEPT_PREFLIGHT_TIMEOUT_MS,
+      ).catch(() => {});
+
+      // 1. RPC call FIRST — database determines who wins the race
+      const ride = await driverService.acceptRideWithEligibility(rideId, profile.id);
+      showAccepted(ride);
     } catch (err: unknown) {
-      // Extract a useful error code from whatever shape the error has.
-      // Supabase postgrest errors are plain objects (not Error instances) with
-      // shape { code, message, details, hint }. RPC business errors thrown from
-      // driver.service.ts are Error with .message = server error code.
-      const rawMsg = err instanceof Error ? err.message : (
-        (err as { code?: string; message?: string })?.code
-        ?? (err as { message?: string })?.message
-        ?? String(err)
-      );
+      // Supabase postgrest and network errors are plain objects (not Error instances) with
+      // shape { code, message, details, hint }; RPC business errors thrown from
+      // driver.service.ts are Error with .message = server error code. A network failure has
+      // code '' (TG-96 point 1: the old `code ?? message` read it as the empty code).
+      const rawMsg = acceptErrorCode(err) ?? '';
       const errorMessages: Record<string, { title: string; subtitle?: string; type: 'error' | 'info' }> = {
         ride_already_taken: {
           title: i18next.t('driver:common.ride_already_accepted'),
@@ -895,6 +907,32 @@ export function useDriverRideActions() {
         },
       };
       const entry = errorMessages[rawMsg];
+      // TG-96 point 1: no answer is not a "no". The accept may have landed with its answer lost:
+      // ask the server for this driver's trip. If it is not this ride, say so and keep the card;
+      // its own countdown removes it when the offer runs out.
+      if (!entry && isConnectionFailure(err)) {
+        logger.warn('[Accept] no answer from the server', { ride_id: rideId, error: describeError(err) });
+        let landed: Awaited<ReturnType<typeof driverService.getActiveTrip>> = null;
+        try {
+          const trip = await withActionTimeout(driverService.getActiveTrip(profile.id), ACCEPT_REREAD_TIMEOUT_MS);
+          if (trip?.id === rideId) landed = trip;
+        } catch (rereadErr: unknown) {
+          logger.warn('[Accept] read-back failed', { ride_id: rideId, error: describeError(rereadErr) });
+        }
+        if (landed) {
+          showAccepted(landed);
+          return;
+        }
+        Toast.show({
+          type: 'error',
+          text1: i18next.t('driver:common.accept_offline_title', { defaultValue: 'No se pudo aceptar: sin conexión' }),
+          text2: i18next.t('driver:common.accept_offline_body', {
+            defaultValue: 'La oferta sigue aquí. Toca Aceptar de nuevo antes de que se acabe el tiempo.',
+          }),
+          visibilityTime: 6000,
+        });
+        return;
+      }
       // A known code is the server's "no". After an earlier attempt that got no answer, though,
       // a retry's "no" (already taken, offer gone) may mean that attempt went through.
       if (entry && !earlierAttemptPending) clearAcceptAttempt(rideId);
@@ -925,7 +963,7 @@ export function useDriverRideActions() {
           text1: i18next.t('driver:common.accept_failed', { defaultValue: 'No se pudo aceptar el viaje' }),
           text2: rawMsg ? String(rawMsg).slice(0, 120) : undefined,
         });
-        logger.error('[Accept] unknown failure', { ride_id: rideId, raw: rawMsg, err: String(err) });
+        logger.error('[Accept] unknown failure', { ride_id: rideId, error: describeError(err) });
       }
       removeRequest(rideId);
     } finally {
@@ -934,7 +972,9 @@ export function useDriverRideActions() {
   }, [profile, setActiveTrip, removeRequest]);
 
   const advanceStatus = useCallback(async (advOpts?: { confirmFar?: boolean }) => {
-    if (completingRef.current) return; // Prevent double execution
+    // Prevent double execution. A tap while the previous one is still travelling sends nothing:
+    // on a slow line the step would otherwise go twice (TG-96 point 4).
+    if (completingRef.current || useDriverRideStore.getState().isAdvancing) return;
     const { activeTrip } = useDriverRideStore.getState();
     if (!activeTrip || !profile) return;
 
@@ -944,13 +984,57 @@ export function useDriverRideActions() {
       return;
     }
 
+    // What the driver feels and reads once the server has the step: from its own answer, or from
+    // a read-back that found the step already there (TG-76).
+    const announceStep = (status: RideStatus) => {
+      // PR G — surface lifecycle transitions on the [MAP:ride] tag so
+      // QA can correlate driver-side status changes with map/route/GPS
+      // events filtered by the same prefix.
+      const lifecycleEvent: 'driver_en_route' | 'arrived_pickup' | 'started' | 'arrived_dropoff' | 'completed' =
+        status === 'driver_en_route' ? 'driver_en_route'
+        : status === 'arrived_at_pickup' ? 'arrived_pickup'
+        : status === 'in_progress' ? 'started'
+        : status === 'arrived_at_destination' ? 'arrived_dropoff'
+        : 'completed';
+      mapLogger.tripLifecycle({
+        event: lifecycleEvent,
+        ride_id: activeTrip.id,
+        app: 'driver',
+      });
+      // UX: confirm the status change with haptic + a context-specific toast.
+      // Previously only the final "completed" step had feedback — drivers
+      // had no cue whether their tap registered, especially at
+      // arrived_at_pickup / in_progress which matter operationally
+      // (passenger has arrived; trip is now metered).
+      triggerHaptic('success');
+      if (status === 'arrived_at_pickup') {
+        Toast.show({
+          type: 'info',
+          text1: i18next.t('driver:trip.arrived_pickup_title', { defaultValue: 'Llegaste al pasajero' }),
+          text2: i18next.t('driver:trip.arrived_pickup_sub', { defaultValue: 'Espera al pasajero y toca "Iniciar viaje"' }),
+          visibilityTime: 2500,
+        });
+      } else if (status === 'in_progress') {
+        Toast.show({
+          type: 'success',
+          text1: i18next.t('driver:trip.started_title', { defaultValue: 'Viaje iniciado' }),
+          visibilityTime: 1500,
+        });
+      } else if (status === 'arrived_at_destination') {
+        Toast.show({
+          type: 'info',
+          text1: i18next.t('driver:trip.at_dest_title', { defaultValue: 'Llegaste al destino' }),
+          text2: i18next.t('driver:trip.at_dest_sub', { defaultValue: 'Toca "Finalizar viaje" para cobrar' }),
+          visibilityTime: 2500,
+        });
+      }
+    };
+
     // Immediate visual feedback — loading spinner on button
     useDriverRideStore.getState().setIsAdvancing(true);
 
-    // Captured outside the try so the catch can queue the *tap's* coordinates
-    // rather than wherever the driver has drifted to by the time the network
-    // comes back. That difference is the whole bug: reaching the dropoff with
-    // no data and driving away used to be unrecoverable.
+    // Captured outside the try: the far-pin prompt in the catch measures the
+    // distance from where the driver was when he tapped.
     let tapLat: number | null = null;
     let tapLng: number | null = null;
 
@@ -1206,13 +1290,15 @@ export function useDriverRideActions() {
         const driverLng = useLocationStore.getState().longitude;
         tapLat = needsGeoCheck ? driverLat ?? null : null;
         tapLng = needsGeoCheck ? driverLng ?? null : null;
-        const result = await driverService.updateRideStatus(activeTrip.id, nextStatus, {
+        // TG-76: bounded, so the button cannot spin for a minute. Past the limit the catch reads
+        // the ride back: the step may have landed with its answer still on the way.
+        const result = await withActionTimeout(driverService.updateRideStatus(activeTrip.id, nextStatus, {
           driverLat: tapLat ?? undefined,
           driverLng: tapLng ?? undefined,
           // 00537 far-pin override: only meaningful on arrived_at_destination
           // (the server rejects it elsewhere by design).
           confirmFar: advOpts?.confirmFar && nextStatus === 'arrived_at_destination',
-        });
+        }), STEP_TIMEOUT_MS);
         // 00537: the override went through — close the modal if it was open.
         if (result?.far_from_pin_override) {
           useDriverRideStore.getState().setFarPinPrompt(null);
@@ -1238,51 +1324,11 @@ export function useDriverRideActions() {
           ...activeTrip,
           status: nextStatus,
         });
-        // PR G — surface lifecycle transitions on the [MAP:ride] tag so
-        // QA can correlate driver-side status changes with map/route/GPS
-        // events filtered by the same prefix.
-        const lifecycleEvent: 'driver_en_route' | 'arrived_pickup' | 'started' | 'arrived_dropoff' | 'completed' =
-          nextStatus === 'driver_en_route' ? 'driver_en_route'
-          : nextStatus === 'arrived_at_pickup' ? 'arrived_pickup'
-          : nextStatus === 'in_progress' ? 'started'
-          : nextStatus === 'arrived_at_destination' ? 'arrived_dropoff'
-          : 'completed';
-        mapLogger.tripLifecycle({
-          event: lifecycleEvent,
-          ride_id: activeTrip.id,
-          app: 'driver',
-        });
-        // UX: confirm the status change with haptic + a context-specific toast.
-        // Previously only the final "completed" step had feedback — drivers
-        // had no cue whether their tap registered, especially at
-        // arrived_at_pickup / in_progress which matter operationally
-        // (passenger has arrived; trip is now metered).
-        triggerHaptic('success');
-        if (nextStatus === 'arrived_at_pickup') {
-          Toast.show({
-            type: 'info',
-            text1: i18next.t('driver:trip.arrived_pickup_title', { defaultValue: 'Llegaste al pasajero' }),
-            text2: i18next.t('driver:trip.arrived_pickup_sub', { defaultValue: 'Espera al pasajero y toca "Iniciar viaje"' }),
-            visibilityTime: 2500,
-          });
-        } else if (nextStatus === 'in_progress') {
-          Toast.show({
-            type: 'success',
-            text1: i18next.t('driver:trip.started_title', { defaultValue: 'Viaje iniciado' }),
-            visibilityTime: 1500,
-          });
-        } else if (nextStatus === 'arrived_at_destination') {
-          Toast.show({
-            type: 'info',
-            text1: i18next.t('driver:trip.at_dest_title', { defaultValue: 'Llegaste al destino' }),
-            text2: i18next.t('driver:trip.at_dest_sub', { defaultValue: 'Toca "Finalizar viaje" para cobrar' }),
-            visibilityTime: 2500,
-          });
-        }
+        announceStep(nextStatus);
       }
     } catch (err: unknown) {
       const errMsg = err instanceof Error ? err.message : String(err);
-      logger.error('[DriverRide] advanceStatus failed', { error: errMsg, nextStatus });
+      logger.error('[DriverRide] advanceStatus failed', { error: describeError(err), nextStatus });
 
       // 00537 (incident b428022b): the dropoff pin can be geocoded far from the
       // real destination — the driver IS there but the proximity gate rejects
@@ -1314,33 +1360,61 @@ export function useDriverRideActions() {
         return;
       }
 
-      // Coverage dropped mid-tap: queue the transition with the coordinates the
-      // driver had at that moment and let the UI move on, so they can keep
-      // working and finish the trip. Replayed by the flush effect below.
+      // TG-96 / TG-76: the screen never moves ahead of the server. A step that failed, or had no
+      // answer in time, may still have landed (its answer lost or slow, or a second tap after the
+      // first one did land): read the ride back before saying anything.
       //
-      // Completion is excluded on purpose — it moves money through
-      // complete_ride_and_pay, which has its own retry plus the BUG-263
-      // idempotency recovery. Queueing a payment for blind replay is a
-      // different risk profile than queueing a status change.
-      if (nextStatus !== 'completed' && isNetworkError(err)) {
-        await bufferTransition({
-          rideId: activeTrip.id,
-          status: nextStatus,
-          driverLat: tapLat,
-          driverLng: tapLng,
-          timestamp: Date.now(),
-        });
-        useDriverRideStore.getState().updateActiveTrip({ ...activeTrip, status: nextStatus });
-        triggerHaptic('success');
-        Toast.show({
-          type: 'info',
-          text1: i18next.t('driver:trip.queued_offline', { defaultValue: 'Guardado sin conexión' }),
-          text2: i18next.t('driver:trip.queued_offline_sub', {
-            defaultValue: 'Se enviará solo cuando vuelva la señal. Puedes continuar.',
-          }),
-          visibilityTime: 4000,
-        });
-        return;
+      // Until 2026-12 a dropped step was queued and the screen moved on. The queue kept one step
+      // per ride, so "Voy en camino" then "Llegué" offline replayed a jump the server refuses
+      // (accepted -> arrived_at_pickup), and checkActive put the screen back at "Aceptado". The
+      // case that queue was for, the dropoff with no data, is covered by the server: 00521 takes
+      // the GPS trail as proof of arrival and "Ya terminé el viaje" (00697) walks every missing
+      // step from it. Completion keeps its own queue (complete_ride_and_pay, BUG-263).
+      if (nextStatus !== 'completed') {
+        let fresh: Awaited<ReturnType<typeof driverService.getActiveTrip>> = null;
+        let rereadOk = false;
+        try {
+          fresh = await withActionTimeout(driverService.getActiveTrip(profile.id), REREAD_TIMEOUT_MS);
+          rereadOk = true;
+        } catch (rereadErr: unknown) {
+          logger.warn('[DriverRide] step read-back failed', { error: describeError(rereadErr), nextStatus });
+        }
+        const current = useDriverRideStore.getState().activeTrip;
+        // The driver left this trip while the step was travelling (canceled, completed, reassigned).
+        if (current?.id !== activeTrip.id) return;
+        if (rereadOk && fresh?.id === activeTrip.id && stepLanded(fresh.status, nextStatus)) {
+          logger.info('[DriverRide] step landed although its answer did not', {
+            ride_id: activeTrip.id, next_status: nextStatus, server_status: fresh.status,
+          });
+          useDriverRideStore.getState().updateActiveTrip(fresh);
+          if (fresh.status === nextStatus) {
+            announceStep(nextStatus);
+          } else {
+            triggerHaptic('success');
+            Toast.show({
+              type: 'info',
+              text1: i18next.t('driver:trip.trip_updated_title', { defaultValue: 'Tu viaje se actualizó' }),
+              text2: i18next.t('driver:trip.trip_updated_msg', { defaultValue: 'Te mostramos el estado actual del viaje.' }),
+              visibilityTime: 5000,
+            });
+          }
+          return;
+        }
+        // The trip is no longer this driver's active one: the trip poll says why within 5 s.
+        if (rereadOk && fresh?.id !== activeTrip.id) return;
+        // A refusal the server made (too far, GPS required, ...) keeps its own message below.
+        if (isConnectionFailure(err)) {
+          triggerHaptic('warning');
+          Toast.show({
+            type: 'error',
+            text1: i18next.t('driver:trip.step_not_sent_title', { defaultValue: 'No se pudo confirmar el paso' }),
+            text2: i18next.t('driver:trip.step_not_sent_body', {
+              defaultValue: 'El pasajero todavía no lo ve. Revisa tu conexión y toca de nuevo.',
+            }),
+            visibilityTime: 6000,
+          });
+          return;
+        }
       }
 
       Toast.show({

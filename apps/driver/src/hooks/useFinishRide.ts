@@ -8,6 +8,7 @@ import { useDriverStore } from '@/stores/driver.store';
 import { withServerCompletion } from '@/utils/completedTrip';
 import { unbindBgLocationFromRide } from './useDriverRide';
 import { FINISH_TIMEOUT_MS, finishRideFailure, withFinishTimeout, type FinishRidePhase } from './finishRidePhase';
+import { REREAD_TIMEOUT_MS, describeError, withActionTimeout } from '@/utils/rideActionOutcome';
 
 export type { FinishRidePhase } from './finishRidePhase';
 
@@ -91,6 +92,63 @@ export function useFinishRide() {
       setBusy(true);
     }
     const isCurrent = () => mountedRef.current && useDriverRideStore.getState().activeTrip?.id === local.id;
+    // The ride is completed on the server: from the RPC's answer, or from the read-back below.
+    const showCompleted = (completed: typeof local) => {
+      // Mirror normal completion: keep the on-shift heartbeat and send the receipt without blocking.
+      unbindBgLocationFromRide(useDriverStore.getState().profile?.id);
+      notificationService.sendRideReceipt(local.id, local.customer_id)
+        .catch((error: unknown) => console.warn('[Receipt] email failed:', error));
+      triggerHaptic('success');
+      playSound('trip_completed');
+      useDriverRideStore.getState().updateActiveTrip(completed);
+      setPhase('idle');
+      setVisible(false);
+      closedRideRef.current = local.id;
+    };
+    /**
+     * TG-76: the call failed or had no answer in FINISH_TIMEOUT_MS, but the server may have done it
+     * (seen on 2026-12-06: "Sin conexión" with the trip already charged). Read the ride before
+     * saying so. True when the read-back explained the outcome. It never calls the server again:
+     * a second driver_finish_ride on a completed ride would answer ride_changed, never charge.
+     */
+    const settleFromServer = async (): Promise<boolean> => {
+      let row: Awaited<ReturnType<typeof rideService.getRideWithDriver>> = null;
+      try {
+        row = await withActionTimeout(rideService.getRideWithDriver(local.id), REREAD_TIMEOUT_MS);
+      } catch (rereadErr: unknown) {
+        console.warn('[FinishRide] read-back failed:', describeError(rereadErr));
+        return false;
+      }
+      if (!row || !isCurrent()) return false;
+      if (row.status === 'completed') {
+        showCompleted({
+          ...withServerCompletion(local, row),
+          finished_via: row.finished_via ?? local.finished_via,
+        });
+        return true;
+      }
+      if (row.status === 'canceled' || row.status === 'disputed') {
+        Toast.show({
+          type: 'info',
+          text1: i18next.t('driver:trip.finish_ride_closed', { defaultValue: 'Este viaje ya se cerró' }),
+        });
+        closedRideRef.current = local.id;
+        setVisible(false);
+        setPhase('idle');
+        return true;
+      }
+      if (isFinishAwaitingRider(row)) {
+        const asked = Date.parse(row.finish_requested_at ?? '');
+        cashAtRef.current = Math.max(
+          (Number.isFinite(asked) ? asked : Date.now()) + CASH_AFTER_MS,
+          serverCashAtRef.current,
+        );
+        setCashAvailable(Date.now() >= cashAtRef.current);
+        setPhase('awaiting_rider');
+        return true;
+      }
+      return false;
+    };
     try {
       let expectedStatus = local.status;
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -111,21 +169,12 @@ export function useFinishRide() {
             return;
           }
 
-          // Mirror normal completion: keep the on-shift heartbeat and send the receipt without blocking.
-          unbindBgLocationFromRide(useDriverStore.getState().profile?.id);
-          notificationService.sendRideReceipt(local.id, local.customer_id)
-            .catch((error: unknown) => console.warn('[Receipt] email failed:', error));
-          triggerHaptic('success');
-          playSound('trip_completed');
           // Payment fields come from the RPC even if the summary refresh fails or is stale.
           const completedAt = new Date().toISOString();
-          useDriverRideStore.getState().updateActiveTrip({
+          showCompleted({
             ...withServerCompletion(local, { ...result, completed_at: completedAt }),
             finished_via: result.finished_via,
           });
-          setPhase('idle');
-          setVisible(false);
-          closedRideRef.current = local.id;
           // The trip screen unmounts as soon as the trip shows completed, so this refresh
           // checks the store's trip, not mountedRef: it brings the distance and duration
           // the server recorded (seen on the emulator: "0.0 km" without it).
@@ -146,6 +195,9 @@ export function useFinishRide() {
             continue;
           }
           if (failure.action === 'notice' && fromPoll) {
+            return;
+          }
+          if (failure.action === 'notice' && failure.key === 'trip.finish_offline' && await settleFromServer()) {
             return;
           }
           if (failure.action === 'notice' || failure.action === 'close') {

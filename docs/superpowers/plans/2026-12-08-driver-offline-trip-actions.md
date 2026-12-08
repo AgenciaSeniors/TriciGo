@@ -1,0 +1,124 @@
+# Driver app: trip buttons tell the truth without a connection (TG-96 points 1 to 4, TG-76)
+
+**Why.** In the 2026-12-06 rounds (iOS simulator, a local proxy cutting and slowing the line), the driver app lied about whether a trip step reached the server:
+
+1. **Accept with no connection lost the offer.** The card vanished and the app went back to home. The server still had the offer pending. The log said `[Accept] unknown failure {"err": "[object Object]"}`.
+2. **"Voy en camino" and "Llegué al pasajero" moved the screen forward although the request failed.** The screen showed "Llegué" and the wait timer while the server was still at `accepted`.
+3. **When the connection came back, the screen went back on its own** to "Aceptado", and the taps were lost.
+4. With a slow line every step reached the server once. Nothing was duplicated (TG-96 point 4: it works, it needs a test).
+5. **TG-76:** "Llegué al pasajero" spun for more than a minute with the arrival already on the server, and "Sí, terminar y cobrar" said "Sin conexión, prueba de nuevo" with the trip already charged.
+
+## What was wrong, measured in the code
+
+- **Accept.** `driverService.acceptRide` throws the supabase-js error as is. With no network it is a plain object, `{ message: 'TypeError: Network request failed', code: '' }`. The catch in `acceptRide` (`useDriverRide.ts`) read `err.code ?? err.message`: `''` is not nullish, so the code was the empty string, no known message matched, and the log printed `String(err)`, which is `[object Object]`. The fallback toast said "No se pudo aceptar el viaje" with no reason (the empty code was its subtitle), and it is the same toast as a server refusal: nothing said the offer was still valid. Then `removeRequest(rideId)` ran on every failure, so the card vanished with the offer still on the server.
+- **Steps.** On a network error `advanceStatus` stored the step in `statusTransitionBuffer`, moved the screen forward and showed a 4 s toast. The buffer keeps **one** step per ride ("the newest tap wins"). "Voy en camino" and then "Llegué" offline leave only `arrived_at_pickup` queued. On replay the server is still at `accepted`, and `accepted → arrived_at_pickup` is a transition only support can make (00660): the replay is rejected, the buffer drops it with a log line, and nobody is told. Meanwhile `checkActive` (on foreground, and 30 s after a network failure) stores the server's ride as is, so the screen goes back to "Aceptado". That is point 3.
+- **No time limit on a step.** `advanceStatus` waits for `update_ride_status_v2` and then for a second request in `updateRideStatus` (it reads `rides` to send the cargo notifications). Each one can take up to 30 s (`makeTimeoutFetch`). That is the minute of spinner in TG-76.
+- **Finish.** `useFinishRide` gives up after `FINISH_TIMEOUT_MS` (25 s) and says "Sin conexión" without asking the server. The server had charged.
+
+## Decision: the screen does not move until the server confirms the step
+
+The ticket asks to pick one of two: the screen waits for the server, or the screen moves and the step waits in a queue with a clear notice. **We pick the first, for every step: accept, "Voy en camino", "Llegué al pasajero", "Iniciar viaje", "Llegué al destino", "Ya terminé el viaje".**
+
+Why:
+
+- **The server is what everyone else sees.** The passenger, support, the wait charge (00659 counts the wait from the time the server received the arrival) and the far-pin gate all go by the server's status. A screen ahead of the server shows a wait timer the passenger does not see and a step the passenger was never told about.
+- **A queue that moves the screen has to be able to move it back.** A queued step can be rejected on replay (an FSM jump, the proximity gate). The screen then has to undo steps the driver already acted on, which is exactly what confused the testers. Doing it right needs the whole chain queued in order, each step replayed with its own coordinates, and a way to undo the screen with an explanation. That is a bigger change, with money next to it, a week before the 2.0.0 freeze.
+- **The case the queue was built for is now covered by the server.** The buffer came from ride 409513b3 (2026-07-27): a driver reached the dropoff with no data and could not finish. Since then, 00521 accepts the ride's GPS trail as proof of arrival, and 00697 "Ya terminé el viaje" proves the whole trip from the trail and walks every missing step at once, from `accepted` onwards. A driver who loses the connection mid-trip keeps driving (the GPS trail is buffered and uploaded later) and taps "Ya terminé el viaje" at the dropoff.
+- **The cost, said plainly:** with no connection at the pickup the driver cannot move the screen to "En viaje", so the in-app navigation keeps pointing at the pickup. He knows where to go (the passenger is in the car), and "Ya terminé el viaje" shows up near the dropoff from any earlier step.
+
+What happens with each step now:
+
+1. The tap sends the step. The button shows its spinner. The screen keeps the current step.
+2. **The server answered yes:** the screen moves, as today.
+3. **It failed, or there was no answer in 20 s:** the app reads the ride from the server (8 s at most).
+   - The server already has this step, or a later one: the screen moves and shows the normal confirmation. That is TG-76: the request landed, the answer was lost or slow.
+   - It does not: the screen stays where it was, with a notice that says the step was not sent and that the passenger does not see it yet. The button is free again.
+4. A late answer that lands after the notice is picked up by the 5 s trip poll (`isStatusAhead`), which already says "Tu viaje se actualizó".
+
+The status buffer stops receiving steps. What an older build left in it keeps being sent until it empties (12 h at most): those drivers were told "Se enviará solo cuando vuelva la señal".
+
+"Finalizar viaje" (`completeRide`) already does not move the screen: on a network failure it queues the charge for replay (idempotent, BUG-263) and says so. It is not touched here.
+
+## Changes
+
+### `apps/driver/src/utils/rideActionOutcome.ts` (new)
+
+Pure helpers, with unit tests:
+
+- `describeError(err)`: a one-line string for the log from an `Error`, a PostgREST error object (`message`, `code`, `details`, `hint`) or anything else. Never `[object Object]`.
+- `acceptErrorCode(err)`: the business code of an accept refusal (`ride_already_taken`, `insufficient_balance`, …), or `null`. An empty `code` is not a code.
+- `isConnectionFailure(err)`: `isNetworkError(err)` or one of our own timeouts.
+- `withActionTimeout(promise, ms, code)`: rejects with `{ code }` after `ms`, like `withFinishTimeout`.
+- `stepLanded(serverStatus, nextStatus)`: true when the server is at `nextStatus` or past it.
+- `STEP_TIMEOUT_MS = 20_000`, `REREAD_TIMEOUT_MS = 8_000`, `ACCEPT_REREAD_TIMEOUT_MS = 5_000`.
+
+### `useDriverRide.ts`, `acceptRide`
+
+- The code comes from `acceptErrorCode` and the log line from `describeError`.
+- On a connection failure: ask the server for the driver's active trip (5 s). If it is this ride, the accept landed: same as a success (one shared function for both). If not: a notice that the accept did not go through and that the offer is still on screen, and **the card stays**. Its own countdown removes it when the offer runs out.
+- Any other unknown failure: the toast "No se pudo aceptar el viaje" with the server's message, and the card goes, as before. The log line now has the message, code and details.
+
+### `useDriverRide.ts`, `advanceStatus` (steps other than `completed`)
+
+- A second call while one is in flight does nothing (the button is already disabled; this guards the hook itself).
+- `updateRideStatus` is bounded by `STEP_TIMEOUT_MS`.
+- On a failure other than the far-pin prompt: the reread above. The old branch that buffered the step and moved the screen is removed.
+- The success feedback (toast and haptic per step) moves to one function, used by both the direct answer and the reread.
+
+The cancel code and the imports block that PR #1376 changes are not touched: the new imports go on lines of their own below it.
+
+### `packages/api/src/services/driver.service.ts`, `updateRideStatus`
+
+The cargo notification read runs without being awaited. The step returns as soon as `update_ride_status_v2` answers, so one slow request is one wait, not two.
+
+### `useFinishRide.ts`
+
+When a tap's call fails with "Sin conexión" (`FINISH_TIMEOUT` or a network error), read the ride first (8 s at most):
+
+- `completed`: show the completed trip with what the server charged (`withServerCompletion`), same effects as a normal completion. No second call.
+- The finish request is waiting for the passenger (`finish_requested_at` unanswered): go to `awaiting_rider`.
+- `canceled`: "Este viaje ya se cerró".
+- Otherwise, or if the read fails: "Sin conexión, prueba de nuevo", as today.
+
+A background poll does not reread (it already says nothing and the next tick asks again).
+
+**No second charge.** `driver_finish_ride` locks the ride (`FOR UPDATE`) and refuses any status other than the one the app sent (`ride_changed`): a second call on a completed ride answers `ride_changed` with `status: completed`, which the app shows as "Este viaje ya se cerró" (`finishRideFailure`). The reread does not call the server again. A test covers that the reread path makes exactly one `driver_finish_ride` call.
+
+### Copy (es/en/pt, `driver.json`)
+
+- `common.accept_offline_title`: "No se pudo aceptar: sin conexión"
+- `common.accept_offline_body`: "La oferta sigue aquí. Toca Aceptar de nuevo antes de que se acabe el tiempo."
+- `trip.step_not_sent_title`: "No se pudo confirmar el paso"
+- `trip.step_not_sent_body`: "El pasajero todavía no lo ve. Revisa tu conexión y toca de nuevo."
+- `trip.queued_offline` and `trip.queued_offline_sub` are removed: nothing shows them any more.
+
+## Tests
+
+Each one fails without the change.
+
+- `apps/driver/src/utils/__tests__/rideActionOutcome.test.ts`: the pure helpers, including the PostgREST error object with `code: ''`.
+- `apps/driver/src/screens/__tests__/driverTripActions.screen.test.tsx`: the real hooks and the real offer card against the fake backend of `@tricigo/screen-test` (a request that throws `TypeError('Network request failed')` is a dropped line, as on a phone):
+  1. Accept with no network: the card stays, the notice says the offer is still there, the log has the real message.
+  2. Accept with no network whose request landed: the reread finds the trip, the trip is on screen.
+  3. "Voy en camino" and "Llegué" with no network: the screen stays, the notice shows, nothing is buffered; when the network comes back, `checkActive` does not move the screen back (it never moved).
+  4. "Llegué" with no answer in 20 s, landed on the server: the screen moves after the reread, with one `update_ride_status_v2` call.
+  5. Slow line: a step that answers in 10 s, tapped twice, makes one call and moves the screen once. The same for accept.
+  6. "Terminar" with no answer in 25 s, completed on the server: the trip shows completed, no "Sin conexión", one `driver_finish_ride` call.
+  7. "Terminar" with no answer, not completed: "Sin conexión, prueba de nuevo", as today.
+
+## Not in this PR
+
+- TG-96 points 5 to 14 and TG-78 (distances and notices on the trip screen): left in Jira as the next step.
+- Points 15 and 16 (cancel) are TG-64, PR #1376. Points 17 to 20 (home and offer card) are other tasks.
+- No SQL change: migration 00731 stays free.
+
+## How to validate
+
+```bash
+pnpm --filter @tricigo/driver test
+pnpm --filter @tricigo/api test
+pnpm lint
+pnpm check-types
+```
+
+On a phone or emulator, with the connection cut (`iptables` on port 443, see `CLAUDE.md`): accept an offer (the card stays with the notice), tap "Voy en camino" (the screen stays with the notice), bring the connection back and tap again (the screen moves once).

@@ -1,0 +1,359 @@
+// ============================================================
+// Driver trip buttons with no connection, or a slow one (TG-96 points 1 to 4, TG-76).
+//
+// The real offer card and the real trip hooks (useDriverRideActions, useFinishRide) run against
+// the fake backend: a handler that throws TypeError('Network request failed') is a dropped line,
+// which supabase-js turns into the same plain error object a phone gets. A handler that never
+// answers is a request stuck on a slow line.
+//
+// The rule under test: the screen never moves ahead of the server. When a step fails or has no
+// answer in time, the app reads the ride back before saying anything.
+// ============================================================
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Pressable, Text, View } from 'react-native';
+import Toast from 'react-native-toast-message';
+import { logger } from '@tricigo/utils';
+import type { Ride } from '@tricigo/types';
+import { advance, flush, getButton, press, queryAllButtons, renderScreen } from '@tricigo/screen-test/dom';
+import {
+  installFakeSupabase,
+  json,
+  restRowsResponse,
+  emptyRestResponse,
+  type FakeRequest,
+  type FakeSupabase,
+} from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+
+vi.mock('@/lib/offerLaunch', () => ({ attemptOfferLaunch: vi.fn() }));
+vi.mock('@/services/locationBackgroundTask', () => ({
+  demoteBgLocationToOnline: vi.fn(async () => undefined),
+  stopBgLocationTracking: vi.fn(async () => undefined),
+}));
+vi.mock('@react-native-community/netinfo', () => ({
+  default: { addEventListener: vi.fn(() => vi.fn()), fetch: vi.fn(async () => ({ isConnected: true })) },
+}));
+// Realtime presence would open a socket: not what these tests are about.
+vi.mock('@tricigo/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@tricigo/api')>();
+  return {
+    ...actual,
+    presenceService: {
+      ...actual.presenceService,
+      joinRideSearch: vi.fn(),
+      leaveRideSearch: vi.fn(),
+      broadcastDriverAccepted: vi.fn(),
+    },
+  };
+});
+
+import { IncomingRideCard } from '@/components/IncomingRideCard';
+import { useDriverRideActions } from '@/hooks/useDriverRide';
+import { useFinishRide } from '@/hooks/useFinishRide';
+import { getPendingTransitionCount, __resetStatusTransitionBuffer } from '@/services/statusTransitionBuffer';
+import { useAuthStore } from '@/stores/auth.store';
+import { useDriverStore } from '@/stores/driver.store';
+import { useDriverRideStore } from '@/stores/ride.store';
+
+const USER_ID = '11111111-1111-4111-8111-111111111111';
+const DRIVER_ID = '22222222-2222-4222-8222-222222222222';
+const RIDE_ID = '33333333-3333-4333-8333-333333333333';
+const RIDER_ID = '44444444-4444-4444-8444-444444444444';
+
+const ACCEPT = 'Aceptar viaje';
+const NEXT_STEP = 'Siguiente paso';
+const FINISH = 'Terminar y cobrar';
+
+const dropped = () => {
+  throw new TypeError('Network request failed');
+};
+const never = () => new Promise<Response>(() => {});
+
+function rideRow(overrides: Partial<Ride> = {}): Ride {
+  return {
+    id: RIDE_ID,
+    customer_id: RIDER_ID,
+    driver_id: DRIVER_ID,
+    status: 'accepted',
+    service_type: 'triciclo_basico',
+    payment_method: 'cash',
+    ride_mode: 'passenger',
+    pickup_location: { latitude: 23.1352, longitude: -82.3597 },
+    dropoff_location: { latitude: 23.1436, longitude: -82.3815 },
+    pickup_address: 'El Capitolio',
+    dropoff_address: 'Hotel Nacional',
+    estimated_fare_cup: 2600,
+    estimated_distance_m: 2500,
+    estimated_duration_s: 600,
+    created_at: new Date().toISOString(),
+    accepted_at: new Date().toISOString(),
+    ...overrides,
+  } as Ride;
+}
+
+function Harness() {
+  const { acceptRide, advanceStatus } = useDriverRideActions();
+  const finish = useFinishRide();
+  const trip = useDriverRideStore((s) => s.activeTrip);
+  const request = useDriverRideStore((s) => s.incomingRequests[0] ?? null);
+  const removeRequest = useDriverRideStore((s) => s.removeRequest);
+  return (
+    <View>
+      <Text>{`Estado: ${trip?.status ?? 'sin viaje'}`}</Text>
+      {request && !trip ? (
+        <IncomingRideCard
+          ride={request}
+          onAccept={acceptRide}
+          onExpire={removeRequest}
+          driverCustomRateCup={null}
+          serviceConfig={null}
+        />
+      ) : null}
+      {trip ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={NEXT_STEP} onPress={() => { void advanceStatus(); }}>
+          <Text>{NEXT_STEP}</Text>
+        </Pressable>
+      ) : null}
+      {trip ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={FINISH} onPress={() => { finish.open(); finish.confirm(); }}>
+          <Text>{FINISH}</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+let backend: FakeSupabase;
+/** The rides row the fake backend serves, or a dropped line. */
+let serverRide: Ride | null;
+let ridesReadDropped: boolean;
+
+function rpc(name: string): FakeRequest[] {
+  return backend.requests.filter((r) => r.path.startsWith(`/rest/v1/rpc/${name}`));
+}
+
+function toastTexts(): string[] {
+  return vi.mocked(Toast.show).mock.calls.map(([options]) => String((options as { text1?: string }).text1 ?? ''));
+}
+
+function screenStatus(): string | null {
+  return useDriverRideStore.getState().activeTrip?.status ?? null;
+}
+
+beforeEach(async () => {
+  vi.useRealTimers();
+  backend = installFakeSupabase();
+  await backend.signIn({ id: USER_ID, phone: '+5355550199' });
+  serverRide = null;
+  ridesReadDropped = false;
+  __resetStatusTransitionBuffer();
+  useDriverRideStore.getState().reset();
+  useDriverRideStore.setState({ incomingRequests: [], dismissedRequests: {}, activeTrip: null, isAdvancing: false });
+  useAuthStore.setState({ user: { id: USER_ID, full_name: 'QA Triciclo', role: 'driver' } as never });
+  useDriverStore.setState({
+    profile: { id: DRIVER_ID, user_id: USER_ID, status: 'approved', is_online: true, rating_avg: 5 } as never,
+    isOnline: true,
+  } as never);
+
+  backend.onPath('/rest/v1/rpc/driver_heartbeat', () => json(null));
+  backend.onPath('/rest/v1/rpc/check_accept_ride_eligibility', () => json(true));
+  backend.onPath('/rest/v1/rides', (req) => {
+    if (ridesReadDropped) return dropped();
+    return serverRide ? restRowsResponse(req, [serverRide]) : emptyRestResponse(req);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+describe('accept with no connection (TG-96 point 1)', () => {
+  function offer(): void {
+    useDriverRideStore.getState().addRequest(rideRow({
+      status: 'searching',
+      driver_id: null,
+      offer_expires_at: new Date(Date.now() + 60_000).toISOString(),
+    } as Partial<Ride>));
+  }
+
+  it('keeps the card, says the offer is still there, and logs the real reason', async () => {
+    const logError = vi.spyOn(logger, 'error');
+    const logWarn = vi.spyOn(logger, 'warn');
+    backend.onPath('/rest/v1/rpc/accept_ride_v2', dropped);
+    ridesReadDropped = true;
+    offer();
+    await renderScreen(Harness);
+
+    await press(getButton(ACCEPT));
+
+    expect(rpc('accept_ride_v2')).toHaveLength(1);
+    expect(queryAllButtons(ACCEPT)).toHaveLength(1);
+    expect(useDriverRideStore.getState().incomingRequests.map((r) => r.id)).toEqual([RIDE_ID]);
+    expect(screenStatus()).toBeNull();
+    expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({
+      text1: tr('common.accept_offline_title', { ns: 'driver' }),
+      text2: tr('common.accept_offline_body', { ns: 'driver' }),
+    }));
+    // Never the false reason the old fallback showed.
+    expect(toastTexts()).not.toContain(tr('common.ride_already_accepted', { ns: 'driver' }));
+    const logged = JSON.stringify([...logError.mock.calls, ...logWarn.mock.calls]);
+    expect(logged).toContain('Network request failed');
+    expect(logged).not.toContain('[object Object]');
+  });
+
+  it('shows the trip when the dropped accept had landed on the server', async () => {
+    backend.onPath('/rest/v1/rpc/accept_ride_v2', dropped);
+    serverRide = rideRow({ status: 'accepted' });
+    offer();
+    await renderScreen(Harness);
+
+    await press(getButton(ACCEPT));
+
+    expect(screenStatus()).toBe('accepted');
+    expect(useDriverRideStore.getState().incomingRequests).toHaveLength(0);
+    expect(toastTexts()).not.toContain(tr('common.accept_offline_title', { ns: 'driver' }));
+  });
+
+  it('a second tap during a slow accept sends nothing more (TG-96 point 4)', async () => {
+    let answer: (r: Response) => void = () => {};
+    backend.onPath('/rest/v1/rpc/accept_ride_v2', () => new Promise<Response>((resolve) => { answer = resolve; }));
+    offer();
+    await renderScreen(Harness);
+
+    await press(getButton(ACCEPT));
+    await press(queryAllButtons(/Aceptando/)[0] ?? getButton(ACCEPT));
+    serverRide = rideRow({ status: 'accepted' });
+    answer(json({ success: true }));
+    await flush();
+    await flush();
+
+    expect(rpc('accept_ride_v2')).toHaveLength(1);
+    expect(screenStatus()).toBe('accepted');
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+describe('trip steps with no connection (TG-96 points 2 and 3)', () => {
+  it('"Voy en camino" and "Llegué" keep the screen where the server is, and say so', async () => {
+    backend.onPath('/rest/v1/rpc/update_ride_status_v2', dropped);
+    ridesReadDropped = true;
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'accepted' }));
+    await renderScreen(Harness);
+
+    await press(getButton(NEXT_STEP));
+    expect(screenStatus()).toBe('accepted');
+    await press(getButton(NEXT_STEP));
+    expect(screenStatus()).toBe('accepted');
+
+    const notice = tr('trip.step_not_sent_title', { ns: 'driver' });
+    expect(toastTexts().filter((t) => t === notice)).toHaveLength(2);
+    expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({
+      text1: notice,
+      text2: tr('trip.step_not_sent_body', { ns: 'driver' }),
+    }));
+    // Nothing waits to be replayed later as a jump the server rejects (point 3).
+    expect(getPendingTransitionCount()).toBe(0);
+    // Both taps asked for the next step from where the server is.
+    expect(rpc('update_ride_status_v2').map((r) => (r.body as { p_new_status: string }).p_new_status))
+      .toEqual(['driver_en_route', 'driver_en_route']);
+  });
+
+  it('when the network comes back, the next tap moves the screen one step', async () => {
+    let online = false;
+    backend.onPath('/rest/v1/rpc/update_ride_status_v2', () => (online ? json({ success: true }) : dropped()));
+    ridesReadDropped = true;
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'accepted' }));
+    await renderScreen(Harness);
+
+    await press(getButton(NEXT_STEP));
+    online = true;
+    await press(getButton(NEXT_STEP));
+
+    expect(screenStatus()).toBe('driver_en_route');
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+describe('no answer in time (TG-76)', () => {
+  it('"Llegué" with no answer in 20 s shows the arrival the server already has', async () => {
+    vi.useFakeTimers();
+    backend.onPath('/rest/v1/rpc/update_ride_status_v2', never);
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'driver_en_route' }));
+    await renderScreen(Harness);
+
+    await press(getButton(NEXT_STEP));
+    expect(screenStatus()).toBe('driver_en_route');
+    serverRide = rideRow({ status: 'arrived_at_pickup' });
+    await advance(20_000);
+
+    expect(screenStatus()).toBe('arrived_at_pickup');
+    expect(rpc('update_ride_status_v2')).toHaveLength(1);
+    // The same confirmation as a direct answer (the key has no catalog entry: its defaultValue).
+    expect(toastTexts()).toContain('Llegaste al pasajero');
+    expect(toastTexts()).not.toContain(tr('trip.step_not_sent_title', { ns: 'driver' }));
+  });
+
+  it('"Llegué" with no answer, and not on the server: the screen stays and says so', async () => {
+    vi.useFakeTimers();
+    backend.onPath('/rest/v1/rpc/update_ride_status_v2', never);
+    serverRide = rideRow({ status: 'driver_en_route' });
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'driver_en_route' }));
+    await renderScreen(Harness);
+
+    await press(getButton(NEXT_STEP));
+    await advance(20_000);
+
+    expect(screenStatus()).toBe('driver_en_route');
+    expect(toastTexts()).toContain(tr('trip.step_not_sent_title', { ns: 'driver' }));
+  });
+
+  it('a step that answers in 10 s, tapped twice, is sent once (TG-96 point 4)', async () => {
+    vi.useFakeTimers();
+    backend.onPath('/rest/v1/rpc/update_ride_status_v2', () => new Promise<Response>((resolve) => {
+      setTimeout(() => resolve(json({ success: true })), 10_000);
+    }));
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'driver_en_route' }));
+    await renderScreen(Harness);
+
+    await press(getButton(NEXT_STEP));
+    await press(getButton(NEXT_STEP));
+    await advance(10_000);
+
+    expect(rpc('update_ride_status_v2')).toHaveLength(1);
+    expect(screenStatus()).toBe('arrived_at_pickup');
+  });
+
+  it('"Terminar" with no answer in 25 s shows the trip the server completed, without a second call', async () => {
+    vi.useFakeTimers();
+    backend.onPath('/rest/v1/rpc/driver_finish_ride', never);
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'in_progress' }));
+    await renderScreen(Harness);
+
+    await press(getButton(FINISH));
+    serverRide = rideRow({
+      status: 'completed',
+      final_fare_cup: 2600,
+      cash_amount_cup: 2600,
+      completed_at: new Date().toISOString(),
+    } as Partial<Ride>);
+    await advance(25_000);
+
+    expect(screenStatus()).toBe('completed');
+    expect(useDriverRideStore.getState().activeTrip?.final_fare_cup).toBe(2600);
+    expect(rpc('driver_finish_ride')).toHaveLength(1);
+    expect(toastTexts()).not.toContain(tr('trip.finish_offline', { ns: 'driver' }));
+  });
+
+  it('"Terminar" with no answer, not completed on the server: "Sin conexión" as before', async () => {
+    vi.useFakeTimers();
+    backend.onPath('/rest/v1/rpc/driver_finish_ride', never);
+    serverRide = rideRow({ status: 'in_progress' });
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'in_progress' }));
+    await renderScreen(Harness);
+
+    await press(getButton(FINISH));
+    await advance(25_000);
+
+    expect(screenStatus()).toBe('in_progress');
+    expect(toastTexts()).toContain(tr('trip.finish_offline', { ns: 'driver' }));
+    expect(rpc('driver_finish_ride')).toHaveLength(1);
+  });
+});

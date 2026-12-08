@@ -876,8 +876,9 @@ describe('driverService', () => {
   // ==================== updateRideStatus ====================
   //
   // BUG-244: routed through update_ride_status_v2 RPC for proximity gate
-  // on arrived_at_pickup / arrived_at_destination. The service ALSO
-  // does a follow-up SELECT on rides for delivery-mode notifications.
+  // on arrived_at_pickup / arrived_at_destination. For the two steps a cargo
+  // passenger is told about (arrived_at_pickup, in_progress) the service also
+  // reads the ride for delivery-mode notifications, without waiting for it (TG-76).
   describe('updateRideStatus', () => {
     it('routes through update_ride_status_v2 RPC for arrived_at_pickup', async () => {
       // RPC succeeds (not gated, no proximity issue)
@@ -897,6 +898,36 @@ describe('driverService', () => {
         p_ride_id: 'r-1',
         p_new_status: 'arrived_at_pickup',
       }));
+    });
+
+    it('returns as soon as the RPC answers, without waiting for the cargo read (TG-76)', async () => {
+      mockRpc.mockResolvedValueOnce({ data: { success: true }, error: null });
+      // The read for delivery notifications never answers (a stalled line).
+      const stalled = createMockQueryChain();
+      stalled.single.mockReturnValue(new Promise(() => {}));
+      mockFrom.mockReturnValueOnce(stalled);
+
+      await expect(driverService.updateRideStatus('r-1', 'arrived_at_pickup' as any))
+        .resolves.toEqual({ success: true });
+      expect(mockFrom).toHaveBeenCalledWith('rides');
+    });
+
+    it('still tells a cargo passenger the driver arrived', async () => {
+      const { notificationService } = await import('../notification.service');
+      mockRpc.mockResolvedValueOnce({ data: { success: true }, error: null });
+      const cargo = createMockQueryChain();
+      cargo.single.mockResolvedValue({ data: { customer_id: 'u-9', ride_mode: 'cargo' }, error: null });
+      mockFrom.mockReturnValueOnce(cargo);
+
+      await driverService.updateRideStatus('r-1', 'arrived_at_pickup' as any);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(notificationService.notifyUser).toHaveBeenCalledWith(
+        'u-9',
+        'Conductor en punto de recogida',
+        expect.any(String),
+        { ride_id: 'r-1', type: 'delivery_arrived_at_pickup' },
+      );
     });
 
     it('throws when status is completed', async () => {
@@ -929,12 +960,6 @@ describe('driverService', () => {
         data: { success: true, far_from_pin_override: true },
         error: null,
       });
-      const followUpChain = createMockQueryChain();
-      followUpChain.single.mockResolvedValue({
-        data: { customer_id: 'u-1', ride_mode: 'passenger' },
-        error: null,
-      });
-      mockFrom.mockReturnValueOnce(followUpChain);
 
       await driverService.updateRideStatus('r-1', 'arrived_at_destination' as any, {
         driverLat: 23.127, driverLng: -82.3929, confirmFar: true,
@@ -946,12 +971,6 @@ describe('driverService', () => {
       // Without confirmFar the param must be ABSENT (older backend signatures
       // keep resolving the 5-arg overload).
       mockRpc.mockResolvedValueOnce({ data: { success: true }, error: null });
-      const followUpChain2 = createMockQueryChain();
-      followUpChain2.single.mockResolvedValue({
-        data: { customer_id: 'u-1', ride_mode: 'passenger' },
-        error: null,
-      });
-      mockFrom.mockReturnValueOnce(followUpChain2);
 
       await driverService.updateRideStatus('r-1', 'arrived_at_destination' as any, {
         driverLat: 23.127, driverLng: -82.3929,
