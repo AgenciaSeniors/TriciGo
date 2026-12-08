@@ -8,8 +8,9 @@ Fecha: 2026-12-08. Rama `claude/rider-offline-balance-notices-a6c069`. Sin SQL, 
    - `packages/api/src/services/_caller.ts`: `requireCallerId()` lee la sesión local (`getSession()`, que no sale a internet salvo para renovar el token). Sin sesión lanza `AuthError`; si la renovación falló por la red lanza `NetworkError` (status 0, que `getErrorMessage` ya muestra como «Sin conexión a internet»).
    - `createRide` y la rama del experimento de precio de `getLocalFareEstimate` la usan.
    - La pantalla de pedir viaje (cliente) muestra el error de pedir el viaje debajo del botón, no solo en un Toast: el Toast no se veía sobre la hoja de reserva (TG-91 y el comentario de TG-81).
-2. **Saldo 0 TC al abrir sin red.** El saldo del inicio arrancaba en `useState(0)` y el error se tragaba. Ahora arranca en «sin datos», se guarda el último saldo leído por usuario (`apps/client/src/lib/lastBalance.ts`, AsyncStorage) y `BalanceHeroCard` muestra el último conocido con la nota «Último saldo conocido», o «—» con «Sin datos. Revisa tu conexión.».
-3. **Cartel «Sin conexión».** Respeta el margen de la barra de estado. Cuando un pedido a Supabase falla por la red, la app vuelve a medir la conexión enseguida (`NetInfo.refresh()`, como mucho una vez cada 5 s), en vez de esperar la próxima medición de NetInfo (hasta 60 s).
+2. **Saldo 0 TC al abrir sin red.** El saldo del inicio arrancaba en `useState(0)` y el error se tragaba. Ahora arranca en «sin datos», se guarda el último saldo leído por usuario (`apps/client/src/hooks/useHomeBalance.ts`, AsyncStorage, clave `@tricigo/last_balance:<id>`) y `BalanceHeroCard` muestra el último conocido con la nota «Último saldo conocido. Sin conexión.», o «—» con «Sin datos de saldo. Revisa tu conexión.». Se vuelve a leer al volver a la pantalla y al volver la app al frente (`useRefreshOnFocus`).
+   - La pestaña Billetera no se toca acá: sus errores de carga los cubren #1274 y #1278, que están abiertos sobre esos archivos.
+3. **Cartel «Sin conexión».** Respeta el margen de la barra de estado. Cuando un pedido a Supabase no tiene respuesta (sin red o por el timeout de `makeTimeoutFetch`), `setNetworkFailureListener` avisa y la app vuelve a medir la conexión enseguida (`NetInfo.refresh()`, como mucho una vez cada 5 s), en vez de esperar la próxima medición de NetInfo (hasta 60 s). Un pedido que no llegó al servidor también se convierte en `NetworkError` en `createRide` (`isPostgrestTransportError`: postgrest-js resuelve con `code: ''` en vez de rechazar).
 4. **«Ampliando la búsqueda…» sin red.** Sin conexión, la pantalla de búsqueda dice «Sin conexión. Seguimos buscando; verás al conductor cuando vuelva la red.» y no sale el aviso «Ampliando la búsqueda de conductores».
 5. **Tilde ✓ en un mensaje en cola.** Un mensaje en cola muestra un reloj y «En cola».
 
@@ -23,7 +24,7 @@ Fecha: 2026-12-08. Rama `claude/rider-offline-balance-notices-a6c069`. Sin SQL, 
 ## TG-80 (aviso de una búsqueda vieja)
 
 - `rideStatusEffects.ts`: una cancelación con más de 15 minutos (reloj del servidor, `canceled_at`) no se anuncia: el vigilante limpia la pantalla sin Toast ni notificación local.
-- `searching_abandoned` dice el motivo real: «Cancelamos tu búsqueda porque saliste de la app o te quedaste sin conexión. Pídelo de nuevo cuando quieras.»
+- `searching_abandoned` dice el motivo real: «Cancelamos tu búsqueda» / «Saliste de la app o te quedaste sin conexión. Pídelo de nuevo cuando quieras.» (claves `ride.search_abandoned_*`, que reemplazan a `ride.search_expired_*`).
 - Web: no tiene este aviso (la búsqueda web no anuncia cancelaciones del servidor), no aplica.
 
 ## Pruebas
