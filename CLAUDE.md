@@ -4704,6 +4704,7 @@ La política `r_update` deja al pasajero y al conductor asignado hacer UPDATE de
 - **El webhook ya no deja una recarga trabada si falla el abono** (era #840). Antes el intento quedaba en `processing`, y cada reintento de NETOPIA se respondía como "ya procesado": tarjeta cobrada, billetera sin acreditar. Ahora:
   - si `process_recharge_payment` falla, el intento vuelve a `pending`, nunca a `failed` (eso dispararía de nuevo el push y el correo de pago fallido);
   - si otra ejecución tiene el intento en `processing` hace menos de 10 minutos, se responde 503 para que NETOPIA reintente;
+  - también se responde 503 si una entrega no pudo tomar el intento y al releerlo lo encuentra otra vez reclamable (`pending`, `created`, `failed` o `expired`): otra ejecución lo tenía y lo devolvió entre el reclamo y la lectura, porque falló su abono. Con un 200, esa entrega quedaba cerrada sin acreditar (lo reprodujo la revisión cruzada de #1316 con dos entregas a la vez);
   - un `processing` más viejo se puede volver a tomar.
 
   El abono es idempotente, así que tomarlo dos veces nunca acredita dos veces. La lógica está en `_shared/payment-intent-claim.ts`, y el handler tiene tests en `process-netopia-webhook/index.test.ts`.

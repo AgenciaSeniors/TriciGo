@@ -8,6 +8,8 @@ const fake = vi.hoisted(() => ({
   unexpected: [] as string[],
   reads: [] as [string, unknown][][],
   loseClaim: false, processError: false, creditCommitsThenFails: false, claimError: false, readError: false,
+  // When set, the read after an empty claim waits for it: a test can let another run act in between.
+  beforeReread: null as Promise<void> | null,
   event: {} as { type: string; data: { object: Row } },
   verify: vi.fn(), rpc: vi.fn(), net: vi.fn(),
 }));
@@ -69,6 +71,7 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
         update: (v: Row) => { patch = v; return q; },
         single: async () => ({ data: run()[0] ?? null, error: null }),
         maybeSingle: async () => {
+          if (!patch && fake.beforeReread) await fake.beforeReread;
           const r = result();
           return { data: Array.isArray(r.data) ? r.data[0] ?? null : null, error: r.error };
         },
@@ -93,7 +96,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   fake.intent = { id: 'intent-1', user_id: 'recipient', amount_usd: 20, amount_cup: 10000, status: 'pending', error_message: 'old failure' };
   fake.writes = []; fake.reads = []; fake.unexpected = []; fake.loseClaim = false; fake.processError = false;
-  fake.creditCommitsThenFails = false; fake.claimError = false; fake.readError = false;
+  fake.creditCommitsThenFails = false; fake.claimError = false; fake.readError = false; fake.beforeReread = null;
   fake.event = { type: 'checkout.session.completed', data: { object: { id: 'cs_test_session', client_reference_id: 'intent-1', payment_status: 'paid' } } };
   fake.verify.mockImplementation(async () => fake.event);
   fake.rpc.mockImplementation(async (fn: string) => {
@@ -245,6 +248,54 @@ describe('process-stripe-webhook handler', () => {
     expect(res.status).toBe(200); expect(await res.json()).toEqual({ received: true });
     expect(fake.rpc).toHaveBeenCalledTimes(2); expect(fake.intent!.status).toBe('completed');
     expect(fake.net).toHaveBeenCalledTimes(2);
+  });
+  it('asks Stripe to retry when the winner gives the claim back between the empty claim and the read', async () => {
+    // Two deliveries at once. A claims and its credit fails; B's claim finds A's fresh lease, and
+    // A puts the row back to pending before B reads it. B must not ACK: that would close the
+    // delivery with no credit. A later delivery credits it once.
+    let failA!: () => void;
+    const creditA = new Promise<void>((resolve) => { failA = resolve; });
+    let readB!: () => void;
+    fake.beforeReread = new Promise<void>((resolve) => { readB = resolve; });
+    let credits = 0;
+    fake.rpc.mockImplementation(async (fn: string) => {
+      if (fn !== 'process_recharge_payment') {
+        fake.unexpected.push(`rpc: ${fn}`);
+        throw new Error(`Unexpected RPC: ${fn}`);
+      }
+      expect(fake.intent?.status).toBe('processing');
+      if (fake.rpc.mock.calls.length === 1) {
+        await creditA;
+        return { error: { message: 'test credit failed' } };
+      }
+      credits += 1;
+      fake.intent!.status = 'completed';
+      return { data: 'ledger-transaction-1', error: null };
+    });
+
+    const a = call();
+    await vi.waitFor(() => expect(fake.rpc).toHaveBeenCalledTimes(1));
+    const b = call();
+    await vi.waitFor(() => expect(fake.writes.filter((w) => w.values.status === 'processing')).toHaveLength(2));
+    expect(fake.intent!.status).toBe('processing');
+
+    failA();
+    const resA = await a;
+    expect(resA.status).toBe(500);
+    expect(fake.intent!.status).toBe('pending');
+
+    readB();
+    const resB = await b;
+    expect(resB.status).toBe(503);
+    expect(await resB.json()).toEqual({ error: 'intent_processing' });
+    expect(credits).toBe(0);
+
+    fake.beforeReread = null;
+    const resC = await call();
+    expect(resC.status).toBe(200);
+    expect(credits).toBe(1);
+    expect(fake.rpc).toHaveBeenCalledTimes(2);
+    expect(fake.intent!.status).toBe('completed');
   });
   it('leaves a completed intent completed when only the RPC answer was lost', async () => {
     fake.creditCommitsThenFails = true;
