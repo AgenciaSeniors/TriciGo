@@ -1,6 +1,6 @@
 // TG-97: the rates and the response time the driver's "Cómo vas" cards show.
 import { describe, expect, it } from 'vitest';
-import { averageOfferResponseSeconds, tripRates } from '../_driver-stats';
+import { averageOfferResponseSeconds, isExemptCancellation, tripRates } from '../_driver-stats';
 
 describe('tripRates', () => {
   it('counts only the trips the driver finished or canceled himself (QA Triciclo: 4 completed, 1 his)', () => {
@@ -18,6 +18,24 @@ describe('tripRates', () => {
 
   it('a driver with no finished trip has 0 % canceled', () => {
     expect(tripRates({ completed: 0, canceledByDriver: 0 })).toEqual({ completionRate: 0, cancellationRate: 0 });
+  });
+});
+
+describe('isExemptCancellation', () => {
+  // cancel_ride does not hold these against whoever cancels (00486); "Cancelas" does not either.
+  it('the reasons cancel_ride exempts, by code or by the old app\'s free text', () => {
+    for (const code of ['no_show', 'passenger_gone', 'breakdown', 'safety', 'emergency']) {
+      expect(isExemptCancellation(code, code)).toBe(true);
+      expect(isExemptCancellation(null, code)).toBe(true);
+    }
+    expect(isExemptCancellation('passenger_no_show', null)).toBe(true);
+  });
+
+  it('any other reason, or none, counts', () => {
+    expect(isExemptCancellation('changed_plans', 'changed_plans')).toBe(false);
+    expect(isExemptCancellation('driver_delay', 'driver_delay')).toBe(false);
+    expect(isExemptCancellation('Me equivoqué de dirección', null)).toBe(false);
+    expect(isExemptCancellation(null, null)).toBe(false);
   });
 });
 
@@ -63,6 +81,28 @@ describe('averageOfferResponseSeconds', () => {
       averageOfferResponseSeconds([offer('2026-12-06T20:00:00Z', '2026-12-06T20:05:00Z', '2026-12-06T20:04:20Z')], 60),
     ).toBeNull();
     expect(averageOfferResponseSeconds([offer('nope', '2026-12-06T20:05:00Z', '2026-12-06T20:04:20Z')], 60)).toBeNull();
+  });
+
+  it('skips an offer accepted after it expired: support assigned it, he did not answer', () => {
+    // admin_assign_ride_to_driver (00628) marks a still-pending offer accepted; the expiry job runs
+    // once a minute, so a lapsed offer can still be pending.
+    const avg = averageOfferResponseSeconds(
+      [
+        offer('2026-12-06T18:00:00Z', '2026-12-06T18:01:00Z', '2026-12-06T18:00:08Z'),
+        offer('2026-12-06T19:00:00Z', '2026-12-06T19:01:00Z', '2026-12-06T19:01:50Z'),
+      ],
+      60,
+    );
+    expect(avg).toBe(8);
+  });
+
+  it('without a usable TTL it uses the server\'s fallback of 30 s', () => {
+    const o = offer('2026-12-06T18:00:00Z', '2026-12-06T18:00:30Z', '2026-12-06T18:00:12Z');
+    expect(averageOfferResponseSeconds([o], Number.NaN)).toBe(12);
+    // A 60 s window is longer than the fallback: not measurable.
+    expect(
+      averageOfferResponseSeconds([offer('2026-12-06T18:00:00Z', '2026-12-06T18:01:00Z', '2026-12-06T18:00:12Z')], 0),
+    ).toBeNull();
   });
 
   it('never goes below zero', () => {

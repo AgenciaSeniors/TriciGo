@@ -1202,7 +1202,7 @@ describe('driverService', () => {
     // the dispatch TTL, his accepted offers.
     function mockStats(opts: {
       completed?: number;
-      canceledByDriver?: number;
+      canceled?: { cancellation_reason: string | null; cancellation_reason_code: string | null }[];
       week?: number;
       month?: number;
       ttl?: unknown;
@@ -1214,7 +1214,10 @@ describe('driverService', () => {
         error: null,
       });
       const completedChain = createMockQueryChain({ data: null, error: null, count: opts.completed ?? 4 } as never);
-      const canceledChain = createMockQueryChain({ data: null, error: null, count: opts.canceledByDriver ?? 1 } as never);
+      const canceledChain = createMockQueryChain({
+        data: opts.canceled ?? [{ cancellation_reason: 'changed_plans', cancellation_reason_code: 'changed_plans' }],
+        error: null,
+      });
       const weekChain = createMockQueryChain({ data: null, error: null, count: opts.week ?? 3 } as never);
       const monthChain = createMockQueryChain({ data: null, error: null, count: opts.month ?? 4 } as never);
       const ttlChain = createMockQueryChain({ data: opts.ttl === undefined ? null : { value: opts.ttl }, error: null });
@@ -1247,7 +1250,10 @@ describe('driverService', () => {
     // TG-97: QA Triciclo had 4 completed trips and 3 canceled ones, and canceled only 1 himself:
     // the rider and an admin canceled the other two. The screen said "Cancelas 43 %" (3 / 7 offers).
     it('counts only the trips the driver canceled himself (rides.canceled_by)', async () => {
-      const { profileChain, completedChain, canceledChain } = mockStats({ completed: 4, canceledByDriver: 1 });
+      const { profileChain, completedChain, canceledChain } = mockStats({
+        completed: 4,
+        canceled: [{ cancellation_reason: 'Se me hizo tarde', cancellation_reason_code: null }],
+      });
 
       const stats = await driverService.getDriverStats('d-1');
 
@@ -1260,6 +1266,25 @@ describe('driverService', () => {
       expect(stats.totalRidesCanceled).toBe(1);
       expect(stats.cancellationRate).toBeCloseTo(0.2, 6);
       expect(stats.completionRate).toBeCloseTo(0.8, 6);
+    });
+
+    // cancel_ride does not penalize a no-show, a breakdown, safety or an emergency (00486), nor the
+    // old app's 'passenger_no_show': "Cancelas" does not count them against him either.
+    it('leaves out the cancellations cancel_ride exempts', async () => {
+      mockStats({
+        completed: 7,
+        canceled: [
+          { cancellation_reason: 'no_show', cancellation_reason_code: 'no_show' },
+          { cancellation_reason: 'passenger_no_show', cancellation_reason_code: null },
+          { cancellation_reason: 'breakdown', cancellation_reason_code: 'breakdown' },
+          { cancellation_reason: 'driver_delay', cancellation_reason_code: 'driver_delay' },
+        ],
+      });
+
+      const stats = await driverService.getDriverStats('d-1');
+
+      expect(stats.totalRidesCanceled).toBe(1);
+      expect(stats.cancellationRate).toBeCloseTo(1 / 8, 6);
     });
 
     it('does not show a made-up rate when the counts cannot be read', async () => {
@@ -1299,16 +1324,16 @@ describe('driverService', () => {
       expect(stats.avgResponseTimeS).toBe(21);
     });
 
-    it('uses a 60 s window when the TTL is not configured', async () => {
+    it('uses the server\'s 30 s fallback when the TTL is not configured', async () => {
       mockStats({
         offers: [
-          { offered_at: '2026-12-06T18:00:00Z', expires_at: '2026-12-06T18:01:00Z', responded_at: '2026-12-06T18:00:40Z' },
+          { offered_at: '2026-12-06T18:00:00Z', expires_at: '2026-12-06T18:00:30Z', responded_at: '2026-12-06T18:00:20Z' },
         ],
       });
 
       const stats = await driverService.getDriverStats('d-1');
 
-      expect(stats.avgResponseTimeS).toBe(40);
+      expect(stats.avgResponseTimeS).toBe(20);
     });
   });
 

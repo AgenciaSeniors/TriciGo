@@ -20,6 +20,9 @@ import { logger } from '@tricigo/utils';
 import { NotFoundError } from '../errors';
 import { readCorporateBalance } from './_corporate-balance';
 
+/** getTransactions fell back to the direct read once already (logged once per process). */
+let warnedTxnsFallback = false;
+
 export const walletService = {
   /**
    * Get a wallet account for the current user.
@@ -124,6 +127,13 @@ export const walletService = {
     });
     if (!rpcError) return (rows ?? []) as LedgerTransaction[];
     if ((rpcError as { code?: string }).code !== 'PGRST202') throw rpcError;
+    // PGRST202 also means the arguments no longer match the function: leave a trace, once.
+    if (!warnedTxnsFallback) {
+      warnedTxnsFallback = true;
+      logger.warn('[wallet] get_my_wallet_transactions unavailable, reading ledger_transactions directly', {
+        message: (rpcError as { message?: string }).message,
+      });
+    }
 
     const { data, error } = await supabase
       .from('ledger_transactions')

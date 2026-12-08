@@ -26,7 +26,7 @@ import { logger } from '@tricigo/utils';
 import { AppError } from '../errors';
 import { getSupabaseClient } from '../client';
 import { storageSafeFileName, uploadFileFromUri } from './_storage-upload';
-import { averageOfferResponseSeconds, DEFAULT_OFFER_TTL_S, tripRates, type AcceptedOfferTimes } from './_driver-stats';
+import { averageOfferResponseSeconds, DEFAULT_OFFER_TTL_S, isExemptCancellation, tripRates, type AcceptedOfferTimes } from './_driver-stats';
 import { notificationService } from './notification.service';
 import { exchangeRateService } from './exchange-rate.service';
 
@@ -1360,8 +1360,9 @@ export const driverService = {
     // 2. The trips that ended with him at the wheel and were his to finish (TG-97): the ones he
     // completed (a disputed one too) and the ones he canceled himself. rides.canceled_by is the
     // users.id of whoever canceled (cancel_ride 00373, admin_cancel_ride 00485; NULL for the
-    // system): a trip the rider or an admin canceled is not his. Both counts are needed for a
-    // true rate, so a failed read throws instead of showing a made-up one.
+    // system): a trip the rider or an admin canceled is not his. A cancellation cancel_ride exempts
+    // (no-show, breakdown, safety, emergency: 00486) is not held against him either. Both counts
+    // are needed for a true rate, so a failed read throws instead of showing a made-up one.
     const { count: completedCount, error: completedErr } = await supabase
       .from('rides')
       .select('id', { count: 'exact', head: true })
@@ -1369,13 +1370,15 @@ export const driverService = {
       .in('status', ['completed', 'disputed'])
       .not('completed_at', 'is', null);
     if (completedErr) throw completedErr;
-    const { count: canceledCount, error: canceledErr } = await supabase
+    const { data: canceledRows, error: canceledErr } = await supabase
       .from('rides')
-      .select('id', { count: 'exact', head: true })
+      .select('cancellation_reason, cancellation_reason_code')
       .eq('driver_id', driverId)
       .eq('status', 'canceled')
       .eq('canceled_by', profile.user_id);
     if (canceledErr) throw canceledErr;
+    const canceledCount = ((canceledRows ?? []) as { cancellation_reason: string | null; cancellation_reason_code: string | null }[])
+      .filter((r) => !isExemptCancellation(r.cancellation_reason, r.cancellation_reason_code)).length;
 
     // 3. Rides completed this week (Monday-based)
     const now = new Date();
@@ -1428,7 +1431,7 @@ export const driverService = {
       );
     } catch { /* non-critical */ }
 
-    const totalCanceled = canceledCount ?? 0;
+    const totalCanceled = canceledCount;
     const { completionRate, cancellationRate } = tripRates({
       completed: completedCount ?? 0,
       canceledByDriver: totalCanceled,

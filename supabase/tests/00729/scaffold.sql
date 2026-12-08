@@ -37,7 +37,8 @@ CREATE TABLE public.users (id uuid PRIMARY KEY, role public.user_role NOT NULL D
 CREATE TABLE public.driver_profiles (id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES public.users(id));
 CREATE TABLE public.rides (id uuid PRIMARY KEY, driver_id uuid, customer_id uuid, status public.ride_status NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
-  accepted_at timestamptz, completed_at timestamptz, canceled_at timestamptz, canceled_by uuid);
+  accepted_at timestamptz, completed_at timestamptz, canceled_at timestamptz, canceled_by uuid,
+  cancellation_reason text, cancellation_reason_code text);
 
 CREATE TABLE public.wallet_accounts (id uuid PRIMARY KEY, user_id uuid REFERENCES public.users(id),
   account_type text NOT NULL, balance integer NOT NULL DEFAULT 0);

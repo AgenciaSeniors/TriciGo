@@ -50,7 +50,12 @@ INSERT INTO public.ledger_transactions (id, idempotency_key, type, status, refer
   -- t6: the daily FX revaluation, created by the platform account.
   ('70000000-0000-4000-8000-000000000006', 'fx:d1:2026-12-06', 'fx_revaluation', 'posted',
    'fx_revaluation', NULL, 'Ajuste por tipo de cambio', '{"rate": 980, "delta_cup": 15}',
-   '00000000-0000-0000-0000-000000000001', now() - interval '1 hour');
+   '00000000-0000-0000-0000-000000000001', now() - interval '1 hour'),
+  -- t7: a gift from an admin (admin_send_gift, 00415): kind 'gift' but reference_type 'admin_action'.
+  ('70000000-0000-4000-8000-000000000007', 'admin_gift:a1', 'promo_credit', 'posted',
+   'admin_action', 'a0000000-0000-4000-8000-000000000003', 'Gracias por la queja de ayer',
+   '{"kind": "gift", "admin": true}',
+   'a0000000-0000-4000-8000-000000000003', now() - interval '30 minutes');
 INSERT INTO public.ledger_entries (transaction_id, account_id, amount, balance_after) VALUES
   ('70000000-0000-4000-8000-000000000001', 'ac000000-0000-4000-8000-000000000003', -5000, -5000),
   ('70000000-0000-4000-8000-000000000001', 'ac000000-0000-4000-8000-000000000001', 5000, 5000),
@@ -60,7 +65,9 @@ INSERT INTO public.ledger_entries (transaction_id, account_id, amount, balance_a
   ('70000000-0000-4000-8000-000000000004', 'ac000000-0000-4000-8000-000000000001', 100, 4910),
   ('70000000-0000-4000-8000-000000000005', 'ac000000-0000-4000-8000-000000000002', -1000, -200),
   ('70000000-0000-4000-8000-000000000006', 'ac000000-0000-4000-8000-000000000004', -15, -15),
-  ('70000000-0000-4000-8000-000000000006', 'ac000000-0000-4000-8000-000000000001', 15, 4925);
+  ('70000000-0000-4000-8000-000000000006', 'ac000000-0000-4000-8000-000000000001', 15, 4925),
+  ('70000000-0000-4000-8000-000000000007', 'ac000000-0000-4000-8000-000000000003', -50, -5050),
+  ('70000000-0000-4000-8000-000000000007', 'ac000000-0000-4000-8000-000000000001', 50, 4975);
 
 -- 1005 small movements on Diego's other wallet, for the page cap.
 INSERT INTO public.ledger_transactions (id, idempotency_key, type, status, created_by, created_at)
@@ -71,30 +78,36 @@ INSERT INTO public.ledger_entries (transaction_id, account_id, amount, balance_a
 SELECT ('72000000-0000-4000-8000-' || lpad(g::text, 12, '0'))::uuid, 'ac000000-0000-4000-8000-000000000005', 1, g
   FROM generate_series(1, 1005) g;
 
--- Diego's rides, all two days ago: one completed and four canceled, only one of them by him.
-INSERT INTO public.rides (id, driver_id, customer_id, status, created_at, accepted_at, completed_at, canceled_at, canceled_by)
+-- Diego's rides, all two days ago: one completed and six canceled, three of them by him (two exempt).
+INSERT INTO public.rides (id, driver_id, customer_id, status, created_at, accepted_at, completed_at, canceled_at, canceled_by,
+                          cancellation_reason, cancellation_reason_code)
 SELECT v.id::uuid, v.driver::uuid, 'a0000000-0000-4000-8000-000000000002', v.status::public.ride_status,
        now() - interval '2 days' - interval '11 minutes', now() - interval '2 days' - interval '10 minutes',
-       v.completed_at, v.canceled_at, v.canceled_by::uuid
+       v.completed_at, v.canceled_at, v.canceled_by::uuid, v.reason, v.code
 FROM (VALUES
   ('11111111-0000-4000-8000-000000000001', 'dd000000-0000-4000-8000-000000000001', 'completed',
-   now() - interval '2 days', NULL::timestamptz, NULL),
+   now() - interval '2 days', NULL::timestamptz, NULL, NULL, NULL),
   -- canceled by Diego
   ('11111111-0000-4000-8000-000000000002', 'dd000000-0000-4000-8000-000000000001', 'canceled',
-   NULL, now() - interval '2 days', 'd0000000-0000-4000-8000-000000000001'),
+   NULL, now() - interval '2 days', 'd0000000-0000-4000-8000-000000000001', 'driver_delay', 'driver_delay'),
   -- canceled by the rider
   ('11111111-0000-4000-8000-000000000003', 'dd000000-0000-4000-8000-000000000001', 'canceled',
-   NULL, now() - interval '2 days', 'a0000000-0000-4000-8000-000000000002'),
+   NULL, now() - interval '2 days', 'a0000000-0000-4000-8000-000000000002', 'changed_plans', 'changed_plans'),
   -- canceled by an admin
   ('11111111-0000-4000-8000-000000000004', 'dd000000-0000-4000-8000-000000000001', 'canceled',
-   NULL, now() - interval '2 days', 'a0000000-0000-4000-8000-000000000003'),
+   NULL, now() - interval '2 days', 'a0000000-0000-4000-8000-000000000003', 'admin', NULL),
   -- canceled by the system
   ('11111111-0000-4000-8000-000000000005', 'dd000000-0000-4000-8000-000000000001', 'canceled',
-   NULL, now() - interval '2 days', NULL),
+   NULL, now() - interval '2 days', NULL, NULL, NULL),
+  -- canceled by Diego because the rider did not show up (exempt, 00486), and with the old app's text
+  ('11111111-0000-4000-8000-000000000007', 'dd000000-0000-4000-8000-000000000001', 'canceled',
+   NULL, now() - interval '2 days', 'd0000000-0000-4000-8000-000000000001', 'no_show', 'no_show'),
+  ('11111111-0000-4000-8000-000000000008', 'dd000000-0000-4000-8000-000000000001', 'canceled',
+   NULL, now() - interval '2 days', 'd0000000-0000-4000-8000-000000000001', 'passenger_no_show', NULL),
   -- Óscar's, canceled by Óscar
   ('11111111-0000-4000-8000-000000000006', 'dd000000-0000-4000-8000-000000000005', 'canceled',
-   NULL, now() - interval '2 days', 'd0000000-0000-4000-8000-000000000005')
-) AS v(id, driver, status, completed_at, canceled_at, canceled_by);
+   NULL, now() - interval '2 days', 'd0000000-0000-4000-8000-000000000005', NULL, NULL)
+) AS v(id, driver, status, completed_at, canceled_at, canceled_by, reason, code);
 
 -- ── The wallet list, as Diego ──────────────────────────────────────────────────────────────────
 DO $w$
@@ -136,23 +149,25 @@ BEGIN
   -- W2: every transaction with an entry on his wallet, newest first, and not Rosa's own payment.
   SELECT array_agg((x ->> 'id')::uuid ORDER BY ord) INTO v_ids
     FROM jsonb_array_elements(v_rows) WITH ORDINALITY AS e(x, ord);
-  IF v_ids IS DISTINCT FROM ARRAY['70000000-0000-4000-8000-000000000006', '70000000-0000-4000-8000-000000000004',
+  IF v_ids IS DISTINCT FROM ARRAY['70000000-0000-4000-8000-000000000007',
+                                  '70000000-0000-4000-8000-000000000006', '70000000-0000-4000-8000-000000000004',
                                   '70000000-0000-4000-8000-000000000003', '70000000-0000-4000-8000-000000000002',
                                   '70000000-0000-4000-8000-000000000001']::uuid[] THEN
     INSERT INTO rehearsal._t_fail VALUES ('W2 the list has every movement of his wallet, newest first', v_ids::text);
   END IF;
 
-  -- W3: the list adds up to what get_wallet_summary sums (every entry of the wallet): 4925.
+  -- W3: the list adds up to what get_wallet_summary sums (every entry of the wallet): 4975.
   SELECT sum((en ->> 'amount')::bigint) INTO v_sum
     FROM jsonb_array_elements(v_rows) x, jsonb_array_elements(x -> 'ledger_entries') en;
-  IF v_sum IS DISTINCT FROM 4925 THEN
-    INSERT INTO rehearsal._t_fail VALUES ('W3 the list adds up to the wallet''s entries', format('sum %s; expected 4925', v_sum));
+  IF v_sum IS DISTINCT FROM 4975 THEN
+    INSERT INTO rehearsal._t_fail VALUES ('W3 the list adds up to the wallet''s entries', format('sum %s; expected 4975', v_sum));
   END IF;
 
-  -- W4: only his own entries: the bonus shows +5000, not the platform's -5000.
+  -- W4: only his own entries, with the fields the lists read: the bonus shows +5000, not the
+  -- platform's -5000, and no balance_after (the CSV's Balance column stays blank, as before).
   SELECT x -> 'ledger_entries' INTO r FROM jsonb_array_elements(v_rows) x
    WHERE x ->> 'id' = '70000000-0000-4000-8000-000000000001';
-  IF r IS DISTINCT FROM '[{"amount": 5000, "account_id": "ac000000-0000-4000-8000-000000000001", "balance_after": 5000}]'::jsonb THEN
+  IF r IS DISTINCT FROM '[{"amount": 5000, "account_id": "ac000000-0000-4000-8000-000000000001"}]'::jsonb THEN
     INSERT INTO rehearsal._t_fail VALUES ('W4 only his entries come back', r::text);
   END IF;
 
@@ -185,13 +200,38 @@ BEGIN
     INSERT INTO rehearsal._t_fail VALUES ('W8 his own row comes back whole', r::text);
   END IF;
 
+  -- W13: an admin gift's note stays hidden (admin_action), kind kept for the label.
+  SELECT x INTO r FROM jsonb_array_elements(v_rows) x WHERE x ->> 'id' = '70000000-0000-4000-8000-000000000007';
+  IF r ->> 'description' IS DISTINCT FROM '' OR r -> 'metadata' IS DISTINCT FROM '{"kind": "gift"}'::jsonb
+     OR r -> 'created_by' IS DISTINCT FROM 'null'::jsonb THEN
+    INSERT INTO rehearsal._t_fail VALUES ('W13 an admin gift keeps its note hidden', r::text);
+  END IF;
+  -- W14: a fixed system text someone else wrote (FX) is not passed on either.
+  SELECT x INTO r FROM jsonb_array_elements(v_rows) x WHERE x ->> 'id' = '70000000-0000-4000-8000-000000000006';
+  IF r ->> 'description' IS DISTINCT FROM '' OR r -> 'metadata' IS DISTINCT FROM 'null'::jsonb THEN
+    INSERT INTO rehearsal._t_fail VALUES ('W14 only gift notes come from other people', r::text);
+  END IF;
+
+  -- W15: the rule follows the row, not the writer's role today: with Ana out of the team, her
+  -- internal reason stays hidden.
+  UPDATE public.users SET role = 'customer' WHERE id = 'a0000000-0000-4000-8000-000000000003';
+  PERFORM set_config('request.jwt.claim.sub', c_diego, true);
+  SET LOCAL ROLE authenticated;
+  SELECT to_jsonb(t) INTO r FROM public.get_my_wallet_transactions(c_wallet, 20, 0) t
+   WHERE t.id = '70000000-0000-4000-8000-000000000004';
+  RESET ROLE;
+  UPDATE public.users SET role = 'admin' WHERE id = 'a0000000-0000-4000-8000-000000000003';
+  IF r ->> 'description' IS DISTINCT FROM '' THEN
+    INSERT INTO rehearsal._t_fail VALUES ('W15 a former admin''s reason stays hidden', r::text);
+  END IF;
+
   -- W9: pages: two at a time, the second page starts where the first ended.
   PERFORM set_config('request.jwt.claim.sub', c_diego, true);
   SET LOCAL ROLE authenticated;
   SELECT array_agg(t.id ORDER BY t.created_at DESC, t.id DESC) INTO v_ids FROM public.get_my_wallet_transactions(c_wallet, 2, 2) t;
   SELECT count(*) INTO v_n FROM public.get_my_wallet_transactions('ac000000-0000-4000-8000-000000000005', 5000, 0);
   RESET ROLE;
-  IF v_ids IS DISTINCT FROM ARRAY['70000000-0000-4000-8000-000000000003', '70000000-0000-4000-8000-000000000002']::uuid[] THEN
+  IF v_ids IS DISTINCT FROM ARRAY['70000000-0000-4000-8000-000000000004', '70000000-0000-4000-8000-000000000003']::uuid[] THEN
     INSERT INTO rehearsal._t_fail VALUES ('W9 the second page of two', v_ids::text);
   END IF;
   -- W10: at most 1000 per call.
@@ -252,7 +292,7 @@ BEGIN
     FROM public.get_driver_performance_trend('dd000000-0000-4000-8000-000000000005', 30) WHERE day = v_day;
   RESET ROLE;
 
-  -- T1: of his four canceled trips, only the one he canceled counts.
+  -- T1: of his six canceled trips, only the one he canceled without an exempt reason counts.
   IF v_canceled IS DISTINCT FROM 1 THEN
     INSERT INTO rehearsal._t_fail VALUES ('T1 the canceled series counts only his own cancellations',
       format('canceled %s; expected 1', v_canceled));
@@ -264,7 +304,7 @@ BEGIN
   END IF;
   -- T3: the body is the patched one, it stays SECURITY INVOKER, and the grants did not move.
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.get_driver_performance_trend(uuid, integer)'::regprocedure)
-       IS DISTINCT FROM 'a73ded4aa237b5f4089299bc022f3da1' THEN
+       IS DISTINCT FROM '6f70adac7a7a2f2f2d2def117bef23d3' THEN
     INSERT INTO rehearsal._t_fail VALUES ('T3 get_driver_performance_trend has the patched body', NULL);
   END IF;
   IF (SELECT prosecdef FROM pg_proc WHERE oid = 'public.get_driver_performance_trend(uuid, integer)'::regprocedure) THEN
