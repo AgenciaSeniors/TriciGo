@@ -141,6 +141,9 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
       storage: {
         from: (bucket: string) => ({
           upload: async (path: string, bytes: Uint8Array, options: Row) => {
+            if (!options.upsert && db.objects.has(`${bucket}/${path}`)) {
+              return { data: null, error: { statusCode: '409', message: 'The resource already exists' } };
+            }
             db.uploads.push({
               bucket,
               path,
@@ -176,6 +179,9 @@ const RIDE = '00000000-0000-4000-8000-000000000004';
 // Deliberately fake key material, never a credential.
 const SERVICE = 'sb_secret_TESTtestTESTtestTESTtest01';
 const NOW = '2026-12-04T12:00:00.000Z';
+// The upload id the handler adds to each file name: deterministic in tests.
+const uploadId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+let uploads = 0;
 const env: Record<string, string> = {
   SUPABASE_URL: 'https://example.supabase.co',
   SUPABASE_ANON_KEY: 'sb_publishable_test',
@@ -228,6 +234,10 @@ beforeEach(() => {
   relay.mockClear();
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(NOW));
+  uploads = 0;
+  vi.spyOn(globalThis.crypto, 'randomUUID').mockImplementation(
+    () => uploadId(++uploads) as `${string}-${string}-${string}-${string}-${string}`,
+  );
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -353,7 +363,7 @@ describe('upload-delivery-photo handler', () => {
     async (phase, status) => {
       db.rows.rides[0].status = status;
       const response = await photo({ phase });
-      const path = `${RIDE}/${phase}-${RIDE}-1796385600000.jpg`;
+      const path = `${RIDE}/${phase}-${RIDE}-1796385600000-${uploadId(1)}.jpg`;
       const publicUrl = `https://example.supabase.co/storage/v1/object/public/delivery-photos/${path}`;
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({ ok: true, publicUrl });
@@ -362,7 +372,7 @@ describe('upload-delivery-photo handler', () => {
           bucket: 'delivery-photos',
           path,
           bytes: new Uint8Array([7, 7, 7]),
-          options: { contentType: 'image/jpeg', upsert: true },
+          options: { contentType: 'image/jpeg', upsert: false },
         },
       ]);
       expect(db.objects.get(`delivery-photos/${path}`)).toEqual(
@@ -423,7 +433,7 @@ describe('upload-delivery-photo handler', () => {
   // 00720: the URL is recorded by record_delivery_photo, with the ride locked.
   it('records the URL through record_delivery_photo, with the ride, the phase and the caller', async () => {
     const response = await photo({ phase: 'delivery' });
-    const path = `${RIDE}/delivery-${RIDE}-1796385600000.jpg`;
+    const path = `${RIDE}/delivery-${RIDE}-1796385600000-${uploadId(1)}.jpg`;
     const publicUrl = `https://example.supabase.co/storage/v1/object/public/delivery-photos/${path}`;
     expect(response.status).toBe(200);
     expect(db.rpcs).toEqual([
@@ -445,7 +455,7 @@ describe('upload-delivery-photo handler', () => {
         db.rows.rides[0].status = status;
       };
       const response = await photo({ phase: 'delivery' });
-      const path = `${RIDE}/delivery-${RIDE}-1796385600000.jpg`;
+      const path = `${RIDE}/delivery-${RIDE}-1796385600000-${uploadId(1)}.jpg`;
       await error(response, 409, 'wrong_ride_status');
       expect(writes('delivery_details')).toEqual([]);
       expect(db.rows.delivery_details[0].delivery_photo_url).toBe('https://example.test/original.jpg');
@@ -453,6 +463,25 @@ describe('upload-delivery-photo handler', () => {
       expect(db.objects.has(`delivery-photos/${path}`)).toBe(false);
     },
   );
+
+  it('a refused upload removes only its own file, never another upload of the same millisecond', async () => {
+    // Round 2 of the cross-review: two uploads of the same ride and phase in the
+    // same millisecond used one path (upsert), so removing the refused one
+    // deleted the accepted proof.
+    const first = await photo({ phase: 'delivery' });
+    expect(first.status).toBe(200);
+    const firstPath = `${RIDE}/delivery-${RIDE}-1796385600000-${uploadId(1)}.jpg`;
+    const firstUrl = `https://example.supabase.co/storage/v1/object/public/delivery-photos/${firstPath}`;
+    db.onUpload = () => {
+      db.rows.rides[0].status = 'completed';
+    };
+    await error(await photo({ phase: 'delivery' }), 409, 'wrong_ride_status');
+    const secondPath = `${RIDE}/delivery-${RIDE}-1796385600000-${uploadId(2)}.jpg`;
+    expect(db.uploads.map((u) => u.path)).toEqual([firstPath, secondPath]);
+    expect(db.removed).toEqual([`delivery-photos/${secondPath}`]);
+    expect(db.objects.has(`delivery-photos/${firstPath}`)).toBe(true);
+    expect(db.rows.delivery_details[0].delivery_photo_url).toBe(firstUrl);
+  });
 
   it('writes the URL directly while 00720 is not applied (the RPC is missing)', async () => {
     db.rpcMode = 'missing';

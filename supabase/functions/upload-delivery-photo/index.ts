@@ -183,14 +183,17 @@ Deno.serve(async (req: Request) => {
     // ─── 4. Upload to delivery-photos via service-role (bypasses RLS) ───
     // Path contract: ride id is the FIRST folder segment (matches the
     // delivery_photos storage policy, and keeps the layout consistent).
-    const fileName = `${phase}-${rideId}-${Date.now()}.jpg`;
+    // One path per upload attempt, never shared and never overwritten (upsert
+    // false): removing a refused upload below must not touch the file of another
+    // attempt, which can come in the same millisecond.
+    const fileName = `${phase}-${rideId}-${Date.now()}-${crypto.randomUUID()}.jpg`;
     const storagePath = `${rideId}/${fileName}`;
     const bytes = new Uint8Array(await file.arrayBuffer());
     const { error: uploadErr } = await admin.storage
       .from('delivery-photos')
       .upload(storagePath, bytes, {
         contentType: file.type || 'image/jpeg',
-        upsert: true,
+        upsert: false,
       });
     if (uploadErr) {
       throw new Error(`upload_failed: ${uploadErr.message}`);
