@@ -803,6 +803,8 @@
   },
 
   "wallet": {
+    "usd_protected_part": "{{amount}} com valor protegido",
+    "usd_protected_all": "com valor protegido",
     "title": "Crédito de comissão",
     "available_balance": "Saldo disponível",
     "commission_credit": "Crédito de comissão",
