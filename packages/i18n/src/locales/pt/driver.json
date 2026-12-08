@@ -133,7 +133,7 @@
     "support_assigned_title": "O suporte atribuiu uma viagem a você",
     "support_assigned_body": "Já está na sua tela. Vá buscar o passageiro.",
     "step_not_sent_title": "Não foi possível confirmar a etapa",
-    "step_not_sent_body": "O passageiro ainda não vê. Verifique sua conexão e toque de novo.",
+    "step_not_sent_body": "Ainda não foi confirmado. Reenviamos quando o sinal voltar, ou você pode tocar de novo.",
     "camera_error": "Erro ao abrir a câmera",
     "camera_permission_denied": "É necessária permissão da câmera",
     "confirm_delivery": "Confirmar entrega",

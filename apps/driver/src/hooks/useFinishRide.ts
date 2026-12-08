@@ -197,8 +197,10 @@ export function useFinishRide() {
           if (failure.action === 'notice' && fromPoll) {
             return;
           }
-          if (failure.action === 'notice' && failure.key === 'trip.finish_offline' && await settleFromServer()) {
-            return;
+          if (failure.action === 'notice' && failure.key === 'trip.finish_offline') {
+            if (await settleFromServer()) return;
+            // The driver left this trip during the read-back: nothing to say about it.
+            if (!isCurrent()) return;
           }
           if (failure.action === 'notice' || failure.action === 'close') {
             const defaults = {

@@ -11,6 +11,7 @@
 // ============================================================
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { logger } from '@tricigo/utils';
@@ -254,6 +255,97 @@ describe('trip steps with no connection (TG-96 points 2 and 3)', () => {
     // Both taps asked for the next step from where the server is.
     expect(rpc('update_ride_status_v2').map((r) => (r.body as { p_new_status: string }).p_new_status))
       .toEqual(['driver_en_route', 'driver_en_route']);
+  });
+
+  it('a dropped "Iniciar viaje" is sent again on its own when the line is back, the screen moving only then', async () => {
+    // The server's pickup_at ends the wait the passenger pays: a step that waited for a second
+    // tap would bill that time. The resend is silent: one notice, then the normal confirmation.
+    vi.useFakeTimers();
+    let online = false;
+    backend.onPath('/rest/v1/rpc/update_ride_status_v2', () => (online ? json({ success: true }) : dropped()));
+    ridesReadDropped = true;
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'arrived_at_pickup' }));
+    await renderScreen(Harness);
+
+    await press(getButton(NEXT_STEP));
+    expect(screenStatus()).toBe('arrived_at_pickup');
+    await advance(30_000);
+    expect(screenStatus()).toBe('arrived_at_pickup');
+    online = true;
+    await advance(30_000);
+
+    expect(screenStatus()).toBe('in_progress');
+    expect(rpc('update_ride_status_v2').map((r) => (r.body as { p_new_status: string }).p_new_status))
+      .toEqual(['in_progress', 'in_progress', 'in_progress']);
+    expect(toastTexts().filter((t) => t === tr('trip.step_not_sent_title', { ns: 'driver' }))).toHaveLength(1);
+    expect(toastTexts()).toContain('Viaje iniciado');
+  });
+
+  it('the automatic resend stops once the trip is no longer where the tap left it', async () => {
+    vi.useFakeTimers();
+    let online = false;
+    backend.onPath('/rest/v1/rpc/update_ride_status_v2', () => (online ? json({ success: true }) : dropped()));
+    ridesReadDropped = true;
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'arrived_at_pickup' }));
+    await renderScreen(Harness);
+
+    await press(getButton(NEXT_STEP));
+    // Support or the trip poll moved the trip on meanwhile.
+    await act(async () => {
+      useDriverRideStore.getState().updateActiveTrip(rideRow({ status: 'in_progress', pickup_at: new Date().toISOString() } as Partial<Ride>));
+    });
+    online = true;
+    await advance(60_000);
+
+    expect(rpc('update_ride_status_v2')).toHaveLength(1);
+    expect(screenStatus()).toBe('in_progress');
+  });
+
+  it('a server refusal is shown even when the trip is no longer active', async () => {
+    backend.onPath('/rest/v1/rpc/update_ride_status_v2', () => json(
+      { code: 'P0001', message: 'Forbidden', details: null, hint: null },
+      { status: 400 },
+    ));
+    serverRide = null;
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'accepted' }));
+    await renderScreen(Harness);
+
+    await press(getButton(NEXT_STEP));
+
+    expect(screenStatus()).toBe('accepted');
+    expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', text2: 'Forbidden' }));
+  });
+
+  it('a step of a trip reset while it travelled does not free the next trip\'s button', async () => {
+    const answers = new Map<string, (r: Response) => void>();
+    backend.onPath('/rest/v1/rpc/update_ride_status_v2', (req) => new Promise<Response>((resolve) => {
+      answers.set((req.body as { p_ride_id: string }).p_ride_id, resolve);
+    }));
+    const OTHER = '55555555-5555-4555-8555-555555555555';
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'driver_en_route' }));
+    await renderScreen(Harness);
+
+    await press(getButton(NEXT_STEP));
+    await act(async () => {
+      useDriverRideStore.getState().reset();
+      useDriverRideStore.getState().setActiveTrip(rideRow({ id: OTHER, status: 'driver_en_route' }));
+    });
+    await press(getButton(NEXT_STEP));
+    answers.get(RIDE_ID)!(json({ success: true }));
+    await flush();
+    await flush();
+
+    // The old trip's answer neither frees this trip's button nor confirms on its screen.
+    expect(useDriverRideStore.getState().isAdvancing).toBe(true);
+    expect(toastTexts()).not.toContain('Llegaste al pasajero');
+    await press(getButton(NEXT_STEP));
+    expect(rpc('update_ride_status_v2')).toHaveLength(2);
+
+    answers.get(OTHER)!(json({ success: true }));
+    await flush();
+    await flush();
+    expect(screenStatus()).toBe('arrived_at_pickup');
+    expect(useDriverRideStore.getState().isAdvancing).toBe(false);
   });
 
   it('when the network comes back, the next tap moves the screen one step', async () => {

@@ -133,7 +133,7 @@
     "support_assigned_title": "Support assigned you a ride",
     "support_assigned_body": "It is on your screen now. Go pick up the rider.",
     "step_not_sent_title": "Could not confirm this step",
-    "step_not_sent_body": "The passenger can't see it yet. Check your connection and tap again.",
+    "step_not_sent_body": "It isn't confirmed yet. We'll send it again when the signal is back, or you can tap again.",
     "camera_error": "Couldn't open the camera",
     "camera_permission_denied": "Camera permission is required",
     "confirm_delivery": "Confirm delivery",

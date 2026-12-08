@@ -24,7 +24,7 @@ Why:
 - **The server is what everyone else sees.** The passenger, support, the wait charge (00659 counts the wait from the time the server received the arrival) and the far-pin gate all go by the server's status. A screen ahead of the server shows a wait timer the passenger does not see and a step the passenger was never told about.
 - **A queue that moves the screen has to be able to move it back.** A queued step can be rejected on replay (an FSM jump, the proximity gate). The screen then has to undo steps the driver already acted on, which is exactly what confused the testers. Doing it right needs the whole chain queued in order, each step replayed with its own coordinates, and a way to undo the screen with an explanation. That is a bigger change, with money next to it, a week before the 2.0.0 freeze.
 - **The case the queue was built for is now covered by the server.** The buffer came from ride 409513b3 (2026-07-27): a driver reached the dropoff with no data and could not finish. Since then, 00521 accepts the ride's GPS trail as proof of arrival, and 00697 "Ya terminé el viaje" proves the whole trip from the trail and walks every missing step at once, from `accepted` onwards. A driver who loses the connection mid-trip keeps driving (the GPS trail is buffered and uploaded later) and taps "Ya terminé el viaje" at the dropoff.
-- **The cost, said plainly:** with no connection at the pickup the driver cannot move the screen to "En viaje", so the in-app navigation keeps pointing at the pickup. He knows where to go (the passenger is in the car), and "Ya terminé el viaje" shows up near the dropoff from any earlier step.
+- **The cost, said plainly:** with no connection at the pickup the driver cannot move the screen to "En viaje" until the line is back, so the in-app navigation keeps pointing at the pickup. He knows where to go (the passenger is in the car), and "Ya terminé el viaje" shows up near the dropoff from any earlier step. The wait the passenger pays still runs until the server receives "Iniciar viaje", as it did with the old queue; back-dating `pickup_at` from the GPS trail, as `driver_finish_ride` already does, is a server change left for its own PR.
 
 What happens with each step now:
 
@@ -34,6 +34,7 @@ What happens with each step now:
    - The server already has this step, or a later one: the screen moves and shows the normal confirmation. That is TG-76: the request landed, the answer was lost or slow.
    - It does not: the screen stays where it was, with a notice that says the step was not sent and that the passenger does not see it yet. The button is free again.
 4. A late answer that lands after the notice is picked up by the 5 s trip poll (`isStatusAhead`), which already says "Tu viaje se actualizó".
+5. **The step that did not go out is sent again on its own** when the phone reports the line is back (NetInfo) or every 30 s, with a 10 s limit and no read-back. The screen still moves only on the server's answer, with the normal confirmation; the resend is silent otherwise, and it stops when the trip is no longer where the tap left it. Found by the dispatch reviewer: `update_ride_status_v2` sets `pickup_at` when it receives "Iniciar viaje", and the wait charge is `pickup_at − driver_arrived_at` (up to 20 minutes, 00660). The old queue resent a dropped "Iniciar viaje" by itself; without a resend it went out only on a second tap, and the passenger would pay that time as waiting.
 
 The status buffer stops receiving steps. What an older build left in it keeps being sent until it empties (12 h at most): those drivers were told "Se enviará solo cuando vuelva la señal".
 
@@ -63,6 +64,8 @@ Pure helpers, with unit tests:
 - A second call while one is in flight does nothing (the button is already disabled; this guards the hook itself).
 - `updateRideStatus` is bounded by `STEP_TIMEOUT_MS`.
 - On a failure other than the far-pin prompt: the reread above. The old branch that buffered the step and moved the screen is removed.
+- Only the latest step call frees the button (`advanceSeqRef`), and a confirmation is never shown on another trip's screen: a step of a trip reset while it travelled cannot free the next trip's button.
+- A server refusal keeps its message even when the read-back finds no active trip.
 - The success feedback (toast and haptic per step) moves to one function, used by both the direct answer and the reread.
 
 The cancel code and the imports block that PR #1376 changes are not touched: the new imports go on lines of their own below it.
@@ -89,12 +92,12 @@ A background poll does not reread (it already says nothing and the next tick ask
 - `common.accept_offline_title`: "No se pudo aceptar: sin conexión"
 - `common.accept_offline_body`: "La oferta sigue aquí. Toca Aceptar de nuevo antes de que se acabe el tiempo."
 - `trip.step_not_sent_title`: "No se pudo confirmar el paso"
-- `trip.step_not_sent_body`: "El pasajero todavía no lo ve. Revisa tu conexión y toca de nuevo."
+- `trip.step_not_sent_body`: "Todavía no está confirmado. Lo reenviamos cuando vuelva la señal, o puedes tocar de nuevo." (The first draft said "El pasajero todavía no lo ve", which is false when the step lands after the 20 s limit.)
 - `trip.queued_offline` and `trip.queued_offline_sub` are removed: nothing shows them any more.
 
 ## Tests
 
-Each one fails without the change.
+Each one fails without the change, except the accept double tap (point 4 already worked) and the "Sin conexión as before" control.
 
 - `apps/driver/src/utils/__tests__/rideActionOutcome.test.ts`: the pure helpers, including the PostgREST error object with `code: ''`.
 - `apps/driver/src/screens/__tests__/driverTripActions.screen.test.tsx`: the real hooks and the real offer card against the fake backend of `@tricigo/screen-test` (a request that throws `TypeError('Network request failed')` is a dropped line, as on a phone):
@@ -102,7 +105,10 @@ Each one fails without the change.
   2. Accept with no network whose request landed: the reread finds the trip, the trip is on screen.
   3. "Voy en camino" and "Llegué" with no network: the screen stays, the notice shows, nothing is buffered; when the network comes back, `checkActive` does not move the screen back (it never moved).
   4. "Llegué" with no answer in 20 s, landed on the server: the screen moves after the reread, with one `update_ride_status_v2` call.
-  5. Slow line: a step that answers in 10 s, tapped twice, makes one call and moves the screen once. The same for accept.
+  5. Slow line: a step that answers in 10 s, tapped twice, makes one call and moves the screen once. The same for accept (that one already passed before: it covers TG-96 point 4).
+  8. A dropped "Iniciar viaje" is resent on its own when the line is back, and the resend stops if the trip moved on.
+  9. A step of a trip reset while it travelled does not free the next trip's button.
+  10. A server refusal is shown even when the trip is no longer active.
   6. "Terminar" with no answer in 25 s, completed on the server: the trip shows completed, no "Sin conexión", one `driver_finish_ride` call.
   7. "Terminar" with no answer, not completed: "Sin conexión, prueba de nuevo", as today.
 

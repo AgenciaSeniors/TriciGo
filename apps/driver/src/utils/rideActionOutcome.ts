@@ -13,6 +13,10 @@ import { isStatusAhead } from './tripStatusOrder';
 
 /** How long a step ("Voy en camino", "Llegué", "Iniciar viaje", "Llegué al destino") may wait. */
 export const STEP_TIMEOUT_MS = 20_000;
+/** The automatic resend of a dropped step: a shorter wait, so it holds the button less. */
+export const STEP_RESEND_TIMEOUT_MS = 10_000;
+/** The automatic resend runs at most this often, or when the phone reports the line is back. */
+export const STEP_RESEND_EVERY_MS = 30_000;
 /** How long the read-back after a failed step or finish may take. */
 export const REREAD_TIMEOUT_MS = 8_000;
 /** The read-back after a failed accept: shorter, the offer window is running. */
