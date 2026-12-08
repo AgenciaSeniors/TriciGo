@@ -3,13 +3,14 @@
 //
 // QA closed a ticket from the panel and "Mis tickets" kept saying "Abierto" after going back to the
 // screen: both screens loaded once. They now load again every time the screen comes back
-// (useRefreshOnFocus; refocusScreens() plays that return). The backend is the fake Supabase, over
-// HTTP: supportService is the real one.
+// (useRefreshOnFocus; refocusScreens() plays that return). The ticket form also asks which ride the
+// problem is about, so support does not have to. The backend is the fake Supabase, over HTTP:
+// supportService and rideService are the real ones.
 // ============================================================
 
 import { act } from 'react';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { getByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, getField, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { refocusScreens, setSearchParams } from '@tricigo/screen-test/expo-router';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { useAuthStore } from '@/stores/auth.store';
@@ -33,6 +34,14 @@ let backend: FakeSupabase;
 let ticket: Record<string, unknown>;
 let messages: Record<string, unknown>[];
 
+// The rider's last rides, newest first (rideService.getRideHistory).
+const RIDES = [
+  { id: 'e7320000-0000-4000-8000-000000000001', customer_id: '11111111-1111-4111-8111-111111111111', status: 'completed',
+    created_at: '2026-12-05T15:00:00Z', pickup_address: 'Capitolio, Centro Habana', dropoff_address: 'Hotel Nacional, Calle O esq. 21, Vedado' },
+  { id: 'e7320000-0000-4000-8000-000000000002', customer_id: '11111111-1111-4111-8111-111111111111', status: 'canceled',
+    created_at: '2026-12-04T15:00:00Z', pickup_address: 'Vedado', dropoff_address: 'Coppelia, 23 y L' },
+];
+
 beforeEach(async () => {
   ticket = {
     id: TICKET_ID,
@@ -51,7 +60,10 @@ beforeEach(async () => {
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
-  backend.onPath('/rest/v1/support_tickets', (req) => restRowsResponse(req, [ticket]));
+  backend.onPath('/rest/v1/support_tickets', (req) =>
+    req.method === 'POST' ? json({ ...ticket, ...(req.body as object) }, { status: 201 }) : restRowsResponse(req, [ticket]),
+  );
+  backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, RIDES));
   backend.onPath('/rest/v1/ticket_messages', (req) => restRowsResponse(req, messages));
   useAuthStore.getState().setUser(RIDER as never);
   await backend.signIn(RIDER);
@@ -98,5 +110,45 @@ describe('support tickets follow the panel', () => {
 
     await waitFor(() => getByText('Hola, ya lo estamos revisando.'));
     expect(screenText()).toContain('En proceso');
+  });
+
+  it('the rider says which ride the ticket is about', async () => {
+    await renderScreen(HelpScreen);
+    await waitFor(() => getByText('PRUEBA QA'));
+    await press(getButton('Crear ticket de soporte'));
+
+    // "Problema con viaje" is the default category: the last rides are offered.
+    await waitFor(() => getByText('¿Qué viaje? (opcional)'));
+    const chip = queryAllButtons(/Hotel Nacional/)[0]!;
+    await press(chip);
+    await typeInto(getField('Describe brevemente tu problema'), 'El conductor no llegó');
+    await press(getButton('Enviar ticket'));
+
+    const inserts = backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/support_tickets'));
+    expect(inserts).toHaveLength(1);
+    expect(inserts[0]!.body).toMatchObject({
+      user_id: RIDER.id,
+      ride_id: 'e7320000-0000-4000-8000-000000000001',
+      category: 'ride_issue',
+      subject: 'El conductor no llegó',
+    });
+  });
+
+  it('a ticket that is not about a ride goes without one', async () => {
+    await renderScreen(HelpScreen);
+    await waitFor(() => getByText('PRUEBA QA'));
+    await press(getButton('Crear ticket de soporte'));
+    await waitFor(() => getByText('¿Qué viaje? (opcional)'));
+    await press(queryAllButtons(/Hotel Nacional/)[0]!);
+
+    // Changing to "Otro" hides the rides, and the chosen one is not sent.
+    await press(getByText('Otro'));
+    expect(screenText()).not.toContain('¿Qué viaje? (opcional)');
+    await typeInto(getField('Describe brevemente tu problema'), 'Una sugerencia');
+    await press(getButton('Enviar ticket'));
+
+    const inserts = backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/support_tickets'));
+    expect(inserts).toHaveLength(1);
+    expect(inserts[0]!.body).toMatchObject({ category: 'other', ride_id: null });
   });
 });

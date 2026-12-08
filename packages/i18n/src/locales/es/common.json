@@ -353,6 +353,7 @@
     "help_no_tickets": "No tienes tickets de soporte",
     "help_new_ticket": "Nuevo ticket",
     "help_category_label": "Categoría",
+    "help_ride_label": "¿Qué viaje? (opcional)",
     "help_subject_label": "Asunto",
     "help_subject_placeholder": "Describe brevemente tu problema",
     "help_safety_subject": "Problema de seguridad",

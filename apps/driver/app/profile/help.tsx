@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import { View, Pressable, FlatList, Alert, TextInput, useColorScheme, Linking } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -10,12 +10,14 @@ import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
-import { supportService, useSupportPhones } from '@tricigo/api';
+import { driverService, supportService, useSupportPhones } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
+import { useDriverStore } from '@/stores/driver.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useSupportPhone } from '@/hooks/useSupportPhone';
-import type { SupportTicket, TicketCategory } from '@tricigo/types';
-import { cubaTimeZone, formatSupportPhone, orderSupportPhones, supportWhatsAppUrl } from '@tricigo/utils';
+import type { Ride, SupportTicket, TicketCategory } from '@tricigo/types';
+import { ticketAsksForRide, ticketRidePlace, TICKET_RIDE_CHOICES } from '@tricigo/utils/supportTicketForm';
+import { cubaTimeZone, formatSupportPhone, formatTimestamp, orderSupportPhones, supportWhatsAppUrl } from '@tricigo/utils';
 
 // The WhatsApp numbers: the operator on shift (useSupportPhone, 00683) first, then the ones
 // set in platform_config (useSupportPhones, 00682). The onboarding screen opens the first one.
@@ -61,6 +63,11 @@ export default function DriverHelpScreen() {
   const [subject, setSubject] = useState('');
   const [description, setDescription] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  // The trip the problem is about (TG-94): the last trips, offered for ride, payment and complaint
+  // tickets. Optional; loaded when the form opens.
+  const driverProfileId = useDriverStore((s) => s.profile?.id);
+  const [recentRides, setRecentRides] = useState<Ride[]>([]);
+  const [rideId, setRideId] = useState<string | null>(null);
 
   const fetchTickets = useCallback(async () => {
     if (!userId) return;
@@ -79,6 +86,24 @@ export default function DriverHelpScreen() {
   // the panel, and a list loaded once kept saying "Abierto" (TG-94).
   useRefreshOnFocus(fetchTickets);
 
+  useEffect(() => {
+    if (!sheetVisible || !driverProfileId) return;
+    let cancelled = false;
+    setRideId(null);
+    driverService
+      .getTripHistory(driverProfileId, 0, TICKET_RIDE_CHOICES)
+      .then((rides) => {
+        if (!cancelled) setRecentRides(rides);
+      })
+      .catch((err) => {
+        console.warn('[Help] Failed to load recent trips:', err);
+        if (!cancelled) setRecentRides([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sheetVisible, driverProfileId]);
+
   const handleCreateTicket = () => {
     setCategory('ride_issue');
     setSubject('');
@@ -92,6 +117,7 @@ export default function DriverHelpScreen() {
     try {
       await supportService.createTicket({
         user_id: userId,
+        ride_id: ticketAsksForRide(category) ? rideId ?? undefined : undefined,
         category,
         subject: subject.trim(),
         description: description.trim() || undefined,
@@ -263,6 +289,38 @@ export default function DriverHelpScreen() {
               </Pressable>
             ))}
           </View>
+
+          {/* The trip the problem is about */}
+          {ticketAsksForRide(category) && recentRides.length > 0 && (
+            <>
+              <Text variant="bodySmall" color="secondary" className="mb-2">{t('profile.help_ride_label')}</Text>
+              <View className="flex-row flex-wrap gap-2 mb-4">
+                {recentRides.map((ride) => {
+                  const active = rideId === ride.id;
+                  const label = `${formatTimestamp(ride.created_at, 'short')} · ${ticketRidePlace(ride.dropoff_address)}`;
+                  return (
+                    <Pressable
+                      key={ride.id}
+                      onPress={() => setRideId(active ? null : ride.id)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      accessibilityLabel={label}
+                      className="px-3 py-1.5 rounded-full"
+                      style={{ backgroundColor: active ? midnightEmber.accent[500] : midnightEmber.screen.bg.sunken }}
+                    >
+                      <Text
+                        variant="caption"
+                        className="font-medium"
+                        style={{ color: active ? midnightEmber.screen.text.inverse : midnightEmber.screen.text.secondary }}
+                      >
+                        {label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </>
+          )}
 
           {/* Subject */}
           <Text variant="bodySmall" color="secondary" className="mb-2">{t('profile.help_subject_label')}</Text>
