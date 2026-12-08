@@ -314,7 +314,9 @@ export function TripCompleteView() {
           {waitCharge > 0 && (
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
               <Text variant="caption" style={{ color: midnightEmber.map.text.tertiary }}>
-                {t('trip.wait_included', { minutes: waitMinutes, defaultValue: 'Incluye espera de {{minutes}} min' })}
+                {waitMinutes > 0
+                  ? t('trip.wait_included', { minutes: waitMinutes, defaultValue: 'Incluye espera de {{minutes}} min' })
+                  : t('trip.wait_included_no_minutes', { defaultValue: 'Incluye espera' })}
               </Text>
               <Text variant="caption" style={{ color: midnightEmber.map.text.tertiary }}>
                 {fmtMoney(waitCharge)}

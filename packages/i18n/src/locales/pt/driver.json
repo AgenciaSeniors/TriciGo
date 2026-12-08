@@ -261,6 +261,7 @@
     "waypoint_completed": "Parada {{n}} concluída",
     "earned_this_ride": "Tarifa da viagem: {{amount}}",
     "wait_included": "Inclui espera de {{minutes}} min",
+    "wait_included_no_minutes": "Inclui espera",
     "passenger_no_show": "Passageiro não apareceu",
     "cancel_no_show": "Cancelar sem cobrança",
     "view_preferences": "Ver preferências",

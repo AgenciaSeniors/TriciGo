@@ -382,6 +382,11 @@ export interface CompleteRideResult {
   server_distance_m?: number | null;
   /** 00537: distance exactly as the app reported it (audit). */
   reported_distance_m?: number | null;
+  /** The waiting at the pickup that the fare includes (calculate_wait_charge), in CUP. */
+  wait_time_charge_cup?: number | null;
+  /** Minutes of that waiting. complete_ride_and_pay does not return them: they are on the ride
+   *  row (rides.wait_time_minutes), and the app fills them from it. */
+  wait_time_minutes?: number | null;
 }
 
 /** Ride with joined rider info for driver display */
