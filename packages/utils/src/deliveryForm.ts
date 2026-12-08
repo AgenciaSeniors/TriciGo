@@ -71,8 +71,8 @@ export interface DeliveryFormProblem {
 
 /** The ride API's limits (packages/api/src/schemas.ts, createRideSchema). Past
  *  them the delivery details are refused after the ride exists. */
-const MAX_DESCRIPTION = 1000;
-const MAX_RECIPIENT_NAME = 200;
+export const DELIVERY_MAX_DESCRIPTION = 1000;
+export const DELIVERY_MAX_RECIPIENT_NAME = 200;
 const MAX_WEIGHT_KG = 1000;
 
 /**
@@ -85,11 +85,11 @@ export function deliveryFormProblems(form: DeliveryFormFields): DeliveryFormProb
   const problems: DeliveryFormProblem[] = [];
   const description = form.description.trim();
   if (!description) problems.push({ field: 'description', code: 'required' });
-  else if (description.length > MAX_DESCRIPTION) problems.push({ field: 'description', code: 'invalid' });
+  else if (description.length > DELIVERY_MAX_DESCRIPTION) problems.push({ field: 'description', code: 'invalid' });
 
   const name = form.recipientName.trim();
   if (!name) problems.push({ field: 'recipient_name', code: 'required' });
-  else if (name.length > MAX_RECIPIENT_NAME) problems.push({ field: 'recipient_name', code: 'invalid' });
+  else if (name.length > DELIVERY_MAX_RECIPIENT_NAME) problems.push({ field: 'recipient_name', code: 'invalid' });
 
   if (!form.recipientPhone.trim()) problems.push({ field: 'recipient_phone', code: 'required' });
   else if (!isValidRecipientPhone(form.recipientPhone)) problems.push({ field: 'recipient_phone', code: 'invalid' });

@@ -135,6 +135,26 @@ describe('rider books a delivery from the home screen', () => {
     expect(posts('/rest/v1/rides')).toHaveLength(0);
   }, 30000);
 
+  it('a description past the limit says so under the field, and the request stays off', async () => {
+    await openDeliveryToHotelNacional();
+    expect(getField('Descripción del paquete').getAttribute('maxlength')).toBe('1000');
+    expect(getField('Nombre').getAttribute('maxlength')).toBe('200');
+    // A pasted text can get past maxLength on some keyboards: the field explains the limit.
+    await fill({ description: 'x'.repeat(1001), name: 'Ana Pérez', phone: '52223344' });
+
+    await waitFor(() => expect(screenText()).toContain(tr('delivery.description_too_long', { ns: 'rider', max: 1000 })), WAIT_MS);
+    expect(isDisabled(requestButton())).toBe(true);
+    expect(posts('/rest/v1/rides')).toHaveLength(0);
+  }, 30000);
+
+  it('a recipient name past the limit says so under the field', async () => {
+    await openDeliveryToHotelNacional();
+    await fill({ description: 'Una caja', name: 'A'.repeat(201), phone: '52223344' });
+
+    await waitFor(() => expect(screenText()).toContain(tr('delivery.name_too_long', { ns: 'rider', max: 200 })), WAIT_MS);
+    expect(isDisabled(requestButton())).toBe(true);
+  }, 30000);
+
   it('a package longer than a moto takes rules the moto out, and the triciclo stays', async () => {
     await openDeliveryToHotelNacional();
     await fill({ length: '70' });

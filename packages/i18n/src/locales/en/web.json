@@ -301,6 +301,8 @@
     "delivery_vehicle_blocked": "That vehicle cannot carry this package. Choose another one.",
     "delivery_description_required": "Write what you are sending.",
     "delivery_weight_invalid": "The weight has to be a number between 0.1 and 1000 kg.",
+    "delivery_name_too_long": "The name can be up to {{max}} characters long.",
+    "delivery_description_too_long": "The description can be up to {{max}} characters long.",
     "delivery_measures_invalid": "The measurements have to be numbers greater than 0.",
     "category_documentos": "Documents",
     "category_comida": "Food",

@@ -131,6 +131,25 @@ describe('web /book, the delivery form', () => {
     expect(posts('/rest/v1/rides')).toHaveLength(0);
   });
 
+  it('says how long the description can be, instead of asking for it again', async () => {
+    const request = await deliveryForm({ description: 'x'.repeat(1001), name: 'Ana Pérez', phone: '52223344' });
+    expect(getField('¿Qué envías?').getAttribute('maxlength')).toBe('1000');
+    await press(request);
+
+    expect(screenText()).toContain(tr('book.delivery_description_too_long', { ns: 'web', max: 1000 }));
+    expect(screenText()).not.toContain(tr('book.delivery_description_required', { ns: 'web' }));
+    expect(posts('/rest/v1/rides')).toHaveLength(0);
+  });
+
+  it('says how long the recipient name can be', async () => {
+    const request = await deliveryForm({ description: 'Una caja', name: 'A'.repeat(201), phone: '52223344' });
+    expect(getField('Nombre completo').getAttribute('maxlength')).toBe('200');
+    await press(request);
+
+    expect(screenText()).toContain(tr('book.delivery_name_too_long', { ns: 'web', max: 200 }));
+    expect(posts('/rest/v1/rides')).toHaveLength(0);
+  });
+
   it('refuses a Cuban number with a digit missing', async () => {
     const request = await deliveryForm({ description: 'Una caja', name: 'Ana Pérez', phone: '5222334' });
     await press(request);
