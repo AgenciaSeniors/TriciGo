@@ -31,6 +31,7 @@ import { colors } from '@tricigo/theme';
 import NetInfo from '@react-native-community/netinfo';
 import Toast from 'react-native-toast-message';
 import { blockService, incidentService, chatService } from '@tricigo/api';
+import { ownMessageStatus } from '@/lib/chatMessageStatus';
 
 export default function ChatScreen() {
   const { rideId } = useLocalSearchParams<{ rideId: string }>();
@@ -153,7 +154,16 @@ export default function ChatScreen() {
               a check mark on a line the driver wrote. Single = sent, double =
               the driver opened the chat (read_at, 00516). Parity with the
               driver's ChatBubble. */}
-          {isOwn && (
+          {/* TG-91: a message waiting for the network shows a clock, not the sent check. */}
+          {isOwn && ownMessageStatus(item as { read_at?: string | null; _pending?: boolean }) === 'queued' ? (
+            <Ionicons
+              name="time-outline"
+              size={13}
+              color={colors.neutral[400]}
+              style={{ marginLeft: 4 }}
+              accessibilityLabel={t('chat.message_queued', { defaultValue: 'En cola' })}
+            />
+          ) : isOwn && (
             <Ionicons
               name={item.read_at ? 'checkmark-done' : 'checkmark'}
               size={13}

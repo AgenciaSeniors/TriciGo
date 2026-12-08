@@ -17,6 +17,8 @@ import { useAuth } from '../providers';
 import { AddressAutocomplete } from '@/components/AddressAutocomplete';
 import { SplitInviteBanner } from '@/components/SplitInviteBanner';
 import { HomeDashboard } from '@/components/HomeDashboard';
+import { WalletShortNotice } from '@/components/WalletShortNotice';
+import { walletCoversFare } from '@tricigo/utils';
 import { DeliveryVehiclePicker, blockedReason, packageSpecsFromForm, reasonLang } from '@/components/DeliveryVehiclePicker';
 
 /* Dynamic import — Mapbox GL JS requires `window` */
@@ -121,6 +123,8 @@ export default function BookPage() {
   });
   const [walletRatio, setWalletRatio] = useState(0.5);
   const [walletBalance, setWalletBalance] = useState<number>(0);
+  // TG-81: only a balance actually read can say the wallet falls short.
+  const [walletBalanceKnown, setWalletBalanceKnown] = useState(false);
   const [estimate, setEstimate] = useState<FareEstimate | null>(null);
   const [allEstimates, setAllEstimates] = useState<Record<string, FareEstimate | null>>({});
   const [estimateLoading, setEstimateLoading] = useState(false);
@@ -128,6 +132,9 @@ export default function BookPage() {
   const selectedEstimate = serviceType === 'mensajeria'
     ? allEstimates[deliveryVehicle] || null
     : allEstimates[serviceType] || null;
+  // TG-81: the same rule the request applies (walletCoversFare), shown before the tap.
+  const walletShort = paymentMethod === 'tricicoin' && walletBalanceKnown && !!selectedEstimate
+    && !walletCoversFare(walletBalance, selectedEstimate.estimated_fare_trc ?? selectedEstimate.estimated_fare_cup);
 
   // Deep link: /book?service=<slug> preselects the service. Campaign CTAs use
   // it (announcementCtaWebHref maps "Enviar paquete" → /book?service=mensajeria)
@@ -505,6 +512,7 @@ export default function BookPage() {
     if (!user?.id) return;
     walletService.getBalance(user.id).then(({ available }) => {
       setWalletBalance(available);
+      setWalletBalanceKnown(true);
     }).catch(() => {
       // Cached balance is only used for the mixed-payment slider clamp; the
       // authoritative check re-fetches fresh balance at confirm time.
@@ -897,8 +905,10 @@ export default function BookPage() {
         }
         if (paymentMethod === 'tricicoin') {
           const requiredTrc = selectedEstimate.estimated_fare_trc ?? selectedEstimate.estimated_fare_cup;
-          if (available < requiredTrc * 1.2) {
-            router.push('/wallet');
+          if (!walletCoversFare(available, requiredTrc)) {
+            // TG-81: this sent the rider to /wallet without a word. Show why, and the two ways out.
+            setWalletBalance(available);
+            setWalletBalanceKnown(true);
             return;
           }
         } else {
@@ -2270,6 +2280,10 @@ export default function BookPage() {
             )}
           </div>
 
+          {walletShort && (
+            <WalletShortNotice onRecharge={() => router.push('/wallet')} onPayCash={() => setPaymentMethod('cash')} />
+          )}
+
           {/* Request button with price */}
             <button
               onClick={handleRequest}
@@ -2322,6 +2336,9 @@ export default function BookPage() {
 
       {/* Fixed bottom CTA on mobile */}
         <div className="booking-cta-fixed">
+          {walletShort && (
+            <WalletShortNotice onRecharge={() => router.push('/wallet')} onPayCash={() => setPaymentMethod('cash')} />
+          )}
           <button
             onClick={handleRequest}
             disabled={isRequesting || !selectedEstimate}

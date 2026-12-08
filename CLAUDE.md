@@ -4860,6 +4860,15 @@ from logs where source = 'edge_logs' and log_attributes['request.path'] like '/r
 group by sub, iat having n401 > 50 and max(timestamp) - min(timestamp) > 3 * 3600
 ```
 
+### Sin internet no es «Sesión expirada»: quién llama sale de la sesión local (TG-91, 2026-12-08)
+
+`auth.getUser()` le pregunta a GoTrue por la red. Sin internet devuelve un usuario vacío, y `createRide` lanzaba `AuthError` (401), que `getErrorMessage` muestra como «Sesión expirada. Inicia sesión de nuevo.». En las pruebas del 6/12, con Wi-Fi sin internet, pedir un viaje quedaba así.
+
+- **Para saber quién llama, `requireCallerId()`** (`packages/api/src/services/_caller.ts`): lee la sesión en memoria con `getSession()`, que solo sale a la red para renovar un token vencido. Si la renovación no llegó al servidor (`AuthRetryableFetchError`) lanza `NetworkError` (status 0, «Sin conexión a internet»); sin sesión, `AuthError`. `currentCallerId()` es la versión que nunca lanza. El servidor sigue validando el token en el pedido (RLS), así que no se confía en nada nuevo.
+- **Un pedido que no llegó al servidor también es `NetworkError`.** postgrest-js no rechaza cuando falla el `fetch`: resuelve con `{ code: '', message: 'TypeError: Network request failed' }`. `isPostgrestTransportError` (`packages/api/src/errors.ts`) lo reconoce; sin eso, `createRide` mostraba «createRide failed: TypeError: Network request failed».
+- **El cartel «Sin conexión» del pasajero** se vuelve a medir enseguida cuando un pedido del cliente compartido no tuvo respuesta (`setNetworkFailureListener` → `NetInfo.refresh()`, como mucho cada 5 s). NetInfo solo medía cada 60 s mientras había conexión, así que el cartel tardaba unos 30 s.
+- **Otros `getUser()` que quedan** (promociones, CMS, notificaciones, admin, `getCurrentUser`) son del panel o validan la sesión a propósito. Uno nuevo que solo quiera el id de quien llama usa `requireCallerId`.
+
 ### Tarifas: cómo se fijan y cómo cambiarlas (verificado 2026-09-24, mig 00593)
 
 **Modelo.** `pricing_rules` tiene 4 franjas por servicio (00–06, 06–12, 12–18, 18–24, hora del celular). Precio = `max(base + km × per_km + min × per_min, mínima)` (`calculateBaseFare`); los minutos salen de la duración neutra de OSRM, no de la del vehículo. El único recargo es el clima. **La fuente de verdad son las columnas `*_usd`**: `recompute_cup_from_usd_prices()` deriva los CUP con la tasa vigente y el cron de FX lo corre en cada cambio de tasa. Una migración que escriba solo CUP se revierte en el próximo cambio de tasa: escribir USD y llamar a `recompute_cup_from_usd_prices()`.

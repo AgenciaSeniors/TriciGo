@@ -13,13 +13,19 @@ import { View, Text as RNText, StyleSheet, Pressable } from 'react-native';
 import { cubanLight, cubanDark } from '@tricigo/theme';
 
 export interface BalanceHeroCardProps {
-  /** Balance in TriciCoin (= CUP internally, 1 TC = 1 CUP). */
-  balanceTc: number;
-  /** USD equivalent at current exchange rate. */
-  balanceUsd: number;
+  /**
+   * Balance in TriciCoin (= CUP internally, 1 TC = 1 CUP). `null` when it is
+   * not known (no read reached the server): the card shows "—", never a 0 that
+   * makes the rider think the money is gone (TG-91).
+   */
+  balanceTc: number | null;
+  /** USD equivalent at current exchange rate; `null` hides it. */
+  balanceUsd: number | null;
   mode?: 'light' | 'dark';
   onPress?: () => void;
   label?: string;
+  /** A line under the amount, e.g. "Último saldo conocido" while offline. */
+  note?: string;
 }
 
 function formatTc(n: number): string {
@@ -36,6 +42,7 @@ export function BalanceHeroCard({
   mode = 'light',
   onPress,
   label = 'Saldo disponible',
+  note,
 }: BalanceHeroCardProps) {
   const tokens = mode === 'dark' ? cubanDark : cubanLight;
 
@@ -87,14 +94,19 @@ export function BalanceHeroCard({
             adjustsFontSizeToFit
             minimumFontScale={0.6}
           >
-            {formatTc(balanceTc)}
+            {balanceTc === null ? '—' : formatTc(balanceTc)}
           </RNText>
           <RNText style={[styles.unit, { color: tokens.ink.secondary }]}>TC</RNText>
         </View>
-        <RNText style={[styles.usd, { color: tokens.accent.warm }]} numberOfLines={1}>
-          ↗ {formatUsd(balanceUsd)} USD
-        </RNText>
+        {balanceTc !== null && balanceUsd !== null && (
+          <RNText style={[styles.usd, { color: tokens.accent.warm }]} numberOfLines={1}>
+            ↗ {formatUsd(balanceUsd)} USD
+          </RNText>
+        )}
       </View>
+      {note ? (
+        <RNText style={[styles.note, { color: tokens.ink.secondary }]}>{note}</RNText>
+      ) : null}
     </View>
   );
 
@@ -167,5 +179,10 @@ const styles = StyleSheet.create({
   usd: {
     fontFamily: 'JetBrainsMono_500Medium',
     fontSize: 13,
+  },
+  note: {
+    fontFamily: 'Inter_500Medium',
+    fontSize: 12,
+    marginTop: 6,
   },
 });

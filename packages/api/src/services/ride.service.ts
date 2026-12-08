@@ -54,13 +54,14 @@ import {
 import { getSupabaseClient } from '../client';
 import { transformRideCoordinates } from './_ride-coordinates';
 import { exchangeRateService } from './exchange-rate.service';
+import { currentCallerId, requireCallerId } from './_caller';
 import { corporateService } from './corporate.service';
 import { corporatePreCheckRejection, corporateServerRejection } from './_corporate-rides';
 import { notificationService } from './notification.service';
 import { validate, createRideSchema } from '../schemas';
 import { logger } from '@tricigo/utils';
 import { realtimeStatusLogger } from './_realtime-status';
-import { AppError, AuthError, ValidationError, ForbiddenError } from '../errors';
+import { AppError, NetworkError, ValidationError, ForbiddenError, isPostgrestTransportError } from '../errors';
 import { deliveryService } from './delivery.service';
 import { serverNowMs } from '../serverClock';
 
@@ -542,7 +543,7 @@ export const rideService = {
       const experiment = experimentResult.data;
       if (experiment) {
         // Only fetch user if we have an active experiment
-        const userId = params.for_user_id ?? (await supabase.auth.getUser()).data.user?.id;
+        const userId = params.for_user_id ?? (await currentCallerId(supabase));
         if (userId) {
           // Simple hash: sum of char codes mod 2
           const hash = userId.split('').reduce((acc, c) => acc + c.charCodeAt(0), 0);
@@ -686,9 +687,9 @@ export const rideService = {
 
     const supabase = getSupabaseClient();
 
-    // Get current user for customer_id
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) throw new AuthError();
+    // The rider's id from the local session, not getUser(): without internet
+    // getUser() came back empty and the rider read "Sesión expirada" (TG-91).
+    const user = { id: await requireCallerId(supabase) };
 
     // Snapshot exchange rate at ride creation for consistent pricing
     const exchangeRate = await exchangeRateService.getUsdCupRate();
@@ -788,6 +789,8 @@ export const rideService = {
       // `err instanceof Error` get "[object Object]" / `false`. Wrap
       // the most informative field in a real Error so the booking-page
       // toast (apps/web/src/app/book/page.tsx) can render `err.message`.
+      // TG-91: no internet is "Sin conexión", not a raw English message.
+      if (isPostgrestTransportError(error)) throw new NetworkError();
       const detail = error.message || error.details || error.hint || error.code || 'unknown error';
       throw new Error(`createRide failed: ${detail}`);
     }

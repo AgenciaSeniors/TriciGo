@@ -206,6 +206,9 @@
     "download_cta_subtitle": "Disponible para Android e iOS. Tu próximo viaje está a un toque."
   },
   "book": {
+    "wallet_short_msg": "No tienes saldo suficiente. Recarga o paga en efectivo.",
+    "wallet_short_recharge": "Recargar",
+    "wallet_short_pay_cash": "Pagar en efectivo",
     "back": "← Volver",
     "title": "Solicitar viaje",
     "subtitle": "Selecciona las ubicaciones para obtener una estimación de tarifa.",

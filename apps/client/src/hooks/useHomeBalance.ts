@@ -1,0 +1,103 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { walletService } from '@tricigo/api';
+import { logger } from '@tricigo/utils';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+
+/**
+ * The balance on the home card (TG-91).
+ *
+ * It used to start at 0 and keep 0 when the read failed: a rider who opened
+ * the app on a Wi-Fi without internet read "Saldo disponible 0 TC" with 4,150
+ * TC in the wallet. Now the card shows what is known:
+ *   - `live`: read from the server just now;
+ *   - `loading`: the read is on its way; `available` is the last balance read
+ *     on this phone, if any;
+ *   - `cached`: the read failed; `available` is the last balance read on this
+ *     phone ("Último saldo conocido");
+ *   - `unavailable`: the read failed and this phone never read one ("Sin
+ *     datos"). Never a made-up 0.
+ */
+export interface HomeBalance {
+  kind: 'loading' | 'live' | 'cached' | 'unavailable';
+  available: number | null;
+  anchorUsdCents: number | null;
+}
+
+const LOADING: HomeBalance = { kind: 'loading', available: null, anchorUsdCents: null };
+
+interface StoredBalance {
+  available: number;
+  anchorUsdCents: number | null;
+}
+
+const keyFor = (userId: string) => `@tricigo/last_balance:${userId}`;
+
+/** The last balance read for `userId` on this phone, or null. */
+export async function loadLastBalance(userId: string): Promise<StoredBalance | null> {
+  try {
+    const raw = await AsyncStorage.getItem(keyFor(userId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredBalance>;
+    if (typeof parsed.available !== 'number' || !Number.isFinite(parsed.available)) return null;
+    const anchor = typeof parsed.anchorUsdCents === 'number' && Number.isFinite(parsed.anchorUsdCents)
+      ? parsed.anchorUsdCents
+      : null;
+    return { available: parsed.available, anchorUsdCents: anchor };
+  } catch {
+    return null;
+  }
+}
+
+export async function saveLastBalance(userId: string, balance: StoredBalance): Promise<void> {
+  try {
+    await AsyncStorage.setItem(keyFor(userId), JSON.stringify(balance));
+  } catch {
+    // Best effort: the card still shows the live balance.
+  }
+}
+
+/** The home card's balance for `userId`, read again on focus and when the app comes back. */
+export function useHomeBalance(userId: string | undefined): HomeBalance {
+  const [balance, setBalance] = useState<HomeBalance>(LOADING);
+  const userRef = useRef(userId);
+  userRef.current = userId;
+
+  // Another account starts from nothing; then its stored balance, if any.
+  useEffect(() => {
+    setBalance(LOADING);
+    if (!userId) return;
+    let cancelled = false;
+    void loadLastBalance(userId).then((stored) => {
+      if (cancelled || !stored) return;
+      setBalance((cur) => {
+        if (cur.kind === 'loading') return { kind: 'loading', ...stored };
+        if (cur.kind === 'unavailable') return { kind: 'cached', ...stored };
+        return cur;
+      });
+    });
+    return () => { cancelled = true; };
+  }, [userId]);
+
+  const refresh = useCallback(() => {
+    if (!userId) return;
+    walletService
+      .getBalance(userId)
+      .then((b) => {
+        if (userRef.current !== userId) return;
+        const fresh = { available: b.available, anchorUsdCents: b.anchorUsdCents };
+        setBalance({ kind: 'live', ...fresh });
+        void saveLastBalance(userId, fresh);
+      })
+      .catch((err) => {
+        logger.warn('Failed to load wallet', { error: String(err) });
+        if (userRef.current !== userId) return;
+        setBalance((cur) =>
+          cur.available === null ? { ...cur, kind: 'unavailable' } : { ...cur, kind: 'cached' },
+        );
+      });
+  }, [userId]);
+
+  useRefreshOnFocus(refresh);
+  return balance;
+}

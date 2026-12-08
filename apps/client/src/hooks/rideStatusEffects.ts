@@ -9,7 +9,7 @@
 import i18next from 'i18next';
 import * as Notifications from 'expo-notifications';
 import Toast from 'react-native-toast-message';
-import { rideService } from '@tricigo/api';
+import { rideService, serverNowMs } from '@tricigo/api';
 import { triggerHaptic, trackEvent, playSound } from '@tricigo/utils';
 import { invalidatePredictionCache } from '@/services/predictionCache';
 import { scheduleLocalNotification } from '@/services/push.service';
@@ -33,6 +33,23 @@ export function muteCancelAnnouncementFor(ms: number): void {
 /** True while the rider's own cancel is still in flight. */
 export function isRiderCancelInFlight(now: number = Date.now()): boolean {
   return now < riderCancelInFlightUntil;
+}
+
+/**
+ * How old a cancellation can be and still be news (TG-80). The watcher only
+ * runs while the app is in front, so a search the server reaped while the
+ * phone was in a pocket is announced when the rider comes back. Coming back a
+ * few minutes later, that tells them what happened. An hour later, with other
+ * trips in between, "No encontramos conductor" had nothing to do with anything.
+ */
+export const CANCEL_NOTICE_MAX_AGE_MS = 15 * 60_000;
+
+/** Is this cancellation recent enough to announce? Server clock, so a phone set an hour off does not decide. */
+export function isFreshCancellation(ride: Pick<Ride, 'canceled_at'>, nowMs: number = serverNowMs()): boolean {
+  if (!ride.canceled_at) return true;
+  const at = Date.parse(ride.canceled_at);
+  if (!Number.isFinite(at)) return true;
+  return nowMs - at <= CANCEL_NOTICE_MAX_AGE_MS;
 }
 
 /**
@@ -145,6 +162,8 @@ export function fireRideStatusEffects(prevStatus: string | null | undefined, rid
     // The rider's own cancel already reports itself (rating impact toast in
     // cancelRide) — don't tell them their trip "was canceled" twice.
     if (isRiderCancelInFlight()) return;
+    // TG-80: an old cancellation is no longer news; the watcher just clears the screen.
+    if (!isFreshCancellation(ride)) return;
 
     triggerHaptic('error');
 
@@ -153,16 +172,15 @@ export function fireRideStatusEffects(prevStatus: string | null | undefined, rid
       // used to clear the screen in complete silence, which is exactly what
       // made riders think the app had swallowed their trip — and then their
       // next tap on "Cancelar" hit `ride_already_closed`.
-      Toast.show({
-        type: 'info',
-        text1: i18next.t('rider:ride.search_expired_title', { defaultValue: 'No encontramos conductor' }),
-        text2: i18next.t('rider:ride.search_expired_msg', { defaultValue: 'Nadie tomó tu viaje esta vez. Puedes pedirlo de nuevo.' }),
-        visibilityTime: 6000,
+      // The server reaps a search when the app stopped reporting it (closed,
+      // in the background, or offline), not because no driver took it: say so
+      // (TG-80). "No encontramos conductor" was not true.
+      const title = i18next.t('rider:ride.search_abandoned_title', { defaultValue: 'Cancelamos tu búsqueda' });
+      const body = i18next.t('rider:ride.search_abandoned_msg', {
+        defaultValue: 'Saliste de la app o te quedaste sin conexión. Pídelo de nuevo cuando quieras.',
       });
-      scheduleLocalNotification(
-        i18next.t('rider:ride.search_expired_title', { defaultValue: 'No encontramos conductor' }),
-        i18next.t('rider:ride.search_expired_msg', { defaultValue: 'Nadie tomó tu viaje esta vez. Puedes pedirlo de nuevo.' }),
-      );
+      Toast.show({ type: 'info', text1: title, text2: body, visibilityTime: 6000 });
+      scheduleLocalNotification(title, body);
       return;
     }
 

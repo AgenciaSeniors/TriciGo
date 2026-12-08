@@ -26,6 +26,13 @@ export interface TimeoutFetchOptions {
    * Must not throw and must not wait: the response is returned either way.
    */
   onUserTokenRejected?: () => void;
+  /**
+   * Called when a request never got an answer: no network, or our timeout.
+   * The app re-checks its connection on it (TG-91): NetInfo alone could take
+   * a minute to notice a Wi-Fi without internet. Not called when the caller
+   * aborted the request. Must not throw and must not wait.
+   */
+  onNetworkFailure?: () => void;
 }
 
 // Loosely typed (input/init: any) on purpose: the exact `fetch` signature
@@ -68,6 +75,14 @@ export function makeTimeoutFetch(options: TimeoutFetchOptions = {}) {
           } catch { /* recovery is best-effort; the caller still gets its response */ }
         }
         return adjustAuthResponse(String(url), res);
+      })
+      .catch((err: unknown) => {
+        if (options.onNetworkFailure && !callerSignal?.aborted) {
+          try {
+            options.onNetworkFailure();
+          } catch { /* best-effort: the caller still gets the error */ }
+        }
+        throw err;
       })
       .finally(() => clearTimeout(timer));
   };

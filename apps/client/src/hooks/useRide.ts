@@ -12,6 +12,8 @@ import { useRideStore } from '@/stores/ride.store';
 import { isMotoDeportivaRequestable, useMotoDeportivaStore } from '@/hooks/useMotoDeportivaStatus';
 import { muteCancelAnnouncementFor } from '@/hooks/rideStatusEffects';
 import { startRideWatcher } from '@/hooks/rideWatcher';
+import { isNetworkError, walletCoversFare } from '@tricigo/utils';
+import { getOnlineStatus } from '@tricigo/api';
 const SEARCH_TIMEOUT_MS = RIDE_CONFIG.SEARCH_TIMEOUT_MS;
 
 /**
@@ -429,10 +431,12 @@ export function useRideActions() {
         const userId = useAuthStore.getState().user?.id;
         if (userId) {
           const bal = await walletService.getBalance(userId);
-          // Bug 26: Add 20% buffer to account for surge pricing changes since estimate
-          if (bal.available < (selectedFare.estimated_fare_trc ?? 0) * 1.2) {
+          // Bug 26 / TG-81: the 20 % margin lives in walletCoversFare, shared with the booking card.
+          if (!walletCoversFare(bal.available, selectedFare.estimated_fare_trc ?? 0)) {
             isSubmittingRef.current = false;
             pendingRequestIdRef.current = null;
+            // TG-81: a toast alone was not seen over the booking sheet; the reason stays by the button.
+            setError(i18next.t('rider:ride.wallet_short_msg', { defaultValue: 'No tienes saldo suficiente. Recarga o paga en efectivo.' }));
             Toast.show({
               type: 'error',
               text1: i18next.t('rider:ride.insufficient_balance_title', { defaultValue: 'Saldo insuficiente' }),
@@ -445,10 +449,15 @@ export function useRideActions() {
         logger.warn('Balance check failed', { error: String(balErr) });
         isSubmittingRef.current = false;
         pendingRequestIdRef.current = null;
+        // TG-91: without internet say so, not "No se pudo verificar tu saldo".
+        const balMsg = isNetworkError(balErr)
+          ? getErrorMessage(balErr)
+          : i18next.t('rider:ride.balance_check_failed_msg', { defaultValue: 'No se pudo verificar tu saldo. Intenta de nuevo o cambia a efectivo.' });
+        setError(balMsg);
         Toast.show({
           type: 'error',
           text1: i18next.t('rider:ride.balance_check_failed_title', { defaultValue: 'Error de verificación' }),
-          text2: i18next.t('rider:ride.balance_check_failed_msg', { defaultValue: 'No se pudo verificar tu saldo. Intenta de nuevo o cambia a efectivo.' }),
+          text2: balMsg,
         });
         return;
       }
@@ -464,6 +473,7 @@ export function useRideActions() {
           if (bal.available < walletPart * 1.2) {
             isSubmittingRef.current = false;
             pendingRequestIdRef.current = null;
+            setError(i18next.t('rider:ride.insufficient_balance_mixed_msg', { defaultValue: 'No tienes suficiente saldo para la parte wallet del pago mixto. Ajusta el porcentaje o recarga tu wallet.' }));
             Toast.show({
               type: 'error',
               text1: i18next.t('rider:ride.insufficient_balance_mixed_title', { defaultValue: 'Saldo insuficiente' }),
@@ -476,6 +486,7 @@ export function useRideActions() {
         logger.warn('Mixed balance check failed', { error: String(balErr) });
         isSubmittingRef.current = false;
         pendingRequestIdRef.current = null;
+        setError(isNetworkError(balErr) ? getErrorMessage(balErr) : i18next.t('rider:ride.balance_check_failed_msg', { defaultValue: 'No se pudo verificar tu saldo. Intenta de nuevo o cambia a efectivo.' }));
         Toast.show({
           type: 'error',
           text1: i18next.t('rider:ride.balance_check_failed_title', { defaultValue: 'Error de verificación' }),
@@ -744,7 +755,8 @@ export function useRideActions() {
           // notify_driver_new_offer push). The old client-side retryMatchDrivers
           // only pushed to a findBestDrivers set that often had no ride_offer —
           // misleading and redundant, removed (ride-flow audit #18).
-          if (searchRetryCountRef.current <= RIDE_CONFIG.SEARCH_RETRY_ROUNDS) {
+          // TG-91: not while offline, where "ampliando" read as if all was well.
+          if (searchRetryCountRef.current <= RIDE_CONFIG.SEARCH_RETRY_ROUNDS && getOnlineStatus()) {
             Toast.show({
               type: 'info',
               text1: i18next.t('rider:ride.expanding_search', {

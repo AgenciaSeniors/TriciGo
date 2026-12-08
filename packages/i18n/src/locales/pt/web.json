@@ -206,6 +206,9 @@
     "contact_desc": "Nossa equipe de suporte está disponível para ajudar você."
   },
   "book": {
+    "wallet_short_msg": "Você não tem saldo suficiente. Recarregue ou pague em dinheiro.",
+    "wallet_short_recharge": "Recarregar",
+    "wallet_short_pay_cash": "Pagar em dinheiro",
     "back": "← Voltar",
     "title": "Pedir viagem",
     "subtitle": "Selecione os locais para obter uma estimativa de tarifa.",

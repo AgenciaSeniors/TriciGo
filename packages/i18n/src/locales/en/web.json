@@ -206,6 +206,9 @@
     "contact_desc": "Our support team is available to help you."
   },
   "book": {
+    "wallet_short_msg": "You don't have enough balance. Top up or pay in cash.",
+    "wallet_short_recharge": "Top up",
+    "wallet_short_pay_cash": "Pay in cash",
     "back": "← Back",
     "title": "Book a ride",
     "subtitle": "Select locations to get a fare estimate.",
