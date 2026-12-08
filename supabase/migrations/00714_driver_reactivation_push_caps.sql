@@ -21,6 +21,12 @@
 --     online at any time restarts the streak. 0 turns it off.
 -- The cooldown, the kill switch and every other filter are unchanged.
 --
+-- Coming online restarts the streak at the moment it happens: the trigger
+-- driver_profiles_reset_reactivation_streak (section 2) sets ignored_streak to 0
+-- when is_online turns true. A first version read driver_heartbeat_log at reminder
+-- time instead, which 00576 prunes after 30 days: with the kill switch off for a
+-- month, a driver who had come online lost the reset and got the 7-day rest anyway.
+--
 -- The patch is applied in place on the live body (md5-guarded) so it cannot
 -- lose the 00679 and 00685 lines. A later redefinition of this function has to
 -- keep the "-- 00714" lines.
@@ -42,7 +48,7 @@ ON CONFLICT (key) DO NOTHING;
 DO $patch$
 DECLARE
   c_live CONSTANT text := 'dc738b434302e9f010ca8ff28d72b125';  -- prod on 2026-12-04 (after 00685)
-  c_new  CONSTANT text := '402135b9becf4b57411e6ccf626a095f';
+  c_new  CONSTANT text := '028212856e674508b0f386c9b836a1d6';
   v_md5  text;
   v_def  text;
   v_out  text;
@@ -61,21 +67,17 @@ DECLARE
             OR (v_daily_cap > 0 AND p.push_day = v_today AND p.pushes_today >= v_daily_cap)
             -- 00714 (TG-42): v_ignored_limit reminders in a row without coming online
             -- earn a v_pause_days rest; coming online since the last one lifts it.
+            -- (Coming online sets the streak back to 0: driver_profiles_reset_reactivation_streak.)
             OR (v_ignored_limit > 0
                 AND p.ignored_streak >= v_ignored_limit
-                AND p.last_pushed_at > now() - make_interval(days => v_pause_days)
-                AND NOT EXISTS (
-                  SELECT 1 FROM driver_heartbeat_log h
-                  WHERE h.driver_profile_id = p.driver_profile_id
-                    AND h.is_online
-                    AND h.beat_at > p.last_pushed_at))
+                AND p.last_pushed_at > now() - make_interval(days => v_pause_days))
           )
       )$a$;
   b_old text := $b$      INSERT INTO driver_reactivation_pushes (driver_profile_id, last_pushed_at)
       SELECT unnest(v_dp_ids), now()
       ON CONFLICT (driver_profile_id) DO UPDATE SET last_pushed_at = now();$b$;
-  b_new text := $b$      -- 00714 (TG-42): count the day's reminders and the ignored streak. The
-      -- streak restarts at 1 when the driver came online since the previous one.
+  b_new text := $b$      -- 00714 (TG-42): count the day's reminders and the ignored streak. Coming
+      -- online sets the streak back to 0 (driver_profiles_reset_reactivation_streak).
       INSERT INTO driver_reactivation_pushes AS p
              (driver_profile_id, last_pushed_at, push_day, pushes_today, ignored_streak)
       SELECT unnest(v_dp_ids), now(), v_today, 1, 1
@@ -83,14 +85,7 @@ DECLARE
         last_pushed_at = now(),
         push_day       = v_today,
         pushes_today   = CASE WHEN p.push_day = v_today THEN p.pushes_today + 1 ELSE 1 END,
-        ignored_streak = CASE
-          WHEN EXISTS (
-            SELECT 1 FROM driver_heartbeat_log h
-            WHERE h.driver_profile_id = p.driver_profile_id
-              AND h.is_online
-              AND h.beat_at > p.last_pushed_at) THEN 1
-          ELSE p.ignored_streak + 1
-        END;$b$;
+        ignored_streak = p.ignored_streak + 1;$b$;
   c_old text := $c$  v_body         TEXT;
 BEGIN$c$;
   c_new_txt text := $c$  v_body         TEXT;
@@ -139,6 +134,39 @@ BEGIN
 END
 $patch$;
 
+-- ─── 2. Coming online restarts the streak, durably ───
+-- An AFTER trigger: it never stops a driver from going online. A failure (or a
+-- lock held longer than 2 s by the reminder run) is a WARNING and the streak keeps
+-- its value; at worst the driver rests once more than they should.
+CREATE OR REPLACE FUNCTION public.tg_driver_profiles_reset_reactivation_streak()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+ SET lock_timeout TO '2s'
+AS $fn$
+BEGIN
+  BEGIN
+    UPDATE driver_reactivation_pushes
+       SET ignored_streak = 0
+     WHERE driver_profile_id = NEW.id
+       AND ignored_streak <> 0;
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'driver_profiles_reset_reactivation_streak (driver %): % %', NEW.id, SQLSTATE, SQLERRM;
+  END;
+  RETURN NULL;
+END;
+$fn$;
+
+REVOKE ALL ON FUNCTION public.tg_driver_profiles_reset_reactivation_streak() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS driver_profiles_reset_reactivation_streak ON public.driver_profiles;
+CREATE TRIGGER driver_profiles_reset_reactivation_streak
+  AFTER UPDATE OF is_online ON public.driver_profiles
+  FOR EACH ROW
+  WHEN (NEW.is_online IS TRUE AND OLD.is_online IS DISTINCT FROM TRUE)
+  EXECUTE FUNCTION public.tg_driver_profiles_reset_reactivation_streak();
+
 -- Self-checks.
 DO $check$
 BEGIN
@@ -155,6 +183,15 @@ BEGIN
   IF (SELECT prosecdef FROM pg_proc
        WHERE oid = 'public.notify_offline_drivers_for_searching_rides()'::regprocedure) IS NOT TRUE THEN
     RAISE EXCEPTION '00714: notify_offline_drivers_for_searching_rides is no longer SECURITY DEFINER';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger
+                  WHERE tgname = 'driver_profiles_reset_reactivation_streak'
+                    AND tgrelid = 'public.driver_profiles'::regclass AND tgenabled <> 'D') THEN
+    RAISE EXCEPTION '00714: the streak reset trigger is missing or disabled';
+  END IF;
+  IF (SELECT prosrc FROM pg_proc WHERE oid = 'public.notify_offline_drivers_for_searching_rides()'::regprocedure)
+       LIKE '%driver_heartbeat_log%' THEN
+    RAISE EXCEPTION '00714: the reminder still reads driver_heartbeat_log, which is pruned after 30 days';
   END IF;
 END
 $check$;

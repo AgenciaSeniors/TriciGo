@@ -16,7 +16,7 @@ CONN="-h ${PGHOST:-127.0.0.1} -p ${PGPORT:-5433} -U ${PGUSER:-pgtest}"
 export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
 DB="${PGDB:-pr714}"
 AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
-NEW_MD5=402135b9becf4b57411e6ccf626a095f
+NEW_MD5=028212856e674508b0f386c9b836a1d6
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
@@ -46,13 +46,13 @@ checks(){
   val "T1 D1 counts 1 today, streak 1" "${ROW}1'" "1/1/true" "$db"
   val "T2 the 30-minute cooldown still holds" "$CALL" "0" "$db"
 
-  # Half an hour later. D1 already had 2 today; D3 ignored 5 in a row; D4 too, but came online since;
-  # D5's counter is from yesterday.
+  # Half an hour later. D1 already had 2 today; D3 ignored 5 in a row; D4 too, but came online since
+  # (online and offline again: the trigger sets its streak to 0); D5's counter is from yesterday.
   run "$db" "UPDATE driver_reactivation_pushes SET last_pushed_at = now() - interval '31 minutes';
              UPDATE driver_reactivation_pushes SET pushes_today = 2 WHERE driver_profile_id = 'd0000000-0000-0000-0000-000000000001';
              UPDATE driver_reactivation_pushes SET ignored_streak = 5 WHERE driver_profile_id IN ('d0000000-0000-0000-0000-000000000003', 'd0000000-0000-0000-0000-000000000004');
-             INSERT INTO driver_heartbeat_log VALUES ('d0000000-0000-0000-0000-000000000004', now() - interval '10 minutes', true);
-             INSERT INTO driver_heartbeat_log VALUES ('d0000000-0000-0000-0000-000000000003', now() - interval '40 minutes', true);
+             UPDATE driver_profiles SET is_online = true WHERE id = 'd0000000-0000-0000-0000-000000000004';
+             UPDATE driver_profiles SET is_online = false WHERE id = 'd0000000-0000-0000-0000-000000000004';
              UPDATE driver_reactivation_pushes SET push_day = $TODAY - 1, pushes_today = 9 WHERE driver_profile_id = 'd0000000-0000-0000-0000-000000000005';" >/dev/null
   val "T3 the cap and the rest leave out D1 and D3" "$CALL" "3" "$db"
   val "T3 the batch goes to D2, D4 and D5" "$PUSHED" "2,4,5" "$db"
@@ -60,12 +60,11 @@ checks(){
   val "T3 D4 came online since the last one: streak back to 1" "${ROW}4'" "2/1/true" "$db"
   val "T3 D5: a new day restarts the count" "${ROW}5'" "1/2/true" "$db"
   val "T3 D1 is untouched (2 today)" "${ROW}1'" "2/1/true" "$db"
-  val "T3 D3 is untouched (resting, online only before the last reminder)" "${ROW}3'" "1/5/true" "$db"
+  val "T3 D3 is untouched (resting, never online since)" "${ROW}3'" "1/5/true" "$db"
 
   # A week later D3's rest is over (and it never came online in between): one more reminder,
   # and the streak keeps counting.
-  run "$db" "DELETE FROM driver_heartbeat_log WHERE driver_profile_id = 'd0000000-0000-0000-0000-000000000003';
-             UPDATE driver_reactivation_pushes SET last_pushed_at = now() - interval '8 days', push_day = $TODAY - 8 WHERE driver_profile_id = 'd0000000-0000-0000-0000-000000000003';
+  run "$db" "UPDATE driver_reactivation_pushes SET last_pushed_at = now() - interval '8 days', push_day = $TODAY - 8 WHERE driver_profile_id = 'd0000000-0000-0000-0000-000000000003';
              UPDATE driver_reactivation_pushes SET last_pushed_at = now() - interval '1 minute' WHERE driver_profile_id <> 'd0000000-0000-0000-0000-000000000003';" >/dev/null
   val "T4 after the rest D3 gets one more" "$CALL" "1" "$db"
   val "T4 D3: streak 6" "${ROW}3'" "1/6/true" "$db"
@@ -80,6 +79,32 @@ checks(){
   run "$db" "UPDATE driver_reactivation_pushes SET last_pushed_at = now() - interval '31 minutes';
              UPDATE platform_config SET value = 'false' WHERE key = 'reactivation_push_enabled';" >/dev/null
   val "T6 the kill switch still stops everything" "$CALL" "0" "$db"
+
+  # The review's case: streak 5, the driver comes online, the reminders stay off for more than
+  # the 30 days driver_heartbeat_log keeps (00576). The reset must survive the pruning.
+  run "$db" "UPDATE platform_config SET value = 'true' WHERE key = 'reactivation_push_enabled';
+             UPDATE platform_config SET value = '2' WHERE key = 'reactivation_push_daily_cap';
+             UPDATE platform_config SET value = '5' WHERE key = 'reactivation_push_ignored_limit';
+             UPDATE driver_reactivation_pushes SET ignored_streak = 5, last_pushed_at = now() - interval '40 days', push_day = $TODAY - 40
+              WHERE driver_profile_id = 'd0000000-0000-0000-0000-000000000002';" >/dev/null
+  run "$db" "UPDATE driver_profiles SET is_online = true WHERE id = 'd0000000-0000-0000-0000-000000000002'" >/dev/null
+  val "T7 coming online sets the streak to 0 at once" "SELECT ignored_streak FROM driver_reactivation_pushes WHERE driver_profile_id = 'd0000000-0000-0000-0000-000000000002'" "0" "$db"
+  run "$db" "UPDATE driver_profiles SET is_online = false WHERE id = 'd0000000-0000-0000-0000-000000000002';
+             DELETE FROM driver_heartbeat_log;
+             UPDATE driver_reactivation_pushes SET last_pushed_at = now() - interval '1 minute' WHERE driver_profile_id <> 'd0000000-0000-0000-0000-000000000002';" >/dev/null
+  val "T7 after the heartbeat log is pruned, the next reminder still goes" "$CALL" "1" "$db"
+  val "T7 and starts a streak of 1, not 6 (no 7-day rest)" "${ROW}2'" "1/1/true" "$db"
+  run "$db" "UPDATE driver_reactivation_pushes SET last_pushed_at = now() - interval '31 minutes' WHERE driver_profile_id = 'd0000000-0000-0000-0000-000000000002'" >/dev/null
+  val "T7 half an hour later it is reminded again (no rest)" "$CALL" "1" "$db"
+
+  # The trigger never stops a driver from going online, even when the reset fails.
+  run "$db" "UPDATE driver_reactivation_pushes SET ignored_streak = 3 WHERE driver_profile_id = 'd0000000-0000-0000-0000-000000000003';
+             ALTER TABLE driver_reactivation_pushes ADD CONSTRAINT t8_no_zero CHECK (ignored_streak > 0) NOT VALID;" >/dev/null
+  local w; w=$(run "$db" "UPDATE driver_profiles SET is_online = true WHERE id = 'd0000000-0000-0000-0000-000000000003'")
+  if echo "$w" | grep -q "WARNING:  driver_profiles_reset_reactivation_streak"; then ok "T8 a failing reset is a WARNING"; else ko "T8 a failing reset is a WARNING" "got [$w]"; fi
+  val "T8 and the driver is online anyway" "SELECT is_online FROM driver_profiles WHERE id = 'd0000000-0000-0000-0000-000000000003'" "t" "$db"
+  val "T8 and the streak keeps its value" "SELECT ignored_streak FROM driver_reactivation_pushes WHERE driver_profile_id = 'd0000000-0000-0000-0000-000000000003'" "3" "$db"
+  run "$db" "ALTER TABLE driver_reactivation_pushes DROP CONSTRAINT t8_no_zero" >/dev/null
 }
 
 echo "== reset database =="
