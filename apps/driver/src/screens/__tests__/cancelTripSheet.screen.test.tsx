@@ -9,7 +9,9 @@ import {
 } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
-import { CancelTripSheet, PREVIEW_TIMEOUT_MS } from '@/components/trip/CancelTripSheet';
+import {
+  CancelTripSheet, PREVIEW_MAX_STALE, PREVIEW_RECHECK_MS, PREVIEW_TIMEOUT_MS,
+} from '@/components/trip/CancelTripSheet';
 import type { CancellationReasonCode } from '@tricigo/types';
 
 const D = { ns: 'driver' };
@@ -25,6 +27,11 @@ function previewBody(req: { body: unknown }): Record<string, unknown> {
   return { kind: 'counted', counted: true, strike: 1, pause_minutes: 15, pause_until: '2026-12-05T16:15:00Z',
            grace_seconds: 120, window_days: 7 };
 }
+
+const graceUntil = (at: number) => ({
+  kind: 'grace', counted: false, strike: null, pause_minutes: 0, grace_seconds: 120, window_days: 7,
+  changes_at: new Date(at).toISOString(),
+});
 
 const COUNTED = { kind: 'counted', counted: true, strike: 1, pause_minutes: 15, pause_until: '2026-12-05T16:15:00Z',
                  grace_seconds: 120, window_days: 7, changes_at: null };
@@ -195,6 +202,73 @@ describe('driver cancel sheet', () => {
     expect(screenText()).not.toContain('no recibirás ofertas');
     await press(getButton(tr('trip.cancel_submit', D)));
     expect(onConfirm).toHaveBeenCalledWith('changed_plans', null);
+  });
+
+  it('an answer that arrives already expired is not shown, and the sheet asks again', async () => {
+    const second = held();
+    let calls = 0;
+    backend.onPath('/rest/v1/rpc/preview_driver_cancellation', () => {
+      calls += 1;
+      return calls === 1 ? json(graceUntil(Date.now() - 1000)) : second.answer;
+    });
+    await open();
+    await press(getButton(tr('trip.cancel_reason_too_far', D)));
+    await waitFor(() => expect(calls).toBe(1));
+    expect(screenText()).not.toContain(tr('trip.cancel_effect_grace', D));
+    expect(screenText()).toContain(tr('trip.cancel_effect_loading', D));
+    expect(isDisabled(getButton(tr('trip.cancel_submit', D)))).toBe(true);
+    await press(getButton(tr('trip.cancel_submit', D)));
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    await waitFor(() => expect(calls).toBe(2), 3000);
+    expect(screenText()).not.toContain(tr('trip.cancel_effect_grace', D));
+    expect(isDisabled(getButton(tr('trip.cancel_submit', D)))).toBe(true);
+    second.give(COUNTED);
+    await waitFor(() => expect(screenText()).toContain('no recibirás ofertas durante 15 minutos'));
+    await press(getButton(tr('trip.cancel_submit', D)));
+    expect(onConfirm).toHaveBeenCalledWith('too_far', null);
+  });
+
+  it('answers that keep arriving expired count as unknown, and the driver can cancel', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-05T16:00:00Z') });
+    let calls = 0;
+    backend.onPath('/rest/v1/rpc/preview_driver_cancellation', () => {
+      calls += 1;
+      return json(graceUntil(Date.now() - 1000));
+    });
+    await open();
+    await press(getButton(tr('trip.cancel_reason_too_far', D)));
+    for (let i = 1; i < PREVIEW_MAX_STALE; i++) {
+      expect(isDisabled(getButton(tr('trip.cancel_submit', D)))).toBe(true);
+      await advance(PREVIEW_RECHECK_MS);
+    }
+    expect(calls).toBe(PREVIEW_MAX_STALE);
+    expect(screenText()).not.toContain(tr('trip.cancel_effect_grace', D));
+    expect(screenText()).not.toContain(tr('trip.cancel_effect_loading', D));
+    await press(getButton(tr('trip.cancel_submit', D)));
+    expect(onConfirm).toHaveBeenCalledWith('too_far', null);
+  });
+
+  it('a tap after the verdict expired asks again instead of confirming', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-05T16:00:00Z') });
+    let calls = 0;
+    backend.onPath('/rest/v1/rpc/preview_driver_cancellation', () => {
+      calls += 1;
+      return calls === 1 ? json(graceUntil(Date.now() + 60_000)) : json(COUNTED);
+    });
+    await open();
+    await press(getButton(tr('trip.cancel_reason_too_far', D)));
+    expect(screenText()).toContain(tr('trip.cancel_effect_grace', D));
+
+    // The phone slept: the clock moved past changes_at, the timer has not run yet.
+    vi.setSystemTime(new Date('2026-12-05T16:02:00Z'));
+    await press(getButton(tr('trip.cancel_submit', D)));
+    expect(onConfirm).not.toHaveBeenCalled();
+    await advance(0);
+    expect(calls).toBe(2);
+    expect(screenText()).toContain('no recibirás ofertas durante 15 minutos');
+    await press(getButton(tr('trip.cancel_submit', D)));
+    expect(onConfirm).toHaveBeenCalledWith('too_far', null);
   });
 
   it('"Elegir otro motivo" goes back to the list', async () => {

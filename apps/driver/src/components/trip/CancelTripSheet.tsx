@@ -10,8 +10,9 @@
 // changes_at, and the sheet asks again then: it never shows a promise the server would not keep.
 // "Cancelar viaje" waits for the verdict of the chosen reason: it is off while the verdict loads and
 // again from changes_at until the new one comes, so the driver never confirms on a consequence
-// they have not seen or that expired. A verdict that fails, or takes over PREVIEW_TIMEOUT_MS, is
-// unknown: no line, and the driver can cancel.
+// they have not seen or that expired. An answer whose changes_at already passed when it arrives is
+// not shown: the sheet asks again. A verdict that fails, takes over PREVIEW_TIMEOUT_MS, or keeps
+// arriving expired, is unknown: no line, and the driver can cancel.
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react';
@@ -61,6 +62,17 @@ const c = midnightEmber;
 
 /** After this long without an answer the verdict counts as unknown and the driver can cancel. */
 export const PREVIEW_TIMEOUT_MS = 10_000;
+/** An answer that arrives already expired is asked again this much later... */
+export const PREVIEW_RECHECK_MS = 1_000;
+/** ...up to this many times in a row; then the verdict counts as unknown. */
+export const PREVIEW_MAX_STALE = 3;
+
+/** True when the verdict says it changes at a moment the server's clock has already passed. */
+function expired(p: DriverCancellationPreview | null | undefined): boolean {
+  if (!p?.changes_at) return false;
+  const at = Date.parse(p.changes_at);
+  return Number.isFinite(at) && at <= serverNowMs();
+}
 
 export function CancelTripSheet({ visible, rideId, initialReason = null, onClose, onConfirm }: Props) {
   const { t } = useTranslation('driver');
@@ -75,8 +87,9 @@ export function CancelTripSheet({ visible, rideId, initialReason = null, onClose
 
   // Asks the server what cancelling with this reason does. The line goes back to "Revisando…" (and
   // the button off) until the answer comes: a new reason, and a verdict that expired, both start
-  // over. No answer in PREVIEW_TIMEOUT_MS counts as unknown.
-  const askPreview = (code: CancellationReasonCode) => {
+  // over. No answer in PREVIEW_TIMEOUT_MS counts as unknown. An answer that is already expired when
+  // it arrives is dropped and asked again; after PREVIEW_MAX_STALE of those it counts as unknown.
+  const askPreview = (code: CancellationReasonCode, stale = 0) => {
     setPreview(undefined);
     const id = ++request.current;
     let done = false;
@@ -84,7 +97,18 @@ export function CancelTripSheet({ visible, rideId, initialReason = null, onClose
       if (done) return;
       done = true;
       clearTimeout(timer);
-      if (request.current === id) setPreview(p);
+      if (request.current !== id) return;
+      if (expired(p)) {
+        if (stale + 1 < PREVIEW_MAX_STALE) {
+          setTimeout(() => {
+            if (request.current === id) askPreview(code, stale + 1);
+          }, PREVIEW_RECHECK_MS);
+          return;
+        }
+        setPreview(null);
+        return;
+      }
+      setPreview(p);
     };
     const timer = setTimeout(() => settle(null), PREVIEW_TIMEOUT_MS);
     rideService.previewDriverCancellation(rideId, code).then(settle, () => settle(null));
@@ -110,15 +134,15 @@ export function CancelTripSheet({ visible, rideId, initialReason = null, onClose
   }, [visible, initialReason]);
 
   // The verdict changes by itself at changes_at (server time): it is dropped right then and asked
-  // again. A changes_at already past by the server's clock is asked again after 1 s, so a clock
-  // that disagrees never makes a tight loop.
+  // again. An answer is never shown with a changes_at already past (see askPreview), so the timer is
+  // always ahead; the 1 s floor only guards a clock that moved in between.
   const changesAt = preview?.changes_at ?? null;
   useEffect(() => {
     if (!visible || !reason || !changesAt) return undefined;
     const at = Date.parse(changesAt);
     if (!Number.isFinite(at)) return undefined;
     const left = at - serverNowMs();
-    const timer = setTimeout(() => askPreview(reason), left > 0 ? left : 1000);
+    const timer = setTimeout(() => askPreview(reason), left > 0 ? left : PREVIEW_RECHECK_MS);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, reason, changesAt]);
@@ -133,6 +157,16 @@ export function CancelTripSheet({ visible, rideId, initialReason = null, onClose
   const required = cancelNoteRequired(reason);
   // The verdict of this reason is known (or known to be unknown): only then can it be confirmed.
   const canSend = canSendCancellation(reason, note) && preview !== undefined;
+  // Checked again on the tap: timers run late in the background, so the verdict can have expired
+  // with the button still on. Then it is asked again instead of confirming.
+  const confirm = () => {
+    if (!canSend || !reason) return;
+    if (expired(preview)) {
+      askPreview(reason);
+      return;
+    }
+    onConfirm(reason, note.trim() || null);
+  };
   const consequence = preview === undefined
     ? t('trip.cancel_effect_loading', { defaultValue: 'Revisando qué pasa si cancelas…' })
     : cancelConsequence(preview, t, formatTime);
@@ -239,7 +273,7 @@ export function CancelTripSheet({ visible, rideId, initialReason = null, onClose
                 </Text>
               ) : null}
               <Pressable
-                onPress={() => canSend && onConfirm(reason, note.trim() || null)}
+                onPress={confirm}
                 disabled={!canSend}
                 accessibilityRole="button"
                 accessibilityState={{ disabled: !canSend }}
