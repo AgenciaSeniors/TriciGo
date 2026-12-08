@@ -27,7 +27,10 @@ INSERT INTO public.users (id, role, is_active, is_test, full_name) VALUES
   ('a7320000-0000-4000-8000-000000000008', 'operator', false, false, 'Operador Bloqueado'),
   ('a7320000-0000-4000-8000-000000000009', 'customer', true, false, 'Luis Díaz'),
   ('a7320000-0000-4000-8000-00000000000a', 'customer', true, false, 'Rosa Vega'),
-  ('a7320000-0000-4000-8000-00000000000c', 'customer', true, false, NULL);
+  ('a7320000-0000-4000-8000-00000000000c', 'customer', true, false, NULL),
+  ('a7320000-0000-4000-8000-00000000000d', 'customer', true, false, 'Pedro Sin Chofer'),
+  -- The platform account (…0001) that signs the apology: blocked since 00604, never a recipient.
+  ('00000000-0000-0000-0000-000000000001', 'admin', false, false, 'TriciGo');
 
 -- ── 1. A new ticket from the app ─────────────────────────────
 BEGIN;
@@ -143,6 +146,38 @@ VALUES ('c7320000-0000-4000-8000-000000000003', 'a7320000-0000-4000-8000-0000000
 SELECT rehearsal.expect('2c support''s messages and other people''s tell nobody',
   (SELECT count(*) FROM rehearsal.pushes('support-ticket-staff-alert', 'c7320000-0000-4000-8000-000000000003')) = 2,
   (SELECT count(*)::text FROM rehearsal.pushes('support-ticket-staff-alert', 'c7320000-0000-4000-8000-000000000003')));
+
+-- ── 2b. A ticket the server opens: the missed-ride apology (00681) ─
+-- The cron runs grant_missed_ride_apologies as its owner, with no JWT: one waiting_user ticket per
+-- person, up to 50 a minute, and support's message in it. None of that tells the team; the person's
+-- answer in the ticket does.
+DELETE FROM public.rate_limits;
+BEGIN;
+SET LOCAL ROLE postgres;
+SELECT set_config('request.jwt.claim.sub', '', true);
+INSERT INTO public.support_tickets (id, user_id, ride_id, category, subject, status, priority)
+VALUES ('c7320000-0000-4000-8000-00000000000d', 'a7320000-0000-4000-8000-00000000000d', NULL, 'ride_issue',
+        'Disculpa por tu viaje sin chofer', 'waiting_user', 'low');
+INSERT INTO public.ticket_messages (ticket_id, sender_id, message, is_admin)
+VALUES ('c7320000-0000-4000-8000-00000000000d', '00000000-0000-0000-0000-000000000001',
+        'Hola Pedro, sentimos que no encontraras chofer para tu viaje.', true);
+COMMIT;
+SELECT rehearsal.expect('2d the apology ticket and its message tell nobody',
+  EXISTS (SELECT 1 FROM public.support_tickets WHERE id = 'c7320000-0000-4000-8000-00000000000d' AND status = 'waiting_user')
+  AND NOT EXISTS (SELECT 1 FROM public.rehearsal_http h WHERE h.body->'data'->>'ticket_id' = 'c7320000-0000-4000-8000-00000000000d'),
+  (SELECT string_agg(h.label || ' ' || (h.body->>'title'), ' | ') FROM public.rehearsal_http h
+    WHERE h.body->'data'->>'ticket_id' = 'c7320000-0000-4000-8000-00000000000d'));
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', 'a7320000-0000-4000-8000-00000000000d', true);
+INSERT INTO public.ticket_messages (ticket_id, sender_id, message)
+VALUES ('c7320000-0000-4000-8000-00000000000d', 'a7320000-0000-4000-8000-00000000000d', 'Gracias, ¿cuándo se aplica?');
+COMMIT;
+SELECT rehearsal.expect('2e the person''s answer in the apology ticket tells the team',
+  (SELECT count(*) FROM rehearsal.pushes('support-ticket-staff-alert', 'c7320000-0000-4000-8000-00000000000d') h
+    WHERE h.body->>'title' = 'Mensaje en un ticket · Pedro S.' AND h.body->>'body' = 'Gracias, ¿cuándo se aplica?'
+      AND rehearsal.recipients(h.body) = 'a7320000-0000-4000-8000-000000000004,a7320000-0000-4000-8000-000000000005,a7320000-0000-4000-8000-000000000006') = 1,
+  (SELECT string_agg(rehearsal.recipients(h.body), ' | ') FROM rehearsal.pushes('support-ticket-staff-alert', 'c7320000-0000-4000-8000-00000000000d') h));
 
 -- ── 3. Support answers ───────────────────────────────────────
 BEGIN;

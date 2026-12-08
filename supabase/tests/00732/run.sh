@@ -66,6 +66,9 @@ if [ "$MIG" != none ]; then
   U=a7320000-0000-4000-8000-00000000000b
   db -c "INSERT INTO public.users (id, role, full_name) VALUES ('$U', 'customer', 'Pepe Lock')" >/dev/null
   KEY="support-ticket-staff:$U"
+  # The holder and the ticket must fall in the same minute window (check_rate_limit's key): start
+  # well before the minute changes, or the ticket uses the next window and never waits.
+  s=$(date +%S); while (( 10#$s >= 50 )); do sleep 1; s=$(date +%S); done
   db -c "BEGIN; INSERT INTO public.rate_limits (key, window_start, count)
            VALUES ('$KEY', to_timestamp(floor(extract(epoch FROM now()) / 60) * 60), 0)
            ON CONFLICT (key, window_start) DO UPDATE SET count = 0;

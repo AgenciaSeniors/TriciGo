@@ -20,7 +20,9 @@ Jira: TG-94. Migration: 00732. Rehearsal: `supabase/tests/00732/run.sh`.
 - `_support_ticket_push(label, rpc, ticket, user_ids, title, body, category, data)`: one call to
   `send-push` through `cron_http_post`. Never fails its caller: no service key or any error is
   logged in `rpc_attempt_log` (`push_failed`, with the label). SECURITY DEFINER, no client grants.
-- `_support_ticket_staff_alert()`: AFTER INSERT trigger on `support_tickets` (a new ticket) and on
+- `_support_ticket_staff_alert()`: AFTER INSERT trigger on `support_tickets` (a new ticket, only when
+  it is `open`: every ticket a client inserts is, by the 00653 guard; the missed-ride apology of 00681
+  opens `waiting_user` tickets, up to 50 a minute, and must not alert anyone) and on
   `ticket_messages` (a message the ticket's owner wrote, `is_admin = false`). Pushes every active
   admin, super_admin and operator except the owner, label `support-ticket-staff-alert`, category
   `system`, `data.event = 'support_ticket_staff'` and `data.url` = the panel's support page with the
@@ -68,3 +70,6 @@ Jira: TG-94. Migration: 00732. Rehearsal: `supabase/tests/00732/run.sh`.
 - The daily team digest (00656) is not applied in prod: tickets are not added to it.
 - A user reply on a `waiting_user` ticket does not move it back to `in_progress`.
 - Point 5 (subject text lost in the simulator): to check on a real phone.
+- No team-wide or daily cap: one account can still cause 60 alerts an hour (as the SOS alert).
+- Marketing answers tickets but is not among the alert recipients (the task asks for operators
+  and admins).

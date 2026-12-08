@@ -10,8 +10,8 @@
 --   _support_ticket_push         one send-push call through cron_http_post; never fails its caller:
 --                                no service key or any error is logged in rpc_attempt_log
 --                                (push_failed, with the label)
---   _support_ticket_staff_alert  AFTER INSERT on support_tickets (a new ticket) and on
---                                ticket_messages (a message the ticket's owner wrote): a push to
+--   _support_ticket_staff_alert  AFTER INSERT on support_tickets (a new ticket the person opened)
+--                                and on ticket_messages (a message the ticket's owner wrote): a push to
 --                                every active admin, super_admin and operator except the owner,
 --                                label support-ticket-staff-alert, one per person per minute. Its
 --                                own block: a failure is logged (alert_failed) and the insert goes
@@ -81,7 +81,11 @@ END
 $function$;
 
 -- ── B. The team hears of a ticket ───────────────────────────
--- A new ticket, or a message its owner wrote. Support's answers (is_admin, also marketing's direct
+-- A new ticket the person opened, or a message its owner wrote. Only an open ticket: the client
+-- guard (00653) makes every ticket a client inserts open, and the server's own tickets need nobody
+-- (the missed-ride apology, 00681, opens one waiting_user ticket per person, up to 50 a minute,
+-- each of another person, so the per-person limit would not hold them back). The trigger's WHEN
+-- clause skips them; the person's answer in such a ticket does tell the team. Support's answers (is_admin, also marketing's direct
 -- inserts, 00663) and anyone else's messages tell nobody. The title carries the person's first name
 -- and initial (_third_party_person_name) and "[Prueba] " for a test account; the body, the subject
 -- or the message, cut at 120 characters.
@@ -190,7 +194,8 @@ REVOKE ALL ON FUNCTION public._support_ticket_staff_alert() FROM PUBLIC, anon, a
 
 CREATE OR REPLACE TRIGGER support_tickets_staff_alert
   AFTER INSERT ON public.support_tickets
-  FOR EACH ROW EXECUTE FUNCTION public._support_ticket_staff_alert();
+  FOR EACH ROW WHEN (NEW.status = 'open')
+  EXECUTE FUNCTION public._support_ticket_staff_alert();
 
 CREATE OR REPLACE TRIGGER ticket_messages_staff_alert
   AFTER INSERT ON public.ticket_messages
@@ -308,17 +313,17 @@ BEGIN
   END IF;
 
   -- The two triggers: AFTER INSERT FOR EACH ROW (tgtype 5), enabled, on the alert function; the
-  -- message one only for messages that are not support's.
+  -- ticket one only for open tickets, the message one only for messages that are not support's.
   SELECT string_agg(e.tbl || '.' || e.tg, ', ') INTO v_got
-  FROM (VALUES ('support_tickets', 'support_tickets_staff_alert', false),
-               ('ticket_messages', 'ticket_messages_staff_alert', true)) AS e(tbl, tg, has_when)
+  FROM (VALUES ('support_tickets', 'support_tickets_staff_alert', '%WHEN ((new.status = ''open''::text))%'),
+               ('ticket_messages', 'ticket_messages_staff_alert', '%WHEN ((NOT COALESCE(new.is_admin, false)))%'))
+       AS e(tbl, tg, want_when)
   WHERE NOT EXISTS (
     SELECT 1 FROM pg_trigger t
     WHERE t.tgrelid = ('public.' || e.tbl)::regclass AND t.tgname = e.tg AND NOT t.tgisinternal
       AND t.tgenabled = 'O' AND t.tgtype = 5
       AND t.tgfoid = 'public._support_ticket_staff_alert()'::regprocedure
-      AND (t.tgqual IS NOT NULL) = e.has_when
-      AND (NOT e.has_when OR pg_get_triggerdef(t.oid) LIKE '%WHEN ((NOT COALESCE(new.is_admin, false)))%'));
+      AND pg_get_triggerdef(t.oid) LIKE e.want_when);
   IF v_got IS NOT NULL THEN
     RAISE EXCEPTION '00732: triggers missing, disabled or not as written: %', v_got;
   END IF;
