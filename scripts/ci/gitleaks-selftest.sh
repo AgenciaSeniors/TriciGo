@@ -2,6 +2,8 @@
 # Proves the gitleaks binary, the configuration and the scan passes work before the real scan:
 #   - a planted token must be found;
 #   - the public values of the allowlist must not be;
+#   - another 32-hex value in the same line as an allowlisted function md5 must still be found:
+#     the allowlist matches exact values, not the shape of the line;
 #   - a token added only by a merge commit must be found by scripts/ci/gitleaks-scan.sh;
 #   - an inline allow comment must fail scripts/ci/gitleaks-scan.sh.
 #   scripts/ci/gitleaks-selftest.sh <path-to-gitleaks> [<path-to-.gitleaks.toml>]
@@ -53,12 +55,27 @@ printf '[extend]\nuseDefault = true\n' > "$work/defaults-only.toml"
 public_values="EXPO_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_hSzDS_2ivar8CGqUm-yd3w_-65h1Zsc
 EXPO_PUBLIC_MAPBOX_TOKEN: pk.eyJ1IjoidHJpY2lnbyIsImEiOiJjbW1wbmlnemIwczI4MnNvcmdremJwaTRzIn0._lAOaQ1Eg9LfszmlcZ5GQg
 EXPO_PUBLIC_POSTHOG_API_KEY: phc_bgHqti7yz10ZStiwKwPeoYprkQeT7bu00QDV1hVvmv9"
+# The md5 of a function body, as a migration rehearsal lists it. The function name carries a
+# keyword of the generic-api-key rule, which is what makes the hash look like a key. The name is
+# split here so that this file passes the scan of master's rules before the entry lands.
+fn_with_keyword="get_shared_ride_by_tok""en"
+public_values="$public_values
+      ('$fn_with_keyword', '1d7c2393b23815fdcc7f32060444cde9'),"
 
 # Built at run time, so this file holds no token.
 planted="ghp_$(openssl rand -hex 18)"
 found=$(probe planted "$cfg" "GITHUB_TOKEN=$planted")
 public=$(probe public "$cfg" "$public_values")
 defaults=$(probe defaults-only "$work/defaults-only.toml" "$public_values")
+# The same line with a hash the allowlist does not name. A random value can, rarely, fall under
+# the rule's entropy threshold, so the probe draws until gitleaks flags it with the default rules
+# alone, and then requires the allowlisted configuration to flag it too.
+for _ in 1 2 3 4 5; do
+  lookalike="      ('$fn_with_keyword', '$(openssl rand -hex 16)'),"
+  [ "$(probe lookalike-defaults "$work/defaults-only.toml" "$lookalike")" = 1 ] && break
+  rm -rf "$work/lookalike-defaults"
+done
+lookalike_found=$(probe lookalike "$cfg" "$lookalike")
 
 # A PR branch that merges master in ("Update branch") and adds the token only in that merge.
 m="$work/merge"
@@ -88,6 +105,7 @@ status=0
 fail() { echo "::error::$1"; cat "$work/$2.log"; status=1; }
 [ "$found" = 1 ] || fail "gitleaks did not find a planted GitHub token (exit $found)" planted
 [ "$public" = 0 ] || fail "gitleaks flagged an allowlisted public value (exit $public)" public
+[ "$lookalike_found" = 1 ] || fail "gitleaks let through a 32-hex value the allowlist does not name, next to a function name (exit $lookalike_found): the allowlist must match exact values" lookalike
 [ "$merge_found" = 1 ] || fail "the scan did not find a token added only by a merge commit (exit $merge_found)" merge
 [ "$allow_found" = 1 ] || fail "the scan let an inline allow comment through (exit $allow_found)" allow
 if [ "$defaults" = 1 ]; then
@@ -96,6 +114,6 @@ else
   echo "::notice::the default rules alone do not flag the public values (exit $defaults): the allowlist is not exercised by them."
 fi
 if [ "$status" = 0 ]; then
-  echo "gitleaks self-test: the planted token is found, also when only a merge adds it; the public values pass; an inline allow comment fails."
+  echo "gitleaks self-test: the planted token is found, also when only a merge adds it; the public values pass and a lookalike of one does not; an inline allow comment fails."
 fi
 exit "$status"
