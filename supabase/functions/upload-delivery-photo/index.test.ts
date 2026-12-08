@@ -31,6 +31,13 @@ const db = vi.hoisted(() => ({
     options: Row;
   }>,
   objects: new Map<string, Uint8Array>(),
+  removed: [] as string[],
+  rpcs: [] as Array<{ fn: string; args: Row }>,
+  // 'missing': the RPC does not exist yet (00720 not applied); 'error': it fails.
+  rpcMode: 'live' as 'live' | 'missing' | 'error',
+  // Runs after the file is stored, before the URL is recorded: a status change here
+  // is a change while the photo was uploading.
+  onUpload: null as null | (() => void),
 }));
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
   function query(table: string) {
@@ -81,9 +88,50 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
     };
     return q;
   }
+  // record_delivery_photo (00720) as the server answers it: the same checks, made
+  // on the rows as they are when the RPC runs (the SQL is rehearsed in
+  // supabase/tests/00720, the race included).
+  async function rpc(fn: string, args: Row) {
+    db.rpcs.push({ fn, args: { ...args } });
+    if (db.rpcMode === 'missing' || fn !== 'record_delivery_photo') {
+      return { data: null, error: { code: 'PGRST202', message: `Could not find the function public.${fn}` } };
+    }
+    if (db.rpcMode === 'error') {
+      return { data: null, error: { code: 'XX000', message: 'boom' } };
+    }
+    const ride = (db.rows.rides ?? []).find((r) => r.id === args.p_ride_id);
+    if (!ride) return { data: 'ride_not_found', error: null };
+    const role = (db.rows.users ?? []).find((u) => u.id === args.p_user_id)?.role;
+    const isAdmin = role === 'admin' || role === 'super_admin';
+    const isDriver = (db.rows.driver_profiles ?? []).some(
+      (d) => d.id === ride.driver_id && d.user_id === args.p_user_id,
+    );
+    if (!isAdmin && !isDriver) return { data: 'forbidden_not_ride_driver', error: null };
+    if (ride.ride_mode !== 'cargo') return { data: 'not_a_delivery', error: null };
+    const steps: Record<string, string[]> = {
+      pickup: ['arrived_at_pickup'],
+      delivery: ['in_progress', 'arrived_at_destination'],
+    };
+    if (!isAdmin && !(steps[String(args.p_phase)] ?? []).includes(String(ride.status))) {
+      return { data: 'wrong_ride_status', error: null };
+    }
+    const call: Query = {
+      table: 'delivery_details',
+      op: 'update',
+      value: { [`${args.p_phase}_photo_url`]: args.p_url },
+      filters: [['ride_id', args.p_ride_id]],
+      selected: '',
+    };
+    db.queries.push(structuredClone(call));
+    const rows = (db.rows.delivery_details ?? []).filter((r) => r.ride_id === args.p_ride_id);
+    if (rows.length === 0) return { data: 'delivery_details_not_found', error: null };
+    rows.forEach((r) => Object.assign(r, call.value));
+    return { data: 'ok', error: null };
+  }
   return {
     createClient: () => ({
       from: query,
+      rpc,
       auth: {
         getUser: async () => ({
           data: { user: db.user },
@@ -100,7 +148,15 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
               options,
             });
             db.objects.set(`${bucket}/${path}`, new Uint8Array(bytes));
+            db.onUpload?.();
             return { data: { path }, error: null };
+          },
+          remove: async (paths: string[]) => {
+            for (const p of paths) {
+              db.objects.delete(`${bucket}/${p}`);
+              db.removed.push(`${bucket}/${p}`);
+            }
+            return { data: paths.map((name) => ({ name })), error: null };
           },
           getPublicUrl: (path: string) => ({
             data: {
@@ -163,6 +219,10 @@ beforeEach(() => {
   db.user = { id: USER, phone_confirmed_at: NOW };
   db.uploads = [];
   db.objects.clear();
+  db.removed = [];
+  db.rpcs = [];
+  db.rpcMode = 'live';
+  db.onUpload = null;
   sent.length = 0;
   unexpected.length = 0;
   relay.mockClear();
@@ -358,5 +418,57 @@ describe('upload-delivery-photo handler', () => {
     expect(writes('delivery_details')).toEqual([
       expect.objectContaining({ filters: [['ride_id', RIDE]] }),
     ]);
+  });
+
+  // 00720: the URL is recorded by record_delivery_photo, with the ride locked.
+  it('records the URL through record_delivery_photo, with the ride, the phase and the caller', async () => {
+    const response = await photo({ phase: 'delivery' });
+    const path = `${RIDE}/delivery-${RIDE}-1796385600000.jpg`;
+    const publicUrl = `https://example.supabase.co/storage/v1/object/public/delivery-photos/${path}`;
+    expect(response.status).toBe(200);
+    expect(db.rpcs).toEqual([
+      {
+        fn: 'record_delivery_photo',
+        args: { p_ride_id: RIDE, p_phase: 'delivery', p_url: publicUrl, p_user_id: USER },
+      },
+    ]);
+    expect(db.removed).toEqual([]);
+  });
+
+  it.each(['completed', 'canceled'])(
+    'a delivery %s while the photo uploads keeps its proof, and the upload is removed',
+    async (status) => {
+      db.rows.delivery_details[0].delivery_photo_url = 'https://example.test/original.jpg';
+      // The check before the upload sees the ride in progress; the ride moves on
+      // while the file is uploading (the race the cross-review reproduced).
+      db.onUpload = () => {
+        db.rows.rides[0].status = status;
+      };
+      const response = await photo({ phase: 'delivery' });
+      const path = `${RIDE}/delivery-${RIDE}-1796385600000.jpg`;
+      await error(response, 409, 'wrong_ride_status');
+      expect(writes('delivery_details')).toEqual([]);
+      expect(db.rows.delivery_details[0].delivery_photo_url).toBe('https://example.test/original.jpg');
+      expect(db.removed).toEqual([`delivery-photos/${path}`]);
+      expect(db.objects.has(`delivery-photos/${path}`)).toBe(false);
+    },
+  );
+
+  it('writes the URL directly while 00720 is not applied (the RPC is missing)', async () => {
+    db.rpcMode = 'missing';
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const response = await photo({ phase: 'delivery' });
+    expect(response.status).toBe(200);
+    expect(writes('delivery_details')).toEqual([
+      expect.objectContaining({ op: 'update', filters: [['ride_id', RIDE]] }),
+    ]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('apply 00720'));
+  });
+
+  it('an RPC error is a 500, not a recorded photo', async () => {
+    db.rpcMode = 'error';
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await error(await photo({ phase: 'delivery' }), 500, 'upload_failed');
+    expect(writes('delivery_details')).toEqual([]);
   });
 });

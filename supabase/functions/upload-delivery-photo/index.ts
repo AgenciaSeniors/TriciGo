@@ -31,6 +31,14 @@
 // finished or canceled delivery's evidence cannot be replaced. Admins (support)
 // skip the step check. Since 00720 the server refuses to start a delivery
 // without the pickup photo, and only this function writes it.
+//
+// The check before the upload only saves an upload that would be refused. The
+// URL is recorded by record_delivery_photo (00720), which checks the driver, the
+// delivery and the step again with the ride locked, in the same transaction as
+// the write: a ride completed or canceled while the file was uploading is seen
+// there and keeps its proof. A refused upload's file is removed. Until 00720 is
+// applied the RPC does not exist (PGRST202) and the function writes the URL as
+// before, logging it.
 // ============================================================
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
@@ -49,6 +57,16 @@ const ALLOWED_MIME = /^image\/(jpe?g|png|webp|heic|heif)$/i;
 const PHASE_STATUSES: Record<'pickup' | 'delivery', readonly string[]> = {
   pickup: ['arrived_at_pickup'],
   delivery: ['in_progress', 'arrived_at_destination'],
+};
+
+// What record_delivery_photo answers when it refuses, and the status we return.
+const REFUSAL_STATUS: Record<string, number> = {
+  wrong_ride_status: 409,
+  not_a_delivery: 409,
+  forbidden_not_ride_driver: 403,
+  ride_not_found: 404,
+  delivery_details_not_found: 404,
+  invalid_phase: 400,
 };
 
 function getCorsHeaders(req: Request): Record<string, string> {
@@ -181,14 +199,38 @@ Deno.serve(async (req: Request) => {
     const { data: urlData } = admin.storage.from('delivery-photos').getPublicUrl(storagePath);
     const publicUrl = urlData.publicUrl;
 
-    // ─── 5. Record the URL on delivery_details (service-role) ───
-    const column = phase === 'pickup' ? 'pickup_photo_url' : 'delivery_photo_url';
-    const { error: updErr } = await admin
-      .from('delivery_details')
-      .update({ [column]: publicUrl })
-      .eq('ride_id', rideId);
-    if (updErr) {
-      throw new Error(`update_failed: ${updErr.message}`);
+    // ─── 5. Record the URL with the ride locked (record_delivery_photo, 00720) ───
+    const { data: outcome, error: rpcErr } = await admin.rpc('record_delivery_photo', {
+      p_ride_id: rideId,
+      p_phase: phase,
+      p_url: publicUrl,
+      p_user_id: user.id,
+    });
+    if (rpcErr && rpcErr.code === 'PGRST202') {
+      // 00720 not applied yet: the write of before, without the lock.
+      console.warn('[upload-delivery-photo] record_delivery_photo is missing (apply 00720): writing the URL directly');
+      const column = phase === 'pickup' ? 'pickup_photo_url' : 'delivery_photo_url';
+      const { error: updErr } = await admin
+        .from('delivery_details')
+        .update({ [column]: publicUrl })
+        .eq('ride_id', rideId);
+      if (updErr) {
+        throw new Error(`update_failed: ${updErr.message}`);
+      }
+      return jsonResponse(req, { ok: true, publicUrl }, 200);
+    }
+    if (rpcErr) {
+      throw new Error(`record_failed: ${rpcErr.message}`);
+    }
+    if (outcome !== 'ok') {
+      // Refused after the upload: the ride changed while the file was uploading.
+      // The file is not the proof of anything, so it goes.
+      const { error: rmErr } = await admin.storage.from('delivery-photos').remove([storagePath]);
+      if (rmErr) {
+        console.error('[upload-delivery-photo] could not remove a refused upload:', storagePath, rmErr.message);
+      }
+      const status = REFUSAL_STATUS[String(outcome)] ?? 500;
+      return jsonResponse(req, { error: status === 500 ? 'upload_failed' : String(outcome) }, status);
     }
 
     return jsonResponse(req, { ok: true, publicUrl }, 200);

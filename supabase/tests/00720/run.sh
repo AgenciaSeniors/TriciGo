@@ -77,6 +77,56 @@ checks(){
       "$(TRY $DRIVER_U "UPDATE public.rides SET status = 'canceled' WHERE id = $(R 8)")" "ok" "$db"
 }
 
+# record_delivery_photo (section 2): the check and the write of the proof with the ride locked.
+Q(){ echo "'33333333-0000-0000-0000-0000000000$1'"; }
+# Q01 at the pickup, Q02 in progress, Q03 completed with a proof already there, Q04 a passenger
+# ride, Q05 a delivery with no delivery_details row, Q06 in progress (canceled during the call).
+PSEED="DELETE FROM delivery_details WHERE ride_id::text LIKE '33333333%'; DELETE FROM rides WHERE id::text LIKE '33333333%';
+INSERT INTO rides (id, driver_id, ride_mode, status) VALUES
+  ($(Q 01), 'd2000000-0000-0000-0000-000000000001', 'cargo', 'arrived_at_pickup'),
+  ($(Q 02), 'd2000000-0000-0000-0000-000000000001', 'cargo', 'in_progress'),
+  ($(Q 03), 'd2000000-0000-0000-0000-000000000001', 'cargo', 'completed'),
+  ($(Q 04), 'd2000000-0000-0000-0000-000000000001', 'passenger', 'in_progress'),
+  ($(Q 05), 'd2000000-0000-0000-0000-000000000001', 'cargo', 'in_progress'),
+  ($(Q 06), 'd2000000-0000-0000-0000-000000000001', 'cargo', 'in_progress');
+INSERT INTO delivery_details (ride_id, pickup_photo_url, delivery_photo_url) VALUES
+  ($(Q 01), NULL, NULL), ($(Q 02), 'https://example.test/pickup.jpg', NULL),
+  ($(Q 03), 'https://example.test/pickup.jpg', 'https://example.test/original.jpg'),
+  ($(Q 04), NULL, NULL), ($(Q 06), 'https://example.test/pickup.jpg', NULL);"
+CALL(){ echo "SELECT public.record_delivery_photo($(Q $1), '$2', 'https://example.test/$3.jpg', '$4')"; }
+PHOTO(){ echo "SELECT coalesce($1_photo_url, '-') FROM delivery_details WHERE ride_id = $(Q $2)"; }
+SIG="public.record_delivery_photo(uuid, text, text, uuid)"
+
+photo_checks(){
+  local db="$1"
+  run "$db" "$PSEED" >/dev/null
+  val "P1 the driver records the pickup photo at the pickup" "$(CALL 01 pickup p1 $DRIVER_U)" "ok" "$db"
+  val "P1 and it is stored" "$(PHOTO pickup 01)" "https://example.test/p1.jpg" "$db"
+  val "P2 the driver records the delivery photo on the way" "$(CALL 02 delivery d2 $DRIVER_U)" "ok" "$db"
+  val "P3 a completed delivery keeps its proof" "$(CALL 03 delivery d3 $DRIVER_U)" "wrong_ride_status" "$db"
+  val "P3 and the proof is the original one" "$(PHOTO delivery 03)" "https://example.test/original.jpg" "$db"
+  val "P4 support (an admin) still writes at any step" "$(CALL 03 delivery d4 $ADMIN_U)" "ok" "$db"
+  val "P5 someone who is not the driver is refused" "$(CALL 02 delivery x $RIDER_U)" "forbidden_not_ride_driver" "$db"
+  val "P6 an operator is not support here (as before)" "$(CALL 02 delivery x $OPER_U)" "forbidden_not_ride_driver" "$db"
+  val "P7 a passenger ride has no delivery proof" "$(CALL 04 delivery x $DRIVER_U)" "not_a_delivery" "$db"
+  val "P8 a delivery without details says so" "$(CALL 05 delivery x $DRIVER_U)" "delivery_details_not_found" "$db"
+  val "P9 an unknown ride" "$(CALL 99 delivery x $DRIVER_U)" "ride_not_found" "$db"
+  val "P10 an unknown phase" "$(CALL 01 completed x $DRIVER_U)" "invalid_phase" "$db"
+  val "P11 only the service role can run it" \
+      "SELECT has_function_privilege('anon', '$SIG', 'EXECUTE') || '/' || has_function_privilege('authenticated', '$SIG', 'EXECUTE') || '/' || has_function_privilege('service_role', '$SIG', 'EXECUTE')" \
+      "false/false/true" "$db"
+  # The race the review reproduced: the ride is canceled while the photo is uploading. The
+  # cancel holds the ride for 2 s; the call has to wait for it and then see the canceled ride.
+  "$BIN/psql" $CONN -d "$db" -qAt -c "BEGIN; UPDATE public.rides SET status = 'canceled' WHERE id = $(Q 06); SELECT pg_sleep(2); COMMIT;" >/dev/null 2>&1 &
+  local holder=$!
+  sleep 0.5
+  val "R1 a delivery canceled during the call keeps no new proof (the call waited for the cancel)" \
+      "SELECT public.record_delivery_photo($(Q 06), 'delivery', 'https://example.test/late.jpg', '$DRIVER_U') || '/' || (clock_timestamp() - statement_timestamp() > interval '1 second')" \
+      "wrong_ride_status/true" "$db"
+  wait "$holder"
+  val "R1 and the canceled delivery has no delivery photo" "$(PHOTO delivery 06)" "-" "$db"
+}
+
 echo "== reset database =="
 fresh $DB || { echo "scaffold failed"; exit 1; }
 val "S0 the scaffold carries prod's live body" "SELECT md5(prosrc) FROM pg_proc WHERE proname = 'tg_rides_require_delivery_proof'" "$LIVE_MD5"
@@ -90,6 +140,8 @@ fi
 
 echo "== behaviour =="
 checks $DB
+echo "== record_delivery_photo =="
+photo_checks $DB
 
 if [ "$MIG" != "none" ]; then
   echo "== CRLF copy =="

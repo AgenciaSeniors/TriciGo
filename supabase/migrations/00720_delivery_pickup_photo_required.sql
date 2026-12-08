@@ -19,6 +19,13 @@
 -- driver cannot update delivery_details through the API), and from this PR it
 -- takes the pickup photo only while the ride is at the pickup.
 --
+-- The function checked the ride's status before the upload and wrote the URL
+-- after it, filtering only by ride_id: a ride that was completed or canceled
+-- during the upload still got its proof replaced. record_delivery_photo (section
+-- 2) does the check and the write in one transaction, with the ride locked, so
+-- a status change either waits for the write or is seen by it. Support (admin,
+-- super_admin) still writes at any step, as before. Only the service role runs it.
+--
 -- The patch is applied in place on the live body (md5-guarded); a later
 -- redefinition of this function has to keep the "-- 00720" block.
 -- Rehearsal: supabase/tests/00720/run.sh.
@@ -93,5 +100,84 @@ BEGIN
   END IF;
 END
 $check$;
+
+-- ─── 2. record_delivery_photo: check and write the proof with the ride locked ───
+-- Returns 'ok' or the refusal the Edge Function maps to an HTTP status:
+-- invalid_phase, ride_not_found, forbidden_not_ride_driver, not_a_delivery,
+-- wrong_ride_status, delivery_details_not_found. Lock order: rides, then
+-- delivery_details (validate_delivery_otp locks only delivery_details).
+CREATE OR REPLACE FUNCTION public.record_delivery_photo(
+  p_ride_id uuid, p_phase text, p_url text, p_user_id uuid)
+ RETURNS text
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $fn$
+DECLARE
+  v_driver_id uuid;
+  v_status    text;
+  v_mode      text;
+  v_is_admin  boolean;
+  v_rows      integer;
+BEGIN
+  IF p_phase IS NULL OR p_phase NOT IN ('pickup', 'delivery') THEN
+    RETURN 'invalid_phase';
+  END IF;
+
+  SELECT r.driver_id, r.status::text, r.ride_mode
+    INTO v_driver_id, v_status, v_mode
+    FROM rides r
+   WHERE r.id = p_ride_id
+     FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN 'ride_not_found';
+  END IF;
+
+  v_is_admin := EXISTS (SELECT 1 FROM users u
+                         WHERE u.id = p_user_id AND u.role IN ('admin', 'super_admin'));
+  IF NOT v_is_admin AND NOT EXISTS (
+       SELECT 1 FROM driver_profiles dp
+        WHERE dp.id = v_driver_id AND dp.user_id = p_user_id) THEN
+    RETURN 'forbidden_not_ride_driver';
+  END IF;
+
+  IF v_mode IS DISTINCT FROM 'cargo' THEN
+    RETURN 'not_a_delivery';
+  END IF;
+
+  IF NOT v_is_admin AND NOT (
+       (p_phase = 'pickup'   AND v_status = 'arrived_at_pickup')
+    OR (p_phase = 'delivery' AND v_status IN ('in_progress', 'arrived_at_destination'))) THEN
+    RETURN 'wrong_ride_status';
+  END IF;
+
+  IF p_phase = 'pickup' THEN
+    UPDATE delivery_details SET pickup_photo_url = p_url WHERE ride_id = p_ride_id;
+  ELSE
+    UPDATE delivery_details SET delivery_photo_url = p_url WHERE ride_id = p_ride_id;
+  END IF;
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  IF v_rows = 0 THEN
+    RETURN 'delivery_details_not_found';
+  END IF;
+  RETURN 'ok';
+END;
+$fn$;
+
+REVOKE ALL ON FUNCTION public.record_delivery_photo(uuid, text, text, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.record_delivery_photo(uuid, text, text, uuid) TO service_role;
+
+DO $check2$
+BEGIN
+  IF (SELECT prosecdef FROM pg_proc
+       WHERE oid = 'public.record_delivery_photo(uuid, text, text, uuid)'::regprocedure) IS NOT TRUE THEN
+    RAISE EXCEPTION '00720: record_delivery_photo is not SECURITY DEFINER';
+  END IF;
+  IF has_function_privilege('anon', 'public.record_delivery_photo(uuid, text, text, uuid)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.record_delivery_photo(uuid, text, text, uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION '00720: a client role can execute record_delivery_photo';
+  END IF;
+END
+$check2$;
 
 RESET lock_timeout;
