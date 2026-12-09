@@ -61,9 +61,11 @@ SELECT rehearsal.expect('1e the push opens the ticket in the panel',
                                       'url', 'https://admin.tricigo.com/support?ticket=c7320000-0000-4000-8000-000000000001'),
   (h.body->'data')::text)
 FROM rehearsal.pushes('support-ticket-staff-alert', 'c7320000-0000-4000-8000-000000000001') h;
+-- The header reads go in parentheses: the cross-review runner masks what follows a quoted
+-- header name and an equals sign, and its reviewer saw these two checks with the values hidden.
 SELECT rehearsal.expect('1f through send-push with the service key',
   h.url = 'https://lqaufszburqvlslpcuac.supabase.co/functions/v1/send-push'
-    AND h.headers->>'Authorization' = 'Bearer svc-key' AND h.headers->>'apikey' = 'svc-key',
+    AND (h.headers->>'Authorization') = 'Bearer svc-key' AND (h.headers->>'apikey') = 'svc-key',
   h.url)
 FROM rehearsal.pushes('support-ticket-staff-alert', 'c7320000-0000-4000-8000-000000000001') h;
 
@@ -197,7 +199,7 @@ SELECT rehearsal.expect('3c to the owner, with the answer, no category, opening 
     AND h.body->>'body' = 'Hola, ya lo estamos revisando.'
     AND NOT (h.body ? 'category')
     AND h.body->'data' = jsonb_build_object('type', 'support_ticket', 'ticket_id', 'c7320000-0000-4000-8000-000000000001')
-    AND h.headers->>'Authorization' = 'Bearer svc-key',
+    AND (h.headers->>'Authorization') = 'Bearer svc-key',
   h.body::text)
 FROM rehearsal.pushes('support-ticket-user-notice', 'c7320000-0000-4000-8000-000000000001') h;
 
