@@ -115,6 +115,19 @@ function looksLikeStreet(segment: string): boolean {
   return !!s && !isCubanPlaceName(s);
 }
 
+/**
+ * Whether a segment is unmistakably a street line: not a Cuban place, and with
+ * a number, a "#" or a corner or block shape ("Calle O'Reilly #304", "Habana
+ * 104", "Cuba e/ Obrapía y Lamparilla"). A bare name ("San Rafael", "San
+ * Isidro") is not: it can be the barrio Google writes after the street, or a
+ * street, and the text cannot tell.
+ */
+function isStreetLine(segment: string): boolean {
+  const s = collapseSpaces(segment);
+  if (!looksLikeStreet(s)) return false;
+  return /[\d#]/.test(s) || /\S\s+(?:e\/|entre|y|esq\.?|esquina)\s+\S/i.test(s);
+}
+
 /** The street a street line starts with: "Cuba e/ Obrapía y Lamparilla" → "Cuba", "Calle O'Reilly #304" → "Calle O'Reilly". */
 function leadingStreet(segment: string): string {
   const head = segment.split(/\s+(?:e\/|entre|y|esq\.?|esquina)\s+|\s*#/i)[0] ?? '';
@@ -123,8 +136,9 @@ function leadingStreet(segment: string): string {
 
 /**
  * Whether the leading "402 Cuba" of an address is a house number to move
- * behind its street. It is when nothing after it is a street line ("402 Cuba,
- * La Habana", Google's order). When a later segment is a street line, the
+ * behind its street. It is when nothing after it is a street line (see
+ * `isStreetLine`): "402 Cuba, La Habana" and "402 Santa Catalina, San Rafael,
+ * La Habana" are Google's order. When a later segment is a street line, the
  * leading text is a name written in front of the address (a stored label is
  * "name, address"): "304 O'Reilly, Calle O'Reilly #304" and "5 Esquinas,
  * Habana 104" keep their venue names. The exception is a label an older app
@@ -132,7 +146,7 @@ function leadingStreet(segment: string): string {
  * which lacks the number: "402 Cuba, Cuba e/ Obrapía y Lamparilla".
  */
 function isLeadingHouseNumber(segments: ReadonlyArray<string>, street: string, number: string): boolean {
-  const laterStreets = segments.slice(1).filter(looksLikeStreet);
+  const laterStreets = segments.slice(1).filter(isStreetLine);
   if (laterStreets.length === 0) return true;
   const key = streetKey(street);
   const numberShown = new RegExp(`(?:#\\s*|\\b)${number}\\b`, 'i');
@@ -245,9 +259,12 @@ function isHeadOf(name: string | null | undefined, address: string | null | unde
  * (its type says so, or it has no type and its name is just the head of its
  * address) is named by its address, cleaned the Cuban way: Google's "402 Cuba"
  * becomes "Calle Cuba #402", so the old form is never shown nor written in
- * front of the cleaned address when the rider picks it. A venue keeps its own
- * name, even one that starts with its number ("304 O'Reilly"); it is cleaned
- * with `cleanPlaceName`. Returns "" when no name is left.
+ * front of the cleaned address when the rider picks it. When the name is the
+ * head of the address, it is the head of the CLEANED address, so the two can
+ * never disagree ("402 Santa Catalina" of "402 Santa Catalina, San Rafael, La
+ * Habana" is "Calle Santa Catalina #402", like the address). A venue keeps its
+ * own name, even one that starts with its number ("304 O'Reilly"); it is
+ * cleaned with `cleanPlaceName`. Returns "" when no name is left.
  */
 export function cleanResultName(
   rawName: string | null | undefined,
@@ -255,10 +272,15 @@ export function cleanResultName(
   type?: string | null,
 ): string {
   const t = (type ?? '').trim().toLowerCase();
-  const isAddress = ADDRESS_RESULT_TYPES.has(t) || (!t && isHeadOf(rawName, rawAddress));
+  const isHead = isHeadOf(rawName, rawAddress);
+  const isAddress = ADDRESS_RESULT_TYPES.has(t) || (!t && isHead);
   if (!isAddress) return cleanPlaceName(rawName);
+  const onlyNumber = /^[\d\s#.\-/]+$/;
   const name = cleanAddressText(rawName);
-  return /^[\d\s#.\-/]+$/.test(name) ? '' : name;
+  if (!name || onlyNumber.test(name)) return '';
+  if (!isHead) return name;
+  const head = (cleanAddressText(rawAddress).split(',')[0] ?? '').trim();
+  return head && !onlyNumber.test(head) ? head : name;
 }
 
 /**

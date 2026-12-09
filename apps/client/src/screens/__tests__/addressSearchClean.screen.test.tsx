@@ -143,6 +143,23 @@ describe('cross-review round 1 (TG-105)', () => {
     expect(JSON.stringify(onSelect.mock.calls)).not.toContain('402 Santa Catalina');
   }, 20000);
 
+  it('R1 (round 3): "402 Santa Catalina, San Rafael" (a barrio that is also a street) is committed once, the Cuban way', async () => {
+    backend.onFunction('search-places-google', () => json({
+      source: 'cache',
+      data: [{ address: '402 Santa Catalina, San Rafael, La Habana, Cuba', place_name: '402 Santa Catalina', latitude: 23.1003, longitude: -82.3664, matchedCategory: 'street_address', source: 'google' }],
+    }));
+    const onSelect = vi.fn();
+    await renderScreen(AddressSearchInput, { onSelect, autoExpand: true, savedLocations: [], recentAddresses: [] });
+    await typeInto(getField('Buscar dirección...'), 'santa catalina 402');
+
+    await waitFor(() => getByText('Calle Santa Catalina #402'), 8000);
+    expect(screenText()).not.toContain('402 Santa Catalina');
+    await press(getByText('Calle Santa Catalina #402'));
+    expect(onSelect.mock.calls[0]![0]).toBe('Calle Santa Catalina #402, San Rafael, La Habana');
+    await waitFor(() => expect(onSelect).toHaveBeenCalledTimes(2), 8000);
+    expect(JSON.stringify(onSelect.mock.calls)).not.toContain('402 Santa Catalina');
+  }, 20000);
+
   function SelectedHarness({ home, selected }: { home: { address: string; latitude: number; longitude: number }; selected: Array<{ address: string; point: unknown }> }) {
     const [address, setAddress] = useState<string | null>(null);
     return (

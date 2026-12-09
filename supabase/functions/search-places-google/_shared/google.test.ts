@@ -255,6 +255,20 @@ describe('googlePlacesAutocomplete cleans the address (TG-105)', () => {
     expect(r?.address).toBe('Calle Santa Catalina #402, 10 de Octubre, La Habana');
   });
 
+  // Cross-review round 3, R1: a barrio that is also a street ("San Rafael") does not keep Google's order,
+  // and the name of an address row is the head of its own cleaned address.
+  it('writes "402 Santa Catalina, San Rafael" the Cuban way, with the same name and address head', async () => {
+    stubGoogle([
+      { placeId: 'sr402', mainText: '402 Santa Catalina', types: ['street_address'], address: '402 Santa Catalina, San Rafael, La Habana, Cuba' },
+      { placeId: 'ob210', mainText: '210 Obispo', types: ['premise'], address: '210 Obispo, San Isidro, La Habana, Cuba', lat: 23.14 },
+    ]);
+    const out = await googlePlacesAutocomplete('santa catalina 402', CONFIG);
+    expect(out.map((r) => [r.place_name, r.address])).toEqual([
+      ['Calle Santa Catalina #402', 'Calle Santa Catalina #402, San Rafael, La Habana'],
+      ['Calle Obispo #210', 'Calle Obispo #210, San Isidro, La Habana'],
+    ]);
+  });
+
   // Cross-review round 2, R3: a named street, or a street after a neighbourhood, is kept.
   it('keeps San Rafael and Calle 100 after a Plus code, and flags a row with only places', async () => {
     stubGoogle([
@@ -329,6 +343,8 @@ describe('address-text.ts stays the same as @tricigo/utils (TG-105 mirror)', () 
     '4JG2+X45, Plaza de la Revolución, La Habana', '4JG2+X45, Vedado, La Habana 10400, Cuba', '4JG2+X45 Calle 100',
     '402 Santa Catalina, 10 de Octubre, La Habana, Cuba', '4JG2+X45, San Rafael, La Habana, Cuba',
     '4JG2+X45, Vedado, Calle 100, La Habana, Cuba', '4JG2+X45, Reparto Eléctrico, Arroyo Naranjo', 'Cerro', 'San Rafael',
+    '402 Santa Catalina, San Rafael, La Habana, Cuba', '210 Obispo, San Isidro, La Habana', "304 O'Reilly, Calle O'Reilly #304, La Habana",
+    '5 Esquinas, Habana 104, La Habana',
   ];
   it('cleans every case the same way', () => {
     for (const c of CASES) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { composeStructuredAddress, searchAddressGoogle } from '../geo';
-import { addressLostItsStreet, cleanAddressText } from '../addressText';
+import { addressLostItsStreet, cleanAddressText, cleanResultName } from '../addressText';
 import { pinConfidence } from '../mapPicker';
 
 // TG-105 (screen audit 2026-12-08): what Google returned reached the search
@@ -206,5 +206,45 @@ describe('cross-review round 2 (TG-105)', () => {
     ]) {
       expect(addressLostItsStreet(raw), raw).toBe(true);
     }
+  });
+});
+
+describe('cross-review round 3 (TG-105)', () => {
+  it('R1: a barrio that is also a street name does not keep Google\'s order', () => {
+    expect(cleanAddressText('402 Santa Catalina, San Rafael, La Habana, Cuba')).toBe('Calle Santa Catalina #402, San Rafael, La Habana');
+    expect(cleanAddressText('210 Obispo, San Isidro, La Habana, Cuba')).toBe('Calle Obispo #210, San Isidro, La Habana');
+    expect(cleanAddressText('58 Lealtad, Cayo Hueso, Centro Habana, La Habana')).toBe('Calle Lealtad #58, Cayo Hueso, Centro Habana, La Habana');
+    expect(cleanAddressText('7 Calle B, Jesús María, Habana Vieja')).toBe('Calle B #7, Jesús María, Habana Vieja');
+  });
+
+  it('R1: a name written in front of a numbered or corner street line is still a name', () => {
+    expect(cleanAddressText("304 O'Reilly, Calle O'Reilly #304, La Habana")).toBe("304 O'Reilly, Calle O'Reilly #304, La Habana");
+    expect(cleanAddressText('5 Esquinas, Habana 104, La Habana')).toBe('5 Esquinas, Habana 104, La Habana');
+    expect(cleanAddressText('402 Cuba, Cuba e/ Obrapía y Lamparilla, La Habana')).toBe('Calle Cuba #402, Cuba e/ Obrapía y Lamparilla, La Habana');
+  });
+
+  it('R1: an address row is named by the head of its own cleaned address, so name and address never differ', async () => {
+    const cases: Array<[string, string, string | undefined]> = [
+      ['402 Santa Catalina', '402 Santa Catalina, San Rafael, La Habana, Cuba', 'street_address'],
+      ['402 Santa Catalina', '402 Santa Catalina, San Rafael, La Habana, Cuba', undefined],
+      ['210 Obispo', '210 Obispo, San Isidro, La Habana, Cuba', 'premise'],
+      ['402 Santa Catalina', '402 Santa Catalina, 10 de Octubre, La Habana, Cuba', 'street_address'],
+      ['402 Cuba', '402 Cuba, La Habana, Cuba', 'street_address'],
+      ['4JG2+X45 Calle 100', '4JG2+X45 Calle 100, La Habana, Cuba', 'plus_code'],
+    ];
+    for (const [name, address, type] of cases) {
+      const cleanName = cleanResultName(name, address, type);
+      const head = cleanAddressText(address).split(',')[0];
+      expect(cleanName, `${name} | ${address}`).toBe(head);
+    }
+    expect(cleanResultName('4JG2+X45', '4JG2+X45, La Habana, Cuba', 'plus_code')).toBe('');
+    expect(cleanResultName("304 O'Reilly", "304 O'Reilly, La Habana, Cuba", 'restaurant')).toBe("304 O'Reilly");
+
+    const out = await searchAddressGoogle('santa catalina 402', supabaseReturning([
+      { address: '402 Santa Catalina, San Rafael, La Habana, Cuba', place_name: '402 Santa Catalina', latitude: 23.1, longitude: -82.37, matchedCategory: 'street_address' },
+    ]));
+    expect(out[0]!.place_name).toBe('Calle Santa Catalina #402');
+    expect(out[0]!.address).toBe('Calle Santa Catalina #402, San Rafael, La Habana');
+    expect(JSON.stringify(out)).not.toContain('402 Santa Catalina');
   });
 });
