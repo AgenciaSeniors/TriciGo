@@ -158,4 +158,26 @@ describe('web /book, a delivery (TG-117)', () => {
     expect(navigation.router.push).not.toHaveBeenCalledWith(`/track/${RIDE_ID}`);
     expect(backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/cancel_ride'))).toHaveLength(0);
   }, 45000);
+
+  // Cross-review R2: the special instructions have the API's limit, 1000
+  // characters. Past it the page said "Verifica origen y destino". The field
+  // stops at 1000, and if more gets in anyway the rider reads which field.
+  it('the special instructions stop at 1000 characters, and past them the rider reads why', async () => {
+    await fillDelivery();
+    const field = getField('Ej: Tocar timbre, preguntar por Juan...') as HTMLInputElement;
+    expect(field.maxLength).toBe(1000);
+
+    await typeInto(field, 'x'.repeat(1001));
+    const request = await waitFor(() => {
+      const found = queryAllButtons(/^Solicitar/);
+      expect(found.length).toBeGreaterThan(0);
+      return found[0]!;
+    }, 15000);
+    await press(request);
+
+    await waitFor(() => expect(screenText()).toContain('Las instrucciones especiales pueden tener hasta 1000 caracteres.'), 15000);
+    expect(screenText()).not.toContain('Verifica origen y destino');
+    expect(backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/create_ride_with_delivery'))).toHaveLength(0);
+    expect(navigation.router.push).not.toHaveBeenCalledWith(`/track/${RIDE_ID}`);
+  }, 45000);
 });

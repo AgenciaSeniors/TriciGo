@@ -244,4 +244,26 @@ describe('rider books a ride from the home screen', () => {
     expect(backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/cancel_ride'))).toHaveLength(0);
     expect(rideInserts()).toHaveLength(0);
   }, 30000);
+
+  // Cross-review R2: the special instructions have the API's limit, 1000
+  // characters. The field stops there; if more gets in anyway (pasted, an old
+  // build), the rider reads which field, and nothing is sent.
+  it('the special instructions stop at 1000 characters, and past them the rider reads why', async () => {
+    backend.onPath('/rest/v1/rpc/create_ride_with_delivery', (req) => {
+      const { p_ride } = req.body as { p_ride: Record<string, unknown> };
+      return json({ ...p_ride, id: RIDE_ID, created_at: new Date().toISOString() });
+    });
+    await fillDelivery();
+    const field = getField('Instrucciones especiales (opcional)') as HTMLInputElement;
+    expect(field.maxLength).toBe(1000);
+
+    await typeInto(field, 'x'.repeat(1001));
+    await press(await waitFor(() => getButton(/^Solicitar/)));
+
+    await waitFor(() =>
+      expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', text2: 'Las instrucciones especiales pueden tener hasta 1000 caracteres.' })),
+    );
+    expect(backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/create_ride_with_delivery'))).toHaveLength(0);
+    expect(screenText()).not.toContain('Buscando conductor cercano…');
+  }, 30000);
 });

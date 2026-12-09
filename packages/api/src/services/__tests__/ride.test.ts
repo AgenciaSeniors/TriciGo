@@ -1878,6 +1878,40 @@ describe('rideService.createRide', () => {
     expect((err as AppError).code).toBe('DELIVERY_DETAILS_ORPHANED');
   });
 
+  // Cross-review R2: the instructions go through createRideSchema since they
+  // travel inside createRide (1000 characters at most). Past the limit the
+  // booking used to fail with VALIDATION_ERROR, which the web shows as
+  // "Verifica origen y destino". It names the field now, and nothing is sent.
+  it('names the special instructions when they pass the limit, and sends nothing', async () => {
+    rpcByName({});
+    const err = await rideService.createRide({
+      ...CARGO_PARAMS,
+      delivery_details: { ...CARGO_PARAMS.delivery_details, special_instructions: 'x'.repeat(1001) },
+    }).then(
+      () => { throw new Error('createRide did not reject'); },
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(AppError);
+    expect((err as AppError).code).toBe('DELIVERY_DETAILS_INVALID');
+    expect((err as AppError).message).toBe('Las instrucciones especiales pueden tener hasta 1000 caracteres.');
+    expect(mockRpc).not.toHaveBeenCalledWith('create_ride_with_delivery', expect.anything());
+  });
+
+  it('takes special instructions of exactly 1000 characters', async () => {
+    rpcByName({
+      create_ride_with_delivery: {
+        data: { id: 'ride-cargo-long-note', customer_id: 'user-1', status: 'searching' },
+        error: null,
+      },
+    });
+    await rideService.createRide({
+      ...CARGO_PARAMS,
+      delivery_details: { ...CARGO_PARAMS.delivery_details, special_instructions: 'x'.repeat(1000) },
+    });
+    const [, args] = mockRpc.mock.calls.find(([name]) => name === 'create_ride_with_delivery')!;
+    expect((args.p_delivery as { special_instructions: string }).special_instructions).toHaveLength(1000);
+  });
+
   it('never calls the function for a passenger ride', async () => {
     mockRideInsert('ride-passenger');
     rpcByName({});
