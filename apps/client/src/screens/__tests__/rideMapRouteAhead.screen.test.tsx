@@ -15,7 +15,7 @@
 
 import { act, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { advance, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { haversineDistance } from '@tricigo/utils';
 import { RideMapView } from '@/components/RideMapView';
 
@@ -181,17 +181,24 @@ describe('rider ride map: only the route still ahead is drawn (TG-69)', () => {
   });
 
   it('shortens with the vehicle as it glides: no gap in front of the marker, never grows back', async () => {
+    // Fake timers: the glide is an animation on the clock, so the test moves
+    // the clock itself and sees every step of it. Sampling the real 1 s glide
+    // saw none of it when a loaded CI runner stalled for that second.
+    vi.useFakeTimers();
     await renderScreen(TripMap, { status: 'in_progress', start: at(300), route: TRIP_ROUTE });
-    await waitFor(() => expect(eastOf(shapeCoordinates('route')![0]!)).toBeCloseTo(300, -1), 2500);
+    await advance(1500);
+    expect(eastOf(shapeCoordinates('route')![0]!)).toBeCloseTo(300, -1);
 
     await act(async () => moveDriver(at(700)));
-    // Sample the glide (~1 s, every 25 ms) until the vehicle gets there.
+    // Sample the glide (~1 s) every 50 ms until the vehicle gets there.
     const samples: Array<{ start: number; gap: number }> = [];
-    await waitFor(() => {
+    for (let ms = 0; ms < 3000; ms += 50) {
+      await advance(50);
       const start = shapeCoordinates('route')![0]!;
       samples.push({ start: eastOf(start), gap: haversineDistance(start, markerPoint()) });
-      expect(samples[samples.length - 1]!.start).toBeGreaterThan(698);
-    }, 3000);
+      if (samples[samples.length - 1]!.start > 698) break;
+    }
+    expect(samples[samples.length - 1]!.start).toBeGreaterThan(698);
     // It really glided (several frames in between) and, at every one, the
     // line started where the marker was drawn and only moved forward.
     expect(samples.filter((s) => s.start > 305 && s.start < 695).length).toBeGreaterThan(3);
@@ -200,10 +207,7 @@ describe('rider ride map: only the route still ahead is drawn (TG-69)', () => {
 
     // A sample a few meters back (GPS noise) does not grow the line again.
     await act(async () => moveDriver(at(690)));
-    // Let that glide finish (inside act: the marker moves on animation frames).
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 1200));
-    });
+    await advance(1200); // let that glide finish
     expect(eastOf(shapeCoordinates('route')![0]!)).toBeGreaterThan(698);
   }, 10_000);
 
