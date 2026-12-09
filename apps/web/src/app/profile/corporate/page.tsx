@@ -631,7 +631,7 @@ export default function CorporatePage() {
                     <p style={labelStyle}>{t('corporate_balance', { defaultValue: 'Balance corporativo' })}</p>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                       <p style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                        {Math.round(corporateBalances[acc.id] ?? 0).toLocaleString('es-CU')} TRC
+                        {formatTRC(corporateBalances[acc.id] ?? 0)}
                       </p>
                       <button
                         onClick={() => setRechargeAccountId(rechargeAccountId === acc.id ? null : acc.id)}

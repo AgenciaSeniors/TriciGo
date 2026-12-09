@@ -13,12 +13,39 @@
 // answer). The admin panel is for the team and is out of this guard.
 // ============================================================
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TRICICOIN_NAME, formatTRC, formatTriciCoin, formatTriciCoinName } from '../currency';
 
 const LOCALES_DIR = join(dirname(fileURLToPath(import.meta.url)), '../../../i18n/src/locales');
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
+
+/**
+ * Code that draws text for riders and drivers. Cross-review (R1-02, R1-03) found
+ * "+10,000 TC" and "12,345 TRC" written in code, where the locale guard below
+ * does not look.
+ */
+const CODE_DIRS = ['apps/client/app', 'apps/client/src', 'apps/driver/app', 'apps/driver/src', 'apps/web/src', 'packages/ui/src'];
+
+/** A number, `}` or `)` followed by the old unit: "100 TRC", "{amount} TC", "{{bal}} TRC". */
+const OLD_UNIT_AFTER_AMOUNT = /[\d})] ?(?:TC|TRC)\b(?![\w-])/;
+
+/** The code without its comments, which talk about the old units on purpose. */
+function withoutComments(code: string): string {
+  return code
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:'"`\w])\/\/[^\n]*/gm, '$1');
+}
+
+function codeFiles(dir: string, out: string[]): void {
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    if (name === 'node_modules' || name === '__tests__') continue;
+    if (statSync(path).isDirectory()) codeFiles(path, out);
+    else if (/\.(ts|tsx)$/.test(name) && !/\.test\.tsx?$/.test(name) && !name.endsWith('.d.ts')) out.push(path);
+  }
+}
 const NAMESPACES = ['rider', 'common', 'web', 'driver'];
 const LANGUAGES = ['es', 'en', 'pt'];
 
@@ -74,6 +101,29 @@ describe('TG-81: one name for the currency', () => {
       expect(driver.wallet.balance_title).toBe('TriciCoin');
     });
   }
+
+  it('no amount is written with the old unit in code', () => {
+    const offenders: string[] = [];
+    for (const dir of CODE_DIRS) {
+      const files: string[] = [];
+      codeFiles(join(REPO, dir), files);
+      for (const file of files) {
+        withoutComments(readFileSync(file, 'utf8')).split('\n').forEach((line, i) => {
+          if (OLD_UNIT_AFTER_AMOUNT.test(line)) offenders.push(`${relative(REPO, file)}:${i + 1}: ${line.trim()}`);
+        });
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('the code guard still sees an amount with the old unit, and not a comment or a data value', () => {
+    for (const line of ["+{n.toLocaleString('es-CU')} TC", "{Math.round(b).toLocaleString('es-CU')} TRC", "defaultValue: 'Necesitas {{req}} TRC.'", '`${total} TRC`']) {
+      expect(OLD_UNIT_AFTER_AMOUNT.test(withoutComments(line))).toBe(true);
+    }
+    for (const line of ["// showed \"0 TC\" before", "/* 70,000 TC gastado */", "currency: 'TRC',", "{ slug: 'triciclo_basico', abbr: 'TC' }", "+{formatTRC(n)}", "const url = 'https://x.test/a'; // 5 TC"]) {
+      expect(OLD_UNIT_AFTER_AMOUNT.test(withoutComments(line))).toBe(false);
+    }
+  });
 
   it('the guard still sees the old names', () => {
     for (const text of ['500 TRC', 'Saldo: 4,150 TC', '(= {{tc}} TC)', 'Créditos de viaje', 'Trip credits', 'Créditos de viagem']) {

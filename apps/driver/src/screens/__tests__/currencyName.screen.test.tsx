@@ -7,7 +7,7 @@
 // ============================================================
 import { createElement, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -48,6 +48,24 @@ vi.mock('@/components/NetopiaCheckout', () => ({
   PaymentLoadingOverlay: () => null,
 }));
 vi.mock('@/hooks/useDriverRide', () => ({ useDriverRideActions: () => ({ clearCompletedTrip: vi.fn() }) }));
+// The card payment itself (NETOPIA's hosted page) is not drawn here: the intent comes back
+// with a link and the poll says the payment went through, as after a real card payment.
+vi.mock('@tricigo/api/services/payment', async (importOriginal) => {
+  const actual = await importOriginal<{ paymentService: object }>();
+  return {
+    ...actual,
+    paymentService: {
+      ...actual.paymentService,
+      createRechargeIntent: vi.fn(async () => ({
+        intentId: 'pi000000-0000-4000-8000-000000000001',
+        redirectUrl: 'https://secure.netopia.example/pay',
+        chargeUsd: 20.6,
+        amountCupCredited: 10000,
+      })),
+      pollIntentStatus: vi.fn(async () => ({ status: 'completed' })),
+    },
+  };
+});
 
 const DRIVER_USER = 'd0000000-0000-4000-8000-000000000001';
 const DRIVER_PROFILE = 'dp000000-0000-4000-8000-000000000001';
@@ -93,6 +111,18 @@ describe("TG-81: the driver's balance is TriciCoin", () => {
     await renderScreen(RechargeScreen);
     await waitFor(() => expect(screenText()).toContain('Estos TriciCoin no son reembolsables'));
     expect(screenText()).not.toMatch(OLD_NAMES);
+  }, 30000);
+
+  it('a finished recharge: the amount credited in TriciCoin (cross-review R1-02)', async () => {
+    await renderScreen(RechargeScreen);
+    await press(await waitFor(() => getByText('$20')));
+    await press(getButton('Pagar con tarjeta'));
+
+    await waitFor(() => expect(screenText()).toContain('¡Recarga exitosa!'));
+    expect(screenText()).toMatch(/\+10[.,]?000 TriciCoin/);
+    expect(screenText()).toContain('Tu saldo TriciCoin se actualizó.');
+    expect(screenText()).not.toMatch(OLD_NAMES);
+    expect(screenText()).not.toMatch(/cr[eé]dito de comisi[oó]n/i);
   }, 30000);
 
   it('a finished TriciCoin trip: the commission in TriciCoin', async () => {

@@ -85,9 +85,12 @@ describe('TG-81: the web says TriciCoin', () => {
     backend.onPath('/rest/v1/corporate_employees', (req) =>
       restRowsResponse(req, [{ corporate_account_id: account.id, role: 'admin', corporate_accounts: account }]),
     );
+    // Cross-review R1-03: the company's balance, which the page printed as "TRC".
+    backend.onPath('/rest/v1/rpc/get_corporate_balance', () => json({ available: 12345, held: 0 }));
     await renderScreen(CorporatePage);
     await waitFor(() => expect(screenText()).toMatch(/5[.,]?000 TriciCoin/), 15000);
     expect(screenText()).toContain('TriciCoin restante');
+    await waitFor(() => expect(screenText()).toMatch(/Balance corporativo12[.,]?345 TriciCoin/));
 
     await press(getButton('Editar políticas'));
     await waitFor(() => expect(screenText()).toContain('Presupuesto mensual (TriciCoin)'));

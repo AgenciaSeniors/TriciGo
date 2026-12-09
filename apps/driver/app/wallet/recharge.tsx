@@ -11,6 +11,7 @@ import { Input } from '@tricigo/ui/Input';
 import { useTranslation } from '@tricigo/i18n';
 import {
   formatCUP,
+  formatTRC,
   getErrorMessage,
   logger,
   computeRechargeFeeUsd,
@@ -362,11 +363,11 @@ export default function RechargeScreen() {
               variant="metric"
               style={{ color: colors.brand.orange, marginBottom: 4 }}
             >
-              +{successView.tcCredited.toLocaleString('es-CU')} TC
+              +{formatTRC(successView.tcCredited)}
             </Text>
             <Text variant="caption" color="tertiary" style={{ textAlign: 'center' }}>
               {t('wallet.recharge_success_hint', {
-                defaultValue: 'Tu crédito de comisión se actualizó.',
+                defaultValue: 'Tu saldo TriciCoin se actualizó.',
               })}
             </Text>
           </View>

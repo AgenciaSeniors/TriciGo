@@ -807,6 +807,7 @@
 
   "wallet": {
     "title": "Crédito de comissão",
+    "recharge_success_hint": "Seu saldo TriciCoin foi atualizado.",
     "available_balance": "Saldo disponível",
     "commission_credit": "Crédito de comissão",
     "commission_credit_hint": "Este saldo é usado apenas para pagar comissões da plataforma. Não é sacável nem reembolsável.",

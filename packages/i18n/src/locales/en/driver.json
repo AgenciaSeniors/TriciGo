@@ -807,6 +807,7 @@
 
   "wallet": {
     "title": "Commission credit",
+    "recharge_success_hint": "Your TriciCoin balance was updated.",
     "available_balance": "Available balance",
     "commission_credit": "Commission credit",
     "commission_credit_hint": "This balance is used only to pay platform commissions. It is not withdrawable or refundable.",
