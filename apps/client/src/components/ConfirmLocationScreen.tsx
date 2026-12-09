@@ -59,18 +59,18 @@ interface ConfirmLocationScreenProps {
 /**
  * Split a structured reverse-geocode result into the two display lines:
  * line1 = POI name (bold, only when a POI is within a few meters), line2 = the
- * street/locality address. Null result → show the raw coordinate on line2 so
- * the bar is never blank (Bug 2b). Pure so it's trivially testable.
+ * street/locality address. Null result → line2 says there is no address
+ * ("Punto en el mapa") so the bar is never blank (Bug 2b), and `unresolved`
+ * keeps that text out of the confirmed address. TG-105: it used to show the
+ * raw coordinate. Pure so it's trivially testable.
  */
-function toDisplay(
+export function toDisplay(
   s: StructuredAddress | null,
-  lat: number,
-  lng: number,
-): { line1?: string; line2: string } {
-  const coords = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
-  if (!s) return { line2: coords };
+  noAddress: string,
+): { line1?: string; line2: string; unresolved?: boolean } {
+  if (!s) return { line2: noAddress, unresolved: true };
   const line2 = [s.street, s.municipality, s.province].filter(Boolean).join(', ');
-  return { line1: s.poiName, line2: line2 || coords };
+  return line2 ? { line1: s.poiName, line2 } : { line1: s.poiName, line2: noAddress, unresolved: true };
 }
 
 export function ConfirmLocationScreen({
@@ -98,11 +98,13 @@ export function ConfirmLocationScreen({
   });
   // Two-line address display: line1 = POI name (when one sits within a few
   // meters), line2 = the street/locality address. line1 omitted → single line.
-  const [display, setDisplay] = useState<{ line1?: string; line2: string } | null>(null);
+  const [display, setDisplay] = useState<{ line1?: string; line2: string; unresolved?: boolean } | null>(null);
   // Which reverse-geocode layer produced `display`. Drives the confidence
   // caption: a pin with no street within 200 m used to render
   // "Cerro, La Habana" exactly like a real address — 13 % of prod dropoffs.
   const [source, setSource] = useState<StructuredAddress['source'] | null>(null);
+  // The street line behind `source`: "Dirección exacta" only on a real one (TG-105).
+  const [street, setStreet] = useState<string | null>(null);
   const centerRef = useRef<GeoPoint>(initialLocation ?? getMapFallbackLatLng());
   const [isGeocoding, setIsGeocoding] = useState(false);
   // Confirm button is decoupled from geocoding — see handleConfirm.
@@ -166,6 +168,7 @@ export function ConfirmLocationScreen({
       setIsGeocoding(true);
       setDisplay(null); // Show shimmer
       setSource(null);
+      setStreet(null);
 
       // The name the rider can SEE wins. The map draws places from the
       // Mapbox tiles; the reverse-geocode POI comes from cuba_pois — two
@@ -208,15 +211,16 @@ export function ConfirmLocationScreen({
 
       if (mountedRef.current) {
         {
-          const d = toDisplay(result, lat, lng);
+          const d = toDisplay(result, t('common:location.no_address', { defaultValue: 'Punto en el mapa' }));
           if (visiblePoi) d.line1 = visiblePoi;
           setDisplay(d);
           setSource(result?.source ?? null);
+          setStreet(result?.street ?? null);
         }
         setIsGeocoding(false);
       }
     }, 300);
-  }, []);
+  }, [t]);
 
   // Geocode initial location on mount
   useEffect(() => {
@@ -303,7 +307,9 @@ export function ConfirmLocationScreen({
       // Seed from whatever is already on screen (joined back to one string), then
       // prefer a fresh string geocode. reverseGeocode shares the structured cache,
       // so when the bar already resolved this spot it's an instant cache hit.
-      let finalAddress = display ? [display.line1, display.line2].filter(Boolean).join(', ') : null;
+      let finalAddress = display
+        ? [display.line1, display.unresolved ? undefined : display.line2].filter(Boolean).join(', ') || null
+        : null;
       try {
         const fresh = await Promise.race([
           reverseGeocode(center.latitude, center.longitude),
@@ -335,7 +341,7 @@ export function ConfirmLocationScreen({
 
   const isPickup = mode === 'pickup';
   const pinColor = isPickup ? MAP_COLORS.pickup : colors.brand.orange;
-  const confidence = pinConfidence(source);
+  const confidence = pinConfidence(source, street ?? undefined);
   const showConfidence = !isGeocoding && !!display;
 
   // BUG-282 (revised) — cache-then-GPS centering, skipped entirely when the

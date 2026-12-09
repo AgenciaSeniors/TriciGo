@@ -73,7 +73,7 @@ import { PACKAGE_CATEGORIES } from '@tricigo/types';
 import type { PredictedDestination } from '@tricigo/utils';
 import { useCorporateAccounts } from '@/hooks/useCorporateAccounts';
 import { rideService } from '@tricigo/api/services/ride';
-import { reverseGeocode, isPlaceholderAddress, searchingDriverCount } from '@tricigo/utils';
+import { reverseGeocode, isPlaceholderAddress, searchingDriverCount, cleanAddressText, usableStoredAddress } from '@tricigo/utils';
 import { NotificationPermissionSheet, requestNotificationPermissionSheet } from '@/components/NotificationPermissionSheet';
 import { MarketingConsentSheet } from '@/components/MarketingConsentSheet';
 import { UpdateAvailableSheet } from '@/components/UpdateAvailableSheet';
@@ -2402,7 +2402,10 @@ function IdleView() {
           : hoursAgo < 48
             ? t('home.yesterday', { defaultValue: 'Ayer' })
             : t('home.days_ago', { defaultValue: `Hace ${Math.floor(hoursAgo / 24)}d`, days: Math.floor(hoursAgo / 24) });
-    return { id, name: ra.address, when };
+    // TG-105: a recent saved before addresses were cleaned shows cleaned —
+    // never a Plus code or a raw coordinate.
+    const name = cleanAddressText(ra.address) || t('common:location.no_address', { defaultValue: 'Punto en el mapa' });
+    return { id, name, when };
   });
 
   const handleRecentSelect = (p: { id: string }) => {
@@ -2413,7 +2416,7 @@ function IdleView() {
     if (prefetchedPickup) {
       setPickup(prefetchedPickup.address, prefetchedPickup.location);
     }
-    setDropoff(raw.address, { latitude: raw.latitude, longitude: raw.longitude });
+    setDropoff(usableStoredAddress(raw.address, raw), { latitude: raw.latitude, longitude: raw.longitude });
     resetServiceSelection(); // passenger trip — never inherit a stuck mensajería mode
     // Go to `selecting` (mapa + vehicle picker) — NOT `reviewing`, which
     // would render null because fareEstimate is still null until the
@@ -2594,7 +2597,7 @@ function IdleView() {
               onPress={() => {
                 if (!lastRide.dropoff_location) return;
                 triggerHaptic('light');
-                setDropoff(lastRide.dropoff_address, lastRide.dropoff_location, lastRide.dropoff_notes);
+                setDropoff(usableStoredAddress(lastRide.dropoff_address, lastRide.dropoff_location), lastRide.dropoff_location, lastRide.dropoff_notes);
                 resetServiceSelection(); // passenger trip — never inherit a stuck mensajería mode
                 setFlowStep('selecting');
               }}
@@ -2610,8 +2613,8 @@ function IdleView() {
               }}
               accessibilityRole="button"
               accessibilityLabel={t('home.last_ride_a11y', {
-                defaultValue: `Volver a ${lastRide.dropoff_address}`,
-                address: lastRide.dropoff_address,
+                defaultValue: `Volver a ${cleanAddressText(lastRide.dropoff_address) || t('common:location.no_address', { defaultValue: 'Punto en el mapa' })}`,
+                address: cleanAddressText(lastRide.dropoff_address) || t('common:location.no_address', { defaultValue: 'Punto en el mapa' }),
               })}
             >
               <View
@@ -2646,7 +2649,7 @@ function IdleView() {
                     color: tokens.ink.primary,
                   }}
                 >
-                  {lastRide.dropoff_address}?
+                  {cleanAddressText(lastRide.dropoff_address) || t('common:location.no_address', { defaultValue: 'Punto en el mapa' })}?
                 </Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={tokens.ink.subtle} />

@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useTranslation } from '@tricigo/i18n';
-import { haversineDistance, lookupIntersectionPoint, searchAddressSearchBox, searchAddressUnified, newSessionToken, searchPoisSupabase, searchStreetsSupabase, computeSpecificity, stripAccents, fuzzyMatch, isGenericStreetAddress, parseCubanAddress, suggestCrossStreetsSupabase, searchResultEmoji, rankSearchResults, searchResultCap, capSearchResults, searchOriginInCuba, SEARCH_DEBOUNCE_MS, isProviderStreetResult, filterProviderStreetsByLocalAnchor } from '@tricigo/utils';
+import { haversineDistance, lookupIntersectionPoint, searchAddressSearchBox, searchAddressUnified, newSessionToken, searchPoisSupabase, searchStreetsSupabase, computeSpecificity, stripAccents, fuzzyMatch, isGenericStreetAddress, parseCubanAddress, suggestCrossStreetsSupabase, searchResultEmoji, rankSearchResults, searchResultCap, capSearchResults, searchOriginInCuba, SEARCH_DEBOUNCE_MS, isProviderStreetResult, filterProviderStreetsByLocalAnchor, cleanAddressText, cleanPlaceName, savedPlaceLabel, usableStoredAddress } from '@tricigo/utils';
 import type { SearchBoxResult, CubanParsed } from '@tricigo/utils';
 import { getSupabaseClient } from '@tricigo/api';
 
@@ -96,6 +96,19 @@ function formatSecondaryAddress(result: AddressResult): string {
 
 export function AddressAutocomplete({ label, placeholder, value, onSelect, onClear, mapboxToken, savedLocations, predictions, proximity, enrichAddress }: AddressAutocompleteProps) {
   const { t } = useTranslation('web');
+  // TG-105: stored places (recents, saved, suggestions) may carry text written
+  // before addresses were cleaned. Shown cleaned, never a Plus code or a raw
+  // coordinate, and committed cleaned.
+  const noAddress = t('common:location.no_address', { defaultValue: 'Punto en el mapa' });
+  const shownAddress = (raw: string): string => cleanAddressText(raw) || noAddress;
+  const placeNames = {
+    home: t('common:profile.location_kind_home', { defaultValue: 'Casa' }),
+    work: t('common:profile.location_kind_work', { defaultValue: 'Trabajo' }),
+  };
+  const storedResult = (address: string, latitude: number, longitude: number, placeName?: string): AddressResult => {
+    const usable = usableStoredAddress(address, { latitude, longitude });
+    return { address: usable, latitude, longitude, place_name: cleanPlaceName(placeName) || usable };
+  };
   const [query, setQuery] = useState(value || '');
   const [results, setResults] = useState<AddressResult[]>([]);
   const [isOpen, setIsOpen] = useState(false);
@@ -805,14 +818,14 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
                 <li
                   key={`pred-${i}`}
                   role="option"
-                  onClick={() => handleSelect({ address: p.address, latitude: p.latitude, longitude: p.longitude, place_name: p.address })}
+                  onClick={() => handleSelect(storedResult(p.address, p.latitude, p.longitude))}
                   style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.65rem 0.75rem', minHeight: 48, cursor: 'pointer', transition: 'background 0.1s ease' }}
                   onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(var(--primary-rgb, 255,140,0), 0.08)')}
                   onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
                 >
                   <span style={{ flexShrink: 0, fontSize: '1.1rem' }} aria-hidden="true">⭐</span>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: 500, fontSize: '0.88rem', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.address}</div>
+                    <div style={{ fontWeight: 500, fontSize: '0.88rem', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shownAddress(p.address)}</div>
                   </div>
                 </li>
               ))}
@@ -829,7 +842,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
                   key={`saved-${i}`}
                   role="option"
                   aria-selected={i === activeIndex}
-                  onClick={() => handleSelect({ address: loc.address, latitude: loc.latitude, longitude: loc.longitude, place_name: loc.label })}
+                  onClick={() => handleSelect(storedResult(loc.address, loc.latitude, loc.longitude, savedPlaceLabel(loc, placeNames)))}
                   onMouseEnter={() => setActiveIndex(i)}
                   style={{
                     display: 'flex',
@@ -845,8 +858,8 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
                 >
                   <span style={{ flexShrink: 0, fontSize: '1.2rem' }} aria-hidden="true">{getSavedIcon(loc)}</span>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: 600, fontSize: '0.88rem', color: 'var(--text-primary)' }}>{loc.label}</div>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', marginTop: '0.1rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{loc.address}</div>
+                    <div style={{ fontWeight: 600, fontSize: '0.88rem', color: 'var(--text-primary)' }}>{savedPlaceLabel(loc, placeNames)}</div>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', marginTop: '0.1rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shownAddress(loc.address)}</div>
                   </div>
                 </li>
               ))}
@@ -862,7 +875,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
                 <li
                   key={`recent-${i}`}
                   role="option"
-                  onClick={() => handleSelect(r)}
+                  onClick={() => handleSelect({ ...r, ...storedResult(r.address, r.latitude, r.longitude, r.place_name) })}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -877,8 +890,8 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
                 >
                   <span style={{ flexShrink: 0, fontSize: '1.1rem' }} aria-hidden="true">🕐</span>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: 500, fontSize: '0.88rem', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.place_name}</div>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', marginTop: '0.1rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.address}</div>
+                    <div style={{ fontWeight: 500, fontSize: '0.88rem', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cleanPlaceName(r.place_name) || shownAddress(r.address)}</div>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', marginTop: '0.1rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shownAddress(r.address)}</div>
                   </div>
                 </li>
               ))}

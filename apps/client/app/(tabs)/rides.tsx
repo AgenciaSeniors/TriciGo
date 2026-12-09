@@ -6,7 +6,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api/services/ride';
-import { formatTRC, formatCUP, formatUSD, cupToUsd, DEFAULT_EXCHANGE_RATE, formatTime, generateHistoryCSV, getRelativeDay, getErrorMessage, triggerSelection, logger, formatTimestamp, riderChargedTotal, riderChargedTotalTrc } from '@tricigo/utils';
+import { formatTRC, formatCUP, formatUSD, cupToUsd, DEFAULT_EXCHANGE_RATE, formatTime, generateHistoryCSV, getRelativeDay, getErrorMessage, triggerSelection, logger, formatTimestamp, riderChargedTotal, riderChargedTotalTrc, cleanAddressText } from '@tricigo/utils';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { AnimatedCard, StaggeredList } from '@tricigo/ui/AnimatedCard';
 import type { Ride, ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
@@ -70,6 +70,16 @@ const WEB_PAYMENT_LABELS: Record<string, string> = {
   mixed: 'Mixto',
   corporate: 'Corporativo',
 };
+
+/**
+ * TG-105: a ride saved before addresses were cleaned can carry a Plus code,
+ * Google's "402 Cuba" order or a raw coordinate. Mis viajes shows the cleaned
+ * text, or "Punto en el mapa" when nothing usable is left. Display only: the
+ * stored ride is not changed.
+ */
+function shownRideAddress(raw: string | null | undefined, fallback: string): string {
+  return cleanAddressText(raw) || fallback;
+}
 
 function webGroupRidesByDate(rides: Ride[]): { label: string; rides: Ride[] }[] {
   const groups: Map<string, Ride[]> = new Map();
@@ -388,11 +398,11 @@ function WebRidesScreen() {
                           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 12, minWidth: 0 }}>
                             <div>
                               <div style={{ fontSize: 10, fontWeight: 600, textTransform: 'uppercase' as const, letterSpacing: '0.04em', color: c.textSubtle, marginBottom: 1 }}>Desde</div>
-                              <div style={{ fontSize: 13, fontWeight: 500, color: c.text, lineHeight: '1.3', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ride.pickup_address}</div>
+                              <div style={{ fontSize: 13, fontWeight: 500, color: c.text, lineHeight: '1.3', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shownRideAddress(ride.pickup_address, t('location.no_address', { defaultValue: 'Punto en el mapa' }))}</div>
                             </div>
                             <div>
                               <div style={{ fontSize: 10, fontWeight: 600, textTransform: 'uppercase' as const, letterSpacing: '0.04em', color: c.textSubtle, marginBottom: 1 }}>Hasta</div>
-                              <div style={{ fontSize: 13, fontWeight: 500, color: c.text, lineHeight: '1.3', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ride.dropoff_address}</div>
+                              <div style={{ fontSize: 13, fontWeight: 500, color: c.text, lineHeight: '1.3', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shownRideAddress(ride.dropoff_address, t('location.no_address', { defaultValue: 'Punto en el mapa' }))}</div>
                             </div>
                           </div>
                         </div>
@@ -683,13 +693,16 @@ function NativeRidesScreen() {
     const dayAndKind = isDelivery ? `${dayLabel} · ${t('delivery_trip.list_label')}` : dayLabel;
     const statusColor = isCompleted ? '#22C55E' : '#EF4444';
     const statusDarker = isCompleted ? '#16A34A' : '#DC2626';
+    const noAddress = t('common:location.no_address', { defaultValue: 'Punto en el mapa' });
+    const pickupShown = shownRideAddress(item.pickup_address, noAddress);
+    const dropoffShown = shownRideAddress(item.dropoff_address, noAddress);
 
     return (
       <AnimatedCard delay={Math.min(index * 60, 300)}>
         <Pressable
           onPress={() => router.push(`/ride/${item.id}`)}
           accessibilityRole="button"
-          accessibilityLabel={`${dayAndKind}, ${statusLabel}, ${item.pickup_address} → ${item.dropoff_address}, ${fareLabel}`}
+          accessibilityLabel={`${dayAndKind}, ${statusLabel}, ${pickupShown} → ${dropoffShown}, ${fareLabel}`}
           style={({ pressed }) => [
             {
               backgroundColor: tokens.bg.elev1,
@@ -755,11 +768,11 @@ function NativeRidesScreen() {
             </View>
             <View style={{ flex: 1, marginLeft: 12 }}>
               <Text style={{ color: tokens.ink.primary, fontSize: 14, fontWeight: '500' }} numberOfLines={1}>
-                {item.pickup_address}
+                {pickupShown}
               </Text>
               <View style={{ height: 14 }} />
               <Text style={{ color: tokens.ink.primary, fontSize: 14, fontWeight: '500' }} numberOfLines={1}>
-                {item.dropoff_address}
+                {dropoffShown}
               </Text>
             </View>
           </View>

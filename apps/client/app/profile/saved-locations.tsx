@@ -13,7 +13,7 @@ import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { colors, darkColors } from '@tricigo/theme';
 import { customerService } from '@tricigo/api';
-import { getErrorMessage, triggerHaptic, trimNotes, ADDRESS_NOTES_MAX } from '@tricigo/utils';
+import { getErrorMessage, triggerHaptic, trimNotes, ADDRESS_NOTES_MAX, cleanAddressText, savedPlaceLabel } from '@tricigo/utils';
 import { EmptyState } from '@tricigo/ui/EmptyState';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { useAuthStore } from '@/stores/auth.store';
@@ -240,8 +240,17 @@ export default function SavedLocationsScreen() {
             <Card variant="outlined" padding="md" className="mb-2">
               <View className="flex-row items-center justify-between">
                 <View className="flex-1 mr-3">
-                  <Text variant="body" className="font-medium">{item.label}</Text>
-                  <Text variant="bodySmall" color="secondary">{item.address}</Text>
+                  {/* TG-105: "Home" shows as Casa, and a place saved without a
+                      resolved address never shows its coordinates. */}
+                  <Text variant="body" className="font-medium">
+                    {savedPlaceLabel(item, {
+                      home: t('profile.location_kind_home', { defaultValue: 'Casa' }),
+                      work: t('profile.location_kind_work', { defaultValue: 'Trabajo' }),
+                    })}
+                  </Text>
+                  <Text variant="bodySmall" color="secondary">
+                    {cleanAddressText(item.address) || t('location.no_address', { defaultValue: 'Punto en el mapa' })}
+                  </Text>
                 </View>
                 <View className="flex-row items-center gap-3">
                   <Pressable
