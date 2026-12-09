@@ -842,6 +842,9 @@
   "gift": {
     "title": "Enviar regalo",
     "your_balance": "Tu saldo",
+    "no_balance_title": "No tienes saldo para regalar",
+    "no_balance_desc": "Recarga TriciCoin para enviar un regalo. Puedes seguir recibiendo regalos con tu código.",
+    "balance_load_error": "No pudimos cargar tu saldo.",
     "find_recipient": "¿A quién le regalas?",
     "by_code": "Código",
     "by_phone": "Teléfono",

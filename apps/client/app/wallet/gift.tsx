@@ -16,6 +16,7 @@ import { walletService } from '@tricigo/api/services/wallet';
 import { formatTriciCoin, getErrorMessage, triggerHaptic, newGiftIdempotencyKey } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { GiftQrScanner } from '@/components/GiftQrScanner';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 
 // QR generation is native-only (uses react-native-svg). On web we fall
 // back to the text code + copy/share.
@@ -26,6 +27,8 @@ if (Platform.OS !== 'web') {
 
 type LookupMode = 'code' | 'phone';
 type Recipient = { id: string; full_name: string };
+// 'error' is a balance request that failed: it is not a balance of 0.
+type BalanceState = 'loading' | 'ready' | 'error';
 
 /**
  * "Regalo" — send TriciCoin to another TriciGo user. Closed-loop:
@@ -39,6 +42,9 @@ export default function GiftScreen() {
   const { code: codeParam } = useLocalSearchParams<{ code?: string }>();
 
   const [balance, setBalance] = useState(0);
+  const [balanceState, setBalanceState] = useState<BalanceState>('loading');
+  const balanceStateRef = useRef<BalanceState>('loading');
+  const balanceLoadRef = useRef(0);
   const [myCode, setMyCode] = useState('');
 
   const [mode, setMode] = useState<LookupMode>('code');
@@ -51,23 +57,51 @@ export default function GiftScreen() {
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const fetchData = useCallback(async () => {
+  // A failed request used to leave the balance at 0, so the screen showed
+  // "0 TC" for a balance it never read (TG-111). It is now its own state, with
+  // a retry, and never reads as "no balance". A refresh on focus (back from
+  // recharging) that fails keeps the balance already on screen. Only the
+  // newest request writes, so a slow one cannot overwrite a later answer.
+  const loadBalance = useCallback(async () => {
     if (!userId) return;
+    const load = ++balanceLoadRef.current;
+    const hadBalance = balanceStateRef.current === 'ready';
+    const show = (next: BalanceState) => {
+      balanceStateRef.current = next;
+      setBalanceState(next);
+    };
+    if (!hadBalance) show('loading');
     try {
-      const [bal, code] = await Promise.all([
-        walletService.getBalance(userId, 'customer_cash'),
-        referralService.getOrCreateReferralCode(userId).catch(() => ''),
-      ]);
+      const bal = await walletService.getBalance(userId, 'customer_cash');
+      if (load !== balanceLoadRef.current) return;
       setBalance(bal.available);
-      setMyCode(code);
+      show('ready');
     } catch {
-      /* non-critical — balance defaults to 0, code hidden */
+      if (load !== balanceLoadRef.current) return;
+      if (!hadBalance) show('error');
     }
   }, [userId]);
 
+  useRefreshOnFocus(loadBalance);
+
+  // The code to receive gifts does not depend on the balance: a failed balance
+  // request no longer hides it.
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    if (!userId) return;
+    let alive = true;
+    referralService
+      .getOrCreateReferralCode(userId)
+      .catch(() => '')
+      .then((code) => {
+        if (alive) setMyCode(code);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [userId]);
+
+  const canGive = balanceState === 'ready' && balance > 0;
+  const noBalance = balanceState === 'ready' && balance <= 0;
 
   const applyFound = useCallback((found: Recipient | null) => {
     if (!found) {
@@ -211,13 +245,57 @@ export default function GiftScreen() {
 
         <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
           {/* Balance */}
-          <Card variant="filled" padding="md" className="mb-4 bg-primary-50 flex-row items-center justify-between">
-            <Text variant="bodySmall" color="secondary">{t('gift.your_balance', { defaultValue: 'Tu saldo' })}</Text>
-            <Text variant="h4" color="primary">{formatTriciCoin(balance)}</Text>
-          </Card>
+          {balanceState === 'error' ? (
+            <Card variant="outlined" padding="md" className="mb-4">
+              <View className="flex-row items-center">
+                <Ionicons name="alert-circle-outline" size={20} color={colors.error.DEFAULT} />
+                <Text variant="bodySmall" className="ml-2 flex-1">
+                  {t('gift.balance_load_error', { defaultValue: 'No pudimos cargar tu saldo.' })}
+                </Text>
+              </View>
+              <Button
+                title={t('retry', { defaultValue: 'Reintentar' })}
+                variant="outline"
+                size="md"
+                fullWidth
+                onPress={() => void loadBalance()}
+                className="mt-3"
+              />
+            </Card>
+          ) : (
+            <Card variant="filled" padding="md" className="mb-4 bg-primary-50 flex-row items-center justify-between">
+              <Text variant="bodySmall" color="secondary">{t('gift.your_balance', { defaultValue: 'Tu saldo' })}</Text>
+              <Text variant="h4" color="primary">{balanceState === 'ready' ? formatTriciCoin(balance) : '…'}</Text>
+            </Card>
+          )}
+
+          {/* Nothing to give: say it before the lookup, offer the wallet's recharge. */}
+          {noBalance ? (
+            <Card variant="outlined" padding="md" className="mb-4">
+              <View className="flex-row items-center mb-2">
+                <Ionicons name="wallet-outline" size={20} color={colors.primary[500]} />
+                <Text variant="body" className="ml-2 font-semibold flex-1">
+                  {t('gift.no_balance_title', { defaultValue: 'No tienes saldo para regalar' })}
+                </Text>
+              </View>
+              <Text variant="bodySmall" color="secondary">
+                {t('gift.no_balance_desc', {
+                  defaultValue: 'Recarga TriciCoin para enviar un regalo. Puedes seguir recibiendo regalos con tu código.',
+                })}
+              </Text>
+              <Button
+                title={t('wallet.recharge_cta', { defaultValue: 'Recargar saldo' })}
+                variant="primary"
+                size="md"
+                fullWidth
+                onPress={() => router.push('/(tabs)/wallet')}
+                className="mt-3"
+              />
+            </Card>
+          ) : null}
 
           {/* Recipient lookup */}
-          {!recipient ? (
+          {!canGive ? null : !recipient ? (
             <Card variant="outlined" padding="md" className="mb-4">
               <Text variant="body" className="font-semibold mb-3">
                 {t('gift.find_recipient', { defaultValue: '¿A quién le regalas?' })}
@@ -282,7 +360,7 @@ export default function GiftScreen() {
           )}
 
           {/* Amount + message */}
-          {recipient ? (
+          {canGive && recipient ? (
             <Card variant="outlined" padding="md" className="mb-4">
               <Text variant="body" className="font-semibold mb-3">{t('gift.amount', { defaultValue: 'Monto del regalo' })}</Text>
               <Input

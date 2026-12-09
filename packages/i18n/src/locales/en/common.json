@@ -842,6 +842,9 @@
   "gift": {
     "title": "Send a gift",
     "your_balance": "Your balance",
+    "no_balance_title": "You have no balance to give",
+    "no_balance_desc": "Top up TriciCoin to send a gift. You can still receive gifts with your code.",
+    "balance_load_error": "We couldn't load your balance.",
     "find_recipient": "Who's the gift for?",
     "by_code": "Code",
     "by_phone": "Phone",
