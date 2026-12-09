@@ -191,6 +191,7 @@ export { missedRideService, MISSED_RIDES_UNAVAILABLE } from './services/missed-r
 export type {
   MissedRider, MissedRideCoupon, MissedRiderContact, MissedRiderView, MissedRiderCouponStatus, MissedRideCouponReason,
 } from './services/missed-ride.service';
+export { vehicleReviewService, VEHICLES_UNAVAILABLE, type VehicleReviewCard, type VehicleReviewDecision, type VehicleReviewDocument, type VehicleReviewDriver, type VehicleReviewLicense, type VehicleReviewResult, type VehicleSamePlate } from './services/vehicle-review.service';
 export { invoiceService } from './services/invoice.service';
 export { trustedContactService } from './services/trusted-contact.service';
 export { disputeService } from './services/dispute.service';

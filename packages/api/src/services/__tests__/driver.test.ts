@@ -1681,6 +1681,23 @@ describe('driverService: several vehicles (00729)', () => {
     });
   });
 
+  describe('updateVehicleCargo', () => {
+    it("surfaces the server's reason when the vehicle was deleted meanwhile", async () => {
+      const chain = createMockQueryChain();
+      chain.single.mockResolvedValue({
+        data: null,
+        error: { code: 'P0001', message: 'Ese vehículo fue eliminado.', details: 'vehicle_removed' },
+      });
+      mockFrom.mockReturnValueOnce(chain);
+
+      await expect(driverService.updateVehicleCargo('v-2', { accepts_cargo: true })).rejects.toMatchObject({
+        name: 'AppError',
+        code: 'VEHICLE_REMOVED',
+        message: 'Ese vehículo fue eliminado.',
+      });
+    });
+  });
+
   describe('uploadDocument with a vehicle', () => {
     const insertedRows = () => {
       // the row inserted into driver_documents on each attempt

@@ -413,7 +413,8 @@ export const driverService = {
       .eq('id', vehicleId)
       .select()
       .single();
-    if (error) throw error;
+    // 00729: a vehicle deleted meanwhile answers vehicle_removed.
+    if (error) throw driverGuardError(error) ?? error;
     return data as Vehicle;
   },
 

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createMockQueryChain } from './helpers/mockSupabase';
 import { getErrorMessage } from '@tricigo/utils';
 
@@ -1386,6 +1386,120 @@ describe('adminService', () => {
       await expect(
         adminService.promoteUserRole('u-99', 'admin', 'no'),
       ).rejects.toEqual(err);
+    });
+  });
+
+  // ==================== Live fleet ====================
+  // The vehicle of each driver on the live map is cached (the map refetches on every realtime
+  // update). Since 00729 a driver can change the vehicle he works with, so an entry lasts a minute.
+  // The cache is module-level: each test uses its own driver ids.
+  describe('getOnlineFleet (vehicle cache)', () => {
+    const T0 = new Date('2026-12-09T12:00:00Z').getTime();
+
+    function fleetRow(driverId: string) {
+      return {
+        driver_id: driverId, user_id: `u-${driverId}`, full_name: 'Conductor', phone: '+5355550100',
+        status: 'approved', is_online: true, is_on_break: false, last_heartbeat_at: null,
+        lat: 23.13, lng: -82.36, current_heading: null, current_ride_id: null, current_ride_status: null,
+      };
+    }
+
+    function vehiclesRead(rows: { driver_id: string; type: string; plate_number: string }[], error: unknown = null) {
+      return createMockQueryChain({ data: error ? null : rows, error });
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(T0);
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("keeps a driver's vehicle for a minute, then reads it again and shows the new one", async () => {
+      const id = 'dp-fleet-ttl-1';
+      mockRpc.mockResolvedValue({ data: [fleetRow(id)], error: null });
+      mockFrom.mockImplementationOnce(() => vehiclesRead([{ driver_id: id, type: 'moto', plate_number: 'M100100' }]));
+
+      const first = await adminService.getOnlineFleet();
+      expect(mockFrom).toHaveBeenCalledWith('vehicles');
+      expect(first[0]).toMatchObject({ driver_id: id, vehicle_type: 'moto', vehicle_plate: 'M100100' });
+
+      vi.setSystemTime(T0 + 59_000);
+      const second = await adminService.getOnlineFleet();
+      expect(mockFrom).toHaveBeenCalledTimes(1);
+      expect(second[0]).toMatchObject({ vehicle_type: 'moto', vehicle_plate: 'M100100' });
+
+      // He chose his auto meanwhile: a minute after the read, the map reads it again.
+      mockFrom.mockImplementationOnce(() => vehiclesRead([{ driver_id: id, type: 'auto', plate_number: 'P123450' }]));
+      vi.setSystemTime(T0 + 60_000);
+      const third = await adminService.getOnlineFleet();
+      expect(mockFrom).toHaveBeenCalledTimes(2);
+      expect(third[0]).toMatchObject({ vehicle_type: 'auto', vehicle_plate: 'P123450' });
+    });
+
+    it('reads again, after a minute, a driver who had no vehicle to show', async () => {
+      const id = 'dp-fleet-ttl-2';
+      mockRpc.mockResolvedValue({ data: [fleetRow(id)], error: null });
+      mockFrom.mockImplementationOnce(() => vehiclesRead([]));
+
+      const first = await adminService.getOnlineFleet();
+      expect(first[0]).toMatchObject({ vehicle_type: null, vehicle_plate: null });
+
+      await adminService.getOnlineFleet();
+      expect(mockFrom).toHaveBeenCalledTimes(1);
+
+      mockFrom.mockImplementationOnce(() => vehiclesRead([{ driver_id: id, type: 'triciclo', plate_number: 'Sin chapa' }]));
+      vi.setSystemTime(T0 + 61_000);
+      const third = await adminService.getOnlineFleet();
+      expect(mockFrom).toHaveBeenCalledTimes(2);
+      expect(third[0]).toMatchObject({ vehicle_type: 'triciclo', vehicle_plate: 'Sin chapa' });
+    });
+
+    it('reads only the drivers whose entry is missing or older than a minute', async () => {
+      const old = 'dp-fleet-ttl-3';
+      const fresh = 'dp-fleet-ttl-4';
+      mockRpc.mockResolvedValueOnce({ data: [fleetRow(old)], error: null });
+      mockFrom.mockImplementationOnce(() => vehiclesRead([{ driver_id: old, type: 'moto', plate_number: 'M200200' }]));
+      await adminService.getOnlineFleet();
+
+      vi.setSystemTime(T0 + 30_000);
+      mockRpc.mockResolvedValueOnce({ data: [fleetRow(fresh)], error: null });
+      mockFrom.mockImplementationOnce(() => vehiclesRead([{ driver_id: fresh, type: 'auto', plate_number: 'P300300' }]));
+      await adminService.getOnlineFleet();
+
+      vi.setSystemTime(T0 + 61_000);
+      mockRpc.mockResolvedValueOnce({ data: [fleetRow(old), fleetRow(fresh)], error: null });
+      const chain = vehiclesRead([{ driver_id: old, type: 'moto', plate_number: 'M200200' }]);
+      mockFrom.mockImplementationOnce(() => chain);
+      const result = await adminService.getOnlineFleet();
+
+      expect(chain.in).toHaveBeenCalledWith('driver_id', [old]);
+      expect(result.map((d) => d.vehicle_plate)).toEqual(['M200200', 'P300300']);
+    });
+
+    it('keeps showing the last vehicle it read when a refresh fails, and tries again a minute later', async () => {
+      const id = 'dp-fleet-ttl-5';
+      mockRpc.mockResolvedValue({ data: [fleetRow(id)], error: null });
+      mockFrom.mockImplementationOnce(() => vehiclesRead([{ driver_id: id, type: 'moto', plate_number: 'M400400' }]));
+      await adminService.getOnlineFleet();
+
+      vi.setSystemTime(T0 + 60_000);
+      mockFrom.mockImplementationOnce(() => vehiclesRead([], { code: '57014', message: 'canceling statement' }));
+      const failed = await adminService.getOnlineFleet();
+      expect(failed[0]).toMatchObject({ vehicle_type: 'moto', vehicle_plate: 'M400400' });
+
+      // Not on every refetch: the failed read counts as a read for a minute.
+      vi.setSystemTime(T0 + 90_000);
+      await adminService.getOnlineFleet();
+      expect(mockFrom).toHaveBeenCalledTimes(2);
+
+      vi.setSystemTime(T0 + 120_000);
+      mockFrom.mockImplementationOnce(() => vehiclesRead([{ driver_id: id, type: 'auto', plate_number: 'P500500' }]));
+      const recovered = await adminService.getOnlineFleet();
+      expect(mockFrom).toHaveBeenCalledTimes(3);
+      expect(recovered[0]).toMatchObject({ vehicle_type: 'auto', vehicle_plate: 'P500500' });
     });
   });
 
