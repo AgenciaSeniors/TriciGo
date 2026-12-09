@@ -21,6 +21,7 @@ import { getSupabaseClient, rideService, chatService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import { getQuickRepliesForRole, cubaTimeZone, shouldRefreshRideChatStatus } from '@tricigo/utils';
 import { useChat } from '@/hooks/useChat';
+import { DriverSafetyActions } from '@/components/DriverSafetyActions';
 
 const MAX_CHARS = 500;
 const CHAR_WARN = 400;
@@ -38,6 +39,10 @@ export default function ChatPage() {
   const [sending, setSending] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
   const [rideStatus, setRideStatus] = useState<string | null>(null);
+  // Block/report the driver (TG-18, as the app's chat menu): the driver's
+  // users.id, and the ride's rider, who is the only one who may use it.
+  const [driverUserId, setDriverUserId] = useState<string | null>(null);
+  const [rideCustomerId, setRideCustomerId] = useState<string | null>(null);
 
   // Connectivity banner (parity con el banner offline del chat móvil).
   useEffect(() => {
@@ -77,6 +82,8 @@ export default function ChatPage() {
         const ride = await rideService.getRideWithDriver(rideId);
         if (cancelled || !ride) return;
         setRideStatus(ride.status);
+        setDriverUserId(ride.driver_user_id);
+        setRideCustomerId(ride.customer_id);
         if (ride.driver_name) setDriverName(ride.driver_name.split(' ')[0] || ride.driver_name);
         const veh = [
           ride.vehicle_make,
@@ -206,6 +213,9 @@ export default function ChatPage() {
               : driverSubtitle ?? t('web.chat_ride', { defaultValue: 'Chat del viaje' })}
           </p>
         </div>
+        {driverUserId && rideId && rideCustomerId === userId && (
+          <DriverSafetyActions rideId={rideId} reporterId={userId} driverUserId={driverUserId} origin="chat" />
+        )}
       </div>
 
       {/* Messages */}
