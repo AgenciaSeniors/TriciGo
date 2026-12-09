@@ -7,6 +7,7 @@
 // ============================================================
 
 import type { StructuredAddress } from './geo';
+import { isValidStreetLine } from './addressText';
 
 /** How much the reverse geocode actually knows about the point under the pin. */
 export type PinConfidence = 'exact' | 'near' | 'none';
@@ -17,11 +18,19 @@ export type PinConfidence = 'exact' | 'near' | 'none';
  * La Habana") because the picker rendered `municipality, province` exactly
  * like a real street address when no street was found within 200 m.
  */
-export function pinConfidence(source: StructuredAddress['source'] | null | undefined): PinConfidence {
+export function pinConfidence(
+  source: StructuredAddress['source'] | null | undefined,
+  street?: string | null,
+): PinConfidence {
   switch (source) {
     case 'cross_streets':
     case 'overpass':
     case 'road':
+      // TG-105: "Dirección exacta" only on a street line that is a real
+      // address. A block whose two sides are the same street ("Línea e/
+      // Avenida de los Presidentes (Calle G) y Avenida de los Presidentes")
+      // is not one. Callers that pass no street keep the old verdict.
+      if (street !== undefined && !isValidStreetLine(street)) return 'near';
       return 'exact';
     case 'nearest_street':
       return 'near';

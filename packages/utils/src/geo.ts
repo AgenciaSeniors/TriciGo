@@ -5,6 +5,7 @@
 
 import { localizeMapboxAddress } from './mapboxAddress';
 import { joinAddressParts } from './addressParts';
+import { addressLostItsStreet, cleanAddressText, cleanPlaceName, cubanStreetLine } from './addressText';
 import type { ServiceTypeSlug } from '@tricigo/types';
 // PR G — categorised debug logger; see packages/utils/src/mapLogger.ts.
 import { mapLogger, formatBbox } from './mapLogger';
@@ -669,6 +670,12 @@ export interface AddressSearchResult {
    * row must go through pin confirmation before it can become a destination.
    */
   zoneLike?: boolean;
+  /**
+   * TG-105: the provider's address was a Plus code or a coordinate, so the
+   * row has no street line of its own. The dropdown builds one from the row's
+   * coordinates (the Cuban "X e/ Y y Z" form) instead of showing the code.
+   */
+  addressNeedsStreet?: boolean;
 }
 
 /* ─── Nominatim throttle ─── */
@@ -2158,12 +2165,8 @@ export async function enrichWithCrossStreets(
   const result = await lookupCrossStreetsSupabase(lat, lng);
   if (!result || result.crossStreets.length === 0) return null;
   const { mainStreet, crossStreets, municipality, province } = result;
-  let streetPart = mainStreet;
-  if (crossStreets.length >= 2) {
-    streetPart = `${mainStreet} e/ ${crossStreets[0]} y ${crossStreets[1]}`;
-  } else if (crossStreets.length === 1) {
-    streetPart = `${mainStreet} y ${crossStreets[0]}`;
-  }
+  const streetPart = cubanStreetLine(mainStreet, crossStreets);
+  if (streetPart === mainStreet) return null;
   const parts = [streetPart];
   if (municipality) parts.push(municipality);
   if (province && province !== municipality) parts.push(province);
@@ -2351,11 +2354,11 @@ export interface StructuredAddress {
   source: 'cross_streets' | 'overpass' | 'road' | 'nearest_street' | 'locality' | 'poi_only';
 }
 
-/** Format the Cuban "X e/ Y y Z" / "X y Y" / "X" street line from a main + crosses. */
+/** Format the Cuban "X e/ Y y Z" / "X y Y" / "X" street line from a main + crosses.
+ *  Cross streets that repeat the main street or each other are dropped first
+ *  (TG-105, see `cubanStreetLine`). */
 function buildStreetPart(main: string, cross: string[]): string {
-  if (cross.length >= 2) return `${main} e/ ${cross[0]} y ${cross[1]}`;
-  if (cross.length === 1) return `${main} y ${cross[0]}`;
-  return main;
+  return cubanStreetLine(main, cross);
 }
 
 /** Raw inputs gathered by `reverseGeocodeStructured`, fed to the pure composer. */
@@ -3054,6 +3057,34 @@ export interface SearchBoxResult {
   matchedCategory?: string | null;       // tricigo_category detected from query
   matchReason?: 'name_exact' | 'name_prefix' | 'name_substring' | 'category_only';
   tricigoCategory?: string | null;       // category of the actual row
+  /** TG-105: the provider address was a Plus code or a coordinate (see `cleanProviderResult`). */
+  addressNeedsStreet?: boolean;
+}
+
+/**
+ * TG-105: clean the text of a Google or Mapbox row before anything shows it.
+ * The name and the address lose Plus codes, the country, postal codes and the
+ * house-number-first order (`cleanAddressText`, `cleanPlaceName`). A row whose
+ * address was only a Plus code or a coordinate is flagged so the dropdown can
+ * build its street line from the coordinates. A row with no text left at all
+ * (a Plus code and nothing else) names no place a rider could recognise and is
+ * dropped: returns null.
+ */
+export function cleanProviderResult<T extends SearchBoxResult>(row: T): T | null {
+  const needsStreet = addressLostItsStreet(row.address) || addressLostItsStreet(row.full_address);
+  const address = cleanAddressText(row.address);
+  const name = cleanPlaceName(row.place_name);
+  if (!address && !name) return null;
+  const cleaned: T = {
+    ...row,
+    address: address || name,
+    // Stays empty when the provider gave none (searchOutsideCuba: an empty
+    // localized address keeps full_address "").
+    full_address: cleanAddressText(row.full_address),
+    place_name: name || address,
+  };
+  if (needsStreet) cleaned.addressNeedsStreet = true;
+  return cleaned;
 }
 
 /** Known generic category words — results matching ONLY these get low specificity */
@@ -3363,7 +3394,7 @@ export async function searchAddressSearchBox(
     const features = data?.features;
     if (!Array.isArray(features)) return [];
 
-    return features.map((f: Record<string, unknown>) => {
+    return features.map((f: Record<string, unknown>): SearchBoxResult => {
       const props = f.properties as Record<string, unknown> | undefined;
       const geom = f.geometry as { coordinates: [number, number] } | undefined;
       const name = (props?.name as string) || '';
@@ -3391,7 +3422,7 @@ export async function searchAddressSearchBox(
         // array (line above), so we forward it as-is.
         tricigoCategory: mapExternalCategoryToTricigo('mapbox', category),
       };
-    });
+    }).map(cleanProviderResult).filter((r: SearchBoxResult | null): r is SearchBoxResult => r !== null);
   } catch {
     return [];
   }
@@ -3501,7 +3532,7 @@ export async function searchAddressGoogle(
 
     return payload.data
       .filter((r) => typeof r.latitude === 'number' && typeof r.longitude === 'number')
-      .map((r) => ({
+      .map((r): SearchBoxResult => ({
         address: r.address ?? '',
         latitude: r.latitude as number,
         longitude: r.longitude as number,
@@ -3517,7 +3548,14 @@ export async function searchAddressGoogle(
         // tricigoCategoryEmoji. Without this, Google rows show the 📍
         // default for everything that's not literally named "restaurant".
         tricigoCategory: mapExternalCategoryToTricigo('google', r.matchedCategory),
-      }));
+        // TG-105: the EF (from v3 of its cache) flags a row whose Google
+        // address was a Plus code it could not turn into a street line.
+        ...(r.addressNeedsStreet === true ? { addressNeedsStreet: true } : {}),
+      }))
+      // TG-105: the EF cleans too, but its 30-day cache and older deploys keep
+      // serving the raw text, so every row is cleaned again here.
+      .map(cleanProviderResult)
+      .filter((r): r is SearchBoxResult => r !== null);
   } catch {
     return [];
   }

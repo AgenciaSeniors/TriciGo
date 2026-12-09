@@ -11,7 +11,8 @@
 // the ranking + label + constants layer on top.
 // ============================================================
 
-import { haversineDistance, searchOriginInCuba, computeSpecificity, tricigoCategoryEmoji, isGenericStreetAddress, isSameSearchPlace, type SearchBoxResult } from './geo';
+import { haversineDistance, searchOriginInCuba, computeSpecificity, tricigoCategoryEmoji, isGenericStreetAddress, isSameSearchPlace, parseCornerQuery, parseCubanAddress, findNearestPreset, type SearchBoxResult } from './geo';
+import { addressLostItsStreet, cleanAddressText, streetIdentityKeys } from './addressText';
 import { stripAccents, fuzzyMatch } from './fuzzyMatch';
 import { CUBA_PROVINCES, CUBA_MUNICIPALITIES } from './cuba-geo';
 
@@ -122,7 +123,10 @@ export function historyMatchesQuery(query: string, target: string): boolean {
   return distinctive.every((w) => fuzzyMatch(w, t));
 }
 
-export function shouldEnrichResult(r: { displayName?: string | null; address: string }): boolean {
+export function shouldEnrichResult(r: { displayName?: string | null; address: string; addressNeedsStreet?: boolean }): boolean {
+  // TG-105: a provider row whose address was a Plus code has no street line
+  // at all, POI or not; its own coordinates are the only way to build one.
+  if (r.addressNeedsStreet) return true;
   if (r.displayName) return false;
   return isGenericStreetAddress(r.address);
 }
@@ -527,7 +531,7 @@ const NAME_KEYWORD_EMOJI: ReadonlyArray<readonly [string, string]> = [
   ['gasolinera', '⛽'], ['servicentro', '⛽'], ['cupet', '⛽'],
   ['aeropuerto', '✈️'], ['terminal', '🚉'], ['estacion', '🚉'],
   ['banco', '🏦'], ['cadeca', '🏧'],
-  ['playa', '🏖️'], ['malecon', '🏖️'],
+  ['playa', '🏖️'],
   ['embajada', '🏛️'], ['ministerio', '🏛️'],
 ];
 
@@ -536,15 +540,53 @@ function hasCrossStreet(addr: string): boolean {
   return a.includes(' e/ ') || a.includes(' entre ');
 }
 
+/** Icon of a Cuban address: a corner ("23 y 12") or a block ("23 e/ L y M"). */
+const ADDRESS_ICON = '📍';
+/** Icon of a street with no corner yet ("Neptuno"). */
+const STREET_ICON = '🛣️';
+/** Icon of a zone: a neighbourhood, a municipality, a province. */
+const ZONE_ICON = '🏘️';
+
+/** The part of a label before its first comma ("23 y 12, Vedado" → "23 y 12"). */
+function headOf(text: string | null | undefined): string {
+  return (text ?? '').split(',')[0]?.trim() ?? '';
+}
+
 /**
- * Resolve a category emoji for ANY search result, so the dropdown never falls
- * back to a bare pin when there's a usable signal. Fallback chain (first wins):
- *   1. the mapped tricigo category (the 20-word vocabulary)
- *   2. an explicit street result → 🛣️, or "X e/ Y" → 🔀
- *   3. the raw provider/OSM category (long tail)
- *   4. a Spanish keyword in the name (rescues "Capitolio Nacional" → 🏛️)
- *   5. a bare "X e/ Y" address with no other signal → 🔀
- *   6. 📍 — only when nothing else matched
+ * Whether a label is a Cuban corner or block: "23 y 12", "Línea esq. G",
+ * "23 e/ L y M". `strict` is for text that may be a venue name: only the "e/"
+ * block form and a strong corner shape count there, because "entre" and a weak
+ * "X y Y" are ordinary words in names ("Café Entre Amigos", "Pan y Canela").
+ */
+function isCornerOrBlock(text: string | null | undefined, strict: boolean): boolean {
+  const head = headOf(text);
+  if (!head) return false;
+  if (strict) {
+    if (/\se\/\s*/i.test(head)) return true;
+    const corner = parseCornerQuery(head);
+    return !!corner && corner.strength === 'strong';
+  }
+  if (hasCrossStreet(` ${head} `) || parseCubanAddress(head)) return true;
+  return !!parseCornerQuery(head);
+}
+
+/**
+ * Resolve the icon of ANY search result. The TYPE of the row decides first
+ * (TG-105: a plate for "23 y 12" and a beach umbrella for "23 y Malecon" came
+ * from category and keyword guesses about what is really a corner):
+ *   1. a street row → 📍 when it is a corner or a block, 🛣️ when it is a street
+ *   2. a row named like a corner ("23 y 12", "23 y Malecon", "Línea esq. G"),
+ *      or with no name of its own and a corner/block address → 📍
+ *   3. a zone (neighbourhood, municipality, province) → 🏘️
+ *   4. the mapped tricigo category (the 20-word vocabulary)
+ *   5. the raw provider/OSM category (long tail)
+ *   6. a Spanish keyword in the name (rescues "Capitolio Nacional" → 🏛️)
+ *   7. an "X e/ Y" address with no other signal → 📍
+ *   8. 📍 — only when nothing else matched
+ * A venue whose name is not a corner keeps its own icon even when its Cuban
+ * address carries "e/" ("Teatro … e/ Animas y Neptuno" stays 🎭), and a venue
+ * named "Pan y Canela" is not a corner (a weak corner shape only counts on a
+ * street row).
  */
 export function searchResultEmoji(result: {
   tricigoCategory?: string | null;
@@ -552,41 +594,137 @@ export function searchResultEmoji(result: {
   place_name?: string | null;
   address?: string | null;
 }): string {
+  const addr = result.address ?? '';
+  const name = (result.place_name ?? '').trim();
+  const category = result.category ?? '';
+
+  // Local rows say `category: 'street'`. External rows carry Google's own type
+  // here (searchAddressUnified maps matchedCategory -> category), and for a
+  // street that type is 'route' | 'geocode' | 'street_address' |
+  // 'intersection'. Reuses the same set as isProviderStreetResult so
+  // street-vs-venue is decided identically in both.
+  if (category === 'street' || PROVIDER_STREET_CATEGORIES.has(category)) {
+    return isCornerOrBlock(addr, false) || isCornerOrBlock(name, false) ? ADDRESS_ICON : STREET_ICON;
+  }
+
+  const nameIsAddress = !name || name.toLowerCase() === addr.trim().toLowerCase();
+  if (isCornerOrBlock(name, true) || (nameIsAddress && isCornerOrBlock(addr, true))) return ADDRESS_ICON;
+
+  if (category && ZONE_LEVEL_CATEGORIES.has(category.toLowerCase())) return ZONE_ICON;
+
   if (result.tricigoCategory) {
     const e = tricigoCategoryEmoji(result.tricigoCategory);
     if (e !== GENERIC_PIN) return e;
   }
 
-  const addr = result.address ?? '';
-  // Local rows say `category: 'street'`. External rows carry Google's own type
-  // here (searchAddressUnified maps matchedCategory -> category), and for a
-  // street that type is 'route' | 'geocode' | 'street_address' |
-  // 'intersection' — none of which mean anything to the tables below, so those
-  // rows used to fall through to a bare 📍. Measured: for exactly those four
-  // types mapExternalCategoryToTricigo returns null, so the tricigoCategory
-  // branch above cannot rescue them either. Reuses the same set as
-  // isProviderStreetResult so street-vs-venue is decided identically in both.
-  if (result.category === 'street' || PROVIDER_STREET_CATEGORIES.has(result.category ?? '')) {
-    return hasCrossStreet(addr) ? '🔀' : '🛣️';
-  }
-
-  const raw = stripAccents((result.category ?? '').toLowerCase());
+  const raw = stripAccents(category.toLowerCase());
   if (raw && raw !== 'other') {
     for (const [key, emoji] of RAW_CATEGORY_EMOJI) {
       if (raw.includes(key)) return emoji;
     }
   }
 
-  const name = stripAccents(`${result.place_name ?? ''} ${addr}`.toLowerCase());
+  const words = stripAccents(`${name} ${addr}`.toLowerCase());
   for (const [key, emoji] of NAME_KEYWORD_EMOJI) {
-    if (name.includes(key)) return emoji;
+    if (words.includes(key)) return emoji;
   }
 
-  // Bare intersection-style address ("X e/ Y") with no POI name, category, or
-  // keyword signal → cross-street. Comes LAST so a named POI that merely carries
-  // a Cuban "e/" address (e.g. "Teatro … e/ Animas y Neptuno") keeps its own
-  // category emoji instead of being mislabeled 🔀.
-  if (hasCrossStreet(addr)) return '🔀';
+  if (hasCrossStreet(addr)) return ADDRESS_ICON;
 
   return GENERIC_PIN;
+}
+
+// ─── Nearby duplicates ───────────────────────────────────────
+
+/** Radius within which two address rows name the same spot for a driver. */
+export const ADDRESS_MERGE_RADIUS_M = 50;
+/** Radius within which two rows of the same corner, by name, are one corner. */
+export const SAME_CORNER_RADIUS_M = 250;
+
+/**
+ * The streets of a corner or block label, normalised and sorted, so "23 y 12",
+ * "Calle 12 y Calle 23" and "12 esq. 23" share a key. Null when the label is
+ * not a corner or a block.
+ */
+export function cornerKey(label: string | null | undefined): string | null {
+  const head = headOf(label);
+  if (!head) return null;
+  const block = parseCubanAddress(head);
+  const streets: string[] = [];
+  if (block) {
+    streets.push(block.main, block.cross1);
+    if (block.cross2) streets.push(block.cross2);
+  } else {
+    const corner = parseCornerQuery(head);
+    if (!corner) return null;
+    streets.push(corner.main, corner.cross1);
+  }
+  const keys = streets.map((st) => streetIdentityKeys(st)[0] ?? '').filter(Boolean);
+  if (keys.length < 2) return null;
+  return [...new Set(keys)].sort().join('|');
+}
+
+/**
+ * Collapse rows that name the same spot (TG-105: "la misma esquina tres
+ * veces"). Only ADDRESS rows are merged: a row without a venue name of its own
+ * (`displayName` missing or equal to `address`). Two venues on the same corner
+ * stay apart, and so do a venue and the corner it stands on. An address row is
+ * a duplicate of an earlier kept one when they are within
+ * `ADDRESS_MERGE_RADIUS_M`, or when both name the same corner or block
+ * (`cornerKey`) within `SAME_CORNER_RADIUS_M`. The first row wins: callers pass
+ * the list already ranked. Rows without finite coordinates are kept as they are.
+ */
+export function mergeNearbyAddressRows<T extends {
+  address: string;
+  displayName?: string | null;
+  latitude: number;
+  longitude: number;
+}>(rows: ReadonlyArray<T>): T[] {
+  const kept: T[] = [];
+  const keptAddresses: Array<{ row: T; key: string | null }> = [];
+  for (const row of rows) {
+    const isAddress = !row.displayName || row.displayName.trim().toLowerCase() === row.address.trim().toLowerCase();
+    if (!isAddress || !Number.isFinite(row.latitude) || !Number.isFinite(row.longitude)) {
+      kept.push(row);
+      continue;
+    }
+    const key = cornerKey(row.address);
+    const duplicate = keptAddresses.some((k) => {
+      const meters = haversineDistance(
+        { latitude: k.row.latitude, longitude: k.row.longitude },
+        { latitude: row.latitude, longitude: row.longitude },
+      );
+      if (meters <= ADDRESS_MERGE_RADIUS_M) return true;
+      return key !== null && k.key === key && meters <= SAME_CORNER_RADIUS_M;
+    });
+    if (duplicate) continue;
+    kept.push(row);
+    keptAddresses.push({ row, key });
+  }
+  return kept;
+}
+
+// ─── Stored addresses ────────────────────────────────────────
+
+/**
+ * The text to commit when the rider picks a stored place (a recent, a saved
+ * place, a prediction) whose address may predate TG-105: cleaned the same way
+ * as a search row. When the address was only a Plus code or a coordinate,
+ * what cleaning leaves is at best a town name, so the place is named after
+ * the nearest preset within 5 km instead ("Cerca de Vedado"): the sentinel the
+ * server's ride-creation backstop (00539) upgrades to the real corner. With no
+ * preset near, the cleaned text is used, or the raw text when nothing is left
+ * (a coordinate, which that backstop also upgrades).
+ */
+export function usableStoredAddress(
+  raw: string,
+  point: { latitude: number; longitude: number },
+): string {
+  const cleaned = cleanAddressText(raw);
+  if (cleaned && !addressLostItsStreet(raw)) return cleaned;
+  if (Number.isFinite(point.latitude) && Number.isFinite(point.longitude)) {
+    const preset = findNearestPreset(point, 5000);
+    if (preset) return `Cerca de ${preset.label}`;
+  }
+  return cleaned || raw;
 }

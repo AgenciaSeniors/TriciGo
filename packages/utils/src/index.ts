@@ -78,7 +78,7 @@ export { csvCell } from './csvCell';
 export { clusterDestinations, scorePredictions } from './destinationPredictor';
 export { pinConfidence, pickerZoomFor, isNearScreenPoint, coordsEqual } from './mapPicker';
 export { trimNotes, ADDRESS_NOTES_MAX } from './addressNotes';
-export { resolveFixedPlaces } from './savedPlaces';
+export { resolveFixedPlaces, savedPlaceLabel } from './savedPlaces';
 export type { FixedPlaceKind, FixedPlaces } from './savedPlaces';
 export type { PinConfidence, ScreenPoint } from './mapPicker';
 export type {
@@ -104,9 +104,25 @@ export {
   LOCAL_STREET_TRUST_RADIUS_M,
   isZoneLevelResult,
   ZONE_LEVEL_CATEGORIES,
+  mergeNearbyAddressRows,
+  cornerKey,
+  ADDRESS_MERGE_RADIUS_M,
+  SAME_CORNER_RADIUS_M,
+  usableStoredAddress,
 } from './addressSearch';
 export type { ScorableResult } from './addressSearch';
 export { joinAddressParts } from './addressParts';
+export {
+  cleanAddressText,
+  cleanPlaceName,
+  isPlusCode,
+  isCoordinateText,
+  addressLostItsStreet,
+  streetIdentityKeys,
+  isSameStreetName,
+  cubanStreetLine,
+  isValidStreetLine,
+} from './addressText';
 export { isRideChatOpen, RIDE_CHAT_OPEN_STATUSES, shouldRefreshRideChatStatus } from './rideChat';
 export { QUICK_REPLIES, getQuickRepliesForRole } from './chatQuickReplies';
 export type { QuickReply } from './chatQuickReplies';
