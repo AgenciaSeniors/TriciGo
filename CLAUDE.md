@@ -4480,6 +4480,19 @@ Hasta la 00650, `vehicles` no tenía ningún trigger. Medido en prod con la cuen
 
 Ensayo: `supabase/tests/00650/run.sh` (RED: 18 fallos; GREEN 42/42, con copia CRLF y 6 pruebas negativas). Ensayo en prod, en un bloque revertido, con la cuenta demo: los mismos resultados.
 
+### El conductor de un viaje terminado, a cualquier edad (00734, TG-149, 2026-12-09)
+
+`get_assigned_driver_info` (00180) solo le responde al pasajero que tiene un viaje con ese conductor creado en las últimas 24 horas. El detalle del viaje (app y web) lo usa para saber quién manejó, así que un día después perdía el conductor y, con él, "Calificar al conductor", "Objeto perdido" y bloquear o reportar. Medido el 2026-12-09: 79 de los 80 viajes completados de más de un día estaban así.
+
+- **`get_finished_ride_driver(p_ride_id)`** (SECURITY DEFINER, solo `authenticated` y `service_role`) le da al pasajero de ese viaje (`customer_id`), si está `completed` o `disputed`, el `users.id` del conductor y su nombre con inicial (`_third_party_person_name`). Nada más: ni teléfono, ni ubicación, ni vehículo, ni calificación. A cualquier otra persona, admins incluidos, no le devuelve nada.
+- **La ventana de 24 horas sigue** para los datos de contacto: `get_assigned_driver_info` no cambió.
+- **`rideService.getRideWithDriver` la usa como respaldo**: solo cuando `get_assigned_driver_info` no responde y el viaje está terminado. Llena `driver_user_id` y `driver_name`, que es lo que miran las pantallas para mostrar las acciones. Sin la migración (`PGRST202`) se queda callado y el detalle queda como antes.
+- **Dentro de las 24 horas el detalle muestra el nombre completo** (lo da `get_ride_party_profiles`, 00230, que además se lo da al pasajero para cualquier viaje suyo de cualquier edad); después, nombre e inicial. Una acción nueva sobre el conductor de un viaje viejo pregunta por `driver_user_id`, no por la calificación ni el teléfono, que después de un día vienen vacíos.
+
+Ensayo: `supabase/tests/00734/run.sh` (RED: 15 fallos; GREEN con 5 pruebas negativas y una copia CRLF).
+
+**Estado:** sin aplicar en prod. Se puede aplicar antes o después del merge: solo crea la función.
+
 ### Texto ajeno dentro de HTML, `<script>` o una redirección (00646, 2026-10-08)
 
 La web y el admin usan React 19, que escapa el texto y bloquea `javascript:` en `href`. Los agujeros estaban donde el HTML se arma a mano. Todos se reprodujeron en Chromium con el CSP real de la web, que permite `'unsafe-inline'`:
