@@ -5,7 +5,7 @@ import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { useTranslation } from '@tricigo/i18n';
-import { formatTRC, formatTRCasUSD, formatCUP, findNearestPreset, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions } from '@tricigo/utils';
+import { formatTRC, formatTRCasUSD, formatCUP, findNearestPreset, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME } from '@tricigo/utils';
 import type { LocationPreset, VehicleCargoCapabilities } from '@tricigo/utils';
 import { rideService, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, type SignupPromotion } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug, PaymentMethod, NearbyVehicle, VehicleType, CorporateAccount, PackageCategory, RidePreferences } from '@tricigo/types';
@@ -61,16 +61,6 @@ type SelectionStep = 'pickup' | 'dropoff' | 'done';
 
 /** How old the delivery vehicle capabilities can be before the tab re-reads them on focus. */
 const CARGO_CAPS_MAX_AGE_MS = 60_000;
-
-/** Unified recipient-phone validation for delivery (single source vs the 3
- *  divergent regexes that existed before). Accepts an optional country code
- *  and at least 6 digits total. */
-function isValidRecipientPhone(phone: string): boolean {
-  const trimmed = phone.trim();
-  if (!trimmed) return false;
-  if (!/^\+?\d{1,3}[\d\s-]{5,}$/.test(trimmed)) return false;
-  return trimmed.replace(/[^\d]/g, '').length >= 6;
-}
 
 export default function BookPage() {
   const router = useRouter();
@@ -848,12 +838,32 @@ export default function BookPage() {
 
     // Validate delivery fields (cheap, sync) before entering the submitting state.
     if (serviceType === 'mensajeria') {
-      if (!deliveryDetails.recipient_name.trim()) {
-        setError(t('book.delivery_name_required', { defaultValue: 'Ingresa el nombre del destinatario' }));
-        return;
-      }
-      if (!isValidRecipientPhone(deliveryDetails.recipient_phone)) {
-        setError(t('book.delivery_phone_invalid', { defaultValue: 'Ingresa un número de teléfono válido para el destinatario' }));
+      // The same form rules as the rider app (deliveryFormProblems, TG-9 point
+      // 6). The description is required since Eduardo's decision of 27/11.
+      const problem = deliveryFormProblems({
+        description: deliveryDetails.package_description,
+        recipientName: deliveryDetails.recipient_name,
+        recipientPhone: deliveryDetails.recipient_phone,
+        weightKg: deliveryDetails.estimated_weight_kg,
+        lengthCm: deliveryDetails.package_length_cm,
+        widthCm: deliveryDetails.package_width_cm,
+        heightCm: deliveryDetails.package_height_cm,
+      })[0];
+      if (problem) {
+        const messages = {
+          description: t('book.delivery_description_required', { defaultValue: 'Escribe qué envías.' }),
+          recipient_name: t('book.delivery_name_required', { defaultValue: 'Ingresa el nombre del destinatario' }),
+          recipient_phone: t('book.delivery_phone_invalid', { defaultValue: 'Ingresa un número de teléfono válido para el destinatario' }),
+          weight: t('book.delivery_weight_invalid', { defaultValue: 'El peso tiene que ser un número entre 0,1 y 1000 kg.' }),
+          measures: t('book.delivery_measures_invalid', { defaultValue: 'Las medidas tienen que ser números mayores que 0.' }),
+        } as const;
+        // A description or name past the API's limit is "invalid", not missing: say how long it can be.
+        const tooLong = problem.code === 'invalid' && problem.field === 'description'
+          ? t('book.delivery_description_too_long', { max: DELIVERY_MAX_DESCRIPTION, defaultValue: 'La descripción puede tener hasta {{max}} caracteres.' })
+          : problem.code === 'invalid' && problem.field === 'recipient_name'
+            ? t('book.delivery_name_too_long', { max: DELIVERY_MAX_RECIPIENT_NAME, defaultValue: 'El nombre puede tener hasta {{max}} caracteres.' })
+            : null;
+        setError(tooLong ?? messages[problem.field]);
         return;
       }
       // The vehicle stays selected when a new weight, measure or category
@@ -1007,15 +1017,18 @@ export default function BookPage() {
         try {
           await deliveryService.createDeliveryDetails({
             ride_id: ride.id,
-            package_description: deliveryDetails.package_description || 'Delivery',
-            recipient_name: deliveryDetails.recipient_name,
-            recipient_phone: deliveryDetails.recipient_phone,
-            estimated_weight_kg: deliveryDetails.estimated_weight_kg ? parseFloat(deliveryDetails.estimated_weight_kg) : undefined,
+            // TG-9 point 6: the description is required (no more "Delivery"),
+            // and the phone is stored with +53: send-sms hands it to D7 as
+            // stored, and 8 digits without +53 came back un_delivered.
+            package_description: deliveryDetails.package_description.trim(),
+            recipient_name: deliveryDetails.recipient_name.trim(),
+            recipient_phone: normalizeRecipientPhone(deliveryDetails.recipient_phone),
+            estimated_weight_kg: deliveryAmount(deliveryDetails.estimated_weight_kg, 'weight'),
             special_instructions: deliveryDetails.special_instructions || undefined,
             package_category: (deliveryDetails.package_category as PackageCategory) || undefined,
-            package_length_cm: deliveryDetails.package_length_cm ? parseInt(deliveryDetails.package_length_cm, 10) : undefined,
-            package_width_cm: deliveryDetails.package_width_cm ? parseInt(deliveryDetails.package_width_cm, 10) : undefined,
-            package_height_cm: deliveryDetails.package_height_cm ? parseInt(deliveryDetails.package_height_cm, 10) : undefined,
+            package_length_cm: deliveryAmount(deliveryDetails.package_length_cm, 'measure'),
+            package_width_cm: deliveryAmount(deliveryDetails.package_width_cm, 'measure'),
+            package_height_cm: deliveryAmount(deliveryDetails.package_height_cm, 'measure'),
             client_accompanies: deliveryDetails.client_accompanies,
             delivery_vehicle_type: serviceTypeToVehicleType(deliveryVehicle) ?? undefined,
           });
@@ -1607,7 +1620,7 @@ export default function BookPage() {
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
                   <div style={{ flex: 1 }}>
                     <label htmlFor="delivery-recipient-name" style={labelStyle}>{t('book.delivery_recipient_name', { defaultValue: 'Destinatario' })} *</label>
-                    <input id="delivery-recipient-name" type="text" value={deliveryDetails.recipient_name}
+                    <input id="delivery-recipient-name" type="text" value={deliveryDetails.recipient_name} maxLength={DELIVERY_MAX_RECIPIENT_NAME}
                       onChange={(e) => setDeliveryDetails(d => ({ ...d, recipient_name: e.target.value }))}
                       placeholder={t('book.delivery_recipient_name_ph', { defaultValue: 'Nombre completo' })}
                       style={{ ...inputBase, border: nameEmpty && deliveryDetails.recipient_phone ? '2px solid #ef4444' : '1px solid var(--border)' }}
@@ -1645,8 +1658,8 @@ export default function BookPage() {
                 {/* Description + Weight row */}
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
                   <div style={{ flex: 2 }}>
-                    <label htmlFor="delivery-description" style={labelStyle}>{t('book.delivery_description', { defaultValue: 'Descripción' })}</label>
-                    <input id="delivery-description" type="text" value={deliveryDetails.package_description}
+                    <label htmlFor="delivery-description" style={labelStyle}>{t('book.delivery_description', { defaultValue: 'Descripción' })} *</label>
+                    <input id="delivery-description" type="text" value={deliveryDetails.package_description} maxLength={DELIVERY_MAX_DESCRIPTION}
                       onChange={(e) => setDeliveryDetails(d => ({ ...d, package_description: e.target.value }))}
                       placeholder={t('book.delivery_description_ph', { defaultValue: '¿Qué envías?' })}
                       style={{ ...inputBase, border: '1px solid var(--border)' }}

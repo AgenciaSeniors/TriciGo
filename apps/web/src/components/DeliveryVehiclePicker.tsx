@@ -1,6 +1,6 @@
 'use client';
 
-import { INCOMPATIBILITY_REASON_LABELS, type DeliveryVehicleOption, type PackageSpecs } from '@tricigo/utils';
+import { INCOMPATIBILITY_REASON_LABELS, deliveryAmount, type DeliveryVehicleOption, type PackageSpecs } from '@tricigo/utils';
 import type { PackageCategory, ServiceTypeSlug, VehicleType } from '@tricigo/types';
 
 /** The four vehicles a web delivery can go in, with the slug it is priced at. */
@@ -20,8 +20,9 @@ export function reasonLang(language: string | undefined): ReasonLang {
 }
 
 /** The package as the form describes it, parsed the way the booking payload
- *  parses it (weight as a decimal, measures as whole centimetres). Empty or
- *  non-positive fields are left out: dispatch only checks what is stated. */
+ *  parses it (deliveryAmount: weight as a decimal, measures as whole
+ *  centimetres rounded up). Empty or non-positive fields are left out:
+ *  dispatch only checks what is stated. */
 export function packageSpecsFromForm(form: {
   estimated_weight_kg: string;
   package_length_cm: string;
@@ -29,12 +30,11 @@ export function packageSpecsFromForm(form: {
   package_height_cm: string;
   package_category: string;
 }): PackageSpecs {
-  const positive = (n: number) => (Number.isFinite(n) && n > 0 ? n : undefined);
   return {
-    weightKg: positive(parseFloat(form.estimated_weight_kg)),
-    lengthCm: positive(parseInt(form.package_length_cm, 10)),
-    widthCm: positive(parseInt(form.package_width_cm, 10)),
-    heightCm: positive(parseInt(form.package_height_cm, 10)),
+    weightKg: deliveryAmount(form.estimated_weight_kg, 'weight'),
+    lengthCm: deliveryAmount(form.package_length_cm, 'measure'),
+    widthCm: deliveryAmount(form.package_width_cm, 'measure'),
+    heightCm: deliveryAmount(form.package_height_cm, 'measure'),
     category: (form.package_category || undefined) as PackageCategory | undefined,
   };
 }

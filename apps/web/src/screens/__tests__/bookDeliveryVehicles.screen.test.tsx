@@ -207,6 +207,8 @@ describe('web /book, delivery vehicles', () => {
     }, WAIT_MS);
 
     // Moto is the default delivery vehicle; 30 kg is more than any moto takes.
+    // The rest of the form is complete (the description is required, TG-9 point 6).
+    await typeInto(getField('¿Qué envías?'), 'Una caja');
     await typeInto(getField('Nombre completo'), 'Ana Pérez');
     await typeInto(getField('+53 5XXXXXXX o 6XXXXXXX'), '+5352223344');
     await typeInto(getField('0.5'), '30');
