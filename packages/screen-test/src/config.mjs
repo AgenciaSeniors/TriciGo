@@ -22,6 +22,9 @@ import { fileURLToPath } from 'node:url';
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 
+/** Clears the app variables a developer's shell may hold; see tools/vitest/isolate-env.ts. */
+const ISOLATE_ENV_SETUP = here('../../../tools/vitest/isolate-env.setup.ts');
+
 // Native-only modules a screen imports, and the stand-in each one gets.
 const NATIVE_STUBS = {
   'react-native': here('./react-native.ts'),
@@ -95,7 +98,7 @@ export function nativeScreenProject(appSrc) {
       // Every .test.tsx: the unit project of the apps takes .test.ts, so a .tsx test
       // named any other way would run nowhere.
       include: ['src/**/*.test.tsx'],
-      setupFiles: [here('./setup-native.ts')],
+      setupFiles: [ISOLATE_ENV_SETUP, here('./setup-native.ts')],
     },
   };
 }
