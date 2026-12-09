@@ -421,7 +421,7 @@ Fuente de verdad = `app/wallet/gift.tsx` + `app/gift/[code].tsx`. **Resultado: y
 | Enviar (`walletService.sendGift`) + refrescar saldo | ✅ | |
 | Mi código para recibir: mostrar + copiar + compartir | ✅ | `navigator.clipboard` / `navigator.share` |
 | QR del propio código | ✅ FIX (PR-FU-2) | `qrcode.react` (`QRCodeSVG`) → QR de `https://tricigo.com/gift/<code>`; un amigo lo escanea con la cámara y abre el landing `/gift/[code]`. Mantiene el fallback texto+copiar/compartir. (El client sólo lo muestra en nativo; la web ahora lo tiene en escritorio.) |
-| Escanear QR de un amigo | n/a | Escáner es nativo-only en el client; en web se tipea el código (igual que el fallback web del client) |
+| Escanear QR de un amigo | ✅ (TG-18, punto 5) | `/wallet/gift/scan`: cámara con `BarcodeDetector` o el ponyfill ZXing; lee el QR de la app y el de la web y vuelve a `/wallet/gift?code=`. La cámara solo se permite en esa ruta (`Permissions-Policy`). |
 
 ### 8.2 Landing + entrada
 | Comportamiento (client) | Web | Nota |

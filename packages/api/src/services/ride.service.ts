@@ -257,6 +257,42 @@ async function removeSplitInviteDirect(rideId: string, splitId: string): Promise
 }
 
 /**
+ * TG-149 (00734): the driver of the rider's own finished ride (completed or
+ * disputed), at any age: the driver's user id and a display name (first name
+ * and initial). get_assigned_driver_info only answers rides with that driver
+ * from the last 24 hours, so without this the ride detail loses the driver
+ * after a day, and with him rating, reporting a lost item and blocking.
+ * Nothing else comes from here: phone, rating and vehicle stay behind the
+ * 24-hour window. Never throws: before 00734 is applied the function is
+ * missing (PGRST202) and the answer is silently null; any other error is
+ * logged and null.
+ */
+async function fetchFinishedRideDriver(
+  rideId: string,
+): Promise<{ driverUserId: string; displayName: string | null } | null> {
+  try {
+    const { data, error } = await getSupabaseClient()
+      .rpc('get_finished_ride_driver', { p_ride_id: rideId });
+    if (error) {
+      if (error.code !== 'PGRST202' && !/could not find the function/i.test(error.message ?? '')) {
+        logger.warn('get_finished_ride_driver_failed', { error: error.message, rideId });
+      }
+      return null;
+    }
+    const row = (Array.isArray(data) ? data[0] : null) as
+      { driver_user_id?: string | null; driver_display_name?: string | null } | null | undefined;
+    if (!row?.driver_user_id) return null;
+    return {
+      driverUserId: row.driver_user_id,
+      displayName: row.driver_display_name ? row.driver_display_name : null,
+    };
+  } catch {
+    // Network or client error: the detail shows the ride without the driver, as before.
+    return null;
+  }
+}
+
+/**
  * The detour surcharge for a booking's stops (00633): what
  * trg_recalc_fare_on_waypoint_change adds to the ride's price when createRide
  * inserts the stops. Asked to the server (preview_stops_surcharge, the formula
@@ -1176,6 +1212,16 @@ export const rideService = {
             result.vehicle_photo_url = vehicle.photo_url ?? null;
             result.vehicle_year = vehicle.year ?? null;
           }
+        }
+      } else if (rideData.status === 'completed' || rideData.status === 'disputed') {
+        // TG-149: more than a day after the ride, get_assigned_driver_info no
+        // longer answers. For the rider's own finished ride, keep who drove
+        // (user id and first name + initial) so the detail can still rate,
+        // report a lost item and block him. No phone, rating or vehicle.
+        const finishedDriver = await fetchFinishedRideDriver(rideId);
+        if (finishedDriver) {
+          result.driver_user_id = finishedDriver.driverUserId;
+          result.driver_name = finishedDriver.displayName;
         }
       }
     }

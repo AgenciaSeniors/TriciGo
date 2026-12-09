@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
+import { BOOK_SIGNED_OUT_TARGET } from '@/lib/bookSignedOutRedirect';
 import { useTranslation } from '@tricigo/i18n';
 import { formatTRC, formatTRCasUSD, formatCUP, findNearestPreset, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME } from '@tricigo/utils';
 import type { LocationPreset, VehicleCargoCapabilities } from '@tricigo/utils';
@@ -435,7 +436,7 @@ export default function BookPage() {
     loading: geoLoading,
     error: geoError,
     requestLocation,
-  } = useGeolocation();
+  } = useGeolocation({ enabled: !authLoading && isAuthenticated });  // TG-59: not before the session gate
   const userLocation = userLat && userLng ? { latitude: userLat, longitude: userLng } : null;
 
   /* ─── Destination predictions (clustered from completed-ride history) ─── */
@@ -1085,7 +1086,7 @@ export default function BookPage() {
   /* ─── Auth gate (after all hooks) ─── */
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
-      router.replace('/login?return=/book');
+      router.replace(BOOK_SIGNED_OUT_TARGET);
     }
   }, [authLoading, isAuthenticated, router]);
 

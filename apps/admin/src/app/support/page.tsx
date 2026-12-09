@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import { Headphones, Send } from 'lucide-react';
 import { caseOpsService, supportService } from '@tricigo/api';
 import { getErrorMessage } from '@tricigo/utils';
@@ -87,7 +88,7 @@ export default function SupportPage() {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
-  const openTicketDetail = async (ticket: SupportTicket) => {
+  const openTicketDetail = useCallback(async (ticket: SupportTicket) => {
     setSelected(ticket);
     try {
       const msgs = await supportService.getMessages(ticket.id);
@@ -95,7 +96,28 @@ export default function SupportPage() {
     } catch (err) {
       showToast('error', getErrorMessage(err));
     }
-  };
+  }, [showToast]);
+
+  // The new-ticket push opens /support?ticket=<id> (00732): show that ticket, whatever the filter.
+  // Read from window.location, as /drivers?status=, to avoid useSearchParams' Suspense requirement.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('ticket');
+    if (!id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const ticket = await supportService.getTicket(id);
+        if (cancelled) return;
+        if (ticket) void openTicketDetail(ticket);
+        else showToast('error', t('support.ticket_not_found', { defaultValue: 'Ese ticket ya no existe.' }));
+      } catch (err) {
+        if (!cancelled) showToast('error', getErrorMessage(err));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [openTicketDetail, showToast, t]);
 
   const handleReply = async () => {
     if (!selected || !reply.trim()) return;
@@ -289,6 +311,14 @@ export default function SupportPage() {
                   </h2>
                   {selected.description && (
                     <p className="mt-1 text-[12.5px] text-ink-muted">{selected.description}</p>
+                  )}
+                  {selected.ride_id && (
+                    <Link
+                      href={`/rides/${selected.ride_id}`}
+                      className="mt-1 inline-block text-[12.5px] font-medium text-primary-700 hover:underline dark:text-primary-400"
+                    >
+                      {t('support.ticket_ride', { defaultValue: 'Ver el viaje' })} #{selected.ride_id.slice(0, 8)}
+                    </Link>
                   )}
                 </div>
                 <div className="flex flex-col items-end gap-1.5">

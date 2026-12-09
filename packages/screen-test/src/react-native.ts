@@ -3,16 +3,16 @@
 //
 // react-native-web renders the real component tree into react-dom, so a screen
 // keeps its own layout components (View, Pressable, TextInput, Modal, Animated)
-// and a disabled Pressable really ignores a click. Two things differ from RNW:
+// and a disabled Pressable really ignores a click. Three things differ from RNW:
 //
 // - Platform.OS is 'android', as on most of our users' phones. RNW says 'web',
 //   and our screens take web-only branches on that (window.location.origin for
 //   the OAuth redirect, no Apple button), which a phone never runs.
 // - Alert.alert is a spy, so a test can read what the screen told the person.
 //   RNW's Alert does nothing.
-// - findNodeHandle returns null: there is no native view in jsdom. RNW's throws,
-//   and a timer that asks for a handle (the rider's keyboard retry,
-//   lib/autoFocusInput.ts) turned a slow test into an uncaught exception.
+// - A view has a native tag, and UIManager.dispatchViewManagerCommand is a spy
+//   that records what was sent to it. RNW's findNodeHandle throws, and its
+//   UIManager has no such method.
 //
 // Anything a screen imports that RNW does not have gets added here, the same
 // way: the smallest stand-in that lets the screen render.
@@ -42,14 +42,37 @@ export const Alert = {
   prompt: vi.fn(),
 };
 
-// No native view behind any element here; callers already handle a null tag.
-export function findNodeHandle(_component: unknown): null {
-  return null;
-}
-
 // iOS only; a screen guards it with Platform.OS === 'ios', so it is never called here.
 export const ActionSheetIOS = {
   showActionSheetWithOptions: vi.fn(),
 };
 
-export default { ...RNW, Platform, Alert, ActionSheetIOS, findNodeHandle };
+// A ref to a host component is its DOM node here. Even numbers, as Fabric gives.
+const nativeTags = new WeakMap<Element, number>();
+let lastNativeTag = 0;
+
+export function findNodeHandle(componentOrHandle: unknown): number | null {
+  if (componentOrHandle == null) return null;
+  if (typeof componentOrHandle === 'number') return componentOrHandle;
+  if (!(componentOrHandle instanceof Element)) {
+    throw new Error('screen-test: findNodeHandle only knows refs to host components (View, TextInput, ...).');
+  }
+  let tag = nativeTags.get(componentOrHandle);
+  if (tag === undefined) {
+    lastNativeTag += 2;
+    tag = lastNativeTag;
+    nativeTags.set(componentOrHandle, tag);
+  }
+  return tag;
+}
+
+export const UIManager = {
+  ...RNW.UIManager,
+  // There is no native view to run the command, so it is only recorded. Without a
+  // tag it throws, like React Native's own.
+  dispatchViewManagerCommand: vi.fn((tag: number | null, _command: string | number, _args?: unknown[]) => {
+    if (typeof tag !== 'number') throw new Error('dispatchViewManagerCommand: found null reactTag');
+  }),
+};
+
+export default { ...RNW, Platform, Alert, ActionSheetIOS, UIManager, findNodeHandle };

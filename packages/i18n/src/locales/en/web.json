@@ -180,7 +180,19 @@
     "visit_site": "Visit tricigo.com"
   },
   "gift": {
-    "opening": "Opening gift…"
+    "opening": "Opening gift…",
+    "scan_title": "Scan a gift QR",
+    "scan_video_label": "Camera view",
+    "scan_starting": "Opening the camera…",
+    "scan_hint": "Point the camera at your friend's QR code.",
+    "scan_found": "Code read. Opening the gift…",
+    "scan_not_gift": "That QR is not a TriciGo gift code. Try another one.",
+    "scan_denied": "You didn't allow the camera. You can allow it in your browser settings or type your friend's code.",
+    "scan_no_camera": "We couldn't find a camera on this device. Type your friend's code.",
+    "scan_camera_error": "We couldn't open the camera. Close other apps that are using it and try again.",
+    "scan_unsupported": "This browser can't read QR codes. Type your friend's code.",
+    "scan_retry": "Try again",
+    "scan_type_code": "Type the code"
   },
   "help": {
     "loading": "Loading...",
@@ -193,7 +205,6 @@
     "q2_question": "What are the payment methods?",
     "q2_answer": "We accept cash (CUP) and TriciCoin. You can buy TriciCoin with a card and choose your preferred method in your profile.",
     "q3_question": "How do I cancel a ride?",
-    "q3_answer": "You can cancel a ride before the driver arrives at the pickup point. A cancellation fee may apply if the driver is already on the way.",
     "q4_question": "What are TriciCoins?",
     "q4_answer": "TriciCoin is TriciGo's prepaid trip credit. You can earn it through referrals, promotions, and quests, and it's used only to pay for rides within the app. It's not money or a currency, and it cannot be converted to cash.",
     "q5_question": "How do I contact my driver?",
@@ -515,7 +526,28 @@
     "menu_blog": "Blog",
     "logout": "Sign out",
     "logging_out": "Signing out...",
-    "menu_aria": "Profile menu"
+    "menu_aria": "Profile menu",
+    "menu_blocked_users": "Blocked users"
+  },
+  "driver_safety": {
+    "title": "Safety",
+    "card_desc": "If something wasn't right with the driver, you can block or report them.",
+    "menu_label": "Safety options",
+    "blocking": "Blocking...",
+    "blocked_ok": "Driver blocked. You won't be matched with this driver again.",
+    "report": "Report driver",
+    "reporting": "Sending report...",
+    "reported": "Report sent",
+    "report_confirm_title": "Report this driver?",
+    "report_confirm_msg": "We'll send this ride to our safety team for review.",
+    "reported_ok": "Report sent. Our safety team will review it.",
+    "action_failed": "Couldn't complete that. Please try again."
+  },
+  "blocked_users": {
+    "load_error": "Couldn't load your blocked users.",
+    "retry": "Retry",
+    "unblock_failed": "Couldn't unblock. Please try again.",
+    "unblocking": "Unblocking..."
   },
   "trusted_contacts": {
     "title": "Trusted contacts",

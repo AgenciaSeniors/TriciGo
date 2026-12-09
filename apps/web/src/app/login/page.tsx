@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { getSupabaseClient, authService, referralService, isRateLimitError, isSmsPausedError } from '@tricigo/api';
 import {
@@ -72,7 +72,6 @@ function markLoginStarted(): void {
 
 export default function LoginPage() {
   const router = useRouter();
-  const searchParams = useSearchParams();
   // 'common' namespace — auth keys are shared across web/client/driver
   // so the rider sees the same OTP/login copy whichever surface they
   // sign in from. Web.docx 2026-05-08: "que el mensaje de registro se
@@ -128,8 +127,12 @@ export default function LoginPage() {
   // the user lands back where they were going. Stored in sessionStorage to
   // survive the OAuth round-trip. Also surface ?error=oauth, set by
   // /auth/callback when the provider returns an error (user cancelled).
+  // The query is read from the URL on mount, not with useSearchParams: Next
+  // renders a page that calls useSearchParams only in the browser, so the
+  // server HTML had no form and a slow phone showed a blank page (TG-60).
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    const searchParams = new URLSearchParams(window.location.search);
     const ret = sanitizeReturnTo(searchParams.get('return'));
     if (ret) {
       try { sessionStorage.setItem(RETURN_TO_KEY, ret); } catch { /* ignore */ }
@@ -138,7 +141,7 @@ export default function LoginPage() {
       setError(t('auth.oauth_provider_error', { defaultValue: 'No se completó el inicio de sesión con el proveedor. Intenta de nuevo.' }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
+  }, []);
 
   // Capture ?ref=CODE on mount and persist it. The query param goes
   // first; if absent, fall back to whatever was already stashed
@@ -147,7 +150,7 @@ export default function LoginPage() {
   // redirects within the tab.
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const fromQuery = searchParams.get('ref')?.trim().toUpperCase() ?? null;
+    const fromQuery = new URLSearchParams(window.location.search).get('ref')?.trim().toUpperCase() ?? null;
     if (fromQuery) {
       try {
         sessionStorage.setItem(PENDING_REFERRAL_KEY, fromQuery);
@@ -158,7 +161,7 @@ export default function LoginPage() {
     try {
       setPendingReferralCode(sessionStorage.getItem(PENDING_REFERRAL_KEY));
     } catch { /* ignore */ }
-  }, [searchParams]);
+  }, []);
 
   // Apply a pending referral once the user has a session — an influencer /
   // channel code records the signup source, anything else goes through the
@@ -188,7 +191,10 @@ export default function LoginPage() {
     }
   }, [isLoading, isAuthenticated, router]);
 
-  if (isLoading || isAuthenticated) {
+  // Only a session hides the form. While the session is still being checked
+  // the form shows: the check waits for the JavaScript, which on a slow phone
+  // took seconds of "Cargando..." (TG-60).
+  if (isAuthenticated) {
     return (
       <main style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-page)' }}>
         <p style={{ color: 'var(--text-tertiary)', fontSize: '0.9rem' }}>{t('loading')}</p>
