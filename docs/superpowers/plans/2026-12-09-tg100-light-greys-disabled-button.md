@@ -110,9 +110,24 @@ and looks disabled, but it is a light shape on a dark page; before this change i
   `apps/driver/app/onboarding/personal-info.tsx` (Next, and Verify in the code sheet). Next is only
   disabled while it sends the code, which shows the spinner and keeps the orange, so it looks the same
   as before; Verify is the one that changes. Screen test: `onboardingDarkButtons.screen.test.tsx`.
-- Still to do (`file:line` of `<Button`): `apps/driver/app/wallet/recharge.tsx:568`, and TG-115's
-  `apps/driver/app/(auth)/login.tsx:291`, `apps/driver/app/(auth)/email-login.tsx:131`,
-  `apps/driver/app/(auth)/verify-otp.tsx:223`.
+- Also fixed: `apps/driver/app/wallet/recharge.tsx` (Pay with card).
+- Still to do (`file:line` of `<Button`): TG-115's `apps/driver/app/(auth)/login.tsx:291`,
+  `apps/driver/app/(auth)/email-login.tsx:131`, `apps/driver/app/(auth)/verify-otp.tsx:223`, and the
+  excess-distance sheet's Submit (`apps/driver/src/components/ExcessDistanceSheet.tsx`, disabled until a
+  reason is picked).
+
+### `<Text color="tertiary">` on always-dark driver pages
+
+The same split hits the text: in light mode `<Text color="tertiary">` is now `#666666`, which is right
+on the rider's light surfaces (87 uses, all on white, cream or the light sheets) but 2.6–3.4:1 on a dark
+driver page. Before TG-100 it was `#A3A3A3`, 6.4–7.6:1 there. A scan of the 9 driver uses with no colour
+of their own found 5 on a dark page, and they now pin `colors.neutral[400]`, the grey they had:
+`apps/driver/app/wallet/recharge.tsx` (success hint, receipt progress, in-app hint) and
+`apps/driver/src/components/ExcessDistanceSheet.tsx` (the explanation on its dark card, and the skip
+link). The other 4 follow the phone's theme (chat on `lightPrimary`, blog sheet, privacy, terms).
+Screen test: `darkPageTertiary.screen.test.tsx`. A new `<Text color="tertiary">` on a forced-dark
+driver page needs its own colour too.
+
 
 ## 4. Web and admin
 
