@@ -4871,6 +4871,16 @@ group by sub, iat having n401 > 50 and max(timestamp) - min(timestamp) > 3 * 360
 - **El cartel «Sin conexión» del pasajero** se vuelve a medir enseguida cuando un pedido del cliente compartido no tuvo respuesta (`setNetworkFailureListener` → `NetInfo.refresh()`, como mucho cada 5 s, con `Math.abs` por el reloj corrido). Solo cuenta el `fetch` que falló: un 429 al renovar el token es una respuesta, no una caída. NetInfo solo medía cada 60 s mientras había conexión, así que el cartel tardaba unos 30 s.
 - **El saldo del inicio** guarda el último leído por cuenta (`@tricigo/last_balance:<id>`, `useHomeBalance`) para mostrarlo sin red con «Último saldo conocido». Se borra al cerrar sesión. Nunca decide un cobro: el chequeo al pedir lee el saldo de nuevo.
 
+### La moneda se llama «TriciCoin» en todo lo que se ve (TG-81, 2026-12-08)
+
+Decisión de Eduardo: un solo nombre visible. Antes había cuatro: «TriciCoin» en la pestaña, «Créditos de viaje» en la billetera, «TC» en el saldo y «TRC» en los precios.
+
+- **Los montos pasan por los formateadores de `@tricigo/utils`** (`formatTRC`, `formatTriciCoin`, `formatTriciCoinUsd`, `formatCurrency`), que usan `TRICICOIN_NAME`. Un monto nuevo en TriciCoin usa uno de ellos, nunca `` `${n} TC` `` a mano.
+- **Solo cambia el texto.** Los identificadores (`tricicoin`, `trc`, `*_trc`, `currency: 'TRC'` de la API) quedan como están.
+- **Los textos legales conservan «créditos»** a propósito: definen TriciCoin como crédito de viaje prepago, no dinero (términos, privacidad y «¿Qué son los TriciCoins?» de la web).
+- **El guard** `packages/utils/src/__tests__/currencyName.test.ts` lee los textos es/en/pt de pasajero, conductor, web y comunes, y falla si vuelve «TC», «TRC» o «créditos de viaje». El panel admin (lo usa el equipo) no entra.
+- **Pendiente:** la moneda dibujada (`assets/coins/tricoin-*.png` de las dos apps y `apps/web/public/images/coins/`) todavía dice «TRC», y las notas para la revisión de Apple y la ficha de la tienda (`apps/client/store-metadata/`) nombran «Créditos de viaje».
+
 ### Tarifas: cómo se fijan y cómo cambiarlas (verificado 2026-09-24, mig 00593)
 
 **Modelo.** `pricing_rules` tiene 4 franjas por servicio (00–06, 06–12, 12–18, 18–24, hora del celular). Precio = `max(base + km × per_km + min × per_min, mínima)` (`calculateBaseFare`); los minutos salen de la duración neutra de OSRM, no de la del vehículo. El único recargo es el clima. **La fuente de verdad son las columnas `*_usd`**: `recompute_cup_from_usd_prices()` deriva los CUP con la tasa vigente y el cron de FX lo corre en cada cambio de tasa. Una migración que escriba solo CUP se revierte en el próximo cambio de tasa: escribir USD y llamar a `recompute_cup_from_usd_prices()`.

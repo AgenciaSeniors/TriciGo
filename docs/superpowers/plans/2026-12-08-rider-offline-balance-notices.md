@@ -20,7 +20,11 @@ Fecha: 2026-12-08. Rama `claude/rider-offline-balance-notices-a6c069`. Sin SQL, 
 - Regla única en `@tricigo/utils` (`walletCoversFare`): la misma de siempre, el saldo tiene que cubrir la tarifa con un 20 % de margen.
 - App y web: con TriciCoin elegido y un saldo que no alcanza, aviso fijo arriba del botón «No tienes saldo suficiente. Recarga o paga en efectivo.» con «Recargar» y «Pagar en efectivo». El botón de pedir sigue activo: al tocarlo se lee el saldo de nuevo y decide (si entró un regalo o una recarga mientras tanto, el viaje se pide). Sin saldo leído no hay aviso (decide el chequeo al pedir, que ahora también se ve en pantalla). Un pedido que falla vuelve a leer el saldo, y cambiar el método de pago borra el motivo de abajo del botón.
 - Web: al pedir ya no manda a `/wallet` sin decir nada; muestra el mismo aviso.
-- El nombre único de la moneda (TriciCoin / TC / TRC / Créditos de viaje) queda para otro PR: lo decide Eduardo.
+- Nombre único de la moneda: Eduardo eligió «TriciCoin» (2026-12-08), en esta misma rama.
+  - Los formateadores de `@tricigo/utils` usan `TRICICOIN_NAME`; la tarjeta de saldo, el aviso de migración y los textos es/en/pt de pasajero, conductor, web y comunes dicen «TriciCoin». Los textos legales conservan «créditos» (definen TriciCoin como crédito prepago, no dinero).
+  - Conductor: solo archivos que las ramas abiertas del conductor no tocan. El valor por defecto de `useDriverRide.ts` (que edita `claude/driver-offline-trip-actions-9e6b2c`) queda igual; su texto sale de la clave nueva `common.insufficient_balance_detail`.
+  - La tarifa por km del conductor decía «TRC/km» con un valor en dólares: ahora «USD/km».
+  - Fuera: el panel admin, los encabezados del CSV de historial (`historyExport.ts`, que toca `claude/tg97-driver-earnings-stats-e1d671`), la moneda dibujada (hace falta arte nuevo) y los textos de la tienda.
 
 ## TG-80 (aviso de una búsqueda vieja)
 
