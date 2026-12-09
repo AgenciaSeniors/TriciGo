@@ -20,6 +20,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { getButton, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { driverService } from '@tricigo/api';
 import { act } from 'react';
 import { useAuthStore } from '@/stores/auth.store';
 import { useOnboardingStore } from '@/stores/onboarding.store';
@@ -189,5 +190,34 @@ describe('onboarding documents: a failed pick while the uploaded ones are loadin
 
     await waitFor(() => expect(nationalId().uri).not.toBe(''), WAIT_MS);
     await waitFor(() => expect(screenText()).not.toContain(tr('errors.photo_unreadable')), WAIT_MS);
+  });
+});
+
+// Cross-review of PR 1348, round 2: the tile takes taps while its document uploads, so a pick can fail
+// first and the upload after it. The tile has to show the last thing that went wrong.
+describe('onboarding documents: an upload that fails after a failed pick', () => {
+  it('shows the upload failure, not the earlier pick failure', async () => {
+    let failUpload!: (err: Error) => void;
+    const upload = vi.spyOn(driverService, 'uploadDocument').mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          failUpload = reject;
+        }),
+    );
+    vi.mocked(ImagePicker.launchImageLibraryAsync).mockImplementationOnce(
+      async () => ({ canceled: false, assets: [{ uri: 'file:///photo.jpg', width: 10, height: 10 }] }) as never,
+    );
+    vi.mocked(DocumentPicker.getDocumentAsync).mockImplementationOnce(() => Promise.reject(new Error('No file app')));
+    await renderScreen(DocumentsScreen);
+    await pickNationalIdFromGallery();
+    await waitFor(() => expect(upload).toHaveBeenCalledTimes(1), WAIT_MS);
+    await pickNationalId('Documento (PDF)');
+    await waitFor(() => expect(screenText()).toContain('No file app'), WAIT_MS);
+
+    await act(async () => failUpload(new Error('connection lost')));
+
+    await waitFor(() => expect(screenText()).toContain(tr('onboarding.error_upload_failed', { ns: 'driver' })), WAIT_MS);
+    expect(screenText()).not.toContain('No file app');
+    upload.mockRestore();
   });
 });

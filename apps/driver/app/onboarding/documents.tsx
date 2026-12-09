@@ -168,6 +168,8 @@ export default function DocumentsScreen() {
     } catch (err) {
       const msg = documentUploadErrorMessage(err, tc);
       console.error('[Documents] Upload failed:', docType, msg);
+      // The tile takes taps during an upload: a pick that failed meanwhile must not hide this.
+      setPickErrors((prev) => ({ ...prev, [docType]: undefined }));
       setDocumentError(docType, `${t('onboarding.error_upload_failed')} (${msg})`);
       setDocumentUploading(docType, false);
     }
