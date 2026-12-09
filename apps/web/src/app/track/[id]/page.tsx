@@ -1130,7 +1130,7 @@ export default function TrackRidePage() {
           {/* Dividir tarifa — gestión del solicitante en un viaje tricicoin
               activo (parity con FareSplitSheet). Sólo para el dueño del viaje. */}
           {!isTerminal && ride.payment_method === 'tricicoin' && userId === ride.customer_id && (
-            <FareSplitCard rideId={ride.id} userId={userId} estimatedFareTrc={ride.estimated_fare_trc ?? 0} />
+            <FareSplitCard ride={ride} userId={userId} />
           )}
 
           {/* Recordatorio de calificación — aparece 5 min después de completar
