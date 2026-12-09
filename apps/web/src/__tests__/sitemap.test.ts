@@ -1,9 +1,9 @@
 // ============================================================
 // The web's sitemap (src/app/sitemap.ts), TG-16.
 //
-// Every public page is listed, /delivery-policy included; static pages carry
-// no lastModified (a date that is always "now" says nothing); a blog post
-// carries the date it was last edited; the pages that place TriciGo in Cuba
+// Every public page is listed, /delivery-policy and /recargar included; /book
+// and /support are not (without a session they only offer the login, TG-127).
+// A page carries lastModified only when there is a real date of its last edit; the pages that place TriciGo in Cuba
 // are listed (decided 2026-11-27); the private pages stay out.
 // ============================================================
 
@@ -13,6 +13,7 @@ const posts = vi.hoisted(() => ({
   rows: [] as { slug: string; updated_at: string }[],
   fail: false,
   limit: 0,
+  legal: [] as { slug: string; updated_at: string }[],
 }));
 
 vi.mock('@supabase/supabase-js', () => ({
@@ -27,6 +28,7 @@ vi.mock('@supabase/supabase-js', () => ({
           if (posts.fail) throw new Error('network down');
           return { data: posts.rows, error: null };
         },
+        in: async () => ({ data: posts.legal, error: null }),
       };
       return query;
     },
@@ -38,22 +40,57 @@ import { getAllProvinceSlugs } from '../lib/coverage';
 import { getAllCityParams } from '../lib/cities';
 import { getAllServiceSlugs } from '../lib/services';
 import { getAllRouteSlugs } from '../lib/airport-routes';
+import { LEGAL_UPDATED, legalUpdatedText } from '../lib/legalDates';
 
 beforeEach(() => {
   posts.rows = [];
   posts.fail = false;
   posts.limit = 0;
+  posts.legal = [];
 });
 
 describe('sitemap', () => {
-  it('lists the public pages, /delivery-policy included, without a made-up date', async () => {
-    const entries = await sitemap();
-    const urls = entries.map((e) => e.url);
-    for (const path of ['', '/book', '/blog', '/empresas', '/conductores', '/support', '/privacy', '/terms', '/refunds', '/delivery-policy', '/contact', '/aml', '/cookies']) {
+  it('lists the public pages, /recargar and /delivery-policy included', async () => {
+    const urls = (await sitemap()).map((e) => e.url);
+    for (const path of ['', '/blog', '/empresas', '/conductores', '/recargar', '/privacy', '/terms', '/refunds', '/delivery-policy', '/contact', '/aml', '/cookies']) {
       expect(urls).toContain(`https://tricigo.com${path}`);
     }
     expect(new Set(urls).size).toBe(urls.length);
-    for (const entry of entries) expect(entry.lastModified, entry.url).toBeUndefined();
+  });
+
+  it('leaves out /book and /support, which without a session only offer the login', async () => {
+    const urls = (await sitemap()).map((e) => e.url);
+    expect(urls).not.toContain('https://tricigo.com/book');
+    expect(urls).not.toContain('https://tricigo.com/support');
+  });
+
+  it('dates only the pages with a real date of their last edit', async () => {
+    const dated = async () =>
+      Object.fromEntries(
+        (await sitemap())
+          .filter((e) => e.lastModified)
+          .map((e) => [e.url.replace('https://tricigo.com', ''), (e.lastModified as Date).toISOString().slice(0, 10)]),
+      );
+    // Without Supabase, only the legal pages whose text is in the code.
+    expect(await dated()).toEqual({ ...LEGAL_UPDATED });
+
+    posts.rows = [
+      { slug: 'a', updated_at: '2026-10-01T10:00:00.000Z' },
+      { slug: 'b', updated_at: '2026-11-02T10:00:00.000Z' },
+    ];
+    posts.legal = [{ slug: 'terms', updated_at: '2026-07-03T10:00:00.000Z' }];
+    expect(await dated()).toEqual({
+      ...LEGAL_UPDATED,
+      '/terms': '2026-07-03',
+      '/blog': '2026-11-02',
+      '/blog/a': '2026-10-01',
+      '/blog/b': '2026-11-02',
+    });
+  });
+
+  it('writes the legal dates in Spanish for the page', () => {
+    expect(legalUpdatedText('/refunds')).toBe('30 de mayo de 2026');
+    expect(legalUpdatedText('/delivery-policy')).toBe('10 de junio de 2026');
   });
 
   it('a blog post carries the date it was last edited', async () => {
