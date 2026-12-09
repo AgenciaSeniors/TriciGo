@@ -116,10 +116,30 @@ describe('schemas keep their behaviour across zod versions', () => {
     expect(validate(createRideSchema, data)).toEqual(data);
   });
 
-  it('createRideSchema accepts an ISO scheduled_at in UTC and rejects an offset', () => {
-    const at = '2026-12-24T15:30:00.000Z';
+  // zod 3's datetime(): UTC ("Z") only, seconds and their fraction optional.
+  it.each([
+    '2026-12-24T15:30:00.000Z', // toISOString(), what the apps send
+    '2026-12-24T15:30:00Z',
+    '2026-12-24T15:30:00.5Z',
+    '2026-12-24T15:30Z', // minute precision: zod 4's datetime() alone rejects it
+    '2024-02-29T23:59Z',
+  ])('createRideSchema accepts the UTC scheduled_at %s', (at) => {
     expect(validate(createRideSchema, { ...ride, scheduled_at: at })).toMatchObject({ scheduled_at: at });
-    expect(() => validate(createRideSchema, { ...ride, scheduled_at: '2026-12-24T10:30:00-05:00' })).toThrow(ValidationError);
+  });
+
+  it.each([
+    '2026-12-24T10:30:00-05:00', // offset
+    '2026-12-24T17:30+02:00', // offset, minute precision
+    '2026-12-24T15:30:00', // local, no zone
+    '2026-12-24T15:30', // local, minute precision
+    '2026-12-24 15:30Z', // space instead of T
+    '2026-12-24T15:30:00.Z', // empty fraction
+    '2023-02-29T15:30Z', // not a leap year
+    '2026-12-24T24:00Z',
+  ])('createRideSchema rejects the scheduled_at %s', (at) => {
+    const attempt = () => validate(createRideSchema, { ...ride, scheduled_at: at });
+    expect(attempt).toThrow(ValidationError);
+    expect(attempt).toThrow(/^Invalid ISO datetime$/);
   });
 
   it('sendGiftSchema refuses a gift to oneself with its own message', () => {

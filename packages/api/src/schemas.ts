@@ -19,6 +19,14 @@ type AssertNever<T extends never> = T;
 // seeded system accounts (…0001 platform, …0099 anonymous) are not. guid() is
 // the 8-4-4-4-12 hex check zod 3's uuid() did.
 export const uuidSchema = z.string().guid('ID inválido');
+// A UTC ("Z") ISO timestamp, as zod 3's datetime() took it: seconds and their
+// fraction optional, offsets and zone-less times rejected. zod 4's datetime()
+// requires the seconds (RFC 3339), so "2026-12-24T15:30Z" needs the second
+// option, which is minute precision only.
+const utcDateTimeSchema = z.union(
+  [z.iso.datetime(), z.iso.datetime({ precision: -1 })],
+  { error: 'Invalid ISO datetime' },
+);
 // Accept any of the three ways a Cuban user types their number — "+53 5/6XXXXXXX",
 // "53 5/6XXXXXXX" (no +) or the bare local "5/6XXXXXXX" — and canonicalize to E.164
 // "+53 5/6XXXXXXX" BEFORE the strict regex runs. Cuban mobiles start with 5 (legacy)
@@ -76,7 +84,7 @@ export const createRideSchema = z.object({
   // inserts the fare without it; the server adds it when the stops go in.
   stops_surcharge_cup: z.number().int().nonnegative().max(1000000).optional(),
   pricing_rule_id: z.string().optional(),
-  scheduled_at: z.string().datetime().optional(),
+  scheduled_at: utcDateTimeSchema.optional(),
   promo_code_id: uuidSchema.optional(),
   discount_amount_cup: z.number().nonnegative().optional(),
   waypoints: z.array(z.object({
