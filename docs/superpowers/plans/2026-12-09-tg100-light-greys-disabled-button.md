@@ -65,8 +65,14 @@ get worse: `cubanDark.ink.subtle` / `cuban-dark.ink-3` and `midnightEmberMap.tex
   while it shows, inside an `aria-live="polite"` `View` (Android announces changes). Callers that do not
   pass it get the same tree as before (no wrapper, no hint). Callers that pass it should pass a string on
   every render (empty when nothing is missing) so the wrapper stays mounted.
-- Examples: `apps/client/app/ride/lost-item/[rideId].tsx` (category and/or description) and
-  `apps/driver/app/trip/dispute-respond/[disputeId].tsx` (response).
+- Examples: `apps/client/app/ride/lost-item/[rideId].tsx` (category and/or description),
+  `apps/driver/app/trip/dispute-respond/[disputeId].tsx` (response) and
+  `apps/driver/app/onboarding/documents.tsx` (the required documents still missing, by name; "checking"
+  while the server copy loads; "wait" while the last ones upload). That screen is always dark, so its
+  button passes `forceDark`: without it a phone in light mode would draw the reason in `neutral-600` on
+  `#0d0d1a` (2.47:1). With it: reason `#A3A3A3` on `#0d0d1a` 7.64:1, label on the fill 6.00:1.
+  PR #1348 (TG-53) also edits this file, in the tiles above the button; the two diffs do not touch
+  the same lines.
 
 ### Screens that could use `disabledReason` (not edited)
 
@@ -86,11 +92,22 @@ Buttons disabled until the person fills something in (`file:line` of the `disabl
   `apps/driver/src/components/DeliveryPhotoSheet.tsx:274`, `apps/driver/src/components/AddContactSheet.tsx:174`,
   `apps/driver/app/profile/referral.tsx:199`, `apps/driver/app/profile/help.tsx:299`,
   `apps/driver/app/wallet/gift.tsx:262` and `:324`, `apps/driver/app/wallet/recharge.tsx:571`,
-  `apps/driver/app/onboarding/review.tsx:433` (documents and terms: the clearest case).
+  `apps/driver/app/onboarding/review.tsx:433` (documents and terms).
 - Login, sign-up and code screens are TG-115's: `apps/client/app/(auth)/verify-phone.tsx:277` and `:321`,
   `apps/client/app/(auth)/verify-otp.tsx:272`, `apps/client/app/(auth)/complete-profile.tsx:354`,
   `apps/driver/app/(auth)/login.tsx:295`, `apps/driver/app/(auth)/email-login.tsx:135`,
   `apps/driver/app/(auth)/verify-otp.tsx:227`, `apps/driver/app/onboarding/personal-info.tsx:849`.
+
+### Disabled buttons on always-dark screens without `forceDark`
+
+The driver app keeps NativeWind light when the phone is light and draws many screens on a fixed dark
+background (`Screen bg="dark"`). A button there that does not pass `forceDark` takes the light disabled
+colours: a light grey pill (`neutral-200`, label `neutral-600`, 6.15:1) on the dark screen. It reads
+and looks disabled, but it is a light shape on a dark page; before this change it was the orange at
+50 % opacity. These should pass `forceDark` (`file:line` of `<Button`):
+`apps/driver/app/onboarding/review.tsx:427`, `apps/driver/app/onboarding/personal-info.tsx:759` and
+`:845`, `apps/driver/app/wallet/recharge.tsx:568`, and TG-115's `apps/driver/app/(auth)/login.tsx:291`,
+`apps/driver/app/(auth)/email-login.tsx:131`, `apps/driver/app/(auth)/verify-otp.tsx:223`.
 
 ## 4. Web and admin
 
