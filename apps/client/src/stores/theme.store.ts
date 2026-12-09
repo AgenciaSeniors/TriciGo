@@ -39,6 +39,13 @@ export function useThemeStore<T>(selector: (state: ReturnType<typeof themeStore.
  */
 export function setThemeMode(mode: ThemeMode) {
   themeStore.getState().setMode(mode);
+  if (mode === 'system') {
+    // `setMode` approximates the phone's scheme with the one on screen, so
+    // going from "Claro" to "Automático" on a phone in dark mode stayed light
+    // until the phone's appearance changed. Read the real one.
+    const raw = Appearance.getColorScheme();
+    themeStore.getState().setSystemScheme(raw === 'dark' ? 'dark' : 'light');
+  }
   AsyncStorage.setItem(THEME_STORAGE_KEY, mode).catch(() => {});
 }
 

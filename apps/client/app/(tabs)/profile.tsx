@@ -9,7 +9,7 @@ import { Avatar } from '@tricigo/ui/Avatar';
 import { MenuRow } from '@tricigo/ui/MenuRow';
 import { useTranslation } from '@tricigo/i18n';
 import { useAuthStore } from '@/stores/auth.store';
-import { authService } from '@tricigo/api';
+import { authService, useFeatureFlag } from '@tricigo/api';
 import { realEmail, triggerHaptic } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
 import { useEmailConfirmation } from '@/hooks/useEmailConfirmation';
@@ -20,13 +20,12 @@ import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { SkeletonCard } from '@tricigo/ui/Skeleton';
 import { AnimatedCard } from '@tricigo/ui/AnimatedCard';
 import { Platform } from 'react-native';
-import { colors } from '@tricigo/theme';
+import { colors, type ThemeMode } from '@tricigo/theme';
 import { useThemeStore, setThemeMode } from '@/stores/theme.store';
 import { useTokens } from '@/hooks/useTokens';
 import { ProfileSection } from '@/components/profile/ProfileSection';
 import { ProfileRow } from '@/components/profile/ProfileRow';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Switch } from 'react-native';
 
 // Loyalty tier badge styling per level (bronce -> diamante). Color is paired with
 // an icon so the tier is never conveyed by color alone (a11y). Kept intentionally
@@ -41,6 +40,14 @@ const TIER_BADGE: Record<
   platino: { variant: 'info', icon: 'trophy' },
   diamante: { variant: 'success', icon: 'diamond' },
 };
+
+// Appearance options. `system` follows the phone (Appearance), and is listed
+// first: it is the one a rider who changed it by mistake wants back.
+const THEME_OPTIONS: { mode: ThemeMode; labelKey: string; fallback: string }[] = [
+  { mode: 'system', labelKey: 'profile.theme_auto', fallback: 'Automático' },
+  { mode: 'light', labelKey: 'profile.theme_light', fallback: 'Claro' },
+  { mode: 'dark', labelKey: 'profile.theme_dark', fallback: 'Oscuro' },
+];
 
 // Web profile: uses real user data from auth store
 function WebProfileScreen() {
@@ -166,8 +173,10 @@ function NativeProfileScreen() {
   const isLoading = useAuthStore((s) => s.isLoading);
   const reset = useAuthStore((s) => s.reset);
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
+  const themeMode = useThemeStore((s) => s.mode);
   const isDark = resolvedScheme === 'dark';
   const tokens = useTokens();
+  const recurringRidesEnabled = useFeatureFlag('recurring_rides_enabled');
   const setUser = useAuthStore((s) => s.setUser);
   const [loggingOut, setLoggingOut] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -285,7 +294,12 @@ function NativeProfileScreen() {
       items: [
         // PASS2: the recurring-rides screen existed but no menu linked to it
         // (orphan since the feature shipped) — the web hub already lists it.
-        { icon: 'repeat-outline' as const, label: t('recurring.title', { ns: 'rider', defaultValue: 'Viajes recurrentes' }), onPress: () => router.push('/profile/recurring-rides'), iconBg: 'primary' as const },
+        // TG-93: only while `recurring_rides_enabled` is on. The screen
+        // behind it says "no disponible" when the flag is off, so the entry
+        // promised a feature the rider could not use.
+        ...(recurringRidesEnabled
+          ? [{ icon: 'repeat-outline' as const, label: t('recurring.title', { ns: 'rider', defaultValue: 'Viajes recurrentes' }), onPress: () => router.push('/profile/recurring-rides'), iconBg: 'primary' as const }]
+          : []),
         { icon: 'business-outline' as const, label: t('profile.corporate', { defaultValue: 'Corporativo' }), onPress: () => router.push('/profile/corporate'), iconBg: 'neutral' as const },
       ],
     },
@@ -419,13 +433,12 @@ function NativeProfileScreen() {
             </View>
           </AnimatedCard>
 
-          {/* Quick dark mode toggle — own Cuban card, reachable in 1 tap. */}
+          {/* Appearance: light, dark or automatic (follows the phone). The old
+              switch only offered light or dark, so whoever touched it could
+              never get back to following the system. */}
           <AnimatedCard delay={60}>
             <View
               style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
                 backgroundColor: tokens.bg.elev1,
                 borderRadius: 16,
                 paddingVertical: 12,
@@ -434,20 +447,50 @@ function NativeProfileScreen() {
                 ...CARD_SHADOW,
               }}
             >
-              <View className="flex-row items-center gap-2">
+              <View className="flex-row items-center gap-2 mb-2">
                 <Ionicons name={isDark ? 'moon' : 'sunny-outline'} size={18} color={tokens.accent.orange} />
                 <Text variant="bodySmall" style={{ color: tokens.ink.primary }}>
-                  {t('profile.dark_mode', { defaultValue: 'Modo oscuro' })}
+                  {t('profile.appearance', { defaultValue: 'Apariencia' })}
                 </Text>
               </View>
-              <Switch
-                value={isDark}
-                accessibilityLabel={t('profile.dark_mode', { defaultValue: 'Modo oscuro' })}
-                onValueChange={(v) => setThemeMode(v ? 'dark' : 'light')}
-                trackColor={{ false: tokens.line, true: tokens.accent.orange }}
-                thumbColor="#FFFFFF"
-                ios_backgroundColor={tokens.line}
-              />
+              <View
+                accessibilityRole="radiogroup"
+                accessibilityLabel={t('profile.appearance', { defaultValue: 'Apariencia' })}
+                style={{ flexDirection: 'row', gap: 8 }}
+              >
+                {THEME_OPTIONS.map((option) => {
+                  const selected = themeMode === option.mode;
+                  const label = t(option.labelKey, { defaultValue: option.fallback });
+                  return (
+                    <Pressable
+                      key={option.mode}
+                      onPress={() => {
+                        if (!selected) setThemeMode(option.mode);
+                      }}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: selected }}
+                      accessibilityLabel={label}
+                      style={{
+                        flex: 1,
+                        minHeight: 40,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        borderRadius: 10,
+                        borderWidth: 1,
+                        borderColor: selected ? tokens.accent.orange : tokens.line,
+                        backgroundColor: selected ? tokens.bg.elev2 : 'transparent',
+                      }}
+                    >
+                      <Text
+                        variant="bodySmall"
+                        style={{ color: selected ? tokens.accent.orange : tokens.ink.secondary, fontWeight: selected ? '600' : '400' }}
+                      >
+                        {label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
             </View>
           </AnimatedCard>
 
