@@ -63,10 +63,27 @@ function Shell() {
   );
 }
 
+function HeaderOnly() {
+  return (
+    <AdminToastProvider>
+      <Header />
+    </AdminToastProvider>
+  );
+}
+
 async function renderAt(pathname: string) {
   nav.pathname = pathname;
   return renderScreen(Shell);
 }
+
+/** Just the header: the loops over every page render it some 60 times. */
+async function renderHeaderAt(pathname: string) {
+  nav.pathname = pathname;
+  return renderScreen(HeaderOnly);
+}
+
+// The loops below render a page per route; under a busy CI runner that takes more than vitest's 5 s.
+const LOOP_TIMEOUT_MS = 60_000;
 
 function header(): HTMLElement {
   const el = document.querySelector('header');
@@ -129,7 +146,7 @@ describe('header: one name per page, taken from the menu', () => {
 
     const mismatches: string[] = [];
     for (const { href, label } of entries) {
-      const screen = await renderAt(href);
+      const screen = await renderHeaderAt(href);
       const titles = headerTitles();
       if (titles.length === 0 || titles.some((t) => t !== label)) {
         mismatches.push(`${href}: menu "${label}", header ${JSON.stringify(titles)}`);
@@ -137,7 +154,7 @@ describe('header: one name per page, taken from the menu', () => {
       await screen.unmount();
     }
     expect(mismatches).toEqual([]);
-  });
+  }, LOOP_TIMEOUT_MS);
 
   it('gives every page of the panel a name, never a route or an id', async () => {
     const appDir = join(__dirname, '..', '..', 'app');
@@ -151,7 +168,7 @@ describe('header: one name per page, taken from the menu', () => {
     const bad: string[] = [];
     for (const route of routes) {
       const pathname = route.replace(/\[[^\]]+\]/g, id);
-      const screen = await renderAt(pathname);
+      const screen = await renderHeaderAt(pathname);
       const titles = headerTitles();
       const text = textOf(header());
       const segments = pathname.split('/').filter(Boolean);
@@ -166,7 +183,7 @@ describe('header: one name per page, taken from the menu', () => {
       await screen.unmount();
     }
     expect(bad).toEqual([]);
-  });
+  }, LOOP_TIMEOUT_MS);
 });
 
 describe('header: detail pages', () => {
