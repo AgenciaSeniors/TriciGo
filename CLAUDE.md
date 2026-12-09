@@ -486,7 +486,7 @@ Lo exige `apps/client/src/__tests__/i18nKeys.test.ts`. Lee `app/` y `src/` con e
 - el `useTranslation('ns')` del componente, alias incluidos (`{ t: tc }`); un mismo archivo puede tener componentes con namespaces distintos (`rides.tsx`);
 - el prefijo `ns:` en la clave o la opción `{ ns }` ganan;
 - `i18next.t` e `i18n.t` usan `common`;
-- con `count`, la clave existe si existen sus formas `_one` y `_other`.
+- con `count`, hace falta una forma por cada categoría plural del idioma, o la clave sin sufijo. En español y portugués son `_one`, `_many` y `_other`: i18next elige `_many` para un millón y no cae a `_other`, así que una clave con solo `_one` y `_other` mostraba su nombre (lo encontró la revisión cruzada de TG-92). En los JSON, `_many` es una copia de `_other`, también en inglés, que no la usa pero la pide `pnpm check:i18n`.
 
 Falla si falta una clave en un idioma, si los idiomas no tienen los mismos `{{valores}}`, si la llamada no pasa un valor que el texto usa o pasa uno que el texto nunca muestra, o si un `defaultValue` es una plantilla `${}`, que no se puede traducir: el texto va al JSON con `{{valor}}`. La pantalla de Soporte tiene además una prueba que la renderiza en inglés y en portugués (`src/screens/__tests__/support.screen.test.tsx`).
 

@@ -31,15 +31,17 @@ It also found a bug the ticket did not list: the fleet screens of the passenger 
 5. **Helpers that receive `t`.** `ensurePickerPermission` and `getTransactionLabel` name their namespace with a `common:` prefix on each key, so the caller's `t` no longer decides it. That fixes the fleet licence alert; on that path the Spanish OK button reads "Aceptar" (`common:ok`), as on the other two callers, instead of the default "Entendido".
 6. **The test** (`apps/client/src/__tests__/i18nKeys.test.ts`), with the scanner above. It fails when:
    - a static key used in the app is missing in `es`, `en` or `pt`;
+   - a key called with `count` lacks a form for a plural category of the language (`_many` in es and pt) and has no bare key;
    - a key held in a `*Key` property of a constant (`qKey`, `labelKey`…) is missing;
    - a key has different `{{placeholders}}` in two languages, the call does not pass a value the text needs, or it passes one the text never shows (an amount that does not appear);
    - a `defaultValue` is a template with `${...}`;
    - the namespace of a `t` cannot be resolved (a parameter `t` in a file whose hooks disagree, a `*Key` constant in a file with no hook): the message says how to name it.
    It does not check keys built at runtime (`` t(`service_type.${slug}`) ``).
-7. **Found in the zone reviews.**
+7. **Found in the reviews** (the read-only zone reviews, then the cross-review).
    - The driver app calls `profile.notif_permission_msg` from its own settings screen with its own text (without notifications it gets no ride offers). Adding the passenger text under that key would have replaced the driver message in the three languages, so the passenger call moved to `profile.notif_permission_msg_rider` and `profile.notif_permission_msg` stays out of the locale files: the driver shows the same text as on master. A scan of the driver, the web and `packages/ui` found no other call of a key this change adds with a different Spanish text.
    - On the review screen, `ride.discount_applied`, `corporate.budget_remaining` and `corporate.per_ride_cap` received the amount with a `defaultValue` that showed it, but the locale files hold the bare label (the receipt and the corporate account screen use it), so the amount never appeared. Those calls move to `ride.promo_discount_applied`, `corporate.budget_remaining_amount` and `corporate.per_ride_cap_amount`, and the test fails when a call passes a value its text never shows.
    - The usual fare range of a TriciCoin ride was a hardcoded Spanish string; it moves to `home.usual_fare_range_trc` with the same Spanish text. The web build of the home screen (`WebHomeScreen`) has more hardcoded Spanish, but no workflow exports the passenger app for the web (tricigo.com is `apps/web`), so it is left out.
+   - Cross-review R1-01: with a count, i18next looks up the form of the plural category Intl.PluralRules gives the count, then the bare key, and never falls back to `_other`. Spanish and Portuguese have a `many` category (a million), so the 13 plural keys of the passenger app, which had only `_one` and `_other`, showed their name for a million in es and pt. They get a `_many` form (a copy of `_other`, in English too for `pnpm check:i18n`), and the test wants one form per category of each language, or the bare key.
 8. **Docs.** CLAUDE.md ("Convención i18n para keys de a11y nuevos"): in the passenger app every key goes into the three locales and the test enforces it; the driver app and the web keep the old convention until they get the same test. The comment of `scripts/check-i18n-parity.mjs` points to the test.
 
 ## Out of scope
