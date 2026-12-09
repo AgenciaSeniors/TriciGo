@@ -4,11 +4,12 @@
 //
 // On load, the provider (providers.tsx) applies the language saved in
 // localStorage, downloading English or Portuguese first. When that download
-// fails (no data) or the saved value is not a web language, the page stays in
-// Spanish. The settings then have to show Spanish too, and the saved language
-// has to become Spanish: before, the page showed Spanish with Portuguese
-// selected and saved. A choice the person made while the download was pending
-// still wins: a failure that comes after it changes nothing.
+// fails (no data), the page stays in Spanish and the settings have to mark
+// Spanish too: before, they marked Portuguese. The saved language stays saved,
+// so the next visit tries it again (Eduardo, 2026-12-09). A saved value that is
+// not a web language can never load: it is replaced by Spanish. A choice the
+// person made while the download was pending still wins: a failure that comes
+// after it changes nothing.
 //
 // The download is the real one of @tricigo/i18n/web, held and then failed by a
 // vi.mock of the JSON module its dynamic import asks for. A mocked module is
@@ -135,15 +136,16 @@ async function fail(download: { fail(): void; failed: boolean }) {
   for (let i = 0; i < 5; i++) await flush();
 }
 
-function expectSpanishEverywhere() {
+/** The page, its <html lang> and the marked row are Spanish; the saved language is `saved`. */
+function expectSpanishPage(saved = 'es') {
   expect(i18n.language).toBe('es');
   expect(selectedLanguages()).toEqual(['Español']);
-  expect(localStorage.getItem('tricigo_language')).toBe('es');
   expect(document.documentElement.lang).toBe('es');
+  expect(localStorage.getItem('tricigo_language')).toBe(saved);
 }
 
 describe('web settings, a saved language that cannot be applied', () => {
-  it('a saved language whose download fails: the selection and the saved language follow the page', async () => {
+  it('a saved language whose download fails: the row follows the page, the saved language stays for the next visit', async () => {
     localStorage.setItem('tricigo_language', 'pt');
     const page = await open(WithProvider);
     await started(downloads.pt);
@@ -151,14 +153,14 @@ describe('web settings, a saved language that cannot be applied', () => {
     expect(selectedLanguages()).toEqual(['Português']);
 
     await fail(downloads.pt);
-    expectSpanishEverywhere();
+    expectSpanishPage('pt');
     // Nobody picked anything: nothing to save in users.preferred_language.
     expect(persistedLanguages()).toEqual([]);
 
     // Opening the settings again later shows the same.
     await page.unmount();
     await open(SettingsPage);
-    expectSpanishEverywhere();
+    expectSpanishPage('pt');
   });
 
   it('a saved language whose download fails after a later choice changes nothing', async () => {
@@ -168,11 +170,11 @@ describe('web settings, a saved language that cannot be applied', () => {
     expect(selectedLanguages()).toEqual(['English']);
 
     await press(getButton('Español'));
-    expectSpanishEverywhere();
+    expectSpanishPage();
     expect(persistedLanguages()).toEqual(['es']);
 
     await fail(downloads.en);
-    expectSpanishEverywhere();
+    expectSpanishPage();
     expect(persistedLanguages()).toEqual(['es']);
   });
 
@@ -181,7 +183,7 @@ describe('web settings, a saved language that cannot be applied', () => {
     await open(WithProvider);
     for (let i = 0; i < 5; i++) await flush();
 
-    expectSpanishEverywhere();
+    expectSpanishPage();
     expect(persistedLanguages()).toEqual([]);
   });
 });

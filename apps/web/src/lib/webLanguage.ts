@@ -6,12 +6,16 @@
 //
 // English and Portuguese download the first time they are used, and the
 // download can fail (no data) or be overtaken by a later request. Whatever
-// happens, the page stays consistent with the language it actually shows:
+// happens:
 // - <html lang> is the language in use;
-// - the saved language (localStorage) is the latest request, and becomes the
-//   language in use again when that request cannot be applied;
 // - the row the settings mark is the latest request while it downloads, and
-//   the language in use otherwise (useSelectedWebLanguage).
+//   the language in use otherwise (useSelectedWebLanguage);
+// - the saved language (localStorage) is written only when a request applies
+//   its language. A failed download leaves it as it was: the saved language
+//   on load stays saved, so the next visit tries it again (Eduardo,
+//   2026-12-09), and a choice in the settings that fails leaves the language
+//   saved before it. A saved value the web does not have can never load, so
+//   it is replaced by the language in use.
 // Only the latest request does any of this: one that a later request
 // overtook changes nothing.
 // ============================================================
@@ -50,7 +54,8 @@ function save(lng: string) {
 /**
  * Switches the page to `lng`. Resolves with the language applied, or null when
  * nothing was applied: a later request overtook this one, or its download
- * failed. In both cases this function already left the page consistent.
+ * failed. Only an applied language is saved; a failed download leaves the
+ * saved language, the page and <html lang> as they were.
  */
 async function request(lng: string): Promise<string | null> {
   // Not a web language: ignored, like changeWebLanguage does, without
@@ -67,13 +72,14 @@ async function request(lng: string): Promise<string | null> {
     } catch {
       if (!latest()) return null;
       // The download failed (no data): the page stays in the language it
-      // shows. Show and keep that one, not the one that never arrived.
-      save(i18n.language);
+      // shows, and the row goes back to it when the pending mark is cleared
+      // below. The saved language is not touched (see the header).
       document.documentElement.lang = i18n.language;
       return null;
     }
     if (applied === null || !latest()) return null;
     document.documentElement.lang = applied;
+    save(applied);
     return applied;
   } finally {
     if (latest()) {
@@ -84,19 +90,19 @@ async function request(lng: string): Promise<string | null> {
 }
 
 /**
- * The person picked `lng` in the settings. Saved at once, so reloading while it
- * downloads asks for it again. Resolves with the language applied, or null
- * (see request): only a non-null result is the person's language to persist.
+ * The person picked `lng` in the settings. Saved once it applies; if its
+ * download fails, the language saved before stays. Resolves with the language
+ * applied, or null (see request): only a non-null result is the person's
+ * language to persist.
  */
 export function chooseWebLanguage(lng: string): Promise<string | null> {
-  if (isWebLanguage(lng)) save(lng);
   return request(lng);
 }
 
 /**
  * On load: applies the language saved in the browser. A value the web does not
- * have is replaced at once by the language in use. A failed download is
- * handled by request.
+ * have is replaced at once by the language in use. A failed download keeps the
+ * saved language for the next visit.
  */
 export async function restoreSavedWebLanguage(): Promise<void> {
   const saved = readSaved();

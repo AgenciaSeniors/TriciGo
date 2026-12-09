@@ -126,8 +126,8 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
   // saved en/pt happens here and triggers a re-render.
   useEffect(() => {
     // Downloads the saved language first. If that fails (no data), the page
-    // stays in Spanish and the saved language becomes Spanish too, unless the
-    // person picked a language in the settings meanwhile (lib/webLanguage.ts).
+    // stays in Spanish and the saved language stays saved, so the next visit
+    // tries it again (lib/webLanguage.ts).
     void restoreSavedWebLanguage();
   }, []);
 

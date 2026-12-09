@@ -21,8 +21,9 @@ export default function SettingsPage() {
   const [user, setUser] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
   // The row marked: the language on its way while it downloads, the one in
-  // use otherwise. Never a copy of localStorage taken at mount: the saved
-  // language may never apply (failed download), and nothing would update it.
+  // use otherwise. Never a copy of localStorage: the saved language may not
+  // be the one in use (its download failed on load; it is tried again on the
+  // next visit).
   const language = useSelectedWebLanguage();
   const [pushNotifications, setPushNotifications] = useState(true);
   const [emailNotifications, setEmailNotifications] = useState(true);
@@ -156,8 +157,8 @@ export default function SettingsPage() {
     // The first switch to English or Portuguese downloads its texts (TG-62),
     // and the person can pick another language meanwhile. null = a later
     // choice superseded this one, or its download failed: lib/webLanguage.ts
-    // already left the row, the saved language and <html lang> on the
-    // language in use, and there is nothing to persist.
+    // already put the row back on the language in use, kept the language
+    // saved before, and there is nothing to persist.
     void chooseWebLanguage(code).then((lng) => {
       if (lng === null) return;
       // Persist to public.users so the language syncs across devices (parity con

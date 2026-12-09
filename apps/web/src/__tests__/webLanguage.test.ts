@@ -3,12 +3,14 @@
 // consistent with the language it shows (TG-62, review pr1365-r2 of #1365).
 //
 // The real changeWebLanguage runs, with a download the test finishes or fails
-// when it wants. After every sequence, <html lang>, the saved language and the
-// row the settings mark agree with the language in use, unless a request is
-// still pending (then the row is that request's language).
+// when it wants. After every sequence, <html lang> and the row the settings
+// mark agree with the language in use, unless a request is still pending (then
+// the row is that request's language). The saved language changes only when a
+// request applies its language: a failed download keeps the one saved before
+// (Eduardo, 2026-12-09), except a saved value the web does not have.
 // ============================================================
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n, WEB_NAMESPACES, type WebLanguageLoader } from '@tricigo/i18n/web';
 
 const net = vi.hoisted(() => {
@@ -68,6 +70,13 @@ beforeEach(() => {
   document.documentElement.lang = 'es';
 });
 
+afterEach(async () => {
+  // A test that stopped half-way can leave a download pending, and with it the
+  // module's pending mark: end it so the next test starts with none.
+  for (const download of net.pending.values()) download.reject(new Error('test ended'));
+  await settle();
+});
+
 describe('the saved language, on load', () => {
   it('a download that works applies it', async () => {
     localStorage.setItem('tricigo_language', 'pt');
@@ -78,23 +87,23 @@ describe('the saved language, on load', () => {
     expect(state()).toEqual(all('pt'));
   });
 
-  it('a download that fails leaves every piece on the language in use', async () => {
+  it('a download that fails leaves the page and the row in the language in use, and keeps the saved one', async () => {
     localStorage.setItem('tricigo_language', 'pt');
     const restore = restoreSavedWebLanguage();
     await fail('pt');
     await restore;
-    expect(state()).toEqual(all('es'));
+    expect(state()).toEqual({ inUse: 'es', html: 'es', saved: 'pt', selected: 'es' });
   });
 
   it('a download that fails after a choice changes nothing', async () => {
     localStorage.setItem('tricigo_language', 'en');
     const restore = restoreSavedWebLanguage();
     const choice = chooseWebLanguage('pt');
-    expect(state()).toEqual({ inUse: 'es', html: 'es', saved: 'pt', selected: 'pt' });
+    expect(state()).toEqual({ inUse: 'es', html: 'es', saved: 'en', selected: 'pt' });
 
     await fail('en');
     await restore;
-    expect(state()).toEqual({ inUse: 'es', html: 'es', saved: 'pt', selected: 'pt' });
+    expect(state()).toEqual({ inUse: 'es', html: 'es', saved: 'en', selected: 'pt' });
 
     await finish('pt');
     expect(await choice).toBe('pt');
@@ -119,15 +128,16 @@ describe('the saved language, on load', () => {
 });
 
 describe('a choice in the settings', () => {
-  it('is saved and marked at once, and applied when its download ends', async () => {
+  it('is marked at once, and applied and saved when its download ends', async () => {
     const choice = chooseWebLanguage('en');
-    expect(state()).toEqual({ inUse: 'es', html: 'es', saved: 'en', selected: 'en' });
+    expect(state()).toEqual({ inUse: 'es', html: 'es', saved: null, selected: 'en' });
     await finish('en');
     expect(await choice).toBe('en');
     expect(state()).toEqual(all('en'));
   });
 
   it('that fails goes back to the language in use, not to an earlier choice still pending', async () => {
+    localStorage.setItem('tricigo_language', 'es');
     const english = chooseWebLanguage('en');
     const portuguese = chooseWebLanguage('pt');
     await fail('pt');
@@ -139,12 +149,29 @@ describe('a choice in the settings', () => {
     expect(state()).toEqual(all('es'));
   });
 
+  it('that fails keeps the language saved before it, even one not in use', async () => {
+    // Portuguese is saved, but its download failed on load: the page is Spanish.
+    localStorage.setItem('tricigo_language', 'pt');
+    const english = chooseWebLanguage('en');
+    expect(state()).toEqual({ inUse: 'es', html: 'es', saved: 'pt', selected: 'en' });
+    await fail('en');
+    expect(await english).toBeNull();
+    expect(state()).toEqual({ inUse: 'es', html: 'es', saved: 'pt', selected: 'es' });
+  });
+
+  it('that fails with nothing saved before saves nothing', async () => {
+    const portuguese = chooseWebLanguage('pt');
+    await fail('pt');
+    expect(await portuguese).toBeNull();
+    expect(state()).toEqual({ inUse: 'es', html: 'es', saved: null, selected: 'es' });
+  });
+
   it('an earlier choice that fails after a later one changes nothing', async () => {
     const english = chooseWebLanguage('en');
     const portuguese = chooseWebLanguage('pt');
     await fail('en');
     expect(await english).toBeNull();
-    expect(state()).toEqual({ inUse: 'es', html: 'es', saved: 'pt', selected: 'pt' });
+    expect(state()).toEqual({ inUse: 'es', html: 'es', saved: null, selected: 'pt' });
 
     await finish('pt');
     expect(await portuguese).toBe('pt');
