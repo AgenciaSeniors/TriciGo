@@ -2881,6 +2881,11 @@ Un canal **público** de Realtime no pasa por ninguna regla: cualquiera con sesi
 
 **Ruta de detalle de incidente (mismo día, PR #454):** el banner SOS (`SosAlertBanner.tsx`) enlaza a `/incidents/${id}` cuando hay **1 solo** SOS abierto, pero esa ruta de detalle **nunca existió** (solo la lista `/incidents`) → **404**. Fix: `apps/admin/src/app/incidents/[id]/page.tsx` (sigue el patrón de `rides/[id]`) + `adminService.getIncidentDetail(id)` (incidente + nombres reporter/acusado/resolver + resumen del viaje). El banner no se tocó: su enlace ahora resuelve. Lección: cuando un `Link` apunta a `/recurso/[id]`, confirmá que existe `app/recurso/[id]/page.tsx` — el admin tiene vista de detalle solo para `businesses`, `drivers`, `rides`, `users`, `incidents`.
 
+**Las páginas de entrada del panel (TG-121, 2026-12-09).** `/login`, `/forgot-password`, `/reset-password`, `/sin-acceso` y `/invitacion/[token]` usan el mismo marco, `apps/admin/src/components/auth/AuthShell.tsx`, con los colores del tema del panel (siguen el tema claro u oscuro, como el resto). El flujo no cambió (PKCE a `/auth/callback?redirect=…`, aceptar invitaciones, middleware).
+- **Nunca se muestra `error.message` de Supabase.** `authErrorKey(error, context)` (`components/auth/authErrors.ts`) decide por `code` y `status` el texto `auth_errors.*` que dice qué hacer; un código que no conoce da el genérico de su contexto. `?error=unauthorized` (el middleware encontró la cuenta bloqueada o no la pudo leer) dice que la cuenta no tiene acceso; `?error=oauth`, que Google no terminó; cualquier otro valor no muestra nada.
+- **El botón de Google conserva los estilos de Google** (casi negro en claro, blanco en oscuro): sus reglas de marca no permiten un botón de Google naranja. Es el botón principal; correo y contraseña van debajo, con un botón con borde. Los botones naranjas llevan texto casi negro (decisión de TG-57).
+- El contraste de cada par de colores se mide sobre los fondos reales en `components/auth/__tests__/authContrast.test.ts`. Un color nuevo en estas páginas se agrega ahí.
+
 ---
 
 ### `admin.tricigo.com` debe estar en `ALLOWED_ORIGINS` de las Edge Functions (CORS) — verificado 2026-06-23
