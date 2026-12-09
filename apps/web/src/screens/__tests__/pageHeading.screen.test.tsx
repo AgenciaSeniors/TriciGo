@@ -32,6 +32,7 @@ vi.mock('@/app/providers', () => ({ useAuth: () => ({ user: null, isAuthenticate
 import BookPage from '@/app/book/page';
 import LoginPage from '@/app/login/page';
 import CompanySignupPage from '@/app/empresas/registro/page';
+import RechargePage from '@/app/recargar/page';
 import GiftPage from '@/app/gift/[code]/page';
 import PromoPage from '@/app/promo/[code]/page';
 import ReferPage from '@/app/refer/[code]/page';
@@ -49,6 +50,8 @@ const PAGES: [string, ComponentType, string, string][] = [
   ['/book', BookPage, 'Solicitar viaje', 'Solicitar viaje'],
   ['/login', LoginPage, 'Inicia sesión para solicitar viajes', 'Inicia sesión para solicitar viajes'],
   ['/empresas/registro', CompanySignupPage, 'Registra tu empresa', 'Registra tu empresa'],
+  // The only one of these in the sitemap: its HTML was just a spinner.
+  ['/recargar', RechargePage, 'Recargar billetera', 'Recargar billetera'],
   ['/gift/<code>', GiftPage, 'Abriendo regalo…', 'Abriendo regalo…'],
   ['/promo/<code>', PromoPage, '¡Tienes un descuento!', '¡Tienes un descuento!'],
   ['/refer/<code>', ReferPage, '¡Te invitaron a TriciGo!', '¡Te invitaron a TriciGo!'],
