@@ -27,6 +27,11 @@ describe('formatPhoneForDisplay', () => {
     expect(formatPhoneForDisplay('+5215512345678')).toBe('+52 1551 234 5678'); // 11 digits after the code: no 1-digit group
   });
 
+  it('reads the 00 international prefix as +', () => {
+    expect(formatPhoneForDisplay('0053 5123 4567')).toBe('+53 5123 4567');
+    expect(formatPhoneForDisplay('0012025550146')).toBe('+1 202 555 0146');
+  });
+
   it('reads a number that already has spaces, dashes or parentheses', () => {
     expect(formatPhoneForDisplay('+1 (202) 555-0146')).toBe('+1 202 555 0146');
     expect(formatPhoneForDisplay(' +53 5123 4567 ')).toBe('+53 5123 4567');
@@ -43,6 +48,7 @@ describe('formatPhoneForDisplay', () => {
     expect(formatPhoneForDisplay(null)).toBe('');
     expect(formatPhoneForDisplay(undefined)).toBe('');
     expect(formatPhoneForDisplay('')).toBe('');
+    expect(formatPhoneForDisplay('   ')).toBe('');
     expect(formatPhoneForDisplay('1234')).toBe('1234');
     expect(formatPhoneForDisplay('+1234567890123456')).toBe('+1234567890123456');
     expect(formatPhoneForDisplay('call me')).toBe('call me');

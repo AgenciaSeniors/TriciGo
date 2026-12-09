@@ -88,6 +88,11 @@ describe('rider profile header', () => {
     expect(screenText()).not.toContain('12025550146');
   });
 
+  it('shows the phone hint when the saved phone is only spaces', async () => {
+    await showProfile({ phone: '   ' });
+    expect(screenText()).toContain('+53 5XXXXXXX o 6XXXXXXX');
+  });
+
   it('shows a Cuban phone grouped, with +53', async () => {
     await showProfile({ phone: '5351234567' });
     expect(screenText()).toContain('+53 5123 4567');

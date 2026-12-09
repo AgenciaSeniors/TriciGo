@@ -359,7 +359,7 @@ function NativeProfileScreen() {
                       {user?.full_name ?? 'Usuario'}
                     </Text>
                     <Text style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 3 }}>
-                      {user?.phone ? formatPhoneForDisplay(user.phone) : '+53 5XXXXXXX o 6XXXXXXX'}
+                      {formatPhoneForDisplay(user?.phone) || '+53 5XXXXXXX o 6XXXXXXX'}
                     </Text>
                     {emailConfirm.status?.status === 'unconfirmed' && emailConfirm.status.email && (
                       <EmailConfirmRow
