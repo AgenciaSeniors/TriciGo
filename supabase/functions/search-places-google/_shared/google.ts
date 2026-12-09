@@ -15,6 +15,8 @@
 //   - Modern REST instead of legacy XML/JSON-P
 // ============================================================
 
+import { addressLostItsStreet, cleanAddressText, cleanPlaceName, cubanStreetLine } from './address-text.ts';
+
 export interface SearchBoxResult {
   latitude: number;
   longitude: number;
@@ -24,6 +26,8 @@ export interface SearchBoxResult {
   matchedCategory?: string | null;
   source: 'google' | 'mapbox' | 'supabase';
   external_place_id?: string; // Google place_id, retained indefinitely per TOS
+  /** TG-105: Google's address was a Plus code; no Cuban street line could be built for it. */
+  addressNeedsStreet?: boolean;
 }
 
 export interface GooglePlacesConfig {
@@ -287,19 +291,69 @@ export async function googlePlacesAutocomplete(
       continue;
     }
 
-    results.push({
+    // TG-105: Google's text is cleaned before it is cached: no Plus code, no
+    // country, no postal code, the house number behind its street. A row with
+    // nothing left (a bare Plus code) names no place a rider can recognise.
+    const address = cleanAddressText(d.formattedAddress);
+    const name = cleanPlaceName(d.mainText);
+    if (!address && !name) {
+      console.warn('[search-places-google] plus_code_only placeId=%s', d.placeId);
+      continue;
+    }
+    const row: SearchBoxResult = {
       latitude: d.lat,
       longitude: d.lng,
-      address: d.formattedAddress,
-      place_name: d.mainText || d.formattedAddress,
+      address: address || name,
+      place_name: name || address,
       specificity: 0.95, // Google results are high-confidence by default
       matchedCategory: pickMatchedCategory(d.types),
       source: 'google',
       external_place_id: d.placeId,
-    });
+    };
+    if (addressLostItsStreet(d.formattedAddress)) row.addressNeedsStreet = true;
+    results.push(row);
   }
 
   return results;
+}
+
+/** The `get_nearest_cross_streets` RPC as the EF calls it (service role). */
+export type CrossStreetsRpc = (lat: number, lng: number) => Promise<{
+  main_street?: string | null;
+  cross_streets?: string[] | null;
+  municipality?: string | null;
+} | null>;
+
+/**
+ * TG-105: give every row whose Google address was a Plus code the Cuban
+ * street line of its own point ("X e/ Y y Z" or "X y Y", then the
+ * municipality), from our surveyed `street_intersections`. A row for which no
+ * corner is found keeps its cleaned text and the `addressNeedsStreet` flag,
+ * so the app can still try. Never throws: a failed lookup leaves the row.
+ */
+export async function withCubanStreetLines(
+  results: SearchBoxResult[],
+  lookup: CrossStreetsRpc,
+): Promise<SearchBoxResult[]> {
+  return Promise.all(results.map(async (r) => {
+    if (!r.addressNeedsStreet) return r;
+    try {
+      const row = await lookup(r.latitude, r.longitude);
+      const main = row?.main_street?.trim();
+      const crosses = (row?.cross_streets ?? []).filter((c): c is string => typeof c === 'string');
+      if (!main || crosses.length === 0) return r;
+      const street = cubanStreetLine(main, crosses);
+      if (street === main) return r;
+      const address = [street, row?.municipality?.trim()].filter(Boolean).join(', ');
+      const named = r.place_name && r.place_name !== r.address;
+      const next: SearchBoxResult = { ...r, address, place_name: named ? r.place_name : address };
+      delete next.addressNeedsStreet;
+      return next;
+    } catch (e) {
+      console.warn('[search-places-google] street_line_fail placeId=%s err=%s', r.external_place_id, String(e instanceof Error ? e.message : e));
+      return r;
+    }
+  }));
 }
 
 /**
@@ -334,7 +388,7 @@ export function pickMatchedCategory(types: string[]): string | null {
  * entries stop being served. v2 (2026-11-20): Spanish addresses (R3-04) and
  * zone types (R3-05). Unversioned entries simply expire.
  */
-const CACHE_KEY_VERSION = 'v2';
+const CACHE_KEY_VERSION = 'v3'; // v3 (TG-105): Plus codes and Google's address order cleaned
 
 /**
  * Compute a cache key from query + optional proximity. Proximity is

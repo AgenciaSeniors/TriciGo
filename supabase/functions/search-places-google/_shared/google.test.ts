@@ -1,5 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { computeCacheKey, cubaProximity, googlePlacesAutocomplete } from './google.ts';
+import { computeCacheKey, cubaProximity, googlePlacesAutocomplete, withCubanStreetLines, type SearchBoxResult } from './google.ts';
+import * as efText from './address-text.ts';
+import * as appText from '../../../../packages/utils/src/addressText.ts';
 
 // QA round 3 (2026-11-20):
 //   R3-04: "Vedado" came back as "Vedado, Havana, Cuba". The autocomplete call
@@ -195,5 +199,101 @@ describe('national Google request', () => {
       rectangle: { low: { latitude: 19.5, longitude: -85 }, high: { latitude: 23.5, longitude: -74 } },
     });
     expect(body).not.toHaveProperty('locationBias');
+  });
+});
+
+// TG-105 (screen audit 2026-12-08): Plus codes and Google's international
+// address order reached the search list and Recientes.
+describe('googlePlacesAutocomplete cleans the address (TG-105)', () => {
+  it('drops the Plus code and flags the row for a street line', async () => {
+    stubGoogle([
+      { placeId: 'fortuna', mainText: 'Café Fortuna', types: ['cafe'], address: '4JG2+X45, La Habana, Cuba' },
+    ]);
+    const [r] = await googlePlacesAutocomplete('fortuna', CONFIG);
+    expect(r?.address).toBe('La Habana');
+    expect(r?.place_name).toBe('Café Fortuna');
+    expect(r?.addressNeedsStreet).toBe(true);
+  });
+
+  it('drops a result that is only a Plus code', async () => {
+    stubGoogle([
+      { placeId: 'pc', mainText: '4JVC+HR3', types: ['plus_code'], address: '4JVC+HR3' },
+      { placeId: 'nacional', mainText: 'Hotel Nacional', types: ['lodging'], address: 'Calle O, La Habana, Cuba' },
+    ]);
+    const out = await googlePlacesAutocomplete('4jvc', CONFIG);
+    expect(out.map((r) => r.place_name)).toEqual(['Hotel Nacional']);
+    expect(out[0]?.address).toBe('Calle O, La Habana');
+  });
+
+  it('writes "402 Cuba" the Cuban way', async () => {
+    stubGoogle([{ placeId: 'c402', mainText: '402 Cuba', types: ['street_address'], address: '402 Cuba, La Habana, Cuba' }]);
+    const [r] = await googlePlacesAutocomplete('cuba 402', CONFIG);
+    expect(r?.address).toBe('Calle Cuba #402, La Habana');
+    expect(r?.addressNeedsStreet).toBeUndefined();
+  });
+});
+
+describe('withCubanStreetLines (TG-105)', () => {
+  const plusRow = (over: Partial<SearchBoxResult> = {}): SearchBoxResult => ({
+    latitude: 23.13, longitude: -82.39, address: 'La Habana', place_name: 'Café Fortuna',
+    source: 'google', addressNeedsStreet: true, ...over,
+  });
+
+  it('builds the corner from street_intersections and keeps the venue name', async () => {
+    const [r] = await withCubanStreetLines([plusRow()], async () => ({
+      main_street: 'Línea',
+      cross_streets: ['Avenida de los Presidentes (Calle G)', 'Avenida de los Presidentes'],
+      municipality: 'Plaza de la Revolución',
+    }));
+    expect(r?.address).toBe('Línea y Avenida de los Presidentes (Calle G), Plaza de la Revolución');
+    expect(r?.place_name).toBe('Café Fortuna');
+    expect(r?.addressNeedsStreet).toBeUndefined();
+  });
+
+  it('names a row without a venue name by its street line', async () => {
+    const [r] = await withCubanStreetLines([plusRow({ place_name: 'La Habana' })], async () => ({
+      main_street: 'Calle 23', cross_streets: ['Calle L', 'Calle M'], municipality: null,
+    }));
+    expect(r?.address).toBe('Calle 23 e/ Calle L y Calle M');
+    expect(r?.place_name).toBe('Calle 23 e/ Calle L y Calle M');
+  });
+
+  it('leaves the row flagged when no corner is found, and never asks for rows that have a street', async () => {
+    const lookup = vi.fn(async () => null);
+    const plain = plusRow({ addressNeedsStreet: undefined, address: 'Calle O, La Habana' });
+    const out = await withCubanStreetLines([plusRow(), plain], lookup);
+    expect(out[0]?.addressNeedsStreet).toBe(true);
+    expect(out[1]).toEqual(plain);
+    expect(lookup).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed lookup keeps the row', async () => {
+    const [r] = await withCubanStreetLines([plusRow()], async () => { throw new Error('boom'); });
+    expect(r?.address).toBe('La Habana');
+  });
+});
+
+describe('address-text.ts stays the same as @tricigo/utils (TG-105 mirror)', () => {
+  const CASES = [
+    '4JG2+X45', '4JG2+X45, La Habana, Cuba', '4JVC+HR3 La Habana', '4MP2+X42, Calle 100, La Habana 10100, Cuba',
+    '402 Cuba, La Habana, Cuba', '1060 Calle 23, La Habana', 'Carlos lll, La Habana', 'Belascoain. 409e/ S.Jose, y, Zanja',
+    '37.42200, -122.08406', '23 y 12, Vedado', '10 de Octubre #456', 'Cuba', '9', "304 O'Reilly", '',
+    'Línea e/ Avenida de los Presidentes (Calle G) y Avenida de los Presidentes',
+  ];
+  it('cleans every case the same way', () => {
+    for (const c of CASES) {
+      expect(efText.cleanAddressText(c)).toBe(appText.cleanAddressText(c));
+      expect(efText.cleanPlaceName(c)).toBe(appText.cleanPlaceName(c));
+      expect(efText.addressLostItsStreet(c)).toBe(appText.addressLostItsStreet(c));
+      expect(efText.isValidStreetLine(c)).toBe(appText.isValidStreetLine(c));
+    }
+    expect(efText.cubanStreetLine('Línea', ['Avenida de los Presidentes (Calle G)', 'Avenida de los Presidentes']))
+      .toBe(appText.cubanStreetLine('Línea', ['Avenida de los Presidentes (Calle G)', 'Avenida de los Presidentes']));
+  });
+
+  it('is the same code apart from the header', () => {
+    const body = (src: string) => src.slice(src.indexOf('/**\n * One Open Location Code'));
+    const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
+    expect(body(read('./address-text.ts'))).toBe(body(read('../../../../packages/utils/src/addressText.ts')));
   });
 });

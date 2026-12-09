@@ -1,0 +1,251 @@
+// ============================================================
+// search-places-google / _shared / address-text.ts  (TG-105)
+//
+// DUPLICATE of packages/utils/src/addressText.ts (Deno cannot import
+// @tricigo/utils). Keep the two in sync: google.test.ts runs both copies over
+// the same cases and fails when they disagree.
+//
+// Google's formattedAddress is built for an international reader: a Plus code
+// where the place has no street ("4JG2+X45, La Habana"), the house number first
+// ("402 Cuba", which reads as the country), postal codes and the country. The
+// EF cleans it before caching, so every client gets the Cuban form.
+// ============================================================
+
+function stripAccents(s: string): string {
+  return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+/**
+ * One Open Location Code ("Plus code") token: an even number of code
+ * characters (2-8), a "+", then 2-3 more. Full codes are 8+2 ("87M2MJ4G+X4");
+ * the short form Google shows for places without a street keeps 4 ("4JG2+X45").
+ * The code alphabet has no vowels and no 0/1, so a street name never matches.
+ */
+const PLUS_CODE_TOKEN = /^(?:[23456789CFGHJMPQRVWX]{2}){1,4}\+[23456789CFGHJMPQRVWX]{2,3}$/i;
+
+/** Whether `token` is a single Plus code ("4JG2+X45"). */
+export function isPlusCode(token: string | null | undefined): boolean {
+  return !!token && PLUS_CODE_TOKEN.test(token.trim());
+}
+
+/** A bare "lat, lng" pair: "37.42200, -122.08406", "23.1136,-82.3666". */
+const COORDINATE_TEXT = /^\s*-?\d{1,3}\.\d+\s*,\s*-?\d{1,3}\.\d+\s*$/;
+
+/** Whether `text` is nothing but a raw coordinate pair. */
+export function isCoordinateText(text: string | null | undefined): boolean {
+  return !!text && COORDINATE_TEXT.test(text);
+}
+
+/**
+ * Words that already say what kind of street follows. A street name without
+ * one gets "Calle" when the house number is moved behind it ("402 Cuba" →
+ * "Calle Cuba #402"), so "Cuba" cannot be read as the country.
+ */
+const STREET_TYPE_WORD = /^(?:calle|avenida|ave\.?|av\.?|calzada|callej[oó]n|paseo|carretera|autopista|boulevard|bulevar|blvd\.?|camino|sendero|pasaje|malec[oó]n|l[ií]nea|ampliaci[oó]n|prolongaci[oó]n|v[ií]a|circunvalaci[oó]n|reparto|plaza|parque|km\.?|kil[oó]metro)\b/i;
+
+/**
+ * The first segment of a provider address when it starts with a house number,
+ * Google's international order: "402 Cuba", "1060 Calle 23". Not a corner
+ * ("23 y 12"), not a date-named street ("10 de Octubre", "1ro de Mayo") and
+ * not a block ("23 e/ L y M").
+ */
+const NUMBER_FIRST = /^(\d{1,5}[A-Za-z]?)\s+(?!(?:de|del|y|e\/|entre|esq\.?|esquina)\b|e\/)(.*[A-Za-zÀ-ÿ].*)$/i;
+
+/** A Cuban postal code: five digits ("10100", "10400"). */
+const POSTAL_CODE = /^\d{5}$/;
+
+/** Roman numerals typed with a lowercase L ("Carlos lll" for "Carlos III"). */
+const LOWERCASE_L_NUMERAL = /^[lI]{2,3}$/;
+
+function collapseSpaces(s: string): string {
+  return s.replace(/\s+/g, ' ').trim();
+}
+
+function isCountry(segment: string): boolean {
+  return stripAccents(segment.toLowerCase()).trim() === 'cuba';
+}
+
+function cleanSegmentTokens(segment: string): string {
+  const tokens = collapseSpaces(segment).split(' ').filter(Boolean);
+  const kept: string[] = [];
+  for (const token of tokens) {
+    if (isPlusCode(token)) continue;
+    if (kept.length > 0 && LOWERCASE_L_NUMERAL.test(token) && token.includes('l')) {
+      kept.push('I'.repeat(token.length));
+      continue;
+    }
+    kept.push(token);
+  }
+  return kept.join(' ');
+}
+
+function cubanNumberOrder(segment: string): string {
+  const m = segment.match(NUMBER_FIRST);
+  if (!m || !m[1] || !m[2]) return segment;
+  const street = m[2].trim();
+  const named = STREET_TYPE_WORD.test(street) ? street : `Calle ${street}`;
+  return `${named} #${m[1]}`;
+}
+
+function cleanText(raw: string | null | undefined, reorderNumber: boolean): string {
+  if (!raw) return '';
+  const text = collapseSpaces(raw);
+  if (!text || isCoordinateText(text)) return '';
+
+  let segments = text.split(',').map((s) => cleanSegmentTokens(s));
+
+  // Postal codes: a whole segment, or the last word of a later segment.
+  segments = segments.map((s, i) => {
+    if (i === 0) return s;
+    if (POSTAL_CODE.test(s)) return '';
+    return s.replace(/\s+\d{5}$/, '');
+  });
+  segments = segments.filter((s) => s.length > 0);
+
+  // A comma-isolated "y" belongs between its neighbours.
+  const joined: string[] = [];
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i]!;
+    if (seg.toLowerCase() === 'y' && joined.length > 0 && i + 1 < segments.length) {
+      joined[joined.length - 1] = `${joined[joined.length - 1]} y ${segments[i + 1]}`;
+      i++;
+      continue;
+    }
+    joined.push(seg);
+  }
+  segments = joined;
+
+  // The country closes the line only as a suffix; alone it is not an address.
+  while (segments.length > 0 && isCountry(segments[segments.length - 1]!)) segments.pop();
+  if (segments.length === 0) return '';
+
+  if (reorderNumber) segments[0] = cubanNumberOrder(segments[0]!);
+
+  return segments
+    .map((s) => collapseSpaces(s.replace(/(\S)e\/\s*/g, '$1 e/ ').replace(/\be\/(?=\S)/g, 'e/ ')))
+    .filter(Boolean)
+    .join(', ');
+}
+
+/**
+ * Clean an address as a provider or an old saved row wrote it, for showing it
+ * to a Cuban reader:
+ *
+ *  - Plus codes are dropped ("4JG2+X45, La Habana" → "La Habana").
+ *  - A raw coordinate pair is not an address: it becomes "".
+ *  - The country ("Cuba") and postal codes ("La Habana 10100") are dropped.
+ *  - A leading house number moves behind its street: "402 Cuba" →
+ *    "Calle Cuba #402".
+ *  - "lll" after a name is the numeral III ("Carlos lll" → "Carlos III").
+ *  - A comma-isolated "y" joins its neighbours, and "409e/" gets its space:
+ *    "Belascoain. 409e/ S.Jose, y, Zanja" → "Belascoain. 409 e/ S.Jose y Zanja".
+ *
+ * Returns "" when nothing usable is left; callers show their own fallback
+ * text then, never the raw input.
+ */
+export function cleanAddressText(raw: string | null | undefined): string {
+  return cleanText(raw, true);
+}
+
+/**
+ * Clean a provider's place NAME. Same rules as an address, minus the
+ * house-number reorder (a venue called "304 O'Reilly" keeps its name), and a
+ * name that is only digits ("9") is not a name: returns "" so the row shows
+ * its address instead.
+ */
+export function cleanPlaceName(raw: string | null | undefined): string {
+  const name = cleanText(raw, false);
+  if (/^[\d\s#.\-/]+$/.test(name)) return '';
+  return name;
+}
+
+/**
+ * Whether cleaning removed the only street information the text had: it was a
+ * Plus code or a coordinate, so what is left (if anything) is a town name.
+ * Such a row needs its street line built from its coordinates.
+ */
+export function addressLostItsStreet(raw: string | null | undefined): boolean {
+  if (!raw) return false;
+  const text = collapseSpaces(raw);
+  if (isCoordinateText(text)) return true;
+  const first = text.split(',')[0] ?? '';
+  return first.split(' ').some((t) => isPlusCode(t));
+}
+
+// ─── Street identity ─────────────────────────────────────────
+
+const LEADING_STREET_TYPE = /^(?:calle|avenida|ave\.?|av\.?|calzada|callej[oó]n|paseo|carretera|autopista|boulevard|bulevar|blvd\.?|camino|sendero|pasaje)\s+/i;
+
+function streetKey(name: string): string {
+  return collapseSpaces(stripAccents(name.toLowerCase()).replace(LEADING_STREET_TYPE, '').replace(/[.]/g, ''));
+}
+
+/**
+ * The names a street answers to: its official name and, for OSM's
+ * "Official (Alias)" form, the alias. "Avenida de los Presidentes (Calle G)"
+ * → ["de los presidentes", "g"], so it is the same street as "Avenida de los
+ * Presidentes" and as "Calle G".
+ */
+export function streetIdentityKeys(name: string | null | undefined): string[] {
+  if (!name) return [];
+  const m = name.match(/^(.+?)\s*\(([^)]+)\)\s*$/);
+  const parts = m && m[1] && m[2] ? [m[1], m[2]] : [name];
+  return parts.map(streetKey).filter(Boolean);
+}
+
+/** Whether two street names refer to the same street (shared official name or alias). */
+export function isSameStreetName(a: string | null | undefined, b: string | null | undefined): boolean {
+  const ka = streetIdentityKeys(a);
+  const kb = new Set(streetIdentityKeys(b));
+  return ka.some((k) => kb.has(k));
+}
+
+/**
+ * The Cuban street line for a point: "X e/ Y y Z" on a block, "X y Y" at a
+ * corner, "X" alone. Cross streets that are the main street again, or each
+ * other under another name, are dropped first: Avenida de los Presidentes has
+ * two carriageways, so Línea crosses it twice, and the old line read "Línea e/
+ * Avenida de los Presidentes (Calle G) y Avenida de los Presidentes", a block
+ * that does not exist, for the corner of Línea and G.
+ */
+export function cubanStreetLine(main: string, crosses: ReadonlyArray<string>): string {
+  const kept: string[] = [];
+  for (const cross of crosses) {
+    if (!cross || !cross.trim()) continue;
+    if (isSameStreetName(cross, main)) continue;
+    if (kept.some((k) => isSameStreetName(k, cross))) continue;
+    kept.push(cross.trim());
+  }
+  if (kept.length >= 2) return `${main} e/ ${kept[0]} y ${kept[1]}`;
+  if (kept.length === 1) return `${main} y ${kept[0]}`;
+  return main;
+}
+
+/**
+ * Whether a street line is a real Cuban address the rider can be told is
+ * exact: a street, a corner of two different streets, or a block between two
+ * different streets that are not the street itself. A block with one side
+ * ("23 e/ L"), a block whose sides are the same street, a Plus code or a
+ * coordinate is not.
+ */
+export function isValidStreetLine(street: string | null | undefined): boolean {
+  if (!street) return false;
+  const line = collapseSpaces(street);
+  if (!line || isCoordinateText(line)) return false;
+  if (line.split(' ').some((t) => isPlusCode(t))) return false;
+  const block = line.match(/^(.+?)\s+(?:e\/|entre)\s+(.*)$/i);
+  if (block) {
+    const main = block[1]!;
+    const sides = block[2]!.split(/\s+y\s+/i).map((s) => s.trim()).filter(Boolean);
+    if (sides.length !== 2) return false;
+    const [a, b] = sides as [string, string];
+    if (isSameStreetName(a, b) || isSameStreetName(a, main) || isSameStreetName(b, main)) return false;
+    return true;
+  }
+  const corner = line.split(/\s+y\s+/i);
+  if (corner.length === 2) {
+    const [a, b] = corner as [string, string];
+    if (!a.trim() || !b.trim() || isSameStreetName(a, b)) return false;
+  }
+  return true;
+}
