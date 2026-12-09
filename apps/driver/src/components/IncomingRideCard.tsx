@@ -487,8 +487,10 @@ function IncomingRideCardInner({
               <Ionicons name="flame" size={12} color={midnightEmber.accent[800]} />
               <RNText style={{
                 ...midnightEmber.text.dataSm,
+                // The heaviest JetBrains Mono the driver loads. fontWeight
+                // '700' drew Roboto Bold on Android (see driverText).
+                fontFamily: 'JetBrainsMono_600SemiBold',
                 color: midnightEmber.accent[800],
-                fontWeight: '700',
               }}>
                 +{surgePercent}%
               </RNText>
@@ -503,8 +505,8 @@ function IncomingRideCardInner({
             }}>
               <RNText style={{
                 ...midnightEmber.text.dataSm,
+                fontFamily: 'JetBrainsMono_600SemiBold',
                 color: midnightEmber.accent[800],
-                fontWeight: '700',
               }}>
                 {t('home.offer_raised_label', { amount: formatCUP(ride.fare_raise_cup ?? 0) })}
               </RNText>

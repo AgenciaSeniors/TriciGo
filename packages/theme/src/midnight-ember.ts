@@ -164,8 +164,19 @@ export const midnightEmberTripPhase = {
 
 /**
  * Variantes tipográficas driver-específicas.
- * Cada variante incluye `font`, `size`, `weight`, `lineHeight` y
+ * Cada variante incluye `font`, `size`, `lineHeight` y
  * opcionalmente `letterSpacing` y `textTransform`.
+ *
+ * The weight is in the font name (`Inter_600SemiBold`), never in
+ * `fontWeight`. expo-font registers each name only as its normal style, and
+ * on Android React Native turns a `fontWeight` of 700 or more into a bold
+ * style that name does not have: it draws Roboto Bold instead. A bare
+ * family (`'Inter'`) is not registered at all and draws the system font.
+ * On iOS each name is a family with that one file, so the name alone picks
+ * the face. Every name here must be loaded by the app
+ * (apps/driver/src/lib/appFonts.ts; checked by driverTextFonts.test.ts),
+ * and a style that spreads one of these tokens must not add a
+ * `fontWeight` of 700 or more.
  *
  * USO:
  *   - `hero` / `heroLg`  → ÚNICO display por pantalla (saldo, total, contador)
@@ -179,82 +190,71 @@ export const driverText = {
   hero: {
     fontFamily: 'BricolageGrotesque_700Bold',
     fontSize: 36,
-    fontWeight: '700' as const,
     lineHeight: 38, // 36 × 1.05 — RN lineHeight is absolute px, not multiplier
     letterSpacing: -0.5,
   },
   heroLg: {
     fontFamily: 'BricolageGrotesque_700Bold',
     fontSize: 48,
-    fontWeight: '700' as const,
     lineHeight: 48, // 48 × 1.0
     letterSpacing: -0.75,
   },
 
   // ── Headings ───────────────────────────────
   h1: {
-    fontFamily: 'Inter',
+    fontFamily: 'Inter_700Bold',
     fontSize: 24,
-    fontWeight: '700' as const,
     lineHeight: 28, // 24 × 1.15
     letterSpacing: -0.3,
   },
   h2: {
-    fontFamily: 'Inter',
+    fontFamily: 'Inter_600SemiBold',
     fontSize: 20,
-    fontWeight: '600' as const,
     lineHeight: 24, // 20 × 1.2
   },
   h3: {
-    fontFamily: 'Inter',
+    fontFamily: 'Inter_600SemiBold',
     fontSize: 17,
-    fontWeight: '600' as const,
     lineHeight: 21, // 17 × 1.25
   },
 
   // ── Body (data-dense vs cliente) ──────────
   body: {
-    fontFamily: 'Inter',
+    fontFamily: 'Inter_400Regular',
     fontSize: 15,
-    fontWeight: '400' as const,
     lineHeight: 21, // 15 × 1.4
   },
   bodyDense: {
-    fontFamily: 'Inter',
+    fontFamily: 'Inter_400Regular',
     fontSize: 14,
-    fontWeight: '400' as const,
     lineHeight: 19, // 14 × 1.35
   },
 
   // ── Data (números, mono, tabular) ──────────
   /** Para precios/distancias en línea con texto. */
   data: {
-    fontFamily: 'JetBrainsMono_400Regular',
+    fontFamily: 'JetBrainsMono_500Medium',
     fontSize: 16,
-    fontWeight: '500' as const,
     lineHeight: 19, // 16 × 1.2
   },
   /** Para ETAs prominentes, totales secundarios. */
   dataLg: {
-    fontFamily: 'JetBrainsMono_400Regular',
+    fontFamily: 'JetBrainsMono_500Medium',
     fontSize: 22,
-    fontWeight: '500' as const,
     lineHeight: 25, // 22 × 1.15
   },
   /** Para meta inline (rating, fee adicional). */
   dataSm: {
-    fontFamily: 'JetBrainsMono_400Regular',
+    fontFamily: 'JetBrainsMono_500Medium',
     fontSize: 13,
-    fontWeight: '500' as const,
     lineHeight: 16, // 13 × 1.2
   },
 
   // ── Meta (uppercase, separators) ──────────
   /** Ej: "5 MIN  •  2.3 KM  •  ★ 4.8". */
   meta: {
-    fontFamily: 'JetBrainsMono_400Regular',
+    fontFamily: 'JetBrainsMono_500Medium',
     fontSize: 11,
-    fontWeight: '500' as const,
     lineHeight: 14, // 11 × 1.3
     letterSpacing: 1.5,
     textTransform: 'uppercase' as const,
@@ -262,30 +262,26 @@ export const driverText = {
 
   // ── Labels & hints ────────────────────────
   label: {
-    fontFamily: 'Inter',
+    fontFamily: 'Inter_500Medium',
     fontSize: 13,
-    fontWeight: '500' as const,
     lineHeight: 17, // 13 × 1.3
   },
   caption: {
-    fontFamily: 'Inter',
+    fontFamily: 'Inter_500Medium',
     fontSize: 12,
-    fontWeight: '500' as const,
     lineHeight: 16, // 12 × 1.3
   },
 
   // ── Buttons ───────────────────────────────
   buttonLg: {
-    fontFamily: 'Inter',
+    fontFamily: 'Inter_600SemiBold',
     fontSize: 16,
-    fontWeight: '600' as const,
     lineHeight: 16, // 16 × 1.0
     letterSpacing: 0.2,
   },
   buttonMd: {
-    fontFamily: 'Inter',
+    fontFamily: 'Inter_600SemiBold',
     fontSize: 14,
-    fontWeight: '600' as const,
     lineHeight: 14, // 14 × 1.0
     letterSpacing: 0.2,
   },
