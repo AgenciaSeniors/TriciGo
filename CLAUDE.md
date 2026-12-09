@@ -3529,6 +3529,15 @@ ORDER BY created_at DESC LIMIT 20;
 
 **Lección transversal:** un `catch {}` que se traga el error sin loguear hace el bug indiagnosticable desde la app (era el caso). Loguear siempre con contexto (`rideId`).
 
+### El motivo de cancelación se muestra como frase, nunca como el código guardado (TG-98, 2026-12-08)
+
+`rides.cancellation_reason` guarda tres cosas: un código (el motivo que eligió una persona, 00486; uno que escribe el servidor, como `searching_abandoned` o los cuatro `stale_*`; o uno que manda una app, como `rider_canceled`), un texto que escribió una persona (lo que tipea un admin al cancelar, o «Cancelado por el pasajero» de la app) o nada. Hasta TG-98, la web (`/track/[id]`, `/rides/[id]`) y el panel (lista de viajes, su CSV y los dos detalles) lo pintaban tal cual, y el pasajero leía «searching_abandoned».
+
+- **`cancellationReasonText(reason, t, ride)`** (`packages/utils/src/cancellationReason.ts`) devuelve la frase de un código conocido (`common:cancel_reason.<código>` en es/en/pt, con el español del mapa como respaldo, porque el panel carga solo su namespace), deja tal cual un texto escrito por una persona y devuelve `null` para un código que no conoce (palabras en minúscula unidas por `_`). `searching_abandoned` en un viaje programado tiene su propia frase: ahí el cron cuenta desde `scheduled_at` y no desde la app.
+- **Un código nuevo que escriba el servidor o una app se suma a `CANCELLATION_REASON_TEXT` y a los tres `common.json`.** Si no, las pantallas lo ocultan. Los motivos que elige una persona viven en `CancellationReasonCode`: como el mapa es un `Record` sobre ese tipo, agregar uno sin su frase no compila, y las pruebas recorren `DRIVER_CANCELLATION_REASONS` y las claves de los tres idiomas (TG-64 agrega `too_far`, `accepted_by_mistake`, `rider_asked` y `cant_find_rider`: la rama que se mergee segunda tiene que darles su frase).
+- Los códigos que mandaban las apps entre marzo y julio de 2026 (`passenger_no_show`, `user_canceled`, hasta #768) siguen en filas viejas y tienen su frase (`LegacyCancellationReason`).
+- Lo que escribe un admin al cancelar desde el panel le llega al pasajero en la web, igual que antes de TG-98. Si esas notas pueden ser internas, es una decisión pendiente (TG-95).
+
 ### Ajustar saldo de wallet: usar `admin_adjust_wallet`, NUNCA `UPDATE wallet_accounts.balance` (verificado 2026-07-16)
 
 El ancla USD del conductor (`wallet_accounts.anchor_usd_cents`) la mantiene **`trg_ledger_maintain_usd_anchor`, un trigger sobre `ledger_entries`** — NO hay trigger sobre `wallet_accounts`. Consecuencia: un `UPDATE` directo del `balance` **no toca el ancla** → queda respaldando un saldo que ya no existe y la próxima revaluación cambiaria regala o destruye valor.
@@ -3626,6 +3635,39 @@ Lo cubren `apps/driver/src/hooks/__tests__/locationUnmount.test.ts`, `apps/drive
 - Con el arreglo, después de quitar la tarea, el proceso queda en procState 4 (servicio en primer plano) y no aparece `Unregistering task`.
 - "Forzar detención" en Ajustes no es lo mismo que cerrar desde recientes: deja la app con `stopped=true`, y ningún push le llega hasta que se vuelve a abrir.
 - Los avisos de prueba cuentan para el tope de `driver_keepalive_daily_cap` (12 en 24 h). Hay que mirarlo antes de una prueba larga.
+
+### Un conductor que se conecta quieto manda su posición enseguida (TG-77, 2026-12-09)
+
+**Síntoma (simulador de iOS, 2026-12-06):** "En línea · Buscando viajes" y el latido al día, pero `driver_profiles.current_location` en NULL, y un viaje pedido a unos metros no generaba ninguna oferta. La posición llegó recién cuando se movió el GPS.
+
+**Causa:**
+- La posición inicial se pedía una sola vez: `getLastKnownPositionAsync` (vacío justo después de abrir la app) y una sola llamada a `getCurrentPositionAsync`, que además solo se mandaba si NetInfo decía que había red.
+- En iOS esa llamada falla en el acto con `kCLErrorDomain Code=0` (`kCLErrorLocationUnknown`) mientras CoreLocation arranca. En expo-location 55.1.8, `ios/Providers/LocationRequester.swift` corta la llamada con cualquier `didFailWithError`, también con este, que es transitorio. El stream (`LocationsStreamer.swift`) sí lo ignora y sigue esperando.
+- El watcher (`watchPositionAsync`, `distanceInterval` de 30 m) solo responde si el conductor se mueve.
+- El `[bg-location-task] error: kCLErrorDomain Code=0` de la tarea en segundo plano no frena nada: `EXLocationTaskConsumer.m` solo pasa el error y el lote siguiente llega normal. Desde TG-77 queda como `console.warn` (`isLocationUnknownError`).
+
+**Arreglo:**
+- `acquireCurrentPosition()` (`apps/driver/src/services/currentPosition.ts`) pide la posición hasta 3 veces, con un límite de 10 s cada una (en Android puede esperar para siempre sin señal) y 2 s entre fallos rápidos, y si no hay ninguna usa la última conocida (1 h, 1 km). Nunca lanza: sin posición devuelve null.
+  - **Toda llamada nativa de esa búsqueda tiene límite de tiempo, también la lectura de la última conocida (5 s).** Mientras la búsqueda corre, la app no muestra el aviso ni reintenta: una lectura de la caché que no respondía dejaba al conductor en línea, sin posición y sin aviso (revisión cruzada, cuarta vuelta). Peor caso: 39 s hasta el aviso.
+  - Lo que no tiene límite, a propósito: el pedido de permiso de ubicación espera la respuesta del conductor al diálogo del sistema. Si ese pedido se colgara, la búsqueda se vuelve a pedir cuando la app vuelve al frente. La respuesta al latido silencioso lee la posición dentro de su propio límite de 8 s (`answerKeepaliveNudge`).
+- `useDriverLocation.ts` la manda apenas se concede el permiso, sin esperar al aviso de ubicación en segundo plano y sin mirar NetInfo, y lleva `positionStatus` (`idle`, `locating`, `sent`, `no_fix`, `send_failed`). Mientras falta, reintenta cada 20 s y cada vez que la app vuelve al frente.
+- Con `no_fix` (GPS apagado, permiso negado, sin posición), la hoja del inicio avisa "No vas a recibir viajes" con "Reintentar". Con `send_failed` no avisa: casi siempre es la red, que ya muestra el aviso de sin conexión.
+- Un contador de turno hace que un envío de un turno anterior (conectar, desconectar y reconectar rápido) no bloquee ni marque el turno actual.
+- **Una sola escritura de la posición a la vez** (revisión cruzada). Antes, el envío inicial se esperaba entero antes de arrancar el watcher. Ahora corren en paralelo, y dos `update_driver_position` en camino pueden llegar al servidor en cualquier orden: el servidor se queda con la última que recibe y no tiene un reloj propio para saber cuál era la más nueva. Por eso todas las escrituras de la posición (la primera, el watcher y los reintentos) pasan por un solo escritor para toda la app (`createPositionWriter`, una instancia en el módulo, no una por pantalla):
+  - Hay una sola escritura en camino a la vez. Las posiciones que llegan mientras tanto esperan, y cuando termina la escritura sale solo la que llegó última. Las demás no se escriben.
+  - **El orden es el de llegada a la app, no la hora del fix.** Cada posición recibe un número al llegar (`nextPositionArrival`). La hora del fix viene del reloj del celular o de la caché del sistema y puede estar en el futuro: usada como orden, una posición en caché fechada una hora adelante frenaba todas las siguientes hasta que el reloj la alcanzaba (tercera vuelta, R2).
+  - Nunca sale una posición que llegó antes que la última que el servidor aceptó. Una escritura que falló, o que se salteó por falta de sesión, no cuenta: la que espera sale igual.
+  - **Una escritura salteada no es un envío** (tercera vuelta, R3). Sin sesión, `driverService.updateDriverPosition` no llama al servidor y devuelve `'no_session'`. Antes terminaba igual que un envío, y la pantalla daba la posición por enviada y dejaba de reintentar. Ahora devuelve `'sent'` o `'no_session'`, y una escritura salteada antes de que haya llegado alguna pone `send_failed`, que reintenta cada 20 s hasta que vuelve la sesión. `answerKeepalive` devuelve lo mismo, y la respuesta al latido silencioso registra `no_session` en vez de "respondido".
+  - **Lo que deja una pantalla que se desmonta no escribe** (tercera vuelta, R1). Al desmontarse, la pantalla se marca como cerrada: una posición que se seguía buscando no se escribe, y una escritura que esperaba se descarta. Una escritura que ya estaba en camino sigue, y como el escritor es uno solo, la de la pantalla nueva sale después.
+  - Una escritura de un turno anterior se descarta. Una escritura que no termina retiene a la siguiente como mucho 45 s (`POSITION_WRITE_SLOT_MS`; el HTTP ya corta a los 30 s).
+  - Entre la primera posición y la del watcher también decide la llegada, no la hora del fix. Gana la del watcher si llegó mientras se buscaba la primera, o si llegó hace 90 s o menos y la primera es la última posición conocida del sistema (o no hubo ninguna). Para eso `acquirePosition` dice de dónde vino la posición (`'current'` o `'last_known'`). Cuando gana la del watcher, la primera no toca el mapa ni el store y se manda la del watcher; el escritor no la repite si el servidor ya la tenía. Eso cubre el caso de NetInfo, que deja la muestra del watcher en el teléfono sin escribirla.
+  - En un viaje, una muestra que queda reemplazada mientras espera no llega al rastro (`ride_location_events`). Sigue llegando la más nueva de cada momento, que es la que usan las pruebas de llegada y de fin. No va al buffer a propósito: entraría con la hora del celular, y esa mezcla de relojes es la de 00537 y 00692.
+  - El watcher no descarta muestras por hora en el mapa: un reloj raro dejaría el marcador quieto.
+- **Regla:** una posición que el despacho necesita no se pide una sola vez. Una llamada de ubicación necesita reintento y límite de tiempo, y la app tiene que decir cuándo no la consiguió.
+
+**Sin resolver:** en modo `online` la tarea en segundo plano manda el latido pero no la posición, así que un conductor que se mueve con la app minimizada queda con `current_location` vieja (la actualizan el frente y la respuesta al latido silencioso, 00694). Mandarla desde la tarea suma escrituras en `driver_profiles`: es una decisión aparte.
+
+Lo cubren `apps/driver/src/hooks/__tests__/locationOnConnect.test.ts`, `apps/driver/src/services/__tests__/currentPosition.test.ts` y `apps/driver/src/screens/__tests__/homeLocationBanner.screen.test.tsx`.
 
 ### `pg_cron` + `net.http_post` es CIEGO a los fallos de la Edge Function (verificado 2026-07-19)
 
@@ -4471,6 +4513,19 @@ Hasta la 00650, `vehicles` no tenía ningún trigger. Medido en prod con la cuen
 
 Ensayo: `supabase/tests/00650/run.sh` (RED: 18 fallos; GREEN 42/42, con copia CRLF y 6 pruebas negativas). Ensayo en prod, en un bloque revertido, con la cuenta demo: los mismos resultados.
 
+### El conductor de un viaje terminado, a cualquier edad (00734, TG-149, 2026-12-09)
+
+`get_assigned_driver_info` (00180) solo le responde al pasajero que tiene un viaje con ese conductor creado en las últimas 24 horas. El detalle del viaje (app y web) lo usa para saber quién manejó, así que un día después perdía el conductor y, con él, "Calificar al conductor", "Objeto perdido" y bloquear o reportar. Medido el 2026-12-09: 79 de los 80 viajes completados de más de un día estaban así.
+
+- **`get_finished_ride_driver(p_ride_id)`** (SECURITY DEFINER, solo `authenticated` y `service_role`) le da al pasajero de ese viaje (`customer_id`), si está `completed` o `disputed`, el `users.id` del conductor y su nombre con inicial (`_third_party_person_name`). Nada más: ni teléfono, ni ubicación, ni vehículo, ni calificación. A cualquier otra persona, admins incluidos, no le devuelve nada.
+- **La ventana de 24 horas sigue** para los datos de contacto: `get_assigned_driver_info` no cambió.
+- **`rideService.getRideWithDriver` la usa como respaldo**: solo cuando `get_assigned_driver_info` no responde y el viaje está terminado. Llena `driver_user_id` y `driver_name`, que es lo que miran las pantallas para mostrar las acciones. Sin la migración (`PGRST202`) se queda callado y el detalle queda como antes.
+- **Dentro de las 24 horas el detalle muestra el nombre completo** (lo da `get_ride_party_profiles`, 00230, que además se lo da al pasajero para cualquier viaje suyo de cualquier edad); después, nombre e inicial. Una acción nueva sobre el conductor de un viaje viejo pregunta por `driver_user_id`, no por la calificación ni el teléfono, que después de un día vienen vacíos.
+
+Ensayo: `supabase/tests/00734/run.sh` (RED: 15 fallos; GREEN con 5 pruebas negativas y una copia CRLF).
+
+**Estado:** sin aplicar en prod. Se puede aplicar antes o después del merge: solo crea la función.
+
 ### Texto ajeno dentro de HTML, `<script>` o una redirección (00646, 2026-10-08)
 
 La web y el admin usan React 19, que escapa el texto y bloquea `javascript:` en `href`. Los agujeros estaban donde el HTML se arma a mano. Todos se reprodujeron en Chromium con el CSP real de la web, que permite `'unsafe-inline'`:
@@ -4622,6 +4677,7 @@ Todos los SMS (códigos, avisos de viaje, SOS, campañas) salen por `sendSms()` 
 - **Si la tabla falta, no se puede leer en 1,5 s o está mal escrita**, todo sale por D7 (`DEFAULT_CHAIN`). El aviso del log dice cuántas entradas se descartaron, nunca cuáles. Un nombre de proveedor que no está registrado se descarta. Una tabla rota o lenta no puede frenar los logins.
 - **Si un proveedor no acepta el mensaje** (error HTTP, error en la respuesta, red, sin su secret), se prueba el siguiente de la lista con el mismo texto y el mismo código. Nunca se genera un código por proveedor ni se manda por dos a la vez. Si ninguno acepta, el resultado conserva el `requestId` del último intento, que `send-sms` guarda en `sms_log.twilio_sid`.
 - **Desde la entrega 2 hay dos proveedores registrados, D7 y Digits Cloud** (sección siguiente). La entrega 3 pasa al siguiente proveedor también con el acuse de fallo y con el reenvío. D7 acepta los envíos a +536 y los falla después (acuse `un_delivered` a los ~10 s), así que el paso por rechazo solo no les da ruta: por eso los +536 van primero a Digits.
+- **`send-sms` le pasa a los proveedores el número en formato internacional (TG-85).** Los triggers le mandan el número tal como está guardado, y un envío guardado antes de #1354 y de la 00717 tiene el teléfono del destinatario en 8 dígitos sin +53, que D7 no entrega (los dos SMS con el código de entrega del 19/11 volvieron `un_delivered`). `normalizeSmsPhone` (`_shared/sms-phone.ts`) es una copia de `normalizeRecipientPhone` (`@tricigo/utils`, `deliveryForm.ts`) y la misma regla que `_normalize_recipient_phone` (00717): un número cubano pasa a `+53…`, uno de otro país en formato internacional queda sin espacios ni signos, y lo demás va como vino, sin espacios al borde. `sms_log.phone` guarda el número al que se mandó. Si cambia una de las tres reglas, cambian las tres: `sms-phone.test.ts` compara la copia con la de `@tricigo/utils`.
 - **Pendiente:** el límite de 6 dígitos solo vale al leer la tabla: nada impide guardar un número entero en `platform_config.sms_routes`, y esa fila se serviría con la clave publicable. Cuando la clave entre en `KNOWN_KEYS` del panel, hay que rechazar al guardar toda clave que no sea `default` ni un prefijo de 1 a 6 dígitos (en el panel o con una verja en la base).
 - Plan y revisión del plan (Codex, `sms-routes-tg37-plan`, FIX_CONFIRMADO): `docs/superpowers/plans/2026-11-29-sms-routes-tg37-delivery-1.md`.
 
@@ -4966,6 +5022,7 @@ Hasta acá el repo no tenía cómo probar una pantalla: #1287, #1288 y #1291 (el
 - **Pedir un viaje de punta a punta:** `apps/client/src/screens/__tests__/bookRide.screen.test.tsx` dibuja el inicio con sesión, abre la búsqueda, toca "Hotel Nacional" en "Lugares populares", espera la tarifa (el mínimo del triciclo que da la config de mentira, 1,250 CUP), toca "Solicitar viaje" y comprueba el INSERT en `rides` y la pantalla "Buscando conductor". Un segundo caso responde al INSERT con un rechazo del servidor: la persona sigue en la revisión y lee el motivo. Lo único que se reemplaza es el mapa (`RideMapView` y `WebMapView`, con `vi.mock`). Se comprobó con cinco mutaciones del código, una por vez (la tarifa del INSERT en 0, el estimado sin el mínimo, el toque del lugar popular, el rechazo que sigue a la búsqueda y la esquina de la recogida): todas dejan la prueba en rojo. El 2026-12-04 tardaba unos 2 s.
 - **Stubs nuevos:** `expo-location` (permiso dado y El Capitolio; `setFakeLocation` y `setLocationPermission` lo cambian, y se reinicia en cada prueba), `expo-clipboard`, `expo-print`, `expo-sharing` y `@gorhom/bottom-sheet` (la hoja siempre abierta, con sus hijos en un `View`: la real necesita reanimated). El barril `@tricigo/ui` importa `DraggableSheet`, así que una pantalla que importa de `@tricigo/ui` necesita ese stub aunque no use la hoja.
 - **Al agregar el paquete, pnpm movió el peer `react-native-webview` de `expo` de 13.16.1 a 13.16.0 en 51 líneas del lockfile.** Se dejó como estaba: el lockfile del PR solo suma el paquete, y `pnpm install --frozen-lockfile` lo acepta. Si otro cambio de dependencias vuelve a mover ese peer, revisarlo antes de commitearlo.
+- **Toda prueba empieza con el entorno vacío que tiene CI (TG-98, 2026-12-08).** El código lee su configuración de `process.env` (`EXPO_PUBLIC_*`, `NEXT_PUBLIC_*`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`). `pnpm test` pasa por turbo, que filtra las variables que una tarea no declara, pero `npx vitest` corrido directo en un paquete con el `.env` de una app cargado en la terminal hacía fallar 7 pruebas que en CI pasan (`geo.test.ts`, `ride.test.ts`, `shared-client.test.ts` y la de reservar un viaje). `tools/vitest/isolate-env.setup.ts` borra esas variables antes de cada archivo: lo corren `utils`, `api`, los proyectos `unit` del pasajero y del conductor, y las pruebas de pantalla, que después ponen el backend falso con los dos prefijos (`@tricigo/utils/geo` lee `NEXT_PUBLIC_` primero en unas funciones y `EXPO_PUBLIC_` primero en otras). **Una prueba que necesita un valor lo pone ella misma** (`vi.stubEnv` o `process.env` en un `beforeEach`). Un paquete nuevo con vitest suma ese archivo a `setupFiles`.
 
 ### Recordatorio para Claude
 

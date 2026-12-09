@@ -133,13 +133,16 @@ export function useRideActions() {
     // hung silently in --no-dev --minify bundles (workspace packages don't
     // dynamic-import cleanly when minified). haversineDistance is now
     // statically imported at the top, so this is a sync call.
+    // TG-83: no toast here any more. The booking sheet says it in place
+    // ("La recogida y el destino están muy cerca", isTooCloseToRide in
+    // lib/bookingCta: the same rule on the same points), and the 60 s re-price
+    // repeated the toast every minute. The prices of the previous route are
+    // cleared: the cards and the button showed them for a trip with no price.
     const dist = haversineDistance(draft.pickup.location, draft.dropoff.location);
     if (dist < RIDE_CONFIG.MIN_DISTANCE_M) {
-      Toast.show({
-        type: 'info',
-        text1: i18next.t('rider:ride.too_close_title', { defaultValue: 'Destino muy cercano' }),
-        text2: i18next.t('rider:ride.too_close_msg', { defaultValue: 'El destino está a menos de 200m del punto de recogida. Selecciona un destino más lejano.' }),
-      });
+      setFareEstimate(null);
+      useRideStore.getState().setAllFareEstimates(null);
+      setError(null);
       return;
     }
 
