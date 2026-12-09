@@ -17,7 +17,7 @@
 //
 // Delivery 1 registered D7. Delivery 2 registers Digits Cloud
 // (_shared/digits.ts), gives every provider a time limit
-// (PROVIDER_SEND_TIMEOUT_MS) and tries D7 last while
+// (PROVIDER_SEND_TIMEOUT_MS; Digits has its own, DIGITS_SEND_TIMEOUT_MS) and tries D7 last while
 // platform_config.sms_balance_status says its balance is empty: D7 accepts
 // sends with no credit and fails them later (25-11), so a refusal never
 // moves on by itself. Delivery 3 moves to the next provider on a failed
@@ -112,6 +112,8 @@ export interface SmsProvider {
   name: string;
   /** False when its secrets are missing. send() then fails fast with its own error. */
   configured(): boolean;
+  /** How long it may take to accept a message. Unset: PROVIDER_SEND_TIMEOUT_MS. */
+  sendTimeoutMs?: number;
   /**
    * `db` is the service-role client the provider records sms_deliveries with.
    * `signal` is aborted when the provider's time limit passes (sendSms).
@@ -141,6 +143,27 @@ export interface SmsSendResult extends SmsProviderResult {
   attempts: SmsAttempt[];
 }
 
+/**
+ * How long one provider may take to accept a message before the next one is tried, unless the
+ * provider sets its own `sendTimeoutMs`. It covers the acceptance only: once a provider called
+ * onAccepted, a slow sms_deliveries insert does not turn the send into a failure (sendSms returns
+ * the acceptance and the insert finishes on its own). A send that times out before its acceptance
+ * arrived may still have gone out: the next provider then sends the same text and code once more.
+ */
+export const PROVIDER_SEND_TIMEOUT_MS = 10_000;
+
+/**
+ * Digits' own limit. On 2026-12-06 at 12:08 UTC its first send after the deploy took more than 10 s
+ * to be accepted: the limit cut it, the code also went out through D7 (which does not deliver to
+ * +536 numbers), and Digits delivered it anyway, unrecorded in sms_deliveries. Its second send was
+ * accepted at once. With D7 behind it, a login can now wait up to 20 + 10 s for the providers;
+ * the apps give an Edge Function 120 s (packages/api/src/timeoutFetch.ts). The other numbers go
+ * D7 first, so the same 10 + 20 s applies to them when D7 hangs: send-bulk-sms waits that per
+ * recipient, and a send-sms called through cron_http_post (30 s) can be recorded as a pg_net
+ * timeout although the SMS went out.
+ */
+export const DIGITS_SEND_TIMEOUT_MS = 20_000;
+
 /** D7 Networks, through _shared/d7.ts (it records sms_deliveries itself). */
 export const d7Provider: SmsProvider = {
   name: 'd7',
@@ -162,6 +185,7 @@ export const d7Provider: SmsProvider = {
 export const digitsProvider: SmsProvider = {
   name: 'digits',
   configured: digitsConfigured,
+  sendTimeoutMs: DIGITS_SEND_TIMEOUT_MS,
   send: (message, db, signal, onAccepted) =>
     sendSmsViaDigits(
       { phone: message.phone, body: message.body, code: message.code, eventType: message.eventType },
@@ -173,15 +197,6 @@ export const SMS_PROVIDERS: Readonly<Record<string, SmsProvider>> = { d7: d7Prov
 
 /** How long the route table read may take before every number goes to DEFAULT_CHAIN. */
 export const ROUTES_READ_TIMEOUT_MS = 1500;
-
-/**
- * How long one provider may take to accept a message before the next one is tried. It covers the
- * acceptance only: once a provider called onAccepted, a slow sms_deliveries insert does not turn the
- * send into a failure (sendSms returns the acceptance and the insert finishes on its own). A send
- * that times out before its acceptance arrived may still have gone out: the next provider then
- * sends the same text and code once more.
- */
-export const PROVIDER_SEND_TIMEOUT_MS = 10_000;
 
 /** Written by check-sms-balance every 30 min (ok, low, short, empty), together with SMS_BALANCE_AT_KEY. */
 export const SMS_BALANCE_STATUS_KEY = 'sms_balance_status';
@@ -300,15 +315,15 @@ export async function smsChainFor(phone: string, opts: SmsChainOptions = {}): Pr
 /**
  * Sends one SMS. Tries the providers of the chain in order and stops at the first that accepts.
  * The next provider gets the same message (same text, same code): never a new code per provider,
- * never two providers at once. A provider that throws, or does not answer within
- * `sendTimeoutMs` (its request is aborted), counts as one that did not accept.
+ * never two providers at once. A provider that throws, or does not answer within its limit
+ * (its request is aborted), counts as one that did not accept. The limit is `opts.sendTimeoutMs`
+ * when given (tests), else the provider's own `sendTimeoutMs`, else PROVIDER_SEND_TIMEOUT_MS.
  */
 export async function sendSms(
   message: SmsMessage,
   opts: SmsChainOptions & { chain?: SmsProvider[]; sendTimeoutMs?: number } = {},
 ): Promise<SmsSendResult> {
   const chain = opts.chain ?? (await smsChainFor(message.phone, opts));
-  const timeoutMs = opts.sendTimeoutMs ?? PROVIDER_SEND_TIMEOUT_MS;
   const attempts: SmsAttempt[] = [];
   if (chain.length === 0) {
     console.error('[sms] no SMS provider for this number');
@@ -316,6 +331,7 @@ export async function sendSms(
   }
   let last: SmsProviderResult = { ok: false, status: 0, error: 'sms_not_configured' };
   for (const [i, provider] of chain.entries()) {
+    const timeoutMs = opts.sendTimeoutMs ?? provider.sendTimeoutMs ?? PROVIDER_SEND_TIMEOUT_MS;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     // Set by the provider the moment it accepted: from then on the send is done, whatever its
