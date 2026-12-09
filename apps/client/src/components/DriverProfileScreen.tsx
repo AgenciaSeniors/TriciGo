@@ -151,7 +151,7 @@ export function DriverProfileScreen({ driverUserId }: DriverProfileScreenProps) 
                 <Text style={styles.reviewCountText}>
                   {t('ride.driver_profile_review_count', {
                     count: summary.total_reviews,
-                    defaultValue: `· ${summary.total_reviews} reseñas`,
+                    defaultValue: summary.total_reviews === 1 ? '· {{count}} reseña' : '· {{count}} reseñas',
                   })}
                 </Text>
               )}
@@ -211,22 +211,22 @@ export function DriverProfileScreen({ driverUserId }: DriverProfileScreenProps) 
             style={styles.contactButton}
             onPress={handleCall}
             accessibilityRole="button"
-            accessibilityLabel={t('common.call', { defaultValue: 'Call', ns: 'rider' })}
+            accessibilityLabel={t('common.call', { defaultValue: 'Llamar' })}
           >
             <Ionicons name="call-outline" size={20} color="#0EA5E9" />
             <Text style={styles.contactButtonText}>
-              {t('common.call', { defaultValue: 'Call', ns: 'rider' })}
+              {t('common.call', { defaultValue: 'Llamar' })}
             </Text>
           </Pressable>
           <Pressable
             style={styles.contactButton}
             onPress={handleChat}
             accessibilityRole="button"
-            accessibilityLabel={t('common.chat', { defaultValue: 'Chat', ns: 'rider' })}
+            accessibilityLabel={t('common.chat', { defaultValue: 'Mensaje' })}
           >
             <Ionicons name="chatbubble-outline" size={20} color="#0EA5E9" />
             <Text style={styles.contactButtonText}>
-              {t('common.chat', { defaultValue: 'Chat', ns: 'rider' })}
+              {t('common.chat', { defaultValue: 'Mensaje' })}
             </Text>
           </Pressable>
         </View>
