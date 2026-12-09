@@ -1,14 +1,14 @@
 // ============================================================
-// Web /track/[id] for a canceled ride (TG-98). The page used to print
-// rides.cancellation_reason as stored, so a search the server canceled
-// (cleanup_orphan_searching_rides) read "searching_abandoned" under
-// "Viaje cancelado". It now shows a sentence for each known code, keeps a
-// reason a person typed, and hides a code it does not know.
+// Web pages that show why a ride was canceled (TG-98): /track/[id] and the
+// ride detail /rides/[id]. Both printed rides.cancellation_reason as stored,
+// so a search the server canceled (cleanup_orphan_searching_rides) read
+// "searching_abandoned". They now show a sentence for each known code, keep a
+// reason a person typed, and hide a code they do not know.
 // ============================================================
 
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { cleanupScreens, getByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -40,6 +40,7 @@ vi.mock('next/link', () => ({
 vi.mock('next/dynamic', () => ({ default: () => () => null }));
 
 import TrackRidePage from '@/app/track/[id]/page';
+import RideDetailPage from '@/app/rides/[id]/page';
 
 function canceledRide(reason: string | null, extra: Record<string, unknown> = {}) {
   return {
@@ -117,5 +118,36 @@ describe('web /track/[id] for a canceled ride', () => {
     await showCanceledRide('some_future_code');
 
     expect(screenText()).not.toContain('some_future_code');
+  });
+});
+
+describe('web /rides/[id] (ride detail) for a canceled ride', () => {
+  async function showDetail(reason: string | null, extra: Record<string, unknown> = {}): Promise<void> {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [canceledRide(reason, extra)]));
+    await renderScreen(RideDetailPage);
+    await waitFor(() => expect(screenText()).toContain('Capitolio, Centro Habana'));
+  }
+
+  it('says why the server canceled the search, not the internal code', async () => {
+    await showDetail('searching_abandoned');
+
+    expect(screenText()).not.toContain('searching_abandoned');
+    expect(screenText()).toContain(`Motivo: ${tr('cancel_reason.searching_abandoned')}`);
+  });
+
+  it('on a scheduled ride, says no driver took it in time', async () => {
+    await showDetail('searching_abandoned', { is_scheduled: true, scheduled_at: '2026-12-08T15:00:00Z' });
+
+    expect(screenText()).toContain(`Motivo: ${tr('cancel_reason.searching_abandoned_scheduled')}`);
+  });
+
+  it('keeps a reason a person typed, and shows no line for an unknown code', async () => {
+    await showDetail('Cancelado por el pasajero');
+    expect(screenText()).toContain('Motivo: Cancelado por el pasajero');
+
+    await cleanupScreens();
+    await showDetail('some_future_code');
+    expect(screenText()).not.toContain('some_future_code');
+    expect(screenText()).not.toContain('Motivo:');
   });
 });
