@@ -138,6 +138,17 @@ export function useDriverLocationTracking(
   // so a send started in an earlier shift neither blocks nor writes this one.
   const shiftRef = useRef(0);
   const positionSendInFlightRef = useRef<number | null>(null);
+  // The newest position the watcher delivered in this shift, and its writes still
+  // on their way to the server. The first position runs in parallel with the
+  // watcher and can arrive after a newer watcher position (a late cached fix, or a
+  // current position asked for before the watcher answered): it must never replace
+  // it, on the map or on the server.
+  const watcherFixRef = useRef<{
+    pos: LocationState;
+    speed: number | null;
+    at: number;
+  } | null>(null);
+  const watcherWritesRef = useRef(new Set<Promise<void>>());
 
   // Keep refs in sync for use inside NetInfo listener
   useEffect(() => { driverIdRef.current = driverId; }, [driverId]);
@@ -149,6 +160,7 @@ export function useDriverLocationTracking(
     shiftRef.current += 1;
     positionSentRef.current = false;
     positionSendInFlightRef.current = null;
+    watcherFixRef.current = null;
     setPositionRetrying(false);
     setPositionStatus(driverId && isOnline ? 'locating' : 'idle');
   }, [driverId, isOnline]);
@@ -183,21 +195,49 @@ export function useDriverLocationTracking(
         if (!positionSentRef.current) setPositionStatus('no_fix');
         return;
       }
-      const pos: LocationState = {
-        latitude: fix.coords.latitude,
-        longitude: fix.coords.longitude,
-        heading: fix.coords.heading ?? 0,
-      };
-      setLocation(pos);
-      useLocationStore.getState().setLocation(pos.latitude, pos.longitude, pos.heading);
-      try {
-        await driverService.updateDriverPosition({
+      // Watcher writes already on their way go first: ours must not be the one
+      // that reaches the server before them and is then overwritten by an older
+      // position.
+      const watcherWrites = [...watcherWritesRef.current];
+      if (watcherWrites.length > 0) {
+        await Promise.allSettled(watcherWrites);
+        if (!sameShift()) return;
+      }
+      const fixAt = Number.isFinite(fix.timestamp) ? fix.timestamp : Number.NEGATIVE_INFINITY;
+      const watched = watcherFixRef.current;
+      let pos: LocationState;
+      let speed: number | null = null;
+      let sentAt: number;
+      if (watched && watched.at >= fixAt) {
+        // The watcher delivered a position at least as new while ours was being
+        // acquired: the map already shows it, and ours is dropped. If its write
+        // reached the server, there is nothing left to do; if not (NetInfo kept it
+        // on the phone, or the write failed), it is the one sent.
+        if (positionSentRef.current) return;
+        pos = watched.pos;
+        speed = watched.speed;
+        sentAt = watched.at;
+      } else {
+        pos = {
+          latitude: fix.coords.latitude,
+          longitude: fix.coords.longitude,
+          heading: fix.coords.heading ?? 0,
+        };
+        sentAt = fixAt;
+        setLocation(pos);
+        useLocationStore.getState().setLocation(pos.latitude, pos.longitude, pos.heading);
+      }
+      const write = (position: LocationState, positionSpeed: number | null) =>
+        driverService.updateDriverPosition({
           driverId: id,
-          latitude: pos.latitude,
-          longitude: pos.longitude,
-          heading: pos.heading ?? undefined,
+          latitude: position.latitude,
+          longitude: position.longitude,
+          heading: position.heading ?? undefined,
+          speed: positionSpeed ?? undefined,
           rideId: activeRideIdRef.current ?? undefined,
         });
+      try {
+        await write(pos, speed);
       } catch (err) {
         console.warn(
           '[GPS upload] current position could not be sent',
@@ -213,6 +253,19 @@ export function useDriverLocationTracking(
         lat: pos.latitude.toFixed(5),
         lng: pos.longitude.toFixed(5),
       });
+      // A newer watcher position that arrived while ours was on its way may have
+      // been written before it: write it once more, so the server ends on it.
+      const newer = watcherFixRef.current;
+      if (newer && newer.at > sentAt) {
+        try {
+          await write(newer.pos, newer.speed);
+        } catch (err) {
+          console.warn(
+            '[GPS upload] newer watcher position could not be sent again',
+            String((err as { message?: string })?.message ?? err),
+          );
+        }
+      }
     } finally {
       if (positionSendInFlightRef.current === shift) {
         positionSendInFlightRef.current = null;
@@ -593,6 +646,13 @@ export function useDriverLocationTracking(
               heading,
             };
             setLocation(pos);
+            // TG-77: the newest position of this shift, so a late first position
+            // does not replace it (see sendCurrentPosition).
+            watcherFixRef.current = {
+              pos,
+              speed: loc.coords.speed ?? null,
+              at: Number.isFinite(loc.timestamp) ? loc.timestamp : Date.now(),
+            };
 
             // Share location globally for in-app navigation
             useLocationStore.getState().setLocation(pos.latitude, pos.longitude, pos.heading);
@@ -619,7 +679,7 @@ export function useDriverLocationTracking(
               // BUG-275: ONE atomic RPC instead of TWO separate POSTs.
               // Halves the per-second request rate seen by Cloudflare/
               // Supabase, eliminates the "every other sample fails" pattern.
-              driverService
+              const write = driverService
                 .updateDriverPosition({
                   driverId: driverId!,
                   latitude: pos.latitude,
@@ -667,6 +727,12 @@ export function useDriverLocationTracking(
                     });
                   }
                 });
+              // TG-77: tracked so the first position is written after it.
+              watcherWritesRef.current.add(write);
+              const settled = () => {
+                watcherWritesRef.current.delete(write);
+              };
+              void write.then(settled, settled);
 
               // F604: Send heartbeat every 60s (throttled by lastHeartbeat ref)
               if (!lastHeartbeatRef.current || nowMs - lastHeartbeatRef.current > 60_000) {
