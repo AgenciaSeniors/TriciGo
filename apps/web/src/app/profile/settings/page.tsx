@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { getSupabaseClient, notificationService, customerService, authService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
-import { changeWebLanguage } from '@tricigo/i18n/web';
+import { changeWebLanguage, i18n } from '@tricigo/i18n/web';
 import type { CustomerProfile, PaymentMethod } from '@tricigo/types';
 
 const languages = [
@@ -154,13 +154,15 @@ export default function SettingsPage() {
   }
 
   function handleLanguageChange(code: string) {
-    const previous = language;
     setLanguage(code);
     localStorage.setItem('tricigo_language', code);
-    // The first switch to English or Portuguese downloads its texts (TG-62).
-    // If that fails (no data), the page stays in the language it had.
+    // The first switch to English or Portuguese downloads its texts (TG-62),
+    // and the person can pick another language meanwhile. null = a later
+    // choice (or the saved language the provider applies on load) superseded
+    // this one: leave the page alone, the latest choice owns it.
     changeWebLanguage(code).then(
       (lng) => {
+        if (lng === null) return;
         document.documentElement.lang = lng;
         // Persist to public.users so the language syncs across devices (parity con
         // el users.preferred_language del settings móvil). Best-effort.
@@ -169,8 +171,11 @@ export default function SettingsPage() {
         }
       },
       () => {
-        setLanguage(previous);
-        localStorage.setItem('tricigo_language', previous);
+        // The download failed (no data): show and keep the language in use.
+        // Not the row selected before this choice: that one may have been a
+        // download that never finished.
+        setLanguage(i18n.language);
+        localStorage.setItem('tricigo_language', i18n.language);
       },
     );
   }

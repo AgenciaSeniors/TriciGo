@@ -130,9 +130,10 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
         : undefined;
     if (savedLang && savedLang !== 'es') {
       // Downloads the saved language first. If that fails (no data), the page
-      // stays in Spanish.
+      // stays in Spanish. null = the person picked a language in the settings
+      // while this download was pending: their choice owns <html lang>.
       changeWebLanguage(savedLang).then(
-        (lng) => { document.documentElement.lang = lng; },
+        (lng) => { if (lng !== null) document.documentElement.lang = lng; },
         () => {},
       );
     }
