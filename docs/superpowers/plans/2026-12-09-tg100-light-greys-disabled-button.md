@@ -104,10 +104,15 @@ The driver app keeps NativeWind light when the phone is light and draws many scr
 background (`Screen bg="dark"`). A button there that does not pass `forceDark` takes the light disabled
 colours: a light grey pill (`neutral-200`, label `neutral-600`, 6.15:1) on the dark screen. It reads
 and looks disabled, but it is a light shape on a dark page; before this change it was the orange at
-50 % opacity. These should pass `forceDark` (`file:line` of `<Button`):
-`apps/driver/app/onboarding/review.tsx:427`, `apps/driver/app/onboarding/personal-info.tsx:759` and
-`:845`, `apps/driver/app/wallet/recharge.tsx:568`, and TG-115's `apps/driver/app/(auth)/login.tsx:291`,
-`apps/driver/app/(auth)/email-login.tsx:131`, `apps/driver/app/(auth)/verify-otp.tsx:223`.
+50 % opacity.
+
+- Fixed here (they pass `forceDark` now): `apps/driver/app/onboarding/review.tsx` (Submit) and
+  `apps/driver/app/onboarding/personal-info.tsx` (Next, and Verify in the code sheet). Next is only
+  disabled while it sends the code, which shows the spinner and keeps the orange, so it looks the same
+  as before; Verify is the one that changes. Screen test: `onboardingDarkButtons.screen.test.tsx`.
+- Still to do (`file:line` of `<Button`): `apps/driver/app/wallet/recharge.tsx:568`, and TG-115's
+  `apps/driver/app/(auth)/login.tsx:291`, `apps/driver/app/(auth)/email-login.tsx:131`,
+  `apps/driver/app/(auth)/verify-otp.tsx:223`.
 
 ## 4. Web and admin
 
