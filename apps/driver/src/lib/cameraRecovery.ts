@@ -125,9 +125,17 @@ async function capture(): Promise<void> {
     if (!marker?.flow || typeof marker.ts !== 'number') return;
     if (Date.now() - marker.ts > MARKER_TTL_MS) return;
 
-    const pending = await ImagePicker.getPendingResultAsync();
-    // null → nothing pending; { code, message } → picker itself errored.
-    const kind = pendingKind(pending);
+    // null → nothing pending; { code, message } → picker itself errored. It can also reject:
+    // Android reads the photo again to answer, and that read can fail. The error names the file,
+    // so only its kind reaches the telemetry.
+    let pending: Awaited<ReturnType<typeof ImagePicker.getPendingResultAsync>> = null;
+    let kind: ReturnType<typeof pendingKind> = 'error';
+    try {
+      pending = await ImagePicker.getPendingResultAsync();
+      kind = pendingKind(pending);
+    } catch {
+      /* kind stays 'error' */
+    }
     const asset =
       kind === 'asset' && pending && !('code' in pending) ? (pending.assets?.[0] ?? null) : null;
 

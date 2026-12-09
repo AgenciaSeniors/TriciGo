@@ -1,3 +1,9 @@
+const UNREADABLE_PHOTO_CODES: readonly unknown[] = [
+  'ERR_FAILED_TO_READ_IMAGE',
+  'ERR_FAILED_TO_READ_IMAGE_DATA',
+  'ERR_FAILED_TO_READ_FILE',
+];
+
 /**
  * True when expo-image-picker could not read the photo the person chose.
  *
@@ -11,10 +17,11 @@
  * Matches the code expo derives from the native exception name (`FailedToReadImageException`
  * → `ERR_FAILED_TO_READ_IMAGE`, and the `…_DATA` variant) or, when the code is missing, the
  * start of its message, which expo-image-picker 55 sets in `ImagePickerExceptions.swift`.
+ * Android has its own code for a photo it cannot read (`FailedToReadFileException`).
  */
 export function isUnreadablePickedPhoto(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
   const { code, message } = err as { code?: unknown; message?: unknown };
-  if (code === 'ERR_FAILED_TO_READ_IMAGE' || code === 'ERR_FAILED_TO_READ_IMAGE_DATA') return true;
+  if (UNREADABLE_PHOTO_CODES.includes(code)) return true;
   return typeof message === 'string' && /^Failed to read (picked image|data from a file)/.test(message);
 }

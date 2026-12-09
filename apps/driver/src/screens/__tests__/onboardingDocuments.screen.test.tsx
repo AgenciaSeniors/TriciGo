@@ -15,9 +15,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
-import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
-import { emptyRestResponse, installFakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { getButton, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { act } from 'react';
 import { useAuthStore } from '@/stores/auth.store';
@@ -38,8 +39,10 @@ function iCloudPhotoError(): Error {
   return err;
 }
 
+let backend: FakeSupabase;
+
 beforeEach(() => {
-  const backend = installFakeSupabase();
+  backend = installFakeSupabase();
   // The screen marks the documents already on the server as uploaded: none yet.
   backend.onPath('/rest/v1/driver_documents', (req) => emptyRestResponse(req));
   useOnboardingStore.getState().reset();
@@ -48,19 +51,42 @@ beforeEach(() => {
 });
 
 /**
- * Taps the national ID tile and picks "Foto / Galería" in the upload-method dialog.
+ * Taps the national ID tile and picks an option of the upload-method dialog.
  * The dialog's texts are `defaultValue`s, with no key in the locale files.
  */
-async function pickNationalIdFromGallery() {
+async function pickNationalId(option: 'Foto / Galería' | 'Documento (PDF)') {
   await press(getButton(tr('onboarding.national_id', { ns: 'driver' })));
   const dialog = vi.mocked(Alert.alert).mock.calls.at(-1);
   expect(dialog?.[0]).toBe('Método de subida');
-  const gallery = dialog?.[2]?.find((b) => b.text === 'Foto / Galería');
-  expect(gallery?.onPress).toBeTypeOf('function');
+  const button = dialog?.[2]?.find((b) => b.text === option);
+  expect(button?.onPress).toBeTypeOf('function');
   await act(async () => {
-    gallery!.onPress!();
+    button!.onPress!();
   });
 }
+const pickNationalIdFromGallery = () => pickNationalId('Foto / Galería');
+
+/** Every required document is on the server, but the answer waits until the returned function runs. */
+function slowServerWithEveryDocument(): () => void {
+  let answer!: () => void;
+  const released = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const rows = ['national_id', 'selfie', 'drivers_license', 'vehicle_registration', 'vehicle_photo'].map((type) => ({
+    id: `doc-${type}`,
+    driver_id: 'profile-1',
+    document_type: type,
+    file_name: `${type}.jpg`,
+    mime_type: 'image/jpeg',
+    uploaded_at: '2026-12-01T12:00:00Z',
+  }));
+  backend.onPath('/rest/v1/driver_documents', async (req) => {
+    await released;
+    return restRowsResponse(req, rows);
+  });
+  return answer;
+}
+const nationalId = () => useOnboardingStore.getState().documents.find((d) => d.document_type === 'national_id')!;
 
 describe('onboarding documents: the picker cannot use the photo', () => {
   it('says the photo could not be opened, and how to get it, for a photo in iCloud', async () => {
@@ -114,5 +140,54 @@ describe('onboarding documents: the picker cannot use the photo', () => {
     expect(screenText()).not.toContain(tr('errors.photo_picker_failed'));
     expect(screenText()).not.toContain(tr('errors.photo_unreadable'));
     expect(await AsyncStorage.getItem(MARKER_KEY)).toBeNull();
+  });
+});
+
+// Cross-review of PR 1348 (TG53-01): the tiles take taps while the documents on the server are still
+// loading, and hydration skips a draft that holds an error. A failed pick kept in the draft left a
+// document that was already uploaded as missing, with "Siguiente" disabled.
+describe('onboarding documents: a failed pick while the uploaded ones are loading', () => {
+  it('a photo that cannot be read keeps its notice and the document counts as uploaded', async () => {
+    const answer = slowServerWithEveryDocument();
+    vi.mocked(ImagePicker.launchImageLibraryAsync).mockImplementationOnce(() => Promise.reject(iCloudPhotoError()));
+    await renderScreen(DocumentsScreen);
+    await pickNationalIdFromGallery();
+    await waitFor(() => expect(screenText()).toContain(tr('errors.photo_unreadable')), WAIT_MS);
+    expect(isDisabled(getButton(tr('next')))).toBe(true);
+
+    answer();
+
+    await waitFor(() => expect(isDisabled(getButton(tr('next')))).toBe(false), WAIT_MS);
+    expect(nationalId().uploaded).toBe(true);
+    expect(screenText()).toContain(tr('errors.photo_unreadable'));
+  });
+
+  it('a file picker that fails does not hide the uploaded document either', async () => {
+    const answer = slowServerWithEveryDocument();
+    vi.mocked(DocumentPicker.getDocumentAsync).mockImplementationOnce(() => Promise.reject(new Error('No file app')));
+    await renderScreen(DocumentsScreen);
+    await pickNationalId('Documento (PDF)');
+    await waitFor(() => expect(screenText()).toContain('No file app'), WAIT_MS);
+
+    answer();
+
+    await waitFor(() => expect(isDisabled(getButton(tr('next')))).toBe(false), WAIT_MS);
+    expect(screenText()).toContain('No file app');
+  });
+
+  it('the notice goes away once a photo is accepted', async () => {
+    vi.mocked(ImagePicker.launchImageLibraryAsync)
+      .mockImplementationOnce(() => Promise.reject(iCloudPhotoError()))
+      .mockImplementationOnce(
+        async () => ({ canceled: false, assets: [{ uri: 'file:///photo.jpg', width: 10, height: 10 }] }) as never,
+      );
+    await renderScreen(DocumentsScreen);
+    await pickNationalIdFromGallery();
+    await waitFor(() => expect(screenText()).toContain(tr('errors.photo_unreadable')), WAIT_MS);
+
+    await pickNationalIdFromGallery();
+
+    await waitFor(() => expect(nationalId().uri).not.toBe(''), WAIT_MS);
+    await waitFor(() => expect(screenText()).not.toContain(tr('errors.photo_unreadable')), WAIT_MS);
   });
 });

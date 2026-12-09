@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const storage = vi.hoisted(() => new Map<string, string>());
-const picker = vi.hoisted(() => ({ pending: null as unknown }));
+const picker = vi.hoisted(() => ({ pending: null as unknown, failure: null as unknown }));
 const sentry = vi.hoisted(() => ({ captureMessage: vi.fn() }));
 
 vi.mock('react-native', () => ({ Platform: { OS: 'android' } }));
@@ -16,7 +16,12 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
     removeItem: async (k: string) => void storage.delete(k),
   },
 }));
-vi.mock('expo-image-picker', () => ({ getPendingResultAsync: async () => picker.pending }));
+vi.mock('expo-image-picker', () => ({
+  getPendingResultAsync: async () => {
+    if (picker.failure) throw picker.failure;
+    return picker.pending;
+  },
+}));
 vi.mock('../sentry', () => ({ Sentry: sentry }));
 
 const MARKER_KEY = '@tricigo/pending-picker-flow';
@@ -30,6 +35,7 @@ async function load() {
 beforeEach(() => {
   storage.clear();
   picker.pending = null;
+  picker.failure = null;
   sentry.captureMessage.mockClear();
 });
 
@@ -96,6 +102,20 @@ describe('the telemetry of a surviving marker', () => {
     const { consumeRecoveredPickerAsset } = await load();
     expect(await consumeRecoveredPickerAsset('onboarding-doc')).toBeNull();
     expect(lastTags()).toMatchObject({ recovery_recovered: 'no', recovery_pending: 'error' });
+  });
+
+  // expo-image-picker reads the photo again to answer, so on Android it can also reject.
+  it("says 'error' when reading the pending photo rejects, without the file's path", async () => {
+    killedDuringPicker();
+    picker.failure = Object.assign(new Error("Failed to read a file 'file:///cache/carnet-ana.jpg"), {
+      code: 'ERR_FAILED_TO_READ_FILE',
+    });
+    const { consumeRecoveredPickerAsset } = await load();
+    expect(await consumeRecoveredPickerAsset('onboarding-doc')).toBeNull();
+    expect(sentry.captureMessage).toHaveBeenCalledTimes(1);
+    expect(lastTags()).toEqual({ recovery_flow: 'onboarding-doc', recovery_recovered: 'no', recovery_pending: 'error' });
+    expect(JSON.stringify(sentry.captureMessage.mock.calls)).not.toContain('carnet-ana');
+    expect(storage.has(MARKER_KEY)).toBe(false);
   });
 
   it('recovers the photo, once, for the flow that asked for it', async () => {

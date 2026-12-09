@@ -63,6 +63,11 @@ export default function DocumentsScreen() {
     hydrateUploadedDocuments,
   } = useOnboardingStore();
 
+  // Why the last pick of a tile failed, before any upload. Kept out of the draft on purpose:
+  // hydration skips a draft that holds an error, so a failed pick while the documents on the
+  // server were still loading left one that was already uploaded as missing.
+  const [pickErrors, setPickErrors] = useState<Partial<Record<DocumentType, string>>>({});
+
   // Tracks the eager profile-creation so the UI can show progress / retry
   // instead of a dead-end generic error when the driver taps a document tile
   // before the profile exists (slow Cuban connections, transient failures).
@@ -140,6 +145,7 @@ export default function DocumentsScreen() {
     // that just triggered ensureProfile() sets it via setState, but this closure
     // would still see the stale null. Fall back to ensureProfile() as a last resort.
     const profileId = useOnboardingStore.getState().driverProfileId ?? (await ensureProfile());
+    setPickErrors((prev) => ({ ...prev, [docType]: undefined })); // this pick worked
     if (!profileId) {
       setDocumentError(docType, t('onboarding.error_upload_failed'));
       return;
@@ -235,10 +241,10 @@ export default function DocumentsScreen() {
   // TRICIGO-MOBILE-14). uploadFile shows its own errors and never throws.
   const showPickFailure = (docType: DocumentType, err: unknown) => {
     console.error('[Documents] Photo pick failed:', docType, getErrorMessage(err));
-    setDocumentError(
-      docType,
-      isUnreadablePickedPhoto(err) ? tc('errors.photo_unreadable') : tc('errors.photo_picker_failed'),
-    );
+    setPickErrors((prev) => ({
+      ...prev,
+      [docType]: isUnreadablePickedPhoto(err) ? tc('errors.photo_unreadable') : tc('errors.photo_picker_failed'),
+    }));
   };
 
   // Shared tail of pickImage (compress + upload) — also the re-entry point for
@@ -311,7 +317,7 @@ export default function DocumentsScreen() {
     } catch (err) {
       const msg = getErrorMessage(err);
       console.error('[Documents] Document pick failed:', docType, msg);
-      setDocumentError(docType, msg);
+      setPickErrors((prev) => ({ ...prev, [docType]: msg }));
     }
   };
 
@@ -448,8 +454,8 @@ export default function DocumentsScreen() {
                     </View>
                   )}
                 </View>
-                {doc.error ? (
-                  <Text variant="caption" color="error">{doc.error}</Text>
+                {pickErrors[doc.document_type] || doc.error ? (
+                  <Text variant="caption" color="error">{pickErrors[doc.document_type] || doc.error}</Text>
                 ) : doc.uploaded && doc.mimeType === 'application/pdf' ? (
                   <Text variant="caption" color="accent" numberOfLines={1}>{doc.fileName}</Text>
                 ) : (

@@ -17,6 +17,18 @@ describe('isUnreadablePickedPhoto', () => {
     expect(isUnreadablePickedPhoto({ code: 'ERR_FAILED_TO_READ_IMAGE_DATA', message: '' })).toBe(true);
   });
 
+  // CompressionImageExporter.kt and ImageExporter.kt throw FailedToReadFileException. On Android the
+  // message starts with the call that was rejected, so only the code tells this error apart.
+  it('recognizes a photo Android cannot read by its code', () => {
+    expect(
+      isUnreadablePickedPhoto({
+        code: 'ERR_FAILED_TO_READ_FILE',
+        message:
+          "Call to function 'ExponentImagePicker.launchImageLibraryAsync' has been rejected.\n→ Caused by: Failed to read a file 'file:///cache/photo.jpg",
+      }),
+    ).toBe(true);
+  });
+
   it('recognizes it by its message when the code is missing', () => {
     expect(isUnreadablePickedPhoto(new Error('Failed to read picked image'))).toBe(true);
     expect(isUnreadablePickedPhoto(new Error('Failed to read data from a file'))).toBe(true);
