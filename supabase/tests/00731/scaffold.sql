@@ -34,6 +34,8 @@ CREATE TABLE public.rides (
   driver_id uuid,
   status public.ride_status NOT NULL DEFAULT 'searching',
   updated_at timestamptz NOT NULL DEFAULT now(),
+  share_token text,
+  searching_seen_at timestamptz,
   touched_by text
 );
 ALTER TABLE public.rides ENABLE ROW LEVEL SECURITY;
@@ -46,14 +48,47 @@ GRANT SELECT, INSERT, UPDATE ON public.rides TO authenticated;
 GRANT SELECT ON public.rides TO anon;
 GRANT ALL ON public.rides TO service_role;
 
--- Two BEFORE UPDATE triggers that sort before zz_, as in production.
+-- Two BEFORE UPDATE triggers that sort before zz_, as in production. The first one is the 00634
+-- guard as it runs in production (without its is_admin() bypass and its dispute exception): a raw
+-- write from an app may change only the client columns, compared on the whole row. It runs before
+-- the version trigger, so it never sees a changed version unless the client sent one.
+CREATE FUNCTION public.tg_rides_client_write_guard() RETURNS trigger LANGUAGE plpgsql
+SET search_path TO 'public', 'pg_catalog' AS $f$
+DECLARE
+  c_client_columns CONSTANT text[] := ARRAY[
+    'share_token', 'share_token_expires_at', 'next_ride_id', 'is_chained',
+    'is_split', 'status', 'updated_at'];
+BEGIN
+  IF current_user NOT IN ('anon', 'authenticated') THEN
+    RETURN NEW;
+  END IF;
+  IF NEW.status IS DISTINCT FROM OLD.status THEN
+    RAISE EXCEPTION USING MESSAGE = 'ride status via rpc', DETAIL = 'ride_status_via_rpc';
+  END IF;
+  IF (to_jsonb(NEW) - c_client_columns) IS DISTINCT FROM (to_jsonb(OLD) - c_client_columns) THEN
+    RAISE EXCEPTION USING MESSAGE = 'ride column via rpc', DETAIL = 'ride_column_via_rpc';
+  END IF;
+  RETURN NEW;
+END $f$;
+REVOKE ALL ON FUNCTION public.tg_rides_client_write_guard() FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER rides_client_write_guard BEFORE UPDATE ON public.rides FOR EACH ROW EXECUTE FUNCTION public.tg_rides_client_write_guard();
+
 CREATE FUNCTION public.tg_scaffold_touch() RETURNS trigger LANGUAGE plpgsql AS $f$
 BEGIN
   NEW.touched_by := TG_NAME;
   RETURN NEW;
 END $f$;
-CREATE TRIGGER rides_client_write_guard BEFORE UPDATE ON public.rides FOR EACH ROW EXECUTE FUNCTION public.tg_scaffold_touch();
 CREATE TRIGGER trg_enforce_ride_transition BEFORE UPDATE OF status ON public.rides FOR EACH ROW EXECUTE FUNCTION public.tg_scaffold_touch();
+
+-- The rider's search heartbeat, as in production (00269): SECURITY DEFINER, owner postgres.
+CREATE FUNCTION public.touch_searching_ride(p_ride_id uuid)
+RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path TO 'public', 'pg_catalog' AS $f$
+  UPDATE rides SET searching_seen_at = now()
+  WHERE id = p_ride_id
+    AND status = 'searching'
+    AND customer_id = auth.uid();
+$f$;
+GRANT EXECUTE ON FUNCTION public.touch_searching_ride(uuid) TO authenticated;
 
 -- Stand-ins with the production signatures. They refuse a ride that is not the caller's with a
 -- jsonb answer (as driver_finish_ride does), and raise on 'boom'.

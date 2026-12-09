@@ -65,6 +65,17 @@ if [ "$MIG" != none ]; then
     fails=$(db -c "SELECT name || coalesce(': ' || detail, '') FROM rehearsal._t_fail ORDER BY 1" 2>/dev/null) || true
     [ -n "${fails//$'\r'/}" ] && { echo "FAIL N2 the CRLF copy passes the checks: $fails"; neg=1; }
   fi
+  # N3: V6 sees the order of the triggers: a copy of the version trigger that runs before the
+  # 00634 guard makes the customer's share_token update fail, and V6 reports it.
+  fresh
+  apply "$MIG" || { echo "FAIL N3 the migration applies"; neg=1; }
+  db -c "CREATE TRIGGER a_version_first BEFORE UPDATE ON public.rides FOR EACH ROW EXECUTE FUNCTION public.tg_rides_version();" >/dev/null
+  db -f "$DIR/tests.sql" >/dev/null 2>&1
+  fails=$(db -c "SELECT name FROM rehearsal._t_fail" 2>/dev/null) || true
+  case "$fails" in
+    *"V6 "*) ;;
+    *) echo "FAIL N3 V6 reports a version trigger that runs before the guard"; neg=1 ;;
+  esac
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1
   [ "$neg" = 0 ] || exit 1
 fi
