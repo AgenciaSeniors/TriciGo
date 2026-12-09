@@ -96,7 +96,7 @@ SELECT count(*) FILTER (WHERE NOT v.is_active) AS will_be_removed,
 - [ ] **Step 3: Delivery 1 is applied in prod** (query (d)). If not, stop: the migration refuses with "00713 is not applied".
 - [ ] **Step 4: The prod measurements** (queries (a), (b), (c), (e)), written into the PR description. (b) has to give exactly the three md5 of the comments; if it does not, re-capture the live body into the scaffold and rewrite the patch before going on.
 - [ ] **Step 5: Dependencies.** `pnpm install --frozen-lockfile` once per worktree; `git checkout HEAD -- pnpm-lock.yaml` if it moved.
-- [ ] **Step 6: Where the rehearsal runs.** WSL Ubuntu, Postgres 18 on `127.0.0.1:5433`, user `pgtest`, no PostGIS (the scaffold declares `geography` and `geometry` as domains over text: no function the migration touches computes a distance). The CI runs Postgres 17 with PostGIS; the scaffold works on both.
+- [ ] **Step 6: Where the rehearsal runs.** WSL Ubuntu, Postgres 18 on `127.0.0.1:5433`, user `pgtest`, no PostGIS: the scaffold keeps the location columns as text, since no function the migration touches reads them. The CI runs Postgres 17 (the PostGIS image); the scaffold works on both. On 2026-12-09 the rehearsal ran from the repository: RED 20 failures, GREEN twice, CRLF, `negative.sh` 12, `race.sh` R1–R6, `reapply.sh` A1–A2.
 
 ### Task 1: Rehearsal scaffold and failing checks
 
