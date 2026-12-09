@@ -9,6 +9,7 @@ import { canOpenPanelPath, menuRole, panelCan, panelHome } from '@tricigo/utils/
 import {
   LayoutDashboard,
   Car,
+  CarFront,
   Map,
   Users,
   Wallet,
@@ -101,6 +102,12 @@ const NAV_GROUPS: NavGroup[] = [
     defaultTitle: 'Gente',
     items: [
       { href: '/drivers', labelKey: 'sidebar.drivers', defaultLabel: 'Conductores', icon: Car },
+      {
+        href: '/vehicle-review',
+        labelKey: 'sidebar.vehicle_review',
+        defaultLabel: 'Vehículos en revisión',
+        icon: CarFront,
+      },
       {
         href: '/incomplete-drivers',
         labelKey: 'sidebar.incomplete_drivers',
