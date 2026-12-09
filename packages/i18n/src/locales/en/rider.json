@@ -669,7 +669,8 @@
     "toolbar_safety": "Safety",
     "wait_promo": "Hold on, checking the code...",
     "your_driver": "Your driver",
-    "promo_discount_applied": "{{amount}} discount applied"
+    "promo_discount_applied": "{{amount}} discount applied",
+    "post_ride_help": "Any problems with this ride?"
   },
 
   "dispute": {
@@ -712,7 +713,19 @@
     "evidence_hint": "Attach screenshots or photos as evidence (max. {{max}})",
     "evidence_photo": "Evidence photo {{n}}",
     "permission_gallery": "We need access to your gallery to attach evidence.",
-    "permission_title": "Permission required"
+    "permission_title": "Permission required",
+    "invalid_image": "Some images aren't valid and weren't added.",
+    "evidence_upload_failed": "Couldn't upload photo {{n}}. Please try again.",
+    "back_to_ride": "Back to ride",
+    "feature_unavailable": "Feature unavailable",
+    "feature_unavailable_desc": "Disputes aren't available right now.",
+    "dispute_exists_desc": "You can see its status in the ride details.",
+    "not_disputable": "This ride can't be disputed",
+    "not_disputable_desc": "Only completed rides can be disputed.",
+    "processing_photo": "Processing…",
+    "status_escalated": "Escalated",
+    "status_resolved_rider": "Resolved in your favor",
+    "status_resolved_driver": "Resolved in the driver's favor"
   },
 
   "notifications": {
@@ -1003,7 +1016,11 @@
     "your_lost_items": "My lost items",
     "no_lost_items": "No lost item reports",
     "view_details": "View details",
-    "already_reported": "An active report already exists for this ride"
+    "already_reported": "An active report already exists for this ride",
+    "feature_unavailable_desc": "Lost item reports aren't available right now.",
+    "already_reported_desc": "You can see its status in the ride details.",
+    "not_reportable": "You can't report a lost item for this ride",
+    "not_reportable_desc": "Reports are only available for completed rides with an assigned driver."
   },
   "recurring": {
     "title": "Recurring rides",
@@ -1090,7 +1107,8 @@
     "weeks_ago_other": "{{count}} weeks ago",
     "months_ago_one": "{{count}} month ago",
     "months_ago_many": "{{count}} months ago",
-    "months_ago_other": "{{count}} months ago"
+    "months_ago_other": "{{count}} months ago",
+    "loading": "Loading..."
   },
   "delivery_trip": {
     "in_progress": "Your package is on its way",
@@ -1120,5 +1138,9 @@
     "loading": "Loading...",
     "ride_not_found": "Ride not found",
     "ride_not_found_desc": "The ride link is invalid or has expired."
+  },
+  "web": {
+    "ride_load_error": "Error loading ride",
+    "ride_not_found": "Ride not found"
   }
 }

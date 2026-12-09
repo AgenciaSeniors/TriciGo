@@ -48,12 +48,13 @@ const RATING_TAG_LABELS_ES: Record<string, string> = {
 };
 
 // Inline "hace X" formatter (parity con formatTimeAgo de @tricigo/utils, que
-// no está re-exportado del index del paquete). Usado por el banner "Visto hace X".
-function formatTimeAgo(timestampMs: number): string {
+// no está re-exportado del index del paquete). Usado por el banner "Visto hace X",
+// que lo mete en un texto traducido: va traducido también (TG-92).
+function formatTimeAgo(timestampMs: number, t: (key: string, options?: Record<string, unknown>) => string): string {
   const diffMin = Math.floor((Date.now() - timestampMs) / 60000);
-  if (diffMin < 1) return 'ahora';
-  if (diffMin < 60) return `hace ${diffMin} min`;
-  return `hace ${Math.floor(diffMin / 60)}h`;
+  if (diffMin < 1) return t('web:track.seen_now', { defaultValue: 'ahora' });
+  if (diffMin < 60) return t('web:track.seen_minutes_ago', { minutes: diffMin, defaultValue: 'hace {{minutes}} min' });
+  return t('web:track.seen_hours_ago', { hours: Math.floor(diffMin / 60), defaultValue: 'hace {{hours}}h' });
 }
 
 const TrackingMap = dynamic(() => import('../TrackingMap'), {
@@ -1119,7 +1120,7 @@ export default function TrackRidePage() {
                 </span>
                 {driverPos.position && (driverStuck || driverPos.isStale) && (
                   <span style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)' }}>
-                    {t('track.last_seen', { time: formatTimeAgo(driverPos.position.recordedAt), defaultValue: 'Visto {{time}}' })}
+                    {t('track.last_seen', { time: formatTimeAgo(driverPos.position.recordedAt, t), defaultValue: 'Visto {{time}}' })}
                   </span>
                 )}
               </div>

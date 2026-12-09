@@ -669,7 +669,8 @@
     "toolbar_safety": "Segurança",
     "wait_promo": "Aguarde, validando o código...",
     "your_driver": "Seu motorista",
-    "promo_discount_applied": "Desconto de {{amount}} aplicado"
+    "promo_discount_applied": "Desconto de {{amount}} aplicado",
+    "post_ride_help": "Algum problema com esta viagem?"
   },
 
   "dispute": {
@@ -712,7 +713,19 @@
     "evidence_hint": "Anexe capturas de tela ou fotos como evidência (máx. {{max}})",
     "evidence_photo": "Foto de evidência {{n}}",
     "permission_gallery": "Precisamos de acesso à sua galeria para anexar evidências.",
-    "permission_title": "Permissão necessária"
+    "permission_title": "Permissão necessária",
+    "invalid_image": "Algumas imagens não são válidas e não foram adicionadas.",
+    "evidence_upload_failed": "Não foi possível enviar a foto {{n}}. Tente novamente.",
+    "back_to_ride": "Voltar à viagem",
+    "feature_unavailable": "Recurso indisponível",
+    "feature_unavailable_desc": "As disputas não estão disponíveis no momento.",
+    "dispute_exists_desc": "Você pode ver o status nos detalhes da viagem.",
+    "not_disputable": "Não é possível disputar esta viagem",
+    "not_disputable_desc": "Só é possível disputar viagens concluídas.",
+    "processing_photo": "Processando…",
+    "status_escalated": "Escalada",
+    "status_resolved_rider": "Resolvida a seu favor",
+    "status_resolved_driver": "Resolvida a favor do motorista"
   },
 
   "notifications": {
@@ -1003,7 +1016,11 @@
     "your_lost_items": "Meus objetos perdidos",
     "no_lost_items": "Não há relatórios de objetos perdidos",
     "view_details": "Ver detalhes",
-    "already_reported": "Já existe um relatório ativo para esta viagem"
+    "already_reported": "Já existe um relatório ativo para esta viagem",
+    "feature_unavailable_desc": "Os relatórios de objetos perdidos não estão disponíveis no momento.",
+    "already_reported_desc": "Você pode ver o status nos detalhes da viagem.",
+    "not_reportable": "Não é possível reportar um objeto perdido para esta viagem",
+    "not_reportable_desc": "Apenas viagens concluídas com motorista atribuído aceitam relatórios."
   },
   "recurring": {
     "title": "Viagens recorrentes",
@@ -1090,7 +1107,8 @@
     "weeks_ago_other": "Há {{count}} semanas",
     "months_ago_one": "Há {{count}} mês",
     "months_ago_many": "Há {{count}} meses",
-    "months_ago_other": "Há {{count}} meses"
+    "months_ago_other": "Há {{count}} meses",
+    "loading": "Carregando..."
   },
   "delivery_trip": {
     "in_progress": "Seu pacote está a caminho",
@@ -1120,5 +1138,9 @@
     "loading": "Carregando...",
     "ride_not_found": "Viagem não encontrada",
     "ride_not_found_desc": "O link da viagem é inválido ou expirou."
+  },
+  "web": {
+    "ride_load_error": "Erro ao carregar a viagem",
+    "ride_not_found": "Viagem não encontrada"
   }
 }

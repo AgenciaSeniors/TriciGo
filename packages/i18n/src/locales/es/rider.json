@@ -669,7 +669,8 @@
     "toolbar_safety": "Seguridad",
     "wait_promo": "Espera, validando código...",
     "your_driver": "Tu conductor",
-    "promo_discount_applied": "Descuento de {{amount}} aplicado"
+    "promo_discount_applied": "Descuento de {{amount}} aplicado",
+    "post_ride_help": "¿Algún problema con este viaje?"
   },
 
   "dispute": {
@@ -712,7 +713,19 @@
     "evidence_hint": "Adjunta capturas o fotos como evidencia (máx. {{max}})",
     "evidence_photo": "Foto de evidencia {{n}}",
     "permission_gallery": "Necesitamos acceso a tu galería para adjuntar evidencia.",
-    "permission_title": "Permiso requerido"
+    "permission_title": "Permiso requerido",
+    "invalid_image": "Algunas imágenes no son válidas y no se agregaron.",
+    "evidence_upload_failed": "No se pudo subir la foto {{n}}. Intenta de nuevo.",
+    "back_to_ride": "Volver al viaje",
+    "feature_unavailable": "Función no disponible",
+    "feature_unavailable_desc": "Las disputas no están disponibles por ahora.",
+    "dispute_exists_desc": "Puedes ver su estado en el detalle del viaje.",
+    "not_disputable": "Este viaje no se puede disputar",
+    "not_disputable_desc": "Solo los viajes completados pueden disputarse.",
+    "processing_photo": "Procesando…",
+    "status_escalated": "Escalada",
+    "status_resolved_rider": "Resuelta a tu favor",
+    "status_resolved_driver": "Resuelta a favor del conductor"
   },
 
   "notifications": {
@@ -1003,7 +1016,11 @@
     "your_lost_items": "Mis objetos perdidos",
     "no_lost_items": "No hay reportes de objetos perdidos",
     "view_details": "Ver detalles",
-    "already_reported": "Ya existe un reporte activo para este viaje"
+    "already_reported": "Ya existe un reporte activo para este viaje",
+    "feature_unavailable_desc": "Los reportes de objetos perdidos no están disponibles por ahora.",
+    "already_reported_desc": "Puedes ver su estado en el detalle del viaje.",
+    "not_reportable": "No se puede reportar un objeto perdido para este viaje",
+    "not_reportable_desc": "Solo los viajes completados con conductor asignado admiten reportes."
   },
   "recurring": {
     "title": "Viajes recurrentes",
@@ -1090,7 +1107,8 @@
     "weeks_ago_other": "Hace {{count}} semanas",
     "months_ago_one": "Hace {{count}} mes",
     "months_ago_many": "Hace {{count}} meses",
-    "months_ago_other": "Hace {{count}} meses"
+    "months_ago_other": "Hace {{count}} meses",
+    "loading": "Cargando..."
   },
   "delivery_trip": {
     "in_progress": "Tu paquete va en camino",
@@ -1120,5 +1138,9 @@
     "loading": "Cargando...",
     "ride_not_found": "Viaje no encontrado",
     "ride_not_found_desc": "El enlace del viaje no es válido o ha expirado."
+  },
+  "web": {
+    "ride_load_error": "Error al cargar el viaje",
+    "ride_not_found": "Viaje no encontrado"
   }
 }
