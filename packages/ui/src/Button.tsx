@@ -2,10 +2,14 @@ import React from 'react';
 import {
   Pressable,
   Text,
+  View,
   ActivityIndicator,
   type PressableProps,
+  type PressableStateCallbackType,
+  type StyleProp,
   type ViewStyle,
 } from 'react-native';
+import { useColorScheme } from 'nativewind';
 import { colors } from '@tricigo/theme';
 
 export interface ButtonProps extends Omit<PressableProps, 'children'> {
@@ -16,7 +20,28 @@ export interface ButtonProps extends Omit<PressableProps, 'children'> {
   fullWidth?: boolean;
   /** Force dark-background styling (dark active states, light text for ghost) */
   forceDark?: boolean;
+  /**
+   * What is missing for the button to work, shown under it while it is disabled
+   * ("Elige una categoría"). Screen readers read it as the button's hint and
+   * Android announces it when it changes. Hidden while the button is enabled or
+   * loading. Without it the button renders exactly as before, with no wrapper.
+   * With it the button sits in a wrapper `View` (full width with `fullWidth`):
+   * pass a string every render, empty when nothing is missing, so the wrapper
+   * stays, and put layout such as `flex-1` on a parent, not in `className`.
+   */
+  disabledReason?: string;
 }
+
+/**
+ * A disabled button is grey with a dark label instead of its colours at 50 %
+ * opacity: white on the faded orange was 1.9:1 (TG-100). The label passes 4.5:1
+ * on the grey fill and, for outline and ghost, on the app surfaces. Applied as
+ * inline style so it wins over the variant classes and a caller's className.
+ */
+export const buttonDisabledColors = {
+  light: { fill: colors.neutral[200], border: colors.neutral[300], label: colors.neutral[600] },
+  dark: { fill: colors.neutral[800], border: colors.neutral[700], label: colors.neutral[400] },
+} as const;
 
 const variantStyles = {
   primary: {
@@ -66,30 +91,49 @@ export function Button({
   loading = false,
   fullWidth = false,
   forceDark = false,
+  disabledReason,
   disabled,
   className,
   style,
   ...props
 }: ButtonProps & { className?: string }) {
+  const { colorScheme } = useColorScheme();
   const v = (forceDark && forceDarkVariantStyles[variant]) || variantStyles[variant];
   const s = sizeStyles[size];
-  const isDisabled = disabled || loading;
+  const isDisabled = !!disabled || loading;
+  // Loading keeps the variant's colours and shows the spinner: it is busy, not
+  // missing anything. Only a plain disabled button turns grey.
+  const looksDisabled = !!disabled && !loading;
+  const dc = buttonDisabledColors[forceDark || colorScheme === 'dark' ? 'dark' : 'light'];
+  const disabledContainer: ViewStyle | undefined = !looksDisabled
+    ? undefined
+    : variant === 'ghost'
+      ? { backgroundColor: 'transparent' }
+      : variant === 'outline'
+        ? { backgroundColor: 'transparent', borderColor: dc.border }
+        : { backgroundColor: dc.fill };
+  const pressableStyle = disabledContainer
+    ? typeof style === 'function'
+      ? (state: PressableStateCallbackType) => [style(state), disabledContainer]
+      : [style as StyleProp<ViewStyle>, disabledContainer]
+    : style;
+  const reason = looksDisabled && disabledReason?.trim() ? disabledReason.trim() : undefined;
 
-  return (
+  const button = (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={title}
-      accessibilityState={{ disabled: isDisabled }}
+      accessibilityState={loading ? { disabled: isDisabled, busy: true } : { disabled: isDisabled }}
       className={`
         flex-row items-center justify-center
         ${s.container} ${v.container}
         ${fullWidth ? 'w-full' : ''}
-        ${isDisabled ? 'opacity-50' : ''}
         ${className ?? ''}
       `}
       disabled={isDisabled}
-      style={style as ViewStyle}
+      style={pressableStyle}
       {...props}
+      {...(reason ? { accessibilityHint: reason } : null)}
     >
       {loading ? (
         <ActivityIndicator
@@ -100,9 +144,28 @@ export function Button({
       ) : null}
       <Text
         className={`${s.text} ${v.text} text-center`}
+        style={looksDisabled ? { color: dc.label } : undefined}
       >
         {title}
       </Text>
     </Pressable>
+  );
+
+  if (disabledReason === undefined) return button;
+
+  // The same wrapper whether the reason shows or not, so the button does not
+  // remount when it comes and goes. The live region (Android) says the new
+  // reason when it changes; the hint above reads it with the button.
+  return (
+    <View className={fullWidth ? 'w-full' : undefined}>
+      {button}
+      <View aria-live="polite">
+        {reason ? (
+          <Text className="text-sm mt-2 text-center" style={{ color: dc.label }}>
+            {reason}
+          </Text>
+        ) : null}
+      </View>
+    </View>
   );
 }

@@ -1,0 +1,167 @@
+// ============================================================
+// TG-100 — a disabled <Button> can be read, and can say what is missing.
+//
+// It used to be its own colours at 50 % opacity: white on the faded orange,
+// 1.9:1. Now it is grey with a dark label (light) or a light label (dark),
+// set inline so no className can win over it. `disabledReason` puts a short
+// line under it, read by screen readers with the button.
+// ============================================================
+
+import React from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import { getButton, isDisabled, press, renderScreen } from '@tricigo/screen-test/dom';
+import { Button, buttonDisabledColors, type ButtonProps } from '@tricigo/ui/Button';
+import { colors, cubanDark, cubanLight } from '@tricigo/theme';
+import { blend, contrast, toHex } from '../../__tests__/contrast';
+
+const AA = 4.5;
+
+function Harness(props: Partial<ButtonProps> & { className?: string }) {
+  return <Button title="Enviar reporte" onPress={() => undefined} {...props} />;
+}
+
+/** The element that paints the button's background, and the one with its label. */
+function parts(name = 'Enviar reporte') {
+  const button = getButton(name);
+  const label = Array.from(button.querySelectorAll<HTMLElement>('*')).find((el) => el.textContent === name && el.children.length === 0)!;
+  return { button, label, fill: getComputedStyle(button), labelColor: toHex(getComputedStyle(label).color) };
+}
+
+/** Props of the <Pressable> inside what Button returns (react-native-web drops accessibilityHint). */
+function pressableProps(props: ButtonProps): Record<string, unknown> {
+  // nativewind's useColorScheme is a plain function in the screen tests, so
+  // Button can be called outside a render to read the tree it returns.
+  let el = Button(props) as React.ReactElement<Record<string, unknown>>;
+  while (el.props.accessibilityRole !== 'button') {
+    const kids = React.Children.toArray(el.props.children as React.ReactNode) as React.ReactElement<Record<string, unknown>>[];
+    el = kids[0]!;
+  }
+  return el.props;
+}
+
+describe('disabled colours', () => {
+  it('the old disabled primary was unreadable (why this changed)', () => {
+    const fadedOrange = blend(colors.brand.orange, 0.5, '#FFFFFF');
+    expect(contrast('#FFFFFF', fadedOrange)).toBeLessThan(2);
+  });
+
+  it.each(['light', 'dark'] as const)('the %s label passes AA on the grey fill', (scheme) => {
+    const c = buttonDisabledColors[scheme];
+    expect(contrast(c.label, c.fill)).toBeGreaterThanOrEqual(AA);
+  });
+
+  it('the light label passes AA on the light surfaces (outline and ghost have no fill)', () => {
+    for (const bg of ['#FFFFFF', cubanLight.bg.paper, cubanLight.bg.elev2, colors.neutral[50], colors.neutral[100]]) {
+      expect(contrast(buttonDisabledColors.light.label, bg), bg).toBeGreaterThanOrEqual(AA);
+    }
+  });
+
+  it('the dark label passes AA on the dark surfaces', () => {
+    for (const bg of [cubanDark.bg.paper, cubanDark.bg.elev1, cubanDark.bg.elev2, colors.neutral[900], '#0d0d1a', '#1a1a2e', '#252540']) {
+      expect(contrast(buttonDisabledColors.dark.label, bg), bg).toBeGreaterThanOrEqual(AA);
+    }
+  });
+});
+
+describe('<Button disabled>', () => {
+  it('is grey with a readable label, at full opacity, and ignores a press', async () => {
+    const onPress = vi.fn();
+    await renderScreen(Harness, { disabled: true, onPress });
+    const { button, fill, labelColor } = parts();
+
+    expect(isDisabled(button)).toBe(true);
+    expect(toHex(fill.backgroundColor)).toBe(buttonDisabledColors.light.fill.toLowerCase());
+    expect(labelColor).toBe(buttonDisabledColors.light.label.toLowerCase());
+    expect(contrast(labelColor, toHex(fill.backgroundColor))).toBeGreaterThanOrEqual(AA);
+    expect(fill.opacity === '' || fill.opacity === '1').toBe(true);
+
+    await press(button);
+    expect(onPress).not.toHaveBeenCalled();
+  });
+
+  it('wins over a background the caller passes in style', async () => {
+    await renderScreen(Harness, { disabled: true, style: { backgroundColor: '#FF0000' } });
+    expect(toHex(parts().fill.backgroundColor)).toBe(buttonDisabledColors.light.fill.toLowerCase());
+  });
+
+  it('uses the dark greys with forceDark', async () => {
+    await renderScreen(Harness, { disabled: true, forceDark: true });
+    const { fill, labelColor } = parts();
+    expect(toHex(fill.backgroundColor)).toBe(buttonDisabledColors.dark.fill.toLowerCase());
+    expect(labelColor).toBe(buttonDisabledColors.dark.label.toLowerCase());
+  });
+
+  it('an outline button keeps no fill and gets a grey border', async () => {
+    await renderScreen(Harness, { disabled: true, variant: 'outline' });
+    const { fill, labelColor } = parts();
+    expect(fill.backgroundColor === 'transparent' || fill.backgroundColor === 'rgba(0, 0, 0, 0)').toBe(true);
+    expect(toHex(fill.borderTopColor)).toBe(buttonDisabledColors.light.border.toLowerCase());
+    expect(labelColor).toBe(buttonDisabledColors.light.label.toLowerCase());
+  });
+
+  it('an enabled button keeps its own colours', async () => {
+    await renderScreen(Harness, {});
+    const { button, labelColor } = parts();
+    expect(isDisabled(button)).toBe(false);
+    expect(labelColor).not.toBe(buttonDisabledColors.light.label.toLowerCase());
+    expect(pressableProps({ title: 'Enviar' }).accessibilityState).toEqual({ disabled: false });
+  });
+
+  it('a loading button keeps its colours, is busy and cannot be pressed', async () => {
+    const onPress = vi.fn();
+    await renderScreen(Harness, { loading: true, disabled: true, onPress, disabledReason: 'Falta algo' });
+    const { button, labelColor } = parts();
+    expect(isDisabled(button)).toBe(true);
+    expect(pressableProps({ title: 'Enviar', loading: true }).accessibilityState).toEqual({ disabled: true, busy: true });
+    expect(labelColor).not.toBe(buttonDisabledColors.light.label.toLowerCase());
+    expect(document.body.textContent).not.toContain('Falta algo');
+    await press(button);
+    expect(onPress).not.toHaveBeenCalled();
+  });
+});
+
+describe('disabledReason', () => {
+  const REASON = 'Elige una categoría.';
+
+  it('shows the reason under a disabled button, in a polite live region', async () => {
+    await renderScreen(Harness, { disabled: true, disabledReason: REASON });
+    const { button } = parts();
+    const live = document.querySelector('[aria-live="polite"]');
+    expect(live?.textContent).toBe(REASON);
+    // Under the button, not inside it: the button's name stays its title.
+    expect(button.contains(live)).toBe(false);
+    expect(button.compareDocumentPosition(live!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(button.getAttribute('aria-label')).toBe('Enviar reporte');
+  });
+
+  it('reads the reason as the button hint while disabled', () => {
+    expect(pressableProps({ title: 'Enviar', disabled: true, disabledReason: REASON }).accessibilityHint).toBe(REASON);
+  });
+
+  it('the reason text is readable', async () => {
+    await renderScreen(Harness, { disabled: true, disabledReason: REASON });
+    const reason = document.querySelector('[aria-live="polite"]')!.firstElementChild as HTMLElement;
+    const color = toHex(getComputedStyle(reason).color);
+    for (const bg of ['#FFFFFF', cubanLight.bg.paper, cubanLight.bg.elev2]) {
+      expect(contrast(color, bg), bg).toBeGreaterThanOrEqual(AA);
+    }
+  });
+
+  it('hides the reason, and its hint, once the button is enabled', async () => {
+    await renderScreen(Harness, { disabled: false, disabledReason: REASON });
+    expect(document.body.textContent).not.toContain(REASON);
+    expect(document.querySelector('[aria-live="polite"]')?.textContent).toBe('');
+    expect(pressableProps({ title: 'Enviar', disabledReason: REASON }).accessibilityHint).toBeUndefined();
+  });
+
+  it('a caller that does not pass it gets the button alone: no wrapper, no hint, no live region', async () => {
+    const { container } = await renderScreen(Harness, { disabled: true });
+    expect(container.querySelector('[aria-live]')).toBeNull();
+    expect(container.firstElementChild).toBe(getButton('Enviar reporte'));
+    expect(pressableProps({ title: 'Enviar', disabled: true })).not.toHaveProperty('accessibilityHint');
+  });
+
+  it("keeps a caller's own hint when there is no reason to show", () => {
+    expect(pressableProps({ title: 'Enviar', accessibilityHint: 'Envía el reporte' }).accessibilityHint).toBe('Envía el reporte');
+  });
+});
