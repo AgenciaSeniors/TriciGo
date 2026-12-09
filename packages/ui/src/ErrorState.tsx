@@ -30,10 +30,11 @@ export function ErrorState({
   const isDark = forceDark || colorScheme === 'dark';
 
   return (
-    // Grows to fill a screen, but never below its content. With flex-1 (basis 0)
-    // inside a parent with automatic height, Yoga gave the texts a height of 0 and
-    // the icon overflowed onto the header above.
-    <View className={`items-center justify-center p-8 ${className ?? ''}`} style={{ flexGrow: 1, flexBasis: 'auto' }}>
+    // Like flex-1, but the basis is the content. With flex-1 (basis 0) inside a
+    // parent with automatic height, Yoga gave the texts a height of 0 and the icon
+    // overflowed onto the header above. It still shrinks: in the chat, with the
+    // keyboard open on a small phone, the input bar below must stay on screen.
+    <View className={`items-center justify-center p-8 ${className ?? ''}`} style={{ flexGrow: 1, flexShrink: 1, flexBasis: 'auto' }}>
       {/* Double-ring error icon with subtle red glow */}
       <View
         className="items-center justify-center mb-5"

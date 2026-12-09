@@ -19,6 +19,8 @@ function expectRoomForTexts(title: string) {
   const style = getComputedStyle(getByText(title).parentElement!);
   expect(style.flexGrow).toBe('1');
   expect(style.flexBasis).toBe('auto');
+  // And it gives way when the room is short (the chat's input bar with the keyboard open).
+  expect(style.flexShrink).toBe('1');
 }
 
 beforeEach(async () => {
