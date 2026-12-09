@@ -59,6 +59,8 @@ Highest impact, no trade-offs, no extra data cost.
 
 **Route paints as you travel.** `ROUTE.progress` already exists in `mapStyles.ts:44` and is unused by the client; `useTripProgress` already computes the position along the polyline. Needs `lineMetrics: true` on the route source for a gradient, or a second clipped layer.
 
+> **Replaced by TG-69 (2026-12).** Painting the travelled stretch in green left the whole route on the map. Now the route is cut at the vehicle and only what is left is drawn (`routeAheadOf` in `packages/utils/src/geo.ts`, used through `useRouteAhead` in `RideMapView`), for the trip route during the trip and for the driver-to-pickup line. `ROUTE.progress`, the `routeProgress` prop and `lineMetrics` on the route source are gone.
+
 ## Wave 3 — The map has a world
 
 **Revised after investigation: the base style does not change.** The original plan was to swap `light-v11` for a style that shows shops. That would break offline maps silently. Packs are downloaded per style URL (`useDynamicOfflineMap.ts:101`) and their metadata records only `{tiles, lastUsedAt}` — no style. `ensurePack` reuses a pack by cell key alone and returns early, so after a style change every cached pack would be orphaned: holding tiles for the old style, never re-downloading. In Cuba that means losing the map exactly when connectivity is worst, with nothing surfaced to say why.

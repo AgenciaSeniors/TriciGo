@@ -1178,7 +1178,6 @@ export function RideActiveView() {
           // "arrives in 12 min" is nonsense — which is why the ETA card
           // below hides itself in the same states.
           driverEtaMinutes={tripProgress.isActive ? null : displayEtaMinutes}
-          routeProgress={tripProgress.isActive ? tripProgress.progressPercent / 100 : null}
           routeCoordinates={routeCoordinates}
           driverToPickupRoute={driverToPickupRoute}
           waypointLocations={waypointPoints}

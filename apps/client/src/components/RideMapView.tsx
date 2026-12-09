@@ -9,6 +9,7 @@ import { StopMarker } from '@tricigo/ui';
 import { useThemeStore } from '@/stores/theme.store';
 import { getMapFallbackCoordLngLat } from '@/config/demo';
 import { getMapboxGL, ensureMapboxToken, toLngLat as toCoord } from '@/lib/mapbox';
+import { useRouteAhead } from '@/hooks/useRouteAhead';
 import { computeBounds } from '@/lib/mapBounds';
 import { useAnimatedVehicles } from '@/hooks/useAnimatedVehicles';
 import { WebMapView } from './WebMapView';
@@ -105,9 +106,6 @@ interface RideMapViewProps {
   /** Minutes until the driver arrives, drawn in a bubble on the marker.
    *  Omit (or pass null) to draw no bubble. */
   driverEtaMinutes?: number | null;
-  /** How much of the route is behind you, 0-1. Paints that much of the line
-   *  in the progress colour. Omit while there's no trip underway. */
-  routeProgress?: number | null;
   /** Draw the places layer. Off while the rider is choosing nothing. */
   showPlaces?: boolean;
   /** A place on the map was chosen. Receives its name and [lng, lat]. */
@@ -184,7 +182,6 @@ function RideMapViewInner({
   onPickupDragEnd,
   onDropoffDragEnd,
   driverEtaMinutes,
-  routeProgress,
   showPlaces = false,
   onPlacePress,
   show3dBuildings = false,
@@ -539,31 +536,42 @@ function RideMapViewInner({
     return () => clearTimeout(timer);
   }, [dropoffLocation, onDropoffDragEnd]);
 
-  // Build route GeoJSON from coordinates (static — no animation)
-  const routeGeoJSON = useMemo(() => {
-    if (!routeCoordinates || routeCoordinates.length < 2) return null;
-    return {
-      type: 'Feature' as const,
-      geometry: {
-        type: 'LineString' as const,
-        coordinates: routeCoordinates.map(c => [c.longitude, c.latitude]),
-      },
-      properties: {},
-    };
-  }, [routeCoordinates]);
+  // TG-69: draw only what is left of each route, from the vehicle on; the
+  // stretch already travelled is not drawn at all. Cut where the marker is
+  // drawn (the interpolated coordinate), so the line starts right under it
+  // and shortens as it glides. The trip route is cut once the vehicle is on
+  // it (the trip is under way); the approach route always, since it only
+  // exists while the driver comes to the pickup. Bounds and the marker snap
+  // keep using the whole routes.
+  const tripUnderway = rideStatus === 'in_progress' || rideStatus === 'arrived_at_destination';
+  const routeAhead = useRouteAhead(routeCoordinates, renderedDriverCoord, tripUnderway);
+  const driverRouteAhead = useRouteAhead(driverToPickupRoute, renderedDriverCoord, true);
 
-  // Build driver-to-pickup route GeoJSON
-  const driverRouteGeoJSON = useMemo(() => {
-    if (!driverToPickupRoute || driverToPickupRoute.length < 2) return null;
+  // Build route GeoJSON from the part of the route still ahead
+  const routeGeoJSON = useMemo(() => {
+    if (!routeAhead || routeAhead.length < 2) return null;
     return {
       type: 'Feature' as const,
       geometry: {
         type: 'LineString' as const,
-        coordinates: driverToPickupRoute.map(toCoord),
+        coordinates: routeAhead.map(c => [c.longitude, c.latitude]),
       },
       properties: {},
     };
-  }, [driverToPickupRoute]);
+  }, [routeAhead]);
+
+  // Build driver-to-pickup route GeoJSON (the part still ahead)
+  const driverRouteGeoJSON = useMemo(() => {
+    if (!driverRouteAhead || driverRouteAhead.length < 2) return null;
+    return {
+      type: 'Feature' as const,
+      geometry: {
+        type: 'LineString' as const,
+        coordinates: driverRouteAhead.map(toCoord),
+      },
+      properties: {},
+    };
+  }, [driverRouteAhead]);
 
   // The prop arrives in bursts (15 s in production, 1 s in the demo
   // preview); this turns those jumps into motion.
@@ -1119,14 +1127,11 @@ function RideMapViewInner({
           </MapboxGL.ShapeSource>
         )}
 
-        {/* Route polyline — shadow + main line + travelled progress.
-            `lineMetrics` is what makes the progress layer's lineTrimOffset
-            work. Without it the trim is ignored and that layer paints the
-            WHOLE route green — wider and more opaque than the blue line
-            beneath it, so 2% into a trip the rider would see a fully
-            travelled route. The style validator gates on exactly this flag. */}
+        {/* Route polyline — shadow + main line. Only the part still ahead of
+            the vehicle (TG-69): the stretch travelled is cut off the
+            geometry, not painted over in another colour. */}
         {routeGeoJSON && (
-          <MapboxGL.ShapeSource id="route" lineMetrics shape={routeGeoJSON}>
+          <MapboxGL.ShapeSource id="route" shape={routeGeoJSON}>
             <MapboxGL.LineLayer
               id="routeShadow"
               style={{
@@ -1149,21 +1154,6 @@ function RideMapViewInner({
                 lineJoin: 'round',
               }}
             />
-            {routeProgress != null && routeProgress > 0 && (
-              <MapboxGL.LineLayer
-                id="routeProgress"
-                style={{
-                  lineColor: ROUTE.progress.color,
-                  lineWidth: ROUTE.progress.width,
-                  lineOpacity: ROUTE.progress.opacity,
-                  // Hide everything ahead of the driver; what stays painted
-                  // is the part already travelled.
-                  lineTrimOffset: [Math.min(1, Math.max(0, routeProgress)), 1],
-                  lineCap: 'round',
-                  lineJoin: 'round',
-                }}
-              />
-            )}
           </MapboxGL.ShapeSource>
         )}
 

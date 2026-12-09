@@ -49,7 +49,6 @@ export const ROUTE = {
   main: { color: '#3b82f6', width: 4, opacity: 0.75 },
   shadow: { color: '#000000', width: 6, opacity: 0.12, blur: 3 },
   driverTo: { color: '#93c5fd', width: 4, dashArray: [8, 5] as readonly number[] },
-  progress: { color: '#22c55e', width: 5, opacity: 0.9 },
 } as const;
 
 // ── Glassmorphism Tokens ─────────────────────────────────────

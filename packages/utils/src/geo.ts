@@ -360,6 +360,140 @@ export function snapDriverToRoute(
   };
 }
 
+/** What is left of a route once a vehicle is on it (see `routeAheadOf`). */
+export interface RouteAhead {
+  /** From the cut point (on the route) to the route's last point. One point
+   *  only when the vehicle is at the end: nothing left to draw. */
+  coordinates: GeoPoint[];
+  /** Meters along the route from its first point to the cut. Pass it back as
+   *  `fromDistanceM` on the next call for the same route. */
+  cutDistanceM: number;
+}
+
+export interface RouteAheadOptions {
+  /** The cut of the previous call on this same route. The new cut is never
+   *  behind it, and a candidate far ahead of it costs more (see below). */
+  fromDistanceM?: number | null;
+  /** A vehicle farther than this from the route does not move the cut: it
+   *  is off the route (a detour the live route has not caught up with yet,
+   *  or a GPS jump). Default 50 m. */
+  maxOffRouteM?: number;
+}
+
+/** Default for `RouteAheadOptions.maxOffRouteM`. */
+const ROUTE_AHEAD_MAX_OFF_ROUTE_M = 50;
+
+/**
+ * Cost per meter a candidate cut sits ahead of the previous one, added to its
+ * distance from the vehicle. A route can go through the same corner twice
+ * (around a block, out and back on one avenue): at that corner the second
+ * pass is as close to the vehicle as the first, and a plain "nearest point"
+ * would cut the whole loop away. With this cost the second pass only wins
+ * when the route between the two is more than 4 times longer than the
+ * straight line between them, which is a loop and not a road.
+ */
+const ROUTE_AHEAD_LOOKAHEAD_COST = 0.25;
+
+function isRoutePoint(p: GeoPoint | null | undefined): p is GeoPoint {
+  return !!p && Number.isFinite(p.latitude) && Number.isFinite(p.longitude);
+}
+
+/** Point at fraction `t` of segment a→b (linear in degrees, like the projection). */
+function lerpPoint(a: GeoPoint, b: GeoPoint, t: number): GeoPoint {
+  return {
+    latitude: a.latitude + t * (b.latitude - a.latitude),
+    longitude: a.longitude + t * (b.longitude - a.longitude),
+  };
+}
+
+/** Fraction of segment a→b (clamped to [0, 1]) closest to `p`, in a local
+ *  planar approximation (meters), as in `projectPointOnPolyline`. */
+function segmentProjectionT(p: GeoPoint, a: GeoPoint, b: GeoPoint): number {
+  const midLat = ((a.latitude + b.latitude) / 2) * (Math.PI / 180);
+  const kx = Math.cos(midLat);
+  const abx = (b.longitude - a.longitude) * kx;
+  const aby = b.latitude - a.latitude;
+  const apx = (p.longitude - a.longitude) * kx;
+  const apy = p.latitude - a.latitude;
+  const dot = abx * abx + aby * aby;
+  if (dot <= 0) return 0;
+  return Math.max(0, Math.min(1, (apx * abx + apy * aby) / dot));
+}
+
+/**
+ * TG-69: the part of `route` still ahead of a vehicle at `position`. The
+ * rider's map draws only this, so the stretch already travelled disappears
+ * behind the vehicle instead of staying on the map.
+ *
+ * The cut is the point of the route closest to the vehicle, with two rules
+ * so the line never jumps or flickers as the vehicle moves:
+ *   - it only moves forward from `fromDistanceM` (a GPS sample a few meters
+ *     behind does not grow the line back);
+ *   - a far-ahead candidate costs more (`ROUTE_AHEAD_LOOKAHEAD_COST`), so a
+ *     route through the same corner twice is cut at the pass the vehicle is
+ *     on.
+ * A vehicle more than `maxOffRouteM` from the route keeps the previous cut
+ * (or the whole route, the first time). Without a position, the same.
+ *
+ * Points that are not finite coordinates are ignored. Returns null when
+ * fewer than two are left: there is no line to cut.
+ */
+export function routeAheadOf(
+  route: readonly GeoPoint[] | null | undefined,
+  position: GeoPoint | null | undefined,
+  options: RouteAheadOptions = {},
+): RouteAhead | null {
+  const pts = (route ?? []).filter(isRoutePoint);
+  if (pts.length < 2) return null;
+
+  // Meters from the first point to each point.
+  const cum: number[] = [0];
+  for (let i = 1; i < pts.length; i++) {
+    cum.push(cum[i - 1]! + haversineDistance(pts[i - 1]!, pts[i]!));
+  }
+  const total = cum[cum.length - 1]!;
+
+  const prev = options.fromDistanceM;
+  const hasPrev = typeof prev === 'number' && Number.isFinite(prev);
+  const from = hasPrev ? Math.min(total, Math.max(0, prev)) : 0;
+  const maxOff = options.maxOffRouteM ?? ROUTE_AHEAD_MAX_OFF_ROUTE_M;
+
+  let cut = from;
+  if (isRoutePoint(position)) {
+    let bestCost = Infinity;
+    let bestAlong = from;
+    let bestOff = Infinity;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const segLen = cum[i + 1]! - cum[i]!;
+      // Entirely behind the previous cut.
+      if (cum[i + 1]! < from) continue;
+      const tFrom = segLen > 0 ? Math.max(0, (from - cum[i]!) / segLen) : 0;
+      const t = Math.min(1, Math.max(tFrom, segmentProjectionT(position, pts[i]!, pts[i + 1]!)));
+      const alongM = cum[i]! + t * segLen;
+      const offM = haversineDistance(position, lerpPoint(pts[i]!, pts[i + 1]!, t));
+      const cost = offM + (hasPrev ? ROUTE_AHEAD_LOOKAHEAD_COST * (alongM - from) : 0);
+      // Strict: on a tie the earlier point wins.
+      if (cost < bestCost) {
+        bestCost = cost;
+        bestAlong = alongM;
+        bestOff = offM;
+      }
+    }
+    if (bestOff <= maxOff) cut = Math.min(total, Math.max(from, bestAlong));
+  }
+
+  // The vehicle is at the end: only the last point is left.
+  if (cut >= total) return { coordinates: [pts[pts.length - 1]!], cutDistanceM: total };
+
+  // The segment the cut falls on (cum[i] <= cut < cum[i + 1]), then the cut
+  // point and every point after it.
+  let i = 0;
+  while (i < pts.length - 2 && cum[i + 1]! <= cut) i++;
+  const segLen = cum[i + 1]! - cum[i]!;
+  const cutPoint = segLen > 0 ? lerpPoint(pts[i]!, pts[i + 1]!, (cut - cum[i]!) / segLen) : pts[i]!;
+  return { coordinates: [cutPoint, ...pts.slice(i + 1)], cutDistanceM: cut };
+}
+
 /**
  * Average speeds in km/h per service type.
  * Calibrated for Cuban urban conditions:
