@@ -14,6 +14,7 @@
  *      point — which mis-fires on Cuba's dense parallel-street grid.
  */
 import { projectPointOnPolyline, type NavigationStep, type GeoPoint } from './geo';
+import type { TripLeg } from './tripLeg';
 
 /**
  * Spoken welcome + safety reminder played once at trip start (status →
@@ -101,17 +102,28 @@ function describeManeuver(step: NavigationStep): string {
 }
 
 /**
- * Plain-Spanish sentence for text-to-speech from a NavigationStep. Used for
- * the depart announce, the 50 m imminent announce, and arrival.
+ * Where an `arrive` step ends, for the voice: a passenger stop, the pickup or the
+ * destination. `leg` is the navigation's leg; without it the end is the destination.
  */
-export function buildSpokenInstruction(step: NavigationStep): string {
+function arrivalPlace(step: NavigationStep, leg?: TripLeg | null): string {
+  if (step.waypoint_index != null) return `a la Parada ${step.waypoint_index + 1}`;
+  return leg === 'pickup' ? 'al punto de recogida' : 'al destino';
+}
+
+/**
+ * Plain-Spanish sentence for text-to-speech from a NavigationStep. Used for
+ * the depart announce, the 50 m imminent announce, and the route's end.
+ *
+ * An `arrive` is spoken before the driver taps «Llegué», so it says the arrival is
+ * coming («Estás llegando…»), never that it happened (TG-78): «Llegaste…» is for
+ * the screen once the server confirmed the step.
+ */
+export function buildSpokenInstruction(step: NavigationStep, leg?: TripLeg | null): string {
   const { maneuver_type: type, name } = step;
   const street = name?.trim();
 
   if (type === 'arrive') {
-    return step.waypoint_index != null
-      ? `Llegaste a la Parada ${step.waypoint_index + 1}`
-      : 'Llegaste a tu destino';
+    return `Estás llegando ${arrivalPlace(step, leg)}`;
   }
   if (type === 'depart') {
     return street ? `Dirígete por ${street}` : 'Inicia el recorrido';
@@ -123,14 +135,16 @@ export function buildSpokenInstruction(step: NavigationStep): string {
  * Distance-prefixed variant ("En 200 metros, gira a la derecha por Calle X").
  * Used for the 200 m pre-announce.
  */
-export function buildSpokenInstructionWithDistance(step: NavigationStep, distance_m: number): string {
+export function buildSpokenInstructionWithDistance(
+  step: NavigationStep,
+  distance_m: number,
+  leg?: TripLeg | null,
+): string {
   const { maneuver_type: type } = step;
   const distText = `En ${distance_m} metros`;
 
   if (type === 'arrive') {
-    return step.waypoint_index != null
-      ? `${distText} llegarás a la Parada ${step.waypoint_index + 1}`
-      : `${distText} llegarás a tu destino`;
+    return `${distText} llegarás ${arrivalPlace(step, leg)}`;
   }
   return `${distText}, ${describeManeuver(step)}`;
 }

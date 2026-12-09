@@ -42,14 +42,34 @@ describe('buildSpokenInstruction — backward compatibility (existing behavior)'
       .toBe('Continúa recto por Malecón');
   });
 
+  // TG-78: an `arrive` is spoken 50 m before it and at the route's end, before the
+  // driver taps «Llegué»: it says the arrival is coming, never that it happened.
   it('arrive at destination', () => {
     expect(buildSpokenInstruction(mk({ maneuver_type: 'arrive', maneuver_modifier: '' })))
-      .toBe('Llegaste a tu destino');
+      .toBe('Estás llegando al destino');
+    expect(buildSpokenInstruction(mk({ maneuver_type: 'arrive' }), 'dropoff'))
+      .toBe('Estás llegando al destino');
+  });
+
+  it('arrive at the pickup names the pickup', () => {
+    expect(buildSpokenInstruction(mk({ maneuver_type: 'arrive' }), 'pickup'))
+      .toBe('Estás llegando al punto de recogida');
   });
 
   it('arrive at a passenger stop', () => {
     expect(buildSpokenInstruction(mk({ maneuver_type: 'arrive', waypoint_index: 0 })))
-      .toBe('Llegaste a la Parada 1');
+      .toBe('Estás llegando a la Parada 1');
+    expect(buildSpokenInstruction(mk({ maneuver_type: 'arrive', waypoint_index: 1 }), 'dropoff'))
+      .toBe('Estás llegando a la Parada 2');
+  });
+
+  it('never says an arrival happened', () => {
+    for (const leg of [undefined, 'pickup', 'dropoff'] as const) {
+      for (const waypoint_index of [undefined, 0]) {
+        expect(buildSpokenInstruction(mk({ maneuver_type: 'arrive', waypoint_index }), leg)).not.toMatch(/llegaste/i);
+        expect(buildSpokenInstructionWithDistance(mk({ maneuver_type: 'arrive', waypoint_index }), 80, leg)).not.toMatch(/llegaste/i);
+      }
+    }
   });
 
   it('depart with street', () => {
@@ -118,7 +138,19 @@ describe('buildSpokenInstructionWithDistance', () => {
 
   it('arrive at destination with distance', () => {
     expect(buildSpokenInstructionWithDistance(mk({ maneuver_type: 'arrive' }), 150))
-      .toBe('En 150 metros llegarás a tu destino');
+      .toBe('En 150 metros llegarás al destino');
+    expect(buildSpokenInstructionWithDistance(mk({ maneuver_type: 'arrive' }), 150, 'dropoff'))
+      .toBe('En 150 metros llegarás al destino');
+  });
+
+  it('arrive at the pickup with distance', () => {
+    expect(buildSpokenInstructionWithDistance(mk({ maneuver_type: 'arrive' }), 150, 'pickup'))
+      .toBe('En 150 metros llegarás al punto de recogida');
+  });
+
+  it('arrive at a passenger stop with distance', () => {
+    expect(buildSpokenInstructionWithDistance(mk({ maneuver_type: 'arrive', waypoint_index: 0 }), 150, 'dropoff'))
+      .toBe('En 150 metros llegarás a la Parada 1');
   });
 
   it('roundabout with exit and distance', () => {
