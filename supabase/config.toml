@@ -434,6 +434,11 @@ verify_jwt = false
 verify_jwt = false
 [functions.confirm-email]
 verify_jwt = false
+# 00706: both need the caller's session (the gateway checks it; the function reads the user).
+[functions.email-code]
+verify_jwt = true
+[functions.move-driver-phone]
+verify_jwt = true
 [functions.verify-otp]
 verify_jwt = false
 [functions.verify-whatsapp-otp]

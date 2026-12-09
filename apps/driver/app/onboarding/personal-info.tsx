@@ -13,14 +13,15 @@ import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { AnimatedCard } from '@tricigo/ui/AnimatedCard';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber } from '@tricigo/theme';
-import { authService, isRateLimitError, isSmsPausedError, referralService } from '@tricigo/api';
+import { authService, driverService, isRateLimitError, isSmsPausedError, referralService } from '@tricigo/api';
 import type { InviteCodeResult } from '@tricigo/api';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuthStore } from '@/stores/auth.store';
 import { useOnboardingStore } from '@/stores/onboarding.store';
 import { SwitchAccountFooter } from '@/components/onboarding/SwitchAccountFooter';
+import { SignupConflictModal, type SignupConflict } from '@/components/onboarding/SignupConflictModal';
 import { inviteCodeErrorMessage } from '@/utils/inviteCode';
-import { isValidEmail, sanitizeText, isValidCubanId, isValidCubanPhone, normalizeCubanPhone, isValidOTP, CUBA_PROVINCES, CUBA_MUNICIPALITIES, realEmail } from '@tricigo/utils';
+import { isValidEmail, sanitizeText, isValidCubanId, isValidCubanPhone, normalizeCubanPhone, isValidOTP, CUBA_PROVINCES, CUBA_MUNICIPALITIES, realEmail, signupConflictAction } from '@tricigo/utils';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 
 function useSteps() {
@@ -258,6 +259,8 @@ export default function PersonalInfoScreen() {
   const [sendingCode, setSendingCode] = useState(false);
   const [resendTimer, setResendTimer] = useState(0);
   const [pendingPhone, setPendingPhone] = useState('');
+  // 00706: the number or the carnet already belongs to another account.
+  const [conflict, setConflict] = useState<SignupConflict | null>(null);
 
   useEffect(() => {
     if (resendTimer <= 0) return;
@@ -351,6 +354,27 @@ export default function PersonalInfoScreen() {
     }
     const finalPhone = phone.trim().startsWith('+53') ? phone.trim() : `+53${phone.trim()}`;
     const normalizedPhone = normalizeCubanPhone(finalPhone);
+
+    // 00706: before any SMS, ask whether this number or this carnet already belongs
+    // to another account. A driver who changed number, or who came in with Google,
+    // lands here with an empty account: send them back to the one they have. The
+    // caller's own number is never "taken", so the shortcut below keeps working.
+    setSendingCode(true);
+    const conflicts = await driverService.checkSignupConflicts(normalizedPhone, identityNumber.trim());
+    setSendingCode(false);
+    const action = signupConflictAction(conflicts);
+    if (action === 'rate_limited') {
+      Toast.show({
+        type: 'error',
+        text1: t('signup_conflict.rate_limited', { defaultValue: 'Revisaste muchas veces seguidas. Espera una hora e intenta de nuevo.' }),
+        visibilityTime: 3500,
+      });
+      return;
+    }
+    if ((action === 'phone_taken' || action === 'identity_taken') && conflicts && conflicts !== 'rate_limited') {
+      setConflict({ kind: action, phone: normalizedPhone, identity: identityNumber.trim(), info: conflicts });
+      return;
+    }
 
     // Phone already verified for this account (OTP login, or linked earlier in
     // this onboarding) → no OTP round-trip needed.
@@ -880,6 +904,8 @@ export default function PersonalInfoScreen() {
           </View>
         </View>
       </Modal>
+
+      <SignupConflictModal conflict={conflict} onClose={() => setConflict(null)} />
     </Screen>
   );
 }

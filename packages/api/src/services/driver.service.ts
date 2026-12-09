@@ -21,7 +21,7 @@ import type {
   PaymentMethod,
   SelfieCheck,
 } from '@tricigo/types';
-import type { DriverStatus, RideStatus } from '@tricigo/types';
+import type { DriverStatus, RideStatus, SignupConflicts } from '@tricigo/types';
 import { logger } from '@tricigo/utils';
 import { AppError } from '../errors';
 import { getSupabaseClient } from '../client';
@@ -126,6 +126,39 @@ export const driverService = {
       .maybeSingle();
     if (error) throw error;
     return data as DriverProfile | null;
+  },
+
+  /**
+   * Whether the number and the carnet typed in onboarding are already on another
+   * account (00706 check_driver_signup_conflicts), asked BEFORE the SMS that
+   * verifies the number. 'rate_limited' after 10 checks in an hour. Null when the
+   * check cannot run (migration not applied, network): the form then goes on as
+   * before, and the carnet trigger and link-phone stay as backstops.
+   */
+  async checkSignupConflicts(
+    phone: string | null,
+    identity: string | null,
+  ): Promise<SignupConflicts | 'rate_limited' | null> {
+    try {
+      const supabase = getSupabaseClient();
+      const { data, error } = await supabase.rpc('check_driver_signup_conflicts', {
+        p_phone: phone,
+        p_identity: identity,
+      });
+      if (error) return null;
+      const r = (data ?? {}) as Record<string, unknown>;
+      if (r.error === 'rate_limited') return 'rate_limited';
+      if (r.error) return null;
+      return {
+        phoneTaken: r.phone_taken === true,
+        identityTaken: r.identity_taken === true,
+        phoneSuffix: typeof r.phone_suffix === 'string' ? r.phone_suffix : null,
+        emailMasked: typeof r.email_masked === 'string' ? r.email_masked : null,
+        recoverable: r.recoverable === true,
+      };
+    } catch {
+      return null;
+    }
   },
 
   /**

@@ -1483,6 +1483,104 @@ export const adminService = {
     return body.summary as PendingAccountSummary;
   },
 
+  /**
+   * Other driver profiles with the same carnet (00706). Admins and operators read
+   * every driver profile, and every stored carnet is a clean 11-digit string, so a
+   * plain equality finds them. Empty on any failure: the warning is a hint, not a gate.
+   */
+  async getIdentityDuplicates(
+    driverProfileId: string,
+    identityNumber: string,
+  ): Promise<{ id: string; userId: string; status: string; fullName: string; phone: string | null }[]> {
+    if (!/^\d{11}$/.test(identityNumber)) return [];
+    try {
+      const supabase = getSupabaseClient();
+      const { data, error } = await supabase
+        .from('driver_profiles')
+        .select('id, user_id, status, users!inner(full_name, phone)')
+        .eq('identity_number', identityNumber)
+        .neq('id', driverProfileId);
+      if (error) return [];
+      return ((data ?? []) as unknown as {
+        id: string;
+        user_id: string;
+        status: string;
+        users: { full_name: string | null; phone: string | null } | null;
+      }[]).map((r) => ({
+        id: r.id,
+        userId: r.user_id,
+        status: r.status,
+        fullName: r.users?.full_name ?? '',
+        phone: r.users?.phone ?? null,
+      }));
+    } catch {
+      return [];
+    }
+  },
+
+  /**
+   * Step 1 of moving a driver to a new number (00706 move-driver-phone, staff_preview):
+   * the account that already holds the number. The number must belong to an account
+   * that confirmed it by SMS (the driver signed in once with it); a number nobody
+   * proved is refused with number_not_verified. Changes nothing.
+   */
+  async previewDriverPhoneMove(
+    driverUserId: string,
+    newPhone: string,
+  ): Promise<{ userId: string; fullName: string; createdAt: string | null; blockers: string[] }> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.functions.invoke('move-driver-phone', {
+      body: { mode: 'staff_preview', driver_user_id: driverUserId, new_phone: newPhone },
+    });
+    if (error) {
+      const parsed = await readFunctionErrorBody(error);
+      const code = parsed?.error ?? 'move_failed';
+      throw new AppError(code, code, (error as { context?: Response }).context?.status ?? 400);
+    }
+    const holder = (data as {
+      holder?: { user_id: string; full_name?: string; created_at?: string | null; blockers?: string[] };
+    } | null)?.holder;
+    if (!holder) throw new AppError('move_failed', 'move_failed');
+    return {
+      userId: holder.user_id,
+      fullName: holder.full_name ?? '',
+      createdAt: holder.created_at ?? null,
+      blockers: holder.blockers ?? [],
+    };
+  },
+
+  /**
+   * Step 2 (mode staff): deletes the previewed account (only if it is still the one
+   * that holds the number, and still empty) and moves the driver to the number.
+   * Admin and operator. Throws AppError with the server's code: invalid_phone,
+   * reason_required, self, target_is_staff, not_a_driver, already_has_number,
+   * number_not_verified, holder_changed, target_not_empty (blockers in details),
+   * forbidden, phone_move_failed.
+   */
+  async moveDriverToPhone(
+    driverUserId: string,
+    newPhone: string,
+    reason: string,
+    expectedHolder: string,
+  ): Promise<{ deletedHolder: string | null }> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.functions.invoke('move-driver-phone', {
+      body: { mode: 'staff', driver_user_id: driverUserId, new_phone: newPhone, reason, expected_holder: expectedHolder },
+    });
+    if (error) {
+      const parsed = await readFunctionErrorBody(error);
+      const code = parsed?.error ?? 'move_failed';
+      throw new AppError(code, code, (error as { context?: Response }).context?.status ?? 400, {
+        blockers: parsed?.blockers ?? [],
+      });
+    }
+    const body = (data ?? {}) as { success?: boolean; deleted_holder?: string | null; error?: string };
+    if (body.error || body.success !== true) {
+      throw new AppError(body.error ?? 'move_failed', body.error ?? 'move_failed');
+    }
+    return { deletedHolder: body.deleted_holder ?? null };
+  },
+
   // ==================== RIDE DETAIL ====================
 
   async getRideDetail(rideId: string) {

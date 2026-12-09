@@ -255,6 +255,7 @@ export type { SupportContactResult, SupportPhoneStore } from './supportContact';
 export { apologyDiscountText, cubaDayMonth, missedRideApologyMessage } from './missedRideOutreach';
 export type { ApologyCoupon, MissedRideMessageInput } from './missedRideOutreach';
 export { EMAIL_NOTICE_SNOOZE_MS, emailNoticeVisible, emailNoticeErrorKey, profileEmailSavePlan } from './emailNotice';
+export { signupConflictAction, emailCodeErrorKey } from './driverRecovery';
 export type { EmailNoticeErrorKey } from './emailNotice';
 export { createLatestLoader } from './latestLoader';
 export type { LatestLoader } from './latestLoader';

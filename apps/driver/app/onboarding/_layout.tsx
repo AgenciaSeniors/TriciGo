@@ -23,6 +23,7 @@ export default function OnboardingLayout() {
       <Stack.Screen name="documents" options={{ title: t('onboarding.step_documents') }} />
       <Stack.Screen name="review" options={{ title: t('onboarding.step_review') }} />
       <Stack.Screen name="pending" options={{ title: '', headerBackVisible: false, headerLeft: () => null }} />
+      <Stack.Screen name="recover-account" options={{ title: t('recover.title', { defaultValue: 'Recuperar mi cuenta' }) }} />
     </Stack>
   );
 }

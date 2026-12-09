@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { View, Image, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -11,7 +11,6 @@ import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber } from '@tricigo/theme';
 import { authService, driverService } from '@tricigo/api';
-import { realEmail } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useOnboardingStore } from '@/stores/onboarding.store';
@@ -55,10 +54,6 @@ export default function ReviewScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [termsAccepted, setTermsAccepted] = useState(false);
-  // The address a confirmation link was already sent to from this screen. The store's
-  // user is only refreshed at the end of a successful submission, so without this a
-  // retry after a later step fails would send (and invalidate) a new link each time.
-  const linkSentForRef = useRef<string | null>(null);
   // Optional marketing consent. Unchecked for anyone who never answered
   // (null/undefined). A person who already answered — in the client app,
   // which shares this users row, or on an earlier submission of this form
@@ -107,27 +102,17 @@ export default function ReviewScreen() {
     setError('');
     try {
       // 1. Update user profile (name, email on users table)
-      const typedEmail = (personalInfo.email ?? '').trim();
-      const emailChanged =
-        !!typedEmail && typedEmail.toLowerCase() !== (realEmail(user.email) ?? '').toLowerCase();
       await authService.updateProfile(user.id, {
         full_name: personalInfo.full_name,
         email: personalInfo.email || null,
         phone: personalInfo.phone || undefined,
       });
 
-      // 1a. Since 00635 no receipt, status mail or contract reaches an address the
-      // driver never confirmed, and onboarding saved it without sending the link.
-      // Its own try/catch: a failure never blocks the submission (the home banner
-      // and Profile offer "Reenviar enlace").
-      if (emailChanged && linkSentForRef.current !== typedEmail.toLowerCase()) {
-        try {
-          await authService.addBackupEmail(typedEmail);
-          linkSentForRef.current = typedEmail.toLowerCase();
-        } catch (err) {
-          console.warn('Onboarding confirmation link error:', err);
-        }
-      }
+      // 1a. The address is confirmed later, with a code typed in the app (00706):
+      // the home banner and Profile open the code sheet. No mail is sent here,
+      // because a code expires in 10 minutes and the pending screen has nowhere to
+      // type it. Before 00706 this sent confirm-email's link, which whoever got the
+      // mail could open.
 
       // 1b. Marketing consent (optional). Written only when it differs from
       // what is on record, so an unchanged answer keeps its original date
@@ -191,6 +176,17 @@ export default function ReviewScreen() {
       router.replace('/onboarding/pending');
     } catch (err) {
       console.error('Onboarding submit error:', err);
+      // 00706: the carnet is already on another driver profile (an old app version, or
+      // the check in Datos personales could not run).
+      const e = err as { details?: string; message?: string } | null;
+      if (e?.details === 'identity_number_taken' || /identity_number_taken/.test(e?.message ?? '')) {
+        const msg = t('signup_conflict.taken_on_submit', {
+          defaultValue: 'Ese carnet ya está en otra cuenta de conductor. Vuelve a Datos personales para recuperarla, o escríbenos por WhatsApp.',
+        });
+        setError(msg);
+        Toast.show({ type: 'error', text1: msg, visibilityTime: 5000 });
+        return;
+      }
       setError(t('errors.generic'));
       // Consistent with other onboarding screens: global toast in case
       // the inline red text is below the fold.

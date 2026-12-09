@@ -7,6 +7,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdjustWalletModal, type WalletAccountType } from '@/components/ui/AdjustWalletModal';
 import { DeletePendingAccountModal } from '@/components/ui/DeletePendingAccountModal';
+import { MoveDriverPhoneDialog } from '@/components/ui/MoveDriverPhoneDialog';
 import { formatCUP, getErrorMessage } from '@tricigo/utils';
 import type {
   DriverProfile,
@@ -130,6 +131,13 @@ function AdminDriverDetailPage() {
   const [showAllEvents, setShowAllEvents] = useState(false);
   const [contract, setContract] = useState<DriverContract | null>(null);
   const [generatingContract, setGeneratingContract] = useState(false);
+  // 00706: other driver profiles with this carnet, the carnet-vs-photo check that
+  // gates approval, and the "Pasar a otro número" dialog.
+  const [identityDuplicates, setIdentityDuplicates] = useState<
+    { id: string; userId: string; status: string; fullName: string; phone: string | null }[]
+  >([]);
+  const [idMatchConfirmed, setIdMatchConfirmed] = useState(false);
+  const [movePhoneOpen, setMovePhoneOpen] = useState(false);
   const actionsMenuRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pendingUploadDocTypeRef = useRef<string | null>(null);
@@ -195,6 +203,21 @@ function AdminDriverDetailPage() {
       cancelled = true;
     };
   }, [driver?.documents]);
+
+  // 00706: the same carnet on another driver profile. A hint for the reviewer, never a gate.
+  const identityNumber = (driver?.profile as (DriverProfile & { identity_number?: string | null }) | undefined)?.identity_number ?? null;
+  const profileId = driver?.profile?.id ?? null;
+  useEffect(() => {
+    setIdentityDuplicates([]);
+    if (!profileId || !identityNumber) return;
+    let cancelled = false;
+    adminService.getIdentityDuplicates(profileId, identityNumber).then((rows) => {
+      if (!cancelled) setIdentityDuplicates(rows);
+    });
+    return () => { cancelled = true; };
+  }, [profileId, identityNumber]);
+  // A new driver page starts unchecked.
+  useEffect(() => { setIdMatchConfirmed(false); }, [id]);
 
   // Close actions menu on outside click
   useEffect(() => {
@@ -351,6 +374,14 @@ function AdminDriverDetailPage() {
     if (!id) return;
     // 00491: a driver cannot be approved without a registered active vehicle.
     // Block early with a clear message (the service + DB trigger enforce it too).
+    // 00706: nothing compares the typed carnet with its photo automatically.
+    if (!idMatchConfirmed) {
+      setActionsMenuOpen(false);
+      showToast('error', t('drivers.identity_check_required', {
+        defaultValue: 'Antes de aprobar, compara el número de carnet con la foto y marca la casilla en Documentos.',
+      }));
+      return;
+    }
     if (!driver?.vehicle) {
       setActionsMenuOpen(false);
       showToast('error', t('drivers.approve_needs_vehicle', {
@@ -515,9 +546,13 @@ function AdminDriverDetailPage() {
                   {canReview && (status === 'under_review' || status === 'pending_verification' || status === 'rejected' || status === 'suspended') && (
                     <button
                       onClick={handleApprove}
-                      disabled={actionLoading || !allDocsVerified}
+                      disabled={actionLoading || !allDocsVerified || !idMatchConfirmed}
                       className="w-full flex items-center gap-2 px-3 py-2 text-sm text-green-700 hover:bg-green-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-left"
-                      title={!allDocsVerified ? `Debe verificar los documentos requeridos (${requiredVerifiedCount}/${REQUIRED_DOC_TYPES.length})` : ''}
+                      title={!allDocsVerified
+                        ? `Debe verificar los documentos requeridos (${requiredVerifiedCount}/${REQUIRED_DOC_TYPES.length})`
+                        : !idMatchConfirmed
+                          ? t('drivers.identity_check_required', { defaultValue: 'Antes de aprobar, compara el número de carnet con la foto y marca la casilla en Documentos.' })
+                          : ''}
                     >
                       <CheckCircle2 size={14} />
                       {t('drivers.action_approve', { defaultValue: 'Aprobar conductor' })}
@@ -543,6 +578,21 @@ function AdminDriverDetailPage() {
                       <AlertTriangle size={14} />
                       {t('drivers.action_suspend', { defaultValue: 'Suspender conductor' })}
                     </button>
+                  )}
+
+                  {/* 00706: a driver who changed number — move the account to the new one. */}
+                  {canReview && (
+                    <>
+                      <div className="border-t border-line my-1" />
+                      <button
+                        onClick={() => { setMovePhoneOpen(true); setActionsMenuOpen(false); }}
+                        disabled={actionLoading}
+                        className="w-full flex items-center gap-2 px-3 py-2 text-sm text-ink hover:bg-surface-sunken disabled:opacity-40 transition-colors text-left"
+                      >
+                        <Phone size={14} />
+                        {t('drivers.move_phone', { defaultValue: 'Pasar a otro número' })}
+                      </button>
+                    </>
                   )}
 
                   {/* Wallet ops — money.act only */}
@@ -582,6 +632,33 @@ function AdminDriverDetailPage() {
         </div>
       </header>
 
+      {/* 00706: the same carnet is on another driver account. */}
+      {identityDuplicates.length > 0 && (
+        <div role="alert" className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <p className="font-medium flex items-center gap-2">
+            <AlertTriangle size={14} />
+            {t('drivers.identity_duplicate_title', { defaultValue: 'Este carnet también está en otra cuenta de conductor' })}
+          </p>
+          <ul className="mt-1 space-y-0.5">
+            {identityDuplicates.map((d) => (
+              <li key={d.id}>
+                <a href={`/drivers/${d.id}`} className="underline font-medium">
+                  {d.fullName || d.phone || d.id}
+                </a>
+                {' · '}
+                {t(STATUS_LABEL_KEY[d.status as DriverStatus] ?? 'drivers.status_unknown', { defaultValue: d.status })}
+                {d.phone ? ` · ${d.phone}` : ''}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 text-xs">
+            {t('drivers.identity_duplicate_hint', {
+              defaultValue: 'Si es la misma persona con un número nuevo, no apruebes esta cuenta: usa «Pasar a otro número» en la cuenta original.',
+            })}
+          </p>
+        </div>
+      )}
+
       {/* ─── Main grid ───────────────────────────────────── */}
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
         {/* ─── LEFT COLUMN ──────────────────────────────── */}
@@ -598,6 +675,29 @@ function AdminDriverDetailPage() {
                 </div>
               )}
             </div>
+
+            {/* 00706: the typed carnet next to the photos, and the check that gates approval. */}
+            {status !== 'approved' && (
+              <div className="mb-4 rounded-lg border border-line bg-surface-sunken px-3 py-2.5">
+                <p className="text-xs text-ink-muted">
+                  {t('drivers.identity_typed', { defaultValue: 'Número de carnet que escribió el conductor' })}
+                </p>
+                <p className="font-mono text-lg tracking-wider text-ink">{identityNumber ?? '—'}</p>
+                <label className="mt-2 flex items-start gap-2 text-sm text-ink cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={idMatchConfirmed}
+                    onChange={(e) => setIdMatchConfirmed(e.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    {identityNumber
+                      ? t('drivers.identity_matches_photo', { defaultValue: 'El número coincide con la foto del carnet' })
+                      : t('drivers.identity_missing_check', { defaultValue: 'No escribió número: revisé la foto del carnet' })}
+                  </span>
+                </label>
+              </div>
+            )}
 
             {/* Hidden file input shared by all doc upload buttons */}
             <input
@@ -1297,6 +1397,15 @@ function AdminDriverDetailPage() {
         loading={walletAdjusting}
         onCancel={() => setWalletModalOpen(false)}
         onConfirm={handleAdjustDriverQuota}
+      />
+
+      <MoveDriverPhoneDialog
+        open={movePhoneOpen}
+        driverUserId={profile.user_id}
+        driverName={profile.users.full_name || profile.users.phone}
+        currentPhone={profile.users.phone ?? null}
+        onClose={() => setMovePhoneOpen(false)}
+        onMoved={() => { setMovePhoneOpen(false); refreshDriver().catch(() => {}); }}
       />
 
       {/* Delete pending/empty account (frees phone for re-registration) */}

@@ -20,6 +20,7 @@ import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { authService } from '@tricigo/api';
 import { markLoginStarted } from '@/lib/authLink';
+import { useOpenSupportWhatsApp } from '@/hooks/useOpenSupportWhatsApp';
 import { isValidEmail } from '@tricigo/utils';
 import { colors, midnightEmber } from '@tricigo/theme';
 
@@ -29,6 +30,7 @@ export default function EmailLoginScreen() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [sent, setSent] = useState(false);
+  const openSupport = useOpenSupportWhatsApp();
 
   const handleSend = async () => {
     setError('');
@@ -90,9 +92,17 @@ export default function EmailLoginScreen() {
                 {t('auth.email_link_sent_body', {
                   email: email.trim(),
                   defaultValue:
-                    'Si {{email}} está registrado, te llegó un enlace para entrar. Vence en 1 hora y sirve una sola vez.',
+                    'Si confirmaste {{email}} en tu cuenta, te llegó un enlace para entrar. Vence en 1 hora. Si nunca lo confirmaste, no va a llegar: escríbenos por WhatsApp.',
                 })}
               </Text>
+              {/* 00706: the link only goes to a confirmed address, and most drivers never
+                  confirmed one. Without a way out they waited for a mail that never came. */}
+              <Button
+                title={t('auth.email_link_support', { defaultValue: 'Escribir a soporte' })}
+                variant="ghost"
+                onPress={openSupport}
+                className="mt-4"
+              />
             </View>
           ) : (
             <View className="flex-1">
@@ -106,7 +116,7 @@ export default function EmailLoginScreen() {
               >
                 {t('auth.email_login_description', {
                   defaultValue:
-                    'Te mandamos un enlace para entrar sin esperar el código por SMS. Funciona con el correo que confirmaste en tu perfil.',
+                    'Te mandamos un enlace para entrar sin esperar el SMS. Solo funciona con un correo que confirmaste en tu perfil.',
                 })}
               </Text>
 

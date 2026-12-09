@@ -20,10 +20,11 @@ import {
   normalizeCubanPhone,
   PACKAGE_CATEGORY_LABELS,
   realEmail,
-  emailNoticeErrorKey,
+  emailCodeErrorKey,
   profileEmailSavePlan,
 } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
+import { EmailCodeSheet } from '@/components/EmailCodeSheet';
 import { useDriverStore } from '@/stores/driver.store';
 import { ensurePickerPermission } from '@/lib/ensurePickerPermission';
 import { resizeImageForCrop } from '@/lib/compressDocument';
@@ -72,6 +73,8 @@ export default function EditProfileScreen() {
   const [avatarUrl, setAvatarUrl] = useState<string | null>(user?.avatar_url ?? null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [saving, setSaving] = useState(false);
+  // 00706: the new address is confirmed with a code typed here, right after saving.
+  const [codeSheetEmail, setCodeSheetEmail] = useState<string | null>(null);
   // Pending crop — when the user picks a photo, we open the AvatarCropModal
   // (parity D1 with client). Stays null until the modal confirms or cancels.
   const [pendingCrop, setPendingCrop] = useState<{ uri: string; width: number; height: number } | null>(null);
@@ -308,24 +311,20 @@ export default function EditProfileScreen() {
       // ese correo NO servía para entrar. Medido 2026-08-16: 63 de 90 conductores
       // tenían uno guardado así y durante el apagón de SMS del 15-ago (15 h sin
       // códigos) ninguno pudo usarlo. Ahora, cuando cambia, lo promovemos a
-      // identidad real y el conductor lo confirma por correo.
+      // identidad real y el conductor lo confirma con un código que escribe acá
+      // mismo (00706: el enlace lo podía abrir cualquiera que recibiera el correo).
       //
       // Va DESPUÉS del guardado y con su propio catch a propósito: si esto falla,
       // el nombre ya quedó guardado y no se pierde el trabajo del conductor. El
-      // correo nuevo solo lo escribe add-email-with-verification, así que si falla
-      // no queda guardado: la pantalla sigue abierta para reintentar.
+      // correo nuevo solo lo escribe email-code, así que si falla no queda
+      // guardado: la pantalla sigue abierta para reintentar.
       if (emailPlan.send) {
         try {
-          await authService.addBackupEmail(emailPlan.send);
+          await authService.sendEmailCode(emailPlan.send);
           setUser({ ...updated, email: emailPlan.send.toLowerCase() });
-          Alert.alert(
-            td('profile.backup_email_sent_title', { defaultValue: 'Confirma tu correo' }),
-            td('profile.backup_email_sent_body', {
-              email: emailPlan.send,
-              defaultValue:
-                'Te enviamos un enlace a {{email}}. Confírmalo y vas a poder entrar con tu correo cuando no te lleguen los códigos por SMS.',
-            }),
-          );
+          // The sheet closes the screen when it is done.
+          setCodeSheetEmail(emailPlan.send.toLowerCase());
+          return;
         } catch (err) {
           const code = (err as { code?: string } | null)?.code;
           Alert.alert(
@@ -334,7 +333,7 @@ export default function EditProfileScreen() {
               ? td('profile.backup_email_taken', {
                   defaultValue: 'Ese correo ya pertenece a otra cuenta de TriciGo. Prueba con otro.',
                 })
-              : t(emailNoticeErrorKey(code)),
+              : td(emailCodeErrorKey(code), { defaultValue: t('errors.generic') }),
           );
           return;
         }
@@ -560,6 +559,18 @@ export default function EditProfileScreen() {
 
       {/* Shared avatar crop modal — same UX as client (parity D1).
           Drag/zoom + circular guide + 384×384 JPEG q=0.7 output. */}
+      <EmailCodeSheet
+        visible={!!codeSheetEmail}
+        email={codeSheetEmail ?? ''}
+        alreadySent
+        onSend={() => authService.sendEmailCode(codeSheetEmail ?? '')}
+        onVerify={(code) => authService.verifyEmailCode(code)}
+        onClose={() => {
+          setCodeSheetEmail(null);
+          router.back();
+        }}
+      />
+
       <AvatarCropModal
         visible={pendingCrop !== null}
         imageUri={pendingCrop?.uri ?? null}

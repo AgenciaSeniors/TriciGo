@@ -72,6 +72,10 @@ export default defineConfig({
       '../../supabase/functions/admin-delete-pending-account/*.test.ts',
       // team-invitation-code (00664): supabase-js and the rate limiter replaced with vi.mock, Deno stubbed.
       '../../supabase/functions/team-invitation-code/*.test.ts',
+      // email-code and move-driver-phone (00706): supabase-js and the rate limiter replaced
+      // with vi.mock, fetch and Deno stubbed.
+      '../../supabase/functions/email-code/*.test.ts',
+      '../../supabase/functions/move-driver-phone/*.test.ts',
       // storage-upload (TG-25): supabase-js replaced with vi.mock (tables and Storage), Deno stubbed.
       '../../supabase/functions/storage-upload/*.test.ts',
       // process-sms-dlr and check-sms-balance (TG-29, 00710): supabase-js and fetch replaced, Deno stubbed.
