@@ -40,6 +40,14 @@
     "error_region": "Card payments aren't available from your country. Ask someone abroad to top up for you."
   },
   "offline": "No connection — check your network.",
+  "cookie_consent": {
+    "label": "Cookie notice",
+    "title": "Cookies on TriciGo",
+    "body": "We use essential cookies so the site works. If you accept, we also use PostHog to measure how the site is used and improve it. You can change your choice at any time.",
+    "accept": "Accept",
+    "essential_only": "Essential only",
+    "more": "Learn more"
+  },
   "support": {
     "title": "Support",
     "new_ticket": "+ New ticket",
