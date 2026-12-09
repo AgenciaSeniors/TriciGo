@@ -73,6 +73,9 @@ export interface DeliveryFormProblem {
  *  them the delivery details are refused after the ride exists. */
 export const DELIVERY_MAX_DESCRIPTION = 1000;
 export const DELIVERY_MAX_RECIPIENT_NAME = 200;
+/** The special instructions are optional, with the same API limit: the forms
+ *  stop the field there (cross-review TG-117, R2). */
+export const DELIVERY_MAX_INSTRUCTIONS = 1000;
 const MAX_WEIGHT_KG = 1000;
 
 /**

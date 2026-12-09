@@ -5,7 +5,7 @@ import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { useTranslation } from '@tricigo/i18n';
-import { formatTRC, formatTRCasUSD, formatCUP, findNearestPreset, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME } from '@tricigo/utils';
+import { formatTRC, formatTRCasUSD, formatCUP, findNearestPreset, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS } from '@tricigo/utils';
 import type { LocationPreset, VehicleCargoCapabilities } from '@tricigo/utils';
 import { rideService, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, type SignupPromotion } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug, PaymentMethod, NearbyVehicle, VehicleType, CorporateAccount, PackageCategory, RidePreferences } from '@tricigo/types';
@@ -1695,7 +1695,7 @@ export default function BookPage() {
                 {/* Instructions */}
                 <div>
                   <label htmlFor="delivery-instructions" style={labelStyle}>Instrucciones especiales</label>
-                  <input id="delivery-instructions" type="text" value={deliveryDetails.special_instructions}
+                  <input id="delivery-instructions" type="text" value={deliveryDetails.special_instructions} maxLength={DELIVERY_MAX_INSTRUCTIONS}
                     onChange={(e) => setDeliveryDetails(d => ({ ...d, special_instructions: e.target.value }))}
                     placeholder="Ej: Tocar timbre, preguntar por Juan..."
                     style={{ ...inputBase, border: '1px solid var(--border)' }}

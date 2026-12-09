@@ -75,6 +75,24 @@ interface PostgrestLikeError {
 
 type CargoDeliveryInput = NonNullable<CreateRideParams['delivery_details']>;
 
+/** A createRideSchema failure in the package details, as a sentence for the
+ *  rider, or null when no package field failed. Too long names the field and
+ *  its limit (the forms stop each field there); anything else is generic. */
+function deliveryValidationSentence(issues: unknown): string | null {
+  if (!Array.isArray(issues)) return null;
+  const issue = (issues as Array<{ path?: unknown[]; code?: string; maximum?: unknown }>)
+    .find((i) => Array.isArray(i.path) && i.path[0] === 'delivery_details');
+  if (!issue) return null;
+  const field = issue.path?.[1];
+  const max = typeof issue.maximum === 'number' || typeof issue.maximum === 'bigint' ? String(issue.maximum) : null;
+  if (issue.code === 'too_big' && max) {
+    if (field === 'special_instructions') return `Las instrucciones especiales pueden tener hasta ${max} caracteres.`;
+    if (field === 'package_description') return `La descripción del paquete puede tener hasta ${max} caracteres.`;
+    if (field === 'recipient_name') return `El nombre del destinatario puede tener hasta ${max} caracteres.`;
+  }
+  return 'Revisa los datos del paquete y del destinatario.';
+}
+
 /** The package details of a delivery, as createRide received them, in the
  *  shape deliveryDetailsRow and createDeliveryDetails take. */
 function cargoDeliveryParams(d: CargoDeliveryInput): Omit<CreateDeliveryParams, 'ride_id'> {
@@ -715,7 +733,18 @@ export const rideService = {
       }
     }
 
-    const validParams = validate(createRideSchema, params);
+    let validParams: ReturnType<typeof createRideSchema.parse>;
+    try {
+      validParams = validate(createRideSchema, params);
+    } catch (err) {
+      // A package field the API does not take (cross-review TG-117, R2): the
+      // forms showed "Verifica origen y destino" for it. Name the field.
+      const sentence = err instanceof ValidationError ? deliveryValidationSentence(err.details?.issues) : null;
+      if (sentence) {
+        throw new AppError(sentence, 'DELIVERY_DETAILS_INVALID', 400, (err as AppError).details);
+      }
+      throw err;
+    }
 
     const supabase = getSupabaseClient();
 

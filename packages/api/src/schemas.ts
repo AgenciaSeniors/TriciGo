@@ -96,6 +96,8 @@ export const createRideSchema = z.object({
   // discount is computed server-side (trigger 00347) — not trusted here.
   share_ride: z.boolean().optional(),
   declared_passengers: z.number().int().min(1).max(8).optional(),
+  // The limits of the delivery forms (DELIVERY_MAX_* in @tricigo/utils
+  // deliveryForm.ts); src/__tests__/deliveryLimits.test.ts keeps them equal.
   delivery_details: z.object({
     package_description: z.string().min(1).max(1000),
     recipient_name: z.string().min(1).max(200),
