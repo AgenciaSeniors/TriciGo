@@ -208,7 +208,7 @@ BEGIN
     ('sms_digits_login_detail',   to_jsonb(v_detail))
   ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
 
-  -- Lo último que se le dijo al equipo, aparte del estado (como 00710): un aviso cuenta recién
+  -- Lo último que se le dijo al equipo, aparte del estado (como 00712): un aviso cuenta recién
   -- cuando salió. Si todos sus correos respondieron con error, no llegó: se vuelve a mandar,
   -- como mucho cada 10 min. Uno sin respuesta todavía, o ya podada, cuenta como llegado.
   SELECT value #>> '{}' INTO v_told FROM platform_config WHERE key = 'sms_digits_login_alerted_status';
