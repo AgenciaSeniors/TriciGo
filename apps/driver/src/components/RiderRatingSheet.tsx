@@ -6,6 +6,7 @@ import { Button } from '@tricigo/ui/Button';
 import { Input } from '@tricigo/ui/Input';
 import { Avatar } from '@tricigo/ui/Avatar';
 import { Card } from '@tricigo/ui/Card';
+import { Ionicons } from '@expo/vector-icons';
 import { triggerSelection, trackEvent } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { reviewService, useFeatureFlag, blockService } from '@tricigo/api';
@@ -142,6 +143,23 @@ export function RiderRatingSheet({
 
   return (
     <Card forceDark variant="filled" padding="md" className="w-full">
+      {/* Blocking is about this rider, so it sits by their name, away from
+          "Omitir" at the bottom, where a hurried tap could land (TG-114). */}
+      <View className="flex-row justify-end">
+        <Pressable
+          onPress={handleBlockRider}
+          hitSlop={8}
+          className="flex-row items-center"
+          accessibilityRole="button"
+          accessibilityLabel={t('block.block_rider', { defaultValue: 'Bloquear pasajero' })}
+        >
+          <Ionicons name="ban-outline" size={14} color="#F87171" />
+          <Text variant="caption" style={{ color: '#F87171', marginLeft: 4 }}>
+            {t('block.block_rider', { defaultValue: 'Bloquear pasajero' })}
+          </Text>
+        </Pressable>
+      </View>
+
       {/* Rider avatar + name */}
       <View className="items-center mb-4">
         <Avatar uri={riderAvatarUrl} size={64} name={riderName} />
@@ -250,23 +268,12 @@ export function RiderRatingSheet({
         )}
         <Button
           title={t('ride.skip_rating', { defaultValue: 'Omitir' })}
-          variant="outline"
+          variant="ghost"
           size="md"
           fullWidth
           forceDark
           onPress={onSkip}
         />
-        <Pressable
-          onPress={handleBlockRider}
-          hitSlop={8}
-          className="items-center pt-1"
-          accessibilityRole="button"
-          accessibilityLabel={t('block.block_rider', { defaultValue: 'Bloquear pasajero' })}
-        >
-          <Text variant="bodySmall" style={{ color: '#F87171' }}>
-            {t('block.block_rider', { defaultValue: 'Bloquear pasajero' })}
-          </Text>
-        </Pressable>
       </View>
     </Card>
   );
