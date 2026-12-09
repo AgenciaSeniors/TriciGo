@@ -211,12 +211,12 @@ export default function ChatScreen() {
           onPress: async () => {
             try {
               if (user?.id && rideId) {
-                await incidentService.createSafetyReport({
-                  ride_id: rideId,
-                  reported_by: user.id,
-                  against_user_id: targetId,
-                  type: 'driver_behavior',
-                  description: 'Reportado por el pasajero desde el chat del viaje.',
+                // Shared with the web's chat and ride detail (TG-18).
+                await incidentService.reportRideDriver({
+                  rideId,
+                  reporterId: user.id,
+                  driverUserId: targetId,
+                  origin: 'chat',
                 });
               }
               triggerHaptic('success');

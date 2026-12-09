@@ -511,7 +511,28 @@
     "menu_blog": "Blog",
     "logout": "Sign out",
     "logging_out": "Signing out...",
-    "menu_aria": "Profile menu"
+    "menu_aria": "Profile menu",
+    "menu_blocked_users": "Blocked users"
+  },
+  "driver_safety": {
+    "title": "Safety",
+    "card_desc": "If something wasn't right with the driver, you can block or report them.",
+    "menu_label": "Safety options",
+    "blocking": "Blocking...",
+    "blocked_ok": "Driver blocked. You won't be matched with this driver again.",
+    "report": "Report driver",
+    "reporting": "Sending report...",
+    "reported": "Report sent",
+    "report_confirm_title": "Report this driver?",
+    "report_confirm_msg": "We'll send this ride to our safety team for review.",
+    "reported_ok": "Report sent. Our safety team will review it.",
+    "action_failed": "Couldn't complete that. Please try again."
+  },
+  "blocked_users": {
+    "load_error": "Couldn't load your blocked users.",
+    "retry": "Retry",
+    "unblock_failed": "Couldn't unblock. Please try again.",
+    "unblocking": "Unblocking..."
   },
   "trusted_contacts": {
     "title": "Trusted contacts",

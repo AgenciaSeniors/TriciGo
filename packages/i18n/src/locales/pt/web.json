@@ -511,7 +511,28 @@
     "menu_blog": "Blog",
     "logout": "Sair",
     "logging_out": "Saindo...",
-    "menu_aria": "Menu do perfil"
+    "menu_aria": "Menu do perfil",
+    "menu_blocked_users": "Usuários bloqueados"
+  },
+  "driver_safety": {
+    "title": "Segurança",
+    "card_desc": "Se algo não foi bem com o motorista, você pode bloqueá-lo ou denunciá-lo.",
+    "menu_label": "Opções de segurança",
+    "blocking": "Bloqueando...",
+    "blocked_ok": "Motorista bloqueado. Você não será mais pareado com este motorista.",
+    "report": "Denunciar motorista",
+    "reporting": "Enviando denúncia...",
+    "reported": "Denúncia enviada",
+    "report_confirm_title": "Denunciar motorista?",
+    "report_confirm_msg": "Enviaremos esta corrida para a nossa equipe de segurança revisar.",
+    "reported_ok": "Denúncia enviada. Nossa equipe de segurança vai revisá-la.",
+    "action_failed": "Não foi possível concluir. Tente novamente."
+  },
+  "blocked_users": {
+    "load_error": "Não foi possível carregar os usuários bloqueados.",
+    "retry": "Tentar novamente",
+    "unblock_failed": "Não foi possível desbloquear. Tente novamente.",
+    "unblocking": "Desbloqueando..."
   },
   "trusted_contacts": {
     "title": "Contatos de confiança",
