@@ -247,6 +247,29 @@ describe('googlePlacesAutocomplete cleans the address (TG-105)', () => {
     expect(r?.address).toBe("Calle O'Reilly #304, La Habana");
   });
 
+  // Cross-review round 2, R1: a municipality with a number is no street.
+  it('writes "402 Santa Catalina, 10 de Octubre" the Cuban way, name and address', async () => {
+    stubGoogle([{ placeId: 'sc402', mainText: '402 Santa Catalina', types: ['street_address'], address: '402 Santa Catalina, 10 de Octubre, La Habana, Cuba' }]);
+    const [r] = await googlePlacesAutocomplete('santa catalina 402', CONFIG);
+    expect(r?.place_name).toBe('Calle Santa Catalina #402');
+    expect(r?.address).toBe('Calle Santa Catalina #402, 10 de Octubre, La Habana');
+  });
+
+  // Cross-review round 2, R3: a named street, or a street after a neighbourhood, is kept.
+  it('keeps San Rafael and Calle 100 after a Plus code, and flags a row with only places', async () => {
+    stubGoogle([
+      { placeId: 'sr', mainText: 'Tienda La Época', types: ['store'], address: '4JG2+X45, San Rafael, La Habana, Cuba' },
+      { placeId: 'vc', mainText: 'Café Cien', types: ['cafe'], address: '4JG2+X45, Vedado, Calle 100, La Habana, Cuba', lat: 23.14 },
+      { placeId: 'pz', mainText: 'Café Plaza', types: ['cafe'], address: '4JG2+X45, Plaza de la Revolución, La Habana, Cuba', lat: 23.15 },
+    ]);
+    const out = await googlePlacesAutocomplete('tienda', CONFIG);
+    expect(out.map((r) => [r.address, r.addressNeedsStreet ?? false])).toEqual([
+      ['San Rafael, La Habana', false],
+      ['Vedado, Calle 100, La Habana', false],
+      ['Plaza de la Revolución, La Habana', true],
+    ]);
+  });
+
   // Cross-review round 1, R3: a Plus code before a street does not lose it.
   it('keeps the street that follows a Plus code, and does not flag the row', async () => {
     stubGoogle([{ placeId: 'c100', mainText: 'Taller Calle 100', types: ['car_repair'], address: '4JG2+X45, Calle 100, La Habana 10100, Cuba' }]);
@@ -304,6 +327,8 @@ describe('address-text.ts stays the same as @tricigo/utils (TG-105 mirror)', () 
     'Línea e/ Avenida de los Presidentes (Calle G) y Avenida de los Presidentes',
     "304 O'Reilly, Calle O'Reilly #304, La Habana", '5 Esquinas, Habana 104, La Habana, Cuba',
     '4JG2+X45, Plaza de la Revolución, La Habana', '4JG2+X45, Vedado, La Habana 10400, Cuba', '4JG2+X45 Calle 100',
+    '402 Santa Catalina, 10 de Octubre, La Habana, Cuba', '4JG2+X45, San Rafael, La Habana, Cuba',
+    '4JG2+X45, Vedado, Calle 100, La Habana, Cuba', '4JG2+X45, Reparto Eléctrico, Arroyo Naranjo', 'Cerro', 'San Rafael',
   ];
   it('cleans every case the same way', () => {
     for (const c of CASES) {
@@ -311,6 +336,7 @@ describe('address-text.ts stays the same as @tricigo/utils (TG-105 mirror)', () 
       expect(efText.cleanPlaceName(c)).toBe(appText.cleanPlaceName(c));
       expect(efText.addressLostItsStreet(c)).toBe(appText.addressLostItsStreet(c));
       expect(efText.isValidStreetLine(c)).toBe(appText.isValidStreetLine(c));
+      expect(efText.isCubanPlaceName(c)).toBe(appText.isCubanPlaceName(c));
     }
     expect(efText.cubanStreetLine('Línea', ['Avenida de los Presidentes (Calle G)', 'Avenida de los Presidentes']))
       .toBe(appText.cubanStreetLine('Línea', ['Avenida de los Presidentes (Calle G)', 'Avenida de los Presidentes']));

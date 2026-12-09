@@ -116,6 +116,7 @@ export {
   cleanAddressText,
   cleanPlaceName,
   cleanResultName,
+  isCubanPlaceName,
   isPlusCode,
   isCoordinateText,
   addressLostItsStreet,

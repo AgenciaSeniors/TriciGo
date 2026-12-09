@@ -13,6 +13,7 @@
 
 import { haversineDistance, searchOriginInCuba, computeSpecificity, tricigoCategoryEmoji, isGenericStreetAddress, isSameSearchPlace, parseCornerQuery, parseCubanAddress, findNearestPreset, type SearchBoxResult } from './geo';
 import { addressLostItsStreet, cleanAddressText, streetIdentityKeys } from './addressText';
+import { HAVANA_RIDER_NEIGHBOURHOODS } from './cubanPlaceNames';
 import { stripAccents, fuzzyMatch } from './fuzzyMatch';
 import { CUBA_PROVINCES, CUBA_MUNICIPALITIES } from './cuba-geo';
 
@@ -234,15 +235,6 @@ export const ZONE_LEVEL_CATEGORIES: ReadonlySet<string> = new Set([
   'place', 'district', 'region', 'postcode',
 ]);
 
-/** Havana neighbourhoods riders name as a destination on their own. Only the
- *  ones that are NOT already a municipality in `CUBA_MUNICIPALITIES`. */
-const HAVANA_NEIGHBOURHOODS = [
-  'vedado', 'nuevo vedado', 'miramar', 'siboney', 'kohly', 'lawton',
-  'santos suarez', 'la vibora', 'vibora', 'alamar', 'cojimar', 'santa fe',
-  'jaimanitas', 'el cerro', 'luyano', 'casino deportivo', 'reparto flores',
-  'buenavista', 'almendares', 'la lisa', 'fontanar', 'mantilla', 'parraga',
-];
-
 let zoneNameSet: Set<string> | null = null;
 function knownZoneNames(): Set<string> {
   if (zoneNameSet) return zoneNameSet;
@@ -251,7 +243,9 @@ function knownZoneNames(): Set<string> {
   for (const list of Object.values(CUBA_MUNICIPALITIES)) {
     for (const m of list) names.add(stripAccents(m.label.toLowerCase()));
   }
-  for (const n of HAVANA_NEIGHBOURHOODS) names.add(n);
+  // Havana neighbourhoods riders name as a destination on their own (the list
+  // lives with the address cleaner's place names, TG-105).
+  for (const n of HAVANA_RIDER_NEIGHBOURHOODS) names.add(n);
   zoneNameSet = names;
   return names;
 }

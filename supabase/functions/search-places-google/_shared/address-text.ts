@@ -11,6 +11,8 @@
 // EF cleans it before caching, so every client gets the Cuban form.
 // ============================================================
 
+import { CUBAN_PLACE_NAMES } from './cuban-place-names.ts';
+
 function stripAccents(s: string): string {
   return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
@@ -79,28 +81,35 @@ function cleanSegmentTokens(segment: string): string {
   return kept.join(' ');
 }
 
-/**
- * Words that start a street line and never a town: "plaza", "parque" and
- * "reparto" are left out on purpose, because "Plaza de la Revolución" is a
- * municipality and a reparto is a neighbourhood.
- */
-const STREET_LINE_WORD = /^(?:calle|avenida|ave\.?|av\.?|calzada|callej[oó]n|paseo|carretera|autopista|boulevard|bulevar|blvd\.?|camino|sendero|pasaje|malec[oó]n|l[ií]nea|ampliaci[oó]n|prolongaci[oó]n|v[ií]a|circunvalaci[oó]n|km\.?|kil[oó]metro)\b/i;
+/** A name that says it is a place: "Reparto Eléctrico", "Rpto. Kohly", "Barrio Chino", "Municipio Playa". */
+const PLACE_PREFIX = /^(?:reparto|rpto\.?|barrio|municipio|provincia|consejo popular)\s/;
+
+let placeNames: Set<string> | null = null;
 
 /**
- * Whether a segment of an address is a street line and not a town, a
- * neighbourhood or a venue name: it carries a number ("Calle 100", "Obispo
- * 302"), starts with a street word ("Calzada del Cerro"), or is a corner or a
- * block ("Neptuno y Galiano", "23 e/ L y M"). "La Habana", "Vedado" and
- * "Plaza de la Revolución" are not. A named street with none of those marks
- * ("Neptuno") does not count either: the callers then err on the side of
- * building the street line from the coordinates.
+ * Whether a segment of an address names a Cuban place and not a street: a
+ * province, a municipality or a neighbourhood from `CUBAN_PLACE_NAMES`
+ * ("La Habana", "10 de Octubre", "Plaza de la Revolución", "Cerro",
+ * "Vedado"), compared without accents or case, or a name that says it is one
+ * ("Reparto Eléctrico"). That list leaves out every neighbourhood that is also
+ * a street name, so "San Rafael" counts as the street.
+ */
+export function isCubanPlaceName(segment: string | null | undefined): boolean {
+  const key = collapseSpaces(stripAccents((segment ?? '').toLowerCase()));
+  if (!key) return false;
+  if (PLACE_PREFIX.test(key)) return true;
+  if (!placeNames) placeNames = new Set(CUBAN_PLACE_NAMES);
+  return placeNames.has(key);
+}
+
+/**
+ * Whether a segment of an address is the street line: whatever is not a
+ * Cuban place ("Calle 100", "San Rafael", "Neptuno y Galiano", "Cuba e/
+ * Obrapía y Lamparilla"). The country and postal codes are gone by then.
  */
 function looksLikeStreet(segment: string): boolean {
   const s = collapseSpaces(segment);
-  if (!s) return false;
-  if (/\d/.test(s)) return true;
-  if (STREET_LINE_WORD.test(s)) return true;
-  return /\S\s+(?:e\/|entre|y|esq\.?|esquina)\s+\S/i.test(s);
+  return !!s && !isCubanPlaceName(s);
 }
 
 /** The street a street line starts with: "Cuba e/ Obrapía y Lamparilla" → "Cuba", "Calle O'Reilly #304" → "Calle O'Reilly". */
@@ -185,8 +194,9 @@ function cleanText(raw: string | null | undefined, reorderNumber: boolean): stri
  *  - A raw coordinate pair is not an address: it becomes "".
  *  - The country ("Cuba") and postal codes ("La Habana 10100") are dropped.
  *  - A leading house number moves behind its street: "402 Cuba" →
- *    "Calle Cuba #402". Not when a street line follows it: then the leading
- *    text is a name ("304 O'Reilly, Calle O'Reilly #304" stays).
+ *    "Calle Cuba #402". Not when a street line follows it (any segment that
+ *    is not a Cuban place, see `isCubanPlaceName`): then the leading text is
+ *    a name ("304 O'Reilly, Calle O'Reilly #304" stays).
  *  - "lll" after a name is the numeral III ("Carlos lll" → "Carlos III").
  *  - A comma-isolated "y" joins its neighbours, and "409e/" gets its space:
  *    "Belascoain. 409e/ S.Jose, y, Zanja" → "Belascoain. 409 e/ S.Jose y Zanja".
@@ -250,10 +260,11 @@ export function cleanResultName(
 
 /**
  * Whether cleaning removed the only street information the text had: it was a
- * coordinate, or a Plus code stood where the street goes and what is left is a
- * town or a neighbourhood ("4JG2+X45, La Habana"). Such a row needs its street
- * line built from its coordinates. A street that follows the Plus code stays:
- * "4JG2+X45, Calle 100, La Habana" did not lose it.
+ * coordinate, or a Plus code stood where the street goes and everything left
+ * is a Cuban place ("4JG2+X45, Vedado, La Habana"). Such a row needs its
+ * street line built from its coordinates. A street anywhere after the Plus
+ * code stays: "4JG2+X45, San Rafael, La Habana" and "4JG2+X45, Vedado, Calle
+ * 100, La Habana" did not lose it.
  */
 export function addressLostItsStreet(raw: string | null | undefined): boolean {
   if (!raw) return false;
@@ -261,8 +272,7 @@ export function addressLostItsStreet(raw: string | null | undefined): boolean {
   if (isCoordinateText(text)) return true;
   const first = text.split(',')[0] ?? '';
   if (!first.split(' ').some((t) => isPlusCode(t))) return false;
-  const head = cleanAddressText(text).split(',')[0] ?? '';
-  return !looksLikeStreet(head);
+  return !cleanAddressText(text).split(',').some(looksLikeStreet);
 }
 
 // ─── Street identity ─────────────────────────────────────────

@@ -159,3 +159,52 @@ describe('cross-review round 1 (TG-105)', () => {
     expect(usableStoredAddress('4JG2+X45, La Habana, Cuba', { latitude: 23.1355, longitude: -82.3828 })).toMatch(/^Cerca de /);
   });
 });
+
+// Cross-review round 2 (TG-105): the text marks ("a digit is a street") failed
+// both ways. A municipality, a province or a neighbourhood is never a street;
+// everything else after the first segment is.
+describe('cross-review round 2 (TG-105)', () => {
+  it('R1: a municipality with a number is no street: "402 Santa Catalina, 10 de Octubre" reads the Cuban way', async () => {
+    expect(cleanAddressText('402 Santa Catalina, 10 de Octubre, La Habana, Cuba')).toBe('Calle Santa Catalina #402, 10 de Octubre, La Habana');
+    expect(cleanAddressText('402 Santa Catalina, Diez de Octubre, La Habana')).toBe('Calle Santa Catalina #402, Diez de Octubre, La Habana');
+    expect(cleanAddressText('15 Calzada, Plaza de la Revolución, La Habana')).toBe('Calzada #15, Plaza de la Revolución, La Habana');
+    expect(cleanAddressText('305 Calle B, Cerro, La Habana')).toBe('Calle B #305, Cerro, La Habana');
+    expect(cleanAddressText('12 Martí, San Juan y Martínez, Pinar del Río')).toBe('Calle Martí #12, San Juan y Martínez, Pinar del Río');
+    const out = await searchAddressGoogle('santa catalina 402', supabaseReturning([
+      { address: '402 Santa Catalina, 10 de Octubre, La Habana, Cuba', place_name: '402 Santa Catalina', latitude: 23.1, longitude: -82.37, matchedCategory: 'street_address' },
+    ]));
+    expect(out[0]!.place_name).toBe('Calle Santa Catalina #402');
+    expect(out[0]!.address).toBe('Calle Santa Catalina #402, 10 de Octubre, La Habana');
+    expect(JSON.stringify(out)).not.toContain('402 Santa Catalina');
+  });
+
+  it('R3: a named street after a Plus code is kept: San Rafael', async () => {
+    const raw = '4JG2+X45, San Rafael, La Habana, Cuba';
+    expect(addressLostItsStreet(raw)).toBe(false);
+    const { usableStoredAddress } = await import('../addressSearch');
+    expect(usableStoredAddress(raw, { latitude: 23.1355, longitude: -82.3828 })).toBe('San Rafael, La Habana');
+    const out = await searchAddressGoogle('san rafael', supabaseReturning([
+      { address: raw, place_name: 'Tienda La Época', latitude: 23.137, longitude: -82.364, matchedCategory: 'store' },
+    ]));
+    expect(out[0]!.address).toBe('San Rafael, La Habana');
+    expect(out[0]!.addressNeedsStreet).toBeUndefined();
+  });
+
+  it('R3: a street after a neighbourhood is kept: Vedado, Calle 100', async () => {
+    const raw = '4JG2+X45, Vedado, Calle 100, La Habana, Cuba';
+    expect(addressLostItsStreet(raw)).toBe(false);
+    const { usableStoredAddress } = await import('../addressSearch');
+    expect(usableStoredAddress(raw, { latitude: 23.1355, longitude: -82.3828 })).toBe('Vedado, Calle 100, La Habana');
+  });
+
+  it('R3: a Plus code followed only by places still needs its street', () => {
+    for (const raw of [
+      '4JG2+X45, La Habana, Cuba', '4JVC+HR3 La Habana', '4JG2+X45, Vedado, La Habana 10400, Cuba',
+      '4JG2+X45, Plaza de la Revolución, La Habana', '4JG2+X45, Cerro, La Habana', '4JG2+X45, 10 de Octubre, La Habana',
+      '4JG2+X45, Centro Habana, La Habana', '4JG2+X45, Reparto Eléctrico, Arroyo Naranjo', '4JG2+X45, Santos Suárez, Diez de Octubre',
+      '4JG2+X45, Guanabo, La Habana', '4JG2+X45, Baracoa, Guantánamo',
+    ]) {
+      expect(addressLostItsStreet(raw), raw).toBe(true);
+    }
+  });
+});
