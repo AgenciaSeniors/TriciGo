@@ -5,8 +5,9 @@ cerrar #974, que corrigió el estilo con el que se descargan los packs.
 
 **Cuándo correrla:** después de cualquier cambio en
 `apps/driver/src/hooks/useDynamicOfflineMap.ts`, en `packages/utils/src/offlineRegion.ts`,
-o en el estilo que renderiza `RideMapView`. También al validar un APK/OTA nuevo si el
-mapa offline entra en el alcance.
+o en el estilo que renderiza `RideMapView`. También antes de un APK/OTA nuevo si el
+mapa offline entra en el alcance, con el código de ese build en el dev client (ver la
+precondición).
 
 ## Por qué esta prueba está diseñada así
 
@@ -28,7 +29,12 @@ prueba nada.**
 
 ## 0. Precondición
 
-Un build del conductor con el cambio. Es JS puro: sirve OTA (`eas-update.yml`) o APK.
+El dev client del conductor conectado a Metro en modo desarrollo, con el código a
+probar (por ejemplo `npx expo start --dev-client --port 8082` en `apps/driver`).
+
+Los logs `[OfflineMap]` salen solo con `__DEV__` (TG-88): un APK de tienda, un OTA y
+Metro con `--no-dev` no muestran ninguno. Ahí su ausencia no dice nada del hook, y
+esta prueba no se puede seguir.
 
 ## 1. Conectar y mirar los logs
 
@@ -103,7 +109,7 @@ Si se ve bien en todos lados, algo más está sirviendo tiles y la prueba es inc
 |---|---|
 | `no street data near <lat> <lng>` | Esa celda no tiene calles en la DB. Probar desde el centro de La Habana. |
 | `resolve failed (best-effort)` | Falló la RPC `getOfflineRegionForPoint`. Backend, no el hook. |
-| Ningún `[OfflineMap]` en 60 s | El hook no corre: sin fix de GPS, o `getOnlineStatus()` en false. |
+| Ningún `[OfflineMap]` en 60 s | Primero confirmar la precondición: sin modo desarrollo no sale ninguno. En modo desarrollo, el hook no corre: sin fix de GPS, o `getOnlineStatus()` en false. |
 | `createPack ~748 tiles` | Build viejo. |
 | `evict LRU pack` | Normal si recorriste varias celdas: el presupuesto es `OFFLINE_MAX_TILES` = 5500, y a 852 por celda entran 6. |
 
