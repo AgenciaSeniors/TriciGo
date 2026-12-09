@@ -5,7 +5,7 @@ const SENTRY_DSN = process.env.EXPO_PUBLIC_SENTRY_DSN;
 
 export function initSentry() {
   if (!SENTRY_DSN) {
-    console.log('[Sentry] No DSN configured, skipping initialization');
+    if (__DEV__) console.log('[Sentry] No DSN configured, skipping initialization');
     return;
   }
 

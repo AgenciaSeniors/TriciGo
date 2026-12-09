@@ -179,7 +179,7 @@ function RootNavigator() {
       try {
         const Location = await import('expo-location');
         const perm = await Location.requestForegroundPermissionsAsync();
-        console.log('[DriverLocation] permission status:', perm.status);
+        if (__DEV__) console.log('[DriverLocation] permission status:', perm.status);
         if (perm.status !== 'granted' || cancelled) return;
 
         // Fast path: last known position (cached by OS from recent GPS use)
@@ -189,7 +189,7 @@ function RootNavigator() {
             requiredAccuracy: 500,    // ≤500m horizontal accuracy
           });
           if (last && !cancelled) {
-            console.log('[DriverLocation] last known fix:', last.coords.latitude, last.coords.longitude);
+            if (__DEV__) console.log('[DriverLocation] last known fix:', last.coords.latitude, last.coords.longitude);
             useLocationStore.getState().setLocation(
               last.coords.latitude,
               last.coords.longitude,
@@ -197,7 +197,7 @@ function RootNavigator() {
             );
           }
         } catch (e) {
-          console.log('[DriverLocation] getLastKnownPositionAsync error:', String(e));
+          if (__DEV__) console.log('[DriverLocation] getLastKnownPositionAsync error:', String(e));
         }
 
         // Fresh fix: low accuracy is fast (wifi/cell, no satellite wait)
@@ -205,14 +205,14 @@ function RootNavigator() {
           accuracy: Location.Accuracy.Low,
         });
         if (cancelled) return;
-        console.log('[DriverLocation] current fix:', pos.coords.latitude, pos.coords.longitude);
+        if (__DEV__) console.log('[DriverLocation] current fix:', pos.coords.latitude, pos.coords.longitude);
         useLocationStore.getState().setLocation(
           pos.coords.latitude,
           pos.coords.longitude,
           pos.coords.heading ?? null,
         );
       } catch (err) {
-        console.log('[DriverLocation] startup fix failed:', String(err));
+        if (__DEV__) console.log('[DriverLocation] startup fix failed:', String(err));
       }
     })();
     return () => { cancelled = true; };

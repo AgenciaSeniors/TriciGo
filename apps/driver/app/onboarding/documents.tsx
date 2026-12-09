@@ -151,7 +151,7 @@ export default function DocumentsScreen() {
     setDocumentUri(docType, uri, fileName, mimeType);
     setDocumentUploading(docType, true);
     try {
-      console.log('[Documents] Uploading:', docType, 'profileId:', profileId, 'mime:', mimeType);
+      if (__DEV__) console.log('[Documents] Uploading:', docType, 'profileId:', profileId, 'mime:', mimeType);
       // Outer budget must OUTLAST uploadFileFromUri's own bound (45s/attempt ×2
       // + 2s backoff ≈ 92s worst case) or it fires mid-retry: the UI would show
       // an error while the background retry still succeeds. 100s also bounds
@@ -162,7 +162,7 @@ export default function DocumentsScreen() {
       );
       await Promise.race([uploadPromise, timeoutPromise]);
       setDocumentUploaded(docType);
-      console.log('[Documents] Upload success:', docType);
+      if (__DEV__) console.log('[Documents] Upload success:', docType);
     } catch (err) {
       const msg = documentUploadErrorMessage(err, tc);
       console.error('[Documents] Upload failed:', docType, msg);

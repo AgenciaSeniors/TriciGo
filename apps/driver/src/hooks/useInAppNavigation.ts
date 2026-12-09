@@ -447,8 +447,7 @@ export function useInAppNavigation(
     ) {
       lastRerouteRef.current = now;
       setIsRerouting(true);
-      // eslint-disable-next-line no-console
-      console.log('[useInAppNavigation] reroute', {
+      if (__DEV__) console.log('[useInAppNavigation] reroute', {
         off_m: Math.round(driftM),
         threshold_m: REROUTE_THRESHOLD_M,
       });

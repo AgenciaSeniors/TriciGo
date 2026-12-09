@@ -439,7 +439,7 @@ function NativeDriverHomeScreen() {
         }
         // The tips go to the driver whole, on top of the net fares.
         const { amount, trips, gross } = homeEarnings(data ?? [], commissionRate);
-        console.log('[home/earnings] fetched', {
+        if (__DEV__) console.log('[home/earnings] fetched', {
           driver_id: profile.id,
           since_utc: sinceUtc.toISOString(),
           trips,

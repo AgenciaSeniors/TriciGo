@@ -110,8 +110,7 @@ export function useLiveDriverRoute(
 
     if (!shouldFetch) return;
 
-    // eslint-disable-next-line no-console
-    console.log('[driver useLiveDriverRoute] refetch', {
+    if (__DEV__) console.log('[driver useLiveDriverRoute] refetch', {
       reason,
       off_m: Math.round(offRouteM),
       since_last_ms: sinceLastFetch,
@@ -145,8 +144,7 @@ export function useLiveDriverRoute(
         const coords = result.coordinates.map(([lat, lng]) => ({ latitude: lat, longitude: lng }));
         currentRouteRef.current = coords;
         setCoordinates(coords);
-        // eslint-disable-next-line no-console
-        console.log('[driver useLiveDriverRoute] route updated', {
+        if (__DEV__) console.log('[driver useLiveDriverRoute] route updated', {
           points: coords.length,
           distance_m: result.distance_m,
         });

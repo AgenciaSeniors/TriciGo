@@ -466,7 +466,7 @@ export function useDriverLocationTracking(
       });
       if (outcome !== 'sent' || !sameShift()) return;
       lastUploadRef.current = Date.now();
-      console.log('[GPS upload] current position posted', {
+      if (__DEV__) console.log('[GPS upload] current position posted', {
         lat: chosen.pos.latitude.toFixed(5),
         lng: chosen.pos.longitude.toFixed(5),
       });
@@ -654,7 +654,7 @@ export function useDriverLocationTracking(
             () => ({ status: 'undetermined' as const }),
           );
           if (current.status === 'granted') {
-            console.log('[Location] Background permission already granted');
+            if (__DEV__) console.log('[Location] Background permission already granted');
           } else if (!bgDisclosureShownRef.current) {
             bgDisclosureShownRef.current = true;
             const accepted = await new Promise<boolean>((resolve) => {
@@ -680,9 +680,9 @@ export function useDriverLocationTracking(
                 () => ({ status: 'denied' as const }),
               );
               if (bgStatus === 'granted') {
-                console.log('[Location] Background permission granted after disclosure');
+                if (__DEV__) console.log('[Location] Background permission granted after disclosure');
               } else {
-                console.log('[Location] Background permission denied at system prompt');
+                if (__DEV__) console.log('[Location] Background permission denied at system prompt');
                 // Previously this raised a modal telling the driver their
                 // "en línea" status would be suspended. That was false, and
                 // it is the reason this alert is gone: the foreground service
@@ -693,7 +693,7 @@ export function useDriverLocationTracking(
                 // pitch uses ("never blocks going online, don't nag").
               }
             } else {
-              console.log('[Location] Driver dismissed background disclosure');
+              if (__DEV__) console.log('[Location] Driver dismissed background disclosure');
             }
           }
 
@@ -743,7 +743,7 @@ export function useDriverLocationTracking(
                 rideId: activeRideId,
                 mode: activeRideId ? 'ride' : 'online',
               });
-              console.log('[Location] Started background task', {
+              if (__DEV__) console.log('[Location] Started background task', {
                 mode: activeRideId ? 'ride' : 'online',
                 rideId: activeRideId,
               });

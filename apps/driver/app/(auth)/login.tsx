@@ -331,10 +331,10 @@ export default function LoginScreen() {
                   setSocialLoading(true);
                   try {
                     const redirectTo = Platform.OS === 'web' ? window.location.origin : 'tricigo-driver://auth/callback';
-                    console.log('[GoogleSignIn] redirectTo', redirectTo);
+                    if (__DEV__) console.log('[GoogleSignIn] redirectTo', redirectTo);
                     await markLoginStarted('oauth');
                     const data = await authService.signInWithGoogle(redirectTo);
-                    console.log('[GoogleSignIn] supabase data', { hasUrl: !!data?.url, urlPrefix: data?.url?.slice(0, 80) });
+                    if (__DEV__) console.log('[GoogleSignIn] supabase data', { hasUrl: !!data?.url, urlPrefix: data?.url?.slice(0, 80) });
                     if (Platform.OS !== 'web' && data?.url) {
                       // BUG-201/202 (1+2): openAuthSessionAsync auto-closes when
                       // the URL matches `redirectTo`. If the user reports the
@@ -346,7 +346,7 @@ export default function LoginScreen() {
                       const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
                       // Without the fragment: on success it holds the session (access and refresh
                       // tokens), and Sentry keeps console logs as breadcrumbs of later errors.
-                      console.log('[GoogleSignIn] WebBrowser result', { type: result.type, url: 'url' in result ? stripUrlSecrets(result.url) : null });
+                      if (__DEV__) console.log('[GoogleSignIn] WebBrowser result', { type: result.type, url: 'url' in result ? stripUrlSecrets(result.url) : null });
                       // BUG-201 fallback: if browser returned with a callback URL
                       // but the OS-level handler didn't fire the Linking event,
                       // process the URL manually so the session is set anyway.
