@@ -62,7 +62,9 @@ const variantLineHeight: Partial<Record<NonNullable<TextProps['variant']>, numbe
 const colorClasses = {
   primary: 'text-neutral-950 dark:text-neutral-50',
   secondary: 'text-neutral-600 dark:text-neutral-400',
-  tertiary: 'text-neutral-400 dark:text-[#8a8a8a]',
+  // Light: colors.text.tertiary, 4.8:1 or more on white, cream and the neutral
+  // greys (neutral-400 was 2.2–2.5:1, TG-100). Dark: TG-101.
+  tertiary: 'text-[#666666] dark:text-[#8a8a8a]',
   inverse: 'text-white',
   accent: 'text-primary-500',
   error: 'text-error',

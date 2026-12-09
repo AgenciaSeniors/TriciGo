@@ -76,8 +76,8 @@ module.exports = {
           elev1: '#FFFFFF',     // Cards, inputs, sheets
           elev2: '#F4EEE2',     // Outer frame / subtle contrast
           'ink-1': '#1A1414',   // Primary text — warm near-black
-          'ink-2': '#6B7F8F',   // Secondary text / dusk
-          'ink-3': '#A9B4BC',   // Placeholders, meta, disabled
+          'ink-2': '#5C534D',   // Secondary text — warm grey, 6.5:1+ on paper/elev1/elev2 (TG-100)
+          'ink-3': '#716760',   // Placeholders, meta, disabled — 4.8:1+ on paper/elev1/elev2
           orange: '#FF4D00',    // Brand accent
           warm: '#FFB547',      // Secondary accent — prices, badges
           dusk: '#6B7F8F',      // Cool accent — dividers, secondary text
