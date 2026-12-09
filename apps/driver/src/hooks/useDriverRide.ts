@@ -33,6 +33,7 @@ import {
   isFinishedTripStatus,
   screenIsAhead,
   stepLanded,
+  syncAnswerIsStale,
   withActionTimeout,
 } from '@/utils/rideActionOutcome';
 import {
@@ -246,6 +247,15 @@ export function useDriverRideInit() {
         lastActiveTripCheckAt = Date.now();
         if (!mounted) return;
         const screenMovedMeanwhile = useDriverRideStore.getState().tripVersion !== versionAtRequest;
+        const screenTrip = useDriverRideStore.getState().activeTrip;
+        if (syncAnswerIsStale(screenMovedMeanwhile, screenTrip, trip)) {
+          // The next sync leaves after the change and decides. Not applied, so the baseline stays.
+          logger.info('[Reconcile] Ignored an answer older than the screen', {
+            screen_ride_id: screenTrip?.id ?? null, screen_status: screenTrip?.status ?? null,
+            server_ride_id: trip?.id ?? null, server_status: trip?.status ?? null,
+          });
+          return;
+        }
         // Only a run that applies its answer to the store moves the baseline: a run the effect
         // already replaced must not make the current one think it had seen this ride.
         const previousServerTripId =
@@ -254,16 +264,15 @@ export function useDriverRideInit() {
 
         if (!trip) {
           const localTrip = useDriverRideStore.getState().activeTrip;
-          // Don't clear a completed trip — let TripCompleteView show the earnings summary. Nor a
-          // trip that came on screen while this request travelled (an accept): the answer is older.
-          if (localTrip && localTrip.status !== 'completed' && !screenMovedMeanwhile) {
+          // Don't clear a completed trip — let TripCompleteView show the earnings summary.
+          if (localTrip && localTrip.status !== 'completed') {
             logger.info('[Reconcile] Clearing stale local trip', { ride_id: localTrip.id });
             useDriverRideStore.getState().setActiveTrip(null);
           }
           logger.info('[Reconcile] Result', {
             had_local_trip: !!localTrip,
             server_trip: false,
-            action: localTrip?.status === 'completed' ? 'kept_completed' : screenMovedMeanwhile ? 'kept_newer' : 'cleared',
+            action: localTrip?.status === 'completed' ? 'kept_completed' : 'cleared',
           });
           return;
         }
@@ -282,15 +291,8 @@ export function useDriverRideInit() {
         const heldTrip = useDriverRideStore.getState().activeTrip;
         // The full sync takes the server's status even when it is earlier than the screen's: a ride
         // the server released and gave back (00686) restarts at `accepted`, and the next tap has to
-        // go from there. But an answer that left before the screen moved on (the driver's own step
-        // landed, the trip was completed) is an old snapshot: it does not move the screen back.
-        if (screenMovedMeanwhile && heldTrip?.id === trip.id && screenIsAhead(heldTrip.status, trip.status)) {
-          logger.info('[Reconcile] Ignored an answer older than the screen', {
-            ride_id: trip.id, screen_status: heldTrip.status, server_status: trip.status,
-          });
-        } else {
-          setActiveTrip(trip);
-        }
+        // go from there. An answer older than the screen was already left out above.
+        setActiveTrip(trip);
 
         // A ride the driver did not accept here: support assigned it (push, the idle check or the
         // app coming back). Said only once it is really on screen, whatever brought it.
@@ -439,10 +441,15 @@ export function useDriverRideInit() {
         } catch { /* best-effort, retry in 30 s */ }
         return;
       }
+      // An answer that left before the screen changed (the driver's own step, a completion) is
+      // not applied: the next tick reads again from the new screen (TG-96).
+      const versionAtTick = useDriverRideStore.getState().tripVersion;
+      const screenChanged = () => useDriverRideStore.getState().tripVersion !== versionAtTick;
       try {
         const fresh = await driverService.getActiveTrip(profile.id);
         if (!mounted) return;
         lastActiveTripCheckAt = Date.now();
+        if (screenChanged()) return;
         // Another ride is this driver's active one now (support released the one on screen and
         // assigned him another; there is only one active ride per driver). Nothing below applies
         // to it: checkActive loads it and announces it. The baseline is left as it was, so that
@@ -476,6 +483,7 @@ export function useDriverRideInit() {
             cancelReason = row?.cancellation_reason ?? null;
           } catch { /* best-effort — treat as gone below */ }
           if (!mounted) return;
+          if (screenChanged()) return;
           if (terminalStatus === 'completed') {
             // The driver's own "Finalizar" landed while this poll was in flight: what
             // advanceStatus stored is richer (it comes from complete_ride_and_pay's answer).

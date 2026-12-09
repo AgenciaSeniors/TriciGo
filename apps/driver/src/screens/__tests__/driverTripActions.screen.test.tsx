@@ -70,6 +70,7 @@ const RIDER_ID = '44444444-4444-4444-8444-444444444444';
 const ACCEPT = 'Aceptar viaje';
 const NEXT_STEP = 'Siguiente paso';
 const FINISH = 'Terminar y cobrar';
+const CLOSE_SUMMARY = 'Cerrar resumen';
 
 const dropped = () => {
   throw new TypeError('Network request failed');
@@ -99,7 +100,7 @@ function rideRow(overrides: Partial<Ride> = {}): Ride {
 }
 
 function Harness() {
-  const { acceptRide, advanceStatus } = useDriverRideActions();
+  const { acceptRide, advanceStatus, clearCompletedTrip } = useDriverRideActions();
   const finish = useFinishRide();
   const trip = useDriverRideStore((s) => s.activeTrip);
   const request = useDriverRideStore((s) => s.incomingRequests[0] ?? null);
@@ -124,6 +125,11 @@ function Harness() {
       {trip ? (
         <Pressable accessibilityRole="button" accessibilityLabel={FINISH} onPress={() => { finish.open(); finish.confirm(); }}>
           <Text>{FINISH}</Text>
+        </Pressable>
+      ) : null}
+      {trip?.status === 'completed' ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={CLOSE_SUMMARY} onPress={clearCompletedTrip}>
+          <Text>{CLOSE_SUMMARY}</Text>
         </Pressable>
       ) : null}
     </View>
@@ -587,6 +593,58 @@ describe('an answer that comes after the screen moved on (cross-review round 1, 
     await flush();
 
     expect(screenStatus()).toBe('completed');
+  });
+
+  it('a sync answer that left before the summary was closed does not bring the trip back (fifth round)', async () => {
+    useAuthStore.setState({ isInitialized: true } as never);
+    const read = holdRidesRead();
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'accepted' }));
+    await renderScreen(InitAndTrip);
+
+    await act(async () => {
+      useDriverRideStore.getState().updateActiveTrip(rideRow({
+        status: 'completed', final_fare_cup: 2600, completed_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+      } as Partial<Ride>));
+    });
+    await press(getButton(CLOSE_SUMMARY));
+    expect(useDriverRideStore.getState().activeTrip).toBeNull();
+    read.answer(rideRow({ status: 'accepted' }));
+    await flush();
+    await flush();
+
+    expect(useDriverRideStore.getState().activeTrip).toBeNull();
+  });
+
+  it('a 5 s poll answer that left before two steps landed does not move the screen back (fifth round)', async () => {
+    vi.useFakeTimers();
+    useAuthStore.setState({ isInitialized: true } as never);
+    backend.onPath('/rest/v1/rpc/update_ride_status_v2', () => json({ success: true }));
+    serverRide = rideRow({ status: 'driver_en_route', updated_at: older(60_000) } as Partial<Ride>);
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'driver_en_route', updated_at: older(60_000) } as Partial<Ride>));
+    await renderScreen(InitAndTrip);
+    await flush();
+
+    // Hold the poll's read of the active trip; the steps' own small reads of the ride still answer.
+    let answerPoll: ((ride: Ride) => void) | null = null;
+    backend.onPath('/rest/v1/rides', (req) => {
+      if (!req.path.includes('driver_id=eq.')) return restRowsResponse(req, [serverRide!]);
+      return new Promise<Response>((resolve) => {
+        answerPoll ??= (ride) => resolve(restRowsResponse(req, [ride]));
+      });
+    });
+    const read = { answer: (ride: Ride) => answerPoll!(ride) };
+    await advance(5_000);
+    expect(answerPoll).not.toBeNull();
+    // While the poll's read travels, "Llegué" and "Iniciar viaje" land.
+    await press(getButton(NEXT_STEP));
+    await press(getButton(NEXT_STEP));
+    expect(screenStatus()).toBe('in_progress');
+    // The read left after "Llegué" landed and before "Iniciar viaje" did.
+    read.answer(rideRow({ status: 'arrived_at_pickup', updated_at: new Date().toISOString() } as Partial<Ride>));
+    await flush();
+    await flush();
+
+    expect(screenStatus()).toBe('in_progress');
   });
 });
 

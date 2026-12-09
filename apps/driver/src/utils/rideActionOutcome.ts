@@ -112,3 +112,21 @@ export function isFinishedTripStatus(status: string | null | undefined): boolean
 export function screenIsAhead(screenStatus: string | null | undefined, serverStatus: string | null | undefined): boolean {
   return isFinishedTripStatus(screenStatus) || isStatusAhead(screenStatus, serverStatus);
 }
+
+/**
+ * A sync answer (the full sync of checkActive, the 5 s trip poll) that left before the screen
+ * changed: the driver's own step landed, the trip was completed, the summary was closed, another
+ * ride came on screen. Such an answer is used only when it is about the ride on screen and does
+ * not move it back; otherwise the next sync, which leaves after the change, decides. When the
+ * screen did not change while the request travelled, the answer is news, even an earlier status:
+ * a ride the server released and gave back to the driver restarts at `accepted` (00686).
+ */
+export function syncAnswerIsStale(
+  screenMovedMeanwhile: boolean,
+  screen: { id: string; status: string } | null,
+  answer: { id: string; status: string } | null,
+): boolean {
+  if (!screenMovedMeanwhile) return false;
+  if (!screen || !answer || screen.id !== answer.id) return true;
+  return screenIsAhead(screen.status, answer.status);
+}
