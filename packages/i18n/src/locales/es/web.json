@@ -119,7 +119,6 @@
     "q2_question": "¿Cuáles son los métodos de pago?",
     "q2_answer": "Aceptamos efectivo y créditos de viaje TriciCoin. Puedes comprar créditos con tarjeta y elegir tu método preferido en tu perfil.",
     "q3_question": "¿Cómo cancelo un viaje?",
-    "q3_answer": "Puedes cancelar un viaje antes de que el conductor llegue al punto de recogida. Puede aplicar una tarifa de cancelación si el conductor ya está en camino.",
     "q4_question": "¿Qué son los TriciCoins?",
     "q4_answer": "TriciCoin es el crédito de viaje prepago de TriciGo. Puedes ganarlo con referidos, promociones y quests, y se usa únicamente para pagar viajes dentro de la app. No es dinero ni una moneda, y no se puede convertir a efectivo.",
     "q5_question": "¿Cómo contacto a mi conductor?",
@@ -297,6 +296,13 @@
     "delivery_instructions": "Instrucciones especiales (opcional)",
     "delivery_choose_vehicle": "Elige vehículo para tu envío",
     "delivery_incompatible": "No compatible con tu paquete",
+    "delivery_no_vehicle_fits": "Ningún vehículo puede llevar este paquete. Revisa el peso, las medidas o la categoría.",
+    "delivery_vehicle_blocked": "Ese vehículo no puede llevar este paquete. Elige otro.",
+    "delivery_description_required": "Escribe qué envías.",
+    "delivery_weight_invalid": "El peso tiene que ser un número entre 0,1 y 1000 kg.",
+    "delivery_name_too_long": "El nombre puede tener hasta {{max}} caracteres.",
+    "delivery_description_too_long": "La descripción puede tener hasta {{max}} caracteres.",
+    "delivery_measures_invalid": "Las medidas tienen que ser números mayores que 0.",
     "category_documentos": "Documentos",
     "category_comida": "Comida",
     "category_paquete_pequeno": "Paquete pequeño",
@@ -505,7 +511,28 @@
     "menu_blog": "Blog",
     "logout": "Cerrar sesión",
     "logging_out": "Cerrando sesión...",
-    "menu_aria": "Menú de perfil"
+    "menu_aria": "Menú de perfil",
+    "menu_blocked_users": "Usuarios bloqueados"
+  },
+  "driver_safety": {
+    "title": "Seguridad",
+    "card_desc": "Si algo no estuvo bien con el conductor, puedes bloquearlo o reportarlo.",
+    "menu_label": "Opciones de seguridad",
+    "blocking": "Bloqueando...",
+    "blocked_ok": "Conductor bloqueado. No volverás a emparejarte con este conductor.",
+    "report": "Reportar conductor",
+    "reporting": "Enviando reporte...",
+    "reported": "Reporte enviado",
+    "report_confirm_title": "¿Reportar conductor?",
+    "report_confirm_msg": "Enviaremos este viaje a nuestro equipo de seguridad para que lo revise.",
+    "reported_ok": "Reporte enviado. Nuestro equipo de seguridad lo revisará.",
+    "action_failed": "No se pudo completar. Prueba de nuevo."
+  },
+  "blocked_users": {
+    "load_error": "No se pudo cargar la lista de usuarios bloqueados.",
+    "retry": "Reintentar",
+    "unblock_failed": "No se pudo desbloquear. Prueba de nuevo.",
+    "unblocking": "Desbloqueando..."
   },
   "trusted_contacts": {
     "title": "Contactos de confianza",

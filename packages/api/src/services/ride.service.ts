@@ -70,6 +70,13 @@ function isMissingNotesColumn(err: { code?: string; message?: string } | null | 
   return /\b(pickup|dropoff)_notes\b/.test(err.message ?? '');
 }
 
+/** PostgREST's error for a select of rides.vehicle_id before migration 00713. */
+function isMissingVehicleIdColumn(err: { code?: string; message?: string } | null | undefined): boolean {
+  if (!err) return false;
+  if (err.code === '42703') return true;
+  return /vehicle_id/.test(err.message ?? '') && /does not exist|schema cache/i.test(err.message ?? '');
+}
+
 /** 00665: the promotion linked to the code the user registered with, when the server would apply it now. */
 export interface SignupPromotion {
   /** The promotion's code; the booking screens put it in the promo field. */
@@ -246,6 +253,42 @@ async function removeSplitInviteDirect(rideId: string, splitId: string): Promise
   if (readError) throw readError;
   if (!kept) return;
   throw new AppError('removeSplitInvite: the invite was not withdrawn', 'SPLIT_WITHDRAW_FAILED', 409);
+}
+
+/**
+ * TG-149 (00734): the driver of the rider's own finished ride (completed or
+ * disputed), at any age: the driver's user id and a display name (first name
+ * and initial). get_assigned_driver_info only answers rides with that driver
+ * from the last 24 hours, so without this the ride detail loses the driver
+ * after a day, and with him rating, reporting a lost item and blocking.
+ * Nothing else comes from here: phone, rating and vehicle stay behind the
+ * 24-hour window. Never throws: before 00734 is applied the function is
+ * missing (PGRST202) and the answer is silently null; any other error is
+ * logged and null.
+ */
+async function fetchFinishedRideDriver(
+  rideId: string,
+): Promise<{ driverUserId: string; displayName: string | null } | null> {
+  try {
+    const { data, error } = await getSupabaseClient()
+      .rpc('get_finished_ride_driver', { p_ride_id: rideId });
+    if (error) {
+      if (error.code !== 'PGRST202' && !/could not find the function/i.test(error.message ?? '')) {
+        logger.warn('get_finished_ride_driver_failed', { error: error.message, rideId });
+      }
+      return null;
+    }
+    const row = (Array.isArray(data) ? data[0] : null) as
+      { driver_user_id?: string | null; driver_display_name?: string | null } | null | undefined;
+    if (!row?.driver_user_id) return null;
+    return {
+      driverUserId: row.driver_user_id,
+      displayName: row.driver_display_name ? row.driver_display_name : null,
+    };
+  } catch {
+    // Network or client error: the detail shows the ride without the driver, as before.
+    return null;
+  }
 }
 
 /**
@@ -1142,22 +1185,40 @@ export const rideService = {
           }
         }
 
-        // Fetch vehicle
-        const { data: vehicle } = await supabase
-          .from('vehicles')
-          .select('make, model, color, plate_number, photo_url, year')
-          .eq('driver_id', rideData.driver_id)
-          .eq('is_active', true)
-          .limit(1)
-          .maybeSingle();
+        // Fetch vehicle: the one that serves this ride (00713). Before 00713
+        // the row has no vehicle_id key, and the driver's active vehicle is
+        // the only thing to show; with the column, a null means no vehicle.
+        const hasVehicleColumn = Object.prototype.hasOwnProperty.call(ride, 'vehicle_id');
+        const rideVehicleId = rideData.vehicle_id ?? null;
+        if (!hasVehicleColumn || rideVehicleId) {
+          const vehicleQuery = supabase
+            .from('vehicles')
+            .select('make, model, color, plate_number, photo_url, year');
+          const { data: vehicle } = await (rideVehicleId
+            ? vehicleQuery.eq('id', rideVehicleId)
+            : vehicleQuery.eq('driver_id', rideData.driver_id).eq('is_active', true)
+          )
+            .limit(1)
+            .maybeSingle();
 
-        if (vehicle) {
-          result.vehicle_make = vehicle.make;
-          result.vehicle_model = vehicle.model;
-          result.vehicle_color = vehicle.color;
-          result.vehicle_plate = vehicle.plate_number;
-          result.vehicle_photo_url = vehicle.photo_url ?? null;
-          result.vehicle_year = vehicle.year ?? null;
+          if (vehicle) {
+            result.vehicle_make = vehicle.make;
+            result.vehicle_model = vehicle.model;
+            result.vehicle_color = vehicle.color;
+            result.vehicle_plate = vehicle.plate_number;
+            result.vehicle_photo_url = vehicle.photo_url ?? null;
+            result.vehicle_year = vehicle.year ?? null;
+          }
+        }
+      } else if (rideData.status === 'completed' || rideData.status === 'disputed') {
+        // TG-149: more than a day after the ride, get_assigned_driver_info no
+        // longer answers. For the rider's own finished ride, keep who drove
+        // (user id and first name + initial) so the detail can still rate,
+        // report a lost item and block him. No phone, rating or vehicle.
+        const finishedDriver = await fetchFinishedRideDriver(rideId);
+        if (finishedDriver) {
+          result.driver_user_id = finishedDriver.driverUserId;
+          result.driver_name = finishedDriver.displayName;
         }
       }
     }
@@ -2849,8 +2910,28 @@ export const rideService = {
       const { data: driverUser } = driverUserId
         ? await supabase.from('users').select('full_name').eq('id', driverUserId).maybeSingle()
         : { data: null };
-      const vehicleArr = driverProfile?.vehicles as { plate_number: string }[] | { plate_number: string } | null | undefined;
-      const vehiclePlate = Array.isArray(vehicleArr) ? vehicleArr[0]?.plate_number ?? null : vehicleArr?.plate_number ?? null;
+      // 00713: the plate of the vehicle that served this ride. Before 00713
+      // rides has no vehicle_id (the select errors with 42703) and the
+      // driver's vehicle from the embed is the only thing to show. Any other
+      // error prints no plate: a wrong plate on a receipt is worse than none.
+      const { data: rideVehicle, error: rideVehicleErr } = await supabase
+        .from('rides')
+        .select('vehicle_id')
+        .eq('id', rideId)
+        .maybeSingle();
+      let vehiclePlate: string | null = null;
+      if (!rideVehicleErr) {
+        const vehicleId = (rideVehicle as { vehicle_id: string | null } | null)?.vehicle_id ?? null;
+        const { data: vehicle } = vehicleId
+          ? await supabase.from('vehicles').select('plate_number').eq('id', vehicleId).maybeSingle()
+          : { data: null };
+        vehiclePlate = (vehicle as { plate_number: string } | null)?.plate_number ?? null;
+      } else if (isMissingVehicleIdColumn(rideVehicleErr)) {
+        const vehicleArr = driverProfile?.vehicles as { plate_number: string }[] | { plate_number: string } | null | undefined;
+        vehiclePlate = Array.isArray(vehicleArr) ? vehicleArr[0]?.plate_number ?? null : vehicleArr?.plate_number ?? null;
+      } else {
+        logger.warn('receipt_vehicle_read_failed', { code: rideVehicleErr.code });
+      }
 
       // BUG-fare-display-parity: el PDF passenger muestra
       // "subtotal + surge + tip - discount = total cobrado". Antes

@@ -1,6 +1,7 @@
 # gitleaks configuration of the PR check (.github/workflows/security.yml): the default rules, plus
 # the client values that are public by design and already ship inside the apps (eas.json,
-# eas-update.yml). The repository is public: anything else that looks like a secret fails the PR.
+# eas-update.yml), and hashes of our own code that a rule takes for a key. A secret in git stays in
+# every clone, so anything else that looks like a secret fails the PR.
 # CI reads this file from master, so a PR cannot widen the allowlist it is judged by: a new entry
 # lands in its own PR first, with a reason a reviewer agrees with.
 #
@@ -19,4 +20,11 @@ regexes = [
   '''^sb_publishable_hSzDS_2ivar8CGqUm-yd3w_-65h1Zsc$''',
   '''^pk\.eyJ1IjoidHJpY2lnbyIsImEiOiJjbW1wbmlnemIwczI4MnNvcmdremJwaTRzIn0\._lAOaQ1Eg9LfszmlcZ5GQg$''',
   '''^phc_bgHqti7yz10ZStiwKwPeoYprkQeT7bu00QDV1hVvmv9$''',
+]
+
+[[allowlists]]
+description = "md5 of a function body that a migration rehearsal lists next to the function's name. A name with a keyword of generic-api-key in it makes the hash look like a key. Entry: public.get_shared_ride_by_token, as live in production (00713 scaffold, first committed as 00707, and its plan). A new scaffold can avoid this by naming the function as 'public.fn(args)'::regprocedure, which the rule does not flag."
+regexTarget = "secret"
+regexes = [
+  '''^1d7c2393b23815fdcc7f32060444cde9$''',
 ]

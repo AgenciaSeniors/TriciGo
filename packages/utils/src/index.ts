@@ -122,8 +122,10 @@ export {
 } from './announcementCta';
 export type { AnnouncementCtaAction, AnnouncementCtaTarget } from './announcementCta';
 export { translateNetopiaError } from './netopia-errors';
-export { deliveryVehicleToSlug, isCargoRide, isPackageCompatible, PACKAGE_CATEGORY_LABELS, INCOMPATIBILITY_REASON_LABELS } from './delivery';
-export type { PackageSpecs, VehicleCargoCapabilities, CompatibilityResult } from './delivery';
+export { deliveryVehicleToSlug, isCargoRide, isPackageCompatible, deliveryVehicleOptions, DELIVERY_VEHICLE_TYPES, PACKAGE_CATEGORY_LABELS, INCOMPATIBILITY_REASON_LABELS } from './delivery';
+export type { PackageSpecs, VehicleCargoCapabilities, CompatibilityResult, DeliveryVehicleOption } from './delivery';
+export { isValidRecipientPhone, normalizeRecipientPhone, deliveryFormProblems, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME } from './deliveryForm';
+export type { DeliveryFormFields, DeliveryFormField, DeliveryFormProblem } from './deliveryForm';
 export { logger, setLogContext, clearLogContext } from './logger';
 // Crash-proof star-rating formatter (rating_avg can be null for new accounts).
 export { formatRating } from './rating';
@@ -198,6 +200,8 @@ export {
   searchWaitView,
   searchHelpAvailable,
   searchingDriverCount,
+  searchElapsedSeconds,
+  searchMessagePhase,
   rideShortCode,
   supportHelpWhatsAppText,
 } from './searchWait';
@@ -229,6 +233,7 @@ export type {
   SearchWaitInput,
   SearchWaitView,
   SearchingDriverCountInput,
+  SearchStartRide,
   SupportHelpLine,
   SupportHelpRide,
 } from './searchWait';
@@ -268,6 +273,7 @@ export type { AssistOwnership } from './supportOwnership';
 export { shortAddress, riderAssistMessage, activeDriverAssistMessage } from './assistWhatsApp';
 export type { AssistWhatsAppMessage } from './assistWhatsApp';
 export * from './motoDeportiva';
+export * from './cancellationReason';
 
 export { localizeMapboxAddress } from './mapboxAddress';
 export { shouldSheetCloseOnBack } from './sheetBack';

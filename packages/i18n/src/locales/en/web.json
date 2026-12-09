@@ -193,7 +193,6 @@
     "q2_question": "What are the payment methods?",
     "q2_answer": "We accept cash (CUP) and TriciCoin trip credits. You can buy credits with a card and choose your preferred method in your profile.",
     "q3_question": "How do I cancel a ride?",
-    "q3_answer": "You can cancel a ride before the driver arrives at the pickup point. A cancellation fee may apply if the driver is already on the way.",
     "q4_question": "What are TriciCoins?",
     "q4_answer": "TriciCoin is TriciGo's prepaid trip credit. You can earn it through referrals, promotions, and quests, and it's used only to pay for rides within the app. It's not money or a currency, and it cannot be converted to cash.",
     "q5_question": "How do I contact my driver?",
@@ -297,6 +296,13 @@
     "delivery_instructions": "Special instructions (optional)",
     "delivery_choose_vehicle": "Choose a vehicle for your delivery",
     "delivery_incompatible": "Not compatible with your package",
+    "delivery_no_vehicle_fits": "No vehicle can carry this package. Check the weight, the measurements or the category.",
+    "delivery_vehicle_blocked": "That vehicle cannot carry this package. Choose another one.",
+    "delivery_description_required": "Write what you are sending.",
+    "delivery_weight_invalid": "The weight has to be a number between 0.1 and 1000 kg.",
+    "delivery_name_too_long": "The name can be up to {{max}} characters long.",
+    "delivery_description_too_long": "The description can be up to {{max}} characters long.",
+    "delivery_measures_invalid": "The measurements have to be numbers greater than 0.",
     "category_documentos": "Documents",
     "category_comida": "Food",
     "category_paquete_pequeno": "Small package",
@@ -505,7 +511,28 @@
     "menu_blog": "Blog",
     "logout": "Sign out",
     "logging_out": "Signing out...",
-    "menu_aria": "Profile menu"
+    "menu_aria": "Profile menu",
+    "menu_blocked_users": "Blocked users"
+  },
+  "driver_safety": {
+    "title": "Safety",
+    "card_desc": "If something wasn't right with the driver, you can block or report them.",
+    "menu_label": "Safety options",
+    "blocking": "Blocking...",
+    "blocked_ok": "Driver blocked. You won't be matched with this driver again.",
+    "report": "Report driver",
+    "reporting": "Sending report...",
+    "reported": "Report sent",
+    "report_confirm_title": "Report this driver?",
+    "report_confirm_msg": "We'll send this ride to our safety team for review.",
+    "reported_ok": "Report sent. Our safety team will review it.",
+    "action_failed": "Couldn't complete that. Please try again."
+  },
+  "blocked_users": {
+    "load_error": "Couldn't load your blocked users.",
+    "retry": "Retry",
+    "unblock_failed": "Couldn't unblock. Please try again.",
+    "unblocking": "Unblocking..."
   },
   "trusted_contacts": {
     "title": "Trusted contacts",

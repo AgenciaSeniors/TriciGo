@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { adminService } from '@tricigo/api/services/admin';
-import { formatCUP } from '@tricigo/utils';
+import { cancellationReasonText, formatCUP } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
 import type { Ride, RidePricingSnapshot, RideStatus, RideTransition } from '@tricigo/types';
@@ -152,6 +152,8 @@ function AdminRideDetailPage() {
   }
 
   const { ride, transitions, pricing, driverInfo, customerInfo, delivery, messages } = detail;
+  // TG-98: a stored code becomes a sentence; never print it raw.
+  const canceledBecause = cancellationReasonText(ride.cancellation_reason, t, ride);
   const fare = ride.final_fare_cup ?? ride.estimated_fare_cup;
 
   // A cargo ride is stored with the chosen vehicle's slug, so ride_mode is the
@@ -601,8 +603,8 @@ function AdminRideDetailPage() {
             <div>
               <p className="text-sm text-ink-muted">{t('rides.label_canceled_at')}</p>
               <p className="text-sm font-medium">{formatAdminDate(ride.canceled_at)}</p>
-              {ride.cancellation_reason && (
-                <p className="text-xs text-ink-subtle">{ride.cancellation_reason}</p>
+              {canceledBecause && (
+                <p className="text-xs text-ink-subtle">{canceledBecause}</p>
               )}
             </div>
           )}
