@@ -29,6 +29,10 @@
 // public spec): the sms_deliveries row this file writes stays 'sent'.
 // ============================================================
 import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
+import { digitsSignature } from './digits-auth.ts';
+
+// The signer lives in digits-auth.ts, which the balance reader (digits-balance.ts) shares.
+export { digitsSignature };
 
 export const DIGITS_API_URL = 'https://api.totp.digits-cloud.com';
 
@@ -50,22 +54,6 @@ export interface DigitsMessage {
 /** Both keys are set. */
 export function digitsConfigured(): boolean {
   return !!Deno.env.get('DIGITS_PUBLIC_KEY') && !!Deno.env.get('DIGITS_SECRET_KEY');
-}
-
-/** Base64 of the HMAC-SHA256 of `body` (UTF-8) keyed with the secret key: the X-SecretHash header. */
-export async function digitsSignature(secretKey: string, body: string): Promise<string> {
-  const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    'raw',
-    enc.encode(secretKey),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign'],
-  );
-  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(body)));
-  let bin = '';
-  for (const b of mac) bin += String.fromCharCode(b);
-  return btoa(bin);
 }
 
 /**

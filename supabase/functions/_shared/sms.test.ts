@@ -665,24 +665,34 @@ describe('only sms.ts talks to Digits Cloud', () => {
     });
   const SPECIFIER_RE = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(['"])(\.{1,2}\/[^'"]+)\1/g;
 
-  /** Whether `source`, the file `fileRel` (relative to supabase/functions), reaches Digits' sender. */
+  /**
+   * Whether `source`, the file `fileRel` (relative to supabase/functions), reaches Digits' sender:
+   * an import of digits.ts, or one of the send endpoints (/api/Otp/… and /api/Message/…). As with
+   * D7's send URL, the host alone is allowed: digits-balance.ts reads /api/Account/Balance for
+   * check-digits-balance and sends nothing.
+   */
   const talksToDigits = (source: string, fileRel: string): boolean => {
     for (const match of source.matchAll(SPECIFIER_RE)) {
       if (posix.normalize(posix.join(posix.dirname(fileRel), match[2])) === '_shared/digits.ts') return true;
     }
-    return source.includes('api.totp.digits-cloud.com');
+    return /\/api\/(?:Otp|Message)\//.test(source);
   };
 
   it.each([
     ['a named import', 'x/index.ts', "import { sendSmsViaDigits } from '../_shared/digits.ts';", true],
     ['a dynamic import', 'x/index.ts', "const d = await import('../_shared/digits.ts');", true],
-    ['a raw call to the API', 'x/index.ts', "await fetch('https://api.totp.digits-cloud.com/api/Otp/Send', {});", true],
+    ['a raw call to the code endpoint', 'x/index.ts', "await fetch('https://api.totp.digits-cloud.com/api/Otp/Send', {});", true],
+    ['a raw call to the free-text endpoint', 'x/index.ts', "await fetch(`${base}/api/Message/Send`, {});", true],
+    ['a raw call to the template endpoint', 'x/index.ts', "await fetch('https://api.totp.digits-cloud.com/api/Message/SendTemplate');", true],
+    ['the balance helper', 'x/index.ts', "import { fetchDigitsBalance } from '../_shared/digits-balance.ts';", false],
+    ['a call to the balance endpoint', 'x/index.ts', "await fetch('https://api.totp.digits-cloud.com/api/Account/Balance');", false],
+    ['the signer', '_shared/digits-balance.ts', "import { digitsSignature } from './digits-auth.ts';", false],
     ['the sender of this file', 'x/index.ts', "import { sendSms } from '../_shared/sms.ts';", false],
   ])('sees %s', (_label, fileRel, source, expected) => {
     expect(talksToDigits(source, fileRel)).toBe(expected);
   });
 
-  it('no function reaches _shared/digits.ts or the Digits API but _shared/sms.ts', () => {
+  it('no function reaches _shared/digits.ts or the Digits send endpoints but _shared/sms.ts', () => {
     const importers = sources(functionsDir)
       .map((file) => relative(functionsDir, file).replaceAll('\\', '/'))
       .filter((fileRel) => fileRel !== '_shared/digits.ts' && talksToDigits(readFileSync(join(functionsDir, fileRel), 'utf8'), fileRel));
