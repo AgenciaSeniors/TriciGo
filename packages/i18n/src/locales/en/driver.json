@@ -692,7 +692,8 @@
     "status_open": "Open",
     "status_under_review": "Under review",
     "status_resolved": "Resolved",
-    "status_denied": "Denied"
+    "status_denied": "Denied",
+    "response_missing": "Write your response to send it."
   },
 
   "notifications": {

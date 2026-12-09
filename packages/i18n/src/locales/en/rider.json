@@ -825,7 +825,10 @@
     "your_lost_items": "My lost items",
     "no_lost_items": "No lost item reports",
     "view_details": "View details",
-    "already_reported": "An active report already exists for this ride"
+    "already_reported": "An active report already exists for this ride",
+    "missing_category": "Choose a category to send the report.",
+    "missing_description": "Describe the item to send the report.",
+    "missing_category_and_description": "Choose a category and describe the item to send the report."
   },
   "recurring": {
     "title": "Recurring rides",

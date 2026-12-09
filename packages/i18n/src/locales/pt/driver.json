@@ -692,7 +692,8 @@
     "status_open": "Aberta",
     "status_under_review": "Em revisão",
     "status_resolved": "Resolvida",
-    "status_denied": "Negada"
+    "status_denied": "Negada",
+    "response_missing": "Escreva sua resposta para poder enviá-la."
   },
 
   "notifications": {

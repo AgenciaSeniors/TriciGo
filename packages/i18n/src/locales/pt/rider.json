@@ -825,7 +825,10 @@
     "your_lost_items": "Meus objetos perdidos",
     "no_lost_items": "Não há relatórios de objetos perdidos",
     "view_details": "Ver detalhes",
-    "already_reported": "Já existe um relatório ativo para esta viagem"
+    "already_reported": "Já existe um relatório ativo para esta viagem",
+    "missing_category": "Escolha uma categoria para enviar o relatório.",
+    "missing_description": "Descreva o objeto para enviar o relatório.",
+    "missing_category_and_description": "Escolha uma categoria e descreva o objeto para enviar o relatório."
   },
   "recurring": {
     "title": "Viagens recorrentes",
