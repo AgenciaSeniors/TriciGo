@@ -1,0 +1,285 @@
+// ============================================================
+// Driver onboarding (TG-72): what the driver sees when the form is wrong,
+// the phone confirmed by SMS, the vehicle selection and the waiting screen.
+// - personal-info.tsx / vehicle-info.tsx: "Siguiente" with an error scrolls to
+//   the first field with the error and focuses it (it looked like a dead
+//   button when the error was above the fold).
+// - personal-info.tsx: the confirmed phone is fixed data; changing it is a
+//   separate action that verifies the new number by SMS.
+// - vehicle-info.tsx: the selected vehicle is brand orange (the moto was
+//   blue) and "Marca" has a Spanish example (it was "Custom").
+// - The criminal-record switch looks different off and on.
+// - pending.tsx: without a sent application it goes to the missing step.
+// ============================================================
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { router } from 'expo-router';
+import {
+  getButton,
+  getField,
+  press,
+  renderScreen,
+  screenText,
+  typeInto,
+  waitFor,
+} from '@tricigo/screen-test/dom';
+import { installFakeSupabase, json, smsSentResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+import { midnightEmber } from '@tricigo/theme';
+import type { User, DriverProfile } from '@tricigo/types';
+import { useAuthStore } from '@/stores/auth.store';
+import { useOnboardingStore } from '@/stores/onboarding.store';
+import { useDriverStore } from '@/stores/driver.store';
+import { SWITCH_OFF_THUMB } from '@/components/onboarding/OnboardingSwitch';
+import PersonalInfoScreen from '../../../app/onboarding/personal-info';
+import VehicleInfoScreen from '../../../app/onboarding/vehicle-info';
+import PendingScreen from '../../../app/onboarding/pending';
+
+/** The screen's default text for this error (no locale entry). */
+const PHONE_INVALID = 'Número cubano inválido (5XXXXXXX o 6XXXXXXX)';
+
+const USER_ID = '22222222-2222-4222-8222-222222222222';
+
+const GOOGLE_DRIVER = {
+  id: USER_ID,
+  email: 'conductor@example.com',
+  full_name: 'Juan Pérez',
+  phone: null,
+  role: 'customer',
+} as unknown as User;
+
+function fillPersonalInfo(phone: string) {
+  useOnboardingStore.getState().setPersonalInfo({
+    full_name: 'Juan Pérez',
+    phone,
+    email: 'conductor@example.com',
+    identity_number: '00010100000',
+    province: 'la_habana',
+    municipality: 'playa',
+    address: 'Calle 23 e/ L y M',
+    has_criminal_record: false,
+    criminal_record_details: '',
+  });
+}
+
+/** CSS color of a theme hex, as jsdom reports it. */
+function rgb(hex: string): string {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
+}
+
+let backend: FakeSupabase;
+const scrolls: Array<{ top?: number }> = [];
+let offsetTopSpy: ReturnType<typeof vi.spyOn> | null = null;
+
+/**
+ * jsdom has no layout: every offsetTop is 0. The element that wraps `field`
+ * (and not `above`) is placed 600 px down, so the screen's measurement of
+ * that field against the scroll content gives 600.
+ */
+function placeFieldAt600(field: Element, above: Element) {
+  offsetTopSpy = vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.contains(field) && !this.contains(above) ? 600 : 0;
+  });
+}
+
+beforeEach(() => {
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', () => json([]));
+  useOnboardingStore.getState().reset();
+  useDriverStore.getState().setProfile(null);
+  scrolls.length = 0;
+  (HTMLElement.prototype as unknown as { scroll: (o: { top?: number }) => void }).scroll = function (o) {
+    scrolls.push(o);
+  };
+});
+
+afterEach(() => {
+  offsetTopSpy?.mockRestore();
+  offsetTopSpy = null;
+});
+
+describe('personal info: "Siguiente" with an error', () => {
+  beforeEach(() => {
+    useAuthStore.getState().setUser(GOOGLE_DRIVER);
+  });
+
+  it('scrolls to the first field with the error and focuses it', async () => {
+    fillPersonalInfo('123');
+    await renderScreen(PersonalInfoScreen);
+    const phone = getField(tr('onboarding.phone', { ns: 'driver' }));
+    const name = getField(tr('onboarding.full_name', { ns: 'driver' }));
+    placeFieldAt600(phone, name);
+
+    await press(getButton('Siguiente'));
+
+    expect(screenText()).toContain(PHONE_INVALID);
+    await waitFor(() => expect(document.activeElement).toBe(phone));
+    expect(scrolls.at(-1)?.top).toBe(576);
+    expect(backend.calls('send-sms-otp')).toHaveLength(0);
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it('goes to the first error, not a later one', async () => {
+    useAuthStore.getState().setUser({ ...GOOGLE_DRIVER, full_name: '' } as unknown as User);
+    fillPersonalInfo('123');
+    useOnboardingStore.getState().setPersonalInfo({ full_name: '' });
+    await renderScreen(PersonalInfoScreen);
+    const name = getField(tr('onboarding.full_name', { ns: 'driver' }));
+    (document.activeElement as HTMLElement | null)?.blur();
+
+    await press(getButton('Siguiente'));
+
+    await waitFor(() => expect(document.activeElement).toBe(name));
+  });
+});
+
+describe('personal info: the phone confirmed by SMS', () => {
+  it('is fixed data, and "Siguiente" keeps it without a new SMS', async () => {
+    useAuthStore.getState().setUser({ ...GOOGLE_DRIVER, phone: '+5355550100' } as unknown as User);
+    fillPersonalInfo('');
+    await renderScreen(PersonalInfoScreen);
+
+    expect(screenText()).toContain('+53 5555 0100');
+    expect(screenText()).toContain(tr('onboarding.phone_verified', { ns: 'driver' }));
+    expect(() => getField(tr('onboarding.phone', { ns: 'driver' }))).toThrow();
+
+    await press(getButton('Siguiente'));
+
+    expect(backend.calls('send-sms-otp')).toHaveLength(0);
+    expect(router.push).toHaveBeenCalledWith('/onboarding/vehicle-info');
+    expect(useOnboardingStore.getState().personalInfo.phone).toBe('+5355550100');
+  });
+
+  it('a confirmed number from outside Cuba is not flagged as invalid', async () => {
+    useAuthStore.getState().setUser({ ...GOOGLE_DRIVER, phone: '+12025550140' } as unknown as User);
+    fillPersonalInfo('');
+    await renderScreen(PersonalInfoScreen);
+
+    await press(getButton('Siguiente'));
+
+    expect(screenText()).not.toContain(PHONE_INVALID);
+    expect(router.push).toHaveBeenCalledWith('/onboarding/vehicle-info');
+    expect(useOnboardingStore.getState().personalInfo.phone).toBe('+12025550140');
+  });
+
+  it('"Cambiar" opens the field, and the new number is verified by SMS', async () => {
+    useAuthStore.getState().setUser({ ...GOOGLE_DRIVER, phone: '+5355550100' } as unknown as User);
+    fillPersonalInfo('');
+    backend.onFunction('send-sms-otp', () => smsSentResponse());
+    await renderScreen(PersonalInfoScreen);
+
+    await press(getButton(tr('onboarding.change_phone', { ns: 'driver' })));
+    await typeInto(getField(tr('onboarding.phone', { ns: 'driver' })), '50000002');
+    await press(getButton('Siguiente'));
+
+    expect(backend.calls('send-sms-otp')[0]!.body).toEqual({ phone: '+5350000002' });
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it('"Mantener mi número" goes back to the confirmed one', async () => {
+    useAuthStore.getState().setUser({ ...GOOGLE_DRIVER, phone: '+5355550100' } as unknown as User);
+    fillPersonalInfo('');
+    await renderScreen(PersonalInfoScreen);
+
+    await press(getButton(tr('onboarding.change_phone', { ns: 'driver' })));
+    await press(getButton(tr('onboarding.keep_phone', { ns: 'driver' })));
+
+    expect(screenText()).toContain('+53 5555 0100');
+    expect(() => getField(tr('onboarding.phone', { ns: 'driver' }))).toThrow();
+  });
+});
+
+describe('personal info: texts and the criminal-record switch', () => {
+  beforeEach(() => {
+    useAuthStore.getState().setUser({ ...GOOGLE_DRIVER, phone: '+5355550100' } as unknown as User);
+    fillPersonalInfo('');
+  });
+
+  it('says "Carné de identidad" and an invite example that is not a real code', async () => {
+    await renderScreen(PersonalInfoScreen);
+
+    expect(screenText()).toContain('Carné de identidad');
+    expect(screenText()).not.toMatch(/carnet/i);
+    expect(screenText()).not.toContain('MOTORENKO');
+    expect(() => getField('Ej.: TRICI123')).not.toThrow();
+  });
+
+  it('the switch thumb is gray off and changes when on', async () => {
+    await renderScreen(PersonalInfoScreen);
+    const input = document.querySelector<HTMLInputElement>(
+      `input[role="switch"][aria-label="${tr('onboarding.criminal_record', { ns: 'driver' })}"]`,
+    )!;
+    const thumb = () => input.parentElement!.children[1] as HTMLElement;
+
+    expect(input.checked).toBe(false);
+    expect(thumb().style.backgroundColor).toBe(rgb(SWITCH_OFF_THUMB));
+
+    await press(input);
+
+    expect(input.checked).toBe(true);
+    expect(thumb().style.backgroundColor).not.toBe(rgb(SWITCH_OFF_THUMB));
+  });
+});
+
+describe('vehicle info', () => {
+  beforeEach(() => {
+    useAuthStore.getState().setUser({ ...GOOGLE_DRIVER, phone: '+5355550100' } as unknown as User);
+  });
+
+  it('marks the chosen vehicle in brand orange and has a Spanish example for "Marca"', async () => {
+    await renderScreen(VehicleInfoScreen);
+    const moto = document.querySelector<HTMLElement>('[data-testid="vehicle-type-moto"]')!;
+
+    await press(moto);
+
+    expect(moto.style.borderTopColor).toBe(rgb(midnightEmber.accent[500]));
+    expect(screenText()).not.toContain('Custom');
+    expect(() => getField(tr('onboarding.vehicle_make_placeholder', { ns: 'driver' }))).not.toThrow();
+  });
+
+  it('"Siguiente" with an error focuses the first field with it', async () => {
+    await renderScreen(VehicleInfoScreen);
+    await press(document.querySelector<HTMLElement>('[data-testid="vehicle-type-auto"]')!);
+    const make = getField(tr('onboarding.vehicle_make', { ns: 'driver' }));
+
+    await press(getButton('Siguiente'));
+
+    await waitFor(() => expect(document.activeElement).toBe(make));
+    expect(scrolls.length).toBeGreaterThan(0);
+    expect(router.push).not.toHaveBeenCalled();
+  });
+});
+
+describe('waiting screen without a sent application', () => {
+  beforeEach(() => {
+    useAuthStore.getState().setUser({ ...GOOGLE_DRIVER, phone: '+5355550100', role: 'driver' } as unknown as User);
+  });
+
+  it('with no driver profile, goes to the first step and never says it is reviewing', async () => {
+    await renderScreen(PendingScreen);
+
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/onboarding/personal-info'));
+    expect(screenText()).not.toContain(tr('onboarding.pending_review', { ns: 'driver' }));
+  });
+
+  it('with an unsent profile, goes to the step that is missing', async () => {
+    fillPersonalInfo('+5355550100');
+    useDriverStore.getState().setProfile({ id: 'dp-1', user_id: USER_ID, status: 'pending_verification' } as unknown as DriverProfile);
+
+    await renderScreen(PendingScreen);
+
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/onboarding/vehicle-info'));
+  });
+
+  it('with a sent application, stays and says it is reviewing', async () => {
+    const profile = { id: 'dp-1', user_id: USER_ID, status: 'under_review' };
+    backend.onPath('/rest/v1/driver_profiles', () => json([profile]));
+    useDriverStore.getState().setProfile(profile as unknown as DriverProfile);
+
+    await renderScreen(PendingScreen);
+
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(screenText()).toContain(tr('onboarding.pending_review', { ns: 'driver' }));
+  });
+});
