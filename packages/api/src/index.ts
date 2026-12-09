@@ -10,6 +10,7 @@ export { walletService } from './services/wallet.service';
 export { rideService } from './services/ride.service';
 export type { SignupPromotion } from './services/ride.service';
 export { driverService, ACCEPT_PREFLIGHT_TIMEOUT_MS } from './services/driver.service';
+export type { CurrentVehicleChange, VehicleRemoval } from './services/driver.service';
 export { reviewService } from './services/review.service';
 export { adminService } from './services/admin.service';
 export type { PendingAccountSummary, PendingAccountDeletability, AdminRideMessage } from './services/admin.service';

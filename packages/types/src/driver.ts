@@ -129,6 +129,8 @@ export interface DriverDocument {
   face_match_score: number | null;
   liveness_passed: boolean | null;
   mime_type?: string;
+  /** 00729: the vehicle of a registration, a vehicle photo or an operating license. */
+  vehicle_id?: string | null;
 }
 
 /**
