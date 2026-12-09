@@ -67,9 +67,8 @@ describe('navigationLegFor — where the in-app navigation may go', () => {
 
 describe('measureLegAlongRoute — what is left along the navigation route', () => {
   it('measures from the driver projected on the route, not in a straight line', () => {
-    // A quarter of the way along, 20 m north of the line.
-    const driver = { latitude: 23.13018, longitude: -82.379 };
-    const m = measureLegAlongRoute(driver, ROUTE, 240)!;
+    // A quarter of the way along, on the line.
+    const m = measureLegAlongRoute({ latitude: 23.13, longitude: -82.379 }, ROUTE, 240)!;
     expect(m.source).toBe('route');
     expect(m.distanceM).toBeGreaterThan(routeLength * 0.74);
     expect(m.distanceM).toBeLessThan(routeLength * 0.76);
@@ -77,6 +76,28 @@ describe('measureLegAlongRoute — what is left along the navigation route', () 
     // The route's time scaled to what is left.
     expect(m.durationS).toBeGreaterThan(240 * 0.74);
     expect(m.durationS).toBeLessThan(240 * 0.76);
+  });
+
+  it('beside the route, the way back to it counts too, like the estimate counts a straight line', () => {
+    // A quarter of the way along, 20 m north of the line.
+    const driver = { latitude: 23.13018, longitude: -82.379 };
+    const back = haversineDistance(driver, { latitude: 23.13, longitude: -82.379 });
+    const m = measureLegAlongRoute(driver, ROUTE, 240)!;
+    expect(back).toBeGreaterThan(19.9);
+    expect(back).toBeLessThan(20.1);
+    expect(m.distanceM).toBeCloseTo(routeLength * 0.75 + back * 1.3, -1);
+    expect(m.durationS).toBeCloseTo(240 * 0.75 + (back * 1.3) / LEG_ESTIMATE_SPEED_MPS, -1);
+  });
+
+  it('800 m beside the end (a misplaced pin, a reroute that failed): not «0 m»', () => {
+    const end = { latitude: 23.13, longitude: -82.376 };
+    const driver = { latitude: 23.13 + 800 / 111_195, longitude: -82.376 };
+    const back = haversineDistance(driver, end);
+    const m = measureLegAlongRoute(driver, ROUTE, 120)!;
+    expect(m.alongM).toBeCloseTo(routeLength, 0);
+    expect(m.distanceM).toBe(Math.round(back * 1.3));
+    expect(m.distanceM).toBeGreaterThan(1000);
+    expect(m.durationS).toBe(Math.round((back * 1.3) / LEG_ESTIMATE_SPEED_MPS));
   });
 
   it('is the whole route at its start and nothing at its end', () => {
@@ -88,9 +109,11 @@ describe('measureLegAlongRoute — what is left along the navigation route', () 
     expect(end.durationS).toBe(0);
   });
 
-  it('beyond the end it is still nothing, never negative', () => {
-    const m = measureLegAlongRoute({ latitude: 23.13, longitude: -82.37 }, ROUTE, 120)!;
-    expect(m.distanceM).toBe(0);
+  it('past the end, what is left is the way back to it, never negative', () => {
+    const driver = { latitude: 23.13, longitude: -82.37 };
+    const m = measureLegAlongRoute(driver, ROUTE, 120)!;
+    expect(m.alongM).toBeCloseTo(routeLength, 0);
+    expect(m.distanceM).toBe(Math.round(haversineDistance(driver, { latitude: 23.13, longitude: -82.376 }) * 1.3));
   });
 
   it('without a route time, uses the urban speed', () => {
@@ -100,6 +123,8 @@ describe('measureLegAlongRoute — what is left along the navigation route', () 
 
   it('has nothing to say without a usable position or route', () => {
     expect(measureLegAlongRoute({ latitude: Number.NaN, longitude: -82.38 }, ROUTE, 60)).toBeNull();
+    // 0,0 is where a missing position lands, not a place on the route.
+    expect(measureLegAlongRoute({ latitude: 0, longitude: 0 }, ROUTE, 60)).toBeNull();
     expect(measureLegAlongRoute({ latitude: 23.13, longitude: -82.38 }, [ROUTE[0]!], 60)).toBeNull();
     expect(measureLegAlongRoute({ latitude: 23.13, longitude: -82.38 }, [ROUTE[0]!, ROUTE[0]!], 60)).toBeNull();
     expect(measureLegAlongRoute({ latitude: 23.13, longitude: -82.38 }, [ROUTE[0]!, [Number.NaN, 0]], 60)).toBeNull();
@@ -129,10 +154,16 @@ describe('estimateLeg — without a route, from the same GPS fix', () => {
     expect(e.distanceM).toBe(estimateLeg(driver, target)!.distanceM);
   });
 
+  it('skips a stop at 0,0: a missing position, not a place (it read «23992 km»)', () => {
+    const e = estimateLeg(driver, target, [{ latitude: 0, longitude: 0 }])!;
+    expect(e.distanceM).toBe(estimateLeg(driver, target)!.distanceM);
+  });
+
   it('has nothing to say without a usable position or target', () => {
     expect(estimateLeg(null, target)).toBeNull();
     expect(estimateLeg(driver, null)).toBeNull();
     expect(estimateLeg({ latitude: Number.NaN, longitude: 0 }, target)).toBeNull();
+    expect(estimateLeg({ latitude: 0, longitude: 0 }, target)).toBeNull();
   });
 });
 
@@ -172,5 +203,6 @@ describe('isSamePoint — the navigation is going to this leg\'s point', () => {
     expect(isSamePoint(pickup, null)).toBe(false);
     expect(isSamePoint(null, pickup)).toBe(false);
     expect(isSamePoint(pickup, { latitude: Number.NaN, longitude: Number.NaN })).toBe(false);
+    expect(isSamePoint({ latitude: 0, longitude: 0 }, { latitude: 0, longitude: 0 })).toBe(false);
   });
 });

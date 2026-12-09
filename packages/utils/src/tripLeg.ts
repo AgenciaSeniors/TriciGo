@@ -58,13 +58,27 @@ export function navigationLegFor(status: string | null | undefined): TripLeg | n
   return null;
 }
 
+/**
+ * A point to measure with. 0,0 is not a place of any ride: it is where a missing
+ * position lands (a stop from a realtime event without numbers, a GPS fallback).
+ */
 function usable(p: GeoPoint | null | undefined): p is GeoPoint {
-  return !!p && Number.isFinite(p.latitude) && Number.isFinite(p.longitude);
+  return (
+    !!p &&
+    Number.isFinite(p.latitude) &&
+    Number.isFinite(p.longitude) &&
+    !(p.latitude === 0 && p.longitude === 0)
+  );
 }
 
 /**
  * What is left of a route from the driver's projection onto it (arc length), and the
  * route's time scaled to that share. Live with every GPS fix, no request.
+ *
+ * A driver off the route (a reroute that failed, no network) still has to get back to
+ * it: the straight line to the projected point is added, counted like the estimate
+ * counts one. Without it, a driver 800 m beside a misplaced pin projects onto the
+ * route's end and reads «0 m» (TG-78 money review).
  */
 export function measureLegAlongRoute(
   driver: GeoPoint | null | undefined,
@@ -77,10 +91,14 @@ export function measureLegAlongRoute(
   let totalM = 0;
   for (let i = 0; i < line.length - 1; i++) totalM += haversineDistance(line[i]!, line[i + 1]!);
   if (!(totalM > 0)) return null;
-  const alongM = Math.min(totalM, projectPointOnPolyline(driver, line).distanceAlongRouteM);
-  const remainingM = Math.max(0, totalM - alongM);
+  const projection = projectPointOnPolyline(driver, line);
+  const alongM = Math.min(totalM, projection.distanceAlongRouteM);
+  const leftOnRouteM = Math.max(0, totalM - alongM);
+  const backToRouteM = estimateRoadDistance(haversineDistance(driver, projection.projectedPoint));
+  const remainingM = leftOnRouteM + backToRouteM;
   const durationS =
-    routeDurationS > 0 ? routeDurationS * (remainingM / totalM) : remainingM / LEG_ESTIMATE_SPEED_MPS;
+    (routeDurationS > 0 ? routeDurationS * (leftOnRouteM / totalM) : leftOnRouteM / LEG_ESTIMATE_SPEED_MPS) +
+    backToRouteM / LEG_ESTIMATE_SPEED_MPS;
   return { distanceM: Math.round(remainingM), durationS: Math.round(durationS), source: 'route', alongM };
 }
 
