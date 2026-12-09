@@ -40,9 +40,10 @@ Measured on prod on 2026-12-08 (read only): 18 deliveries ever, all 18 with thei
 
 ## Not in scope
 
-- Stops (`ride_waypoints`) are still a second request after the ride; a lost answer can lose a
-  passenger's stops. A delivery with stops is now offered before its stops land (the offer shows
-  the fare without the stops surcharge), as passenger rides already are. Separate item if wanted.
+- A passenger ride's stops (`ride_waypoints`) are still a second request after the ride; a lost
+  answer can lose them, and the ride is offered before they land. That predates 00733. A delivery's
+  stops go in the same call, before its details (cross-review round 1, R1: in the other order the
+  offer went out without the stops and at the fare before their surcharge).
 - A scheduled delivery whose answer was lost can be booked twice on a retry (the one-active-ride
   trigger skips scheduled rides), as scheduled passenger rides already can.
 - After a lost answer the rider first sees the generic error; the ride watcher shows the search
@@ -52,10 +53,14 @@ Measured on prod on 2026-12-08 (read only): 18 deliveries ever, all 18 with thei
 
 ## Validation
 
-- `PGBIN=<pg17 bin> PGPORT=<port> supabase/tests/00733/run.sh none` fails (18 FAIL);
-  `run.sh supabase/migrations/00733_create_ride_with_delivery.sql` passes 27/27 (applied twice,
-  negative tests of the trigger check, CRLF copy). Six mutations (DEFINER, client ride_id kept,
-  error swallowed, no re-read, every error wrapped, replica trigger accepted) each turn a check red.
+- `PGBIN=<pg17 bin> PGPORT=<port> supabase/tests/00733/run.sh none` fails (28 FAIL);
+  `run.sh supabase/migrations/00733_create_ride_with_delivery.sql` passes 39/39 (applied twice,
+  negative tests of the trigger and overload checks, CRLF copy). Mutations (DEFINER, client
+  ride_id kept, error swallowed, no re-read, every error wrapped, replica trigger accepted, details
+  before stops, a stop's ride_id kept) each turn a check red.
+- After round 1 of the cross-review (R1): with round 1's `ride.service.ts` the stop tests in
+  `createRideLostAnswer.test.ts` and `ride.test.ts` fail (the offer carried 2000 CUP and 0 stops
+  instead of 2500 and 1); with the fix they pass.
 - `packages/api`: `createRideLostAnswer.test.ts` (a server double that loses answers) fails on
   master and passes with the fix; `ride.test.ts` covers the RPC call, the error mapping and the
   fallback.
