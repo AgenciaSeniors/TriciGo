@@ -208,6 +208,27 @@ describe('the scanner', () => {
     expect(getUserMedia).toHaveBeenCalledTimes(2);
   });
 
+  // Round 1 of the cross-review (B1): after a refusal the camera view was gone,
+  // and "Intentar de nuevo" asked for the camera before React put it back. A
+  // camera that answered at once was attached to nothing, stopped, and the page
+  // stayed on "Abriendo la cámara…". A real tap commits the re-render in a later
+  // task while the reader and the camera answer in microtasks, so this taps
+  // without act(), which would commit first and hide the race.
+  it('after a refusal, tries again and reads even when the camera answers at once', async () => {
+    getUserMedia.mockRejectedValueOnce(cameraError('SecurityError'));
+    reader.frames = [['tricigo://gift/ABC12345']];
+    await renderScreen(GiftScanPage);
+    await waitFor(() => expect(screenText()).toContain(tr('gift.scan_denied', { ns: 'web' })));
+
+    getButton(tr('gift.scan_retry', { ns: 'web' })).click();
+
+    await waitFor(() => expect(nav.hardNavigate).toHaveBeenCalledWith('/wallet/gift?code=ABC12345'));
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    // The second stream reached the video and was stopped once, after the read.
+    expect((document.querySelector('video') as HTMLVideoElement & { srcObject: unknown }).srcObject).not.toBeNull();
+    expect(stopTrack).toHaveBeenCalledTimes(1);
+  });
+
   it('without a camera, says so', async () => {
     getUserMedia.mockRejectedValueOnce(cameraError('NotFoundError'));
     await renderScreen(GiftScanPage);

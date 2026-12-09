@@ -87,9 +87,17 @@ export default function GiftScanPage() {
         if (!cancelled) setState(cameraFailure(err));
         return;
       }
-      const video = videoRef.current;
-      if (cancelled || !video) {
+      if (cancelled) {
         stopStream(stream);
+        return;
+      }
+      // The <video> is always mounted (see below), so it is there even when
+      // this attempt started from a failure screen and React has not rendered
+      // again yet. If it is missing anyway, say so instead of stopping quietly.
+      const video = videoRef.current;
+      if (!video) {
+        stopStream(stream);
+        setState('camera_error');
         return;
       }
       // Safari on iPhone shows the camera inline only for a muted video with playsinline.
@@ -150,9 +158,8 @@ export default function GiftScanPage() {
           : state === 'unsupported'
             ? t('gift.scan_unsupported', { defaultValue: 'Este navegador no puede leer códigos QR. Escribe el código de tu amigo.' })
             : null;
-  const showVideo = state === 'starting' || state === 'scanning' || state === 'found';
+  const showFrame = state === 'starting' || state === 'scanning' || state === 'found';
 
-  const card: React.CSSProperties = { padding: '1rem', borderRadius: '0.85rem', border: '1px solid var(--border)', background: 'var(--bg-card)' };
   const outlineButton: React.CSSProperties = {
     display: 'block', width: '100%', marginTop: '0.75rem', padding: '0.7rem', borderRadius: '0.6rem', textAlign: 'center',
     border: '1px solid var(--primary)', background: 'var(--bg-page)', color: 'var(--primary-text, var(--primary))',
@@ -169,19 +176,35 @@ export default function GiftScanPage() {
           {t('gift.scan_title', { defaultValue: 'Escanear el QR de un regalo' })}
         </h1>
 
-        {showVideo ? (
-          <div style={{ position: 'relative', width: '100%', aspectRatio: '1 / 1', borderRadius: '1rem', overflow: 'hidden', background: '#000' }}>
-            <video
-              ref={videoRef}
-              muted
-              playsInline
-              autoPlay
-              aria-label={t('gift.scan_video_label', { defaultValue: 'Vista de la cámara' })}
-              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-            />
+        {/* The camera view stays mounted in every state, failures included: a
+            retry asks for the camera at once, and a camera that answers before
+            React renders again must still find the <video> to play into. A
+            failure is shown on top of it, as the app's scanner does. */}
+        <div style={{ position: 'relative', width: '100%', aspectRatio: '1 / 1', borderRadius: '1rem', overflow: 'hidden', background: '#000' }}>
+          <video
+            ref={videoRef}
+            muted
+            playsInline
+            autoPlay
+            aria-label={t('gift.scan_video_label', { defaultValue: 'Vista de la cámara' })}
+            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+          />
+          {showFrame ? (
             <div aria-hidden="true" style={{ position: 'absolute', inset: '15%', border: '3px solid #FF4D00', borderRadius: '1.25rem' }} />
-          </div>
-        ) : null}
+          ) : null}
+          {failure ? (
+            <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '0.9rem', padding: '1.5rem', background: '#0a0a0a', color: '#fff', textAlign: 'center' }}>
+              <svg aria-hidden="true" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" /><circle cx="12" cy="13" r="4" /></svg>
+              <p role="alert" style={{ margin: 0, fontSize: '0.95rem', lineHeight: 1.5, maxWidth: '26rem' }}>{failure}</p>
+              {state !== 'unsupported' ? (
+                <button type="button" onClick={() => setAttempt((n) => n + 1)}
+                  style={{ padding: '0.65rem 1.2rem', borderRadius: '0.6rem', border: '1px solid #fff', background: 'transparent', color: '#fff', fontWeight: 600, fontSize: '0.9rem', cursor: 'pointer' }}>
+                  {t('gift.scan_retry', { defaultValue: 'Intentar de nuevo' })}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
 
         <div aria-live="polite" style={{ margin: '0.85rem 0 0', fontSize: '0.9rem', textAlign: 'center' }}>
           {state === 'starting' ? (
@@ -197,17 +220,6 @@ export default function GiftScanPage() {
           <p role="alert" style={{ margin: '0.6rem 0 0', fontSize: '0.85rem', textAlign: 'center', color: 'var(--error, #dc2626)' }}>
             {t('gift.scan_not_gift', { defaultValue: 'Ese QR no es un código de regalo de TriciGo. Prueba con otro.' })}
           </p>
-        ) : null}
-
-        {failure ? (
-          <div style={{ ...card, marginTop: '0.5rem' }}>
-            <p role="alert" style={{ margin: 0, fontSize: '0.9rem', lineHeight: 1.5 }}>{failure}</p>
-            {state !== 'unsupported' ? (
-              <button type="button" onClick={() => setAttempt((n) => n + 1)} style={outlineButton}>
-                {t('gift.scan_retry', { defaultValue: 'Intentar de nuevo' })}
-              </button>
-            ) : null}
-          </div>
         ) : null}
 
         {state !== 'found' ? (
