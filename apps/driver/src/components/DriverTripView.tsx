@@ -180,6 +180,10 @@ export function useActiveTripMapData() {
       return;
     }
     let cancelled = false;
+    // Every event reads the list again, and the reads can answer out of order: only the
+    // newest one counts. An older read answering late showed a finished stop as the
+    // current one again (TG-78 cross-review).
+    let latestRead = 0;
     const refresh = (list: Array<{
       latitude: number;
       longitude: number;
@@ -202,10 +206,13 @@ export function useActiveTripMapData() {
     };
 
     const reload = () => {
+      const read = ++latestRead;
       rideService.getRideWaypoints(activeTrip.id).then((wps) => {
+        if (read !== latestRead) return;
+        // A stop without a readable position waits for one; it is never drawn at 0,0.
         const flat = (wps as any[]).map((w: any) => ({
-          latitude: w.latitude ?? w.location?.latitude ?? 0,
-          longitude: w.longitude ?? w.location?.longitude ?? 0,
+          latitude: coordinateOf(w.latitude, w.location?.latitude),
+          longitude: coordinateOf(w.longitude, w.location?.longitude),
           arrived_at: w.arrived_at ?? null,
           departed_at: w.departed_at ?? null,
           sort_order: w.sort_order ?? 0,
@@ -410,10 +417,18 @@ export function DriverTripView() {
   // made-up coordinates — 0,0 stood in, and reached the route and the leg's distance
   // («23992 km», TG-78 dispatch review). An event takes what it carries, keeps the
   // position the stop already had, and the list is read again for the positions.
+  //
+  // Every event reads the list again, and the reads can answer out of order: only the
+  // newest one counts. A stop's visit goes one way (arrived, then departed; 00655 lets
+  // each be marked once), so a read or an event that does not have a time this screen
+  // already knows is older than it and does not take it away. An older read answering
+  // late, or one that started before the driver's tap, brought a finished stop back to
+  // the route and to the pinned action (TG-78 cross-review).
   useEffect(() => {
     if (!activeTrip) return;
     const rideId = activeTrip.id;
     let cancelled = false;
+    let latestRead = 0;
 
     const toLocalWaypoint = (w: any, previous?: LocalWaypoint): LocalWaypoint => ({
       id: w.id,
@@ -421,14 +436,15 @@ export function DriverTripView() {
       sort_order: w.sort_order ?? previous?.sort_order ?? 0,
       latitude: coordinateOf(w.latitude, w.location?.latitude, previous?.latitude),
       longitude: coordinateOf(w.longitude, w.location?.longitude, previous?.longitude),
-      arrived_at: w.arrived_at ?? null,
-      departed_at: w.departed_at ?? null,
+      arrived_at: w.arrived_at ?? previous?.arrived_at ?? null,
+      departed_at: w.departed_at ?? previous?.departed_at ?? null,
     });
 
     const reload = () => {
+      const read = ++latestRead;
       rideService.getRideWaypoints(rideId)
         .then((wps) => {
-          if (cancelled) return;
+          if (cancelled || read !== latestRead) return;
           setWaypoints((prev) => {
             const fetched = (wps as any[]).map((w: any) => toLocalWaypoint(w, prev.find((p) => p.id === w.id)));
             const fetchedIds = new Set(fetched.map((w) => w.id));

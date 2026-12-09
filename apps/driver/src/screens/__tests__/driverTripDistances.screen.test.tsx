@@ -13,7 +13,8 @@
 // ride actions, which belong to other files and other tests.
 // ============================================================
 
-import { act } from 'react';
+import { act, createElement } from 'react';
+import { Text } from 'react-native';
 import type { Ride } from '@tricigo/types';
 import type { GeoPoint, NavigationRouteResult, NavigationStep } from '@tricigo/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -35,6 +36,9 @@ vi.mock('@/services/locationBackgroundTask', () => ({
 vi.mock('@/lib/offerLaunch', () => ({ attemptOfferLaunch: vi.fn() }));
 // The passenger's live position is a realtime channel; the map shows it, this sheet does not.
 vi.mock('@/hooks/useRiderLocation', () => ({ useRiderLocation: () => null }));
+// The map's polylines fetch routes of their own; the map test here looks at its stops.
+vi.mock('@/hooks/useLiveDriverRoute', () => ({ useLiveDriverRoute: () => null }));
+vi.mock('@/hooks/useRoutePolyline', () => ({ useRoutePolyline: () => null }));
 
 const advanceStatus = vi.fn();
 const dismissFarPinPrompt = vi.fn();
@@ -70,7 +74,7 @@ vi.mock('@tricigo/utils', async (importOriginal) => {
 
 import { haversineDistance } from '@tricigo/utils';
 import { rideService } from '@tricigo/api';
-import { DriverTripView } from '@/components/DriverTripView';
+import { DriverTripView, useActiveTripMapData } from '@/components/DriverTripView';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useLocationStore } from '@/stores/location.store';
@@ -242,6 +246,43 @@ async function endModalAnimations() {
 
 function footerText(): string {
   return document.querySelector('[data-testid="sheet-footer"]')?.textContent ?? '';
+}
+
+/** The map's stops, as the parent screen gets them: «current», «completed», «pending». */
+function MapStops() {
+  const { waypointStatuses } = useActiveTripMapData();
+  return createElement(Text, { testID: 'map-stops' }, waypointStatuses.join(',') || 'none');
+}
+
+function mapStops(): string {
+  return document.querySelector('[data-testid="map-stops"]')?.textContent ?? '';
+}
+
+const ARRIVED_AT = '2026-12-09T15:00:00.000Z';
+const DEPARTED_AT = '2026-12-09T15:01:00.000Z';
+
+/** A stop as the list (the RPC with numbers) gives it, 1.5 km before the destination. */
+function listedStop(fields: { arrived_at?: string | null; departed_at?: string | null } = {}) {
+  const at = westOf(DROPOFF, 1500);
+  return {
+    id: 'wp-1', ride_id: RIDE_ID, address: 'Parada uno', sort_order: 1,
+    latitude: at.latitude, longitude: at.longitude, arrived_at: null, departed_at: null, ...fields,
+  };
+}
+
+/** The same stop as realtime delivers it: the position as a geography the app cannot read. */
+function eventStop(fields: { arrived_at?: string | null; departed_at?: string | null } = {}) {
+  const { latitude: _lat, longitude: _lng, ...row } = listedStop(fields);
+  return { ...row, location: '0101000020E6100000' };
+}
+
+/** From now on each read of the stops waits until the test answers it, in any order. */
+function holdStopReads(): Array<(rows: unknown[]) => void> {
+  const reads: Array<(rows: unknown[]) => void> = [];
+  vi.spyOn(rideService, 'getRideWaypoints').mockImplementation(
+    () => new Promise((resolve) => { reads.push(resolve as (rows: unknown[]) => void); }) as never,
+  );
+  return reads;
 }
 
 beforeEach(() => {
@@ -474,6 +515,86 @@ describe('driver trip screen (TG-78)', () => {
     await waitFor(() => expect(footerText()).toContain(tr('trip.depart_from_stop', { ...D, n: 1 })), WAIT_MS);
     for (const r of routeRequests.slice(requestsBefore)) expect(r.waypoints).toEqual([STOP]);
     expect(meters(bannerRemaining().distance)).toBeLessThan(10_000);
+  });
+
+  it('reads of the stops that answer out of order never bring a finished stop back', async () => {
+    vi.spyOn(rideService, 'getRideWaypoints').mockResolvedValue([listedStop()] as never);
+    useLocationStore.setState({ ...PICKUP, heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', { pickup_at: new Date().toISOString() }) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(footerText()).toContain(tr('trip.arrive_at_stop', { ...D, n: 1 })), WAIT_MS);
+    await waitFor(() => expect(routeRequests.at(-1)?.waypoints).toEqual([westOf(DROPOFF, 1500)]), WAIT_MS);
+
+    // The arrival and the departure arrive by realtime, and each reads the list again.
+    const reads = holdStopReads();
+    await act(async () => { waypointEvents!.update(eventStop({ arrived_at: ARRIVED_AT })); });
+    await act(async () => { waypointEvents!.update(eventStop({ arrived_at: ARRIVED_AT, departed_at: DEPARTED_AT })); });
+    await flush();
+    expect(reads).toHaveLength(2);
+
+    // The newer read answers first; the older one, from before the departure, answers late.
+    await act(async () => { reads[1]!([listedStop({ arrived_at: ARRIVED_AT, departed_at: DEPARTED_AT })]); });
+    await flush();
+    await act(async () => { reads[0]!([listedStop({ arrived_at: ARRIVED_AT })]); });
+    await flush();
+
+    expect(footerText()).not.toContain(tr('trip.arrive_at_stop', { ...D, n: 1 }));
+    expect(footerText()).not.toContain(tr('trip.depart_from_stop', { ...D, n: 1 }));
+    // The route goes on to the destination without the stop.
+    await waitFor(() => expect(routeRequests.at(-1)?.waypoints).toEqual([]), WAIT_MS);
+  });
+
+  it('a read of the stops that started before «Llegué a Parada 1» does not undo the tap', async () => {
+    vi.spyOn(rideService, 'getRideWaypoints').mockResolvedValue([listedStop()] as never);
+    const arrive = vi.spyOn(rideService, 'arriveAtWaypoint').mockResolvedValue(undefined);
+    useLocationStore.setState({ ...PICKUP, heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', { pickup_at: new Date().toISOString() }) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(footerText()).toContain(tr('trip.arrive_at_stop', { ...D, n: 1 })), WAIT_MS);
+
+    // Something touched the stop (its address, say): a read is on its way.
+    const reads = holdStopReads();
+    await act(async () => { waypointEvents!.update(eventStop()); });
+    await flush();
+    expect(reads).toHaveLength(1);
+
+    await press(getButton(tr('trip.arrive_at_stop', { ...D, n: 1 })));
+    expect(arrive).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(footerText()).toContain(tr('trip.depart_from_stop', { ...D, n: 1 })), WAIT_MS);
+
+    // That read answers now, with the list as it was before the tap.
+    await act(async () => { reads[0]!([listedStop()]); });
+    await flush();
+    expect(footerText()).toContain(tr('trip.depart_from_stop', { ...D, n: 1 }));
+    expect(footerText()).not.toContain(tr('trip.arrive_at_stop', { ...D, n: 1 }));
+  });
+
+  it('on the map too, an older read of the stops answering late does not bring a finished stop back', async () => {
+    vi.spyOn(rideService, 'getRideWaypoints').mockResolvedValue([listedStop()] as never);
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', { pickup_at: new Date().toISOString() }) });
+    await renderScreen(MapStops);
+    await waitFor(() => expect(mapStops()).toBe('current'), WAIT_MS);
+
+    const reads = holdStopReads();
+    await act(async () => { waypointEvents!.update(eventStop({ arrived_at: ARRIVED_AT })); });
+    await act(async () => { waypointEvents!.update(eventStop({ arrived_at: ARRIVED_AT, departed_at: DEPARTED_AT })); });
+    await flush();
+    expect(reads).toHaveLength(2);
+
+    await act(async () => { reads[1]!([listedStop({ arrived_at: ARRIVED_AT, departed_at: DEPARTED_AT })]); });
+    await flush();
+    expect(mapStops()).toBe('completed');
+    await act(async () => { reads[0]!([listedStop({ arrived_at: ARRIVED_AT })]); });
+    await flush();
+    expect(mapStops()).toBe('completed');
+  });
+
+  it('on the map, a stop whose position cannot be read waits for it instead of standing at 0,0', async () => {
+    const { latitude: _lat, longitude: _lng, ...noNumbers } = listedStop();
+    vi.spyOn(rideService, 'getRideWaypoints').mockResolvedValue([noNumbers, { ...listedStop(), id: 'wp-2', sort_order: 2 }] as never);
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', { pickup_at: new Date().toISOString() }) });
+    await renderScreen(MapStops);
+    await waitFor(() => expect(mapStops()).toBe('current'), WAIT_MS);
   });
 
   it('heading to a stop: «Llegué a Parada 1» is the pinned action', async () => {
