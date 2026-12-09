@@ -13,6 +13,7 @@ import { formatAdminDate } from '@/lib/formatDate';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { StatusBadge } from '@/components/data/StatusBadge';
 import { DataEmptyState } from '@/components/data/DataEmptyState';
+import { otherLabel } from '@/lib/labels';
 
 type Filter = TicketStatus | 'all';
 
@@ -50,7 +51,7 @@ export default function SupportPage() {
 
   const priorityLabel = useCallback((p: string): string => {
     const fallbacks: Record<string, string> = { low: 'Baja', normal: 'Normal', high: 'Alta', urgent: 'Urgente' };
-    return t(`support.priority_${p}`, { defaultValue: fallbacks[p] ?? p });
+    return t(`support.priority_${p}`, { defaultValue: fallbacks[p] ?? otherLabel(t) });
   }, [t]);
 
   const categoryLabel = useCallback((c: string): string => {
@@ -59,7 +60,7 @@ export default function SupportPage() {
       passenger_complaint: 'Queja pasajero', account_issue: 'Cuenta', app_bug: 'Bug en la app',
       feature_request: 'Sugerencia', other: 'Otro',
     };
-    return t(`support.category_${c}`, { defaultValue: fallbacks[c] ?? c });
+    return t(`support.category_${c}`, { defaultValue: fallbacks[c] ?? otherLabel(t) });
   }, [t]);
 
   const fetchTickets = useCallback(async () => {

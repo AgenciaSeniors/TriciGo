@@ -15,6 +15,7 @@ import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { StatusBadge } from '@/components/data/StatusBadge';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { formatAdminDate } from '@/lib/formatDate';
+import { INCIDENT_TYPE_LABEL, labelFor } from '@/lib/labels';
 import { useRequestGuard } from '@/hooks/useRequestGuard';
 
 const PAGE_SIZE = 20;
@@ -41,11 +42,6 @@ type Incident = {
   description: string;
   created_at: string;
 };
-
-function typeLabel(raw: string, t: (k: string, opts?: { defaultValue?: string }) => string) {
-  const key = `incidents.type_${raw}`;
-  return t(key, { defaultValue: raw.replace(/_/g, ' ') });
-}
 
 export default function IncidentsPage() {
   const { t } = useTranslation('admin');
@@ -126,7 +122,7 @@ export default function IncidentsPage() {
       {
         id: 'type',
         header: t('incidents.col_type', { defaultValue: 'Tipo' }),
-        cell: (i) => <span className="font-medium text-ink">{typeLabel(i.type, t)}</span>,
+        cell: (i) => <span className="font-medium text-ink">{labelFor(t, INCIDENT_TYPE_LABEL, i.type)}</span>,
         primary: true,
       },
       {

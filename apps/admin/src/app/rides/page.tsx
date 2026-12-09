@@ -12,6 +12,7 @@ import { DataTable, type DataColumn, type SortState } from '@/components/data/Da
 import { StatusBadge } from '@/components/data/StatusBadge';
 import { formatAdminDate } from '@/lib/formatDate';
 import { PAYMENT_LABEL, labelFor } from '@/lib/labels';
+import { getStatusLabel } from '@/lib/status-registry';
 import { rideTypeLabel } from '@/lib/rideType';
 import { rideCancelSummary } from '@/lib/rideCancel';
 import { exportToCsv } from '@/lib/exportCsv';
@@ -156,12 +157,16 @@ export default function RidesPage() {
     exportToCsv(
       sortedRides.map((r) => ({
         ...r,
+        status: getStatusLabel('ride', r.status, t),
+        service_type: rideTypeLabel(t, r.service_type, r.ride_mode),
+        payment_method: labelFor(t, PAYMENT_LABEL, r.payment_method),
         canceled_by_summary:
           r.status === 'canceled' ? rideCancelSummary(t, r.canceled_by_role, r.cancellation_reason) : '',
       })) as unknown as Record<string, unknown>[],
       [
         { key: 'pickup_address', label: t('rides.csv_col_origin', { defaultValue: 'Origen' }) },
         { key: 'dropoff_address', label: t('rides.csv_col_destination', { defaultValue: 'Destino' }) },
+        { key: 'service_type', label: t('rides.col_vehicle', { defaultValue: 'Vehículo' }) },
         { key: 'status', label: t('rides.csv_col_status', { defaultValue: 'Estado' }) },
         { key: 'estimated_fare_cup', label: t('rides.csv_col_estimated_fare', { defaultValue: 'Tarifa estimada (CUP)' }) },
         { key: 'final_fare_cup', label: t('rides.csv_col_final_fare', { defaultValue: 'Tarifa final (CUP)' }) },

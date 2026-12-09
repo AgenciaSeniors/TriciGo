@@ -12,7 +12,7 @@ import type { DeliveryDetails, AdminRideMessage } from '@tricigo/api';
 import { AdminBreadcrumb } from '@/components/ui/AdminBreadcrumb';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { formatAdminDate } from '@/lib/formatDate';
-import { PAYMENT_LABEL, labelFor } from '@/lib/labels';
+import { PAYMENT_LABEL, labelFor, otherLabel } from '@/lib/labels';
 import { canAssistRide, rideAssistHref } from '@/lib/rideAssist';
 import { usePanelCan } from '@/lib/usePanelCan';
 import { RideDetailReadOnly } from '@/components/panel/RideDetailReadOnly';
@@ -185,7 +185,7 @@ function AdminRideDetailPage() {
         <div>
           <h1 className="text-3xl font-bold">{t('rides.ride_detail')} #{ride.id.slice(0, 8)}</h1>
           <span className={`inline-block mt-2 px-3 py-1 rounded-full text-sm font-medium ${STATUS_BADGE[ride.status] ?? 'bg-surface-sunken text-ink-muted'}`}>
-            {STATUS_LABEL_KEY[ride.status] ? t(STATUS_LABEL_KEY[ride.status]!) : ride.status}
+            {STATUS_LABEL_KEY[ride.status] ? t(STATUS_LABEL_KEY[ride.status]!) : otherLabel(t)}
           </span>
         </div>
         <div className="text-right">
@@ -368,7 +368,7 @@ function AdminRideDetailPage() {
                   <dd className="text-sm font-medium">
                     {delivery.package_category && PACKAGE_CATEGORY_KEY[delivery.package_category]
                       ? t(PACKAGE_CATEGORY_KEY[delivery.package_category]!)
-                      : delivery.package_category || '—'}
+                      : delivery.package_category ? otherLabel(t) : '—'}
                   </dd>
                 </div>
                 <div>
@@ -552,7 +552,7 @@ function AdminRideDetailPage() {
                 <div className="w-2.5 h-2.5 rounded-full bg-primary-500" />
                 <div className="flex-1">
                   <span className="text-sm font-medium">
-                    {STATUS_LABEL_KEY[tr.to_status] ? t(STATUS_LABEL_KEY[tr.to_status]!) : tr.to_status}
+                    {STATUS_LABEL_KEY[tr.to_status] ? t(STATUS_LABEL_KEY[tr.to_status]!) : otherLabel(t)}
                   </span>
                   {tr.reason && (
                     <span className="text-xs text-ink-subtle ml-2">({tr.reason})</span>
