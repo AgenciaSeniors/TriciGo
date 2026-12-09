@@ -2939,6 +2939,14 @@ El panel tardaba en cargar los datos, pero la base no era la causa. En 24 h, Pos
 - **Pendiente, aparte:** envolver `is_admin()` en `(SELECT …)` en las políticas que todavía lo llaman por fila (rides, users, driver_profiles, wallet_accounts, ledger, audit_log…) y crear índices `created_at DESC` en rides, users y driver_profiles. Hoy cuestan entre 1 y 13 ms; con miles de filas pesarían.
 - **Cómo medir:** en `edge_logs`, filtrar por referer `admin.tricigo.com` y comparar `x_envoy_upstream_service_time` (PostgREST más la base) con el tiempo hasta el origen. Si el primero es chico y la página igual tarda, el problema son las idas y vueltas, no la base.
 
+### Nombres de las páginas del panel: una sola lista (TG-148, 2026-12-09)
+
+El header del panel tenía su propio mapa de nombres (`BREADCRUMB_LABELS`), distinto del menú: «Pasajeros» arriba y «Usuarios» en el menú, la ruta en inglés para cualquier página que no estaba en la lista («partners») y el id como título de un detalle. Desde TG-148 hay una sola lista, `apps/admin/src/components/layout/panelNav.ts`: el menú (`PANEL_NAV`, que dibuja `Sidebar`) y las páginas que el menú no enlaza (`OTHER_PAGES`: detalles como `/rides/[id]`, que se llaman «Viaje», y las páginas de Ajustes, con el nombre de su tarjeta). El header toma el título y el camino («Operación / Viajes») de ahí con `panelPageName`.
+
+- **Una página nueva del panel necesita su entrada en `panelNav.ts`**, con su clave en `admin.json` (es, en y pt). La prueba `apps/admin/src/screens/__tests__/panelHeader.screen.test.tsx` recorre todos los `page.tsx` de `src/app` y falla si alguno queda sin nombre, muestra la ruta, el id o una clave sin traducir, o cae en «Página no encontrada».
+- **Los nombres del menú salen solo de `admin.json`**: el código ya no tiene `defaultLabel`, que era lo que se separaba del texto real (el panel carga solo el español de `admin.json`, así que el `defaultValue` nunca se veía).
+- El buscador del header y el selector de provincia se quitaron porque no hacían nada (el buscador no tenía `onChange` y la provincia elegida no la leía nadie). Si vuelven, que sea con una búsqueda y un filtro que funcionen.
+
 ### Rol `marketing` en el panel admin (00641/00642, PR #1115)
 
 Marketing entra al panel con su propio rol, no como admin. Diseño y decisiones: `docs/superpowers/specs/2026-10-08-marketing-role-design.md`. Ensayo: `supabase/tests/00642/run.sh` (con `none` falla la parte de marketing; con la migración, aplicada dos veces, pasa todo, incluidas las pruebas negativas).
