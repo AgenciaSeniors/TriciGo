@@ -159,6 +159,7 @@ export function ExcessDistanceSheet({
         loading={submitting}
         fullWidth
         size="lg"
+        forceDark
       />
       <Pressable onPress={onComplete} className="mt-3 items-center py-2">
         <Text variant="caption" color="tertiary" style={{ color: DARK_TERTIARY }}>

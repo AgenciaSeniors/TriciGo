@@ -52,7 +52,7 @@ describe('dark driver pages keep their tertiary grey readable in light mode', ()
     expect(textColour(title)).toBe(rgb(dark.label));
   });
 
-  it('excess-distance sheet: the explanation and the skip link keep #A3A3A3', async () => {
+  it('excess-distance sheet: the explanation and the skip link keep #A3A3A3, Submit stays dark', async () => {
     await renderScreen(() =>
       createElement(ExcessDistanceSheet, {
         rideId: 'ride-1',
@@ -65,5 +65,11 @@ describe('dark driver pages keep their tertiary grey readable in light mode', ()
 
     expect(textColour('Para que podamos cubrirte la próxima vez, cuéntanos qué pasó.')).toBe(rgb(colors.neutral[400]));
     expect(textColour('Saltar por ahora')).toBe(rgb(colors.neutral[400]));
+
+    // Submit stays off until a reason is picked: the dark disabled colours, not a light pill.
+    const submit = getButton('Enviar');
+    expect(isDisabled(submit)).toBe(true);
+    expect(getComputedStyle(submit).backgroundColor).toBe(rgb(dark.fill));
+    expect(textColour('Enviar')).toBe(rgb(dark.label));
   });
 });

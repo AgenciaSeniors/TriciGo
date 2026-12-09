@@ -110,11 +110,10 @@ and looks disabled, but it is a light shape on a dark page; before this change i
   `apps/driver/app/onboarding/personal-info.tsx` (Next, and Verify in the code sheet). Next is only
   disabled while it sends the code, which shows the spinner and keeps the orange, so it looks the same
   as before; Verify is the one that changes. Screen test: `onboardingDarkButtons.screen.test.tsx`.
-- Also fixed: `apps/driver/app/wallet/recharge.tsx` (Pay with card).
+- Also fixed: `apps/driver/app/wallet/recharge.tsx` (Pay with card) and the excess-distance sheet's
+  Submit (`apps/driver/src/components/ExcessDistanceSheet.tsx`, disabled until a reason is picked).
 - Still to do (`file:line` of `<Button`): TG-115's `apps/driver/app/(auth)/login.tsx:291`,
-  `apps/driver/app/(auth)/email-login.tsx:131`, `apps/driver/app/(auth)/verify-otp.tsx:223`, and the
-  excess-distance sheet's Submit (`apps/driver/src/components/ExcessDistanceSheet.tsx`, disabled until a
-  reason is picked).
+  `apps/driver/app/(auth)/email-login.tsx:131`, `apps/driver/app/(auth)/verify-otp.tsx:223`.
 
 ### `<Text color="tertiary">` on always-dark driver pages
 
