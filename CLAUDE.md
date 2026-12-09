@@ -1571,6 +1571,20 @@ for pr in $(gh pr list --state open --json number --jq '.[].number'); do gh pr v
 - **Ensayo de la migración en Postgres local** (patrón de la sección de `audit_log`): el texto de `pg_get_functiondef` termina en `$function$` **sin punto y coma** — al pegarlo en un andamio hay que cerrarlo con `;` o el statement siguiente se lo traga (costó una vuelta). El md5 del cuerpo parcheado se calcula en Python con el mismo `replace` y se compara con `md5(prosrc)` local: igualdad = el `DO $patch$` hizo exactamente lo previsto.
 - **`packages/api/src/__tests__/ride.integration.test.ts` mockea `@tricigo/utils` entero**: cualquier util nuevo que use `ride.service.ts` hay que agregarlo a ese `vi.mock` o la suite falla con "No 'X' export is defined on the mock".
 
+#### Direcciones limpias: lo que trae Google y lo guardado (TG-105, 2026-12-09)
+
+Google devolvía como dirección un código Plus ("4JG2+X45, La Habana, Cuba"), el número antes de la calle ("402 Cuba", que se lee como el país), códigos postales y el país al final, y eso llegaba a la búsqueda, a Recientes, a Mis viajes y a la tarjeta del conductor.
+
+- **Una sola regla de limpieza:** `cleanAddressText` y `cleanPlaceName` (`packages/utils/src/addressText.ts`). Quitan el código Plus, el país y el código postal; "402 Cuba" pasa a "Calle Cuba #402"; "Carlos lll" a "Carlos III"; una coordenada o un nombre que es solo un número no es texto ("" y quien llama muestra "Punto en el mapa", `common:location.no_address`). Son idempotentes.
+- **Copia en la Edge Function:** `supabase/functions/search-places-google/_shared/address-text.ts`. `google.test.ts` corre las dos copias sobre los mismos casos y compara el código fuente: si cambia una, cambia la otra.
+- **Dónde corre:** en la función (antes de guardar en caché; la clave de caché pasó a `v3`), en `searchAddressGoogle` y `searchAddressSearchBox` (`cleanProviderResult`, porque la caché de 30 días y los despliegues viejos siguen sirviendo el texto crudo) y al mostrar lo guardado (Recientes, lugares guardados, sugerencias, último viaje, Mis viajes, la web). Al mostrar no se cambia ningún dato.
+- **Una fila cuya dirección era un código Plus** lleva `addressNeedsStreet`: la función le arma la calle a la cubana desde `get_nearest_cross_streets` (`withCubanStreetLines`) y, si no puede, la app lo intenta con `enrichWithCrossStreets`. Una fila que es solo un código Plus se descarta.
+- **Elegir un lugar guardado** compromete `usableStoredAddress`: el texto limpio o, si era un código Plus o una coordenada, "Cerca de <preset>" a 5 km o menos, que el respaldo del servidor (00539) cambia por la esquina real.
+- **Calle repetida en la esquina:** `cubanStreetLine` saca las transversales que son la misma calle (nombre oficial o alias): Avenida de los Presidentes tiene dos sentidos, y Línea quedaba "e/ Avenida de los Presidentes (Calle G) y Avenida de los Presidentes". `pinConfidence(source, street)` da "Dirección exacta" solo si `isValidStreetLine(street)`.
+- **Íconos:** decide el tipo de fila antes que la categoría (`searchResultEmoji`): esquina o cuadra 📍, calle 🛣️, zona 🏘️; un nombre con forma fuerte de esquina ("23 y 12", "23 y Malecon") es 📍 aunque el proveedor lo llame restaurante. Ya no hay 🔀 ni la palabra clave "malecon" → 🏖️.
+- **Una esquina sale una vez:** `mergeNearbyAddressRows` junta filas de dirección (sin nombre propio) a 50 m o menos, o con la misma esquina (`cornerKey`) a 250 m o menos. Dos lugares con nombre nunca se juntan.
+- **Pendiente:** "Bancos" trae bancos de sangre (ranking de `search_pois_smart`, necesita migración), el mismo lugar con dos nombres, y los textos viejos guardados en `rides.*_address` y en `customer_profiles.saved_locations` (hoy se limpian al mostrarlos; limpiarlos en la base es decisión de Eduardo).
+
 #### Debugging guide cuando aparezca un bug nuevo de search
 
 **Síntoma: "Sin ubicación (o desde el exterior) no aparece ningún lugar nuestro"**
