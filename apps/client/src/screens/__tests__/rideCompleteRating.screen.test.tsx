@@ -1,0 +1,132 @@
+// ============================================================
+// Rating the driver at the end of the ride (TG-114).
+//
+// The store's rating sheet used to come 1.5 s after "Enviar calificación": two
+// requests in a row. A good rating now only keeps the moment; the app asks the
+// store later, at a calm moment (storeReviewPrompter's watchCalmMoments).
+//
+// RideCompleteView renders for real against a fake backend that takes the
+// review over HTTP.
+// ============================================================
+
+import { beforeEach, describe, expect, it } from 'vitest';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getButton, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+import { useAuthStore } from '@/stores/auth.store';
+import { useRideStore } from '@/stores/ride.store';
+import { STORE_REVIEW_KEY, STORE_REVIEW_PENDING_KEY } from '@/lib/storeReviewPrompter';
+import { isRiderCalm } from '@/lib/storeReview';
+import { RideCompleteView } from '@/components/RideCompleteView';
+
+const RIDER = {
+  id: '11111111-1111-4111-8111-111111111111',
+  phone: '+5350000001',
+  full_name: 'Pasajera Prueba',
+  role: 'customer',
+  level: 'bronce',
+  is_active: true,
+  email: null,
+  avatar_url: null,
+} as const;
+
+const COMPLETED_RIDE = {
+  id: '44444444-4444-4444-8444-444444444444',
+  customer_id: RIDER.id,
+  driver_id: '55555555-5555-4555-8555-555555555555',
+  service_type: 'moto_standard',
+  status: 'completed',
+  payment_method: 'cash',
+  ride_mode: 'passenger',
+  pickup_location: { latitude: 23.1357, longitude: -82.3597 },
+  pickup_address: 'El Capitolio, Prado',
+  dropoff_location: { latitude: 23.1434, longitude: -82.3808 },
+  dropoff_address: 'Hotel Nacional, Calle O',
+  estimated_fare_cup: 1544,
+  estimated_distance_m: 4700,
+  estimated_duration_s: 780,
+  final_fare_cup: 1544,
+  actual_distance_m: 4700,
+  actual_duration_s: 780,
+  scheduled_at: null,
+  is_scheduled: false,
+  tip_amount: 0,
+  share_token: null,
+  cancellation_fee_cup: 0,
+  cancellation_fee_trc: 0,
+  completed_at: new Date().toISOString(),
+  created_at: new Date().toISOString(),
+};
+
+const RIDE_WITH_DRIVER = {
+  ...COMPLETED_RIDE,
+  driver_user_id: '66666666-6666-4666-8666-666666666666',
+  driver_name: 'Ana Pérez',
+  driver_avatar_url: null,
+  driver_rating: 4.9,
+  driver_phone: null,
+  driver_masked_phone: null,
+  driver_total_rides: 120,
+  vehicle_make: 'Suzuki',
+  vehicle_model: 'GN125',
+  vehicle_color: 'Negro',
+  vehicle_plate: 'QA-0141',
+  vehicle_photo_url: null,
+  vehicle_year: 2022,
+  vehicle_type: 'moto',
+};
+
+const t = (key: string, options: Record<string, unknown> = {}) => tr(key, { ns: 'rider', ...options });
+
+let backend: FakeSupabase;
+
+function reviewInserts() {
+  return backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/reviews'));
+}
+
+/** The star that gives `count` stars ("5 estrellas", ride.rate_stars_other). */
+function star(count: number): HTMLElement {
+  const label = count === 1 ? t('ride.rate_stars_one', { count }) : t('ride.rate_stars_other', { count });
+  const el = document.querySelector<HTMLElement>(`[role="radio"][aria-label="${label}"]`);
+  if (!el) throw new Error(`no star ${count}`);
+  return el;
+}
+
+beforeEach(async () => {
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/rpc/', () => json(null));
+  backend.onPath('/rest/v1/reviews', (req) =>
+    req.method === 'POST' ? json({ ...(req.body as object), id: '77777777-7777-4777-8777-777777777777' }, { status: 201 }) : emptyRestResponse(req),
+  );
+  useRideStore.getState().resetAll();
+  useAuthStore.getState().setUser(RIDER as never);
+  await backend.signIn(RIDER);
+  useRideStore.getState().setActiveRide(COMPLETED_RIDE as never);
+  useRideStore.getState().setRideWithDriver(RIDE_WITH_DRIVER as never);
+  useRideStore.getState().setFlowStep('completed');
+});
+
+describe('rider rates the driver', () => {
+  it('keeps a 5 star trip for a calm moment instead of asking the store right after', async () => {
+    await renderScreen(RideCompleteView);
+
+    await press(star(5));
+    await press(getButton(t('ride.submit_review')));
+    await waitFor(() => expect(reviewInserts()).toHaveLength(1));
+    // Past the 1.5 s the old code waited before asking the store.
+    await new Promise((resolve) => setTimeout(resolve, 1700));
+
+    expect(await AsyncStorage.getItem(STORE_REVIEW_PENDING_KEY)).not.toBeNull();
+    expect(await AsyncStorage.getItem(STORE_REVIEW_KEY)).toBeNull();
+  });
+
+  it('is calm only back on the home screen, with no trip being booked or in progress', () => {
+    expect(isRiderCalm()).toBe(false);
+    useRideStore.getState().resetAll();
+    expect(isRiderCalm()).toBe(true);
+    useRideStore.getState().setFlowStep('selecting');
+    expect(isRiderCalm()).toBe(false);
+  });
+});

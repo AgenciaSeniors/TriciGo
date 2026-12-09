@@ -3,6 +3,15 @@ import { shouldAskForStoreReview, type StoreReviewInput } from '@tricigo/utils';
 /** Where this installation remembers the last time it asked for a store rating. */
 export const STORE_REVIEW_KEY = '@tricigo/store_review_last_asked_at';
 
+/**
+ * When a trip rating qualified for a store rating that was not asked for yet (an ISO date).
+ * The store sheet waits for a calm moment instead of following the trip rating (TG-114).
+ */
+export const STORE_REVIEW_PENDING_KEY = '@tricigo/store_review_pending_since';
+
+/** How long the app stays in the foreground, with nothing in progress, before it asks. */
+export const STORE_REVIEW_CALM_MS = 5_000;
+
 export interface StoreReviewApi {
   isAvailableAsync(): Promise<boolean>;
   hasAction(): Promise<boolean>;
@@ -13,6 +22,7 @@ export interface StoreReviewDeps {
   storage: {
     getItem(key: string): Promise<string | null>;
     setItem(key: string, value: string): Promise<void>;
+    removeItem(key: string): Promise<void>;
   };
   /**
    * Loads expo-store-review on first use. It throws in a binary built without the native
@@ -25,24 +35,59 @@ export interface StoreReviewDeps {
 export type StoreReviewTrigger = Omit<StoreReviewInput, 'now' | 'lastAskedAt'>;
 
 /**
- * Asks the store for its rating sheet when the trigger qualifies. Never throws: asking for a
- * rating must not break the flow that calls it. Returns whether the sheet was requested; the
- * store may still decide not to show it. A call made while another one runs returns false.
+ * The store's rating sheet, in two steps (TG-114). Asking right after a trip rating put two
+ * requests in a row (rate the trip, then rate the app), so a rating that qualifies only notes
+ * the good moment, and the app asks later, at a calm moment (see watchCalmMoments). The limits
+ * stay those of shouldAskForStoreReview. Neither step throws: asking for a rating must not
+ * break the flow that calls it.
  */
 export function createStoreReviewPrompter(deps: StoreReviewDeps) {
+  const now = () => (deps.now ?? (() => new Date()))();
   let running = false;
-  return async function maybeRequestStoreReview(trigger: StoreReviewTrigger): Promise<boolean> {
+
+  /**
+   * After a trip rating. A rating that qualifies is kept for later; one that does not forgets
+   * an older good one, so the app never asks right after a bad trip. Never asks. Returns
+   * whether a good moment is now waiting.
+   */
+  async function noteRating(trigger: StoreReviewTrigger): Promise<boolean> {
+    try {
+      const at = now();
+      const lastAskedAt = await deps.storage.getItem(STORE_REVIEW_KEY);
+      if (!shouldAskForStoreReview({ ...trigger, now: at, lastAskedAt })) {
+        await deps.storage.removeItem(STORE_REVIEW_PENDING_KEY);
+        return false;
+      }
+      await deps.storage.setItem(STORE_REVIEW_PENDING_KEY, at.toISOString());
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * At a calm moment. Asks the store for its rating sheet when a good moment is waiting and
+   * the limits still allow it. Returns whether the sheet was requested; the store may still
+   * decide not to show it. A call made while another one runs returns false.
+   */
+  async function askIfDue(): Promise<boolean> {
     if (running) return false;
     running = true;
     try {
-      const now = (deps.now ?? (() => new Date()))();
+      if (!(await deps.storage.getItem(STORE_REVIEW_PENDING_KEY))) return false;
+      const at = now();
       const lastAskedAt = await deps.storage.getItem(STORE_REVIEW_KEY);
-      if (!shouldAskForStoreReview({ ...trigger, now, lastAskedAt })) return false;
+      // The rating and trip limits were checked when the moment was noted.
+      if (!shouldAskForStoreReview({ now: at, lastAskedAt })) {
+        await deps.storage.removeItem(STORE_REVIEW_PENDING_KEY);
+        return false;
+      }
       const storeReview = deps.loadStoreReview();
       if (!(await storeReview.isAvailableAsync())) return false;
       if (!(await storeReview.hasAction())) return false;
       // Remember it before asking: if the store shows nothing, the next try still waits.
-      await deps.storage.setItem(STORE_REVIEW_KEY, now.toISOString());
+      await deps.storage.setItem(STORE_REVIEW_KEY, at.toISOString());
+      await deps.storage.removeItem(STORE_REVIEW_PENDING_KEY);
       await storeReview.requestReview();
       return true;
     } catch {
@@ -50,5 +95,50 @@ export function createStoreReviewPrompter(deps: StoreReviewDeps) {
     } finally {
       running = false;
     }
+  }
+
+  return { noteRating, askIfDue };
+}
+
+export interface AppStateLike {
+  currentState: string;
+  addEventListener(type: 'change', listener: (state: string) => void): { remove(): void };
+}
+
+/**
+ * Calls `ask` at calm moments: when the app starts and each time it comes back to the
+ * foreground, once it has stayed in the foreground for STORE_REVIEW_CALM_MS and `isCalm` says
+ * nothing is in progress. Leaving the app before that cancels the try. Returns a function that
+ * stops watching.
+ */
+export function watchCalmMoments({
+  appState,
+  isCalm,
+  ask,
+}: {
+  appState: AppStateLike;
+  isCalm: () => boolean;
+  ask: () => Promise<unknown>;
+}): () => void {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const cancel = () => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+  };
+  const schedule = () => {
+    cancel();
+    timer = setTimeout(() => {
+      timer = null;
+      if (appState.currentState === 'active' && isCalm()) void ask();
+    }, STORE_REVIEW_CALM_MS);
+  };
+  const subscription = appState.addEventListener('change', (state) => {
+    if (state === 'active') schedule();
+    else cancel();
+  });
+  if (appState.currentState === 'active') schedule();
+  return () => {
+    cancel();
+    subscription.remove();
   };
 }
