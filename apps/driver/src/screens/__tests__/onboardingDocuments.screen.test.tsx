@@ -221,3 +221,26 @@ describe('onboarding documents: an upload that fails after a failed pick', () =>
     upload.mockRestore();
   });
 });
+
+// Cross-review of PR 1348 (TG53-05): Sentry keeps what goes to the console as breadcrumbs, and on
+// Android the picker's message names the file. Only the error's code may be logged.
+describe('onboarding documents: what a failed pick writes to the console', () => {
+  const unreadableFile = () =>
+    Object.assign(new Error("Failed to read a file 'file:///cache/carnet-ana.jpg"), { code: 'ERR_FAILED_TO_READ_FILE' });
+
+  it.each([
+    ['Foto / Galería', () => vi.mocked(ImagePicker.launchImageLibraryAsync).mockImplementationOnce(() => Promise.reject(unreadableFile())), '[Documents] Photo pick failed:'],
+    ['Documento (PDF)', () => vi.mocked(DocumentPicker.getDocumentAsync).mockImplementationOnce(() => Promise.reject(unreadableFile())), '[Documents] Document pick failed:'],
+  ] as const)('%s: the code, not the path of the file', async (option, failPick, label) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    failPick();
+    await renderScreen(DocumentsScreen);
+
+    await pickNationalId(option);
+
+    await waitFor(() => expect(log.mock.calls.some((c) => c[0] === label)).toBe(true), WAIT_MS);
+    const calls = log.mock.calls.filter((c) => c[0] === label);
+    log.mockRestore();
+    expect(calls).toEqual([[label, 'national_id', 'ERR_FAILED_TO_READ_FILE']]);
+  });
+});

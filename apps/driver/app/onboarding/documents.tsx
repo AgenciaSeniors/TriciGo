@@ -13,7 +13,7 @@ import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber } from '@tricigo/theme';
 import { driverService } from '@tricigo/api';
-import { getErrorMessage, isUnreadablePickedPhoto } from '@tricigo/utils';
+import { getErrorMessage, isUnreadablePickedPhoto, pickErrorCode } from '@tricigo/utils';
 import { documentUploadErrorMessage } from '@/lib/documentUploadError';
 import { useAuthStore } from '@/stores/auth.store';
 import { useOnboardingStore } from '@/stores/onboarding.store';
@@ -242,7 +242,7 @@ export default function DocumentsScreen() {
   // and the tile stayed as it was. One driver tried 19 times with a photo in iCloud (Sentry
   // TRICIGO-MOBILE-14). uploadFile shows its own errors and never throws.
   const showPickFailure = (docType: DocumentType, err: unknown) => {
-    console.error('[Documents] Photo pick failed:', docType, getErrorMessage(err));
+    console.error('[Documents] Photo pick failed:', docType, pickErrorCode(err));
     setPickErrors((prev) => ({
       ...prev,
       [docType]: isUnreadablePickedPhoto(err) ? tc('errors.photo_unreadable') : tc('errors.photo_picker_failed'),
@@ -318,7 +318,7 @@ export default function DocumentsScreen() {
       await uploadFile(docType, compressed.uri, fileName, uploadMime);
     } catch (err) {
       const msg = getErrorMessage(err);
-      console.error('[Documents] Document pick failed:', docType, msg);
+      console.error('[Documents] Document pick failed:', docType, pickErrorCode(err));
       setPickErrors((prev) => ({ ...prev, [docType]: msg }));
     }
   };

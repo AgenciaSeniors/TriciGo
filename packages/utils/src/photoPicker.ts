@@ -25,3 +25,12 @@ export function isUnreadablePickedPhoto(err: unknown): boolean {
   if (UNREADABLE_PHOTO_CODES.includes(code)) return true;
   return typeof message === 'string' && /^Failed to read (picked image|data from a file)/.test(message);
 }
+
+/**
+ * What to log of a picker error: its native code, never its message. On Android the message names
+ * the file, and Sentry keeps what goes to the console as breadcrumbs.
+ */
+export function pickErrorCode(err: unknown): string {
+  const code = err && typeof err === 'object' ? (err as { code?: unknown }).code : undefined;
+  return typeof code === 'string' && /^ERR_[A-Z0-9_]+$/.test(code) ? code : 'unknown';
+}
