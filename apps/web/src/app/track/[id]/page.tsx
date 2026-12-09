@@ -21,6 +21,9 @@ import { FareSplitCard } from './FareSplitCard';
 import { SupportHelpCard } from './SupportHelpCard';
 import { FareRaiseCard } from './FareRaiseCard';
 import { StopPickerMap } from './StopPickerMap';
+import { DeliveryShareButton } from './DeliveryShareButton';
+import { TripShareStatus } from './TripShareStatus';
+import { useTripShare } from '../../../hooks/useTripShare';
 import './track.css';
 
 // Categorized rating tag keys — mirror the mobile RideCompleteView fallback
@@ -374,6 +377,9 @@ export default function TrackRidePage() {
       setLoading(false);
     }
   }, [rideId, t, userId]);
+
+  // "Viaje compartido · Dejar de compartir" and the share mark (TG-18, point 7).
+  const tripShare = useTripShare({ rideId, shareToken: ride?.share_token, userId, refresh: fetchRide });
 
   const handleFinishResponse = async (confirm: boolean) => {
     if (!ride || ride.id !== rideId || !isFinishAwaitingRider(ride) || finishSubmittingRef.current) return;
@@ -1470,6 +1476,14 @@ export default function TrackRidePage() {
                   </div>
                 </button>
               )}
+              {/* The link and the code in one message for the recipient (TG-18, point 3). */}
+              {!isTerminal && deliveryDetails.delivery_otp && tripShare.shareToken && (
+                <DeliveryShareButton
+                  shareToken={tripShare.shareToken}
+                  otp={deliveryDetails.delivery_otp}
+                  onShared={tripShare.markShared}
+                />
+              )}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 'var(--text-sm)' }}>
                 {deliveryDetails.recipient_name && (
                   <div className="track-delivery-row"><span>Destinatario: </span><strong>{deliveryDetails.recipient_name}</strong></div>
@@ -1612,7 +1626,8 @@ export default function TrackRidePage() {
                 className="track-action-btn track-action-btn--share"
                 disabled={sharing}
                 onClick={async () => {
-                  let token = ride.share_token;
+                  // Not ride.share_token: a poll that started before "Dejar de compartir" may still carry the revoked link.
+                  let token = tripShare.shareToken;
                   if (!token) {
                     setSharing(true);
                     try {
@@ -1626,6 +1641,7 @@ export default function TrackRidePage() {
                   }
                   const url = `https://tricigo.com/track/share/${token}`;
                   navigator.clipboard.writeText(url).then(() => {
+                    tripShare.markShared();
                     setShareCopied(true);
                     setTimeout(() => setShareCopied(false), 2000);
                   });
@@ -1821,6 +1837,9 @@ export default function TrackRidePage() {
                 </button>
               )}
             </div>
+          )}
+          {!isTerminal && (
+            <TripShareStatus shared={tripShare.tripShared} revoking={tripShare.revoking} onRevoke={tripShare.revoke} />
           )}
 
           {/* Live Indicator */}

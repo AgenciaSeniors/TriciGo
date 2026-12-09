@@ -41,6 +41,7 @@
     "./ride-config": "./src/ride-config.ts",
     "./sentryNoise": "./src/sentryNoise.ts",
     "./sentryPrivacy": "./src/sentryPrivacy.ts",
+    "./shareRide": "./src/shareRide.ts",
     "./sounds": "./src/sounds.ts",
     "./useDebouncePress": "./src/useDebouncePress.ts",
     "./validation": "./src/validation.ts"
