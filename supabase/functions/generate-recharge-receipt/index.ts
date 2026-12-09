@@ -304,6 +304,7 @@ Deno.serve(async (req) => {
             user: { full_name: userRow.full_name, email: recipientEmail, id: userRow.id },
             amounts,
             payerName,
+            paidByOther: isDiaspora,
           }),
           attachmentBase64: pdfBase64,
           attachmentFilename: `${receiptNo}.pdf`,

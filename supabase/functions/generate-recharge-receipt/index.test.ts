@@ -124,6 +124,25 @@ describe('generate-recharge-receipt handler', () => {
     expect(db.drawn).toContain('Cargo total a la tarjeta');
     expect(db.drawn).not.toContain('Cargo total a tu tarjeta');
   });
+  /** The text of an e-mail: no tags, numeric entities decoded (wrapHtml writes accents as &#NNN;). */
+  const plain = (html: string) =>
+    html.replace(/<[^>]+>/g, ' ').replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/\s+/g, ' ');
+  // A diaspora recharge is told by metadata.source: the old Stripe ones have no payer_name.
+  it.each([['with the name of the payer', { payer_name: 'Luis' }], ['without it', {}]])('a diaspora recharge %s: only the payer reads "tu tarjeta"', async (_, name) => {
+    db.tables.payment_intents[0].metadata = { source: 'diaspora', payer_email: 'payer@example.com', ...name };
+    await call();
+    const body = (to: string) => plain(emails().find(email => email.to === to).html);
+    expect(body('proven@example.com')).toContain('Cargo total a la tarjeta');
+    expect(body('proven@example.com')).not.toMatch(/tu tarjeta|tu pago/);
+    expect(body('payer@example.com')).toContain('Cargo total a tu tarjeta');
+    expect(db.drawn).toContain('Cargo total a la tarjeta');
+  });
+  it('a recharge of their own wallet still says it was their card and their payment', async () => {
+    await call();
+    const body = plain(emails().find(email => email.to === 'proven@example.com').html);
+    expect(body).toContain('Recibimos tu pago.');
+    expect(body).toContain('Cargo total a tu tarjeta');
+  });
   it.each(['no address', 'RPC error'])('does not mail an unproven address: %s', async mode => {
     db.rpc.mockImplementation(async (name: string) => {
       if (name === 'mailable_user_emails') return { data: [], error: mode === 'RPC error' ? { message: 'unavailable' } : null };

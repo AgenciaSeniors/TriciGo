@@ -43,6 +43,16 @@ describe('wallet_receipt', () => {
     expect(body).not.toContain('tu tarjeta');
   });
 
+  // The Stripe recharges from before 2026-06-27 kept no payer name.
+  it('does not take the recipient for the payer when the payer has no name', () => {
+    const body = text(walletReceiptHtml({ ...BASE, paidByOther: true, payerName: null }));
+    expect(body).toContain('Te recargaron la billetera.');
+    expect(body).not.toContain('Recibimos tu pago');
+    expect(body).not.toContain('Recargado por');
+    expect(body).toContain('Cargo total a la tarjeta');
+    expect(body).not.toContain('tu tarjeta');
+  });
+
   it("tells the payer it was their card", () => {
     expect(text(walletReceiptHtml({ ...BASE, audience: 'payer', payerName: 'Luis' }))).toContain('Cargo total a tu tarjeta');
   });

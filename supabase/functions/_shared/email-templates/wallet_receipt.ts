@@ -34,6 +34,11 @@ export interface WalletReceiptData {
    */
   payerName?: string | null;
   /**
+   * 'user' variant: someone else paid (a diaspora recharge), also when their name is not known
+   * (the Stripe recharges from before 2026-06-27). A payerName says the same.
+   */
+  paidByOther?: boolean;
+  /**
    * RECARGA V2 amounts (additive fee model).
    *   - usdRequested:  the net USD the user picked (e.g. $20).
    *   - feeUsd:        the additive service fee (3% min $0.50, or the intent's fee_usd).
@@ -72,13 +77,16 @@ function renderUser(data: WalletReceiptData): string {
   const { user, receiptNo, dateLabel, amounts } = data;
   const greetingName = user.full_name?.trim() || 'pasajero';
   const payerName = data.payerName?.trim();
+  const paidByOther = data.paidByOther || !!payerName;
 
   const body = `
     <p style="margin: 0 0 20px; font-family: ${FONT_STACK}; font-size: 16px; color: ${COLORS.ink};">
       Hola, <strong>${escapeHtml(greetingName)}</strong>. ${
         payerName
           ? `<strong>${escapeHtml(payerName)}</strong> te recargó la billetera.`
-          : 'Recibimos tu pago.'
+          : paidByOther
+            ? 'Te recargaron la billetera.'
+            : 'Recibimos tu pago.'
       }
     </p>
     <p style="margin: 0 0 24px;">
@@ -94,7 +102,7 @@ function renderUser(data: WalletReceiptData): string {
       ${detailRow('Comisión de servicio', fmtUsd(amounts.feeUsd), { muted: true })}
       ${detailRow(
         // A diaspora recharge was paid by someone else's card.
-        payerName ? 'Cargo total a la tarjeta' : 'Cargo total a tu tarjeta',
+        paidByOther ? 'Cargo total a la tarjeta' : 'Cargo total a tu tarjeta',
         fmtUsd(amounts.usdCharged),
         { strong: true },
       )}
