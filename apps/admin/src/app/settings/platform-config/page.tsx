@@ -82,6 +82,14 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   sms_balance_empty_usd: { type: 'number', helpKey: 'platform_config.sms_balance_empty_usd_help' },
   sms_balance_runway_alert_hours: { type: 'number', helpKey: 'platform_config.sms_balance_runway_alert_hours_help' },
   sms_balance_urgent_realert_hours: { type: 'number', helpKey: 'platform_config.sms_balance_urgent_realert_hours_help' },
+  // ── Watchdogs of the +536 route through Digits Cloud (00730, TG-37) ──
+  // Read the same way as the 00710 ones: numbers saved as numbers or as text, the prefixes as a
+  // jsonb array or as comma-separated text (with or without the brackets and the '+').
+  sms_digits_balance_alert_usd: { type: 'number', helpKey: 'platform_config.sms_digits_balance_alert_usd_help' },
+  sms_digits_balance_empty_usd: { type: 'number', helpKey: 'platform_config.sms_digits_balance_empty_usd_help' },
+  sms_digits_login_watch_prefixes: { type: 'text', helpKey: 'platform_config.sms_digits_login_watch_prefixes_help' },
+  sms_digits_login_watch_min_phones: { type: 'number', helpKey: 'platform_config.sms_digits_login_watch_min_phones_help' },
+  sms_digits_login_watch_window_hours: { type: 'number', helpKey: 'platform_config.sms_digits_login_watch_window_hours_help' },
   // ── Operations notifications ──
   business_notification_email: { type: 'text', helpKey: 'platform_config.business_notification_email_help' },
   // ── Platform config ──

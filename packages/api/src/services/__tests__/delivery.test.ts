@@ -224,3 +224,56 @@ describe('deliveryService.getCargoVehicleCaps', () => {
     expect(mockFrom).not.toHaveBeenCalled();
   });
 });
+
+describe('deliveryService.getOfferPackage', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('asks get_offer_package for the ride and turns the weight into a number', async () => {
+    mockRpc.mockResolvedValue({
+      data: [{
+        package_description: 'Caja de libros',
+        package_category: 'paquete_pequeno',
+        estimated_weight_kg: '3.50',
+        package_length_cm: 40,
+        package_width_cm: 30,
+        package_height_cm: 20,
+        client_accompanies: false,
+      }],
+      error: null,
+    });
+
+    const pkg = await deliveryService.getOfferPackage(RIDE);
+
+    expect(mockRpc).toHaveBeenCalledWith('get_offer_package', { p_ride_id: RIDE });
+    expect(pkg).toEqual({
+      package_description: 'Caja de libros',
+      package_category: 'paquete_pequeno',
+      estimated_weight_kg: 3.5,
+      package_length_cm: 40,
+      package_width_cm: 30,
+      package_height_cm: 20,
+      client_accompanies: false,
+    });
+  });
+
+  it('keeps a missing weight as null, not 0', async () => {
+    mockRpc.mockResolvedValue({
+      data: [{ package_description: 'Pastel', package_category: null, estimated_weight_kg: null,
+        package_length_cm: null, package_width_cm: null, package_height_cm: null, client_accompanies: null }],
+      error: null,
+    });
+    expect((await deliveryService.getOfferPackage(RIDE))?.estimated_weight_kg).toBeNull();
+  });
+
+  it('is null when there is no row (no offer, or not a delivery)', async () => {
+    mockRpc.mockResolvedValue({ data: [], error: null });
+    expect(await deliveryService.getOfferPackage(RIDE)).toBeNull();
+  });
+
+  it('is null, without throwing, while the function is missing', async () => {
+    mockRpc.mockResolvedValue({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } });
+    expect(await deliveryService.getOfferPackage(RIDE)).toBeNull();
+  });
+});

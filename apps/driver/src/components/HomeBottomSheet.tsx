@@ -70,6 +70,11 @@ export interface HomeBottomSheetProps {
   selfieLoading: boolean;
   /** OS notification permission is not granted — no ride offer can arrive. */
   notificationsBlocked: boolean;
+  /**
+   * TG-77: on shift but the server has no position for this driver, so
+   * dispatch cannot offer him anything. 'retrying' while a new attempt runs.
+   */
+  locationMissing?: 'missing' | 'retrying' | null;
 
   // ── Data ──
   todayEarnings: { amount: number; trips: number };
@@ -109,6 +114,8 @@ export interface HomeBottomSheetProps {
   onGoToSuggestion: (lat: number, lng: number) => void;
   /** Deep-link to system Settings — the only way back after an OS denial. */
   onOpenNotificationSettings: () => void;
+  /** Ask for the position again (TG-77). */
+  onRetryLocation?: () => void;
   /** Open the drivers WhatsApp group invite link. */
   onJoinWhatsapp?: () => void;
   /** Dismiss the WhatsApp group banner (persisted by the parent). */
@@ -250,6 +257,7 @@ function SheetContent({
   isSelfieProcessing,
   selfieLoading,
   notificationsBlocked,
+  locationMissing,
   todayEarnings,
   yesterdayEarnings,
   userName,
@@ -268,6 +276,7 @@ function SheetContent({
   onCancelAutoNav,
   onGoToSuggestion,
   onOpenNotificationSettings,
+  onRetryLocation,
   onJoinWhatsapp,
   onDismissWhatsapp,
   onDismissSystemDrop,
@@ -339,6 +348,29 @@ function SheetContent({
             defaultValue: 'Abrir Ajustes',
           })}
           onActionPress={onOpenNotificationSettings}
+          palette={palette}
+        />
+      )}
+      {/* TG-77: "En línea" without a position on the server is a driver
+          dispatch cannot see. Never leave that silent. */}
+      {isOnline && !!locationMissing && (
+        <Banner
+          variant="danger"
+          icon="location-outline"
+          message={t('home.location_unavailable_title', {
+            defaultValue: 'No vas a recibir viajes',
+          })}
+          subtitle={t('home.location_unavailable_subtitle', {
+            defaultValue:
+              'Todavía no tenemos tu ubicación. Revisa que el GPS esté activado y que TriciGo tenga permiso de ubicación.',
+          })}
+          actionLabel={
+            locationMissing === 'retrying'
+              ? t('home.location_retrying', { defaultValue: 'Buscando tu ubicación…' })
+              : t('home.location_unavailable_action', { defaultValue: 'Reintentar' })
+          }
+          actionDisabled={locationMissing === 'retrying'}
+          onActionPress={onRetryLocation}
           palette={palette}
         />
       )}

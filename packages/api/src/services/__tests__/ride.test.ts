@@ -2925,3 +2925,253 @@ describe('rideService.respondRideFinish (00697)', () => {
     });
   });
 });
+
+describe('rideService.getRideWithDriver — the vehicle of the ride (00713)', () => {
+  const RIDE_ID = UUID.RIDE_1;
+  const DRIVER_ID = UUID.DRIVER_1;
+  const AUTO_ID = 'c0000000-0000-4000-8000-000000000002';
+  const baseRide = {
+    id: RIDE_ID,
+    customer_id: UUID.USER_1,
+    driver_id: DRIVER_ID,
+    status: 'accepted',
+    pickup_lat: 23.1352,
+    pickup_lng: -82.3597,
+    dropoff_lat: 23.143,
+    dropoff_lng: -82.383,
+  };
+  const vehicleRow = {
+    make: 'Lada', model: '2107', color: 'Blanco', plate_number: 'A222222', photo_url: null, year: 1990,
+  };
+
+  function wire(ride: Record<string, unknown>) {
+    const rideChain = createMockQueryChain({ data: ride, error: null });
+    const vehicleChain = createMockQueryChain({ data: vehicleRow, error: null });
+    const emptyChain = createMockQueryChain({ data: null, error: null });
+    mockFrom.mockImplementation(((table: string) =>
+      table === 'rides' ? rideChain : table === 'vehicles' ? vehicleChain : emptyChain) as never);
+    mockRpc.mockImplementation(((fn: string) =>
+      createMockQueryChain(fn === 'get_assigned_driver_info'
+        ? { data: [{ user_id: UUID.USER_2, rating_avg: 4.8, total_rides_completed: 10 }], error: null }
+        : { data: null, error: null })) as never);
+    return { vehicleChain };
+  }
+
+  afterEach(() => {
+    mockRpc.mockReset();
+    mockFrom.mockImplementation(() => createMockQueryChain());
+  });
+
+  it('reads the vehicle the ride records, not any active vehicle of the driver', async () => {
+    const { vehicleChain } = wire({ ...baseRide, vehicle_id: AUTO_ID });
+    const result = await rideService.getRideWithDriver(RIDE_ID);
+    expect(vehicleChain.eq).toHaveBeenCalledWith('id', AUTO_ID);
+    expect(vehicleChain.eq).not.toHaveBeenCalledWith('driver_id', DRIVER_ID);
+    expect(result?.vehicle_plate).toBe('A222222');
+  });
+
+  it('shows no vehicle when the ride records none', async () => {
+    const { vehicleChain } = wire({ ...baseRide, vehicle_id: null });
+    const result = await rideService.getRideWithDriver(RIDE_ID);
+    expect(vehicleChain.maybeSingle).not.toHaveBeenCalled();
+    expect(result?.vehicle_plate).toBeNull();
+  });
+
+  it('falls back to the driver active vehicle before 00713 (no vehicle_id column)', async () => {
+    const { vehicleChain } = wire({ ...baseRide });
+    const result = await rideService.getRideWithDriver(RIDE_ID);
+    expect(vehicleChain.eq).toHaveBeenCalledWith('driver_id', DRIVER_ID);
+    expect(vehicleChain.eq).toHaveBeenCalledWith('is_active', true);
+    expect(result?.vehicle_plate).toBe('A222222');
+  });
+});
+
+describe('rideService.getRideWithDriver — the driver of a finished ride older than a day (TG-149)', () => {
+  const RIDE_ID = UUID.RIDE_1;
+  const baseRide = {
+    id: RIDE_ID,
+    customer_id: UUID.USER_1,
+    driver_id: UUID.DRIVER_1,
+    status: 'completed',
+    created_at: '2026-11-01T12:00:00Z',
+    pickup_lat: 23.1352,
+    pickup_lng: -82.3597,
+    dropoff_lat: 23.143,
+    dropoff_lng: -82.383,
+  };
+  type RpcAnswer = { data: unknown; error: unknown } | 'throw';
+
+  // get_assigned_driver_info answers [] (the ride is older than its 24-hour window) unless told
+  // otherwise; get_finished_ride_driver answers `finished`.
+  function wire(ride: Record<string, unknown>, finished: RpcAnswer, assigned: unknown[] = []) {
+    const rideChain = createMockQueryChain({ data: ride, error: null });
+    const vehicleChain = createMockQueryChain({
+      data: { make: 'Lada', model: '2107', color: 'Blanco', plate_number: 'A222222', photo_url: null, year: 1990 },
+      error: null,
+    });
+    const emptyChain = createMockQueryChain({ data: null, error: null });
+    mockFrom.mockImplementation(((table: string) =>
+      table === 'rides' ? rideChain : table === 'vehicles' ? vehicleChain : emptyChain) as never);
+    mockRpc.mockImplementation(((fn: string) => {
+      if (fn === 'get_assigned_driver_info') return createMockQueryChain({ data: assigned, error: null });
+      if (fn === 'get_finished_ride_driver') {
+        if (finished === 'throw') throw new Error('Failed to fetch');
+        return createMockQueryChain(finished);
+      }
+      return createMockQueryChain({ data: null, error: null });
+    }) as never);
+    return { vehicleChain };
+  }
+  const rpcNames = () => mockRpc.mock.calls.map((c) => c[0]);
+  const DRIVER_ROW = { driver_user_id: UUID.USER_2, driver_display_name: 'Carlos H.' };
+
+  afterEach(() => {
+    mockRpc.mockReset();
+    mockFrom.mockImplementation(() => createMockQueryChain());
+    vi.restoreAllMocks();
+  });
+
+  it('gives the rider the driver id and first name + initial of her completed ride', async () => {
+    const { vehicleChain } = wire(baseRide, { data: [DRIVER_ROW], error: null });
+    const result = await rideService.getRideWithDriver(RIDE_ID);
+    expect(mockRpc).toHaveBeenCalledWith('get_finished_ride_driver', { p_ride_id: RIDE_ID });
+    expect(result?.driver_user_id).toBe(UUID.USER_2);
+    expect(result?.driver_name).toBe('Carlos H.');
+    // Only what rating, lost items and blocking need: no phone, rating, avatar or vehicle.
+    expect(result?.driver_phone).toBeNull();
+    expect(result?.driver_masked_phone).toBeNull();
+    expect(result?.driver_rating).toBeNull();
+    expect(result?.driver_avatar_url).toBeNull();
+    expect(result?.vehicle_plate).toBeNull();
+    expect(vehicleChain.maybeSingle).not.toHaveBeenCalled();
+    expect(rpcNames()).not.toContain('get_ride_contact_info');
+    expect(rpcNames()).not.toContain('get_ride_party_profiles');
+  });
+
+  it('does the same for a disputed ride', async () => {
+    wire({ ...baseRide, status: 'disputed' }, { data: [DRIVER_ROW], error: null });
+    const result = await rideService.getRideWithDriver(RIDE_ID);
+    expect(result?.driver_user_id).toBe(UUID.USER_2);
+    expect(result?.driver_name).toBe('Carlos H.');
+  });
+
+  it.each(['accepted', 'in_progress', 'canceled'])('does not ask for a %s ride', async (status) => {
+    wire({ ...baseRide, status }, { data: [DRIVER_ROW], error: null });
+    const result = await rideService.getRideWithDriver(RIDE_ID);
+    expect(rpcNames()).not.toContain('get_finished_ride_driver');
+    expect(result?.driver_user_id).toBeNull();
+    expect(result?.driver_name).toBeNull();
+  });
+
+  it('keeps the full 24-hour path when get_assigned_driver_info still answers', async () => {
+    wire(baseRide, { data: [DRIVER_ROW], error: null },
+      [{ user_id: UUID.USER_3, rating_avg: 4.8, total_rides_completed: 10 }]);
+    const result = await rideService.getRideWithDriver(RIDE_ID);
+    expect(rpcNames()).not.toContain('get_finished_ride_driver');
+    expect(result?.driver_user_id).toBe(UUID.USER_3);
+    expect(result?.driver_rating).toBe(4.8);
+  });
+
+  it('keeps the id when the driver name has no letter', async () => {
+    wire(baseRide, { data: [{ driver_user_id: UUID.USER_2, driver_display_name: null }], error: null });
+    const result = await rideService.getRideWithDriver(RIDE_ID);
+    expect(result?.driver_user_id).toBe(UUID.USER_2);
+    expect(result?.driver_name).toBeNull();
+  });
+
+  it('shows the ride without a driver, silently, before 00734 is applied (PGRST202)', async () => {
+    const warn = vi.spyOn(logger, 'warn');
+    wire(baseRide, {
+      data: null,
+      error: { code: 'PGRST202', message: 'Could not find the function public.get_finished_ride_driver(p_ride_id) in the schema cache' },
+    });
+    const result = await rideService.getRideWithDriver(RIDE_ID);
+    expect(result?.id).toBe(RIDE_ID);
+    expect(result?.driver_user_id).toBeNull();
+    expect(result?.driver_name).toBeNull();
+    expect(warn).not.toHaveBeenCalledWith('get_finished_ride_driver_failed', expect.anything());
+  });
+
+  it('logs any other error and still shows the ride', async () => {
+    const warn = vi.spyOn(logger, 'warn');
+    wire(baseRide, { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } });
+    const result = await rideService.getRideWithDriver(RIDE_ID);
+    expect(result?.driver_user_id).toBeNull();
+    expect(warn).toHaveBeenCalledWith('get_finished_ride_driver_failed', expect.objectContaining({ rideId: RIDE_ID }));
+  });
+
+  it('shows the ride when the call itself fails', async () => {
+    wire(baseRide, 'throw');
+    const result = await rideService.getRideWithDriver(RIDE_ID);
+    expect(result?.id).toBe(RIDE_ID);
+    expect(result?.driver_user_id).toBeNull();
+  });
+
+  it('ignores an answer without a driver (another rider, a stranger: the function returns nothing)', async () => {
+    wire(baseRide, { data: [], error: null });
+    const result = await rideService.getRideWithDriver(RIDE_ID);
+    expect(result?.driver_user_id).toBeNull();
+    expect(result?.driver_name).toBeNull();
+  });
+});
+
+describe('rideService.getReceiptData — plate of the ride vehicle (00713)', () => {
+  const AUTO_ID = 'c0000000-0000-4000-8000-000000000002';
+  const ride = {
+    id: UUID.RIDE_1, customer_id: UUID.USER_1, driver_id: UUID.DRIVER_1, service_type: 'auto_standard',
+    payment_method: 'cash', pickup_address: 'A', dropoff_address: 'B', final_fare_cup: 1000,
+    estimated_fare_cup: 1000, final_fare_trc: 1000, estimated_fare_trc: 1000, discount_amount_cup: 0,
+    surge_multiplier: 1, tip_amount: 0, exchange_rate_usd_cup: null, actual_distance_m: 1000,
+    estimated_distance_m: 1000, actual_duration_s: 300, estimated_duration_s: 300,
+    completed_at: '2026-11-27T12:00:00Z', created_at: '2026-11-27T11:50:00Z',
+  };
+
+  function wire(rideVehicle: { data: unknown; error: unknown }) {
+    const rideChain = createMockQueryChain({ data: ride, error: null });
+    const rideVehicleChain = createMockQueryChain(rideVehicle);
+    const vehicleChain = createMockQueryChain({ data: { plate_number: 'A222222' }, error: null });
+    const profileChain = createMockQueryChain({
+      data: { user_id: UUID.USER_2, vehicles: [{ plate_number: 'M111111' }] }, error: null,
+    });
+    const emptyChain = createMockQueryChain({ data: null, error: null });
+    let rideCalls = 0;
+    mockFrom.mockImplementation(((table: string) => {
+      if (table === 'rides') return rideCalls++ === 0 ? rideChain : rideVehicleChain;
+      if (table === 'vehicles') return vehicleChain;
+      if (table === 'driver_profiles') return profileChain;
+      return emptyChain;
+    }) as never);
+    return { vehicleChain };
+  }
+
+  afterEach(() => {
+    mockFrom.mockImplementation(() => createMockQueryChain());
+  });
+
+  async function passengerPlate() {
+    const data = await rideService.getReceiptData(UUID.RIDE_1, 'passenger');
+    assert(data.variant === 'passenger');
+    return data.vehiclePlate;
+  }
+
+  it('prints the plate of the vehicle the ride records', async () => {
+    const { vehicleChain } = wire({ data: { vehicle_id: AUTO_ID }, error: null });
+    expect(await passengerPlate()).toBe('A222222');
+    expect(vehicleChain.eq).toHaveBeenCalledWith('id', AUTO_ID);
+  });
+
+  it('prints no plate when the ride records no vehicle', async () => {
+    wire({ data: { vehicle_id: null }, error: null });
+    expect(await passengerPlate()).toBeNull();
+  });
+
+  it('falls back to the driver vehicle before 00713 (the column does not exist)', async () => {
+    wire({ data: null, error: { code: '42703', message: 'column rides.vehicle_id does not exist' } });
+    expect(await passengerPlate()).toBe('M111111');
+  });
+
+  it('prints no plate on any other error, never the driver vehicle', async () => {
+    wire({ data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } });
+    expect(await passengerPlate()).toBeNull();
+  });
+});

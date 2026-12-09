@@ -157,7 +157,7 @@ export default function RidesPage() {
       sortedRides.map((r) => ({
         ...r,
         canceled_by_summary:
-          r.status === 'canceled' ? rideCancelSummary(t, r.canceled_by_role, r.cancellation_reason) : '',
+          r.status === 'canceled' ? rideCancelSummary(t, r.canceled_by_role, r.cancellation_reason, r) : '',
       })) as unknown as Record<string, unknown>[],
       [
         { key: 'pickup_address', label: t('rides.csv_col_origin', { defaultValue: 'Origen' }) },
@@ -201,7 +201,7 @@ export default function RidesPage() {
       header: t('rides.col_status', { defaultValue: 'Estado' }),
       cell: (r) => {
         const cancelNote =
-          r.status === 'canceled' ? rideCancelSummary(t, r.canceled_by_role, r.cancellation_reason) : null;
+          r.status === 'canceled' ? rideCancelSummary(t, r.canceled_by_role, r.cancellation_reason, r) : null;
         return (
           <div className="flex flex-col gap-0.5">
             <StatusBadge domain="ride" status={r.status} />

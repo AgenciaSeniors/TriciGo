@@ -9,6 +9,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api/services/ride';
+import { reviewService } from '@tricigo/api/services/review';
 import { disputeService, lostItemService, deliveryService, blockService } from '@tricigo/api';
 import type { DeliveryDetails } from '@tricigo/api';
 import { locationService } from '@tricigo/api/services/location';
@@ -27,12 +28,16 @@ import { DeliveryProofCard } from '@/components/DeliveryProofCard';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { colors } from '@tricigo/theme';
 import { SkeletonCard } from '@tricigo/ui/Skeleton';
+import { useAuth } from '@/lib/useAuth';
+import { RateDriverCard } from '@/components/RateDriverCard';
+import { buildRideDetailRoute, rideDetailDuration, durationMinutes } from '@/lib/rideDetail';
 
 export default function RideDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t } = useTranslation('rider');
   const { t: tc } = useTranslation('common');
   const { isTablet } = useResponsive();
+  const { userId } = useAuth();
   // R6-08: the ride detail listed only pickup → dropoff, without its stops.
   const stops = useRideStops(id, (n) => t('ride.stop_n', { n, defaultValue: 'Parada {{n}}' }));
 
@@ -55,6 +60,9 @@ export default function RideDetailScreen() {
   const [lostItem, setLostItem] = useState<LostItem | null>(null);
   const [routeCoords, setRouteCoords] = useState<{ latitude: number; longitude: number }[] | null>(null);
   const [loading, setLoading] = useState(true);
+  // TG-82: null while unknown (or the lookup failed), so the card never shows
+  // for a ride that may already be rated.
+  const [needsReview, setNeedsReview] = useState<boolean | null>(null);
   // BUG-G1b: when the ride is a delivery (ride_mode='cargo'), the rider
   // needs to see the 4-digit OTP so they can hand it to the recipient.
   // The driver will ask for it at drop-off to validate via validate_delivery_otp.
@@ -107,13 +115,14 @@ export default function RideDetailScreen() {
           if (rideData && (rideData.status === 'completed' || rideData.status === 'canceled')) {
             try {
               const events = await locationService.getRideLocationEvents(id);
-              if (!cancelled && events.length > 0) {
-                setRouteCoords(
-                  events.map((e: RideLocationEvent) => ({
-                    latitude: e.latitude,
-                    longitude: e.longitude,
-                  })),
-                );
+              // TG-82: the trip part of the trail, framed by the pickup and
+              // dropoff pins, with only drawable points.
+              if (!cancelled) {
+                setRouteCoords(buildRideDetailRoute(
+                  rideData.pickup_location,
+                  rideData.dropoff_location,
+                  events as RideLocationEvent[],
+                ));
               }
             } catch {
               // Silently fail — route data is optional
@@ -130,6 +139,21 @@ export default function RideDetailScreen() {
     load();
     return () => { cancelled = true; };
   }, [id]);
+
+  // TG-82: a rider who had the app closed when the ride ended never saw the
+  // end-of-ride screen, so the detail offers the rating. The server rule
+  // (rev_insert / can_review_ride) only asks for a completed ride rated once
+  // by its rider; it has no time window.
+  const rideStatus = ride?.status;
+  const driverUserId = ride?.driver_user_id ?? null;
+  useEffect(() => {
+    if (!id || !userId || rideStatus !== 'completed' || !driverUserId) return;
+    let cancelled = false;
+    reviewService.getReviewForRide(id, userId)
+      .then((review) => { if (!cancelled) setNeedsReview(!review); })
+      .catch(() => { /* unknown: don't offer it */ });
+    return () => { cancelled = true; };
+  }, [id, userId, rideStatus, driverUserId]);
 
   const handleCopyRideId = useCallback(async () => {
     if (!id) return;
@@ -172,6 +196,7 @@ export default function RideDetailScreen() {
   // rides.tsx and RideCompleteView.
   const showTrc = ride.payment_method === 'tricicoin';
   const isCompleted = ride.status === 'completed';
+  const duration = rideDetailDuration(ride);
 
   // Both shares send the tracking link, so they store the "shared" mark the
   // active ride screen reads (R2-06).
@@ -418,12 +443,15 @@ export default function RideDetailScreen() {
                   {((ride.actual_distance_m ?? ride.estimated_distance_m) / 1000).toFixed(1)} km
                 </Text>
               </View>
-              <View accessible={true} accessibilityLabel={t('a11y.stat_duration', { ns: 'common', value: `${Math.round((ride.actual_duration_s ?? ride.estimated_duration_s) / 60)} min` })}>
-                <Text variant="caption" color="secondary">{t('ride.eta')}</Text>
-                <Text variant="body" className="font-semibold">
-                  {Math.round((ride.actual_duration_s ?? ride.estimated_duration_s) / 60)} min
-                </Text>
-              </View>
+              {/* TG-82: a completed ride shows how long it really took, not the estimate. */}
+              {duration && (
+                <View accessible={true} accessibilityLabel={t('a11y.stat_duration', { ns: 'common', value: `${durationMinutes(duration.seconds)} min` })}>
+                  <Text variant="caption" color="secondary">{duration.actual ? t('ride.duration') : t('ride.eta')}</Text>
+                  <Text variant="body" className="font-semibold">
+                    {durationMinutes(duration.seconds)} min
+                  </Text>
+                </View>
+              )}
               <View accessible={true} accessibilityLabel={t('a11y.stat_payment', { ns: 'common', value: ride.payment_method === 'cash' ? t('payment.cash') : t('payment.tricicoin') })}>
                 <Text variant="caption" color="secondary">{t('ride.payment_method')}</Text>
                 <Text variant="body" className="font-semibold">
@@ -466,6 +494,16 @@ export default function RideDetailScreen() {
             </View>
           )}
         </Card>
+
+        {isCompleted && needsReview && userId && ride.driver_user_id && (
+          <RateDriverCard
+            rideId={ride.id}
+            reviewerId={userId}
+            driverUserId={ride.driver_user_id}
+            driverName={ride.driver_name}
+            onRated={() => setNeedsReview(false)}
+          />
+        )}
 
         {/* Dispute status card */}
         {/* The `!` on these three cards is load-bearing: NativeWind breaks ties by

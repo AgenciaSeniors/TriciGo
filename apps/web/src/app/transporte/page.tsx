@@ -1,24 +1,25 @@
-// Coverage hub — lists the provinces and links to each local landing
+// Coverage hub — lists the 16 Cuban provinces and links to each local landing
 // page. Internal-linking hub for the /transporte/[provincia] pages; linked from
 // the footer and the home "Cobertura" section. Server-rendered + in the sitemap.
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { JsonLd } from '@/components/JsonLd';
+import { AIRPORT } from '@/lib/airport-routes';
 import { getAllProvinces } from '@/lib/coverage';
 import { pageShareMetadata } from '@/lib/siteMetadata';
 
 const SITE = 'https://tricigo.com';
 
 export const metadata: Metadata = {
-  title: { absolute: 'Transporte con TriciGo — Cobertura por provincia' },
+  title: { absolute: 'Transporte en Cuba con TriciGo — Cobertura por provincia' },
   description:
-    'Pide triciclos, motos y autos con TriciGo en múltiples ciudades. Elige tu zona y conoce el servicio de movilidad bajo demanda disponible.',
+    'Pide triciclos, motos y autos con TriciGo en las 16 provincias de Cuba. Elige tu provincia y conoce el servicio de movilidad bajo demanda en tu zona.',
   alternates: { canonical: `${SITE}/transporte` },
   ...pageShareMetadata({
-    title: 'Transporte con TriciGo — Cobertura por provincia',
+    title: 'Transporte en Cuba con TriciGo — Cobertura por provincia',
     description:
-      'Triciclos, motos y autos bajo demanda en tu zona. Elige tu provincia o ciudad.',
+      'Triciclos, motos y autos bajo demanda en las 16 provincias de Cuba. Elige tu provincia.',
     url: `${SITE}/transporte`,
   }),
 };
@@ -31,7 +32,7 @@ export default function TransporteHubPage() {
     '@type': 'BreadcrumbList',
     itemListElement: [
       { '@type': 'ListItem', position: 1, name: 'Inicio', item: SITE },
-      { '@type': 'ListItem', position: 2, name: 'Transporte', item: `${SITE}/transporte` },
+      { '@type': 'ListItem', position: 2, name: 'Transporte en Cuba', item: `${SITE}/transporte` },
     ],
   };
 
@@ -42,14 +43,14 @@ export default function TransporteHubPage() {
       <nav aria-label="Migas" style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', marginBottom: '1.25rem' }}>
         <Link href="/" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Inicio</Link>
         <span style={{ margin: '0 0.4rem' }}>/</span>
-        <span style={{ color: 'var(--text-secondary)' }}>Transporte</span>
+        <span style={{ color: 'var(--text-secondary)' }}>Transporte en Cuba</span>
       </nav>
 
       <h1 style={{ fontSize: '2.25rem', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
-        Transporte con TriciGo
+        Transporte en Cuba con TriciGo
       </h1>
       <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', lineHeight: 1.6, marginBottom: '2.5rem' }}>
-        TriciGo es la app de movilidad urbana: pide un triciclo, una moto o un auto, o un
+        TriciGo es la app de movilidad urbana de Cuba: pide un triciclo, una moto o un auto, o un
         servicio de mensajería, y sigue tu viaje en tiempo real con precio claro antes de confirmar.
         Elige tu provincia para ver cómo funciona el servicio bajo demanda en tu zona.
       </p>
@@ -87,6 +88,17 @@ export default function TransporteHubPage() {
           </Link>
         ))}
       </div>
+
+      <h2 style={{ fontSize: '1.25rem', fontWeight: 700, margin: '2.75rem 0 0.75rem', color: 'var(--text-primary)' }}>
+        Rutas populares
+      </h2>
+      <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', lineHeight: 1.6 }}>
+        ¿Llegas a La Habana? Mira cómo llegar desde el{' '}
+        <Link href={AIRPORT.hubPath} style={{ color: 'var(--primary)', fontWeight: 600 }}>
+          aeropuerto José Martí al Vedado, La Habana Vieja, Miramar o las Playas del Este
+        </Link>{' '}
+        con el precio claro antes de subir.
+      </p>
     </main>
   );
 }
