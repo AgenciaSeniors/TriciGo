@@ -696,6 +696,9 @@
     "error_not_ready": "The PDF isn't available yet. Wait a few seconds and try again.",
     "error_download": "Could not generate the download URL."
   },
+  "corporate_request": {
+    "phone_invalid": "Enter a Cuban mobile: 8 digits starting with 5 or 6."
+  },
   "driver_landing": {
     "store_play": "TriciGo Conductor on Google Play",
     "store_apple": "TriciGo Conductor on the App Store"
