@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# One account online per confirmed plate, under races (two sessions, the second starts 1 s after the
+# first, which holds its transaction 3 s):
+#   R1  two accounts with the same confirmed plate go online at the same instant: one gets online;
+#   R2  a reviewer confirms Delia's plate (she is online) while Diego goes online with it: Diego waits
+#       and is refused;
+#   R3  Diego goes online while a reviewer confirms Delia's plate: the confirmation waits and is
+#       refused (plate_in_use_elsewhere);
+#   R4  two reviewers confirm the same plate on two accounts that are both online: one confirmation
+#       is effective, the other is refused;
+#   R5  another reviewer verifies a document of a vehicle while its review decides on the card loaded
+#       before: the decision waits and is refused as stale;
+#   R6  the controls: R1, R2 and R4 against a copy of the migration without the plate lock let both
+#       accounts online with the plate, and R5 without the documents' lock approves on the old card,
+#       so the results above come from the locks and not from the timing.
+#   supabase/tests/00729/race.sh supabase/migrations/00729_multi_vehicle_drivers.sql
+set -u
+export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
+DIR="$(cd "$(dirname "$0")" && pwd)"
+MIG="${1:?usage: race.sh <migration file>}"
+BIN="${PGBIN:-/usr/lib/postgresql/16/bin}"
+CONN=(-h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5433}" -U "${PGUSER:-pgtest}")
+DB="rehearsal_00729_race"
+db() { "$BIN/psql" "${CONN[@]}" -d "$DB" -qAt -v ON_ERROR_STOP=1 "$@"; }
+ADMIN=a0000000-0000-4000-8000-000000000001
+DIEGO_USER=a0000000-0000-4000-8000-000000000014; DIEGO=b0000000-0000-4000-8000-000000000004
+DELIA_USER=a0000000-0000-4000-8000-000000000015; DELIA=b0000000-0000-4000-8000-000000000005
+DIEGO_CAR=c0000000-0000-4000-8000-000000000005; DELIA_CAR=c0000000-0000-4000-8000-000000000006
+OPERATOR=a0000000-0000-4000-8000-000000000002
+NEW_CAR=c0000000-0000-4000-8000-000000000201; NEW_PHOTO=e0000000-0000-4000-8000-000000000201; NEW_CIRC=e0000000-0000-4000-8000-000000000202
+as_user() {  # $1 user id, $2 SQL, run inside BEGIN ... COMMIT with that JWT subject
+  echo "BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub', '$1', true); $2 COMMIT;"
+}
+online_with_key() {
+  db -c "SELECT count(*) FROM public.driver_profiles dp JOIN public.vehicles v ON v.driver_id = dp.id AND v.is_active
+         WHERE dp.id IN ('$DIEGO', '$DELIA') AND dp.is_online AND v.plate_key = 'A372819'"
+}
+fresh() {  # $1 migration file: both autos approved with the same plate, both drivers offline
+  "$BIN/psql" "${CONN[@]}" -d postgres -qAt -v ON_ERROR_STOP=1 \
+    -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" -c "CREATE DATABASE \"$DB\"" >/dev/null || { echo "could not create $DB"; exit 2; }
+  db -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed"; exit 2; }
+  db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1" >/dev/null || { echo "migration failed"; exit 2; }
+  db -c "UPDATE public.driver_profiles SET is_online = false WHERE id IN ('$DIEGO', '$DELIA');" >/dev/null || { echo "could not prepare"; exit 2; }
+}
+both_confirmed() { db -c "UPDATE public.vehicles SET plate_key = 'A372819' WHERE id IN ('$DIEGO_CAR', '$DELIA_CAR');" >/dev/null; }
+# Delia online with her plate unconfirmed, Diego's confirmed and offline.
+delia_online_unconfirmed() {
+  db -c "UPDATE public.vehicles SET plate_key = 'A372819' WHERE id = '$DIEGO_CAR';
+         UPDATE public.driver_profiles SET is_online = true WHERE id = '$DELIA';" >/dev/null
+}
+race_online_online() {  # $1 migration: R1
+  fresh "$1"; both_confirmed
+  db -c "$(as_user "$DIEGO_USER" "UPDATE public.driver_profiles SET is_online = true WHERE id = '$DIEGO'; SELECT pg_sleep(3);")" >/dev/null 2>&1 &
+  local a=$!; sleep 1
+  local out; out=$(db -c "$(as_user "$DELIA_USER" "UPDATE public.driver_profiles SET is_online = true WHERE id = '$DELIA';")" 2>&1)
+  wait "$a"; echo "$(online_with_key)|${out//$'\n'/ }"
+}
+race_confirm_then_online() {  # $1 migration: R2
+  fresh "$1"; delia_online_unconfirmed
+  # The card's token is read before (the reviewer loaded the card); the call runs as the admin.
+  local tok; tok=$(db -c "SELECT public._vehicle_review_token('$DELIA_CAR')")
+  db -c "$(as_user "$ADMIN" "SELECT public.ops_review_vehicle('$DELIA_CAR', 'approve', '$tok'); SELECT pg_sleep(3);")" >/dev/null 2>&1 &
+  local a=$!; sleep 1
+  local out; out=$(db -c "$(as_user "$DIEGO_USER" "UPDATE public.driver_profiles SET is_online = true WHERE id = '$DIEGO';")" 2>&1)
+  wait "$a"; echo "$(online_with_key)|${out//$'\n'/ }"
+}
+race_online_then_confirm() {  # $1 migration: R3
+  fresh "$1"; delia_online_unconfirmed
+  local tok; tok=$(db -c "SELECT public._vehicle_review_token('$DELIA_CAR')")
+  db -c "$(as_user "$DIEGO_USER" "UPDATE public.driver_profiles SET is_online = true WHERE id = '$DIEGO'; SELECT pg_sleep(3);")" >/dev/null 2>&1 &
+  local a=$!; sleep 1
+  local out; out=$(db -c "$(as_user "$ADMIN" "SELECT public.ops_review_vehicle('$DELIA_CAR', 'approve', '$tok');")" 2>&1)
+  wait "$a"; echo "$(online_with_key)|${out//$'\n'/ }"
+}
+
+race_confirm_confirm() {  # $1 migration: R4
+  fresh "$1"
+  db -c "UPDATE public.driver_profiles SET is_online = true WHERE id IN ('$DIEGO', '$DELIA');" >/dev/null
+  local tok_a tok_b
+  tok_a=$(db -c "SELECT public._vehicle_review_token('$DIEGO_CAR')"); tok_b=$(db -c "SELECT public._vehicle_review_token('$DELIA_CAR')")
+  db -c "$(as_user "$ADMIN" "SELECT public.ops_review_vehicle('$DIEGO_CAR', 'approve', '$tok_a'); SELECT pg_sleep(3);")" >/dev/null 2>&1 &
+  local a=$!; sleep 1
+  local out; out=$(db -c "$(as_user "$OPERATOR" "SELECT public.ops_review_vehicle('$DELIA_CAR', 'approve', '$tok_b');")" 2>&1)
+  wait "$a"; echo "$(online_with_key)|${out//$'\n'/ }"
+}
+race_document_review() {  # $1 migration: R5
+  fresh "$1"
+  db -c "$(as_user "$DIEGO_USER" "INSERT INTO public.vehicles (id, driver_id, type, plate_number) VALUES ('$NEW_CAR', '$DIEGO', 'auto', 'K505050');
+           INSERT INTO public.driver_documents (id, driver_id, document_type, storage_path, file_name, vehicle_id) VALUES
+             ('$NEW_PHOTO', '$DIEGO', 'vehicle_photo', 'driver-docs/$DIEGO/vehicle_photo/5-a.jpg', 'a.jpg', '$NEW_CAR'),
+             ('$NEW_CIRC', '$DIEGO', 'vehicle_registration', 'driver-docs/$DIEGO/vehicle_registration/5-c.jpg', 'c.jpg', '$NEW_CAR');")" >/dev/null \
+    || { echo "could not add the vehicle"; exit 2; }
+  local tok; tok=$(db -c "SELECT public._vehicle_review_token('$NEW_CAR')")
+  db -c "BEGIN; UPDATE public.driver_documents SET is_verified = false, rejection_reason = 'Borrosa' WHERE id = '$NEW_PHOTO'; SELECT pg_sleep(3); COMMIT;" >/dev/null 2>&1 &
+  local a=$!; sleep 1
+  local out; out=$(db -c "$(as_user "$OPERATOR" "SELECT public.ops_review_vehicle('$NEW_CAR', 'approve', '$tok');")" 2>&1)
+  wait "$a"; echo "$(db -c "SELECT review_status FROM public.vehicles WHERE id = '$NEW_CAR'")|${out//$'\n'/ }"
+}
+
+failed=0
+check() {  # $1 name, $2 result, $3 shell pattern the result must match
+  case "$2" in $3) echo "ok $1" ;; *) echo "FAIL $1: $2"; failed=1 ;; esac
+}
+check "R1 at the same instant only one account gets online" "$(race_online_online "$MIG")" "1|*vehicle_in_use_elsewhere*"
+check "R2 a confirmation in flight keeps the other account offline" "$(race_confirm_then_online "$MIG")" "1|*vehicle_in_use_elsewhere*"
+check "R3 going online in flight keeps the plate unconfirmed" "$(race_online_then_confirm "$MIG")" "1|*plate_in_use_elsewhere*"
+res=$(race_confirm_confirm "$MIG")
+case "$res" in "1|"*vehicle_changed*|"1|"*plate_in_use_elsewhere*) echo "ok R4 two confirmations at once: one is effective" ;; *) echo "FAIL R4 two confirmations at once: one is effective: $res"; failed=1 ;; esac
+check "R5 a document verified during the decision makes it stale" "$(race_document_review "$MIG")" "pending|*vehicle_changed*"
+
+nolock="$(mktemp)"
+sed '/PERFORM pg_advisory_xact_lock(hashtextextended(.vehicle_plate_online:/d' "$MIG" > "$nolock"
+if cmp -s "$MIG" "$nolock"; then echo "FAIL R6: the edit changed nothing"; failed=1
+else
+  check "R6 without the plate lock, R1 lets both online" "$(race_online_online "$nolock")" "2|*"
+  check "R6 without the plate lock, R2 lets both online" "$(race_confirm_then_online "$nolock")" "2|*"
+  check "R6 without the plate lock, R4 confirms both" "$(race_confirm_confirm "$nolock")" "2|*"
+fi
+rm -f "$nolock"
+noshare="$(mktemp)"
+sed 's/^     FOR SHARE;$/     ;/' "$MIG" > "$noshare"
+if cmp -s "$MIG" "$noshare"; then echo "FAIL R6: the documents edit changed nothing"; failed=1
+else
+  check "R6 without the documents' lock, R5 approves on the old card" "$(race_document_review "$noshare")" "approved|*success*"
+fi
+rm -f "$noshare"
+"$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1
+exit $failed
