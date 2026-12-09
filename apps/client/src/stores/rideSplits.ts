@@ -137,6 +137,28 @@ export function splitInviteErrorKind(err: unknown): 'only_tricicoin' | 'too_late
   return 'other';
 }
 
+/** Ride statuses in which withdraw_split_invite (00620) lets the requester withdraw: before pickup. */
+const SPLIT_WITHDRAW_STATUSES: ReadonlySet<string> = new Set([
+  'searching',
+  'accepted',
+  'driver_en_route',
+  'arrived_at_pickup',
+]);
+
+/**
+ * Whether the sheet offers "Quitar" for a split, by the rule of
+ * withdraw_split_invite (00620): the ride has not started (otherwise
+ * `too_late`) and the split is neither paid nor being charged (otherwise
+ * `kept`). An accepted invite can still be withdrawn before pickup.
+ */
+export function canWithdrawSplit(
+  rideStatus: string | null | undefined,
+  split: Pick<RideSplit, 'paid_at' | 'payment_status'>,
+): boolean {
+  if (!SPLIT_WITHDRAW_STATUSES.has(rideStatus ?? '')) return false;
+  return !split.paid_at && split.payment_status === 'pending';
+}
+
 function stripUndefined<T extends object>(o: T): T {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
 }

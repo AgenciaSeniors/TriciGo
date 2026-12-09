@@ -5,6 +5,9 @@
 // - Only Cuban numbers can be invited (cubanPhoneSchema), but a foreign
 //   number got "Usuario no encontrado". The sheet now says the number must be
 //   Cuban, before asking the server.
+// - "Quitar" stayed on the guest with the trip under way, although
+//   withdraw_split_invite (00620) refuses it once the trip starts. The sheet
+//   now offers it only where that function allows it.
 //
 // The sheet, the ride store and rideService are real; the backend is the fake
 // one, over HTTP.
@@ -17,6 +20,7 @@ import {
   getField,
   getByText,
   press,
+  queryAllButtons,
   renderScreen,
   screenText,
   typeInto,
@@ -127,5 +131,21 @@ describe('fare split sheet: inviting a number (TG-84)', () => {
     await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith('', tr('ride.split_user_not_found', { ns: 'rider' })));
     expect(findUserCalls()).toHaveLength(1);
     expect(findUserCalls()[0]!.body).toMatchObject({ p_phone: '+5355123456' });
+  });
+});
+
+describe('fare split sheet: "Quitar" (TG-84)', () => {
+  it('is not offered once the trip is under way', async () => {
+    rideIn('in_progress');
+    await openSheet();
+
+    expect(queryAllButtons('Quitar')).toHaveLength(0);
+  });
+
+  it('is offered before pickup, also for an accepted guest', async () => {
+    rideIn('driver_en_route');
+    await openSheet();
+
+    expect(getButton('Quitar')).toBeTruthy();
   });
 });

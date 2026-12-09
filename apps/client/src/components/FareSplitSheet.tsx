@@ -10,7 +10,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { rideService, walletService, cubanPhoneSchema } from '@tricigo/api';
 import { formatTRC, equalSplitSharePct, requesterShareTrc } from '@tricigo/utils';
 import { useRideStore } from '@/stores/ride.store';
-import { splitInviteErrorKind } from '@/stores/rideSplits';
+import { splitInviteErrorKind, canWithdrawSplit } from '@/stores/rideSplits';
 import { useAuthStore } from '@/stores/auth.store';
 import { darkColors } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
@@ -29,6 +29,8 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
   const isDark = resolvedScheme === 'dark';
   const userId = useAuthStore((s) => s.user?.id);
   const splits = useRideStore((s) => s.splits);
+  // "Quitar" follows withdraw_split_invite (00620), which reads this ride's status.
+  const rideStatus = useRideStore((s) => (s.activeRide?.id === rideId ? s.activeRide.status : null));
   const { addSplitForRide, removeSplit, refreshSplits } = useRideStore();
   const [phone, setPhone] = useState('');
   const [loading, setLoading] = useState(false);
@@ -187,12 +189,14 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
               </Text>
             </View>
           </View>
-          <Button
-            title={t('ride.split_remove', { defaultValue: 'Quitar' })}
-            variant="outline"
-            size="sm"
-            onPress={() => handleRemove(split)}
-          />
+          {canWithdrawSplit(rideStatus, split) && (
+            <Button
+              title={t('ride.split_remove', { defaultValue: 'Quitar' })}
+              variant="outline"
+              size="sm"
+              onPress={() => handleRemove(split)}
+            />
+          )}
         </View>
       ))}
 
