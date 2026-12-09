@@ -61,8 +61,37 @@ import { validate, createRideSchema } from '../schemas';
 import { logger } from '@tricigo/utils';
 import { realtimeStatusLogger } from './_realtime-status';
 import { AppError, AuthError, ValidationError, ForbiddenError } from '../errors';
-import { deliveryService } from './delivery.service';
+import { deliveryService, deliveryDetailsRow, type CreateDeliveryParams } from './delivery.service';
+import { isMissingRpc } from './_ops-rpc';
 import { serverNowMs } from '../serverClock';
+
+/** The parts of a PostgREST error createRide reads. */
+interface PostgrestLikeError {
+  code?: string;
+  message: string;
+  details?: string | null;
+  hint?: string | null;
+}
+
+type CargoDeliveryInput = NonNullable<CreateRideParams['delivery_details']>;
+
+/** The package details of a delivery, as createRide received them, in the
+ *  shape deliveryDetailsRow and createDeliveryDetails take. */
+function cargoDeliveryParams(d: CargoDeliveryInput): Omit<CreateDeliveryParams, 'ride_id'> {
+  return {
+    package_description: d.package_description,
+    recipient_name: d.recipient_name,
+    recipient_phone: d.recipient_phone,
+    estimated_weight_kg: d.estimated_weight_kg ?? undefined,
+    special_instructions: d.special_instructions ?? undefined,
+    package_category: (d.package_category ?? 'paquete_pequeno') as PackageCategory,
+    package_length_cm: d.package_length_cm ?? undefined,
+    package_width_cm: d.package_width_cm ?? undefined,
+    package_height_cm: d.package_height_cm ?? undefined,
+    client_accompanies: d.client_accompanies,
+    delivery_vehicle_type: (d.delivery_vehicle_type ?? undefined) as VehicleType | undefined,
+  };
+}
 
 /** PostgREST's "column does not exist" for exactly the 00578 note columns. */
 function isMissingNotesColumn(err: { code?: string; message?: string } | null | undefined): boolean {
@@ -758,15 +787,57 @@ export const rideService = {
         dropoff_notes: trimNotes(validParams.dropoff_notes),
         status: 'searching' as RideStatus,
     };
-    const insertRideRow = (row: Record<string, unknown>) =>
-      supabase.from('rides').insert(row).select().single();
-    let { data, error } = await insertRideRow(rideRow);
-    if (error && isMissingNotesColumn(error)) {
-      console.warn('[rideService] rides.pickup_notes/dropoff_notes missing (00578 not applied) — retrying without notes');
-      const { pickup_notes: _pn, dropoff_notes: _dn, ...withoutNotes } = rideRow;
-      ({ data, error } = await insertRideRow(withoutNotes));
+    // A delivery and its package details are created in one call (00733,
+    // TG-117). Written as two requests, a lost answer to the first one (bad
+    // network, the app closed) left a delivery with no delivery_details row,
+    // and dispatch_ride never offers one (00512): the ride searched forever
+    // with no offer and the rider could not book anything else. The function
+    // runs both inserts as the rider, in one transaction: both rows or none.
+    const deliveryParams = validParams.ride_mode === 'cargo' && validParams.delivery_details
+      ? cargoDeliveryParams(validParams.delivery_details)
+      : null;
+    let data: unknown = null;
+    let error: PostgrestLikeError | null = null;
+    let deliverySaved = false;
+    let insertedAtomically = false;
+    if (deliveryParams) {
+      const res = await supabase.rpc('create_ride_with_delivery', {
+        p_ride: rideRow,
+        p_delivery: deliveryDetailsRow(deliveryParams),
+      });
+      if (res.error && isMissingRpc(res.error)) {
+        // 00733 not applied yet: fall back to the two requests below.
+        logger.warn('create_ride_with_delivery_missing', { error: res.error.message });
+      } else {
+        insertedAtomically = true;
+        error = res.error;
+        data = Array.isArray(res.data) ? (res.data[0] ?? null) : res.data;
+        deliverySaved = !res.error;
+        if (!error && !data) {
+          throw new Error('createRide failed: create_ride_with_delivery returned no ride');
+        }
+      }
+    }
+    if (!insertedAtomically) {
+      const insertRideRow = (row: Record<string, unknown>) =>
+        supabase.from('rides').insert(row).select().single();
+      ({ data, error } = await insertRideRow(rideRow));
+      if (error && isMissingNotesColumn(error)) {
+        console.warn('[rideService] rides.pickup_notes/dropoff_notes missing (00578 not applied) — retrying without notes');
+        const { pickup_notes: _pn, dropoff_notes: _dn, ...withoutNotes } = rideRow;
+        ({ data, error } = await insertRideRow(withoutNotes));
+      }
     }
     if (error) {
+      // The package details could not be saved (00733): nothing was created.
+      if (error.details === 'delivery_details_invalid') {
+        throw new AppError(
+          error.message || 'delivery_details_invalid',
+          'DELIVERY_DETAILS_FAILED',
+          400,
+          { hint: error.hint ?? null },
+        );
+      }
       // A company that will not pay this ride (00625): the server's message is
       // already a sentence for the rider.
       const corporateRejection = corporateServerRejection(error);
@@ -948,26 +1019,14 @@ export const rideService = {
     // delivery photo. Only an admin can unstick it, and the driver discovers
     // this at the customer's door.
     //
-    // So: atomic or cancelled. The two callers that create the details
-    // themselves (useRide, book/page) already cancel on failure; this makes the
-    // nested-payload path behave the same way instead of being the one entry
-    // point that leaves debris.
-    if (validParams.ride_mode === 'cargo' && validParams.delivery_details) {
+    // So: atomic or cancelled. Since 00733 the details normally went in with
+    // the ride above (deliverySaved). This is the path for a database without
+    // that function: the details go in a second request, and if that fails the
+    // ride is cancelled. A lost answer to the first request still leaves a
+    // delivery without details on this path; only 00733 closes that.
+    if (deliveryParams && !deliverySaved) {
       try {
-        await deliveryService.createDeliveryDetails({
-          ride_id: rideData.id,
-          package_description: validParams.delivery_details.package_description,
-          recipient_name: validParams.delivery_details.recipient_name,
-          recipient_phone: validParams.delivery_details.recipient_phone,
-          estimated_weight_kg: validParams.delivery_details.estimated_weight_kg ?? undefined,
-          special_instructions: validParams.delivery_details.special_instructions ?? undefined,
-          package_category: (validParams.delivery_details.package_category ?? 'paquete_pequeno') as PackageCategory,
-          package_length_cm: validParams.delivery_details.package_length_cm ?? undefined,
-          package_width_cm: validParams.delivery_details.package_width_cm ?? undefined,
-          package_height_cm: validParams.delivery_details.package_height_cm ?? undefined,
-          client_accompanies: validParams.delivery_details.client_accompanies,
-          delivery_vehicle_type: validParams.delivery_details.delivery_vehicle_type as unknown as VehicleType,
-        });
+        await deliveryService.createDeliveryDetails({ ride_id: rideData.id, ...deliveryParams });
       } catch (err) {
         logger.error('delivery_details_creation_failed', { error: (err as Error).message, rideId: rideData.id });
 
@@ -986,10 +1045,15 @@ export const rideService = {
           });
         }
 
-        throw new Error(
+        // Typed so the booking screens can say what happened: the details were
+        // not saved (nothing is left), or not even the cancel went through.
+        throw new AppError(
           canceled
             ? `delivery_details_creation_failed: ${(err as Error).message}`
             : `delivery_details_creation_failed_and_ride_orphaned: ${(err as Error).message}`,
+          canceled ? 'DELIVERY_DETAILS_FAILED' : 'DELIVERY_DETAILS_ORPHANED',
+          canceled ? 400 : 500,
+          { rideId: rideData.id },
         );
       }
     }

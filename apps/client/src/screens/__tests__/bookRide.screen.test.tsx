@@ -16,7 +16,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Toast from 'react-native-toast-message';
-import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -164,5 +164,55 @@ describe('rider books a ride from the home screen', () => {
     expect(screenText()).not.toContain('Buscando conductor cercano…');
     // The rider can try again from the same screen.
     expect(getButton('Solicitar viaje Triciclo · 1,250 CUP')).toBeTruthy();
+  }, 30000);
+
+  // TG-117: a delivery and its package details go to the server in ONE request
+  // (create_ride_with_delivery, 00733). As two requests, a lost answer to the
+  // first left a delivery without details, which no driver is ever offered.
+  it('a delivery goes to the server in one request, with its package details', async () => {
+    // The same fare config for every vehicle a delivery can use.
+    backend.onPath('/rest/v1/service_type_configs', (req) => {
+      const slug = /slug=eq\.([a-z_]+)/.exec(req.path)?.[1];
+      return restRowsResponse(req, slug ? [{ ...TRICICLO_CONFIG, slug }] : []);
+    });
+    // One motorcycle that takes small packages is available.
+    backend.onPath('/rest/v1/rpc/get_cargo_vehicle_caps', () => json([{
+      vehicle_type: 'moto', max_weight_kg: 20, max_length_cm: 60, max_width_cm: 40, max_height_cm: 40,
+      accepted_categories: ['documentos', 'paquete_pequeno', 'alimentos'], available_count: 1,
+    }]));
+    backend.onPath('/rest/v1/rpc/create_ride_with_delivery', (req) => {
+      const { p_ride } = req.body as { p_ride: Record<string, unknown> };
+      return json({ ...p_ride, id: RIDE_ID, created_at: new Date().toISOString() });
+    });
+    await reviewTripToHotelNacional();
+
+    await press(getButton(/^Mensajería/));
+    await waitFor(() => getByText('Datos del envío'));
+    await press(getButton('Moto'));
+    await typeInto(getField('Nombre'), 'Ana Pérez');
+    await typeInto(getField('+53 5...'), '+5355551234');
+    await typeInto(getField('Descripción del paquete'), 'Un sobre con papeles');
+    await typeInto(getField('Peso estimado (kg)'), '0');
+
+    const request = await waitFor(() => getButton(/^Solicitar/));
+    await press(request);
+    await waitFor(() => getByText('Buscando conductor cercano…'));
+
+    const calls = backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/create_ride_with_delivery'));
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.body).toMatchObject({
+      p_ride: { customer_id: RIDER.id, ride_mode: 'cargo', status: 'searching' },
+      p_delivery: {
+        recipient_name: 'Ana Pérez',
+        recipient_phone: '+5355551234',
+        package_description: 'Un sobre con papeles',
+        // A 0 the rider typed is "no weight", not a value the server refuses.
+        estimated_weight_kg: null,
+      },
+    });
+    // No second request that a lost answer could leave unsent.
+    expect(rideInserts()).toHaveLength(0);
+    expect(backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/delivery_details'))).toHaveLength(0);
+    expect(Toast.show).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
   }, 30000);
 });

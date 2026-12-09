@@ -1009,14 +1009,11 @@ export default function BookPage() {
         // Schedule a future ride — only when the toggle is on AND a date is
         // picked. The spread keeps scheduled_at absent for on-demand rides.
         ...(isScheduled && scheduleDate && { scheduled_at: new Date(scheduleDate).toISOString() }),
-      });
-
-      // Delivery details as a blocking step — cancel the ride if it fails so it
-      // never exists without its delivery metadata (mirrors client Bug 30).
-      if (isDelivery) {
-        try {
-          await deliveryService.createDeliveryDetails({
-            ride_id: ride.id,
+        // TG-117: the package details go with the ride, in one request
+        // (create_ride_with_delivery, 00733). As a second request, a lost answer
+        // to the first one left a delivery no driver is ever offered.
+        ...(isDelivery && {
+          delivery_details: {
             // TG-9 point 6: the description is required (no more "Delivery"),
             // and the phone is stored with +53: send-sms hands it to D7 as
             // stored, and 8 digits without +53 came back un_delivered.
@@ -1031,18 +1028,9 @@ export default function BookPage() {
             package_height_cm: deliveryAmount(deliveryDetails.package_height_cm, 'measure'),
             client_accompanies: deliveryDetails.client_accompanies,
             delivery_vehicle_type: serviceTypeToVehicleType(deliveryVehicle) ?? undefined,
-          });
-        } catch (deliveryErr) {
-          try {
-            // cancelRide(rideId, _userId?, reason?) — the reason is the 3rd arg;
-            // passing it 2nd dropped it into the ignored userId slot (p_reason=null).
-            await rideService.cancelRide(ride.id, undefined, 'delivery_details_failed');
-          } catch { /* best-effort cleanup */ }
-          console.error('[Book] delivery details failed — ride cancelled:', deliveryErr);
-          setError(t('book.delivery_details_failed', { defaultValue: 'No se pudieron guardar los detalles del envío. Intenta de nuevo.' }));
-          return;
-        }
-      }
+          },
+        }),
+      });
 
       // Scheduled rides have no live tracking yet — send the rider to the list
       // of scheduled rides; on-demand rides go straight to live tracking.
@@ -1051,7 +1039,12 @@ export default function BookPage() {
       console.error('[Book] createRide failed:', err);
       const msg = err instanceof Error ? err.message : String(err);
 
-      if ((err as { code?: string } | null)?.code === 'MOTO_DEPORTIVA_UNAVAILABLE') {
+      const code = (err as { code?: string } | null)?.code;
+      if (code === 'DELIVERY_DETAILS_FAILED' || code === 'DELIVERY_DETAILS_ORPHANED') {
+        // The package details were not saved (TG-117). With 00733 nothing was
+        // created; on the two-request fallback the ride was cancelled, or not.
+        setError(t('book.delivery_details_failed', { defaultValue: 'No se pudieron guardar los detalles del envío. Intenta de nuevo.' }));
+      } else if (code === 'MOTO_DEPORTIVA_UNAVAILABLE') {
         setError(msg);
         void motoDeportivaService.getStatus().then((st) => refreshMotoDeportivaStatus(st));
       } else if (msg.includes('Not authenticated') || msg.includes('Missing')) {

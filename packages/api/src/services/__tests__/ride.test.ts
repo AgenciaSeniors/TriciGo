@@ -43,9 +43,10 @@ vi.mock('../notification.service', () => ({
 // Mock the delivery service — createRide writes delivery_details for cargo
 // rides, and the interesting behaviour is what happens when that write fails.
 const { mockCreateDeliveryDetails } = vi.hoisted(() => ({ mockCreateDeliveryDetails: vi.fn() }));
-vi.mock('../delivery.service', () => ({
-  deliveryService: { createDeliveryDetails: mockCreateDeliveryDetails },
-}));
+vi.mock('../delivery.service', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../delivery.service')>();
+  return { ...actual, deliveryService: { createDeliveryDetails: mockCreateDeliveryDetails } };
+});
 
 // Route lookups: the real ones by default (offline in tests, so they fall back
 // to straight lines); the stops tests below pin them to known routes.
@@ -1678,10 +1679,100 @@ describe('rideService.createRide', () => {
     });
   }
 
-  it('saves delivery details for a cargo ride', async () => {
+  // 00733 (TG-117): the ride and its package details go in one call, so a
+  // lost answer can no longer leave a delivery without details.
+  const MISSING_RPC = {
+    code: 'PGRST202',
+    message: 'Could not find the function public.create_ride_with_delivery(p_delivery, p_ride) in the schema cache',
+  };
+
+  function rpcByName(answers: Record<string, unknown>) {
+    mockRpc.mockImplementation(async (name: string) => {
+      const answer = answers[name];
+      if (answer instanceof Error) throw answer;
+      return answer ?? { data: null, error: null };
+    });
+  }
+
+  it('creates the ride and its delivery details in one call', async () => {
+    rpcByName({
+      create_ride_with_delivery: {
+        data: { id: 'ride-cargo-ok', customer_id: 'user-1', status: 'searching' },
+        error: null,
+      },
+    });
+
+    const ride = await rideService.createRide(CARGO_PARAMS);
+
+    expect(ride.id).toBe('ride-cargo-ok');
+    const [, args] = mockRpc.mock.calls.find(([name]) => name === 'create_ride_with_delivery')!;
+    expect(args.p_ride).toEqual(expect.objectContaining({
+      customer_id: 'user-1',
+      ride_mode: 'cargo',
+      service_type: 'moto_standard',
+      status: 'searching',
+    }));
+    expect(args.p_delivery).toEqual({
+      package_description: 'Sobre',
+      recipient_name: 'Ana',
+      recipient_phone: '+5355551234',
+      estimated_weight_kg: null,
+      special_instructions: null,
+      package_category: 'paquete_pequeno',
+      package_length_cm: null,
+      package_width_cm: null,
+      package_height_cm: null,
+      client_accompanies: false,
+      delivery_vehicle_type: null,
+    });
+    // No second request: neither a separate ride insert nor a details insert.
+    expect(mockFrom).not.toHaveBeenCalledWith('rides');
+    expect(mockCreateDeliveryDetails).not.toHaveBeenCalled();
+    expect(mockRpc).not.toHaveBeenCalledWith('cancel_ride', expect.anything());
+  });
+
+  it('says the package details failed when the server refuses them, and creates nothing', async () => {
+    rpcByName({
+      create_ride_with_delivery: {
+        data: null,
+        error: {
+          code: '22P02',
+          message: 'No se pudieron guardar los datos del envío. Revisa el paquete y el destinatario.',
+          details: 'delivery_details_invalid',
+          hint: 'invalid input syntax for type numeric: "mucho"',
+        },
+      },
+    });
+
+    const err = await rideService.createRide(CARGO_PARAMS).then(
+      () => { throw new Error('createRide did not reject'); },
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(AppError);
+    expect((err as AppError).code).toBe('DELIVERY_DETAILS_FAILED');
+    expect((err as AppError).message).toBe(
+      'No se pudieron guardar los datos del envío. Revisa el paquete y el destinatario.',
+    );
+    // Nothing exists to cancel: the function rolled the ride back with the details.
+    expect(mockRpc).not.toHaveBeenCalledWith('cancel_ride', expect.anything());
+  });
+
+  it('keeps the server sentence for a ride-level refusal raised inside the call', async () => {
+    rpcByName({
+      create_ride_with_delivery: {
+        data: null,
+        error: { code: 'P0001', message: 'Ese precio no puede salir de la tarifa.', details: 'fare_above_ceiling' },
+      },
+    });
+
+    await expect(rideService.createRide(CARGO_PARAMS)).rejects.toMatchObject({ code: 'FARE_ABOVE_CEILING' });
+  });
+
+  // Without 00733 in the database, createRide still books in two requests.
+  it('falls back to two requests while the function is not deployed', async () => {
     mockRideInsert('ride-cargo-ok');
+    rpcByName({ create_ride_with_delivery: { data: null, error: MISSING_RPC } });
     mockCreateDeliveryDetails.mockResolvedValueOnce({ id: 'dd-1' });
-    mockRpc.mockResolvedValue({ data: null, error: null });
 
     await expect(rideService.createRide(CARGO_PARAMS)).resolves.toBeDefined();
 
@@ -1691,14 +1782,20 @@ describe('rideService.createRide', () => {
     expect(mockRpc).not.toHaveBeenCalledWith('cancel_ride', expect.anything());
   });
 
-  it('cancels the ride and rethrows when the delivery details cannot be saved', async () => {
+  it('on the fallback, cancels the ride and rethrows when the delivery details cannot be saved', async () => {
     mockRideInsert('ride-cargo-fail');
+    rpcByName({
+      create_ride_with_delivery: { data: null, error: MISSING_RPC },
+      cancel_ride: { data: { success: true }, error: null },
+    });
     mockCreateDeliveryDetails.mockRejectedValueOnce(new Error('rls denied'));
-    mockRpc.mockResolvedValue({ data: null, error: null });
 
-    await expect(rideService.createRide(CARGO_PARAMS)).rejects.toThrow(
-      /delivery_details_creation_failed/,
+    const err = await rideService.createRide(CARGO_PARAMS).then(
+      () => { throw new Error('createRide did not reject'); },
+      (e: unknown) => e,
     );
+    expect((err as Error).message).toMatch(/^delivery_details_creation_failed: rls denied/);
+    expect((err as AppError).code).toBe('DELIVERY_DETAILS_FAILED');
 
     expect(mockRpc).toHaveBeenCalledWith(
       'cancel_ride',
@@ -1706,16 +1803,33 @@ describe('rideService.createRide', () => {
     );
   });
 
-  it('reports the ride as orphaned when even the cancel fails', async () => {
+  it('on the fallback, reports the ride as orphaned when even the cancel fails', async () => {
     mockRideInsert('ride-cargo-orphan');
+    rpcByName({
+      create_ride_with_delivery: { data: null, error: MISSING_RPC },
+      cancel_ride: new Error('network down'),
+    });
     mockCreateDeliveryDetails.mockRejectedValueOnce(new Error('rls denied'));
-    mockRpc.mockRejectedValue(new Error('network down'));
 
     // The caller must never be told the booking succeeded, and the message has
     // to distinguish "cleaned up" from "there is a live ride with no package".
-    await expect(rideService.createRide(CARGO_PARAMS)).rejects.toThrow(
-      /delivery_details_creation_failed_and_ride_orphaned/,
+    const err = await rideService.createRide(CARGO_PARAMS).then(
+      () => { throw new Error('createRide did not reject'); },
+      (e: unknown) => e,
     );
+    expect((err as Error).message).toMatch(/delivery_details_creation_failed_and_ride_orphaned/);
+    expect((err as AppError).code).toBe('DELIVERY_DETAILS_ORPHANED');
+  });
+
+  it('never calls the function for a passenger ride', async () => {
+    mockRideInsert('ride-passenger');
+    rpcByName({});
+
+    const { ride_mode: _m, delivery_details: _d, ...passenger } = CARGO_PARAMS;
+    await rideService.createRide(passenger);
+
+    expect(mockRpc).not.toHaveBeenCalledWith('create_ride_with_delivery', expect.anything());
+    expect(mockFrom).toHaveBeenCalledWith('rides');
   });
 });
 
