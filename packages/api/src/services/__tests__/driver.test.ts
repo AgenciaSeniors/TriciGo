@@ -1198,11 +1198,13 @@ describe('driverService', () => {
 
   // ==================== getDriverStats ====================
   describe('getDriverStats', () => {
-    // Query order: profile, completed trips, trips he canceled, this week, this month,
-    // the dispatch TTL, his accepted offers.
+    // Query order: profile, completed trips, trips he canceled, the exempt ones among them, this
+    // week, this month, the dispatch TTL, his accepted offers. The cancellations are counted by the
+    // server (cross-review R1): driverStats.rowsCap.test.ts runs them through a PostgREST with max_rows.
     function mockStats(opts: {
       completed?: number;
-      canceled?: { cancellation_reason: string | null; cancellation_reason_code: string | null }[];
+      canceled?: number;
+      exempt?: number;
       week?: number;
       month?: number;
       ttl?: unknown;
@@ -1214,10 +1216,8 @@ describe('driverService', () => {
         error: null,
       });
       const completedChain = createMockQueryChain({ data: null, error: null, count: opts.completed ?? 4 } as never);
-      const canceledChain = createMockQueryChain({
-        data: opts.canceled ?? [{ cancellation_reason: 'changed_plans', cancellation_reason_code: 'changed_plans' }],
-        error: null,
-      });
+      const canceledChain = createMockQueryChain({ data: null, error: null, count: opts.canceled ?? 1 } as never);
+      const exemptChain = createMockQueryChain({ data: null, error: null, count: opts.exempt ?? 0 } as never);
       const weekChain = createMockQueryChain({ data: null, error: null, count: opts.week ?? 3 } as never);
       const monthChain = createMockQueryChain({ data: null, error: null, count: opts.month ?? 4 } as never);
       const ttlChain = createMockQueryChain({ data: opts.ttl === undefined ? null : { value: opts.ttl }, error: null });
@@ -1226,11 +1226,12 @@ describe('driverService', () => {
         .mockReturnValueOnce(profileChain)
         .mockReturnValueOnce(completedChain)
         .mockReturnValueOnce(canceledChain)
+        .mockReturnValueOnce(exemptChain)
         .mockReturnValueOnce(weekChain)
         .mockReturnValueOnce(monthChain)
         .mockReturnValueOnce(ttlChain)
         .mockReturnValueOnce(offersChain);
-      return { profileChain, completedChain, canceledChain, weekChain, monthChain, ttlChain, offersChain };
+      return { profileChain, completedChain, canceledChain, exemptChain, weekChain, monthChain, ttlChain, offersChain };
     }
 
     it('counts a disputed trip in "this week" and "this month", which count completed trips', async () => {
@@ -1250,10 +1251,7 @@ describe('driverService', () => {
     // TG-97: QA Triciclo had 4 completed trips and 3 canceled ones, and canceled only 1 himself:
     // the rider and an admin canceled the other two. The screen said "Cancelas 43 %" (3 / 7 offers).
     it('counts only the trips the driver canceled himself (rides.canceled_by)', async () => {
-      const { profileChain, completedChain, canceledChain } = mockStats({
-        completed: 4,
-        canceled: [{ cancellation_reason: 'Se me hizo tarde', cancellation_reason_code: null }],
-      });
+      const { profileChain, completedChain, canceledChain } = mockStats({ completed: 4, canceled: 1 });
 
       const stats = await driverService.getDriverStats('d-1');
 
@@ -1261,6 +1259,7 @@ describe('driverService', () => {
       expect(canceledChain.eq).toHaveBeenCalledWith('driver_id', 'd-1');
       expect(canceledChain.eq).toHaveBeenCalledWith('status', 'canceled');
       expect(canceledChain.eq).toHaveBeenCalledWith('canceled_by', 'u-1');
+      expect(canceledChain.select).toHaveBeenCalledWith('id', { count: 'exact', head: true });
       expect(completedChain.eq).toHaveBeenCalledWith('driver_id', 'd-1');
       expect(completedChain.in).toHaveBeenCalledWith('status', ['completed', 'disputed']);
       expect(stats.totalRidesCanceled).toBe(1);
@@ -1271,18 +1270,15 @@ describe('driverService', () => {
     // cancel_ride does not penalize a no-show, a breakdown, safety or an emergency (00486), nor the
     // old app's 'passenger_no_show': "Cancelas" does not count them against him either.
     it('leaves out the cancellations cancel_ride exempts', async () => {
-      mockStats({
-        completed: 7,
-        canceled: [
-          { cancellation_reason: 'no_show', cancellation_reason_code: 'no_show' },
-          { cancellation_reason: 'passenger_no_show', cancellation_reason_code: null },
-          { cancellation_reason: 'breakdown', cancellation_reason_code: 'breakdown' },
-          { cancellation_reason: 'driver_delay', cancellation_reason_code: 'driver_delay' },
-        ],
-      });
+      const { exemptChain } = mockStats({ completed: 7, canceled: 4, exempt: 3 });
 
       const stats = await driverService.getDriverStats('d-1');
 
+      expect(exemptChain.eq).toHaveBeenCalledWith('canceled_by', 'u-1');
+      expect(exemptChain.or).toHaveBeenCalledWith(
+        'cancellation_reason_code.in.(no_show,passenger_gone,breakdown,safety,emergency),'
+        + 'cancellation_reason.in.(no_show,passenger_gone,breakdown,safety,emergency,passenger_no_show)',
+      );
       expect(stats.totalRidesCanceled).toBe(1);
       expect(stats.cancellationRate).toBeCloseTo(1 / 8, 6);
     });
@@ -1298,6 +1294,21 @@ describe('driverService', () => {
         .mockReturnValueOnce(profileChain)
         .mockReturnValueOnce(createMockQueryChain({ data: null, error: null, count: 4 } as never))
         .mockReturnValueOnce(failed);
+
+      await expect(driverService.getDriverStats('d-1')).rejects.toBeTruthy();
+    });
+
+    it('does not show a made-up rate when the exempt count cannot be read', async () => {
+      const profileChain = createMockQueryChain();
+      profileChain.single.mockResolvedValue({
+        data: { user_id: 'u-1', acceptance_rate: 90, total_rides_offered: 7, total_rides: 4, total_rides_completed: 4, rating_avg: 4.8, match_score: 60 },
+        error: null,
+      });
+      mockFrom
+        .mockReturnValueOnce(profileChain)
+        .mockReturnValueOnce(createMockQueryChain({ data: null, error: null, count: 4 } as never))
+        .mockReturnValueOnce(createMockQueryChain({ data: null, error: null, count: 3 } as never))
+        .mockReturnValueOnce(createMockQueryChain({ data: null, error: { message: 'timeout', code: '57014' } }));
 
       await expect(driverService.getDriverStats('d-1')).rejects.toBeTruthy();
     });

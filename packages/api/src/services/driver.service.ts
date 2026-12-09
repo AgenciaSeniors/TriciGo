@@ -26,7 +26,7 @@ import { logger } from '@tricigo/utils';
 import { AppError } from '../errors';
 import { getSupabaseClient } from '../client';
 import { storageSafeFileName, uploadFileFromUri } from './_storage-upload';
-import { averageOfferResponseSeconds, DEFAULT_OFFER_TTL_S, isExemptCancellation, tripRates, type AcceptedOfferTimes } from './_driver-stats';
+import { averageOfferResponseSeconds, DEFAULT_OFFER_TTL_S, exemptCancellationOrFilter, tripRates, type AcceptedOfferTimes } from './_driver-stats';
 import { notificationService } from './notification.service';
 import { exchangeRateService } from './exchange-rate.service';
 
@@ -1370,15 +1370,20 @@ export const driverService = {
       .in('status', ['completed', 'disputed'])
       .not('completed_at', 'is', null);
     if (completedErr) throw completedErr;
-    const { data: canceledRows, error: canceledErr } = await supabase
+    // Counted by the server: a select returns at most max_rows rows (1000), so counting the rows
+    // it returned undercounted a driver with more cancellations (cross-review R1). His
+    // cancellations minus the exempt ones.
+    const canceledByHim = () => supabase
       .from('rides')
-      .select('cancellation_reason, cancellation_reason_code')
+      .select('id', { count: 'exact', head: true })
       .eq('driver_id', driverId)
       .eq('status', 'canceled')
       .eq('canceled_by', profile.user_id);
+    const { count: canceledAll, error: canceledErr } = await canceledByHim();
     if (canceledErr) throw canceledErr;
-    const canceledCount = ((canceledRows ?? []) as { cancellation_reason: string | null; cancellation_reason_code: string | null }[])
-      .filter((r) => !isExemptCancellation(r.cancellation_reason, r.cancellation_reason_code)).length;
+    const { count: canceledExempt, error: exemptErr } = await canceledByHim().or(exemptCancellationOrFilter());
+    if (exemptErr) throw exemptErr;
+    const canceledCount = Math.max(0, (canceledAll ?? 0) - (canceledExempt ?? 0));
 
     // 3. Rides completed this week (Monday-based)
     const now = new Date();

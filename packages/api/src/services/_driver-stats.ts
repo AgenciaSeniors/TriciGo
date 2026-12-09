@@ -11,6 +11,9 @@ import { EXEMPT_CANCELLATION_REASONS } from '@tricigo/types';
  */
 export const DEFAULT_OFFER_TTL_S = 30;
 
+/** The free-text reasons cancel_ride exempts: the codes, plus the old app's 'passenger_no_show'. */
+const EXEMPT_CANCELLATION_TEXTS: readonly string[] = [...EXEMPT_CANCELLATION_REASONS, 'passenger_no_show'];
+
 /**
  * A cancellation cancel_ride does not hold against whoever cancels (00486): the passenger did not
  * show up or left, a breakdown, safety, an emergency. The driver's old app sends the free-text
@@ -20,8 +23,23 @@ export function isExemptCancellation(reason: string | null | undefined, reasonCo
   const exempt: readonly string[] = EXEMPT_CANCELLATION_REASONS;
   return (
     (reasonCode != null && exempt.includes(reasonCode)) ||
-    (reason != null && (reason === 'passenger_no_show' || exempt.includes(reason)))
+    (reason != null && EXEMPT_CANCELLATION_TEXTS.includes(reason))
   );
+}
+
+/**
+ * PostgREST `or` filter that matches the same rows as isExemptCancellation. The driver's
+ * cancellations are counted on the server (count=exact, head) because a select returns at most
+ * max_rows rows (1000): counting the rows it returned undercounted a driver with more (TG-97,
+ * cross-review R1). A NULL reason or code matches nothing, as in isExemptCancellation.
+ */
+export function exemptCancellationOrFilter(): string {
+  const codes: readonly string[] = EXEMPT_CANCELLATION_REASONS;
+  for (const value of EXEMPT_CANCELLATION_TEXTS) {
+    // Plain values need no quoting inside in.(...); anything else would change the filter.
+    if (!/^[a-z_]+$/.test(value)) throw new Error(`unexpected cancellation reason: ${value}`);
+  }
+  return `cancellation_reason_code.in.(${codes.join(',')}),cancellation_reason.in.(${EXEMPT_CANCELLATION_TEXTS.join(',')})`;
 }
 
 /**
