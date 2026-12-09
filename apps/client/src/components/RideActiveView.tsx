@@ -935,6 +935,14 @@ export function RideActiveView() {
     cancelRide(reason);
   };
 
+  // The cancel sheet's safety action (TG-114). iOS does not show a modal while
+  // another one is still sliding out, so the safety sheet opens once the
+  // cancel sheet's slide (about 300 ms) is over.
+  const handleSafetyFromCancel = () => {
+    setCancelSheetVisible(false);
+    setTimeout(() => setSafetySheetVisible(true), 350);
+  };
+
   // Delivery OTP (cargo rides). isCargoActive gates the OTP card so it shows
   // only while the package is in flight, not after completion/cancel.
   const isCargoActive = activeRide.ride_mode === 'cargo'
@@ -1931,6 +1939,8 @@ export function RideActiveView() {
         ratingImpact={ratingImpact}
         previewLoading={previewLoading}
         rideStatus={activeRide?.status ?? null}
+        driverName={rideWithDriver?.driver_name ?? null}
+        onSafety={handleSafetyFromCancel}
       />
 
       {/* Safety bottom sheet. driverId is used ONLY for incident_reports.against_user_id
