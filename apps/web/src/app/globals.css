@@ -2048,6 +2048,7 @@ a.bento-tile:hover {
 .footer-copy .footer-link {
   display: inline;
   padding: 0;
+  font-size: inherit;
 }
 
 /* The two stores stay together on one line. */
