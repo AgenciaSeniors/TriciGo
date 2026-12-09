@@ -6,6 +6,8 @@ import {
   searchWaitView,
   searchHelpAvailable,
   searchingDriverCount,
+  searchElapsedSeconds,
+  searchMessagePhase,
   rideShortCode,
   supportHelpWhatsAppText,
 } from '../searchWait';
@@ -199,5 +201,42 @@ describe('supportHelpWhatsAppText — what "Pide ayuda" types into WhatsApp', ()
     expect(supportHelpWhatsAppText(translate, { id, pickup_address: broken, dropoff_address: 'Coppelia' })).toBe(
       ['Viaje: F1A2B3C4', 'pickup=Calle 23 e/ L y M', 'dropoff=Coppelia'].join('\n'),
     );
+  });
+});
+
+describe('searchElapsedSeconds — how long the search has run (TG-70)', () => {
+  const at = (iso: string) => Date.parse(iso);
+
+  it('counts from the request, not from when a screen mounted', () => {
+    expect(searchElapsedSeconds({ created_at: '2026-12-09T10:00:00Z' }, at('2026-12-09T10:05:03Z'))).toBe(303);
+  });
+
+  it('counts a scheduled ride from its activation time, the later of the two', () => {
+    const ride = { created_at: '2026-12-09T08:00:00Z', scheduled_at: '2026-12-09T10:00:00Z' };
+    expect(searchElapsedSeconds(ride, at('2026-12-09T10:01:02Z'))).toBe(62);
+    // A scheduled time earlier than the request (a ride activated late) does not add time.
+    expect(searchElapsedSeconds({ created_at: '2026-12-09T10:00:00Z', scheduled_at: '2026-12-09T09:00:00Z' }, at('2026-12-09T10:00:30Z'))).toBe(30);
+  });
+
+  it('never goes negative when the clock is a little behind the server', () => {
+    expect(searchElapsedSeconds({ created_at: '2026-12-09T10:00:10Z' }, at('2026-12-09T10:00:00Z'))).toBe(0);
+  });
+
+  it('gives null without a readable request time, so the screen falls back to its mount time', () => {
+    expect(searchElapsedSeconds({}, at('2026-12-09T10:00:00Z'))).toBeNull();
+    expect(searchElapsedSeconds({ created_at: null }, at('2026-12-09T10:00:00Z'))).toBeNull();
+    expect(searchElapsedSeconds({ created_at: 'not a date' }, at('2026-12-09T10:00:00Z'))).toBeNull();
+    expect(searchElapsedSeconds({ created_at: '2026-12-09T10:00:00Z' }, Number.NaN)).toBeNull();
+  });
+});
+
+describe('searchMessagePhase — the rotating line while no offer is live (TG-70)', () => {
+  it('moves at 15, 45 and 90 s', () => {
+    expect([0, 14, 15, 44, 45, 89, 90, 600].map(searchMessagePhase)).toEqual([0, 0, 1, 1, 2, 2, 3, 3]);
+  });
+
+  it('falls back to the first line on a nonsense clock', () => {
+    expect(searchMessagePhase(Number.NaN)).toBe(0);
+    expect(searchMessagePhase(-5)).toBe(0);
   });
 });

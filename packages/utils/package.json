@@ -31,6 +31,8 @@
     "./haptics": "./src/haptics.ts",
     "./htmlSafety": "./src/htmlSafety.ts",
     "./supportPanelLink": "./src/supportPanelLink.ts",
+    "./supportTicketPush": "./src/supportTicketPush.ts",
+    "./supportTicketForm": "./src/supportTicketForm.ts",
     "./sharedRequest": "./src/sharedRequest.ts",
     "./teamInvitation": "./src/teamInvitation.ts",
     "./historyExport": "./src/historyExport.ts",

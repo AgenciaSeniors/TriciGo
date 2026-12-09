@@ -58,6 +58,38 @@ describe('supportPanelLink', () => {
     }
   });
 
+  describe('the new-ticket alert (00732)', () => {
+    const TICKET = 'c7320000-0000-4000-8000-000000000001';
+    const TICKET_URL = `https://admin.tricigo.com/support?ticket=${TICKET}`;
+
+    it('opens the support page with the ticket', () => {
+      // The data _support_ticket_staff_alert sends (category system).
+      expect(
+        supportPanelLink({ type: 'system', event: 'support_ticket_staff', ticket_id: TICKET, url: TICKET_URL }),
+      ).toBe(TICKET_URL);
+    });
+
+    it('never another query, page or site', () => {
+      const bad = [
+        `https://admin.tricigo.com/support?ticket=${TICKET}&next=https://evil.example`,
+        `https://admin.tricigo.com/support?ticket=not-a-uuid`,
+        `https://admin.tricigo.com/support?other=${TICKET}`,
+        `https://admin.tricigo.com/support?ticket=${TICKET}#x`,
+        `https://admin.tricigo.com/supportx?ticket=${TICKET}`,
+        `https://admin.tricigo.com.evil.example/support?ticket=${TICKET}`,
+        `http://admin.tricigo.com/support?ticket=${TICKET}`,
+        `${TICKET_URL}\n`,
+      ];
+      for (const url of bad) {
+        expect(supportPanelLink({ event: 'support_ticket_staff', url })).toBeNull();
+      }
+    });
+
+    it('only for support events', () => {
+      expect(supportPanelLink({ type: 'support_ticket', url: TICKET_URL })).toBeNull();
+    });
+  });
+
   it('accepts an upper-case ride id', () => {
     const upper = `https://admin.tricigo.com/rides/${RIDE.toUpperCase()}/assist`;
     expect(supportPanelLink({ event: 'support_wait', url: upper })).toBe(upper);
