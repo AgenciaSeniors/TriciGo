@@ -58,6 +58,11 @@ Measured on prod on 2026-12-08 (read only): 18 deliveries ever, all 18 with thei
   negative tests of the trigger and overload checks, CRLF copy). Mutations (DEFINER, client
   ride_id kept, error swallowed, no re-read, every error wrapped, replica trigger accepted, details
   before stops, a stop's ride_id kept) each turn a check red.
+- After the v2 review (R2): the special instructions field (app, its web build, /book) stops at
+  `DELIVERY_MAX_INSTRUCTIONS` (1000), and past it `createRide` names the field
+  (`DELIVERY_DETAILS_INVALID`). The R2 tests in `ride.test.ts`, `bookRide.screen.test.tsx` and
+  web `bookDelivery.screen.test.tsx` fail on 8d24c4c7; `deliveryLimits.test.ts` keeps the schema
+  limits equal to the form constants.
 - After round 1 of the cross-review (R1): with round 1's `ride.service.ts` the stop tests in
   `createRideLostAnswer.test.ts` and `ride.test.ts` fail (the offer carried 2000 CUP and 0 stops
   instead of 2500 and 1); with the fix they pass.
