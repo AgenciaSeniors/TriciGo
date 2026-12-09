@@ -23,10 +23,13 @@ import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 // notifications.type (ride, ride_offer, announcement, blog, promo…), NOT
 // the legacy NotificationType enum — otherwise every real notification fell
 // back to the generic 'system' icon. Unknown types still fall back below.
+// Ride notifications use a neutral ride icon, not a car (TG-84): most rides
+// are a triciclo or a moto, and their data carries no vehicle type
+// (notify_ride_status_change writes type, ride_id and status only).
 function buildIconMap(isDark: boolean): Record<string, { name: keyof typeof Ionicons.glyphMap; color: string }> {
   return {
-    ride: { name: 'car', color: colors.brand.orange },
-    ride_offer: { name: 'car', color: colors.brand.orange },
+    ride: { name: 'map', color: colors.brand.orange },
+    ride_offer: { name: 'map', color: colors.brand.orange },
     ride_matching: { name: 'search', color: colors.brand.orange },
     proximity: { name: 'navigate', color: isDark ? '#60A5FA' : '#2563eb' },
     chat: { name: 'chatbubble', color: isDark ? '#60A5FA' : '#2563eb' },
