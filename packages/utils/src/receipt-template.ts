@@ -292,7 +292,7 @@ function passengerHtml(data: PassengerReceiptData, l: Labels, locale: Locale): s
     <p style="margin:0 0 3px;font-weight:600;color:#1a1a1a;">${l.exchangeRateInfo}</p>
     <p style="margin:0;">${l.oneUsdEquals} = ${fmtCup(data.exchangeRateUsdCup!)} (${fmtDate(data.date, locale).split(',')[0]})</p>
     ${usdEq != null ? `<p style="margin:2px 0 0;">${l.equivalent}: ${fmtUsd(usdEq)}</p>` : ''}
-    ${trcShown ? `<p style="margin:2px 0 0;">TriciCoin: ${fmtTrc(data.fareTrc!)}</p>` : ''}
+    ${trcShown ? `<p style="margin:2px 0 0;">${fmtTrc(data.fareTrc!)}</p>` : ''}
   </div>` : '';
 
   const payment = `<table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:14px;">

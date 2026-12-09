@@ -51,8 +51,18 @@ export function formatTRC(amount: number): string {
  *  and any context where TC still represents CUP-pegged whole units.
  */
 export function formatTriciCoin(amount: number): string {
-  const formatted = Math.max(0, Math.round(safeNum(amount))).toLocaleString('es-CU');
-  return `${formatted} ${TRICICOIN_NAME}`;
+  return `${formatTriciCoinNumber(amount)} ${TRICICOIN_NAME}`;
+}
+
+/**
+ * The amount of `formatTriciCoin` without the name, for a screen that prints
+ * the unit apart (the panel's KPI tiles). Cutting the name off the formatted
+ * text breaks when the name changes (TG-81).
+ *
+ *   formatTriciCoinNumber(5000) → "5,000"
+ */
+export function formatTriciCoinNumber(amount: number): string {
+  return Math.max(0, Math.round(safeNum(amount))).toLocaleString('es-CU');
 }
 
 /**

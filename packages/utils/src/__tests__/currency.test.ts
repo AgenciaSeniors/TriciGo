@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  formatTriciCoinNumber,
   DEFAULT_EXCHANGE_RATE,
   formatTRC,
   formatTriciCoin,
@@ -64,6 +65,14 @@ describe('formatTRC', () => {
 
   it('handles Infinity safely', () => {
     expect(formatTRC(Infinity)).toContain('0');
+  });
+});
+
+describe('formatTriciCoinNumber', () => {
+  it('is the amount of formatTriciCoin without the name (the panel prints the unit apart)', () => {
+    expect(formatTriciCoinNumber(123456)).toBe('123,456');
+    expect(formatTriciCoinNumber(-5)).toBe('0');
+    expect(formatTriciCoin(123456)).toBe(`${formatTriciCoinNumber(123456)} TriciCoin`);
   });
 });
 
