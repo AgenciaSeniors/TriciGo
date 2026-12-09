@@ -529,6 +529,8 @@
     "take_photo": "Take photo",
     "choose_photo_source": "How do you want to add the photo?",
     "checking_uploaded": "Checking already-uploaded documents…",
+    "docs_missing": "Still to upload: {{docs}}.",
+    "docs_still_uploading": "Wait for the documents to finish uploading.",
     "complete_personal_first": "Complete your personal details first.",
     "complete_vehicle_first": "Complete your vehicle details first.",
     "optional": "Optional",

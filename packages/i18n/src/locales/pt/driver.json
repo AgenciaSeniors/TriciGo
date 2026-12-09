@@ -529,6 +529,8 @@
     "take_photo": "Tirar foto",
     "choose_photo_source": "Como você quer adicionar a foto?",
     "checking_uploaded": "Verificando documentos já enviados…",
+    "docs_missing": "Falta enviar: {{docs}}.",
+    "docs_still_uploading": "Aguarde até que os documentos terminem de ser enviados.",
     "complete_personal_first": "Primeiro complete seus dados pessoais.",
     "complete_vehicle_first": "Primeiro complete os dados do seu veículo.",
     "optional": "Opcional",

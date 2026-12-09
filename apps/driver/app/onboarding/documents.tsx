@@ -358,6 +358,18 @@ export default function DocumentsScreen() {
   const requiredDocs = documents.filter((d) => !d.optional);
   const allUploaded = requiredDocs.every((d) => d.uploaded);
   const requiredUploadedCount = requiredDocs.filter((d) => d.uploaded).length;
+  // Said under the disabled Next button. A document being uploaded is not "missing"; while
+  // the server copy is still being checked, a document may already be there.
+  const missingDocs = requiredDocs.filter((d) => !d.uploaded && !d.uploading);
+  const nextDisabledReason = allUploaded
+    ? ''
+    : hydrating
+      ? t('onboarding.checking_uploaded')
+      : missingDocs.length > 0
+        ? t('onboarding.docs_missing', {
+            docs: missingDocs.map((d) => t(DOC_LABELS[d.document_type])).join(', '),
+          })
+        : t('onboarding.docs_still_uploading');
 
   return (
     <Screen scroll bg="dark" statusBarStyle="light-content" padded>
@@ -458,6 +470,8 @@ export default function DocumentsScreen() {
           className="mt-4"
           onPress={() => router.push('/onboarding/review')}
           disabled={!allUploaded}
+          disabledReason={nextDisabledReason}
+          forceDark
         />
 
         {/* BUG-299: escape hatch — driver can switch accounts at any
