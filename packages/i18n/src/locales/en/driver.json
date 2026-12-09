@@ -264,6 +264,8 @@
     "depart_from_stop": "Continue from Stop {{n}}",
     "waypoint_completed": "Stop {{n}} completed",
     "earned_this_ride": "Trip fare: {{amount}}",
+    "wait_included": "Includes {{minutes}} min of waiting",
+    "wait_included_no_minutes": "Includes waiting",
     "passenger_no_show": "Passenger no-show",
     "cancel_no_show": "Cancel - no charge",
     "view_preferences": "View preferences",
@@ -763,7 +765,8 @@
     "cat_paquete_pequeno": "Small package",
     "cat_paquete_grande": "Large package",
     "cat_fragil": "Fragile",
-    "weight_kg": "{{weight}} kg"
+    "weight_kg": "{{weight}} kg",
+    "measures_cm": "{{length}} × {{width}} × {{height}} cm"
   },
 
   "profile": {
