@@ -172,7 +172,7 @@ function groupSubscriberDigits(digits: string): string {
 }
 
 /**
- * A phone number as people read it: "+53 5515 9376", "+1 202 555 0146".
+ * A phone number as people read it: "+53 5123 4567", "+1 202 555 0146".
  * Display only: store and send the E.164 value. Takes E.164 with or without the
  * "+" (GoTrue keeps auth.users.phone as digits without it), with spaces, dashes
  * or parentheses, and an 8-digit Cuban mobile saved without +53. Anything that

@@ -3,7 +3,7 @@
 //
 // - The phone read "12025550146": GoTrue keeps auth.users.phone as E.164
 //   digits without "+", and the header printed the stored value as is. It now
-//   reads "+1 202 555 0146" / "+53 5515 9376"; the stored value does not change.
+//   reads "+1 202 555 0146" / "+53 5123 4567"; the stored value does not change.
 // - The loyalty badge used the shared StatusBadge, whose colors are for dark
 //   backgrounds (text-yellow-400 on bg-yellow-900/40): on the light hero card
 //   "Bronce" read at 1.35:1. Every level now paints its own opaque background
@@ -89,8 +89,8 @@ describe('rider profile header', () => {
   });
 
   it('shows a Cuban phone grouped, with +53', async () => {
-    await showProfile({ phone: '5355159376' });
-    expect(screenText()).toContain('+53 5515 9376');
+    await showProfile({ phone: '5351234567' });
+    expect(screenText()).toContain('+53 5123 4567');
   });
 
   for (const scheme of SCHEMES) {

@@ -1,18 +1,20 @@
 import { describe, it, expect } from 'vitest';
 import { formatPhoneForDisplay } from '../validation';
+import { formatSupportPhone } from '../supportContact';
 
 // The rider's profile showed "12025550146": GoTrue keeps auth.users.phone as
 // E.164 digits without "+", and the screen printed it raw (TG-88).
 
 describe('formatPhoneForDisplay', () => {
-  it('groups a Cuban mobile the way the support numbers read', () => {
-    expect(formatPhoneForDisplay('+5355159376')).toBe('+53 5515 9376');
-    expect(formatPhoneForDisplay('5355159376')).toBe('+53 5515 9376');
+  it('groups a Cuban mobile like formatSupportPhone does', () => {
+    expect(formatPhoneForDisplay('+5351234567')).toBe('+53 5123 4567');
+    expect(formatPhoneForDisplay('5351234567')).toBe('+53 5123 4567');
     expect(formatPhoneForDisplay('+5363234567')).toBe('+53 6323 4567');
+    expect(formatPhoneForDisplay('+5351234567')).toBe(formatSupportPhone('+5351234567'));
   });
 
   it('adds +53 to an 8-digit Cuban mobile saved without it', () => {
-    expect(formatPhoneForDisplay('55159376')).toBe('+53 5515 9376');
+    expect(formatPhoneForDisplay('51234567')).toBe('+53 5123 4567');
     expect(formatPhoneForDisplay('63234567')).toBe('+53 6323 4567');
   });
 
@@ -27,11 +29,11 @@ describe('formatPhoneForDisplay', () => {
 
   it('reads a number that already has spaces, dashes or parentheses', () => {
     expect(formatPhoneForDisplay('+1 (202) 555-0146')).toBe('+1 202 555 0146');
-    expect(formatPhoneForDisplay(' +53 5515 9376 ')).toBe('+53 5515 9376');
+    expect(formatPhoneForDisplay(' +53 5123 4567 ')).toBe('+53 5123 4567');
   });
 
   it('is stable: formatting a formatted number changes nothing', () => {
-    for (const raw of ['5355159376', '12025550146', '34612345678', '+351912345678']) {
+    for (const raw of ['5351234567', '12025550146', '34612345678', '+351912345678']) {
       const once = formatPhoneForDisplay(raw);
       expect(formatPhoneForDisplay(once)).toBe(once);
     }
