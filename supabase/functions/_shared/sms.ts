@@ -157,7 +157,10 @@ export const PROVIDER_SEND_TIMEOUT_MS = 10_000;
  * to be accepted: the limit cut it, the code also went out through D7 (which does not deliver to
  * +536 numbers), and Digits delivered it anyway, unrecorded in sms_deliveries. Its second send was
  * accepted at once. With D7 behind it, a login can now wait up to 20 + 10 s for the providers;
- * the apps give an Edge Function 120 s (packages/api/src/timeoutFetch.ts).
+ * the apps give an Edge Function 120 s (packages/api/src/timeoutFetch.ts). The other numbers go
+ * D7 first, so the same 10 + 20 s applies to them when D7 hangs: send-bulk-sms waits that per
+ * recipient, and a send-sms called through cron_http_post (30 s) can be recorded as a pg_net
+ * timeout although the SMS went out.
  */
 export const DIGITS_SEND_TIMEOUT_MS = 20_000;
 

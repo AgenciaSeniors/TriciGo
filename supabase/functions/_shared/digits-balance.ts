@@ -36,13 +36,17 @@ function amount(raw: unknown): number | null {
   return null;
 }
 
-/** The answer, short, for the error text. The keys only travel in the request headers. */
-function brief(payload: unknown): string {
-  try {
-    return JSON.stringify(payload ?? null).slice(0, 300);
-  } catch {
-    return '?';
-  }
+/**
+ * Digits' own `message`, short, for the error text. Never the whole answer: its `data` carries
+ * the customer id and the credit figures, and check-digits-balance keeps the error in
+ * sms_digits_balance_error, which the publishable key can read (00517 hides only names that look
+ * like secrets). A key-looking word in the message is masked; the secret key itself never leaves
+ * this file (only its HMAC of the empty body does).
+ */
+function digitsMessage(payload: unknown): string {
+  const message = (payload as { message?: unknown } | null)?.message;
+  if (typeof message !== 'string' || !message.trim()) return '';
+  return `: ${message.trim().replace(/\b(pk|sk)_[A-Za-z0-9_-]+/g, '$1_…').slice(0, 120)}`;
 }
 
 export async function fetchDigitsBalance(
@@ -62,15 +66,21 @@ export async function fetchDigitsBalance(
       signal: ctrl.signal,
     });
     const payload = (await res.json().catch(() => null)) as
-      | { success?: unknown; data?: { spendableCredit?: unknown } | null }
+      | { success?: unknown; message?: unknown; data?: { spendableCredit?: unknown } | null }
       | null;
+    // The body can stall after the headers: the abort then ends the read, which is a timeout,
+    // not a refusal.
+    if (ctrl.signal.aborted) return { balance: null, error: `timeout: no answer in ${timeoutMs} ms` };
     if (!res.ok) {
       // A 401 is a revoked or rotated credential: the same cause that would stop every send.
-      return { balance: null, error: `http_${res.status}: ${brief(payload)}` };
+      return { balance: null, error: `http_${res.status}${digitsMessage(payload)}` };
     }
-    if (payload?.success !== true) return { balance: null, error: `not_success: ${brief(payload)}` };
-    const balance = amount(payload.data?.spendableCredit);
-    if (balance === null) return { balance: null, error: `unparseable_balance: ${brief(payload)}` };
+    if (payload?.success !== true) return { balance: null, error: `not_success${digitsMessage(payload)}` };
+    const raw = payload.data?.spendableCredit;
+    const balance = amount(raw);
+    if (balance === null) {
+      return { balance: null, error: `unparseable_balance: spendableCredit=${String(JSON.stringify(raw ?? null)).slice(0, 40)}` };
+    }
     return { balance, error: '' };
   } catch (err) {
     if (ctrl.signal.aborted) return { balance: null, error: `timeout: no answer in ${timeoutMs} ms` };

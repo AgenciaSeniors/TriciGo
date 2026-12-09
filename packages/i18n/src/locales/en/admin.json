@@ -1615,7 +1615,7 @@
     "sms_digits_login_watch_min_phones": "+536 watchdog: minimum numbers",
     "sms_digits_login_watch_min_phones_help": "The watchdog looks at the latest numbers that asked for a code. If none of them typed it, the alert goes out. Default 2: one alone can be someone who asks and leaves.",
     "sms_digits_login_watch_window_hours": "+536 watchdog: window (h)",
-    "sms_digits_login_watch_window_hours_help": "Only codes created in the last these hours (plus 1) count. Default 168 (7 days): +536 numbers ask for few codes a day.",
+    "sms_digits_login_watch_window_hours_help": "Only codes created in the last these hours (plus 1) count. Default 168 (7 days): +536 numbers ask for few codes a day. At most 720: the phones are kept for the window plus 24 h.",
     "competitor_tracking_enabled_help": "Master switch for the competitor price observatory. false stops it.",
     "competitor_tracking_interval_min_help": "Minimum minutes between capture cycles (self-skips if the cron runs more often).",
     "competitor_tracking_stale_hours_help": "Hours without quotes before the watchdog alerts \"stopped\".",

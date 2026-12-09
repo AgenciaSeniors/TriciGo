@@ -1615,7 +1615,7 @@
     "sms_digits_login_watch_min_phones": "Vigia dos +536: números mínimos",
     "sms_digits_login_watch_min_phones_help": "O vigia olha os últimos números que pediram um código. Se nenhum deles o digitou, chega o aviso. Padrão 2: um só pode ser alguém que pede e vai embora.",
     "sms_digits_login_watch_window_hours": "Vigia dos +536: janela (h)",
-    "sms_digits_login_watch_window_hours_help": "Só contam os códigos criados nestas últimas horas (mais 1). Padrão 168 (7 dias): os +536 pedem poucos códigos por dia.",
+    "sms_digits_login_watch_window_hours_help": "Só contam os códigos criados nestas últimas horas (mais 1). Padrão 168 (7 dias): os +536 pedem poucos códigos por dia. No máximo 720: os telefones ficam guardados a janela mais 24 h.",
     "competitor_tracking_enabled_help": "Interruptor mestre do observatório de preços da concorrência. false o interrompe.",
     "competitor_tracking_interval_min_help": "Minutos mínimos entre ciclos de captura (auto-pula se o cron rodar com mais frequência).",
     "competitor_tracking_stale_hours_help": "Horas sem cotações antes de o watchdog alertar \"parado\".",

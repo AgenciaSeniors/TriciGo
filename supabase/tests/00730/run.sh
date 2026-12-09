@@ -35,7 +35,9 @@ db -f "$DIR/tests.sql" >/dev/null || { echo "FAIL tests.sql raised an error"; ex
 # 00730 only, after GREEN:
 #   N1 the migration refuses a _platform_config_is_telemetry body it does not know;
 #   N2 a CRLF copy (pasted from Windows into the SQL Editor) applies and passes its own checks;
-#   N3 the migration's own check stops a copy table that has a policy.
+#   N3 the migration's own check stops a copy table that has a policy;
+#   N4 the migration's own check stops a copy of the table left open to anon and authenticated
+#      (a copy of the migration without its REVOKE, with the scaffold's default privileges).
 if [ "$MIG" != none ]; then
   NEG="${DB}_neg"
   neg() { "$BIN/psql" "${CONN[@]}" -d "$NEG" -qAt -v ON_ERROR_STOP=1 "$@"; }
@@ -61,6 +63,15 @@ if [ "$MIG" != none ]; then
   if neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" >/dev/null 2>&1; then
     db -c "INSERT INTO rehearsal._t_fail VALUES ('N3 the migration stops a copy table with a policy', NULL)" >/dev/null
   fi
+  fresh
+  NOREVOKE="$(mktemp)"
+  grep -v '^REVOKE ALL ON public.sms_digits_login_codes ' "$MIG" > "$NOREVOKE"
+  if cmp -s "$MIG" "$NOREVOKE"; then
+    db -c "INSERT INTO rehearsal._t_fail VALUES ('N4 the copy without the REVOKE could not be made', NULL)" >/dev/null
+  elif neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$NOREVOKE" >/dev/null 2>&1; then
+    db -c "INSERT INTO rehearsal._t_fail VALUES ('N4 the migration stops a copy table open to the API roles', NULL)" >/dev/null
+  fi
+  rm -f "$NOREVOKE"
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$NEG\" WITH (FORCE)" >/dev/null 2>&1
 fi
 # No pipe here: a failed read must stop the script, never look like "no failures".

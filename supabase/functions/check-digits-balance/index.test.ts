@@ -6,6 +6,8 @@ const db = vi.hoisted(() => ({
   config: new Map<string, unknown>(),
   // platform_config keys whose write fails (to test that a lost write is not a silent 200).
   failKeys: new Set<string>(),
+  // The platform_config read answers with an error (PostgREST timeout, network).
+  failRead: false,
 }));
 
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
@@ -14,10 +16,13 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
       if (table !== 'platform_config') throw new Error(`unexpected table ${table}`);
       return {
         select: () => ({
-          in: async (_col: string, keys: string[]) => ({
-            data: keys.filter((k) => db.config.has(k)).map((k) => ({ key: k, value: db.config.get(k) })),
-            error: null,
-          }),
+          in: async (_col: string, keys: string[]) =>
+            db.failRead
+              ? { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } }
+              : {
+                data: keys.filter((k) => db.config.has(k)).map((k) => ({ key: k, value: db.config.get(k) })),
+                error: null,
+              },
         }),
         upsert: async (rows: Array<{ key: string; value: unknown }>) => {
           if (rows.some((r) => db.failKeys.has(r.key))) return { error: { code: '57014', message: 'timeout' } };
@@ -75,6 +80,7 @@ beforeEach(() => {
     ['business_notification_email', 'ops@example.com, dueño@example.com'],
   ]);
   db.failKeys = new Set();
+  db.failRead = false;
   emails = [];
   sendEmailOk = true;
   balance = 10.39;
@@ -118,7 +124,7 @@ describe('check-digits-balance (TG-37)', () => {
     const { status, body } = await run();
     expect(status).toBe(502);
     expect(body.error).toBe('balance_unavailable');
-    expect(String(db.config.get('sms_digits_balance_error'))).toMatch(/^2026-12-09T12:20:00\.000Z · http_401: /);
+    expect(db.config.get('sms_digits_balance_error')).toBe('2026-12-09T12:20:00.000Z · http_401');
     expect(String(db.config.get('sms_digits_balance_error'))).not.toContain('sk_test');
     expect(db.config.get('sms_digits_balance_status')).toBe('low');
     expect(emails).toEqual([]);
@@ -205,6 +211,45 @@ describe('check-digits-balance (TG-37)', () => {
     expect(emails.length).toBe(2);
     expect(db.config.has('sms_digits_balance_alerted_status')).toBe(false);
     expect(db.config.has('sms_digits_balance_alerted_at')).toBe(false);
+  });
+
+  // Edge Functions review P2-1: with the read failed, the defaults would decide, and the run
+  // would write a false status and alert baseline (a recovery email lost, a low alert sent twice).
+  it('a platform_config read that fails is a 502 before the balance is read, and nothing is written', async () => {
+    db.config.set('sms_digits_balance_status', 'empty');
+    db.config.set('sms_digits_balance_alerted_status', 'empty');
+    db.config.set('sms_digits_balance_alerted_at', at(30));
+    db.failRead = true;
+    balance = 20;
+    const before = new Map(db.config);
+    const { status, body } = await run();
+    expect(status).toBe(502);
+    expect(body.error).toBe('config_unavailable');
+    expect(balanceCalls).toBe(0);
+    expect(emails).toEqual([]);
+    expect(db.config).toEqual(before);
+  });
+
+  it('a lost state write is a 502, not a silent 200', async () => {
+    db.failKeys = new Set(['sms_digits_balance_status']);
+    const { status, body } = await run();
+    expect(status).toBe(502);
+    expect(body.detail.join(' ')).toContain('state');
+  });
+
+  it('a lost baseline write is a 502, not a silent 200', async () => {
+    db.config.set('sms_digits_balance_status', 'empty');
+    db.config.set('sms_digits_balance_alerted_status', 'empty');
+    db.config.set('sms_digits_balance_alerted_at', at(30));
+    db.config.set('sms_digits_balance_usd', 0.1);
+    db.config.set('sms_digits_balance_at', at(30));
+    balance = 2;
+    db.failKeys = new Set(['sms_digits_balance_alerted_status']);
+    const { status, body } = await run();
+    expect(status).toBe(502);
+    expect(body.alert).toBeNull();
+    expect(emails).toEqual([]);
+    expect(body.detail.join(' ')).toContain('baseline');
   });
 
   it('a lost alert stamp is a 502, not a silent 200', async () => {

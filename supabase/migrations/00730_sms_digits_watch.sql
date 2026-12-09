@@ -33,14 +33,15 @@ ON CONFLICT (key) DO NOTHING;
 
 -- ── B. Telemetría ─────────────────────────────────────────────────────────────────────
 -- Se niega a reemplazar un cuerpo que no conoce: el de 00710 (md5 leído en producción el
--- 2026-12-09), o el suyo si se vuelve a correr.
+-- 2026-12-09), o el suyo si se vuelve a correr. Los dos se comparan sin retornos de carro, por si
+-- uno se aplicó pegado desde Windows. Un cuerpo posterior que extienda la lista no se pisa.
 DO $guard$
-DECLARE v_src text;
+DECLARE v_md5 text;
 BEGIN
-  SELECT prosrc INTO v_src FROM pg_proc
+  SELECT md5(replace(prosrc, chr(13), '')) INTO v_md5 FROM pg_proc
    WHERE oid = 'public._platform_config_is_telemetry(text)'::regprocedure;
-  IF md5(v_src) <> 'bb8657470b9dfeec9165a0805b905204' AND position('sms_digits_balance_usd' IN v_src) = 0 THEN
-    RAISE EXCEPTION '00730: _platform_config_is_telemetry no es el cuerpo de 00710 (md5 %)', md5(v_src);
+  IF v_md5 NOT IN ('bb8657470b9dfeec9165a0805b905204', 'ee12c9257e751a36deba8f27e93d1a36') THEN
+    RAISE EXCEPTION '00730: _platform_config_is_telemetry no es el cuerpo de 00710 ni el de 00730 (md5 %)', v_md5;
   END IF;
 END
 $guard$;
@@ -92,7 +93,12 @@ COMMENT ON TABLE public.sms_digits_login_codes IS
 --      ninguno escribió su código, 'ok' si alguno lo escribió; con menos números, el estado queda.
 -- Solo cuenta el código escrito (verified_at): un login con Google después de un código que no
 -- llegó es justo la falla que hay que ver, y un reenvío repite la misma fila de otp_codes.
+-- Quien no tiene sesión puede pedir códigos para dos +536 y no escribirlos: el aviso sale. Como
+-- un aviso de corte no se repite hasta la recuperación, eso da como mucho un aviso por cada
+-- entrada real.
 -- Sin EXCEPTION alrededor del cuerpo (00640): un error tiene que llegar a check_cron_sql_failures.
+-- Si la corrida falla al avisar (sin la clave del vault), se deshace también la copia; si eso
+-- dura más de ~2 h, los códigos de ese hueco se pierden (otp_codes ya los borró).
 CREATE OR REPLACE FUNCTION public.check_sms_digits_logins()
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -129,11 +135,14 @@ DECLARE
   v_delivered int;
 BEGIN
   v_min    := public._sms_cfg_int('sms_digits_login_watch_min_phones', 2, 1);
-  v_window := public._sms_cfg_int('sms_digits_login_watch_window_hours', 168, 1);
+  -- Como mucho 720 h (30 días): la ventana decide también cuánto se guardan los teléfonos
+  -- (la ventana más 24 h), y un error de tipeo en el panel no tiene que guardarlos meses.
+  v_window := LEAST(public._sms_cfg_int('sms_digits_login_watch_window_hours', 168, 1), 720);
 
-  -- Prefijos vigilados. Como array jsonb (lo que escribe esta migración) o como texto separado
-  -- por comas (lo que guarda el panel al editarlo, a veces con los corchetes). Se normalizan con
-  -- un '+' adelante. Sin la fila, '+536'; una lista vacía no vigila nada.
+  -- Prefijos vigilados. Como array jsonb (lo que escribe esta migración), como texto separado
+  -- por comas (lo que guarda el panel al editarlo, a veces con los corchetes) o como un número
+  -- escrito por SQL (536). Se normalizan con un '+' adelante. Sin la fila, '+536'; una lista
+  -- vacía no vigila nada.
   IF EXISTS (SELECT 1 FROM platform_config WHERE key = 'sms_digits_login_watch_prefixes') THEN
     SELECT COALESCE(array_agg('+' || ltrim(btrim(e.p), '+')) FILTER (WHERE ltrim(btrim(e.p), '+') <> ''), '{}')
       INTO v_prefixes
@@ -141,6 +150,7 @@ BEGIN
            LATERAL unnest(CASE jsonb_typeof(c.value)
                             WHEN 'array'  THEN ARRAY(SELECT jsonb_array_elements_text(c.value))
                             WHEN 'string' THEN string_to_array(regexp_replace(c.value #>> '{}', '[]["]', '', 'g'), ',')
+                            WHEN 'number' THEN ARRAY[c.value #>> '{}']
                             ELSE '{}'::text[] END) AS e(p)
      WHERE c.key = 'sms_digits_login_watch_prefixes';
   ELSE
@@ -208,19 +218,24 @@ BEGIN
     ('sms_digits_login_detail',   to_jsonb(v_detail))
   ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
 
-  -- Lo último que se le dijo al equipo, aparte del estado (como 00712): un aviso cuenta recién
-  -- cuando salió. Si todos sus correos respondieron con error, no llegó: se vuelve a mandar,
-  -- como mucho cada 10 min. Uno sin respuesta todavía, o ya podada, cuenta como llegado.
+  -- Lo último que se le dijo al equipo, aparte del estado, con la regla de 00712: un aviso cuenta
+  -- recién cuando salió. Si todos sus correos respondieron con error, no llegó, y se sabe en
+  -- cuanto respondieron. Repetir el mismo aviso espera 10 min; si el estado ya cambió, se decide
+  -- enseguida: un corte que terminó no manda la recuperación de un corte del que nadie se enteró.
+  -- Uno sin respuesta todavía, o con la respuesta ya podada (6 h), cuenta como llegado.
   SELECT value #>> '{}' INTO v_told FROM platform_config WHERE key = 'sms_digits_login_alerted_status';
   v_told := COALESCE(v_told, 'unknown');
   SELECT CASE WHEN (value #>> '{}') ~ '^[0-9]{4}-' THEN (value #>> '{}')::timestamptz END
     INTO v_told_at FROM platform_config WHERE key = 'sms_digits_login_alerted_at';
-  IF v_told_at IS NOT NULL AND v_told_at <= v_now - interval '10 minutes' THEN
+  IF v_told_at IS NOT NULL THEN
     SELECT count(*), count(r.id), count(*) FILTER (WHERE r.status_code BETWEEN 200 AND 299)
       INTO v_calls, v_answered, v_delivered
       FROM cron_http_calls c LEFT JOIN net._http_response r ON r.id = c.request_id
      WHERE c.jobname = 'sms-digits-login-alert' AND c.called_at = v_told_at;
-    IF v_calls > 0 AND v_answered = v_calls AND v_delivered = 0 THEN
+    IF v_calls > 0 AND v_answered = v_calls AND v_delivered = 0
+       AND NOT (v_status = v_told AND v_told_at > v_now - interval '10 minutes') THEN
+      -- Un aviso de corte que no llegó: nadie sabe del corte. Una recuperación que no llegó: el
+      -- equipo sigue creyendo que hay corte.
       v_told := CASE WHEN v_told = 'failing' THEN 'unknown' ELSE 'failing' END;
     END IF;
   END IF;
@@ -348,11 +363,21 @@ BEGIN
      OR EXISTS (SELECT 1 FROM pg_policy WHERE polrelid = 'public.sms_digits_login_codes'::regclass) THEN
     RAISE EXCEPTION '00730: sms_digits_login_codes tiene que tener RLS y ninguna política';
   END IF;
-  IF has_table_privilege('anon', 'public.sms_digits_login_codes', 'SELECT')
-     OR has_table_privilege('authenticated', 'public.sms_digits_login_codes', 'SELECT')
-     OR has_table_privilege('authenticated', 'public.sms_digits_login_codes', 'INSERT')
+  -- Con una lista, has_table_privilege es verdadero si el rol tiene cualquiera de ellos.
+  IF has_table_privilege('anon', 'public.sms_digits_login_codes', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+     OR has_table_privilege('authenticated', 'public.sms_digits_login_codes', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+     OR NOT has_table_privilege('service_role', 'public.sms_digits_login_codes', 'SELECT')
+     OR NOT has_table_privilege('service_role', 'public.sms_digits_login_codes', 'INSERT')
+     OR NOT has_table_privilege('service_role', 'public.sms_digits_login_codes', 'UPDATE')
      OR NOT has_table_privilege('service_role', 'public.sms_digits_login_codes', 'DELETE') THEN
     RAISE EXCEPTION '00730: sms_digits_login_codes es solo de service_role';
+  END IF;
+  IF (SELECT prosrc FROM pg_proc WHERE oid = v_fn) ~* 'exception[[:space:]]+when' THEN
+    RAISE EXCEPTION '00730: check_sms_digits_logins no puede atrapar sus errores (00640)';
+  END IF;
+  IF (SELECT md5(replace(prosrc, chr(13), '')) FROM pg_proc
+       WHERE oid = 'public._platform_config_is_telemetry(text)'::regprocedure) <> 'ee12c9257e751a36deba8f27e93d1a36' THEN
+    RAISE EXCEPTION '00730: _platform_config_is_telemetry no quedó con el cuerpo de 00730';
   END IF;
   IF NOT public._platform_config_is_telemetry('sms_digits_balance_usd')
      OR NOT public._platform_config_is_telemetry('sms_digits_balance_error')

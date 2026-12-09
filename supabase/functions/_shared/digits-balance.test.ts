@@ -61,27 +61,44 @@ describe('fetchDigitsBalance', () => {
     expect((await fetchDigitsBalance(PK, SK)).balance).toBe(3);
   });
 
-  it('a 401 is an error with its status and no key', async () => {
+  it('a 401 is an error with its status, Digits\' message and no key', async () => {
     fetchMock.mockResolvedValueOnce(answer(401, { success: false, message: 'Credencial inválida' }));
     const read = await fetchDigitsBalance(PK, SK);
-    expect(read.balance).toBeNull();
-    expect(read.error).toMatch(/^http_401: /);
+    expect(read).toEqual({ balance: null, error: 'http_401: Credencial inválida' });
     expect(read.error).not.toContain(SK);
     expect(read.error).not.toContain(PK);
   });
 
   it('a 403 (the IP allow list) is an error', async () => {
     fetchMock.mockResolvedValueOnce(answer(403, ''));
-    const read = await fetchDigitsBalance(PK, SK);
-    expect(read.balance).toBeNull();
-    expect(read.error).toMatch(/^http_403: /);
+    expect(await fetchDigitsBalance(PK, SK)).toEqual({ balance: null, error: 'http_403' });
   });
 
   it('success false is an error even with HTTP 200', async () => {
     fetchMock.mockResolvedValueOnce(answer(200, { success: false, message: 'No disponible', data: { spendableCredit: 10 } }));
-    const read = await fetchDigitsBalance(PK, SK);
-    expect(read.balance).toBeNull();
-    expect(read.error).toMatch(/^not_success: /);
+    expect(await fetchDigitsBalance(PK, SK)).toEqual({ balance: null, error: 'not_success: No disponible' });
+  });
+
+  // The error ends up in sms_digits_balance_error, which the publishable key can read: it keeps
+  // Digits' message and never the rest of the answer (the customer id, the credit figures).
+  it('never keeps the rest of the answer in the error', async () => {
+    const data = { customerId: 'cus_7f3a91', availableCredit: 12.5, creditLimit: 55, spendableCredit: 'n/d' };
+    fetchMock.mockResolvedValueOnce(answer(200, { success: false, message: 'Cuenta en revisión', data }));
+    const refused = await fetchDigitsBalance(PK, SK);
+    fetchMock.mockResolvedValueOnce(answer(200, { success: true, message: 'ok', data }));
+    const unreadable = await fetchDigitsBalance(PK, SK);
+    expect(refused.error).toBe('not_success: Cuenta en revisión');
+    expect(unreadable.error).toBe('unparseable_balance: spendableCredit="n/d"');
+    for (const { error } of [refused, unreadable]) {
+      expect(error).not.toContain('cus_7f3a91');
+      expect(error).not.toContain('55');
+      expect(error).not.toContain('12.5');
+    }
+  });
+
+  it('masks a key-looking word in Digits\' message', async () => {
+    fetchMock.mockResolvedValueOnce(answer(401, { success: false, message: 'Firma inválida para pk_live_Ab12-cd' }));
+    expect(await fetchDigitsBalance(PK, SK)).toEqual({ balance: null, error: 'http_401: Firma inválida para pk_…' });
   });
 
   it.each([
@@ -99,9 +116,7 @@ describe('fetchDigitsBalance', () => {
 
   it('an answer that is not JSON is an error', async () => {
     fetchMock.mockResolvedValueOnce(new Response('<html>bad gateway</html>', { status: 200 }));
-    const read = await fetchDigitsBalance(PK, SK);
-    expect(read.balance).toBeNull();
-    expect(read.error).toMatch(/^not_success: /);
+    expect(await fetchDigitsBalance(PK, SK)).toEqual({ balance: null, error: 'not_success' });
   });
 
   it('a network error is an error', async () => {
@@ -113,6 +128,20 @@ describe('fetchDigitsBalance', () => {
     fetchMock.mockImplementationOnce((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
       init.signal?.addEventListener('abort', () => reject(new DOMException('The signal has been aborted', 'AbortError')));
     }));
+    expect(await fetchDigitsBalance(PK, SK, 20)).toEqual({ balance: null, error: 'timeout: no answer in 20 ms' });
+  });
+
+  // Edge Functions review: headers arrive and the body stalls. The abort ends the read, and that is
+  // a timeout, not Digits refusing (it used to say "not_success: null").
+  it('a body that stalls past the time limit is a timeout', async () => {
+    fetchMock.mockImplementationOnce(async (_url: string, init: RequestInit) => {
+      const body = new ReadableStream({
+        start(controller) {
+          init.signal?.addEventListener('abort', () => controller.error(new DOMException('The signal has been aborted', 'AbortError')));
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
     expect(await fetchDigitsBalance(PK, SK, 20)).toEqual({ balance: null, error: 'timeout: no answer in 20 ms' });
   });
 });

@@ -310,6 +310,91 @@ BEGIN
 END
 $t$;
 
+DO $t$
+DECLARE
+  r    jsonb;
+  v_at text;
+BEGIN
+  IF NOT pg_temp.ready() THEN RETURN; END IF;
+
+  -- W21 (schema review, the 00712 rule): an outage alert all of whose emails failed, then a typed
+  -- code within 10 min. No recovery goes out for an outage nobody was told about, and the record
+  -- of the failed alert stays.
+  PERFORM pg_temp.reset();
+  PERFORM pg_temp.code('+5363000001', interval '2 hours', interval '-110 minutes');
+  PERFORM pg_temp.code('+5363000002', interval '30 minutes', interval '-20 minutes');
+  r := public.check_sms_digits_logins();
+  v_at := (now() - interval '5 minutes')::text;
+  UPDATE public.platform_config SET value = to_jsonb(v_at) WHERE key = 'sms_digits_login_alerted_at';
+  UPDATE public.cron_http_calls SET called_at = v_at::timestamptz WHERE jobname = 'sms-digits-login-alert';
+  INSERT INTO net._http_response (id, status_code) SELECT request_id, 500 FROM public.cron_http_calls WHERE jobname = 'sms-digits-login-alert';
+  PERFORM pg_temp.code('+5364000003', interval '3 minutes', interval '7 minutes', true);
+  r := public.check_sms_digits_logins();
+  IF pg_temp.status() IS DISTINCT FROM 'ok' THEN PERFORM pg_temp.fail('W21 the typed code is ok', r::text); END IF;
+  IF pg_temp.emails('sms-digits-login-alert') <> 2 THEN
+    PERFORM pg_temp.fail('W21 no recovery for an alert that never arrived', pg_temp.emails('sms-digits-login-alert')::text);
+  END IF;
+  IF (SELECT value #>> '{}' FROM public.platform_config WHERE key = 'sms_digits_login_alerted_status') IS DISTINCT FROM 'failing' THEN
+    PERFORM pg_temp.fail('W21 the record of the failed alert stays');
+  END IF;
+
+  -- W22: an outage alert all of whose emails failed, the status still failing: not sent again
+  -- before 10 min (W16 sends it after 10 min).
+  PERFORM pg_temp.reset();
+  PERFORM pg_temp.code('+5363000001', interval '2 hours', interval '-110 minutes');
+  PERFORM pg_temp.code('+5363000002', interval '30 minutes', interval '-20 minutes');
+  r := public.check_sms_digits_logins();
+  v_at := (now() - interval '5 minutes')::text;
+  UPDATE public.platform_config SET value = to_jsonb(v_at) WHERE key = 'sms_digits_login_alerted_at';
+  UPDATE public.cron_http_calls SET called_at = v_at::timestamptz WHERE jobname = 'sms-digits-login-alert';
+  INSERT INTO net._http_response (id, status_code) SELECT request_id, 500 FROM public.cron_http_calls WHERE jobname = 'sms-digits-login-alert';
+  r := public.check_sms_digits_logins();
+  IF pg_temp.emails('sms-digits-login-alert') <> 2 THEN
+    PERFORM pg_temp.fail('W22 a failed alert is not sent again within 10 min', pg_temp.emails('sms-digits-login-alert')::text);
+  END IF;
+
+  -- W23 (schema review): one number that asked twice and never typed is one person, not two.
+  PERFORM pg_temp.reset();
+  PERFORM pg_temp.code('+5363000001', interval '2 hours', interval '-110 minutes');
+  PERFORM pg_temp.code('+5363000001', interval '30 minutes', interval '-20 minutes');
+  r := public.check_sms_digits_logins();
+  IF pg_temp.status() IS DISTINCT FROM 'unknown' OR (r->>'judged')::int <> 1 THEN
+    PERFORM pg_temp.fail('W23 two codes of one number are one number', r::text);
+  END IF;
+  IF pg_temp.emails('sms-digits-login-alert') <> 0 THEN PERFORM pg_temp.fail('W23 no email'); END IF;
+
+  -- W24 (schema review): a prefix written by SQL as a jsonb number is watched.
+  PERFORM pg_temp.reset();
+  UPDATE public.platform_config SET value = '536'::jsonb WHERE key = 'sms_digits_login_watch_prefixes';
+  PERFORM pg_temp.code('+5363000001', interval '2 hours', interval '-110 minutes');
+  PERFORM pg_temp.code('+5363000002', interval '30 minutes', interval '-20 minutes');
+  r := public.check_sms_digits_logins();
+  IF pg_temp.status() IS DISTINCT FROM 'failing' OR (r->>'copied')::int <> 2 THEN
+    PERFORM pg_temp.fail('W24 a numeric prefix is watched', r::text);
+  END IF;
+
+  -- W25 (access review): the window, and with it how long the phones are kept, has a ceiling of
+  -- 720 h whatever the setting says (a typo of 1680 for 168).
+  PERFORM pg_temp.reset();
+  UPDATE public.platform_config SET value = '1680'::jsonb WHERE key = 'sms_digits_login_watch_window_hours';
+  INSERT INTO public.sms_digits_login_codes (otp_id, phone, created_at, expires_at)
+  VALUES (gen_random_uuid(), '+5363000009', now() - interval '40 days', now() - interval '40 days' + interval '10 minutes'),
+         (gen_random_uuid(), '+5363000008', now() - interval '20 days', now() - interval '20 days' + interval '10 minutes');
+  r := public.check_sms_digits_logins();
+  IF EXISTS (SELECT 1 FROM public.sms_digits_login_codes WHERE phone = '+5363000009') THEN
+    PERFORM pg_temp.fail('W25 a 40-day-old copy is deleted with a window of 1680 h', r::text);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.sms_digits_login_codes WHERE phone = '+5363000008') THEN
+    PERFORM pg_temp.fail('W25 a 20-day-old copy stays');
+  END IF;
+  IF (SELECT value #>> '{}' FROM public.platform_config WHERE key = 'sms_digits_login_detail') NOT LIKE '%ventana de 720 h%' THEN
+    PERFORM pg_temp.fail('W25 the detail shows the ceiling');
+  END IF;
+  UPDATE public.platform_config SET value = '168'::jsonb WHERE key = 'sms_digits_login_watch_window_hours';
+  PERFORM pg_temp.reset();
+END
+$t$;
+
 -- ── S: settings, telemetry, privileges and jobs ─────────────────────────────────────
 DO $t$
 BEGIN
@@ -350,11 +435,12 @@ BEGIN
     END IF;
   END IF;
   IF to_regclass('public.sms_digits_login_codes') IS NOT NULL THEN
-    IF has_table_privilege('anon', 'public.sms_digits_login_codes', 'SELECT')
-       OR has_table_privilege('authenticated', 'public.sms_digits_login_codes', 'SELECT')
-       OR has_table_privilege('authenticated', 'public.sms_digits_login_codes', 'INSERT')
-       OR has_table_privilege('authenticated', 'public.sms_digits_login_codes', 'TRUNCATE')
+    -- The scaffold grants every new table to the three roles (as production did until
+    -- 2026-10-30), so these hold only because of the migration's REVOKE.
+    IF has_table_privilege('anon', 'public.sms_digits_login_codes', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+       OR has_table_privilege('authenticated', 'public.sms_digits_login_codes', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
        OR NOT has_table_privilege('service_role', 'public.sms_digits_login_codes', 'SELECT')
+       OR NOT has_table_privilege('service_role', 'public.sms_digits_login_codes', 'UPDATE')
        OR NOT has_table_privilege('service_role', 'public.sms_digits_login_codes', 'INSERT')
        OR NOT has_table_privilege('service_role', 'public.sms_digits_login_codes', 'DELETE') THEN
       PERFORM pg_temp.fail('S8 the copy table is only service_role''s');

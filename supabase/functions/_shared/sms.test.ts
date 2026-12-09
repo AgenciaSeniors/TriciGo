@@ -698,4 +698,27 @@ describe('only sms.ts talks to Digits Cloud', () => {
       .filter((fileRel) => fileRel !== '_shared/digits.ts' && talksToDigits(readFileSync(join(functionsDir, fileRel), 'utf8'), fileRel));
     expect(importers).toEqual(['_shared/sms.ts']);
   });
+
+  // The signer is the other way to Digits: with it, a send path built from parts would pass the
+  // check above. Only the sender and the balance reader sign.
+  const importsSigner = (source: string, fileRel: string): boolean =>
+    [...source.matchAll(SPECIFIER_RE)].some(
+      (match) => posix.normalize(posix.join(posix.dirname(fileRel), match[2])) === '_shared/digits-auth.ts',
+    );
+
+  it.each([
+    ['the signer from a function', 'x/index.ts', "import { digitsSignature } from '../_shared/digits-auth.ts';", true],
+    ['the signer from _shared', '_shared/other.ts', "import { digitsSignature } from './digits-auth.ts';", true],
+    ['the re-export of digits.ts', 'x/index.ts', "import { digitsSignature } from '../_shared/digits.ts';", false],
+  ])('sees an import of the signer: %s', (_label, fileRel, source, expected) => {
+    expect(importsSigner(source, fileRel)).toBe(expected);
+  });
+
+  it('only the sender and the balance reader import the Digits signer', () => {
+    const importers = sources(functionsDir)
+      .map((file) => relative(functionsDir, file).replaceAll('\\', '/'))
+      .filter((fileRel) => importsSigner(readFileSync(join(functionsDir, fileRel), 'utf8'), fileRel))
+      .sort();
+    expect(importers).toEqual(['_shared/digits-balance.ts', '_shared/digits.ts']);
+  });
 });

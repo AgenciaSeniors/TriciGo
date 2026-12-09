@@ -145,7 +145,7 @@ Deno.serve(async (req) => {
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
 
-  const { data: cfgData } = await supabase
+  const { data: cfgData, error: cfgError } = await supabase
     .from('platform_config')
     .select('key, value')
     .in('key', [
@@ -160,6 +160,13 @@ Deno.serve(async (req) => {
       'sms_balance_urgent_realert_hours',
       'business_notification_email',
     ]);
+  if (cfgError) {
+    // Sin la configuración no hay umbrales, estado previo, último aviso ni destinatarios: decidir
+    // con los valores por defecto escribiría un estado y una base de aviso falsos (y se perdería
+    // un aviso de recuperación). Nada se escribe; el no-2xx lo ve check_cron_http_failures.
+    console.error('[check-digits-balance] platform_config read failed:', cfgError.code, cfgError.message);
+    return json({ ok: false, error: 'config_unavailable' }, 502);
+  }
   const rows = (cfgData ?? []) as Array<{ key: string; value: unknown }>;
 
   const thresholdUsd = cfgNum(rows, 'sms_digits_balance_alert_usd', DEFAULT_ALERT_USD);

@@ -54,9 +54,10 @@ Jira: TG-37. Delivery 1: `2026-11-29-sms-routes-tg37-delivery-1.md` (#1310). Del
 
 ## Rollout (after the merge, each step with the owner's OK)
 
-1. Apply 00730 (no DROP or DELETE: it can go through MCP or the SQL Editor). The login watch starts on its own.
-2. Deploy `check-digits-balance` (new) and redeploy `send-sms-otp`, `send-sms`, `send-bulk-sms` (the 20 s limit and `digits-auth.ts`), from an LF export of master, comparing every file.
-3. Check: the first `check-digits-balance` run writes `sms_digits_balance_status = ok` with the balance in `_detail`; `check_sms_digits_logins()` writes `sms_digits_login_status`.
+1. Deploy `check-digits-balance` (new; files `index.ts`, `_shared/digits-balance.ts`, `_shared/digits-auth.ts`, `_shared/sms-balance.ts`, `_shared/service-key.ts`, `verify_jwt = true`) and redeploy `check-sms-balance` (the failed config read), from an LF export of master, comparing every file with `functions download --use-api`. The function goes before the migration: the migration's cron calls it at :20 and :50, and a 404 there makes `check_cron_http_failures` send a false alarm.
+2. Redeploy `send-sms-otp`, `send-sms` and `send-bulk-sms`: the 20 s limit is live only then. All three now also bundle `_shared/digits-auth.ts` (`sms.ts` → `digits.ts` → `digits-auth.ts`): an MCP redeploy with the file list of delivery 2 fails to resolve it.
+3. Apply 00730 as `00730_sms_digits_watch`. The function body has a `DELETE FROM`, so an MCP apply waits for the approval in the app; if it does not come, the SQL Editor, followed by the CLAUDE.md block that strips the `\r` of a paste from Windows. The login watch starts on its own.
+4. Check: the first `check-digits-balance` run writes `sms_digits_balance_status = ok` with the balance in `_detail`; `check_sms_digits_logins()` writes `sms_digits_login_status`; the bodies have the md5s CLAUDE.md lists.
 
 ## Verification commands for the reviewer
 
@@ -84,7 +85,9 @@ Run from the worktree root (`pnpm install` already done).
 - The `+536` login watch needs 2 distinct numbers within 7 days to say `failing`; at 0 to 2 `+536` requests a day, an outage shows within about a day, and with a single number in a week it does not show. The balance watch and the cron watchdog cover a Digits that refuses everything (no balance, revoked key).
 - A person who asks and leaves counts as "did not get in". Two in a row without any login is a strong enough signal for a route that delivered 6 of 6; a false alert is followed by the recovery email at the next login.
 - A person who logs in with one code and asks for another that they never type counts as "did not get in" with the second one, and so does one who gives up and signs in with Google. Both err toward a false `failing`, never toward hiding one.
-- A new table holds `+536` phone numbers for up to 8 days. It is a lock table (no client access), and the same numbers already sit in `rate_limits` keys for 30 days.
+- A new table holds `+536` phone numbers for up to 8 days. It is a lock table (no client access), and the same numbers already sit in `rate_limits` keys for 30 days. The window, which sets that retention, is capped at 720 h whatever the setting says (access review P3-4), so a typo keeps them at most 31 days.
+- Anyone without a session can ask for codes for two `+536` numbers and never type them: the alert goes out (access review P3-3). An outage alert is not repeated until a recovery, so that is at most one alert per real `+536` login. Accepted, as for the D7 watch.
+- A run that fails at the alert (no service key in the vault) rolls back its copy of the codes too. `check_cron_sql_failures` reports the failing run; if it lasts more than ~2 h, the codes of that gap are lost (schema review P3-2). Accepted: a missing vault key stops every cron that calls an Edge Function.
 
 ## Plan review
 
@@ -106,3 +109,9 @@ Work id `sms-digits-watch-tg37-plan` (Codex reviews, areas access, edge-function
 - **Changed while implementing (2026-12-09), for the code review to check:**
   - A typed code is judged at once, not only after it expired. With the reviewed rule, a person who typed a new code still counted as a failure, by an older untyped code, until the new one expired (up to ~30 min), and with a second untyped number that sent a false alert and its recovery. `verified_at` never goes back, so judging it early changes nothing else. Rehearsal W18 (a live new code does not hide an older untyped one) and W19 (a typed new code counts at once).
   - The migration is 00730, not 00729: the TG-6 plan (`2026-12-09-multi-vehicle-2-choose-vehicle.md`, same day) took 00729 for `00729_multi_vehicle_drivers.sql`. Neither was in a PR; this one moved.
+- **Zone reviews of the code (2026-12-09), fixed before the cross-review:**
+  - Schema P2: the "was it delivered" check was the 00710 form, which 00712 replaced. It now is the 00712 one (rehearsal W21, W22).
+  - Edge Functions P2-1: a failed `platform_config` read wrote a false status and alert baseline and answered 200, in `check-digits-balance` and in `check-sms-balance`, where it came from. Both answer 502 `config_unavailable` and write nothing.
+  - Edge Functions P2-2 and access P3-1: the rollout order above, and the redeploys the 20 s needs.
+  - `sms_digits_balance_error` (readable with the publishable key) keeps only the HTTP status and Digits' `message`, never the rest of the answer (the customer id); a stalled body is a timeout.
+  - The window cap (720 h), a prefix saved as a jsonb number, the self-check over every table privilege (the scaffold now grants new tables like production did, so the `REVOKE` is tested: N4), a guard on the signer's importers, and tests for one number asking twice (W23) and for the lost state and baseline writes.

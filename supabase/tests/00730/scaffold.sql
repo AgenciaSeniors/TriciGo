@@ -183,6 +183,11 @@ REVOKE ALL ON FUNCTION public._sms_cfg_int(text, int, int) FROM PUBLIC, anon, au
 
 RESET ROLE;
 
+-- As production until 2026-10-30: a new table in public is born with every privilege for the
+-- three API roles. The scaffold's own tables are created above, so only the migration's new
+-- table gets them, and the migration's REVOKE is what the checks (S8, N4) see.
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role;
+
 -- The md5 of the copies must be production's, or the rehearsal is testing something else.
 DO $check$
 BEGIN
