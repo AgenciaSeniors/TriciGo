@@ -3626,6 +3626,27 @@ Lo cubren `apps/driver/src/hooks/__tests__/locationUnmount.test.ts`, `apps/drive
 - "Forzar detención" en Ajustes no es lo mismo que cerrar desde recientes: deja la app con `stopped=true`, y ningún push le llega hasta que se vuelve a abrir.
 - Los avisos de prueba cuentan para el tope de `driver_keepalive_daily_cap` (12 en 24 h). Hay que mirarlo antes de una prueba larga.
 
+### Un conductor que se conecta quieto manda su posición enseguida (TG-77, 2026-12-09)
+
+**Síntoma (simulador de iOS, 2026-12-06):** "En línea · Buscando viajes" y el latido al día, pero `driver_profiles.current_location` en NULL, y un viaje pedido a unos metros no generaba ninguna oferta. La posición llegó recién cuando se movió el GPS.
+
+**Causa:**
+- La posición inicial se pedía una sola vez: `getLastKnownPositionAsync` (vacío justo después de abrir la app) y una sola llamada a `getCurrentPositionAsync`, que además solo se mandaba si NetInfo decía que había red.
+- En iOS esa llamada falla en el acto con `kCLErrorDomain Code=0` (`kCLErrorLocationUnknown`) mientras CoreLocation arranca. En expo-location 55.1.8, `ios/Providers/LocationRequester.swift` corta la llamada con cualquier `didFailWithError`, también con este, que es transitorio. El stream (`LocationsStreamer.swift`) sí lo ignora y sigue esperando.
+- El watcher (`watchPositionAsync`, `distanceInterval` de 30 m) solo responde si el conductor se mueve.
+- El `[bg-location-task] error: kCLErrorDomain Code=0` de la tarea en segundo plano no frena nada: `EXLocationTaskConsumer.m` solo pasa el error y el lote siguiente llega normal. Desde TG-77 queda como `console.warn` (`isLocationUnknownError`).
+
+**Arreglo:**
+- `acquireCurrentPosition()` (`apps/driver/src/services/currentPosition.ts`) pide la posición hasta 3 veces, con un límite de 10 s cada una (en Android puede esperar para siempre sin señal) y 2 s entre fallos rápidos, y si no hay ninguna usa la última conocida (1 h, 1 km). Nunca lanza: sin posición devuelve null.
+- `useDriverLocation.ts` la manda apenas se concede el permiso, sin esperar al aviso de ubicación en segundo plano y sin mirar NetInfo, y lleva `positionStatus` (`idle`, `locating`, `sent`, `no_fix`, `send_failed`). Mientras falta, reintenta cada 20 s y cada vez que la app vuelve al frente.
+- Con `no_fix` (GPS apagado, permiso negado, sin posición), la hoja del inicio avisa "No vas a recibir viajes" con "Reintentar". Con `send_failed` no avisa: casi siempre es la red, que ya muestra el aviso de sin conexión.
+- Un contador de turno hace que un envío de un turno anterior (conectar, desconectar y reconectar rápido) no bloquee ni marque el turno actual.
+- **Regla:** una posición que el despacho necesita no se pide una sola vez. Una llamada de ubicación necesita reintento y límite de tiempo, y la app tiene que decir cuándo no la consiguió.
+
+**Sin resolver:** en modo `online` la tarea en segundo plano manda el latido pero no la posición, así que un conductor que se mueve con la app minimizada queda con `current_location` vieja (la actualizan el frente y la respuesta al latido silencioso, 00694). Mandarla desde la tarea suma escrituras en `driver_profiles`: es una decisión aparte.
+
+Lo cubren `apps/driver/src/hooks/__tests__/locationOnConnect.test.ts`, `apps/driver/src/services/__tests__/currentPosition.test.ts` y `apps/driver/src/screens/__tests__/homeLocationBanner.screen.test.tsx`.
+
 ### `pg_cron` + `net.http_post` es CIEGO a los fallos de la Edge Function (verificado 2026-07-19)
 
 **La trampa.** Un cron que hace `SELECT net.http_post(...)` solo **encola** la request y devuelve un `request_id`. `cron.job_run_details` registra el resultado del `SELECT` (siempre `succeeded`), **nunca el HTTP**. Prueba del incidente: el runid 608668 corrió 36 ms con `status='succeeded'` mientras `net._http_response` id 77583 guardaba `status_code=502` en ese mismo segundo. **91 corridas verdes consecutivas con la función fallando siempre.**
