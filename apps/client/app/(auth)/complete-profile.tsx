@@ -306,7 +306,7 @@ export default function CompleteProfileScreen() {
               does not exist. */}
           <Input
             label={t('profile.invite_code_label', { defaultValue: 'Código de invitación (opcional)' })}
-            placeholder={t('profile.invite_code_placeholder', { defaultValue: 'Ej.: MOTORENKO' })}
+            placeholder={t('profile.invite_code_placeholder', { defaultValue: 'Ej.: TRICI123' })}
             value={inviteCode}
             onChangeText={(v) => { setInviteCode(v); setInviteError(null); }}
             hint={t('profile.invite_code_hint', { defaultValue: '¿Te lo dio un amigo o lo viste en redes? Escríbelo aquí.' })}
