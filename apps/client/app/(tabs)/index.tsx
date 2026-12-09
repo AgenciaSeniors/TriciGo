@@ -16,7 +16,8 @@ import { formatTRC, formatCUP, balanceUsdValue, triggerSelection, triggerHaptic,
 import * as Location from 'expo-location';
 import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import { pickerInitialAddress } from '@/lib/pickerAddress';
-import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete } from '@/lib/bookingCta';
+import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete, isTooCloseToRide, MIN_RIDE_DISTANCE_M } from '@/lib/bookingCta';
+import { lastRideReturnTarget } from '@/lib/returnSuggestion';
 import * as Notifications from 'expo-notifications';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, blogService, type BlogPost, announcementService, type HomeAnnouncement, exchangeRateService, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
@@ -2085,6 +2086,13 @@ function IdleView() {
     dropoff_notes?: string | null;
     created_at: string;
   } | null>(null);
+  // TG-83: the card offers the way back to the last ride's origin when the
+  // rider stands at its destination, and nothing when it would be a trip
+  // too short to price. userCenter is [longitude, latitude].
+  const returnTarget = useMemo(
+    () => lastRideReturnTarget(lastRide, userCenter ? { latitude: userCenter[1], longitude: userCenter[0] } : null),
+    [lastRide, userCenter],
+  );
   const { recentAddresses } = useRecentAddresses();
   // Predictions are proximity-aware server-side (get_destination_suggestions
   // takes lat/lng); without `near` that tier was dead on mobile.
@@ -2585,16 +2593,15 @@ function IdleView() {
         )}
 
         {/* ── Tu último viaje ── 1-tap re-book of the last completed trip */}
-        {lastRide && lastRide.dropoff_address && lastRide.dropoff_location && (
+        {returnTarget && (
           <View style={{ marginTop: 24 }}>
             <Text style={{ fontFamily: 'JetBrainsMono_600SemiBold', fontSize: 10, letterSpacing: 2, color: tokens.ink.subtle, marginBottom: 8 }}>
               {t('home.last_ride_label', { defaultValue: 'TU ÚLTIMO VIAJE' })}
             </Text>
             <Pressable
               onPress={() => {
-                if (!lastRide.dropoff_location) return;
                 triggerHaptic('light');
-                setDropoff(lastRide.dropoff_address, lastRide.dropoff_location, lastRide.dropoff_notes);
+                setDropoff(returnTarget.address, returnTarget.location, returnTarget.notes);
                 resetServiceSelection(); // passenger trip — never inherit a stuck mensajería mode
                 setFlowStep('selecting');
               }}
@@ -2610,8 +2617,8 @@ function IdleView() {
               }}
               accessibilityRole="button"
               accessibilityLabel={t('home.last_ride_a11y', {
-                defaultValue: `Volver a ${lastRide.dropoff_address}`,
-                address: lastRide.dropoff_address,
+                defaultValue: `Volver a ${returnTarget.address}`,
+                address: returnTarget.address,
               })}
             >
               <View
@@ -2646,7 +2653,7 @@ function IdleView() {
                     color: tokens.ink.primary,
                   }}
                 >
-                  {lastRide.dropoff_address}?
+                  {returnTarget.address}?
                 </Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={tokens.ink.subtle} />
@@ -3796,10 +3803,14 @@ function SelectingView({ openPicker }: {
   }, [draft.pickup?.location?.latitude, draft.pickup?.location?.longitude, draft.dropoff?.location?.latitude, draft.dropoff?.location?.longitude, refreshEstimate]);
 
   const isDelivery = draft.serviceType === 'mensajeria';
+  // TG-83: a trip shorter than the minimum gets no price. Say so, never
+  // "No pudimos calcular la tarifa" next to cards without a price.
+  const tooClose = isTooCloseToRide(draft.pickup?.location, draft.dropoff?.location);
   // QA R5-05 / R5-11: what the request button says and whether it works.
   const ctaState = bookingCtaState({
     hasPickup: !!draft.pickup,
     hasDropoff: !!draft.dropoff,
+    tooClose,
     hasEstimate: !!selectedEstimate,
     estimating: isFareEstimating,
     isDelivery,
@@ -4110,7 +4121,8 @@ function SelectingView({ openPicker }: {
       {/* `> 0` twice over: a 0-metre route (dropoff == pickup) deserves no
           pill, and a bare numeric 0 in a JSX `&&` chain renders as a text
           node — a LogBox toast in dev, an Invariant CRASH in release. */}
-      {!searchingField && (routeDistanceM ?? 0) > 0 && (selectedEstimate?.estimated_duration_s ?? routeDurationS ?? 0) > 0 && (
+      {/* TG-83: not for a trip that is too short to price ("0.0 km · ~1 min"); the sheet says why. */}
+      {!searchingField && !tooClose && (routeDistanceM ?? 0) > 0 && (selectedEstimate?.estimated_duration_s ?? routeDurationS ?? 0) > 0 && (
         <View style={{ position: 'absolute', bottom: '52%', alignSelf: 'center', zIndex: 9, backgroundColor: colors.brand.orange, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 6, elevation: 3, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } }}>
           <Text variant="caption" style={{ color: '#fff', fontWeight: '600' }}>
             {((routeDistanceM ?? 0) / 1000).toFixed(1)} km · ~{Math.ceil((selectedEstimate?.estimated_duration_s ?? routeDurationS ?? 0) / 60)} min
@@ -4123,6 +4135,21 @@ function SelectingView({ openPicker }: {
         <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: tokens.bg.elev1, borderTopLeftRadius: 20, borderTopRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, paddingHorizontal: 16, paddingTop: 12, paddingBottom: insets.bottom + 8, maxHeight: '50%' }}>
           <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: mode === 'dark' ? tokens.ink.subtle : colors.neutral[300], marginBottom: 8 }} />
           <ScrollView showsVerticalScrollIndicator={false}>
+            {/* TG-83: why the cards below have no price, and what to change. */}
+            {tooClose && (
+              <View
+                accessibilityLiveRegion="polite"
+                style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingHorizontal: 12, paddingVertical: 10, marginBottom: 8, borderRadius: 12, backgroundColor: mode === 'dark' ? tokens.bg.elev2 : colors.neutral[50] }}
+              >
+                <Ionicons name="information-circle-outline" size={18} color={mode === 'dark' ? tokens.ink.secondary : colors.neutral[600]} />
+                <Text variant="caption" color="secondary" style={{ flex: 1 }}>
+                  {t('ride.too_close_hint', {
+                    meters: MIN_RIDE_DISTANCE_M,
+                    defaultValue: 'Para ver los precios, elige un destino a más de {{meters}} m de la recogida.',
+                  })}
+                </Text>
+              </View>
+            )}
             {/* Paso 1+2: Service cards — vertical stack with ETA + trip duration */}
             {(motoCard.visible
               ? (['triciclo_basico', 'moto_standard', 'moto_deportiva', 'auto_standard', 'auto_confort', 'mensajeria'] as const)
@@ -4172,7 +4199,7 @@ function SelectingView({ openPicker }: {
                           </Pressable>
                         ) : null}
                       </>
-                    ) : est ? (
+                    ) : est && !tooClose ? (
                       <>
                         <Text variant="body" style={{ fontWeight: '700', color: isSelected ? colors.brand.orange : tokens.ink.primary }}>{formatFare(est.estimated_fare_cup, est.estimated_fare_trc)}</Text>
                         {est.estimated_duration_s ? (
@@ -4427,8 +4454,9 @@ function SelectingView({ openPicker }: {
               )}
             </View>
 
-            {/* Paso 4: Fare estimate summary box */}
-            {selectedEstimate && (
+            {/* Paso 4: Fare estimate summary box. Never for a trip too short to
+                price (TG-83), even if a late answer for the previous trip lands. */}
+            {selectedEstimate && !tooClose && (
               <View style={{ borderWidth: 2, borderColor: colors.brand.orange, borderRadius: 12, padding: 12, marginBottom: 8, backgroundColor: 'rgba(255,77,0,0.03)' }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                   <Text variant="caption" color="secondary">{t('ride.estimated_fare', { defaultValue: 'Tarifa estimada' })}</Text>
@@ -4478,7 +4506,7 @@ function SelectingView({ openPicker }: {
             </View>
 
             {/* Mixed payment slider */}
-            {draft.paymentMethod === 'mixed' && selectedEstimate && (
+            {draft.paymentMethod === 'mixed' && selectedEstimate && !tooClose && (
               <View style={{ backgroundColor: colors.neutral[50], borderRadius: 12, padding: 12, marginBottom: 8 }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 }}>
                   <Text variant="caption" color="secondary">Billetera: {Math.round(draft.walletRatio * 100)}%</Text>
@@ -4619,6 +4647,8 @@ function SelectingView({ openPicker }: {
             title={
               ctaState.kind === 'select_locations'
                 ? t('ride.select_locations', { defaultValue: 'Selecciona recogida y destino' })
+                : ctaState.kind === 'too_close'
+                ? t('ride.too_close_cta', { defaultValue: 'La recogida y el destino están muy cerca' })
                 : ctaState.kind === 'calculating'
                   ? t('home.calculating', { defaultValue: 'Calculando tarifa...' })
                   : ctaState.kind === 'no_price'
