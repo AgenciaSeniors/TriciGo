@@ -178,10 +178,11 @@ const WEB_SEARCHING_CSS = `
   }
 `;
 
+// TG-70: no message claims drivers are looking at the request. This panel has
+// no offer-stats poll, so it cannot know.
 const WEB_SEARCH_MESSAGES = [
   'Buscando el mejor conductor para ti...',
   'Verificando conductores cercanos...',
-  'Conductores evaluando tu solicitud...',
   'Ampliando el radio de búsqueda...',
   'Pocos conductores disponibles, esperando...',
 ];
@@ -231,9 +232,8 @@ function WebSearchingState({
   useEffect(() => {
     const timers = [
       setTimeout(() => setSearchPhase(1), 15000),
-      setTimeout(() => setSearchPhase(2), 30000),
-      setTimeout(() => setSearchPhase(3), 60000),
-      setTimeout(() => setSearchPhase(4), 90000),
+      setTimeout(() => setSearchPhase(2), 45000),
+      setTimeout(() => setSearchPhase(3), 90000),
     ];
     return () => timers.forEach(clearTimeout);
   }, []);
@@ -449,7 +449,7 @@ function WebSearchingState({
             }}>
               <strong style={{ color: c.text }}>Está tardando más de lo normal.</strong>{' '}
               Ampliamos la búsqueda a toda la ciudad y avisamos a los conductores desconectados.
-              Seguimos intentando — puedes esperar o cancelar sin costo.
+              Puedes esperar o cancelar sin costo.
             </div>
           )}
 
@@ -5479,7 +5479,9 @@ function SearchingView() {
     prevRoundRef.current = round;
   }, [offerStats?.dispatch_round]);
 
-  // UBER-2.1: 5-phase progressive search messages with fade transitions
+  // UBER-2.1: progressive search messages with fade transitions. TG-70: none
+  // of them names a number of drivers: that only comes from live offers
+  // (shownDriverCount, below).
   const [searchPhase, setSearchPhase] = useState(0);
   const searchFadeAnim = useRef(new Animated.Value(1)).current;
 
@@ -5494,9 +5496,10 @@ function SearchingView() {
   useEffect(() => {
     const timers = [
       setTimeout(() => { fadeAndSetPhase(1); }, 15000),
-      setTimeout(() => { fadeAndSetPhase(2); }, 30000),
-      setTimeout(() => { fadeAndSetPhase(3); }, 60000),
-      setTimeout(() => { fadeAndSetPhase(4); }, 90000),
+      // Dispatch opens the radius to the whole city at 45 s
+      // (dispatch_stage1_seconds), so "Ampliando la búsqueda" is true from here.
+      setTimeout(() => { fadeAndSetPhase(2); }, 45000),
+      setTimeout(() => { fadeAndSetPhase(3); }, 90000),
     ];
     return () => timers.forEach(clearTimeout);
   }, [fadeAndSetPhase]);
@@ -5504,6 +5507,8 @@ function SearchingView() {
   // UX: drivers show an elapsed time counter so the rider can frame their
   // own wait — is this normal? am I stuck? — without counting in their head.
   // The counter also drives which reassurance the rider gets (searchWaitView).
+  // TG-70: it is shown as "Buscando hace 1:02". On the cancel button, a bare
+  // "Cancelar viaje · 1:02" read as a countdown to something.
   const searchStartedAtRef = useRef(Date.now());
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   useEffect(() => {
@@ -5516,7 +5521,7 @@ function SearchingView() {
     const total = elapsedSeconds;
     const m = Math.floor(total / 60);
     const s = total % 60;
-    return m > 0 ? `${m}:${String(s).padStart(2, '0')}` : `${s}s`;
+    return m > 0 ? `${m}:${String(s).padStart(2, '0')}` : `${s} s`;
   })();
 
   // I3.1 REMOVED (2026-09-10): the 120s "search timed out" state and its
@@ -5589,10 +5594,11 @@ function SearchingView() {
     return () => { loop.stop(); sweepAnim.setValue(0); };
   }, [pastTypicalWait, trackWidth, sweepAnim]);
 
+  // TG-70: the third message used to be t('home.drivers_evaluating', { count: 2 }),
+  // a fixed "2 conductores evaluando…" shown with no offer at all.
   const SEARCH_MESSAGES = [
     t('home.searching_best'),
     t('home.checking_nearby'),
-    t('home.drivers_evaluating', { count: 2 }),
     t('home.expanding_moment'),
     t('home.few_drivers'),
   ];
@@ -5615,7 +5621,7 @@ function SearchingView() {
         return t('home.drivers_evaluating_countdown', {
           count: pending,
           seconds: offerSecondsLeft,
-          defaultValue: `${pending} conductor${pending === 1 ? '' : 'es'} evaluando · ${offerSecondsLeft}s`,
+          defaultValue: `${pending} conductor${pending === 1 ? '' : 'es'} evaluando · ${offerSecondsLeft} s para responder`,
         });
       }
       return t('home.drivers_evaluating', {
@@ -5792,7 +5798,7 @@ function SearchingView() {
           )}
           {wait.hint === 'still_searching' && (
             <Text variant="caption" color="tertiary" className="mb-4 text-center">
-              {t('home.still_searching_hint', { defaultValue: 'Seguimos buscando — puedes cancelar si necesitas.' })}
+              {t('home.still_searching_hint', { defaultValue: 'Seguimos buscando. Puedes cancelar si lo necesitas.' })}
             </Text>
           )}
           {/* Past the 90th percentile the honest thing is to say it is slow
@@ -5820,7 +5826,7 @@ function SearchingView() {
                   </Text>
                   <Text variant="caption" color="tertiary">
                     {t('home.long_wait_body', {
-                      defaultValue: 'Ampliamos la búsqueda a toda la ciudad y avisamos a los conductores desconectados. Seguimos intentando — puedes esperar o cancelar sin costo.',
+                      defaultValue: 'Ampliamos la búsqueda a toda la ciudad y avisamos a los conductores desconectados. Puedes esperar o cancelar sin costo.',
                     })}
                   </Text>
                 </View>
@@ -5872,9 +5878,10 @@ function SearchingView() {
                 />
               )}
             </View>
+            <Text variant="caption" color="tertiary" className="mt-2 text-center">
+              {t('home.searching_elapsed', { time: elapsedLabel, defaultValue: `Buscando hace ${elapsedLabel}` })}
+            </Text>
           </View>
-
-          {activeRide && <SupportHelpButton ride={activeRide} elapsedSeconds={elapsedSeconds} />}
 
           {error && (
             <Text variant="bodySmall" color="error" className="mb-4 text-center">
@@ -5906,13 +5913,17 @@ function SearchingView() {
       )}
       </ScrollView>
 
+      {/* TG-70: the two ways out of a slow search share this fixed area.
+           "Pide ayuda" used to sit at the end of the scrolled content, and
+           after 3 minutes the long-wait notice pushed it under this button. */}
       <View style={{ paddingTop: 12, paddingBottom: 8 }}>
+      {!acceptedDriver && activeRide && (
+        <SupportHelpButton ride={activeRide} elapsedSeconds={elapsedSeconds} />
+      )}
       <Button
-        /* UX: append elapsed wait to the cancel label so the rider has
-             their own timer in the primary escape action. "Cancelar
-             búsqueda · 1:23" feels like control; a bare "Cancelar" after
-             a silent 2-minute wait felt like surrender. */
-        title={`${t('ride.cancel_ride')} · ${elapsedLabel}`}
+        /* TG-70: no clock here. "Cancelar viaje · 1:02" read as a countdown;
+             the elapsed time has its own label under the progress bar. */
+        title={t('ride.cancel_ride')}
         variant="outline"
         size="lg"
         fullWidth
