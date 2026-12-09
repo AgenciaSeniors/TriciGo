@@ -16,7 +16,8 @@ import { formatTRC, formatCUP, balanceUsdValue, triggerSelection, triggerHaptic,
 import * as Location from 'expo-location';
 import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import { pickerInitialAddress } from '@/lib/pickerAddress';
-import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete } from '@/lib/bookingCta';
+import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete, isTooCloseToRide, MIN_RIDE_DISTANCE_M } from '@/lib/bookingCta';
+import { lastRideReturnTarget } from '@/lib/returnSuggestion';
 import * as Notifications from 'expo-notifications';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, blogService, type BlogPost, announcementService, type HomeAnnouncement, exchangeRateService, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
@@ -82,6 +83,8 @@ import { OnboardingOverlay } from '@/components/OnboardingOverlay';
 import { useRiderLocationSharing } from '@/hooks/useRiderLocationSharing';
 import { useSearchingDrivers } from '@/hooks/useSearchingDrivers';
 import { useRideOfferStats } from '@/hooks/useRideOfferStats';
+import { useSearchElapsedSeconds } from '@/hooks/useSearchElapsed';
+import { searchMessagePhase } from '@tricigo/utils';
 import { DriverInfoMiniCard } from '@/components/DriverInfoMiniCard';
 import { AcceptedDriverCard } from '@/components/AcceptedDriverCard';
 import { ServiceProposalCard } from '@/components/ServiceProposalCard';
@@ -179,12 +182,13 @@ const WEB_SEARCHING_CSS = `
   }
 `;
 
+// TG-70: no message claims drivers are looking at the request. This panel has
+// no offer-stats poll, so it cannot know.
 const WEB_SEARCH_MESSAGES = [
   'Buscando el mejor conductor para ti...',
   'Verificando conductores cercanos...',
-  'Conductores evaluando tu solicitud...',
   'Ampliando el radio de búsqueda...',
-  'Pocos conductores disponibles, esperando...',
+  'Ningún conductor aceptó todavía. Seguimos buscando...',
 ];
 
 /* ── Premium Web Searching State ── */
@@ -232,9 +236,8 @@ function WebSearchingState({
   useEffect(() => {
     const timers = [
       setTimeout(() => setSearchPhase(1), 15000),
-      setTimeout(() => setSearchPhase(2), 30000),
-      setTimeout(() => setSearchPhase(3), 60000),
-      setTimeout(() => setSearchPhase(4), 90000),
+      setTimeout(() => setSearchPhase(2), 45000),
+      setTimeout(() => setSearchPhase(3), 90000),
     ];
     return () => timers.forEach(clearTimeout);
   }, []);
@@ -450,7 +453,7 @@ function WebSearchingState({
             }}>
               <strong style={{ color: c.text }}>Está tardando más de lo normal.</strong>{' '}
               Ampliamos la búsqueda a toda la ciudad y avisamos a los conductores desconectados.
-              Seguimos intentando — puedes esperar o cancelar sin costo.
+              Puedes esperar o cancelar sin costo.
             </div>
           )}
 
@@ -2086,6 +2089,13 @@ function IdleView() {
     dropoff_notes?: string | null;
     created_at: string;
   } | null>(null);
+  // TG-83: the card offers the way back to the last ride's origin when the
+  // rider stands at its destination, and nothing when it would be a trip
+  // too short to price. userCenter is [longitude, latitude].
+  const returnTarget = useMemo(
+    () => lastRideReturnTarget(lastRide, userCenter ? { latitude: userCenter[1], longitude: userCenter[0] } : null),
+    [lastRide, userCenter],
+  );
   const { recentAddresses } = useRecentAddresses();
   // Predictions are proximity-aware server-side (get_destination_suggestions
   // takes lat/lng); without `near` that tier was dead on mobile.
@@ -2586,16 +2596,15 @@ function IdleView() {
         )}
 
         {/* ── Tu último viaje ── 1-tap re-book of the last completed trip */}
-        {lastRide && lastRide.dropoff_address && lastRide.dropoff_location && (
+        {returnTarget && (
           <View style={{ marginTop: 24 }}>
             <Text style={{ fontFamily: 'JetBrainsMono_600SemiBold', fontSize: 10, letterSpacing: 2, color: tokens.ink.subtle, marginBottom: 8 }}>
               {t('home.last_ride_label', { defaultValue: 'TU ÚLTIMO VIAJE' })}
             </Text>
             <Pressable
               onPress={() => {
-                if (!lastRide.dropoff_location) return;
                 triggerHaptic('light');
-                setDropoff(lastRide.dropoff_address, lastRide.dropoff_location, lastRide.dropoff_notes);
+                setDropoff(returnTarget.address, returnTarget.location, returnTarget.notes);
                 resetServiceSelection(); // passenger trip — never inherit a stuck mensajería mode
                 setFlowStep('selecting');
               }}
@@ -2611,8 +2620,8 @@ function IdleView() {
               }}
               accessibilityRole="button"
               accessibilityLabel={t('home.last_ride_a11y', {
-                defaultValue: `Volver a ${lastRide.dropoff_address}`,
-                address: lastRide.dropoff_address,
+                defaultValue: `Volver a ${returnTarget.address}`,
+                address: returnTarget.address,
               })}
             >
               <View
@@ -2647,7 +2656,7 @@ function IdleView() {
                     color: tokens.ink.primary,
                   }}
                 >
-                  {lastRide.dropoff_address}?
+                  {returnTarget.address}?
                 </Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={tokens.ink.subtle} />
@@ -3797,10 +3806,14 @@ function SelectingView({ openPicker }: {
   }, [draft.pickup?.location?.latitude, draft.pickup?.location?.longitude, draft.dropoff?.location?.latitude, draft.dropoff?.location?.longitude, refreshEstimate]);
 
   const isDelivery = draft.serviceType === 'mensajeria';
+  // TG-83: a trip shorter than the minimum gets no price. Say so, never
+  // "No pudimos calcular la tarifa" next to cards without a price.
+  const tooClose = isTooCloseToRide(draft.pickup?.location, draft.dropoff?.location);
   // QA R5-05 / R5-11: what the request button says and whether it works.
   const ctaState = bookingCtaState({
     hasPickup: !!draft.pickup,
     hasDropoff: !!draft.dropoff,
+    tooClose,
     hasEstimate: !!selectedEstimate,
     estimating: isFareEstimating,
     isDelivery,
@@ -4111,7 +4124,8 @@ function SelectingView({ openPicker }: {
       {/* `> 0` twice over: a 0-metre route (dropoff == pickup) deserves no
           pill, and a bare numeric 0 in a JSX `&&` chain renders as a text
           node — a LogBox toast in dev, an Invariant CRASH in release. */}
-      {!searchingField && (routeDistanceM ?? 0) > 0 && (selectedEstimate?.estimated_duration_s ?? routeDurationS ?? 0) > 0 && (
+      {/* TG-83: not for a trip that is too short to price ("0.0 km · ~1 min"); the sheet says why. */}
+      {!searchingField && !tooClose && (routeDistanceM ?? 0) > 0 && (selectedEstimate?.estimated_duration_s ?? routeDurationS ?? 0) > 0 && (
         <View style={{ position: 'absolute', bottom: '52%', alignSelf: 'center', zIndex: 9, backgroundColor: colors.brand.orange, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 6, elevation: 3, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } }}>
           <Text variant="caption" style={{ color: '#fff', fontWeight: '600' }}>
             {((routeDistanceM ?? 0) / 1000).toFixed(1)} km · ~{Math.ceil((selectedEstimate?.estimated_duration_s ?? routeDurationS ?? 0) / 60)} min
@@ -4124,6 +4138,21 @@ function SelectingView({ openPicker }: {
         <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: tokens.bg.elev1, borderTopLeftRadius: 20, borderTopRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, paddingHorizontal: 16, paddingTop: 12, paddingBottom: insets.bottom + 8, maxHeight: '50%' }}>
           <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: mode === 'dark' ? tokens.ink.subtle : colors.neutral[300], marginBottom: 8 }} />
           <ScrollView showsVerticalScrollIndicator={false}>
+            {/* TG-83: why the cards below have no price, and what to change. */}
+            {tooClose && (
+              <View
+                accessibilityLiveRegion="polite"
+                style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingHorizontal: 12, paddingVertical: 10, marginBottom: 8, borderRadius: 12, backgroundColor: mode === 'dark' ? tokens.bg.elev2 : colors.neutral[50] }}
+              >
+                <Ionicons name="information-circle-outline" size={18} color={mode === 'dark' ? tokens.ink.secondary : colors.neutral[600]} />
+                <Text variant="caption" color="secondary" style={{ flex: 1 }}>
+                  {t('ride.too_close_hint', {
+                    meters: MIN_RIDE_DISTANCE_M,
+                    defaultValue: 'Para ver los precios, elige un destino a más de {{meters}} m de la recogida.',
+                  })}
+                </Text>
+              </View>
+            )}
             {/* Paso 1+2: Service cards — vertical stack with ETA + trip duration */}
             {(motoCard.visible
               ? (['triciclo_basico', 'moto_standard', 'moto_deportiva', 'auto_standard', 'auto_confort', 'mensajeria'] as const)
@@ -4173,7 +4202,7 @@ function SelectingView({ openPicker }: {
                           </Pressable>
                         ) : null}
                       </>
-                    ) : est ? (
+                    ) : est && !tooClose ? (
                       <>
                         <Text variant="body" style={{ fontWeight: '700', color: isSelected ? colors.brand.orange : tokens.ink.primary }}>{formatFare(est.estimated_fare_cup, est.estimated_fare_trc)}</Text>
                         {est.estimated_duration_s ? (
@@ -4428,8 +4457,9 @@ function SelectingView({ openPicker }: {
               )}
             </View>
 
-            {/* Paso 4: Fare estimate summary box */}
-            {selectedEstimate && (
+            {/* Paso 4: Fare estimate summary box. Never for a trip too short to
+                price (TG-83), even if a late answer for the previous trip lands. */}
+            {selectedEstimate && !tooClose && (
               <View style={{ borderWidth: 2, borderColor: colors.brand.orange, borderRadius: 12, padding: 12, marginBottom: 8, backgroundColor: 'rgba(255,77,0,0.03)' }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                   <Text variant="caption" color="secondary">{t('ride.estimated_fare', { defaultValue: 'Tarifa estimada' })}</Text>
@@ -4479,7 +4509,7 @@ function SelectingView({ openPicker }: {
             </View>
 
             {/* Mixed payment slider */}
-            {draft.paymentMethod === 'mixed' && selectedEstimate && (
+            {draft.paymentMethod === 'mixed' && selectedEstimate && !tooClose && (
               <View style={{ backgroundColor: colors.neutral[50], borderRadius: 12, padding: 12, marginBottom: 8 }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 }}>
                   <Text variant="caption" color="secondary">Billetera: {Math.round(draft.walletRatio * 100)}%</Text>
@@ -4620,6 +4650,8 @@ function SelectingView({ openPicker }: {
             title={
               ctaState.kind === 'select_locations'
                 ? t('ride.select_locations', { defaultValue: 'Selecciona recogida y destino' })
+                : ctaState.kind === 'too_close'
+                ? t('ride.too_close_cta', { defaultValue: 'La recogida y el destino están muy cerca' })
                 : ctaState.kind === 'calculating'
                   ? t('home.calculating', { defaultValue: 'Calculando tarifa...' })
                   : ctaState.kind === 'no_price'
@@ -5480,8 +5512,27 @@ function SearchingView() {
     prevRoundRef.current = round;
   }, [offerStats?.dispatch_round]);
 
-  // UBER-2.1: 5-phase progressive search messages with fade transitions
-  const [searchPhase, setSearchPhase] = useState(0);
+  // UX: drivers show an elapsed time counter so the rider can frame their
+  // own wait — is this normal? am I stuck? — without counting in their head.
+  // The counter also drives which reassurance the rider gets (searchWaitView).
+  // TG-70: it is shown as "Buscando hace 1:02" (on the cancel button, a bare
+  // "Cancelar viaje · 1:02" read as a countdown), and it counts from the
+  // request, not from this screen's mount: a rider back from WhatsApp in an app
+  // Android had killed keeps "Pide ayuda" and the long-wait notice.
+  const elapsedSeconds = useSearchElapsedSeconds(activeRide);
+  const elapsedLabel = (() => {
+    const total = elapsedSeconds;
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    return m > 0 ? `${m}:${String(s).padStart(2, '0')}` : `${s} s`;
+  })();
+
+  // UBER-2.1: progressive search messages with fade transitions. TG-70: the
+  // line follows the search's age (searchMessagePhase: 15, 45 and 90 s), and
+  // none of them names a number of drivers: that only comes from live offers
+  // (shownDriverCount, below).
+  const targetPhase = searchMessagePhase(elapsedSeconds);
+  const [searchPhase, setSearchPhase] = useState<number>(targetPhase);
   const searchFadeAnim = useRef(new Animated.Value(1)).current;
 
   const fadeAndSetPhase = useCallback((phase: number) => {
@@ -5492,33 +5543,12 @@ function SearchingView() {
     });
   }, [searchFadeAnim]);
 
+  const shownPhaseRef = useRef(targetPhase);
   useEffect(() => {
-    const timers = [
-      setTimeout(() => { fadeAndSetPhase(1); }, 15000),
-      setTimeout(() => { fadeAndSetPhase(2); }, 30000),
-      setTimeout(() => { fadeAndSetPhase(3); }, 60000),
-      setTimeout(() => { fadeAndSetPhase(4); }, 90000),
-    ];
-    return () => timers.forEach(clearTimeout);
-  }, [fadeAndSetPhase]);
-
-  // UX: drivers show an elapsed time counter so the rider can frame their
-  // own wait — is this normal? am I stuck? — without counting in their head.
-  // The counter also drives which reassurance the rider gets (searchWaitView).
-  const searchStartedAtRef = useRef(Date.now());
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  useEffect(() => {
-    const id = setInterval(() => {
-      setElapsedSeconds(Math.floor((Date.now() - searchStartedAtRef.current) / 1000));
-    }, 1000);
-    return () => clearInterval(id);
-  }, []);
-  const elapsedLabel = (() => {
-    const total = elapsedSeconds;
-    const m = Math.floor(total / 60);
-    const s = total % 60;
-    return m > 0 ? `${m}:${String(s).padStart(2, '0')}` : `${s}s`;
-  })();
+    if (shownPhaseRef.current === targetPhase) return;
+    shownPhaseRef.current = targetPhase;
+    fadeAndSetPhase(targetPhase);
+  }, [targetPhase, fadeAndSetPhase]);
 
   // I3.1 REMOVED (2026-09-10): the 120s "search timed out" state and its
   // retry button. The server never times out while this screen is up —
@@ -5590,10 +5620,13 @@ function SearchingView() {
     return () => { loop.stop(); sweepAnim.setValue(0); };
   }, [pastTypicalWait, trackWidth, sweepAnim]);
 
+  // Indexed by searchMessagePhase. TG-70: the third message used to be
+  // t('home.drivers_evaluating', { count: 2 }), a fixed "2 conductores
+  // evaluando…" shown with no offer at all, and the last one said "Pocos
+  // conductores disponibles", which the app cannot know.
   const SEARCH_MESSAGES = [
     t('home.searching_best'),
     t('home.checking_nearby'),
-    t('home.drivers_evaluating', { count: 2 }),
     t('home.expanding_moment'),
     t('home.few_drivers'),
   ];
@@ -5616,7 +5649,7 @@ function SearchingView() {
         return t('home.drivers_evaluating_countdown', {
           count: pending,
           seconds: offerSecondsLeft,
-          defaultValue: `${pending} conductor${pending === 1 ? '' : 'es'} evaluando · ${offerSecondsLeft}s`,
+          defaultValue: `${pending} conductor${pending === 1 ? '' : 'es'} evaluando · ${offerSecondsLeft} s para responder`,
         });
       }
       return t('home.drivers_evaluating', {
@@ -5793,7 +5826,7 @@ function SearchingView() {
           )}
           {wait.hint === 'still_searching' && (
             <Text variant="caption" color="tertiary" className="mb-4 text-center">
-              {t('home.still_searching_hint', { defaultValue: 'Seguimos buscando — puedes cancelar si necesitas.' })}
+              {t('home.still_searching_hint', { defaultValue: 'Seguimos buscando. Puedes cancelar si lo necesitas.' })}
             </Text>
           )}
           {/* Past the 90th percentile the honest thing is to say it is slow
@@ -5821,7 +5854,7 @@ function SearchingView() {
                   </Text>
                   <Text variant="caption" color="tertiary">
                     {t('home.long_wait_body', {
-                      defaultValue: 'Ampliamos la búsqueda a toda la ciudad y avisamos a los conductores desconectados. Seguimos intentando — puedes esperar o cancelar sin costo.',
+                      defaultValue: 'Ampliamos la búsqueda a toda la ciudad y avisamos a los conductores desconectados. Puedes esperar o cancelar sin costo.',
                     })}
                   </Text>
                 </View>
@@ -5873,9 +5906,10 @@ function SearchingView() {
                 />
               )}
             </View>
+            <Text variant="caption" color="tertiary" className="mt-2 text-center">
+              {t('home.searching_elapsed', { time: elapsedLabel, defaultValue: `Buscando hace ${elapsedLabel}` })}
+            </Text>
           </View>
-
-          {activeRide && <SupportHelpButton ride={activeRide} elapsedSeconds={elapsedSeconds} />}
 
           {error && (
             <Text variant="bodySmall" color="error" className="mb-4 text-center">
@@ -5907,13 +5941,17 @@ function SearchingView() {
       )}
       </ScrollView>
 
+      {/* TG-70: the two ways out of a slow search share this fixed area.
+           "Pide ayuda" used to sit at the end of the scrolled content, and
+           after 3 minutes the long-wait notice pushed it under this button. */}
       <View style={{ paddingTop: 12, paddingBottom: 8 }}>
+      {!acceptedDriver && activeRide && (
+        <SupportHelpButton ride={activeRide} elapsedSeconds={elapsedSeconds} />
+      )}
       <Button
-        /* UX: append elapsed wait to the cancel label so the rider has
-             their own timer in the primary escape action. "Cancelar
-             búsqueda · 1:23" feels like control; a bare "Cancelar" after
-             a silent 2-minute wait felt like surrender. */
-        title={`${t('ride.cancel_ride')} · ${elapsedLabel}`}
+        /* TG-70: no clock here. "Cancelar viaje · 1:02" read as a countdown;
+             the elapsed time has its own label under the progress bar. */
+        title={t('ride.cancel_ride')}
         variant="outline"
         size="lg"
         fullWidth
