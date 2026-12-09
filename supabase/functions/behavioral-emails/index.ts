@@ -136,36 +136,49 @@ async function processWelcomeEmails(supabase: ReturnType<typeof getSupabase>): P
   return count;
 }
 
+/** PostgREST cuts an answer at this many rows without an error (max_rows in supabase/config.toml). */
+const MAX_ROWS = 1000;
+
+/**
+ * Accounts per read of the driver signals. app_opens keeps about 40 rows per account at most
+ * (20 installs of each app), so 20 accounts stay under MAX_ROWS.
+ */
+const SIGNAL_BATCH = 20;
+
 /**
  * Accounts that signed up to drive: a driver profile, or only the driver app opened
  * (app_opens, 00622). The welcome is the rider's ("Pedir mi primer viaje"), so they do not get
  * it, unless they also opened the rider app. Measured on 2026-12-04: 113 of the 313 welcomes of
  * the last 60 days went to accounts with a driver profile.
  *
- * When either table cannot be read the job welcomes as it did before: a missed welcome is not
- * sent again, a misworded one is only misworded.
+ * When either table cannot be read, or app_opens answers a full page that may be cut, the job
+ * welcomes as it did before: a missed welcome is not sent again, a misworded one is only misworded.
  */
 async function driverOnlyAccounts(
   supabase: ReturnType<typeof getSupabase>,
   userIds: string[],
 ): Promise<Set<string>> {
-  const [profiles, opens] = await Promise.all([
-    supabase.from('driver_profiles').select('user_id').in('user_id', userIds),
-    supabase.from('app_opens').select('user_id, app').in('user_id', userIds),
-  ]);
-  if (profiles.error || opens.error) {
-    console.error(
-      '[behavioral-emails] Could not read the driver signals, welcoming everyone:',
-      profiles.error?.message ?? opens.error?.message,
-    );
-    return new Set();
-  }
   const riderApp = new Set<string>();
   const drivers = new Set<string>();
-  for (const row of (profiles.data ?? []) as Array<{ user_id: string }>) drivers.add(row.user_id);
-  for (const row of (opens.data ?? []) as Array<{ user_id: string; app: string }>) {
-    if (row.app === 'client') riderApp.add(row.user_id);
-    if (row.app === 'driver') drivers.add(row.user_id);
+  for (let i = 0; i < userIds.length; i += SIGNAL_BATCH) {
+    const batch = userIds.slice(i, i + SIGNAL_BATCH);
+    const [profiles, opens] = await Promise.all([
+      supabase.from('driver_profiles').select('user_id').in('user_id', batch),
+      supabase.from('app_opens').select('user_id, app').in('user_id', batch),
+    ]);
+    const error = profiles.error ?? opens.error;
+    if (error || (opens.data ?? []).length >= MAX_ROWS) {
+      console.error(
+        '[behavioral-emails] Could not read the driver signals, welcoming everyone:',
+        error ? error.message : `app_opens answered ${MAX_ROWS} rows, maybe not all`,
+      );
+      return new Set();
+    }
+    for (const row of (profiles.data ?? []) as Array<{ user_id: string }>) drivers.add(row.user_id);
+    for (const row of (opens.data ?? []) as Array<{ user_id: string; app: string }>) {
+      if (row.app === 'client') riderApp.add(row.user_id);
+      if (row.app === 'driver') drivers.add(row.user_id);
+    }
   }
   for (const id of riderApp) drivers.delete(id);
   return drivers;
