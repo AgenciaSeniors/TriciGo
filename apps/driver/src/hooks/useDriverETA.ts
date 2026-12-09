@@ -47,6 +47,8 @@ interface UseDriverETAParams {
   navigation: {
     isNavigating: boolean;
     destination: GeoPoint | null;
+    /** The leg it guides: a round trip's destination can be its pickup. */
+    leg: TripLeg | null;
     progress: RouteLegMeasure | null;
   };
 }
@@ -62,7 +64,10 @@ export function useDriverETA({
   const leg = tripLegFor(status);
   const target = leg === 'pickup' ? pickupLocation : leg === 'dropoff' ? dropoffLocation : null;
   const navigationOnLeg =
-    !!target && navigation.isNavigating && isSamePoint(navigation.destination, target);
+    !!target &&
+    navigation.isNavigating &&
+    navigation.leg === leg &&
+    isSamePoint(navigation.destination, target);
 
   const stops = leg === 'dropoff' ? pendingStops : [];
   const stopsKey = stops.map((s) => `${s.latitude},${s.longitude}`).join('|');

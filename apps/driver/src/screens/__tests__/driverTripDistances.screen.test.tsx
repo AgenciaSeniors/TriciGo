@@ -17,7 +17,7 @@ import { act } from 'react';
 import type { Ride } from '@tricigo/types';
 import type { GeoPoint, NavigationRouteResult, NavigationStep } from '@tricigo/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { flush, getButton, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getButton, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
@@ -36,23 +36,26 @@ vi.mock('@/lib/offerLaunch', () => ({ attemptOfferLaunch: vi.fn() }));
 // The passenger's live position is a realtime channel; the map shows it, this sheet does not.
 vi.mock('@/hooks/useRiderLocation', () => ({ useRiderLocation: () => null }));
 
+const advanceStatus = vi.fn();
 const dismissFarPinPrompt = vi.fn();
-// The ride actions (advance, cancel) are useDriverRide's, tested on their own. The far-pin
-// prompt stays the store's, so the sheet reacts to it as on the phone.
+// The ride actions (advance, cancel) are useDriverRide's, tested on their own. Whether a
+// step is being sent and the far-pin prompt stay the store's, so the sheet reacts to them
+// as on the phone.
 vi.mock('@/hooks/useDriverRide', async () => {
   const { useDriverRideStore: store } = await import('@/stores/ride.store');
   return {
     useDriverRideActions: () => ({
-      advanceStatus: vi.fn(),
+      advanceStatus: (...args: unknown[]) => advanceStatus(...args),
       cancelTrip: vi.fn(),
-      isAdvancing: false,
+      isAdvancing: store((s) => s.isAdvancing),
       farPinPrompt: store((s) => s.farPinPrompt),
       dismissFarPinPrompt: () => dismissFarPinPrompt(),
     }),
   };
 });
 
-// Routes: a straight line along one street, named after the point it goes to.
+// Routes: a straight line along one street, named after the point it goes to. With
+// routesAnswer off, every request fails, as Mapbox and OSRM do without network.
 vi.mock('@tricigo/utils', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tricigo/utils')>();
   return {
@@ -61,7 +64,7 @@ vi.mock('@tricigo/utils', async (importOriginal) => {
       from: { lat: number; lng: number },
       to: { lat: number; lng: number },
       waypoints: { lat: number; lng: number }[] = [],
-    ) => routeAlongStreet(from, to, waypoints),
+    ) => (routesAnswer ? routeAlongStreet(from, to, waypoints) : null),
   };
 });
 
@@ -84,15 +87,26 @@ const M_PER_DEG = ((6_371_000 * Math.PI) / 180) * Math.cos((LAT * Math.PI) / 180
 const PICKUP: GeoPoint = { latitude: LAT, longitude: -82.38 };
 const DROPOFF: GeoPoint = { latitude: LAT, longitude: -82.347 }; // ≈ 3.4 km east of the pickup
 const westOf = (p: GeoPoint, meters: number): GeoPoint => ({ latitude: p.latitude, longitude: p.longitude - meters / M_PER_DEG });
+// Meters per degree of latitude on the same sphere.
+const northOf = (p: GeoPoint, meters: number): GeoPoint => ({ latitude: p.latitude + meters / ((6_371_000 * Math.PI) / 180), longitude: p.longitude });
 
-const routeRequests: { to: GeoPoint }[] = [];
+const routeRequests: { to: GeoPoint; waypoints: GeoPoint[] }[] = [];
+let routesAnswer = true;
+// The realtime handlers DriverTripView gives subscribeToWaypoints.
+let waypointEvents: {
+  insert: (row: Record<string, unknown>) => void;
+  update: (row: Record<string, unknown>) => void;
+} | null = null;
 
 function routeAlongStreet(
   from: { lat: number; lng: number },
   to: { lat: number; lng: number },
   waypoints: { lat: number; lng: number }[],
 ): NavigationRouteResult {
-  routeRequests.push({ to: { latitude: to.lat, longitude: to.lng } });
+  routeRequests.push({
+    to: { latitude: to.lat, longitude: to.lng },
+    waypoints: waypoints.map((w) => ({ latitude: w.lat, longitude: w.lng })),
+  });
   const points = [from, ...waypoints, to];
   const coordinates: [number, number][] = [];
   for (let i = 0; i < points.length - 1; i++) {
@@ -232,12 +246,16 @@ function footerText(): string {
 
 beforeEach(() => {
   routeRequests.length = 0;
+  routesAnswer = true;
   const backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   // Waypoint changes arrive by realtime; a channel that is never joined opens no socket.
-  vi.spyOn(rideService, 'subscribeToWaypoints').mockImplementation(
-    () => backend.client.channel(`screen-test-waypoints-${Math.random()}`) as never,
-  );
+  // The handlers are kept so a test can deliver an event.
+  waypointEvents = null;
+  vi.spyOn(rideService, 'subscribeToWaypoints').mockImplementation((_rideId, onInsert, onUpdate) => {
+    waypointEvents = { insert: onInsert, update: onUpdate };
+    return backend.client.channel(`screen-test-waypoints-${Math.random()}`) as never;
+  });
   vi.spyOn(rideService, 'getRideWaypoints').mockResolvedValue([]);
   useDriverStore.setState({ profile: { id: 'drv-1', user_id: 'usr-1' } as never });
   useDriverRideStore.setState({ activeTrip: null, isAdvancing: false, farPinPrompt: null });
@@ -358,6 +376,30 @@ describe('driver trip screen (TG-78)', () => {
     expect(dismissFarPinPrompt).not.toHaveBeenCalled();
   });
 
+  it('beside a misplaced pin, with no route to recalculate, the far-pin sheet and the title still say how far it is', async () => {
+    useLocationStore.setState({ ...westOf(DROPOFF, 3361), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', { pickup_at: new Date().toISOString() }) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(navBanner()).toContain('Calle Destino'), WAIT_MS);
+
+    // The real address is 800 m north of the pin, off the route, and no new route can be
+    // fetched. «Llegué» there gets too_far_for_bypass, which opens the sheet.
+    routesAnswer = false;
+    await moveDriverTo(northOf(DROPOFF, 800));
+    await act(async () => {
+      useDriverRideStore.setState({ farPinPrompt: { distanceM: 800 } });
+    });
+    await flush();
+    await waitFor(() => expect(screenText()).toContain(tr('trip.far_pin_title', D)), WAIT_MS);
+
+    // The way back to the route counts: not «0 m», the projection on the route's end.
+    const left = bannerRemaining();
+    expect(meters(left.distance)).toBeGreaterThan(800);
+    expect(screenText()).toContain(`${tr('trip.eta_to_destination', { ...D, minutes: left.minutes })} · ${left.distance}`);
+    expect(screenText()).toContain(tr('trip.far_pin_body_distance', { ...D, distance: left.distance }));
+    expect(screenText()).not.toContain(tr('trip.far_pin_body_distance', { ...D, distance: '0 m' }));
+  });
+
   it('the far-pin sheet closes when the ride leaves in_progress', async () => {
     useLocationStore.setState({ ...westOf(DROPOFF, 3361), heading: null });
     useDriverRideStore.setState({
@@ -372,6 +414,66 @@ describe('driver trip screen (TG-78)', () => {
     await endModalAnimations();
     expect(screenText()).not.toContain(tr('trip.far_pin_title', D));
     expect(dismissFarPinPrompt).not.toHaveBeenCalled();
+  });
+
+  it('the pinned action advances the ride once per tap, and waits while a step is being sent', async () => {
+    useLocationStore.setState({ ...westOf(DROPOFF, 1500), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', { pickup_at: new Date().toISOString() }) });
+    await renderScreen(DriverTripView);
+    const label = tr('trip.action_arrived_destination', D);
+    await waitFor(() => expect(footerText()).toContain(label), WAIT_MS);
+
+    // Two quick taps send one step, with no arguments (no far-pin confirmation).
+    await press(getButton(label));
+    await press(getButton(label));
+    expect(advanceStatus).toHaveBeenCalledTimes(1);
+    expect(advanceStatus).toHaveBeenCalledWith();
+
+    // While it is being sent, the pinned button follows the store: disabled, and a tap
+    // after the one-second debounce does nothing.
+    await act(async () => {
+      useDriverRideStore.setState({ isAdvancing: true });
+    });
+    await flush();
+    expect(isDisabled(getButton(label))).toBe(true);
+    const later = Date.now() + 2000;
+    vi.spyOn(Date, 'now').mockReturnValue(later);
+    await press(getButton(label));
+    expect(advanceStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('a stop added during the ride arrives by realtime without numbers: its position comes from the list, never 0,0', async () => {
+    useLocationStore.setState({ ...PICKUP, heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', { pickup_at: new Date().toISOString() }) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(navBanner()).toContain('Calle Destino'), WAIT_MS);
+
+    // What realtime delivers: the row, with the position as a geography the app cannot read.
+    const STOP = westOf(DROPOFF, 1500);
+    const row = {
+      id: 'wp-1', ride_id: RIDE_ID, address: 'Parada uno', sort_order: 1,
+      location: '0101000020E6100000', arrived_at: null, departed_at: null,
+    };
+    const listed = { ...row, location: undefined, latitude: STOP.latitude, longitude: STOP.longitude };
+    vi.spyOn(rideService, 'getRideWaypoints').mockResolvedValue([listed] as never);
+    await act(async () => { waypointEvents!.insert(row); });
+    await flush();
+
+    await waitFor(() => expect(footerText()).toContain(tr('trip.arrive_at_stop', { ...D, n: 1 })), WAIT_MS);
+    // The trip route is threaded through the stop's real position.
+    await waitFor(() => expect(routeRequests.at(-1)?.waypoints).toEqual([STOP]), WAIT_MS);
+    for (const r of routeRequests) expect(r.waypoints).not.toContainEqual({ latitude: 0, longitude: 0 });
+    expect(meters(bannerRemaining().distance)).toBeLessThan(10_000);
+
+    // «Llegué a Parada 1» comes back as an update without numbers too, and this time the
+    // list cannot be read (no network): the stop keeps the position it had.
+    vi.spyOn(rideService, 'getRideWaypoints').mockRejectedValue(new Error('Network request failed'));
+    const requestsBefore = routeRequests.length;
+    await act(async () => { waypointEvents!.update({ ...row, arrived_at: new Date().toISOString() }); });
+    await flush();
+    await waitFor(() => expect(footerText()).toContain(tr('trip.depart_from_stop', { ...D, n: 1 })), WAIT_MS);
+    for (const r of routeRequests.slice(requestsBefore)) expect(r.waypoints).toEqual([STOP]);
+    expect(meters(bannerRemaining().distance)).toBeLessThan(10_000);
   });
 
   it('heading to a stop: «Llegué a Parada 1» is the pinned action', async () => {

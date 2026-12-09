@@ -177,6 +177,23 @@ export function useInAppNavigation(
   }, []);
   /** Keep voiceEnabled fresh without re-running the step-advance effect. */
   const voiceEnabledRef = useRef(voiceEnabled);
+  /**
+   * Bumped when the navigation stops or a new one starts. Speech waits behind
+   * Speech.stop(); what was queued for a navigation that has ended since is dropped.
+   * A pickup route that answered late and was stopped at once (the ride had moved
+   * on) used to say its first instruction during the ride (TG-78 dispatch review).
+   */
+  const speechEpochRef = useRef(0);
+  /** Says `text` once the current utterance stops, if its navigation is still the current one. */
+  const speakAfterStop = useCallback((text: string) => {
+    const epoch = speechEpochRef.current;
+    Speech.stop()
+      .catch(() => {})
+      .finally(() => {
+        if (epoch !== speechEpochRef.current || !voiceEnabledRef.current) return;
+        Speech.speak(text, { language: 'es-ES', rate: 1.0, pitch: 1.0 });
+      });
+  }, []);
   useEffect(() => {
     voiceEnabledRef.current = voiceEnabled;
     // If the driver toggles voice off mid-route, stop any in-flight utterance.
@@ -254,6 +271,7 @@ export function useInAppNavigation(
       // Stopped (or replaced) while the route was on its way: this answer is not ours.
       if (seq !== requestSeqRef.current) return;
       if (result && result.steps.length > 0) {
+        speechEpochRef.current += 1;
         legRef.current = options?.leg ?? null;
         setLeg(options?.leg ?? null);
         setDestination(target);
@@ -294,8 +312,10 @@ export function useInAppNavigation(
   }, [isNavigating, driverLocation, fetchRoute, resetAnnouncements]);
 
   const stopNavigation = useCallback(() => {
-    // Any route still on its way belongs to the navigation being stopped.
+    // Any route still on its way, and any speech still queued, belongs to the
+    // navigation being stopped.
     requestSeqRef.current += 1;
+    speechEpochRef.current += 1;
     setIsNavigating(false);
     setIsLoading(false);
     setIsRerouting(false);
@@ -337,7 +357,9 @@ export function useInAppNavigation(
     introPendingRef.current = false;
     if (!playIntro && !departText) return;
 
+    const epoch = speechEpochRef.current;
     const speakDepart = () => {
+      if (epoch !== speechEpochRef.current) return;
       if (departText && voiceEnabledRef.current) {
         Speech.speak(departText, { language: 'es-ES', rate: 1.0, pitch: 1.0 });
       }
@@ -346,6 +368,7 @@ export function useInAppNavigation(
     Speech.stop()
       .catch(() => {})
       .finally(() => {
+        if (epoch !== speechEpochRef.current) return;
         if (playIntro) {
           // Welcome first; the depart instruction follows when it finishes.
           Speech.speak(TRIP_INTRO_ES, {
@@ -425,12 +448,7 @@ export function useInAppNavigation(
           currentStepLen >= PRE_ANNOUNCE_DISTANCE_M
         ) {
           preAnnouncedStepRef.current = targetIdx;
-          const text = buildSpokenInstructionWithDistance(nextStep, Math.round(distToNext), legRef.current);
-          Speech.stop()
-            .catch(() => {})
-            .finally(() => {
-              Speech.speak(text, { language: 'es-ES', rate: 1.0, pitch: 1.0 });
-            });
+          speakAfterStop(buildSpokenInstructionWithDistance(nextStep, Math.round(distToNext), legRef.current));
         }
 
         // Imminent — fires at 50 m along the route
@@ -441,12 +459,7 @@ export function useInAppNavigation(
           distToNext <= IMMINENT_ANNOUNCE_DISTANCE_M
         ) {
           imminentAnnouncedStepRef.current = targetIdx;
-          const text = buildSpokenInstruction(nextStep, legRef.current);
-          Speech.stop()
-            .catch(() => {})
-            .finally(() => {
-              Speech.speak(text, { language: 'es-ES', rate: 1.0, pitch: 1.0 });
-            });
+          speakAfterStop(buildSpokenInstruction(nextStep, legRef.current));
         }
 
         // Advance once the driver has reached/passed the maneuver along the
@@ -473,19 +486,16 @@ export function useInAppNavigation(
         ? alongToEnd < STEP_ADVANCE_THRESHOLD_M
         : straightToEnd < STEP_ADVANCE_THRESHOLD_M;
       if (reachedEnd) {
-        if (voiceEnabledRef.current && imminentAnnouncedStepRef.current !== currentStepIndex) {
-          imminentAnnouncedStepRef.current = currentStepIndex;
-          // TG-78: the driver has not tapped «Llegué» yet, so the end of the route says
-          // the arrival is coming and names the leg's point («Llegaste a tu destino» also
-          // played at the pickup).
-          const arrivalText = buildSpokenInstruction(lastStep, legRef.current);
-          Speech.stop()
-            .catch(() => {})
-            .finally(() => {
-              Speech.speak(arrivalText, { language: 'es-ES', rate: 1.0, pitch: 1.0 });
-            });
-        }
+        // TG-78: the driver has not tapped «Llegué» yet, so the end of the route says
+        // the arrival is coming and names the leg's point («Llegaste a tu destino» also
+        // played at the pickup). Built before the stop clears the leg, said after it:
+        // it is the last thing this navigation says.
+        const arrivalText =
+          voiceEnabledRef.current && imminentAnnouncedStepRef.current !== currentStepIndex
+            ? buildSpokenInstruction(lastStep, legRef.current)
+            : '';
         stopNavigation();
+        if (arrivalText) speakAfterStop(arrivalText);
         return;
       }
     }
@@ -523,7 +533,7 @@ export function useInAppNavigation(
           if (seq === requestSeqRef.current) setIsRerouting(false);
         });
     }
-  }, [driverLocation, isNavigating, route, steps, currentStepIndex, maneuverAlongM, fetchRoute, stopNavigation, isRerouting, resetAnnouncements]);
+  }, [driverLocation, isNavigating, route, steps, currentStepIndex, maneuverAlongM, fetchRoute, stopNavigation, isRerouting, resetAnnouncements, speakAfterStop]);
 
   return {
     isNavigating,

@@ -48,6 +48,7 @@ vi.mock('@tricigo/utils', async () => {
   };
 });
 
+import * as Speech from 'expo-speech';
 import { useInAppNavigation, type UseInAppNavigationReturn } from '../useInAppNavigation';
 
 // An east–west street at latitude 23.13: 0.001° of longitude is ≈ 102.4 m here.
@@ -182,6 +183,25 @@ describe('a route answer changes the navigation only while it is the latest requ
     expect(latest.destination).toBeNull();
     expect(latest.routeCoordinates).toEqual([]);
     expect(latest.isLoading).toBe(false);
+  });
+});
+
+describe('speech queued for a navigation that has ended is not said', () => {
+  it('a route that answers and is stopped at once (the ride moved on) does not say its first instruction', async () => {
+    // The depart announcement waits behind Speech.stop(); hold that stop until after the
+    // navigation is stopped, as when the late pickup route lands during the ride and the
+    // trip screen stops it in the same render.
+    let release!: () => void;
+    const stopped = new Promise<void>((resolve) => { release = resolve; });
+    vi.mocked(Speech.stop).mockImplementationOnce(() => stopped);
+
+    await act(async () => { void latest.startNavigation(PICKUP, [], { leg: 'pickup' }); });
+    await answer(0, eastRoute());
+    expect(latest.isNavigating).toBe(true);
+    await act(async () => { latest.stopNavigation(); });
+    await act(async () => { release(); await Promise.resolve(); await Promise.resolve(); });
+
+    expect(speak).not.toHaveBeenCalled();
   });
 });
 

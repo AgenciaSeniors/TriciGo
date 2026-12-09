@@ -12,7 +12,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import type { GeoPoint } from '@tricigo/utils';
+import type { GeoPoint, TripLeg } from '@tricigo/utils';
 
 // The package barrel loads native storage; the leg helpers are what this hook uses.
 vi.mock('@tricigo/utils', async () => {
@@ -32,7 +32,18 @@ interface Props {
   isNavigating: boolean;
   isLoading?: boolean;
   destination: GeoPoint | null;
+  /** The running navigation's leg; by default the one of its point. */
+  leg?: TripLeg | null;
+  /** The ride's destination; by default DROPOFF. */
+  dropoff?: GeoPoint;
   pendingWaypoints?: GeoPoint[];
+}
+
+function legOf(p: Props): TripLeg | null {
+  if (p.leg !== undefined) return p.leg;
+  if (p.destination === PICKUP) return 'pickup';
+  if (p.destination === DROPOFF) return 'dropoff';
+  return null;
 }
 
 const startNavigation = vi.fn();
@@ -44,13 +55,14 @@ function Harness(p: Props) {
     rideId: 'ride-1',
     status: p.status,
     pickupLocation: PICKUP,
-    dropoffLocation: DROPOFF,
+    dropoffLocation: p.dropoff ?? DROPOFF,
     pendingWaypoints: p.pendingWaypoints ?? [],
     driverLocation: DRIVER,
     inAppNav: {
       isNavigating: p.isNavigating,
       isLoading: p.isLoading ?? false,
       destination: p.destination,
+      leg: legOf(p),
       startNavigation,
       updateNavWaypoints,
       stopNavigation,
@@ -142,5 +154,35 @@ describe('the navigation follows the step', () => {
   it('does nothing while no navigation runs', async () => {
     await render({ status: 'arrived_at_destination', isNavigating: false, destination: null });
     expect(stopNavigation).not.toHaveBeenCalled();
+  });
+
+  it('a round trip (the destination is the pickup): the pickup leg is still stopped when the trip starts', async () => {
+    await render({ status: 'driver_en_route', isNavigating: true, destination: PICKUP, leg: 'pickup', dropoff: PICKUP });
+    startNavigation.mockClear();
+
+    await render({ status: 'in_progress', isNavigating: true, destination: PICKUP, leg: 'pickup', dropoff: PICKUP });
+    expect(stopNavigation).toHaveBeenCalledTimes(1);
+
+    await render({ status: 'in_progress', isNavigating: false, destination: null, dropoff: PICKUP });
+    expect(startNavigation).toHaveBeenCalledWith(PICKUP, [], { intro: true, leg: 'dropoff' });
+  });
+});
+
+describe('a navigation the driver started counts as the automatic one', () => {
+  it('a preview toward the destination that runs into the trip: «Salir» does not start another', async () => {
+    await render({ status: 'arrived_at_pickup', isNavigating: true, destination: DROPOFF });
+    await render({ status: 'in_progress', isNavigating: true, destination: DROPOFF });
+    expect(stopNavigation).not.toHaveBeenCalled();
+    expect(startNavigation).not.toHaveBeenCalled();
+
+    // The driver taps «Salir», or the preview reaches its end at the destination.
+    await render({ status: 'in_progress', isNavigating: false, destination: null });
+    expect(startNavigation).not.toHaveBeenCalled();
+  });
+
+  it('a navigation toward the pickup already running: stopping it does not start another', async () => {
+    await render({ status: 'driver_en_route', isNavigating: true, destination: PICKUP });
+    await render({ status: 'driver_en_route', isNavigating: false, destination: null });
+    expect(startNavigation).not.toHaveBeenCalled();
   });
 });

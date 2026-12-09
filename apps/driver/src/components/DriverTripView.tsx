@@ -114,6 +114,15 @@ const DRIVER_REASON_LABELS: Record<CancellationReasonCode, string> = {
   passenger_gone: 'El pasajero no está',
 };
 
+/**
+ * The first finite number among the candidates, else NaN: a position nobody knows yet.
+ * Never 0,0, which used to stand in for a stop whose realtime event carried no numbers.
+ */
+function coordinateOf(...candidates: unknown[]): number {
+  for (const c of candidates) if (typeof c === 'number' && Number.isFinite(c)) return c;
+  return Number.NaN;
+}
+
 function useTripSteps() {
   const { t } = useTranslation('driver');
   return [
@@ -396,63 +405,59 @@ export function DriverTripView() {
   // ── Subscribe to waypoints first, then fetch (avoids race condition
   //    where a waypoint inserted between fetch and subscribe would be
   //    missed) ──
+  // A realtime event carries the stop's position as a PostGIS geography the app cannot
+  // read (00139): only the RPC behind getRideWaypoints returns numbers. A stop never gets
+  // made-up coordinates — 0,0 stood in, and reached the route and the leg's distance
+  // («23992 km», TG-78 dispatch review). An event takes what it carries, keeps the
+  // position the stop already had, and the list is read again for the positions.
   useEffect(() => {
     if (!activeTrip) return;
+    const rideId = activeTrip.id;
+    let cancelled = false;
+
+    const toLocalWaypoint = (w: any, previous?: LocalWaypoint): LocalWaypoint => ({
+      id: w.id,
+      address: w.address ?? previous?.address ?? '',
+      sort_order: w.sort_order ?? previous?.sort_order ?? 0,
+      latitude: coordinateOf(w.latitude, w.location?.latitude, previous?.latitude),
+      longitude: coordinateOf(w.longitude, w.location?.longitude, previous?.longitude),
+      arrived_at: w.arrived_at ?? null,
+      departed_at: w.departed_at ?? null,
+    });
+
+    const reload = () => {
+      rideService.getRideWaypoints(rideId)
+        .then((wps) => {
+          if (cancelled) return;
+          setWaypoints((prev) => {
+            const fetched = (wps as any[]).map((w: any) => toLocalWaypoint(w, prev.find((p) => p.id === w.id)));
+            const fetchedIds = new Set(fetched.map((w) => w.id));
+            const subscriptionOnly = prev.filter((w) => !fetchedIds.has(w.id));
+            return [...fetched, ...subscriptionOnly];
+          });
+        })
+        .catch(() => { /* keep what we have; the next event or ride reads again */ });
+    };
 
     const channel = rideService.subscribeToWaypoints(
-      activeTrip.id,
+      rideId,
       (newWp) => {
         const w = newWp as any;
-        const flat: LocalWaypoint = {
-          id: w.id,
-          address: w.address,
-          sort_order: w.sort_order,
-          latitude: w.latitude ?? w.location?.latitude ?? 0,
-          longitude: w.longitude ?? w.location?.longitude ?? 0,
-          arrived_at: w.arrived_at ?? null,
-          departed_at: w.departed_at ?? null,
-        };
-        setWaypoints((prev) => {
-          if (prev.some((p) => p.id === flat.id)) return prev;
-          return [...prev, flat];
-        });
+        setWaypoints((prev) => (prev.some((p) => p.id === w.id) ? prev : [...prev, toLocalWaypoint(w)]));
         Alert.alert('', t('trip.new_stop_added', { defaultValue: 'El pasajero agregó una parada' }));
+        reload();
       },
       (updatedWp) => {
         const w = updatedWp as any;
-        const flat: LocalWaypoint = {
-          id: w.id,
-          address: w.address,
-          sort_order: w.sort_order,
-          latitude: w.latitude ?? w.location?.latitude ?? 0,
-          longitude: w.longitude ?? w.location?.longitude ?? 0,
-          arrived_at: w.arrived_at ?? null,
-          departed_at: w.departed_at ?? null,
-        };
-        setWaypoints((prev) =>
-          prev.map((wp) => (wp.id === flat.id ? { ...wp, ...flat } : wp)),
-        );
+        setWaypoints((prev) => prev.map((wp) => (wp.id === w.id ? toLocalWaypoint(w, wp) : wp)));
+        reload();
       },
     );
 
-    rideService.getRideWaypoints(activeTrip.id)
-      .then((wps) => setWaypoints((prev) => {
-        const flatWps: LocalWaypoint[] = (wps as any[]).map((w: any) => ({
-          id: w.id,
-          address: w.address,
-          sort_order: w.sort_order,
-          latitude: w.latitude ?? w.location?.latitude ?? 0,
-          longitude: w.longitude ?? w.location?.longitude ?? 0,
-          arrived_at: w.arrived_at ?? null,
-          departed_at: w.departed_at ?? null,
-        }));
-        const fetchedIds = new Set(flatWps.map((w) => w.id));
-        const subscriptionOnly = prev.filter((w) => !fetchedIds.has(w.id));
-        return [...flatWps, ...subscriptionOnly];
-      }))
-      .catch(() => {});
+    reload();
 
     return () => {
+      cancelled = true;
       const supabase = getSupabaseClient();
       supabase.removeChannel(channel);
     };
@@ -463,9 +468,10 @@ export function DriverTripView() {
   const nextWaypoint = waypoints.find((wp) => !wp.departed_at);
   const isAtWaypoint = !!nextWaypoint?.arrived_at && !nextWaypoint?.departed_at;
   // Pending stops (not yet departed), in visit order — threaded into the
-  // continuous voice nav so it guides driver → stops → dropoff.
+  // continuous voice nav so it guides driver → stops → dropoff. A stop whose position
+  // is not known yet waits for it (the realtime event has none; the list is re-read).
   const pendingNavWaypoints = waypoints
-    .filter((wp) => !wp.departed_at)
+    .filter((wp) => !wp.departed_at && Number.isFinite(wp.latitude) && Number.isFinite(wp.longitude))
     .sort((a, b) => a.sort_order - b.sort_order)
     .map((wp) => ({ latitude: wp.latitude, longitude: wp.longitude }));
 
@@ -481,6 +487,7 @@ export function DriverTripView() {
       isNavigating: inAppNav.isNavigating,
       isLoading: inAppNav.isLoading,
       destination: inAppNav.destination,
+      leg: inAppNav.leg,
       startNavigation: inAppNav.startNavigation,
       stopNavigation: inAppNav.stopNavigation,
       updateNavWaypoints: inAppNav.updateNavWaypoints,
@@ -567,6 +574,7 @@ export function DriverTripView() {
     navigation: {
       isNavigating: inAppNav.isNavigating,
       destination: inAppNav.destination,
+      leg: inAppNav.leg,
       progress: inAppNav.progress,
     },
   });
@@ -727,7 +735,8 @@ export function DriverTripView() {
       : navLeg === 'dropoff'
         ? activeTrip.dropoff_location
         : null;
-  const showNavBanner = inAppNav.isNavigating && isSamePoint(inAppNav.destination, navTarget ?? null);
+  const showNavBanner =
+    inAppNav.isNavigating && inAppNav.leg === navLeg && isSamePoint(inAppNav.destination, navTarget ?? null);
 
   // The dialog promises "Se registrará un reporte de emergencia". It used to
   // fire `createSOSReport` without awaiting it, behind an empty catch — so an

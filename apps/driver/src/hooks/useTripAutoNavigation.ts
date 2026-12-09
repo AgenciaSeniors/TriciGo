@@ -22,7 +22,12 @@
  *    at the destination (navigationLegFor). The pickup navigation used to run
  *    through the whole ride — it ends by itself only within 20 m of its route's
  *    end, and effect 2 starts only when nothing runs — so the banner guided to the
- *    pickup during the trip and, at the destination, rerouted back to it.
+ *    pickup during the trip and, at the destination, rerouted back to it. The
+ *    navigation's leg is compared too: a round trip's destination can be its pickup.
+ *
+ * A navigation toward the allowed point that is already running when effect 1 or 2
+ * would start one (the driver's «Guía») counts as that start: stopping it with
+ * «Salir», or reaching its end, does not start another one.
  */
 import { useEffect, useRef } from 'react';
 import { isSamePoint, navigationLegFor, type GeoPoint, type TripLeg } from '@tricigo/utils';
@@ -32,6 +37,8 @@ interface InAppNavigation {
   isLoading: boolean;
   /** The point the running navigation goes to (null when not navigating). */
   destination: GeoPoint | null;
+  /** The leg the running navigation guides (null when not navigating). */
+  leg: TripLeg | null;
   startNavigation: (
     target: GeoPoint,
     waypoints?: GeoPoint[],
@@ -78,7 +85,8 @@ export function useTripAutoNavigation({
   const navLeg = navigationLegFor(status);
   const allowedTarget =
     navLeg === 'pickup' ? pickupLocation : navLeg === 'dropoff' ? dropoffLocation : null;
-  const navGoesToAllowed = isSamePoint(inAppNav.destination, allowedTarget);
+  const navGoesToAllowed =
+    navLeg !== null && inAppNav.leg === navLeg && isSamePoint(inAppNav.destination, allowedTarget);
   useEffect(() => {
     if (!inAppNav.isNavigating || navGoesToAllowed) return;
     inAppNav.stopNavigation();
@@ -88,23 +96,30 @@ export function useTripAutoNavigation({
   // Auto-start to pickup on accepted / driver_en_route.
   useEffect(() => {
     if (!rideId || !driverLocation) return;
-    if (inAppNav.isNavigating || inAppNav.isLoading) return;
     if (autoStartedRef.current) return;
+    if (status !== 'accepted' && status !== 'driver_en_route') return;
+    if (inAppNav.isNavigating || inAppNav.isLoading) {
+      if (inAppNav.isNavigating && navGoesToAllowed) autoStartedRef.current = true;
+      return;
+    }
 
-    if ((status === 'accepted' || status === 'driver_en_route') && pickupLocation) {
+    if (pickupLocation) {
       autoStartedRef.current = true;
       inAppNav.startNavigation(pickupLocation, [], { leg: 'pickup' });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rideId, status, !!driverLocation, inAppNav.isNavigating, inAppNav.isLoading]);
+  }, [rideId, status, !!driverLocation, inAppNav.isNavigating, inAppNav.isLoading, navGoesToAllowed]);
 
   // Auto-start the CONTINUOUS trip nav when the trip begins: navigate to the
   // dropoff THROUGH the pending stops (one route, driver → stops → dropoff).
   // With no stops this is a plain single-destination nav (identical to before).
   useEffect(() => {
     if (!rideId || status !== 'in_progress' || !driverLocation) return;
-    if (inAppNav.isNavigating || inAppNav.isLoading) return;
     if (autoRetargetedRef.current) return;
+    if (inAppNav.isNavigating || inAppNav.isLoading) {
+      if (inAppNav.isNavigating && navGoesToAllowed) autoRetargetedRef.current = true;
+      return;
+    }
 
     if (dropoffLocation) {
       autoRetargetedRef.current = true;
@@ -112,7 +127,7 @@ export function useTripAutoNavigation({
       inAppNav.startNavigation(dropoffLocation, pendingWaypoints, { intro: true, leg: 'dropoff' });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, !!driverLocation, inAppNav.isNavigating, inAppNav.isLoading]);
+  }, [status, !!driverLocation, inAppNav.isNavigating, inAppNav.isLoading, navGoesToAllowed]);
 
   // Re-thread the active trip nav when the pending-stop list changes (the
   // passenger added a stop, or the driver departed one). No-op (deduped inside
@@ -120,7 +135,7 @@ export function useTripAutoNavigation({
   // destination goes through the stops: a pickup navigation about to be stopped
   // by effect 0 is left alone.
   const pendingKey = pendingWaypoints.map((w) => `${w.latitude},${w.longitude}`).join('|');
-  const navGoesToDropoff = isSamePoint(inAppNav.destination, dropoffLocation);
+  const navGoesToDropoff = navGoesToAllowed && navLeg === 'dropoff';
   useEffect(() => {
     if (status !== 'in_progress' || !inAppNav.isNavigating || !navGoesToDropoff) return;
     inAppNav.updateNavWaypoints(pendingWaypoints);
