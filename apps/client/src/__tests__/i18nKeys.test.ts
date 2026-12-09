@@ -20,9 +20,9 @@
 //
 // It fails when a key is missing in a language, when the languages disagree
 // on the {{values}} of a key, when a call does not pass a value its text
-// needs, and when a defaultValue is a ${} template, which cannot be
-// translated. Keys built at runtime (t(`service_type.${slug}`)) are not
-// checked.
+// needs or passes one its text never shows (the amount would not appear),
+// and when a defaultValue is a ${} template, which cannot be translated.
+// Keys built at runtime (t(`service_type.${slug}`)) are not checked.
 // ============================================================
 
 import { describe, expect, it } from 'vitest';
@@ -38,6 +38,12 @@ const APP = join(__dirname, '..', '..'); // apps/client
 const LANGUAGES = ['es', 'en', 'pt'] as const;
 const DEFAULT_NS = 'common';
 const PLURAL_SUFFIXES = ['_zero', '_one', '_two', '_few', '_many', '_other'];
+/** Options i18next reads itself; any other property of the options object is a value for the text. */
+const I18NEXT_OPTIONS = new Set([
+  'defaultValue', 'ns', 'count', 'context', 'ordinal', 'lng', 'lngs', 'fallbackLng', 'returnObjects',
+  'returnDetails', 'joinArrays', 'postProcess', 'interpolation', 'skipInterpolation', 'replace',
+  'keySeparator', 'nsSeparator',
+]);
 const DOTTED_KEY = /^(?:[a-z]+:)?[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$/;
 /** A `t` that is a function parameter: its namespace comes from the caller. */
 const PARAMETER = '(parameter)';
@@ -62,6 +68,8 @@ export interface Use {
   plural: boolean;
   /** Option names the call passes; null when they cannot be read (a spread, a variable). */
   values: string[] | null;
+  /** Read from a *Key or dotted `key:` property, not from a call. */
+  fromConstant?: boolean;
 }
 
 export interface Scan {
@@ -242,7 +250,7 @@ export function scanSource(source: string, file: string, keyModuleNs?: string): 
       return;
     }
     // The call that translates it is elsewhere: its values cannot be read here.
-    scan.uses.push({ file, line: lineOf(prop), ns, key: split.key, plural: false, values: null });
+    scan.uses.push({ file, line: lineOf(prop), ns, key: split.key, plural: false, values: null, fromConstant: true });
   };
 
   const visit = (node: ts.Node) => {
@@ -289,7 +297,8 @@ export function checkUses(uses: Use[], res: Resources): string[] {
     const texts = LANGUAGES.map((lng) => textsOf(res[lng]?.[use.ns], use.key, use.plural));
     const missing = LANGUAGES.filter((_, i) => texts[i] === null);
     if (missing.length > 0) {
-      problems.push(`${where} is missing in ${missing.join(', ')}`);
+      const hint = use.fromConstant ? ' (read from a *Key or dotted key: property; if it is not a translation key, rename the property)' : '';
+      problems.push(`${where} is missing in ${missing.join(', ')}${hint}`);
       continue;
     }
     const names = texts.map((t) => placeholders(t!));
@@ -301,6 +310,8 @@ export function checkUses(uses: Use[], res: Resources): string[] {
     if (use.values) {
       const needed = names[0]!.filter((name) => !use.values!.includes(name));
       if (needed.length > 0) problems.push(`${where} needs {{${needed.join('}}, {{')}}}, which the call does not pass`);
+      const unused = use.values.filter((name) => !I18NEXT_OPTIONS.has(name) && !names[0]!.includes(name));
+      if (unused.length > 0) problems.push(`${where} passes {{${unused.join('}}, {{')}}}, which its text never shows`);
     }
   }
   return problems;
@@ -380,6 +391,10 @@ describe('the scanner', () => {
     expect(keys(source)).toEqual(['rider:trip.count', 'rider:trip.count_one']);
     expect(scanSource(`const A = { labelKey: 'trip.count' };`, 'm.ts').unresolved).toHaveLength(1);
     expect(scanSource(`const A = { labelKey: 'trip.count' };`, 'm.ts', 'rider').uses).toHaveLength(1);
+    // A dotted value that is not a translation key gets a hint, not a bare "missing".
+    expect(checkUses(scanSource(`const A = [{ key: 'foto.png' }];`, 'm.ts', 'rider').uses, res)).toEqual([
+      'm.ts:1: rider:foto.png is missing in es, en, pt (read from a *Key or dotted key: property; if it is not a translation key, rename the property)',
+    ]);
   });
 
   it('flags a missing key, a plural without its forms, placeholders that differ and values not passed', () => {
@@ -398,6 +413,18 @@ describe('the scanner', () => {
       'x.tsx:4: common:hi takes {{name}} in es and {{nome}} in pt',
       'x.tsx:4: common:hi needs {{name}}, which the call does not pass',
     ]);
+  });
+
+  it('flags a value the text never shows, but not the options i18next reads itself', () => {
+    const same: Resources = Object.fromEntries(LANGUAGES.map((lng) => [lng, { common: { ok: 'OK', hi: 'Hola, {{name}}' } }]));
+    const uses = scanSource(
+      `function C() {
+        const { t } = useTranslation('common');
+        return [t('ok', { amount: 5, defaultValue: 'OK {{amount}}' }), t('hi', { name: 'Ana', count: 1, context: 'x', defaultValue: 'Hola' })];
+      }`,
+      'x.tsx',
+    ).uses;
+    expect(checkUses(uses, same)).toEqual(['x.tsx:3: common:ok passes {{amount}}, which its text never shows']);
   });
 
   it('flags a defaultValue written as a template', () => {
