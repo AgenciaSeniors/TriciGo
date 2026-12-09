@@ -57,8 +57,7 @@ const styles = StyleSheet.create({
   },
   senderName: {
     fontSize: 12,
-    fontWeight: '600',
-    fontFamily: 'Inter',
+    fontFamily: 'Inter_600SemiBold',
     marginBottom: 2,
     marginLeft: 12,
   },
@@ -83,7 +82,7 @@ const styles = StyleSheet.create({
   messageText: {
     fontSize: 15,
     lineHeight: 20,
-    fontFamily: 'Inter',
+    fontFamily: 'Inter_400Regular',
   },
   ownText: {
     color: '#FFFFFF',
@@ -102,7 +101,7 @@ const styles = StyleSheet.create({
   },
   timestamp: {
     fontSize: 11,
-    fontFamily: 'Inter',
+    fontFamily: 'Inter_400Regular',
   },
   ownTimestamp: {
     color: 'rgba(255,255,255,0.85)',

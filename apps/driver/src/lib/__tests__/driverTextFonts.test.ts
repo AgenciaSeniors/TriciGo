@@ -188,6 +188,52 @@ describe('driver styles do not put a bold weight on a font that carries its own 
     expect(missing).toEqual([]);
   });
 
+  it('every fontFamily in the driver source is a name the driver loads', () => {
+    // A bare 'Inter' is not registered, so Android and iOS draw the system font.
+    const loaded = loadedFonts();
+    const missing: string[] = [];
+    for (const file of driverFiles()) {
+      const sf = parse(file);
+      walk(sf, (n) => {
+        if (!ts.isPropertyAssignment(n) || n.name.getText() !== 'fontFamily') return;
+        walk(n.initializer, (v) => {
+          if (ts.isStringLiteralLike(v) && !loaded.has(v.text)) {
+            const { line } = sf.getLineAndCharacterOfPosition(v.getStart());
+            missing.push(`${file}:${line + 1} ${v.text}`);
+          }
+        });
+      });
+    }
+    expect(missing).toEqual([]);
+  });
+
+  it('a style that names a font file sets no fontWeight', () => {
+    // The name carries the weight. Next to it, a fontWeight of 700 or more
+    // draws Roboto Bold on Android, and a lighter one changes nothing.
+    const bad: string[] = [];
+    for (const file of driverFiles()) {
+      const sf = parse(file);
+      walk(sf, (n) => {
+        if (!ts.isObjectLiteralExpression(n)) return;
+        let font: string | undefined;
+        let hasWeight = false;
+        for (const p of n.properties) {
+          if (!ts.isPropertyAssignment(p)) continue;
+          const key = p.name.getText();
+          if (key === 'fontFamily' && ts.isStringLiteralLike(p.initializer) && WEIGHTED.test(p.initializer.text)) {
+            font = p.initializer.text;
+          }
+          if (key === 'fontWeight') hasWeight = true;
+        }
+        if (font && hasWeight) {
+          const { line } = sf.getLineAndCharacterOfPosition(n.getStart());
+          bad.push(`${file}:${line + 1} ${font}`);
+        }
+      });
+    }
+    expect(bad).toEqual([]);
+  });
+
   it('no style spreads a driverText token, or names a weighted font, and sets fontWeight 700 or more', () => {
     // The offer card's surge and raise pills spread text.dataSm and added
     // fontWeight '700': Roboto Bold on Android.

@@ -151,8 +151,7 @@ const styles = StyleSheet.create({
   },
   quickReplyText: {
     fontSize: 13,
-    fontFamily: 'Inter',
-    fontWeight: '500',
+    fontFamily: 'Inter_500Medium',
   },
   quickReplyTextDark: {
     color: '#D1D5DB',
@@ -181,7 +180,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 8,
     fontSize: 15,
-    fontFamily: 'Inter',
+    fontFamily: 'Inter_400Regular',
     borderWidth: 1,
   },
   textInputDark: {

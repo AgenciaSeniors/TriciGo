@@ -113,7 +113,7 @@ export default function ChatScreen() {
             style={{
               fontSize: 12,
               color: '#9CA3AF',
-              fontFamily: 'Inter',
+              fontFamily: 'Inter_400Regular',
               backgroundColor: '#F1F5F9',
               paddingHorizontal: 12,
               paddingVertical: 4,
@@ -257,13 +257,13 @@ export default function ChatScreen() {
             {riderAvatarUrl ? (
               <Image source={{ uri: riderAvatarUrl }} style={{ width: 40, height: 40 }} resizeMode="cover" />
             ) : (
-              <Text style={{ fontSize: 16, fontWeight: '700', color: '#FF4D00', fontFamily: 'Inter' }}>
+              <Text style={{ fontSize: 16, color: '#FF4D00', fontFamily: 'Inter_700Bold' }}>
                 {riderInitial}
               </Text>
             )}
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 16, fontWeight: '600', color: '#0F172A', fontFamily: 'Inter' }}>
+            <Text style={{ fontSize: 16, color: '#0F172A', fontFamily: 'Inter_600SemiBold' }}>
               {riderName || t('chat.rider', { defaultValue: 'Pasajero' })}
             </Text>
             {/* Was an unconditional "En línea" with no presence source behind
@@ -273,7 +273,7 @@ export default function ChatScreen() {
                  the rider has THIS chat open. Absent → nothing is shown,
                  rather than a comforting guess. */}
             {riderInChat && (
-              <Text style={{ fontSize: 12, color: '#10B981', fontFamily: 'Inter' }}>
+              <Text style={{ fontSize: 12, color: '#10B981', fontFamily: 'Inter_400Regular' }}>
                 {t('chat.in_chat', { defaultValue: 'En el chat' })}
               </Text>
             )}

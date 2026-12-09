@@ -1508,13 +1508,13 @@ function NativeDriverHomeScreen() {
         >
           <Ionicons name="flame" size={20} color={colors.brand.orange} />
           <View style={{ flex: 1 }}>
-            <RNText style={{ color: '#FFE4D3', fontSize: 14, fontWeight: '700', fontFamily: 'Inter' }}>
+            <RNText style={{ color: '#FFE4D3', fontSize: 14, fontFamily: 'Inter_700Bold' }}>
               {demandHotspots.length === 1
                 ? t('home.hotspots_one', { defaultValue: '1 zona con alta demanda' })
                 : t('home.hotspots_many', { count: demandHotspots.length, defaultValue: `${demandHotspots.length} zonas con alta demanda` })}
             </RNText>
             {nearestHotZone && (
-              <RNText style={{ color: 'rgba(255,228,211,0.7)', fontSize: 11, fontFamily: 'Inter', marginTop: 2 }}>
+              <RNText style={{ color: 'rgba(255,228,211,0.7)', fontSize: 11, fontFamily: 'Inter_400Regular', marginTop: 2 }}>
                 {t('home.hotspot_nearest', {
                   km: (nearestHotZone.distance / 1000).toFixed(1),
                   defaultValue: `Más cercana a ${(nearestHotZone.distance / 1000).toFixed(1)} km`,
@@ -1723,16 +1723,14 @@ const styles = StyleSheet.create({
   },
   logoTrici: {
     fontSize: 20,
-    fontWeight: '800',
     color: '#fff',
-    fontFamily: 'Inter',
+    fontFamily: 'Inter_800ExtraBold',
     letterSpacing: -0.5,
   },
   logoGo: {
     fontSize: 20,
-    fontWeight: '800',
     color: colors.brand.orange,
-    fontFamily: 'Inter',
+    fontFamily: 'Inter_800ExtraBold',
     letterSpacing: -0.5,
     marginRight: 6,
   },
@@ -1745,9 +1743,8 @@ const styles = StyleSheet.create({
   },
   logoSub: {
     fontSize: 11,
-    fontWeight: '500',
     color: 'rgba(244,240,234,0.5)',
-    fontFamily: 'Inter',
+    fontFamily: 'Inter_500Medium',
     alignSelf: 'flex-end',
     marginBottom: 1,
     flexShrink: 1,
@@ -1815,8 +1812,7 @@ const styles = StyleSheet.create({
   },
   statusPillText: {
     fontSize: 13,
-    fontWeight: '600',
-    fontFamily: 'Inter',
+    fontFamily: 'Inter_600SemiBold',
   },
 
   // ── Heatmap badge ──
@@ -1836,8 +1832,7 @@ const styles = StyleSheet.create({
   heatmapBadgeText: {
     color: colors.brand.orange,
     fontSize: 11,
-    fontWeight: '600',
-    fontFamily: 'Inter',
+    fontFamily: 'Inter_600SemiBold',
   },
 
   // ── Bottom panel (gradient — no hard edge) ──
@@ -1864,14 +1859,13 @@ const styles = StyleSheet.create({
   alertText: {
     color: '#fca5a5',
     fontSize: 13,
-    fontFamily: 'Inter',
+    fontFamily: 'Inter_400Regular',
     lineHeight: 18,
   },
   alertLink: {
     color: '#ef4444',
     fontSize: 12,
-    fontWeight: '600',
-    fontFamily: 'Inter',
+    fontFamily: 'Inter_600SemiBold',
     marginTop: 4,
   },
   omegaBanner: {
@@ -1887,13 +1881,12 @@ const styles = StyleSheet.create({
   omegaBannerTitle: {
     color: '#fcd34d',
     fontSize: 13,
-    fontWeight: '600',
-    fontFamily: 'Inter',
+    fontFamily: 'Inter_600SemiBold',
   },
   omegaBannerSub: {
     color: '#9ca3af',
     fontSize: 11,
-    fontFamily: 'Inter',
+    fontFamily: 'Inter_400Regular',
     marginTop: 2,
   },
   omegaCancelBtn: {
@@ -1905,8 +1898,7 @@ const styles = StyleSheet.create({
   omegaCancelText: {
     color: '#fff',
     fontSize: 12,
-    fontWeight: '600',
-    fontFamily: 'Inter',
+    fontFamily: 'Inter_600SemiBold',
   },
 
   // ── Offline greeting (dramatic typography) ──
@@ -1917,26 +1909,23 @@ const styles = StyleSheet.create({
   },
   greetingPrefix: {
     fontSize: 14,
-    fontWeight: '500',
     color: '#FF8A5C',
-    fontFamily: 'Inter',
+    fontFamily: 'Inter_500Medium',
     letterSpacing: 6,
     textTransform: 'uppercase',
   },
   greetingName: {
     fontSize: 42,
-    fontWeight: '900',
     color: '#ffffff',
-    fontFamily: 'Inter',
+    fontFamily: 'Inter_800ExtraBold',
     letterSpacing: 4,
     textTransform: 'uppercase',
     marginBottom: 8,
   },
   greetingMotivation: {
     fontSize: 13,
-    fontWeight: '400',
     color: 'rgba(255,255,255,0.4)',
-    fontFamily: 'Inter',
+    fontFamily: 'Inter_400Regular',
     letterSpacing: 1,
   },
 
@@ -1965,7 +1954,7 @@ const styles = StyleSheet.create({
   searchingText: {
     color: 'rgba(255,255,255,0.45)',
     fontSize: 13,
-    fontFamily: 'Inter',
+    fontFamily: 'Inter_400Regular',
   },
 
   // ── Search bar wrapper (orange accent) ──
@@ -1998,16 +1987,14 @@ const styles = StyleSheet.create({
   statCardLabel: {
     fontSize: 11,
     color: '#6b7280',
-    fontFamily: 'Inter',
-    fontWeight: '500',
+    fontFamily: 'Inter_500Medium',
     marginTop: 6,
     marginBottom: 3,
   },
   statCardValue: {
     fontSize: 20,
     color: '#fff',
-    fontFamily: 'Inter',
-    fontWeight: '700',
+    fontFamily: 'Inter_700Bold',
   },
 
   // ── Break banner ──
@@ -2025,8 +2012,7 @@ const styles = StyleSheet.create({
   breakBannerText: {
     color: '#fbbf24',
     fontSize: 12,
-    fontFamily: 'Inter',
-    fontWeight: '500',
+    fontFamily: 'Inter_500Medium',
   },
 
   // ── CTA "The Ignition Portal" ──
@@ -2069,8 +2055,7 @@ const styles = StyleSheet.create({
   ctaLabel: {
     color: '#FF8A5C',
     fontSize: 12,
-    fontWeight: '700',
-    fontFamily: 'Inter',
+    fontFamily: 'Inter_700Bold',
     letterSpacing: 4,
     textTransform: 'uppercase',
     marginTop: 20,
@@ -2104,8 +2089,7 @@ const styles = StyleSheet.create({
   },
   breakBtnText: {
     fontSize: 14,
-    fontWeight: '600',
-    fontFamily: 'Inter',
+    fontFamily: 'Inter_600SemiBold',
     color: '#9ca3af',
   },
 

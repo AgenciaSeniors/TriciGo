@@ -40,9 +40,8 @@ export default function TabLayout() {
                   : {}),
               },
           tabBarLabelStyle: {
-            fontFamily: 'Inter',
+            fontFamily: 'Inter_600SemiBold',
             fontSize: 11,
-            fontWeight: '600',
             letterSpacing: 0.2,
           },
         }}

@@ -1786,7 +1786,7 @@ const webFallbackStyles = StyleSheet.create({
     position: 'absolute', top: '40%' as any, left: 0, right: 0, alignItems: 'center',
   },
   cityText: {
-    fontFamily: 'Inter', fontSize: 48, fontWeight: '800',
+    fontFamily: 'Inter_800ExtraBold', fontSize: 48,
     color: 'rgba(255,255,255,0.035)', letterSpacing: 16,
   },
   glowOrange: {
