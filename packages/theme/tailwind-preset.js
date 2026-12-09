@@ -80,7 +80,7 @@ module.exports = {
           'ink-3': '#716760',   // Placeholders, meta, disabled — 4.8:1+ on paper/elev1/elev2
           orange: '#FF4D00',    // Brand accent
           warm: '#FFB547',      // Secondary accent — prices, badges
-          dusk: '#6B7F8F',      // Cool accent — dividers, secondary text
+          dusk: '#6B7F8F',      // Cool accent — dividers and markers, not text (3.6:1 on elev2)
           line: 'rgba(26, 20, 20, 0.08)',
         },
         'cuban-dark': {
