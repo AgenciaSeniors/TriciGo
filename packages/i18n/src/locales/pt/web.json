@@ -180,7 +180,19 @@
     "visit_site": "Visitar tricigo.com"
   },
   "gift": {
-    "opening": "Abrindo presente…"
+    "opening": "Abrindo presente…",
+    "scan_title": "Escanear o QR de um presente",
+    "scan_video_label": "Imagem da câmera",
+    "scan_starting": "Abrindo a câmera…",
+    "scan_hint": "Aponte a câmera para o código QR do seu amigo.",
+    "scan_found": "Código lido. Abrindo o presente…",
+    "scan_not_gift": "Esse QR não é um código de presente do TriciGo. Tente outro.",
+    "scan_denied": "Você não permitiu o uso da câmera. Você pode permitir nas configurações do navegador ou digitar o código do seu amigo.",
+    "scan_no_camera": "Não encontramos uma câmera neste dispositivo. Digite o código do seu amigo.",
+    "scan_camera_error": "Não foi possível abrir a câmera. Feche outros apps que estejam usando a câmera e tente de novo.",
+    "scan_unsupported": "Este navegador não consegue ler códigos QR. Digite o código do seu amigo.",
+    "scan_retry": "Tentar de novo",
+    "scan_type_code": "Digitar o código"
   },
   "help": {
     "loading": "Carregando...",
@@ -193,7 +205,6 @@
     "q2_question": "Quais são os métodos de pagamento?",
     "q2_answer": "Aceitamos dinheiro (CUP) e créditos de viagem TriciCoin. Você pode comprar créditos com cartão e escolher seu método preferido no seu perfil.",
     "q3_question": "Como cancelo uma viagem?",
-    "q3_answer": "Você pode cancelar uma viagem antes de o motorista chegar ao ponto de embarque. Uma taxa de cancelamento pode ser aplicada se o motorista já estiver a caminho.",
     "q4_question": "O que são os TriciCoins?",
     "q4_answer": "TriciCoin é o crédito de viagem pré-pago do TriciGo. Você pode ganhá-lo com indicações, promoções e quests, e ele é usado apenas para pagar viagens dentro do app. Não é dinheiro nem moeda, e não pode ser convertido em dinheiro.",
     "q5_question": "Como contato meu motorista?",
@@ -297,6 +308,13 @@
     "delivery_instructions": "Instruções especiais (opcional)",
     "delivery_choose_vehicle": "Escolha um veículo para sua entrega",
     "delivery_incompatible": "Não compatível com seu pacote",
+    "delivery_no_vehicle_fits": "Nenhum veículo pode levar este pacote. Revise o peso, as medidas ou a categoria.",
+    "delivery_vehicle_blocked": "Esse veículo não pode levar este pacote. Escolha outro.",
+    "delivery_description_required": "Escreva o que você envia.",
+    "delivery_weight_invalid": "O peso tem que ser um número entre 0,1 e 1000 kg.",
+    "delivery_name_too_long": "O nome pode ter até {{max}} caracteres.",
+    "delivery_description_too_long": "A descrição pode ter até {{max}} caracteres.",
+    "delivery_measures_invalid": "As medidas têm que ser números maiores que 0.",
     "category_documentos": "Documentos",
     "category_comida": "Comida",
     "category_paquete_pequeno": "Pacote pequeno",
@@ -505,7 +523,28 @@
     "menu_blog": "Blog",
     "logout": "Sair",
     "logging_out": "Saindo...",
-    "menu_aria": "Menu do perfil"
+    "menu_aria": "Menu do perfil",
+    "menu_blocked_users": "Usuários bloqueados"
+  },
+  "driver_safety": {
+    "title": "Segurança",
+    "card_desc": "Se algo não foi bem com o motorista, você pode bloqueá-lo ou denunciá-lo.",
+    "menu_label": "Opções de segurança",
+    "blocking": "Bloqueando...",
+    "blocked_ok": "Motorista bloqueado. Você não será mais pareado com este motorista.",
+    "report": "Denunciar motorista",
+    "reporting": "Enviando denúncia...",
+    "reported": "Denúncia enviada",
+    "report_confirm_title": "Denunciar motorista?",
+    "report_confirm_msg": "Enviaremos esta corrida para a nossa equipe de segurança revisar.",
+    "reported_ok": "Denúncia enviada. Nossa equipe de segurança vai revisá-la.",
+    "action_failed": "Não foi possível concluir. Tente novamente."
+  },
+  "blocked_users": {
+    "load_error": "Não foi possível carregar os usuários bloqueados.",
+    "retry": "Tentar novamente",
+    "unblock_failed": "Não foi possível desbloquear. Tente novamente.",
+    "unblocking": "Desbloqueando..."
   },
   "trusted_contacts": {
     "title": "Contatos de confiança",
