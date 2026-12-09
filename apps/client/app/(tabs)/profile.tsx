@@ -469,6 +469,7 @@ function NativeProfileScreen() {
                       }}
                       accessibilityRole="radio"
                       accessibilityState={{ checked: selected }}
+                      aria-checked={selected}
                       accessibilityLabel={label}
                       style={{
                         flex: 1,
