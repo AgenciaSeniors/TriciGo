@@ -695,5 +695,9 @@
     "pdf_in_process": "PDF en proceso",
     "error_not_ready": "El PDF aún no está disponible. Espera unos segundos y vuelve a intentar.",
     "error_download": "No se pudo generar la URL de descarga."
+  },
+  "driver_landing": {
+    "store_play": "TriciGo Conductor en Google Play",
+    "store_apple": "TriciGo Conductor en App Store"
   }
 }
