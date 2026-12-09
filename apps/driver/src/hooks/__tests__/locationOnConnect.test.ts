@@ -87,7 +87,12 @@ vi.mock('@/stores/location.store', () => ({
   useLocationStore: { getState: () => ({ setLocation: storeSetLocation, heading: null }) },
 }));
 
-import { useDriverLocationTracking, POSITION_RETRY_INTERVAL_MS } from '../useDriverLocation';
+import {
+  useDriverLocationTracking,
+  createPositionWriter,
+  POSITION_RETRY_INTERVAL_MS,
+  POSITION_WRITE_SLOT_MS,
+} from '../useDriverLocation';
 
 const DRIVER_ID = 'driver-profile-qa-triciclo';
 const CAPITOLIO = {
@@ -385,31 +390,6 @@ describe('a late first position never replaces a newer one from the watcher (TG-
     expect(latest?.location).toMatchObject({ latitude: NOW_SPOT.lat, longitude: NOW_SPOT.lng });
   });
 
-  it('writes again a newer watcher position that arrived while the first one was being written', async () => {
-    getOnlineStatus.mockReturnValue(true);
-    getCurrentPositionAsync.mockResolvedValueOnce(fixAt(EARLIER_SPOT.lat, EARLIER_SPOT.lng, Date.now()));
-    const firstWrite = deferred<void>();
-    updateDriverPosition.mockReturnValueOnce(firstWrite.promise);
-
-    await render(true);
-    await advance(0);
-    expect(updateDriverPosition).toHaveBeenCalledTimes(1);
-
-    await advance(2_000);
-    await fireWatcher(fixAt(NOW_SPOT.lat, NOW_SPOT.lng, Date.now()));
-    expect(updateDriverPosition).toHaveBeenCalledTimes(2);
-
-    // The watcher's write may have reached the server before the first one: the newer position
-    // goes out once more, after it.
-    await act(async () => firstWrite.resolve());
-    await advance(0);
-
-    expect(updateDriverPosition).toHaveBeenCalledTimes(3);
-    expect(lastSent()).toEqual(expect.objectContaining({ latitude: NOW_SPOT.lat, longitude: NOW_SPOT.lng }));
-    expect(latest?.location).toMatchObject({ latitude: NOW_SPOT.lat, longitude: NOW_SPOT.lng });
-    expect(latest?.positionStatus).toBe('sent');
-  });
-
   it('on a retry, an old cached fix does not replace the watcher position either', async () => {
     // The first send fails (network), the watcher keeps a newer sample on the phone (NetInfo says
     // offline), and the retry only finds an old cached fix.
@@ -444,5 +424,306 @@ describe('a late first position never replaces a newer one from the watcher (TG-
 
     expect(updateDriverPosition).not.toHaveBeenCalled();
     expect(latest?.positionStatus).toBe('idle');
+  });
+});
+
+// ── Cross-review R1, round 2: one write of the position at a time ──
+// Two update_driver_position calls on their way at once can reach the server in either order, and
+// the server keeps the last one it receives. Round 2 showed the corrective re-write of round 1 doing
+// exactly that: seed A on its way, watcher B, A ends and B is written again, watcher C, and the
+// re-written B lands after C. Every write now goes through one writer, one at a time, newest first.
+
+const SPOT_A = { lat: 23.13, lng: -82.35 };
+const SPOT_B = { lat: 23.131, lng: -82.351 };
+const SPOT_C = { lat: 23.132, lng: -82.352 };
+
+/** A fake update_driver_position: each call waits until the test settles it; the server keeps the last one settled. */
+function controlledServer() {
+  const calls: Array<{
+    latitude: number;
+    longitude: number;
+    settled: boolean;
+    succeed: () => void;
+    fail: (err: Error) => void;
+  }> = [];
+  const state = {
+    calls,
+    server: null as { lat: number; lng: number } | null,
+    inFlight: 0,
+    maxInFlight: 0,
+  };
+  updateDriverPosition.mockImplementation(
+    (p: { latitude: number; longitude: number }) =>
+      new Promise<void>((resolve, reject) => {
+        state.inFlight += 1;
+        state.maxInFlight = Math.max(state.maxInFlight, state.inFlight);
+        const call = {
+          latitude: p.latitude,
+          longitude: p.longitude,
+          settled: false,
+          succeed: () => {
+            call.settled = true;
+            state.inFlight -= 1;
+            state.server = { lat: p.latitude, lng: p.longitude };
+            resolve();
+          },
+          fail: (err: Error) => {
+            call.settled = true;
+            state.inFlight -= 1;
+            reject(err);
+          },
+        };
+        calls.push(call);
+      }),
+  );
+  return state;
+}
+
+/** The n-th call of the fake server (it must exist). */
+function nthCall(state: ReturnType<typeof controlledServer>, n: number) {
+  const call = state.calls[n];
+  if (!call) throw new Error(`update_driver_position call ${n} was not made`);
+  return call;
+}
+
+async function succeed(call: { succeed: () => void }) {
+  await act(async () => call.succeed());
+  await advance(0);
+}
+
+/** Settles every write still on its way, the newest request first, until none is left. */
+async function settleNewestFirst(state: ReturnType<typeof controlledServer>) {
+  for (let i = 0; i < 20; i++) {
+    const open = state.calls.filter((c) => !c.settled);
+    const newest = open[open.length - 1];
+    if (!newest) return;
+    await succeed(newest);
+  }
+  throw new Error('writes kept coming');
+}
+
+const sentLatitudes = () => updateDriverPosition.mock.calls.map((c) => (c[0] as { latitude: number }).latitude);
+
+describe('one write of the driver position at a time, newest first (TG-77)', () => {
+  beforeEach(resetHarness);
+  afterEach(teardownHarness);
+
+  it('ends on the newest position in the sequence that broke round 2 (seed A, watcher B, watcher C)', async () => {
+    getOnlineStatus.mockReturnValue(true);
+    const srv = controlledServer();
+    getCurrentPositionAsync.mockResolvedValueOnce(fixAt(SPOT_A.lat, SPOT_A.lng, Date.now()));
+
+    await render(true);
+    await advance(0);
+    expect(sentLatitudes()).toEqual([SPOT_A.lat]);
+
+    await advance(2_000);
+    await fireWatcher(fixAt(SPOT_B.lat, SPOT_B.lng, Date.now()));
+    await succeed(nthCall(srv, 0)); // A reaches the server
+    await advance(2_000);
+    await fireWatcher(fixAt(SPOT_C.lat, SPOT_C.lng, Date.now()));
+    // Whatever is still on its way finishes newest request first.
+    await settleNewestFirst(srv);
+
+    expect(srv.server).toEqual(SPOT_C);
+    expect(latest?.location).toMatchObject({ latitude: SPOT_C.lat, longitude: SPOT_C.lng });
+    expect(lastStored()).toEqual([SPOT_C.lat, SPOT_C.lng]);
+    expect(srv.maxInFlight).toBe(1);
+  });
+
+  it('never has two writes on their way, and only the newest waiting one goes out', async () => {
+    getOnlineStatus.mockReturnValue(true);
+    const srv = controlledServer();
+    getCurrentPositionAsync.mockResolvedValueOnce(fixAt(SPOT_A.lat, SPOT_A.lng, Date.now()));
+
+    await render(true);
+    await advance(2_000);
+    await fireWatcher(fixAt(SPOT_B.lat, SPOT_B.lng, Date.now()));
+    await advance(2_000);
+    await fireWatcher(fixAt(SPOT_C.lat, SPOT_C.lng, Date.now()));
+    expect(sentLatitudes()).toEqual([SPOT_A.lat]);
+
+    await succeed(nthCall(srv, 0));
+    // B was overtaken while waiting: it is not written at all.
+    expect(sentLatitudes()).toEqual([SPOT_A.lat, SPOT_C.lat]);
+    await settleNewestFirst(srv);
+
+    expect(srv.server).toEqual(SPOT_C);
+    expect(srv.maxInFlight).toBe(1);
+    expect(latest?.positionStatus).toBe('sent');
+  });
+
+  it('does not send a watcher fix older than the one the server already took', async () => {
+    getOnlineStatus.mockReturnValue(true);
+    getCurrentPositionAsync.mockResolvedValueOnce(fixAt(NOW_SPOT.lat, NOW_SPOT.lng, Date.now()));
+
+    await render(true);
+    await advance(0);
+    expect(updateDriverPosition).toHaveBeenCalledTimes(1);
+
+    // The watcher's first answer is a cached fix from a minute ago.
+    await advance(2_000);
+    await fireWatcher(fixAt(EARLIER_SPOT.lat, EARLIER_SPOT.lng, Date.now() - 60_000));
+    await advance(0);
+
+    expect(updateDriverPosition).toHaveBeenCalledTimes(1);
+    expect(lastSent()).toEqual(expect.objectContaining({ latitude: NOW_SPOT.lat, longitude: NOW_SPOT.lng }));
+  });
+
+  it('sends the waiting position after a write that failed, and only then', async () => {
+    getOnlineStatus.mockReturnValue(true);
+    const srv = controlledServer();
+    getCurrentPositionAsync.mockResolvedValueOnce(fixAt(SPOT_A.lat, SPOT_A.lng, Date.now()));
+
+    await render(true);
+    await advance(2_000);
+    await fireWatcher(fixAt(SPOT_B.lat, SPOT_B.lng, Date.now()));
+    expect(sentLatitudes()).toEqual([SPOT_A.lat]);
+
+    await act(async () => nthCall(srv, 0).fail(new Error('Network request failed')));
+    await advance(0);
+    expect(sentLatitudes()).toEqual([SPOT_A.lat, SPOT_B.lat]);
+
+    await succeed(nthCall(srv, 1));
+    expect(srv.server).toEqual(SPOT_B);
+    expect(latest?.positionStatus).toBe('sent');
+    expect(srv.maxInFlight).toBe(1);
+  });
+
+  it('a write that never settles holds the next one only for the slot time', async () => {
+    getOnlineStatus.mockReturnValue(true);
+    const srv = controlledServer();
+    getCurrentPositionAsync.mockResolvedValueOnce(fixAt(SPOT_A.lat, SPOT_A.lng, Date.now()));
+
+    await render(true);
+    await advance(2_000);
+    await fireWatcher(fixAt(SPOT_B.lat, SPOT_B.lng, Date.now()));
+    await advance(POSITION_WRITE_SLOT_MS - 4_000);
+    expect(sentLatitudes()).toEqual([SPOT_A.lat]);
+
+    await advance(4_000);
+    expect(sentLatitudes()).toEqual([SPOT_A.lat, SPOT_B.lat]);
+    await succeed(nthCall(srv, 1));
+    expect(srv.server).toEqual(SPOT_B);
+    expect(latest?.positionStatus).toBe('sent');
+  });
+
+  it('drops a waiting position of a shift that ended', async () => {
+    getOnlineStatus.mockReturnValue(true);
+    const srv = controlledServer();
+    getCurrentPositionAsync.mockResolvedValueOnce(fixAt(SPOT_A.lat, SPOT_A.lng, Date.now()));
+
+    await render(true);
+    await advance(2_000);
+    await fireWatcher(fixAt(SPOT_B.lat, SPOT_B.lng, Date.now()));
+    await render(false);
+    await succeed(nthCall(srv, 0));
+    await advance(0);
+
+    expect(sentLatitudes()).toEqual([SPOT_A.lat]);
+    expect(latest?.positionStatus).toBe('idle');
+  });
+
+  it('a failed watcher write before any success starts the retry, and the next write clears it', async () => {
+    getOnlineStatus.mockReturnValue(true);
+    const current = deferred<ReturnType<typeof fixAt>>();
+    getCurrentPositionAsync.mockReturnValueOnce(current.promise);
+    const askedAt = Date.now();
+    updateDriverPosition.mockRejectedValueOnce(new Error('Network request failed'));
+
+    await render(true);
+    await advance(2_000);
+    await fireWatcher(fixAt(NOW_SPOT.lat, NOW_SPOT.lng, Date.now()));
+    await advance(0);
+    expect(latest?.positionStatus).toBe('send_failed');
+
+    // The first position arrives late (older than the watcher's): the watcher's goes out instead.
+    await act(async () => current.resolve(fixAt(EARLIER_SPOT.lat, EARLIER_SPOT.lng, askedAt)));
+    await advance(0);
+
+    expect(updateDriverPosition).toHaveBeenCalledTimes(2);
+    expect(lastSent()).toEqual(expect.objectContaining({ latitude: NOW_SPOT.lat, longitude: NOW_SPOT.lng }));
+    expect(latest?.positionStatus).toBe('sent');
+  });
+});
+
+describe('createPositionWriter (TG-77)', () => {
+  beforeEach(resetHarness);
+  afterEach(teardownHarness);
+
+  function pendingWrite(shift: number, at: number, log: string[]) {
+    let release!: () => void;
+    let refuse!: (err: Error) => void;
+    const write = {
+      shift,
+      at,
+      send: () =>
+        new Promise<void>((resolve, reject) => {
+          log.push(`send ${at}`);
+          release = resolve;
+          refuse = reject;
+        }),
+    };
+    return { write, release: () => release(), refuse: (err: Error) => refuse(err) };
+  }
+
+  it('keeps only the newest waiting write by fix time, whatever the order it came in', async () => {
+    const log: string[] = [];
+    const writer = createPositionWriter(() => 1);
+    const first = pendingWrite(1, 100, log);
+    const newer = pendingWrite(1, 300, log);
+    const older = pendingWrite(1, 200, log);
+    void writer.submit(first.write);
+    const newerOutcome = writer.submit(newer.write);
+    const olderOutcome = writer.submit(older.write);
+    await expect(olderOutcome).resolves.toBe('superseded');
+
+    first.release();
+    await advance(0);
+    expect(log).toEqual(['send 100', 'send 300']);
+    newer.release();
+    await expect(newerOutcome).resolves.toBe('sent');
+  });
+
+  it('never sends a fix that is not newer than the last one sent, but a failed one does not count', async () => {
+    const log: string[] = [];
+    const writer = createPositionWriter(() => 1);
+    const sent = pendingWrite(1, 500, log);
+    const sentOutcome = writer.submit(sent.write);
+    sent.release();
+    await expect(sentOutcome).resolves.toBe('sent');
+
+    const stale = pendingWrite(1, 400, log);
+    await expect(writer.submit(stale.write)).resolves.toBe('superseded');
+
+    const failing = pendingWrite(1, 900, log);
+    const failingOutcome = writer.submit(failing.write);
+    failing.refuse(new Error('down'));
+    await expect(failingOutcome).resolves.toBe('failed');
+
+    const retry = pendingWrite(1, 800, log);
+    const retryOutcome = writer.submit(retry.write);
+    retry.release();
+    await expect(retryOutcome).resolves.toBe('sent');
+    expect(log).toEqual(['send 500', 'send 900', 'send 800']);
+  });
+
+  it('a callback that throws does not stop the next write', async () => {
+    const log: string[] = [];
+    const writer = createPositionWriter(() => 1);
+    const first = pendingWrite(1, 100, log);
+    void writer.submit({
+      ...first.write,
+      onSent: () => {
+        throw new Error('callback bug');
+      },
+    });
+    const next = pendingWrite(1, 200, log);
+    const nextOutcome = writer.submit(next.write);
+    first.release();
+    await advance(0);
+    next.release();
+    await expect(nextOutcome).resolves.toBe('sent');
+    expect(log).toEqual(['send 100', 'send 200']);
   });
 });
