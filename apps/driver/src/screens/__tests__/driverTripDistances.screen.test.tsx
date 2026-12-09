@@ -1,0 +1,397 @@
+// ============================================================
+// The driver's trip screen: one distance, one leg, nothing says «Llegaste»
+// before the driver marked it, and the step's action always in view (TG-78).
+//
+// Found on 2026-12-06 (trip a13a8f6c, iOS simulator): «Llegaste al pasajero»
+// at «Aceptado», 24 m from the pickup; «Destino en ~0 min» during the ride; a
+// navigation banner still guiding to the pickup; at the destination four
+// different distances, and a far-pin sheet frozen at «3361 m».
+//
+// These tests render the real DriverTripView with its real hooks (navigation,
+// auto-navigation, the leg's measurement). What is fake: the backend, the
+// routes (straight lines along one street, named after where they go) and the
+// ride actions, which belong to other files and other tests.
+// ============================================================
+
+import { act } from 'react';
+import type { Ride } from '@tricigo/types';
+import type { GeoPoint, NavigationRouteResult, NavigationStep } from '@tricigo/utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { flush, getButton, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+
+vi.mock('expo-speech', () => ({ speak: vi.fn(), stop: vi.fn(async () => undefined) }));
+vi.mock('@react-native-community/netinfo', () => ({
+  default: {
+    addEventListener: () => () => {},
+    fetch: async () => ({ isConnected: true, isInternetReachable: true }),
+  },
+}));
+vi.mock('@/services/locationBackgroundTask', () => ({
+  demoteBgLocationToOnline: vi.fn(async () => {}),
+  stopBgLocationTracking: vi.fn(async () => {}),
+}));
+vi.mock('@/lib/offerLaunch', () => ({ attemptOfferLaunch: vi.fn() }));
+// The passenger's live position is a realtime channel; the map shows it, this sheet does not.
+vi.mock('@/hooks/useRiderLocation', () => ({ useRiderLocation: () => null }));
+
+const dismissFarPinPrompt = vi.fn();
+// The ride actions (advance, cancel) are useDriverRide's, tested on their own. The far-pin
+// prompt stays the store's, so the sheet reacts to it as on the phone.
+vi.mock('@/hooks/useDriverRide', async () => {
+  const { useDriverRideStore: store } = await import('@/stores/ride.store');
+  return {
+    useDriverRideActions: () => ({
+      advanceStatus: vi.fn(),
+      cancelTrip: vi.fn(),
+      isAdvancing: false,
+      farPinPrompt: store((s) => s.farPinPrompt),
+      dismissFarPinPrompt: () => dismissFarPinPrompt(),
+    }),
+  };
+});
+
+// Routes: a straight line along one street, named after the point it goes to.
+vi.mock('@tricigo/utils', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@tricigo/utils')>();
+  return {
+    ...actual,
+    fetchNavigationRoute: async (
+      from: { lat: number; lng: number },
+      to: { lat: number; lng: number },
+      waypoints: { lat: number; lng: number }[] = [],
+    ) => routeAlongStreet(from, to, waypoints),
+  };
+});
+
+import { haversineDistance } from '@tricigo/utils';
+import { rideService } from '@tricigo/api';
+import { DriverTripView } from '@/components/DriverTripView';
+import { useDriverRideStore } from '@/stores/ride.store';
+import { useDriverStore } from '@/stores/driver.store';
+import { useLocationStore } from '@/stores/location.store';
+
+const D = { ns: 'driver' };
+// Shorter than the test's 5 s, so a screen that never gets there fails with what it shows.
+const WAIT_MS = 3000;
+const RIDE_ID = '00000000-0000-4000-8000-00000000a078';
+
+// An east–west street at latitude 23.13. Meters per degree of longitude there, on the
+// sphere haversineDistance uses.
+const LAT = 23.13;
+const M_PER_DEG = ((6_371_000 * Math.PI) / 180) * Math.cos((LAT * Math.PI) / 180);
+const PICKUP: GeoPoint = { latitude: LAT, longitude: -82.38 };
+const DROPOFF: GeoPoint = { latitude: LAT, longitude: -82.347 }; // ≈ 3.4 km east of the pickup
+const westOf = (p: GeoPoint, meters: number): GeoPoint => ({ latitude: p.latitude, longitude: p.longitude - meters / M_PER_DEG });
+
+const routeRequests: { to: GeoPoint }[] = [];
+
+function routeAlongStreet(
+  from: { lat: number; lng: number },
+  to: { lat: number; lng: number },
+  waypoints: { lat: number; lng: number }[],
+): NavigationRouteResult {
+  routeRequests.push({ to: { latitude: to.lat, longitude: to.lng } });
+  const points = [from, ...waypoints, to];
+  const coordinates: [number, number][] = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i]!;
+    const b = points[i + 1]!;
+    for (let k = 0; k < 10; k++) coordinates.push([a.lat + ((b.lat - a.lat) * k) / 10, a.lng + ((b.lng - a.lng) * k) / 10]);
+  }
+  coordinates.push([to.lat, to.lng]);
+  let distance_m = 0;
+  for (let i = 1; i < coordinates.length; i++) {
+    const [aLat, aLng] = coordinates[i - 1]!;
+    const [bLat, bLng] = coordinates[i]!;
+    distance_m += haversineDistance({ latitude: aLat, longitude: aLng }, { latitude: bLat, longitude: bLng });
+  }
+  const duration_s = distance_m / (25_000 / 3600);
+  const street = Math.abs(to.lng - PICKUP.longitude) < 1e-7 ? 'Calle Recogida' : 'Calle Destino';
+  const midIdx = Math.floor(coordinates.length / 2);
+  const step = (partial: Partial<NavigationStep>): NavigationStep => ({
+    distance_m: 0,
+    duration_s: 0,
+    name: '',
+    maneuver_type: 'continue',
+    maneuver_modifier: '',
+    maneuver_location: coordinates[0]!,
+    geometry: [],
+    ...partial,
+  });
+  return {
+    coordinates,
+    distance_m,
+    duration_s,
+    steps: [
+      step({
+        name: street,
+        maneuver_type: 'depart',
+        distance_m: distance_m / 2,
+        duration_s: duration_s / 2,
+        maneuver_location: coordinates[0]!,
+        geometry: coordinates.slice(0, midIdx + 1),
+      }),
+      step({
+        name: street,
+        maneuver_type: 'turn',
+        maneuver_modifier: 'right',
+        distance_m: distance_m / 2,
+        duration_s: duration_s / 2,
+        maneuver_location: coordinates[midIdx]!,
+        geometry: coordinates.slice(midIdx),
+      }),
+      step({ maneuver_type: 'arrive', maneuver_location: [to.lat, to.lng], geometry: [[to.lat, to.lng]] }),
+    ],
+  };
+}
+
+function ride(status: Ride['status'], fields: Partial<Ride> = {}): Ride {
+  return {
+    id: RIDE_ID,
+    customer_id: '00000000-0000-4000-8000-00000000c078',
+    driver_id: 'drv-1',
+    status,
+    service_type: 'triciclo_basico',
+    ride_mode: 'passenger',
+    payment_method: 'cash',
+    estimated_fare_cup: 2500,
+    estimated_distance_m: 3400,
+    pickup_location: PICKUP,
+    dropoff_location: DROPOFF,
+    pickup_address: 'Calle Recogida 1',
+    dropoff_address: 'Calle Destino 2',
+    pickup_notes: null,
+    dropoff_notes: null,
+    driver_gps_status: null,
+    next_ride_id: null,
+    scheduled_at: null,
+    tip_amount: 0,
+    ...fields,
+  } as unknown as Ride;
+}
+
+async function setRide(status: Ride['status'], fields: Partial<Ride> = {}) {
+  await act(async () => {
+    useDriverRideStore.setState({ activeTrip: ride(status, fields) });
+  });
+  await flush();
+}
+
+async function moveDriverTo(p: GeoPoint) {
+  await act(async () => {
+    useLocationStore.setState({ latitude: p.latitude, longitude: p.longitude });
+  });
+  await flush();
+}
+
+function navBanner(): string | null {
+  return document.querySelector('[data-testid="nav-banner"]')?.textContent ?? null;
+}
+
+/** «~N min · D» on the banner's right side, split. */
+function bannerRemaining(): { minutes: number; distance: string } {
+  const text = document.querySelector('[data-testid="nav-remaining"]')?.textContent ?? '';
+  const m = /^~(\d+) min · (.+)$/.exec(text.trim());
+  if (!m) throw new Error(`No remaining distance on the banner. Banner: «${navBanner()}»`);
+  return { minutes: Number(m[1]), distance: m[2]! };
+}
+
+/** «1.2 km» → 1200, «599 m» → 599. */
+function meters(text: string | null | undefined): number {
+  const m = /^([\d.]+) (km|m)$/.exec((text ?? '').trim());
+  if (!m) throw new Error(`Not a distance: «${text}»`);
+  return Number(m[1]) * (m[2] === 'km' ? 1000 : 1);
+}
+
+function stepDistance(): string | null {
+  return document.querySelector('[data-testid="nav-step-distance"]')?.textContent ?? null;
+}
+
+/**
+ * react-native-web unmounts a modal that fades out when its CSS animation ends; jsdom
+ * runs no animation, so the test ends it the way the browser would. The animated
+ * element is an ancestor of the modal's content and only listens to its own event, so
+ * each ancestor gets one. jsdom has no AnimationEvent, so React listens to the
+ * webkit name; both are sent.
+ */
+async function endModalAnimations() {
+  await act(async () => {
+    document.querySelectorAll('[aria-modal="true"]').forEach((content) => {
+      for (let el = content.parentElement; el && el !== document.body; el = el.parentElement) {
+        for (const type of ['animationend', 'webkitAnimationEnd']) el.dispatchEvent(new Event(type, { bubbles: true }));
+      }
+    });
+  });
+}
+
+function footerText(): string {
+  return document.querySelector('[data-testid="sheet-footer"]')?.textContent ?? '';
+}
+
+beforeEach(() => {
+  routeRequests.length = 0;
+  const backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  // Waypoint changes arrive by realtime; a channel that is never joined opens no socket.
+  vi.spyOn(rideService, 'subscribeToWaypoints').mockImplementation(
+    () => backend.client.channel(`screen-test-waypoints-${Math.random()}`) as never,
+  );
+  vi.spyOn(rideService, 'getRideWaypoints').mockResolvedValue([]);
+  useDriverStore.setState({ profile: { id: 'drv-1', user_id: 'usr-1' } as never });
+  useDriverRideStore.setState({ activeTrip: null, isAdvancing: false, farPinPrompt: null });
+  useLocationStore.setState({ latitude: null, longitude: null, heading: null });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('driver trip screen (TG-78)', () => {
+  it('24 m from the pickup, just accepted: nothing says «llegaste», and «Voy en camino» is in the pinned footer', async () => {
+    useLocationStore.setState({ ...westOf(PICKUP, 24), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('accepted') });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(navBanner()).toContain('Calle Recogida'), WAIT_MS);
+
+    expect(screenText()).not.toMatch(/llegaste/i);
+    // The route's end is named by its leg: «Llegada al punto de recogida».
+    expect(navBanner()).toContain(tr('nav.arrive_pickup', D));
+    expect(footerText()).toContain(tr('trip.action_en_route', D));
+    expect(getButton(tr('trip.action_en_route', D))).toBeTruthy();
+  });
+
+  it('heading to the pickup, the title and the banner show the same minutes and distance, live', async () => {
+    useLocationStore.setState({ ...westOf(PICKUP, 1200), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('driver_en_route') });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(navBanner()).toContain('Calle Recogida'), WAIT_MS);
+
+    const far = bannerRemaining();
+    expect(far.distance).toBe('1.2 km');
+    expect(screenText()).toContain(`${tr('trip.eta_driver_to_pickup', { ...D, minutes: far.minutes })} · ${far.distance}`);
+    // The route turns halfway: ≈ 600 m are left of the first step.
+    expect(meters(stepDistance())).toBeCloseTo(600, -1);
+
+    await moveDriverTo(westOf(PICKUP, 900));
+    const near = bannerRemaining();
+    expect(meters(near.distance)).toBeCloseTo(900, -1);
+    expect(screenText()).toContain(`${tr('trip.eta_driver_to_pickup', { ...D, minutes: near.minutes })} · ${near.distance}`);
+    expect(meters(stepDistance())).toBeCloseTo(300, -1);
+  });
+
+  it('the ride starts where the pickup navigation was: the banner goes to the destination and the title never says ~0 min', async () => {
+    useLocationStore.setState({ ...westOf(PICKUP, 24), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('accepted') });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(navBanner()).toContain('Calle Recogida'), WAIT_MS);
+
+    await setRide('arrived_at_pickup', { driver_arrived_at: new Date().toISOString() });
+    // The arrival is marked: the pickup navigation is over.
+    await waitFor(() => expect(navBanner()).toBeNull(), WAIT_MS);
+    expect(screenText()).toContain(tr('trip.eta_driver_arrived', D));
+
+    await setRide('in_progress', { driver_arrived_at: new Date().toISOString(), pickup_at: new Date().toISOString() });
+    await waitFor(() => expect(navBanner()).toContain('Calle Destino'), WAIT_MS);
+    expect(navBanner()).not.toContain('Calle Recogida');
+    expect(routeRequests.at(-1)?.to).toEqual(DROPOFF);
+
+    const trip = bannerRemaining();
+    expect(trip.minutes).toBeGreaterThanOrEqual(1);
+    expect(screenText()).toContain(`${tr('trip.eta_to_destination', { ...D, minutes: trip.minutes })} · ${trip.distance}`);
+    expect(screenText()).not.toMatch(/~0 min/);
+    expect(screenText()).not.toMatch(/llegaste/i);
+  });
+
+  it('30 m from the destination, before marking it: the finish banner asks, nothing says «llegaste»', async () => {
+    useLocationStore.setState({ ...westOf(DROPOFF, 30), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', { pickup_at: new Date().toISOString() }) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(screenText()).toContain(tr('trip.finish_banner_title', D)), WAIT_MS);
+    await waitFor(() => expect(navBanner()).toContain(tr('nav.arrive_dropoff', D)), WAIT_MS);
+
+    expect(screenText()).not.toMatch(/llegaste/i);
+    expect(footerText()).toContain(tr('trip.action_arrived_destination', D));
+  });
+
+  it('once the arrival at the destination is marked: «Llegaste al destino», no navigation and no way to start one', async () => {
+    useLocationStore.setState({ ...westOf(DROPOFF, 30), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('arrived_at_destination', { pickup_at: new Date().toISOString() }) });
+    await renderScreen(DriverTripView);
+    await flush();
+
+    // The title's copy has no locale entry: the screen shows its default.
+    expect(screenText()).toContain('Llegaste al destino');
+    expect(navBanner()).toBeNull();
+    expect(routeRequests).toHaveLength(0);
+    // The toolbar's «Maps» and «Guía» (defaults too) are gone: there is no point left to go to.
+    expect(screenText()).not.toContain('Guía');
+    expect(screenText()).not.toContain('Maps');
+    expect(footerText()).toContain(tr('trip.action_finish', D));
+  });
+
+  it('the far-pin sheet shows the title\'s distance, follows the driver and closes near the pin', async () => {
+    useLocationStore.setState({ ...westOf(DROPOFF, 3361), heading: null });
+    useDriverRideStore.setState({
+      activeTrip: ride('in_progress', { pickup_at: new Date().toISOString() }),
+      farPinPrompt: { distanceM: 3361 },
+    });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(navBanner()).toContain('Calle Destino'), WAIT_MS);
+
+    const first = bannerRemaining();
+    expect(screenText()).toContain(tr('trip.far_pin_title', D));
+    expect(screenText()).toContain(tr('trip.far_pin_body_distance', { ...D, distance: first.distance }));
+    expect(screenText()).not.toContain('3361 m');
+
+    await moveDriverTo(westOf(DROPOFF, 900));
+    const closer = bannerRemaining();
+    expect(meters(closer.distance)).toBeCloseTo(900, -1);
+    expect(screenText()).toContain(tr('trip.far_pin_body_distance', { ...D, distance: closer.distance }));
+
+    await moveDriverTo(westOf(DROPOFF, 60));
+    await waitFor(() => expect(useDriverRideStore.getState().farPinPrompt).toBeNull(), WAIT_MS);
+    await endModalAnimations();
+    expect(screenText()).not.toContain(tr('trip.far_pin_title', D));
+    // Closing by itself is not the driver canceling: nothing is logged as such.
+    expect(dismissFarPinPrompt).not.toHaveBeenCalled();
+  });
+
+  it('the far-pin sheet closes when the ride leaves in_progress', async () => {
+    useLocationStore.setState({ ...westOf(DROPOFF, 3361), heading: null });
+    useDriverRideStore.setState({
+      activeTrip: ride('in_progress', { pickup_at: new Date().toISOString() }),
+      farPinPrompt: { distanceM: 3361 },
+    });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(screenText()).toContain(tr('trip.far_pin_title', D)), WAIT_MS);
+
+    await setRide('arrived_at_destination', { pickup_at: new Date().toISOString() });
+    await waitFor(() => expect(useDriverRideStore.getState().farPinPrompt).toBeNull(), WAIT_MS);
+    await endModalAnimations();
+    expect(screenText()).not.toContain(tr('trip.far_pin_title', D));
+    expect(dismissFarPinPrompt).not.toHaveBeenCalled();
+  });
+
+  it('heading to a stop: «Llegué a Parada 1» is the pinned action', async () => {
+    const STOP: GeoPoint = westOf(DROPOFF, 1500);
+    vi.spyOn(rideService, 'getRideWaypoints').mockResolvedValue([
+      {
+        id: 'wp-1',
+        address: 'Parada uno',
+        sort_order: 1,
+        latitude: STOP.latitude,
+        longitude: STOP.longitude,
+        arrived_at: null,
+        departed_at: null,
+      },
+    ] as never);
+    useLocationStore.setState({ ...PICKUP, heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', { pickup_at: new Date().toISOString() }) });
+    await renderScreen(DriverTripView);
+
+    await waitFor(() => expect(footerText()).toContain(tr('trip.arrive_at_stop', { ...D, n: 1 })), WAIT_MS);
+    expect(footerText()).not.toContain(tr('trip.action_arrived_destination', D));
+  });
+});
