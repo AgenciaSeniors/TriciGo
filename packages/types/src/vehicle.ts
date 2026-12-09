@@ -30,7 +30,10 @@ export interface Vehicle {
   updated_at: string;
   // 00729. Optional: inserts do not send them, and rows read before the migration do not have them.
   review_status?: VehicleReviewStatus;
-  /** Why a reviewer rejected it, shown to the driver. */
+  /**
+   * Why a reviewer rejected it, shown to the driver. Not a column of vehicles:
+   * driverService.getVehicles reads it from vehicle_review_notes.
+   */
   review_reason?: string | null;
   reviewed_at?: string | null;
   /** Deleted by the driver, or replaced by a redone registration. The row stays for old rides. */

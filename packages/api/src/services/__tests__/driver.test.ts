@@ -1564,6 +1564,41 @@ describe('driverService: several vehicles (00729)', () => {
 
       await expect(driverService.getVehicles('d-1')).rejects.toEqual(err);
     });
+    it("adds the reviewer's note to a rejected vehicle, from vehicle_review_notes", async () => {
+      const rows = [
+        { id: 'v-1', is_active: true, review_status: 'approved' },
+        { id: 'v-2', is_active: false, review_status: 'rejected' },
+      ];
+      const notes = createMockQueryChain({
+        data: [{ vehicle_id: 'v-2', review_reason: 'La foto no deja ver la chapa' }],
+        error: null,
+      });
+      mockFrom.mockReturnValueOnce(createMockQueryChain({ data: rows, error: null })).mockReturnValueOnce(notes);
+
+      await expect(driverService.getVehicles('d-1')).resolves.toEqual([
+        rows[0],
+        { ...rows[1], review_reason: 'La foto no deja ver la chapa' },
+      ]);
+      expect(mockFrom).toHaveBeenNthCalledWith(2, 'vehicle_review_notes');
+      expect(notes.in).toHaveBeenCalledWith('vehicle_id', ['v-2']);
+    });
+
+    it('does not read notes when no vehicle is rejected', async () => {
+      const rows = [{ id: 'v-1', is_active: true, review_status: 'approved' }];
+      mockFrom.mockReturnValueOnce(createMockQueryChain({ data: rows, error: null }));
+
+      await expect(driverService.getVehicles('d-1')).resolves.toEqual(rows);
+      expect(mockFrom).toHaveBeenCalledTimes(1);
+    });
+
+    it('still lists the vehicles when the notes cannot be read', async () => {
+      const rows = [{ id: 'v-2', is_active: false, review_status: 'rejected' }];
+      mockFrom
+        .mockReturnValueOnce(createMockQueryChain({ data: rows, error: null }))
+        .mockReturnValueOnce(createMockQueryChain({ data: null, error: { code: 'PGRST205', message: 'x' } }));
+
+      await expect(driverService.getVehicles('d-1')).resolves.toEqual(rows);
+    });
   });
 
   describe('setCurrentVehicle', () => {
@@ -1585,6 +1620,23 @@ describe('driverService: several vehicles (00729)', () => {
         name: 'AppError',
         code: 'DRIVER_ONLINE',
         message: 'Desconéctate para cambiar de vehículo.',
+      });
+    });
+
+    it('tells a Moto Deportiva pilot why he cannot work with an auto', async () => {
+      mockRpc.mockResolvedValueOnce({
+        data: null,
+        error: {
+          code: 'P0001',
+          message: 'Como piloto de Moto Deportiva solo puedes trabajar con una moto.',
+          details: 'pilot_needs_moto',
+        },
+      });
+
+      await expect(driverService.setCurrentVehicle('v-2')).rejects.toMatchObject({
+        name: 'AppError',
+        code: 'PILOT_NEEDS_MOTO',
+        message: 'Como piloto de Moto Deportiva solo puedes trabajar con una moto.',
       });
     });
 

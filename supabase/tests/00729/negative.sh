@@ -89,5 +89,9 @@ expect_fail_edited "N12 a guard body that is not the one of git" \
   "s/MESSAGE = 'Ese vehículo fue eliminado.',\$/MESSAGE = 'Este vehículo fue eliminado.',/" \
   "bodies are not the ones of git: public.tg_vehicles_client_guard()"
 
+expect_fail_edited "N13 review notes clients can write"   "s/^GRANT SELECT ON public.vehicle_review_notes TO authenticated;/GRANT SELECT, INSERT ON public.vehicle_review_notes TO authenticated;/"   "vehicle_review_notes is open to clients"
+
+expect_fail "N14 a review note left on the vehicle row"   "SET ROLE postgres; ALTER TABLE public.vehicles ADD COLUMN review_reason text;"   "vehicles keeps a review note that passengers could read"
+
 "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1
 exit $failed

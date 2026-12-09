@@ -7,7 +7,8 @@
 --   _ops_target_refusal, _ops_user_push (00672); is_ops_staff (00668); _ops_acting_on (00671);
 --   log_rpc_attempt (00123); check_rate_limit (00105); _third_party_person_name (00635);
 --   _vehicle_types_for_service (00669); the 00713 helpers and triggers; dead_driver_releases and
---   _reclaim_released_ride (00686); the other driver_profiles triggers (00434, 00540, 00629).
+--   _reclaim_released_ride (00686); the other driver_profiles triggers (00434, 00540, 00629);
+--   moto_deportiva_pilots (00679).
 -- net.http_post records what it would send. A non-superuser role named postgres owns everything,
 -- as in prod; run.sh applies the migration as that role.
 SET client_min_messages = warning;
@@ -426,6 +427,15 @@ CREATE INDEX IF NOT EXISTS dead_driver_releases_open_by_driver
   WHERE reclaimed_at IS NULL;
 ALTER TABLE public.dead_driver_releases ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.dead_driver_releases FROM PUBLIC, anon, authenticated;
+
+-- moto_deportiva_pilots (00679): set_current_vehicle and ops_review_vehicle read it.
+CREATE TABLE IF NOT EXISTS public.moto_deportiva_pilots (
+  driver_profile_id uuid PRIMARY KEY REFERENCES public.driver_profiles(id) ON DELETE CASCADE,
+  added_by uuid,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.moto_deportiva_pilots ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.moto_deportiva_pilots FROM anon, authenticated;
 
 -- _ops_user_push and _ops_target_refusal (00672)
 CREATE OR REPLACE FUNCTION public._ops_user_push(p_rpc text, p_target uuid, p_user_id uuid,

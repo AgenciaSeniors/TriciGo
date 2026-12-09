@@ -86,6 +86,29 @@ async function skipWithoutSession(supabase: ReturnType<typeof getSupabaseClient>
 
 import { transformRideCoordinates } from './_ride-coordinates';
 
+/**
+ * 00729: why a reviewer rejected a vehicle is in vehicle_review_notes, which
+ * only its driver reads (a passenger reads the vehicle row of his rides, so the
+ * note is not on it). Fills `review_reason` of the rejected ones. Without the
+ * note (an error, the table not there yet) the card says "Rechazado" alone.
+ */
+async function withReviewNotes(vehicles: Vehicle[]): Promise<Vehicle[]> {
+  const rejected = vehicles.filter((v) => v.review_status === 'rejected').map((v) => v.id);
+  if (rejected.length === 0) return vehicles;
+  const { data, error } = await getSupabaseClient()
+    .from('vehicle_review_notes')
+    .select('vehicle_id, review_reason')
+    .in('vehicle_id', rejected);
+  if (error || !data) {
+    if (error) logger.warn('[driverService] vehicle review notes not read', { code: error.code });
+    return vehicles;
+  }
+  const notes = new Map(
+    (data as { vehicle_id: string; review_reason: string }[]).map((n) => [n.vehicle_id, n.review_reason]),
+  );
+  return vehicles.map((v) => (notes.has(v.id) ? { ...v, review_reason: notes.get(v.id) ?? null } : v));
+}
+
 // 00650 and 00729: the vehicle and document guards, and the vehicle choice,
 // refuse with a Spanish MESSAGE and a code in DETAIL. Surface that reason
 // instead of the generic error toast.
@@ -109,6 +132,7 @@ const DRIVER_GUARD_CODES = new Set([
   'vehicle_not_found',
   'driver_online',
   'driver_on_ride',
+  'pilot_needs_moto',
 ]);
 
 /** PostgREST does not know this column yet (its migration is not applied). */
@@ -350,7 +374,7 @@ export const driverService = {
       }
       throw error;
     }
-    return (data ?? []) as Vehicle[];
+    return withReviewNotes((data ?? []) as Vehicle[]);
   },
 
   /**

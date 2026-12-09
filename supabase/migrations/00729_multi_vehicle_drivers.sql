@@ -12,8 +12,9 @@
 -- What changes is who can make a vehicle active: for an approved or suspended driver it is always
 -- one vehicle, approved (a unique index, the guard, and a check after every write of vehicles).
 --
--- 1. vehicles: review_status, review_reason, reviewed_by, reviewed_at, removed_at, has_plate,
---    plate_key. driver_documents.vehicle_id.
+-- 1. vehicles: review_status, reviewed_at, removed_at, has_plate, plate_key.
+--    driver_documents.vehicle_id. vehicle_review_notes: why a vehicle was rejected, for its driver
+--    only (a passenger reads the vehicle row of his rides, 00713, so the note is not on it).
 -- 2. Backfill, on the first application only (run again, it would take the vehicles added since for
 --    rows of a redone onboarding): the chosen vehicle of every approved or suspended driver is
 --    approved; every inactive vehicle was replaced by a redone registration and is removed; motos and triciclos with a filler
@@ -55,7 +56,12 @@
 --
 -- Rehearsal: supabase/tests/00729/run.sh, negative.sh, race.sh and reapply.sh.
 
-SET lock_timeout = '5s';
+-- Half of prod's deadlock_timeout (1 s): the app takes these tables in both orders (dispatch reads
+-- vehicles and then writes driver_profiles; a driver going online locks his profile and then reads
+-- vehicles), so no order avoids every lock cycle. In one, this migration gives up first (55P03) and
+-- rolls back whole, instead of the deadlock detector failing a passenger's request. Apply it at a
+-- quiet hour and run it again on 55P03 or 40P01 (00668 did the same).
+SET lock_timeout = '500ms';
 
 -- driver_profiles before vehicles: a driver going online locks his profile and then reads vehicles,
 -- and this lock makes him wait before he reaches vehicles. A vehicle write locks the vehicle and
@@ -77,7 +83,7 @@ BEGIN
   END IF;
   SELECT md5(replace(prosrc, chr(13), '')) INTO v_md5 FROM pg_proc
   WHERE oid = 'public.tg_vehicles_client_guard()'::regprocedure;
-  IF v_md5 NOT IN ('e73b942bf8f3cebb15de8cd8d2b46ae2', '70d55c4c8c93edcf0981efab231e8945') THEN
+  IF v_md5 IS NULL OR v_md5 NOT IN ('e73b942bf8f3cebb15de8cd8d2b46ae2', '3d96704ec1d9b4475b5a88b26f352abc') THEN
     RAISE EXCEPTION '00729: tg_vehicles_client_guard has an unknown body (md5 %): not replaced', v_md5;
   END IF;
   -- The backfill (section 3) runs on the first application only: run again, it would take the
@@ -122,8 +128,6 @@ $fn$;
 -- 1. Columns -----------------------------------------------------------------------------------
 ALTER TABLE public.vehicles
   ADD COLUMN IF NOT EXISTS review_status text NOT NULL DEFAULT 'pending',
-  ADD COLUMN IF NOT EXISTS review_reason text,
-  ADD COLUMN IF NOT EXISTS reviewed_by uuid,
   ADD COLUMN IF NOT EXISTS reviewed_at timestamptz,
   ADD COLUMN IF NOT EXISTS removed_at timestamptz,
   ADD COLUMN IF NOT EXISTS has_plate boolean NOT NULL DEFAULT true,
@@ -141,6 +145,32 @@ COMMENT ON COLUMN public.vehicles.plate_key IS
 
 ALTER TABLE public.driver_documents
   ADD COLUMN IF NOT EXISTS vehicle_id uuid REFERENCES public.vehicles(id) ON DELETE SET NULL;
+
+-- Why a vehicle was rejected, as the reviewer wrote it for its driver. Not a column of vehicles:
+-- v_select (00713) lets a passenger read the vehicle row of any of his rides, and this is free text
+-- about the driver's papers. Written only by ops_review_vehicle; who reviewed is in admin_actions.
+CREATE TABLE IF NOT EXISTS public.vehicle_review_notes (
+  vehicle_id uuid PRIMARY KEY REFERENCES public.vehicles(id) ON DELETE CASCADE,
+  driver_id uuid NOT NULL REFERENCES public.driver_profiles(id) ON DELETE CASCADE,
+  review_reason text NOT NULL,
+  reviewed_by uuid,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+COMMENT ON TABLE public.vehicle_review_notes IS
+  '00729: the reason of a vehicle''s rejection, readable by its driver only. Shown while the vehicle is rejected.';
+ALTER TABLE public.vehicle_review_notes ENABLE ROW LEVEL SECURITY;
+DO $policy$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid = 'public.vehicle_review_notes'::regclass
+                 AND polname = 'vehicle_review_notes_own') THEN
+    CREATE POLICY vehicle_review_notes_own ON public.vehicle_review_notes FOR SELECT TO authenticated
+      USING (driver_id IN (SELECT dp.id FROM public.driver_profiles dp WHERE dp.user_id = (SELECT auth.uid())));
+  END IF;
+END
+$policy$;
+REVOKE ALL ON public.vehicle_review_notes FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.vehicle_review_notes TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.vehicle_review_notes TO service_role;
 CREATE INDEX IF NOT EXISTS idx_driver_documents_vehicle_id
   ON public.driver_documents (vehicle_id) WHERE vehicle_id IS NOT NULL;
 COMMENT ON COLUMN public.driver_documents.vehicle_id IS
@@ -290,6 +320,19 @@ BEGIN
   END IF;
   v_client := auth.uid() IS NOT NULL AND NOT public.is_admin();
 
+  -- A client writes only his own vehicles. Row-level security checks an insert after this trigger,
+  -- so without this a passenger could learn another driver's state (suspended, three vehicles) from
+  -- the error, and take his profile's lock.
+  IF v_client AND NOT EXISTS (SELECT 1 FROM driver_profiles dp
+                              WHERE dp.id = NEW.driver_id AND dp.user_id = auth.uid()) THEN
+    IF TG_OP = 'UPDATE' THEN
+      RAISE EXCEPTION USING ERRCODE = 'P0001',
+        MESSAGE = 'Un vehículo no se puede pasar a otra cuenta.',
+        DETAIL = 'vehicle_owner_locked';
+    END IF;
+    RETURN NEW;  -- v_insert refuses it
+  END IF;
+
   -- Locks the profile: the status read here holds until the end, and a choice or a review of the
   -- same driver waits (00650).
   SELECT dp.status::text INTO v_status FROM driver_profiles dp WHERE dp.id = NEW.driver_id FOR UPDATE;
@@ -320,8 +363,6 @@ BEGIN
   -- What only the review, the choice and the removal write.
   IF TG_OP = 'INSERT' THEN
     NEW.review_status := 'pending';
-    NEW.review_reason := NULL;
-    NEW.reviewed_by := NULL;
     NEW.reviewed_at := NULL;
     NEW.plate_key := NULL;
     NEW.removed_at := NULL;
@@ -342,8 +383,6 @@ BEGIN
         DETAIL = 'vehicle_active_locked';
     END IF;
     NEW.review_status := OLD.review_status;
-    NEW.review_reason := OLD.review_reason;
-    NEW.reviewed_by := OLD.reviewed_by;
     NEW.reviewed_at := OLD.reviewed_at;
     NEW.plate_key := OLD.plate_key;
     NEW.removed_at := OLD.removed_at;
@@ -375,8 +414,24 @@ BEGIN
       DETAIL = 'vehicle_plate_required';
   END IF;
 
-  -- Not approved yet: the vehicle is reviewed with the rest of the profile.
+  -- A new type, or a different real plate (adding or removing it included). Without a plate the
+  -- text does not count: an app before 00729 cannot leave "Sin chapa" in its form and retypes a
+  -- filler, which the plate trigger turns back into "Sin chapa".
+  IF TG_OP = 'UPDATE' THEN
+    v_review := NEW.type IS DISTINCT FROM OLD.type OR NEW.has_plate IS DISTINCT FROM OLD.has_plate
+                OR CASE WHEN NEW.has_plate THEN public._plate_key(NEW.plate_number) END
+                   IS DISTINCT FROM CASE WHEN OLD.has_plate THEN public._plate_key(OLD.plate_number) END;
+  END IF;
+
+  -- Not approved yet: the vehicle is reviewed with the rest of the profile. A vehicle approved
+  -- before (a driver sent back to review by a direct write) whose type or plate changes is reviewed
+  -- again: approving the profile approves only the vehicle he works with.
   IF v_status IS NULL OR v_status IN ('pending_verification', 'under_review', 'rejected') THEN
+    IF TG_OP = 'UPDATE' AND v_review AND OLD.review_status = 'approved' THEN
+      NEW.review_status := 'pending';
+      NEW.reviewed_at := NULL;
+      NEW.plate_key := NULL;
+    END IF;
     RETURN NEW;
   END IF;
 
@@ -391,15 +446,11 @@ BEGIN
     RETURN NEW;
   END IF;
 
-  v_review := NEW.type IS DISTINCT FROM OLD.type OR NEW.has_plate IS DISTINCT FROM OLD.has_plate
-              OR public._plate_key(NEW.plate_number) IS DISTINCT FROM public._plate_key(OLD.plate_number);
   IF NOT v_review THEN
     -- Make, model, year, color, capacity, photo and cargo save as they are; a rejected vehicle the
     -- driver corrects goes back to review.
     IF OLD.review_status = 'rejected' THEN
       NEW.review_status := 'pending';
-      NEW.review_reason := NULL;
-      NEW.reviewed_by := NULL;
       NEW.reviewed_at := NULL;
     END IF;
     RETURN NEW;
@@ -429,8 +480,6 @@ BEGIN
      WHERE driver_profile_id = NEW.driver_id AND status = 'pending';
   END IF;
   NEW.review_status := 'pending';
-  NEW.review_reason := NULL;
-  NEW.reviewed_by := NULL;
   NEW.reviewed_at := NULL;
   NEW.plate_key := NULL;
   RETURN NEW;
@@ -550,9 +599,11 @@ DECLARE
 BEGIN
   SELECT dp.status::text INTO v_status FROM driver_profiles dp WHERE dp.id = NEW.driver_id;
 
-  -- 00729 (1): the vehicle an approved or suspended driver works with is approved, whoever writes.
-  -- Dispatch reads "the active vehicle": this keeps a vehicle in review or rejected out of it.
-  IF NEW.is_active AND NEW.review_status <> 'approved' AND v_status IN ('approved', 'suspended') THEN
+  -- 00729 (1): the vehicle an approved driver works with is approved, whoever writes. Dispatch
+  -- reads "the active vehicle" of approved drivers: this keeps a vehicle in review or rejected out
+  -- of it. Not for a suspended driver: one suspended during a 00650 re-review works with a vehicle
+  -- in review, and approving him again approves it with him (driver_profiles_approve_vehicle).
+  IF NEW.is_active AND NEW.review_status <> 'approved' AND v_status = 'approved' THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001',
       MESSAGE = 'Ese vehículo todavía no está aprobado.',
       DETAIL = 'vehicle_not_approved';
@@ -614,10 +665,14 @@ BEGIN
   END IF;
   IF NEW.vehicle_id IS NULL THEN
     -- Apps before 00729 do not send it: the chosen vehicle, else the newest not removed, else none
-    -- yet (the onboarding uploads documents before the vehicle; its registration takes them).
-    SELECT v.id INTO NEW.vehicle_id FROM vehicles v
-     WHERE v.driver_id = NEW.driver_id AND v.removed_at IS NULL
-     ORDER BY v.is_active DESC, v.created_at DESC, v.id DESC LIMIT 1;
+    -- yet (the onboarding uploads documents before the vehicle; its registration takes them). Only
+    -- for a new document: a vehicle deleted with SQL sets its documents' vehicle_id to NULL (ON
+    -- DELETE SET NULL), and they must not move to another vehicle.
+    IF TG_OP = 'INSERT' THEN
+      SELECT v.id INTO NEW.vehicle_id FROM vehicles v
+       WHERE v.driver_id = NEW.driver_id AND v.removed_at IS NULL
+       ORDER BY v.is_active DESC, v.created_at DESC, v.id DESC LIMIT 1;
+    END IF;
   ELSIF NOT EXISTS (SELECT 1 FROM vehicles v WHERE v.id = NEW.vehicle_id AND v.driver_id = NEW.driver_id) THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001',
       MESSAGE = 'No se pudo guardar el documento. Vuelve a subirlo desde la app.',
@@ -626,7 +681,7 @@ BEGIN
   -- A new document for a rejected vehicle sends it back to review.
   IF TG_OP = 'INSERT' AND auth.uid() IS NOT NULL AND NEW.vehicle_id IS NOT NULL THEN
     PERFORM set_config('app.vehicles_internal', '1', true);
-    UPDATE vehicles SET review_status = 'pending', review_reason = NULL, reviewed_by = NULL, reviewed_at = NULL
+    UPDATE vehicles SET review_status = 'pending', reviewed_at = NULL
      WHERE id = NEW.vehicle_id AND review_status = 'rejected' AND removed_at IS NULL;
     PERFORM set_config('app.vehicles_internal', '', true);
   END IF;
@@ -647,8 +702,13 @@ BEGIN
   -- admin edit). The 00491 gate already required an active vehicle.
   PERFORM set_config('app.vehicles_internal', '1', true);
   UPDATE vehicles v
-     SET review_status = 'approved', review_reason = NULL, reviewed_by = auth.uid(), reviewed_at = now(),
+     SET review_status = 'approved', reviewed_at = now(),
+         -- The plate is confirmed only when no other account has it (as the backfill): otherwise the
+         -- queue shows it to confirm, with the other accounts, and a reviewer decides.
          plate_key = CASE WHEN v.has_plate AND NOT public._plate_is_placeholder(public._plate_key(v.plate_number))
+                               AND NOT EXISTS (SELECT 1 FROM vehicles o
+                                               WHERE o.driver_id <> v.driver_id AND o.removed_at IS NULL AND o.has_plate
+                                                 AND public._plate_key(o.plate_number) = public._plate_key(v.plate_number))
                           THEN public._plate_key(v.plate_number) END
    WHERE v.driver_id = NEW.id AND v.is_active AND v.review_status <> 'approved';
   PERFORM set_config('app.vehicles_internal', '', true);
@@ -764,6 +824,14 @@ BEGIN
   IF v_vehicle.review_status <> 'approved' THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'Ese vehículo todavía no está aprobado.',
       DETAIL = 'vehicle_not_approved';
+  END IF;
+  -- A Moto Deportiva pilot gets only Moto Deportiva offers, and that service goes only to motos
+  -- (00679): with another vehicle nobody could reach him, while the card said it was available.
+  IF v_vehicle.type::text <> 'moto'
+     AND EXISTS (SELECT 1 FROM moto_deportiva_pilots WHERE driver_profile_id = v_driver) THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001',
+      MESSAGE = 'Como piloto de Moto Deportiva solo puedes trabajar con una moto.',
+      DETAIL = 'pilot_needs_moto';
   END IF;
   IF v_online THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'Desconéctate para cambiar de vehículo.',
@@ -897,6 +965,7 @@ DECLARE
   v_key text;
   v_choose boolean := false;
   v_confirm boolean;
+  v_pilot_needs_moto boolean := false;
   v_label text;
   v_title text;
   v_body text;
@@ -967,8 +1036,11 @@ BEGIN
        AND public._plate_online_elsewhere(v_key, v_dp.id) THEN
       RETURN jsonb_build_object('error', 'plate_in_use_elsewhere');
     END IF;
-    -- A driver left without a chosen vehicle (his only one went back to review) works with it again.
-    v_choose := NOT v_confirm AND NOT v_dp.is_online
+    -- A driver left without a chosen vehicle (his only one went back to review) works with it again,
+    -- unless he is a Moto Deportiva pilot and it is not a moto (set_current_vehicle refuses it too).
+    v_pilot_needs_moto := v_vehicle.type::text <> 'moto'
+                          AND EXISTS (SELECT 1 FROM moto_deportiva_pilots WHERE driver_profile_id = v_dp.id);
+    v_choose := NOT v_confirm AND NOT v_dp.is_online AND NOT v_pilot_needs_moto
                 AND NOT EXISTS (SELECT 1 FROM vehicles WHERE driver_id = v_dp.id AND is_active);
   END IF;
 
@@ -977,18 +1049,25 @@ BEGIN
   PERFORM set_config('app.vehicles_internal', '1', true);
   IF p_decision = 'approve' THEN
     UPDATE vehicles
-       SET review_status = 'approved', review_reason = NULL, reviewed_by = v_me, reviewed_at = now(),
+       SET review_status = 'approved', reviewed_at = now(),
            plate_key = v_key, is_active = (is_active OR v_choose)
      WHERE id = v_vehicle.id;
     v_title := 'Vehículo aprobado';
     v_body := format('Aprobamos tu %s %s.', v_label,
                      CASE WHEN v_vehicle.has_plate THEN v_vehicle.plate_number ELSE 'sin chapa' END)
               || CASE WHEN v_choose THEN ' Ya puedes conectarte con él.'
+                      WHEN v_pilot_needs_moto THEN ' Como piloto de Moto Deportiva solo puedes trabajar con una moto.'
                       ELSE ' Para trabajar con él, elígelo en «Mis vehículos» cuando estés desconectado.' END;
   ELSE
+    -- Not chosen any more: approving the driver again (a suspended one) must not approve it with him.
     UPDATE vehicles
-       SET review_status = 'rejected', review_reason = v_reason, reviewed_by = v_me, reviewed_at = now(), plate_key = NULL
+       SET review_status = 'rejected', reviewed_at = now(), plate_key = NULL,
+           is_active = false
      WHERE id = v_vehicle.id;
+    INSERT INTO vehicle_review_notes (vehicle_id, driver_id, review_reason, reviewed_by)
+    VALUES (v_vehicle.id, v_dp.id, v_reason, v_me)
+    ON CONFLICT (vehicle_id) DO UPDATE
+      SET review_reason = EXCLUDED.review_reason, reviewed_by = EXCLUDED.reviewed_by, created_at = now();
     v_title := 'Vehículo no aprobado';
     v_body := format('No aprobamos tu %s: %s', v_label, v_reason);
   END IF;
@@ -1039,7 +1118,9 @@ BEGIN
                  'id', v.id, 'driver_id', v.driver_id, 'type', v.type, 'make', v.make, 'model', v.model,
                  'year', v.year, 'color', v.color, 'plate_number', v.plate_number, 'has_plate', v.has_plate,
                  'capacity', v.capacity, 'photo_url', v.photo_url, 'accepts_cargo', v.accepts_cargo,
-                 'is_active', v.is_active, 'review_status', v.review_status, 'review_reason', v.review_reason,
+                 'is_active', v.is_active, 'review_status', v.review_status,
+                 'review_reason', CASE WHEN v.review_status = 'rejected'
+                                       THEN (SELECT n.review_reason FROM vehicle_review_notes n WHERE n.vehicle_id = v.id) END,
                  'reviewed_at', v.reviewed_at, 'removed_at', v.removed_at, 'created_at', v.created_at,
                  'plate_confirmed', v.plate_key IS NOT NULL,
                  'review_token', public._vehicle_review_token(v.id),
@@ -1060,7 +1141,7 @@ BEGIN
                                              'uploaded_at', d.uploaded_at, 'is_verified', d.is_verified)
                      FROM driver_documents d
                     WHERE d.driver_id = v.driver_id AND d.document_type::text = 'drivers_license'
-                    ORDER BY d.uploaded_at DESC LIMIT 1),
+                    ORDER BY d.uploaded_at DESC, d.id DESC LIMIT 1),
                  'same_plate', coalesce((
                    SELECT jsonb_agg(jsonb_build_object('driver_id', o.driver_id, 'vehicle_id', o.id,
                                                        'full_name', ou.full_name, 'review_status', o.review_status,
@@ -1137,7 +1218,7 @@ DECLARE
 BEGIN
   SELECT string_agg(f.fn || ' ' || coalesce(md5(p.prosrc), 'missing'), ', ') INTO v_bad
   FROM (VALUES
-    ('public.tg_vehicles_client_guard()', '70d55c4c8c93edcf0981efab231e8945'),
+    ('public.tg_vehicles_client_guard()', '3d96704ec1d9b4475b5a88b26f352abc'),
     ('public.tg_driver_profiles_protect_admin_fields()', 'a9160b907eafac51bcf394552e6d1fd8'),
     ('public._reclaim_released_ride(uuid)', '69db890d7015f9e184cf981e163b57ed')
   ) AS f(fn, want)
@@ -1147,9 +1228,9 @@ BEGIN
     RAISE EXCEPTION '00729: bodies are not the ones of git: %', v_bad;
   END IF;
 
-  -- One chosen vehicle per driver, approved for an approved or suspended driver.
+  -- One chosen vehicle per driver, approved for an approved driver.
   IF EXISTS (SELECT 1 FROM vehicles v JOIN driver_profiles dp ON dp.id = v.driver_id
-             WHERE v.is_active AND v.review_status <> 'approved' AND dp.status::text IN ('approved', 'suspended')) THEN
+             WHERE v.is_active AND v.review_status <> 'approved' AND dp.status::text = 'approved') THEN
     RAISE EXCEPTION '00729: an approved driver works with a vehicle that is not approved';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = 'public.vehicles'::regclass
@@ -1188,6 +1269,21 @@ BEGIN
       RAISE EXCEPTION '00729: wrong grants on %', v_fn;
     END IF;
   END LOOP;
+
+  -- The review notes: only their driver reads them, and no client writes them.
+  IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.vehicle_review_notes'::regclass)
+     OR has_table_privilege('anon', 'public.vehicle_review_notes', 'SELECT')
+     OR has_table_privilege('authenticated', 'public.vehicle_review_notes', 'INSERT')
+     OR has_table_privilege('authenticated', 'public.vehicle_review_notes', 'UPDATE')
+     OR has_table_privilege('authenticated', 'public.vehicle_review_notes', 'DELETE')
+     OR has_table_privilege('authenticated', 'public.vehicle_review_notes', 'TRUNCATE')
+     OR (SELECT count(*) FROM pg_policy WHERE polrelid = 'public.vehicle_review_notes'::regclass) <> 1 THEN
+    RAISE EXCEPTION '00729: vehicle_review_notes is open to clients';
+  END IF;
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'vehicles'
+             AND column_name IN ('review_reason', 'reviewed_by')) THEN
+    RAISE EXCEPTION '00729: vehicles keeps a review note that passengers could read';
+  END IF;
 END
 $check$;
 

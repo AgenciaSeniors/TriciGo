@@ -500,6 +500,14 @@ BEGIN
   IF v <> 'ok' OR (SELECT review_status FROM public.vehicles WHERE id = 'c0000000-0000-4000-8000-000000000003') <> 'approved' THEN
     PERFORM rehearsal.fail('T8e the make saves without a review', v);
   END IF;
+  -- An app before 00729 cannot leave "Sin chapa" in its form: to save a color it retypes the filler.
+  v := rehearsal.run_as('a0000000-0000-4000-8000-000000000012', $q$
+    UPDATE public.vehicles SET plate_number = 'X12345', color = 'azul' WHERE id = 'c0000000-0000-4000-8000-000000000003'$q$);
+  SELECT * INTO r FROM public.vehicles WHERE id = 'c0000000-0000-4000-8000-000000000003';
+  IF v <> 'ok' OR r.has_plate OR r.plate_number <> 'Sin chapa' OR r.color <> 'azul'
+     OR r.review_status <> 'approved' OR NOT r.is_active THEN
+    PERFORM rehearsal.fail('T8g a filler retyped on a Sin chapa vehicle saves the color without a review', v || ' ' || row_to_json(r)::text);
+  END IF;
   -- An app before 00729 writes the real plate of a Sin chapa triciclo without has_plate.
   v := rehearsal.run_as('a0000000-0000-4000-8000-000000000012', $q$
     UPDATE public.vehicles SET plate_number = 'T202020' WHERE id = 'c0000000-0000-4000-8000-000000000003'$q$);
@@ -702,5 +710,193 @@ BEGIN
       PERFORM rehearsal.fail('T15 anon cannot run ' || v_fn);
     END IF;
   END LOOP;
+END
+$t$;
+
+-- T16 a vehicle deleted with SQL leaves its documents without a vehicle --------------------------
+DO $t$
+DECLARE r record;
+BEGIN
+  IF NOT rehearsal.migrated() THEN PERFORM rehearsal.fail('T16 (no migration)'); RETURN; END IF;
+  -- Fede has two vehicles; support deletes the second, whose photo stays (only SQL can delete).
+  INSERT INTO public.users (id, role, full_name, phone)
+  VALUES ('a0000000-0000-4000-8000-000000000f16', 'customer', 'Fede Prueba', '+5350000116');
+  INSERT INTO public.driver_profiles (id, user_id) VALUES
+    ('b0000000-0000-4000-8000-000000000f16', 'a0000000-0000-4000-8000-000000000f16');
+  INSERT INTO public.vehicles (id, driver_id, type, plate_number, is_active) VALUES
+    ('c0000000-0000-4000-8000-000000000f61', 'b0000000-0000-4000-8000-000000000f16', 'moto', 'F161611', true),
+    ('c0000000-0000-4000-8000-000000000f62', 'b0000000-0000-4000-8000-000000000f16', 'moto', 'F161622', false);
+  INSERT INTO public.driver_documents (id, driver_id, document_type, storage_path, vehicle_id)
+  VALUES ('e0000000-0000-4000-8000-000000000f16', 'b0000000-0000-4000-8000-000000000f16', 'vehicle_photo',
+          'driver-docs/b0000000-0000-4000-8000-000000000f16/vehicle_photo/16.jpg', 'c0000000-0000-4000-8000-000000000f62');
+  DELETE FROM public.vehicles WHERE id = 'c0000000-0000-4000-8000-000000000f62';
+  SELECT * INTO r FROM public.driver_documents WHERE id = 'e0000000-0000-4000-8000-000000000f16';
+  IF r.vehicle_id IS NOT NULL THEN
+    PERFORM rehearsal.fail('T16 a document of a deleted vehicle does not move to another vehicle', row_to_json(r)::text);
+  END IF;
+END
+$t$;
+
+-- T17 a driver sent back to review by a direct write: a vehicle he changes is reviewed again --------
+DO $t$
+DECLARE v text; r record;
+BEGIN
+  IF NOT rehearsal.migrated() THEN PERFORM rehearsal.fail('T17 (no migration)'); RETURN; END IF;
+  -- Gina was approved with her moto and had an approved auto; an admin SQL write put her back in
+  -- review (ops_set_driver_status cannot).
+  INSERT INTO public.users (id, role, full_name, phone)
+  VALUES ('a0000000-0000-4000-8000-000000000f17', 'driver', 'Gina Prueba', '+5350000117');
+  INSERT INTO public.driver_profiles (id, user_id, status) VALUES
+    ('b0000000-0000-4000-8000-000000000f17', 'a0000000-0000-4000-8000-000000000f17', 'under_review');
+  INSERT INTO public.vehicles (id, driver_id, type, plate_number, is_active, review_status) VALUES
+    ('c0000000-0000-4000-8000-000000000f71', 'b0000000-0000-4000-8000-000000000f17', 'moto', 'G171711', true, 'approved'),
+    ('c0000000-0000-4000-8000-000000000f72', 'b0000000-0000-4000-8000-000000000f17', 'auto', 'G171722', false, 'approved');
+  v := rehearsal.run_as('a0000000-0000-4000-8000-000000000f17', $q$
+    UPDATE public.vehicles SET type = 'confort', plate_number = 'G727274' WHERE id = 'c0000000-0000-4000-8000-000000000f72'$q$);
+  SELECT * INTO r FROM public.vehicles WHERE id = 'c0000000-0000-4000-8000-000000000f72';
+  IF v <> 'ok' OR r.review_status <> 'pending' OR r.plate_key IS NOT NULL THEN
+    PERFORM rehearsal.fail('T17a an approved vehicle changed while the driver is in review goes back to review', v || ' ' || row_to_json(r)::text);
+  END IF;
+  -- Approving her again approves the vehicle she works with, not the one she changed.
+  UPDATE public.driver_profiles SET status = 'approved', approved_at = now() WHERE id = 'b0000000-0000-4000-8000-000000000f17';
+  v := rehearsal.call_as('a0000000-0000-4000-8000-000000000f17',
+         $q$SELECT public.set_current_vehicle('c0000000-0000-4000-8000-000000000f72')$q$);
+  IF v <> 'vehicle_not_approved' THEN
+    PERFORM rehearsal.fail('T17b the changed vehicle waits for its own review', v);
+  END IF;
+END
+$t$;
+
+-- T18 a Moto Deportiva pilot works only with a moto ----------------------------------------------
+DO $t$
+DECLARE v text;
+BEGIN
+  IF NOT rehearsal.migrated() THEN PERFORM rehearsal.fail('T18 (no migration)'); RETURN; END IF;
+  -- Hugo, an approved pilot, with an approved moto he does not work with now, and an auto in review
+  -- with its documents. He is offline and has no chosen vehicle.
+  INSERT INTO public.users (id, role, full_name, phone)
+  VALUES ('a0000000-0000-4000-8000-000000000f18', 'driver', 'Hugo Piloto', '+5350000118');
+  INSERT INTO public.driver_profiles (id, user_id, status, approved_at) VALUES
+    ('b0000000-0000-4000-8000-000000000f18', 'a0000000-0000-4000-8000-000000000f18', 'approved', now());
+  INSERT INTO public.moto_deportiva_pilots (driver_profile_id) VALUES ('b0000000-0000-4000-8000-000000000f18');
+  INSERT INTO public.vehicles (id, driver_id, type, plate_number, is_active, review_status) VALUES
+    ('c0000000-0000-4000-8000-000000000f81', 'b0000000-0000-4000-8000-000000000f18', 'moto', 'H181811', false, 'approved'),
+    ('c0000000-0000-4000-8000-000000000f82', 'b0000000-0000-4000-8000-000000000f18', 'auto', 'H181822', false, 'pending');
+  INSERT INTO public.driver_documents (driver_id, document_type, storage_path, vehicle_id) VALUES
+    ('b0000000-0000-4000-8000-000000000f18', 'vehicle_photo',
+     'driver-docs/b0000000-0000-4000-8000-000000000f18/vehicle_photo/18.jpg', 'c0000000-0000-4000-8000-000000000f82'),
+    ('b0000000-0000-4000-8000-000000000f18', 'vehicle_registration',
+     'driver-docs/b0000000-0000-4000-8000-000000000f18/vehicle_registration/18.jpg', 'c0000000-0000-4000-8000-000000000f82');
+  v := rehearsal.review('a0000000-0000-4000-8000-000000000002', 'c0000000-0000-4000-8000-000000000f82', 'approve');
+  IF v NOT LIKE '%"chosen": false%' OR (SELECT is_active FROM public.vehicles WHERE id = 'c0000000-0000-4000-8000-000000000f82') THEN
+    PERFORM rehearsal.fail('T18a approving a pilot''s auto does not choose it', v);
+  END IF;
+  v := rehearsal.call_as('a0000000-0000-4000-8000-000000000f18',
+         $q$SELECT public.set_current_vehicle('c0000000-0000-4000-8000-000000000f82')$q$);
+  IF v <> 'pilot_needs_moto' THEN
+    PERFORM rehearsal.fail('T18b a pilot cannot choose an auto', v);
+  END IF;
+  v := rehearsal.call_as('a0000000-0000-4000-8000-000000000f18',
+         $q$SELECT public.set_current_vehicle('c0000000-0000-4000-8000-000000000f81')$q$);
+  IF v NOT LIKE '%"changed": true%' THEN
+    PERFORM rehearsal.fail('T18c a pilot chooses his moto', v);
+  END IF;
+END
+$t$;
+
+-- T19 a suspended driver whose chosen vehicle is in review (a 00650 re-review) --------------------
+DO $t$
+DECLARE v text; r record;
+BEGIN
+  IF NOT rehearsal.migrated() THEN PERFORM rehearsal.fail('T19 (no migration)'); RETURN; END IF;
+  -- Dulce, suspended, works with her triciclo in review: writing it is not refused any more.
+  v := rehearsal.run_as(NULL, $q$
+    UPDATE public.vehicles SET review_status = 'pending' WHERE id = 'c0000000-0000-4000-8000-000000000008'$q$);
+  IF v <> 'ok' THEN
+    PERFORM rehearsal.fail('T19a the chosen vehicle of a suspended driver may be in review', v);
+  END IF;
+  v := rehearsal.review('a0000000-0000-4000-8000-000000000002', 'c0000000-0000-4000-8000-000000000008', 'reject',
+                        'La foto no deja ver el vehículo');
+  SELECT * INTO r FROM public.vehicles WHERE id = 'c0000000-0000-4000-8000-000000000008';
+  IF v NOT LIKE '%"success": true%' OR r.review_status <> 'rejected' OR r.is_active THEN
+    PERFORM rehearsal.fail('T19b a rejected vehicle stops being chosen', v || ' ' || row_to_json(r)::text);
+  END IF;
+END
+$t$;
+
+-- T20 the reviewer's note: its driver reads it, a passenger of his rides does not -----------------
+DO $t$
+DECLARE v text; n integer;
+BEGIN
+  IF NOT rehearsal.migrated() THEN PERFORM rehearsal.fail('T20 (no migration)'); RETURN; END IF;
+  -- T19 rejected Dulce's triciclo with a note.
+  v := rehearsal.run_as('a0000000-0000-4000-8000-000000000017', $q$
+    DO $d$ BEGIN
+      IF (SELECT count(*) FROM public.vehicle_review_notes
+          WHERE vehicle_id = 'c0000000-0000-4000-8000-000000000008'
+            AND review_reason = 'La foto no deja ver el vehículo') <> 1 THEN
+        RAISE EXCEPTION 'the driver does not read his note';
+      END IF;
+    END $d$$q$);
+  IF v <> 'ok' THEN PERFORM rehearsal.fail('T20a the driver reads the note of his vehicle', v); END IF;
+  v := rehearsal.run_as('a0000000-0000-4000-8000-000000000003', $q$
+    DO $d$ BEGIN
+      IF (SELECT count(*) FROM public.vehicle_review_notes) <> 0 THEN
+        RAISE EXCEPTION 'a passenger reads a note';
+      END IF;
+    END $d$$q$);
+  IF v <> 'ok' THEN PERFORM rehearsal.fail('T20b a passenger reads no note', v); END IF;
+  v := rehearsal.run_as('a0000000-0000-4000-8000-000000000017', $q$
+    INSERT INTO public.vehicle_review_notes (vehicle_id, driver_id, review_reason)
+    VALUES ('c0000000-0000-4000-8000-000000000008', 'b0000000-0000-4000-8000-000000000007', 'aprobado')$q$);
+  IF v = 'ok' THEN PERFORM rehearsal.fail('T20c a driver cannot write a note'); END IF;
+  v := rehearsal.call_as('a0000000-0000-4000-8000-000000000002',
+         $q$SELECT public.ops_vehicles('b0000000-0000-4000-8000-000000000007')$q$);
+  IF v NOT LIKE '%"review_reason": "La foto no deja ver el vehículo"%' THEN
+    PERFORM rehearsal.fail('T20d the panel shows the note of a rejected vehicle', v);
+  END IF;
+  SELECT count(*) INTO n FROM information_schema.columns
+   WHERE table_schema = 'public' AND table_name = 'vehicles' AND column_name IN ('review_reason', 'reviewed_by');
+  IF n <> 0 THEN PERFORM rehearsal.fail('T20e the vehicle row keeps no review note', n::text); END IF;
+END
+$t$;
+
+-- T21 a client cannot learn another driver's state from a vehicle insert --------------------------
+DO $t$
+DECLARE v text;
+BEGIN
+  IF NOT rehearsal.migrated() THEN PERFORM rehearsal.fail('T21 (no migration)'); RETURN; END IF;
+  -- Dulce is suspended: the guard used to answer vehicle_add_while_suspended before RLS refused.
+  v := rehearsal.run_as('a0000000-0000-4000-8000-000000000003', $q$
+    INSERT INTO public.vehicles (driver_id, type, plate_number, is_active)
+    VALUES ('b0000000-0000-4000-8000-000000000007', 'moto', 'M202024', false)$q$);
+  IF v NOT LIKE '%row-level security%' THEN
+    PERFORM rehearsal.fail('T21 another driver''s vehicle is refused by RLS, without his state', v);
+  END IF;
+END
+$t$;
+
+-- T22 approving a driver does not confirm a plate another account has ------------------------------
+DO $t$
+DECLARE r record; v text;
+BEGIN
+  IF NOT rehearsal.migrated() THEN PERFORM rehearsal.fail('T22 (no migration)'); RETURN; END IF;
+  -- Iris registers a moto with Daniel's plate; a reviewer approves her profile.
+  INSERT INTO public.users (id, role, full_name, phone)
+  VALUES ('a0000000-0000-4000-8000-000000000f22', 'customer', 'Iris Prueba', '+5350000122');
+  INSERT INTO public.driver_profiles (id, user_id) VALUES
+    ('b0000000-0000-4000-8000-000000000f22', 'a0000000-0000-4000-8000-000000000f22');
+  INSERT INTO public.vehicles (id, driver_id, type, plate_number, is_active)
+  VALUES ('c0000000-0000-4000-8000-000000000f22', 'b0000000-0000-4000-8000-000000000f22', 'moto', 'M481516', true);
+  UPDATE public.driver_profiles SET status = 'approved', approved_at = now() WHERE id = 'b0000000-0000-4000-8000-000000000f22';
+  SELECT * INTO r FROM public.vehicles WHERE id = 'c0000000-0000-4000-8000-000000000f22';
+  IF r.review_status <> 'approved' OR r.plate_key IS NOT NULL THEN
+    PERFORM rehearsal.fail('T22a the approval leaves a repeated plate to confirm', row_to_json(r)::text);
+  END IF;
+  v := rehearsal.call_as('a0000000-0000-4000-8000-000000000002', $q$SELECT public.ops_vehicles()$q$);
+  IF v NOT LIKE '{%' OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v::jsonb -> 'vehicles') c
+                 WHERE c ->> 'id' = 'c0000000-0000-4000-8000-000000000f22' AND (c ->> 'plate_to_confirm')::boolean) THEN
+    PERFORM rehearsal.fail('T22b the queue shows it as a plate to confirm');
+  END IF;
 END
 $t$;
