@@ -1994,7 +1994,7 @@ a.bento-tile:hover {
   color: var(--primary);
 }
 
-/* ── Footer social icons (Facebook / Instagram / email) ── */
+/* ── Footer contact icon (support e-mail; no social accounts, TG-135) ── */
 .footer-social-label {
   font-size: var(--text-xs);
   font-weight: 700;
@@ -2043,6 +2043,19 @@ a.bento-tile:hover {
   color: var(--text-tertiary);
 }
 
+/* Links inside the copyright line flow with its text: as blocks, «Google Play ·
+   App Store» took three lines (TG-135, V40). */
+.footer-copy .footer-link {
+  display: inline;
+  padding: 0;
+}
+
+/* The two stores stay together on one line. */
+.footer-stores {
+  display: inline-block;
+  white-space: nowrap;
+}
+
 @media (max-width: 768px) {
   .footer-grid {
     grid-template-columns: 1fr;
@@ -2053,6 +2066,22 @@ a.bento-tile:hover {
   .footer-brand-desc {
     max-width: 100%;
     margin: 0 auto;
+  }
+
+  /* Everything in the footer is centered on a phone, like the columns above
+     (TG-135, V40): the contact icon and the NETOPIA row were left-aligned. */
+  .footer-social {
+    justify-content: center;
+  }
+
+  .footer-compliance {
+    flex-direction: column;
+    justify-content: center;
+    text-align: center;
+  }
+
+  .footer-compliance-links {
+    align-items: center;
   }
 
   .footer-enhanced {
