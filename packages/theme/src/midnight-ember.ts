@@ -170,10 +170,10 @@ export const midnightEmberTripPhase = {
  * The weight is in the font name (`Inter_600SemiBold`), never in
  * `fontWeight`. expo-font registers each name only as its normal style, and
  * on Android React Native turns a `fontWeight` of 700 or more into a bold
- * style that name does not have: it draws Roboto Bold instead. A bare
- * family (`'Inter'`) is not registered at all and draws the system font.
- * On iOS each name is a family with that one file, so the name alone picks
- * the face. Every name here must be loaded by the app
+ * style that name does not have: it draws Roboto Bold instead. On Android
+ * a bare family (`'Inter'`) is not registered at all and draws the system
+ * font. On iOS each name is a family with that one file, so the name alone
+ * picks the face. Every name here must be loaded by the app
  * (apps/driver/src/lib/appFonts.ts; checked by driverTextFonts.test.ts),
  * and a style that spreads one of these tokens must not add a
  * `fontWeight` of 700 or more.

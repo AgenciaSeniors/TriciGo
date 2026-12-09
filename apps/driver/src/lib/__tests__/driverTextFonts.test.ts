@@ -14,9 +14,9 @@ import { driverText } from '@tricigo/theme';
 //    finds no BOLD entry for the name, looks for fonts/<name>_bold.ttf and ends in
 //    Typeface.create(name, BOLD): Roboto Bold. So 'BricolageGrotesque_700Bold' +
 //    fontWeight '700' (the fare on the offer card) was Roboto Bold.
-// 2. 'Inter' alone is never registered: useFonts registers 'Inter_400Regular',
-//    'Inter_600SemiBold', … So every Inter token drew the system font, on both
-//    platforms.
+// 2. On Android 'Inter' alone is never registered: useFonts registers
+//    'Inter_400Regular', 'Inter_600SemiBold', … So every Inter token drew the
+//    system font. (iOS still found Inter: the files' family name is 'Inter'.)
 //
 // On iOS, expo-font aliases each name to a family that holds just that file
 // (UIFont+FontFamilyAlias.swift), so RCTFont picks that face whatever the weight.
@@ -189,7 +189,8 @@ describe('driver styles do not put a bold weight on a font that carries its own 
   });
 
   it('every fontFamily in the driver source is a name the driver loads', () => {
-    // A bare 'Inter' is not registered, so Android and iOS draw the system font.
+    // Android registers fonts only under these names: a bare 'Inter' draws
+    // the system font there.
     const loaded = loadedFonts();
     const missing: string[] = [];
     for (const file of driverFiles()) {
