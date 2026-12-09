@@ -200,7 +200,7 @@ export default function RechargeScreen() {
         Toast.show({
           type: 'success',
           text1: t('wallet.recharge_success', { defaultValue: '¡Recarga exitosa!' }),
-          text2: `$${selectedAmount.toFixed(2)} USD → +${result.amountCupCredited.toLocaleString('es-CU')} TC`,
+          text2: `$${selectedAmount.toFixed(2)} USD → +${result.amountCupCredited.toLocaleString('es-CU')} TriciCoin`,
         });
 
         // Fire-and-forget receipt poll. Stops as soon as the PDF row appears.
@@ -273,7 +273,7 @@ export default function RechargeScreen() {
         Toast.show({
           type: 'success',
           text1: t('wallet.recharge_success', { defaultValue: '¡Recarga exitosa!' }),
-          text2: `+${(intent.amount_cup ?? 0).toLocaleString('es-CU')} TC`,
+          text2: `+${(intent.amount_cup ?? 0).toLocaleString('es-CU')} TriciCoin`,
         });
       } else if (intent?.status === 'failed') {
         await clearPendingRecharge();

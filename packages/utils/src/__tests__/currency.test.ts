@@ -40,19 +40,18 @@ describe('DEFAULT_EXCHANGE_RATE', () => {
 // TRC / CUP Formatting (post-rebase: 1 TRC = 1 CUP, whole units)
 // ============================================================
 describe('formatTRC', () => {
-  it('formats whole units with TRC suffix', () => {
-    expect(formatTRC(500)).toContain('500');
-    expect(formatTRC(500)).toContain('TRC');
+  // TG-81: the name people see is "TriciCoin", never "TRC" or "TC".
+  it('formats whole units with the TriciCoin name', () => {
+    expect(formatTRC(500)).toBe('500 TriciCoin');
   });
 
   it('formats large numbers with locale separators', () => {
     const result = formatTRC(1500);
-    expect(result).toContain('TRC');
+    expect(result).toMatch(/^1\D?500 TriciCoin$/);
   });
 
   it('formats zero', () => {
-    expect(formatTRC(0)).toContain('0');
-    expect(formatTRC(0)).toContain('TRC');
+    expect(formatTRC(0)).toBe('0 TriciCoin');
   });
 
   it('rounds decimals', () => {
@@ -60,8 +59,7 @@ describe('formatTRC', () => {
   });
 
   it('handles NaN safely', () => {
-    expect(formatTRC(NaN)).toContain('0');
-    expect(formatTRC(NaN)).toContain('TRC');
+    expect(formatTRC(NaN)).toBe('0 TriciCoin');
   });
 
   it('handles Infinity safely', () => {
@@ -70,9 +68,9 @@ describe('formatTRC', () => {
 });
 
 describe('formatTriciCoin', () => {
-  it('formats with TC suffix', () => {
+  it('formats with the TriciCoin name', () => {
     const result = formatTriciCoin(5000);
-    expect(result).toContain('TC');
+    expect(result).toMatch(/^5\D?000 TriciCoin$/);
   });
 
   it('handles NaN safely', () => {
@@ -221,7 +219,7 @@ describe('formatTRCasUSD', () => {
 describe('formatMultiCurrency', () => {
   it('formats all three currencies', () => {
     const result = formatMultiCurrency(500, 520);
-    expect(result).toContain('500 TRC');
+    expect(result).toContain('500 TriciCoin');
     expect(result).toContain('500 CUP');
     expect(result).toContain('$0.96');
   });
@@ -230,7 +228,7 @@ describe('formatMultiCurrency', () => {
 describe('getMultiCurrencyValues', () => {
   it('returns all currency representations', () => {
     const result = getMultiCurrencyValues(500, 520);
-    expect(result.trc).toContain('500 TRC');
+    expect(result.trc).toBe('500 TriciCoin');
     expect(result.cup).toContain('500 CUP');
     expect(result.usd).toContain('$0.96');
     expect(result.usdRaw).toBeCloseTo(0.9615, 3);
@@ -290,16 +288,16 @@ describe('trcCentavosToCupPesos (deprecated)', () => {
 });
 
 describe('formatCurrency (deprecated)', () => {
-  it('formats with default TC symbol', () => {
+  it('formats with the TriciCoin name by default', () => {
     const result = formatCurrency(2500);
-    expect(result).toContain('TC');
+    expect(result).toContain('TriciCoin');
     // Post-rebase: 2500 is whole units, not centavos
     expect(result).toContain('2');
   });
 
   it('formats without symbol when showSymbol is false', () => {
     const result = formatCurrency(2500, { showSymbol: false });
-    expect(result).not.toContain('TC');
+    expect(result).not.toContain('TriciCoin');
   });
 
   it('handles zero', () => {

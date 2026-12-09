@@ -1,7 +1,7 @@
 /**
  * BalanceHeroCard — prominent TriciCoin balance display.
  *
- * First thing the user sees on home. Shows TC amount + USD equivalent
+ * First thing the user sees on home. Shows the TriciCoin amount + USD equivalent
  * at the current exchange rate, with a subtle orange radial glow on
  * the right side for depth (no material elevation — respects the flat
  * "cuban modern" aesthetic).
@@ -96,7 +96,7 @@ export function BalanceHeroCard({
           >
             {balanceTc === null ? '—' : formatTc(balanceTc)}
           </RNText>
-          <RNText style={[styles.unit, { color: tokens.ink.secondary }]}>TC</RNText>
+          <RNText style={[styles.unit, { color: tokens.ink.secondary }]}>TriciCoin</RNText>
         </View>
         {balanceTc !== null && balanceUsd !== null && (
           <RNText style={[styles.usd, { color: tokens.accent.warm }]} numberOfLines={1}>
@@ -168,7 +168,7 @@ const styles = StyleSheet.create({
     letterSpacing: -1.2,
     // RN Text defaults to flexShrink 0 — without this the amount keeps its
     // intrinsic width and adjustsFontSizeToFit never engages, pushing the
-    // "TC" unit out of the row instead of shrinking the number.
+    // "TriciCoin" unit out of the row instead of shrinking the number.
     flexShrink: 1,
   },
   unit: {

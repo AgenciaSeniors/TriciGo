@@ -61,7 +61,7 @@ const BENEFITS = [
   },
   {
     title: 'Cobra en efectivo o saldo',
-    body: 'Acepta viajes en efectivo o con créditos de viaje. Tus ganancias quedan registradas en tu billetera dentro de la app.',
+    body: 'Acepta viajes en efectivo o con TriciCoin. Tus ganancias quedan registradas en tu billetera dentro de la app.',
   },
   {
     title: 'Viajes cerca de ti',

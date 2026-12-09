@@ -194,7 +194,7 @@ const fmtCup = (cup: number): string =>
 const fmtUsd = (usd: number): string => '$' + usd.toFixed(2) + ' USD';
 
 const fmtTrc = (trc: number): string =>
-  new Intl.NumberFormat('es-CU', { maximumFractionDigits: 0 }).format(Math.round(trc)) + ' TC';
+  new Intl.NumberFormat('es-CU', { maximumFractionDigits: 0 }).format(Math.round(trc)) + ' TriciCoin';
 
 const fmtDate = (iso: string, locale: Locale): string =>
   new Date(iso).toLocaleDateString(locale === 'en' ? 'en-US' : 'es-CU', {

@@ -22,21 +22,28 @@ function safeNum(n: number): number {
 // ──────────────────────────────────────────────
 
 /**
+ * The name people see for the currency (TG-81, Eduardo 2026-12-08): one name,
+ * "TriciCoin", never "TC", "TRC" or "créditos de viaje". Identifiers in code and
+ * data (`tricicoin`, `trc`, `*_trc`) stay as they are.
+ */
+export const TRICICOIN_NAME = 'TriciCoin';
+
+/**
  * Format TRC whole units for fare display.
  * Since 1 TRC = 1 CUP, amount is always an integer.
  *
- *   formatTRC(500) → "500 TRC"
- *   formatTRC(1500) → "1,500 TRC"
+ *   formatTRC(500) → "500 TriciCoin"
+ *   formatTRC(1500) → "1,500 TriciCoin"
  */
 export function formatTRC(amount: number): string {
   const formatted = Math.round(safeNum(amount)).toLocaleString('es-CU');
-  return `${formatted} TRC`;
+  return `${formatted} ${TRICICOIN_NAME}`;
 }
 
 /**
  * Format TriciCoin balance for wallet display (legacy CUP-pegged unit).
  *
- *   formatTriciCoin(5000) → "5,000 TC"
+ *   formatTriciCoin(5000) → "5,000 TriciCoin"
  *
  * @deprecated for wallet balance headers post Wallet v2 phase 1 migration
  *  (00242). Use `formatTriciCoinUsd(usdCents)` for new surfaces. This
@@ -45,21 +52,19 @@ export function formatTRC(amount: number): string {
  */
 export function formatTriciCoin(amount: number): string {
   const formatted = Math.max(0, Math.round(safeNum(amount))).toLocaleString('es-CU');
-  return `${formatted} TC`;
+  return `${formatted} ${TRICICOIN_NAME}`;
 }
 
 /**
  * Format a CUP-pegged whole-TriciCoin amount with the full brand name.
- * Use for referral / reward copy where "500 TriciCoin" reads clearer than the
- * compact "500 TC" wallet abbreviation — same value (TriciCoin is 1:1 CUP),
- * just spelled out.
+ * Same as `formatTriciCoin` now that every surface spells the name out (TG-81).
  *
  *   formatTriciCoinName(500)   → "500 TriciCoin"
  *   formatTriciCoinName(1500)  → "1,500 TriciCoin"
  */
 export function formatTriciCoinName(amount: number): string {
   const formatted = Math.max(0, Math.round(safeNum(amount))).toLocaleString('es-CU');
-  return `${formatted} TriciCoin`;
+  return `${formatted} ${TRICICOIN_NAME}`;
 }
 
 /**
@@ -67,7 +72,7 @@ export function formatTriciCoinName(amount: number): string {
  * unit (1 TC ≡ 1 USD per spec §1).
  *
  *   formatTriciCoinUsd(1941)                 → "$19.41"
- *   formatTriciCoinUsd(1941, { withSymbol }) → "19.41 TC"
+ *   formatTriciCoinUsd(1941, { withSymbol }) → "19.41 TriciCoin"
  *   formatTriciCoinUsd(1941, { compact })    → "$19" (rounded, for chips)
  *
  * For the dual-line header pattern, pair this with `formatCupApprox`:
@@ -81,10 +86,10 @@ export function formatTriciCoinUsd(
   const usd = safeNum(usdCents) / 100;
   if (opts.compact) {
     const rounded = Math.round(usd);
-    return opts.withSymbol ? `${rounded} TC` : `$${rounded}`;
+    return opts.withSymbol ? `${rounded} ${TRICICOIN_NAME}` : `$${rounded}`;
   }
   const formatted = usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return opts.withSymbol ? `${formatted} TC` : `$${formatted}`;
+  return opts.withSymbol ? `${formatted} ${TRICICOIN_NAME}` : `$${formatted}`;
 }
 
 /**
@@ -225,7 +230,7 @@ export function formatTRCasUSD(trc: number, exchangeRate: number): string {
  * @param amount - amount in TRC/CUP whole units
  * @param exchangeRate - 1 USD = X CUP/TRC (e.g. 520)
  *
- *   formatMultiCurrency(500, 520) → "500 TRC / 500 CUP / $0.96 USD"
+ *   formatMultiCurrency(500, 520) → "500 TriciCoin / 500 CUP / $0.96 USD"
  */
 export function formatMultiCurrency(amount: number, exchangeRate: number): string {
   const trc = formatTRC(amount);
@@ -320,7 +325,7 @@ export function formatCurrency(
   } = {},
 ): string {
   const {
-    symbol = 'TC',
+    symbol = TRICICOIN_NAME,
     showSymbol = true,
     locale = 'es-CU',
     minimumFractionDigits = 0,

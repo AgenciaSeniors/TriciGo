@@ -240,7 +240,7 @@ describe('TG-81: TriciCoin with a balance that does not cover the ride', () => {
     await reviewTripToHotelNacional();
 
     await press(getButton('TriciCoin'));
-    const request = await waitFor(() => getButton(/^Solicitar viaje Triciclo · .*TRC/));
+    const request = await waitFor(() => getButton(/^Solicitar viaje Triciclo · .*TriciCoin/));
     expect(screenText()).not.toContain('No tienes saldo suficiente');
     expect(isDisabled(request)).toBe(false);
   }, 30000);

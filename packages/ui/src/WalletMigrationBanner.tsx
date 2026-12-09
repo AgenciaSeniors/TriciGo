@@ -49,8 +49,8 @@ export function WalletMigrationBanner({
         style={{ fontVariant: ['tabular-nums'] }}
       >
         {showsBonus
-          ? `Tu saldo ahora se muestra en USD (1 TC ≡ 1 USD). Te regalamos ~$${bonusUsd.toFixed(2)} (${bonusPct.toFixed(0)}%) como bienvenida al nuevo modelo.`
-          : 'Tu saldo ahora se muestra en USD (1 TC ≡ 1 USD). Mismo importe, nueva unidad para reflejar el valor real.'}
+          ? `Tu saldo ahora se muestra en USD (1 TriciCoin ≡ 1 USD). Te regalamos ~$${bonusUsd.toFixed(2)} (${bonusPct.toFixed(0)}%) como bienvenida al nuevo modelo.`
+          : 'Tu saldo ahora se muestra en USD (1 TriciCoin ≡ 1 USD). Mismo importe, nueva unidad para reflejar el valor real.'}
       </Text>
       <Pressable
         onPress={onDismiss}

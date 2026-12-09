@@ -106,7 +106,7 @@ describe('web /book with TriciCoin (TG-81)', () => {
     backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [walletRow(10000)]));
 
     await renderScreen(BookPage);
-    await waitFor(() => expect(screenText()).toMatch(/Solicitar.*TRC/), 15000);
+    await waitFor(() => expect(screenText()).toMatch(/Solicitar.*TriciCoin/), 15000);
     expect(screenText()).not.toContain(NOTICE);
   }, 30000);
 });
