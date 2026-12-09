@@ -106,6 +106,8 @@ export function jitterLocation(
  * ride: it is where a missing position falls when code writes `?? 0` (a stop at 0,0
  * read «23992 km», an SOS without a GPS fix sent a map link to the Gulf of Guinea).
  * Write `usablePosition(p?.latitude, p?.longitude)`, never `p?.latitude ?? 0`.
+ * Same rule as `validCoordinates` in supabase/functions/_shared/sos-message.ts (the SOS
+ * Edge Function, which cannot import this package): keep them in sync.
  */
 export function usablePosition(latitude: unknown, longitude: unknown): GeoPoint | null {
   if (typeof latitude !== 'number' || typeof longitude !== 'number') return null;

@@ -55,6 +55,7 @@ export function smsPersonName(fullName: unknown): string | null {
  * A position an SOS can point to. 0,0 is where a missing position falls when an app
  * writes `?? 0`: an SOS sent without a GPS fix put a map link to the Gulf of Guinea in
  * the SMS (2026-12-09). Nobody using TriciGo is there.
+ * Same rule as `usablePosition` in packages/utils/src/geo.ts (the apps): keep them in sync.
  */
 export function validCoordinates(latitude: unknown, longitude: unknown): boolean {
   return typeof latitude === 'number' && typeof longitude === 'number'
