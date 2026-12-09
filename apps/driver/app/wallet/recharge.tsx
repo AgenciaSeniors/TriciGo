@@ -41,6 +41,10 @@ const MAX_RECHARGE_USD = RECHARGE_LIMITS.customer.max;
 // If iOS/Android stop honoring the universal link, swap to the custom scheme
 // 'tricigo-driver://wallet'. See PROGRESS.md (2026-05-20 cutover).
 const RETURN_URL_BASE = 'https://tricigo.com/app/driver/wallet';
+// The page is always dark but NativeWind follows the phone, so <Text color="tertiary">
+// takes the light grey (#666666, 3.4:1 here). This keeps the grey it had before TG-100:
+// 7.6:1 on the page.
+const DARK_PAGE_TERTIARY = colors.neutral[400];
 
 export default function RechargeScreen() {
   const { t } = useTranslation('driver');
@@ -364,7 +368,7 @@ export default function RechargeScreen() {
             >
               +{successView.tcCredited.toLocaleString('es-CU')} TC
             </Text>
-            <Text variant="caption" color="tertiary" style={{ textAlign: 'center' }}>
+            <Text variant="caption" color="tertiary" style={{ color: DARK_PAGE_TERTIARY, textAlign: 'center' }}>
               {t('wallet.recharge_success_hint', {
                 defaultValue: 'Tu crédito de comisión se actualizó.',
               })}
@@ -417,7 +421,7 @@ export default function RechargeScreen() {
                 marginTop: 16,
               }}
             >
-              <Text variant="caption" color="tertiary">
+              <Text variant="caption" color="tertiary" style={{ color: DARK_PAGE_TERTIARY }}>
                 {t('wallet.receipt_generating', {
                   defaultValue: 'Generando comprobante PDF…',
                 })}
@@ -572,10 +576,11 @@ export default function RechargeScreen() {
           loading={submitting}
           size="lg"
           fullWidth
+          forceDark
           className="mt-6"
         />
 
-        <Text variant="caption" color="tertiary" className="mt-3 text-center">
+        <Text variant="caption" color="tertiary" className="mt-3 text-center" style={{ color: DARK_PAGE_TERTIARY }}>
           {t('wallet.recharge_inapp_hint', {
             defaultValue: 'Pagas de forma segura sin salir de la app.',
           })}

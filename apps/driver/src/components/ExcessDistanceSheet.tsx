@@ -8,7 +8,12 @@ import { Card } from '@tricigo/ui/Card';
 import { triggerSelection } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { driverService } from '@tricigo/api';
-import { midnightEmber } from '@tricigo/theme';
+import { colors, midnightEmber } from '@tricigo/theme';
+
+// The sheet sits on the dark trip-complete page and its dark card, but NativeWind
+// follows the phone, so <Text color="tertiary"> takes the light grey (#666666, under
+// 3:1 here). This keeps the grey it had before TG-100: 6.3:1 or more on both.
+const DARK_TERTIARY = colors.neutral[400];
 
 interface ExcessDistanceSheetProps {
   rideId: string;
@@ -93,7 +98,7 @@ export function ExcessDistanceSheet({
             excess: excessKm,
           })}
         </Text>
-        <Text variant="caption" color="tertiary">
+        <Text variant="caption" color="tertiary" style={{ color: DARK_TERTIARY }}>
           {t('excess.why_we_ask', {
             defaultValue: 'Para que podamos cubrirte la próxima vez, cuéntanos qué pasó.',
           })}
@@ -156,7 +161,7 @@ export function ExcessDistanceSheet({
         size="lg"
       />
       <Pressable onPress={onComplete} className="mt-3 items-center py-2">
-        <Text variant="caption" color="tertiary">
+        <Text variant="caption" color="tertiary" style={{ color: DARK_TERTIARY }}>
           {t('excess.skip', { defaultValue: 'Saltar por ahora' })}
         </Text>
       </Pressable>
