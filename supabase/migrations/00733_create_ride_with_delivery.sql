@@ -106,14 +106,19 @@ BEGIN
     FROM jsonb_object_keys(v_delivery) AS k;
 
   -- A failure here undoes the ride as well: the error leaves the function, and the caller's
-  -- transaction rolls back. It is raised again with a sentence for the rider and the original
-  -- error in the hint, so the app can tell "the package details" from "the ride".
+  -- transaction rolls back. A failure of the data is raised again with a sentence for the rider
+  -- and the original error in the hint, so the app can tell "the package details" from "the
+  -- ride". A failure that says nothing about the data (connection, transaction rollback such as
+  -- a deadlock, resources, lock not available, operator intervention) leaves unchanged.
   BEGIN
     EXECUTE format(
       'INSERT INTO public.delivery_details (%1$s) SELECT %1$s FROM jsonb_populate_record(NULL::public.delivery_details, $1)',
       v_cols)
       USING v_delivery;
   EXCEPTION WHEN OTHERS THEN
+    IF left(SQLSTATE, 2) IN ('08', '40', '53', '55', '57') THEN
+      RAISE;
+    END IF;
     GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE,
                             v_message = MESSAGE_TEXT,
                             v_detail = PG_EXCEPTION_DETAIL;
@@ -132,11 +137,13 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.create_ride_with_delivery(jsonb, jsonb) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.create_ride_with_delivery(jsonb, jsonb) TO authenticated, service_role;
+-- Only a rider's session: without a user (anon, or the service key alone) auth.uid() is NULL and
+-- the function refuses. An Edge Function acting for a rider calls it with the rider's token.
+REVOKE ALL ON FUNCTION public.create_ride_with_delivery(jsonb, jsonb) FROM PUBLIC, anon, service_role;
+GRANT EXECUTE ON FUNCTION public.create_ride_with_delivery(jsonb, jsonb) TO authenticated;
 
 COMMENT ON FUNCTION public.create_ride_with_delivery(jsonb, jsonb) IS
-  '00733 (TG-117): creates a delivery (rides row, ride_mode cargo) and its delivery_details row in one transaction, as the caller. A lost answer can no longer leave a delivery without its details, which dispatch_ride never offers.';
+  '00733 (TG-117): creates a delivery (rides row, ride_mode cargo) and its delivery_details row in one transaction, as the calling rider (SECURITY INVOKER, a rider session only). A lost answer can no longer leave a delivery without its details, which dispatch_ride never offers.';
 
 -- Checks. A failed one stops the migration.
 DO $check$
@@ -167,8 +174,8 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger t
                   WHERE t.tgrelid = 'public.delivery_details'::regclass
                     AND t.tgname = 'trg_dispatch_on_delivery_details'
-                    AND NOT t.tgisinternal AND t.tgenabled <> 'D') THEN
-    RAISE EXCEPTION '00733: trg_dispatch_on_delivery_details is missing or disabled: a delivery created here would never be offered';
+                    AND NOT t.tgisinternal AND t.tgenabled IN ('O', 'A')) THEN
+    RAISE EXCEPTION '00733: trg_dispatch_on_delivery_details is missing or does not fire in a normal session: a delivery created here would never be offered';
   END IF;
 END
 $check$;

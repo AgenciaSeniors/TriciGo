@@ -79,11 +79,12 @@ val "F1 it exists, runs as the caller and with the request's search_path" \
   "SELECT p.prosecdef || '|' || array_to_string(p.proconfig, ',') FROM pg_proc p
    WHERE p.oid = to_regprocedure('public.create_ride_with_delivery(jsonb,jsonb)')" \
   "false|search_path=public, extensions"
-val "F2 authenticated may execute it, anon and PUBLIC may not" \
+val "F2 authenticated may execute it; anon, service_role and PUBLIC may not" \
   "SELECT has_function_privilege('authenticated', f, 'EXECUTE') || '|' || has_function_privilege('anon', f, 'EXECUTE') || '|'
+          || has_function_privilege('service_role', f, 'EXECUTE') || '|'
           || EXISTS (SELECT 1 FROM pg_proc p, aclexplode(p.proacl) x WHERE p.oid = f AND x.grantee = 0)
    FROM to_regprocedure('public.create_ride_with_delivery(jsonb,jsonb)') f" \
-  "true|false|false"
+  "true|false|false|false"
 
 echo "== a delivery is created with its details in one call =="
 val "A1 the call returns the ride, already dispatched (dispatch_round read again after the details)" \
@@ -134,18 +135,27 @@ hasv "N1 details that cannot be saved fail the call with a sentence for the ride
 val "N2 the ride of N1 does not exist, nor a dispatch of it: the function does not swallow the error" \
   "SELECT (SELECT count(*) FROM public.rides WHERE id = '$R3') || '|' || (SELECT count(*) FROM public.dispatch_log WHERE ride_id = '$R3')" \
   "0|0"
-hasv "N4 a passenger ride is refused" \
+hasv "N3 a passenger ride is refused" \
   "BEGIN; $(as $RIDER_A) $(call "id" "$(ride $R6 $RIDER_A | sed 's/"ride_mode":"cargo"/"ride_mode":"passenger"/')" "$(delivery)"); ROLLBACK;" \
   "22023.*cargo_ride_required"
-hasv "N5 an unknown ride column is refused" \
+hasv "N4 an unknown ride column is refused" \
   "BEGIN; $(as $RIDER_A) $(call "id" "$(ride $R6 $RIDER_A ',"sneaky":1')" "$(delivery)"); ROLLBACK;" \
   "42703.*rides has no column sneaky.*ride_column_unknown"
-hasv "N6 an unknown delivery column is refused" \
+hasv "N5 an unknown delivery column is refused" \
   "BEGIN; $(as $RIDER_A) $(call "id" "$(ride $R6 $RIDER_A)" "$(delivery ',"sneaky":1')"); ROLLBACK;" \
   "42703.*delivery_details has no column sneaky.*delivery_column_unknown"
-hasv "N7 a delivery that is not an object is refused" \
+hasv "N6 a delivery that is not an object is refused" \
   "BEGIN; $(as $RIDER_A) $(call "id" "$(ride $R6 $RIDER_A)" "[]"); ROLLBACK;" \
   "22023.*delivery_payload_invalid"
+# A failure that says nothing about the package (here a serialization failure, 40001) leaves the
+# function unchanged: wrapped, the rider would read "Revisa el paquete" for a retryable error.
+r=$($P -v VERBOSITY=verbose -c "BEGIN;
+   CREATE FUNCTION pg_temp.boom() RETURNS trigger LANGUAGE plpgsql AS \$b\$ BEGIN RAISE EXCEPTION USING ERRCODE = '40001', MESSAGE = 'busy'; END \$b\$;
+   CREATE TRIGGER boom BEFORE INSERT ON public.delivery_details FOR EACH ROW EXECUTE FUNCTION pg_temp.boom();
+   $(as $RIDER_A) $(call "id" "$(ride $R6 $RIDER_A)" "$(delivery)"); ROLLBACK;" 2>&1 | tr -d '\r' | paste -sd' ' -)
+if echo "$r" | grep -q "40001: busy" && ! echo "$r" | grep -q "delivery_details_invalid"; then
+  ok "N7 a retryable failure (40001) in the details leaves unchanged, not as a package error"
+else ko "N7 retryable failure" "$r"; fi
 val "N8 none of the refused calls left a ride" \
   "SELECT count(*) FROM public.rides WHERE id IN ('$R2', '$R3', '$R6', '$R7')" "0"
 
@@ -154,13 +164,16 @@ if [ "$MIG" != "none" ]; then
   NEG="${DB}_neg"; build "$NEG"
   PN="$BIN/psql $CONN -d $NEG -qAt -v ON_ERROR_STOP=1"
   r=$($PN -1 -c "SET ROLE postgres; DROP TRIGGER trg_dispatch_on_delivery_details ON public.delivery_details;" -f "$MIG" 2>&1 | tr -d '\r')
-  if echo "$r" | grep -qF "00733: trg_dispatch_on_delivery_details is missing or disabled"; then ok "G1 without the dispatch trigger the migration stops"
+  if echo "$r" | grep -qF "00733: trg_dispatch_on_delivery_details is missing or does not fire"; then ok "G1 without the dispatch trigger the migration stops"
   else ko "G1 trigger check" "$r"; fi
   r=$($PN -1 -c "SET ROLE postgres; ALTER TABLE public.delivery_details DISABLE TRIGGER trg_dispatch_on_delivery_details;" -f "$MIG" 2>&1 | tr -d '\r')
-  if echo "$r" | grep -qF "00733: trg_dispatch_on_delivery_details is missing or disabled"; then ok "G2 with the dispatch trigger disabled the migration stops"
+  if echo "$r" | grep -qF "00733: trg_dispatch_on_delivery_details is missing or does not fire"; then ok "G2 with the dispatch trigger disabled the migration stops"
   else ko "G2 trigger check" "$r"; fi
+  r=$($PN -1 -c "SET ROLE postgres; ALTER TABLE public.delivery_details ENABLE REPLICA TRIGGER trg_dispatch_on_delivery_details;" -f "$MIG" 2>&1 | tr -d '\r')
+  if echo "$r" | grep -qF "00733: trg_dispatch_on_delivery_details is missing or does not fire"; then ok "G3 a replica-only dispatch trigger (never fires in a session) stops the migration"
+  else ko "G3 trigger check" "$r"; fi
   r=$($PN -c "SELECT to_regprocedure('public.create_ride_with_delivery(jsonb,jsonb)') IS NULL" 2>&1 | tr -d '\r')
-  if [ "$r" = "t" ]; then ok "G3 a stopped migration leaves nothing behind"; else ko "G3 rollback" "got [$r]"; fi
+  if [ "$r" = "t" ]; then ok "G4 a stopped migration leaves nothing behind"; else ko "G4 rollback" "got [$r]"; fi
   drop_db "$NEG"
 
   echo "== CRLF copy on a fresh database =="
