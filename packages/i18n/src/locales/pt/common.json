@@ -842,6 +842,8 @@
   "gift": {
     "title": "Enviar presente",
     "your_balance": "Seu saldo",
+    "balance_load_error": "Não foi possível carregar seu saldo. Tente novamente.",
+    "code_load_error": "Não foi possível carregar seu código. Tente novamente.",
     "find_recipient": "Para quem é o presente?",
     "by_code": "Código",
     "by_phone": "Telefone",
