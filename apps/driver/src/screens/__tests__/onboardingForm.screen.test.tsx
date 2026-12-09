@@ -282,4 +282,16 @@ describe('waiting screen without a sent application', () => {
     expect(router.replace).not.toHaveBeenCalled();
     expect(screenText()).toContain(tr('onboarding.pending_review', { ns: 'driver' }));
   });
+
+  it('an empty answer does not send a driver who already applied back to the form', async () => {
+    let reads = 0;
+    backend.onPath('/rest/v1/driver_profiles', () => { reads += 1; return json([]); });
+    useDriverStore.getState().setProfile({ id: 'dp-1', user_id: USER_ID, status: 'under_review' } as unknown as DriverProfile);
+
+    await renderScreen(PendingScreen);
+    await waitFor(() => expect(reads).toBeGreaterThan(0));
+
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(screenText()).toContain(tr('onboarding.pending_review', { ns: 'driver' }));
+  });
 });

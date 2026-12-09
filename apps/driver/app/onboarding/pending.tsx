@@ -137,6 +137,9 @@ export default function PendingScreen() {
     try {
       const profile = await driverService.getProfile(user.id);
       if (!hasSubmittedApplication(profile?.status)) {
+        // An empty answer does not undo an application known to be sent: a
+        // request without a usable session gets no row (RLS), not an error.
+        if (!profile && hasSubmittedApplication(useDriverStore.getState().profile?.status)) return;
         goToMissingStep();
         return;
       }
