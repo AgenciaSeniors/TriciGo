@@ -451,6 +451,7 @@
     "split_accepted": "Aceito",
     "split_pending": "Pendente",
     "split_user_not_found": "Usuário não encontrado",
+    "split_phone_not_cuban": "Você só pode convidar um número de Cuba: +53 e 8 dígitos que começam com 5 ou 6.",
     "split_cant_invite_self": "Você não pode convidar a si mesmo",
     "split_only_tricicoin": "Dividir tarifa disponível apenas com TriciCoin",
     "split_with_count": "Dividido com {{count}} pessoa(s)",

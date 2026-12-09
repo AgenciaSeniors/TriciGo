@@ -1,0 +1,131 @@
+// ============================================================
+// TG-84: "Dividir tarifa", the requester's sheet (FareSplitSheet).
+//
+// Seen in the 2026-12-06 test (1,701 TRC triciclo ride split with one guest):
+// - Only Cuban numbers can be invited (cubanPhoneSchema), but a foreign
+//   number got "Usuario no encontrado". The sheet now says the number must be
+//   Cuban, before asking the server.
+//
+// The sheet, the ride store and rideService are real; the backend is the fake
+// one, over HTTP.
+// ============================================================
+
+import { beforeEach, describe, expect, it } from 'vitest';
+import { Alert } from 'react-native';
+import {
+  getButton,
+  getField,
+  getByText,
+  press,
+  renderScreen,
+  screenText,
+  typeInto,
+  waitFor,
+} from '@tricigo/screen-test/dom';
+import {
+  emptyRestResponse,
+  installFakeSupabase,
+  json,
+  restRowsResponse,
+  type FakeSupabase,
+} from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+import { useAuthStore } from '@/stores/auth.store';
+import { useRideStore } from '@/stores/ride.store';
+import { FareSplitSheet } from '@/components/FareSplitSheet';
+
+const REQUESTER = {
+  id: '11111111-1111-4111-8111-111111111111',
+  phone: '+5350000001',
+  full_name: 'QA Registro Pasajero',
+  role: 'customer',
+  is_active: true,
+} as const;
+
+const GUEST_ID = '44444444-4444-4444-8444-444444444444';
+const RIDE_ID = '33333333-3333-4333-8333-333333333333';
+const FARE_TRC = 1701;
+
+const GUEST_SPLIT = {
+  id: '55555555-5555-4555-8555-555555555555',
+  ride_id: RIDE_ID,
+  user_id: GUEST_ID,
+  share_pct: 50,
+  amount_trc: null,
+  payment_status: 'pending',
+  invited_by: REQUESTER.id,
+  accepted_at: '2026-12-06T21:05:00Z',
+  paid_at: null,
+  created_at: '2026-12-06T21:00:00Z',
+};
+
+let backend: FakeSupabase;
+
+function findUserCalls() {
+  return backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/find_user_by_phone'));
+}
+
+function rideIn(status: string) {
+  useRideStore.setState({
+    activeRide: {
+      id: RIDE_ID,
+      customer_id: REQUESTER.id,
+      status,
+      payment_method: 'tricicoin',
+      is_split: true,
+      estimated_fare_trc: FARE_TRC,
+      estimated_fare_cup: FARE_TRC,
+    } as never,
+    splits: [{ ...GUEST_SPLIT, user_name: 'QA Pasajero' }] as never,
+  });
+}
+
+async function openSheet() {
+  await renderScreen(FareSplitSheet, {
+    visible: true,
+    onClose: () => {},
+    rideId: RIDE_ID,
+    estimatedFareTrc: FARE_TRC,
+  });
+  await waitFor(() => getByText('QA Pasajero'));
+}
+
+beforeEach(async () => {
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/rpc/', () => json(null));
+  backend.onPath('/rest/v1/ride_splits', (req) => restRowsResponse(req, [GUEST_SPLIT]));
+  backend.onPath('/rest/v1/rpc/get_public_display_names', () =>
+    json([{ user_id: GUEST_ID, full_name: 'QA Pasajero', avatar_url: null }]),
+  );
+  backend.onPath('/rest/v1/rpc/find_user_by_phone', () => json([]));
+  useRideStore.getState().resetAll();
+  useAuthStore.getState().setUser(REQUESTER as never);
+  await backend.signIn(REQUESTER);
+});
+
+describe('fare split sheet: inviting a number (TG-84)', () => {
+  it('a foreign number is refused before searching, saying it must be Cuban', async () => {
+    rideIn('accepted');
+    await openSheet();
+
+    await typeInto(getField('+53 55555555'), '+34 612 345 678');
+    await press(getButton('Invitar'));
+
+    expect(Alert.alert).toHaveBeenCalledWith('', tr('ride.split_phone_not_cuban', { ns: 'rider' }));
+    expect(Alert.alert).not.toHaveBeenCalledWith('', tr('ride.split_user_not_found', { ns: 'rider' }));
+    expect(findUserCalls()).toHaveLength(0);
+  });
+
+  it('a Cuban number without an account is still "Usuario no encontrado", after searching', async () => {
+    rideIn('accepted');
+    await openSheet();
+
+    await typeInto(getField('+53 55555555'), '55 123 456');
+    await press(getButton('Invitar'));
+
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith('', tr('ride.split_user_not_found', { ns: 'rider' })));
+    expect(findUserCalls()).toHaveLength(1);
+    expect(findUserCalls()[0]!.body).toMatchObject({ p_phone: '+5355123456' });
+  });
+});
