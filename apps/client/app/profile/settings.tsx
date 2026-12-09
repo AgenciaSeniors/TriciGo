@@ -453,7 +453,7 @@ export default function SettingsScreen() {
                     'Esta acción no se puede deshacer. Se eliminarán inmediatamente tu cuenta, perfil y saldo. El historial de viajes se anonimiza (no se borra) para cumplir con la normativa de auditoría financiera.',
                 }),
                 [
-                  { text: t('common.cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
+                  { text: t('cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
                   {
                     text: t('profile.delete_account', { defaultValue: 'Eliminar cuenta' }),
                     style: 'destructive',

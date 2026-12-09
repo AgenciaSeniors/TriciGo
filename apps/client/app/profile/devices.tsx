@@ -286,7 +286,7 @@ export default function DevicesScreen() {
           <Ionicons name="log-out-outline" size={20} color="#EF4444" />
           <Text style={{ color: '#EF4444', fontSize: 15, fontWeight: '600', marginLeft: 8 }}>
             {signingOutAll
-              ? t('common.processing', { defaultValue: 'Procesando...' })
+              ? t('processing', { defaultValue: 'Procesando...' })
               : t('devices.sign_out_all_button', { defaultValue: 'Cerrar sesión en todos los dispositivos' })}
           </Text>
         </Pressable>

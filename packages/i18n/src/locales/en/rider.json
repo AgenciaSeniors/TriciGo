@@ -155,7 +155,8 @@
     "passengers_short": "{{count}} pax",
     "eta_with_clock": "~{{minutes}} min · arrives ~{{time}}",
     "view_details": "View details",
-    "hide_details": "Hide details"
+    "hide_details": "Hide details",
+    "recenter_fab": "Recenter map"
   },
 
   "ride": {
@@ -574,7 +575,89 @@
     "trip_fare": "Ride fare",
     "wait_charge": "Waiting charge",
     "tip": "Tip",
-    "stop_estimate_unavailable": "We couldn't work out what the stop costs right now. If you add it, its cost is added to the ride's fare."
+    "stop_estimate_unavailable": "We couldn't work out what the stop costs right now. If you add it, its cost is added to the ride's fare.",
+    "already_closed_msg": "It was canceled automatically because no driver was found.",
+    "already_closed_title": "The ride had already closed",
+    "arriving": "Arriving",
+    "balance_check_failed_msg": "We couldn't check your balance. Try again or switch to cash.",
+    "balance_check_failed_title": "Verification error",
+    "delivery_details_failed_msg": "We couldn't save the delivery details. Try again.",
+    "delivery_details_failed_title": "Couldn't create the delivery",
+    "delivery_orphan_check_rides": "We couldn't save the delivery or cancel the ride. Check \"My rides\" and cancel the ride if it is still active.",
+    "downloading_receipt": "Generating receipt…",
+    "driver_no_gps_body": "{{driverName}} told us their GPS isn't working. You won't see their location in real time, and the app won't confirm on its own when they arrive.",
+    "driver_no_gps_cancel": "Cancel ride",
+    "driver_no_gps_canceled": "Ride canceled at no charge",
+    "driver_no_gps_continue": "Continue anyway",
+    "driver_no_gps_continued": "Confirmed",
+    "driver_no_gps_continued_hint": "Coordinate with the driver by chat",
+    "driver_no_gps_failed": "Couldn't confirm",
+    "driver_no_gps_cancel_failed": "Couldn't cancel",
+    "driver_no_gps_options": "You can continue anyway and coordinate by chat or call, or cancel the ride at no charge.",
+    "driver_no_gps_title": "Driver without GPS",
+    "driver_profile_review_count_one": "· {{count}} review",
+    "driver_profile_review_count_other": "· {{count}} reviews",
+    "dropoff_placeholder": "Where to?",
+    "email_receipt": "Email receipt",
+    "expanding_search": "Widening the driver search...",
+    "gps_check_body": "{{driverName}} says they arrived ({{distance}} m by their GPS). Confirm if you see them nearby.",
+    "gps_check_dismissed": "We asked them to come closer",
+    "gps_check_failed": "Couldn't confirm",
+    "gps_check_no": "I don't see them",
+    "gps_check_thanks": "Thanks, confirmed",
+    "gps_check_title": "Is your driver here?",
+    "gps_check_yes": "Yes, I see them",
+    "has_active_ride_msg": "We're taking you to your ride in progress. Cancel it if you want to request a new one.",
+    "has_active_ride_title": "You already have an active ride",
+    "insufficient_balance_mixed_msg": "You don't have enough balance for the wallet part of the mixed payment. Adjust the percentage or top up your wallet.",
+    "insufficient_balance_mixed_title": "Insufficient balance",
+    "insufficient_balance_msg": "You don't have enough TriciCoin for this ride. Top up your wallet or switch to cash.",
+    "insufficient_balance_title": "Insufficient balance",
+    "last_seen": "Seen {{time}} ago",
+    "missing_locations_msg": "Choose both points before requesting the ride.",
+    "missing_locations_title": "Pickup or destination missing",
+    "pickup_placeholder": "Where should we pick you up?",
+    "processing": "Processing your request...",
+    "promo_needs_estimate": "Choose a destination and service to apply the code",
+    "rate_limited_msg": "You're requesting rides too often. Try again in a few seconds.",
+    "rate_limited_title": "Wait a moment",
+    "rating_required_body": "Your comment needs a star rating to be sent.",
+    "rating_required_title": "Choose a rating",
+    "receipt_and_share": "Receipt and sharing",
+    "receipt_email_failed": "Couldn't send the receipt",
+    "receipt_emailed": "Receipt sent to your email",
+    "receipt_error": "Couldn't generate the receipt",
+    "receipt_error_subtitle": "Try again in a moment.",
+    "receipt_saved": "Receipt saved",
+    "receipt_saved_subtitle": "Sharing isn't available on this device.",
+    "report_driver": "Report a problem",
+    "report_driver_a11y": "Report a problem with the driver",
+    "request_failed_title": "Couldn't request the ride",
+    "schedule_too_soon_msg": "Schedule the ride at least 15 minutes ahead.",
+    "schedule_too_soon_title": "Time too soon",
+    "share_revoke_failed": "Couldn't stop sharing",
+    "share_revoked": "Sharing stopped",
+    "share_success_body": "You can stop sharing from this ride.",
+    "share_success_title": "Ride shared",
+    "skip_confirm_body": "Tap again to discard your feedback.",
+    "skip_confirm_title": "Skip rating?",
+    "sos_contacts_not_reached": "We couldn't alert your contacts. Call 106.",
+    "sos_contacts_notified_one": "{{count}} contact alerted",
+    "sos_contacts_notified_other": "{{count}} contacts alerted",
+    "sos_hold": "Press and hold for SOS",
+    "sos_hold_hint": "Press and hold for 2 seconds to trigger an emergency",
+    "sos_hold_instruction": "Hold for 2 sec to trigger SOS",
+    "sos_holding": "Keep holding…",
+    "stop_sharing": "Stop sharing",
+    "too_close_msg": "The destination is less than 200 m from the pickup point. Choose a destination farther away.",
+    "too_close_title": "Destination too close",
+    "toolbar_call": "Call",
+    "toolbar_chat": "Message",
+    "toolbar_chat_unread_one": "Chat, {{count}} unread",
+    "toolbar_chat_unread_other": "Chat, {{count}} unread",
+    "toolbar_safety": "Safety",
+    "wait_promo": "Hold on, checking the code...",
+    "your_driver": "Your driver"
   },
 
   "dispute": {
@@ -613,7 +696,11 @@
     "priority_low": "Low",
     "priority_normal": "Normal",
     "priority_high": "High",
-    "priority_urgent": "Urgent"
+    "priority_urgent": "Urgent",
+    "evidence_hint": "Attach screenshots or photos as evidence (max. {{max}})",
+    "evidence_photo": "Evidence photo {{n}}",
+    "permission_gallery": "We need access to your gallery to attach evidence.",
+    "permission_title": "Permission required"
   },
 
   "notifications": {
@@ -637,7 +724,11 @@
     "type_promo": "Promotion",
     "type_referral_reward": "Referral reward",
     "type_quest_completed": "Quest completed",
-    "type_system": "System"
+    "type_system": "System",
+    "all_caught_up_desc": "You have no unread notifications.",
+    "all_caught_up_title": "All caught up",
+    "mark_all_read_toast": "All marked as read",
+    "show_all": "Show all"
   },
 
   "locations": {
@@ -680,7 +771,9 @@
     "amount": "Amount to pay",
     "creating_link": "Creating payment link...",
     "retry": "Retry",
-    "paid_card": "Paid with card"
+    "paid_card": "Paid with card",
+    "paid_corporate": "Charged to the corporate account",
+    "corporate_account": "Corporate account"
   },
 
   "chat": {
@@ -699,7 +792,27 @@
     "quick_five_more_min": "5 more minutes",
     "quick_on_my_way": "On my way",
     "quick_wait_please": "Please wait",
-    "quick_thank_you": "Thank you!"
+    "quick_thank_you": "Thank you!",
+    "action_failed": "Couldn't complete it. Try again.",
+    "block_action": "Block",
+    "block_confirm_msg": "You won't be matched with this driver again, and you won't be able to chat.",
+    "block_confirm_title": "Block driver?",
+    "block_user": "Block driver",
+    "blocked_ok": "Driver blocked",
+    "cancel": "Cancel",
+    "error_title": "Couldn't load messages",
+    "no_messages_hint": "Tap a quick reply or type below",
+    "no_messages_title": "Start the conversation",
+    "offline_banner": "No connection. Your messages will be sent when you're back online.",
+    "queued": "Message queued",
+    "queued_hint": "It will be sent when you're back online",
+    "report_action": "Report",
+    "report_confirm_msg": "We'll send this ride to our safety team for review.",
+    "report_confirm_title": "Report driver?",
+    "report_ok": "Report sent",
+    "report_user": "Report driver",
+    "safety_menu_title": "Safety",
+    "typing": "The driver is typing..."
   },
 
   "rides_history": {
@@ -757,7 +870,8 @@
     "driver_marker": "Driver",
     "vehicle_eta": "{{eta}} away",
     "vehicle_distance": "{{distance}} away",
-    "driver_eta": "Your driver arrives in {{eta}}"
+    "driver_eta": "Your driver arrives in {{eta}}",
+    "dismiss_callout": "Close"
   },
 
   "prediction": {
@@ -788,7 +902,57 @@
     "contact": "Contact",
     "policy_exceeded": "This ride exceeds your company's policies",
     "employee_not_found": "There is no TriciGo account with that confirmed phone number.",
-    "employee_exists": "That person is already an employee of this company."
+    "employee_exists": "That person is already an employee of this company.",
+    "add_employee": "Add employee",
+    "allowed_hours_label": "Allowed hours (HH:MM)",
+    "allowed_services_label": "Allowed services",
+    "billing_balance": "Corporate balance",
+    "billing_budget_remaining": "Budget remaining",
+    "billing_no_data": "No billing data",
+    "billing_recent_rides": "Recent rides",
+    "billing_section": "Billing",
+    "billing_total_rides": "Rides this month",
+    "billing_total_spent": "Total spent",
+    "budget_exceeded_msg": "The available corporate budget doesn't cover this ride.",
+    "budget_exceeded_title": "Insufficient budget",
+    "download_invoice": "Download PDF invoice",
+    "employee_phone": "Employee's phone",
+    "employee_role": "Role",
+    "employees_section": "Employees",
+    "generating_invoice": "Generating...",
+    "generating_link": "Generating...",
+    "inactive": "Inactive",
+    "invoice_period": "Invoice period",
+    "invoice_saved": "Invoice generated",
+    "monthly_budget": "Monthly budget (TRC)",
+    "no_employees": "No employees registered",
+    "no_reports": "No rides this month",
+    "policies_saved_msg": "The policies were updated",
+    "policies_saved_title": "Saved",
+    "policies_section": "Edit policies",
+    "recharge_amount_usd": "Amount to top up (USD)",
+    "recharge_btn": "Top up",
+    "recharge_failed": "The payment didn't go through.",
+    "recharge_invalid_range": "Invalid amount (range: $100–$10,000 USD)",
+    "recharge_pending_msg": "The payment is still processing. Come back in a few minutes to check the balance.",
+    "recharge_pending_title": "Checking",
+    "recharge_range_hint": "Range: $100 – $10,000 USD",
+    "recharge_success": "Top-up successful",
+    "remove_employee_confirm": "Remove {{name}}?",
+    "remove_employee_title": "Remove employee",
+    "report_avg": "Average",
+    "report_rides": "Rides",
+    "report_total": "Total",
+    "reports_section": "Reports by employee",
+    "ride_cap": "Cap per ride (TRC)",
+    "role_admin": "Admin",
+    "role_employee": "Employee",
+    "save_policies": "Save policies",
+    "saving_policies": "Saving...",
+    "status_pending": "Under review",
+    "status_approved": "Approved",
+    "status_suspended": "Suspended",
+    "status_rejected": "Rejected"
   },
 
   "lost_found": {
@@ -854,7 +1018,14 @@
     "day_thu": "T",
     "day_fri": "F",
     "day_sat": "S",
-    "day_sun": "S"
+    "day_sun": "S",
+    "created_success": "Recurring ride created",
+    "deleted_success": "Ride deleted",
+    "edit_btn": "Edit",
+    "paused_success": "Ride paused",
+    "resumed_success": "Ride resumed",
+    "save_changes": "Save changes",
+    "updated_success": "Recurring ride updated"
   },
 
   "onboarding": {
@@ -879,14 +1050,30 @@
     "accepted_subtitle": "{{name}} is on their way",
     "driver_rating": "{{rating}}",
     "driver_vehicle": "{{make}} {{model}} - {{color}}",
-    "tip": "Drivers nearby are reviewing your trip"
+    "tip": "Drivers nearby are reviewing your trip",
+    "looking_for_driver": "Looking for a nearby driver…"
   },
 
   "common": {
     "error": "Error",
     "cash": "Cash",
     "today": "Today",
-    "yesterday": "Yesterday"
+    "yesterday": "Yesterday",
+    "back": "Back",
+    "call": "Call",
+    "chat": "Chat",
+    "cancel": "Cancel",
+    "close": "Close",
+    "delete": "Delete",
+    "go_home": "Go home",
+    "retry": "Retry",
+    "try_again": "Try again",
+    "days_ago_one": "{{count}} day ago",
+    "days_ago_other": "{{count}} days ago",
+    "weeks_ago_one": "{{count}} week ago",
+    "weeks_ago_other": "{{count}} weeks ago",
+    "months_ago_one": "{{count}} month ago",
+    "months_ago_other": "{{count}} months ago"
   },
   "delivery_trip": {
     "in_progress": "Your package is on its way",
@@ -911,5 +1098,10 @@
     "photo_label": "Delivery photo",
     "list_label": "Delivery",
     "list_delivered": "Delivered"
+  },
+  "deeplink": {
+    "loading": "Loading...",
+    "ride_not_found": "Ride not found",
+    "ride_not_found_desc": "The ride link is invalid or has expired."
   }
 }

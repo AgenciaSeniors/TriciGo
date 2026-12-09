@@ -117,7 +117,8 @@
     "continue_with_apple": "Continue with Apple",
     "google": "Google",
     "apple": "Apple",
-    "driver_tagline": "Your app to drive in Cuba"
+    "driver_tagline": "Your app to drive in Cuba",
+    "login_required": "Sign in to see your trip credits"
   },
 
   "processing": "Processing…",
@@ -194,7 +195,13 @@
     "recharge_inapp_hint": "You pay securely by card without leaving the app.",
     "physical_service_disclaimer": "The balance can only be used for physical rides. It doesn't unlock digital content or premium features in the app.",
     "pay_with_card": "Pay by card",
-    "txn_insurance": "Trip insurance"
+    "txn_insurance": "Trip insurance",
+    "available_balance": "Available balance",
+    "held_balance": "On hold",
+    "load_more": "Load more",
+    "recharge_title": "Buy trip credits",
+    "recharge_web_hint": "Use the web version (tricigo.com/wallet) to top up with a card",
+    "request_ride_cta": "Request your first ride"
   },
 
   "profile": {
@@ -402,7 +409,27 @@
     "referral_error_code_invalid": "That referral code isn't valid",
     "referral_error_own_code": "You can't use your own code",
     "referral_error_already_used": "You've already used a referral code",
-    "referral_error_phone_required": "Confirm your phone number to use a referral code."
+    "referral_error_phone_required": "Confirm your phone number to use a referral code.",
+    "about_legal": "Legal",
+    "blog_title": "TriciGo Blog",
+    "edit_location": "Edit location",
+    "help_subject_required": "Enter a subject for your ticket",
+    "location_address_placeholder": "Search address...",
+    "location_saved": "Location saved",
+    "logout": "Sign out",
+    "no_blog_posts": "No posts yet",
+    "no_blog_posts_desc": "Blog posts will show up here.",
+    "no_saved_locations_desc": "Save your frequent addresses to book faster.",
+    "notif_permission_msg": "TriciGo notifications are turned off on your phone. Turn them on in your system settings to get them again.",
+    "notif_permission_title": "Notifications blocked",
+    "pick_from_map": "Pick on the map",
+    "privacy": "Privacy policy",
+    "safety": "Safety",
+    "saved_location_deleted": "Location deleted",
+    "section_business": "Business",
+    "support": "Support",
+    "terms": "Terms and conditions",
+    "trusted_contacts": "Trusted contacts"
   },
 
   "reviews": {
@@ -489,7 +516,10 @@
     "max_reached": "Maximum 5 trusted contacts allowed",
     "duplicate_phone": "You already have a contact with that phone number",
     "share_sent": "Link sent",
-    "share_sent_desc": "Your contacts will receive an SMS with the tracking link"
+    "share_sent_desc": "Your contacts will receive an SMS with the tracking link",
+    "auto_share_description": "Gets the tracking link automatically when a ride starts",
+    "contact_added": "Contact added",
+    "email_optional": "Email (optional)"
   },
 
   "insurance": {
@@ -512,7 +542,15 @@
 
   "notifications": {
     "permission_title": "Notifications",
-    "permission_message": "Allow notifications to receive ride updates"
+    "permission_message": "Allow notifications to receive ride updates",
+    "benefit_chat": "Get messages from your driver",
+    "benefit_ride": "Know when your driver is on the way",
+    "benefit_wallet": "Payment and top-up confirmations",
+    "enable_button": "Turn on notifications",
+    "open_settings_button": "Open Settings",
+    "permission_body": "We'll let you know when a driver accepts your ride, arrives at the pickup point, and when you get messages. No spam.",
+    "permission_body_denied": "Notifications are off. Turn them on in Settings to know when a driver accepts your ride, arrives at the pickup point, and when you get messages.",
+    "skip_button": "Not now"
   },
 
   "update": {
@@ -595,7 +633,8 @@
     "receipt_failed": "Failed to send receipt",
     "export_unavailable": "Export unavailable",
     "feature_unavailable": "This feature isn't available yet.",
-    "document_locked": "This file is already registered and can't be replaced. Upload the document again."
+    "document_locked": "This file is already registered and can't be replaced. Upload the document again.",
+    "invalid_email": "Invalid email"
   },
 
   "preferences": {
@@ -862,6 +901,40 @@
     "cannot_self": "You can't send a gift to yourself",
     "success_title": "Gift sent!",
     "success_msg": "You sent {{amount}} to {{name}}",
-    "share_code_message": "Send me a gift on TriciGo with my code: {{code}}"
+    "share_code_message": "Send me a gift on TriciGo with my code: {{code}}",
+    "camera_permission": "We need the camera to scan the QR code.",
+    "close_scanner": "Close",
+    "grant_camera": "Allow camera",
+    "scan_hint": "Point at your friend's QR code"
+  },
+  "continue": "Continue",
+  "load_error": "Couldn't load the content. Check your connection.",
+  "no_name": "No name",
+  "deeplink": {
+    "applying_referral": "Applying referral code...",
+    "loading": "Loading..."
+  },
+  "emergency": {
+    "contact_saved": "Emergency contact saved",
+    "invalid_phone": "Enter a valid Cuban phone number",
+    "name_required": "Enter the contact's name"
+  },
+  "support": {
+    "title": "Support",
+    "contact_us": "Contact us",
+    "whatsapp_desc": "Chat with our team",
+    "email": "Email",
+    "help_center": "Help Center",
+    "help_center_desc": "Tickets, history and follow-up",
+    "faq_title": "Frequently asked questions",
+    "available": "Available 24/7",
+    "faq_q1": "How do I request a ride?",
+    "faq_a1": "Open the app, pick your destination on the map or type it in the search bar, choose the vehicle type and confirm your request.",
+    "faq_q2": "How do I buy trip credits?",
+    "faq_a2": "Go to the Credits section, choose \"Buy credits\" and enter the amount you want.",
+    "faq_q3": "How do I report a problem with a ride?",
+    "faq_a3": "Go to Profile → Help and create a new ticket with the \"Ride issue\" category.",
+    "faq_q5": "How do I contact the driver?",
+    "faq_a5": "During an active ride, you can chat with your driver from the ride screen or call them directly."
   }
 }

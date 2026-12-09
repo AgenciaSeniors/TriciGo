@@ -380,7 +380,7 @@ export function RideCompleteView() {
       stage = 'render';
       // Override the raw payment_method with a translated label when corporate.
       const dataWithPaymentLabel = activeRide.payment_method === 'corporate'
-        ? { ...data, paymentMethod: t('payment.paid_corporate', { defaultValue: 'Cuenta corporativa' }) }
+        ? { ...data, paymentMethod: t('payment.corporate_account', { defaultValue: 'Cuenta corporativa' }) }
         : data;
       const html = generateReceiptHTML(dataWithPaymentLabel);
       stage = 'print';
@@ -531,7 +531,6 @@ export function RideCompleteView() {
               ? t('ride.paid_mixed', {
                   wallet: formatCUP(activeRide.wallet_amount_cup ?? 0),
                   cash: formatCUP(activeRide.cash_amount_cup ?? 0),
-                  defaultValue: `Pagado: ${formatCUP(activeRide.wallet_amount_cup ?? 0)} con TriciCoin + ${formatCUP(activeRide.cash_amount_cup ?? 0)} en efectivo`,
                 })
               : t('ride.paid_tricicoin', { defaultValue: 'Pagado con TriciCoin' })}
       </Text>
@@ -731,7 +730,6 @@ export function RideCompleteView() {
             {rideWithDriver?.driver_name
               ? t(rideCopyKey('ride.rate_driver_named', isDelivery), {
                   name: rideWithDriver.driver_name.split(' ')[0],
-                  defaultValue: `¿Cómo fue tu experiencia con ${rideWithDriver.driver_name.split(' ')[0]}?`,
                 })
               : t(rideCopyKey('ride.rate_driver', isDelivery))}
           </Text>

@@ -276,8 +276,8 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
                 {etaMinutes === 0
                   ? t('ride.arriving', { defaultValue: 'Llegando' })
                   : activeRide?.status === 'in_progress'
-                    ? t('ride.eta_destination', { minutes: etaMinutes, defaultValue: `Arriving in ~${etaMinutes} min` })
-                    : t('ride.eta_driver_arriving', { minutes: etaMinutes, defaultValue: `Arrives in ~${etaMinutes} min` })}
+                    ? t('ride.eta_destination', { minutes: etaMinutes })
+                    : t('ride.eta_driver_arriving', { minutes: etaMinutes })}
               </span>
             </div>
           )}

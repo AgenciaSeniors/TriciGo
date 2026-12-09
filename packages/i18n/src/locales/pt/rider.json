@@ -155,7 +155,8 @@
     "passengers_short": "{{count}} pax",
     "eta_with_clock": "~{{minutes}} min · chega ~{{time}}",
     "view_details": "Ver detalhes",
-    "hide_details": "Ocultar detalhes"
+    "hide_details": "Ocultar detalhes",
+    "recenter_fab": "Recentralizar mapa"
   },
 
   "ride": {
@@ -574,7 +575,89 @@
     "trip_fare": "Tarifa da viagem",
     "wait_charge": "Taxa de espera",
     "tip": "Gorjeta",
-    "stop_estimate_unavailable": "Não conseguimos calcular agora quanto custa a parada. Se você a adicionar, o custo é somado à tarifa da viagem."
+    "stop_estimate_unavailable": "Não conseguimos calcular agora quanto custa a parada. Se você a adicionar, o custo é somado à tarifa da viagem.",
+    "already_closed_msg": "Ela foi cancelada automaticamente porque nenhum motorista foi encontrado.",
+    "already_closed_title": "A viagem já tinha sido encerrada",
+    "arriving": "Chegando",
+    "balance_check_failed_msg": "Não foi possível verificar seu saldo. Tente de novo ou mude para dinheiro.",
+    "balance_check_failed_title": "Erro de verificação",
+    "delivery_details_failed_msg": "Não foi possível salvar os detalhes do envio. Tente de novo.",
+    "delivery_details_failed_title": "Erro ao criar o envio",
+    "delivery_orphan_check_rides": "Não foi possível salvar o envio nem cancelar a viagem. Confira \"Minhas viagens\" e cancele a viagem se ela ainda estiver ativa.",
+    "downloading_receipt": "Gerando recibo…",
+    "driver_no_gps_body": "{{driverName}} nos avisou que o GPS não está funcionando. Você não poderá ver a localização em tempo real, e o app não vai confirmar sozinho quando ele chegar.",
+    "driver_no_gps_cancel": "Cancelar viagem",
+    "driver_no_gps_canceled": "Viagem cancelada sem custo",
+    "driver_no_gps_continue": "Continuar mesmo assim",
+    "driver_no_gps_continued": "Confirmado",
+    "driver_no_gps_continued_hint": "Combine com o motorista pelo chat",
+    "driver_no_gps_failed": "Não foi possível confirmar",
+    "driver_no_gps_cancel_failed": "Não foi possível cancelar",
+    "driver_no_gps_options": "Você pode continuar mesmo assim e combinar por chat ou ligação, ou cancelar a viagem sem custo.",
+    "driver_no_gps_title": "Motorista sem GPS",
+    "driver_profile_review_count_one": "· {{count}} avaliação",
+    "driver_profile_review_count_other": "· {{count}} avaliações",
+    "dropoff_placeholder": "Para onde você vai?",
+    "email_receipt": "Enviar recibo por e-mail",
+    "expanding_search": "Ampliando a busca de motoristas...",
+    "gps_check_body": "{{driverName}} diz que chegou ({{distance}} m pelo GPS). Confirme se você o vê por perto.",
+    "gps_check_dismissed": "Pedimos que ele se aproxime mais",
+    "gps_check_failed": "Não foi possível confirmar",
+    "gps_check_no": "Não o vejo",
+    "gps_check_thanks": "Obrigado, confirmado",
+    "gps_check_title": "Seu motorista está aqui?",
+    "gps_check_yes": "Sim, estou vendo",
+    "has_active_ride_msg": "Vamos levar você à viagem em andamento. Cancele-a se quiser pedir uma nova.",
+    "has_active_ride_title": "Você já tem uma viagem ativa",
+    "insufficient_balance_mixed_msg": "Você não tem saldo suficiente para a parte da carteira do pagamento misto. Ajuste a porcentagem ou recarregue sua carteira.",
+    "insufficient_balance_mixed_title": "Saldo insuficiente",
+    "insufficient_balance_msg": "Você não tem TriciCoin suficiente para esta viagem. Recarregue sua carteira ou mude para dinheiro.",
+    "insufficient_balance_title": "Saldo insuficiente",
+    "last_seen": "Visto há {{time}}",
+    "missing_locations_msg": "Selecione os dois pontos antes de solicitar a viagem.",
+    "missing_locations_title": "Falta o embarque ou o destino",
+    "pickup_placeholder": "Onde buscamos você?",
+    "processing": "Processando sua solicitação...",
+    "promo_needs_estimate": "Escolha o destino e o serviço para aplicar o código",
+    "rate_limited_msg": "Você está pedindo viagens com muita frequência. Tente de novo em alguns segundos.",
+    "rate_limited_title": "Espere um momento",
+    "rating_required_body": "Seu comentário precisa de estrelas para ser enviado.",
+    "rating_required_title": "Escolha uma avaliação",
+    "receipt_and_share": "Recibo e compartilhamento",
+    "receipt_email_failed": "Não foi possível enviar o recibo",
+    "receipt_emailed": "Recibo enviado para seu e-mail",
+    "receipt_error": "Não foi possível gerar o recibo",
+    "receipt_error_subtitle": "Tente de novo em um momento.",
+    "receipt_saved": "Recibo salvo",
+    "receipt_saved_subtitle": "O compartilhamento não está disponível neste dispositivo.",
+    "report_driver": "Reportar um problema",
+    "report_driver_a11y": "Reportar um problema com o motorista",
+    "request_failed_title": "Não foi possível solicitar a viagem",
+    "schedule_too_soon_msg": "Agende a viagem com pelo menos 15 minutos de antecedência.",
+    "schedule_too_soon_title": "Horário muito próximo",
+    "share_revoke_failed": "Erro ao parar de compartilhar",
+    "share_revoked": "O compartilhamento foi interrompido",
+    "share_success_body": "Você pode parar de compartilhar nesta viagem.",
+    "share_success_title": "Viagem compartilhada",
+    "skip_confirm_body": "Toque de novo para descartar seu feedback.",
+    "skip_confirm_title": "Pular avaliação?",
+    "sos_contacts_not_reached": "Não conseguimos avisar seus contatos. Ligue para o 106.",
+    "sos_contacts_notified_one": "{{count}} contato avisado",
+    "sos_contacts_notified_other": "{{count}} contatos avisados",
+    "sos_hold": "Mantenha pressionado para SOS",
+    "sos_hold_hint": "Mantenha pressionado por 2 segundos para acionar a emergência",
+    "sos_hold_instruction": "Mantenha pressionado por 2 s para acionar o SOS",
+    "sos_holding": "Continue segurando…",
+    "stop_sharing": "Parar de compartilhar",
+    "too_close_msg": "O destino está a menos de 200 m do ponto de embarque. Selecione um destino mais distante.",
+    "too_close_title": "Destino muito próximo",
+    "toolbar_call": "Ligar",
+    "toolbar_chat": "Mensagem",
+    "toolbar_chat_unread_one": "Chat, {{count}} não lida",
+    "toolbar_chat_unread_other": "Chat, {{count}} não lidas",
+    "toolbar_safety": "Segurança",
+    "wait_promo": "Aguarde, validando o código...",
+    "your_driver": "Seu motorista"
   },
 
   "dispute": {
@@ -613,7 +696,11 @@
     "priority_low": "Baixa",
     "priority_normal": "Normal",
     "priority_high": "Alta",
-    "priority_urgent": "Urgente"
+    "priority_urgent": "Urgente",
+    "evidence_hint": "Anexe capturas de tela ou fotos como evidência (máx. {{max}})",
+    "evidence_photo": "Foto de evidência {{n}}",
+    "permission_gallery": "Precisamos de acesso à sua galeria para anexar evidências.",
+    "permission_title": "Permissão necessária"
   },
 
   "notifications": {
@@ -637,7 +724,11 @@
     "type_promo": "Promoção",
     "type_referral_reward": "Recompensa de indicação",
     "type_quest_completed": "Missão concluída",
-    "type_system": "Sistema"
+    "type_system": "Sistema",
+    "all_caught_up_desc": "Você não tem notificações não lidas.",
+    "all_caught_up_title": "Tudo em dia",
+    "mark_all_read_toast": "Todas marcadas como lidas",
+    "show_all": "Ver todas"
   },
 
   "locations": {
@@ -680,7 +771,9 @@
     "amount": "Valor a pagar",
     "creating_link": "Gerando link de pagamento...",
     "retry": "Tentar novamente",
-    "paid_card": "Pago com cartão"
+    "paid_card": "Pago com cartão",
+    "paid_corporate": "Cobrado na conta corporativa",
+    "corporate_account": "Conta corporativa"
   },
 
   "chat": {
@@ -699,7 +792,27 @@
     "quick_five_more_min": "Mais 5 minutos",
     "quick_on_my_way": "Já estou saindo",
     "quick_wait_please": "Espere um momento",
-    "quick_thank_you": "Obrigado!"
+    "quick_thank_you": "Obrigado!",
+    "action_failed": "Não foi possível concluir. Tente de novo.",
+    "block_action": "Bloquear",
+    "block_confirm_msg": "Você não será mais pareado com este motorista, e vocês não poderão conversar.",
+    "block_confirm_title": "Bloquear motorista?",
+    "block_user": "Bloquear motorista",
+    "blocked_ok": "Motorista bloqueado",
+    "cancel": "Cancelar",
+    "error_title": "Erro ao carregar mensagens",
+    "no_messages_hint": "Toque em uma resposta rápida ou escreva abaixo",
+    "no_messages_title": "Comece a conversa",
+    "offline_banner": "Sem conexão. Suas mensagens serão enviadas quando você reconectar.",
+    "queued": "Mensagem na fila",
+    "queued_hint": "Será enviada quando a conexão voltar",
+    "report_action": "Reportar",
+    "report_confirm_msg": "Enviaremos esta viagem para nossa equipe de segurança revisar.",
+    "report_confirm_title": "Reportar motorista?",
+    "report_ok": "Relato enviado",
+    "report_user": "Reportar motorista",
+    "safety_menu_title": "Segurança",
+    "typing": "O motorista está digitando..."
   },
 
   "rides_history": {
@@ -757,7 +870,8 @@
     "driver_marker": "Motorista",
     "vehicle_eta": "a {{eta}} de você",
     "vehicle_distance": "a {{distance}}",
-    "driver_eta": "Seu motorista chega em {{eta}}"
+    "driver_eta": "Seu motorista chega em {{eta}}",
+    "dismiss_callout": "Fechar"
   },
 
   "prediction": {
@@ -788,7 +902,57 @@
     "contact": "Contato",
     "policy_exceeded": "Esta viagem excede as políticas da sua empresa",
     "employee_not_found": "Não há nenhuma conta TriciGo com esse telefone confirmado.",
-    "employee_exists": "Essa pessoa já é funcionária desta empresa."
+    "employee_exists": "Essa pessoa já é funcionária desta empresa.",
+    "add_employee": "Adicionar funcionário",
+    "allowed_hours_label": "Horário permitido (HH:MM)",
+    "allowed_services_label": "Serviços permitidos",
+    "billing_balance": "Saldo corporativo",
+    "billing_budget_remaining": "Orçamento restante",
+    "billing_no_data": "Sem dados de faturamento",
+    "billing_recent_rides": "Viagens recentes",
+    "billing_section": "Faturamento",
+    "billing_total_rides": "Viagens este mês",
+    "billing_total_spent": "Total gasto",
+    "budget_exceeded_msg": "O orçamento corporativo disponível não cobre esta viagem.",
+    "budget_exceeded_title": "Orçamento insuficiente",
+    "download_invoice": "Baixar fatura em PDF",
+    "employee_phone": "Telefone do funcionário",
+    "employee_role": "Função",
+    "employees_section": "Funcionários",
+    "generating_invoice": "Gerando...",
+    "generating_link": "Gerando...",
+    "inactive": "Inativo",
+    "invoice_period": "Período da fatura",
+    "invoice_saved": "Fatura gerada",
+    "monthly_budget": "Orçamento mensal (TRC)",
+    "no_employees": "Nenhum funcionário cadastrado",
+    "no_reports": "Nenhuma viagem este mês",
+    "policies_saved_msg": "As políticas foram atualizadas",
+    "policies_saved_title": "Salvo",
+    "policies_section": "Editar políticas",
+    "recharge_amount_usd": "Valor da recarga (USD)",
+    "recharge_btn": "Recarregar",
+    "recharge_failed": "O pagamento não foi processado.",
+    "recharge_invalid_range": "Valor inválido (faixa: $100–$10,000 USD)",
+    "recharge_pending_msg": "O pagamento ainda está em processamento. Volte em alguns minutos para conferir o saldo.",
+    "recharge_pending_title": "Verificando",
+    "recharge_range_hint": "Faixa: $100 – $10,000 USD",
+    "recharge_success": "Recarga concluída",
+    "remove_employee_confirm": "Remover {{name}}?",
+    "remove_employee_title": "Remover funcionário",
+    "report_avg": "Média",
+    "report_rides": "Viagens",
+    "report_total": "Total",
+    "reports_section": "Relatórios por funcionário",
+    "ride_cap": "Limite por viagem (TRC)",
+    "role_admin": "Administrador",
+    "role_employee": "Funcionário",
+    "save_policies": "Salvar políticas",
+    "saving_policies": "Salvando...",
+    "status_pending": "Em análise",
+    "status_approved": "Aprovada",
+    "status_suspended": "Suspensa",
+    "status_rejected": "Rejeitada"
   },
 
   "lost_found": {
@@ -854,7 +1018,14 @@
     "day_thu": "Q",
     "day_fri": "S",
     "day_sat": "S",
-    "day_sun": "D"
+    "day_sun": "D",
+    "created_success": "Viagem recorrente criada",
+    "deleted_success": "Viagem excluída",
+    "edit_btn": "Editar",
+    "paused_success": "Viagem pausada",
+    "resumed_success": "Viagem retomada",
+    "save_changes": "Salvar alterações",
+    "updated_success": "Viagem recorrente atualizada"
   },
 
   "onboarding": {
@@ -879,14 +1050,30 @@
     "accepted_subtitle": "{{name}} est\u00e1 a caminho",
     "driver_rating": "{{rating}}",
     "driver_vehicle": "{{make}} {{model}} - {{color}}",
-    "tip": "Motoristas pr\u00f3ximos est\u00e3o analisando sua viagem"
+    "tip": "Motoristas pr\u00f3ximos est\u00e3o analisando sua viagem",
+    "looking_for_driver": "Procurando motorista próximo…"
   },
 
   "common": {
     "error": "Erro",
     "cash": "Dinheiro",
     "today": "Hoje",
-    "yesterday": "Ontem"
+    "yesterday": "Ontem",
+    "back": "Voltar",
+    "call": "Ligar",
+    "chat": "Chat",
+    "cancel": "Cancelar",
+    "close": "Fechar",
+    "delete": "Excluir",
+    "go_home": "Ir para o início",
+    "retry": "Tentar novamente",
+    "try_again": "Tente de novo",
+    "days_ago_one": "Há {{count}} dia",
+    "days_ago_other": "Há {{count}} dias",
+    "weeks_ago_one": "Há {{count}} semana",
+    "weeks_ago_other": "Há {{count}} semanas",
+    "months_ago_one": "Há {{count}} mês",
+    "months_ago_other": "Há {{count}} meses"
   },
   "delivery_trip": {
     "in_progress": "Seu pacote está a caminho",
@@ -911,5 +1098,10 @@
     "photo_label": "Foto da entrega",
     "list_label": "Envio",
     "list_delivered": "Entregue"
+  },
+  "deeplink": {
+    "loading": "Carregando...",
+    "ride_not_found": "Viagem não encontrada",
+    "ride_not_found_desc": "O link da viagem é inválido ou expirou."
   }
 }

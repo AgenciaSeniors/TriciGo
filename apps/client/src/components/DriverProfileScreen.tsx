@@ -107,7 +107,7 @@ export function DriverProfileScreen({ driverUserId }: DriverProfileScreenProps) 
           style={styles.backButton}
           hitSlop={12}
           accessibilityRole="button"
-          accessibilityLabel={t('common.back', { defaultValue: 'Back', ns: 'rider' })}
+          accessibilityLabel={t('common.back', { defaultValue: 'Volver', ns: 'rider' })}
         >
           <Ionicons name="arrow-back" size={24} color={tokens.ink.primary} />
         </Pressable>
@@ -151,7 +151,6 @@ export function DriverProfileScreen({ driverUserId }: DriverProfileScreenProps) 
                 <Text style={styles.reviewCountText}>
                   {t('ride.driver_profile_review_count', {
                     count: summary.total_reviews,
-                    defaultValue: `· ${summary.total_reviews} reseñas`,
                   })}
                 </Text>
               )}
@@ -211,11 +210,11 @@ export function DriverProfileScreen({ driverUserId }: DriverProfileScreenProps) 
             style={styles.contactButton}
             onPress={handleCall}
             accessibilityRole="button"
-            accessibilityLabel={t('common.call', { defaultValue: 'Call', ns: 'rider' })}
+            accessibilityLabel={t('common.call', { defaultValue: 'Llamar', ns: 'rider' })}
           >
             <Ionicons name="call-outline" size={20} color="#0EA5E9" />
             <Text style={styles.contactButtonText}>
-              {t('common.call', { defaultValue: 'Call', ns: 'rider' })}
+              {t('common.call', { defaultValue: 'Llamar', ns: 'rider' })}
             </Text>
           </Pressable>
           <Pressable
@@ -243,7 +242,7 @@ export function DriverProfileScreen({ driverUserId }: DriverProfileScreenProps) 
             style={styles.reportButton}
             onPress={handleReport}
             accessibilityRole="button"
-            accessibilityLabel={t('ride.report_driver', { defaultValue: 'Reportar un problema con el conductor' })}
+            accessibilityLabel={t('ride.report_driver_a11y', { defaultValue: 'Reportar un problema con el conductor' })}
           >
             <Ionicons name="flag-outline" size={16} color="#9CA3AF" />
             <Text style={styles.reportButtonText}>
@@ -357,11 +356,11 @@ function getRelativeDate(iso: string, t: (key: string, opts?: any) => string): s
   const days = Math.floor(diff / 86_400_000);
   if (days === 0) return t('common.today', { defaultValue: 'Hoy' });
   if (days === 1) return t('common.yesterday', { defaultValue: 'Ayer' });
-  if (days < 7) return t('common.days_ago', { count: days, defaultValue: `Hace ${days} días` });
+  if (days < 7) return t('common.days_ago', { count: days });
   const weeks = Math.floor(days / 7);
-  if (weeks < 5) return t('common.weeks_ago', { count: weeks, defaultValue: `Hace ${weeks} sem` });
+  if (weeks < 5) return t('common.weeks_ago', { count: weeks });
   const months = Math.floor(days / 30);
-  return t('common.months_ago', { count: months, defaultValue: `Hace ${months} mes${months > 1 ? 'es' : ''}` });
+  return t('common.months_ago', { count: months });
 }
 
 // ── Styles ──────────────────────────────────────────────────
