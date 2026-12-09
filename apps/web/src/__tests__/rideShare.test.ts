@@ -1,7 +1,16 @@
 // shareOrCopy and the "shared by the rider" mark of the web (TG-18, points 3 and 7).
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { forgetRideShared, rememberRideShared, shareOrCopy, wasRideSharedByRider } from '../lib/rideShare';
+import {
+  contactsRetryDelayMs,
+  createShareReadGuard,
+  forgetRideShared,
+  keepShareToken,
+  rememberRideShared,
+  shareOrCopy,
+  wasRideSharedByRider,
+  withoutShareToken,
+} from '../lib/rideShare';
 
 function named(name: string): Error {
   return Object.assign(new Error(name), { name });
@@ -74,5 +83,43 @@ describe('the shared mark', () => {
     const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
     expect(() => rememberRideShared('r1')).not.toThrow();
     spy.mockRestore();
+  });
+});
+
+describe('reads that started before "Dejar de compartir" (cross-review R1-01)', () => {
+  it('marks a read stale once a revoke finished after it started, and only then', () => {
+    const guard = createShareReadGuard();
+    const before = guard.start();
+    expect(before.startedBeforeRevoke()).toBe(false);
+    guard.revoked();
+    const after = guard.start();
+    expect(before.startedBeforeRevoke()).toBe(true);
+    expect(after.startedBeforeRevoke()).toBe(false);
+    // Two cycles later the first read is still stale.
+    guard.revoked();
+    expect(before.startedBeforeRevoke()).toBe(true);
+    expect(after.startedBeforeRevoke()).toBe(true);
+  });
+
+  it('keeps the link the screen holds, never the stale read\'s, and never another ride\'s', () => {
+    const read: { id: string; status: string; share_token: string | null } = { id: 'r1', status: 'in_progress', share_token: 'old' };
+    expect(keepShareToken({ id: 'r1', status: 'accepted', share_token: null }, read)).toEqual({ id: 'r1', status: 'in_progress', share_token: null });
+    expect(keepShareToken({ id: 'r1', status: 'accepted', share_token: 'new' }, read).share_token).toBe('new');
+    expect(keepShareToken({ id: 'r2', status: 'accepted', share_token: 'other' }, read).share_token).toBeNull();
+    expect(keepShareToken(null, read).share_token).toBeNull();
+  });
+
+  it('drops the link the screen holds after a revoke', () => {
+    const ride: { id: string; share_token: string | null } = { id: 'r1', share_token: 'abc' };
+    expect(withoutShareToken(ride)).toEqual({ id: 'r1', share_token: null });
+    expect(withoutShareToken(null)).toBeNull();
+    const none = { id: 'r1', share_token: null };
+    expect(withoutShareToken(none)).toBe(none);
+  });
+});
+
+describe('asking for the trusted contacts again (cross-review R1-02)', () => {
+  it('waits 3 s after the first failure, doubles, and never more than a minute', () => {
+    expect([1, 2, 3, 4, 5, 6, 20].map(contactsRetryDelayMs)).toEqual([3_000, 6_000, 12_000, 24_000, 48_000, 60_000, 60_000]);
   });
 });

@@ -24,6 +24,7 @@ import { StopPickerMap } from './StopPickerMap';
 import { DeliveryShareButton } from './DeliveryShareButton';
 import { TripShareStatus } from './TripShareStatus';
 import { useTripShare } from '../../../hooks/useTripShare';
+import { createShareReadGuard, keepShareToken, withoutShareToken } from '../../../lib/rideShare';
 import './track.css';
 
 // Categorized rating tag keys — mirror the mobile RideCompleteView fallback
@@ -352,9 +353,14 @@ export default function TrackRidePage() {
   // we stop the 3s poll so we don't hammer the DB forever for a ride the user
   // can never see; a transient null still tolerates a couple of retries.
   const notFoundStreakRef = useRef(0);
+  // A read that started before "Dejar de compartir" finished never changes the
+  // ride's link: the network can hold it for seconds and answer with a link the
+  // server no longer has (TG-18, cross-review R1-01).
+  const [shareReads] = useState(createShareReadGuard);
 
   const fetchRide = useCallback(async () => {
     if (!userId) return;
+    const read = shareReads.start();
     try {
       const data = await rideService.getRideWithDriver(rideId);
       // A transient failure of one 3s poll must NOT take down the live view:
@@ -363,7 +369,7 @@ export default function TrackRidePage() {
       // so the page self-heals when connectivity returns.
       if (data) {
         notFoundStreakRef.current = 0;
-        setRide(data);
+        setRide(read.startedBeforeRevoke() ? (held) => keepShareToken(held, data) : data);
         setError(null);
       } else if (!rideStatusRef.current) {
         notFoundStreakRef.current += 1;
@@ -376,10 +382,17 @@ export default function TrackRidePage() {
     } finally {
       setLoading(false);
     }
-  }, [rideId, t, userId]);
+  }, [rideId, t, userId, shareReads]);
 
   // "Viaje compartido · Dejar de compartir" and the share mark (TG-18, point 7).
-  const tripShare = useTripShare({ rideId, shareToken: ride?.share_token, userId, refresh: fetchRide });
+  const onShareRevoked = useCallback(() => {
+    shareReads.revoked();
+    // An update queued before this one (a read that answered while the revoke
+    // was on its way) comes first, so its link goes too.
+    setRide(withoutShareToken);
+    fetchRide();
+  }, [shareReads, fetchRide]);
+  const tripShare = useTripShare({ rideId, shareToken: ride?.share_token, userId, onRevoked: onShareRevoked });
 
   const handleFinishResponse = async (confirm: boolean) => {
     if (!ride || ride.id !== rideId || !isFinishAwaitingRider(ride) || finishSubmittingRef.current) return;

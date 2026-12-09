@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { rideService, trustedContactService } from '@tricigo/api';
 import { isTripShared, sharedByRiderKey } from '@tricigo/utils/shareRide';
-import { forgetRideShared, rememberRideShared, wasRideSharedByRider } from '../lib/rideShare';
+import { contactsRetryDelayMs, forgetRideShared, rememberRideShared, wasRideSharedByRider } from '../lib/rideShare';
 
 /**
  * "Viaje compartido · Dejar de compartir" on the web's ride screen, as in the
@@ -13,28 +13,36 @@ import { forgetRideShared, rememberRideShared, wasRideSharedByRider } from '../l
  * - `markShared` records a share (the "Compartir viaje" copy, the delivery
  *   "link + code").
  * - `revoke` clears the link with `rideService.revokeShareToken`, the same call
- *   the app makes. The page polls the ride every few seconds, and a poll that
- *   started before the revoke can still bring the old link back: the revoked
- *   link is remembered so it never shows as shared again.
+ *   the app makes. The page reads the ride every few seconds, and a read that
+ *   started before the revoke can still answer with a link the server no longer
+ *   has. Two guards keep it off screen: `onRevoked` lets the page drop the link
+ *   it holds and ignore the link of every read that started before
+ *   (`createShareReadGuard`), and every link this tab revoked stays hidden for
+ *   good, so not even a lagging read can show it again.
  */
 export function useTripShare(input: {
   rideId: string | undefined;
   shareToken: string | null | undefined;
   userId: string | null;
-  /** Reload the ride after a revoke. */
-  refresh: () => void;
+  /**
+   * Called as soon as a revoke finished, before anything else runs: the page
+   * drops the link from the ride it holds, marks its reads in flight as stale
+   * and reads the ride again.
+   */
+  onRevoked: () => void;
 }): {
-  /** The ride's link, or null once revoked (a stale poll may still carry it). */
+  /** The ride's link, or null once revoked (a stale read may still carry it). */
   shareToken: string | null;
   tripShared: boolean;
   markShared: () => void;
   revoke: () => Promise<boolean>;
   revoking: boolean;
 } {
-  const { rideId, shareToken, userId, refresh } = input;
+  const { rideId, shareToken, userId, onRevoked } = input;
   const [mark, setMark] = useState<{ rideId: string; shared: boolean } | null>(null);
-  const [autoShareContacts, setAutoShareContacts] = useState(0);
-  const [revokedToken, setRevokedToken] = useState<string | null>(null);
+  /** Trusted contacts who get the link automatically; null while not known yet. */
+  const [autoShareContacts, setAutoShareContacts] = useState<number | null>(null);
+  const [revokedTokens, setRevokedTokens] = useState<ReadonlySet<string>>(() => new Set());
   const [revoking, setRevoking] = useState(false);
 
   useEffect(() => {
@@ -50,13 +58,52 @@ export function useTripShare(input: {
     return () => window.removeEventListener('storage', onStorage);
   }, [rideId]);
 
+  // The trusted contacts, asked again after a failure (cross-review R1-02): a
+  // network error on the first request used to leave a rider with auto-share
+  // contacts without "Dejar de compartir" until the page was reloaded.
   useEffect(() => {
+    setAutoShareContacts(null);
     if (!userId) return;
     let cancelled = false;
-    trustedContactService.getContacts(userId)
-      .then((contacts) => { if (!cancelled) setAutoShareContacts(contacts.filter((c) => c.auto_share).length); })
-      .catch(() => { /* no contacts known */ });
-    return () => { cancelled = true; };
+    let known = false;
+    let inFlight = false;
+    let failures = 0;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const load = () => {
+      if (cancelled || known || inFlight) return;
+      if (retry !== undefined) {
+        clearTimeout(retry);
+        retry = undefined;
+      }
+      inFlight = true;
+      trustedContactService.getContacts(userId).then(
+        (contacts) => {
+          inFlight = false;
+          if (cancelled) return;
+          known = true;
+          setAutoShareContacts(contacts.filter((c) => c.auto_share).length);
+        },
+        () => {
+          inFlight = false;
+          if (cancelled) return;
+          failures += 1;
+          retry = setTimeout(load, contactsRetryDelayMs(failures));
+        },
+      );
+    };
+    // Back online, or back on the tab: ask now instead of waiting for the retry.
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') load();
+    };
+    load();
+    window.addEventListener('online', load);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      cancelled = true;
+      if (retry !== undefined) clearTimeout(retry);
+      window.removeEventListener('online', load);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [userId]);
 
   const markShared = useCallback(() => {
@@ -70,23 +117,25 @@ export function useTripShare(input: {
     setRevoking(true);
     try {
       await rideService.revokeShareToken(rideId, userId);
+      // First, with nothing in between: a read that answers after this line
+      // started before the revoke finished.
+      onRevoked();
       forgetRideShared(rideId);
       setMark({ rideId, shared: false });
-      if (shareToken) setRevokedToken(shareToken);
-      refresh();
+      if (shareToken) setRevokedTokens((prev) => new Set(prev).add(shareToken));
       return true;
     } catch {
       return false;
     } finally {
       setRevoking(false);
     }
-  }, [rideId, userId, shareToken, refresh]);
+  }, [rideId, userId, shareToken, onRevoked]);
 
-  const liveToken = shareToken && shareToken !== revokedToken ? shareToken : null;
+  const liveToken = shareToken && !revokedTokens.has(shareToken) ? shareToken : null;
   const sharedByRider = !!rideId && mark !== null && mark.rideId === rideId && mark.shared;
   return {
     shareToken: liveToken,
-    tripShared: isTripShared({ shareToken: liveToken, sharedByRider, autoShareContacts }),
+    tripShared: isTripShared({ shareToken: liveToken, sharedByRider, autoShareContacts: autoShareContacts ?? 0 }),
     markShared,
     revoke,
     revoking,

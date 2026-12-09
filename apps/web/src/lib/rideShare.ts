@@ -87,3 +87,67 @@ export function wasRideSharedByRider(rideId: string): boolean {
     return false;
   }
 }
+
+// ------------------------------------------------------------
+// Reads of the ride that started before "Dejar de compartir" (cross-review R1-01).
+//
+// The ride screen reads the ride every 3 s, and a slow network can hold one of
+// those reads for many seconds. A read that started before a revoke finished
+// carries a link the server no longer has: the revoked one, or one this tab
+// never saw if another device changed the link. Remembering only the last
+// revoked link was not enough: after a second share-and-revoke cycle, a read
+// held since before the first one put the first link back on screen, and
+// "Compartir viaje" copied it.
+//
+// The rule: a read that started before the last revoke finished never changes
+// the link the screen holds. Each finished revoke also clears the link the
+// screen holds at that moment, so nothing read before it is left on screen.
+// ------------------------------------------------------------
+
+export interface ShareRead {
+  /** True when a revoke finished after this read started: its link is stale. */
+  startedBeforeRevoke(): boolean;
+}
+
+export interface ShareReadGuard {
+  /** Call when a read of the ride starts. */
+  start(): ShareRead;
+  /** Call as soon as a revoke finished, before anything else runs. */
+  revoked(): void;
+}
+
+export function createShareReadGuard(): ShareReadGuard {
+  let revokes = 0;
+  return {
+    start() {
+      const at = revokes;
+      return { startedBeforeRevoke: () => at !== revokes };
+    },
+    revoked() {
+      revokes += 1;
+    },
+  };
+}
+
+/**
+ * The ride a read brought, with the link the screen already holds instead of
+ * the read's own: for a read that started before the last revoke finished.
+ * The link of another ride is never kept.
+ */
+export function keepShareToken<T extends { id: string; share_token?: string | null }>(held: T | null, read: T): T {
+  return { ...read, share_token: held && held.id === read.id ? held.share_token ?? null : null };
+}
+
+/** The ride without its link, after a revoke finished. */
+export function withoutShareToken<T extends { share_token?: string | null }>(ride: T | null): T | null {
+  return ride && ride.share_token != null ? { ...ride, share_token: null } : ride;
+}
+
+/**
+ * How long to wait before asking for the trusted contacts again after a
+ * failure (cross-review R1-02): 3 s, then doubling, at most a minute. The page
+ * also asks again at once when the connection or the tab comes back.
+ */
+export function contactsRetryDelayMs(failures: number): number {
+  return Math.min(3_000 * 2 ** Math.max(0, failures - 1), 60_000);
+}
