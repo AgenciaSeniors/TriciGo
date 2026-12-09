@@ -150,6 +150,19 @@ const nextConfig: NextConfig = {
           { key: 'Referrer-Policy', value: 'no-referrer' },
         ],
       },
+      // The gift QR scanner (TG-18) is the only page that may use the camera,
+      // and only for this site's own code (self). Everything else keeps
+      // camera=() from '/(.*)'; this rule comes after it, so it replaces the
+      // header on this path only. The policy belongs to the document, so the
+      // gift page opens the scanner with a full page load, not a client-side
+      // navigation (src/__tests__/giftQrScanner.test.ts checks the headers,
+      // src/screens/__tests__/giftScan.screen.test.tsx the plain links).
+      {
+        source: '/wallet/gift/scan',
+        headers: [
+          { key: 'Permissions-Policy', value: 'camera=(self), microphone=(), geolocation=(self)' },
+        ],
+      },
       // BUG-202: Android Digital Asset Links + iOS Universal Links files
       // must be served with the correct Content-Type for autoVerify to work.
       // Files live at apps/web/public/.well-known/{assetlinks.json,apple-app-site-association}.

@@ -530,6 +530,8 @@ verify_jwt = true
 verify_jwt = true
 [functions.check-sms-balance]
 verify_jwt = true
+[functions.check-digits-balance]
+verify_jwt = true
 [functions.send-sms]
 verify_jwt = true
 [functions.send-bulk-sms]
