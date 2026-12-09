@@ -200,6 +200,8 @@ export {
   searchWaitView,
   searchHelpAvailable,
   searchingDriverCount,
+  searchElapsedSeconds,
+  searchMessagePhase,
   rideShortCode,
   supportHelpWhatsAppText,
 } from './searchWait';
@@ -231,6 +233,7 @@ export type {
   SearchWaitInput,
   SearchWaitView,
   SearchingDriverCountInput,
+  SearchStartRide,
   SupportHelpLine,
   SupportHelpRide,
 } from './searchWait';
