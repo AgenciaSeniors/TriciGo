@@ -9,6 +9,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Ionicons } from '@expo/vector-icons';
 import { triggerSelection, trackEvent } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
+import { midnightEmber } from '@tricigo/theme';
 import { reviewService, useFeatureFlag, blockService } from '@tricigo/api';
 import { useDriverStore } from '@/stores/driver.store';
 import { noteRatingForStoreReview } from '@/lib/storeReview';
@@ -186,13 +187,11 @@ export function RiderRatingSheet({
             accessibilityState={{ selected: selectedRating === star }}
             style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}
           >
+            {/* Brand orange, not yellow (TG-114). */}
             <Text
               variant="h3"
-              className={
-                selectedRating && star <= selectedRating
-                  ? 'text-yellow-500'
-                  : 'text-neutral-500'
-              }
+              className={selectedRating && star <= selectedRating ? undefined : 'text-neutral-500'}
+              style={selectedRating && star <= selectedRating ? { color: midnightEmber.accent[500] } : undefined}
             >
               ★
             </Text>

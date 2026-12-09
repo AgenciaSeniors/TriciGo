@@ -11,6 +11,7 @@
 //    button at the end, under the trip's result and "Listo".
 // 4. The store's rating sheet came 1.5 s after the driver rated the rider.
 //    A good rating now only keeps the moment for a calm one later.
+// 5. The chosen stars are the brand orange, not yellow.
 //
 // TripCompleteView and RiderRatingSheet render for real against a fake backend.
 // ============================================================
@@ -27,6 +28,7 @@ import {
   type FakeSupabase,
 } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { midnightEmber } from '@tricigo/theme';
 
 vi.mock('@/hooks/useDriverRide', () => ({
   useDriverRideActions: () => ({ clearCompletedTrip: vi.fn() }),
@@ -168,6 +170,25 @@ describe('driver trip complete: one main action', () => {
     expect(before(getButton(t('trip.done')), receipt)).toBe(true);
     expect(before(receipt, star(1))).toBe(false);
     expect(receipt.getAttribute('data-testid')).toBe('button-ghost');
+  });
+});
+
+describe('driver trip complete: the stars', () => {
+  /** The "★" glyph inside a star. */
+  function glyph(count: number): HTMLElement {
+    const el = Array.from(star(count).querySelectorAll<HTMLElement>('*')).find((e) => e.textContent === '★' && !e.children.length);
+    if (!el) throw new Error(`no glyph in star ${count}`);
+    return el;
+  }
+
+  it('fills the chosen stars in the brand orange, not yellow', async () => {
+    await openTripComplete();
+
+    await press(star(4));
+
+    expect(midnightEmber.accent[500]).toBe('#FF4D00');
+    for (const n of [1, 2, 3, 4]) expect(getComputedStyle(glyph(n)).color).toBe('rgb(255, 77, 0)');
+    expect(getComputedStyle(glyph(5)).color).not.toBe('rgb(255, 77, 0)');
   });
 });
 

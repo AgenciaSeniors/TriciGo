@@ -15,7 +15,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { reviewService } from '@tricigo/api/services/review';
 import { rideService, notificationService, useFeatureFlag, getSupabaseClient, deliveryService } from '@tricigo/api';
 import type { DeliveryDetails } from '@tricigo/api';
-import { darkColors } from '@tricigo/theme';
+import { colors, darkColors } from '@tricigo/theme';
 import { useRideStore } from '@/stores/ride.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { useThemeStore } from '@/stores/theme.store';
@@ -67,7 +67,7 @@ function AnimatedStar({ filled, onPress, delay = 0, label, checked }: {
     }
   }, [filled]);
 
-  const color = fillAnim.interpolate({ inputRange: [0, 1], outputRange: ['#D1D5DB', '#FBBF24'] });
+  const color = fillAnim.interpolate({ inputRange: [0, 1], outputRange: ['#D1D5DB', colors.primary[500]] });
 
   return (
     <Pressable

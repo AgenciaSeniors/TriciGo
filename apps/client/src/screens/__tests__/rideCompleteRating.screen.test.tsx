@@ -5,6 +5,8 @@
 // requests in a row. A good rating now only keeps the moment; the app asks the
 // store later, at a calm moment (storeReviewPrompter's watchCalmMoments).
 //
+// The chosen stars are the brand orange, not yellow.
+//
 // RideCompleteView renders for real against a fake backend that takes the
 // review over HTTP.
 // ============================================================
@@ -14,6 +16,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getButton, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { colors } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { STORE_REVIEW_KEY, STORE_REVIEW_PENDING_KEY } from '@/lib/storeReviewPrompter';
@@ -120,6 +123,17 @@ describe('rider rates the driver', () => {
 
     expect(await AsyncStorage.getItem(STORE_REVIEW_PENDING_KEY)).not.toBeNull();
     expect(await AsyncStorage.getItem(STORE_REVIEW_KEY)).toBeNull();
+  });
+
+  it('fills the chosen stars in the brand orange, not yellow', async () => {
+    await renderScreen(RideCompleteView);
+
+    await press(star(5));
+
+    // Each star fills with a short animation, the fifth one last.
+    const glyph = Array.from(star(5).querySelectorAll<HTMLElement>('*')).find((e) => e.textContent === '★' && !e.children.length)!;
+    expect(colors.primary[500]).toBe('#FF4D00');
+    await waitFor(() => expect(getComputedStyle(glyph).color).toBe('rgb(255, 77, 0)'));
   });
 
   it('is calm only back on the home screen, with no trip being booked or in progress', () => {
