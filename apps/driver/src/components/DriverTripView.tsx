@@ -53,7 +53,7 @@ import {
 } from '@tricigo/api';
 import Toast from 'react-native-toast-message';
 import type { DeliveryDetails } from '@tricigo/api';
-import type { CancellationReasonCode } from '@tricigo/types';
+import type { CancellationReasonCode, DriverCancellationExpectation } from '@tricigo/types';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { useDriverRideActions } from '@/hooks/useDriverRide';
 import { useFinishRide } from '@/hooks/useFinishRide';
@@ -767,9 +767,16 @@ export function DriverTripView() {
     );
   };
 
-  const submitCancel = (code: CancellationReasonCode, note: string | null) => {
-    setCancelReasonVisible(false);
-    cancelTrip(code, note);
+  // The sheet stays open while the cancellation is sent: when the server refuses the consequence it
+  // showed (verdict_changed, 00726) it asks again and shows the new one; otherwise it closes.
+  const submitCancel = async (
+    code: CancellationReasonCode,
+    note: string | null,
+    expected: DriverCancellationExpectation | null,
+  ) => {
+    const outcome = await cancelTrip(code, note, expected);
+    if (outcome !== 'verdict_changed') setCancelReasonVisible(false);
+    return outcome;
   };
 
   const offerFinish = shouldOfferFinishRide({

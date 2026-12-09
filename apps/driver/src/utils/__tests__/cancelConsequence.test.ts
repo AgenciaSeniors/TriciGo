@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import type { DriverCancellationPreview } from '@tricigo/types';
 import {
-  cancelConsequence, cancelNoteRequired, canSendCancellation, noShowButtonVisible, pauseDuration, pauseToast,
+  cancelConsequence, cancelErrorOutcome, cancelExpectation, cancelNoteRequired, canSendCancellation, noShowButtonVisible,
+  pauseDuration, pauseToast,
 } from '../cancelConsequence';
 
 // Returns the default text with its {{placeholders}} filled, like i18next with no translation.
@@ -12,7 +13,7 @@ const hhmm = (iso: string) => iso.slice(11, 16);
 
 const preview = (over: Partial<DriverCancellationPreview>): DriverCancellationPreview => ({
   kind: 'counted', counted: true, strike: 1, pause_minutes: 15, pause_until: '2026-12-05T16:15:00Z',
-  grace_seconds: 120, window_days: 7, changes_at: null, ...over,
+  grace_seconds: 120, window_days: 7, changes_at: null, changes_in_ms: null, ...over,
 });
 
 describe('noShowButtonVisible', () => {
@@ -84,5 +85,27 @@ describe('pauseToast', () => {
     expect(pauseToast('2026-12-05T16:15:00Z', 15, t, hhmm)).toBe('No recibirás ofertas hasta las 16:15.');
     expect(pauseToast(null, 15, t, hhmm)).toBeNull();
     expect(pauseToast('2026-12-05T16:15:00Z', 0, t, hhmm)).toBeNull();
+  });
+});
+
+describe('what the confirmation sends (the server checks it)', () => {
+  it('is the kind and the pause minutes the sheet showed', () => {
+    expect(cancelExpectation(preview({}))).toEqual({ kind: 'counted', pause_minutes: 15 });
+    expect(cancelExpectation(preview({ kind: 'grace', counted: false, pause_minutes: 0, changes_in_ms: 30_000 })))
+      .toEqual({ kind: 'grace', pause_minutes: 0 });
+  });
+
+  it('is nothing when the sheet showed nothing', () => {
+    expect(cancelExpectation(null)).toBeNull();
+  });
+});
+
+describe('cancelErrorOutcome', () => {
+  it('tells a changed verdict and a closed ride from a failure', () => {
+    expect(cancelErrorOutcome({ code: 'DRIVER_CANCEL_VERDICT_CHANGED' })).toBe('verdict_changed');
+    expect(cancelErrorOutcome({ code: 'RIDE_ALREADY_CLOSED' })).toBe('already_closed');
+    expect(cancelErrorOutcome({ code: 'DRIVER_CANCEL_NOTE_REQUIRED' })).toBe('failed');
+    expect(cancelErrorOutcome(new Error('offline'))).toBe('failed');
+    expect(cancelErrorOutcome(null)).toBe('failed');
   });
 });

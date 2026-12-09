@@ -5,7 +5,7 @@ LANGUAGE sql AS $$ INSERT INTO rehearsal._t_fail SELECT p_name, p_detail WHERE p
 
 DO $t0$
 BEGIN
-  PERFORM rehearsal._t('T0 driver_cancel_ride exists', to_regprocedure('public.driver_cancel_ride(uuid,text,text)') IS NOT NULL);
+  PERFORM rehearsal._t('T0 driver_cancel_ride exists', to_regprocedure('public.driver_cancel_ride(uuid,text,text,text,integer)') IS NOT NULL);
   PERFORM rehearsal._t('T0 driver_cancellations exists', to_regclass('public.driver_cancellations') IS NOT NULL);
 END $t0$;
 
@@ -96,11 +96,11 @@ DECLARE
   n  int;
   ids uuid[];
 BEGIN
-  IF to_regprocedure('public.driver_cancel_ride(uuid,text,text)') IS NULL THEN RETURN; END IF;
+  IF to_regprocedure('public.driver_cancel_ride(uuid,text,text,text,integer)') IS NULL THEN RETURN; END IF;
 
   -- Permissions.
   PERFORM rehearsal._t('P1 anon cannot execute driver_cancel_ride',
-    NOT has_function_privilege('anon', 'public.driver_cancel_ride(uuid,text,text)', 'EXECUTE'));
+    NOT has_function_privilege('anon', 'public.driver_cancel_ride(uuid,text,text,text,integer)', 'EXECUTE'));
   PERFORM rehearsal._t('P2 clients cannot read driver_cancellations',
     NOT has_table_privilege('authenticated', 'public.driver_cancellations', 'SELECT'));
   PERFORM rehearsal._t('P3 clients cannot execute the assessment',
@@ -362,12 +362,15 @@ BEGIN
   v := rehearsal.as_user(U3, $q$SELECT public.preview_driver_cancellation('00000000-0000-0000-0000-0000000f0011', 'too_far')$q$);
   PERFORM rehearsal._t('S19 grace ends when the free window does',
     v->>'kind' = 'grace' AND (v->>'changes_at')::timestamptz = now() - interval '30 seconds' + interval '120 seconds', v::text);
+  PERFORM rehearsal._t('S19 the grace says how long it holds, by the server clock', (v->>'changes_in_ms')::bigint = 90000, v::text);
   PERFORM rehearsal.mk_ride('00000000-0000-0000-0000-0000000f0012', D5, 'arrived_at_pickup', interval '15 minutes', interval '2 minutes');
   v := rehearsal.as_user(U5, $q$SELECT public.preview_driver_cancellation('00000000-0000-0000-0000-0000000f0012', 'no_show')$q$);
   PERFORM rehearsal._t('S19 a no-show is verified once the wait is over',
     v->>'kind' = 'counted' AND (v->>'changes_at')::timestamptz = now() - interval '2 minutes' + interval '300 seconds', v::text);
+  PERFORM rehearsal._t('S19 the no-show wait says how long it holds', (v->>'changes_in_ms')::bigint = 180000, v::text);
   v := rehearsal.as_user(U3, $q$SELECT public.preview_driver_cancellation('00000000-0000-0000-0000-0000000f000f', 'too_far')$q$);
-  PERFORM rehearsal._t('S19 a counted verdict has no change time', v->'changes_at' = 'null'::jsonb, v::text);
+  PERFORM rehearsal._t('S19 a counted verdict has no change time',
+    v->'changes_at' = 'null'::jsonb AND v->'changes_in_ms' = 'null'::jsonb, v::text);
 
   -- S20: driver_cancel_ride is only for the ride's driver.
   v := rehearsal.as_user(C, $q$SELECT public.driver_cancel_ride('00000000-0000-0000-0000-0000000f0011', 'too_far', NULL)$q$);
@@ -404,5 +407,80 @@ BEGIN
   VALUES ('00000000-0000-0000-0000-0000000f0015', '00000000-0000-0000-0000-00000000dd0a', 'counted', true, 15, now() + interval '15 minutes');
   PERFORM rehearsal._t('S22 a paused pilot is not available', public._moto_deportiva_raw_status() = 'busy',
     public._moto_deportiva_raw_status());
+
+  -- S23: the driver confirms the consequence the sheet showed; the server checks it with its own clock.
+  -- The cross-review case (pr1376-tg64-r3, B1): the phone clock was 25 s behind, so the sheet still
+  -- showed the grace that had ended on the server. The confirmation carries {grace, 0}; the server's
+  -- verdict is counted with 15 min, so nothing is cancelled.
+  INSERT INTO public.users (id, full_name, role) VALUES ('00000000-0000-0000-0000-0000000000db', 'Conductor Once', 'driver');
+  INSERT INTO public.driver_profiles (id, user_id, current_location) VALUES
+    ('00000000-0000-0000-0000-00000000dd0b', '00000000-0000-0000-0000-0000000000db', ST_SetSRID(ST_MakePoint(-82.3400, 23.1300), 4326)::geography);
+  PERFORM rehearsal.mk_ride('00000000-0000-0000-0000-0000000f0016', '00000000-0000-0000-0000-00000000dd0b', 'accepted', interval '130 seconds');
+  v := rehearsal.as_user('00000000-0000-0000-0000-0000000000db',
+    $q$SELECT public.driver_cancel_ride('00000000-0000-0000-0000-0000000f0016', 'too_far', 'Lejos', 'grace', 0)$q$);
+  PERFORM rehearsal._t('S23 a grace that ended on the server is refused: verdict_changed',
+    v->>'error' = 'verdict_changed' AND v->>'kind' = 'counted' AND (v->>'pause_minutes')::int = 15, v::text);
+  PERFORM rehearsal._t('S23 the refused ride is still active',
+    (SELECT status::text FROM public.rides WHERE id = '00000000-0000-0000-0000-0000000f0016') = 'accepted');
+  PERFORM rehearsal._t('S23 the refusal records no cancellation, no pause, no star event',
+    NOT EXISTS (SELECT 1 FROM public.driver_cancellations WHERE ride_id = '00000000-0000-0000-0000-0000000f0016')
+    AND NOT public._driver_offers_paused('00000000-0000-0000-0000-00000000dd0b')
+    AND NOT EXISTS (SELECT 1 FROM public.cancellation_rating_events WHERE ride_id = '00000000-0000-0000-0000-0000000f0016'));
+  PERFORM rehearsal._t('S23 the refusal is logged',
+    EXISTS (SELECT 1 FROM public.rpc_attempt_log WHERE rpc_name = 'cancel_ride' AND outcome = 'verdict_changed'
+             AND target_id = '00000000-0000-0000-0000-0000000f0016'
+             AND metadata->'expected'->>'kind' = 'grace'));
+  PERFORM rehearsal._t('S23 the settings are cleared after a refusal',
+    COALESCE(current_setting('app.driver_cancel_expect', true), '') = ''
+    AND COALESCE(current_setting('app.driver_cancel_note', true), '') = '');
+  -- The same pause minutes with another kind are refused too: the sheet showed something else.
+  v := rehearsal.as_user('00000000-0000-0000-0000-0000000000db',
+    $q$SELECT public.driver_cancel_ride('00000000-0000-0000-0000-0000000f0016', 'too_far', NULL, 'quick_repeat', 15)$q$);
+  PERFORM rehearsal._t('S23 another kind with the same minutes is refused', v->>'error' = 'verdict_changed', v::text);
+  -- The right kind with other minutes is refused.
+  v := rehearsal.as_user('00000000-0000-0000-0000-0000000000db',
+    $q$SELECT public.driver_cancel_ride('00000000-0000-0000-0000-0000000f0016', 'too_far', NULL, 'counted', 60)$q$);
+  PERFORM rehearsal._t('S23 the same kind with other minutes is refused', v->>'error' = 'verdict_changed', v::text);
+  -- The verdict the server applies now: the cancellation goes through, with that verdict and the note.
+  v := rehearsal.as_user('00000000-0000-0000-0000-0000000000db',
+    $q$SELECT public.driver_cancel_ride('00000000-0000-0000-0000-0000000f0016', 'too_far', 'Lejos', 'counted', 15)$q$);
+  d := rehearsal.dc('00000000-0000-0000-0000-0000000f0016');
+  PERFORM rehearsal._t('S23 the current verdict cancels', (v->>'success')::boolean, v::text);
+  PERFORM rehearsal._t('S23 recorded as shown: counted, 15 min, the note',
+    d.kind = 'counted' AND d.strike = 1 AND d.pause_minutes = 15 AND d.note = 'Lejos', row_to_json(d)::text);
+  -- A grace still running on the server is confirmed as shown.
+  PERFORM rehearsal.mk_ride('00000000-0000-0000-0000-0000000f0017', '00000000-0000-0000-0000-00000000dd0b', 'accepted', interval '20 seconds');
+  v := rehearsal.as_user('00000000-0000-0000-0000-0000000000db',
+    $q$SELECT public.driver_cancel_ride('00000000-0000-0000-0000-0000000f0017', 'accepted_by_mistake', NULL, 'grace', 0)$q$);
+  PERFORM rehearsal._t('S23 a grace still running is confirmed',
+    (v->>'success')::boolean AND v->'driver_cancellation'->>'kind' = 'grace', v::text);
+  -- A no-show shown as counted (the wait was not over) that the server now verifies: refused, the
+  -- driver sees the better verdict before confirming.
+  PERFORM rehearsal.mk_ride('00000000-0000-0000-0000-0000000f0018', D5, 'arrived_at_pickup', interval '15 minutes', interval '6 minutes');
+  v := rehearsal.as_user(U5, $q$SELECT public.driver_cancel_ride('00000000-0000-0000-0000-0000000f0018', 'no_show', NULL, 'counted', 15)$q$);
+  PERFORM rehearsal._t('S23 a no-show verified since the sheet showed it is refused',
+    v->>'error' = 'verdict_changed' AND v->>'kind' = 'no_show_verified' AND (v->>'pause_minutes')::int = 0, v::text);
+  -- Without an expected consequence (an unknown verdict: the sheet showed none) nothing is compared.
+  v := rehearsal.as_user(U5, $q$SELECT public.driver_cancel_ride('00000000-0000-0000-0000-0000000f0018', 'no_show', NULL, NULL, NULL)$q$);
+  PERFORM rehearsal._t('S23 without an expected consequence the cancellation goes through',
+    (v->>'success')::boolean AND v->'driver_cancellation'->>'kind' = 'no_show_verified', v::text);
+  -- The comparison is in cancel_ride itself, under the ride lock, with the verdict it records; it
+  -- reads the transaction setting once and clears it, so nothing is left for a later call.
+  PERFORM rehearsal.mk_ride('00000000-0000-0000-0000-0000000f0019', '00000000-0000-0000-0000-00000000dd0b', 'accepted', interval '10 minutes');
+  PERFORM set_config('app.driver_cancel_expect', '{"kind": "grace", "pause_minutes": 0}', true);
+  v := rehearsal.as_user('00000000-0000-0000-0000-0000000000db', $q$SELECT public.cancel_ride('00000000-0000-0000-0000-0000000f0019', 'changed_plans')$q$);
+  PERFORM rehearsal._t('S23 cancel_ride compares the expected consequence itself', v->>'error' = 'verdict_changed', v::text);
+  PERFORM rehearsal._t('S23 cancel_ride cleared the setting it read',
+    COALESCE(current_setting('app.driver_cancel_expect', true), '') = '');
+  -- The old apps call cancel_ride without an expectation: it cancels as before.
+  v := rehearsal.as_user('00000000-0000-0000-0000-0000000000db', $q$SELECT public.cancel_ride('00000000-0000-0000-0000-0000000f0019', 'changed_plans')$q$);
+  PERFORM rehearsal._t('S23 the old path (cancel_ride, no expectation) cancels as before',
+    (v->>'success')::boolean AND v->'driver_cancellation'->>'kind' = 'counted', v::text);
+  -- Someone who is not the ride's driver is refused before any comparison.
+  PERFORM rehearsal.mk_ride('00000000-0000-0000-0000-0000000f001a', '00000000-0000-0000-0000-00000000dd0b', 'accepted', interval '10 minutes');
+  v := rehearsal.as_user(C, $q$SELECT public.driver_cancel_ride('00000000-0000-0000-0000-0000000f001a', 'too_far', NULL, 'grace', 0)$q$);
+  PERFORM rehearsal._t('S23 the passenger cannot use it, with or without an expectation', v->>'error' = 'unauthorized', v::text);
+  PERFORM rehearsal._t('S23 only one driver_cancel_ride exists',
+    (SELECT count(*) FROM pg_proc WHERE proname = 'driver_cancel_ride' AND pronamespace = 'public'::regnamespace) = 1);
 END $t$;
 \endif

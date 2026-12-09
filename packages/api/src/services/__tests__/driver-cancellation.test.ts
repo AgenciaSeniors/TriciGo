@@ -37,6 +37,7 @@ describe('rideService.driverCancelRide', () => {
     const r = await rideService.driverCancelRide('ride-1', 'other', '  se pinchó la goma  ');
     expect(mockRpc).toHaveBeenCalledWith('driver_cancel_ride', {
       p_ride_id: 'ride-1', p_reason: 'other', p_note: 'se pinchó la goma',
+      p_expected_kind: null, p_expected_pause_minutes: null,
     });
     expect(r.driverCancellation).toEqual({
       kind: 'counted', counted: true, strike: 1, pause_minutes: 15,
@@ -47,7 +48,24 @@ describe('rideService.driverCancelRide', () => {
   it('sends no text when it is blank', async () => {
     mockRpc.mockResolvedValueOnce({ data: cancelOk, error: null });
     await rideService.driverCancelRide('ride-1', 'too_far', '   ');
-    expect(mockRpc).toHaveBeenCalledWith('driver_cancel_ride', { p_ride_id: 'ride-1', p_reason: 'too_far', p_note: null });
+    expect(mockRpc).toHaveBeenCalledWith('driver_cancel_ride', {
+      p_ride_id: 'ride-1', p_reason: 'too_far', p_note: null, p_expected_kind: null, p_expected_pause_minutes: null,
+    });
+  });
+
+  it('sends the consequence the sheet showed, for the server to check with its own clock', async () => {
+    mockRpc.mockResolvedValueOnce({ data: cancelOk, error: null });
+    await rideService.driverCancelRide('ride-1', 'too_far', null, { kind: 'grace', pause_minutes: 0 });
+    expect(mockRpc).toHaveBeenCalledWith('driver_cancel_ride', {
+      p_ride_id: 'ride-1', p_reason: 'too_far', p_note: null, p_expected_kind: 'grace', p_expected_pause_minutes: 0,
+    });
+  });
+
+  it('turns verdict_changed into DRIVER_CANCEL_VERDICT_CHANGED, with the verdict the server applies now', async () => {
+    mockRpc.mockResolvedValueOnce({ data: { error: 'verdict_changed', kind: 'counted', pause_minutes: 15 }, error: null });
+    await expect(rideService.driverCancelRide('ride-1', 'too_far', null, { kind: 'grace', pause_minutes: 0 }))
+      .rejects.toMatchObject({ code: 'DRIVER_CANCEL_VERDICT_CHANGED', statusCode: 409,
+        details: { kind: 'counted', pause_minutes: 15 } });
   });
 
   it('falls back to cancel_ride, without the text, before 00726 is deployed', async () => {
@@ -79,13 +97,22 @@ describe('rideService.previewDriverCancellation', () => {
   it('maps the preview', async () => {
     mockRpc.mockResolvedValueOnce({
       data: { kind: 'counted', counted: true, strike: 2, pause_minutes: 60, pause_until: '2026-12-05T17:00:00Z',
-              grace_seconds: 120, window_days: 7, reason_exempt: false, changes_at: '2026-12-05T16:02:00Z' },
+              grace_seconds: 120, window_days: 7, reason_exempt: false, changes_at: '2026-12-05T16:02:00Z',
+              changes_in_ms: 42000 },
       error: null,
     });
     const p = await rideService.previewDriverCancellation('ride-1', 'too_far');
     expect(mockRpc).toHaveBeenCalledWith('preview_driver_cancellation', { p_ride_id: 'ride-1', p_reason: 'too_far' });
     expect(p).toEqual({ kind: 'counted', counted: true, strike: 2, pause_minutes: 60,
-      pause_until: '2026-12-05T17:00:00Z', grace_seconds: 120, window_days: 7, changes_at: '2026-12-05T16:02:00Z' });
+      pause_until: '2026-12-05T17:00:00Z', grace_seconds: 120, window_days: 7, changes_at: '2026-12-05T16:02:00Z',
+      changes_in_ms: 42000 });
+  });
+
+  it('a missing or unreadable changes_in_ms is null', async () => {
+    mockRpc.mockResolvedValueOnce({ data: { kind: 'counted', counted: true, pause_minutes: 15 }, error: null });
+    expect((await rideService.previewDriverCancellation('ride-1', 'too_far'))?.changes_in_ms).toBeNull();
+    mockRpc.mockResolvedValueOnce({ data: { kind: 'grace', counted: false, pause_minutes: 0, changes_in_ms: 'x' }, error: null });
+    expect((await rideService.previewDriverCancellation('ride-1', 'too_far'))?.changes_in_ms).toBeNull();
   });
 
   it('is null when the server refuses or the function is missing', async () => {

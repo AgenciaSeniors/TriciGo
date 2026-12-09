@@ -22,6 +22,7 @@ import type {
   RidePreferences,
   CancellationRatingImpact,
   CancellationReasonCode,
+  DriverCancellationExpectation,
   DriverCancellationPreview,
   DriverCancellationResult,
   Waypoint,
@@ -334,6 +335,15 @@ function parseCancelRideResult(data: unknown): {
     if (code === 'ride_already_closed') {
       throw new AppError(`cancel_ride failed: ${code}`, 'RIDE_ALREADY_CLOSED', 409, {
         status: result?.status ?? null,
+      });
+    }
+    // The consequence the sheet showed is not the verdict the server applies now (00726): nothing
+    // was cancelled. The details carry the verdict now; the sheet asks again and shows it whole.
+    if (code === 'verdict_changed') {
+      const r = result as Record<string, unknown> | null;
+      throw new AppError(`driver_cancel_ride refused: ${code}`, 'DRIVER_CANCEL_VERDICT_CHANGED', 409, {
+        kind: r?.kind ?? null,
+        pause_minutes: r?.pause_minutes == null ? null : Number(r.pause_minutes),
       });
     }
     if (DRIVER_CANCEL_ERRORS[code]) {
@@ -1427,13 +1437,17 @@ export const rideService = {
 
   /**
    * A driver cancels (00726, TG-64): the reason, an optional text (required for "other") and the
-   * pause of offers the server starts when the cancellation counts. Before 00726 is deployed it
-   * falls back to cancel_ride, without the text.
+   * pause of offers the server starts when the cancellation counts. `expected` is the consequence
+   * the sheet showed (null when it showed none): the server compares it with the verdict it would
+   * apply now, by its own clock, and when they differ cancels nothing and the call throws
+   * DRIVER_CANCEL_VERDICT_CHANGED. Before 00726 is deployed it falls back to cancel_ride, without the
+   * text (there is no preview then either, so nothing was shown).
    */
   async driverCancelRide(
     rideId: string,
     reason: CancellationReasonCode,
     note?: string | null,
+    expected?: DriverCancellationExpectation | null,
   ): Promise<{ ratingImpact: CancellationRatingImpact; driverCancellation: DriverCancellationResult | null }> {
     const supabase = getSupabaseClient();
     const text = note?.trim() ? note.trim() : null;
@@ -1441,6 +1455,8 @@ export const rideService = {
       p_ride_id: rideId,
       p_reason: reason,
       p_note: text,
+      p_expected_kind: expected?.kind ?? null,
+      p_expected_pause_minutes: expected ? expected.pause_minutes : null,
     });
     if (error && isMissingRpc(error)) {
       ({ data, error } = await supabase.rpc('cancel_ride', { p_ride_id: rideId, p_reason: reason }));
@@ -1466,6 +1482,7 @@ export const rideService = {
       if (error || !data) return null;
       const r = data as Record<string, unknown>;
       if (typeof r.error === 'string' || typeof r.kind !== 'string') return null;
+      const left = r.changes_in_ms == null ? null : Number(r.changes_in_ms);
       return {
         kind: r.kind as DriverCancellationPreview['kind'],
         counted: r.counted === true,
@@ -1475,6 +1492,7 @@ export const rideService = {
         grace_seconds: r.grace_seconds == null ? null : Number(r.grace_seconds),
         window_days: r.window_days == null ? null : Number(r.window_days),
         changes_at: (r.changes_at as string | null | undefined) ?? null,
+        changes_in_ms: left != null && Number.isFinite(left) ? left : null,
       };
     } catch {
       return null;

@@ -23,12 +23,16 @@
 --      A counted cancellation is strike n in 7 days and pauses offers 15, 60 or 1440 minutes
 --      (platform_config). From strike 3 it goes to review.
 --   d. cancel_ride: the live body (md5 a10b32fa...) with the driver branch. For a driver, the star
---      exemption follows the same verdict (an unverified no-show is no longer exempt).
+--      exemption follows the same verdict (an unverified no-show is no longer exempt). When the driver
+--      app sends the consequence its sheet showed (driver_cancel_ride), cancel_ride compares it with
+--      the verdict it applies, by the server's clock and under the ride lock, and cancels nothing when
+--      they differ (verdict_changed): the phone's clock never decides whether a verdict still holds.
 --   e. find_best_drivers: one line, patched in place on the live body (md5 401af518...), leaves a
 --      paused driver out of new and re-armed offers. The "Conectate" reminder is not patched here:
 --      PR #1353 (TG-9) patches that function with md5 guards, so a paused offline driver may still
 --      get the reminder.
---   f. RPCs: driver_cancel_ride (the reason text), preview_driver_cancellation (what the sheet shows),
+--   f. RPCs: driver_cancel_ride (the reason text and the consequence shown), preview_driver_cancellation
+--      (what the sheet shows, with changes_in_ms: how long the verdict holds by the server's clock),
 --      get_my_offer_pause (the home banner), admin_driver_cancellations and
 --      admin_driver_cancellation_summary (admin, operator, marketing), ops_review_driver_cancellation
 --      (admin, operator).
@@ -267,7 +271,11 @@ BEGIN
     'distance_to_pickup_m', v_dist,
     'from_status', p_ride.status::text,
     'window_days', v_days,
-    'changes_at', v_changes_at
+    'changes_at', v_changes_at,
+    -- How long the verdict holds from now, by the server's clock: the app asks again after that long,
+    -- counted from the answer's arrival, so a phone clock that is off does not move it.
+    'changes_in_ms', CASE WHEN v_changes_at IS NULL THEN NULL
+                          ELSE GREATEST(0, ceil(EXTRACT(EPOCH FROM (v_changes_at - now())) * 1000))::bigint END
   );
 END
 $fn$;
@@ -333,7 +341,7 @@ $fn$;
 DO $cr$
 DECLARE
   c_live text := 'a10b32faa70317e5bd2c02dfa9e1da5c';
-  c_new  text := '7ca1b01a63325b34448f0d96ea7cd0f1';
+  c_new  text := 'e76dcf712e7a037d39ac3cc806af8b57';
   v_md5  text;
 BEGIN
   SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = 'public.cancel_ride(uuid,text)'::regprocedure;
@@ -366,7 +374,13 @@ DECLARE
   v_assess          jsonb := NULL;  -- 00726
   v_reason_exempt   boolean;        -- 00726
   v_dc              jsonb := NULL;  -- 00726
+  v_expect          jsonb := NULL;  -- 00726
 BEGIN
+  -- 00726: the consequence the driver's sheet showed, set by driver_cancel_ride (a client cannot set
+  -- app.* through PostgREST). Read once and cleared, so it never reaches another call.
+  v_expect := NULLIF(current_setting('app.driver_cancel_expect', true), '')::jsonb;
+  PERFORM set_config('app.driver_cancel_expect', '', true);
+
   v_caller_uid := auth.uid();
   IF v_caller_uid IS NULL THEN
     PERFORM log_rpc_attempt('cancel_ride', NULL, p_ride_id, 'unauthenticated', NULL);
@@ -408,6 +422,21 @@ BEGIN
       PERFORM log_rpc_attempt('driver_cancellation', v_caller_uid, p_ride_id, 'assess_failed',
         jsonb_build_object('sqlstate', SQLSTATE, 'error', SQLERRM));
     END;
+  END IF;
+
+  -- 00726: the driver confirmed the consequence the sheet showed. It must be the verdict applied now,
+  -- by the server's clock and under the ride lock; when it changed (the grace ended, the no-show wait
+  -- passed, another pause began) nothing is cancelled and the app asks again. Without a verdict
+  -- (v_assess NULL: the assessment failed) there is nothing to compare: the ride cancels as before
+  -- 00726, with no pause, never harsher than what was shown.
+  IF v_expect IS NOT NULL AND v_assess IS NOT NULL
+     AND ((v_expect->>'kind') IS DISTINCT FROM (v_assess->>'kind')
+          OR COALESCE((v_expect->>'pause_minutes')::int, 0) <> COALESCE((v_assess->>'pause_minutes')::int, 0)) THEN
+    PERFORM log_rpc_attempt('cancel_ride', v_caller_uid, p_ride_id, 'verdict_changed',
+      jsonb_build_object('expected', v_expect, 'kind', v_assess->>'kind',
+                         'pause_minutes', COALESCE((v_assess->>'pause_minutes')::int, 0)));
+    RETURN jsonb_build_object('error', 'verdict_changed', 'kind', v_assess->>'kind',
+                              'pause_minutes', COALESCE((v_assess->>'pause_minutes')::int, 0));
   END IF;
 
   UPDATE rides SET
@@ -595,16 +624,21 @@ END
 $md$;
 
 -- ── f. RPCs ──────────────────────────────────────────────────────────────────────────────────────
--- What the new driver app calls: checks the reason and the text, then cancel_ride.
-CREATE OR REPLACE FUNCTION public.driver_cancel_ride(p_ride_id uuid, p_reason text, p_note text DEFAULT NULL)
+-- What the new driver app calls: checks the reason and the text, then cancel_ride. The app also sends
+-- the consequence its sheet showed (p_expected_kind, p_expected_pause_minutes); cancel_ride compares it
+-- with the verdict it applies and cancels nothing when they differ (verdict_changed). Without it (an
+-- unknown verdict: the sheet showed nothing) nothing is compared.
+CREATE OR REPLACE FUNCTION public.driver_cancel_ride(p_ride_id uuid, p_reason text, p_note text DEFAULT NULL,
+  p_expected_kind text DEFAULT NULL, p_expected_pause_minutes integer DEFAULT NULL)
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path TO 'public', 'pg_catalog'
 AS $fn$
 DECLARE
-  v_note text := NULLIF(btrim(COALESCE(p_note, '')), '');
-  v_res  jsonb;
+  v_note   text := NULLIF(btrim(COALESCE(p_note, '')), '');
+  v_expect text := NULLIF(btrim(COALESCE(p_expected_kind, '')), '');
+  v_res    jsonb;
 BEGIN
   IF auth.uid() IS NULL THEN
     RETURN jsonb_build_object('error', 'unauthenticated');
@@ -624,10 +658,15 @@ BEGIN
   IF p_reason = 'other' AND v_note IS NULL THEN
     RETURN jsonb_build_object('error', 'note_required');
   END IF;
-  -- A transaction setting: a client cannot set app.* through PostgREST, and cancel_ride clears it.
+  -- Transaction settings: a client cannot set app.* through PostgREST, and cancel_ride clears them.
   PERFORM set_config('app.driver_cancel_note', COALESCE(v_note, ''), true);
+  PERFORM set_config('app.driver_cancel_expect',
+    CASE WHEN v_expect IS NULL THEN ''
+         ELSE jsonb_build_object('kind', v_expect, 'pause_minutes', COALESCE(p_expected_pause_minutes, 0))::text END,
+    true);
   v_res := public.cancel_ride(p_ride_id, p_reason);
   PERFORM set_config('app.driver_cancel_note', '', true);
+  PERFORM set_config('app.driver_cancel_expect', '', true);
   RETURN v_res;
 END
 $fn$;
@@ -872,13 +911,13 @@ REVOKE ALL ON FUNCTION public._driver_offers_paused(uuid) FROM PUBLIC, anon, aut
 REVOKE ALL ON FUNCTION public._driver_cancel_reason_codes() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public._driver_cancellation_assess(public.rides, text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public._driver_cancellation_record(public.rides, text, jsonb) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.driver_cancel_ride(uuid, text, text) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.driver_cancel_ride(uuid, text, text, text, integer) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.preview_driver_cancellation(uuid, text) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.get_my_offer_pause() FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.admin_driver_cancellations(integer, text, uuid, boolean, integer, integer) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.admin_driver_cancellation_summary(integer) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.ops_review_driver_cancellation(uuid, boolean, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.driver_cancel_ride(uuid, text, text) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.driver_cancel_ride(uuid, text, text, text, integer) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.preview_driver_cancellation(uuid, text) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.get_my_offer_pause() TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.admin_driver_cancellations(integer, text, uuid, boolean, integer, integer) TO authenticated, service_role;
@@ -912,7 +951,7 @@ BEGIN
       RAISE EXCEPTION '00726: % must not be executable by clients', v_fn;
     END IF;
   END LOOP;
-  FOREACH v_fn IN ARRAY ARRAY['public.driver_cancel_ride(uuid,text,text)', 'public.preview_driver_cancellation(uuid,text)',
+  FOREACH v_fn IN ARRAY ARRAY['public.driver_cancel_ride(uuid,text,text,text,integer)', 'public.preview_driver_cancellation(uuid,text)',
       'public.get_my_offer_pause()', 'public.admin_driver_cancellations(integer,text,uuid,boolean,integer,integer)',
       'public.admin_driver_cancellation_summary(integer)', 'public.ops_review_driver_cancellation(uuid,boolean,text)'] LOOP
     IF has_function_privilege('anon', v_fn, 'EXECUTE') THEN
@@ -925,6 +964,12 @@ BEGIN
       RAISE EXCEPTION '00726: % must be SECURITY DEFINER', v_fn;
     END IF;
   END LOOP;
+
+  -- One driver_cancel_ride: a second overload would make PostgREST's call ambiguous (PGRST203).
+  IF (SELECT count(*) FROM pg_proc WHERE proname = 'driver_cancel_ride'
+        AND pronamespace = 'public'::regnamespace) <> 1 THEN
+    RAISE EXCEPTION '00726: driver_cancel_ride must have exactly one signature';
+  END IF;
 
   SELECT pg_get_constraintdef(oid) INTO v_def FROM pg_constraint
    WHERE conname = 'rides_cancellation_reason_code_chk' AND conrelid = 'public.rides'::regclass;

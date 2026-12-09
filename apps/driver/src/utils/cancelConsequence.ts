@@ -10,6 +10,7 @@ import {
   DRIVER_CANCEL_NOTE_MAX,
   DRIVER_CANCEL_NOTE_REQUIRED,
   type CancellationReasonCode,
+  type DriverCancellationExpectation,
   type DriverCancellationPreview,
 } from '@tricigo/types';
 
@@ -98,6 +99,29 @@ export function canSendCancellation(reason: CancellationReasonCode | null, note:
   const text = note.trim();
   if (text.length > DRIVER_CANCEL_NOTE_MAX) return false;
   return !cancelNoteRequired(reason) || text.length > 0;
+}
+
+/**
+ * What "Cancelar viaje" sends along with the reason: the consequence the sheet showed. The server
+ * compares it with the verdict it would apply now, by its own clock, and cancels nothing when they
+ * differ (verdict_changed). Null when the sheet showed no consequence (unknown verdict).
+ */
+export function cancelExpectation(preview: DriverCancellationPreview | null): DriverCancellationExpectation | null {
+  return preview ? { kind: preview.kind, pause_minutes: preview.pause_minutes } : null;
+}
+
+/**
+ * How a driver's cancellation ended, for the sheet: 'verdict_changed' keeps it open (the server
+ * refused the consequence it showed; it asks again), anything else closes it.
+ */
+export type DriverCancelOutcome = 'cancelled' | 'already_closed' | 'verdict_changed' | 'failed';
+
+/** The outcome of a cancellation that threw. */
+export function cancelErrorOutcome(err: unknown): Exclude<DriverCancelOutcome, 'cancelled'> {
+  const code = (err as { code?: unknown } | null | undefined)?.code;
+  if (code === 'RIDE_ALREADY_CLOSED') return 'already_closed';
+  if (code === 'DRIVER_CANCEL_VERDICT_CHANGED') return 'verdict_changed';
+  return 'failed';
 }
 
 /** The toast after a cancellation that started a pause, or null when it did not. */

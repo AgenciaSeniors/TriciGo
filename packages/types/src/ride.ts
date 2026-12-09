@@ -493,9 +493,23 @@ export interface DriverCancellationPreview {
   window_days: number | null;
   /**
    * When this verdict changes by itself (the grace window ends, the no-show wait is over), or null.
-   * The sheet asks again then, so it never shows a promise the server would not keep.
    */
   changes_at: string | null;
+  /**
+   * How long the verdict still held when the server answered, by the server's clock, or null. The
+   * sheet asks again that long after the answer arrives, so the phone's clock does not move it. It
+   * only keeps the line fresh: the server checks the confirmed consequence itself (verdict_changed).
+   */
+  changes_in_ms: number | null;
+}
+
+/**
+ * The consequence the cancel sheet showed, sent with the confirmation (00726): the server compares
+ * it with the verdict it would apply now, by its own clock, and cancels nothing when they differ.
+ */
+export interface DriverCancellationExpectation {
+  kind: DriverCancellationKind;
+  pause_minutes: number;
 }
 
 /** What the server did with a driver's cancellation (cancel_ride's driver_cancellation). */
