@@ -2,7 +2,7 @@ import { useEffect, useRef, useCallback, useState } from 'react';
 import i18next from 'i18next';
 import Toast from 'react-native-toast-message';
 import { rideService, deliveryService, walletService, corporateService, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
-import { trackEvent, getErrorMessage, logger, mapLogger, deliveryVehicleToSlug, haversineDistance, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba } from '@tricigo/utils';
+import { trackEvent, getErrorMessage, logger, mapLogger, deliveryVehicleToSlug, haversineDistance, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba, normalizeRecipientPhone, deliveryAmount } from '@tricigo/utils';
 import { isDeliveryDraftComplete } from '@/lib/bookingCta';
 import { promoNeedsRevalidation } from '@/lib/promoRefresh';
 import { RIDE_CONFIG } from '@/config/ride';
@@ -130,13 +130,16 @@ export function useRideActions() {
     // hung silently in --no-dev --minify bundles (workspace packages don't
     // dynamic-import cleanly when minified). haversineDistance is now
     // statically imported at the top, so this is a sync call.
+    // TG-83: no toast here any more. The booking sheet says it in place
+    // ("La recogida y el destino están muy cerca", isTooCloseToRide in
+    // lib/bookingCta: the same rule on the same points), and the 60 s re-price
+    // repeated the toast every minute. The prices of the previous route are
+    // cleared: the cards and the button showed them for a trip with no price.
     const dist = haversineDistance(draft.pickup.location, draft.dropoff.location);
     if (dist < RIDE_CONFIG.MIN_DISTANCE_M) {
-      Toast.show({
-        type: 'info',
-        text1: i18next.t('rider:ride.too_close_title', { defaultValue: 'Destino muy cercano' }),
-        text2: i18next.t('rider:ride.too_close_msg', { defaultValue: 'El destino está a menos de 200m del punto de recogida. Selecciona un destino más lejano.' }),
-      });
+      setFareEstimate(null);
+      useRideStore.getState().setAllFareEstimates(null);
+      setError(null);
       return;
     }
 
@@ -651,23 +654,18 @@ export function useRideActions() {
         try {
           await deliveryService.createDeliveryDetails({
             ride_id: ride.id,
-            package_description: d.delivery.packageDescription || 'Delivery',
-            recipient_name: d.delivery.recipientName,
-            recipient_phone: d.delivery.recipientPhone,
-            estimated_weight_kg: d.delivery.estimatedWeightKg
-              ? parseFloat(d.delivery.estimatedWeightKg)
-              : undefined,
+            // TG-9 point 6: the description is required (isDeliveryDraftComplete
+            // above), and the phone is stored with +53: send-sms hands it to D7
+            // as stored, and 8 digits without +53 came back un_delivered.
+            package_description: d.delivery.packageDescription.trim(),
+            recipient_name: d.delivery.recipientName.trim(),
+            recipient_phone: normalizeRecipientPhone(d.delivery.recipientPhone),
+            estimated_weight_kg: deliveryAmount(d.delivery.estimatedWeightKg, 'weight'),
             special_instructions: d.delivery.specialInstructions || undefined,
             package_category: d.delivery.packageCategory ?? undefined,
-            package_length_cm: d.delivery.packageLengthCm
-              ? parseInt(d.delivery.packageLengthCm, 10)
-              : undefined,
-            package_width_cm: d.delivery.packageWidthCm
-              ? parseInt(d.delivery.packageWidthCm, 10)
-              : undefined,
-            package_height_cm: d.delivery.packageHeightCm
-              ? parseInt(d.delivery.packageHeightCm, 10)
-              : undefined,
+            package_length_cm: deliveryAmount(d.delivery.packageLengthCm, 'measure'),
+            package_width_cm: deliveryAmount(d.delivery.packageWidthCm, 'measure'),
+            package_height_cm: deliveryAmount(d.delivery.packageHeightCm, 'measure'),
             client_accompanies: d.delivery.clientAccompanies,
             delivery_vehicle_type: d.delivery.deliveryVehicleType ?? undefined,
           });
