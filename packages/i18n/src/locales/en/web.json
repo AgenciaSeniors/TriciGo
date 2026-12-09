@@ -180,7 +180,19 @@
     "visit_site": "Visit tricigo.com"
   },
   "gift": {
-    "opening": "Opening gift…"
+    "opening": "Opening gift…",
+    "scan_title": "Scan a gift QR",
+    "scan_video_label": "Camera view",
+    "scan_starting": "Opening the camera…",
+    "scan_hint": "Point the camera at your friend's QR code.",
+    "scan_found": "Code read. Opening the gift…",
+    "scan_not_gift": "That QR is not a TriciGo gift code. Try another one.",
+    "scan_denied": "You didn't allow the camera. You can allow it in your browser settings or type your friend's code.",
+    "scan_no_camera": "We couldn't find a camera on this device. Type your friend's code.",
+    "scan_camera_error": "We couldn't open the camera. Close other apps that are using it and try again.",
+    "scan_unsupported": "This browser can't read QR codes. Type your friend's code.",
+    "scan_retry": "Try again",
+    "scan_type_code": "Type the code"
   },
   "help": {
     "loading": "Loading...",
