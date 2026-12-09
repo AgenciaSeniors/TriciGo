@@ -116,6 +116,8 @@ export function TripCompleteView() {
   if (!activeTrip) return null;
 
   const fare = activeTrip.final_fare_cup ?? activeTrip.estimated_fare_cup;
+  const waitCharge = activeTrip.wait_time_charge_cup ?? 0;
+  const waitMinutes = activeTrip.wait_time_minutes ?? 0;
   // BUG-fare-display-parity: usar `commission_amount` snapshoteado del
   // RPC return (vía driver.completeRide → CompleteRideResult). Antes
   // recalculaba `fare * commissionRate` LIVE, que driftaba con respecto
@@ -307,6 +309,20 @@ export function TripCompleteView() {
               {fmtMoney(fare)}
             </Text>
           </View>
+          {/* TG-36: the fare already includes the waiting at the pickup (calculate_wait_charge);
+              this line says how much of it was waiting, so the driver knows it was paid. */}
+          {waitCharge > 0 && (
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
+              <Text variant="caption" style={{ color: midnightEmber.map.text.tertiary }}>
+                {waitMinutes > 0
+                  ? t('trip.wait_included', { minutes: waitMinutes, defaultValue: 'Incluye espera de {{minutes}} min' })
+                  : t('trip.wait_included_no_minutes', { defaultValue: 'Incluye espera' })}
+              </Text>
+              <Text variant="caption" style={{ color: midnightEmber.map.text.tertiary }}>
+                {fmtMoney(waitCharge)}
+              </Text>
+            </View>
+          )}
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
             <Text variant="bodySmall" style={{ color: midnightEmber.map.text.secondary }}>
               {/* BUG-fare-display-parity: % efectivo del snapshot, no
