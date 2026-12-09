@@ -15,6 +15,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { findNodeHandle, UIManager } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import {
@@ -92,20 +93,44 @@ beforeEach(async () => {
   await backend.signIn(RIDER);
 });
 
-/** Home → search → "Hotel Nacional" (a popular place) → the price for a triciclo. */
-async function reviewTripToHotelNacional() {
+/** Home → the destination search, open. */
+async function openDestinationSearch() {
   await renderScreen(HomeScreen);
   await waitFor(() => getByText('¿A dónde vamos hoy?'));
 
   // The search bar is a Pressable with the search role.
   await press(getByText('Buscar dirección o lugar…').closest('[role="search"]') as HTMLElement);
   await waitFor(() => getByText('Lugares populares'));
+}
+
+/** Home → search → "Hotel Nacional" (a popular place) → the price for a triciclo. */
+async function reviewTripToHotelNacional() {
+  await openDestinationSearch();
 
   await press(getByText('Hotel Nacional'));
   await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
 }
 
 describe('rider books a ride from the home screen', () => {
+  // The other tests leave the search before the first retry (600 ms) unless the
+  // machine is loaded, so this one stays in it until both retries ran.
+  it('asks for the keyboard again while the search field keeps the focus and no keyboard came up', async () => {
+    await openDestinationSearch();
+
+    const sendCommand = vi.mocked(UIManager.dispatchViewManagerCommand);
+    await waitFor(() => expect(sendCommand).toHaveBeenCalledTimes(2));
+
+    const field = document.activeElement as HTMLInputElement;
+    expect(field.tagName).toBe('INPUT');
+    const tag = findNodeHandle(field as never);
+    expect(tag).toEqual(expect.any(Number));
+    // Only "focus", and to that field: a blur would close a keyboard on its way (R7-01).
+    expect(sendCommand.mock.calls).toEqual([
+      [tag, 'focus', []],
+      [tag, 'focus', []],
+    ]);
+  }, 30000);
+
   it('picks a destination, sees the price and asks for the ride', async () => {
     await reviewTripToHotelNacional();
 
