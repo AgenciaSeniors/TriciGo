@@ -162,6 +162,8 @@
     "swap_locations_a11y": "Trocar embarque e destino",
     "clear_search_a11y": "Limpar busca",
     "no_price": "Não conseguimos calcular a tarifa",
+    "too_close_cta": "O embarque e o destino estão muito perto",
+    "too_close_hint": "Para ver os preços, escolha um destino a mais de {{meters}} m do embarque.",
     "request_delivery": "Solicitar entrega",
     "out_of_area_title": "Fora da área de serviço",
     "out_of_area_pickup_msg": "O ponto de embarque está fora de Cuba. A TriciGo só opera dentro do país.",
