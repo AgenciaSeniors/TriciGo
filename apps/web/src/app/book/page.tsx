@@ -154,7 +154,6 @@ export default function BookPage() {
   /* ─── Center pin state (for BookingMap) ─── */
   const [centerAddress, setCenterAddress] = useState<string | null>(null);
   const [centerAddressLoading, setCenterAddressLoading] = useState(false);
-  const centerGeoIdRef = useRef(0); // Race condition guard for reverse geocode
   const pickupGeoIdRef = useRef(0); // Race condition guard for pickup reverse geocode
   const dropoffGeoIdRef = useRef(0); // Race condition guard for dropoff reverse geocode
   const [flyToTarget, setFlyToTarget] = useState<{ latitude: number; longitude: number } | null>(null);
@@ -404,21 +403,23 @@ export default function BookPage() {
       return;
     }
     setCenterAddressLoading(true);
-    const geoId = ++centerGeoIdRef.current;
+    // Set when the map moves, the step changes or the page closes: a lookup
+    // already out then writes nothing.
+    let cancelled = false;
     const timeout = setTimeout(async () => {
       try {
         const addr = await reverseGeocode(mapCenter.latitude, mapCenter.longitude);
-        // Only update if this is still the latest request (race condition guard)
-        if (geoId !== centerGeoIdRef.current) return;
-        setCenterAddress(addr);
+        if (!cancelled) setCenterAddress(addr);
       } catch {
-        if (geoId !== centerGeoIdRef.current) return;
-        setCenterAddress(null);
+        if (!cancelled) setCenterAddress(null);
       } finally {
-        if (geoId === centerGeoIdRef.current) setCenterAddressLoading(false);
+        if (!cancelled) setCenterAddressLoading(false);
       }
     }, 400);
-    return () => clearTimeout(timeout);
+    return () => {
+      cancelled = true;
+      clearTimeout(timeout);
+    };
   }, [mapCenter.latitude, mapCenter.longitude, selectionStep]);
 
   /* ─── Geolocation ─── */
