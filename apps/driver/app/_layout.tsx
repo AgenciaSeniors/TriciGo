@@ -3,14 +3,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Stack, useSegments, useRouter, useNavigationContainerRef } from 'expo-router';
 import { View, ActivityIndicator, AppState } from 'react-native';
 import { useColorScheme } from 'nativewind';
-import { useFonts } from 'expo-font';
-import {
-  Inter_400Regular,
-  Inter_500Medium,
-  Inter_600SemiBold,
-  Inter_700Bold,
-  Inter_800ExtraBold,
-} from '@expo-google-fonts/inter';
+import { useAppFonts } from '@/lib/appFonts';
 import * as SplashScreen from 'expo-splash-screen';
 import { AppProviders } from '@/providers/app-providers';
 import { useAuthStore } from '@/stores/auth.store';
@@ -326,13 +319,9 @@ function RootNavigator() {
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 function RootLayoutInner() {
-  const [fontsLoaded] = useFonts({
-    Inter_400Regular,
-    Inter_500Medium,
-    Inter_600SemiBold,
-    Inter_700Bold,
-    Inter_800ExtraBold,
-  });
+  // True once the fonts loaded, or one failed, or they took too long: a font
+  // never keeps the driver on the splash screen.
+  const fontsLoaded = useAppFonts();
 
   const onLayoutReady = useCallback(async () => {
     if (fontsLoaded) {
