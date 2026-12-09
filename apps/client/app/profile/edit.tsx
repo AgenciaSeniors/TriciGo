@@ -11,7 +11,7 @@ import { Avatar } from '@tricigo/ui/Avatar';
 import { useTranslation } from '@tricigo/i18n';
 import { authService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
-import { triggerHaptic, realEmail, emailNoticeErrorKey, profileEmailSavePlan, isUnreadablePickedPhoto } from '@tricigo/utils';
+import { triggerHaptic, realEmail, emailNoticeErrorKey, profileEmailSavePlan, isUnreadablePickedPhoto, pickErrorCode } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
 import { AvatarCropModal } from '@tricigo/ui/AvatarCropModal';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -104,7 +104,7 @@ export default function EditProfileScreen() {
       setPendingCrop({ uri: safe.uri, width: safe.width, height: safe.height });
     } catch (err) {
       const msg = String((err as { message?: string } | undefined)?.message ?? err ?? '');
-      console.error('[ProfileEdit] Image pick failed:', msg);
+      console.error('[ProfileEdit] Image pick failed:', pickErrorCode(err));
       Alert.alert(
         t('error', { defaultValue: 'Error' }),
         isUnreadablePickedPhoto(err)

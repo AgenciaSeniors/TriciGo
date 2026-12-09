@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback, useRef } from 'react';
 import * as ImagePicker from 'expo-image-picker';
 import { driverService } from '@tricigo/api';
 import type { SelfieCheck } from '@tricigo/types';
+import { pickErrorCode } from '@tricigo/utils';
 import { useDriverStore } from '@/stores/driver.store';
 import { compressDocument } from '@/lib/compressDocument';
 import { launchPickerWithRecovery, consumeRecoveredPickerAsset } from '@/lib/cameraRecovery';
@@ -94,7 +95,8 @@ export function useSelfieCheck() {
 
       await processSelfieAsset(result.assets[0].uri);
     } catch (err) {
-      console.warn('[SelfieCheck] Error:', err instanceof Error ? err.message : 'unknown');
+      // Only the camera gets here: processSelfieAsset handles its own errors.
+      console.warn('[SelfieCheck] Error:', pickErrorCode(err));
     } finally {
       setLoading(false);
     }
