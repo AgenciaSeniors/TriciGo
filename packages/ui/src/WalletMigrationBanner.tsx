@@ -19,6 +19,8 @@ export interface WalletMigrationBannerProps {
   className?: string;
 }
 
+const APP_NOTICE = 'Tu saldo ahora guarda su valor en dólares: lo ves en USD y, debajo, cuánto es en CUP (1 TriciCoin = 1 CUP).';
+
 export function WalletMigrationBanner({
   balanceUsdCents,
   bonusPct,
@@ -38,7 +40,7 @@ export function WalletMigrationBanner({
       accessibilityLabel={
         showsBonus
           ? `TriciCoin actualizado. Te regalamos un bono del ${bonusPct.toFixed(0)} por ciento de bienvenida.`
-          : 'TriciCoin actualizado. Tu saldo ahora se muestra en USD.'
+          : 'TriciCoin actualizado. Tu saldo ahora guarda su valor en dólares.'
       }
     >
       <Text className="text-[13px] font-bold text-orange-900 dark:text-orange-200">
@@ -48,9 +50,12 @@ export function WalletMigrationBanner({
         className="mt-1 text-[12.5px] leading-[18px] text-orange-900/80 dark:text-orange-100/80"
         style={{ fontVariant: ['tabular-nums'] }}
       >
+        {/* 1 TriciCoin = 1 CUP. The app's wallet shows the dollar value on top and the CUP under it
+            (the web shows TriciCoin on top), so the order is the other way round from the web's notice.
+            It said "1 TriciCoin ≡ 1 USD" until cross-review R1-01. */}
         {showsBonus
-          ? `Tu saldo ahora se muestra en USD (1 TriciCoin ≡ 1 USD). Te regalamos ~$${bonusUsd.toFixed(2)} (${bonusPct.toFixed(0)}%) como bienvenida al nuevo modelo.`
-          : 'Tu saldo ahora se muestra en USD (1 TriciCoin ≡ 1 USD). Mismo importe, nueva unidad para reflejar el valor real.'}
+          ? `${APP_NOTICE} Te regalamos ~$${bonusUsd.toFixed(2)} (${bonusPct.toFixed(0)}%) como bienvenida al nuevo modelo.`
+          : APP_NOTICE}
       </Text>
       <Pressable
         onPress={onDismiss}

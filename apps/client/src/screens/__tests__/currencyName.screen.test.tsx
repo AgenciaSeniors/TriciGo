@@ -62,6 +62,26 @@ describe('TG-81: one name for the currency on the rider screens', () => {
     expect(screenText()).not.toMatch(OLD_NAMES);
   }, 30000);
 
+  // Cross-review R1-01: the Wallet v2 notice said "1 TriciCoin ≡ 1 USD". 1 TriciCoin = 1 CUP; this wallet shows the
+  // dollar value on top and the CUP under it, and the notice now says so.
+  it('the wallet migration notice: TriciCoin is one CUP, never one dollar', async () => {
+    backend.onPath('/rest/v1/wallet_accounts', (req) =>
+      restRowsResponse(req, [{
+        balance: 41500, held_balance: 0, balance_usd_cents: 8300, held_balance_usd_cents: 0,
+        migration_rate: 500, migration_bonus_pct: 5, anchor_usd_cents: 8300,
+      }]),
+    );
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('¡Nuevo TriciCoin con bono!'));
+    expect(screenText()).toContain(
+      'Tu saldo ahora guarda su valor en dólares: lo ves en USD y, debajo, cuánto es en CUP (1 TriciCoin = 1 CUP). Te regalamos ~$3.95 (5%) como bienvenida al nuevo modelo.',
+    );
+    // What the notice describes is what the card shows: dollars on top, CUP under it.
+    expect(screenText()).toContain('$83.00');
+    expect(screenText()).toMatch(/≈ 41[.,]?500 CUP/);
+    expect(screenText()).not.toMatch(/TriciCoin\s*[≡=]\s*1?\s*(?:USD|\$)|1\s*USD\s*[≡=]\s*1?\s*TriciCoin/);
+  }, 30000);
+
   it('the company budget and per-ride cap are in TriciCoin', async () => {
     const account = {
       id: '44444444-4444-4444-8444-444444444444', name: 'Empresa Prueba', contact_phone: '+5350000002',

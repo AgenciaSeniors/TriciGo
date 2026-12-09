@@ -28,6 +28,12 @@ const REPO = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
  */
 const CODE_DIRS = ['apps/client/app', 'apps/client/src', 'apps/driver/app', 'apps/driver/src', 'apps/web/src', 'packages/ui/src'];
 
+/**
+ * TriciCoin said to be worth a dollar. 1 TriciCoin = 1 CUP (migration 00379); the web wallet's Wallet v2
+ * notice said "1 TriciCoin ≡ 1 USD" over a card in TriciCoin at 1 CUP each (cross-review R1-01).
+ */
+const TRICICOIN_IS_USD = /TriciCoin\s*[≡=]\s*1?\s*(?:USD|US\$|\$)|1\s*(?:USD|US\$|\$)\s*[≡=]\s*1?\s*TriciCoin/i;
+
 /** A number, `}` or `)` followed by the old unit: "100 TRC", "{amount} TC", "{{bal}} TRC". */
 const OLD_UNIT_AFTER_AMOUNT = /[\d})] ?(?:TC|TRC)\b(?![\w-])/;
 
@@ -114,6 +120,36 @@ describe('TG-81: one name for the currency', () => {
       }
     }
     expect(offenders).toEqual([]);
+  });
+
+  it('no text or default text says a TriciCoin is a dollar', () => {
+    const offenders: string[] = [];
+    for (const lang of LANGUAGES) {
+      for (const ns of NAMESPACES) {
+        const texts = new Map<string, string>();
+        flatten(JSON.parse(readFileSync(join(LOCALES_DIR, lang, `${ns}.json`), 'utf8')), '', texts);
+        for (const [key, text] of texts) if (TRICICOIN_IS_USD.test(text)) offenders.push(`${lang}/${ns}:${key}: ${text}`);
+      }
+    }
+    for (const dir of CODE_DIRS) {
+      const files: string[] = [];
+      codeFiles(join(REPO, dir), files);
+      for (const file of files) {
+        withoutComments(readFileSync(file, 'utf8')).split('\n').forEach((line, i) => {
+          if (TRICICOIN_IS_USD.test(line)) offenders.push(`${relative(REPO, file)}:${i + 1}: ${line.trim()}`);
+        });
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('the dollar guard sees the old notice and not the true equivalences', () => {
+    for (const text of ['Tu saldo ahora se muestra en USD (1 TriciCoin ≡ 1 USD).', '1 TriciCoin = 1 USD', '1 USD = 1 TriciCoin', '1 TriciCoin = $1']) {
+      expect(TRICICOIN_IS_USD.test(text)).toBe(true);
+    }
+    for (const text of ['1 TriciCoin = 1 CUP', '1 CUP = 1 TriciCoin', 'Tasa: 1 USD = {{rate}} CUP', '≈ $83.00 USD', 'cuánto vale en USD']) {
+      expect(TRICICOIN_IS_USD.test(text)).toBe(false);
+    }
   });
 
   it('the code guard still sees an amount with the old unit, and not a comment or a data value', () => {

@@ -524,7 +524,9 @@ export default function WalletPage() {
           {t('wallet.title', { defaultValue: 'TriciCoin' })}
         </h1>
 
-        {/* ═══ Wallet v2 migration banner (dismissible) ═══ */}
+        {/* ═══ Wallet v2 migration banner (dismissible) ═══
+            1 TriciCoin = 1 CUP: the card below shows TriciCoin and, under it, the dollar value. It said
+            "1 TriciCoin ≡ 1 USD" until cross-review R1-01 (text chosen by Eduardo, 2026-12-09). */}
         {!migrationDismissed && balance.availableUsdCents != null && balance.migrationBonusPct != null && (() => {
           const bonusPct = balance.migrationBonusPct ?? 0;
           const usdCents = balance.availableUsdCents ?? 0;
@@ -539,8 +541,8 @@ export default function WalletPage() {
               </p>
               <p style={{ fontSize: '0.8rem', color: '#92400e', margin: '0 0 0.75rem', lineHeight: 1.4 }}>
                 {showsBonus
-                  ? t('wallet.migration_bonus_text', { bonus: bonusUsd.toFixed(2), percent: bonusPct.toFixed(0), defaultValue: 'Tu saldo ahora se muestra en USD (1 TriciCoin ≡ 1 USD). Te regalamos ~${{bonus}} ({{percent}}%) como bienvenida al nuevo modelo.' })
-                  : t('wallet.migration_text', { defaultValue: 'Tu saldo ahora se muestra en USD (1 TriciCoin ≡ 1 USD). Mismo importe, nueva unidad para reflejar el valor real.' })}
+                  ? t('wallet.migration_bonus_text', { bonus: bonusUsd.toFixed(2), percent: bonusPct.toFixed(0), defaultValue: 'Tu saldo ahora guarda su valor en dólares: lo ves en TriciCoin (1 TriciCoin = 1 CUP) y, debajo, cuánto vale en USD. Te regalamos ~${{bonus}} ({{percent}}%) como bienvenida al nuevo modelo.' })
+                  : t('wallet.migration_text', { defaultValue: 'Tu saldo ahora guarda su valor en dólares: lo ves en TriciCoin (1 TriciCoin = 1 CUP) y, debajo, cuánto vale en USD.' })}
               </p>
               <button
                 onClick={() => { localStorage.setItem('tricigo_wallet_migration_ack', '1'); setMigrationDismissed(true); }}

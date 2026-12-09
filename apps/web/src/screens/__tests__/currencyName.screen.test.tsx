@@ -66,6 +66,38 @@ describe('TG-81: the web says TriciCoin', () => {
     expect(screenText()).not.toMatch(OLD_NAMES);
   }, 30000);
 
+  // Cross-review R1-01: the Wallet v2 notice said "1 TriciCoin ≡ 1 USD", over a card that shows the balance
+  // in TriciCoin at 1 CUP each. Eduardo (2026-12-09): keep the notice, say what is true.
+  const TRICICOIN_IS_USD = /TriciCoin\s*[≡=]\s*1?\s*(?:USD|US\$|\$)|1\s*(?:USD|US\$|\$)\s*[≡=]\s*1?\s*TriciCoin/i;
+  const MIGRATED_WALLET = {
+    balance: 41500, held_balance: 0, balance_usd_cents: 8300, held_balance_usd_cents: 0,
+    migration_rate: 500, migration_bonus_pct: 5, anchor_usd_cents: 8300,
+  };
+
+  it('the wallet migration notice with a bonus: TriciCoin is one CUP, never one dollar', async () => {
+    localStorage.removeItem('tricigo_wallet_migration_ack');
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [MIGRATED_WALLET]));
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain('¡Nuevo TriciCoin con bono!'), 15000);
+    expect(screenText()).toContain(
+      'Tu saldo ahora guarda su valor en dólares: lo ves en TriciCoin (1 TriciCoin = 1 CUP) y, debajo, cuánto vale en USD. Te regalamos ~$3.95 (5%) como bienvenida al nuevo modelo.',
+    );
+    expect(screenText()).toMatch(/41[.,]?500 TriciCoin/);
+    expect(screenText()).toContain('≈ $83.00 USD');
+    expect(screenText()).not.toMatch(TRICICOIN_IS_USD);
+  }, 30000);
+
+  it('the wallet migration notice without a bonus: TriciCoin is one CUP, never one dollar', async () => {
+    localStorage.removeItem('tricigo_wallet_migration_ack');
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ ...MIGRATED_WALLET, migration_bonus_pct: 0 }]));
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain('TriciCoin actualizado'), 15000);
+    expect(screenText()).toContain(
+      'Tu saldo ahora guarda su valor en dólares: lo ves en TriciCoin (1 TriciCoin = 1 CUP) y, debajo, cuánto vale en USD.',
+    );
+    expect(screenText()).not.toMatch(TRICICOIN_IS_USD);
+  }, 30000);
+
   it('the help page: how to pay', async () => {
     await renderScreen(HelpPage);
     await press(await waitFor(() => getButton(/métodos de pago/), 15000));
