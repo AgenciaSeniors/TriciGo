@@ -84,7 +84,11 @@ function cargoDeliveryParams(d: CargoDeliveryInput): Omit<CreateDeliveryParams, 
     recipient_phone: d.recipient_phone,
     estimated_weight_kg: d.estimated_weight_kg ?? undefined,
     special_instructions: d.special_instructions ?? undefined,
-    package_category: (d.package_category ?? 'paquete_pequeno') as PackageCategory,
+    // No category stays no category (NULL): find_best_drivers matches every
+    // vehicle then, and a category restricts the offer to vehicles that
+    // accept it. The callers pick it: the web and the home screen's web branch
+    // always send one, the rider app sends none when the rider picks none.
+    package_category: (d.package_category ?? undefined) as PackageCategory | undefined,
     package_length_cm: d.package_length_cm ?? undefined,
     package_width_cm: d.package_width_cm ?? undefined,
     package_height_cm: d.package_height_cm ?? undefined,

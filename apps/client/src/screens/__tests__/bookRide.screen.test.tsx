@@ -214,6 +214,8 @@ describe('rider books a ride from the home screen', () => {
         package_description: 'Un sobre con papeles',
         // A 0 the rider typed is "no weight", not a value the server refuses.
         estimated_weight_kg: null,
+        // No category picked: NULL, which every vehicle matches (as before).
+        package_category: null,
       },
     });
     // No second request that a lost answer could leave unsent.

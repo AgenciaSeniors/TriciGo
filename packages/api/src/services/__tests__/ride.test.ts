@@ -1718,7 +1718,8 @@ describe('rideService.createRide', () => {
       recipient_phone: '+5355551234',
       estimated_weight_kg: null,
       special_instructions: null,
-      package_category: 'paquete_pequeno',
+      // No category picked stays NULL (every vehicle); a default would narrow the offer.
+      package_category: null,
       package_length_cm: null,
       package_width_cm: null,
       package_height_cm: null,
