@@ -65,10 +65,13 @@ export function polylineLengthM(points: ReadonlyArray<GeoPoint> | null | undefin
   return total;
 }
 
-function remainingAlong(driver: GeoPoint, route: ReadonlyArray<GeoPoint>): number {
-  const { distanceAlongRouteM } = projectPointOnPolyline(driver, route as GeoPoint[]);
-  return Math.max(0, polylineLengthM(route) - distanceAlongRouteM);
-}
+/**
+ * How far the measured distance left may fall short of the straight line
+ * through what is still ahead before the route is taken to skip a stop: the
+ * routing service snaps the driver, each stop and the dropoff to the nearest
+ * road, which can shorten the route by a few tens of meters per point.
+ */
+const ROUTE_SNAP_SLACK_M = 150;
 
 export interface TripProgressInput {
   /** The driver's latest position. */
@@ -85,13 +88,37 @@ export interface TripProgressInput {
   plannedDistanceM?: number | null;
   /** The dropoff, for when there is no route at all. */
   dropoff?: GeoPoint | null;
+  /**
+   * The stops the driver has not left yet, in visit order. The guess on the
+   * straight line goes through them, and a route that skips one is not
+   * trusted (TG-71 review: it was fetched before the stops loaded).
+   */
+  pendingStops?: ReadonlyArray<GeoPoint> | null;
 }
+
+/** Where the distance left was measured. */
+export type TripProgressSource = 'route' | 'straight_line';
 
 export interface TripProgressEstimate {
   /** Meters still to drive. */
   remainingM: number;
   /** Share of the planned trip already behind, 0 to 1, or null when its length is unknown. */
   fraction: number | null;
+  /**
+   * 'route' when measured on a route that goes through every stop still
+   * pending; 'straight_line' when it is a guess: the straight line through
+   * the stops to the dropoff, times the road factor. A guess can be far off
+   * (a stop it does not know of, a winding road), so a screen should not
+   * hold on to it once a route answers.
+   */
+  measuredOn: TripProgressSource;
+  /**
+   * Share of the drawn route (routeAhead, else plannedRoute) already behind
+   * the driver, 0 to 1, or null without one. This, not `fraction`, is what a
+   * map may paint as travelled: the live route starts where the driver was
+   * when it was fetched, so the trip's share of it is mostly still ahead.
+   */
+  routeFraction: number | null;
 }
 
 /**
@@ -99,8 +126,10 @@ export interface TripProgressEstimate {
  *
  * The distance left is measured on the route ahead of the driver when there is
  * one (its length minus what the driver covered since it was fetched), else on
- * the planned route, else as the road distance to the dropoff. The progress is
- * the planned length minus that, so a detour never shows more than 100 % done.
+ * the planned route, else guessed on the straight line through the pending
+ * stops to the dropoff. A route that falls clearly short of that straight line
+ * skips a stop, so the guess is used instead. The progress is the planned
+ * length minus the distance left, so a detour never shows more than 100 % done.
  *
  * Projecting the driver onto the route ahead and dividing by the planned length
  * (what the screen did before) always gave about 0 %: that route starts at the
@@ -109,21 +138,42 @@ export interface TripProgressEstimate {
 export function estimateTripProgress(input: TripProgressInput): TripProgressEstimate | null {
   const { driver, routeAhead, plannedRoute, plannedDistanceM, dropoff } = input;
   if (!driver) return null;
+  const stops = input.pendingStops ?? [];
 
-  let remainingM: number;
-  if (routeAhead && routeAhead.length >= 2) {
-    remainingM = remainingAlong(driver, routeAhead);
-  } else if (plannedRoute && plannedRoute.length >= 2) {
-    remainingM = remainingAlong(driver, plannedRoute);
-  } else if (dropoff) {
-    remainingM = estimateRoadDistance(haversineDistance(driver, dropoff));
-  } else {
-    return null;
+  const route = routeAhead && routeAhead.length >= 2
+    ? routeAhead
+    : plannedRoute && plannedRoute.length >= 2
+      ? plannedRoute
+      : null;
+
+  // The straight line from the driver through the pending stops to the dropoff.
+  const straightM = dropoff ? polylineLengthM([driver, ...stops, dropoff]) : null;
+
+  let remainingM: number | null = null;
+  let measuredOn: TripProgressSource = 'route';
+  let routeFraction: number | null = null;
+  if (route) {
+    const lengthM = polylineLengthM(route);
+    const { distanceAlongRouteM } = projectPointOnPolyline(driver, route as GeoPoint[]);
+    const alongM = Math.min(lengthM, Math.max(0, distanceAlongRouteM));
+    routeFraction = lengthM > 0 ? alongM / lengthM : null;
+    const onRouteM = Math.max(0, lengthM - alongM);
+    // No road is shorter than the straight line through the same points: a
+    // route that is, by more than snapping explains, goes around a stop.
+    const skipsAStop = stops.length > 0
+      && straightM != null
+      && onRouteM + ROUTE_SNAP_SLACK_M * (stops.length + 1) < straightM;
+    if (!skipsAStop) remainingM = onRouteM;
+  }
+  if (remainingM == null) {
+    if (straightM == null) return null;
+    remainingM = estimateRoadDistance(straightM);
+    measuredOn = 'straight_line';
   }
 
   const total = plannedDistanceM != null && Number.isFinite(plannedDistanceM) && plannedDistanceM > 0
     ? plannedDistanceM
     : polylineLengthM(plannedRoute);
   const fraction = total > 0 ? Math.min(1, Math.max(0, 1 - remainingM / total)) : null;
-  return { remainingM, fraction };
+  return { remainingM, fraction, measuredOn, routeFraction };
 }

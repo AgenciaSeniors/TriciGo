@@ -284,6 +284,9 @@ export function RideActiveView() {
     etaMinutes: displayEtaMinutes,
     rideStatus: activeRide?.status ?? null,
     dropoffLocation: activeRide?.dropoff_location ?? null,
+    // The guess without a route goes through them; a route that skips one
+    // (fetched before they loaded) is not trusted (#1390 review).
+    pendingStops: pendingWaypointPoints,
   });
 
   // Proximity alerts (driver ~2 min from pickup / approaching destination)
@@ -1200,7 +1203,9 @@ export function RideActiveView() {
           // "arrives in 12 min" is nonsense — which is why the ETA card
           // below hides itself in the same states.
           driverEtaMinutes={tripProgress.isActive ? null : displayEtaMinutes}
-          routeProgress={tripProgress.isActive ? tripProgress.progressPercent / 100 : null}
+          // The share of the drawn line behind the driver, not of the trip:
+          // the live line starts at the driver (#1390 review).
+          routeProgress={tripProgress.isActive ? tripProgress.routeTravelledFraction : null}
           routeCoordinates={routeCoordinates}
           driverToPickupRoute={driverToPickupRoute}
           waypointLocations={waypointPoints}

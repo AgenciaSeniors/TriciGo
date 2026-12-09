@@ -17,7 +17,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
-import type { GeoPoint } from '@tricigo/utils';
+import { haversineDistance, type GeoPoint } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { RideActiveView } from '@/components/RideActiveView';
@@ -40,9 +40,19 @@ const driver = vi.hoisted(() => ({
 const mapbox = vi.hoisted(() => ({ toPickupMin: 2, toDropoffMin: 12 }));
 
 vi.mock('@/components/RideMapView', () => ({
-  RideMapView: (props: { driverEtaMinutes?: number | null }) =>
-    createElement('div', { 'data-testid': 'ride-map', 'data-driver-eta': String(props.driverEtaMinutes ?? 'none') }),
+  RideMapView: (props: { driverEtaMinutes?: number | null; routeProgress?: number | null }) =>
+    createElement('div', {
+      'data-testid': 'ride-map',
+      'data-driver-eta': String(props.driverEtaMinutes ?? 'none'),
+      // How much of the drawn route the map paints as travelled.
+      'data-route-progress': String(props.routeProgress ?? 'none'),
+    }),
 }));
+
+// Whether the routing services answer. Off: reopening a trip before (or
+// without) any route, as on a bad connection.
+// `live` off: only the planned route answers, no live route from the driver.
+const routing = vi.hoisted(() => ({ available: true, live: true, none: { coordinates: null, distanceM: null, durationS: null } }));
 
 vi.mock('@/hooks/useDriverPosition', async () => {
   const React = await import('react');
@@ -65,7 +75,7 @@ vi.mock('@/hooks/useDriverPosition', async () => {
 const plannedRoute = vi.hoisted(() => ({ value: null as unknown }));
 vi.mock('@/hooks/useRoutePolyline', () => ({
   useRoutePolyline: (pickup: GeoPoint | null, dropoff: GeoPoint | null) => {
-    if (!pickup || !dropoff) return { coordinates: null, distanceM: null, durationS: null };
+    if (!pickup || !dropoff || !routing.available) return routing.none;
     plannedRoute.value ??= { coordinates: PLANNED, distanceM: PLANNED_M, durationS: 12 * 60 };
     return plannedRoute.value;
   },
@@ -77,7 +87,7 @@ vi.mock('@/hooks/useRoutePolyline', () => ({
 const liveRoutes = vi.hoisted(() => new Map<string, unknown>());
 vi.mock('@/hooks/useDriverToPickupRoute', () => ({
   useLiveDriverRoute: (position: GeoPoint | null, _target: GeoPoint | null, enabled: boolean) => {
-    if (!enabled || !position) return null;
+    if (!enabled || !position || !routing.available || !routing.live) return null;
     const key = `${position.latitude},${position.longitude}`;
     if (!liveRoutes.has(key)) {
       const ahead = PLANNED.filter((p) => p.longitude > position.longitude + 1e-9);
@@ -111,7 +121,7 @@ const RIDER = {
 
 const RIDE_ID = '44444444-4444-4444-8444-444444444444';
 
-function ride(status: string) {
+function ride(status: string, overrides: Record<string, unknown> = {}) {
   return {
     id: RIDE_ID,
     customer_id: RIDER.id,
@@ -145,6 +155,7 @@ function ride(status: string) {
     cancellation_fee_trc: 0,
     share_token: null,
     created_at: new Date().toISOString(),
+    ...overrides,
   };
 }
 
@@ -186,6 +197,10 @@ function mapEta(): string | null {
   return document.querySelector('[data-testid="ride-map"]')?.getAttribute('data-driver-eta') ?? null;
 }
 
+function mapRouteProgress(): string | null {
+  return document.querySelector('[data-testid="ride-map"]')?.getAttribute('data-route-progress') ?? null;
+}
+
 let backend: FakeSupabase;
 
 beforeEach(async () => {
@@ -194,6 +209,8 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/rpc/', () => json(null));
   driver.current = null;
   driver.listeners.clear();
+  routing.available = true;
+  routing.live = true;
   mapbox.toPickupMin = 2;
   mapbox.toDropoffMin = 12;
   useRideStore.getState().resetAll();
@@ -284,6 +301,48 @@ describe('during the trip', () => {
     expect(screenText()).not.toContain('Llegando');
     expect(screenText()).not.toMatch(/~\d+ min/);
   }, 15_000);
+});
+
+describe('during the trip, as the review of #1390 found it', () => {
+  it('paints none of a route fetched at the driver as travelled, though the bar says 30 %', async () => {
+    await startAt('in_progress', point(3));
+    await waitFor(() => expect(screenText()).toContain('30%'), 3000);
+    // The live route starts at the driver: all of it is still ahead (R2).
+    await waitFor(() => expect(Number(mapRouteProgress())).toBeLessThan(0.01), 3000);
+  }, 15_000);
+
+  it('paints the travelled part of the planned route when that is the line drawn', async () => {
+    // Only the planned route, pickup → dropoff: no live route from the driver yet.
+    routing.live = false;
+    await startAt('in_progress', point(3));
+    await waitFor(() => expect(screenText()).toContain('30%'), 3000);
+    await waitFor(() => expect(Number(mapRouteProgress())).toBeCloseTo(0.3, 2), 3000);
+  }, 15_000);
+
+  it('measures the trip through a pending stop before any route answers', async () => {
+    // Reopened on a bad connection: no route, one stop pending ~2 km north of
+    // the line to the dropoff. The ride's own estimate goes through the stop.
+    routing.available = false;
+    const stop = { latitude: LAT + 0.0198, longitude: START_LNG + STEP * 5 };
+    const viaStopM = Math.round(
+      (haversineDistance(PICKUP, stop) + haversineDistance(stop, DROPOFF)) * 1.3,
+    );
+    backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () =>
+      json([{ id: 'wp-1', address: 'Parada', sort_order: 1, location: stop, arrived_at: null, departed_at: null }]),
+    );
+    driver.current = PICKUP;
+    useRideStore.getState().setActiveRide(ride('in_progress', { estimated_distance_m: viaStopM }) as never);
+    useRideStore.getState().setRideWithDriver({ ...withDriver('in_progress'), estimated_distance_m: viaStopM } as never);
+    useRideStore.getState().setFlowStep('active');
+    await renderScreen(RideActiveView);
+    const left = `${(viaStopM / 1000).toFixed(1)} km restantes`;
+    // The stop comes from its own request after the first render.
+    await waitFor(() => expect(screenText()).toContain(left), 8000);
+    // At the pickup, nothing of the trip is behind (without the stop, the
+    // straight line to the dropoff said 28 %).
+    expect(screenText()).toContain('0%');
+    expect(screenText()).not.toMatch(/[1-9]\d?%/);
+  }, 20_000);
 });
 
 describe('scrolling the panel', () => {

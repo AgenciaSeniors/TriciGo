@@ -130,3 +130,99 @@ describe('estimateTripProgress', () => {
     expect(noTotal.remainingM).toBeGreaterThan(0);
   });
 });
+
+// TG-71 review (R1, R2). A trip whose stop is far off the straight line: the
+// pickup, a stop ~2 km north-east, and a dropoff only ~320 m east of the
+// pickup. Measured on the straight line to the dropoff alone, the driver at
+// the pickup looks 90 % done.
+const STOP: GeoPoint = { latitude: LAT + 0.0135, longitude: START_LNG + STEP * 3 };
+const NEAR_DROPOFF = point(0.7);
+const PLANNED_VIA_STOP: GeoPoint[] = [point(0), STOP, NEAR_DROPOFF];
+const PLANNED_VIA_STOP_M = polylineLengthM(PLANNED_VIA_STOP);
+const midpoint = (a: GeoPoint, b: GeoPoint): GeoPoint => ({
+  latitude: (a.latitude + b.latitude) / 2,
+  longitude: (a.longitude + b.longitude) / 2,
+});
+
+describe('estimateTripProgress with pending stops (TG-71 review R1)', () => {
+  it('threads the straight-line guess through the stops still pending', () => {
+    // Without the stop, what the guess measured: about 90 % done at the pickup.
+    const blind = estimateTripProgress({ driver: point(0), dropoff: NEAR_DROPOFF, plannedDistanceM: PLANNED_VIA_STOP_M })!;
+    expect(blind.fraction).toBeGreaterThan(0.85);
+
+    const guess = estimateTripProgress({
+      driver: point(0),
+      dropoff: NEAR_DROPOFF,
+      pendingStops: [STOP],
+      plannedDistanceM: PLANNED_VIA_STOP_M,
+    })!;
+    expect(guess.measuredOn).toBe('straight_line');
+    // The road factor makes the guess longer than the trip: nothing done yet.
+    expect(guess.fraction).toBe(0);
+    expect(guess.remainingM).toBeCloseTo(PLANNED_VIA_STOP_M * 1.3, -1);
+  });
+
+  it('does not trust a route that skips a stop still pending', () => {
+    // Fetched before the stops loaded: straight from the driver to the dropoff.
+    const stale = estimateTripProgress({
+      driver: point(0),
+      routeAhead: [point(0), NEAR_DROPOFF],
+      dropoff: NEAR_DROPOFF,
+      pendingStops: [STOP],
+      plannedDistanceM: PLANNED_VIA_STOP_M,
+    })!;
+    expect(stale.measuredOn).toBe('straight_line');
+    expect(stale.fraction).toBe(0);
+
+    // The route through the stop is trusted.
+    const fresh = estimateTripProgress({
+      driver: point(0),
+      routeAhead: PLANNED_VIA_STOP,
+      dropoff: NEAR_DROPOFF,
+      pendingStops: [STOP],
+      plannedDistanceM: PLANNED_VIA_STOP_M,
+    })!;
+    expect(fresh.measuredOn).toBe('route');
+    expect(fresh.remainingM).toBeCloseTo(PLANNED_VIA_STOP_M, -1);
+    expect(fresh.fraction).toBeCloseTo(0, 2);
+  });
+
+  it('trusts a route once the stop is behind (departed) and no longer pending', () => {
+    const afterStop = midpoint(STOP, NEAR_DROPOFF);
+    const estimate = estimateTripProgress({
+      driver: afterStop,
+      routeAhead: [afterStop, NEAR_DROPOFF],
+      dropoff: NEAR_DROPOFF,
+      pendingStops: [],
+      plannedDistanceM: PLANNED_VIA_STOP_M,
+    })!;
+    expect(estimate.measuredOn).toBe('route');
+    expect(estimate.fraction).toBeGreaterThan(0.7);
+  });
+
+  it('says whether it measured on a route or guessed on the straight line', () => {
+    expect(estimateTripProgress({ driver: point(3), routeAhead: PLANNED.slice(3), plannedDistanceM: PLANNED_M })!.measuredOn).toBe('route');
+    expect(estimateTripProgress({ driver: point(3), plannedRoute: PLANNED, plannedDistanceM: PLANNED_M })!.measuredOn).toBe('route');
+    expect(estimateTripProgress({ driver: point(3), dropoff: DROPOFF, plannedDistanceM: PLANNED_M })!.measuredOn).toBe('straight_line');
+  });
+});
+
+describe('estimateTripProgress: the share of the drawn route behind the driver (TG-71 review R2)', () => {
+  it('is 0 on a route fetched at the driver, whatever the share of the trip', () => {
+    const estimate = estimateTripProgress({ driver: point(3), routeAhead: PLANNED.slice(3), plannedDistanceM: PLANNED_M })!;
+    expect(estimate.fraction).toBeCloseTo(0.3, 2);
+    expect(estimate.routeFraction).toBeCloseTo(0, 2);
+  });
+
+  it('grows as the driver drives along a route fetched earlier', () => {
+    // Fetched at 3 tenths; the driver is at 6: 3 of that route's 7 tenths are behind.
+    const estimate = estimateTripProgress({ driver: point(6), routeAhead: PLANNED.slice(3), plannedDistanceM: PLANNED_M })!;
+    expect(estimate.fraction).toBeCloseTo(0.6, 2);
+    expect(estimate.routeFraction).toBeCloseTo(3 / 7, 2);
+  });
+
+  it('follows the planned route when that is the one drawn, and is null without one', () => {
+    expect(estimateTripProgress({ driver: point(5), plannedRoute: PLANNED, plannedDistanceM: PLANNED_M })!.routeFraction).toBeCloseTo(0.5, 2);
+    expect(estimateTripProgress({ driver: point(5), dropoff: DROPOFF, plannedDistanceM: PLANNED_M })!.routeFraction).toBeNull();
+  });
+});
