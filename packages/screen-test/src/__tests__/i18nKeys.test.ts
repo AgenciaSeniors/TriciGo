@@ -1,0 +1,102 @@
+// The translation key scanner the apps use (TG-92): each guard seen failing on
+// a planted offender. The apps' own tests are apps/<app>/src/__tests__/i18nKeys.test.ts.
+
+import { describe, expect, it } from 'vitest';
+import { LANGUAGES, checkUses, scanSource, type Resources } from '../i18nKeys';
+
+describe('the translation key scanner', () => {
+  const res: Resources = {
+    es: { common: { ok: 'Aceptar', hi: 'Hola, {{name}}' }, rider: { trip: { count_one: '{{count}} viaje', count_many: '{{count}} viajes', count_other: '{{count}} viajes' }, a: 'A' } },
+    en: { common: { ok: 'OK', hi: 'Hi, {{name}}' }, rider: { trip: { count_one: '{{count}} trip', count_other: '{{count}} trips' }, a: 'A' } },
+    pt: { common: { ok: 'OK', hi: 'Olá, {{nome}}' }, rider: { trip: { count_one: '{{count}} viagem', count_many: '{{count}} viagens', count_other: '{{count}} viagens' } } },
+  };
+  const keys = (source: string, file = 'x.tsx') => scanSource(source, file).uses.map((u) => `${u.ns}:${u.key}`);
+
+  it('binds each t to the hook in its own component, aliases included', () => {
+    const source = `
+      function A() { const { t } = useTranslation('common'); return t('ok'); }
+      function B() { const { t, i18n } = useTranslation('rider'); const { t: tc } = useTranslation('common'); return t('a') + tc('ok'); }`;
+    expect(keys(source)).toEqual(['common:ok', 'rider:a', 'common:ok']);
+  });
+
+  it('lets a prefix or an ns option win, and reads i18next.t in common', () => {
+    const source = `
+      function A() { const { t } = useTranslation('rider'); return t('common:ok') + t('ok', { ns: 'common' }); }
+      const x = i18next.t('hi') + i18next.t('rider:a');`;
+    expect(keys(source)).toEqual(['common:ok', 'common:ok', 'common:hi', 'rider:a']);
+  });
+
+  it('ignores functions that are not a translate function', () => {
+    expect(keys(`function A(set) { set('ok'); const t = (k) => k; return t('ok'); }`)).toEqual([]);
+  });
+
+  it('gives a t parameter the namespace of the file, and asks for { ns } when the hooks disagree', () => {
+    const one = `function f(t) { return t('a'); }\nfunction C() { const { t } = useTranslation('rider'); return f(t); }`;
+    expect(keys(one)).toEqual(['rider:a']);
+    const two = `${one}\nfunction D() { const { t } = useTranslation('common'); return t('ok'); }`;
+    expect(scanSource(two, 'x.tsx').unresolved).toEqual([expect.stringContaining("cannot tell the namespace of t('a')")]);
+    expect(scanSource(`function f(t) { return t('a', { ns: 'rider' }); }`, 'x.ts').unresolved).toEqual([]);
+  });
+
+  it('reads keys held in *Key properties and dotted key values', () => {
+    const source = `const ITEMS = [{ labelKey: 'trip.count', key: 'trip.count_one' }, { key: 'cash', storageKey: 'tricigo_lang' }];
+      function C() { const { t } = useTranslation('rider'); return ITEMS.map((i) => t(i.labelKey)); }`;
+    expect(keys(source)).toEqual(['rider:trip.count', 'rider:trip.count_one']);
+    expect(scanSource(`const A = { labelKey: 'trip.count' };`, 'm.ts').unresolved).toHaveLength(1);
+    expect(scanSource(`const A = { labelKey: 'trip.count' };`, 'm.ts', 'rider').uses).toHaveLength(1);
+    // A dotted value that is not a translation key gets a hint, not a bare "missing".
+    expect(checkUses(scanSource(`const A = [{ key: 'foto.png' }];`, 'm.ts', 'rider').uses, res)).toEqual([
+      'm.ts:1: rider:foto.png is missing in es, en, pt (read from a *Key or dotted key: property; if it is not a translation key, rename the property)',
+    ]);
+  });
+
+  it('flags a missing key, a plural without its forms, placeholders that differ and values not passed', () => {
+    const uses = scanSource(
+      `function C() {
+        const { t } = useTranslation('rider');
+        const { t: tc } = useTranslation('common');
+        return [t('trip.count', { count: 2 }), t('trip.count'), t('a'), tc('hi', { name: 'Ana' }), tc('hi'), tc('ok', { ...rest })];
+      }`,
+      'x.tsx',
+    ).uses;
+    expect(checkUses(uses, res)).toEqual([
+      'x.tsx:4: rider:trip.count is missing in es, en, pt',
+      'x.tsx:4: rider:a is missing in pt',
+      'x.tsx:4: common:hi takes {{name}} in es and {{nome}} in pt',
+      'x.tsx:4: common:hi takes {{name}} in es and {{nome}} in pt',
+      'x.tsx:4: common:hi needs {{name}}, which the call does not pass',
+    ]);
+  });
+
+  it('wants each plural form of the language, or the bare key', () => {
+    // i18next picks _many in es and pt for a million and does not fall back to _other.
+    const forms = (lng: string, many: boolean) => ({
+      rider: { n_one: `1 ${lng}`, ...(many ? { n_many: `{{count}} ${lng}` } : {}), n_other: `{{count}} ${lng}`, bare: '{{count}}', bare_one: '1' },
+    });
+    const uses = scanSource(
+      `function C() { const { t } = useTranslation('rider'); return [t('n', { count }), t('bare', { count })]; }`,
+      'x.tsx',
+    ).uses;
+    const without: Resources = { es: forms('es', false), en: forms('en', false), pt: forms('pt', false) };
+    expect(checkUses(uses, without)).toEqual(['x.tsx:1: rider:n is missing in es (_many), pt (_many)']);
+    const withMany: Resources = { es: forms('es', true), en: forms('en', false), pt: forms('pt', true) };
+    expect(checkUses(uses, withMany)).toEqual([]);
+  });
+
+  it('flags a value the text never shows, but not the options i18next reads itself', () => {
+    const same: Resources = Object.fromEntries(LANGUAGES.map((lng) => [lng, { common: { ok: 'OK', hi: 'Hola, {{name}}' } }]));
+    const uses = scanSource(
+      `function C() {
+        const { t } = useTranslation('common');
+        return [t('ok', { amount: 5, defaultValue: 'OK {{amount}}' }), t('hi', { name: 'Ana', count: 1, context: 'x', defaultValue: 'Hola', defaultValue_one: 'Hola' })];
+      }`,
+      'x.tsx',
+    ).uses;
+    expect(checkUses(uses, same)).toEqual(['x.tsx:3: common:ok passes {{amount}}, which its text never shows']);
+  });
+
+  it('flags a defaultValue written as a template', () => {
+    const scan = scanSource("function C() { const { t } = useTranslation('rider'); return t('a', { defaultValue: `${n} viajes` }); }", 'x.tsx');
+    expect(scan.templates).toEqual(['x.tsx:1: defaultValue is a ${} template']);
+  });
+});
