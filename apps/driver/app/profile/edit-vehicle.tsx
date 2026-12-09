@@ -385,6 +385,7 @@ export default function EditVehicleScreen() {
         <ProfileScreenHeader
           title={t('profile.edit_vehicle_title', { defaultValue: 'Editar vehículo' })}
           onBack={() => router.back()}
+          scheme={isDark ? 'dark' : 'light'}
         />
 
         {loading ? (

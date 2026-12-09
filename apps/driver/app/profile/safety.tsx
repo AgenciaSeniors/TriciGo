@@ -152,6 +152,7 @@ export default function DriverSafetyCenterScreen() {
         <ProfileScreenHeader
           title={t('safety.title')}
           onBack={() => router.back()}
+          scheme={isDark ? 'dark' : 'light'}
         />
 
         <Text variant="bodySmall" color="primary" className="mb-4 opacity-60">

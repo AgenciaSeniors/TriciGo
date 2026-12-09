@@ -137,6 +137,7 @@ export default function DriverReferralScreen() {
         <ScreenHeader
           title={t('profile.referral_title')}
           onBack={() => router.back()}
+          scheme={isDark ? 'dark' : 'light'}
         />
 
         <FlatList

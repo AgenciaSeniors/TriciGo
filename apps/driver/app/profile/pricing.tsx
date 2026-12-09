@@ -183,6 +183,7 @@ export default function DriverPricingScreen() {
         <ProfileScreenHeader
           title={t('pricing.title')}
           onBack={() => router.back()}
+          scheme={isDark ? 'dark' : 'light'}
         />
 
         {/* Explanation */}

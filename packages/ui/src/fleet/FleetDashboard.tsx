@@ -174,9 +174,11 @@ export function FleetDashboard({
     >
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
       <View className="pt-4 pb-8">
+        {/* On the panel, which paints the phone's paper color in both apps (TG-101). */}
         <ProfileScreenHeader
           title={t('fleet.screen_title', { defaultValue: 'Corporativo' })}
           onBack={onBack}
+          scheme={isDark ? 'dark' : 'light'}
           backAccessibilityLabel={t('common:back', { defaultValue: 'Volver' })}
         />
 

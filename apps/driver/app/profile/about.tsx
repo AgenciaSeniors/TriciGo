@@ -38,6 +38,7 @@ export default function AboutScreen() {
         <ProfileScreenHeader
           title={t('profile.about_title')}
           onBack={() => router.back()}
+          scheme={isDark ? 'dark' : 'light'}
           backAccessibilityLabel={t('common.back', { defaultValue: 'Back' })}
         />
 

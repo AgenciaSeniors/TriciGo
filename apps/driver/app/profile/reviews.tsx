@@ -186,6 +186,7 @@ export default function DriverReviewsScreen() {
         <ScreenHeader
           title={t('reviews.title', { defaultValue: 'Mis Reseñas' })}
           onBack={() => router.back()}
+          scheme={isDark ? 'dark' : 'light'}
         />
 
         {/* Summary header */}

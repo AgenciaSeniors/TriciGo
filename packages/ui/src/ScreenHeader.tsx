@@ -3,8 +3,9 @@ import { View, Pressable, type ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useColorScheme } from 'nativewind';
 import { Text } from './Text';
-import { colors, cubanDark } from '@tricigo/theme';
+import { colors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
+import { darkBackButton, headerInk, type HeaderScheme } from './headerColors';
 
 export interface ScreenHeaderProps {
   title: string;
@@ -15,18 +16,24 @@ export interface ScreenHeaderProps {
   className?: string;
   /** Use on dark backgrounds — renders white text and translucent back button */
   light?: boolean;
+  /**
+   * The scheme of the page this header sits on, for screens that pick their
+   * background themselves instead of following NativeWind (the driver's
+   * sub-screens follow the phone, while NativeWind stays light there). When
+   * set, the title, subtitle and back button take their colors from it.
+   * Without it they follow NativeWind. `light` wins over it.
+   */
+  scheme?: HeaderScheme;
 }
 
 /**
- * Back button colors. Light keeps the look it always had; dark uses the navy
- * surface and cream ink of the passenger's Safety, Devices, Help and About
- * screens (cubanDark) instead of the light gray, which was the brightest thing
- * on every dark sub-screen (TG-101). `onDark` is the `light` prop: a header
+ * Back button colors. Light keeps the look it always had; dark is the navy
+ * button of headerColors.ts (TG-101). `onDark` is the `light` prop: a header
  * drawn over a fixed dark background, whatever the theme.
  */
 const backButtonColors = {
   light: { face: colors.neutral[100], pressed: colors.neutral[200], icon: colors.neutral[900] },
-  dark: { face: cubanDark.bg.elev1, pressed: cubanDark.bg.elev2, icon: cubanDark.ink.primary },
+  dark: darkBackButton,
   onDark: { face: 'rgba(255,255,255,0.2)', pressed: 'rgba(255,255,255,0.3)', icon: colors.brand.white },
 } as const;
 
@@ -51,10 +58,15 @@ export function ScreenHeader({
   rightAction,
   className,
   light,
+  scheme,
 }: ScreenHeaderProps) {
   const { t } = useTranslation('common');
   const { colorScheme } = useColorScheme();
-  const tone = light ? backButtonColors.onDark : colorScheme === 'dark' ? backButtonColors.dark : backButtonColors.light;
+  const isDark = (scheme ?? colorScheme) === 'dark';
+  const tone = light ? backButtonColors.onDark : isDark ? backButtonColors.dark : backButtonColors.light;
+  // Only a pinned scheme needs inline colors: otherwise Text's own classes
+  // already follow NativeWind.
+  const ink = !light && scheme ? headerInk[scheme] : undefined;
   return (
     <View className={`flex-row items-center mb-6 ${className ?? ''}`}>
       {onBack && (
@@ -72,12 +84,14 @@ export function ScreenHeader({
         </Pressable>
       )}
       <View className="flex-1">
-        <Text variant="h3" color={light ? 'inverse' : undefined}>{title}</Text>
+        <Text variant="h3" color={light ? 'inverse' : undefined} style={ink ? { color: ink.title } : undefined}>
+          {title}
+        </Text>
         {subtitle ? (
           <Text
             variant="caption"
             color={light ? 'inverse' : 'secondary'}
-            style={light ? { opacity: 0.8 } : undefined}
+            style={light ? { opacity: 0.8 } : ink ? { color: ink.subtitle } : undefined}
             numberOfLines={1}
           >
             {subtitle}

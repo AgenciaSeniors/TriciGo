@@ -84,6 +84,7 @@ export default function BlockedUsersScreen() {
         <ScreenHeader
           title={t('block.blocked_users', { defaultValue: 'Usuarios bloqueados' })}
           onBack={() => router.back()}
+          scheme={isDark ? 'dark' : 'light'}
         />
 
         <Text style={{ fontSize: 13, color: palette.ink.secondary, marginTop: 8, marginBottom: 12 }}>

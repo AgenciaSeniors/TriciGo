@@ -355,6 +355,7 @@ export default function EditProfileScreen() {
         <ProfileScreenHeader
           title={t('profile.edit_profile')}
           onBack={() => router.back()}
+          scheme={isDark ? 'dark' : 'light'}
           backAccessibilityLabel={t('back')}
         />
 
