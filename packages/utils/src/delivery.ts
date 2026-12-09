@@ -8,9 +8,9 @@ import type { VehicleType, ServiceTypeSlug, PackageCategory } from '@tricigo/typ
 // ── Map vehicle type to its default service type slug ──
 // Mensajería offers all four vehicle types: moto / triciclo / auto / confort.
 // 'confort' maps to the auto_confort service slug, so a confort delivery is
-// priced at confort rates. Driver matching reuses the auto% pool
-// (find_best_drivers: p_service_type LIKE 'auto%' → [auto, confort]), so a
-// confort delivery dispatches to auto- or confort-type drivers that accept cargo.
+// priced at confort rates. Since 00650 dispatch offers auto_confort only to
+// confort drivers (an auto_standard delivery still goes to auto and confort),
+// always among the ones that accept cargo.
 const VEHICLE_TO_SLUG: Record<VehicleType, ServiceTypeSlug> = {
   moto: 'moto_standard',
   triciclo: 'triciclo_basico',
@@ -64,37 +64,99 @@ export interface CompatibilityResult {
   reason?: string;
 }
 
+// A package limit is checked the way dispatch checks it (find_best_drivers,
+// 00524): a vehicle that declares no limit for something the package states
+// is skipped. The caps of a type are the largest limit among its vehicles, so
+// a null there means no vehicle of the type declares it, and none would be
+// offered the delivery.
+function exceeds(value: number | undefined, max: number | null): boolean {
+  if (!value) return false;
+  return max == null || value > max;
+}
+
 export function isPackageCompatible(
   pkg: PackageSpecs,
   caps: VehicleCargoCapabilities,
 ): CompatibilityResult {
-  // No available drivers with cargo enabled
+  // No active vehicle of this type accepts cargo
   if (caps.availableCount === 0) {
     return { compatible: false, reason: 'no_vehicles_available' };
   }
 
-  // Check weight
-  if (pkg.weightKg && caps.maxWeightKg && pkg.weightKg > caps.maxWeightKg) {
+  if (exceeds(pkg.weightKg, caps.maxWeightKg)) {
     return { compatible: false, reason: 'exceeds_weight' };
   }
-
-  // Check dimensions
-  if (pkg.lengthCm && caps.maxLengthCm && pkg.lengthCm > caps.maxLengthCm) {
+  if (exceeds(pkg.lengthCm, caps.maxLengthCm)) {
     return { compatible: false, reason: 'exceeds_length' };
   }
-  if (pkg.widthCm && caps.maxWidthCm && pkg.widthCm > caps.maxWidthCm) {
+  if (exceeds(pkg.widthCm, caps.maxWidthCm)) {
     return { compatible: false, reason: 'exceeds_width' };
   }
-  if (pkg.heightCm && caps.maxHeightCm && pkg.heightCm > caps.maxHeightCm) {
+  if (exceeds(pkg.heightCm, caps.maxHeightCm)) {
     return { compatible: false, reason: 'exceeds_height' };
   }
 
-  // Check category
-  if (pkg.category && caps.acceptedCategories.length > 0 && !caps.acceptedCategories.includes(pkg.category)) {
+  if (pkg.category && !caps.acceptedCategories.includes(pkg.category)) {
     return { compatible: false, reason: 'category_not_accepted' };
   }
 
   return { compatible: true };
+}
+
+// ── The delivery vehicle picker (rider app and web) ──
+/** The four vehicles mensajería offers, in the order both pickers show them. */
+export const DELIVERY_VEHICLE_TYPES: readonly VehicleType[] = ['moto', 'triciclo', 'auto', 'confort'];
+
+/**
+ * The vehicle types dispatch offers each delivery choice to, as
+ * _vehicle_types_for_service decides for its service slug (00669; Confort only
+ * to Confort since 00650). Auto (auto_standard) goes to auto and confort.
+ * Keep it in step with that function.
+ */
+export const DELIVERY_DISPATCH_POOL: Readonly<Record<VehicleType, readonly VehicleType[]>> = {
+  moto: ['moto'],
+  triciclo: ['triciclo'],
+  auto: ['auto', 'confort'],
+  confort: ['confort'],
+};
+
+export interface DeliveryVehicleOption {
+  type: VehicleType;
+  compatibility: CompatibilityResult;
+}
+
+/**
+ * Which delivery vehicles can take this package, from the per-type caps of
+ * get_cargo_vehicle_caps (deliveryService.getCargoVehicleCaps).
+ *
+ * `caps` null means they are not known: still loading, or the read failed.
+ * Then nothing is blocked. Dispatch filters on the server anyway, and a read
+ * that failed once must not keep the rider from sending anything (the rider
+ * app greyed out all four for the rest of the session).
+ *
+ * A type missing from a loaded list has no active vehicle that accepts cargo.
+ *
+ * Each choice is checked against the vehicles dispatch offers it to
+ * (DELIVERY_DISPATCH_POOL): an Auto delivery can be carried by a Confort, so it
+ * is open when either fits. When none fits, the reason is the first vehicle's
+ * of the pool that exists (the chosen type's own first).
+ */
+export function deliveryVehicleOptions(
+  caps: readonly VehicleCargoCapabilities[] | null,
+  pkg: PackageSpecs,
+): DeliveryVehicleOption[] {
+  return DELIVERY_VEHICLE_TYPES.map((type) => {
+    if (caps == null) return { type, compatibility: { compatible: true } };
+    let refusal: CompatibilityResult | null = null;
+    for (const poolType of DELIVERY_DISPATCH_POOL[type]) {
+      const typeCaps = caps.find((c) => c.type === poolType);
+      if (!typeCaps) continue;
+      const result = isPackageCompatible(pkg, typeCaps);
+      if (result.compatible) return { type, compatibility: result };
+      refusal ??= result;
+    }
+    return { type, compatibility: refusal ?? { compatible: false, reason: 'no_vehicles_available' } };
+  });
 }
 
 // ── Category labels for i18n ──
