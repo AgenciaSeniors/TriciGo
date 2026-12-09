@@ -10,6 +10,7 @@ import { cancellationReasonText, formatTRC, formatTRCasUSD, formatCUP, getRelati
 import type { RideWithDriver, RideSplit, RidePricingSnapshot, RideDispute, LostItem } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { TipFlow } from '@/components/TipFlow';
+import { DriverSafetyActions } from '@/components/DriverSafetyActions';
 
 // Static route map for the historical detail — reuse TrackingMap with no driver
 // props (parity con el mapa del detalle de viaje móvil). ssr:false (Leaflet/Mapbox).
@@ -789,6 +790,20 @@ export default function RideDetailPage() {
                     )}
                   </div>
                 </div>
+              )}
+
+              {/* Block or report the driver (TG-18, Apple 1.2). The app's
+                  ride detail blocks on a completed ride; here also on a
+                  disputed one and on a canceled ride that still names its
+                  driver, where the rider is the most likely to want it. */}
+              {userId && ride.customer_id === userId && ride.driver_user_id &&
+                (ride.status === 'completed' || ride.status === 'disputed' || ride.status === 'canceled') && (
+                <DriverSafetyActions
+                  rideId={ride.id}
+                  reporterId={userId}
+                  driverUserId={ride.driver_user_id}
+                  origin="ride_detail"
+                />
               )}
 
             </div>
