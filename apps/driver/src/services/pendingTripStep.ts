@@ -95,9 +95,14 @@ export function setPendingTripStep(step: Omit<PendingTripStep, 'at'>): void {
   persist();
 }
 
-/** The step got its answer, or there is nothing left to send. */
-export function clearPendingTripStep(): void {
+/**
+ * The step got its answer, or there is nothing left to send. With `owner`, only the step of that
+ * ride left from that status is cleared: a late answer of another trip, or of an earlier step,
+ * must not drop the step this trip is still waiting to send.
+ */
+export function clearPendingTripStep(owner?: { rideId: string; fromStatus: RideStatus }): void {
   if (!pending) return;
+  if (owner && (pending.rideId !== owner.rideId || pending.fromStatus !== owner.fromStatus)) return;
   pending = null;
   persist();
 }

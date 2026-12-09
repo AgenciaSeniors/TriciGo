@@ -57,7 +57,7 @@ import { IncomingRideCard } from '@/components/IncomingRideCard';
 import { useDriverRideActions, useDriverRideInit } from '@/hooks/useDriverRide';
 import { useFinishRide } from '@/hooks/useFinishRide';
 import { getPendingTransitionCount, __resetStatusTransitionBuffer } from '@/services/statusTransitionBuffer';
-import { __forgetPendingTripStepInMemory, __resetPendingTripStep } from '@/services/pendingTripStep';
+import { __forgetPendingTripStepInMemory, __resetPendingTripStep, getPendingTripStep } from '@/services/pendingTripStep';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useDriverRideStore } from '@/stores/ride.store';
@@ -549,6 +549,45 @@ describe('an answer that comes after the screen moved on (cross-review round 1, 
       .toEqual(['driver_en_route']);
     expect(screenStatus()).toBe('driver_en_route');
   });
+
+  function InitAndTrip() {
+    useDriverRideInit();
+    return <Harness />;
+  }
+
+  it('a sync answer that left before the driver\'s own step landed does not undo it (extra cycle)', async () => {
+    useAuthStore.setState({ isInitialized: true } as never);
+    backend.onPath('/rest/v1/rpc/update_ride_status_v2', () => json({ success: true }));
+    const read = holdRidesRead();
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'accepted' }));
+    await renderScreen(InitAndTrip);
+
+    await press(getButton(NEXT_STEP));
+    expect(screenStatus()).toBe('driver_en_route');
+    read.answer(rideRow({ status: 'accepted' }));
+    await flush();
+    await flush();
+
+    expect(screenStatus()).toBe('driver_en_route');
+  });
+
+  it('a sync answer that left before the trip was completed does not bring it back (extra cycle)', async () => {
+    useAuthStore.setState({ isInitialized: true } as never);
+    const read = holdRidesRead();
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'accepted' }));
+    await renderScreen(InitAndTrip);
+
+    await act(async () => {
+      useDriverRideStore.getState().updateActiveTrip(rideRow({
+        status: 'completed', final_fare_cup: 2600, completed_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+      } as Partial<Ride>));
+    });
+    read.answer(rideRow({ status: 'accepted' }));
+    await flush();
+    await flush();
+
+    expect(screenStatus()).toBe('completed');
+  });
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -616,5 +655,39 @@ describe('a dropped step survives the screen going away (cross-review round 1, B
 
     expect(rpc('update_ride_status_v2')).toHaveLength(1);
     expect(screenStatus()).toBe('in_progress');
+  });
+
+  it('a late answer of another trip\'s step does not drop this trip\'s pending step (extra cycle)', async () => {
+    vi.useFakeTimers();
+    const OTHER = '55555555-5555-4555-8555-555555555555';
+    let answerA: ((r: Response) => void) | null = null;
+    let online = false;
+    backend.onPath('/rest/v1/rpc/update_ride_status_v2', (req) => {
+      if ((req.body as { p_ride_id: string }).p_ride_id === RIDE_ID) {
+        return new Promise<Response>((resolve) => { answerA = resolve; });
+      }
+      return online ? json({ success: true }) : dropped();
+    });
+    ridesReadDropped = true;
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'driver_en_route' }));
+    await renderScreen(Harness);
+
+    await press(getButton(NEXT_STEP));
+    await act(async () => {
+      useDriverRideStore.getState().reset();
+      useDriverRideStore.getState().setActiveTrip(rideRow({ id: OTHER, status: 'arrived_at_pickup' }));
+    });
+    await press(getButton(NEXT_STEP));
+    expect(getPendingTripStep(DRIVER_ID)?.rideId).toBe(OTHER);
+
+    answerA!(json({ success: true }));
+    await flush();
+    await flush();
+    expect(getPendingTripStep(DRIVER_ID)?.rideId).toBe(OTHER);
+
+    online = true;
+    await advance(30_000);
+    expect(screenStatus()).toBe('in_progress');
+    expect(rpc('update_ride_status_v2').filter((r) => (r.body as { p_ride_id: string }).p_ride_id === OTHER)).toHaveLength(2);
   });
 });

@@ -101,4 +101,14 @@ describe('pendingTripStep', () => {
     markTripStepSent();
     expect(lastTripStepSendAt()).toBeGreaterThanOrEqual(afterTap);
   });
+
+  it('clears only the step of the ride and status it is asked to', () => {
+    setPendingTripStep({ driverId: DRIVER, rideId: 'ride-b', fromStatus: 'arrived_at_pickup' });
+    clearPendingTripStep({ rideId: 'ride-a', fromStatus: 'driver_en_route' });
+    clearPendingTripStep({ rideId: 'ride-b', fromStatus: 'driver_en_route' });
+    expect(getPendingTripStep(DRIVER)?.rideId).toBe('ride-b');
+
+    clearPendingTripStep({ rideId: 'ride-b', fromStatus: 'arrived_at_pickup' });
+    expect(getPendingTripStep(DRIVER)).toBeNull();
+  });
 });

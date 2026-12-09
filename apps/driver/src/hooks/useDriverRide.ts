@@ -239,9 +239,13 @@ export function useDriverRideInit() {
           }).catch(() => { /* non-critical */ });
         }
 
+        // The screen's trip when the request left. An answer that comes after the screen moved on
+        // (the driver's own step, a completion) is an old snapshot and must not undo it (TG-96).
+        const versionAtRequest = useDriverRideStore.getState().tripVersion;
         const trip = await driverService.getActiveTrip(profile!.id);
         lastActiveTripCheckAt = Date.now();
         if (!mounted) return;
+        const screenMovedMeanwhile = useDriverRideStore.getState().tripVersion !== versionAtRequest;
         // Only a run that applies its answer to the store moves the baseline: a run the effect
         // already replaced must not make the current one think it had seen this ride.
         const previousServerTripId =
@@ -250,12 +254,17 @@ export function useDriverRideInit() {
 
         if (!trip) {
           const localTrip = useDriverRideStore.getState().activeTrip;
-          // Don't clear a completed trip — let TripCompleteView show the earnings summary
-          if (localTrip && localTrip.status !== 'completed') {
+          // Don't clear a completed trip — let TripCompleteView show the earnings summary. Nor a
+          // trip that came on screen while this request travelled (an accept): the answer is older.
+          if (localTrip && localTrip.status !== 'completed' && !screenMovedMeanwhile) {
             logger.info('[Reconcile] Clearing stale local trip', { ride_id: localTrip.id });
             useDriverRideStore.getState().setActiveTrip(null);
           }
-          logger.info('[Reconcile] Result', { had_local_trip: !!localTrip, server_trip: false, action: localTrip?.status === 'completed' ? 'kept_completed' : 'cleared' });
+          logger.info('[Reconcile] Result', {
+            had_local_trip: !!localTrip,
+            server_trip: false,
+            action: localTrip?.status === 'completed' ? 'kept_completed' : screenMovedMeanwhile ? 'kept_newer' : 'cleared',
+          });
           return;
         }
 
@@ -273,9 +282,15 @@ export function useDriverRideInit() {
         const heldTrip = useDriverRideStore.getState().activeTrip;
         // The full sync takes the server's status even when it is earlier than the screen's: a ride
         // the server released and gave back (00686) restarts at `accepted`, and the next tap has to
-        // go from there. An answer that left before the driver's own step landed is fixed by the
-        // 5 s poll and by the read-back of the next tap.
-        setActiveTrip(trip);
+        // go from there. But an answer that left before the screen moved on (the driver's own step
+        // landed, the trip was completed) is an old snapshot: it does not move the screen back.
+        if (screenMovedMeanwhile && heldTrip?.id === trip.id && screenIsAhead(heldTrip.status, trip.status)) {
+          logger.info('[Reconcile] Ignored an answer older than the screen', {
+            ride_id: trip.id, screen_status: heldTrip.status, server_status: trip.status,
+          });
+        } else {
+          setActiveTrip(trip);
+        }
 
         // A ride the driver did not accept here: support assigned it (push, the idle check or the
         // app coming back). Said only once it is really on screen, whatever brought it.
@@ -1025,6 +1040,9 @@ export function useDriverRideActions() {
       return;
     }
 
+    // Only this tap's step: a late answer must not drop a step another trip, or a later tap, left.
+    const clearMyStep = () => clearPendingTripStep({ rideId: activeTrip.id, fromStatus: activeTrip.status });
+
     // What the driver feels and reads once the server has the step: from its own answer, or from
     // a read-back that found the step already there (TG-76).
     const announceStep = (status: RideStatus) => {
@@ -1392,11 +1410,11 @@ export function useDriverRideActions() {
             visibilityTime: 4000,
           });
           // Don't update local trip status — wait for rider confirmation
-          clearPendingTripStep();
+          clearMyStep();
           release();
           return;
         }
-        clearPendingTripStep();
+        clearMyStep();
         const current = useDriverRideStore.getState().activeTrip;
         showServerStep({ ...(current?.id === activeTrip.id ? current : activeTrip), status: nextStatus });
       }
@@ -1466,14 +1484,14 @@ export function useDriverRideActions() {
           logger.info('[DriverRide] step landed although its answer did not', {
             ride_id: activeTrip.id, next_status: nextStatus, server_status: fresh.status,
           });
-          clearPendingTripStep();
+          clearMyStep();
           showServerStep(fresh);
           return;
         }
         if (rereadOk && fresh?.id !== activeTrip.id) {
           // The trip is no longer this driver's active one: the trip poll says why within 5 s.
           // A refusal the server made is still shown below.
-          clearPendingTripStep();
+          clearMyStep();
           if (isConnectionFailure(err) || resend) return;
         } else if (isConnectionFailure(err)) {
           // Still no answer. Keep the step for the automatic resend and say so, once: the
@@ -1495,7 +1513,7 @@ export function useDriverRideActions() {
       }
 
       // A refusal the server made (too far, GPS required, ...): the driver needs its message.
-      clearPendingTripStep();
+      clearMyStep();
       if (resend) {
         logger.warn('[DriverRide] resent step refused', { error: describeError(err), nextStatus });
         return;

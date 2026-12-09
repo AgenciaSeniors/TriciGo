@@ -15,6 +15,11 @@ interface DriverRideState {
   /** Rides refused this session, with the fare refused (see dismissRequest). */
   dismissedRequests: Record<string, number | null>;
   activeTrip: Ride | null;
+  /**
+   * Goes up each time the active trip changes ride or status. A server answer that left before
+   * the latest change compares it to tell an old snapshot from news (TG-96).
+   */
+  tripVersion: number;
   isAdvancing: boolean;
   isDriverCanceling: boolean;
   /** 00537 far-pin override: set when arrived_at_destination was rejected with
@@ -36,11 +41,17 @@ interface DriverRideState {
   reset: () => void;
 }
 
+function nextTripVersion(s: Pick<DriverRideState, 'activeTrip' | 'tripVersion'>, trip: Ride | null): number {
+  const prev = s.activeTrip;
+  return prev?.id === trip?.id && prev?.status === trip?.status ? s.tripVersion : s.tripVersion + 1;
+}
+
 export const useDriverRideStore = create<DriverRideState>((set, get) => ({
   incomingRequests: [],
   /** Offers the driver explicitly turned down this session. */
   dismissedRequests: {},
   activeTrip: null,
+  tripVersion: 0,
   isAdvancing: false,
   isDriverCanceling: false,
   farPinPrompt: null,
@@ -145,7 +156,7 @@ export const useDriverRideStore = create<DriverRideState>((set, get) => ({
 
   setFarPinPrompt: (v) => set({ farPinPrompt: v }),
 
-  setActiveTrip: (activeTrip) => set({ activeTrip }),
+  setActiveTrip: (activeTrip) => set((s) => ({ activeTrip, tripVersion: nextTripVersion(s, activeTrip) })),
 
   updateActiveTrip: (trip) => {
     const { activeTrip } = get();
@@ -189,8 +200,11 @@ export const useDriverRideStore = create<DriverRideState>((set, get) => ({
         return;
       }
     }
-    set({ activeTrip: trip });
+    set((s) => ({ activeTrip: trip, tripVersion: nextTripVersion(s, trip) }));
   },
 
-  reset: () => set({ incomingRequests: [], activeTrip: null, isAdvancing: false, isDriverCanceling: false, farPinPrompt: null }),
+  reset: () => set((s) => ({
+    incomingRequests: [], activeTrip: null, tripVersion: nextTripVersion(s, null),
+    isAdvancing: false, isDriverCanceling: false, farPinPrompt: null,
+  })),
 }));
