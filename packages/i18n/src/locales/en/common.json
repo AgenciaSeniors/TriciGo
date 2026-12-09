@@ -380,6 +380,7 @@
     "help_no_tickets": "No support tickets",
     "help_new_ticket": "New ticket",
     "help_category_label": "Category",
+    "help_ride_label": "Which ride? (optional)",
     "help_subject_label": "Subject",
     "help_subject_placeholder": "Briefly describe your issue",
     "help_safety_subject": "Safety issue",

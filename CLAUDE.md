@@ -2460,6 +2460,24 @@ Desde la 00660, `/rides/[id]/assist` también ayuda a un viaje `accepted`, `driv
   ```
   Un push que no salió deja `rpc_attempt_log` con `push_failed`, y una liberación cuyo despacho falló deja `dispatch_failed`. Las dos acciones siguen valiendo.
 
+### Tickets de soporte: avisan al equipo y la respuesta le llega a la persona (00732, TG-94, 2026-12-08)
+
+Hasta la 00732, un ticket creado desde la app no avisaba a nadie (aparecía solo si alguien abría el panel) y la respuesta de soporte no le llegaba a la persona. Plan: `docs/superpowers/plans/2026-12-08-support-ticket-alerts-tg94.md`. Ensayo: `supabase/tests/00732/run.sh`.
+
+- **Al equipo:** `_support_ticket_staff_alert` (AFTER INSERT en `support_tickets` y en `ticket_messages`) manda un push a los admin, super_admin y operator activos, menos al dueño del ticket, con la etiqueta `support-ticket-staff-alert`. Lo dispara un ticket nuevo `open` (el que abre la persona: la guarda del cliente de 00653 los deja todos así) o un mensaje del dueño. Los tickets que abre el servidor no avisan: la disculpa por viaje sin chofer (00681) abre uno `waiting_user` por persona, hasta 50 por minuto, y lo saltea la condición `WHEN (NEW.status = 'open')` del trigger; la respuesta de la persona en ese ticket sí avisa. Los mensajes de soporte (`is_admin`, también los de marketing por la guarda de 00663) y los de cualquier otra persona no avisan. Uno por persona por minuto (`rate_limits`, clave `support-ticket-staff:<usuario>`). Al tocarlo, la app abre `https://admin.tricigo.com/support?ticket=<id>` (`supportPanelLink`) y el panel muestra ese ticket.
+- **Nunca frena el ticket:** el aviso va en su propio bloque con `lock_timeout = 2s` (una espera en la fila del límite es un error que el bloque atrapa, como en `_sos_staff_alert`). Un fallo queda en `rpc_attempt_log` (`_support_ticket_staff_alert`, `alert_failed` o `push_failed`).
+- **A la persona:** `ops_reply_ticket` y `ops_update_ticket` mandan un push al dueño con la etiqueta `support-ticket-user-notice`, sin categoría, con `data = {type: 'support_ticket', ticket_id}`. Las apps lo abren en `/profile/ticket-detail?ticketId=` (`supportTicketRoute`) y la web en `/support/<id>` (`supportTicketId`). Un rechazo o un estado que no cambia no avisan. Una respuesta escrita directo en la tabla (fuera de `ops_reply_ticket`) no avisa a la persona.
+- **Cuerpos tras 00732** (parche en sitio con verja md5; una migración que los redefina parte de estos y conserva sus líneas `-- 00732`): `ops_reply_ticket` `813fa3a4…/1999`, `ops_update_ticket` `5e42eed7…/2339`. Nuevas: `_support_ticket_push` `2852ebe3…/1552`, `_support_ticket_staff_alert` `cc19cf76…/2958`.
+- «Mis tickets» y el detalle del ticket se recargan al volver a la pantalla (`useRefreshOnFocus`), en las dos apps. El formulario ofrece los últimos 5 viajes en las categorías de viaje, pago y queja, y el panel enlaza el viaje del ticket.
+- **Diagnóstico:**
+  ```sql
+  SELECT c.jobname, r.status_code, c.called_at FROM cron_http_calls c
+  LEFT JOIN net._http_response r ON r.id = c.request_id
+  WHERE c.jobname LIKE 'support-ticket-%' ORDER BY c.called_at DESC LIMIT 20;
+  SELECT rpc_name, outcome, metadata, created_at FROM rpc_attempt_log
+  WHERE rpc_name IN ('_support_ticket_staff_alert', 'ops_reply_ticket', 'ops_update_ticket') ORDER BY created_at DESC LIMIT 20;
+  ```
+
 ### Un viaje liberado por silencio vuelve a su conductor (00686, 2026-11-18)
 
 `release_rides_from_dead_drivers` devuelve a búsqueda un viaje `accepted` o `driver_en_route` cuando el conductor pasa 12 minutos sin latido. En 90 días liberó 9 viajes y ninguno lo tomó otro conductor: los 9 terminaron cancelados. En 7, el mismo conductor volvió a dar señal en menos de 10 minutos con el viaje todavía buscando. El caso que lo destapó (viaje `c4d2110e`, 2026-11-17): el conductor hizo el viaje sin datos durante 17 minutos. El servidor lo liberó 18 s antes de que volviera, rechazó su cambio de estado ("Forbidden") y descartó los ~30 puntos de GPS del trayecto. El pasajero vio el viaje buscando otra vez y lo canceló: un viaje hecho quedó cancelado y sin comisión.
