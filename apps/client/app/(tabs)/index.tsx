@@ -1895,12 +1895,19 @@ function NativeHomeScreen() {
     }
   }, [flowStep, flowFadeAnim]);
 
-  // Onboarding overlay — shows once on first app launch
-  const [showOnboarding, setShowOnboarding] = useState(false);
+  // Onboarding overlay — shows once on first app launch. 'checking' until the
+  // flag is read: the home sheets (push soft-ask, marketing question) wait for
+  // 'done' so they never open on top of the tour (TG-74).
+  const [onboardingState, setOnboardingState] = useState<'checking' | 'showing' | 'done'>('checking');
+  const showOnboarding = onboardingState === 'showing';
   useEffect(() => {
-    AsyncStorage.getItem('@tricigo/onboarding_completed').then((v) => {
-      if (!v) setShowOnboarding(true);
-    });
+    AsyncStorage.getItem('@tricigo/onboarding_completed')
+      .then((v) => setOnboardingState(v ? 'done' : 'showing'))
+      .catch(() => setOnboardingState('done'));
+  }, []);
+  const completeOnboarding = useCallback(() => {
+    setOnboardingState('done');
+    AsyncStorage.setItem('@tricigo/onboarding_completed', 'true').catch(() => {});
   }, []);
 
   // SelectingView renders fullscreen (no scroll) for map background
@@ -1984,12 +1991,7 @@ function NativeHomeScreen() {
             {flowStep === 'completed' && <RideCompleteView />}
           </Animated.View>
           {showOnboarding && (
-            <OnboardingOverlay
-              onComplete={() => {
-                setShowOnboarding(false);
-                AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
-              }}
-            />
+            <OnboardingOverlay onComplete={completeOnboarding} />
           )}
         </Screen>
         {/* BUG-253 (Capa 3.3): the location-picker overlay was previously
@@ -2010,21 +2012,17 @@ function NativeHomeScreen() {
       <Animated.View style={{ opacity: flowFadeAnim, flex: 1 }}>
         <IdleView />
       </Animated.View>
-      {/* Notification permission prompt (shows once on first visit) */}
-      <NotificationPermissionSheet />
-      {/* Marketing-consent question for users never asked (once, skips
-          sessions where the push prompt is on screen or just answered) */}
-      <MarketingConsentSheet />
+      {/* Notification permission prompt and marketing-consent question.
+          Mounted only once the tour is finished (or was already seen), so
+          neither opens on top of it (TG-74). The marketing sheet skips
+          sessions where the push prompt is on screen or just answered. */}
+      {onboardingState === 'done' && <NotificationPermissionSheet />}
+      {onboardingState === 'done' && <MarketingConsentSheet />}
       {/* Update-available prompt (shows when a newer store version exists) */}
       <UpdateAvailableSheet />
       {/* Onboarding tutorial (shows once on first app launch) */}
       {showOnboarding && (
-        <OnboardingOverlay
-          onComplete={() => {
-            setShowOnboarding(false);
-            AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
-          }}
-        />
+        <OnboardingOverlay onComplete={completeOnboarding} />
       )}
     </View>
   );
