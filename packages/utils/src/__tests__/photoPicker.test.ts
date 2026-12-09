@@ -52,11 +52,13 @@ describe('isUnreadablePickedPhoto', () => {
 describe('pickErrorCode', () => {
   it('gives the native code', () => {
     expect(pickErrorCode(iCloudError())).toBe('ERR_FAILED_TO_READ_IMAGE');
+    expect(pickErrorCode({ code: 'ERR_FAILED_TO_READ_DOCUMENT' })).toBe('ERR_FAILED_TO_READ_DOCUMENT');
   });
 
   it('never gives free text, which can name the file', () => {
     expect(pickErrorCode(new Error("Failed to read a file 'file:///cache/photo.jpg"))).toBe('unknown');
     expect(pickErrorCode({ code: 'file:///cache/photo.jpg' })).toBe('unknown');
+    expect(pickErrorCode({ code: 'ERR_CARNET_ANA' })).toBe('unknown'); // looks like a code, but no picker has it
     expect(pickErrorCode({ code: 42 })).toBe('unknown');
     expect(pickErrorCode('file:///cache/photo.jpg')).toBe('unknown');
     expect(pickErrorCode(null)).toBe('unknown');

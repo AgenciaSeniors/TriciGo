@@ -243,4 +243,20 @@ describe('onboarding documents: what a failed pick writes to the console', () =>
     log.mockRestore();
     expect(calls).toEqual([[label, 'national_id', 'ERR_FAILED_TO_READ_FILE']]);
   });
+
+  it("an error with a code no picker has is logged as 'unknown'", async () => {
+    const label = '[Documents] Photo pick failed:';
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(ImagePicker.launchImageLibraryAsync).mockImplementationOnce(() =>
+      Promise.reject(Object.assign(new Error('carnet-ana'), { code: 'ERR_CARNET_ANA' })),
+    );
+    await renderScreen(DocumentsScreen);
+
+    await pickNationalIdFromGallery();
+
+    await waitFor(() => expect(screenText()).toContain(tr('errors.photo_picker_failed')), WAIT_MS);
+    const calls = log.mock.calls.filter((c) => c[0] === label);
+    log.mockRestore();
+    expect(calls).toEqual([[label, 'national_id', 'unknown']]);
+  });
 });

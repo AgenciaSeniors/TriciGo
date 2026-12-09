@@ -27,10 +27,33 @@ export function isUnreadablePickedPhoto(err: unknown): boolean {
 }
 
 /**
- * What to log of a picker error: its native code, never its message. On Android the message names
- * the file, and Sentry keeps what goes to the console as breadcrumbs.
+ * The codes of the photo and document errors of expo-image-picker, expo-document-picker and
+ * expo-image-manipulator 55, which expo derives from the names of their native exceptions.
+ */
+const LOGGABLE_PICK_CODES: readonly unknown[] = [
+  ...UNREADABLE_PHOTO_CODES,
+  'ERR_FAILED_TO_PICK_MEDIA',
+  'ERR_FAILED_TO_CREATE_FILE',
+  'ERR_FAILED_TO_WRITE_FILE',
+  'ERR_FAILED_TO_WRITE_IMAGE',
+  'ERR_MISSING_CAMERA_PERMISSION',
+  'ERR_MISSING_PHOTO_LIBRARY_PERMISSION',
+  'ERR_USER_REJECTED_PERMISSIONS',
+  'ERR_MISSING_CURRENT_VIEW_CONTROLLER',
+  'ERR_MISSING_VIEW_CONTROLLER',
+  'ERR_FAILED_TO_READ_DOCUMENT',
+  'ERR_INVALID_FILE',
+  'ERR_PICKING_IN_PROGRESS',
+  'ERR_IMAGE_LOADING_FAILED',
+  'ERR_IMAGE_WRITE_FAILED',
+];
+
+/**
+ * What to log of a picker error: its code when it is one of LOGGABLE_PICK_CODES, else 'unknown'.
+ * Never its message: on Android it names the file, and Sentry keeps what goes to the console as
+ * breadcrumbs.
  */
 export function pickErrorCode(err: unknown): string {
   const code = err && typeof err === 'object' ? (err as { code?: unknown }).code : undefined;
-  return typeof code === 'string' && /^ERR_[A-Z0-9_]+$/.test(code) ? code : 'unknown';
+  return typeof code === 'string' && LOGGABLE_PICK_CODES.includes(code) ? code : 'unknown';
 }
