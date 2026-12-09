@@ -181,7 +181,7 @@ beforeEach(async () => {
   await __resetPendingTripStep();
   useDriverRideStore.getState().reset();
   // The store lives as long as the app; each test starts as a fresh app.
-  useDriverRideStore.setState({ incomingRequests: [], dismissedRequests: {}, activeTrip: null, isAdvancing: false, lastAppliedVersion: 0 });
+  useDriverRideStore.setState({ incomingRequests: [], dismissedRequests: {}, activeTrip: null, isAdvancing: false, lastActiveVersion: 0, applySeq: 0 });
   useAuthStore.setState({ user: { id: USER_ID, full_name: 'QA Triciclo', role: 'driver' } as never });
   useDriverStore.setState({
     profile: { id: DRIVER_ID, user_id: USER_ID, status: 'approved', is_online: true, rating_avg: 5 } as never,

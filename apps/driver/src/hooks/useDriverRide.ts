@@ -469,11 +469,14 @@ export function useDriverRideInit() {
             cancelReason = row?.cancellation_reason ?? null;
           } catch { /* best-effort — treat as gone below */ }
           if (!mounted) return;
-          // The row read is a snapshot too: older than the screen, or the trip left the screen
-          // meanwhile, and nothing below applies.
+          // The row read is a snapshot too: the trip left the screen meanwhile, or the screen already
+          // shows this state of it or a newer one, and nothing below applies.
           const rowStore = useDriverRideStore.getState();
           if (rowStore.tripTicket().epoch !== ticket.epoch) return;
-          if (typeof row?.version === 'number' && row.version <= rowStore.lastAppliedVersion) return;
+          const screenNow = rowStore.activeTrip;
+          if (screenNow?.id !== localTrip.id) return;
+          if (typeof row?.version === 'number' && typeof screenNow.version === 'number'
+              && row.version <= screenNow.version) return;
           if (terminalStatus === 'completed') {
             // The driver's own "Finalizar" landed while this poll was in flight: what
             // advanceStatus stored is richer (it comes from complete_ride_and_pay's answer).

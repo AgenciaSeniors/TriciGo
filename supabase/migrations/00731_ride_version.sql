@@ -3,8 +3,9 @@
 -- The driver app reads the same ride from several places that answer out of order: the step it
 -- sent, the read-back after a step with no answer, the 5 s poll, the full sync when the app comes
 -- back, the accept and its read-back. Five review rounds of TG-96 found a late answer moving the
--- trip screen back each time a new path was guarded. The app now applies a server snapshot of a
--- ride only when its version is greater than the last one it applied.
+-- trip screen back each time a new path was guarded. The app now applies a server snapshot of the
+-- ride on screen only when its version is greater than the screen's, and a snapshot of another ride
+-- only when it is active for the driver and newer than every active snapshot it applied.
 --
 -- rides.updated_at cannot be that version: enforce_ride_transition sets it only when the status
 -- changes, and to now(), the start of the transaction, so a change that started earlier and
@@ -12,8 +13,11 @@
 --
 -- 1. rides.version: a global sequence, taken by a BEFORE INSERT OR UPDATE trigger on every row
 --    written. For one ride the row lock orders the writes, so the value grows in commit order.
---    Being global, the values of two rides compare too: a snapshot of ride A with a lower version
---    than the ride on screen was written before it (the round 5 accept read-back case).
+--    Two rides compare only through snapshots taken while each was the driver's active ride: he
+--    has one at a time, and the next is written only after the previous one left him, so the later
+--    ride has the greater version (the round 5 accept read-back case). A ride keeps taking versions
+--    after it leaves him (a dispute, the rider's search heartbeat), so its later snapshots say
+--    nothing about the order of two rides.
 --    The trigger sorts last among the BEFORE triggers of rides (zz_), so the guards before it
 --    (rides_client_write_guard first, 00634) never see a changed version, and a client that sends
 --    one is still refused there. It is SECURITY DEFINER so a client's insert or update takes the

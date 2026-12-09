@@ -30,12 +30,24 @@ class is closed in one place.
   migration's own trigger-order check, and a CRLF copy.
 
 **App, one gate.**
-- `applyServerTrip(snapshot, ticket)` in the ride store applies a snapshot only when its version is
-  greater than `lastAppliedVersion` (it never goes down) and no local clear happened since the ticket
-  was taken (`tripEpoch`, up on `reset` and on a closed summary). Every server answer goes through
-  it: the step's answer and read-back, the accept and its read-back, the finish and its read-back,
-  the completion and its queue recovery, the 5 s poll, `checkActive` and realtime. An empty answer is
-  taken only if nothing was applied or cleared while it travelled (`isFreshEmptyAnswer`).
+- `applyServerTrip(snapshot, ticket)` in the ride store is the one way a server snapshot reaches the
+  screen. Every server answer goes through it: the step's answer and read-back, the accept and its
+  read-back, the finish and its read-back, the completion and its queue recovery, the 5 s poll,
+  `checkActive` and realtime.
+  - Dropped if a local clear happened since the ticket was taken (`tripEpoch`, up on `reset` and on
+    a closed summary).
+  - A snapshot of the ride on screen: applied when its version is greater than the screen's.
+  - Another ride, or an empty screen: applied only when it is active for this driver (active status,
+    `driver_id` set) and its version is greater than `lastActiveVersion`, the greatest version
+    applied from an active snapshot (it never goes down). The global sequence orders two rides
+    correctly only through snapshots taken while each was the driver's active ride: he has one at a
+    time, and the next one is written only after the previous one left him. A ride keeps taking
+    versions after it leaves him (a dispute on a completed ride, the rider's search heartbeat on a
+    released one), so those snapshots do not count. The first version of the redesign compared every
+    snapshot with one global mark; a summary that took a later dispute version could keep the next
+    ride off the screen until that ride was written again.
+  - An empty answer is taken only if nothing was applied or cleared while it travelled
+    (`isFreshEmptyAnswer`, on a counter of applied snapshots).
 - The step button has one owner across the mounted copies: `beginAdvance()` / `endAdvance(token)`.
 - The pending step is stored before the request leaves, and cleared on a confirmation, a refusal or a
   trip no longer at the tap's status.
@@ -46,8 +58,15 @@ class is closed in one place.
 
 **Tests first.** The three round-5 cases (accept read-back over another ride, a home-screen resend
 freeing the trip screen's button, the app dying during a read-back) were written first and fail on
-788db5bb. Mutations of the gate (no version check: 7 tests fail; no epoch check: 2; no button
-owner: 2) each leave the suite red.
+788db5bb. The gate's rules have their own tests (`apps/driver/src/stores/__tests__/tripGate.test.ts`,
+5 of 11 fail with the first global mark). Mutations of the gate each leave the suite red: no active
+check for another ride (1 test fails), the mark taken from every snapshot (3), the empty answer
+ignoring applies (1), the ride on screen never stale (7), no epoch (3), no button owner (2).
+
+**Rehearsal.** `supabase/tests/00731/` runs the 00634 guard as in production: a client's raw update
+that sends `version` gets `ride_column_via_rpc`; the customer's `share_token` update still works
+because the version trigger runs after the guard (N3 shows the check sees the order);
+`touch_searching_ride` and service-role updates take a version.
 
 The sections below describe the first design; where they mention `tripVersion`, `screenIsAhead` or
 `syncAnswerIsStale`, the gate above replaced them.
