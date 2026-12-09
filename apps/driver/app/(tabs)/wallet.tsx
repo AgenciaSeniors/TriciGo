@@ -547,7 +547,7 @@ export default function WalletScreen() {
                       marginBottom: 10,
                     }}
                   >
-                    {t('wallet.balance_label', { defaultValue: 'Crédito de comisión' })}
+                    {t('wallet.balance_label', { defaultValue: 'Saldo TriciCoin' })}
                   </Text>
                   <Text
                     style={{

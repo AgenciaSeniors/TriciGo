@@ -4873,12 +4873,14 @@ group by sub, iat having n401 > 50 and max(timestamp) - min(timestamp) > 3 * 360
 
 ### La moneda se llama «TriciCoin» en todo lo que se ve (TG-81, 2026-12-08)
 
-Decisión de Eduardo: un solo nombre visible. Antes había cuatro: «TriciCoin» en la pestaña, «Créditos de viaje» en la billetera, «TC» en el saldo y «TRC» en los precios.
+Decisión de Eduardo: un solo nombre visible, también para el saldo del conductor (antes «Crédito» y «Crédito de comisión»). En el pasajero había cuatro: «TriciCoin» en la pestaña, «Créditos de viaje» en la billetera, «TC» en el saldo y «TRC» en los precios.
 
 - **Los montos pasan por los formateadores de `@tricigo/utils`** (`formatTRC`, `formatTriciCoin`, `formatTriciCoinUsd`, `formatCurrency`), que usan `TRICICOIN_NAME`. Un monto nuevo en TriciCoin usa uno de ellos, nunca `` `${n} TC` `` a mano.
 - **Solo cambia el texto.** Los identificadores (`tricicoin`, `trc`, `*_trc`, `currency: 'TRC'` de la API) quedan como están.
 - **Los textos legales conservan «créditos»** a propósito: definen TriciCoin como crédito de viaje prepago, no dinero (términos, privacidad y «¿Qué son los TriciCoins?» de la web).
-- **El guard** `packages/utils/src/__tests__/currencyName.test.ts` lee los textos es/en/pt de pasajero, conductor, web y comunes, y falla si vuelve «TC», «TRC» o «créditos de viaje». El panel admin (lo usa el equipo) no entra.
+- **El guard** `packages/utils/src/__tests__/currencyName.test.ts` lee los textos es/en/pt de pasajero, conductor, web y comunes, y falla si vuelve «TC», «TRC» o «créditos de viaje»; además exige «TriciCoin» en la pestaña y el título de la billetera del conductor. El panel admin (lo usa el equipo) no entra.
+- **El título de la billetera del conductor sale de `wallet.balance_title`**, no de `wallet.title`, que queda sin uso hasta que se mergee la rama de TG-97 (TG-120). La etiqueta sobre el saldo (`wallet.balance_label`, sin entrada en los JSON) dice «Saldo TriciCoin».
+- **Cada pantalla que nombra la moneda tiene su prueba de pantalla** (`src/screens/__tests__/currencyName.screen.test.tsx` en pasajero, conductor y web).
 - **Pendiente:** la moneda dibujada (`assets/coins/tricoin-*.png` de las dos apps y `apps/web/public/images/coins/`) todavía dice «TRC», y las notas para la revisión de Apple y la ficha de la tienda (`apps/client/store-metadata/`) nombran «Créditos de viaje».
 
 ### Tarifas: cómo se fijan y cómo cambiarlas (verificado 2026-09-24, mig 00593)
