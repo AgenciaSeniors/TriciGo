@@ -72,6 +72,17 @@ const PUBLIC = [
   '/empresas',
   '/recargar',
   '/delivery-policy',
+  // The pages that place TriciGo in Cuba (TG-16).
+  '/transporte',
+  '/transporte/la-habana',
+  '/transporte/la-habana/habana-vieja',
+  '/transporte/aeropuerto-la-habana',
+  '/transporte/aeropuerto-la-habana/vedado',
+  '/triciclo',
+  '/moto',
+  '/auto',
+  '/mensajeria',
+  '/uber-cuba',
 ];
 
 describe('web headers: search index', () => {

@@ -3,7 +3,8 @@
 //
 // Every public page is listed, /delivery-policy included; static pages carry
 // no lastModified (a date that is always "now" says nothing); a blog post
-// carries the date it was last edited; the region-neutral pages stay out.
+// carries the date it was last edited; the pages that place TriciGo in Cuba
+// are listed (decided 2026-11-27); the private pages stay out.
 // ============================================================
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -33,6 +34,10 @@ vi.mock('@supabase/supabase-js', () => ({
 }));
 
 import sitemap from '../app/sitemap';
+import { getAllProvinceSlugs } from '../lib/coverage';
+import { getAllCityParams } from '../lib/cities';
+import { getAllServiceSlugs } from '../lib/services';
+import { getAllRouteSlugs } from '../lib/airport-routes';
 
 beforeEach(() => {
   posts.rows = [];
@@ -65,10 +70,27 @@ describe('sitemap', () => {
     expect(entries.filter((e) => e.url.startsWith('https://tricigo.com/blog/'))).toHaveLength(150);
   });
 
-  it('keeps the region-neutral and private pages out', async () => {
+  it('lists every page that places TriciGo in Cuba (TG-16)', async () => {
+    const urls = (await sitemap()).map((e) => e.url);
+    const expected = [
+      '/transporte',
+      ...getAllProvinceSlugs().map((p) => `/transporte/${p}`),
+      ...getAllCityParams().map(({ provincia, ciudad }) => `/transporte/${provincia}/${ciudad}`),
+      '/transporte/aeropuerto-la-habana',
+      ...getAllRouteSlugs().map((r) => `/transporte/aeropuerto-la-habana/${r}`),
+      ...getAllServiceSlugs().map((s) => `/${s}`),
+      '/uber-cuba',
+    ];
+    expect(getAllProvinceSlugs()).toHaveLength(16);
+    expect([...getAllServiceSlugs()].sort()).toEqual(['auto', 'mensajeria', 'moto', 'triciclo']);
+    for (const path of expected) expect(urls).toContain(`https://tricigo.com${path}`);
+    expect(new Set(urls).size).toBe(urls.length);
+  });
+
+  it('keeps the private pages out', async () => {
     const urls = (await sitemap()).map((e) => e.url);
     for (const url of urls) {
-      expect(url).not.toMatch(/\/(transporte|uber-cuba|triciclo|moto|mensajeria|auto|login|track|ride|refer|promo|gift|recargar)(\/|$)/);
+      expect(url).not.toMatch(/\/(login|track|ride|rides|refer|promo|gift|wallet|account|app|auth)(\/|$)/);
     }
   });
 
