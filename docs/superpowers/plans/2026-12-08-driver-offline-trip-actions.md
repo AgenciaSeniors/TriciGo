@@ -67,7 +67,8 @@ Pure helpers, with unit tests:
 - Only the latest step call frees the button (`advanceSeqRef`), and a confirmation is never shown on another trip's screen: a step of a trip reset while it travelled cannot free the next trip's button.
 - A server refusal keeps its message even when the read-back finds no active trip.
 - The success feedback (toast and haptic per step) moves to one function, used by both the direct answer and the reread.
-- Cross-review round 1 (B1): an answer, the step's own or the read-back, is put on screen only if the screen does not already show a later status or a finished trip (`screenIsAhead`). The sync of `checkActive` and the accept read-back follow the same rule. The store's own guard is not enough: it takes an earlier status when `updated_at` differs by less than 2 s.
+- Cross-review round 1 (B1): an answer, the step's own or the read-back, is put on screen only if the screen does not already show a later status or a finished trip (`screenIsAhead`). The accept read-back follows the same rule. The store's own guard is not enough: it takes an earlier status when `updated_at` differs by less than 2 s.
+- Cross-review round 2: the full sync of `checkActive` keeps taking the server's status, even an earlier one. A ride released for silence and reclaimed by the same driver (00686) restarts at `accepted`; with the guard there too, the screen stayed at `driver_en_route` and the next tap asked for a jump the server refuses. An answer of that sync that left before the driver's own step landed is fixed by the 5 s poll and by the read-back of the next tap.
 - Cross-review round 1 (B2): the pending step lives in `apps/driver/src/services/pendingTripStep.ts`, in memory and in AsyncStorage, tied to the driver, the ride and the status of the tap. It survives the trip screen unmounting and the app restarting; after a restart it is resent once the trip has loaded from the server and is still at that status.
 
 The cancel code and the imports block that PR #1376 changes are not touched: the new imports go on lines of their own below it.
@@ -113,7 +114,7 @@ Each one fails without the change, except the accept double tap (point 4 already
   10. A server refusal is shown even when the trip is no longer active.
   6. "Terminar" with no answer in 25 s, completed on the server: the trip shows completed, no "Sin conexión", one `driver_finish_ride` call.
   7. "Terminar" with no answer, not completed: "Sin conexión, prueba de nuevo", as today.
-  11. Cross-review round 1: a late read-back, a slow step answer and the `checkActive` sync do not move a trip in progress (or a finished one) back; a dropped step is resent after the screen unmounts and after a restart, and nothing is sent after a restart when the server already has the trip further along.
+  11. Cross-review rounds 1 and 2: a late read-back and a slow step answer do not move a trip in progress (or a finished one) back; the `checkActive` sync takes a ride the server gave back at `accepted`, and the next tap sends `driver_en_route`; a dropped step is resent after the screen unmounts and after a restart, and nothing is sent after a restart when the server already has the trip further along.
 - `apps/driver/src/services/__tests__/pendingTripStep.test.ts`: the stored step (restart, clear, another driver, 12 h, unreadable entry, a tap of this run wins).
 
 ## Not in this PR

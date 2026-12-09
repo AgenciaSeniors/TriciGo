@@ -271,15 +271,11 @@ export function useDriverRideInit() {
         }
 
         const heldTrip = useDriverRideStore.getState().activeTrip;
-        // An answer that left before the driver's own step landed must not move the screen back
-        // (TG-96): the screen never moves ahead of the server, so a later status on it is newer.
-        if (heldTrip?.id === trip.id && screenIsAhead(heldTrip.status, trip.status)) {
-          logger.info('[Reconcile] Kept a newer status than the server answer', {
-            ride_id: trip.id, screen_status: heldTrip.status, server_status: trip.status,
-          });
-        } else {
-          setActiveTrip(trip);
-        }
+        // The full sync takes the server's status even when it is earlier than the screen's: a ride
+        // the server released and gave back (00686) restarts at `accepted`, and the next tap has to
+        // go from there. An answer that left before the driver's own step landed is fixed by the
+        // 5 s poll and by the read-back of the next tap.
+        setActiveTrip(trip);
 
         // A ride the driver did not accept here: support assigned it (push, the idle check or the
         // app coming back). Said only once it is really on screen, whatever brought it.

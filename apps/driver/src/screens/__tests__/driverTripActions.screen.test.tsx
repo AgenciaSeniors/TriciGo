@@ -528,20 +528,26 @@ describe('an answer that comes after the screen moved on (cross-review round 1, 
     expect(toastTexts()).not.toContain('Llegaste al pasajero');
   });
 
-  it('the sync when the app comes back keeps a later step the server answer does not have yet', async () => {
+  it('the sync when the app comes back takes a ride the server gave back at "accepted" (cross-review round 2)', async () => {
+    // 00686: a ride released for silence and reclaimed by the same driver restarts at accepted. The
+    // screen still shows the step it had 13 minutes ago; the next tap has to go from accepted.
     function InitHarness() {
       useDriverRideInit();
-      return null;
+      return <Harness />;
     }
     useAuthStore.setState({ isInitialized: true } as never);
-    // The answer left before the driver's "Iniciar viaje" landed.
-    serverRide = rideRow({ status: 'arrived_at_pickup' });
-    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'in_progress' }));
+    backend.onPath('/rest/v1/rpc/update_ride_status_v2', () => json({ success: true }));
+    serverRide = rideRow({ status: 'accepted', updated_at: new Date().toISOString() } as Partial<Ride>);
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'driver_en_route', updated_at: older(13 * 60_000) } as Partial<Ride>));
     await renderScreen(InitHarness);
     await flush();
     await flush();
 
-    expect(screenStatus()).toBe('in_progress');
+    expect(screenStatus()).toBe('accepted');
+    await press(getButton(NEXT_STEP));
+    expect(rpc('update_ride_status_v2').map((r) => (r.body as { p_new_status: string }).p_new_status))
+      .toEqual(['driver_en_route']);
+    expect(screenStatus()).toBe('driver_en_route');
   });
 });
 
