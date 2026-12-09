@@ -4614,13 +4614,17 @@ function SelectingView({ openPicker }: {
           </ScrollView>
           {/* QA R5-05: the reason there is no price (e.g. a point outside Cuba).
               QA R5-11: a delivery needs its form before it can be requested. */}
-          {/* TG-91 / TG-81: a request that failed says why here too; its toast was not seen over this sheet. */}
-          {walletShort ? (
+          {/* TG-91 / TG-81: a request that failed says why here too; its toast was not seen over this sheet.
+              The wallet notice and the error are not either-or: a short balance read before the tap
+              must not hide why the tap failed (no connection). Only the notice's own words are not repeated. */}
+          {walletShort && (
             <WalletShortNotice
               onRecharge={() => router.push('/(tabs)/wallet')}
               onPayCash={() => handlePaymentMethodChange('cash')}
             />
-          ) : (ctaState.kind === 'no_price' || ctaState.kind === 'request') && error ? (
+          )}
+          {(ctaState.kind === 'no_price' || ctaState.kind === 'request') && error
+            && !(walletShort && error === t('ride.wallet_short_msg', { defaultValue: 'No tienes saldo suficiente. Recarga o paga en efectivo.' })) ? (
             <Text variant="caption" color="error" style={{ marginTop: 8, textAlign: 'center' }} accessibilityLiveRegion="polite">
               {error}
             </Text>

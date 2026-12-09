@@ -17,7 +17,7 @@ import type {
 import { getSupabaseClient } from '../client';
 import { validate, rechargeSchema, sendGiftSchema, giftCodeSchema, cubanPhoneSchema } from '../schemas';
 import { logger } from '@tricigo/utils';
-import { NotFoundError } from '../errors';
+import { NotFoundError, NetworkError, isPostgrestTransportError } from '../errors';
 import { readCorporateBalance } from './_corporate-balance';
 
 export const walletService = {
@@ -157,7 +157,14 @@ export const walletService = {
       .eq('user_id', userId)
       .eq('account_type', accountType)
       .single();
-    if (error && error.code !== 'PGRST116') throw error;
+    if (error && error.code !== 'PGRST116') {
+      // TG-91: a read that never reached the server (no internet, or our
+      // 30 s timeout, which postgrest-js reports as "AbortError: ...") is a
+      // lost connection. This read passes no AbortSignal of its own, so an
+      // abort here is always the timeout, never a request someone cancelled.
+      if (isPostgrestTransportError(error)) throw new NetworkError();
+      throw error;
+    }
     if (!data) {
       return { available: 0, held: 0, availableUsdCents: null, heldUsdCents: null, migrationRate: null, migrationBonusPct: null, anchorUsdCents: null };
     }

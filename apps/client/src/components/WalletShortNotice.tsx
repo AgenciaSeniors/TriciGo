@@ -9,9 +9,9 @@ import { useTokens } from '@/hooks/useTokens';
 /**
  * TG-81: TriciCoin is selected and the balance does not cover the ride
  * (walletCoversFare). Said before the rider taps "Solicitar", with the two
- * ways out. The request button stays disabled while this shows: a toast
- * fired on the tap was not seen over the booking sheet, and the rider was
- * left with a button that did nothing.
+ * ways out: a toast fired on the tap was not seen over the booking sheet.
+ * The request button stays on (the tap reads the balance again), and a tap
+ * that fails for another reason, such as no connection, says so beside it.
  */
 export function WalletShortNotice({ onRecharge, onPayCash }: { onRecharge: () => void; onPayCash: () => void }) {
   const { t } = useTranslation('rider');

@@ -486,11 +486,15 @@ export function useRideActions() {
         logger.warn('Mixed balance check failed', { error: String(balErr) });
         isSubmittingRef.current = false;
         pendingRequestIdRef.current = null;
-        setError(isNetworkError(balErr) ? getErrorMessage(balErr) : i18next.t('rider:ride.balance_check_failed_msg', { defaultValue: 'No se pudo verificar tu saldo. Intenta de nuevo o cambia a efectivo.' }));
+        // TG-91: the same words in the toast and by the button.
+        const balMsg = isNetworkError(balErr)
+          ? getErrorMessage(balErr)
+          : i18next.t('rider:ride.balance_check_failed_msg', { defaultValue: 'No se pudo verificar tu saldo. Intenta de nuevo o cambia a efectivo.' });
+        setError(balMsg);
         Toast.show({
           type: 'error',
           text1: i18next.t('rider:ride.balance_check_failed_title', { defaultValue: 'Error de verificación' }),
-          text2: i18next.t('rider:ride.balance_check_failed_msg', { defaultValue: 'No se pudo verificar tu saldo. Intenta de nuevo o cambia a efectivo.' }),
+          text2: balMsg,
         });
         return;
       }

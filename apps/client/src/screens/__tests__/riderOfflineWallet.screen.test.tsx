@@ -182,6 +182,63 @@ describe('TG-91: the stored balance does not outlive the session', () => {
   });
 });
 
+const NO_CONNECTION = 'Sin conexión a internet. Verifica tu red e intenta de nuevo.';
+const WALLET_SHORT = 'No tienes saldo suficiente. Recarga o paga en efectivo.';
+const ENOUGH_BALANCE = { balance: 5000, held_balance: 0, balance_usd_cents: null, held_balance_usd_cents: null, migration_rate: null, migration_bonus_pct: null, anchor_usd_cents: null };
+
+/** From now on the balance read never gets an answer: our 30 s timeout aborts it. */
+function balanceReadTimesOut(): void {
+  backend.onPath('/rest/v1/wallet_accounts', () => {
+    throw new DOMException('This operation was aborted', 'AbortError');
+  });
+}
+
+describe('TG-91 (cross-review TG91-1): a short balance, then the connection drops', () => {
+  it('the tap says there is no connection next to the button, and the two ways out stay', async () => {
+    await reviewTripToHotelNacional();
+    await press(getButton('TriciCoin'));
+    await waitFor(() => getByText(WALLET_SHORT));
+
+    goOffline();
+    await press(getButton(/^Solicitar viaje Triciclo · /));
+
+    await waitFor(() => expect(screenText()).toContain(NO_CONNECTION));
+    expect(getButton('Recargar')).toBeTruthy();
+    expect(getButton('Pagar en efectivo')).toBeTruthy();
+    expect(useRideStore.getState().flowStep).toBe('selecting');
+  }, 30000);
+});
+
+describe('TG-91 (cross-review TG91-2): the balance read times out on the tap', () => {
+  it('TriciCoin: says there is no connection, never the English abort text', async () => {
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [ENOUGH_BALANCE]));
+    await reviewTripToHotelNacional();
+    await press(getButton('TriciCoin'));
+    const request = await waitFor(() => getButton(/^Solicitar viaje Triciclo · .*TriciCoin/));
+
+    balanceReadTimesOut();
+    await press(request);
+
+    await waitFor(() => expect(screenText()).toContain(NO_CONNECTION));
+    expect(screenText()).not.toContain('AbortError');
+    expect(screenText()).not.toContain('aborted');
+  }, 30000);
+
+  it('Mixto: says there is no connection, never the English abort text', async () => {
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [ENOUGH_BALANCE]));
+    await reviewTripToHotelNacional();
+    await press(getButton('Mixto'));
+    const request = await waitFor(() => getButton(/^Solicitar viaje Triciclo · /));
+
+    balanceReadTimesOut();
+    await press(request);
+
+    await waitFor(() => expect(screenText()).toContain(NO_CONNECTION));
+    expect(screenText()).not.toContain('AbortError');
+    expect(screenText()).not.toContain('aborted');
+  }, 30000);
+});
+
 describe('TG-81: TriciCoin with a balance that does not cover the ride', () => {
   it('warns before the tap, with "Recargar" and "Pagar en efectivo"', async () => {
     await reviewTripToHotelNacional();
@@ -200,7 +257,8 @@ describe('TG-81: TriciCoin with a balance that does not cover the ride', () => {
     await press(request);
     await waitFor(() => expect(useRideStore.getState().error).toBe('No tienes saldo suficiente. Recarga o paga en efectivo.'));
     expect(asked).toBe(false);
-    expect(getByText('No tienes saldo suficiente. Recarga o paga en efectivo.')).toBeTruthy();
+    // Said once: the notice already says it, the error line does not repeat it.
+    expect(screenText().split('No tienes saldo suficiente').length - 1).toBe(1);
 
     await press(getButton('Recargar'));
     expect(router.push).toHaveBeenCalledWith('/(tabs)/wallet');
