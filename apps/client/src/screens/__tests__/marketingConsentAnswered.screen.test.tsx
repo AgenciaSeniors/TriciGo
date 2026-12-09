@@ -6,6 +6,7 @@
 // ============================================================
 
 import { beforeEach, describe, expect, it } from 'vitest';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -56,6 +57,9 @@ describe('marketing question: asked once', () => {
     await waitFor(() => expect(useAuthStore.getState().user?.full_name).toBe('Pasajera Prueba'));
     expect(useAuthStore.getState().user?.marketing_opt_in).toBeNull();
 
+    // The push sheet was answered an hour ago: this session is free for the
+    // marketing question, so only the stored answer can keep it away.
+    await AsyncStorage.setItem('@tricigo/notification_prompt_last_shown', String(Date.now() - 60 * 60 * 1000));
     await renderScreen(MarketingConsentSheet);
     // The stored "no" is sent again instead of asking (the first PATCH was
     // complete-profile's own save).

@@ -55,14 +55,14 @@ describe('notification permission: our sheet first, the OS dialog only on "Activ
     await waitFor(() => getByText(tr('notifications.permission_title')), 5000);
     expect(Notifications.requestPermissionsAsync).not.toHaveBeenCalled();
 
-    await press(getButton(tr('notifications.enable_button')));
+    await press(getButton('Activar notificaciones'));
     await waitFor(() => expect(Notifications.requestPermissionsAsync).toHaveBeenCalledTimes(1));
   }, 20000);
 
   it('"Ahora no" never opens the OS dialog', async () => {
     await renderScreen(SignedInApp, { userId: RIDER.id });
     await waitFor(() => getByText(tr('notifications.permission_title')), 5000);
-    await press(getButton(tr('notifications.skip_button')));
+    await press(getButton('Ahora no'));
     await sleep(300);
     expect(Notifications.requestPermissionsAsync).not.toHaveBeenCalled();
   }, 20000);

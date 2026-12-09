@@ -6,6 +6,7 @@
 // ============================================================
 
 import { beforeEach, describe, it } from 'vitest';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getByText, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -34,6 +35,8 @@ beforeEach(async () => {
 
 describe('marketing question', () => {
   it('someone never asked still gets it', async () => {
+    // The push sheet was answered an hour ago, so it does not own this session.
+    await AsyncStorage.setItem('@tricigo/notification_prompt_last_shown', String(Date.now() - 60 * 60 * 1000));
     await renderScreen(MarketingConsentSheet);
     await waitFor(() => getByText(tr('profile.marketing_prompt_title')), 10000);
   }, 15000);
