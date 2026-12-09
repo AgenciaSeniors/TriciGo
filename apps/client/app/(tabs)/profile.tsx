@@ -10,7 +10,7 @@ import { MenuRow } from '@tricigo/ui/MenuRow';
 import { useTranslation } from '@tricigo/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import { authService } from '@tricigo/api';
-import { realEmail, triggerHaptic } from '@tricigo/utils';
+import { formatPhoneForDisplay, realEmail, triggerHaptic } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
 import { useEmailConfirmation } from '@/hooks/useEmailConfirmation';
 import { EmailConfirmRow } from '@/components/EmailConfirmRow';
@@ -122,7 +122,7 @@ function WebProfileScreen() {
           </View>
           <View className="flex-1">
             <Text variant="h4">{user?.full_name ?? t('common.no_name', { defaultValue: 'Sin nombre' })}</Text>
-            <Text variant="caption" color="secondary">{realEmail(user?.email) ?? user?.phone ?? ''}</Text>
+            <Text variant="caption" color="secondary">{realEmail(user?.email) ?? formatPhoneForDisplay(user?.phone)}</Text>
           </View>
         </Card>
 
@@ -374,7 +374,7 @@ function NativeProfileScreen() {
                       {user?.full_name ?? 'Usuario'}
                     </Text>
                     <Text style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 3 }}>
-                      {user?.phone ?? '+53 5XXXXXXX o 6XXXXXXX'}
+                      {user?.phone ? formatPhoneForDisplay(user.phone) : '+53 5XXXXXXX o 6XXXXXXX'}
                     </Text>
                     {emailConfirm.status?.status === 'unconfirmed' && emailConfirm.status.email && (
                       <EmailConfirmRow

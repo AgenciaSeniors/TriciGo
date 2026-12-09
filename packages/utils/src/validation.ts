@@ -150,6 +150,45 @@ export function maskPhone(phone: string | null | undefined): string {
   return `•••• ${last4}`;
 }
 
+/** Country calling codes with two digits; 1 and 7 have one, every other code three (ITU-T E.164 is prefix-free). */
+const TWO_DIGIT_COUNTRY_CODES = new Set([
+  '20', '27', '30', '31', '32', '33', '34', '36', '39', '40', '41', '43', '44', '45', '46', '47', '48', '49',
+  '51', '52', '53', '54', '55', '56', '57', '58', '60', '61', '62', '63', '64', '65', '66',
+  '81', '82', '84', '86', '90', '91', '92', '93', '94', '95', '98',
+]);
+
+/** "51234567" → "5123 4567", "2025550146" → "202 555 0146": a last group of 4, groups of 3 before it, never a 1-digit group. */
+function groupSubscriberDigits(digits: string): string {
+  if (digits.length <= 4) return digits;
+  const groups = [digits.slice(-4)];
+  let rest = digits.slice(0, -4);
+  while (rest.length > 3) {
+    groups.unshift(rest.slice(-3));
+    rest = rest.slice(0, -3);
+  }
+  if (rest.length === 1) groups[0] = rest + groups[0];
+  else if (rest) groups.unshift(rest);
+  return groups.join(' ');
+}
+
+/**
+ * A phone number as people read it: "+53 5515 9376", "+1 202 555 0146".
+ * Display only: store and send the E.164 value. Takes E.164 with or without the
+ * "+" (GoTrue keeps auth.users.phone as digits without it), with spaces, dashes
+ * or parentheses, and an 8-digit Cuban mobile saved without +53. Anything that
+ * is not 8 to 15 digits comes back as it was, trimmed.
+ */
+export function formatPhoneForDisplay(phone: string | null | undefined): string {
+  if (!phone) return '';
+  const trimmed = phone.trim();
+  if (/[^\d\s\-().+]/.test(trimmed)) return trimmed;
+  let digits = trimmed.replace(/\D/g, '');
+  if (!trimmed.startsWith('+') && digits.length === 8 && /^[56]/.test(digits)) digits = `53${digits}`;
+  if (digits.length < 8 || digits.length > 15) return trimmed;
+  const codeLength = digits[0] === '1' || digits[0] === '7' ? 1 : TWO_DIGIT_COUNTRY_CODES.has(digits.slice(0, 2)) ? 2 : 3;
+  return `+${digits.slice(0, codeLength)} ${groupSubscriberDigits(digits.slice(codeLength))}`;
+}
+
 /**
  * Sanitize user input text (trim, remove control characters).
  */
