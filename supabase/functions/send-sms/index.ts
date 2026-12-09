@@ -1,5 +1,5 @@
-// send-sms — internal-only SMS sender. Sends through _shared/sms.ts (D7
-// Networks only until TG-37 delivery 2; Twilio removed 2026-06-07). Used by
+// send-sms — internal-only SMS sender. Sends through _shared/sms.ts (D7 and
+// Digits Cloud, by platform_config.sms_routes; Twilio removed 2026-06-07). Used by
 // broadcast-emergency (SOS), the
 // trusted-contact auto-share trigger (tracking link), and other
 // server-side notifications. apikey === SUPABASE_SERVICE_ROLE_KEY.
