@@ -260,6 +260,8 @@
     "depart_from_stop": "Continuar desde Parada {{n}}",
     "waypoint_completed": "Parada {{n}} completada",
     "earned_this_ride": "Tarifa del viaje: {{amount}}",
+    "wait_included": "Incluye espera de {{minutes}} min",
+    "wait_included_no_minutes": "Incluye espera",
     "passenger_no_show": "Pasajero no aparece",
     "cancel_no_show": "Cancelar sin cargo",
     "view_preferences": "Ver preferencias",
