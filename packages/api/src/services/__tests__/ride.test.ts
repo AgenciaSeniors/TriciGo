@@ -1781,7 +1781,7 @@ describe('rideService.createRide', () => {
     expect(insert).toHaveBeenCalledWith([
       { ride_id: 'ride-cargo-fallback', sort_order: 0, location: 'POINT(-82.37 23.136)', address: 'Parada 0' },
     ]);
-    const stopsCall = mockFrom.mock.calls.findIndex(([table]) => table === 'ride_waypoints');
+    const stopsCall = mockFrom.mock.calls.findIndex((call) => (call as unknown[])[0] === 'ride_waypoints');
     expect(stopsCall).toBeGreaterThanOrEqual(0);
     expect(mockFrom.mock.invocationCallOrder[stopsCall]!).toBeLessThan(
       mockCreateDeliveryDetails.mock.invocationCallOrder[0]!,
