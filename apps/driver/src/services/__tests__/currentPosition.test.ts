@@ -16,7 +16,7 @@ vi.mock('expo-location', () => ({
   Accuracy: { Lowest: 1, Balanced: 3 },
 }));
 
-import { acquireCurrentPosition } from '../currentPosition';
+import { acquireCurrentPosition, acquirePosition } from '../currentPosition';
 
 const CAPITOLIO = { coords: { latitude: 23.1352, longitude: -82.3597, heading: null }, timestamp: 1 };
 const CACHED = { coords: { latitude: 23.14, longitude: -82.36, heading: null }, timestamp: 0 };
@@ -98,5 +98,37 @@ describe('acquireCurrentPosition', () => {
     expect(await result).toBeNull();
     expect(getCurrentPositionAsync).toHaveBeenCalledTimes(1);
     expect(getLastKnownPositionAsync).not.toHaveBeenCalled();
+  });
+});
+
+// TG-77 (cross-review): the hook decides between this position and the watcher's by where it came
+// from, not by the phone's fix timestamp (a cached fix can be dated in the future).
+describe('acquirePosition', () => {
+  it('says the position is current when getCurrentPositionAsync answered', async () => {
+    getCurrentPositionAsync.mockResolvedValueOnce(CAPITOLIO);
+
+    const result = acquirePosition();
+    await vi.runAllTimersAsync();
+
+    expect(await result).toEqual({ location: CAPITOLIO, source: 'current' });
+  });
+
+  it('says the position is the last known one when it fell back to the cache', async () => {
+    getCurrentPositionAsync.mockRejectedValue(UNKNOWN);
+    getLastKnownPositionAsync.mockResolvedValue(CACHED);
+
+    const result = acquirePosition();
+    await vi.runAllTimersAsync();
+
+    expect(await result).toEqual({ location: CACHED, source: 'last_known' });
+  });
+
+  it('gives null when there is no position at all', async () => {
+    getCurrentPositionAsync.mockRejectedValue(UNKNOWN);
+
+    const result = acquirePosition();
+    await vi.runAllTimersAsync();
+
+    expect(await result).toBeNull();
   });
 });

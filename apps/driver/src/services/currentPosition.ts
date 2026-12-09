@@ -67,6 +67,14 @@ function isUsable(loc: Location.LocationObject | null | undefined): loc is Locat
   );
 }
 
+/** Where an acquired position came from: a fresh answer, or the OS cache. */
+export type AcquiredPositionSource = 'current' | 'last_known';
+
+export interface AcquiredPosition {
+  location: Location.LocationObject;
+  source: AcquiredPositionSource;
+}
+
 /**
  * The driver's position right now, or the last one the OS knows, or null.
  * Never throws.
@@ -74,6 +82,18 @@ function isUsable(loc: Location.LocationObject | null | undefined): loc is Locat
 export async function acquireCurrentPosition(
   options: AcquirePositionOptions = {},
 ): Promise<Location.LocationObject | null> {
+  return (await acquirePosition(options))?.location ?? null;
+}
+
+/**
+ * Like acquireCurrentPosition, and says where the position came from. The hook
+ * uses that, not the fix's timestamp, to decide between this position and the
+ * watcher's (TG-77): the timestamp comes from the phone's clock or the OS cache
+ * and can be in the future.
+ */
+export async function acquirePosition(
+  options: AcquirePositionOptions = {},
+): Promise<AcquiredPosition | null> {
   const attempts = options.attempts ?? ACQUIRE_DEFAULTS.attempts;
   const attemptTimeoutMs = options.attemptTimeoutMs ?? ACQUIRE_DEFAULTS.attemptTimeoutMs;
   const retryDelayMs = options.retryDelayMs ?? ACQUIRE_DEFAULTS.retryDelayMs;
@@ -89,7 +109,7 @@ export async function acquireCurrentPosition(
         attemptTimeoutMs,
       );
       if (result === TIMED_OUT) timedOut = true;
-      else if (isUsable(result)) return result;
+      else if (isUsable(result)) return { location: result, source: 'current' };
     } catch (err) {
       console.warn(
         '[current-position] getCurrentPositionAsync failed',
@@ -106,7 +126,7 @@ export async function acquireCurrentPosition(
       maxAge: lastKnownMaxAgeMs,
       requiredAccuracy: 1000,
     });
-    if (isUsable(last)) return last;
+    if (isUsable(last)) return { location: last, source: 'last_known' };
   } catch {
     // no cached fix either
   }

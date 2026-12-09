@@ -93,6 +93,11 @@ import {
   POSITION_RETRY_INTERVAL_MS,
   POSITION_WRITE_SLOT_MS,
 } from '../useDriverLocation';
+import * as locationHook from '../useDriverLocation';
+
+// The driver app has one position writer for all its screens: each test starts with it idle.
+const resetPositionWriter = () =>
+  (locationHook as { resetPositionWriterForTests?: () => void }).resetPositionWriterForTests?.();
 
 const DRIVER_ID = 'driver-profile-qa-triciclo';
 const CAPITOLIO = {
@@ -127,6 +132,7 @@ async function advance(ms: number) {
 }
 
 function resetHarness() {
+  resetPositionWriter();
   vi.useFakeTimers();
   vi.clearAllMocks();
   appStateListeners.length = 0;
@@ -148,6 +154,7 @@ async function teardownHarness() {
   }
   vi.useRealTimers();
   vi.restoreAllMocks();
+  resetPositionWriter();
 }
 
 describe('going online sends the current position (TG-77)', () => {
@@ -366,19 +373,21 @@ describe('a late first position never replaces a newer one from the watcher (TG-
 
   it('writes a newer first position only after a watcher write already on its way', async () => {
     getOnlineStatus.mockReturnValue(true);
-    const current = deferred<ReturnType<typeof fixAt>>();
-    getCurrentPositionAsync.mockReturnValueOnce(current.promise);
-
+    // The first attempt finds no position at all.
+    getCurrentPositionAsync.mockRejectedValue(UNKNOWN);
     await render(true);
-    await advance(1_000);
-    // The watcher's first answer is a fix from a minute ago, and its write is slow.
+    await advance(5_000);
+    expect(latest?.positionStatus).toBe('no_fix');
+
+    // The watcher answers, and its write is slow.
     const watcherWrite = deferred<void>();
     updateDriverPosition.mockReturnValueOnce(watcherWrite.promise);
-    await fireWatcher(fixAt(EARLIER_SPOT.lat, EARLIER_SPOT.lng, Date.now() - 60_000));
+    await fireWatcher(fixAt(EARLIER_SPOT.lat, EARLIER_SPOT.lng, Date.now()));
     expect(updateDriverPosition).toHaveBeenCalledTimes(1);
 
-    await act(async () => current.resolve(fixAt(NOW_SPOT.lat, NOW_SPOT.lng, Date.now())));
-    await advance(0);
+    // The retry gets a current position while that write is still on its way.
+    getCurrentPositionAsync.mockResolvedValue(fixAt(NOW_SPOT.lat, NOW_SPOT.lng, Date.now()));
+    await advance(POSITION_RETRY_INTERVAL_MS);
     // Not yet: the older write could otherwise reach the server after this newer one.
     expect(updateDriverPosition).toHaveBeenCalledTimes(1);
 
@@ -553,23 +562,6 @@ describe('one write of the driver position at a time, newest first (TG-77)', () 
     expect(latest?.positionStatus).toBe('sent');
   });
 
-  it('does not send a watcher fix older than the one the server already took', async () => {
-    getOnlineStatus.mockReturnValue(true);
-    getCurrentPositionAsync.mockResolvedValueOnce(fixAt(NOW_SPOT.lat, NOW_SPOT.lng, Date.now()));
-
-    await render(true);
-    await advance(0);
-    expect(updateDriverPosition).toHaveBeenCalledTimes(1);
-
-    // The watcher's first answer is a cached fix from a minute ago.
-    await advance(2_000);
-    await fireWatcher(fixAt(EARLIER_SPOT.lat, EARLIER_SPOT.lng, Date.now() - 60_000));
-    await advance(0);
-
-    expect(updateDriverPosition).toHaveBeenCalledTimes(1);
-    expect(lastSent()).toEqual(expect.objectContaining({ latitude: NOW_SPOT.lat, longitude: NOW_SPOT.lng }));
-  });
-
   it('sends the waiting position after a write that failed, and only then', async () => {
     getOnlineStatus.mockReturnValue(true);
     const srv = controlledServer();
@@ -651,79 +643,229 @@ describe('createPositionWriter (TG-77)', () => {
   beforeEach(resetHarness);
   afterEach(teardownHarness);
 
-  function pendingWrite(shift: number, at: number, log: string[]) {
-    let release!: () => void;
+  function pendingWrite(seq: number, log: string[], isCurrent: () => boolean = () => true) {
+    let release!: (result?: 'sent' | 'skipped') => void;
     let refuse!: (err: Error) => void;
     const write = {
-      shift,
-      at,
+      seq,
+      isCurrent,
       send: () =>
-        new Promise<void>((resolve, reject) => {
-          log.push(`send ${at}`);
+        new Promise<'sent' | 'skipped' | void>((resolve, reject) => {
+          log.push(`send ${seq}`);
           release = resolve;
           refuse = reject;
         }),
     };
-    return { write, release: () => release(), refuse: (err: Error) => refuse(err) };
+    return {
+      write,
+      release: (result?: 'sent' | 'skipped') => release(result),
+      refuse: (err: Error) => refuse(err),
+    };
   }
 
-  it('keeps only the newest waiting write by fix time, whatever the order it came in', async () => {
+  it('keeps only the latest arrival waiting, whatever order it was submitted in', async () => {
     const log: string[] = [];
-    const writer = createPositionWriter(() => 1);
-    const first = pendingWrite(1, 100, log);
-    const newer = pendingWrite(1, 300, log);
-    const older = pendingWrite(1, 200, log);
+    const writer = createPositionWriter();
+    const first = pendingWrite(1, log);
+    const latestArrival = pendingWrite(3, log);
+    const earlierArrival = pendingWrite(2, log);
     void writer.submit(first.write);
-    const newerOutcome = writer.submit(newer.write);
-    const olderOutcome = writer.submit(older.write);
-    await expect(olderOutcome).resolves.toBe('superseded');
+    const latestOutcome = writer.submit(latestArrival.write);
+    await expect(writer.submit(earlierArrival.write)).resolves.toBe('superseded');
 
     first.release();
     await advance(0);
-    expect(log).toEqual(['send 100', 'send 300']);
-    newer.release();
-    await expect(newerOutcome).resolves.toBe('sent');
+    expect(log).toEqual(['send 1', 'send 3']);
+    latestArrival.release();
+    await expect(latestOutcome).resolves.toBe('sent');
   });
 
-  it('never sends a fix that is not newer than the last one sent, but a failed one does not count', async () => {
+  it('never sends an arrival not later than the last one sent; failed and skipped ones do not count', async () => {
     const log: string[] = [];
-    const writer = createPositionWriter(() => 1);
-    const sent = pendingWrite(1, 500, log);
+    const writer = createPositionWriter();
+    const sent = pendingWrite(5, log);
     const sentOutcome = writer.submit(sent.write);
-    sent.release();
+    sent.release('sent');
     await expect(sentOutcome).resolves.toBe('sent');
 
-    const stale = pendingWrite(1, 400, log);
-    await expect(writer.submit(stale.write)).resolves.toBe('superseded');
+    await expect(writer.submit(pendingWrite(4, log).write)).resolves.toBe('superseded');
 
-    const failing = pendingWrite(1, 900, log);
+    const failing = pendingWrite(9, log);
     const failingOutcome = writer.submit(failing.write);
     failing.refuse(new Error('down'));
     await expect(failingOutcome).resolves.toBe('failed');
 
-    const retry = pendingWrite(1, 800, log);
+    const skipped = pendingWrite(12, log);
+    const skippedOutcome = writer.submit(skipped.write);
+    skipped.release('skipped');
+    await expect(skippedOutcome).resolves.toBe('skipped');
+
+    const retry = pendingWrite(8, log);
     const retryOutcome = writer.submit(retry.write);
     retry.release();
     await expect(retryOutcome).resolves.toBe('sent');
-    expect(log).toEqual(['send 500', 'send 900', 'send 800']);
+    expect(log).toEqual(['send 5', 'send 9', 'send 12', 'send 8']);
+  });
+
+  it('drops a waiting write whose screen or shift is gone', async () => {
+    const log: string[] = [];
+    const writer = createPositionWriter();
+    let alive = true;
+    const first = pendingWrite(1, log);
+    const waiting = pendingWrite(2, log, () => alive);
+    void writer.submit(first.write);
+    const waitingOutcome = writer.submit(waiting.write);
+
+    alive = false;
+    writer.dropStale();
+    await expect(waitingOutcome).resolves.toBe('stale');
+
+    first.release();
+    await advance(0);
+    expect(log).toEqual(['send 1']);
   });
 
   it('a callback that throws does not stop the next write', async () => {
     const log: string[] = [];
-    const writer = createPositionWriter(() => 1);
-    const first = pendingWrite(1, 100, log);
+    const writer = createPositionWriter();
+    const first = pendingWrite(1, log);
     void writer.submit({
       ...first.write,
       onSent: () => {
         throw new Error('callback bug');
       },
     });
-    const next = pendingWrite(1, 200, log);
+    const next = pendingWrite(2, log);
     const nextOutcome = writer.submit(next.write);
     first.release();
     await advance(0);
     next.release();
     await expect(nextOutcome).resolves.toBe('sent');
-    expect(log).toEqual(['send 100', 'send 200']);
+    expect(log).toEqual(['send 1', 'send 2']);
+  });
+
+  it('a send that throws at once counts as failed, and the next one goes', async () => {
+    const writer = createPositionWriter();
+    const sent: number[] = [];
+    await expect(
+      writer.submit({
+        seq: 1,
+        isCurrent: () => true,
+        send: () => {
+          throw new Error('sync failure');
+        },
+      }),
+    ).resolves.toBe('failed');
+    await expect(
+      writer.submit({
+        seq: 2,
+        isCurrent: () => true,
+        send: async () => {
+          sent.push(2);
+        },
+      }),
+    ).resolves.toBe('sent');
+    expect(sent).toEqual([2]);
+  });
+});
+
+// ── Cross-review, third cycle (round 1 of tg77-location-on-connect-v2) ──
+// The reviewer's three probes: work of a screen that unmounted still wrote; a cached fix dated in
+// the future (the phone's clock was corrected) froze every upload after it; and a write skipped for
+// lack of a session counted as sent, which ended the retries with nothing on the server.
+
+describe('the position writer, across screens, clocks and sessions (TG-77)', () => {
+  beforeEach(resetHarness);
+  afterEach(teardownHarness);
+
+  it('an acquisition still pending when the screen unmounts does not write after the screen comes back', async () => {
+    getOnlineStatus.mockReturnValue(true);
+    const oldFix = deferred<ReturnType<typeof fixAt>>();
+    getCurrentPositionAsync.mockReturnValueOnce(oldFix.promise);
+    const oldAt = Date.now();
+    let server: number | null = null;
+    updateDriverPosition.mockImplementation(async (p: { latitude: number }) => {
+      server = p.latitude;
+      return 'sent';
+    });
+
+    await render(true);
+    await act(async () => root!.unmount());
+    root = null;
+    await advance(2_000);
+    getCurrentPositionAsync.mockResolvedValue(fixAt(SPOT_C.lat, SPOT_C.lng, Date.now()));
+    await render(true);
+    await advance(0);
+    expect(server).toBe(SPOT_C.lat);
+
+    await act(async () => oldFix.resolve(fixAt(SPOT_A.lat, SPOT_A.lng, oldAt)));
+    await advance(0);
+
+    expect(server).toBe(SPOT_C.lat);
+    expect(sentLatitudes()).toEqual([SPOT_C.lat]);
+    expect(lastStored()).toEqual([SPOT_C.lat, SPOT_C.lng]);
+  });
+
+  it('a write still waiting when the screen unmounts is not sent', async () => {
+    getOnlineStatus.mockReturnValue(true);
+    const srv = controlledServer();
+    getCurrentPositionAsync.mockResolvedValue(fixAt(SPOT_A.lat, SPOT_A.lng, Date.now()));
+
+    await render(true);
+    await advance(2_000);
+    await fireWatcher(fixAt(SPOT_B.lat, SPOT_B.lng, Date.now()));
+    await act(async () => root!.unmount());
+    root = null;
+    await succeed(nthCall(srv, 0));
+    await advance(0);
+
+    expect(sentLatitudes()).toEqual([SPOT_A.lat]);
+  });
+
+  it('a cached fix dated in the future does not hold back the positions after it', async () => {
+    getOnlineStatus.mockReturnValue(true);
+    getCurrentPositionAsync.mockRejectedValue(UNKNOWN);
+    getLastKnownPositionAsync.mockResolvedValue(fixAt(SPOT_A.lat, SPOT_A.lng, Date.now() + 60 * 60_000));
+    let server: number | null = null;
+    updateDriverPosition.mockImplementation(async (p: { latitude: number }) => {
+      server = p.latitude;
+      return 'sent';
+    });
+
+    await render(true);
+    await advance(4_000);
+    expect(server).toBe(SPOT_A.lat);
+
+    await advance(2_000);
+    await fireWatcher(fixAt(SPOT_B.lat, SPOT_B.lng, Date.now()));
+    await advance(2_000);
+    await fireWatcher(fixAt(SPOT_C.lat, SPOT_C.lng, Date.now()));
+    await advance(0);
+
+    expect(server).toBe(SPOT_C.lat);
+    expect(sentLatitudes()).toEqual([SPOT_A.lat, SPOT_B.lat, SPOT_C.lat]);
+  });
+
+  it('a write skipped for lack of a session is not taken as sent, and goes out once the session is back', async () => {
+    let session = false;
+    let rpcs = 0;
+    // What driverService.updateDriverPosition answers with and without a session.
+    updateDriverPosition.mockImplementation(async () => {
+      if (!session) return 'no_session';
+      rpcs += 1;
+      return 'sent';
+    });
+    getCurrentPositionAsync.mockResolvedValue(CAPITOLIO);
+
+    await render(true);
+    await advance(0);
+    expect(rpcs).toBe(0);
+    expect(latest?.positionStatus).not.toBe('sent');
+
+    session = true;
+    await advance(POSITION_RETRY_INTERVAL_MS * 3);
+
+    expect(rpcs).toBe(1);
+    expect(latest?.positionStatus).toBe('sent');
   });
 });

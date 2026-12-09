@@ -14,7 +14,7 @@ import {
   startBgLocationTracking,
   stopBgLocationTracking,
 } from '@/services/locationBackgroundTask';
-import { acquireCurrentPosition } from '@/services/currentPosition';
+import { acquirePosition } from '@/services/currentPosition';
 import NetInfo from '@react-native-community/netinfo';
 import { useAuthStore } from '@/stores/auth.store';
 import { useLocationStore } from '@/stores/location.store';
@@ -97,48 +97,56 @@ export const POSITION_RETRY_INTERVAL_MS = 20_000;
  */
 export const POSITION_WRITE_SLOT_MS = 45_000;
 
-export type PositionWriteOutcome = 'sent' | 'failed' | 'superseded' | 'stale_shift';
+/** What a write reports: the server took it ('sent', or nothing), or it was skipped for lack of a session. */
+export type PositionSendResult = 'sent' | 'skipped';
+
+export type PositionWriteOutcome = 'sent' | 'failed' | 'skipped' | 'superseded' | 'stale';
 
 export interface PositionWrite {
-  /** The shift it belongs to: a write of an earlier shift is dropped, never sent. */
-  shift: number;
-  /** The fix's own timestamp: the newest position wins. */
-  at: number;
+  /**
+   * The order in which the app received this position (nextPositionArrival): a
+   * later arrival wins. Not the fix's own timestamp, which comes from the phone's
+   * clock or the OS cache and can be in the future: as the order, one such fix
+   * held back every position after it.
+   */
+  seq: number;
+  /** False once the screen or the shift that queued it is gone: it is then dropped, never sent. */
+  isCurrent: () => boolean;
   /** Performs update_driver_position. */
-  send: () => Promise<void>;
+  send: () => Promise<PositionSendResult | void>;
   onSent?: () => void;
   onFailed?: (err: unknown) => void;
+  /** Skipped for lack of a session: nothing reached the server. */
+  onSkipped?: () => void;
 }
 
 export interface PositionWriter {
   submit(write: PositionWrite): Promise<PositionWriteOutcome>;
+  /** Drops the waiting write if its screen or shift is gone. */
+  dropStale(): void;
 }
 
 /**
  * Every update_driver_position of the driver app goes through one of these
  * (TG-77). Two writes on their way at the same time can reach the server in
  * either order, and the server keeps the last one it receives, with no clock of
- * its own to tell which fix is newer. So:
+ * its own to tell which position is newer. So:
  *  - only one write is on its way at a time;
- *  - positions that arrive meanwhile wait, and only the newest of them (by the
- *    fix's timestamp) goes out when the current write ends ('superseded' for the
- *    rest);
- *  - a fix not newer than the last one the server took in this shift is never
- *    sent;
- *  - a write of an earlier shift is dropped when its turn comes ('stale_shift').
- * A failed write does not count as taken: the next waiting position still goes.
+ *  - positions that arrive meanwhile wait, and only the latest arrival goes out
+ *    when the current write ends ('superseded' for the rest);
+ *  - an arrival not later than the last one the server took is never sent;
+ *  - a waiting write whose screen or shift is gone is dropped ('stale').
+ * A failed write, or one skipped for lack of a session, does not count as taken:
+ * the next waiting position still goes.
  */
-export function createPositionWriter(
-  currentShift: () => number,
-  slotMs: number = POSITION_WRITE_SLOT_MS,
-): PositionWriter {
+export function createPositionWriter(slotMs: number = POSITION_WRITE_SLOT_MS): PositionWriter {
   interface Entry {
     write: PositionWrite;
     resolve: (outcome: PositionWriteOutcome) => void;
   }
   let busy = false;
   let waiting: Entry | null = null;
-  let lastSent: { shift: number; at: number } | null = null;
+  let lastSentSeq: number | null = null;
 
   const safely = (fn: () => void) => {
     try {
@@ -153,25 +161,25 @@ export function createPositionWriter(
       const entry = waiting;
       waiting = null;
       const { write } = entry;
-      if (write.shift !== currentShift()) {
-        entry.resolve('stale_shift');
+      if (!write.isCurrent()) {
+        entry.resolve('stale');
         continue;
       }
-      if (lastSent && lastSent.shift === write.shift && write.at <= lastSent.at) {
+      if (lastSentSeq !== null && write.seq <= lastSentSeq) {
         entry.resolve('superseded');
         continue;
       }
       busy = true;
       let done = false;
-      const finish = (outcome: 'sent' | 'failed', err?: unknown) => {
+      const finish = (outcome: 'sent' | 'failed' | 'skipped', err?: unknown) => {
         if (done) return;
         done = true;
         clearTimeout(timer);
         if (outcome === 'sent') {
-          if (!lastSent || lastSent.shift !== write.shift || write.at > lastSent.at) {
-            lastSent = { shift: write.shift, at: write.at };
-          }
+          if (lastSentSeq === null || write.seq > lastSentSeq) lastSentSeq = write.seq;
           safely(() => write.onSent?.());
+        } else if (outcome === 'skipped') {
+          safely(() => write.onSkipped?.());
         } else {
           safely(() => write.onFailed?.(err));
         }
@@ -184,14 +192,14 @@ export function createPositionWriter(
         () => finish('failed', new Error(`position write still pending after ${slotMs} ms`)),
         slotMs,
       );
-      let sending: Promise<void>;
+      let sending: Promise<PositionSendResult | void>;
       try {
         sending = write.send();
       } catch (err) {
         sending = Promise.reject(err);
       }
       sending.then(
-        () => finish('sent'),
+        (result) => finish(result === 'skipped' ? 'skipped' : 'sent'),
         (err: unknown) => finish('failed', err),
       );
     }
@@ -201,19 +209,48 @@ export function createPositionWriter(
     submit(write) {
       return new Promise<PositionWriteOutcome>((resolve) => {
         if (waiting) {
-          if (waiting.write.shift === write.shift && waiting.write.at >= write.at) {
-            // The one already waiting is at least as new: this one is not needed.
+          if (waiting.write.isCurrent() && waiting.write.seq >= write.seq) {
+            // The one already waiting arrived later: this one is not needed.
             resolve('superseded');
             return;
           }
-          waiting.resolve('superseded');
+          waiting.resolve(waiting.write.isCurrent() ? 'superseded' : 'stale');
         }
         waiting = { write, resolve };
         pump();
       });
     },
+    dropStale() {
+      if (waiting && !waiting.write.isCurrent()) {
+        waiting.resolve('stale');
+        waiting = null;
+      }
+    },
   };
 }
+
+// One writer for the whole app, not one per screen: a write started by a screen
+// that unmounted is still on its way, and the next screen's writes must wait for
+// it (two writers would send in parallel again).
+let driverPositionWriter: PositionWriter = createPositionWriter();
+let lastArrival = 0;
+
+/** The next position arrival on this phone (see PositionWrite.seq). */
+function nextPositionArrival(): number {
+  lastArrival += 1;
+  return lastArrival;
+}
+
+/** Tests only: a fresh writer, so one test's pending write does not hold the next one. */
+export function resetPositionWriterForTests(): void {
+  driverPositionWriter = createPositionWriter();
+}
+
+/**
+ * How recent a watcher sample has to be to win over the OS's last known position
+ * (the same limit the watcher applies to its own samples).
+ */
+const WATCHER_SAMPLE_FRESH_MS = 90_000;
 
 export function useDriverLocationTracking(
   driverId: string | null,
@@ -263,25 +300,33 @@ export function useDriverLocationTracking(
   // so a send started in an earlier shift neither blocks nor writes this one.
   const shiftRef = useRef(0);
   const positionSendInFlightRef = useRef<number | null>(null);
-  // The newest position the watcher delivered in this shift. The first position
-  // runs in parallel with the watcher and can arrive after a newer watcher
-  // position (a late cached fix, or a current position asked for before the
-  // watcher answered): it must never replace it on the map, and the writer below
-  // keeps it from replacing it on the server.
+  // The latest position the watcher delivered in this shift, with its arrival
+  // order and when it arrived. The first position runs in parallel with the
+  // watcher and can arrive after a newer watcher position (a late cached fix, or
+  // a current position asked for before the watcher answered): it must never
+  // replace it, on the map or on the server.
   const watcherFixRef = useRef<{
     pos: LocationState;
     speed: number | null;
-    at: number;
+    seq: number;
+    receivedAt: number;
   } | null>(null);
-  // TG-77: every update_driver_position of this hook (first position, watcher,
-  // retries) goes through this one writer, one write at a time.
-  const writerRef = useRef<PositionWriter | null>(null);
-  if (!writerRef.current) writerRef.current = createPositionWriter(() => shiftRef.current);
+  // Set when the screen unmounts: work it started (an acquisition, a waiting
+  // write) must not write anything afterwards.
+  const disposedRef = useRef(false);
 
   // Keep refs in sync for use inside NetInfo listener
   useEffect(() => { driverIdRef.current = driverId; }, [driverId]);
   useEffect(() => { activeRideIdRef.current = activeRideId; }, [activeRideId]);
   useEffect(() => { isOnlineRef.current = isOnline; }, [isOnline]);
+
+  useEffect(() => {
+    disposedRef.current = false;
+    return () => {
+      disposedRef.current = true;
+      driverPositionWriter.dropStale();
+    };
+  }, []);
 
   // A new shift (or a new driver) starts without a position on the server.
   useEffect(() => {
@@ -289,6 +334,7 @@ export function useDriverLocationTracking(
     positionSentRef.current = false;
     positionSendInFlightRef.current = null;
     watcherFixRef.current = null;
+    driverPositionWriter.dropStale();
     setPositionRetrying(false);
     setPositionStatus(driverId && isOnline ? 'locating' : 'idle');
   }, [driverId, isOnline]);
@@ -298,41 +344,49 @@ export function useDriverLocationTracking(
     setPositionStatus('sent');
   }, []);
 
-  // One position to the server, through the writer. Whatever path sent it, a
-  // success means the server has a position for this shift, and a failure before
-  // any success starts the 20 s retry.
+  // One position to the server, through the app's writer. Whatever path sent it,
+  // a success means the server has a position for this shift; a failure, or a
+  // write skipped for lack of a session, before any success starts the 20 s retry.
   const writePosition = useCallback(
     (args: {
       driverId: string;
       pos: LocationState;
       speed: number | null;
-      at: number;
+      seq: number;
       rideId: string | null;
       onSent?: () => void;
       onFailed?: (err: unknown) => void;
     }): Promise<PositionWriteOutcome> => {
       const shift = shiftRef.current;
-      return writerRef.current!.submit({
-        shift,
-        at: args.at,
-        send: () =>
-          driverService.updateDriverPosition({
+      const isCurrent = () => !disposedRef.current && shiftRef.current === shift;
+      const notSent = () => {
+        if (isCurrent() && !positionSentRef.current) setPositionStatus('send_failed');
+      };
+      return driverPositionWriter.submit({
+        seq: args.seq,
+        isCurrent,
+        send: async () => {
+          const result = await driverService.updateDriverPosition({
             driverId: args.driverId,
             latitude: args.pos.latitude,
             longitude: args.pos.longitude,
             heading: args.pos.heading ?? undefined,
             speed: args.speed ?? undefined,
             rideId: args.rideId ?? undefined,
-          }),
+          });
+          return result === 'no_session' ? 'skipped' : 'sent';
+        },
         onSent: () => {
-          if (shiftRef.current === shift) markPositionSent();
+          if (isCurrent()) markPositionSent();
           args.onSent?.();
         },
         onFailed: (err) => {
-          if (shiftRef.current === shift && !positionSentRef.current) {
-            setPositionStatus('send_failed');
-          }
+          notSent();
           args.onFailed?.(err);
+        },
+        onSkipped: () => {
+          console.warn('[GPS upload] position not sent: no session');
+          notSent();
         },
       });
     },
@@ -349,7 +403,13 @@ export function useDriverLocationTracking(
     if (positionSendInFlightRef.current === shift) return;
     positionSendInFlightRef.current = shift;
     const sameShift = () =>
-      shiftRef.current === shift && driverIdRef.current === id && isOnlineRef.current;
+      !disposedRef.current &&
+      shiftRef.current === shift &&
+      driverIdRef.current === id &&
+      isOnlineRef.current;
+    // Positions that arrived before this attempt: a watcher sample after this
+    // mark arrived while ours was being acquired.
+    const arrivalsBefore = lastArrival;
     // After a 'no_fix' the warning stays up while the new attempt runs (shown
     // as "retrying"), so it does not blink away and back.
     if (!positionSentRef.current) {
@@ -357,37 +417,46 @@ export function useDriverLocationTracking(
     }
     setPositionRetrying(true);
     try {
-      const fix = await acquireCurrentPosition({ isCancelled: () => !sameShift() });
+      const acquired = await acquirePosition({ isCancelled: () => !sameShift() });
       if (!sameShift()) return;
-      if (!fix) {
-        console.warn('[GPS upload] no position available for this shift yet');
-        if (!positionSentRef.current) setPositionStatus('no_fix');
-        return;
-      }
-      const fixAt = Number.isFinite(fix.timestamp) ? fix.timestamp : Number.NEGATIVE_INFINITY;
+      // Which is newer, ours or the watcher's, is decided by arrival and by where
+      // ours came from, never by the fixes' timestamps (the phone's clock or the
+      // OS cache, possibly in the future):
+      //  - a watcher sample that arrived while ours was being acquired wins;
+      //  - a recent watcher sample wins over the OS's last known position, or
+      //    over no position at all.
       const watched = watcherFixRef.current;
-      let chosen: { pos: LocationState; speed: number | null; at: number };
-      if (watched && watched.at >= fixAt) {
-        // The watcher delivered a position at least as new while ours was being
-        // acquired: the map already shows it, and ours is dropped. The watcher's
-        // goes to the writer instead, which skips it if the server already took it
-        // (and sends it if NetInfo kept it on the phone or its write failed).
+      const watcherWins =
+        !!watched &&
+        (watched.seq > arrivalsBefore ||
+          (acquired?.source !== 'current' &&
+            Date.now() - watched.receivedAt <= WATCHER_SAMPLE_FRESH_MS));
+      let chosen: { pos: LocationState; speed: number | null; seq: number };
+      if (watched && watcherWins) {
+        // The map already shows it. It goes to the writer, which skips it if the
+        // server already took it (and sends it if NetInfo kept it on the phone,
+        // or its write failed).
         chosen = watched;
-      } else {
+      } else if (acquired) {
+        const fix = acquired.location;
         const pos: LocationState = {
           latitude: fix.coords.latitude,
           longitude: fix.coords.longitude,
           heading: fix.coords.heading ?? 0,
         };
-        chosen = { pos, speed: null, at: fixAt };
+        chosen = { pos, speed: null, seq: nextPositionArrival() };
         setLocation(pos);
         useLocationStore.getState().setLocation(pos.latitude, pos.longitude, pos.heading);
+      } else {
+        console.warn('[GPS upload] no position available for this shift yet');
+        if (!positionSentRef.current) setPositionStatus('no_fix');
+        return;
       }
       const outcome = await writePosition({
         driverId: id,
         pos: chosen.pos,
         speed: chosen.speed,
-        at: chosen.at,
+        seq: chosen.seq,
         rideId: activeRideIdRef.current,
         onFailed: (err) =>
           console.warn(
@@ -415,6 +484,9 @@ export function useDriverLocationTracking(
   useEffect(() => {
     if (!driverId || !isOnline || !positionAbsent) return;
     const interval = setInterval(() => {
+      // A tick can land after a write succeeded and before the re-render that
+      // clears this interval: the flag, not the state, says whether to go again.
+      if (positionSentRef.current) return;
       void sendCurrentPosition();
     }, POSITION_RETRY_INTERVAL_MS);
     return () => clearInterval(interval);
@@ -781,10 +853,15 @@ export function useDriverLocationTracking(
               heading,
             };
             setLocation(pos);
-            // TG-77: the newest position of this shift, so a late first position
+            // TG-77: the latest arrival of this shift, so a late first position
             // does not replace it (see sendCurrentPosition).
-            const sampleAt = Number.isFinite(loc.timestamp) ? loc.timestamp : Date.now();
-            watcherFixRef.current = { pos, speed: loc.coords.speed ?? null, at: sampleAt };
+            const sampleSeq = nextPositionArrival();
+            watcherFixRef.current = {
+              pos,
+              speed: loc.coords.speed ?? null,
+              seq: sampleSeq,
+              receivedAt: Date.now(),
+            };
 
             // Share location globally for in-app navigation
             useLocationStore.getState().setLocation(pos.latitude, pos.longitude, pos.heading);
@@ -812,14 +889,14 @@ export function useDriverLocationTracking(
               // Halves the per-second request rate seen by Cloudflare/
               // Supabase, eliminates the "every other sample fails" pattern.
               //
-              // TG-77: through the hook's writer, one write at a time. If a write
-              // is still on its way, this sample waits, and a newer one replaces
-              // it (it is then not written at all).
+              // TG-77: through the app's writer, one write at a time. If a write
+              // is still on its way, this sample waits, and a later arrival
+              // replaces it (it is then not written at all).
               void writePosition({
                 driverId: driverId!,
                 pos,
                 speed: loc.coords.speed ?? null,
-                at: sampleAt,
+                seq: sampleSeq,
                 rideId: activeRideId,
                 onSent: () => {
                   mapLogger.gps({
