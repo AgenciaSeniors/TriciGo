@@ -31,6 +31,7 @@ import {
   projectPointOnPolyline,
   projectPointOnPolylineWithin,
   usablePosition,
+  followAlongRoute,
   type SearchBoxResult,
   type TricigoCategory,
   type StructuredAddress,
@@ -82,6 +83,47 @@ describe('usablePosition', () => {
     ['text', '23.13', '-82.36'],
   ])('is null for %s', (_label, lat, lng) => {
     expect(usablePosition(lat, lng)).toBeNull();
+  });
+});
+
+describe("followAlongRoute — the passenger's progress on a route that passes a place twice", () => {
+  const pt = (latitude: number, longitude: number) => ({ latitude, longitude });
+  // Out to a stop at -82.378 and back along the same street, ≈ 409.6 m.
+  const outAndBack = [pt(23.13, -82.38), pt(23.13, -82.379), pt(23.13, -82.378), pt(23.13, -82.379), pt(23.13, -82.38)];
+
+  it('follows the way back from fix to fix, down to nothing left', () => {
+    let last: number | null = null;
+    const left: number[] = [];
+    for (const lng of [-82.3795, -82.379, -82.3785, -82.378, -82.3785, -82.3795, -82.37999]) {
+      const r = followAlongRoute(pt(23.13, lng), outAndBack, last);
+      last = r.alongM;
+      left.push(Math.round(r.remainingM));
+    }
+    // 358.4, 307.2, 256 and 204.8 m left on the way out, in tens of metres.
+    expect(left.slice(0, 4).map((m) => Math.round(m / 10))).toEqual([36, 31, 26, 21]);
+    expect(left[4]).toBeGreaterThan(140);
+    expect(left[4]).toBeLessThan(165);
+    expect(left[5]).toBeGreaterThan(40);
+    expect(left[5]).toBeLessThan(60);
+    expect(left[6]).toBeLessThan(5);
+  });
+
+  it('without the last position, a point on the way back reads as the way out', () => {
+    expect(followAlongRoute(pt(23.13, -82.3795), outAndBack, null).remainingM).toBeGreaterThan(350);
+  });
+
+  it('a fix far ahead (a GPS gap) is followed', () => {
+    const long = [pt(23.13, -82.38), pt(23.13, -82.37), pt(23.13, -82.36)];
+    const r = followAlongRoute(pt(23.13, -82.365), long, 50);
+    expect(r.remainingM).toBeGreaterThan(500);
+    expect(r.remainingM).toBeLessThan(530);
+  });
+
+  it("what is left is this route's length past the point", () => {
+    const r = followAlongRoute(pt(23.13, -82.38), outAndBack, null);
+    expect(r.alongM).toBeCloseTo(0, 6);
+    expect(r.remainingM).toBeGreaterThan(405);
+    expect(r.remainingM).toBeLessThan(412);
   });
 });
 
