@@ -322,6 +322,8 @@ export const cubanDark = {
     duskDeep: '#3A4F5E',    // Pizarra profunda — fill sólido frío (par con accent.orange)
   },
   line: 'rgba(244, 240, 234, 0.08)',
+  /** Opaque border for dark cards and sheets — `line` painted over elev1. */
+  border: '#232839',
   shadow: {
     card: '0 2px 20px rgba(0, 0, 0, 0.3), 0 1px 2px rgba(0, 0, 0, 0.4)',
     hero: '0 8px 40px rgba(255, 77, 0, 0.25), 0 2px 6px rgba(0, 0, 0, 0.5)',
