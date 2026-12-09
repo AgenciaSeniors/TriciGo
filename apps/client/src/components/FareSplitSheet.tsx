@@ -8,7 +8,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService, walletService, cubanPhoneSchema } from '@tricigo/api';
-import { formatTRC, equalSplitSharePct, requesterShareTrc } from '@tricigo/utils';
+import { formatTRC, equalSplitSharePct, requesterShareTrc, splitAmountTrc } from '@tricigo/utils';
 import { useRideStore } from '@/stores/ride.store';
 import { splitInviteErrorKind, canWithdrawSplit } from '@/stores/rideSplits';
 import { useAuthStore } from '@/stores/auth.store';
@@ -185,7 +185,7 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
                 {split.accepted_at
                   ? t('ride.split_accepted', { defaultValue: 'Aceptado' })
                   : t('ride.split_pending', { defaultValue: 'Pendiente' })
-                } — {split.share_pct}%
+                } — {split.share_pct}% · ~{formatTRC(splitAmountTrc(estimatedFareTrc, split.share_pct))}
               </Text>
             </View>
           </View>

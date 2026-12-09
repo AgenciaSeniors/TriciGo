@@ -8,6 +8,9 @@
 // - "Quitar" stayed on the guest with the trip under way, although
 //   withdraw_split_invite (00620) refuses it once the trip starts. The sheet
 //   now offers it only where that function allows it.
+// - The requester read "Tu parte ~850" and the guest only "50 %": the guest's
+//   851 was nowhere. Each guest row now shows its amount, worked out like
+//   complete_ride_and_pay does (splitAmountTrc).
 //
 // The sheet, the ride store and rideService are real; the backend is the fake
 // one, over HTTP.
@@ -147,5 +150,16 @@ describe('fare split sheet: "Quitar" (TG-84)', () => {
     await openSheet();
 
     expect(getButton('Quitar')).toBeTruthy();
+  });
+});
+
+describe('fare split sheet: each part in TRC (TG-84)', () => {
+  it('shows the guest their amount next to the share, as the server charges it', async () => {
+    rideIn('accepted');
+    await openSheet();
+
+    // complete_ride_and_pay: ROUND(1701 × 50 / 100) = 851 for the guest, the rest (850) for the requester.
+    expect(screenText()).toMatch(/50\s?%\s*·\s*~851 TRC/);
+    expect(screenText()).toContain('~850 TRC');
   });
 });
