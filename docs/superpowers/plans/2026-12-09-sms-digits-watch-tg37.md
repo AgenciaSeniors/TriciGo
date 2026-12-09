@@ -115,3 +115,12 @@ Work id `sms-digits-watch-tg37-plan` (Codex reviews, areas access, edge-function
   - Edge Functions P2-2 and access P3-1: the rollout order above, and the redeploys the 20 s needs.
   - `sms_digits_balance_error` (readable with the publishable key) keeps only the HTTP status and Digits' `message`, never the rest of the answer (the customer id); a stalled body is a timeout.
   - The window cap (720 h), a prefix saved as a jsonb number, the self-check over every table privilege (the scaffold now grants new tables like production did, so the `REVOKE` is tested: N4), a guard on the signer's importers, and tests for one number asking twice (W23) and for the lost state and baseline writes.
+
+## Code review
+
+Work id `sms-digits-watch-tg37` (Codex reviews, areas access, edge-functions, money, schema).
+
+- **Two failed attempts**, not rounds: both ended `BLOQUEADO` with no blocker, because the default sandbox runs as another Windows user and cannot see the WSL distribution that holds the only Postgres on this machine. Each still found a P2, fixed before the round:
+  - 02f02a0b: a numeric string too long for a double (`spendableCredit: "999…"`) read as `Infinity`, so the balance looked unlimited. `amount()` now requires a finite number.
+  - b450c490: after a first low-balance alert whose emails all failed, the next run took the previous status as already told, and sent a recovery for an alert nobody got (or a reminder instead of the alert). With no record of an alert, `check-digits-balance` now counts nothing as told. D7 keeps its fallback, which its rows from before 00710 need.
+- **Round 1: `APROVADO_COM_RESSALVAS`** on b450c490, run with full access on a disposable worktree of the commit (the owner chose it). Codex ran the rehearsal RED and GREEN (applied twice), lint, check-types, check:ef-types, the admin tests and build, the API suite, and a probe outside the author's list (`spendableCredit: true` is `unparseable_balance`). The only reservation is pre-existing: two corporate test files of `packages/api` time out under load (they pass alone, and the suite passes with 4 workers). This branch does not touch them.
