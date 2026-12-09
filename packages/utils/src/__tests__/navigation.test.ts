@@ -212,6 +212,37 @@ describe('computeManeuverAlongDistances', () => {
     expect(along[2]).toBeGreaterThan(405);
   });
 
+  it('two maneuvers in a row at the same corner: the second is where the step length puts it', () => {
+    // A → corner B → along to C and back to B, with no maneuver at the turnaround (TG-78
+    // cross-review round 2): the arrival at B was placed at the first pass by B.
+    const loopBack: [number, number][] = [
+      [23.13, -82.380], [23.13, -82.379], [23.13, -82.378], [23.13, -82.377], [23.13, -82.378], [23.13, -82.379],
+    ];
+    const steps: NavigationStep[] = [
+      mk({ maneuver_type: 'depart', distance_m: 102.4, maneuver_location: [23.13, -82.380] }),
+      mk({ maneuver_type: 'turn', maneuver_modifier: 'straight', distance_m: 409.6, maneuver_location: [23.13, -82.379] }),
+      mk({ maneuver_type: 'arrive', distance_m: 0, maneuver_location: [23.13, -82.379] }),
+    ];
+    const along = computeManeuverAlongDistances(loopBack, steps);
+    expect(along[1]).toBeCloseTo(102.4, 0);
+    expect(along[2]).toBeGreaterThan(505);
+    expect(along[2]).toBeLessThan(520);
+  });
+
+  it('without step lengths, the next pass after the previous maneuver', () => {
+    const loopBack: [number, number][] = [
+      [23.13, -82.380], [23.13, -82.379], [23.13, -82.378], [23.13, -82.377], [23.13, -82.378], [23.13, -82.379],
+    ];
+    const steps: NavigationStep[] = [
+      mk({ maneuver_type: 'depart', distance_m: 0, maneuver_location: [23.13, -82.380] }),
+      mk({ maneuver_type: 'turn', distance_m: 0, maneuver_location: [23.13, -82.378] }),
+      mk({ maneuver_type: 'arrive', distance_m: 0, maneuver_location: [23.13, -82.379] }),
+    ];
+    const along = computeManeuverAlongDistances(loopBack, steps);
+    expect(along[1]).toBeCloseTo(204.8, 0);
+    expect(along[2]).toBeGreaterThan(505);
+  });
+
   it('is safe on a degenerate (single-point) route', () => {
     const steps: NavigationStep[] = [mk({}), mk({})];
     expect(computeManeuverAlongDistances([[23.13, -82.38]], steps)).toEqual([0, 0]);

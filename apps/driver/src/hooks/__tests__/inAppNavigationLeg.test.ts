@@ -130,6 +130,23 @@ function loopRoute(): NavigationRouteResult {
 }
 const LOOP_END: GeoPoint = { latitude: 23.126, longitude: -82.378 };
 
+/**
+ * From A to the corner B, along to C and back to B with no maneuver at the turnaround:
+ * the last two maneuvers are both at B (≈ 512 m).
+ */
+function backToCornerRoute(): NavigationRouteResult {
+  return {
+    coordinates: [[LAT, -82.38], [LAT, -82.379], [LAT, -82.378], [LAT, -82.377], [LAT, -82.378], [LAT, -82.379]],
+    distance_m: 512,
+    duration_s: 150,
+    steps: [
+      step({ maneuver_type: 'depart', name: 'Calle A', distance_m: 102.4, duration_s: 30, maneuver_location: [LAT, -82.38] }),
+      step({ maneuver_type: 'turn', maneuver_modifier: 'straight', name: 'Calle B', distance_m: 409.6, duration_s: 120, maneuver_location: [LAT, -82.379] }),
+      step({ maneuver_type: 'arrive', maneuver_location: [LAT, -82.379] }),
+    ],
+  };
+}
+
 const PICKUP = at(-82.376);
 const DROPOFF: GeoPoint = { latitude: 23.142, longitude: -82.38 };
 
@@ -280,6 +297,38 @@ describe('a route that comes back the same way (TG-78 cross-review)', () => {
     for (const lng of [-82.3795, -82.37985, -82.37995]) await moveTo(at(lng));
     expect(latest.isNavigating).toBe(false);
     expect(speak.mock.calls.map((c) => String(c[0])).some((t) => /Estás llegando al punto de recogida/.test(t))).toBe(true);
+  });
+});
+
+describe('the last two maneuvers at the same corner (TG-78 cross-review round 2)', () => {
+  it('the first pass by the corner is not the arrival; the loop is measured and the end is the way back', async () => {
+    await act(async () => { void latest.startNavigation(at(-82.379), [], { leg: 'dropoff' }); });
+    await answer(0, backToCornerRoute());
+
+    for (const lng of [-82.3795, -82.379, -82.3785]) await moveTo(at(lng));
+    // Past the corner the first time: still navigating, the loop is left.
+    expect(latest.isNavigating).toBe(true);
+    expect(latest.currentStep?.name).toBe('Calle B');
+    expect(latest.remainingDistance_m).toBeGreaterThan(340);
+    expect(latest.remainingDistance_m).toBeLessThan(380);
+
+    for (const lng of [-82.378, -82.3775, -82.377]) await moveTo(at(lng));
+    // At the turnaround, half the loop is left.
+    expect(latest.remainingDistance_m).toBeGreaterThan(190);
+    expect(latest.remainingDistance_m).toBeLessThan(220);
+
+    // On the way back the same street is measured on the way back, not on the way out.
+    await moveTo(at(-82.3775));
+    expect(latest.remainingDistance_m).toBeGreaterThan(140);
+    expect(latest.remainingDistance_m).toBeLessThan(170);
+    await moveTo(at(-82.3785));
+    expect(latest.remainingDistance_m).toBeLessThan(60);
+    expect(latest.isNavigating).toBe(true);
+
+    for (const lng of [-82.3788, -82.37895]) await moveTo(at(lng));
+    expect(latest.isNavigating).toBe(false);
+    expect(speak.mock.calls.map((c) => String(c[0])).some((t) => /Estás llegando al destino/.test(t))).toBe(true);
+    expect(fetchNavigationRoute).toHaveBeenCalledTimes(1);
   });
 });
 

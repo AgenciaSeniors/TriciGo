@@ -48,6 +48,14 @@ const STEP_ADVANCE_THRESHOLD_M = 20;
 const WINDOW_PAST_NEXT_STEP_M = 50;
 
 /**
+ * TG-78: how far behind the driver's last position on the route the next GPS fix is still
+ * looked for (GPS noise along the street, a driver who reverses a few metres). Further
+ * back, the route behind is out of reach: on a street the route goes up and back within
+ * one step (a turnaround with no maneuver), the way out is as close as the way back.
+ */
+const ROUTE_BACKTRACK_M = 30;
+
+/**
  * Re-route when driver deviates more than this distance from route.
  * BUG-298: lowered from 50 to 35m. Cuban urban driving has many parallel
  * streets 30-40m apart; the previous 50m threshold missed real deviations
@@ -137,6 +145,8 @@ export function useInAppNavigation(
   // the trip screen can tell which leg the banner is guiding (TG-78).
   const [destination, setDestination] = useState<GeoPoint | null>(null);
   const [leg, setLeg] = useState<TripLeg | null>(null);
+  /** The driver's position along the route at the last GPS fix that was on it. */
+  const [trackedAlong, setTrackedAlong] = useState<{ route: NavigationRouteResult; alongM: number } | null>(null);
   const legRef = useRef<TripLeg | null>(null);
 
   /**
@@ -231,14 +241,20 @@ export function useInAppNavigation(
 
   /**
    * Where on the route the driver can be: from the current step's maneuver (less the
-   * advance threshold, which lets a step start up to that much before its maneuver) to a
-   * little past the end of the next step. The projection looks only there, so a route that
-   * passes a place twice (out to a stop and back the same way, a loop that crosses itself)
-   * is followed on the pass the driver is on (TG-78 cross-review). A fix that is not near
-   * the window (the app was in the background) is looked for further on before it counts
-   * as off the route. Step tracking and what is left both use it.
+   * advance threshold, which lets a step start up to that much before its maneuver), and
+   * not more than a little behind the last position on the route, to a little past the end
+   * of the next step. The projection looks only there, so a route that passes a place
+   * twice (out to a stop and back the same way, a loop that crosses itself, a turnaround
+   * within one step) is followed on the pass the driver is on (TG-78 cross-review). A fix
+   * that is not near the window (the app was in the background) is looked for further on
+   * before it counts as off the route. Step tracking and what is left both use it.
    */
-  const fromAlongM = Math.max(0, (maneuverAlongM[currentStepIndex] ?? 0) - STEP_ADVANCE_THRESHOLD_M);
+  const trackedFromM = trackedAlong && trackedAlong.route === route ? trackedAlong.alongM - ROUTE_BACKTRACK_M : 0;
+  const fromAlongM = Math.max(
+    0,
+    (maneuverAlongM[currentStepIndex] ?? 0) - STEP_ADVANCE_THRESHOLD_M,
+    trackedFromM,
+  );
   const nextStepEndM = maneuverAlongM[currentStepIndex + 2];
   const routeWindow = useMemo<RouteWindow>(
     () => ({
@@ -472,6 +488,15 @@ export function useInAppNavigation(
     const driverAlongM = proj.distanceAlongRouteM;
     const driftM = haversineDistance(driverLocation, proj.projectedPoint);
     const onRoute = driftM <= REROUTE_THRESHOLD_M;
+    // The next fix is looked for from here on (less the backtrack). A fix off the route
+    // does not move it. Under a metre is the same place: the window moves with it, and
+    // the same fix projected again gives back the same position.
+    if (onRoute) {
+      setTrackedAlong((prev) =>
+        prev && prev.route === route && Math.abs(prev.alongM - driverAlongM) < 1
+          ? prev
+          : { route, alongM: driverAlongM });
+    }
 
     // Mid-route: pre-announce + imminent + advance to next step.
     if (currentStepIndex < steps.length - 1) {
