@@ -1,6 +1,6 @@
 # Drivers with more than one vehicle
 
-Jira: TG-6. Date: 2026-11-26, model changed on 2026-12-03. Status: decisions taken; delivery 1 implemented on `feat/multi-vehicle-drivers` and in review, deliveries 2 and 3 not started. Migration numbers: check master and every open PR before writing each migration (00707 was taken by master on 2026-11-28).
+Jira: TG-6. Date: 2026-11-26, model changed on 2026-12-03. Status: decisions taken; delivery 1 merged (#1311, `00713`), not applied in prod yet; deliveries 2 and 3 planned together in `docs/superpowers/plans/2026-12-09-multi-vehicle-2-choose-vehicle.md` (`00729`). Migration numbers: check master and every open PR before writing each migration (00707 was taken by master on 2026-11-28).
 
 ## Why
 
@@ -50,7 +50,7 @@ Taken by Eduardo in TG-6 (27/11) and confirmed by Luis Manuel on 2026-12-03, on 
 - `plate_key text`: the plate with only letters and digits, upper case (the same normalization as `plateKey` in `@tricigo/utils` and the 00650 guard). Set by trigger only for an approved vehicle with a plate that passes the checks, `NULL` otherwise (see Plates).
 - The limit: a trigger refuses a fourth vehicle not removed (`vehicle_limit`, "Puedes tener hasta 3 vehículos").
 
-`driver_documents.vehicle_id uuid REFERENCES vehicles ON DELETE SET NULL`, required for `vehicle_registration`, `vehicle_photo` and `operating_license`. Backfill: the driver's single active vehicle. A trigger fills it when an app that does not send it (every installed version) uploads during onboarding and the driver has exactly one vehicle, and rejects the upload otherwise. The storage path rule of 00650 (`driver-docs/<driver_id>/`) does not change.
+`driver_documents.vehicle_id uuid REFERENCES vehicles ON DELETE SET NULL`, required for `vehicle_registration`, `vehicle_photo` and `operating_license`. Backfill: the driver's single active vehicle. A trigger fills it when an app does not send it (every installed version): the chosen vehicle, else the newest one not removed, else none yet, because the onboarding uploads documents before the vehicle and the registration takes them. An installed app only shows the chosen vehicle, so that is the vehicle it means (changed from "reject otherwise" in the plan of deliveries 2 and 3). The storage path rule of 00650 (`driver-docs/<driver_id>/`) does not change.
 
 `ride_offers.vehicle_id` and `rides.vehicle_id` come from delivery 1.
 
@@ -66,7 +66,7 @@ All of this runs on the server, so it holds for every app version and for the sy
 
 ### Dispatch
 
-- `find_best_drivers`, `dispatch_ride`, `accept_ride_v2`, `_driver_can_serve_ride`, `find_nearby_vehicles` and `notify_offline_drivers_for_searching_rides` keep reading the active vehicle, which is now the chosen one. They gain `AND v.review_status = 'approved'` as a second guard where it is cheap. `notify_offline_drivers_for_searching_rides` targets offline drivers by their chosen vehicle.
+- `find_best_drivers`, `dispatch_ride`, `accept_ride_v2`, `_driver_can_serve_ride`, `find_nearby_vehicles` and `notify_offline_drivers_for_searching_rides` keep reading the active vehicle, which is now the chosen one. They are not patched: the chosen vehicle of an approved or suspended driver is always approved (a check after every write of `vehicles`, for every writer), which makes a second guard in each reader redundant (decided in the plan of deliveries 2 and 3; `find_best_drivers` is also patched by the open #1376). `notify_offline_drivers_for_searching_rides` targets offline drivers by their chosen vehicle.
 - Delivery 1's triggers record the chosen vehicle on each offer and ride.
 - Wallet, commission, priority weights, the approval bonus and Moto Deportiva do not change.
 
@@ -102,7 +102,7 @@ All of this runs on the server, so it holds for every app version and for the sy
 
 ## Deliveries
 
-Each one can be merged on its own:
+Delivery 1 was merged on its own (#1311). Deliveries 2 and 3 ship in one PR (2026-12-09: as few PRs as the rules allow; the server alone gives the driver nothing to use and the screens alone cannot save anything):
 
 1. **The offer and the ride record their vehicle, and the passenger sees that one.** `rides.vehicle_id`, `ride_offers.vehicle_id` (also recalculated when an offer is re-armed), the backfill, the readers, `v_select`, the passenger app and web, the receipt and the SOS message. Two triggers fill the columns with one helper (`_driver_vehicle_for_service`). Nobody notices a change. Plan: `docs/superpowers/plans/2026-11-26-multi-vehicle-1-vehicle-on-ride.md`.
 2. **Vehicles on the server.** The new `vehicles` columns and their backfill, the one-chosen index and the limit of 3, the filler plates turned into "Sin chapa", `plate_key`, `set_current_vehicle`, the going-online checks (chosen and approved, one account per real plate), the rewrite of `tg_vehicles_client_guard` for per-vehicle review, documents per vehicle, and the plate notices. The vehicle forms gain the "Mi vehículo no tiene chapa" checkbox and lose the copyable examples, and the passenger screens show "Sin chapa". Drivers with a single vehicle notice nothing.
