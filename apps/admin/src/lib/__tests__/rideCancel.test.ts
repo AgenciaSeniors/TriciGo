@@ -11,7 +11,7 @@ const t = (key: string, options?: { defaultValue?: string }) => options?.default
 describe('rideCancelSummary', () => {
   it('names a search the server canceled in words, not with its code', () => {
     const line = rideCancelSummary(t, 'system', 'searching_abandoned');
-    expect(line).toBe('Sistema · La búsqueda se canceló porque la app estuvo cerrada o sin conexión unos minutos');
+    expect(line).toBe('Sistema · La búsqueda se canceló porque la app o la página estuvo cerrada o sin conexión unos minutos');
     expect(line).not.toContain('searching_abandoned');
   });
 
@@ -24,6 +24,9 @@ describe('rideCancelSummary', () => {
   it('turns the reason a person picked into words', () => {
     expect(rideCancelSummary(t, 'driver', 'no_show')).toBe('Conductor · El pasajero no apareció');
     expect(rideCancelSummary(t, 'staff', 'admin_cancel')).toBe('Soporte · Cancelado por el equipo de TriciGo');
+    // Codes older app builds sent, March to July 2026.
+    expect(rideCancelSummary(t, 'driver', 'passenger_no_show')).toBe('Conductor · El pasajero no apareció');
+    expect(rideCancelSummary(t, 'customer', 'user_canceled')).toBe('Pasajero · Cancelado por el pasajero');
   });
 
   it('keeps what an admin typed, and leaves out a code it does not know', () => {

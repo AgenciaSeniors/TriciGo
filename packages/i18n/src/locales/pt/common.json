@@ -15,7 +15,7 @@
     "breakdown": "Pane no veículo",
     "safety": "Por segurança",
     "emergency": "Emergência",
-    "searching_abandoned": "A busca foi cancelada porque o app ficou fechado ou sem conexão por alguns minutos",
+    "searching_abandoned": "A busca foi cancelada porque o app ou a página ficaram fechados ou sem conexão por alguns minutos",
     "searching_abandoned_scheduled": "A viagem agendada foi cancelada porque nenhum motorista a aceitou a tempo",
     "stale_pre_pickup_auto_canceled": "Cancelada porque o motorista demorou demais para chegar ao embarque",
     "stale_arrived_pickup_no_pickup": "Cancelada porque a viagem não começou depois que o motorista chegou",
@@ -28,7 +28,9 @@
     "admin_cancel": "Cancelada pela equipe da TriciGo",
     "rider_canceled": "Cancelada pelo passageiro",
     "moto_deportiva_fallback": "Trocada por Moto",
-    "delivery_details_failed": "Não foi possível salvar os dados da entrega"
+    "delivery_details_failed": "Não foi possível salvar os dados da entrega",
+    "passenger_no_show": "O passageiro não apareceu",
+    "user_canceled": "Cancelada pelo passageiro"
   },
   "loading": "Carregando...",
   "error": "Ocorreu um erro",

@@ -15,7 +15,7 @@
     "breakdown": "Vehicle breakdown",
     "safety": "For safety reasons",
     "emergency": "Emergency",
-    "searching_abandoned": "The search was canceled because the app was closed or offline for a few minutes",
+    "searching_abandoned": "The search was canceled because the app or the page was closed or offline for a few minutes",
     "searching_abandoned_scheduled": "The scheduled ride was canceled because no driver took it in time",
     "stale_pre_pickup_auto_canceled": "Canceled because the driver took too long to reach the pickup",
     "stale_arrived_pickup_no_pickup": "Canceled because the ride did not start after the driver arrived",
@@ -28,7 +28,9 @@
     "admin_cancel": "Canceled by the TriciGo team",
     "rider_canceled": "Canceled by the passenger",
     "moto_deportiva_fallback": "Switched to Moto",
-    "delivery_details_failed": "The delivery details could not be saved"
+    "delivery_details_failed": "The delivery details could not be saved",
+    "passenger_no_show": "The passenger did not show up",
+    "user_canceled": "Canceled by the passenger"
   },
   "loading": "Loading...",
   "error": "An error occurred",

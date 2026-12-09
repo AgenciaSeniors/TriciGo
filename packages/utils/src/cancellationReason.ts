@@ -44,10 +44,18 @@ export type AppCancellationReason =
   /** A delivery whose package details could not be saved after the ride. */
   | 'delivery_details_failed';
 
+/** Codes older app builds sent, still in rides of that time. */
+export type LegacyCancellationReason =
+  /** The driver's "El pasajero no apareció" button, March to July 2026 (now `no_show`, #768). */
+  | 'passenger_no_show'
+  /** The rider's cancel sheet, March to July 2026 (now a reason code, #768). */
+  | 'user_canceled';
+
 export type KnownCancellationReason =
   | CancellationReasonCode
   | ServerCancellationReason
-  | AppCancellationReason;
+  | AppCancellationReason
+  | LegacyCancellationReason;
 
 /**
  * The Spanish sentence for each known code: what the screens show when the
@@ -66,7 +74,7 @@ export const CANCELLATION_REASON_TEXT: Record<KnownCancellationReason, string> =
   breakdown: 'Avería del vehículo',
   safety: 'Por seguridad',
   emergency: 'Emergencia',
-  searching_abandoned: 'La búsqueda se canceló porque la app estuvo cerrada o sin conexión unos minutos',
+  searching_abandoned: 'La búsqueda se canceló porque la app o la página estuvo cerrada o sin conexión unos minutos',
   stale_pre_pickup_auto_canceled: 'Se canceló porque el conductor tardó demasiado en llegar a la recogida',
   stale_arrived_pickup_no_pickup: 'Se canceló porque el viaje no empezó después de que el conductor llegó',
   stale_in_progress_auto_canceled: 'Se canceló porque el viaje llevaba demasiadas horas en curso',
@@ -79,6 +87,8 @@ export const CANCELLATION_REASON_TEXT: Record<KnownCancellationReason, string> =
   rider_canceled: 'Cancelado por el pasajero',
   moto_deportiva_fallback: 'Se cambió a Moto',
   delivery_details_failed: 'No se pudieron guardar los datos del envío',
+  passenger_no_show: 'El pasajero no apareció',
+  user_canceled: 'Cancelado por el pasajero',
 };
 
 /**

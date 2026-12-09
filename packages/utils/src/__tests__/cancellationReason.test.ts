@@ -40,7 +40,7 @@ const ALL_KEYS = [...Object.keys(CANCELLATION_REASON_TEXT), 'searching_abandoned
 describe('cancellationReasonText', () => {
   it('turns the code the server writes when nobody watched the search into a sentence', () => {
     const text = cancellationReasonText('searching_abandoned', spanish);
-    expect(text).toBe('La búsqueda se canceló porque la app estuvo cerrada o sin conexión unos minutos');
+    expect(text).toBe('La búsqueda se canceló porque la app o la página estuvo cerrada o sin conexión unos minutos');
     expect(text).not.toContain('searching_abandoned');
   });
 
@@ -63,6 +63,12 @@ describe('cancellationReasonText', () => {
       expect(isKnownCancellationReason(code)).toBe(true);
       expect(cancellationReasonText(code, spanish)).toBe(CANCELLATION_REASON_TEXT[code]);
     }
+  });
+
+  it('names the codes older app builds sent (March to July 2026) like their current ones', () => {
+    // #768 replaced them; rides of that time still hold them, and an unknown code would be hidden.
+    expect(cancellationReasonText('passenger_no_show', spanish)).toBe(cancellationReasonText('no_show', spanish));
+    expect(cancellationReasonText('user_canceled', spanish)).toBe(cancellationReasonText('rider_canceled', spanish));
   });
 
   it('never shows a known code as stored', () => {
