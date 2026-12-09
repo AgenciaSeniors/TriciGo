@@ -3,7 +3,7 @@ import * as Speech from 'expo-speech';
 import {
   fetchNavigationRoute,
   haversineDistance,
-  projectPointOnPolyline,
+  projectPointOnPolylineWithin,
   computeManeuverAlongDistances,
   buildSpokenInstruction,
   buildSpokenInstructionWithDistance,
@@ -13,6 +13,7 @@ import {
   type NavigationRouteResult,
   type GeoPoint,
   type RouteLegMeasure,
+  type RouteWindow,
   type TripLeg,
 } from '@tricigo/utils';
 
@@ -38,6 +39,14 @@ import {
 const PRE_ANNOUNCE_DISTANCE_M = 200;
 const IMMINENT_ANNOUNCE_DISTANCE_M = 50;
 const STEP_ADVANCE_THRESHOLD_M = 20;
+
+/**
+ * TG-78: how far past the end of the next step the driver is still looked for on the
+ * route. Covers passing two short steps between two GPS fixes; a later pass over the same
+ * place (a loop that crosses itself) is further on than that.
+ */
+const WINDOW_PAST_NEXT_STEP_M = 50;
+
 /**
  * Re-route when driver deviates more than this distance from route.
  * BUG-298: lowered from 50 to 35m. Cuban urban driving has many parallel
@@ -220,6 +229,26 @@ export function useInAppNavigation(
     [route],
   );
 
+  /**
+   * Where on the route the driver can be: from the current step's maneuver (less the
+   * advance threshold, which lets a step start up to that much before its maneuver) to a
+   * little past the end of the next step. The projection looks only there, so a route that
+   * passes a place twice (out to a stop and back the same way, a loop that crosses itself)
+   * is followed on the pass the driver is on (TG-78 cross-review). A fix that is not near
+   * the window (the app was in the background) is looked for further on before it counts
+   * as off the route. Step tracking and what is left both use it.
+   */
+  const fromAlongM = Math.max(0, (maneuverAlongM[currentStepIndex] ?? 0) - STEP_ADVANCE_THRESHOLD_M);
+  const nextStepEndM = maneuverAlongM[currentStepIndex + 2];
+  const routeWindow = useMemo<RouteWindow>(
+    () => ({
+      fromM: fromAlongM,
+      toM: nextStepEndM != null ? nextStepEndM + WINDOW_PAST_NEXT_STEP_M : undefined,
+      nearM: REROUTE_THRESHOLD_M,
+    }),
+    [fromAlongM, nextStepEndM],
+  );
+
   // TG-78: what is left is measured from the driver's projection on the route, with
   // every GPS fix. It used to be the sum of the steps from the current one on, which
   // did not move while driving a step and kept the whole first step («24 m · 0 min»).
@@ -227,8 +256,13 @@ export function useInAppNavigation(
   const driverLng = driverLocation?.longitude;
   const progress = useMemo<RouteLegMeasure | null>(() => {
     if (!route || driverLat == null || driverLng == null) return null;
-    return measureLegAlongRoute({ latitude: driverLat, longitude: driverLng }, route.coordinates, route.duration_s);
-  }, [route, driverLat, driverLng]);
+    return measureLegAlongRoute(
+      { latitude: driverLat, longitude: driverLng },
+      route.coordinates,
+      route.duration_s,
+      routeWindow,
+    );
+  }, [route, driverLat, driverLng, routeWindow]);
   const remainingDistance_m = progress?.distanceM ?? 0;
   const remainingDuration_s = progress?.durationS ?? 0;
 
@@ -311,11 +345,15 @@ export function useInAppNavigation(
     }
   }, [isNavigating, driverLocation, fetchRoute, resetAnnouncements]);
 
-  const stopNavigation = useCallback(() => {
-    // Any route still on its way, and any speech still queued, belongs to the
-    // navigation being stopped.
+  /**
+   * Ends the navigation; what it is saying is left alone. The end of the route uses it
+   * directly: the phrase about the arrival may still be queued behind a Speech.stop(),
+   * and a stop dropped it when the arrival announce and the end came with the same GPS
+   * fix (TG-78 cross-review).
+   */
+  const clearNavigation = useCallback(() => {
+    // Any route still on its way belongs to the navigation that ended.
     requestSeqRef.current += 1;
-    speechEpochRef.current += 1;
     setIsNavigating(false);
     setIsLoading(false);
     setIsRerouting(false);
@@ -329,9 +367,15 @@ export function useInAppNavigation(
     navWpKeyRef.current = '';
     introPendingRef.current = false;
     resetAnnouncements();
-    // Cancel any pending utterance when navigation ends.
-    Speech.stop().catch(() => {});
   }, [resetAnnouncements]);
+
+  const stopNavigation = useCallback(() => {
+    // Any speech still queued belongs to the navigation being stopped, and what it is
+    // saying is cut.
+    speechEpochRef.current += 1;
+    clearNavigation();
+    Speech.stop().catch(() => {});
+  }, [clearNavigation]);
 
   /**
    * BUG-278: Depart announcement on navigation start.
@@ -392,7 +436,8 @@ export function useInAppNavigation(
 
   /**
    * BUG-278: distance-aware voice + step advance. Distances are measured
-   * ALONG the route (arc-length via `projectPointOnPolyline`), not straight-
+   * ALONG the route (arc-length via `projectPointOnPolylineWithin`, around the current
+   * step: a place passed twice is followed on the right pass), not straight-
    * line to a maneuver point — the latter mis-fires on Cuba's dense parallel
    * streets (a driver one block over is <50 m straight from a turn they're
    * not approaching).
@@ -423,7 +468,7 @@ export function useInAppNavigation(
     const routePolyline: GeoPoint[] = routeCoords.map(
       (pair: [number, number]) => ({ latitude: pair[0], longitude: pair[1] }),
     );
-    const proj = projectPointOnPolyline(driverLocation, routePolyline);
+    const proj = projectPointOnPolylineWithin(driverLocation, routePolyline, routeWindow);
     const driverAlongM = proj.distanceAlongRouteM;
     const driftM = haversineDistance(driverLocation, proj.projectedPoint);
     const onRoute = driftM <= REROUTE_THRESHOLD_M;
@@ -488,13 +533,14 @@ export function useInAppNavigation(
       if (reachedEnd) {
         // TG-78: the driver has not tapped «Llegué» yet, so the end of the route says
         // the arrival is coming and names the leg's point («Llegaste a tu destino» also
-        // played at the pickup). Built before the stop clears the leg, said after it:
-        // it is the last thing this navigation says.
+        // played at the pickup). Built before the end clears the leg. If it was already
+        // announced, that phrase is let finish (a stop would cut it, or drop it if it was
+        // still queued); if not, it is the last thing this navigation says.
         const arrivalText =
           voiceEnabledRef.current && imminentAnnouncedStepRef.current !== currentStepIndex
             ? buildSpokenInstruction(lastStep, legRef.current)
             : '';
-        stopNavigation();
+        clearNavigation();
         if (arrivalText) speakAfterStop(arrivalText);
         return;
       }
@@ -533,7 +579,7 @@ export function useInAppNavigation(
           if (seq === requestSeqRef.current) setIsRerouting(false);
         });
     }
-  }, [driverLocation, isNavigating, route, steps, currentStepIndex, maneuverAlongM, fetchRoute, stopNavigation, isRerouting, resetAnnouncements, speakAfterStop]);
+  }, [driverLocation, isNavigating, route, steps, currentStepIndex, maneuverAlongM, routeWindow, fetchRoute, clearNavigation, isRerouting, resetAnnouncements, speakAfterStop]);
 
   return {
     isNavigating,

@@ -236,6 +236,100 @@ export function projectPointOnPolyline(
 }
 
 /**
+ * Where on a route to look for a point, in metres along it.
+ *
+ * A route that passes a place twice (out to a stop and back the same way, a loop that
+ * crosses itself) has two points at the same distance from the driver, and the projection
+ * over the whole line takes the first. On the way back it put the driver, and the arrival
+ * maneuver, on the way out: what was left jumped back to the whole route, and the
+ * navigation stopped at the turnaround as if it had arrived (TG-78 cross-review). The
+ * navigation knows where the driver can be (from the current step on, not far past the
+ * next one) and looks only there.
+ */
+export interface RouteWindow {
+  /** Default: the start of the line. Nothing before it is looked at. */
+  fromM?: number;
+  /** Default: the end of the line. */
+  toM?: number;
+  /**
+   * If the point is further than this from the window, the rest of the line after it is
+   * looked at too: a GPS fix that skipped past the window (the app was in the background)
+   * is followed on the route instead of read as a detour. Default: never.
+   */
+  nearM?: number;
+}
+
+/**
+ * projectPointOnPolyline, only over the window (see RouteWindow). A point outside it
+ * projects onto its nearest end, unless `nearM` lets the rest of the line ahead count.
+ */
+export function projectPointOnPolylineWithin(
+  point: GeoPoint,
+  polyline: GeoPoint[],
+  window: RouteWindow = {},
+): { segmentIndex: number; projectedPoint: GeoPoint; distanceAlongRouteM: number } {
+  const fromM = window.fromM ?? 0;
+  const inWindow = projectOnPart(point, polyline, fromM, window.toM ?? Number.POSITIVE_INFINITY);
+  const nearM = window.nearM;
+  if (nearM == null || !(haversineDistance(point, inWindow.projectedPoint) > nearM)) return inWindow;
+  const ahead = projectOnPart(point, polyline, fromM, Number.POSITIVE_INFINITY);
+  return haversineDistance(point, ahead.projectedPoint) < haversineDistance(point, inWindow.projectedPoint)
+    ? ahead
+    : inWindow;
+}
+
+/** projectPointOnPolyline over the part of the line between `fromAlongM` and `toAlongM`. */
+function projectOnPart(
+  point: GeoPoint,
+  polyline: GeoPoint[],
+  fromAlongM: number,
+  toAlongM: number,
+): { segmentIndex: number; projectedPoint: GeoPoint; distanceAlongRouteM: number } {
+  if (polyline.length < 2) return projectPointOnPolyline(point, polyline);
+  // Length along the line at each vertex.
+  const at: number[] = [0];
+  for (let i = 0; i < polyline.length - 1; i++) {
+    at.push(at[i]! + haversineDistance(polyline[i]!, polyline[i + 1]!));
+  }
+  const total = at[at.length - 1]!;
+  const from = Math.min(total, Math.max(0, Number.isFinite(fromAlongM) ? fromAlongM : 0));
+  const to = Math.max(from, Math.min(total, Number.isNaN(toAlongM) ? total : toAlongM));
+  if (from === 0 && to === total) return projectPointOnPolyline(point, polyline);
+
+  // The point at `m` metres along the line, and the segment it is on.
+  const pointAt = (m: number): { index: number; point: GeoPoint } => {
+    if (m <= 0) return { index: 0, point: polyline[0]! };
+    if (m >= total) return { index: polyline.length - 2, point: polyline[polyline.length - 1]! };
+    let i = 0;
+    while (i < polyline.length - 2 && at[i + 1]! <= m) i++;
+    const a = polyline[i]!;
+    const b = polyline[i + 1]!;
+    const length = at[i + 1]! - at[i]!;
+    const f = length > 0 ? (m - at[i]!) / length : 0;
+    return {
+      index: i,
+      point: {
+        latitude: a.latitude + (b.latitude - a.latitude) * f,
+        longitude: a.longitude + (b.longitude - a.longitude) * f,
+      },
+    };
+  };
+
+  const start = pointAt(from);
+  if (to - from < 1e-6) {
+    return { segmentIndex: start.index, projectedPoint: start.point, distanceAlongRouteM: from };
+  }
+  const end = pointAt(to);
+  const part = [start.point, ...polyline.slice(start.index + 1, end.index + 1), end.point];
+  const projection = projectPointOnPolyline(point, part);
+  return {
+    segmentIndex: start.index + projection.segmentIndex,
+    projectedPoint: projection.projectedPoint,
+    distanceAlongRouteM: from + projection.distanceAlongRouteM,
+  };
+}
+
+/**
  * Initial spherical bearing from `from` to `to` in degrees
  * (0=N, 90=E, 180=S, 270=W).
  *

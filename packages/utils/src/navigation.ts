@@ -13,7 +13,7 @@
  *      tracking uses arc-length instead of straight-line distance to a
  *      point — which mis-fires on Cuba's dense parallel-street grid.
  */
-import { projectPointOnPolyline, type NavigationStep, type GeoPoint } from './geo';
+import { projectPointOnPolylineWithin, type NavigationStep, type GeoPoint } from './geo';
 import type { TripLeg } from './tripLeg';
 
 /**
@@ -174,7 +174,9 @@ export function computeManeuverAlongDistances(
     if (!m || !Number.isFinite(m[0]) || !Number.isFinite(m[1])) {
       return prev; // unknown point → keep previous (don't jump the tracker)
     }
-    const along = projectPointOnPolyline({ latitude: m[0], longitude: m[1] }, polyline).distanceAlongRouteM;
+    // Each maneuver is ahead of the previous one: on a route that comes back the same way,
+    // the arrival is at the end, not at the way out (TG-78).
+    const along = projectPointOnPolylineWithin({ latitude: m[0], longitude: m[1] }, polyline, { fromM: prev }).distanceAlongRouteM;
     prev = Math.max(prev, along);
     return prev;
   });

@@ -9,7 +9,13 @@
  * LegProgress: measured along the navigation route while it runs toward the
  * leg's point, otherwise estimated from the same GPS fix.
  */
-import { estimateRoadDistance, haversineDistance, projectPointOnPolyline, type GeoPoint } from './geo';
+import {
+  estimateRoadDistance,
+  haversineDistance,
+  projectPointOnPolylineWithin,
+  type GeoPoint,
+  type RouteWindow,
+} from './geo';
 
 /** The point a leg ends at: the passenger's pickup or the ride's destination. */
 export type TripLeg = 'pickup' | 'dropoff';
@@ -79,11 +85,16 @@ function usable(p: GeoPoint | null | undefined): p is GeoPoint {
  * it: the straight line to the projected point is added, counted like the estimate
  * counts one. Without it, a driver 800 m beside a misplaced pin projects onto the
  * route's end and reads «0 m» (TG-78 money review).
+ *
+ * `window`: where on the route the navigation knows the driver can be (RouteWindow), so a
+ * route that passes a place twice is measured on the pass the driver is on (TG-78
+ * cross-review). By default, the whole route.
  */
 export function measureLegAlongRoute(
   driver: GeoPoint | null | undefined,
   coordinates: ReadonlyArray<readonly [number, number]>,
   routeDurationS: number,
+  window: RouteWindow = {},
 ): RouteLegMeasure | null {
   if (!usable(driver) || coordinates.length < 2) return null;
   const line: GeoPoint[] = coordinates.map(([latitude, longitude]) => ({ latitude, longitude }));
@@ -91,7 +102,7 @@ export function measureLegAlongRoute(
   let totalM = 0;
   for (let i = 0; i < line.length - 1; i++) totalM += haversineDistance(line[i]!, line[i + 1]!);
   if (!(totalM > 0)) return null;
-  const projection = projectPointOnPolyline(driver, line);
+  const projection = projectPointOnPolylineWithin(driver, line, window);
   const alongM = Math.min(totalM, projection.distanceAlongRouteM);
   const leftOnRouteM = Math.max(0, totalM - alongM);
   const backToRouteM = estimateRoadDistance(haversineDistance(driver, projection.projectedPoint));

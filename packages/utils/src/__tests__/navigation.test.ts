@@ -194,6 +194,24 @@ describe('computeManeuverAlongDistances', () => {
     expect(along[1]).toBeGreaterThanOrEqual(along[0]!);
   });
 
+  it('on a route that comes back the same way, the arrival is at the end, not at the way out', () => {
+    // Out to a turnaround and back to the start along the same street (TG-78 cross-review):
+    // the arrival projected onto the way out sat at the turnaround, and the navigation
+    // stopped there as if it had arrived.
+    const outAndBack: [number, number][] = [
+      [23.13, -82.380], [23.13, -82.379], [23.13, -82.378], [23.13, -82.379], [23.13, -82.380],
+    ];
+    const steps: NavigationStep[] = [
+      mk({ maneuver_type: 'depart', maneuver_location: [23.13, -82.380] }),
+      mk({ maneuver_type: 'turn', maneuver_modifier: 'uturn', maneuver_location: [23.13, -82.378] }),
+      mk({ maneuver_type: 'arrive', maneuver_location: [23.13, -82.380] }),
+    ];
+    const along = computeManeuverAlongDistances(outAndBack, steps);
+    expect(along[1]).toBeGreaterThan(200);
+    expect(along[1]).toBeLessThan(210);
+    expect(along[2]).toBeGreaterThan(405);
+  });
+
   it('is safe on a degenerate (single-point) route', () => {
     const steps: NavigationStep[] = [mk({}), mk({})];
     expect(computeManeuverAlongDistances([[23.13, -82.38]], steps)).toEqual([0, 0]);

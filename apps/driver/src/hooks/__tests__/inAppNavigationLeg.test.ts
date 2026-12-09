@@ -95,6 +95,41 @@ function northRoute(): NavigationRouteResult {
   };
 }
 
+/** Out to a turnaround at -82.378 and back to the start along the same street (≈ 409 m). */
+function outAndBackRoute(): NavigationRouteResult {
+  const coordinates: [number, number][] = [[LAT, -82.38], [LAT, -82.379], [LAT, -82.378], [LAT, -82.379], [LAT, -82.38]];
+  return {
+    coordinates,
+    distance_m: 409.6,
+    duration_s: 120,
+    steps: [
+      step({ maneuver_type: 'depart', name: 'Calle A', distance_m: 204.8, duration_s: 60, maneuver_location: [LAT, -82.38] }),
+      step({ maneuver_type: 'turn', maneuver_modifier: 'uturn', name: 'Calle A', distance_m: 204.8, duration_s: 60, maneuver_location: [LAT, -82.378] }),
+      step({ maneuver_type: 'arrive', maneuver_location: [LAT, -82.38] }),
+    ],
+  };
+}
+
+/**
+ * East along Calle A, north, west, then south along Calle D across Calle A at -82.378: a
+ * loop that crosses itself (≈ 1950 m).
+ */
+function loopRoute(): NavigationRouteResult {
+  return {
+    coordinates: [[LAT, -82.38], [LAT, -82.376], [23.134, -82.376], [23.134, -82.378], [23.126, -82.378]],
+    distance_m: 1950,
+    duration_s: 600,
+    steps: [
+      step({ maneuver_type: 'depart', name: 'Calle A', distance_m: 409.6, duration_s: 120, maneuver_location: [LAT, -82.38] }),
+      step({ maneuver_type: 'turn', maneuver_modifier: 'left', name: 'Calle B', distance_m: 445.3, duration_s: 130, maneuver_location: [LAT, -82.376] }),
+      step({ maneuver_type: 'turn', maneuver_modifier: 'left', name: 'Calle C', distance_m: 204.8, duration_s: 60, maneuver_location: [23.134, -82.376] }),
+      step({ maneuver_type: 'turn', maneuver_modifier: 'left', name: 'Calle D', distance_m: 890.6, duration_s: 290, maneuver_location: [23.134, -82.378] }),
+      step({ maneuver_type: 'arrive', maneuver_location: [23.126, -82.378] }),
+    ],
+  };
+}
+const LOOP_END: GeoPoint = { latitude: 23.126, longitude: -82.378 };
+
 const PICKUP = at(-82.376);
 const DROPOFF: GeoPoint = { latitude: 23.142, longitude: -82.38 };
 
@@ -223,6 +258,82 @@ describe('what is left is measured along the route, live', () => {
     expect(latest.nextManeuverDistance_m).toBeGreaterThan(95);
     expect(latest.nextManeuverDistance_m).toBeLessThan(110);
     expect(latest.progress?.distanceM).toBe(latest.remainingDistance_m);
+  });
+});
+
+describe('a route that comes back the same way (TG-78 cross-review)', () => {
+  it('follows the way back: no arrival at the turnaround, what is left shrinks to the end', async () => {
+    await act(async () => { void latest.startNavigation(at(-82.38), [], { leg: 'pickup' }); });
+    await answer(0, outAndBackRoute());
+
+    for (const lng of [-82.3795, -82.379, -82.3785, -82.37815, -82.378]) await moveTo(at(lng));
+    // At the turnaround: still navigating, nothing about arriving said yet.
+    expect(latest.isNavigating).toBe(true);
+    expect(speak.mock.calls.map((c) => String(c[0])).some((t) => /llegando/.test(t))).toBe(false);
+
+    await moveTo(at(-82.3785));
+    await moveTo(at(-82.379));
+    // A quarter of the route is left, not three quarters (the way out).
+    expect(latest.remainingDistance_m).toBeGreaterThan(90);
+    expect(latest.remainingDistance_m).toBeLessThan(115);
+
+    for (const lng of [-82.3795, -82.37985, -82.37995]) await moveTo(at(lng));
+    expect(latest.isNavigating).toBe(false);
+    expect(speak.mock.calls.map((c) => String(c[0])).some((t) => /Estás llegando al punto de recogida/.test(t))).toBe(true);
+  });
+});
+
+describe('a route that crosses itself (TG-78 cross-review)', () => {
+  it('near the crossing on the first pass, a GPS fix closer to the later pass does not jump ahead', async () => {
+    await act(async () => { void latest.startNavigation(LOOP_END, [], { leg: 'dropoff' }); });
+    await answer(0, loopRoute());
+
+    await moveTo(at(-82.3795));
+    await moveTo(at(-82.379));
+    // 3 m before the crossing and 4.5 m off Calle A: Calle D, two turns later, is closer.
+    await moveTo({ latitude: 23.13004, longitude: -82.37803 });
+    expect(latest.currentStep?.name).toBe('Calle A');
+    expect(latest.remainingDistance_m).toBeGreaterThan(1700);
+
+    await moveTo(at(-82.3775));
+    expect(latest.currentStep?.name).toBe('Calle A');
+    expect(latest.remainingDistance_m).toBeGreaterThan(1650);
+    expect(fetchNavigationRoute).toHaveBeenCalledTimes(1);
+  });
+
+  it('on the later pass, what is left is measured there and reaches the end', async () => {
+    await act(async () => { void latest.startNavigation(LOOP_END, [], { leg: 'dropoff' }); });
+    await answer(0, loopRoute());
+
+    const path: GeoPoint[] = [
+      at(-82.379), at(-82.377), at(-82.3762),
+      { latitude: 23.132, longitude: -82.376 }, { latitude: 23.1338, longitude: -82.376 },
+      { latitude: 23.134, longitude: -82.377 }, { latitude: 23.134, longitude: -82.3778 },
+      { latitude: 23.132, longitude: -82.378 },
+    ];
+    for (const p of path) await moveTo(p);
+    expect(latest.currentStep?.name).toBe('Calle D');
+
+    // At the crossing again, on Calle D: about 445 m are left, not the whole loop.
+    await moveTo(at(-82.378));
+    expect(latest.remainingDistance_m).toBeGreaterThan(420);
+    expect(latest.remainingDistance_m).toBeLessThan(470);
+
+    for (const lat of [23.128, 23.1265, 23.12615, 23.12605]) await moveTo({ latitude: lat, longitude: -82.378 });
+    expect(latest.isNavigating).toBe(false);
+    expect(fetchNavigationRoute).toHaveBeenCalledTimes(1);
+  });
+
+  it('a GPS fix far ahead on the route (the app was in the background) is followed, not rerouted', async () => {
+    await act(async () => { void latest.startNavigation(LOOP_END, [], { leg: 'dropoff' }); });
+    await answer(0, loopRoute());
+
+    await moveTo(at(-82.3795));
+    await moveTo({ latitude: 23.134, longitude: -82.377 });
+    expect(latest.currentStep?.name).toBe('Calle C');
+    expect(latest.remainingDistance_m).toBeGreaterThan(960);
+    expect(latest.remainingDistance_m).toBeLessThan(1020);
+    expect(fetchNavigationRoute).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -116,6 +116,44 @@ describe('measureLegAlongRoute — what is left along the navigation route', () 
     expect(m.distanceM).toBe(Math.round(haversineDistance(driver, { latitude: 23.13, longitude: -82.376 }) * 1.3));
   });
 
+  it('on a route that comes back the same way, measures on the pass the driver is on', () => {
+    // A → B → A along one street (TG-78 cross-review): back at A, what is left is 0, not
+    // the whole route.
+    const outAndBack: [number, number][] = [
+      [23.13, -82.38], [23.13, -82.379], [23.13, -82.378], [23.13, -82.379], [23.13, -82.38],
+    ];
+    const total = routeLength; // the same four 0.001° hops
+    const turnaround = total / 2;
+    // Ahead of the turnaround (where the navigation's current step starts).
+    const back = measureLegAlongRoute({ latitude: 23.13, longitude: -82.38 }, outAndBack, 240, { fromM: turnaround - 20 })!;
+    expect(back.distanceM).toBe(0);
+    const halfwayBack = measureLegAlongRoute({ latitude: 23.13, longitude: -82.379 }, outAndBack, 240, { fromM: turnaround - 20 })!;
+    expect(halfwayBack.distanceM).toBeCloseTo(total / 4, -1);
+    // The way out is measured as before.
+    const halfwayOut = measureLegAlongRoute({ latitude: 23.13, longitude: -82.379 }, outAndBack, 240)!;
+    expect(halfwayOut.distanceM).toBeCloseTo(total * 0.75, -1);
+  });
+
+  it('on a route that crosses itself, the crossing is measured on the later pass once there', () => {
+    // East 0.004°, north, west 0.002°, then south across the first street at -82.378.
+    const loop: [number, number][] = [
+      [23.13, -82.38], [23.13, -82.376], [23.134, -82.376], [23.134, -82.378], [23.126, -82.378],
+    ];
+    const pts = loop.map(([latitude, longitude]) => ({ latitude, longitude }));
+    const along = (k: number) => {
+      let m = 0;
+      for (let i = 0; i < k; i++) m += haversineDistance(pts[i]!, pts[i + 1]!);
+      return m;
+    };
+    const crossing = { latitude: 23.13, longitude: -82.378 };
+    const toEnd = haversineDistance(crossing, pts[4]!);
+    const onLastStreet = measureLegAlongRoute(crossing, loop, 600, { fromM: along(3) - 20 })!;
+    expect(onLastStreet.distanceM).toBeCloseTo(toEnd, -1);
+    // Without knowing where the driver is, the first pass wins: the whole loop from there.
+    const global = measureLegAlongRoute(crossing, loop, 600)!;
+    expect(global.distanceM).toBeGreaterThan(along(4) - along(1));
+  });
+
   it('without a route time, uses the urban speed', () => {
     const m = measureLegAlongRoute({ latitude: 23.13, longitude: -82.38 }, ROUTE, 0)!;
     expect(m.durationS).toBe(Math.round(routeLength / LEG_ESTIMATE_SPEED_MPS));
