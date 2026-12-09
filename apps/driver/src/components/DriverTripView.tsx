@@ -36,7 +36,11 @@ import {
   triggerHaptic,
   haversineDistance,
   isCargoRide,
+  isSamePoint,
+  legMinutes,
+  navigationLegFor,
   shouldOfferFinishRide,
+  FINISH_RIDE_RADIUS_M,
   riderExpectedFareCup,
   logger,
 } from '@tricigo/utils';
@@ -80,7 +84,6 @@ import { DeliveryPhotoSheet } from './DeliveryPhotoSheet';
 import { useTripAutoNavigation } from '@/hooks/useTripAutoNavigation';
 import { useNearDropoffPulse } from '@/hooks/useNearDropoffPulse';
 import { useWaypointProximity } from '@/hooks/useWaypointProximity';
-import { LiveDistanceHint } from './trip/LiveDistanceHint';
 import { GpsConsentBanner } from './trip/GpsConsentBanner';
 import { TripStepper } from './trip/TripStepper';
 import { RouteInfoCard } from './trip/RouteInfoCard';
@@ -477,7 +480,9 @@ export function DriverTripView() {
     inAppNav: {
       isNavigating: inAppNav.isNavigating,
       isLoading: inAppNav.isLoading,
+      destination: inAppNav.destination,
       startNavigation: inAppNav.startNavigation,
+      stopNavigation: inAppNav.stopNavigation,
       updateNavWaypoints: inAppNav.updateNavWaypoints,
     },
   });
@@ -549,10 +554,21 @@ export function DriverTripView() {
 
   const TRIP_STEPS = useTripSteps();
   const ACTION_LABELS = useActionLabels();
-  const { etaMinutes, distanceMeters, isCalculating } = useDriverETA({
+  // TG-78: one measurement of what is left of the current leg, shown the same in
+  // the title, the navigation banner and the far-pin sheet. Along the in-app
+  // navigation's route when it runs to this leg's point, else a straight-line
+  // estimate from the same position.
+  const { leg: etaLeg, progress: legProgress } = useDriverETA({
+    status: activeTrip?.status ?? null,
     pickupLocation: activeTrip?.pickup_location ?? null,
     dropoffLocation: activeTrip?.dropoff_location ?? null,
-    rideStatus: activeTrip?.status ?? null,
+    pendingStops: pendingNavWaypoints,
+    driverLocation,
+    navigation: {
+      isNavigating: inAppNav.isNavigating,
+      destination: inAppNav.destination,
+      progress: inAppNav.progress,
+    },
   });
 
   // Passenger identity for the in-ride sheet (name / avatar / rating).
@@ -666,6 +682,25 @@ export function DriverTripView() {
   // the component returns early.
   const [cancelReasonVisible, setCancelReasonVisible] = useState(false);
 
+  // The far-pin sheet (00537) answers a «Llegué al destino» the server rejected
+  // far from the pin. It closes by itself once that no longer holds: the driver
+  // is within the server's arrival radius of the pin, so the next tap goes
+  // through, or the ride left in_progress. Closing it this way is not the driver
+  // canceling: it does not go through dismissFarPinPrompt, which logs
+  // far_pin_override_canceled.
+  const farPinOpen = !!farPinPrompt;
+  const farPinDropoff = activeTrip?.dropoff_location ?? null;
+  const withinArrivalRadius =
+    !!driverLocation &&
+    !!farPinDropoff &&
+    haversineDistance(driverLocation, farPinDropoff) <= FINISH_RIDE_RADIUS_M;
+  useEffect(() => {
+    if (!farPinOpen) return;
+    if (activeTripStatus !== 'in_progress' || withinArrivalRadius) {
+      useDriverRideStore.getState().setFarPinPrompt(null);
+    }
+  }, [farPinOpen, activeTripStatus, withinArrivalRadius]);
+
   if (!activeTrip) return null;
 
   // Completed state
@@ -681,26 +716,18 @@ export function DriverTripView() {
 
   const actionLabel = ACTION_LABELS[activeTrip.status];
 
-  // Navigation target: pickup when heading to passenger, else the dropoff —
-  // the continuous trip nav threads through the pending stops on its own.
+  // Navigation target, by leg (TG-78): the pickup while heading to the passenger,
+  // the destination (through the pending stops) from the pickup on, nothing once
+  // the driver marked the arrival at the destination. useTripAutoNavigation stops
+  // a navigation toward any other point; until it does, its banner is hidden.
+  const navLeg = navigationLegFor(activeTrip.status);
   const navTarget =
-    activeTrip.status === 'accepted' || activeTrip.status === 'driver_en_route'
+    navLeg === 'pickup'
       ? activeTrip.pickup_location
-      : activeTrip.dropoff_location;
-  const isTripPhaseForNav =
-    activeTrip.status === 'in_progress' || activeTrip.status === 'arrived_at_destination';
-
-  // Live distance hint target type — pickup or dropoff
-  const liveHintTargetType: 'pickup' | 'dropoff' =
-    activeTrip.status === 'driver_en_route' || activeTrip.status === 'accepted'
-      ? 'pickup'
-      : 'dropoff';
-  const liveHintTarget =
-    liveHintTargetType === 'pickup'
-      ? activeTrip.pickup_location
-      : (activeTrip.status === 'in_progress' || activeTrip.status === 'arrived_at_destination')
+      : navLeg === 'dropoff'
         ? activeTrip.dropoff_location
         : null;
+  const showNavBanner = inAppNav.isNavigating && isSamePoint(inAppNav.destination, navTarget ?? null);
 
   // The dialog promises "Se registrará un reporte de emergencia". It used to
   // fire `createSOSReport` without awaiting it, behind an empty catch — so an
@@ -803,6 +830,47 @@ export function DriverTripView() {
     setCancelReasonVisible(true);
   };
 
+  // The far-pin sheet shows the title's distance, live (TG-78). It is open only
+  // during in_progress, where the leg is the destination.
+  const farPinDistanceM = etaLeg === 'dropoff' && legProgress ? legProgress.distanceM : null;
+
+  // The step's action, pinned to the bottom of the sheet (TG-78): in view at every
+  // snap point, and nothing that appears above it (the wait timer, a banner) can
+  // move it under a finger. At most one: the main button, or the stop's
+  // arrive / depart. A cargo photo step keeps its own sheet in the content.
+  const stepAction =
+    actionLabel && !(activeTrip.status === 'in_progress' && nextWaypoint) && !needsDeliveryPhoto && !needsPickupPhoto ? (
+      <Animated.View style={{ transform: [{ scale: nearDropoff ? pulseAnim : 1 }] }}>
+        <Button
+          title={actionLabel}
+          size="lg"
+          fullWidth
+          onPress={debouncedAdvanceStatus}
+          loading={isAdvancing}
+          disabled={isAdvancing || finishRide.busy}
+          style={{ backgroundColor: actionButtonColor, minHeight: 56 }}
+        />
+      </Animated.View>
+    ) : activeTrip.status === 'in_progress' && nextWaypoint && !isAtWaypoint ? (
+      <Button
+        title={t('trip.arrive_at_stop', { n: nextWaypoint.sort_order, defaultValue: `Llegué a Parada ${nextWaypoint.sort_order}` })}
+        variant="outline"
+        size="lg"
+        fullWidth
+        forceDark
+        onPress={handleArriveAtWaypoint}
+        loading={waypointLoading === nextWaypoint.id}
+      />
+    ) : activeTrip.status === 'in_progress' && isAtWaypoint && nextWaypoint ? (
+      <Button
+        title={t('trip.depart_from_stop', { n: nextWaypoint.sort_order, defaultValue: `Continuar desde Parada ${nextWaypoint.sort_order}` })}
+        size="lg"
+        fullWidth
+        onPress={handleDepartFromWaypoint}
+        loading={waypointLoading === nextWaypoint.id}
+      />
+    ) : null;
+
   return (
     <DraggableSheet
       // Round 5: smaller default sheet so the map dominates the view
@@ -819,6 +887,7 @@ export function DriverTripView() {
       // reaches the physical bottom edge — pad the toolbar clear of the
       // home indicator / gesture bar.
       bottomSafeArea
+      footer={stepAction}
       onChange={(_index: number) => {
         // Could track sheet position for analytics
       }}
@@ -828,26 +897,20 @@ export function DriverTripView() {
           with maxHeight 85%). Shift the sheet content down when nav is active
           so the primary action button stays tappable. On native, the sheet is
           a proper bottom drawer — no overlap, so padding only applies to web. */}
-      {Platform.OS === 'web' && inAppNav.isNavigating && (
+      {Platform.OS === 'web' && showNavBanner && (
         <View style={{ height: 180 }} aria-hidden />
       )}
 
-      {/* 0. Navigation overlay (when in-app nav active) */}
-      {inAppNav.isNavigating && (
+      {/* 0. Navigation overlay (when in-app nav runs for the current leg) */}
+      {showNavBanner && (
         <NavigationOverlay
           currentStep={inAppNav.currentStep}
           nextStep={inAppNav.nextStep}
-          remainingDistance_m={inAppNav.remainingDistance_m}
-          remainingDuration_s={inAppNav.remainingDuration_s}
+          progress={inAppNav.progress}
+          nextManeuverDistance_m={inAppNav.nextManeuverDistance_m}
+          leg={inAppNav.leg}
           isRerouting={inAppNav.isRerouting}
           onStop={inAppNav.stopNavigation}
-          destinationLabel={
-            activeTrip.status === 'driver_en_route' || activeTrip.status === 'accepted'
-              ? `Pickup: ${activeTrip.pickup_address}`
-              : nextWaypoint
-                ? `Próxima parada: Parada ${nextWaypoint.sort_order}`
-                : `Destino: ${activeTrip.dropoff_address}`
-          }
           voiceEnabled={voiceGuidanceEnabled}
           onToggleVoice={() => setVoiceGuidanceEnabled(!voiceGuidanceEnabled)}
         />
@@ -886,29 +949,29 @@ export function DriverTripView() {
           const isAtPickup = status === 'arrived_at_pickup';
           const isOnTrip = status === 'in_progress';
           const isAtDest = status === 'arrived_at_destination';
-          // Primary line: status-specific summary
+          // Primary line: status-specific summary. The minutes and the distance
+          // are the leg's measurement (TG-78), the same the navigation banner
+          // shows; «Llegaste…» only once the driver marked the arrival.
+          const legMin = legProgress ? legMinutes(legProgress.durationS) : null;
           let primary: string;
           if (isToPickup) {
-            primary = etaMinutes !== null
-              ? t('trip.eta_driver_to_pickup', { minutes: etaMinutes, defaultValue: `~${etaMinutes} min al pickup` })
+            primary = legMin !== null
+              ? t('trip.eta_driver_to_pickup', { minutes: legMin, defaultValue: `~${legMin} min al pickup` })
               : t('trip.heading_to_pickup', { defaultValue: 'En camino al pickup' });
           } else if (isAtPickup) {
             primary = t('trip.eta_driver_arrived', { defaultValue: 'Llegaste al pickup' });
           } else if (isOnTrip) {
-            primary = etaMinutes !== null
-              ? t('trip.eta_to_destination', { minutes: etaMinutes, defaultValue: `~${etaMinutes} min al destino` })
+            primary = legMin !== null
+              ? t('trip.eta_to_destination', { minutes: legMin, defaultValue: `~${legMin} min al destino` })
               : t('trip.heading_to_destination', { defaultValue: 'En camino al destino' });
           } else if (isAtDest) {
             primary = t('trip.arrived_at_destination', { defaultValue: 'Llegaste al destino' });
           } else {
             primary = t('trip.in_progress', { defaultValue: 'Viaje activo' });
           }
-          // Append remaining road distance (locale-neutral "1.2 km" / "500 m")
-          // while navigating to a target. distanceMeters comes from the same
-          // throttled OSRM fetch the ETA uses — no extra network. Shown only
-          // when we actually have a positive distance (skips arrived phases).
-          if ((isToPickup || isOnTrip) && etaMinutes !== null && distanceMeters != null && distanceMeters > 0) {
-            primary = `${primary} · ${formatDistance(distanceMeters)}`;
+          // What is left of the leg (locale-neutral "1.2 km" / "500 m").
+          if ((isToPickup || isOnTrip) && legProgress) {
+            primary = `${primary} · ${formatDistance(legProgress.distanceM)}`;
           }
           // Secondary line: relevant address (pickup or dropoff)
           const secondaryAddress = (isToPickup || isAtPickup)
@@ -999,31 +1062,9 @@ export function DriverTripView() {
         />
       ) : null}
 
-      {/* BUG-244 polish: live distance hint + GPS health detection. */}
-      <LiveDistanceHint
-        driverLocation={driverLocation}
-        target={liveHintTarget ?? null}
-        targetType={liveHintTargetType}
-      />
-
       {/* While the passenger has not answered, keep a way back to the sheet even away from the destination. */}
       {(offerFinish || finishRide.phase === 'awaiting_rider') && (
         <FinishRideBanner onPress={() => openFinish(false)} disabled={isAdvancing || finishRide.busy} />
-      )}
-
-      {/* 1. Action button — color-coded by phase, always visible at top */}
-      {actionLabel && !(activeTrip.status === 'in_progress' && nextWaypoint) && !needsDeliveryPhoto && !needsPickupPhoto && (
-        <Animated.View style={{ transform: [{ scale: nearDropoff ? pulseAnim : 1 }], marginBottom: 8 }}>
-          <Button
-            title={actionLabel}
-            size="lg"
-            fullWidth
-            onPress={debouncedAdvanceStatus}
-            loading={isAdvancing}
-            disabled={isAdvancing || finishRide.busy}
-            style={{ backgroundColor: actionButtonColor, minHeight: 56 }}
-          />
-        </Animated.View>
       )}
 
       {/* BUG-246: GPS unavailable + rider consent state */}
@@ -1033,30 +1074,6 @@ export function DriverTripView() {
         driverGpsStatus={activeTrip.driver_gps_status}
         rideStatus={activeTrip.status}
       />
-
-      {/* Waypoint action buttons (arrive / depart) */}
-      {activeTrip.status === 'in_progress' && nextWaypoint && !isAtWaypoint && (
-        <Button
-          title={t('trip.arrive_at_stop', { n: nextWaypoint.sort_order, defaultValue: `Llegué a Parada ${nextWaypoint.sort_order}` })}
-          variant="outline"
-          size="lg"
-          fullWidth
-          forceDark
-          onPress={handleArriveAtWaypoint}
-          loading={waypointLoading === nextWaypoint.id}
-          className="mb-2"
-        />
-      )}
-      {activeTrip.status === 'in_progress' && isAtWaypoint && nextWaypoint && (
-        <Button
-          title={t('trip.depart_from_stop', { n: nextWaypoint.sort_order, defaultValue: `Continuar desde Parada ${nextWaypoint.sort_order}` })}
-          size="lg"
-          fullWidth
-          onPress={handleDepartFromWaypoint}
-          loading={waypointLoading === nextWaypoint.id}
-          className="mb-2"
-        />
-      )}
 
       {/* Pickup photo required when arriving at pickup for cargo ride */}
       {needsPickupPhoto && (
@@ -1105,7 +1122,9 @@ export function DriverTripView() {
       <TripActionToolbar
         navTarget={navTarget ?? null}
         inAppNavActive={inAppNav.isNavigating}
-        onStartInAppNav={(target) => inAppNav.startNavigation(target, isTripPhaseForNav ? pendingNavWaypoints : [])}
+        onStartInAppNav={(target) =>
+          inAppNav.startNavigation(target, navLeg === 'dropoff' ? pendingNavWaypoints : [], { leg: navLeg })
+        }
         onSOS={handleSOS}
         rideId={activeTrip.id}
         riderPhone={riderInfo?.phone ?? null}
@@ -1314,13 +1333,13 @@ export function DriverTripView() {
               {t('trip.far_pin_title', { defaultValue: 'Estás lejos del destino marcado' })}
             </Text>
             <Text variant="body" style={{ color: midnightEmber.map.text.secondary, marginBottom: 20 }}>
-              {farPinPrompt?.distanceM != null
+              {farPinDistanceM != null
                 ? t('trip.far_pin_body_distance', {
-                    defaultValue: 'Estás a {{distance}} m del pin. Si el pasajero ya llegó a su destino real, puedes finalizar aquí. El destino marcado estaba mal ubicado.',
-                    distance: farPinPrompt.distanceM,
+                    defaultValue: 'El destino marcado está a {{distance}}. Si el pasajero ya llegó a su destino real, puedes finalizar aquí.',
+                    distance: formatDistance(farPinDistanceM),
                   })
                 : t('trip.far_pin_body', {
-                    defaultValue: 'Si el pasajero ya llegó a su destino real, puedes finalizar aquí. El destino marcado estaba mal ubicado.',
+                    defaultValue: 'Si el pasajero ya llegó a su destino real, puedes finalizar aquí.',
                   })}
             </Text>
             <Pressable

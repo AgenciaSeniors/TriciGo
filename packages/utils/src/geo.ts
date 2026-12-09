@@ -610,7 +610,8 @@ export interface NavigationStep {
   /**
    * 0-based index of the passenger waypoint this step ARRIVES at — the
    * "arrive" maneuver ending a non-final leg in a multi-stop route. Used to
-   * announce "Llegaste a la Parada N" instead of "Llegaste a tu destino".
+   * name the stop ("Estás llegando a la Parada N", "Llegada a la parada N")
+   * instead of the destination.
    * Undefined for normal turn steps and for the final dropoff arrival.
    */
   waypoint_index?: number;
