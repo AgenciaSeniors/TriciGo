@@ -6,7 +6,7 @@ import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n';
 import { AppError, getSupabaseClient, rideService, deliveryService, reviewService, nearbyService, trustedContactService, incidentService, notificationService, useFeatureFlag } from '@tricigo/api';
-import { formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback } from '@tricigo/utils';
+import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback } from '@tricigo/utils';
 import type { RideWithDriver, RideStatus, Waypoint } from '@tricigo/types';
 import { useDriverPosition } from '../../../hooks/useDriverPosition';
 import { useRiderLocationSharing } from '../../../hooks/useRiderLocationSharing';
@@ -775,6 +775,8 @@ export default function TrackRidePage() {
 
   const currentStepIdx = statusSteps.findIndex((s) => s.key === ride.status);
   const isCanceled = ride.status === 'canceled';
+  // TG-98: a code the server or an app stored becomes a sentence; never print it raw.
+  const cancelReason = isCanceled ? cancellationReasonText(ride.cancellation_reason, t, ride) : null;
   const isDisputed = ride.status === 'disputed';
   const isTerminal = isCanceled || isDisputed || ride.status === 'completed';
 
@@ -910,8 +912,8 @@ export default function TrackRidePage() {
             <div className="track-canceled-card track-card">
               <div className="track-canceled-icon"><IconX /></div>
               <div className="track-canceled-title">{t('track.canceled', { defaultValue: 'Viaje cancelado' })}</div>
-              {ride.cancellation_reason && (
-                <div className="track-canceled-reason">{ride.cancellation_reason}</div>
+              {cancelReason && (
+                <div className="track-canceled-reason">{cancelReason}</div>
               )}
             </div>
           ) : isDisputed ? (

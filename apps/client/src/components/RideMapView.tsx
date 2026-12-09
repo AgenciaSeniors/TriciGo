@@ -118,6 +118,10 @@ interface RideMapViewProps {
 // when the demo flag is on (see config/demo.ts + docs/DEMO_MODE.md).
 const HAVANA_CENTER: [number, number] = getMapFallbackCoordLngLat();
 
+function isFinitePoint(c: GeoPoint | null | undefined): c is GeoPoint {
+  return !!c && Number.isFinite(c.latitude) && Number.isFinite(c.longitude);
+}
+
 /* Ant-march dash animation — 28 frames (interpolated from web's 14 for smoother motion) */
 const DASH_SEQUENCE: number[][] = [
   [0, 4, 3], [0.25, 4, 2.75], [0.5, 4, 2.5], [0.75, 4, 2.25],
@@ -552,12 +556,16 @@ function RideMapViewInner({
 
   // Build route GeoJSON from the part of the route still ahead
   const routeGeoJSON = useMemo(() => {
-    if (!routeAhead || routeAhead.length < 2) return null;
+    // TG-82: a point with an undefined coordinate in the LineString makes
+    // RNMBXShapeSource fail. Only finite points are drawn (a route that is
+    // not cut, such as the ride detail's trail, comes through as it is).
+    const valid = routeAhead?.filter(isFinitePoint) ?? [];
+    if (valid.length < 2) return null;
     return {
       type: 'Feature' as const,
       geometry: {
         type: 'LineString' as const,
-        coordinates: routeAhead.map(c => [c.longitude, c.latitude]),
+        coordinates: valid.map(c => [c.longitude, c.latitude]),
       },
       properties: {},
     };
@@ -696,8 +704,12 @@ function RideMapViewInner({
     // sit outside the initial viewport — that's fine, the user can pan
     // to find them, and we show driver→pickup route as a separate hint.
     const allCoords: [number, number][] = [];
-    if (routeCoordinates && routeCoordinates.length > 0) {
-      routeCoordinates.forEach((c) => allCoords.push(toCoord(c)));
+    // toCoord turns a missing coordinate into the fallback centre, so an
+    // unreadable route used to fit the camera to the wrong part of the city
+    // (TG-82). Only finite route points count.
+    const validRoute = routeCoordinates?.filter(isFinitePoint) ?? [];
+    if (validRoute.length > 0) {
+      validRoute.forEach((c) => allCoords.push(toCoord(c)));
     } else {
       if (pickupLocation) allCoords.push(toCoord(pickupLocation));
       if (dropoffLocation) allCoords.push(toCoord(dropoffLocation));
