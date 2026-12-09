@@ -3336,6 +3336,19 @@ Cada mañana, cada cuenta con rol de panel (super_admin, admin, marketing) recib
 4. **Verificación de entrega**: `sms_log` (envío aceptado) + `sms_deliveries` join por `request_id=twilio_sid` (DLR real) + `net._http_response` (respuesta de la EF). `share_access_log` registra aperturas del link vía RPC `log_share_access` (anon, solo tokens que resuelven).
 5. **E2E de viaje por SQL**: INSERT ride `searching` (respetar fare floor `tg_rides_validate_estimated_fare` — pedía ≥3739 CUP triciclo) + UPDATE walk del FSM (`searching→accepted→driver_en_route→arrived_at_pickup→in_progress→completed`). Los triggers disparan igual que en la app; `enforce_ride_update_columns` se salta con `auth.uid()` NULL. Limpieza: borrar incidents→location_events→snapshots→ride→contacto y `SELECT recompute_user_level(<rider>),(<driver user_id>)` para restaurar contadores de tier.
 
+### Un envío se crea con sus datos en una sola llamada (00733, TG-117)
+
+`dispatch_ride` no le ofrece un envío a nadie mientras falte su fila de `delivery_details` (00512). Hasta la 00733, `createRide` creaba el envío en dos pedidos (el viaje y después sus datos): si se perdía la respuesta del primero, la app no mandaba el segundo y el envío quedaba buscando para siempre, sin ofertas, y el pasajero no podía pedir otro viaje. En prod no pasó nunca (18 envíos, todos con datos al 2026-12-08), pero entre los dos pedidos pasaban de 1 a 7 s.
+
+- **`create_ride_with_delivery(p_ride, p_delivery)`** inserta el viaje y sus datos en una sola transacción: las dos filas o ninguna. Si se pierde la respuesta, el envío existe entero y la app lo encuentra como viaje activo.
+- **Es SECURITY INVOKER a propósito:** las dos inserciones corren como el pasajero, con las mismas políticas RLS, permisos y triggers que las dos inserciones de PostgREST que reemplaza. Varios de esos triggers distinguen un pedido de cliente por `current_user`; con SECURITY DEFINER los dejaría pasar todos. La migración aborta si la función no es INVOKER, si su `search_path` no es `public, extensions` o si falta `trg_dispatch_on_delivery_details`.
+- **Las columnas son las claves que manda el cliente**, comprobadas contra `pg_attribute`; los valores pasan por `jsonb_populate_record`, como hace PostgREST. `delivery_details.ride_id` es siempre el viaje recién creado.
+- **Un error en los datos del paquete** vuelve con DETAIL `delivery_details_invalid`, un texto para el pasajero y el error original en HINT; `createRide` lo convierte en `AppError` `DELIVERY_DETAILS_FAILED`.
+- **Si la función no existe (`PGRST202`), `createRide` sigue con los dos pedidos de antes**, cancelando el viaje si los datos fallan (`DELIVERY_DETAILS_FAILED`, o `DELIVERY_DETAILS_ORPHANED` si ni el cancel salió).
+- **La app y la web pasan `delivery_details` dentro de `createRide`.** Un llamador nuevo que cree un envío hace lo mismo, nunca un `createDeliveryDetails` aparte.
+- **Las paradas (`ride_waypoints`) siguen siendo un pedido aparte**: una respuesta perdida puede dejar un viaje sin sus paradas.
+- Ensayo: `supabase/tests/00733/run.sh` (sin la migración, 18 fallos; con ella, 25/25, aplicada dos veces, con pruebas negativas y copia CRLF). La prueba del cliente que pierde respuestas es `packages/api/src/services/__tests__/createRideLostAnswer.test.ts`.
+
 ### Envíos: el SMS habla del paquete y los contactos solo se enteran si el remitente va a bordo (00704, 2026-11-23)
 
 En un envío (`rides.ride_mode = 'cargo'`) quien lo manda casi nunca va en el auto: de 17 envíos en prod, 2 lo llevaban (`delivery_details.client_accompanies`). La 00702 arregló los push; quedaban dos mensajes del servidor con texto de viaje (QA R9-05).
