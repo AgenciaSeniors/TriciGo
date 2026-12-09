@@ -15,7 +15,7 @@
 //   - Modern REST instead of legacy XML/JSON-P
 // ============================================================
 
-import { addressLostItsStreet, cleanAddressText, cleanPlaceName, cubanStreetLine } from './address-text.ts';
+import { addressLostItsStreet, cleanAddressText, cleanResultName, cubanStreetLine } from './address-text.ts';
 
 export interface SearchBoxResult {
   latitude: number;
@@ -292,10 +292,13 @@ export async function googlePlacesAutocomplete(
     }
 
     // TG-105: Google's text is cleaned before it is cached: no Plus code, no
-    // country, no postal code, the house number behind its street. A row with
-    // nothing left (a bare Plus code) names no place a rider can recognise.
+    // country, no postal code, the house number behind its street. A street
+    // address is named by its cleaned address ("Calle Cuba #402", never "402
+    // Cuba"); a venue keeps its name. A row with nothing left (a bare Plus
+    // code) names no place a rider can recognise.
+    const matchedCategory = pickMatchedCategory(d.types);
     const address = cleanAddressText(d.formattedAddress);
-    const name = cleanPlaceName(d.mainText);
+    const name = cleanResultName(d.mainText, d.formattedAddress, matchedCategory);
     if (!address && !name) {
       console.warn('[search-places-google] plus_code_only placeId=%s', d.placeId);
       continue;
@@ -306,7 +309,7 @@ export async function googlePlacesAutocomplete(
       address: address || name,
       place_name: name || address,
       specificity: 0.95, // Google results are high-confidence by default
-      matchedCategory: pickMatchedCategory(d.types),
+      matchedCategory,
       source: 'google',
       external_place_id: d.placeId,
     };

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { composeStructuredAddress, searchAddressGoogle } from '../geo';
+import { addressLostItsStreet, cleanAddressText } from '../addressText';
 import { pinConfidence } from '../mapPicker';
 
 // TG-105 (screen audit 2026-12-08): what Google returned reached the search
@@ -99,5 +100,62 @@ describe('stored places (TG-105)', () => {
     expect(usableStoredAddress('23.13520, -82.35970', { latitude: 23.1352, longitude: -82.3597 })).toMatch(/^Cerca de /);
     // Far from every preset (the emulator's California fix): kept as before.
     expect(usableStoredAddress('37.42200, -122.08406', { latitude: 37.422, longitude: -122.08406 })).toBe('37.42200, -122.08406');
+  });
+});
+
+// Cross-review round 1 (TG-105): three ways the old text came back.
+describe('cross-review round 1 (TG-105)', () => {
+  it('R1: a street-address row is named by its Cuban address, never "402 Cuba"', async () => {
+    const out = await searchAddressGoogle('cuba 402', supabaseReturning([
+      { address: '402 Cuba, La Habana, Cuba', place_name: '402 Cuba', latitude: 23.138, longitude: -82.35, matchedCategory: 'street_address' },
+    ]));
+    expect(out[0]!.place_name).toBe('Calle Cuba #402');
+    expect(out[0]!.address).toBe('Calle Cuba #402, La Habana');
+    expect(JSON.stringify(out)).not.toContain('402 Cuba');
+  });
+
+  it('R1: a row with no type whose name is the head of its address is an address too', async () => {
+    const out = await searchAddressGoogle('cuba 402', supabaseReturning([
+      { address: '402 Cuba, La Habana, Cuba', place_name: '402 Cuba', latitude: 23.138, longitude: -82.35 },
+    ]));
+    expect(out[0]!.place_name).toBe('Calle Cuba #402');
+    expect(JSON.stringify(out)).not.toContain('402 Cuba');
+  });
+
+  it("R1: a venue named after its number keeps its name (304 O'Reilly)", async () => {
+    const out = await searchAddressGoogle('oreilly', supabaseReturning([
+      { address: "304 O'Reilly, La Habana, Cuba", place_name: "304 O'Reilly", latitude: 23.1406, longitude: -82.3507, matchedCategory: 'restaurant' },
+    ]));
+    expect(out[0]!.place_name).toBe("304 O'Reilly");
+    expect(out[0]!.address).toBe("Calle O'Reilly #304, La Habana");
+  });
+
+  it('R1: a stored label that is a venue name and its address keeps the venue name', () => {
+    expect(cleanAddressText("304 O'Reilly, Calle O'Reilly #304, La Habana")).toBe("304 O'Reilly, Calle O'Reilly #304, La Habana");
+    expect(cleanAddressText('5 Esquinas, Habana 104, La Habana, Cuba')).toBe('5 Esquinas, Habana 104, La Habana');
+    // An address alone still reads the Cuban way.
+    expect(cleanAddressText('402 Cuba, La Habana, Cuba')).toBe('Calle Cuba #402, La Habana');
+  });
+
+  it('R3: a Plus code followed by a street keeps the street', async () => {
+    const raw = '4JG2+X45, Calle 100, La Habana 10100, Cuba';
+    expect(addressLostItsStreet(raw)).toBe(false);
+    const { usableStoredAddress } = await import('../addressSearch');
+    // Near the University preset, with a street of its own: the street stays.
+    expect(usableStoredAddress(raw, { latitude: 23.1355, longitude: -82.3828 })).toBe('Calle 100, La Habana');
+    const out = await searchAddressGoogle('calle 100', supabaseReturning([
+      { address: raw, place_name: 'Taller Calle 100', latitude: 23.07, longitude: -82.43, matchedCategory: 'car_repair' },
+    ]));
+    expect(out[0]!.address).toBe('Calle 100, La Habana');
+    expect(out[0]!.addressNeedsStreet).toBeUndefined();
+  });
+
+  it('R3: a Plus code followed only by the town still needs its street', async () => {
+    expect(addressLostItsStreet('4JG2+X45, La Habana, Cuba')).toBe(true);
+    expect(addressLostItsStreet('4JVC+HR3 La Habana')).toBe(true);
+    expect(addressLostItsStreet('4JG2+X45, Plaza de la Revolución, La Habana')).toBe(true);
+    expect(addressLostItsStreet('4JG2+X45, Vedado, La Habana 10400, Cuba')).toBe(true);
+    const { usableStoredAddress } = await import('../addressSearch');
+    expect(usableStoredAddress('4JG2+X45, La Habana, Cuba', { latitude: 23.1355, longitude: -82.3828 })).toMatch(/^Cerca de /);
   });
 });

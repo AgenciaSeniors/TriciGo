@@ -115,6 +115,7 @@ export { joinAddressParts } from './addressParts';
 export {
   cleanAddressText,
   cleanPlaceName,
+  cleanResultName,
   isPlusCode,
   isCoordinateText,
   addressLostItsStreet,

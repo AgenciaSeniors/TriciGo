@@ -6,7 +6,7 @@ import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { requestKeyboardFor, scheduleAutoFocus } from '../lib/autoFocusInput';
 import { Text } from '@tricigo/ui/Text';
-import { searchAddress, searchOriginInCuba, reverseGeocode, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, fuzzyMatch, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces, cleanAddressText, mergeNearbyAddressRows, savedPlaceLabel, usableStoredAddress } from '@tricigo/utils';
+import { searchAddress, searchOriginInCuba, reverseGeocode, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, fuzzyMatch, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces, cleanAddressText, isCoordinateText, mergeNearbyAddressRows, savedPlaceLabel, usableStoredAddress } from '@tricigo/utils';
 import { SourceAttribution, inferAttributionSource } from '@tricigo/ui';
 import { getSupabaseClient } from '@tricigo/api';
 import type { GeoPoint, AddressSearchResult, SearchBoxResult } from '@tricigo/utils';
@@ -769,10 +769,15 @@ function AddressSearchInputInner({
         // address doesn't already include it, keep prepending it so the
         // user-visible label always carries the POI name.
         const poiHint = item.displayName ?? item.address;
-        const looksLikeStreet =
+        // TG-105: a house number ("Calle Cuba #402") stays in front, because
+        // the street line the upgrade brings has none.
+        const looksLikeStreet = !(item.displayName && /#\s*\d/.test(item.displayName)) && (
           poiHint.includes(' e/ ') || poiHint.includes(' entre ') ||
-          /^(Calle|Avenida|Calzada|Carretera|Av\.)\s/i.test(poiHint);
-        const finalAddress = !looksLikeStreet && !zoneLike && !enriched.includes(poiHint)
+          /^(Calle|Avenida|Calzada|Carretera|Av\.)\s/i.test(poiHint));
+        // TG-105: a raw coordinate or the "Cerca de <preset>" sentinel names
+        // nothing; the upgrade replaces it instead of following it.
+        const namesNothing = isCoordinateText(poiHint) || poiHint.startsWith('Cerca de ');
+        const finalAddress = !namesNothing && !looksLikeStreet && !zoneLike && !enriched.includes(poiHint)
           ? `${poiHint}, ${enriched}`
           : enriched;
         onSelect(finalAddress, { latitude: item.latitude, longitude: item.longitude });
@@ -1013,7 +1018,10 @@ function AddressSearchInputInner({
       >
         <Ionicons name="location-outline" size={18} color={colors.brand.orange} />
         <Text variant="body" color="primary" className="flex-1 ml-2" numberOfLines={1}>
-          {selectedAddress}
+          {/* TG-105: a place without an address is committed as its coordinate
+              (the ride backstop resolves it on the server); the rider reads
+              "Punto en el mapa", never the numbers. */}
+          {isCoordinateText(selectedAddress) ? shownAddress(selectedAddress) : selectedAddress}
         </Text>
         <Ionicons name="pencil-outline" size={16} color={isDark ? darkColors.text.secondary : colors.neutral[400]} />
       </Pressable>

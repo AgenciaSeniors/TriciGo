@@ -9,6 +9,7 @@
 // and get_nearest_cross_streets gives the corner the server knows.
 // ============================================================
 
+import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getByText, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -101,4 +102,77 @@ describe('Google results in the search list (TG-105)', () => {
     // Never a block between a street and itself.
     expect(text).not.toContain('e/ Avenida de los Presidentes (Calle G) y Avenida de los Presidentes');
   }, 20000);
+});
+
+// Cross-review round 1 (TG-105).
+describe('cross-review round 1 (TG-105)', () => {
+  it('R1: picking the street address "402 Cuba" never commits "402 Cuba"', async () => {
+    backend.onFunction('search-places-google', () => json({
+      source: 'cache',
+      data: [{ address: '402 Cuba, La Habana, Cuba', place_name: '402 Cuba', latitude: 23.1382, longitude: -82.3509, matchedCategory: 'street_address', source: 'google' }],
+    }));
+    const onSelect = vi.fn();
+    await renderScreen(AddressSearchInput, { onSelect, autoExpand: true, savedLocations: [], recentAddresses: [] });
+    await typeInto(getField('Buscar dirección...'), 'cuba 402');
+
+    await waitFor(() => getByText('Calle Cuba #402'), 8000);
+    expect(screenText()).not.toContain('402 Cuba');
+    await press(getByText('Calle Cuba #402'));
+    expect(onSelect).toHaveBeenCalled();
+    expect(onSelect.mock.calls[0]![0]).toBe('Calle Cuba #402, La Habana');
+    // The background label upgrade keeps the house number, in front of the corner.
+    await waitFor(() => expect(onSelect).toHaveBeenCalledTimes(2), 8000);
+    expect(onSelect.mock.calls[1]![0]).toBe('Calle Cuba #402, Línea y Avenida de los Presidentes (Calle G), Plaza de la Revolución');
+    expect(JSON.stringify(onSelect.mock.calls)).not.toContain('402 Cuba');
+  }, 20000);
+
+  function SelectedHarness({ home, selected }: { home: { address: string; latitude: number; longitude: number }; selected: Array<{ address: string; point: unknown }> }) {
+    const [address, setAddress] = useState<string | null>(null);
+    return (
+      <AddressSearchInput
+        autoExpand
+        selectedAddress={address}
+        onSelect={(value: string, point: unknown) => { selected.push({ address: value, point }); setAddress(value); }}
+        savedLocations={[{ label: 'Home', kind: 'home', ...home }]}
+        recentAddresses={[]}
+      />
+    );
+  }
+
+  it('R2: without a geocoder, picking Casa saved as a coordinate shows "Punto en el mapa" and keeps the point', async () => {
+    backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', () => json([]));
+    // The emulator's California fix, and a Cuban point more than 5 km from every preset.
+    for (const home of [
+      { address: '37.42200, -122.08406', latitude: 37.422, longitude: -122.08406 },
+      { address: '21.50000, -78.90000', latitude: 21.5, longitude: -78.9 },
+    ]) {
+      const selected: Array<{ address: string; point: unknown }> = [];
+      const screen = await renderScreen(SelectedHarness, { home, selected });
+      await press(getByText('Casa'));
+      await waitFor(() => expect(selected.length).toBeGreaterThan(0));
+      await new Promise((r) => setTimeout(r, 300));
+      const text = screenText();
+      expect(text).toContain('Punto en el mapa');
+      expect(text).not.toContain(home.address);
+      expect(selected[0]!.point).toEqual({ latitude: home.latitude, longitude: home.longitude });
+      await screen.unmount();
+    }
+  });
+
+  it('R2: with a geocoder, neither the coordinate nor "Cerca de" is written in front of the resolved address', async () => {
+    // Far from every preset (committed as the coordinate), and near one (committed as "Cerca de …").
+    for (const home of [
+      { address: '23.07000, -82.43000', latitude: 23.07, longitude: -82.43 },
+      { address: '23.13860, -82.39820', latitude: 23.1386, longitude: -82.3982 },
+    ]) {
+      const selected: Array<{ address: string; point: unknown }> = [];
+      const screen = await renderScreen(SelectedHarness, { home, selected });
+      await press(getByText('Casa'));
+      await waitFor(() => expect(selected.length).toBe(2), 8000);
+      expect(selected[1]!.address).toBe('Línea y Avenida de los Presidentes (Calle G), Plaza de la Revolución');
+      expect(screenText()).not.toContain(home.address);
+      expect(screenText()).not.toContain('Cerca de');
+      await screen.unmount();
+    }
+  });
 });

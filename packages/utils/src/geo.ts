@@ -5,7 +5,7 @@
 
 import { localizeMapboxAddress } from './mapboxAddress';
 import { joinAddressParts } from './addressParts';
-import { addressLostItsStreet, cleanAddressText, cleanPlaceName, cubanStreetLine } from './addressText';
+import { addressLostItsStreet, cleanAddressText, cleanResultName, cubanStreetLine } from './addressText';
 import type { ServiceTypeSlug } from '@tricigo/types';
 // PR G — categorised debug logger; see packages/utils/src/mapLogger.ts.
 import { mapLogger, formatBbox } from './mapLogger';
@@ -3064,16 +3064,18 @@ export interface SearchBoxResult {
 /**
  * TG-105: clean the text of a Google or Mapbox row before anything shows it.
  * The name and the address lose Plus codes, the country, postal codes and the
- * house-number-first order (`cleanAddressText`, `cleanPlaceName`). A row whose
- * address was only a Plus code or a coordinate is flagged so the dropdown can
- * build its street line from the coordinates. A row with no text left at all
- * (a Plus code and nothing else) names no place a rider could recognise and is
+ * house-number-first order (`cleanAddressText`, `cleanResultName`). A row that
+ * is an address is named by its cleaned address ("402 Cuba" → "Calle Cuba
+ * #402"), never by Google's form; a venue keeps its name. A row whose address
+ * was only a Plus code or a coordinate is flagged so the dropdown can build its
+ * street line from the coordinates. A row with no text left at all (a Plus
+ * code and nothing else) names no place a rider could recognise and is
  * dropped: returns null.
  */
 export function cleanProviderResult<T extends SearchBoxResult>(row: T): T | null {
   const needsStreet = addressLostItsStreet(row.address) || addressLostItsStreet(row.full_address);
   const address = cleanAddressText(row.address);
-  const name = cleanPlaceName(row.place_name);
+  const name = cleanResultName(row.place_name, row.address, row.matchedCategory || row.category);
   if (!address && !name) return null;
   const cleaned: T = {
     ...row,

@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useTranslation } from '@tricigo/i18n';
-import { haversineDistance, lookupIntersectionPoint, searchAddressSearchBox, searchAddressUnified, newSessionToken, searchPoisSupabase, searchStreetsSupabase, computeSpecificity, stripAccents, fuzzyMatch, isGenericStreetAddress, parseCubanAddress, suggestCrossStreetsSupabase, searchResultEmoji, rankSearchResults, searchResultCap, capSearchResults, searchOriginInCuba, SEARCH_DEBOUNCE_MS, isProviderStreetResult, filterProviderStreetsByLocalAnchor, cleanAddressText, cleanPlaceName, savedPlaceLabel, usableStoredAddress } from '@tricigo/utils';
+import { haversineDistance, lookupIntersectionPoint, searchAddressSearchBox, searchAddressUnified, newSessionToken, searchPoisSupabase, searchStreetsSupabase, computeSpecificity, stripAccents, fuzzyMatch, isGenericStreetAddress, parseCubanAddress, suggestCrossStreetsSupabase, searchResultEmoji, rankSearchResults, searchResultCap, capSearchResults, searchOriginInCuba, SEARCH_DEBOUNCE_MS, isProviderStreetResult, filterProviderStreetsByLocalAnchor, cleanAddressText, cleanPlaceName, isCoordinateText, savedPlaceLabel, usableStoredAddress } from '@tricigo/utils';
 import type { SearchBoxResult, CubanParsed } from '@tricigo/utils';
 import { getSupabaseClient } from '@tricigo/api';
 
@@ -24,6 +24,9 @@ interface AddressResult {
   tricigoCategory?: string | null;
   source?: 'searchbox' | 'nominatim' | 'supabase' | 'google' | 'mapbox';
   specificity?: number;
+  /** TG-105: the provider's address was a Plus code, so the row has no street
+   *  line of its own; the enrichment builds one from its coordinates. */
+  addressNeedsStreet?: boolean;
 }
 
 interface SavedLocationItem {
@@ -107,7 +110,10 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
   };
   const storedResult = (address: string, latitude: number, longitude: number, placeName?: string): AddressResult => {
     const usable = usableStoredAddress(address, { latitude, longitude });
-    return { address: usable, latitude, longitude, place_name: cleanPlaceName(placeName) || usable };
+    // A place without an address is committed as its coordinate (the ride
+    // backstop resolves it on the server); the input shows "Punto en el mapa".
+    const shown = isCoordinateText(usable) ? noAddress : usable;
+    return { address: usable, latitude, longitude, place_name: cleanPlaceName(placeName) || shown };
   };
   const [query, setQuery] = useState(value || '');
   const [results, setResults] = useState<AddressResult[]>([]);
@@ -253,6 +259,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
           : r.source === 'mapbox' ? 'mapbox'
           : (r.source === 'overpass' ? 'nominatim' : r.source) as AddressResult['source'],
         specificity: r.specificity,
+        addressNeedsStreet: r.addressNeedsStreet || undefined,
         // PR 4b: keep original SearchBoxResult so handleSelect can fire-and-forget
         // import-mapbox-poi for Google-sourced selections.
       }));
@@ -272,6 +279,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
           tricigoCategory: r.tricigoCategory ?? null,
           source: 'mapbox' as AddressResult['source'],
           specificity: r.specificity,
+          addressNeedsStreet: r.addressNeedsStreet || undefined,
         }));
       } catch {
         return [];
@@ -473,10 +481,20 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
 
       // BACKGROUND: Enrich top 3 results with cross-streets
       if (enrichAddress && initial.length > 0) {
-        const enrichPromises = initial.slice(0, 3).map(async (r, idx) => {
+        const enrichPromises = initial.map(async (r, idx) => {
+          // TG-105: a row whose provider address was a Plus code is enriched
+          // wherever it sits; the others only in the top 3.
+          if (idx >= 3 && !r.addressNeedsStreet) return null;
           try {
             const enriched = await enrichAddress(r.latitude, r.longitude);
             if (enriched && searchIdRef.current === thisSearchId) {
+              if (r.addressNeedsStreet) {
+                // TG-105: any Cuban street line, a corner included, beats the
+                // bare town that is left of a Plus code. A venue keeps its
+                // name; a row without one is named by its street line.
+                const named = !!r.place_name && r.place_name !== r.address;
+                return { idx, place_name: named ? r.place_name : enriched.address, address: enriched.address };
+              }
               // Only enrich generic streets (not named POIs like hotels/airports)
               const hasCrossStreets = enriched.address.includes(' e/ ') || enriched.address.includes(' entre ');
               const originalIsGeneric = isGenericStreetAddress(r.place_name || r.address);
@@ -498,7 +516,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
               if (s.status === 'fulfilled' && s.value) {
                 const { idx, place_name, address } = s.value;
                 if (updated[idx]) {
-                  updated[idx] = { ...updated[idx], place_name, address };
+                  updated[idx] = { ...updated[idx], place_name, address, addressNeedsStreet: undefined };
                 }
               }
             }

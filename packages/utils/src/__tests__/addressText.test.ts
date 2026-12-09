@@ -3,6 +3,7 @@ import {
   addressLostItsStreet,
   cleanAddressText,
   cleanPlaceName,
+  cleanResultName,
   cubanStreetLine,
   isCoordinateText,
   isPlusCode,
@@ -111,6 +112,46 @@ describe('addressLostItsStreet', () => {
     expect(addressLostItsStreet('37.42200, -122.08406')).toBe(true);
     expect(addressLostItsStreet('402 Cuba, La Habana')).toBe(false);
     expect(addressLostItsStreet('')).toBe(false);
+  });
+
+  it('is false when a street follows the Plus code (cross-review R3)', () => {
+    expect(addressLostItsStreet('4MP2+X42, Calle 100, La Habana 10100, Cuba')).toBe(false);
+    expect(addressLostItsStreet('4JG2+X45 Calle 100, La Habana')).toBe(false);
+    expect(addressLostItsStreet('4JG2+X45, Neptuno y Galiano, La Habana')).toBe(false);
+    expect(addressLostItsStreet('4JG2+X45, Obispo 302, La Habana')).toBe(false);
+    // A town, a neighbourhood or a municipality named like a square is no street.
+    expect(addressLostItsStreet('4JG2+X45, Centro Habana, La Habana')).toBe(true);
+    expect(addressLostItsStreet('4JG2+X45, Plaza de la Revolución, La Habana')).toBe(true);
+    expect(addressLostItsStreet('4JG2+X45')).toBe(true);
+  });
+});
+
+describe('cleanResultName (cross-review R1)', () => {
+  it('names an address row by its Cuban address', () => {
+    expect(cleanResultName('402 Cuba', '402 Cuba, La Habana, Cuba', 'street_address')).toBe('Calle Cuba #402');
+    expect(cleanResultName('402 Calle Cuba', '402 Calle Cuba, La Habana, Cuba', 'address')).toBe('Calle Cuba #402');
+    expect(cleanResultName('402 Cuba', '402 Cuba, La Habana, Cuba', null)).toBe('Calle Cuba #402');
+    expect(cleanResultName('Carlos lll', 'Carlos lll, La Habana', 'route')).toBe('Carlos III');
+    expect(cleanResultName('9', 'Calle 23, La Habana', 'street_address')).toBe('');
+    expect(cleanResultName('4JG2+X45', '4JG2+X45, La Habana', 'plus_code')).toBe('');
+  });
+
+  it("keeps a venue's name, even one that starts with its number", () => {
+    expect(cleanResultName("304 O'Reilly", "304 O'Reilly, La Habana, Cuba", 'restaurant')).toBe("304 O'Reilly");
+    expect(cleanResultName('5 Esquinas', 'Habana 104, La Habana', null)).toBe('5 Esquinas');
+    expect(cleanResultName('Café Fortuna', '4JG2+X45, La Habana', 'cafe')).toBe('Café Fortuna');
+    expect(cleanResultName('Vedado', 'Vedado, La Habana', 'sublocality_level_1')).toBe('Vedado');
+  });
+});
+
+describe('cleanAddressText keeps the venue name of a stored label (cross-review R1)', () => {
+  it('reorders the house number only when no street line follows it', () => {
+    expect(cleanAddressText("304 O'Reilly, Calle O'Reilly #304, La Habana")).toBe("304 O'Reilly, Calle O'Reilly #304, La Habana");
+    expect(cleanAddressText('5 Esquinas, Habana 104, La Habana, Cuba')).toBe('5 Esquinas, Habana 104, La Habana');
+    expect(cleanAddressText('402 Cuba, La Habana Vieja, La Habana')).toBe('Calle Cuba #402, La Habana Vieja, La Habana');
+    // An older label: Google's order in front of the block line of the same street.
+    expect(cleanAddressText('402 Cuba, Cuba e/ Obrapía y Lamparilla, La Habana Vieja'))
+      .toBe('Calle Cuba #402, Cuba e/ Obrapía y Lamparilla, La Habana Vieja');
   });
 });
 
