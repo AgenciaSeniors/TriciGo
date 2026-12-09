@@ -20,7 +20,7 @@
 4. **A vehicle is approved only with its photo and its circulación** (`vehicle_documents_missing`), the vehicle-level version of 00491's "no approval without a vehicle". For a vehicle without a plate the circulación slot takes what the reviewer accepts instead (for example, the purchase invoice).
 5. **A plate change on the chosen vehicle is refused online** (`vehicle_change_while_online`) and on a ride (`vehicle_change_during_ride`); offline it sends that vehicle to review and it stops being chosen. The spec says this; this plan adds that the driver's pending offers expire in the same write.
 6. **The approval of a driver approves the vehicle he registered with** in a trigger on `driver_profiles` (`AFTER UPDATE OF status`), so every approval path (`ops_set_driver_status`, `auto-admin`, an admin edit) does it, not only `ops_set_driver_status`.
-7. **A vehicle review is bound to the card the reviewer saw**, not only to its status and plate: `ops_vehicles` gives each card a `review_token` (md5 of the vehicle row, its documents and the driver's newest license, `_vehicle_review_token`), and `ops_review_vehicle` refuses a decision on another token (`vehicle_changed`). A document being attached holds the vehicle row through its foreign key until it commits, so a decision cannot slip between a new document and its token.
+7. **A vehicle review is bound to the card the reviewer saw**, not only to its status and plate: `ops_vehicles` gives each card a `review_token` (`_vehicle_review_token`: md5 of the vehicle row, every field of its documents and of the driver's newest license, and the vehicles of other accounts with the same plate), and `ops_review_vehicle` refuses a decision on another token (`vehicle_changed`). What the token reads holds still until the decision commits: the vehicle and the profile are locked (a new document or license waits on them through its foreign keys), the documents and licenses are locked `FOR SHARE` (another reviewer's verification waits), and the plate's lock is taken by the review and by every write of a plate (a registration of the same plate in another account waits).
 8. **The plate rule also binds a confirmation.** Confirming a plate on the chosen vehicle of an online driver takes the same per-plate lock as going online and is refused while another account is online with that plate (`plate_in_use_elsewhere`); `vehicles_after_write` checks the same for any other writer (`vehicle_in_use_elsewhere`).
 9. **The backfill runs on the first application only.** A second application of the migration (a re-run of `db push`, a retry) changes no row; run again, the backfill would take the vehicles added since for rows of a redone onboarding.
 
@@ -118,7 +118,7 @@ SELECT count(*) FILTER (WHERE NOT v.is_active) AS will_be_removed,
   | T2a–b | A second active vehicle is refused, without a JWT too; a vehicle in review cannot become an approved driver's chosen vehicle (admin write) |
   | T3a–i | After approval, a new vehicle is pending and not chosen and the driver keeps working with his moto; a triciclo with `X12345` is saved "Sin chapa"; a fourth vehicle is refused (and without a JWT); an auto with a filler plate or without a plate is refused; a suspended driver cannot add; `removed_at` sent by the driver does not take the vehicle out of the count |
   | T4a–c | A driver cannot approve his vehicle (the rest of the write saves), choose it by writing `is_active`, or remove it by writing `removed_at` |
-  | T5a–m | `ops_review_vehicle`: marketing is refused; a decision on another card token is `vehicle_changed`; a rejection needs a reason; a driver in review is reviewed with his profile; an operator cannot review his own vehicle; without photo and circulación it is `vehicle_documents_missing`; the operator approves (approved, plate confirmed, not chosen since he has one), it is in `admin_actions` and the driver gets a push; an admin confirms a shared plate; an approved vehicle cannot be rejected from the queue; a type changed, or a document added, after the card was loaded makes the old card `vehicle_changed`, and the current card goes on |
+  | T5a–p | `ops_review_vehicle`: marketing is refused; a decision on another card token is `vehicle_changed`; a rejection needs a reason; a driver in review is reviewed with his profile; an operator cannot review his own vehicle; without photo and circulación it is `vehicle_documents_missing`; the operator approves (approved, plate confirmed, not chosen since he has one), it is in `admin_actions` and the driver gets a push; an admin confirms a shared plate; an approved vehicle cannot be rejected from the queue; after the card was loaded, a type change, a new document, a document verified by another reviewer, a license changed in place and another account registering the plate each make the old card `vehicle_changed`, and the current card goes on |
   | T6a–k | `set_current_vehicle`: the offer records the chosen vehicle; a vehicle in review, another driver's vehicle, while online, and with a ride in progress are refused; offline it works, moves `is_active`, expires the pending offers; the next accepted ride records the new vehicle; the past ride keeps the vehicle it used |
   | T7a–g | Going online: an unconfirmed plate blocks nobody; with both plates confirmed the second account is refused (`vehicle_in_use_elsewhere`), also on a system path; without a chosen vehicle, 00491's error. With both accounts online, confirming the second plate is `plate_in_use_elsewhere` and a direct write of the key is `vehicle_in_use_elsewhere` |
   | T8a–f | A plate change of the chosen vehicle is refused online; offline it sends that vehicle (not the driver) to review and it stops being chosen; approving it again chooses it when he has no other; the make saves without review; an installed app writing a real plate on a "Sin chapa" vehicle is a plate change |
@@ -720,13 +720,18 @@ BEGIN
                                                      WHERE v.driver_id = NEW.driver_id AND v.removed_at IS NOT NULL));
   END IF;
 
-  -- (3) A plate another account has, registered by a driver: that account is told.
-  IF auth.uid() IS NOT NULL AND NEW.has_plate AND NEW.removed_at IS NULL
+  -- (3) A plate written or changed, by anyone, takes the plate's lock: a review of another vehicle
+  -- with this plate (whose card lists it) waits for it, or it waits for the review. Registered by a
+  -- driver, the other accounts that have it confirmed are told.
+  IF NEW.has_plate AND NEW.removed_at IS NULL
      AND (TG_OP = 'INSERT' OR NOT OLD.has_plate
           OR public._plate_key(NEW.plate_number) IS DISTINCT FROM public._plate_key(OLD.plate_number)) THEN
     v_key := public._plate_key(NEW.plate_number);
     IF NOT public._plate_is_placeholder(v_key) THEN
-      PERFORM public._vehicle_plate_notice(NEW.id, NEW.driver_id, v_key);
+      PERFORM pg_advisory_xact_lock(hashtextextended('vehicle_plate_online:' || v_key, 0));
+      IF auth.uid() IS NOT NULL THEN
+        PERFORM public._vehicle_plate_notice(NEW.id, NEW.driver_id, v_key);
+      END IF;
     END IF;
   END IF;
   RETURN NULL;
@@ -986,8 +991,9 @@ GRANT EXECUTE ON FUNCTION public.remove_my_vehicle(uuid) TO authenticated, servi
 
 -- 14. The review, for admins and operators ------------------------------------------------------------
 -- What a reviewer decides on: the vehicle as the card shows it, its documents and the driver's newest
--- license. ops_vehicles hands it out with each card; ops_review_vehicle refuses a decision taken on
--- another version (vehicle_changed). UTC, so the text of the timestamps does not depend on the session.
+-- license (every field of each), and the vehicles of other accounts with the same plate. ops_vehicles
+-- hands it out with each card; ops_review_vehicle refuses a decision taken on another version
+-- (vehicle_changed). UTC, so the text of the timestamps does not depend on the session.
 CREATE OR REPLACE FUNCTION public._vehicle_review_token(p_vehicle_id uuid)
 RETURNS text
 LANGUAGE sql
@@ -999,11 +1005,18 @@ AS $fn$
   -- 00729.
   SELECT md5(jsonb_build_object(
            'vehicle', to_jsonb(v) - 'updated_at',
-           'documents', coalesce((SELECT jsonb_agg(jsonb_build_array(d.id, d.document_type, d.storage_path) ORDER BY d.id)
+           'documents', coalesce((SELECT jsonb_agg(to_jsonb(d) ORDER BY d.id)
                                     FROM driver_documents d WHERE d.vehicle_id = v.id), '[]'::jsonb),
-           'license', (SELECT d.id FROM driver_documents d
+           'license', (SELECT to_jsonb(d) FROM driver_documents d
                         WHERE d.driver_id = v.driver_id AND d.document_type::text = 'drivers_license'
-                        ORDER BY d.uploaded_at DESC, d.id DESC LIMIT 1))::text)
+                        ORDER BY d.uploaded_at DESC, d.id DESC LIMIT 1),
+           'same_plate', coalesce((SELECT jsonb_agg(jsonb_build_array(o.id, o.driver_id, o.review_status,
+                                                                      o.plate_key IS NOT NULL, o.removed_at IS NULL)
+                                                    ORDER BY o.id)
+                                     FROM vehicles o
+                                    WHERE v.has_plate AND o.has_plate AND o.driver_id <> v.driver_id
+                                      AND public._plate_key(o.plate_number) = public._plate_key(v.plate_number)),
+                                  '[]'::jsonb))::text)
     FROM vehicles v WHERE v.id = p_vehicle_id
 $fn$;
 REVOKE ALL ON FUNCTION public._vehicle_review_token(uuid) FROM PUBLIC, anon, authenticated;
@@ -1050,6 +1063,17 @@ BEGIN
   v_refusal := public._ops_target_refusal(v_dp.user_id);
   IF v_refusal IS NOT NULL THEN
     RETURN jsonb_build_object('error', v_refusal);
+  END IF;
+  -- What the token reads holds still until this decision commits: the vehicle and the profile are
+  -- locked above (a new document or license waits on them through its foreign keys); the documents
+  -- and licenses here (a verification or a rejection by another reviewer waits); and the plate (a
+  -- registration of the same plate in another account waits, vehicles_after_write).
+  PERFORM 1 FROM driver_documents d
+   WHERE d.vehicle_id = v_vehicle.id
+      OR (d.driver_id = v_vehicle.driver_id AND d.document_type::text = 'drivers_license')
+     FOR SHARE;
+  IF v_vehicle.has_plate AND NOT public._plate_is_placeholder(public._plate_key(v_vehicle.plate_number)) THEN
+    PERFORM pg_advisory_xact_lock(hashtextextended('vehicle_plate_online:' || public._plate_key(v_vehicle.plate_number), 0));
   END IF;
   IF public._vehicle_review_token(v_vehicle.id) IS DISTINCT FROM p_expected_token THEN
     RETURN jsonb_build_object('error', 'vehicle_changed', 'review_status', v_vehicle.review_status);
@@ -1415,7 +1439,7 @@ expect_fail_edited "N12 a guard body that is not the one of git" \
 exit $failed
 ```
 
-- [ ] **Step 2: `supabase/tests/00729/race.sh`** — two sessions at the same instant: two accounts going online with the same confirmed plate, a confirmation against a driver going online, in both orders; the control without the advisory lock proves the results come from the lock:
+- [ ] **Step 2: `supabase/tests/00729/race.sh`** — two sessions at the same instant: two accounts going online with the same confirmed plate; a confirmation against a driver going online, in both orders; two confirmations of the same plate on two online accounts; a document verified while the review decides. The controls, without the plate lock and without the documents' lock, prove the results come from the locks:
 
 ```bash
 #!/usr/bin/env bash
@@ -1426,8 +1450,13 @@ exit $failed
 #       and is refused;
 #   R3  Diego goes online while a reviewer confirms Delia's plate: the confirmation waits and is
 #       refused (plate_in_use_elsewhere);
-#   R4  the control: R1 and R2 against a copy of the migration without the plate lock must let both
-#       accounts online, so R1-R3 come from the lock and not from the timing.
+#   R4  two reviewers confirm the same plate on two accounts that are both online: one confirmation
+#       is effective, the other is refused;
+#   R5  another reviewer verifies a document of a vehicle while its review decides on the card loaded
+#       before: the decision waits and is refused as stale;
+#   R6  the controls: R1, R2 and R4 against a copy of the migration without the plate lock let both
+#       accounts online with the plate, and R5 without the documents' lock approves on the old card,
+#       so the results above come from the locks and not from the timing.
 #   supabase/tests/00729/race.sh supabase/migrations/00729_multi_vehicle_drivers.sql
 set -u
 export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
@@ -1441,6 +1470,8 @@ ADMIN=a0000000-0000-4000-8000-000000000001
 DIEGO_USER=a0000000-0000-4000-8000-000000000014; DIEGO=b0000000-0000-4000-8000-000000000004
 DELIA_USER=a0000000-0000-4000-8000-000000000015; DELIA=b0000000-0000-4000-8000-000000000005
 DIEGO_CAR=c0000000-0000-4000-8000-000000000005; DELIA_CAR=c0000000-0000-4000-8000-000000000006
+OPERATOR=a0000000-0000-4000-8000-000000000002
+NEW_CAR=c0000000-0000-4000-8000-000000000201; NEW_PHOTO=e0000000-0000-4000-8000-000000000201; NEW_CIRC=e0000000-0000-4000-8000-000000000202
 as_user() {  # $1 user id, $2 SQL, run inside BEGIN ... COMMIT with that JWT subject
   echo "BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub', '$1', true); $2 COMMIT;"
 }
@@ -1486,6 +1517,30 @@ race_online_then_confirm() {  # $1 migration: R3
   wait "$a"; echo "$(online_with_key)|${out//$'\n'/ }"
 }
 
+race_confirm_confirm() {  # $1 migration: R4
+  fresh "$1"
+  db -c "UPDATE public.driver_profiles SET is_online = true WHERE id IN ('$DIEGO', '$DELIA');" >/dev/null
+  local tok_a tok_b
+  tok_a=$(db -c "SELECT public._vehicle_review_token('$DIEGO_CAR')"); tok_b=$(db -c "SELECT public._vehicle_review_token('$DELIA_CAR')")
+  db -c "$(as_user "$ADMIN" "SELECT public.ops_review_vehicle('$DIEGO_CAR', 'approve', '$tok_a'); SELECT pg_sleep(3);")" >/dev/null 2>&1 &
+  local a=$!; sleep 1
+  local out; out=$(db -c "$(as_user "$OPERATOR" "SELECT public.ops_review_vehicle('$DELIA_CAR', 'approve', '$tok_b');")" 2>&1)
+  wait "$a"; echo "$(online_with_key)|${out//$'\n'/ }"
+}
+race_document_review() {  # $1 migration: R5
+  fresh "$1"
+  db -c "$(as_user "$DIEGO_USER" "INSERT INTO public.vehicles (id, driver_id, type, plate_number) VALUES ('$NEW_CAR', '$DIEGO', 'auto', 'K505050');
+           INSERT INTO public.driver_documents (id, driver_id, document_type, storage_path, file_name, vehicle_id) VALUES
+             ('$NEW_PHOTO', '$DIEGO', 'vehicle_photo', 'driver-docs/$DIEGO/vehicle_photo/5-a.jpg', 'a.jpg', '$NEW_CAR'),
+             ('$NEW_CIRC', '$DIEGO', 'vehicle_registration', 'driver-docs/$DIEGO/vehicle_registration/5-c.jpg', 'c.jpg', '$NEW_CAR');")" >/dev/null \
+    || { echo "could not add the vehicle"; exit 2; }
+  local tok; tok=$(db -c "SELECT public._vehicle_review_token('$NEW_CAR')")
+  db -c "BEGIN; UPDATE public.driver_documents SET is_verified = false, rejection_reason = 'Borrosa' WHERE id = '$NEW_PHOTO'; SELECT pg_sleep(3); COMMIT;" >/dev/null 2>&1 &
+  local a=$!; sleep 1
+  local out; out=$(db -c "$(as_user "$OPERATOR" "SELECT public.ops_review_vehicle('$NEW_CAR', 'approve', '$tok');")" 2>&1)
+  wait "$a"; echo "$(db -c "SELECT review_status FROM public.vehicles WHERE id = '$NEW_CAR'")|${out//$'\n'/ }"
+}
+
 failed=0
 check() {  # $1 name, $2 result, $3 shell pattern the result must match
   case "$2" in $3) echo "ok $1" ;; *) echo "FAIL $1: $2"; failed=1 ;; esac
@@ -1493,15 +1548,26 @@ check() {  # $1 name, $2 result, $3 shell pattern the result must match
 check "R1 at the same instant only one account gets online" "$(race_online_online "$MIG")" "1|*vehicle_in_use_elsewhere*"
 check "R2 a confirmation in flight keeps the other account offline" "$(race_confirm_then_online "$MIG")" "1|*vehicle_in_use_elsewhere*"
 check "R3 going online in flight keeps the plate unconfirmed" "$(race_online_then_confirm "$MIG")" "1|*plate_in_use_elsewhere*"
+res=$(race_confirm_confirm "$MIG")
+case "$res" in "1|"*vehicle_changed*|"1|"*plate_in_use_elsewhere*) echo "ok R4 two confirmations at once: one is effective" ;; *) echo "FAIL R4 two confirmations at once: one is effective: $res"; failed=1 ;; esac
+check "R5 a document verified during the decision makes it stale" "$(race_document_review "$MIG")" "pending|*vehicle_changed*"
 
 nolock="$(mktemp)"
 sed '/PERFORM pg_advisory_xact_lock(hashtextextended(.vehicle_plate_online:/d' "$MIG" > "$nolock"
-if cmp -s "$MIG" "$nolock"; then echo "FAIL R4: the edit changed nothing"; failed=1
+if cmp -s "$MIG" "$nolock"; then echo "FAIL R6: the edit changed nothing"; failed=1
 else
-  check "R4 without the lock, R1 lets both online" "$(race_online_online "$nolock")" "2|*"
-  check "R4 without the lock, R2 lets both online" "$(race_confirm_then_online "$nolock")" "2|*"
+  check "R6 without the plate lock, R1 lets both online" "$(race_online_online "$nolock")" "2|*"
+  check "R6 without the plate lock, R2 lets both online" "$(race_confirm_then_online "$nolock")" "2|*"
+  check "R6 without the plate lock, R4 confirms both" "$(race_confirm_confirm "$nolock")" "2|*"
 fi
 rm -f "$nolock"
+noshare="$(mktemp)"
+sed 's/^     FOR SHARE;$/     ;/' "$MIG" > "$noshare"
+if cmp -s "$MIG" "$noshare"; then echo "FAIL R6: the documents edit changed nothing"; failed=1
+else
+  check "R6 without the documents' lock, R5 approves on the old card" "$(race_document_review "$noshare")" "approved|*success*"
+fi
+rm -f "$noshare"
 "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1
 exit $failed
 ```
@@ -1573,7 +1639,7 @@ rm -f "$edited"
 exit $failed
 ```
 
-- [ ] **Step 4: Run them.** `negative.sh` → 12 `ok`; `race.sh` → `ok R1`, `ok R2`, `ok R3`, two `ok R4`; `reapply.sh` → `ok A1`, `ok A2`; each exit 0.
+- [ ] **Step 4: Run them.** `negative.sh` → 12 `ok`; `race.sh` → `ok` R1 to R5 and four `ok R6`; `reapply.sh` → `ok A1`, `ok A2`; each exit 0.
 - [ ] **Step 5: Commit** `test(db): 00729 self-checks, plate races and a second application`.
 
 ### Task 4: Shared packages
@@ -1649,4 +1715,7 @@ Work id `multi-vehicle-2-plan` (`cross-plan-tricigo`: Claude Code wrote the plan
   - **B3.** A review bound to status and plate approved a type change the reviewer had not seen. Fixed: the decision is bound to the card's `review_token` (the vehicle row, its documents and the driver's license). Tests T5k–m.
   - **R1.** The apply has to register the migration by its name: Task 9 uses `apply_migration` named `00729_multi_vehicle_drivers`.
   - Same class elsewhere: the driver-approval path approves the vehicle as it is at the click (it was so before 00729; listed under accepted limits); every other path that can make a confirmed plate effective goes through `_plate_online_elsewhere`; no other step of the migration changes rows on a second application (A1).
-- **Round 2:** (to fill)
+- **Round 2 (2026-12-09): FIX_NAO_CONFIRMADO.** B1 confirmed. Two points left, fixed in the plan without a third round (as the skill says for a plan), each with a test that fails without the fix:
+  - **B2:** the plan had no test of two confirmations of the same plate at the same instant on two online accounts. Added `race.sh` R4 (one confirmation is effective, the other is refused) and its control in R6 (without the plate lock both are effective). The review now takes the plate's lock before reading the card, so the second confirmation reads the first one's commit.
+  - **B3:** the token covered the documents' id, type and path and only the license's id, so a verification, a rejection or a license replaced in place by another reviewer left it unchanged, and nothing serialized such a change with the decision. The token now covers every field of the documents and of the license, and the vehicles of other accounts with the same plate; the review locks the documents and licenses `FOR SHARE` and takes the plate's lock before reading the card, and every write of a plate takes that lock too. Tests T5n–p, `race.sh` R5 and its control in R6.
+  - All the rehearsal scripts pass again (RED 20 failures; GREEN twice; CRLF; `negative.sh` 12; `race.sh` R1–R6; `reapply.sh` A1–A2).
