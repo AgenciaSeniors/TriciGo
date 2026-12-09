@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { pageShareMetadata } from './siteMetadata';
+import { NO_INDEX, pageShareMetadata } from './siteMetadata';
 
 /**
  * Share cards of the code links (TG-16, gap 7): /refer/<code>, /promo/<code>
@@ -81,6 +81,7 @@ export function codeLinkMetadata(kind: CodeLinkKind, rawCode: string | null | un
   return {
     title: /tricigo/i.test(copy.title) ? { absolute: copy.title } : copy.title,
     description,
+    robots: NO_INDEX,
     ...pageShareMetadata({ title: copy.title, description }),
   };
 }

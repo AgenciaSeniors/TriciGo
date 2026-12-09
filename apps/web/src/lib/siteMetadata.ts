@@ -12,9 +12,26 @@ export const SITE_SHARE_IMAGE = {
   url: '/opengraph-image',
   width: 1200,
   height: 630,
-  alt: 'TriciGo — Muévete por Cuba',
+  alt: 'TriciGo: muévete por Cuba',
   type: 'image/png',
 } as const;
+
+/** What the root layout adds to a page's title. */
+export const TITLE_TEMPLATE = '%s | TriciGo';
+
+/** For pages that only make sense with a session, a code or a token in the URL. */
+export const NO_INDEX = { index: false, follow: false } as const;
+
+/**
+ * Metadata of a page that stays out of search engines (TG-127). Those pages
+ * are client components, so it goes in their layout.tsx. The title is an
+ * object because a plain string ends the root template for the pages below:
+ * /wallet/receipts would lose its "| TriciGo". next.config.ts sends the same
+ * noindex as a header.
+ */
+export function privatePageMetadata(title: string): Metadata {
+  return { title: { default: title, template: TITLE_TEMPLATE }, robots: NO_INDEX };
+}
 
 export interface PageShare {
   title: string;
@@ -78,11 +95,11 @@ export function siteVerification(code: string | undefined): Pick<Metadata, 'veri
  */
 export const siteMetadata: Metadata = {
   title: {
-    default: 'TriciGo — Pide tu viaje | Triciclos, motos y autos',
-    template: '%s | TriciGo',
+    default: 'TriciGo: pide tu viaje en triciclo, moto o auto',
+    template: TITLE_TEMPLATE,
   },
   description:
-    'Pide un viaje con TriciGo. Triciclos, motos y autos disponibles 24/7. Pago con saldo digital o efectivo. Descarga gratis.',
+    'Pide un viaje con TriciGo. Triciclos, motos y autos, con el precio antes de viajar. Pago con saldo digital o efectivo. Descarga gratis.',
   keywords: ['taxi app', 'transporte', 'triciclo taxi', 'pedir taxi', 'TriciGo', 'ride hailing', 'pedicab', 'movilidad urbana'],
   manifest: '/manifest.json',
   icons: {
@@ -94,7 +111,7 @@ export const siteMetadata: Metadata = {
   },
   openGraph: {
     ...SITE_OPEN_GRAPH,
-    title: 'TriciGo — Pide tu viaje',
+    title: 'TriciGo: pide tu viaje',
     description:
       'Solicita un viaje con TriciGo. Triciclos, motos y autos al mejor precio.',
     // og:image is provided by the file-based app/opengraph-image.tsx (dynamic,
@@ -103,7 +120,7 @@ export const siteMetadata: Metadata = {
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'TriciGo — Pide tu viaje',
+    title: 'TriciGo: pide tu viaje',
     description:
       'Solicita un viaje con TriciGo. Rápido, seguro y al mejor precio.',
     // twitter:image also comes from app/opengraph-image.tsx (Next reuses it for Twitter).

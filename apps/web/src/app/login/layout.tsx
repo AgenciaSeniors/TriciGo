@@ -1,8 +1,8 @@
-import { Suspense } from 'react';
+import type { ReactNode } from 'react';
+import { privatePageMetadata } from '@/lib/siteMetadata';
 
-// This page reads useSearchParams(), which needs a <Suspense> boundary for the
-// static build. It lives here, not in the root layout: a boundary above every
-// page made each notFound() answer 200 (src/__tests__/notFoundStatus.test.ts).
-export default function LoginLayout({ children }: { children: React.ReactNode }) {
-  return <Suspense fallback={null}>{children}</Suspense>;
+export const metadata = privatePageMetadata('Iniciar sesión');
+
+export default function LoginLayout({ children }: { children: ReactNode }) {
+  return children;
 }

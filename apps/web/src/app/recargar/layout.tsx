@@ -11,7 +11,7 @@ export const metadata: Metadata = {
     canonical: 'https://tricigo.com/recargar',
   },
   ...pageShareMetadata({
-    title: 'Recargar billetera — TriciGo',
+    title: 'Recargar billetera | TriciGo',
     description: 'Recarga desde el exterior la billetera TriciGo de un familiar en Cuba.',
     url: 'https://tricigo.com/recargar',
   }),

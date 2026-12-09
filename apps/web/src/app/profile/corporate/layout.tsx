@@ -1,4 +1,7 @@
 import { Suspense } from 'react';
+import { privatePageMetadata } from '@/lib/siteMetadata';
+
+export const metadata = privatePageMetadata('Cuentas corporativas');
 
 // This page reads useSearchParams(), which needs a <Suspense> boundary for the
 // static build. It lives here, not in the root layout: a boundary above every
