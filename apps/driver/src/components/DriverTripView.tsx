@@ -890,13 +890,13 @@ export function DriverTripView() {
           let primary: string;
           if (isToPickup) {
             primary = etaMinutes !== null
-              ? t('trip.eta_driver_to_pickup', { minutes: etaMinutes, defaultValue: `~${etaMinutes} min al pickup` })
+              ? t('trip.eta_driver_to_pickup', { minutes: etaMinutes })
               : t('trip.heading_to_pickup', { defaultValue: 'En camino al pickup' });
           } else if (isAtPickup) {
             primary = t('trip.eta_driver_arrived', { defaultValue: 'Llegaste al pickup' });
           } else if (isOnTrip) {
             primary = etaMinutes !== null
-              ? t('trip.eta_to_destination', { minutes: etaMinutes, defaultValue: `~${etaMinutes} min al destino` })
+              ? t('trip.eta_to_destination', { minutes: etaMinutes })
               : t('trip.heading_to_destination', { defaultValue: 'En camino al destino' });
           } else if (isAtDest) {
             primary = t('trip.arrived_at_destination', { defaultValue: 'Llegaste al destino' });
@@ -1037,7 +1037,7 @@ export function DriverTripView() {
       {/* Waypoint action buttons (arrive / depart) */}
       {activeTrip.status === 'in_progress' && nextWaypoint && !isAtWaypoint && (
         <Button
-          title={t('trip.arrive_at_stop', { n: nextWaypoint.sort_order, defaultValue: `Llegué a Parada ${nextWaypoint.sort_order}` })}
+          title={t('trip.arrive_at_stop', { n: nextWaypoint.sort_order })}
           variant="outline"
           size="lg"
           fullWidth
@@ -1049,7 +1049,7 @@ export function DriverTripView() {
       )}
       {activeTrip.status === 'in_progress' && isAtWaypoint && nextWaypoint && (
         <Button
-          title={t('trip.depart_from_stop', { n: nextWaypoint.sort_order, defaultValue: `Continuar desde Parada ${nextWaypoint.sort_order}` })}
+          title={t('trip.depart_from_stop', { n: nextWaypoint.sort_order })}
           size="lg"
           fullWidth
           onPress={handleDepartFromWaypoint}

@@ -856,7 +856,7 @@ export default function TrackRidePage() {
                 animation: (searchingDrivers.length === 0 && nearbyVehicles.length === 0) ? 'searchPulse 1.5s ease-in-out infinite' : 'none',
               }} />
               {searchingDrivers.length > 0
-                ? t('track.drivers_reviewing', { defaultValue: `${searchingDrivers.length} conductor${searchingDrivers.length > 1 ? 'es' : ''} revisando tu solicitud` })
+                ? t('track.drivers_reviewing', { count: searchingDrivers.length })
                 : searchRound > 0
                   ? t('track.search_expanding', { defaultValue: 'Ampliando la búsqueda…' })
                   : nearbyVehicles.length > 0
@@ -1080,9 +1080,8 @@ export default function TrackRidePage() {
               </div>
               <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', margin: '0 0 0.75rem' }}>
                 {t('track.gps_check_body', {
-                  driverName: ride.driver_name ?? 'Tu conductor',
+                  driverName: ride.driver_name ?? t('track.your_driver', { defaultValue: 'Tu conductor' }),
                   distance: ride.gps_check_distance_m ?? '?',
-                  defaultValue: `${ride.driver_name ?? 'Tu conductor'} dice que llegó (${ride.gps_check_distance_m ?? '?'}m según su GPS). Confirma si lo ves cerca.`,
                 })}
               </p>
               <div style={{ display: 'flex', gap: '0.5rem' }}>
@@ -1546,7 +1545,6 @@ export default function TrackRidePage() {
                   {t('track.paid_mixed_value', {
                     wallet: formatCUP(ride.wallet_amount_cup ?? 0),
                     cash: formatCUP(ride.cash_amount_cup ?? 0),
-                    defaultValue: `${formatCUP(ride.wallet_amount_cup ?? 0)} TriciCoin + ${formatCUP(ride.cash_amount_cup ?? 0)} efectivo`,
                   })}
                 </span>
               </div>
@@ -1681,7 +1679,7 @@ export default function TrackRidePage() {
                         confirmMsg = t('track.cancel_confirm', { defaultValue: '¿Seguro que quieres cancelar este viaje?' });
                       } else if (impact.rating_penalized) {
                         confirmMsg = typeof impact.stars_after === 'number'
-                          ? t('track.cancel_confirm_rating', { defaultValue: `Cancelar ahora baja tu calificación a ★${impact.stars_after.toFixed(1)}. ¿Continuar?` })
+                          ? t('track.cancel_confirm_rating', { stars: impact.stars_after.toFixed(1) })
                           : t('track.cancel_confirm_rating_generic', { defaultValue: 'Cancelar ahora baja tu calificación. ¿Continuar?' });
                       }
                     } catch {
@@ -1779,7 +1777,6 @@ export default function TrackRidePage() {
                           showSosToast(
                             t('track.sos_contacts_notified', {
                               count: res.contacts_notified,
-                              defaultValue: `${res.contacts_notified} contactos avisados por SMS`,
                             }),
                             '#16a34a',
                           );

@@ -948,7 +948,6 @@ export default function BookPage() {
         const newFare = reEstimated.estimated_fare_cup;
         if (oldFare > 0 && Math.abs(newFare - oldFare) / oldFare > 0.05) {
           setError(t('book.price_updated', {
-            defaultValue: `El precio se actualizó de ${formatCUP(oldFare)} a ${formatCUP(newFare)}. Revisa y confirma de nuevo.`,
             old: formatCUP(oldFare),
             new: formatCUP(newFare),
           }));
@@ -1634,7 +1633,7 @@ export default function BookPage() {
                       placeholder="+53 5XXXXXXX o 6XXXXXXX"
                       style={{ ...inputBase, border: phoneInvalid ? '2px solid #ef4444' : '1px solid var(--border)' }}
                     />
-                    {phoneInvalid && <span style={{ fontSize: '0.65rem', color: '#ef4444' }}>{t('book.delivery_phone_invalid', { defaultValue: 'Número inválido' })}</span>}
+                    {phoneInvalid && <span style={{ fontSize: '0.65rem', color: '#ef4444' }}>{t('book.delivery_phone_invalid_short', { defaultValue: 'Número inválido' })}</span>}
                   </div>
                 </div>
                 {/* Package category chips */}
@@ -2020,7 +2019,6 @@ export default function BookPage() {
                         const walletPart = Math.round(totalFare * walletRatio);
                         const cashPart = totalFare - walletPart;
                         return t('book.mixed_breakdown', {
-                          defaultValue: `${formatCUP(walletPart)} billetera + ${formatCUP(cashPart)} efectivo = ${formatCUP(totalFare)} total`,
                           wallet: formatCUP(walletPart),
                           cash: formatCUP(cashPart),
                           total: formatCUP(totalFare),
@@ -2157,7 +2155,7 @@ export default function BookPage() {
                           </div>
                           <div style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)' }}>
                             {shareRide && shareFreeSeats > 0
-                              ? t('book.share_ride_savings', { defaultValue: `Ahorras ${formatCUP(shareDiscountCup)} · ${shareFreeSeats} asiento(s) libre(s)` })
+                              ? t('book.share_ride_savings', { amount: formatCUP(shareDiscountCup), count: shareFreeSeats })
                               : t('book.share_ride_desc', { defaultValue: 'El conductor puede recoger otros pasajeros' })}
                           </div>
                         </div>

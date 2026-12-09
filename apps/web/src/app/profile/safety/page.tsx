@@ -65,7 +65,7 @@ export default function SafetyPage() {
       let token = await rideService.getShareTokenForRide(activeRide.id);
       if (!token) token = await rideService.generateShareToken(activeRide.id);
       const url = `https://tricigo.com/track/share/${token}`;
-      const message = t('web.share_trip_message', { url, defaultValue: `Sigue mi viaje de TriciGo en tiempo real: ${url}` });
+      const message = t('web.share_trip_message', { url });
       if (typeof navigator !== 'undefined' && navigator.share) {
         await navigator.share({ title: 'TriciGo', text: message, url });
       } else if (typeof navigator !== 'undefined' && navigator.clipboard) {
@@ -82,7 +82,7 @@ export default function SafetyPage() {
   if (authLoading) {
     return (
       <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
-        <p style={{ color: 'var(--text-tertiary)' }}>{t('common.loading', { defaultValue: 'Cargando...' })}</p>
+        <p style={{ color: 'var(--text-tertiary)' }}>{t('loading', { defaultValue: 'Cargando...' })}</p>
       </div>
     );
   }

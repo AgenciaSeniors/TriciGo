@@ -331,7 +331,7 @@ export default function DriverSettingsScreen() {
       revert();
       logger.warn('[DriverSettings] Failed to save matching preferences', { error: String(err) });
       Alert.alert(
-        t('common.error', { defaultValue: 'Error' }),
+        t('errors.generic_title', { defaultValue: 'Error' }),
         t('profile.prefs_save_failed', { defaultValue: 'No se pudo guardar. Intenta de nuevo.' }),
       );
     } finally {
@@ -439,7 +439,7 @@ export default function DriverSettingsScreen() {
             'Escribe ELIMINAR para confirmar. La acción es inmediata e irreversible: se borrarán tu cuenta, perfil y documentos KYC. El historial de viajes se anonimiza (no se borra) por requisitos de auditoría AML.',
         }),
         [
-          { text: t('common.cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
+          { text: t('cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
           {
             text: t('profile.delete', { defaultValue: 'Eliminar' }),
             style: 'destructive',
@@ -462,7 +462,7 @@ export default function DriverSettingsScreen() {
             '¿Estás seguro? Esta acción es inmediata e irreversible: se borrarán tu cuenta, perfil y documentos KYC. El historial de viajes se anonimiza por auditoría AML.',
         }),
         [
-          { text: t('common.cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
+          { text: t('cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
           {
             text: t('profile.delete', { defaultValue: 'Eliminar' }),
             style: 'destructive',
@@ -480,7 +480,7 @@ export default function DriverSettingsScreen() {
         <ProfileScreenHeader
           title={t('profile.settings_title')}
           onBack={() => router.back()}
-          backAccessibilityLabel={t('common.back', { defaultValue: 'Volver' })}
+          backAccessibilityLabel={t('back', { defaultValue: 'Volver' })}
         />
 
         {/* ── Group 1: Pantalla ────────────────────────────────────────── */}
@@ -667,7 +667,7 @@ export default function DriverSettingsScreen() {
               value={
                 maxDistanceKm === null
                   ? t('profile.max_distance_none', { defaultValue: 'Sin límite' })
-                  : t('profile.max_distance_km', { km: maxDistanceKm, defaultValue: `${maxDistanceKm} km` })
+                  : t('profile.max_distance_km', { km: maxDistanceKm })
               }
               iconBg="warning"
               onPress={prefsSaving ? undefined : handleMaxDistanceChange}

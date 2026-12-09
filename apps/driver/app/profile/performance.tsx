@@ -276,7 +276,6 @@ export default function PerformanceScreen() {
                 <RNText style={[styles.alertTitle, { color: midnightEmber.state.warning }]}>
                   {t('performance.alert_cancellation_title', {
                     pct: Math.round(snapshot.cancellationRate * 100),
-                    defaultValue: `Cancelaste ${Math.round(snapshot.cancellationRate * 100)}% de tus viajes — sobre el límite del 15%`,
                   })}
                 </RNText>
                 <RNText style={styles.alertBody}>
@@ -297,7 +296,6 @@ export default function PerformanceScreen() {
                 <RNText style={[styles.alertTitle, { color: midnightEmber.state.info }]}>
                   {t('performance.alert_acceptance_title', {
                     pct: Math.abs(acceptanceDropAlert.deltaPct),
-                    defaultValue: `Tu acceptance rate bajó ${Math.abs(acceptanceDropAlert.deltaPct)}% esta semana`,
                   })}
                 </RNText>
                 <RNText style={styles.alertBody}>
@@ -351,7 +349,6 @@ export default function PerformanceScreen() {
               value={`${snapshot.totalRidesCompleted}`}
               hint={t('performance.total_rides_hint', {
                 offered: snapshot.totalRidesOffered,
-                defaultValue: `${snapshot.totalRidesOffered} ofrecidos`,
               })}
             />
           </View>

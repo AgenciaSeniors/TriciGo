@@ -141,7 +141,7 @@ export default function TrustedContactsPage() {
   if (authLoading) {
     return (
       <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
-        <p style={{ color: 'var(--text-tertiary)' }}>{t('common.loading', { defaultValue: 'Cargando...' })}</p>
+        <p style={{ color: 'var(--text-tertiary)' }}>{t('loading', { defaultValue: 'Cargando...' })}</p>
       </div>
     );
   }
@@ -171,7 +171,7 @@ export default function TrustedContactsPage() {
         <div style={{ background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.3)', borderRadius: '0.75rem', padding: '1rem', marginBottom: '1rem' }}>
           <p style={{ color: '#c53030', margin: 0, fontSize: '0.9rem' }}>{error}</p>
           <button onClick={() => { setError(null); loadContacts(); }} style={{ marginTop: '0.5rem', color: 'var(--primary)', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: '0.85rem' }}>
-            {t('common.retry', { defaultValue: 'Reintentar' })}
+            {t('retry', { defaultValue: 'Reintentar' })}
           </button>
         </div>
       )}
@@ -343,7 +343,7 @@ export default function TrustedContactsPage() {
                 border: '1px solid var(--border)', borderRadius: '0.5rem', fontSize: '0.9rem', fontWeight: 600, cursor: 'pointer',
               }}
             >
-              {t('common.cancel', { defaultValue: 'Cancelar' })}
+              {t('cancel', { defaultValue: 'Cancelar' })}
             </button>
             <button
               onClick={handleAdd} disabled={adding || !newName.trim() || !newPhone.trim()}

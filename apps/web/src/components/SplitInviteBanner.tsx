@@ -131,7 +131,7 @@ export function SplitInviteBanner({ userId }: { userId: string | null | undefine
 
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
               <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                {t('split.your_share', { pct: invite.share_pct, defaultValue: `Tu parte: ${invite.share_pct}%` })}
+                {t('split.your_share', { pct: invite.share_pct })}
               </span>
               {estimatedShare != null && (
                 <span style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--primary)' }}>~{formatTRC(estimatedShare)}</span>

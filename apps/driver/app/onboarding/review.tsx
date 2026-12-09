@@ -438,8 +438,7 @@ export default function ReviewScreen() {
         {!submitting && requiredUploaded < requiredTotal && (
           <Text variant="caption" style={{ color: midnightEmber.state.warning, textAlign: 'center', marginTop: 8 }}>
             {t('onboarding.submit_disabled_docs', {
-              missing: requiredTotal - requiredUploaded,
-              defaultValue: `Falta${requiredTotal - requiredUploaded === 1 ? '' : 'n'} ${requiredTotal - requiredUploaded} documento${requiredTotal - requiredUploaded === 1 ? '' : 's'} por subir.`,
+              count: requiredTotal - requiredUploaded,
             })}
           </Text>
         )}

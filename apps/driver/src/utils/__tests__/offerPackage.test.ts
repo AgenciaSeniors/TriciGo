@@ -22,9 +22,9 @@ const full: OfferPackage = {
 describe('offerPackageFacts', () => {
   it('lists what it is, how heavy and how big, in that order', () => {
     expect(offerPackageFacts(full, t, 'es')).toEqual([
-      'delivery.cat_paquete_pequeno',
-      'delivery.weight_kg(weight=3,5)',
-      'delivery.measures_cm(length=40,width=30,height=20)',
+      'driver:delivery.cat_paquete_pequeno',
+      'driver:delivery.weight_kg(weight=3,5)',
+      'driver:delivery.measures_cm(length=40,width=30,height=20)',
     ]);
   });
 

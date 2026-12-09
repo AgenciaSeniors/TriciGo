@@ -131,7 +131,7 @@ export default function DevicesPage() {
               border: '1px solid var(--primary)', borderRadius: '0.5rem', fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer',
             }}
           >
-            {t('common.retry', { defaultValue: 'Reintentar' })}
+            {t('retry', { defaultValue: 'Reintentar' })}
           </button>
         </div>
       ) : devices.length === 0 ? (

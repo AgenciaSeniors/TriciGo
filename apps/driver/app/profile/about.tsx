@@ -38,7 +38,7 @@ export default function AboutScreen() {
         <ProfileScreenHeader
           title={t('profile.about_title')}
           onBack={() => router.back()}
-          backAccessibilityLabel={t('common.back', { defaultValue: 'Back' })}
+          backAccessibilityLabel={t('back', { defaultValue: 'Volver' })}
         />
 
         {/* App info */}
@@ -51,7 +51,7 @@ export default function AboutScreen() {
           </View>
           <Text variant="h4" color="primary">TriciGo Driver</Text>
           <Text variant="bodySmall" color="secondary">
-            {t('profile.version', { version: APP_VERSION, defaultValue: `v${APP_VERSION}` })}
+            {t('profile.version', { version: APP_VERSION })}
           </Text>
         </View>
 
