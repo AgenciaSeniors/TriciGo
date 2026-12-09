@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Pressable } from 'react-native';
+import { View, Pressable, Keyboard } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { Text } from '@tricigo/ui/Text';
@@ -23,6 +23,21 @@ interface AddressDetailsSheetProps {
 const QUICK_WORDS = ['Apto', 'Edificio', 'Timbre', 'Portón', 'Frente a', 'Al lado de'] as const;
 
 /**
+ * Height of the client tab bar above the safe area ((tabs)/_layout.tsx). The
+ * sheet keeps this much room under its buttons: "Guardar" sat right over the
+ * tab bar and a tap a bit low closed the sheet (TG-88).
+ */
+const TAB_BAR_CLEARANCE = 60;
+
+/**
+ * Text typed but neither saved nor cancelled, per endpoint and address. The home
+ * screen unmounts the sheet when it closes, so without this a tap outside, Back
+ * or a stray tap lost the note (TG-88). In memory only: nothing reaches the
+ * driver until "Guardar".
+ */
+const drafts = new Map<string, string>();
+
+/**
  * One free-text field per endpoint: number, apartment, landmark, how to get
  * in — everything the Cuban address structure carries and the geocoder's
  * string does not. Stored on the ride (00578) and shown to the driver while
@@ -30,23 +45,44 @@ const QUICK_WORDS = ['Apto', 'Edificio', 'Timbre', 'Portón', 'Frente a', 'Al la
  */
 export function AddressDetailsSheet({ visible, target, address, value, onSave, onClose }: AddressDetailsSheetProps) {
   const { t } = useTranslation('rider');
-  const [text, setText] = useState(value ?? '');
+  const draftKey = `${target}|${address}`;
+  const [text, setText] = useState(() => drafts.get(draftKey) ?? value ?? '');
   useEffect(() => {
-    if (visible) setText(value ?? '');
-  }, [visible, value]);
+    if (visible) setText(drafts.get(draftKey) ?? value ?? '');
+  }, [visible, value, draftKey]);
+
+  // The keyboard already covers the tab bar: the gap is only needed without it.
+  const [keyboardUp, setKeyboardUp] = useState(false);
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', () => setKeyboardUp(true));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardUp(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+
+  const changeText = (next: string) => {
+    drafts.set(draftKey, next);
+    setText(next);
+  };
 
   const appendWord = (word: string) => {
     void triggerHaptic('light');
-    setText((prev) => {
-      const base = prev.trimEnd();
-      const next = base ? `${base} ${word} ` : `${word} `;
-      return next.length > ADDRESS_NOTES_MAX ? prev : next;
-    });
+    const base = text.trimEnd();
+    const next = base ? `${base} ${word} ` : `${word} `;
+    if (next.length <= ADDRESS_NOTES_MAX) changeText(next);
   };
 
   const handleSave = () => {
     void triggerHaptic('light');
+    drafts.delete(draftKey);
     onSave(trimNotes(text));
+    onClose();
+  };
+
+  const handleCancel = () => {
+    drafts.delete(draftKey);
     onClose();
   };
 
@@ -68,7 +104,7 @@ export function AddressDetailsSheet({ visible, target, address, value, onSave, o
         numberOfLines={3}
         maxLength={ADDRESS_NOTES_MAX}
         value={text}
-        onChangeText={setText}
+        onChangeText={changeText}
         placeholder={t('ride.details_placeholder', { defaultValue: 'Ej: #302 apto 4, edificio azul, tocar el timbre' })}
         hint={t('ride.details_hint', { defaultValue: 'El conductor lo verá al ir hacia este punto' })}
         style={{ minHeight: 84, textAlignVertical: 'top' }}
@@ -91,12 +127,13 @@ export function AddressDetailsSheet({ visible, target, address, value, onSave, o
       </View>
       <View className="flex-row gap-3 mt-4">
         <View className="flex-1">
-          <Button title={t('common:cancel', { defaultValue: 'Cancelar' })} variant="outline" size="lg" fullWidth onPress={onClose} />
+          <Button title={t('common:cancel', { defaultValue: 'Cancelar' })} variant="outline" size="lg" fullWidth onPress={handleCancel} />
         </View>
         <View className="flex-1">
           <Button title={t('common:save', { defaultValue: 'Guardar' })} variant="primary" size="lg" fullWidth onPress={handleSave} />
         </View>
       </View>
+      {!keyboardUp && <View testID="address-details-tabbar-clearance" style={{ height: TAB_BAR_CLEARANCE }} />}
     </BottomSheet>
   );
 }

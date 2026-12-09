@@ -1,0 +1,143 @@
+// ============================================================
+// Notes for the driver in the booking flow (TG-88).
+//
+// The "Guardar" button of the notes sheet sat right on top of the tab bar, and
+// a tap that missed it closed the sheet: the home screen unmounts the sheet on
+// close, so the typed note was gone. Now
+// - the buttons keep a gap the height of the tab bar below them, so a tap a bit
+//   low still lands on the sheet, and
+// - a note closed without "Guardar" or "Cancelar" (a tap outside, Back, the
+//   sheet unmounted) comes back when the sheet opens again for the same point.
+//
+// The harness mounts and unmounts the sheet the way app/(tabs)/index.tsx does.
+// ============================================================
+
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import React, { useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
+import { describe, expect, it } from 'vitest';
+import { getButton, getByText, getField, press, renderScreen, typeInto } from '@tricigo/screen-test/dom';
+import { tr } from '@tricigo/screen-test/i18n';
+import { AddressDetailsSheet } from '@/components/AddressDetailsSheet';
+
+const PLACEHOLDER = tr('ride.details_placeholder', { ns: 'rider' });
+
+function Harness({ address, saved, target = 'pickup' }: { address: string; saved?: string; target?: 'pickup' | 'dropoff' }) {
+  const [open, setOpen] = useState(true);
+  const [notes, setNotes] = useState<string | null>(saved ?? null);
+  return (
+    <View>
+      <Pressable accessibilityRole="button" onPress={() => setOpen(true)}>
+        <Text>Abrir detalles</Text>
+      </Pressable>
+      <Text>{`Nota guardada: ${notes ?? '(ninguna)'}`}</Text>
+      {open && (
+        <AddressDetailsSheet
+          visible
+          target={target}
+          address={address}
+          value={notes}
+          onSave={setNotes}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </View>
+  );
+}
+
+function noteField(): HTMLTextAreaElement {
+  return getField(PLACEHOLDER) as HTMLTextAreaElement;
+}
+
+/** The dimmed area above the sheet: a tap there closes it. */
+function backdrop(): HTMLElement {
+  const sheet = noteField().closest<HTMLElement>('[style*="max-height"]');
+  const area = sheet?.previousElementSibling as HTMLElement | null;
+  if (!area) throw new Error('no backdrop next to the sheet');
+  return area;
+}
+
+function sheetIsOpen(): boolean {
+  return document.querySelector(`[placeholder="${PLACEHOLDER}"]`) !== null;
+}
+
+async function reopen() {
+  await press(getButton('Abrir detalles'));
+}
+
+/** The client tab bar's height above the safe area, as app/(tabs)/_layout.tsx sets it. */
+function tabBarHeight(): number {
+  const layout = readFileSync(resolve(__dirname, '../../../app/(tabs)/_layout.tsx'), 'utf8');
+  const m = layout.match(/height:\s*(\d+)\s*\+\s*insets\.bottom/);
+  if (!m) throw new Error('the tab bar height is no longer "<n> + insets.bottom" in (tabs)/_layout.tsx');
+  return Number(m[1]);
+}
+
+describe('driver notes sheet', () => {
+  it('keeps a typed note when a tap outside closes the sheet', async () => {
+    await renderScreen(Harness, { address: 'Prado 101, Centro Habana' });
+    await typeInto(noteField(), 'Edificio azul, 3er piso');
+
+    await press(backdrop());
+    expect(sheetIsOpen()).toBe(false);
+    expect(getByText(/^Nota guardada:/).textContent).toBe('Nota guardada: (ninguna)');
+
+    await reopen();
+    expect(noteField().value).toBe('Edificio azul, 3er piso');
+  });
+
+  it('an unsaved edit comes back over the saved note it changes', async () => {
+    await renderScreen(Harness, { address: 'Obispo 52, Habana Vieja', saved: 'Portón verde' });
+    await typeInto(noteField(), 'Portón verde, tocar dos veces');
+    await press(backdrop());
+    await reopen();
+    expect(noteField().value).toBe('Portón verde, tocar dos veces');
+  });
+
+  it('a kept note belongs to its point: another address or the other end does not show it', async () => {
+    const first = await renderScreen(Harness, { address: 'San Lázaro 400, Centro Habana' });
+    await typeInto(noteField(), 'Frente al parque');
+    await press(backdrop());
+    await first.unmount();
+
+    const other = await renderScreen(Harness, { address: 'Galiano 200, Centro Habana' });
+    expect(noteField().value).toBe('');
+    await other.unmount();
+
+    await renderScreen(Harness, { address: 'San Lázaro 400, Centro Habana', target: 'dropoff' });
+    expect(noteField().value).toBe('');
+  });
+
+  it('Guardar saves the note and the next opening shows what was saved', async () => {
+    await renderScreen(Harness, { address: 'Calle 23 #1055, Vedado' });
+    await typeInto(noteField(), '  Apto 4, timbre roto  ');
+    await press(getButton(tr('save', { ns: 'common' })));
+    expect(sheetIsOpen()).toBe(false);
+    expect(getByText(/^Nota guardada:/).textContent).toBe('Nota guardada: Apto 4, timbre roto');
+
+    await reopen();
+    expect(noteField().value).toBe('Apto 4, timbre roto');
+  });
+
+  it('Cancelar drops the unsaved text and the saved note stays', async () => {
+    await renderScreen(Harness, { address: 'Línea 708, Vedado', saved: 'Casa amarilla' });
+    await typeInto(noteField(), 'Casa amarilla con rejas');
+    await press(getButton(tr('cancel', { ns: 'common' })));
+    expect(getByText(/^Nota guardada:/).textContent).toBe('Nota guardada: Casa amarilla');
+
+    await reopen();
+    expect(noteField().value).toBe('Casa amarilla');
+  });
+
+  it('leaves room the height of the tab bar under Guardar', async () => {
+    await renderScreen(Harness, { address: 'Malecón 1, Centro Habana' });
+    const save = getButton(tr('save', { ns: 'common' }));
+    const clearance = document.querySelector<HTMLElement>('[data-testid="address-details-tabbar-clearance"]');
+    expect(clearance, 'a gap below the buttons').not.toBeNull();
+    // Below the buttons, inside the sheet: a low tap hits the sheet, not what is under it.
+    expect(save.compareDocumentPosition(clearance!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(clearance!.closest('[style*="max-height"]')).toBe(noteField().closest('[style*="max-height"]'));
+    expect(parseFloat(getComputedStyle(clearance!).height)).toBeGreaterThanOrEqual(tabBarHeight());
+  });
+});
