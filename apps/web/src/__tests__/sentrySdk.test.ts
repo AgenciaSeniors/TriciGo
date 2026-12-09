@@ -34,6 +34,9 @@ function atLeast(v: string, min: string): boolean {
 }
 
 class TestClient extends Client<ClientOptions> {
+  constructor(options: ClientOptions) {
+    super(options);
+  }
   eventFromException(): PromiseLike<Event> {
     return Promise.resolve({});
   }
