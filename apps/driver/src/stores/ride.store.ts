@@ -10,17 +10,42 @@ import { decideIncomingOffer } from '@/utils/incomingOffer';
 /** Ride with a local timestamp for TTL expiry */
 type TimestampedRide = Ride & { _receivedAt: number };
 
+/**
+ * Taken when a request that may answer with the active trip leaves (TG-96). Its answer is compared
+ * with what the screen applied since: `version` is the last ride version applied when the request
+ * left, `epoch` counts the times the app took the trip off the screen itself.
+ */
+export interface TripTicket {
+  epoch: number;
+  version: number;
+}
+
+/**
+ * What applyServerTrip did with a snapshot: put it on screen, found it equal to the screen (same
+ * ride, same version), or dropped it as older than the screen.
+ */
+export type ApplyOutcome = 'applied' | 'current' | 'stale';
+
 interface DriverRideState {
   incomingRequests: TimestampedRide[];
   /** Rides refused this session, with the fare refused (see dismissRequest). */
   dismissedRequests: Record<string, number | null>;
   activeTrip: Ride | null;
   /**
-   * Goes up each time the active trip changes ride or status. A server answer that left before
-   * the latest change compares it to tell an old snapshot from news (TG-96).
+   * The greatest ride version (rides.version, 00731) the screen has applied. It never goes down,
+   * also when the trip leaves the screen: an answer with a version at or below it was written
+   * before something the screen already showed (TG-96).
    */
-  tripVersion: number;
+  lastAppliedVersion: number;
+  /** Goes up each time the app takes the trip off the screen itself (reset, a closed summary). */
+  tripEpoch: number;
   isAdvancing: boolean;
+  /**
+   * Which trip action holds the step button. Every mounted copy of the trip actions (the home
+   * screen and the trip screen each mount one) shares it, so only the action that took the
+   * button frees it (TG-96).
+   */
+  advanceOwner: number;
   isDriverCanceling: boolean;
   /** 00537 far-pin override: set when arrived_at_destination was rejected with
    *  too_far_for_bypass (>500 m from a possibly mis-geocoded dropoff pin).
@@ -33,17 +58,37 @@ interface DriverRideState {
   dismissRequest: (rideId: string) => void;
   removeStaleRequests: () => void;
   clearRequests: () => void;
+  /** Puts a trip on screen as is, or takes it off (null). Server answers go through applyServerTrip. */
   setActiveTrip: (trip: Ride | null) => void;
+  /**
+   * Merges local fields into the trip on screen (same ride). It keeps the screen's status and
+   * version: moving the trip is applyServerTrip's job.
+   */
   updateActiveTrip: (trip: Ride) => void;
+  /** A ticket for a request that may answer with the active trip. Take it before sending. */
+  tripTicket: () => TripTicket;
+  /**
+   * The one way a server snapshot of a ride reaches the screen (TG-96). Applied when its version is
+   * greater than every version applied so far, and the app has not taken the trip off the screen
+   * since the request left. A snapshot without a version (a server without 00731) is applied as
+   * before, only for the epoch.
+   */
+  applyServerTrip: (trip: Ride, ticket: TripTicket) => ApplyOutcome;
+  /** An empty answer ("no active trip") is news only if nothing was applied or cleared while it travelled. */
+  isFreshEmptyAnswer: (ticket: TripTicket) => boolean;
+  /** Takes the step button for one action; returns the action's token. */
+  beginAdvance: () => number;
+  /** Frees the step button, only if `token` still holds it. */
+  endAdvance: (token: number) => void;
   setIsAdvancing: (v: boolean) => void;
   setDriverCanceling: (v: boolean) => void;
   setFarPinPrompt: (v: { distanceM: number | null } | null) => void;
   reset: () => void;
 }
 
-function nextTripVersion(s: Pick<DriverRideState, 'activeTrip' | 'tripVersion'>, trip: Ride | null): number {
-  const prev = s.activeTrip;
-  return prev?.id === trip?.id && prev?.status === trip?.status ? s.tripVersion : s.tripVersion + 1;
+function versionOf(trip: Ride | null | undefined): number | null {
+  const v = trip?.version;
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
 
 export const useDriverRideStore = create<DriverRideState>((set, get) => ({
@@ -51,8 +96,10 @@ export const useDriverRideStore = create<DriverRideState>((set, get) => ({
   /** Offers the driver explicitly turned down this session. */
   dismissedRequests: {},
   activeTrip: null,
-  tripVersion: 0,
+  lastAppliedVersion: 0,
+  tripEpoch: 0,
   isAdvancing: false,
+  advanceOwner: 0,
   isDriverCanceling: false,
   farPinPrompt: null,
 
@@ -156,55 +203,65 @@ export const useDriverRideStore = create<DriverRideState>((set, get) => ({
 
   setFarPinPrompt: (v) => set({ farPinPrompt: v }),
 
-  setActiveTrip: (activeTrip) => set((s) => ({ activeTrip, tripVersion: nextTripVersion(s, activeTrip) })),
+  setActiveTrip: (activeTrip) => set((s) => ({
+    activeTrip,
+    lastAppliedVersion: Math.max(s.lastAppliedVersion, versionOf(activeTrip) ?? 0),
+    tripEpoch: activeTrip ? s.tripEpoch : s.tripEpoch + 1,
+  })),
 
   updateActiveTrip: (trip) => {
     const { activeTrip } = get();
     if (!activeTrip || activeTrip.id !== trip.id) return;
-    // BUG-262: stale-update guard with status forward-progress override.
-    //
-    // Original guard: ignore any realtime payload whose `updated_at` is
-    // older than the local one. Problem: realtime delivery can arrive
-    // out-of-order (replication lag, retry, multi-tab) and a *legitimate*
-    // status change (e.g. arrived → in_progress) might carry an
-    // updated_at slightly older than the local row that received an
-    // unrelated touch from a trigger. NTP drift between server and
-    // device adds up to ~2 s of false negatives.
-    //
-    // New rule: keep the timestamp guard but ALWAYS accept the payload
-    // when (a) it's a status forward transition or (b) the timestamp
-    // delta is within a 2-second tolerance window (NTP drift).
-    if (activeTrip && trip.updated_at && activeTrip.updated_at) {
-      const localTime = new Date(activeTrip.updated_at).getTime();
-      const recvTime  = new Date(trip.updated_at).getTime();
-      const driftMs   = localTime - recvTime;
-      // Forward status transitions always win (immune to clock skew).
-      // 'disputed' at the end: a `completed → disputed` update (once
-      // formal_disputes_enabled is on; valid_transitions added the edge in
-      // 00409) must count as forward so it isn't ignored as a stale update.
-      const STATUS_ORDER = [
-        'searching','accepted','driver_en_route','arrived_at_pickup',
-        'in_progress','arrived_at_destination','completed','disputed',
-      ];
-      const localIdx = STATUS_ORDER.indexOf(activeTrip.status);
-      const recvIdx  = STATUS_ORDER.indexOf(trip.status);
-      const isForward = recvIdx > localIdx || trip.status === 'canceled';
-      const NTP_TOLERANCE_MS = 2_000;
-      if (driftMs > NTP_TOLERANCE_MS && !isForward) {
-        logger.warn('[Realtime] Stale update ignored', {
-          ride_id: trip.id,
-          local_updated: activeTrip.updated_at,
-          received_updated: trip.updated_at,
-          drift_ms: driftMs,
-        });
-        return;
-      }
+    set({ activeTrip: { ...trip, status: activeTrip.status, version: activeTrip.version } });
+  },
+
+  tripTicket: () => {
+    const { tripEpoch, lastAppliedVersion } = get();
+    return { epoch: tripEpoch, version: lastAppliedVersion };
+  },
+
+  applyServerTrip: (trip, ticket) => {
+    const s = get();
+    if (ticket.epoch !== s.tripEpoch) {
+      logger.info('[DriverRide] dropped an answer that left before the trip left the screen', { ride_id: trip.id });
+      return 'stale';
     }
-    set((s) => ({ activeTrip: trip, tripVersion: nextTripVersion(s, trip) }));
+    const version = versionOf(trip);
+    if (version === null) {
+      set({ activeTrip: trip });
+      return 'applied';
+    }
+    if (version === s.lastAppliedVersion && s.activeTrip?.id === trip.id && versionOf(s.activeTrip) === version) {
+      return 'current';
+    }
+    if (version <= s.lastAppliedVersion) {
+      logger.info('[DriverRide] dropped an older answer', {
+        ride_id: trip.id, version, last_applied: s.lastAppliedVersion, status: trip.status,
+      });
+      return 'stale';
+    }
+    set({ activeTrip: trip, lastAppliedVersion: version });
+    return 'applied';
+  },
+
+  isFreshEmptyAnswer: (ticket) => {
+    const s = get();
+    return ticket.epoch === s.tripEpoch && ticket.version === s.lastAppliedVersion;
+  },
+
+  beginAdvance: () => {
+    const token = get().advanceOwner + 1;
+    set({ advanceOwner: token, isAdvancing: true });
+    return token;
+  },
+
+  endAdvance: (token) => {
+    if (get().advanceOwner !== token) return;
+    set({ isAdvancing: false });
   },
 
   reset: () => set((s) => ({
-    incomingRequests: [], activeTrip: null, tripVersion: nextTripVersion(s, null),
-    isAdvancing: false, isDriverCanceling: false, farPinPrompt: null,
+    incomingRequests: [], activeTrip: null, tripEpoch: s.tripEpoch + 1,
+    isAdvancing: false, advanceOwner: s.advanceOwner + 1, isDriverCanceling: false, farPinPrompt: null,
   })),
 }));

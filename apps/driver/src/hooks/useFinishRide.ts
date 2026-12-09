@@ -92,15 +92,21 @@ export function useFinishRide() {
       setBusy(true);
     }
     const isCurrent = () => mountedRef.current && useDriverRideStore.getState().activeTrip?.id === local.id;
+    // What the screen had applied when the finish left: its answer, or the read-back, goes on
+    // screen only if it is newer (TG-96).
+    const ticket = useDriverRideStore.getState().tripTicket();
     // The ride is completed on the server: from the RPC's answer, or from the read-back below.
     const showCompleted = (completed: typeof local) => {
+      useDriverRideStore.getState().applyServerTrip(completed, ticket);
+      const shown = useDriverRideStore.getState().activeTrip;
+      // Something newer than this answer is on screen (it never moves the screen back).
+      if (shown?.id !== local.id || shown.status !== 'completed') return;
       // Mirror normal completion: keep the on-shift heartbeat and send the receipt without blocking.
       unbindBgLocationFromRide(useDriverStore.getState().profile?.id);
       notificationService.sendRideReceipt(local.id, local.customer_id)
         .catch((error: unknown) => console.warn('[Receipt] email failed:', error));
       triggerHaptic('success');
       playSound('trip_completed');
-      useDriverRideStore.getState().updateActiveTrip(completed);
       setPhase('idle');
       setVisible(false);
       closedRideRef.current = local.id;
@@ -124,6 +130,7 @@ export function useFinishRide() {
         showCompleted({
           ...withServerCompletion(local, row),
           finished_via: row.finished_via ?? local.finished_via,
+          version: row.version,
         });
         return true;
       }
@@ -174,6 +181,8 @@ export function useFinishRide() {
           showCompleted({
             ...withServerCompletion(local, { ...result, completed_at: completedAt }),
             finished_via: result.finished_via,
+            // driver_finish_ride_versioned reads it after the charge (00731; without it, as before).
+            version: typeof result.ride_version === 'number' ? result.ride_version : undefined,
           });
           // The trip screen unmounts as soon as the trip shows completed, so this refresh
           // checks the store's trip, not mountedRef: it brings the distance and duration

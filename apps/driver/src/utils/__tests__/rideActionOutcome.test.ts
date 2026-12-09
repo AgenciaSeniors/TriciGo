@@ -4,8 +4,6 @@ import {
   describeError,
   isConnectionFailure,
   stepLanded,
-  screenIsAhead,
-  syncAnswerIsStale,
   withActionTimeout,
 } from '../rideActionOutcome';
 
@@ -78,37 +76,6 @@ describe('stepLanded', () => {
     expect(stepLanded('driver_en_route', 'arrived_at_pickup')).toBe(false);
     expect(stepLanded('canceled', 'arrived_at_pickup')).toBe(false);
     expect(stepLanded(null, 'arrived_at_pickup')).toBe(false);
-  });
-});
-
-describe('screenIsAhead', () => {
-  it('is true when the screen shows a later step or a finished trip', () => {
-    expect(screenIsAhead('in_progress', 'arrived_at_pickup')).toBe(true);
-    expect(screenIsAhead('completed', 'in_progress')).toBe(true);
-    expect(screenIsAhead('canceled', 'in_progress')).toBe(true);
-  });
-  it('is false when the answer is the same step or a later one', () => {
-    expect(screenIsAhead('arrived_at_pickup', 'arrived_at_pickup')).toBe(false);
-    expect(screenIsAhead('arrived_at_pickup', 'in_progress')).toBe(false);
-    expect(screenIsAhead(null, 'accepted')).toBe(false);
-  });
-});
-
-describe('syncAnswerIsStale', () => {
-  const trip = (id: string, status: string) => ({ id, status });
-  it('takes any answer when the screen did not change while it travelled', () => {
-    expect(syncAnswerIsStale(false, trip('a', 'driver_en_route'), trip('a', 'accepted'))).toBe(false);
-    expect(syncAnswerIsStale(false, null, trip('a', 'accepted'))).toBe(false);
-    expect(syncAnswerIsStale(false, trip('a', 'accepted'), null)).toBe(false);
-  });
-  it('after a change, takes only the same ride at the same step or a later one', () => {
-    expect(syncAnswerIsStale(true, trip('a', 'arrived_at_pickup'), trip('a', 'arrived_at_pickup'))).toBe(false);
-    expect(syncAnswerIsStale(true, trip('a', 'arrived_at_pickup'), trip('a', 'in_progress'))).toBe(false);
-    expect(syncAnswerIsStale(true, trip('a', 'in_progress'), trip('a', 'arrived_at_pickup'))).toBe(true);
-    expect(syncAnswerIsStale(true, trip('a', 'completed'), trip('a', 'accepted'))).toBe(true);
-    expect(syncAnswerIsStale(true, null, trip('a', 'accepted'))).toBe(true);
-    expect(syncAnswerIsStale(true, trip('b', 'accepted'), trip('a', 'in_progress'))).toBe(true);
-    expect(syncAnswerIsStale(true, trip('b', 'accepted'), null)).toBe(true);
   });
 });
 

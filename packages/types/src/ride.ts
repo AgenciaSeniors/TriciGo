@@ -167,6 +167,11 @@ export interface Ride {
 
   created_at: string;
   updated_at: string;
+  /**
+   * Grows on every change of the ride (00731, global sequence). The driver app applies a snapshot
+   * only when its version is greater than the last one it applied (TG-96). Absent before 00731.
+   */
+  version?: number;
 
   // Corporate
   corporate_account_id: string | null;

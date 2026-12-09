@@ -58,6 +58,7 @@ import { useDriverRideActions, useDriverRideInit } from '@/hooks/useDriverRide';
 import { useFinishRide } from '@/hooks/useFinishRide';
 import { getPendingTransitionCount, __resetStatusTransitionBuffer } from '@/services/statusTransitionBuffer';
 import { __forgetPendingTripStepInMemory, __resetPendingTripStep, getPendingTripStep } from '@/services/pendingTripStep';
+import { __resetVersionedRpcs } from '@tricigo/api/services/driver';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useDriverRideStore } from '@/stores/ride.store';
@@ -95,6 +96,8 @@ function rideRow(overrides: Partial<Ride> = {}): Ride {
     estimated_duration_s: 600,
     created_at: new Date().toISOString(),
     accepted_at: new Date().toISOString(),
+    // rides.version (00731): the screen applies a snapshot only when its version is newer.
+    version: 1,
     ...overrides,
   } as Ride;
 }
@@ -145,6 +148,19 @@ function rpc(name: string): FakeRequest[] {
   return backend.requests.filter((r) => r.path.startsWith(`/rest/v1/rpc/${name}`));
 }
 
+/** The step goes to update_ride_status_versioned (00731), or to update_ride_status_v2 without it. */
+const stepPaths = ['/rest/v1/rpc/update_ride_status_v2', '/rest/v1/rpc/update_ride_status_versioned'];
+function onStep(handler: (req: FakeRequest) => Response | Promise<Response>): void {
+  for (const path of stepPaths) backend.onPath(path, handler);
+}
+function stepCalls(rideId?: string): FakeRequest[] {
+  return backend.requests.filter((r) => stepPaths.some((p) => r.path.startsWith(p))
+    && (!rideId || (r.body as { p_ride_id: string }).p_ride_id === rideId));
+}
+/** The ride's version on the fake server: every step it takes writes a newer one. */
+let serverVersion = 100;
+const stepOk = () => json({ success: true, ride_version: ++serverVersion });
+
 function toastTexts(): string[] {
   return vi.mocked(Toast.show).mock.calls.map(([options]) => String((options as { text1?: string }).text1 ?? ''));
 }
@@ -159,10 +175,13 @@ beforeEach(async () => {
   await backend.signIn({ id: USER_ID, phone: '+5355550199' });
   serverRide = null;
   ridesReadDropped = false;
+  serverVersion = 100;
   __resetStatusTransitionBuffer();
+  __resetVersionedRpcs();
   await __resetPendingTripStep();
   useDriverRideStore.getState().reset();
-  useDriverRideStore.setState({ incomingRequests: [], dismissedRequests: {}, activeTrip: null, isAdvancing: false });
+  // The store lives as long as the app; each test starts as a fresh app.
+  useDriverRideStore.setState({ incomingRequests: [], dismissedRequests: {}, activeTrip: null, isAdvancing: false, lastAppliedVersion: 0 });
   useAuthStore.setState({ user: { id: USER_ID, full_name: 'QA Triciclo', role: 'driver' } as never });
   useDriverStore.setState({
     profile: { id: DRIVER_ID, user_id: USER_ID, status: 'approved', is_online: true, rating_avg: 5 } as never,
@@ -246,7 +265,7 @@ describe('accept with no connection (TG-96 point 1)', () => {
 // ---------------------------------------------------------------------------------------------
 describe('trip steps with no connection (TG-96 points 2 and 3)', () => {
   it('"Voy en camino" and "Llegué" keep the screen where the server is, and say so', async () => {
-    backend.onPath('/rest/v1/rpc/update_ride_status_v2', dropped);
+    onStep(dropped);
     ridesReadDropped = true;
     useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'accepted' }));
     await renderScreen(Harness);
@@ -265,7 +284,7 @@ describe('trip steps with no connection (TG-96 points 2 and 3)', () => {
     // Nothing waits to be replayed later as a jump the server rejects (point 3).
     expect(getPendingTransitionCount()).toBe(0);
     // Both taps asked for the next step from where the server is.
-    expect(rpc('update_ride_status_v2').map((r) => (r.body as { p_new_status: string }).p_new_status))
+    expect(stepCalls().map((r) => (r.body as { p_new_status: string }).p_new_status))
       .toEqual(['driver_en_route', 'driver_en_route']);
   });
 
@@ -274,7 +293,7 @@ describe('trip steps with no connection (TG-96 points 2 and 3)', () => {
     // tap would bill that time. The resend is silent: one notice, then the normal confirmation.
     vi.useFakeTimers();
     let online = false;
-    backend.onPath('/rest/v1/rpc/update_ride_status_v2', () => (online ? json({ success: true }) : dropped()));
+    onStep(() => (online ? stepOk() : dropped()));
     ridesReadDropped = true;
     useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'arrived_at_pickup' }));
     await renderScreen(Harness);
@@ -287,7 +306,7 @@ describe('trip steps with no connection (TG-96 points 2 and 3)', () => {
     await advance(30_000);
 
     expect(screenStatus()).toBe('in_progress');
-    expect(rpc('update_ride_status_v2').map((r) => (r.body as { p_new_status: string }).p_new_status))
+    expect(stepCalls().map((r) => (r.body as { p_new_status: string }).p_new_status))
       .toEqual(['in_progress', 'in_progress', 'in_progress']);
     expect(toastTexts().filter((t) => t === tr('trip.step_not_sent_title', { ns: 'driver' }))).toHaveLength(1);
     expect(toastTexts()).toContain('Viaje iniciado');
@@ -296,7 +315,7 @@ describe('trip steps with no connection (TG-96 points 2 and 3)', () => {
   it('the automatic resend stops once the trip is no longer where the tap left it', async () => {
     vi.useFakeTimers();
     let online = false;
-    backend.onPath('/rest/v1/rpc/update_ride_status_v2', () => (online ? json({ success: true }) : dropped()));
+    onStep(() => (online ? stepOk() : dropped()));
     ridesReadDropped = true;
     useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'arrived_at_pickup' }));
     await renderScreen(Harness);
@@ -304,17 +323,17 @@ describe('trip steps with no connection (TG-96 points 2 and 3)', () => {
     await press(getButton(NEXT_STEP));
     // Support or the trip poll moved the trip on meanwhile.
     await act(async () => {
-      useDriverRideStore.getState().updateActiveTrip(rideRow({ status: 'in_progress', pickup_at: new Date().toISOString() } as Partial<Ride>));
+      useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'in_progress', pickup_at: new Date().toISOString(), version: 2 } as Partial<Ride>));
     });
     online = true;
     await advance(60_000);
 
-    expect(rpc('update_ride_status_v2')).toHaveLength(1);
+    expect(stepCalls()).toHaveLength(1);
     expect(screenStatus()).toBe('in_progress');
   });
 
   it('a server refusal is shown even when the trip is no longer active', async () => {
-    backend.onPath('/rest/v1/rpc/update_ride_status_v2', () => json(
+    onStep(() => json(
       { code: 'P0001', message: 'Forbidden', details: null, hint: null },
       { status: 400 },
     ));
@@ -330,7 +349,7 @@ describe('trip steps with no connection (TG-96 points 2 and 3)', () => {
 
   it('a step of a trip reset while it travelled does not free the next trip\'s button', async () => {
     const answers = new Map<string, (r: Response) => void>();
-    backend.onPath('/rest/v1/rpc/update_ride_status_v2', (req) => new Promise<Response>((resolve) => {
+    onStep((req) => new Promise<Response>((resolve) => {
       answers.set((req.body as { p_ride_id: string }).p_ride_id, resolve);
     }));
     const OTHER = '55555555-5555-4555-8555-555555555555';
@@ -343,7 +362,7 @@ describe('trip steps with no connection (TG-96 points 2 and 3)', () => {
       useDriverRideStore.getState().setActiveTrip(rideRow({ id: OTHER, status: 'driver_en_route' }));
     });
     await press(getButton(NEXT_STEP));
-    answers.get(RIDE_ID)!(json({ success: true }));
+    answers.get(RIDE_ID)!(stepOk());
     await flush();
     await flush();
 
@@ -351,9 +370,9 @@ describe('trip steps with no connection (TG-96 points 2 and 3)', () => {
     expect(useDriverRideStore.getState().isAdvancing).toBe(true);
     expect(toastTexts()).not.toContain('Llegaste al pasajero');
     await press(getButton(NEXT_STEP));
-    expect(rpc('update_ride_status_v2')).toHaveLength(2);
+    expect(stepCalls()).toHaveLength(2);
 
-    answers.get(OTHER)!(json({ success: true }));
+    answers.get(OTHER)!(stepOk());
     await flush();
     await flush();
     expect(screenStatus()).toBe('arrived_at_pickup');
@@ -362,7 +381,7 @@ describe('trip steps with no connection (TG-96 points 2 and 3)', () => {
 
   it('when the network comes back, the next tap moves the screen one step', async () => {
     let online = false;
-    backend.onPath('/rest/v1/rpc/update_ride_status_v2', () => (online ? json({ success: true }) : dropped()));
+    onStep(() => (online ? stepOk() : dropped()));
     ridesReadDropped = true;
     useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'accepted' }));
     await renderScreen(Harness);
@@ -379,17 +398,17 @@ describe('trip steps with no connection (TG-96 points 2 and 3)', () => {
 describe('no answer in time (TG-76)', () => {
   it('"Llegué" with no answer in 20 s shows the arrival the server already has', async () => {
     vi.useFakeTimers();
-    backend.onPath('/rest/v1/rpc/update_ride_status_v2', never);
+    onStep(never);
     useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'driver_en_route' }));
     await renderScreen(Harness);
 
     await press(getButton(NEXT_STEP));
     expect(screenStatus()).toBe('driver_en_route');
-    serverRide = rideRow({ status: 'arrived_at_pickup' });
+    serverRide = rideRow({ status: 'arrived_at_pickup', version: 2 } as Partial<Ride>);
     await advance(20_000);
 
     expect(screenStatus()).toBe('arrived_at_pickup');
-    expect(rpc('update_ride_status_v2')).toHaveLength(1);
+    expect(stepCalls()).toHaveLength(1);
     // The same confirmation as a direct answer (the key has no catalog entry: its defaultValue).
     expect(toastTexts()).toContain('Llegaste al pasajero');
     expect(toastTexts()).not.toContain(tr('trip.step_not_sent_title', { ns: 'driver' }));
@@ -397,7 +416,7 @@ describe('no answer in time (TG-76)', () => {
 
   it('"Llegué" with no answer, and not on the server: the screen stays and says so', async () => {
     vi.useFakeTimers();
-    backend.onPath('/rest/v1/rpc/update_ride_status_v2', never);
+    onStep(never);
     serverRide = rideRow({ status: 'driver_en_route' });
     useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'driver_en_route' }));
     await renderScreen(Harness);
@@ -411,8 +430,8 @@ describe('no answer in time (TG-76)', () => {
 
   it('a step that answers in 10 s, tapped twice, is sent once (TG-96 point 4)', async () => {
     vi.useFakeTimers();
-    backend.onPath('/rest/v1/rpc/update_ride_status_v2', () => new Promise<Response>((resolve) => {
-      setTimeout(() => resolve(json({ success: true })), 10_000);
+    onStep(() => new Promise<Response>((resolve) => {
+      setTimeout(() => resolve(stepOk()), 10_000);
     }));
     useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'driver_en_route' }));
     await renderScreen(Harness);
@@ -421,7 +440,7 @@ describe('no answer in time (TG-76)', () => {
     await press(getButton(NEXT_STEP));
     await advance(10_000);
 
-    expect(rpc('update_ride_status_v2')).toHaveLength(1);
+    expect(stepCalls()).toHaveLength(1);
     expect(screenStatus()).toBe('arrived_at_pickup');
   });
 
@@ -437,6 +456,7 @@ describe('no answer in time (TG-76)', () => {
       final_fare_cup: 2600,
       cash_amount_cup: 2600,
       completed_at: new Date().toISOString(),
+      version: 2,
     } as Partial<Ride>);
     await advance(25_000);
 
@@ -476,7 +496,7 @@ describe('an answer that comes after the screen moved on (cross-review round 1, 
   }
 
   it('a late read-back of "Llegué" does not move a trip already in progress back', async () => {
-    backend.onPath('/rest/v1/rpc/update_ride_status_v2', dropped);
+    onStep(dropped);
     const read = holdRidesRead();
     useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'driver_en_route', updated_at: older(5_000) } as Partial<Ride>));
     await renderScreen(Harness);
@@ -484,9 +504,9 @@ describe('an answer that comes after the screen moved on (cross-review round 1, 
     await press(getButton(NEXT_STEP));
     // The sync when the app comes back put the server's later status on screen meanwhile.
     await act(async () => {
-      useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'in_progress', updated_at: new Date().toISOString() } as Partial<Ride>));
+      useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'in_progress', updated_at: new Date().toISOString(), version: 3 } as Partial<Ride>));
     });
-    read.answer(rideRow({ status: 'arrived_at_pickup', updated_at: older(1_000) } as Partial<Ride>));
+    read.answer(rideRow({ status: 'arrived_at_pickup', updated_at: older(1_000), version: 2 } as Partial<Ride>));
     await flush();
     await flush();
 
@@ -498,16 +518,16 @@ describe('an answer that comes after the screen moved on (cross-review round 1, 
   });
 
   it('a late read-back does not bring back a trip that already finished', async () => {
-    backend.onPath('/rest/v1/rpc/update_ride_status_v2', dropped);
+    onStep(dropped);
     const read = holdRidesRead();
     useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'driver_en_route' }));
     await renderScreen(Harness);
 
     await press(getButton(NEXT_STEP));
     await act(async () => {
-      useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'completed', updated_at: new Date().toISOString() } as Partial<Ride>));
+      useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'completed', updated_at: new Date().toISOString(), version: 3 } as Partial<Ride>));
     });
-    read.answer(rideRow({ status: 'arrived_at_pickup', updated_at: older(1_000) } as Partial<Ride>));
+    read.answer(rideRow({ status: 'arrived_at_pickup', updated_at: older(1_000), version: 2 } as Partial<Ride>));
     await flush();
     await flush();
 
@@ -518,15 +538,15 @@ describe('an answer that comes after the screen moved on (cross-review round 1, 
 
   it('a slow answer of the step itself does not move a trip already in progress back', async () => {
     let answer: ((r: Response) => void) | null = null;
-    backend.onPath('/rest/v1/rpc/update_ride_status_v2', () => new Promise<Response>((resolve) => { answer = resolve; }));
+    onStep(() => new Promise<Response>((resolve) => { answer = resolve; }));
     useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'driver_en_route' }));
     await renderScreen(Harness);
 
     await press(getButton(NEXT_STEP));
     await act(async () => {
-      useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'in_progress', updated_at: new Date().toISOString() } as Partial<Ride>));
+      useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'in_progress', updated_at: new Date().toISOString(), version: 3 } as Partial<Ride>));
     });
-    answer!(json({ success: true }));
+    answer!(json({ success: true, ride_version: 2, ride_status: 'arrived_at_pickup' }));
     await flush();
     await flush();
 
@@ -542,8 +562,8 @@ describe('an answer that comes after the screen moved on (cross-review round 1, 
       return <Harness />;
     }
     useAuthStore.setState({ isInitialized: true } as never);
-    backend.onPath('/rest/v1/rpc/update_ride_status_v2', () => json({ success: true }));
-    serverRide = rideRow({ status: 'accepted', updated_at: new Date().toISOString() } as Partial<Ride>);
+    onStep(() => stepOk());
+    serverRide = rideRow({ status: 'accepted', updated_at: new Date().toISOString(), version: 2 } as Partial<Ride>);
     useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'driver_en_route', updated_at: older(13 * 60_000) } as Partial<Ride>));
     await renderScreen(InitHarness);
     await flush();
@@ -551,7 +571,7 @@ describe('an answer that comes after the screen moved on (cross-review round 1, 
 
     expect(screenStatus()).toBe('accepted');
     await press(getButton(NEXT_STEP));
-    expect(rpc('update_ride_status_v2').map((r) => (r.body as { p_new_status: string }).p_new_status))
+    expect(stepCalls().map((r) => (r.body as { p_new_status: string }).p_new_status))
       .toEqual(['driver_en_route']);
     expect(screenStatus()).toBe('driver_en_route');
   });
@@ -563,7 +583,7 @@ describe('an answer that comes after the screen moved on (cross-review round 1, 
 
   it('a sync answer that left before the driver\'s own step landed does not undo it (extra cycle)', async () => {
     useAuthStore.setState({ isInitialized: true } as never);
-    backend.onPath('/rest/v1/rpc/update_ride_status_v2', () => json({ success: true }));
+    onStep(() => stepOk());
     const read = holdRidesRead();
     useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'accepted' }));
     await renderScreen(InitAndTrip);
@@ -584,8 +604,9 @@ describe('an answer that comes after the screen moved on (cross-review round 1, 
     await renderScreen(InitAndTrip);
 
     await act(async () => {
-      useDriverRideStore.getState().updateActiveTrip(rideRow({
+      useDriverRideStore.getState().setActiveTrip(rideRow({
         status: 'completed', final_fare_cup: 2600, completed_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+        version: 2,
       } as Partial<Ride>));
     });
     read.answer(rideRow({ status: 'accepted' }));
@@ -602,8 +623,9 @@ describe('an answer that comes after the screen moved on (cross-review round 1, 
     await renderScreen(InitAndTrip);
 
     await act(async () => {
-      useDriverRideStore.getState().updateActiveTrip(rideRow({
+      useDriverRideStore.getState().setActiveTrip(rideRow({
         status: 'completed', final_fare_cup: 2600, completed_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+        version: 2,
       } as Partial<Ride>));
     });
     await press(getButton(CLOSE_SUMMARY));
@@ -618,7 +640,7 @@ describe('an answer that comes after the screen moved on (cross-review round 1, 
   it('a 5 s poll answer that left before two steps landed does not move the screen back (fifth round)', async () => {
     vi.useFakeTimers();
     useAuthStore.setState({ isInitialized: true } as never);
-    backend.onPath('/rest/v1/rpc/update_ride_status_v2', () => json({ success: true }));
+    onStep(() => stepOk());
     serverRide = rideRow({ status: 'driver_en_route', updated_at: older(60_000) } as Partial<Ride>);
     useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'driver_en_route', updated_at: older(60_000) } as Partial<Ride>));
     await renderScreen(InitAndTrip);
@@ -640,7 +662,7 @@ describe('an answer that comes after the screen moved on (cross-review round 1, 
     await press(getButton(NEXT_STEP));
     expect(screenStatus()).toBe('in_progress');
     // The read left after "Llegué" landed and before "Iniciar viaje" did.
-    read.answer(rideRow({ status: 'arrived_at_pickup', updated_at: new Date().toISOString() } as Partial<Ride>));
+    read.answer(rideRow({ status: 'arrived_at_pickup', updated_at: new Date().toISOString(), version: 101 } as Partial<Ride>));
     await flush();
     await flush();
 
@@ -653,7 +675,7 @@ describe('a dropped step survives the screen going away (cross-review round 1, B
   it('is sent again after the trip screen is unmounted and mounted again', async () => {
     vi.useFakeTimers();
     let online = false;
-    backend.onPath('/rest/v1/rpc/update_ride_status_v2', () => (online ? json({ success: true }) : dropped()));
+    onStep(() => (online ? stepOk() : dropped()));
     ridesReadDropped = true;
     useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'arrived_at_pickup' }));
     const first = await renderScreen(Harness);
@@ -665,7 +687,7 @@ describe('a dropped step survives the screen going away (cross-review round 1, B
     online = true;
     await advance(60_000);
 
-    expect(rpc('update_ride_status_v2')).toHaveLength(2);
+    expect(stepCalls()).toHaveLength(2);
     expect(screenStatus()).toBe('in_progress');
     expect(toastTexts()).toContain('Viaje iniciado');
   });
@@ -673,7 +695,7 @@ describe('a dropped step survives the screen going away (cross-review round 1, B
   it('is sent again after the app restarts, once the trip is loaded from the server', async () => {
     vi.useFakeTimers();
     let online = false;
-    backend.onPath('/rest/v1/rpc/update_ride_status_v2', () => (online ? json({ success: true }) : dropped()));
+    onStep(() => (online ? stepOk() : dropped()));
     ridesReadDropped = true;
     useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'arrived_at_pickup' }));
     const first = await renderScreen(Harness);
@@ -691,14 +713,14 @@ describe('a dropped step survives the screen going away (cross-review round 1, B
     });
     await advance(30_000);
 
-    expect(rpc('update_ride_status_v2').map((r) => (r.body as { p_new_status: string }).p_new_status))
+    expect(stepCalls().map((r) => (r.body as { p_new_status: string }).p_new_status))
       .toEqual(['in_progress', 'in_progress']);
     expect(screenStatus()).toBe('in_progress');
   });
 
   it('after a restart, nothing is sent when the server already has the trip further along', async () => {
     vi.useFakeTimers();
-    backend.onPath('/rest/v1/rpc/update_ride_status_v2', dropped);
+    onStep(dropped);
     ridesReadDropped = true;
     useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'arrived_at_pickup' }));
     const first = await renderScreen(Harness);
@@ -711,7 +733,7 @@ describe('a dropped step survives the screen going away (cross-review round 1, B
     await renderScreen(Harness);
     await advance(60_000);
 
-    expect(rpc('update_ride_status_v2')).toHaveLength(1);
+    expect(stepCalls()).toHaveLength(1);
     expect(screenStatus()).toBe('in_progress');
   });
 
@@ -720,11 +742,11 @@ describe('a dropped step survives the screen going away (cross-review round 1, B
     const OTHER = '55555555-5555-4555-8555-555555555555';
     let answerA: ((r: Response) => void) | null = null;
     let online = false;
-    backend.onPath('/rest/v1/rpc/update_ride_status_v2', (req) => {
+    onStep((req) => {
       if ((req.body as { p_ride_id: string }).p_ride_id === RIDE_ID) {
         return new Promise<Response>((resolve) => { answerA = resolve; });
       }
-      return online ? json({ success: true }) : dropped();
+      return online ? stepOk() : dropped();
     });
     ridesReadDropped = true;
     useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'driver_en_route' }));
@@ -738,7 +760,7 @@ describe('a dropped step survives the screen going away (cross-review round 1, B
     await press(getButton(NEXT_STEP));
     expect(getPendingTripStep(DRIVER_ID)?.rideId).toBe(OTHER);
 
-    answerA!(json({ success: true }));
+    answerA!(stepOk());
     await flush();
     await flush();
     expect(getPendingTripStep(DRIVER_ID)?.rideId).toBe(OTHER);
@@ -746,6 +768,103 @@ describe('a dropped step survives the screen going away (cross-review round 1, B
     online = true;
     await advance(30_000);
     expect(screenStatus()).toBe('in_progress');
-    expect(rpc('update_ride_status_v2').filter((r) => (r.body as { p_ride_id: string }).p_ride_id === OTHER)).toHaveLength(2);
+    expect(stepCalls(OTHER)).toHaveLength(2);
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// The three cases the fifth review round reproduced on the first design (788db5bb). Each answer
+// carries the ride's version; the screen applies only an answer newer than the last one it applied.
+describe('late answers against a newer screen (redesign: the ride version)', () => {
+  const OTHER = '55555555-5555-4555-8555-555555555555';
+
+  it('a late read-back of a dropped accept does not replace the ride that came on screen meanwhile', async () => {
+    backend.onPath('/rest/v1/rpc/accept_ride_v2', dropped);
+    let answerRead: ((ride: Ride) => void) | null = null;
+    backend.onPath('/rest/v1/rides', (req) => new Promise<Response>((resolve) => {
+      answerRead ??= (ride) => resolve(restRowsResponse(req, [ride]));
+    }));
+    useDriverRideStore.getState().addRequest(rideRow({
+      status: 'searching', driver_id: null, offer_expires_at: new Date(Date.now() + 60_000).toISOString(),
+    } as Partial<Ride>));
+    await renderScreen(Harness);
+
+    await press(getButton(ACCEPT));
+    expect(answerRead).not.toBeNull();
+    // Support assigned another ride meanwhile, and the sync put it on screen.
+    await act(async () => {
+      useDriverRideStore.getState().setActiveTrip(rideRow({ id: OTHER, status: 'accepted', version: 20 } as Partial<Ride>));
+    });
+    answerRead!(rideRow({ status: 'accepted', version: 10 } as Partial<Ride>));
+    await flush();
+    await flush();
+
+    expect(useDriverRideStore.getState().activeTrip?.id).toBe(OTHER);
+  });
+
+  it('a late resend answered for the home screen does not free the button of the trip screen\'s step', async () => {
+    vi.useFakeTimers();
+    function HomeScreenHooks() {
+      useDriverRideActions();
+      return null;
+    }
+    const held: Record<string, ((r: Response) => void)[]> = {};
+    let firstCall = true;
+    onStep((req) => {
+      const id = (req.body as { p_ride_id: string }).p_ride_id;
+      if (id === RIDE_ID && firstCall) {
+        firstCall = false;
+        return dropped();
+      }
+      return new Promise<Response>((resolve) => { (held[id] ??= []).push(resolve); });
+    });
+    ridesReadDropped = true;
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'arrived_at_pickup', version: 5 } as Partial<Ride>));
+    // The home screen mounts its hook first, the trip screen second, as in the app.
+    await renderScreen(HomeScreenHooks);
+    await renderScreen(Harness);
+
+    await press(getButton(NEXT_STEP));
+    await advance(30_000);
+    expect(held[RIDE_ID] ?? []).toHaveLength(1);
+    await act(async () => {
+      useDriverRideStore.getState().reset();
+      useDriverRideStore.getState().setActiveTrip(rideRow({ id: OTHER, status: 'arrived_at_pickup', version: 30 } as Partial<Ride>));
+    });
+    await press(getButton(NEXT_STEP));
+    held[RIDE_ID]![0]!(json({ success: true, ride_version: 6, ride_status: 'in_progress' }));
+    await flush();
+    await flush();
+
+    expect(useDriverRideStore.getState().isAdvancing).toBe(true);
+    await press(getButton(NEXT_STEP));
+    expect(stepCalls(OTHER)).toHaveLength(1);
+  });
+
+  it('a step is kept across the app dying while its read-back travels, and sent again', async () => {
+    vi.useFakeTimers();
+    let online = false;
+    onStep(() => (online ? json({ success: true, ride_version: 9, ride_status: 'in_progress' }) : never()));
+    backend.onPath('/rest/v1/rides', never);
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'arrived_at_pickup', version: 5 } as Partial<Ride>));
+    const first = await renderScreen(Harness);
+
+    await press(getButton(NEXT_STEP));
+    // No answer in 20 s: the read-back starts, and hangs too.
+    await advance(20_000);
+    // The process dies here: nothing of it runs again (its timers are gone), and it starts again
+    // with the trip loaded from the server.
+    await first.unmount();
+    vi.clearAllTimers();
+    await __forgetPendingTripStepInMemory();
+    useDriverRideStore.getState().reset();
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'arrived_at_pickup', version: 5 } as Partial<Ride>));
+    await renderScreen(Harness);
+    online = true;
+    await advance(60_000);
+
+    expect(stepCalls()).toHaveLength(2);
+    expect(screenStatus()).toBe('in_progress');
+  });
+});
+

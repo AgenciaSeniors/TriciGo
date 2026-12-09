@@ -8,6 +8,50 @@
 4. With a slow line every step reached the server once. Nothing was duplicated (TG-96 point 4: it works, it needs a test).
 5. **TG-76:** "Llegué al pasajero" spun for more than a minute with the arrival already on the server, and "Sí, terminar y cobrar" said "Sin conexión, prueba de nuevo" with the trip already charged.
 
+## Redesign after five review rounds (2026-12-09): every ride snapshot carries a version
+
+Five cross-review rounds of the first design each found a late answer moving the trip screen back
+through a path the previous fix had not guarded (the read-back, the sync of `checkActive`, the 5 s
+poll, a closed summary, the accept read-back), plus a button freed by another mounted copy of the
+hook and a pending step lost while its read-back travelled. Eduardo approved redoing it so the whole
+class is closed in one place.
+
+**Server, migration 00731.**
+- `rides.version`: a global sequence (`rides_version_seq`), taken by the BEFORE INSERT OR UPDATE
+  trigger `zz_rides_version`, the last BEFORE trigger of `rides`, SECURITY DEFINER so a client's write
+  takes it without any grant. For one ride the row lock orders the writes, so it grows in commit
+  order. Being global, two rides compare too.
+- `rides.updated_at` is not used: `enforce_ride_transition` sets it only on a status change, and to
+  `now()`, the start of the transaction, so an older change can commit later with a lower value.
+- `update_ride_status_versioned`, `driver_finish_ride_versioned` and `complete_ride_and_pay_versioned`
+  (SECURITY INVOKER, plpgsql) call the inner functions unchanged and return their answer plus
+  `ride_version` and `ride_status`, read in a statement after the call, with the caller's RLS.
+- Rehearsal `supabase/tests/00731/`: RED 14 failures, GREEN on a second apply, a negative check of the
+  migration's own trigger-order check, and a CRLF copy.
+
+**App, one gate.**
+- `applyServerTrip(snapshot, ticket)` in the ride store applies a snapshot only when its version is
+  greater than `lastAppliedVersion` (it never goes down) and no local clear happened since the ticket
+  was taken (`tripEpoch`, up on `reset` and on a closed summary). Every server answer goes through
+  it: the step's answer and read-back, the accept and its read-back, the finish and its read-back,
+  the completion and its queue recovery, the 5 s poll, `checkActive` and realtime. An empty answer is
+  taken only if nothing was applied or cleared while it travelled (`isFreshEmptyAnswer`).
+- The step button has one owner across the mounted copies: `beginAdvance()` / `endAdvance(token)`.
+- The pending step is stored before the request leaves, and cleared on a confirmation, a refusal or a
+  trip no longer at the tap's status.
+- Removed, because the gate covers them: `tripVersion`, `screenIsAhead`, `syncAnswerIsStale`, the
+  ahead-only checks in the poll and in `showServerStep`, and the store's 2 s `updated_at` rule.
+- Without 00731 the services get PGRST202 and call the plain functions (once per session); the
+  snapshots then have no version and the gate only checks the epoch, as before.
+
+**Tests first.** The three round-5 cases (accept read-back over another ride, a home-screen resend
+freeing the trip screen's button, the app dying during a read-back) were written first and fail on
+788db5bb. Mutations of the gate (no version check: 7 tests fail; no epoch check: 2; no button
+owner: 2) each leave the suite red.
+
+The sections below describe the first design; where they mention `tripVersion`, `screenIsAhead` or
+`syncAnswerIsStale`, the gate above replaced them.
+
 ## What was wrong, measured in the code
 
 - **Accept.** `driverService.acceptRide` throws the supabase-js error as is. With no network it is a plain object, `{ message: 'TypeError: Network request failed', code: '' }`. The catch in `acceptRide` (`useDriverRide.ts`) read `err.code ?? err.message`: `''` is not nullish, so the code was the empty string, no known message matched, and the log printed `String(err)`, which is `[object Object]`. The fallback toast said "No se pudo aceptar el viaje" with no reason (the empty code was its subtitle), and it is the same toast as a server refusal: nothing said the offer was still valid. Then `removeRequest(rideId)` ran on every failure, so the card vanished with the offer still on the server.
