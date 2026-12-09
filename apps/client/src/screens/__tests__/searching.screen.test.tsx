@@ -10,7 +10,9 @@
 //    notice pushed it below the fold.
 // 3. The time the search has been running is labeled ("Buscando hace 1:02");
 //    the cancel button no longer carries a bare clock that read as a countdown,
-//    and the offer's own countdown says what it counts.
+//    and the offer's own countdown says what it counts. The time counts from the
+//    ride's request, not from when the screen mounted: a rider who comes back to
+//    the app after 5 minutes reads 5 minutes, and gets "Pide ayuda" right away.
 //
 // The stores, useRideOfferStats, rideService and the support help button are
 // real, against a fake backend that answers over HTTP. Only the Mapbox map is
@@ -39,6 +41,12 @@ const RIDER = {
   avatar_url: null,
 } as const;
 
+/** The searching ride, requested `secondsAgo` before the (fake) clock's now. */
+const searchingRide = (secondsAgo = 0) => ({
+  ...RIDE,
+  created_at: new Date(Date.now() - secondsAgo * 1000).toISOString(),
+});
+
 const RIDE = {
   id: '33333333-3333-4333-8333-333333333333',
   customer_id: RIDER.id,
@@ -59,7 +67,6 @@ const RIDE = {
   scheduled_at: null,
   is_scheduled: false,
   accepted_at: null,
-  created_at: new Date().toISOString(),
 };
 
 /** What get_ride_offer_stats answers; a test changes it to put an offer on a driver's phone. */
@@ -78,10 +85,10 @@ beforeEach(async () => {
   useRideStore.getState().resetAll();
   useAuthStore.getState().setUser(RIDER as never);
   await backend.signIn(RIDER);
-  useRideStore.setState({ activeRide: RIDE as never, flowStep: 'searching' });
   // The screen's clocks (the elapsed counter, the message phases, the offer
   // countdown and the 3 s poll) all run on these.
   vi.useFakeTimers();
+  useRideStore.setState({ activeRide: searchingRide() as never, flowStep: 'searching' });
 });
 
 /** Moves the clock one second at a time, so every tick and poll renders. */
@@ -109,7 +116,7 @@ describe('the rider waits for a driver', () => {
     expect(screenText()).toContain('Buscando conductor cercano…');
 
     const seenCounts: string[] = [];
-    // Through every rotating message (15, 30, 60 and 90 s) and past the long-wait notice.
+    // Through every rotating message (15, 45 and 90 s) and past the long-wait notice.
     await waitSeconds(200, (elapsed) => {
       const hit = screenText().match(/\d+\s+conductor(es)?\s+evaluando[^.…]*/i);
       if (hit) seenCounts.push(`${elapsed}s: ${hit[0]}`);
@@ -163,5 +170,19 @@ describe('the rider waits for a driver', () => {
     expect(queryAllButtons(/^Cancelar viaje$/)).toHaveLength(1);
     expect(queryAllButtons(/Cancelar viaje\s*·/)).toHaveLength(0);
     expect(screenText()).toMatch(/Buscando hace 1:0[23]/);
+  }, 60_000);
+
+  it('counts from the request, so a rider back in the app after 5 minutes reads 5 minutes and gets help', async () => {
+    // The app was closed (WhatsApp, a call) and SearchingView mounts again on a ride
+    // requested 5 minutes ago.
+    useRideStore.setState({ activeRide: searchingRide(300) as never, flowStep: 'searching' });
+    await renderScreen(HomeScreen);
+    await waitSeconds(3);
+
+    expect(screenText()).toMatch(/Buscando hace 5:0[234]/);
+    expect(getButton(HELP)).toBeTruthy();
+    expect(screenText()).toContain('Está tardando más de lo normal');
+    // The rotating message is the 90 s one, not the opening one again.
+    expect(screenText()).not.toContain('Buscando el mejor conductor para ti');
   }, 60_000);
 });

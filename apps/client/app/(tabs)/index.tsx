@@ -81,6 +81,8 @@ import { OnboardingOverlay } from '@/components/OnboardingOverlay';
 import { useRiderLocationSharing } from '@/hooks/useRiderLocationSharing';
 import { useSearchingDrivers } from '@/hooks/useSearchingDrivers';
 import { useRideOfferStats } from '@/hooks/useRideOfferStats';
+import { useSearchElapsedSeconds } from '@/hooks/useSearchElapsed';
+import { searchMessagePhase } from '@tricigo/utils';
 import { DriverInfoMiniCard } from '@/components/DriverInfoMiniCard';
 import { AcceptedDriverCard } from '@/components/AcceptedDriverCard';
 import { ServiceProposalCard } from '@/components/ServiceProposalCard';
@@ -184,7 +186,7 @@ const WEB_SEARCH_MESSAGES = [
   'Buscando el mejor conductor para ti...',
   'Verificando conductores cercanos...',
   'Ampliando el radio de búsqueda...',
-  'Pocos conductores disponibles, esperando...',
+  'Ningún conductor aceptó todavía. Seguimos buscando...',
 ];
 
 /* ── Premium Web Searching State ── */
@@ -5479,10 +5481,27 @@ function SearchingView() {
     prevRoundRef.current = round;
   }, [offerStats?.dispatch_round]);
 
-  // UBER-2.1: progressive search messages with fade transitions. TG-70: none
-  // of them names a number of drivers: that only comes from live offers
+  // UX: drivers show an elapsed time counter so the rider can frame their
+  // own wait — is this normal? am I stuck? — without counting in their head.
+  // The counter also drives which reassurance the rider gets (searchWaitView).
+  // TG-70: it is shown as "Buscando hace 1:02" (on the cancel button, a bare
+  // "Cancelar viaje · 1:02" read as a countdown), and it counts from the
+  // request, not from this screen's mount: a rider back from WhatsApp in an app
+  // Android had killed keeps "Pide ayuda" and the long-wait notice.
+  const elapsedSeconds = useSearchElapsedSeconds(activeRide);
+  const elapsedLabel = (() => {
+    const total = elapsedSeconds;
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    return m > 0 ? `${m}:${String(s).padStart(2, '0')}` : `${s} s`;
+  })();
+
+  // UBER-2.1: progressive search messages with fade transitions. TG-70: the
+  // line follows the search's age (searchMessagePhase: 15, 45 and 90 s), and
+  // none of them names a number of drivers: that only comes from live offers
   // (shownDriverCount, below).
-  const [searchPhase, setSearchPhase] = useState(0);
+  const targetPhase = searchMessagePhase(elapsedSeconds);
+  const [searchPhase, setSearchPhase] = useState<number>(targetPhase);
   const searchFadeAnim = useRef(new Animated.Value(1)).current;
 
   const fadeAndSetPhase = useCallback((phase: number) => {
@@ -5493,36 +5512,12 @@ function SearchingView() {
     });
   }, [searchFadeAnim]);
 
+  const shownPhaseRef = useRef(targetPhase);
   useEffect(() => {
-    const timers = [
-      setTimeout(() => { fadeAndSetPhase(1); }, 15000),
-      // Dispatch opens the radius to the whole city at 45 s
-      // (dispatch_stage1_seconds), so "Ampliando la búsqueda" is true from here.
-      setTimeout(() => { fadeAndSetPhase(2); }, 45000),
-      setTimeout(() => { fadeAndSetPhase(3); }, 90000),
-    ];
-    return () => timers.forEach(clearTimeout);
-  }, [fadeAndSetPhase]);
-
-  // UX: drivers show an elapsed time counter so the rider can frame their
-  // own wait — is this normal? am I stuck? — without counting in their head.
-  // The counter also drives which reassurance the rider gets (searchWaitView).
-  // TG-70: it is shown as "Buscando hace 1:02". On the cancel button, a bare
-  // "Cancelar viaje · 1:02" read as a countdown to something.
-  const searchStartedAtRef = useRef(Date.now());
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  useEffect(() => {
-    const id = setInterval(() => {
-      setElapsedSeconds(Math.floor((Date.now() - searchStartedAtRef.current) / 1000));
-    }, 1000);
-    return () => clearInterval(id);
-  }, []);
-  const elapsedLabel = (() => {
-    const total = elapsedSeconds;
-    const m = Math.floor(total / 60);
-    const s = total % 60;
-    return m > 0 ? `${m}:${String(s).padStart(2, '0')}` : `${s} s`;
-  })();
+    if (shownPhaseRef.current === targetPhase) return;
+    shownPhaseRef.current = targetPhase;
+    fadeAndSetPhase(targetPhase);
+  }, [targetPhase, fadeAndSetPhase]);
 
   // I3.1 REMOVED (2026-09-10): the 120s "search timed out" state and its
   // retry button. The server never times out while this screen is up —
@@ -5594,8 +5589,10 @@ function SearchingView() {
     return () => { loop.stop(); sweepAnim.setValue(0); };
   }, [pastTypicalWait, trackWidth, sweepAnim]);
 
-  // TG-70: the third message used to be t('home.drivers_evaluating', { count: 2 }),
-  // a fixed "2 conductores evaluando…" shown with no offer at all.
+  // Indexed by searchMessagePhase. TG-70: the third message used to be
+  // t('home.drivers_evaluating', { count: 2 }), a fixed "2 conductores
+  // evaluando…" shown with no offer at all, and the last one said "Pocos
+  // conductores disponibles", which the app cannot know.
   const SEARCH_MESSAGES = [
     t('home.searching_best'),
     t('home.checking_nearby'),

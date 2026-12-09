@@ -119,7 +119,7 @@
     "searching_drivers": "Searching for drivers in your area...",
     "notifying_drivers": "Notifying nearby drivers...",
     "expanding_search": "Expanding search in your area...",
-    "few_drivers": "Few drivers available. Still searching...",
+    "few_drivers": "No driver has accepted yet. Still searching...",
     "searching_best": "Finding the best driver for you...",
     "typical_wait_hint": "Usually under 2 minutes",
     "still_searching_hint": "Still searching. You can cancel if you need to.",
