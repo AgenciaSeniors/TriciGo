@@ -6,9 +6,15 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { JsonLd } from '@/components/JsonLd';
+import { getPublishedSlugsServer } from '@/lib/blog-server';
 import { AIRPORT, getAllRouteSlugs, getRouteBySlug } from '@/lib/airport-routes';
+import { pageShareMetadata } from '@/lib/siteMetadata';
+import { organizationRef } from '@/lib/siteJsonLd';
 
 const SITE = 'https://tricigo.com';
+
+// Hourly, like the list of published posts it reads (lib/blog-server.ts).
+export const revalidate = 3600;
 
 export function generateStaticParams() {
   return getAllRouteSlugs().map((destino) => ({ destino }));
@@ -28,7 +34,7 @@ export async function generateMetadata({
     title,
     description: r.metaDescription,
     alternates: { canonical: url },
-    openGraph: { title, description: r.metaDescription, url, siteName: 'TriciGo' },
+    ...pageShareMetadata({ title, description: r.metaDescription, url }),
   };
 }
 
@@ -40,6 +46,8 @@ export default async function AirportRoutePage({
   const { destino } = await params;
   const r = getRouteBySlug(destino);
   if (!r) notFound();
+  // The guide is linked only while it is published (TG-16).
+  const published = await getPublishedSlugsServer();
 
   const url = `${SITE}${AIRPORT.hubPath}/${r.slug}`;
 
@@ -49,7 +57,7 @@ export default async function AirportRoutePage({
     serviceType: 'Traslado de aeropuerto',
     name: `Taxi del ${AIRPORT.name} a ${r.destino}`,
     description: r.intro,
-    provider: { '@type': 'Organization', name: 'TriciGo', url: SITE },
+    provider: organizationRef,
     areaServed: { '@type': 'AdministrativeArea', name: 'La Habana, Cuba' },
     offers: { '@type': 'Offer', availability: 'https://schema.org/InStock', priceCurrency: 'CUP' },
   };
@@ -151,9 +159,18 @@ export default async function AirportRoutePage({
       </div>
 
       <p style={{ marginTop: '2rem', color: 'var(--text-secondary)', fontSize: '0.92rem', lineHeight: 1.6 }}>
-        Más rutas y consejos: <Link href={AIRPORT.hubPath} style={{ color: 'var(--primary)' }}>taxi del aeropuerto de La Habana</Link>,
-        <Link href="/transporte/la-habana" style={{ color: 'var(--primary)' }}> transporte en La Habana</Link> y
-        <Link href="/blog/transporte-cuba-turistas" style={{ color: 'var(--primary)' }}> transporte en Cuba para turistas</Link>.
+        Más rutas y consejos: <Link href={AIRPORT.hubPath} style={{ color: 'var(--primary)' }}>taxi del aeropuerto de La Habana</Link>
+        {published.includes('transporte-cuba-turistas') ? (
+          <>
+            ,{' '}<Link href="/transporte/la-habana" style={{ color: 'var(--primary)' }}>transporte en La Habana</Link> y{' '}
+            <Link href="/blog/transporte-cuba-turistas" style={{ color: 'var(--primary)' }}>transporte en Cuba para turistas</Link>
+          </>
+        ) : (
+          <>
+            {' '}y <Link href="/transporte/la-habana" style={{ color: 'var(--primary)' }}>transporte en La Habana</Link>
+          </>
+        )}
+        .
       </p>
     </main>
   );

@@ -27,6 +27,7 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { rateLimit, rateLimitResponse } from '../_shared/rate-limiter.ts';
+import { rideVehiclePlate } from '../_shared/ride-vehicle.ts';
 import { getServiceKey } from '../_shared/service-key.ts';
 import { buildSosSmsBody, cleanSmsField, smsPersonName, validCoordinates } from '../_shared/sos-message.ts';
 
@@ -146,13 +147,15 @@ Deno.serve(async (req) => {
         // The passenger's contacts need to know who is driving. The driver's
         // contacts get the driver's own name as the sender, as before.
         if (isPassenger && ride.driver_id && driverUserId) {
-          const [{ data: du }, { data: veh }] = await Promise.all([
+          // 00713: the plate of the vehicle that serves this ride, not any
+          // active vehicle of the driver. The plate is optional: a failure
+          // here must never keep the SOS from going out.
+          const [{ data: du }, plate] = await Promise.all([
             admin.from('users').select('full_name').eq('id', driverUserId).maybeSingle(),
-            admin.from('vehicles').select('plate_number').eq('driver_id', ride.driver_id)
-              .eq('is_active', true).limit(1).maybeSingle(),
+            rideVehiclePlate((table) => admin.from(table), ride.id, ride.driver_id).catch(() => null),
           ]);
           driverName = smsPersonName(du?.full_name);
-          vehiclePlate = cleanSmsField(veh?.plate_number, 15);
+          vehiclePlate = cleanSmsField(plate, 15);
         }
       }
     }

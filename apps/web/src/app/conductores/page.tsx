@@ -1,31 +1,31 @@
 // Driver-acquisition landing (marketing audit 2026-07-02, PR-MKT-6).
-// Server-rendered + indexed. Copy stays REGION-NEUTRAL (like the home's
-// "Para conductores" bento) — the /transporte subtree is noindexed to keep
-// the public surface region-neutral, and this page follows the same rule
-// by never naming a country. Supports ?ref=CODE referral capture via the
-// <ReferralCapture /> client child.
+// Server-rendered + indexed. Its copy never names a country (like the home's
+// "Para conductores" bento); the pages that place TriciGo in Cuba are the
+// /transporte subtree, the service landings and /uber-cuba (TG-16). Supports
+// ?ref=CODE referral capture via the <ReferralCapture /> client child.
 
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import Link from 'next/link';
 import { JsonLd } from '@/components/JsonLd';
 import { ReferralCapture } from './ReferralCapture';
+import { pageShareMetadata } from '@/lib/siteMetadata';
 
 const SITE = 'https://tricigo.com';
 const PLAY_DRIVER = 'https://play.google.com/store/apps/details?id=app.tricigo.driver';
 const APPSTORE_DRIVER = 'https://apps.apple.com/app/id6785157051';
 
 export const metadata: Metadata = {
-  title: 'Hazte conductor de TriciGo — Genera ingresos con tu vehículo',
+  title: { absolute: 'Hazte conductor de TriciGo — Genera ingresos con tu vehículo' },
   description:
     'Maneja con TriciGo: triciclo, moto o auto. Horarios flexibles, precio claro por viaje y cobros sin regateo. Regístrate gratis y empieza a ganar.',
   alternates: { canonical: `${SITE}/conductores` },
-  openGraph: {
+  ...pageShareMetadata({
     title: 'Hazte conductor de TriciGo',
     description:
       'Convierte tu vehículo en una fuente de ingreso. Tú eliges cuándo manejar y qué viajes aceptar.',
     url: `${SITE}/conductores`,
-  },
+  }),
   // Smart App Banner points at the driver app here (the root layout uses the
   // passenger app).
   itunes: { appId: '6785157051' },

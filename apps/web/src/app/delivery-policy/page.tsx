@@ -1,19 +1,20 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { pageShareMetadata } from '@/lib/siteMetadata';
 
 export const metadata: Metadata = {
-  title: 'Política de Prestación del Servicio — TriciGo',
+  title: 'Política de Prestación del Servicio',
   description:
     'Cómo y cuándo se presta el servicio TriciGo: viajes y mensajería bajo demanda, y acreditación inmediata de recargas TriciCoin.',
   alternates: {
     canonical: 'https://tricigo.com/delivery-policy',
   },
-  openGraph: {
+  ...pageShareMetadata({
     title: 'Política de Prestación del Servicio — TriciGo',
     description:
       'Cómo y cuándo se presta el servicio TriciGo: viajes, mensajería y recargas TriciCoin.',
     url: 'https://tricigo.com/delivery-policy',
-  },
+  }),
 };
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {

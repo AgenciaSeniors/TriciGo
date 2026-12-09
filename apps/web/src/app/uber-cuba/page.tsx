@@ -7,26 +7,28 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { JsonLd } from '@/components/JsonLd';
 import { UBER_CUBA } from '@/lib/uber-cuba-content';
+import { getPublishedSlugsServer } from '@/lib/blog-server';
+import { pageShareMetadata } from '@/lib/siteMetadata';
 
 const SITE = 'https://tricigo.com';
 const URL = `${SITE}/uber-cuba`;
 
+// Hourly, like the list of published posts it reads (lib/blog-server.ts).
+export const revalidate = 3600;
+
 export const metadata: Metadata = {
   title: UBER_CUBA.metaTitle,
   description: UBER_CUBA.metaDescription,
-  // Cuba-forward SEO landing — excluded from search/crawlers to keep the public
-  // surface region-neutral. Reachable only by direct URL.
-  robots: { index: false, follow: false },
   alternates: { canonical: URL },
-  openGraph: {
+  ...pageShareMetadata({
     title: UBER_CUBA.metaTitle,
     description: UBER_CUBA.metaDescription,
     url: URL,
-    siteName: 'TriciGo',
-  },
+  }),
 };
 
-export default function UberCubaPage() {
+export default async function UberCubaPage() {
+  const published = await getPublishedSlugsServer();
   const faqJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'FAQPage',
@@ -110,8 +112,13 @@ export default function UberCubaPage() {
         <Link href="/mensajeria" style={{ color: 'var(--primary)', fontWeight: 600 }}>mensajería</Link>
         {' '}— o mira la{' '}
         <Link href="/transporte" style={{ color: 'var(--primary)', fontWeight: 600 }}>cobertura por provincia</Link>
-        {' '}y la guía de{' '}
-        <Link href="/blog/transporte-cuba-turistas" style={{ color: 'var(--primary)', fontWeight: 600 }}>transporte en Cuba para turistas</Link>.
+        {published.includes('transporte-cuba-turistas') && (
+          <>
+            {' '}y la guía de{' '}
+            <Link href="/blog/transporte-cuba-turistas" style={{ color: 'var(--primary)', fontWeight: 600 }}>transporte en Cuba para turistas</Link>
+          </>
+        )}
+        .
       </p>
 
       {/* CTA */}
