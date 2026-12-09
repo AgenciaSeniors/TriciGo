@@ -7,21 +7,37 @@
  * real cargo ride with no recipient, no phone and no vehicle.
  */
 
+import { deliveryFormProblems, type DeliveryFormProblem } from '@tricigo/utils';
+
 export interface DeliveryDraftFields {
   packageDescription: string;
   recipientName: string;
   recipientPhone: string;
+  estimatedWeightKg: string;
+  packageLengthCm: string;
+  packageWidthCm: string;
+  packageHeightCm: string;
   deliveryVehicleType: string | null;
 }
 
-/** A delivery needs what is sent, who receives it, their phone and a vehicle. */
+/** What is wrong with the delivery form, by the rules the web uses too
+ *  (deliveryFormProblems, TG-9 point 6). */
+export function deliveryDraftProblems(d: DeliveryDraftFields): DeliveryFormProblem[] {
+  return deliveryFormProblems({
+    description: d.packageDescription,
+    recipientName: d.recipientName,
+    recipientPhone: d.recipientPhone,
+    weightKg: d.estimatedWeightKg,
+    lengthCm: d.packageLengthCm,
+    widthCm: d.packageWidthCm,
+    heightCm: d.packageHeightCm,
+  });
+}
+
+/** A delivery needs what is sent, who receives it, a phone that can be right
+ *  and a vehicle; a weight or measure, if given, has to be a valid number. */
 export function isDeliveryDraftComplete(d: DeliveryDraftFields): boolean {
-  return (
-    d.packageDescription.trim() !== '' &&
-    d.recipientName.trim() !== '' &&
-    d.recipientPhone.trim() !== '' &&
-    !!d.deliveryVehicleType
-  );
+  return deliveryDraftProblems(d).length === 0 && !!d.deliveryVehicleType;
 }
 
 export type BookingCtaKind = 'request' | 'calculating' | 'select_locations' | 'no_price' | 'complete_delivery';

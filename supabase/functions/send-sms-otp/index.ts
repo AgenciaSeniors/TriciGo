@@ -142,7 +142,7 @@ function normalizePhone(raw: string): string {
 
 // Every phone follows one flow: generate a 6-digit code, store it in
 // otp_codes, and text it through _shared/sms.ts (the providers come from
-// platform_config.sms_routes; D7 alone until TG-37 delivery 2). Twilio
+// platform_config.sms_routes: D7 and Digits Cloud since TG-37 delivery 2). Twilio
 // Verify + Meta WhatsApp fallback were removed 2026-06-07. verify-otp
 // validates against otp_codes (verify_cuba_otp RPC) for every phone.
 Deno.serve(async (req) => {

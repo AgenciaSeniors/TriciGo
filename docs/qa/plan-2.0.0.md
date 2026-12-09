@@ -242,9 +242,7 @@ Cada bug medio que no se arregle antes del 20/12 necesita una decisión escrita 
 
 **Lo que falta, cada cosa con su subtarea en TG-11:**
 
-- **Un flujo de punta a punta del pasajero en CI (TG-45).** Los flujos de `.maestro/flows/` usan `com.tricigo.client`, que no existe (el paquete es `app.tricigo.client`), y no los corre ningún workflow.
-  - El de entrar escribe `51234567`, un número cubano posible. Corrido contra producción le mandaría un SMS a esa persona. Un flujo de CI entra con un número de ficción o con el servidor de mentira de `packages/screen-test`, nunca con un número real.
-  - Hay que decidir si se arregla Maestro (con `testID` en los flujos de entrar y pedir un viaje, y un emulador en GitHub Actions) o se cubre el flujo de punta a punta de otra forma. Es lo que pide la sección 6.
+- **Un flujo de punta a punta del pasajero en CI (TG-45): hecho.** #1321 agregó `apps/client/src/screens/__tests__/bookRide.screen.test.tsx`, que pide un viaje en el inicio del pasajero con el servidor de mentira de `packages/screen-test` y corre en cada PR. Los flujos de Maestro (`.maestro/flows/`) se borraron por decisión de Eduardo (5-12): usaban un paquete que no existe (`com.tricigo.client`), ningún workflow los corría, y el de entrar escribía un número cubano posible, que contra producción le habría mandado un SMS a esa persona.
 - **Un smoke con Playwright (TG-46)** de las páginas principales de la web y del panel, con una sesión de prueba. Hoy el build solo pide 9 rutas sin navegador (`scripts/ci/smoke-next.sh`), y un 200 no prueba que la página funcione.
 - **Pruebas de handler (TG-47) para las Edge Functions de dinero y de acceso que no tienen:**
   - dinero: `create-netopia-payment-intent`, `create-netopia-recharge-intent`, `create-stripe-payment-intent`, `create-stripe-recharge-intent`, `process-stripe-webhook`, `create-ride-payment-link`, `resolve-recharge-recipient`, `generate-recharge-receipt` y `mint-netopia-proxy-credential`;
@@ -254,6 +252,5 @@ Cada bug medio que no se arregle antes del 20/12 necesita una decisión escrita 
 
 **En curso (04/12), PRs sin mergear:**
 
-- **TG-45:** #1321 agrega una prueba de pantalla que pide un viaje de punta a punta en el inicio del pasajero (sesión, destino, tarifa, "Solicitar viaje" y "Buscando conductor") y el caso de un viaje que el servidor rechaza. Corre en cada PR. Los flujos de `.maestro/flows/` siguen rotos: borrarlos o arreglarlos es la decisión que queda.
 - **TG-47:** #1313 (NETOPIA, 66 pruebas), #1314 (acceso, 86) y #1315 (Stripe, 80). Salieron tres bugs, cada uno con su PR: #1316 (el webhook de Stripe no se puede reintentar si el abono falla), #1317 (`__proto__` en el enlace de login) y #1318 (sin límite de tamaño en la recarga con Stripe). Esos tres esperan la revisión cruzada.
 - **TG-44:** los dos APK de desarrollo fallaron el 04/12 (el del pasajero por falta de disco en el runner, el del conductor por el límite de 45 minutos). El arreglo está en la rama local `fix/dev-client-apk-disk-space` y no se pudo subir: el token de `gh` no tiene el permiso `workflow`.

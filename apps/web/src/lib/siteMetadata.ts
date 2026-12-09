@@ -53,6 +53,19 @@ export function pageShareMetadata({ title, description, url }: PageShare): Requi
 }
 
 /**
+ * The Google Search Console ownership tag (TG-16), from the build's
+ * NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION. The code comes from Search Console:
+ * add the property https://tricigo.com, choose "Etiqueta HTML" and copy the
+ * `content` value. It is not a secret: Google reads it in every page's HTML.
+ * The production build gets it from the GitHub Actions variable of the same
+ * name (deploy-web.yml); without it the site has no tag.
+ */
+export function siteVerification(code: string | undefined): Pick<Metadata, 'verification'> {
+  const google = code?.trim();
+  return google ? { verification: { google } } : {};
+}
+
+/**
  * Metadata of the root layout: what every page inherits unless it sets its own.
  * It lives here, not in app/layout.tsx, so a test can import it without the
  * layout's fonts and components (src/__tests__/canonical.test.ts).
@@ -106,4 +119,5 @@ export const siteMetadata: Metadata = {
   // Latin America, so a direct install path from the site matters.
   // /conductores overrides this with the driver app.
   itunes: { appId: '6785157005' },
+  ...siteVerification(process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION),
 };

@@ -3,9 +3,9 @@
 // number from the route table and moves to the next one when a provider
 // does not accept the message.
 //
-// The route table is platform_config.sms_routes (delivery 2 seeds it and
-// adds it to the panel's KNOWN_KEYS; until then there is no row):
-//   { "default": ["d7"], "+536": ["d7"] }
+// The route table is platform_config.sms_routes (00727 seeds it; it is not
+// in the panel's KNOWN_KEYS yet, so it is edited with SQL):
+//   { "default": ["d7", "digits"], "+536": ["digits", "d7"] }
 // Keys are "default" or "+" and 1 to 6 digits; the longest prefix that
 // matches the number wins. No key for one number: platform_config is
 // readable with the publishable key (00517), so a full number there would
@@ -15,13 +15,19 @@
 // in ROUTES_READ_TIMEOUT_MS or parsed means DEFAULT_CHAIN: a broken table
 // must not stop logins.
 //
-// Delivery 1 registers D7 only, so every SMS goes to D7 as before.
-// Delivery 2 adds the second provider; delivery 3 moves to the next
-// provider on a failed DLR and on a resend.
-// Plan: docs/superpowers/plans/2026-11-29-sms-routes-tg37-delivery-1.md
+// Delivery 1 registered D7. Delivery 2 registers Digits Cloud
+// (_shared/digits.ts), gives every provider a time limit
+// (PROVIDER_SEND_TIMEOUT_MS) and tries D7 last while
+// platform_config.sms_balance_status says its balance is empty: D7 accepts
+// sends with no credit and fails them later (25-11), so a refusal never
+// moves on by itself. Delivery 3 moves to the next provider on a failed
+// DLR and on a resend.
+// Plans: docs/superpowers/plans/2026-11-29-sms-routes-tg37-delivery-1.md
+//        docs/superpowers/plans/2026-12-05-sms-digits-tg37-delivery-2.md
 // ============================================================
 import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { sendSmsViaD7 } from './d7.ts';
+import { digitsConfigured, sendSmsViaDigits } from './digits.ts';
 
 export const SMS_ROUTES_KEY = 'sms_routes';
 export const DEFAULT_CHAIN: readonly string[] = ['d7'];
@@ -106,8 +112,18 @@ export interface SmsProvider {
   name: string;
   /** False when its secrets are missing. send() then fails fast with its own error. */
   configured(): boolean;
-  /** `db` is the service-role client the provider records sms_deliveries with. */
-  send(message: SmsMessage, db?: SupabaseClient): Promise<SmsProviderResult>;
+  /**
+   * `db` is the service-role client the provider records sms_deliveries with.
+   * `signal` is aborted when the provider's time limit passes (sendSms).
+   * `onAccepted` must be called as soon as the provider accepted, before any slow
+   * bookkeeping (the sms_deliveries insert): the time limit only covers the acceptance.
+   */
+  send(
+    message: SmsMessage,
+    db?: SupabaseClient,
+    signal?: AbortSignal,
+    onAccepted?: (result: SmsProviderResult) => void,
+  ): Promise<SmsProviderResult>;
 }
 
 export interface SmsAttempt {
@@ -125,26 +141,87 @@ export interface SmsSendResult extends SmsProviderResult {
   attempts: SmsAttempt[];
 }
 
-/** D7 Networks, through _shared/d7.ts unchanged (it records sms_deliveries itself). */
+/** D7 Networks, through _shared/d7.ts (it records sms_deliveries itself). */
 export const d7Provider: SmsProvider = {
   name: 'd7',
   configured: () => !!Deno.env.get('D7_API_TOKEN'),
-  send: (message, db) =>
+  send: (message, db, signal, onAccepted) =>
     sendSmsViaD7(message.phone, message.body, {
       tracker: db,
       eventType: message.eventType,
       ...(message.dataCoding ? { dataCoding: message.dataCoding } : {}),
+      ...(signal ? { signal } : {}),
+      ...(onAccepted ? { onAccepted } : {}),
     }),
 };
 
-export const SMS_PROVIDERS: Readonly<Record<string, SmsProvider>> = { d7: d7Provider };
+/**
+ * Digits Cloud, through _shared/digits.ts (it records sms_deliveries itself). A login code
+ * goes with our own `code`; any other text needs free text enabled on the account.
+ */
+export const digitsProvider: SmsProvider = {
+  name: 'digits',
+  configured: digitsConfigured,
+  send: (message, db, signal, onAccepted) =>
+    sendSmsViaDigits(
+      { phone: message.phone, body: message.body, code: message.code, eventType: message.eventType },
+      { tracker: db, signal, ...(onAccepted ? { onAccepted } : {}) },
+    ),
+};
+
+export const SMS_PROVIDERS: Readonly<Record<string, SmsProvider>> = { d7: d7Provider, digits: digitsProvider };
 
 /** How long the route table read may take before every number goes to DEFAULT_CHAIN. */
 export const ROUTES_READ_TIMEOUT_MS = 1500;
 
 /**
+ * How long one provider may take to accept a message before the next one is tried. It covers the
+ * acceptance only: once a provider called onAccepted, a slow sms_deliveries insert does not turn the
+ * send into a failure (sendSms returns the acceptance and the insert finishes on its own). A send
+ * that times out before its acceptance arrived may still have gone out: the next provider then
+ * sends the same text and code once more.
+ */
+export const PROVIDER_SEND_TIMEOUT_MS = 10_000;
+
+/** Written by check-sms-balance every 30 min (ok, low, short, empty), together with SMS_BALANCE_AT_KEY. */
+export const SMS_BALANCE_STATUS_KEY = 'sms_balance_status';
+/** When check-sms-balance last read D7's balance (ISO time). A failed read changes neither row. */
+export const SMS_BALANCE_AT_KEY = 'sms_balance_at';
+/** An 'empty' status older than this is ignored: D7 may have been topped up while its balance API failed. */
+export const BALANCE_STATUS_MAX_AGE_MS = 2 * 60 * 60 * 1000;
+
+/** Moves `name` to the end of every list that has another provider: tried last, not dropped. */
+export function demoteProvider(routes: SmsRoutes, name: string): SmsRoutes {
+  const out: SmsRoutes = {};
+  for (const [key, list] of Object.entries(routes)) {
+    out[key] = list.includes(name) && list.length > 1 ? [...list.filter((n) => n !== name), name] : [...list];
+  }
+  return out;
+}
+
+/** A string value of platform_config: the jsonb string, or text with quotes as the panel saves it. */
+function configText(value: unknown): string | null {
+  return typeof value === 'string' ? value.trim().replace(/^"+|"+$/g, '') : null;
+}
+
+type ConfigRead = { data: unknown; error: unknown };
+
+/**
+ * Whether D7's balance is empty right now: sms_balance_status is 'empty' and sms_balance_at is
+ * at most BALANCE_STATUS_MAX_AGE_MS old. Anything missing, unreadable or stale is "not known".
+ */
+export function isD7BalanceEmpty(status: ConfigRead, at: ConfigRead, nowMs: number): boolean {
+  if (status.error || at.error) return false;
+  if (configText((status.data as { value?: unknown } | null)?.value) !== 'empty') return false;
+  const atMs = Date.parse(configText((at.data as { value?: unknown } | null)?.value) ?? '');
+  return Number.isFinite(atMs) && nowMs - atMs <= BALANCE_STATUS_MAX_AGE_MS && atMs - nowMs <= 5 * 60 * 1000;
+}
+
+/**
  * The route table, or null (DEFAULT_CHAIN for every number) when it is missing, unreadable,
- * slower than `timeoutMs` (the query is aborted) or not a table.
+ * slower than `timeoutMs` (the queries are aborted) or not a table. While D7's balance is empty
+ * (isD7BalanceEmpty), D7 is moved to the end of every list (demoteProvider). The balance rows are
+ * read in parallel under the same limit; when they fail or come late, the table is used as it is.
  */
 export async function loadSmsRoutes(
   db: SupabaseClient | undefined,
@@ -155,18 +232,20 @@ export async function loadSmsRoutes(
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const read = db
-      .from('platform_config')
-      .select('value')
-      .eq('key', SMS_ROUTES_KEY)
-      .abortSignal(controller.signal)
-      .maybeSingle();
+    const readKey = (key: string): Promise<ConfigRead> =>
+      Promise.resolve(
+        db.from('platform_config').select('value').eq('key', key).abortSignal(controller.signal).maybeSingle(),
+      ) as Promise<ConfigRead>;
     const late = new Promise<'late'>((resolve) => {
       timer = setTimeout(() => resolve('late'), timeoutMs);
     });
-    const answer = await Promise.race([read, late]);
+    const routesRead = readKey(SMS_ROUTES_KEY);
+    const balanceRead = Promise.all([readKey(SMS_BALANCE_STATUS_KEY), readKey(SMS_BALANCE_AT_KEY)]).then(
+      ([status, at]) => isD7BalanceEmpty(status, at, Date.now()),
+      () => false,
+    );
+    const answer = await Promise.race([routesRead, late]);
     if (answer === 'late') {
-      controller.abort();
       console.warn(`[sms] sms_routes took more than ${timeoutMs} ms to read, using the default`);
       return null;
     }
@@ -183,12 +262,20 @@ export async function loadSmsRoutes(
     }
     // A count only: the keys and names are free text from the panel.
     if (parsed.ignored > 0) console.warn(`[sms] sms_routes: dropped ${parsed.ignored} invalid entries`);
+    // Within the same limit: a balance read still running when it passes counts as "not known".
+    const empty = await Promise.race([balanceRead, late.then(() => false)]);
+    if (empty) {
+      console.warn('[sms] the D7 balance is empty (sms_balance_status), trying D7 last');
+      return demoteProvider(parsed.routes, 'd7');
+    }
     return parsed.routes;
   } catch (e) {
     console.warn('[sms] could not read sms_routes, using the default:', e instanceof Error ? e.message : String(e));
     return null;
   } finally {
     clearTimeout(timer);
+    // Ends whatever query is still running (a finished one ignores it).
+    controller.abort();
   }
 }
 
@@ -213,13 +300,15 @@ export async function smsChainFor(phone: string, opts: SmsChainOptions = {}): Pr
 /**
  * Sends one SMS. Tries the providers of the chain in order and stops at the first that accepts.
  * The next provider gets the same message (same text, same code): never a new code per provider,
- * never two providers at once. A provider that throws counts as one that did not accept.
+ * never two providers at once. A provider that throws, or does not answer within
+ * `sendTimeoutMs` (its request is aborted), counts as one that did not accept.
  */
 export async function sendSms(
   message: SmsMessage,
-  opts: SmsChainOptions & { chain?: SmsProvider[] } = {},
+  opts: SmsChainOptions & { chain?: SmsProvider[]; sendTimeoutMs?: number } = {},
 ): Promise<SmsSendResult> {
   const chain = opts.chain ?? (await smsChainFor(message.phone, opts));
+  const timeoutMs = opts.sendTimeoutMs ?? PROVIDER_SEND_TIMEOUT_MS;
   const attempts: SmsAttempt[] = [];
   if (chain.length === 0) {
     console.error('[sms] no SMS provider for this number');
@@ -227,11 +316,33 @@ export async function sendSms(
   }
   let last: SmsProviderResult = { ok: false, status: 0, error: 'sms_not_configured' };
   for (const [i, provider] of chain.entries()) {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Set by the provider the moment it accepted: from then on the send is done, whatever its
+    // bookkeeping (the sms_deliveries insert) takes. Never a fallback or a refund after it.
+    let accepted: SmsProviderResult | undefined;
+    const onAccepted = (result: SmsProviderResult) => {
+      if (result.ok && accepted === undefined) accepted = result;
+    };
+    const late = new Promise<SmsProviderResult>((resolve) => {
+      timer = setTimeout(() => {
+        if (accepted) {
+          console.warn(`[sms] ${provider.name} accepted; its sms_deliveries record is still being written`);
+          resolve(accepted);
+          return;
+        }
+        controller.abort();
+        resolve({ ok: false, status: 0, error: 'timeout' });
+      }, timeoutMs);
+    });
     try {
-      last = await provider.send(message, opts.db);
+      last = await Promise.race([provider.send(message, opts.db, controller.signal, onAccepted), late]);
     } catch (e) {
-      last = { ok: false, status: 0, error: e instanceof Error ? e.message : String(e) };
+      last = accepted ?? { ok: false, status: 0, error: e instanceof Error ? e.message : String(e) };
+    } finally {
+      clearTimeout(timer);
     }
+    if (last.error === 'timeout') console.warn(`[sms] ${provider.name} did not answer within ${timeoutMs} ms`);
     attempts.push({
       provider: provider.name,
       ok: last.ok,
