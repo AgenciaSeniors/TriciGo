@@ -5,8 +5,11 @@
 // typed after looking up a friend read "Saldo insuficiente". It also hid the
 // code to receive gifts, because the code loaded in the same request. Now the
 // page says the balance could not be loaded, with a retry, keeps the code on
-// screen, and offers the send flow only once the balance is known. A real 0
-// is still shown as 0.
+// screen, and offers the send flow only once the balance is known.
+// - With a real balance of 0 the page says at the start that there is nothing
+//   to give and links to the wallet's recharge, instead of letting the rider
+//   look up a friend and only then read "Saldo insuficiente". The code to
+//   receive gifts stays on screen. Same as the rider app.
 // ============================================================
 
 import type { ReactNode } from 'react';
@@ -78,26 +81,58 @@ beforeEach(async () => {
 const FIND = () => tr('gift.find_recipient');
 const LOAD_ERROR = () => tr('gift.balance_load_error');
 const RETRY = () => tr('retry');
+const NO_BALANCE = () => tr('gift.no_balance_title');
+const RECHARGE_HREF = '/wallet#wallet-recharge';
+// Under the test's own 5 s, so a check that fails ends in its own test
+// instead of leaving the wait running into the next one.
+const WAIT = 2000;
+
+function rechargeLinks(): HTMLAnchorElement[] {
+  return Array.from(document.querySelectorAll<HTMLAnchorElement>(`a[href="${RECHARGE_HREF}"]`));
+}
 
 describe('web gift page: the balance', () => {
   it('shows the balance and the send flow when it loads', async () => {
     backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [walletRow(1500)]));
     await renderScreen(GiftPage);
 
-    await waitFor(() => getByText('1,500 TRC'));
+    await waitFor(() => getByText('1,500 TRC'), WAIT);
     expect(screenText()).toContain(FIND());
     expect(screenText()).toContain(MY_CODE);
     expect(screenText()).not.toContain(LOAD_ERROR());
+    expect(screenText()).not.toContain(NO_BALANCE());
+    expect(rechargeLinks()).toHaveLength(0);
   });
+});
 
-  it('a real balance of 0 is still shown as 0', async () => {
+describe('web gift page: no balance to give', () => {
+  it('says so at the start, links to the recharge and keeps the code to receive', async () => {
     backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [walletRow(0)]));
     await renderScreen(GiftPage);
 
-    await waitFor(() => getByText('0 TRC'));
+    await waitFor(() => getByText(NO_BALANCE()), WAIT);
+    expect(screenText()).toContain('0 TRC');
+    expect(screenText()).toContain(tr('gift.no_balance_desc'));
+    expect(screenText()).not.toContain(FIND());
     expect(screenText()).not.toContain(LOAD_ERROR());
+    const links = rechargeLinks();
+    expect(links).toHaveLength(1);
+    expect(links[0]!.textContent).toBe(tr('wallet.recharge_cta'));
     expect(screenText()).toContain(MY_CODE);
+    expect(screenText()).toContain(tr('gift.share_my_code'));
   });
+
+  it('a rider without a wallet yet gets the same notice', async () => {
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, []));
+    await renderScreen(GiftPage);
+
+    await waitFor(() => getByText(NO_BALANCE()), WAIT);
+    expect(screenText()).not.toContain(FIND());
+    expect(rechargeLinks()).toHaveLength(1);
+  });
+});
+
+describe('web gift page: a balance that did not load', () => {
 
   it('a failed balance request is not 0: it says so, keeps the code, and a retry loads it', async () => {
     let fail = true;
@@ -106,15 +141,17 @@ describe('web gift page: the balance', () => {
     );
     await renderScreen(GiftPage);
 
-    await waitFor(() => getByText(LOAD_ERROR()));
+    await waitFor(() => getByText(LOAD_ERROR()), WAIT);
     expect(screenText()).not.toContain('0 TRC');
     expect(screenText()).not.toContain(FIND());
+    expect(screenText()).not.toContain(NO_BALANCE());
+    expect(rechargeLinks()).toHaveLength(0);
     expect(screenText()).toContain(MY_CODE);
 
     fail = false;
     await press(getButton(RETRY()));
 
-    await waitFor(() => getByText('800 TRC'));
+    await waitFor(() => getByText('800 TRC'), WAIT);
     expect(screenText()).not.toContain(LOAD_ERROR());
     expect(screenText()).toContain(FIND());
     expect(queryAllButtons(RETRY())).toHaveLength(0);
@@ -125,12 +162,13 @@ describe('web gift page: the balance', () => {
     backend.onPath('/rest/v1/wallet_accounts', () => serverError());
     await renderScreen(GiftPage);
 
-    await waitFor(() => getByText(LOAD_ERROR()));
+    await waitFor(() => getByText(LOAD_ERROR()), WAIT);
     await press(getButton(RETRY()));
 
-    await waitFor(() => expect(balanceReads()).toHaveLength(2));
-    await waitFor(() => getByText(LOAD_ERROR()));
+    await waitFor(() => expect(balanceReads()).toHaveLength(2), WAIT);
+    await waitFor(() => getByText(LOAD_ERROR()), WAIT);
     expect(screenText()).not.toContain('0 TRC');
     expect(screenText()).not.toContain(FIND());
+    expect(screenText()).not.toContain(NO_BALANCE());
   });
 });

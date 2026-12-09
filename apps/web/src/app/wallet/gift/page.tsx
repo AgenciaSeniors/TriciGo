@@ -129,6 +129,11 @@ export default function GiftPage() {
     }
   }, [searchParams, resolveByCode]);
 
+  // The send flow only with a known balance above 0. With a real 0 the page
+  // says so at the start and links to the recharge (TG-111), like the app.
+  const canGive = balanceState === 'ready' && balance > 0;
+  const noBalance = balanceState === 'ready' && balance <= 0;
+
   const numericAmount = parseInt(amount, 10);
   const amountValid = Number.isFinite(numericAmount) && numericAmount > 0 && numericAmount <= balance;
 
@@ -236,9 +241,23 @@ export default function GiftPage() {
           </div>
         )}
 
-        {/* Recipient lookup — only once the balance is known, so an amount is
-            never checked against a balance that did not load. */}
-        {balanceState !== 'ready' ? null : !recipient ? (
+        {/* Nothing to give: say so before the lookup, and point to the recharge. */}
+        {noBalance && (
+          <div style={{ ...card, marginBottom: '1rem' }}>
+            <div style={{ fontSize: '0.95rem', fontWeight: 700, marginBottom: '0.35rem' }}>{t('gift.no_balance_title', { defaultValue: 'No tienes saldo para regalar' })}</div>
+            <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: '0 0 0.85rem' }}>
+              {t('gift.no_balance_desc', { defaultValue: 'Recarga TriciCoin para enviar un regalo. Puedes seguir recibiendo regalos con tu código.' })}
+            </p>
+            <Link href="/wallet#wallet-recharge"
+              style={{ display: 'block', textAlign: 'center', padding: '0.75rem', borderRadius: '0.7rem', background: 'var(--primary)', color: '#fff', fontWeight: 700, textDecoration: 'none' }}>
+              {t('wallet.recharge_cta', { defaultValue: 'Recargar saldo' })}
+            </Link>
+          </div>
+        )}
+
+        {/* Recipient lookup — only with a known balance to give, so an amount
+            is never checked against a balance that did not load or is 0. */}
+        {!canGive ? null : !recipient ? (
           <div style={{ ...card, marginBottom: '1rem' }}>
             <div style={{ fontSize: '0.95rem', fontWeight: 600, marginBottom: '0.75rem' }}>{t('gift.find_recipient', { defaultValue: '¿A quién le regalas?' })}</div>
             <div style={{ display: 'flex', marginBottom: '0.75rem' }}>
@@ -278,7 +297,7 @@ export default function GiftPage() {
         )}
 
         {/* Amount + note */}
-        {balanceState === 'ready' && recipient && (
+        {canGive && recipient && (
           <div style={{ ...card, marginBottom: '1rem' }}>
             <div style={{ fontSize: '0.95rem', fontWeight: 600, marginBottom: '0.5rem' }}>{t('gift.amount', { defaultValue: 'Monto del regalo' })}</div>
             <input
