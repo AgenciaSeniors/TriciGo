@@ -1,10 +1,12 @@
 'use client';
 
 /**
- * The "En turno" switch in the header, for ops staff (00683). Whoever is on shift owns the rides
- * that ask for support, and riders and drivers write to her WhatsApp. It starts off; turning it on
- * the first time asks for the number (prefilled from her account phone). The chevron next to it
- * opens who else is on shift and lets her change the number. The status is polled every 30 s so an
+ * The support shift switch in the header, for ops staff (00683). Off, its label says what turning
+ * it on does («Ponerme en turno»); on, it says «En turno». A bare "En turno" next to a switch that
+ * was off read like a status (TG-148). Whoever is on shift owns the rides that ask for support,
+ * and riders and drivers write to her WhatsApp. It starts off; turning it on the first time asks
+ * for the number (prefilled from her account phone). The chevron next to it opens who else is on
+ * shift and lets her change the number. The status is polled every 30 s so an
  * automatic off-shift (she left rides unopened) shows up.
  */
 
@@ -205,7 +207,7 @@ export function SupportShiftSwitch() {
           type="button"
           role="switch"
           aria-checked={on}
-          aria-label={t('ride_assist.shift_switch_aria', { defaultValue: 'Estar en turno de soporte' })}
+          aria-label={t('ride_assist.shift_switch_aria', { defaultValue: 'Ponerme en turno de soporte' })}
           disabled={busy}
           onClick={toggle}
           className="flex h-9 items-center gap-2 rounded-l-full pl-2 pr-1.5 disabled:opacity-60 sm:pr-2"
@@ -220,7 +222,9 @@ export function SupportShiftSwitch() {
             <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${on ? 'left-[18px]' : 'left-0.5'}`} />
           </span>
           <span className={`hidden text-[12px] font-semibold sm:inline ${on ? 'text-green-700 dark:text-green-400' : 'text-ink-muted'}`}>
-            {t('ride_assist.shift_label', { defaultValue: 'En turno' })}
+            {on
+              ? t('ride_assist.shift_label', { defaultValue: 'En turno' })
+              : t('ride_assist.shift_label_off', { defaultValue: 'Ponerme en turno' })}
           </span>
         </button>
         <button
