@@ -825,14 +825,15 @@
     "type_surge": "Surge",
     "no_commissions": "No commissions yet",
     "no_commissions_desc": "Your commissions will appear here",
-    "quota_title": "Commission credit",
-    "quota_balance": "Available credit",
-    "recharge_quota": "Recharge credit",
-    "quota_low_warning": "Your credit is running low. Recharge soon to keep working.",
-    "quota_grace": "Credit depleted. You have {count} grace trips remaining.",
-    "quota_blocked": "Credit depleted. Recharge to continue accepting rides.",
+    "quota_title": "TriciCoin",
+    "quota_balance": "Available TriciCoin",
+    "recharge_quota": "Top up TriciCoin",
+    "quota_low_warning": "Your TriciCoin balance is running low. Top up soon to keep working.",
+    "quota_grace": "Out of TriciCoin. You have {count} grace trips remaining.",
+    "quota_blocked": "Out of TriciCoin. Top up to keep accepting rides.",
     "quota_deduction_info": "{pct} of each trip's value is deducted.",
-    "recharge_non_refundable": "These credits are non-refundable and can only be used to pay platform commissions."
+    "recharge_non_refundable": "This TriciCoin is non-refundable and can only be used to pay platform commissions.",
+    "balance_title": "TriciCoin"
   },
 
   "map": {
@@ -851,7 +852,7 @@
     "home_tab": "Home",
     "profile_tab": "Profile",
     "earnings_tab": "Earnings",
-    "wallet_tab": "Credit",
+    "wallet_tab": "TriciCoin",
     "status_label": "Status",
     "map_unavailable": "Map not available",
     "my_location": "My location",

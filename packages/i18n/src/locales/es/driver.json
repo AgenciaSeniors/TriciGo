@@ -825,14 +825,15 @@
     "type_surge": "Tarifa dinámica",
     "no_commissions": "Sin comisiones aún",
     "no_commissions_desc": "Tus comisiones aparecerán aquí",
-    "quota_title": "Crédito de comisión",
-    "quota_balance": "Crédito disponible",
-    "recharge_quota": "Recargar crédito",
-    "quota_low_warning": "Tu crédito está bajo. Recarga pronto para seguir trabajando.",
-    "quota_grace": "Crédito agotado. Te quedan {count} viajes de gracia.",
-    "quota_blocked": "Crédito agotado. Recarga para seguir aceptando viajes.",
+    "quota_title": "TriciCoin",
+    "quota_balance": "TriciCoin disponible",
+    "recharge_quota": "Recargar TriciCoin",
+    "quota_low_warning": "Tu saldo TriciCoin está bajo. Recarga pronto para seguir trabajando.",
+    "quota_grace": "Sin TriciCoin. Te quedan {count} viajes de gracia.",
+    "quota_blocked": "Sin TriciCoin. Recarga para seguir aceptando viajes.",
     "quota_deduction_info": "Se descuenta {pct} del valor de cada viaje.",
-    "recharge_non_refundable": "Estos créditos son no reembolsables y solo sirven para pagar comisiones de plataforma."
+    "recharge_non_refundable": "Estos TriciCoin no son reembolsables y solo sirven para pagar comisiones de la plataforma.",
+    "balance_title": "TriciCoin"
   },
 
   "map": {
@@ -851,7 +852,7 @@
     "home_tab": "Inicio",
     "profile_tab": "Perfil",
     "earnings_tab": "Ganancias",
-    "wallet_tab": "Crédito",
+    "wallet_tab": "TriciCoin",
     "status_label": "Estado",
     "map_unavailable": "Mapa no disponible",
     "my_location": "Mi ubicación",

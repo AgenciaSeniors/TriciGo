@@ -66,6 +66,15 @@ describe('TG-81: one name for the currency', () => {
     });
   }
 
+  // The driver's balance has the same name (Eduardo, 2026-12-08), not "Crédito".
+  for (const lang of LANGUAGES) {
+    it(`the driver's tab and wallet header say TriciCoin in ${lang}`, () => {
+      const driver = JSON.parse(readFileSync(join(LOCALES_DIR, lang, 'driver.json'), 'utf8'));
+      expect(driver.common.wallet_tab).toBe('TriciCoin');
+      expect(driver.wallet.balance_title).toBe('TriciCoin');
+    });
+  }
+
   it('the guard still sees the old names', () => {
     for (const text of ['500 TRC', 'Saldo: 4,150 TC', '(= {{tc}} TC)', 'Créditos de viaje', 'Trip credits', 'Créditos de viagem']) {
       expect(usesAnotherName(text)).toBe(true);
