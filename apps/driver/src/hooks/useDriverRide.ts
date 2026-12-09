@@ -16,7 +16,7 @@ import { useDriverStore } from '@/stores/driver.store';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { useLocationStore } from '@/stores/location.store';
-import type { RideStatus, DriverAcceptedBroadcast, Vehicle } from '@tricigo/types';
+import type { Ride, RideStatus, DriverAcceptedBroadcast, Vehicle } from '@tricigo/types';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { onRideAssignedPush, shouldAnnounceAssignedRide } from '@/utils/rideAssignedPush';
 import { isStatusAhead } from '@/utils/tripStatusOrder';
@@ -30,9 +30,19 @@ import {
   acceptErrorCode,
   describeError,
   isConnectionFailure,
+  isFinishedTripStatus,
+  screenIsAhead,
   stepLanded,
   withActionTimeout,
 } from '@/utils/rideActionOutcome';
+import {
+  clearPendingTripStep,
+  getPendingTripStep,
+  lastTripStepSendAt,
+  loadPendingTripStep,
+  markTripStepSent,
+  setPendingTripStep,
+} from '@/services/pendingTripStep';
 
 /** Cached vehicle info for broadcast — loaded once per session */
 let cachedVehicle: Vehicle | null = null;
@@ -261,7 +271,15 @@ export function useDriverRideInit() {
         }
 
         const heldTrip = useDriverRideStore.getState().activeTrip;
-        setActiveTrip(trip);
+        // An answer that left before the driver's own step landed must not move the screen back
+        // (TG-96): the screen never moves ahead of the server, so a later status on it is newer.
+        if (heldTrip?.id === trip.id && screenIsAhead(heldTrip.status, trip.status)) {
+          logger.info('[Reconcile] Kept a newer status than the server answer', {
+            ride_id: trip.id, screen_status: heldTrip.status, server_status: trip.status,
+          });
+        } else {
+          setActiveTrip(trip);
+        }
 
         // A ride the driver did not accept here: support assigned it (push, the idle check or the
         // app coming back). Said only once it is really on screen, whatever brought it.
@@ -691,12 +709,11 @@ export function useDriverRideActions() {
     };
   }, []);
 
-  // TG-96: the step a dropped tap left unconfirmed. It is sent again on its own when the line
-  // comes back (NetInfo, or every 15 s, below), but the screen still waits for the server's
-  // answer. Without it a dropped "Iniciar viaje" went out only when the driver tapped again, and
-  // the server's pickup_at, which ends the paid wait, came that much later.
-  const pendingStepRef = useRef<{ rideId: string; fromStatus: RideStatus } | null>(null);
-  const lastStepSendAtRef = useRef(0);
+  // TG-96: the step a dropped tap left unconfirmed (services/pendingTripStep, kept across a
+  // remount and a restart). It is sent again on its own when the line comes back (NetInfo, or
+  // every 15 s, below), but the screen still waits for the server's answer. Without it a dropped
+  // "Iniciar viaje" went out only when the driver tapped again, and the server's pickup_at, which
+  // ends the paid wait, came that much later.
   const resendStepRef = useRef<(lineIsBack: boolean) => void>(() => {});
 
   // Replay status taps that an older build queued while the driver had no coverage. Since TG-96
@@ -708,6 +725,7 @@ export function useDriverRideActions() {
   // a periodic retry is what actually drains the queue.
   useEffect(() => {
     initStatusTransitionBuffer().catch(() => {});
+    loadPendingTripStep().catch(() => {});
 
     const send = async (t: BufferedTransition): Promise<FlushVerdict> => {
       try {
@@ -800,7 +818,10 @@ export function useDriverRideActions() {
         };
         presenceService.broadcastDriverAccepted(rideId, broadcastData);
       }
-      setActiveTrip(ride);
+      // A read-back can come after the sync when the app came back already put a later step of
+      // this ride on screen: it does not move the screen back (TG-96).
+      const held = useDriverRideStore.getState().activeTrip;
+      if (!(held?.id === ride.id && screenIsAhead(held.status, ride.status))) setActiveTrip(ride);
       clearAcceptAttempt(rideId);
       removeRequest(rideId);
       triggerHaptic('success');
@@ -995,9 +1016,9 @@ export function useDriverRideActions() {
     // It is silent unless the server takes the step.
     const resend = advOpts?.resend === true;
     if (resend) {
-      const pending = pendingStepRef.current;
+      const pending = getPendingTripStep(profile.id);
       if (!pending || pending.rideId !== activeTrip.id || pending.fromStatus !== activeTrip.status) {
-        pendingStepRef.current = null;
+        clearPendingTripStep();
         return;
       }
     }
@@ -1052,6 +1073,34 @@ export function useDriverRideActions() {
           text1: i18next.t('driver:trip.at_dest_title', { defaultValue: 'Llegaste al destino' }),
           text2: i18next.t('driver:trip.at_dest_sub', { defaultValue: 'Toca "Finalizar viaje" para cobrar' }),
           visibilityTime: 2500,
+        });
+      }
+    };
+
+    // Puts the server's answer on screen: the step's own answer, or a read-back that found the
+    // step already there. The screen may have moved on while the answer travelled (the sync when
+    // the app comes back); it is never moved back, and the confirmation says what stays on screen.
+    const showServerStep = (serverTrip: Ride) => {
+      const current = useDriverRideStore.getState().activeTrip;
+      if (current?.id !== activeTrip.id) return;
+      if (screenIsAhead(current.status, serverTrip.status)) {
+        logger.info('[DriverRide] kept a newer screen than the step answer', {
+          ride_id: activeTrip.id, screen_status: current.status, server_status: serverTrip.status,
+        });
+      } else {
+        useDriverRideStore.getState().updateActiveTrip(serverTrip);
+      }
+      const shown = useDriverRideStore.getState().activeTrip;
+      if (shown?.id !== activeTrip.id) return;
+      if (shown.status === nextStatus) {
+        announceStep(nextStatus);
+      } else if (!isFinishedTripStatus(shown.status)) {
+        triggerHaptic('success');
+        Toast.show({
+          type: 'info',
+          text1: i18next.t('driver:trip.trip_updated_title', { defaultValue: 'Tu viaje se actualizó' }),
+          text2: i18next.t('driver:trip.trip_updated_msg', { defaultValue: 'Te mostramos el estado actual del viaje.' }),
+          visibilityTime: 5000,
         });
       }
     };
@@ -1347,16 +1396,13 @@ export function useDriverRideActions() {
             visibilityTime: 4000,
           });
           // Don't update local trip status — wait for rider confirmation
-          pendingStepRef.current = null;
+          clearPendingTripStep();
           release();
           return;
         }
-        pendingStepRef.current = null;
-        useDriverRideStore.getState().updateActiveTrip({
-          ...activeTrip,
-          status: nextStatus,
-        });
-        announceStep(nextStatus);
+        clearPendingTripStep();
+        const current = useDriverRideStore.getState().activeTrip;
+        showServerStep({ ...(current?.id === activeTrip.id ? current : activeTrip), status: nextStatus });
       }
     } catch (err: unknown) {
       const errMsg = err instanceof Error ? err.message : String(err);
@@ -1405,7 +1451,7 @@ export function useDriverRideActions() {
       // A resend that still had no answer stays pending, without a read-back: the 5 s trip poll
       // picks up a step that lands late, and a short resend holds the button less.
       if (resend && isConnectionFailure(err)) {
-        lastStepSendAtRef.current = Date.now();
+        markTripStepSent();
         return;
       }
       if (nextStatus !== 'completed') {
@@ -1424,31 +1470,19 @@ export function useDriverRideActions() {
           logger.info('[DriverRide] step landed although its answer did not', {
             ride_id: activeTrip.id, next_status: nextStatus, server_status: fresh.status,
           });
-          pendingStepRef.current = null;
-          useDriverRideStore.getState().updateActiveTrip(fresh);
-          if (fresh.status === nextStatus) {
-            announceStep(nextStatus);
-          } else {
-            triggerHaptic('success');
-            Toast.show({
-              type: 'info',
-              text1: i18next.t('driver:trip.trip_updated_title', { defaultValue: 'Tu viaje se actualizó' }),
-              text2: i18next.t('driver:trip.trip_updated_msg', { defaultValue: 'Te mostramos el estado actual del viaje.' }),
-              visibilityTime: 5000,
-            });
-          }
+          clearPendingTripStep();
+          showServerStep(fresh);
           return;
         }
         if (rereadOk && fresh?.id !== activeTrip.id) {
           // The trip is no longer this driver's active one: the trip poll says why within 5 s.
           // A refusal the server made is still shown below.
-          pendingStepRef.current = null;
+          clearPendingTripStep();
           if (isConnectionFailure(err) || resend) return;
         } else if (isConnectionFailure(err)) {
           // Still no answer. Keep the step for the automatic resend and say so, once: the
           // resend itself is silent until the server takes the step.
-          pendingStepRef.current = { rideId: activeTrip.id, fromStatus: activeTrip.status };
-          lastStepSendAtRef.current = Date.now();
+          setPendingTripStep({ driverId: profile.id, rideId: activeTrip.id, fromStatus: activeTrip.status });
           if (!resend) {
             triggerHaptic('warning');
             Toast.show({
@@ -1465,7 +1499,7 @@ export function useDriverRideActions() {
       }
 
       // A refusal the server made (too far, GPS required, ...): the driver needs its message.
-      pendingStepRef.current = null;
+      clearPendingTripStep();
       if (resend) {
         logger.warn('[DriverRide] resent step refused', { error: describeError(err), nextStatus });
         return;
@@ -1545,9 +1579,12 @@ export function useDriverRideActions() {
 
   // The flush effect's timer and NetInfo listener resend a dropped step through this (TG-96).
   resendStepRef.current = (lineIsBack: boolean) => {
-    if (!pendingStepRef.current) return;
-    if (!lineIsBack && Date.now() - lastStepSendAtRef.current < STEP_RESEND_EVERY_MS) return;
-    lastStepSendAtRef.current = Date.now();
+    if (!profile || !getPendingTripStep(profile.id)) return;
+    // After a restart the trip loads from the server a moment later: wait for it, the resend is
+    // checked against it.
+    if (!useDriverRideStore.getState().activeTrip) return;
+    if (!lineIsBack && Date.now() - lastTripStepSendAt() < STEP_RESEND_EVERY_MS) return;
+    markTripStepSent();
     void advanceStatus({ resend: true });
   };
   const isAdvancing = useDriverRideStore((s) => s.isAdvancing);

@@ -96,3 +96,19 @@ export function isConnectionFailure(err: unknown): boolean {
 export function stepLanded(serverStatus: string | null | undefined, nextStatus: RideStatus): boolean {
   return serverStatus === nextStatus || isStatusAhead(serverStatus, nextStatus);
 }
+
+const TERMINAL_STATUSES = new Set(['completed', 'canceled', 'disputed']);
+
+/** The trip is over: completed, canceled or in dispute. */
+export function isFinishedTripStatus(status: string | null | undefined): boolean {
+  return TERMINAL_STATUSES.has(status ?? '');
+}
+
+/**
+ * The screen already shows a later status than a server answer: an answer that left before
+ * something else moved the trip (the sync when the app comes back, the driver's own later step).
+ * Putting it on screen would move the trip back, so it is not applied.
+ */
+export function screenIsAhead(screenStatus: string | null | undefined, serverStatus: string | null | undefined): boolean {
+  return isFinishedTripStatus(screenStatus) || isStatusAhead(screenStatus, serverStatus);
+}

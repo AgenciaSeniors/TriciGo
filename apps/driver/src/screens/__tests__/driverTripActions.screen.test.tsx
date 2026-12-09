@@ -46,13 +46,18 @@ vi.mock('@tricigo/api', async (importOriginal) => {
       leaveRideSearch: vi.fn(),
       broadcastDriverAccepted: vi.fn(),
     },
+    rideService: {
+      ...actual.rideService,
+      subscribeToRide: vi.fn(() => ({ unsubscribe: vi.fn() })),
+    },
   };
 });
 
 import { IncomingRideCard } from '@/components/IncomingRideCard';
-import { useDriverRideActions } from '@/hooks/useDriverRide';
+import { useDriverRideActions, useDriverRideInit } from '@/hooks/useDriverRide';
 import { useFinishRide } from '@/hooks/useFinishRide';
 import { getPendingTransitionCount, __resetStatusTransitionBuffer } from '@/services/statusTransitionBuffer';
+import { __forgetPendingTripStepInMemory, __resetPendingTripStep } from '@/services/pendingTripStep';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useDriverRideStore } from '@/stores/ride.store';
@@ -149,6 +154,7 @@ beforeEach(async () => {
   serverRide = null;
   ridesReadDropped = false;
   __resetStatusTransitionBuffer();
+  await __resetPendingTripStep();
   useDriverRideStore.getState().reset();
   useDriverRideStore.setState({ incomingRequests: [], dismissedRequests: {}, activeTrip: null, isAdvancing: false });
   useAuthStore.setState({ user: { id: USER_ID, full_name: 'QA Triciclo', role: 'driver' } as never });
@@ -447,5 +453,162 @@ describe('no answer in time (TG-76)', () => {
     expect(screenStatus()).toBe('in_progress');
     expect(toastTexts()).toContain(tr('trip.finish_offline', { ns: 'driver' }));
     expect(rpc('driver_finish_ride')).toHaveLength(1);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+describe('an answer that comes after the screen moved on (cross-review round 1, B1)', () => {
+  const older = (ms: number) => new Date(Date.now() - ms).toISOString();
+
+  /** Holds the next rides read until the test answers it. */
+  function holdRidesRead(): { answer: (ride: Ride) => void } {
+    let release: ((ride: Ride) => void) | null = null;
+    backend.onPath('/rest/v1/rides', (req) => new Promise<Response>((resolve) => {
+      release = (ride) => resolve(restRowsResponse(req, [ride]));
+    }));
+    return { answer: (ride) => release!(ride) };
+  }
+
+  it('a late read-back of "Llegué" does not move a trip already in progress back', async () => {
+    backend.onPath('/rest/v1/rpc/update_ride_status_v2', dropped);
+    const read = holdRidesRead();
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'driver_en_route', updated_at: older(5_000) } as Partial<Ride>));
+    await renderScreen(Harness);
+
+    await press(getButton(NEXT_STEP));
+    // The sync when the app comes back put the server's later status on screen meanwhile.
+    await act(async () => {
+      useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'in_progress', updated_at: new Date().toISOString() } as Partial<Ride>));
+    });
+    read.answer(rideRow({ status: 'arrived_at_pickup', updated_at: older(1_000) } as Partial<Ride>));
+    await flush();
+    await flush();
+
+    expect(screenStatus()).toBe('in_progress');
+    // The confirmation says what stays on screen, not the arrival.
+    expect(toastTexts()).not.toContain('Llegaste al pasajero');
+    expect(toastTexts()).toContain(tr('trip.trip_updated_title', { ns: 'driver' }));
+    expect(useDriverRideStore.getState().isAdvancing).toBe(false);
+  });
+
+  it('a late read-back does not bring back a trip that already finished', async () => {
+    backend.onPath('/rest/v1/rpc/update_ride_status_v2', dropped);
+    const read = holdRidesRead();
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'driver_en_route' }));
+    await renderScreen(Harness);
+
+    await press(getButton(NEXT_STEP));
+    await act(async () => {
+      useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'completed', updated_at: new Date().toISOString() } as Partial<Ride>));
+    });
+    read.answer(rideRow({ status: 'arrived_at_pickup', updated_at: older(1_000) } as Partial<Ride>));
+    await flush();
+    await flush();
+
+    expect(screenStatus()).toBe('completed');
+    expect(toastTexts()).not.toContain('Llegaste al pasajero');
+    expect(toastTexts()).not.toContain(tr('trip.trip_updated_title', { ns: 'driver' }));
+  });
+
+  it('a slow answer of the step itself does not move a trip already in progress back', async () => {
+    let answer: ((r: Response) => void) | null = null;
+    backend.onPath('/rest/v1/rpc/update_ride_status_v2', () => new Promise<Response>((resolve) => { answer = resolve; }));
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'driver_en_route' }));
+    await renderScreen(Harness);
+
+    await press(getButton(NEXT_STEP));
+    await act(async () => {
+      useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'in_progress', updated_at: new Date().toISOString() } as Partial<Ride>));
+    });
+    answer!(json({ success: true }));
+    await flush();
+    await flush();
+
+    expect(screenStatus()).toBe('in_progress');
+    expect(toastTexts()).not.toContain('Llegaste al pasajero');
+  });
+
+  it('the sync when the app comes back keeps a later step the server answer does not have yet', async () => {
+    function InitHarness() {
+      useDriverRideInit();
+      return null;
+    }
+    useAuthStore.setState({ isInitialized: true } as never);
+    // The answer left before the driver's "Iniciar viaje" landed.
+    serverRide = rideRow({ status: 'arrived_at_pickup' });
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'in_progress' }));
+    await renderScreen(InitHarness);
+    await flush();
+    await flush();
+
+    expect(screenStatus()).toBe('in_progress');
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+describe('a dropped step survives the screen going away (cross-review round 1, B2)', () => {
+  it('is sent again after the trip screen is unmounted and mounted again', async () => {
+    vi.useFakeTimers();
+    let online = false;
+    backend.onPath('/rest/v1/rpc/update_ride_status_v2', () => (online ? json({ success: true }) : dropped()));
+    ridesReadDropped = true;
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'arrived_at_pickup' }));
+    const first = await renderScreen(Harness);
+
+    await press(getButton(NEXT_STEP));
+    expect(screenStatus()).toBe('arrived_at_pickup');
+    await first.unmount();
+    await renderScreen(Harness);
+    online = true;
+    await advance(60_000);
+
+    expect(rpc('update_ride_status_v2')).toHaveLength(2);
+    expect(screenStatus()).toBe('in_progress');
+    expect(toastTexts()).toContain('Viaje iniciado');
+  });
+
+  it('is sent again after the app restarts, once the trip is loaded from the server', async () => {
+    vi.useFakeTimers();
+    let online = false;
+    backend.onPath('/rest/v1/rpc/update_ride_status_v2', () => (online ? json({ success: true }) : dropped()));
+    ridesReadDropped = true;
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'arrived_at_pickup' }));
+    const first = await renderScreen(Harness);
+
+    await press(getButton(NEXT_STEP));
+    await first.unmount();
+    // A restart: nothing in memory, the step only in AsyncStorage, the trip loads again.
+    await __forgetPendingTripStepInMemory();
+    useDriverRideStore.getState().reset();
+    await renderScreen(Harness);
+    online = true;
+    await advance(1_000);
+    await act(async () => {
+      useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'arrived_at_pickup' }));
+    });
+    await advance(30_000);
+
+    expect(rpc('update_ride_status_v2').map((r) => (r.body as { p_new_status: string }).p_new_status))
+      .toEqual(['in_progress', 'in_progress']);
+    expect(screenStatus()).toBe('in_progress');
+  });
+
+  it('after a restart, nothing is sent when the server already has the trip further along', async () => {
+    vi.useFakeTimers();
+    backend.onPath('/rest/v1/rpc/update_ride_status_v2', dropped);
+    ridesReadDropped = true;
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'arrived_at_pickup' }));
+    const first = await renderScreen(Harness);
+
+    await press(getButton(NEXT_STEP));
+    await first.unmount();
+    await __forgetPendingTripStepInMemory();
+    useDriverRideStore.getState().reset();
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'in_progress' }));
+    await renderScreen(Harness);
+    await advance(60_000);
+
+    expect(rpc('update_ride_status_v2')).toHaveLength(1);
+    expect(screenStatus()).toBe('in_progress');
   });
 });

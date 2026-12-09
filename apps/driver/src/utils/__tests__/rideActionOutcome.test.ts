@@ -4,6 +4,7 @@ import {
   describeError,
   isConnectionFailure,
   stepLanded,
+  screenIsAhead,
   withActionTimeout,
 } from '../rideActionOutcome';
 
@@ -76,6 +77,19 @@ describe('stepLanded', () => {
     expect(stepLanded('driver_en_route', 'arrived_at_pickup')).toBe(false);
     expect(stepLanded('canceled', 'arrived_at_pickup')).toBe(false);
     expect(stepLanded(null, 'arrived_at_pickup')).toBe(false);
+  });
+});
+
+describe('screenIsAhead', () => {
+  it('is true when the screen shows a later step or a finished trip', () => {
+    expect(screenIsAhead('in_progress', 'arrived_at_pickup')).toBe(true);
+    expect(screenIsAhead('completed', 'in_progress')).toBe(true);
+    expect(screenIsAhead('canceled', 'in_progress')).toBe(true);
+  });
+  it('is false when the answer is the same step or a later one', () => {
+    expect(screenIsAhead('arrived_at_pickup', 'arrived_at_pickup')).toBe(false);
+    expect(screenIsAhead('arrived_at_pickup', 'in_progress')).toBe(false);
+    expect(screenIsAhead(null, 'accepted')).toBe(false);
   });
 });
 
