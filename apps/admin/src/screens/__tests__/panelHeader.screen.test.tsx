@@ -19,6 +19,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { i18n } from '@tricigo/i18n';
 
 const nav = vi.hoisted(() => ({ pathname: '/' }));
 const panel = vi.hoisted(() => ({ role: 'super_admin' as string }));
@@ -145,6 +146,8 @@ describe('header: one name per page, taken from the menu', () => {
     expect(routes.length).toBeGreaterThanOrEqual(58);
 
     const id = '7c1e9a40-2b6d-4f3e-9d58-a1b2c3d4e5f6';
+    // What the header says at an address that is no page; on master the key does not exist yet.
+    const notFound = i18n.exists('header.page.not_found', { ns: 'admin', lng: 'es' }) ? admin('header.page.not_found') : '\u0000';
     const bad: string[] = [];
     for (const route of routes) {
       const pathname = route.replace(/\[[^\]]+\]/g, id);
@@ -157,6 +160,7 @@ describe('header: one name per page, taken from the menu', () => {
       );
       if (titles.length === 0 || titles.some((t) => t === '')) bad.push(`${route}: no title`);
       else if (titles.some((t) => I18N_KEY.test(t))) bad.push(`${route}: shows a translation key (${JSON.stringify(titles)})`);
+      else if (titles.includes(notFound)) bad.push(`${route}: has no name of its own (${JSON.stringify(titles)})`);
       else if (text.includes(id.slice(0, 8))) bad.push(`${route}: shows the id (${JSON.stringify(titles)})`);
       else if (leaked.length > 0) bad.push(`${route}: shows the route "${leaked.join('/')}" (${JSON.stringify(titles)})`);
       await screen.unmount();
@@ -193,6 +197,14 @@ describe('header: detail pages', () => {
     for (const title of headerTitles()) expect(title).toBe(admin('header.page.ride_assist'));
     expect(text).toContain(admin('sidebar.rides'));
     expect(text).toContain(admin('header.detail.ride'));
+  });
+});
+
+describe('header: an address that is no page', () => {
+  it('says the page was not found instead of showing the address', async () => {
+    await renderAt('/no-such-page/9b1f0c2e');
+    for (const title of headerTitles()) expect(title).toBe(admin('header.page.not_found'));
+    expect(header().textContent).not.toContain('no-such-page');
   });
 });
 
