@@ -18,7 +18,10 @@
 //
 // So: ask for the current position a few times, each with a time limit
 // (Android's getCurrentPositionAsync can wait forever without a fix), and fall
-// back to the last known one. Null means there is no position at all.
+// back to the last known one, also with a time limit. Null means there is no
+// position at all. Every native call here has a limit: while the acquisition
+// runs, the hook shows neither the warning nor retries, so a call that never
+// answered froze the driver without a position (cross-review, fourth cycle).
 // ============================================================
 
 import * as Location from 'expo-location';
@@ -32,6 +35,8 @@ export interface AcquirePositionOptions {
   retryDelayMs?: number;
   /** Oldest cached fix accepted as the fallback. */
   lastKnownMaxAgeMs?: number;
+  /** Time limit of the last-known read. */
+  lastKnownTimeoutMs?: number;
   /** Stops between attempts once true (the driver went offline meanwhile). */
   isCancelled?: () => boolean;
 }
@@ -41,6 +46,8 @@ export const ACQUIRE_DEFAULTS = {
   attemptTimeoutMs: 10_000,
   retryDelayMs: 2_000,
   lastKnownMaxAgeMs: 60 * 60 * 1000,
+  // A read of the OS cache, normally instant.
+  lastKnownTimeoutMs: 5_000,
 } as const;
 
 const TIMED_OUT = Symbol('timed-out');
@@ -98,6 +105,7 @@ export async function acquirePosition(
   const attemptTimeoutMs = options.attemptTimeoutMs ?? ACQUIRE_DEFAULTS.attemptTimeoutMs;
   const retryDelayMs = options.retryDelayMs ?? ACQUIRE_DEFAULTS.retryDelayMs;
   const lastKnownMaxAgeMs = options.lastKnownMaxAgeMs ?? ACQUIRE_DEFAULTS.lastKnownMaxAgeMs;
+  const lastKnownTimeoutMs = options.lastKnownTimeoutMs ?? ACQUIRE_DEFAULTS.lastKnownTimeoutMs;
   const cancelled = options.isCancelled ?? (() => false);
 
   for (let attempt = 0; attempt < attempts; attempt++) {
@@ -122,11 +130,15 @@ export async function acquirePosition(
 
   if (cancelled()) return null;
   try {
-    const last = await Location.getLastKnownPositionAsync({
-      maxAge: lastKnownMaxAgeMs,
-      requiredAccuracy: 1000,
-    });
-    if (isUsable(last)) return { location: last, source: 'last_known' };
+    const last = await withTimeout(
+      Location.getLastKnownPositionAsync({ maxAge: lastKnownMaxAgeMs, requiredAccuracy: 1000 }),
+      lastKnownTimeoutMs,
+    );
+    if (last === TIMED_OUT) {
+      console.warn('[current-position] getLastKnownPositionAsync did not answer in time');
+    } else if (isUsable(last)) {
+      return { location: last, source: 'last_known' };
+    }
   } catch {
     // no cached fix either
   }

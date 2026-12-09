@@ -3638,6 +3638,8 @@ Lo cubren `apps/driver/src/hooks/__tests__/locationUnmount.test.ts`, `apps/drive
 
 **Arreglo:**
 - `acquireCurrentPosition()` (`apps/driver/src/services/currentPosition.ts`) pide la posición hasta 3 veces, con un límite de 10 s cada una (en Android puede esperar para siempre sin señal) y 2 s entre fallos rápidos, y si no hay ninguna usa la última conocida (1 h, 1 km). Nunca lanza: sin posición devuelve null.
+  - **Toda llamada nativa de esa búsqueda tiene límite de tiempo, también la lectura de la última conocida (5 s).** Mientras la búsqueda corre, la app no muestra el aviso ni reintenta: una lectura de la caché que no respondía dejaba al conductor en línea, sin posición y sin aviso (revisión cruzada, cuarta vuelta). Peor caso: 39 s hasta el aviso.
+  - Lo que no tiene límite, a propósito: el pedido de permiso de ubicación espera la respuesta del conductor al diálogo del sistema. Si ese pedido se colgara, la búsqueda se vuelve a pedir cuando la app vuelve al frente. La respuesta al latido silencioso lee la posición dentro de su propio límite de 8 s (`answerKeepaliveNudge`).
 - `useDriverLocation.ts` la manda apenas se concede el permiso, sin esperar al aviso de ubicación en segundo plano y sin mirar NetInfo, y lleva `positionStatus` (`idle`, `locating`, `sent`, `no_fix`, `send_failed`). Mientras falta, reintenta cada 20 s y cada vez que la app vuelve al frente.
 - Con `no_fix` (GPS apagado, permiso negado, sin posición), la hoja del inicio avisa "No vas a recibir viajes" con "Reintentar". Con `send_failed` no avisa: casi siempre es la red, que ya muestra el aviso de sin conexión.
 - Un contador de turno hace que un envío de un turno anterior (conectar, desconectar y reconectar rápido) no bloquee ni marque el turno actual.

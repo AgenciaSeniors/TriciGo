@@ -193,6 +193,29 @@ describe('going online sends the current position (TG-77)', () => {
     expect(latest?.positionMissing).toBeNull();
   });
 
+  // TG-77 (cross-review, fourth cycle): a last-known read that never answered kept the first
+  // position pending forever: no warning, and no retry (the retry only runs after a warning).
+  it('warns and keeps trying when the cached position never answers', async () => {
+    getCurrentPositionAsync.mockRejectedValue(UNKNOWN);
+    getLastKnownPositionAsync.mockReturnValue(new Promise(() => {}));
+
+    await render(true);
+    await advance(60_000);
+
+    expect(latest?.positionStatus).toBe('no_fix');
+    expect(latest?.positionMissing).toBe('missing');
+    const attemptsSoFar = getCurrentPositionAsync.mock.calls.length;
+
+    // The GPS comes back: the automatic retry sends it and the warning goes away.
+    getCurrentPositionAsync.mockResolvedValue(CAPITOLIO);
+    await advance(POSITION_RETRY_INTERVAL_MS + 1_000);
+
+    expect(getCurrentPositionAsync.mock.calls.length).toBeGreaterThan(attemptsSoFar);
+    expect(updateDriverPosition).toHaveBeenCalledTimes(1);
+    expect(latest?.positionStatus).toBe('sent');
+    expect(latest?.positionMissing).toBeNull();
+  });
+
   it('retries at once when the driver taps "Reintentar", and shows it is retrying', async () => {
     getCurrentPositionAsync.mockRejectedValue(UNKNOWN);
     await render(true);

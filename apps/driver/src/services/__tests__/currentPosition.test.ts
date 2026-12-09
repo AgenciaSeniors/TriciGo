@@ -132,3 +132,35 @@ describe('acquirePosition', () => {
     expect(await result).toBeNull();
   });
 });
+
+// TG-77 (cross-review, fourth cycle): the last-known read had no time limit. When the native call
+// never answered, the acquisition never ended, so the hook showed neither the warning nor retried.
+describe('the last known position has a time limit too', () => {
+  it('gives null when getLastKnownPositionAsync never answers', async () => {
+    getCurrentPositionAsync.mockRejectedValue(UNKNOWN);
+    getLastKnownPositionAsync.mockReturnValue(new Promise(() => {}));
+
+    let settled = false;
+    const result = acquirePosition({ attempts: 1, attemptTimeoutMs: 10 });
+    void result.then(() => {
+      settled = true;
+    });
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(getLastKnownPositionAsync).toHaveBeenCalledTimes(1);
+    expect(settled).toBe(true);
+    expect(await result).toBeNull();
+  });
+
+  it('still takes a cached position that answers within the limit', async () => {
+    getCurrentPositionAsync.mockRejectedValue(UNKNOWN);
+    getLastKnownPositionAsync.mockImplementation(
+      () => new Promise((resolve) => setTimeout(() => resolve(CACHED), 1_000)),
+    );
+
+    const result = acquirePosition({ attempts: 1 });
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(await result).toEqual({ location: CACHED, source: 'last_known' });
+  });
+});
