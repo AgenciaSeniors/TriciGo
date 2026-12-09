@@ -180,6 +180,12 @@ describe('rider books a ride from the home screen', () => {
       vehicle_type: 'moto', max_weight_kg: 20, max_length_cm: 60, max_width_cm: 40, max_height_cm: 40,
       accepted_categories: ['documentos', 'paquete_pequeno', 'alimentos'], available_count: 1,
     }]));
+    // The old second request, answered, so the old code reaches the search and
+    // fails on the one-request check below rather than on a missing handler.
+    backend.onPath('/rest/v1/delivery_details', (req) => {
+      if (req.method !== 'POST') return emptyRestResponse(req);
+      return json({ ...(req.body as object), id: '44444444-4444-4444-8444-444444444444' }, { status: 201 });
+    });
     backend.onPath('/rest/v1/rpc/create_ride_with_delivery', (req) => {
       const { p_ride } = req.body as { p_ride: Record<string, unknown> };
       return json({ ...p_ride, id: RIDE_ID, created_at: new Date().toISOString() });
