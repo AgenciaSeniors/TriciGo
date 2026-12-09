@@ -8,7 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 import { resources } from '@tricigo/i18n/config';
-import { checkUses, scanApp, type Resources } from '@tricigo/screen-test/i18n-keys';
+import { checkStrings, checkUses, scanApp, type Dict, type Resources } from '@tricigo/screen-test/i18n-keys';
 
 /**
  * Modules that hold keys for a screen in another file, with the namespace that
@@ -21,7 +21,11 @@ const KEY_MODULES: Record<string, string> = {
   'src/utils/corporateStatus.ts': 'rider', // labelKey, app/profile/corporate.tsx
 };
 
-const scans = scanApp(join(__dirname, '..', '..'), ['app', 'src'], KEY_MODULES);
+// @tricigo/ui's headers and fleet screens are shown by this app too.
+const scans = [
+  ...scanApp(join(__dirname, '..', '..'), ['app', 'src'], KEY_MODULES),
+  ...scanApp(join(__dirname, '..', '..', '..', '..'), ['packages/ui/src']),
+];
 const uses = scans.flatMap((scan) => scan.uses);
 
 describe('passenger app translation keys (TG-92)', () => {
@@ -30,6 +34,10 @@ describe('passenger app translation keys (TG-92)', () => {
     expect(uses.length).toBeGreaterThan(1000);
     expect(uses).toContainEqual(expect.objectContaining({ file: 'app/support.tsx', ns: 'common', key: 'support.title' }));
     expect(uses).toContainEqual(expect.objectContaining({ file: 'app/support.tsx', ns: 'common', key: 'support.faq_q1' }));
+    // A key picked with ?:, a call outside a component and a @tricigo/ui screen.
+    expect(uses).toContainEqual(expect.objectContaining({ file: 'app/(auth)/login.tsx', key: 'auth.otp_rate_limited_wait_hours' }));
+    expect(uses).toContainEqual(expect.objectContaining({ file: 'src/lib/authLink.ts', ns: 'common', key: 'auth.link_signin_body' }));
+    expect(uses).toContainEqual(expect.objectContaining({ file: 'packages/ui/src/fleet/FleetDashboard.tsx', ns: 'driver' }));
   });
 
   it('can tell the namespace of every t and every key held in a constant', () => {
@@ -38,6 +46,20 @@ describe('passenger app translation keys (TG-92)', () => {
 
   it('has every key in es, en and pt, with the same {{values}}, and every call passes them', () => {
     expect(checkUses(uses, resources as unknown as Resources)).toEqual([]);
+  });
+
+  it('reports a sign-in link message that loses its translation', () => {
+    const copy = structuredClone(resources) as unknown as Resources;
+    for (const lng of ['en', 'pt']) delete ((copy[lng]!.common as Dict).auth as Dict).link_signin_title;
+    expect(checkUses(uses, copy)).toContainEqual(
+      expect.stringMatching(/^src\/lib\/authLink\.ts:\d+: common:auth\.link_signin_title is missing in en, pt$/),
+    );
+  });
+
+  it('has in es, en and pt every other dotted string that is a key (a map, a constant, a helper that returns one)', () => {
+    const strings = scans.flatMap((scan) => scan.strings);
+    expect(strings.length).toBeGreaterThan(0);
+    expect(checkStrings(strings, resources as unknown as Resources, { namespaces: ['rider'] })).toEqual([]);
   });
 
   it('writes no defaultValue as a ${} template', () => {

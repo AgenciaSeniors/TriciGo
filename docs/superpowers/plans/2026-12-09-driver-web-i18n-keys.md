@@ -35,3 +35,15 @@ Of the driver's keys, 290 have one Spanish default, 5 have two different ones, 1
 - The driver and web tests fail on the branch before the keys (red) and pass after (green); the scanner tests and the passenger test keep passing.
 - `pnpm check:i18n`, the copy tests (`copyTuteo`, `copyAccents`), the driver, web and passenger test suites, `check-types` and `lint`.
 - JavaScript only: the driver app needs its own OTA; the web deploys on merge.
+
+## Found in the second cross-review
+
+The review of the whole branch (part 1 and part 2) blocked on one finding: the scanner checks only calls it recognizes, and the sign-in link messages of both apps (`authLink.ts`) went through a local `tr(key, default)` helper, so their keys were never read. The keys themselves were in es, en and pt: the review's i18next run had no `defaultNS`, so it looked in `translation`, and set up as `initI18n` does, the messages render in English and Portuguese. The gap was the test's, and the same kind of skip was elsewhere:
+
+1. **Helpers.** The two `authLink.ts` and the driver's `overlayPrompt.ts` (a `tr` that built `driver:overlay.${key}`) call `i18n.t`/`i18next.t` with the whole key, with the same key, namespace, default and values as before. The scanner now flags a call to a same-file function that hands its parameter to t as the key, when it passes a literal there.
+2. **Keys picked with `?:`, `??` or `||`, through casts.** Each literal branch is a use, with the call's count and values: the OTP wait messages of the three apps, the web's active ride banner, the literal branch of the fare raise errors.
+3. **A t received as `tc`.** A parameter with a t-like name and a translate function's type is a t. `documentUploadError.ts` names `common:` on its key, as the rule for helpers asks.
+4. **`@tricigo/ui`.** Its headers and fleet screens are shown by both mobile apps, so their tests scan `packages/ui/src` too (141 calls, none missing).
+5. **Keys in constants, maps and helpers that return one** (`DOC_LABELS`, `DOC_TYPE_KEY`). `checkStrings` looks up every other dotted string in the file's namespaces and the app's: a key must be in es, en and pt, and a string that starts with a section of those namespaces but is in no locale file fails as a missing key. The only false hit today, the driver's offline queue name `ride.complete`, is in the driver test's `NOT_KEYS`.
+
+With the branch's locale files nothing fails: the gap hid no missing key. Removing one key from es, en and pt (so `check:i18n` still passes) is now caught in each case above; the previous scanner missed cases 2 to 5.

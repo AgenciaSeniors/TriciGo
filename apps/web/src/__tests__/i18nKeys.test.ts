@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 import { resources } from '@tricigo/i18n/config';
-import { checkUses, scanApp, type Resources } from '@tricigo/screen-test/i18n-keys';
+import { checkStrings, checkUses, scanApp, type Resources } from '@tricigo/screen-test/i18n-keys';
 
 /**
  * Modules that hold keys for a page in another file, with the namespace that
@@ -24,6 +24,8 @@ describe('web translation keys (TG-92)', () => {
     // A scanner that stopped finding calls would pass every check below.
     expect(uses.length).toBeGreaterThan(1000);
     expect(uses).toContainEqual(expect.objectContaining({ file: 'src/app/book/page.tsx', ns: 'web', key: 'book.price_updated' }));
+    // A key picked with ?:.
+    expect(uses).toContainEqual(expect.objectContaining({ file: 'src/components/ActiveRideBanner.tsx', key: 'active_ride_banner.title_delivery' }));
   });
 
   it('can tell the namespace of every t and every key held in a constant', () => {
@@ -32,6 +34,12 @@ describe('web translation keys (TG-92)', () => {
 
   it('has every key in es, en and pt, with the same {{values}}, and every call passes them', () => {
     expect(checkUses(uses, resources as unknown as Resources)).toEqual([]);
+  });
+
+  it('has in es, en and pt every other dotted string that is a key (a map, a constant, a helper that returns one)', () => {
+    const strings = scans.flatMap((scan) => scan.strings);
+    expect(strings.length).toBeGreaterThan(0);
+    expect(checkStrings(strings, resources as unknown as Resources, { namespaces: ['web'] })).toEqual([]);
   });
 
   it('writes no defaultValue as a ${} template', () => {

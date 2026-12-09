@@ -17,17 +17,26 @@
 //   - i18next.t and i18n.t use the default namespace, common;
 //   - a key called with count needs a form for each plural category of the
 //     language (es and pt also have _many, for a million) or the bare key.
-// A t received as a parameter takes the namespace of the file's hooks when
-// they all agree; otherwise the call has to name it with { ns }. Keys that
-// reach t from a constant are read from properties named *Key (qKey,
-// labelKey…) and from dotted `key:` values.
+// A t received as a parameter (named t, or typed as one: tc: Translate) takes
+// the namespace of the file's hooks when they all agree; otherwise the call
+// has to name it with { ns }. The key of a call is a literal, or a ?:, ?? or
+// || of literals (each one is checked). Keys that reach t from a constant are
+// read from properties named *Key (qKey, labelKey…) and from dotted `key:`
+// values.
 //
 // checkUses fails when a key is missing in a language, when the languages
 // disagree on the {{values}} of a key, and when a call does not pass a value
 // its text needs or passes one its text never shows (the amount would not
 // appear). The scan also lists the defaultValues written as a ${} template,
-// which cannot be translated. Keys built at runtime
-// (t(`service_type.${slug}`)) are not checked.
+// which cannot be translated, and the calls to a helper that hands its
+// parameter to t as the key (tr('auth.title')): the scan cannot follow a key
+// through it, so t is called with the key itself.
+//
+// Every other dotted string of a file (a map of keys, a function that returns
+// one, a constant) goes to checkStrings, which looks it up in the file's
+// namespaces: a key there has to be in es, en and pt, and a string that starts
+// with a section of one of them but is in no locale file is a missing key.
+// Keys built at runtime (t(`service_type.${slug}`)) are not checked.
 // ============================================================
 
 import ts from 'typescript';
@@ -64,12 +73,25 @@ export interface Use {
   fromConstant?: boolean;
 }
 
+/** A dotted string that is not the key of a translate call or of a *Key property. */
+export interface KeyString {
+  file: string;
+  line: number;
+  /** The string as written, with its ns: prefix if it has one. */
+  text: string;
+  key: string;
+  /** Its ns: prefix, or the namespaces of the file: its hooks, its KEY_MODULES entry and common. */
+  ns: string[];
+}
+
 export interface Scan {
   uses: Use[];
-  /** A t, or a key held in a constant, whose namespace cannot be told. */
+  /** A t, or a key held in a constant, whose namespace cannot be told; a key handed to t through a helper. */
   unresolved: string[];
   /** A defaultValue written as a ${} template. */
   templates: string[];
+  /** For checkStrings. */
+  strings: KeyString[];
 }
 
 export function sourceFiles(dir: string): string[] {
@@ -111,6 +133,65 @@ function hookNamespace(call: ts.CallExpression): string | null {
   return null;
 }
 
+/** The expression under parentheses, casts and non-null assertions. */
+function unwrap(node: ts.Expression): ts.Expression {
+  let expr = node;
+  while (
+    ts.isParenthesizedExpression(expr) ||
+    ts.isAsExpression(expr) ||
+    ts.isSatisfiesExpression(expr) ||
+    ts.isNonNullExpression(expr) ||
+    ts.isTypeAssertionExpression(expr)
+  ) {
+    expr = expr.expression;
+  }
+  return expr;
+}
+
+const isEitherOr = (expr: ts.Expression): expr is ts.BinaryExpression =>
+  ts.isBinaryExpression(expr) &&
+  (expr.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken || expr.operatorToken.kind === ts.SyntaxKind.BarBarToken);
+
+/** The literal keys of an expression: itself, both branches of a ?:, both sides of ?? and ||. Null when it has none. */
+function keyLiterals(node: ts.Expression): ts.StringLiteralLike[] | null {
+  const expr = unwrap(node);
+  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) return [expr];
+  const parts = ts.isConditionalExpression(expr)
+    ? [expr.whenTrue, expr.whenFalse]
+    : isEitherOr(expr)
+      ? [expr.left, expr.right]
+      : [];
+  const found = parts.flatMap((part) => keyLiterals(part) ?? []);
+  return found.length > 0 ? found : null;
+}
+
+/** The names a key expression is built from: `key`, `${key}`, 'a.' + key, a ? key : other. */
+function keyIdentifiers(node: ts.Expression): string[] {
+  const expr = unwrap(node);
+  if (ts.isIdentifier(expr)) return [expr.text];
+  if (ts.isTemplateExpression(expr)) return expr.templateSpans.flatMap((span) => keyIdentifiers(span.expression));
+  if (ts.isBinaryExpression(expr) && (expr.operatorToken.kind === ts.SyntaxKind.PlusToken || isEitherOr(expr))) {
+    return [...keyIdentifiers(expr.left), ...keyIdentifiers(expr.right)];
+  }
+  if (ts.isConditionalExpression(expr)) return [...keyIdentifiers(expr.whenTrue), ...keyIdentifiers(expr.whenFalse)];
+  return [];
+}
+
+/** The name a function is called by in its file: `function tr`, `const tr = (…) =>`. */
+function functionName(fn: ts.SignatureDeclaration): string | null {
+  if ((ts.isFunctionDeclaration(fn) || ts.isFunctionExpression(fn)) && fn.name) return fn.name.text;
+  const parent = fn.parent;
+  return parent && ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name) ? parent.name.text : null;
+}
+
+/** A parameter that holds a translate function: one named t, or a t-like name typed as a function (tc: Translate). */
+function isTranslateParameter(param: ts.ParameterDeclaration, name: string): boolean {
+  if (name === 't') return true;
+  if (!/^t[a-z]{1,2}$/.test(name) || !ts.isIdentifier(param.name) || !param.type) return false;
+  if (ts.isFunctionTypeNode(param.type)) return true;
+  return ts.isTypeReferenceNode(param.type) && /^(TFunction|Translate\w*)$/.test(param.type.typeName.getText());
+}
+
 /** A string literal, or a list of them whose first one i18next uses. */
 function literalNamespace(node: ts.Expression): string | null {
   if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
@@ -125,7 +206,11 @@ export function scanSource(source: string, file: string, keyModuleNs?: string): 
   const kind = file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, kind);
   const lineOf = (node: ts.Node) => sf.getLineAndCharacterOfPosition(node.getStart()).line + 1;
-  const scan: Scan = { uses: [], unresolved: [], templates: [] };
+  const scan: Scan = { uses: [], unresolved: [], templates: [], strings: [] };
+  /** Literals already read as the key of a call or of a *Key property. */
+  const consumed = new Set<ts.Node>();
+  /** Helpers that hand their parameter to t as the key: their name and the parameter's position. */
+  const forwarders: { name: string; index: number }[] = [];
 
   // Pass 1: what useTranslation binds, per block. `x.t` stands for `const x = useTranslation(…)`.
   const scopes = new Map<ts.Node, Map<string, string>>();
@@ -161,12 +246,11 @@ export function scanSource(source: string, file: string, keyModuleNs?: string): 
   };
   collect(sf);
 
-  /** The namespace bound to `name` where `from` is, PARAMETER for a `t` parameter, null for anything else. */
+  /** The namespace bound to `name` where `from` is, PARAMETER for a translate parameter, null for anything else. */
   const resolve = (from: ts.Node, name: string): string | null => {
     for (let node: ts.Node | undefined = from.parent; node; node = node.parent) {
-      if (isFunctionLike(node) && node.parameters.some((p) => boundNames(p.name).includes(name))) {
-        return name === 't' ? PARAMETER : null;
-      }
+      const param = isFunctionLike(node) ? node.parameters.find((p) => boundNames(p.name).includes(name)) : undefined;
+      if (param) return isTranslateParameter(param, name) ? PARAMETER : null;
       const ns = scopes.get(node)?.get(name);
       if (ns) return ns;
     }
@@ -220,16 +304,32 @@ export function scanSource(source: string, file: string, keyModuleNs?: string): 
       values = null; // options held in a variable
     }
 
-    if (!first || !(ts.isStringLiteral(first) || ts.isNoSubstitutionTemplateLiteral(first))) return; // built at runtime
-    const split = splitKey(first.text, optionNs ?? (bound === PARAMETER ? null : bound));
-    const ns = split.ns ?? fileNamespace();
-    if (!ns) {
-      scan.unresolved.push(
-        `${file}:${lineOf(call)}: cannot tell the namespace of t('${split.key}'): t is a parameter and the hooks of this file use ${hooksText()}. Pass { ns: '…' } in the call.`,
-      );
-      return;
+    if (!first) return;
+    noteForwarding(call, first);
+    for (const literal of keyLiterals(first) ?? []) {
+      // Anything else is built at runtime.
+      consumed.add(literal);
+      const split = splitKey(literal.text, optionNs ?? (bound === PARAMETER ? null : bound));
+      const ns = split.ns ?? fileNamespace();
+      if (!ns) {
+        scan.unresolved.push(
+          `${file}:${lineOf(call)}: cannot tell the namespace of t('${split.key}'): t is a parameter and the hooks of this file use ${hooksText()}. Pass { ns: '…' } in the call.`,
+        );
+        continue;
+      }
+      scan.uses.push({ file, line: lineOf(call), ns, key: split.key, plural, values });
     }
-    scan.uses.push({ file, line: lineOf(call), ns, key: split.key, plural, values });
+  };
+
+  /** A translate call inside a named function whose key is built from that function's parameter. */
+  const noteForwarding = (call: ts.CallExpression, key: ts.Expression) => {
+    let fn: ts.Node | undefined = call.parent;
+    while (fn && !isFunctionLike(fn)) fn = fn.parent;
+    if (!fn) return;
+    const name = functionName(fn as ts.SignatureDeclaration);
+    const names = keyIdentifiers(key);
+    const index = (fn as ts.SignatureDeclaration).parameters.findIndex((p) => boundNames(p.name).some((n) => names.includes(n)));
+    if (name && index >= 0) forwarders.push({ name, index });
   };
 
   const visitKeyProperty = (prop: ts.PropertyAssignment, value: string) => {
@@ -253,11 +353,46 @@ export function scanSource(source: string, file: string, keyModuleNs?: string): 
     if (ts.isPropertyAssignment(node) && (ts.isStringLiteral(node.initializer) || ts.isNoSubstitutionTemplateLiteral(node.initializer))) {
       const name = propertyName(node.name);
       const value = node.initializer.text;
-      if (name && (/Key$/.test(name) || name === 'key') && DOTTED_KEY.test(value)) visitKeyProperty(node, value);
+      if (name && (/Key$/.test(name) || name === 'key') && DOTTED_KEY.test(value)) {
+        consumed.add(node.initializer);
+        visitKeyProperty(node, value);
+      }
     }
     ts.forEachChild(node, visit);
   };
   visit(sf);
+
+  // tr('auth.title'), where tr hands its parameter to t: the key never reaches a call the scan reads.
+  const visitHelperCall = (node: ts.Node) => {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+      const callee = node.expression.text;
+      const helper = forwarders.find((f) => f.name === callee);
+      const arg = helper ? node.arguments[helper.index] : undefined;
+      if (arg && keyLiterals(arg)) {
+        scan.unresolved.push(
+          `${file}:${lineOf(node)}: ${callee}(…) hands its key to t, and the scan cannot follow a key through a helper. Call t (or i18next.t) with the key itself.`,
+        );
+      }
+    }
+    ts.forEachChild(node, visitHelperCall);
+  };
+  if (forwarders.length > 0) visitHelperCall(sf);
+
+  // Every other dotted string: checkStrings looks it up in the file's namespaces.
+  const namespaces = [...new Set([...hookNamespaces, ...(keyModuleNs ? [keyModuleNs] : []), DEFAULT_NS])];
+  const visitString = (node: ts.Node) => {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return;
+    if ((ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) && !consumed.has(node)) {
+      const text = node.text;
+      // A prefix like 'chat.quick_' is completed at runtime.
+      if (DOTTED_KEY.test(text) && !text.endsWith('_')) {
+        const split = splitKey(text, null);
+        scan.strings.push({ file, line: lineOf(node), text, key: split.key, ns: split.ns ? [split.ns] : namespaces });
+      }
+    }
+    ts.forEachChild(node, visitString);
+  };
+  visitString(sf);
   return scan;
 }
 
@@ -356,6 +491,52 @@ export function checkUses(uses: Use[], res: Resources): string[] {
       if (needed.length > 0) problems.push(`${where} needs {{${needed.join('}}, {{')}}}, which the call does not pass`);
       const unused = use.values.filter((name) => !isOption(name) && !names[0]!.includes(name));
       if (unused.length > 0) problems.push(`${where} passes {{${unused.join('}}, {{')}}}, which its text never shows`);
+    }
+  }
+  return problems;
+}
+
+/** A key with or without a plural suffix: the call that shows it is elsewhere, so its count is not known. */
+function hasAnyForm(dict: Dict | undefined, key: string): boolean {
+  return ['', '_zero', '_one', '_two', '_few', '_many', '_other'].some((suffix) => typeof lookup(dict, key + suffix) === 'string');
+}
+
+export interface CheckStringsOptions {
+  /** The app's own namespaces, looked up for every string without an ns: prefix (a lib file has no hook). */
+  namespaces?: string[];
+  /** Dotted strings that are not translation keys, each with its reason at the call site. */
+  notKeys?: string[];
+}
+
+/**
+ * The dotted strings of the scan that are not a call's key: a map of keys, a
+ * function that returns one, a constant. A string that is a key of one of its
+ * namespaces in es has to be in en and pt too; one that starts with a section
+ * of those namespaces but is in no locale file is a missing key. Any other
+ * string is not a key and is skipped.
+ */
+export function checkStrings(strings: KeyString[], res: Resources, options: CheckStringsOptions = {}): string[] {
+  const notKeys = new Set(options.notKeys ?? []);
+  const problems: string[] = [];
+  for (const s of strings) {
+    if (notKeys.has(s.text)) continue;
+    const candidates = s.text.includes(':') ? s.ns : [...new Set([...s.ns, ...(options.namespaces ?? [])])];
+    const where = `${s.file}:${s.line}: '${s.text}'`;
+    const homes = candidates.filter((ns) => hasAnyForm(res.es?.[ns], s.key));
+    if (homes.length > 0) {
+      const lacking = LANGUAGES.filter((lng) => !homes.some((ns) => hasAnyForm(res[lng]?.[ns], s.key)));
+      if (lacking.length > 0) problems.push(`${where} is a key of ${homes.join('/')} and is missing in ${lacking.join(', ')}`);
+      continue;
+    }
+    const section = s.key.split('.')[0]!;
+    const owners = candidates.filter((ns) => {
+      const node = lookup(res.es?.[ns], section);
+      return node !== null && typeof node === 'object';
+    });
+    if (owners.length > 0) {
+      problems.push(
+        `${where} starts with the ${section} section of ${owners.join('/')} but is in no locale file: add it in es, en and pt, or, if it is not a translation key, list it in notKeys`,
+      );
     }
   }
   return problems;

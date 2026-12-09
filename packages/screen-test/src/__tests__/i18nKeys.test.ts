@@ -2,7 +2,7 @@
 // a planted offender. The apps' own tests are apps/<app>/src/__tests__/i18nKeys.test.ts.
 
 import { describe, expect, it } from 'vitest';
-import { LANGUAGES, checkUses, scanSource, type Resources } from '../i18nKeys';
+import { LANGUAGES, checkStrings, checkUses, scanSource, type Resources } from '../i18nKeys';
 
 describe('the translation key scanner', () => {
   const res: Resources = {
@@ -48,6 +48,61 @@ describe('the translation key scanner', () => {
     expect(checkUses(scanSource(`const A = [{ key: 'foto.png' }];`, 'm.ts', 'rider').uses, res)).toEqual([
       'm.ts:1: rider:foto.png is missing in es, en, pt (read from a *Key or dotted key: property; if it is not a translation key, rename the property)',
     ]);
+  });
+
+  it('reads each literal of a key picked with ?:, ?? or ||, through casts', () => {
+    const uses = scanSource(
+      `function C() { const { t } = useTranslation('rider'); return [t(on ? 'trip.on' : ('trip.off' as const), { count }), t(k ?? 'trip.fallback'), t(\`trip.\${k}\`)]; }`,
+      'x.tsx',
+    ).uses;
+    expect(uses.map((u) => `${u.key}:${u.plural}`)).toEqual(['trip.on:true', 'trip.off:true', 'trip.fallback:false']);
+  });
+
+  it('takes a t received as a parameter with another name when it is typed as a translate function', () => {
+    const source = `type Translate = (key: string) => string;
+      export function f(tc: Translate, tx: LedgerTransaction) { tx('trip.count'); return tc('common:ok'); }`;
+    expect(keys(source, 'x.ts')).toEqual(['common:ok']);
+  });
+
+  it('flags a helper that hands its parameter to t as the key', () => {
+    const arrow = scanSource(`const tr = (key: string, d: string) => i18n.t(key, { ns: 'common', defaultValue: d });\nexport const a = tr('ok', 'Aceptar');`, 'a.ts');
+    expect(arrow.uses).toEqual([]);
+    expect(arrow.unresolved).toEqual([expect.stringContaining('a.ts:2: tr(…) hands its key to t')]);
+    const template = scanSource(`function tr(k: string) { return i18next.t(\`rider:trip.\${k}\`); }\nexport const b = tr('count');`, 'b.ts');
+    expect(template.unresolved).toEqual([expect.stringContaining('b.ts:2: tr(…)')]);
+    // A key that comes from data is not a key the file writes: nothing to follow.
+    const data = scanSource(`function Row({ labelKey }: P) { const { t } = useTranslation('rider'); return t(labelKey); }\nconst x = ROWS.map((r) => Row(r));`, 'c.tsx');
+    expect(data.unresolved).toEqual([]);
+  });
+
+  it('looks up the other dotted strings in the namespaces of their file', () => {
+    const source = `const LABELS = { a: 'trip.count', b: 'trip.typo', c: 'rider:trip.count' };
+      export const event = 'style.load';
+      export const prefix = 'trip.status_';
+      function C() { const { t } = useTranslation('common'); return t(LABELS.a) + t('trip.read'); }`;
+    const { strings } = scanSource(source, 'm.tsx', 'rider');
+    // The key of a call is a use, not a string; a prefix completed at runtime is neither.
+    expect(strings.map((s) => `${s.ns.join('/')}|${s.text}`)).toEqual([
+      'common/rider|trip.count',
+      'common/rider|trip.typo',
+      'rider|rider:trip.count',
+      'common/rider|style.load',
+    ]);
+    expect(checkStrings(strings, res)).toEqual([
+      "m.tsx:1: 'trip.typo' starts with the trip section of rider but is in no locale file: add it in es, en and pt, or, if it is not a translation key, list it in notKeys",
+    ]);
+    // A key in es that a language lacks.
+    const noPt: Resources = { ...res, pt: { ...res.pt, rider: {} } };
+    expect(checkStrings(strings, noPt)).toEqual([
+      "m.tsx:1: 'trip.count' is a key of rider and is missing in pt",
+      "m.tsx:1: 'trip.typo' starts with the trip section of rider but is in no locale file: add it in es, en and pt, or, if it is not a translation key, list it in notKeys",
+      "m.tsx:1: 'rider:trip.count' is a key of rider and is missing in pt",
+    ]);
+    expect(checkStrings(strings, noPt, { notKeys: ['trip.count', 'trip.typo', 'rider:trip.count'] })).toEqual([]);
+    // A lib file has no hook: the app's own namespaces are looked up too.
+    const lib = scanSource(`export const K = { a: 'trip.typo' };`, 'lib.ts').strings;
+    expect(checkStrings(lib, res)).toEqual([]);
+    expect(checkStrings(lib, res, { namespaces: ['rider'] })).toHaveLength(1);
   });
 
   it('flags a missing key, a plural without its forms, placeholders that differ and values not passed', () => {
