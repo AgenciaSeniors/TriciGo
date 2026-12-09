@@ -6,7 +6,8 @@
 // Returns each address once, trimmed, in the order given; entries that are not an address are
 // dropped. An array value is read the same way.
 
-const ADDRESS = /^[^\s@,<>"]+@[^\s@,<>"]+\.[^\s@,<>"]+$/;
+// Parts separated by single dots on both sides of the @, and at least two in the domain.
+const ADDRESS = /^[^\s@,<>".]+(?:\.[^\s@,<>".]+)*@[^\s@,<>".]+(?:\.[^\s@,<>".]+)+$/;
 
 export function recipientList(value: unknown): string[] {
   let raw: unknown = value;

@@ -51,8 +51,17 @@ const env: Record<string, string> = {
 
 let handler: (req: Request) => Promise<Response>;
 const resendCalls: Array<{ to: unknown; subject: string }> = [];
-// Addresses Resend refuses in a test (it answers 422).
+// Addresses Resend refuses in a test (it answers 422, naming the address).
 const refused = new Set<string>();
+// Addresses whose request throws, never answers, or answers and never finishes its body.
+const unreachable = new Set<string>();
+const silent = new Set<string>();
+const cutBody = new Set<string>();
+let errorLog: ReturnType<typeof vi.spyOn>;
+
+/** Pending until the request is aborted, as fetch and a response body are. */
+const untilAborted = (signal?: AbortSignal) =>
+  new Promise<never>((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason)));
 
 beforeAll(async () => {
   vi.stubGlobal('Deno', {
@@ -61,25 +70,29 @@ beforeAll(async () => {
       handler = h;
     },
   });
-  vi.stubGlobal('fetch', vi.fn(async (url: string, init: { body: string }) => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: { body: string; signal?: AbortSignal }) => {
     if (!String(url).startsWith('https://api.resend.com/')) throw new Error(`unexpected fetch ${url}`);
     const body = JSON.parse(init.body);
     resendCalls.push({ to: body.to, subject: body.subject });
     const to: string[] = Array.isArray(body.to) ? body.to : [body.to];
+    if (unreachable.has(to[0])) throw new TypeError(`could not send to ${to[0]}`);
+    if (silent.has(to[0])) return untilAborted(init.signal);
+    if (cutBody.has(to[0])) return { ok: true, status: 200, json: () => untilAborted(init.signal) };
     // Like Resend: a recipient must be one address; a comma-separated string is not one.
     if (to.some((addr) => typeof addr !== 'string' || addr.includes(',') || refused.has(addr))) {
-      return new Response(JSON.stringify({ name: 'validation_error', message: 'Invalid `to` field.' }), { status: 422 });
+      return new Response(JSON.stringify({ name: 'validation_error', message: `Invalid recipient: ${to[0]}` }), { status: 422 });
     }
     return new Response(JSON.stringify({ id: `email-${resendCalls.length}` }), { status: 200 });
   }));
-  vi.spyOn(console, 'error').mockImplementation(() => {});
+  errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(console, 'log').mockImplementation(() => {});
   await import('./index.ts');
 });
 
 beforeEach(() => {
   resendCalls.length = 0;
-  refused.clear();
+  for (const set of [refused, unreachable, silent, cutBody]) set.clear();
+  errorLog.mockClear();
   db.businessEmail = 'ops@example.test,money@example.test, ceo@example.test';
 });
 
@@ -114,6 +127,47 @@ describe('notify-business-movement', () => {
     const res = await notify();
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ ok: true, sent: 2, failed: 1 });
+  });
+
+  it('logs which recipient failed and why, never an address', async () => {
+    refused.add('ops@example.test');
+    unreachable.add('money@example.test');
+    const res = await notify();
+    expect(await res.json()).toMatchObject({ ok: true, sent: 1, failed: 2 });
+    const lines = errorLog.mock.calls.map((args: unknown[]) => JSON.stringify(args));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatch(/#1.*422/);
+    expect(lines[1]).toMatch(/#2.*network/);
+    expect(lines.join()).not.toContain('@');
+  });
+
+  it.each([['never answers', silent], ['never finishes its answer', cutBody]])(
+    'goes on to the next address when a request %s',
+    async (_, stuck) => {
+      stuck.add('ops@example.test');
+      const limits: number[] = [];
+      const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+        limits.push(ms);
+        const ctrl = new AbortController();
+        setTimeout(() => ctrl.abort(new DOMException('timed out', 'TimeoutError')), 20);
+        return ctrl.signal;
+      });
+      const res = await notify();
+      timeout.mockRestore();
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ ok: true, sent: 2, failed: 1, email_ids: ['email-2', 'email-3'] });
+      expect(limits).toEqual([10_000, 10_000, 10_000]);
+      expect(JSON.stringify(errorLog.mock.calls)).toMatch(/#1.*timeout/);
+    },
+    1_500,
+  );
+
+  it('skips without calling Resend when every entry is malformed', async () => {
+    db.businessEmail = 'ops@.example.test,ops@example..test';
+    const res = await notify();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, skipped: 'no_email_configured' });
+    expect(resendCalls).toEqual([]);
   });
 
   it('answers 500 when no address got the alert', async () => {

@@ -23,6 +23,9 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { getServiceKey, isServiceKeyToken } from '../_shared/service-key.ts';
 import { recipientList } from '../_shared/recipient-list.ts';
 
+/** Longest wait for one e-mail, its answer included. The list has a handful of addresses. */
+const SEND_TIMEOUT_MS = 10_000;
+
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map(s => s.trim()).filter(Boolean);
 
 function getCorsHeaders(req: Request) {
@@ -212,7 +215,9 @@ Deno.serve(async (req) => {
       });
     }
 
-    // One e-mail per address, one after the other: a refused address does not stop the rest.
+    // One e-mail per address, one after the other: a refused address, or a request that hangs, does
+    // not stop the rest. The logs carry the recipient's position and the kind of failure, never what
+    // Resend or fetch say about it: that text can name the address.
     const emailIds: string[] = [];
     const errors: unknown[] = [];
     for (const [index, to] of recipients.entries()) {
@@ -227,18 +232,22 @@ Deno.serve(async (req) => {
             subject,
             html,
           }),
+          signal: AbortSignal.timeout(SEND_TIMEOUT_MS), // covers reading the answer too
         });
-        const result = await r.json().catch(() => null);
+        const result = await r.json().catch((err: unknown) => {
+          if ((err as Error)?.name === 'TimeoutError') throw err;
+          return null;
+        });
         if (r.ok && result?.id) {
           emailIds.push(result.id);
         } else {
-          // The recipient's position in the list, not the address.
-          console.error(`[notify-business-movement] Resend refused recipient #${index + 1}:`, r.status, result);
+          console.error(`[notify-business-movement] Resend refused recipient #${index + 1}: HTTP ${r.status}`);
           errors.push(result ?? { status: r.status });
         }
       } catch (err) {
-        console.error(`[notify-business-movement] Resend call for recipient #${index + 1} threw:`, (err as Error).message);
-        errors.push({ error: (err as Error).message });
+        const kind = (err as Error)?.name === 'TimeoutError' ? 'timeout' : 'network';
+        console.error(`[notify-business-movement] Resend call for recipient #${index + 1} failed: ${kind}`);
+        errors.push({ error: kind });
       }
     }
 

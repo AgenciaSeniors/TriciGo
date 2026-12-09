@@ -36,6 +36,12 @@ describe('recipientList', () => {
     ]);
   });
 
+  it('drops an address with an empty part between dots', () => {
+    expect(
+      recipientList('ops@.example.test,ops@example..test,ops@example.test.,.ops@example.test,o..ps@example.test,first.last@mail.example.test'),
+    ).toEqual(['first.last@mail.example.test']);
+  });
+
   it('gives nothing for an empty or missing value', () => {
     expect(recipientList('')).toEqual([]);
     expect(recipientList(null)).toEqual([]);
