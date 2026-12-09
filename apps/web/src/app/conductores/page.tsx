@@ -1,9 +1,8 @@
 // Driver-acquisition landing (marketing audit 2026-07-02, PR-MKT-6).
-// Server-rendered + indexed. Copy stays REGION-NEUTRAL (like the home's
-// "Para conductores" bento) — the /transporte subtree is noindexed to keep
-// the public surface region-neutral, and this page follows the same rule
-// by never naming a country. Supports ?ref=CODE referral capture via the
-// <ReferralCapture /> client child.
+// Server-rendered + indexed. Its copy never names a country (like the home's
+// "Para conductores" bento); the pages that place TriciGo in Cuba are the
+// /transporte subtree, the service landings and /uber-cuba (TG-16). Supports
+// ?ref=CODE referral capture via the <ReferralCapture /> client child.
 
 import type { Metadata } from 'next';
 import { Suspense } from 'react';

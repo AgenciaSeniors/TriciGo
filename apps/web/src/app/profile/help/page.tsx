@@ -5,8 +5,14 @@ import Link from 'next/link';
 import { getSupabaseClient } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 
+/** Lower case and without accents, so "cancelacion" finds "cancelación". */
+function searchable(text: string): string {
+  return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
 export default function HelpPage() {
   const { t } = useTranslation('web');
+  const [search, setSearch] = useState('');
   const [userId, setUserId] = useState<string | null>(null);
   const [user, setUser] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -26,7 +32,9 @@ export default function HelpPage() {
     },
     {
       question: t('help.q3_question', { defaultValue: '¿Cómo cancelo un viaje?' }),
-      answer: t('help.q3_answer', { defaultValue: 'Puedes cancelar un viaje antes de que el conductor llegue al punto de recogida. Puede aplicar una tarifa de cancelación si el conductor ya está en camino.' }),
+      // The app's approved answer. The web's own one said a cancellation fee
+      // may apply; cancelling has cost rating, not money, since 00372 (TG-18).
+      answer: t('profile.faq_a3', { ns: 'common' }),
     },
     {
       question: t('help.q4_question', { defaultValue: '¿Qué son los TriciCoins?' }),
@@ -45,6 +53,11 @@ export default function HelpPage() {
       answer: t('help.q7_answer', { defaultValue: 'Durante un viaje, puedes presionar el botón SOS para alertar a tus contactos de confianza y compartir tu ubicación en tiempo real.' }),
     },
   ];
+
+  const query = searchable(search.trim());
+  const shownItems = query
+    ? faqItems.filter((item) => searchable(`${item.question} ${item.answer}`).includes(query))
+    : faqItems;
 
   useEffect(() => {
     getSupabaseClient().auth.getSession().then(({ data: { session } }) => {
@@ -90,14 +103,43 @@ export default function HelpPage() {
         <h2 style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.75rem' }}>
           {t('help.faq_title', { defaultValue: 'Preguntas frecuentes' })}
         </h2>
+        {/* Same search as the app's help screen, with its texts (TG-18). */}
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setOpenIndex(null);
+          }}
+          placeholder={t('profile.help_search_faqs', { ns: 'common' })}
+          aria-label={t('profile.help_search_faqs', { ns: 'common' })}
+          style={{
+            display: 'block',
+            width: '100%',
+            boxSizing: 'border-box',
+            marginBottom: '0.75rem',
+            padding: '0.7rem 1rem',
+            borderRadius: '0.75rem',
+            border: '1.5px solid var(--border)',
+            background: 'var(--bg-card)',
+            color: 'var(--text-primary)',
+            fontSize: '0.95rem',
+            fontFamily: 'inherit',
+          }}
+        />
         <div style={{
           background: 'var(--bg-card)',
           borderRadius: '1rem',
           border: '1px solid var(--border-light)',
           overflow: 'hidden',
         }}>
-          {faqItems.map((item, index) => (
-            <div key={index} style={{ borderBottom: index < faqItems.length - 1 ? '1px solid var(--border-light)' : 'none' }}>
+          {shownItems.length === 0 && (
+            <p style={{ margin: 0, padding: '1rem 1.25rem', fontSize: '0.9rem', color: 'var(--text-tertiary)', textAlign: 'center' }}>
+              {t('profile.help_no_faq_results', { ns: 'common' })}
+            </p>
+          )}
+          {shownItems.map((item, index) => (
+            <div key={item.question} style={{ borderBottom: index < shownItems.length - 1 ? '1px solid var(--border-light)' : 'none' }}>
               <button
                 onClick={() => setOpenIndex(openIndex === index ? null : index)}
                 style={{

@@ -1,23 +1,18 @@
 import { useState, useEffect, useMemo } from 'react';
 import { deliveryService } from '@tricigo/api';
-import { isPackageCompatible, type PackageSpecs, type VehicleCargoCapabilities, type CompatibilityResult } from '@tricigo/utils';
-import type { VehicleType } from '@tricigo/types';
-
-type VehicleCapsSummary = VehicleCargoCapabilities;
-
-interface DeliveryVehicleOption {
-  type: VehicleType;
-  available: number;
-  compatibility: CompatibilityResult;
-  caps: VehicleCapsSummary;
-}
+import { deliveryVehicleOptions, type PackageSpecs, type VehicleCargoCapabilities } from '@tricigo/utils';
 
 /**
  * Fetch aggregated cargo capabilities by vehicle type
  * and check compatibility against the client's package specs.
+ *
+ * Until the capabilities arrive, and if reading them fails, every vehicle
+ * stays selectable (deliveryVehicleOptions with null caps): dispatch still
+ * filters on the server, and before this one failed read greyed out all four
+ * for the rest of the session.
  */
 export function useDeliveryVehicles(packageSpecs: PackageSpecs) {
-  const [vehicleCaps, setVehicleCaps] = useState<VehicleCapsSummary[]>([]);
+  const [vehicleCaps, setVehicleCaps] = useState<VehicleCargoCapabilities[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -46,48 +41,10 @@ export function useDeliveryVehicles(packageSpecs: PackageSpecs) {
     return () => { mounted = false; };
   }, []);
 
-  // All 4 vehicle types, with compatibility check
-  const options: DeliveryVehicleOption[] = useMemo(() => {
-    const allTypes: VehicleType[] = ['moto', 'triciclo', 'auto', 'confort'];
-
-    return allTypes.map((type) => {
-      const caps = vehicleCaps.find((c) => c.type === type);
-
-      if (!caps) {
-        return {
-          type,
-          available: 0,
-          compatibility: { compatible: false, reason: 'no_vehicles_available' },
-          caps: {
-            type,
-            maxWeightKg: null,
-            maxLengthCm: null,
-            maxWidthCm: null,
-            maxHeightCm: null,
-            acceptedCategories: [],
-            availableCount: 0,
-          },
-        };
-      }
-
-      const compatibility = isPackageCompatible(packageSpecs, {
-        type: caps.type,
-        maxWeightKg: caps.maxWeightKg,
-        maxLengthCm: caps.maxLengthCm,
-        maxWidthCm: caps.maxWidthCm,
-        maxHeightCm: caps.maxHeightCm,
-        acceptedCategories: caps.acceptedCategories,
-        availableCount: caps.availableCount,
-      });
-
-      return {
-        type,
-        available: caps.availableCount,
-        compatibility,
-        caps,
-      };
-    });
-  }, [vehicleCaps, packageSpecs]);
+  const options = useMemo(
+    () => deliveryVehicleOptions(vehicleCaps, packageSpecs),
+    [vehicleCaps, packageSpecs],
+  );
 
   return { options, loading, error };
 }

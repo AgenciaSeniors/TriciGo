@@ -10,6 +10,7 @@ import { JsonLd } from '@/components/JsonLd';
 import { getAllProvinceSlugs, getProvinceBySlug } from '@/lib/coverage';
 import { getCitiesForProvince } from '@/lib/cities';
 import { pageShareMetadata } from '@/lib/siteMetadata';
+import { organizationRef } from '@/lib/siteJsonLd';
 
 const SITE = 'https://tricigo.com';
 
@@ -66,7 +67,7 @@ export default async function ProvincePage({
     serviceType: 'Transporte bajo demanda',
     name: `TriciGo en ${p.name}`,
     description: p.content.intro,
-    provider: { '@type': 'Organization', name: 'TriciGo', url: SITE },
+    provider: organizationRef,
     areaServed: { '@type': 'AdministrativeArea', name: `${p.name}, Cuba` },
     offers: { '@type': 'Offer', availability: 'https://schema.org/InStock' },
   };

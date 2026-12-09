@@ -5,10 +5,14 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { JsonLd } from '@/components/JsonLd';
+import { getPublishedSlugsServer } from '@/lib/blog-server';
 import { AIRPORT, AIRPORT_ROUTES } from '@/lib/airport-routes';
 import { pageShareMetadata } from '@/lib/siteMetadata';
 
 const SITE = 'https://tricigo.com';
+
+// Hourly, like the list of published posts it reads (lib/blog-server.ts).
+export const revalidate = 3600;
 
 export const metadata: Metadata = {
   title: 'Taxi del aeropuerto de La Habana (José Martí): precios y cómo llegar al centro',
@@ -23,7 +27,16 @@ export const metadata: Metadata = {
   }),
 };
 
-export default function AirportHubPage() {
+const GUIDES = [
+  { slug: 'transporte-cuba-turistas', label: 'transporte en Cuba para turistas' },
+  { slug: 'tarifas-transporte-cuba-2026', label: 'las tarifas de transporte 2026' },
+  { slug: 'no-te-estafen-precio-taxi-cuba', label: 'cómo evitar que te estafen' },
+];
+
+export default async function AirportHubPage() {
+  // The guides are linked only while they are published (TG-16).
+  const published = await getPublishedSlugsServer();
+  const guides = GUIDES.filter((g) => published.includes(g.slug));
   const breadcrumbJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
@@ -101,11 +114,18 @@ export default function AirportHubPage() {
         </Link>
       </div>
 
-      <p style={{ marginTop: '2rem', color: 'var(--text-secondary)', fontSize: '0.92rem', lineHeight: 1.6 }}>
-        ¿Quieres más contexto antes de viajar? Lee <Link href="/blog/transporte-cuba-turistas" style={{ color: 'var(--primary-text)' }}>transporte en Cuba para turistas</Link>,
-        las <Link href="/blog/tarifas-transporte-cuba-2026" style={{ color: 'var(--primary-text)' }}>tarifas de transporte 2026</Link> o
-        cómo <Link href="/blog/no-te-estafen-precio-taxi-cuba" style={{ color: 'var(--primary-text)' }}>evitar que te estafen</Link>.
-      </p>
+      {guides.length > 0 && (
+        <p style={{ marginTop: '2rem', color: 'var(--text-secondary)', fontSize: '0.92rem', lineHeight: 1.6 }}>
+          ¿Quieres más contexto antes de viajar? Lee{' '}
+          {guides.map((g, i) => (
+            <span key={g.slug}>
+              {i === 0 ? '' : i === guides.length - 1 ? ' o ' : ', '}
+              <Link href={`/blog/${g.slug}`} style={{ color: 'var(--primary-text)' }}>{g.label}</Link>
+            </span>
+          ))}
+          .
+        </p>
+      )}
     </main>
   );
 }

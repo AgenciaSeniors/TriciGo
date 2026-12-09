@@ -1,1 +1,338 @@
-[]
+[
+  {
+    "id": "GHSA-27p8-2357-5qqv",
+    "module": "@xmldom/xmldom",
+    "reason": "TG-26: Build only: @expo/plist reads our own app config at prebuild/EAS build; not in the app bundles or the Next servers.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-2v35-w6hq-6mfw",
+    "module": "@xmldom/xmldom",
+    "reason": "TG-26: Build only: @expo/plist reads our own app config at prebuild/EAS build; not in the app bundles or the Next servers.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-4w3w-2rp5-g8jm",
+    "module": "@xmldom/xmldom",
+    "reason": "TG-26: Build only: @expo/plist reads our own app config at prebuild/EAS build; not in the app bundles or the Next servers.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-8344-3jmq-59r6",
+    "module": "@xmldom/xmldom",
+    "reason": "TG-26: Build only: @expo/plist reads our own app config at prebuild/EAS build; not in the app bundles or the Next servers.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-93r5-fhx6-vmg9",
+    "module": "@xmldom/xmldom",
+    "reason": "TG-26: Build only: @expo/plist reads our own app config at prebuild/EAS build; not in the app bundles or the Next servers.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-965w-775f-mr7g",
+    "module": "@xmldom/xmldom",
+    "reason": "TG-26: Build only: @expo/plist reads our own app config at prebuild/EAS build; not in the app bundles or the Next servers.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-c7q8-3ch8-vqpv",
+    "module": "@xmldom/xmldom",
+    "reason": "TG-26: Build only: @expo/plist reads our own app config at prebuild/EAS build; not in the app bundles or the Next servers.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-f6ww-3ggp-fr8h",
+    "module": "@xmldom/xmldom",
+    "reason": "TG-26: Build only: @expo/plist reads our own app config at prebuild/EAS build; not in the app bundles or the Next servers.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-j759-j44w-7fr8",
+    "module": "@xmldom/xmldom",
+    "reason": "TG-26: Build only: @expo/plist reads our own app config at prebuild/EAS build; not in the app bundles or the Next servers.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-w2rr-34g9-rvrj",
+    "module": "@xmldom/xmldom",
+    "reason": "TG-26: Build only: @expo/plist reads our own app config at prebuild/EAS build; not in the app bundles or the Next servers.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-wh4c-j3r5-mjhp",
+    "module": "@xmldom/xmldom",
+    "reason": "TG-26: Build only: @expo/plist reads our own app config at prebuild/EAS build; not in the app bundles or the Next servers.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-x4fp-j954-r2f4",
+    "module": "@xmldom/xmldom",
+    "reason": "TG-26: Build only: @expo/plist reads our own app config at prebuild/EAS build; not in the app bundles or the Next servers.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-x6wf-f3px-wcqx",
+    "module": "@xmldom/xmldom",
+    "reason": "TG-26: Build only: @expo/plist reads our own app config at prebuild/EAS build; not in the app bundles or the Next servers.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-3jxr-9vmj-r5cp",
+    "module": "brace-expansion",
+    "reason": "TG-26: Build and dev tools only (glob/minimatch in the RN CLI, eslint, expo fingerprint), always with our own patterns.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-6j4f-fj2g-mc7p",
+    "module": "brace-expansion",
+    "reason": "TG-26: Build and dev tools only (glob/minimatch in the RN CLI, eslint, expo fingerprint), always with our own patterns.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-mh99-v99m-4gvg",
+    "module": "brace-expansion",
+    "reason": "TG-26: Build and dev tools only (glob/minimatch in the RN CLI, eslint, expo fingerprint), always with our own patterns.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-qhr7-859c-m2p7",
+    "module": "brace-expansion",
+    "reason": "TG-26: Build and dev tools only (glob/minimatch in the RN CLI, eslint, expo fingerprint), always with our own patterns.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-rgw5-rvv9-x895",
+    "module": "brace-expansion",
+    "reason": "TG-26: Build and dev tools only (glob/minimatch in the RN CLI, eslint, expo fingerprint), always with our own patterns.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-73wf-gq98-2v4g",
+    "module": "browserslist",
+    "reason": "TG-26: Build only (babel, autoprefixer); Next copies it into standalone but never runs it with outside input.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-c83g-rgw3-j3cx",
+    "module": "browserslist",
+    "reason": "TG-26: Build only (babel, autoprefixer); Next copies it into standalone but never runs it with outside input.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-vc2v-76pw-4v95",
+    "module": "compression",
+    "reason": "TG-26: Only the @expo/cli development server.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-ghv9-86vm-4v8m",
+    "module": "cross-spawn",
+    "reason": "TG-26: Windows only, and only in build tools (expo cli, eslint); CI and the VPS run Linux.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-m6qr-m48x-3xhh",
+    "module": "cross-spawn",
+    "reason": "TG-26: Windows only, and only in build tools (expo cli, eslint); CI and the VPS run Linux.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-w3gc-668g-rf8f",
+    "module": "cross-spawn",
+    "reason": "TG-26: Windows only, and only in build tools (expo cli, eslint); CI and the VPS run Linux.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-4c8g-83qw-93j6",
+    "module": "fast-uri",
+    "reason": "TG-26: ajv in expo-build-properties (prebuild) and webpack (next build); nothing runs it while serving requests.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-7p8r-x3mc-p8w7",
+    "module": "fast-uri",
+    "reason": "TG-26: ajv in expo-build-properties (prebuild) and webpack (next build); nothing runs it while serving requests.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-f65p-4m7j-42xc",
+    "module": "fast-uri",
+    "reason": "TG-26: ajv in expo-build-properties (prebuild) and webpack (next build); nothing runs it while serving requests.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-jqff-g426-hqxp",
+    "module": "fast-uri",
+    "reason": "TG-26: ajv in expo-build-properties (prebuild) and webpack (next build); nothing runs it while serving requests.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-q3j6-qgpj-74h6",
+    "module": "fast-uri",
+    "reason": "TG-26: ajv in expo-build-properties (prebuild) and webpack (next build); nothing runs it while serving requests.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-qw65-cvwx-89v3",
+    "module": "fast-uri",
+    "reason": "TG-26: ajv in expo-build-properties (prebuild) and webpack (next build); nothing runs it while serving requests.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-v2hh-gcrm-f6hx",
+    "module": "fast-uri",
+    "reason": "TG-26: ajv in expo-build-properties (prebuild) and webpack (next build); nothing runs it while serving requests.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-v39h-62p7-jpjc",
+    "module": "fast-uri",
+    "reason": "TG-26: ajv in expo-build-properties (prebuild) and webpack (next build); nothing runs it while serving requests.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-5p2g-fcmc-qvqq",
+    "module": "image-size",
+    "reason": "TG-26: Only Metro while bundling our own images.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-w3rx-r6r6-pgpr",
+    "module": "image-size",
+    "reason": "TG-26: Only Metro while bundling our own images.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-2883-xcg3-v3hh",
+    "module": "js-yaml",
+    "reason": "TG-26: Build and test tools only (jest/istanbul, eslint, xcpretty) reading our own files.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-52cp-r559-cp3m",
+    "module": "js-yaml",
+    "reason": "TG-26: Build and test tools only (jest/istanbul, eslint, xcpretty) reading our own files.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-5p4m-2wfm-xmqj",
+    "module": "js-yaml",
+    "reason": "TG-26: Build and test tools only (jest/istanbul, eslint, xcpretty) reading our own files.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-2328-f5f3-gj25",
+    "module": "node-forge",
+    "reason": "TG-26: Only @expo/cli (development certificates); not in the app bundles or the Next servers.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-2g46-22mc-6gwp",
+    "module": "node-forge",
+    "reason": "TG-26: Only @expo/cli (development certificates); not in the app bundles or the Next servers.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-5m6q-g25r-mvwx",
+    "module": "node-forge",
+    "reason": "TG-26: Only @expo/cli (development certificates); not in the app bundles or the Next servers.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-5x38-2vff-x55p",
+    "module": "node-forge",
+    "reason": "TG-26: Only @expo/cli (development certificates); not in the app bundles or the Next servers.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-6qrw-m8cv-hcxf",
+    "module": "node-forge",
+    "reason": "TG-26: Only @expo/cli (development certificates); not in the app bundles or the Next servers.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-7wch-p9px-956x",
+    "module": "node-forge",
+    "reason": "TG-26: Only @expo/cli (development certificates); not in the app bundles or the Next servers.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-8hrf-8g6f-7xwp",
+    "module": "node-forge",
+    "reason": "TG-26: Only @expo/cli (development certificates); not in the app bundles or the Next servers.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-hqq3-7jhf-c5jx",
+    "module": "node-forge",
+    "reason": "TG-26: Only @expo/cli (development certificates); not in the app bundles or the Next servers.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-jc66-7q78-782g",
+    "module": "node-forge",
+    "reason": "TG-26: Only @expo/cli (development certificates); not in the app bundles or the Next servers.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-ppp5-5v6c-4jwp",
+    "module": "node-forge",
+    "reason": "TG-26: Only @expo/cli (development certificates); not in the app bundles or the Next servers.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-q67f-28xg-22rw",
+    "module": "node-forge",
+    "reason": "TG-26: Only @expo/cli (development certificates); not in the app bundles or the Next servers.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-rhr8-3pm8-cq29",
+    "module": "node-forge",
+    "reason": "TG-26: Only @expo/cli (development certificates); not in the app bundles or the Next servers.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-c2c7-rcm5-vvqj",
+    "module": "picomatch",
+    "reason": "TG-26: Build and test tools only (metro, tailwind, vitest), always with our own patterns.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-6g55-p6wh-862q",
+    "module": "postcss",
+    "reason": "TG-26: Build only (tailwind, @expo/metro-config, the postcss Next pins); it processes our own CSS.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-r28c-9q8g-f849",
+    "module": "postcss",
+    "reason": "TG-26: Build only (tailwind, @expo/metro-config, the postcss Next pins); it processes our own CSS.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-395f-4hp3-45gv",
+    "module": "shell-quote",
+    "reason": "TG-26: react-devtools-core, development only; not in the production bundles (checked against their source maps).",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-w7jw-789q-3m8p",
+    "module": "shell-quote",
+    "reason": "TG-26: react-devtools-core, development only; not in the production bundles (checked against their source maps).",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-37g9-w4hg-h9qr",
+    "module": "ws",
+    "reason": "TG-26: RN dev tools (ws 7) and @expo/cli / realtime-js (ws 8); the apps use the native WebSocket and the Next servers do not include ws.",
+    "until": "2027-06-06"
+  },
+  {
+    "id": "GHSA-96hv-2xvq-fx4p",
+    "module": "ws",
+    "reason": "TG-26: RN dev tools (ws 7) and @expo/cli / realtime-js (ws 8); the apps use the native WebSocket and the Next servers do not include ws.",
+    "until": "2027-06-06"
+  }
+]
