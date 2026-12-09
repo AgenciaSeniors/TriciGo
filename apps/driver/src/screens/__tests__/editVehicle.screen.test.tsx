@@ -1,0 +1,130 @@
+// ============================================================
+// "Editar vehículo" with several vehicles (00729, TG-6).
+//
+// "Mis vehículos" opens the form with ?vehicleId=, so it edits that vehicle and
+// not the one the driver works with. A vehicle without a plate opens with the
+// "no plate" box ticked. A new type or plate sends the vehicle back to review,
+// and the server refuses it for the vehicle he works with while he is online:
+// the screen says so before uploading three photos for nothing.
+// ============================================================
+
+import type { DriverProfile, Vehicle } from '@tricigo/types';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Alert } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
+import { setSearchParams } from '@tricigo/screen-test/expo-router';
+import { driverService } from '@tricigo/api';
+import { getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { installFakeSupabase, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+
+vi.mock('@/hooks/useDriverRide', () => ({ setCachedVehicle: vi.fn() }));
+
+import EditVehicleScreen from '../../../app/profile/edit-vehicle';
+import { useDriverStore } from '@/stores/driver.store';
+import { useDriverRideStore } from '@/stores/ride.store';
+
+const DRIVER_ID = '00000000-0000-4000-8000-0000000000d1';
+const driver = (key: string, opts: Record<string, unknown> = {}) => tr(key, { ns: 'driver', ...opts });
+
+function vehicle(fields: Partial<Vehicle>): Vehicle {
+  return {
+    id: '00000000-0000-4000-8000-0000000000a1',
+    driver_id: DRIVER_ID,
+    type: 'moto',
+    make: 'Suzuki',
+    model: 'GN 125',
+    year: 2015,
+    color: 'Rojo',
+    plate_number: 'M481516',
+    capacity: 1,
+    accepts_cargo: false,
+    max_cargo_weight_kg: null,
+    max_cargo_length_cm: null,
+    max_cargo_width_cm: null,
+    max_cargo_height_cm: null,
+    accepted_cargo_categories: [],
+    is_active: true,
+    photo_url: null,
+    created_at: '2026-12-01T10:00:00Z',
+    updated_at: '2026-12-01T10:00:00Z',
+    review_status: 'approved',
+    has_plate: true,
+    removed_at: null,
+    ...fields,
+  };
+}
+
+const MOTO = vehicle({});
+const AUTO = vehicle({ id: '00000000-0000-4000-8000-0000000000a2', type: 'auto', make: 'Lada', plate_number: 'P372819', capacity: 4, is_active: false });
+const TRICICLO = vehicle({ id: '00000000-0000-4000-8000-0000000000a3', type: 'triciclo', plate_number: 'Sin chapa', has_plate: false, is_active: false, capacity: 3 });
+
+beforeEach(() => {
+  vi.mocked(Alert.alert).mockClear();
+  vi.restoreAllMocks();
+  const backend = installFakeSupabase();
+  backend.onPath('/rest/v1/vehicles', (req) =>
+    restRowsResponse(req, req.path.includes('is_active=eq.true') ? [MOTO] : [MOTO, AUTO, TRICICLO]),
+  );
+  useDriverRideStore.setState({ activeTrip: null });
+  useDriverStore.setState({ profile: { id: DRIVER_ID, status: 'approved' } as DriverProfile, isOnline: false });
+  setSearchParams({});
+});
+
+async function attachPhoto(label: string, uri: string) {
+  vi.mocked(Alert.alert).mockClear();
+  await press(getButton(label));
+  const buttons = vi.mocked(Alert.alert).mock.calls[0]![2]!;
+  vi.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValueOnce({
+    canceled: false,
+    assets: [{ uri, mimeType: 'image/jpeg', width: 100, height: 100 }],
+  } as unknown as Awaited<ReturnType<typeof ImagePicker.launchImageLibraryAsync>>);
+  buttons.find((b) => b.text === driver('onboarding.pick_from_gallery'))!.onPress!();
+  await waitFor(() => expect(document.body.querySelector(`img[src="${uri}"], [style*="${uri}"]`)).not.toBeNull());
+}
+
+describe('Editar vehículo', () => {
+  it('edits the vehicle chosen in "Mis vehículos", not the one he works with', async () => {
+    setSearchParams({ vehicleId: AUTO.id });
+    await renderScreen(EditVehicleScreen);
+
+    await waitFor(() => expect(getField(driver('onboarding.plate_number')).value).toBe('P372819'));
+    expect(getField(driver('onboarding.vehicle_make')).value).toBe('Lada');
+  });
+
+  it('without a parameter, edits the vehicle he works with', async () => {
+    await renderScreen(EditVehicleScreen);
+
+    await waitFor(() => expect(getField(driver('onboarding.plate_number')).value).toBe('M481516'));
+  });
+
+  it('opens a vehicle without a plate with the box ticked and no plate field', async () => {
+    setSearchParams({ vehicleId: TRICICLO.id });
+    await renderScreen(EditVehicleScreen);
+
+    await waitFor(() => expect(screenText()).toContain(driver('vehicles.no_plate_checkbox')));
+    // The box is ticked: the plate field is hidden.
+    expect(() => getField(driver('onboarding.plate_number'))).toThrow();
+    expect(screenText()).toContain(driver('vehicles.doc_registration_no_plate'));
+  });
+
+  it('a new plate on the vehicle he works with, online: says to go offline and uploads nothing', async () => {
+    useDriverStore.setState({ isOnline: true });
+    const upload = vi.spyOn(driverService, 'uploadDocument');
+    const update = vi.spyOn(driverService, 'updateVehicle');
+    await renderScreen(EditVehicleScreen);
+    await waitFor(() => expect(getField(driver('onboarding.plate_number')).value).toBe('M481516'));
+
+    await typeInto(getField(driver('onboarding.plate_number')), 'M623904');
+    await attachPhoto(driver('profile.vehicle_photo_label'), 'file:///a.jpg');
+    await attachPhoto(driver('profile.plate_photo'), 'file:///b.jpg');
+    await attachPhoto(driver('profile.license_photo'), 'file:///c.jpg');
+    vi.mocked(Alert.alert).mockClear();
+
+    await press(getButton(driver('profile.cargo_save')));
+
+    expect(Alert.alert).toHaveBeenCalledWith('', driver('vehicles.change_offline_hint'));
+    expect(upload).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+});

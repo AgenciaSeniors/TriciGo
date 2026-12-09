@@ -18,7 +18,9 @@ import { useAuthStore } from '@/stores/auth.store';
 import { ensureDriverProfile } from '@/lib/ensureDriverProfile';
 import { SwitchAccountFooter } from '@/components/onboarding/SwitchAccountFooter';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
-import { isValidPlateNumber, isValidVehicleYear, sanitizeText, PACKAGE_CATEGORY_LABELS } from '@tricigo/utils';
+import { isValidVehicleYear, sanitizeText, PACKAGE_CATEGORY_LABELS } from '@tricigo/utils';
+import { PlateField, plateErrorText } from '@/components/vehicle/PlateField';
+import { canHaveNoPlate, isPlateAcceptable, plateFormState, platePayload } from '@/lib/vehiclePlate';
 import type { VehicleType, PackageCategory, ServiceTypeSlug } from '@tricigo/types';
 import { PACKAGE_CATEGORIES } from '@tricigo/types';
 
@@ -125,7 +127,9 @@ export default function VehicleInfoScreen() {
   const [model, setModel] = useState(vehicle.model);
   const [year, setYear] = useState(vehicle.year);
   const [color, setColor] = useState(vehicle.color);
-  const [plateNumber, setPlateNumber] = useState(vehicle.plate_number);
+  // 00729: "Sin chapa" comes back as an empty field with the box ticked.
+  const [plateNumber, setPlateNumber] = useState(() => plateFormState(vehicle).plate);
+  const [hasPlate, setHasPlate] = useState(() => plateFormState(vehicle).hasPlate);
   const [capacity, setCapacity] = useState(vehicle.capacity);
   const [acceptsCargo, setAcceptsCargo] = useState(vehicle.accepts_cargo);
   const [maxCargoWeight, setMaxCargoWeight] = useState(vehicle.max_cargo_weight_kg);
@@ -144,6 +148,8 @@ export default function VehicleInfoScreen() {
     if (config.vehicleType === 'moto') {
       setCapacity('1');
     }
+    // An auto needs a plate: only a moto or a triciclo can go without one.
+    if (!canHaveNoPlate(config.vehicleType)) setHasPlate(true);
   };
 
   const validate = (): boolean => {
@@ -153,7 +159,7 @@ export default function VehicleInfoScreen() {
     if (!sanitizeText(model)) e.model = t('onboarding.error_model_required');
     if (!isValidVehicleYear(year)) e.year = t('onboarding.error_year_invalid');
     if (!sanitizeText(color)) e.color = t('onboarding.error_color_required');
-    if (!isValidPlateNumber(plateNumber.trim().toUpperCase())) e.plate = t('onboarding.error_plate_invalid');
+    if (!isPlateAcceptable(plateNumber, hasPlate, vehicleType)) e.plate = plateErrorText(vehicleType, t);
     const c = parseInt(capacity, 10);
     const maxCap = selectedConfig?.maxCapacity || 4;
     if (!c || c < 1 || c > maxCap) e.capacity = t('onboarding.error_capacity_invalid');
@@ -189,7 +195,7 @@ export default function VehicleInfoScreen() {
       model: sanitizeText(model),
       year,
       color: sanitizeText(color),
-      plate_number: plateNumber.toUpperCase(),
+      ...platePayload(plateNumber, hasPlate, vehicleType),
       capacity,
       accepts_cargo: acceptsCargo,
       max_cargo_weight_kg: acceptsCargo ? maxCargoWeight : '',
@@ -347,7 +353,15 @@ export default function VehicleInfoScreen() {
                         <Input label={t('onboarding.vehicle_color')} placeholder="Azul" value={color} onChangeText={setColor} error={errors.color} variant="dark" />
                       </View>
                     </View>
-                    <Input label={t('onboarding.plate_number')} placeholder="P123456" autoCapitalize="characters" value={plateNumber} onChangeText={setPlateNumber} error={errors.plate} variant="dark" />
+                    <PlateField
+                      type={vehicleType}
+                      plate={plateNumber}
+                      hasPlate={hasPlate}
+                      onChangePlate={setPlateNumber}
+                      onChangeHasPlate={setHasPlate}
+                      error={errors.plate}
+                      variant="dark"
+                    />
 
                     {/* Capacity + Passengers */}
                     <View className="flex-row items-center gap-3">

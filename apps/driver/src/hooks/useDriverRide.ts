@@ -27,6 +27,16 @@ import { withServerCompletion } from '@/utils/completedTrip';
 let cachedVehicle: Vehicle | null = null;
 
 /**
+ * 00729: after the driver chooses, edits or deletes a vehicle, the next accept
+ * announces the vehicle he works with now: the screen passes it (or null, and
+ * the next active-trip check loads it again). The passenger reads
+ * `rides.vehicle_id` anyway since 00713; this keeps the instant broadcast right.
+ */
+export function setCachedVehicle(vehicle: Vehicle | null): void {
+  cachedVehicle = vehicle;
+}
+
+/**
  * `cancellation_reason` values written by the server's own housekeeping, not
  * by a person. Sources: 00282 cleanup_stale_active_rides (the four `stale_*`
  * timeouts) and 00407 cleanup_orphan_searching_rides. Keep in sync if a new

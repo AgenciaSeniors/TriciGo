@@ -12,6 +12,8 @@ import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber } from '@tricigo/theme';
 import { authService, driverService } from '@tricigo/api';
 import { realEmail } from '@tricigo/utils';
+import { platePayload } from '@/lib/vehiclePlate';
+import { vehiclePlateLabel } from '@/lib/vehicleLabel';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useOnboardingStore } from '@/stores/onboarding.store';
@@ -159,7 +161,8 @@ export default function ReviewScreen() {
         model: vehicle.model,
         year: parseInt(vehicle.year, 10),
         color: vehicle.color,
-        plate_number: vehicle.plate_number,
+        // 00729: "Sin chapa" for a moto or triciclo without a plate.
+        ...platePayload(vehicle.plate_number, vehicle.has_plate !== false, vehicle.type),
         capacity: parseInt(vehicle.capacity, 10),
         accepts_cargo: vehicle.accepts_cargo,
         max_cargo_weight_kg: vehicle.accepts_cargo && vehicle.max_cargo_weight_kg ? parseFloat(vehicle.max_cargo_weight_kg) : null,
@@ -279,7 +282,9 @@ export default function ReviewScreen() {
               className="px-3 py-1.5 rounded-full"
               style={{ backgroundColor: midnightEmber.map.bg.elevated }}
             >
-              <Text variant="caption" color="inverse">{vehicle.plate_number}</Text>
+              <Text variant="caption" color="inverse">
+                {vehiclePlateLabel({ plate_number: vehicle.plate_number, has_plate: vehicle.has_plate }, t)}
+              </Text>
             </View>
             <View
               className="px-3 py-1.5 rounded-full flex-row items-center gap-1"
