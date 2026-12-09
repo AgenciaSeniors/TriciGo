@@ -477,7 +477,7 @@ function WebWalletScreen() {
               <EmptyState
                 icon="receipt-outline"
                 title={t('wallet.no_transactions', { defaultValue: 'Sin transacciones' })}
-                description={t('wallet.no_transactions_first_desc', { defaultValue: 'Pide un viaje para ver tus movimientos aquí.' })}
+                description={t('wallet.no_transactions_first_desc', { defaultValue: 'Aquí verás tus recargas, regalos y viajes pagados con TriciCoin. Los viajes en efectivo no aparecen aquí.' })}
                 action={{
                   label: t('wallet.request_ride_cta', { defaultValue: 'Pide tu primer viaje' }),
                   onPress: () => router.push('/(tabs)'),
@@ -1664,7 +1664,7 @@ function NativeWalletScreen() {
               <EmptyState
                 icon="wallet-outline"
                 title={t('wallet.no_transactions')}
-                description={t('wallet.no_transactions_first_desc', { defaultValue: 'Compra créditos de viaje o pide un viaje para ver movimientos aquí.' })}
+                description={t('wallet.no_transactions_first_desc', { defaultValue: 'Aquí verás tus recargas, regalos y viajes pagados con TriciCoin. Los viajes en efectivo no aparecen aquí.' })}
                 action={{
                   label: t('wallet.recharge_cta', { defaultValue: 'Recargar saldo' }),
                   onPress: () => { triggerHaptic('light'); setRechargeSheetVisible(true); },

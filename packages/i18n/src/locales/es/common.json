@@ -184,7 +184,7 @@
     "no_results_title": "Sin resultados",
     "no_results_desc": "No hay transacciones que coincidan con este filtro.",
     "show_all": "Mostrar todos",
-    "no_transactions_first_desc": "Compra créditos de viaje o pide un viaje para ver movimientos aquí.",
+    "no_transactions_first_desc": "Aquí verás tus recargas, regalos y viajes pagados con TriciCoin. Los viajes en efectivo no aparecen aquí.",
     "recharge_cta": "Recargar saldo",
     "recharge_amount_usd": "Monto (USD)",
     "recharge_preview_charge": "Pagas ${{charge}} USD (incluye ${{fee}} de comisión)",

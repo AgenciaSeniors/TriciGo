@@ -184,7 +184,7 @@
     "no_results_title": "No results",
     "no_results_desc": "No transactions match this filter.",
     "show_all": "Show all",
-    "no_transactions_first_desc": "Buy trip credits or request a ride to see your activity here.",
+    "no_transactions_first_desc": "Your top-ups, gifts and rides paid with TriciCoin will show here. Cash rides don't appear here.",
     "recharge_cta": "Top up balance",
     "recharge_amount_usd": "Amount (USD)",
     "recharge_preview_charge": "You pay ${{charge}} USD (includes a ${{fee}} fee)",
