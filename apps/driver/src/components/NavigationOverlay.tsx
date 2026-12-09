@@ -20,6 +20,26 @@ interface NavigationOverlayProps {
   onToggleVoice?: () => void;
 }
 
+// The banner is a fixed dark surface in both themes, so its text colors are
+// inline styles, not classes. The Text of @tricigo/ui adds its own color class
+// (text-neutral-950 here, where NativeWind stays light), and NativeWind applies
+// the class that sorts last in the compiled stylesheet, not the one written
+// last: text-neutral-300, text-neutral-400 and text-error lost to it and the
+// distance, "Luego: …" and "Salir" came out near-black (1.05 to 1.5:1). An
+// inline style beats every class. Each pair is at least 4.5:1 (TG-101; see
+// src/screens/__tests__/navigationOverlay.screen.test.tsx).
+const BANNER_TEXT = {
+  maneuver: colors.brand.white,
+  /** On the 95 % neutral-900 surface. */
+  distance: colors.neutral[300],
+  remaining: colors.primary[400],
+  /** On the neutral-800 second line. */
+  nextStep: colors.neutral[400],
+  rerouting: colors.warning.DEFAULT,
+  /** On the red tint of the exit pill: text-error was 3.2:1 even when it rendered. */
+  stop: colors.error.light,
+} as const;
+
 function formatDistance(meters: number): string {
   if (meters < 1000) {
     return `${Math.round(meters)} m`;
@@ -93,17 +113,17 @@ function NavigationOverlayInner({
             <Ionicons name={icon as any} size={20} color="white" />
           </View>
           <View className="flex-1 flex-row items-baseline gap-2">
-            <Text className="text-white text-sm font-bold flex-shrink" numberOfLines={1}>
+            <Text className="text-sm font-bold flex-shrink" style={{ color: BANNER_TEXT.maneuver }} numberOfLines={1}>
               {label}
             </Text>
             {(currentStep.distance_m ?? 0) > 0 && (
-              <Text className="text-neutral-300 text-xs">
+              <Text className="text-xs" style={{ color: BANNER_TEXT.distance }}>
                 {formatDistance(currentStep.distance_m)}
               </Text>
             )}
           </View>
           <View className="flex-row items-center gap-2">
-            <Text className="text-primary-400 text-xs font-semibold">
+            <Text className="text-xs font-semibold" style={{ color: BANNER_TEXT.remaining }}>
               {formatDistance(remainingDistance_m)} · {formatDuration(remainingDuration_s)}
             </Text>
           </View>
@@ -119,13 +139,13 @@ function NavigationOverlayInner({
                   size={12}
                   color={colors.neutral[400]}
                 />
-                <Text className="text-neutral-400 text-xs flex-1" numberOfLines={1}>
+                <Text className="text-xs flex-1" style={{ color: BANNER_TEXT.nextStep }} numberOfLines={1}>
                   {t('nav.then', { defaultValue: 'Luego:' })} {nextStepLabel}
                 </Text>
               </>
             )}
             {isRerouting && (
-              <Text className="text-warning text-xs flex-1" numberOfLines={1}>
+              <Text className="text-xs flex-1" style={{ color: BANNER_TEXT.rerouting }} numberOfLines={1}>
                 {t('nav.rerouting', { defaultValue: 'Recalculando...' })}
               </Text>
             )}
@@ -151,7 +171,7 @@ function NavigationOverlayInner({
               accessibilityLabel={t('nav.stop', { defaultValue: 'Detener navegación' })}
               hitSlop={4}
             >
-              <Text className="text-error text-xs font-bold">
+              <Text className="text-xs font-bold" style={{ color: BANNER_TEXT.stop }}>
                 {t('nav.stop_short', { defaultValue: 'Salir' })}
               </Text>
             </Pressable>
