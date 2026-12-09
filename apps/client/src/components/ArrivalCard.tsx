@@ -1,9 +1,9 @@
 import React, { useEffect, useRef } from 'react';
-import { View, Image, Animated, Pressable, StyleSheet } from 'react-native';
+import { View, Animated, Pressable, StyleSheet } from 'react-native';
 import { Text } from '@tricigo/ui/Text';
+import { Avatar } from '@tricigo/ui/Avatar';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
-import { getInitials } from '@tricigo/utils';
 
 interface ArrivalCardProps {
   driverName: string;
@@ -102,15 +102,10 @@ export function ArrivalCard({
 
         {/* Driver info row */}
         <View style={styles.driverRow}>
-          {driverAvatarUrl ? (
-            <Image source={{ uri: driverAvatarUrl }} style={styles.avatar} />
-          ) : (
-            <View style={styles.avatarFallback}>
-              {/* Decorative initials in a fixed-size circle — lock font
-                  scaling so max accessibility text size can't clip them. */}
-              <Text style={styles.avatarInitials} allowFontScaling={false}>{getInitials(driverName)}</Text>
-            </View>
-          )}
+          {/* The shared avatar, inside a white ring (64 px with the ring) */}
+          <View style={styles.avatarRing}>
+            <Avatar uri={driverAvatarUrl} name={driverName} size={58} decorative />
+          </View>
           <View style={styles.driverInfo}>
             <Text style={styles.driverName}>{driverName}</Text>
             {vehicleDescription ? (
@@ -173,27 +168,15 @@ const styles = StyleSheet.create({
     padding: 12,
     gap: 12,
   },
-  avatar: {
+  avatarRing: {
     width: 64,
     height: 64,
     borderRadius: 32,
-    borderWidth: 3,
-    borderColor: '#fff',
-  },
-  avatarFallback: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: 'rgba(255,255,255,0.3)',
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
     borderWidth: 3,
     borderColor: '#fff',
-  },
-  avatarInitials: {
-    color: '#fff',
-    fontSize: 24,
-    fontWeight: '700',
   },
   driverInfo: {
     flex: 1,

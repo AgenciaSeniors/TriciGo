@@ -14,11 +14,12 @@
 // ============================================================
 
 import React, { useEffect, useRef } from 'react';
-import { View, Image, Animated, ScrollView, StyleSheet } from 'react-native';
+import { View, Animated, ScrollView, StyleSheet } from 'react-native';
 import { Text } from '@tricigo/ui/Text';
+import { Avatar } from '@tricigo/ui/Avatar';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
-import { getInitials, formatRating } from '@tricigo/utils';
+import { formatRating } from '@tricigo/utils';
 import { colors, darkColors } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
 import type { SearchingDriverPresence } from '@tricigo/types';
@@ -124,13 +125,7 @@ function DriverChip({ driver, index, isDark }: { driver: SearchingDriverPresence
         { backgroundColor: chipBg, borderColor: chipBorder, opacity: fadeAnim, transform: [{ translateX: slideAnim }] },
       ]}
     >
-      {driver.avatarUrl ? (
-        <Image source={{ uri: driver.avatarUrl }} style={styles.chipAvatar} />
-      ) : (
-        <View style={styles.chipInitials}>
-          <Text style={styles.chipInitialsText}>{getInitials(driver.name)}</Text>
-        </View>
-      )}
+      <Avatar uri={driver.avatarUrl} name={driver.name} size={30} decorative />
       <Text style={[styles.chipName, { color: chipText }]} numberOfLines={1}>
         {firstName(driver.name)}
       </Text>
@@ -157,13 +152,7 @@ function DriverHeroRow({ driver, isDark, serviceTypeLabel }: { driver: Searching
 
   return (
     <Animated.View style={[styles.heroRow, { opacity: fadeAnim }]}>
-      {driver.avatarUrl ? (
-        <Image source={{ uri: driver.avatarUrl }} style={styles.heroAvatar} />
-      ) : (
-        <View style={styles.heroInitials}>
-          <Text style={styles.heroInitialsText}>{getInitials(driver.name)}</Text>
-        </View>
-      )}
+      <Avatar uri={driver.avatarUrl} name={driver.name} size={56} decorative />
       <View style={{ flex: 1, marginLeft: 12 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <Text style={[styles.heroName, { color: text }]} numberOfLines={1}>
@@ -409,24 +398,6 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     marginBottom: 4,
   },
-  heroAvatar: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-  },
-  heroInitials: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: colors.brand.orange,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  heroInitialsText: {
-    color: '#fff',
-    fontSize: 18,
-    fontWeight: '700',
-  },
   heroName: {
     fontSize: 16,
     fontWeight: '700',
@@ -463,24 +434,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     gap: 6,
     borderWidth: 1,
-  },
-  chipAvatar: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-  },
-  chipInitials: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: colors.brand.orange,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  chipInitialsText: {
-    color: '#fff',
-    fontSize: 11,
-    fontWeight: '700',
   },
   chipName: {
     fontSize: 13,
