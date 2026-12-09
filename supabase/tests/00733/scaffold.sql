@@ -5,7 +5,9 @@
 --   * the live bodies of on_ride_insert_dispatch, tg_dispatch_on_delivery_details,
 --     tg_delivery_details_client_guard and generate_delivery_otp, copied with
 --     pg_get_functiondef and checked by md5 at the end of this file;
---   * _ride_context_for_caller as 00653 created it.
+--   * _ride_context_for_caller as 00653 created it;
+--   * ride_waypoints with its production RLS policies, and tg_ride_waypoints_client_guard as
+--     00655 created it (production runs that body: no later migration redefines it).
 -- Stand-ins, kept minimal and labelled:
 --   * rides has only the columns the rehearsal writes;
 --   * dispatch_ride keeps the live 00512 branch (a delivery without delivery_details is
@@ -13,6 +15,10 @@
 --   * tg_rides_client_insert_standin plays the client guards on rides (tg_rides_normalize_scheduling
 --     and the others): for a client insert (current_user anon or authenticated) it clears driver_id.
 --     It tells whether the function runs as the caller: under SECURITY DEFINER it would not fire.
+--   * tg_recalc_fare_on_waypoint_change keeps the production trigger's name, timing and table but
+--     not its pricing: each stop adds 500 CUP to rides.estimated_fare_cup, so a check can see
+--     whether the dispatch saw the stops' surcharge;
+--   * dispatch_log also records the fare and the number of stops the dispatch saw;
 --   * is_admin reads users.role.
 SET client_min_messages = warning;
 
@@ -43,7 +49,14 @@ CREATE TYPE public.ride_status AS ENUM ('searching', 'accepted', 'driver_en_rout
 CREATE TYPE public.payment_method AS ENUM ('cash', 'tricicoin', 'mixed', 'corporate');
 
 CREATE TABLE public.users (id uuid PRIMARY KEY, role text NOT NULL DEFAULT 'customer');
+-- As in production: a client reads its own row (the admin policy on ride_waypoints reads it).
+ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
+CREATE POLICY users_select_own ON public.users FOR SELECT USING (id = auth.uid());
+GRANT SELECT ON public.users TO anon, authenticated, service_role;
 CREATE TABLE public.driver_profiles (id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES public.users(id));
+ALTER TABLE public.driver_profiles ENABLE ROW LEVEL SECURITY;
+CREATE POLICY dp_select_own ON public.driver_profiles FOR SELECT USING (user_id = auth.uid());
+GRANT SELECT ON public.driver_profiles TO anon, authenticated, service_role;
 
 CREATE TABLE public.rides (
   id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -107,7 +120,29 @@ CREATE POLICY "Rider reads delivery" ON public.delivery_details FOR SELECT
 GRANT SELECT, INSERT, UPDATE ON public.delivery_details TO authenticated, service_role;
 
 -- Stand-in: what dispatch_ride leaves behind, for the checks.
-CREATE TABLE public.dispatch_log (n bigserial PRIMARY KEY, ride_id uuid NOT NULL, outcome text NOT NULL, has_details boolean NOT NULL);
+CREATE TABLE public.dispatch_log (n bigserial PRIMARY KEY, ride_id uuid NOT NULL, outcome text NOT NULL, has_details boolean NOT NULL,
+  fare integer, stops integer);
+
+-- ride_waypoints as production has it, with its policies (00029, 00171 and the admin one).
+CREATE TABLE public.ride_waypoints (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  ride_id     uuid NOT NULL REFERENCES public.rides(id) ON DELETE CASCADE,
+  sort_order  integer NOT NULL,
+  location    geography NOT NULL,
+  address     text NOT NULL,
+  arrived_at  timestamptz,
+  departed_at timestamptz,
+  created_at  timestamptz DEFAULT now()
+);
+ALTER TABLE public.ride_waypoints ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Admins can manage waypoints" ON public.ride_waypoints USING (
+  EXISTS (SELECT 1 FROM users WHERE users.id = auth.uid() AND users.role IN ('admin', 'super_admin')));
+CREATE POLICY "Users can view their ride waypoints" ON public.ride_waypoints FOR SELECT USING (
+  EXISTS (SELECT 1 FROM rides r WHERE r.id = ride_waypoints.ride_id AND (r.customer_id = auth.uid()
+    OR r.driver_id IN (SELECT driver_profiles.id FROM driver_profiles WHERE driver_profiles.user_id = auth.uid()))));
+CREATE POLICY ride_waypoints_customer_insert ON public.ride_waypoints FOR INSERT WITH CHECK (
+  EXISTS (SELECT 1 FROM rides r WHERE r.id = ride_waypoints.ride_id AND r.customer_id = auth.uid()));
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.ride_waypoints TO anon, authenticated, service_role;
 
 CREATE FUNCTION public.is_admin() RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER
 SET search_path TO 'public', 'pg_catalog' AS $$
@@ -162,15 +197,18 @@ BEGIN
   IF v_is_delivery AND NOT EXISTS (
     SELECT 1 FROM delivery_details dd WHERE dd.ride_id = p_ride_id
   ) THEN
-    INSERT INTO dispatch_log (ride_id, outcome, has_details) VALUES (p_ride_id, 'deferred', false);
+    INSERT INTO dispatch_log (ride_id, outcome, has_details, fare, stops)
+    VALUES (p_ride_id, 'deferred', false, v_ride.estimated_fare_cup,
+            (SELECT count(*) FROM ride_waypoints w WHERE w.ride_id = p_ride_id));
     RETURN jsonb_build_object('success', true, 'offers_created', 0,
                               'dispatch_round', v_ride.dispatch_round,
                               'deferred', 'awaiting_delivery_details');
   END IF;
 
   UPDATE rides SET dispatch_round = dispatch_round + 1 WHERE id = p_ride_id;
-  INSERT INTO dispatch_log (ride_id, outcome, has_details)
-  VALUES (p_ride_id, 'dispatched', EXISTS (SELECT 1 FROM delivery_details dd WHERE dd.ride_id = p_ride_id));
+  INSERT INTO dispatch_log (ride_id, outcome, has_details, fare, stops)
+  VALUES (p_ride_id, 'dispatched', EXISTS (SELECT 1 FROM delivery_details dd WHERE dd.ride_id = p_ride_id),
+          v_ride.estimated_fare_cup, (SELECT count(*) FROM ride_waypoints w WHERE w.ride_id = p_ride_id));
   RETURN jsonb_build_object('success', true);
 END;
 $function$;
@@ -327,6 +365,107 @@ CREATE TRIGGER trg_on_ride_insert_dispatch AFTER INSERT ON public.rides FOR EACH
 CREATE TRIGGER delivery_details_client_guard BEFORE INSERT OR UPDATE ON public.delivery_details FOR EACH ROW EXECUTE FUNCTION tg_delivery_details_client_guard();
 CREATE TRIGGER trg_delivery_details_generate_otp BEFORE INSERT ON public.delivery_details FOR EACH ROW EXECUTE FUNCTION generate_delivery_otp();
 CREATE TRIGGER trg_dispatch_on_delivery_details AFTER INSERT ON public.delivery_details FOR EACH ROW EXECUTE FUNCTION tg_dispatch_on_delivery_details();
+
+-- 00655, as created there (production runs this body).
+CREATE OR REPLACE FUNCTION public.tg_ride_waypoints_client_guard()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_catalog
+AS $$
+DECLARE
+  v_ctx record;
+  v_count int;
+  v_changed text[];
+BEGIN
+  IF current_user NOT IN ('anon', 'authenticated') OR public.is_admin() THEN
+    RETURN COALESCE(NEW, OLD);
+  END IF;
+
+  IF auth.uid() IS NOT NULL THEN
+    SELECT * INTO v_ctx FROM public._ride_context_for_caller(
+      CASE WHEN TG_OP = 'INSERT' THEN NEW.ride_id ELSE OLD.ride_id END);
+  END IF;
+  IF auth.uid() IS NULL OR NOT FOUND THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001',
+      MESSAGE = 'Esta parada no es de uno de tus viajes.',
+      DETAIL = 'waypoint_not_your_ride';
+  END IF;
+
+  IF TG_OP = 'INSERT' THEN
+    IF v_ctx.caller_role <> 'customer' THEN
+      RAISE EXCEPTION USING ERRCODE = 'P0001',
+        MESSAGE = 'Solo el pasajero puede agregar paradas.',
+        DETAIL = 'waypoint_not_your_ride';
+    END IF;
+    IF v_ctx.ride_status NOT IN ('searching', 'accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress') THEN
+      RAISE EXCEPTION USING ERRCODE = 'P0001',
+        MESSAGE = 'Ya no puedes cambiar las paradas de este viaje.',
+        DETAIL = 'waypoint_locked';
+    END IF;
+    SELECT count(*) INTO v_count FROM public.ride_waypoints WHERE ride_id = NEW.ride_id;
+    IF v_count >= 3 THEN
+      RAISE EXCEPTION USING ERRCODE = 'P0001',
+        MESSAGE = 'Un viaje puede tener como máximo 3 paradas.',
+        DETAIL = 'waypoint_limit';
+    END IF;
+    NEW.arrived_at := NULL;
+    NEW.departed_at := NULL;
+    NEW.created_at := now();
+    RETURN NEW;
+  END IF;
+
+  IF TG_OP = 'DELETE' THEN
+    IF v_ctx.caller_role <> 'customer'
+       OR v_ctx.ride_status NOT IN ('searching', 'accepted', 'driver_en_route', 'arrived_at_pickup')
+       OR OLD.arrived_at IS NOT NULL THEN
+      RAISE EXCEPTION USING ERRCODE = 'P0001',
+        MESSAGE = 'Ya no puedes quitar esta parada: el viaje ya empezó.',
+        DETAIL = 'waypoint_locked';
+    END IF;
+    RETURN OLD;
+  END IF;
+
+  -- UPDATE: which columns changed.
+  SELECT coalesce(array_agg(n.key), '{}') INTO v_changed
+    FROM jsonb_each(to_jsonb(NEW)) n
+   WHERE n.value IS DISTINCT FROM (to_jsonb(OLD) -> n.key);
+
+  IF v_ctx.caller_role = 'driver'
+     AND NOT EXISTS (SELECT 1 FROM unnest(v_changed) c WHERE c NOT IN ('arrived_at', 'departed_at'))
+     AND NOT (NEW.arrived_at IS DISTINCT FROM OLD.arrived_at AND (OLD.arrived_at IS NOT NULL OR NEW.arrived_at IS NULL))
+     AND NOT (NEW.departed_at IS DISTINCT FROM OLD.departed_at AND (OLD.departed_at IS NOT NULL OR NEW.departed_at IS NULL)) THEN
+    -- The driver stamps arrival and departure once each, with the server's time.
+    IF NEW.arrived_at IS DISTINCT FROM OLD.arrived_at THEN
+      NEW.arrived_at := now();
+    END IF;
+    IF NEW.departed_at IS DISTINCT FROM OLD.departed_at THEN
+      NEW.departed_at := now();
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF cardinality(v_changed) = 0 THEN
+    RETURN NEW;
+  END IF;
+  RAISE EXCEPTION USING ERRCODE = 'P0001',
+    MESSAGE = 'Una parada ya agregada no se puede cambiar.',
+    DETAIL = 'waypoint_column';
+END;
+$$;
+REVOKE ALL ON FUNCTION public.tg_ride_waypoints_client_guard() FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER trg_ride_waypoints_client_guard BEFORE INSERT OR UPDATE OR DELETE ON public.ride_waypoints
+  FOR EACH ROW EXECUTE FUNCTION public.tg_ride_waypoints_client_guard();
+
+-- Stand-in for the fare recalc on a stop (see the header): production runs
+-- recalc_ride_estimate_with_waypoints from this SECURITY DEFINER trigger.
+CREATE FUNCTION public.tg_recalc_fare_on_waypoint_change() RETURNS trigger LANGUAGE plpgsql
+SECURITY DEFINER SET search_path TO 'public', 'extensions', 'pg_catalog' AS $$
+BEGIN
+  UPDATE public.rides SET estimated_fare_cup = estimated_fare_cup + 500 WHERE id = NEW.ride_id;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER trg_recalc_fare_on_waypoint_change AFTER INSERT ON public.ride_waypoints
+  FOR EACH ROW EXECUTE FUNCTION public.tg_recalc_fare_on_waypoint_change();
 
 -- Seed: two customers, an admin and a driver.
 INSERT INTO public.users (id, role) VALUES

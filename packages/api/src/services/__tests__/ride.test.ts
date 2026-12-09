@@ -1726,10 +1726,66 @@ describe('rideService.createRide', () => {
       client_accompanies: false,
       delivery_vehicle_type: null,
     });
+    // No stops, no p_waypoints: the call still matches the function's two required arguments.
+    expect(args).not.toHaveProperty('p_waypoints');
     // No second request: neither a separate ride insert nor a details insert.
     expect(mockFrom).not.toHaveBeenCalledWith('rides');
     expect(mockCreateDeliveryDetails).not.toHaveBeenCalled();
     expect(mockRpc).not.toHaveBeenCalledWith('cancel_ride', expect.anything());
+  });
+
+  // Cross-review R1: inserting the details dispatches the delivery, so its stops
+  // have to be there before them. Sent in a later request, the offer went out
+  // without the stops and at the fare before their surcharge.
+  const CARGO_WITH_STOP = {
+    ...CARGO_PARAMS,
+    estimated_fare_cup: 2500,
+    stops_surcharge_cup: 500,
+    waypoints: [{ sort_order: 0, latitude: 23.136, longitude: -82.37, address: 'Parada 0' }],
+  };
+
+  it('sends the stops of a delivery in the same call, and does not insert them again', async () => {
+    rpcByName({
+      create_ride_with_delivery: {
+        data: { id: 'ride-cargo-stops', customer_id: 'user-1', status: 'searching' },
+        error: null,
+      },
+    });
+
+    await rideService.createRide(CARGO_WITH_STOP);
+
+    const [, args] = mockRpc.mock.calls.find(([name]) => name === 'create_ride_with_delivery')!;
+    expect(args.p_waypoints).toEqual([
+      { sort_order: 0, location: 'POINT(-82.37 23.136)', address: 'Parada 0' },
+    ]);
+    // The ride goes in without the surcharge; the server adds it with the stop (00633).
+    expect(args.p_ride).toEqual(expect.objectContaining({ estimated_fare_cup: 2000 }));
+    expect(mockFrom).not.toHaveBeenCalledWith('ride_waypoints');
+  });
+
+  it('on the fallback, inserts the stops before the delivery details', async () => {
+    const insert = vi.fn().mockReturnValue({
+      select: vi.fn().mockReturnValue({
+        single: vi.fn().mockResolvedValue({
+          data: { id: 'ride-cargo-fallback', customer_id: 'user-1', status: 'searching' },
+          error: null,
+        }),
+      }),
+    });
+    mockFrom.mockReturnValue({ insert });
+    rpcByName({ create_ride_with_delivery: { data: null, error: MISSING_RPC } });
+    mockCreateDeliveryDetails.mockResolvedValueOnce({ id: 'dd-1' });
+
+    await rideService.createRide(CARGO_WITH_STOP);
+
+    expect(insert).toHaveBeenCalledWith([
+      { ride_id: 'ride-cargo-fallback', sort_order: 0, location: 'POINT(-82.37 23.136)', address: 'Parada 0' },
+    ]);
+    const stopsCall = mockFrom.mock.calls.findIndex(([table]) => table === 'ride_waypoints');
+    expect(stopsCall).toBeGreaterThanOrEqual(0);
+    expect(mockFrom.mock.invocationCallOrder[stopsCall]!).toBeLessThan(
+      mockCreateDeliveryDetails.mock.invocationCallOrder[0]!,
+    );
   });
 
   it('says the package details failed when the server refuses them, and creates nothing', async () => {

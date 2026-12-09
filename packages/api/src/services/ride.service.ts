@@ -796,10 +796,20 @@ export const rideService = {
     // network, the app closed) left a delivery with no delivery_details row,
     // and dispatch_ride never offers one (00512): the ride searched forever
     // with no offer and the rider could not book anything else. The function
-    // runs both inserts as the rider, in one transaction: both rows or none.
+    // runs the inserts as the rider, in one transaction: all rows or none.
+    //
+    // The stops go in the same call, before the details: inserting a stop adds
+    // its surcharge to the fare, and inserting the details dispatches the
+    // delivery. Sent afterwards, the offer went out without the stops and at
+    // the fare before their surcharge (cross-review TG-117, R1).
     const deliveryParams = validParams.ride_mode === 'cargo' && validParams.delivery_details
       ? cargoDeliveryParams(validParams.delivery_details)
       : null;
+    const waypointRows = (validParams.waypoints ?? []).map((wp) => ({
+      sort_order: wp.sort_order,
+      location: `POINT(${wp.longitude} ${wp.latitude})`,
+      address: wp.address,
+    }));
     let data: unknown = null;
     let error: PostgrestLikeError | null = null;
     let deliverySaved = false;
@@ -808,6 +818,7 @@ export const rideService = {
       const res = await supabase.rpc('create_ride_with_delivery', {
         p_ride: rideRow,
         p_delivery: deliveryDetailsRow(deliveryParams),
+        ...(waypointRows.length > 0 && { p_waypoints: waypointRows }),
       });
       if (res.error && isMissingRpc(res.error)) {
         // 00733 not applied yet: fall back to the two requests below.
@@ -1005,14 +1016,11 @@ export const rideService = {
       }
     }
 
-    if (validParams.waypoints && validParams.waypoints.length > 0) {
-      const waypointRows = validParams.waypoints.map((wp) => ({
-        ride_id: rideData.id,
-        sort_order: wp.sort_order,
-        location: `POINT(${wp.longitude} ${wp.latitude})`,
-        address: wp.address,
-      }));
-      await supabase.from('ride_waypoints').insert(waypointRows);
+    // The stops of a delivery already went in with it (create_ride_with_delivery).
+    if (waypointRows.length > 0 && !insertedAtomically) {
+      await supabase.from('ride_waypoints').insert(
+        waypointRows.map((wp) => ({ ride_id: rideData.id, ...wp })),
+      );
     }
 
     // Create delivery details if cargo ride.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rehearsal runner for migration 00733 (a delivery and its package details in one transaction, TG-117).
+# Rehearsal runner for migration 00733 (a delivery, its stops and its package details in one transaction, TG-117).
 # Local Postgres 16 or 17 with PostGIS, no Supabase stack.
 #   supabase/tests/00733/run.sh none
 #       -> scaffold + tests (RED: create_ride_with_delivery does not exist)
@@ -37,6 +37,11 @@ R4=e1000000-0000-4000-8000-000000000004
 R5=e1000000-0000-4000-8000-000000000005
 R6=e1000000-0000-4000-8000-000000000006
 R7=e1000000-0000-4000-8000-000000000007
+R8=e1000000-0000-4000-8000-000000000008
+R9=e1000000-0000-4000-8000-000000000009
+R10=e1000000-0000-4000-8000-000000000010
+R11=e1000000-0000-4000-8000-000000000011
+R12=e1000000-0000-4000-8000-000000000012
 L1=e1000000-0000-4000-8000-0000000000c1
 
 # ride ID [EXTRA_JSON]: the body createRide sends for a delivery (ride id fixed for the checks)
@@ -44,6 +49,11 @@ ride(){ printf '{"id":"%s","customer_id":"%s","service_type":"moto_standard","pa
 # delivery [EXTRA_JSON]
 delivery(){ printf '{"package_description":"Sobre","recipient_name":"Ana","recipient_phone":"+5355551234","estimated_weight_kg":1.5,"special_instructions":null,"package_category":"documentos","package_length_cm":30,"package_width_cm":null,"package_height_cm":null,"client_accompanies":false,"delivery_vehicle_type":"moto"%s}' "${1:-}"; }
 call(){ printf "SELECT %s FROM public.create_ride_with_delivery('%s'::jsonb, '%s'::jsonb)" "$1" "$2" "$3"; }
+# call3 COLUMNS RIDE DELIVERY STOPS: the same with p_waypoints
+call3(){ printf "SELECT %s FROM public.create_ride_with_delivery('%s'::jsonb, '%s'::jsonb, '%s'::jsonb)" "$1" "$2" "$3" "$4"; }
+# stop SORT_ORDER LNG [EXTRA_JSON]: one stop as createRide sends it
+stop(){ printf '{"sort_order":%s,"location":"POINT(%s 23.1360)","address":"Parada %s"%s}' "$1" "$2" "$1" "${3:-}"; }
+FN="public.create_ride_with_delivery(jsonb,jsonb,jsonb)"
 
 build(){
   local p="$BIN/psql $CONN -d $1 -qAt -v ON_ERROR_STOP=1"
@@ -77,13 +87,13 @@ fi
 echo "== the function =="
 val "F1 it exists, runs as the caller and with the request's search_path" \
   "SELECT p.prosecdef || '|' || array_to_string(p.proconfig, ',') FROM pg_proc p
-   WHERE p.oid = to_regprocedure('public.create_ride_with_delivery(jsonb,jsonb)')" \
+   WHERE p.oid = to_regprocedure('$FN')" \
   "false|search_path=public, extensions"
 val "F2 authenticated may execute it; anon, service_role and PUBLIC may not" \
   "SELECT has_function_privilege('authenticated', f, 'EXECUTE') || '|' || has_function_privilege('anon', f, 'EXECUTE') || '|'
           || has_function_privilege('service_role', f, 'EXECUTE') || '|'
           || EXISTS (SELECT 1 FROM pg_proc p, aclexplode(p.proacl) x WHERE p.oid = f AND x.grantee = 0)
-   FROM to_regprocedure('public.create_ride_with_delivery(jsonb,jsonb)') f" \
+   FROM to_regprocedure('$FN') f" \
   "true|false|false|false"
 
 echo "== a delivery is created with its details in one call =="
@@ -109,6 +119,48 @@ val "A6 a scheduled delivery gets its details and is not offered before its time
   "BEGIN; $(as $RIDER_B) $(call "id" "$(ride $R5 $RIDER_B ',"is_scheduled":true,"scheduled_at":"2099-01-01T10:00:00Z"' | sed 's/"is_scheduled":false,"scheduled_at":null,//')" "$(delivery)"); COMMIT;
    SELECT (SELECT count(*) FROM public.delivery_details WHERE ride_id = '$R5') || '|' || (SELECT count(*) FROM public.dispatch_log WHERE ride_id = '$R5')" \
   "$R5;1|0"
+
+echo "== the stops go in with the delivery, before its details (cross-review R1) =="
+# Each stop adds 500 CUP in the scaffold's stand-in of the fare recalc. The dispatch has to see
+# the stops and their surcharge: before 00733 the stops went in before the details, and the
+# driver app keeps the first copy of an offer it already holds.
+val "W1 a delivery with two stops is offered with both stops and their surcharge" \
+  "BEGIN; $(as $RIDER_A) $(call3 "estimated_fare_cup" "$(ride $R8 $RIDER_A)" "$(delivery)" "[$(stop 0 -82.3700),$(stop 1 -82.3800)]"); COMMIT;
+   SELECT string_agg(outcome || ':' || fare || ':' || stops, ',' ORDER BY n) FROM public.dispatch_log WHERE ride_id = '$R8'" \
+  "3000;deferred:2000:0,dispatched:3000:2"
+val "W2 the stops are the new ride's, in the order sent, with their point, whatever ride_id the client sent" \
+  "BEGIN; $(as $RIDER_A) $(call3 "id" "$(ride $R9 $RIDER_A)" "$(delivery)" "[$(stop 0 -82.3700 ",\"ride_id\":\"$R1\""),$(stop 1 -82.3800)]"); COMMIT;
+   SELECT string_agg(sort_order || ':' || address || ':' || ST_AsText(location), ',' ORDER BY sort_order) || '|'
+          || (SELECT count(*) FROM public.ride_waypoints WHERE ride_id = '$R1')
+   FROM public.ride_waypoints WHERE ride_id = '$R9'" \
+  "$R9;0:Parada 0:POINT(-82.37 23.136),1:Parada 1:POINT(-82.38 23.136)|0"
+val "W3 the stop's own client guard ran: the server's created_at, no arrival" \
+  "BEGIN; $(as $RIDER_A) $(call3 "id" "$(ride $R10 $RIDER_A)" "$(delivery)" "[$(stop 0 -82.3700 ',"arrived_at":"2026-12-01T10:00:00Z","created_at":"2020-01-01T00:00:00Z"')]"); COMMIT;
+   SELECT (arrived_at IS NULL) || '|' || (created_at > now() - interval '1 hour') FROM public.ride_waypoints WHERE ride_id = '$R10'" \
+  "$R10;true|true"
+val "W4 no stops, or a JSON null, is a delivery without stops" \
+  "BEGIN; $(as $RIDER_B) $(call3 "estimated_fare_cup" "$(ride $R11 $RIDER_B)" "$(delivery)" "null"); COMMIT;
+   SELECT string_agg(outcome || ':' || stops, ',' ORDER BY n) FROM public.dispatch_log WHERE ride_id = '$R11'" \
+  "2000;deferred:0,dispatched:0"
+hasv "W5 a fourth stop is refused by the stops' guard, and nothing is left" \
+  "BEGIN; $(as $RIDER_A) $(call3 "id" "$(ride $R12 $RIDER_A)" "$(delivery)" "[$(stop 0 -82.37),$(stop 1 -82.38),$(stop 2 -82.39),$(stop 3 -82.40)]"); ROLLBACK;" \
+  "P0001.*como máximo 3 paradas.*waypoint_limit"
+hasv "W6 an unknown stop column is refused" \
+  "BEGIN; $(as $RIDER_A) $(call3 "id" "$(ride $R12 $RIDER_A)" "$(delivery)" "[$(stop 0 -82.37 ',"sneaky":1')]"); ROLLBACK;" \
+  "42703.*ride_waypoints has no column sneaky.*waypoint_column_unknown"
+hasv "W7 stops that are not an array are refused" \
+  "BEGIN; $(as $RIDER_A) $(call3 "id" "$(ride $R12 $RIDER_A)" "$(delivery)" "$(stop 0 -82.37)"); ROLLBACK;" \
+  "22023.*waypoints_payload_invalid"
+hasv "W8 a stop that is not an object is refused" \
+  "BEGIN; $(as $RIDER_A) $(call3 "id" "$(ride $R12 $RIDER_A)" "$(delivery)" "[1]"); ROLLBACK;" \
+  "22023.*waypoints_payload_invalid"
+hasv "W9 a stop that cannot be saved undoes the whole booking" \
+  "BEGIN; $(as $RIDER_A) $(call3 "id" "$(ride $R12 $RIDER_A)" "$(delivery)" '[{"sort_order":0,"location":"nowhere","address":"X"}]'); ROLLBACK;" \
+  "XX000.*parse error - invalid geometry"
+val "W10 none of the refused calls with stops left a ride, a stop or details" \
+  "SELECT (SELECT count(*) FROM public.rides WHERE id = '$R12') || '|' || (SELECT count(*) FROM public.ride_waypoints WHERE ride_id = '$R12')
+          || '|' || (SELECT count(*) FROM public.delivery_details WHERE ride_id = '$R12')" \
+  "0|0|0"
 
 echo "== it is the caller's insert: RLS, grants and client guards apply =="
 val "I1 a driver_id sent by the client is cleared by the client guard on rides (SECURITY DEFINER would keep it)" \
@@ -172,7 +224,13 @@ if [ "$MIG" != "none" ]; then
   r=$($PN -1 -c "SET ROLE postgres; ALTER TABLE public.delivery_details ENABLE REPLICA TRIGGER trg_dispatch_on_delivery_details;" -f "$MIG" 2>&1 | tr -d '\r')
   if echo "$r" | grep -qF "00733: trg_dispatch_on_delivery_details is missing or does not fire"; then ok "G3 a replica-only dispatch trigger (never fires in a session) stops the migration"
   else ko "G3 trigger check" "$r"; fi
-  r=$($PN -c "SELECT to_regprocedure('public.create_ride_with_delivery(jsonb,jsonb)') IS NULL" 2>&1 | tr -d '\r')
+  r=$($PN -1 -c "SET ROLE postgres; DROP TRIGGER trg_recalc_fare_on_waypoint_change ON public.ride_waypoints;" -f "$MIG" 2>&1 | tr -d '\r')
+  if echo "$r" | grep -qF "00733: trg_recalc_fare_on_waypoint_change is missing or does not fire"; then ok "G5 without the stops' fare trigger the migration stops"
+  else ko "G5 stop trigger check" "$r"; fi
+  r=$($PN -1 -c "SET ROLE postgres; CREATE FUNCTION public.create_ride_with_delivery(p_ride jsonb, p_delivery jsonb) RETURNS public.rides LANGUAGE sql AS 'SELECT NULL::public.rides';" -f "$MIG" 2>&1 | tr -d '\r')
+  if echo "$r" | grep -qF "00733: create_ride_with_delivery has to exist once"; then ok "G6 an older two-argument version stops the migration (PostgREST would find two)"
+  else ko "G6 overload check" "$r"; fi
+  r=$($PN -c "SELECT to_regprocedure('$FN') IS NULL" 2>&1 | tr -d '\r')
   if [ "$r" = "t" ]; then ok "G4 a stopped migration leaves nothing behind"; else ko "G4 rollback" "got [$r]"; fi
   drop_db "$NEG"
 
