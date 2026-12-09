@@ -1,8 +1,11 @@
 import { defineConfig } from 'vitest/config';
+import { fileURLToPath } from 'node:url';
 
 export default defineConfig({
   test: {
     globals: true,
+    // Every test file starts from the empty environment CI has (tools/vitest/isolate-env.ts).
+    setupFiles: [fileURLToPath(new URL('../../tools/vitest/isolate-env.setup.ts', import.meta.url))],
     include: [
       'src/**/*.test.ts',
       // Edge Function shared helpers. They had NO runner: every vitest project here
