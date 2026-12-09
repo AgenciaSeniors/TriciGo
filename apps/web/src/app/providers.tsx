@@ -2,9 +2,10 @@
 
 import React, { useState, useEffect, useRef, createContext, useContext } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { changeWebLanguage, initWebI18n } from '@tricigo/i18n/web';
+import { initWebI18n } from '@tricigo/i18n/web';
 import { getSupabaseClient, authService } from '@tricigo/api';
 import type { User } from '@supabase/supabase-js';
+import { restoreSavedWebLanguage } from '@/lib/webLanguage';
 
 // Initialize i18n synchronously at module load. The resources are bundled JSON
 // (no async backend), so the very first render — on the SERVER and on the
@@ -124,19 +125,10 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
   // stay on the default 'es', so there is no hydration mismatch; switching to a
   // saved en/pt happens here and triggers a re-render.
   useEffect(() => {
-    const savedLang =
-      typeof window !== 'undefined'
-        ? localStorage.getItem('tricigo_language') ?? undefined
-        : undefined;
-    if (savedLang && savedLang !== 'es') {
-      // Downloads the saved language first. If that fails (no data), the page
-      // stays in Spanish. null = the person picked a language in the settings
-      // while this download was pending: their choice owns <html lang>.
-      changeWebLanguage(savedLang).then(
-        (lng) => { if (lng !== null) document.documentElement.lang = lng; },
-        () => {},
-      );
-    }
+    // Downloads the saved language first. If that fails (no data), the page
+    // stays in Spanish and the saved language becomes Spanish too, unless the
+    // person picked a language in the settings meanwhile (lib/webLanguage.ts).
+    void restoreSavedWebLanguage();
   }, []);
 
   return <AuthProvider>{children}</AuthProvider>;

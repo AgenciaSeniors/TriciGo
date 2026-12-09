@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { getSupabaseClient, notificationService, customerService, authService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
-import { changeWebLanguage, i18n } from '@tricigo/i18n/web';
+import { chooseWebLanguage, useSelectedWebLanguage } from '@/lib/webLanguage';
 import type { CustomerProfile, PaymentMethod } from '@tricigo/types';
 
 const languages = [
@@ -20,7 +20,10 @@ export default function SettingsPage() {
   const [userId, setUserId] = useState<string | null>(null);
   const [user, setUser] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [language, setLanguage] = useState('es');
+  // The row marked: the language on its way while it downloads, the one in
+  // use otherwise. Never a copy of localStorage taken at mount: the saved
+  // language may never apply (failed download), and nothing would update it.
+  const language = useSelectedWebLanguage();
   const [pushNotifications, setPushNotifications] = useState(true);
   const [emailNotifications, setEmailNotifications] = useState(true);
   const [smsNotifications, setSmsNotifications] = useState(false);
@@ -42,10 +45,6 @@ export default function SettingsPage() {
   }, []);
 
   useEffect(() => {
-    const saved = localStorage.getItem('tricigo_language');
-    if (saved) {
-      setLanguage(saved);
-    }
     // Same storage key the header toggle uses ('tricigo-theme'); the page
     // previously read/wrote 'tricigo_theme' — a key nothing else honored.
     const savedTheme = localStorage.getItem('tricigo-theme') as 'light' | 'dark' | null;
@@ -154,30 +153,19 @@ export default function SettingsPage() {
   }
 
   function handleLanguageChange(code: string) {
-    setLanguage(code);
-    localStorage.setItem('tricigo_language', code);
     // The first switch to English or Portuguese downloads its texts (TG-62),
     // and the person can pick another language meanwhile. null = a later
-    // choice (or the saved language the provider applies on load) superseded
-    // this one: leave the page alone, the latest choice owns it.
-    changeWebLanguage(code).then(
-      (lng) => {
-        if (lng === null) return;
-        document.documentElement.lang = lng;
-        // Persist to public.users so the language syncs across devices (parity con
-        // el users.preferred_language del settings móvil). Best-effort.
-        if (userId) {
-          void getSupabaseClient().from('users').update({ preferred_language: lng }).eq('id', userId).then(() => {}, () => {});
-        }
-      },
-      () => {
-        // The download failed (no data): show and keep the language in use.
-        // Not the row selected before this choice: that one may have been a
-        // download that never finished.
-        setLanguage(i18n.language);
-        localStorage.setItem('tricigo_language', i18n.language);
-      },
-    );
+    // choice superseded this one, or its download failed: lib/webLanguage.ts
+    // already left the row, the saved language and <html lang> on the
+    // language in use, and there is nothing to persist.
+    void chooseWebLanguage(code).then((lng) => {
+      if (lng === null) return;
+      // Persist to public.users so the language syncs across devices (parity con
+      // el users.preferred_language del settings móvil). Best-effort.
+      if (userId) {
+        void getSupabaseClient().from('users').update({ preferred_language: lng }).eq('id', userId).then(() => {}, () => {});
+      }
+    });
   }
 
   if (authLoading) {

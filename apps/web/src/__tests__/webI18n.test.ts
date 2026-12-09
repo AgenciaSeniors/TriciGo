@@ -214,4 +214,16 @@ describe('web source', () => {
     });
     expect(offenders.map((f) => f.slice(SRC.length + 1))).toEqual([]);
   });
+
+  it('asks for a language and touches the saved one only through lib/webLanguage.ts', () => {
+    // That module keeps the row the settings mark, the saved language and
+    // <html lang> on the language in use when a download fails or is overtaken.
+    // A caller that went around it would have to do all of that again.
+    const offenders = files.filter((file) => {
+      if (file.endsWith(join('lib', 'webLanguage.ts'))) return false;
+      const code = readFileSync(file, 'utf8');
+      return /\bchangeWebLanguage\b/.test(code) || /['"]tricigo_language['"]/.test(code);
+    });
+    expect(offenders.map((f) => f.slice(SRC.length + 1))).toEqual([]);
+  });
 });
