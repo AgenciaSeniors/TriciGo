@@ -20,13 +20,16 @@
 4. **A vehicle is approved only with its photo and its circulación** (`vehicle_documents_missing`), the vehicle-level version of 00491's "no approval without a vehicle". For a vehicle without a plate the circulación slot takes what the reviewer accepts instead (for example, the purchase invoice).
 5. **A plate change on the chosen vehicle is refused online** (`vehicle_change_while_online`) and on a ride (`vehicle_change_during_ride`); offline it sends that vehicle to review and it stops being chosen. The spec says this; this plan adds that the driver's pending offers expire in the same write.
 6. **The approval of a driver approves the vehicle he registered with** in a trigger on `driver_profiles` (`AFTER UPDATE OF status`), so every approval path (`ops_set_driver_status`, `auto-admin`, an admin edit) does it, not only `ops_set_driver_status`.
+7. **A vehicle review is bound to the card the reviewer saw**, not only to its status and plate: `ops_vehicles` gives each card a `review_token` (md5 of the vehicle row, its documents and the driver's newest license, `_vehicle_review_token`), and `ops_review_vehicle` refuses a decision on another token (`vehicle_changed`). A document being attached holds the vehicle row through its foreign key until it commits, so a decision cannot slip between a new document and its token.
+8. **The plate rule also binds a confirmation.** Confirming a plate on the chosen vehicle of an online driver takes the same per-plate lock as going online and is refused while another account is online with that plate (`plate_in_use_elsewhere`); `vehicles_after_write` checks the same for any other writer (`vehicle_in_use_elsewhere`).
+9. **The backfill runs on the first application only.** A second application of the migration (a re-run of `db push`, a retry) changes no row; run again, the backfill would take the vehicles added since for rows of a redone onboarding.
 
 ## Accepted limits found while writing this plan
 
 - **A driver who edits his vehicle at the same instant a reviewer approves his profile** can make one of the two fail with a deadlock (40P01): the approval locks the profile and then the vehicle, the edit locks the vehicle and then the profile (the 00650 order). Postgres aborts one after `deadlock_timeout` (1 s); the panel shows the error and the reviewer approves again, or the driver saves again. Both are rare and the second try works.
 - **An installed app cannot save an edit of a vehicle that became "Sin chapa"** without writing a plate: its form validates the plate with `isValidPlateNumber`, and "Sin chapa" does not pass. A filler plate typed there is turned back into "Sin chapa"; a real plate is a plate change and sends that vehicle to review. The OTA of this PR removes the case; until a driver updates, he rarely edits his vehicle.
 - **A suspended driver who deleted all his vehicles cannot be approved again** until support registers one for him (00491 needs a chosen vehicle; a suspended driver cannot add one). Support can insert it from the panel's SQL path.
-- **Two accounts can be online with the same confirmed plate** if the second confirmation happens while both are online; the check runs when a driver goes online. The reviewer sees the other accounts with the plate before confirming it.
+- **Approving a driver approves his vehicle as it is at that moment.** Before approval the driver can still edit it (as before 00729), so a change made while the reviewer looks at the profile is approved with it. The same race existed before 00729, when the approval accepted the active vehicle implicitly; `ops_set_driver_status` binds only the profile status (00672).
 
 ## Verification commands for the reviewer
 
@@ -70,7 +73,7 @@ SELECT count(*) FILTER (WHERE NOT v.is_active) AS will_be_removed,
 ## Files
 
 - Create: `supabase/migrations/00729_multi_vehicle_drivers.sql` (Task 2).
-- Create: `supabase/tests/00729/run.sh` (copy of `_template/run.sh`), `scaffold.sql`, `tests.sql`, `negative.sh`, `race.sh` (Tasks 1 and 3).
+- Create: `supabase/tests/00729/run.sh` (copy of `_template/run.sh`), `scaffold.sql`, `tests.sql`, `negative.sh`, `race.sh`, `reapply.sh` (Tasks 1 and 3).
 - Modify: `packages/types/src/vehicle.ts`, `packages/types/src/driver.ts` (Task 4).
 - Modify: `packages/utils/src/validation.ts` and its test (Task 4).
 - Modify: `packages/api/src/services/driver.service.ts`, `packages/api/src/services/__tests__/driver.test.ts`; create `packages/api/src/services/vehicle-review.service.ts` and its test; modify `packages/api/src/index.ts`; modify `packages/api/src/services/admin.service.ts` (fleet cache TTL) (Tasks 4 and 6).
@@ -115,9 +118,9 @@ SELECT count(*) FILTER (WHERE NOT v.is_active) AS will_be_removed,
   | T2a–b | A second active vehicle is refused, without a JWT too; a vehicle in review cannot become an approved driver's chosen vehicle (admin write) |
   | T3a–i | After approval, a new vehicle is pending and not chosen and the driver keeps working with his moto; a triciclo with `X12345` is saved "Sin chapa"; a fourth vehicle is refused (and without a JWT); an auto with a filler plate or without a plate is refused; a suspended driver cannot add; `removed_at` sent by the driver does not take the vehicle out of the count |
   | T4a–c | A driver cannot approve his vehicle (the rest of the write saves), choose it by writing `is_active`, or remove it by writing `removed_at` |
-  | T5a–j | `ops_review_vehicle`: marketing is refused; a plate other than the one shown is `vehicle_changed`; a rejection needs a reason; a driver in review is reviewed with his profile; an operator cannot review his own vehicle; without photo and circulación it is `vehicle_documents_missing`; the operator approves (approved, plate confirmed, not chosen since he has one), it is in `admin_actions` and the driver gets a push; an admin confirms a shared plate; an approved vehicle cannot be rejected from the queue |
+  | T5a–m | `ops_review_vehicle`: marketing is refused; a decision on another card token is `vehicle_changed`; a rejection needs a reason; a driver in review is reviewed with his profile; an operator cannot review his own vehicle; without photo and circulación it is `vehicle_documents_missing`; the operator approves (approved, plate confirmed, not chosen since he has one), it is in `admin_actions` and the driver gets a push; an admin confirms a shared plate; an approved vehicle cannot be rejected from the queue; a type changed, or a document added, after the card was loaded makes the old card `vehicle_changed`, and the current card goes on |
   | T6a–k | `set_current_vehicle`: the offer records the chosen vehicle; a vehicle in review, another driver's vehicle, while online, and with a ride in progress are refused; offline it works, moves `is_active`, expires the pending offers; the next accepted ride records the new vehicle; the past ride keeps the vehicle it used |
-  | T7a–e | Going online: an unconfirmed plate blocks nobody; with both plates confirmed the second account is refused (`vehicle_in_use_elsewhere`), also on a system path; without a chosen vehicle, 00491's error |
+  | T7a–g | Going online: an unconfirmed plate blocks nobody; with both plates confirmed the second account is refused (`vehicle_in_use_elsewhere`), also on a system path; without a chosen vehicle, 00491's error. With both accounts online, confirming the second plate is `plate_in_use_elsewhere` and a direct write of the key is `vehicle_in_use_elsewhere` |
   | T8a–f | A plate change of the chosen vehicle is refused online; offline it sends that vehicle (not the driver) to review and it stops being chosen; approving it again chooses it when he has no other; the make saves without review; an installed app writing a real plate on a "Sin chapa" vehicle is a plate change |
   | T9a–d | A rejection carries its reason; a new document for a rejected vehicle sends it back to review; a document cannot point at another driver's vehicle; a selfie belongs to no vehicle |
   | T10a–c | The onboarding registration takes the documents uploaded before it; a redone registration replaces the vehicle and takes its documents; approving the driver approves his vehicle and confirms its plate |
@@ -127,7 +130,7 @@ SELECT count(*) FILTER (WHERE NOT v.is_active) AS will_be_removed,
   | T14a–f | `ops_vehicles`: a passenger is refused; the operator reads the queue; it lists a vehicle in review, not the vehicle of a driver in review, and the other account with the same plate; with a driver, all his vehicles, the chosen first |
   | T15 | `anon` cannot run the four RPCs; `authenticated` can |
 
-- [ ] **Step 5: Run it without the migration.** `PGBIN=/usr/lib/postgresql/18/bin bash supabase/tests/00729/run.sh none` → exit 1 with 19 `FAIL` lines (T1, T2a–b, T3–T14 "no migration", T15). T2a and T2b are the risk TG-6 asked about: today the database accepts two active vehicles for one driver.
+- [ ] **Step 5: Run it without the migration.** `PGBIN=/usr/lib/postgresql/18/bin bash supabase/tests/00729/run.sh none` → exit 1 with 20 `FAIL` lines (T1, T2a–b, T3–T14 and T7f "no migration", T15). T2a and T2b are the risk TG-6 asked about: today the database accepts two active vehicles for one driver.
 - [ ] **Step 6: Commit** `test(db): rehearsal of 00729, multi-vehicle drivers`.
 
 ### Task 2: The migration
@@ -151,8 +154,9 @@ SELECT count(*) FILTER (WHERE NOT v.is_active) AS will_be_removed,
 --
 -- 1. vehicles: review_status, review_reason, reviewed_by, reviewed_at, removed_at, has_plate,
 --    plate_key. driver_documents.vehicle_id.
--- 2. Backfill: the chosen vehicle of every approved or suspended driver is approved; every inactive
---    vehicle was replaced by a redone registration and is removed; motos and triciclos with a filler
+-- 2. Backfill, on the first application only (run again, it would take the vehicles added since for
+--    rows of a redone onboarding): the chosen vehicle of every approved or suspended driver is
+--    approved; every inactive vehicle was replaced by a redone registration and is removed; motos and triciclos with a filler
 --    plate become "Sin chapa" (one admin_actions row each, with the old plate); approved real plates
 --    get their plate_key unless another account has the same plate; vehicle documents get the
 --    driver's chosen (else newest) vehicle. Then the checks, one chosen vehicle per driver (unique
@@ -169,7 +173,9 @@ SELECT count(*) FILTER (WHERE NOT v.is_active) AS will_be_removed,
 -- 4. tg_vehicles_plate (every writer): no plate means plate_number = 'Sin chapa'; plate_key stays
 --    only on an approved vehicle, not removed, whose real plate did not change.
 -- 5. tg_vehicles_after_write: the chosen vehicle of an approved or suspended driver is approved
---    (vehicle_not_approved otherwise, for every writer); a registration before approval takes the
+--    (vehicle_not_approved otherwise, for every writer); a confirmed plate that becomes effective on
+--    the chosen vehicle of an online driver obeys the one-account rule (vehicle_in_use_elsewhere,
+--    for every writer); a registration before approval takes the
 --    vehicle documents the app uploaded before it; a plate that another account has (plate_key)
 --    notifies that account (push and inbox, once per plate, registering account and day).
 -- 6. tg_driver_documents_vehicle: the vehicle of a registration, a vehicle photo or an operating
@@ -178,14 +184,16 @@ SELECT count(*) FILTER (WHERE NOT v.is_active) AS will_be_removed,
 -- 7. driver_profiles_approve_vehicle: approving a driver approves the vehicle he registered with.
 -- 8. Going online (patch of tg_driver_profiles_protect_admin_fields, md5 eb950c28...): the chosen
 --    vehicle is approved, and a vehicle with a confirmed real plate is online in one account at a
---    time (_vehicle_online_check, an advisory lock per plate).
+--    time (_vehicle_online_check and _plate_online_elsewhere: an advisory lock per plate, which a
+--    confirmation takes too).
 -- 9. _reclaim_released_ride (patch, md5 638c9028...): a released ride comes back only with a vehicle
 --    that serves it.
 -- 10. RPCs: set_current_vehicle and remove_my_vehicle (the driver); ops_review_vehicle and
---    ops_vehicles (admins and operators).
+--    ops_vehicles (admins and operators). A review is bound to the card the reviewer saw
+--    (_vehicle_review_token: the vehicle, its documents and the driver's license).
 -- 11. Self-checks.
 --
--- Rehearsal: supabase/tests/00729/run.sh and negative.sh.
+-- Rehearsal: supabase/tests/00729/run.sh, negative.sh, race.sh and reapply.sh.
 
 SET lock_timeout = '5s';
 
@@ -212,6 +220,14 @@ BEGIN
   IF v_md5 NOT IN ('e73b942bf8f3cebb15de8cd8d2b46ae2', '70d55c4c8c93edcf0981efab231e8945') THEN
     RAISE EXCEPTION '00729: tg_vehicles_client_guard has an unknown body (md5 %): not replaced', v_md5;
   END IF;
+  -- The backfill (section 3) runs on the first application only: run again, it would take the
+  -- vehicles added since for rows of a redone onboarding. The column the migration adds tells the
+  -- first time. A setting of this transaction: when it is lost, the backfill does not run and the
+  -- self-check (an approved driver on a vehicle that is not approved) stops a first application.
+  PERFORM set_config('tricigo.m00729_backfill',
+    CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
+                       AND table_name = 'vehicles' AND column_name = 'review_status')
+         THEN 'done' ELSE 'run' END, true);
 END
 $guard$;
 
@@ -309,6 +325,9 @@ BEGIN
     SELECT driver_id FROM public.vehicles WHERE is_active GROUP BY driver_id HAVING count(*) > 1) d;
   IF v_bad IS NOT NULL THEN
     RAISE EXCEPTION '00729: drivers with more than one active vehicle: %', v_bad;
+  END IF;
+  IF current_setting('tricigo.m00729_backfill', true) IS DISTINCT FROM 'run' THEN
+    RETURN;  -- applied before: every row written since follows the triggers below
   END IF;
 
   -- The vehicle an approved or suspended driver works with was reviewed with his profile.
@@ -634,6 +653,30 @@ END
 $fn$;
 REVOKE ALL ON FUNCTION public._vehicle_plate_notice(uuid, uuid, text) FROM PUBLIC, anon, authenticated;
 
+-- One account online per confirmed plate: every write that would put a confirmed plate online
+-- (going online, a confirmation or another write on the chosen vehicle of an online driver) asks
+-- here first.
+CREATE OR REPLACE FUNCTION public._plate_online_elsewhere(p_key text, p_driver_id uuid)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public', 'pg_catalog'
+AS $fn$
+BEGIN
+  -- 00729: true when another account is online with a chosen vehicle whose confirmed plate is p_key.
+  -- The plate's lock comes first, so two writers that would put the same plate online in two
+  -- accounts run one after the other, and the second one reads the first one's commit (a new
+  -- snapshot per statement in READ COMMITTED).
+  IF p_key IS NULL THEN
+    RETURN false;
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('vehicle_plate_online:' || p_key, 0));
+  RETURN EXISTS (SELECT 1 FROM vehicles o JOIN driver_profiles d ON d.id = o.driver_id
+                  WHERE o.plate_key = p_key AND o.is_active AND d.is_online AND o.driver_id <> p_driver_id);
+END
+$fn$;
+REVOKE ALL ON FUNCTION public._plate_online_elsewhere(text, uuid) FROM PUBLIC, anon, authenticated;
+
 -- 8. After a write of vehicles ------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.tg_vehicles_after_write()
 RETURNS trigger
@@ -653,6 +696,17 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE = 'P0001',
       MESSAGE = 'Ese vehículo todavía no está aprobado.',
       DETAIL = 'vehicle_not_approved';
+  END IF;
+
+  -- (1b) A confirmed plate that becomes effective on the chosen vehicle of an online driver (a
+  -- confirmation, an admin write): no other account may be online with it, as when going online.
+  IF NEW.plate_key IS NOT NULL AND NEW.is_active
+     AND (TG_OP = 'INSERT' OR OLD.plate_key IS DISTINCT FROM NEW.plate_key OR NOT OLD.is_active)
+     AND EXISTS (SELECT 1 FROM driver_profiles dp WHERE dp.id = NEW.driver_id AND dp.is_online)
+     AND public._plate_online_elsewhere(NEW.plate_key, NEW.driver_id) THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001',
+      MESSAGE = 'Ese vehículo ya está conectado en otra cuenta.',
+      DETAIL = 'vehicle_in_use_elsewhere';
   END IF;
 
   -- (2) A registration before approval takes the vehicle documents the app uploaded before it, or
@@ -763,14 +817,9 @@ BEGIN
       MESSAGE = 'El vehículo con el que trabajas todavía no está aprobado.',
       DETAIL = 'vehicle_not_approved';
   END IF;
-  IF v_key IS NULL THEN
-    RETURN;  -- no plate, or one not confirmed: nothing tells two registrations apart
-  END IF;
-  -- One account online per confirmed plate. Two drivers going online at once take the same lock;
-  -- the second one reads the first one's commit (a new snapshot per statement in READ COMMITTED).
-  PERFORM pg_advisory_xact_lock(hashtextextended('vehicle_plate_online:' || v_key, 0));
-  IF EXISTS (SELECT 1 FROM vehicles o JOIN driver_profiles d ON d.id = o.driver_id
-              WHERE o.plate_key = v_key AND o.is_active AND d.is_online AND o.driver_id <> p_driver_id) THEN
+  -- One account online per confirmed plate (no plate, or one not confirmed: nothing tells two
+  -- registrations apart).
+  IF public._plate_online_elsewhere(v_key, p_driver_id) THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001',
       MESSAGE = 'Ese vehículo ya está conectado en otra cuenta. Si es tuyo y no lo prestaste, escríbenos a soporte.',
       DETAIL = 'vehicle_in_use_elsewhere';
@@ -936,9 +985,31 @@ REVOKE ALL ON FUNCTION public.remove_my_vehicle(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.remove_my_vehicle(uuid) TO authenticated, service_role;
 
 -- 14. The review, for admins and operators ------------------------------------------------------------
+-- What a reviewer decides on: the vehicle as the card shows it, its documents and the driver's newest
+-- license. ops_vehicles hands it out with each card; ops_review_vehicle refuses a decision taken on
+-- another version (vehicle_changed). UTC, so the text of the timestamps does not depend on the session.
+CREATE OR REPLACE FUNCTION public._vehicle_review_token(p_vehicle_id uuid)
+RETURNS text
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path TO 'public', 'pg_catalog'
+SET "TimeZone" TO 'UTC'
+AS $fn$
+  -- 00729.
+  SELECT md5(jsonb_build_object(
+           'vehicle', to_jsonb(v) - 'updated_at',
+           'documents', coalesce((SELECT jsonb_agg(jsonb_build_array(d.id, d.document_type, d.storage_path) ORDER BY d.id)
+                                    FROM driver_documents d WHERE d.vehicle_id = v.id), '[]'::jsonb),
+           'license', (SELECT d.id FROM driver_documents d
+                        WHERE d.driver_id = v.driver_id AND d.document_type::text = 'drivers_license'
+                        ORDER BY d.uploaded_at DESC, d.id DESC LIMIT 1))::text)
+    FROM vehicles v WHERE v.id = p_vehicle_id
+$fn$;
+REVOKE ALL ON FUNCTION public._vehicle_review_token(uuid) FROM PUBLIC, anon, authenticated;
+
 CREATE OR REPLACE FUNCTION public.ops_review_vehicle(p_vehicle_id uuid, p_decision text,
-                                                     p_expected_status text, p_expected_plate text,
-                                                     p_reason text DEFAULT NULL)
+                                                     p_expected_token text, p_reason text DEFAULT NULL)
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -958,7 +1029,7 @@ DECLARE
   v_body text;
 BEGIN
   -- 00729: a vehicle added or changed after the driver's approval (pending), or an approved one
-  -- whose plate is not confirmed yet (confirm: approve again). Bound to what the reviewer saw.
+  -- whose plate is not confirmed yet (confirm: approve again). Bound to the card the reviewer saw.
   IF NOT public.is_ops_staff() THEN
     RETURN jsonb_build_object('error', 'forbidden');
   END IF;
@@ -969,6 +1040,8 @@ BEGIN
     RETURN jsonb_build_object('error', 'reason_required');
   END IF;
 
+  -- The vehicle, then the profile: the order of every vehicle write. A document being attached
+  -- holds the vehicle (its foreign key) until it commits, so the token below includes it.
   SELECT * INTO v_vehicle FROM vehicles WHERE id = p_vehicle_id FOR UPDATE;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('error', 'vehicle_not_found');
@@ -978,8 +1051,7 @@ BEGIN
   IF v_refusal IS NOT NULL THEN
     RETURN jsonb_build_object('error', v_refusal);
   END IF;
-  IF v_vehicle.removed_at IS NOT NULL OR v_vehicle.review_status IS DISTINCT FROM p_expected_status
-     OR v_vehicle.plate_number IS DISTINCT FROM p_expected_plate THEN
+  IF public._vehicle_review_token(v_vehicle.id) IS DISTINCT FROM p_expected_token THEN
     RETURN jsonb_build_object('error', 'vehicle_changed', 'review_status', v_vehicle.review_status);
   END IF;
   IF v_dp.status::text NOT IN ('approved', 'suspended') THEN
@@ -987,9 +1059,10 @@ BEGIN
     RETURN jsonb_build_object('error', 'driver_in_review');
   END IF;
   v_confirm := v_vehicle.review_status = 'approved';
-  IF NOT (v_vehicle.review_status = 'pending'
-          OR (v_confirm AND p_decision = 'approve' AND v_vehicle.has_plate AND v_vehicle.plate_key IS NULL
-              AND NOT public._plate_is_placeholder(public._plate_key(v_vehicle.plate_number)))) THEN
+  IF v_vehicle.removed_at IS NOT NULL
+     OR NOT (v_vehicle.review_status = 'pending'
+             OR (v_confirm AND p_decision = 'approve' AND v_vehicle.has_plate AND v_vehicle.plate_key IS NULL
+                 AND NOT public._plate_is_placeholder(public._plate_key(v_vehicle.plate_number)))) THEN
     RETURN jsonb_build_object('error', 'invalid_transition', 'review_status', v_vehicle.review_status);
   END IF;
   -- A vehicle is approved on its photo and its circulación (or what stands for it without a plate),
@@ -1001,15 +1074,24 @@ BEGIN
     RETURN jsonb_build_object('error', 'vehicle_documents_missing');
   END IF;
 
+  IF p_decision = 'approve' THEN
+    v_key := CASE WHEN v_vehicle.has_plate AND NOT public._plate_is_placeholder(public._plate_key(v_vehicle.plate_number))
+                  THEN public._plate_key(v_vehicle.plate_number) END;
+    -- Confirming the plate of a vehicle that is online now: no other account may be online with it
+    -- (the going-online rule; vehicles_after_write checks it again for any other writer).
+    IF v_key IS NOT NULL AND v_vehicle.is_active AND v_dp.is_online
+       AND public._plate_online_elsewhere(v_key, v_dp.id) THEN
+      RETURN jsonb_build_object('error', 'plate_in_use_elsewhere');
+    END IF;
+    -- A driver left without a chosen vehicle (his only one went back to review) works with it again.
+    v_choose := NOT v_confirm AND NOT v_dp.is_online
+                AND NOT EXISTS (SELECT 1 FROM vehicles WHERE driver_id = v_dp.id AND is_active);
+  END IF;
+
   v_label := CASE v_vehicle.type::text WHEN 'moto' THEN 'moto' WHEN 'triciclo' THEN 'triciclo'
                                        WHEN 'confort' THEN 'auto Confort' ELSE 'auto' END;
   PERFORM set_config('app.vehicles_internal', '1', true);
   IF p_decision = 'approve' THEN
-    v_key := CASE WHEN v_vehicle.has_plate AND NOT public._plate_is_placeholder(public._plate_key(v_vehicle.plate_number))
-                  THEN public._plate_key(v_vehicle.plate_number) END;
-    -- A driver left without a chosen vehicle (his only one went back to review) works with it again.
-    v_choose := NOT v_confirm AND NOT v_dp.is_online
-                AND NOT EXISTS (SELECT 1 FROM vehicles WHERE driver_id = v_dp.id AND is_active);
     UPDATE vehicles
        SET review_status = 'approved', review_reason = NULL, reviewed_by = v_me, reviewed_at = now(),
            plate_key = v_key, is_active = (is_active OR v_choose)
@@ -1032,8 +1114,8 @@ BEGIN
   VALUES (v_me,
           CASE WHEN p_decision = 'reject' THEN 'reject_vehicle' WHEN v_confirm THEN 'confirm_vehicle_plate' ELSE 'approve_vehicle' END,
           'vehicle', v_vehicle.id::text,
-          jsonb_build_object('review_status', v_vehicle.review_status, 'plate_number', v_vehicle.plate_number,
-                             'driver_profile_id', v_dp.id),
+          jsonb_build_object('review_status', v_vehicle.review_status, 'type', v_vehicle.type,
+                             'plate_number', v_vehicle.plate_number, 'driver_profile_id', v_dp.id),
           jsonb_build_object('review_status', CASE WHEN p_decision = 'approve' THEN 'approved' ELSE 'rejected' END,
                              'chosen', v_choose),
           v_reason);
@@ -1048,8 +1130,8 @@ BEGIN
                             'chosen', v_choose);
 END
 $fn$;
-REVOKE ALL ON FUNCTION public.ops_review_vehicle(uuid, text, text, text, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.ops_review_vehicle(uuid, text, text, text, text) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.ops_review_vehicle(uuid, text, text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.ops_review_vehicle(uuid, text, text, text) TO authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.ops_vehicles(p_driver_id uuid DEFAULT NULL)
 RETURNS jsonb
@@ -1076,6 +1158,7 @@ BEGIN
                  'is_active', v.is_active, 'review_status', v.review_status, 'review_reason', v.review_reason,
                  'reviewed_at', v.reviewed_at, 'removed_at', v.removed_at, 'created_at', v.created_at,
                  'plate_confirmed', v.plate_key IS NOT NULL,
+                 'review_token', public._vehicle_review_token(v.id),
                  'plate_to_confirm', v.review_status = 'approved' AND v.has_plate AND v.plate_key IS NULL
                                      AND v.removed_at IS NULL
                                      AND NOT public._plate_is_placeholder(public._plate_key(v.plate_number)),
@@ -1097,7 +1180,8 @@ BEGIN
                  'same_plate', coalesce((
                    SELECT jsonb_agg(jsonb_build_object('driver_id', o.driver_id, 'vehicle_id', o.id,
                                                        'full_name', ou.full_name, 'review_status', o.review_status,
-                                                       'is_active', o.is_active, 'plate_confirmed', o.plate_key IS NOT NULL)
+                                                       'is_active', o.is_active, 'plate_confirmed', o.plate_key IS NOT NULL,
+                                                       'is_online', od.is_online)
                                     ORDER BY o.created_at)
                      FROM vehicles o
                      JOIN driver_profiles od ON od.id = o.driver_id
@@ -1150,7 +1234,8 @@ BEGIN
     'public.tg_vehicles_plate()', 'public._vehicle_plate_notice(uuid,uuid,text)', 'public.tg_vehicles_after_write()',
     'public.tg_driver_documents_vehicle()', 'public.tg_driver_profiles_approve_vehicle()',
     'public._vehicle_online_check(uuid)', 'public.set_current_vehicle(uuid)', 'public.remove_my_vehicle(uuid)',
-    'public.ops_review_vehicle(uuid,text,text,text,text)', 'public.ops_vehicles(uuid)'
+    'public.ops_review_vehicle(uuid,text,text,text)', 'public.ops_vehicles(uuid)',
+    'public._plate_online_elsewhere(text,uuid)', 'public._vehicle_review_token(uuid)'
   ]::regprocedure[] LOOP
     v_def := pg_get_functiondef(v_fn);
     IF position(chr(13) IN v_def) > 0 THEN
@@ -1206,13 +1291,14 @@ BEGIN
   FOREACH v_fn IN ARRAY ARRAY['public.tg_vehicles_client_guard()', 'public.tg_vehicles_plate()',
                               'public._vehicle_plate_notice(uuid,uuid,text)', 'public.tg_vehicles_after_write()',
                               'public.tg_driver_documents_vehicle()', 'public.tg_driver_profiles_approve_vehicle()',
-                              'public._vehicle_online_check(uuid)'] LOOP
+                              'public._vehicle_online_check(uuid)', 'public._plate_online_elsewhere(text,uuid)',
+                              'public._vehicle_review_token(uuid)'] LOOP
     IF has_function_privilege('anon', v_fn, 'EXECUTE') OR has_function_privilege('authenticated', v_fn, 'EXECUTE') THEN
       RAISE EXCEPTION '00729: clients can execute %', v_fn;
     END IF;
   END LOOP;
   FOREACH v_fn IN ARRAY ARRAY['public.set_current_vehicle(uuid)', 'public.remove_my_vehicle(uuid)',
-                              'public.ops_review_vehicle(uuid,text,text,text,text)', 'public.ops_vehicles(uuid)',
+                              'public.ops_review_vehicle(uuid,text,text,text)', 'public.ops_vehicles(uuid)',
                               'public._plate_key(text)', 'public._plate_is_placeholder(text)'] LOOP
     IF has_function_privilege('anon', v_fn, 'EXECUTE') OR NOT has_function_privilege('authenticated', v_fn, 'EXECUTE') THEN
       RAISE EXCEPTION '00729: wrong grants on %', v_fn;
@@ -1229,7 +1315,7 @@ NOTIFY pgrst, 'reload schema';
 - [ ] **Step 3: From a CRLF copy.** `sed 's/$/\r/' <migration> > /tmp/00729_crlf.sql && bash supabase/tests/00729/run.sh /tmp/00729_crlf.sql` → `PASS` (the literals of the patches drop `\r`; section 16 recreates the new bodies without it; the self-check compares the md5 without `\r`).
 - [ ] **Step 4: Commit** `feat(db): drivers keep up to three vehicles and choose one (00729)`.
 
-### Task 3: Negative tests and the race
+### Task 3: Negative tests, the races and the second application
 
 - [ ] **Step 1: `supabase/tests/00729/negative.sh`** — every self-check has to refuse the thing it guards:
 
@@ -1329,13 +1415,19 @@ expect_fail_edited "N12 a guard body that is not the one of git" \
 exit $failed
 ```
 
-- [ ] **Step 2: `supabase/tests/00729/race.sh`** — two accounts with the same confirmed plate going online at the same instant; the control without the advisory lock proves the result comes from the lock:
+- [ ] **Step 2: `supabase/tests/00729/race.sh`** — two sessions at the same instant: two accounts going online with the same confirmed plate, a confirmation against a driver going online, in both orders; the control without the advisory lock proves the results come from the lock:
 
 ```bash
 #!/usr/bin/env bash
-# Two accounts with the same confirmed plate go online at the same instant: only one gets online.
-# Then the control: the same race against a copy of the migration without the advisory lock must
-# let both online (so the first result comes from the lock, not from the timing).
+# One account online per confirmed plate, under races (two sessions, the second starts 1 s after the
+# first, which holds its transaction 3 s):
+#   R1  two accounts with the same confirmed plate go online at the same instant: one gets online;
+#   R2  a reviewer confirms Delia's plate (she is online) while Diego goes online with it: Diego waits
+#       and is refused;
+#   R3  Diego goes online while a reviewer confirms Delia's plate: the confirmation waits and is
+#       refused (plate_in_use_elsewhere);
+#   R4  the control: R1 and R2 against a copy of the migration without the plate lock must let both
+#       accounts online, so R1-R3 come from the lock and not from the timing.
 #   supabase/tests/00729/race.sh supabase/migrations/00729_multi_vehicle_drivers.sql
 set -u
 export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
@@ -1345,54 +1437,144 @@ BIN="${PGBIN:-/usr/lib/postgresql/16/bin}"
 CONN=(-h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5433}" -U "${PGUSER:-pgtest}")
 DB="rehearsal_00729_race"
 db() { "$BIN/psql" "${CONN[@]}" -d "$DB" -qAt -v ON_ERROR_STOP=1 "$@"; }
+ADMIN=a0000000-0000-4000-8000-000000000001
 DIEGO_USER=a0000000-0000-4000-8000-000000000014; DIEGO=b0000000-0000-4000-8000-000000000004
 DELIA_USER=a0000000-0000-4000-8000-000000000015; DELIA=b0000000-0000-4000-8000-000000000005
-
-race() {  # $1 migration file; prints how many of the two accounts ended online, and B's error
+DIEGO_CAR=c0000000-0000-4000-8000-000000000005; DELIA_CAR=c0000000-0000-4000-8000-000000000006
+as_user() {  # $1 user id, $2 SQL, run inside BEGIN ... COMMIT with that JWT subject
+  echo "BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub', '$1', true); $2 COMMIT;"
+}
+online_with_key() {
+  db -c "SELECT count(*) FROM public.driver_profiles dp JOIN public.vehicles v ON v.driver_id = dp.id AND v.is_active
+         WHERE dp.id IN ('$DIEGO', '$DELIA') AND dp.is_online AND v.plate_key = 'A372819'"
+}
+fresh() {  # $1 migration file: both autos approved with the same plate, both drivers offline
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -v ON_ERROR_STOP=1 \
     -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" -c "CREATE DATABASE \"$DB\"" >/dev/null || { echo "could not create $DB"; exit 2; }
   db -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed"; exit 2; }
   db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1" >/dev/null || { echo "migration failed"; exit 2; }
-  # Both autos approved with the same confirmed plate, both drivers offline.
-  db -c "UPDATE public.vehicles SET plate_key = 'A372819' WHERE id IN ('c0000000-0000-4000-8000-000000000005', 'c0000000-0000-4000-8000-000000000006');
-         UPDATE public.driver_profiles SET is_online = false WHERE id IN ('$DIEGO', '$DELIA');" >/dev/null || { echo "could not prepare"; exit 2; }
-  db -c "BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub', '$DIEGO_USER', true);
-         UPDATE public.driver_profiles SET is_online = true WHERE id = '$DIEGO'; SELECT pg_sleep(3); COMMIT;" >/dev/null 2>&1 &
-  local a=$!
-  sleep 1
-  local out
-  out=$(db -c "BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub', '$DELIA_USER', true);
-               UPDATE public.driver_profiles SET is_online = true WHERE id = '$DELIA'; COMMIT;" 2>&1)
-  wait "$a"
-  local online
-  online=$(db -c "SELECT count(*) FROM public.driver_profiles WHERE id IN ('$DIEGO', '$DELIA') AND is_online")
-  echo "$online|${out//$'\n'/ }"
+  db -c "UPDATE public.driver_profiles SET is_online = false WHERE id IN ('$DIEGO', '$DELIA');" >/dev/null || { echo "could not prepare"; exit 2; }
+}
+both_confirmed() { db -c "UPDATE public.vehicles SET plate_key = 'A372819' WHERE id IN ('$DIEGO_CAR', '$DELIA_CAR');" >/dev/null; }
+# Delia online with her plate unconfirmed, Diego's confirmed and offline.
+delia_online_unconfirmed() {
+  db -c "UPDATE public.vehicles SET plate_key = 'A372819' WHERE id = '$DIEGO_CAR';
+         UPDATE public.driver_profiles SET is_online = true WHERE id = '$DELIA';" >/dev/null
+}
+race_online_online() {  # $1 migration: R1
+  fresh "$1"; both_confirmed
+  db -c "$(as_user "$DIEGO_USER" "UPDATE public.driver_profiles SET is_online = true WHERE id = '$DIEGO'; SELECT pg_sleep(3);")" >/dev/null 2>&1 &
+  local a=$!; sleep 1
+  local out; out=$(db -c "$(as_user "$DELIA_USER" "UPDATE public.driver_profiles SET is_online = true WHERE id = '$DELIA';")" 2>&1)
+  wait "$a"; echo "$(online_with_key)|${out//$'\n'/ }"
+}
+race_confirm_then_online() {  # $1 migration: R2
+  fresh "$1"; delia_online_unconfirmed
+  # The card's token is read before (the reviewer loaded the card); the call runs as the admin.
+  local tok; tok=$(db -c "SELECT public._vehicle_review_token('$DELIA_CAR')")
+  db -c "$(as_user "$ADMIN" "SELECT public.ops_review_vehicle('$DELIA_CAR', 'approve', '$tok'); SELECT pg_sleep(3);")" >/dev/null 2>&1 &
+  local a=$!; sleep 1
+  local out; out=$(db -c "$(as_user "$DIEGO_USER" "UPDATE public.driver_profiles SET is_online = true WHERE id = '$DIEGO';")" 2>&1)
+  wait "$a"; echo "$(online_with_key)|${out//$'\n'/ }"
+}
+race_online_then_confirm() {  # $1 migration: R3
+  fresh "$1"; delia_online_unconfirmed
+  local tok; tok=$(db -c "SELECT public._vehicle_review_token('$DELIA_CAR')")
+  db -c "$(as_user "$DIEGO_USER" "UPDATE public.driver_profiles SET is_online = true WHERE id = '$DIEGO'; SELECT pg_sleep(3);")" >/dev/null 2>&1 &
+  local a=$!; sleep 1
+  local out; out=$(db -c "$(as_user "$ADMIN" "SELECT public.ops_review_vehicle('$DELIA_CAR', 'approve', '$tok');")" 2>&1)
+  wait "$a"; echo "$(online_with_key)|${out//$'\n'/ }"
 }
 
 failed=0
-res=$(race "$MIG")
-case "$res" in
-  "1|"*vehicle_in_use_elsewhere*) echo "ok R1 at the same instant only one account gets online" ;;
-  *) echo "FAIL R1 at the same instant only one account gets online: $res"; failed=1 ;;
-esac
+check() {  # $1 name, $2 result, $3 shell pattern the result must match
+  case "$2" in $3) echo "ok $1" ;; *) echo "FAIL $1: $2"; failed=1 ;; esac
+}
+check "R1 at the same instant only one account gets online" "$(race_online_online "$MIG")" "1|*vehicle_in_use_elsewhere*"
+check "R2 a confirmation in flight keeps the other account offline" "$(race_confirm_then_online "$MIG")" "1|*vehicle_in_use_elsewhere*"
+check "R3 going online in flight keeps the plate unconfirmed" "$(race_online_then_confirm "$MIG")" "1|*plate_in_use_elsewhere*"
 
 nolock="$(mktemp)"
 sed '/PERFORM pg_advisory_xact_lock(hashtextextended(.vehicle_plate_online:/d' "$MIG" > "$nolock"
-if cmp -s "$MIG" "$nolock"; then echo "FAIL R2: the edit changed nothing"; failed=1
+if cmp -s "$MIG" "$nolock"; then echo "FAIL R4: the edit changed nothing"; failed=1
 else
-  res=$(race "$nolock")
-  case "$res" in
-    "2|"*) echo "ok R2 without the lock both get online (R1 is the lock's doing)" ;;
-    *) echo "FAIL R2 without the lock both get online: $res"; failed=1 ;;
-  esac
+  check "R4 without the lock, R1 lets both online" "$(race_online_online "$nolock")" "2|*"
+  check "R4 without the lock, R2 lets both online" "$(race_confirm_then_online "$nolock")" "2|*"
 fi
 rm -f "$nolock"
 "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1
 exit $failed
 ```
 
-- [ ] **Step 3: Run both.** `negative.sh` → 12 `ok`, exit 0; `race.sh` → `ok R1`, `ok R2`, exit 0.
-- [ ] **Step 4: Commit** `test(db): 00729 self-checks refuse and the plate lock holds under a race`.
+- [ ] **Step 3: `supabase/tests/00729/reapply.sh`** — after the apps used the migration (a vehicle added and approved, a document uploaded before a vehicle), a second application changes no row of `vehicles`, `driver_documents` or `admin_actions`; the control without the first-application guard removes the added vehicle:
+
+```bash
+#!/usr/bin/env bash
+# Applying 00729 a second time, after the apps and the panel used it, changes no row: the backfill
+# runs on the first application only. Then the control: the same against a copy without that
+# guard must change rows (a vehicle added after the first application gets removed), so the first
+# result comes from the guard.
+#   supabase/tests/00729/reapply.sh supabase/migrations/00729_multi_vehicle_drivers.sql
+set -u
+export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
+DIR="$(cd "$(dirname "$0")" && pwd)"
+MIG="${1:?usage: reapply.sh <migration file>}"
+BIN="${PGBIN:-/usr/lib/postgresql/16/bin}"
+CONN=(-h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5433}" -U "${PGUSER:-pgtest}")
+DB="rehearsal_00729_reapply"
+db() { "$BIN/psql" "${CONN[@]}" -d "$DB" -qAt -v ON_ERROR_STOP=1 "$@"; }
+snapshot() {
+  db -c "SELECT md5(coalesce((SELECT string_agg(t::text, ',' ORDER BY t.id) FROM public.vehicles t), ''))
+            || md5(coalesce((SELECT string_agg(t::text, ',' ORDER BY t.id) FROM public.driver_documents t), ''))
+            || md5(coalesce((SELECT string_agg(t::text, ',' ORDER BY t.id) FROM public.admin_actions t), ''))"
+}
+run() {  # $1 migration file; prints "same" or "changed: <vehicle 101 after>"
+  "$BIN/psql" "${CONN[@]}" -d postgres -qAt -v ON_ERROR_STOP=1 \
+    -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" -c "CREATE DATABASE \"$DB\"" >/dev/null || { echo "could not create $DB"; exit 2; }
+  db -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed"; exit 2; }
+  db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1" >/dev/null || { echo "first application failed"; exit 2; }
+  # What happens after the first application: Daniel (approved) adds an auto, which waits for its
+  # review; an operator approves it (not chosen); Dana uploads a vehicle photo before she has a
+  # vehicle; Diego's shared plate stays unconfirmed.
+  db -c "BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub', 'a0000000-0000-4000-8000-000000000011', true);
+         INSERT INTO public.vehicles (id, driver_id, type, plate_number) VALUES
+           ('c0000000-0000-4000-8000-000000000101', 'b0000000-0000-4000-8000-000000000001', 'auto', 'K101101');
+         INSERT INTO public.driver_documents (driver_id, document_type, storage_path, file_name, vehicle_id) VALUES
+           ('b0000000-0000-4000-8000-000000000001', 'vehicle_photo', 'driver-docs/b0000000-0000-4000-8000-000000000001/vehicle_photo/9-a.jpg', 'a.jpg', 'c0000000-0000-4000-8000-000000000101'),
+           ('b0000000-0000-4000-8000-000000000001', 'vehicle_registration', 'driver-docs/b0000000-0000-4000-8000-000000000001/vehicle_registration/9-c.jpg', 'c.jpg', 'c0000000-0000-4000-8000-000000000101');
+         COMMIT;" >/dev/null || { echo "could not add the auto"; exit 2; }
+  local tok; tok=$(db -c "SELECT public._vehicle_review_token('c0000000-0000-4000-8000-000000000101')")
+  db -c "BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub', 'a0000000-0000-4000-8000-000000000002', true);
+         SELECT public.ops_review_vehicle('c0000000-0000-4000-8000-000000000101', 'approve', '$tok'); COMMIT;" >/dev/null || { echo "could not approve"; exit 2; }
+  db -c "INSERT INTO public.driver_documents (driver_id, document_type, storage_path, file_name) VALUES
+           ('b0000000-0000-4000-8000-000000000009', 'vehicle_photo', 'driver-docs/b0000000-0000-4000-8000-000000000009/vehicle_photo/1-x.jpg', 'x.jpg');" >/dev/null \
+    || { echo "could not add Dana's photo"; exit 2; }
+  local before after
+  before=$(snapshot)
+  db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1" >/dev/null || { echo "second application failed"; exit 2; }
+  after=$(snapshot)
+  if [ "$before" = "$after" ]; then echo "same"
+  else echo "changed: $(db -c "SELECT review_status || ' removed=' || coalesce(removed_at::text, 'no') FROM public.vehicles WHERE id = 'c0000000-0000-4000-8000-000000000101'")"; fi
+}
+
+failed=0
+res=$(run "$MIG")
+case "$res" in same) echo "ok A1 a second application changes no row" ;; *) echo "FAIL A1 a second application changes no row: $res"; failed=1 ;; esac
+
+edited="$(mktemp)"
+sed "s/IF current_setting('tricigo.m00729_backfill', true) IS DISTINCT FROM 'run' THEN/IF false THEN/" "$MIG" > "$edited"
+if cmp -s "$MIG" "$edited"; then echo "FAIL A2: the edit changed nothing"; failed=1
+else
+  res=$(run "$edited")
+  case "$res" in "changed: approved removed="2*) echo "ok A2 without the guard, the added auto gets removed" ;; *) echo "FAIL A2 without the guard, the added auto gets removed: $res"; failed=1 ;; esac
+fi
+rm -f "$edited"
+"$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1
+exit $failed
+```
+
+- [ ] **Step 4: Run them.** `negative.sh` → 12 `ok`; `race.sh` → `ok R1`, `ok R2`, `ok R3`, two `ok R4`; `reapply.sh` → `ok A1`, `ok A2`; each exit 0.
+- [ ] **Step 5: Commit** `test(db): 00729 self-checks, plate races and a second application`.
 
 ### Task 4: Shared packages
 
@@ -1423,11 +1605,11 @@ Every screen that shows vehicles refreshes on focus (`useRefreshOnFocus`, the st
 
 ### Task 6: Admin panel
 
-- [ ] **Step 1: `vehicle-review.service.ts`** (`@tricigo/api`): `getQueue()` and `getDriverVehicles(driverId)` call `ops_vehicles` through `callOpsRpc` (`VEHICLES_UNAVAILABLE` when it does not exist); `review(vehicle, decision, reason?)` calls `ops_review_vehicle` with the status and plate shown. Tests first.
+- [ ] **Step 1: `vehicle-review.service.ts`** (`@tricigo/api`): `getQueue()` and `getDriverVehicles(driverId)` call `ops_vehicles` through `callOpsRpc` (`VEHICLES_UNAVAILABLE` when it does not exist); `review(card, decision, reason?)` calls `ops_review_vehicle` with the card's `review_token`. Tests first.
 - [ ] **Step 2: The queue** (`app/vehicle-review/page.tsx`, "Vehículos en revisión"): one card per vehicle (`VehicleReviewCard`) with the driver (name, phone, status, link), the vehicle, its documents (signed in one request with `getDocumentUrls`), the license on file, badges "Chapa repetida" (other accounts with the plate, each linked) and "Confirmar chapa", and "Aprobar" / "Rechazar" (reason required, shown to the driver). After an action, or on `vehicle_changed`, the list reloads.
 - [ ] **Step 3: Access.** `/vehicle-review` in `OPERATOR_ROUTES` (admins open everything; marketing does not); its test goes from 21 to 22 routes. A sidebar entry in the drivers group and its breadcrumb.
 - [ ] **Step 4: Driver detail.** The single "Vehículo" card becomes "Vehículos": `getDriverVehicles`, the chosen one first, the removed ones folded ("Eliminados (n)"), each with its status, documents and the same review actions when it is pending. If `ops_vehicles` is not there yet, the old card.
-- [ ] **Step 5: Errors.** `opsErrors.ts` adds `vehicle_not_found`, `vehicle_changed` (also in `STALE_CODES`), `driver_in_review`, `vehicle_documents_missing`, `invalid_decision`, `VEHICLES_UNAVAILABLE`, with their `admin.json` texts in es/en/pt.
+- [ ] **Step 5: Errors.** `opsErrors.ts` adds `vehicle_not_found`, `vehicle_changed` (also in `STALE_CODES`), `driver_in_review`, `vehicle_documents_missing`, `plate_in_use_elsewhere` ("Otra cuenta está conectada ahora con esa chapa. Confírmala cuando se desconecte."), `invalid_decision`, `VEHICLES_UNAVAILABLE`, with their `admin.json` texts in es/en/pt. The card shows, for each other account with the plate, whether it is online now.
 - [ ] **Step 6: Live fleet.** `getOnlineFleet`'s vehicle cache keeps an entry 60 s (it kept it until reload, so a driver who changed vehicle showed the old one).
 - [ ] **Step 7: Commit** `feat(admin): vehicle review queue and every vehicle on the driver page`.
 
@@ -1444,18 +1626,27 @@ Every screen that shows vehicles refreshes on focus (`useRefreshOnFocus`, the st
   - QA Moto adds an auto with QA Auto's plate: pending, not chosen; QA Auto's user gets the plate notice (in `net.http_request_queue`);
   - without documents the approval is `vehicle_documents_missing`; with them the admin approves it;
   - QA Moto chooses the auto: his pending offers expire; `find_best_drivers` (its live signature, read at probe time) returns him for an `auto_standard` ride and not for a `moto_standard` one at his position;
-  - QA Auto online with a confirmed plate: QA Moto going online with the auto is `vehicle_in_use_elsewhere`;
+  - QA Auto online with a confirmed plate: QA Moto going online with the auto is `vehicle_in_use_elsewhere`; with QA Moto online on the auto before its plate is confirmed, the confirmation is `plate_in_use_elsewhere`;
+  - a second `EXECUTE` of the migration changes no row (the md5 of `vehicles`, `driver_documents` and `admin_actions` before and after);
   - QA Moto chooses the moto again and goes online.
 - [ ] **Step 2: Run it and read the result.** Every line as expected, and afterwards the three md5 of query (b) unchanged (nothing stayed).
 
 ### Task 9: PR, apply, merge, document
 
 - [ ] **Step 1: Push and open the PR** (Eduardo's OK for the push), with the template complete: the prod measurements of Task 0, the rehearsal outputs, the `Cross-review:` line, "Migración: 00729 sin aplicar; se aplica antes del merge".
-- [ ] **Step 2: Apply 00729** (Eduardo's OK for this migration), by MCP as one `DO` that reads the file of the merged-to-be commit and executes it only if its md5 matches; then verify by object: the three md5 of the self-check, the triggers enabled, the grants.
+- [ ] **Step 2: Apply 00729** (Eduardo's OK for this migration) with `apply_migration` named `00729_multi_vehicle_drivers`, so the registry has it by name (CLAUDE.md, `docs/review/schema.md`). Its query is the `DO` of 00671–00686: read the file of the commit to merge with `net.http_get` (a call before), check its md5 against the file's, and `EXECUTE` it only if it matches, which avoids copying 1100 lines by hand. Then verify by object: the three md5 of the self-check, the triggers enabled, the grants, and the entry in `supabase_migrations.schema_migrations`.
 - [ ] **Step 3: CLAUDE.md**, on the same branch: a section "Conductores con varios vehículos (00729)" with the rules a future migration must keep (the three bodies and their `-- 00729` blocks, the invariant, `app.vehicles_internal`, the lock order, the plate rule shared with `@tricigo/utils`).
 - [ ] **Step 4: Merge** (Eduardo's OK for this PR). It deploys the panel.
 - [ ] **Step 5: Driver OTA** (Eduardo's OK), then the FAQ, the guide and the pinned message.
 
 ## Plan review
 
-(cross-plan-tricigo, to fill)
+Work id `multi-vehicle-2-plan` (`cross-plan-tricigo`: Claude Code wrote the plan, Codex reviews it).
+
+- **Round 1 (2026-12-09): BLOQUEADO**, three blockers and one reservation. Each was checked against the plan's SQL and reproduced locally before the fix:
+  - **B1.** A second application of the migration removed the vehicles added after the first one: the backfill marked every inactive row as removed. Fixed: the backfill runs on the first application only (`tricigo.m00729_backfill`, set from whether `vehicles.review_status` existed). `reapply.sh` A1 checks that a second application changes no row; A2 shows the check fails without the guard.
+  - **B2.** Confirming a plate while both accounts were online left two accounts online with it: the lock and the check ran only when going online. Fixed: `_plate_online_elsewhere` (the per-plate lock and the check) is called when going online, by `ops_review_vehicle` before a confirmation (`plate_in_use_elsewhere`), and by `vehicles_after_write` for any other writer (`vehicle_in_use_elsewhere`). Tests T7f–g; `race.sh` R2 and R3, with the control R4.
+  - **B3.** A review bound to status and plate approved a type change the reviewer had not seen. Fixed: the decision is bound to the card's `review_token` (the vehicle row, its documents and the driver's license). Tests T5k–m.
+  - **R1.** The apply has to register the migration by its name: Task 9 uses `apply_migration` named `00729_multi_vehicle_drivers`.
+  - Same class elsewhere: the driver-approval path approves the vehicle as it is at the click (it was so before 00729; listed under accepted limits); every other path that can make a confirmed plate effective goes through `_plate_online_elsewhere`; no other step of the migration changes rows on a second application (A1).
+- **Round 2:** (to fill)
