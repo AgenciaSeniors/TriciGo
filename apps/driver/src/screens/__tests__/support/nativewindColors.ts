@@ -13,9 +13,9 @@
 // NativeWind's own compiler and answers the question the way the phone does:
 // an inline style wins; otherwise the highest-ranked rule for the scheme.
 //
-// To read an element's classes in jsdom, a test wraps react-native's Text, View
-// and Pressable with `recordClassNames` (see `classNameRecorder`), which copies
-// className into a data-nw attribute.
+// To read an element's classes in jsdom, a test wraps react-native's Text, View,
+// Pressable and TextInput with `classNameRecorder`, which copies className into
+// a data-nw attribute.
 // ============================================================
 
 import { createRequire } from 'node:module';
@@ -28,7 +28,7 @@ import { cssToReactNativeRuntime } from 'react-native-css-interop/dist/css-to-rn
 const tailwindConfig = createRequire(import.meta.url)('../../../../tailwind.config.js') as Config;
 
 export type Scheme = 'light' | 'dark';
-export type ColorProp = 'color' | 'backgroundColor';
+export type ColorProp = 'color' | 'backgroundColor' | 'borderColor';
 
 export interface Rgba {
   r: number;
@@ -95,6 +95,12 @@ export function hex({ r, g, b }: Rgba): string {
   return `#${[r, g, b].map((c) => Math.round(c).toString(16).padStart(2, '0')).join('').toUpperCase()}`;
 }
 
+/** The prop a compiled declaration sets, with the four border sides as one. */
+function colorProp(prop: string): ColorProp | null {
+  if (prop === 'color' || prop === 'backgroundColor') return prop;
+  return /^border(Top|Right|Bottom|Left)?Color$/.test(prop) ? 'borderColor' : null;
+}
+
 // A compiled value: ['rgba', [r, g, b, <opacity var with fallback>]] or a plain string.
 function valueOf(raw: unknown): Rgba | null {
   if (typeof raw === 'string') return parseColor(raw);
@@ -115,8 +121,11 @@ function valueOf(raw: unknown): Rgba | null {
 export async function compileNativewind(classes: Iterable<string>) {
   const list = [...new Set(classes)];
   const config = { ...tailwindConfig, content: [{ raw: list.join(' '), extension: 'html' }] };
-  const { css } = await postcss([tailwindcss(config)]).process('@tailwind utilities;', { from: undefined });
-  const rules = cssToReactNativeRuntime(css, {}).rules ?? {};
+  // With no classes Tailwind only warns that the content is empty.
+  const css = list.length
+    ? (await postcss([tailwindcss(config)]).process('@tailwind utilities;', { from: undefined })).css
+    : '';
+  const rules = css ? (cssToReactNativeRuntime(css, {}).rules ?? {}) : {};
 
   const compiled = new Map<string, CompiledRule>();
   for (const name of list) {
@@ -125,13 +134,14 @@ export async function compileNativewind(classes: Iterable<string>) {
     const values: CompiledRule['values'] = {};
     for (const decl of rule.d ?? []) {
       if (Array.isArray(decl) && typeof decl[1] === 'string') {
-        const prop = decl[1] as ColorProp;
+        const prop = colorProp(decl[1]);
         const v = valueOf(decl[0]);
-        if (v && (prop === 'color' || prop === 'backgroundColor')) values[prop] = v;
+        if (v && prop) values[prop] = v;
       } else if (Array.isArray(decl) && decl[0] && typeof decl[0] === 'object') {
-        for (const [prop, raw] of Object.entries(decl[0] as Record<string, unknown>)) {
+        for (const [name, raw] of Object.entries(decl[0] as Record<string, unknown>)) {
+          const prop = colorProp(name);
           const v = valueOf(raw);
-          if (v && (prop === 'color' || prop === 'backgroundColor')) values[prop as ColorProp] = v;
+          if (v && prop) values[prop] = v;
         }
       }
     }
@@ -163,7 +173,7 @@ export async function compileNativewind(classes: Iterable<string>) {
 export type NativewindResolver = Awaited<ReturnType<typeof compileNativewind>>;
 
 /**
- * react-native with Text, View and Pressable copying className into data-nw.
+ * react-native with Text, View, Pressable and TextInput copying className into data-nw.
  * Use from a test's mock factory:
  *   vi.mock('react-native', async (orig) =>
  *     (await import('./support/nativewindColors')).classNameRecorder(await orig()));
@@ -178,7 +188,7 @@ export function classNameRecorder<T extends Record<string, unknown>>(RN: T): T {
     );
     return Wrapped;
   };
-  const recorded = { Text: wrap(RN.Text), View: wrap(RN.View), Pressable: wrap(RN.Pressable) };
+  const recorded = { Text: wrap(RN.Text), View: wrap(RN.View), Pressable: wrap(RN.Pressable), TextInput: wrap(RN.TextInput) };
   const base = (RN.default ?? {}) as Record<string, unknown>;
   return { ...RN, ...recorded, default: { ...base, ...recorded } } as T;
 }
@@ -195,15 +205,20 @@ export function allClasses(root: Element): string[] {
 
 function inline(el: Element, prop: ColorProp): Rgba | null {
   const style = (el as HTMLElement).style;
-  const value = prop === 'color' ? style?.color : style?.backgroundColor;
+  const value = prop === 'color' ? style?.color : prop === 'backgroundColor' ? style?.backgroundColor : style?.borderTopColor;
   return value ? parseColor(value) : null;
+}
+
+/** A color an element paints for `prop`: its inline style, else what NativeWind picks. */
+export function paints(el: Element, prop: ColorProp, nw: NativewindResolver, scheme: Scheme): { color: Rgba; from: string } | null {
+  const own = inline(el, prop);
+  if (own) return { color: own, from: 'inline style' };
+  return nw.resolve(classesOf(el), prop, scheme);
 }
 
 /** The text color an element paints: its inline style, else what NativeWind picks. */
 export function textColor(el: Element, nw: NativewindResolver, scheme: Scheme): { color: Rgba; from: string } | null {
-  const own = inline(el, 'color');
-  if (own) return { color: own, from: 'inline style' };
-  return nw.resolve(classesOf(el), 'color', scheme);
+  return paints(el, 'color', nw, scheme);
 }
 
 /**

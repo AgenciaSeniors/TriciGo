@@ -35,7 +35,8 @@ export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
         ? 'border-neutral-600 focus:border-primary-500'
         : 'border-neutral-200 focus:border-primary-500';
 
-    const bgColor = isDark ? 'bg-[#141418]' : 'bg-white';
+    // Dark: the brand's navy field (cubanDark elev1), as the passenger's own fields (TG-101).
+    const bgColor = isDark ? 'bg-cuban-dark-elev1' : 'bg-white';
     const textColor = isDark ? 'text-white' : 'text-neutral-900';
     const labelColor = isDark ? 'text-neutral-300' : 'text-neutral-700';
     const hintColor = isDark ? 'text-neutral-400' : 'text-neutral-500';
