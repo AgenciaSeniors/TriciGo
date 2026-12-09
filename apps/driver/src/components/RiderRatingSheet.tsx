@@ -10,8 +10,7 @@ import { triggerSelection, trackEvent } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { reviewService, useFeatureFlag, blockService } from '@tricigo/api';
 import { useDriverStore } from '@/stores/driver.store';
-import { useDriverRideStore } from '@/stores/ride.store';
-import { maybeRequestStoreReview } from '@/lib/storeReview';
+import { noteRatingForStoreReview } from '@/lib/storeReview';
 
 /** A driver is asked for a store rating once the account has this many completed trips. */
 const STORE_REVIEW_MIN_TRIPS = 5;
@@ -89,21 +88,17 @@ export function RiderRatingSheet({
       trackEvent('rider_rated', { ride_id: rideId, rating: selectedRating });
       setTimeout(() => onComplete(), 1200);
 
-      // The end of a good trip is the moment to ask a driver who already works with the app for
-      // a store rating. The prompter decides (4+ stars, 5+ trips, once every 120 days) and never
-      // throws. The rating sheet would cover a new offer, so it is skipped while one is waiting.
+      // A good trip from a driver who already works with the app earns a store rating request,
+      // but not right after this rating (TG-114): the prompter keeps it for a calm moment later
+      // (off shift, no offer waiting) and checks the limits (4+ stars, 5+ trips, once every 120
+      // days). It never throws.
       const profile = useDriverStore.getState().profile;
-      const completedTrips = profile?.total_rides_completed ?? profile?.total_rides;
-      const ratingGiven = selectedRating;
-      setTimeout(() => {
-        if (useDriverRideStore.getState().incomingRequests.length > 0) return;
-        void maybeRequestStoreReview({
-          rating: ratingGiven,
-          minRating: 4,
-          completedTrips,
-          minTrips: STORE_REVIEW_MIN_TRIPS,
-        });
-      }, 1500);
+      void noteRatingForStoreReview({
+        rating: selectedRating,
+        minRating: 4,
+        completedTrips: profile?.total_rides_completed ?? profile?.total_rides,
+        minTrips: STORE_REVIEW_MIN_TRIPS,
+      });
     } catch (err) {
       console.error('Error submitting rider review:', err);
       setSubmitting(false);
