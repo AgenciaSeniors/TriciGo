@@ -131,7 +131,7 @@
     "contact_desc": "Nuestro equipo de soporte está disponible para ayudarte."
   },
   "nav": {
-    "book_ride": "Solicitar viaje",
+    "book_ride": "Pedir viaje",
     "login": "Iniciar sesión",
     "blog": "Blog",
     "drivers": "Conductores",
@@ -141,7 +141,9 @@
     "logout": "Salir",
     "close_menu": "Cerrar menú",
     "open_menu": "Abrir menú",
-    "notifications": "Notificaciones"
+    "notifications": "Notificaciones",
+    "services": "Servicios",
+    "business": "Empresas"
   },
   "footer": {
     "location": "Movilidad urbana",
@@ -151,7 +153,11 @@
     "privacy": "Privacidad",
     "terms": "Términos",
     "blog": "Blog",
-    "drivers": "Conductores"
+    "drivers": "Conductores",
+    "quick_links": "Enlaces",
+    "write_us": "Escríbenos",
+    "anpc_sal": "ANPC: resolución alternativa de litigios (SAL)",
+    "sol": "Resolución de litigios en línea (SOL)"
   },
   "home": {
     "dashboard_last_ride": "Tu último viaje",

@@ -80,7 +80,9 @@
     "logout": "Sair",
     "close_menu": "Fechar menu",
     "open_menu": "Abrir menu",
-    "notifications": "Notificações"
+    "notifications": "Notificações",
+    "services": "Serviços",
+    "business": "Empresas"
   },
   "footer": {
     "location": "Mobilidade urbana",
@@ -90,7 +92,11 @@
     "privacy": "Privacidade",
     "terms": "Termos",
     "blog": "Blog",
-    "drivers": "Motoristas"
+    "drivers": "Motoristas",
+    "quick_links": "Links",
+    "write_us": "Fale conosco",
+    "anpc_sal": "ANPC: resolução alternativa de litígios (SAL)",
+    "sol": "Resolução de litígios online (SOL)"
   },
   "home": {
     "tagline": "Peça sua viagem. Rápido, seguro e ao melhor preço.",

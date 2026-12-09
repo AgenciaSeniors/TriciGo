@@ -80,7 +80,9 @@
     "logout": "Sign out",
     "close_menu": "Close menu",
     "open_menu": "Open menu",
-    "notifications": "Notifications"
+    "notifications": "Notifications",
+    "services": "Services",
+    "business": "Business"
   },
   "footer": {
     "location": "Urban mobility",
@@ -90,7 +92,11 @@
     "privacy": "Privacy",
     "terms": "Terms",
     "blog": "Blog",
-    "drivers": "Drivers"
+    "drivers": "Drivers",
+    "quick_links": "Links",
+    "write_us": "Write to us",
+    "anpc_sal": "ANPC: alternative dispute resolution (SAL)",
+    "sol": "Online dispute resolution (SOL)"
   },
   "home": {
     "tagline": "Book your ride. Fast, safe, and affordable.",
