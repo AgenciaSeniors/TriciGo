@@ -7,7 +7,9 @@ const fake = vi.hoisted(() => ({
   writes: [] as { values: Row; filters: [string, unknown][] }[],
   unexpected: [] as string[],
   reads: [] as [string, unknown][][],
-  loseClaim: false, processError: false,
+  loseClaim: false, processError: false, creditCommitsThenFails: false, claimError: false, readError: false,
+  // When set, the read after an empty claim waits for it: a test can let another run act in between.
+  beforeReread: null as Promise<void> | null,
   event: {} as { type: string; data: { object: Row } },
   verify: vi.fn(), rpc: vi.fn(), net: vi.fn(),
 }));
@@ -27,25 +29,53 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
       }
       let patch: Row | undefined;
       const filters: [string, unknown][] = [];
+      const preds: ((row: Row) => boolean)[] = [];
+      // The claim's PostgREST `or` filter (claimFilter in _shared/payment-intent-claim.ts):
+      // a claimable status, or a 'processing' row whose lease ended before the cutoff.
+      const orPredicate = (expr: string) => {
+        const m = /^status\.in\.\(([^)]*)\),and\(status\.eq\.processing,updated_at\.lt\."([^"]+)"\)$/.exec(expr);
+        if (!m) throw new Error(`Unexpected or filter: ${expr}`);
+        const statuses = m[1].split(',');
+        const cutoff = m[2];
+        return (row: Row) => statuses.includes(String(row.status))
+          || (row.status === 'processing' && String(row.updated_at) < cutoff);
+      };
       const run = () => {
         if (!patch) fake.reads.push([...filters]);
         if (patch) fake.writes.push({ values: { ...patch }, filters: [...filters] });
         const row = fake.intent;
-        if (!row || filters.some(([k, v]) => Array.isArray(v) ? !v.includes(row[k]) : row[k] !== v)) return [];
+        if (!row) return [];
+        if (filters.some(([k, v]) => k !== 'or' && (Array.isArray(v) ? !v.includes(row[k]) : row[k] !== v))) return [];
+        if (!preds.every(pred => pred(row))) return [];
         if (patch) {
-          // Another execution wins between the initial SELECT and atomic UPDATE.
-          if (fake.loseClaim) return [];
+          // Another execution wins between the initial SELECT and the atomic UPDATE:
+          // it holds the row in 'processing' with a fresh lease.
+          if (fake.loseClaim && patch.status === 'processing') {
+            Object.assign(row, { status: 'processing', updated_at: new Date().toISOString() });
+            return [];
+          }
           Object.assign(row, patch);
         }
         return [{ ...row }];
+      };
+      const result = () => {
+        if (patch && patch.status === 'processing' && fake.claimError) return { data: null, error: { message: 'test claim failed' } };
+        if (!patch && fake.readError && filters.length === 1) return { data: null, error: { message: 'test read failed' } };
+        return { data: run(), error: null };
       };
       const q = {
         select: () => q,
         eq: (k: string, v: unknown) => { filters.push([k, v]); return q; },
         in: (k: string, vs: unknown[]) => { filters.push([k, vs]); return q; },
+        or: (expr: string) => { filters.push(['or', expr]); preds.push(orPredicate(expr)); return q; },
         update: (v: Row) => { patch = v; return q; },
         single: async () => ({ data: run()[0] ?? null, error: null }),
-        then: (ok: (v: unknown) => unknown, fail: (e: unknown) => unknown) => Promise.resolve({ data: run(), error: null }).then(ok, fail),
+        maybeSingle: async () => {
+          if (!patch && fake.beforeReread) await fake.beforeReread;
+          const r = result();
+          return { data: Array.isArray(r.data) ? r.data[0] ?? null : null, error: r.error };
+        },
+        then: (ok: (v: unknown) => unknown, fail: (e: unknown) => unknown) => Promise.resolve(result()).then(ok, fail),
       };
       return q;
     },
@@ -66,6 +96,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   fake.intent = { id: 'intent-1', user_id: 'recipient', amount_usd: 20, amount_cup: 10000, status: 'pending', error_message: 'old failure' };
   fake.writes = []; fake.reads = []; fake.unexpected = []; fake.loseClaim = false; fake.processError = false;
+  fake.creditCommitsThenFails = false; fake.claimError = false; fake.readError = false; fake.beforeReread = null;
   fake.event = { type: 'checkout.session.completed', data: { object: { id: 'cs_test_session', client_reference_id: 'intent-1', payment_status: 'paid' } } };
   fake.verify.mockImplementation(async () => fake.event);
   fake.rpc.mockImplementation(async (fn: string) => {
@@ -74,6 +105,11 @@ beforeEach(() => {
       throw new Error(`Unexpected RPC: ${fn}`);
     }
     expect(fake.intent?.status).toBe('processing');
+    if (fake.creditCommitsThenFails) {
+      // The RPC committed and only its answer was lost.
+      fake.intent!.status = 'completed';
+      return { error: { message: 'test answer lost' } };
+    }
     if (fake.processError) return { error: { message: 'test credit failed' } };
     fake.intent!.status = 'completed';
     return { data: 'ledger-transaction-1', error: null };
@@ -90,6 +126,13 @@ afterAll(() => { vi.unstubAllGlobals(); });
 const call = (method = 'POST', signature: string | null = 'test-signature') => handler(new Request('https://example.supabase.co/functions/v1/process-stripe-webhook', {
   method, headers: signature ? { 'stripe-signature': signature } : {}, ...(method === 'POST' ? { body: '{"signed":"raw body"}' } : {}),
 }));
+const CLAIM_FILTER = expect.stringMatching(/^status\.in\.\(pending,created,failed,expired\),and\(status\.eq\.processing,updated_at\.lt\."[^"]+"\)$/);
+async function ackWithoutCredit_afterCompleted() {
+  fake.rpc.mockClear(); fake.net.mockClear();
+  const res = await call();
+  expect(res.status).toBe(200); expect(await res.json()).toEqual({ received: true });
+  expect(fake.rpc).not.toHaveBeenCalled(); expect(fake.net).not.toHaveBeenCalled();
+}
 async function ackWithoutCredit() {
   const res = await call();
   expect(res.status).toBe(200); expect(await res.json()).toEqual({ received: true });
@@ -130,20 +173,50 @@ describe('process-stripe-webhook handler', () => {
     fake.intent!.status = 'completed';
     await ackWithoutCredit(); expect(fake.writes).toEqual([]); expect(fake.intent!.status).toBe('completed');
   });
-  it('does not credit when a concurrent claim updates zero rows', async () => {
+  async function retryWithoutCredit() {
+    const res = await call();
+    expect(res.status).toBe(503); expect(await res.json()).toEqual({ error: 'intent_processing' });
+    expect(fake.rpc).not.toHaveBeenCalled(); expect(fake.net).not.toHaveBeenCalled();
+  }
+  it('asks Stripe to retry when a concurrent run wins the claim', async () => {
     fake.loseClaim = true;
-    await ackWithoutCredit(); expect(fake.intent!.status).toBe('pending');
+    await retryWithoutCredit(); expect(fake.intent!.status).toBe('processing');
   });
-  it('does not claim an intent already processing', async () => {
+  it('asks Stripe to retry while another run holds a fresh processing lease', async () => {
     fake.intent!.status = 'processing';
-    await ackWithoutCredit(); expect(fake.intent!.status).toBe('processing');
+    fake.intent!.updated_at = new Date(Date.now() - 60_000).toISOString();
+    await retryWithoutCredit(); expect(fake.intent!.status).toBe('processing');
+    expect(fake.writes).toEqual([{ values: { status: 'processing', error_message: null, updated_at: expect.any(String) }, filters: [['id', 'intent-1'], ['or', CLAIM_FILTER]] }]);
+  });
+  it('claims and credits a processing intent whose lease ran out', async () => {
+    fake.intent!.status = 'processing';
+    fake.intent!.updated_at = new Date(Date.now() - 11 * 60_000).toISOString();
+    const res = await call();
+    expect(res.status).toBe(200); expect(await res.json()).toEqual({ received: true });
+    expect(fake.rpc).toHaveBeenCalledTimes(1); expect(fake.intent!.status).toBe('completed');
+  });
+  it('acknowledges an empty claim on a settled intent', async () => {
+    fake.intent!.status = 'refunded';
+    await ackWithoutCredit(); expect(fake.intent!.status).toBe('refunded');
+  });
+  it('returns claim_error and does not credit when the claim query fails', async () => {
+    fake.claimError = true;
+    const res = await call();
+    expect(res.status).toBe(500); expect(await res.json()).toEqual({ error: 'claim_error' });
+    expect(fake.rpc).not.toHaveBeenCalled(); expect(fake.net).not.toHaveBeenCalled();
+  });
+  it('returns claim_status_error when the intent cannot be read after an empty claim', async () => {
+    fake.loseClaim = true; fake.readError = true;
+    const res = await call();
+    expect(res.status).toBe(500); expect(await res.json()).toEqual({ error: 'claim_status_error' });
+    expect(fake.rpc).not.toHaveBeenCalled(); expect(fake.net).not.toHaveBeenCalled();
   });
   it.each(['pending', 'created', 'failed', 'expired'])('claims %s and credits the net amount exactly once through the RPC', async status => {
     fake.intent!.status = status;
     const res = await call();
     expect(res.status).toBe(200); expect(await res.json()).toEqual({ received: true });
     expect(fake.verify).toHaveBeenCalledExactlyOnceWith('{"signed":"raw body"}', 'test-signature', 'whsec_TEST_ONLY');
-    expect(fake.writes).toEqual([{ values: { status: 'processing', error_message: null, updated_at: expect.any(String) }, filters: [['id', 'intent-1'], ['status', ['pending', 'created', 'failed', 'expired']]] }]);
+    expect(fake.writes).toEqual([{ values: { status: 'processing', error_message: null, updated_at: expect.any(String) }, filters: [['id', 'intent-1'], ['or', CLAIM_FILTER]] }]);
     expect(fake.rpc).toHaveBeenCalledExactlyOnceWith('process_recharge_payment', {
       p_payment_intent_id: 'intent-1', p_webhook_payload: { stripe_session_id: 'cs_test_session', amount: 20, currency: 'USD', stripe_status: 'paid' },
     });
@@ -156,10 +229,79 @@ describe('process-stripe-webhook handler', () => {
     await call();
     expect(fake.rpc).toHaveBeenCalledTimes(1); expect(fake.net).toHaveBeenCalledTimes(2);
   });
-  it('returns process_error when the credit RPC fails', async () => {
+  it('returns process_error and gives the claim back to pending when the credit RPC fails', async () => {
     fake.processError = true;
     const res = await call();
     expect(res.status).toBe(500); expect(await res.json()).toEqual({ error: 'process_error', detail: 'test credit failed' });
     expect(fake.rpc).toHaveBeenCalledTimes(1); expect(fake.net).not.toHaveBeenCalled();
+    expect(fake.writes[1]).toEqual({
+      values: { status: 'pending', error_message: 'credit_failed: test credit failed', updated_at: expect.any(String) },
+      filters: [['id', 'intent-1'], ['status', 'processing']],
+    });
+    expect(fake.intent!.status).toBe('pending');
+  });
+  it('credits on the retry after a transient RPC failure', async () => {
+    fake.processError = true;
+    expect((await call()).status).toBe(500);
+    fake.processError = false;
+    const res = await call();
+    expect(res.status).toBe(200); expect(await res.json()).toEqual({ received: true });
+    expect(fake.rpc).toHaveBeenCalledTimes(2); expect(fake.intent!.status).toBe('completed');
+    expect(fake.net).toHaveBeenCalledTimes(2);
+  });
+  it('asks Stripe to retry when the winner gives the claim back between the empty claim and the read', async () => {
+    // Two deliveries at once. A claims and its credit fails; B's claim finds A's fresh lease, and
+    // A puts the row back to pending before B reads it. B must not ACK: that would close the
+    // delivery with no credit. A later delivery credits it once.
+    let failA!: () => void;
+    const creditA = new Promise<void>((resolve) => { failA = resolve; });
+    let readB!: () => void;
+    fake.beforeReread = new Promise<void>((resolve) => { readB = resolve; });
+    let credits = 0;
+    fake.rpc.mockImplementation(async (fn: string) => {
+      if (fn !== 'process_recharge_payment') {
+        fake.unexpected.push(`rpc: ${fn}`);
+        throw new Error(`Unexpected RPC: ${fn}`);
+      }
+      expect(fake.intent?.status).toBe('processing');
+      if (fake.rpc.mock.calls.length === 1) {
+        await creditA;
+        return { error: { message: 'test credit failed' } };
+      }
+      credits += 1;
+      fake.intent!.status = 'completed';
+      return { data: 'ledger-transaction-1', error: null };
+    });
+
+    const a = call();
+    await vi.waitFor(() => expect(fake.rpc).toHaveBeenCalledTimes(1));
+    const b = call();
+    await vi.waitFor(() => expect(fake.writes.filter((w) => w.values.status === 'processing')).toHaveLength(2));
+    expect(fake.intent!.status).toBe('processing');
+
+    failA();
+    const resA = await a;
+    expect(resA.status).toBe(500);
+    expect(fake.intent!.status).toBe('pending');
+
+    readB();
+    const resB = await b;
+    expect(resB.status).toBe(503);
+    expect(await resB.json()).toEqual({ error: 'intent_processing' });
+    expect(credits).toBe(0);
+
+    fake.beforeReread = null;
+    const resC = await call();
+    expect(resC.status).toBe(200);
+    expect(credits).toBe(1);
+    expect(fake.rpc).toHaveBeenCalledTimes(2);
+    expect(fake.intent!.status).toBe('completed');
+  });
+  it('leaves a completed intent completed when only the RPC answer was lost', async () => {
+    fake.creditCommitsThenFails = true;
+    const res = await call();
+    expect(res.status).toBe(500);
+    expect(fake.intent!.status).toBe('completed');
+    await ackWithoutCredit_afterCompleted();
   });
 });

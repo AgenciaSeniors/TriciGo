@@ -41,6 +41,10 @@
     "notifications_blocked_title": "No vas a recibir avisos de viaje",
     "notifications_blocked_subtitle": "Las notificaciones de TriciGo están desactivadas en tu teléfono.",
     "notifications_blocked_action": "Abrir Ajustes",
+    "location_unavailable_title": "No vas a recibir viajes",
+    "location_unavailable_subtitle": "Todavía no tenemos tu ubicación. Revisa que el GPS esté activado y que TriciGo tenga permiso de ubicación.",
+    "location_unavailable_action": "Reintentar",
+    "location_retrying": "Buscando tu ubicación…",
     "ineligible_recharge": "Recargar créditos de viaje",
     "demand_heatmap": "Zonas de demanda",
     "high_demand_area": "Zona de alta demanda",
@@ -260,6 +264,8 @@
     "depart_from_stop": "Continuar desde Parada {{n}}",
     "waypoint_completed": "Parada {{n}} completada",
     "earned_this_ride": "Tarifa del viaje: {{amount}}",
+    "wait_included": "Incluye espera de {{minutes}} min",
+    "wait_included_no_minutes": "Incluye espera",
     "passenger_no_show": "Pasajero no aparece",
     "cancel_no_show": "Cancelar sin cargo",
     "view_preferences": "Ver preferencias",
@@ -764,7 +770,8 @@
     "cat_paquete_pequeno": "Paquete pequeño",
     "cat_paquete_grande": "Paquete grande",
     "cat_fragil": "Frágil",
-    "weight_kg": "{{weight}} kg"
+    "weight_kg": "{{weight}} kg",
+    "measures_cm": "{{length}} × {{width}} × {{height}} cm"
   },
 
   "profile": {
