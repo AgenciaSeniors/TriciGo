@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Pressable, Keyboard } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
@@ -8,6 +8,9 @@ import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { colors } from '@tricigo/theme';
 import { ADDRESS_NOTES_MAX, trimNotes, triggerHaptic } from '@tricigo/utils';
+import type { GeoPoint } from '@tricigo/utils';
+import { useAuthStore } from '@/stores/auth.store';
+import { useRideStore } from '@/stores/ride.store';
 
 interface AddressDetailsSheetProps {
   visible: boolean;
@@ -30,12 +33,23 @@ const QUICK_WORDS = ['Apto', 'Edificio', 'Timbre', 'Portón', 'Frente a', 'Al la
 const TAB_BAR_CLEARANCE = 60;
 
 /**
- * Text typed but neither saved nor cancelled, per endpoint and address. The home
- * screen unmounts the sheet when it closes, so without this a tap outside, Back
- * or a stray tap lost the note (TG-88). In memory only: nothing reaches the
- * driver until "Guardar".
+ * Text typed but neither saved nor cancelled, per account, endpoint and point.
+ * The home screen unmounts the sheet when it closes, so without this a tap
+ * outside, Back or a stray tap lost the note (TG-88). In memory only: nothing
+ * reaches the driver until "Guardar".
  */
 const drafts = new Map<string, string>();
+
+/**
+ * The account keeps another rider on the same phone from seeing the note. The
+ * point is the booking draft's coordinate, not its label: two pins far apart
+ * can share a "Cerca de El Capitolio", and a dragged pin's label changes after
+ * the point does.
+ */
+function draftKeyFor(userId: string, target: 'pickup' | 'dropoff', point: GeoPoint | null, address: string): string {
+  const where = point ? `${point.latitude.toFixed(5)},${point.longitude.toFixed(5)}` : address;
+  return `${userId}|${target}|${where}`;
+}
 
 /**
  * One free-text field per endpoint: number, apartment, landmark, how to get
@@ -45,11 +59,22 @@ const drafts = new Map<string, string>();
  */
 export function AddressDetailsSheet({ visible, target, address, value, onSave, onClose }: AddressDetailsSheetProps) {
   const { t } = useTranslation('rider');
-  const draftKey = `${target}|${address}`;
-  const [text, setText] = useState(() => drafts.get(draftKey) ?? value ?? '');
+  const userId = useAuthStore((s) => s.user?.id ?? '');
+  // The point the sheet describes: index.tsx passes its address from the same draft.
+  const point = useRideStore((s) => s.draft[target]?.location ?? null);
+  const currentKey = draftKeyFor(userId, target, point, address);
+  // Fixed while the sheet is open, so nothing that changes under it (a label
+  // that arrives late) wipes the note being typed.
+  const [draftKey, setDraftKey] = useState(currentKey);
+  const [text, setText] = useState(() => drafts.get(currentKey) ?? value ?? '');
+  const wasVisible = useRef(visible);
   useEffect(() => {
-    if (visible) setText(drafts.get(draftKey) ?? value ?? '');
-  }, [visible, value, draftKey]);
+    if (visible && !wasVisible.current) {
+      setDraftKey(currentKey);
+      setText(drafts.get(currentKey) ?? value ?? '');
+    }
+    wasVisible.current = visible;
+  }, [visible, value, currentKey]);
 
   // The keyboard already covers the tab bar: the gap is only needed without it.
   const [keyboardUp, setKeyboardUp] = useState(false);

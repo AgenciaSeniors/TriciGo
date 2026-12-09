@@ -7,19 +7,23 @@
 // - the buttons keep a gap the height of the tab bar below them, so a tap a bit
 //   low still lands on the sheet, and
 // - a note closed without "Guardar" or "Cancelar" (a tap outside, Back, the
-//   sheet unmounted) comes back when the sheet opens again for the same point.
+//   sheet unmounted) comes back when the sheet opens again for the same point,
+//   for the same account only.
 //
-// The harness mounts and unmounts the sheet the way app/(tabs)/index.tsx does.
+// The harnesses mount and unmount the sheet the way app/(tabs)/index.tsx does.
 // ============================================================
 
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import React, { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { describe, expect, it } from 'vitest';
+import { act } from 'react';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { getButton, getByText, getField, press, renderScreen, typeInto } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { AddressDetailsSheet } from '@/components/AddressDetailsSheet';
+import { useAuthStore } from '@/stores/auth.store';
+import { useRideStore } from '@/stores/ride.store';
 
 const PLACEHOLDER = tr('ride.details_placeholder', { ns: 'rider' });
 
@@ -45,6 +49,46 @@ function Harness({ address, saved, target = 'pickup' }: { address: string; saved
     </View>
   );
 }
+
+/** The sheet over the booking draft, wired as app/(tabs)/index.tsx wires it. */
+function BookingHarness({ target = 'pickup' }: { target?: 'pickup' | 'dropoff' }) {
+  const [open, setOpen] = useState(true);
+  const point = useRideStore((s) => s.draft[target]);
+  const setPickupNotes = useRideStore((s) => s.setPickupNotes);
+  const setDropoffNotes = useRideStore((s) => s.setDropoffNotes);
+  return (
+    <View>
+      <Pressable accessibilityRole="button" onPress={() => setOpen(true)}>
+        <Text>Abrir detalles</Text>
+      </Pressable>
+      <Text>{`Nota guardada: ${point?.notes ?? '(ninguna)'}`}</Text>
+      {open && (
+        <AddressDetailsSheet
+          visible
+          target={target}
+          address={point?.address ?? ''}
+          value={point?.notes ?? null}
+          onSave={(notes) => (target === 'pickup' ? setPickupNotes(notes) : setDropoffNotes(notes))}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </View>
+  );
+}
+
+const RIDER_A = { id: '0b8f1c2e-1111-4a6b-9c3d-000000000a01', full_name: 'Rider A', role: 'customer' };
+const RIDER_B = { id: '0b8f1c2e-2222-4a6b-9c3d-000000000b02', full_name: 'Rider B', role: 'customer' };
+const PRADO = { latitude: 23.13802, longitude: -82.35917 };
+const CAPITOLIO_EAST = { latitude: 23.13511, longitude: -82.35815 };
+
+function signIn(user: typeof RIDER_A) {
+  act(() => useAuthStore.getState().setUser(user as never));
+}
+
+beforeEach(() => {
+  useRideStore.getState().resetAll();
+  signIn(RIDER_A);
+});
 
 function noteField(): HTMLTextAreaElement {
   return getField(PLACEHOLDER) as HTMLTextAreaElement;
@@ -139,5 +183,54 @@ describe('driver notes sheet', () => {
     expect(save.compareDocumentPosition(clearance!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(clearance!.closest('[style*="max-height"]')).toBe(noteField().closest('[style*="max-height"]'));
     expect(parseFloat(getComputedStyle(clearance!).height)).toBeGreaterThanOrEqual(tabBarHeight());
+  });
+
+  it('a kept note never shows to another account on the same phone', async () => {
+    useRideStore.getState().setPickup('Prado 101, Centro Habana', PRADO);
+    const first = await renderScreen(BookingHarness, {});
+    await typeInto(noteField(), 'Llave debajo de la maceta');
+    await press(backdrop());
+    await first.unmount();
+
+    signIn(RIDER_B);
+    const other = await renderScreen(BookingHarness, {});
+    expect(noteField().value).toBe('');
+    await other.unmount();
+
+    signIn(RIDER_A);
+    await renderScreen(BookingHarness, {});
+    expect(noteField().value).toBe('Llave debajo de la maceta');
+  });
+
+  it('two points with the same label keep their own notes', async () => {
+    // A dragged pin with no street nearby is labelled after the nearest landmark.
+    useRideStore.getState().setPickup('Cerca de El Capitolio', PRADO);
+    const first = await renderScreen(BookingHarness, {});
+    await typeInto(noteField(), 'Portón verde');
+    await press(backdrop());
+    await first.unmount();
+
+    useRideStore.getState().setPickup('Cerca de El Capitolio', CAPITOLIO_EAST);
+    const other = await renderScreen(BookingHarness, {});
+    expect(noteField().value).toBe('');
+    await other.unmount();
+
+    useRideStore.getState().setPickup('Cerca de El Capitolio', PRADO);
+    await renderScreen(BookingHarness, {});
+    expect(noteField().value).toBe('Portón verde');
+  });
+
+  it('a label that arrives while the sheet is open keeps the note being typed', async () => {
+    // After a drag the point moves at once and its label follows up to 3 s later.
+    useRideStore.getState().setPickup('Prado 101, Centro Habana', PRADO);
+    await renderScreen(BookingHarness, {});
+    await typeInto(noteField(), 'Edificio azul');
+
+    act(() => useRideStore.getState().setEndpointAddress('pickup', 'Prado 103, Centro Habana'));
+    expect(noteField().value).toBe('Edificio azul');
+
+    await press(backdrop());
+    await reopen();
+    expect(noteField().value).toBe('Edificio azul');
   });
 });
