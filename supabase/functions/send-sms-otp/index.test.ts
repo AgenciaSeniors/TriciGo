@@ -640,21 +640,53 @@ describe('send-sms-otp through Digits Cloud (_shared/digits.ts)', () => {
     expect(db.inserted.find((r) => r.provider === 'digits')).toMatchObject({ request_id: 'msg-1', status: 'sent' });
   });
 
-  // Cross-review R1-01: the 10 s limit covers the acceptance, never the bookkeeping after it.
+  // Cross-review R1-01: the provider's time limit covers the acceptance, never the bookkeeping after it.
   it('counts the code as sent when Digits accepted and the sms_deliveries insert never finishes: no D7, no refund', async () => {
+    const { DIGITS_SEND_TIMEOUT_MS } = await import('../_shared/sms.ts');
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
       db.hangInsertTables.add('sms_deliveries');
       db.tables.platform_config.push({ key: 'sms_routes', value: ROUTES });
       const pending = send();
-      // Digits answered and the insert started: only then let the 10 s limit pass.
+      // Digits answered and the insert started: only then let its time limit pass.
       await vi.waitFor(() => expect(db.hungInserts).toBe(1));
-      await vi.advanceTimersByTimeAsync(10_000);
+      await vi.advanceTimersByTimeAsync(DIGITS_SEND_TIMEOUT_MS);
       const res = await pending;
       expect(res.status).toBe(200);
       expect(fetchSpy).toHaveBeenCalledTimes(1);
       expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
       expect(limiter.refundRateLimit).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // 2026-12-06 12:08 UTC: Digits took more than 10 s to accept the first send after the deploy, the limit cut it,
+  // and the code also went out through D7 (paid twice; Digits delivered it, with no sms_deliveries row).
+  it('waits for Digits when it takes 12 s to accept, instead of also sending the code through D7', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      db.tables.platform_config.push({ key: 'sms_routes', value: ROUTES });
+      fetchSpy.mockImplementation((_url, init) =>
+        new Promise<Response>((resolve, reject) => {
+          const signal = (init as RequestInit | undefined)?.signal;
+          const timer = setTimeout(
+            () => resolve(new Response(JSON.stringify(digitsAnswer.json), { status: digitsAnswer.status })),
+            12_000,
+          );
+          signal?.addEventListener('abort', () => {
+            clearTimeout(timer);
+            reject(new DOMException('The signal has been aborted', 'AbortError'));
+          });
+        }),
+      );
+      const pending = send();
+      await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+      await vi.advanceTimersByTimeAsync(12_000);
+      const res = await pending;
+      expect(res.status).toBe(200);
+      expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
+      expect(db.inserted.find((r) => r.provider === 'digits')).toMatchObject({ request_id: 'msg-1', status: 'sent' });
     } finally {
       vi.useRealTimers();
     }
