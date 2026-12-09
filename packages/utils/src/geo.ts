@@ -1377,7 +1377,7 @@ async function fetchETAsOSRM(
  * Parse a Directions route (Mapbox or OSRM — identical shape with
  * `geometries=geojson&steps=true`) into a NavigationRouteResult. The last step
  * of each NON-final leg is the "arrive" at passenger waypoint `legIndex`, so
- * it's tagged with `waypoint_index` for the "Llegaste a la Parada N" voice cue.
+ * it's tagged with `waypoint_index` for the "Estás llegando a la Parada N" voice cue.
  */
 export function parseNavigationRoute(route: {
   geometry?: { coordinates?: [number, number][] };
