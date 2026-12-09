@@ -431,6 +431,7 @@ export default function ReviewScreen() {
           onPress={handleSubmit}
           loading={submitting}
           disabled={submitting || requiredUploaded < requiredTotal || !driverProfileId || !termsAccepted}
+          forceDark
         />
         {/* UX: when Submit is disabled because docs are missing, say so
              explicitly. Previously the button just looked grayed out with
