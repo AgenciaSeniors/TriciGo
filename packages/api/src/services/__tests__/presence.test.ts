@@ -1,12 +1,12 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import type { SearchingDriverPresence } from '@tricigo/types';
+import type { DriverAcceptedBroadcast, SearchingDriverPresence } from '@tricigo/types';
 
 // presenceService against a fake Supabase client whose channels behave like realtime-js 2.99.1:
 // track() and untrack() reject when the channel has never joined (RealtimeChannel._push throws
 // "tried to push 'presence' to '…' before joining"), and the channel only joins after
 // realtime.setAuth() resolves and subscribe() reports SUBSCRIBED.
 //
-// track and untrack are plain functions that only record their calls in a vi.fn: a vi.fn that
+// track, untrack and send are plain functions that only record their calls in a vi.fn: a vi.fn that
 // returns a promise attaches its own handlers to it (to record the settled result), so a
 // rejection it returns would never count as unhandled and the check after each test would pass.
 //
@@ -27,9 +27,11 @@ interface FakeChannel {
   tracked: Mock<(presence: unknown) => void>;
   /** Records each untrack() call. */
   untracked: Mock<() => void>;
-  /** The next presence push rejects with this, like a push that times out. */
+  /** The next push rejects with this, like a push that times out or a socket that throws. */
   failNextPush: string | null;
-  send: ReturnType<typeof vi.fn>;
+  send: (message: unknown) => Promise<string>;
+  /** Records each send() call. */
+  sent: Mock<(message: unknown) => void>;
   on: ReturnType<typeof vi.fn>;
   presenceState: () => Record<string, unknown[]>;
 }
@@ -38,6 +40,10 @@ const fake = vi.hoisted(() => ({
   channels: [] as unknown[],
   created: [] as unknown[],
   auths: [] as Array<{ resolve: () => void }>,
+  /** Every channel removeChannel() was called with. */
+  removals: [] as unknown[],
+  /** removeChannel() rejects, like a socket that throws while it sends phx_leave. */
+  failRemovals: false,
 }));
 
 function newChannel(topic: string): FakeChannel {
@@ -72,7 +78,11 @@ function newChannel(topic: string): FakeChannel {
     tracked: vi.fn(),
     untracked: vi.fn(),
     failNextPush: null,
-    send: vi.fn(async () => 'ok'),
+    send: (message: unknown) => {
+      ch.sent(message);
+      return push();
+    },
+    sent: vi.fn(),
     on: vi.fn(() => ch),
     presenceState: () => ({}),
   };
@@ -92,6 +102,8 @@ vi.mock('../../client', () => ({
       return ch;
     },
     removeChannel: async (ch: FakeChannel) => {
+      fake.removals.push(ch);
+      if (fake.failRemovals) throw 'socket closed while leaving';
       fake.channels = (fake.channels as FakeChannel[]).filter((c) => c !== ch);
       ch.state = 'closed';
       return 'ok';
@@ -109,7 +121,9 @@ const onUnhandled = (reason: unknown) => unhandled.push(reason);
 beforeAll(() => process.on('unhandledRejection', onUnhandled));
 afterAll(() => process.off('unhandledRejection', onUnhandled));
 
-const flush = () => new Promise((r) => setTimeout(r, 0));
+// Kept from before any test fakes the timers, so flush() always lets real time pass.
+const realSetTimeout = setTimeout;
+const flush = () => new Promise((r) => realSetTimeout(r, 0));
 const created = () => fake.created as FakeChannel[];
 const presence = (lat: number): SearchingDriverPresence => ({
   driverId: 'd1',
@@ -130,10 +144,12 @@ const join = (ch: FakeChannel) => {
 };
 
 beforeEach(() => {
+  fake.failRemovals = false;
   presenceService.cleanupAll();
   fake.channels = [];
   fake.created = [];
   fake.auths = [];
+  fake.removals = [];
   unhandled.length = 0;
 });
 afterEach(async () => {
@@ -237,5 +253,68 @@ describe('presenceService, rider side', () => {
     presenceService.subscribeToSearchingDrivers('r1', vi.fn(), vi.fn());
     await authorize();
     expect(created()[0]!.subscribe).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('presenceService, the accept broadcast', () => {
+  const accepted: DriverAcceptedBroadcast = {
+    type: 'driver_accepted',
+    driverId: 'd1',
+    name: 'Ana',
+    avatarUrl: null,
+    vehicleType: 'moto_standard',
+    rating: 4.9,
+    location: { latitude: 23.1, longitude: -82.3 },
+    vehicleMake: null,
+    vehicleModel: null,
+    vehicleColor: null,
+    vehiclePlate: null,
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('a temporary channel whose removal fails after the broadcast is not left unhandled', async () => {
+    fake.failRemovals = true;
+    presenceService.broadcastDriverAccepted('r1', accepted);
+    await authorize();
+    const [ch] = created();
+    join(ch!);
+    expect(ch!.sent).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(10_000);
+    expect(fake.removals).toEqual([ch]);
+  });
+
+  it('a temporary channel that never joins, and whose removal fails, is not left unhandled', async () => {
+    fake.failRemovals = true;
+    presenceService.broadcastDriverAccepted('r1', accepted);
+    await authorize();
+    const [ch] = created();
+    vi.advanceTimersByTime(10_000);
+    expect(ch!.sent).not.toHaveBeenCalled();
+    expect(fake.removals).toEqual([ch]);
+  });
+
+  it('a broadcast that fails on the temporary channel is not left unhandled', async () => {
+    presenceService.broadcastDriverAccepted('r1', accepted);
+    await authorize();
+    const [ch] = created();
+    ch!.failNextPush = 'socket closed';
+    join(ch!);
+    expect(ch!.sent).toHaveBeenCalledTimes(1);
+  });
+
+  it('a broadcast that fails on the open channel is not left unhandled', async () => {
+    presenceService.joinRideSearch('r1', presence(23.1));
+    await authorize();
+    const [ch] = created();
+    join(ch!);
+    ch!.failNextPush = 'socket closed';
+    presenceService.broadcastDriverAccepted('r1', accepted);
+    expect(ch!.sent).toHaveBeenCalledTimes(1);
   });
 });

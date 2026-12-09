@@ -168,11 +168,13 @@ export const presenceService = {
   ): void {
     const channel = activeChannels.get(rideId);
     if (channel) {
-      channel.send({
-        type: 'broadcast',
-        event: 'driver_accepted',
-        payload: data,
-      });
+      quiet(
+        channel.send({
+          type: 'broadcast',
+          event: 'driver_accepted',
+          payload: data,
+        }),
+      );
       return;
     }
 
@@ -184,7 +186,7 @@ export const presenceService = {
 
     // Safety: clean up temp channel regardless of subscription outcome
     const cleanupTimeout = setTimeout(() => {
-      supabase.removeChannel(tempChannel);
+      quiet(supabase.removeChannel(tempChannel));
     }, 5000);
 
     supabase.realtime
@@ -192,15 +194,17 @@ export const presenceService = {
       .then(() =>
         tempChannel.subscribe((status) => {
           if (status === 'SUBSCRIBED') {
-            tempChannel.send({
-              type: 'broadcast',
-              event: 'driver_accepted',
-              payload: data,
-            });
+            quiet(
+              tempChannel.send({
+                type: 'broadcast',
+                event: 'driver_accepted',
+                payload: data,
+              }),
+            );
             // Clean up after a short delay (cancel the safety timeout)
             clearTimeout(cleanupTimeout);
             setTimeout(() => {
-              supabase.removeChannel(tempChannel);
+              quiet(supabase.removeChannel(tempChannel));
             }, 2000);
           }
         }),
