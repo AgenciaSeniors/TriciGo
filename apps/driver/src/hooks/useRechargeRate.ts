@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
-import { walletService } from '@tricigo/api';
+import { serverNowMs, walletService } from '@tricigo/api';
 import { rechargeRateMaxAgeHours, usableRechargeRate } from '@/lib/rechargeCredit';
 import { useRefreshOnFocus } from './useRefreshOnFocus';
 
@@ -33,7 +33,10 @@ export function useRechargeRate(): RechargeRate {
         walletService.getConfigValue('exchange_rate_max_age_hours').catch(() => null),
       ]);
       if (attempt !== loadRef.current) return;
-      const rate = usableRechargeRate(row, rechargeRateMaxAgeHours(maxAge), Date.now());
+      // The server's time, not the phone's: a phone clock set days off would
+      // otherwise call a fresh rate stale (serverClock.ts reads it from the
+      // Date header of every Supabase response, this one included).
+      const rate = usableRechargeRate(row, rechargeRateMaxAgeHours(maxAge), serverNowMs());
       setState(rate == null ? { status: 'unavailable' } : { status: 'ready', rate });
     } catch {
       if (attempt !== loadRef.current) return;

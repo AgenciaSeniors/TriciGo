@@ -10,7 +10,8 @@
 // request fails, the screen shows no number at all: never a default rate.
 // ============================================================
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
 import { getField, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
@@ -38,6 +39,9 @@ const DRIVER = {
 } as const;
 
 const AMOUNT_FIELD = 'Monto personalizado (USD)';
+// Under the test's own 5 s, so a check that fails ends in its own test
+// instead of leaving the wait running into the next one.
+const WAIT = 2000;
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
 
 let backend: FakeSupabase;
@@ -70,6 +74,11 @@ function showsNoCredit() {
   expect(text).not.toContain('1 USD =');
 }
 
+afterEach(() => {
+  vi.useRealTimers();
+  resetServerClock();
+});
+
 beforeEach(async () => {
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
@@ -83,7 +92,7 @@ describe('driver recharge: CUP for each amount', () => {
     backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [rateRow(695)]));
     await renderScreen(RechargeScreen);
 
-    await waitFor(() => expect(screenText()).toContain('≈ 13,900 CUP'));
+    await waitFor(() => expect(screenText()).toContain('≈ 13,900 CUP'), WAIT);
     for (const cup of ['13,900', '34,750', '69,500', '139,000']) {
       expect(screenText()).toContain(`≈ ${cup} CUP`);
     }
@@ -94,7 +103,7 @@ describe('driver recharge: CUP for each amount', () => {
   it('a typed amount shows its CUP, rounded like the server, and the rate', async () => {
     backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [rateRow('662.5')]));
     await renderScreen(RechargeScreen);
-    await waitFor(() => expect(screenText()).toContain('≈ 13,250 CUP'));
+    await waitFor(() => expect(screenText()).toContain('≈ 13,250 CUP'), WAIT);
 
     await typeInto(getField(AMOUNT_FIELD), '20.01');
 
@@ -106,7 +115,7 @@ describe('driver recharge: CUP for each amount', () => {
   it('an amount the server would refuse (below $20) gets no CUP', async () => {
     backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [rateRow(695)]));
     await renderScreen(RechargeScreen);
-    await waitFor(() => expect(screenText()).toContain('≈ 13,900 CUP'));
+    await waitFor(() => expect(screenText()).toContain('≈ 13,900 CUP'), WAIT);
 
     await typeInto(getField(AMOUNT_FIELD), '5');
 
@@ -119,7 +128,23 @@ describe('driver recharge: CUP for each amount', () => {
     maxAgeConfig(48);
     await renderScreen(RechargeScreen);
 
-    await waitFor(() => expect(screenText()).toContain('≈ 13,900 CUP'));
+    await waitFor(() => expect(screenText()).toContain('≈ 13,900 CUP'), WAIT);
+  });
+});
+
+describe("driver recharge: the rate's age is measured on the server's clock", () => {
+  it('a phone clock days behind still shows the CUP of a fresh rate', async () => {
+    const serverNow = Date.now();
+    backend.onPath('/rest/v1/exchange_rates', (req) =>
+      restRowsResponse(req, [rateRow(695, new Date(serverNow - 3_600_000).toISOString())]),
+    );
+    // The phone reads ten days earlier; the app learns the server's time from
+    // the Date header of its Supabase responses (serverClock.ts).
+    vi.useFakeTimers({ toFake: ['Date'], now: serverNow - 10 * 86_400_000, shouldAdvanceTime: true });
+    noteServerDate(new Date(serverNow).toUTCString());
+    await renderScreen(RechargeScreen);
+
+    await waitFor(() => expect(screenText()).toContain('≈ 13,900 CUP'), WAIT);
   });
 });
 
@@ -129,19 +154,19 @@ describe('driver recharge: no CUP without a usable rate', () => {
     backend.onPath('/rest/v1/exchange_rates', () => new Promise<Response>((resolve) => { answer = resolve; }));
     await renderScreen(RechargeScreen);
     await typeInto(getField(AMOUNT_FIELD), '20');
-    await waitFor(() => expect(rateReads()).toHaveLength(1));
+    await waitFor(() => expect(rateReads()).toHaveLength(1), WAIT);
 
     expect(screenText()).toContain('Pagarás $20.60 USD');
     showsNoCredit();
 
     answer(json(rateRow(695)));
-    await waitFor(() => expect(screenText()).toContain(estimate('13,900 CUP')));
+    await waitFor(() => expect(screenText()).toContain(estimate('13,900 CUP')), WAIT);
   });
 
   it('a failed request shows no CUP (no default rate)', async () => {
     backend.onPath('/rest/v1/exchange_rates', () => json({ message: 'upstream timeout' }, { status: 500 }));
     await renderScreen(RechargeScreen);
-    await waitFor(() => expect(rateReads()).toHaveLength(1));
+    await waitFor(() => expect(rateReads()).toHaveLength(1), WAIT);
     await typeInto(getField(AMOUNT_FIELD), '20');
 
     expect(screenText()).toContain('Pagarás $20.60 USD');
@@ -151,7 +176,7 @@ describe('driver recharge: no CUP without a usable rate', () => {
   it('no current rate shows no CUP', async () => {
     backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, []));
     await renderScreen(RechargeScreen);
-    await waitFor(() => expect(rateReads()).toHaveLength(1));
+    await waitFor(() => expect(rateReads()).toHaveLength(1), WAIT);
     await typeInto(getField(AMOUNT_FIELD), '50');
 
     showsNoCredit();
@@ -160,7 +185,7 @@ describe('driver recharge: no CUP without a usable rate', () => {
   it('a rate older than the window (24 h by default) shows no CUP', async () => {
     backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [rateRow(695, hoursAgo(25))]));
     await renderScreen(RechargeScreen);
-    await waitFor(() => expect(rateReads()).toHaveLength(1));
+    await waitFor(() => expect(rateReads()).toHaveLength(1), WAIT);
     await typeInto(getField(AMOUNT_FIELD), '50');
 
     showsNoCredit();
