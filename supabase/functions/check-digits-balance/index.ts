@@ -35,6 +35,7 @@ import { fetchDigitsBalance } from '../_shared/digits-balance.ts';
 import {
   assessBalance,
   decideBalanceAlert,
+  isBalanceLevel,
   isTopUp,
   type AlertKind,
   type BalanceLevel,
@@ -226,10 +227,15 @@ Deno.serve(async (req) => {
   // ── Avisar cuando empeora, al recuperarse y como recordatorio ─────────────────
   const lastAlertMs = Date.parse(cfgVal(rows, 'sms_digits_balance_alerted_at') ?? '');
   const alertedStatus = cfgVal(rows, 'sms_digits_balance_alerted_status');
+  // Lo último que se le dijo al equipo. Sin registro, no se le dijo nada: este vigilante no tiene
+  // filas de antes de existir, y el estado previo no lo reemplaza (es el de una corrida cuyos
+  // correos pudieron fallar todos, y una "recuperación" anunciaría el fin de un aviso que nadie
+  // recibió). decideBalanceAlert solo cae al estado previo cuando no recibe un nivel.
+  const told = isBalanceLevel(alertedStatus) ? alertedStatus : 'ok';
   const { kind, baseline, restartReminders } = decideBalanceAlert({
     level: status,
     prevStatus,
-    alertedStatus,
+    alertedStatus: told,
     lastAlertMs,
     nowMs,
     realertHours,

@@ -262,6 +262,41 @@ describe('check-digits-balance (TG-37)', () => {
     expect(body.detail.join(' ')).toContain('stamp');
   });
 
+  // Cross-review attempt 2 (R1-01): the first alert never went out, so the previous status is
+  // not what the team was told. While still low the alert goes out again, as an alert.
+  it('after a first alert that never went out, the next run sends the alert, not a reminder', async () => {
+    db.config.set('sms_digits_balance_status', 'ok');
+    sendEmailOk = false;
+    balance = 2.9;
+    await run();
+    expect(db.config.has('sms_digits_balance_alerted_status')).toBe(false);
+    expect(db.config.get('sms_digits_balance_status')).toBe('low');
+
+    sendEmailOk = true;
+    emails = [];
+    vi.setSystemTime(NOW + 30 * 60_000);
+    const again = await run();
+    expect(again.body.alert).toBe('escalation');
+    expect(emails[0].subject).toBe('[TriciGo] Saldo de Digits bajo: recarga antes de que los +536 dejen de recibir el código');
+    expect(db.config.get('sms_digits_balance_alerted_status')).toBe('low');
+  });
+
+  it('no recovery is sent for an alert that never went out', async () => {
+    db.config.set('sms_digits_balance_status', 'ok');
+    sendEmailOk = false;
+    balance = 2.9;
+    await run();
+
+    sendEmailOk = true;
+    emails = [];
+    vi.setSystemTime(NOW + 30 * 60_000);
+    balance = 20;
+    const back = await run();
+    expect(back.body.alert).toBeNull();
+    expect(emails).toEqual([]);
+    expect(db.config.get('sms_digits_balance_alerted_status')).toBe('ok');
+  });
+
   it('emails the recovery once', async () => {
     db.config.set('sms_digits_balance_status', 'empty');
     db.config.set('sms_digits_balance_alerted_status', 'empty');
