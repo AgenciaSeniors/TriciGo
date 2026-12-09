@@ -478,16 +478,23 @@ rm .pr-body-temp.md
 
 Igual para `git commit` con mensajes largos: `git commit -F .commit-msg-temp.txt` y borrar después.
 
-### Convención i18n para keys de a11y nuevos
+### Claves i18n: en la app del pasajero, toda clave está en es, en y pt (TG-92)
 
-Para labels de a11y de toggles/botones añadidos recientemente (post-2026-04), el codebase usa `t('key', { defaultValue: '…' })` **sin** entrada en los JSON de locale. Solo se popularán los JSON cuando una traducción real (no equivalente al fallback en español) sea necesaria. Esto evita commits gigantes para cada label trivial.
+**En la app del pasajero (`apps/client`), toda clave que se usa está en `es`, `en` y `pt`**, también las etiquetas de accesibilidad. Con `fallbackLng: 'es'`, una clave que no está en ningún JSON muestra el español del `defaultValue` en inglés y en portugués, y nada falla. El 2026-12-06 pasaba con 236 claves (cuenta corporativa, errores al pedir un viaje, conductor sin GPS, SOS, chat, recibo, Soporte).
 
-Ejemplos en uso:
-- `home.popular_zones_toggle` (N5)
-- `home.simple_map_toggle` (V4)
-- `home.disable_auto_accept` (auto-accept)
+Lo exige `apps/client/src/__tests__/i18nKeys.test.ts`. Lee `app/` y `src/` con el compilador de TypeScript y resuelve el namespace de cada `t()` como i18next:
+- el `useTranslation('ns')` del componente, alias incluidos (`{ t: tc }`); un mismo archivo puede tener componentes con namespaces distintos (`rides.tsx`);
+- el prefijo `ns:` en la clave o la opción `{ ns }` ganan;
+- `i18next.t` e `i18n.t` usan `common`;
+- con `count`, la clave existe si existen sus formas `_one` y `_other`.
 
-Para keys de copy real (titles, body text de banners), seguir agregándolos a los 3 locales (es/en/pt) — esos sí se traducen.
+Falla si falta una clave en un idioma, si los idiomas no tienen los mismos `{{valores}}`, si la llamada no pasa un valor que el texto usa, o si un `defaultValue` es una plantilla `${}`, que no se puede traducir: el texto va al JSON con `{{valor}}`. La pantalla de Soporte tiene además una prueba que la renderiza en inglés y en portugués (`src/screens/__tests__/support.screen.test.tsx`).
+
+- **El `defaultValue` puede quedarse** (la mayoría de las llamadas lo tienen), pero no reemplaza la entrada en los JSON. Si una clave se usa en dos lugares, el texto es uno solo: dos textos distintos son dos claves.
+- **Un helper que recibe el `t` de quien llama nombra el namespace en cada clave** (`t('common:wallet.txn_recharge')`). Las pantallas de flota traducen con `driver` y les pasan su `t` a `ensurePickerPermission`, cuyas claves están en `common`: el aviso de permiso de la foto de la licencia salía en español. Sin el prefijo, la prueba pide el namespace.
+- **Una clave que llega a `t` desde una constante** va en una propiedad `*Key` (`labelKey`, `qKey`) o en un `key:` con puntos, y la prueba la revisa con el namespace del archivo. Si el archivo no tiene `useTranslation`, se agrega a `KEY_MODULES` de la prueba.
+- **No revisa las claves armadas en tiempo de ejecución** (`` t(`service_type.${slug}`) ``).
+- **El conductor (`apps/driver`) y la web todavía siguen la convención vieja**, sin esta prueba: las etiquetas triviales de accesibilidad van solo con `defaultValue` (por ejemplo `home.simple_map_toggle` y `home.disable_auto_accept` del conductor), y el texto real, en los tres JSON. Con el mismo escaneo, al conductor le faltaban 319 claves en 392 llamadas el 2026-12-09.
 
 ### Eslint: warnings react-hooks/exhaustive-deps preexistentes
 

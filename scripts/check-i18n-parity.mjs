@@ -15,6 +15,10 @@
 // A defaultValue means the string still renders, so nothing ever breaks loudly.
 // That is exactly why this needs a check rather than a code review.
 //
+// The passenger app left that convention after its 236 missing keys (TG-92):
+// apps/client/src/__tests__/i18nKeys.test.ts fails when a key it uses is not in
+// es, en and pt. The driver app and the web still follow it.
+//
 // WHAT IT CHECKS
 // Spanish is the source of truth (the product's primary language). For every
 // namespace file, every key present in es/ must be present in en/ and pt/.
@@ -215,9 +219,10 @@ if (missing.length > 0) {
   console.error(`\n✖ ${missing.length} Spanish key(s) have no translation:\n`);
   for (const m of missing) console.error(`  ${m}`);
   console.error(
-    '\nAdd them to the locale files above. If the string is a throwaway label, keep it\n' +
-      "out of es/ too and rely on t('key', { defaultValue: '…' }) instead — the point is\n" +
-      'that es/ and en/pt agree on what counts as real copy.\n',
+    '\nAdd them to the locale files above. If the string is a throwaway label of the\n' +
+      "driver app or the web, keep it out of es/ too and rely on t('key', { defaultValue: '…' })\n" +
+      'instead — the point is that es/ and en/pt agree on what counts as real copy. The\n' +
+      'passenger app has no throwaway labels: its test wants every key in the three files.\n',
   );
 }
 
