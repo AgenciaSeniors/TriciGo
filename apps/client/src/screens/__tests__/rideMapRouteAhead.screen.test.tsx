@@ -245,6 +245,21 @@ describe('rider ride map: only the route still ahead is drawn (TG-69)', () => {
     // The whole trip is still ahead of the rider, so it is drawn whole.
     expect(shapeCoordinates('route')).toEqual(TRIP_ROUTE);
   });
+
+  // TG-82: a point without coordinates in the LineString makes the native
+  // source fail. A route that is cut drops it in routeAheadOf; one that is not
+  // cut (before the pickup, the ride detail's trail) has to lose it too.
+  it.each(['driver_en_route', 'in_progress'])('never hands the map a route point without coordinates (%s)', async (status) => {
+    const unreadable = {} as Point;
+    const route = [TRIP_ROUTE[0]!, unreadable, ...TRIP_ROUTE.slice(1)];
+    await renderScreen(TripMap, { status, start: PICKUP, route });
+
+    await waitFor(() => expect(shapeCoordinates('route')).toHaveLength(TRIP_ROUTE.length), 2500);
+    const line = shapeCoordinates('route')!;
+    for (const p of line) expect(Number.isFinite(p.latitude) && Number.isFinite(p.longitude)).toBe(true);
+    expect(line[line.length - 1]).toEqual(DROPOFF);
+  });
+
   it('after missed positions, the line catches up with the vehicle past a loop (review F1)', async () => {
     await renderScreen(TripMap, { status: 'in_progress', start: xy(0, 0), route: LOOP });
     // At the start the whole loop is ahead.
