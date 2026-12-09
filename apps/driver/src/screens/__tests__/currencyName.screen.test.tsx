@@ -15,7 +15,7 @@ import {
   restRowsResponse,
   type FakeSupabase,
 } from '@tricigo/screen-test/fakeSupabase';
-import { setSearchParams } from 'expo-router';
+import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useDriverRideStore } from '@/stores/ride.store';
