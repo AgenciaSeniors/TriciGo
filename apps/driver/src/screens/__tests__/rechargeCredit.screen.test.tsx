@@ -1,0 +1,168 @@
+// ============================================================
+// Driver recharge (app/wallet/recharge.tsx): how many CUP each amount gives (TG-111).
+//
+// The screen offered $20, $50, $100 and $200 and never said how many CUP of
+// TriciCoin the driver receives. It now shows the estimate under each preset
+// and for a typed amount, with the rate and the rounding the server uses
+// (create-netopia-payment-intent: Math.round(amount_usd × current rate)). The
+// server reads the rate again when the payment starts, so it is labelled as
+// approximate. While the rate loads, or when it is missing, stale or the
+// request fails, the screen shows no number at all: never a default rate.
+// ============================================================
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { getField, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import {
+  emptyRestResponse,
+  installFakeSupabase,
+  json,
+  restRowsResponse,
+  type FakeRequest,
+  type FakeSupabase,
+} from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+import { useAuthStore } from '@/stores/auth.store';
+import RechargeScreen from '../../../app/wallet/recharge';
+
+vi.mock('@/components/NetopiaCheckout', () => ({
+  useNetopiaCheckout: () => ({ present: vi.fn(), prewarm: vi.fn(), checkoutElement: null }),
+  PaymentLoadingOverlay: () => null,
+}));
+
+const DRIVER = {
+  id: '22222222-2222-4222-8222-222222222222',
+  phone: '+5350000002',
+  full_name: 'Conductor Prueba',
+  role: 'driver',
+  is_active: true,
+} as const;
+
+const AMOUNT_FIELD = 'Monto personalizado (USD)';
+const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+
+let backend: FakeSupabase;
+
+function rateRow(usd_cup_rate: number | string, fetched_at = hoursAgo(1)) {
+  return { id: 'rate-1', source: 'eltoque_api', usd_cup_rate, fetched_at, is_current: true, created_at: fetched_at };
+}
+
+/** platform_config.exchange_rate_max_age_hours, or no row. */
+function maxAgeConfig(value: number | null) {
+  backend.onPath('/rest/v1/platform_config', (req) =>
+    restRowsResponse(req, value != null && req.path.includes('exchange_rate_max_age_hours') ? [{ value }] : []),
+  );
+}
+
+function rateReads(): FakeRequest[] {
+  return backend.requests.filter((r) => r.path.startsWith('/rest/v1/exchange_rates'));
+}
+
+function estimate(cup: string): string {
+  return tr('wallet.recharge_credit_estimate', { ns: 'driver', cup });
+}
+
+const ESTIMATE_PREFIX = () => estimate('').trim().split(' ').slice(0, 2).join(' ');
+
+function showsNoCredit() {
+  const text = screenText();
+  expect(text).not.toContain('≈');
+  expect(text).not.toContain(ESTIMATE_PREFIX());
+  expect(text).not.toContain('1 USD =');
+}
+
+beforeEach(async () => {
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  maxAgeConfig(null);
+  useAuthStore.getState().setUser(DRIVER as never);
+  await backend.signIn(DRIVER);
+});
+
+describe('driver recharge: CUP for each amount', () => {
+  it('shows the CUP under every preset, from the current rate', async () => {
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [rateRow(695)]));
+    await renderScreen(RechargeScreen);
+
+    await waitFor(() => expect(screenText()).toContain('≈ 13,900 CUP'));
+    for (const cup of ['13,900', '34,750', '69,500', '139,000']) {
+      expect(screenText()).toContain(`≈ ${cup} CUP`);
+    }
+    // Only the current row is read, like the server.
+    expect(rateReads()[0]!.path).toContain('is_current=eq.true');
+  });
+
+  it('a typed amount shows its CUP, rounded like the server, and the rate', async () => {
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [rateRow('662.5')]));
+    await renderScreen(RechargeScreen);
+    await waitFor(() => expect(screenText()).toContain('≈ 13,250 CUP'));
+
+    await typeInto(getField(AMOUNT_FIELD), '20.01');
+
+    // 20.01 × 662.5 = 13,256.625 → 13,257
+    expect(screenText()).toContain(estimate('13,257 CUP'));
+    expect(screenText()).toContain(tr('wallet.recharge_credit_rate_note', { ns: 'driver', rate: '662.5' }));
+  });
+
+  it('an amount the server would refuse (below $20) gets no CUP', async () => {
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [rateRow(695)]));
+    await renderScreen(RechargeScreen);
+    await waitFor(() => expect(screenText()).toContain('≈ 13,900 CUP'));
+
+    await typeInto(getField(AMOUNT_FIELD), '5');
+
+    expect(screenText()).toContain('Pagarás $5.50 USD');
+    expect(screenText()).not.toContain(ESTIMATE_PREFIX());
+  });
+
+  it('respects the configured freshness window', async () => {
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [rateRow(695, hoursAgo(30))]));
+    maxAgeConfig(48);
+    await renderScreen(RechargeScreen);
+
+    await waitFor(() => expect(screenText()).toContain('≈ 13,900 CUP'));
+  });
+});
+
+describe('driver recharge: no CUP without a usable rate', () => {
+  it('while the rate loads, nothing; then the CUP appear', async () => {
+    let answer: (r: Response) => void = () => {};
+    backend.onPath('/rest/v1/exchange_rates', () => new Promise<Response>((resolve) => { answer = resolve; }));
+    await renderScreen(RechargeScreen);
+    await typeInto(getField(AMOUNT_FIELD), '20');
+    await waitFor(() => expect(rateReads()).toHaveLength(1));
+
+    expect(screenText()).toContain('Pagarás $20.60 USD');
+    showsNoCredit();
+
+    answer(json(rateRow(695)));
+    await waitFor(() => expect(screenText()).toContain(estimate('13,900 CUP')));
+  });
+
+  it('a failed request shows no CUP (no default rate)', async () => {
+    backend.onPath('/rest/v1/exchange_rates', () => json({ message: 'upstream timeout' }, { status: 500 }));
+    await renderScreen(RechargeScreen);
+    await waitFor(() => expect(rateReads()).toHaveLength(1));
+    await typeInto(getField(AMOUNT_FIELD), '20');
+
+    expect(screenText()).toContain('Pagarás $20.60 USD');
+    showsNoCredit();
+  });
+
+  it('no current rate shows no CUP', async () => {
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, []));
+    await renderScreen(RechargeScreen);
+    await waitFor(() => expect(rateReads()).toHaveLength(1));
+    await typeInto(getField(AMOUNT_FIELD), '50');
+
+    showsNoCredit();
+  });
+
+  it('a rate older than the window (24 h by default) shows no CUP', async () => {
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [rateRow(695, hoursAgo(25))]));
+    await renderScreen(RechargeScreen);
+    await waitFor(() => expect(rateReads()).toHaveLength(1));
+    await typeInto(getField(AMOUNT_FIELD), '50');
+
+    showsNoCredit();
+  });
+});

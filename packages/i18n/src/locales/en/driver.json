@@ -832,7 +832,10 @@
     "quota_grace": "Credit depleted. You have {count} grace trips remaining.",
     "quota_blocked": "Credit depleted. Recharge to continue accepting rides.",
     "quota_deduction_info": "{pct} of each trip's value is deducted.",
-    "recharge_non_refundable": "These credits are non-refundable and can only be used to pay platform commissions."
+    "recharge_non_refundable": "These credits are non-refundable and can only be used to pay platform commissions.",
+    "recharge_credit_estimate": "You get about {{cup}} in TriciCoin",
+    "recharge_credit_rate_note": "Approximate, at the current rate: 1 USD = {{rate}} CUP. The exact amount is set when the payment starts.",
+    "recharge_preset_a11y": "{{usd}} USD, you get about {{cup}}"
   },
 
   "map": {

@@ -832,7 +832,10 @@
     "quota_grace": "Crédito agotado. Te quedan {count} viajes de gracia.",
     "quota_blocked": "Crédito agotado. Recarga para seguir aceptando viajes.",
     "quota_deduction_info": "Se descuenta {pct} del valor de cada viaje.",
-    "recharge_non_refundable": "Estos créditos son no reembolsables y solo sirven para pagar comisiones de plataforma."
+    "recharge_non_refundable": "Estos créditos son no reembolsables y solo sirven para pagar comisiones de plataforma.",
+    "recharge_credit_estimate": "Recibes aprox. {{cup}} en TriciCoin",
+    "recharge_credit_rate_note": "Aproximado, con la tasa de ahora: 1 USD = {{rate}} CUP. El monto exacto se fija al iniciar el pago.",
+    "recharge_preset_a11y": "{{usd}} USD, recibes aprox. {{cup}}"
   },
 
   "map": {

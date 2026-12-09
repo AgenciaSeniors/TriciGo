@@ -24,6 +24,8 @@ import { walletService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useNetopiaCheckout, PaymentLoadingOverlay } from '@/components/NetopiaCheckout';
 import { savePendingRecharge, loadPendingRecharge, clearPendingRecharge } from '@/lib/pendingRecharge';
+import { rechargeCreditCup } from '@/lib/rechargeCredit';
+import { useRechargeRate } from '@/hooks/useRechargeRate';
 
 // RECARGA V2: presets in USD. Driver-quota uses the same customer
 // defaults (rounds 1-4). User picks NET amount; fee is additive 3%
@@ -91,6 +93,15 @@ export default function RechargeScreen() {
   // stricter of the two ("20abc" is NaN here, but 20 under parseFloat).
   const parsedAmount = Number(amount);
   const selectedAmount = Number.isFinite(parsedAmount) ? parsedAmount : 0;
+
+  // TG-111: the CUP of TriciCoin each amount gives, with the rate and rounding
+  // the server uses (src/lib/rechargeCredit.ts). An estimate: the server reads
+  // the rate again when the payment starts. No usable rate (loading, missing,
+  // stale or failed) shows no number, never a default rate.
+  const rechargeRate = useRechargeRate();
+  const creditRate = rechargeRate.status === 'ready' ? rechargeRate.rate : null;
+  const selectedInRange = selectedAmount >= MIN_RECHARGE_USD && selectedAmount <= MAX_RECHARGE_USD;
+  const selectedCreditCup = selectedInRange ? rechargeCreditCup(selectedAmount, creditRate) : null;
 
   // RECARGA V2 PARITY: open the just-generated PDF via signed URL.
   const openSuccessReceipt = useCallback(async () => {
@@ -484,6 +495,7 @@ export default function RechargeScreen() {
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginBottom: 24 }}>
           {PRESET_AMOUNTS_USD.map((preset) => {
             const isSelected = amount === String(preset);
+            const presetCreditCup = rechargeCreditCup(preset, creditRate);
             return (
               <Pressable
                 key={preset}
@@ -504,7 +516,15 @@ export default function RechargeScreen() {
                   pressed && { transform: [{ scale: 0.97 }] },
                 ]}
                 accessibilityRole="button"
-                accessibilityLabel={`$${preset} USD`}
+                accessibilityLabel={
+                  presetCreditCup != null
+                    ? t('wallet.recharge_preset_a11y', {
+                        defaultValue: '{{usd}} USD, recibes aprox. {{cup}}',
+                        usd: `$${preset}`,
+                        cup: formatCUP(presetCreditCup),
+                      })
+                    : `$${preset} USD`
+                }
               >
                 <Text
                   variant="metric"
@@ -512,6 +532,18 @@ export default function RechargeScreen() {
                 >
                   ${preset}
                 </Text>
+                {presetCreditCup != null && (
+                  <Text
+                    variant="caption"
+                    style={{
+                      color: isSelected ? colors.brand.orange : midnightEmber.map.text.secondary,
+                      marginTop: 2,
+                      fontVariant: ['tabular-nums'],
+                    }}
+                  >
+                    ≈ {formatCUP(presetCreditCup)}
+                  </Text>
+                )}
               </Pressable>
             );
           })}
@@ -539,6 +571,23 @@ export default function RechargeScreen() {
               <Text variant="caption" color="secondary" style={{ color: midnightEmber.map.text.secondary }}>
                 Pagarás ${charge} USD (incluye ${fee.toFixed(2)} de comisión de servicio)
               </Text>
+              {selectedCreditCup != null && creditRate != null && (
+                <>
+                  <Text variant="bodySmall" style={{ color: colors.brand.orange, fontWeight: '600', marginTop: 6 }}>
+                    {t('wallet.recharge_credit_estimate', {
+                      defaultValue: 'Recibes aprox. {{cup}} en TriciCoin',
+                      cup: formatCUP(selectedCreditCup),
+                    })}
+                  </Text>
+                  <Text variant="caption" color="tertiary" style={{ marginTop: 2 }}>
+                    {t('wallet.recharge_credit_rate_note', {
+                      defaultValue:
+                        'Aproximado, con la tasa de ahora: 1 USD = {{rate}} CUP. El monto exacto se fija al iniciar el pago.',
+                      rate: creditRate.toLocaleString('es-CU', { maximumFractionDigits: 2 }),
+                    })}
+                  </Text>
+                </>
+              )}
             </View>
           );
         })()}
