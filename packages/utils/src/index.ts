@@ -217,6 +217,7 @@ export {
   splitAmountTrc,
   requesterShareTrc,
   canInviteToSplit,
+  canWithdrawSplit,
   completedSplitBreakdown,
 } from './fareSplit';
 export type {

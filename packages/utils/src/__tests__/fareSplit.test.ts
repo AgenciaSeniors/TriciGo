@@ -4,6 +4,7 @@ import {
   splitAmountTrc,
   requesterShareTrc,
   canInviteToSplit,
+  canWithdrawSplit,
   completedSplitBreakdown,
 } from '../fareSplit';
 
@@ -87,6 +88,37 @@ describe('canInviteToSplit — when the ride screen offers an invite (TriciCoin,
   it('does not offer it without a ride', () => {
     expect(canInviteToSplit(null)).toBe(false);
     expect(canInviteToSplit(undefined)).toBe(false);
+  });
+});
+
+describe('canWithdrawSplit — "Quitar" only where withdraw_split_invite (00620) allows it (TG-84)', () => {
+  const pending = { paid_at: null, payment_status: 'pending' };
+  const accepted = { ...pending, accepted_at: '2026-12-06T21:00:00Z' };
+
+  it.each(['searching', 'accepted', 'driver_en_route', 'arrived_at_pickup'])(
+    'allows it while the ride is %s, for a pending or an accepted invite',
+    (status) => {
+      expect(canWithdrawSplit(status, pending)).toBe(true);
+      expect(canWithdrawSplit(status, accepted)).toBe(true);
+    },
+  );
+
+  it.each(['in_progress', 'arrived_at_destination', 'completed', 'canceled', 'disputed'])(
+    'refuses it once the ride is %s (too_late)',
+    (status) => {
+      expect(canWithdrawSplit(status, accepted)).toBe(false);
+    },
+  );
+
+  it('refuses a split that is paid or being charged (kept)', () => {
+    expect(canWithdrawSplit('accepted', { paid_at: '2026-12-06T21:30:00Z', payment_status: 'paid' })).toBe(false);
+    expect(canWithdrawSplit('accepted', { paid_at: '2026-12-06T21:30:00Z', payment_status: 'pending' })).toBe(false);
+    expect(canWithdrawSplit('accepted', { paid_at: null, payment_status: 'failed' })).toBe(false);
+  });
+
+  it('refuses it when the ride is not known', () => {
+    expect(canWithdrawSplit(null, pending)).toBe(false);
+    expect(canWithdrawSplit(undefined, pending)).toBe(false);
   });
 });
 

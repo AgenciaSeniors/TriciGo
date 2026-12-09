@@ -61,6 +61,31 @@ export function canInviteToSplit(
 }
 
 /**
+ * Ride statuses in which withdraw_split_invite (00620) lets the requester
+ * withdraw an invite: before pickup. Afterwards it answers `too_late`.
+ */
+const SPLIT_WITHDRAW_STATUSES: ReadonlySet<string> = new Set([
+  'searching',
+  'accepted',
+  'driver_en_route',
+  'arrived_at_pickup',
+]);
+
+/**
+ * Whether the requester's screen offers "Quitar" for a split, by the rule of
+ * withdraw_split_invite (00620): the ride has not started (otherwise
+ * `too_late`) and the split is neither paid nor being charged (otherwise
+ * `kept`). An accepted invite can still be withdrawn before pickup.
+ */
+export function canWithdrawSplit(
+  rideStatus: string | null | undefined,
+  split: { paid_at?: string | null; payment_status?: string | null },
+): boolean {
+  if (!SPLIT_WITHDRAW_STATUSES.has(rideStatus ?? '')) return false;
+  return !split.paid_at && split.payment_status === 'pending';
+}
+
+/**
  * How an invitee's part of a completed ride was paid:
  * - `paid`: the wallet paid the whole part;
  * - `cash`: the wallet held nothing, the whole part went to cash;

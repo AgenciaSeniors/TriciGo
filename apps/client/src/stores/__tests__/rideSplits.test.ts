@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { RideSplit } from '@tricigo/types';
-import { upsertSplit, withKnownNames, splitInviteErrorKind, canWithdrawSplit } from '../rideSplits';
+import { upsertSplit, withKnownNames, splitInviteErrorKind } from '../rideSplits';
 
 const split = (id: string, share_pct: number, extra: Partial<RideSplit> = {}): RideSplit => ({
   id,
@@ -62,31 +62,5 @@ describe('splitInviteErrorKind — what the sheet says when an invite fails', ()
     expect(splitInviteErrorKind(new Error('Network request failed'))).toBe('other');
     expect(splitInviteErrorKind(null)).toBe('other');
     expect(splitInviteErrorKind({ code: '23505' })).toBe('other');
-  });
-});
-
-describe('canWithdrawSplit — "Quitar" only where withdraw_split_invite (00620) allows it (TG-84)', () => {
-  it('allows it before pickup, for a pending or an accepted invite', () => {
-    for (const status of ['searching', 'accepted', 'driver_en_route', 'arrived_at_pickup']) {
-      expect(canWithdrawSplit(status, split('a', 50))).toBe(true);
-      expect(canWithdrawSplit(status, split('a', 50, { accepted_at: '2026-12-06T21:00:00Z' }))).toBe(true);
-    }
-  });
-
-  it('refuses it once the trip started or ended (too_late)', () => {
-    for (const status of ['in_progress', 'arrived_at_destination', 'completed', 'canceled', 'disputed']) {
-      expect(canWithdrawSplit(status, split('a', 50, { accepted_at: '2026-12-06T21:00:00Z' }))).toBe(false);
-    }
-  });
-
-  it('refuses a split that is paid or being charged (kept)', () => {
-    expect(canWithdrawSplit('accepted', split('a', 50, { payment_status: 'paid', paid_at: '2026-12-06T21:30:00Z' }))).toBe(false);
-    expect(canWithdrawSplit('accepted', split('a', 50, { paid_at: '2026-12-06T21:30:00Z' }))).toBe(false);
-    expect(canWithdrawSplit('accepted', split('a', 50, { payment_status: 'failed' }))).toBe(false);
-  });
-
-  it('refuses it when the ride is not known', () => {
-    expect(canWithdrawSplit(null, split('a', 50))).toBe(false);
-    expect(canWithdrawSplit(undefined, split('a', 50))).toBe(false);
   });
 });
