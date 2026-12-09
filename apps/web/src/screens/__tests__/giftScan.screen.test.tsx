@@ -229,6 +229,25 @@ describe('the scanner', () => {
     expect(stopTrack).toHaveBeenCalledTimes(1);
   });
 
+  // The case round 2 asked for outside the retry: leaving the page while the
+  // camera is still opening. The stream that arrives afterwards is stopped and
+  // nothing is read or opened.
+  it('stops a camera that opens after the page is gone, and reads nothing', async () => {
+    reader.frames = [['tricigo://gift/ABC12345']];
+    let grant: (stream: unknown) => void = () => undefined;
+    getUserMedia.mockImplementationOnce(() => new Promise((resolve) => { grant = resolve; }));
+    const screen = await renderScreen(GiftScanPage);
+    await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(1));
+
+    await screen.unmount();
+    grant({ getTracks: () => [{ stop: stopTrack }] });
+    await new Promise((resolve) => setTimeout(resolve, 600));
+
+    expect(stopTrack).toHaveBeenCalledTimes(1);
+    expect(reader.reads).toBe(0);
+    expect(nav.hardNavigate).not.toHaveBeenCalled();
+  });
+
   it('without a camera, says so', async () => {
     getUserMedia.mockRejectedValueOnce(cameraError('NotFoundError'));
     await renderScreen(GiftScanPage);
