@@ -94,6 +94,21 @@ function markerPoint(): Point {
 
 /** Meters from the start of TRIP_ROUTE to a point on it. */
 const eastOf = (p: Point) => (p.longitude - LNG0) * M_PER_DEG_LNG;
+const northOf = (p: Point) => (p.latitude - LAT) * M_PER_DEG_LAT;
+/** A point `east` meters east and `north` meters north of TRIP_ROUTE's start. */
+const xy = (east: number, north: number): Point => ({
+  latitude: LAT + north / M_PER_DEG_LAT,
+  longitude: LNG0 + east / M_PER_DEG_LNG,
+});
+// Around a block and back through the starting corner, then 1 km south (the
+// cross-review's route): the second pass through (0,0) is 1200 m along.
+const LOOP: Point[] = [xy(0, 0), xy(300, 0), xy(300, 300), xy(0, 300), xy(0, 0), xy(0, -1000)];
+const LOOP_CORNERS = [xy(300, 0), xy(300, 300), xy(0, 300)];
+/** True when no point of the line is on the loop (north of or east of the corner). */
+const offTheLoop = (line: Point[]) => line.every((p) => northOf(p) < 0.5 && eastOf(p) < 0.5);
+/** True when the line still has every corner of the loop. */
+const hasTheLoop = (line: Point[]) =>
+  LOOP_CORNERS.every((corner) => line.some((p) => haversineDistance(p, corner) < 1));
 
 let moveDriver: (p: Point) => void = () => {};
 
@@ -112,6 +127,38 @@ function TripMap({ status, start, route, approach }: { status: string; start: Po
       height={400}
     />
   );
+}
+
+let updateTrip: (driver: Point, route: Point[]) => void = () => {};
+
+/** A trip whose driver position and live route change together, as when the
+ *  live route is refetched from where the driver is. */
+function LiveTripMap({ start, route }: { start: Point; route: Point[] }) {
+  const [trip, setTrip] = useState({ driver: start, route });
+  updateTrip = (driver, nextRoute) => setTrip({ driver, route: nextRoute });
+  return (
+    <RideMapView
+      pickupLocation={PICKUP}
+      dropoffLocation={DROPOFF}
+      driverLocation={trip.driver}
+      routeCoordinates={trip.route}
+      rideStatus="in_progress"
+      vehicleType="moto"
+      height={400}
+    />
+  );
+}
+
+/** Line start and marker, sampled every 25 ms until `done` holds (or the wait ends). */
+async function sampleGlide(done: (marker: Point) => boolean, ms: number) {
+  const samples: Array<{ line: Point[]; marker: Point }> = [];
+  await waitFor(() => {
+    const line = shapeCoordinates('route')!;
+    const marker = markerPoint();
+    samples.push({ line, marker });
+    expect(done(marker)).toBe(true);
+  }, ms);
+  return samples;
 }
 
 describe('rider ride map: only the route still ahead is drawn (TG-69)', () => {
@@ -194,4 +241,57 @@ describe('rider ride map: only the route still ahead is drawn (TG-69)', () => {
     // The whole trip is still ahead of the rider, so it is drawn whole.
     expect(shapeCoordinates('route')).toEqual(TRIP_ROUTE);
   });
+  it('after missed positions, the line catches up with the vehicle past a loop (review F1)', async () => {
+    await renderScreen(TripMap, { status: 'in_progress', start: xy(0, 0), route: LOOP });
+    // At the start the whole loop is ahead.
+    await waitFor(() => {
+      const line = shapeCoordinates('route')!;
+      expect(haversineDistance(line[0]!, xy(0, 0))).toBeLessThan(2);
+      expect(hasTheLoop(line)).toBe(true);
+    }, 2500);
+
+    // No positions while the driver goes around the block; the next one is
+    // 100 m south of the corner, past the loop.
+    await act(async () => moveDriver(xy(0, -100)));
+    let samples = await sampleGlide((m) => northOf(m) < -99, 3000);
+    // While the marker glides there and after, the loop is never drawn again,
+    // and the line starts where the marker is.
+    for (const { line, marker } of samples) {
+      expect(offTheLoop(line)).toBe(true);
+      expect(haversineDistance(line[0]!, marker)).toBeLessThan(2);
+    }
+
+    // And it keeps following the vehicle south: no late jump ahead of it.
+    for (const south of [200, 400, 700]) {
+      await act(async () => moveDriver(xy(0, -south)));
+      samples = await sampleGlide((m) => northOf(m) < -south + 1, 3000);
+      for (const { line, marker } of samples) {
+        expect(offTheLoop(line)).toBe(true);
+        expect(haversineDistance(line[0]!, marker)).toBeLessThan(2);
+      }
+    }
+  }, 15_000);
+
+  // 10 m is the review's case; 60 m (a sample every few seconds) puts the
+  // marker farther from the new route's start than from its later pass.
+  it.each([10, 60])(
+    'a live route that arrives while the marker still glides %i m behind keeps the loop still ahead (review F2)',
+    async (behindM) => {
+      await renderScreen(LiveTripMap, { start: xy(0, 0), route: [xy(-200, 0), xy(0, 0), xy(0, -1000)] });
+      await waitFor(() => expect(haversineDistance(shapeCoordinates('route')![0]!, xy(0, 0))).toBeLessThan(2), 2500);
+
+      // In one update the driver is `behindM` east and the route refetched
+      // from there arrives; it passes through (0,0), where the marker still
+      // is, again after the loop.
+      const fresh = [xy(behindM, 0), xy(300, 0), xy(300, 300), xy(0, 300), xy(0, 0), xy(0, -1000)];
+      await act(async () => updateTrip(xy(behindM, 0), fresh));
+      const samples = await sampleGlide((m) => eastOf(m) > behindM - 0.5, 3000);
+      // At every frame of the glide, and after it, the whole loop is ahead.
+      for (const { line } of samples) expect(hasTheLoop(line)).toBe(true);
+      const line = shapeCoordinates('route')!;
+      expect(line).toHaveLength(fresh.length);
+      expect(haversineDistance(line[0]!, markerPoint())).toBeLessThan(2);
+      expect(line[line.length - 1]).toEqual(fresh[fresh.length - 1]);
+    },
+  );
 });

@@ -537,15 +537,18 @@ function RideMapViewInner({
   }, [dropoffLocation, onDropoffDragEnd]);
 
   // TG-69: draw only what is left of each route, from the vehicle on; the
-  // stretch already travelled is not drawn at all. Cut where the marker is
-  // drawn (the interpolated coordinate), so the line starts right under it
-  // and shortens as it glides. The trip route is cut once the vehicle is on
-  // it (the trip is under way); the approach route always, since it only
-  // exists while the driver comes to the pickup. Bounds and the marker snap
-  // keep using the whole routes.
+  // stretch already travelled is not drawn at all. The line starts where the
+  // marker is drawn (the interpolated coordinate), so it shortens as the
+  // marker glides; the progress along the route follows the driver's sample
+  // the marker glides to (`animatedDriver`), so a marker still gliding from
+  // before a refetched route, or across a loop the driver went around while
+  // no positions arrived, never cuts the wrong pass. The trip route is cut
+  // once the vehicle is on it (the trip is under way); the approach route
+  // always, since it only exists while the driver comes to the pickup.
+  // Bounds and the marker snap keep using the whole routes.
   const tripUnderway = rideStatus === 'in_progress' || rideStatus === 'arrived_at_destination';
-  const routeAhead = useRouteAhead(routeCoordinates, renderedDriverCoord, tripUnderway);
-  const driverRouteAhead = useRouteAhead(driverToPickupRoute, renderedDriverCoord, true);
+  const routeAhead = useRouteAhead(routeCoordinates, renderedDriverCoord, animatedDriver, tripUnderway);
+  const driverRouteAhead = useRouteAhead(driverToPickupRoute, renderedDriverCoord, animatedDriver, true);
 
   // Build route GeoJSON from the part of the route still ahead
   const routeGeoJSON = useMemo(() => {

@@ -372,11 +372,18 @@ export interface RouteAhead {
 
 export interface RouteAheadOptions {
   /** The cut of the previous call on this same route. The new cut is never
-   *  behind it, and a candidate far ahead of it costs more (see below). */
+   *  behind it, and a candidate far ahead of it costs more (see below).
+   *  Without it (a new route), the cost counts from the route's first point:
+   *  every route this cuts starts where the vehicle was (a live route is
+   *  computed from its position, the trip route starts at the pickup). */
   fromDistanceM?: number | null;
-  /** A vehicle farther than this from the route does not move the cut: it
-   *  is off the route (a detour the live route has not caught up with yet,
-   *  or a GPS jump). Default 50 m. */
+  /** The cut is never past this many meters along the route (when it is
+   *  not behind `fromDistanceM`). */
+  maxCutM?: number | null;
+  /** The route farther than this from the vehicle is not where the vehicle
+   *  is: a candidate there is not considered, and with none closer the cut
+   *  stays (a detour the live route has not caught up with yet, or a GPS
+   *  jump). Default 50 m. */
   maxOffRouteM?: number;
 }
 
@@ -391,8 +398,16 @@ const ROUTE_AHEAD_MAX_OFF_ROUTE_M = 50;
  * would cut the whole loop away. With this cost the second pass only wins
  * when the route between the two is more than 4 times longer than the
  * straight line between them, which is a loop and not a road.
+ *
+ * Only candidates within `maxOffRouteM` of the vehicle compete: a pass the
+ * vehicle is not near (it went around the loop while no positions arrived)
+ * never holds the cut back from the pass it is on.
  */
 const ROUTE_AHEAD_LOOKAHEAD_COST = 0.25;
+
+/** The route between two points is at most this many times the straight line
+ *  between them, unless it is a loop (the inverse of the cost above). */
+const ROUTE_AHEAD_MAX_DETOUR = 1 / ROUTE_AHEAD_LOOKAHEAD_COST;
 
 function isRoutePoint(p: GeoPoint | null | undefined): p is GeoPoint {
   return !!p && Number.isFinite(p.latitude) && Number.isFinite(p.longitude);
@@ -425,15 +440,16 @@ function segmentProjectionT(p: GeoPoint, a: GeoPoint, b: GeoPoint): number {
  * rider's map draws only this, so the stretch already travelled disappears
  * behind the vehicle instead of staying on the map.
  *
- * The cut is the point of the route closest to the vehicle, with two rules
+ * The cut is the point of the route closest to the vehicle, with these rules
  * so the line never jumps or flickers as the vehicle moves:
  *   - it only moves forward from `fromDistanceM` (a GPS sample a few meters
- *     behind does not grow the line back);
- *   - a far-ahead candidate costs more (`ROUTE_AHEAD_LOOKAHEAD_COST`), so a
- *     route through the same corner twice is cut at the pass the vehicle is
- *     on.
- * A vehicle more than `maxOffRouteM` from the route keeps the previous cut
- * (or the whole route, the first time). Without a position, the same.
+ *     behind does not grow the line back), and never past `maxCutM`;
+ *   - only the route within `maxOffRouteM` of the vehicle counts;
+ *   - among that, a far-ahead candidate costs more
+ *     (`ROUTE_AHEAD_LOOKAHEAD_COST`), so a route through the same corner
+ *     twice is cut at the pass the vehicle is on.
+ * A vehicle with no route that close keeps the previous cut (or the whole
+ * route, the first time). Without a position, the same.
  *
  * Points that are not finite coordinates are ignored. Returns null when
  * fewer than two are left: there is no line to cut.
@@ -454,32 +470,36 @@ export function routeAheadOf(
   const total = cum[cum.length - 1]!;
 
   const prev = options.fromDistanceM;
-  const hasPrev = typeof prev === 'number' && Number.isFinite(prev);
-  const from = hasPrev ? Math.min(total, Math.max(0, prev)) : 0;
+  const from = typeof prev === 'number' && Number.isFinite(prev) ? Math.min(total, Math.max(0, prev)) : 0;
+  const capIn = options.maxCutM;
+  const cap = typeof capIn === 'number' && Number.isFinite(capIn) ? Math.min(total, Math.max(from, capIn)) : total;
   const maxOff = options.maxOffRouteM ?? ROUTE_AHEAD_MAX_OFF_ROUTE_M;
 
   let cut = from;
   if (isRoutePoint(position)) {
     let bestCost = Infinity;
     let bestAlong = from;
-    let bestOff = Infinity;
     for (let i = 0; i < pts.length - 1; i++) {
       const segLen = cum[i + 1]! - cum[i]!;
       // Entirely behind the previous cut.
       if (cum[i + 1]! < from) continue;
+      // Entirely past the cap, and so is every segment after it.
+      if (cum[i]! > cap) break;
       const tFrom = segLen > 0 ? Math.max(0, (from - cum[i]!) / segLen) : 0;
-      const t = Math.min(1, Math.max(tFrom, segmentProjectionT(position, pts[i]!, pts[i + 1]!)));
+      const tCap = segLen > 0 ? Math.min(1, (cap - cum[i]!) / segLen) : 0;
+      const t = Math.min(tCap, Math.max(tFrom, segmentProjectionT(position, pts[i]!, pts[i + 1]!)));
       const alongM = cum[i]! + t * segLen;
       const offM = haversineDistance(position, lerpPoint(pts[i]!, pts[i + 1]!, t));
-      const cost = offM + (hasPrev ? ROUTE_AHEAD_LOOKAHEAD_COST * (alongM - from) : 0);
+      // The vehicle is not on this stretch: it cannot be the cut.
+      if (offM > maxOff) continue;
+      const cost = offM + ROUTE_AHEAD_LOOKAHEAD_COST * (alongM - from);
       // Strict: on a tie the earlier point wins.
       if (cost < bestCost) {
         bestCost = cost;
         bestAlong = alongM;
-        bestOff = offM;
       }
     }
-    if (bestOff <= maxOff) cut = Math.min(total, Math.max(from, bestAlong));
+    if (bestCost < Infinity) cut = Math.min(cap, Math.max(from, bestAlong));
   }
 
   // The vehicle is at the end: only the last point is left.
@@ -492,6 +512,67 @@ export function routeAheadOf(
   const segLen = cum[i + 1]! - cum[i]!;
   const cutPoint = segLen > 0 ? lerpPoint(pts[i]!, pts[i + 1]!, (cut - cum[i]!) / segLen) : pts[i]!;
   return { coordinates: [cutPoint, ...pts.slice(i + 1)], cutDistanceM: cut };
+}
+
+/** Where a route was cut last time, for `routeAheadOfMarker`'s next call. */
+export interface RouteAheadProgress {
+  /** Meters along the route to the drawn cut (under the marker). */
+  cutDistanceM: number;
+  /** Meters along the route to where the vehicle really is (the last
+   *  position sample, the point the marker glides to). */
+  vehicleCutDistanceM: number;
+}
+
+/** What `routeAheadOfMarker` returns: the route from the marker on, and
+ *  where the marker and the vehicle are along it. */
+export interface MarkerRouteAhead extends RouteAhead, RouteAheadProgress {}
+
+/**
+ * TG-69: `routeAheadOf` for a map marker that glides between position
+ * samples (about 1 s per sample): the line starts under the marker, while
+ * the progress along the route follows the vehicle, the sample the marker
+ * glides to.
+ *
+ *   - The vehicle's cut follows the samples with `routeAheadOf`, from its
+ *     previous cut. A new route (no `previous`) is computed from where the
+ *     vehicle is, so the vehicle's position, not a marker still gliding from
+ *     before, sets where it starts.
+ *   - The drawn cut is where the marker is, never past the vehicle's cut and
+ *     never behind the previous drawn cut. It is also no farther behind the
+ *     vehicle's cut than the route can be between two points that close
+ *     (`ROUTE_AHEAD_MAX_DETOUR` times the straight line): when the vehicle
+ *     went around a loop between two samples, the marker gliding over the
+ *     corner where the loop closes is on the second pass, not the first.
+ *
+ * Pass the result back as `previous` on the next call for the same route.
+ * Returns null when the route has fewer than two points.
+ */
+export function routeAheadOfMarker(
+  route: readonly GeoPoint[] | null | undefined,
+  marker: GeoPoint | null | undefined,
+  vehicle: GeoPoint | null | undefined,
+  previous?: RouteAheadProgress | null,
+  options: { maxOffRouteM?: number } = {},
+): MarkerRouteAhead | null {
+  const { maxOffRouteM } = options;
+  const atVehicle = routeAheadOf(route, vehicle, {
+    fromDistanceM: previous?.vehicleCutDistanceM ?? null,
+    maxOffRouteM,
+  });
+  if (!atVehicle) return null;
+  const vehicleCutDistanceM = atVehicle.cutDistanceM;
+
+  let from = previous?.cutDistanceM ?? 0;
+  let maxCutM: number | null = null;
+  if (isRoutePoint(vehicle)) {
+    maxCutM = vehicleCutDistanceM;
+    if (isRoutePoint(marker)) {
+      from = Math.max(from, vehicleCutDistanceM - ROUTE_AHEAD_MAX_DETOUR * haversineDistance(marker, vehicle));
+    }
+    from = Math.min(from, maxCutM);
+  }
+  const atMarker = routeAheadOf(route, marker, { fromDistanceM: from, maxCutM, maxOffRouteM })!;
+  return { ...atMarker, vehicleCutDistanceM };
 }
 
 /**
