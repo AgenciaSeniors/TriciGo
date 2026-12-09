@@ -51,3 +51,25 @@ describe('route params and spies', () => {
     expect(Alert.alert).not.toHaveBeenCalled();
   });
 });
+
+describe('environment', () => {
+  // A developer's shell may hold an app's .env (a real Supabase URL, demo mode on).
+  // isolate-env.ts clears it, and setup-native.ts points both prefixes at the fake
+  // project, so code that reads either one talks to the fake backend.
+  it('starts from the fake project under both prefixes and nothing else of the shell', async () => {
+    const { FAKE_SUPABASE_URL, FAKE_SUPABASE_KEY } = await import('../noNetwork');
+    expect(process.env.EXPO_PUBLIC_SUPABASE_URL).toBe(FAKE_SUPABASE_URL);
+    expect(process.env.NEXT_PUBLIC_SUPABASE_URL).toBe(FAKE_SUPABASE_URL);
+    expect(process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY).toBe(FAKE_SUPABASE_KEY);
+    expect(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY).toBe(FAKE_SUPABASE_KEY);
+    expect(process.env.EXPO_PUBLIC_DEMO_MODE).toBe('false');
+    const set = Object.keys(process.env).filter((k) => /^(EXPO|NEXT)_PUBLIC_|^SUPABASE_(URL|ANON_KEY|SERVICE_ROLE_KEY)$/.test(k)).sort();
+    expect(set).toEqual([
+      'EXPO_PUBLIC_DEMO_MODE',
+      'EXPO_PUBLIC_SUPABASE_ANON_KEY',
+      'EXPO_PUBLIC_SUPABASE_URL',
+      'NEXT_PUBLIC_SUPABASE_ANON_KEY',
+      'NEXT_PUBLIC_SUPABASE_URL',
+    ]);
+  });
+});
