@@ -156,7 +156,8 @@
     "eta_with_clock": "~{{minutes}} min · chega ~{{time}}",
     "view_details": "Ver detalhes",
     "hide_details": "Ocultar detalhes",
-    "recenter_fab": "Recentralizar mapa"
+    "recenter_fab": "Recentralizar mapa",
+    "usual_fare_range_trc": "Esta viagem geralmente custa {{low}} – {{high}}"
   },
 
   "ride": {
@@ -657,7 +658,8 @@
     "toolbar_chat_unread_other": "Chat, {{count}} não lidas",
     "toolbar_safety": "Segurança",
     "wait_promo": "Aguarde, validando o código...",
-    "your_driver": "Seu motorista"
+    "your_driver": "Seu motorista",
+    "promo_discount_applied": "Desconto de {{amount}} aplicado"
   },
 
   "dispute": {
@@ -952,7 +954,9 @@
     "status_pending": "Em análise",
     "status_approved": "Aprovada",
     "status_suspended": "Suspensa",
-    "status_rejected": "Rejeitada"
+    "status_rejected": "Rejeitada",
+    "budget_remaining_amount": "Orçamento restante: {{amount}}",
+    "per_ride_cap_amount": "Máximo por viagem: {{amount}}"
   },
 
   "lost_found": {

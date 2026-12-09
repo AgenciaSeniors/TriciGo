@@ -420,7 +420,7 @@
     "no_blog_posts": "Ainda não há publicações",
     "no_blog_posts_desc": "As publicações do blog vão aparecer aqui.",
     "no_saved_locations_desc": "Salve seus endereços frequentes para reservar mais rápido.",
-    "notif_permission_msg": "As notificações do TriciGo estão desativadas no seu telefone. Ative-as nas configurações do sistema para voltar a recebê-las.",
+    "notif_permission_msg_rider": "As notificações do TriciGo estão desativadas no seu telefone. Ative-as nas configurações do sistema para voltar a recebê-las.",
     "notif_permission_title": "Notificações bloqueadas",
     "pick_from_map": "Escolher no mapa",
     "privacy": "Política de privacidade",

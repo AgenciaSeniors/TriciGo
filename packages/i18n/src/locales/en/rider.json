@@ -156,7 +156,8 @@
     "eta_with_clock": "~{{minutes}} min · arrives ~{{time}}",
     "view_details": "View details",
     "hide_details": "Hide details",
-    "recenter_fab": "Recenter map"
+    "recenter_fab": "Recenter map",
+    "usual_fare_range_trc": "This trip usually costs {{low}} – {{high}}"
   },
 
   "ride": {
@@ -657,7 +658,8 @@
     "toolbar_chat_unread_other": "Chat, {{count}} unread",
     "toolbar_safety": "Safety",
     "wait_promo": "Hold on, checking the code...",
-    "your_driver": "Your driver"
+    "your_driver": "Your driver",
+    "promo_discount_applied": "{{amount}} discount applied"
   },
 
   "dispute": {
@@ -952,7 +954,9 @@
     "status_pending": "Under review",
     "status_approved": "Approved",
     "status_suspended": "Suspended",
-    "status_rejected": "Rejected"
+    "status_rejected": "Rejected",
+    "budget_remaining_amount": "Budget remaining: {{amount}}",
+    "per_ride_cap_amount": "Max per ride: {{amount}}"
   },
 
   "lost_found": {

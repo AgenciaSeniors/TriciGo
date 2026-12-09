@@ -5112,7 +5112,11 @@ function ReviewingView() {
           {fareEstimate.estimated_fare_cup > 0 && (
             <Text variant="caption" color="tertiary" className="text-center mt-2 mb-4" style={{ color: colors.neutral[500] }}>
               {draft.paymentMethod === 'tricicoin'
-                ? `Este viaje suele costar ${formatTRC(Math.max(0, Math.round((fareEstimate.estimated_fare_trc ?? fareEstimate.estimated_fare_cup) * 0.85) - discount))} – ${formatTRC(Math.max(0, Math.round((fareEstimate.estimated_fare_trc ?? fareEstimate.estimated_fare_cup) * 1.15) - discount))}`
+                ? t('home.usual_fare_range_trc', {
+                    low: formatTRC(Math.max(0, Math.round((fareEstimate.estimated_fare_trc ?? fareEstimate.estimated_fare_cup) * 0.85) - discount)),
+                    high: formatTRC(Math.max(0, Math.round((fareEstimate.estimated_fare_trc ?? fareEstimate.estimated_fare_cup) * 1.15) - discount)),
+                    defaultValue: 'Este viaje suele costar {{low}} – {{high}}',
+                  })
                 : t('home.usual_fare_range', {
                     low: Math.max(0, Math.round(fareEstimate.estimated_fare_cup * 0.85) - discount).toLocaleString('es-CU'),
                     high: Math.max(0, Math.round(fareEstimate.estimated_fare_cup * 1.15) - discount).toLocaleString('es-CU'),
@@ -5240,7 +5244,10 @@ function ReviewingView() {
                             amount: formatCUP(promoResult.discountAmount),
                             defaultValue: 'Descuento de tu código {{code}}: {{amount}}',
                           })
-                        : t('ride.discount_applied', { amount: formatCUP(promoResult.discountAmount) }))
+                        : t('ride.promo_discount_applied', {
+                            amount: formatCUP(promoResult.discountAmount),
+                            defaultValue: 'Descuento de {{amount}} aplicado',
+                          }))
                     : promoResult.error ?? t('ride.promo_invalid')}
                 </Text>
               )}
@@ -5320,7 +5327,7 @@ function ReviewingView() {
                 </View>
                 {remaining != null && (
                   <Text variant="caption" color="secondary">
-                    {t('corporate.budget_remaining', {
+                    {t('corporate.budget_remaining_amount', {
                       amount: formatTRC(remaining),
                       defaultValue: 'Presupuesto restante: {{amount}}',
                     })}
@@ -5328,7 +5335,7 @@ function ReviewingView() {
                 )}
                 {corp.per_ride_cap_trc > 0 && (
                   <Text variant="caption" color="secondary">
-                    {t('corporate.per_ride_cap', {
+                    {t('corporate.per_ride_cap_amount', {
                       amount: formatTRC(corp.per_ride_cap_trc),
                       defaultValue: 'Máximo por viaje: {{amount}}',
                     })}
