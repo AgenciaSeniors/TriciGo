@@ -359,7 +359,7 @@
     "passenger_canceled_title": "Viaje cancelado",
     "passenger_canceled_msg": "El pasajero canceló el viaje.",
     "rider_confirmed_arrival_title": "Pasajero confirmó",
-    "rider_confirmed_arrival_sub_pickup": "Toca \"Llegué\" de nuevo para avanzar",
+    "rider_confirmed_arrival_sub_pickup": "Toca \"Llegué al pasajero\" de nuevo para avanzar",
     "rider_confirmed_arrival_sub_destination": "Toca \"Llegué al destino\" para completar",
     "low_gps_warning": "GPS limitado — la tarifa se ajustará automáticamente",
     "complete_queued_offline": "Sin conexión — el viaje se finalizará y cobrará al reconectar",

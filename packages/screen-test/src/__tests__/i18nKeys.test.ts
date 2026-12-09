@@ -83,6 +83,16 @@ describe('the translation key scanner', () => {
     expect(checkUses(uses, withMany)).toEqual([]);
   });
 
+  it('wants every value but count in each plural form', () => {
+    // A pt form that drops {{amount}} hides the amount for those numbers, though the union of the forms still has it.
+    const savings = (lng: string, one: string) => ({ web: { save_one: one, save_many: `{{amount}} · {{count}} ${lng}`, save_other: `{{amount}} · {{count}} ${lng}` } });
+    const uses = scanSource(`function C() { const { t } = useTranslation('web'); return t('save', { amount, count }); }`, 'x.tsx').uses;
+    const ok: Resources = { es: savings('es', '{{amount}} · 1 asiento'), en: savings('en', '{{amount}} · 1 seat'), pt: savings('pt', '{{amount}} · 1 assento') };
+    expect(checkUses(uses, ok)).toEqual([]);
+    const dropped: Resources = { ...ok, pt: savings('pt', '{{count}} assento') };
+    expect(checkUses(uses, dropped)).toEqual(['x.tsx:1: web:save pt_one lacks {{amount}}']);
+  });
+
   it('flags a value the text never shows, but not the options i18next reads itself', () => {
     const same: Resources = Object.fromEntries(LANGUAGES.map((lng) => [lng, { common: { ok: 'OK', hi: 'Hola, {{name}}' } }]));
     const uses = scanSource(

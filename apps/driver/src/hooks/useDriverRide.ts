@@ -564,7 +564,7 @@ export function useDriverRideInit() {
               // One text per target: a key has one text in every language (TG-92).
               text2: target === 'pickup'
                 ? i18next.t('driver:trip.rider_confirmed_arrival_sub_pickup', {
-                    defaultValue: 'Toca "Llegué" de nuevo para avanzar',
+                    defaultValue: 'Toca "Llegué al pasajero" de nuevo para avanzar',
                   })
                 : i18next.t('driver:trip.rider_confirmed_arrival_sub_destination', {
                     defaultValue: 'Toca "Llegué al destino" para completar',

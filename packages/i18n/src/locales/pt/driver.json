@@ -430,8 +430,8 @@
     "roundabout_side": "Na rotatória, vire à {{side}}",
     "roundabout": "Na rotatória, continue",
     "fork_side": "Mantenha-se à {{side}}",
-    "merge_side": "Entre à {{side}}",
-    "merge": "Entre na via",
+    "merge_side": "Incorpore-se à {{side}}",
+    "merge": "Incorpore-se à via",
     "end_of_road_side": "No fim da rua, vire à {{side}}",
     "ramp_side": "Pegue a saída à {{side}}",
     "ramp": "Pegue a saída"

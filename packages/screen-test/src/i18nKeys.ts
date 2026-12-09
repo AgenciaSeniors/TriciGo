@@ -286,21 +286,30 @@ function lookup(dict: Dict | undefined, key: string): unknown {
  * es and pt use "many" for a million, so a key with only _one and _other
  * shows its name there.
  */
-function textsOf(dict: Dict | undefined, key: string, plural: boolean, lng: string): { texts: string[]; missing: string[] } {
+function textsOf(
+  dict: Dict | undefined,
+  key: string,
+  plural: boolean,
+  lng: string,
+): { texts: string[]; forms: { form: string; text: string }[]; missing: string[] } {
   const base = lookup(dict, key);
   const bare = typeof base === 'string' ? base : null;
-  if (!plural) return bare === null ? { texts: [], missing: [key] } : { texts: [bare], missing: [] };
-  const texts: string[] = [];
+  const forms: { form: string; text: string }[] = [];
   const missing: string[] = [];
-  for (const category of new Intl.PluralRules(lng).resolvedOptions().pluralCategories) {
-    const form = lookup(dict, `${key}_${category}`);
-    if (typeof form === 'string') texts.push(form);
-    else if (bare !== null) texts.push(bare);
-    else missing.push(`_${category}`);
+  if (!plural) {
+    if (bare === null) missing.push(key);
+    else forms.push({ form: '', text: bare });
+  } else {
+    for (const category of new Intl.PluralRules(lng).resolvedOptions().pluralCategories) {
+      const form = lookup(dict, `${key}_${category}`);
+      if (typeof form === 'string') forms.push({ form: `_${category}`, text: form });
+      else if (bare !== null) forms.push({ form: '', text: bare });
+      else missing.push(`_${category}`);
+    }
+    const zero = lookup(dict, `${key}_zero`); // shown for a count of 0 when it exists
+    if (typeof zero === 'string') forms.push({ form: '_zero', text: zero });
   }
-  const zero = lookup(dict, `${key}_zero`); // shown for a count of 0 when it exists
-  if (typeof zero === 'string') texts.push(zero);
-  return { texts, missing };
+  return { texts: forms.map((f) => f.text), forms, missing };
 }
 
 /** {{name}}, {{- name}} and {{name, format}}. */
@@ -330,6 +339,16 @@ export function checkUses(uses: Use[], res: Resources): string[] {
     LANGUAGES.forEach((lng, i) => {
       if (i > 0 && names[i]!.join() !== names[0]!.join()) {
         problems.push(`${where} takes {{${names[0]!.join('}}, {{')}}} in es and {{${names[i]!.join('}}, {{')}}} in ${lng}`);
+      }
+    });
+    // Each plural form shows every value but count: a form that drops {{amount}} hides it for those numbers.
+    const shown = names[0]!.filter((name) => name !== 'count');
+    LANGUAGES.forEach((lng, i) => {
+      const forms = found[i]!.forms;
+      if (forms.length < 2) return; // one text: the comparison above covers it
+      for (const { form, text } of forms) {
+        const lacking = shown.filter((name) => !placeholders([text]).includes(name));
+        if (lacking.length > 0) problems.push(`${where} ${lng}${form || ' (bare key)'} lacks {{${lacking.join('}}, {{')}}}`);
       }
     });
     if (use.values) {

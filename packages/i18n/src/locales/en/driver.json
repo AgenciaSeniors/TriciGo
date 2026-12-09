@@ -354,7 +354,7 @@
     "collect_cash_amount": "Collect {{amount}} in cash",
     "wallet_portion": "{{amount}} from the passenger's balance",
     "downloading_receipt": "Generating receipt…",
-    "done_toast_title": "Trip charged!",
+    "done_toast_title": "Fare collected!",
     "done_toast_subtitle": "Looking for your next ride...",
     "passenger_canceled_title": "Trip canceled",
     "passenger_canceled_msg": "The passenger canceled the trip.",
