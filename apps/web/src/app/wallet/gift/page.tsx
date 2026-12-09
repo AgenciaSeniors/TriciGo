@@ -19,6 +19,8 @@ import { useAuth } from '../../providers';
 
 type LookupMode = 'code' | 'phone';
 type Recipient = { id: string; full_name: string };
+// A failed balance request is not a balance of 0 (TG-111).
+type BalanceState = 'loading' | 'ready' | 'error';
 
 export default function GiftPage() {
   const router = useRouter();
@@ -27,6 +29,7 @@ export default function GiftPage() {
   const { user, isLoading: authLoading, isAuthenticated } = useAuth();
 
   const [balance, setBalance] = useState(0);
+  const [balanceState, setBalanceState] = useState<BalanceState>('loading');
   const [myCode, setMyCode] = useState('');
   const [mode, setMode] = useState<LookupMode>('code');
   const [query, setQuery] = useState('');
@@ -41,15 +44,43 @@ export default function GiftPage() {
     if (!authLoading && !isAuthenticated) router.replace('/login');
   }, [authLoading, isAuthenticated, router]);
 
+  // Only the latest load may write the balance, and a refresh that fails after
+  // the balance was known keeps it: the error is only for "never loaded".
+  const balanceStateRef = useRef<BalanceState>('loading');
+  const balanceLoadRef = useRef(0);
+  const loadBalance = useCallback(async () => {
+    if (!user?.id) return;
+    const load = ++balanceLoadRef.current;
+    const hadBalance = balanceStateRef.current === 'ready';
+    const setState = (next: BalanceState) => {
+      balanceStateRef.current = next;
+      setBalanceState(next);
+    };
+    if (!hadBalance) setState('loading');
+    try {
+      const bal = await walletService.getBalance(user.id, 'customer_cash');
+      if (load !== balanceLoadRef.current) return;
+      setBalance(bal.available);
+      setState('ready');
+    } catch {
+      if (load !== balanceLoadRef.current) return;
+      if (!hadBalance) setState('error');
+    }
+  }, [user?.id]);
+
+  useEffect(() => {
+    void loadBalance();
+  }, [loadBalance]);
+
+  // The code to receive gifts loads on its own, so a failed balance request
+  // does not hide it.
   useEffect(() => {
     if (!user?.id) return;
-    Promise.all([
-      walletService.getBalance(user.id, 'customer_cash'),
-      referralService.getOrCreateReferralCode(user.id).catch(() => ''),
-    ]).then(([bal, code]) => {
-      setBalance(bal.available);
-      setMyCode(code);
-    }).catch(() => { /* non-critical */ });
+    let alive = true;
+    referralService.getOrCreateReferralCode(user.id)
+      .catch(() => '')
+      .then((code) => { if (alive) setMyCode(code); });
+    return () => { alive = false; };
   }, [user?.id]);
 
   const applyFound = useCallback((found: Recipient | null) => {
@@ -140,8 +171,8 @@ export default function GiftPage() {
       setAmount('');
       setNote('');
       setQuery('');
-      // Refresh balance.
-      walletService.getBalance(user.id, 'customer_cash').then((b) => setBalance(b.available)).catch(() => {});
+      // Refresh balance. A failed refresh keeps the balance already shown.
+      void loadBalance();
     } catch (err) {
       setFeedback({ kind: 'error', text: getErrorMessage(err) });
     } finally {
@@ -190,13 +221,24 @@ export default function GiftPage() {
         )}
 
         {/* Balance */}
-        <div style={{ ...card, display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', background: 'rgba(255,77,0,0.06)' }}>
-          <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{t('gift.your_balance', { defaultValue: 'Tu saldo' })}</span>
-          <span style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--primary)' }}>{formatTRC(balance)}</span>
-        </div>
+        {balanceState === 'error' ? (
+          <div role="alert" style={{ ...card, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', marginBottom: '1rem' }}>
+            <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{t('gift.balance_load_error', { defaultValue: 'No pudimos cargar tu saldo.' })}</span>
+            <button type="button" onClick={() => { void loadBalance(); }}
+              style={{ flexShrink: 0, padding: '0.45rem 0.9rem', borderRadius: '0.6rem', border: '1px solid var(--primary)', background: 'var(--bg-page)', color: 'var(--primary)', fontWeight: 600, cursor: 'pointer' }}>
+              {t('retry', { defaultValue: 'Reintentar' })}
+            </button>
+          </div>
+        ) : (
+          <div style={{ ...card, display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', background: 'rgba(255,77,0,0.06)' }}>
+            <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{t('gift.your_balance', { defaultValue: 'Tu saldo' })}</span>
+            <span style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--primary)' }}>{balanceState === 'ready' ? formatTRC(balance) : '…'}</span>
+          </div>
+        )}
 
-        {/* Recipient lookup */}
-        {!recipient ? (
+        {/* Recipient lookup — only once the balance is known, so an amount is
+            never checked against a balance that did not load. */}
+        {balanceState !== 'ready' ? null : !recipient ? (
           <div style={{ ...card, marginBottom: '1rem' }}>
             <div style={{ fontSize: '0.95rem', fontWeight: 600, marginBottom: '0.75rem' }}>{t('gift.find_recipient', { defaultValue: '¿A quién le regalas?' })}</div>
             <div style={{ display: 'flex', marginBottom: '0.75rem' }}>
@@ -236,7 +278,7 @@ export default function GiftPage() {
         )}
 
         {/* Amount + note */}
-        {recipient && (
+        {balanceState === 'ready' && recipient && (
           <div style={{ ...card, marginBottom: '1rem' }}>
             <div style={{ fontSize: '0.95rem', fontWeight: 600, marginBottom: '0.5rem' }}>{t('gift.amount', { defaultValue: 'Monto del regalo' })}</div>
             <input
