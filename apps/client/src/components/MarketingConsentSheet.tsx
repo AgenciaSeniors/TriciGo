@@ -11,6 +11,7 @@ import { authService } from '@tricigo/api';
 import { logger } from '@tricigo/utils';
 import { colors } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
+import { readMarketingAnswer } from '@/lib/marketingAnswer';
 
 // Let the home screen settle first; NotificationPermissionSheet surfaces at
 // 1500 ms and UpdateAvailableSheet at 2500 ms.
@@ -71,6 +72,20 @@ export function MarketingConsentSheet() {
 
     const timer = setTimeout(async () => {
       if (cancelled || askedThisSession) return;
+      // Already answered on this device (complete-profile's box): never ask
+      // again. If the server still says null, re-send the stored answer.
+      const stored = userId ? await readMarketingAnswer(userId) : null;
+      if (stored !== null) {
+        askedThisSession = true;
+        if (cancelled || useAuthStore.getState().user?.marketing_opt_in !== null) return;
+        try {
+          const updated = await authService.setMarketingOptIn(userId!, stored, 'signup');
+          if (updated && !cancelled) setUser(updated);
+        } catch (err) {
+          logger.warn('[MarketingConsentSheet] Failed to re-send stored marketing answer', { error: String(err) });
+        }
+        return;
+      }
       const ownedByPushPrompt = await pushPromptOwnsThisSession();
       // Re-read at fire time: the profile may have changed during the delay.
       if (cancelled || askedThisSession || useAuthStore.getState().user?.marketing_opt_in !== null) return;
@@ -82,7 +97,7 @@ export function MarketingConsentSheet() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [userId, neverAsked]);
+  }, [userId, neverAsked, setUser]);
 
   const handleAnswer = useCallback(async (optIn: boolean) => {
     // Read the id at tap time, not from the render closure.
