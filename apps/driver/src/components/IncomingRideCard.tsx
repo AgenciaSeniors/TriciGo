@@ -59,6 +59,7 @@ import type { Ride, SearchingDriverPresence } from '@tricigo/types';
 
 import { offerDeadlineMs, offerElapsedFraction, offerSecondsLeft } from '@/utils/offerCountdown';
 import { reportOfferShown } from '@/utils/offerEvents';
+import { OfferPackageSummary } from '@/components/offer/OfferPackageSummary';
 
 interface ServiceConfig {
   base_fare_cup: number;
@@ -682,6 +683,9 @@ function IncomingRideCardInner({
             />
           )}
         </View>
+
+        {/* ── Paquete de un envío: qué es, cuánto pesa, cuánto mide (TG-9) ── */}
+        {isCargoRide(ride) && <OfferPackageSummary rideId={ride.id} />}
 
         {/* ── Scheduled banner (solo si aplica) ── */}
         {ride.scheduled_at && (

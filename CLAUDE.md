@@ -2525,6 +2525,17 @@ Hasta la 00699, `notify_ride_status_change` armaba el push de `completed` en el 
 
 ---
 
+### El conductor ve el paquete en la oferta (00721, 2026-12-05)
+
+La tarjeta de oferta (`IncomingRideCard`) solo mostraba un chip "Cargo": el conductor aceptaba un envío sin saber qué era. `delivery_details` solo la leen el pasajero, el conductor asignado y los admins (`get_delivery_details_for_ride`), así que un conductor con una oferta pendiente no tenía cómo ver el paquete.
+
+- **`get_offer_package(p_ride_id)`** (SECURITY DEFINER, solo `authenticated` y `service_role`) devuelve solo el paquete: descripción, tipo, peso, medidas y si el remitente acompaña. Nunca el nombre ni el teléfono del destinatario, el código de entrega, las fotos ni las instrucciones especiales (pueden traer una dirección o un teléfono): eso lo ve el conductor que acepta.
+- **Responde solo por un envío** (`ride_mode = 'cargo'`) y solo a un conductor con una oferta `pending` de ese viaje que no venció (`expires_at > now()`), al conductor asignado o a un admin. A cualquier otro le devuelve 0 filas. Una oferta vencida, rechazada o `superseded` no muestra nada, tampoco una que sigue `pending` después de su vencimiento: el estado pasa a `expired` recién cuando corre el cron del despacho (00120), y en ese rato la revisión cruzada encontró que un conductor que ya no tenía la oferta seguía viendo el paquete.
+- **En la app,** `OfferPackageSummary` (`apps/driver/src/components/offer/`) la pide al dibujar la oferta de un envío y muestra "tipo · peso · medidas", la descripción en dos líneas y "Cliente acompaña". Mientras carga, o si la función no existe o no hay nada, no muestra nada: la tarjeta queda como antes. `deliveryService.getOfferPackage` convierte cualquier error en `null`.
+- **Una columna nueva de `delivery_details` que el conductor tenga que ver antes de aceptar** se suma a esta función, nunca a `get_delivery_details_for_ride` (que da el teléfono del destinatario). El autochequeo de la 00721 aborta si un argumento de salida se llama como un dato del destinatario.
+- Ensayo: `supabase/tests/00721/run.sh` (20/20; sin el chequeo de vencimiento fallan T12 y T13). Pruebas: `apps/driver/src/screens/__tests__/offerPackage.screen.test.tsx`, `offerCardPackage.screen.test.tsx` y `apps/driver/src/utils/__tests__/offerPackage.test.ts`.
+- **Estado:** no aplicada en prod. La app necesita un OTA del conductor.
+
 ### Un envío habla del paquete también en los push (00702, 2026-11-23)
 
 En un envío (`rides.ride_mode = 'cargo'`), quien lo manda casi nunca va en el auto, pero los push del servidor eran los de un viaje (QA R9-05). La app del pasajero se arregló en #1276; la 00702 es la otra mitad, con los mismos textos.
