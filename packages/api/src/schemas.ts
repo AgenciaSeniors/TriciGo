@@ -15,7 +15,18 @@ import type { DisputeReason, TicketCategory } from '@tricigo/types';
 type AssertNever<T extends never> = T;
 
 // Base validators
-export const uuidSchema = z.string().uuid('ID inválido');
+// guid(), not uuid(): since zod 4, uuid() only accepts RFC 9562 ids, and the
+// seeded system accounts (…0001 platform, …0099 anonymous) are not. guid() is
+// the 8-4-4-4-12 hex check zod 3's uuid() did.
+export const uuidSchema = z.string().guid('ID inválido');
+// A UTC ("Z") ISO timestamp, as zod 3's datetime() took it: seconds and their
+// fraction optional, offsets and zone-less times rejected. zod 4's datetime()
+// requires the seconds (RFC 3339), so "2026-12-24T15:30Z" needs the second
+// option, which is minute precision only.
+const utcDateTimeSchema = z.union(
+  [z.iso.datetime(), z.iso.datetime({ precision: -1 })],
+  { error: 'Invalid ISO datetime' },
+);
 // Accept any of the three ways a Cuban user types their number — "+53 5/6XXXXXXX",
 // "53 5/6XXXXXXX" (no +) or the bare local "5/6XXXXXXX" — and canonicalize to E.164
 // "+53 5/6XXXXXXX" BEFORE the strict regex runs. Cuban mobiles start with 5 (legacy)
@@ -73,7 +84,7 @@ export const createRideSchema = z.object({
   // inserts the fare without it; the server adds it when the stops go in.
   stops_surcharge_cup: z.number().int().nonnegative().max(1000000).optional(),
   pricing_rule_id: z.string().optional(),
-  scheduled_at: z.string().datetime().optional(),
+  scheduled_at: utcDateTimeSchema.optional(),
   promo_code_id: uuidSchema.optional(),
   discount_amount_cup: z.number().nonnegative().optional(),
   waypoints: z.array(z.object({
@@ -85,7 +96,7 @@ export const createRideSchema = z.object({
   corporate_account_id: uuidSchema.optional(),
   insurance_selected: z.boolean().optional(),
   insurance_premium_cup: z.number().nonnegative().optional(),
-  rider_preferences: z.record(z.unknown()).optional(),
+  rider_preferences: z.record(z.string(), z.unknown()).optional(),
   ride_mode: z.enum(['passenger', 'cargo']).optional(),
   // Ratio of fare to pay via wallet (TriciCoin) vs cash, for mixed payment.
   // 0 = all cash, 1 = all wallet. Defaults to 0 on rides without wallet split.
