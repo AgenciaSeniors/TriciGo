@@ -1014,12 +1014,6 @@ export default function BookPage() {
         // picked. The spread keeps scheduled_at absent for on-demand rides.
         ...(isScheduled && scheduleDate && { scheduled_at: new Date(scheduleDate).toISOString() }),
       });
-      trackRideRequested({
-        rideId: ride.id,
-        serviceType: activeSlug,
-        paymentMethod,
-        hasPromo: !!promoResult?.valid,
-      });
 
       // Delivery details as a blocking step — cancel the ride if it fails so it
       // never exists without its delivery metadata (mirrors client Bug 30).
@@ -1053,6 +1047,15 @@ export default function BookPage() {
           return;
         }
       }
+
+      // Like the app (useRide.ts): counted once the ride is booked, its delivery
+      // details included, and a delivery as 'mensajeria', not its vehicle.
+      trackRideRequested({
+        rideId: ride.id,
+        serviceType,
+        paymentMethod,
+        hasPromo: !!promoResult?.valid,
+      });
 
       // Scheduled rides have no live tracking yet — send the rider to the list
       // of scheduled rides; on-demand rides go straight to live tracking.

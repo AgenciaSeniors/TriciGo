@@ -81,14 +81,9 @@ describe('the pages send them where the app does', () => {
   const book = read('apps/web/src/app/book/page.tsx');
   const track = read('apps/web/src/app/track/[id]/page.tsx');
 
-  it('/book: ride_requested right after the ride is created', () => {
-    const created = book.indexOf('await rideService.createRide({');
-    const tracked = book.indexOf('trackRideRequested({', created);
-    expect(created).toBeGreaterThan(-1);
-    expect(tracked).toBeGreaterThan(created);
-    // Nothing that can fail (the delivery details) runs in between.
-    expect(book.slice(created, tracked)).not.toContain('createDeliveryDetails');
-  });
+  // /book's ride_requested (a delivery counted as mensajeria, nothing sent when
+  // its details fail to save, exactly one when the ride is booked) is covered
+  // by driving the page: screens/__tests__/bookRideRequested.screen.test.tsx.
 
   it('/book: promo_applied for a code the rider applied, not for the signup code applied on its own', () => {
     expect(book).toContain("if (action === 'validate') void handleApplyPromo({ auto: true });");
