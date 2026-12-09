@@ -102,6 +102,7 @@ const USER = '00000000-0000-4000-8000-000000000001';
 const OTHER = '00000000-0000-4000-8000-000000000002';
 const DRIVER = '00000000-0000-4000-8000-000000000003';
 const RIDE = '00000000-0000-4000-8000-000000000004';
+const VEHICLE = '00000000-0000-4000-8000-000000000005';
 // Deliberately fake key material, never a credential.
 const SERVICE = 'sb_secret_TESTtestTESTtestTESTtest01';
 const NOW = '2026-12-04T12:00:00.000Z';
@@ -201,10 +202,11 @@ beforeEach(() => {
     { id: USER, full_name: 'Ana María Pérez' },
     { id: OTHER, full_name: 'Carlos Luis Gómez' },
   ];
-  db.rows.rides = [{ id: RIDE, customer_id: USER, driver_id: DRIVER }];
+  // 00713: the plate is the vehicle the ride records (index.vehicle.test.ts covers the rest).
+  db.rows.rides = [{ id: RIDE, customer_id: USER, driver_id: DRIVER, vehicle_id: VEHICLE }];
   db.rows.driver_profiles = [{ id: DRIVER, user_id: OTHER }];
   db.rows.vehicles = [
-    { driver_id: DRIVER, is_active: true, plate_number: 'P123456' },
+    { id: VEHICLE, driver_id: DRIVER, is_active: true, plate_number: 'P123456' },
   ];
 });
 const sos = (body: Row = {}, auth = 'Bearer user.jwt.test') =>

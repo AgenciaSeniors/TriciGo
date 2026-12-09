@@ -4,9 +4,9 @@
  * Send gift (web) — parity con apps/client/app/wallet/gift.tsx. Closed-loop
  * TriciCoin gift: look up an active user by gift code or phone, then send.
  * Recipient lookup + anti-self guard + amount validation mirror the native
- * screen; the server `send_gift` RPC enforces the rest. QR camera scan is
- * native-only — web uses the code text + copy/share (same fallback the
- * client uses on web).
+ * screen; the server `send_gift` RPC enforces the rest. "Escanear QR" opens
+ * /wallet/gift/scan, which reads a friend's QR with the camera and comes back
+ * here with ?code=, like the app's GiftQrScanner (TG-18, point 5).
  */
 import { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
@@ -40,6 +40,14 @@ export default function GiftPage() {
   useEffect(() => {
     if (!authLoading && !isAuthenticated) router.replace('/login');
   }, [authLoading, isAuthenticated, router]);
+
+  // "Escanear QR" only where the browser can open a camera at all (it cannot
+  // on plain http or in very old browsers). Read after mount: the server
+  // render has no navigator.
+  const [canScan, setCanScan] = useState(false);
+  useEffect(() => {
+    setCanScan(typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function');
+  }, []);
 
   useEffect(() => {
     if (!user?.id) return;
@@ -222,6 +230,17 @@ export default function GiftPage() {
               style={{ width: '100%', marginTop: '0.6rem', padding: '0.7rem', borderRadius: '0.6rem', border: '1px solid var(--primary)', background: 'var(--bg-page)', color: 'var(--primary)', fontWeight: 600, cursor: !query.trim() || searching ? 'not-allowed' : 'pointer', opacity: !query.trim() || searching ? 0.6 : 1 }}>
               {searching ? t('gift.searching', { defaultValue: 'Buscando…' }) : t('gift.search', { defaultValue: 'Buscar' })}
             </button>
+            {canScan ? (
+              // A plain <a>, not next/link: the camera is allowed only in a
+              // document loaded at /wallet/gift/scan (Permissions-Policy in
+              // next.config.ts), and a client-side navigation would keep this
+              // page's camera=().
+              <a href="/wallet/gift/scan"
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', marginTop: '0.75rem', padding: '0.4rem', color: 'var(--primary-text, var(--primary))', fontSize: '0.85rem', fontWeight: 600, textDecoration: 'none' }}>
+                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3" /></svg>
+                {t('gift.scan_qr', { defaultValue: 'Escanear QR' })}
+              </a>
+            ) : null}
           </div>
         ) : (
           <div style={{ ...card, display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>

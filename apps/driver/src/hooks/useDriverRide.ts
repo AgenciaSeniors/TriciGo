@@ -153,6 +153,24 @@ const NEXT_STATUS: Partial<Record<RideStatus, RideStatus>> = {
  * Picking between them on the live shift state keeps the late-arrival safety the
  * unconditional stop used to give us for free.
  */
+/**
+ * TG-36: reads the minutes of waiting of a ride the app just completed, which
+ * complete_ride_and_pay does not return, and puts them on the completed trip on screen.
+ * Best effort: if the read fails, the summary says "Incluye espera" without the minutes.
+ */
+export function fillWaitMinutes(rideId: string): void {
+  rideService.getRideWithDriver(rideId).then((row) => {
+    const current = useDriverRideStore.getState().activeTrip;
+    if (!row || !current || current.id !== rideId || current.status !== 'completed') return;
+    if (row.wait_time_minutes == null) return;
+    useDriverRideStore.getState().updateActiveTrip({
+      ...current,
+      wait_time_minutes: row.wait_time_minutes,
+      wait_time_charge_cup: row.wait_time_charge_cup ?? current.wait_time_charge_cup,
+    });
+  }).catch(() => { /* best effort */ });
+}
+
 export function unbindBgLocationFromRide(driverId: string | undefined): void {
   const onShift = useDriverStore.getState().isOnline;
   const done = driverId && onShift
@@ -1252,6 +1270,8 @@ export function useDriverRideActions() {
                     quota_balance_after: 0,
                     // PR #147 fields exposed by complete_ride_and_pay return.
                     wait_time_charge_cup: fresh.wait_time_charge_cup ?? 0,
+                    // TG-36: the row has the minutes of waiting, which the RPC does not return.
+                    wait_time_minutes: fresh.wait_time_minutes ?? 0,
                     pricing_rule_id: snapPricingRuleId,
                     estimate_snapshot_present: null,
                     // Preexisting 00247 field — línea 615 abajo lo lee para
@@ -1371,8 +1391,15 @@ export function useDriverRideActions() {
           // and arrives via the realtime refresh in TripCompleteView.
           wallet_amount_cup: result.wallet_amount_cup ?? activeTrip.wallet_amount_cup,
           cash_amount_cup: result.cash_amount_cup ?? activeTrip.cash_amount_cup,
+          // TG-36: the waiting the fare includes, so TripCompleteView can say so. The amount comes
+          // with the answer; the minutes only on the ride row (read below when missing).
+          wait_time_charge_cup: result.wait_time_charge_cup ?? activeTrip.wait_time_charge_cup,
+          wait_time_minutes: result.wait_time_minutes ?? activeTrip.wait_time_minutes,
           completed_at: new Date().toISOString(),
         }, ticket);
+        if ((result.wait_time_charge_cup ?? 0) > 0 && result.wait_time_minutes == null) {
+          fillWaitMinutes(activeTrip.id);
+        }
       } else {
         // BUG-244: send driver GPS coords for proximity gate when transitioning
         // to arrived_at_pickup or arrived_at_destination. Other transitions

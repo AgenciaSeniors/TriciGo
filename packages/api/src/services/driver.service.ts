@@ -107,6 +107,13 @@ function isPermissionDenied(error: { code?: string; message?: string } | null | 
   return error?.code === '42501' || /permission denied/i.test(error?.message ?? '');
 }
 
+/**
+ * What a periodic push reports (TG-77): 'sent' once the RPC went through, 'no_session' when it was
+ * skipped for lack of a session. A skip is not a success: the driver app keeps retrying the
+ * position until the server took one.
+ */
+export type DriverPushResult = 'sent' | 'no_session';
+
 let warnedNoSession = false;
 /** Periodic pushes (heartbeat, position) simply skip without a session: the
  *  background task fires every ~55 s and each anonymous attempt is a wasted
@@ -577,9 +584,9 @@ export const driverService = {
     heading?: number;
     speed?: number;
     rideId?: string;
-  }): Promise<void> {
+  }): Promise<DriverPushResult> {
     const supabase = getSupabaseClient();
-    if (await skipWithoutSession(supabase, 'update_driver_position')) return;
+    if (await skipWithoutSession(supabase, 'update_driver_position')) return 'no_session';
     const { error } = await supabase.rpc('update_driver_position', {
       p_driver_id: params.driverId,
       p_latitude: params.latitude,
@@ -589,6 +596,7 @@ export const driverService = {
       p_ride_id: params.rideId ?? null,
     });
     if (error) throw new Error(error.message || JSON.stringify(error));
+    return 'sent';
   },
 
   /**
@@ -611,18 +619,18 @@ export const driverService = {
   async answerKeepalive(
     driverId: string,
     position: { latitude: number; longitude: number } | null,
-  ): Promise<void> {
+  ): Promise<DriverPushResult> {
     const supabase = getSupabaseClient();
-    if (await skipWithoutSession(supabase, 'driver_keepalive')) return;
+    if (await skipWithoutSession(supabase, 'driver_keepalive')) return 'no_session';
     const { error } = await supabase.rpc('driver_keepalive', {
       p_driver_id: driverId,
       p_latitude: position?.latitude ?? null,
       p_longitude: position?.longitude ?? null,
     });
-    if (!error) return;
+    if (!error) return 'sent';
     if (error.code === 'PGRST202') {
       await supabase.rpc('driver_heartbeat', { p_driver_id: driverId });
-      return;
+      return 'sent';
     }
     throw new Error(error.message || JSON.stringify(error));
   },

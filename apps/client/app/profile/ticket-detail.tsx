@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import { View, FlatList, KeyboardAvoidingView, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -12,6 +12,7 @@ import { colors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { supportService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import type { SupportTicket, TicketMessage } from '@tricigo/types';
 import { logger, formatTimestamp } from '@tricigo/utils';
 import { SkeletonCard } from '@tricigo/ui/Skeleton';
@@ -51,9 +52,9 @@ export default function TicketDetailScreen() {
     }
   }, [ticketId]);
 
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+  // Again on every return to the screen and to the app: support answers and changes the status
+  // from the panel (TG-94).
+  useRefreshOnFocus(fetchData);
 
   const handleSend = async () => {
     if (!userId || !ticketId || !messageText.trim()) return;

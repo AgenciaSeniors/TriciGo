@@ -150,6 +150,49 @@ export function searchHelpAvailable(elapsedSeconds: number): boolean {
   return stage === 'extended' || stage === 'long';
 }
 
+/** The ride times the searching screen counts from. */
+export interface SearchStartRide {
+  created_at?: string | null;
+  /** A scheduled ride starts searching when it activates, at this time. */
+  scheduled_at?: string | null;
+}
+
+/**
+ * Seconds the search has been running, counted from the request (the later of `created_at`
+ * and `scheduled_at`), never negative. Null when the ride carries no readable time, so the
+ * caller can fall back to when its screen mounted.
+ *
+ * Counted from the ride and not from the screen (TG-70): the rider who taps "Pide ayuda",
+ * goes to WhatsApp and comes back to an app Android had killed has been waiting 5 minutes,
+ * and the screen must say so, keep "Pide ayuda" and the long-wait notice up, and not start
+ * the messages over. The web tracking page counts the same way. `nowMs` should be the
+ * server's clock (serverNowMs), the one `created_at` was written with.
+ */
+export function searchElapsedSeconds(ride: SearchStartRide, nowMs: number): number | null {
+  const created = Date.parse(ride.created_at ?? '');
+  if (!Number.isFinite(created) || !Number.isFinite(nowMs)) return null;
+  const scheduled = Date.parse(ride.scheduled_at ?? '');
+  const startedAt = Number.isFinite(scheduled) ? Math.max(created, scheduled) : created;
+  return Math.max(0, Math.floor((nowMs - startedAt) / 1000));
+}
+
+/**
+ * Which rotating line the searching screen shows while no offer is live:
+ *   0 from the start   "Buscando el mejor conductor para ti..."
+ *   1 from 15 s         "Revisando conductores cercanos..."
+ *   2 from 45 s         "Ampliando la búsqueda, un momento..." (dispatch opens the radius from
+ *                       the first round after 45 s of ride age, dispatch_stage1_seconds)
+ *   3 from 90 s         "Ningún conductor aceptó todavía. Seguimos buscando..."
+ * None of them names a number of drivers (TG-70: one said "2 conductores evaluando" with no
+ * offer at all). A number only comes from live offers, through searchingDriverCount.
+ */
+export function searchMessagePhase(elapsedSeconds: number): 0 | 1 | 2 | 3 {
+  if (!Number.isFinite(elapsedSeconds) || elapsedSeconds < 15) return 0;
+  if (elapsedSeconds < 45) return 1;
+  if (elapsedSeconds < 90) return 2;
+  return 3;
+}
+
 /** The two places the searching screen learns about drivers. */
 export interface SearchingDriverCountInput {
   /** Drivers whose phone holds a live offer (`get_ride_offer_stats.pending_count`, polled every 3 s). */
