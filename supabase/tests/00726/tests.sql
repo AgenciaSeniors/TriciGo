@@ -360,9 +360,14 @@ BEGIN
   -- S19: the preview says when its verdict changes by itself.
   PERFORM rehearsal.mk_ride('00000000-0000-0000-0000-0000000f0011', D3, 'accepted', interval '30 seconds');
   v := rehearsal.as_user(U3, $q$SELECT public.preview_driver_cancellation('00000000-0000-0000-0000-0000000f0011', 'too_far')$q$);
-  PERFORM rehearsal._t('S19 grace ends when the free window does',
-    v->>'kind' = 'grace' AND (v->>'changes_at')::timestamptz = now() - interval '30 seconds' + interval '120 seconds', v::text);
-  PERFORM rehearsal._t('S19 the grace says how long it holds, by the server clock', (v->>'changes_in_ms')::bigint = 90000, v::text);
+  PERFORM rehearsal._t('S19 grace ends when the free window does (the floored second included)',
+    v->>'kind' = 'grace' AND (v->>'changes_at')::timestamptz = now() - interval '30 seconds' + interval '121 seconds', v::text);
+  PERFORM rehearsal._t('S19 the grace says how long it holds, by the server clock', (v->>'changes_in_ms')::bigint = 91000, v::text);
+  PERFORM rehearsal.mk_ride('00000000-0000-0000-0000-0000000f001b', D3, 'accepted', interval '120.5 seconds');
+  v := rehearsal.as_user(U3, $q$SELECT public.preview_driver_cancellation('00000000-0000-0000-0000-0000000f001b', 'too_far')$q$);
+  PERFORM rehearsal._t('S19 half a second past the window it is still grace, for half a second more',
+    v->>'kind' = 'grace' AND (v->>'changes_in_ms')::bigint = 500, v::text);
+  UPDATE public.rides SET status = 'canceled' WHERE id = '00000000-0000-0000-0000-0000000f001b';
   PERFORM rehearsal.mk_ride('00000000-0000-0000-0000-0000000f0012', D5, 'arrived_at_pickup', interval '15 minutes', interval '2 minutes');
   v := rehearsal.as_user(U5, $q$SELECT public.preview_driver_cancellation('00000000-0000-0000-0000-0000000f0012', 'no_show')$q$);
   PERFORM rehearsal._t('S19 a no-show is verified once the wait is over',

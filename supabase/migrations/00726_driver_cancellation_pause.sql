@@ -250,7 +250,9 @@ BEGIN
   END IF;
 
   IF v_kind = 'grace' AND p_ride.accepted_at IS NOT NULL THEN
-    v_changes_at := p_ride.accepted_at + make_interval(secs => v_window_s);
+    -- v_secs is floored, so the grace still holds during the second after the window: it ends at
+    -- window + 1 s. Saying window would send the app asking again during that second.
+    v_changes_at := p_ride.accepted_at + make_interval(secs => v_window_s + 1);
   ELSIF v_reason IN ('no_show', 'passenger_no_show', 'passenger_gone') AND NOT v_no_show_ok
         AND p_ride.status = 'arrived_at_pickup' AND p_ride.driver_arrived_at IS NOT NULL
         AND p_ride.driver_arrived_at > now() - make_interval(secs => v_wait_s) THEN
