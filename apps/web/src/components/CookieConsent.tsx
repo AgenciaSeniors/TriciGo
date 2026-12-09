@@ -52,6 +52,9 @@ export function CookieConsent() {
   const [choice, setChoice] = useState<ConsentChoice | null | undefined>(undefined);
   const [analyticsOn, setAnalyticsOn] = useState(false);
   const identified = useRef<string | null>(null);
+  // A start was asked for, finished or not: posthog-js can take long to
+  // download, and taking the answer back meanwhile has to stop it too.
+  const started = useRef(false);
 
   useEffect(() => {
     setChoice(readConsent());
@@ -66,10 +69,12 @@ export function CookieConsent() {
     let cancelled = false;
     if (choice === 'all') {
       if (analyticsOn) return;
+      started.current = true;
       void startWebAnalytics().then((on) => {
         if (!cancelled) setAnalyticsOn(on);
       });
-    } else if (analyticsOn) {
+    } else if (started.current) {
+      started.current = false;
       identified.current = null;
       setAnalyticsOn(false);
       void stopWebAnalytics();

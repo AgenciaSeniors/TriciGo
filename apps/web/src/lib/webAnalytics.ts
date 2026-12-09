@@ -87,16 +87,21 @@ export type PosthogLoader = () => Promise<Client>;
 
 const loadPosthog: PosthogLoader = () => import('posthog-js').then((m) => m.default);
 
-let client: Promise<Client> | null = null;
+/** null when the visitor took the consent back before posthog-js arrived. */
+let client: Promise<Client | null> | null = null;
+/** Goes up with every start and stop: the last answer wins over a download still on its way. */
+let turn = 0;
 
 /**
  * Starts the analytics (the visitor accepted them). Loads and initializes
  * PostHog once; a second call after stopWebAnalytics turns it back on.
- * Returns false when the build has no key, or PostHog could not be loaded.
+ * Returns false when the build has no key, PostHog could not be loaded, or the
+ * visitor changed the answer while it was loading.
  */
 export async function startWebAnalytics(load: PosthogLoader = loadPosthog): Promise<boolean> {
   const settings = posthogSettings();
   if (!settings) return false;
+  const mine = ++turn;
   try {
     const firstStart = !client;
     // On before init: init captures the first page view, and beforeSend drops
@@ -104,11 +109,16 @@ export async function startWebAnalytics(load: PosthogLoader = loadPosthog): Prom
     active = true;
     if (!client) {
       client = load().then((ph) => {
+        if (!active) {
+          client = null;
+          return null;
+        }
         ph.init(settings.key, posthogOptions(settings.host));
         return ph;
       });
     }
     const ph = await client;
+    if (!ph || mine !== turn) return false;
     if (!firstStart) ph.set_config({ disable_persistence: false });
     initAnalytics({
       capture: (event, properties) => ph.capture(event, properties),
@@ -118,7 +128,7 @@ export async function startWebAnalytics(load: PosthogLoader = loadPosthog): Prom
     return true;
   } catch {
     client = null;
-    active = false;
+    if (mine === turn) active = false;
     return false;
   }
 }
@@ -162,16 +172,18 @@ export function clearPosthogStorage(): void {
 /**
  * Stops the analytics (the visitor took the consent back on /cookies): no
  * event leaves the page from here on, PostHog forgets the visitor and what it
- * stored is deleted. On the next page load PostHog is not loaded at all.
+ * stored is deleted. On the next page load PostHog is not loaded at all. If
+ * posthog-js is still downloading, it is not initialized when it arrives.
  */
 export async function stopWebAnalytics(): Promise<void> {
+  turn++;
   active = false;
   initAnalytics({ capture: () => {}, identify: () => {}, reset: () => {} });
   if (client) {
     try {
       const ph = await client;
-      ph.reset();
-      ph.set_config({ disable_persistence: true });
+      ph?.reset();
+      ph?.set_config({ disable_persistence: true });
     } catch {
       // It never loaded: nothing to forget.
     }

@@ -157,6 +157,46 @@ describe('stopWebAnalytics', () => {
     document.cookie = 'keep_me=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/';
   });
 
+  it('taken back while posthog-js is still downloading: it never starts, and a later yes does', async () => {
+    let arrive!: () => void;
+    const slow = vi.fn<PosthogLoader>(
+      () => new Promise((resolve) => { arrive = () => resolve(ph as unknown as Awaited<ReturnType<PosthogLoader>>); }),
+    );
+    const starting = startWebAnalytics(slow);
+    const stopping = stopWebAnalytics();
+    arrive();
+    expect(await starting).toBe(false);
+    await stopping;
+    trackEvent('ride_requested', { ride_id: 'r1' });
+    expect(ph.init).not.toHaveBeenCalled();
+    expect(ph.capture).not.toHaveBeenCalled();
+    expect(beforeSend(event({}))).toBeNull();
+
+    expect(await startWebAnalytics(load)).toBe(true);
+    trackEvent('ride_requested', { ride_id: 'r2' });
+    expect(ph.init).toHaveBeenCalledTimes(1);
+    expect(ph.capture.mock.calls).toEqual([['ride_requested', { ride_id: 'r2' }]]);
+  });
+
+  it('yes, no and yes again during one download: it ends on, initialized once and storing', async () => {
+    let arrive!: () => void;
+    const slow = vi.fn<PosthogLoader>(
+      () => new Promise((resolve) => { arrive = () => resolve(ph as unknown as Awaited<ReturnType<PosthogLoader>>); }),
+    );
+    const first = startWebAnalytics(slow);
+    const stopping = stopWebAnalytics();
+    const second = startWebAnalytics(slow);
+    arrive();
+    expect(await first).toBe(false);
+    await stopping;
+    expect(await second).toBe(true);
+    expect(slow).toHaveBeenCalledTimes(1);
+    expect(ph.init).toHaveBeenCalledTimes(1);
+    expect(ph.set_config).toHaveBeenLastCalledWith({ disable_persistence: false });
+    trackEvent('ride_rated', { ride_id: 'r1', rating: 5 });
+    expect(ph.capture.mock.calls).toEqual([['ride_rated', { ride_id: 'r1', rating: 5 }]]);
+  });
+
   it('starts again without loading twice, and stores again', async () => {
     await startWebAnalytics(load);
     await stopWebAnalytics();

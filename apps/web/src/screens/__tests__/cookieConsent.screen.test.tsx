@@ -87,6 +87,15 @@ describe('cookie banner', () => {
     expect(analytics.stop).toHaveBeenCalledTimes(1);
   });
 
+  it('stops PostHog when the answer is taken back while it is still starting', async () => {
+    analytics.start.mockImplementationOnce(() => new Promise<boolean>(() => {}));
+    await renderScreen(CookieConsent);
+    await press(getButton('Aceptar'));
+    expect(analytics.start).toHaveBeenCalledTimes(1);
+    await act(async () => clearConsent());
+    expect(analytics.stop).toHaveBeenCalledTimes(1);
+  });
+
   it('a stored "essential" keeps PostHog off without asking', async () => {
     stored('essential');
     await renderScreen(CookieConsent);
