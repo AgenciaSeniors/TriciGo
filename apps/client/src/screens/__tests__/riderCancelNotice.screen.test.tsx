@@ -1,0 +1,184 @@
+// ============================================================
+// The notice after the rider cancels (TG-114).
+//
+// A cancel that went through took the rider back home without a word, while
+// searching and with a driver on the way: `cancelRide` (useRide) speaks only
+// when the rating drops or the server had already closed the ride. Now a short
+// notice says the ride was canceled, or the delivery ("Envío cancelado").
+//
+// `cancelRide`, the stores and rideService are real, against a fake backend
+// that answers `cancel_ride` over HTTP. Only the Mapbox map is left out.
+// ============================================================
+
+import { act } from 'react';
+import { Alert } from 'react-native';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import Toast from 'react-native-toast-message';
+import { getButton, getByText, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+import { useAuthStore } from '@/stores/auth.store';
+import { useRideStore } from '@/stores/ride.store';
+import { useRideActions } from '@/hooks/useRide';
+import { cancelRideWithNotice } from '@/lib/riderCancelNotice';
+import HomeScreen from '../../../app/(tabs)/index';
+
+vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
+vi.mock('@/components/WebMapView', () => ({ WebMapView: () => null, default: () => null }));
+
+const RIDER = {
+  id: '11111111-1111-4111-8111-111111111111',
+  phone: '+5350000001',
+  full_name: 'Pasajera Prueba',
+  role: 'customer',
+  level: 'bronce',
+  is_active: true,
+  email: null,
+  avatar_url: null,
+} as const;
+
+const RIDE = {
+  id: '33333333-3333-4333-8333-333333333333',
+  customer_id: RIDER.id,
+  driver_id: null,
+  service_type: 'moto_standard',
+  ride_mode: 'passenger',
+  status: 'searching',
+  payment_method: 'cash',
+  pickup_location: { latitude: 23.1352, longitude: -82.3597 },
+  pickup_address: 'Prado e/ Dragones y San José, Centro Habana',
+  dropoff_location: { latitude: 23.1436, longitude: -82.3829 },
+  dropoff_address: 'Hotel Nacional, Calle O, Vedado',
+  estimated_fare_cup: 1766,
+  estimated_fare_trc: 1766,
+  discount_amount_cup: 0,
+  estimated_distance_m: 3200,
+  estimated_duration_s: 720,
+  final_fare_cup: null,
+  scheduled_at: null,
+  is_scheduled: false,
+  accepted_at: null,
+  created_at: new Date().toISOString(),
+};
+
+const DRIVER_ON_THE_WAY = {
+  ...RIDE,
+  driver_id: '44444444-4444-4444-8444-444444444444',
+  status: 'driver_en_route',
+  accepted_at: new Date(Date.now() - 5 * 60_000).toISOString(),
+};
+
+const NO_PENALTY = { success: true, rating_penalized: false, is_grace: true, cancel_count_24h: 0, stars_before: 4.8, stars_after: 4.8 };
+
+const RIDE_CANCELED = tr('ride.rider_canceled_title', { ns: 'rider' });
+const DELIVERY_CANCELED = tr('delivery_trip.rider_canceled_title', { ns: 'rider' });
+
+let backend: FakeSupabase;
+/** What `cancel_ride` answers. */
+let cancelAnswer: () => Response;
+
+function cancelRequests() {
+  return backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/cancel_ride'));
+}
+
+/** The text1 of every toast, in order. */
+function toastTitles(): string[] {
+  return vi.mocked(Toast.show).mock.calls.map(([params]) => (params as { text1?: string }).text1 ?? '');
+}
+
+beforeEach(async () => {
+  cancelAnswer = () => json(NO_PENALTY);
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/rpc/', () => json(null));
+  backend.onPath('/rest/v1/rpc/cancel_ride', () => cancelAnswer());
+
+  await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
+  useRideStore.getState().resetAll();
+  useAuthStore.getState().setUser(RIDER as never);
+  await backend.signIn(RIDER);
+});
+
+/** "Cancelar viaje" on the searching screen, then "Cancelar búsqueda" in the confirmation. */
+async function cancelTheSearch() {
+  await renderScreen(HomeScreen);
+  await waitFor(() => getByText('Buscando conductor cercano…'));
+  await act(async () => {
+    getButton(/^Cancelar viaje/).click();
+  });
+  const call = vi.mocked(Alert.alert).mock.calls.at(-1);
+  expect(call?.[0]).toBe(tr('ride.cancel_search_title', { ns: 'rider' }));
+  const confirm = (call?.[2] ?? []).find((b) => b.style === 'destructive');
+  await act(async () => {
+    confirm?.onPress?.();
+  });
+}
+
+describe('the rider cancels while searching', () => {
+  it('says the ride was canceled', async () => {
+    useRideStore.setState({ activeRide: RIDE as never, flowStep: 'searching' });
+    await cancelTheSearch();
+
+    await waitFor(() => expect(toastTitles()).toContain(RIDE_CANCELED));
+    expect(RIDE_CANCELED).toBe('Viaje cancelado');
+    expect(Toast.show).toHaveBeenLastCalledWith(expect.objectContaining({
+      text1: 'Viaje cancelado',
+      text2: tr('ride.rider_canceled_msg', { ns: 'rider' }),
+    }));
+    expect(cancelRequests()).toHaveLength(1);
+    expect(useRideStore.getState().activeRide).toBeNull();
+  }, 30000);
+
+  it('says "envío" for a delivery', async () => {
+    useRideStore.setState({ activeRide: { ...RIDE, ride_mode: 'cargo' } as never, flowStep: 'searching' });
+    await cancelTheSearch();
+
+    await waitFor(() => expect(toastTitles()).toContain(DELIVERY_CANCELED));
+    expect(DELIVERY_CANCELED).toBe('Envío cancelado');
+    expect(toastTitles()).not.toContain(RIDE_CANCELED);
+  }, 30000);
+});
+
+describe('the rider cancels with a driver on the way', () => {
+  let actions: ReturnType<typeof useRideActions>;
+  function RideActions() {
+    actions = useRideActions();
+    return null;
+  }
+
+  async function cancelFromTheSheet(reason: string) {
+    await renderScreen(RideActions);
+    await act(async () => {
+      await cancelRideWithNotice(actions.cancelRide, reason);
+    });
+  }
+
+  it('says the ride was canceled when the rating does not change', async () => {
+    useRideStore.setState({ activeRide: DRIVER_ON_THE_WAY as never, flowStep: 'active' });
+    await cancelFromTheSheet('changed_plans');
+
+    expect(toastTitles()).toEqual([RIDE_CANCELED]);
+    expect(cancelRequests()[0]?.body).toMatchObject({ p_ride_id: RIDE.id, p_reason: 'changed_plans' });
+  });
+
+  it('leaves the last word to the rating drop when there is one', async () => {
+    cancelAnswer = () => json({ ...NO_PENALTY, rating_penalized: true, is_grace: false, cancel_count_24h: 1, rating_value: 3, stars_after: 4.6 });
+    useRideStore.setState({ activeRide: DRIVER_ON_THE_WAY as never, flowStep: 'active' });
+    await cancelFromTheSheet('changed_plans');
+
+    // The toast shows only the last call: the drop, from cancelRide.
+    expect(Toast.show).toHaveBeenLastCalledWith(expect.objectContaining({
+      text2: tr('ride.cancel_rating_dropped_to', { ns: 'rider', stars: '4.6' }),
+    }));
+  });
+
+  it('says nothing about a cancel that did not go through', async () => {
+    cancelAnswer = () => json({ error: 'unknown' });
+    useRideStore.setState({ activeRide: DRIVER_ON_THE_WAY as never, flowStep: 'active' });
+    await cancelFromTheSheet('changed_plans');
+
+    expect(toastTitles()).not.toContain(RIDE_CANCELED);
+    expect(useRideStore.getState().activeRide?.id).toBe(RIDE.id);
+  });
+});

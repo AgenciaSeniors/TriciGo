@@ -90,6 +90,7 @@ import { useServiceProposal } from '@/hooks/useServiceProposal';
 import { WebActiveRideView } from '@/components/WebActiveRideView';
 import { getMapFallbackCoordLngLat } from '@/config/demo';
 import { LAST_KNOWN_LOCATION_KEY, readCachedLocation, useTwoStageUserCenter } from '@/lib/userLocation';
+import { cancelRideWithNotice } from '@/lib/riderCancelNotice';
 import { useMapDetail } from '@/hooks/useMapDetail';
 
 // Map fallback; Havana in prod, configurable for demo (see config/demo.ts).
@@ -5928,7 +5929,7 @@ function SearchingView() {
               {
                 text: t('ride.cancel_search_confirm', { defaultValue: 'Cancelar búsqueda' }),
                 style: 'destructive',
-                onPress: () => cancelRide(t('ride.canceled_by_passenger', { defaultValue: 'Cancelado por el pasajero' })),
+                onPress: () => cancelRideWithNotice(cancelRide, t('ride.canceled_by_passenger', { defaultValue: 'Cancelado por el pasajero' })),
               },
             ],
           );
