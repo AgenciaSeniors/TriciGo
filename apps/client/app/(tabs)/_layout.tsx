@@ -5,7 +5,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, darkColors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { useThemeStore } from '@/stores/theme.store';
-import { useNotificationStore } from '@/stores/notification.store';
 import { useRideStore } from '@/stores/ride.store';
 import { triggerSelection } from '@tricigo/utils';
 
@@ -13,7 +12,6 @@ export default function TabLayout() {
   const { t } = useTranslation('rider');
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
-  const unreadCount = useNotificationStore((s) => s.unreadCount);
   const insets = useSafeAreaInsets();
   // BUG-235: hide tabs during active ride so the customer focuses on the
   // map + driver tracking. Tabs aren't useful mid-trip.
@@ -50,8 +48,6 @@ export default function TabLayout() {
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="home" size={size} color={color} />
           ),
-          tabBarBadge: unreadCount > 0 ? unreadCount : undefined,
-          tabBarBadgeStyle: { backgroundColor: colors.brand.orange, fontSize: 10, minWidth: 18, height: 18 },
         }}
         listeners={{ tabPress: () => triggerSelection() }}
       />
