@@ -37,6 +37,7 @@
     "./ServiceTypeCard": "./src/ServiceTypeCard.tsx",
     "./StatusBadge": "./src/StatusBadge.tsx",
     "./StatusStepper": "./src/StatusStepper.tsx",
+    "./Switch": "./src/Switch.tsx",
     "./Text": "./src/Text.tsx",
     "./TintedCard": "./src/TintedCard.tsx",
     "./Skeleton": "./src/Skeleton.tsx",
