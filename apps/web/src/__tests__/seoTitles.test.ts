@@ -22,10 +22,6 @@ const APP = [resolve(__dirname, '../app'), resolve(process.cwd(), 'src/app'), re
   existsSync(join(p, 'blog/layout.tsx')),
 )!;
 
-// Still with the brand, left for a change that goes through the review of its
-// area (docs/review/areas.json puts this file in dispatch).
-const PENDING = new Set(['track/share/[token]/layout.tsx']);
-
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
@@ -39,7 +35,6 @@ describe('web page titles', () => {
     const offenders: string[] = [];
     for (const file of files(APP)) {
       if (relative(APP, file) === 'layout.tsx') continue; // the template itself
-      if (PENDING.has(relative(APP, file))) continue;
       const src = readFileSync(file, 'utf8');
       for (const match of src.matchAll(/\n {2}title: (['"`])([^'"`]*)\1/g)) {
         if (/TriciGo/i.test(match[2]!)) offenders.push(`${relative(APP, file)}: ${match[2]}`);
