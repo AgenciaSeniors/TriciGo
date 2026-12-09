@@ -88,18 +88,18 @@ describe('TG-104: the driver loads the fonts the shared components ask for', () 
     expect(missing).toEqual([]);
   });
 
-  it('imports Bricolage, Instrument Serif and JetBrains Mono one weight at a time', () => {
+  it('imports every family one weight at a time, Inter included', () => {
     // The package root requires all 16 to 18 weights of a family, and Metro
-    // ships every file it sees required.
+    // ships every file it sees required: importing Inter from its root put
+    // all 18 Inter files (6 MB) in the bundle for the 5 the driver uses.
     const sf = parse('apps/driver/src/lib/appFonts.ts');
     const imports = sf.statements.filter(ts.isImportDeclaration).map((d) => ({
       from: (d.moduleSpecifier as ts.StringLiteral).text,
       names: (d.importClause?.namedBindings as ts.NamedImports | undefined)?.elements.map((e) => e.name.getText()) ?? [],
     }));
-    const families = imports.filter((i) =>
-      /^@expo-google-fonts\/(bricolage-grotesque|instrument-serif|jetbrains-mono)/.test(i.from),
-    );
-    expect(families.length).toBe(8);
+    const families = imports.filter((i) => i.from.startsWith('@expo-google-fonts/'));
+    expect(families.length).toBe(13);
+    expect(families.length).toBe(appFontKeys().length); // one import per loaded font
     for (const { from, names } of families) {
       const weight = from.split('/')[2];
       expect(weight, from).toBeTruthy();
