@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildSosSmsBody, cleanSmsField, smsPersonName, validCoordinates } from './sos-message';
+// The apps' copy of the position rule (the function cannot import the package).
+import { usablePosition } from '../../../packages/utils/src/geo';
 
 describe('cleanSmsField', () => {
   it('collapses whitespace and strips control characters', () => {
@@ -36,6 +38,30 @@ describe('validCoordinates', () => {
     [null as unknown as number, null as unknown as number],
   ])('rejects %s,%s', (lat, lng) => {
     expect(validCoordinates(lat, lng)).toBe(false);
+  });
+});
+
+describe('the same position rule as the apps', () => {
+  // The apps send no position when `usablePosition` says there is none, and this function
+  // decides with `validCoordinates`: if the two drift apart, an app and the SMS disagree.
+  it.each([
+    [23.1357, -82.3666],
+    [0, -82.3666],
+    [90, 180],
+    [-90, -180],
+    [0, 0],
+    [-0, -0],
+    [90.0000001, 0],
+    [0, -180.0000001],
+    [Number.NaN, -82.36],
+    [Number.POSITIVE_INFINITY, 0],
+    [null, null],
+    [undefined, undefined],
+    [23.13, undefined],
+    ['23.13', '-82.36'],
+    [true, false],
+  ])('%s,%s', (lat, lng) => {
+    expect(validCoordinates(lat, lng)).toBe(usablePosition(lat, lng) !== null);
   });
 });
 
