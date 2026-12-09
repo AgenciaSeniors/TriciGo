@@ -7,6 +7,11 @@
  * Every console.log / info / debug in app/ and src/ has to sit behind __DEV__,
  * which the release bundle replaces with false and strips. Warnings and errors
  * (console.warn / console.error) are reports of a failure and stay.
+ *
+ * logger.info is the channel for breadcrumbs kept on purpose: a ride event, a
+ * reconnection. A log on a timer goes through logger.debug, which is __DEV__
+ * only: the heartbeat's every 2 minutes filled Sentry's 100 breadcrumbs with
+ * the profile id and pushed out the ones worth reading.
  */
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
@@ -106,5 +111,27 @@ describe('driver debug logs stay out of release builds', () => {
       unguardedDebugLogs(path.relative(DRIVER, file), fs.readFileSync(file, 'utf8')),
     );
     expect(found).toEqual([]);
+  });
+
+  it('the heartbeat, every 2 minutes, logs only in development', () => {
+    const file = path.join(DRIVER, 'app/(tabs)/index.tsx');
+    const sf = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const levels: string[] = [];
+    const visit = (node: ts.Node) => {
+      if (
+        ts.isCallExpression(node) &&
+        ts.isPropertyAccessExpression(node.expression) &&
+        ts.isIdentifier(node.expression.expression) &&
+        node.expression.expression.text === 'logger' &&
+        node.arguments[0] &&
+        ts.isStringLiteral(node.arguments[0]) &&
+        node.arguments[0].text === '[Heartbeat] Sent'
+      ) {
+        levels.push(node.expression.name.text);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+    expect(levels).toEqual(['debug']);
   });
 });

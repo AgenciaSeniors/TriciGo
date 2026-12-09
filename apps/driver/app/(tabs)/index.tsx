@@ -365,7 +365,7 @@ function NativeDriverHomeScreen() {
 
       if (!failed) {
         heartbeatFailCountRef.current = 0;
-        logger.info('[Heartbeat] Sent', { driver_id: profile.id });
+        logger.debug('[Heartbeat] Sent', { driver_id: profile.id });
         return;
       }
 
