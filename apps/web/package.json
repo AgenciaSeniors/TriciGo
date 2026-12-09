@@ -28,7 +28,7 @@
     "react-leaflet": "^5.0.0"
   },
   "devDependencies": {
-    "@sentry/nextjs": "^10.43.0",
+    "@sentry/nextjs": "^10.78.0",
     "@tricigo/screen-test": "workspace:*",
     "@types/leaflet": "^1.9.21",
     "@types/react": "^19.1.0",
