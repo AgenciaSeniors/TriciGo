@@ -43,6 +43,7 @@ import {
   FINISH_RIDE_RADIUS_M,
   riderExpectedFareCup,
   logger,
+  usablePosition,
 } from '@tricigo/utils';
 import type { GeoPoint } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
@@ -786,10 +787,13 @@ export function DriverTripView() {
         });
       });
 
+      // Without a GPS fix there is no position to send, never 0,0 (the SMS used to link
+      // the contacts to the Gulf of Guinea); the SMS then says it is not known.
+      const here = usablePosition(driverLocation?.latitude, driverLocation?.longitude);
       trustedContactService.broadcastEmergency({
         rideId: activeTrip.id,
-        latitude: driverLocation?.latitude ?? 0,
-        longitude: driverLocation?.longitude ?? 0,
+        latitude: here?.latitude ?? null,
+        longitude: here?.longitude ?? null,
         riderName: null,
       }).catch((err) => {
         logger.error('SOS broadcast failed (driver, in-trip)', { error: String(err) });

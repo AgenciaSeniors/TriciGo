@@ -226,6 +226,7 @@
     "sos_body": "Você está em perigo? Um relatório de emergência será registrado.",
     "sos_cancel": "Cancelar",
     "sos_call_emergency": "Ligar emergência",
+    "sos_report_failed": "Não conseguimos registrar o relatório. Ligue para o 106.",
     "far_pin_title": "Você está longe do destino marcado",
     "far_pin_body": "Se o passageiro já chegou ao destino real, você pode finalizar aqui.",
     "far_pin_body_distance": "O destino marcado está a {{distance}}. Se o passageiro já chegou ao destino real, você pode finalizar aqui.",

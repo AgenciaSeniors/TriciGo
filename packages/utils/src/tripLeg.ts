@@ -13,6 +13,7 @@ import {
   estimateRoadDistance,
   haversineDistance,
   projectPointOnPolylineWithin,
+  usablePosition,
   type GeoPoint,
   type RouteWindow,
 } from './geo';
@@ -64,17 +65,9 @@ export function navigationLegFor(status: string | null | undefined): TripLeg | n
   return null;
 }
 
-/**
- * A point to measure with. 0,0 is not a place of any ride: it is where a missing
- * position lands (a stop from a realtime event without numbers, a GPS fallback).
- */
+/** A point to measure with (see usablePosition: never 0,0). */
 function usable(p: GeoPoint | null | undefined): p is GeoPoint {
-  return (
-    !!p &&
-    Number.isFinite(p.latitude) &&
-    Number.isFinite(p.longitude) &&
-    !(p.latitude === 0 && p.longitude === 0)
-  );
+  return !!p && usablePosition(p.latitude, p.longitude) !== null;
 }
 
 /**

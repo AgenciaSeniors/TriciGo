@@ -30,6 +30,7 @@ import {
   bareStreetName,
   projectPointOnPolyline,
   projectPointOnPolylineWithin,
+  usablePosition,
   type SearchBoxResult,
   type TricigoCategory,
   type StructuredAddress,
@@ -62,6 +63,25 @@ describe('haversineDistance', () => {
     );
     expect(distance).toBeGreaterThan(50);
     expect(distance).toBeLessThan(500);
+  });
+});
+
+describe('usablePosition', () => {
+  it('keeps a real position', () => {
+    expect(usablePosition(23.1357, -82.3666)).toEqual({ latitude: 23.1357, longitude: -82.3666 });
+    expect(usablePosition(0, -82.3666)).toEqual({ latitude: 0, longitude: -82.3666 });
+  });
+
+  it.each([
+    ['0,0, where `?? 0` puts a missing position', 0, 0],
+    ['nothing', undefined, undefined],
+    ['null', null, null],
+    ['one side missing', 23.13, undefined],
+    ['NaN', Number.NaN, -82.36],
+    ['out of range', 123, -82.36],
+    ['text', '23.13', '-82.36'],
+  ])('is null for %s', (_label, lat, lng) => {
+    expect(usablePosition(lat, lng)).toBeNull();
   });
 });
 

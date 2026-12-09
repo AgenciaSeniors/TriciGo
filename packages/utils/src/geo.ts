@@ -102,6 +102,20 @@ export function jitterLocation(
 }
 
 /**
+ * A position that can be measured, shown or sent, or null. 0,0 is not a place of any
+ * ride: it is where a missing position falls when code writes `?? 0` (a stop at 0,0
+ * read «23992 km», an SOS without a GPS fix sent a map link to the Gulf of Guinea).
+ * Write `usablePosition(p?.latitude, p?.longitude)`, never `p?.latitude ?? 0`.
+ */
+export function usablePosition(latitude: unknown, longitude: unknown): GeoPoint | null {
+  if (typeof latitude !== 'number' || typeof longitude !== 'number') return null;
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return null;
+  if (latitude === 0 && longitude === 0) return null;
+  return { latitude, longitude };
+}
+
+/**
  * Haversine distance between two points in meters.
  */
 export function haversineDistance(from: GeoPoint, to: GeoPoint): number {

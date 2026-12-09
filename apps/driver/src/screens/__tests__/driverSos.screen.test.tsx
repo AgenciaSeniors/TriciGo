@@ -109,7 +109,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** The report-failed key has no locale entry: the toast shows its Spanish default. */
+/** Whether an error toast with this text was shown. */
 function errorToastShown(text1: string): boolean {
   const calls = (Toast.show as unknown as { mock: { calls: Array<[{ type?: string; text1?: string }?]> } }).mock.calls;
   return calls.some(([arg]) => arg?.type === 'error' && arg?.text1 === text1);
@@ -176,7 +176,21 @@ describe('driver in-trip SOS after TG-78', () => {
     await pressSosAndConfirm();
     expect(createSOS).not.toHaveBeenCalled();
     expect(broadcast).not.toHaveBeenCalled();
-    expect(errorToastShown('No pudimos registrar el reporte. Llama al 106.')).toBe(true);
+    expect(errorToastShown(tr('trip.sos_report_failed', D))).toBe(true);
+    expect(openURL).toHaveBeenCalledWith('tel:106');
+  });
+
+  it.each([
+    ['no GPS fix', { latitude: null, longitude: null }],
+    ['0,0, where a missing position falls', { latitude: 0, longitude: 0 }],
+  ])('%s: the broadcast says there is no position, never 0,0', async (_label, position) => {
+    useLocationStore.setState({ ...position, heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', { pickup_at: new Date().toISOString() }) });
+    await renderScreen(DriverTripView);
+    await flush();
+    await pressSosAndConfirm();
+    expect(createSOS).toHaveBeenCalledTimes(1);
+    expect(broadcast).toHaveBeenCalledWith({ rideId: RIDE_ID, latitude: null, longitude: null, riderName: null });
     expect(openURL).toHaveBeenCalledWith('tel:106');
   });
 
@@ -188,6 +202,6 @@ describe('driver in-trip SOS after TG-78', () => {
     await pressSosAndConfirm();
     expect(openURL).toHaveBeenCalledWith('tel:106');
     await flush();
-    expect(errorToastShown('No pudimos registrar el reporte. Llama al 106.')).toBe(true);
+    expect(errorToastShown(tr('trip.sos_report_failed', D))).toBe(true);
   });
 });

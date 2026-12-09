@@ -21,7 +21,7 @@ describe('cleanSmsField', () => {
 describe('validCoordinates', () => {
   it('accepts real coordinates', () => {
     expect(validCoordinates(23.1357, -82.3666)).toBe(true);
-    expect(validCoordinates(0, 0)).toBe(true);
+    expect(validCoordinates(0, -82.3666)).toBe(true);
   });
 
   it.each([
@@ -30,6 +30,10 @@ describe('validCoordinates', () => {
     [Number.NaN, 0],
     [Number.POSITIVE_INFINITY, 0],
     ['23' as unknown as number, -82],
+    // Where a missing position falls when an app writes `?? 0`: an SOS sent without a GPS
+    // fix put a map link to the Gulf of Guinea in the SMS.
+    [0, 0],
+    [null as unknown as number, null as unknown as number],
   ])('rejects %s,%s', (lat, lng) => {
     expect(validCoordinates(lat, lng)).toBe(false);
   });
@@ -63,6 +67,22 @@ describe('buildSosSmsBody', () => {
 
   it('never starts with an emoji (carriers drop those)', () => {
     expect(buildSosSmsBody(base, 'es').codePointAt(0)).toBeLessThan(0x2000);
+  });
+
+  it('without a position, says it is not known and links to no place', () => {
+    const unknown = { ...base, latitude: null, longitude: null, rideRef: 'abcdef12' };
+    expect(buildSosSmsBody(unknown, 'es')).toBe(
+      'EMERGENCIA: Un usuario de TriciGo envió un SOS desde TriciGo. Ubicación: no disponible. Ride: abcdef12.',
+    );
+    expect(buildSosSmsBody(unknown, 'en')).toBe(
+      'EMERGENCY: Un usuario de TriciGo sent an SOS via TriciGo. Location: unavailable. Ride: abcdef12.',
+    );
+    expect(buildSosSmsBody(unknown, 'pt')).toBe(
+      'EMERGÊNCIA: Un usuario de TriciGo enviou um SOS pelo TriciGo. Local: indisponível. Ride: abcdef12.',
+    );
+    for (const locale of ['es', 'en', 'pt'] as const) {
+      expect(buildSosSmsBody(unknown, locale)).not.toContain('maps.google.com');
+    }
   });
 });
 

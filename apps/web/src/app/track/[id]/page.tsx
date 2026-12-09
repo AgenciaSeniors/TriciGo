@@ -6,7 +6,7 @@ import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n';
 import { AppError, getSupabaseClient, rideService, deliveryService, reviewService, nearbyService, trustedContactService, incidentService, notificationService, useFeatureFlag } from '@tricigo/api';
-import { formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback } from '@tricigo/utils';
+import { formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, usablePosition } from '@tricigo/utils';
 import type { RideWithDriver, RideStatus, Waypoint } from '@tricigo/types';
 import { useDriverPosition } from '../../../hooks/useDriverPosition';
 import { useRiderLocationSharing } from '../../../hooks/useRiderLocationSharing';
@@ -1734,13 +1734,13 @@ export default function TrackRidePage() {
                     // ignore failures, ALWAYS open tel:106 last so the
                     // dialer launches even if the API calls hang.
                     // Coords priority: live driver location (from realtime
-                    // channel) → pickup_location (always present on the
-                    // ride) → 0,0 fallback. Trusted contacts get the
-                    // most accurate coord we have at the moment of SOS.
-                    const pickupLatLive = typeof ride.pickup_location === 'object' ? ride.pickup_location.latitude : 0;
-                    const pickupLngLive = typeof ride.pickup_location === 'object' ? ride.pickup_location.longitude : 0;
-                    const lat = driverLocation?.lat ?? pickupLatLive;
-                    const lng = driverLocation?.lng ?? pickupLngLive;
+                    // channel) → pickup_location → none, never 0,0 (the SMS
+                    // then says the position is not known). Trusted contacts
+                    // get the most accurate coord we have at the moment of SOS.
+                    const pickupPosition = typeof ride.pickup_location === 'object'
+                      ? usablePosition(ride.pickup_location?.latitude, ride.pickup_location?.longitude)
+                      : null;
+                    const at = usablePosition(driverLocation?.lat, driverLocation?.lng) ?? pickupPosition;
                     Promise.allSettled([
                       incidentService.createSOSReport({
                         ride_id: ride.id,
@@ -1753,8 +1753,8 @@ export default function TrackRidePage() {
                       }),
                       trustedContactService.broadcastEmergency({
                         rideId: ride.id,
-                        latitude: lat,
-                        longitude: lng,
+                        latitude: at?.latitude ?? null,
+                        longitude: at?.longitude ?? null,
                         driverName: ride.driver_name ?? null,
                         vehiclePlate: ride.vehicle_plate ?? null,
                         riderName: null,

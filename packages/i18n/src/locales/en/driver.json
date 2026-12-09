@@ -226,6 +226,7 @@
     "sos_body": "Are you in danger? An emergency report will be filed.",
     "sos_cancel": "Cancel",
     "sos_call_emergency": "Call emergency",
+    "sos_report_failed": "We couldn't file the report. Call 106.",
     "far_pin_title": "You are far from the marked destination",
     "far_pin_body": "If the passenger already reached their real destination, you can finish here.",
     "far_pin_body_distance": "The marked destination is {{distance}} away. If the passenger already reached their real destination, you can finish here.",

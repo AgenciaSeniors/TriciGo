@@ -8,7 +8,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { StopsList } from '@tricigo/ui';
-import { formatTRC, formatCUP, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, riderExpectedFareTrc, isFinishAwaitingRider, canInviteToSplit, requesterShareTrc, splitAmountTrc } from '@tricigo/utils';
+import { formatTRC, formatCUP, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, riderExpectedFareTrc, isFinishAwaitingRider, canInviteToSplit, requesterShareTrc, splitAmountTrc, usablePosition } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useTranslation } from '@tricigo/i18n';
 import Toast from 'react-native-toast-message';
@@ -862,12 +862,15 @@ export function RideActiveView() {
               // driverPosition = GPS vivo del vehículo (polled); el pickup es
               // solo fallback — un SOS a mitad de viaje debe apuntar a donde
               // está el vehículo, no a donde empezó.
-              const lat = driverPosition?.latitude ?? activeRide.pickup_location?.latitude ?? 0;
-              const lng = driverPosition?.longitude ?? activeRide.pickup_location?.longitude ?? 0;
+              // Sin ninguna de las dos no se manda posición (nunca 0,0): el SMS
+              // dice que no se conoce.
+              const at =
+                usablePosition(driverPosition?.latitude, driverPosition?.longitude) ??
+                usablePosition(activeRide.pickup_location?.latitude, activeRide.pickup_location?.longitude);
               trustedContactService.broadcastEmergency({
                 rideId: activeRide.id,
-                latitude: lat,
-                longitude: lng,
+                latitude: at?.latitude ?? null,
+                longitude: at?.longitude ?? null,
                 driverName: rideWithDriver?.driver_name ?? null,
                 vehiclePlate: rideWithDriver?.vehicle_plate ?? null,
                 riderName: userFullName,
