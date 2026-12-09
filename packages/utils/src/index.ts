@@ -270,6 +270,8 @@ export type { AssistOwnership } from './supportOwnership';
 export { shortAddress, riderAssistMessage, activeDriverAssistMessage } from './assistWhatsApp';
 export type { AssistWhatsAppMessage } from './assistWhatsApp';
 export * from './motoDeportiva';
+export { rideEtaPhase, pickRideEtaMinutes, polylineLengthM, estimateTripProgress } from './rideProgress';
+export type { RideEtaPhase, PhasedEta, TripProgressInput, TripProgressEstimate } from './rideProgress';
 
 export { localizeMapboxAddress } from './mapboxAddress';
 export { shouldSheetCloseOnBack } from './sheetBack';

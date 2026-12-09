@@ -21,7 +21,7 @@ import { incidentService, rideService, trustedContactService, getSupabaseClient,
 import type { DeliveryDetails } from '@tricigo/api';
 import type { RideSplit } from '@tricigo/types';
 import { useRideStore } from '@/stores/ride.store';
-import { colors, darkColors } from '@tricigo/theme';
+import { colors, darkColors, cubanLight, cubanDark } from '@tricigo/theme';
 import { useRideActions } from '@/hooks/useRide';
 import { useAuthStore } from '@/stores/auth.store';
 import { useThemeStore } from '@/stores/theme.store';
@@ -52,8 +52,13 @@ import { ProximityBanner } from '@/components/ProximityBanner';
 import { useProximityAlert } from '@/hooks/useProximityAlert';
 import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
 import { useMapDetail } from '@/hooks/useMapDetail';
-import type { GeoPoint } from '@tricigo/utils';
+import type { GeoPoint, RideEtaPhase } from '@tricigo/utils';
 import { getRouteETA } from '@/services/mapbox.service';
+import { pickRideEtaMinutes, rideEtaPhase } from '@tricigo/utils';
+import { rideFlowContentEndPadding } from '@/lib/rideFlowLayout';
+
+/** The status title is the panel's second child (index 1); see the ScrollView below. */
+const STATUS_TITLE_CHILD_INDEX = 1;
 
 export function RideActiveView() {
   const { t } = useTranslation('rider');
@@ -185,21 +190,12 @@ export function RideActiveView() {
     activeRide?.pickup_location ?? null,
     activeRide?.status ?? null,
   );
-  const { etaMinutes, isCalculating } = useETA({
+  const { etaMinutes, etaPhase, isCalculating } = useETA({
     driverLocation: driverPosition,
     pickupLocation: activeRide?.pickup_location ?? null,
     dropoffLocation: activeRide?.dropoff_location ?? null,
     rideStatus: activeRide?.status ?? null,
     estimatedDurationS: activeRide?.estimated_duration_s,
-  });
-
-  // Trip progress (Uber-style progress bar during in_progress)
-  const tripProgress = useTripProgress({
-    driverLocation: driverPosition,
-    routeCoordinates: routeCoordinates,
-    totalDistanceM: routeData.distanceM,
-    etaMinutes,
-    rideStatus: activeRide?.status ?? null,
   });
 
   // Arrival banner states
@@ -234,8 +230,10 @@ export function RideActiveView() {
     if (hapticType) triggerHaptic(hapticType as any);
   }, [activeRide?.status]);
 
-  // INFRA-2: Mapbox Directions route ETA (more accurate than haversine)
-  const [routeETA, setRouteETA] = useState<{ durationMinutes: number; distanceKm: number } | null>(null);
+  // INFRA-2: Mapbox Directions route ETA (more accurate than haversine).
+  // TG-71: tagged with the leg it measured, so a figure for the pickup is never
+  // shown once the driver arrived, nor the trip's own duration as the wait.
+  const [routeETA, setRouteETA] = useState<{ durationMinutes: number; distanceKm: number; phase: RideEtaPhase } | null>(null);
   // Latest-wins guard: getRouteETA fires on every driverPosition change, so a
   // slow older request could resolve after a newer one and overwrite a fresher
   // ETA. Only the most recent request may set state.
@@ -244,26 +242,49 @@ export function RideActiveView() {
   useEffect(() => {
     if (!driverPosition || !activeRide) return;
 
-    const target = activeRide.status === 'driver_en_route' || activeRide.status === 'accepted'
+    // A new status drops any request still in flight for the previous leg.
+    const reqId = ++etaReqIdRef.current;
+    const phase = rideEtaPhase(activeRide.status);
+    // Arrived (or not under way): there is no leg to measure. Measuring to the
+    // dropoff while the driver waits at the pickup gave the trip's duration,
+    // shown as "~12 min" next to "Tu conductor llegó" (TG-71).
+    if (!phase) return;
+
+    const target = phase === 'pickup'
       ? { lat: activeRide.pickup_location?.latitude ?? 0, lng: activeRide.pickup_location?.longitude ?? 0 }
       : { lat: activeRide.dropoff_location?.latitude ?? 0, lng: activeRide.dropoff_location?.longitude ?? 0 };
 
-    const reqId = ++etaReqIdRef.current;
     getRouteETA(
       { lat: driverPosition.latitude, lng: driverPosition.longitude },
       target,
     ).then((result) => {
-      if (etaReqIdRef.current === reqId && result) setRouteETA(result);
+      if (etaReqIdRef.current === reqId && result) setRouteETA({ ...result, phase });
     });
   }, [driverPosition?.latitude, driverPosition?.longitude, activeRide?.status]);
 
-  // Use Mapbox route ETA when available, fall back to useETA hook
-  const displayEtaMinutes = routeETA?.durationMinutes ?? etaMinutes;
-  const displayDistanceKm = routeETA?.distanceKm ?? (
+  // One arrival figure per status (TG-71): Mapbox first, then the useETA hook,
+  // each only when it measured this status's leg. None once the driver arrived.
+  const displayEtaMinutes = pickRideEtaMinutes(activeRide?.status, [
+    routeETA ? { phase: routeETA.phase, minutes: routeETA.durationMinutes } : null,
+    { phase: etaPhase, minutes: etaMinutes },
+  ]);
+  const displayDistanceKm = (routeETA && routeETA.phase === rideEtaPhase(activeRide?.status) ? routeETA.distanceKm : null) ?? (
     driverPosition && activeRide?.pickup_location
       ? (haversineDistance(driverPosition, activeRide.pickup_location) / 1000)
       : null
   );
+
+  // Trip progress (Uber-style progress bar during in_progress). Its minutes are
+  // the screen's one figure for the dropoff leg; its distance is measured on
+  // the route ahead of the driver (TG-71: it stayed at 0 % and the full trip).
+  const tripProgress = useTripProgress({
+    driverLocation: driverPosition,
+    routeCoordinates: routeCoordinates,
+    totalDistanceM: routeData.distanceM ?? activeRide?.estimated_distance_m ?? null,
+    etaMinutes: displayEtaMinutes,
+    rideStatus: activeRide?.status ?? null,
+    dropoffLocation: activeRide?.dropoff_location ?? null,
+  });
 
   // Proximity alerts (driver ~2 min from pickup / approaching destination)
   const proximityAlert = useProximityAlert({
@@ -1152,6 +1173,7 @@ export function RideActiveView() {
         <ProximityBanner
           type="pickup"
           driverName={rideWithDriver?.driver_name}
+          serviceType={activeRide.service_type}
           etaMinutes={displayEtaMinutes ?? 2}
           onDismiss={proximityAlert.dismissPickupBanner}
         />
@@ -1241,9 +1263,17 @@ export function RideActiveView() {
            Outer Screen has scroll disabled for the 'active' flow. */}
       <ScrollView
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingBottom: 24 }}
+        // The screen no longer reserves the home indicator (TG-71): the list
+        // runs to the bottom edge and ends with that inset plus a margin.
+        contentContainerStyle={{ paddingBottom: rideFlowContentEndPadding(insets.bottom) }}
+        // TG-71: the status title stays pinned under the action bar instead of
+        // sliding under it; the rest of the panel scrolls beneath the title.
+        stickyHeaderIndices={[STATUS_TITLE_CHILD_INDEX]}
         keyboardShouldPersistTaps="handled"
       >
+      {/* Child 0: everything above the status title, in one View so the
+          title's index never moves when a banner comes or goes. */}
+      <View>
       {/* 00697: first thing under the action bar, where the floating SOS button can't cover it. */}
       {finishRequestKey && isFinishAwaitingRider(activeRide) && !answeredFinishRequests.has(finishRequestKey) && (
         <RideFinishConfirmCard
@@ -1387,7 +1417,14 @@ export function RideActiveView() {
         </>
       )}
 
-      {/* Status message */}
+      </View>
+
+      {/* Status message — child 1, the sticky header. Opaque, so what scrolls
+          under it is hidden instead of showing through. */}
+      <View
+        testID="ride-status-title"
+        style={{ backgroundColor: isDark ? cubanDark.bg.paper : cubanLight.bg.paper }}
+      >
       <Text
         variant="h4"
         className="text-center mb-3"
@@ -1396,17 +1433,20 @@ export function RideActiveView() {
       >
         {statusMessage[activeRide.status] ?? activeRide.status}
       </Text>
+      </View>
 
       {/* Trip Progress Bar — shown during in_progress and arrived_at_destination */}
       {tripProgress.isActive && (
         <View className="mb-4">
           <TripProgressBar
             progressPercent={tripProgress.progressPercent}
-            distanceRemainingKm={tripProgress.distanceRemainingKm}
+            distanceRemainingKm={tripProgress.distanceRemainingKm ?? ''}
             etaMinutes={tripProgress.etaMinutes}
             arrivalTime={tripProgress.arrivalTime}
             isCalculating={isCalculating}
-            distanceLabel={t('ride.trip_progress_remaining', { distance: tripProgress.distanceRemainingKm, defaultValue: '{{distance}} km restantes' })}
+            distanceLabel={tripProgress.distanceRemainingKm != null
+              ? t('ride.trip_progress_remaining', { distance: tripProgress.distanceRemainingKm, defaultValue: '{{distance}} km restantes' })
+              : t('ride.eta_calculating')}
             etaLabel={tripProgress.etaMinutes != null
               ? (tripProgress.etaMinutes === 0
                 ? t('ride.arriving', { defaultValue: 'Llegando' })
