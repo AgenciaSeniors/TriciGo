@@ -12,7 +12,8 @@
 //     one file can hold components that use different namespaces;
 //   - an "ns:" prefix in the key, or an { ns } option, wins over the hook;
 //   - i18next.t and i18n.t use the default namespace, common;
-//   - a key called with count exists when its _one and _other forms do.
+//   - a key called with count needs a form for each plural category of the
+//     language (es and pt also have _many, for a million) or the bare key.
 // A t received as a parameter takes the namespace of the file's hooks when
 // they all agree; otherwise the call has to name it with { ns }. Keys that
 // reach t from a constant are read from properties named *Key (qKey,
@@ -37,7 +38,6 @@ type Resources = Record<string, Record<string, Dict>>;
 const APP = join(__dirname, '..', '..'); // apps/client
 const LANGUAGES = ['es', 'en', 'pt'] as const;
 const DEFAULT_NS = 'common';
-const PLURAL_SUFFIXES = ['_zero', '_one', '_two', '_few', '_many', '_other'];
 /** Options i18next reads itself; any other property of the options object is a value for the text. */
 const I18NEXT_OPTIONS = new Set([
   'defaultValue', 'ns', 'count', 'context', 'ordinal', 'lng', 'lngs', 'fallbackLng', 'returnObjects',
@@ -273,13 +273,28 @@ function lookup(dict: Dict | undefined, key: string): unknown {
   return key.split('.').reduce<unknown>((node, part) => (node && typeof node === 'object' ? (node as Dict)[part] : undefined), dict);
 }
 
-/** The texts i18next can show for a key, or null when it has none. */
-function textsOf(dict: Dict | undefined, key: string, plural: boolean): string[] | null {
-  if (plural && typeof lookup(dict, `${key}_one`) === 'string' && typeof lookup(dict, `${key}_other`) === 'string') {
-    return PLURAL_SUFFIXES.map((suffix) => lookup(dict, key + suffix)).filter((v): v is string => typeof v === 'string');
+/**
+ * The texts i18next can show for a key in a language, and the forms it lacks.
+ * With count, i18next looks up key_<category> for the plural category
+ * Intl.PluralRules gives the count, then the bare key, and never another form:
+ * es and pt use "many" for a million, so a key with only _one and _other
+ * shows its name there.
+ */
+function textsOf(dict: Dict | undefined, key: string, plural: boolean, lng: string): { texts: string[]; missing: string[] } {
+  const base = lookup(dict, key);
+  const bare = typeof base === 'string' ? base : null;
+  if (!plural) return bare === null ? { texts: [], missing: [key] } : { texts: [bare], missing: [] };
+  const texts: string[] = [];
+  const missing: string[] = [];
+  for (const category of new Intl.PluralRules(lng).resolvedOptions().pluralCategories) {
+    const form = lookup(dict, `${key}_${category}`);
+    if (typeof form === 'string') texts.push(form);
+    else if (bare !== null) texts.push(bare);
+    else missing.push(`_${category}`);
   }
-  const text = lookup(dict, key);
-  return typeof text === 'string' ? [text] : null;
+  const zero = lookup(dict, `${key}_zero`); // shown for a count of 0 when it exists
+  if (typeof zero === 'string') texts.push(zero);
+  return { texts, missing };
 }
 
 /** {{name}}, {{- name}} and {{name, format}}. */
@@ -294,14 +309,18 @@ export function checkUses(uses: Use[], res: Resources): string[] {
   const problems: string[] = [];
   for (const use of uses) {
     const where = `${use.file}:${use.line}: ${use.ns}:${use.key}`;
-    const texts = LANGUAGES.map((lng) => textsOf(res[lng]?.[use.ns], use.key, use.plural));
-    const missing = LANGUAGES.filter((_, i) => texts[i] === null);
+    const found = LANGUAGES.map((lng) => textsOf(res[lng]?.[use.ns], use.key, use.plural, lng));
+    const missing = LANGUAGES.flatMap((lng, i) => {
+      const { texts, missing: forms } = found[i]!;
+      if (forms.length === 0) return [];
+      return [texts.length === 0 ? lng : `${lng} (${forms.join(', ')})`];
+    });
     if (missing.length > 0) {
       const hint = use.fromConstant ? ' (read from a *Key or dotted key: property; if it is not a translation key, rename the property)' : '';
       problems.push(`${where} is missing in ${missing.join(', ')}${hint}`);
       continue;
     }
-    const names = texts.map((t) => placeholders(t!));
+    const names = found.map((f) => placeholders(f.texts));
     LANGUAGES.forEach((lng, i) => {
       if (i > 0 && names[i]!.join() !== names[0]!.join()) {
         problems.push(`${where} takes {{${names[0]!.join('}}, {{')}}} in es and {{${names[i]!.join('}}, {{')}}} in ${lng}`);
@@ -353,9 +372,9 @@ describe('passenger app translation keys (TG-92)', () => {
 
 describe('the scanner', () => {
   const res: Resources = {
-    es: { common: { ok: 'Aceptar', hi: 'Hola, {{name}}' }, rider: { trip: { count_one: '{{count}} viaje', count_other: '{{count}} viajes' }, a: 'A' } },
+    es: { common: { ok: 'Aceptar', hi: 'Hola, {{name}}' }, rider: { trip: { count_one: '{{count}} viaje', count_many: '{{count}} viajes', count_other: '{{count}} viajes' }, a: 'A' } },
     en: { common: { ok: 'OK', hi: 'Hi, {{name}}' }, rider: { trip: { count_one: '{{count}} trip', count_other: '{{count}} trips' }, a: 'A' } },
-    pt: { common: { ok: 'OK', hi: 'Olá, {{nome}}' }, rider: { trip: { count_one: '{{count}} viagem', count_other: '{{count}} viagens' } } },
+    pt: { common: { ok: 'OK', hi: 'Olá, {{nome}}' }, rider: { trip: { count_one: '{{count}} viagem', count_many: '{{count}} viagens', count_other: '{{count}} viagens' } } },
   };
   const keys = (source: string, file = 'x.tsx') => scanSource(source, file).uses.map((u) => `${u.ns}:${u.key}`);
 
@@ -413,6 +432,21 @@ describe('the scanner', () => {
       'x.tsx:4: common:hi takes {{name}} in es and {{nome}} in pt',
       'x.tsx:4: common:hi needs {{name}}, which the call does not pass',
     ]);
+  });
+
+  it('wants each plural form of the language, or the bare key', () => {
+    // i18next picks _many in es and pt for a million and does not fall back to _other.
+    const forms = (lng: string, many: boolean) => ({
+      rider: { n_one: `1 ${lng}`, ...(many ? { n_many: `{{count}} ${lng}` } : {}), n_other: `{{count}} ${lng}`, bare: '{{count}}', bare_one: '1' },
+    });
+    const uses = scanSource(
+      `function C() { const { t } = useTranslation('rider'); return [t('n', { count }), t('bare', { count })]; }`,
+      'x.tsx',
+    ).uses;
+    const without: Resources = { es: forms('es', false), en: forms('en', false), pt: forms('pt', false) };
+    expect(checkUses(uses, without)).toEqual(['x.tsx:1: rider:n is missing in es (_many), pt (_many)']);
+    const withMany: Resources = { es: forms('es', true), en: forms('en', false), pt: forms('pt', true) };
+    expect(checkUses(uses, withMany)).toEqual([]);
   });
 
   it('flags a value the text never shows, but not the options i18next reads itself', () => {
