@@ -107,6 +107,8 @@ describe('fetchDigitsBalance', () => {
     ['text', { success: true, data: { spendableCredit: 'diez' } }],
     ['a number with a comma', { success: true, data: { spendableCredit: '10,39' } }],
     ['infinite', { success: true, data: { spendableCredit: '1e999' } }],
+    // Cross-review attempt of 2026-12-09: it matches the amount pattern and Number() makes it Infinity.
+    ['too long for a number', { success: true, data: { spendableCredit: '9'.repeat(400) } }],
   ])('a balance that is not a number (%s) is an error', async (_label, body) => {
     fetchMock.mockResolvedValueOnce(answer(200, body));
     const read = await fetchDigitsBalance(PK, SK);

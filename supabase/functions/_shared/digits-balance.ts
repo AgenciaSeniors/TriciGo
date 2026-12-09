@@ -31,9 +31,11 @@ export interface DigitsBalanceRead {
 const AMOUNT = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;
 
 function amount(raw: unknown): number | null {
-  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
-  if (typeof raw === 'string' && AMOUNT.test(raw.trim())) return Number(raw.trim());
-  return null;
+  const n = typeof raw === 'number' ? raw
+    : typeof raw === 'string' && AMOUNT.test(raw.trim()) ? Number(raw.trim())
+    : Number.NaN;
+  // A string that matches the pattern can still be too long for a double ("9" x 400 is Infinity).
+  return Number.isFinite(n) ? n : null;
 }
 
 /**
