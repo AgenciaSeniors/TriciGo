@@ -15,7 +15,7 @@
 //   - Modern REST instead of legacy XML/JSON-P
 // ============================================================
 
-import { addressLostItsStreet, cleanAddressText, cleanResultName, cubanStreetLine } from './address-text.ts';
+import { addressLostItsStreet, cleanProviderAddress, cleanResultName, cubanStreetLine } from './address-text.ts';
 
 export interface SearchBoxResult {
   latitude: number;
@@ -297,7 +297,7 @@ export async function googlePlacesAutocomplete(
     // Cuba"); a venue keeps its name. A row with nothing left (a bare Plus
     // code) names no place a rider can recognise.
     const matchedCategory = pickMatchedCategory(d.types);
-    const address = cleanAddressText(d.formattedAddress);
+    const address = cleanProviderAddress(d.formattedAddress);
     const name = cleanResultName(d.mainText, d.formattedAddress, matchedCategory);
     if (!address && !name) {
       console.warn('[search-places-google] plus_code_only placeId=%s', d.placeId);

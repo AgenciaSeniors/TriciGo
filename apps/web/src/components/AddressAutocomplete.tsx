@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useTranslation } from '@tricigo/i18n';
-import { haversineDistance, lookupIntersectionPoint, searchAddressSearchBox, searchAddressUnified, newSessionToken, searchPoisSupabase, searchStreetsSupabase, computeSpecificity, stripAccents, fuzzyMatch, isGenericStreetAddress, parseCubanAddress, suggestCrossStreetsSupabase, searchResultEmoji, rankSearchResults, searchResultCap, capSearchResults, searchOriginInCuba, SEARCH_DEBOUNCE_MS, isProviderStreetResult, filterProviderStreetsByLocalAnchor, cleanAddressText, cleanPlaceName, isCoordinateText, savedPlaceLabel, usableStoredAddress } from '@tricigo/utils';
+import { haversineDistance, lookupIntersectionPoint, searchAddressSearchBox, searchAddressUnified, newSessionToken, searchPoisSupabase, searchStreetsSupabase, computeSpecificity, stripAccents, fuzzyMatch, isGenericStreetAddress, parseCubanAddress, suggestCrossStreetsSupabase, searchResultEmoji, rankSearchResults, searchResultCap, capSearchResults, searchOriginInCuba, SEARCH_DEBOUNCE_MS, isProviderStreetResult, filterProviderStreetsByLocalAnchor, cleanStoredAddress, cleanPlaceName, isCoordinateText, savedPlaceLabel, usableStoredAddress } from '@tricigo/utils';
 import type { SearchBoxResult, CubanParsed } from '@tricigo/utils';
 import { getSupabaseClient } from '@tricigo/api';
 
@@ -103,7 +103,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
   // before addresses were cleaned. Shown cleaned, never a Plus code or a raw
   // coordinate, and committed cleaned.
   const noAddress = t('common:location.no_address', { defaultValue: 'Punto en el mapa' });
-  const shownAddress = (raw: string): string => cleanAddressText(raw) || noAddress;
+  const shownAddress = (raw: string): string => cleanStoredAddress(raw) || noAddress;
   const placeNames = {
     home: t('common:profile.location_kind_home', { defaultValue: 'Casa' }),
     work: t('common:profile.location_kind_work', { defaultValue: 'Trabajo' }),

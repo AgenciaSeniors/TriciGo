@@ -6,7 +6,7 @@ import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { requestKeyboardFor, scheduleAutoFocus } from '../lib/autoFocusInput';
 import { Text } from '@tricigo/ui/Text';
-import { searchAddress, searchOriginInCuba, reverseGeocode, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, fuzzyMatch, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces, cleanAddressText, isCoordinateText, mergeNearbyAddressRows, savedPlaceLabel, usableStoredAddress } from '@tricigo/utils';
+import { searchAddress, searchOriginInCuba, reverseGeocode, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, fuzzyMatch, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces, cleanStoredAddress, isCoordinateText, mergeNearbyAddressRows, savedPlaceLabel, usableStoredAddress } from '@tricigo/utils';
 import { SourceAttribution, inferAttributionSource } from '@tricigo/ui';
 import { getSupabaseClient } from '@tricigo/api';
 import type { GeoPoint, AddressSearchResult, SearchBoxResult } from '@tricigo/utils';
@@ -133,7 +133,7 @@ function AddressSearchInputInner({
   // the cleaning of provider text. Shown cleaned; never a Plus code or a raw
   // coordinate.
   const shownAddress = (raw: string): string =>
-    cleanAddressText(raw) || t('common:location.no_address', { defaultValue: 'Punto en el mapa' });
+    cleanStoredAddress(raw) || t('common:location.no_address', { defaultValue: 'Punto en el mapa' });
   const placeNames = {
     home: t('common:profile.location_kind_home', { defaultValue: 'Casa' }),
     work: t('common:profile.location_kind_work', { defaultValue: 'Trabajo' }),

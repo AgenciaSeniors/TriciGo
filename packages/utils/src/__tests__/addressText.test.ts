@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   addressLostItsStreet,
-  cleanAddressText,
+  cleanProviderAddress,
+  cleanStoredAddress,
   cleanPlaceName,
   cleanResultName,
   cubanStreetLine,
@@ -36,60 +37,60 @@ describe('isCoordinateText', () => {
   });
 });
 
-describe('cleanAddressText', () => {
+describe.each([['cleanProviderAddress', cleanProviderAddress], ['cleanStoredAddress', cleanStoredAddress]] as const)('%s', (_name, clean) => {
   it('drops a Plus code and the country', () => {
-    expect(cleanAddressText('4JG2+X45, La Habana, Cuba')).toBe('La Habana');
-    expect(cleanAddressText('4JG2+X45')).toBe('');
-    expect(cleanAddressText('4JVC+HR3 La Habana')).toBe('La Habana');
+    expect(clean('4JG2+X45, La Habana, Cuba')).toBe('La Habana');
+    expect(clean('4JG2+X45')).toBe('');
+    expect(clean('4JVC+HR3 La Habana')).toBe('La Habana');
   });
 
   it('drops a postal code', () => {
-    expect(cleanAddressText('4MP2+X42, Calle 100, La Habana 10100, Cuba')).toBe('Calle 100, La Habana');
-    expect(cleanAddressText('Calle 23, La Habana, 10400')).toBe('Calle 23, La Habana');
+    expect(clean('4MP2+X42, Calle 100, La Habana 10100, Cuba')).toBe('Calle 100, La Habana');
+    expect(clean('Calle 23, La Habana, 10400')).toBe('Calle 23, La Habana');
   });
 
   it('never returns coordinates', () => {
-    expect(cleanAddressText('37.42200, -122.08406')).toBe('');
+    expect(clean('37.42200, -122.08406')).toBe('');
   });
 
   it('moves the house number behind its street, the Cuban way', () => {
-    expect(cleanAddressText('402 Cuba, La Habana, Cuba')).toBe('Calle Cuba #402, La Habana');
-    expect(cleanAddressText('1060 Calle 23, La Habana')).toBe('Calle 23 #1060, La Habana');
+    expect(clean('402 Cuba, La Habana, Cuba')).toBe('Calle Cuba #402, La Habana');
+    expect(clean('1060 Calle 23, La Habana')).toBe('Calle 23 #1060, La Habana');
   });
 
   it('leaves corners, blocks and date-named streets alone', () => {
-    expect(cleanAddressText('23 y 12, Vedado')).toBe('23 y 12, Vedado');
-    expect(cleanAddressText('23 e/ L y M, Vedado')).toBe('23 e/ L y M, Vedado');
-    expect(cleanAddressText('10 de Octubre #456, La Habana')).toBe('10 de Octubre #456, La Habana');
-    expect(cleanAddressText('Calle Cuba #402, La Habana')).toBe('Calle Cuba #402, La Habana');
+    expect(clean('23 y 12, Vedado')).toBe('23 y 12, Vedado');
+    expect(clean('23 e/ L y M, Vedado')).toBe('23 e/ L y M, Vedado');
+    expect(clean('10 de Octubre #456, La Habana')).toBe('10 de Octubre #456, La Habana');
+    expect(clean('Calle Cuba #402, La Habana')).toBe('Calle Cuba #402, La Habana');
   });
 
   it('writes the numeral of Carlos III', () => {
-    expect(cleanAddressText('Carlos lll, La Habana')).toBe('Carlos III, La Habana');
-    expect(cleanAddressText('Avenida Carlos ll')).toBe('Avenida Carlos II');
+    expect(clean('Carlos lll, La Habana')).toBe('Carlos III, La Habana');
+    expect(clean('Avenida Carlos ll')).toBe('Avenida Carlos II');
   });
 
   it('repairs owner-typed punctuation', () => {
-    expect(cleanAddressText('Belascoain. 409e/ S.Jose, y, Zanja')).toBe('Belascoain. 409 e/ S.Jose y Zanja');
+    expect(clean('Belascoain. 409e/ S.Jose, y, Zanja')).toBe('Belascoain. 409 e/ S.Jose y Zanja');
   });
 
   it('keeps a plain Cuban address as it is', () => {
-    expect(cleanAddressText('Línea e/ G y H, Plaza de la Revolución, La Habana'))
+    expect(clean('Línea e/ G y H, Plaza de la Revolución, La Habana'))
       .toBe('Línea e/ G y H, Plaza de la Revolución, La Habana');
-    expect(cleanAddressText('Hotel Nacional, Calle 21 y O')).toBe('Hotel Nacional, Calle 21 y O');
+    expect(clean('Hotel Nacional, Calle 21 y O')).toBe('Hotel Nacional, Calle 21 y O');
   });
 
   it('is idempotent', () => {
     for (const raw of ['402 Cuba, La Habana, Cuba', '4JG2+X45, La Habana', 'Carlos lll', 'Belascoain. 409e/ S.Jose, y, Zanja']) {
-      const once = cleanAddressText(raw);
-      expect(cleanAddressText(once)).toBe(once);
+      const once = clean(raw);
+      expect(clean(once)).toBe(once);
     }
   });
 
   it('returns "" for nothing', () => {
-    expect(cleanAddressText(null)).toBe('');
-    expect(cleanAddressText('  ')).toBe('');
-    expect(cleanAddressText('Cuba')).toBe('');
+    expect(clean(null)).toBe('');
+    expect(clean('  ')).toBe('');
+    expect(clean('Cuba')).toBe('');
   });
 });
 
@@ -144,13 +145,13 @@ describe('cleanResultName (cross-review R1)', () => {
   });
 });
 
-describe('cleanAddressText keeps the venue name of a stored label (cross-review R1)', () => {
+describe.each([['cleanProviderAddress', cleanProviderAddress], ['cleanStoredAddress', cleanStoredAddress]] as const)('%s keeps the venue name of a stored label (cross-review R1)', (_name, clean) => {
   it('reorders the house number only when no street line follows it', () => {
-    expect(cleanAddressText("304 O'Reilly, Calle O'Reilly #304, La Habana")).toBe("304 O'Reilly, Calle O'Reilly #304, La Habana");
-    expect(cleanAddressText('5 Esquinas, Habana 104, La Habana, Cuba')).toBe('5 Esquinas, Habana 104, La Habana');
-    expect(cleanAddressText('402 Cuba, La Habana Vieja, La Habana')).toBe('Calle Cuba #402, La Habana Vieja, La Habana');
+    expect(clean("304 O'Reilly, Calle O'Reilly #304, La Habana")).toBe("304 O'Reilly, Calle O'Reilly #304, La Habana");
+    expect(clean('5 Esquinas, Habana 104, La Habana, Cuba')).toBe('5 Esquinas, Habana 104, La Habana');
+    expect(clean('402 Cuba, La Habana Vieja, La Habana')).toBe('Calle Cuba #402, La Habana Vieja, La Habana');
     // An older label: Google's order in front of the block line of the same street.
-    expect(cleanAddressText('402 Cuba, Cuba e/ Obrapía y Lamparilla, La Habana Vieja'))
+    expect(clean('402 Cuba, Cuba e/ Obrapía y Lamparilla, La Habana Vieja'))
       .toBe('Calle Cuba #402, Cuba e/ Obrapía y Lamparilla, La Habana Vieja');
   });
 });

@@ -12,7 +12,7 @@
 // ============================================================
 
 import { haversineDistance, searchOriginInCuba, computeSpecificity, tricigoCategoryEmoji, isGenericStreetAddress, isSameSearchPlace, parseCornerQuery, parseCubanAddress, findNearestPreset, type SearchBoxResult } from './geo';
-import { addressLostItsStreet, cleanAddressText, streetIdentityKeys } from './addressText';
+import { addressLostItsStreet, cleanStoredAddress, streetIdentityKeys } from './addressText';
 import { HAVANA_RIDER_NEIGHBOURHOODS } from './cubanPlaceNames';
 import { stripAccents, fuzzyMatch } from './fuzzyMatch';
 import { CUBA_PROVINCES, CUBA_MUNICIPALITIES } from './cuba-geo';
@@ -714,7 +714,7 @@ export function usableStoredAddress(
   raw: string,
   point: { latitude: number; longitude: number },
 ): string {
-  const cleaned = cleanAddressText(raw);
+  const cleaned = cleanStoredAddress(raw);
   if (cleaned && !addressLostItsStreet(raw)) return cleaned;
   if (Number.isFinite(point.latitude) && Number.isFinite(point.longitude)) {
     const preset = findNearestPreset(point, 5000);

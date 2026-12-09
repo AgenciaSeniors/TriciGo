@@ -10,10 +10,13 @@
 // code or a raw coordinate tells the driver nothing about where to go.
 //
 // These helpers are pure (no network, no React) so the providers, the search
-// rows and every place that shows a stored address can share one rule.
+// rows and every place that shows a stored address share the same cleaning.
+// One rule depends on who wrote the text: a provider's address field
+// (`cleanProviderAddress`) or text the app keeps (`cleanStoredAddress`).
 //
 // MIRROR: supabase/functions/search-places-google/_shared/address-text.ts
-// carries a copy of `cleanAddressText` (Deno cannot import @tricigo/utils).
+// carries a copy of this file from "One Open Location Code" on (Deno cannot
+// import @tricigo/utils).
 // A test runs both over the same cases; keep them in sync.
 // ============================================================
 
@@ -135,35 +138,47 @@ function leadingStreet(segment: string): string {
 }
 
 /**
- * Whether the leading "402 Cuba" of an address is a house number to move
- * behind its street. It is when nothing after it is a street line (see
- * `isStreetLine`): "402 Cuba, La Habana" and "402 Santa Catalina, San Rafael,
- * La Habana" are Google's order. When a later segment is a street line, the
- * leading text is a name written in front of the address (a stored label is
- * "name, address"): "304 O'Reilly, Calle O'Reilly #304" and "5 Esquinas,
- * Habana 104" keep their venue names. The exception is a label an older app
- * wrote with Google's order in front of the street line of the same street,
- * which lacks the number: "402 Cuba, Cuba e/ Obrapía y Lamparilla".
+ * Who wrote an address text, which decides how its leading "N NAME" reads:
+ *  - 'provider': a provider's address field (Google's formattedAddress,
+ *    Mapbox's full_address). It is an address, so "402 Santa Catalina, San
+ *    Rafael" is Google's order: only an unmistakable street line after the
+ *    head (`isStreetLine`) makes the head a name.
+ *  - 'stored': text the app keeps (recents, saved places, trips). It may be a
+ *    label "name, address" ("212 Café, Obispo, La Habana"), so any later
+ *    segment that is not a Cuban place makes the head a name.
  */
-function isLeadingHouseNumber(segments: ReadonlyArray<string>, street: string, number: string): boolean {
-  const laterStreets = segments.slice(1).filter(isStreetLine);
+type AddressSource = 'provider' | 'stored';
+
+/**
+ * Whether the leading "402 Cuba" of an address is a house number to move
+ * behind its street. It is when no later segment is a street (by the rule of
+ * the text's source): "402 Cuba, La Habana", and from a provider "402 Santa
+ * Catalina, San Rafael, La Habana". When a later segment is a street, the
+ * leading text is a name written in front of the address: "304 O'Reilly,
+ * Calle O'Reilly #304" and "5 Esquinas, Habana 104" keep their venue names, and
+ * a stored "212 Café, Obispo, La Habana" too. The exception is a label an
+ * older app wrote with Google's order in front of the street line of the same
+ * street, which lacks the number: "402 Cuba, Cuba e/ Obrapía y Lamparilla".
+ */
+function isLeadingHouseNumber(segments: ReadonlyArray<string>, street: string, number: string, source: AddressSource): boolean {
+  const laterStreets = segments.slice(1).filter(source === 'provider' ? isStreetLine : looksLikeStreet);
   if (laterStreets.length === 0) return true;
   const key = streetKey(street);
   const numberShown = new RegExp(`(?:#\\s*|\\b)${number}\\b`, 'i');
   return laterStreets.some((s) => streetKey(leadingStreet(s)) === key && !numberShown.test(s));
 }
 
-function cubanNumberOrder(segments: ReadonlyArray<string>): string {
+function cubanNumberOrder(segments: ReadonlyArray<string>, source: AddressSource): string {
   const segment = segments[0]!;
   const m = segment.match(NUMBER_FIRST);
   if (!m || !m[1] || !m[2]) return segment;
   const street = m[2].trim();
-  if (!isLeadingHouseNumber(segments, street, m[1])) return segment;
+  if (!isLeadingHouseNumber(segments, street, m[1], source)) return segment;
   const named = STREET_TYPE_WORD.test(street) ? street : `Calle ${street}`;
   return `${named} #${m[1]}`;
 }
 
-function cleanText(raw: string | null | undefined, reorderNumber: boolean): string {
+function cleanText(raw: string | null | undefined, reorderNumber: AddressSource | null): string {
   if (!raw) return '';
   const text = collapseSpaces(raw);
   if (!text || isCoordinateText(text)) return '';
@@ -195,7 +210,7 @@ function cleanText(raw: string | null | undefined, reorderNumber: boolean): stri
   while (segments.length > 0 && isCountry(segments[segments.length - 1]!)) segments.pop();
   if (segments.length === 0) return '';
 
-  if (reorderNumber) segments[0] = cubanNumberOrder(segments);
+  if (reorderNumber) segments[0] = cubanNumberOrder(segments, reorderNumber);
 
   return segments
     .map((s) => collapseSpaces(s.replace(/(\S)e\/\s*/g, '$1 e/ ').replace(/\be\/(?=\S)/g, 'e/ ')))
@@ -203,26 +218,45 @@ function cleanText(raw: string | null | undefined, reorderNumber: boolean): stri
     .join(', ');
 }
 
-/**
- * Clean an address as a provider or an old saved row wrote it, for showing it
- * to a Cuban reader:
+/*
+ * Cleaning an address for a Cuban reader (both functions below):
  *
  *  - Plus codes are dropped ("4JG2+X45, La Habana" → "La Habana").
  *  - A raw coordinate pair is not an address: it becomes "".
  *  - The country ("Cuba") and postal codes ("La Habana 10100") are dropped.
  *  - A leading house number moves behind its street: "402 Cuba" →
- *    "Calle Cuba #402". Not when a street line follows it (any segment that
- *    is not a Cuban place, see `isCubanPlaceName`): then the leading text is
- *    a name ("304 O'Reilly, Calle O'Reilly #304" stays).
+ *    "Calle Cuba #402", unless a later segment shows the head is a name
+ *    (see `isLeadingHouseNumber`; which segments count depends on who wrote
+ *    the text).
  *  - "lll" after a name is the numeral III ("Carlos lll" → "Carlos III").
  *  - A comma-isolated "y" joins its neighbours, and "409e/" gets its space:
  *    "Belascoain. 409e/ S.Jose, y, Zanja" → "Belascoain. 409 e/ S.Jose y Zanja".
  *
- * Returns "" when nothing usable is left; callers show their own fallback
+ * Both return "" when nothing usable is left; callers show their own fallback
  * text then, never the raw input.
  */
-export function cleanAddressText(raw: string | null | undefined): string {
-  return cleanText(raw, true);
+
+/**
+ * Clean the address field of a provider row (Google's formattedAddress,
+ * Mapbox's full_address). The text is an address, so a bare name after the
+ * head is the barrio, not a street: "402 Santa Catalina, San Rafael, La
+ * Habana, Cuba" → "Calle Santa Catalina #402, San Rafael, La Habana". Only a
+ * street line with a number, a "#" or a corner keeps the head as a name.
+ */
+export function cleanProviderAddress(raw: string | null | undefined): string {
+  return cleanText(raw, 'provider');
+}
+
+/**
+ * Clean an address the app keeps (recents, saved places, trips, predictions).
+ * It may be a label "name, address" written by the app, so any later segment
+ * that is not a Cuban place keeps the head as a name: "212 Café, Obispo, La
+ * Habana" stays, "402 Cuba, La Habana" becomes "Calle Cuba #402, La Habana".
+ * Cost: a raw Google text already in history whose barrio is also a street
+ * name ("402 Santa Catalina, San Rafael") keeps Google's order.
+ */
+export function cleanStoredAddress(raw: string | null | undefined): string {
+  return cleanText(raw, 'stored');
 }
 
 /**
@@ -232,7 +266,7 @@ export function cleanAddressText(raw: string | null | undefined): string {
  * its address instead.
  */
 export function cleanPlaceName(raw: string | null | undefined): string {
-  const name = cleanText(raw, false);
+  const name = cleanText(raw, null);
   if (/^[\d\s#.\-/]+$/.test(name)) return '';
   return name;
 }
@@ -276,10 +310,10 @@ export function cleanResultName(
   const isAddress = ADDRESS_RESULT_TYPES.has(t) || (!t && isHead);
   if (!isAddress) return cleanPlaceName(rawName);
   const onlyNumber = /^[\d\s#.\-/]+$/;
-  const name = cleanAddressText(rawName);
+  const name = cleanProviderAddress(rawName);
   if (!name || onlyNumber.test(name)) return '';
   if (!isHead) return name;
-  const head = (cleanAddressText(rawAddress).split(',')[0] ?? '').trim();
+  const head = (cleanProviderAddress(rawAddress).split(',')[0] ?? '').trim();
   return head && !onlyNumber.test(head) ? head : name;
 }
 
@@ -297,7 +331,7 @@ export function addressLostItsStreet(raw: string | null | undefined): boolean {
   if (isCoordinateText(text)) return true;
   const first = text.split(',')[0] ?? '';
   if (!first.split(' ').some((t) => isPlusCode(t))) return false;
-  return !cleanAddressText(text).split(',').some(looksLikeStreet);
+  return !cleanText(text, null).split(',').some(looksLikeStreet);
 }
 
 // ─── Street identity ─────────────────────────────────────────

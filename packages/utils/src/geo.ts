@@ -5,7 +5,7 @@
 
 import { localizeMapboxAddress } from './mapboxAddress';
 import { joinAddressParts } from './addressParts';
-import { addressLostItsStreet, cleanAddressText, cleanResultName, cubanStreetLine } from './addressText';
+import { addressLostItsStreet, cleanProviderAddress, cleanResultName, cubanStreetLine } from './addressText';
 import type { ServiceTypeSlug } from '@tricigo/types';
 // PR G — categorised debug logger; see packages/utils/src/mapLogger.ts.
 import { mapLogger, formatBbox } from './mapLogger';
@@ -3064,7 +3064,7 @@ export interface SearchBoxResult {
 /**
  * TG-105: clean the text of a Google or Mapbox row before anything shows it.
  * The name and the address lose Plus codes, the country, postal codes and the
- * house-number-first order (`cleanAddressText`, `cleanResultName`). A row that
+ * house-number-first order (`cleanProviderAddress`, `cleanResultName`). A row that
  * is an address is named by its cleaned address ("402 Cuba" → "Calle Cuba
  * #402"), never by Google's form; a venue keeps its name. A row whose address
  * was only a Plus code or a coordinate is flagged so the dropdown can build its
@@ -3074,7 +3074,7 @@ export interface SearchBoxResult {
  */
 export function cleanProviderResult<T extends SearchBoxResult>(row: T): T | null {
   const needsStreet = addressLostItsStreet(row.address) || addressLostItsStreet(row.full_address);
-  const address = cleanAddressText(row.address);
+  const address = cleanProviderAddress(row.address);
   const name = cleanResultName(row.place_name, row.address, row.matchedCategory || row.category);
   if (!address && !name) return null;
   const cleaned: T = {
@@ -3082,7 +3082,7 @@ export function cleanProviderResult<T extends SearchBoxResult>(row: T): T | null
     address: address || name,
     // Stays empty when the provider gave none (searchOutsideCuba: an empty
     // localized address keeps full_address "").
-    full_address: cleanAddressText(row.full_address),
+    full_address: cleanProviderAddress(row.full_address),
     place_name: name || address,
   };
   if (needsStreet) cleaned.addressNeedsStreet = true;

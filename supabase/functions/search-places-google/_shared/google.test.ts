@@ -269,6 +269,15 @@ describe('googlePlacesAutocomplete cleans the address (TG-105)', () => {
     ]);
   });
 
+  // Cross-review round 4: the Edge Function cleans provider text, so a bare name after the head is the
+  // barrio and the head is an address, even when the same text stored by the app would be a venue label.
+  it('reads "212 Café, Obispo" from Google as an address', async () => {
+    stubGoogle([{ placeId: 'c212', mainText: '212 Café', types: ['street_address'], address: '212 Café, Obispo, La Habana, Cuba' }]);
+    const [r] = await googlePlacesAutocomplete('cafe 212', CONFIG);
+    expect(r?.place_name).toBe('Calle Café #212');
+    expect(r?.address).toBe('Calle Café #212, Obispo, La Habana');
+  });
+
   // Cross-review round 2, R3: a named street, or a street after a neighbourhood, is kept.
   it('keeps San Rafael and Calle 100 after a Plus code, and flags a row with only places', async () => {
     stubGoogle([
@@ -345,10 +354,12 @@ describe('address-text.ts stays the same as @tricigo/utils (TG-105 mirror)', () 
     '4JG2+X45, Vedado, Calle 100, La Habana, Cuba', '4JG2+X45, Reparto Eléctrico, Arroyo Naranjo', 'Cerro', 'San Rafael',
     '402 Santa Catalina, San Rafael, La Habana, Cuba', '210 Obispo, San Isidro, La Habana', "304 O'Reilly, Calle O'Reilly #304, La Habana",
     '5 Esquinas, Habana 104, La Habana',
+    '212 Café, Obispo, La Habana', '212 Café, Obispo, La Habana, Cuba',
   ];
   it('cleans every case the same way', () => {
     for (const c of CASES) {
-      expect(efText.cleanAddressText(c)).toBe(appText.cleanAddressText(c));
+      expect(efText.cleanProviderAddress(c)).toBe(appText.cleanProviderAddress(c));
+      expect(efText.cleanStoredAddress(c)).toBe(appText.cleanStoredAddress(c));
       expect(efText.cleanPlaceName(c)).toBe(appText.cleanPlaceName(c));
       expect(efText.addressLostItsStreet(c)).toBe(appText.addressLostItsStreet(c));
       expect(efText.isValidStreetLine(c)).toBe(appText.isValidStreetLine(c));

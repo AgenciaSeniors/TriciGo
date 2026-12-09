@@ -101,4 +101,25 @@ describe('web address search, stored places (TG-105, cross-review R2)', () => {
     expect(picked.longitude).toBe(-78.9);
     expect((getField('Buscar') as HTMLInputElement).value).toBe('Punto en el mapa');
   });
+
+  // Cross-review round 4: text the app keeps may be a label "name, address".
+  it('a suggestion whose label starts with a venue number keeps it, shown and selected', async () => {
+    const onSelect = vi.fn();
+    await renderScreen(AddressAutocomplete, {
+      onSelect,
+      mapboxToken: '',
+      placeholder: 'Buscar',
+      predictions: [{ address: '212 Café, Obispo, La Habana, Cuba', latitude: 23.1395, longitude: -82.351 }],
+    });
+    getField('Buscar').focus();
+    await flush();
+    await waitFor(() => getByText('212 Café, Obispo, La Habana'));
+    expect(screenText()).not.toContain('Calle Café');
+    await press(getByText('212 Café, Obispo, La Habana'));
+    await flush();
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    const picked = onSelect.mock.calls[0]![0];
+    expect(picked.address).toBe('212 Café, Obispo, La Habana');
+    expect(JSON.stringify(onSelect.mock.calls)).not.toContain('Calle Café');
+  });
 });

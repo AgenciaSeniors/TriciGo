@@ -113,7 +113,8 @@ export {
 export type { ScorableResult } from './addressSearch';
 export { joinAddressParts } from './addressParts';
 export {
-  cleanAddressText,
+  cleanProviderAddress,
+  cleanStoredAddress,
   cleanPlaceName,
   cleanResultName,
   isCubanPlaceName,

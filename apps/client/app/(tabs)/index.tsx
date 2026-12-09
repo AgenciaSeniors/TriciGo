@@ -73,7 +73,7 @@ import { PACKAGE_CATEGORIES } from '@tricigo/types';
 import type { PredictedDestination } from '@tricigo/utils';
 import { useCorporateAccounts } from '@/hooks/useCorporateAccounts';
 import { rideService } from '@tricigo/api/services/ride';
-import { reverseGeocode, isPlaceholderAddress, searchingDriverCount, cleanAddressText, usableStoredAddress } from '@tricigo/utils';
+import { reverseGeocode, isPlaceholderAddress, searchingDriverCount, cleanStoredAddress, usableStoredAddress } from '@tricigo/utils';
 import { NotificationPermissionSheet, requestNotificationPermissionSheet } from '@/components/NotificationPermissionSheet';
 import { MarketingConsentSheet } from '@/components/MarketingConsentSheet';
 import { UpdateAvailableSheet } from '@/components/UpdateAvailableSheet';
@@ -2404,7 +2404,7 @@ function IdleView() {
             : t('home.days_ago', { defaultValue: `Hace ${Math.floor(hoursAgo / 24)}d`, days: Math.floor(hoursAgo / 24) });
     // TG-105: a recent saved before addresses were cleaned shows cleaned —
     // never a Plus code or a raw coordinate.
-    const name = cleanAddressText(ra.address) || t('common:location.no_address', { defaultValue: 'Punto en el mapa' });
+    const name = cleanStoredAddress(ra.address) || t('common:location.no_address', { defaultValue: 'Punto en el mapa' });
     return { id, name, when };
   });
 
@@ -2613,8 +2613,8 @@ function IdleView() {
               }}
               accessibilityRole="button"
               accessibilityLabel={t('home.last_ride_a11y', {
-                defaultValue: `Volver a ${cleanAddressText(lastRide.dropoff_address) || t('common:location.no_address', { defaultValue: 'Punto en el mapa' })}`,
-                address: cleanAddressText(lastRide.dropoff_address) || t('common:location.no_address', { defaultValue: 'Punto en el mapa' }),
+                defaultValue: `Volver a ${cleanStoredAddress(lastRide.dropoff_address) || t('common:location.no_address', { defaultValue: 'Punto en el mapa' })}`,
+                address: cleanStoredAddress(lastRide.dropoff_address) || t('common:location.no_address', { defaultValue: 'Punto en el mapa' }),
               })}
             >
               <View
@@ -2649,7 +2649,7 @@ function IdleView() {
                     color: tokens.ink.primary,
                   }}
                 >
-                  {cleanAddressText(lastRide.dropoff_address) || t('common:location.no_address', { defaultValue: 'Punto en el mapa' })}?
+                  {cleanStoredAddress(lastRide.dropoff_address) || t('common:location.no_address', { defaultValue: 'Punto en el mapa' })}?
                 </Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={tokens.ink.subtle} />

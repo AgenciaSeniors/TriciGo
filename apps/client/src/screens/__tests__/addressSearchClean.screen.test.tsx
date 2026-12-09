@@ -80,6 +80,41 @@ describe('stored places in the idle panel (TG-105)', () => {
     await press(getByText('Calle Cuba #402, La Habana'));
     expect(onSelect).toHaveBeenCalledWith('Calle Cuba #402, La Habana', { latitude: 23.1382, longitude: -82.3509 }, expect.anything());
   });
+
+  // Cross-review round 4: text the app keeps may be a label "name, address".
+  it('a recent venue label whose name starts with a number keeps its name, shown and picked', async () => {
+    const onSelect = vi.fn();
+    await renderScreen(AddressSearchInput, {
+      onSelect,
+      autoExpand: true,
+      savedLocations: [],
+      recentAddresses: [{ address: '212 Café, Obispo, La Habana, Cuba', latitude: 23.1395, longitude: -82.351, timestamp: Date.now() }],
+    });
+    await waitFor(() => getByText('Recientes'));
+    expect(screenText()).toContain('212 Café, Obispo, La Habana');
+    expect(screenText()).not.toContain('Calle Café');
+
+    await press(getByText('212 Café, Obispo, La Habana'));
+    expect(onSelect.mock.calls[0]![0]).toBe('212 Café, Obispo, La Habana');
+    expect(JSON.stringify(onSelect.mock.calls)).not.toContain('Calle Café');
+  });
+
+  it('a saved place whose address starts with a venue number keeps it, shown and picked', async () => {
+    const onSelect = vi.fn();
+    await renderScreen(AddressSearchInput, {
+      onSelect,
+      autoExpand: true,
+      savedLocations: [{ label: 'El café', address: '212 Café, Obispo, La Habana', latitude: 23.1395, longitude: -82.351 }],
+      recentAddresses: [],
+    });
+    await waitFor(() => getByText('El café'));
+    expect(screenText()).toContain('212 Café, Obispo, La Habana');
+    expect(screenText()).not.toContain('Calle Café');
+
+    await press(getByText('El café'));
+    expect(onSelect.mock.calls[0]![0]).toBe('212 Café, Obispo, La Habana');
+    expect(JSON.stringify(onSelect.mock.calls)).not.toContain('Calle Café');
+  });
 });
 
 describe('Google results in the search list (TG-105)', () => {
