@@ -28,6 +28,8 @@ Toda push pasa por la Edge Function **`send-push`**, que: valida el `category` c
 
 ## No son push (otros canales)
 
+La lista completa de correos y SMS, con su texto actual, está en `docs/emails-and-sms-inventory.md` (TG-3). Esta tabla es solo un resumen.
+
 | Emisor | Canal | A quién |
 |---|---|---|
 | `broadcast-emergency` | SMS | contactos de confianza (SOS) |

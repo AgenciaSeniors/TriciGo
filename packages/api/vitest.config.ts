@@ -87,7 +87,9 @@ export default defineConfig({
       '../../supabase/functions/set-password-after-otp/*.test.ts',
       // upload-delivery-photo handler (TG-47): ride driver ownership and phase-specific Storage writes.
       '../../supabase/functions/upload-delivery-photo/*.test.ts',
-      // broadcast-emergency handler (TG-47): caller contacts and database-only SOS context.
+      // broadcast-emergency handler: index.test.ts (TG-47) checks caller contacts and database-only
+      // SOS context with supabase-js mocked; index.vehicle.test.ts (00713) runs the real supabase-js
+      // over a stubbed fetch and checks that the plate is the vehicle the ride records.
       '../../supabase/functions/broadcast-emergency/*.test.ts',
       // generate-driver-contract handler (TG-47): ops authorization, idempotency and proven recipients.
       '../../supabase/functions/generate-driver-contract/*.test.ts',

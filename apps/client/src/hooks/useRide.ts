@@ -2,7 +2,7 @@ import { useEffect, useRef, useCallback, useState } from 'react';
 import i18next from 'i18next';
 import Toast from 'react-native-toast-message';
 import { rideService, deliveryService, walletService, corporateService, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
-import { trackEvent, getErrorMessage, logger, mapLogger, deliveryVehicleToSlug, haversineDistance, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba } from '@tricigo/utils';
+import { trackEvent, getErrorMessage, logger, mapLogger, deliveryVehicleToSlug, haversineDistance, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba, normalizeRecipientPhone, deliveryAmount } from '@tricigo/utils';
 import { isDeliveryDraftComplete } from '@/lib/bookingCta';
 import { promoNeedsRevalidation } from '@/lib/promoRefresh';
 import { RIDE_CONFIG } from '@/config/ride';
@@ -651,23 +651,18 @@ export function useRideActions() {
         try {
           await deliveryService.createDeliveryDetails({
             ride_id: ride.id,
-            package_description: d.delivery.packageDescription || 'Delivery',
-            recipient_name: d.delivery.recipientName,
-            recipient_phone: d.delivery.recipientPhone,
-            estimated_weight_kg: d.delivery.estimatedWeightKg
-              ? parseFloat(d.delivery.estimatedWeightKg)
-              : undefined,
+            // TG-9 point 6: the description is required (isDeliveryDraftComplete
+            // above), and the phone is stored with +53: send-sms hands it to D7
+            // as stored, and 8 digits without +53 came back un_delivered.
+            package_description: d.delivery.packageDescription.trim(),
+            recipient_name: d.delivery.recipientName.trim(),
+            recipient_phone: normalizeRecipientPhone(d.delivery.recipientPhone),
+            estimated_weight_kg: deliveryAmount(d.delivery.estimatedWeightKg, 'weight'),
             special_instructions: d.delivery.specialInstructions || undefined,
             package_category: d.delivery.packageCategory ?? undefined,
-            package_length_cm: d.delivery.packageLengthCm
-              ? parseInt(d.delivery.packageLengthCm, 10)
-              : undefined,
-            package_width_cm: d.delivery.packageWidthCm
-              ? parseInt(d.delivery.packageWidthCm, 10)
-              : undefined,
-            package_height_cm: d.delivery.packageHeightCm
-              ? parseInt(d.delivery.packageHeightCm, 10)
-              : undefined,
+            package_length_cm: deliveryAmount(d.delivery.packageLengthCm, 'measure'),
+            package_width_cm: deliveryAmount(d.delivery.packageWidthCm, 'measure'),
+            package_height_cm: deliveryAmount(d.delivery.packageHeightCm, 'measure'),
             client_accompanies: d.delivery.clientAccompanies,
             delivery_vehicle_type: d.delivery.deliveryVehicleType ?? undefined,
           });

@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { usePathname } from 'next/navigation';
+import Image from 'next/image';
 import { useTranslation } from '@tricigo/i18n';
 import { getSupabaseClient, notificationService, useFeatureFlag } from '@tricigo/api';
 import { realEmail } from '@tricigo/utils';
@@ -317,9 +318,13 @@ export function WebHeader() {
         margin: '0 auto',
       }}>
         <a href="/" style={{ textDecoration: 'none', color: 'inherit', display: 'flex', alignItems: 'center' }} aria-label="Ir a inicio de TriciGo">
-          <img
+          {/* next/image serves the 600x143 PNG at the size it shows (28 px tall)
+              as WebP: about 3 KB instead of 40 KB on every page (TG-60). */}
+          <Image
             src={isDark ? '/logo-wordmark-white.png' : '/logo-wordmark.png'}
             alt="TriciGo"
+            width={117}
+            height={28}
             style={{ height: 28, width: 'auto' }}
           />
         </a>
