@@ -779,18 +779,23 @@ export function useRideActions() {
           setFlowStep('selecting');
         }
       } else if (
-        (err as { code?: string } | null)?.code === 'DELIVERY_DETAILS_FAILED'
+        (err as { code?: string } | null)?.code === 'DELIVERY_DETAILS_INVALID'
+        || (err as { code?: string } | null)?.code === 'DELIVERY_DETAILS_FAILED'
         || (err as { code?: string } | null)?.code === 'DELIVERY_DETAILS_ORPHANED'
       ) {
-        // The package details were not saved (TG-117: nothing was created). On a
-        // database without 00733 the details are a second request, and if even
-        // the cancel failed a delivery may be left: ask the rider to check.
+        // The package details were not saved (TG-117). With 00733 nothing was
+        // created and the server says what to fix (INVALID). On a database
+        // without it the details are a second request, and if even the cancel
+        // failed a delivery may be left: ask the rider to check.
+        const code = (err as { code: string }).code;
         Toast.show({
           type: 'error',
           text1: i18next.t('rider:ride.delivery_details_failed_title', { defaultValue: 'Error al crear envío' }),
-          text2: (err as { code?: string }).code === 'DELIVERY_DETAILS_FAILED'
-            ? i18next.t('rider:ride.delivery_details_failed_msg', { defaultValue: 'No se pudieron guardar los detalles del envío. Intenta de nuevo.' })
-            : i18next.t('rider:ride.delivery_orphan_check_rides', { defaultValue: 'No se pudo guardar el envío ni cancelar el viaje. Revisa "Mis viajes" y cancela el viaje si sigue activo.' }),
+          text2: code === 'DELIVERY_DETAILS_INVALID'
+            ? (err as Error).message
+            : code === 'DELIVERY_DETAILS_FAILED'
+              ? i18next.t('rider:ride.delivery_details_failed_msg', { defaultValue: 'No se pudieron guardar los detalles del envío. Intenta de nuevo.' })
+              : i18next.t('rider:ride.delivery_orphan_check_rides', { defaultValue: 'No se pudo guardar el envío ni cancelar el viaje. Revisa "Mis viajes" y cancela el viaje si sigue activo.' }),
         });
       } else if ((err as { code?: string } | null)?.code === 'MOTO_DEPORTIVA_UNAVAILABLE') {
         // The pilot went offline / busy between the last poll and the request.

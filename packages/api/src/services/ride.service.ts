@@ -833,11 +833,13 @@ export const rideService = {
       }
     }
     if (error) {
-      // The package details could not be saved (00733): nothing was created.
+      // The server refused the package details (00733): nothing was created.
+      // Its message is a sentence for the rider ("Revisa el paquete…"); a
+      // retryable failure (deadlock, lock, timeout) comes back unwrapped.
       if (error.details === 'delivery_details_invalid') {
         throw new AppError(
           error.message || 'delivery_details_invalid',
-          'DELIVERY_DETAILS_FAILED',
+          'DELIVERY_DETAILS_INVALID',
           400,
           { hint: error.hint ?? null },
         );

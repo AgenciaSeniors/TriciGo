@@ -169,7 +169,9 @@ describe('rider books a ride from the home screen', () => {
   // TG-117: a delivery and its package details go to the server in ONE request
   // (create_ride_with_delivery, 00733). As two requests, a lost answer to the
   // first left a delivery without details, which no driver is ever offered.
-  it('a delivery goes to the server in one request, with its package details', async () => {
+  /** The delivery form filled in on the review, with the vehicles and fares a delivery needs.
+   *  Returns the request button. The answer of create_ride_with_delivery is the caller's. */
+  async function fillDelivery() {
     // The same fare config for every vehicle a delivery can use.
     backend.onPath('/rest/v1/service_type_configs', (req) => {
       const slug = /slug=eq\.([a-z_]+)/.exec(req.path)?.[1];
@@ -186,10 +188,6 @@ describe('rider books a ride from the home screen', () => {
       if (req.method !== 'POST') return emptyRestResponse(req);
       return json({ ...(req.body as object), id: '44444444-4444-4444-8444-444444444444' }, { status: 201 });
     });
-    backend.onPath('/rest/v1/rpc/create_ride_with_delivery', (req) => {
-      const { p_ride } = req.body as { p_ride: Record<string, unknown> };
-      return json({ ...p_ride, id: RIDE_ID, created_at: new Date().toISOString() });
-    });
     await reviewTripToHotelNacional();
 
     await press(getButton(/^Mensajería/));
@@ -198,9 +196,16 @@ describe('rider books a ride from the home screen', () => {
     await typeInto(getField('Nombre'), 'Ana Pérez');
     await typeInto(getField('+53 5...'), '+5355551234');
     await typeInto(getField('Descripción del paquete'), 'Un sobre con papeles');
-    await typeInto(getField('Peso estimado (kg)'), '0');
+    await typeInto(getField('Peso estimado (kg)'), '1,5');
+    return waitFor(() => getButton(/^Solicitar/));
+  }
 
-    const request = await waitFor(() => getButton(/^Solicitar/));
+  it('a delivery goes to the server in one request, with its package details', async () => {
+    backend.onPath('/rest/v1/rpc/create_ride_with_delivery', (req) => {
+      const { p_ride } = req.body as { p_ride: Record<string, unknown> };
+      return json({ ...p_ride, id: RIDE_ID, created_at: new Date().toISOString() });
+    });
+    const request = await fillDelivery();
     await press(request);
     await waitFor(() => getByText('Buscando conductor cercano…'));
 
@@ -212,8 +217,8 @@ describe('rider books a ride from the home screen', () => {
         recipient_name: 'Ana Pérez',
         recipient_phone: '+5355551234',
         package_description: 'Un sobre con papeles',
-        // A 0 the rider typed is "no weight", not a value the server refuses.
-        estimated_weight_kg: null,
+        // "1,5" typed in the form (TG-9's deliveryAmount reads the comma).
+        estimated_weight_kg: 1.5,
         // No category picked: NULL, which every vehicle matches (as before).
         package_category: null,
       },
@@ -222,5 +227,21 @@ describe('rider books a ride from the home screen', () => {
     expect(rideInserts()).toHaveLength(0);
     expect(backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/delivery_details'))).toHaveLength(0);
     expect(Toast.show).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+  }, 30000);
+
+  it('package details the server refuses leave nothing behind, and the rider reads why', async () => {
+    const SENTENCE = 'No se pudieron guardar los datos del envío. Revisa el paquete y el destinatario.';
+    backend.onPath('/rest/v1/rpc/create_ride_with_delivery', () =>
+      json({ code: '22P02', message: SENTENCE, details: 'delivery_details_invalid', hint: 'invalid input' }, { status: 400 }));
+    const request = await fillDelivery();
+    await press(request);
+
+    await waitFor(() =>
+      expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', text2: SENTENCE })),
+    );
+    expect(screenText()).not.toContain('Buscando conductor cercano…');
+    // Nothing to cancel: the function rolled the ride back with its details.
+    expect(backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/cancel_ride'))).toHaveLength(0);
+    expect(rideInserts()).toHaveLength(0);
   }, 30000);
 });

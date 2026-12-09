@@ -103,7 +103,8 @@ beforeEach(async () => {
 });
 
 describe('web /book, a delivery (TG-117)', () => {
-  it('sends the ride and its package details in one request', async () => {
+  /** The delivery form filled in; returns the request button. */
+  async function fillDelivery() {
     await renderScreen(BookPage);
     await waitFor(() => expect(screenText()).toContain('Prado e/ Dragones y San José'), 15000);
 
@@ -118,11 +119,15 @@ describe('web /book, a delivery (TG-117)', () => {
     await typeInto(getField('+53 5XXXXXXX o 6XXXXXXX'), '+5355551234');
     await typeInto(getField('¿Qué envías?'), 'Un sobre con papeles');
 
-    const request = await waitFor(() => {
+    return waitFor(() => {
       const found = queryAllButtons(/^Solicitar/);
       expect(found.length).toBeGreaterThan(0);
       return found[0]!;
     }, 15000);
+  }
+
+  it('sends the ride and its package details in one request', async () => {
+    const request = await fillDelivery();
     await press(request);
     await waitFor(() => expect(navigation.router.push).toHaveBeenCalledWith(`/track/${RIDE_ID}`), 15000);
 
@@ -140,5 +145,17 @@ describe('web /book, a delivery (TG-117)', () => {
     // No second request that a lost answer could leave unsent.
     expect(backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/rides'))).toHaveLength(0);
     expect(backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/delivery_details'))).toHaveLength(0);
+  }, 45000);
+
+  it('package details the server refuses: nothing is created and the rider reads why', async () => {
+    const SENTENCE = 'No se pudieron guardar los datos del envío. Revisa el paquete y el destinatario.';
+    backend.onPath('/rest/v1/rpc/create_ride_with_delivery', () =>
+      json({ code: '22P02', message: SENTENCE, details: 'delivery_details_invalid', hint: 'invalid input' }, { status: 400 }));
+    const request = await fillDelivery();
+    await press(request);
+
+    await waitFor(() => expect(screenText()).toContain(SENTENCE), 15000);
+    expect(navigation.router.push).not.toHaveBeenCalledWith(`/track/${RIDE_ID}`);
+    expect(backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/cancel_ride'))).toHaveLength(0);
   }, 45000);
 });

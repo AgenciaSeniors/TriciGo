@@ -23,38 +23,59 @@ Measured on prod on 2026-12-08 (read only): 18 deliveries ever, all 18 with thei
   through `jsonb_populate_record` (how PostgREST builds a row). So the client writes exactly what a
   plain insert could, with the same RLS, grants and triggers. `delivery_details.ride_id` is always
   the new ride. A details failure is raised again with DETAIL `delivery_details_invalid` and a
-  sentence for the rider; the ride is rolled back with it. The function re-reads the ride at the
-  end (the details insert dispatched it). Checks: INVOKER, the search_path, no EXECUTE for anon or
-  PUBLIC, `trg_dispatch_on_delivery_details` present and enabled.
+  sentence for the rider; the ride is rolled back with it. A failure that says nothing about the
+  data (classes 08, 40, 53, 55, 57) leaves unchanged. The function re-reads the ride at the end
+  (the details insert dispatched it). EXECUTE: authenticated only (a rider session). Checks:
+  INVOKER, the search_path, no EXECUTE for anon or PUBLIC, `trg_dispatch_on_delivery_details`
+  present and firing in a normal session (`tgenabled` O or A).
 - `createRide`: a cargo ride with `delivery_details` calls the function. If it is not deployed
   (`PGRST202`), the old two requests run, with the same cancel-on-failure; their errors are now
-  `AppError` `DELIVERY_DETAILS_FAILED` / `DELIVERY_DETAILS_ORPHANED`.
+  `AppError` `DELIVERY_DETAILS_FAILED` / `DELIVERY_DETAILS_ORPHANED`. A package the function
+  refuses is `DELIVERY_DETAILS_INVALID`, shown with the server's sentence. A missing category
+  stays NULL (every vehicle matches), as the rider app stored it before.
 - `deliveryDetailsRow` (delivery.service): one shape for the row, used by both paths.
 - App (`useRide`) and web (`/book`): pass `delivery_details` inside `createRide` instead of a
-  second `createDeliveryDetails`; the catch shows the delivery message by error code. A 0 or NaN
-  weight or measure is sent as no value (`createRideSchema` would refuse the booking).
+  second `createDeliveryDetails`, with TG-9's field rules (#1354: `normalizeRecipientPhone`,
+  `deliveryAmount`, trimmed texts); the catch shows the delivery message by error code.
 
 ## Not in scope
 
 - Stops (`ride_waypoints`) are still a second request after the ride; a lost answer can lose a
-  passenger's stops. Separate item if wanted.
+  passenger's stops. A delivery with stops is now offered before its stops land (the offer shows
+  the fare without the stops surcharge), as passenger rides already are. Separate item if wanted.
+- A scheduled delivery whose answer was lost can be booked twice on a retry (the one-active-ride
+  trigger skips scheduled rides), as scheduled passenger rides already can.
+- After a lost answer the rider first sees the generic error; the ride watcher shows the search
+  within about 20 s. Same as passenger rides.
 - Deliveries left without details by builds older than this change: none in prod. No server
   backstop (auto-cancel) is added.
 
 ## Validation
 
 - `PGBIN=<pg17 bin> PGPORT=<port> supabase/tests/00733/run.sh none` fails (18 FAIL);
-  `run.sh supabase/migrations/00733_create_ride_with_delivery.sql` passes 25/25 (applied twice,
-  negative tests of the trigger check, CRLF copy). Four mutations (DEFINER, client ride_id kept,
-  error swallowed, no re-read) each turn a check red.
+  `run.sh supabase/migrations/00733_create_ride_with_delivery.sql` passes 27/27 (applied twice,
+  negative tests of the trigger check, CRLF copy). Six mutations (DEFINER, client ride_id kept,
+  error swallowed, no re-read, every error wrapped, replica trigger accepted) each turn a check red.
 - `packages/api`: `createRideLostAnswer.test.ts` (a server double that loses answers) fails on
   master and passes with the fix; `ride.test.ts` covers the RPC call, the error mapping and the
   fallback.
 - `apps/client`: `bookRide.screen.test.tsx` books a delivery from the home screen and checks one
-  `create_ride_with_delivery` request with the package fields; fails on master.
+  `create_ride_with_delivery` request with the package fields (no category stays NULL); a refused
+  package shows the server's sentence and creates nothing. Fails on master.
+- `apps/web`: `bookDelivery.screen.test.tsx`, the same two cases on `/book`. Fails on master.
 - Types, tests and lint per project: api, client, web.
+
+## Abuse case
+
+Any signed-in user can call the function with any `p_ride` / `p_delivery`. It is SECURITY INVOKER,
+so it can do exactly what the two direct inserts allow. A deliberately invalid `p_delivery` rolls
+back the ride and its `rate_limits` row, which is no new oracle: a CHECK that fails after the
+BEFORE triggers already does the same.
 
 ## Deploy order
 
-Apply 00733, then merge (web deploys, app goes by OTA). The other order also works: without the
-function `createRide` falls back to the two requests.
+1. A rehearsal in production inside a reverted block, with the QA accounts: one real delivery
+   through the function, and a fare above the ceiling, a second active ride and an invalid promo
+   refused exactly as with a direct insert (the local scaffold stands in for the guards on rides).
+2. Apply 00733, then merge (web deploys, app goes by OTA). The other order also works: without the
+   function `createRide` falls back to the two requests.

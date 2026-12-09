@@ -1750,7 +1750,7 @@ describe('rideService.createRide', () => {
       (e: unknown) => e,
     );
     expect(err).toBeInstanceOf(AppError);
-    expect((err as AppError).code).toBe('DELIVERY_DETAILS_FAILED');
+    expect((err as AppError).code).toBe('DELIVERY_DETAILS_INVALID');
     expect((err as AppError).message).toBe(
       'No se pudieron guardar los datos del envío. Revisa el paquete y el destinatario.',
     );

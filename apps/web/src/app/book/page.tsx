@@ -1040,9 +1040,13 @@ export default function BookPage() {
       const msg = err instanceof Error ? err.message : String(err);
 
       const code = (err as { code?: string } | null)?.code;
-      if (code === 'DELIVERY_DETAILS_FAILED' || code === 'DELIVERY_DETAILS_ORPHANED') {
-        // The package details were not saved (TG-117). With 00733 nothing was
-        // created; on the two-request fallback the ride was cancelled, or not.
+      if (code === 'DELIVERY_DETAILS_INVALID') {
+        // The server refused the package details (TG-117, 00733): nothing was
+        // created, and its sentence says what to fix.
+        setError(msg);
+      } else if (code === 'DELIVERY_DETAILS_FAILED' || code === 'DELIVERY_DETAILS_ORPHANED') {
+        // The two-request fallback (no 00733): the details were not saved and
+        // the ride was cancelled, or not.
         setError(t('book.delivery_details_failed', { defaultValue: 'No se pudieron guardar los detalles del envío. Intenta de nuevo.' }));
       } else if (code === 'MOTO_DEPORTIVA_UNAVAILABLE') {
         setError(msg);
