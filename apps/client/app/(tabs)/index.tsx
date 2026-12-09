@@ -3280,6 +3280,7 @@ function SelectingView({ openPicker }: {
     updateWaypoint,
     isLoading,
     isFareEstimating,
+    isComparingFares,
     error,
     promoCode,
     promoResult,
@@ -3796,12 +3797,15 @@ function SelectingView({ openPicker }: {
   }, [draft.pickup?.location?.latitude, draft.pickup?.location?.longitude, draft.dropoff?.location?.latitude, draft.dropoff?.location?.longitude, refreshEstimate]);
 
   const isDelivery = draft.serviceType === 'mensajeria';
+  // TG-79: a destination and no pickup (GPS off, permission denied, no fix
+  // yet). The pickup is what is missing, so it is marked and asked for.
+  const pickupMissing = !draft.pickup && !!draft.dropoff;
   // QA R5-05 / R5-11: what the request button says and whether it works.
   const ctaState = bookingCtaState({
     hasPickup: !!draft.pickup,
     hasDropoff: !!draft.dropoff,
     hasEstimate: !!selectedEstimate,
-    estimating: isFareEstimating,
+    estimating: isFareEstimating || (!selectedEstimate && isComparingFares),
     isDelivery,
     deliveryComplete: isDeliveryDraftComplete(draft.delivery),
   });
@@ -3917,12 +3921,14 @@ function SelectingView({ openPicker }: {
               map icon opens the pin picker ON the current point, keeping the
               label if the pin is confirmed where it is. */}
           <View style={{ flex: 1, backgroundColor: '#fff', borderRadius: 14, elevation: 4, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, overflow: 'hidden' }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: pickupMissing ? '#FFF5F0' : undefined }}>
               <Pressable onPress={() => setSearchingField('pickup')} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', paddingLeft: 12, paddingRight: 8, paddingVertical: 12, minHeight: 44 }}>
                 <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: MAP_COLORS.pickup, marginRight: 10 }} />
                 <View style={{ flex: 1 }}>
-                  <Text variant="body" numberOfLines={1} style={{ color: draft.pickup?.address ? colors.neutral[900] : colors.neutral[400] }}>
-                    {draft.pickup?.address || t('ride.enter_pickup', { defaultValue: 'Punto de recogida' })}
+                  <Text variant="body" numberOfLines={1} style={{ color: draft.pickup?.address ? colors.neutral[900] : pickupMissing ? colors.primary[700] : colors.neutral[400] }}>
+                    {draft.pickup?.address || (pickupMissing
+                      ? t('ride.choose_pickup', { defaultValue: 'Elige dónde te recogemos' })
+                      : t('ride.enter_pickup', { defaultValue: 'Punto de recogida' }))}
                   </Text>
                   {adjusting === 'pickup' && (
                     <Text variant="caption" style={{ color: colors.brand.orange }}>
@@ -4118,6 +4124,32 @@ function SelectingView({ openPicker }: {
         </View>
       )}
 
+      {/* TG-79: in the vehicle sheet's place while there is no pickup to price from. */}
+      {!searchingField && pickupMissing && (
+        <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: tokens.bg.elev1, borderTopLeftRadius: 20, borderTopRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, paddingHorizontal: 16, paddingTop: 20, paddingBottom: insets.bottom + 16 }}>
+          <Text variant="h4" accessibilityRole="header">
+            {t('ride.choose_pickup', { defaultValue: 'Elige dónde te recogemos' })}
+          </Text>
+          <Text variant="body" color="secondary" accessibilityLiveRegion="polite" style={{ marginTop: 4, marginBottom: 16 }}>
+            {t('ride.choose_pickup_hint', { defaultValue: 'Con el punto de recogida te mostramos los vehículos y sus precios.' })}
+          </Text>
+          <Button
+            title={t('ride.search_pickup', { defaultValue: 'Buscar la recogida' })}
+            size="lg"
+            fullWidth
+            onPress={() => setSearchingField('pickup')}
+          />
+          <Button
+            title={t('ride.pick_on_map', { defaultValue: 'Elegir en el mapa' })}
+            variant="outline"
+            size="lg"
+            fullWidth
+            onPress={() => openPicker({ target: 'pickup', confirm: false, keepAddress: false })}
+            style={{ marginTop: 8 }}
+          />
+        </View>
+      )}
+
       {/* Bottom panel — services, payment, request (hidden during search) */}
       {!searchingField && (draft.pickup && draft.dropoff) && (
         <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: tokens.bg.elev1, borderTopLeftRadius: 20, borderTopRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, paddingHorizontal: 16, paddingTop: 12, paddingBottom: insets.bottom + 8, maxHeight: '50%' }}>
@@ -4182,8 +4214,12 @@ function SelectingView({ openPicker }: {
                           <Text variant="caption" color="tertiary">{t('delivery.price_by_vehicle', { defaultValue: 'Según vehículo' })}</Text>
                         ) : null}
                       </>
-                    ) : isFareEstimating ? (
-                      <ActivityIndicator size="small" color={colors.neutral[300]} />
+                    ) : isFareEstimating || isComparingFares ? (
+                      <ActivityIndicator
+                        size="small"
+                        color={colors.brand.orange}
+                        accessibilityLabel={t('home.calculating', { defaultValue: 'Calculando tarifa...' })}
+                      />
                     ) : null}
                   </View>
                 </Pressable>

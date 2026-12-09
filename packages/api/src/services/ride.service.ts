@@ -390,7 +390,7 @@ export const rideService = {
     const hasStops = stops.length > 0;
     const directRouteKey = `route:${params.pickup_lat.toFixed(6)},${params.pickup_lng.toFixed(6)}->${params.dropoff_lat.toFixed(6)},${params.dropoff_lng.toFixed(6)}`;
 
-    const [configResult, rulesResult, routeResult, surgeResult, experimentResult, exchangeRate, directRouteResult] =
+    const [configResult, rulesResult, routeResult, surgeResult, experimentResult, exchangeRate, directRouteResult, insuranceConfig] =
       await Promise.all([
         supabase
           .from('service_type_configs')
@@ -432,6 +432,9 @@ export const rideService = {
               ).catch(() => null),
             )
           : Promise.resolve(null),
+        // Not critical, and it depends on nothing above: read with the rest
+        // instead of one more round trip after them (TG-79).
+        this.getInsuranceConfig(params.service_type).catch(() => null),
       ]);
 
     if (configResult.error) throw configResult.error;
@@ -599,7 +602,6 @@ export const rideService = {
     let insuranceCoverageDesc: string | undefined;
 
     try {
-      const insuranceConfig = await this.getInsuranceConfig(params.service_type);
       if (insuranceConfig) {
         insuranceAvailable = true;
         const premium = this.calculateInsurancePremium(totalFare, insuranceConfig);

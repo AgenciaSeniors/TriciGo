@@ -139,6 +139,9 @@ interface RideState {
   rideWithDriver: RideWithDriver | null;
   isLoading: boolean;
   isFareEstimating: boolean;
+  /** Some vehicle's price for the current route is still on its way (TG-79).
+   *  `isFareEstimating` covers only the selected one. */
+  isComparingFares: boolean;
   error: string | null;
 
   // Pre-fetched pickup from GPS on app launch
@@ -201,6 +204,7 @@ interface RideState {
   updateRideFromRealtime: (ride: Ride) => void;
   setLoading: (loading: boolean) => void;
   setFareEstimating: (v: boolean) => void;
+  setComparingFares: (v: boolean) => void;
   setError: (error: string | null) => void;
   setPromoCode: (code: string) => void;
   setPromoResult: (result: PromoResult | null) => void;
@@ -248,6 +252,7 @@ export const useRideStore = create<RideState>((set, get) => {
   rideWithDriver: null,
   isLoading: false,
   isFareEstimating: false,
+  isComparingFares: false,
   error: null,
   prefetchedPickup: null,
   defaultPaymentMethod: 'cash',
@@ -465,6 +470,7 @@ export const useRideStore = create<RideState>((set, get) => {
 
   setLoading: (isLoading) => set({ isLoading }),
   setFareEstimating: (isFareEstimating) => set({ isFareEstimating }),
+  setComparingFares: (isComparingFares) => set({ isComparingFares }),
   setError: (error) => set({ error }),
   // A result belongs to the code it was validated for: a different code clears
   // it, so a result (the signup code's auto-validated one included) never stays
@@ -637,6 +643,7 @@ export const useRideStore = create<RideState>((set, get) => {
       rideWithDriver: null,
       isLoading: false,
       isFareEstimating: false,
+      isComparingFares: false,
       error: null,
       promoCode: '',
       promoResult: null,

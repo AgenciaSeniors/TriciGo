@@ -44,4 +44,8 @@ export const ActionSheetIOS = {
   showActionSheetWithOptions: vi.fn(),
 };
 
-export default { ...RNW, Platform, Alert, ActionSheetIOS };
+// RNW throws here. An open address search calls it 600 ms after mounting, to ask
+// for the keyboard again; with no native view there is no tag, and it stops.
+export const findNodeHandle = (): number | null => null;
+
+export default { ...RNW, Platform, Alert, ActionSheetIOS, findNodeHandle };
