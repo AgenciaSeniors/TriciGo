@@ -121,9 +121,12 @@ export function houseBehindStreet(text: string, streets: ReadonlyArray<string | 
   return `${STREET_TYPE_WORD.test(street) ? street : `Calle ${street}`} #${house[1]}`;
 }
 
-/** The types Google and Mapbox give to a row that is an address, not a place with a name. */
+/**
+ * The types that say by themselves that a Google or Mapbox row is an address
+ * and not a place with a name. `geocode` is not one: Google gives it to both.
+ */
 const ADDRESS_TYPES: ReadonlySet<string> = new Set([
-  'route', 'geocode', 'street_address', 'intersection', 'premise', 'subpremise', 'street', 'address', 'secondary_address',
+  'route', 'street_address', 'intersection', 'premise', 'subpremise', 'street', 'address', 'secondary_address',
 ]);
 
 /** Whether a provider's type says the row is an address. */

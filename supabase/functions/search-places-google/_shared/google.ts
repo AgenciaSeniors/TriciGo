@@ -69,7 +69,8 @@ export function cubanPlaceText(place: {
     .map((s) => houseBehindStreet(s, streets))
     .join(', ');
   const isVenue = place.types.some((t) => t === 'establishment' || t === 'point_of_interest');
-  const name = cleanPlaceName(place.mainText, place.formattedAddress, isVenue ? null : place.types.find(isAddressType));
+  const isAddress = !isVenue && place.types.some((t) => t === 'geocode' || isAddressType(t));
+  const name = cleanPlaceName(place.mainText, place.formattedAddress, isAddress ? 'address' : null);
   return {
     name: isVenue ? name : houseBehindStreet(name, streets),
     address,

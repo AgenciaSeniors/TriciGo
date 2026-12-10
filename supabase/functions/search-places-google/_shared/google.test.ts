@@ -279,6 +279,7 @@ describe('cubanPlaceText: only Google says which word is the street (TG-105)', (
     expect(text('1830', '1830 Malecón, La Habana, Cuba', VENUE, house('1830', 'Malecón'))).toEqual(['1830', 'Malecón #1830, La Habana']);
     expect(text('1830', '1830 Malecón, La Habana, Cuba', ['geocode', ...VENUE], house('1830', 'Malecón'))[0]).toBe('1830');
     expect(text('402', '402 Cuba, La Habana, Cuba', ADDRESS, house('402', 'Cuba'))).toEqual(['', 'Calle Cuba #402, La Habana']);
+    expect(text('254', '254, La Habana', ['geocode'], street('254'))).toEqual(['', '254, La Habana']);
     expect(text('1910 Restaurante & Bar', '143 Mártires, Holguín, Cuba', VENUE, house('143', 'Mártires'))).toEqual(['1910 Restaurante & Bar', 'Calle Mártires #143, Holguín']);
   });
 

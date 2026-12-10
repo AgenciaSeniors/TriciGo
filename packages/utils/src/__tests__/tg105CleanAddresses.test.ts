@@ -67,8 +67,8 @@ describe('searchAddressGoogle cleans what Google returns (TG-105)', () => {
       { address: 'Carlos lll, La Habana, Cuba', place_name: 'Carlos lll', latitude: 23.13, longitude: -82.38, matchedCategory: 'route' },
       { address: 'Calle 23, La Habana', place_name: '9', latitude: 23.12, longitude: -82.39, matchedCategory: 'street_address' },
       { address: '1830 Malecón, La Habana, Cuba', place_name: '1830', latitude: 23.13, longitude: -82.41, matchedCategory: 'restaurant' },
-      // The new Edge Function knows every type Google gave; `geocode` may come first for a venue too.
-      { address: 'Malecón #1830, La Habana', place_name: '1830', latitude: 23.13, longitude: -82.41, matchedCategory: 'geocode', received: { place_name: '1830', address: '1830 Malecón, La Habana, Cuba' } },
+      // The new Edge Function knows every type Google gave: the app takes its word.
+      { address: 'Malecón #1830, La Habana', place_name: '1830', latitude: 23.13, longitude: -82.41, matchedCategory: 'premise', received: { place_name: '1830', address: '1830 Malecón, La Habana, Cuba' } },
     ]));
     expect(out[0]!.place_name).toBe('Carlos III');
     expect(out[0]!.address).toBe('Carlos III, La Habana');

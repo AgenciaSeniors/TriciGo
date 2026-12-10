@@ -141,10 +141,11 @@ describe('cleanPlaceName', () => {
   });
 
   it('a number is a name unless the provider says the row is an address (round 7: "1830" in the house 1830)', () => {
-    for (const type of ['restaurant', 'establishment', 'point_of_interest', '', null, undefined]) {
+    // Google gives `geocode` to houses and to venues: alone it does not say.
+    for (const type of ['restaurant', 'establishment', 'point_of_interest', 'geocode', '', null, undefined]) {
       expect(cleanPlaceName('1830', '1830 Malecón, La Habana, Cuba', type), String(type)).toBe('1830');
     }
-    for (const type of ['route', 'geocode', 'street_address', 'premise', 'address']) {
+    for (const type of ['route', 'street_address', 'premise', 'address']) {
       expect(cleanPlaceName('402', '402 Cuba, La Habana, Cuba', type), type).toBe('');
       expect(cleanPlaceName('2505 56', '2505 56, La Habana', type), type).toBe('');
       expect(cleanPlaceName('212 Cafe', '55 Obispo, La Habana', type), type).toBe('212 Cafe');
