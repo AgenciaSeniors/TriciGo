@@ -8,7 +8,7 @@ export const LEGAL_UPDATED = {
   '/refunds': '2026-05-30',
   '/delivery-policy': '2026-06-10',
   '/aml': '2026-05-30',
-  '/cookies': '2026-12-05',
+  '/cookies': '2026-12-10',
 } as const;
 
 /** "30 de mayo de 2026". */

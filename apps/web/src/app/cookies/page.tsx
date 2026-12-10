@@ -63,6 +63,7 @@ export default function CookiesPage() {
               <li>tu sesión, si inicias sesión, y un identificador de este navegador para avisarte cuando alguien entra a tu cuenta desde un dispositivo nuevo;</li>
               <li>tu idioma, el tema claro u oscuro y tu elección sobre las cookies;</li>
               <li>lo que dejaste a medio hacer: el borrador de un viaje, tus direcciones recientes, tu método de pago, los mensajes del chat que faltan por enviar, y el código de referido o de promoción que abriste antes de crear tu cuenta;</li>
+              <li>los destinos que te sugerimos, los viajes cuyo enlace compartiste y el teléfono de soporte;</li>
               <li>los avisos que ya cerraste.</li>
             </ul>
             En las páginas con mapa (pedir y seguir un viaje), el mapa de Mapbox

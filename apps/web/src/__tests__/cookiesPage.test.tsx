@@ -35,7 +35,9 @@ describe('/cookies', () => {
     expect(page).toMatch(/empiezan con (&quot;|")ph_/);
     expect(page).toContain('Mapbox');
     expect(page).toContain('Sentry no guarda cookies en tu navegador.');
-    expect(page).toContain('Última actualización: 5 de diciembre de 2026');
+    // The suggestions cache, lib/rideShare.ts (TG-18) and lib/useSupportPhone.ts.
+    expect(page).toContain('los destinos que te sugerimos, los viajes cuyo enlace compartiste y el teléfono de soporte;');
+    expect(page).toContain('Última actualización: 10 de diciembre de 2026');
   });
 
   it('no longer says that PostHog always runs', () => {
