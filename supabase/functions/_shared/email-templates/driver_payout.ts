@@ -19,7 +19,7 @@
 // data: { full_name, amount_cup, description, created_at, new_balance_cup }
 // ============================================================
 
-import { wrapHtml, COLORS, FONT_STACK, escapeHtml, detailRow, totalRow } from './_layout.ts';
+import { wrapHtml, COLORS, FONT_STACK, detailRow, totalRow, greeting } from './_layout.ts';
 import { cubaTimeZone } from '../cuba-time.ts';
 
 export interface DriverPayoutData {
@@ -37,7 +37,6 @@ export interface DriverPayoutData {
 export const driverPayoutSubject = 'Pago recibido — TriciGo';
 
 export function driverPayoutHtml(data: DriverPayoutData): string {
-  const name = data.full_name?.trim() || 'Hola';
   const description = data.description?.trim();
   const dateLabel = formatPayoutDate(data.created_at);
 
@@ -47,7 +46,7 @@ export function driverPayoutHtml(data: DriverPayoutData): string {
 
   const body = `
     <p style="margin: 0 0 8px; font-family: ${FONT_STACK}; font-size: 16px; color: ${COLORS.ink};">
-      Hola, <strong>${escapeHtml(name)}</strong>. Recibiste un pago en tu wallet TriciGo.
+      ${greeting(data.full_name)} Recibiste un pago en tu billetera TriciGo.
     </p>
     <p style="margin: 0 0 24px;">
       Ya está disponible en tus créditos TriciCoin.
@@ -64,7 +63,7 @@ export function driverPayoutHtml(data: DriverPayoutData): string {
     preheader: `Pago recibido · ${fmtTrc(data.amount_cup)}`,
     hero: {
       title: 'Pago recibido',
-      subtitle: `${fmtTrc(data.amount_cup)} acreditados en tu wallet.`,
+      subtitle: `${fmtTrc(data.amount_cup)} acreditados en tu billetera.`,
     },
     body,
     footerNote:
