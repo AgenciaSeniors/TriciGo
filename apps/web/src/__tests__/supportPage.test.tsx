@@ -217,9 +217,24 @@ describe.each(['en', 'pt'] as const)('/support in %s', (lang) => {
     await i18n.changeLanguage(lang);
   });
 
-  it('translates the title and the contact labels in the server HTML', () => {
+  // The web hydrates in Spanish and applies the saved language after that (hydrationLanguage.test.tsx).
+  it('the server HTML is in Spanish, like the rest of the web', () => {
     const root = serverDom();
-    expect(root.querySelector('h1')?.textContent).toBe(words.title);
+    expect(root.querySelector('h1')?.textContent).toBe('Soporte');
+    expect(faqsIn(root)).toEqual(EXPECTED_FAQS);
+  });
+
+  /** The page in the browser, in the language of the visitor. */
+  async function browserPage(): Promise<HTMLElement> {
+    const backend = installFakeSupabase();
+    backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+    await renderScreen(SupportPage);
+    await waitFor(() => expect(document.querySelector('h1')?.textContent).toBe(words.title));
+    return document.body;
+  }
+
+  it('translates the title and the contact labels in the browser', async () => {
+    const root = await browserPage();
     const text = root.textContent ?? '';
     for (const word of [words.contact, words.emailLabel, words.phoneLabel, words.contactLink, words.faqTitle]) {
       expect(text).toContain(word);
@@ -231,8 +246,8 @@ describe.each(['en', 'pt'] as const)('/support in %s', (lang) => {
     expect(text).toContain(CONTACT_PHONE);
   });
 
-  it('translates the questions and their answers, in order', () => {
-    const faqs = faqsIn(serverDom());
+  it('translates the questions and their answers, in order', async () => {
+    const faqs = faqsIn(await browserPage());
     expect(faqs).toEqual(expectedFaqs(lang));
     expect(JSON.stringify(faqs)).not.toContain('¿');
   });
