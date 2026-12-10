@@ -57,7 +57,8 @@ fails=$(read_fails) || exit 2
 
 if [ "$MIG" != none ]; then
   want_md5=$(sed -nE "s/.*c_new_md5 +constant text := '([0-9a-f]{32})'.*/\1/p" "$MIG")
-  tmp="$(mktemp)"
+  # Removed on every way out: the checks below can stop the script with exit 2.
+  tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
 
   # N1: a copy with Windows line ends applies, passes the same tests and leaves the same body.
   fresh
@@ -100,8 +101,6 @@ if [ "$MIG" != none ]; then
          WHEN ((old.status IS DISTINCT FROM new.status)) EXECUTE FUNCTION public.notify_ride_status_change('x')" >/dev/null
   out=$(apply "$MIG" 2>&1) && fails+=$'\n'"N5 an immediate trigger with an argument stops the migration (it applied)"
   case "$out" in *"trg_push_ride_status is not"*) ;; *) fails+=$'\n'"N5 an immediate trigger with an argument stops the migration with its own message";; esac
-
-  rm -f "$tmp"
 fi
 
 "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1

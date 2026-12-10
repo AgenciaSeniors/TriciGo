@@ -120,7 +120,8 @@ fails=$(read_fails) || exit 2
 
 if [ "$MIG" != none ]; then
   want=$(body_md5) || exit 2
-  tmp="$(mktemp)"
+  # Removed on every way out: the checks below can stop the script with exit 2.
+  tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
 
   # N1: a copy with Windows line ends applies, passes the same tests and leaves the same body.
   fresh
@@ -179,8 +180,6 @@ if [ "$MIG" != none ]; then
   case "$out" in *"anon can execute reject_ride_offer"*) ;; *) fails+=$'\n'"N5 it stops it with its own message";; esac
   db -c "ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM $GRANTEE;
          REVOKE $GRANTEE FROM anon" >/dev/null 2>&1
-
-  rm -f "$tmp"
 fi
 
 "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1

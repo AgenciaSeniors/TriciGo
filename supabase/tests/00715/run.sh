@@ -55,7 +55,8 @@ if [ "$MIG" != none ]; then
   [ -n "$want_old" ] && [ -n "$want_new" ] || { echo "could not read the expected md5s from $MIG"; exit 2; }
   got=$(sos_md5) || exit 2
   [ "$got" = "$want_new" ] || fails+=$'\n'"P1 the migration leaves notify_trusted_contacts_on_sos at md5 $want_new: $got"
-  tmp="$(mktemp)"
+  # Removed on every way out: the checks below can stop the script with exit 2.
+  tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
 
   # N1: a copy with Windows line ends applies, passes the same tests and leaves the same body.
   fresh
@@ -118,8 +119,6 @@ if [ "$MIG" != none ]; then
   out=$(apply "$MIG" 2>&1) && fails+=$'\n'"N6 a client allowed to execute the SOS function stops the migration (it applied)"
   case "$out" in *"a client can execute notify_trusted_contacts_on_sos()"*) ;; *) fails+=$'\n'"N6 a client allowed to execute the SOS function stops the migration with its own message";; esac
   db -c "REVOKE rehearsal_00715_grantee FROM authenticated" >/dev/null 2>&1
-
-  rm -f "$tmp"
 fi
 
 "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1
