@@ -6,10 +6,11 @@ import { useRouter, useParams } from 'next/navigation';
 import Link from 'next/link';
 import { rideService, getSupabaseClient, notificationService, deliveryService, disputeService, lostItemService, useFeatureFlag } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
-import { formatTRC, formatTRCasUSD, formatCUP, getRelativeDay, formatTime, formatDate, DEFAULT_EXCHANGE_RATE, generateReceiptHTML, riderChargedTotal, riderChargedTotalTrc } from '@tricigo/utils';
+import { cancellationReasonText, formatTRC, formatTRCasUSD, formatCUP, getRelativeDay, formatTime, formatDate, DEFAULT_EXCHANGE_RATE, generateReceiptHTML, riderChargedTotal, riderChargedTotalTrc } from '@tricigo/utils';
 import type { RideWithDriver, RideSplit, RidePricingSnapshot, RideDispute, LostItem } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { TipFlow } from '@/components/TipFlow';
+import { DriverSafetyActions } from '@/components/DriverSafetyActions';
 
 // Static route map for the historical detail — reuse TrackingMap with no driver
 // props (parity con el mapa del detalle de viaje móvil). ssr:false (Leaflet/Mapbox).
@@ -454,6 +455,8 @@ export default function RideDetailPage() {
                   { label: 'Completado', time: ride.completed_at, icon: '🏁' },
                   { label: 'Cancelado', time: ride.canceled_at, icon: '❌' },
                 ].filter((ts) => ts.time != null);
+                // TG-98: a stored code becomes a sentence; never print it raw.
+                const cancelReason = ride.canceled_at ? cancellationReasonText(ride.cancellation_reason, t, ride) : null;
 
                 if (timestamps.length === 0) return null;
 
@@ -478,9 +481,9 @@ export default function RideDetailPage() {
                         </div>
                       ))}
                     </div>
-                    {ride.canceled_at && ride.cancellation_reason && (
+                    {cancelReason && (
                       <p style={{ margin: '0.75rem 0 0', fontSize: '0.8rem', color: 'var(--error)', fontStyle: 'italic' }}>
-                        Motivo: {ride.cancellation_reason}
+                        Motivo: {cancelReason}
                       </p>
                     )}
                   </div>
@@ -787,6 +790,20 @@ export default function RideDetailPage() {
                     )}
                   </div>
                 </div>
+              )}
+
+              {/* Block or report the driver (TG-18, Apple 1.2). The app's
+                  ride detail blocks on a completed ride; here also on a
+                  disputed one and on a canceled ride that still names its
+                  driver, where the rider is the most likely to want it. */}
+              {userId && ride.customer_id === userId && ride.driver_user_id &&
+                (ride.status === 'completed' || ride.status === 'disputed' || ride.status === 'canceled') && (
+                <DriverSafetyActions
+                  rideId={ride.id}
+                  reporterId={userId}
+                  driverUserId={ride.driver_user_id}
+                  origin="ride_detail"
+                />
               )}
 
             </div>

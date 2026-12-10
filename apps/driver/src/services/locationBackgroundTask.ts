@@ -422,9 +422,28 @@ async function readSessionPresence(): Promise<'present' | 'absent' | 'unknown'> 
   return didAuthStorageReadFail() ? 'unknown' : 'absent';
 }
 
+/** kCLErrorLocationUnknown (kCLErrorDomain Code=0): transient, CoreLocation keeps trying. */
+export function isLocationUnknownError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const { code, message } = error as { code?: unknown; message?: unknown };
+  const text = typeof message === 'string' ? message : '';
+  if (/kCLErrorDomain\s*(error\s*)?(Code=)?0\b/i.test(text)) return true;
+  return (code === 0 || code === '0') && (text === '' || /kCLErrorDomain/i.test(text));
+}
+
 TaskManager.defineTask(LOCATION_TASK, async ({ data, error }) => {
   if (error) {
-    console.error('[bg-location-task] error:', error);
+    // A location error skips THIS callback only. It never stops the updates:
+    // CoreLocation keeps trying after kCLErrorLocationUnknown (kCLErrorDomain
+    // Code=0, the usual one while the GPS warms up or the driver is indoors),
+    // and expo-location only forwards the error (EXLocationTaskConsumer
+    // didFailWithError), so the next batch arrives and is handled as usual
+    // (TG-77). The transient one is a warning, not a red error in dev.
+    if (isLocationUnknownError(error)) {
+      console.warn('[bg-location-task] location not known yet, waiting for the next fix');
+    } else {
+      console.error('[bg-location-task] error:', error);
+    }
     return;
   }
 

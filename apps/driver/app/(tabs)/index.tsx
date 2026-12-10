@@ -632,7 +632,13 @@ function NativeDriverHomeScreen() {
     activeTrip && activeTrip.status !== 'completed' && activeTrip.status !== 'canceled'
       ? activeTrip.id
       : null;
-  useDriverLocationTracking(profile?.id ?? null, isOnline, trackedRideId);
+  // TG-77: positionMissing says when the server has no position for this
+  // shift (dispatch cannot offer this driver anything); the sheet shows it.
+  const { positionMissing, retryPosition } = useDriverLocationTracking(
+    profile?.id ?? null,
+    isOnline,
+    trackedRideId,
+  );
 
   // Selfie verification check
   const { needsCheck, isProcessing, loading: selfieLoading, submitSelfie, check: selfieCheck } = useSelfieCheck();
@@ -1536,6 +1542,8 @@ function NativeDriverHomeScreen() {
         isSelfieProcessing={isProcessing}
         selfieLoading={selfieLoading}
         notificationsBlocked={notificationsBlocked}
+        locationMissing={positionMissing}
+        onRetryLocation={retryPosition}
         todayEarnings={todayEarnings}
         yesterdayEarnings={yesterdayEarnings}
         userName={user?.full_name?.split(' ')[0] ?? user?.full_name}
