@@ -3334,10 +3334,25 @@ describe('rideService.getRideWithDriver — the driver of a finished ride older 
   });
 });
 
+describe('rideService.getReceiptData: only a charged ride has a receipt (TG-123)', () => {
+  afterEach(() => {
+    mockFrom.mockImplementation(() => createMockQueryChain());
+  });
+
+  it.each(['canceled', 'searching', 'in_progress'])('refuses a %s ride instead of printing its estimate', async (status) => {
+    const chain = createMockQueryChain({
+      data: { id: UUID.RIDE_1, status, final_fare_cup: null, estimated_fare_cup: 6384, created_at: '2026-11-27T11:50:00Z' },
+      error: null,
+    });
+    mockFrom.mockImplementation((() => chain) as never);
+    await expect(rideService.getReceiptData(UUID.RIDE_1, 'passenger')).rejects.toThrow('RIDE_NOT_CHARGED');
+  });
+});
+
 describe('rideService.getReceiptData — plate of the ride vehicle (00713)', () => {
   const AUTO_ID = 'c0000000-0000-4000-8000-000000000002';
   const ride = {
-    id: UUID.RIDE_1, customer_id: UUID.USER_1, driver_id: UUID.DRIVER_1, service_type: 'auto_standard',
+    id: UUID.RIDE_1, status: 'completed', customer_id: UUID.USER_1, driver_id: UUID.DRIVER_1, service_type: 'auto_standard',
     payment_method: 'cash', pickup_address: 'A', dropoff_address: 'B', final_fare_cup: 1000,
     estimated_fare_cup: 1000, final_fare_trc: 1000, estimated_fare_trc: 1000, discount_amount_cup: 0,
     surge_multiplier: 1, tip_amount: 0, exchange_rate_usd_cup: null, actual_distance_m: 1000,

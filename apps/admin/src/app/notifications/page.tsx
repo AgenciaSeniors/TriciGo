@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Bell, Send, X } from 'lucide-react';
+import { Bell, Plus, Send, X } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
 import { notificationService } from '@tricigo/api';
 import { adminService } from '@tricigo/api';
@@ -9,6 +9,7 @@ import { getSupabaseClient } from '@tricigo/api';
 import type { User, AppNotification } from '@tricigo/types';
 import { getErrorMessage, havanaMidnightUtc } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
+import { AudienceConfirmModal } from '@/components/ui/AudienceConfirmModal';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
 import { KpiCard } from '@/components/dashboard/KpiCard';
 import { SectionCard } from '@/components/dashboard/SectionCard';
@@ -43,7 +44,12 @@ export default function NotificationsPage() {
 
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
-  const [targetType, setTargetType] = useState<'all' | 'customers' | 'drivers' | 'user'>('all');
+  // The form stays closed until "Nuevo aviso", and no audience is chosen for the admin (TG-140).
+  const [composeOpen, setComposeOpen] = useState(false);
+  const [chosenTarget, setTargetType] = useState<'' | 'all' | 'customers' | 'drivers' | 'user'>('');
+  // send-push takes one person from the operator: the audience is that person.
+  const targetType = canBroadcast ? chosenTarget : 'user';
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [targetUserId, setTargetUserId] = useState('');
   const [userSearch, setUserSearch] = useState('');
   const [userResults, setUserResults] = useState<User[]>([]);
@@ -127,11 +133,6 @@ export default function NotificationsPage() {
     if (ready && canBroadcast) void loadInboxStats();
   }, [ready, canBroadcast, loadInboxStats]);
 
-  // send-push takes one person from the operator: the audience is that person.
-  useEffect(() => {
-    if (ready && !canBroadcast) setTargetType('user');
-  }, [ready, canBroadcast]);
-
   const handleUserSearch = async (query: string) => {
     setUserSearch(query);
     if (query.length < 2) {
@@ -153,13 +154,32 @@ export default function NotificationsPage() {
     const required = t('notifications.required', { defaultValue: 'Requerido' });
     if (!title.trim()) errors.title = required;
     if (!body.trim()) errors.body = required;
+    if (!targetType) errors.audience = t('notifications.choose_audience_error', { defaultValue: 'Elige a quién le llega' });
     if (targetType === 'user' && !targetUserId) errors.target = t('notifications.choose_user_error', { defaultValue: 'Elige un usuario' });
     setFormErrors(errors);
     return Object.keys(errors).length === 0;
   };
 
-  const handleSend = async () => {
+  const closeCompose = () => {
+    setComposeOpen(false);
+    setTargetType('');
+    setTitle('');
+    setBody('');
+    setTargetUserId('');
+    setUserSearch('');
+    setUserResults([]);
+    setFormErrors({});
+  };
+
+  // A group goes through the confirmation that says how many people it is; one person does not.
+  const handleSubmit = () => {
     if (!validateForm()) return;
+    if (targetType === 'user') void handleSend();
+    else setConfirmOpen(true);
+  };
+
+  const handleSend = async () => {
+    if (!targetType) return;
     setSending(true);
     try {
       // Route through the send-push edge function (service-side delivery +
@@ -169,11 +189,8 @@ export default function NotificationsPage() {
         targetType === 'user' ? { userId: targetUserId } : targetType,
         { title, body },
       );
-      setTitle('');
-      setBody('');
-      setTargetUserId('');
-      setUserSearch('');
-      setFormErrors({});
+      setConfirmOpen(false);
+      closeCompose();
       await loadHistory();
       const sentLabel = t('notifications.sent_result', { defaultValue: 'Enviadas' });
       const failedSuffix = t('notifications.failed_suffix', { defaultValue: 'fallidas' });
@@ -289,134 +306,176 @@ export default function NotificationsPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <div>
-        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
-          {t('notifications.page_eyebrow', { defaultValue: 'Contenido · push' })}
-        </p>
-        <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
-          {t('notifications.title', { defaultValue: 'Notificaciones' })}
-        </h1>
-        <p className="mt-0.5 text-[12.5px] text-ink-muted">
-          {t('notifications.page_description', { defaultValue: 'Manda avisos a toda Cuba, a un segmento de usuarios o a una persona puntual.' })}
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+            {t('notifications.page_eyebrow', { defaultValue: 'Contenido · push' })}
+          </p>
+          <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+            {t('notifications.title', { defaultValue: 'Notificaciones' })}
+          </h1>
+          <p className="mt-0.5 text-[12.5px] text-ink-muted">
+            {t('notifications.page_description', { defaultValue: 'Manda avisos a toda Cuba, a un segmento de usuarios o a una persona puntual.' })}
+          </p>
+        </div>
+        {ready && (
+          <button
+            type="button"
+            onClick={() => (composeOpen ? closeCompose() : setComposeOpen(true))}
+            disabled={sending}
+            className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-[12.5px] font-medium text-surface transition-opacity hover:opacity-90 disabled:opacity-50"
+          >
+            {composeOpen ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+            {composeOpen
+              ? t('notifications.compose_cancel', { defaultValue: 'Cancelar' })
+              : t('notifications.compose_open', { defaultValue: 'Nuevo aviso' })}
+          </button>
+        )}
       </div>
 
       {/* Compose */}
-      <SectionCard
-        eyebrow={t('notifications.section_compose_eyebrow', { defaultValue: 'Redactar' })}
-        title={t('notifications.section_compose_title', { defaultValue: 'Nuevo aviso push' })}
-      >
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          <label className="flex flex-col gap-1">
-            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
-              {t('notifications.field_audience', { defaultValue: 'Audiencia' })} <span className="text-red-500">*</span>
-            </span>
-            <select
-              value={targetType}
-              onChange={(e) => {
-                setTargetType(e.target.value as typeof targetType);
-                setTargetUserId('');
-                setUserSearch('');
-                setFormErrors(({ target: _t, ...rest }) => rest);
-              }}
-              className={inputCls}
-            >
-              {canBroadcast && (
-                <>
-                  <option value="all">{t('notifications.audience_all', { defaultValue: 'Todos' })}</option>
-                  <option value="customers">{t('notifications.audience_customers', { defaultValue: 'Pasajeros' })}</option>
-                  <option value="drivers">{t('notifications.audience_drivers', { defaultValue: 'Conductores' })}</option>
-                </>
-              )}
-              <option value="user">{t('notifications.audience_user', { defaultValue: 'Usuario específico' })}</option>
-            </select>
-          </label>
-
-          {targetType === 'user' && (
-            <label className="relative flex flex-col gap-1">
+      {composeOpen && (
+        <SectionCard
+          eyebrow={t('notifications.section_compose_eyebrow', { defaultValue: 'Redactar' })}
+          title={t('notifications.section_compose_title', { defaultValue: 'Nuevo aviso push' })}
+        >
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <label className="flex flex-col gap-1">
               <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
-                {t('notifications.field_choose_user', { defaultValue: 'Elegir usuario' })}
+                {t('notifications.field_audience', { defaultValue: 'Audiencia' })} <span className="text-red-500">*</span>
+              </span>
+              <select
+                value={targetType}
+                onChange={(e) => {
+                  setTargetType(e.target.value as typeof targetType);
+                  setTargetUserId('');
+                  setUserSearch('');
+                  setFormErrors(({ target: _t, audience: _a, ...rest }) => rest);
+                }}
+                className={errorInputCls(!!formErrors.audience)}
+              >
+                {canBroadcast && (
+                  <option value="" disabled>{t('notifications.placeholder_audience', { defaultValue: 'Elige a quién le llega' })}</option>
+                )}
+                {canBroadcast && (
+                  <>
+                    <option value="all">{t('notifications.audience_all', { defaultValue: 'Todos' })}</option>
+                    <option value="customers">{t('notifications.audience_customers', { defaultValue: 'Pasajeros' })}</option>
+                    <option value="drivers">{t('notifications.audience_drivers', { defaultValue: 'Conductores' })}</option>
+                  </>
+                )}
+                <option value="user">{t('notifications.audience_user', { defaultValue: 'Usuario específico' })}</option>
+              </select>
+              {formErrors.audience && <span className="text-[11px] text-red-500">{formErrors.audience}</span>}
+            </label>
+
+            {targetType === 'user' && (
+              <label className="relative flex flex-col gap-1">
+                <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
+                  {t('notifications.field_choose_user', { defaultValue: 'Elegir usuario' })}
+                </span>
+                <input
+                  value={userSearch}
+                  onChange={(e) => void handleUserSearch(e.target.value)}
+                  placeholder={t('notifications.placeholder_user_search', { defaultValue: 'Buscar por nombre, teléfono o email…' })}
+                  className={inputCls}
+                />
+                {userResults.length > 0 && (
+                  <div className="absolute left-0 right-0 top-full z-10 mt-1 max-h-40 overflow-y-auto rounded-lg border border-line bg-surface-elevated shadow-elev-2">
+                    {userResults.map((u) => (
+                      <button
+                        key={u.id}
+                        type="button"
+                        onClick={() => {
+                          setTargetUserId(u.id);
+                          setUserSearch(u.full_name || u.phone || u.id);
+                          setUserResults([]);
+                        }}
+                        className="flex w-full items-center justify-between gap-2 border-b border-line px-3 py-2 text-left text-[12.5px] last:border-b-0 hover:bg-surface-sunken"
+                      >
+                        <span className="truncate">{u.full_name || '—'}</span>
+                        <span className="flex-shrink-0 font-mono text-[10px] text-ink-subtle">{u.phone}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {targetUserId && (
+                  <span className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                    {t('notifications.user_selected', { defaultValue: 'Usuario seleccionado' })}
+                  </span>
+                )}
+                {formErrors.target && <span className="text-[11px] text-red-500">{formErrors.target}</span>}
+              </label>
+            )}
+
+            <label className="flex flex-col gap-1 md:col-span-2">
+              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
+                {t('notifications.field_title', { defaultValue: 'Título' })} <span className="text-red-500">*</span>
               </span>
               <input
-                value={userSearch}
-                onChange={(e) => void handleUserSearch(e.target.value)}
-                placeholder={t('notifications.placeholder_user_search', { defaultValue: 'Buscar por nombre, teléfono o email…' })}
-                className={inputCls}
+                value={title}
+                onChange={(e) => {
+                  setTitle(e.target.value);
+                  setFormErrors(({ title: _t, ...rest }) => rest);
+                }}
+                placeholder={t('notifications.placeholder_title', { defaultValue: 'Lo que aparece en la notificación' })}
+                className={errorInputCls(!!formErrors.title)}
               />
-              {userResults.length > 0 && (
-                <div className="absolute left-0 right-0 top-full z-10 mt-1 max-h-40 overflow-y-auto rounded-lg border border-line bg-surface-elevated shadow-elev-2">
-                  {userResults.map((u) => (
-                    <button
-                      key={u.id}
-                      type="button"
-                      onClick={() => {
-                        setTargetUserId(u.id);
-                        setUserSearch(u.full_name || u.phone || u.id);
-                        setUserResults([]);
-                      }}
-                      className="flex w-full items-center justify-between gap-2 border-b border-line px-3 py-2 text-left text-[12.5px] last:border-b-0 hover:bg-surface-sunken"
-                    >
-                      <span className="truncate">{u.full_name || '—'}</span>
-                      <span className="flex-shrink-0 font-mono text-[10px] text-ink-subtle">{u.phone}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-              {targetUserId && (
-                <span className="text-[11px] text-emerald-700 dark:text-emerald-400">
-                  {t('notifications.user_selected', { defaultValue: 'Usuario seleccionado' })}
-                </span>
-              )}
-              {formErrors.target && <span className="text-[11px] text-red-500">{formErrors.target}</span>}
+              {formErrors.title && <span className="text-[11px] text-red-500">{formErrors.title}</span>}
             </label>
-          )}
 
-          <label className="flex flex-col gap-1 md:col-span-2">
-            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
-              {t('notifications.field_title', { defaultValue: 'Título' })} <span className="text-red-500">*</span>
-            </span>
-            <input
-              value={title}
-              onChange={(e) => {
-                setTitle(e.target.value);
-                setFormErrors(({ title: _t, ...rest }) => rest);
-              }}
-              placeholder={t('notifications.placeholder_title', { defaultValue: 'Lo que aparece en la notificación' })}
-              className={errorInputCls(!!formErrors.title)}
-            />
-            {formErrors.title && <span className="text-[11px] text-red-500">{formErrors.title}</span>}
-          </label>
+            <label className="flex flex-col gap-1 md:col-span-2">
+              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
+                {t('notifications.field_body', { defaultValue: 'Cuerpo' })} <span className="text-red-500">*</span>
+              </span>
+              <textarea
+                rows={3}
+                value={body}
+                onChange={(e) => {
+                  setBody(e.target.value);
+                  setFormErrors(({ body: _b, ...rest }) => rest);
+                }}
+                placeholder={t('notifications.placeholder_body', { defaultValue: 'Mensaje que va a leer el usuario' })}
+                className={errorTextareaCls(!!formErrors.body)}
+              />
+              {formErrors.body && <span className="text-[11px] text-red-500">{formErrors.body}</span>}
+            </label>
+          </div>
+          <div className="mt-4 flex justify-end">
+            <button
+              onClick={handleSubmit}
+              disabled={sending || !targetType || !title.trim() || !body.trim() || (targetType === 'user' && !targetUserId)}
+              className="inline-flex items-center gap-1.5 rounded-full bg-primary-500 px-4 py-1.5 text-[12.5px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+            >
+              <Send className="h-3.5 w-3.5" />
+              {sending
+                ? t('notifications.sending', { defaultValue: 'Enviando…' })
+                : t('notifications.send_push', { defaultValue: 'Enviar push' })}
+            </button>
+          </div>
+        </SectionCard>
+      )}
 
-          <label className="flex flex-col gap-1 md:col-span-2">
-            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
-              {t('notifications.field_body', { defaultValue: 'Cuerpo' })} <span className="text-red-500">*</span>
-            </span>
-            <textarea
-              rows={3}
-              value={body}
-              onChange={(e) => {
-                setBody(e.target.value);
-                setFormErrors(({ body: _b, ...rest }) => rest);
-              }}
-              placeholder={t('notifications.placeholder_body', { defaultValue: 'Mensaje que va a leer el usuario' })}
-              className={errorTextareaCls(!!formErrors.body)}
-            />
-            {formErrors.body && <span className="text-[11px] text-red-500">{formErrors.body}</span>}
-          </label>
-        </div>
-        <div className="mt-4 flex justify-end">
-          <button
-            onClick={() => void handleSend()}
-            disabled={sending || !title.trim() || !body.trim() || (targetType === 'user' && !targetUserId)}
-            className="inline-flex items-center gap-1.5 rounded-full bg-primary-500 px-4 py-1.5 text-[12.5px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
-          >
-            <Send className="h-3.5 w-3.5" />
-            {sending
-              ? t('notifications.sending', { defaultValue: 'Enviando…' })
-              : t('notifications.send_push', { defaultValue: 'Enviar push' })}
-          </button>
-        </div>
-      </SectionCard>
+      <AudienceConfirmModal
+        open={confirmOpen}
+        title={t('notifications.confirm_title', {
+          defaultValue: 'Enviar a: {{audience}}',
+          audience: targetType ? audienceLabel(targetType) : '',
+        })}
+        count={async () =>
+          targetType === '' || targetType === 'user' ? null : notificationService.countAdminPush(targetType)
+        }
+        describe={(people) =>
+          t('audience_confirm.reach_group', {
+            defaultValue:
+              'Llega como máximo a {{people}} con las notificaciones activas. No la recibe quien apagó este tipo de avisos. Una vez enviada, no se puede deshacer.',
+            people,
+          })
+        }
+        preview={{ title, body }}
+        onConfirm={handleSend}
+        onCancel={() => setConfirmOpen(false)}
+      />
 
       {/* Inbox stats: they read every user's inbox, so admins only. */}
       {canBroadcast && (

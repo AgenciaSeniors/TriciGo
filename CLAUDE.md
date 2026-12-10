@@ -3261,6 +3261,18 @@ Marketing pidió mandar mensajes a tres grupos de pasajeros sin pasarles listas 
 - **Orden de despliegue:** aplicar la 00707 antes del merge. Sin ella, Segmentos muestra "Los segmentos todavía no están disponibles" (`SEGMENTS_UNAVAILABLE`, por `PGRST202`) y una campaña de un segmento nuevo falla en el CHECK (23514).
 - **Estado: aplicada en prod el 2026-11-27** por MCP (`20261127195742`), dentro de un `DO` que solo ejecutaba el texto si tenía el md5 del archivo (`bbef39b2…`). El repositorio ahora es privado, así que el atajo de bajarlo de `raw.githubusercontent.com` con `net.http_get` ya no sirve (404): el texto va dentro del bloque. Verificado por objeto: `_campaign_segment_user_ids` `40a0f382…/3322`, `campaign_recipient_ids` `c52ed1a4…/444`, `admin_segment_counts` `f2b318fa…/628`, `admin_segment_users` `2e5b64ed…/1509`, sin `\r`, con los permisos de los asserts. Probado después en un bloque revertido: 1.862, 85 y 8 destinatarios; la exportación en dos páginas (1.000 + 862); un pasajero y un operador reciben 42501; por HTTP, `anon` recibe `permission denied`.
 
+### Envíos masivos del panel: cuentan y piden confirmar (TG-140, 00735)
+
+Ningún envío a muchas personas sale con un solo clic. Todos pasan por `AudienceConfirmModal` (`apps/admin/src/components/ui/`), que al abrirse cuenta a cuántas personas llega, lo dice y recién ahí deja enviar. Un envío masivo nuevo del panel usa ese diálogo.
+
+- **El conteo usa la misma lista que el envío:** `notificationService.countActiveUsers()` para blog, promociones y anuncios (`NotifyAllModal`), `countAdminPush(grupo)` para Notificaciones y `campaignService.audienceCount()` para Campañas, que llama a `admin_campaign_audience_count` (00735, admin o marketing). Sin la 00735 los pasajeros se cuentan con `admin_segment_users`, y de los conductores el diálogo dice que no pudo calcularlo. Si el conteo falla, se puede enviar igual; si da 0, no (salvo una campaña programada).
+- **"Notificar al publicar" ya no envía solo:** al publicar o activar abre el diálogo. Viene desmarcado en lo nuevo, pero los borradores viejos lo tienen marcado en la base.
+- **"Notificar ahora" aparece solo** en posts publicados, promociones activas y públicas, y anuncios activos, siempre que ya hayan empezado y no hayan terminado (`contentWindow`): antes de empezar, las apps no los muestran y el push no lleva a nada. Si se activa uno que empieza después con "Notificar al publicar" marcado, el panel dice desde cuándo se puede avisar.
+- **Lo que se comprueba al abrir el diálogo se comprueba otra vez al confirmar:** el diálogo puede quedar abierto un rato. Una campaña programada cuya hora ya pasó saldría enseguida (la 00649 la pasa a «ahora»), así que el panel no la crea y vuelve al formulario. Una promoción o un anuncio que terminó mientras tanto no se avisa.
+- **Límite conocido:** blog, promociones, anuncios, avisos e invitación mandan todos los ids a `send-push` en un solo pedido (Campañas va de a 300), y la lista de un aviso manual sale de `user_devices` sin paginar, con el tope de 1000 filas de la API. El número del diálogo es el de esa lista, así que con más gente el envío se queda corto o falla por el largo de la URL.
+- **Las acciones de fila siguen el estado** con `visible` de `DataTable`, un verbo por botón. No esconder el estado dentro del `onClick`: deja un botón que no hace nada.
+- Ensayo: `supabase/tests/00735/run.sh`. Pruebas: `massSends.screen.test.tsx` y `riskyActions.screen.test.tsx`.
+
 ### Resumen diario del equipo (00656)
 
 Cada mañana, cada cuenta con rol de panel (super_admin, admin, marketing) recibe un correo con los números del día anterior: viajes, altas, desgloses por municipio, vehículo y franja, marketing y, solo para super_admin y admin, dinero y pendientes. La versión de marketing no trae esos dos bloques (no van ocultos: no están). Diseño: `docs/superpowers/specs/2026-10-11-team-daily-digest-design.md`. Ensayo: `supabase/tests/00656/run.sh` (con `none`, 3 pasan y 48 fallan: solo los chequeos del andamio; con la migración, aplicada dos veces, 72/72, incluidas una copia CRLF, 6 pruebas negativas de los autochequeos y 14 mutaciones que quitan cada filtro de los números y exigen que cambien). Las dos Edge Functions, los helpers y la plantilla tienen 62 tests en vitest.
@@ -3640,6 +3652,17 @@ ORDER BY created_at DESC LIMIT 20;
 - **Un código nuevo que escriba el servidor o una app se suma a `CANCELLATION_REASON_TEXT` y a los tres `common.json`.** Si no, las pantallas lo ocultan. Los motivos que elige una persona viven en `CancellationReasonCode`: como el mapa es un `Record` sobre ese tipo, agregar uno sin su frase no compila, y las pruebas recorren `DRIVER_CANCELLATION_REASONS` y las claves de los tres idiomas (así entraron `too_far`, `accepted_by_mistake`, `rider_asked` y `cant_find_rider`, de TG-64). La frase va en tercera persona («El conductor aceptó por error»): la leen el pasajero, el conductor y el panel; la hoja del conductor tiene sus propios textos en primera persona (`driver:trip.cancel_reason_*`).
 - Los códigos que mandaban las apps entre marzo y julio de 2026 (`passenger_no_show`, `user_canceled`, hasta #768) siguen en filas viejas y tienen su frase (`LegacyCancellationReason`).
 - Lo que escribe un admin al cancelar desde el panel le llega al pasajero en la web, igual que antes de TG-98. Si esas notas pueden ser internas, es una decisión pendiente (TG-95).
+
+### Un viaje que no se cobró nunca aparece como cobrado: `rideCharge` (TG-123, 2026-12-10)
+
+`riderChargedTotal` cae al estimado cuando no hay tarifa final, así que un viaje cancelado sin conductor decía «Total cobrado 6,384 CUP», con comisión y parte del conductor. Qué se puede llamar «cobrado» lo decide una sola función, `rideCharge(ride)` (`packages/utils/src/farePresentation.ts`), por el **estado** del viaje: `charged`, `estimated`, `not_charged` o `cancellation_fee` (la tarifa que existió hasta la 00373).
+
+- **Una pantalla nueva que muestre el precio de un viaje usa `rideCharge`**, nunca `final_fare_cup ?? estimated_fare_cup`. Un cancelado dice «No se cobró nada», sin desglose.
+- **`final_fare_cup` ya tiene el descuento restado** por `complete_ride_and_pay`: no se resta otra vez. El estimado es bruto, y ahí sí se resta.
+- Un viaje en disputa con tarifa final cuenta como cobrado: se completó antes de la disputa.
+- La comisión se muestra solo si el snapshot es `final`: la del `estimate` nunca se cobró.
+- `getReceiptData` rechaza con `RIDE_NOT_CHARGED` un viaje sin cobrar, y el CSV del historial exporta 0 en un cancelado.
+- La lista y el detalle de la app del pasajero todavía usan `riderChargedTotal`.
 
 ### Ajustar saldo de wallet: usar `admin_adjust_wallet`, NUNCA `UPDATE wallet_accounts.balance` (verificado 2026-07-16)
 

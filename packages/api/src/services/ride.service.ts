@@ -3071,7 +3071,7 @@ export const rideService = {
     const { data: _rideRaw, error: rideErr } = await supabase
       .from('rides')
       .select(
-        'id, customer_id, driver_id, service_type, payment_method, ' +
+        'id, status, customer_id, driver_id, service_type, payment_method, ' +
         'pickup_address, dropoff_address, ' +
         'final_fare_cup, estimated_fare_cup, final_fare_trc, estimated_fare_trc, ' +
         'discount_amount_cup, surge_multiplier, tip_amount, exchange_rate_usd_cup, ' +
@@ -3083,6 +3083,9 @@ export const rideService = {
     if (rideErr) throw rideErr;
     if (!_rideRaw) throw new Error('RIDE_NOT_FOUND');
     const ride = _rideRaw as unknown as Record<string, unknown>;
+    const { deriveReceiptNo, rideCharge } = await import('@tricigo/utils');
+    // TG-123: a receipt says "Total cobrado", so a ride nobody paid has none.
+    if (rideCharge(_rideRaw as unknown as Ride).kind !== 'charged') throw new Error('RIDE_NOT_CHARGED');
 
     const { data: snap } = await supabase
       .from('ride_pricing_snapshots')
@@ -3092,12 +3095,11 @@ export const rideService = {
       .maybeSingle();
 
     const dateISO = (ride.completed_at as string | null) ?? (ride.created_at as string);
-    const { deriveReceiptNo } = await import('@tricigo/utils');
     const receiptNo = deriveReceiptNo(ride.id as string, dateISO);
 
     const distanceM = (ride.actual_distance_m as number | null) ?? (ride.estimated_distance_m as number) ?? 0;
     const durationS = (ride.actual_duration_s as number | null) ?? (ride.estimated_duration_s as number) ?? 0;
-    const totalCup = (ride.final_fare_cup as number | null) ?? (ride.estimated_fare_cup as number);
+    const totalCup = ride.final_fare_cup as number;
     const subtotalCup = (snap?.subtotal as number | null) ?? totalCup;
     const surgeMult = Number(snap?.surge_multiplier ?? ride.surge_multiplier ?? 1);
     const surgeAmountCup = surgeMult > 1 ? Math.max(0, Math.round(subtotalCup * (surgeMult - 1))) : 0;
