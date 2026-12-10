@@ -9,7 +9,7 @@
 
 import { CONTACT_PHONE, SUPPORT_EMAIL } from '@/lib/contact';
 import { SUPPORT_FAQ_NUMBERS } from '@/lib/support-faq';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import Link from 'next/link';
 import SupportTickets from './SupportTickets';
 
