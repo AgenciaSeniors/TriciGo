@@ -12,6 +12,7 @@ import { getSupabaseClient, supportService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import type { SupportTicket, TicketMessage } from '@tricigo/types';
 import { cubaTimeZone } from '@tricigo/utils';
+import { redirectToLogin } from '@/lib/loginReturn';
 
 const STATUS_LABELS: Record<string, string> = {
   open: 'Abierto',
@@ -51,7 +52,7 @@ export default function TicketDetailPage() {
   }, []);
 
   useEffect(() => {
-    if (!authLoading && !userId) router.replace('/login');
+    if (!authLoading && !userId) redirectToLogin(router);
   }, [authLoading, userId, router]);
 
   const fetchData = useCallback(async () => {

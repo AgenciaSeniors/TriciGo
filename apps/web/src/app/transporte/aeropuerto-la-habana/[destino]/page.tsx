@@ -1,15 +1,20 @@
 // Per-destination airport transfer page (e.g. /transporte/aeropuerto-la-habana/vedado).
 // Targets "taxi del aeropuerto de La Habana al <destino>" — high transactional
-// intent. Honest pricing (orientative only). Service + BreadcrumbList + FAQPage JSON-LD.
+// intent. Honest pricing (orientative only). Service + BreadcrumbList JSON-LD.
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { JsonLd } from '@/components/JsonLd';
+import { getPublishedSlugsServer } from '@/lib/blog-server';
 import { AIRPORT, getAllRouteSlugs, getRouteBySlug } from '@/lib/airport-routes';
 import { pageShareMetadata } from '@/lib/siteMetadata';
+import { organizationRef } from '@/lib/siteJsonLd';
 
 const SITE = 'https://tricigo.com';
+
+// Hourly, like the list of published posts it reads (lib/blog-server.ts).
+export const revalidate = 3600;
 
 export function generateStaticParams() {
   return getAllRouteSlugs().map((destino) => ({ destino }));
@@ -41,6 +46,8 @@ export default async function AirportRoutePage({
   const { destino } = await params;
   const r = getRouteBySlug(destino);
   if (!r) notFound();
+  // The guide is linked only while it is published (TG-16).
+  const published = await getPublishedSlugsServer();
 
   const url = `${SITE}${AIRPORT.hubPath}/${r.slug}`;
 
@@ -50,7 +57,7 @@ export default async function AirportRoutePage({
     serviceType: 'Traslado de aeropuerto',
     name: `Taxi del ${AIRPORT.name} a ${r.destino}`,
     description: r.intro,
-    provider: { '@type': 'Organization', name: 'TriciGo', url: SITE },
+    provider: organizationRef,
     areaServed: { '@type': 'AdministrativeArea', name: 'La Habana, Cuba' },
     offers: { '@type': 'Offer', availability: 'https://schema.org/InStock', priceCurrency: 'CUP' },
   };
@@ -66,21 +73,10 @@ export default async function AirportRoutePage({
     ],
   };
 
-  const faqJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'FAQPage',
-    mainEntity: r.faqs.map((f) => ({
-      '@type': 'Question',
-      name: f.q,
-      acceptedAnswer: { '@type': 'Answer', text: f.a },
-    })),
-  };
-
   return (
     <main style={{ maxWidth: 760, margin: '0 auto', padding: '3rem 1.5rem' }}>
       <JsonLd data={serviceJsonLd} />
       <JsonLd data={breadcrumbJsonLd} />
-      <JsonLd data={faqJsonLd} />
 
       <nav aria-label="Migas" style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', marginBottom: '1.25rem' }}>
         <Link href="/" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Inicio</Link>
@@ -138,7 +134,7 @@ export default async function AirportRoutePage({
 
       <div style={{ marginTop: '2.5rem', padding: '2rem', background: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid var(--border-light)', textAlign: 'center' }}>
         <h2 style={{ fontSize: '1.2rem', fontWeight: 700, marginBottom: '0.5rem', color: 'var(--text-primary)' }}>
-          Reserva tu traslado a {r.destino}
+          Pide tu viaje a {r.destino}
         </h2>
         <p style={{ color: 'var(--text-secondary)', marginBottom: '1.25rem', fontSize: '0.95rem' }}>
           Mira el precio en CUP antes de confirmar y paga sin tarjeta extranjera.
@@ -152,9 +148,18 @@ export default async function AirportRoutePage({
       </div>
 
       <p style={{ marginTop: '2rem', color: 'var(--text-secondary)', fontSize: '0.92rem', lineHeight: 1.6 }}>
-        Más rutas y consejos: <Link href={AIRPORT.hubPath} style={{ color: 'var(--primary)' }}>taxi del aeropuerto de La Habana</Link>,
-        <Link href="/transporte/la-habana" style={{ color: 'var(--primary)' }}> transporte en La Habana</Link> y
-        <Link href="/blog/transporte-cuba-turistas" style={{ color: 'var(--primary)' }}> transporte en Cuba para turistas</Link>.
+        Más rutas y consejos: <Link href={AIRPORT.hubPath} style={{ color: 'var(--primary)' }}>taxi del aeropuerto de La Habana</Link>
+        {published.includes('transporte-cuba-turistas') ? (
+          <>
+            ,{' '}<Link href="/transporte/la-habana" style={{ color: 'var(--primary)' }}>transporte en La Habana</Link> y{' '}
+            <Link href="/blog/transporte-cuba-turistas" style={{ color: 'var(--primary)' }}>transporte en Cuba para turistas</Link>
+          </>
+        ) : (
+          <>
+            {' '}y <Link href="/transporte/la-habana" style={{ color: 'var(--primary)' }}>transporte en La Habana</Link>
+          </>
+        )}
+        .
       </p>
     </main>
   );

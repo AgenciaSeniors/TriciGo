@@ -1,9 +1,8 @@
 // Driver-acquisition landing (marketing audit 2026-07-02, PR-MKT-6).
-// Server-rendered + indexed. Copy stays REGION-NEUTRAL (like the home's
-// "Para conductores" bento) — the /transporte subtree is noindexed to keep
-// the public surface region-neutral, and this page follows the same rule
-// by never naming a country. Supports ?ref=CODE referral capture via the
-// <ReferralCapture /> client child.
+// Server-rendered + indexed. Its copy never names a country (like the home's
+// "Para conductores" bento); the pages that place TriciGo in Cuba are the
+// /transporte subtree, the service landings and /uber-cuba (TG-16). Supports
+// ?ref=CODE referral capture via the <ReferralCapture /> client child.
 
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
@@ -17,7 +16,7 @@ const PLAY_DRIVER = 'https://play.google.com/store/apps/details?id=app.tricigo.d
 const APPSTORE_DRIVER = 'https://apps.apple.com/app/id6785157051';
 
 export const metadata: Metadata = {
-  title: { absolute: 'Hazte conductor de TriciGo — Genera ingresos con tu vehículo' },
+  title: { absolute: 'Hazte conductor de TriciGo: genera ingresos con tu vehículo' },
   description:
     'Maneja con TriciGo: triciclo, moto o auto. Horarios flexibles, precio claro por viaje y cobros sin regateo. Regístrate gratis y empieza a ganar.',
   alternates: { canonical: `${SITE}/conductores` },
@@ -62,7 +61,7 @@ const BENEFITS = [
   },
   {
     title: 'Cobra en efectivo o saldo',
-    body: 'Acepta viajes en efectivo o con créditos de viaje. Tus ganancias quedan registradas en tu billetera dentro de la app.',
+    body: 'Acepta viajes en efectivo o con TriciCoin. Tus ganancias quedan registradas en tu billetera dentro de la app.',
   },
   {
     title: 'Viajes cerca de ti',
@@ -103,20 +102,9 @@ export default function ConductoresPage() {
     ],
   };
 
-  const faqJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'FAQPage',
-    mainEntity: FAQ.map((f) => ({
-      '@type': 'Question',
-      name: f.q,
-      acceptedAnswer: { '@type': 'Answer', text: f.a },
-    })),
-  };
-
   return (
     <main style={{ maxWidth: 860, margin: '0 auto', padding: '3rem 1.5rem' }}>
       <JsonLd data={breadcrumbJsonLd} />
-      <JsonLd data={faqJsonLd} />
 
       <nav aria-label="Migas" style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', marginBottom: '1.25rem' }}>
         <Link href="/" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Inicio</Link>

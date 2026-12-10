@@ -2,7 +2,8 @@
 // The web's JSON-LD (lib/siteJsonLd.ts), TG-16.
 //
 // The blocks name one Organization by @id, every @id reference points at a
-// block that exists, the passenger app is declared for both stores, and a
+// block that exists, there is no LocalBusiness with the company's Romanian
+// address (2026-12-05), the passenger app is declared for both stores, and a
 // blog post's Article always has an image (Google does not show one
 // without it as a rich result).
 // ============================================================
@@ -45,9 +46,17 @@ describe('site JSON-LD', () => {
 
   it('every @id reference points at a declared block', () => {
     const refs = references([...siteJsonLd, corporateServiceJsonLd]);
-    expect(refs.length).toBeGreaterThanOrEqual(5);
+    expect(refs.length).toBeGreaterThanOrEqual(4);
     for (const ref of refs) expect(declared).toContain(ref);
     expect(refs.every((r) => r === ORGANIZATION_ID)).toBe(true);
+  });
+
+  it('has no LocalBusiness; the Organization keeps the legal address and serves Cuba', () => {
+    const types = (siteJsonLd as Node[]).map((b) => b['@type']);
+    expect(types).not.toContain('LocalBusiness');
+    expect(types).toEqual(['Organization', 'WebSite', 'MobileApplication', 'MobileApplication']);
+    expect(organizationJsonLd.address).toMatchObject({ addressCountry: 'RO' });
+    expect(organizationJsonLd.areaServed).toEqual({ '@type': 'Country', name: 'Cuba' });
   });
 
   it('declares the passenger app in both stores', () => {
