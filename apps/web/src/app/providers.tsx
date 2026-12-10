@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { initWebI18n } from '@tricigo/i18n/web';
 import { getSupabaseClient, authService } from '@tricigo/api';
 import type { User } from '@supabase/supabase-js';
+import { pendingProfileStep, rememberReturnTo } from '@/lib/loginReturn';
 import { restoreSavedWebLanguage } from '@/lib/webLanguage';
 
 // Initialize i18n synchronously at module load. The resources are bundled JSON
@@ -108,8 +109,14 @@ function ProfileGuard({ children }: { children: React.ReactNode }) {
     if (completeRef.current === user.id) return;
     authService.getUserById(user.id).then((p) => {
       if (!p) return;
-      if (!p.full_name) { router.replace('/complete-profile'); return; }
-      if (!p.phone) { router.replace('/verify-phone'); return; }
+      const step = pendingProfileStep(p);
+      if (step) {
+        // Those pages end where the person was going. If they left this page
+        // while the profile loaded, what was kept before stays.
+        if (window.location.pathname === pathname) rememberReturnTo(pathname + window.location.search);
+        router.replace(step);
+        return;
+      }
       completeRef.current = user.id;
     }).catch(() => { /* best-effort — never block the app */ });
   }, [isLoading, isAuthenticated, user?.id, pathname, router]);
