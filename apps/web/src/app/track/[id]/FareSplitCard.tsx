@@ -6,7 +6,8 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { rideService, walletService } from '@tricigo/api';
-import { formatTRC, getErrorMessage, equalSplitSharePct, requesterShareTrc } from '@tricigo/utils';
+import { formatTRC, getErrorMessage, equalSplitSharePct, isChargedSplit, requesterShareTrc } from '@tricigo/utils';
+import { useTranslation } from '@tricigo/i18n';
 import type { RideSplit } from '@tricigo/types';
 
 const SPLITS_POLL_MS = 20_000;
@@ -18,6 +19,7 @@ interface Props {
 }
 
 export function FareSplitCard({ rideId, userId, estimatedFareTrc }: Props) {
+  const { t } = useTranslation('rider');
   const [splits, setSplits] = useState<RideSplit[]>([]);
   const [phone, setPhone] = useState('');
   const [inviting, setInviting] = useState(false);
@@ -36,8 +38,11 @@ export function FareSplitCard({ rideId, userId, estimatedFareTrc }: Props) {
     return () => clearInterval(id);
   }, [loadSplits]);
 
-  // The fare minus every invitee's part, with the shares the server set (00613).
-  const yourShare = requesterShareTrc(estimatedFareTrc, splits);
+  // The fare minus every invitee's part, with the shares the server set (00613). TG-109: only
+  // the invites the server charges (accepted), as the app says it; a pending one is paid by the
+  // requester if nobody accepts it (00616).
+  const yourShare = requesterShareTrc(estimatedFareTrc, splits.filter(isChargedSplit));
+  const somePending = splits.some((split) => !isChargedSplit(split));
 
   const handleInvite = async () => {
     if (!phone.trim()) return;
@@ -88,6 +93,11 @@ export function FareSplitCard({ rideId, userId, estimatedFareTrc }: Props) {
           Tu parte ~{formatTRC(yourShare)}
         </span>
       </div>
+      {somePending && (
+        <p style={{ margin: 0, fontSize: '0.76rem', color: 'var(--text-tertiary)' }}>
+          {t('ride.split_pending_note', { defaultValue: 'Lo que no se acepte antes de que termine el viaje lo pagas tú.' })}
+        </p>
+      )}
 
       {/* Participants */}
       {splits.map((split) => (

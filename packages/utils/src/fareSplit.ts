@@ -26,6 +26,16 @@ export function splitAmountTrc(fareTrc: number, sharePct: number | string): numb
   return Math.floor((fare * hundredths + 5000) / 10000);
 }
 
+/**
+ * An invite the server charges: complete_ride_and_pay reads only accepted
+ * splits, and one nobody answered is dropped when the ride ends, its part
+ * staying with the requester (00616). Every screen that says "Tu parte" counts
+ * only these, so the figure is what the requester will pay (TG-109).
+ */
+export function isChargedSplit(split: { accepted_at?: string | null; payment_status?: string | null }): boolean {
+  return split.accepted_at != null || split.payment_status === 'paid';
+}
+
 /** What the requester pays: the fare minus every invitee's part, counting pending invites as accepted. */
 export function requesterShareTrc(
   fareTrc: number,

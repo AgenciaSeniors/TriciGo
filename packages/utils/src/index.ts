@@ -237,6 +237,7 @@ export {
   equalSplitSharePct,
   splitAmountTrc,
   requesterShareTrc,
+  isChargedSplit,
   canInviteToSplit,
   completedSplitBreakdown,
 } from './fareSplit';

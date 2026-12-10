@@ -3,6 +3,7 @@ import {
   equalSplitSharePct,
   splitAmountTrc,
   requesterShareTrc,
+  isChargedSplit,
   canInviteToSplit,
   completedSplitBreakdown,
 } from '../fareSplit';
@@ -207,5 +208,14 @@ describe('completedSplitBreakdown — the split card of a completed ride (00637)
         completedSplitBreakdown(4120, 0, [split()], { payment_method: 'tricicoin', cash_amount_cup: 500 }).requester,
       ).toEqual({ walletTrc: 2060, cashTrc: 0, status: 'paid' });
     });
+  });
+});
+
+describe('isChargedSplit (TG-109)', () => {
+  it('an accepted or paid invite is charged; a pending one is paid by the requester (00616)', () => {
+    expect(isChargedSplit({ accepted_at: '2026-12-10T12:00:00Z', payment_status: 'pending' })).toBe(true);
+    expect(isChargedSplit({ accepted_at: null, payment_status: 'paid' })).toBe(true);
+    expect(isChargedSplit({ accepted_at: null, payment_status: 'pending' })).toBe(false);
+    expect(isChargedSplit({})).toBe(false);
   });
 });

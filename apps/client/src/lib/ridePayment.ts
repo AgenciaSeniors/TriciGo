@@ -22,6 +22,7 @@
 
 import {
   completedSplitBreakdown,
+  isChargedSplit,
   riderChargedTotal,
   riderChargedTotalTrc,
   riderExpectedFareCup,
@@ -102,14 +103,8 @@ function whole(n: number | null | undefined): number {
   return Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
 }
 
-/**
- * An invite the server charges: complete_ride_and_pay reads only accepted
- * splits, and one nobody answered is dropped when the ride ends, its part
- * staying with the rider (00616).
- */
-export function isChargedSplit(split: Pick<RidePaymentSplit, 'accepted_at' | 'payment_status'>): boolean {
-  return split.accepted_at != null || split.payment_status === 'paid';
-}
+// isChargedSplit lives in @tricigo/utils (fareSplit.ts): the web says "Tu parte" with it too.
+export { isChargedSplit };
 
 /**
  * What the rider pays for this ride, how, and whether it is final, or null when
