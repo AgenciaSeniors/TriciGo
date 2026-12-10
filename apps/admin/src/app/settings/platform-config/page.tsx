@@ -7,6 +7,7 @@ import { notificationService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import { parseFareRaiseSteps, parseSupportPhones, SUPPORT_PHONES_CONFIG_KEY } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
+import { AudienceConfirmModal } from '@/components/ui/AudienceConfirmModal';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
 
 type ConfigEntry = { key: string; value: string };
@@ -82,6 +83,14 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   sms_balance_empty_usd: { type: 'number', helpKey: 'platform_config.sms_balance_empty_usd_help' },
   sms_balance_runway_alert_hours: { type: 'number', helpKey: 'platform_config.sms_balance_runway_alert_hours_help' },
   sms_balance_urgent_realert_hours: { type: 'number', helpKey: 'platform_config.sms_balance_urgent_realert_hours_help' },
+  // ── Watchdogs of the +536 route through Digits Cloud (00730, TG-37) ──
+  // Read the same way as the 00710 ones: numbers saved as numbers or as text, the prefixes as a
+  // jsonb array or as comma-separated text (with or without the brackets and the '+').
+  sms_digits_balance_alert_usd: { type: 'number', helpKey: 'platform_config.sms_digits_balance_alert_usd_help' },
+  sms_digits_balance_empty_usd: { type: 'number', helpKey: 'platform_config.sms_digits_balance_empty_usd_help' },
+  sms_digits_login_watch_prefixes: { type: 'text', helpKey: 'platform_config.sms_digits_login_watch_prefixes_help' },
+  sms_digits_login_watch_min_phones: { type: 'number', helpKey: 'platform_config.sms_digits_login_watch_min_phones_help' },
+  sms_digits_login_watch_window_hours: { type: 'number', helpKey: 'platform_config.sms_digits_login_watch_window_hours_help' },
   // ── Operations notifications ──
   business_notification_email: { type: 'text', helpKey: 'platform_config.business_notification_email_help' },
   // ── Platform config ──
@@ -134,6 +143,16 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   low_rating_rider_threshold: { type: 'number', helpKey: 'platform_config.low_rating_rider_threshold_help' },
   low_rating_rider_dispatch_limit: { type: 'number', helpKey: 'platform_config.low_rating_rider_dispatch_limit_help' },
   low_rating_rider_radius_m: { type: 'number', helpKey: 'platform_config.low_rating_rider_radius_m_help' },
+
+  // ── Pause of offers for drivers who cancel (00726, TG-64) ──
+  driver_cancel_pause_enabled: { type: 'select', helpKey: 'platform_config.driver_cancel_pause_enabled_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
+  driver_cancel_window_days: { type: 'number', helpKey: 'platform_config.driver_cancel_window_days_help' },
+  driver_cancel_pause_1_min: { type: 'number', helpKey: 'platform_config.driver_cancel_pause_1_min_help' },
+  driver_cancel_pause_2_min: { type: 'number', helpKey: 'platform_config.driver_cancel_pause_2_min_help' },
+  driver_cancel_pause_3_min: { type: 'number', helpKey: 'platform_config.driver_cancel_pause_3_min_help' },
+  driver_cancel_exempt_review_count: { type: 'number', helpKey: 'platform_config.driver_cancel_exempt_review_count_help' },
+  driver_no_show_wait_s: { type: 'number', helpKey: 'platform_config.driver_no_show_wait_s_help' },
+  driver_no_show_radius_m: { type: 'number', helpKey: 'platform_config.driver_no_show_radius_m_help' },
 
   // ── Support shift: handover of rides nobody opens (00683) ──
   support_handoff_after_s: { type: 'number', helpKey: 'platform_config.support_handoff_after_s_help' },
@@ -207,6 +226,7 @@ export default function PlatformConfigPage() {
   const [savedKey, setSavedKey] = useState<string | null>(null);
   const [errorKey, setErrorKey] = useState<string | null>(null);
   const [invitingDrivers, setInvitingDrivers] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
 
   // Current WhatsApp group invite link (saved value, not the in-progress
   // edit). Strip any jsonb quoting defensively.
@@ -276,15 +296,8 @@ export default function PlatformConfigPage() {
   }
 
   async function handleInviteDrivers() {
+    setInviteOpen(false);
     if (!isSuperAdmin || !whatsappGroupUrl || invitingDrivers) return;
-    const confirmed = window.confirm(
-      t('platform_config.whatsapp_invite_confirm', {
-        defaultValue:
-          'Se enviará una notificación push a todos los conductores aprobados invitándolos al grupo de WhatsApp. ¿Continuar?',
-      }),
-    );
-    if (!confirmed) return;
-
     setInvitingDrivers(true);
     try {
       const userIds = await adminService.getApprovedDriverUserIds();
@@ -325,7 +338,7 @@ export default function PlatformConfigPage() {
 
   return (
     <div>
-      <Link href="/settings" aria-label="Back to settings" className="text-sm text-primary-500 hover:underline mb-4 inline-block">
+      <Link href="/settings" aria-label={t('settings.back_to_settings')} className="text-sm text-primary-500 hover:underline mb-4 inline-block">
         &larr; {t('settings.back_to_settings')}
       </Link>
       <h1 className="text-3xl font-bold mb-2">{t('platform_config.title')}</h1>
@@ -366,7 +379,7 @@ export default function PlatformConfigPage() {
               )}
             </div>
             <button
-              onClick={handleInviteDrivers}
+              onClick={() => setInviteOpen(true)}
               disabled={!isSuperAdmin || !whatsappGroupUrl || invitingDrivers}
               title={!isSuperAdmin ? t('platform_config.requires_super_admin', { defaultValue: 'Solo super_admin puede invitar' }) : undefined}
               className="px-4 py-2 rounded-lg text-sm font-medium bg-green-600 text-white hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
@@ -379,11 +392,32 @@ export default function PlatformConfigPage() {
         </div>
       )}
 
+      <AudienceConfirmModal
+        open={inviteOpen}
+        title={t('platform_config.whatsapp_invite_confirm_title', { defaultValue: 'Invitar al grupo de WhatsApp' })}
+        count={async () => (await adminService.getApprovedDriverUserIds()).length}
+        describe={(people) =>
+          t('platform_config.whatsapp_invite_confirm', {
+            defaultValue:
+              'Se envía una notificación a todos los conductores aprobados: {{people}}. Una vez enviada, no se puede deshacer.',
+            people,
+          })
+        }
+        preview={{
+          title: t('platform_config.whatsapp_invite_push_title', { defaultValue: 'Grupo de WhatsApp de conductores' }),
+          body: t('platform_config.whatsapp_invite_push_body', {
+            defaultValue: 'Únete al grupo oficial de conductores de TriciGo. Abre la app para entrar.',
+          }),
+        }}
+        onConfirm={handleInviteDrivers}
+        onCancel={() => setInviteOpen(false)}
+      />
+
       {loading ? (
         <p className="text-ink-subtle">{t('common.loading')}</p>
       ) : configs.length === 0 ? (
         <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-8 text-center">
-          <p className="text-ink-subtle">No configuration entries found</p>
+          <p className="text-ink-subtle">{t('platform_config.empty', { defaultValue: 'No hay ajustes para mostrar.' })}</p>
         </div>
       ) : (
         <div className="space-y-4">
@@ -406,7 +440,7 @@ export default function PlatformConfigPage() {
                     </p>
                     {known && (
                       <p className="text-sm text-ink-muted mt-1">
-                        {t(known.helpKey)}
+                        {t(known.helpKey, { defaultValue: '' })}
                       </p>
                     )}
                   </div>

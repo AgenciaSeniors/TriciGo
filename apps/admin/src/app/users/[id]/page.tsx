@@ -8,15 +8,26 @@ import { useToast } from '@/components/ui/AdminToast';
 import type { User, UserLevel, ReviewTagSummaryItem } from '@tricigo/types';
 import { getErrorMessage } from '@tricigo/utils';
 import { AdminBreadcrumb } from '@/components/ui/AdminBreadcrumb';
+import { useRequestGuard } from '@/hooks/useRequestGuard';
+import { isReasonValid } from '@/lib/actionReason';
 import { formatAdminDate } from '@/lib/formatDate';
-import { USER_LEVEL_LABEL, labelFor } from '@/lib/labels';
+import { USER_LEVEL_LABEL, USER_ROLE_LABEL, labelFor } from '@/lib/labels';
+import { notifySupportRidesChanged } from '@/lib/supportRides';
 import { usePanelCan } from '@/lib/usePanelCan';
 import { isPanelRole } from '@tricigo/utils/adminPanelAccess';
 import { UserDetailReadOnly } from '@/components/panel/UserDetailReadOnly';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
+import { AccountHistoryCard, AccountStoppedNotice, lastDecision, useAccountHistory } from '@/components/accounts/AccountHistory';
+import { OpenRidesNotice, useOpenRides } from '@/components/accounts/OpenRides';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { AdjustWalletModal, type WalletAccountType } from '@/components/ui/AdjustWalletModal';
 import { DeletePendingAccountModal } from '@/components/ui/DeletePendingAccountModal';
+
+/**
+ * Stored as the cancellation reason when a block also cancels the rider's search. The rider can read
+ * that field, so it never carries the reason support wrote for the block.
+ */
+const BLOCK_CANCEL_REASON = 'Cancelado por soporte';
 
 type UserDetail = Awaited<ReturnType<typeof adminService.getUserDetail>>;
 
@@ -58,7 +69,9 @@ function AdminUserDetailPage() {
   const [loading, setLoading] = useState(true);
   const [levelUpdating, setLevelUpdating] = useState(false);
   const [selectedLevel, setSelectedLevel] = useState<UserLevel>('bronce');
+  // Block and unblock share the dialog: both need a reason (TG-139).
   const [blockModalOpen, setBlockModalOpen] = useState(false);
+  const [cancelRides, setCancelRides] = useState(false);
   const [blockReason, setBlockReason] = useState('');
   const [blockUpdating, setBlockUpdating] = useState(false);
   const [topTags, setTopTags] = useState<ReviewTagSummaryItem[]>([]);
@@ -66,6 +79,16 @@ function AdminUserDetailPage() {
   const [walletModalOpen, setWalletModalOpen] = useState(false);
   const [walletAdjusting, setWalletAdjusting] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+
+  const history = useAccountHistory(id);
+  const openRides = useOpenRides(id, blockModalOpen && detail?.user.is_active === true);
+  const riderRides = openRides.state === 'ready' ? openRides.rides.filter((r) => r.role === 'rider') : [];
+
+  const openBlockModal = () => {
+    setBlockReason('');
+    setCancelRides(false);
+    setBlockModalOpen(true);
+  };
 
   const handleAdjustWallet = async (args: { accountType: WalletAccountType; amountCup: number; reason: string }) => {
     if (!id) return;
@@ -78,8 +101,7 @@ function AdminUserDetailPage() {
       }));
       setWalletModalOpen(false);
       // Refresh user detail to see new balance
-      const data = await adminService.getUserDetail(id);
-      setDetail(data);
+      await refreshDetail();
     } catch (err) {
       showToast('error', getErrorMessage(err));
     } finally {
@@ -87,9 +109,19 @@ function AdminUserDetailPage() {
     }
   };
 
+  // Only the newest read writes the page: one that left before a block and
+  // answers after it would show the account active again.
+  const beginRead = useRequestGuard();
+  const refreshDetail = async () => {
+    const isLatest = beginRead();
+    const data = await adminService.getUserDetail(id);
+    if (isLatest()) setDetail(data);
+  };
+
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
+    const isLatest = beginRead();
 
     async function load() {
       try {
@@ -98,8 +130,10 @@ function AdminUserDetailPage() {
           reviewService.getReviewSummary(id).catch(() => null),
         ]);
         if (!cancelled) {
-          setDetail(data);
-          setSelectedLevel(data.user.level ?? 'bronce');
+          if (isLatest()) {
+            setDetail(data);
+            setSelectedLevel(data.user.level ?? 'bronce');
+          }
           if (reviewSummary?.top_tags) setTopTags(reviewSummary.top_tags);
         }
       } catch (err) {
@@ -126,6 +160,7 @@ function AdminUserDetailPage() {
             ? { ...prev, user: { ...prev.user, level: selectedLevel } }
             : null,
         );
+        refreshDetail().catch(() => {});
         showToast('success', t('users.level_updated', { defaultValue: 'Nivel actualizado' }));
       } catch (err) {
         // Revert the select so the UI doesn't claim a level that didn't save.
@@ -140,22 +175,39 @@ function AdminUserDetailPage() {
   const handleToggleActive = async () => {
     if (!id || !detail) return;
     const newActive = !detail.user.is_active;
-    if (!newActive && !blockReason.trim()) return; // Require reason to block
+    if (!isReasonValid(blockReason)) return;
+    const toCancel = !newActive && cancelRides ? riderRides : [];
     setBlockUpdating(true);
     try {
       // admin_set_user_active (00629; operators too since 00673) bans the login, closes the
       // sessions, takes a driver offline and writes the audit row under the caller.
-      await adminService.toggleUserActive(id, newActive, blockReason || undefined);
+      await adminService.toggleUserActive(id, newActive, blockReason);
+      history.reload();
+      // After the block, so the person cannot ask for another ride in between. A ride that could not
+      // be canceled does not undo the block: support is told to finish it from Asistir.
+      const canceled = await Promise.allSettled(toCancel.map((r) => adminService.cancelRide(r.id, BLOCK_CANCEL_REASON)));
+      if (toCancel.length > 0) notifySupportRidesChanged();
+      setBlockModalOpen(false);
+      setBlockReason('');
+      // With the dialog closed: it asks to block or to unblock by this flag.
       setDetail((prev) =>
         prev
           ? { ...prev, user: { ...prev.user, is_active: newActive } }
           : null,
       );
-      setBlockModalOpen(false);
-      setBlockReason('');
-      showToast('success', newActive
-        ? t('users.user_unblocked')
-        : t('users.user_blocked'));
+      refreshDetail().catch(() => {});
+      // Closed by someone else since the dialog opened: there is nothing left to cancel.
+      const alreadyClosed = (r: PromiseSettledResult<unknown>) =>
+        r.status === 'rejected' && r.reason instanceof Error && r.reason.message === 'ride_already_closed';
+      if (canceled.some((r) => r.status === 'rejected' && !alreadyClosed(r))) {
+        showToast('warning', t('users.blocked_ride_not_canceled'), 10000);
+      } else {
+        showToast('success', newActive
+          ? t('users.user_unblocked')
+          : t(canceled.some((r) => r.status === 'fulfilled') ? 'users.user_blocked_ride_canceled'
+            : canceled.length > 0 ? 'users.user_blocked_ride_closed'
+            : 'users.user_blocked'));
+      }
     } catch (err) {
       showToast('error', getErrorMessage(err));
     } finally {
@@ -180,6 +232,7 @@ function AdminUserDetailPage() {
   }
 
   const { user, totalSpentCup, wallet, driverWallet, transfers, penalties } = detail;
+  const blockedBy = lastDecision(history.entries, 'block_user');
   const currentLevel = (user.level ?? 'bronce') as UserLevel;
 
   return (
@@ -195,7 +248,7 @@ function AdminUserDetailPage() {
                 roleBadgeClasses[user.role] ?? 'bg-surface-sunken text-ink-muted'
               }`}
             >
-              {t(`users.role_${user.role}`, { defaultValue: user.role })}
+              {labelFor(t, USER_ROLE_LABEL, user.role)}
             </span>
             <span
               className={`inline-block px-3 py-1 rounded-full text-sm font-medium ${levelBadgeClasses[currentLevel]}`}
@@ -206,10 +259,10 @@ function AdminUserDetailPage() {
               className={`inline-block px-3 py-1 rounded-full text-sm font-medium ${
                 user.is_active
                   ? 'bg-green-50 text-green-700'
-                  : 'bg-surface-sunken text-ink-muted'
+                  : 'bg-red-500/10 text-red-700 dark:text-red-400'
               }`}
             >
-              {user.is_active ? t('common.active') : t('common.inactive')}
+              {user.is_active ? t('common.active') : t('users.status_blocked')}
             </span>
           </div>
         </div>
@@ -226,18 +279,17 @@ function AdminUserDetailPage() {
           {can('users.block') && (!isPanelRole(user.role) || isSuperAdmin) && (
             user.is_active ? (
               <button
-                onClick={() => setBlockModalOpen(true)}
+                onClick={openBlockModal}
                 className="px-4 py-2 rounded-lg text-sm font-medium bg-red-500 text-white hover:bg-red-600 transition-colors"
               >
                 {t('users.block_user')}
               </button>
             ) : (
               <button
-                onClick={handleToggleActive}
-                disabled={blockUpdating}
-                className="px-4 py-2 rounded-lg text-sm font-medium bg-green-500 text-white hover:bg-green-600 transition-colors disabled:opacity-50"
+                onClick={openBlockModal}
+                className="px-4 py-2 rounded-lg text-sm font-medium bg-green-700 text-white hover:bg-green-800 transition-colors"
               >
-                {blockUpdating ? t('common.processing') : t('users.unblock_user')}
+                {t('users.unblock_user')}
               </button>
             )
           )}
@@ -251,6 +303,15 @@ function AdminUserDetailPage() {
           )}
         </div>
       </div>
+
+      {!user.is_active && (
+        <AccountStoppedNotice
+          title={t('users.blocked_notice')}
+          at={blockedBy?.created_at}
+          by={blockedBy?.actor_name}
+          reason={blockedBy?.reason}
+        />
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
         {/* Personal Info */}
@@ -491,6 +552,8 @@ function AdminUserDetailPage() {
         </div>
       )}
 
+      <AccountHistoryCard entries={history.entries} className="mt-8" />
+
       <AdminConfirmModal
         open={confirmModal.open}
         title={confirmModal.title}
@@ -518,17 +581,29 @@ function AdminUserDetailPage() {
         onDeleted={() => { setDeleteModalOpen(false); router.push('/users'); }}
       />
 
-      {/* Block User Modal */}
+      {/* Block / unblock modal */}
       {blockModalOpen && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 overflow-y-auto p-4">
           <div role="dialog" aria-modal="true" aria-labelledby="block-user-title" className="bg-surface-elevated rounded-xl p-6 w-full max-w-md my-auto max-h-[90dvh] overflow-y-auto">
-            <h3 id="block-user-title" className="text-lg font-bold mb-4">{t('users.block_user')}</h3>
-            <p className="text-sm text-ink-muted mb-4">{t('users.block_confirm')}</p>
+            <h3 id="block-user-title" className="text-lg font-bold mb-4">{t(user.is_active ? 'users.block_user' : 'users.unblock_user')}</h3>
+            <p className="text-sm text-ink-muted mb-4">{t(user.is_active ? 'users.block_confirm' : 'users.unblock_confirm')}</p>
+            {user.is_active && <OpenRidesNotice result={openRides} />}
+            {user.is_active && riderRides.length > 0 && can('rides.act') && (
+              <label className="mb-4 flex items-start gap-2 text-sm text-ink">
+                <input
+                  type="checkbox"
+                  checked={cancelRides}
+                  onChange={(e) => setCancelRides(e.target.checked)}
+                  className="mt-0.5"
+                />
+                {t('users.block_cancel_rides')}
+              </label>
+            )}
             <textarea
               value={blockReason}
               onChange={(e) => setBlockReason(e.target.value)}
-              placeholder={t('users.block_reason')}
-              aria-label={t('users.block_reason')}
+              placeholder={t(user.is_active ? 'users.block_reason' : 'users.unblock_reason')}
+              aria-label={t(user.is_active ? 'users.block_reason' : 'users.unblock_reason')}
               className="w-full border border-line bg-surface text-ink rounded-lg px-3 py-2 text-sm mb-4 focus:outline-none focus:border-primary-500"
               rows={3}
             />
@@ -541,8 +616,10 @@ function AdminUserDetailPage() {
               </button>
               <button
                 onClick={handleToggleActive}
-                disabled={blockUpdating || !blockReason.trim()}
-                className="px-4 py-2 rounded-lg text-sm font-medium bg-red-500 text-white hover:bg-red-600 transition-colors disabled:opacity-50"
+                disabled={blockUpdating || !isReasonValid(blockReason)}
+                className={`px-4 py-2 rounded-lg text-sm font-medium text-white transition-colors disabled:opacity-50 ${
+                  user.is_active ? 'bg-red-600 hover:bg-red-700' : 'bg-green-700 hover:bg-green-800'
+                }`}
               >
                 {blockUpdating ? t('common.processing') : t('common.confirm')}
               </button>

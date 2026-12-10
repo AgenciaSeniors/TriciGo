@@ -10,6 +10,7 @@ import { useToast } from '@/components/ui/AdminToast';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
+import { SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
 
 const PAGE_SIZE = 20;
 
@@ -532,7 +533,7 @@ export default function PricingPage() {
                   <td className="px-4 py-3 text-ink-muted">
                     {r.zone_id ? (zoneMap.get(r.zone_id) ?? t('pricing.zone_label')) : t('pricing.global_zone')}
                   </td>
-                  <td className="px-4 py-3 font-mono text-xs">{r.service_type}</td>
+                  <td className="px-4 py-3">{labelFor(t, SERVICE_TYPE_LABEL, r.service_type)}</td>
                   <td className="px-4 py-3">
                     {editingId === r.id ? cupInput('base_fare_cup') : formatCUP(r.base_fare_cup)}
                   </td>

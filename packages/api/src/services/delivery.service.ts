@@ -96,6 +96,41 @@ export interface ValidateOtpResult {
     the driver how long the wait is instead of just saying "error". */
 export const DELIVERY_OTP_LOCKOUT_SECONDS = 600;
 
+/**
+ * The package of a delivery as a driver with a pending offer sees it (00721):
+ * never the recipient, the delivery code, the photos or the instructions.
+ */
+export interface OfferPackage {
+  package_description: string | null;
+  package_category: string | null;
+  estimated_weight_kg: number | null;
+  package_length_cm: number | null;
+  package_width_cm: number | null;
+  package_height_cm: number | null;
+  client_accompanies: boolean | null;
+}
+
+/**
+ * The delivery_details columns a rider writes for a new delivery, without
+ * ride_id. One shape for both ways a delivery is created: the separate insert
+ * below and create_ride_with_delivery (00733), which takes it as p_delivery.
+ */
+export function deliveryDetailsRow(params: Omit<CreateDeliveryParams, 'ride_id'>) {
+  return {
+    package_description: params.package_description,
+    recipient_name: params.recipient_name,
+    recipient_phone: params.recipient_phone,
+    estimated_weight_kg: params.estimated_weight_kg ?? null,
+    special_instructions: params.special_instructions ?? null,
+    package_category: params.package_category ?? null,
+    package_length_cm: params.package_length_cm ?? null,
+    package_width_cm: params.package_width_cm ?? null,
+    package_height_cm: params.package_height_cm ?? null,
+    client_accompanies: params.client_accompanies ?? false,
+    delivery_vehicle_type: params.delivery_vehicle_type ?? null,
+  };
+}
+
 export const deliveryService = {
   /**
    * Create delivery details for a ride.
@@ -105,20 +140,7 @@ export const deliveryService = {
 
     const { data, error } = await supabase
       .from('delivery_details')
-      .insert({
-        ride_id: params.ride_id,
-        package_description: params.package_description,
-        recipient_name: params.recipient_name,
-        recipient_phone: params.recipient_phone,
-        estimated_weight_kg: params.estimated_weight_kg ?? null,
-        special_instructions: params.special_instructions ?? null,
-        package_category: params.package_category ?? null,
-        package_length_cm: params.package_length_cm ?? null,
-        package_width_cm: params.package_width_cm ?? null,
-        package_height_cm: params.package_height_cm ?? null,
-        client_accompanies: params.client_accompanies ?? false,
-        delivery_vehicle_type: params.delivery_vehicle_type ?? null,
-      })
+      .insert({ ride_id: params.ride_id, ...deliveryDetailsRow(params) })
       .select()
       .single();
 
@@ -280,6 +302,24 @@ export const deliveryService = {
     if (data?.error) throw new Error(String(data.error));
 
     return (data?.publicUrl ?? '') as string;
+  },
+
+  /**
+   * The package of a delivery this driver was offered (get_offer_package,
+   * 00721), for the offer card. Null when there is nothing to show: the
+   * function is missing (migration not applied yet), the offer is gone, or any
+   * other error. The offer card must never break over it.
+   */
+  async getOfferPackage(rideId: string): Promise<OfferPackage | null> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.rpc('get_offer_package', { p_ride_id: rideId });
+    if (error) return null;
+    const row = (Array.isArray(data) ? data[0] : data) as OfferPackage | null | undefined;
+    if (!row) return null;
+    return {
+      ...row,
+      estimated_weight_kg: row.estimated_weight_kg == null ? null : Number(row.estimated_weight_kg),
+    };
   },
 
   /**

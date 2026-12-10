@@ -1,6 +1,6 @@
 'use client';
 
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { useFeatureFlag } from '@tricigo/api';
 
 export function WebFooter() {
@@ -144,7 +144,8 @@ export function WebFooter() {
           App Store
         </a>
       </div>
-      <div className="footer-copy" style={{ marginTop: '0.5rem', fontSize: '0.75rem', opacity: 0.85 }}>
+      {/* No opacity: on top of --text-tertiary it fell below 4.5:1 (TG-57). */}
+      <div className="footer-copy" style={{ marginTop: '0.5rem', fontSize: '0.75rem' }}>
         TriciGo es un servicio operado por MACH DIGITAL TECH S.R.L. &middot; CUI 54552055 &middot; Nr. Reg. Com. J2026027319006 &middot; Str. Lungă nr. 149, Ap. P3, Brașov, Rumanía
       </div>
     </footer>

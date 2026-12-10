@@ -15,6 +15,8 @@
 // hides `Date` unless the server exposes it) the offset stays at zero.
 // ============================================================
 
+import { setClockSource } from '@tricigo/utils/date';
+
 const SKEW_THRESHOLD_MS = 30_000;
 
 let offsetMs = 0;
@@ -37,6 +39,19 @@ export function serverClockOffsetMs(): number {
 /** The server's current time, in ms since the epoch. */
 export function serverNowMs(): number {
   return Date.now() + offsetMs;
+}
+
+/**
+ * Make the date helpers of @tricigo/utils (formatArrivalTime, the "hace 5 min"
+ * and "Hoy"/"Ayer" labels) read serverNowMs() for "now". Call once at startup.
+ *
+ * A phone whose clock was set by hand an hour forward on 2026-11-01 reads UTC
+ * an hour ahead, and the passenger app said "Llegas ~2:28 a. m." with the clock
+ * at 1:27 (QA R9-04). A phone with automatic time has no offset, so nothing
+ * changes there (R6-05). Before the first response the offset is zero.
+ */
+export function installServerClock(): void {
+  setClockSource(serverNowMs);
 }
 
 /** Test helper. */

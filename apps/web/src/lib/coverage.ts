@@ -21,7 +21,7 @@ export interface ProvinceContent {
   intro: string;
   /** 2-3 unique paragraphs specific to the province (avoids thin/duplicate content). */
   bodyParagraphs: string[];
-  /** Province-tailored FAQ (rendered visibly + as FAQPage JSON-LD). */
+  /** Province-tailored FAQ (rendered visibly). */
   faqs: ProvinceFaq[];
 }
 
@@ -41,6 +41,15 @@ export interface ProvincePage {
   slug: string;
   municipios: GeoOption[];
   content: ProvinceContent;
+}
+
+/**
+ * "Transporte en la provincia de Cienfuegos". Eleven provinces share their name
+ * with a city that has its own page, and both had the same heading (TG-127).
+ * Isla de la Juventud is a special municipality, not a province.
+ */
+export function provinceHeading(p: Pick<ProvincePage, 'value' | 'name'>): string {
+  return p.value === 'isla_de_la_juventud' ? `Transporte en ${p.name}` : `Transporte en la provincia de ${p.name}`;
 }
 
 /** All province slugs that have copy (used by generateStaticParams + sitemap). */

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { LogOut, Menu, Moon, Search, Sun, User as UserIcon } from 'lucide-react';
+import { LogOut, Menu, Moon, Sun, User as UserIcon } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
 import { canOpenPanelPath, menuRole } from '@tricigo/utils/adminPanelAccess';
 import { useAdminUser } from '@/lib/useAdminUser';
@@ -10,61 +10,12 @@ import { usePanelRole } from '@/lib/panelRole';
 import { createBrowserClient } from '@/lib/supabase-server';
 import { useSidebar } from './SidebarContext';
 import { useTheme } from './ThemeProvider';
-import { ProvinceSwitch } from './ProvinceSwitch';
 import { NotificationBell } from './NotificationBell';
+import { panelPageName } from './panelNav';
 import { SupportShiftSwitch } from '@/components/support/SupportShiftSwitch';
 
-/**
- * Voice: Cuban, movement-first. Prefer verbs that evoke motion and
- * specificity over sterile admin jargon ("Pulso", "Movimiento").
- */
-const BREADCRUMB_LABELS: Record<string, string> = {
-  '': 'Pulso general',
-  drivers: 'Conductores',
-  rides: 'Viajes',
-  assist: 'Asistir',
-  users: 'Pasajeros',
-  wallet: 'Billeteras',
-  incidents: 'Incidentes',
-  support: 'Soporte',
-  disputes: 'Disputas',
-  reviews: 'Reseñas',
-  fraud: 'Antifraude',
-  'lost-found': 'Objetos perdidos',
-  referrals: 'Referidos',
-  segments: 'Segmentos',
-  campaigns: 'Campañas',
-  notifications: 'Avisos push',
-  content: 'Contenido',
-  blog: 'Bitácora',
-  'live-map': 'Mapa en vivo',
-  'launch-pulse': 'Pulso del lanzamiento',
-  'incomplete-drivers': 'Choferes sin terminar',
-  'missed-rides': 'Sin chofer',
-  businesses: 'Aliados',
-  quests: 'Misiones',
-  audit: 'Auditoría',
-  reports: 'Reportes',
-  funnel: 'Embudo',
-  validation: 'Validación',
-  settings: 'Ajustes',
-  cities: 'Ciudades',
-  equipo: 'Equipo',
-  'moto-deportiva': 'Moto Deportiva',
-};
-
-function buildBreadcrumbs(pathname: string) {
-  const parts = pathname.split('/').filter(Boolean);
-  if (parts.length === 0) return [{ href: '/', label: 'Pulso general' }];
-  const crumbs: { href: string; label: string }[] = [{ href: '/', label: 'Admin' }];
-  let acc = '';
-  for (const part of parts) {
-    acc += `/${part}`;
-    const label = BREADCRUMB_LABELS[part] ?? decodeURIComponent(part).replace(/[-_]/g, ' ');
-    crumbs.push({ href: acc, label });
-  }
-  return crumbs;
-}
+// No search box and no province selector here (TG-148): the box searched nothing and the
+// selector filtered nothing. Bring them back with a search and a filter that work.
 
 export function Header() {
   const { email, loading } = useAdminUser();
@@ -80,18 +31,6 @@ export function Header() {
   const isOpsStaff = role === 'operator' || role === 'admin' || role === 'super_admin';
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
-  const searchRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        searchRef.current?.focus();
-      }
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, []);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -111,64 +50,50 @@ export function Header() {
     router.refresh();
   };
 
-  const crumbs = buildBreadcrumbs(pathname);
-  const current = crumbs[crumbs.length - 1];
+  // Named as in the menu (panelNav.ts): the menu group, the pages above this one, then this one.
+  const page = panelPageName(pathname);
+  const trail = [
+    ...(page.groupTitleKey ? [{ key: page.groupTitleKey, label: t(page.groupTitleKey) }] : []),
+    ...page.parents.map((p) => ({ key: p.href, label: t(p.labelKey) })),
+  ];
+  const title = t(page.title.labelKey);
   const initial = email.charAt(0).toUpperCase() || 'A';
 
+  // The header wraps instead of cutting the title: when the title and the actions do not fit on
+  // one line (phones, tablets), the actions go to a second line and the title keeps its width.
   return (
     <header
       aria-label="Admin header"
-      className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b border-line bg-surface-elevated/80 px-3 backdrop-blur-xl supports-[backdrop-filter]:bg-surface-elevated/65 md:px-6"
+      className="sticky top-0 z-30 flex min-h-16 flex-wrap items-center gap-x-2 gap-y-1 border-b border-line bg-surface-elevated/80 px-3 py-2 backdrop-blur-xl supports-[backdrop-filter]:bg-surface-elevated/65 md:px-6"
     >
       {/* Mobile hamburger */}
       <button
         onClick={toggle}
         aria-label={t('sidebar.open_menu', { defaultValue: 'Abrir menú' })}
-        className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-ink-muted hover:bg-surface-sunken hover:text-ink md:hidden"
+        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-surface-sunken hover:text-ink md:hidden"
       >
         <Menu className="h-5 w-5" />
       </button>
 
-      {/* Breadcrumb */}
-      <div className="flex min-w-0 flex-1 items-center gap-3">
-        <nav aria-label="Breadcrumb" className="hidden min-w-0 flex-col md:flex">
-          <ol className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-ink-subtle">
-            {crumbs.slice(0, -1).map((c, i) => (
-              <li key={c.href} className="flex items-center gap-1.5">
+      {/* Where you are: the menu group and the pages above, then the page's name */}
+      <div className="min-w-0 flex-[1_1_10rem]">
+        {trail.length > 0 && (
+          <p className="hidden flex-wrap items-center gap-x-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-ink-subtle md:flex">
+            {trail.map((c, i) => (
+              <span key={c.key} className="flex items-center gap-1.5">
                 {i > 0 && <span aria-hidden="true" className="text-ink-subtle/60">/</span>}
-                <span className="truncate">{c.label}</span>
-              </li>
+                {c.label}
+              </span>
             ))}
-          </ol>
-          <h1 className="truncate font-display text-[17px] font-semibold tracking-[-0.02em] text-ink">
-            {current?.label}
-          </h1>
-        </nav>
-        <h1 className="truncate font-display text-[15px] font-semibold text-ink md:hidden">
-          {current?.label}
+          </p>
+        )}
+        <h1 className="break-words font-display text-[15px] font-semibold leading-tight text-ink md:text-[17px] md:tracking-[-0.02em]">
+          {title}
         </h1>
       </div>
 
-      {/* Search */}
-      <div className="relative hidden lg:block">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-subtle" />
-        <input
-          ref={searchRef}
-          type="search"
-          placeholder={t('common.search_placeholder', { defaultValue: 'Buscar viaje, conductor, pasajero…' })}
-          aria-label={t('common.search_placeholder', { defaultValue: 'Buscar' })}
-          className="h-9 w-80 rounded-lg border border-line bg-surface pl-9 pr-16 text-[13px] text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:outline-none"
-        />
-        <span className="pointer-events-none absolute right-2 top-1/2 flex -translate-y-1/2 gap-1">
-          <kbd className="admin-kbd">⌘</kbd>
-          <kbd className="admin-kbd">K</kbd>
-        </span>
-      </div>
-
       {/* Actions */}
-      <div className="ml-auto flex items-center gap-1.5 md:gap-2">
-        <ProvinceSwitch />
-
+      <div className="ml-auto flex shrink-0 items-center gap-1.5 md:gap-2">
         <button
           onClick={toggleTheme}
           aria-label={theme === 'dark'

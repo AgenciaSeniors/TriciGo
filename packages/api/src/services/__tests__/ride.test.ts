@@ -9,7 +9,15 @@ const mockGetUser = vi.fn();
 const mockSupabase = {
   from: mockFrom,
   rpc: mockRpc,
-  auth: { getUser: mockGetUser },
+  auth: {
+    getUser: mockGetUser,
+  // createRide reads the caller from the local session (TG-91): mirror whatever
+  // user mockGetUser hands out, so the tests keep setting it in one place.
+  getSession: vi.fn(async () => {
+    const { data } = await mockGetUser();
+    return { data: { session: data?.user ? { user: data.user } : null }, error: null };
+  }),
+  },
 };
 
 vi.mock('../../client', () => ({
@@ -43,9 +51,10 @@ vi.mock('../notification.service', () => ({
 // Mock the delivery service — createRide writes delivery_details for cargo
 // rides, and the interesting behaviour is what happens when that write fails.
 const { mockCreateDeliveryDetails } = vi.hoisted(() => ({ mockCreateDeliveryDetails: vi.fn() }));
-vi.mock('../delivery.service', () => ({
-  deliveryService: { createDeliveryDetails: mockCreateDeliveryDetails },
-}));
+vi.mock('../delivery.service', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../delivery.service')>();
+  return { ...actual, deliveryService: { createDeliveryDetails: mockCreateDeliveryDetails } };
+});
 
 // Route lookups: the real ones by default (offline in tests, so they fall back
 // to straight lines); the stops tests below pin them to known routes.
@@ -1798,10 +1807,160 @@ describe('rideService.createRide', () => {
     });
   }
 
-  it('saves delivery details for a cargo ride', async () => {
-    mockRideInsert('ride-cargo-ok');
+  // 00733 (TG-117): the ride and its package details go in one call, so a
+  // lost answer can no longer leave a delivery without details.
+  const MISSING_RPC = {
+    code: 'PGRST202',
+    message: 'Could not find the function public.create_ride_with_delivery(p_delivery, p_ride) in the schema cache',
+  };
+
+  function rpcByName(answers: Record<string, unknown>) {
+    mockRpc.mockImplementation(async (name: string) => {
+      const answer = answers[name];
+      if (answer instanceof Error) throw answer;
+      return answer ?? { data: null, error: null };
+    });
+  }
+
+  it('creates the ride and its delivery details in one call', async () => {
+    rpcByName({
+      create_ride_with_delivery: {
+        data: { id: 'ride-cargo-ok', customer_id: 'user-1', status: 'searching' },
+        error: null,
+      },
+    });
+
+    const ride = await rideService.createRide(CARGO_PARAMS);
+
+    expect(ride.id).toBe('ride-cargo-ok');
+    const [, args] = mockRpc.mock.calls.find(([name]) => name === 'create_ride_with_delivery')!;
+    expect(args.p_ride).toEqual(expect.objectContaining({
+      customer_id: 'user-1',
+      ride_mode: 'cargo',
+      service_type: 'moto_standard',
+      status: 'searching',
+    }));
+    expect(args.p_delivery).toEqual({
+      package_description: 'Sobre',
+      recipient_name: 'Ana',
+      recipient_phone: '+5355551234',
+      estimated_weight_kg: null,
+      special_instructions: null,
+      // No category picked stays NULL (every vehicle); a default would narrow the offer.
+      package_category: null,
+      package_length_cm: null,
+      package_width_cm: null,
+      package_height_cm: null,
+      client_accompanies: false,
+      delivery_vehicle_type: null,
+    });
+    // No stops, no p_waypoints: the call still matches the function's two required arguments.
+    expect(args).not.toHaveProperty('p_waypoints');
+    // No second request: neither a separate ride insert nor a details insert.
+    expect(mockFrom).not.toHaveBeenCalledWith('rides');
+    expect(mockCreateDeliveryDetails).not.toHaveBeenCalled();
+    expect(mockRpc).not.toHaveBeenCalledWith('cancel_ride', expect.anything());
+  });
+
+  // Cross-review R1: inserting the details dispatches the delivery, so its stops
+  // have to be there before them. Sent in a later request, the offer went out
+  // without the stops and at the fare before their surcharge.
+  const CARGO_WITH_STOP = {
+    ...CARGO_PARAMS,
+    estimated_fare_cup: 2500,
+    stops_surcharge_cup: 500,
+    waypoints: [{ sort_order: 0, latitude: 23.136, longitude: -82.37, address: 'Parada 0' }],
+  };
+
+  it('sends the stops of a delivery in the same call, and does not insert them again', async () => {
+    rpcByName({
+      create_ride_with_delivery: {
+        data: { id: 'ride-cargo-stops', customer_id: 'user-1', status: 'searching' },
+        error: null,
+      },
+    });
+
+    await rideService.createRide(CARGO_WITH_STOP);
+
+    const [, args] = mockRpc.mock.calls.find(([name]) => name === 'create_ride_with_delivery')!;
+    expect(args.p_waypoints).toEqual([
+      { sort_order: 0, location: 'POINT(-82.37 23.136)', address: 'Parada 0' },
+    ]);
+    // The ride goes in without the surcharge; the server adds it with the stop (00633).
+    expect(args.p_ride).toEqual(expect.objectContaining({ estimated_fare_cup: 2000 }));
+    expect(mockFrom).not.toHaveBeenCalledWith('ride_waypoints');
+  });
+
+  it('on the fallback, inserts the stops before the delivery details', async () => {
+    const insert = vi.fn().mockReturnValue({
+      select: vi.fn().mockReturnValue({
+        single: vi.fn().mockResolvedValue({
+          data: { id: 'ride-cargo-fallback', customer_id: 'user-1', status: 'searching' },
+          error: null,
+        }),
+      }),
+    });
+    mockFrom.mockReturnValue({ insert });
+    rpcByName({ create_ride_with_delivery: { data: null, error: MISSING_RPC } });
     mockCreateDeliveryDetails.mockResolvedValueOnce({ id: 'dd-1' });
-    mockRpc.mockResolvedValue({ data: null, error: null });
+
+    await rideService.createRide(CARGO_WITH_STOP);
+
+    expect(insert).toHaveBeenCalledWith([
+      { ride_id: 'ride-cargo-fallback', sort_order: 0, location: 'POINT(-82.37 23.136)', address: 'Parada 0' },
+    ]);
+    const stopsCall = mockFrom.mock.calls.findIndex((call) => (call as unknown[])[0] === 'ride_waypoints');
+    expect(stopsCall).toBeGreaterThanOrEqual(0);
+    expect(mockFrom.mock.invocationCallOrder[stopsCall]!).toBeLessThan(
+      mockCreateDeliveryDetails.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('says the package details failed when the server refuses them, and creates nothing', async () => {
+    rpcByName({
+      create_ride_with_delivery: {
+        data: null,
+        error: {
+          code: '22P02',
+          message: 'No se pudieron guardar los datos del envío. Revisa el paquete y el destinatario.',
+          details: 'delivery_details_invalid',
+          hint: 'invalid input syntax for type numeric: "mucho"',
+        },
+      },
+    });
+
+    const err = await rideService.createRide(CARGO_PARAMS).then(
+      () => { throw new Error('createRide did not reject'); },
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(AppError);
+    expect((err as AppError).code).toBe('DELIVERY_DETAILS_INVALID');
+    // No field to name: the screens show their own sentence, in the rider's language.
+    expect((err as AppError).details).toEqual({
+      field: null,
+      max: null,
+      hint: 'invalid input syntax for type numeric: "mucho"',
+    });
+    // Nothing exists to cancel: the function rolled the ride back with the details.
+    expect(mockRpc).not.toHaveBeenCalledWith('cancel_ride', expect.anything());
+  });
+
+  it('keeps the server sentence for a ride-level refusal raised inside the call', async () => {
+    rpcByName({
+      create_ride_with_delivery: {
+        data: null,
+        error: { code: 'P0001', message: 'Ese precio no puede salir de la tarifa.', details: 'fare_above_ceiling' },
+      },
+    });
+
+    await expect(rideService.createRide(CARGO_PARAMS)).rejects.toMatchObject({ code: 'FARE_ABOVE_CEILING' });
+  });
+
+  // Without 00733 in the database, createRide still books in two requests.
+  it('falls back to two requests while the function is not deployed', async () => {
+    mockRideInsert('ride-cargo-ok');
+    rpcByName({ create_ride_with_delivery: { data: null, error: MISSING_RPC } });
+    mockCreateDeliveryDetails.mockResolvedValueOnce({ id: 'dd-1' });
 
     await expect(rideService.createRide(CARGO_PARAMS)).resolves.toBeDefined();
 
@@ -1811,14 +1970,20 @@ describe('rideService.createRide', () => {
     expect(mockRpc).not.toHaveBeenCalledWith('cancel_ride', expect.anything());
   });
 
-  it('cancels the ride and rethrows when the delivery details cannot be saved', async () => {
+  it('on the fallback, cancels the ride and rethrows when the delivery details cannot be saved', async () => {
     mockRideInsert('ride-cargo-fail');
+    rpcByName({
+      create_ride_with_delivery: { data: null, error: MISSING_RPC },
+      cancel_ride: { data: { success: true }, error: null },
+    });
     mockCreateDeliveryDetails.mockRejectedValueOnce(new Error('rls denied'));
-    mockRpc.mockResolvedValue({ data: null, error: null });
 
-    await expect(rideService.createRide(CARGO_PARAMS)).rejects.toThrow(
-      /delivery_details_creation_failed/,
+    const err = await rideService.createRide(CARGO_PARAMS).then(
+      () => { throw new Error('createRide did not reject'); },
+      (e: unknown) => e,
     );
+    expect((err as Error).message).toMatch(/^delivery_details_creation_failed: rls denied/);
+    expect((err as AppError).code).toBe('DELIVERY_DETAILS_FAILED');
 
     expect(mockRpc).toHaveBeenCalledWith(
       'cancel_ride',
@@ -1826,16 +1991,68 @@ describe('rideService.createRide', () => {
     );
   });
 
-  it('reports the ride as orphaned when even the cancel fails', async () => {
+  it('on the fallback, reports the ride as orphaned when even the cancel fails', async () => {
     mockRideInsert('ride-cargo-orphan');
+    rpcByName({
+      create_ride_with_delivery: { data: null, error: MISSING_RPC },
+      cancel_ride: new Error('network down'),
+    });
     mockCreateDeliveryDetails.mockRejectedValueOnce(new Error('rls denied'));
-    mockRpc.mockRejectedValue(new Error('network down'));
 
     // The caller must never be told the booking succeeded, and the message has
     // to distinguish "cleaned up" from "there is a live ride with no package".
-    await expect(rideService.createRide(CARGO_PARAMS)).rejects.toThrow(
-      /delivery_details_creation_failed_and_ride_orphaned/,
+    const err = await rideService.createRide(CARGO_PARAMS).then(
+      () => { throw new Error('createRide did not reject'); },
+      (e: unknown) => e,
     );
+    expect((err as Error).message).toMatch(/delivery_details_creation_failed_and_ride_orphaned/);
+    expect((err as AppError).code).toBe('DELIVERY_DETAILS_ORPHANED');
+  });
+
+  // Cross-review R2: the instructions go through createRideSchema since they
+  // travel inside createRide (1000 characters at most). Past the limit the
+  // booking used to fail with VALIDATION_ERROR, which the web shows as
+  // "Verifica origen y destino". It names the field now, and nothing is sent.
+  it('names the special instructions when they pass the limit, and sends nothing', async () => {
+    rpcByName({});
+    const err = await rideService.createRide({
+      ...CARGO_PARAMS,
+      delivery_details: { ...CARGO_PARAMS.delivery_details, special_instructions: 'x'.repeat(1001) },
+    }).then(
+      () => { throw new Error('createRide did not reject'); },
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(AppError);
+    expect((err as AppError).code).toBe('DELIVERY_DETAILS_INVALID');
+    // The field and its limit, not a sentence: the screens translate it (R1 of round 3).
+    expect((err as AppError).details).toMatchObject({ field: 'special_instructions', max: 1000 });
+    expect(mockRpc).not.toHaveBeenCalledWith('create_ride_with_delivery', expect.anything());
+  });
+
+  it('takes special instructions of exactly 1000 characters', async () => {
+    rpcByName({
+      create_ride_with_delivery: {
+        data: { id: 'ride-cargo-long-note', customer_id: 'user-1', status: 'searching' },
+        error: null,
+      },
+    });
+    await rideService.createRide({
+      ...CARGO_PARAMS,
+      delivery_details: { ...CARGO_PARAMS.delivery_details, special_instructions: 'x'.repeat(1000) },
+    });
+    const [, args] = mockRpc.mock.calls.find(([name]) => name === 'create_ride_with_delivery')!;
+    expect((args.p_delivery as { special_instructions: string }).special_instructions).toHaveLength(1000);
+  });
+
+  it('never calls the function for a passenger ride', async () => {
+    mockRideInsert('ride-passenger');
+    rpcByName({});
+
+    const { ride_mode: _m, delivery_details: _d, ...passenger } = CARGO_PARAMS;
+    await rideService.createRide(passenger);
+
+    expect(mockRpc).not.toHaveBeenCalledWith('create_ride_with_delivery', expect.anything());
+    expect(mockFrom).toHaveBeenCalledWith('rides');
   });
 });
 
@@ -2541,6 +2758,7 @@ describe('createRide — corporate rejections reach the rider in Spanish (00625)
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockRpc.mockReset();
     mockGetUser.mockResolvedValue({ data: { user: { id: 'user-1' } }, error: null });
   });
 
@@ -2568,6 +2786,7 @@ describe('createRide — corporate rejections reach the rider in Spanish (00625)
     ['EXCEEDS_RIDE_CAP', 'El viaje supera el tope por viaje que fijó la empresa.'],
     ['EXCEEDS_MONTHLY_BUDGET', 'El viaje supera lo que le queda al presupuesto mensual de la empresa.'],
     ['SERVICE_TYPE_NOT_ALLOWED', 'La empresa no paga viajes en este tipo de vehículo.'],
+    ['DELIVERY_NOT_ALLOWED', 'La empresa no paga envíos.'],
     ['OUTSIDE_ALLOWED_HOURS', 'La empresa no paga viajes a esta hora.'],
   ])('the pre-check reason %s is shown as a sentence, not a code', async (reason, message) => {
     vi.mocked(corporateService.validateCorporateRide).mockResolvedValueOnce({ valid: false, reason });
@@ -2577,6 +2796,19 @@ describe('createRide — corporate rejections reach the rider in Spanish (00625)
     expect(err.code).toBe(reason);
     expect(err.statusCode).toBe(400);
     expect(insert).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [undefined, 'passenger'],
+    ['passenger', 'passenger'],
+    ['cargo', 'cargo'],
+  ] as const)('the pre-check learns whether the ride is a delivery (ride_mode %s)', async (rideMode, expected) => {
+    vi.mocked(corporateService.validateCorporateRide).mockResolvedValueOnce({ valid: false, reason: 'DELIVERY_NOT_ALLOWED' });
+    insertResult({ data: { id: 'never' }, error: null });
+    await rideService.createRide({ ...BASE, ...(rideMode ? { ride_mode: rideMode } : {}) }).catch(() => undefined);
+    expect(corporateService.validateCorporateRide).toHaveBeenCalledWith(
+      COMPANY, 'user-1', 5000, 'triciclo_basico', expected,
+    );
   });
 
   it('an unknown pre-check reason still reads as a sentence', async () => {
@@ -2602,6 +2834,27 @@ describe('createRide — corporate rejections reach the rider in Spanish (00625)
     );
     expect(err.code).toBe('CORPORATE_INSUFFICIENT_BALANCE');
     expect(err.statusCode).toBe(400);
+  });
+
+  // A delivery is created by create_ride_with_delivery (00733), which runs the same trigger.
+  it("the server's refusal of a delivery the company does not pay reaches the sender (00722)", async () => {
+    const insert = insertResult({ data: { id: 'never' }, error: null });
+    mockRpc.mockImplementation((name: string) => Promise.resolve(name === 'create_ride_with_delivery'
+      ? { data: null, error: { code: 'P0001', message: 'La empresa no paga envíos.', details: 'corporate_service_type_not_allowed', hint: null } }
+      : { data: null, error: null }));
+    const err = await rideService.createRide({
+      ...BASE,
+      ride_mode: 'cargo',
+      delivery_details: {
+        package_description: 'Caja de libros',
+        recipient_name: 'Ana',
+        recipient_phone: '+5355551234',
+      },
+    }).then(() => null, (e: unknown) => e as AppError);
+    expect(err).toBeInstanceOf(AppError);
+    expect(err?.message).toBe('La empresa no paga envíos.');
+    expect(err?.code).toBe('CORPORATE_SERVICE_TYPE_NOT_ALLOWED');
+    expect(insert).not.toHaveBeenCalled();
   });
 
   it('any other insert error keeps the generic wrapping', async () => {
@@ -3076,5 +3329,270 @@ describe('rideService.respondRideFinish (00697)', () => {
     await expect(rideService.respondRideFinish('r-1', true)).rejects.toMatchObject({
       name: 'AppError', code: 'FINISH_RESPONSE_RETRY', statusCode: 409,
     });
+  });
+});
+
+describe('rideService.getRideWithDriver — the vehicle of the ride (00713)', () => {
+  const RIDE_ID = UUID.RIDE_1;
+  const DRIVER_ID = UUID.DRIVER_1;
+  const AUTO_ID = 'c0000000-0000-4000-8000-000000000002';
+  const baseRide = {
+    id: RIDE_ID,
+    customer_id: UUID.USER_1,
+    driver_id: DRIVER_ID,
+    status: 'accepted',
+    pickup_lat: 23.1352,
+    pickup_lng: -82.3597,
+    dropoff_lat: 23.143,
+    dropoff_lng: -82.383,
+  };
+  const vehicleRow = {
+    make: 'Lada', model: '2107', color: 'Blanco', plate_number: 'A222222', photo_url: null, year: 1990,
+  };
+
+  function wire(ride: Record<string, unknown>) {
+    const rideChain = createMockQueryChain({ data: ride, error: null });
+    const vehicleChain = createMockQueryChain({ data: vehicleRow, error: null });
+    const emptyChain = createMockQueryChain({ data: null, error: null });
+    mockFrom.mockImplementation(((table: string) =>
+      table === 'rides' ? rideChain : table === 'vehicles' ? vehicleChain : emptyChain) as never);
+    mockRpc.mockImplementation(((fn: string) =>
+      createMockQueryChain(fn === 'get_assigned_driver_info'
+        ? { data: [{ user_id: UUID.USER_2, rating_avg: 4.8, total_rides_completed: 10 }], error: null }
+        : { data: null, error: null })) as never);
+    return { vehicleChain };
+  }
+
+  afterEach(() => {
+    mockRpc.mockReset();
+    mockFrom.mockImplementation(() => createMockQueryChain());
+  });
+
+  it('reads the vehicle the ride records, not any active vehicle of the driver', async () => {
+    const { vehicleChain } = wire({ ...baseRide, vehicle_id: AUTO_ID });
+    const result = await rideService.getRideWithDriver(RIDE_ID);
+    expect(vehicleChain.eq).toHaveBeenCalledWith('id', AUTO_ID);
+    expect(vehicleChain.eq).not.toHaveBeenCalledWith('driver_id', DRIVER_ID);
+    expect(result?.vehicle_plate).toBe('A222222');
+  });
+
+  it('shows no vehicle when the ride records none', async () => {
+    const { vehicleChain } = wire({ ...baseRide, vehicle_id: null });
+    const result = await rideService.getRideWithDriver(RIDE_ID);
+    expect(vehicleChain.maybeSingle).not.toHaveBeenCalled();
+    expect(result?.vehicle_plate).toBeNull();
+  });
+
+  it('falls back to the driver active vehicle before 00713 (no vehicle_id column)', async () => {
+    const { vehicleChain } = wire({ ...baseRide });
+    const result = await rideService.getRideWithDriver(RIDE_ID);
+    expect(vehicleChain.eq).toHaveBeenCalledWith('driver_id', DRIVER_ID);
+    expect(vehicleChain.eq).toHaveBeenCalledWith('is_active', true);
+    expect(result?.vehicle_plate).toBe('A222222');
+  });
+});
+
+describe('rideService.getRideWithDriver — the driver of a finished ride older than a day (TG-149)', () => {
+  const RIDE_ID = UUID.RIDE_1;
+  const baseRide = {
+    id: RIDE_ID,
+    customer_id: UUID.USER_1,
+    driver_id: UUID.DRIVER_1,
+    status: 'completed',
+    created_at: '2026-11-01T12:00:00Z',
+    pickup_lat: 23.1352,
+    pickup_lng: -82.3597,
+    dropoff_lat: 23.143,
+    dropoff_lng: -82.383,
+  };
+  type RpcAnswer = { data: unknown; error: unknown } | 'throw';
+
+  // get_assigned_driver_info answers [] (the ride is older than its 24-hour window) unless told
+  // otherwise; get_finished_ride_driver answers `finished`.
+  function wire(ride: Record<string, unknown>, finished: RpcAnswer, assigned: unknown[] = []) {
+    const rideChain = createMockQueryChain({ data: ride, error: null });
+    const vehicleChain = createMockQueryChain({
+      data: { make: 'Lada', model: '2107', color: 'Blanco', plate_number: 'A222222', photo_url: null, year: 1990 },
+      error: null,
+    });
+    const emptyChain = createMockQueryChain({ data: null, error: null });
+    mockFrom.mockImplementation(((table: string) =>
+      table === 'rides' ? rideChain : table === 'vehicles' ? vehicleChain : emptyChain) as never);
+    mockRpc.mockImplementation(((fn: string) => {
+      if (fn === 'get_assigned_driver_info') return createMockQueryChain({ data: assigned, error: null });
+      if (fn === 'get_finished_ride_driver') {
+        if (finished === 'throw') throw new Error('Failed to fetch');
+        return createMockQueryChain(finished);
+      }
+      return createMockQueryChain({ data: null, error: null });
+    }) as never);
+    return { vehicleChain };
+  }
+  const rpcNames = () => mockRpc.mock.calls.map((c) => c[0]);
+  const DRIVER_ROW = { driver_user_id: UUID.USER_2, driver_display_name: 'Carlos H.' };
+
+  afterEach(() => {
+    mockRpc.mockReset();
+    mockFrom.mockImplementation(() => createMockQueryChain());
+    vi.restoreAllMocks();
+  });
+
+  it('gives the rider the driver id and first name + initial of her completed ride', async () => {
+    const { vehicleChain } = wire(baseRide, { data: [DRIVER_ROW], error: null });
+    const result = await rideService.getRideWithDriver(RIDE_ID);
+    expect(mockRpc).toHaveBeenCalledWith('get_finished_ride_driver', { p_ride_id: RIDE_ID });
+    expect(result?.driver_user_id).toBe(UUID.USER_2);
+    expect(result?.driver_name).toBe('Carlos H.');
+    // Only what rating, lost items and blocking need: no phone, rating, avatar or vehicle.
+    expect(result?.driver_phone).toBeNull();
+    expect(result?.driver_masked_phone).toBeNull();
+    expect(result?.driver_rating).toBeNull();
+    expect(result?.driver_avatar_url).toBeNull();
+    expect(result?.vehicle_plate).toBeNull();
+    expect(vehicleChain.maybeSingle).not.toHaveBeenCalled();
+    expect(rpcNames()).not.toContain('get_ride_contact_info');
+    expect(rpcNames()).not.toContain('get_ride_party_profiles');
+  });
+
+  it('does the same for a disputed ride', async () => {
+    wire({ ...baseRide, status: 'disputed' }, { data: [DRIVER_ROW], error: null });
+    const result = await rideService.getRideWithDriver(RIDE_ID);
+    expect(result?.driver_user_id).toBe(UUID.USER_2);
+    expect(result?.driver_name).toBe('Carlos H.');
+  });
+
+  it.each(['accepted', 'in_progress', 'canceled'])('does not ask for a %s ride', async (status) => {
+    wire({ ...baseRide, status }, { data: [DRIVER_ROW], error: null });
+    const result = await rideService.getRideWithDriver(RIDE_ID);
+    expect(rpcNames()).not.toContain('get_finished_ride_driver');
+    expect(result?.driver_user_id).toBeNull();
+    expect(result?.driver_name).toBeNull();
+  });
+
+  it('keeps the full 24-hour path when get_assigned_driver_info still answers', async () => {
+    wire(baseRide, { data: [DRIVER_ROW], error: null },
+      [{ user_id: UUID.USER_3, rating_avg: 4.8, total_rides_completed: 10 }]);
+    const result = await rideService.getRideWithDriver(RIDE_ID);
+    expect(rpcNames()).not.toContain('get_finished_ride_driver');
+    expect(result?.driver_user_id).toBe(UUID.USER_3);
+    expect(result?.driver_rating).toBe(4.8);
+  });
+
+  it('keeps the id when the driver name has no letter', async () => {
+    wire(baseRide, { data: [{ driver_user_id: UUID.USER_2, driver_display_name: null }], error: null });
+    const result = await rideService.getRideWithDriver(RIDE_ID);
+    expect(result?.driver_user_id).toBe(UUID.USER_2);
+    expect(result?.driver_name).toBeNull();
+  });
+
+  it('shows the ride without a driver, silently, before 00734 is applied (PGRST202)', async () => {
+    const warn = vi.spyOn(logger, 'warn');
+    wire(baseRide, {
+      data: null,
+      error: { code: 'PGRST202', message: 'Could not find the function public.get_finished_ride_driver(p_ride_id) in the schema cache' },
+    });
+    const result = await rideService.getRideWithDriver(RIDE_ID);
+    expect(result?.id).toBe(RIDE_ID);
+    expect(result?.driver_user_id).toBeNull();
+    expect(result?.driver_name).toBeNull();
+    expect(warn).not.toHaveBeenCalledWith('get_finished_ride_driver_failed', expect.anything());
+  });
+
+  it('logs any other error and still shows the ride', async () => {
+    const warn = vi.spyOn(logger, 'warn');
+    wire(baseRide, { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } });
+    const result = await rideService.getRideWithDriver(RIDE_ID);
+    expect(result?.driver_user_id).toBeNull();
+    expect(warn).toHaveBeenCalledWith('get_finished_ride_driver_failed', expect.objectContaining({ rideId: RIDE_ID }));
+  });
+
+  it('shows the ride when the call itself fails', async () => {
+    wire(baseRide, 'throw');
+    const result = await rideService.getRideWithDriver(RIDE_ID);
+    expect(result?.id).toBe(RIDE_ID);
+    expect(result?.driver_user_id).toBeNull();
+  });
+
+  it('ignores an answer without a driver (another rider, a stranger: the function returns nothing)', async () => {
+    wire(baseRide, { data: [], error: null });
+    const result = await rideService.getRideWithDriver(RIDE_ID);
+    expect(result?.driver_user_id).toBeNull();
+    expect(result?.driver_name).toBeNull();
+  });
+});
+
+describe('rideService.getReceiptData: only a charged ride has a receipt (TG-123)', () => {
+  afterEach(() => {
+    mockFrom.mockImplementation(() => createMockQueryChain());
+  });
+
+  it.each(['canceled', 'searching', 'in_progress'])('refuses a %s ride instead of printing its estimate', async (status) => {
+    const chain = createMockQueryChain({
+      data: { id: UUID.RIDE_1, status, final_fare_cup: null, estimated_fare_cup: 6384, created_at: '2026-11-27T11:50:00Z' },
+      error: null,
+    });
+    mockFrom.mockImplementation((() => chain) as never);
+    await expect(rideService.getReceiptData(UUID.RIDE_1, 'passenger')).rejects.toThrow('RIDE_NOT_CHARGED');
+  });
+});
+
+describe('rideService.getReceiptData — plate of the ride vehicle (00713)', () => {
+  const AUTO_ID = 'c0000000-0000-4000-8000-000000000002';
+  const ride = {
+    id: UUID.RIDE_1, status: 'completed', customer_id: UUID.USER_1, driver_id: UUID.DRIVER_1, service_type: 'auto_standard',
+    payment_method: 'cash', pickup_address: 'A', dropoff_address: 'B', final_fare_cup: 1000,
+    estimated_fare_cup: 1000, final_fare_trc: 1000, estimated_fare_trc: 1000, discount_amount_cup: 0,
+    surge_multiplier: 1, tip_amount: 0, exchange_rate_usd_cup: null, actual_distance_m: 1000,
+    estimated_distance_m: 1000, actual_duration_s: 300, estimated_duration_s: 300,
+    completed_at: '2026-11-27T12:00:00Z', created_at: '2026-11-27T11:50:00Z',
+  };
+
+  function wire(rideVehicle: { data: unknown; error: unknown }) {
+    const rideChain = createMockQueryChain({ data: ride, error: null });
+    const rideVehicleChain = createMockQueryChain(rideVehicle);
+    const vehicleChain = createMockQueryChain({ data: { plate_number: 'A222222' }, error: null });
+    const profileChain = createMockQueryChain({
+      data: { user_id: UUID.USER_2, vehicles: [{ plate_number: 'M111111' }] }, error: null,
+    });
+    const emptyChain = createMockQueryChain({ data: null, error: null });
+    let rideCalls = 0;
+    mockFrom.mockImplementation(((table: string) => {
+      if (table === 'rides') return rideCalls++ === 0 ? rideChain : rideVehicleChain;
+      if (table === 'vehicles') return vehicleChain;
+      if (table === 'driver_profiles') return profileChain;
+      return emptyChain;
+    }) as never);
+    return { vehicleChain };
+  }
+
+  afterEach(() => {
+    mockFrom.mockImplementation(() => createMockQueryChain());
+  });
+
+  async function passengerPlate() {
+    const data = await rideService.getReceiptData(UUID.RIDE_1, 'passenger');
+    assert(data.variant === 'passenger');
+    return data.vehiclePlate;
+  }
+
+  it('prints the plate of the vehicle the ride records', async () => {
+    const { vehicleChain } = wire({ data: { vehicle_id: AUTO_ID }, error: null });
+    expect(await passengerPlate()).toBe('A222222');
+    expect(vehicleChain.eq).toHaveBeenCalledWith('id', AUTO_ID);
+  });
+
+  it('prints no plate when the ride records no vehicle', async () => {
+    wire({ data: { vehicle_id: null }, error: null });
+    expect(await passengerPlate()).toBeNull();
+  });
+
+  it('falls back to the driver vehicle before 00713 (the column does not exist)', async () => {
+    wire({ data: null, error: { code: '42703', message: 'column rides.vehicle_id does not exist' } });
+    expect(await passengerPlate()).toBe('M111111');
+  });
+
+  it('prints no plate on any other error, never the driver vehicle', async () => {
+    wire({ data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } });
+    expect(await passengerPlate()).toBeNull();
   });
 });

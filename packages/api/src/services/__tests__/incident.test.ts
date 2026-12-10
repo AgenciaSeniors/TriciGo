@@ -160,6 +160,71 @@ describe('incidentService', () => {
   });
 
   // ==================== getIncidentsForRide ====================
+  // ==================== reportRideDriver ====================
+  // The rider reports their driver from the app's chat or the web's chat and
+  // ride detail (TG-18): one payload for every surface.
+  describe('reportRideDriver', () => {
+    // clearAllMocks keeps a queued mockReturnValueOnce: reset it so a failing
+    // case here cannot hand its insert chain to the next describe.
+    beforeEach(() => mockFrom.mockReset());
+
+    function mockInsertChain(result: { data: unknown; error: unknown }) {
+      const mockSingle = vi.fn().mockResolvedValue(result);
+      const mockSelect = vi.fn(() => ({ single: mockSingle }));
+      const mockInsert = vi.fn(() => ({ select: mockSelect }));
+      mockFrom.mockReturnValueOnce({ insert: mockInsert });
+      return mockInsert;
+    }
+
+    it('files a driver_behavior report against the driver, from the chat', async () => {
+      const mockInsert = mockInsertChain({ data: { id: 'inc-9' }, error: null });
+      const result = await incidentService.reportRideDriver({
+        rideId: 'r-1',
+        reporterId: 'rider-1',
+        driverUserId: 'driver-user-1',
+        origin: 'chat',
+      });
+      expect(mockFrom).toHaveBeenCalledWith('incident_reports');
+      expect(mockInsert).toHaveBeenCalledWith({
+        ride_id: 'r-1',
+        reported_by: 'rider-1',
+        against_user_id: 'driver-user-1',
+        type: 'driver_behavior',
+        severity: 'medium',
+        description: 'Reportado por el pasajero desde el chat del viaje.',
+        status: 'open',
+      });
+      expect(result).toEqual({ id: 'inc-9' });
+    });
+
+    it('says the report came from the ride detail', async () => {
+      const mockInsert = mockInsertChain({ data: { id: 'inc-10' }, error: null });
+      await incidentService.reportRideDriver({
+        rideId: 'r-2',
+        reporterId: 'rider-1',
+        driverUserId: 'driver-user-2',
+        origin: 'ride_detail',
+      });
+      expect(mockInsert).toHaveBeenCalledWith(expect.objectContaining({
+        ride_id: 'r-2',
+        against_user_id: 'driver-user-2',
+        type: 'driver_behavior',
+        description: 'Reportado por el pasajero desde el detalle del viaje.',
+      }));
+    });
+
+    it('throws what the server answers', async () => {
+      const err = { message: 'not a party of this ride', code: 'P0001' };
+      mockInsertChain({ data: null, error: err });
+      await expect(incidentService.reportRideDriver({
+        rideId: 'r-3',
+        reporterId: 'rider-1',
+        driverUserId: 'driver-user-3',
+        origin: 'chat',
+      })).rejects.toEqual(err);
+    });
+  });
+
   describe('getIncidentsForRide', () => {
     it('returns incidents for a ride', async () => {
       const mockIncidents = [

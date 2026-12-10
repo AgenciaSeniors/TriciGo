@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { computeCacheKey, cubaProximity, googlePlacesAutocomplete } from './google.ts';
+import { computeCacheKey, cubaProximity, cubanPlaceText, googlePlacesAutocomplete, type AddressComponent } from './google.ts';
 
 // QA round 3 (2026-11-20):
 //   R3-04: "Vedado" came back as "Vedado, Havana, Cuba". The autocomplete call
@@ -14,13 +16,27 @@ interface FakePlace {
   mainText: string;
   types: string[];
   address: string;
+  /** Google's address components. Only the ones the function reads. */
+  components?: AddressComponent[];
   lat?: number;
   lng?: number;
 }
 
+/** The components of a house on a street, as Google sends them. */
+const house = (number: string, route: string, short = route): AddressComponent[] => [
+  { longText: number, shortText: number, types: ['street_number'] },
+  ...street(route, short),
+];
+const street = (route: string, short = route): AddressComponent[] => [
+  { longText: route, shortText: short, types: ['route'] },
+  { longText: 'La Habana', shortText: 'La Habana', types: ['locality', 'political'] },
+  { longText: 'Cuba', shortText: 'CU', types: ['country', 'political'] },
+];
+const postalCode = (code: string): AddressComponent => ({ longText: code, shortText: code, types: ['postal_code'] });
+
 function stubGoogle(places: FakePlace[]) {
   const calls: string[] = [];
-  const fetchMock = vi.fn(async (input: string | URL) => {
+  const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
     const url = String(input);
     calls.push(url);
     if (url.endsWith('places:autocomplete')) {
@@ -44,6 +60,9 @@ function stubGoogle(places: FakePlace[]) {
       JSON.stringify({
         location: { latitude: place.lat ?? 23.1366, longitude: place.lng ?? -82.3923 },
         formattedAddress: place.address,
+        // Google answers only the fields of the mask.
+        ...(new Headers(init?.headers).get('X-Goog-FieldMask')?.split(',').includes('addressComponents')
+          ? { addressComponents: place.components ?? [] } : {}),
       }),
       { status: 200 },
     );
@@ -195,5 +214,131 @@ describe('national Google request', () => {
       rectangle: { low: { latitude: 19.5, longitude: -85 }, high: { latitude: 23.5, longitude: -74 } },
     });
     expect(body).not.toHaveProperty('locationBias');
+  });
+});
+
+// TG-105 (screen audit 2026-12-08): Plus codes and Google's international
+// address order reached the search list and Recientes.
+describe('googlePlacesAutocomplete cleans the address (TG-105)', () => {
+  it('a Plus code instead of a street: "Cerca de <town>", flagged, and the name stays', async () => {
+    stubGoogle([
+      { placeId: 'fortuna', mainText: 'Café Fortuna', types: ['cafe'], address: '4JG2+X45, La Habana, Cuba' },
+      { placeId: 'a', mainText: '4JG2+X46', types: ['plus_code'], address: '4JG2+X46, El Jamal, Cuba' },
+      { placeId: 'b', mainText: 'Finca El Mangal', types: ['restaurant'], address: '4JG2+X47' },
+      { placeId: 'c', mainText: '4JVC+HR3', types: ['plus_code'], address: '4JVC+HR3', lat: 20.35, lng: -74.5 },
+    ]);
+    const out = await googlePlacesAutocomplete('fortuna', CONFIG);
+    expect(out.map((r) => [r.place_name, r.address])).toEqual([
+      // Cross-review round 5: never the town alone, which the ride would keep.
+      ['Café Fortuna', 'Cerca de La Habana'],
+      ['Cerca de El Jamal', 'Cerca de El Jamal'],
+      ['Finca El Mangal', 'Finca El Mangal'],
+      // Nothing but the point: the row stays, as something the server resolves.
+      ['20.35000, -74.50000', '20.35000, -74.50000'],
+    ]);
+    expect(out.every((r) => r.addressNeedsStreet)).toBe(true);
+  });
+
+  it('sends Google\'s own text along, for the app to compare the rows by', async () => {
+    stubGoogle([{ placeId: 'c402', mainText: '402 Cuba', types: ['street_address'], address: '402 Cuba, La Habana, Cuba', components: house('402', 'Cuba') }]);
+    const [r] = await googlePlacesAutocomplete('cuba 402', CONFIG);
+    expect(r?.received).toEqual({ place_name: '402 Cuba', address: '402 Cuba, La Habana, Cuba' });
+  });
+
+  it('writes "402 Cuba" the Cuban way, name and address, because Google says Cuba is the street', async () => {
+    stubGoogle([{ placeId: 'c402', mainText: '402 Cuba', types: ['street_address', 'geocode'], address: '402 Cuba, La Habana, Cuba', components: house('402', 'Cuba') }]);
+    const out = await googlePlacesAutocomplete('cuba 402', CONFIG);
+    expect(out[0]?.place_name).toBe('Calle Cuba #402');
+    expect(out[0]?.address).toBe('Calle Cuba #402, La Habana');
+    expect(out[0]?.addressNeedsStreet).toBeUndefined();
+  });
+
+  it('keeps the street that follows a Plus code, and does not flag the row', async () => {
+    stubGoogle([{ placeId: 'c100', mainText: 'Taller Calle 100', types: ['car_repair', 'point_of_interest', 'establishment'], address: '4JG2+X45, Calle 100, La Habana 10100, Cuba', components: [...street('Calle 100'), postalCode('10100')] }]);
+    const [r] = await googlePlacesAutocomplete('calle 100', CONFIG);
+    expect(r?.address).toBe('Calle 100, La Habana');
+    expect(r?.addressNeedsStreet).toBeUndefined();
+  });
+});
+
+// Cross-review rounds 1 to 6 each found a text that a rule read wrongly. The
+// text does not say whether "N NAME" is a house or a name; Google does.
+describe('cubanPlaceText: only Google says which word is the street (TG-105)', () => {
+  const VENUE = ['cafe', 'food', 'point_of_interest', 'establishment'];
+  const ADDRESS = ['premise', 'geocode'];
+  const text = (mainText: string, formattedAddress: string, types: string[], addressComponents: AddressComponent[]) => {
+    const { name, address } = cubanPlaceText({ mainText, formattedAddress, types, addressComponents });
+    return [name, address];
+  };
+
+  it('a venue keeps its name, and its own house number (round 6: "212 Cafe" on Obispo 55)', () => {
+    expect(text('212 Cafe', '55 Obispo, La Habana, Cuba', VENUE, house('55', 'Obispo'))).toEqual(['212 Cafe', 'Calle Obispo #55, La Habana']);
+    expect(text('212 Cafe', '212 Cafe, Obispo, La Habana, Cuba', VENUE, street('Obispo'))).toEqual(['212 Cafe', '212 Cafe, Obispo, La Habana']);
+    expect(text("304 O'Reilly", "304 O'Reilly, La Habana, Cuba", VENUE, house('304', "O'Reilly"))).toEqual(["304 O'Reilly", "Calle O'Reilly #304, La Habana"]);
+    // Round 7: a venue called like its own house.
+    expect(text('1830', '1830 Malecón, La Habana, Cuba', VENUE, house('1830', 'Malecón'))).toEqual(['1830', 'Malecón #1830, La Habana']);
+    expect(text('1830', '1830 Malecón, La Habana, Cuba', ['geocode', ...VENUE], house('1830', 'Malecón'))[0]).toBe('1830');
+    expect(text('402', '402 Cuba, La Habana, Cuba', ADDRESS, house('402', 'Cuba'))).toEqual(['', 'Calle Cuba #402, La Habana']);
+    expect(text('254', '254, La Habana', ['geocode'], street('254'))).toEqual(['', '254, La Habana']);
+    expect(text('1910 Restaurante & Bar', '143 Mártires, Holguín, Cuba', VENUE, house('143', 'Mártires'))).toEqual(['1910 Restaurante & Bar', 'Calle Mártires #143, Holguín']);
+  });
+
+  it('a building called by a number is not a house number, though Google gives both the same types', () => {
+    // Two rows of the real cache, both typed `geocode`.
+    expect(text('18 Plantas', '18 Plantas, Avenida XX Aniversario, Holguín, Cuba', ADDRESS, street('Avenida XX Aniversario')))
+      .toEqual(['18 Plantas', '18 Plantas, Avenida XX Aniversario, Holguín']);
+    expect(text('161 Neptuno', '161 Neptuno, La Habana', ADDRESS, house('161', 'Neptuno'))).toEqual(['Calle Neptuno #161', 'Calle Neptuno #161, La Habana']);
+  });
+
+  it('a barrio or a municipality after the house changes nothing', () => {
+    expect(text('402 Santa Catalina', '402 Santa Catalina, San Rafael, La Habana, Cuba', ADDRESS, house('402', 'Santa Catalina')))
+      .toEqual(['Calle Santa Catalina #402', 'Calle Santa Catalina #402, San Rafael, La Habana']);
+    expect(text('402 Santa Catalina', '402 Santa Catalina, 10 de Octubre, La Habana, Cuba', ADDRESS, house('402', 'Santa Catalina')))
+      .toEqual(['Calle Santa Catalina #402', 'Calle Santa Catalina #402, 10 de Octubre, La Habana']);
+    expect(text('283 Carretera del Wajay', 'Calle 264 Entre 269 Y, 283 Carr. del Wajay, La Habana, Cuba', ADDRESS, house('283', 'Carretera del Wajay', 'Carr. del Wajay')))
+      .toEqual(['Carretera del Wajay #283', 'Calle 264 Entre 269 Y, Carretera del Wajay #283, La Habana']);
+  });
+
+  it('the number the rider typed, when Google only found the street', () => {
+    expect(text("10 O'Reilly", "O'Reilly, La Habana", ['route'], street("O'Reilly"))).toEqual(["Calle O'Reilly #10", "O'Reilly, La Habana"]);
+    expect(text('28 Calle 49-C', 'C. 49-C, La Habana', ['route'], street('Calle 49-C', 'C. 49-C'))).toEqual(['Calle 49-C #28', 'Calle 49-C, La Habana']);
+  });
+
+  it('a street with a number in its own name stays as it is', () => {
+    for (const name of ['10 de Octubre', '17 D', '229 A', '5ta Avenida']) {
+      expect(text(name, `${name}, La Habana, Cuba`, ['route'], street(name))).toEqual([name, `${name}, La Habana`]);
+    }
+    expect(text('674 Avenida 10 de Octubre', '674 Av. 10 de Octubre, La Habana', ADDRESS, house('674', 'Avenida 10 de Octubre', 'Av. 10 de Octubre')))
+      .toEqual(['Avenida 10 de Octubre #674', 'Avenida 10 de Octubre #674, La Habana']);
+    expect(text('402 5ta Avenida', '402 5ta Avenida, La Habana', ADDRESS, house('402', '5ta Avenida'))).toEqual(['5ta Avenida #402', '5ta Avenida #402, La Habana']);
+  });
+
+  it('without components nothing moves', () => {
+    expect(text('402 Cuba', '402 Cuba, La Habana, Cuba', ADDRESS, [])).toEqual(['402 Cuba', '402 Cuba, La Habana']);
+  });
+
+  it('only the postal code Google names goes out, never a five-digit house', () => {
+    expect(text('54 San Ignacio', '4JRX+G4W, 54 San Ignacio, La Habana 10100, Cuba', ADDRESS, [...house('54', 'San Ignacio'), postalCode('10100')]))
+      .toEqual(['Calle San Ignacio #54', 'Calle San Ignacio #54, La Habana']);
+    expect(text('Casa de Ana', 'Avenida 51 No. 12207, Marianao, 11500, Cuba', VENUE, [...street('Avenida 51'), postalCode('11500')]))
+      .toEqual(['Casa de Ana', 'Avenida 51 No. 12207, Marianao']);
+  });
+
+  it('a Plus code without a street component needs its street line; one with it does not', () => {
+    const needs = (formattedAddress: string, addressComponents: AddressComponent[]) =>
+      cubanPlaceText({ mainText: 'Café Fortuna', formattedAddress, types: VENUE, addressComponents }).needsStreet;
+    expect(needs('4JG2+X45, La Habana, Cuba', [])).toBe(true);
+    expect(needs('4JG2+X45, Plaza de la Revolución, La Habana, Cuba', [])).toBe(true);
+    expect(needs('4JG2+X45, San Rafael, La Habana, Cuba', street('San Rafael'))).toBe(false);
+    expect(needs('Calle O, La Habana, Cuba', street('Calle O'))).toBe(false);
+  });
+});
+
+describe('address-text.ts stays the same as @tricigo/utils (TG-105 mirror)', () => {
+  it('is the same code apart from the header', () => {
+    const body = (src: string) => src.slice(src.indexOf('/**\n * One Open Location Code'));
+    const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
+    expect(body(read('./address-text.ts')).length).toBeGreaterThan(1000);
+    expect(body(read('./address-text.ts'))).toBe(body(read('../../../../packages/utils/src/addressText.ts')));
   });
 });

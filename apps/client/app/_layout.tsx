@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect } from 'react';
 import { Stack, useSegments, useRouter, useNavigationContainerRef } from 'expo-router';
 import { View, ActivityIndicator, Platform, Alert, LogBox, AppState } from 'react-native';
-import { useColorScheme } from 'nativewind';
 import { useFonts } from 'expo-font';
 import {
   Montserrat_400Regular,
@@ -24,12 +23,13 @@ import {
 import * as SplashScreen from 'expo-splash-screen';
 import { AppProviders } from '@/providers/app-providers';
 import { useAuthStore } from '@/stores/auth.store';
-import { useThemeStore, useSystemThemeSync } from '@/stores/theme.store';
+import { useThemeStore } from '@/stores/theme.store';
+import { useThemeSync } from '@/stores/themeSync';
 import { ErrorBoundary } from '@tricigo/ui/ErrorBoundary';
 import { DemoBanner } from '@/components/DemoBanner';
 import { AnimatedSplash } from '@/components/AnimatedSplash';
 import { colors } from '@tricigo/theme';
-import { getSupabaseClient } from '@tricigo/api';
+import { getSupabaseClient, installServerClock } from '@tricigo/api';
 import { initSentry, Sentry } from '@/lib/sentry';
 import { ensureMapboxToken } from '@/lib/mapbox';
 import Toast from 'react-native-toast-message';
@@ -48,6 +48,11 @@ try { setupRuntimeLogging(); } catch { /* setup failed — non-fatal */ }
 
 // Initialize Sentry as early as possible (safe for web)
 try { initSentry(); } catch { /* Sentry init failed — non-fatal */ }
+
+// The times the app works out from "now" ("Llegas ~1:28 a. m.", "hace 5 min")
+// read the server's clock: a phone set by hand an hour forward on 2026-11-01
+// reads UTC an hour ahead (QA R9-04). See installServerClock in @tricigo/api.
+installServerClock();
 
 // DEBUG-only global error handler — shows an Alert with crash details to aid
 // local debugging. Gated to __DEV__ so production users never see a raw
@@ -91,14 +96,9 @@ function RootNavigator() {
   const isLoading = useAuthStore((s) => s.isLoading);
   const segments = useSegments();
 
-  // Dark mode: sync NativeWind color scheme with theme store
+  // Dark mode: sync NativeWind and the phone's appearance with the theme store
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
-  const { setColorScheme } = useColorScheme();
-  useSystemThemeSync();
-
-  useEffect(() => {
-    setColorScheme(resolvedScheme);
-  }, [resolvedScheme, setColorScheme]);
+  useThemeSync();
 
   // Re-initialize Mapbox after React mounts — belt + suspenders with
   // the module-level call above.

@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import { Suspense } from 'react';
 import localFont from 'next/font/local';
 import './globals.css';
 import { I18nProvider } from './providers';
@@ -8,9 +7,11 @@ import { WebFooter } from './web-footer';
 import { JsonLd } from '../components/JsonLd';
 import { siteJsonLd } from '../lib/siteJsonLd';
 import { siteMetadata } from '../lib/siteMetadata';
+import { THEME_SCRIPT } from '../lib/themeScript';
 import { DemoBanner } from '../components/DemoBanner';
 import { WebOfflineBanner } from '../components/WebOfflineBanner';
 import { ActiveRideBanner } from '../components/ActiveRideBanner';
+import { CookieConsent } from '../components/CookieConsent';
 
 // Self-hosted Montserrat (variable font, latin subset) instead of
 // next/font/google. The deployed standalone build was NOT baking the Google
@@ -34,8 +35,12 @@ export const metadata: Metadata = siteMetadata;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="es" className={montserrat.variable}>
+    // THEME_SCRIPT adds data-theme before React hydrates, so <html> never matches
+    // the server's attributes; the suppression covers this element only.
+    <html lang="es" className={montserrat.variable} suppressHydrationWarning>
       <head>
+        {/* First: the theme is set before anything paints (TG-125, lib/themeScript.ts). */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
         {siteJsonLd.map((block) => (
           <JsonLd key={block['@id']} data={block} />
         ))}
@@ -52,13 +57,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           {/* The rider's ride in progress, from any page: closing /track/<id>
               no longer loses it. Inside I18nProvider for useAuth and t(). */}
           <ActiveRideBanner />
-          {/* Suspense boundary so pages that read useSearchParams() (login,
-              wallet, gift, corporate…) don't trigger the CSR-bailout build
-              error now that the whole site is server-rendered. Pages that don't
-              suspend (home, blog, transporte, legal) still render fully in the
-              static HTML. */}
-          <Suspense fallback={null}>{children}</Suspense>
+          {/* No Suspense boundary here (TG-16): above every page it made each
+              notFound() answer 200. The pages that read useSearchParams()
+              have their own boundary in their segment's layout.tsx, and
+              `next build` fails if one is missing. */}
+          {children}
           <WebFooter />
+          {/* The cookie banner; PostHog loads only after "Aceptar" (TG-16). */}
+          <CookieConsent />
         </I18nProvider>
       </body>
     </html>

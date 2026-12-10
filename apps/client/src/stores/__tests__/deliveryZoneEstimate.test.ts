@@ -43,7 +43,7 @@ const airportQuote = {
 
 beforeEach(() => {
   useRideStore.setState(INITIAL_STATE, true);
-  store().setAllFareEstimates({ auto_standard: airportQuote });
+  store().setFare('auto_standard', airportQuote);
 });
 
 describe('delivery from the airport', () => {

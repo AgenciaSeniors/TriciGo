@@ -519,47 +519,47 @@ export function getManeuverLabel(
   exit?: number,
 ): string {
   const street = streetName?.trim() ?? '';
-  const onto = street ? ` ${t('nav.onto', { defaultValue: 'por' })} ${street}` : '';
+  const onto = street ? ` ${t('driver:nav.onto', { defaultValue: 'por' })} ${street}` : '';
   const side = modifier.includes('left')
-    ? t('nav.left', { defaultValue: 'izquierda' })
+    ? t('driver:nav.left', { defaultValue: 'izquierda' })
     : modifier.includes('right')
-      ? t('nav.right', { defaultValue: 'derecha' })
+      ? t('driver:nav.right', { defaultValue: 'derecha' })
       : '';
-  const keepGoing = t('nav.continue_plain', { defaultValue: 'Continúa' });
+  const keepGoing = t('driver:nav.continue_plain', { defaultValue: 'Continúa' });
 
   if (type === 'arrive') {
-    return t('nav.arrive', { defaultValue: 'Llegaste a tu destino' });
+    return t('driver:nav.arrive', { defaultValue: 'Llegaste a tu destino' });
   }
   if (type === 'depart') {
     return street
-      ? t('nav.depart_on', { street, defaultValue: `Dirígete por ${street}` })
-      : t('nav.depart', { defaultValue: 'Inicia el recorrido' });
+      ? t('driver:nav.depart_on', { street })
+      : t('driver:nav.depart', { defaultValue: 'Inicia el recorrido' });
   }
   if (type === 'roundabout' || type === 'rotary') {
     if (exit != null && exit > 0) {
       return street
-        ? t('nav.roundabout_exit_onto', { exit, street, defaultValue: `En la rotonda, toma la salida ${exit} hacia ${street}` })
-        : t('nav.roundabout_exit', { exit, defaultValue: `En la rotonda, toma la salida ${exit}` });
+        ? t('driver:nav.roundabout_exit_onto', { exit, street })
+        : t('driver:nav.roundabout_exit', { exit });
     }
     return side
-      ? `${t('nav.roundabout_side', { side, defaultValue: `En la rotonda, gira a la ${side}` })}${onto}`
-      : `${t('nav.roundabout', { defaultValue: 'En la rotonda, continúa' })}${onto}`;
+      ? `${t('driver:nav.roundabout_side', { side })}${onto}`
+      : `${t('driver:nav.roundabout', { defaultValue: 'En la rotonda, continúa' })}${onto}`;
   }
   if (type === 'fork') {
-    return side ? `${t('nav.fork_side', { side, defaultValue: `Mantente a la ${side}` })}${onto}` : `${keepGoing}${onto}`;
+    return side ? `${t('driver:nav.fork_side', { side })}${onto}` : `${keepGoing}${onto}`;
   }
   if (type === 'merge') {
     return side
-      ? `${t('nav.merge_side', { side, defaultValue: `Incorpórate a la ${side}` })}${onto}`
-      : `${t('nav.merge', { defaultValue: 'Incorpórate' })}${onto}`;
+      ? `${t('driver:nav.merge_side', { side })}${onto}`
+      : `${t('driver:nav.merge', { defaultValue: 'Incorpórate' })}${onto}`;
   }
   if (type === 'end of road') {
-    return side ? `${t('nav.end_of_road_side', { side, defaultValue: `Al final de la calle, gira a la ${side}` })}${onto}` : `${keepGoing}${onto}`;
+    return side ? `${t('driver:nav.end_of_road_side', { side })}${onto}` : `${keepGoing}${onto}`;
   }
   if (type === 'on ramp' || type === 'off ramp') {
     return side
-      ? `${t('nav.ramp_side', { side, defaultValue: `Toma la salida a la ${side}` })}${onto}`
-      : `${t('nav.ramp', { defaultValue: 'Toma la salida' })}${onto}`;
+      ? `${t('driver:nav.ramp_side', { side })}${onto}`
+      : `${t('driver:nav.ramp', { defaultValue: 'Toma la salida' })}${onto}`;
   }
   if (type === 'new name' || type === 'notification') {
     return `${keepGoing}${onto}`;
@@ -567,14 +567,14 @@ export function getManeuverLabel(
 
   const direction = (() => {
     switch (modifier) {
-      case 'left': return t('nav.turn_left', { defaultValue: 'Gira a la izquierda' });
-      case 'sharp left': return t('nav.sharp_left', { defaultValue: 'Gira cerrado a la izquierda' });
-      case 'slight left': return t('nav.slight_left', { defaultValue: 'Gira ligeramente a la izquierda' });
-      case 'right': return t('nav.turn_right', { defaultValue: 'Gira a la derecha' });
-      case 'sharp right': return t('nav.sharp_right', { defaultValue: 'Gira cerrado a la derecha' });
-      case 'slight right': return t('nav.slight_right', { defaultValue: 'Gira ligeramente a la derecha' });
-      case 'uturn': return t('nav.uturn', { defaultValue: 'Haz un giro en U' });
-      case 'straight': return t('nav.continue', { defaultValue: 'Continúa recto' });
+      case 'left': return t('driver:nav.turn_left', { defaultValue: 'Gira a la izquierda' });
+      case 'sharp left': return t('driver:nav.sharp_left', { defaultValue: 'Gira cerrado a la izquierda' });
+      case 'slight left': return t('driver:nav.slight_left', { defaultValue: 'Gira ligeramente a la izquierda' });
+      case 'right': return t('driver:nav.turn_right', { defaultValue: 'Gira a la derecha' });
+      case 'sharp right': return t('driver:nav.sharp_right', { defaultValue: 'Gira cerrado a la derecha' });
+      case 'slight right': return t('driver:nav.slight_right', { defaultValue: 'Gira ligeramente a la derecha' });
+      case 'uturn': return t('driver:nav.uturn', { defaultValue: 'Haz un giro en U' });
+      case 'straight': return t('driver:nav.continue', { defaultValue: 'Continúa recto' });
       default: return null;
     }
   })();
