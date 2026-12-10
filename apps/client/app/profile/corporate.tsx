@@ -190,8 +190,8 @@ export default function CorporateProfileScreen() {
   const handleRemoveEmployee = (empUserId: string, empName: string) => {
     if (!expandedAccountId) return;
     Alert.alert(
-      t('corporate.remove_employee_title', { defaultValue: 'Remover empleado' }),
-      t('corporate.remove_employee_confirm', { defaultValue: 'Remover a {{name}}?', name: empName }),
+      t('corporate.remove_employee_title', { defaultValue: 'Quitar empleado' }),
+      t('corporate.remove_employee_confirm', { defaultValue: '¿Quitar a {{name}}?', name: empName }),
       [
         { text: t('common:cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
         {
@@ -738,7 +738,7 @@ export default function CorporateProfileScreen() {
                         onPress={() => handleRemoveEmployee(emp.user_id, emp.users?.full_name || emp.users?.phone)}
                         hitSlop={8}
                         accessibilityRole="button"
-                        accessibilityLabel={t('corporate.remove_employee_title', { defaultValue: 'Remover empleado' })}
+                        accessibilityLabel={t('corporate.remove_employee_title', { defaultValue: 'Quitar empleado' })}
                       >
                         <Ionicons name="close-circle-outline" size={22} color={colors.error.DEFAULT} />
                       </Pressable>
@@ -767,7 +767,7 @@ export default function CorporateProfileScreen() {
                 onPress={() => handleTogglePolicy(acc)}
                 className="flex-row items-center justify-between py-2 mt-1 border-t border-neutral-100"
                 accessibilityRole="button"
-                accessibilityLabel={t('corporate.policies_section', { defaultValue: 'Políticas' })}
+                accessibilityLabel={t('corporate.policies_section', { defaultValue: 'Editar políticas' })}
               >
                 <View className="flex-row items-center gap-2">
                   <Ionicons name="settings-outline" size={18} color={colors.neutral[500]} />
@@ -1062,7 +1062,7 @@ export default function CorporateProfileScreen() {
                 onPress={() => handleToggleReports(acc.id)}
                 className="flex-row items-center justify-between py-2 mt-1 border-t border-neutral-100"
                 accessibilityRole="button"
-                accessibilityLabel={t('corporate.reports_section', { defaultValue: 'Reportes' })}
+                accessibilityLabel={t('corporate.reports_section', { defaultValue: 'Reportes por empleado' })}
               >
                 <View className="flex-row items-center gap-2">
                   <Ionicons name="bar-chart-outline" size={18} color={colors.neutral[500]} />

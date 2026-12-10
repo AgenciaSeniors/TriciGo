@@ -922,7 +922,6 @@ export function useRideActions() {
           text2: typeof impact.stars_after === 'number'
             ? i18next.t('rider:ride.cancel_rating_dropped_to', {
                 stars: impact.stars_after.toFixed(1),
-                defaultValue: `Tu calificación bajó a ★${impact.stars_after.toFixed(1)}.`,
               })
             : i18next.t('rider:ride.cancel_rating_dropped', {
                 defaultValue: 'Tu calificación bajó por cancelar tarde.',

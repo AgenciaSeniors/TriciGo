@@ -123,8 +123,8 @@ export function LiveDistanceHint({
             establishes "you are here"; reading "A 240m del pasajero" or
             "Llegaste al pasajero" is faster while driving. */}
         {isClose
-          ? t('trip.distance_at_target', { defaultValue: `Llegaste al ${targetLabel}`, target: targetLabel })
-          : t('trip.distance_to_target', { defaultValue: `A ${distM < 1000 ? Math.round(distM) + 'm' : (distM/1000).toFixed(1) + 'km'} del ${targetLabel}`, distance: distM < 1000 ? `${Math.round(distM)}m` : `${(distM / 1000).toFixed(1)}km`, target: targetLabel })}
+          ? t('trip.distance_at_target', { target: targetLabel })
+          : t('trip.distance_to_target', { distance: distM < 1000 ? `${Math.round(distM)}m` : `${(distM / 1000).toFixed(1)}km`, target: targetLabel })}
       </Text>
     </View>
   );

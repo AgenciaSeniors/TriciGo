@@ -640,7 +640,7 @@ export default function WalletScreen() {
                     <Pressable
                       onPress={() => router.push('/wallet/recharge')}
                       accessibilityRole="button"
-                      accessibilityLabel={t('wallet.recharge', { defaultValue: 'Recargar wallet' })}
+                      accessibilityLabel={t('wallet.recharge_a11y', { defaultValue: 'Recargar saldo' })}
                       style={{ width: quickActionHalf }}
                       android_ripple={{ color: 'rgba(255,255,255,0.18)' }}
                     >
