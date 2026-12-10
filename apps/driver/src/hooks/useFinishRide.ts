@@ -93,10 +93,15 @@ export function useFinishRide() {
       tapInFlightRef.current = true;
       setBusy(true);
     }
-    const isCurrent = () => mountedRef.current && useDriverRideStore.getState().activeTrip?.id === local.id;
     // What the screen had applied when the finish left: its answer, or the read-back, goes on
     // screen only if it is newer (TG-96).
     const ticket = useDriverRideStore.getState().tripTicket();
+    // Still this trip, and not the same ride back after the app cleared the screen: an answer from
+    // before says nothing about it.
+    const isCurrent = () => {
+      const store = useDriverRideStore.getState();
+      return mountedRef.current && store.activeTrip?.id === local.id && store.tripTicket().epoch === ticket.epoch;
+    };
     // The ride is completed on the server: from the RPC's answer, or from the read-back below.
     const showCompleted = (completed: typeof local) => {
       useDriverRideStore.getState().applyServerTrip(completed, ticket, { partial: true });

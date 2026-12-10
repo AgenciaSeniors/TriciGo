@@ -10,6 +10,7 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
   },
 }));
 
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   clearPendingTripStep,
   getPendingTripStep,
@@ -36,8 +37,8 @@ afterEach(() => {
 
 describe('pendingTripStep', () => {
   it('keeps the step across a restart of the app', async () => {
-    setPendingTripStep({ driverId: DRIVER, rideId: 'ride-1', fromStatus: 'arrived_at_pickup' });
-    await __forgetPendingTripStepInMemory();
+    await setPendingTripStep({ driverId: DRIVER, rideId: 'ride-1', fromStatus: 'arrived_at_pickup' }).stored;
+    __forgetPendingTripStepInMemory();
     expect(getPendingTripStep(DRIVER)).toBeNull();
 
     await loadPendingTripStep();
@@ -46,13 +47,14 @@ describe('pendingTripStep', () => {
   });
 
   it('clearing it also clears what a restart would read', async () => {
-    setPendingTripStep({ driverId: DRIVER, rideId: 'ride-1', fromStatus: 'arrived_at_pickup' });
+    await setPendingTripStep({ driverId: DRIVER, rideId: 'ride-1', fromStatus: 'arrived_at_pickup' }).stored;
+    expect(store.has(KEY)).toBe(true);
     clearPendingTripStep();
-    await __forgetPendingTripStepInMemory();
+    await vi.waitFor(() => expect(store.has(KEY)).toBe(false));
+    __forgetPendingTripStepInMemory();
     await loadPendingTripStep();
 
     expect(getPendingTripStep(DRIVER)).toBeNull();
-    expect(store.has(KEY)).toBe(false);
   });
 
   it('is not given to another driver, and is dropped', async () => {
@@ -64,13 +66,12 @@ describe('pendingTripStep', () => {
 
   it('drops a step older than 12 hours', async () => {
     store.set(KEY, JSON.stringify({
-      driverId: DRIVER, rideId: 'ride-1', fromStatus: 'in_progress', at: Date.now() - 13 * 60 * 60 * 1000,
+      id: 'old', driverId: DRIVER, rideId: 'ride-1', fromStatus: 'in_progress', at: Date.now() - 13 * 60 * 60 * 1000,
     }));
     await loadPendingTripStep();
 
     expect(getPendingTripStep(DRIVER)).toBeNull();
-    await __forgetPendingTripStepInMemory();
-    expect(store.has(KEY)).toBe(false);
+    await vi.waitFor(() => expect(store.has(KEY)).toBe(false));
   });
 
   it('ignores an entry it cannot read', async () => {
@@ -79,13 +80,13 @@ describe('pendingTripStep', () => {
     expect(getPendingTripStep(DRIVER)).toBeNull();
 
     store.set(KEY, JSON.stringify({ rideId: 'ride-1' }));
-    await __forgetPendingTripStepInMemory();
+    __forgetPendingTripStepInMemory();
     await loadPendingTripStep();
     expect(getPendingTripStep(DRIVER)).toBeNull();
   });
 
   it('a tap of this run wins over the step a previous run left', async () => {
-    store.set(KEY, JSON.stringify({ driverId: DRIVER, rideId: 'old', fromStatus: 'accepted', at: Date.now() }));
+    store.set(KEY, JSON.stringify({ id: 'old', driverId: DRIVER, rideId: 'old', fromStatus: 'accepted', at: Date.now() }));
     const load = loadPendingTripStep();
     setPendingTripStep({ driverId: DRIVER, rideId: 'new', fromStatus: 'driver_en_route' });
     await load;
@@ -102,13 +103,43 @@ describe('pendingTripStep', () => {
     expect(lastTripStepSendAt()).toBeGreaterThanOrEqual(afterTap);
   });
 
-  it('clears only the step of the ride and status it is asked to', () => {
-    setPendingTripStep({ driverId: DRIVER, rideId: 'ride-b', fromStatus: 'arrived_at_pickup' });
-    clearPendingTripStep({ rideId: 'ride-a', fromStatus: 'driver_en_route' });
-    clearPendingTripStep({ rideId: 'ride-b', fromStatus: 'driver_en_route' });
-    expect(getPendingTripStep(DRIVER)?.rideId).toBe('ride-b');
+  it('each tap is a step of its own: only its id clears it, also on the same ride and status', () => {
+    const first = setPendingTripStep({ driverId: DRIVER, rideId: 'ride-a', fromStatus: 'accepted' });
+    const second = setPendingTripStep({ driverId: DRIVER, rideId: 'ride-a', fromStatus: 'accepted' });
+    expect(second.id).not.toBe(first.id);
 
-    clearPendingTripStep({ rideId: 'ride-b', fromStatus: 'arrived_at_pickup' });
+    clearPendingTripStep(first.id);
+    expect(getPendingTripStep(DRIVER)?.id).toBe(second.id);
+    clearPendingTripStep(second.id);
     expect(getPendingTripStep(DRIVER)).toBeNull();
+  });
+
+  it('says when the step is on the phone: a process that dies before has nothing, after has it', async () => {
+    let finish: () => void = () => {};
+    vi.mocked(AsyncStorage.setItem).mockImplementationOnce(async (k, v) => {
+      await new Promise<void>((resolve) => { finish = resolve; });
+      store.set(k, v);
+    });
+    const step = setPendingTripStep({ driverId: DRIVER, rideId: 'ride-1', fromStatus: 'accepted' });
+    let stored: boolean | null = null;
+    void step.stored.then((v) => { stored = v; });
+    await Promise.resolve();
+    expect(stored).toBeNull();
+    expect(store.has(KEY)).toBe(false);
+
+    finish();
+    await expect(step.stored).resolves.toBe(true);
+    __forgetPendingTripStepInMemory();
+    await loadPendingTripStep();
+    expect(getPendingTripStep(DRIVER)?.id).toBe(step.id);
+  });
+
+  it('says so when it could not be written, and keeps it for this run of the app', async () => {
+    vi.mocked(AsyncStorage.setItem).mockRejectedValueOnce(new Error('disk full'));
+    const step = setPendingTripStep({ driverId: DRIVER, rideId: 'ride-1', fromStatus: 'accepted' });
+    await expect(step.stored).resolves.toBe(false);
+    expect(getPendingTripStep(DRIVER)?.id).toBe(step.id);
+    // The next write works.
+    await expect(setPendingTripStep({ driverId: DRIVER, rideId: 'ride-1', fromStatus: 'accepted' }).stored).resolves.toBe(true);
   });
 });

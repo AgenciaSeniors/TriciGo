@@ -55,8 +55,9 @@ class is closed in one place.
 - Removed, because the gate covers them: `tripVersion`, `screenIsAhead`, `syncAnswerIsStale`, the
   ahead-only checks in the poll and in `showServerStep`, and the store's 2 s `updated_at` rule.
 - Without 00731 the services get PGRST202 and call the plain functions (once per session); the
-  snapshots then have no version, and the gate checks the epoch and, for the ride on screen, does not
-  go back to an earlier status with an answer that travelled while something else reached the screen.
+  snapshots then have no version, and the gate checks the epoch; an answer that travelled while
+  something else reached the screen neither takes the ride back to an earlier status nor replaces it
+  with another ride.
 
 **What the area reviews found (2026-12-09), fixed before the cross-review.** Two read-only reviewers
 (dispatch and money; schema and access) ran on the merge with master. Each case has a test that failed
@@ -77,6 +78,19 @@ before the fix.
   without the driver's confirmation; a 503 of the API or the gateway counted as a refusal; "Iniciar
   viaje" sent from the dropoff billed the trip as waiting.
 - The poll cleared a trip whose final state it could not read, with the cash to collect.
+
+**Round 1 of the redesign's cross-review (2026-12-10), blocked; fixed at the cause.**
+- B1: without 00731, the late step answer of ride A replaced ride B, on screen since. An action's answer
+  (a `partial` snapshot) only speaks of the ride on screen and never brings another one; and without a
+  version to compare, no answer that travelled while the screen changed replaces the ride.
+- B2: the kept step was identified by ride and status. The same ride can come back to the same status
+  (00686), and the answer of the earlier tap dropped the later one. Each tap now has an id, the answer of an
+  action whose trip is not on screen any more changes nothing, and an answer older than the screen leaves the
+  step to the trip on screen. The step button belongs to the ride: one that replaces it finds it free.
+- B3: the request left before the step was on the phone. It now waits for the write (2 s at most; a
+  failed write is logged and the step goes anyway), and sends nothing if the trip moved meanwhile. The
+  tests' restart no longer waits for pending writes.
+- R1 (it existed before): an empty row read that came late cleared a trip that had come back meanwhile.
 
 **Tests first.** The three round-5 cases (accept read-back over another ride, a home-screen resend
 freeing the trip screen's button, the app dying during a read-back) were written first and fail on

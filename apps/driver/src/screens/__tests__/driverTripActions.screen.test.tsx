@@ -13,6 +13,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { Pressable, Text, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import Toast from 'react-native-toast-message';
 import { logger } from '@tricigo/utils';
 import type { Ride } from '@tricigo/types';
@@ -715,7 +716,7 @@ describe('a dropped step survives the screen going away (cross-review round 1, B
     await press(getButton(NEXT_STEP));
     await first.unmount();
     // A restart: nothing in memory, the step only in AsyncStorage, the trip loads again.
-    await __forgetPendingTripStepInMemory();
+    __forgetPendingTripStepInMemory();
     useDriverRideStore.getState().reset();
     await renderScreen(Harness);
     online = true;
@@ -739,7 +740,7 @@ describe('a dropped step survives the screen going away (cross-review round 1, B
 
     await press(getButton(NEXT_STEP));
     await first.unmount();
-    await __forgetPendingTripStepInMemory();
+    __forgetPendingTripStepInMemory();
     useDriverRideStore.getState().reset();
     useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'in_progress' }));
     await renderScreen(Harness);
@@ -868,7 +869,7 @@ describe('late answers against a newer screen (redesign: the ride version)', () 
     // with the trip loaded from the server.
     await first.unmount();
     vi.clearAllTimers();
-    await __forgetPendingTripStepInMemory();
+    __forgetPendingTripStepInMemory();
     useDriverRideStore.getState().reset();
     useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'arrived_at_pickup', version: 5 } as Partial<Ride>));
     await renderScreen(Harness);
@@ -1070,7 +1071,7 @@ describe('other cases of the area review', () => {
     await press(getButton(FINISH_HERE));
     // Also after a restart: the confirmation is kept with the step.
     await first.unmount();
-    await __forgetPendingTripStepInMemory();
+    __forgetPendingTripStepInMemory();
     await renderScreen(Harness);
     online = true;
     await advance(60_000);
@@ -1119,5 +1120,335 @@ describe('other cases of the area review', () => {
     useLocationStore.getState().setLocation(23.1352, -82.3597, null);
     await advance(60_000);
     expect(stepCalls()).toHaveLength(2);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// The three blockers and the reservation of round 1 of the redesign's cross-review (2026-12-10).
+describe('cross-review of the redesign, round 1', () => {
+  const OTHER = '55555555-5555-4555-8555-555555555555';
+  const noVersion = (o: Partial<Ride>) => rideRow({ ...o, version: undefined } as Partial<Ride>);
+  const notFound = () => json({ code: 'PGRST202', message: 'Could not find the function', details: null, hint: null }, { status: 404 });
+  function InitAndTrip() {
+    useDriverRideInit();
+    return <Harness />;
+  }
+  /** Holds every step until the test answers it, in order. */
+  function holdSteps(): ((r: Response) => void)[] {
+    const held: ((r: Response) => void)[] = [];
+    onStep(() => new Promise<Response>((resolve) => { held.push(resolve); }));
+    return held;
+  }
+
+  it('B1: without 00731, a late step answer of a ride does not replace the ride that came on screen meanwhile', async () => {
+    let answerA: ((r: Response) => void) | null = null;
+    backend.onPath('/rest/v1/rpc/update_ride_status_versioned', notFound);
+    backend.onPath('/rest/v1/rpc/update_ride_status_v2', () => new Promise<Response>((resolve) => { answerA = resolve; }));
+    useDriverRideStore.getState().setActiveTrip(noVersion({ status: 'driver_en_route' }));
+    await renderScreen(Harness);
+
+    await press(getButton(NEXT_STEP));
+    expect(answerA).not.toBeNull();
+    // Support released it and assigned another one; the sync put that one on screen.
+    await act(async () => {
+      const store = useDriverRideStore.getState();
+      store.applyServerTrip(noVersion({ id: OTHER, status: 'accepted' }), store.tripTicket());
+    });
+    answerA!(json({ success: true }));
+    await flush();
+    await flush();
+
+    expect(useDriverRideStore.getState().activeTrip?.id).toBe(OTHER);
+    expect(screenStatus()).toBe('accepted');
+  });
+
+  it('B2: the answer of an earlier attempt does not drop the step tapped after the same ride came back', async () => {
+    vi.useFakeTimers();
+    let online = false;
+    const held: ((r: Response) => void)[] = [];
+    onStep(() => {
+      if (held.length === 0) return new Promise<Response>((resolve) => { held.push(resolve); });
+      return online ? stepOk() : dropped();
+    });
+    ridesReadDropped = true;
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'accepted', version: 5 } as Partial<Ride>));
+    await renderScreen(Harness);
+
+    await press(getButton(NEXT_STEP));
+    // Released for silence and given back (00686): the same ride, at accepted again.
+    await act(async () => {
+      useDriverRideStore.getState().reset();
+      useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'accepted', version: 9 } as Partial<Ride>));
+    });
+    await press(getButton(NEXT_STEP));
+    expect(getPendingTripStep(DRIVER_ID)?.rideId).toBe(RIDE_ID);
+
+    held[0]!(json({ success: true, ride_version: 6, ride_status: 'driver_en_route' }));
+    await flush();
+    await flush();
+    expect(getPendingTripStep(DRIVER_ID)?.rideId).toBe(RIDE_ID);
+    expect(screenStatus()).toBe('accepted');
+
+    online = true;
+    await advance(60_000);
+    expect(screenStatus()).toBe('driver_en_route');
+  });
+
+  it('B2: a refusal of an earlier attempt does not drop it either', async () => {
+    vi.useFakeTimers();
+    let online = false;
+    const held: ((r: Response) => void)[] = [];
+    onStep(() => {
+      if (held.length === 0) return new Promise<Response>((resolve) => { held.push(resolve); });
+      return online ? stepOk() : dropped();
+    });
+    ridesReadDropped = true;
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'accepted', version: 5 } as Partial<Ride>));
+    await renderScreen(Harness);
+
+    await press(getButton(NEXT_STEP));
+    await act(async () => {
+      useDriverRideStore.getState().reset();
+      useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'accepted', version: 9 } as Partial<Ride>));
+    });
+    await press(getButton(NEXT_STEP));
+    vi.mocked(Toast.show).mockClear();
+    held[0]!(json({ code: 'P0001', message: 'Forbidden', details: null, hint: null }, { status: 400 }));
+    await flush();
+    await flush();
+
+    expect(getPendingTripStep(DRIVER_ID)?.rideId).toBe(RIDE_ID);
+    // It is about the trip as it was before: nothing to say on this one.
+    expect(Toast.show).not.toHaveBeenCalled();
+    online = true;
+    await advance(60_000);
+    expect(screenStatus()).toBe('driver_en_route');
+  });
+
+  it('a step answer older than the screen, with the ride back where the tap was, keeps the step to send again', async () => {
+    // The ride was released and given back while the step's answer travelled, and a sync showed it:
+    // the server is at accepted, so the step it once took is no longer there.
+    vi.useFakeTimers();
+    const held = holdSteps();
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'accepted', version: 5 } as Partial<Ride>));
+    await renderScreen(Harness);
+
+    await press(getButton(NEXT_STEP));
+    await act(async () => {
+      const store = useDriverRideStore.getState();
+      store.applyServerTrip(rideRow({ status: 'accepted', version: 9 } as Partial<Ride>), store.tripTicket());
+    });
+    held[0]!(json({ success: true, ride_version: 6, ride_status: 'driver_en_route' }));
+    await flush();
+    await flush();
+    expect(screenStatus()).toBe('accepted');
+
+    onStep(() => json({ success: true, ride_version: 10, ride_status: 'driver_en_route' }));
+    await advance(60_000);
+    expect(screenStatus()).toBe('driver_en_route');
+    expect(getPendingTripStep(DRIVER_ID)).toBeNull();
+  });
+
+  const STEP_KEY = '@tricigo/pending-trip-step';
+  /** Controls the write of the pending step; every other key is stored as usual. */
+  function controlStepWrite(mode: 'hold' | 'fail') {
+    const original = AsyncStorage.setItem.bind(AsyncStorage);
+    const waiting: (() => void)[] = [];
+    const spy = vi.spyOn(AsyncStorage, 'setItem').mockImplementation(async (key: string, value: string) => {
+      if (key === STEP_KEY) {
+        if (mode === 'fail') throw new Error('disk full');
+        await new Promise<void>((resolve) => { waiting.push(resolve); });
+      }
+      return original(key, value);
+    });
+    return { finish: () => waiting.splice(0).forEach((r) => r()), restore: () => spy.mockRestore() };
+  }
+
+  it('B3: the step is on the phone before it is sent, so a process that dies right after still has it', async () => {
+    vi.useFakeTimers();
+    const write = controlStepWrite('hold');
+    try {
+      onStep(never);
+      backend.onPath('/rest/v1/rides', never);
+      useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'arrived_at_pickup', version: 5 } as Partial<Ride>));
+      const first = await renderScreen(Harness);
+
+      await press(getButton(NEXT_STEP));
+      expect(stepCalls()).toHaveLength(0);
+      // The button is taken from the tap on, and a second tap sends nothing.
+      expect(useDriverRideStore.getState().isAdvancing).toBe(true);
+      await press(getButton(NEXT_STEP));
+      write.finish();
+      await flush();
+      await flush();
+      expect(stepCalls()).toHaveLength(1);
+
+      // The process dies here: nothing else is written.
+      await first.unmount();
+      vi.clearAllTimers();
+      __forgetPendingTripStepInMemory();
+      useDriverRideStore.getState().reset();
+      useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'arrived_at_pickup', version: 5 } as Partial<Ride>));
+      onStep(() => json({ success: true, ride_version: 9, ride_status: 'in_progress' }));
+      await renderScreen(Harness);
+      await advance(60_000);
+
+      expect(stepCalls()).toHaveLength(2);
+      expect(screenStatus()).toBe('in_progress');
+    } finally {
+      write.restore();
+    }
+  });
+
+  it('B3: a phone that cannot store the step still sends it, at once or after 2 s', async () => {
+    vi.useFakeTimers();
+    onStep(() => stepOk());
+    let write = controlStepWrite('fail');
+    try {
+      useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'accepted' }));
+      await renderScreen(Harness);
+      await press(getButton(NEXT_STEP));
+      expect(screenStatus()).toBe('driver_en_route');
+
+      write.restore();
+      write = controlStepWrite('hold');
+      await press(getButton(NEXT_STEP));
+      expect(stepCalls()).toHaveLength(1);
+      await advance(2_000);
+      expect(stepCalls()).toHaveLength(2);
+      expect(screenStatus()).toBe('arrived_at_pickup');
+    } finally {
+      write.restore();
+    }
+  });
+
+  it('B3: nothing is sent when the trip moved on while the step was being stored', async () => {
+    const write = controlStepWrite('hold');
+    try {
+      onStep(() => stepOk());
+      useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'accepted', version: 5 } as Partial<Ride>));
+      await renderScreen(Harness);
+      await press(getButton(NEXT_STEP));
+      await act(async () => {
+        const store = useDriverRideStore.getState();
+        store.applyServerTrip(rideRow({ status: 'arrived_at_pickup', version: 8 } as Partial<Ride>), store.tripTicket());
+      });
+      write.finish();
+      await flush();
+      await flush();
+
+      expect(stepCalls()).toHaveLength(0);
+      expect(screenStatus()).toBe('arrived_at_pickup');
+      expect(useDriverRideStore.getState().isAdvancing).toBe(false);
+      expect(getPendingTripStep(DRIVER_ID)).toBeNull();
+    } finally {
+      write.restore();
+    }
+  });
+
+  it('B2: two taps whose writes are still running are two steps: the first one, dropped, leaves the second', async () => {
+    const write = controlStepWrite('hold');
+    try {
+      onStep(dropped);
+      ridesReadDropped = true;
+      useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'accepted', version: 5 } as Partial<Ride>));
+      await renderScreen(Harness);
+      await press(getButton(NEXT_STEP));
+      await act(async () => {
+        useDriverRideStore.getState().reset();
+        useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'accepted', version: 9 } as Partial<Ride>));
+      });
+      await press(getButton(NEXT_STEP));
+      const second = getPendingTripStep(DRIVER_ID)?.id;
+      write.finish();
+      await flush();
+      write.finish();
+      await flush();
+      await flush();
+
+      // The first tap sent nothing (its trip left the screen) and the second one is kept.
+      expect(stepCalls()).toHaveLength(1);
+      expect(getPendingTripStep(DRIVER_ID)?.id).toBe(second);
+    } finally {
+      write.restore();
+    }
+  });
+
+  it('a step still travelling does not hold the button of the ride that replaced it, nor speak on it', async () => {
+    const held = new Map<string, (r: Response) => void>();
+    onStep((req) => new Promise<Response>((resolve) => { held.set((req.body as { p_ride_id: string }).p_ride_id, resolve); }));
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'in_progress', version: 5 } as Partial<Ride>));
+    await renderScreen(Harness);
+    await press(getButton(NEXT_STEP));
+
+    // Support released it and assigned another; the sync shows that one.
+    await act(async () => {
+      const store = useDriverRideStore.getState();
+      store.applyServerTrip(rideRow({ id: OTHER, status: 'in_progress', version: 20 } as Partial<Ride>), store.tripTicket());
+    });
+    expect(useDriverRideStore.getState().isAdvancing).toBe(false);
+    await press(getButton(NEXT_STEP));
+    expect(stepCalls(OTHER)).toHaveLength(1);
+
+    // "Too far" for the first ride: the question about its pin is not for this one.
+    held.get(RIDE_ID)!(json({ code: 'P0001', message: 'Estás a 900 m', details: 'too_far_for_bypass', hint: null }, { status: 400 }));
+    await flush();
+    await flush();
+    expect(useDriverRideStore.getState().farPinPrompt).toBeNull();
+    expect(getPendingTripStep(DRIVER_ID)?.rideId).toBe(OTHER);
+    expect(useDriverRideStore.getState().isAdvancing).toBe(true);
+
+    held.get(OTHER)!(json({ success: true, ride_version: 21, ride_status: 'arrived_at_destination' }));
+    await flush();
+    await flush();
+    expect(screenStatus()).toBe('arrived_at_destination');
+    expect(useDriverRideStore.getState().isAdvancing).toBe(false);
+  });
+
+  it('a "Terminar" that failed before the same ride came back says nothing on it', async () => {
+    let fail: ((e: Error) => void) | null = null;
+    backend.onPath('/rest/v1/rpc/driver_finish_ride', () => new Promise<Response>((_resolve, reject) => { fail = reject; }));
+    ridesReadDropped = true;
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'in_progress', version: 5 } as Partial<Ride>));
+    await renderScreen(Harness);
+
+    await press(getButton(FINISH));
+    expect(fail).not.toBeNull();
+    await act(async () => {
+      useDriverRideStore.getState().reset();
+      useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'accepted', version: 9 } as Partial<Ride>));
+    });
+    fail!(new TypeError('Network request failed'));
+    await flush();
+    await flush();
+
+    expect(toastTexts()).not.toContain(tr('trip.finish_offline', { ns: 'driver' }));
+    expect(screenStatus()).toBe('accepted');
+  });
+
+  it('R1: a late empty read of the row does not clear a trip that came back meanwhile', async () => {
+    vi.useFakeTimers();
+    useAuthStore.setState({ isInitialized: true } as never);
+    serverRide = rideRow({ status: 'driver_en_route', version: 5 } as Partial<Ride>);
+    useDriverRideStore.getState().setActiveTrip(serverRide);
+    await renderScreen(InitAndTrip);
+    await flush();
+    let answerRow: (() => void) | null = null;
+    backend.onPath('/rest/v1/rides', (req) => {
+      if (req.path.includes('driver_id=eq.')) return emptyRestResponse(req);
+      return new Promise<Response>((resolve) => { answerRow = () => resolve(emptyRestResponse(req)); });
+    });
+
+    await advance(5_000);
+    expect(answerRow).not.toBeNull();
+    await act(async () => {
+      const store = useDriverRideStore.getState();
+      store.applyServerTrip(rideRow({ status: 'accepted', version: 7 } as Partial<Ride>), store.tripTicket());
+    });
+    answerRow!();
+    await flush();
+    await flush();
+
+    expect(screenStatus()).toBe('accepted');
   });
 });

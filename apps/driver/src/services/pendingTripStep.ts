@@ -11,7 +11,12 @@
 // driver moves between tabs, and the app can be closed or killed while there is no coverage. It
 // lives in memory for the mounted screens and in AsyncStorage for a restart. It is tied to the
 // driver, the ride and the status the tap left from: useDriverRide sends it again only while the
-// trip is still at that status, so it can never jump steps.
+// trip is still at that status, so it can never jump steps. Each tap is a step of its own, with
+// its own id: the same ride can come back to the same status (released and given back, 00686), and
+// the answer of the earlier tap must not drop the later one.
+//
+// The caller waits for `stored` before it sends the request, so a process that dies right after
+// still finds the step.
 //
 // This is not the old status buffer (statusTransitionBuffer), which replayed a step later and
 // moved the screen first. Nothing here moves the screen: the resend is an ordinary step whose
@@ -25,6 +30,8 @@ const STORAGE_KEY = '@tricigo/pending-trip-step';
 const MAX_AGE_MS = 12 * 60 * 60 * 1000;
 
 export interface PendingTripStep {
+  /** This tap. The automatic resend keeps it: it is the same step. */
+  id: string;
   driverId: string;
   rideId: string;
   /** The status the trip was at when the tap was made. */
@@ -43,20 +50,26 @@ let writes: Promise<void> = Promise.resolve();
 
 function isPendingTripStep(v: unknown): v is PendingTripStep {
   const p = v as Partial<PendingTripStep> | null;
-  return !!p && typeof p.driverId === 'string' && typeof p.rideId === 'string'
+  return !!p && typeof p.id === 'string' && typeof p.driverId === 'string' && typeof p.rideId === 'string'
     && typeof p.fromStatus === 'string' && typeof p.at === 'number';
 }
 
-/** Each write stores the state at the time it runs, in order, so the last one always wins. */
-function persist(): void {
-  writes = writes.then(async () => {
+/**
+ * Each write stores the state at the time it runs, in order, so the last one always wins. The answer
+ * says whether this write reached the phone's storage; without it the step is only in memory.
+ */
+function persist(): Promise<boolean> {
+  const write = writes.then(async () => {
     try {
       if (pending) await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(pending));
       else await AsyncStorage.removeItem(STORAGE_KEY);
+      return true;
     } catch {
-      // Best effort: the step is still in memory for this run of the app.
+      return false;
     }
   });
+  writes = write.then(() => undefined);
+  return write;
 }
 
 /** Read the step a previous run of the app left. Safe to call from every screen. */
@@ -70,7 +83,7 @@ export function loadPendingTripStep(): Promise<void> {
         if (isPendingTripStep(stored) && Date.now() - stored.at <= MAX_AGE_MS) {
           pending = stored;
         } else {
-          persist();
+          void persist();
         }
       } catch {
         // An unreadable entry is dropped on the next write.
@@ -90,23 +103,30 @@ export function getPendingTripStep(driverId: string): PendingTripStep | null {
   return pending;
 }
 
-/** Keep a step that got no answer, to send it again when the line is back. */
-export function setPendingTripStep(step: Omit<PendingTripStep, 'at'>): void {
-  pending = { ...step, at: Date.now() };
-  lastSendAt = Date.now();
-  persist();
+/**
+ * Keep the step of a tap, to send it again when the line is back if it gets no answer. `stored`
+ * resolves once it is on the phone (false if it could not be written): wait for it before sending.
+ */
+export function setPendingTripStep(
+  step: Omit<PendingTripStep, 'id' | 'at'>,
+): { id: string; stored: Promise<boolean> } {
+  const at = Date.now();
+  const id = `${at.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  pending = { ...step, id, at };
+  lastSendAt = at;
+  return { id, stored: persist() };
 }
 
 /**
- * The step got its answer, or there is nothing left to send. With `owner`, only the step of that
- * ride left from that status is cleared: a late answer of another trip, or of an earlier step,
- * must not drop the step this trip is still waiting to send.
+ * The step got its answer, or there is nothing left to send. With `stepId`, only that tap's step is
+ * cleared: a late answer of another trip, or of an earlier tap on this one, must not drop the step
+ * that is still waiting to be sent.
  */
-export function clearPendingTripStep(owner?: { rideId: string; fromStatus: RideStatus }): void {
+export function clearPendingTripStep(stepId?: string): void {
   if (!pending) return;
-  if (owner && (pending.rideId !== owner.rideId || pending.fromStatus !== owner.fromStatus)) return;
+  if (stepId !== undefined && pending.id !== stepId) return;
   pending = null;
-  persist();
+  void persist();
 }
 
 export function lastTripStepSendAt(): number {
@@ -117,20 +137,20 @@ export function markTripStepSent(): void {
   lastSendAt = Date.now();
 }
 
-/** Test seam: forget what is in memory, as a restart of the app does. AsyncStorage stays. */
-export async function __forgetPendingTripStepInMemory(): Promise<void> {
-  await writes;
+/**
+ * Test seam: forget what is in memory, as a process that dies does. It waits for no write: what is
+ * not in AsyncStorage by then is lost.
+ */
+export function __forgetPendingTripStepInMemory(): void {
   pending = null;
   lastSendAt = 0;
   loading = null;
+  writes = Promise.resolve();
 }
 
 /** Test seam: forget everything, AsyncStorage included. */
 export async function __resetPendingTripStep(): Promise<void> {
-  await writes;
-  pending = null;
-  lastSendAt = 0;
-  loading = null;
+  __forgetPendingTripStepInMemory();
   try {
     await AsyncStorage.removeItem(STORAGE_KEY);
   } catch {

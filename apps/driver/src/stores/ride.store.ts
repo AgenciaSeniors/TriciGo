@@ -94,10 +94,11 @@ interface DriverRideState {
    *   version is greater than lastActiveVersion. A driver has one active ride at a time, and the
    *   next one is written only after the previous one left him, so between two snapshots taken
    *   while each ride was his the greater version is the later ride.
-   * Without a version on one side (a server without 00731) the ride on screen never goes back to an
-   * earlier status with an answer that travelled while something else reached the screen; another
-   * ride is applied, only for the epoch.
-   * `partial`: the snapshot was put together by the app, not read whole (see tripIsPartial).
+   * Without a version on one side (a server without 00731), an answer that travelled while something
+   * else reached the screen neither takes the ride on screen back to an earlier status nor replaces
+   * it with another ride.
+   * `partial`: the snapshot was put together by the app from an action's answer, not read whole (see
+   * tripIsPartial). It only speaks of the ride on screen: it never brings another one.
    */
   applyServerTrip: (trip: Ride, ticket: TripTicket, opts?: { partial?: boolean }) => ApplyOutcome;
   /** An empty answer ("no active trip") is news only if nothing was applied or cleared while it travelled. */
@@ -305,7 +306,9 @@ export const useDriverRideStore = create<DriverRideState>((set, get) => ({
         });
         return 'stale';
       }
-    } else if (version !== null && (!isActiveForDriver(trip) || version <= s.lastActiveVersion)) {
+    } else if (partial || !isActiveForDriver(trip)
+        || (version !== null && version <= s.lastActiveVersion)
+        || (screen && (version === null || versionOf(screen) === null) && ticket.seq !== s.applySeq)) {
       logger.info('[DriverRide] dropped an answer about another ride', {
         ride_id: trip.id, version, last_active: s.lastActiveVersion, status: trip.status,
         screen_ride_id: screen?.id ?? null,
@@ -317,6 +320,11 @@ export const useDriverRideStore = create<DriverRideState>((set, get) => ({
       lastActiveVersion: activeMark(s.lastActiveVersion, trip),
       tripIsPartial: partial,
       applySeq: s.applySeq + 1,
+      // The step button and the far-pin question belong to the ride they were opened on: an action of
+      // the previous ride still travelling must not hold the button of this one.
+      ...(screen && screen.id !== trip.id
+        ? { isAdvancing: false, advanceOwner: s.advanceOwner + 1, farPinPrompt: null }
+        : {}),
     });
     return 'applied';
   },

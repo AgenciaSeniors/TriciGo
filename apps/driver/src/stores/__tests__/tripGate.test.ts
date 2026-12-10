@@ -138,6 +138,15 @@ describe('an answer that is not the whole row (the step\'s own answer) gives way
     expect(store().applyServerTrip(row, store().tripTicket())).toBe('stale');
   });
 
+  it('it only speaks of the ride on screen: it never brings another one, whatever its version', () => {
+    store().setActiveTrip(ride(Y, 'accepted', 20));
+    expect(store().applyServerTrip(ride(X, 'arrived_at_pickup', 90), store().tripTicket(), partial)).toBe('stale');
+    expect(store().activeTrip?.id).toBe(Y);
+    store().setActiveTrip(null);
+    expect(store().applyServerTrip(ride(X, 'arrived_at_pickup', 91), store().tripTicket(), partial)).toBe('stale');
+    expect(store().activeTrip).toBeNull();
+  });
+
   it('merging local fields keeps it partial', () => {
     store().setActiveTrip(ride(X, 'arrived_at_destination', 50));
     store().applyServerTrip(ride(X, 'completed', 51), store().tripTicket(), partial);
@@ -174,9 +183,25 @@ describe('a server without 00731: no version on one side', () => {
     expect(store().applyServerTrip(ride(X, 'arrived_at_pickup', 51), store().tripTicket())).toBe('applied');
   });
 
-  it('another ride is taken, only for the epoch', () => {
-    store().setActiveTrip(ride(Y, 'accepted', 20));
+  it('another ride is taken when nothing else reached the screen while its answer travelled', () => {
+    store().setActiveTrip(legacy(Y, 'accepted'));
     expect(store().applyServerTrip(legacy(X, 'accepted'), store().tripTicket())).toBe('applied');
+  });
+
+  it('a late answer about another ride does not replace the one that came on screen meanwhile', () => {
+    store().setActiveTrip(legacy(X, 'driver_en_route'));
+    const ticket = store().tripTicket();
+    store().applyServerTrip(legacy(Y, 'accepted'), store().tripTicket());
+    expect(store().applyServerTrip(legacy(X, 'arrived_at_pickup'), ticket)).toBe('stale');
+    // Also when only the late one has a version: the ride on screen has none to compare.
+    expect(store().applyServerTrip(ride(X, 'arrived_at_pickup', 51), ticket)).toBe('stale');
+    expect(store().activeTrip?.id).toBe(Y);
+  });
+
+  it('a finished ride, or one that is not this driver\'s, never replaces another', () => {
+    store().setActiveTrip(legacy(Y, 'accepted'));
+    expect(store().applyServerTrip(legacy(X, 'completed'), store().tripTicket())).toBe('stale');
+    expect(store().applyServerTrip({ ...legacy(X, 'searching'), driver_id: null } as Ride, store().tripTicket())).toBe('stale');
   });
 });
 

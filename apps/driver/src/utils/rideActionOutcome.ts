@@ -17,6 +17,11 @@ export const STEP_TIMEOUT_MS = 20_000;
 export const STEP_RESEND_TIMEOUT_MS = 10_000;
 /** The automatic resend runs at most this often, or when the phone reports the line is back. */
 export const STEP_RESEND_EVERY_MS = 30_000;
+/**
+ * How long a step waits to be stored on the phone before it is sent (pendingTripStep). Past it, or if
+ * the write fails, it goes anyway: a full or stuck storage must not stop the trip.
+ */
+export const STEP_STORE_TIMEOUT_MS = 2_000;
 /** How long the read-back after a failed step or finish may take. */
 export const REREAD_TIMEOUT_MS = 8_000;
 /** The read-back after a failed accept: shorter, the offer window is running. */
