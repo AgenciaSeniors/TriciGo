@@ -5074,6 +5074,15 @@ Un tag de GitHub o una versión `latest` se pueden mover después de que los rev
 - **Dependabot alerts está encendido desde el 2026-12-06**, solo con alertas, sin PRs automáticos. Cómo leerlas y clasificarlas: la sección anterior.
 - **Si un workflow de EAS falla en "Validating authenticated account" con `The bearer token is revoked`**, el `EXPO_TOKEN` del repo está revocado: crear uno nuevo en expo.dev y reemplazar el secret. Así fallaron los dos OTA del 2026-10-06.
 
+### Viajes programados y recurrentes en la web: cada uno con su interruptor (TG-132, 2026-12-10)
+
+Las apps muestran los viajes programados como «Próximamente» (TG-86, TG-90). La web los dejaba pedir y los vendía en el inicio, la FAQ y las páginas del aeropuerto.
+
+- **`scheduled_rides_enabled`** muestra «Programar viaje» en `/book`. Sin fila, con error o mientras carga, queda escondido. La 00042 lo creó en `true` y hasta TG-132 nadie lo leía: para que la casilla desaparezca hay que apagarlo en el panel (Settings → Feature flags).
+- **`recurring_rides_enabled`** muestra «Viajes recurrentes» en el menú del perfil y la descripción de `/profile/recurring-rides`, igual que en la app.
+- **Antes de volver a prender `scheduled_rides_enabled`:** la casilla acepta desde «ahora» (la app exige 15 minutos) y lee la hora en la zona del navegador, no en la de Cuba (`havanaLocalToUtcIso` de `@tricigo/utils`). Además hay que revisar que el redespacho no ofrezca un viaje programado antes de hora (TG-90).
+- Es un control de pantalla: un INSERT directo todavía puede crear un viaje programado, con el tope de 5 de la 00655.
+
 ### Pruebas de pantallas: `@tricigo/screen-test` (2026-11-28)
 
 Hasta acá el repo no tenía cómo probar una pantalla: #1287, #1288 y #1291 (el freno de SMS de login) se mergearon con `No tests because:`. Desde el 2026-11-28, `packages/screen-test` dibuja pantallas enteras en jsdom con vitest. Plan: `docs/superpowers/plans/2026-11-28-screen-tests.md`.
