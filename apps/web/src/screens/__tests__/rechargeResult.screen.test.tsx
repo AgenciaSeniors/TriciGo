@@ -230,7 +230,8 @@ describe('asking NETOPIA before paying again', () => {
     await press(button);
     await waitFor(() => expect(screenText()).toContain(text));
     expect(form()).toBeNull();
-    expect(screenText()).not.toMatch(PAY_AGAIN);
+    // The button itself aside, nothing says that it is fine to pay again.
+    expect(screenText().replace('Quiero intentar de nuevo', '')).not.toMatch(PAY_AGAIN);
     // The server takes one question every 20 seconds.
     expect(isDisabled(getButton('Quiero intentar de nuevo'))).toBe(true);
   });
@@ -244,23 +245,24 @@ describe('asking NETOPIA before paying again', () => {
     expect(form()).toBeNull();
   });
 
-  it.each([['processing', 'Pago en proceso.'], ['unconfirmed', 'No llegó la confirmación del pago.']])(
-    'left without paying (%s): the form only when the payment is closed',
-    async (result, text) => {
+  describe.each([['processing', 'Pago en proceso.'], ['unconfirmed', 'No llegó la confirmación del pago.']])('left without paying (%s)', (result, text) => {
+    it('has no form, and neither has it while the payment is open', async () => {
       onCheck(result);
       await openResult(result, text);
       expect(form()).toBeNull();
       await press(getButton('Salí sin pagar'));
       await waitFor(() => expect(screenText()).toContain('El pago todavía no se cerró'));
       expect(form()).toBeNull();
+    });
 
+    it('has it when NETOPIA says the payment ended', async () => {
       onCheck('closed', 'closed');
-      await renderScreen(RechargePage);
-      await press(await waitFor(() => getButton('Salí sin pagar')));
+      await openResult(result, text);
+      await press(getButton('Salí sin pagar'));
       await waitFor(() => expect(form()).not.toBeNull());
       expect(screenText()).toContain('Ese pago se cerró sin cobro.');
-    },
-  );
+    });
+  });
 
   it('not processed, when the server accepts it: the form, and not to pay on the old page too', async () => {
     onCheck('not_started');
@@ -369,7 +371,8 @@ describe('/recargar', () => {
 
   it.each([
     ['processing', 'confirming', 'Estamos confirmando el pago con el banco.'],
-    ['processing', 'declined', 'El banco no aprobó el pago.'],
+    ['processing', 'declined', 'El banco no aprobó el pago y se cerró sin cobro.'],
+    ['processing', 'closed', 'Ese pago se cerró sin cobro.'],
     ['processing', 'unconfirmed', 'No llegó la confirmación del pago.'],
     ['ok', 'processing', 'Pago en proceso.'],
     ['ok', 'credited', 'La recarga se acreditó.'],
@@ -381,7 +384,7 @@ describe('/recargar', () => {
     await waitFor(() => expect(screenText()).toContain(text));
     if (result !== 'credited') expect(screenText()).not.toContain('La recarga se acreditó.');
     // The form to pay again is there only when the payment ended. "cancel" is Stripe's: the payer did cancel.
-    expect(document.getElementById('rec-amount') !== null).toBe(result === 'declined' || status === 'cancel');
+    expect(document.getElementById('rec-amount') !== null).toBe(result === 'declined' || result === 'closed' || status === 'cancel');
   });
 
   it('an expired payment that completes later says it was credited, and another recharge takes a tap', async () => {
