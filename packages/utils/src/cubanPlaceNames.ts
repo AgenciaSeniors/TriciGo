@@ -1,10 +1,7 @@
 // ============================================================
 // Cuban place names that are never a street (TG-105).
 // GENERATED on 2026-12-09 by scripts/gen-cuban-place-names.mjs. Do not edit by hand:
-// change the script and run it again. The same file lives in
-// packages/utils/src/cubanPlaceNames.ts and
-// supabase/functions/search-places-google/_shared/cuban-place-names.ts (Deno
-// cannot import @tricigo/utils); a test keeps the two identical.
+// change the script and run it again.
 //
 // Provinces and municipalities, OSM cities, towns, villages, suburbs,
 // neighbourhoods and quarters that are not also a street name, the Havana

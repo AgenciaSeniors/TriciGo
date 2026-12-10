@@ -15,7 +15,7 @@
 //   - Modern REST instead of legacy XML/JSON-P
 // ============================================================
 
-import { addressLostItsStreet, cleanProviderAddress, cleanResultName, cubanStreetLine, nearText } from './address-text.ts';
+import { cleanPlaceName, cubanStreetLine, hasPlusCode, houseBehindStreet, isSameText, nearText, tidySegments } from './address-text.ts';
 
 export interface SearchBoxResult {
   latitude: number;
@@ -28,6 +28,51 @@ export interface SearchBoxResult {
   external_place_id?: string; // Google place_id, retained indefinitely per TOS
   /** TG-105: Google's address was a Plus code; no Cuban street line could be built for it. */
   addressNeedsStreet?: boolean;
+}
+
+/** One part of a Google address ("Cuba" as `route`, "402" as `street_number`). */
+export interface AddressComponent {
+  longText?: string;
+  shortText?: string;
+  types?: string[];
+}
+
+/**
+ * The name and the address of a Google place for a Cuban reader (TG-105).
+ *
+ * Google says which word is the street (the `route` component), so nothing is
+ * guessed from the text: "402 Cuba" is written "Calle Cuba #402" because its
+ * route is Cuba, and "18 Plantas, Avenida XX Aniversario" stays because its
+ * route is the avenue. The postal code goes out by its component too.
+ *
+ * A venue (`establishment`, `point_of_interest`) keeps its name whatever it
+ * looks like: "212 Cafe", "304 O'Reilly". Any other row whose name is a number
+ * and its own street is an address, named like its address.
+ *
+ * `needsStreet`: a Plus code stood for a street Google does not know.
+ */
+export function cubanPlaceText(place: {
+  mainText: string;
+  formattedAddress: string;
+  addressComponents: AddressComponent[];
+  types: string[];
+}): { name: string; address: string; needsStreet: boolean } {
+  const component = (type: string) => place.addressComponents.find((c) => c.types?.includes(type));
+  const route = component('route');
+  const streets = [route?.longText, route?.shortText];
+  const postalCode = component('postal_code')?.longText?.trim();
+  const address = tidySegments(place.formattedAddress)
+    .map((s) => (postalCode && (s === postalCode || s.endsWith(` ${postalCode}`)) ? s.slice(0, -postalCode.length).trim() : s))
+    .filter(Boolean)
+    .map((s) => houseBehindStreet(s, streets))
+    .join(', ');
+  const isVenue = place.types.some((t) => t === 'establishment' || t === 'point_of_interest');
+  const name = cleanPlaceName(place.mainText, place.formattedAddress);
+  return {
+    name: isVenue ? name : houseBehindStreet(name, streets),
+    address,
+    needsStreet: hasPlusCode(place.formattedAddress) && !route,
+  };
 }
 
 export interface GooglePlacesConfig {
@@ -222,7 +267,8 @@ export async function googlePlacesAutocomplete(
           {
             headers: {
               'X-Goog-Api-Key': config.apiKey,
-              'X-Goog-FieldMask': 'location,formattedAddress',
+              // addressComponents: the same "Essentials" billing tier as the other two.
+              'X-Goog-FieldMask': 'location,formattedAddress,addressComponents',
             },
           },
         );
@@ -237,6 +283,7 @@ export async function googlePlacesAutocomplete(
         const d = await detailsResp.json() as {
           location?: { latitude?: number; longitude?: number };
           formattedAddress?: string;
+          addressComponents?: AddressComponent[];
         };
         if (!d.location?.latitude || !d.location?.longitude) {
           console.warn(
@@ -250,6 +297,7 @@ export async function googlePlacesAutocomplete(
           lat: d.location.latitude,
           lng: d.location.longitude,
           formattedAddress: d.formattedAddress ?? '',
+          addressComponents: Array.isArray(d.addressComponents) ? d.addressComponents : [],
           mainText,
           secondaryText: sug.placePrediction?.structuredFormat?.secondaryText?.text ?? '',
           types: sug.placePrediction?.types ?? [],
@@ -291,15 +339,11 @@ export async function googlePlacesAutocomplete(
       continue;
     }
 
-    // TG-105: Google's text is cleaned before it is cached: no Plus code, no
-    // country, no postal code, the house number behind its street. A street
-    // address is named by its cleaned address ("Calle Cuba #402", never "402
-    // Cuba"); a venue keeps its name. A row that was only a Plus code has no
-    // text yet: withCubanStreetLines names it by its corner or drops it.
+    // TG-105: Google's text is cleaned before it is cached. A row that was
+    // only a Plus code has no text yet: withCubanStreetLines names it by its
+    // corner or drops it.
     const matchedCategory = pickMatchedCategory(d.types);
-    const address = cleanProviderAddress(d.formattedAddress);
-    const name = cleanResultName(d.mainText, d.formattedAddress, matchedCategory);
-    const needsStreet = addressLostItsStreet(d.formattedAddress);
+    const { name, address, needsStreet } = cubanPlaceText(d);
     if (!address && !name && !needsStreet) {
       console.warn('[search-places-google] no_text placeId=%s', d.placeId);
       continue;
@@ -332,7 +376,8 @@ export type CrossStreetsRpc = (lat: number, lng: number) => Promise<{
 /**
  * TG-105: give every row whose Google address was a Plus code the Cuban
  * street line of its own point ("X e/ Y y Z" or "X y Y", then the
- * municipality), from our surveyed `street_intersections`. A row for which no
+ * municipality), from our surveyed `street_intersections`, in front of what
+ * Google's address did say ("La Habana"). A row for which no
  * corner is found says "Cerca de <town>" and keeps the `addressNeedsStreet`
  * flag, so the app can still try; the bare town would be kept by the ride as
  * if it were the address, and the server turns "Cerca de …" into the real
@@ -363,7 +408,10 @@ export async function withCubanStreetLines(
       if (!main || crosses.length === 0) return unresolved(r);
       const street = cubanStreetLine(main, crosses);
       if (street === main) return unresolved(r);
-      const address = [street, row?.municipality?.trim()].filter(Boolean).join(', ');
+      const municipality = row?.municipality?.trim() ?? '';
+      const left = tidySegments(r.address);
+      const town = left.some((s) => isSameText(s, municipality)) ? '' : municipality;
+      const address = [street, town, ...left].filter(Boolean).join(', ');
       const named = r.place_name && r.place_name !== r.address;
       const next: SearchBoxResult = { ...r, address, place_name: named ? r.place_name : address };
       delete next.addressNeedsStreet;

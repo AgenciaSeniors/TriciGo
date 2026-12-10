@@ -2,10 +2,9 @@
 // ============================================================
 // Generate the list of Cuban place names that are never a street (TG-105).
 //
-// The address cleaner (packages/utils/src/addressText.ts and its Edge Function
-// copy) has to tell, inside an address like "4JG2+X45, Vedado, Calle 100, La
-// Habana" or "402 Santa Catalina, 10 de Octubre, La Habana", which parts are a
-// town, a municipality or a neighbourhood and which part is the street.
+// The app (packages/utils/src/addressPlaces.ts) has to tell, inside an address
+// like "4JG2+X45, Vedado, Calle 100, La Habana", which parts are a town, a
+// municipality or a neighbourhood and which part is the street.
 // Guessing it from the text (a digit, a word like "plaza") failed both ways:
 // "10 de Octubre" is a municipality and "San Rafael" is a street. This script
 // builds the list from data the project already has:
@@ -22,23 +21,19 @@
 //     street shares the name ("Lawton", "Santos Suárez");
 //   - the other spellings of the official names (ALIASES below).
 //
-// Names are normalised the way addressText.ts compares them: lower case, no
+// Names are normalised the way addressPlaces.ts compares them: lower case, no
 // accents, single spaces.
 //
 // Usage (read-only; the publishable key is enough):
 //   SUPABASE_URL=https://<project>.supabase.co SUPABASE_KEY=<publishable key> \
 //     node scripts/gen-cuban-place-names.mjs
-// It writes the same file to the two places below. Commit both.
 // ============================================================
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const OUTPUTS = [
-  `${root}packages/utils/src/cubanPlaceNames.ts`,
-  `${root}supabase/functions/search-places-google/_shared/cuban-place-names.ts`,
-];
+const OUTPUT = `${root}packages/utils/src/cubanPlaceNames.ts`;
 
 /** Havana neighbourhoods riders name as a destination on their own (from
  *  addressSearch.ts, where isZoneLevelResult uses them). */
@@ -119,10 +114,7 @@ const lines = [
   '// ============================================================',
   '// Cuban place names that are never a street (TG-105).',
   `// GENERATED on ${today} by scripts/gen-cuban-place-names.mjs. Do not edit by hand:`,
-  '// change the script and run it again. The same file lives in',
-  '// packages/utils/src/cubanPlaceNames.ts and',
-  '// supabase/functions/search-places-google/_shared/cuban-place-names.ts (Deno',
-  '// cannot import @tricigo/utils); a test keeps the two identical.',
+  '// change the script and run it again.',
   '//',
   '// Provinces and municipalities, OSM cities, towns, villages, suburbs,',
   '// neighbourhoods and quarters that are not also a street name, the Havana',
@@ -139,6 +131,5 @@ const lines = [
   '];',
   '',
 ];
-for (const out of OUTPUTS) writeFileSync(out, lines.join('\n'));
-console.log(`${sorted.length} names (${places.length} OSM place nodes, ${streetNames.size} street names, ${adminAreas.length} admin areas) written to:`);
-for (const out of OUTPUTS) console.log(`  ${out.slice(root.length)}`);
+writeFileSync(OUTPUT, lines.join('\n'));
+console.log(`${sorted.length} names (${places.length} OSM place nodes, ${streetNames.size} street names, ${adminAreas.length} admin areas) written to ${OUTPUT.slice(root.length)}`);

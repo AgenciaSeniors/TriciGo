@@ -2,8 +2,8 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useTranslation } from '@tricigo/i18n';
-import { lookupIntersectionPoint, searchAddressSearchBox, searchAddressUnified, newSessionToken, searchPoisSupabase, searchStreetsSupabase, computeSpecificity, stripAccents, isGenericStreetAddress, parseCubanAddress, suggestCrossStreetsSupabase, searchResultEmoji, rankSearchResults, searchResultCap, capSearchResults, searchOriginInCuba, SEARCH_DEBOUNCE_MS, isProviderStreetResult, filterProviderStreetsByLocalAnchor, cleanStoredAddress, cleanPlaceName, isCoordinateText, savedPlaceLabel, usableStoredAddress, isRepeatedSearchRow, namesDifferentAddresses, numberedAddress } from '@tricigo/utils';
-import type { SearchBoxResult, CubanParsed } from '@tricigo/utils';
+import { lookupIntersectionPoint, searchAddressSearchBox, searchAddressUnified, newSessionToken, searchPoisSupabase, searchStreetsSupabase, computeSpecificity, stripAccents, isGenericStreetAddress, parseCubanAddress, suggestCrossStreetsSupabase, searchResultEmoji, rankSearchResults, searchResultCap, capSearchResults, searchOriginInCuba, SEARCH_DEBOUNCE_MS, isProviderStreetResult, filterProviderStreetsByLocalAnchor, cleanAddress, cleanPlaceName, completeAddress, isCoordinateText, ownName, savedPlaceLabel, usableStoredAddress, isRepeatedSearchRow, namesDifferentAddresses } from '@tricigo/utils';
+import type { SearchBoxResult, CubanParsed, StreetLine } from '@tricigo/utils';
 import { getSupabaseClient } from '@tricigo/api';
 
 // suggestCrossStreets and parseCubanAddress imported from @tricigo/utils (Supabase-backed, ~5ms)
@@ -52,7 +52,7 @@ interface AddressAutocompleteProps {
   predictions?: { address: string; latitude: number; longitude: number }[];
   proximity?: { latitude: number; longitude: number };
   /** Label-only cross-street enrichment. Must NOT return coordinates: rows keep their own. */
-  enrichAddress?: (lat: number, lng: number) => Promise<{ address: string } | null>;
+  enrichAddress?: (lat: number, lng: number) => Promise<StreetLine | null>;
 }
 
 function getSavedIcon(loc: SavedLocationItem): string {
@@ -103,7 +103,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
   // before addresses were cleaned. Shown cleaned, never a Plus code or a raw
   // coordinate, and committed cleaned.
   const noAddress = t('common:location.no_address', { defaultValue: 'Punto en el mapa' });
-  const shownAddress = (raw: string): string => cleanStoredAddress(raw) || noAddress;
+  const shownAddress = (raw: string): string => cleanAddress(raw) || noAddress;
   // A row that was only a Plus code far from everything is named by its point.
   const rowName = (r: AddressResult): string => (isCoordinateText(r.place_name) ? noAddress : r.place_name);
   const placeNames = {
@@ -115,7 +115,10 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
     // A place without an address is committed as its coordinate (the ride
     // backstop resolves it on the server); the input shows "Punto en el mapa".
     const shown = isCoordinateText(usable) ? noAddress : usable;
-    return { address: usable, latitude, longitude, place_name: cleanPlaceName(placeName) || shown };
+    // A name that is the start of its own address ("402 Cuba") is shown by the
+    // address, so the two never disagree.
+    const name = cleanPlaceName(ownName({ displayName: placeName, address }), address);
+    return { address: usable, latitude, longitude, place_name: name || shown };
   };
   const [query, setQuery] = useState(value || '');
   const [results, setResults] = useState<AddressResult[]>([]);
@@ -484,23 +487,17 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
           try {
             const enriched = await enrichAddress(r.latitude, r.longitude);
             if (enriched && searchIdRef.current === thisSearchId) {
-              if (r.addressNeedsStreet) {
-                // TG-105: any Cuban street line, a corner included, beats the
-                // bare town that is left of a Plus code. A venue keeps its
-                // name; a row without one is named by its street line.
-                const named = !!r.place_name && r.place_name !== r.address;
-                return { idx, place_name: named ? r.place_name : enriched.address, address: enriched.address };
-              }
-              // Only enrich generic streets (not named POIs like hotels/airports)
-              const hasCrossStreets = enriched.address.includes(' e/ ') || enriched.address.includes(' entre ');
-              const originalIsGeneric = isGenericStreetAddress(r.place_name || r.address) && !numberedAddress(r.address);
-              if (hasCrossStreets && originalIsGeneric) {
-                // Label only — the row keeps its own coordinates. See
-                // enrichWithCrossStreets(): re-resolving the point moved pins
-                // to a fuzzy 5 km midpoint on an unrelated street. The address
-                // too, as in the app: it is what the ride is created with.
-                return { idx, place_name: enriched.address, address: enriched.address };
-              }
+              // A row whose address was a Plus code takes any Cuban street
+              // line; a street row, its block. Not named POIs like hotels.
+              const named = !!ownName({ displayName: r.place_name, address: r.address });
+              const isStreetRow = !named && isGenericStreetAddress(r.address) && enriched.street.includes(' e/ ');
+              if (!r.addressNeedsStreet && !isStreetRow) return null;
+              // The line only adds to the address (TG-105), and the address is
+              // what the ride is created with. A venue keeps its name; a row
+              // without one is named by its address. The row keeps its own
+              // coordinates: see enrichWithCrossStreets().
+              const address = completeAddress(r.address, enriched);
+              return { idx, place_name: named ? r.place_name : address, address };
             }
           } catch { /* ignore */ }
           return null;
@@ -872,11 +869,13 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
               <li style={{ padding: '0.5rem 0.75rem', fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                 Recientes
               </li>
-              {recentAddresses.map((r, i) => (
+              {recentAddresses.map((r, i) => {
+                const stored = storedResult(r.address, r.latitude, r.longitude, r.place_name);
+                return (
                 <li
                   key={`recent-${i}`}
                   role="option"
-                  onClick={() => handleSelect({ ...r, ...storedResult(r.address, r.latitude, r.longitude, r.place_name) })}
+                  onClick={() => handleSelect({ ...r, ...stored })}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -891,11 +890,14 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
                 >
                   <span style={{ flexShrink: 0, fontSize: '1.1rem' }} aria-hidden="true">🕐</span>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: 500, fontSize: '0.88rem', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cleanPlaceName(r.place_name) || shownAddress(r.address)}</div>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', marginTop: '0.1rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shownAddress(r.address)}</div>
+                    <div style={{ fontWeight: 500, fontSize: '0.88rem', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{stored.place_name}</div>
+                    {stored.place_name !== stored.address && stored.place_name !== noAddress && (
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', marginTop: '0.1rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shownAddress(r.address)}</div>
+                    )}
                   </div>
                 </li>
-              ))}
+                );
+              })}
             </>
           )}
           {/* Search results */}

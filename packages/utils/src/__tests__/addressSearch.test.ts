@@ -405,12 +405,10 @@ describe('isRepeatedSearchRow (the web search boxes, TG-105 round 5)', () => {
 });
 
 describe('shouldEnrichResult', () => {
-  it('a numbered address is complete: the street line has no number (TG-105, round 5)', () => {
-    for (const address of ['Calle Cuba #402, La Habana', 'Calle 23 No. 100', 'Avenida 51 12207, Marianao', '402 Cuba, La Habana']) {
-      expect(shouldEnrichResult({ address }), address).toBe(false);
-    }
+  it('a numbered street takes its block too: the line only adds (TG-105, round 6)', () => {
+    expect(shouldEnrichResult({ address: 'Calle Cuba #402, La Habana' })).toBe(true);
     expect(shouldEnrichResult({ address: 'Calle 23, Vedado' })).toBe(true);
-    expect(shouldEnrichResult({ address: 'Avenida 51, Marianao' })).toBe(true);
+    expect(shouldEnrichResult({ displayName: '212 Cafe', address: 'Calle Cuba #402, La Habana' })).toBe(false);
   });
 
   // Bug 1b: the background cross-street enrichment rewrites a result's

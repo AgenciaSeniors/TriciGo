@@ -13,7 +13,7 @@ import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { colors, darkColors } from '@tricigo/theme';
 import { customerService } from '@tricigo/api';
-import { getErrorMessage, triggerHaptic, trimNotes, ADDRESS_NOTES_MAX, cleanStoredAddress, savedPlaceLabel } from '@tricigo/utils';
+import { getErrorMessage, triggerHaptic, trimNotes, ADDRESS_NOTES_MAX, cleanAddress, savedPlaceLabel } from '@tricigo/utils';
 import { EmptyState } from '@tricigo/ui/EmptyState';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { useAuthStore } from '@/stores/auth.store';
@@ -249,7 +249,7 @@ export default function SavedLocationsScreen() {
                     })}
                   </Text>
                   <Text variant="bodySmall" color="secondary">
-                    {cleanStoredAddress(item.address) || t('location.no_address', { defaultValue: 'Punto en el mapa' })}
+                    {cleanAddress(item.address) || t('location.no_address', { defaultValue: 'Punto en el mapa' })}
                   </Text>
                 </View>
                 <View className="flex-row items-center gap-3">

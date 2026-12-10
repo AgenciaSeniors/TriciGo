@@ -86,7 +86,7 @@ afterEach(() => {
 
 describe('web /book with a stored Plus code far from every preset (TG-105)', () => {
   for (const [stored, shown, expected] of [
-    ['4JG2+X45, Baracoa, Cuba', 'Baracoa', 'Cerca de Baracoa'],
+    ['4JG2+X45, Baracoa, Cuba', 'Cerca de Baracoa', 'Cerca de Baracoa'],
     ['4JG2+X45', 'Punto en el mapa', '20.35000, -74.50000'],
   ] as const) {
     it(`"${stored}" is booked as "${expected}"`, async () => {
@@ -108,4 +108,20 @@ describe('web /book with a stored Plus code far from every preset (TG-105)', () 
       expect(JSON.stringify(backend.requests.filter((r) => r.path.startsWith('/rest/v1/rides') && r.method === 'POST'))).not.toContain('+X45');
     }, 30000);
   }
+});
+
+// Cross-review round 6: the street line of the point took the place of the
+// picked address in the box.
+describe('web /book keeps the picked house in the box (TG-105)', () => {
+  it('"212 Cafe" on Obispo 55 is shown with its house and its block', async () => {
+    backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', () => json([{ main_street: 'Obispo', cross_streets: ['Cuba', 'San Ignacio'], municipality: 'La Habana Vieja' }]));
+    localStorage.setItem('tricigo_recent_addresses', JSON.stringify([{ address: 'Calle Obispo #55, La Habana', place_name: '212 Cafe', latitude: 23.1395, longitude: -82.351 }]));
+    await renderScreen(BookPage);
+    getField('¿A dónde vas?').focus();
+    await flush();
+    await press(await waitFor(() => getByText('212 Cafe')));
+    await waitFor(() => expect((getField('¿A dónde vas?') as HTMLInputElement).value)
+      .toBe('Calle Obispo #55 e/ Cuba y San Ignacio, La Habana Vieja, La Habana'), 8000);
+    expect(screenText()).toContain('212 Cafe');
+  }, 30000);
 });

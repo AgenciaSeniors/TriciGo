@@ -5,7 +5,8 @@
 
 import { localizeMapboxAddress } from './mapboxAddress';
 import { joinAddressParts } from './addressParts';
-import { addressLostItsStreet, cleanProviderAddress, cleanResultName, cleanStoredAddress, cubanStreetLine, isCoordinateText, isCubanPlaceName, isNearText, nearText, streetIdentityKeys, withoutNearText } from './addressText';
+import { cleanPlaceName, cubanStreetLine, houseBehindStreet, isCoordinateText, isNearText, isSameText, nearText, streetIdentityKeys, withoutNearText } from './addressText';
+import { addressLostItsStreet, cleanAddress, isCubanPlaceName } from './addressPlaces';
 import type { ServiceTypeSlug } from '@tricigo/types';
 // PR G — categorised debug logger; see packages/utils/src/mapLogger.ts.
 import { mapLogger, formatBbox } from './mapLogger';
@@ -2037,7 +2038,7 @@ export function bareStreetName(address: string): string | null {
   const head = address.split(',')[0]?.trim() ?? '';
   if (!head) return null;
   if (parseCornerQuery(head)) return null;
-  if (numberedAddress(address)) return null;
+  if (hasHouseNumber(address)) return null;
   return head;
 }
 
@@ -2074,6 +2075,9 @@ export function parseCornerQuery(query: string): CornerParsed | null {
 // "Calle 23 #100" and "Calle 23 #110" are 11 m apart and differ in one word.
 // Everything that merges or drops a row (search lists, recents) asks here
 // whether the two texts can name the same address.
+//
+// This READS texts to compare them, and may read a name as an address ("212
+// Cafe" as house 212). Nothing here gives a text to show or to send.
 // ============================================================
 
 interface AddressParts {
@@ -2141,9 +2145,22 @@ function segmentParts(segment: string): Omit<AddressParts, 'at'> {
   };
 }
 
-function addressSegments(label: string | null | undefined): string[] {
+/**
+ * Google's order, as it is in history and in our own places: "402 Cuba" is the
+ * house 402 of Cuba. Not a corner ("23 y 12"), a date-named street ("10 de
+ * Octubre") or a numbered street with its house ("23 No. 1206", "41 1820"),
+ * its letter ("26 B"), its alias ("80 (K)") or its side ("6 Oeste").
+ */
+const HOUSE_FIRST = /^(\d{1,5}[a-z]?)\s+(?=[a-zà-ÿ\d])(?!(?:de|del|y|entre|esq\.?|esquina)\b|e\s?\/|(?:no|nro|n[uú]m(?:ero)?|n)[.º°]*\s*\d|\d+[a-z]?(?:\s|$)|[a-z](?:\s|$)|(?:norte|sur|este|oeste)(?:\s|$)|(?:avenida|ave|av|calle)\.?\s*(?:-|$))(.*[a-zà-ÿ].*)$/i;
+
+function readHouseFirst(segment: string): string {
+  const house = segment.match(HOUSE_FIRST);
+  return house ? `${house[2]} #${house[1]}` : segment;
+}
+
+function labelSegments(label: string | null | undefined): string[] {
   const text = withoutNearText(label ?? '');
-  return (cleanStoredAddress(text) || text).split(',').map((x) => x.trim()).filter(Boolean);
+  return (cleanAddress(text) || text).split(',').map((x) => x.trim()).filter(Boolean);
 }
 
 /**
@@ -2152,11 +2169,11 @@ function addressSegments(label: string | null | undefined): string[] {
  * an empty label.
  */
 function addressParts(label: string | null | undefined): AddressParts | null {
-  const segments = addressSegments(label);
+  const segments = labelSegments(label);
   if (segments.length === 0) return null;
-  // Behind a place's name the address may still be in Google's order ("Casa de
-  // Ana, 100 Calle 23"); the head was turned around with the whole text.
-  const parts = segments.map((x, i) => segmentParts(i === 0 ? x : cleanStoredAddress(x) || x));
+  // The head is a place's name when a street or another name follows it ("212 Café, Obispo").
+  const headIsAddress = segments.slice(1).every((x) => isCubanPlaceName(x));
+  const parts = segments.map((x, i) => segmentParts(i > 0 || headIsAddress ? readHouseFirst(x) : x));
   const at = Math.max(0, parts.findIndex((x, i) => x.isStreet && !isCubanPlaceName(segments[i])));
   const found = { ...parts[at]!, at };
   const next = segments[at + 1];
@@ -2197,28 +2214,15 @@ export function repeatsAddress(address: string, kept: string): boolean {
   return sameStreet(main, b.streets[0]!) && sides.every((x) => namesStreet(otherSides, x)) && otherSides.every((x) => namesStreet(sides, x));
 }
 
-/** Whether a label names a corner or a block (two streets or more). */
-export function namesCorner(address: string): boolean {
-  return (addressParts(address)?.streets.length ?? 0) > 1;
+/** Whether any part of a label names a corner or a block (two streets or more). */
+export function namesCorner(label: string): boolean {
+  // "San Juan y Martínez" is a municipality.
+  return labelSegments(label).some((x) => !isCubanPlaceName(x) && segmentParts(x).streets.length > 1);
 }
 
-/**
- * The numbered address a label starts with, as written: "Calle Cuba #402, La
- * Habana" → "Calle Cuba #402". `hasCrossStreets` when it also carries its
- * block ("Calle 23 #100 e/ L y M"). Null when the label starts with a place's
- * name or has no house number. The street line built from coordinates never
- * has the number, so whoever replaces a label with it must keep this in front.
- */
-export function numberedAddress(label: string | null | undefined): { text: string; hasCrossStreets: boolean } | null {
-  const parts = addressParts(label);
-  if (!parts?.number || parts.at !== 0) return null;
-  const segments = addressSegments(label);
-  const head = segments[0]!;
-  if (CORNER_BUSINESS_START.test(stripAccentsLower(head))) return null;
-  // The street and its number, also when a comma parts them.
-  const own = segmentParts(head);
-  const whole = !segments[1] || (own.number !== null && own.streets[0]!.length > 0);
-  return { text: whole ? head : `${head}, ${segments[1]}`, hasCrossStreets: parts.streets.length > 1 };
+/** Whether a label names a house: "Calle Cuba #402", "Neptuno 556", "Casa de Ana, Calle 23 #100". */
+export function hasHouseNumber(label: string | null | undefined): boolean {
+  return !!addressParts(label)?.number;
 }
 
 /**
@@ -2355,13 +2359,18 @@ export function isPlaceholderAddress(address: string | null | undefined): boolea
 
 export function isGenericStreetAddress(address: string): boolean {
   const trimmed = address.trim();
-  // TG-105: the street line from coordinates has no house number, so a
-  // numbered address is complete: enriching it would lose the door.
-  if (numberedAddress(trimmed)) return false;
   if (STREET_PREFIXES.test(trimmed)) return true;
   if (trimmed.includes(' e/ ') || trimmed.includes(' entre ')) return false;
   if (/^\d+\s/.test(trimmed)) return true;
   return false;
+}
+
+/** The street line of a point, in parts: what `completeAddress` adds to a picked address. */
+export interface StreetLine {
+  /** "Obispo e/ Cuba y San Ignacio", "Línea y Calle G", "Calle Martí" or "". */
+  street: string;
+  municipality?: string;
+  province?: string;
 }
 
 /**
@@ -2388,7 +2397,7 @@ export function isGenericStreetAddress(address: string): boolean {
 export async function enrichWithCrossStreets(
   lat: number,
   lng: number,
-): Promise<{ address: string } | null> {
+): Promise<(StreetLine & { address: string }) | null> {
   const result = await lookupCrossStreetsSupabase(lat, lng);
   if (!result || result.crossStreets.length === 0) return null;
   const { mainStreet, crossStreets, municipality, province } = result;
@@ -2398,7 +2407,7 @@ export async function enrichWithCrossStreets(
   if (municipality) parts.push(municipality);
   if (province && province !== municipality) parts.push(province);
 
-  return { address: parts.join(', ') };
+  return { address: parts.join(', '), street: streetPart, municipality, province };
 }
 
 /**
@@ -2570,13 +2579,9 @@ async function findCrossStreets(
  * while `joinStructured` still produces the legacy single comma string for the
  * many `reverseGeocode` callers that expect `Promise<string>`.
  */
-export interface StructuredAddress {
+export interface StructuredAddress extends StreetLine {
   /** Recognizable POI name — only set when one sits within POI_INCLUSION_THRESHOLD_M. */
   poiName?: string;
-  /** "Belascoaín e/ San Lázaro y San Rafael" | "Calle Martí" | "" (locality / POI-only). */
-  street: string;
-  municipality?: string;
-  province?: string;
   /** Which fallback layer produced this — for tests/telemetry, never rendered. */
   source: 'cross_streets' | 'overpass' | 'road' | 'nearest_street' | 'locality' | 'poi_only';
 }
@@ -3290,24 +3295,28 @@ export interface SearchBoxResult {
 
 /**
  * TG-105: clean the text of a Google or Mapbox row before anything shows it.
- * The name and the address lose Plus codes, the country, postal codes and the
- * house-number-first order (`cleanProviderAddress`, `cleanResultName`). A row that
- * is an address is named by its cleaned address ("402 Cuba" → "Calle Cuba
- * #402"), never by Google's form; a venue keeps its name. A row whose address
- * was only a Plus code or a coordinate is flagged so the dropdown can build its
- * street line from the coordinates, and until then its address is
+ * The name and the address are two fields and stay two: the address loses Plus
+ * codes, the country and postal codes (`cleanAddress`), the name is kept as it
+ * came (`cleanPlaceName`). The house number was already moved behind its street
+ * by whoever had the geocoder's own street name (the Edge Function for Google,
+ * `searchAddressSearchBox` for Mapbox); no text is read here to guess it. A row
+ * whose address was only a Plus code or a coordinate is flagged so the dropdown
+ * can build its street line from the coordinates, and until then its address is
  * `pointAddressText`, never the bare town: whoever commits the row before (or
  * without) that line still sends something the server turns into the real
  * corner. Returns null for a row with no text at all.
  */
 export function cleanProviderResult<T extends SearchBoxResult>(row: T): T | null {
   const needsStreet = !!row.addressNeedsStreet || addressLostItsStreet(row.address) || addressLostItsStreet(row.full_address);
-  const address = cleanProviderAddress(row.address);
-  const fullAddress = cleanProviderAddress(row.full_address);
-  const name = cleanResultName(row.place_name, row.address, row.matchedCategory || row.category);
+  const address = cleanAddress(row.address);
+  const fullAddress = cleanAddress(row.full_address);
+  const name = cleanPlaceName(row.place_name, row.address);
   if (!address && !name && !needsStreet) return null;
-  // A venue with nothing but a Plus code for an address is still found by its name.
-  const shown = needsStreet && (address || !name) ? pointAddressText(address, row) : address || name;
+  // A venue with nothing but a Plus code for an address is still found by its
+  // name, unless that is a town too ("Reparto Barbosa").
+  const left = name && isSameText(address, name) ? '' : address;
+  const onlyPoint = needsStreet && (!!left || !name || name.split(',').every((s) => isCubanPlaceName(s)));
+  const shown = onlyPoint ? pointAddressText(left || name, row) : address || name;
   const cleaned: T = {
     ...row,
     address: shown,
@@ -3630,8 +3639,15 @@ export async function searchAddressSearchBox(
     return features.map((f: Record<string, unknown>): SearchBoxResult => {
       const props = f.properties as Record<string, unknown> | undefined;
       const geom = f.geometry as { coordinates: [number, number] } | undefined;
-      const name = (props?.name as string) || '';
-      const fullAddr = localizeMapboxAddress((props?.full_address as string) || (props?.place_formatted as string) || '');
+      // TG-105: Mapbox gives the street apart from the house number, so "402
+      // Cuba" is written "Calle Cuba #402" without guessing. A venue keeps its name.
+      const context = props?.context as { address?: { street_name?: string }; street?: { name?: string } } | undefined;
+      const streets = [context?.address?.street_name, context?.street?.name];
+      const isAddress = props?.feature_type === 'address' || props?.feature_type === 'secondary_address';
+      const rawName = (props?.name as string) || '';
+      const name = isAddress ? houseBehindStreet(rawName, streets) : rawName;
+      const fullAddr = localizeMapboxAddress((props?.full_address as string) || (props?.place_formatted as string) || '')
+        .split(', ').map((s) => houseBehindStreet(s, streets)).join(', ');
       const poiCategory = (props?.poi_category as string[])
         ?? ((props?.poi_category_ids as string[]) || []);
       const category = Array.isArray(poiCategory) && poiCategory.length > 0
@@ -4232,12 +4248,17 @@ export async function searchPoisSupabase(
         // Real category match with a proper name — high signal.
         specificity = Math.max(specificity, 0.8);
       }
+      // TG-105: some of our own places carry a Plus code or the country too.
+      const point = { latitude: r.latitude as number, longitude: r.longitude as number };
+      const joined = joinAddressParts(cleanAddress(r.address as string | null), r.municipality as string | null, r.province as string | null);
+      const needsStreet = addressLostItsStreet(r.address as string | null);
+      const address = needsStreet ? pointAddressText(joined, point) : joined;
       return {
-        address: joinAddressParts(r.address as string | null, r.municipality as string | null, r.province as string | null) || name,
-        latitude: r.latitude as number,
-        longitude: r.longitude as number,
+        address: address || name,
+        ...point,
+        ...(needsStreet ? { addressNeedsStreet: true } : {}),
         place_name: name,
-        full_address: joinAddressParts(r.address as string | null, r.municipality as string | null, r.province as string | null),
+        full_address: address,
         category: (r.subcategory as string) || (r.category as string) || '',
         source: 'supabase' as const,
         specificity,

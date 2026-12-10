@@ -74,7 +74,7 @@ import { PACKAGE_CATEGORIES } from '@tricigo/types';
 import type { PredictedDestination } from '@tricigo/utils';
 import { useCorporateAccounts } from '@/hooks/useCorporateAccounts';
 import { rideService } from '@tricigo/api/services/ride';
-import { reverseGeocode, isPlaceholderAddress, searchingDriverCount, cleanStoredAddress, usableStoredAddress } from '@tricigo/utils';
+import { reverseGeocode, isPlaceholderAddress, searchingDriverCount, cleanAddress, usableStoredAddress } from '@tricigo/utils';
 import { NotificationPermissionSheet, requestNotificationPermissionSheet } from '@/components/NotificationPermissionSheet';
 import { MarketingConsentSheet } from '@/components/MarketingConsentSheet';
 import { UpdateAvailableSheet } from '@/components/UpdateAvailableSheet';
@@ -2096,7 +2096,7 @@ function IdleView() {
     [lastRide, userCenter],
   );
   // TG-105: the ride may keep a Plus code or a coordinate; the card never shows it.
-  const returnShown = cleanStoredAddress(returnTarget?.address) || t('common:location.no_address', { defaultValue: 'Punto en el mapa' });
+  const returnShown = cleanAddress(returnTarget?.address) || t('common:location.no_address', { defaultValue: 'Punto en el mapa' });
   const { recentAddresses } = useRecentAddresses();
   // Predictions are proximity-aware server-side (get_destination_suggestions
   // takes lat/lng); without `near` that tier was dead on mobile.
@@ -2416,7 +2416,7 @@ function IdleView() {
             : t('home.days_ago', { defaultValue: `Hace ${Math.floor(hoursAgo / 24)}d`, days: Math.floor(hoursAgo / 24) });
     // TG-105: a recent saved before addresses were cleaned shows cleaned —
     // never a Plus code or a raw coordinate.
-    const name = cleanStoredAddress(ra.address) || t('common:location.no_address', { defaultValue: 'Punto en el mapa' });
+    const name = cleanAddress(ra.address) || t('common:location.no_address', { defaultValue: 'Punto en el mapa' });
     return { id, name, when };
   });
 

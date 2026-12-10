@@ -7,7 +7,8 @@ import {
   searchPoisSupabase,
   stripAccents,
   lookupIntersectionPoint,
-  reverseGeocode,
+  reverseGeocodeStructured,
+  completeAddress,
   parseCubanAddress,
   suggestCrossStreetsSupabase,
   rankSearchResults,
@@ -398,21 +399,18 @@ export function WebAddressInput({
           setShowDropdown(scored.length > 0 || searchQuery.length >= 8);
           setLoading(false);
 
-          // Background enrichment (fire-and-forget): reverse geocode top 3
-          // Only update if enriched address has cross-streets (more specific).
+          // Background enrichment (fire-and-forget): the street line of the
+          // top 3 adds its corner to their address, and never replaces it
+          // (TG-105: it dropped the house number).
           if (scored.length > 0) {
             const enrichThisId = thisId;
             scored.slice(0, 3).forEach(async (r, idx) => {
               try {
-                const enriched = await reverseGeocode(r.latitude, r.longitude);
-                if (enriched && searchIdRef.current === enrichThisId) {
-                  // Only overwrite if enriched is MORE specific (has cross-streets)
-                  const hasCrossStreets = enriched.includes(' e/ ') || enriched.includes(' entre ');
-                  if (hasCrossStreets) {
-                    setResults((prev) =>
-                      prev.map((p, i) => (i === idx ? { ...p, full_address: enriched } : p)),
-                    );
-                  }
+                const line = await reverseGeocodeStructured(r.latitude, r.longitude);
+                if (line?.street.includes(' e/ ') && searchIdRef.current === enrichThisId) {
+                  setResults((prev) =>
+                    prev.map((p, i) => (i === idx ? { ...p, full_address: completeAddress(p.full_address || p.address, line) } : p)),
+                  );
                 }
               } catch {
                 /* silent */

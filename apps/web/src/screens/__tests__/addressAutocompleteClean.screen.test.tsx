@@ -5,7 +5,7 @@
 // R4: a Google row whose address was a Plus code (the Edge Function's 30-day
 // cache and older deploys still serve it raw) gets the Cuban street line of its
 // own point, a corner included, and keeps its venue name and coordinates.
-// R1: a street-address row is never named or committed as "402 Cuba".
+// R1: the house the Edge Function wrote the Cuban way is shown and committed so.
 //
 // The real component, @tricigo/utils and the provider mapping run against a
 // fake backend over HTTP.
@@ -62,21 +62,20 @@ describe('web address search, cross-review round 1 (TG-105)', () => {
     expect(picked.longitude).toBe(-82.3982);
   }, 20000);
 
-  it('R1: the street address "402 Cuba" is shown and selected the Cuban way', async () => {
+  it('R1: a house is shown and selected the Cuban way, with the corner of its point', async () => {
     backend.onFunction('search-places-google', () => json({
       source: 'cache',
-      data: [{ address: '402 Cuba, La Habana, Cuba', place_name: '402 Cuba', latitude: 23.1382, longitude: -82.3509, matchedCategory: 'street_address', source: 'google' }],
+      data: [{ address: 'Calle Cuba #402, La Habana', place_name: 'Calle Cuba #402', latitude: 23.1382, longitude: -82.3509, matchedCategory: 'street_address', source: 'google' }],
     }));
     const onSelect = vi.fn();
     await renderScreen(AddressAutocomplete, { onSelect, mapboxToken: '', placeholder: 'Buscar', enrichAddress: enrichWithCrossStreets });
     await typeInto(getField('Buscar'), 'cuba 402');
 
     await waitFor(() => getByText('Calle Cuba #402'), 8000);
-    expect(screenText()).not.toContain('402 Cuba');
     await press(getByText('Calle Cuba #402'));
     await flush();
     expect(onSelect).toHaveBeenCalledTimes(1);
-    expect(JSON.stringify(onSelect.mock.calls)).not.toContain('402 Cuba');
+    expect(onSelect.mock.calls[0]![0]).toMatchObject({ place_name: 'Calle Cuba #402', address: 'Calle Cuba #402, La Habana' });
   }, 20000);
 });
 
@@ -137,8 +136,8 @@ describe('web address search, cross-review round 5 (TG-105)', () => {
 
   it('two houses 11 m apart and the café beside them all show, and the house keeps its number and point', async () => {
     google([
-      { address: '100 Calle 23, La Habana, Cuba', place_name: '100 Calle 23', matchedCategory: 'street_address', latitude: 23.13, longitude: -82.39 },
-      { address: '110 Calle 23, La Habana, Cuba', place_name: '110 Calle 23', matchedCategory: 'street_address', latitude: 23.1301, longitude: -82.39 },
+      { address: 'Calle 23 #100, La Habana', place_name: 'Calle 23 #100', matchedCategory: 'street_address', latitude: 23.13, longitude: -82.39 },
+      { address: 'Calle 23 #110, La Habana', place_name: 'Calle 23 #110', matchedCategory: 'street_address', latitude: 23.1301, longitude: -82.39 },
       { address: 'Calle 23 #104, La Habana, Cuba', place_name: 'Cafetería La Pelota', matchedCategory: 'cafe', latitude: 23.13005, longitude: -82.39 },
     ]);
     const { onSelect } = await render();
@@ -195,11 +194,11 @@ describe('web address search, cross-review round 5 (TG-105)', () => {
     google([{ address: 'Calle 23, La Habana, Cuba', place_name: 'Calle 23', matchedCategory: 'route', latitude: 23.1386, longitude: -82.3822 }]);
     const { onSelect } = await render({ proximity: { latitude: 23.13, longitude: -82.39 } });
     await typeInto(getField('Buscar'), 'calle 23');
-    const row = await waitFor(() => getByText('Calle 23 e/ Calle L y Calle M, Plaza de la Revolución'), 8000);
+    const row = await waitFor(() => getByText('Calle 23 e/ Calle L y Calle M, Plaza de la Revolución, La Habana'), 8000);
     await press(row);
     await flush();
     expect(onSelect.mock.calls[0]![0]).toMatchObject({
-      address: 'Calle 23 e/ Calle L y Calle M, Plaza de la Revolución', latitude: 23.1386, longitude: -82.3822,
+      address: 'Calle 23 e/ Calle L y Calle M, Plaza de la Revolución, La Habana', latitude: 23.1386, longitude: -82.3822,
     });
   }, 20000);
 
@@ -220,4 +219,54 @@ describe('web address search, cross-review round 5 (TG-105)', () => {
       await screen.unmount();
     }
   }, 30000);
+});
+
+describe('web address search, cross-review round 6 (TG-105)', () => {
+  const OBISPO = { main_street: 'Obispo', cross_streets: ['Cuba', 'San Ignacio'], municipality: 'La Habana Vieja' };
+  const AT = { latitude: 23.1395, longitude: -82.351 };
+
+  it('R3: the name and the address of a recent never disagree, and a venue keeps its name', async () => {
+    const recents = [
+      { category: 'street_address', place_name: '402 Cuba', address: '402 Cuba, La Habana, Cuba', latitude: 23.1382, longitude: -82.3509 },
+      { category: 'cafe', place_name: '212 Cafe', address: 'Calle Obispo #55, La Habana, Cuba', ...AT },
+      { category: 'restaurant', place_name: '1830', address: 'Malecón y 22, La Habana, Cuba', latitude: 23.132, longitude: -82.405 },
+    ];
+    for (const [i, name, address] of [
+      [0, '402 Cuba, La Habana', '402 Cuba, La Habana'],
+      [1, '212 Cafe', 'Calle Obispo #55, La Habana'],
+      [2, '1830', 'Malecón y 22, La Habana'],
+    ] as const) {
+      localStorage.setItem('tricigo_recent_addresses', JSON.stringify([recents[i]]));
+      const onSelect = vi.fn();
+      const screen = await renderScreen(AddressAutocomplete, { onSelect, mapboxToken: '', placeholder: 'Buscar', enrichAddress: enrichWithCrossStreets });
+      getField('Buscar').focus();
+      await flush();
+      const row = await waitFor(() => getByText(name));
+      expect(screenText()).toContain(address);
+      expect(screenText()).not.toContain(', Cuba');
+      await press(row);
+      await flush();
+      expect(onSelect.mock.calls[0]![0]).toMatchObject({ place_name: name, address });
+      expect((getField('Buscar') as HTMLInputElement).value).toBe(name);
+      await screen.unmount();
+    }
+  }, 30000);
+
+  it('the list adds the block to a house and leaves venues alone, whatever their names look like', async () => {
+    backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', () => json([OBISPO]));
+    backend.onFunction('search-places-google', () => json({
+      source: 'cache',
+      data: [
+        { address: 'Calle Obispo #55, La Habana', place_name: '212 Cafe', matchedCategory: 'cafe', source: 'google', ...AT },
+        { address: 'Calle Obispo #57, La Habana', place_name: 'Calle Obispo #57', matchedCategory: 'street_address', source: 'google', latitude: 23.1396, longitude: -82.351 },
+      ],
+    }));
+    const onSelect = vi.fn();
+    await renderScreen(AddressAutocomplete, { onSelect, mapboxToken: '', placeholder: 'Buscar', enrichAddress: enrichWithCrossStreets });
+    await typeInto(getField('Buscar'), 'obispo cafe');
+    await waitFor(() => getByText('Calle Obispo #57 e/ Cuba y San Ignacio, La Habana Vieja, La Habana'), 8000);
+    await press(getByText('212 Cafe'));
+    await flush();
+    expect(onSelect.mock.calls[0]![0]).toMatchObject({ place_name: '212 Cafe', address: 'Calle Obispo #55, La Habana' });
+  }, 20000);
 });

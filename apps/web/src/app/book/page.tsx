@@ -6,7 +6,7 @@ import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { BOOK_SIGNED_OUT_TARGET } from '@/lib/bookSignedOutRedirect';
 import { useTranslation } from '@tricigo/i18n';
-import { formatTRC, formatTRCasUSD, formatCUP, findNearestPreset, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME } from '@tricigo/utils';
+import { completeAddress, reverseGeocodeStructured, formatTRC, formatTRCasUSD, formatCUP, findNearestPreset, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME } from '@tricigo/utils';
 import type { LocationPreset, VehicleCargoCapabilities } from '@tricigo/utils';
 import { rideService, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, type SignupPromotion } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug, PaymentMethod, NearbyVehicle, VehicleType, CorporateAccount, PackageCategory, RidePreferences } from '@tricigo/types';
@@ -559,9 +559,11 @@ export default function BookPage() {
     } else {
       setPickupAddress(null);
       const geoId = ++pickupGeoIdRef.current;
-      reverseGeocode(loc.latitude, loc.longitude).then((addr) => {
+      reverseGeocodeStructured(loc.latitude, loc.longitude).then((line) => {
         if (geoId !== pickupGeoIdRef.current) return; // Discard stale result
-        if (addr) setPickupAddress(addr);
+        // TG-105: the street line adds its corner to the picked address; it
+        // never takes its place.
+        if (line) setPickupAddress(completeAddress(loc.address || loc.label, line));
       });
     }
     if (dropoff) {
@@ -581,9 +583,11 @@ export default function BookPage() {
     } else {
       setDropoffAddress(null);
       const geoId = ++dropoffGeoIdRef.current;
-      reverseGeocode(loc.latitude, loc.longitude).then((addr) => {
+      reverseGeocodeStructured(loc.latitude, loc.longitude).then((line) => {
         if (geoId !== dropoffGeoIdRef.current) return; // Discard stale result
-        if (addr) setDropoffAddress(addr);
+        // TG-105: the street line adds its corner to the picked address; it
+        // never takes its place.
+        if (line) setDropoffAddress(completeAddress(loc.address || loc.label, line));
       });
     }
     // Fetch route if pickup already set

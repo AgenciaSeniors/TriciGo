@@ -115,17 +115,17 @@ export {
 } from './addressSearch';
 export type { ScorableResult } from './addressSearch';
 export { joinAddressParts } from './addressParts';
+export { addressLostItsStreet, cleanAddress, isCubanPlaceName } from './addressPlaces';
+export { completeAddress, ownName, pickedLabel } from './pickedAddress';
+export type { PickedPlace } from './pickedAddress';
 export {
-  cleanProviderAddress,
-  cleanStoredAddress,
   cleanPlaceName,
-  cleanResultName,
-  isCubanPlaceName,
+  houseBehindStreet,
   isPlusCode,
   isCoordinateText,
   isNearText,
+  isSameText,
   nearText,
-  addressLostItsStreet,
   streetIdentityKeys,
   isSameStreetName,
   cubanStreetLine,
@@ -207,9 +207,9 @@ export function getInitials(name: string): string {
     .join('');
 }
 export { CUBAN_CITY_PACKS } from './mapboxOffline';
-export type { SearchBoxResult, TricigoCategory } from './geo';
+export type { SearchBoxResult, StreetLine, TricigoCategory } from './geo';
 export type { CubanParsed, CornerParsed } from './geo';
-export { bareStreetName, mayNameSamePlace, namesDifferentAddresses, numberedAddress, pointAddressText, repeatsAddress } from './geo';
+export { bareStreetName, mayNameSamePlace, namesDifferentAddresses, pointAddressText, repeatsAddress } from './geo';
 export { jitterLocation } from './geo';
 export { searchAddressSearchBox, searchOverpassPOI, searchPoisSupabase, searchStreetsSupabase, computeSpecificity, tricigoCategoryEmoji, mapExternalCategoryToTricigo, enrichWithCrossStreets, isGenericStreetAddress, isPlaceholderAddress, lookupIntersectionPoint, parseCubanAddress, suggestCrossStreetsSupabase } from './geo';
 export { coverScale, cropOffsetBounds, clampCropOffset, computeCropRect, computeDisplayRect } from './imageCrop';

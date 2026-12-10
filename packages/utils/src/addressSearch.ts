@@ -12,7 +12,8 @@
 // ============================================================
 
 import { haversineDistance, searchOriginInCuba, computeSpecificity, tricigoCategoryEmoji, isGenericStreetAddress, isSameSearchPlace, mayNameSamePlace, namesCorner, parseCornerQuery, parseCubanAddress, pointAddressText, repeatsAddress, type SearchBoxResult } from './geo';
-import { addressLostItsStreet, cleanStoredAddress, isNearText } from './addressText';
+import { isNearText } from './addressText';
+import { addressLostItsStreet, cleanAddress } from './addressPlaces';
 import { HAVANA_RIDER_NEIGHBOURHOODS } from './cubanPlaceNames';
 import { stripAccents, fuzzyMatch } from './fuzzyMatch';
 import { CUBA_PROVINCES, CUBA_MUNICIPALITIES } from './cuba-geo';
@@ -721,8 +722,8 @@ export function isRepeatedSearchRow(a: SearchRowLike, b: SearchRowLike): boolean
 
 /**
  * The text to commit when the rider picks a stored place (a recent, a saved
- * place, a prediction) whose address may predate TG-105: cleaned the same way
- * as a search row. When cleaning took away the only thing that said where the
+ * place, a prediction) whose address may predate TG-105: without Plus codes,
+ * coordinates and the country, every other word as it was. When cleaning took away the only thing that said where the
  * place is (a Plus code or a coordinate), a town at best is left, and the
  * server keeps a town as it comes. Then it is `pointAddressText`: "Cerca de
  * <preset>", "Cerca de Baracoa" far from every preset, or the coordinate, all
@@ -733,6 +734,6 @@ export function usableStoredAddress(
   raw: string,
   point: { latitude: number; longitude: number },
 ): string {
-  const cleaned = cleanStoredAddress(raw);
+  const cleaned = cleanAddress(raw);
   return cleaned && !addressLostItsStreet(raw) ? cleaned : pointAddressText(cleaned, point) || raw;
 }
