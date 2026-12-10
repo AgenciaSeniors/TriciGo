@@ -479,16 +479,31 @@ rm .pr-body-temp.md
 
 Igual para `git commit` con mensajes largos: `git commit -F .commit-msg-temp.txt` y borrar después.
 
-### Convención i18n para keys de a11y nuevos
+### Claves i18n: en las tres apps, toda clave está en es, en y pt (TG-92)
 
-Para labels de a11y de toggles/botones añadidos recientemente (post-2026-04), el codebase usa `t('key', { defaultValue: '…' })` **sin** entrada en los JSON de locale. Solo se popularán los JSON cuando una traducción real (no equivalente al fallback en español) sea necesaria. Esto evita commits gigantes para cada label trivial.
+**En la app del pasajero, la del conductor y la web (`apps/client`, `apps/driver`, `apps/web`), toda clave que se usa está en `es`, `en` y `pt`**, también las etiquetas de accesibilidad. Con `fallbackLng: 'es'`, una clave que no está en ningún JSON muestra el español del `defaultValue` en inglés y en portugués, y nada falla. El 2026-12-06 pasaba con 236 claves del pasajero (cuenta corporativa, errores al pedir un viaje, conductor sin GPS, SOS, chat, recibo, Soporte), y el 2026-12-09, con 311 del conductor y 455 de la web.
 
-Ejemplos en uso:
-- `home.popular_zones_toggle` (N5)
-- `home.simple_map_toggle` (V4)
-- `home.disable_auto_accept` (auto-accept)
+Lo exige el test de cada app (`apps/<app>/src/__tests__/i18nKeys.test.ts`), con el escáner de `@tricigo/screen-test/i18n-keys` (`packages/screen-test/src/i18nKeys.ts`, que tiene sus propias pruebas). Lee las carpetas de la app con el compilador de TypeScript (el pasajero y el conductor leen también `packages/ui/src`: sus encabezados y pantallas de flota se ven en las dos) y resuelve el namespace de cada `t()` como i18next:
+- el `useTranslation('ns')` del componente, alias incluidos (`{ t: tc }`); un mismo archivo puede tener componentes con namespaces distintos (`rides.tsx`);
+- el prefijo `ns:` en la clave o la opción `{ ns }` ganan;
+- `i18next.t` e `i18n.t` usan `common`;
+- un `t` recibido como parámetro se llama `t`, o tiene un nombre parecido y el tipo de una función de traducción (`tc: Translate`);
+- la clave puede ser un literal o un `?:`, `??` o `||` de literales, y revisa cada uno;
+- con `count`, hace falta una forma por cada categoría plural del idioma, o la clave sin sufijo. En español y portugués son `_one`, `_many` y `_other`: i18next elige `_many` para un millón y no cae a `_other`, así que una clave con solo `_one` y `_other` mostraba su nombre (lo encontró la revisión cruzada de TG-92). En los JSON, `_many` es una copia de `_other`, también en inglés, que no la usa pero la pide `pnpm check:i18n`.
 
-Para keys de copy real (titles, body text de banners), seguir agregándolos a los 3 locales (es/en/pt) — esos sí se traducen.
+Falla si falta una clave en un idioma, si los idiomas no tienen los mismos `{{valores}}`, si una forma plural no muestra un valor que muestran las otras (salvo `count`), si la llamada no pasa un valor que el texto usa o pasa uno que el texto nunca muestra, o si un `defaultValue` es una plantilla `${}`, que no se puede traducir: el texto va al JSON con `{{valor}}`. La pantalla de Soporte del pasajero tiene además una prueba que la renderiza en inglés y en portugués (`apps/client/src/screens/__tests__/support.screen.test.tsx`).
+
+- **El `defaultValue` puede quedarse** (la mayoría de las llamadas lo tienen), pero no reemplaza la entrada en los JSON. Si una clave se usa en dos lugares, el texto es uno solo: dos textos distintos son dos claves.
+- **Con la clave en el JSON, el `defaultValue` no se muestra nunca.** En la revisión del viaje, `ride.discount_applied`, `corporate.budget_remaining` y `corporate.per_ride_cap` recibían el monto con un `defaultValue` que lo mostraba, pero el JSON tenía la etiqueta sola (la usan el recibo y Cuenta corporativa), así que el monto no aparecía en ningún idioma. Por eso la prueba falla con un valor que el texto no muestra, y esas llamadas pasaron a claves propias (`ride.promo_discount_applied`, `corporate.budget_remaining_amount`, `corporate.per_ride_cap_amount`).
+- **Un texto se cambia en los tres JSON, no solo en el `defaultValue`**, por lo mismo. Al mergear `master` en la rama de TG-92, #1410 había cambiado 11 textos a «TriciCoin» solo en el `defaultValue`, porque esas claves todavía no estaban en ningún JSON; la rama las agregaba con el texto anterior, y el merge los habría deshecho sin ningún conflicto. Una rama que agrega claves compara, después de mergear `master`, cada `defaultValue` con el español de su clave.
+- **Antes de agregar una clave a `common.json` o `rider.json`, buscarla en las otras apps y en el panel** (`grep -rn "'<clave>'" apps packages`): una llamada que la usa con otro `defaultValue` deja de mostrar su texto en los tres idiomas. Con TG-92 pasó con `profile.notif_permission_msg`: el conductor la usa con su propio texto (sin las notificaciones no recibe ofertas), así que el pasajero tiene `profile.notif_permission_msg_rider`.
+- **Un helper que recibe el `t` de quien llama nombra el namespace en cada clave** (`t('common:wallet.txn_recharge')`). Las pantallas de flota traducen con `driver` y les pasan su `t` a `ensurePickerPermission`, cuyas claves están en `common`: el aviso de permiso de la foto de la licencia salía en español. Sin el prefijo, la prueba pide el namespace.
+- **No se traduce a través de un helper.** Una función que le pasa su parámetro a `t` como clave (`const tr = (key) => i18n.t(key, …)`) esconde las claves: la prueba falla en cada llamada con un literal (`tr('auth.title')`) y pide llamar a `t` con la clave entera. Así estaban los enlaces de login de las dos apps (`authLink.ts`) y el aviso de permisos del conductor (`overlayPrompt.ts`) hasta la segunda revisión cruzada de TG-92.
+- **Una clave que llega a `t` desde una constante** va en una propiedad `*Key` (`labelKey`, `qKey`) o en un `key:` con puntos, y la prueba la revisa con el namespace del archivo. Si el archivo no tiene `useTranslation`, se agrega a `KEY_MODULES` de la prueba de esa app. En un archivo con dos hooks, la constante lleva el prefijo (`labelKey: 'driver:profile.plate_photo'`).
+- **El resto de los textos con puntos de un archivo** (un mapa como `DOC_LABELS`, una función que devuelve una clave) los revisa `checkStrings` en los namespaces del archivo y de la app: si es una clave, tiene que estar en los tres idiomas; si empieza con una sección de esos namespaces y no está en ningún JSON, falla como clave que falta. Un texto así que no es una clave va en `NOT_KEYS` de la prueba de esa app, con su motivo (hoy, solo `ride.complete` en el conductor: el nombre de una operación de la cola sin conexión).
+- **`common.json` no tiene sección `common`:** `t('common.cancel')` con el `t` de `common` no existe. Se usan las claves de arriba de todo (`cancel`, `retry`, `back`, `loading`, `save`, `load_error`) o `errors.generic_title` («Error»). `driver.json` sí tiene una sección `common`, así que en el conductor `t('common.error')` con el `t` de `driver` es válido.
+- **No revisa las claves armadas en tiempo de ejecución** (`` t(`service_type.${slug}`) ``), una clave sin punto guardada en una constante, ni el texto en español escrito fuera de `t()` (por ejemplo el botón «Compartir viaje» de `track/[id]` en la web).
+- **El panel admin queda afuera:** es solo en español.
 
 ### Eslint: warnings react-hooks/exhaustive-deps preexistentes
 

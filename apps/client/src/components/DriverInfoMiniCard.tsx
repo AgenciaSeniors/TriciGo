@@ -295,7 +295,7 @@ export function DriverInfoMiniCard({
       ? t('searching.looking_for_driver', { defaultValue: 'Buscando conductor cercano…' })
       : count === 1
         ? t('searching.drivers_viewing', { count, defaultValue: '1 conductor evaluando tu viaje' })
-        : t('searching.drivers_viewing_plural', { count, defaultValue: `${count} conductores evaluando tu viaje` });
+        : t('searching.drivers_viewing_plural', { count });
 
   return (
     <Animated.View

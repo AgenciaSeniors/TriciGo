@@ -1596,7 +1596,6 @@ function WebHomeScreen() {
                     <div style={{ marginTop: 8, fontSize: 12, color: '#22c55e', fontWeight: 600 }}>
                       {t('home.partner_discount_line', {
                         place: partnerDiscount?.place_name ?? '',
-                        defaultValue: `Descuento por ir a ${partnerDiscount?.place_name ?? ''}`,
                       })}
                     </div>
                   )}
@@ -2406,10 +2405,10 @@ function IdleView() {
       hoursAgo < 1
         ? t('home.just_now', { defaultValue: 'Hace un rato' })
         : hoursAgo < 24
-          ? t('home.hours_ago', { defaultValue: `Hace ${hoursAgo}h`, hours: hoursAgo })
+          ? t('home.hours_ago', { hours: hoursAgo })
           : hoursAgo < 48
             ? t('home.yesterday', { defaultValue: 'Ayer' })
-            : t('home.days_ago', { defaultValue: `Hace ${Math.floor(hoursAgo / 24)}d`, days: Math.floor(hoursAgo / 24) });
+            : t('home.days_ago', { days: Math.floor(hoursAgo / 24) });
     // TG-105: a recent saved before addresses were cleaned shows cleaned —
     // never a Plus code or a raw coordinate.
     const name = shownAddress(ra.address);
@@ -2627,7 +2626,6 @@ function IdleView() {
               }}
               accessibilityRole="button"
               accessibilityLabel={t('home.last_ride_a11y', {
-                defaultValue: `Volver a ${returnShown}`,
                 address: returnShown,
               })}
             >
@@ -2794,7 +2792,7 @@ function IdleView() {
                           letterSpacing: 0.5,
                         }}
                       >
-                        {t('home.promo_expires', { defaultValue: `Hasta ${expiry}`, date: expiry })}
+                        {t('home.promo_expires', { date: expiry })}
                       </Text>
                     )}
                   </Pressable>
@@ -3059,7 +3057,7 @@ function IdleView() {
           <View style={{ marginTop: 20, flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: tokens.bg.elev1, borderWidth: 1, borderColor: tokens.line }}>
             <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#22C55E' }} />
             <Text style={{ fontFamily: 'JetBrainsMono_500Medium', fontSize: 11, color: tokens.ink.secondary }}>
-              {t('home.drivers_active_short', { defaultValue: `${driverCount} conductores activos`, count: driverCount })}
+              {t('home.drivers_active_short', { count: driverCount })}
             </Text>
           </View>
         )}
@@ -4944,7 +4942,6 @@ function ReviewingView() {
               <Text variant="bodySmall" color="secondary">
                 {t('home.passengers_short', {
                   count: SERVICE_META[selectedSlug]?.maxPax ?? 4,
-                  defaultValue: `${SERVICE_META[selectedSlug]?.maxPax ?? 4} pax`,
                 })}
               </Text>
             </View>
@@ -5114,7 +5111,7 @@ function ReviewingView() {
               dropoffNote={draft.dropoff?.notes}
               waypoints={draft.waypoints.map((wp, i) => ({
                 address: shownAddress(wp.address),
-                label: t('ride.stop_n', { n: i + 1, defaultValue: `Parada ${i + 1}` }),
+                label: t('ride.stop_n', { n: i + 1 }),
               }))}
             />
             {/* 00578: the note is still editable here, before the request goes out. */}
@@ -5190,7 +5187,6 @@ function ReviewingView() {
                 ? (partnerDiscountAmount > 0 && partnerDiscountAmount >= promoDiscountAmount
                     ? t('home.partner_discount_line', {
                         place: partnerDiscount?.place_name ?? '',
-                        defaultValue: `Descuento por ir a ${partnerDiscount?.place_name ?? ''}`,
                       })
                     : shareDiscount > 0 && promoDiscount === 0
                       ? t('ride.share_discount', { defaultValue: 'Compartir viaje' })
@@ -5221,7 +5217,11 @@ function ReviewingView() {
           {fareEstimate.estimated_fare_cup > 0 && (
             <Text variant="caption" color="tertiary" className="text-center mt-2 mb-4" style={{ color: colors.neutral[500] }}>
               {draft.paymentMethod === 'tricicoin'
-                ? `Este viaje suele costar ${formatTRC(Math.max(0, Math.round((fareEstimate.estimated_fare_trc ?? fareEstimate.estimated_fare_cup) * 0.85) - discount))} – ${formatTRC(Math.max(0, Math.round((fareEstimate.estimated_fare_trc ?? fareEstimate.estimated_fare_cup) * 1.15) - discount))}`
+                ? t('home.usual_fare_range_trc', {
+                    low: formatTRC(Math.max(0, Math.round((fareEstimate.estimated_fare_trc ?? fareEstimate.estimated_fare_cup) * 0.85) - discount)),
+                    high: formatTRC(Math.max(0, Math.round((fareEstimate.estimated_fare_trc ?? fareEstimate.estimated_fare_cup) * 1.15) - discount)),
+                    defaultValue: 'Este viaje suele costar {{low}} – {{high}}',
+                  })
                 : t('home.usual_fare_range', {
                     low: Math.max(0, Math.round(fareEstimate.estimated_fare_cup * 0.85) - discount).toLocaleString('es-CU'),
                     high: Math.max(0, Math.round(fareEstimate.estimated_fare_cup * 1.15) - discount).toLocaleString('es-CU'),
@@ -5349,7 +5349,10 @@ function ReviewingView() {
                             amount: formatCUP(promoResult.discountAmount),
                             defaultValue: 'Descuento de tu código {{code}}: {{amount}}',
                           })
-                        : t('ride.discount_applied', { defaultValue: `Descuento de ${formatCUP(promoResult.discountAmount)} aplicado`, amount: formatCUP(promoResult.discountAmount) }))
+                        : t('ride.promo_discount_applied', {
+                            amount: formatCUP(promoResult.discountAmount),
+                            defaultValue: 'Descuento de {{amount}} aplicado',
+                          }))
                     : promoResult.error ?? t('ride.promo_invalid')}
                 </Text>
               )}
@@ -5429,7 +5432,7 @@ function ReviewingView() {
                 </View>
                 {remaining != null && (
                   <Text variant="caption" color="secondary">
-                    {t('corporate.budget_remaining', {
+                    {t('corporate.budget_remaining_amount', {
                       amount: formatTRC(remaining),
                       defaultValue: 'Presupuesto restante: {{amount}}',
                     })}
@@ -5437,7 +5440,7 @@ function ReviewingView() {
                 )}
                 {corp.per_ride_cap_trc > 0 && (
                   <Text variant="caption" color="secondary">
-                    {t('corporate.per_ride_cap', {
+                    {t('corporate.per_ride_cap_amount', {
                       amount: formatTRC(corp.per_ride_cap_trc),
                       defaultValue: 'Máximo por viaje: {{amount}}',
                     })}
@@ -5726,12 +5729,10 @@ function SearchingView() {
         return t('home.drivers_evaluating_countdown', {
           count: pending,
           seconds: offerSecondsLeft,
-          defaultValue: `${pending} conductor${pending === 1 ? '' : 'es'} evaluando · ${offerSecondsLeft} s para responder`,
         });
       }
       return t('home.drivers_evaluating', {
         count: pending,
-        defaultValue: `${pending} conductor${pending === 1 ? '' : 'es'} evaluando tu viaje`,
       });
     }
     // No pending offers but still searching — either pre-dispatch, mid-retry, or last round.
@@ -5829,7 +5830,6 @@ function SearchingView() {
         const durationS = activeRide.estimated_duration_s ?? null;
         const etaLabel = durationS && durationS > 0
           ? t('ride.trip_duration_min', {
-              defaultValue: `~${Math.ceil(durationS / 60)} min`,
               minutes: Math.ceil(durationS / 60),
             })
           : null;
@@ -5984,7 +5984,7 @@ function SearchingView() {
               )}
             </View>
             <Text variant="caption" color="tertiary" className="mt-2 text-center">
-              {t('home.searching_elapsed', { time: elapsedLabel, defaultValue: `Buscando hace ${elapsedLabel}` })}
+              {t('home.searching_elapsed', { time: elapsedLabel, defaultValue: 'Buscando hace {{time}}' })}
             </Text>
           </View>
 

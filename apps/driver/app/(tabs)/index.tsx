@@ -1520,13 +1520,12 @@ function NativeDriverHomeScreen() {
             <RNText style={{ color: '#FFE4D3', fontSize: 14, fontWeight: '700', fontFamily: 'Inter' }}>
               {demandHotspots.length === 1
                 ? t('home.hotspots_one', { defaultValue: '1 zona con alta demanda' })
-                : t('home.hotspots_many', { count: demandHotspots.length, defaultValue: `${demandHotspots.length} zonas con alta demanda` })}
+                : t('home.hotspots_many', { count: demandHotspots.length })}
             </RNText>
             {nearestHotZone && (
               <RNText style={{ color: 'rgba(255,228,211,0.7)', fontSize: 11, fontFamily: 'Inter', marginTop: 2 }}>
                 {t('home.hotspot_nearest', {
                   km: (nearestHotZone.distance / 1000).toFixed(1),
-                  defaultValue: `Más cercana a ${(nearestHotZone.distance / 1000).toFixed(1)} km`,
                 })}
               </RNText>
             )}

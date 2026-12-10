@@ -203,7 +203,6 @@ export function HomeDashboard({ userId, onRebook, onApplyPromo }: {
                   }}>
                     {t('home.partner_discount_badge', {
                       pct: Math.round(p.discount_percent),
-                      defaultValue: `-${Math.round(p.discount_percent)}% en tu viaje`,
                     })}
                   </span>
                   <strong style={{ display: 'block', fontSize: '0.95rem', marginTop: '0.45rem', color: 'var(--text-primary)' }}>
@@ -255,7 +254,7 @@ export function HomeDashboard({ userId, onRebook, onApplyPromo }: {
                   // /book, right below the form). Was wrongly routing to
                   // /profile/referral — same class of bug the mobile home fixed.
                   onClick={() => onApplyPromo(p.code)}
-                  aria-label={t('home.dashboard_promo_aria', { code: p.code, headline, defaultValue: `Promo ${p.code}: ${headline}` })}
+                  aria-label={t('home.dashboard_promo_aria', { code: p.code, headline })}
                   style={{
                     flex: '0 0 auto', width: 200, textAlign: 'left', cursor: 'pointer',
                     padding: '0.85rem', borderRadius: '0.85rem',
@@ -270,7 +269,7 @@ export function HomeDashboard({ userId, onRebook, onApplyPromo }: {
                   </span>
                   {expiry && (
                     <span style={{ display: 'block', fontSize: '0.72rem', color: 'var(--text-tertiary)', marginTop: 2 }}>
-                      {t('home.dashboard_promo_until', { expiry, defaultValue: `Hasta ${expiry}` })}
+                      {t('home.dashboard_promo_until', { expiry })}
                     </span>
                   )}
                 </button>
