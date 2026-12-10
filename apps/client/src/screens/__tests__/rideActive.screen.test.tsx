@@ -250,6 +250,22 @@ describe('driver arriving and arrived at the pickup', () => {
     expect(mapEta()).toBe('2');
   }, 15_000);
 
+  // TG-150: the banner is up for about 15 s. Over the top of the screen it covered SOS, and a tap there
+  // closed the banner instead; right under SOS it covered the driver, who is at the centre of the map.
+  it('the nearby banner sits on the bottom edge of the map, away from SOS and from the driver', async () => {
+    await startAt('driver_en_route', point(0.1));
+    await waitFor(() => expect(screenText()).toContain('Conductor cerca'), 3000);
+
+    // The whole area that takes the banner's taps, not only what is painted.
+    const banner = document.querySelector('[role="alert"]') as HTMLElement;
+    expect(banner.textContent).toContain('Conductor cerca');
+    const map = banner.parentElement as HTMLElement;
+    expect(map.querySelector('[data-testid="ride-map"]')).not.toBeNull();
+    expect(map.querySelector('[aria-label="¿Activar SOS?"]')).toBeNull();
+    expect(getComputedStyle(banner).bottom).toBe('0px');
+    expect(['', 'auto']).toContain(getComputedStyle(banner).top);
+  }, 15_000);
+
   it('drops the banner and every minute figure once the driver is at the pickup', async () => {
     await startAt('driver_en_route', point(0.1));
     await waitFor(() => expect(screenText()).toContain('Conductor cerca'), 3000);

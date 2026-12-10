@@ -31,6 +31,13 @@ const db = vi.hoisted(() => ({
     options: Row;
   }>,
   objects: new Map<string, Uint8Array>(),
+  removed: [] as string[],
+  rpcs: [] as Array<{ fn: string; args: Row }>,
+  // 'missing': the RPC does not exist yet (00720 not applied); 'error': it fails.
+  rpcMode: 'live' as 'live' | 'missing' | 'error',
+  // Runs after the file is stored, before the URL is recorded: a status change here
+  // is a change while the photo was uploading.
+  onUpload: null as null | (() => void),
 }));
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
   function query(table: string) {
@@ -81,9 +88,50 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
     };
     return q;
   }
+  // record_delivery_photo (00720) as the server answers it: the same checks, made
+  // on the rows as they are when the RPC runs (the SQL is rehearsed in
+  // supabase/tests/00720, the race included).
+  async function rpc(fn: string, args: Row) {
+    db.rpcs.push({ fn, args: { ...args } });
+    if (db.rpcMode === 'missing' || fn !== 'record_delivery_photo') {
+      return { data: null, error: { code: 'PGRST202', message: `Could not find the function public.${fn}` } };
+    }
+    if (db.rpcMode === 'error') {
+      return { data: null, error: { code: 'XX000', message: 'boom' } };
+    }
+    const ride = (db.rows.rides ?? []).find((r) => r.id === args.p_ride_id);
+    if (!ride) return { data: 'ride_not_found', error: null };
+    const role = (db.rows.users ?? []).find((u) => u.id === args.p_user_id)?.role;
+    const isAdmin = role === 'admin' || role === 'super_admin';
+    const isDriver = (db.rows.driver_profiles ?? []).some(
+      (d) => d.id === ride.driver_id && d.user_id === args.p_user_id,
+    );
+    if (!isAdmin && !isDriver) return { data: 'forbidden_not_ride_driver', error: null };
+    if (ride.ride_mode !== 'cargo') return { data: 'not_a_delivery', error: null };
+    const steps: Record<string, string[]> = {
+      pickup: ['arrived_at_pickup'],
+      delivery: ['in_progress', 'arrived_at_destination'],
+    };
+    if (!isAdmin && !(steps[String(args.p_phase)] ?? []).includes(String(ride.status))) {
+      return { data: 'wrong_ride_status', error: null };
+    }
+    const call: Query = {
+      table: 'delivery_details',
+      op: 'update',
+      value: { [`${args.p_phase}_photo_url`]: args.p_url },
+      filters: [['ride_id', args.p_ride_id]],
+      selected: '',
+    };
+    db.queries.push(structuredClone(call));
+    const rows = (db.rows.delivery_details ?? []).filter((r) => r.ride_id === args.p_ride_id);
+    if (rows.length === 0) return { data: 'delivery_details_not_found', error: null };
+    rows.forEach((r) => Object.assign(r, call.value));
+    return { data: 'ok', error: null };
+  }
   return {
     createClient: () => ({
       from: query,
+      rpc,
       auth: {
         getUser: async () => ({
           data: { user: db.user },
@@ -93,6 +141,9 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
       storage: {
         from: (bucket: string) => ({
           upload: async (path: string, bytes: Uint8Array, options: Row) => {
+            if (!options.upsert && db.objects.has(`${bucket}/${path}`)) {
+              return { data: null, error: { statusCode: '409', message: 'The resource already exists' } };
+            }
             db.uploads.push({
               bucket,
               path,
@@ -100,7 +151,15 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
               options,
             });
             db.objects.set(`${bucket}/${path}`, new Uint8Array(bytes));
+            db.onUpload?.();
             return { data: { path }, error: null };
+          },
+          remove: async (paths: string[]) => {
+            for (const p of paths) {
+              db.objects.delete(`${bucket}/${p}`);
+              db.removed.push(`${bucket}/${p}`);
+            }
+            return { data: paths.map((name) => ({ name })), error: null };
           },
           getPublicUrl: (path: string) => ({
             data: {
@@ -120,6 +179,9 @@ const RIDE = '00000000-0000-4000-8000-000000000004';
 // Deliberately fake key material, never a credential.
 const SERVICE = 'sb_secret_TESTtestTESTtestTESTtest01';
 const NOW = '2026-12-04T12:00:00.000Z';
+// The upload id the handler adds to each file name: deterministic in tests.
+const uploadId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+let uploads = 0;
 const env: Record<string, string> = {
   SUPABASE_URL: 'https://example.supabase.co',
   SUPABASE_ANON_KEY: 'sb_publishable_test',
@@ -163,11 +225,19 @@ beforeEach(() => {
   db.user = { id: USER, phone_confirmed_at: NOW };
   db.uploads = [];
   db.objects.clear();
+  db.removed = [];
+  db.rpcs = [];
+  db.rpcMode = 'live';
+  db.onUpload = null;
   sent.length = 0;
   unexpected.length = 0;
   relay.mockClear();
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(NOW));
+  uploads = 0;
+  vi.spyOn(globalThis.crypto, 'randomUUID').mockImplementation(
+    () => uploadId(++uploads) as `${string}-${string}-${string}-${string}-${string}`,
+  );
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -200,7 +270,9 @@ const writes = (table: string) =>
   db.queries.filter((q) => q.table === table && q.op !== 'select');
 
 beforeEach(() => {
-  db.rows.rides = [{ id: RIDE, driver_id: DRIVER }];
+  db.rows.rides = [
+    { id: RIDE, driver_id: DRIVER, ride_mode: 'cargo', status: 'in_progress' },
+  ];
   db.rows.driver_profiles = [{ id: DRIVER, user_id: USER }];
   db.rows.users = [{ id: USER, role: 'driver' }];
   db.rows.delivery_details = [{ ride_id: RIDE }, { ride_id: 'other-ride' }];
@@ -283,11 +355,15 @@ describe('upload-delivery-photo handler', () => {
     await error(await photo(), 404, 'ride_not_found');
     expect(db.uploads).toEqual([]);
   });
-  it.each(['pickup', 'delivery'])(
+  it.each([
+    ['pickup', 'arrived_at_pickup'],
+    ['delivery', 'in_progress'],
+  ])(
     'stores the %s photo and writes only that phase and ride',
-    async (phase) => {
+    async (phase, status) => {
+      db.rows.rides[0].status = status;
       const response = await photo({ phase });
-      const path = `${RIDE}/${phase}-${RIDE}-1796385600000.jpg`;
+      const path = `${RIDE}/${phase}-${RIDE}-1796385600000-${uploadId(1)}.jpg`;
       const publicUrl = `https://example.supabase.co/storage/v1/object/public/delivery-photos/${path}`;
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({ ok: true, publicUrl });
@@ -296,7 +372,7 @@ describe('upload-delivery-photo handler', () => {
           bucket: 'delivery-photos',
           path,
           bytes: new Uint8Array([7, 7, 7]),
-          options: { contentType: 'image/jpeg', upsert: true },
+          options: { contentType: 'image/jpeg', upsert: false },
         },
       ]);
       expect(db.objects.get(`delivery-photos/${path}`)).toEqual(
@@ -314,4 +390,114 @@ describe('upload-delivery-photo handler', () => {
       ]);
     },
   );
+  it('rejects a ride that is not a delivery', async () => {
+    db.rows.rides[0].ride_mode = 'passenger';
+    await error(await photo({ phase: 'delivery' }), 409, 'not_a_delivery');
+    expect(db.uploads).toEqual([]);
+    expect(writes('delivery_details')).toEqual([]);
+  });
+  it.each([
+    ['pickup', 'driver_en_route'],
+    ['pickup', 'in_progress'],
+    ['pickup', 'completed'],
+    ['delivery', 'arrived_at_pickup'],
+    ['delivery', 'completed'],
+    ['delivery', 'canceled'],
+  ])(
+    'refuses the %s photo while the ride is %s',
+    async (phase, status) => {
+      db.rows.rides[0].status = status;
+      await error(await photo({ phase }), 409, 'wrong_ride_status');
+      expect(db.uploads).toEqual([]);
+      expect(writes('delivery_details')).toEqual([]);
+    },
+  );
+  it('takes the delivery photo at the destination', async () => {
+    db.rows.rides[0].status = 'arrived_at_destination';
+    const response = await photo({ phase: 'delivery' });
+    expect(response.status).toBe(200);
+    expect(db.uploads).toHaveLength(1);
+    expect(writes('delivery_details')).toHaveLength(1);
+  });
+  it('lets an admin (support) upload at any step of a delivery', async () => {
+    db.rows.users = [{ id: USER, role: 'admin' }];
+    db.rows.driver_profiles = [];
+    db.rows.rides[0].status = 'completed';
+    const response = await photo({ phase: 'pickup' });
+    expect(response.status).toBe(200);
+    expect(writes('delivery_details')).toEqual([
+      expect.objectContaining({ filters: [['ride_id', RIDE]] }),
+    ]);
+  });
+
+  // 00720: the URL is recorded by record_delivery_photo, with the ride locked.
+  it('records the URL through record_delivery_photo, with the ride, the phase and the caller', async () => {
+    const response = await photo({ phase: 'delivery' });
+    const path = `${RIDE}/delivery-${RIDE}-1796385600000-${uploadId(1)}.jpg`;
+    const publicUrl = `https://example.supabase.co/storage/v1/object/public/delivery-photos/${path}`;
+    expect(response.status).toBe(200);
+    expect(db.rpcs).toEqual([
+      {
+        fn: 'record_delivery_photo',
+        args: { p_ride_id: RIDE, p_phase: 'delivery', p_url: publicUrl, p_user_id: USER },
+      },
+    ]);
+    expect(db.removed).toEqual([]);
+  });
+
+  it.each(['completed', 'canceled'])(
+    'a delivery %s while the photo uploads keeps its proof, and the upload is removed',
+    async (status) => {
+      db.rows.delivery_details[0].delivery_photo_url = 'https://example.test/original.jpg';
+      // The check before the upload sees the ride in progress; the ride moves on
+      // while the file is uploading (the race the cross-review reproduced).
+      db.onUpload = () => {
+        db.rows.rides[0].status = status;
+      };
+      const response = await photo({ phase: 'delivery' });
+      const path = `${RIDE}/delivery-${RIDE}-1796385600000-${uploadId(1)}.jpg`;
+      await error(response, 409, 'wrong_ride_status');
+      expect(writes('delivery_details')).toEqual([]);
+      expect(db.rows.delivery_details[0].delivery_photo_url).toBe('https://example.test/original.jpg');
+      expect(db.removed).toEqual([`delivery-photos/${path}`]);
+      expect(db.objects.has(`delivery-photos/${path}`)).toBe(false);
+    },
+  );
+
+  it('a refused upload removes only its own file, never another upload of the same millisecond', async () => {
+    // Round 2 of the cross-review: two uploads of the same ride and phase in the
+    // same millisecond used one path (upsert), so removing the refused one
+    // deleted the accepted proof.
+    const first = await photo({ phase: 'delivery' });
+    expect(first.status).toBe(200);
+    const firstPath = `${RIDE}/delivery-${RIDE}-1796385600000-${uploadId(1)}.jpg`;
+    const firstUrl = `https://example.supabase.co/storage/v1/object/public/delivery-photos/${firstPath}`;
+    db.onUpload = () => {
+      db.rows.rides[0].status = 'completed';
+    };
+    await error(await photo({ phase: 'delivery' }), 409, 'wrong_ride_status');
+    const secondPath = `${RIDE}/delivery-${RIDE}-1796385600000-${uploadId(2)}.jpg`;
+    expect(db.uploads.map((u) => u.path)).toEqual([firstPath, secondPath]);
+    expect(db.removed).toEqual([`delivery-photos/${secondPath}`]);
+    expect(db.objects.has(`delivery-photos/${firstPath}`)).toBe(true);
+    expect(db.rows.delivery_details[0].delivery_photo_url).toBe(firstUrl);
+  });
+
+  it('writes the URL directly while 00720 is not applied (the RPC is missing)', async () => {
+    db.rpcMode = 'missing';
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const response = await photo({ phase: 'delivery' });
+    expect(response.status).toBe(200);
+    expect(writes('delivery_details')).toEqual([
+      expect.objectContaining({ op: 'update', filters: [['ride_id', RIDE]] }),
+    ]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('apply 00720'));
+  });
+
+  it('an RPC error is a 500, not a recorded photo', async () => {
+    db.rpcMode = 'error';
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await error(await photo({ phase: 'delivery' }), 500, 'upload_failed');
+    expect(writes('delivery_details')).toEqual([]);
+  });
 });
