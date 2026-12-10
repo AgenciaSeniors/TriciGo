@@ -85,6 +85,8 @@ const env: Record<string, string> = {
 
 /** NETOPIA's answers to the status call, in order; the last one repeats. */
 let statuses: (number | 'timeout' | 'html' | 'none' | { status: number; orderID: string })[];
+/** What happens to our row while NETOPIA answers the first status call. */
+let meanwhile: (() => void) | null;
 let expire: () => Response | Promise<Response>;
 let webhook: () => Response | Promise<Response>;
 let calls: { url: string; body: Record<string, unknown> }[];
@@ -94,6 +96,8 @@ const net = vi.fn(async (input: unknown, init?: RequestInit) => {
   const url = String(input);
   calls.push({ url, body: JSON.parse(String(init?.body ?? '{}')) });
   if (url.endsWith('/operation/status')) {
+    meanwhile?.();
+    meanwhile = null;
     const next = statuses.length > 1 ? statuses.shift()! : statuses[0]!;
     if (next === 'timeout') throw new DOMException('timed out', 'TimeoutError');
     if (next === 'html') return new Response('<html>502</html>', { status: 502 });
@@ -122,6 +126,7 @@ beforeEach(() => {
   db.updates = 0;
   seed('failed');
   statuses = [12];
+  meanwhile = null;
   expire = () => new Response('{"error":{"code":"00"}}');
   webhook = () => { db.row!.status = 'completed'; return new Response('{"errorCode":0}'); };
   calls = [];
@@ -215,6 +220,27 @@ describe('closing a payment at NETOPIA', () => {
     expect((await check()).body).toEqual({ result: 'declined' });
     expect(called('/operation/expire')[0]!.body).toEqual({ posID: 'TEST-POS', ntpID: NTP, orderID: ID });
     expect(db.row!.provider_closed_status).toBe(23);
+  });
+
+  it('a decline that arrives while NETOPIA answers starts the two minutes again', async () => {
+    seed('pending');
+    statuses = [12, 23];
+    meanwhile = () => Object.assign(db.row!, { status: 'failed', updated_at: new Date().toISOString() });
+    expect((await check()).body).toEqual({ result: 'confirming' });
+    expect(called('/operation/expire')).toHaveLength(0);
+  });
+
+  it('a payment credited while NETOPIA answers is not closed', async () => {
+    statuses = [12, 23];
+    meanwhile = () => Object.assign(db.row!, { status: 'completed' });
+    expect((await check()).body).toEqual({ result: 'credited' });
+    expect(called('/operation/expire')).toHaveLength(0);
+  });
+
+  it('a row that cannot be read again is not closed', async () => {
+    meanwhile = () => { db.readError = true; };
+    await check();
+    expect(called('/operation/expire')).toHaveLength(0);
   });
 
   it('an OK from expire followed by 12 is not closed', async () => {

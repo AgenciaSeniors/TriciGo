@@ -86,7 +86,7 @@ Deno.serve(async (req) => {
 
     const { data: intent, error: intentError } = await supabase
       .from('payment_intents')
-      .select('id, status, intent_type, payment_provider, stripe_payment_intent_id, provider_closed_at, created_at, updated_at')
+      .select('id, status, intent_type, payment_provider, stripe_payment_intent_id, provider_closed_at')
       .eq('id', intentId)
       .maybeSingle();
     if (intentError) {
@@ -142,10 +142,22 @@ Deno.serve(async (req) => {
 
     let asked = await requeryNetopiaStatus(payment);
 
-    const quietMs = Date.now() - Date.parse(String(intent.updated_at ?? intent.created_at));
+    /**
+     * Nothing happened to the payment in the last two minutes, read now and not from `intent`: a
+     * decline, or the paid notice, may have arrived while NETOPIA answered. Unreadable is no.
+     */
+    const isQuiet = async () => {
+      const { data: row, error } = await supabase
+        .from('payment_intents')
+        .select('status, created_at, updated_at')
+        .eq('id', intentId)
+        .maybeSingle();
+      if (error || !row || !UNSETTLED.includes(String(row.status))) return false;
+      return Date.now() - Date.parse(String(row.updated_at ?? row.created_at)) >= CLOSE_AFTER_MS;
+    };
     if (
       !asked.orderMismatch && isClosableNetopiaStatus(asked.status) &&
-      isOn(config.netopia_close_enabled) && quietMs >= CLOSE_AFTER_MS
+      isOn(config.netopia_close_enabled) && (await isQuiet())
     ) {
       const closing = await expireNetopiaPayment(payment);
       console.log(`[check-netopia] expire ${intentId} (was ${asked.status}): ${closing}`);
