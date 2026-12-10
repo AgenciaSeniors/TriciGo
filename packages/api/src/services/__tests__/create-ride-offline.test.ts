@@ -144,6 +144,30 @@ describe('rideService.createRide offline (TG-91)', () => {
     expect(getErrorMessage(err)).toBe('Sin conexión a internet. Verifica tu red e intenta de nuevo.');
   });
 
+  // A delivery is created by create_ride_with_delivery (00733, TG-117), not by the insert above.
+  it('a delivery whose request never gets an answer is "Sin conexión" too, and nothing else is sent', async () => {
+    mockGetUser.mockResolvedValue({ data: { user: { id: RIDER_ID } }, error: null });
+    mockSupabase.rpc.mockResolvedValue({
+      data: null,
+      error: { message: 'AbortError: This operation was aborted', details: '', hint: '', code: '' },
+    });
+
+    const err = await rideService.createRide({
+      ...PARAMS,
+      service_type: 'moto_standard',
+      ride_mode: 'cargo',
+      delivery_details: {
+        package_description: 'Sobre', recipient_name: 'Ana', recipient_phone: '+5355551234', client_accompanies: false,
+      },
+    }).catch((e: unknown) => e);
+
+    expect(mockSupabase.rpc.mock.calls.map((c) => c[0])).toEqual(['create_ride_with_delivery']);
+    expect(err).toBeInstanceOf(NetworkError);
+    expect(getErrorMessage(err)).toBe('Sin conexión a internet. Verifica tu red e intenta de nuevo.');
+    // The delivery may exist: the two-request fallback must not create a second one.
+    expect(mockInsertSingle).not.toHaveBeenCalled();
+  });
+
   it('a server refusal keeps its own message', async () => {
     mockGetUser.mockResolvedValue({ data: { user: { id: RIDER_ID } }, error: null });
     mockInsertSingle.mockResolvedValue({

@@ -26,6 +26,7 @@ import {
   RECHARGE_LIMITS,
   computeRechargeFeeUsd,
   computeRechargeChargeUsd,
+  walletUsdBreakdown,
 } from '../currency';
 
 // ============================================================
@@ -466,5 +467,45 @@ describe('computeRechargeChargeUsd', () => {
   it('rounds to cents (no half-cents on the receipt)', () => {
     // $33.33 + $1.00 = $34.33 (would otherwise be 34.32999...)
     expect(computeRechargeChargeUsd(33.33)).toBe(34.33);
+  });
+});
+
+// ============================================================
+// walletUsdBreakdown — TG-97: "5,371 CUP ≈ $1.48 · valor protegido" read as if the whole
+// balance were worth $1.48. Only 1,446 CUP of it had a USD anchor (anchor_usd_cents 148); the
+// other 3,925 (the approval bonus less commissions) is unbacked_cup. Approved on 6/12: the
+// equivalent of the whole balance, and apart the protected part.
+// ============================================================
+describe('walletUsdBreakdown', () => {
+  it('QA Triciclo: the whole balance at the day\'s rate, and the protected part apart', () => {
+    const b = walletUsdBreakdown({ balanceCup: 5371, usdCupRate: 980, anchorUsdCents: 148, unbackedCup: 3925 });
+    expect(b.equivalentUsd).toBeCloseTo(5.48, 2);
+    expect(b.protectedUsd).toBeCloseTo(1.48, 2);
+    expect(b.allProtected).toBe(false);
+  });
+
+  it('no anchor: only the equivalent', () => {
+    expect(walletUsdBreakdown({ balanceCup: 5000, usdCupRate: 1000, anchorUsdCents: null, unbackedCup: 5000 }))
+      .toEqual({ equivalentUsd: 5, protectedUsd: null, allProtected: false });
+    expect(walletUsdBreakdown({ balanceCup: 5000, usdCupRate: 1000, anchorUsdCents: 0, unbackedCup: 5000 }).protectedUsd)
+      .toBeNull();
+  });
+
+  it('everything anchored: says so without a second amount', () => {
+    const b = walletUsdBreakdown({ balanceCup: 1446, usdCupRate: 977, anchorUsdCents: 148, unbackedCup: 0 });
+    expect(b.allProtected).toBe(true);
+    expect(b.protectedUsd).toBeCloseTo(1.48, 2);
+  });
+
+  it('an unknown unbacked part is never read as "all of it"', () => {
+    expect(walletUsdBreakdown({ balanceCup: 1446, usdCupRate: 977, anchorUsdCents: 148, unbackedCup: null }).allProtected)
+      .toBe(false);
+  });
+
+  it('a balance at or below zero has nothing protected', () => {
+    const b = walletUsdBreakdown({ balanceCup: -200, usdCupRate: 1000, anchorUsdCents: 148, unbackedCup: 0 });
+    expect(b.protectedUsd).toBeNull();
+    expect(b.allProtected).toBe(false);
+    expect(b.equivalentUsd).toBeCloseTo(-0.2, 6);
   });
 });

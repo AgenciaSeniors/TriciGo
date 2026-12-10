@@ -847,6 +847,8 @@
   },
 
   "wallet": {
+    "usd_protected_part": "{{amount}} com valor protegido",
+    "usd_protected_all": "com valor protegido",
     "title": "Crédito de comissão",
     "recharge_success_hint": "Seu saldo TriciCoin foi atualizado.",
     "available_balance": "Saldo disponível",

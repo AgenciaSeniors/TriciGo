@@ -318,6 +318,7 @@
     "delivery_name_too_long": "The name can be up to {{max}} characters long.",
     "delivery_description_too_long": "The description can be up to {{max}} characters long.",
     "delivery_measures_invalid": "The measurements have to be numbers greater than 0.",
+    "delivery_details_failed": "The delivery details could not be saved. Try again.",
     "category_documentos": "Documents",
     "category_comida": "Food",
     "category_paquete_pequeno": "Small package",
