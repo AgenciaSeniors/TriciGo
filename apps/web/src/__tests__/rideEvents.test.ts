@@ -91,15 +91,11 @@ describe('the pages send them where the app does', () => {
     expect(book).toContain('onClick={() => handleApplyPromo()}');
   });
 
-  it('/track: ride_canceled after each cancel, ride_rated after the review is saved', () => {
-    for (const reason of ['rider_canceled', 'moto_deportiva_fallback']) {
-      const at = track.indexOf(`await rideService.cancelRide(rideId, userId ?? undefined, '${reason}')`);
-      expect(at, reason).toBeGreaterThan(-1);
-      expect(track.slice(at, at + 300)).toContain(`trackRideCanceled(rideId, '${reason}', canceled?.ratingImpact);`);
-    }
-    const saved = track.indexOf('await reviewService.submitReview({');
-    const rated = track.indexOf('trackRideRated(rideId, rating);', saved);
-    expect(rated).toBeGreaterThan(saved);
-    expect(track.slice(saved, rated)).toContain('setReviewSubmitted(true);');
+  // The rider's own cancel and the rating are covered by driving the pages:
+  // screens/__tests__/trackRide.screen.test.tsx.
+  it('/track: ride_canceled when a Moto Deportiva search becomes a normal one', () => {
+    const at = track.indexOf("await rideService.cancelRide(rideId, userId ?? undefined, 'moto_deportiva_fallback')");
+    expect(at).toBeGreaterThan(-1);
+    expect(track.slice(at, at + 300)).toContain("trackRideCanceled(rideId, 'moto_deportiva_fallback', canceled?.ratingImpact);");
   });
 });

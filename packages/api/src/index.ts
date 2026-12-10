@@ -67,6 +67,8 @@ export type {
 export { rideAssistService, RIDE_ASSIST_UNAVAILABLE, isProposalGone } from './services/ride-assist.service';
 export { AppError } from './errors';
 export { fareRaiseService, FARE_RAISE_UNAVAILABLE } from './services/fare-raise.service';
+export { rideOfferService } from './services/ride-offer.service';
+export type { RideOfferRejectStatus } from './services/ride-offer.service';
 export type { FareRaiseResult, RideFareRaises, FareRaiseRow } from './services/fare-raise.service';
 export type {
   SupportWaitingRide,
@@ -109,6 +111,8 @@ export {
 export type { QueuedMutation, ProcessingStatus } from './lib/offlineQueue';
 export { registerAllOfflineMutations } from './lib/offlineMutations';
 export { useFeatureFlag, useFeatureFlagState } from './hooks/useFeatureFlag';
+export { useRideReviewCheck } from './hooks/useRideReviewCheck';
+export type { RideReviewState } from './hooks/useRideReviewCheck';
 export { useSupportPhones } from './hooks/useSupportPhones';
 export { cmsService, type CmsContent } from './services/cms.service';
 export { questService } from './services/quest.service';
