@@ -1644,7 +1644,6 @@ function NativeWalletScreen() {
                           <Text
                             style={{ color: tokens.accent.orange, fontWeight: '600', fontSize: 12 }}
                             numberOfLines={1}
-                            adjustsFontSizeToFit
                           >
                             {stat.unit}
                           </Text>
