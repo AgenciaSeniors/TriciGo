@@ -104,7 +104,7 @@ export default function DriverDevicesScreen() {
         defaultValue: 'Se quitará "{{device}}" de tus dispositivos conocidos. El próximo inicio de sesión desde ese dispositivo se tratará como nuevo.',
       }),
       [
-        { text: t('common.cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
+        { text: t('cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
         {
           text: t('devices.revoke', { defaultValue: 'Quitar' }),
           style: 'destructive',
@@ -151,7 +151,7 @@ export default function DriverDevicesScreen() {
         defaultValue: 'Se cerrará tu sesión en este y todos los demás dispositivos. Tendrás que iniciar sesión de nuevo.',
       }),
       [
-        { text: t('common.cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
+        { text: t('cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
         {
           text: t('devices.sign_out_all', { defaultValue: 'Cerrar sesión en todos' }),
           style: 'destructive',
@@ -168,7 +168,7 @@ export default function DriverDevicesScreen() {
           <ProfileScreenHeader
             title={t('devices.title', { defaultValue: 'Tus dispositivos' })}
             onBack={() => router.back()}
-            backAccessibilityLabel={t('common.back', { defaultValue: 'Volver' })}
+            backAccessibilityLabel={t('back', { defaultValue: 'Volver' })}
           />
 
           <Text variant="bodySmall" color="secondary" className="mb-4">

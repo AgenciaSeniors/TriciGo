@@ -7,6 +7,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { MAP_STYLE_LIGHT, MAP_STYLE_NAV_NIGHT, MAP_COLORS, MARKER, ROUTE, snapDriverToRoute, smoothHeading, vehicleMarkerRotationOffset, useAnimatedCoordinate } from '@tricigo/utils';
 import type { NearbyVehicle, DemandHotspot, PopularLocation } from '@tricigo/types';
 import { StopMarker } from '@tricigo/ui';
+import { useSampledAnimatedValues } from '@tricigo/ui/hooks/useSampledAnimatedValues';
 import { HotspotPulseMarker } from './HotspotPulseMarker';
 import { PopularLocationPin } from './PopularLocationPin';
 import { useMapboxReady } from '../hooks/useMapboxReady';
@@ -154,6 +155,8 @@ const NON_ROTATING_MARKERS = new Set<string>(['mensajeria']);
 // so the fallback when GPS is unavailable is always La Habana.
 const HAVANA_CENTER: [number, number] = [-82.3666, 23.1136];
 const MAPBOX_TOKEN = process.env.EXPO_PUBLIC_MAPBOX_TOKEN ?? '';
+// How often the driver marker's pulse is copied into state: 20 times a second.
+const PULSE_SAMPLE_MS = 50;
 // Both from @tricigo/utils so `useDynamicOfflineMap` downloads packs for the
 // style this actually renders. A local literal here is what let the two drift.
 const STYLE_DARK_NAV = MAP_STYLE_NAV_NIGHT;
@@ -739,9 +742,12 @@ function RideMapViewInner(
 
   // Pulse animation for driver marker (native only)
   const useNative = Platform.OS !== 'web';
+  // The loops depend on whether there is a driver position, not on the position object:
+  // every GPS fix is a new object, and depending on it restarted the loops on each fix.
+  const hasDriverLocation = !!driverLocation;
   const pulseAnim = useRef(new Animated.Value(1)).current;
   useEffect(() => {
-    if (!driverLocation) return;
+    if (!hasDriverLocation) return;
     const anim = Animated.loop(
       Animated.sequence([
         Animated.timing(pulseAnim, { toValue: 1.4, duration: 900, useNativeDriver: true }),
@@ -750,13 +756,13 @@ function RideMapViewInner(
     );
     anim.start();
     return () => anim.stop();
-  }, [driverLocation, pulseAnim]);
+  }, [hasDriverLocation, pulseAnim]);
 
   // Outer pulse ring animation (native only)
   const ringAnim = useRef(new Animated.Value(1)).current;
   const ringOpacity = useRef(new Animated.Value(0.6)).current;
   useEffect(() => {
-    if (!driverLocation) return;
+    if (!hasDriverLocation) return;
     const anim = Animated.loop(
       Animated.parallel([
         Animated.sequence([
@@ -771,35 +777,31 @@ function RideMapViewInner(
     );
     anim.start();
     return () => anim.stop();
-  }, [driverLocation, ringAnim, ringOpacity]);
+  }, [hasDriverLocation, ringAnim, ringOpacity]);
 
   // BUG-marker-position-lag: pulse ring listeners. The driver marker now
   // renders via ShapeSource+SymbolLayer (no React children), so the
   // Animated.View pulse rings can't be nested inside the marker. We mirror
   // the two animated scales into React state so CircleLayer styles can
-  // consume the numeric radius. Native driver still drives the timing —
-  // we just sample the value on every JS tick.
-  const [innerPulseRadiusPx, setInnerPulseRadiusPx] = useState<number>(MARKER.driver.ringSize / 2);
-  const [outerPulseRadiusPx, setOuterPulseRadiusPx] = useState<number>(MARKER.driver.ringSize / 2);
-  const [outerPulseOpacityVal, setOuterPulseOpacityVal] = useState<number>(0.6);
-  useEffect(() => {
-    const baseRadius = MARKER.driver.ringSize / 2;
-    const innerId = pulseAnim.addListener(({ value }) => setInnerPulseRadiusPx(baseRadius * value));
-    const outerId = ringAnim.addListener(({ value }) => setOuterPulseRadiusPx(baseRadius * value));
-    const opacityId = ringOpacity.addListener(({ value }) => setOuterPulseOpacityVal(value));
-    return () => {
-      pulseAnim.removeListener(innerId);
-      ringAnim.removeListener(outerId);
-      ringOpacity.removeListener(opacityId);
-    };
-  }, [pulseAnim, ringAnim, ringOpacity]);
+  // consume the numeric radius. Native driver still drives the timing; the
+  // copy is sampled (useSampledAnimatedValues): a listener that set state on
+  // every frame re-rendered this whole map 60+ times a second.
+  const pulse = useSampledAnimatedValues(
+    { inner: pulseAnim, outer: ringAnim, opacity: ringOpacity },
+    { inner: 1, outer: 1, opacity: 0.6 },
+    PULSE_SAMPLE_MS,
+  );
+  const innerPulseRadiusPx = (MARKER.driver.ringSize / 2) * pulse.inner;
+  const outerPulseRadiusPx = (MARKER.driver.ringSize / 2) * pulse.outer;
+  const outerPulseOpacityVal = pulse.opacity;
 
   // Pickup pulse ring animation (native only) — BUG-218: reduced peak scale
   // from 2.5 (80px halo) to 1.5 (48px) so the pickup doesn't dominate the map.
   const pickupPulseAnim = useRef(new Animated.Value(1)).current;
   const pickupPulseOpacity = useRef(new Animated.Value(0.4)).current;
+  const hasPickupLocation = !!pickupLocation;
   useEffect(() => {
-    if (!pickupLocation) return;
+    if (!hasPickupLocation) return;
     const anim = Animated.loop(
       Animated.parallel([
         Animated.sequence([
@@ -814,7 +816,7 @@ function RideMapViewInner(
     );
     anim.start();
     return () => anim.stop();
-  }, [pickupLocation, pickupPulseAnim, pickupPulseOpacity]);
+  }, [hasPickupLocation, pickupPulseAnim, pickupPulseOpacity]);
 
   // Build route GeoJSON
   // BUG-Mapbox-Null-Coord: filter null/NaN coords before passing to Mapbox

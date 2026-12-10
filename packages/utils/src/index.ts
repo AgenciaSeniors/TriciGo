@@ -211,6 +211,7 @@ export { coverScale, cropOffsetBounds, clampCropOffset, computeCropRect, compute
 export type { CropInput, CropRect } from './imageCrop';
 export { classifyPushPermission, shouldSpendPushPrompt, describePushError, isRetryablePushTokenError, shouldFallbackToProxy, pushTokenRetryDelayMs, PUSH_DETAIL_MAX_LEN, PUSH_TOKEN_MAX_ATTEMPTS } from './pushRegistration';
 export type { PushPermissionState, PushPermissionSnapshot, PushRegistrationOutcome } from './pushRegistration';
+export { RIDES_CHANNEL_ID, RIDE_OFFERS_CHANNEL_ID } from './pushChannels';
 
 export {
   SEARCH_TYPICAL_WAIT_S,
@@ -296,6 +297,8 @@ export { rideEtaPhase, pickRideEtaMinutes, polylineLengthM, estimateTripProgress
 export { sameStops, routeVisitsStops, pickTripRoute } from './rideProgress';
 export type { RideEtaPhase, PhasedEta, TripProgressInput, TripProgressEstimate, TripProgressSource, TripRoute } from './rideProgress';
 export * from './cancellationReason';
+export { cancelPenaltyNotice } from './cancelPenaltyNotice';
+export type { CancelPenaltyNotice } from './cancelPenaltyNotice';
 
 export { localizeMapboxAddress } from './mapboxAddress';
 export { shouldSheetCloseOnBack } from './sheetBack';

@@ -93,6 +93,7 @@
     "apps/admin/src/lib/status-registry.ts",
     "apps/web/src/hooks/useDestinationPredictions.ts",
     "apps/web/src/hooks/useGeolocation.ts",
+    "apps/web/src/hooks/useReadAgain.ts",
     "apps/web/src/hooks/useUnreadChatCount.ts"
   ],
   "crossReview": {
@@ -200,7 +201,7 @@
       "title": "Dispatch: ride state, offers, matching, presence and the live trip",
       "checklist": "docs/review/dispatch.md",
       "paths": [
-        "^packages/api/src/services/(ride|matching|presence|location|nearby|recurring-ride|ride-assist|missed-ride|moto-deportiva|delivery|fare-raise)\\.service\\.ts$",
+        "^packages/api/src/services/(ride|matching|presence|location|nearby|recurring-ride|ride-assist|ride-offer|missed-ride|moto-deportiva|delivery|fare-raise)\\.service\\.ts$",
         "^packages/api/src/services/_(realtime-status|ride-coordinates|postgis-point|driver-stats)\\.ts$",
         "^packages/utils/src/(activeRidePoller|ride-config|sharedRequest|offlineQueue|motoDeportiva|missedRideOutreach|test-vehicles)\\.ts$",
         "^apps/driver/src/tasks/",
@@ -209,14 +210,14 @@
         "^apps/client/src/hooks/useRide",
         "^apps/driver/app/trip/",
         "^apps/client/app/ride/",
-        "^apps/web/src/app/(ride|rides|track|book)/",
+        "^apps/web/src/app/(rides|track|book)/",
         "^apps/admin/src/app/(rides|live-map|missed-rides|cancellations|moto-deportiva)/",
         "^supabase/functions/(cancel-stale-rides|send-push|demand-heatmap)/",
         "^packages/api/src/services/driver(-cancellation)?\\.service\\.ts$",
         "^apps/(client|driver)/app/\\(tabs\\)/index\\.tsx$",
         "^apps/client/app/\\(tabs\\)/rides\\.tsx$",
         "^apps/driver/app/\\(tabs\\)/trips\\.tsx$",
-        "^apps/driver/src/services/(currentPosition|locationBackgroundTask|locationBuffer|pendingTripStep|statusTransitionBuffer|systemOfflineRecovery)\\.ts$",
+        "^apps/driver/src/services/(currentPosition|locationBackgroundTask|locationBuffer|openTrip|pendingTripStep|statusTransitionBuffer|systemOfflineRecovery)\\.ts$",
         "^apps/client/src/services/driverPositionCache\\.ts$",
         "^apps/client/src/hooks/(rideStatusEffects|rideWatcher|searchHeartbeat|useDriverPosition|useSearchingDrivers|useServiceProposal|useTripProgress|useProximityAlert|useDriverToPickupRoute|useETA|etaRecalc|useRideOfferStats|useSearchElapsed|useMotoDeportivaStatus|useOfflineSync)\\.ts$",
         "^apps/driver/src/hooks/(useDriverLocation|useDriverProximityAlert|useLiveDriverRoute|useNearDropoffPulse|useRiderLocation|useTripAutoNavigation|useWaypointProximity|useSystemOfflineRecovery|useInAppNavigation|useDriverETA|useOverlayBubble|useFinishRide|finishRidePhase)\\.ts$",

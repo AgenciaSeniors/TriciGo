@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { getSupabaseClient, notificationService, customerService, authService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import { chooseWebLanguage, useSelectedWebLanguage } from '@/lib/webLanguage';
+import { setThemePreference, useThemePreference } from '@/lib/webTheme';
 import type { CustomerProfile, PaymentMethod } from '@tricigo/types';
 
 const languages = [
@@ -47,7 +48,8 @@ export default function SettingsPage() {
   const [categoryPrefs, setCategoryPrefs] = useState<Record<NotifCategory, boolean>>(ALL_ON);
   const [smsNotifications, setSmsNotifications] = useState(false);
   const [prefsLoading, setPrefsLoading] = useState(false);
-  const [darkMode, setDarkMode] = useState<'light' | 'dark' | 'system'>('system');
+  // The same state as the button of the header (lib/webTheme.ts).
+  const darkMode = useThemePreference();
   const [customerProfile, setCustomerProfile] = useState<CustomerProfile | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
   // Marketing consent (mig 00618). `undefined` = the profile row has no such
@@ -61,13 +63,6 @@ export default function SettingsPage() {
       setUser(session?.user ?? null);
       setAuthLoading(false);
     });
-  }, []);
-
-  useEffect(() => {
-    // Same storage key the header toggle uses ('tricigo-theme'); the page
-    // previously read/wrote 'tricigo_theme' — a key nothing else honored.
-    const savedTheme = localStorage.getItem('tricigo-theme') as 'light' | 'dark' | null;
-    setDarkMode(savedTheme ?? 'system');
   }, []);
 
   // Load notification preferences from DB
@@ -198,7 +193,7 @@ export default function SettingsPage() {
     width: 48,
     height: 28,
     borderRadius: 14,
-    background: enabled ? 'var(--primary)' : 'var(--border)',
+    background: enabled ? 'var(--primary)' : 'var(--switch-off)',
     position: 'relative',
     cursor: 'pointer',
     transition: 'background 0.2s',
@@ -211,7 +206,7 @@ export default function SettingsPage() {
     width: 22,
     height: 22,
     borderRadius: '50%',
-    background: 'var(--bg-card)',
+    background: '#fff',
     position: 'absolute',
     top: 3,
     left: enabled ? 23 : 3,
@@ -319,21 +314,8 @@ export default function SettingsPage() {
           {(['light', 'dark', 'system'] as const).map((mode) => (
             <button
               key={mode}
-              onClick={() => {
-                setDarkMode(mode);
-                // The web theme is driven by [data-theme] on <html> (globals.css)
-                // + the 'tricigo-theme' key the header reads. The old handler
-                // toggled a `.dark` CLASS no stylesheet used and persisted to a
-                // different key — the selector highlighted but nothing changed.
-                if (mode === 'system') {
-                  localStorage.removeItem('tricigo-theme');
-                  // No attribute → globals.css falls back to prefers-color-scheme.
-                  document.documentElement.removeAttribute('data-theme');
-                } else {
-                  localStorage.setItem('tricigo-theme', mode);
-                  document.documentElement.setAttribute('data-theme', mode);
-                }
-              }}
+              onClick={() => setThemePreference(mode)}
+              aria-pressed={darkMode === mode}
               style={{
                 flex: 1,
                 padding: '0.875rem 0.5rem',

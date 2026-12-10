@@ -8,6 +8,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { Input } from '@tricigo/ui/Input';
+import { useKeyboardInset } from '@tricigo/ui/KeyboardAwareView';
 import { BalanceBadge } from '@tricigo/ui/BalanceBadge';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { ServiceTypeCard } from '@tricigo/ui/ServiceTypeCard';
@@ -1596,7 +1597,6 @@ function WebHomeScreen() {
                     <div style={{ marginTop: 8, fontSize: 12, color: '#22c55e', fontWeight: 600 }}>
                       {t('home.partner_discount_line', {
                         place: partnerDiscount?.place_name ?? '',
-                        defaultValue: `Descuento por ir a ${partnerDiscount?.place_name ?? ''}`,
                       })}
                     </div>
                   )}
@@ -2406,10 +2406,10 @@ function IdleView() {
       hoursAgo < 1
         ? t('home.just_now', { defaultValue: 'Hace un rato' })
         : hoursAgo < 24
-          ? t('home.hours_ago', { defaultValue: `Hace ${hoursAgo}h`, hours: hoursAgo })
+          ? t('home.hours_ago', { hours: hoursAgo })
           : hoursAgo < 48
             ? t('home.yesterday', { defaultValue: 'Ayer' })
-            : t('home.days_ago', { defaultValue: `Hace ${Math.floor(hoursAgo / 24)}d`, days: Math.floor(hoursAgo / 24) });
+            : t('home.days_ago', { days: Math.floor(hoursAgo / 24) });
     // TG-105: a recent saved before addresses were cleaned shows cleaned —
     // never a Plus code or a raw coordinate.
     const name = shownAddress(ra.address);
@@ -2627,7 +2627,6 @@ function IdleView() {
               }}
               accessibilityRole="button"
               accessibilityLabel={t('home.last_ride_a11y', {
-                defaultValue: `Volver a ${returnShown}`,
                 address: returnShown,
               })}
             >
@@ -2794,7 +2793,7 @@ function IdleView() {
                           letterSpacing: 0.5,
                         }}
                       >
-                        {t('home.promo_expires', { defaultValue: `Hasta ${expiry}`, date: expiry })}
+                        {t('home.promo_expires', { date: expiry })}
                       </Text>
                     )}
                   </Pressable>
@@ -3059,7 +3058,7 @@ function IdleView() {
           <View style={{ marginTop: 20, flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: tokens.bg.elev1, borderWidth: 1, borderColor: tokens.line }}>
             <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#22C55E' }} />
             <Text style={{ fontFamily: 'JetBrainsMono_500Medium', fontSize: 11, color: tokens.ink.secondary }}>
-              {t('home.drivers_active_short', { defaultValue: `${driverCount} conductores activos`, count: driverCount })}
+              {t('home.drivers_active_short', { count: driverCount })}
             </Text>
           </View>
         )}
@@ -3265,6 +3264,11 @@ function SelectingView({ openPicker }: {
   // Permission was already requested in IdleView, so this only reads it.
   const userCenter = useTwoStageUserCenter(true);
   const mapRef = useRef<RideMapViewHandle>(null);
+  // TG-150: on an iPhone the keyboard covered the delivery form in the sheet;
+  // the sheet sits on the keyboard while it is open. Android stays as it was.
+  const rootRef = useRef<View>(null);
+  const keyboardHeight = useKeyboardInset(rootRef);
+  const sheetBottom = Platform.OS === 'ios' ? keyboardHeight : 0;
   const { mapDetail } = useMapDetail();
   const { locate: locateMe, isLocating } = useLocateMe(
     useCallback((lng: number, lat: number) => {
@@ -3849,7 +3853,7 @@ function SelectingView({ openPicker }: {
     && !walletCoversFare(walletBalance, selectedEstimate?.estimated_fare_trc ?? 0);
 
   return (
-    <View style={{ flex: 1 }}>
+    <View ref={rootRef} style={{ flex: 1 }}>
       <StatusBar barStyle={mode === 'dark' ? 'light-content' : 'dark-content'} />
       {/* Opens only on demand here ("Avísame" with notifications off); the idle screen owns the automatic prompt. */}
       <NotificationPermissionSheet autoPrompt={false} />
@@ -4191,9 +4195,11 @@ function SelectingView({ openPicker }: {
 
       {/* Bottom panel — services, payment, request (hidden during search) */}
       {!searchingField && (draft.pickup && draft.dropoff) && (
-        <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: tokens.bg.elev1, borderTopLeftRadius: 20, borderTopRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, paddingHorizontal: 16, paddingTop: 12, paddingBottom: insets.bottom + 8, maxHeight: '50%' }}>
+        // On the keyboard it goes over the address card and the map's buttons, and needs no safe area.
+        <View testID="booking-sheet" style={{ position: 'absolute', bottom: sheetBottom, zIndex: sheetBottom > 0 ? 40 : undefined, left: 0, right: 0, backgroundColor: tokens.bg.elev1, borderTopLeftRadius: 20, borderTopRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, paddingHorizontal: 16, paddingTop: 12, paddingBottom: (sheetBottom > 0 ? 0 : insets.bottom) + 8, maxHeight: '50%' }}>
           <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: mode === 'dark' ? tokens.ink.subtle : colors.neutral[300], marginBottom: 8 }} />
-          <ScrollView showsVerticalScrollIndicator={false}>
+          {/* "handled": "Aplicar" answers the first tap with the keyboard open. */}
+          <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
             {/* TG-83: why the cards below have no price, and what to change. */}
             {tooClose && (
               <View
@@ -4488,31 +4494,37 @@ function SelectingView({ openPicker }: {
               {draft.waypoints.filter(wp => wp.address).length < 3 && (
                 <Pressable
                   onPress={() => { addWaypoint(); setSearchingField('waypoint' as any); }}
-                  style={({ pressed }) => ({
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 8,
-                    paddingVertical: 12,
-                    paddingHorizontal: 16,
-                    marginTop: draft.waypoints.filter(wp => wp.address).length > 0 ? 10 : 0,
-                    borderRadius: 14,
-                    borderWidth: 1,
-                    borderStyle: 'dashed',
-                    borderColor: tokens.accent.orange,
-                    backgroundColor: pressed ? tokens.accent.orangeGlow : 'transparent',
-                  })}
+                  // The box is in the View: from a style function iOS dropped it (TG-150).
+                  style={{ marginTop: draft.waypoints.filter(wp => wp.address).length > 0 ? 10 : 0 }}
                   accessibilityRole="button"
                 >
-                  {/* Plus built from two rotated lines — sticks to the
-                      design language (no Ionicons). */}
-                  <View style={{ width: 16, height: 16, alignItems: 'center', justifyContent: 'center' }}>
-                    <View style={{ position: 'absolute', width: 14, height: 1.8, backgroundColor: tokens.accent.orange, borderRadius: 2 }} />
-                    <View style={{ position: 'absolute', width: 1.8, height: 14, backgroundColor: tokens.accent.orange, borderRadius: 2 }} />
-                  </View>
-                  <Text style={{ fontFamily: 'JetBrainsMono_500Medium', fontSize: 11, letterSpacing: 2, color: tokens.accent.orange }}>
-                    {t('ride.add_stop_counter', { current: draft.waypoints.filter(wp => wp.address).length, max: 3, defaultValue: 'AGREGAR PARADA · {{current}}/{{max}}' })}
-                  </Text>
+                  {({ pressed }) => (
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 8,
+                        paddingVertical: 12,
+                        paddingHorizontal: 16,
+                        borderRadius: 14,
+                        borderWidth: 1,
+                        borderStyle: 'dashed',
+                        borderColor: tokens.accent.orange,
+                        backgroundColor: pressed ? tokens.accent.orangeGlow : 'transparent',
+                      }}
+                    >
+                      {/* Plus built from two rotated lines — sticks to the
+                          design language (no Ionicons). */}
+                      <View style={{ width: 16, height: 16, alignItems: 'center', justifyContent: 'center' }}>
+                        <View style={{ position: 'absolute', width: 14, height: 1.8, backgroundColor: tokens.accent.orange, borderRadius: 2 }} />
+                        <View style={{ position: 'absolute', width: 1.8, height: 14, backgroundColor: tokens.accent.orange, borderRadius: 2 }} />
+                      </View>
+                      <Text style={{ fontFamily: 'JetBrainsMono_500Medium', fontSize: 11, letterSpacing: 2, color: tokens.accent.orange }}>
+                        {t('ride.add_stop_counter', { current: draft.waypoints.filter(wp => wp.address).length, max: 3, defaultValue: 'AGREGAR PARADA · {{current}}/{{max}}' })}
+                      </Text>
+                    </View>
+                  )}
                 </Pressable>
               )}
             </View>
@@ -4944,7 +4956,6 @@ function ReviewingView() {
               <Text variant="bodySmall" color="secondary">
                 {t('home.passengers_short', {
                   count: SERVICE_META[selectedSlug]?.maxPax ?? 4,
-                  defaultValue: `${SERVICE_META[selectedSlug]?.maxPax ?? 4} pax`,
                 })}
               </Text>
             </View>
@@ -5114,7 +5125,7 @@ function ReviewingView() {
               dropoffNote={draft.dropoff?.notes}
               waypoints={draft.waypoints.map((wp, i) => ({
                 address: shownAddress(wp.address),
-                label: t('ride.stop_n', { n: i + 1, defaultValue: `Parada ${i + 1}` }),
+                label: t('ride.stop_n', { n: i + 1 }),
               }))}
             />
             {/* 00578: the note is still editable here, before the request goes out. */}
@@ -5190,7 +5201,6 @@ function ReviewingView() {
                 ? (partnerDiscountAmount > 0 && partnerDiscountAmount >= promoDiscountAmount
                     ? t('home.partner_discount_line', {
                         place: partnerDiscount?.place_name ?? '',
-                        defaultValue: `Descuento por ir a ${partnerDiscount?.place_name ?? ''}`,
                       })
                     : shareDiscount > 0 && promoDiscount === 0
                       ? t('ride.share_discount', { defaultValue: 'Compartir viaje' })
@@ -5221,7 +5231,11 @@ function ReviewingView() {
           {fareEstimate.estimated_fare_cup > 0 && (
             <Text variant="caption" color="tertiary" className="text-center mt-2 mb-4" style={{ color: colors.neutral[500] }}>
               {draft.paymentMethod === 'tricicoin'
-                ? `Este viaje suele costar ${formatTRC(Math.max(0, Math.round((fareEstimate.estimated_fare_trc ?? fareEstimate.estimated_fare_cup) * 0.85) - discount))} – ${formatTRC(Math.max(0, Math.round((fareEstimate.estimated_fare_trc ?? fareEstimate.estimated_fare_cup) * 1.15) - discount))}`
+                ? t('home.usual_fare_range_trc', {
+                    low: formatTRC(Math.max(0, Math.round((fareEstimate.estimated_fare_trc ?? fareEstimate.estimated_fare_cup) * 0.85) - discount)),
+                    high: formatTRC(Math.max(0, Math.round((fareEstimate.estimated_fare_trc ?? fareEstimate.estimated_fare_cup) * 1.15) - discount)),
+                    defaultValue: 'Este viaje suele costar {{low}} – {{high}}',
+                  })
                 : t('home.usual_fare_range', {
                     low: Math.max(0, Math.round(fareEstimate.estimated_fare_cup * 0.85) - discount).toLocaleString('es-CU'),
                     high: Math.max(0, Math.round(fareEstimate.estimated_fare_cup * 1.15) - discount).toLocaleString('es-CU'),
@@ -5349,7 +5363,10 @@ function ReviewingView() {
                             amount: formatCUP(promoResult.discountAmount),
                             defaultValue: 'Descuento de tu código {{code}}: {{amount}}',
                           })
-                        : t('ride.discount_applied', { defaultValue: `Descuento de ${formatCUP(promoResult.discountAmount)} aplicado`, amount: formatCUP(promoResult.discountAmount) }))
+                        : t('ride.promo_discount_applied', {
+                            amount: formatCUP(promoResult.discountAmount),
+                            defaultValue: 'Descuento de {{amount}} aplicado',
+                          }))
                     : promoResult.error ?? t('ride.promo_invalid')}
                 </Text>
               )}
@@ -5429,7 +5446,7 @@ function ReviewingView() {
                 </View>
                 {remaining != null && (
                   <Text variant="caption" color="secondary">
-                    {t('corporate.budget_remaining', {
+                    {t('corporate.budget_remaining_amount', {
                       amount: formatTRC(remaining),
                       defaultValue: 'Presupuesto restante: {{amount}}',
                     })}
@@ -5437,7 +5454,7 @@ function ReviewingView() {
                 )}
                 {corp.per_ride_cap_trc > 0 && (
                   <Text variant="caption" color="secondary">
-                    {t('corporate.per_ride_cap', {
+                    {t('corporate.per_ride_cap_amount', {
                       amount: formatTRC(corp.per_ride_cap_trc),
                       defaultValue: 'Máximo por viaje: {{amount}}',
                     })}
@@ -5726,12 +5743,10 @@ function SearchingView() {
         return t('home.drivers_evaluating_countdown', {
           count: pending,
           seconds: offerSecondsLeft,
-          defaultValue: `${pending} conductor${pending === 1 ? '' : 'es'} evaluando · ${offerSecondsLeft} s para responder`,
         });
       }
       return t('home.drivers_evaluating', {
         count: pending,
-        defaultValue: `${pending} conductor${pending === 1 ? '' : 'es'} evaluando tu viaje`,
       });
     }
     // No pending offers but still searching — either pre-dispatch, mid-retry, or last round.
@@ -5829,7 +5844,6 @@ function SearchingView() {
         const durationS = activeRide.estimated_duration_s ?? null;
         const etaLabel = durationS && durationS > 0
           ? t('ride.trip_duration_min', {
-              defaultValue: `~${Math.ceil(durationS / 60)} min`,
               minutes: Math.ceil(durationS / 60),
             })
           : null;
@@ -5984,7 +5998,7 @@ function SearchingView() {
               )}
             </View>
             <Text variant="caption" color="tertiary" className="mt-2 text-center">
-              {t('home.searching_elapsed', { time: elapsedLabel, defaultValue: `Buscando hace ${elapsedLabel}` })}
+              {t('home.searching_elapsed', { time: elapsedLabel, defaultValue: 'Buscando hace {{time}}' })}
             </Text>
           </View>
 

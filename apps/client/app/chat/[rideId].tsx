@@ -21,7 +21,7 @@ import { useRideStore } from '@/stores/ride.store';
 import { useChatInit, useChatActions } from '@/hooks/useChat';
 import { useRideChatStatus } from '@/hooks/useRideChatStatus';
 import { chatSenderName } from '@/lib/chatSender';
-import { KeyboardAwareView } from '@/components/KeyboardAwareView';
+import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
 import type { ChatMessage } from '@tricigo/types';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { IconButton } from '@tricigo/ui/IconButton';

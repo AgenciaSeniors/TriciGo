@@ -162,7 +162,15 @@
     "continue_with_apple": "Continue with Apple",
     "google": "Google",
     "apple": "Apple",
-    "driver_tagline": "Your app to drive in Cuba"
+    "driver_tagline": "Your app to drive in Cuba",
+    "login_required": "Sign in to see your TriciCoin balance",
+    "phone_input_label": "Phone number",
+    "sign_in_google": "Sign in with Google",
+    "sign_in_apple": "Sign in with Apple",
+    "saving": "Saving...",
+    "not_you_sign_out": "Not you? Sign out",
+    "oauth_provider_error": "Sign-in with the provider wasn't completed. Please try again.",
+    "dial_code": "Country code"
   },
 
   "processing": "Processing…",
@@ -176,6 +184,8 @@
     "recharge": "Top up",
     "history": "History",
     "no_transactions": "No transactions yet",
+    "movements_load_failed": "We couldn't load your transactions",
+    "movements_load_failed_desc": "Check your connection and try again.",
     "coming_soon": "Coming soon",
     "no_account": "No TriciCoin yet",
     "request_recharge": "Request top-up",
@@ -239,11 +249,42 @@
     "recharge_inapp_hint": "You pay securely by card without leaving the app.",
     "physical_service_disclaimer": "The balance can only be used for physical rides. It doesn't unlock digital content or premium features in the app.",
     "pay_with_card": "Pay by card",
-    "txn_insurance": "Trip insurance"
+    "txn_insurance": "Trip insurance",
+    "available_balance": "Available balance",
+    "held_balance": "On hold",
+    "load_more": "Load more",
+    "recharge_title": "Buy TriciCoin",
+    "recharge_web_hint": "Use the web version (tricigo.com/wallet) to top up with a card",
+    "request_ride_cta": "Request your first ride"
   },
 
   "profile": {
     "logout": "Sign out",
+    "no_blog_posts": "No posts yet",
+    "no_blog_posts_desc": "Blog posts will show up here.",
+    "no_saved_locations_desc": "Save your frequent addresses to book faster.",
+    "notif_permission_msg_rider": "TriciGo notifications are turned off on your phone. Turn them on in your system settings to get them again.",
+    "notif_permission_title": "Notifications blocked",
+    "pick_from_map": "Pick on the map",
+    "privacy": "Privacy policy",
+    "safety": "Safety",
+    "saved_location_deleted": "Location deleted",
+    "section_business": "Business",
+    "support": "Support",
+    "terms": "Terms and conditions",
+    "trusted_contacts": "Trusted contacts",
+    "vehicle": "Vehicle",
+    "section_security": "Safety",
+    "no_posts": "No articles yet",
+    "no_posts_desc": "Soon you'll find news and tips here.",
+    "notif_permission_msg": "TriciGo notifications are turned off on your phone. Without them you won't get ride offers. Turn them on in your system settings.",
+    "delete_error": "Couldn't delete the account.",
+    "delete_account_title": "Delete account",
+    "delete_account_confirm": "Type ELIMINAR to confirm. This action is immediate and irreversible: your account, profile and KYC documents will be deleted. Your ride history is anonymized (not deleted) to meet AML audit requirements.",
+    "delete": "Delete",
+    "delete_mismatch": "Incorrect text.",
+    "delete_account_confirm_android": "Are you sure? This action is immediate and irreversible: your account, profile and KYC documents will be deleted. Your ride history is anonymized for AML auditing.",
+    "email_optional": "Email (optional)",
     "logout_confirm_title": "Sign out",
     "logout_confirm_msg": "Are you sure you want to sign out?",
     "driver_app_name": "TriciGo Driver",
@@ -283,6 +324,7 @@
     "delete_account_confirm_title": "Delete account?",
     "delete_account_confirm_msg": "This action can't be undone. Your account, profile and balance will be deleted immediately. Ride history is anonymized (not deleted) to comply with financial-audit regulations.",
     "delete_account_error": "Couldn't delete the account. Please try again later.",
+    "delete_account_type": "Type ELIMINAR to confirm",
     "edit_profile": "Edit profile",
     "name": "Full name",
     "phone": "Phone",
@@ -457,7 +499,13 @@
     "referral_error_code_invalid": "That referral code isn't valid",
     "referral_error_own_code": "You can't use your own code",
     "referral_error_already_used": "You've already used a referral code",
-    "referral_error_phone_required": "Confirm your phone number to use a referral code."
+    "referral_error_phone_required": "Confirm your phone number to use a referral code.",
+    "about_legal": "Legal",
+    "blog_title": "TriciGo Blog",
+    "edit_location": "Edit location",
+    "help_subject_required": "Enter a subject for your ticket",
+    "location_address_placeholder": "Search address...",
+    "location_saved": "Location saved"
   },
 
   "reviews": {
@@ -515,12 +563,23 @@
     "report_status_dismissed": "Dismissed",
     "call_contact": "Call contact",
     "trusted_contacts_count_one": "{{count}} trusted contact",
+    "trusted_contacts_count_many": "{{count}} trusted contacts",
     "trusted_contacts_count_other": "{{count}} trusted contacts",
     "share_with_contacts": "Share with Contacts",
     "share_with_contacts_desc": "Send link to {{count}} trusted contacts",
     "share_sent_to_n": "Sent to {{count}} contacts",
     "share_for_contacts": "Send this link to: {{names}}",
-    "no_trusted_contacts": "No trusted contacts set up"
+    "no_trusted_contacts": "No trusted contacts set up",
+    "sos_title": "SOS — Call emergency services",
+    "sos_body": "You're about to call 106 and alert your trusted contacts by SMS. Confirm?",
+    "sos_cancel": "Cancel",
+    "sos_call_emergency": "Call emergency services",
+    "sos_contacts_notified_one": "{{count}} contact alerted by SMS",
+    "sos_contacts_notified_many": "{{count}} contacts alerted by SMS",
+    "sos_contacts_notified_other": "{{count}} contacts alerted by SMS",
+    "sos_no_contacts": "You have no trusted contacts set up",
+    "sos_no_contacts_hint": "Add them in Profile → Trusted contacts",
+    "sos_processing": "Processing…"
   },
 
   "trusted_contacts": {
@@ -546,7 +605,10 @@
     "max_reached": "Maximum 5 trusted contacts allowed",
     "duplicate_phone": "You already have a contact with that phone number",
     "share_sent": "Link sent",
-    "share_sent_desc": "Your contacts will receive an SMS with the tracking link"
+    "share_sent_desc": "Your contacts will receive an SMS with the tracking link",
+    "auto_share_description": "Gets the tracking link automatically when a ride starts",
+    "contact_added": "Contact added",
+    "email_optional": "Email (optional)"
   },
 
   "insurance": {
@@ -569,7 +631,23 @@
 
   "notifications": {
     "permission_title": "Notifications",
-    "permission_message": "Allow notifications to receive ride updates"
+    "permission_message": "Allow notifications to receive ride updates",
+    "benefit_chat": "Get messages from your driver",
+    "benefit_ride": "Know when your driver is on the way",
+    "benefit_wallet": "Payment and top-up confirmations",
+    "enable_button": "Turn on notifications",
+    "open_settings_button": "Open Settings",
+    "permission_body": "We'll let you know when a driver accepts your ride, arrives at the pickup point, and when you get messages. No spam.",
+    "permission_body_denied": "Notifications are off. Turn them on in Settings to know when a driver accepts your ride, arrives at the pickup point, and when you get messages.",
+    "skip_button": "Not now",
+    "driver_permission_title": "Turn on notifications",
+    "driver_permission_body_denied": "Notifications are off. Turn them on in Settings so you don't miss ride offers, messages from the passenger, and your payments.",
+    "driver_permission_body_pending": "We'll let you know as soon as we review your account, and then every time a ride offer comes in. No spam.",
+    "driver_permission_body": "We'll alert you instantly when a ride offer comes in, when the passenger messages you, and about your payments. No spam.",
+    "driver_benefit_approval": "An alert as soon as we approve your account",
+    "driver_benefit_offers": "Get ride offers instantly",
+    "driver_benefit_chat": "Messages from the passenger",
+    "driver_benefit_earnings": "Payment and recharge confirmations"
   },
 
   "update": {
@@ -654,7 +732,9 @@
     "receipt_failed": "Failed to send receipt",
     "export_unavailable": "Export unavailable",
     "feature_unavailable": "This feature isn't available yet.",
-    "document_locked": "This file is already registered and can't be replaced. Upload the document again."
+    "document_locked": "This file is already registered and can't be replaced. Upload the document again.",
+    "invalid_email": "Invalid email",
+    "title": "Error"
   },
 
   "preferences": {
@@ -842,6 +922,7 @@
     "add": "Add",
     "trusted_contacts": "Trusted contacts",
     "trusted_contacts_hint": "Add the people who should get an SMS if you activate the SOS.",
+    "trusted_contacts_load_error": "We couldn't load your contacts. Check your connection and try again.",
     "add_contact_button": "Add contact",
     "safety_tips": "Safety tips",
     "safety_tip_1": "Always verify the vehicle plate before boarding",
@@ -940,7 +1021,14 @@
     "address_origin": "Origin",
     "address_destination": "Destination",
     "address_placeholder": "Search address...",
-    "address_no_results": "No addresses found"
+    "address_no_results": "No addresses found",
+    "chat_ride": "Ride chat",
+    "loading_messages": "Loading messages...",
+    "no_messages": "No messages yet. Send the first one.",
+    "message_pending": "Pending · offline",
+    "typing": "typing…",
+    "chat_offline": "Offline — messages will be sent when you reconnect.",
+    "type_message": "Type a message..."
   },
   "block": {
     "block_action": "Block",
@@ -1032,6 +1120,63 @@
     "cannot_self": "You can't send a gift to yourself",
     "success_title": "Gift sent!",
     "success_msg": "You sent {{amount}} to {{name}}",
-    "share_code_message": "Send me a gift on TriciGo with my code: {{code}}"
-  }
+    "share_code_message": "Send me a gift on TriciGo with my code: {{code}}",
+    "camera_permission": "We need the camera to scan the QR code.",
+    "close_scanner": "Close",
+    "grant_camera": "Allow camera",
+    "scan_hint": "Point at your friend's QR code",
+    "searching": "Searching…",
+    "sending": "Sending…"
+  },
+  "continue": "Continue",
+  "load_error": "Couldn't load the content. Check your connection.",
+  "no_name": "No name",
+  "deeplink": {
+    "applying_referral": "Applying referral code...",
+    "loading": "Loading..."
+  },
+  "emergency": {
+    "contact_saved": "Emergency contact saved",
+    "name_required": "Enter the contact's name"
+  },
+  "support": {
+    "title": "Support",
+    "contact_us": "Contact us",
+    "whatsapp_desc": "Chat with our team",
+    "email": "Email",
+    "help_center": "Help Center",
+    "help_center_desc": "Tickets, history and follow-up",
+    "faq_title": "Frequently asked questions",
+    "available": "Available 24/7",
+    "faq_q1": "How do I request a ride?",
+    "faq_a1": "Open the app, pick your destination on the map or type it in the search bar, choose the vehicle type and confirm your request.",
+    "faq_q2": "How do I buy TriciCoin?",
+    "faq_a2": "Go to the TriciCoin tab, tap \"Top up\" and enter the amount you want.",
+    "faq_q3": "How do I report a problem with a ride?",
+    "faq_a3": "Go to Profile → Help and create a new ticket with the \"Ride issue\" category.",
+    "faq_q5": "How do I contact the driver?",
+    "faq_a5": "During an active ride, you can chat with your driver from the ride screen or call them directly."
+  },
+  "corporate": {
+    "title": "Corporate"
+  },
+  "vehicle": {
+    "type": "Type",
+    "make": "Make",
+    "model": "Model",
+    "year": "Year",
+    "color": "Color",
+    "plate": "Plate",
+    "capacity": "Capacity",
+    "passengers": "passengers",
+    "accepts_cargo": "Accepts cargo",
+    "cargo_dimensions": "Max. dimensions",
+    "cargo_categories": "Categories"
+  },
+  "yes": "Yes",
+  "no": "No",
+  "type_message": "Type a message...",
+  "send": "Send",
+  "otp_code": "Verification code",
+  "copy_code": "Copy my code"
 }

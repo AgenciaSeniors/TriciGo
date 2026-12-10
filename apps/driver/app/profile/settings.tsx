@@ -27,8 +27,7 @@
  *     0.85) switch + tertiary icon styling for visual hierarchy.
  *   - Auto-accept eligibility check + Switch wiring identical.
  *   - SMS preference Switch wiring identical.
- *   - Delete-account flow (web confirm / iOS Alert.prompt / Android
- *     Alert.alert) identical.
+ *   - Delete-account flow: DeleteAccountSheet, the same on iOS and Android.
  *
  * Microcopy unification stays out of scope; PR-B3 owns it.
  */
@@ -44,7 +43,7 @@ import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
 import { i18n } from '@tricigo/i18n';
-import { notificationService, authService, driverService, isAccountDeletionRefusal } from '@tricigo/api';
+import { notificationService, authService, driverService } from '@tricigo/api';
 import { logger } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
@@ -53,6 +52,7 @@ import { registerPushTokenForUser, resolveExpoPushToken } from '@/hooks/useNotif
 import { useVoiceGuidancePref } from '@/hooks/useVoiceGuidancePref';
 import { SettingsRow } from '@/components/settings/SettingsRow';
 import { SettingsGroup } from '@/components/settings/SettingsGroup';
+import { DeleteAccountSheet } from '@/components/DeleteAccountSheet';
 import DriverOverlay, { isDriverOverlayAvailable } from '../../modules/driver-overlay';
 import { isXiaomiPhone, openXiaomiPermissions } from '@/lib/overlayPrompt';
 
@@ -135,6 +135,7 @@ export default function DriverSettingsScreen() {
   const [smsLoading, setSmsLoading] = useState(false);
   const [marketingEnabled, setMarketingEnabled] = useState(marketingOptIn === true);
   const [marketingLoading, setMarketingLoading] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const currentLang = i18n.language ?? 'es';
 
   // Matching preferences — these live in `driver_profiles.preferences`
@@ -264,7 +265,7 @@ export default function DriverSettingsScreen() {
           'Dejarás de recibir ofertas de viaje cuando la app no esté en pantalla, y la app podría desconectarte sin que te des cuenta.',
       }),
       [
-        { text: t('common.cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
+        { text: t('cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
         {
           text: t('profile.notif_off_confirm_action', { defaultValue: 'Apagar' }),
           style: 'destructive',
@@ -372,7 +373,7 @@ export default function DriverSettingsScreen() {
       revert();
       logger.warn('[DriverSettings] Failed to save matching preferences', { error: String(err) });
       Alert.alert(
-        t('common.error', { defaultValue: 'Error' }),
+        t('errors.generic_title', { defaultValue: 'Error' }),
         t('profile.prefs_save_failed', { defaultValue: 'No se pudo guardar. Intenta de nuevo.' }),
       );
     } finally {
@@ -434,86 +435,6 @@ export default function DriverSettingsScreen() {
     }
   };
 
-  const handleDeleteAccount = () => {
-    // BUG-Store-Readiness-Driver (DD1): invoke the shared `delete-account`
-    // edge function (introduced in PR #160 for the client app). The edge
-    // function:
-    //   1. Refuses while the driver has a trip in progress or scheduled, an
-    //      open report or dispute, a commission debt or a payment in flight
-    //      (00657). Otherwise, in one transaction, settles the wallet and
-    //      anonymizes all non-CASCADE FK references to the user (rides,
-    //      ratings, referrals, ledger entries, chat messages, etc.) by
-    //      re-pointing them to the anonymous user (00000000-…-099).
-    //   2. Best-effort cleanup of the user's avatar AND every KYC document
-    //      (carné, licencia, vehicle photo, selfie) and selfie check, stored
-    //      in `driver-documents` under `driver-docs/{driver_profiles.id}/`
-    //      and `selfie-checks/{driver_profiles.id}/`.
-    //   3. Calls `auth.admin.deleteUser` which CASCADEs to public.users
-    //      and the CASCADE-flagged children including `driver_profiles`.
-    //
-    // The previous implementation only did soft-delete of
-    // `driver_profiles.is_active = false`, leaving KYC documents in
-    // storage and auth.users intact — that was the inconsistency DD1
-    // flagged by the audit (`app-store-review-notes.md` promised
-    // "documents removed from storage" but it never happened).
-    const performDelete = async () => {
-      try {
-        await authService.deleteAccount();
-        router.replace('/(auth)/login');
-      } catch (err) {
-        // A refusal (trip in progress, open report, commission debt...) carries
-        // the server's Spanish text: show it instead of the generic one.
-        Alert.alert(
-          'Error',
-          isAccountDeletionRefusal(err)
-            ? err.message
-            : t('profile.delete_error', { defaultValue: 'No se pudo eliminar la cuenta.' }),
-        );
-      }
-    };
-
-    if (Alert.prompt) {
-      Alert.prompt(
-        t('profile.delete_account_title', { defaultValue: 'Eliminar cuenta' }),
-        t('profile.delete_account_confirm', {
-          defaultValue:
-            'Escribe ELIMINAR para confirmar. La acción es inmediata e irreversible: se borrarán tu cuenta, perfil y documentos KYC. El historial de viajes se anonimiza (no se borra) por requisitos de auditoría AML.',
-        }),
-        [
-          { text: t('common.cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
-          {
-            text: t('profile.delete', { defaultValue: 'Eliminar' }),
-            style: 'destructive',
-            onPress: async (text?: string) => {
-              if (text?.toUpperCase() !== 'ELIMINAR') {
-                Alert.alert('Error', t('profile.delete_mismatch', { defaultValue: 'Texto incorrecto.' }));
-                return;
-              }
-              await performDelete();
-            },
-          },
-        ],
-        'plain-text',
-      );
-    } else {
-      Alert.alert(
-        t('profile.delete_account_title', { defaultValue: 'Eliminar cuenta' }),
-        t('profile.delete_account_confirm_android', {
-          defaultValue:
-            '¿Estás seguro? Esta acción es inmediata e irreversible: se borrarán tu cuenta, perfil y documentos KYC. El historial de viajes se anonimiza por auditoría AML.',
-        }),
-        [
-          { text: t('common.cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
-          {
-            text: t('profile.delete', { defaultValue: 'Eliminar' }),
-            style: 'destructive',
-            onPress: performDelete,
-          },
-        ],
-      );
-    }
-  };
-
   return (
     <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
@@ -521,7 +442,7 @@ export default function DriverSettingsScreen() {
         <ProfileScreenHeader
           title={t('profile.settings_title')}
           onBack={() => router.back()}
-          backAccessibilityLabel={t('common.back', { defaultValue: 'Volver' })}
+          backAccessibilityLabel={t('back', { defaultValue: 'Volver' })}
         />
 
         {/* ── Group 1: Pantalla ────────────────────────────────────────── */}
@@ -708,7 +629,7 @@ export default function DriverSettingsScreen() {
               value={
                 maxDistanceKm === null
                   ? t('profile.max_distance_none', { defaultValue: 'Sin límite' })
-                  : t('profile.max_distance_km', { km: maxDistanceKm, defaultValue: `${maxDistanceKm} km` })
+                  : t('profile.max_distance_km', { km: maxDistanceKm })
               }
               iconBg="warning"
               onPress={prefsSaving ? undefined : handleMaxDistanceChange}
@@ -722,7 +643,7 @@ export default function DriverSettingsScreen() {
               title={t('profile.accepts_long_trips', { defaultValue: 'Aceptar viajes largos' })}
               subtitle={t('profile.accepts_long_trips_desc', {
                 km: LONG_TRIP_KM,
-                defaultValue: `Si lo apagas, no vas a recibir viajes de más de ${LONG_TRIP_KM} km`,
+                defaultValue: 'Si lo apagas, no vas a recibir viajes de más de {{km}} km',
               })}
               right={
                 <Switch
@@ -793,39 +714,48 @@ export default function DriverSettingsScreen() {
                   CTA to be MORE attention-grabbing than the trip view's
                   primary CTAs). */}
             <Pressable
-              onPress={handleDeleteAccount}
-              style={({ pressed }) => ({
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'center',
-                paddingVertical: 12,
-                borderRadius: midnightEmber.radius.input,
-                backgroundColor: `${midnightEmber.state.danger}1F`,
-                borderWidth: 1,
-                borderColor: `${midnightEmber.state.danger}4D`,
-                minHeight: 48,
-                opacity: pressed ? 0.7 : 1,
-              })}
+              onPress={() => setDeleteOpen(true)}
+              // The box is in the View: from a style function iOS dropped it and the
+              // icon and the text came out one over the other (TG-150).
+              style={{ borderRadius: midnightEmber.radius.input }}
               android_ripple={{ color: `${midnightEmber.state.danger}26` }}
               accessibilityRole="button"
               accessibilityLabel={t('profile.delete_account', { defaultValue: 'Eliminar cuenta' })}
             >
-              <Ionicons name="trash-outline" size={18} color={midnightEmber.state.danger} />
-              <Text
-                variant="body"
-                style={{
-                  color: midnightEmber.state.danger,
-                  marginLeft: 8,
-                  fontWeight: '600',
-                }}
-              >
-                {t('profile.delete_account', { defaultValue: 'Eliminar cuenta' })}
-              </Text>
+              {({ pressed }) => (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    paddingVertical: 12,
+                    borderRadius: midnightEmber.radius.input,
+                    backgroundColor: `${midnightEmber.state.danger}1F`,
+                    borderWidth: 1,
+                    borderColor: `${midnightEmber.state.danger}4D`,
+                    minHeight: 48,
+                    opacity: pressed ? 0.7 : 1,
+                  }}
+                >
+                  <Ionicons name="trash-outline" size={18} color={midnightEmber.state.danger} />
+                  <Text
+                    variant="body"
+                    style={{
+                      color: midnightEmber.state.danger,
+                      marginLeft: 8,
+                      fontWeight: '600',
+                    }}
+                  >
+                    {t('profile.delete_account', { defaultValue: 'Eliminar cuenta' })}
+                  </Text>
+                </View>
+              )}
             </Pressable>
           </Card>
         </SettingsGroup>
       </View>
       </View>
+      <DeleteAccountSheet visible={deleteOpen} onClose={() => setDeleteOpen(false)} />
     </Screen>
   );
 }
