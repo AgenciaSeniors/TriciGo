@@ -1,6 +1,6 @@
--- The bodies 00739 patches, and the ones that reach them, as production has them: each md5 is the
--- one a migration or CLAUDE.md records from prod, except cleanup_stale_active_rides, which only has
--- the body of 00282 to compare with. The support functions come from the 00683 rehearsal.
+-- The bodies 00739 patches, and the ones that reach them, as production has them (md5 read there on
+-- 2026-12-10). The support functions come from the 00683 rehearsal; admin_ride_assist_context, at the
+-- end, as 00738 leaves it.
 SET check_function_bodies = off;
 
 -- dispatch_ride: md5 36b69c9e4c3cb6235d780e41099ea150, length 5837
@@ -792,113 +792,6 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public._fare_raise_error FROM PUBLIC, anon, authenticated;
 
--- cleanup_stale_active_rides: md5 6c7be312785908d2f8f8b9d241e76978, length 3766
-CREATE OR REPLACE FUNCTION public.cleanup_stale_active_rides()
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_catalog'
-AS $function$
-DECLARE
-  v_pre_pickup_min   int;   -- 'accepted' / 'driver_en_route' max age since accepted_at
-  v_arrived_min      int;   -- 'arrived_at_pickup' max age since driver_arrived_at
-  v_in_progress_min  int;   -- 'in_progress' hard cap since pickup_at
-  v_destination_min  int;   -- 'arrived_at_destination' max wait for tap-Finalizar
-
-  v_pre_pickup   int := 0;
-  v_arrived      int := 0;
-  v_in_progress  int := 0;
-  v_destination  int := 0;
-BEGIN
-  -- Thresholds (minutes). Defaults chosen to be loose on purpose.
-  SELECT ((value #>> '{}')::int) INTO v_pre_pickup_min
-  FROM platform_config WHERE key = 'stale_pre_pickup_minutes';
-  v_pre_pickup_min := COALESCE(v_pre_pickup_min, 30);
-
-  SELECT ((value #>> '{}')::int) INTO v_arrived_min
-  FROM platform_config WHERE key = 'stale_arrived_pickup_minutes';
-  v_arrived_min := COALESCE(v_arrived_min, 20);
-
-  SELECT ((value #>> '{}')::int) INTO v_in_progress_min
-  FROM platform_config WHERE key = 'stale_in_progress_minutes';
-  v_in_progress_min := COALESCE(v_in_progress_min, 360);  -- 6h
-
-  SELECT ((value #>> '{}')::int) INTO v_destination_min
-  FROM platform_config WHERE key = 'stale_destination_minutes';
-  v_destination_min := COALESCE(v_destination_min, 60);
-
-  -- 1) accepted / driver_en_route — driver assigned/moving, never reached pickup
-  WITH stale AS (
-    SELECT id FROM public.rides
-    WHERE status IN ('accepted', 'driver_en_route')
-      AND accepted_at IS NOT NULL
-      AND accepted_at < now() - (v_pre_pickup_min || ' minutes')::interval
-      AND driver_arrived_at IS NULL
-      AND pickup_at IS NULL
-  )
-  UPDATE public.rides
-  SET status = 'canceled',
-      cancellation_reason = 'stale_pre_pickup_auto_canceled',
-      canceled_at = now()
-  WHERE id IN (SELECT id FROM stale);
-  GET DIAGNOSTICS v_pre_pickup = ROW_COUNT;
-
-  -- 2) arrived_at_pickup — driver arrived but trip never started (no-show)
-  WITH stale AS (
-    SELECT id FROM public.rides
-    WHERE status = 'arrived_at_pickup'
-      AND driver_arrived_at IS NOT NULL
-      AND driver_arrived_at < now() - (v_arrived_min || ' minutes')::interval
-      AND pickup_at IS NULL
-  )
-  UPDATE public.rides
-  SET status = 'canceled',
-      cancellation_reason = 'stale_arrived_pickup_no_pickup',
-      canceled_at = now()
-  WHERE id IN (SELECT id FROM stale);
-  GET DIAGNOSTICS v_arrived = ROW_COUNT;
-
-  -- 3) in_progress — trip in flight too long without arriving at destination
-  WITH stale AS (
-    SELECT id FROM public.rides
-    WHERE status = 'in_progress'
-      AND pickup_at IS NOT NULL
-      AND pickup_at < now() - (v_in_progress_min || ' minutes')::interval
-      AND arrived_at_destination_at IS NULL
-      AND completed_at IS NULL
-  )
-  UPDATE public.rides
-  SET status = 'canceled',
-      cancellation_reason = 'stale_in_progress_auto_canceled',
-      canceled_at = now()
-  WHERE id IN (SELECT id FROM stale);
-  GET DIAGNOSTICS v_in_progress = ROW_COUNT;
-
-  -- 4) arrived_at_destination — driver forgot to tap "Finalizar viaje"
-  WITH stale AS (
-    SELECT id FROM public.rides
-    WHERE status = 'arrived_at_destination'
-      AND arrived_at_destination_at IS NOT NULL
-      AND arrived_at_destination_at < now() - (v_destination_min || ' minutes')::interval
-      AND completed_at IS NULL
-  )
-  UPDATE public.rides
-  SET status = 'canceled',
-      cancellation_reason = 'stale_destination_not_completed',
-      canceled_at = now()
-  WHERE id IN (SELECT id FROM stale);
-  GET DIAGNOSTICS v_destination = ROW_COUNT;
-
-  RETURN jsonb_build_object(
-    'pre_pickup_canceled',     v_pre_pickup,
-    'arrived_pickup_canceled', v_arrived,
-    'in_progress_canceled',    v_in_progress,
-    'destination_canceled',    v_destination,
-    'total',                   v_pre_pickup + v_arrived + v_in_progress + v_destination
-  );
-END;
-$function$;
-REVOKE ALL ON FUNCTION public.cleanup_stale_active_rides FROM PUBLIC, anon, authenticated;
 
 -- notify_ride_status_change: md5 77b86ba35c66e0b7d75f1dfd7a4d4277, length 5412
 CREATE OR REPLACE FUNCTION public.notify_ride_status_change()
@@ -1058,3 +951,23 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $function$;
 REVOKE ALL ON FUNCTION public.notify_ride_status_change FROM PUBLIC, anon, authenticated;
+
+-- admin_ride_assist_context: what 00738 does to it, md5 07ab8b825a75a5630efbc453430f72e8.
+DO $patch$
+DECLARE
+  v_old text := $o$'offered_at', o.offered_at, 'expires_at'$o$;
+  v_new text := $n$'offered_at', o.offered_at,
+               -- 00738: the last time support sent it (a resend keeps offered_at).
+               'last_sent_at', GREATEST(o.offered_at, (
+                 SELECT max(a.created_at) FROM public.admin_actions a
+                 WHERE a.target_id = v_ride.id::text AND a.action = 'support_offer_ride'
+                   AND a.new_values ->> 'driver_profile_id' = o.driver_profile_id::text
+                   AND a.new_values ->> 'mode' IS DISTINCT FROM 'extended')),
+               'expires_at'$n$;
+BEGIN
+  EXECUTE replace(pg_get_functiondef('public.admin_ride_assist_context(uuid)'::regprocedure), v_old, v_new);
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.admin_ride_assist_context(uuid)'::regprocedure) <> '07ab8b825a75a5630efbc453430f72e8' THEN
+    RAISE EXCEPTION 'admin_ride_assist_context is not the body 00738 leaves';
+  END IF;
+END
+$patch$;

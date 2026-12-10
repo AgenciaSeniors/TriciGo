@@ -40,6 +40,27 @@ BEGIN
                           search_started_at = now() - p_ago WHERE id = p_ride;
 END $$;
 
+-- ── The lead ────────────────────────────────────────────────────────────────
+CALL rehearsal.t('L1 it ships as 0: no early search, so no driver can arrive before the hour', $c$
+  ASSERT (SELECT value FROM public.platform_config WHERE key = 'scheduled_search_lead_min') IS NOT DISTINCT FROM '0'::jsonb, 'another lead';
+  v := rehearsal.ask(now() + interval '1 hour');
+  UPDATE public.driver_profiles SET is_online = true;
+  PERFORM rehearsal.at(v, now() + interval '1 minute');
+  DELETE FROM public.ride_offers;
+  ASSERT public.activate_scheduled_rides() = 0 AND rehearsal.offers(v) = 0, 'opened a minute before';
+  PERFORM rehearsal.at(v, now());
+  ASSERT public.activate_scheduled_rides() = 1 AND rehearsal.offers(v) = 1, 'not opened at the hour';
+$c$);
+CALL rehearsal.t('L2 without the setting it is 0 too', $c$
+  DELETE FROM public.platform_config WHERE key = 'scheduled_search_lead_min';
+  v := rehearsal.ask(now() + interval '1 hour');
+  PERFORM rehearsal.at(v, now() + interval '1 minute');
+  ASSERT public.activate_scheduled_rides() = 0, 'opened a minute before';
+$c$);
+-- The rest runs with an early search, the harder case.
+INSERT INTO public.platform_config (key, value) VALUES ('scheduled_search_lead_min', '20')
+ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
+
 -- ── The dispatch ────────────────────────────────────────────────────────────
 CALL rehearsal.t('D1 2026-11-22: a ride in one hour, a driver connects, no offer', $c$
   v := rehearsal.ask(now() + interval '1 hour');
@@ -176,6 +197,18 @@ CALL rehearsal.t('C1 support lists it from the search, with that wait', $c$
   SELECT to_jsonb(x) INTO j FROM public.admin_support_waiting_rides_v2() x;
   ASSERT COALESCE(j::text, '') LIKE '%: 120,%', COALESCE(j::text, 'not listed');
 $c$);
+CALL rehearsal.t('C1b the support page gives the wait of the list', $c$
+  v := rehearsal.ask(now() + interval '1 hour');
+  UPDATE public.rides SET created_at = now() - interval '5 hours' WHERE id = v;
+  PERFORM set_config('request.jwt.claim.sub', 'a7390000-0000-4000-8000-000000000003', true);
+  j := public.admin_ride_assist_context(v);
+  ASSERT (j #>> '{ride,wait_s}') IS NOT DISTINCT FROM '0', 'closed: ' || j::text;
+  PERFORM rehearsal.opened(v, interval '5 minutes', interval '15 minutes');
+  j := public.admin_ride_assist_context(v);
+  ASSERT (j #>> '{ride,wait_s}') IS NOT DISTINCT FROM '900', 'open: ' || j::text;
+  SELECT to_jsonb(x) INTO j FROM public.admin_support_waiting_rides_v2() x;
+  ASSERT COALESCE(j::text, '') LIKE '%: 900,%', COALESCE(j::text, 'not listed');
+$c$);
 CALL rehearsal.t('C2 the support alert goes out after a minute of search, not before', $c$
   v := rehearsal.ask(now() + interval '1 hour');
   UPDATE public.rides SET created_at = now() - interval '2 hours' WHERE id = v;
@@ -234,66 +267,88 @@ CALL rehearsal.t('C8 offline drivers are called during the search, not before', 
   ASSERT public.notify_offline_drivers_for_searching_rides() = 1, 'nobody called';
 $c$);
 
--- ── The sweep of stale rides ────────────────────────────────────────────────
-CREATE FUNCTION rehearsal.sweep(p_status text, p_sched interval, p_ago interval) RETURNS text LANGUAGE plpgsql AS $$
-DECLARE v uuid;
-BEGIN
-  v := rehearsal.ask(NULL);
-  UPDATE public.rides SET status = p_status::public.ride_status, driver_id = 'd7390000-0000-4000-8000-000000000001',
-    scheduled_at = now() + p_sched, is_scheduled = p_sched IS NOT NULL, scheduled_notified = true, accepted_at = now() - p_ago,
-    driver_arrived_at = CASE WHEN p_status = 'arrived_at_pickup' THEN now() - p_ago END WHERE id = v;
-  PERFORM public.cleanup_stale_active_rides();
-  RETURN (SELECT status::text FROM public.rides WHERE id = v);
-END $$;
-CALL rehearsal.t('S1 accepted 20 minutes early, 11 minutes past the hour: the ride stays', $c$
-  ASSERT rehearsal.sweep('accepted', interval '-11 minutes', interval '31 minutes') = 'accepted', 'canceled';
-$c$);
-CALL rehearsal.t('S2 the driver at the door since before the hour keeps the ride', $c$
-  ASSERT rehearsal.sweep('arrived_at_pickup', interval '-3 minutes', interval '21 minutes') = 'arrived_at_pickup', 'canceled';
-$c$);
-CALL rehearsal.t('S3 half an hour after its hour it is swept, and so is a stale ride for now', $c$
-  ASSERT rehearsal.sweep('accepted', interval '-31 minutes', interval '50 minutes') = 'canceled', 'scheduled kept';
-  ASSERT rehearsal.sweep('accepted', NULL, interval '31 minutes') = 'canceled', 'ride for now kept';
-  ASSERT rehearsal.sweep('arrived_at_pickup', NULL, interval '21 minutes') = 'canceled', 'arrived kept';
-$c$);
-
 -- ── The rider's notices ─────────────────────────────────────────────────────
-CALL rehearsal.t('N1 at the hour without a driver: one push, once, with the hour of Cuba', $c$
+CREATE FUNCTION rehearsal.inbox(p_ride uuid, p_kind text) RETURNS integer LANGUAGE sql AS
+$$ SELECT count(*)::int FROM public.notifications WHERE data->>'ride_id' = p_ride::text AND data->>'event' = 'scheduled_' || p_kind $$;
+CREATE FUNCTION rehearsal.pushes() RETURNS integer LANGUAGE sql AS
+$$ SELECT count(*)::int FROM public.test_pushes WHERE label = 'scheduled-ride-notice' $$;
+-- A ride whose hour came without a driver, after a first run: its notice is written and its push queued.
+CREATE FUNCTION rehearsal.told() RETURNS uuid LANGUAGE plpgsql AS $$
+DECLARE v uuid := rehearsal.ask(now() + interval '1 hour');
+BEGIN
+  PERFORM rehearsal.opened(v, interval '0', interval '20 minutes');
+  IF public.notify_scheduled_ride_riders() <> 1 THEN RAISE EXCEPTION 'the first push was not queued'; END IF;
+  RETURN v;
+END $$;
+-- The answer of the last request; NULL is a timeout, with the minute that takes.
+CREATE FUNCTION rehearsal.answers(p_ride uuid, p_status integer, p_content text DEFAULT '{"sent":1,"failed":0}') RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_status IS NULL THEN
+    UPDATE public.scheduled_ride_notices SET tried_at = now() - interval '61 seconds' WHERE ride_id = p_ride;
+  ELSE
+    INSERT INTO net._http_response (id, status_code, content)
+    SELECT request_id, p_status, p_content FROM public.scheduled_ride_notices WHERE ride_id = p_ride;
+  END IF;
+END $$;
+
+CALL rehearsal.t('N1 at the hour without a driver: one notice and one push, with the hour of Cuba', $c$
   v := rehearsal.ask(now() + interval '1 hour');
   PERFORM rehearsal.opened(v, interval '1 minute', interval '19 minutes');
-  ASSERT public.notify_scheduled_ride_riders() = 0, 'told before the hour';
+  ASSERT public.notify_scheduled_ride_riders() = 0 AND rehearsal.inbox(v, 'late') = 0, 'told before the hour';
   PERFORM rehearsal.opened(v, interval '0', interval '20 minutes');
   ASSERT public.notify_scheduled_ride_riders() = 1, 'not told';
-  ASSERT public.notify_scheduled_ride_riders() = 0, 'told twice';
+  ASSERT public.notify_scheduled_ride_riders() = 0 AND rehearsal.inbox(v, 'late') = 1, 'told twice';
   SELECT body INTO j FROM public.test_pushes WHERE label = 'scheduled-ride-notice';
   ASSERT j->>'user_id' = 'a7390000-0000-4000-8000-000000000001' AND j->>'title' = 'Todavía buscamos conductor'
      AND j->>'body' LIKE 'Tu viaje de las ' || to_char(now() AT TIME ZONE public.cuba_tz(now()), 'FMHH12:MI') || ' _. m. aún no%', j::text;
+  ASSERT (j->'push_only') IS NOT DISTINCT FROM 'true'::jsonb, 'send-push would write the inbox again';
+  SELECT * INTO r FROM public.notifications WHERE data->>'ride_id' = v::text;
+  ASSERT r.user_id = 'a7390000-0000-4000-8000-000000000001' AND r.type = 'ride' AND r.title = j->>'title' AND r.body = j->>'body', 'another text in the inbox';
+$c$);
+CALL rehearsal.t('N1b a search that opened at the hour: "still looking" waits five minutes', $c$
+  v := rehearsal.ask(now() + interval '1 hour');
+  PERFORM rehearsal.opened(v, interval '-4 minutes', interval '4 minutes');
+  ASSERT public.notify_scheduled_ride_riders() = 0, 'told after four minutes';
+  PERFORM rehearsal.opened(v, interval '-5 minutes', interval '5 minutes');
+  ASSERT public.notify_scheduled_ride_riders() = 1, 'not told';
 $c$);
 CALL rehearsal.t('N2 with a driver nobody is told', $c$
   v := rehearsal.ask(now() + interval '1 hour');
   PERFORM rehearsal.opened(v, interval '0', interval '20 minutes');
   UPDATE public.rides SET status = 'accepted', driver_id = 'd7390000-0000-4000-8000-000000000001' WHERE id = v;
-  ASSERT public.notify_scheduled_ride_riders() = 0, 'told';
+  ASSERT public.notify_scheduled_ride_riders() = 0 AND rehearsal.inbox(v, 'late') = 0, 'told';
 $c$);
 CALL rehearsal.t('N3 canceled because nobody took it: the reason, once, and not the generic push', $c$
-  v := rehearsal.ask(now() + interval '1 hour');
-  PERFORM rehearsal.opened(v, interval '-10 minutes', interval '30 minutes');
-  INSERT INTO public.scheduled_ride_notices (ride_id, kind) VALUES (v, 'late');
+  v := rehearsal.told();
   UPDATE public.rides SET status = 'canceled', cancellation_reason = 'searching_abandoned', canceled_at = now() WHERE id = v;
   ASSERT (SELECT count(*) FROM public.test_pushes WHERE label = 'net') = 0, 'the generic push went out too';
   ASSERT public.notify_scheduled_ride_riders() = 1, 'not told';
-  ASSERT public.notify_scheduled_ride_riders() = 0, 'told twice';
-  SELECT body INTO j FROM public.test_pushes WHERE label = 'scheduled-ride-notice';
+  ASSERT public.notify_scheduled_ride_riders() = 0 AND rehearsal.inbox(v, 'canceled') = 1, 'told twice';
+  SELECT body INTO j FROM public.test_pushes WHERE label = 'scheduled-ride-notice' ORDER BY id DESC LIMIT 1;
   ASSERT j->>'title' = 'No encontramos conductor' AND j->>'body' LIKE '%ningún conductor lo tomó a tiempo%', j::text;
 $c$);
-CALL rehearsal.t('N4 other cancellations keep their push and get no notice', $c$
+CALL rehearsal.t('N4 a ride for now keeps its push when nobody takes it', $c$
   v := rehearsal.ask(NULL);
   UPDATE public.rides SET status = 'canceled', cancellation_reason = 'searching_abandoned', canceled_at = now() WHERE id = v;
-  ASSERT (SELECT count(*) FROM public.test_pushes WHERE label = 'net' AND body->>'body' = 'Tu viaje fue cancelado') = 1, 'ride for now';
+  ASSERT (SELECT count(*) FROM public.test_pushes WHERE label = 'net' AND body->>'body' = 'Tu viaje fue cancelado') = 1, 'no push';
+  ASSERT public.notify_scheduled_ride_riders() = 0, 'a notice too';
+$c$);
+CALL rehearsal.t('N4b support cancels a scheduled ride, with its default reason or a written one: the generic push, once', $c$
+  FOREACH j IN ARRAY ARRAY['"admin_cancel"', '"El pasajero llamó"']::jsonb[] LOOP
+    DELETE FROM public.test_pushes;
+    v := rehearsal.ask(now() + interval '1 hour');
+    UPDATE public.rides SET status = 'canceled', cancellation_reason = j #>> '{}', canceled_at = now(),
+                            canceled_by = 'a7390000-0000-4000-8000-000000000003' WHERE id = v;
+    PERFORM rehearsal.at(v, now() - interval '1 minute');
+    ASSERT (SELECT count(*) FROM public.test_pushes WHERE label = 'net' AND body->>'body' = 'Tu viaje fue cancelado') = 1, j::text || ': no push';
+    ASSERT public.notify_scheduled_ride_riders() = 0 AND rehearsal.inbox(v, 'canceled') = 0, j::text || ': a notice too';
+  END LOOP;
+$c$);
+CALL rehearsal.t('N4c the rider cancels: nobody tells them', $c$
   v := rehearsal.ask(now() + interval '1 hour');
   PERFORM rehearsal.opened(v, interval '-5 minutes', interval '25 minutes');
   UPDATE public.rides SET status = 'canceled', cancellation_reason = 'rider_canceled', canceled_at = now(), canceled_by = customer_id WHERE id = v;
-  ASSERT public.notify_scheduled_ride_riders() = 0, 'the rider canceled it';
+  ASSERT public.notify_scheduled_ride_riders() = 0 AND (SELECT count(*) FROM public.test_pushes) = 0, 'told';
 $c$);
 CALL rehearsal.t('N5 a search that never opened says why', $c$
   v := rehearsal.ask(now() + interval '1 hour');
@@ -302,18 +357,79 @@ CALL rehearsal.t('N5 a search that never opened says why', $c$
   ASSERT public.notify_scheduled_ride_riders() = 1, 'not told';
   ASSERT (SELECT body->>'body' FROM public.test_pushes WHERE label = 'scheduled-ride-notice') LIKE '%tenías otro viaje en curso%', 'wrong reason';
 $c$);
-CALL rehearsal.t('N6 a push that fails fails the run and is tried again', $c$
+CALL rehearsal.t('N6 the push cannot be queued: the notice stays, the next run fails, and then it goes out', $c$
   v := rehearsal.ask(now() + interval '1 hour');
   PERFORM rehearsal.opened(v, interval '0', interval '20 minutes');
   PERFORM set_config('test.http_fail', '1', true);
+  ASSERT public.notify_scheduled_ride_riders() = 0 AND rehearsal.inbox(v, 'late') = 1, 'the notice was lost with the push';
   BEGIN
     PERFORM public.notify_scheduled_ride_riders();
     ASSERT false, 'the run succeeded';
   EXCEPTION WHEN raise_exception THEN
-    ASSERT SQLERRM LIKE '%none of 1 notice%', SQLERRM;
+    ASSERT SQLERRM LIKE '%nothing went out%', SQLERRM;
   END;
   PERFORM set_config('test.http_fail', '', true);
-  ASSERT public.notify_scheduled_ride_riders() = 1, 'not tried again';
+  ASSERT public.notify_scheduled_ride_riders() = 1 AND rehearsal.inbox(v, 'late') = 1, 'not tried again, or written again';
+$c$);
+CALL rehearsal.t('N6b the inbox refuses the row: nothing is recorded, and the next run writes it', $c$
+  v := rehearsal.ask(now() + interval '1 hour');
+  PERFORM rehearsal.opened(v, interval '0', interval '20 minutes');
+  ALTER TABLE public.notifications ADD CONSTRAINT broken CHECK (false) NOT VALID;
+  BEGIN
+    PERFORM public.notify_scheduled_ride_riders();
+    ASSERT false, 'the run succeeded';
+  EXCEPTION WHEN raise_exception THEN
+    ASSERT SQLERRM LIKE '%nothing went out%', SQLERRM;
+  END;
+  ASSERT NOT EXISTS (SELECT 1 FROM public.scheduled_ride_notices) AND rehearsal.pushes() = 0, 'recorded without an inbox row';
+  ALTER TABLE public.notifications DROP CONSTRAINT broken;
+  ASSERT public.notify_scheduled_ride_riders() = 1 AND rehearsal.inbox(v, 'late') = 1, 'not written later';
+$c$);
+CALL rehearsal.t('N7 a 502 is sent again, and a 200 ends it', $c$
+  v := rehearsal.told();
+  PERFORM rehearsal.answers(v, 502, 'bad gateway');
+  ASSERT public.notify_scheduled_ride_riders() = 1, 'not sent again';
+  PERFORM rehearsal.answers(v, 200);
+  ASSERT public.notify_scheduled_ride_riders() = 0, 'sent after a 200';
+  ASSERT (SELECT settled_at IS NOT NULL AND attempts = 2 FROM public.scheduled_ride_notices WHERE ride_id = v), 'not settled';
+  ASSERT rehearsal.inbox(v, 'late') = 1, 'two notices in the inbox';
+$c$);
+CALL rehearsal.t('N8 no answer: sent again after a minute, also if the first one ends later', $c$
+  v := rehearsal.told();
+  ASSERT public.notify_scheduled_ride_riders() = 0, 'did not wait for the answer';
+  SELECT request_id AS first INTO r FROM public.scheduled_ride_notices WHERE ride_id = v;
+  PERFORM rehearsal.answers(v, NULL);
+  ASSERT public.notify_scheduled_ride_riders() = 1, 'not sent again';
+  INSERT INTO net._http_response (id, status_code, content) VALUES (r.first, 200, '{"sent":1,"failed":0}');
+  PERFORM rehearsal.answers(v, 200);
+  ASSERT public.notify_scheduled_ride_riders() = 0 AND rehearsal.inbox(v, 'late') = 1, 'more than one notice in the inbox';
+$c$);
+CALL rehearsal.t('N9 a 200 that no phone accepted is sent again; one without phones is not', $c$
+  v := rehearsal.told();
+  PERFORM rehearsal.answers(v, 200, '{"sent":0,"failed":1,"total_tokens":1,"opted_out":0}');
+  ASSERT public.notify_scheduled_ride_riders() = 1, 'not sent again';
+  PERFORM rehearsal.answers(v, 200, '{"message":"No devices found","sent":0,"failed":0,"opted_out":0}');
+  ASSERT public.notify_scheduled_ride_riders() = 0, 'sent to nobody again';
+$c$);
+CALL rehearsal.t('N10 three pushes at most', $c$
+  v := rehearsal.told();
+  FOR n IN 1..4 LOOP
+    PERFORM rehearsal.answers(v, 500, 'x');
+    PERFORM public.notify_scheduled_ride_riders();
+  END LOOP;
+  ASSERT rehearsal.pushes() = 3, rehearsal.pushes() || ' pushes';
+$c$);
+CALL rehearsal.t('N11 "still looking" is not sent again once a driver took the ride', $c$
+  v := rehearsal.told();
+  PERFORM rehearsal.answers(v, 502, 'x');
+  UPDATE public.rides SET status = 'accepted', driver_id = 'd7390000-0000-4000-8000-000000000001' WHERE id = v;
+  ASSERT public.notify_scheduled_ride_riders() = 0, 'sent with a driver';
+$c$);
+CALL rehearsal.t('N12 no push is sent again 15 minutes after its notice', $c$
+  v := rehearsal.told();
+  PERFORM rehearsal.answers(v, 502, 'x');
+  UPDATE public.scheduled_ride_notices SET created_at = now() - interval '16 minutes' WHERE ride_id = v;
+  ASSERT public.notify_scheduled_ride_riders() = 0, 'sent too late';
 $c$);
 
 -- ── What is installed ───────────────────────────────────────────────────────

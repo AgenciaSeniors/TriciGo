@@ -11,7 +11,10 @@
 -- WHAT
 --   * One door. A scheduled ride is born with scheduled_notified = false and
 --     only activate_scheduled_rides opens its search, scheduled_search_lead_min
---     minutes before its time (platform_config, 20). Opening stamps the new
+--     minutes before its time (platform_config). It ships as 0, at the ride's
+--     time: with an early search a driver can arrive early, and today the
+--     waiting charge and the no-show count from the arrival. Raising it needs
+--     those two to count from the agreed hour first. Opening stamps the new
 --     column rides.search_started_at. dispatch_ride itself refuses a ride whose
 --     search is closed, so every path that calls it, today's and later ones,
 --     follows the rule. Support's manual offer and assignment do not go through
@@ -19,17 +22,18 @@
 --     the ride's time).
 --   * One clock. How long a ride has been waiting is measured from the start of
 --     its search: the near-first stage of the dispatch, the "Conectate" push,
---     the support alerts and list, "Sin chofer", the automatic apology and the
---     fare raise.
+--     the support alerts, list and page, "Sin chofer", the automatic apology
+--     and the fare raise.
 --   * The advance: a client schedules between 30 minutes and 7 days ahead.
---   * cleanup_stale_active_rides does not count the time before the ride's
---     hour: a driver who accepts early and waits at the door keeps the ride.
 --   * The rider is told once when the hour comes without a driver and once when
---     the ride is canceled because nobody took it.
+--     the ride is canceled because nobody took it. The notice is written in the
+--     rider's inbox here, in the transaction that records it, so there is
+--     exactly one; the push that goes with it is retried when it fails.
 --
 -- A later migration that redefines one of the patched functions must start
 -- from the body this one leaves and keep its "-- 00739" lines.
--- Needs 00714 and 00716 (it patches the body they leave).
+-- Needs 00714, 00716 and 00738 (it patches the bodies they leave) and send-push
+-- with push_only: an older one writes the notice in the inbox a second time.
 -- Plan: docs/superpowers/plans/2026-12-10-scheduled-rides.md
 -- Rehearsal: supabase/tests/00739/run.sh
 -- ============================================================
@@ -41,7 +45,7 @@ ALTER TABLE public.rides ADD COLUMN IF NOT EXISTS search_started_at timestamptz;
 COMMENT ON COLUMN public.rides.search_started_at IS
   '00739: when the search of a scheduled ride opened (activate_scheduled_rides). NULL for a ride asked for now and for one still waiting for its time.';
 
-INSERT INTO public.platform_config (key, value) VALUES ('scheduled_search_lead_min', '20'::jsonb)
+INSERT INTO public.platform_config (key, value) VALUES ('scheduled_search_lead_min', '0'::jsonb)
 ON CONFLICT (key) DO NOTHING;
 
 -- 2. The rule and the clock. -------------------------------------------------
@@ -134,14 +138,14 @@ SELECT pg_temp.m00739_patch('public.retry_dispatch_expired_rides()',
   ARRAY[E'    WHERE status = ''searching''\n      AND public._ride_search_open(rides)  -- 00739\n']);
 
 SELECT pg_temp.m00739_patch('public.activate_scheduled_rides()',
-  '4ccac5902f86f94f4b4b4d3d2a7743e1', '815408958cbe30b38e509c3313562319', ARRAY[1, 1, 1],
+  '4ccac5902f86f94f4b4b4d3d2a7743e1', '0ff79fd76f372e4e333cf8e3e665368d', ARRAY[1, 1, 1],
   ARRAY[E'  v_activated INTEGER := 0;\n',
         'NOW() + interval ''10 minutes''',
         'UPDATE rides SET scheduled_notified = true WHERE id = v_ride.id;'],
   ARRAY[E'  v_activated INTEGER := 0;\n'
         || E'  -- 00739: how long before its time a ride starts looking for a driver.\n'
         || E'  v_lead INTERVAL := make_interval(mins => LEAST(120, GREATEST(0,\n'
-        || E'    public.get_platform_config_numeric(''scheduled_search_lead_min'', 20)))::int);\n',
+        || E'    public.get_platform_config_numeric(''scheduled_search_lead_min'', 0)))::int);\n',
         'NOW() + v_lead',
         'UPDATE rides SET scheduled_notified = true, search_started_at = now() WHERE id = v_ride.id;  -- 00739']);
 
@@ -155,7 +159,7 @@ SELECT pg_temp.m00739_patch('public.notify_offline_drivers_for_searching_rides()
   ARRAY[E'      AND public._ride_search_started_at(r) <= now() - make_interval(secs => v_after_s)  -- 00739\n',
         E'          AND public._ride_search_started_at(r2) <= now() - make_interval(secs => v_after_s)  -- 00739\n']);
 
--- 3c. Support: the alerts, the list, the manual offer and assignment.
+-- 3c. Support: the alerts, the list, the page, the manual offer and assignment.
 SELECT pg_temp.m00739_patch('public.notify_support_waiting_rides()',
   '141a09e7e6a5e09dd03caee251ecb874', 'dedad26b2bf29f83e02021ba23472efd', ARRAY[5],
   ARRAY['GREATEST(r.created_at, r.scheduled_at)'], ARRAY['public._ride_search_started_at(r)']);
@@ -168,6 +172,10 @@ SELECT pg_temp.m00739_patch('public._support_alert_text(uuid,text)',
 SELECT pg_temp.m00739_patch('public._support_help_email(uuid)',
   'b4715316e8e4eb6e16d7f47cad1fc587', '0855cc8583edf90c0a7ee3c26bdca860', ARRAY[1],
   ARRAY['GREATEST(r.created_at, r.scheduled_at)'], ARRAY['public._ride_search_started_at(r)']);
+-- On the body 00738 leaves.
+SELECT pg_temp.m00739_patch('public.admin_ride_assist_context(uuid)',
+  '07ab8b825a75a5630efbc453430f72e8', '1075f48a50164034995e63996a12e27a', ARRAY[1],
+  ARRAY['GREATEST(v_ride.created_at, v_ride.scheduled_at)'], ARRAY['public._ride_search_started_at(v_ride)']);
 -- Before: from the ride's time. Now also from the moment its search opens.
 SELECT pg_temp.m00739_patch('public.admin_offer_ride_to_driver(uuid,uuid)',
   'acb8692ca5d6ea8cfe0211646996a9a7', '082b3abd51a81736184b3efaceaa677b', ARRAY[1],
@@ -193,13 +201,7 @@ SELECT pg_temp.m00739_patch('public._fare_raise_error(public.rides,integer,integ
         'GREATEST(p_ride.created_at, COALESCE(p_ride.scheduled_at, p_ride.created_at))'],
   ARRAY['NOT public._ride_search_open(p_ride)', 'public._ride_search_started_at(p_ride)']);
 
--- 3f. The sweep of stale rides: no minute before the ride's time counts.
-SELECT pg_temp.m00739_patch('public.cleanup_stale_active_rides()',
-  '6c7be312785908d2f8f8b9d241e76978', '6e32c08ae9a59081881a2c63d1fead88', ARRAY[1, 1],
-  ARRAY['      AND accepted_at < now() - ', '      AND driver_arrived_at < now() - '],
-  ARRAY['      AND GREATEST(accepted_at, scheduled_at) < now() - ', '      AND GREATEST(driver_arrived_at, scheduled_at) < now() - ']);
-
--- 3g. The generic "Tu viaje fue cancelado" gives way to the notice of section 5.
+-- 3f. The generic "Tu viaje fue cancelado" gives way to the notice of section 5.
 SELECT pg_temp.m00739_patch('public.notify_ride_status_change()',
   '77b86ba35c66e0b7d75f1dfd7a4d4277', 'eefb6e1502eac914e34cc84fdb280dc3', ARRAY[1],
   ARRAY[E'      ELSE\n        v_recipient_id := NEW.customer_id;\n        v_title := ''Viaje cancelado'';\n'],
@@ -247,12 +249,22 @@ CREATE OR REPLACE TRIGGER rides_schedule_window
   FOR EACH ROW EXECUTE FUNCTION public.tg_rides_schedule_window();
 
 -- 5. The two notices to the rider. -------------------------------------------
+-- One row per ride and kind, written together with the rider's inbox row.
 CREATE TABLE IF NOT EXISTS public.scheduled_ride_notices (
-  ride_id uuid NOT NULL REFERENCES public.rides(id) ON DELETE CASCADE,
-  kind    text NOT NULL CHECK (kind IN ('late', 'canceled')),
-  sent_at timestamptz NOT NULL DEFAULT now(),
+  ride_id    uuid NOT NULL REFERENCES public.rides(id) ON DELETE CASCADE,
+  kind       text NOT NULL CHECK (kind IN ('late', 'canceled')),
+  user_id    uuid NOT NULL,
+  title      text NOT NULL,
+  body       text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  -- The push: how many requests, the last one, and when it stopped mattering.
+  attempts   smallint NOT NULL DEFAULT 0,
+  request_id bigint,
+  tried_at   timestamptz,
+  settled_at timestamptz,
   PRIMARY KEY (ride_id, kind)
 );
+CREATE INDEX IF NOT EXISTS scheduled_ride_notices_unsettled ON public.scheduled_ride_notices (created_at) WHERE settled_at IS NULL;
 ALTER TABLE public.scheduled_ride_notices ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.scheduled_ride_notices FROM anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.scheduled_ride_notices TO service_role;
@@ -264,47 +276,38 @@ CREATE OR REPLACE FUNCTION public.notify_scheduled_ride_riders()
  SET search_path TO 'public', 'pg_catalog'
 AS $fn$
 DECLARE
-  v_key    text;
-  v_rec    record;
-  v_at     timestamp;
-  v_hour   text;
-  v_title  text;
-  v_body   text;
-  v_sent   integer := 0;
-  v_failed integer := 0;
-  v_error  text;
+  c_max_attempts CONSTANT smallint := 3;
+  v_key     text;
+  v_rec     record;
+  v_at      timestamp;
+  v_hour    text;
+  v_title   text;
+  v_body    text;
+  v_request bigint;
+  v_written integer := 0;
+  v_sent    integer := 0;
+  v_failed  integer := 0;
+  v_error   text;
 BEGIN
+  -- 1. The notice, in the rider's inbox.
   FOR v_rec IN
-    SELECT r.id, r.customer_id, r.scheduled_at, COALESCE(r.scheduled_notified, false) AS searched,
-           CASE WHEN r.status = 'searching' THEN 'late' ELSE 'canceled' END AS kind
+    SELECT r.id, r.customer_id, r.scheduled_at, COALESCE(r.scheduled_notified, false) AS searched, k.kind
       FROM rides r
+      CROSS JOIN LATERAL (SELECT CASE WHEN r.status = 'searching' THEN 'late' ELSE 'canceled' END AS kind) k
      WHERE r.is_scheduled
        AND r.driver_id IS NULL
        AND r.customer_id IS NOT NULL
        AND r.scheduled_at <= now()
        AND r.scheduled_at > now() - interval '6 hours'
-       AND ((r.status = 'searching' AND public._ride_search_open(r))
+       -- "Still looking" only after looking for a while: the search may open at the hour itself.
+       AND ((r.status = 'searching' AND public._ride_search_started_at(r) <= now() - interval '5 minutes')
             OR (r.status = 'canceled' AND r.cancellation_reason = 'searching_abandoned'
                 AND r.canceled_at > now() - interval '1 hour'))
-       AND NOT EXISTS (SELECT 1 FROM scheduled_ride_notices n
-                        WHERE n.ride_id = r.id
-                          AND n.kind = CASE WHEN r.status = 'searching' THEN 'late' ELSE 'canceled' END)
+       AND NOT EXISTS (SELECT 1 FROM scheduled_ride_notices n WHERE n.ride_id = r.id AND n.kind = k.kind)
      ORDER BY r.scheduled_at, r.id
      LIMIT 50
   LOOP
-    IF v_key IS NULL THEN
-      v_key := get_service_role_key();
-      IF COALESCE(v_key, '') = '' THEN
-        RAISE EXCEPTION 'notify_scheduled_ride_riders: no service role key in the vault'
-          USING DETAIL = 'scheduled_notice_no_service_key';
-      END IF;
-    END IF;
-
     BEGIN
-      INSERT INTO scheduled_ride_notices (ride_id, kind) VALUES (v_rec.id, v_rec.kind)
-      ON CONFLICT DO NOTHING;
-      CONTINUE WHEN NOT FOUND;  -- another run took it
-
       v_at   := v_rec.scheduled_at AT TIME ZONE public.cuba_tz(v_rec.scheduled_at);
       v_hour := to_char(v_at, 'FMHH12:MI') || CASE WHEN extract(hour FROM v_at) < 12 THEN ' a. m.' ELSE ' p. m.' END;
       IF v_rec.kind = 'late' THEN
@@ -322,29 +325,77 @@ BEGIN
                    || 'Puedes pedirlo de nuevo.';
       END IF;
 
-      PERFORM cron_http_post('scheduled-ride-notice',
+      INSERT INTO scheduled_ride_notices (ride_id, kind, user_id, title, body)
+      VALUES (v_rec.id, v_rec.kind, v_rec.customer_id, v_title, v_body)
+      ON CONFLICT DO NOTHING;
+      CONTINUE WHEN NOT FOUND;  -- another run wrote it
+      INSERT INTO notifications (user_id, type, title, body, data)
+      VALUES (v_rec.customer_id, 'ride', v_title, v_body,
+              jsonb_build_object('type', 'ride', 'ride_id', v_rec.id::text, 'event', 'scheduled_' || v_rec.kind));
+      v_written := v_written + 1;
+    EXCEPTION WHEN OTHERS THEN
+      -- This ride only: both rows are undone and the next run tries again.
+      v_failed := v_failed + 1;
+      v_error  := 'ride ' || v_rec.id || ': ' || SQLSTATE || ' ' || SQLERRM;
+      RAISE WARNING '[scheduled_notice] not written, %', v_error;
+    END;
+  END LOOP;
+
+  -- 2. The push. cron_http_post only queues a request, so a notice is settled by what it answered:
+  -- a 2xx, unless every phone refused the push; too old or too many tries; or a ride that moved on.
+  UPDATE scheduled_ride_notices n SET settled_at = now()
+   WHERE n.settled_at IS NULL
+     AND (n.created_at < now() - interval '15 minutes'
+          OR (n.attempts >= c_max_attempts AND n.tried_at <= now() - interval '1 minute')
+          OR EXISTS (SELECT 1 FROM net._http_response h
+                      WHERE h.id = n.request_id AND h.status_code BETWEEN 200 AND 299
+                        AND COALESCE(h.content, '') !~ '"sent":0,"failed":[1-9]')
+          OR (n.kind = 'late' AND NOT EXISTS (SELECT 1 FROM rides r
+                                               WHERE r.id = n.ride_id AND r.status = 'searching')));
+
+  FOR v_rec IN
+    SELECT n.ride_id, n.kind, n.user_id, n.title, n.body
+      FROM scheduled_ride_notices n
+     WHERE n.settled_at IS NULL
+       AND n.attempts < c_max_attempts
+       AND (n.request_id IS NULL
+            OR n.tried_at <= now() - interval '1 minute'
+            OR EXISTS (SELECT 1 FROM net._http_response h WHERE h.id = n.request_id))
+     ORDER BY n.created_at, n.ride_id
+     LIMIT 50
+     FOR UPDATE SKIP LOCKED
+  LOOP
+    BEGIN
+      v_key := COALESCE(v_key, get_service_role_key());
+      IF COALESCE(v_key, '') = '' THEN
+        RAISE EXCEPTION 'no service role key in the vault';
+      END IF;
+      v_request := cron_http_post('scheduled-ride-notice',
         url     := 'https://lqaufszburqvlslpcuac.supabase.co/functions/v1/send-push',
         headers := jsonb_build_object('Content-Type', 'application/json',
                                       'Authorization', 'Bearer ' || v_key, 'apikey', v_key),
         body    := jsonb_build_object(
-                     'user_id', v_rec.customer_id::text,
-                     'title', v_title,
-                     'body', v_body,
+                     'user_id', v_rec.user_id::text,
+                     'title', v_rec.title,
+                     'body', v_rec.body,
                      'category', 'ride',
-                     'data', jsonb_build_object('type', 'ride', 'ride_id', v_rec.id::text,
+                     'push_only', true,
+                     'data', jsonb_build_object('type', 'ride', 'ride_id', v_rec.ride_id::text,
                                                 'event', 'scheduled_' || v_rec.kind)));
+      UPDATE scheduled_ride_notices SET attempts = attempts + 1, request_id = v_request, tried_at = now()
+       WHERE ride_id = v_rec.ride_id AND kind = v_rec.kind;
       v_sent := v_sent + 1;
     EXCEPTION WHEN OTHERS THEN
-      -- This ride only: its row is undone and the next run tries again.
       v_failed := v_failed + 1;
-      v_error  := 'ride ' || v_rec.id || ': ' || SQLSTATE || ' ' || SQLERRM;
-      RAISE WARNING '[scheduled_notice] not sent, %', v_error;
+      v_error  := 'ride ' || v_rec.ride_id || ': ' || SQLSTATE || ' ' || SQLERRM;
+      RAISE WARNING '[scheduled_notice] push not queued, %', v_error;
     END;
   END LOOP;
 
-  -- Nothing went out: fail the run, so check_cron_sql_failures reports it.
-  IF v_failed > 0 AND v_sent = 0 THEN
-    RAISE EXCEPTION 'notify_scheduled_ride_riders: none of % notice(s) could be sent, last error: %', v_failed, v_error;
+  -- Nothing worked: fail the run, so check_cron_sql_failures reports it. Never in a run that wrote a
+  -- notice, because failing would undo it; if the push keeps failing, the next run fails.
+  IF v_failed > 0 AND v_sent = 0 AND v_written = 0 THEN
+    RAISE EXCEPTION 'notify_scheduled_ride_riders: % failed and nothing went out, last error: %', v_failed, v_error;
   END IF;
   RETURN v_sent;
 END;
@@ -364,7 +415,7 @@ BEGIN
   FOREACH v_fn IN ARRAY ARRAY['public.dispatch_ride(uuid,integer)', 'public.activate_scheduled_rides()',
     'public.retry_dispatch_expired_rides()', 'public.dispatch_searching_rides_for_driver(uuid)',
     'public.notify_scheduled_ride_riders()', 'public._ride_search_open(public.rides)',
-    'public._ride_search_started_at(public.rides)', 'public.cleanup_stale_active_rides()']
+    'public._ride_search_started_at(public.rides)']
   LOOP
     IF has_function_privilege('anon', v_fn, 'EXECUTE') OR has_function_privilege('authenticated', v_fn, 'EXECUTE') THEN
       RAISE EXCEPTION '00739: a client can execute %', v_fn;

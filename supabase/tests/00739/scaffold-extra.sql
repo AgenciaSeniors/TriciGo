@@ -1,5 +1,5 @@
 -- Added to the 00683 rehearsal's scaffold (tables, support functions, stubs) for 00739: what the
--- dispatch, the notices and the sweep read. Loaded after 00683, 00688 and 00695.
+-- dispatch and the notices read. Loaded after 00683, 00688 and 00695.
 -- PostGIS stand-ins: points are text 'POINT(lng lat)' and every driver is near (ST_DWithin true).
 CREATE SCHEMA net AUTHORIZATION postgres;
 SET ROLE postgres;
@@ -18,6 +18,12 @@ CREATE FUNCTION net.http_post(url text, body jsonb DEFAULT '{}'::jsonb, params j
   headers jsonb DEFAULT '{}'::jsonb, timeout_milliseconds integer DEFAULT 5000) RETURNS bigint LANGUAGE sql
   SET search_path = public, pg_catalog
   AS $f$ INSERT INTO public.test_pushes (label, body) VALUES ('net', body) RETURNING id $f$;
+
+-- What pg_net keeps of each answer, and the rider's inbox.
+CREATE TABLE net._http_response (id bigint, status_code integer, content text, timed_out boolean, error_msg text,
+  created timestamptz NOT NULL DEFAULT now());
+CREATE TABLE public.notifications (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL, type text NOT NULL,
+  title text NOT NULL, body text NOT NULL, data jsonb, read boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now());
 
 ALTER TABLE public.rides
   ADD COLUMN fare_raise_cup integer NOT NULL DEFAULT 0, ADD COLUMN fare_raise_pct integer NOT NULL DEFAULT 0,

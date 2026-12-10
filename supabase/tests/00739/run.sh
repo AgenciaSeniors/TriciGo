@@ -54,11 +54,16 @@ if [ "$MIG" != none ]; then
   db "${OWNER[@]}" -f "$TMP/crlf.sql" >/dev/null 2>"$TMP/err" || fails="$fails"$'\n'"X1 a CRLF copy: $(grep -m1 ERROR "$TMP/err")"
   # A body nobody reviewed is not patched, and nothing else stays applied.
   fresh
-  db -c "CREATE OR REPLACE FUNCTION public.cleanup_stale_active_rides() RETURNS jsonb LANGUAGE sql SECURITY DEFINER AS 'SELECT NULL::jsonb'" >/dev/null
+  db -c "CREATE OR REPLACE FUNCTION public.notify_ride_status_change() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS 'BEGIN RETURN NEW; END'" >/dev/null
   if db "${OWNER[@]}" -f "$MIG" >/dev/null 2>"$TMP/err"; then fails="$fails"$'\n'"X2 an unknown body was accepted";
-  elif ! grep -q "cleanup_stale_active_rides() has a body this migration does not know" "$TMP/err"; then fails="$fails"$'\n'"X2 $(grep -m1 ERROR "$TMP/err")"; fi
+  elif ! grep -q "notify_ride_status_change() has a body this migration does not know" "$TMP/err"; then fails="$fails"$'\n'"X2 $(grep -m1 ERROR "$TMP/err")"; fi
   [ "$(db -c "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.dispatch_ride(uuid,integer)'::regprocedure" | tr -d '\r')" = 36b69c9e4c3cb6235d780e41099ea150 ] \
     || fails="$fails"$'\n'"X3 dispatch_ride changed although the migration aborted"
+  # Without 00738 it stops too: the support page would keep another clock.
+  fresh
+  db -c "DO \$x\$ BEGIN EXECUTE replace(pg_get_functiondef('public.admin_ride_assist_context(uuid)'::regprocedure), '-- 00738:', '-- before:'); END \$x\$" >/dev/null
+  if db "${OWNER[@]}" -f "$MIG" >/dev/null 2>"$TMP/err"; then fails="$fails"$'\n'"X4 applied without 00738";
+  elif ! grep -q "admin_ride_assist_context(uuid) has a body this migration does not know" "$TMP/err"; then fails="$fails"$'\n'"X4 $(grep -m1 ERROR "$TMP/err")"; fi
 fi
 "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1
 fails="$(sed '/^$/d' <<< "$fails")"
