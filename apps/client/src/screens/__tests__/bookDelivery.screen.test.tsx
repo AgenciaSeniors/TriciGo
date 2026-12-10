@@ -93,6 +93,11 @@ beforeEach(async () => {
     if (req.method !== 'POST') return emptyRestResponse(req);
     return json({ ...(req.body as object), id: '55555555-5555-4555-8555-555555555555' }, { status: 201 });
   });
+  // TG-117: a delivery and its package details go in one call (00733).
+  backend.onPath('/rest/v1/rpc/create_ride_with_delivery', (req) => {
+    const { p_ride } = req.body as { p_ride: Record<string, unknown> };
+    return json({ ...p_ride, id: RIDE_ID, created_at: new Date().toISOString() });
+  });
 
   await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
   useRideStore.getState().resetAll();
@@ -175,9 +180,13 @@ describe('rider books a delivery from the home screen', () => {
     }, WAIT_MS);
     await press(request);
 
-    await waitFor(() => expect(posts('/rest/v1/delivery_details')).toHaveLength(1), WAIT_MS);
-    expect(posts('/rest/v1/delivery_details')[0]!.body).toMatchObject({
-      ride_id: RIDE_ID,
+    // The ride and its package details go in one call (TG-117, 00733).
+    await waitFor(() => expect(posts('/rest/v1/rpc/create_ride_with_delivery')).toHaveLength(1), WAIT_MS);
+    const { p_ride, p_delivery } = posts('/rest/v1/rpc/create_ride_with_delivery')[0]!.body as {
+      p_ride: Record<string, unknown>;
+      p_delivery: Record<string, unknown>;
+    };
+    expect(p_delivery).toMatchObject({
       package_description: 'Una caja de zapatos',
       recipient_name: 'Ana Pérez',
       recipient_phone: '+5352223344',
@@ -185,6 +194,8 @@ describe('rider books a delivery from the home screen', () => {
       package_length_cm: 41,
       delivery_vehicle_type: 'moto',
     });
-    expect(posts('/rest/v1/rides')[0]!.body).toMatchObject({ ride_mode: 'cargo', service_type: 'moto_standard' });
+    expect(p_ride).toMatchObject({ ride_mode: 'cargo', service_type: 'moto_standard' });
+    expect(posts('/rest/v1/rides')).toHaveLength(0);
+    expect(posts('/rest/v1/delivery_details')).toHaveLength(0);
   }, 30000);
 });

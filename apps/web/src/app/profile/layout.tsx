@@ -1,49 +1,10 @@
-'use client';
+import type { ReactNode } from 'react';
+import { privatePageMetadata } from '@/lib/siteMetadata';
+import ProfileGuard from './ProfileGuard';
 
-import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { getSupabaseClient } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+// A server component, so /profile can have its own title (TG-127): the guard is a client one.
+export const metadata = privatePageMetadata('Mi perfil');
 
-/**
- * BUG-015 fix: Auth guard layout for all profile/* pages.
- * Redirects unauthenticated users to /login.
- */
-export default function ProfileLayout({ children }: { children: React.ReactNode }) {
-  const router = useRouter();
-  const { t } = useTranslation('common');
-  const [authChecked, setAuthChecked] = useState(false);
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-
-  useEffect(() => {
-    getSupabaseClient().auth.getSession().then(({ data: { session } }) => {
-      if (session?.user) {
-        setIsAuthenticated(true);
-      } else {
-        router.replace('/login');
-      }
-      setAuthChecked(true);
-    });
-  }, [router]);
-
-  if (!authChecked || !isAuthenticated) {
-    return (
-      <div style={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: 'var(--bg)',
-      }}>
-        <div style={{ textAlign: 'center', color: 'var(--text-tertiary, #999)' }}>
-          <div style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>
-            Trici<span style={{ color: 'var(--primary, #00C853)' }}>Go</span>
-          </div>
-          <p style={{ fontSize: '0.875rem' }}>{t('loading')}</p>
-        </div>
-      </div>
-    );
-  }
-
-  return <>{children}</>;
+export default function ProfileLayout({ children }: { children: ReactNode }) {
+  return <ProfileGuard>{children}</ProfileGuard>;
 }

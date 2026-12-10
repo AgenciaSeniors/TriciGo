@@ -8,6 +8,7 @@ import { useTranslation } from '@tricigo/i18n';
 import type { RidePreferences, AccessibilityNeed } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { WebEmptyState } from '@/components/WebEmptyState';
+import { redirectToLogin } from '@/lib/loginReturn';
 
 // Mirror of the mobile screen (apps/client/app/profile/ride-preferences.tsx):
 // same fields, same persistence (customer_profiles.ride_preferences via
@@ -139,7 +140,7 @@ export default function RidePreferencesPage() {
   }
 
   if (!userId) {
-    router.replace('/login');
+    redirectToLogin(router);
     return null;
   }
 

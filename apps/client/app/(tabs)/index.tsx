@@ -12,7 +12,7 @@ import { BalanceBadge } from '@tricigo/ui/BalanceBadge';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { ServiceTypeCard } from '@tricigo/ui/ServiceTypeCard';
 import Toast from 'react-native-toast-message';
-import { formatTRC, formatCUP, balanceUsdValue, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, formatArrivalTime, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, motoDeportivaCard as buildMotoDeportivaCard, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME } from '@tricigo/utils';
+import { formatTRC, formatCUP, balanceUsdValue, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, formatArrivalTime, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, motoDeportivaCard as buildMotoDeportivaCard, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText } from '@tricigo/utils';
 import * as Location from 'expo-location';
 import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import { pickerInitialAddress } from '@/lib/pickerAddress';
@@ -22,7 +22,7 @@ import * as Notifications from 'expo-notifications';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, blogService, type BlogPost, announcementService, type HomeAnnouncement, exchangeRateService, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
-import { useRideStore } from '@/stores/ride.store';
+import { isSelectedFarePending, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { useNotificationStore } from '@/stores/notification.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { useRideActions } from '@/hooks/useRide';
@@ -38,6 +38,7 @@ import { useDeliveryVehicles } from '@/hooks/useDeliveryVehicles';
 import { useTestVehicles } from '@/hooks/useTestVehicles';
 import { RideActiveView } from '@/components/RideActiveView';
 import { RideCompleteView } from '@/components/RideCompleteView';
+import { rideFlowScreenEdges } from '@/lib/rideFlowLayout';
 import { RideMapView } from '@/components/RideMapView';
 import type { RideMapViewHandle } from '@/components/RideMapView';
 import { useLocateMe } from '@/hooks/useLocateMe';
@@ -94,6 +95,11 @@ import { WebActiveRideView } from '@/components/WebActiveRideView';
 import { getMapFallbackCoordLngLat } from '@/config/demo';
 import { LAST_KNOWN_LOCATION_KEY, readCachedLocation, useTwoStageUserCenter } from '@/lib/userLocation';
 import { useMapDetail } from '@/hooks/useMapDetail';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { useHomeBalance } from '@/hooks/useHomeBalance';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { WalletShortNotice } from '@/components/WalletShortNotice';
+import { getErrorMessage, isNetworkError, walletCoversFare } from '@tricigo/utils';
 
 // Map fallback; Havana in prod, configurable for demo (see config/demo.ts).
 const MAP_FALLBACK_CENTER: [number, number] = getMapFallbackCoordLngLat();
@@ -1073,7 +1079,10 @@ function WebHomeScreen() {
       if ((err as { code?: string } | null)?.code === 'MOTO_DEPORTIVA_UNAVAILABLE') {
         setError(msg);
         void motoDeportivaService.getStatus().then((st) => useMotoDeportivaStore.getState().setStatus(st));
-      } else if (msg.includes('Not authenticated')) setError('Debes iniciar sesión.');
+      } else if ((err as { code?: string } | null)?.code === 'DELIVERY_DETAILS_INVALID') {
+        setError(deliveryDetailsErrorText(err, (key, options) => t(key, options)));
+      } else if (isNetworkError(err)) setError(getErrorMessage(err));
+      else if (msg.includes('Not authenticated')) setError('Debes iniciar sesión.');
       else if (msg.includes('outside the service area')) setError('Ubicación fuera del área de servicio.');
       else setError(`Error: ${msg}`);
     } finally {
@@ -1526,7 +1535,7 @@ function WebHomeScreen() {
                 {/* Instructions */}
                 <div style={{ marginBottom: 8 }}>
                   <label style={{ fontSize: 12, fontWeight: 600, color: c.textMuted }}>Instrucciones</label>
-                  <input type="text" value={deliveryInstructions} onChange={(e) => setDeliveryInstructions(e.target.value)} placeholder="Instrucciones especiales"
+                  <input type="text" value={deliveryInstructions} onChange={(e) => setDeliveryInstructions(e.target.value)} maxLength={DELIVERY_MAX_INSTRUCTIONS} placeholder="Instrucciones especiales"
                     style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: `1px solid ${c.border}`, fontSize: 13, marginTop: 4, boxSizing: 'border-box', outline: 'none', background: c.inputBg, color: c.text }} />
                 </div>
 
@@ -1902,12 +1911,19 @@ function NativeHomeScreen() {
     }
   }, [flowStep, flowFadeAnim]);
 
-  // Onboarding overlay — shows once on first app launch
-  const [showOnboarding, setShowOnboarding] = useState(false);
+  // Onboarding overlay — shows once on first app launch. 'checking' until the
+  // flag is read: the home sheets (push soft-ask, marketing question) wait for
+  // 'done' so they never open on top of the tour (TG-74).
+  const [onboardingState, setOnboardingState] = useState<'checking' | 'showing' | 'done'>('checking');
+  const showOnboarding = onboardingState === 'showing';
   useEffect(() => {
-    AsyncStorage.getItem('@tricigo/onboarding_completed').then((v) => {
-      if (!v) setShowOnboarding(true);
-    });
+    AsyncStorage.getItem('@tricigo/onboarding_completed')
+      .then((v) => setOnboardingState(v ? 'done' : 'showing'))
+      .catch(() => setOnboardingState('done'));
+  }, []);
+  const completeOnboarding = useCallback(() => {
+    setOnboardingState('done');
+    AsyncStorage.setItem('@tricigo/onboarding_completed', 'true').catch(() => {});
   }, []);
 
   // SelectingView renders fullscreen (no scroll) for map background
@@ -1983,7 +1999,7 @@ function NativeHomeScreen() {
     const enableScroll = flowStep !== 'active' && flowStep !== 'searching';
     return (
       <>
-        <Screen bg="cuban" padded scroll={enableScroll}>
+        <Screen bg="cuban" padded scroll={enableScroll} edges={rideFlowScreenEdges(flowStep)}>
           <Animated.View style={{ opacity: flowFadeAnim, flex: 1 }}>
             {flowStep === 'reviewing' && <ReviewingView />}
             {flowStep === 'searching' && <SearchingView />}
@@ -1991,12 +2007,7 @@ function NativeHomeScreen() {
             {flowStep === 'completed' && <RideCompleteView />}
           </Animated.View>
           {showOnboarding && (
-            <OnboardingOverlay
-              onComplete={() => {
-                setShowOnboarding(false);
-                AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
-              }}
-            />
+            <OnboardingOverlay onComplete={completeOnboarding} />
           )}
         </Screen>
         {/* BUG-253 (Capa 3.3): the location-picker overlay was previously
@@ -2017,21 +2028,17 @@ function NativeHomeScreen() {
       <Animated.View style={{ opacity: flowFadeAnim, flex: 1 }}>
         <IdleView />
       </Animated.View>
-      {/* Notification permission prompt (shows once on first visit) */}
-      <NotificationPermissionSheet />
-      {/* Marketing-consent question for users never asked (once, skips
-          sessions where the push prompt is on screen or just answered) */}
-      <MarketingConsentSheet />
+      {/* Notification permission prompt and marketing-consent question.
+          Mounted only once the tour is finished (or was already seen), so
+          neither opens on top of it (TG-74). The marketing sheet skips
+          sessions where the push prompt is on screen or just answered. */}
+      {onboardingState === 'done' && <NotificationPermissionSheet />}
+      {onboardingState === 'done' && <MarketingConsentSheet />}
       {/* Update-available prompt (shows when a newer store version exists) */}
       <UpdateAvailableSheet />
       {/* Onboarding tutorial (shows once on first app launch) */}
       {showOnboarding && (
-        <OnboardingOverlay
-          onComplete={() => {
-            setShowOnboarding(false);
-            AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
-          }}
-        />
+        <OnboardingOverlay onComplete={completeOnboarding} />
       )}
     </View>
   );
@@ -2063,10 +2070,12 @@ function IdleView() {
   const [initialLoading, setInitialLoading] = useState(true);
   const [userCenter, setUserCenter] = useState<[number, number] | null>(null);
   const userLocationSet = useRef(false);
-  const [walletBalance, setWalletBalance] = useState(0);
-  // USD anchor of the wallet (00443/00458). With it, the home card shows the
-  // same dollar value as the wallet screen (QA R2-09).
-  const [walletAnchorUsdCents, setWalletAnchorUsdCents] = useState<number | null>(null);
+  // TG-91: the last known balance, or "sin datos", never a made-up 0. Read on
+  // focus and on return to the app. The USD anchor (00443/00458) makes the home
+  // card show the same dollar value as the wallet screen (QA R2-09).
+  const homeBalance = useHomeBalance(user?.id);
+  const walletBalance = homeBalance.available;
+  const walletAnchorUsdCents = homeBalance.anchorUsdCents;
   // BUG-wallet-desync Cambio 4: usar exchange rate live en lugar del
   // hardcode /500 del BalanceHeroCard. Si el fetch falla, mantiene 500
   // (comportamiento previo) → sin regresión.
@@ -2189,8 +2198,6 @@ function IdleView() {
     (async () => {
       try {
         await walletService.ensureAccount(user.id);
-        const bal = await walletService.getBalance(user.id);
-        if (!cancelled) { setWalletBalance(bal.available); setWalletAnchorUsdCents(bal.anchorUsdCents); }
       } catch (err) { logger.warn('Failed to load wallet', { error: String(err) }); }
       // BUG-wallet-desync Cambio 4: traer exchange rate vigente para
       // que el USD mostrado debajo del balance refleje el rate real
@@ -2204,25 +2211,9 @@ function IdleView() {
     return () => { cancelled = true; };
   }, [user?.id]);
 
-  // The home tab stays mounted, so the [user?.id] effect above only runs once.
-  // Refetch the balance whenever the home regains focus (e.g. returning from
-  // /wallet) and when the app comes back to the foreground — otherwise an
-  // external credit (admin top-up, gift, ride payment) doesn't show on the home
-  // card until a full app restart, while the wallet screen (which refetches on
-  // focus) shows it correctly.
-  const refetchBalance = useCallback(() => {
-    if (!user?.id) return;
-    walletService.getBalance(user.id).then((b) => { setWalletBalance(b.available); setWalletAnchorUsdCents(b.anchorUsdCents); }).catch(() => {});
-  }, [user?.id]);
-
-  useFocusEffect(refetchBalance);
-
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') refetchBalance();
-    });
-    return () => sub.remove();
-  }, [refetchBalance]);
+  // The home tab stays mounted: useHomeBalance reads the balance again on focus
+  // (e.g. returning from /wallet) and when the app comes back to the foreground,
+  // so an external credit (admin top-up, gift, ride payment) shows here too.
 
   // Fetch home content feed — active promotions + recent blog posts.
   // Both are best-effort; failures are silent (the home stays usable
@@ -2541,9 +2532,16 @@ function IdleView() {
         {/* ── Balance ── */}
         <BalanceHeroCard
           balanceTc={walletBalance}
-          balanceUsd={balanceUsdValue(walletBalance, walletAnchorUsdCents, usdCupRate)}
+          balanceUsd={walletBalance === null ? null : balanceUsdValue(walletBalance, walletAnchorUsdCents, usdCupRate)}
           mode={mode}
           label={t('home.balance_label', { defaultValue: 'Saldo disponible' })}
+          note={
+            homeBalance.kind === 'cached'
+              ? t('home.balance_last_known', { defaultValue: 'Último saldo conocido. Sin conexión.' })
+              : homeBalance.kind === 'unavailable'
+                ? t('home.balance_unavailable', { defaultValue: 'Sin datos de saldo. Revisa tu conexión.' })
+                : undefined
+          }
           // '/wallet' does not exist — apps/client/app/wallet/ only holds
           // gift.tsx, so this landed on +not-found. The `as never` cast was
           // silencing the typed-route error that would have caught it.
@@ -3288,13 +3286,14 @@ function SelectingView({ openPicker }: {
     removeWaypoint,
     updateWaypoint,
     isLoading,
-    isFareEstimating,
+    pendingFares,
     error,
     promoCode,
     promoResult,
     setPromoCode,
     fareEstimate,
   } = useRideStore();
+  const isFareEstimating = useRideStore(isSelectedFarePending);
   const { requestEstimate, refreshEstimate, confirmRide, validatePromo, validatingPromo } = useRideActions();
   const { card: motoCard, setWaitlist: setMotoWaitlist } = useMotoDeportivaStatus(true);
   // "Avísame": ask for push permission only while it is still undetermined
@@ -3600,13 +3599,19 @@ function SelectingView({ openPicker }: {
   const [suggestionDismissed, setSuggestionDismissed] = useState(false);
   const [selectingDetailsExpanded, setSelectingDetailsExpanded] = useState(false);
   const [promoExpanded, setPromoExpanded] = useState(false);
-  const [walletBalance, setWalletBalance] = useState(0);
-
-  // Fetch wallet balance for mixed payment ratio selector
-  useEffect(() => {
+  // null until read: an unread balance never claims the wallet falls short (TG-81).
+  const [walletBalance, setWalletBalance] = useState<number | null>(null);
+  // Read again on focus: the rider can leave to recharge and come back (TG-81).
+  const refetchWalletBalance = useCallback(() => {
     if (!user?.id) return;
     walletService.getBalance(user.id).then((b) => setWalletBalance(b.available ?? 0)).catch(() => {});
   }, [user?.id]);
+  useRefreshOnFocus(refetchWalletBalance);
+  // A failed request reads the balance again: the check at the tap may have found
+  // it short (the notice then offers its two ways out), or a recharge may have landed.
+  useEffect(() => {
+    if (error) refetchWalletBalance();
+  }, [error, refetchWalletBalance]);
 
   // Nearest driver ETA
   const nearbyVehicles = useNearbyVehicles(
@@ -3676,6 +3681,8 @@ function SelectingView({ openPicker }: {
   // the draft always had one.
   const handlePaymentMethodChange = useCallback((method: 'cash' | 'tricicoin' | 'mixed') => {
     setPaymentMethod(method);
+    // The reason under the button was about the old method (TG-81).
+    useRideStore.getState().setError(null);
   }, [setPaymentMethod]);
 
   // Predictive pickup: suggest a better pickup point near a road
@@ -3805,6 +3812,12 @@ function SelectingView({ openPicker }: {
   }, [draft.pickup?.location?.latitude, draft.pickup?.location?.longitude, draft.dropoff?.location?.latitude, draft.dropoff?.location?.longitude, refreshEstimate]);
 
   const isDelivery = draft.serviceType === 'mensajeria';
+  // TG-79: a destination and no pickup (GPS off, permission denied, no fix
+  // yet). The pickup is what is missing, so it is marked and asked for.
+  const pickupMissing = !draft.pickup && !!draft.dropoff;
+  const choosePickupText = isDelivery
+    ? t('ride.choose_pickup_delivery', { defaultValue: 'Elige dónde recogemos el paquete' })
+    : t('ride.choose_pickup', { defaultValue: 'Elige dónde te recogemos' });
   // TG-83: a trip shorter than the minimum gets no price. Say so, never
   // "No pudimos calcular la tarifa" next to cards without a price.
   const tooClose = isTooCloseToRide(draft.pickup?.location, draft.dropoff?.location);
@@ -3818,6 +3831,11 @@ function SelectingView({ openPicker }: {
     isDelivery,
     deliveryComplete: isDeliveryDraftComplete(draft.delivery),
   });
+  // TG-81: TriciCoin chosen and the balance does not cover it: warn before the tap.
+  // The button stays on: the tap reads the balance fresh and decides (a gift may have landed).
+  const walletShort =
+    ctaState.kind === 'request' && draft.paymentMethod === 'tricicoin' && walletBalance !== null
+    && !walletCoversFare(walletBalance, selectedEstimate?.estimated_fare_trc ?? 0);
 
   return (
     <View style={{ flex: 1 }}>
@@ -3930,12 +3948,14 @@ function SelectingView({ openPicker }: {
               map icon opens the pin picker ON the current point, keeping the
               label if the pin is confirmed where it is. */}
           <View style={{ flex: 1, backgroundColor: '#fff', borderRadius: 14, elevation: 4, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, overflow: 'hidden' }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: pickupMissing ? '#FFF5F0' : undefined }}>
               <Pressable onPress={() => setSearchingField('pickup')} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', paddingLeft: 12, paddingRight: 8, paddingVertical: 12, minHeight: 44 }}>
                 <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: MAP_COLORS.pickup, marginRight: 10 }} />
                 <View style={{ flex: 1 }}>
-                  <Text variant="body" numberOfLines={1} style={{ color: draft.pickup?.address ? colors.neutral[900] : colors.neutral[400] }}>
-                    {draft.pickup?.address || t('ride.enter_pickup', { defaultValue: 'Punto de recogida' })}
+                  <Text variant="body" numberOfLines={1} style={{ color: draft.pickup?.address ? colors.neutral[900] : pickupMissing ? colors.primary[700] : colors.neutral[400] }}>
+                    {draft.pickup?.address || (pickupMissing
+                      ? choosePickupText
+                      : t('ride.enter_pickup', { defaultValue: 'Punto de recogida' }))}
                   </Text>
                   {adjusting === 'pickup' && (
                     <Text variant="caption" style={{ color: colors.brand.orange }}>
@@ -4132,6 +4152,32 @@ function SelectingView({ openPicker }: {
         </View>
       )}
 
+      {/* TG-79: in the vehicle sheet's place while there is no pickup to price from. */}
+      {!searchingField && pickupMissing && (
+        <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: tokens.bg.elev1, borderTopLeftRadius: 20, borderTopRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, paddingHorizontal: 16, paddingTop: 20, paddingBottom: insets.bottom + 16 }}>
+          <Text variant="h4" accessibilityRole="header">
+            {choosePickupText}
+          </Text>
+          <Text variant="body" color="secondary" accessibilityLiveRegion="polite" style={{ marginTop: 4, marginBottom: 16 }}>
+            {t('ride.choose_pickup_hint', { defaultValue: 'Con el punto de recogida te mostramos los vehículos y sus precios.' })}
+          </Text>
+          <Button
+            title={t('ride.search_pickup', { defaultValue: 'Buscar la recogida' })}
+            size="lg"
+            fullWidth
+            onPress={() => setSearchingField('pickup')}
+          />
+          <Button
+            title={t('ride.pick_on_map', { defaultValue: 'Elegir en el mapa' })}
+            variant="outline"
+            size="lg"
+            fullWidth
+            onPress={() => openPicker({ target: 'pickup', confirm: false, keepAddress: false })}
+            style={{ marginTop: 8 }}
+          />
+        </View>
+      )}
+
       {/* Bottom panel — services, payment, request (hidden during search) */}
       {!searchingField && (draft.pickup && draft.dropoff) && (
         <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: tokens.bg.elev1, borderTopLeftRadius: 20, borderTopRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, paddingHorizontal: 16, paddingTop: 12, paddingBottom: insets.bottom + 8, maxHeight: '50%' }}>
@@ -4211,8 +4257,12 @@ function SelectingView({ openPicker }: {
                           <Text variant="caption" color="tertiary">{t('delivery.price_by_vehicle', { defaultValue: 'Según vehículo' })}</Text>
                         ) : null}
                       </>
-                    ) : isFareEstimating ? (
-                      <ActivityIndicator size="small" color={colors.neutral[300]} />
+                    ) : !tooClose && pendingFares.includes(selectedFareSlug({ serviceType: slug, delivery: draft.delivery })) ? (
+                      <ActivityIndicator
+                        size="small"
+                        color={colors.brand.orange}
+                        accessibilityLabel={t('home.calculating', { defaultValue: 'Calculando tarifa...' })}
+                      />
                     ) : null}
                   </View>
                 </Pressable>
@@ -4377,7 +4427,7 @@ function SelectingView({ openPicker }: {
                   </Text>
                 )}
                 {/* Special instructions */}
-                <TextInput value={draft.delivery.specialInstructions} onChangeText={(v) => setDeliveryField('specialInstructions', v)} placeholder={t('delivery.instructions', { defaultValue: 'Instrucciones especiales (opcional)' })} placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]} style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary, marginBottom: 8 }} />
+                <TextInput value={draft.delivery.specialInstructions} onChangeText={(v) => setDeliveryField('specialInstructions', v)} maxLength={DELIVERY_MAX_INSTRUCTIONS} placeholder={t('delivery.instructions', { defaultValue: 'Instrucciones especiales (opcional)' })} placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]} style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary, marginBottom: 8 }} />
                 {/* Client accompanies toggle */}
                 <Pressable onPress={() => setDeliveryField('clientAccompanies', !draft.delivery.clientAccompanies)} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 }}>
                   <Ionicons name={draft.delivery.clientAccompanies ? 'checkbox' : 'square-outline'} size={20} color={draft.delivery.clientAccompanies ? colors.brand.orange : colors.neutral[400]} />
@@ -4634,7 +4684,17 @@ function SelectingView({ openPicker }: {
           </ScrollView>
           {/* QA R5-05: the reason there is no price (e.g. a point outside Cuba).
               QA R5-11: a delivery needs its form before it can be requested. */}
-          {ctaState.kind === 'no_price' && error ? (
+          {/* TG-91 / TG-81: a request that failed says why here too; its toast was not seen over this sheet.
+              The wallet notice and the error are not either-or: a short balance read before the tap
+              must not hide why the tap failed (no connection). Only the notice's own words are not repeated. */}
+          {walletShort && (
+            <WalletShortNotice
+              onRecharge={() => router.push('/(tabs)/wallet')}
+              onPayCash={() => handlePaymentMethodChange('cash')}
+            />
+          )}
+          {(ctaState.kind === 'no_price' || ctaState.kind === 'request') && error
+            && !(walletShort && error === t('ride.wallet_short_msg', { defaultValue: 'No tienes saldo suficiente. Recarga o paga en efectivo.' })) ? (
             <Text variant="caption" color="error" style={{ marginTop: 8, textAlign: 'center' }} accessibilityLiveRegion="polite">
               {error}
             </Text>
@@ -4682,7 +4742,8 @@ function ReviewingView() {
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const mode: 'light' | 'dark' = resolvedScheme;
   const tokens = mode === 'dark' ? cubanDark : cubanLight;
-  const { draft, fareEstimate, allFareEstimates, setFlowStep, setServiceType, isLoading, isFareEstimating, error, promoCode, promoResult, setPromoCode, setInsurance, setRidePreferences, setShareRide } = useRideStore();
+  const { draft, fareEstimate, allFareEstimates, setFlowStep, setServiceType, isLoading, error, promoCode, promoResult, setPromoCode, setInsurance, setRidePreferences, setShareRide } = useRideStore();
+  const isFareEstimating = useRideStore(isSelectedFarePending);
   const setPickupNotes = useRideStore((s) => s.setPickupNotes);
   const setDropoffNotes = useRideStore((s) => s.setDropoffNotes);
   const [reviewDetailsTarget, setReviewDetailsTarget] = useState<'pickup' | 'dropoff' | null>(null);
@@ -5437,6 +5498,8 @@ function RadarPulseAnimation() {
 
 function SearchingView() {
   const { t } = useTranslation('rider');
+  // TG-91: offline, "Ampliando la búsqueda" read as if all was well.
+  const online = useOnlineStatus();
   const { isTablet, screenHeight } = useResponsive();
   const { isLoading, error, activeRide } = useRideStore();
   const { cancelRide } = useRideActions();
@@ -5639,6 +5702,9 @@ function SearchingView() {
   // Prefer live server-side state over the legacy time-based phases.
   const fallbackMessage = SEARCH_MESSAGES[searchPhase] ?? SEARCH_MESSAGES[0];
   const searchMessage = (() => {
+    if (!online) {
+      return t('home.searching_offline', { defaultValue: 'Sin conexión. Seguimos buscando unos minutos; verás al conductor cuando vuelva la red.' });
+    }
     if (showExpandingMsg) {
       return t('home.expanding_moment', { defaultValue: 'Ampliando búsqueda…' });
     }

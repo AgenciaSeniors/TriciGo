@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
-import { authService, getSupabaseClient } from '@tricigo/api';
+import { authService, getSupabaseClient, useFeatureFlag } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import type { EmailConfirmationStatus } from '@tricigo/types';
 import { realEmail } from '@tricigo/utils';
@@ -92,6 +92,8 @@ const menuGroups: { titleKey: string; items: MenuItem[] }[] = [
 
 export default function ProfilePage() {
   const { t } = useTranslation('web');
+  // "Viajes recurrentes" only while its switch is on, like the rider app (TG-93, TG-132).
+  const recurringRidesEnabled = useFeatureFlag('recurring_rides_enabled');
   const [userId, setUserId] = useState<string | null>(null);
   const [user, setUser] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -230,6 +232,7 @@ export default function ProfilePage() {
             </div>
             <div className="profile-menu-group-items">
               {group.items.map((item) => {
+                if (item.href === '/profile/recurring-rides' && !recurringRidesEnabled) return null;
                 const label = t(item.labelKey, { defaultValue: item.defaultValue });
                 const Icon = iconMap[item.labelKey];
                 return (

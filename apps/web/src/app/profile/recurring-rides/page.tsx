@@ -10,6 +10,7 @@ import { WebSkeletonList } from '@/components/WebSkeleton';
 import { WebEmptyState } from '@/components/WebEmptyState';
 import { AddressAutocomplete } from '@/components/AddressAutocomplete';
 import { formatProfileDate } from '@/lib/profileDate';
+import { redirectToLogin } from '@/lib/loginReturn';
 
 // Mirrors the mobile CreateRecurringRideSheet: the recurring booking only
 // offers the 3 base ride services (no confort/mensajería) and the 2
@@ -211,7 +212,7 @@ export default function RecurringRidesPage() {
   }
 
   if (!userId) {
-    router.replace('/login');
+    redirectToLogin(router);
     return null;
   }
 
@@ -227,9 +228,12 @@ export default function RecurringRidesPage() {
         <h1 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0 }}>{t('web.recurring_title', { defaultValue: 'Viajes recurrentes' })}</h1>
       </div>
 
-      <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginBottom: '1.5rem', lineHeight: 1.5 }}>
-        {t('web.recurring_desc', { defaultValue: 'Programa tus viajes habituales y pediremos el vehículo por ti los días y a la hora que elijas.' })}
-      </p>
+      {/* Only with the switch on: next to "Próximamente" it described a feature that does not exist (TG-132). */}
+      {enabled && (
+        <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginBottom: '1.5rem', lineHeight: 1.5 }}>
+          {t('web.recurring_desc', { defaultValue: 'Programa tus viajes habituales y pediremos el vehículo por ti los días y a la hora que elijas.' })}
+        </p>
+      )}
 
       {!enabled ? (
         <WebEmptyState

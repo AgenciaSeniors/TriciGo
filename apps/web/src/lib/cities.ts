@@ -21,7 +21,7 @@ export interface CityContent {
   intro: string;
   /** 2-3 unique paragraphs specific to the city (avoids thin/duplicate content). */
   bodyParagraphs: string[];
-  /** City-tailored FAQ (rendered visibly + as FAQPage JSON-LD). */
+  /** City-tailored FAQ (rendered visibly). */
   faqs: CityFaq[];
 }
 

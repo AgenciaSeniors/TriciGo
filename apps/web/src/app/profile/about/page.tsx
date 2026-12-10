@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { getSupabaseClient } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
+import { redirectToLogin } from '@/lib/loginReturn';
 
 export default function AboutPage() {
   const router = useRouter();
@@ -28,7 +29,7 @@ export default function AboutPage() {
   }
 
   if (!userId) {
-    router.replace('/login');
+    redirectToLogin(router);
     return null;
   }
 

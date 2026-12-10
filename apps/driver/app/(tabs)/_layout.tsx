@@ -71,10 +71,9 @@ export default function TabLayout() {
         <Tabs.Screen
           name="wallet"
           options={{
-            title: t('wallet.title', { defaultValue: 'Billetera' }),
-            // Short tab label so it never truncates; the long "Crédito de
-            // comisión" title stays for the in-screen header.
-            tabBarLabel: t('common.wallet_tab', { defaultValue: 'Crédito' }),
+            // TG-81: the driver's balance is "TriciCoin", like the rider's.
+            title: t('wallet.balance_title', { defaultValue: 'TriciCoin' }),
+            tabBarLabel: t('common.wallet_tab', { defaultValue: 'TriciCoin' }),
             tabBarIcon: ({ color, size }) => (
               <Ionicons name="wallet" size={size} color={color} />
             ),

@@ -4,11 +4,12 @@ import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { getSupabaseClient, trustedContactService } from '@tricigo/api';
-import { isValidCubanPhone, normalizeCubanPhone } from '@tricigo/utils';
+import { isValidContactPhone, normalizeContactPhone } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import type { TrustedContact } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { WebEmptyState } from '@/components/WebEmptyState';
+import { redirectToLogin } from '@/lib/loginReturn';
 
 const MAX_CONTACTS = 5;
 
@@ -91,11 +92,11 @@ export default function TrustedContactsPage() {
 
   const handleAdd = async () => {
     if (!userId || !newName.trim() || !newPhone.trim()) return;
-    // A trusted contact must be SMS-reachable for SOS; validate the Cuban phone
+    // A trusted contact must be SMS-reachable for SOS; validate the phone
     // before insert (the emergency-contact sibling already does this — without it
     // the web let you save an unreachable contact the SOS broadcast can't text).
-    if (!isValidCubanPhone(newPhone.trim())) {
-      setError(t('web.invalid_phone', { defaultValue: 'Ingresa un número de teléfono cubano válido.' }));
+    if (!isValidContactPhone(newPhone)) {
+      setError(t('errors.contact_phone_invalid'));
       return;
     }
     // Email is optional; when provided it must be valid (trip updates go to
@@ -110,8 +111,8 @@ export default function TrustedContactsPage() {
       await trustedContactService.addContact({
         user_id: userId,
         name: newName.trim(),
-        // E.164 (+53...) — D7 can't deliver raw local 8-digit numbers.
-        phone: normalizeCubanPhone(newPhone.trim()),
+        // E.164: D7 can't deliver raw local 8-digit numbers.
+        phone: normalizeContactPhone(newPhone),
         email: newEmail.trim(),
         relationship: newRelationship.trim(),
         auto_share: true,
@@ -147,7 +148,7 @@ export default function TrustedContactsPage() {
   }
 
   if (!userId) {
-    router.replace('/login');
+    redirectToLogin(router);
     return null;
   }
 
@@ -288,7 +289,7 @@ export default function TrustedContactsPage() {
           <div style={{ marginBottom: '1rem' }}>
             <label htmlFor="tc-phone" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 500, color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>{t('web.phone', { defaultValue: 'Teléfono' })}</label>
             <input
-              id="tc-phone"
+              id="tc-phone" aria-describedby="tc-phone-hint"
               type="tel" value={newPhone} onChange={(e) => setNewPhone(e.target.value)}
               placeholder="+53 5XXXXXXX o 6XXXXXXX"
               style={{
@@ -296,6 +297,9 @@ export default function TrustedContactsPage() {
                 fontSize: '0.95rem', background: 'var(--bg-page)', color: 'var(--text-primary)', boxSizing: 'border-box',
               }}
             />
+            <p id="tc-phone-hint" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0.35rem 0 0', lineHeight: 1.4 }}>
+              {t('trusted_contacts.phone_abroad_hint')}
+            </p>
           </div>
 
           <div style={{ marginBottom: '1rem' }}>
