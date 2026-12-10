@@ -13,7 +13,7 @@
  * cream arrow instead, like `<ScreenHeader>` (TG-101).
  *
  * `<ScreenHeader>` already lives in `@tricigo/ui` but uses a different
- * shape (rounded-full) + smaller touch target (w-10 h-10) suited for
+ * shape (rounded-full) + smaller button (a 40 pt circle) suited for
  * in-app screens (chat, etc.). `<ProfileScreenHeader>` is the profile
  * sub-screen variant; both coexist intentionally.
  */

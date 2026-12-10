@@ -37,15 +37,25 @@ const backButtonColors = {
   onDark: { face: 'rgba(255,255,255,0.2)', pressed: 'rgba(255,255,255,0.3)', icon: colors.brand.white },
 } as const;
 
-// The back button is a 44 pt touch target (it was 40 pt). The title used to
-// start 52 pt in (40 pt button + 12 pt gap), so the gap is now 8 pt and the
-// title stays where it was. Layout lives in plain style objects and the pressed
-// color in the children function, as CLAUDE.md recommends for Pressable.
-const BACK_SIZE = 44;
+// The back button is a 40 pt circle in a 44 pt touch target that takes the room
+// the circle alone had (40 pt and a 12 pt gap), so neither the circle nor the
+// title moves. The 4 extra points go into the gap and below the row: the row
+// centers its children, so a taller one would push a one-line title down, and
+// above the row a ScrollView would cut them off on the screens that start with
+// the header. Layout lives in plain style objects and the pressed color in the
+// children function, as CLAUDE.md recommends for Pressable.
+const BACK_SIZE = 40;
+const BACK_TOUCH = 44;
 const TITLE_INSET = 52;
-const BACK_BOX: ViewStyle = { width: BACK_SIZE, height: BACK_SIZE, marginRight: TITLE_INSET - BACK_SIZE };
+const BACK_BOX: ViewStyle = {
+  width: BACK_TOUCH,
+  height: BACK_TOUCH,
+  marginBottom: BACK_SIZE - BACK_TOUCH,
+  marginRight: TITLE_INSET - BACK_TOUCH,
+};
 const BACK_FACE: ViewStyle = {
-  flex: 1,
+  width: BACK_SIZE,
+  height: BACK_SIZE,
   borderRadius: BACK_SIZE / 2,
   alignItems: 'center',
   justifyContent: 'center',

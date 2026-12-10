@@ -6,7 +6,7 @@
 // navy surface and cream ink of the passenger's Safety, Devices, Help and About
 // screens (cubanDark); light keeps its look; the `light` prop (a header over a
 // fixed dark background) keeps its translucent white. It is also a 44 pt touch
-// target now, without moving the title.
+// target now, without moving the title on either axis.
 //
 // The screen tests' nativewind stub is always light, so the scheme is mocked
 // here. react-native-web ignores className: the colors and sizes checked are the
@@ -61,7 +61,7 @@ async function renderHeader(props: { light?: boolean } = {}) {
   const button = getButton('Volver');
   const face = button.firstElementChild as HTMLElement;
   const arrow = button.querySelector<HTMLElement>('[data-icon="Ionicons:arrow-back"]')!;
-  return { button, face: face.style.backgroundColor, arrow: arrow.getAttribute('data-color') ?? '' };
+  return { button, circle: face.style, face: face.style.backgroundColor, arrow: arrow.getAttribute('data-color') ?? '' };
 }
 
 beforeEach(() => {
@@ -92,11 +92,30 @@ describe('ScreenHeader back button', () => {
     expect(rgba(arrow)).toEqual([255, 255, 255, 1]);
   });
 
-  it('is a 44 pt touch target and leaves the title where it was (40 pt + 12 pt gap)', async () => {
-    const { button } = await renderHeader();
-    const size = (v: string) => parseFloat(v);
-    expect(size(button.style.width)).toBeGreaterThanOrEqual(44);
-    expect(size(button.style.height)).toBeGreaterThanOrEqual(44);
-    expect(size(button.style.width) + size(button.style.marginRight)).toBe(52);
+  // jsdom has no layout, so the row is worked out from the button's styles: it is
+  // as tall as its tallest child, margins included, and centers each one
+  // (items-center). The old button was 40 by 40 with a 12 pt gap: a one-line title
+  // (h3, 32 pt) started 52 pt in and 4 pt down, in a 40 pt row.
+  // `touchTop` is where the touch target starts in the row: never above it, where
+  // a ScrollView cuts it off when the header is the first thing in it.
+  it.each([
+    ['a one-line title', 32, { x: 52, y: 4, rowHeight: 40, touchTop: 0 }],
+    ['a title with a subtitle (caption, 16 pt)', 32 + 16, { x: 52, y: 0, rowHeight: 48, touchTop: 4 }],
+  ])('is a 44 pt touch target and leaves %s where it was', async (_what, textHeight, before) => {
+    const { button, circle } = await renderHeader();
+    const pt = (v: string) => parseFloat(v) || 0;
+    const { width, height, marginTop, marginRight, marginBottom, marginLeft } = button.style;
+    expect(pt(width)).toBeGreaterThanOrEqual(44);
+    expect(pt(height)).toBeGreaterThanOrEqual(44);
+    expect([pt(circle.width), pt(circle.height)]).toEqual([40, 40]);
+
+    const buttonRoom = pt(marginTop) + pt(height) + pt(marginBottom);
+    const rowHeight = Math.max(buttonRoom, textHeight);
+    expect({
+      x: pt(marginLeft) + pt(width) + pt(marginRight),
+      y: (rowHeight - textHeight) / 2,
+      rowHeight,
+      touchTop: (rowHeight - buttonRoom) / 2 + pt(marginTop),
+    }).toEqual(before);
   });
 });
