@@ -19,18 +19,24 @@ export function CookieChoiceButton() {
   const { t } = useTranslation('web');
   // undefined until mounted, so the server HTML does not depend on the browser.
   const [choice, setChoice] = useState<ConsentChoice | null | undefined>(undefined);
+  const [notSaved, setNotSaved] = useState(false);
 
   useEffect(() => {
     setChoice(readConsent());
-    return onConsentChange(setChoice);
+    return onConsentChange(() => {
+      setChoice(readConsent());
+      setNotSaved(false);
+    });
   }, []);
 
   return (
     <div style={{ marginTop: '0.75rem' }}>
-      {choice !== undefined && <p style={{ margin: '0 0 0.75rem' }}>{t(CURRENT[choice ?? 'none'])}</p>}
+      {choice !== undefined && (
+        <p style={{ margin: '0 0 0.75rem' }}>{t(notSaved ? 'cookie_consent.not_saved' : CURRENT[choice ?? 'none'])}</p>
+      )}
       <button
         type="button"
-        onClick={clearConsent}
+        onClick={() => setNotSaved(!clearConsent())}
         style={{
           padding: '0.6rem 1rem',
           borderRadius: '0.6rem',

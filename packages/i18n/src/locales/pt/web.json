@@ -50,7 +50,9 @@
     "current_all": "Você aceitou os cookies de análise.",
     "current_essential": "Você escolheu somente os cookies essenciais.",
     "current_none": "Você ainda não escolheu: usamos somente os essenciais.",
-    "change": "Mudar minha escolha"
+    "change": "Mudar minha escolha",
+    "not_saved": "Seu navegador não nos deixou salvar sua escolha. Enquanto isso, usamos somente os cookies essenciais.",
+    "not_saved_close": "Entendi"
   },
   "support": {
     "title": "Suporte",

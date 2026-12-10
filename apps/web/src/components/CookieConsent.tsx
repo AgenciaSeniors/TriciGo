@@ -11,7 +11,8 @@
  *   - records the clicks on the App Store and Google Play links, the step from
  *     the web to the app (store_link_clicked).
  * The choice can be changed on /cookies (CookieChoiceButton), which clears it
- * and brings the banner back, in this tab and in the others.
+ * and brings the banner back, in this tab and in the others. When the browser
+ * does not let us save the answer, the banner says so and PostHog stays off.
  */
 'use client';
 
@@ -22,7 +23,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { identifyUser, resetAnalytics, trackEvent } from '@tricigo/utils/analytics';
 import { realEmail } from '@tricigo/utils/validation';
 import { useAuth } from '@/app/providers';
-import { onConsentChange, readConsent, writeConsent, type ConsentChoice } from '@/lib/cookieConsent';
+import { analyticsGrant, onConsentChange, readConsent, writeConsent, type ConsentChoice } from '@/lib/cookieConsent';
 import { startWebAnalytics, stopWebAnalytics } from '@/lib/webAnalytics';
 
 /** The store a link points at, and which app, or null when it is not a store link. */
@@ -50,40 +51,45 @@ export function CookieConsent() {
   const { t } = useTranslation('web');
   const { user, isLoading } = useAuth();
   const pathname = usePathname();
-  // undefined until mounted: the server and the first client render show no
+  // 'hidden' until mounted: the server and the first client render show no
   // banner, so the HTML is the same for everyone and crawlers see no banner.
-  const [choice, setChoice] = useState<ConsentChoice | null | undefined>(undefined);
-  const [analyticsOn, setAnalyticsOn] = useState(false);
-  // Goes up with every answer: "no" and "yes" in a row still start PostHog anew.
-  const [answers, setAnswers] = useState(0);
+  const [view, setView] = useState<'hidden' | 'ask' | 'not_saved'>('hidden');
+  // Which start of PostHog is on, 0 when it is off. What may be sent is not
+  // decided with it: every event asks the stored answer (lib/webAnalytics.ts).
+  const [running, setRunning] = useState(0);
+  const starts = useRef(0);
   const identified = useRef<string | null>(null);
 
+  // Applies the stored answer: now, and each time it changes in any tab.
   useEffect(() => {
-    setChoice(readConsent());
-    return onConsentChange((next) => {
-      // At once, not after the next render.
-      if (next !== 'all') stopWebAnalytics();
+    const apply = () => {
+      const mine = ++starts.current;
       identified.current = null;
-      setAnalyticsOn(false);
-      setChoice(next);
-      setAnswers((n) => n + 1);
-    });
+      setRunning(0);
+      setView(readConsent() === null ? 'ask' : 'hidden');
+      if (!analyticsGrant()) {
+        stopWebAnalytics();
+        return;
+      }
+      void startWebAnalytics().then((on) => {
+        if (on && mine === starts.current) setRunning(mine);
+      });
+    };
+    apply();
+    const stopListening = onConsentChange(apply);
+    return () => {
+      starts.current++;
+      stopListening();
+    };
   }, []);
 
-  useEffect(() => {
-    if (choice !== 'all') return;
-    let cancelled = false;
-    void startWebAnalytics().then((on) => {
-      if (!cancelled) setAnalyticsOn(on);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [choice, answers]);
+  const answer = (choice: ConsentChoice) => {
+    if (!writeConsent(choice)) setView('not_saved');
+  };
 
   // The signed-in account, like the apps do on sign in and sign out.
   useEffect(() => {
-    if (!analyticsOn || isLoading) return;
+    if (!running || isLoading) return;
     if (user && identified.current !== user.id) {
       identified.current = user.id;
       identifyUser(user.id, { email: realEmail(user.email) ?? undefined });
@@ -91,16 +97,16 @@ export function CookieConsent() {
       identified.current = null;
       resetAnalytics();
     }
-  }, [analyticsOn, isLoading, user]);
+  }, [running, isLoading, user]);
 
   // The page the visitor is on, and each one they go to.
   useEffect(() => {
-    if (analyticsOn) trackEvent('$pageview');
-  }, [analyticsOn, pathname]);
+    if (running) trackEvent('$pageview');
+  }, [running, pathname]);
 
   // Clicks on the store links, wherever they are on the site.
   useEffect(() => {
-    if (!analyticsOn) return;
+    if (!running) return;
     const onClick = (e: MouseEvent) => {
       const anchor = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
       const target = anchor ? storeLinkTarget(anchor.href) : null;
@@ -108,9 +114,9 @@ export function CookieConsent() {
     };
     document.addEventListener('click', onClick, true);
     return () => document.removeEventListener('click', onClick, true);
-  }, [analyticsOn]);
+  }, [running]);
 
-  if (choice !== null) return null;
+  if (view === 'hidden') return null;
 
   return (
     <section
@@ -134,44 +140,65 @@ export function CookieConsent() {
     >
       <h2 style={{ fontSize: '0.95rem', fontWeight: 700, margin: '0 0 0.35rem' }}>{t('cookie_consent.title')}</h2>
       <p style={{ fontSize: '0.85rem', lineHeight: 1.5, color: 'var(--text-secondary)', margin: '0 0 0.85rem' }}>
-        {t('cookie_consent.body')}{' '}
+        {t(view === 'ask' ? 'cookie_consent.body' : 'cookie_consent.not_saved')}{' '}
         <Link href="/cookies" style={{ color: 'var(--primary)', fontWeight: 600 }}>
           {t('cookie_consent.more')}
         </Link>
       </p>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', justifyContent: 'flex-end' }}>
-        <button
-          type="button"
-          onClick={() => writeConsent('essential')}
-          style={{
-            padding: '0.6rem 1rem',
-            borderRadius: '0.6rem',
-            border: '1px solid var(--border)',
-            background: 'transparent',
-            color: 'var(--text-primary)',
-            fontSize: '0.85rem',
-            fontWeight: 600,
-            cursor: 'pointer',
-          }}
-        >
-          {t('cookie_consent.essential_only')}
-        </button>
-        <button
-          type="button"
-          onClick={() => writeConsent('all')}
-          style={{
-            padding: '0.6rem 1.1rem',
-            borderRadius: '0.6rem',
-            border: 'none',
-            background: 'var(--primary)',
-            color: '#fff',
-            fontSize: '0.85rem',
-            fontWeight: 700,
-            cursor: 'pointer',
-          }}
-        >
-          {t('cookie_consent.accept')}
-        </button>
+        {view === 'ask' ? (
+          <>
+            <button
+              type="button"
+              onClick={() => answer('essential')}
+              style={{
+                padding: '0.6rem 1rem',
+                borderRadius: '0.6rem',
+                border: '1px solid var(--border)',
+                background: 'transparent',
+                color: 'var(--text-primary)',
+                fontSize: '0.85rem',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              {t('cookie_consent.essential_only')}
+            </button>
+            <button
+              type="button"
+              onClick={() => answer('all')}
+              style={{
+                padding: '0.6rem 1.1rem',
+                borderRadius: '0.6rem',
+                border: 'none',
+                background: 'var(--primary)',
+                color: '#fff',
+                fontSize: '0.85rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              {t('cookie_consent.accept')}
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setView('hidden')}
+            style={{
+              padding: '0.6rem 1.1rem',
+              borderRadius: '0.6rem',
+              border: 'none',
+              background: 'var(--primary)',
+              color: '#fff',
+              fontSize: '0.85rem',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            {t('cookie_consent.not_saved_close')}
+          </button>
+        )}
       </div>
     </section>
   );

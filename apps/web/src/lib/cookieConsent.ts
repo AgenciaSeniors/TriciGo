@@ -5,18 +5,19 @@
 // keeps only what the site needs to work. No choice yet means "essential"
 // until the visitor answers the banner (components/CookieConsent.tsx).
 //
-// The choice itself is stored in localStorage: remembering it is part of what
-// the site needs, like the session. Every read and write is wrapped: when the
-// browser blocks the storage, the choice lives in this page until it closes.
-//
-// It is one choice for every open tab: onConsentChange also hears the other
-// tabs, and analyticsGrant is asked again before each send, because a tab the
-// browser had frozen hears about it late or never.
+// The value in localStorage is the only truth, for every open tab. Nothing
+// here or in the modules that use it remembers an "accepted": a copy in memory
+// once turned PostHog back on after the consent was withdrawn in another tab.
+// analyticsGrant() is the one answer to "may we measure now?" and reads the
+// storage each time. If the browser does not let us read or write it, the
+// answer is no, because a later "no" could not be kept.
 // ============================================================
 
 export type ConsentChoice = 'all' | 'essential';
 
 export const CONSENT_STORAGE_KEY = 'tricigo_cookie_consent';
+/** Written and removed at once, to know whether the storage works. */
+const PROBE_KEY = 'tricigo_cookie_probe';
 /** Bump when the analytics change enough that a past "yes" no longer covers them. */
 export const CONSENT_VERSION = 1;
 /** Fired on window when the choice changes in this tab. */
@@ -28,24 +29,9 @@ interface StoredConsent {
   at: string;
 }
 
-function storage(): Storage | null {
-  try {
-    return typeof window === 'undefined' ? null : window.localStorage;
-  } catch {
-    return null;
-  }
-}
-
-/** The choice of this page when the browser would not store it. */
-let unsaved: ConsentChoice | null = null;
-let unsavedAnswers = 0;
-/** A stored choice the visitor changed here but the browser would not delete: it no longer counts. */
-let undeleted: string | null = null;
-
 function storedValue(): string | null {
   try {
-    const raw = storage()?.getItem(CONSENT_STORAGE_KEY) ?? null;
-    return raw === undeleted ? null : raw;
+    return window.localStorage.getItem(CONSENT_STORAGE_KEY);
   } catch {
     return null;
   }
@@ -62,74 +48,84 @@ function parseChoice(raw: string | null): ConsentChoice | null {
   }
 }
 
-/** The current choice, or null when there is none, it is from an older version or it cannot be read. */
+/** Whether the browser stores and deletes what we ask, right now. */
+function storageWorks(): boolean {
+  try {
+    const s = window.localStorage;
+    s.setItem(PROBE_KEY, '1');
+    const kept = s.getItem(PROBE_KEY) === '1';
+    s.removeItem(PROBE_KEY);
+    return kept;
+  } catch {
+    return false;
+  }
+}
+
+/** The stored choice, or null when there is none, it is from an older version or it cannot be read. */
 export function readConsent(): ConsentChoice | null {
-  const raw = storedValue();
-  return raw === null ? unsaved : parseChoice(raw);
+  return parseChoice(storedValue());
 }
 
 /**
- * What allows the analytics at this moment: a mark of that "Aceptar", or null.
+ * May we measure now? Returns a mark of the "Aceptar" that allows it, or null.
+ * Everything that starts PostHog or sends with it asks here, every time.
  * Accepting again after a withdrawal, in any tab, gives another mark, so what
  * was captured under the first one is not covered by the second.
  */
 export function analyticsGrant(): string | null {
-  if (readConsent() !== 'all') return null;
-  return storedValue() ?? `this page, answer ${unsavedAnswers}`;
+  const raw = storedValue();
+  return parseChoice(raw) === 'all' && storageWorks() ? raw : null;
 }
 
-function forget(): void {
+/** Deletes the stored choice. Returns false when it is still there. */
+function forget(): boolean {
   try {
-    storage()?.removeItem(CONSENT_STORAGE_KEY);
+    window.localStorage.removeItem(CONSENT_STORAGE_KEY);
+    return window.localStorage.getItem(CONSENT_STORAGE_KEY) === null;
   } catch {
-    // Storage blocked.
+    return false;
   }
-  undeleted = storedValue() ?? undeleted;
 }
 
 function announce(): void {
-  try {
-    window.dispatchEvent(new Event(CONSENT_EVENT));
-  } catch {
-    // No window (server): nothing listens anyway.
-  }
+  window.dispatchEvent(new Event(CONSENT_EVENT));
 }
 
-/** Saves the choice and tells the page. The page applies it even if it could not be saved. */
-export function writeConsent(choice: ConsentChoice): void {
+/** Saves the choice and tells the page. Returns false when it could not be saved: then there is no choice. */
+export function writeConsent(choice: ConsentChoice): boolean {
+  const value: StoredConsent = { v: CONSENT_VERSION, choice, at: new Date().toISOString() };
+  const raw = JSON.stringify(value);
+  let saved = false;
   try {
-    const value: StoredConsent = { v: CONSENT_VERSION, choice, at: new Date().toISOString() };
-    storage()?.setItem(CONSENT_STORAGE_KEY, JSON.stringify(value));
+    window.localStorage.setItem(CONSENT_STORAGE_KEY, raw);
+    saved = storedValue() === raw;
   } catch {
-    // Blocked or full storage: the choice lasts until the page is closed.
+    // Blocked or full storage.
   }
-  unsaved = null;
-  if (parseChoice(storedValue()) !== choice) {
-    forget();
-    unsaved = choice;
-    unsavedAnswers++;
-  }
+  // An older answer must not stand in for the one that was not saved.
+  if (!saved) forget();
   announce();
+  return saved;
 }
 
-/** Forgets the choice, so the banner asks again (the "change my choice" button of /cookies). */
-export function clearConsent(): void {
-  unsaved = null;
-  forget();
+/** Forgets the choice, so the banner asks again (the "change my choice" button of /cookies). Returns false when it could not. */
+export function clearConsent(): boolean {
+  const gone = forget();
   announce();
+  return gone;
 }
 
 /**
- * Calls back with the new choice when it changes, here or in another tab.
- * Coming back to the page checks it too: a tab the browser had frozen, or a
- * page brought back by the back button, did not get the event. Returns the
- * function that stops listening.
+ * Calls back when the stored choice changes, here or in another tab. Coming
+ * back to the page checks it too: a tab the browser had frozen, or a page
+ * brought back by the back button, did not get the event. Returns the function
+ * that stops listening.
  */
-export function onConsentChange(callback: (choice: ConsentChoice | null) => void): () => void {
+export function onConsentChange(callback: () => void): () => void {
   let known = storedValue();
   const here = () => {
     known = storedValue();
-    callback(readConsent());
+    callback();
   };
   const elsewhere = () => {
     if (storedValue() !== known) here();

@@ -3,8 +3,9 @@
 //
 // posthog-js itself, not a fake: it queues events for 3 s, retries the ones
 // that failed and empties both queues when the page closes, and none of that
-// asks for consent again (cross-review pr1375-r3, P1-1 and P1-2). Only the
-// network is a fake: every fetch and every sendBeacon lands in `sent`.
+// asks for consent again (cross-review pr1375-r3, P1-1 and P1-2). The stored
+// answer is the only one that counts (pr1375-r5, P1-1). Only the network is a
+// fake: every fetch and every sendBeacon lands in `sent`.
 //
 // "Another tab" is the same localStorage changed without telling this page:
 // that is what a tab the browser had frozen finds when it wakes up.
@@ -12,7 +13,7 @@
 
 import { gunzipSync } from 'node:zlib';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { trackEvent } from '@tricigo/utils/analytics';
+import { identifyUser, trackEvent } from '@tricigo/utils/analytics';
 import { CONSENT_STORAGE_KEY, clearConsent, writeConsent } from '../lib/cookieConsent';
 import { startWebAnalytics, stopWebAnalytics } from '../lib/webAnalytics';
 
@@ -290,22 +291,134 @@ describe('withdrawn in another tab, before this one hears about it', () => {
   });
 });
 
-describe('with the browser storage blocked', () => {
-  it('the answer of this page still turns it on, and withdrawing it turns it off', async () => {
-    const blocked = () => { throw new DOMException('blocked', 'SecurityError'); };
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(blocked);
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(blocked);
-    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(blocked);
+/** Makes these localStorage calls fail, as a full or blocked storage does; returns the function that fixes it. */
+function breakStorage(...methods: ('getItem' | 'setItem' | 'removeItem')[]): () => void {
+  const spies = methods.map((m) =>
+    vi.spyOn(Storage.prototype, m).mockImplementation(() => {
+      throw new DOMException('the storage does not work', 'QuotaExceededError');
+    }),
+  );
+  return () => spies.forEach((spy) => spy.mockRestore());
+}
+/** What another tab stored, without the event that tells this one. */
+const inAnotherTab = (choice: 'all' | 'essential') =>
+  localStorage.setItem(CONSENT_STORAGE_KEY, JSON.stringify({ v: 1, choice, at: '2030-01-01T00:00:00.000Z' }));
 
+describe('two tabs: accepted in A, withdrawn in B, and then A goes on', () => {
+  it('A sends nothing, identifies nobody and stores nothing of PostHog', async () => {
     await accept();
+    localStorage.removeItem(CONSENT_STORAGE_KEY);
+    identifyUser('7a7d1c43-2b0e-4f0b-9d5e-3f6f6f1a2b01', { email: 'ana@example.com' });
     trackEvent('ride_requested', { ride_id: 'r1' });
-    await pass(5000);
-    expect(rides()).toEqual(['ride_requested']);
-
-    sent.length = 0;
-    trackEvent('ride_rated', { ride_id: 'r1' });
-    await withdraw();
+    expect(phKeys()).toEqual([]);
     await everyWayOut();
     expect(names()).toEqual([]);
+    expect(phKeys()).toEqual([]);
+    expect(await startWebAnalytics()).toBe(false);
+  });
+
+  it('an "Aceptar" that A could not store does not come back after B answered and withdrew', async () => {
+    const fix = breakStorage('setItem');
+    writeConsent('all');
+    await startWebAnalytics();
+    fix();
+    // B answers, with the storage working again, and then withdraws.
+    inAnotherTab('essential');
+    stopWebAnalytics();
+    localStorage.removeItem(CONSENT_STORAGE_KEY);
+    expect(await startWebAnalytics()).toBe(false);
+    trackEvent('ride_rated', { ride_id: 'r1' });
+    await everyWayOut();
+    expect(names()).toEqual([]);
+  });
+});
+
+describe('a storage that does not work', () => {
+  it.each([
+    ['blocked', ['getItem', 'setItem', 'removeItem'] as const],
+    ['full', ['setItem'] as const],
+  ])('%s from the start: "Aceptar" is not saved and PostHog never starts', async (_how, methods) => {
+    const fix = breakStorage(...methods);
+    try {
+      expect(writeConsent('all')).toBe(false);
+      expect(await startWebAnalytics()).toBe(false);
+      trackEvent('ride_requested', { ride_id: 'r1' });
+      await everyWayOut();
+      expect(names()).toEqual([]);
+    } finally {
+      fix();
+    }
+    expect(phKeys()).toEqual([]);
+  });
+
+  it.each([
+    ['it can no longer be read', ['getItem', 'setItem', 'removeItem'] as const],
+    ['it can no longer be written', ['setItem', 'removeItem'] as const],
+  ])('in the middle of a visit, %s: what was waiting and what comes next stay here', async (_how, methods) => {
+    await accept();
+    trackEvent('ride_requested', { ride_id: 'before' });
+    const fix = breakStorage(...methods);
+    try {
+      trackEvent('ride_rated', { ride_id: 'after' });
+      await everyWayOut();
+      expect(names()).toEqual([]);
+    } finally {
+      fix();
+    }
+  });
+
+  it('a withdrawal the browser does not let us store still stops everything', async () => {
+    await accept();
+    trackEvent('ride_requested', { ride_id: 'before' });
+    const fix = breakStorage('setItem', 'removeItem');
+    try {
+      expect(clearConsent()).toBe(false);
+      expect(await startWebAnalytics()).toBe(false);
+      trackEvent('ride_rated', { ride_id: 'after' });
+      await everyWayOut();
+      expect(names()).toEqual([]);
+    } finally {
+      fix();
+    }
+  });
+});
+
+describe('withdrawn while posthog-js is still downloading', () => {
+  /** startWebAnalytics with a download of the real library that ends when the test says so. */
+  function slowStart() {
+    let arrive!: () => void;
+    const gate = new Promise<void>((resolve) => { arrive = resolve; });
+    const on = startWebAnalytics(async () => {
+      await gate;
+      return (await import('posthog-js')).default;
+    });
+    return { on, arrive };
+  }
+
+  it('in another tab, without its event: it is never initialized', async () => {
+    writeConsent('all');
+    const { on, arrive } = slowStart();
+    localStorage.removeItem(CONSENT_STORAGE_KEY);
+    arrive();
+    expect(await on).toBe(false);
+    trackEvent('ride_requested', { ride_id: 'r1' });
+    await everyWayOut();
+    expect(names()).toEqual([]);
+    expect(phKeys()).toEqual([]);
+  });
+
+  it('and the storage stops working: it is never initialized', async () => {
+    writeConsent('all');
+    const { on, arrive } = slowStart();
+    const fix = breakStorage('setItem', 'removeItem');
+    try {
+      arrive();
+      expect(await on).toBe(false);
+      trackEvent('ride_requested', { ride_id: 'r1' });
+      await everyWayOut();
+      expect(names()).toEqual([]);
+    } finally {
+      fix();
+    }
   });
 });

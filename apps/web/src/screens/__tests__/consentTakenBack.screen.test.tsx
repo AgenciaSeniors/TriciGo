@@ -48,7 +48,7 @@ it('sends nothing when the answer was taken back during the download, and starts
   await press(getButton('Aceptar'));
   await vi.waitFor(() => expect(download.asked).toBe(true));
 
-  await act(async () => clearConsent());
+  await act(async () => { clearConsent(); });
   await press(getButton('Solo esenciales'));
   await act(async () => {
     download.finish();
@@ -58,7 +58,7 @@ it('sends nothing when the answer was taken back during the download, and starts
   expect(ph.init).not.toHaveBeenCalled();
   expect(ph.capture).not.toHaveBeenCalled();
 
-  await act(async () => clearConsent());
+  await act(async () => { clearConsent(); });
   await press(getButton('Aceptar'));
   await vi.waitFor(() => expect(ph.init).toHaveBeenCalledTimes(1));
   trackRideRated('ride-2', 4);

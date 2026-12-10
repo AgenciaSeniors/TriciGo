@@ -214,7 +214,7 @@ describe('/book, ride_requested in PostHog', () => {
     stored('all');
     const request = await openMotoRide();
     await waitFor(() => expect(ph.init).toHaveBeenCalledTimes(1), WAIT_MS);
-    await act(async () => clearConsent());
+    await act(async () => { clearConsent(); });
     await waitFor(() => expect(ph.reset).toHaveBeenCalled(), WAIT_MS);
 
     await book(request);

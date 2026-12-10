@@ -50,7 +50,9 @@
     "current_all": "You accepted the analytics cookies.",
     "current_essential": "You chose essential cookies only.",
     "current_none": "You have not chosen yet: we only use the essential ones.",
-    "change": "Change my choice"
+    "change": "Change my choice",
+    "not_saved": "Your browser did not let us save your choice. Until it does, we only use essential cookies.",
+    "not_saved_close": "Got it"
   },
   "support": {
     "title": "Support",

@@ -91,7 +91,11 @@ interface Run {
 let current: Run | null = null;
 let runs = 0;
 
-/** Asked before every capture and every request: the answer may have changed in another tab. */
+/**
+ * May this run measure now? Asked before init, before every capture, identify
+ * and reset, and again before every request: the stored answer may have changed
+ * in another tab. `grant` is only what the stored value is compared with.
+ */
 function isAllowed(run: Run): boolean {
   return run === current && analyticsGrant() === run.grant;
 }
@@ -135,10 +139,15 @@ async function launch(run: Run, settings: PosthogSettings, load: PosthogLoader):
       `web_${++runs}`,
     );
     run.posthog = ph;
+    /** Uses PostHog if it may; if not, turns it off and deletes what it stored. */
+    const ifAllowed = (use: () => void) => {
+      if (isAllowed(run)) use();
+      else if (run === current) stopWebAnalytics();
+    };
     initAnalytics({
-      capture: (event, properties) => ph.capture(event, properties),
-      identify: (userId, traits) => ph.identify(userId, traits),
-      reset: () => ph.reset(),
+      capture: (event, properties) => ifAllowed(() => ph.capture(event, properties)),
+      identify: (userId, traits) => ifAllowed(() => ph.identify(userId, traits)),
+      reset: () => ifAllowed(() => ph.reset()),
     });
     return true;
   } catch {

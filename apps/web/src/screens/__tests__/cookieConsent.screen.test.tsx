@@ -107,7 +107,7 @@ describe('cookie banner', () => {
     expect(queryAllButtons('Aceptar')).toHaveLength(0);
     expect(analytics.start).toHaveBeenCalledTimes(1);
 
-    await act(async () => clearConsent());
+    await act(async () => { clearConsent(); });
     await flush();
     expect(screenText()).toContain('Cookies en TriciGo');
     expect(analytics.stop).toHaveBeenCalledTimes(1);
@@ -118,8 +118,19 @@ describe('cookie banner', () => {
     await renderScreen(CookieConsent);
     await press(getButton('Aceptar'));
     expect(analytics.start).toHaveBeenCalledTimes(1);
-    await act(async () => clearConsent());
+    analytics.stop.mockClear();
+    await act(async () => { clearConsent(); });
     expect(analytics.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('a start that ends after the answer was taken back turns nothing on', async () => {
+    let end!: (on: boolean) => void;
+    analytics.start.mockImplementationOnce(() => new Promise<boolean>((resolve) => { end = resolve; }));
+    await renderScreen(CookieConsent);
+    await press(getButton('Aceptar'));
+    await act(async () => { clearConsent(); });
+    await act(async () => end(true));
+    expect(shared.trackEvent).not.toHaveBeenCalled();
   });
 
   it('a stored "essential" keeps PostHog off without asking', async () => {
@@ -287,36 +298,70 @@ describe('the same choice in every tab', () => {
   });
 });
 
-describe('when the browser blocks the storage', () => {
-  it('the answer holds for this page, and coming back to it does not lose it', async () => {
-    const blocked = () => { throw new DOMException('blocked', 'SecurityError'); };
-    const spies = (['getItem', 'setItem', 'removeItem'] as const).map((m) => vi.spyOn(Storage.prototype, m).mockImplementation(blocked));
+describe('when the browser does not let us store the answer', () => {
+  function breakStorage(...methods: ('getItem' | 'setItem' | 'removeItem')[]) {
+    const spies = methods.map((m) =>
+      vi.spyOn(Storage.prototype, m).mockImplementation(() => { throw new DOMException('blocked', 'SecurityError'); }),
+    );
+    return () => spies.forEach((spy) => spy.mockRestore());
+  }
+
+  it.each(['Aceptar', 'Solo esenciales'])('"%s": the banner says so, PostHog stays off and it can be closed', async (button) => {
+    const fix = breakStorage('getItem', 'setItem', 'removeItem');
     try {
       await renderScreen(CookieConsent);
-      await press(getButton('Aceptar'));
-      expect(analytics.start).toHaveBeenCalledTimes(1);
-      await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
-      expect(analytics.stop).not.toHaveBeenCalled();
-      await act(async () => clearConsent());
-      expect(analytics.stop).toHaveBeenCalledTimes(1);
-      expect(getButton('Aceptar')).toBeTruthy();
+      await press(getButton(button));
+      expect(screenText()).toContain('Tu navegador no nos dejó guardar tu elección. Mientras tanto, solo usamos las cookies esenciales.');
+      expect(analytics.start).not.toHaveBeenCalled();
+      await press(getButton('Entendido'));
+      expect(screenText()).toBe('');
+      expect(analyticsGrant()).toBeNull();
     } finally {
-      spies.forEach((s) => s.mockRestore());
+      fix();
     }
   });
 
-  it('a stored "Aceptar" that cannot be deleted stops counting when it is withdrawn', async () => {
-    localStorage.setItem(CONSENT_STORAGE_KEY, JSON.stringify({ v: 1, choice: 'all', at: '2026-12-01T00:00:00.000Z' }));
+  it('a full storage that works again later does not bring an unsaved "Aceptar" back', async () => {
+    const fix = breakStorage('setItem');
     await renderScreen(CookieConsent);
-    const spy = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => { throw new DOMException('blocked', 'SecurityError'); });
+    await press(getButton('Aceptar'));
+    fix();
+    await inAnotherTab(() => stored('essential'));
+    await inAnotherTab(() => localStorage.removeItem(CONSENT_STORAGE_KEY));
+    expect(analytics.start).not.toHaveBeenCalled();
+    expect(getButton('Aceptar')).toBeTruthy();
+  });
+
+  it('a withdrawal that cannot be stored stops PostHog, and /cookies says it was not saved', async () => {
+    stored('all');
+    await renderScreen(Both);
+    expect(analytics.stop).not.toHaveBeenCalled();
+    const fix = breakStorage('setItem', 'removeItem');
     try {
-      await act(async () => clearConsent());
+      await press(getButton('Cambiar mi elección'));
+      expect(analytics.stop).toHaveBeenCalledTimes(1);
+      expect(analytics.start).toHaveBeenCalledTimes(1);
+      expect(screenText()).toContain('Tu navegador no nos dejó guardar tu elección.');
+      expect(analyticsGrant()).toBeNull();
     } finally {
-      spy.mockRestore();
+      fix();
     }
-    expect(readConsent()).toBeNull();
-    expect(analyticsGrant()).toBeNull();
-    expect(analytics.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['en', 'Accept', 'Your browser did not let us save your choice.', 'Got it'],
+    ['pt', 'Aceitar', 'Seu navegador não nos deixou salvar sua escolha.', 'Entendi'],
+  ])('says it in %s too', async (language, accept, notSaved, close) => {
+    await i18n.changeLanguage(language);
+    const fix = breakStorage('setItem');
+    try {
+      await renderScreen(CookieConsent);
+      await press(getButton(accept));
+      expect(screenText()).toContain(notSaved);
+      expect(getButton(close)).toBeTruthy();
+    } finally {
+      fix();
+    }
   });
 });
 
