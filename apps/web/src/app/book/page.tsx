@@ -6,8 +6,8 @@ import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { BOOK_SIGNED_OUT_TARGET } from '@/lib/bookSignedOutRedirect';
 import { useTranslation } from '@tricigo/i18n';
-import { formatTRC, formatTRCasUSD, formatCUP, findNearestPreset, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText } from '@tricigo/utils';
-import type { LocationPreset, VehicleCargoCapabilities } from '@tricigo/utils';
+import { formatTRC, formatTRCasUSD, formatCUP, fetchMultiStopRoute, findNearestPreset, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText } from '@tricigo/utils';
+import type { DeliveryFormProblem, LocationPreset, VehicleCargoCapabilities } from '@tricigo/utils';
 import { rideService, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, type SignupPromotion } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug, PaymentMethod, NearbyVehicle, VehicleType, CorporateAccount, PackageCategory, RidePreferences } from '@tricigo/types';
 import { useGeolocation } from '../../hooks/useGeolocation';
@@ -61,6 +61,18 @@ const SERVICE_TYPE_KEYS: { slug: ServiceTypeSlug; abbr: string; label: string; d
 ];
 
 type SelectionStep = 'pickup' | 'dropoff' | 'done';
+
+/** What stopped a delivery request, said next to the field to fix (F32). */
+type DeliveryErrorField = DeliveryFormProblem['field'] | 'vehicle';
+const DELIVERY_FIELD_IDS: Record<DeliveryErrorField, string> = {
+  description: 'delivery-description',
+  recipient_name: 'delivery-recipient-name',
+  recipient_phone: 'delivery-recipient-phone',
+  weight: 'delivery-weight',
+  measures: 'delivery-length',
+  vehicle: 'delivery-vehicle',
+};
+const DELIVERY_ERROR_ID = 'delivery-field-error';
 
 /** How old the delivery vehicle capabilities can be before the tab re-reads them on focus. */
 const CARGO_CAPS_MAX_AGE_MS = 60_000;
@@ -207,6 +219,9 @@ export default function BookPage() {
       .then((v) => { const n = v != null ? parseFloat(v) : NaN; if (Number.isFinite(n) && n > 0) setSharePct(n); })
       .catch(() => { /* keep fallback 7% */ });
   }, []);
+  // A code the rider brought (a link, or a promotion tapped below the form). It
+  // only applies once there is a price, so the top of the page says it is there (F38).
+  const [readyPromo, setReadyPromo] = useState<string | null>(null);
   // Pre-fill the promo field from a /promo/<code> deep link (?promo=) or a
   // pending code stashed by /promo/<code> for a guest who then logged in. The
   // rider taps "Aplicar" once a fare estimate exists (validation needs a fare).
@@ -217,7 +232,10 @@ export default function BookPage() {
         || sessionStorage.getItem('tricigo_pending_promo');
       if (pending) sessionStorage.removeItem('tricigo_pending_promo');
     } catch { /* ignore */ }
-    if (pending) setPromoCode(pending.trim());
+    if (pending) {
+      setPromoCode(pending.trim());
+      setReadyPromo(pending.trim());
+    }
   }, []);
   // 00665: the promotion of the code the user registered with. Loaded after the
   // ?promo= / pending-link prefill above, so a code from a link always wins.
@@ -246,6 +264,10 @@ export default function BookPage() {
     : 0;
   const promoDiscountCup = promoResult?.valid ? Math.max(0, promoResult.discount ?? 0) : 0;
   const displayFareCup = Math.max((selectedEstimate?.estimated_fare_cup ?? 0) - promoDiscountCup - shareDiscountCup, 0);
+  // The rows of the fare summary: they add up to displayFareCup.
+  const fullFareCup = selectedEstimate?.estimated_fare_cup ?? 0;
+  const promoRowCup = Math.min(promoDiscountCup, fullFareCup);
+  const shareRowCup = Math.min(shareDiscountCup, fullFareCup - promoRowCup);
   const displayFareTrc = (promoDiscountCup > 0 || shareDiscountCup > 0) ? undefined : (selectedEstimate?.estimated_fare_trc ?? undefined);
 
   /* ─── Schedule a future ride (parity con app móvil) ─── */
@@ -281,6 +303,7 @@ export default function BookPage() {
   // read arrives, or if it fails, nothing is blocked: the server still filters.
   // A failed refresh keeps the last list.
   const [cargoCaps, setCargoCaps] = useState<VehicleCargoCapabilities[] | null>(null);
+  const [cargoCapsFailed, setCargoCapsFailed] = useState(false);
   const cargoCapsReadAt = useRef(0);
   const [cargoCapsTick, setCargoCapsTick] = useState(0);
   useEffect(() => {
@@ -292,8 +315,10 @@ export default function BookPage() {
         if (!alive) return;
         cargoCapsReadAt.current = Date.now();
         setCargoCaps(caps);
+        setCargoCapsFailed(false);
       })
-      .catch(() => { /* unknown: keep what we had (null blocks nothing) */ });
+      // Unknown: keep what we had (null blocks nothing), and say so on screen.
+      .catch(() => { if (alive) setCargoCapsFailed(true); });
     return () => { alive = false; };
   }, [serviceType, cargoCapsTick]);
   useEffect(() => {
@@ -315,6 +340,16 @@ export default function BookPage() {
     [cargoCaps, deliveryDetails],
   );
   const deliveryLang = reasonLang(i18n.language);
+
+  const [deliveryError, setDeliveryError] = useState<{ field: DeliveryErrorField; message: string } | null>(null);
+  // Fixing anything in the form clears it.
+  useEffect(() => { setDeliveryError(null); }, [deliveryDetails, deliveryVehicle, serviceType]);
+  useEffect(() => {
+    if (!deliveryError) return;
+    const field = document.getElementById(DELIVERY_FIELD_IDS[deliveryError.field]);
+    field?.focus({ preventScroll: true });
+    field?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+  }, [deliveryError]);
 
   /* ─── Nearby vehicles state ─── */
   const [nearbyVehicles, setNearbyVehicles] = useState<NearbyVehicle[]>([]);
@@ -537,26 +572,29 @@ export default function BookPage() {
     return paymentMethod === 'tricicoin' ? (est.estimated_fare_trc ?? est.estimated_fare_cup) : est.estimated_fare_cup;
   }
 
-  /* ─── Route helper ─── */
-  async function loadRoute(from: LocationPreset, to: LocationPreset) {
-    setRouteLoading(true);
+  /* ─── Route: through the stops, in order (F31) ─── */
+  useEffect(() => {
     setRouteCoords(null);
     setRouteInfo(null);
-    try {
-      const result = await fetchRoute(
-        { lat: from.latitude, lng: from.longitude },
-        { lat: to.latitude, lng: to.longitude },
-      );
-      if (result) {
+    if (!pickup || !dropoff) {
+      setRouteLoading(false);
+      return;
+    }
+    // A newer pickup, destination or stop drops this answer.
+    let current = true;
+    setRouteLoading(true);
+    const points = [pickup, ...waypoints, dropoff].map((p) => ({ lat: p.latitude, lng: p.longitude }));
+    (points.length > 2 ? fetchMultiStopRoute(points) : fetchRoute(points[0]!, points[1]!))
+      .then((result) => {
+        if (!current || !result) return;
         setRouteCoords(result.coordinates);
         setRouteInfo({ distance_m: result.distance_m, duration_s: result.duration_s });
-      }
-    } catch {
-      // Fallback: straight line will be shown
-    } finally {
-      setRouteLoading(false);
-    }
-  }
+      })
+      .catch(() => { /* the map draws straight lines */ })
+      .finally(() => { if (current) setRouteLoading(false); });
+    return () => { current = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickup?.latitude, pickup?.longitude, dropoff?.latitude, dropoff?.longitude, waypoints]);
 
   /* ─── Map handlers ─── */
   function handleSetPickup(loc: LocationPreset) {
@@ -574,9 +612,6 @@ export default function BookPage() {
         if (geoId !== pickupGeoIdRef.current) return; // Discard stale result
         if (addr) setPickupAddress(addr);
       });
-    }
-    if (dropoff) {
-      loadRoute(loc, dropoff);
     }
     setFlyToTarget({ latitude: loc.latitude, longitude: loc.longitude });
   }
@@ -597,10 +632,6 @@ export default function BookPage() {
         if (addr) setDropoffAddress(addr);
       });
     }
-    // Fetch route if pickup already set
-    if (pickup) {
-      loadRoute(pickup, loc);
-    }
     setFlyToTarget({ latitude: loc.latitude, longitude: loc.longitude });
   }
 
@@ -619,8 +650,6 @@ export default function BookPage() {
     setAllEstimates({});
     setPickupAddress(null);
     setDropoffAddress(null);
-    setRouteCoords(null);
-    setRouteInfo(null);
     setSelectionStep('pickup');
     setWaypoints([]);
     // 00665: the server applies the signup promotion anyway, so it goes back in
@@ -645,8 +674,6 @@ export default function BookPage() {
     setDropoffAddress(tempPickupAddr);
     setEstimate(null);
     setAllEstimates({});
-    setRouteCoords(null);
-    setRouteInfo(null);
   }
 
   async function handleUseMyLocation() {
@@ -875,14 +902,16 @@ export default function BookPage() {
           : problem.code === 'invalid' && problem.field === 'recipient_name'
             ? t('book.delivery_name_too_long', { max: DELIVERY_MAX_RECIPIENT_NAME, defaultValue: 'El nombre puede tener hasta {{max}} caracteres.' })
             : null;
-        setError(tooLong ?? messages[problem.field]);
+        setError(null);
+        setDeliveryError({ field: problem.field, message: tooLong ?? messages[problem.field] });
         return;
       }
       // The vehicle stays selected when a new weight, measure or category
       // rules it out: say so instead of booking a delivery nobody is offered.
       const chosen = deliveryOptions.find((o) => o.type === serviceTypeToVehicleType(deliveryVehicle));
       if (blockedReason(chosen, deliveryLang)) {
-        setError(t('book.delivery_vehicle_blocked', { defaultValue: 'Ese vehículo no puede llevar este paquete. Elige otro.' }));
+        setError(null);
+        setDeliveryError({ field: 'vehicle', message: t('book.delivery_vehicle_blocked', { defaultValue: 'Ese vehículo no puede llevar este paquete. Elige otro.' }) });
         return;
       }
     }
@@ -1103,9 +1132,24 @@ export default function BookPage() {
     );
   }
 
+  // By the request button, inline and in the bar fixed on a phone: an error in
+  // the middle of the page was hidden behind that bar (F32).
+  const requestNotices = (
+    <>
+      {error && (
+        <p role="alert" style={{ margin: '0 0 0.5rem', color: 'var(--error)', fontSize: '0.875rem', fontWeight: 600, textAlign: 'center' }}>
+          {error}
+        </p>
+      )}
+      {walletShort && (
+        <WalletShortNotice onRecharge={() => router.push('/wallet')} onPayCash={() => setPaymentMethod('cash')} />
+      )}
+    </>
+  );
+
   return (
     <main className="page-main">
-      <div className="page-container">
+      <div className="page-container page-container--book">
         <Link
           href="/"
           aria-label="Volver al inicio"
@@ -1126,12 +1170,20 @@ export default function BookPage() {
         </h1>
         <p style={{ color: 'var(--text-tertiary)', marginBottom: '1.5rem' }}>{t('book.subtitle')}</p>
 
+        {readyPromo && promoCode === readyPromo && !promoResult && (
+          <p role="status" style={{ margin: '0 0 1rem', padding: '0.75rem', borderRadius: '0.75rem', border: '1px solid var(--primary)', background: 'var(--bg-card)', fontSize: '0.875rem', color: 'var(--text-primary)' }}>
+            {t('book.promo_ready', { code: readyPromo })}
+          </p>
+        )}
+
         {/* Incoming fare-split invites (parity con SplitInviteCard del home
             móvil) — polls getMySplitInvites; accept/decline inline. */}
         <SplitInviteBanner userId={user?.id ?? null} />
 
+        {/* On a desktop: the map on the left, the form on the right (V09). */}
+        <div className="book-layout">
         {/* ═══ Address Autocomplete (WF-2) ═══ */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '1rem' }}>
+        <div className="book-addresses" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '1rem' }}>
           <AddressAutocomplete
             label={t('web.address_origin', { defaultValue: 'Origen' })}
             placeholder={t('book.pickup_placeholder', { defaultValue: '¿Dónde te recogemos?' })}
@@ -1152,8 +1204,6 @@ export default function BookPage() {
               // allEstimates feeds selectedEstimate — without clearing it the
               // old fare card stayed visible and the CTA was enabled but dead.
               setAllEstimates({});
-              setRouteCoords(null);
-              setRouteInfo(null);
             }}
           />
 
@@ -1206,8 +1256,6 @@ export default function BookPage() {
               // Same as pickup's onClear: selectedEstimate derives from
               // allEstimates, so the stale card survived the clear.
               setAllEstimates({});
-              setRouteCoords(null);
-              setRouteInfo(null);
             }}
           />
         </div>
@@ -1216,8 +1264,10 @@ export default function BookPage() {
             AddressAutocomplete dropdown (predictions prop), like the client. */}
 
         {/* ═══ MAP ═══ */}
+        <div className="book-map">
         <BookingMap
           pickup={pickup}
+          waypoints={waypoints}
           dropoff={dropoff}
           userLocation={userLocation}
           onSetPickup={handleSetPickup}
@@ -1261,6 +1311,9 @@ export default function BookPage() {
             {t('book.map_reset')}
           </button>
 
+        </div>
+
+        <div className="book-details">
         {/* ═══ Selected locations summary ═══ */}
         {(pickup || dropoff) && (
           <div
@@ -1470,10 +1523,8 @@ export default function BookPage() {
                   textAlign: 'center',
                 }}
               >
-                {t('book.route_info', {
-                  distance: (routeInfo.distance_m / 1000).toFixed(1),
-                  duration: Math.round(routeInfo.duration_s / 60),
-                })}
+                {/* No minutes: these are a car's, and each vehicle says its own below. */}
+                {t('book.route_distance', { distance: (routeInfo.distance_m / 1000).toFixed(1) })}
               </div>
             )}
           </div>
@@ -1494,7 +1545,8 @@ export default function BookPage() {
                   const isSelected = serviceType === svc.slug;
                   const isLoading = estimateLoading && !est;
                   const vt = serviceTypeToVehicleType(svc.slug) as VehicleType | null;
-                  const pickupEta = vt ? etaByType[vt] : null;
+                  // Moto Deportiva has one rider: the nearest moto is someone else's.
+                  const pickupEta = vt && svc.slug !== 'moto_deportiva' ? etaByType[vt] : null;
                   const motoLocked = svc.slug === 'moto_deportiva' && (!motoCard.requestable || motoModeBlocked);
 
                   return (
@@ -1531,7 +1583,7 @@ export default function BookPage() {
                             {isMensajeria ? 'Según vehículo' : svc.desc}
                             {pickupEta != null && (
                               <span style={{ color: '#16a34a', fontWeight: 600, marginLeft: 6 }}>
-                                · {pickupEta} min
+                                · {t('book.pickup_eta', { min: pickupEta })}
                               </span>
                             )}
                           </div>
@@ -1568,7 +1620,7 @@ export default function BookPage() {
                               {formatPrice(est.estimated_fare_cup, est.estimated_fare_trc)}
                             </div>
                             <div style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)' }}>
-                              ~{Math.ceil((est.estimated_duration_s || 0) / 60)} min viaje
+                              {t('book.trip_duration', { min: Math.ceil((est.estimated_duration_s || 0) / 60) })}
                             </div>
                           </>
                         ) : (
@@ -1585,7 +1637,6 @@ export default function BookPage() {
           {/* ═══ Delivery form (when mensajeria selected) ═══ */}
           {serviceType === 'mensajeria' && (() => {
             const nameEmpty = !deliveryDetails.recipient_name.trim();
-            const phoneEmpty = !deliveryDetails.recipient_phone.trim();
             const phoneInvalid = deliveryDetails.recipient_phone.trim().length > 0 && !isValidRecipientPhone(deliveryDetails.recipient_phone);
             const inputBase = {
               width: '100%', padding: '0.6rem 0.75rem', borderRadius: '0.6rem',
@@ -1600,6 +1651,12 @@ export default function BookPage() {
               { value: 'paquete_grande', icon: '📫', label: t('book.delivery_cat_paquete_grande', { defaultValue: 'Grande' }) },
               { value: 'fragil', icon: '⚠️', label: t('book.delivery_cat_fragil', { defaultValue: 'Frágil' }) },
             ];
+            const errorAt = (field: DeliveryErrorField) => deliveryError?.field === field;
+            const borderAt = (field: DeliveryErrorField, bad = false) => ({ border: bad || errorAt(field) ? '2px solid #ef4444' : '1px solid var(--border)' });
+            const invalidAt = (field: DeliveryErrorField) => (errorAt(field) ? { 'aria-invalid': true, 'aria-describedby': DELIVERY_ERROR_ID } : {});
+            const fieldError = (field: DeliveryErrorField) => errorAt(field) && (
+              <p id={DELIVERY_ERROR_ID} role="alert" style={{ margin: '0.25rem 0 0', fontSize: '0.8rem', fontWeight: 600, color: '#dc2626' }}>{deliveryError?.message}</p>
+            );
             return (
             <div style={{
               marginBottom: '1rem', padding: '1.25rem', borderRadius: '0.85rem',
@@ -1613,7 +1670,7 @@ export default function BookPage() {
                 </div>
               </div>
               {/* Vehicle selector for delivery */}
-              <div style={{ marginBottom: '0.75rem' }}>
+              <div id={DELIVERY_FIELD_IDS.vehicle} tabIndex={-1} style={{ marginBottom: '0.75rem', outline: 'none' }}>
                 <label style={labelStyle}>{t('book.delivery_choose_vehicle', { defaultValue: 'Vehículo para el envío' })} *</label>
                 <DeliveryVehiclePicker
                   selected={deliveryVehicle}
@@ -1626,6 +1683,10 @@ export default function BookPage() {
                   }}
                   noVehicleFitsText={t('book.delivery_no_vehicle_fits', { defaultValue: 'Ningún vehículo puede llevar este paquete. Revisa el peso, las medidas o la categoría.' })}
                 />
+                {fieldError('vehicle')}
+                {cargoCapsFailed && cargoCaps === null && (
+                  <p role="status" style={{ margin: '0.35rem 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{t('book.delivery_caps_unknown')}</p>
+                )}
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                 {/* Recipient row */}
@@ -1635,17 +1696,21 @@ export default function BookPage() {
                     <input id="delivery-recipient-name" type="text" value={deliveryDetails.recipient_name} maxLength={DELIVERY_MAX_RECIPIENT_NAME}
                       onChange={(e) => setDeliveryDetails(d => ({ ...d, recipient_name: e.target.value }))}
                       placeholder={t('book.delivery_recipient_name_ph', { defaultValue: 'Nombre completo' })}
-                      style={{ ...inputBase, border: nameEmpty && deliveryDetails.recipient_phone ? '2px solid #ef4444' : '1px solid var(--border)' }}
+                      {...invalidAt('recipient_name')}
+                      style={{ ...inputBase, ...borderAt('recipient_name', nameEmpty && !!deliveryDetails.recipient_phone) }}
                     />
+                    {fieldError('recipient_name')}
                   </div>
                   <div style={{ flex: 1 }}>
                     <label htmlFor="delivery-recipient-phone" style={labelStyle}>{t('book.delivery_recipient_phone', { defaultValue: 'Teléfono' })} *</label>
                     <input id="delivery-recipient-phone" type="tel" value={deliveryDetails.recipient_phone}
                       onChange={(e) => setDeliveryDetails(d => ({ ...d, recipient_phone: e.target.value }))}
                       placeholder="+53 5XXXXXXX o 6XXXXXXX"
-                      style={{ ...inputBase, border: phoneInvalid ? '2px solid #ef4444' : '1px solid var(--border)' }}
+                      {...invalidAt('recipient_phone')}
+                      style={{ ...inputBase, ...borderAt('recipient_phone', phoneInvalid) }}
                     />
-                    {phoneInvalid && <span style={{ fontSize: '0.65rem', color: '#ef4444' }}>{t('book.delivery_phone_invalid', { defaultValue: 'Número inválido' })}</span>}
+                    {fieldError('recipient_phone')}
+                    {phoneInvalid && !errorAt('recipient_phone') && <span style={{ fontSize: '0.65rem', color: '#ef4444' }}>{t('book.delivery_phone_invalid', { defaultValue: 'Número inválido' })}</span>}
                   </div>
                 </div>
                 {/* Package category chips */}
@@ -1674,38 +1739,44 @@ export default function BookPage() {
                     <input id="delivery-description" type="text" value={deliveryDetails.package_description} maxLength={DELIVERY_MAX_DESCRIPTION}
                       onChange={(e) => setDeliveryDetails(d => ({ ...d, package_description: e.target.value }))}
                       placeholder={t('book.delivery_description_ph', { defaultValue: '¿Qué envías?' })}
-                      style={{ ...inputBase, border: '1px solid var(--border)' }}
+                      {...invalidAt('description')}
+                      style={{ ...inputBase, ...borderAt('description') }}
                     />
+                    {fieldError('description')}
                   </div>
                   <div style={{ flex: 1 }}>
                     <label htmlFor="delivery-weight" style={labelStyle}>{t('book.delivery_weight', { defaultValue: 'Peso (kg)' })}</label>
                     <input id="delivery-weight" type="number" value={deliveryDetails.estimated_weight_kg}
                       onChange={(e) => setDeliveryDetails(d => ({ ...d, estimated_weight_kg: e.target.value }))}
                       placeholder="0.5" min="0.1" step="0.1"
-                      style={{ ...inputBase, border: '1px solid var(--border)' }}
+                      {...invalidAt('weight')}
+                      style={{ ...inputBase, ...borderAt('weight') }}
                     />
+                    {fieldError('weight')}
                   </div>
                 </div>
                 {/* Package dimensions (cm) — optional */}
                 <div>
                   <label style={labelStyle}>{t('book.delivery_dimensions', { defaultValue: 'Dimensiones (cm) — opcional' })}</label>
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.25rem' }}>
-                    <input type="number" value={deliveryDetails.package_length_cm}
+                    <input id={DELIVERY_FIELD_IDS.measures} type="number" value={deliveryDetails.package_length_cm}
                       onChange={(e) => setDeliveryDetails(d => ({ ...d, package_length_cm: e.target.value }))}
                       placeholder="Largo" min="1" step="1" aria-label="Largo en cm"
-                      style={{ ...inputBase, marginTop: 0, border: '1px solid var(--border)' }}
+                      {...invalidAt('measures')}
+                      style={{ ...inputBase, marginTop: 0, ...borderAt('measures') }}
                     />
                     <input type="number" value={deliveryDetails.package_width_cm}
                       onChange={(e) => setDeliveryDetails(d => ({ ...d, package_width_cm: e.target.value }))}
                       placeholder="Ancho" min="1" step="1" aria-label="Ancho en cm"
-                      style={{ ...inputBase, marginTop: 0, border: '1px solid var(--border)' }}
+                      style={{ ...inputBase, marginTop: 0, ...borderAt('measures') }}
                     />
                     <input type="number" value={deliveryDetails.package_height_cm}
                       onChange={(e) => setDeliveryDetails(d => ({ ...d, package_height_cm: e.target.value }))}
                       placeholder="Alto" min="1" step="1" aria-label="Alto en cm"
-                      style={{ ...inputBase, marginTop: 0, border: '1px solid var(--border)' }}
+                      style={{ ...inputBase, marginTop: 0, ...borderAt('measures') }}
                     />
                   </div>
+                  {fieldError('measures')}
                 </div>
                 {/* Instructions */}
                 <div>
@@ -1753,21 +1824,6 @@ export default function BookPage() {
             );
           })()}
 
-          {/* ═══ Error message ═══ */}
-          {error && (
-            <p
-              role="alert"
-              aria-live="assertive"
-              style={{
-                color: 'var(--primary-dark)',
-                fontSize: '0.875rem',
-                textAlign: 'center',
-              }}
-            >
-              {error}
-            </p>
-          )}
-
           {/* ═══ Fare estimate card ═══ */}
             <div
               className="booking-estimate-card"
@@ -1781,7 +1837,7 @@ export default function BookPage() {
             >
               {!selectedEstimate && (
                 <div style={{ textAlign: 'center', padding: '0.5rem 0', fontSize: '0.85rem', color: 'var(--text-tertiary)' }}>
-                  Selecciona origen y destino para ver el estimado
+                  {t('book.see_estimate_hint')}
                 </div>
               )}
               {selectedEstimate && (
@@ -1797,45 +1853,37 @@ export default function BookPage() {
                 <span style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
                   {t('book.estimated_fare')}
                 </span>
-                <div style={{ textAlign: 'right' }}>
-                  {promoResult?.valid && promoResult.discount > 0 ? (
-                    <>
-                      <span style={{ fontSize: '1rem', fontWeight: 600, color: 'var(--text-tertiary)', textDecoration: 'line-through', marginRight: '0.5rem' }}>
-                        {formatPrice(selectedEstimate?.estimated_fare_cup ?? 0, selectedEstimate?.estimated_fare_trc)}
-                      </span>
-                      <span style={{ fontSize: '1.5rem', fontWeight: 800, color: '#22c55e', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
-                        {paymentMethod === 'tricicoin' && <img src="/images/coins/tricoin-small.png" alt="TriciCoin" style={{ width: 36, height: 36 }} />}
-                        {/* displayFareCup already subtracts promo AND shared-ride
-                            discount, matching the Solicitar button (was promo-only). */}
-                        {formatPrice(displayFareCup)}
-                      </span>
-                    </>
-                  ) : (
-                    <span style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--primary)', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
-                      {paymentMethod === 'tricicoin' && <img src="/images/coins/tricoin-small.png" alt="TriciCoin" style={{ width: 36, height: 36 }} />}
-                      {/* displayFareCup/Trc subtract the shared-ride discount so
-                          the headline reconciles with the Solicitar button. */}
-                      {formatPrice(displayFareCup, displayFareTrc)}
-                    </span>
-                  )}
-                </div>
+                <span style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--primary)', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                  {paymentMethod === 'tricicoin' && <img src="/images/coins/tricoin-small.png" alt="TriciCoin" style={{ width: 36, height: 36 }} />}
+                  {/* The price of the Solicitar button: discounts already off. */}
+                  {formatPrice(displayFareCup, displayFareTrc)}
+                </span>
               </div>
+              {/* With a discount, the rows that lead to that price (D14). */}
+              {(promoRowCup > 0 || shareRowCup > 0) && (
+                <dl style={{ margin: '0 0 0.75rem', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                  {[
+                    { label: t('book.fare_row'), value: formatPrice(fullFareCup) },
+                    ...(promoRowCup > 0 ? [{ label: t('book.discount_row'), value: `-${formatPrice(promoRowCup)}` }] : []),
+                    ...(shareRowCup > 0 ? [{ label: t('book.share_row'), value: `-${formatPrice(shareRowCup)}` }] : []),
+                  ].map((row) => (
+                    <div key={row.label} style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.2rem' }}>
+                      <dt>{row.label}</dt>
+                      <dd style={{ margin: 0 }}>{row.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
               <div
                 className="booking-fare-details"
                 style={{ display: 'flex', gap: '1rem', fontSize: '0.8rem', color: 'var(--text-secondary)', flexWrap: 'wrap' }}
               >
-                <span>{((selectedEstimate?.estimated_distance_m ?? 0) / 1000).toFixed(1)} km</span>
-                <span>{Math.round((selectedEstimate?.estimated_duration_s ?? 0) / 60)} min</span>
-                <span style={{ color: 'var(--text-tertiary)' }}>
-                  {/* Live rate from the estimate (exchange_rates table) — the
-                      old hardcoded ÷300 contradicted the "1 USD = X CUP" line
-                      printed below (real rate ~640). */}
-                  ~${((selectedEstimate?.estimated_fare_cup ?? 0) / (selectedEstimate?.exchange_rate_usd_cup || 300)).toFixed(2)} USD
-                </span>
-                <span style={{ color: 'var(--text-tertiary)' }}>
-                  {'\u2248'} {formatPrice(selectedEstimate?.estimated_fare_cup ?? 0, selectedEstimate?.estimated_fare_trc)}
-                </span>
-                {(selectedEstimate?.surge_multiplier ?? 0) > 1 && (
+                <span>{(selectedEstimate.estimated_distance_m / 1000).toFixed(1)} km</span>
+                <span>{t('book.trip_duration', { min: Math.ceil((selectedEstimate.estimated_duration_s || 0) / 60) })}</span>
+                {(selectedEstimate.exchange_rate_usd_cup ?? 0) > 0 && (
+                  <span>~{formatTRCasUSD(displayFareCup, selectedEstimate.exchange_rate_usd_cup)} USD</span>
+                )}
+                {(selectedEstimate.surge_multiplier ?? 0) > 1 && (
                   <span
                     style={{
                       color: 'white',
@@ -1846,20 +1894,10 @@ export default function BookPage() {
                       fontSize: '0.7rem',
                     }}
                   >
-                    {(selectedEstimate?.surge_multiplier ?? 0).toFixed(1)}x {t('book.surge_active', { defaultValue: 'mal tiempo' })}
+                    {selectedEstimate.surge_multiplier.toFixed(1)}x {t('book.surge_active', { defaultValue: 'mal tiempo' })}
                   </span>
                 )}
               </div>
-              {(selectedEstimate?.per_km_rate_cup ?? 0) > 0 && (
-                <p style={{ margin: '0.5rem 0 0', fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
-                  {t('book.per_km_rate', {
-                    rate: formatPrice(selectedEstimate?.per_km_rate_cup ?? 0),
-                  })}
-                </p>
-              )}
-              <p style={{ margin: '0.25rem 0 0', fontSize: '0.7rem', color: 'var(--text-tertiary)' }}>
-                1 USD = {selectedEstimate?.exchange_rate_usd_cup ?? 0} CUP
-              </p>
 
               {/* Corporate account selector */}
               {corporateAccounts.length > 0 && (
@@ -1942,6 +1980,7 @@ export default function BookPage() {
                     aria-pressed={paymentMethod === 'cash'}
                     style={{
                       flex: 1,
+                      minHeight: 44,
                       padding: '0.5rem',
                       borderRadius: '0.5rem',
                       border:
@@ -1963,6 +2002,7 @@ export default function BookPage() {
                     aria-pressed={paymentMethod === 'tricicoin'}
                     style={{
                       flex: 1,
+                      minHeight: 44,
                       padding: '0.5rem',
                       borderRadius: '0.5rem',
                       border:
@@ -1979,7 +2019,7 @@ export default function BookPage() {
                       gap: '0.35rem',
                     }}
                   >
-                    <img src="/images/coins/tricoin-small.png" alt="" style={{ width: 32, height: 32 }} />
+                    <img src="/images/coins/tricoin-small.png" alt="" style={{ width: 24, height: 24 }} />
                     {t('book.payment_tricicoin')}
                   </button>
                   <button
@@ -1989,6 +2029,7 @@ export default function BookPage() {
                     aria-pressed={paymentMethod === 'mixed'}
                     style={{
                       flex: 1,
+                      minHeight: 44,
                       padding: '0.5rem',
                       borderRadius: '0.5rem',
                       border:
@@ -2027,7 +2068,8 @@ export default function BookPage() {
                     />
                     <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', textAlign: 'center', margin: '0.35rem 0 0' }}>
                       {(() => {
-                        const totalFare = selectedEstimate.estimated_fare_cup;
+                        // The split is of what the ride costs: discounts already off.
+                        const totalFare = displayFareCup;
                         const walletPart = Math.round(totalFare * walletRatio);
                         const cashPart = totalFare - walletPart;
                         return t('book.mixed_breakdown', {
@@ -2284,9 +2326,9 @@ export default function BookPage() {
             </div>
           )}
 
-          {walletShort && (
-            <WalletShortNotice onRecharge={() => router.push('/wallet')} onPayCash={() => setPaymentMethod('cash')} />
-          )}
+          {/* A phone shows the bar fixed at the bottom instead (I24). */}
+          <div className="booking-cta-inline">
+          {requestNotices}
 
           {/* Request button with price */}
             <button
@@ -2313,6 +2355,7 @@ export default function BookPage() {
                   : t('book.request_ride', { defaultValue: 'Solicitar viaje' })
               }
             </button>
+          </div>
         </div>
 
         {/* Home dashboard (parity con el home móvil NativeHomeScreen): re-pedir
@@ -2325,8 +2368,15 @@ export default function BookPage() {
               handleSetDropoff(loc);
               if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
+            onSelectService={(service) => {
+              // The page reads ?service= only when it opens, and it is already open (F35).
+              if (!SERVICE_TYPE_KEYS.some((s) => s.slug === service)) return;
+              setServiceType(service as ServiceTypeSlug);
+              if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
             onApplyPromo={(code) => {
               setPromoCode(code.toUpperCase());
+              setReadyPromo(code.toUpperCase());
               promoReqRef.current++;
               setPromoResult(null);
               if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -2334,15 +2384,16 @@ export default function BookPage() {
           />
         )}
 
+        </div>
+        </div>
+
         {/* Spacer for fixed bottom CTA on mobile */}
         <div style={{ height: '5rem' }} className="booking-cta-spacer" />
       </div>
 
       {/* Fixed bottom CTA on mobile */}
         <div className="booking-cta-fixed">
-          {walletShort && (
-            <WalletShortNotice onRecharge={() => router.push('/wallet')} onPayCash={() => setPaymentMethod('cash')} />
-          )}
+          {requestNotices}
           <button
             onClick={handleRequest}
             disabled={isRequesting || !selectedEstimate}
