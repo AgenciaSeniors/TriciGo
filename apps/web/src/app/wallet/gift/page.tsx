@@ -12,10 +12,11 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { walletService, referralService } from '@tricigo/api';
-import { formatTRC, getErrorMessage, newGiftIdempotencyKey } from '@tricigo/utils';
+import { formatTRC, getErrorMessage, isValidContactPhone, newGiftIdempotencyKey } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { QRCodeSVG } from 'qrcode.react';
 import { useAuth } from '../../providers';
+import { redirectToLogin } from '@/lib/loginReturn';
 
 type LookupMode = 'code' | 'phone';
 type Recipient = { id: string; full_name: string };
@@ -38,7 +39,7 @@ export default function GiftPage() {
   const [feedback, setFeedback] = useState<{ kind: 'error' | 'success'; text: string } | null>(null);
 
   useEffect(() => {
-    if (!authLoading && !isAuthenticated) router.replace('/login');
+    if (!authLoading && !isAuthenticated) redirectToLogin(router);
   }, [authLoading, isAuthenticated, router]);
 
   // "Escanear QR" only where the browser can open a camera at all (it cannot
@@ -85,6 +86,7 @@ export default function GiftPage() {
     const q = query.trim();
     if (!q) return;
     if (mode === 'code') { void resolveByCode(q); return; }
+    if (!isValidContactPhone(q)) { setFeedback({ kind: 'error', text: t('errors.contact_phone_invalid') }); return; }
     setSearching(true);
     setRecipient(null);
     try {
@@ -223,9 +225,15 @@ export default function GiftPage() {
               onChange={(e) => setQuery(mode === 'code' ? e.target.value.toUpperCase() : e.target.value)}
               placeholder={mode === 'code' ? t('gift.code_placeholder', { defaultValue: 'Código del amigo' }) : '+53XXXXXXXX'}
               aria-label={mode === 'code' ? t('gift.by_code', { defaultValue: 'Código' }) : t('gift.by_phone', { defaultValue: 'Teléfono' })}
+              aria-describedby={mode === 'phone' ? 'gift-phone-hint' : undefined}
               className="input-base"
               style={{ width: '100%' }}
             />
+            {mode === 'phone' && (
+              <p id="gift-phone-hint" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0.35rem 0 0', lineHeight: 1.4 }}>
+                {t('trusted_contacts.phone_abroad_hint')}
+              </p>
+            )}
             <button type="button" onClick={handleSearch} disabled={!query.trim() || searching}
               style={{ width: '100%', marginTop: '0.6rem', padding: '0.7rem', borderRadius: '0.6rem', border: '1px solid var(--primary)', background: 'var(--bg-page)', color: 'var(--primary)', fontWeight: 600, cursor: !query.trim() || searching ? 'not-allowed' : 'pointer', opacity: !query.trim() || searching ? 0.6 : 1 }}>
               {searching ? t('gift.searching', { defaultValue: 'Buscando…' }) : t('gift.search', { defaultValue: 'Buscar' })}

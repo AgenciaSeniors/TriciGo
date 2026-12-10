@@ -10,6 +10,7 @@ import { WebSkeletonList } from '@/components/WebSkeleton';
 import { WebEmptyState } from '@/components/WebEmptyState';
 import { AddressAutocomplete } from '@/components/AddressAutocomplete';
 import { cubaTimeZone } from '@tricigo/utils';
+import { redirectToLogin } from '@/lib/loginReturn';
 
 // Mirrors the mobile CreateRecurringRideSheet: the recurring booking only
 // offers the 3 base ride services (no confort/mensajería) and the 2
@@ -213,7 +214,7 @@ export default function RecurringRidesPage() {
   }
 
   if (!userId) {
-    router.replace('/login');
+    redirectToLogin(router);
     return null;
   }
 
