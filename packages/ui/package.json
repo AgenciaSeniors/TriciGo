@@ -11,6 +11,7 @@
     "./AvatarCropModal": "./src/AvatarCropModal.tsx",
     "./BalanceBadge": "./src/BalanceBadge.tsx",
     "./BottomSheet": "./src/BottomSheet.tsx",
+    "./BrandToast": "./src/BrandToast.tsx",
     "./Button": "./src/Button.tsx",
     "./Card": "./src/Card.tsx",
     "./DriverCard": "./src/DriverCard.tsx",
