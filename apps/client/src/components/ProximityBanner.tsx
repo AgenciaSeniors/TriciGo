@@ -1,12 +1,10 @@
 import React, { useEffect, useRef } from 'react';
 import { Pressable, Animated, StyleSheet, Image, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
 import { getDestinationApproachingMessage, getDriverApproachingBannerMessage } from '@/hooks/useProximityAlert';
 import { vehicleSelectionImages } from '@/utils/vehicleImages';
-import { sosButtonBottom } from '@/lib/sosButton';
 
 interface ProximityBannerProps {
   /** Type of proximity alert */
@@ -34,23 +32,21 @@ const ICONS = {
 };
 
 /**
- * Animated proximity banner that slides in under the SOS button.
+ * Animated proximity banner, on the bottom edge of the map it is rendered in.
  * Shows when driver is ~2 minutes from pickup or destination.
  *
- * It used to sit at the top of the screen, over SOS, for the ~15 s it is up; a
- * tap there closed the banner (TG-150). The whole area that takes its taps
- * starts below the button.
+ * Over the top of the screen it covered SOS for the ~15 s it is up, and a tap
+ * there closed the banner (TG-150). The driver is at the centre of the map.
  */
 export function ProximityBanner({ type, driverName, etaMinutes, onDismiss, isDelivery = false, serviceType = null }: ProximityBannerProps) {
   const { t } = useTranslation('rider');
-  const insets = useSafeAreaInsets();
-  const slideAnim = useRef(new Animated.Value(-100)).current;
+  const slideAnim = useRef(new Animated.Value(60)).current;
   const opacityAnim = useRef(new Animated.Value(0)).current;
   const onDismissRef = useRef(onDismiss);
   onDismissRef.current = onDismiss;
 
   useEffect(() => {
-    // Slide in + fade in
+    // Slide up + fade in
     Animated.parallel([
       Animated.spring(slideAnim, {
         toValue: 0,
@@ -96,7 +92,7 @@ export function ProximityBanner({ type, driverName, etaMinutes, onDismiss, isDel
   return (
     <Pressable
       onPress={handleDismiss}
-      style={[styles.wrapper, { top: sosButtonBottom(insets.top) }]}
+      style={styles.wrapper}
       accessibilityRole="alert"
       accessibilityLiveRegion="polite"
     >
@@ -135,11 +131,11 @@ export function ProximityBanner({ type, driverName, etaMinutes, onDismiss, isDel
 const styles = StyleSheet.create({
   wrapper: {
     position: 'absolute',
+    bottom: 0,
     left: 0,
     right: 0,
     zIndex: 99,
-    paddingHorizontal: 16,
-    paddingTop: 8,
+    padding: 10,
   },
   banner: {
     flexDirection: 'row',

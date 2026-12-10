@@ -49,7 +49,6 @@ import { ConfettiOverlay } from '@/components/ConfettiOverlay';
 import { ArrivalCard } from '@/components/ArrivalCard';
 import { RideFinishConfirmCard } from '@/components/RideFinishConfirmCard';
 import { ProximityBanner } from '@/components/ProximityBanner';
-import { SOS_BUTTON, sosButtonTop } from '@/lib/sosButton';
 import { useProximityAlert } from '@/hooks/useProximityAlert';
 import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
 import { useMapDetail } from '@/hooks/useMapDetail';
@@ -1020,11 +1019,11 @@ export function RideActiveView() {
         onPress={handleSOS}
         style={{
           position: 'absolute',
-          top: sosButtonTop(insets.top),
+          top: insets.top + 12,
           right: 16,
-          width: SOS_BUTTON.size,
-          height: SOS_BUTTON.size,
-          borderRadius: SOS_BUTTON.size / 2,
+          width: 56,
+          height: 56,
+          borderRadius: 28,
           backgroundColor: '#DC2626',
           alignItems: 'center',
           justifyContent: 'center',
@@ -1182,25 +1181,6 @@ export function RideActiveView() {
         </View>
       )}
 
-      {/* Proximity banners */}
-      {proximityAlert.showPickupBanner && (
-        <ProximityBanner
-          type="pickup"
-          driverName={rideWithDriver?.driver_name}
-          serviceType={activeRide.service_type}
-          etaMinutes={displayEtaMinutes ?? 2}
-          onDismiss={proximityAlert.dismissPickupBanner}
-        />
-      )}
-      {proximityAlert.showDropoffBanner && (
-        <ProximityBanner
-          type="dropoff"
-          isDelivery={isDelivery}
-          etaMinutes={displayEtaMinutes ?? 2}
-          onDismiss={proximityAlert.dismissDropoffBanner}
-        />
-      )}
-
       {/* Live map with route polyline */}
       <View style={{ position: 'relative' }}>
         <RideMapView
@@ -1258,6 +1238,24 @@ export function RideActiveView() {
               </>
             )}
           </View>
+        )}
+        {/* Proximity banners: on the map's bottom edge, clear of SOS and of the driver (TG-150). */}
+        {proximityAlert.showPickupBanner && (
+          <ProximityBanner
+            type="pickup"
+            driverName={rideWithDriver?.driver_name}
+            serviceType={activeRide.service_type}
+            etaMinutes={displayEtaMinutes ?? 2}
+            onDismiss={proximityAlert.dismissPickupBanner}
+          />
+        )}
+        {proximityAlert.showDropoffBanner && (
+          <ProximityBanner
+            type="dropoff"
+            isDelivery={isDelivery}
+            etaMinutes={displayEtaMinutes ?? 2}
+            onDismiss={proximityAlert.dismissDropoffBanner}
+          />
         )}
       </View>
       {/* Bug B — fixed action bar: Mensaje · Llamar · Seguridad.
