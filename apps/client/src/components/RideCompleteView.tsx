@@ -12,6 +12,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { formatTRC, formatCUP, generateReceiptHTML, triggerSelection, triggerHaptic, trackEvent, getErrorMessage, logger, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, riderExpectedFareCup, riderExpectedFareTrc, completedSplitBreakdown, TIP_PERCENT_OPTIONS, tipAmountForPercent } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
 import { reviewService } from '@tricigo/api/services/review';
 import { rideService, notificationService, useFeatureFlag, getSupabaseClient, deliveryService } from '@tricigo/api';
@@ -88,6 +89,7 @@ function AnimatedStar({ filled, onPress, delay = 0, label, checked }: {
 
 export function RideCompleteView() {
   const { t } = useTranslation('rider');
+  const { shownAddress } = useShownAddress();
   const insets = useSafeAreaInsets();
   const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
   const activeRide = useRideStore((s) => s.activeRide);
@@ -385,7 +387,7 @@ export function RideCompleteView() {
       const dataWithPaymentLabel = activeRide.payment_method === 'corporate'
         ? { ...data, paymentMethod: t('payment.paid_corporate', { defaultValue: 'Cuenta corporativa' }) }
         : data;
-      const html = generateReceiptHTML(dataWithPaymentLabel);
+      const html = generateReceiptHTML({ ...dataWithPaymentLabel, pickupAddress: shownAddress(data.pickupAddress), dropoffAddress: shownAddress(data.dropoffAddress) });
       stage = 'print';
       const { uri } = await Print.printToFileAsync({ html, base64: false });
       stage = 'share';
@@ -637,8 +639,8 @@ export function RideCompleteView() {
       {/* Route summary */}
       <Card variant="outlined" padding="md" className="w-full mb-6">
         <RouteSummary
-          pickupAddress={activeRide.pickup_address}
-          dropoffAddress={activeRide.dropoff_address}
+          pickupAddress={shownAddress(activeRide.pickup_address)}
+          dropoffAddress={shownAddress(activeRide.dropoff_address)}
           pickupLabel={t('ride.pickup')}
           dropoffLabel={t('ride.dropoff')}
           waypoints={stops}

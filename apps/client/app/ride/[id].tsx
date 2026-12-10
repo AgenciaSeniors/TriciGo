@@ -16,6 +16,7 @@ import { locationService } from '@tricigo/api/services/location';
 import { useFeatureFlag } from '@tricigo/api/hooks/useFeatureFlag';
 import { formatTRC, formatCUP, formatUSD, cupToUsd, DEFAULT_EXCHANGE_RATE, triggerHaptic, logger, formatTimestamp, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, getErrorMessage } from '@tricigo/utils';
 import { shareRideLink } from '@/lib/sharedTrip';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { rideShareDeps } from '@/lib/rideShareDeps';
 import { Ionicons } from '@expo/vector-icons';
 import type { RideWithDriver, RidePricingSnapshot, RideLocationEvent, RideDispute, LostItem } from '@tricigo/types';
@@ -36,6 +37,7 @@ export default function RideDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t } = useTranslation('rider');
   const { t: tc } = useTranslation('common');
+  const { shownAddress } = useShownAddress();
   const { isTablet } = useResponsive();
   const { userId } = useAuth();
   // R6-08: the ride detail listed only pickup → dropoff, without its stops.
@@ -276,8 +278,8 @@ export default function RideDetailScreen() {
         {/* Route */}
         <Card variant="outlined" padding="md" className="mb-4">
           <RouteSummary
-            pickupAddress={ride.pickup_address}
-            dropoffAddress={ride.dropoff_address}
+            pickupAddress={shownAddress(ride.pickup_address)}
+            dropoffAddress={shownAddress(ride.dropoff_address)}
             pickupLabel={t('ride.pickup')}
             dropoffLabel={t('ride.dropoff')}
             waypoints={stops}

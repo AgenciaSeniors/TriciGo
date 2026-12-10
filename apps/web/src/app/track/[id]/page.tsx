@@ -27,6 +27,7 @@ import { TripShareStatus } from './TripShareStatus';
 import { useTripShare } from '../../../hooks/useTripShare';
 import { createShareReadGuard, keepShareToken, withoutShareToken } from '../../../lib/rideShare';
 import { redirectToLogin } from '@/lib/loginReturn';
+import { useShownAddress } from '@/lib/useShownAddress';
 import './track.css';
 
 // Categorized rating tag keys — mirror the mobile RideCompleteView fallback
@@ -171,6 +172,7 @@ function StatusStepper({ steps, currentIdx }: { steps: { key: string; label: str
 /* ── Main Page ── */
 export default function TrackRidePage() {
   const { t } = useTranslation('web');
+  const { shownAddress } = useShownAddress();
   const params = useParams();
   const router = useRouter();
   const rideId = params.id as string;
@@ -493,7 +495,7 @@ export default function TrackRidePage() {
     const win = typeof window !== 'undefined' ? window.open('', '_blank') : null;
     try {
       const data = await rideService.getReceiptData(rideId, 'passenger');
-      const html = generateReceiptHTML(data);
+      const html = generateReceiptHTML({ ...data, pickupAddress: shownAddress(data.pickupAddress), dropoffAddress: shownAddress(data.dropoffAddress) });
       if (win) {
         win.document.open();
         win.document.write(html);
@@ -1315,11 +1317,11 @@ export default function TrackRidePage() {
               <div className="track-route-addresses">
                 <div>
                   <div className="track-route-label">{t('track.from', { defaultValue: 'Desde' })}</div>
-                  <div className="track-route-address">{ride.pickup_address}</div>
+                  <div className="track-route-address">{shownAddress(ride.pickup_address)}</div>
                 </div>
                 <div>
                   <div className="track-route-label">{t('track.to', { defaultValue: 'Hasta' })}</div>
-                  <div className="track-route-address">{ride.dropoff_address}</div>
+                  <div className="track-route-address">{shownAddress(ride.dropoff_address)}</div>
                 </div>
               </div>
             </div>
@@ -1350,7 +1352,7 @@ export default function TrackRidePage() {
                           {done ? <IconCheck /> : idx + 1}
                         </span>
                         <span style={{ flex: 1, fontSize: '0.82rem', color: done ? 'var(--text-tertiary)' : 'var(--text-primary)', textDecoration: done ? 'line-through' : 'none' }}>
-                          {wp.address}
+                          {shownAddress(wp.address)}
                         </span>
                         {current && (
                           <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--primary, #FF4D00)' }}>{t('track.stop_current', { defaultValue: 'Actual' })}</span>
@@ -1888,7 +1890,7 @@ export default function TrackRidePage() {
               {t('track.confirm_stop_title', { defaultValue: '¿Agregar esta parada?' })}
             </h3>
             <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: '0 0 14px', overflow: 'hidden', textOverflow: 'ellipsis', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>
-              {pendingStop.address}
+              {shownAddress(pendingStop.address)}
             </p>
             {pendingStop.estimateFailed ? (
               <div style={{ background: 'var(--bg-light)', borderRadius: 12, padding: 14, marginBottom: 14 }}>

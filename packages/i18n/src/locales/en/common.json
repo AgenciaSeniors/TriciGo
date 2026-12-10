@@ -582,7 +582,8 @@
   "location": {
     "permission_title": "Location",
     "permission_message": "We need your location to track the ride",
-    "denied": "Location permission denied"
+    "denied": "Location permission denied",
+    "no_address": "Point on the map"
   },
 
   "today": "Today",
