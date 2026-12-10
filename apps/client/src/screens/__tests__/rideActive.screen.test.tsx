@@ -40,12 +40,10 @@ const driver = vi.hoisted(() => ({
 const mapbox = vi.hoisted(() => ({ toPickupMin: 2, toDropoffMin: 12 }));
 
 vi.mock('@/components/RideMapView', () => ({
-  RideMapView: (props: { driverEtaMinutes?: number | null; routeProgress?: number | null }) =>
+  RideMapView: (props: { driverEtaMinutes?: number | null }) =>
     createElement('div', {
       'data-testid': 'ride-map',
       'data-driver-eta': String(props.driverEtaMinutes ?? 'none'),
-      // How much of the drawn route the map paints as travelled.
-      'data-route-progress': String(props.routeProgress ?? 'none'),
     }),
 }));
 
@@ -198,10 +196,6 @@ function mapEta(): string | null {
   return document.querySelector('[data-testid="ride-map"]')?.getAttribute('data-driver-eta') ?? null;
 }
 
-function mapRouteProgress(): string | null {
-  return document.querySelector('[data-testid="ride-map"]')?.getAttribute('data-route-progress') ?? null;
-}
-
 let backend: FakeSupabase;
 
 beforeEach(async () => {
@@ -305,19 +299,11 @@ describe('during the trip', () => {
 });
 
 describe('during the trip, as the review of #1390 found it', () => {
-  it('paints none of a route fetched at the driver as travelled, though the bar says 30 %', async () => {
-    await startAt('in_progress', point(3));
-    await waitFor(() => expect(screenText()).toContain('30%'), 3000);
-    // The live route starts at the driver: all of it is still ahead (R2).
-    await waitFor(() => expect(Number(mapRouteProgress())).toBeLessThan(0.01), 3000);
-  }, 15_000);
-
-  it('paints the travelled part of the planned route when that is the line drawn', async () => {
+  it('measures the trip on the planned route while there is no live one', async () => {
     // Only the planned route, pickup → dropoff: no live route from the driver yet.
     routing.live = false;
     await startAt('in_progress', point(3));
     await waitFor(() => expect(screenText()).toContain('30%'), 3000);
-    await waitFor(() => expect(Number(mapRouteProgress())).toBeCloseTo(0.3, 2), 3000);
   }, 15_000);
 
   it('measures the trip through a pending stop before any route answers', async () => {

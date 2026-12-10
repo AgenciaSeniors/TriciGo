@@ -134,12 +134,10 @@ describe('the bar on a route', () => {
     store.inputs = { ...store.inputs, routeCoordinates: PLANNED, routeStops: [], pendingStops: [] };
     await renderScreen(Probe);
     await set({ driverLocation: along(PICKUP, STOP, 0.2) });
-    const real = latest;
     await set({ driverLocation: along(STOP, DROPOFF, 0.6) });
     expect(latest.progressPercent).toBeGreaterThan(70);
     await set({ driverLocation: along(PICKUP, STOP, 0.21) });
     expect(latest.progressPercent).toBeCloseTo(percentAt(LEG1_M * 0.21), 0);
-    expect(latest.routeTravelledFraction).toBeCloseTo(real.routeTravelledFraction!, 1);
   }, 15_000);
 
   it('on a detour says what the new route says, like the distance left', async () => {
@@ -253,36 +251,5 @@ describe('a route does not leave its mark on the bar after it is gone (third rev
     await set({ routeCoordinates: back });
     expect(latest.progressPercent).toBeCloseTo(Math.max(0, 1 - polylineLengthM(back) / polylineLengthM(OLD)) * 100, 0);
     expect(latest.progressPercent).toBeLessThan(20);
-  }, 15_000);
-});
-
-describe('what the map paints as travelled (review R2)', () => {
-  it('paints nothing of a route fetched at the driver, though the trip is under way', async () => {
-    const driver = STOP;
-    store.inputs = { ...store.inputs, driverLocation: driver, routeCoordinates: [driver, DROPOFF], pendingStops: [] };
-    await renderScreen(Probe);
-    // The trip bar says what the driver covered of the trip…
-    expect(latest.progressPercent).toBeCloseTo(percentAt(LEG1_M), 0);
-    // …but on the drawn line, all of it is still ahead.
-    expect(latest.routeTravelledFraction).toBeCloseTo(0, 2);
-  }, 15_000);
-
-  it('paints what the driver covered of the drawn route since it was fetched', async () => {
-    const route = [STOP, DROPOFF];
-    store.inputs = { ...store.inputs, driverLocation: STOP, routeCoordinates: route, pendingStops: [] };
-    await renderScreen(Probe);
-    await set({ driverLocation: along(STOP, DROPOFF, 0.4) });
-    expect(latest.routeTravelledFraction).toBeCloseTo(0.4, 2);
-    // GPS noise back along the same line does not un-paint it.
-    await set({ driverLocation: along(STOP, DROPOFF, 0.35) });
-    expect(latest.routeTravelledFraction).toBeCloseTo(0.4, 2);
-  }, 15_000);
-
-  it('paints the whole line at the destination and nothing without a line', async () => {
-    await renderScreen(Probe);
-    expect(latest.routeTravelledFraction).toBeNull();
-    await set({ routeCoordinates: PLANNED, rideStatus: 'arrived_at_destination' });
-    expect(latest.routeTravelledFraction).toBe(1);
-    expect(latest.progressPercent).toBe(100);
   }, 15_000);
 });

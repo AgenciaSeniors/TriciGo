@@ -42,13 +42,6 @@ interface TripProgressResult {
   /** Minutes to the dropoff, or null when unknown and once there. */
   etaMinutes: number | null;
   arrivalTime: string | null;
-  /**
-   * Share of `routeCoordinates` (the line the map draws) already behind the
-   * driver, 0 to 1, or null without a line. What the map paints as travelled:
-   * the live route starts where the driver was when it was fetched, so the
-   * trip's share (`progressPercent`) would paint part of the road ahead.
-   */
-  routeTravelledFraction: number | null;
   isActive: boolean;
 }
 
@@ -58,23 +51,20 @@ const INACTIVE_RESULT: TripProgressResult = {
   distanceRemainingKm: null,
   etaMinutes: null,
   arrivalTime: null,
-  routeTravelledFraction: null,
   isActive: false,
 };
 
 type ProgressState = {
   progressPercent: number;
   distanceRemainingM: number | null;
-  routeTravelledFraction: number | null;
 };
 
-const EMPTY_PROGRESS: ProgressState = { progressPercent: 0, distanceRemainingM: null, routeTravelledFraction: null };
+const EMPTY_PROGRESS: ProgressState = { progressPercent: 0, distanceRemainingM: null };
 
 /** The previous state when nothing changed, so a re-render with equal values does not loop. */
 function sameProgress(prev: ProgressState, next: ProgressState): ProgressState {
   return prev.progressPercent === next.progressPercent
     && prev.distanceRemainingM === next.distanceRemainingM
-    && prev.routeTravelledFraction === next.routeTravelledFraction
     ? prev
     : next;
 }
@@ -155,13 +145,10 @@ export function useTripProgress({
 
   const [progress, setProgress] = useState<ProgressState>(EMPTY_PROGRESS);
   const barRef = useRef<BarMark>({ ...NO_MARK });
-  // The map's mark holds for one drawn line: a new line starts from its own start.
-  const lineRef = useRef<{ route: GeoPoint[] | null; fraction: number }>({ route: null, fraction: 0 });
 
   useEffect(() => {
     if (!isActive) {
       barRef.current = { ...NO_MARK };
-      lineRef.current = { route: null, fraction: 0 };
       setProgress((prev) => sameProgress(prev, EMPTY_PROGRESS));
       return;
     }
@@ -170,7 +157,6 @@ export function useTripProgress({
       setProgress((prev) => sameProgress(prev, {
         progressPercent: 100,
         distanceRemainingM: 0,
-        routeTravelledFraction: routeCoordinates ? 1 : null,
       }));
       return;
     }
@@ -186,21 +172,9 @@ export function useTripProgress({
       : { trip, route: measuredRoute, percent, leftM: estimate.remainingM };
     barRef.current = bar;
 
-    let routeTravelledFraction: number | null = null;
-    if (routeCoordinates && estimate.routeFraction != null) {
-      const line = lineRef.current;
-      const backM = (line.fraction - estimate.routeFraction) * (estimate.routeLengthM ?? 0);
-      if (line.route !== routeCoordinates || backM <= 0 || backM > GPS_NOISE_M) {
-        line.route = routeCoordinates;
-        line.fraction = estimate.routeFraction;
-      }
-      routeTravelledFraction = Math.round(line.fraction * 1000) / 1000;
-    }
-
     setProgress((prev) => sameProgress(prev, {
       progressPercent: Math.round(bar.percent * 10) / 10,
       distanceRemainingM: estimate.remainingM,
-      routeTravelledFraction,
     }));
   }, [isActive, arrived, estimate, trip, routeCoordinates]);
 
@@ -221,7 +195,6 @@ export function useTripProgress({
       distanceRemainingKm: remainingM != null ? (remainingM / 1000).toFixed(1) : null,
       etaMinutes: scaledEta,
       arrivalTime: scaledEta != null && scaledEta > 0 ? formatArrivalTime(scaledEta) : null,
-      routeTravelledFraction: progress.routeTravelledFraction,
       isActive: true,
     };
   }, [isActive, arrived, progress, etaMinutes, totalDistanceM]);

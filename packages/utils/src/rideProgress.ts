@@ -271,15 +271,6 @@ export interface TripProgressEstimate {
    * hold on to it once a route answers.
    */
   measuredOn: TripProgressSource;
-  /**
-   * Share of the drawn route (routeAhead, else plannedRoute) already behind
-   * the driver, 0 to 1, or null without one. This, not `fraction`, is what a
-   * map may paint as travelled: the live route starts where the driver was
-   * when it was fetched, so the trip's share of it is mostly still ahead.
-   */
-  routeFraction: number | null;
-  /** Length of that route in meters, or null without one. */
-  routeLengthM: number | null;
 }
 
 /**
@@ -312,14 +303,10 @@ export function estimateTripProgress(input: TripProgressInput): TripProgressEsti
 
   let remainingM: number | null = null;
   let measuredOn: TripProgressSource = 'route';
-  let routeFraction: number | null = null;
-  const lengthM = route ? polylineLengthM(route) : null;
-  if (route && lengthM != null) {
-    const routeStops = input.routeStops;
-    const visitsStops = !routeStops || routeVisitsStops(routeStops, stops);
-    const alongM = Math.min(lengthM, Math.max(0, metersAlongRoute(driver, route, visitsStops ? routeStops ?? [] : [], stops)));
-    routeFraction = lengthM > 0 ? alongM / lengthM : null;
-    if (visitsStops) remainingM = lengthM - alongM;
+  const routeStops = input.routeStops;
+  if (route && (!routeStops || routeVisitsStops(routeStops, stops))) {
+    const lengthM = polylineLengthM(route);
+    remainingM = lengthM - Math.min(lengthM, Math.max(0, metersAlongRoute(driver, route, routeStops ?? [], stops)));
   }
   if (remainingM == null) {
     if (straightM == null) return null;
@@ -331,5 +318,5 @@ export function estimateTripProgress(input: TripProgressInput): TripProgressEsti
     ? plannedDistanceM
     : polylineLengthM(plannedRoute);
   const fraction = total > 0 ? Math.min(1, Math.max(0, 1 - remainingM / total)) : null;
-  return { remainingM, fraction, measuredOn, routeFraction, routeLengthM: lengthM };
+  return { remainingM, fraction, measuredOn };
 }

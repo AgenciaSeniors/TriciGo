@@ -233,26 +233,6 @@ describe('estimateTripProgress with pending stops (TG-71 review R1)', () => {
   });
 });
 
-describe('estimateTripProgress: the share of the drawn route behind the driver (TG-71 review R2)', () => {
-  it('is 0 on a route fetched at the driver, whatever the share of the trip', () => {
-    const estimate = estimateTripProgress({ driver: point(3), routeAhead: PLANNED.slice(3), plannedDistanceM: PLANNED_M })!;
-    expect(estimate.fraction).toBeCloseTo(0.3, 2);
-    expect(estimate.routeFraction).toBeCloseTo(0, 2);
-  });
-
-  it('grows as the driver drives along a route fetched earlier', () => {
-    // Fetched at 3 tenths; the driver is at 6: 3 of that route's 7 tenths are behind.
-    const estimate = estimateTripProgress({ driver: point(6), routeAhead: PLANNED.slice(3), plannedDistanceM: PLANNED_M })!;
-    expect(estimate.fraction).toBeCloseTo(0.6, 2);
-    expect(estimate.routeFraction).toBeCloseTo(3 / 7, 2);
-  });
-
-  it('follows the planned route when that is the one drawn, and is null without one', () => {
-    expect(estimateTripProgress({ driver: point(5), plannedRoute: PLANNED, plannedDistanceM: PLANNED_M })!.routeFraction).toBeCloseTo(0.5, 2);
-    expect(estimateTripProgress({ driver: point(5), dropoff: DROPOFF, plannedDistanceM: PLANNED_M })!.routeFraction).toBeNull();
-  });
-});
-
 describe('which route a trip is measured on (TG-71, third review R1)', () => {
   const s1 = point(2);
   const s2 = point(4);
