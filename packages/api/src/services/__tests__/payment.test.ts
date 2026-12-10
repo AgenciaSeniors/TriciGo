@@ -9,7 +9,9 @@ const mockLimit = vi.fn();
 const mockRange = vi.fn();
 const mockOrder = vi.fn(() => ({ range: mockRange, limit: mockLimit }));
 const mockIn = vi.fn(() => ({ order: vi.fn(() => ({ limit: mockLimit })) }));
+const mockRpc = vi.fn();
 const mockSupabase = {
+  rpc: mockRpc,
   from: mockFrom,
   functions: { invoke: mockInvoke },
 };
@@ -28,6 +30,36 @@ describe('paymentService', () => {
 
   // TODO: Add tests for createRechargeIntent (NETOPIA path) — currently only
   // covered E2E via the sandbox dry-run, not via unit tests.
+
+  // ─── getRechargeResult (00736, TG-133) ───
+  describe('getRechargeResult', () => {
+    const ID = 'e0000000-0000-4000-8000-000000000001';
+
+    it.each(['processing', 'credited', 'not_charged', 'refunded'])('passes on %s', async (result) => {
+      mockRpc.mockResolvedValue({ data: result, error: null });
+      expect(await paymentService.getRechargeResult(ID)).toBe(result);
+      expect(mockRpc).toHaveBeenCalledWith('get_recharge_result', { p_intent_id: ID });
+    });
+
+    it.each([
+      ['the migration is not applied', { data: null, error: { code: 'PGRST202', message: 'not found' } }],
+      ['the id is unknown', { data: null, error: null }],
+      ['the answer is a word it does not know', { data: 'completed', error: null }],
+    ])('is null when %s', async (_name, answer) => {
+      mockRpc.mockResolvedValue(answer);
+      expect(await paymentService.getRechargeResult(ID)).toBeNull();
+    });
+
+    it('is null when the request throws', async () => {
+      mockRpc.mockRejectedValue(new TypeError('Failed to fetch'));
+      expect(await paymentService.getRechargeResult(ID)).toBeNull();
+    });
+
+    it('does not ask for something that is not an id', async () => {
+      expect(await paymentService.getRechargeResult('success')).toBeNull();
+      expect(mockRpc).not.toHaveBeenCalled();
+    });
+  });
 
   // ─── getPaymentIntent ───
   describe('getPaymentIntent', () => {

@@ -170,6 +170,7 @@ export {
   type ReferralCodePerformance,
 } from './services/marketing-stats.service';
 export { paymentService } from './services/payment.service';
+export type { RechargeResult } from './services/payment.service';
 export { corporateService } from './services/corporate.service';
 export { fleetService } from './services/fleet.service';
 export { motoDeportivaService } from './services/moto-deportiva.service';

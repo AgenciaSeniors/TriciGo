@@ -62,6 +62,9 @@ function withRechargeTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   });
 }
 
+const RECHARGE_RESULTS = ['processing', 'credited', 'not_charged', 'refunded'] as const;
+export type RechargeResult = (typeof RECHARGE_RESULTS)[number];
+
 export const paymentService = {
   /**
    * Get a single payment intent by ID (to check status after payment).
@@ -75,6 +78,23 @@ export const paymentService = {
       .single();
     if (error && error.code !== 'PGRST116') throw error;
     return data as PaymentIntent | null;
+  },
+
+  /**
+   * What happened with one wallet recharge, for the page the provider sends the
+   * payer back to, which often has no session (get_recharge_result, 00736).
+   * Never throws. `null` means it could not be read (offline, unknown id, the
+   * migration not applied): say "in process", never "credited".
+   */
+  async getRechargeResult(intentId: string): Promise<RechargeResult | null> {
+    if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(intentId)) return null;
+    try {
+      const { data, error } = await getSupabaseClient().rpc('get_recharge_result', { p_intent_id: intentId });
+      if (error) return null;
+      return RECHARGE_RESULTS.find((r) => r === data) ?? null;
+    } catch {
+      return null;
+    }
   },
 
   /**
