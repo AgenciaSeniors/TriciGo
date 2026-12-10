@@ -17,6 +17,7 @@ export const DELIVERY_COPY_VARIANTS = {
   'ride.trip_progress_arrival': 'delivery_trip.trip_progress_arrival',
   'ride.approaching_destination_title': 'delivery_trip.approaching_destination_title',
   'ride.approaching_destination_body': 'delivery_trip.approaching_destination_body',
+  'ride.approaching_destination_banner_body': 'delivery_trip.approaching_destination_banner_body',
   'ride.arrived_at_destination_title': 'delivery_trip.arrived_at_destination_title',
   'ride.arrived_at_destination_body': 'delivery_trip.arrived_at_destination_body',
   'ride.status_arrived_at_destination': 'delivery_trip.status_arrived_at_destination',

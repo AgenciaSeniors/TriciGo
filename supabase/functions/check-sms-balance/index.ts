@@ -183,7 +183,7 @@ Deno.serve(async (req) => {
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
 
-  const { data: cfgData } = await supabase
+  const { data: cfgData, error: cfgError } = await supabase
     .from('platform_config')
     .select('key, value')
     .in('key', [
@@ -197,6 +197,13 @@ Deno.serve(async (req) => {
       'sms_balance_urgent_realert_hours',
       'business_notification_email',
     ]);
+  if (cfgError) {
+    // Sin la configuración no hay umbrales, estado previo, último aviso ni destinatarios: decidir
+    // con los valores por defecto escribiría un estado y una base de aviso falsos (y se perdería
+    // un aviso de recuperación). Nada se escribe; el no-2xx lo ve check_cron_http_failures.
+    console.error('[check-sms-balance] platform_config read failed:', cfgError.code, cfgError.message);
+    return json({ ok: false, error: 'config_unavailable' }, 502);
+  }
   const rows = (cfgData ?? []) as Array<{ key: string; value: unknown }>;
 
   const thresholdUsd = cfgNum(rows, 'sms_balance_alert_usd', DEFAULT_ALERT_USD);
@@ -291,7 +298,7 @@ Deno.serve(async (req) => {
   // cada sms_balance_urgent_realert_hours (2).
   const lastAlertMs = Date.parse(cfgVal(rows, 'sms_balance_alerted_at') ?? '');
   const alertedStatus = cfgVal(rows, 'sms_balance_alerted_status');
-  const { kind, baseline } = decideBalanceAlert({
+  const { kind, baseline, restartReminders } = decideBalanceAlert({
     level: status,
     prevStatus,
     alertedStatus,
@@ -353,9 +360,13 @@ Deno.serve(async (req) => {
       persistErrors.push(`stamp: ${stampError.code ?? ''} ${stampError.message}`);
     }
   } else if (!kind && baseline !== alertedStatus) {
-    // A top-up moved the baseline (see decideBalanceAlert), or the key is still missing.
+    // A top-up moved the baseline (see decideBalanceAlert), or the key is still missing. After a
+    // top-up the reminders count from now.
     const { error: baselineError } = await supabase.from('platform_config').upsert(
-      [{ key: 'sms_balance_alerted_status', value: baseline }],
+      [
+        { key: 'sms_balance_alerted_status', value: baseline },
+        ...(restartReminders ? [{ key: 'sms_balance_alerted_at', value: nowIso }] : []),
+      ],
       { onConflict: 'key' },
     );
     if (baselineError) persistErrors.push(`baseline: ${baselineError.code ?? ''} ${baselineError.message}`);

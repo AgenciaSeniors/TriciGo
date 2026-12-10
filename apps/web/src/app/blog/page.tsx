@@ -1,6 +1,9 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
-import { getPublishedPostsServer } from '@/lib/blog-server';
+import { notFound } from 'next/navigation';
+import { getPublishedPostListServer } from '@/lib/blog-server';
+import { blogPageHref, blogPageSlice, parseBlogPage } from '@/lib/blogPagination';
 import { cubaTimeZone } from '@tricigo/utils/date';
 
 // Server-rendered so crawlers get the full post list (titles, excerpts, links)
@@ -17,19 +20,47 @@ function formatDate(iso: string): string {
   });
 }
 
+interface BlogSearchParams {
+  q?: string;
+  page?: string | string[];
+}
+
+// Page 1 keeps what blog/layout.tsx says (canonical /blog). Page 2 onwards has
+// its own canonical, so Google does not take it for a copy of /blog and drop
+// the posts that only it links to. Search results stay out of the index.
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<BlogSearchParams>;
+}): Promise<Metadata> {
+  const { q, page } = await searchParams;
+  if ((q ?? '').trim()) return { robots: { index: false, follow: true } };
+  const n = parseBlogPage(page);
+  if (n === null || n === 1) return {};
+  return {
+    title: `Blog, página ${n}`,
+    alternates: { canonical: `https://tricigo.com/blog?page=${n}` },
+  };
+}
+
 export default async function BlogPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string }>;
+  searchParams: Promise<BlogSearchParams>;
 }) {
-  const { q } = await searchParams;
+  const { q, page } = await searchParams;
   const query = (q ?? '').trim();
-  const all = await getPublishedPostsServer(50);
-  const posts = query
+  const pageNumber = parseBlogPage(page);
+  if (pageNumber === null) notFound();
+  const all = await getPublishedPostListServer();
+  const matches = query
     ? all.filter((p) =>
         `${p.title_es ?? ''} ${p.excerpt_es ?? ''}`.toLowerCase().includes(query.toLowerCase()),
       )
     : all;
+  const slice = blogPageSlice(matches, pageNumber);
+  if (!slice) notFound();
+  const posts = slice.items;
 
   return (
     <main style={{ maxWidth: 800, margin: '0 auto', padding: '2rem 1.5rem' }}>
@@ -48,6 +79,9 @@ export default async function BlogPage({
           aria-label="Buscar en el blog"
           style={{
             flex: 1,
+            // Without it WebKit keeps the field at its own minimum width and
+            // pushes "Buscar" 5 px past a 360 px screen (TG-58).
+            minWidth: 0,
             padding: '0.7rem 1rem',
             borderRadius: '0.75rem',
             border: '1.5px solid var(--border)',
@@ -140,6 +174,38 @@ export default async function BlogPage({
             </Link>
           ))}
         </div>
+      )}
+
+      {slice.pages > 1 && (
+        <nav
+          aria-label="Páginas del blog"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '1rem',
+            marginTop: '2.5rem',
+            fontSize: '0.9rem',
+          }}
+        >
+          {slice.page > 1 ? (
+            <Link href={blogPageHref(slice.page - 1, query)} rel="prev" style={{ color: 'var(--primary)', fontWeight: 700 }}>
+              ← Más recientes
+            </Link>
+          ) : (
+            <span />
+          )}
+          <span style={{ color: 'var(--text-secondary)' }}>
+            {`Página ${slice.page} de ${slice.pages}`}
+          </span>
+          {slice.page < slice.pages ? (
+            <Link href={blogPageHref(slice.page + 1, query)} rel="next" style={{ color: 'var(--primary)', fontWeight: 700 }}>
+              Anteriores →
+            </Link>
+          ) : (
+            <span />
+          )}
+        </nav>
       )}
     </main>
   );

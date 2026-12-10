@@ -21,7 +21,7 @@ import type {
 import { normalizeCubanPhone } from '@tricigo/utils';
 import { getSupabaseClient } from '../client';
 import { AppError, AuthError } from '../errors';
-import { uploadFileFromUri } from './_storage-upload';
+import { storageSafeFileName, uploadFileFromUri } from './_storage-upload';
 import { onboardingService } from './onboarding.service';
 
 type OwnerAccount = Pick<CorporateAccount, 'id' | 'name' | 'status' | 'commission_percent' | 'suspended_reason'>;
@@ -588,7 +588,7 @@ export const fleetService = {
     mime_type: string;
   }): Promise<{ storage_path: string }> {
     const supabase = getSupabaseClient();
-    const path = `fleet-docs/${params.corporate_account_id}/${params.fleet_member_id}/${Date.now()}-${params.file_name}`;
+    const path = `fleet-docs/${params.corporate_account_id}/${params.fleet_member_id}/${Date.now()}-${storageSafeFileName(params.file_name)}`;
 
     // A6-01: the old code uploaded straight to a 'driver-docs' BUCKET that
     // doesn't exist in prod ('driver-docs' is a path PREFIX inside the
@@ -642,7 +642,7 @@ export const fleetService = {
     mime_type: string;
   }): Promise<{ storage_path: string }> {
     const supabase = getSupabaseClient();
-    const path = `fleet-docs/${params.corporate_account_id}/${params.fleet_member_id}/${Date.now()}-${params.file_name}`;
+    const path = `fleet-docs/${params.corporate_account_id}/${params.fleet_member_id}/${Date.now()}-${storageSafeFileName(params.file_name)}`;
 
     try {
       await uploadFileFromUri('driver-documents', path, params.uri, {

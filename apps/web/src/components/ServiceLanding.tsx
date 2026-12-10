@@ -7,7 +7,10 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { notFound } from 'next/navigation';
 import { JsonLd } from '@/components/JsonLd';
+import { getPublishedSlugsServer } from '@/lib/blog-server';
 import { getService, getOtherServices } from '@/lib/services';
+import { pageShareMetadata } from '@/lib/siteMetadata';
+import { organizationRef } from '@/lib/siteJsonLd';
 
 const SITE = 'https://tricigo.com';
 
@@ -19,23 +22,20 @@ export function buildServiceMetadata(slug: string): Metadata {
   return {
     title: svc.content.metaTitle,
     description: svc.content.metaDescription,
-    // The per-service landing copy (lib/services-content.ts) is still Cuba-forward.
-    // Keep these pages out of search/crawlers until that copy is neutralized, to
-    // hold the public surface region-neutral. Reachable by direct URL + footer.
-    robots: { index: false, follow: false },
     alternates: { canonical: url },
-    openGraph: {
+    ...pageShareMetadata({
       title: svc.content.metaTitle,
       description: svc.content.metaDescription,
       url,
-      siteName: 'TriciGo',
-    },
+    }),
   };
 }
 
-export function ServiceLanding({ slug }: { slug: string }) {
+export async function ServiceLanding({ slug }: { slug: string }) {
   const svc = getService(slug);
   if (!svc) notFound();
+  // Its guide is linked only while it is published (TG-16).
+  const published = await getPublishedSlugsServer();
   const { def, content } = svc;
   const url = `${SITE}/${slug}`;
   const others = getOtherServices(slug);
@@ -46,8 +46,9 @@ export function ServiceLanding({ slug }: { slug: string }) {
     serviceType: 'Transporte bajo demanda',
     name: `${def.label} con TriciGo`,
     description: content.intro,
-    provider: { '@type': 'Organization', name: 'TriciGo', url: SITE },
-    offers: { '@type': 'Offer', availability: 'https://schema.org/InStock' },
+    provider: organizationRef,
+    areaServed: { '@type': 'Country', name: 'Cuba' },
+    offers: { '@type': 'Offer', availability: 'https://schema.org/InStock', priceCurrency: 'CUP' },
   };
 
   const breadcrumbJsonLd = {
@@ -59,21 +60,10 @@ export function ServiceLanding({ slug }: { slug: string }) {
     ],
   };
 
-  const faqJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'FAQPage',
-    mainEntity: content.faqs.map((f) => ({
-      '@type': 'Question',
-      name: f.q,
-      acceptedAnswer: { '@type': 'Answer', text: f.a },
-    })),
-  };
-
   return (
     <main style={{ maxWidth: 820, margin: '0 auto', padding: '3rem 1.5rem' }}>
       <JsonLd data={serviceJsonLd} />
       <JsonLd data={breadcrumbJsonLd} />
-      <JsonLd data={faqJsonLd} />
 
       {/* Breadcrumb */}
       <nav aria-label="Migas" style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', marginBottom: '1.25rem' }}>
@@ -128,7 +118,7 @@ export function ServiceLanding({ slug }: { slug: string }) {
         ¿Cómo funciona?
       </h2>
       <ol style={{ paddingLeft: '1.25rem', margin: 0, color: 'var(--text-secondary)', lineHeight: 1.7, fontSize: '0.95rem' }}>
-        <li style={{ marginBottom: '0.5rem' }}><strong>Elige tu destino</strong> — ingresa la recogida y el destino y verás el precio estimado al instante.</li>
+        <li style={{ marginBottom: '0.5rem' }}><strong>Elige tu destino</strong> — ingresa la recogida y el destino y verás el precio estimado en CUP al instante.</li>
         <li style={{ marginBottom: '0.5rem' }}><strong>Confirma el {def.label.toLowerCase()}</strong> — aceptas el precio antes de viajar, sin sorpresas al bajarte.</li>
         <li><strong>Viaja seguro</strong> — sigue el viaje en el mapa, comparte tu ubicación y paga en efectivo o con TriciCoin.</li>
       </ol>
@@ -181,8 +171,13 @@ export function ServiceLanding({ slug }: { slug: string }) {
       <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', lineHeight: 1.7, marginTop: '2rem' }}>
         Mira la{' '}
         <Link href="/transporte" style={{ color: 'var(--primary)', fontWeight: 600 }}>cobertura por provincia</Link>
-        {' '}o lee sobre{' '}
-        <Link href={`/blog/${def.blogSlug}`} style={{ color: 'var(--primary)', fontWeight: 600 }}>{def.blogLabel}</Link>.
+        {published.includes(def.blogSlug) && (
+          <>
+            {' '}o lee sobre{' '}
+            <Link href={`/blog/${def.blogSlug}`} style={{ color: 'var(--primary)', fontWeight: 600 }}>{def.blogLabel}</Link>
+          </>
+        )}
+        .
       </p>
 
       {/* CTA */}

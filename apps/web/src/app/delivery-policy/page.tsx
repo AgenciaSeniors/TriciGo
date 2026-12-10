@@ -1,19 +1,21 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { legalUpdatedText } from '@/lib/legalDates';
+import { pageShareMetadata } from '@/lib/siteMetadata';
 
 export const metadata: Metadata = {
-  title: 'Política de Prestación del Servicio — TriciGo',
+  title: 'Política de Prestación del Servicio',
   description:
     'Cómo y cuándo se presta el servicio TriciGo: viajes y mensajería bajo demanda, y acreditación inmediata de recargas TriciCoin.',
   alternates: {
     canonical: 'https://tricigo.com/delivery-policy',
   },
-  openGraph: {
-    title: 'Política de Prestación del Servicio — TriciGo',
+  ...pageShareMetadata({
+    title: 'Política de Prestación del Servicio | TriciGo',
     description:
       'Cómo y cuándo se presta el servicio TriciGo: viajes, mensajería y recargas TriciCoin.',
     url: 'https://tricigo.com/delivery-policy',
-  },
+  }),
 };
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -39,7 +41,7 @@ export default function DeliveryPolicyPage() {
         Cómo y cuándo se presta cada servicio que contratas en TriciGo.
       </p>
       <p style={{ color: 'var(--text-tertiary)', fontSize: '0.875rem', marginBottom: '2.5rem' }}>
-        Última actualización: 10 de junio de 2026
+        Última actualización: {legalUpdatedText('/delivery-policy')}
       </p>
 
       <Section title="Qué entregamos">

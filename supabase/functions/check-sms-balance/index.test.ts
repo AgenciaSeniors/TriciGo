@@ -9,6 +9,8 @@ const db = vi.hoisted(() => ({
   samplesMissing: false,
   // platform_config keys whose write fails (to test that a lost write is not a silent 200).
   failKeys: new Set<string>(),
+  // The platform_config read answers with an error (PostgREST timeout, network).
+  failRead: false,
 }));
 
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
@@ -17,10 +19,13 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
       if (table === 'platform_config') {
         return {
           select: () => ({
-            in: async (_col: string, keys: string[]) => ({
-              data: keys.filter((k) => db.config.has(k)).map((k) => ({ key: k, value: db.config.get(k) })),
-              error: null,
-            }),
+            in: async (_col: string, keys: string[]) =>
+              db.failRead
+                ? { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } }
+                : {
+                  data: keys.filter((k) => db.config.has(k)).map((k) => ({ key: k, value: db.config.get(k) })),
+                  error: null,
+                },
           }),
           upsert: async (rows: Array<{ key: string; value: unknown }>) => {
             if (rows.some((r) => db.failKeys.has(r.key))) return { error: { code: '57014', message: 'timeout' } };
@@ -70,6 +75,7 @@ const env: Record<string, string> = {
 
 let handler: (req: Request) => Promise<Response>;
 let balance = 0;
+let balanceCalls = 0;
 let emails: Array<{ recipient_email: string; subject: string; template: string }> = [];
 let sendEmailOk = true;
 
@@ -82,6 +88,7 @@ beforeAll(async () => {
   });
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     if (String(url).startsWith('https://api.d7networks.com/messages/v1/balance')) {
+      balanceCalls += 1;
       return new Response(JSON.stringify({ balance }), { status: 200 });
     }
     if (String(url).endsWith('/functions/v1/send-email')) {
@@ -106,6 +113,8 @@ beforeEach(() => {
   db.samples = [];
   db.samplesMissing = false;
   db.failKeys = new Set();
+  db.failRead = false;
+  balanceCalls = 0;
   emails = [];
   sendEmailOk = true;
   vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -235,6 +244,48 @@ describe('check-sms-balance (TG-29)', () => {
     expect(emails.length).toBe(2);
   });
 
+  // Codex bot review of #1305: after a partial top-up the next email is the next time it gets worse,
+  // not a reminder counted from an old email.
+  it('a partial top-up restarts the reminders: none on that run nor on the next one', async () => {
+    balance = 15;
+    db.samples = [{ taken_at: at(30), balance_usd: 0.1 }];
+    db.config.set('sms_balance_status', 'empty');
+    db.config.set('sms_balance_alerted_status', 'empty');
+    db.config.set('sms_balance_alerted_at', at(25 * 60));
+    const first = await run();
+    expect(first.body.status).toBe('low');
+    expect(first.body.alert).toBeNull();
+    expect(db.config.get('sms_balance_alerted_status')).toBe('low');
+    expect(db.config.get('sms_balance_alerted_at')).toBe(at(0));
+
+    vi.setSystemTime(NOW + 30 * 60_000);
+    balance = 14.9;
+    const second = await run();
+    expect(second.body.status).toBe('low');
+    expect(second.body.alert).toBeNull();
+    expect(emails).toEqual([]);
+
+    // 24 h after the top-up, still low: the reminder of 'low'.
+    vi.setSystemTime(NOW + 24 * 60 * 60_000);
+    db.samples = [];
+    balance = 14;
+    const third = await run();
+    expect(third.body.alert).toBe('reminder');
+    expect(emails.length).toBe(2);
+  });
+
+  it('a lost baseline stamp is a 502, not a silent 200', async () => {
+    balance = 15;
+    db.samples = [{ taken_at: at(30), balance_usd: 0.1 }];
+    db.config.set('sms_balance_status', 'empty');
+    db.config.set('sms_balance_alerted_status', 'empty');
+    db.config.set('sms_balance_alerted_at', at(30));
+    db.failKeys = new Set(['sms_balance_alerted_at']);
+    const { status, body } = await run();
+    expect(status).toBe(502);
+    expect(body.detail.join(' ')).toContain('baseline');
+  });
+
   it('the recovery email does not claim more than is true', async () => {
     balance = 100;
     db.config.set('sms_balance_status', 'short');
@@ -246,5 +297,22 @@ describe('check-sms-balance (TG-29)', () => {
   it('rejects a caller without the service key', async () => {
     const res = await handler(new Request('https://example.supabase.co/functions/v1/check-sms-balance', { method: 'POST' }));
     expect(res.status).toBe(401);
+  });
+
+  // Found reviewing check-digits-balance (TG-37): with the read failed, the defaults decided and
+  // the run wrote a false status and alert baseline.
+  it('a platform_config read that fails is a 502 before the balance is read, and nothing is written', async () => {
+    db.config.set('sms_balance_status', 'empty');
+    db.config.set('sms_balance_alerted_status', 'empty');
+    db.failRead = true;
+    balance = 80;
+    const before = new Map(db.config);
+    const { status, body } = await run();
+    expect(status).toBe(502);
+    expect(body.error).toBe('config_unavailable');
+    expect(balanceCalls).toBe(0);
+    expect(emails).toEqual([]);
+    expect(db.samples).toEqual([]);
+    expect(db.config).toEqual(before);
   });
 });

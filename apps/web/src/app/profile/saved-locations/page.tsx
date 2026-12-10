@@ -7,13 +7,18 @@ import { getSupabaseClient, customerService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import { AddressAutocomplete } from '@/components/AddressAutocomplete';
 
+function MapLoading() {
+  const { t } = useTranslation();
+  return (
+    <div style={{ width: '100%', height: 280, borderRadius: '1rem', background: 'var(--bg-page)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      <p style={{ color: 'var(--text-tertiary)', fontSize: '0.85rem' }}>{t('web.loading_map')}</p>
+    </div>
+  );
+}
+
 const SavedLocationsMap = dynamic(() => import('./SavedLocationsMap'), {
   ssr: false,
-  loading: () => (
-    <div style={{ width: '100%', height: 280, borderRadius: '1rem', background: 'var(--bg-page)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-      <p style={{ color: 'var(--text-tertiary)', fontSize: '0.85rem' }}>Cargando mapa...</p>
-    </div>
-  ),
+  loading: () => <MapLoading />,
 });
 
 interface SavedLocation {
@@ -160,7 +165,7 @@ export default function SavedLocationsPage() {
   if (authLoading) {
     return (
       <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
-        <p style={{ color: 'var(--text-tertiary)' }}>{t('common.loading', { defaultValue: 'Cargando...' })}</p>
+        <p style={{ color: 'var(--text-tertiary)' }}>{t('loading', { defaultValue: 'Cargando...' })}</p>
       </div>
     );
   }
@@ -373,7 +378,7 @@ export default function SavedLocationsPage() {
           <div style={{ marginBottom: '1rem' }}>
             <AddressAutocomplete
               label={t('web.address', { defaultValue: 'Dirección' })}
-              placeholder="Buscar dirección..."
+              placeholder={t('web.address_placeholder')}
               value={formAddress}
               mapboxToken={process.env.NEXT_PUBLIC_MAPBOX_TOKEN || ''}
               onSelect={(r) => {
@@ -462,7 +467,7 @@ export default function SavedLocationsPage() {
                 border: '1px solid var(--border)', borderRadius: '0.5rem', fontSize: '0.9rem', fontWeight: 600, cursor: 'pointer',
               }}
             >
-              {t('common.cancel', { defaultValue: 'Cancelar' })}
+              {t('cancel', { defaultValue: 'Cancelar' })}
             </button>
             <button
               onClick={handleSave}
@@ -474,7 +479,7 @@ export default function SavedLocationsPage() {
                 opacity: !formLabel.trim() || !formAddress.trim() ? 0.6 : 1,
               }}
             >
-              {t('common.save', { defaultValue: 'Guardar' })}
+              {t('save', { defaultValue: 'Guardar' })}
             </button>
           </div>
         </div>

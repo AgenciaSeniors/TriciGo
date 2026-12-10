@@ -183,8 +183,8 @@ describe('translations get their values (cross-review R1-01)', () => {
     const share = t('gift.share_code_message', { code: 'QA42' }) as string;
     expect(share).toContain('QA42');
     expect(share).not.toContain('{{');
-    const sent = t('gift.success_msg', { amount: '500 TRC', name: 'Ana' }) as string;
-    expect(sent).toContain('500 TRC');
+    const sent = t('gift.success_msg', { amount: '500 TriciCoin', name: 'Ana' }) as string;
+    expect(sent).toContain('500 TriciCoin');
     expect(sent).toContain('Ana');
   });
 

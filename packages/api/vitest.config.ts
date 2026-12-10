@@ -1,8 +1,11 @@
 import { defineConfig } from 'vitest/config';
+import { fileURLToPath } from 'node:url';
 
 export default defineConfig({
   test: {
     globals: true,
+    // Every test file starts from the empty environment CI has (tools/vitest/isolate-env.ts).
+    setupFiles: [fileURLToPath(new URL('../../tools/vitest/isolate-env.setup.ts', import.meta.url))],
     include: [
       'src/**/*.test.ts',
       // Edge Function shared helpers. They had NO runner: every vitest project here
@@ -39,6 +42,24 @@ export default defineConfig({
       '../../supabase/functions/register-login-device/*.test.ts',
       // process-netopia-webhook: supabase-js and jose (both esm.sh) replaced with vi.mock.
       '../../supabase/functions/process-netopia-webhook/*.test.ts',
+      // create-stripe-payment-intent: real handler, external clients mocked and Deno stubbed.
+      '../../supabase/functions/create-stripe-payment-intent/*.test.ts',
+      // create-stripe-recharge-intent: real handler, external clients mocked and Deno stubbed.
+      '../../supabase/functions/create-stripe-recharge-intent/*.test.ts',
+      // process-stripe-webhook: real handler, external clients mocked and Deno stubbed.
+      '../../supabase/functions/process-stripe-webhook/*.test.ts',
+      // create-ride-payment-link: real handler, external clients mocked and Deno stubbed.
+      '../../supabase/functions/create-ride-payment-link/*.test.ts',
+      // create-netopia-payment-intent (TG-47): authenticated recharge limits, ownership and NETOPIA request.
+      '../../supabase/functions/create-netopia-payment-intent/*.test.ts',
+      // create-netopia-recharge-intent (TG-47): public diaspora recharge resolves recipients server-side.
+      '../../supabase/functions/create-netopia-recharge-intent/*.test.ts',
+      // resolve-recharge-recipient (TG-47): public phone lookup returns only a masked name.
+      '../../supabase/functions/resolve-recharge-recipient/*.test.ts',
+      // generate-recharge-receipt (TG-47): service-only receipt, proven email and idempotency; remote PDF mocked.
+      '../../supabase/functions/generate-recharge-receipt/*.test.ts',
+      // mint-netopia-proxy-credential (TG-47): session, per-account limit and short-lived HMAC credential.
+      '../../supabase/functions/mint-netopia-proxy-credential/*.test.ts',
       // send-sms-otp, verify-otp and link-phone: daily OTP budgets per number.
       // supabase-js, the rate limiter and the D7 sender replaced with vi.mock.
       '../../supabase/functions/send-sms-otp/*.test.ts',
@@ -46,15 +67,37 @@ export default defineConfig({
       '../../supabase/functions/link-phone/*.test.ts',
       // send-sms (00676): supabase-js and the D7 sender replaced with vi.mock, Deno stubbed.
       '../../supabase/functions/send-sms/*.test.ts',
+      // send-bulk-sms (TG-37): supabase-js and the D7 sender replaced with vi.mock, Deno stubbed.
+      '../../supabase/functions/send-bulk-sms/*.test.ts',
       // delete-account (00657) and admin-delete-pending-account: supabase-js replaced
       // with vi.mock (Storage kept in memory), Deno stubbed.
       '../../supabase/functions/delete-account/*.test.ts',
       '../../supabase/functions/admin-delete-pending-account/*.test.ts',
       // team-invitation-code (00664): supabase-js and the rate limiter replaced with vi.mock, Deno stubbed.
       '../../supabase/functions/team-invitation-code/*.test.ts',
+      // storage-upload (TG-25): supabase-js replaced with vi.mock (tables and Storage), Deno stubbed.
+      '../../supabase/functions/storage-upload/*.test.ts',
       // process-sms-dlr and check-sms-balance (TG-29, 00710): supabase-js and fetch replaced, Deno stubbed.
       '../../supabase/functions/process-sms-dlr/*.test.ts',
       '../../supabase/functions/check-sms-balance/*.test.ts',
+      // check-digits-balance (TG-37, 00730): supabase-js and fetch replaced, Deno stubbed.
+      '../../supabase/functions/check-digits-balance/*.test.ts',
+      // confirm-email handler (TG-47): token redemption and exact-email verification stamp.
+      '../../supabase/functions/confirm-email/*.test.ts',
+      // request-password-reset handler (TG-47): proven email recovery and audit records.
+      '../../supabase/functions/request-password-reset/*.test.ts',
+      // send-login-email-link handler (TG-47): verified login identity and server-owned redirects.
+      '../../supabase/functions/send-login-email-link/*.test.ts',
+      // set-password-after-otp handler (TG-47): confirmed-phone session and caller-only password writes.
+      '../../supabase/functions/set-password-after-otp/*.test.ts',
+      // upload-delivery-photo handler (TG-47): ride driver ownership and phase-specific Storage writes.
+      '../../supabase/functions/upload-delivery-photo/*.test.ts',
+      // broadcast-emergency handler: index.test.ts (TG-47) checks caller contacts and database-only
+      // SOS context with supabase-js mocked; index.vehicle.test.ts (00713) runs the real supabase-js
+      // over a stubbed fetch and checks that the plate is the vehicle the ride records.
+      '../../supabase/functions/broadcast-emergency/*.test.ts',
+      // generate-driver-contract handler (TG-47): ops authorization, idempotency and proven recipients.
+      '../../supabase/functions/generate-driver-contract/*.test.ts',
     ],
   },
 });
