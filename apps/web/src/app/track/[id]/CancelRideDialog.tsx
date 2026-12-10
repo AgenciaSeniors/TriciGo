@@ -14,6 +14,7 @@ import { rideService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import { cancelPenaltyNotice } from '@tricigo/utils';
 import { PASSENGER_CANCELLATION_REASONS, type CancellationRatingImpact, type CancellationReasonCode } from '@tricigo/types';
+import { trackRideCanceled } from '@/lib/rideEvents';
 
 /** A slow preview must not keep someone from canceling: after this, the impact is "unknown". */
 const PREVIEW_TIMEOUT_MS = 5_000;
@@ -82,7 +83,9 @@ export function CancelRideDialog({ rideId, userId, status, onClose, onCanceled }
     setBusy(true);
     setFailed(false);
     try {
-      await rideService.cancelRide(rideId, userId, searching ? 'rider_canceled' : reason ?? 'other');
+      const sent = searching ? 'rider_canceled' : reason ?? 'other';
+      const canceled = await rideService.cancelRide(rideId, userId, sent);
+      trackRideCanceled(rideId, sent, canceled?.ratingImpact);
     } catch (err) {
       if ((err as { code?: string } | null)?.code !== 'RIDE_ALREADY_CLOSED') {
         setFailed(true);

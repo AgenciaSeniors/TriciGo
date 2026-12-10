@@ -13,6 +13,7 @@ import type { FareEstimate, ServiceTypeSlug, PaymentMethod, NearbyVehicle, Vehic
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { useDestinationPredictions } from '../../hooks/useDestinationPredictions';
 import { useMotoDeportivaStatus, isMotoDeportivaRequestable, refreshMotoDeportivaStatus } from '../../hooks/useMotoDeportivaStatus';
+import { trackPromoApplied, trackRideRequested } from '../../lib/rideEvents';
 import { fetchRoute, reverseGeocode } from '../../services/geoService';
 import { useAuth } from '../providers';
 import { AddressAutocomplete } from '@/components/AddressAutocomplete';
@@ -775,7 +776,7 @@ export default function BookPage() {
   }, [pickup?.latitude, pickup?.longitude, dropoff?.latitude, dropoff?.longitude, waypoints]);
 
   /* ─── Promo code validation ─── */
-  async function handleApplyPromo() {
+  async function handleApplyPromo(opts?: { auto?: boolean }) {
     const req = ++promoReqRef.current;
     const code = promoCode.trim();
     if (!code) return;
@@ -798,6 +799,8 @@ export default function BookPage() {
       if (req !== promoReqRef.current) return;
       if (result.valid && result.promotion) {
         setPromoResult({ valid: true, promoId: result.promotion.id, discount: result.discountAmount });
+        // Like the app: a code the rider applied, not the signup code applied on its own.
+        if (!opts?.auto) trackPromoApplied(code, result.discountAmount);
       } else {
         const msgs: Record<string, string> = {
           invalid: t('book.promo_error_invalid', { defaultValue: 'Código no válido' }),
@@ -836,7 +839,7 @@ export default function BookPage() {
       fareCup: signupPromoFareCup,
       eligible: signupPromoEligible,
     });
-    if (action === 'validate') void handleApplyPromo();
+    if (action === 'validate') void handleApplyPromo({ auto: true });
     else if (action === 'clear') setPromoResult(null);
     // handleApplyPromo is recreated every render; the inputs it reads are listed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1073,6 +1076,15 @@ export default function BookPage() {
             delivery_vehicle_type: serviceTypeToVehicleType(deliveryVehicle) ?? undefined,
           },
         }),
+      });
+
+      // Like the app (useRide.ts): counted once the ride is booked, its delivery
+      // details included, and a delivery as 'mensajeria', not its vehicle.
+      trackRideRequested({
+        rideId: ride.id,
+        serviceType,
+        paymentMethod,
+        hasPromo: !!promoResult?.valid,
       });
 
       // Scheduled rides have no live tracking yet — send the rider to the list
@@ -2133,7 +2145,7 @@ export default function BookPage() {
               )) : (
                 <button
                   type="button"
-                  onClick={handleApplyPromo}
+                  onClick={() => handleApplyPromo()}
                   disabled={!promoCode.trim() || !selectedEstimate || promoValidating || signupPromoBlocked}
                   style={{
                     padding: '0.5rem 1rem',

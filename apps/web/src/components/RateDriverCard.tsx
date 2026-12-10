@@ -8,6 +8,7 @@
 import { useEffect, useState } from 'react';
 import { reviewService, useFeatureFlag } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
+import { trackRideRated } from '@/lib/rideEvents';
 
 // Same fallback tags as the app's RideCompleteView, behind the same flag.
 const FALLBACK_POSITIVE_TAGS = ['clean_vehicle', 'great_conversation', 'expert_navigation', 'smooth_driving', 'went_above_and_beyond'];
@@ -92,6 +93,7 @@ export function RateDriverCard({ rideId, reviewerId, driverUserId, driverName, o
         tags: tagsEnabled && tags.length > 0 ? tags : undefined,
       });
       setState('sent');
+      trackRideRated(rideId, rating);
     } catch (err) {
       console.error('Review submission failed:', err);
       setFailed(true);

@@ -17,6 +17,7 @@ import { useTripProgress } from '../../../hooks/useTripProgress';
 import { fetchRoute } from '../../../services/geoService';
 import { TipFlow } from '../../../components/TipFlow';
 import { RateDriverCard } from '../../../components/RateDriverCard';
+import { trackRideCanceled } from '../../../lib/rideEvents';
 import { AddressAutocomplete } from '../../../components/AddressAutocomplete';
 import { TrackPanel } from '../TrackPanel';
 import { CancelRideDialog } from './CancelRideDialog';
@@ -944,7 +945,8 @@ export default function TrackRidePage() {
                 onClick={async () => {
                   setSwitchingToMoto(true);
                   try {
-                    await rideService.cancelRide(rideId, userId ?? undefined, 'moto_deportiva_fallback');
+                    const canceled = await rideService.cancelRide(rideId, userId ?? undefined, 'moto_deportiva_fallback');
+                    trackRideCanceled(rideId, 'moto_deportiva_fallback', canceled?.ratingImpact);
                   } catch (err) {
                     // Already closed server-side is fine; any other failure keeps the
                     // rider here (the ride may still be searching) and says so.

@@ -40,6 +40,9 @@ vi.mock('next/dynamic', () => ({ default: () => () => null }));
 // Nine minutes from the driver to wherever the page asks.
 vi.mock('@/services/geoService', () => ({ fetchRoute: async () => ({ coordinates: [], distance_m: 2000, duration_s: 540 }) }));
 
+const events = vi.hoisted(() => ({ trackRideCanceled: vi.fn(), trackRideRated: vi.fn() }));
+vi.mock('@/lib/rideEvents', () => events);
+
 import TrackRidePage from '@/app/track/[id]/page';
 import RideDetailPage from '@/app/rides/[id]/page';
 import DisputePage from '@/app/rides/[id]/dispute/page';
@@ -144,6 +147,7 @@ describe('canceling on /track/[id]', () => {
 
     await press(getButton(rider('ride.cancel_confirm')));
     expect(calls('/rest/v1/rpc/cancel_ride').map((r) => r.body)).toEqual([{ p_ride_id: RIDE_ID, p_reason: 'safety' }]);
+    await waitFor(() => expect(events.trackRideCanceled.mock.calls.map((c) => c.slice(0, 2))).toEqual([[RIDE_ID, 'safety']]));
     // The page shows the canceled ride at once, and says so a single time.
     await waitFor(() => expect(queryAllByText(web('track.canceled'))).toHaveLength(1));
     expect(document.querySelector('[role="dialog"]')).toBeNull();
@@ -166,6 +170,7 @@ describe('canceling on /track/[id]', () => {
     await press(getButton(rider('ride.cancel_confirm')));
     await waitFor(() => expect(screenText()).toContain(web('track.cancel_failed')));
     expect(isDisabled(getButton(rider('ride.cancel_confirm')))).toBe(false);
+    expect(events.trackRideCanceled).not.toHaveBeenCalled();
   });
 
   it('a ride somebody else already closed is not a failure', async () => {
@@ -176,6 +181,8 @@ describe('canceling on /track/[id]', () => {
     await press(getButton(rider('ride.cancel_confirm')));
     await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
     expect(screenText()).not.toContain(web('track.cancel_failed'));
+    // This rider did not cancel it.
+    expect(events.trackRideCanceled).not.toHaveBeenCalled();
   });
 });
 
@@ -259,6 +266,7 @@ describe.each([
     expect(calls('/rest/v1/reviews')[0]!.body).toMatchObject({
       ride_id: RIDE_ID, reviewer_id: RIDER_ID, reviewee_id: DRIVER_USER_ID, rating: 5,
     });
+    expect(events.trackRideRated.mock.calls).toEqual([[RIDE_ID, 5]]);
   });
 
   it('is not offered twice', async () => {
@@ -279,6 +287,7 @@ describe.each([
     await press(await waitFor(() => getButton('5 estrellas')));
     await press(getButton(rider('ride.submit_review')));
     await waitFor(() => expect(screenText()).toContain(tr('errors.review_submit_failed')));
+    expect(events.trackRideRated).not.toHaveBeenCalled();
   });
 });
 
