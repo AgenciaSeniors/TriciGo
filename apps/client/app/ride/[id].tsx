@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { View, Pressable, Alert } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
@@ -142,6 +142,17 @@ export default function RideDetailScreen() {
     return () => { cancelled = true; };
   }, [id]);
 
+  // Read again what is on screen. A failure keeps it, and only the last read
+  // counts: an older one would bring back a canceled ride.
+  const lastRead = useRef(0);
+  const refreshRide = useCallback(() => {
+    if (!id) return;
+    const read = ++lastRead.current;
+    rideService.getRideWithDriver(id)
+      .then((fresh) => { if (fresh && read === lastRead.current) setRide(fresh); })
+      .catch(() => { /* the next read */ });
+  }, [id]);
+
   // TG-82: a rider who had the app closed when the ride ended never saw the
   // end-of-ride screen, so the detail offers the rating. The server rule
   // (rev_insert / can_review_ride) only asks for a completed ride rated once
@@ -277,7 +288,7 @@ export default function RideDetailScreen() {
 
         <ScheduledRideCard
           ride={ride}
-          onCanceled={() => { void rideService.getRideWithDriver(ride.id).then((fresh) => { if (fresh) setRide(fresh); }).catch(() => {}); }}
+          onRefresh={refreshRide}
         />
 
         {/* Route */}

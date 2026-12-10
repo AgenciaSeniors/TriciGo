@@ -146,31 +146,88 @@ describe('web /book, a ride for later', () => {
 });
 
 describe('web /rides/[id], a ride waiting for its hour', () => {
-  it("says its hour in Cuba's time and cancels it", async () => {
-    let status = 'searching';
-    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{
-      id: RIDE_ID, customer_id: RIDER.id, driver_id: null, status, is_scheduled: true, scheduled_notified: false,
+  let ride: Record<string, unknown>;
+  let readFails: boolean;
+  const rpc = (name: string) => backend.requests.filter((r) => r.path.startsWith(`/rest/v1/rpc/${name}`));
+  const cancels = () => [...rpc('cancel_scheduled_ride'), ...rpc('cancel_ride')].map((r) => r.path.split('/').pop());
+  const confirm = vi.spyOn(window, 'confirm');
+  const accept = () => {
+    ride = { ...ride, status: 'accepted', scheduled_notified: true, driver_id: '6c1f3c2a-8b4e-4a6f-9c0d-1e2f3a4b5c60', accepted_at: new Date().toISOString() };
+  };
+
+  beforeEach(() => {
+    readFails = false;
+    ride = {
+      id: RIDE_ID, customer_id: RIDER.id, driver_id: null, status: 'searching', is_scheduled: true, scheduled_notified: false,
       scheduled_at: '2026-12-12T01:30:00Z', ride_mode: 'passenger', service_type: 'triciclo_basico', payment_method: 'cash',
       pickup_address: 'El Capitolio', dropoff_address: '23 y 12, Vedado', estimated_fare_cup: 2240, estimated_distance_m: 3200,
       estimated_duration_s: 900, discount_amount_cup: 0, created_at: '2026-12-10T12:00:00Z',
-    }]));
-    backend.onPath('/rest/v1/rpc/cancel_ride', () => {
-      status = 'canceled';
-      return json({ success: true, status, rating_penalized: false, is_grace: true, cancel_count_24h: 0 });
+    };
+    backend.onPath('/rest/v1/rides', (req) => (readFails ? json({ message: 'down' }, { status: 500 }) : restRowsResponse(req, [ride])));
+    // What 00739 does: nothing once a driver has the ride.
+    backend.onPath('/rest/v1/rpc/cancel_scheduled_ride', () => {
+      if (ride.status !== 'searching') return json({ error: 'ride_changed', status: ride.status });
+      ride = { ...ride, status: 'canceled' };
+      return json({ success: true, rating_penalized: false, is_grace: true, cancel_count_24h: 0 });
     });
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    confirm.mockReset().mockReturnValue(true);
+  });
+  afterAll(() => { confirm.mockRestore(); });
+
+  async function open() {
     await renderScreen(RideDetailPage);
     await waitFor(() => expect(screenText()).toContain('Viaje programado'), WAIT_MS);
-    expect(screenText()).toMatch(/9:30\sp\.\sm\., hora de Cuba/);
+  }
+  const buttons = () => Array.from(document.querySelectorAll('button')).filter((b) => b.textContent === 'Cancelar viaje');
+  const liveLink = () => document.querySelector(`a[href="/track/${RIDE_ID}"]`);
 
-    const calls = () => backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/cancel_ride'));
+  it("says its hour in Cuba's time and cancels it", async () => {
+    await open();
+    expect(screenText()).toMatch(/9:30\sp\.\sm\., hora de Cuba/);
+    confirm.mockReturnValue(false);
     await press(getButton('Cancelar viaje'));
-    expect(calls()).toHaveLength(0); // "No"
+    expect(cancels()).toHaveLength(0); // "No"
 
     confirm.mockReturnValue(true);
     await press(getButton('Cancelar viaje'));
     await waitFor(() => expect(screenText()).not.toContain('Viaje programado'), WAIT_MS);
-    expect(calls()).toHaveLength(1);
-    confirm.mockRestore();
+    expect(cancels()).toEqual(['cancel_scheduled_ride']);
+    expect(liveLink()).toBeNull();
   });
+
+  it.each([
+    ['the tab comes back', () => { document.dispatchEvent(new Event('visibilitychange')); }],
+    ['the connection comes back', () => { window.dispatchEvent(new Event('online')); }],
+  ])('left open while a driver takes it: once %s there is no free cancel, only the live page', async (_when, comeBack) => {
+    await open();
+    accept();
+    await act(async () => { comeBack(); });
+    await waitFor(() => expect(screenText()).toContain('Un conductor ya tomó tu viaje.'), WAIT_MS);
+    expect(buttons()).toHaveLength(0);
+    expect(liveLink()).not.toBeNull();
+  });
+
+  it('left open and in view, it reads the ride again every 30 seconds near its hour', async () => {
+    const every = vi.spyOn(globalThis, 'setInterval');
+    ride = { ...ride, scheduled_at: new Date(Date.now() + 60_000).toISOString() };
+    await open();
+    ride = { ...ride, scheduled_notified: true };
+    const tick = every.mock.calls.filter(([, ms]) => ms === 30_000).at(-1)![0] as () => void;
+    every.mockRestore();
+    await act(async () => { tick(); });
+    await waitFor(() => expect(screenText()).toContain('Ya estamos buscando conductor para tu viaje.'), WAIT_MS);
+    expect(buttons()).toHaveLength(0);
+  });
+
+  it.each([['', false], [', even if the page cannot be read again', true]])(
+    'a driver takes it while the question is open: nothing is canceled, and it says so%s', async (_also, down) => {
+      await open();
+      confirm.mockImplementation(() => { accept(); readFails = down; return true; });
+      await press(getButton('Cancelar viaje'));
+      await waitFor(() => expect(screenText()).toContain('No cancelamos nada: un conductor ya tomó tu viaje.'), WAIT_MS);
+      expect(cancels()).toEqual(['cancel_scheduled_ride']);
+      expect(ride.status).toBe('accepted');
+      expect(buttons()).toHaveLength(0);
+      expect(liveLink()).not.toBeNull();
+    });
 });

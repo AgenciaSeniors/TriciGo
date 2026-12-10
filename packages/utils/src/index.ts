@@ -210,6 +210,9 @@ export {
   scheduleToPicker,
   formatScheduledAt,
   isWaitingForItsTime,
+  isScheduledRideLive,
+  scheduledRideMayMove,
+  SCHEDULED_DETAIL_REFRESH_MS,
 } from './scheduleRide';
 export type { ScheduleProblem, ScheduledRideLike } from './scheduleRide';
 export {

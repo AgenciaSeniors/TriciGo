@@ -19,7 +19,11 @@
     "cancel_keep": "No, dejarlo",
     "cancel_failed": "No pudimos cancelar el viaje. Revisa tu conexión e inténtalo de nuevo.",
     "canceled": "Viaje cancelado",
-    "canceling": "Cancelando..."
+    "canceling": "Cancelando...",
+    "live_searching": "Ya estamos buscando conductor para tu viaje.",
+    "live_taken": "Un conductor ya tomó tu viaje.",
+    "cancel_refused": "No cancelamos nada: un conductor ya tomó tu viaje. Ábrelo para verlo o cancelarlo.",
+    "open_live": "Ver viaje"
   },
   "chat": {
     "in_chat": "El conductor está en el chat",

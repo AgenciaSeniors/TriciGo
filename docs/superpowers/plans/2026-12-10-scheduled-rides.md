@@ -207,3 +207,17 @@ review judges them.
   migration of its own, 00740, and 00739 ships with a lead of 0.
 - B2: `send-push` answers 200 also when its inbox insert fails, and a slow first request plus a retry wrote the notice
   twice. The database now writes the notice itself, and `send-push` only sends the push.
+
+## Code review
+
+Work id `pr1434-tg90`.
+
+**Round 1, on ba0ae1ae: blocked** by two findings, with one reservation. The three are fixed.
+
+- B1, the detail could cancel a ride a driver had already accepted after asking "It is free". Canceling from there goes
+  through `cancel_scheduled_ride` (00739), which checks it under the ride's lock and cancels nothing once a driver has
+  the ride. The detail reads the ride again while it is open, and from the opening of the search it only leads to the
+  live ride.
+- B2, in the app's web build, the answer about a coupon could land after the hour changed and bring back the discount of
+  the previous one. An answer for another code, hour or price is dropped.
+- R1, the notices had no retention. `prune_scheduled_ride_notices` deletes them 30 days after they settle.

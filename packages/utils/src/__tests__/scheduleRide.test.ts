@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  defaultScheduleAt, formatScheduledAt, isWaitingForItsTime, scheduleFromField, scheduleFromPicker, scheduleLimits,
+  defaultScheduleAt, formatScheduledAt, isScheduledRideLive, isWaitingForItsTime, scheduledRideMayMove, scheduleFromField, scheduleFromPicker, scheduleLimits,
   scheduleProblem, scheduleToField, scheduleToPicker, SCHEDULE_MAX_ADVANCE_DAYS, SCHEDULE_MIN_ADVANCE_MIN, SCHEDULE_PROBLEM_TEXT,
 } from '../scheduleRide';
 
@@ -72,5 +72,25 @@ describe('isWaitingForItsTime', () => {
     expect(isWaitingForItsTime({ ...ride, scheduled_notified: true })).toBe(false);
     expect(isWaitingForItsTime({ ...ride, status: 'canceled' })).toBe(false);
     expect(isWaitingForItsTime({ ...ride, is_scheduled: false })).toBe(false);
+  });
+
+  it('and then it is live, until it ends', () => {
+    expect(isScheduledRideLive(ride)).toBe(false);
+    expect(isScheduledRideLive({ ...ride, scheduled_notified: true })).toBe(true);
+    // Support can give it to a driver.
+    expect(isScheduledRideLive({ ...ride, status: 'accepted' })).toBe(true);
+    for (const status of ['canceled', 'completed', 'disputed']) {
+      expect(isScheduledRideLive({ ...ride, status, scheduled_notified: true })).toBe(false);
+    }
+    expect(isScheduledRideLive({ status: 'accepted', is_scheduled: false })).toBe(false);
+  });
+
+  it('an open detail reads it again from 2 hours before, the earliest its search can open', () => {
+    const inMinutes = (m: number) => ({ ...ride, scheduled_at: at(m * MIN).toISOString() });
+    expect(scheduledRideMayMove(inMinutes(180), NOW)).toBe(false);
+    expect(scheduledRideMayMove(inMinutes(120), NOW)).toBe(true);
+    expect(scheduledRideMayMove(inMinutes(-5), NOW)).toBe(true);
+    expect(scheduledRideMayMove({ ...inMinutes(180), status: 'accepted' }, NOW)).toBe(true);
+    expect(scheduledRideMayMove({ ...inMinutes(-5), status: 'canceled' }, NOW)).toBe(false);
   });
 });

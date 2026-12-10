@@ -712,13 +712,22 @@ function WebHomeScreen() {
   const [promoCode, setPromoCode] = useState('');
   const [promoResult, setPromoResult] = useState<{ valid: boolean; discount: number; promoId?: string; error?: string } | null>(null);
   const [promoValidating, setPromoValidating] = useState(false);
+  // A discount is for the code, the hour and the price it was asked for. When one
+  // of them changes it goes, and so does the answer still on its way: it used to
+  // land afterwards and bring back the discount of the previous hour (TG-90).
+  const promoReqRef = useRef(0);
+  const dropPromo = useCallback(() => {
+    promoReqRef.current++;
+    setPromoResult(null);
+    setPromoValidating(false);
+  }, []);
 
   // PASS #3 PROMO-STALE (web): clear a validated promo when the service type
   // changes — the discount was validated against the previous service's fare,
   // so leaving it would show a stale (possibly free-looking) price.
   useEffect(() => {
-    setPromoResult(null);
-  }, [serviceType]);
+    dropPromo();
+  }, [serviceType, dropPromo]);
 
   // Schedule
   const [isScheduled, setIsScheduled] = useState(false);
@@ -729,8 +738,8 @@ function WebHomeScreen() {
   scheduledIsoRef.current = scheduledIso;
   // Another hour, another price: a discount computed on the previous one goes.
   useEffect(() => {
-    setPromoResult(null);
-  }, [scheduledIso]);
+    dropPromo();
+  }, [scheduledIso, dropPromo]);
   const scheduledRidesEnabled = useFeatureFlag('scheduled_rides_enabled');
 
   // Delivery details
@@ -760,6 +769,16 @@ function WebHomeScreen() {
   // Derived
   const selectedEstimate = serviceType === 'mensajeria' ? allEstimates[deliveryVehicle] : allEstimates[serviceType];
   const hasBothLocations = !!(pickup && dropoff);
+
+  // Another price for any other reason (the route, the delivery vehicle, a new
+  // tariff) drops it too. No price while it is asked again is not another price.
+  const promoFareCup: number | undefined = selectedEstimate?.estimated_fare_cup;
+  const promoFareRef = useRef(promoFareCup);
+  useEffect(() => {
+    if (promoFareCup == null || promoFareCup === promoFareRef.current) return;
+    promoFareRef.current = promoFareCup;
+    dropPromo();
+  }, [promoFareCup, dropPromo]);
 
   // Partner-place discount for this destination (00559). Display only: the
   // charged amount is recomputed server-side from the ride's dropoff, so
@@ -951,6 +970,7 @@ function WebHomeScreen() {
   const handleApplyPromo = async () => {
     const code = promoCode.trim();
     if (!code || !selectedEstimate) return;
+    const req = ++promoReqRef.current;
     setPromoValidating(true);
     setPromoResult(null);
     try {
@@ -959,6 +979,7 @@ function WebHomeScreen() {
         userId: user?.id || '',
         fareAmount: selectedEstimate.estimated_fare_cup,
       });
+      if (req !== promoReqRef.current) return;
       if (result.valid && result.promotion) {
         setPromoResult({ valid: true, promoId: result.promotion.id, discount: result.discountAmount });
       } else {
@@ -973,9 +994,9 @@ function WebHomeScreen() {
         setPromoResult({ valid: false, discount: 0, error: msgs[result.error || 'invalid'] || t('ride.promo_error_invalid', { defaultValue: 'Código no válido' }) });
       }
     } catch {
-      setPromoResult({ valid: false, discount: 0, error: 'Error al validar código' });
+      if (req === promoReqRef.current) setPromoResult({ valid: false, discount: 0, error: 'Error al validar código' });
     } finally {
-      setPromoValidating(false);
+      if (req === promoReqRef.current) setPromoValidating(false);
     }
   };
 
@@ -1673,7 +1694,7 @@ function WebHomeScreen() {
                 <input
                   type="text"
                   value={promoCode}
-                  onChange={(e) => { setPromoCode(e.target.value.toUpperCase()); setPromoResult(null); }}
+                  onChange={(e) => { setPromoCode(e.target.value.toUpperCase()); dropPromo(); }}
                   placeholder="Ingresa un código"
                   disabled={promoResult?.valid === true}
                   style={{
@@ -1684,7 +1705,7 @@ function WebHomeScreen() {
                   }}
                 />
                 {promoResult?.valid ? (
-                  <button type="button" onClick={() => { setPromoCode(''); setPromoResult(null); }}
+                  <button type="button" onClick={() => { setPromoCode(''); dropPromo(); }}
                     style={{ padding: '8px 14px', borderRadius: 8, border: `1px solid ${c.border}`, background: c.panel, fontSize: 13, cursor: 'pointer', color: c.textMuted }}>
                     Quitar
                   </button>

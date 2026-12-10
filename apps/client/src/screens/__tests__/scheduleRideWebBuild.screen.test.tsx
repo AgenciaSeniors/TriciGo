@@ -1,10 +1,11 @@
 // The rider app's web build has its own booking panel (WebHomeScreen). Its "Programar
 // viaje" read the hour in the browser's zone and ignored the switch (TG-90).
 import type * as RN from 'react-native';
+import { act } from 'react';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
-import { getButton, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { scheduleToField } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
@@ -94,5 +95,38 @@ describe("the rider app's web build, a ride for later", () => {
     expect(scheduleToField(new Date(body.scheduled_at))).toBe(`${DAY}T03:30`);
     expect(body.estimated_fare_cup).toBe(2000);
     expect(useRideStore.getState().activeRide).toBeNull();
+  }, 30000);
+
+  it("the answer about a coupon that lands after the hour changed is not that hour's discount", async () => {
+    // 10 % of the fare it was asked for, answered when the test says.
+    const answers: Array<() => void> = [];
+    backend.onPath('/rest/v1/rpc/validate_promo_code', (req) => new Promise((resolve) => {
+      const fare = (req.body as { p_fare_amount: number }).p_fare_amount;
+      answers.push(() => resolve(json({ valid: true, promotion_id: '55555555-5555-4555-8555-555555555555', code: 'DIEZ', type: 'percentage_discount', discount_amount: fare / 10 })));
+    }));
+    await renderScreen(HomeScreen);
+    await press(await waitFor(() => getButton(/^Origen/), 5000));
+    await press(getButton(/^Destino/));
+    await waitFor(() => expect(checkbox()).toBeTruthy(), 5000);
+    await press(checkbox()!);
+    await typeInto(field(), `${DAY}T03:30`);
+    await waitFor(() => getButton(/^Solicitar .*2,000 CUP/), 5000);
+    await typeInto(getField('Ingresa un código'), 'DIEZ');
+    await press(getButton('Aplicar'));
+    await waitFor(() => expect(answers).toHaveLength(1));
+
+    await typeInto(field(), `${DAY}T10:30`);
+    await waitFor(() => getButton(/^Solicitar .*1,250 CUP/), 5000);
+    await act(async () => { answers[0]!(); await new Promise((r) => setTimeout(r, 50)); });
+    expect(screenText()).not.toContain('Descuento: -');
+    await waitFor(() => getButton(/^Solicitar .*1,250 CUP/));
+
+    // Asked again, it is the discount of this hour.
+    await press(getButton('Aplicar'));
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await act(async () => { answers[1]!(); });
+    await press(await waitFor(() => getButton(/^Solicitar .*1,125 CUP/), 5000));
+    await waitFor(() => expect(inserts()).toHaveLength(1), 5000);
+    expect(inserts()[0]!.body).toMatchObject({ estimated_fare_cup: 1250, discount_amount_cup: 125 });
   }, 30000);
 });

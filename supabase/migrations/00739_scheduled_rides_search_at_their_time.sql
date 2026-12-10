@@ -29,6 +29,9 @@
 --     the ride is canceled because nobody took it. The notice is written in the
 --     rider's inbox here, in the transaction that records it, so there is
 --     exactly one; the push that goes with it is retried when it fails.
+--   * Canceling from the detail is free, and only while nobody took the ride:
+--     cancel_scheduled_ride checks it under the ride's lock and cancels nothing
+--     once a driver has it, because then it can cost the rider stars.
 --
 -- A later migration that redefines one of the patched functions must start
 -- from the body this one leaves and keep its "-- 00739" lines.
@@ -403,24 +406,93 @@ $fn$;
 REVOKE ALL ON FUNCTION public.notify_scheduled_ride_riders() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.notify_scheduled_ride_riders() TO service_role;
 
+-- The notices are kept 30 days, to look into a complaint. Nothing reads a row for longer than 6 hours:
+-- a ride whose hour is older gets no notice, so deleting its row writes none again. An unsettled row
+-- stays: the run above settles it within minutes. No handler: a failure fails the run, which is what
+-- check_cron_sql_failures reads.
+CREATE OR REPLACE FUNCTION public.prune_scheduled_ride_notices(p_batch integer DEFAULT 5000)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $fn$
+DECLARE
+  c_keep    CONSTANT interval := interval '30 days';
+  v_deleted integer;
+BEGIN
+  IF COALESCE(p_batch, 0) < 1 THEN
+    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'prune_scheduled_ride_notices: the batch must be at least 1';
+  END IF;
+  DELETE FROM scheduled_ride_notices WHERE (ride_id, kind) IN (
+    SELECT n.ride_id, n.kind FROM scheduled_ride_notices n
+     WHERE n.settled_at < now() - c_keep
+     ORDER BY n.settled_at, n.ride_id, n.kind
+     LIMIT p_batch);
+  GET DIAGNOSTICS v_deleted = ROW_COUNT;
+  RETURN v_deleted;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION public.prune_scheduled_ride_notices(integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.prune_scheduled_ride_notices(integer) TO service_role;
+
 -- cron.schedule with a name replaces the job of that name. The opening ran every 5 minutes.
 SELECT cron.schedule('activate-scheduled-rides', '* * * * *', 'SELECT public.activate_scheduled_rides();');
 SELECT cron.schedule('notify-scheduled-ride-riders', '* * * * *', 'SELECT public.notify_scheduled_ride_riders();');
+SELECT cron.schedule('prune-scheduled-ride-notices', '37 3 * * *', 'SELECT public.prune_scheduled_ride_notices();');
 
--- 6. Checks. -----------------------------------------------------------------
+-- 6. Canceling for free. ------------------------------------------------------
+-- The detail of a scheduled ride says that canceling is free. It is while the ride looks for a driver;
+-- once one took it, cancel_ride can lower the rider's stars. The screen can be old, and a driver can
+-- accept while the question is open, so the promise is checked here: the lock waits for an acceptance
+-- in flight and reads what it left. cancel_ride locks the same row and does the rest.
+CREATE OR REPLACE FUNCTION public.cancel_scheduled_ride(p_ride_id uuid, p_reason text DEFAULT 'rider_canceled')
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $fn$
+DECLARE
+  v_status text;
+BEGIN
+  SELECT r.status::text INTO v_status FROM rides r
+   WHERE r.id = p_ride_id AND r.customer_id = auth.uid()
+   FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('error', 'ride_not_found');
+  END IF;
+  -- A closed ride goes on to cancel_ride, which answers ride_already_closed.
+  IF v_status NOT IN ('searching', 'canceled', 'completed') THEN
+    PERFORM log_rpc_attempt('cancel_scheduled_ride', auth.uid(), p_ride_id, 'ride_changed',
+                            jsonb_build_object('status', v_status));
+    RETURN jsonb_build_object('error', 'ride_changed', 'status', v_status);
+  END IF;
+  RETURN cancel_ride(p_ride_id, p_reason);
+END;
+$fn$;
+REVOKE ALL ON FUNCTION public.cancel_scheduled_ride(uuid, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.cancel_scheduled_ride(uuid, text) TO authenticated, service_role;
+
+-- 7. Checks. -----------------------------------------------------------------
 DO $check$
 DECLARE
   v_fn text;
 BEGIN
   FOREACH v_fn IN ARRAY ARRAY['public.dispatch_ride(uuid,integer)', 'public.activate_scheduled_rides()',
     'public.retry_dispatch_expired_rides()', 'public.dispatch_searching_rides_for_driver(uuid)',
-    'public.notify_scheduled_ride_riders()', 'public._ride_search_open(public.rides)',
-    'public._ride_search_started_at(public.rides)']
+    'public.notify_scheduled_ride_riders()', 'public.prune_scheduled_ride_notices(integer)',
+    'public._ride_search_open(public.rides)', 'public._ride_search_started_at(public.rides)']
   LOOP
     IF has_function_privilege('anon', v_fn, 'EXECUTE') OR has_function_privilege('authenticated', v_fn, 'EXECUTE') THEN
       RAISE EXCEPTION '00739: a client can execute %', v_fn;
     END IF;
   END LOOP;
+  IF has_function_privilege('anon', 'public.cancel_scheduled_ride(uuid,text)', 'EXECUTE')
+     OR NOT has_function_privilege('authenticated', 'public.cancel_scheduled_ride(uuid,text)', 'EXECUTE') THEN
+    RAISE EXCEPTION '00739: cancel_scheduled_ride must be for signed-in riders only';
+  END IF;
+  IF to_regprocedure('public.cancel_ride(uuid,text)') IS NULL THEN
+    RAISE EXCEPTION '00739: cancel_ride(uuid, text) is missing: cancel_scheduled_ride needs it';
+  END IF;
   IF EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = 'public.rides'::regclass AND t.tgname = 'rides_normalize_scheduling'
               AND t.tgname COLLATE "C" > 'rides_schedule_window' COLLATE "C") THEN
     RAISE EXCEPTION '00739: rides_normalize_scheduling must fire before rides_schedule_window';

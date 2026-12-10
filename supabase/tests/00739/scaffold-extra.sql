@@ -37,6 +37,11 @@ ALTER TABLE public.vehicles
   ADD COLUMN max_cargo_weight_kg numeric, ADD COLUMN max_cargo_length_cm integer,
   ADD COLUMN max_cargo_width_cm integer, ADD COLUMN max_cargo_height_cm integer;
 CREATE TABLE public.customer_profiles (user_id uuid NOT NULL, rating_avg numeric NOT NULL DEFAULT 5);
+CREATE TABLE public.cancellation_fee_configs (service_type text PRIMARY KEY, free_cancel_window_s integer NOT NULL,
+  is_active boolean NOT NULL DEFAULT true);
+CREATE TABLE public.cancellation_rating_events (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL, ride_id uuid,
+  rating_value numeric, role_at_event text, reason text, created_at timestamptz NOT NULL DEFAULT now());
+CREATE UNIQUE INDEX cancellation_rating_events_user_ride ON public.cancellation_rating_events (user_id, ride_id) WHERE ride_id IS NOT NULL;
 CREATE TABLE public.user_blocks (blocker_id uuid NOT NULL, blocked_id uuid NOT NULL);
 CREATE TABLE public.driver_reactivation_pushes (driver_profile_id uuid PRIMARY KEY,
   last_pushed_at timestamptz NOT NULL DEFAULT now(), push_day date, pushes_today integer NOT NULL DEFAULT 0,

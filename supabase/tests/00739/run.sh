@@ -48,6 +48,24 @@ fails=$(db -c "SELECT name || coalesce(': ' || detail, '') FROM rehearsal._t_fai
 fails=${fails//$'\r'/}
 
 if [ "$MIG" != none ]; then
+  # F4: a driver accepts while the rider confirms "it is free". The cancellation waits for the
+  # acceptance, sees it and cancels nothing.
+  ride=$(db -c "SELECT rehearsal.ask(now() + interval '1 hour')" | tr -d '\r')
+  db -c "SELECT rehearsal.opened('$ride', interval '0', interval '10 minutes')" >/dev/null
+  db -c "BEGIN; UPDATE public.rides SET status = 'accepted', accepted_at = now() - interval '5 minutes', driver_id = 'd7390000-0000-4000-8000-000000000001' WHERE id = '$ride'; SELECT pg_sleep(3); COMMIT;" >/dev/null 2>"$TMP/accept" &
+  accept=$!
+  held=0
+  for _ in $(seq 50); do
+    held=$(db -c "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'PgSleep'" | tr -d '\r')
+    [ "$held" = 1 ] && break
+    sleep 0.1
+  done
+  answer=$(db -c "SELECT rehearsal.cancel('$ride')" 2>&1 | tr -d '\r')
+  wait "$accept" || fails="$fails"$'\n'"F4 the acceptance failed: $(head -1 "$TMP/accept")"
+  after=$(db -c "SELECT status FROM public.rides WHERE id = '$ride'" | tr -d '\r')
+  [ "$held" = 1 ] && [ "$answer" = '{"error": "ride_changed", "status": "accepted"}' ] && [ "$after" = accepted ] \
+    || fails="$fails"$'\n'"F4 accepted meanwhile: held=$held answer=$answer ride=$after"
+
   # A copy with Windows line ends patches the same: its md5 checks hold.
   fresh
   sed 's/\r$//; s/$/\r/' "$MIG" > "$TMP/crlf.sql"

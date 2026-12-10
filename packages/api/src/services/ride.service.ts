@@ -428,6 +428,12 @@ function parseCancelRideResult(data: unknown): {
         status: result?.status ?? null,
       });
     }
+    // A driver took the scheduled ride before this call (00739): nothing was cancelled.
+    if (code === 'ride_changed') {
+      throw new AppError(`cancel_scheduled_ride refused: ${code}`, 'RIDE_CHANGED', 409, {
+        status: result?.status ?? null,
+      });
+    }
     // The consequence the sheet showed is not the verdict the server applies now (00726): nothing
     // was cancelled. The details carry the verdict now; the sheet asks again and shows it whole.
     if (code === 'verdict_changed') {
@@ -1619,6 +1625,21 @@ export const rideService = {
       p_ride_id: rideId,
       p_reason: reason ?? null,
     });
+    if (error) throw error;
+    return parseCancelRideResult(data);
+  },
+
+  /**
+   * Cancel a ride booked for later from its detail, which says it is free (00739, TG-90). The server
+   * does it only while nobody took the ride, under the ride's lock. Once a driver has it, canceling
+   * can cost stars: it cancels nothing and this throws RIDE_CHANGED. There is no fallback to
+   * cancel_ride: it would cancel an accepted ride on the strength of "it is free".
+   */
+  async cancelScheduledRide(
+    rideId: string,
+    reason = 'rider_canceled',
+  ): Promise<{ ratingImpact: CancellationRatingImpact; driverCancellation: DriverCancellationResult | null }> {
+    const { data, error } = await getSupabaseClient().rpc('cancel_scheduled_ride', { p_ride_id: rideId, p_reason: reason });
     if (error) throw error;
     return parseCancelRideResult(data);
   },

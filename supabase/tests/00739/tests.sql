@@ -432,13 +432,96 @@ CALL rehearsal.t('N12 no push is sent again 15 minutes after its notice', $c$
   ASSERT public.notify_scheduled_ride_riders() = 0, 'sent too late';
 $c$);
 
+CALL rehearsal.t('N13 the notices are kept 30 days after they settled, and a deleted one is not written again', $c$
+  v := rehearsal.told();
+  PERFORM rehearsal.answers(v, 200);
+  PERFORM public.notify_scheduled_ride_riders();
+  ASSERT public.prune_scheduled_ride_notices() = 0, 'a settled one of today was deleted';
+  UPDATE public.scheduled_ride_notices SET settled_at = now() - interval '29 days' WHERE ride_id = v;
+  ASSERT public.prune_scheduled_ride_notices() = 0, '29 days';
+  UPDATE public.scheduled_ride_notices SET settled_at = now() - interval '31 days' WHERE ride_id = v;
+  UPDATE public.rides SET scheduled_at = now() - interval '31 days' WHERE id = v;
+  -- Old and unsettled: the run of every minute still owes it an end.
+  INSERT INTO public.scheduled_ride_notices (ride_id, kind, user_id, title, body, created_at)
+  VALUES (v, 'canceled', 'a7390000-0000-4000-8000-000000000001', 'x', 'x', now() - interval '40 days');
+  ASSERT public.prune_scheduled_ride_notices() = 1 AND public.prune_scheduled_ride_notices() = 0, 'not exactly one, once';
+  ASSERT (SELECT string_agg(kind, ',') FROM public.scheduled_ride_notices WHERE ride_id = v) = 'canceled', 'the unsettled one went';
+  PERFORM public.notify_scheduled_ride_riders();
+  ASSERT rehearsal.inbox(v, 'late') = 1 AND NOT EXISTS (SELECT 1 FROM public.scheduled_ride_notices WHERE ride_id = v AND kind = 'late'), 'told again';
+$c$);
+CALL rehearsal.t('N14 the cleaning goes in batches, oldest first, and refuses an empty batch', $c$
+  v := rehearsal.told();
+  INSERT INTO public.scheduled_ride_notices (ride_id, kind, user_id, title, body)
+  VALUES (v, 'canceled', 'a7390000-0000-4000-8000-000000000001', 'x', 'x');
+  UPDATE public.scheduled_ride_notices SET settled_at = now() - CASE kind WHEN 'late' THEN interval '50 days' ELSE interval '40 days' END WHERE ride_id = v;
+  ASSERT public.prune_scheduled_ride_notices(1) = 1, 'not one';
+  ASSERT (SELECT string_agg(kind, ',') FROM public.scheduled_ride_notices WHERE ride_id = v) = 'canceled', 'not the oldest';
+  BEGIN
+    PERFORM public.prune_scheduled_ride_notices(0);
+    ASSERT false, 'an empty batch was accepted';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+$c$);
+
+-- ── Canceling for free ──────────────────────────────────────────────────────
+CREATE FUNCTION rehearsal.cancel(p_ride uuid, p_user uuid DEFAULT 'a7390000-0000-4000-8000-000000000001') RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE j jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', COALESCE(p_user::text, ''), true);
+  SET LOCAL ROLE authenticated;
+  j := public.cancel_scheduled_ride(p_ride);
+  RESET ROLE;
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  RETURN j;
+END $$;
+CREATE FUNCTION rehearsal.status(p_ride uuid) RETURNS text LANGUAGE sql AS $$ SELECT status::text FROM public.rides WHERE id = p_ride $$;
+CALL rehearsal.t('F1 waiting for its hour, or looking for a driver: canceled, and nothing is held against the rider', $c$
+  v := rehearsal.ask(now() + interval '1 hour');
+  j := rehearsal.cancel(v);
+  ASSERT (j->>'success') IS NOT DISTINCT FROM 'true' AND rehearsal.status(v) = 'canceled', 'waiting: ' || j::text;
+  v := rehearsal.ask(now() + interval '1 hour');
+  PERFORM rehearsal.opened(v, interval '0', interval '10 minutes');
+  j := rehearsal.cancel(v);
+  ASSERT (j->>'success') IS NOT DISTINCT FROM 'true' AND rehearsal.status(v) = 'canceled', 'searching: ' || j::text;
+  ASSERT NOT EXISTS (SELECT 1 FROM public.cancellation_rating_events), 'it counted against the rider';
+  ASSERT (SELECT cancellation_reason FROM public.rides WHERE id = v) = 'rider_canceled', 'no reason';
+$c$);
+CALL rehearsal.t('F2 once a driver took it, nothing is canceled; cancel_ride would have counted it', $c$
+  FOREACH j IN ARRAY ARRAY['"accepted"', '"driver_en_route"', '"arrived_at_pickup"', '"in_progress"', '"arrived_at_destination"', '"disputed"']::jsonb[] LOOP
+    DELETE FROM public.ride_offers; DELETE FROM public.rides;
+    v := rehearsal.ask(now() + interval '1 hour');
+    PERFORM rehearsal.opened(v, interval '0', interval '10 minutes');
+    UPDATE public.rides SET status = (j #>> '{}')::public.ride_status, accepted_at = now() - interval '5 minutes',
+                            driver_id = 'd7390000-0000-4000-8000-000000000001' WHERE id = v;
+    ASSERT rehearsal.cancel(v) = jsonb_build_object('error', 'ride_changed', 'status', j #>> '{}'), j::text;
+    ASSERT rehearsal.status(v) = j #>> '{}' AND NOT EXISTS (SELECT 1 FROM public.cancellation_rating_events), j::text || ' changed';
+  END LOOP;
+  UPDATE public.rides SET status = 'accepted' WHERE id = v;
+  PERFORM set_config('request.jwt.claim.sub', 'a7390000-0000-4000-8000-000000000001', true);
+  PERFORM public.cancel_ride(v, 'rider_canceled');
+  ASSERT EXISTS (SELECT 1 FROM public.cancellation_rating_events WHERE ride_id = v), 'the control: cancel_ride did not count it';
+$c$);
+CALL rehearsal.t('F3 a ride already closed says so; someone else''s, or without a session, does not exist', $c$
+  v := rehearsal.ask(now() + interval '1 hour');
+  ASSERT rehearsal.cancel(v, 'a7390000-0000-4000-8000-000000000002') = '{"error": "ride_not_found"}'::jsonb, 'another rider';
+  ASSERT rehearsal.cancel(v, NULL) = '{"error": "ride_not_found"}'::jsonb, 'no session';
+  ASSERT rehearsal.status(v) = 'searching', 'canceled by someone else';
+  PERFORM rehearsal.cancel(v);
+  j := rehearsal.cancel(v);
+  ASSERT (j->>'error') IS NOT DISTINCT FROM 'ride_already_closed', j::text;
+$c$);
+
 -- ── What is installed ───────────────────────────────────────────────────────
-CALL rehearsal.t('I1 the opening and the notices run every minute', $c$
+CALL rehearsal.t('I1 the opening and the notices run every minute, the cleaning once a day', $c$
   ASSERT (SELECT count(*) FROM cron.job WHERE active AND schedule = '* * * * *'
            AND jobname IN ('activate-scheduled-rides', 'notify-scheduled-ride-riders')) = 2, 'jobs';
+  ASSERT (SELECT count(*) FROM cron.job WHERE active AND jobname = 'prune-scheduled-ride-notices'
+           AND command = 'SELECT public.prune_scheduled_ride_notices();') = 1, 'no cleaning';
 $c$);
 CALL rehearsal.t('I2 no client reads the notices table or runs the new functions', $c$
   ASSERT NOT has_table_privilege('authenticated', 'public.scheduled_ride_notices', 'SELECT, INSERT, UPDATE, DELETE'), 'table';
   ASSERT has_table_privilege('service_role', 'public.scheduled_ride_notices', 'SELECT'), 'service_role';
   ASSERT NOT has_function_privilege('authenticated', 'public.notify_scheduled_ride_riders()', 'EXECUTE'), 'function';
+  ASSERT NOT has_function_privilege('authenticated', 'public.prune_scheduled_ride_notices(integer)', 'EXECUTE'), 'cleaning';
+  ASSERT NOT has_function_privilege('anon', 'public.cancel_scheduled_ride(uuid,text)', 'EXECUTE'), 'anon cancels';
 $c$);

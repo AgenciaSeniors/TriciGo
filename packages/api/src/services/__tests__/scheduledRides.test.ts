@@ -7,6 +7,8 @@ import { createClient } from '@supabase/supabase-js';
 type Row = Record<string, unknown>;
 const RIDER = '11111111-1111-4111-8111-111111111111';
 let rides: Row[] = [];
+let rpcs: string[] = [];
+let cancelAnswer: { status: number; body: unknown } = { status: 200, body: null };
 
 const CONFIG = { id: 'cfg', slug: 'triciclo_basico', is_active: true, base_fare_cup: 0, per_km_rate_cup: 0, per_minute_rate_cup: 0, min_fare_cup: 1000 };
 const band = (id: string, start: string, end: string, min: number) => ({
@@ -29,6 +31,10 @@ const fakeFetch = async (input: RequestInfo | URL): Promise<Response> => {
   const url = new URL(String(input));
   const table = url.pathname.split('/').pop()!;
   const reply = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  if (url.pathname.includes('/rpc/')) rpcs.push(table);
+  if (table === 'cancel_scheduled_ride') {
+    return new Response(JSON.stringify(cancelAnswer.body), { status: cancelAnswer.status, headers: { 'content-type': 'application/json' } });
+  }
   if (table === 'get_weather_surge') return reply(1);
   if (table === 'service_type_configs') return reply(CONFIG);
   if (table === 'pricing_rules') return reply(RULES);
@@ -85,6 +91,26 @@ describe('a ride waiting for its hour is not the active ride', () => {
   it('given to a driver by support, it is the active one', async () => {
     rides = [{ ...later, status: 'accepted' }];
     expect((await rideService.getActiveRide(RIDER))?.id).toBe('later');
+  });
+});
+
+describe('canceling it from its detail, for free', () => {
+  it('asks the server to check that nobody took it', async () => {
+    rpcs = [];
+    cancelAnswer = { status: 200, body: { success: true, rating_penalized: false, is_grace: true, cancel_count_24h: 0 } };
+    expect((await rideService.cancelScheduledRide('later')).ratingImpact).toBeTruthy();
+    expect(rpcs).toEqual(['cancel_scheduled_ride']);
+  });
+
+  it.each([
+    ['a driver took it', { status: 200, body: { error: 'ride_changed', status: 'accepted' } }, { code: 'RIDE_CHANGED' }],
+    ['it was closed already', { status: 200, body: { error: 'ride_already_closed', status: 'canceled' } }, { code: 'RIDE_ALREADY_CLOSED' }],
+    ['the server does not have the check', { status: 404, body: { code: 'PGRST202', message: 'Could not find the function' } }, { code: 'PGRST202' }],
+  ])('%s: it throws, and never goes to cancel_ride', async (_case, answer, error) => {
+    rpcs = [];
+    cancelAnswer = answer;
+    await expect(rideService.cancelScheduledRide('later')).rejects.toMatchObject(error);
+    expect(rpcs).toEqual(['cancel_scheduled_ride']);
   });
 });
 

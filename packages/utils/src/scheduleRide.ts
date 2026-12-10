@@ -95,6 +95,7 @@ export function formatScheduledAt(at: Date | string, locale = 'es'): string {
 export interface ScheduledRideLike {
   status: string;
   is_scheduled?: boolean | null;
+  scheduled_at?: string | null;
   /** The server opened the search (activate_scheduled_rides). */
   scheduled_notified?: boolean | null;
 }
@@ -102,4 +103,23 @@ export interface ScheduledRideLike {
 /** A ride booked for later whose search has not started: nobody is looking for a driver yet. */
 export function isWaitingForItsTime(ride: ScheduledRideLike): boolean {
   return ride.status === 'searching' && !!ride.is_scheduled && !ride.scheduled_notified;
+}
+
+const LIVE_STATUSES = ['searching', 'accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination'];
+
+/** A ride booked for later that is under way: its search opened, or a driver took it. */
+export function isScheduledRideLive(ride: ScheduledRideLike): boolean {
+  return !!ride.is_scheduled && LIVE_STATUSES.includes(ride.status) && !isWaitingForItsTime(ride);
+}
+
+/** How often an open detail reads again a scheduled ride that may have moved. */
+export const SCHEDULED_DETAIL_REFRESH_MS = 30_000;
+
+// activate_scheduled_rides opens a search at most 2 hours ahead, whatever the setting says.
+const EARLIEST_SEARCH_MS = 125 * 60_000;
+
+/** The ride can change without the rider doing anything: it is under way, or its search may open. */
+export function scheduledRideMayMove(ride: ScheduledRideLike, nowMs: number): boolean {
+  if (isScheduledRideLive(ride)) return true;
+  return isWaitingForItsTime(ride) && !!ride.scheduled_at && Date.parse(ride.scheduled_at) - nowMs <= EARLIEST_SEARCH_MS;
 }

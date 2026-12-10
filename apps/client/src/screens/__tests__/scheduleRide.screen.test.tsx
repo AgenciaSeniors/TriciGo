@@ -9,6 +9,7 @@
 // date dialog are replaced. The phone is in Madrid: its zone must not matter.
 // ============================================================
 
+import { act } from 'react';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Alert } from 'react-native';
@@ -16,7 +17,7 @@ import { router } from 'expo-router';
 import Toast from 'react-native-toast-message';
 import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { dismissPicker, openPicker, pickDate } from '@tricigo/screen-test/datetimepicker';
-import { setSearchParams } from '@tricigo/screen-test/expo-router';
+import { refocusScreens, setSearchParams } from '@tricigo/screen-test/expo-router';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { scheduleFromField, scheduleToField } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
@@ -168,33 +169,74 @@ describe('rider app, the detail of a scheduled ride', () => {
     estimated_distance_m: 3200, estimated_duration_s: 1920, created_at: new Date().toISOString(),
   };
 
-  it("says its hour in Cuba's time and cancels it", async () => {
-    let status = 'searching';
-    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...ride, status }]));
-    backend.onPath('/rest/v1/rpc/cancel_ride', () => {
-      status = 'canceled';
-      return json({ success: true, status, rating_penalized: false, is_grace: true, cancel_count_24h: 0 });
+  let row: Record<string, unknown>;
+  const cancels = () => backend.requests.filter((r) => /^\/rest\/v1\/rpc\/cancel_/.test(r.path)).map((r) => r.path.split('/').pop());
+  const accept = () => { row = { ...row, status: 'accepted', scheduled_notified: true, driver_id: '44444444-4444-4444-8444-444444444444' }; };
+  const freeCancel = () => Array.from(document.querySelectorAll('[role="button"], button')).filter((b) => b.textContent === 'Cancelar viaje');
+
+  beforeEach(() => {
+    row = ride;
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [row]));
+    // What 00739 does: nothing once a driver has the ride.
+    backend.onPath('/rest/v1/rpc/cancel_scheduled_ride', () => {
+      if (row.status !== 'searching') return json({ error: 'ride_changed', status: row.status });
+      row = { ...row, status: 'canceled' };
+      return json({ success: true, rating_penalized: false, is_grace: true, cancel_count_24h: 0 });
     });
     setSearchParams({ id: RIDE_ID });
+  });
+
+  async function confirmCancel() {
+    await press(getButton('Cancelar viaje'));
+    const buttons = vi.mocked(Alert.alert).mock.calls.at(-1)![2]!;
+    return () => act(async () => { buttons.find((b) => b.style === 'destructive')!.onPress!(); });
+  }
+
+  it("says its hour in Cuba's time and cancels it", async () => {
     await renderScreen(RideDetailScreen);
     await waitFor(() => getByText('Viaje programado'));
     expect(screenText()).toMatch(/8:30\sp\.\sm\., hora de Cuba/);
 
-    await press(getButton('Cancelar viaje'));
-    const buttons = vi.mocked(Alert.alert).mock.calls.at(-1)![2]!;
-    buttons.find((b) => b.style === 'destructive')!.onPress!();
+    await (await confirmCancel())();
     await waitFor(() => expect(screenText()).not.toContain('Viaje programado'));
-    const calls = backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/cancel_ride'));
-    expect(calls).toHaveLength(1);
-    expect(calls[0]!.body).toMatchObject({ p_ride_id: RIDE_ID });
+    expect(cancels()).toEqual(['cancel_scheduled_ride']);
   }, 30000);
 
-  it('a ride whose search already opened has no card here: it is the active ride', async () => {
-    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...ride, scheduled_notified: true }]));
-    setSearchParams({ id: RIDE_ID });
+  it('left open while a driver takes it: on return there is no free cancel, only the active ride', async () => {
     await renderScreen(RideDetailScreen);
-    await waitFor(() => getByText('Detalle del viaje'));
-    expect(screenText()).not.toContain('Viaje programado');
+    await waitFor(() => getByText('Viaje programado'));
+    accept();
+    await act(async () => { refocusScreens(); });
+    await waitFor(() => getByText('Un conductor ya tomó tu viaje.'));
+    expect(freeCancel()).toHaveLength(0);
+    await press(getButton('Ver viaje'));
+    expect(router.push).toHaveBeenCalledWith('/(tabs)');
+  }, 30000);
+
+  it('left open and in view, it reads the ride again every 30 seconds near its hour', async () => {
+    const every = vi.spyOn(globalThis, 'setInterval');
+    row = { ...ride, scheduled_at: new Date(Date.now() + 60_000).toISOString() };
+    await renderScreen(RideDetailScreen);
+    await waitFor(() => getByText('Viaje programado'));
+    row = { ...row, scheduled_notified: true };
+    const tick = every.mock.calls.filter(([, ms]) => ms === 30_000).at(-1)![0] as () => void;
+    every.mockRestore();
+    await act(async () => { tick(); });
+    await waitFor(() => getByText('Ya estamos buscando conductor para tu viaje.'));
+    expect(freeCancel()).toHaveLength(0);
+  }, 30000);
+
+  it('a driver takes it while the question is open: nothing is canceled, and it says so', async () => {
+    await renderScreen(RideDetailScreen);
+    await waitFor(() => getByText('Viaje programado'));
+    const yes = await confirmCancel();
+    accept();
+    await yes();
+    await waitFor(() => expect(screenText()).toContain('No cancelamos nada: un conductor ya tomó tu viaje.'));
+    expect(cancels()).toEqual(['cancel_scheduled_ride']);
+    expect(row.status).toBe('accepted');
+    expect(freeCancel()).toHaveLength(0);
+    expect(Toast.show).not.toHaveBeenCalledWith(expect.objectContaining({ text1: 'Viaje cancelado' }));
   }, 30000);
 });
 

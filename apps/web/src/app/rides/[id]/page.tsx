@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter, useParams } from 'next/navigation';
 import Link from 'next/link';
@@ -108,28 +108,42 @@ export default function RideDetailPage() {
   // ── Load ride (extracted as a memoized fn so the TipFlow can call
   // it after a tip is submitted to refresh the receipt with the new
   // tip_amount). ──
+  const lastRead = useRef(0);
   const loadRide = useCallback(async () => {
     if (!userId || !rideId) return;
+    const read = ++lastRead.current;
     setLoading(true);
     setError(null);
     try {
       const data = await rideService.getRideWithDriver(rideId);
+      if (read !== lastRead.current) return;
       if (!data) {
         setError('Viaje no encontrado');
       } else {
         setRide(data);
       }
     } catch (err) {
+      if (read !== lastRead.current) return;
       console.error('Failed to load ride:', err);
       setError('Error al cargar el viaje');
     } finally {
-      setLoading(false);
+      if (read === lastRead.current) setLoading(false);
     }
   }, [userId, rideId]);
 
   useEffect(() => {
     loadRide();
   }, [loadRide]);
+
+  // Read again what is on screen, without emptying it: a failure keeps it, and
+  // only the last read counts (an older one would bring back a canceled ride).
+  const refreshRide = useCallback(() => {
+    if (!rideId) return;
+    const read = ++lastRead.current;
+    rideService.getRideWithDriver(rideId)
+      .then((data) => { if (data && read === lastRead.current) setRide(data); })
+      .catch(() => { /* the next read */ });
+  }, [rideId]);
 
   // Fetch delivery details for cargo rides (parity con el bloque cargo del detalle móvil).
   useEffect(() => {
@@ -300,7 +314,7 @@ export default function RideDetailPage() {
                 </span>
               </div>
 
-              <ScheduledRideCard ride={ride} onCanceled={loadRide} />
+              <ScheduledRideCard ride={ride} onRefresh={refreshRide} />
 
               {/* Addresses */}
               <div style={{ padding: '1rem', borderRadius: '0.75rem', border: '1px solid var(--border-light)', background: 'var(--bg-card)' }}>
