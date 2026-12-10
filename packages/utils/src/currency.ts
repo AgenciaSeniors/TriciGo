@@ -454,10 +454,11 @@ export function validateDriverRate(
  */
 export function serviceTypeToVehicleType(
   slug: string,
-): 'triciclo' | 'moto' | 'auto' | 'confort' | null {
+): 'triciclo' | 'moto' | 'auto' | 'confort' | 'bicicleta' | null {
   if (slug.startsWith('triciclo')) return 'triciclo';
   if (slug.startsWith('moto')) return 'moto';
   if (slug === 'auto_confort') return 'confort';
   if (slug.startsWith('auto')) return 'auto';
+  if (slug === 'bicicleta_envio') return 'bicicleta';
   return null;
 }

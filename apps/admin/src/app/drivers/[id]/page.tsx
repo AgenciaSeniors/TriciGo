@@ -7,7 +7,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdjustWalletModal, type WalletAccountType } from '@/components/ui/AdjustWalletModal';
 import { DeletePendingAccountModal } from '@/components/ui/DeletePendingAccountModal';
-import { formatCUP, getErrorMessage } from '@tricigo/utils';
+import { formatCUP, getErrorMessage, requiredDocumentTypes, verifiedRequiredDocuments } from '@tricigo/utils';
 import type {
   DriverProfile,
   DriverContract,
@@ -440,14 +440,13 @@ function AdminDriverDetailPage() {
   const statusStyle = STATUS_STYLES[status];
   const verifiedDocsCount = documents.filter((d) => d.is_verified).length;
   const totalDocsCount = documents.length;
-  // Approval gates on REQUIRED doc types only. Kept in sync with the driver
-  // onboarding `optional` flag (onboarding.store.ts) and the auto-admin EF
-  // REQUIRED_DOCS. Required set (2026-07-03): national_id, drivers_license,
-  // vehicle_registration, vehicle_photo, selfie. `operating_license` (licencia
+  // Approval gates on REQUIRED doc types only, which depend on the vehicle (a
+  // bicycle needs no license or registration, TG-4): requiredDocumentTypes in
+  // @tricigo/utils, shared with the driver onboarding. `operating_license` (licencia
   // operativa) is OPTIONAL — it renders and can be verified, but never blocks
   // approval. selfie is a manual-review photo (admin compares it to the ID);
   // no biometric gate — the removed face_match_score check is NOT restored.
-  const REQUIRED_DOC_TYPES = ['national_id', 'drivers_license', 'vehicle_registration', 'vehicle_photo', 'selfie'] as const;
+  const REQUIRED_DOC_TYPES = requiredDocumentTypes(vehicle?.type);
   // Build an ordered list of all doc types to render:
   // required types first (even if no doc yet), then any extras (e.g. operating_license).
   const docsByType = Object.fromEntries(documents.map((d) => [d.document_type, d]));
@@ -455,9 +454,7 @@ function AdminDriverDetailPage() {
     .map((d) => d.document_type)
     .filter((t) => !(REQUIRED_DOC_TYPES as readonly string[]).includes(t));
   const orderedDocTypes = [...REQUIRED_DOC_TYPES, ...extraDocTypes];
-  const requiredVerifiedCount = REQUIRED_DOC_TYPES.filter((type) =>
-    documents.some((d) => d.document_type === type && d.is_verified),
-  ).length;
+  const requiredVerifiedCount = verifiedRequiredDocuments(vehicle, documents).length;
   const allDocsVerified = requiredVerifiedCount === REQUIRED_DOC_TYPES.length;
   const VIcon = vehicleIcon(vehicle?.type);
 

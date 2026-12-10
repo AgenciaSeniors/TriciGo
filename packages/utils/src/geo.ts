@@ -377,6 +377,7 @@ export const AVG_SPEEDS: Record<ServiceTypeSlug, number> = {
   moto_deportiva: 22,
   auto_standard: 18,
   auto_confort: 20,
+  bicicleta_envio: 12,
   mensajeria: 15,
 };
 
@@ -412,6 +413,7 @@ export const SPEED_PROFILES: Record<ServiceTypeSlug, { urban: number; suburban: 
   moto_deportiva:   { urban: 25, suburban: 40, intercity: 55 },
   auto_standard:    { urban: 20, suburban: 35, intercity: 50 },
   auto_confort:     { urban: 22, suburban: 38, intercity: 55 },
+  bicicleta_envio:  { urban: 12, suburban: 14, intercity: null },
   mensajeria:       { urban: 15, suburban: 25, intercity: 40 },
 };
 

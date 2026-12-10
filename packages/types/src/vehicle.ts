@@ -22,6 +22,11 @@ export interface Vehicle {
   accepted_cargo_categories: PackageCategory[];
   is_active: boolean;
   photo_url: string | null;
+  /**
+   * When this vehicle changed to or from bicycle (00741): its photo has to be
+   * newer. Optional: absent until the migration runs.
+   */
+  photo_required_since?: string | null;
   created_at: string;
   updated_at: string;
 }

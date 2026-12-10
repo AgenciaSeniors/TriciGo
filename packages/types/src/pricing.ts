@@ -24,6 +24,8 @@ export interface Zone {
 
 export interface PricingRule {
   id: string;
+  /** The moto band a bicycle band is copied from (00741). Null for every other band. */
+  derived_from?: string | null;
   zone_id: string | null;
   service_type: ServiceTypeSlug;
   /** Base fare in CUP/TRC whole units */
