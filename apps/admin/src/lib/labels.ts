@@ -45,6 +45,7 @@ export const SERVICE_TYPE_LABEL: Record<ServiceTypeSlug, LabelEntry> = {
   auto_standard: { key: 'rides.type_auto', fallback: 'Auto' },
   auto_confort: { key: 'rides.type_auto_confort', fallback: 'Confort' },
   mensajeria: { key: 'rides.type_mensajeria', fallback: 'Mensajería' },
+  bicicleta_envio: { key: 'rides.type_bicicleta', fallback: 'Bicicleta' },
 };
 
 export const VEHICLE_TYPE_LABEL: Record<VehicleType, LabelEntry> = {
@@ -52,6 +53,7 @@ export const VEHICLE_TYPE_LABEL: Record<VehicleType, LabelEntry> = {
   moto: { key: 'drivers.type_moto', fallback: 'Moto' },
   auto: { key: 'drivers.type_auto', fallback: 'Auto' },
   confort: { key: 'drivers.type_confort', fallback: 'Confort' },
+  bicicleta: { key: 'drivers.type_bicicleta', fallback: 'Bicicleta' },
 };
 
 export const DOC_TYPE_LABEL: Record<string, LabelEntry> = {

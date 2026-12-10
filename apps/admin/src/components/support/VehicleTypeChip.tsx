@@ -10,7 +10,7 @@ import type { VehicleType } from '@tricigo/types';
 import { VEHICLE_TYPE_LABEL, labelFor } from '@/lib/labels';
 
 /** The order the assist page lists vehicle types in, smallest first. */
-export const VEHICLE_TYPE_ORDER: readonly VehicleType[] = ['triciclo', 'moto', 'auto', 'confort'];
+export const VEHICLE_TYPE_ORDER: readonly VehicleType[] = ['bicicleta', 'triciclo', 'moto', 'auto', 'confort'];
 
 export function VehicleTypeChip({ type }: { type: VehicleType }) {
   const { t } = useTranslation('admin');

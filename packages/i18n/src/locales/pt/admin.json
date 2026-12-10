@@ -284,6 +284,11 @@
     "no_pending_drivers": "Sem verificações pendentes"
   },
   "drivers": {
+    "type_bicicleta": "Bicicleta",
+    "cargo_only": "Só entregas",
+    "cargo_only_total": "{{total}} em só entregas",
+    "filter_work_aria": "Tipo de trabalho",
+    "filter_any_work": "Viagens e entregas",
     "suspend_effect_offline": "Fica offline e não recebe viagens novas.",
     "suspend_effect_ride": "Se tiver uma viagem em andamento, ela continua: não é cancelada.",
     "suspend_effect_wallet": "A carteira dele não muda.",
@@ -483,6 +488,7 @@
     "selfie_col_liveness": "Pessoa real"
   },
   "rides": {
+    "type_bicicleta": "Bicicleta",
     "type_moto_deportiva": "Moto Deportiva",
     "chat_section": "Conversa",
     "chat_empty": "Passageiro e motorista não trocaram mensagens nesta viagem.",
@@ -1227,6 +1233,7 @@
     "no_service_types": "Sem tipos de serviço"
   },
   "pricing": {
+    "follows_moto": "Segue o preço da moto",
     "usd_anchor_note": "Os preços estão ancorados em USD. Você edita o valor em CUP de hoje e seu equivalente em dólares é salvo; o CUP é recalculado sozinho com a taxa do ElToque para que a inflação não afete nossa receita.",
     "title": "Regras de preço",
     "filter_all": "Todos",
@@ -1596,6 +1603,10 @@
     "type_review_abuse": "Avaliação denunciada"
   },
   "platform_config": {
+    "bicicleta_public": "Entregas de bicicleta para todos",
+    "bicicleta_public_help": "Com true, qualquer pessoa pode pedir uma entrega de bicicleta. Com false, só as contas de teste.",
+    "bicicleta_discount_pct": "Desconto da bicicleta (%)",
+    "bicicleta_discount_pct_help": "Quanto a bicicleta é mais barata que a moto. As tarifas são recalculadas quando mudam as da moto ou a taxa de câmbio.",
     "fare_raise_enabled": "Aumentar a oferta",
     "fare_raise_enabled_help": "Permite que o passageiro aumente sua oferta quando ninguém aceitou a primeira rodada (TG-34).",
     "fare_raise_after_s": "Espera para aumentar a oferta (segundos)",
@@ -2979,6 +2990,7 @@
     "as_driver": "Como motorista ({{status}})"
   },
   "ride_assist": {
+    "error_driver_cargo_only": "Este motorista está em «Só entregas» e não recebe viagens de passageiros.",
     "ride_ended": "Esta viagem já terminou (status: {{status}}).",
     "offer_sent_at": "Último envio: {{time}}",
     "chip_real": "Motorista real",

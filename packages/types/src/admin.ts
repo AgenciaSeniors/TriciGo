@@ -38,6 +38,8 @@ export interface OnlineFleetDriver {
       the live map falls back to a plain dot marker in that case. */
   vehicle_type?: VehicleType | null;
   vehicle_plate?: string | null;
+  /** "Solo mensajería" (00744), also enriched. Undefined when it could not be read. */
+  cargo_only?: boolean;
 }
 
 export interface AdminAction {

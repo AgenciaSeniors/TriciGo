@@ -25,8 +25,10 @@ const SERVICE_TAB_KEYS = [
   { labelKey: 'pricing.filter_moto', value: 'moto_standard' },
   { labelKey: 'pricing.filter_auto', value: 'auto_standard' },
   { labelKey: 'pricing.filter_confort', value: 'auto_confort' },
+  { labelKey: 'drivers.type_bicicleta', value: 'bicicleta_envio' },
 ] as const;
 
+// Without bicicleta_envio: its rules are written by the server from the moto's (00743).
 const SERVICE_OPTIONS = [
   'triciclo_basico',
   'moto_standard',
@@ -617,7 +619,7 @@ export default function PricingPage() {
                   <td className="px-4 py-3">
                     <button
                       onClick={() => toggleActive(r)}
-                      disabled={!isSuperAdmin}
+                      disabled={!isSuperAdmin || !!r.derived_from}
                       aria-label={r.is_active ? t('pricing.deactivate_rule', { defaultValue: 'Deactivate rule' }) : t('pricing.activate_rule', { defaultValue: 'Activate rule' })}
                       className={`px-2 py-0.5 rounded-full text-xs font-medium disabled:cursor-not-allowed ${
                         r.is_active ? 'bg-green-100 text-green-700' : 'bg-neutral-100 text-neutral-500'
@@ -627,7 +629,9 @@ export default function PricingPage() {
                     </button>
                   </td>
                   <td className="px-4 py-3">
-                    {editingId === r.id ? (
+                    {r.derived_from ? (
+                      <span className="text-xs text-ink-muted">{t('pricing.follows_moto')}</span>
+                    ) : editingId === r.id ? (
                       <div className="flex gap-2">
                         <button
                           onClick={handleSave}

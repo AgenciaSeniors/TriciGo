@@ -9,7 +9,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Text } from 'react-native';
 import Toast from 'react-native-toast-message';
-import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { cubanLight } from '@tricigo/theme';
@@ -75,7 +75,7 @@ describe('driver home: rides or deliveries', () => {
     await waitFor(() => expect(screenText()).toContain(d('home.delivery_mode_only')));
     expect(screenText()).not.toContain(d('home.delivery_mode_active'));
 
-    await press(getButton(d('home.delivery_mode_only')));
+    await press(getByText(d('home.delivery_mode_only')));
 
     await waitFor(() => expect(screenText()).toContain(d('home.delivery_mode_active')));
     expect(calls).toEqual([{ p_on: true }]);
@@ -88,7 +88,7 @@ describe('driver home: rides or deliveries', () => {
     await renderScreen(Home);
     await waitFor(() => expect(screenText()).toContain(d('home.delivery_mode_only')));
 
-    await press(getButton(d('home.delivery_mode_only')));
+    await press(getByText(d('home.delivery_mode_only')));
 
     await waitFor(() => expect(toast).toHaveBeenCalled());
     expect(toast.mock.calls[0]![0]).toMatchObject({ type: 'error', text2: d('home.delivery_mode_needs_cargo') });
@@ -103,7 +103,7 @@ describe('driver home: rides or deliveries', () => {
     });
     await renderScreen(Home);
     await waitFor(() => expect(screenText()).toContain(d('home.delivery_mode_only')));
-    await press(getButton(d('home.delivery_mode_only')));
+    await press(getByText(d('home.delivery_mode_only')));
     await waitFor(() => expect(toast).toHaveBeenCalled());
     expect(cargoOnly()).toBe(false);
   });

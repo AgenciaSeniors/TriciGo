@@ -28,6 +28,7 @@ import {
   DOC_TYPE_LABEL, REVIEW_TAG_LABEL, RISK_LEVEL_LABEL, SCORE_EVENT_LABEL, SELFIE_STATUS_LABEL, VEHICLE_TYPE_LABEL,
   labelFor, municipalityLabel, provinceLabel,
 } from '@/lib/labels';
+import { CargoOnlyBadge } from '@/components/ui/CargoOnlyBadge';
 import { usePanelCan } from '@/lib/usePanelCan';
 import { opsErrorMessage } from '@/lib/opsErrors';
 import { approvalToast } from '@/lib/approvalBonus';
@@ -97,7 +98,7 @@ function getInitials(name?: string | null): string {
 function vehicleIcon(type?: string) {
   switch (type) {
     case 'auto': return Car;
-    case 'moto': case 'triciclo': return Bike;
+    case 'moto': case 'triciclo': case 'bicicleta': return Bike;
     default: return Package;
   }
 }
@@ -1110,11 +1111,16 @@ function AdminDriverDetailPage() {
                 </div>
               </div>
               <dl className="space-y-2.5">
-                <Field label={t('drivers.label_year', { defaultValue: 'Año' })} value={String(vehicle.year)} />
+                {vehicle.type !== 'bicicleta' && <Field label={t('drivers.label_year', { defaultValue: 'Año' })} value={String(vehicle.year)} />}
                 <Field label={t('drivers.label_color', { defaultValue: 'Color' })} value={vehicle.color} />
-                <Field label={t('drivers.label_plate', { defaultValue: 'Placa' })} value={vehicle.plate_number} mono />
-                <Field label={t('drivers.label_capacity', { defaultValue: 'Capacidad' })} value={`${vehicle.capacity} ${t('drivers.passengers', { defaultValue: 'pasajeros' })}`} />
+                {vehicle.type !== 'bicicleta' && (
+                  <>
+                    <Field label={t('drivers.label_plate', { defaultValue: 'Placa' })} value={vehicle.plate_number} mono />
+                    <Field label={t('drivers.label_capacity', { defaultValue: 'Capacidad' })} value={`${vehicle.capacity} ${t('drivers.passengers', { defaultValue: 'pasajeros' })}`} />
+                  </>
+                )}
               </dl>
+              {driver.profile.cargo_only && <div className="mt-3"><CargoOnlyBadge /></div>}
               {vehicle.accepts_cargo && (
                 <div className="mt-3 inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-medium bg-green-50 text-green-700 border border-green-200">
                   <Package size={10} />

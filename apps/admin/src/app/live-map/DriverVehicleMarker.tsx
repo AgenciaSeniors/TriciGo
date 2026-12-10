@@ -36,6 +36,7 @@ const VEHICLE_MARKER_SRC: Record<VehicleType, string> = {
   moto: '/vehicles/moto.png',
   auto: '/vehicles/auto.png',
   confort: '/vehicles/confort.png',
+  bicicleta: '/vehicles/bicicleta.png',
 };
 
 interface DriverVehicleMarkerProps {

@@ -91,6 +91,7 @@ import { exchangeRateService } from './exchange-rate.service';
 import { onboardingService } from './onboarding.service';
 import { buildRejectionMessage } from './_driverDocRejectionPresets';
 import { applyRideListFilters, escapeLikePattern, type RideListFilters } from './_search';
+import { rideAssistService } from './ride-assist.service';
 import { AppError } from '../errors';
 
 /**
@@ -1972,9 +1973,11 @@ export const adminService = {
         // Enrichment is cosmetic — never break the fleet layer over it.
       }
     }
+    const cargoOnly = await rideAssistService.getCargoOnlyFlags(fleet.map((d) => d.driver_id));
     return fleet.map((d) => {
       const v = onlineFleetVehicleCache.get(d.driver_id);
-      return v ? { ...d, vehicle_type: v.type, vehicle_plate: v.plate } : d;
+      const row = { ...d, cargo_only: cargoOnly[d.driver_id] };
+      return v ? { ...row, vehicle_type: v.type, vehicle_plate: v.plate } : row;
     });
   },
 

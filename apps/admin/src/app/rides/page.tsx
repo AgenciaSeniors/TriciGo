@@ -369,6 +369,7 @@ export default function RidesPage() {
               <option value="moto_deportiva">{t('rides.type_moto_deportiva', { defaultValue: 'Moto Deportiva' })}</option>
               <option value="auto_standard">{t('rides.type_auto', { defaultValue: 'Auto' })}</option>
               <option value="auto_confort">{t('rides.type_auto_confort', { defaultValue: 'Confort' })}</option>
+              <option value="bicicleta_envio">{t('rides.type_bicicleta')}</option>
             </select>
           </label>
           {/* Replaces the old service_type='mensajeria' option, which matched

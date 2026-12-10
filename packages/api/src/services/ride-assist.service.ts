@@ -415,6 +415,25 @@ export const rideAssistService = {
     }
   },
 
+  /**
+   * Which of these drivers are on "Solo mensajería" (00744): the server refuses to send them a
+   * passenger ride. Empty when the read fails or the migration is not applied; the server decides.
+   */
+  async getCargoOnlyFlags(driverProfileIds: string[]): Promise<Record<string, boolean>> {
+    if (driverProfileIds.length === 0) return {};
+    try {
+      const { data, error } = await getSupabaseClient()
+        .from('driver_profiles')
+        .select('id, cargo_only')
+        .in('id', driverProfileIds);
+      if (error) return {};
+      const rows = (data ?? []) as { id: string; cargo_only: boolean | null }[];
+      return Object.fromEntries(rows.map((r) => [r.id, r.cargo_only === true]));
+    } catch {
+      return {};
+    }
+  },
+
   async offerToDriver(rideId: string, driverProfileId: string): Promise<{ mode: SupportOfferMode; expiresAt: string }> {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase.rpc('admin_offer_ride_to_driver', {

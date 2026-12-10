@@ -5,7 +5,7 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import { router } from 'expo-router';
-import { getButton, getField, press, renderScreen, screenText, typeInto } from '@tricigo/screen-test/dom';
+import { getButton, getByText, getField, press, renderScreen, screenText, typeInto } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { BICYCLE_MAX_WEIGHT_KG, PACKAGE_CATEGORY_LABELS } from '@tricigo/utils';
@@ -21,10 +21,10 @@ beforeEach(() => {
 
 async function fillBicycle(weight: string) {
   await renderScreen(VehicleInfoScreen);
-  await press(getButton(d('onboarding.bicicleta')));
+  await press(getByText(d('onboarding.bicicleta')));
   await typeInto(getField('Azul'), 'Roja');
   await typeInto(getField(String(BICYCLE_MAX_WEIGHT_KG)), weight);
-  await press(getButton(PACKAGE_CATEGORY_LABELS.documentos.es));
+  await press(getByText(PACKAGE_CATEGORY_LABELS.documentos.es));
   await press(getButton(tr('next')));
 }
 
@@ -46,7 +46,7 @@ describe('sign-up with a bicycle', () => {
 
   it('does not ask for a plate and says that a bicimoto is a moto', async () => {
     await renderScreen(VehicleInfoScreen);
-    await press(getButton(d('onboarding.bicicleta')));
+    await press(getByText(d('onboarding.bicicleta')));
     expect(screenText()).not.toContain(d('onboarding.plate_number'));
     expect(screenText()).toContain(d('onboarding.bicycle_note', { max: BICYCLE_MAX_WEIGHT_KG }));
   });
