@@ -49,7 +49,7 @@ COMMENT ON COLUMN public.driver_profiles.cargo_only IS
 COMMENT ON COLUMN public.driver_profiles.signup_vehicle_type IS
   '00744: the vehicle chosen during sign-up, before the vehicle row exists. Only for the follow-up of incomplete sign-ups.';
 COMMENT ON COLUMN public.vehicles.photo_required_since IS
-  '00744: the vehicle became, or stopped being, a bicycle: its photo has to be newer than this.';
+  '00744: the vehicle became, or stopped being, a bicycle: its photo has to be reviewed after this.';
 COMMENT ON COLUMN public.ride_offers.withdrawn_at IS
   '00744: taken back because the driver turned on "Solo mensajería". Left out of the acceptance rate.';
 

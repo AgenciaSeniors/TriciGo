@@ -1,0 +1,227 @@
+-- Tests of 00744. Each failure is a row of rehearsal._t_fail.
+SET client_min_messages = warning;
+CREATE FUNCTION pg_temp.ok(p_name text, p_ok boolean, p_detail text DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS NOT TRUE THEN INSERT INTO rehearsal._t_fail VALUES (p_name, p_detail); END IF;
+END $$;
+-- Runs SQL that returns one value; an error comes back as its DETAIL, or 'SQLSTATE message'.
+CREATE FUNCTION pg_temp.try(p_sql text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v text; d text;
+BEGIN
+  EXECUTE p_sql INTO v;
+  RETURN v;
+EXCEPTION WHEN OTHERS THEN
+  GET STACKED DIAGNOSTICS d = PG_EXCEPTION_DETAIL;
+  RETURN COALESCE(NULLIF(d, ''), SQLSTATE || ' ' || SQLERRM);
+END $$;
+CREATE FUNCTION pg_temp.u(n int) RETURNS uuid LANGUAGE sql AS $$ SELECT ('00000000-0000-0000-0000-' || lpad(n::text, 12, '0'))::uuid $$;
+CREATE FUNCTION pg_temp.q(n int) RETURNS text LANGUAGE sql AS $$ SELECT quote_literal(pg_temp.u(n)) $$;
+CREATE FUNCTION pg_temp.login(n int) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', CASE WHEN n = 0 THEN '' ELSE pg_temp.u(n)::text END, false);
+END $$;
+CREATE FUNCTION pg_temp.here() RETURNS geography LANGUAGE sql AS $$ SELECT ST_SetSRID(ST_MakePoint(-82.36, 23.13), 4326)::geography $$;
+
+-- Driver n is the user n, with the profile 100 + n and the vehicle 200 + n. 90 rider, 91 operator.
+INSERT INTO public.users (id, full_name, role) SELECT pg_temp.u(n), 'Conductor ' || n, 'driver' FROM generate_series(1, 9) n;
+INSERT INTO public.users (id, role) VALUES (pg_temp.u(90), 'customer'), (pg_temp.u(91), 'operator');
+INSERT INTO public.driver_profiles (id, user_id, current_location) SELECT pg_temp.u(100 + n), pg_temp.u(n), pg_temp.here() FROM generate_series(1, 9) n;
+INSERT INTO public.vehicles (id, driver_id, type, accepts_cargo, max_cargo_weight_kg, accepted_cargo_categories)
+SELECT pg_temp.u(200 + n), pg_temp.u(100 + n), t::vehicle_type, c, 30, ARRAY['comida', 'documentos'] FROM (VALUES
+  (1, 'moto', true), (2, 'moto', false), (4, 'moto', true), (5, 'triciclo', true), (6, 'moto', true), (7, 'moto', true)) x(n, t, c);
+INSERT INTO public.moto_deportiva_pilots VALUES (pg_temp.u(104));
+
+CREATE FUNCTION pg_temp.ride(n int, p_mode text DEFAULT 'passenger', p_type text DEFAULT 'moto_standard') RETURNS uuid LANGUAGE sql AS $$
+  INSERT INTO public.rides (id, customer_id, ride_mode, service_type, pickup_location)
+  VALUES (pg_temp.u(n), pg_temp.u(90), p_mode, p_type, pg_temp.here()) RETURNING id $$;
+CREATE FUNCTION pg_temp.found(p_driver int, p_type text, p_delivery boolean) RETURNS boolean LANGUAGE sql AS $$
+  SELECT EXISTS (SELECT 1 FROM public.find_best_drivers(23.13, -82.36, p_type, 0, 0, p_delivery) f WHERE f.id = pg_temp.u(100 + p_driver)) $$;
+CREATE FUNCTION pg_temp.mode(p_driver int, p_on boolean) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE v text;
+BEGIN
+  PERFORM pg_temp.login(p_driver);
+  v := pg_temp.try(format('SELECT public.set_my_cargo_only(%L)', p_on));
+  PERFORM pg_temp.login(0);
+  RETURN CASE WHEN v LIKE '{%' THEN v::jsonb ELSE jsonb_build_object('raised', v) END;
+END $$;
+
+-- ── The mode ──
+SELECT pg_temp.ok('M0 a moto with cargo gets rides and deliveries',
+  pg_temp.found(1, 'moto_standard', false) AND pg_temp.found(1, 'moto_standard', true));
+SELECT pg_temp.ride(301), pg_temp.ride(302, 'cargo'), pg_temp.ride(303);
+INSERT INTO public.ride_offers (ride_id, driver_profile_id, expires_at) VALUES
+  (pg_temp.u(301), pg_temp.u(101), now() + interval '1 hour'), (pg_temp.u(302), pg_temp.u(101), now() + interval '1 hour'),
+  (pg_temp.u(303), pg_temp.u(101), now() - interval '1 second');
+SELECT pg_temp.ok('M1 turning it on answers what it withdrew', r->>'success' = 'true' AND r->>'withdrawn' = '1', r::text) FROM pg_temp.mode(1, true) r;
+SELECT pg_temp.ok('M2 the live passenger offer is gone; the delivery and the one past its time stay', s = 'expired,pending,pending', s)
+  FROM (SELECT string_agg(status, ',' ORDER BY ride_id::text COLLATE "C") s FROM public.ride_offers WHERE driver_profile_id = pg_temp.u(101)) x;
+SELECT pg_temp.ok('M3 the withdrawn offer is not counted', total_rides_offered = 2, total_rides_offered::text)
+  FROM public.driver_profiles WHERE id = pg_temp.u(101);
+SELECT pg_temp.ok('M4 only deliveries now', NOT pg_temp.found(1, 'moto_standard', false) AND pg_temp.found(1, 'moto_standard', true));
+UPDATE public.ride_offers SET status = 'accepted' WHERE ride_id = pg_temp.u(302);
+SELECT pg_temp.ok('M5 the acceptance rate leaves the withdrawn one out (1 of 2)', acceptance_rate = 50, acceptance_rate::text)
+  FROM public.driver_profiles WHERE id = pg_temp.u(101);
+SELECT pg_temp.ok('M6 back to both', r->>'success' = 'true', r::text) FROM pg_temp.mode(1, false) r;
+SELECT pg_temp.ok('M6b and rides come again', pg_temp.found(1, 'moto_standard', false));
+UPDATE public.ride_offers SET status = 'pending', expires_at = now() + interval '1 hour' WHERE ride_id = pg_temp.u(301);
+SELECT pg_temp.ok('M7 a withdrawn offer sent again counts again', total_rides_offered = 3
+  AND (SELECT to_jsonb(o)->>'withdrawn_at' IS NULL FROM public.ride_offers o WHERE ride_id = pg_temp.u(301)), total_rides_offered::text)
+  FROM public.driver_profiles WHERE id = pg_temp.u(101);
+SELECT pg_temp.ok('M8 without cargo it refuses', r->>'error' = 'cargo_only_requires_cargo', r::text) FROM pg_temp.mode(2, true) r;
+SELECT pg_temp.ok('M9 a rider is not a driver', r->>'error' = 'not_a_driver', r::text) FROM pg_temp.mode(90, true) r;
+
+-- ── Not written directly ──
+SELECT pg_temp.login(1);
+SET ROLE authenticated;
+SELECT pg_temp.ok('W1 his own profile', v = 'cargo_only_via_rpc', v)
+  FROM pg_temp.try(format('UPDATE public.driver_profiles SET cargo_only = true WHERE id = %s RETURNING 1', pg_temp.q(101))) v;
+SELECT pg_temp.ok('W2 the vehicle chosen at sign-up is his to write', v = 'bicicleta', v)
+  FROM pg_temp.try(format('UPDATE public.driver_profiles SET signup_vehicle_type = ''bicicleta'' WHERE id = %s RETURNING signup_vehicle_type', pg_temp.q(101))) v;
+RESET ROLE;
+SELECT pg_temp.login(0);
+
+-- ── A race that dispatch lost: the offer or the ride lands after the mode is on ──
+SELECT pg_temp.mode(1, true);
+SELECT pg_temp.ride(310), pg_temp.ride(311, 'cargo');
+INSERT INTO public.ride_offers (ride_id, driver_profile_id) VALUES (pg_temp.u(310), pg_temp.u(101)), (pg_temp.u(311), pg_temp.u(101));
+SELECT pg_temp.ok('L1 the passenger offer is taken back and the delivery lives', s = 'expired,pending', s)
+  FROM (SELECT string_agg(status, ',' ORDER BY ride_id::text COLLATE "C") s FROM public.ride_offers WHERE ride_id IN (pg_temp.u(310), pg_temp.u(311))) x;
+UPDATE public.ride_offers SET status = 'pending', expires_at = now() + interval '1 hour' WHERE ride_id = pg_temp.u(310);
+SELECT pg_temp.ok('L2 re-armed, it is taken back again', status = 'expired', status) FROM public.ride_offers WHERE ride_id = pg_temp.u(310);
+SELECT pg_temp.ok('L3 a passenger ride cannot get him as its driver', v = 'driver_cargo_only', v)
+  FROM pg_temp.try(format('UPDATE public.rides SET driver_id = %s, status = ''accepted'' WHERE id = %s RETURNING 1', pg_temp.q(101), pg_temp.q(310))) v;
+SELECT pg_temp.ok('L4 a delivery can', v = '1', v)
+  FROM pg_temp.try(format('UPDATE public.rides SET driver_id = %s, status = ''accepted'' WHERE id = %s RETURNING 1', pg_temp.q(101), pg_temp.q(311))) v;
+UPDATE public.rides SET status = 'completed' WHERE driver_id IS NOT NULL;
+
+-- ── Support ──
+SELECT pg_temp.ride(320), pg_temp.ride(321, 'cargo'), pg_temp.ride(322), pg_temp.ride(323, 'cargo');
+SELECT pg_temp.login(91);
+SELECT pg_temp.ok('S1 an offer says why', v LIKE '%"driver_cargo_only"%', v)
+  FROM pg_temp.try(format('SELECT public.admin_offer_ride_to_driver(%s, %s)', pg_temp.q(320), pg_temp.q(101))) v;
+SELECT pg_temp.ok('S2 an assignment says why', v LIKE '%"driver_cargo_only"%', v)
+  FROM pg_temp.try(format('SELECT public.admin_assign_ride_to_driver(%s, %s, ''motivo'')', pg_temp.q(320), pg_temp.q(101))) v;
+SELECT pg_temp.ok('S3 a delivery is offered', v LIKE '%"success": true%', v)
+  FROM pg_temp.try(format('SELECT public.admin_offer_ride_to_driver(%s, %s)', pg_temp.q(321), pg_temp.q(101))) v;
+SELECT pg_temp.ok('S4 and assigned', v LIKE '%"success": true%', v)
+  FROM pg_temp.try(format('SELECT public.admin_assign_ride_to_driver(%s, %s, ''motivo'')', pg_temp.q(323), pg_temp.q(101))) v;
+SELECT pg_temp.ok('S5 another driver still gets the passenger ride', v LIKE '%"success": true%', v)
+  FROM pg_temp.try(format('SELECT public.admin_assign_ride_to_driver(%s, %s, ''motivo'')', pg_temp.q(322), pg_temp.q(106))) v;
+SELECT pg_temp.login(0);
+UPDATE public.rides SET status = 'completed' WHERE driver_id IS NOT NULL;
+
+-- ── A ride released by silence ──
+SELECT pg_temp.ride(330), pg_temp.ride(331, 'cargo');
+INSERT INTO public.dead_driver_releases (ride_id, driver_profile_id) VALUES (pg_temp.u(330), pg_temp.u(101));
+SELECT pg_temp.login(1);
+SELECT pg_temp.ok('R1 the passenger ride is not given back', v IS NULL, v)
+  FROM pg_temp.try(format('SELECT public._reclaim_released_ride(%s)', pg_temp.q(101))) v;
+SELECT pg_temp.ok('R1b and keeps searching', status = 'searching', status::text) FROM public.rides WHERE id = pg_temp.u(330);
+UPDATE public.rides SET status = 'completed' WHERE driver_id IS NOT NULL;
+DELETE FROM public.dead_driver_releases;
+INSERT INTO public.dead_driver_releases (ride_id, driver_profile_id) VALUES (pg_temp.u(331), pg_temp.u(101));
+SELECT pg_temp.ok('R2 the delivery goes back to him', v = pg_temp.u(331)::text, v)
+  FROM pg_temp.try(format('SELECT public._reclaim_released_ride(%s)', pg_temp.q(101))) v;
+SELECT pg_temp.login(0);
+UPDATE public.rides SET status = 'completed' WHERE driver_id IS NOT NULL;
+
+-- ── A Moto Deportiva pilot ──
+SELECT pg_temp.ok('P1 a pilot gets no ordinary moto work', NOT pg_temp.found(4, 'moto_standard', true) AND pg_temp.found(4, 'moto_deportiva', false));
+SELECT pg_temp.mode(4, true);
+SELECT pg_temp.ok('P2 in the mode he gets moto deliveries and no ride', pg_temp.found(4, 'moto_standard', true)
+  AND NOT pg_temp.found(4, 'moto_standard', false) AND NOT pg_temp.found(4, 'moto_deportiva', false));
+SELECT pg_temp.ok('P3 and Moto Deportiva is offline', v = 'offline', v) FROM public._moto_deportiva_raw_status() v;
+SELECT pg_temp.mode(4, false);
+SELECT pg_temp.ok('P4 until he leaves it', v = 'available', v) FROM public._moto_deportiva_raw_status() v;
+
+-- ── Bicycles ──
+INSERT INTO public.vehicles (id, driver_id, type, max_cargo_weight_kg) VALUES (pg_temp.u(203), pg_temp.u(103), 'bicicleta', 40);
+SELECT pg_temp.ok('B1 a new bicycle takes cargo, up to 15 kg', accepts_cargo AND max_cargo_weight_kg = 15, max_cargo_weight_kg::text)
+  FROM public.vehicles WHERE id = pg_temp.u(203);
+SELECT pg_temp.ok('B2 and its driver is in the mode', to_jsonb(dp)->>'cargo_only' = 'true') FROM public.driver_profiles dp WHERE id = pg_temp.u(103);
+SELECT pg_temp.ok('B3 a bicycle delivery goes to bicycles only', pg_temp.found(3, 'bicicleta_envio', true)
+  AND NOT pg_temp.found(1, 'bicicleta_envio', true) AND NOT pg_temp.found(5, 'bicicleta_envio', true));
+SELECT pg_temp.ok('B4 a bicycle gets nothing else', NOT pg_temp.found(3, 'moto_standard', true) AND NOT pg_temp.found(3, 'triciclo_basico', false));
+SELECT pg_temp.ok('B5 it cannot leave the mode', r->>'error' = 'bicycle_cargo_only', r::text) FROM pg_temp.mode(3, false) r;
+SELECT pg_temp.ok('B6 nor turn cargo off', v = 'bicycle_cargo_required', v)
+  FROM pg_temp.try(format('UPDATE public.vehicles SET accepts_cargo = false WHERE id = %s RETURNING 1', pg_temp.q(203))) v;
+SELECT pg_temp.ok('B7 nor carry 15.1 kg', v = 'bicycle_weight_limit', v)
+  FROM pg_temp.try(format('UPDATE public.vehicles SET max_cargo_weight_kg = 15.1 WHERE id = %s RETURNING 1', pg_temp.q(203))) v;
+SELECT pg_temp.ok('B8 15 kg is fine', v = '1', v)
+  FROM pg_temp.try(format('UPDATE public.vehicles SET max_cargo_weight_kg = 15 WHERE id = %s RETURNING 1', pg_temp.q(203))) v;
+
+-- Turning cargo off leaves the mode.
+SELECT pg_temp.mode(7, true);
+UPDATE public.vehicles SET accepts_cargo = false WHERE id = pg_temp.u(207);
+SELECT pg_temp.ok('C1 cargo off takes him out of the mode', to_jsonb(dp)->>'cargo_only' = 'false' AND pg_temp.found(7, 'moto_standard', false))
+  FROM public.driver_profiles dp WHERE id = pg_temp.u(107);
+
+-- ── The passenger's map ──
+INSERT INTO public.users (id, role) SELECT pg_temp.u(1000 + n), 'driver' FROM generate_series(1, 30) n;
+INSERT INTO public.driver_profiles (id, user_id, current_location) SELECT pg_temp.u(2000 + n), pg_temp.u(1000 + n), pg_temp.here() FROM generate_series(1, 30) n;
+INSERT INTO public.vehicles (driver_id, type, accepts_cargo) SELECT pg_temp.u(2000 + n), 'bicicleta', true FROM generate_series(1, 30) n;
+SELECT pg_temp.login(90);
+SELECT pg_temp.ok('N1 thirty bicycles do not fill it', count(*) > 0 AND count(*) FILTER (WHERE vehicle_type = 'bicicleta') = 0, count(*)::text)
+  FROM public.find_nearby_vehicles(23.13, -82.36, NULL, 5000, 30);
+SELECT pg_temp.ok('N2 asked for, they come', count(*) = 30 AND bool_and(vehicle_type = 'bicicleta'), count(*)::text)
+  FROM public.find_nearby_vehicles(23.13, -82.36, 'bicicleta', 5000, 30);
+SELECT pg_temp.login(0);
+
+-- ── The reminder to offline drivers ──
+CREATE FUNCTION pg_temp.woken() RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+  DELETE FROM public.driver_reactivation_pushes;
+  DELETE FROM public.test_http_calls;
+  PERFORM public.notify_offline_drivers_for_searching_rides();
+  RETURN COALESCE((SELECT string_agg(body::text, ' ') FROM public.test_http_calls), '');
+END $$;
+CREATE FUNCTION pg_temp.has(p_text text, n int) RETURNS boolean LANGUAGE sql AS $$ SELECT position(pg_temp.u(n)::text IN p_text) > 0 $$;
+UPDATE public.rides SET status = 'completed';
+UPDATE public.driver_profiles SET is_online = false;
+SELECT pg_temp.ride(340);
+SELECT pg_temp.ok('O1 a passenger ride wakes another moto and not him', pg_temp.has(w, 6) AND NOT pg_temp.has(w, 1), w) FROM pg_temp.woken() w;
+UPDATE public.rides SET status = 'completed';
+SELECT pg_temp.ride(341, 'cargo', 'bicicleta_envio');
+INSERT INTO public.delivery_details (ride_id, estimated_weight_kg) VALUES (pg_temp.u(341), 5);
+SELECT pg_temp.ok('O2 a bicycle delivery wakes bicycles only',
+  pg_temp.has(w, 3) AND NOT pg_temp.has(w, 1) AND NOT pg_temp.has(w, 5), left(w, 300)) FROM pg_temp.woken() w;
+
+-- ── Approval ──
+CREATE FUNCTION pg_temp.approve(n int) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+  UPDATE public.driver_profiles SET status = 'under_review' WHERE id = pg_temp.u(n);
+  RETURN pg_temp.try(format('UPDATE public.driver_profiles SET status = ''approved'' WHERE id = %s RETURNING ''ok''', pg_temp.q(n)));
+END $$;
+CREATE FUNCTION pg_temp.photo(n int, p_uploaded interval, p_reviewed interval) RETURNS void LANGUAGE sql AS $$
+  INSERT INTO public.driver_documents (driver_id, document_type, uploaded_at, is_verified, verified_at)
+  VALUES (pg_temp.u(n), 'vehicle_photo', now() + p_uploaded, p_reviewed IS NOT NULL, now() + p_reviewed) $$;
+SELECT pg_temp.ok('A1 a moto is approved as always', v = 'ok', v) FROM pg_temp.approve(102) v;
+SELECT pg_temp.ok('A2 a bicycle without its photo is not', v = 'vehicle_photo_not_verified', v) FROM pg_temp.approve(103) v;
+SELECT pg_temp.photo(103, '-1 minute', NULL);
+SELECT pg_temp.ok('A3 nor with it pending', v = 'vehicle_photo_not_verified', v) FROM pg_temp.approve(103) v;
+UPDATE public.driver_documents SET is_verified = true, verified_at = now() WHERE driver_id = pg_temp.u(103);
+SELECT pg_temp.ok('A4 verified, it is', v = 'ok', v) FROM pg_temp.approve(103) v;
+-- Driver 6's moto becomes a bicycle. The app uploads the new photo just before it saves the vehicle.
+SELECT pg_temp.photo(106, '-30 days', '-29 days');
+UPDATE public.vehicles SET type = 'bicicleta' WHERE id = pg_temp.u(206);
+SELECT pg_temp.ok('A5 the photo of the old moto does not approve the bicycle', v = 'vehicle_photo_not_verified', v) FROM pg_temp.approve(106) v;
+SELECT pg_temp.photo(106, '-10 seconds', NULL);
+SELECT pg_temp.ok('A6 nor the new one while nobody reviewed it', v = 'vehicle_photo_not_verified', v) FROM pg_temp.approve(106) v;
+UPDATE public.driver_documents SET is_verified = true, verified_at = now() + interval '1 minute' WHERE driver_id = pg_temp.u(106) AND verified_at IS NULL;
+SELECT pg_temp.ok('A7 uploaded before the change and reviewed after it, it does', v = 'ok', v) FROM pg_temp.approve(106) v;
+SELECT pg_temp.ok('A8 nobody moves the date by hand', v = 'true', v)
+  FROM pg_temp.try(format('UPDATE public.vehicles SET photo_required_since = NULL WHERE id = %s RETURNING photo_required_since IS NOT NULL', pg_temp.q(206))) v;
+
+-- ── Incomplete sign-ups and the panel ──
+UPDATE public.driver_profiles SET status = 'pending_verification' WHERE id IN (pg_temp.u(108), pg_temp.u(109));
+SELECT pg_temp.try(format('UPDATE public.driver_profiles SET signup_vehicle_type = ''bicicleta'' WHERE id = %s RETURNING 1', pg_temp.q(108)));
+SELECT pg_temp.login(91);
+SELECT pg_temp.ok('I1 a cyclist is not asked for a license', missing_docs = ARRAY['national_id', 'selfie', 'vehicle_photo'], missing_docs::text)
+  FROM public.admin_incomplete_driver_signups() WHERE driver_profile_id = pg_temp.u(108);
+SELECT pg_temp.ok('I2 the others are', cardinality(missing_docs) = 5, missing_docs::text)
+  FROM public.admin_incomplete_driver_signups() WHERE driver_profile_id = pg_temp.u(109);
+SET ROLE authenticated;
+SELECT pg_temp.ok('I3 the panel view says who is in the mode', v = 'true', v)
+  FROM pg_temp.try(format('SELECT cargo_only FROM public.panel_driver_profiles WHERE id = %s', pg_temp.q(103))) v;
+RESET ROLE;
+SELECT pg_temp.login(0);
