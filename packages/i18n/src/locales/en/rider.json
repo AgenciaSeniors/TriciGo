@@ -72,7 +72,7 @@
     "toggle_theme": "Change theme",
     "location_denied_title": "Turn on your location to find rides",
     "balance_label": "Available balance",
-    "balance_last_known": "Last known balance. No connection.",
+    "balance_last_known": "Last known balance. We couldn't update it.",
     "balance_unavailable": "No balance data. Check your connection.",
     "where_to_cuban": "Where are we going today?",
     "search_placeholder_cuban": "Search an address or place…",

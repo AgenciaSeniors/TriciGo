@@ -141,9 +141,25 @@ describe('TG-91: the home balance without internet', () => {
     goOffline();
 
     await renderScreen(HomeScreen);
-    await waitFor(() => getByText('Último saldo conocido. Sin conexión.'));
+    await waitFor(() => getByText('Último saldo conocido. No pudimos actualizarlo.'));
 
     expect(screenText()).toMatch(/4[.,\s]?150/);
+  }, 30000);
+
+  it('the server refuses the read: keeps the last balance and does not blame the connection', async () => {
+    await AsyncStorage.setItem(
+      `@tricigo/last_balance:${RIDER.id}`,
+      JSON.stringify({ available: 4150, anchorUsdCents: null }),
+    );
+    backend.onPath('/rest/v1/wallet_accounts', () =>
+      json({ code: '42501', message: 'permission denied for table wallet_accounts', details: null, hint: null }, { status: 403 }),
+    );
+
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(screenText()).toContain('Último saldo conocido.'));
+
+    expect(screenText()).toMatch(/4[.,\s]?150/);
+    expect(screenText()).not.toContain('Sin conexión');
   }, 30000);
 
   it('never read on this phone: "—" and "Sin datos", not 0', async () => {

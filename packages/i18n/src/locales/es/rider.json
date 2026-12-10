@@ -72,7 +72,7 @@
     "toggle_theme": "Cambiar tema",
     "location_denied_title": "Activa tu ubicación para encontrar viajes",
     "balance_label": "Saldo disponible",
-    "balance_last_known": "Último saldo conocido. Sin conexión.",
+    "balance_last_known": "Último saldo conocido. No pudimos actualizarlo.",
     "balance_unavailable": "Sin datos de saldo. Revisa tu conexión.",
     "where_to_cuban": "¿A dónde vamos hoy?",
     "search_placeholder_cuban": "Buscar dirección o lugar…",
