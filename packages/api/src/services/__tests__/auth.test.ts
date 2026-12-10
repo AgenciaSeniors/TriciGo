@@ -295,6 +295,52 @@ describe('authService', () => {
     });
   });
 
+  // ==================== fillMarketingOptIn (TG-74) ====================
+  describe('fillMarketingOptIn', () => {
+    function mockUsersFill(result: { data: unknown; error: unknown }) {
+      const mockSelect = vi.fn().mockResolvedValue(result);
+      const mockIs = vi.fn(() => ({ select: mockSelect }));
+      const mockEq = vi.fn(() => ({ is: mockIs }));
+      const mockUpdate = vi.fn(() => ({ eq: mockEq }));
+      mockFrom.mockReturnValueOnce({ update: mockUpdate });
+      return { mockUpdate, mockEq, mockIs };
+    }
+
+    it('writes only where the consent is still empty', async () => {
+      const filled = { id: 'u-1', marketing_opt_in: true, marketing_opt_in_source: 'signup' };
+      const { mockUpdate, mockEq, mockIs } = mockUsersFill({ data: [filled], error: null });
+
+      await expect(authService.fillMarketingOptIn('u-1', true, 'signup')).resolves.toEqual(filled);
+
+      expect(mockUpdate).toHaveBeenCalledWith({ marketing_opt_in: true, marketing_opt_in_source: 'signup' });
+      expect(mockEq).toHaveBeenCalledWith('id', 'u-1');
+      expect(mockIs).toHaveBeenCalledWith('marketing_opt_in', null);
+    });
+
+    it('returns the answer the server already has when there is one', async () => {
+      mockUsersFill({ data: [], error: null });
+      const refused = { id: 'u-1', marketing_opt_in: false, marketing_opt_in_source: 'settings' };
+      const mockSingle = vi.fn().mockResolvedValue({ data: refused, error: null });
+      mockFrom.mockReturnValueOnce({ select: vi.fn(() => ({ eq: vi.fn(() => ({ single: mockSingle })) })) });
+
+      await expect(authService.fillMarketingOptIn('u-1', true, 'signup')).resolves.toEqual(refused);
+    });
+
+    it.each([
+      ['PGRST204', "Could not find the 'marketing_opt_in' column of 'users' in the schema cache"],
+      ['42703', 'column users.marketing_opt_in does not exist'],
+    ])('returns null while the consent columns do not exist (%s)', async (code, message) => {
+      mockUsersFill({ data: null, error: { code, message } });
+      await expect(authService.fillMarketingOptIn('u-1', true, 'signup')).resolves.toBeNull();
+    });
+
+    it('throws any other error', async () => {
+      const err = { code: '42501', message: 'permission denied for table users' };
+      mockUsersFill({ data: null, error: err });
+      await expect(authService.fillMarketingOptIn('u-1', true, 'signup')).rejects.toEqual(err);
+    });
+  });
+
   // ==================== signOut ====================
   describe('signOut', () => {
     it('calls supabase auth.signOut', async () => {

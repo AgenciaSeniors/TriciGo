@@ -180,6 +180,31 @@ export function balanceUsdValue(
 }
 
 /**
+ * The dollar line under a wallet balance (TG-97, approved 2026-12-06): the equivalent of the WHOLE
+ * balance at the day's rate and, apart, the part with a protected value (the USD anchor, 00443).
+ * Only money paid in dollars or earned from TriciCoin rides is anchored; promos, bonuses and admin
+ * credits are `unbacked_cup` (00446). Showing the anchor next to the whole balance read as if
+ * 5,371 CUP were worth $1.48.
+ *
+ *  - `protectedUsd`: the anchor in dollars, or null when there is none (or nothing to protect).
+ *  - `allProtected`: the whole balance is anchored (no unbacked part). An unknown unbacked part is
+ *    never read as "all of it".
+ */
+export function walletUsdBreakdown(input: {
+  balanceCup: number;
+  usdCupRate: number;
+  anchorUsdCents: number | null | undefined;
+  unbackedCup: number | null | undefined;
+}): { equivalentUsd: number; protectedUsd: number | null; allProtected: boolean } {
+  const equivalentUsd = trcToUsd(input.balanceCup, input.usdCupRate);
+  const anchor = input.anchorUsdCents;
+  const protectedUsd =
+    input.balanceCup > 0 && anchor != null && Number.isFinite(anchor) && anchor > 0 ? anchor / 100 : null;
+  const allProtected = protectedUsd != null && input.unbackedCup === 0;
+  return { equivalentUsd, protectedUsd, allProtected };
+}
+
+/**
  * Convert USD to TRC (= CUP) using the exchange rate.
  *
  * @param usd - amount in USD (e.g. 9.62)

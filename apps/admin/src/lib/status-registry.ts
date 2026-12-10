@@ -72,6 +72,8 @@ const REGISTRY: Record<Domain, Record<string, StatusMeta>> = {
   },
   driver: {
     pending_verification: { label: 'Verificación pendiente', i18nKey: 'status_registry.driver.pending_verification', tone: 'warning', icon: Clock },
+    under_review: { label: 'En revisión', i18nKey: 'status_registry.driver.under_review', tone: 'info', icon: Clock },
+    approved: { label: 'Aprobado', i18nKey: 'status_registry.driver.approved', tone: 'success', icon: ShieldCheck },
     verified: { label: 'Verificado', i18nKey: 'status_registry.driver.verified', tone: 'success', icon: ShieldCheck },
     rejected: { label: 'Rechazado', i18nKey: 'status_registry.driver.rejected', tone: 'danger', icon: ShieldX },
     suspended: { label: 'Suspendido', i18nKey: 'status_registry.driver.suspended', tone: 'danger', icon: Ban },
@@ -173,8 +175,8 @@ export function getStatusMeta(domain: Domain, status: string | null | undefined)
   const entry = REGISTRY[domain]?.[status];
   if (entry) return entry;
   return {
-    label: status.replace(/_/g, ' '),
-    i18nKey: `status_registry.${domain}.${status}`,
+    label: 'Otro',
+    i18nKey: 'labels.other',
     tone: 'default',
     icon: HelpCircle,
   };

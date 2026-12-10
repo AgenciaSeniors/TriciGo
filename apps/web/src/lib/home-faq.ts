@@ -1,6 +1,5 @@
-// Single source of truth for the home FAQ. Used by BOTH the FAQPage JSON-LD
-// (app/page.tsx) and the visible FAQ accordion (HomeClient) so the structured
-// data and the on-page text can never drift apart. Spanish (canonical locale).
+// The home FAQ, shown by the accordion in HomeClient. No FAQPage JSON-LD: Google
+// no longer shows it (TG-127). Spanish (canonical locale).
 // Answers describe only real, shipped features.
 
 export interface HomeFaq {
