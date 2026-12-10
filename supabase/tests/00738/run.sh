@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Rehearsal of 00738 (support actions, TG-139). scaffold.sql loads the 00683 rehearsal's objects and
+# applies 00683; tests.sql records what does not hold in rehearsal._t_fail.
+#   supabase/tests/00738/run.sh none                         -> scaffold + tests: must FAIL (exit 1)
+#   supabase/tests/00738/run.sh supabase/migrations/00738_support_actions_truth.sql -> scaffold + migration twice + tests: must PASS
+# Exit 0 pass, 1 a check failed or the migration failed, 2 the rehearsal could not run.
+# Connection: PGHOST (127.0.0.1), PGPORT (5433), PGUSER (pgtest, a superuser), PGBIN (folder of psql).
+set -u
+export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
+DIR="$(cd "$(dirname "$0")" && pwd)"
+MIG="${1:?usage: run.sh none|<migration file>}"
+BIN="${PGBIN:-/usr/lib/postgresql/16/bin}"
+CONN=(-h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5433}" -U "${PGUSER:-pgtest}")
+DB="rehearsal_$(basename "$DIR")"
+db() { "$BIN/psql" "${CONN[@]}" -d "$DB" -qAt -v ON_ERROR_STOP=1 "$@"; }
+
+"$BIN/psql" "${CONN[@]}" -d postgres -qAt -v ON_ERROR_STOP=1 \
+  -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" -c "CREATE DATABASE \"$DB\"" >/dev/null || { echo "could not create $DB"; exit 2; }
+db -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed"; exit 2; }
+db -c "CREATE SCHEMA rehearsal; CREATE TABLE rehearsal._t_fail (name text NOT NULL, detail text);
+       GRANT USAGE ON SCHEMA rehearsal TO PUBLIC; GRANT INSERT, SELECT ON rehearsal._t_fail TO PUBLIC;" >/dev/null || { echo "could not create rehearsal._t_fail"; exit 2; }
+
+if [ "$MIG" != none ]; then
+  # 1st pass in one transaction (as a migration runs), 2nd to prove it is idempotent. As postgres,
+  # the scaffold's owner, which is not a superuser (as in production).
+  for pass in 1 2; do
+    db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" >/dev/null || { echo "FAIL migration (pass $pass)"; exit 1; }
+  done
+fi
+
+db -f "$DIR/tests.sql" >/dev/null || { echo "FAIL tests.sql raised an error"; exit 1; }
+# After GREEN, on fresh databases: N1 an unknown cleanup body stops the migration; N2 a CRLF copy
+# (pasted from Windows into the SQL Editor) leaves the same bodies.
+if [ "$MIG" != none ]; then
+  NEG="${DB}_neg"; TMP="$DIR/.crlf-copy.sql"
+  neg() { "$BIN/psql" "${CONN[@]}" -d "$NEG" -qAt -v ON_ERROR_STOP=1 "$@"; }
+  fresh() {
+    "$BIN/psql" "${CONN[@]}" -d postgres -qAt -v ON_ERROR_STOP=1 \
+      -c "DROP DATABASE IF EXISTS \"$NEG\" WITH (FORCE)" -c "CREATE DATABASE \"$NEG\"" >/dev/null || { echo "could not create $NEG"; exit 2; }
+    neg -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed ($NEG)"; exit 2; }
+  }
+  BODIES="SELECT string_agg(md5(prosrc), ',' ORDER BY proname) FROM pg_proc WHERE proname IN ('cleanup_orphan_searching_rides','admin_ride_assist_context','ops_account_history')"
+  fresh
+  neg -c "SET SESSION AUTHORIZATION postgres" -c "CREATE OR REPLACE FUNCTION public.cleanup_orphan_searching_rides() RETURNS integer LANGUAGE sql SECURITY DEFINER SET search_path TO 'public', 'pg_catalog' AS 'SELECT 0'" >/dev/null 2>&1 \
+    || neg -c "UPDATE pg_proc SET prosrc = prosrc || ' ' WHERE proname = 'cleanup_orphan_searching_rides'" >/dev/null
+  if neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" >/dev/null 2>&1; then
+    db -c "INSERT INTO rehearsal._t_fail VALUES ('N1 an unknown body does not stop the migration', NULL)" >/dev/null
+  fi
+  fresh
+  sed 's/\r$//; s/$/\r/' "$MIG" > "$TMP"
+  neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$TMP" >/dev/null || db -c "INSERT INTO rehearsal._t_fail VALUES ('N2 the CRLF copy does not apply', NULL)" >/dev/null
+  rm -f "$TMP"
+  if [ "$(neg -c "$BODIES")" != "$(db -c "$BODIES")" ]; then
+    db -c "INSERT INTO rehearsal._t_fail VALUES ('N2 the CRLF copy leaves other bodies', NULL)" >/dev/null
+  fi
+  "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$NEG\" WITH (FORCE)" >/dev/null 2>&1
+fi
+# No pipe here: a failed read must stop the script, never look like "no failures".
+fails=$(db -c "SELECT name || coalesce(': ' || detail, '') FROM rehearsal._t_fail ORDER BY 1") || { echo "could not read rehearsal._t_fail"; exit 2; }
+fails=${fails//$'\r'/}
+"$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1
+if [ -n "$fails" ]; then
+  while IFS= read -r line; do echo "FAIL $line"; done <<< "$fails"
+  exit 1
+fi
+echo "PASS"
