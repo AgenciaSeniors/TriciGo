@@ -279,7 +279,7 @@ export type { AssistWhatsAppMessage } from './assistWhatsApp';
 export * from './motoDeportiva';
 export { rideEtaPhase, pickRideEtaMinutes, polylineLengthM, estimateTripProgress } from './rideProgress';
 export { sameStops, routeVisitsStops, pickTripRoute, followStops, NO_STOP_VISITS } from './rideProgress';
-export type { RideEtaPhase, PhasedEta, TripProgressInput, TripProgressEstimate, TripProgressSource, TripRoute, PendingStop, StopVisits } from './rideProgress';
+export type { RideEtaPhase, PhasedEta, TripProgressInput, TripProgressEstimate, TripProgressSource, TripRoute, PendingStop, SeenPosition, StopVisits } from './rideProgress';
 export * from './cancellationReason';
 
 export { localizeMapboxAddress } from './mapboxAddress';

@@ -241,6 +241,29 @@ const STOP_REACHED_M = 50;
 /** The driver went on from a stop: further than parking or turning around it takes. */
 const STOP_LEFT_M = 150;
 
+/**
+ * Positions can come far apart, and none of them next to a stop the driver went
+ * by. The straight line between two in a row then shows it, if it is short enough
+ * to be what was driven: further or longer apart the driver may have taken any
+ * street, and faster than this it is a GPS jump (real trips have them). The line
+ * has to pass closer to the stop than a position does, because it cuts across to
+ * the next street when the driver turns into it.
+ */
+const PASS_MAX_OFF_M = 25;
+const PASS_MAX_LENGTH_M = 300;
+const PASS_MAX_MS = 60_000;
+const PASS_MAX_SPEED_M_PER_S = 40;
+
+/** A position of the driver and when the app got it, in ms. */
+export interface SeenPosition extends GeoPoint {
+  at: number;
+  /**
+   * The trip's stops at that moment. The driver may have gone by the place of a
+   * stop before it was added. Null: not known yet.
+   */
+  stopIds?: ReadonlyArray<string> | null;
+}
+
 /** A stop not marked as left yet. */
 export interface PendingStop extends GeoPoint {
   id: string;
@@ -262,36 +285,55 @@ export const NO_STOP_VISITS: StopVisits = { reached: [], left: [] };
  * goes back to it and the minutes grow until the dropoff. So a stop also counts
  * as left once the driver was there and is away from it, or at the next one.
  *
- * "There" is the mark of the arrival or a position next to it, and nothing else:
- * in doubt, the stop is still to come. Being further on along the route does not
- * say it was visited. The driver can be on a street the trip comes back on, one
- * block from the way out, or the rider added the stop behind the driver (#1435
- * review R1-01). Stops are visited in order: going by a later one on the way to
- * the first is not a visit. Of two stops close together, the driver is at the
- * nearest.
+ * "There" is the mark of the arrival, a position next to it, or two in a row that
+ * went by it, and nothing else: in doubt, the stop is still to come. Being further
+ * on along the route does not say it was visited. The driver can be on a street
+ * the trip comes back on, one block from the way out, or the rider added the stop
+ * behind the driver (#1435 review R1-01). Stops are visited in order: going by a
+ * later one on the way to the first is not a visit. Of two stops close together,
+ * the driver is at the nearest.
  *
- * `pendingStops` are the ones not left yet, in visit order. The same object
- * comes back when the position changes nothing.
+ * `pendingStops` are the ones not left yet, in visit order. `previous` is the
+ * position seen before `driver`, if any. The same object comes back when the
+ * position changes nothing.
  */
 export function followStops(
   visits: StopVisits,
-  driver: GeoPoint,
+  driver: SeenPosition,
   pendingStops: ReadonlyArray<PendingStop>,
+  previous: SeenPosition | null,
 ): StopVisits {
   const add = (list: ReadonlyArray<string>, id: string) => (list.includes(id) ? list : [...list, id]);
   let { reached, left } = visits;
+  // Meters along the line from `previous` at which the driver was at the last stop.
+  let fromM = 0;
   for (const [k, stop] of pendingStops.entries()) {
     const awayM = haversineDistance(driver, stop);
     const stopBefore = pendingStops[k - 1];
-    const wasThere = !!stop.arrived_at
-      || reached.includes(stop.id)
-      || (awayM <= STOP_REACHED_M && (!stopBefore || awayM <= haversineDistance(driver, stopBefore)));
-    if (!wasThere) break;
+    if (!stop.arrived_at && !reached.includes(stop.id)) {
+      if (awayM <= STOP_REACHED_M && (!stopBefore || awayM <= haversineDistance(driver, stopBefore))) {
+        fromM = Infinity;
+      } else {
+        const passM = previous && wentBy(previous, driver, stop);
+        if (passM === null || passM < fromM) break;
+        fromM = passM;
+      }
+    }
     reached = add(reached, stop.id);
     if (stopBefore) left = add(left, stopBefore.id);
     if (awayM > STOP_LEFT_M) left = add(left, stop.id);
   }
   return reached === visits.reached && left === visits.left ? visits : { reached, left };
+}
+
+/** Meters from `previous` at which the driver went by the stop on the way to `driver`, or null. */
+function wentBy(previous: SeenPosition, driver: SeenPosition, stop: PendingStop): number | null {
+  if (previous.stopIds && !previous.stopIds.includes(stop.id)) return null;
+  const lengthM = haversineDistance(previous, driver);
+  const ms = driver.at - previous.at;
+  if (lengthM > PASS_MAX_LENGTH_M || ms > PASS_MAX_MS || lengthM > (PASS_MAX_SPEED_M_PER_S * ms) / 1000) return null;
+  const line = projectPointOnPolyline(stop, [previous, driver]);
+  return haversineDistance(stop, line.projectedPoint) <= PASS_MAX_OFF_M ? line.distanceAlongRouteM : null;
 }
 
 export interface TripProgressInput {

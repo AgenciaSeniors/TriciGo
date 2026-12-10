@@ -188,8 +188,8 @@ async function open(position: GeoPoint) {
   useRideStore.getState().setFlowStep('active');
   await renderScreen(RideActiveView);
 }
-async function drive(position: GeoPoint) {
-  clockMs += 10_000;
+async function drive(position: GeoPoint, afterMs = 10_000) {
+  clockMs += afterMs;
   await act(async () => {
     driver.current = position;
     driver.listeners.forEach((listener) => listener());
@@ -342,8 +342,50 @@ describe('a stop nobody marked as left', () => {
     expect(screenText()).toContain('YA PASÓ');
   }, 30_000);
 
+  /** A point this many meters east of the stop. */
+  const east = (metres: number): GeoPoint => ({ latitude: STOP.latitude, longitude: STOP.longitude + metres / 102_250 });
+
+  it('positions far apart, none next to the stop: going by it is seen between two of them (#1435 review)', async () => {
+    stopRows = [PENDING];
+    await open(east(-100));
+    await waitFor(() => expect(screenText()).toContain('PRÓXIMA PARADA'), 5000);
+    await failAll();
+    await drive(east(100));
+    await failAll();
+    await drive(east(250));
+    await waitFor(() => expect(screenText()).toContain('YA PASÓ'), 5000);
+    await failAll();
+    await drive(east(400));
+    await take([]);
+    expect(requests.some(asksFor([STOP]))).toBe(false);
+  }, 30_000);
+
+  it.each([
+    ['too far apart', 10_000, 400],
+    ['too long apart', 90_000, 100],
+  ])('positions %s say nothing of what is between: still to come', async (_name, afterMs, metres) => {
+    stopRows = [PENDING];
+    await open(east(-100));
+    await waitFor(() => expect(screenText()).toContain('PRÓXIMA PARADA'), 5000);
+    await drive(east(metres), afterMs);
+    await drive(east(metres + 200));
+    expect(screenText()).toContain('PRÓXIMA PARADA');
+    expect(screenText()).not.toContain('YA PASÓ');
+  }, 30_000);
+
+  it('reading the stops again does not make the last position newer', async () => {
+    stopRows = [PENDING];
+    await open(east(-100));
+    await waitFor(() => expect(screenText()).toContain('PRÓXIMA PARADA'), 5000);
+    clockMs += 80_000;
+    await setStops([{ ...PENDING }]);
+    await drive(east(100));
+    await drive(east(300));
+    expect(screenText()).toContain('PRÓXIMA PARADA');
+    expect(screenText()).not.toContain('YA PASÓ');
+  }, 30_000);
+
   it('two stops 100 m apart, no marks and no routes: both are behind', async () => {
-    const east = (metres: number): GeoPoint => ({ latitude: STOP.latitude, longitude: STOP.longitude + metres / 102_250 });
     stopRows = [PENDING, { id: 'wp-2', location: east(100), departed_at: null }];
     await open(east(-100));
     for (const metres of [0, 50, 100, 160, 200, 260, 400]) {
@@ -383,8 +425,8 @@ describe('a stop the driver has not been to', () => {
     await answer(await take([stop]), [PICKUP, stop, m(1000, 0), m(1000, 80), m(0, 80), DROPOFF]);
     await drive(m(200, 0));
     await drive(m(200, 80));
-    await drive(m(150, 80));
-    await drive(m(100, 80));
+    await drive(m(450, 80));
+    await drive(m(700, 80));
     expect(screenText()).toContain('PRÓXIMA PARADA');
     expect(screenText()).not.toContain('YA PASÓ');
   }, 30_000);
@@ -396,6 +438,19 @@ describe('a stop the driver has not been to', () => {
     await setStops([{ ...PENDING, location: stop }]);
     // The planned route through it has the driver further on than the stop.
     await answer(await take([stop]), [PICKUP, stop, NORTH, DROPOFF]);
+    await drive(between(PICKUP, NORTH, 0.75));
+    expect(screenText()).toContain('PRÓXIMA PARADA');
+    expect(screenText()).not.toContain('YA PASÓ');
+  }, 30_000);
+});
+
+describe('a stop added between two positions', () => {
+  it('is still to come: the driver may have gone by before it was added', async () => {
+    const place = between(PICKUP, NORTH, 0.5);
+    await openOnDirect(between(PICKUP, NORTH, 0.45));
+    await setStops([{ ...PENDING, location: place }]);
+    await drive(between(PICKUP, NORTH, 0.55));
+    await drive(between(PICKUP, NORTH, 0.65));
     await drive(between(PICKUP, NORTH, 0.75));
     expect(screenText()).toContain('PRÓXIMA PARADA');
     expect(screenText()).not.toContain('YA PASÓ');
