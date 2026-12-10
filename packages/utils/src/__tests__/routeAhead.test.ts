@@ -5,7 +5,7 @@
 // the same corner twice.
 
 import { describe, expect, it } from 'vitest';
-import { haversineDistance, routeAheadOf, routeAheadOfMarker, type GeoPoint } from '../geo';
+import { haversineDistance, routeAheadOf, routeAheadOfMarker, snapDriverToRoute, type GeoPoint } from '../geo';
 
 // A straight line due east in Havana, one point every ~100 m (0.001° of
 // longitude is ~102 m at this latitude): about 1 km long.
@@ -337,16 +337,31 @@ describe('routeAheadOfMarker, passes close together', () => {
     }
   });
 
-  it.each([5, 10, 15, 20, 30, 40, 49])('sides %i m apart, wherever the positions were lost: caught up within 30 m driven', (sep) => {
+  it.each([5, 10, 15, 20, 30, 40, 49])('sides %i m apart, wherever the positions were lost: caught up by the third sample once 35 m are driven', (sep) => {
     const route = uTurn(sep);
     const total = 200 + sep;
     for (const lastSeen of [20, 60, 100, 140, 180]) {
       for (const back of [10, 50, 100, 150, 190]) {
-        for (const step of [5, 12, 30]) {
+        for (const step of [5, 12, 20, 30]) {
           const resumed = walk(route, total + back, total + back + 240, step);
           const seen = drive(route, [xy(0, lastSeen), ...resumed]).slice(1);
           seen.forEach(({ gapM }, i) => {
-            if (i * step >= 30) expect(gapM, `last ${lastSeen}, back ${back}, step ${step}, sample ${i}`).toBeLessThan(1);
+            if (i >= 2 && i * step >= 36) expect(gapM, `last ${lastSeen}, back ${back}, step ${step}, sample ${i}`).toBeLessThan(1);
+          });
+        }
+      }
+    }
+  });
+
+  it('out and back on one line, wherever the positions were lost: caught up one sample later', () => {
+    // The first position on the way back can look like progress on the way out.
+    const route = uTurn(0);
+    for (const lastSeen of [20, 60, 100, 140, 180]) {
+      for (const back of [10, 50, 100, 150]) {
+        for (const step of [5, 12, 20, 30]) {
+          const seen = drive(route, [xy(0, lastSeen), ...walk(route, 200 + back, 440 + back, step)]).slice(1);
+          seen.forEach(({ gapM }, i) => {
+            if (i >= 3 && (i - 1) * step >= 36) expect(gapM, `last ${lastSeen}, back ${back}, step ${step}, sample ${i}`).toBeLessThan(1);
           });
         }
       }
@@ -377,6 +392,55 @@ describe('routeAheadOfMarker, passes close together', () => {
     for (const { cutM } of seen.slice(0, 201)) expect(cutM).toBeLessThan(125);
     // It drives on north: still the first pass, the whole U ahead.
     expect(seen[seen.length - 1]!.cutM).toBeCloseTo(185, 0);
+  });
+
+  it('two GPS outliers in a row, on the other side and 26 m apart, are not a drive there (review F1, seed 962)', () => {
+    const route = uTurn(20);
+    const onMap = (p: GeoPoint): GeoPoint => {
+      const snapped = snapDriverToRoute(p, route, 30);
+      return snapped ? { latitude: snapped.latitude, longitude: snapped.longitude } : p;
+    };
+    // The reviewer's readings of a vehicle standing at (0, 100), moved onto the
+    // nearest side by the map's own snap, and then one back on its side.
+    const readings = [xy(5.143479, 98.996808), xy(14.970969, 118.020205), xy(11.373224, 92.144276), xy(0, 100)];
+    const seen = drive(route, [xy(0, 100), ...readings.map(onMap)]);
+    for (const { cutM } of seen) expect(cutM).toBeLessThan(150);
+    // However long the one step is.
+    for (const far of [30, 40, 44]) {
+      for (const { cutM } of drive(route, [xy(0, 100), xy(20, 100), xy(20, 100 - far), xy(0, 100)])) {
+        expect(cutM).toBeLessThan(150);
+      }
+    }
+    // The same readings over and over, as a long stop could give them.
+    const again = Array.from({ length: 30 }, () => readings.map(onMap)).flat();
+    for (const { cutM } of drive(route, [xy(0, 100), ...again])) expect(cutM).toBeLessThan(150);
+  });
+
+  it.each<[string, Array<[number, number]>]>([
+    ['one after the other', [[20, 113], [0, 110], [20, 105], [0, 92], [20, 78]]],
+    ['the last ones on its side', [[20, 118], [20, 102], [20, 103], [20, 101], [20, 99], [0, 96], [0, 81]]],
+    ['a few of each', [[20, 122], [0, 103], [20, 103], [20, 108], [0, 84], [0, 97], [20, 96], [20, 85]]],
+    ['two runs on the other side', [[20, 118], [0, 88], [0, 88], [20, 110], [20, 88], [0, 99], [20, 78]]],
+    ['32 m in two steps', [[20, 110], [20, 94], [20, 78], [0, 100]]],
+    ['all on the other side, back and forth', [[20, 112], [20, 96], [20, 108], [20, 90], [20, 104], [20, 76]]],
+  ])('8 m of GPS error on a stopped vehicle, readings on both sides: %s', (_name, readings) => {
+    // A reading on its own side, behind the cut the error left, is not a drive
+    // along the other one, and it ends what the readings before it suggested.
+    const seen = drive(uTurn(20), [xy(0, 100), ...readings.map(([x, y]) => xy(x, y))]);
+    for (const { cutM } of seen) expect(cutM).toBeLessThan(150);
+  });
+
+  it('a stopped vehicle with GPS noise keeps its pass, whatever the seed', () => {
+    const route = uTurn(20);
+    for (let seed = 900; seed < 1100; seed++) {
+      const error = gpsError(seed);
+      const samples = Array.from({ length: 12 }, () => {
+        const p = xy(error(), 100 + error());
+        const snapped = snapDriverToRoute(p, route, 30);
+        return snapped ? { latitude: snapped.latitude, longitude: snapped.longitude } : p;
+      });
+      for (const { cutM } of drive(route, [xy(0, 100), ...samples, xy(0, 100)])) expect(cutM, `seed ${seed}`).toBeLessThan(150);
+    }
   });
 
   it('driving the first side with the GPS on the other one does not jump the U', () => {

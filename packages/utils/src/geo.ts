@@ -412,9 +412,14 @@ const ROUTE_AHEAD_MAX_DETOUR = 1 / ROUTE_AHEAD_LOOKAHEAD_COST;
 /**
  * Meters the vehicle has to drive along a later pass of the route, beyond
  * what the pass it was on explains, for the cut to move to that later pass
- * (see `followLaterPass`): one or two position samples of a moving vehicle.
+ * (see `followLaterPass`): a few position samples of a moving vehicle.
  */
-const ROUTE_AHEAD_CONFIRM_M = 25;
+const ROUTE_AHEAD_CONFIRM_M = 35;
+
+/** And how many of those meters must be left without the longest step. One GPS
+ *  outlier is one long step, however long; a vehicle that drives advances at
+ *  every sample. */
+const ROUTE_AHEAD_CONFIRM_REST_M = 15;
 
 /** And how many times the most it fell back meanwhile: a vehicle that drives
  *  hardly falls back, one that stands still does so as much as it advances. */
@@ -539,11 +544,15 @@ export interface LaterPass {
   alongM: number;
   farthestM: number;
   currentFarthestM: number;
-  /** New ground on the later pass minus new ground on the current one. */
+  /** New ground on the later pass minus new ground on the current one, and the
+   *  most of it that came from one step. */
   leadM: number;
+  leadStepM: number;
   /** New ground on the later pass, each meter weighed by the square of how
-   *  much closer it was than the current one (1 at the off-route limit). */
+   *  much closer it was than the current one (1 at the off-route limit), and
+   *  the most of it that came from one step. */
   closerM: number;
+  closerStepM: number;
   /** The most the vehicle fell back on the later pass. */
   backM: number;
 }
@@ -602,12 +611,17 @@ function nearestOnRoute(
  * the later one once it explains `ROUTE_AHEAD_CONFIRM_M` of the movement that
  * the current one does not: either the vehicle covered that much more new
  * ground on it (the passes go different ways), or they go the same way and
- * the vehicle stays clearly closer to the later one (for about 40 m with the
- * two 40 m apart, 150 m with them 20 m apart: the nearer they are, the less
+ * the vehicle stays clearly closer to the later one (for about 55 m with the
+ * two 40 m apart, 220 m with them 20 m apart: the nearer they are, the less
  * there is to correct). New ground is never more than the vehicle moved, so a
- * corner of the route does not add to it. A vehicle standing still goes back
- * and forth instead, so it also has to be `ROUTE_AHEAD_CONFIRM_RATIO` times
- * the most it fell back.
+ * corner of the route does not add to it.
+ *
+ * The cut does not go back, so GPS error of a vehicle standing still must not
+ * look like a drive. Two outliers do for one step, so the lead has to come from
+ * more than one (`ROUTE_AHEAD_CONFIRM_REST_M`). Over more samples the error
+ * goes back and forth: the lead also has to be `ROUTE_AHEAD_CONFIRM_RATIO` times
+ * the most the vehicle fell back, and a sample back on the current pass, or on
+ * the stretch of it just driven, ends the case for the later one.
  *
  * Null when the vehicle is on the current pass.
  */
@@ -620,6 +634,11 @@ function followLaterPass(
 ): { pass: LaterPass; confirmed: boolean } | null {
   const pts = route.filter(isRoutePoint);
 
+  // On the stretch just driven, where GPS error puts a vehicle a little behind
+  // the cut: it is on the current pass, whatever the samples before said. (Out
+  // and back on one line, the two passes tie.)
+  const drivenOffM = nearestOnRoute(pts, vehicle, Math.max(0, cutM - maxOffRouteM), cutM).offM;
+
   if (last && cutM < last.halfwayM) {
     const movedM = haversineDistance(last.sample, vehicle);
     // The route between two samples on one pass is no loop.
@@ -627,23 +646,29 @@ function followLaterPass(
     const later = nearestOnRoute(pts, vehicle, Math.max(last.halfwayM, last.alongM - reachM), last.alongM + reachM);
     const currentEndM = Math.min(last.halfwayM, Math.max(cutM, last.currentFarthestM + reachM));
     const current = nearestOnRoute(pts, vehicle, cutM, currentEndM);
+    if (Math.min(drivenOffM, current.offM) < later.offM - 1) return null;
+    const closer = Math.max(-1, Math.min(1, (current.offM - later.offM) / maxOffRouteM));
     const farthestM = Math.max(last.farthestM, later.alongM);
     const currentFarthestM = Math.max(last.currentFarthestM, current.alongM);
     const groundM = Math.min(movedM, farthestM - last.farthestM);
     const currentGroundM = Math.min(movedM, currentFarthestM - last.currentFarthestM);
-    const closer = Math.max(-1, Math.min(1, (current.offM - later.offM) / maxOffRouteM));
+    const leadStepM = groundM - currentGroundM;
+    const closerStepM = groundM * closer * Math.abs(closer);
     const pass: LaterPass = {
       ...last,
       sample: vehicle,
       alongM: later.alongM,
       farthestM,
       currentFarthestM,
-      leadM: last.leadM + groundM - currentGroundM,
-      closerM: Math.max(0, last.closerM + groundM * closer * Math.abs(closer)),
+      leadM: last.leadM + leadStepM,
+      leadStepM: Math.max(last.leadStepM, leadStepM),
+      closerM: Math.max(0, last.closerM + closerStepM),
+      closerStepM: Math.max(last.closerStepM, closerStepM),
       backM: Math.max(last.backM, farthestM - later.alongM),
     };
     if (later.offM <= maxOffRouteM && pass.leadM > -ROUTE_AHEAD_CONFIRM_M) {
-      const unexplainedM = Math.max(pass.leadM, pass.closerM);
+      const inSteps = (m: number, longestM: number) => (m - longestM >= ROUTE_AHEAD_CONFIRM_REST_M ? m : 0);
+      const unexplainedM = Math.max(inSteps(pass.leadM, pass.leadStepM), inSteps(pass.closerM, pass.closerStepM));
       const confirmed =
         later.offM < current.offM &&
         unexplainedM >= ROUTE_AHEAD_CONFIRM_M &&
@@ -658,7 +683,7 @@ function followLaterPass(
   if (offM > maxOffRouteM || alongM - cutM <= ROUTE_AHEAD_MAX_DETOUR * (offCutM - offM)) return null;
   const halfwayM = (cutM + alongM) / 2;
   const current = nearestOnRoute(pts, vehicle, cutM, Math.min(halfwayM, cutM + ROUTE_AHEAD_MAX_DETOUR * offCutM));
-  if (offM >= current.offM) return null;
+  if (offM >= current.offM || drivenOffM < offM - 1) return null;
   return {
     pass: {
       fromM: alongM,
@@ -668,7 +693,9 @@ function followLaterPass(
       farthestM: alongM,
       currentFarthestM: current.alongM,
       leadM: 0,
+      leadStepM: 0,
       closerM: 0,
+      closerStepM: 0,
       backM: 0,
     },
     confirmed: false,
