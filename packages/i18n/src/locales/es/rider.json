@@ -798,6 +798,7 @@
     "mensajeria": "Paquetes"
   },
   "service_type": {
+    "bicicleta_envio": "Bicicleta",
     "moto_deportiva": "Moto Deportiva",
     "triciclo_basico": "Triciclo",
     "triciclo_premium": "Triciclo Premium",

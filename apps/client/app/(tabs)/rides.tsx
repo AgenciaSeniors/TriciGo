@@ -63,6 +63,7 @@ const WEB_SERVICE_LABELS: Record<string, string> = {
   auto_standard: 'Auto',
   auto_confort: 'Confort',
   mensajeria: 'Envío',
+  bicicleta_envio: 'Bicicleta',
 };
 
 const WEB_PAYMENT_LABELS: Record<string, string> = {

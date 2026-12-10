@@ -10,7 +10,7 @@
 
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
@@ -84,6 +84,34 @@ beforeEach(async () => {
 afterEach(() => {
   window.history.replaceState({}, '', '/');
   sessionStorage.clear();
+});
+
+// TG-4: bicycles open first to test accounts, then to everyone.
+describe('web /book, the bicycle', () => {
+  function bicycleOpenTo(everyone: string | boolean, testAccount: boolean) {
+    backend.onPath('/rest/v1/platform_config', (req) =>
+      req.path.includes('bicicleta_public') ? restRowsResponse(req, [{ value: everyone }]) : emptyRestResponse(req),
+    );
+    backend.onPath('/rest/v1/users', (req) => restRowsResponse(req, [{ id: RIDER.id, is_test: testAccount }]));
+  }
+
+  it('is not shown while it is closed', async () => {
+    bicycleOpenTo(false, false);
+    await renderScreen(BookPage);
+    await waitFor(() => expect(backend.requests.some((r) => r.path.includes('is_test'))).toBe(true), WAIT_MS);
+    vehicleButton('Moto');
+    expect(queryAllButtons(/^Bicicleta\b/)).toHaveLength(0);
+  });
+
+  it.each([['true', false], [false, true]])('is shown when open to everyone or for a test account', async (everyone, testAccount) => {
+    bicycleOpenTo(everyone, testAccount);
+    await renderScreen(BookPage);
+    const bicycle = await waitFor(() => vehicleButton('Bicicleta'), WAIT_MS);
+    await press(bicycle);
+    expect(vehicleButton('Bicicleta').getAttribute('aria-pressed')).toBe('true');
+    await typeInto(getField('0.5'), '16');
+    await waitFor(() => expect(isDisabled(vehicleButton('Bicicleta'))).toBe(true), WAIT_MS);
+  });
 });
 
 describe('web /book, delivery vehicles', () => {

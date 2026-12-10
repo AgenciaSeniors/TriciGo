@@ -882,6 +882,7 @@
     "gift_subtitle": "Envía saldo a un amigo"
   },
   "rides": {
+    "service_bicicleta_envio": "Bicicleta",
     "loading": "Cargando...",
     "back_home": "Volver al inicio",
     "back_home_link": "← Inicio",

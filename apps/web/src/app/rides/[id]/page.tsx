@@ -56,6 +56,7 @@ const SERVICE_LABELS: Record<string, string> = {
   moto_deportiva: 'Moto Deportiva',
   auto_standard: 'Auto Estándar',
   auto_premium: 'Auto Premium',
+  bicicleta_envio: 'Bicicleta',
 };
 
 export default function RideDetailPage() {

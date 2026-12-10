@@ -323,6 +323,25 @@ export const deliveryService = {
   },
 
   /**
+   * Whether this account can send a package by bicycle (TG-4): everyone once
+   * platform_config.bicicleta_public is true, and test accounts before that.
+   * Only decides what the pickers show: the server refuses the order itself
+   * (bicycle_not_available, 00743). False before that migration.
+   */
+  async canOrderBicycle(userId: string): Promise<boolean> {
+    const supabase = getSupabaseClient();
+    const config = await supabase.from('platform_config').select('value').eq('key', 'bicicleta_public').maybeSingle();
+    if (config.error) throw config.error;
+    // No row: the migration is not applied, and the bicycle has no price either.
+    if (!config.data) return false;
+    // The panel saves every setting as text.
+    if (String(config.data.value).trim().toLowerCase() === 'true') return true;
+    const account = await supabase.from('users').select('is_test').eq('id', userId).maybeSingle();
+    if (account.error) throw account.error;
+    return account.data?.is_test === true;
+  },
+
+  /**
    * Cargo capabilities per vehicle type, for the delivery vehicle selector.
    *
    * Since 00644 a rider reads only the vehicles of drivers they rode with, so

@@ -16,7 +16,7 @@ import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Keyboard, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { getButton, getByText, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -50,6 +50,7 @@ const WAIT_MS = 5000;
 const CONFIGS: Record<string, object> = {
   triciclo_basico: { id: '22222222-2222-4222-8222-222222222222', slug: 'triciclo_basico', name_es: 'Triciclo', is_active: true, base_fare_cup: 300, per_km_rate_cup: 120, per_minute_rate_cup: 10, min_fare_cup: 1250, max_passengers: 4 },
   moto_standard: { id: '44444444-4444-4444-8444-444444444444', slug: 'moto_standard', name_es: 'Moto', is_active: true, base_fare_cup: 200, per_km_rate_cup: 90, per_minute_rate_cup: 8, min_fare_cup: 580, max_passengers: 1 },
+  bicicleta_envio: { id: '66666666-6666-4666-8666-666666666666', slug: 'bicicleta_envio', name_es: 'Bicicleta', is_active: true, base_fare_cup: 160, per_km_rate_cup: 72, per_minute_rate_cup: 6.4, min_fare_cup: 464, max_passengers: 0 },
 };
 
 const PICKUP_CORNER = { main_street: 'Prado', cross_streets: ['Dragones', 'San José'], municipality: 'Centro Habana' };
@@ -130,6 +131,66 @@ async function fill(fields: { description?: string; name?: string; phone?: strin
 function requestButton(): HTMLElement {
   return getButton(/^Solicitar|^Completa/);
 }
+
+// TG-4: bicycles open first to test accounts, then to everyone.
+describe('a delivery by bicycle', () => {
+  function bicycleOpenTo({ everyone, testAccount }: { everyone: string | boolean; testAccount: boolean }) {
+    backend.onPath('/rest/v1/platform_config', (req) =>
+      req.path.includes('bicicleta_public') ? restRowsResponse(req, [{ value: everyone }]) : emptyRestResponse(req),
+    );
+    backend.onPath('/rest/v1/users', (req) => restRowsResponse(req, [{ ...RIDER, is_test: testAccount }]));
+    backend.onPath('/rest/v1/rpc/get_cargo_vehicle_caps', () =>
+      json([{ ...capsRow('bicicleta'), max_weight_kg: 15 }, capsRow('moto'), capsRow('triciclo', 200), capsRow('auto'), capsRow('confort')]),
+    );
+  }
+
+  it('is not offered while it is closed', async () => {
+    bicycleOpenTo({ everyone: false, testAccount: false });
+    await openDeliveryToHotelNacional();
+    await waitFor(() => expect(backend.requests.some((r) => r.path.includes('bicicleta_public'))).toBe(true), WAIT_MS);
+    expect(queryAllButtons(/^Bicicleta/)).toHaveLength(0);
+    expect(backend.requests.some((r) => r.path.includes('slug=eq.bicicleta_envio'))).toBe(false);
+  }, 30000);
+
+  it('is offered to a test account before everyone else', async () => {
+    bicycleOpenTo({ everyone: false, testAccount: true });
+    await openDeliveryToHotelNacional();
+    await waitFor(() => getButton(/^Bicicleta$/), WAIT_MS);
+  }, 30000);
+
+  it('is booked as a delivery at its own price, and never offered for a ride', async () => {
+    bicycleOpenTo({ everyone: 'true', testAccount: false });
+    await openDeliveryToHotelNacional();
+    // One button, inside the delivery form: the list of rides has none.
+    await press(await waitFor(() => getButton(/^Bicicleta$/), WAIT_MS));
+    expect(queryAllButtons(/^Bicicleta/)).toHaveLength(1);
+    await fill({ description: 'Una caja', name: 'Ana Pérez', phone: '52223344', weight: '5' });
+
+    const request = await waitFor(() => {
+      const button = requestButton();
+      expect(isDisabled(button)).toBe(false);
+      return button;
+    }, WAIT_MS);
+    await press(request);
+
+    await waitFor(() => expect(posts('/rest/v1/rpc/create_ride_with_delivery')).toHaveLength(1), WAIT_MS);
+    const { p_ride, p_delivery } = posts('/rest/v1/rpc/create_ride_with_delivery')[0]!.body as {
+      p_ride: Record<string, unknown>;
+      p_delivery: Record<string, unknown>;
+    };
+    expect(p_ride).toMatchObject({ ride_mode: 'cargo', service_type: 'bicicleta_envio' });
+    expect(p_delivery).toMatchObject({ delivery_vehicle_type: 'bicicleta', estimated_weight_kg: 5 });
+  }, 30000);
+
+  it('does not take more than 15 kg', async () => {
+    bicycleOpenTo({ everyone: true, testAccount: false });
+    await openDeliveryToHotelNacional();
+    await waitFor(() => getButton(/^Bicicleta$/), WAIT_MS);
+    await fill({ weight: '16' });
+    await waitFor(() => expect(isDisabled(getButton(/^Bicicleta —/))).toBe(true), WAIT_MS);
+    expect(isDisabled(getButton(/^Moto$/))).toBe(false);
+  }, 30000);
+});
 
 describe('rider books a delivery from the home screen', () => {
   it('a phone with a digit missing gets a line under it and the request stays off', async () => {

@@ -882,6 +882,7 @@
     "gift_subtitle": "Send balance to a friend"
   },
   "rides": {
+    "service_bicicleta_envio": "Bicycle",
     "loading": "Loading...",
     "back_home": "Back to home",
     "back_home_link": "← Home",

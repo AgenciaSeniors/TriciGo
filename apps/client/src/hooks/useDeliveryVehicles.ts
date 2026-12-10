@@ -11,7 +11,7 @@ import { deliveryVehicleOptions, type PackageSpecs, type VehicleCargoCapabilitie
  * filters on the server, and before this one failed read greyed out all four
  * for the rest of the session.
  */
-export function useDeliveryVehicles(packageSpecs: PackageSpecs) {
+export function useDeliveryVehicles(packageSpecs: PackageSpecs, includeBicycle: boolean) {
   const [vehicleCaps, setVehicleCaps] = useState<VehicleCargoCapabilities[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -42,8 +42,8 @@ export function useDeliveryVehicles(packageSpecs: PackageSpecs) {
   }, []);
 
   const options = useMemo(
-    () => deliveryVehicleOptions(vehicleCaps, packageSpecs),
-    [vehicleCaps, packageSpecs],
+    () => deliveryVehicleOptions(vehicleCaps, packageSpecs, { includeBicycle }),
+    [vehicleCaps, packageSpecs, includeBicycle],
   );
 
   return { options, loading, error };
