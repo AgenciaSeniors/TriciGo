@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { getSupabaseClient, notificationService, customerService, authService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
+import { chooseWebLanguage, useSelectedWebLanguage } from '@/lib/webLanguage';
 import type { CustomerProfile, PaymentMethod } from '@tricigo/types';
 
 const languages = [
@@ -15,11 +16,17 @@ const languages = [
 const PAYMENT_METHODS: PaymentMethod[] = ['cash', 'tricicoin', 'mixed'];
 
 export default function SettingsPage() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [userId, setUserId] = useState<string | null>(null);
   const [user, setUser] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [language, setLanguage] = useState('es');
+  // The row marked: the language on its way while it downloads, the one in
+  // use otherwise. Never a copy of localStorage: the saved language may not
+  // be the one in use (its download failed on load; it is tried again on the
+  // next visit).
+  const language = useSelectedWebLanguage();
+  // The name of the last language picked, when its download failed.
+  const [failedLanguage, setFailedLanguage] = useState<string | null>(null);
   const [pushNotifications, setPushNotifications] = useState(true);
   const [emailNotifications, setEmailNotifications] = useState(true);
   const [smsNotifications, setSmsNotifications] = useState(false);
@@ -41,10 +48,6 @@ export default function SettingsPage() {
   }, []);
 
   useEffect(() => {
-    const saved = localStorage.getItem('tricigo_language');
-    if (saved) {
-      setLanguage(saved);
-    }
     // Same storage key the header toggle uses ('tricigo-theme'); the page
     // previously read/wrote 'tricigo_theme' — a key nothing else honored.
     const savedTheme = localStorage.getItem('tricigo-theme') as 'light' | 'dark' | null;
@@ -152,16 +155,22 @@ export default function SettingsPage() {
     }
   }
 
-  function handleLanguageChange(code: string) {
-    setLanguage(code);
-    i18n.changeLanguage(code);
-    localStorage.setItem('tricigo_language', code);
-    document.documentElement.lang = code;
-    // Persist to public.users so the language syncs across devices (parity con
-    // el users.preferred_language del settings móvil). Best-effort.
-    if (userId) {
-      void getSupabaseClient().from('users').update({ preferred_language: code }).eq('id', userId).then(() => {}, () => {});
-    }
+  function handleLanguageChange({ code, label }: { code: string; label: string }) {
+    // The first switch to English or Portuguese downloads its texts (TG-62),
+    // and the person can pick another language meanwhile. null = a later
+    // choice superseded this one, or its download failed: lib/webLanguage.ts
+    // already put the row back on the language in use, kept the language
+    // saved before, and there is nothing to persist. A failed download is said
+    // under the list; a superseded choice is not.
+    setFailedLanguage(null);
+    void chooseWebLanguage(code, () => setFailedLanguage(label)).then((lng) => {
+      if (lng === null) return;
+      // Persist to public.users so the language syncs across devices (parity con
+      // el users.preferred_language del settings móvil). Best-effort.
+      if (userId) {
+        void getSupabaseClient().from('users').update({ preferred_language: lng }).eq('id', userId).then(() => {}, () => {});
+      }
+    });
   }
 
   if (authLoading) {
@@ -229,7 +238,7 @@ export default function SettingsPage() {
           {languages.map((lang, index) => (
             <button
               key={lang.code}
-              onClick={() => handleLanguageChange(lang.code)}
+              onClick={() => handleLanguageChange(lang)}
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -254,6 +263,11 @@ export default function SettingsPage() {
             </button>
           ))}
         </div>
+        {failedLanguage && (
+          <p role="alert" style={{ fontSize: '0.85rem', color: 'var(--text-primary)', margin: '0.75rem 0 0' }}>
+            {t('web.language_download_failed', { language: failedLanguage })}
+          </p>
+        )}
       </div>
 
       {/* Default payment method (parity con el selector del settings móvil —

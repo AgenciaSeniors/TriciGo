@@ -675,6 +675,7 @@
   "web": {
     "settings": "Settings",
     "language": "Language",
+    "language_download_failed": "{{language}} could not be downloaded. Check your connection and try again.",
     "notifications": "Notifications",
     "push_notifications": "Push notifications",
     "realtime_alerts": "Real-time alerts",

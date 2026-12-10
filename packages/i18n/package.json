@@ -9,7 +9,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./config": "./src/config.ts",
-    "./admin": "./src/admin.ts"
+    "./admin": "./src/admin.ts",
+    "./web": "./src/web.ts"
   },
   "dependencies": {
     "i18next": "^24.2.2",
