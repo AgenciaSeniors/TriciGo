@@ -187,7 +187,7 @@ export default function ReceiptsPage() {
             icon="📄"
             title={t('receipts.empty_title', { defaultValue: 'Sin comprobantes todavía' })}
             description={t('receipts.empty_description', { defaultValue: 'Cuando hagas una recarga vas a poder descargar el PDF aquí.' })}
-            action={{ label: t('receipts.go_recharge', { defaultValue: 'Ir a recargar' }), href: '/wallet' }}
+            action={{ label: t('receipts.go_recharge', { defaultValue: 'Ir a recargar' }), href: '/wallet#wallet-recharge' }}
           />
         )}
 

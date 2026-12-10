@@ -38,8 +38,12 @@ export default function GiftPage() {
   const [feedback, setFeedback] = useState<{ kind: 'error' | 'success'; text: string } | null>(null);
 
   useEffect(() => {
-    if (!authLoading && !isAuthenticated) router.replace('/login');
-  }, [authLoading, isAuthenticated, router]);
+    if (authLoading || isAuthenticated) return;
+    // The login comes back here, with the gift code of the link if there is one.
+    const code = searchParams.get('code');
+    const back = code ? `/wallet/gift?code=${encodeURIComponent(code)}` : '/wallet/gift';
+    router.replace(`/login?return=${encodeURIComponent(back)}`);
+  }, [authLoading, isAuthenticated, router, searchParams]);
 
   // "Escanear QR" only where the browser can open a camera at all (it cannot
   // on plain http or in very old browsers). Read after mount: the server
@@ -96,15 +100,17 @@ export default function GiftPage() {
     }
   }
 
-  // Deep link: /gift/<code> redirects here with ?code=, auto-resolving.
+  // Deep link: /gift/<code> redirects here with ?code=, auto-resolving. Only
+  // with a session: the lookup refuses anyone else (401).
   useEffect(() => {
+    if (!isAuthenticated) return;
     const codeParam = searchParams.get('code');
     if (codeParam) {
       setMode('code');
       setQuery(codeParam);
       void resolveByCode(codeParam);
     }
-  }, [searchParams, resolveByCode]);
+  }, [isAuthenticated, searchParams, resolveByCode]);
 
   const numericAmount = parseInt(amount, 10);
   const amountValid = Number.isFinite(numericAmount) && numericAmount > 0 && numericAmount <= balance;

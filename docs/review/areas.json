@@ -109,6 +109,7 @@
         "^supabase/functions/(create-netopia-payment-intent|create-netopia-recharge-intent|create-ride-payment-link|create-stripe-payment-intent|create-stripe-recharge-intent|process-netopia-webhook|process-stripe-webhook|generate-recharge-receipt|resolve-recharge-recipient|mint-netopia-proxy-credential|sync-exchange-rate)/",
         "^apps/(client|driver)/app/(wallet|gift|promo|refer)/",
         "^apps/web/src/app/(wallet|recargar|gift|promo|refer|refunds)/",
+        "^apps/web/src/(app/app/(client|driver)/wallet/|components/RechargeReturn\\.tsx$|hooks/useRechargeResult\\.ts$)",
         "^apps/admin/src/app/(wallet|earnings|promotions|referrals|quests|fraud)/",
         "^packages/api/src/services/(dispute|case-ops|partner-place|missed-ride)\\.service\\.ts$",
         "^apps/(client|driver)/app/\\(tabs\\)/wallet\\.tsx$",

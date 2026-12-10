@@ -1,0 +1,305 @@
+// ============================================================
+// Card payments: the real result, and the limits before paying (TG-133).
+//
+// - /app/client/wallet and /app/driver/wallet, where NETOPIA sends the payer
+//   back, said "el saldo ya está acreditado" to everyone. They now say what
+//   get_recharge_result answers, and "en proceso" when it cannot be read.
+// - /recargar and /wallet quoted a total for amounts the server refuses.
+// ============================================================
+
+import type { ReactNode } from 'react';
+import { act } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { advance, getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+
+vi.setConfig({ testTimeout: 30_000 });
+
+const nav = vi.hoisted(() => ({
+  router: { push: vi.fn(), replace: vi.fn(), back: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() },
+  params: new URLSearchParams(),
+}));
+vi.mock('next/navigation', () => ({
+  useRouter: () => nav.router,
+  useSearchParams: () => nav.params,
+  usePathname: () => '/',
+}));
+vi.mock('next/link', () => ({
+  default: ({ href, children }: { href: string; children?: ReactNode }) => <a href={href}>{children}</a>,
+}));
+const auth = vi.hoisted(() => ({ state: { user: null as { id: string } | null, isAuthenticated: false, isLoading: false } }));
+vi.mock('@/app/providers', () => ({ useAuth: () => auth.state }));
+
+import ClientReturn from '@/app/app/client/wallet/page';
+import DriverReturn from '@/app/app/driver/wallet/page';
+import RechargePage from '@/app/recargar/page';
+import WalletPage from '@/app/wallet/page';
+import ReceiptsPage from '@/app/wallet/receipts/page';
+import GiftPage from '@/app/wallet/gift/page';
+
+const INTENT = 'e0000000-0000-4000-8000-000000000001';
+const USER = { id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001', email: null };
+const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 6a) Mobile';
+
+let backend: FakeSupabase;
+
+function openAt(path: string) {
+  window.history.replaceState({}, '', path);
+  nav.params = new URLSearchParams(window.location.search);
+}
+function onResult(answer: () => Response) {
+  backend.onPath('/rest/v1/rpc/get_recharge_result', answer);
+}
+
+beforeEach(() => {
+  auth.state = { user: null, isAuthenticated: false, isLoading: false };
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/rpc/', () => json(null));
+  backend.onPath('/rest/v1/feature_flags', (req) => restRowsResponse(req, [{ value: true }]));
+  backend.onPath('/rest/v1/exchange_rates', (req) =>
+    restRowsResponse(req, [{ usd_cup_rate: 600, fetched_at: new Date().toISOString() }]));
+  openAt('/');
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe.each([
+  ['client', ClientReturn, 'tricigo', 'Abrir en TriciGo'],
+  ['driver', DriverReturn, 'tricigo-driver', 'Abrir en TriciGo Conductor'],
+] as const)('/app/%s/wallet on a phone without a session', (app, Page, scheme, openLabel) => {
+  beforeEach(() => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(PHONE_UA);
+    openAt(`/app/${app}/wallet?intent=${INTENT}`);
+  });
+
+  it.each([
+    ['credited', 'Saldo acreditado', /el saldo ya está en tu cuenta/],
+    ['not_charged', 'El pago no se completó', /No se cobró la recarga y tu saldo no cambió/],
+    ['refunded', 'El pago se devolvió', /Devolvimos esta recarga/],
+    ['processing', 'Tu pago está en proceso', /no pagues otra vez/],
+  ])('%s', async (result, title, body) => {
+    onResult(() => json(result));
+    await renderScreen(Page);
+    await waitFor(() => expect(document.querySelector('h1')?.textContent).toBe(title));
+    expect(screenText()).toMatch(body);
+    if (result !== 'credited') expect(screenText()).not.toMatch(/acreditad/i);
+    expect(backend.requests.find((r) => r.path.includes('get_recharge_result'))?.body).toEqual({ p_intent_id: INTENT });
+    const open = [...document.querySelectorAll('a')].find((a) => a.textContent === openLabel);
+    expect(open?.getAttribute('href')).toBe(`${scheme}://wallet?intent=${INTENT}`);
+  });
+
+  it.each([
+    ['the function does not exist', () => json({ code: 'PGRST202', message: 'x' }, { status: 404 })],
+    ['the id is unknown', () => json(null)],
+    ['there is no connection', () => { throw new TypeError('Failed to fetch'); }],
+  ])('says in process when %s', async (_why, answer) => {
+    onResult(answer);
+    await renderScreen(Page);
+    await waitFor(() => expect(backend.requests.some((r) => r.path.includes('get_recharge_result'))).toBe(true));
+    expect(document.querySelector('h1')?.textContent).toBe('Tu pago está en proceso');
+    expect(screenText()).not.toMatch(/acreditad/i);
+  });
+
+  it('without an intent it claims nothing and asks nothing', async () => {
+    openAt(`/app/${app}/wallet`);
+    await renderScreen(Page);
+    expect(document.querySelector('h1')?.textContent).toBe('Abre la app para ver tus recargas');
+    expect(backend.requests.some((r) => r.path.includes('get_recharge_result'))).toBe(false);
+  });
+});
+
+describe('the result changes while the page is open', () => {
+  it('a declined notice followed by the paid one ends as credited, and then it stops asking', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(PHONE_UA);
+    openAt(`/app/client/wallet?intent=${INTENT}`);
+    const answers = ['processing', 'not_charged', 'credited'];
+    onResult(() => json(answers.shift() ?? 'credited'));
+    await renderScreen(ClientReturn);
+    await advance(0);
+    expect(screenText()).toContain('Tu pago está en proceso');
+    await advance(3000);
+    expect(screenText()).toContain('El pago no se completó');
+    await advance(3000);
+    expect(screenText()).toContain('Saldo acreditado');
+    const asked = backend.requests.length;
+    await advance(30_000);
+    expect(backend.requests.length).toBe(asked);
+  });
+
+  it('stops after two minutes and asks again when the tab comes back', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(PHONE_UA);
+    openAt(`/app/client/wallet?intent=${INTENT}`);
+    onResult(() => json('processing'));
+    await renderScreen(ClientReturn);
+    for (let i = 0; i < 50; i++) await advance(3000);
+    const asked = backend.requests.length;
+    expect(asked).toBe(40);
+    onResult(() => json('credited'));
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await advance(0);
+    expect(screenText()).toContain('Saldo acreditado');
+  });
+});
+
+describe('/recargar', () => {
+  const phone = () => getField('Teléfono del usuario a recargar');
+  const amount = () => getField('Monto a recargar (USD)');
+  async function open() {
+    await renderScreen(RechargePage);
+    await waitFor(() => getButton('Realizar pago'));
+  }
+  async function typeAndLeave(field: HTMLInputElement | HTMLTextAreaElement, value: string) {
+    await act(async () => { field.focus(); });
+    await typeInto(field, value);
+    await act(async () => { field.blur(); });
+  }
+
+  it('says who it is for, the limits, the fee and who takes the payment before typing', async () => {
+    await open();
+    expect(screenText()).toContain('Para familiares fuera de Cuba');
+    expect(screenText()).toContain('Si estás en Cuba, recarga desde la app TriciGo.');
+    expect(screenText()).toContain('De 20 a 500 USD. La comisión es del 3 % (mínimo 0.50 USD) y se suma al pago.');
+    expect(screenText()).toMatch(/NETOPIA Payments, con tarjeta de crédito o débito Visa o Mastercard/);
+    expect(amount().placeholder).toBe('Ej.: 50');
+  });
+
+  it.each([
+    ['1000000', 'El monto máximo es 500 USD por recarga.'],
+    ['5', 'El monto mínimo es 20 USD.'],
+    ['25.5.5', 'Escribe un monto válido, por ejemplo 50 o 25.50.'],
+  ])('amount %s: no total, and the reason on leaving the field', async (value, reason) => {
+    await open();
+    await typeAndLeave(amount(), value);
+    expect(screenText()).toContain(reason);
+    expect(screenText()).toContain('Total a pagar—');
+    expect(screenText()).not.toMatch(/\d TriciCoin/);
+  });
+
+  it('a short name and half an e-mail say what is wrong', async () => {
+    await open();
+    await typeAndLeave(getField('Tu nombre'), 'A');
+    await typeAndLeave(getField('Tu email (para el comprobante)'), 'correo@');
+    expect(screenText()).toContain('Escribe tu nombre, con 2 letras o más.');
+    expect(screenText()).toContain('Escribe un email completo');
+  });
+
+  it('paying with the form empty says what is missing and sends nothing', async () => {
+    await open();
+    await press(getButton('Realizar pago'));
+    expect(screenText()).toContain('Escribe los 8 dígitos del número en Cuba.');
+    expect(screenText()).toContain('Escribe el monto a recargar.');
+    expect(document.activeElement).toBe(phone());
+    expect(backend.calls('create-netopia-recharge-intent')).toHaveLength(0);
+  });
+
+  it('a valid form quotes the total and sends that amount', async () => {
+    backend.onFunction('resolve-recharge-recipient', () => json({ found: true, fullName: 'María P.' }));
+    backend.onFunction('create-netopia-recharge-intent', () => json({ ok: false, error: 'amount_too_high', max_usd: 500 }, { status: 400 }));
+    await open();
+    await typeAndLeave(phone(), '55550100');
+    await waitFor(() => expect(screenText()).toContain('Recargando a: María P.'));
+    await typeAndLeave(amount(), '25,50');
+    expect(screenText()).toContain('Total a pagar$26.27');
+    await typeAndLeave(getField('Tu nombre'), 'Ana');
+    await typeAndLeave(getField('Tu email (para el comprobante)'), 'ana@example.com');
+    await press(getButton('Realizar pago'));
+    await waitFor(() => expect(backend.calls('create-netopia-recharge-intent')).toHaveLength(1));
+    expect(backend.calls('create-netopia-recharge-intent')[0]!.body).toMatchObject({ amount_usd: 25.5 });
+    // The server's refusal of an amount has its own text, not the generic one.
+    await waitFor(() => expect(screenText()).toContain('El monto máximo es 500 USD por recarga.'));
+  });
+
+  it('a lookup that fails is not "not a TriciGo user"', async () => {
+    backend.onFunction('resolve-recharge-recipient', () => json({ error: 'x' }, { status: 500 }));
+    await open();
+    await typeAndLeave(phone(), '55550100');
+    await waitFor(() => expect(screenText()).toContain('No pudimos comprobar el número.'));
+    expect(screenText()).not.toContain('no es usuario de TriciGo');
+  });
+
+  it.each([
+    ['processing', 'not_charged', 'El pago no se completó y no se cobró.'],
+    ['ok', 'processing', 'Pago en proceso.'],
+    ['ok', 'credited', 'La recarga se acreditó.'],
+    ['cancel', 'processing', 'Pago cancelado.'],
+  ])('back with status=%s and the payment %s', async (status, result, text) => {
+    onResult(() => json(result));
+    openAt(`/recargar?status=${status}&intent=${INTENT}`);
+    await open();
+    await waitFor(() => expect(screenText()).toContain(text));
+    if (result !== 'credited') expect(screenText()).not.toContain('La recarga se acreditó.');
+  });
+});
+
+describe('/wallet', () => {
+  it('shows the limits, and no charge for an amount that cannot be paid', async () => {
+    await backend.signIn(USER);
+    await renderScreen(WalletPage);
+    const field = await waitFor(() => getField('Monto de recarga en USD'));
+    expect(screenText()).toContain('De 20 a 500 USD.');
+    await act(async () => { field.focus(); });
+    await typeInto(field, '1000000');
+    expect(screenText()).not.toContain('Pagarás');
+    await act(async () => { field.blur(); });
+    expect(screenText()).toContain('El monto máximo es 500 USD por recarga.');
+    await typeInto(field, '100');
+    expect(screenText()).toContain('Pagarás $103.00 USD');
+    expect(screenText()).not.toContain('El monto máximo');
+  });
+
+  it('a payment it cannot read is in process, not failed or received', async () => {
+    await backend.signIn(USER);
+    openAt(`/wallet?intent=${INTENT}`);
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain('Pago en proceso'));
+    expect(screenText()).not.toMatch(/Pago no completado|Pago recibido|not found|Generando recibo/);
+  });
+
+  it('without a session, the login comes back to the result', async () => {
+    openAt(`/wallet?intent=${INTENT}`);
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(nav.router.replace).toHaveBeenCalledWith(
+      `/login?return=${encodeURIComponent(`/wallet?intent=${INTENT}`)}`));
+    expect(backend.requests.some((r) => r.path.startsWith('/rest/v1/payment_intents'))).toBe(false);
+  });
+
+  it('"Ir a recargar" of the receipts opens the purchase block', async () => {
+    await backend.signIn(USER);
+    const scrolled: string[] = [];
+    Element.prototype.scrollIntoView = function scrollIntoView(this: Element) { scrolled.push(this.id); };
+    await renderScreen(ReceiptsPage);
+    const link = await waitFor(() => {
+      const a = [...document.querySelectorAll('a')].find((el) => el.textContent === 'Ir a recargar');
+      expect(a).toBeTruthy();
+      return a!;
+    });
+    openAt(link.getAttribute('href')!);
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(scrolled).toEqual(['wallet-recharge']));
+  });
+});
+
+describe('/wallet/gift with a code', () => {
+  const lookups = () => backend.requests.filter((r) => r.path.includes('find_user_by_gift_code'));
+
+  it('without a session it asks nothing and the login keeps the code', async () => {
+    openAt('/wallet/gift?code=ABC123');
+    await renderScreen(GiftPage);
+    await waitFor(() => expect(nav.router.replace).toHaveBeenCalledWith(
+      `/login?return=${encodeURIComponent('/wallet/gift?code=ABC123')}`));
+    expect(lookups()).toHaveLength(0);
+  });
+
+  it('with a session it looks the code up', async () => {
+    await backend.signIn(USER);
+    auth.state = { user: USER, isAuthenticated: true, isLoading: false };
+    openAt('/wallet/gift?code=ABC123');
+    await renderScreen(GiftPage);
+    await waitFor(() => expect(lookups().length).toBeGreaterThan(0));
+  });
+});

@@ -9,8 +9,11 @@ import {
   DEFAULT_EXCHANGE_RATE,
   getRelativeDay,
   formatTime,
+  checkRechargeAmount,
   computeRechargeFeeUsd,
   computeRechargeChargeUsd,
+  RECHARGE_FEE_MIN_USD,
+  RECHARGE_FEE_PCT,
   RECHARGE_LIMITS,
   translateNetopiaError,
   classifyWalletTxn,
@@ -97,8 +100,6 @@ function getFilterTypes(filter: FilterTab): string[] | null {
 // account context is detected; that branch is wired below.
 const QUICK_AMOUNTS_CUSTOMER = [20, 50, 100, 200];
 const QUICK_AMOUNTS_CORPORATE = [100, 250, 500, 1000];
-const MIN_RECHARGE_USD_CUSTOMER = RECHARGE_LIMITS.customer.min;
-const MAX_RECHARGE_USD_CUSTOMER = RECHARGE_LIMITS.customer.max;
 const MIN_RECHARGE_USD_CORPORATE = RECHARGE_LIMITS.corporate.min;
 const MAX_RECHARGE_USD_CORPORATE = RECHARGE_LIMITS.corporate.max;
 
@@ -285,6 +286,10 @@ export default function WalletPage() {
     setRechargeStep('verifying');
 
     (async () => {
+      // Without a session the row cannot be read: the auth gate sends the
+      // person to the login, which comes back here with the same ?intent=.
+      const { data: { session } } = await getSupabaseClient().auth.getSession();
+      if (cancelled || !session) return;
       try {
         const intent = await paymentService.pollIntentStatus(intentId, 20, 2000);
         if (cancelled) return;
@@ -322,26 +327,25 @@ export default function WalletPage() {
               }
             })();
           }
-        } else if (intent.status === 'failed') {
+        } else if (intent.status === 'refunded') {
+          setRechargeError(t('wallet.refunded_desc'));
+          setRechargeStep('failed');
+        } else if (intent.status === 'failed' || intent.status === 'expired') {
           setRechargeError(intent.error_message ? translateNetopiaError(intent.error_message) : t('wallet.failed_short', { defaultValue: 'El pago no pudo ser procesado' }));
           setRechargeStep('failed');
         } else {
           // Poll exhausted with the intent still `created` / `pending` /
-          // `processing`. The payment is most likely fine and the webhook is
-          // just late, so we still show the success step and the receipt
-          // link — but we do NOT say the balance was updated, because we
-          // never confirmed it and the refresh above (which only runs on the
-          // `completed` branch) never ran. The mobile screens already word
-          // this branch honestly ("Verificando tu pago…"); the web claimed
-          // "Tu saldo ha sido actualizado" over an unresolved intent.
-          setSuccessIntentId(intentId);
+          // `processing`: the webhook is late, or the person canceled on the
+          // provider's page. It says "in process", without a receipt link.
           setRechargeSettled(false);
           setRechargeStep('success');
         }
-      } catch (err) {
+      } catch {
+        // Not being able to read the payment is not a failed payment: saying so
+        // invites paying twice.
         if (cancelled) return;
-        setRechargeError(err instanceof Error ? err.message : t('wallet.verify_error', { defaultValue: 'No se pudo verificar el estado del pago' }));
-        setRechargeStep('failed');
+        setRechargeSettled(false);
+        setRechargeStep('success');
       } finally {
         // Clean the intent param from the URL so a refresh doesn't re-poll.
         if (!cancelled) window.history.replaceState({}, '', '/wallet');
@@ -376,6 +380,25 @@ export default function WalletPage() {
     };
   }, [userId, account]);
 
+  // "Ir a recargar" in /wallet/receipts links to #wallet-recharge, which does
+  // not exist yet when the browser looks for it (the page waits for the session
+  // and the balance).
+  const scrolledToRechargeRef = useRef(false);
+  useEffect(() => {
+    if (!userId || balanceLoading || scrolledToRechargeRef.current) return;
+    if (window.location.hash !== '#wallet-recharge') return;
+    scrolledToRechargeRef.current = true;
+    document.getElementById('wallet-recharge')?.scrollIntoView({ block: 'start' });
+  }, [userId, balanceLoading]);
+
+  // Signed out on the way back from a payment: the login returns to its result.
+  const signedOut = !authLoading && !userId;
+  useEffect(() => {
+    if (!signedOut) return;
+    const intentId = new URLSearchParams(window.location.search).get('intent');
+    router.replace(intentId ? `/login?return=${encodeURIComponent(`/wallet?intent=${encodeURIComponent(intentId)}`)}` : '/login');
+  }, [signedOut, router]);
+
   // ── Auth gate ──
   if (authLoading) {
     return (
@@ -389,10 +412,7 @@ export default function WalletPage() {
       </div>
     );
   }
-  if (!userId) {
-    router.replace('/login');
-    return null;
-  }
+  if (!userId) return null;
 
   // ── Filtered transactions ──
   const filterTypes = getFilterTypes(filter);
@@ -421,15 +441,8 @@ export default function WalletPage() {
   // and tells NETOPIA the full charge (amountUsd + feeUsd).
   async function handleStartRecharge() {
     if (!userId || !providerConfig) return;
-    const amountUsd = parseFloat(rechargeAmount);
-    if (!Number.isFinite(amountUsd) || amountUsd <= 0) return;
-
-    if (amountUsd < MIN_RECHARGE_USD_CUSTOMER) {
-      setRechargeError(t('wallet.recharge_min', { amount: MIN_RECHARGE_USD_CUSTOMER, defaultValue: 'Monto mínimo: ${{amount}} USD' }));
-      return;
-    }
-    if (amountUsd > MAX_RECHARGE_USD_CUSTOMER) {
-      setRechargeError(t('wallet.recharge_max', { amount: MAX_RECHARGE_USD_CUSTOMER, defaultValue: 'Monto máximo: ${{amount}} USD' }));
+    if (amountUsd === null) {
+      showAmountProblem();
       return;
     }
 
@@ -455,6 +468,10 @@ export default function WalletPage() {
       setRechargeError(err instanceof Error ? err.message : t('wallet.recharge_error_generic', { defaultValue: 'Error al iniciar la recarga' }));
       setRechargeLoading(false);
     }
+  }
+
+  function showAmountProblem() {
+    if (amountProblem) setRechargeError(t(`recharge.error_amount_${amountProblem}`, { ...RECHARGE_LIMITS.customer }));
   }
 
   function handleRechargeReset() {
@@ -487,9 +504,8 @@ export default function WalletPage() {
   // RECARGA V2: input is USD net. Derive fee + charge for preview using
   // the shared helpers so the on-screen math is byte-identical to what
   // the server (create-netopia-payment-intent) charges.
-  const amountUsdNum = parseFloat(rechargeAmount) || 0;
-  const previewFeeUsd = amountUsdNum > 0 ? computeRechargeFeeUsd(amountUsdNum) : 0;
-  const previewChargeUsd = amountUsdNum > 0 ? computeRechargeChargeUsd(amountUsdNum) : 0;
+  // Only an amount that can be paid gets a preview.
+  const { amountUsd, problem: amountProblem } = checkRechargeAmount(rechargeAmount);
 
   // Monthly insights "Este mes" (parity con BUG-280 del wallet móvil): sólo
   // cuenta débitos de `ride_payment`/`redemption` del mes actual → total
@@ -651,27 +667,31 @@ export default function WalletPage() {
               {/* Custom amount (USD) */}
               <div style={{ marginBottom: '0.5rem' }}>
                 <input
-                  type="number"
+                  type="text"
+                  inputMode="decimal"
+                  autoComplete="off"
                   placeholder={t('wallet.recharge_amount_placeholder', { defaultValue: 'Monto en USD' })}
                   aria-label={t('wallet.recharge_amount_aria', { defaultValue: 'Monto de recarga en USD' })}
                   value={rechargeAmount}
                   onChange={(e) => { setRechargeAmount(e.target.value); setRechargeError(null); }}
+                  onBlur={() => { if (rechargeAmount.trim()) showAmountProblem(); }}
+                  aria-describedby="wallet-recharge-range"
                   className="input-base"
                   style={{ width: '100%' }}
-                  min={MIN_RECHARGE_USD_CUSTOMER}
-                  max={MAX_RECHARGE_USD_CUSTOMER}
-                  step="1"
                 />
+                <p id="wallet-recharge-range" style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: '0.35rem 0 0', lineHeight: 1.45 }}>
+                  {t('recharge.amount_range', { ...RECHARGE_LIMITS.customer, pct: RECHARGE_FEE_PCT * 100, feeMin: RECHARGE_FEE_MIN_USD.toFixed(2) })}
+                </p>
               </div>
 
               {/* Charge breakdown (additive fee). The translated string carries
                   the <strong> markup around the total; content is fully
                   app-controlled (formatted numbers only), so rendering it via
                   dangerouslySetInnerHTML is safe and keeps the bold emphasis. */}
-              {amountUsdNum > 0 && (
+              {amountUsd !== null && (
                 <p
                   style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', margin: '0 0 0.5rem' }}
-                  dangerouslySetInnerHTML={{ __html: t('wallet.recharge_breakdown', { charge: previewChargeUsd.toFixed(2), fee: previewFeeUsd.toFixed(2), defaultValue: 'Pagarás <strong>${{charge}} USD</strong> (incluye ${{fee}} de comisión de servicio)' }) }}
+                  dangerouslySetInnerHTML={{ __html: t('wallet.recharge_breakdown', { charge: computeRechargeChargeUsd(amountUsd).toFixed(2), fee: computeRechargeFeeUsd(amountUsd).toFixed(2), defaultValue: 'Pagarás <strong>${{charge}} USD</strong> (incluye ${{fee}} de comisión de servicio)' }) }}
                 />
               )}
 
@@ -681,13 +701,13 @@ export default function WalletPage() {
 
               <button
                 onClick={handleStartRecharge}
-                disabled={rechargeLoading || !rechargeAmount || amountUsdNum <= 0 || !providerConfig?.enabled}
+                disabled={rechargeLoading || !rechargeAmount || !providerConfig?.enabled}
                 aria-label={t('wallet.recharge_continue_aria', { defaultValue: 'Continuar al pago' })}
                 className="btn-base btn-primary-solid"
                 style={{
                   width: '100%',
                   cursor: rechargeLoading || !rechargeAmount ? 'not-allowed' : 'pointer',
-                  opacity: rechargeLoading || !rechargeAmount || amountUsdNum <= 0 ? 0.6 : 1,
+                  opacity: rechargeLoading || !rechargeAmount ? 0.6 : 1,
                 }}
               >
                 {rechargeLoading
@@ -763,12 +783,12 @@ export default function WalletPage() {
               <p style={{ fontSize: '1rem', fontWeight: 700, margin: '0 0 0.25rem' }}>
                 {rechargeSettled
                   ? t('wallet.success_title', { defaultValue: 'Recarga exitosa' })
-                  : t('wallet.settling_title', { defaultValue: 'Pago recibido' })}
+                  : t('wallet.settling_title', { defaultValue: 'Pago en proceso' })}
               </p>
               <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0 0 1rem' }}>
                 {rechargeSettled
                   ? t('wallet.success_desc', { defaultValue: 'Tu saldo ha sido actualizado.' })
-                  : t('wallet.settling_desc', { defaultValue: 'Estamos confirmando tu pago. Tu saldo se actualizará en unos minutos.' })}
+                  : t('wallet.settling_desc', { defaultValue: 'Todavía no tenemos la confirmación. Si pagaste, tu saldo se actualiza en unos minutos: no pagues otra vez. Si cancelaste, no se te cobra nada.' })}
               </p>
               {/* RECARGA V2: surface the receipt as soon as the user lands on success.
                   The PDF generation runs async post-webhook (a few seconds), so the
