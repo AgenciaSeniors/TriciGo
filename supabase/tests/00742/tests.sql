@@ -121,6 +121,10 @@ SELECT pg_temp.expect('A5 a contact the person deleted does not come back with o
 SELECT pg_temp.expect('A6 a phone that gets no SMS saves as before', pg_temp.save_profile('26', '{"name": "Fijo", "phone": "78320000"}'), 'saved');
 SELECT pg_temp.expect('A6 and adds nobody', pg_temp.contacts('26'), NULL);
 SELECT pg_temp.expect('A7 a profile without a contact', pg_temp.save_profile('27', NULL), 'saved');
+REVOKE INSERT ON public.trusted_contacts FROM authenticated;
+SELECT pg_temp.expect('A10 any other failure of the copy does not break the profile', pg_temp.save_profile('29', '{"name": "Hugo", "phone": "+5355550291"}'), 'saved');
+GRANT INSERT ON public.trusted_contacts TO authenticated;
+SELECT pg_temp.expect('A10 and the profile has it', (SELECT emergency_contact->>'name' FROM public.customer_profiles WHERE user_id = pg_temp.person('29')), 'Hugo');
 SELECT pg_temp.expect('A8 an app cannot skip the rule of the one being edited', (
   SELECT pg_temp.save_profile('23', '{"name": "Nueva", "phone": "+5355550239"}') || ' ' || pg_temp.contacts('23')), 'saved Caro +5355550232 share emergency');
 
@@ -144,6 +148,10 @@ BEGIN
      OR has_function_privilege('authenticated', 'public.tg_customer_profiles_emergency_contact()', 'EXECUTE')
      OR (SELECT prosecdef FROM pg_proc WHERE oid = 'public.tg_customer_profiles_emergency_contact()'::regprocedure) THEN
     INSERT INTO rehearsal._t_fail VALUES ('G1 no client runs it, and it has no rights of its own', NULL);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('public.tg_customer_profiles_emergency_contact()')
+                 AND 'lock_timeout=2s' = ANY (proconfig)) THEN
+    INSERT INTO rehearsal._t_fail VALUES ('G3 a wait on a lock cannot outlast the handler', NULL);
   END IF;
 END
 $t$;

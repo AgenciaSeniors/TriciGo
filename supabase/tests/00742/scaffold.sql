@@ -1,5 +1,7 @@
 -- Scaffold of the rehearsal of migration 00742: customer_profiles and trusted_contacts with their
--- triggers, policies and grants as in production (read on 2026-12-10), the function that texts the
+-- policies and grants as in production (read on 2026-12-10), the three triggers of trusted_contacts
+-- (customer_profiles has one more, trg_customer_profiles_protect_rating, which only keeps
+-- rating_avg and is left out), the function that texts the
 -- contacts in an SOS (md5 b7cfe265..., live that day; 00715 changes only the reporter's name in it),
 -- and people who saved an emergency contact before the migration. net.http_post records each SMS in
 -- net._calls instead of sending it.

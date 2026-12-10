@@ -34,6 +34,9 @@ CREATE OR REPLACE FUNCTION public.tg_customer_profiles_emergency_contact()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = public, pg_catalog
+-- A wait on a lock ends as an error that the handler below catches; a statement_timeout would not
+-- be caught, and would fail the profile write.
+SET lock_timeout = '2s'
 AS $function$
 DECLARE
   v_phone text := public._normalize_cuban_phone(btrim(NEW.emergency_contact->>'phone'));
@@ -72,11 +75,15 @@ BEGIN
   );
   RETURN NEW;
 EXCEPTION
-  -- The list is full (enforce_max_trusted_contacts) or the app's own request got there first. The
-  -- profile is saved either way, as before; the app says it when its request fails.
-  WHEN check_violation OR unique_violation THEN
+  -- The list is full (enforce_max_trusted_contacts) or the app's own request got there first: the
+  -- app says it when its request fails. Anything else is only logged. Either way the profile is
+  -- saved, as before this trigger existed.
+  WHEN OTHERS THEN
     IF v_moving THEN
       RAISE;
+    END IF;
+    IF SQLSTATE NOT IN ('23514', '23505') THEN
+      RAISE WARNING '00742: emergency contact of % not copied: % %', NEW.user_id, SQLSTATE, SQLERRM;
     END IF;
     RETURN NEW;
 END
