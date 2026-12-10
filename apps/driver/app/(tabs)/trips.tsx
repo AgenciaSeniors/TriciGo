@@ -110,6 +110,7 @@ function NativeTripsScreen() {
     { value: 'moto_deportiva', label: t('trip.moto_deportiva_badge', { defaultValue: 'Moto Deportiva' }) },
     { value: 'auto_standard', label: t('onboarding.auto', { defaultValue: 'Auto' }) },
     { value: 'auto_confort', label: t('onboarding.vehicle_confort', { defaultValue: 'Confort' }) },
+    { value: 'bicicleta_envio', label: t('onboarding.bicicleta') },
   ];
 
   const paymentMethods = [

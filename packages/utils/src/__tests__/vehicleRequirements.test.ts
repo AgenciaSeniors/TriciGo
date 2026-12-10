@@ -31,11 +31,12 @@ describe('vehicleNeedsPlate', () => {
 });
 
 describe('verifiedRequiredDocuments', () => {
-  const doc = (document_type: string, is_verified: boolean, uploaded_at: string): ReviewedDocument => ({
-    document_type,
-    is_verified,
-    uploaded_at,
-  });
+  const doc = (
+    document_type: string,
+    is_verified: boolean,
+    uploaded_at: string,
+    verified_at: string | null = is_verified ? uploaded_at : null,
+  ): ReviewedDocument => ({ document_type, is_verified, uploaded_at, verified_at });
   const ID = doc('national_id', true, '2026-01-01T00:00:00Z');
   const SELFIE = doc('selfie', true, '2026-01-01T00:00:00Z');
   const MOTO_PHOTO = doc('vehicle_photo', true, '2026-01-01T00:00:00Z');
@@ -59,6 +60,11 @@ describe('verifiedRequiredDocuments', () => {
       'vehicle_photo',
       'selfie',
     ]);
+  });
+
+  it('accepts a photo uploaded just before the change and reviewed after it', () => {
+    const photo = doc('vehicle_photo', true, '2026-11-30T23:59:50Z', '2026-12-01T10:00:00Z');
+    expect(verifiedRequiredDocuments(bicycle, [photo])).toEqual(['vehicle_photo']);
   });
 
   it('compares instants, not text: the database writes +00:00 and the app may write Z', () => {

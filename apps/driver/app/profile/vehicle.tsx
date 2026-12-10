@@ -20,6 +20,7 @@ const VEHICLE_IMAGES: Record<string, any> = {
   // almendrón marker stays on the live map only.
   auto: require('../../assets/vehicles/selection/auto.png'),
   confort: require('../../assets/vehicles/selection/confort.png'),
+  bicicleta: require('../../assets/vehicles/selection/bicicleta.png'),
 };
 
 export default function VehicleScreen() {
@@ -55,15 +56,20 @@ export default function VehicleScreen() {
     fetchVehicle();
   }, [fetchVehicle]);
 
+  const isBicycle = vehicle?.type === 'bicicleta';
   const infoRows = vehicle
     ? [
         { label: t('vehicle.type', { defaultValue: 'Tipo' }), value: vehicle.type },
-        { label: t('vehicle.make', { defaultValue: 'Marca' }), value: vehicle.make },
-        { label: t('vehicle.model', { defaultValue: 'Modelo' }), value: vehicle.model },
-        { label: t('vehicle.year', { defaultValue: 'Año' }), value: String(vehicle.year) },
+        ...(vehicle.make ? [{ label: t('vehicle.make', { defaultValue: 'Marca' }), value: vehicle.make }] : []),
+        ...(vehicle.model ? [{ label: t('vehicle.model', { defaultValue: 'Modelo' }), value: vehicle.model }] : []),
+        ...(isBicycle ? [] : [{ label: t('vehicle.year', { defaultValue: 'Año' }), value: String(vehicle.year) }]),
         { label: t('vehicle.color', { defaultValue: 'Color' }), value: vehicle.color },
-        { label: t('vehicle.plate', { defaultValue: 'Placa' }), value: vehicle.plate_number },
-        { label: t('vehicle.capacity', { defaultValue: 'Capacidad' }), value: `${vehicle.capacity} ${t('vehicle.passengers', { defaultValue: 'pasajeros' })}` },
+        ...(isBicycle
+          ? []
+          : [
+              { label: t('vehicle.plate', { defaultValue: 'Placa' }), value: vehicle.plate_number },
+              { label: t('vehicle.capacity', { defaultValue: 'Capacidad' }), value: `${vehicle.capacity} ${t('vehicle.passengers', { defaultValue: 'pasajeros' })}` },
+            ]),
         { label: t('vehicle.accepts_cargo', { defaultValue: 'Acepta carga' }), value: vehicle.accepts_cargo ? `${t('common:yes', { defaultValue: 'Sí' })} — ${vehicle.max_cargo_weight_kg ?? '?'} kg max` : t('common:no', { defaultValue: 'No' }) },
         ...(vehicle.accepts_cargo && (vehicle.max_cargo_length_cm || vehicle.max_cargo_width_cm || vehicle.max_cargo_height_cm)
           ? [{ label: t('vehicle.cargo_dimensions', { defaultValue: 'Dimensiones máx.' }), value: `${vehicle.max_cargo_length_cm ?? '-'} × ${vehicle.max_cargo_width_cm ?? '-'} × ${vehicle.max_cargo_height_cm ?? '-'} cm` }]

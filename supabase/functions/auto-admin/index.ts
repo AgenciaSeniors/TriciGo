@@ -71,7 +71,7 @@ async function autoApproveDrivers(supabase: ReturnType<typeof getSupabase>, conf
   if (!drivers?.length) return { count, errors };
   for (const driver of drivers) {
     try {
-      const { data: docs } = await supabase.from('driver_documents').select('document_type, is_verified, uploaded_at').eq('driver_id', driver.id);
+      const { data: docs } = await supabase.from('driver_documents').select('document_type, is_verified, uploaded_at, verified_at').eq('driver_id', driver.id);
       // select('*'): photo_required_since does not exist until 00744 is applied.
       const { data: vehicle } = await supabase.from('vehicles').select('*').eq('driver_id', driver.id).eq('is_active', true)
         .order('created_at', { ascending: false }).limit(1).maybeSingle();

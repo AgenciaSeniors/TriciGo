@@ -1012,6 +1012,7 @@
   },
 
   "profile": {
+    "bicycle_photo_required": "Envie a foto da bicicleta",
     "backup_email_sent_title": "Confirme seu e-mail",
     "backup_email_sent_body": "Enviamos um link para {{email}}. Confirme e você poderá entrar com seu e-mail sempre que os códigos por SMS não chegarem.",
     "backup_email_failed_title": "E-mail não confirmado",

@@ -13,7 +13,7 @@ import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
 import { driverService } from '@tricigo/api';
 import { useDriverStore } from '@/stores/driver.store';
 import { PACKAGE_CATEGORIES } from '@tricigo/types';
-import { PACKAGE_CATEGORY_LABELS } from '@tricigo/utils';
+import { BICYCLE_MAX_WEIGHT_KG, PACKAGE_CATEGORY_LABELS } from '@tricigo/utils';
 import type { PackageCategory } from '@tricigo/types';
 
 export default function CargoSettingsScreen() {
@@ -24,6 +24,7 @@ export default function CargoSettingsScreen() {
   const driverId = useDriverStore((s) => s.profile?.id);
 
   const [vehicleId, setVehicleId] = useState<string | null>(null);
+  const [isBicycle, setIsBicycle] = useState(false);
   const [maxWeight, setMaxWeight] = useState('');
   const [maxLength, setMaxLength] = useState('');
   const [maxWidth, setMaxWidth] = useState('');
@@ -53,6 +54,7 @@ export default function CargoSettingsScreen() {
         return null;
       }
       setVehicleId(v.id);
+      setIsBicycle(v.type === 'bicicleta');
       setMaxWeight(v.max_cargo_weight_kg ? String(v.max_cargo_weight_kg) : '');
       setMaxLength(v.max_cargo_length_cm ? String(v.max_cargo_length_cm) : '');
       setMaxWidth(v.max_cargo_width_cm ? String(v.max_cargo_width_cm) : '');
@@ -98,6 +100,10 @@ export default function CargoSettingsScreen() {
     const weight = parseFloat(maxWeight);
     if (!maxWeight || isNaN(weight) || weight <= 0) {
       setWeightError(t('onboarding.error_cargo_weight_required', { defaultValue: 'Ingresa el peso máximo de carga' }));
+      return;
+    }
+    if (isBicycle && weight > BICYCLE_MAX_WEIGHT_KG) {
+      setWeightError(t('onboarding.error_bicycle_weight', { max: BICYCLE_MAX_WEIGHT_KG }));
       return;
     }
     if (categories.length === 0) {
@@ -170,7 +176,7 @@ export default function CargoSettingsScreen() {
                 value={maxWeight}
                 onChangeText={(v) => { setMaxWeight(v); setWeightError(''); }}
                 keyboardType="numeric"
-                placeholder="100"
+                placeholder={isBicycle ? String(BICYCLE_MAX_WEIGHT_KG) : '100'}
                 variant="light"
               />
               {weightError ? (

@@ -77,7 +77,7 @@ import { SubmitPoiSheet } from '@tricigo/ui';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
-type OwnVehicleType = 'auto' | 'moto' | 'triciclo' | 'confort';
+type OwnVehicleType = 'auto' | 'moto' | 'triciclo' | 'confort' | 'bicicleta';
 
 // Map a raw vehicles.type string to the marker slug. Module-scoped so it can be
 // reused by the cache-hydration and the network-refetch paths without changing
@@ -89,6 +89,7 @@ function mapOwnVehicleType(raw?: string | null): OwnVehicleType | undefined {
   if (t.startsWith('auto')) return 'auto';
   if (t.startsWith('moto')) return 'moto';
   if (t.startsWith('triciclo')) return 'triciclo';
+  if (t.startsWith('bicicleta')) return 'bicicleta';
   return undefined;
 }
 
@@ -141,6 +142,7 @@ function ActiveTripMap({
     if (slug.startsWith('auto_')) return 'auto';
     if (slug.startsWith('moto_')) return 'moto';
     if (slug.startsWith('triciclo_')) return 'triciclo';
+    if (slug.startsWith('bicicleta_')) return 'bicicleta';
     // BUG-vehicle-type-mismatch: an unknown/empty service_type must NOT
     // silently render the driver as a car. Return undefined so the map
     // draws a neutral marker instead of defaulting to the almendrón.

@@ -36,6 +36,8 @@ export interface ReviewedDocument {
   document_type: string;
   is_verified: boolean;
   uploaded_at: string;
+  /** When a person reviewed it. Only the server writes it. */
+  verified_at?: string | null;
 }
 
 /**
@@ -43,8 +45,9 @@ export interface ReviewedDocument {
  *
  * Only the newest document of each type counts: a verified one must not hide
  * a newer one that is still pending. After a change to or from bicycle the
- * vehicle photo must be newer than the change, so the photo of the old moto
- * does not approve the bicycle.
+ * vehicle photo must have been reviewed after the change, so the photo of the
+ * old moto does not approve the bicycle. The review counts and not the upload:
+ * the driver app uploads the new photo just before it saves the vehicle.
  */
 export function verifiedRequiredDocuments(
   vehicle: ReviewedVehicle | null | undefined,
@@ -62,6 +65,6 @@ export function verifiedRequiredDocuments(
     const document = newest.get(type);
     if (!document?.is_verified) return false;
     if (type !== 'vehicle_photo' || photoSince == null) return true;
-    return Date.parse(document.uploaded_at) > photoSince;
+    return !!document.verified_at && Date.parse(document.verified_at) > photoSince;
   });
 }

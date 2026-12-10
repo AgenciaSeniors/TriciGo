@@ -41,6 +41,7 @@ const VEHICLE_TYPE_LABELS: Record<string, string> = {
   moto: 'Moto',
   auto: 'Auto',
   confort: 'Confort',
+  bicicleta: 'Bicicleta',
 };
 
 const VEHICLE_IMAGES: Record<string, any> = {
@@ -50,6 +51,7 @@ const VEHICLE_IMAGES: Record<string, any> = {
   // almendrón marker stays on the live map only.
   auto: require('../../assets/vehicles/selection/auto.png'),
   confort: require('../../assets/vehicles/selection/confort.png'),
+  bicicleta: require('../../assets/vehicles/selection/bicicleta.png'),
 };
 
 export default function EditProfileScreen() {
@@ -480,7 +482,7 @@ export default function EditProfileScreen() {
                   {VEHICLE_TYPE_LABELS[vehicle.type] ?? vehicle.type}
                 </Text>
                 <Text variant="bodySmall" color="primary" className="opacity-50">
-                  {vehicle.make} {vehicle.model} ({vehicle.year})
+                  {[vehicle.make, vehicle.model, vehicle.year > 0 && `(${vehicle.year})`].filter(Boolean).join(' ')}
                 </Text>
               </View>
             </View>
@@ -490,6 +492,8 @@ export default function EditProfileScreen() {
               <View className="px-3 py-1.5 rounded-full" style={{ backgroundColor: midnightEmber.screen.bg.sunken }}>
                 <Text variant="caption" color="primary">{vehicle.color}</Text>
               </View>
+              {vehicle.type !== 'bicicleta' && (
+              <>
               <View className="px-3 py-1.5 rounded-full" style={{ backgroundColor: midnightEmber.screen.bg.sunken }}>
                 <Text variant="caption" color="primary">{vehicle.plate_number}</Text>
               </View>
@@ -497,6 +501,8 @@ export default function EditProfileScreen() {
                 <Ionicons name="people" size={12} color={midnightEmber.screen.text.tertiary} />
                 <Text variant="caption" color="primary">{td('onboarding.vehicle_capacity', { count: Number(vehicle.capacity) || 0, defaultValue: '{{count}} pasajeros' })}</Text>
               </View>
+              </>
+              )}
             </View>
 
             {/* Cargo details */}
@@ -530,6 +536,8 @@ export default function EditProfileScreen() {
         )}
 
         {/* ── Accepts deliveries toggle ─────────────────────────────────────── */}
+        {/* A bicycle only does deliveries: there is nothing to turn off. */}
+        {vehicle?.type !== 'bicicleta' && (
         <View className="flex-row items-center justify-between py-4 px-1 mb-4 border-t" style={{ borderTopColor: midnightEmber.screen.line.default }}>
           <View className="flex-1 mr-4">
             <Text variant="body" color="primary">
@@ -547,6 +555,7 @@ export default function EditProfileScreen() {
             accessibilityLabel={td('onboarding.accepts_deliveries', { defaultValue: 'Acepta envíos' })}
           />
         </View>
+        )}
 
         {/* Save button */}
         <Button

@@ -14,7 +14,14 @@ import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
 import { AppError, driverService } from '@tricigo/api';
-import { isValidPlateNumber, isValidVehicleYear, vehicleChangeNeedsReview } from '@tricigo/utils';
+import {
+  BICYCLE_MAX_WEIGHT_KG,
+  isValidPlateNumber,
+  isValidVehicleYear,
+  requiredDocumentTypes,
+  vehicleChangeNeedsReview,
+  vehicleNeedsPlate,
+} from '@tricigo/utils';
 import { useDriverStore } from '@/stores/driver.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { ensurePickerPermission } from '@/lib/ensurePickerPermission';
@@ -68,6 +75,15 @@ const VEHICLE_CONFIGS = [
     image: require('../../assets/vehicles/selection/confort.png'),
     accent: '#A855F7',
   },
+  {
+    // TG-4: only deliveries. A bicimoto is registered as a moto.
+    vehicleType: 'bicicleta' as VehicleType,
+    label: 'Bicicleta',
+    defaultCapacity: 0,
+    maxCapacity: 0,
+    image: require('../../assets/vehicles/selection/bicicleta.png'),
+    accent: midnightEmber.accent[500],
+  },
 ];
 
 // ── Photo doc types ───────────────────────────────────────────────────────────
@@ -112,8 +128,13 @@ export default function EditVehicleScreen() {
   const [plateNumber, setPlateNumber] = useState('');
   const [capacity, setCapacity] = useState('');
 
+  // A bicycle has no plate, year or seats, and needs only its own photo.
+  const isBicycle = !vehicleNeedsPlate(vehicleType);
+  const savedPlate = isBicycle ? '' : plateNumber.trim().toUpperCase();
+
   // Verification photos
   const [photos, setPhotos] = useState<PhotoDoc[]>(INITIAL_PHOTOS);
+  const isPhotoNeeded = (photo: PhotoDoc) => requiredDocumentTypes(vehicleType).includes(photo.type);
 
   // UI state
   const [loading, setLoading] = useState(true);
@@ -140,10 +161,10 @@ export default function EditVehicleScreen() {
         setVehicleType(v.type);
         setMake(v.make);
         setModel(v.model);
-        setYear(String(v.year));
+        setYear(v.year ? String(v.year) : '');
         setColor(v.color);
         setPlateNumber(v.plate_number);
-        setCapacity(String(v.capacity));
+        setCapacity(v.capacity ? String(v.capacity) : '');
         savedRef.current = { type: v.type, plate: v.plate_number };
       }
       return v?.id ?? null;
@@ -252,19 +273,22 @@ export default function EditVehicleScreen() {
   const validate = (): boolean => {
     const e: Record<string, string> = {};
     if (!vehicleType) e.type = t('onboarding.error_vehicle_type_required', { defaultValue: 'Selecciona un tipo' });
-    if (!make.trim()) e.make = t('onboarding.error_make_required', { defaultValue: 'Marca requerida' });
-    if (!model.trim()) e.model = t('onboarding.error_model_required', { defaultValue: 'Modelo requerido' });
-    if (!isValidVehicleYear(year)) e.year = t('onboarding.error_year_invalid', { defaultValue: 'Año inválido' });
+    if (!isBicycle && !make.trim()) e.make = t('onboarding.error_make_required', { defaultValue: 'Marca requerida' });
+    if (!isBicycle && !model.trim()) e.model = t('onboarding.error_model_required', { defaultValue: 'Modelo requerido' });
+    if (!isBicycle && !isValidVehicleYear(year)) e.year = t('onboarding.error_year_invalid', { defaultValue: 'Año inválido' });
     if (!color.trim()) e.color = t('onboarding.error_color_required', { defaultValue: 'Color requerido' });
-    if (!isValidPlateNumber(plateNumber.trim().toUpperCase())) e.plate = t('onboarding.error_plate_invalid', { defaultValue: 'Placa inválida' });
+    if (!isBicycle && !isValidPlateNumber(plateNumber.trim().toUpperCase())) e.plate = t('onboarding.error_plate_invalid', { defaultValue: 'Placa inválida' });
     const c = parseInt(capacity, 10);
     const config = VEHICLE_CONFIGS.find((cfg) => cfg.vehicleType === vehicleType);
     const maxCap = config?.maxCapacity ?? 16;
-    if (!c || c < 1 || c > maxCap) e.capacity = t('onboarding.error_capacity_invalid', { defaultValue: 'Capacidad inválida' });
+    if (!isBicycle && (!c || c < 1 || c > maxCap)) e.capacity = t('onboarding.error_capacity_invalid', { defaultValue: 'Capacidad inválida' });
 
-    // Check all 3 photos
-    const allPhotosSelected = photos.every((p) => p.uri);
-    if (!allPhotosSelected) e.photos = t('profile.all_photos_required', { defaultValue: 'Debes subir las 3 fotos de verificación' });
+    const allPhotosSelected = photos.filter(isPhotoNeeded).every((p) => p.uri);
+    if (!allPhotosSelected) {
+      e.photos = isBicycle
+        ? t('profile.bicycle_photo_required')
+        : t('profile.all_photos_required', { defaultValue: 'Debes subir las 3 fotos de verificación' });
+    }
 
     setErrors(e);
     return Object.keys(e).length === 0;
@@ -294,7 +318,7 @@ export default function EditVehicleScreen() {
     // A new type or plate goes back to review (00650): say so before saving.
     const saved = savedRef.current;
     const needsReview = driverStatus === 'approved' && saved !== null
-      && vehicleChangeNeedsReview(saved, { type: vehicleType, plate: plateNumber });
+      && vehicleChangeNeedsReview(saved, { type: vehicleType, plate: savedPlate });
     if (!needsReview) {
       await saveVehicle(vId, false);
       return;
@@ -317,7 +341,7 @@ export default function EditVehicleScreen() {
       // 1. Upload all verification photos
       for (let i = 0; i < photos.length; i++) {
         const photo = photos[i]!;
-        if (!photo.uri) continue;
+        if (!photo.uri || !isPhotoNeeded(photo)) continue;
 
         setPhotos((prev) => prev.map((p, idx) =>
           idx === i ? { ...p, uploading: true } : p,
@@ -344,16 +368,16 @@ export default function EditVehicleScreen() {
         type: vehicleType,
         make: make.trim(),
         model: model.trim(),
-        year: parseInt(year, 10),
+        year: isBicycle ? 0 : parseInt(year, 10),
         color: color.trim(),
-        plate_number: plateNumber.trim().toUpperCase(),
-        capacity: parseInt(capacity, 10),
+        plate_number: savedPlate,
+        capacity: isBicycle ? 0 : parseInt(capacity, 10),
       });
 
       if (needsReview) {
         // The server put the account back in review: refresh it so the app
         // moves to the review screen (the root layout routes by status).
-        savedRef.current = { type: vehicleType, plate: plateNumber };
+        savedRef.current = { type: vehicleType, plate: savedPlate };
         Alert.alert('', t('profile.vehicle_review_sent'));
         if (userId) {
           // Best effort: the change is saved either way, and the next profile
@@ -438,6 +462,11 @@ export default function EditVehicleScreen() {
                   );
                 })}
               </View>
+              {isBicycle ? (
+                <Text variant="caption" color="primary" className="opacity-60 mt-2">
+                  {t('onboarding.bicycle_note', { max: BICYCLE_MAX_WEIGHT_KG })}
+                </Text>
+              ) : null}
               {errors.type ? (
                 <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="mt-2">{errors.type}</Text>
               ) : null}
@@ -470,6 +499,7 @@ export default function EditVehicleScreen() {
               {errors.model ? <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="-mt-2 mb-2">{errors.model}</Text> : null}
 
               <View className="flex-row gap-3">
+                {!isBicycle && (
                 <View className="flex-1">
                   <Input
                     label={t('onboarding.vehicle_year', { defaultValue: 'Año' })}
@@ -481,6 +511,7 @@ export default function EditVehicleScreen() {
                   />
                   {errors.year ? <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="-mt-2 mb-2">{errors.year}</Text> : null}
                 </View>
+                )}
                 <View className="flex-1">
                   <Input
                     label={t('onboarding.vehicle_color', { defaultValue: 'Color' })}
@@ -493,6 +524,8 @@ export default function EditVehicleScreen() {
                 </View>
               </View>
 
+              {!isBicycle && (
+              <>
               <Input
                 label={t('onboarding.plate_number', { defaultValue: 'Número de placa' })}
                 value={plateNumber}
@@ -513,6 +546,8 @@ export default function EditVehicleScreen() {
                 variant="light"
               />
               {errors.capacity ? <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="-mt-2 mb-2">{errors.capacity}</Text> : null}
+              </>
+              )}
             </Card>
 
             {/* ── Verification Photos ── */}
@@ -527,7 +562,7 @@ export default function EditVehicleScreen() {
                 {t('profile.verification_photos_desc', { defaultValue: 'Sube las fotos requeridas para verificar el cambio' })}
               </Text>
 
-              {photos.map((photo, index) => (
+              {photos.map((photo, index) => isPhotoNeeded(photo) && (
                 <Pressable
                   key={photo.type}
                   onPress={() => choosePhotoSource(index)}

@@ -231,9 +231,10 @@ AS $function$
 DECLARE
   v_becomes boolean := NEW.type = 'bicicleta' AND (TG_OP = 'INSERT' OR OLD.type <> 'bicicleta');
 BEGIN
-  -- The photo of the previous vehicle does not serve. Only the server writes the date.
+  -- The photo has to be reviewed after this date: the one of the previous vehicle does not serve.
+  -- Only the server writes it.
   IF TG_OP = 'INSERT' THEN
-    -- Sign-up uploads the photo before it saves the vehicle: newer than the replaced one is enough.
+    -- Sign-up uploads the photo before it saves the vehicle: reviewed after the replaced one is enough.
     SELECT max(o.created_at) INTO NEW.photo_required_since FROM public.vehicles o
      WHERE o.driver_id = NEW.driver_id AND o.id IS DISTINCT FROM NEW.id
        AND (o.type = 'bicicleta') <> (NEW.type = 'bicicleta');
@@ -301,7 +302,7 @@ BEGIN
   SELECT * INTO v_vehicle FROM public.vehicles v
    WHERE v.driver_id = NEW.id AND v.is_active ORDER BY v.created_at DESC, v.id DESC LIMIT 1;
   IF v_vehicle.type = 'bicicleta' OR v_vehicle.photo_required_since IS NOT NULL THEN
-    SELECT d.is_verified AND (v_vehicle.photo_required_since IS NULL OR d.uploaded_at > v_vehicle.photo_required_since)
+    SELECT d.is_verified AND (v_vehicle.photo_required_since IS NULL OR d.verified_at > v_vehicle.photo_required_since)
       INTO v_ok
       FROM public.driver_documents d
      WHERE d.driver_id = NEW.id AND d.document_type::text = 'vehicle_photo'
