@@ -39,6 +39,7 @@ import { useTestVehicles } from '@/hooks/useTestVehicles';
 import { RideActiveView } from '@/components/RideActiveView';
 import { RideCompleteView } from '@/components/RideCompleteView';
 import { RideMapView } from '@/components/RideMapView';
+import { AddStopRow, BookingStopRows, StopsFareLine, canAddStop, needsNewStopSlot } from '@/components/BookingStopRows';
 import type { RideMapViewHandle } from '@/components/RideMapView';
 import { useLocateMe } from '@/hooks/useLocateMe';
 import { useAndroidBack } from '@/hooks/useAndroidBack';
@@ -58,7 +59,6 @@ import {
   ServiceIconButton,
   RecentPlacesList,
   CapitolioDivider,
-  StopsList,
   WeatherChip,
 } from '@tricigo/ui';
 import { useWeather } from '@/hooks/useWeather';
@@ -3966,6 +3966,8 @@ function SelectingView({ openPicker }: {
               )}
             </View>
             <View style={{ height: 1, backgroundColor: colors.neutral[100], marginHorizontal: 12 }} />
+            {/* TG-87: the stops, in order, between the pickup and the destination. */}
+            <BookingStopRows waypoints={draft.waypoints} onRemove={removeWaypoint} />
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
               <Pressable onPress={() => setSearchingField('dropoff')} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', paddingLeft: 12, paddingRight: 8, paddingVertical: 12, minHeight: 44 }}>
                 <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.brand.orange, marginRight: 10 }} />
@@ -4001,6 +4003,15 @@ function SelectingView({ openPicker }: {
                 </Pressable>
               )}
             </View>
+            {/* TG-87: next to the addresses, not under every vehicle. */}
+            {canAddStop(draft.waypoints) && (
+              <AddStopRow
+                onPress={() => {
+                  if (needsNewStopSlot(draft.waypoints)) addWaypoint();
+                  setSearchingField('waypoint');
+                }}
+              />
+            )}
           </View>
 
           {/* Swap button — 40px + hitSlop for 56px touch area */}
@@ -4405,57 +4416,6 @@ function SelectingView({ openPicker }: {
               </View>
             )}
 
-            {/* Paradas — Cuban Modern, StopsList + add-stop CTA on-brand */}
-            <View style={{ marginBottom: 12 }}>
-              <StopsList
-                mode={mode}
-                stops={draft.waypoints
-                  .filter(wp => wp.address)
-                  .map((wp, i) => ({
-                    sort_order: i + 1,
-                    address: wp.address,
-                  }))}
-                onRemove={(idx) => {
-                  // StopsList shows only waypoints that have an address;
-                  // map back to the real draft index using the address.
-                  const wp = draft.waypoints.filter(x => x.address)[idx];
-                  if (!wp) return;
-                  const realIdx = draft.waypoints.findIndex(x => x === wp);
-                  if (realIdx >= 0) removeWaypoint(realIdx);
-                }}
-              />
-              {draft.waypoints.filter(wp => wp.address).length < 3 && (
-                <Pressable
-                  onPress={() => { addWaypoint(); setSearchingField('waypoint' as any); }}
-                  style={({ pressed }) => ({
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 8,
-                    paddingVertical: 12,
-                    paddingHorizontal: 16,
-                    marginTop: draft.waypoints.filter(wp => wp.address).length > 0 ? 10 : 0,
-                    borderRadius: 14,
-                    borderWidth: 1,
-                    borderStyle: 'dashed',
-                    borderColor: tokens.accent.orange,
-                    backgroundColor: pressed ? tokens.accent.orangeGlow : 'transparent',
-                  })}
-                  accessibilityRole="button"
-                >
-                  {/* Plus built from two rotated lines — sticks to the
-                      design language (no Ionicons). */}
-                  <View style={{ width: 16, height: 16, alignItems: 'center', justifyContent: 'center' }}>
-                    <View style={{ position: 'absolute', width: 14, height: 1.8, backgroundColor: tokens.accent.orange, borderRadius: 2 }} />
-                    <View style={{ position: 'absolute', width: 1.8, height: 14, backgroundColor: tokens.accent.orange, borderRadius: 2 }} />
-                  </View>
-                  <Text style={{ fontFamily: 'JetBrainsMono_500Medium', fontSize: 11, letterSpacing: 2, color: tokens.accent.orange }}>
-                    {t('ride.add_stop_counter', { current: draft.waypoints.filter(wp => wp.address).length, max: 3, defaultValue: 'AGREGAR PARADA · {{current}}/{{max}}' })}
-                  </Text>
-                </Pressable>
-              )}
-            </View>
-
             {/* Paso 4: Fare estimate summary box. Never for a trip too short to
                 price (TG-83), even if a late answer for the previous trip lands. */}
             {selectedEstimate && !tooClose && (
@@ -4469,6 +4429,8 @@ function SelectingView({ openPicker }: {
                     <Text style={{ fontSize: 18, fontWeight: '800', color: colors.brand.orange }}>{formatFare(netCup, netTrc)}</Text>
                   </View>
                 </View>
+                {/* TG-87: what the stops add, part of the fare above (00633: the server adds the same amount). */}
+                <StopsFareLine estimate={selectedEstimate} waypoints={draft.waypoints} format={formatFare} />
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 8 }}>
                   <Text variant="caption" color="tertiary">{(selectedEstimate.estimated_distance_m / 1000).toFixed(1)} km</Text>
                   <Text variant="caption" color="tertiary">{Math.ceil(selectedEstimate.estimated_duration_s / 60)} min</Text>
