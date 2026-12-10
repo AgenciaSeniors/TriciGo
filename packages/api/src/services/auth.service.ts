@@ -28,6 +28,37 @@ export function isAccountDeletionRefusal(err: unknown): err is AppError {
   return err instanceof AppError && err.code.startsWith('DELETION_');
 }
 
+/**
+ * Thrown when send-sms-otp refuses because login-code SMS are paused
+ * (platform_config.sms_otp_paused, migration 00705): HTTP 503 with
+ * `reason: 'sms_paused'`. The UI says so instead of a generic error; nothing
+ * the person types will make the code arrive until the team resumes them.
+ */
+export interface SmsPausedError extends Error {
+  code: 'sms_paused';
+}
+
+export function isSmsPausedError(err: unknown): err is SmsPausedError {
+  return err instanceof Error && (err as SmsPausedError).code === 'sms_paused';
+}
+
+// The 503 and `reason: 'sms_paused'` are a string contract with
+// supabase/functions/send-sms-otp/index.ts (the pause switch branch). If one side
+// renames it, the apps fall back to their generic message.
+async function asSmsPausedError(error: unknown): Promise<SmsPausedError | null> {
+  const ctx = (error as { context?: Response } | null)?.context;
+  if (!ctx || ctx.status !== 503) return null;
+  try {
+    const body = await ctx.clone().json();
+    if (body?.reason !== 'sms_paused') return null;
+  } catch {
+    return null;
+  }
+  const e = new Error('sms_paused') as SmsPausedError;
+  e.code = 'sms_paused';
+  return e;
+}
+
 export function isRateLimitError(err: unknown): err is RateLimitError {
   return (
     err instanceof Error &&
@@ -89,6 +120,8 @@ export const authService = {
       // "too many requests, wait N" message instead of a generic failure.
       const rl = await asRateLimitError(error);
       if (rl) throw rl;
+      const paused = await asSmsPausedError(error);
+      if (paused) throw paused;
       throw error;
     }
     if (data?.error) throw new Error(data.error);
@@ -233,6 +266,34 @@ export const authService = {
       throw error;
     }
     return data as User;
+  },
+
+  /**
+   * Re-send an answer the person gave earlier and that may not have been saved
+   * (TG-74). It only fills a consent that is still empty, and the condition is
+   * in the write itself: an answer given later, in Settings or in another app,
+   * always stays. Returns the profile as the server has it, with that later
+   * answer if there is one, or `null` while the columns do not exist.
+   */
+  async fillMarketingOptIn(
+    userId: string,
+    optIn: boolean,
+    source: MarketingOptInSource,
+  ): Promise<User | null> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('users')
+      .update({ marketing_opt_in: optIn, marketing_opt_in_source: source })
+      .eq('id', userId)
+      .is('marketing_opt_in', null)
+      .select();
+    if (error) {
+      // PGRST204: not in the schema cache. 42703: the filter names a missing column.
+      if (['PGRST204', '42703'].includes(error.code) && /marketing_opt_in/.test(error.message ?? '')) return null;
+      throw error;
+    }
+    const filled = (data as User[] | null)?.[0];
+    return filled ?? this.getUserById(userId);
   },
 
   /**
@@ -544,6 +605,8 @@ export const authService = {
       // "too many requests, wait N" message instead of a generic failure.
       const rl = await asRateLimitError(error);
       if (rl) throw rl;
+      const paused = await asSmsPausedError(error);
+      if (paused) throw paused;
       throw error;
     }
     if (data?.error) throw new Error(data.error);

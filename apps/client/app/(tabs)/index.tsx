@@ -12,16 +12,17 @@ import { BalanceBadge } from '@tricigo/ui/BalanceBadge';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { ServiceTypeCard } from '@tricigo/ui/ServiceTypeCard';
 import Toast from 'react-native-toast-message';
-import { formatTRC, formatCUP, balanceUsdValue, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, formatArrivalTime, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, motoDeportivaCard as buildMotoDeportivaCard } from '@tricigo/utils';
+import { formatTRC, formatCUP, balanceUsdValue, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, formatArrivalTime, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, motoDeportivaCard as buildMotoDeportivaCard, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText } from '@tricigo/utils';
 import * as Location from 'expo-location';
 import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import { pickerInitialAddress } from '@/lib/pickerAddress';
-import { bookingCtaState, isDeliveryDraftComplete } from '@/lib/bookingCta';
+import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete, isTooCloseToRide, MIN_RIDE_DISTANCE_M } from '@/lib/bookingCta';
+import { lastRideReturnTarget } from '@/lib/returnSuggestion';
 import * as Notifications from 'expo-notifications';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, blogService, type BlogPost, announcementService, type HomeAnnouncement, exchangeRateService, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
-import { useRideStore } from '@/stores/ride.store';
+import { isSelectedFarePending, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { useNotificationStore } from '@/stores/notification.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { useRideActions } from '@/hooks/useRide';
@@ -37,6 +38,7 @@ import { useDeliveryVehicles } from '@/hooks/useDeliveryVehicles';
 import { useTestVehicles } from '@/hooks/useTestVehicles';
 import { RideActiveView } from '@/components/RideActiveView';
 import { RideCompleteView } from '@/components/RideCompleteView';
+import { rideFlowScreenEdges } from '@/lib/rideFlowLayout';
 import { RideMapView } from '@/components/RideMapView';
 import type { RideMapViewHandle } from '@/components/RideMapView';
 import { useLocateMe } from '@/hooks/useLocateMe';
@@ -68,7 +70,6 @@ import { useRecentAddresses } from '@/hooks/useRecentAddresses';
 import { useDestinationPredictions } from '@/hooks/useDestinationPredictions';
 import { vehicleSelectionImages } from '@/utils/vehicleImages';
 import { SplitInviteCard } from '@/components/SplitInviteCard';
-import { FareSplitSheet } from '@/components/FareSplitSheet';
 import type { SavedLocation, ServiceTypeSlug, CorporateAccount, PackageCategory, PartnerDiscount } from '@tricigo/types';
 import { PACKAGE_CATEGORIES } from '@tricigo/types';
 import type { PredictedDestination } from '@tricigo/utils';
@@ -82,15 +83,23 @@ import { OnboardingOverlay } from '@/components/OnboardingOverlay';
 import { useRiderLocationSharing } from '@/hooks/useRiderLocationSharing';
 import { useSearchingDrivers } from '@/hooks/useSearchingDrivers';
 import { useRideOfferStats } from '@/hooks/useRideOfferStats';
+import { useSearchElapsedSeconds } from '@/hooks/useSearchElapsed';
+import { searchMessagePhase } from '@tricigo/utils';
 import { DriverInfoMiniCard } from '@/components/DriverInfoMiniCard';
 import { AcceptedDriverCard } from '@/components/AcceptedDriverCard';
 import { ServiceProposalCard } from '@/components/ServiceProposalCard';
+import { FareRaiseCard } from '@/components/FareRaiseCard';
 import { SupportHelpButton } from '@/components/SupportHelpButton';
 import { useServiceProposal } from '@/hooks/useServiceProposal';
 import { WebActiveRideView } from '@/components/WebActiveRideView';
 import { getMapFallbackCoordLngLat } from '@/config/demo';
 import { LAST_KNOWN_LOCATION_KEY, readCachedLocation, useTwoStageUserCenter } from '@/lib/userLocation';
 import { useMapDetail } from '@/hooks/useMapDetail';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { useHomeBalance } from '@/hooks/useHomeBalance';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { WalletShortNotice } from '@/components/WalletShortNotice';
+import { getErrorMessage, isNetworkError, walletCoversFare } from '@tricigo/utils';
 
 // Map fallback; Havana in prod, configurable for demo (see config/demo.ts).
 const MAP_FALLBACK_CENTER: [number, number] = getMapFallbackCoordLngLat();
@@ -117,7 +126,11 @@ const WEB_SERVICES: { name: string; desc: string; slug: ServiceTypeSlug; img: an
   // until then (top-down markers/auto_clasico.png looked off in card UI).
   { name: 'Auto', desc: 'Cómodo', slug: 'auto_standard', img: require('../../assets/vehicles/selection/auto.png') },
   { name: 'Confort', desc: 'Premium', slug: 'auto_confort', img: require('../../assets/vehicles/selection/confort.png') },
-  { name: 'Envío', desc: 'Delivery', slug: 'mensajeria', img: require('../../assets/vehicles/selection/mensajeria.png') },
+  // TG-9 point 5: no "Envío" here. This screen is the app's web build, which is
+  // not deployed anywhere, and its delivery form validated and saved the package
+  // differently from the app and from tricigo.com/book. Deliveries on the web go
+  // through apps/web. The delivery code below is unreachable until this screen
+  // is removed.
 ];
 
 const DELIVERY_VEHICLES: { slug: ServiceTypeSlug; label: string; img: any }[] = [
@@ -174,12 +187,13 @@ const WEB_SEARCHING_CSS = `
   }
 `;
 
+// TG-70: no message claims drivers are looking at the request. This panel has
+// no offer-stats poll, so it cannot know.
 const WEB_SEARCH_MESSAGES = [
   'Buscando el mejor conductor para ti...',
   'Verificando conductores cercanos...',
-  'Conductores evaluando tu solicitud...',
   'Ampliando el radio de búsqueda...',
-  'Pocos conductores disponibles, esperando...',
+  'Ningún conductor aceptó todavía. Seguimos buscando...',
 ];
 
 /* ── Premium Web Searching State ── */
@@ -227,9 +241,8 @@ function WebSearchingState({
   useEffect(() => {
     const timers = [
       setTimeout(() => setSearchPhase(1), 15000),
-      setTimeout(() => setSearchPhase(2), 30000),
-      setTimeout(() => setSearchPhase(3), 60000),
-      setTimeout(() => setSearchPhase(4), 90000),
+      setTimeout(() => setSearchPhase(2), 45000),
+      setTimeout(() => setSearchPhase(3), 90000),
     ];
     return () => timers.forEach(clearTimeout);
   }, []);
@@ -445,7 +458,7 @@ function WebSearchingState({
             }}>
               <strong style={{ color: c.text }}>Está tardando más de lo normal.</strong>{' '}
               Ampliamos la búsqueda a toda la ciudad y avisamos a los conductores desconectados.
-              Seguimos intentando — puedes esperar o cancelar sin costo.
+              Puedes esperar o cancelar sin costo.
             </div>
           )}
 
@@ -1066,7 +1079,10 @@ function WebHomeScreen() {
       if ((err as { code?: string } | null)?.code === 'MOTO_DEPORTIVA_UNAVAILABLE') {
         setError(msg);
         void motoDeportivaService.getStatus().then((st) => useMotoDeportivaStore.getState().setStatus(st));
-      } else if (msg.includes('Not authenticated')) setError('Debes iniciar sesión.');
+      } else if ((err as { code?: string } | null)?.code === 'DELIVERY_DETAILS_INVALID') {
+        setError(deliveryDetailsErrorText(err, (key, options) => t(key, options)));
+      } else if (isNetworkError(err)) setError(getErrorMessage(err));
+      else if (msg.includes('Not authenticated')) setError('Debes iniciar sesión.');
       else if (msg.includes('outside the service area')) setError('Ubicación fuera del área de servicio.');
       else setError(`Error: ${msg}`);
     } finally {
@@ -1519,7 +1535,7 @@ function WebHomeScreen() {
                 {/* Instructions */}
                 <div style={{ marginBottom: 8 }}>
                   <label style={{ fontSize: 12, fontWeight: 600, color: c.textMuted }}>Instrucciones</label>
-                  <input type="text" value={deliveryInstructions} onChange={(e) => setDeliveryInstructions(e.target.value)} placeholder="Instrucciones especiales"
+                  <input type="text" value={deliveryInstructions} onChange={(e) => setDeliveryInstructions(e.target.value)} maxLength={DELIVERY_MAX_INSTRUCTIONS} placeholder="Instrucciones especiales"
                     style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: `1px solid ${c.border}`, fontSize: 13, marginTop: 4, boxSizing: 'border-box', outline: 'none', background: c.inputBg, color: c.text }} />
                 </div>
 
@@ -1895,12 +1911,19 @@ function NativeHomeScreen() {
     }
   }, [flowStep, flowFadeAnim]);
 
-  // Onboarding overlay — shows once on first app launch
-  const [showOnboarding, setShowOnboarding] = useState(false);
+  // Onboarding overlay — shows once on first app launch. 'checking' until the
+  // flag is read: the home sheets (push soft-ask, marketing question) wait for
+  // 'done' so they never open on top of the tour (TG-74).
+  const [onboardingState, setOnboardingState] = useState<'checking' | 'showing' | 'done'>('checking');
+  const showOnboarding = onboardingState === 'showing';
   useEffect(() => {
-    AsyncStorage.getItem('@tricigo/onboarding_completed').then((v) => {
-      if (!v) setShowOnboarding(true);
-    });
+    AsyncStorage.getItem('@tricigo/onboarding_completed')
+      .then((v) => setOnboardingState(v ? 'done' : 'showing'))
+      .catch(() => setOnboardingState('done'));
+  }, []);
+  const completeOnboarding = useCallback(() => {
+    setOnboardingState('done');
+    AsyncStorage.setItem('@tricigo/onboarding_completed', 'true').catch(() => {});
   }, []);
 
   // SelectingView renders fullscreen (no scroll) for map background
@@ -1976,7 +1999,7 @@ function NativeHomeScreen() {
     const enableScroll = flowStep !== 'active' && flowStep !== 'searching';
     return (
       <>
-        <Screen bg="cuban" padded scroll={enableScroll}>
+        <Screen bg="cuban" padded scroll={enableScroll} edges={rideFlowScreenEdges(flowStep)}>
           <Animated.View style={{ opacity: flowFadeAnim, flex: 1 }}>
             {flowStep === 'reviewing' && <ReviewingView />}
             {flowStep === 'searching' && <SearchingView />}
@@ -1984,12 +2007,7 @@ function NativeHomeScreen() {
             {flowStep === 'completed' && <RideCompleteView />}
           </Animated.View>
           {showOnboarding && (
-            <OnboardingOverlay
-              onComplete={() => {
-                setShowOnboarding(false);
-                AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
-              }}
-            />
+            <OnboardingOverlay onComplete={completeOnboarding} />
           )}
         </Screen>
         {/* BUG-253 (Capa 3.3): the location-picker overlay was previously
@@ -2010,21 +2028,17 @@ function NativeHomeScreen() {
       <Animated.View style={{ opacity: flowFadeAnim, flex: 1 }}>
         <IdleView />
       </Animated.View>
-      {/* Notification permission prompt (shows once on first visit) */}
-      <NotificationPermissionSheet />
-      {/* Marketing-consent question for users never asked (once, skips
-          sessions where the push prompt is on screen or just answered) */}
-      <MarketingConsentSheet />
+      {/* Notification permission prompt and marketing-consent question.
+          Mounted only once the tour is finished (or was already seen), so
+          neither opens on top of it (TG-74). The marketing sheet skips
+          sessions where the push prompt is on screen or just answered. */}
+      {onboardingState === 'done' && <NotificationPermissionSheet />}
+      {onboardingState === 'done' && <MarketingConsentSheet />}
       {/* Update-available prompt (shows when a newer store version exists) */}
       <UpdateAvailableSheet />
       {/* Onboarding tutorial (shows once on first app launch) */}
       {showOnboarding && (
-        <OnboardingOverlay
-          onComplete={() => {
-            setShowOnboarding(false);
-            AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
-          }}
-        />
+        <OnboardingOverlay onComplete={completeOnboarding} />
       )}
     </View>
   );
@@ -2056,10 +2070,12 @@ function IdleView() {
   const [initialLoading, setInitialLoading] = useState(true);
   const [userCenter, setUserCenter] = useState<[number, number] | null>(null);
   const userLocationSet = useRef(false);
-  const [walletBalance, setWalletBalance] = useState(0);
-  // USD anchor of the wallet (00443/00458). With it, the home card shows the
-  // same dollar value as the wallet screen (QA R2-09).
-  const [walletAnchorUsdCents, setWalletAnchorUsdCents] = useState<number | null>(null);
+  // TG-91: the last known balance, or "sin datos", never a made-up 0. Read on
+  // focus and on return to the app. The USD anchor (00443/00458) makes the home
+  // card show the same dollar value as the wallet screen (QA R2-09).
+  const homeBalance = useHomeBalance(user?.id);
+  const walletBalance = homeBalance.available;
+  const walletAnchorUsdCents = homeBalance.anchorUsdCents;
   // BUG-wallet-desync Cambio 4: usar exchange rate live en lugar del
   // hardcode /500 del BalanceHeroCard. Si el fetch falla, mantiene 500
   // (comportamiento previo) → sin regresión.
@@ -2081,6 +2097,13 @@ function IdleView() {
     dropoff_notes?: string | null;
     created_at: string;
   } | null>(null);
+  // TG-83: the card offers the way back to the last ride's origin when the
+  // rider stands at its destination, and nothing when it would be a trip
+  // too short to price. userCenter is [longitude, latitude].
+  const returnTarget = useMemo(
+    () => lastRideReturnTarget(lastRide, userCenter ? { latitude: userCenter[1], longitude: userCenter[0] } : null),
+    [lastRide, userCenter],
+  );
   const { recentAddresses } = useRecentAddresses();
   // Predictions are proximity-aware server-side (get_destination_suggestions
   // takes lat/lng); without `near` that tier was dead on mobile.
@@ -2175,8 +2198,6 @@ function IdleView() {
     (async () => {
       try {
         await walletService.ensureAccount(user.id);
-        const bal = await walletService.getBalance(user.id);
-        if (!cancelled) { setWalletBalance(bal.available); setWalletAnchorUsdCents(bal.anchorUsdCents); }
       } catch (err) { logger.warn('Failed to load wallet', { error: String(err) }); }
       // BUG-wallet-desync Cambio 4: traer exchange rate vigente para
       // que el USD mostrado debajo del balance refleje el rate real
@@ -2190,25 +2211,9 @@ function IdleView() {
     return () => { cancelled = true; };
   }, [user?.id]);
 
-  // The home tab stays mounted, so the [user?.id] effect above only runs once.
-  // Refetch the balance whenever the home regains focus (e.g. returning from
-  // /wallet) and when the app comes back to the foreground — otherwise an
-  // external credit (admin top-up, gift, ride payment) doesn't show on the home
-  // card until a full app restart, while the wallet screen (which refetches on
-  // focus) shows it correctly.
-  const refetchBalance = useCallback(() => {
-    if (!user?.id) return;
-    walletService.getBalance(user.id).then((b) => { setWalletBalance(b.available); setWalletAnchorUsdCents(b.anchorUsdCents); }).catch(() => {});
-  }, [user?.id]);
-
-  useFocusEffect(refetchBalance);
-
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') refetchBalance();
-    });
-    return () => sub.remove();
-  }, [refetchBalance]);
+  // The home tab stays mounted: useHomeBalance reads the balance again on focus
+  // (e.g. returning from /wallet) and when the app comes back to the foreground,
+  // so an external credit (admin top-up, gift, ride payment) shows here too.
 
   // Fetch home content feed — active promotions + recent blog posts.
   // Both are best-effort; failures are silent (the home stays usable
@@ -2527,9 +2532,16 @@ function IdleView() {
         {/* ── Balance ── */}
         <BalanceHeroCard
           balanceTc={walletBalance}
-          balanceUsd={balanceUsdValue(walletBalance, walletAnchorUsdCents, usdCupRate)}
+          balanceUsd={walletBalance === null ? null : balanceUsdValue(walletBalance, walletAnchorUsdCents, usdCupRate)}
           mode={mode}
           label={t('home.balance_label', { defaultValue: 'Saldo disponible' })}
+          note={
+            homeBalance.kind === 'cached'
+              ? t('home.balance_last_known', { defaultValue: 'Último saldo conocido. Sin conexión.' })
+              : homeBalance.kind === 'unavailable'
+                ? t('home.balance_unavailable', { defaultValue: 'Sin datos de saldo. Revisa tu conexión.' })
+                : undefined
+          }
           // '/wallet' does not exist — apps/client/app/wallet/ only holds
           // gift.tsx, so this landed on +not-found. The `as never` cast was
           // silencing the typed-route error that would have caught it.
@@ -2581,16 +2593,15 @@ function IdleView() {
         )}
 
         {/* ── Tu último viaje ── 1-tap re-book of the last completed trip */}
-        {lastRide && lastRide.dropoff_address && lastRide.dropoff_location && (
+        {returnTarget && (
           <View style={{ marginTop: 24 }}>
             <Text style={{ fontFamily: 'JetBrainsMono_600SemiBold', fontSize: 10, letterSpacing: 2, color: tokens.ink.subtle, marginBottom: 8 }}>
               {t('home.last_ride_label', { defaultValue: 'TU ÚLTIMO VIAJE' })}
             </Text>
             <Pressable
               onPress={() => {
-                if (!lastRide.dropoff_location) return;
                 triggerHaptic('light');
-                setDropoff(lastRide.dropoff_address, lastRide.dropoff_location, lastRide.dropoff_notes);
+                setDropoff(returnTarget.address, returnTarget.location, returnTarget.notes);
                 resetServiceSelection(); // passenger trip — never inherit a stuck mensajería mode
                 setFlowStep('selecting');
               }}
@@ -2606,8 +2617,8 @@ function IdleView() {
               }}
               accessibilityRole="button"
               accessibilityLabel={t('home.last_ride_a11y', {
-                defaultValue: `Volver a ${lastRide.dropoff_address}`,
-                address: lastRide.dropoff_address,
+                defaultValue: `Volver a ${returnTarget.address}`,
+                address: returnTarget.address,
               })}
             >
               <View
@@ -2642,7 +2653,7 @@ function IdleView() {
                     color: tokens.ink.primary,
                   }}
                 >
-                  {lastRide.dropoff_address}?
+                  {returnTarget.address}?
                 </Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={tokens.ink.subtle} />
@@ -3275,13 +3286,14 @@ function SelectingView({ openPicker }: {
     removeWaypoint,
     updateWaypoint,
     isLoading,
-    isFareEstimating,
+    pendingFares,
     error,
     promoCode,
     promoResult,
     setPromoCode,
     fareEstimate,
   } = useRideStore();
+  const isFareEstimating = useRideStore(isSelectedFarePending);
   const { requestEstimate, refreshEstimate, confirmRide, validatePromo, validatingPromo } = useRideActions();
   const { card: motoCard, setWaitlist: setMotoWaitlist } = useMotoDeportivaStatus(true);
   // "Avísame": ask for push permission only while it is still undetermined
@@ -3428,11 +3440,21 @@ function SelectingView({ openPicker }: {
   // asked of the rider.
   const deliverySpecs = useMemo(
     () => ({
-      weightKg: draft.delivery.estimatedWeightKg ? parseFloat(draft.delivery.estimatedWeightKg) : undefined,
+      weightKg: deliveryAmount(draft.delivery.estimatedWeightKg, 'weight'),
+      // TG-9 point 4: dispatch also checks the measures (find_best_drivers).
+      lengthCm: deliveryAmount(draft.delivery.packageLengthCm, 'measure'),
+      widthCm: deliveryAmount(draft.delivery.packageWidthCm, 'measure'),
+      heightCm: deliveryAmount(draft.delivery.packageHeightCm, 'measure'),
       category: draft.delivery.packageCategory ?? undefined,
     }),
-    [draft.delivery.estimatedWeightKg, draft.delivery.packageCategory],
+    [draft.delivery.estimatedWeightKg, draft.delivery.packageLengthCm, draft.delivery.packageWidthCm,
+     draft.delivery.packageHeightCm, draft.delivery.packageCategory],
   );
+  // The same form rules as the web (TG-9 point 6). A field typed wrong gets a
+  // line under it; an empty required one is covered by the note above the button.
+  const deliveryProblems = useMemo(() => deliveryDraftProblems(draft.delivery), [draft.delivery]);
+  const deliveryFieldInvalid = (field: 'description' | 'recipient_name' | 'recipient_phone' | 'weight' | 'measures') =>
+    deliveryProblems.some((p) => p.field === field && p.code === 'invalid');
   const { options: deliveryVehicleOptions } = useDeliveryVehicles(deliverySpecs);
   const deliveryReasonLang: 'es' | 'en' | 'pt' =
     i18n.language?.startsWith('en') ? 'en' : i18n.language?.startsWith('pt') ? 'pt' : 'es';
@@ -3449,6 +3471,15 @@ function SelectingView({ openPicker }: {
     }
   }, [selectedDeliveryOption, setDeliveryField]);
 
+  // The same names the service picker uses, so the vehicle chips and the
+  // note under them follow the app language (QA R9-06).
+  const deliveryVehicleLabels = useMemo<Record<'moto' | 'triciclo' | 'auto' | 'confort', string>>(() => ({
+    moto: t('service_type.moto_standard', { defaultValue: 'Moto' }),
+    triciclo: t('service_type.triciclo_basico', { defaultValue: 'Triciclo' }),
+    auto: t('service_type.auto_standard', { defaultValue: 'Auto' }),
+    confort: t('service_type.auto_confort', { defaultValue: 'Confort' }),
+  }), [t]);
+
   const deliveryBlockedNote = useMemo(() => {
     const blocked = deliveryVehicleOptions.filter((o) => !o.compatibility.compatible);
     if (blocked.length === 0) return null;
@@ -3458,10 +3489,10 @@ function SelectingView({ openPicker }: {
       });
     }
     const first = blocked[0]!;
-    const label = ({ moto: 'Moto', triciclo: 'Triciclo', auto: 'Auto', confort: 'Confort' } as const)[first.type];
+    const label = deliveryVehicleLabels[first.type];
     const reason = INCOMPATIBILITY_REASON_LABELS[first.compatibility.reason ?? '']?.[deliveryReasonLang];
     return reason ? `${label}: ${reason.toLowerCase()}` : null;
-  }, [deliveryVehicleOptions, deliveryReasonLang, t]);
+  }, [deliveryVehicleOptions, deliveryReasonLang, deliveryVehicleLabels, t]);
 
   // Compute selectedEstimate from allFareEstimates for the current service type.
   // Mensajería se cobra al precio del VEHÍCULO elegido (alinea con la web): resuelve
@@ -3568,13 +3599,19 @@ function SelectingView({ openPicker }: {
   const [suggestionDismissed, setSuggestionDismissed] = useState(false);
   const [selectingDetailsExpanded, setSelectingDetailsExpanded] = useState(false);
   const [promoExpanded, setPromoExpanded] = useState(false);
-  const [walletBalance, setWalletBalance] = useState(0);
-
-  // Fetch wallet balance for mixed payment ratio selector
-  useEffect(() => {
+  // null until read: an unread balance never claims the wallet falls short (TG-81).
+  const [walletBalance, setWalletBalance] = useState<number | null>(null);
+  // Read again on focus: the rider can leave to recharge and come back (TG-81).
+  const refetchWalletBalance = useCallback(() => {
     if (!user?.id) return;
     walletService.getBalance(user.id).then((b) => setWalletBalance(b.available ?? 0)).catch(() => {});
   }, [user?.id]);
+  useRefreshOnFocus(refetchWalletBalance);
+  // A failed request reads the balance again: the check at the tap may have found
+  // it short (the notice then offers its two ways out), or a recharge may have landed.
+  useEffect(() => {
+    if (error) refetchWalletBalance();
+  }, [error, refetchWalletBalance]);
 
   // Nearest driver ETA
   const nearbyVehicles = useNearbyVehicles(
@@ -3644,6 +3681,8 @@ function SelectingView({ openPicker }: {
   // the draft always had one.
   const handlePaymentMethodChange = useCallback((method: 'cash' | 'tricicoin' | 'mixed') => {
     setPaymentMethod(method);
+    // The reason under the button was about the old method (TG-81).
+    useRideStore.getState().setError(null);
   }, [setPaymentMethod]);
 
   // Predictive pickup: suggest a better pickup point near a road
@@ -3773,15 +3812,30 @@ function SelectingView({ openPicker }: {
   }, [draft.pickup?.location?.latitude, draft.pickup?.location?.longitude, draft.dropoff?.location?.latitude, draft.dropoff?.location?.longitude, refreshEstimate]);
 
   const isDelivery = draft.serviceType === 'mensajeria';
+  // TG-79: a destination and no pickup (GPS off, permission denied, no fix
+  // yet). The pickup is what is missing, so it is marked and asked for.
+  const pickupMissing = !draft.pickup && !!draft.dropoff;
+  const choosePickupText = isDelivery
+    ? t('ride.choose_pickup_delivery', { defaultValue: 'Elige dónde recogemos el paquete' })
+    : t('ride.choose_pickup', { defaultValue: 'Elige dónde te recogemos' });
+  // TG-83: a trip shorter than the minimum gets no price. Say so, never
+  // "No pudimos calcular la tarifa" next to cards without a price.
+  const tooClose = isTooCloseToRide(draft.pickup?.location, draft.dropoff?.location);
   // QA R5-05 / R5-11: what the request button says and whether it works.
   const ctaState = bookingCtaState({
     hasPickup: !!draft.pickup,
     hasDropoff: !!draft.dropoff,
+    tooClose,
     hasEstimate: !!selectedEstimate,
     estimating: isFareEstimating,
     isDelivery,
     deliveryComplete: isDeliveryDraftComplete(draft.delivery),
   });
+  // TG-81: TriciCoin chosen and the balance does not cover it: warn before the tap.
+  // The button stays on: the tap reads the balance fresh and decides (a gift may have landed).
+  const walletShort =
+    ctaState.kind === 'request' && draft.paymentMethod === 'tricicoin' && walletBalance !== null
+    && !walletCoversFare(walletBalance, selectedEstimate?.estimated_fare_trc ?? 0);
 
   return (
     <View style={{ flex: 1 }}>
@@ -3894,12 +3948,14 @@ function SelectingView({ openPicker }: {
               map icon opens the pin picker ON the current point, keeping the
               label if the pin is confirmed where it is. */}
           <View style={{ flex: 1, backgroundColor: '#fff', borderRadius: 14, elevation: 4, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, overflow: 'hidden' }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: pickupMissing ? '#FFF5F0' : undefined }}>
               <Pressable onPress={() => setSearchingField('pickup')} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', paddingLeft: 12, paddingRight: 8, paddingVertical: 12, minHeight: 44 }}>
                 <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: MAP_COLORS.pickup, marginRight: 10 }} />
                 <View style={{ flex: 1 }}>
-                  <Text variant="body" numberOfLines={1} style={{ color: draft.pickup?.address ? colors.neutral[900] : colors.neutral[400] }}>
-                    {draft.pickup?.address || t('ride.enter_pickup', { defaultValue: 'Punto de recogida' })}
+                  <Text variant="body" numberOfLines={1} style={{ color: draft.pickup?.address ? colors.neutral[900] : pickupMissing ? colors.primary[700] : colors.neutral[400] }}>
+                    {draft.pickup?.address || (pickupMissing
+                      ? choosePickupText
+                      : t('ride.enter_pickup', { defaultValue: 'Punto de recogida' }))}
                   </Text>
                   {adjusting === 'pickup' && (
                     <Text variant="caption" style={{ color: colors.brand.orange }}>
@@ -4087,11 +4143,38 @@ function SelectingView({ openPicker }: {
       {/* `> 0` twice over: a 0-metre route (dropoff == pickup) deserves no
           pill, and a bare numeric 0 in a JSX `&&` chain renders as a text
           node — a LogBox toast in dev, an Invariant CRASH in release. */}
-      {!searchingField && (routeDistanceM ?? 0) > 0 && (selectedEstimate?.estimated_duration_s ?? routeDurationS ?? 0) > 0 && (
+      {/* TG-83: not for a trip that is too short to price ("0.0 km · ~1 min"); the sheet says why. */}
+      {!searchingField && !tooClose && (routeDistanceM ?? 0) > 0 && (selectedEstimate?.estimated_duration_s ?? routeDurationS ?? 0) > 0 && (
         <View style={{ position: 'absolute', bottom: '52%', alignSelf: 'center', zIndex: 9, backgroundColor: colors.brand.orange, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 6, elevation: 3, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } }}>
           <Text variant="caption" style={{ color: '#fff', fontWeight: '600' }}>
             {((routeDistanceM ?? 0) / 1000).toFixed(1)} km · ~{Math.ceil((selectedEstimate?.estimated_duration_s ?? routeDurationS ?? 0) / 60)} min
           </Text>
+        </View>
+      )}
+
+      {/* TG-79: in the vehicle sheet's place while there is no pickup to price from. */}
+      {!searchingField && pickupMissing && (
+        <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: tokens.bg.elev1, borderTopLeftRadius: 20, borderTopRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, paddingHorizontal: 16, paddingTop: 20, paddingBottom: insets.bottom + 16 }}>
+          <Text variant="h4" accessibilityRole="header">
+            {choosePickupText}
+          </Text>
+          <Text variant="body" color="secondary" accessibilityLiveRegion="polite" style={{ marginTop: 4, marginBottom: 16 }}>
+            {t('ride.choose_pickup_hint', { defaultValue: 'Con el punto de recogida te mostramos los vehículos y sus precios.' })}
+          </Text>
+          <Button
+            title={t('ride.search_pickup', { defaultValue: 'Buscar la recogida' })}
+            size="lg"
+            fullWidth
+            onPress={() => setSearchingField('pickup')}
+          />
+          <Button
+            title={t('ride.pick_on_map', { defaultValue: 'Elegir en el mapa' })}
+            variant="outline"
+            size="lg"
+            fullWidth
+            onPress={() => openPicker({ target: 'pickup', confirm: false, keepAddress: false })}
+            style={{ marginTop: 8 }}
+          />
         </View>
       )}
 
@@ -4100,6 +4183,21 @@ function SelectingView({ openPicker }: {
         <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: tokens.bg.elev1, borderTopLeftRadius: 20, borderTopRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, paddingHorizontal: 16, paddingTop: 12, paddingBottom: insets.bottom + 8, maxHeight: '50%' }}>
           <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: mode === 'dark' ? tokens.ink.subtle : colors.neutral[300], marginBottom: 8 }} />
           <ScrollView showsVerticalScrollIndicator={false}>
+            {/* TG-83: why the cards below have no price, and what to change. */}
+            {tooClose && (
+              <View
+                accessibilityLiveRegion="polite"
+                style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingHorizontal: 12, paddingVertical: 10, marginBottom: 8, borderRadius: 12, backgroundColor: mode === 'dark' ? tokens.bg.elev2 : colors.neutral[50] }}
+              >
+                <Ionicons name="information-circle-outline" size={18} color={mode === 'dark' ? tokens.ink.secondary : colors.neutral[600]} />
+                <Text variant="caption" color="secondary" style={{ flex: 1 }}>
+                  {t('ride.too_close_hint', {
+                    meters: MIN_RIDE_DISTANCE_M,
+                    defaultValue: 'Para ver los precios, elige un destino a más de {{meters}} m de la recogida.',
+                  })}
+                </Text>
+              </View>
+            )}
             {/* Paso 1+2: Service cards — vertical stack with ETA + trip duration */}
             {(motoCard.visible
               ? (['triciclo_basico', 'moto_standard', 'moto_deportiva', 'auto_standard', 'auto_confort', 'mensajeria'] as const)
@@ -4149,7 +4247,7 @@ function SelectingView({ openPicker }: {
                           </Pressable>
                         ) : null}
                       </>
-                    ) : est ? (
+                    ) : est && !tooClose ? (
                       <>
                         <Text variant="body" style={{ fontWeight: '700', color: isSelected ? colors.brand.orange : tokens.ink.primary }}>{formatFare(est.estimated_fare_cup, est.estimated_fare_trc)}</Text>
                         {est.estimated_duration_s ? (
@@ -4159,8 +4257,12 @@ function SelectingView({ openPicker }: {
                           <Text variant="caption" color="tertiary">{t('delivery.price_by_vehicle', { defaultValue: 'Según vehículo' })}</Text>
                         ) : null}
                       </>
-                    ) : isFareEstimating ? (
-                      <ActivityIndicator size="small" color={colors.neutral[300]} />
+                    ) : !tooClose && pendingFares.includes(selectedFareSlug({ serviceType: slug, delivery: draft.delivery })) ? (
+                      <ActivityIndicator
+                        size="small"
+                        color={colors.brand.orange}
+                        accessibilityLabel={t('home.calculating', { defaultValue: 'Calculando tarifa...' })}
+                      />
                     ) : null}
                   </View>
                 </Pressable>
@@ -4185,7 +4287,7 @@ function SelectingView({ openPicker }: {
                 <Text variant="caption" color="tertiary" style={{ marginBottom: 4 }}>{t('delivery.vehicle', { defaultValue: 'Vehículo de envío' })}</Text>
                 <View style={{ flexDirection: 'row', gap: 8, marginBottom: 4 }}>
                   {(['moto', 'triciclo', 'auto', 'confort'] as const).map((vt) => {
-                    const vLabel = ({ moto: 'Moto', triciclo: 'Triciclo', auto: 'Auto', confort: 'Confort' } as const)[vt];
+                    const vLabel = deliveryVehicleLabels[vt];
                     const isSel = draft.delivery.deliveryVehicleType === vt;
                     // Dispatch enforces accepts_cargo, weight and category
                     // fail-closed (00326 + 00512). Picking a vehicle that
@@ -4224,13 +4326,25 @@ function SelectingView({ openPicker }: {
                 <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
                   <View style={{ flex: 1 }}>
                     <Text variant="caption" color="tertiary" style={{ marginBottom: 2 }}>{t('delivery.recipient_name', { defaultValue: 'Destinatario' })}</Text>
-                    <TextInput value={draft.delivery.recipientName} onChangeText={(v) => setDeliveryField('recipientName', v)} placeholder="Nombre" placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]} style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary }} />
+                    <TextInput value={draft.delivery.recipientName} onChangeText={(v) => setDeliveryField('recipientName', v)} maxLength={DELIVERY_MAX_RECIPIENT_NAME} placeholder={t('delivery.recipient_name_placeholder', { defaultValue: 'Nombre' })} placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]} style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary }} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text variant="caption" color="tertiary" style={{ marginBottom: 2 }}>{t('delivery.recipient_phone', { defaultValue: 'Teléfono' })}</Text>
                     <TextInput value={draft.delivery.recipientPhone} onChangeText={(v) => setDeliveryField('recipientPhone', v)} placeholder="+53 5..." placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]} keyboardType="phone-pad" style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary }} />
                   </View>
                 </View>
+                {/* maxLength stops typing past the API's limits; a pasted or restored text can still be
+                    longer on some keyboards, and then the field says so instead of only "marcados en rojo". */}
+                {deliveryFieldInvalid('recipient_name') && (
+                  <Text variant="caption" color="error" style={{ marginTop: -4, marginBottom: 8, fontSize: 11 }}>
+                    {t('delivery.name_too_long', { max: DELIVERY_MAX_RECIPIENT_NAME, defaultValue: 'El nombre puede tener hasta {{max}} caracteres.' })}
+                  </Text>
+                )}
+                {deliveryFieldInvalid('recipient_phone') && (
+                  <Text variant="caption" color="error" style={{ marginTop: -4, marginBottom: 8, fontSize: 11 }}>
+                    {t('delivery.phone_invalid', { defaultValue: 'Revisa el teléfono: un número cubano tiene 8 dígitos, y uno de otro país empieza con +.' })}
+                  </Text>
+                )}
                 {/* Package category chips */}
                 <Text variant="caption" color="tertiary" style={{ marginBottom: 4 }}>{t('delivery.package_category', { defaultValue: 'Categoría' })}</Text>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>
@@ -4246,15 +4360,22 @@ function SelectingView({ openPicker }: {
                        insert. */}
                     {(['documentos', 'comida', 'paquete_pequeno', 'paquete_grande', 'fragil'] as const).map((cat) => {
                       const catLabels: Record<typeof cat, string> = {
-                        documentos: 'Documentos',
-                        comida: 'Alimentos',
-                        paquete_pequeno: 'Paquete pequeño',
-                        paquete_grande: 'Paquete grande',
-                        fragil: 'Frágil',
+                        documentos: t('delivery.category_documents', { defaultValue: 'Documentos' }),
+                        comida: t('delivery.category_food', { defaultValue: 'Alimentos' }),
+                        paquete_pequeno: t('delivery.category_small_package', { defaultValue: 'Paquete pequeño' }),
+                        paquete_grande: t('delivery.category_large_package', { defaultValue: 'Paquete grande' }),
+                        fragil: t('delivery.category_fragile', { defaultValue: 'Frágil' }),
                       };
                       const isCatSel = draft.delivery.packageCategory === cat;
                       return (
-                        <Pressable key={cat} onPress={() => setDeliveryField('packageCategory', cat)} style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, borderWidth: 1, borderColor: isCatSel ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: isCatSel ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev1 : '#fff') }}>
+                        <Pressable
+                          key={cat}
+                          onPress={() => setDeliveryField('packageCategory', cat)}
+                          // Announced as chosen, like the vehicle chips (QA R9-07).
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: isCatSel }}
+                          accessibilityLabel={catLabels[cat]}
+                          style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, borderWidth: 1, borderColor: isCatSel ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: isCatSel ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev1 : '#fff') }}>
                           <Text variant="caption" style={{ color: isCatSel ? colors.brand.orange : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[600]), fontWeight: isCatSel ? '600' : '400' }}>{catLabels[cat]}</Text>
                         </Pressable>
                       );
@@ -4262,15 +4383,51 @@ function SelectingView({ openPicker }: {
                   </View>
                 </ScrollView>
                 {/* Description + Weight */}
-                <TextInput value={draft.delivery.packageDescription} onChangeText={(v) => setDeliveryField('packageDescription', v)} placeholder={t('delivery.description_placeholder', { defaultValue: 'Descripción del paquete' })} placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]} style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary, marginBottom: 8 }} />
+                <TextInput value={draft.delivery.packageDescription} onChangeText={(v) => setDeliveryField('packageDescription', v)} maxLength={DELIVERY_MAX_DESCRIPTION} placeholder={t('delivery.description_placeholder', { defaultValue: 'Descripción del paquete' })} placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]} style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary, marginBottom: 8 }} />
+                {deliveryFieldInvalid('description') && (
+                  <Text variant="caption" color="error" style={{ marginTop: -4, marginBottom: 8, fontSize: 11 }}>
+                    {t('delivery.description_too_long', { max: DELIVERY_MAX_DESCRIPTION, defaultValue: 'La descripción puede tener hasta {{max}} caracteres.' })}
+                  </Text>
+                )}
                 {/* Bugfix: estimatedWeightKg is typed as string in the
                      store (matches the raw input). Keep the value as a
                      string — server-side parses to number via fare
                      estimate. Stripping non-digits keeps the input
                      numeric-looking without breaking the store type. */}
-                <TextInput value={draft.delivery.estimatedWeightKg} onChangeText={(v) => setDeliveryField('estimatedWeightKg', v.replace(/[^0-9.]/g, ''))} placeholder={t('delivery.weight', { defaultValue: 'Peso estimado (kg)' })} placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]} keyboardType="numeric" style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary, marginBottom: 8 }} />
+                <TextInput value={draft.delivery.estimatedWeightKg} onChangeText={(v) => setDeliveryField('estimatedWeightKg', v.replace(',', '.').replace(/[^0-9.]/g, ''))} placeholder={t('delivery.weight', { defaultValue: 'Peso estimado (kg)' })} placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]} keyboardType="numeric" style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary, marginBottom: 8 }} />
+                {deliveryFieldInvalid('weight') && (
+                  <Text variant="caption" color="error" style={{ marginTop: -4, marginBottom: 8, fontSize: 11 }}>
+                    {t('delivery.weight_invalid', { defaultValue: 'El peso tiene que ser un número entre 0,1 y 1000 kg.' })}
+                  </Text>
+                )}
+                {/* TG-9 point 4: the measures, optional. Dispatch checks them
+                    against each vehicle, like the weight; the web already asked. */}
+                <Text variant="caption" color="tertiary" style={{ marginBottom: 2 }}>{t('delivery.measures', { defaultValue: 'Medidas en cm (opcional)' })}</Text>
+                <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
+                  {([
+                    ['packageLengthCm', t('delivery.length', { defaultValue: 'Largo' })],
+                    ['packageWidthCm', t('delivery.width', { defaultValue: 'Ancho' })],
+                    ['packageHeightCm', t('delivery.height', { defaultValue: 'Alto' })],
+                  ] as const).map(([field, label]) => (
+                    <TextInput
+                      key={field}
+                      value={draft.delivery[field]}
+                      onChangeText={(v) => setDeliveryField(field, v.replace(',', '.').replace(/[^0-9.]/g, ''))}
+                      placeholder={label}
+                      accessibilityLabel={`${label} (cm)`}
+                      placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]}
+                      keyboardType="numeric"
+                      style={{ flex: 1, backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary }}
+                    />
+                  ))}
+                </View>
+                {deliveryFieldInvalid('measures') && (
+                  <Text variant="caption" color="error" style={{ marginTop: -4, marginBottom: 8, fontSize: 11 }}>
+                    {t('delivery.measures_invalid', { defaultValue: 'Las medidas tienen que ser números mayores que 0.' })}
+                  </Text>
+                )}
                 {/* Special instructions */}
-                <TextInput value={draft.delivery.specialInstructions} onChangeText={(v) => setDeliveryField('specialInstructions', v)} placeholder={t('delivery.instructions', { defaultValue: 'Instrucciones especiales (opcional)' })} placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]} style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary, marginBottom: 8 }} />
+                <TextInput value={draft.delivery.specialInstructions} onChangeText={(v) => setDeliveryField('specialInstructions', v)} maxLength={DELIVERY_MAX_INSTRUCTIONS} placeholder={t('delivery.instructions', { defaultValue: 'Instrucciones especiales (opcional)' })} placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]} style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary, marginBottom: 8 }} />
                 {/* Client accompanies toggle */}
                 <Pressable onPress={() => setDeliveryField('clientAccompanies', !draft.delivery.clientAccompanies)} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 }}>
                   <Ionicons name={draft.delivery.clientAccompanies ? 'checkbox' : 'square-outline'} size={20} color={draft.delivery.clientAccompanies ? colors.brand.orange : colors.neutral[400]} />
@@ -4349,8 +4506,9 @@ function SelectingView({ openPicker }: {
               )}
             </View>
 
-            {/* Paso 4: Fare estimate summary box */}
-            {selectedEstimate && (
+            {/* Paso 4: Fare estimate summary box. Never for a trip too short to
+                price (TG-83), even if a late answer for the previous trip lands. */}
+            {selectedEstimate && !tooClose && (
               <View style={{ borderWidth: 2, borderColor: colors.brand.orange, borderRadius: 12, padding: 12, marginBottom: 8, backgroundColor: 'rgba(255,77,0,0.03)' }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                   <Text variant="caption" color="secondary">{t('ride.estimated_fare', { defaultValue: 'Tarifa estimada' })}</Text>
@@ -4400,7 +4558,7 @@ function SelectingView({ openPicker }: {
             </View>
 
             {/* Mixed payment slider */}
-            {draft.paymentMethod === 'mixed' && selectedEstimate && (
+            {draft.paymentMethod === 'mixed' && selectedEstimate && !tooClose && (
               <View style={{ backgroundColor: colors.neutral[50], borderRadius: 12, padding: 12, marginBottom: 8 }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 }}>
                   <Text variant="caption" color="secondary">Billetera: {Math.round(draft.walletRatio * 100)}%</Text>
@@ -4526,19 +4684,33 @@ function SelectingView({ openPicker }: {
           </ScrollView>
           {/* QA R5-05: the reason there is no price (e.g. a point outside Cuba).
               QA R5-11: a delivery needs its form before it can be requested. */}
-          {ctaState.kind === 'no_price' && error ? (
+          {/* TG-91 / TG-81: a request that failed says why here too; its toast was not seen over this sheet.
+              The wallet notice and the error are not either-or: a short balance read before the tap
+              must not hide why the tap failed (no connection). Only the notice's own words are not repeated. */}
+          {walletShort && (
+            <WalletShortNotice
+              onRecharge={() => router.push('/(tabs)/wallet')}
+              onPayCash={() => handlePaymentMethodChange('cash')}
+            />
+          )}
+          {(ctaState.kind === 'no_price' || ctaState.kind === 'request') && error
+            && !(walletShort && error === t('ride.wallet_short_msg', { defaultValue: 'No tienes saldo suficiente. Recarga o paga en efectivo.' })) ? (
             <Text variant="caption" color="error" style={{ marginTop: 8, textAlign: 'center' }} accessibilityLiveRegion="polite">
               {error}
             </Text>
           ) : ctaState.kind === 'complete_delivery' ? (
             <Text variant="caption" color="secondary" style={{ marginTop: 8, textAlign: 'center' }}>
-              {t('delivery.incomplete_hint', { defaultValue: 'Completa los datos del envío: qué envías, quién lo recibe, su teléfono y el vehículo.' })}
+              {deliveryProblems.some((p) => p.code === 'invalid')
+                ? t('delivery.fix_hint', { defaultValue: 'Revisa los datos del envío marcados en rojo.' })
+                : t('delivery.incomplete_hint', { defaultValue: 'Completa los datos del envío: qué envías, quién lo recibe, su teléfono y el vehículo.' })}
             </Text>
           ) : null}
           <Button
             title={
               ctaState.kind === 'select_locations'
                 ? t('ride.select_locations', { defaultValue: 'Selecciona recogida y destino' })
+                : ctaState.kind === 'too_close'
+                ? t('ride.too_close_cta', { defaultValue: 'La recogida y el destino están muy cerca' })
                 : ctaState.kind === 'calculating'
                   ? t('home.calculating', { defaultValue: 'Calculando tarifa...' })
                   : ctaState.kind === 'no_price'
@@ -4570,7 +4742,8 @@ function ReviewingView() {
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const mode: 'light' | 'dark' = resolvedScheme;
   const tokens = mode === 'dark' ? cubanDark : cubanLight;
-  const { draft, fareEstimate, allFareEstimates, setFlowStep, setServiceType, isLoading, isFareEstimating, error, promoCode, promoResult, setPromoCode, splits, setInsurance, setRidePreferences, setShareRide, activeRide } = useRideStore();
+  const { draft, fareEstimate, allFareEstimates, setFlowStep, setServiceType, isLoading, error, promoCode, promoResult, setPromoCode, setInsurance, setRidePreferences, setShareRide } = useRideStore();
+  const isFareEstimating = useRideStore(isSelectedFarePending);
   const setPickupNotes = useRideStore((s) => s.setPickupNotes);
   const setDropoffNotes = useRideStore((s) => s.setDropoffNotes);
   const [reviewDetailsTarget, setReviewDetailsTarget] = useState<'pickup' | 'dropoff' | null>(null);
@@ -4592,7 +4765,6 @@ function ReviewingView() {
   const preferencesEnabled = useFeatureFlag('ride_preferences_enabled');
   const { accounts: corporateAccounts } = useCorporateAccounts();
   const debouncedConfirmRide = useDebouncePress(() => { triggerHaptic('medium'); confirmRide(); });
-  const [splitSheetVisible, setSplitSheetVisible] = useState(false);
 
   // U1.2: Pre-select most-used service type from ride history
   const [recentRides, setRecentRides] = useState<{ service_type?: string }[]>([]);
@@ -5172,47 +5344,6 @@ function ReviewingView() {
             </Card>
           )}
 
-          {/* Split fare — only for tricicoin AND when ride exists (has rideId) */}
-          {/* BUG-066: Guard against stale activeRide — only show split fare when ride is in a valid pre-completion state */}
-          {draft.paymentMethod === 'tricicoin' && fareEstimate && activeRide?.id && ['searching', 'accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress'].includes(activeRide.status) && (
-            <>
-              <Pressable
-                className={`flex-row items-center rounded-xl px-4 py-3 mb-6 ${
-                  splits.length > 0 ? 'bg-primary-50 border border-primary-500' : 'bg-neutral-100'
-                }`}
-                onPress={() => setSplitSheetVisible(true)}
-                accessibilityRole="button"
-                accessibilityLabel={t('ride.split_fare', { defaultValue: 'Dividir tarifa' })}
-              >
-                <Ionicons
-                  name="people-outline"
-                  size={20}
-                  color={splits.length > 0 ? colors.brand.orange : colors.neutral[500]}
-                />
-                <Text
-                  variant="body"
-                  color={splits.length > 0 ? 'accent' : 'secondary'}
-                  className="ml-3 flex-1"
-                >
-                  {splits.length > 0
-                    ? t('ride.split_with_count', {
-                        count: splits.length,
-                        defaultValue: 'Dividido con {{count}} persona(s)',
-                      })
-                    : t('ride.split_fare', { defaultValue: 'Dividir tarifa' })}
-                </Text>
-                <Ionicons name="chevron-forward" size={16} color={colors.neutral[400]} />
-              </Pressable>
-
-              <FareSplitSheet
-                visible={splitSheetVisible}
-                onClose={() => setSplitSheetVisible(false)}
-                rideId={activeRide?.id ?? ''}
-                estimatedFareTrc={fareEstimate.estimated_fare_trc}
-              />
-            </>
-          )}
-
           {/* Ride preferences */}
           {preferencesEnabled && (
             <Pressable
@@ -5367,6 +5498,8 @@ function RadarPulseAnimation() {
 
 function SearchingView() {
   const { t } = useTranslation('rider');
+  // TG-91: offline, "Ampliando la búsqueda" read as if all was well.
+  const online = useOnlineStatus();
   const { isTablet, screenHeight } = useResponsive();
   const { isLoading, error, activeRide } = useRideStore();
   const { cancelRide } = useRideActions();
@@ -5441,8 +5574,27 @@ function SearchingView() {
     prevRoundRef.current = round;
   }, [offerStats?.dispatch_round]);
 
-  // UBER-2.1: 5-phase progressive search messages with fade transitions
-  const [searchPhase, setSearchPhase] = useState(0);
+  // UX: drivers show an elapsed time counter so the rider can frame their
+  // own wait — is this normal? am I stuck? — without counting in their head.
+  // The counter also drives which reassurance the rider gets (searchWaitView).
+  // TG-70: it is shown as "Buscando hace 1:02" (on the cancel button, a bare
+  // "Cancelar viaje · 1:02" read as a countdown), and it counts from the
+  // request, not from this screen's mount: a rider back from WhatsApp in an app
+  // Android had killed keeps "Pide ayuda" and the long-wait notice.
+  const elapsedSeconds = useSearchElapsedSeconds(activeRide);
+  const elapsedLabel = (() => {
+    const total = elapsedSeconds;
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    return m > 0 ? `${m}:${String(s).padStart(2, '0')}` : `${s} s`;
+  })();
+
+  // UBER-2.1: progressive search messages with fade transitions. TG-70: the
+  // line follows the search's age (searchMessagePhase: 15, 45 and 90 s), and
+  // none of them names a number of drivers: that only comes from live offers
+  // (shownDriverCount, below).
+  const targetPhase = searchMessagePhase(elapsedSeconds);
+  const [searchPhase, setSearchPhase] = useState<number>(targetPhase);
   const searchFadeAnim = useRef(new Animated.Value(1)).current;
 
   const fadeAndSetPhase = useCallback((phase: number) => {
@@ -5453,33 +5605,12 @@ function SearchingView() {
     });
   }, [searchFadeAnim]);
 
+  const shownPhaseRef = useRef(targetPhase);
   useEffect(() => {
-    const timers = [
-      setTimeout(() => { fadeAndSetPhase(1); }, 15000),
-      setTimeout(() => { fadeAndSetPhase(2); }, 30000),
-      setTimeout(() => { fadeAndSetPhase(3); }, 60000),
-      setTimeout(() => { fadeAndSetPhase(4); }, 90000),
-    ];
-    return () => timers.forEach(clearTimeout);
-  }, [fadeAndSetPhase]);
-
-  // UX: drivers show an elapsed time counter so the rider can frame their
-  // own wait — is this normal? am I stuck? — without counting in their head.
-  // The counter also drives which reassurance the rider gets (searchWaitView).
-  const searchStartedAtRef = useRef(Date.now());
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  useEffect(() => {
-    const id = setInterval(() => {
-      setElapsedSeconds(Math.floor((Date.now() - searchStartedAtRef.current) / 1000));
-    }, 1000);
-    return () => clearInterval(id);
-  }, []);
-  const elapsedLabel = (() => {
-    const total = elapsedSeconds;
-    const m = Math.floor(total / 60);
-    const s = total % 60;
-    return m > 0 ? `${m}:${String(s).padStart(2, '0')}` : `${s}s`;
-  })();
+    if (shownPhaseRef.current === targetPhase) return;
+    shownPhaseRef.current = targetPhase;
+    fadeAndSetPhase(targetPhase);
+  }, [targetPhase, fadeAndSetPhase]);
 
   // I3.1 REMOVED (2026-09-10): the 120s "search timed out" state and its
   // retry button. The server never times out while this screen is up —
@@ -5551,10 +5682,13 @@ function SearchingView() {
     return () => { loop.stop(); sweepAnim.setValue(0); };
   }, [pastTypicalWait, trackWidth, sweepAnim]);
 
+  // Indexed by searchMessagePhase. TG-70: the third message used to be
+  // t('home.drivers_evaluating', { count: 2 }), a fixed "2 conductores
+  // evaluando…" shown with no offer at all, and the last one said "Pocos
+  // conductores disponibles", which the app cannot know.
   const SEARCH_MESSAGES = [
     t('home.searching_best'),
     t('home.checking_nearby'),
-    t('home.drivers_evaluating', { count: 2 }),
     t('home.expanding_moment'),
     t('home.few_drivers'),
   ];
@@ -5568,6 +5702,9 @@ function SearchingView() {
   // Prefer live server-side state over the legacy time-based phases.
   const fallbackMessage = SEARCH_MESSAGES[searchPhase] ?? SEARCH_MESSAGES[0];
   const searchMessage = (() => {
+    if (!online) {
+      return t('home.searching_offline', { defaultValue: 'Sin conexión. Seguimos buscando unos minutos; verás al conductor cuando vuelva la red.' });
+    }
     if (showExpandingMsg) {
       return t('home.expanding_moment', { defaultValue: 'Ampliando búsqueda…' });
     }
@@ -5577,7 +5714,7 @@ function SearchingView() {
         return t('home.drivers_evaluating_countdown', {
           count: pending,
           seconds: offerSecondsLeft,
-          defaultValue: `${pending} conductor${pending === 1 ? '' : 'es'} evaluando · ${offerSecondsLeft}s`,
+          defaultValue: `${pending} conductor${pending === 1 ? '' : 'es'} evaluando · ${offerSecondsLeft} s para responder`,
         });
       }
       return t('home.drivers_evaluating', {
@@ -5728,6 +5865,18 @@ function SearchingView() {
               />
             </View>
           )}
+          {activeRide && (
+            <FareRaiseCard
+              key={activeRide.id}
+              ride={activeRide}
+              onRaised={() => {
+                if (!customerId) return;
+                void rideService.getActiveRide(customerId).then((fresh) => {
+                  if (fresh?.status === 'searching') useRideStore.getState().updateRideFromRealtime(fresh);
+                }).catch(() => {});
+              }}
+            />
+          )}
           <Animated.View style={{ opacity: searchFadeAnim }}>
             <Text variant="bodySmall" color="secondary" className="mb-2 text-center">
               {searchMessage}
@@ -5742,7 +5891,7 @@ function SearchingView() {
           )}
           {wait.hint === 'still_searching' && (
             <Text variant="caption" color="tertiary" className="mb-4 text-center">
-              {t('home.still_searching_hint', { defaultValue: 'Seguimos buscando — puedes cancelar si necesitas.' })}
+              {t('home.still_searching_hint', { defaultValue: 'Seguimos buscando. Puedes cancelar si lo necesitas.' })}
             </Text>
           )}
           {/* Past the 90th percentile the honest thing is to say it is slow
@@ -5770,7 +5919,7 @@ function SearchingView() {
                   </Text>
                   <Text variant="caption" color="tertiary">
                     {t('home.long_wait_body', {
-                      defaultValue: 'Ampliamos la búsqueda a toda la ciudad y avisamos a los conductores desconectados. Seguimos intentando — puedes esperar o cancelar sin costo.',
+                      defaultValue: 'Ampliamos la búsqueda a toda la ciudad y avisamos a los conductores desconectados. Puedes esperar o cancelar sin costo.',
                     })}
                   </Text>
                 </View>
@@ -5822,9 +5971,10 @@ function SearchingView() {
                 />
               )}
             </View>
+            <Text variant="caption" color="tertiary" className="mt-2 text-center">
+              {t('home.searching_elapsed', { time: elapsedLabel, defaultValue: `Buscando hace ${elapsedLabel}` })}
+            </Text>
           </View>
-
-          {activeRide && <SupportHelpButton ride={activeRide} elapsedSeconds={elapsedSeconds} />}
 
           {error && (
             <Text variant="bodySmall" color="error" className="mb-4 text-center">
@@ -5856,13 +6006,17 @@ function SearchingView() {
       )}
       </ScrollView>
 
+      {/* TG-70: the two ways out of a slow search share this fixed area.
+           "Pide ayuda" used to sit at the end of the scrolled content, and
+           after 3 minutes the long-wait notice pushed it under this button. */}
       <View style={{ paddingTop: 12, paddingBottom: 8 }}>
+      {!acceptedDriver && activeRide && (
+        <SupportHelpButton ride={activeRide} elapsedSeconds={elapsedSeconds} />
+      )}
       <Button
-        /* UX: append elapsed wait to the cancel label so the rider has
-             their own timer in the primary escape action. "Cancelar
-             búsqueda · 1:23" feels like control; a bare "Cancelar" after
-             a silent 2-minute wait felt like surrender. */
-        title={`${t('ride.cancel_ride')} · ${elapsedLabel}`}
+        /* TG-70: no clock here. "Cancelar viaje · 1:02" read as a countdown;
+             the elapsed time has its own label under the progress bar. */
+        title={t('ride.cancel_ride')}
         variant="outline"
         size="lg"
         fullWidth

@@ -11,20 +11,23 @@
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { JsonLd } from '@/components/JsonLd';
+import { corporateServiceJsonLd } from '@/lib/siteJsonLd';
+import { pageShareMetadata } from '@/lib/siteMetadata';
 
 export const metadata: Metadata = {
-  title: 'TriciGo Empresas — Movilidad corporativa',
+  title: { absolute: 'TriciGo Empresas: movilidad corporativa' },
   description:
     'Solución de movilidad para empresas: recarga vía NETOPIA, control de presupuesto, flotas exclusivas, reportes por empleado y facturas mensuales. Solicita tu cuenta corporativa.',
   alternates: {
     canonical: 'https://tricigo.com/empresas',
   },
-  openGraph: {
-    title: 'TriciGo Empresas — Movilidad corporativa',
+  ...pageShareMetadata({
+    title: 'TriciGo Empresas: movilidad corporativa',
     description:
       'Cuenta corporativa B2B con flotas, control de presupuesto y reportes mensuales.',
     url: 'https://tricigo.com/empresas',
-  },
+  }),
 };
 
 function Section({
@@ -105,6 +108,7 @@ function FeatureCard({
 export default function EmpresasPage() {
   return (
     <main style={{ maxWidth: 800, margin: '0 auto', padding: '3rem 1.5rem' }}>
+      <JsonLd data={corporateServiceJsonLd} />
       {/* Hero */}
       <h1
         style={{
@@ -197,7 +201,7 @@ export default function EmpresasPage() {
           de turismo que llevan clientes a excursiones, restaurantes y bares
           que necesitan traslado de equipo nocturno, hospitales y clínicas que
           coordinan visitas médicas, oficinas que ofrecen movilidad a su
-          plantilla, y operadores logísticos que necesitan envíos programados.
+          plantilla, y operadores logísticos que necesitan envíos frecuentes.
         </p>
       </Section>
 

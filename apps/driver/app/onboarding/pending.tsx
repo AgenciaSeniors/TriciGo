@@ -1,5 +1,5 @@
 import React, { useEffect, useCallback, useState } from 'react';
-import { View, Pressable, Linking } from 'react-native';
+import { View, Pressable, Linking, ActivityIndicator } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
@@ -9,7 +9,7 @@ import { Button } from '@tricigo/ui/Button';
 import { Input } from '@tricigo/ui/Input';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber } from '@tricigo/theme';
-import { driverService, referralService, walletService, useSupportPhones } from '@tricigo/api';
+import { authService, driverService, referralService, walletService, useSupportPhones } from '@tricigo/api';
 import { orderSupportPhones, primarySupportPhone, supportWhatsAppUrl } from '@tricigo/utils';
 import { useDriverStore } from '@/stores/driver.store';
 import { useAuthStore } from '@/stores/auth.store';
@@ -17,6 +17,8 @@ import { useLogout } from '@/hooks/useLogout';
 import { useSupportPhone } from '@/hooks/useSupportPhone';
 import { NotificationPermissionSheet } from '@/components/NotificationPermissionSheet';
 import { inviteCodeErrorMessage } from '@/utils/inviteCode';
+import { useOnboardingStore } from '@/stores/onboarding.store';
+import { hasSubmittedApplication, missingOnboardingStep } from '@/utils/onboardingProgress';
 
 export default function PendingScreen() {
   const { t } = useTranslation('driver');
@@ -27,7 +29,17 @@ export default function PendingScreen() {
   const configPhones = useSupportPhones();
   const supportPhone = primarySupportPhone(orderSupportPhones(contactPhone, configPhones));
   const setProfile = useDriverStore((s) => s.setProfile);
-  const [driverStatus, setDriverStatus] = useState<string>('under_review');
+  // TG-72: this screen is only for a driver who sent the application. Until the
+  // status is known it shows a spinner, never "Estamos revisando tu solicitud";
+  // with nothing sent it goes to the onboarding step that is missing. Only the
+  // server says that nothing was sent: the stored status can be from before.
+  const storedStatus = useDriverStore((s) => s.profile?.status);
+  const [driverStatus, setDriverStatus] = useState<string>(
+    hasSubmittedApplication(storedStatus) ? storedStatus! : 'checking',
+  );
+  const goToMissingStep = useCallback(() => {
+    router.replace(missingOnboardingStep(useOnboardingStore.getState()));
+  }, []);
   const [rejectionReason, setRejectionReason] = useState<string | null>(null);
   const [suspensionReason, setSuspensionReason] = useState<string | null>(null);
 
@@ -125,7 +137,19 @@ export default function PendingScreen() {
     if (!user?.id) return;
     try {
       const profile = await driverService.getProfile(user.id);
-      if (!profile) return;
+      if (!profile) {
+        // No row is not proof that nothing was sent: a request without a
+        // session also gets none (RLS), not an error. It counts only with a
+        // session and with no sent application known here.
+        if (hasSubmittedApplication(useDriverStore.getState().profile?.status)) return;
+        if (!(await authService.getSession())) return;
+        goToMissingStep();
+        return;
+      }
+      if (!hasSubmittedApplication(profile.status)) {
+        goToMissingStep();
+        return;
+      }
 
       setDriverStatus(profile.status);
 
@@ -159,7 +183,7 @@ export default function PendingScreen() {
     } catch {
       // Ignore — will retry
     }
-  }, [user?.id, setProfile]);
+  }, [user?.id, setProfile, goToMissingStep]);
 
   // Poll every 15 seconds
   useEffect(() => {
@@ -167,6 +191,20 @@ export default function PendingScreen() {
     const interval = setInterval(checkStatus, 15000);
     return () => clearInterval(interval);
   }, [checkStatus]);
+
+  if (driverStatus === 'checking') {
+    return (
+      <Screen bg="dark" statusBarStyle="light-content">
+        <View className="flex-1 justify-center items-center">
+          <ActivityIndicator
+            size="large"
+            color={midnightEmber.accent[500]}
+            accessibilityLabel={t('common:loading', { defaultValue: 'Cargando…' })}
+          />
+        </View>
+      </Screen>
+    );
+  }
 
   // ── Rejected screen ──
   if (driverStatus === 'rejected') {
@@ -311,7 +349,7 @@ export default function PendingScreen() {
             <View className="mt-2">
               <Input
                 label=""
-                placeholder={t('profile.invite_code_placeholder', { ns: 'common', defaultValue: 'Ej.: MOTORENKO' })}
+                placeholder={t('profile.invite_code_placeholder', { ns: 'common', defaultValue: 'Ej.: TRICI123' })}
                 value={referralInput}
                 onChangeText={setReferralInput}
                 autoCapitalize="characters"

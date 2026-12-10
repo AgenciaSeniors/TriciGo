@@ -1,42 +1,34 @@
 // "¿Hay Uber en Cuba?" landing page. Honest, fact-checked answer (Uber and the
 // other global apps do NOT operate in Cuba) that positions TriciGo as the real
 // alternative. Targets "uber en cuba", "¿hay uber en cuba?", "app de transporte
-// en cuba", "alternativa a La Nave". Server-rendered with FAQPage + BreadcrumbList.
+// en cuba", "alternativa a La Nave". Server-rendered with BreadcrumbList.
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { JsonLd } from '@/components/JsonLd';
 import { UBER_CUBA } from '@/lib/uber-cuba-content';
+import { getPublishedSlugsServer } from '@/lib/blog-server';
+import { pageShareMetadata } from '@/lib/siteMetadata';
 
 const SITE = 'https://tricigo.com';
 const URL = `${SITE}/uber-cuba`;
 
+// Hourly, like the list of published posts it reads (lib/blog-server.ts).
+export const revalidate = 3600;
+
 export const metadata: Metadata = {
   title: UBER_CUBA.metaTitle,
   description: UBER_CUBA.metaDescription,
-  // Cuba-forward SEO landing — excluded from search/crawlers to keep the public
-  // surface region-neutral. Reachable only by direct URL.
-  robots: { index: false, follow: false },
   alternates: { canonical: URL },
-  openGraph: {
+  ...pageShareMetadata({
     title: UBER_CUBA.metaTitle,
     description: UBER_CUBA.metaDescription,
     url: URL,
-    siteName: 'TriciGo',
-  },
+  }),
 };
 
-export default function UberCubaPage() {
-  const faqJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'FAQPage',
-    mainEntity: UBER_CUBA.faqs.map((f) => ({
-      '@type': 'Question',
-      name: f.q,
-      acceptedAnswer: { '@type': 'Answer', text: f.a },
-    })),
-  };
-
+export default async function UberCubaPage() {
+  const published = await getPublishedSlugsServer();
   const breadcrumbJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
@@ -48,7 +40,6 @@ export default function UberCubaPage() {
 
   return (
     <main style={{ maxWidth: 820, margin: '0 auto', padding: '3rem 1.5rem' }}>
-      <JsonLd data={faqJsonLd} />
       <JsonLd data={breadcrumbJsonLd} />
 
       {/* Breadcrumb */}
@@ -110,8 +101,13 @@ export default function UberCubaPage() {
         <Link href="/mensajeria" style={{ color: 'var(--primary)', fontWeight: 600 }}>mensajería</Link>
         {' '}— o mira la{' '}
         <Link href="/transporte" style={{ color: 'var(--primary)', fontWeight: 600 }}>cobertura por provincia</Link>
-        {' '}y la guía de{' '}
-        <Link href="/blog/transporte-cuba-turistas" style={{ color: 'var(--primary)', fontWeight: 600 }}>transporte en Cuba para turistas</Link>.
+        {published.includes('transporte-cuba-turistas') && (
+          <>
+            {' '}y la guía de{' '}
+            <Link href="/blog/transporte-cuba-turistas" style={{ color: 'var(--primary)', fontWeight: 600 }}>transporte en Cuba para turistas</Link>
+          </>
+        )}
+        .
       </p>
 
       {/* CTA */}

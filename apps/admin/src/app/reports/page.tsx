@@ -12,6 +12,8 @@ import { Download } from 'lucide-react';
 import { KpiCard } from '@/components/dashboard/KpiCard';
 import { SectionCard } from '@/components/dashboard/SectionCard';
 import { ProductFailuresSection } from '@/components/panel/ProductFailuresSection';
+import { PAYMENT_LABEL, SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
+import { getStatusLabel } from '@/lib/status-registry';
 
 type DashboardMetrics = {
   active_rides: number;
@@ -252,7 +254,7 @@ export default function ReportsPage() {
 
       const headers = [
         t('rides.csv_col_created', { defaultValue: 'Fecha' }),
-        t('rides.type_all', { defaultValue: 'Tipo' }),
+        t('reports.csv_type', { defaultValue: 'Tipo de servicio' }),
         t('rides.csv_col_status', { defaultValue: 'Estado' }),
         t('rides.csv_col_estimated_fare', { defaultValue: 'Tarifa CUP' }),
         'Tarifa TRC',
@@ -262,9 +264,9 @@ export default function ReportsPage() {
       ];
       const rows = data.map(r => [
         new Date(r.created_at).toLocaleDateString('es-CU', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: cubaTimeZone(r.created_at) }),
-        r.service_type, r.status,
+        labelFor(t, SERVICE_TYPE_LABEL, r.service_type), getStatusLabel('ride', r.status, t),
         r.estimated_fare_cup, r.final_fare_trc,
-        r.payment_method, r.pickup_address, r.dropoff_address,
+        labelFor(t, PAYMENT_LABEL, r.payment_method), r.pickup_address, r.dropoff_address,
       ]);
 
       const csv = [headers, ...rows].map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
@@ -280,7 +282,7 @@ export default function ReportsPage() {
     } finally {
       setExporting(false);
     }
-  }, [selectedCity]);
+  }, [selectedCity, t]);
 
   return (
     <div className="flex flex-col gap-5">
@@ -355,7 +357,7 @@ export default function ReportsPage() {
       <SectionCard
         eyebrow={t('reports.section_health_eyebrow', { defaultValue: 'Operación' })}
         title={t('reports.section_health_title', { defaultValue: 'Salud del sistema' })}
-        description={t('reports.section_health_description', { defaultValue: 'Estado de los servicios core en tiempo real.' })}
+        description={t('reports.section_health_description', { defaultValue: 'Estado de los servicios principales en tiempo real.' })}
       >
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <div className="flex items-center gap-3 rounded-xl border border-line bg-surface-sunken p-3">
@@ -503,7 +505,7 @@ export default function ReportsPage() {
                   return (
                     <div key={s.service_type}>
                       <div className="flex justify-between text-sm mb-1">
-                        <span className="text-ink font-medium">{s.service_type}</span>
+                        <span className="text-ink font-medium">{labelFor(t, SERVICE_TYPE_LABEL, s.service_type)}</span>
                         <span className="text-ink-muted">{s.count} ({pct}%)</span>
                       </div>
                       <div className="w-full bg-surface-sunken rounded-full h-2.5">
@@ -527,11 +529,7 @@ export default function ReportsPage() {
               <div className="space-y-3">
                 {ridesByPayment.map((p, i) => {
                   const pct = Math.round((p.count / paymentTotal) * 100);
-                  const label = p.payment_method === 'cash'
-                    ? t('rides.payment_cash')
-                    : p.payment_method === 'tricicoin'
-                      ? t('rides.payment_tricicoin')
-                      : p.payment_method;
+                  const label = labelFor(t, PAYMENT_LABEL, p.payment_method);
                   return (
                     <div key={p.payment_method}>
                       <div className="flex justify-between text-sm mb-1">

@@ -11,6 +11,7 @@ import { getOfflineActionLabel, getOfflineActionIcon, formatTimeAgo } from '@tri
 import { darkColors } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 /**
  * Enhanced offline banner with expandable pending actions queue.
@@ -28,6 +29,8 @@ export function OfflineBanner() {
     total: 0,
   });
   const [expanded, setExpanded] = useState(false);
+  // TG-91: drawn at the very top, the banner covered the phone's clock.
+  const insets = useSafeAreaInsets();
 
   useEffect(() => {
     // Poll online status (NetInfo is set externally)
@@ -56,7 +59,7 @@ export function OfflineBanner() {
     : 0;
 
   return (
-    <View className="bg-yellow-500 dark:bg-yellow-900/80" accessibilityLiveRegion="polite">
+    <View className="bg-yellow-500 dark:bg-yellow-900/80" style={{ paddingTop: insets.top }} accessibilityLiveRegion="polite">
       {/* Header */}
       <Pressable
         onPress={() => pending > 0 && setExpanded(!expanded)}

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { RideSplit } from '@tricigo/types';
-import { upsertSplit, withKnownNames } from '../rideSplits';
+import { upsertSplit, withKnownNames, splitInviteErrorKind } from '../rideSplits';
 
 const split = (id: string, share_pct: number, extra: Partial<RideSplit> = {}): RideSplit => ({
   id,
@@ -43,5 +43,24 @@ describe('withKnownNames — re-reading the splits keeps what the screen already
   it('takes the server name over the local one', () => {
     const known = [split('b', 50, { user_name: 'beto' })];
     expect(withKnownNames([split('b', 33.33, { user_name: 'Beto Pérez' })], known)[0]?.user_name).toBe('Beto Pérez');
+  });
+});
+
+describe('splitInviteErrorKind — what the sheet says when an invite fails', () => {
+  it('reads a cash ride from the service', () => {
+    expect(splitInviteErrorKind(new Error('SPLIT_ONLY_TRICICOIN'))).toBe('only_tricicoin');
+    expect(splitInviteErrorKind({ message: 'SPLIT_ONLY_TRICICOIN' })).toBe('only_tricicoin');
+  });
+
+  it('reads the RLS refusal of a trip that just started (split_insert, 42501)', () => {
+    expect(
+      splitInviteErrorKind({ code: '42501', message: 'new row violates row-level security policy for table "ride_splits"' }),
+    ).toBe('too_late');
+  });
+
+  it('leaves anything else generic', () => {
+    expect(splitInviteErrorKind(new Error('Network request failed'))).toBe('other');
+    expect(splitInviteErrorKind(null)).toBe('other');
+    expect(splitInviteErrorKind({ code: '23505' })).toBe('other');
   });
 });

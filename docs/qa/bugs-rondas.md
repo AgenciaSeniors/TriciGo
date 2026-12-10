@@ -11,6 +11,8 @@ Registro de lo que encuentran las rondas de prueba en el emulador. Sirve para vo
 
 Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a pasar, regresa a "abierto" con una nota.
 
+Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y su ficha lleva dos líneas más: **Gravedad** (grave, media o menor) y **Jira** (la clave del Error). Cómo se clasifica y se carga: `docs/qa/plan-2.0.0.md`, sección 5.
+
 ## Resumen
 
 | ID | App | Dónde | Qué pasa | Estado |
@@ -81,14 +83,14 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 | R8-08 | Pasajero | Chat del viaje | Con el viaje en curso, las respuestas rápidas siguen siendo "5 minutos más", "Ya salgo" y "Espera un momento" | arreglado (#1269) |
 | R8-09 | Pasajero | Agregar parada | La confirmación dice "+403 CUP" en un viaje en TRC y "El total final se calcula según la ruta real", pero se cobra el estimado más la parada | arreglado (#1269) |
 | R8-10 | Pasajero | Notificaciones | "Viaje completado · Pago: $2.974 CUP": signo de dólar, punto de miles y "CUP" también en un viaje pagado con TriciCoin | arreglado (#1270) |
-| R9-01 | Pasajero | Viaje con TriciCoin | "Dividir tarifa" no aparece en ninguna pantalla: el botón está en una vista que no se muestra desde abril | abierto |
-| R9-02 | Pasajero | Viaje completado con tarifa dividida | Con un invitado sin saldo dice "Tú 4,120 TRC" y "QA Pasajero ✓ Pagado 0 TRC", y arriba "2,060 CUP con TriciCoin + 2,060 CUP en efectivo" | abierto |
-| R9-03 | Pasajero | TriciCoin y Mis viajes | Al volver a la pestaña no se actualizan: el saldo, el historial y los viajes nuevos aparecen recién al deslizar | abierto |
+| R9-01 | Pasajero | Viaje con TriciCoin | "Dividir tarifa" no aparece en ninguna pantalla: el botón está en una vista que no se muestra desde abril | arreglado (#1273) |
+| R9-02 | Pasajero | Viaje completado con tarifa dividida | Con un invitado sin saldo dice "Tú 4,120 TRC" y "QA Pasajero ✓ Pagado 0 TRC", y arriba "2,060 CUP con TriciCoin + 2,060 CUP en efectivo" | arreglado (#1273) |
+| R9-03 | Pasajero | TriciCoin y Mis viajes | Al volver a la pestaña no se actualizan: el saldo, el historial y los viajes nuevos aparecen recién al deslizar | arreglado (#1277) |
 | R9-04 | Pasajero | Viaje en curso (y toda hora que calcula la app) | En un teléfono con la hora puesta a mano desde el 1/11 dice "Llegas ~2:28 a. m." con el reloj en 1:27 | abierto |
 | R9-05 | Pasajero | Envío en curso y terminado | Le habla al remitente como si viajara ("Llegaste a tu destino", "¡Disfruta el trayecto!", "Viaje completado") y no muestra la entrega | arreglado (#1276, y el push en #1279; 00702 aplicada) |
-| R9-06 | Pasajero | Formulario del envío | Con la app en inglés siguen en español los vehículos, las categorías y "Nombre" | abierto |
-| R9-07 | Pasajero | Formulario del envío | Lector de pantalla: la categoría elegida no se anuncia como seleccionada | abierto |
-| R9-08 | Pasajero | Objeto perdido y disputa | Con la función apagada, la pantalla dice "Feature not available", en inglés | abierto |
+| R9-06 | Pasajero | Formulario del envío | Con la app en inglés siguen en español los vehículos, las categorías y "Nombre" | arreglado (#1277) |
+| R9-07 | Pasajero | Formulario del envío | Lector de pantalla: la categoría elegida no se anuncia como seleccionada | arreglado (#1277) |
+| R9-08 | Pasajero | Objeto perdido y disputa | Con la función apagada, la pantalla dice "Feature not available", en inglés | arreglado (#1277) |
 | R9-09 | Pasajero | Historial de TriciCoin | Un regalo recibido no aparece en el historial de quien lo recibe, ni deslizando: solo se ven los movimientos que creó la propia cuenta | abierto |
 
 ## Fichas
@@ -807,6 +809,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
   - En producción hay una sola fila en `ride_splits`: la de esta ronda.
 - **Esperado:** poder invitar a alguien a dividir un viaje con TriciCoin mientras el servidor lo acepta, y ver en la pantalla del viaje quién aceptó y cuánto paga cada uno.
 - **Para decidir:** la hoja busca al invitado con `walletService.findUserByPhone`, que valida con `cubanPhoneSchema` (`FareSplitSheet.tsx:71-78`). Con un número de otro país dice "Usuario no encontrado", así que QA Pasajero (+1 202 555 0140) no se puede invitar desde la app. Es lo mismo que R5-01 dejó abierto para el regalo por teléfono.
+- **Arreglado en #1273:** el botón y `FareSplitSheet` pasaron a `RideActiveView`, en una tarjeta debajo de la tarifa, y se borró el bloque de `ReviewingView`. Decide `canInviteToSplit` (`packages/utils/src/fareSplit.ts`): viaje con TriciCoin en `searching`, `accepted`, `driver_en_route` o `arrived_at_pickup`, lo mismo que acepta `split_insert`. La tarjeta muestra "Tu parte" (`requesterShareTrc`) y cada invitado con "Aceptado" o "Pendiente" y su parte; cuando el viaje empieza quedan a la vista, sin el botón, y la hoja se cierra sola. La lista se vuelve a leer con cada cambio de estado del viaje, así una invitación rechazada no queda como "Pendiente". Mientras busca chofer se ve `SearchingView`, que no tiene la tarjeta: el botón aparece desde que un chofer acepta. Si el viaje arranca justo cuando se invita, la hoja dice "El viaje ya empezó: ya no puedes invitar a nadie a dividir." en vez de "Error". Los números de otros países siguen sin poder invitarse (queda para decidir). Sin probar en un teléfono todavía.
 - **Volver a probar:** pedir un viaje con TriciCoin, que QA Auto lo acepte por SQL (`accept_ride_v2`) y buscar el botón en cada estado. En las pantallas del viaje `dump` falla: captura.
 - **Para seguir la prueba,** la invitación se creó por SQL como la pasajera, igual que `rideService.createSplitInvite` (`is_split = true` y una fila en `ride_splits`), y QA Pasajero la aceptó por SQL. El servidor le puso 50 %.
 
@@ -825,6 +828,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
   - si se avisa a quien pidió el viaje que la parte del invitado se cobra en efectivo;
   - si alguien sin saldo puede aceptar la invitación, o se le avisa al aceptar;
   - si el servidor debería marcar esa parte como efectivo en vez de `paid`. Es un cambio en `complete_ride_and_pay` y necesita la revisión cruzada de dinero.
+- **Arreglado en #1273:** las filas de "Dividir tarifa" en "Viaje completado" salen de `completedSplitBreakdown` (`packages/utils/src/fareSplit.ts`), con las mismas cuentas que `complete_ride_and_pay`: la parte de cada invitado que aceptó es `ROUND(tarifa × share_pct / 100)`; lo que `amount_trc` no cubre se muestra en efectivo ("En efectivo · 2,060 CUP", o "Parte en efectivo" con la parte de la billetera y "+ … en efectivo"); "Tú" es `requesterShareTrc` sobre las invitaciones aceptadas, más la propina, que paga solo quien pidió el viaje. Una invitación sin responder no aparece: su parte la pagó quien pidió el viaje. Si a quien pidió el viaje tampoco le alcanzó el saldo, su fila muestra su propia parte en efectivo: lo que queda de `cash_amount_cup` después del efectivo de los invitados. No cambia el servidor ni los avisos (queda para decidir). Sin probar en un teléfono todavía.
 - **Volver a probar:** un viaje con TriciCoin con un invitado al 50 % sin saldo (por SQL, como en R9-01). Completarlo como QA Auto con `complete_ride_and_pay`, leer "Viaje completado" con `dump` y comparar con:
   ```sql
   SELECT share_pct, amount_trc, payment_status FROM ride_splits WHERE ride_id = '<viaje>';
@@ -842,6 +846,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
   - En `apps/client/app/(tabs)/wallet.tsx`, `useFocusEffect` y el aviso de `AppState` están solo en `WebWalletScreen` (líneas 289-305). `NativeWalletScreen` (desde la línea 616) carga una sola vez.
   - En `apps/client/app/(tabs)/rides.tsx`, `useRefreshOnFocus` está en `WebRidesScreen` (línea 162) y no en `NativeRidesScreen` (desde la línea 452).
 - **Esperado:** que se actualicen al volver a la pestaña, como el inicio.
+- **Arreglado en #1277:** las dos pestañas nativas vuelven a leer sus datos al recibir el foco y al volver la app al frente, sin tapar la pantalla, y releen todas las páginas que ya muestran. Una respuesta vieja que llega tarde no pisa una más nueva. De paso se arregló "Cargar más" de la billetera, que pedía la página equivocada, y deslizar en Mis viajes ya no vacía "VIAJES PROGRAMADOS". Lo cubre `apps/client/src/__tests__/tabsRefreshOnFocus.test.ts`.
 - **Volver a probar:** con TriciCoin abierta, mandar un regalo, volver y leer el saldo con `dump`. Comparar con `SELECT balance FROM wallet_accounts WHERE user_id = '<cuenta>' AND account_type = 'customer_cash'`. Con Mis viajes abierta, terminar o cancelar un viaje y volver.
 - **Evidencia:** TriciCoin `#28 "5,594 TC"` con la base en 5794 y el inicio en `SALDO DISPONIBLE, 5,794, TC`, dos veces.
 
@@ -892,6 +897,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Qué pasa:** lo demás sale en inglés ("Delivery details", "Delivery vehicle", "Recipient", "Category", "Request delivery"). Pero los vehículos dicen "Moto", "Triciclo", "Auto" y "Confort", el campo del destinatario dice "Nombre", y las categorías "Documentos", "Alimentos", "Paquete pequeño", "Paquete grande" y "Frágil" (esta queda fuera de la pantalla).
 - **Causa:** textos fijos en `apps/client/app/(tabs)/index.tsx`: los vehículos en la línea 4188 (`vLabel`), el campo en la 4227 (`placeholder="Nombre"`) y las categorías en la 4248 (`catLabels`).
 - **Esperado:** en el idioma elegido, también en portugués.
+- **Arreglado en #1277:** los vehículos usan las claves de `service_type`, y las categorías y el campo del destinatario tienen claves `delivery.*` nuevas en es, en y pt.
 - **Volver a probar:** con la app en `en` y en `pt`, `dump` del formulario de Mensajería.
 - **Evidencia:** `#91 "Moto"`, `#93 "Triciclo"`, `#100 "Nombre"`, `#106 "Documentos"` y `#110 "Paquete pequeño"`, junto a `#89 "Delivery vehicle"` y `#102 "Category"`.
 
@@ -901,6 +907,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Qué pasa:** en el XML de `uiautomator`, "Documentos" tiene `selected="false"`, como las otras categorías. En la misma pantalla, el vehículo elegido y el pago tienen `selected="true"`. Pasó en dos aperturas.
 - **Causa:** el `Pressable` de las categorías (`index.tsx:4257`) no tiene `accessibilityRole` ni `accessibilityState`. El de los vehículos sí (líneas 4206-4207).
 - **Esperado:** la categoría elegida con `selected="true"`, como el vehículo (R6-03 lo arregló para el servicio y el pago).
+- **Arreglado en #1277:** las categorías son botones con estado de seleccionado, como los vehículos.
 - **Volver a probar:** elegir una categoría y buscar su nodo en `adb shell uiautomator dump`.
 
 ### R9-08 · "Feature not available" en inglés en objeto perdido y disputa
@@ -909,6 +916,7 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 - **Qué pasa:** las dos pantallas dicen solo "Feature not available".
 - **Causa:** texto fijo en `apps/client/app/ride/lost-item/[rideId].tsx:48` y `apps/client/app/ride/dispute/[rideId].tsx:57`. Se muestra porque `lost_and_found_enabled` y `formal_disputes_enabled` están apagados en producción desde marzo.
 - **Esperado:** el texto en el idioma de la app.
+- **Arreglado en #1277:** las dos pantallas usan `common:errors.feature_unavailable`.
 - **Volver a probar:** los dos `am start` y `dump`.
 
 ### R9-09 · Un regalo recibido no aparece en el historial de quien lo recibe

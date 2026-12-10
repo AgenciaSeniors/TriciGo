@@ -364,6 +364,11 @@ export function startRideWatcher(userId: string): () => void {
         // back and no later poll fixed it (dispatch review of #1261).
         const shareTokenChanged = (fresh.share_token ?? null) !== (pinned.share_token ?? null);
 
+        // Fare split (R9-01): an invite made outside the sheet sets is_split with
+        // no status change, and the ride screen waits for it to listen to the
+        // splits channel and read the list.
+        const splitChanged = (fresh.is_split ?? false) !== (pinned.is_split ?? false);
+
         if (
           fresh.status !== pinned.status
           || fresh.driver_id !== pinned.driver_id
@@ -375,6 +380,7 @@ export function startRideWatcher(userId: string): () => void {
           || paymentStatusChanged
           || finishChanged
           || shareTokenChanged
+          || splitChanged
         ) {
           // eslint-disable-next-line no-console
           console.log('[Watcher] ride changed', {
@@ -387,6 +393,7 @@ export function startRideWatcher(userId: string): () => void {
             service_changed: serviceChanged,
             payment_status_changed: paymentStatusChanged,
             finish_changed: finishChanged,
+            split_changed: splitChanged,
           });
 
           // Capture the previous status BEFORE the store update overwrites it.

@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint . --config ../../tools/lint-rules.config.mjs",
-    "check-types": "tsc --noEmit"
+    "check-types": "tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
     "@supabase/ssr": "^0.9.0",
@@ -27,8 +28,9 @@
     "react-i18next": "^15.4.1"
   },
   "devDependencies": {
-    "@sentry/nextjs": "^10.43.0",
+    "@sentry/nextjs": "^10.78.0",
     "@tricigo/config": "workspace:*",
+    "@tricigo/screen-test": "workspace:*",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",

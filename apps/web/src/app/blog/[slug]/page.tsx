@@ -6,6 +6,7 @@ import { JsonLd } from '@/components/JsonLd';
 import { getPostBySlugServer, getPublishedPostsServer } from '@/lib/blog-server';
 import { sanitizeHtml } from '@/lib/sanitize';
 import { cubaTimeZone } from '@tricigo/utils/date';
+import { articleImages, articlePublisher } from '@/lib/siteJsonLd';
 
 // Server-rendered article: crawlers receive the title, body and structured data
 // in the initial HTML (previously this was a 'use client' page that fetched in
@@ -40,7 +41,9 @@ export async function generateMetadata({
   }
   const url = `${SITE}/blog/${post.slug}`;
   return {
-    title: post.title_es,
+    // The blog layout adds "| TriciGo"; a title that already names TriciGo is
+    // used as it is, so the brand does not show twice (TG-50).
+    title: /tricigo/i.test(post.title_es) ? { absolute: post.title_es } : post.title_es,
     description: post.excerpt_es,
     alternates: { canonical: url },
     openGraph: {
@@ -82,15 +85,11 @@ export default async function BlogPostPage({
     '@type': 'Article',
     headline: post.title_es,
     description: post.excerpt_es,
-    ...(post.cover_image_url ? { image: [post.cover_image_url] } : {}),
+    image: articleImages(post),
     ...(post.published_at ? { datePublished: post.published_at } : {}),
     dateModified: post.updated_at ?? post.published_at ?? undefined,
-    author: { '@type': 'Organization', name: 'TriciGo', url: SITE },
-    publisher: {
-      '@type': 'Organization',
-      name: 'TriciGo',
-      logo: { '@type': 'ImageObject', url: `${SITE}/logo-wordmark.png` },
-    },
+    author: articlePublisher,
+    publisher: articlePublisher,
     mainEntityOfPage: { '@type': 'WebPage', '@id': url },
   };
 

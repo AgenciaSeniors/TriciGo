@@ -31,6 +31,8 @@ import {
 } from '@tricigo/utils';
 import { systemDropNotice } from '@/lib/systemDropNotice';
 import { openNavigation } from '@/utils/navigation';
+import { PAID_TRIP_STATUSES } from '@/utils/tripHistoryStatus';
+import { homeEarnings } from '@/utils/tripNetEarnings';
 import { useLocationStore } from '@/stores/location.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useAuthStore } from '@/stores/auth.store';
@@ -51,6 +53,7 @@ import { useOverlayBubble } from '@/hooks/useOverlayBubble';
 import { isDriverOverlayAvailable } from '../../modules/driver-overlay';
 import { maybePromptOverlay } from '@/lib/overlayPrompt';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { useOfferPause } from '@/hooks/useOfferPause';
 import { useEmailConfirmation } from '@/hooks/useEmailConfirmation';
 import * as Location from 'expo-location';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -425,21 +428,18 @@ function NativeDriverHomeScreen() {
         const sinceUtc = havanaMidnightUtc();
         const { data, error } = await supabase
           .from('rides')
-          .select('final_fare_cup, completed_at')
+          .select('final_fare_cup, tip_amount, completed_at')
           .eq('driver_id', profile.id)
-          .eq('status', 'completed')
+          // A disputed trip was paid when it completed (the refund, if any,
+          // comes out of platform_revenue): it stays in today's earnings.
+          .in('status', [...PAID_TRIP_STATUSES])
           .gte('completed_at', sinceUtc.toISOString());
         if (error) {
           console.warn('[home/earnings] query error', error.message);
           return;
         }
-        const rows = data ?? [];
-        const trips = rows.length;
-        const gross = rows.reduce(
-          (sum: number, r: { final_fare_cup: number | null }) => sum + (r.final_fare_cup ?? 0),
-          0,
-        );
-        const amount = Math.round(gross * (1 - commissionRate));
+        // The tips go to the driver whole, on top of the net fares.
+        const { amount, trips, gross } = homeEarnings(data ?? [], commissionRate);
         console.log('[home/earnings] fetched', {
           driver_id: profile.id,
           since_utc: sinceUtc.toISOString(),
@@ -499,22 +499,16 @@ function NativeDriverHomeScreen() {
         );
         const { data, error } = await supabase
           .from('rides')
-          .select('final_fare_cup, completed_at')
+          .select('final_fare_cup, tip_amount, completed_at')
           .eq('driver_id', profile.id)
-          .eq('status', 'completed')
+          .in('status', [...PAID_TRIP_STATUSES])
           .gte('completed_at', yesterdayStartUtc.toISOString())
           .lt('completed_at', todayStartUtc.toISOString());
         if (error) {
           console.warn('[home/earnings/yesterday] query error', error.message);
           return;
         }
-        const rows = data ?? [];
-        const trips = rows.length;
-        const gross = rows.reduce(
-          (sum: number, r: { final_fare_cup: number | null }) => sum + (r.final_fare_cup ?? 0),
-          0,
-        );
-        const amount = Math.round(gross * (1 - commissionRate));
+        const { amount, trips } = homeEarnings(data ?? [], commissionRate);
         setYesterdayEarnings({ amount, trips });
       } catch (err) {
         console.warn('[home/earnings/yesterday] exception', String(err));
@@ -639,7 +633,13 @@ function NativeDriverHomeScreen() {
     activeTrip && activeTrip.status !== 'completed' && activeTrip.status !== 'canceled'
       ? activeTrip.id
       : null;
-  useDriverLocationTracking(profile?.id ?? null, isOnline, trackedRideId);
+  // TG-77: positionMissing says when the server has no position for this
+  // shift (dispatch cannot offer this driver anything); the sheet shows it.
+  const { positionMissing, retryPosition } = useDriverLocationTracking(
+    profile?.id ?? null,
+    isOnline,
+    trackedRideId,
+  );
 
   // Selfie verification check
   const { needsCheck, isProcessing, loading: selfieLoading, submitSelfie, check: selfieCheck } = useSelfieCheck();
@@ -758,6 +758,8 @@ function NativeDriverHomeScreen() {
   // above "Conectarme" (lib/systemDropNotice). Closing it lasts until the next drop.
   const [dismissedDropAt, setDismissedDropAt] = useState<string | null>(null);
   const systemDrop = systemDropNotice(profile, isOnline, serverNowMs(), dismissedDropAt);
+  // 00726 (TG-64): no offers until this time after cancelling a ride.
+  const offerPausedUntil = useOfferPause();
   useEffect(() => {
     let cancelled = false;
     walletService.getConfigValue('driver_whatsapp_group_url')
@@ -1543,6 +1545,8 @@ function NativeDriverHomeScreen() {
         isSelfieProcessing={isProcessing}
         selfieLoading={selfieLoading}
         notificationsBlocked={notificationsBlocked}
+        locationMissing={positionMissing}
+        onRetryLocation={retryPosition}
         todayEarnings={todayEarnings}
         yesterdayEarnings={yesterdayEarnings}
         userName={user?.full_name?.split(' ')[0] ?? user?.full_name}
@@ -1553,6 +1557,7 @@ function NativeDriverHomeScreen() {
         sessionHours={sessionHours}
         whatsappGroupUrl={whatsappBannerDismissed ? null : whatsappGroupUrl}
         systemDropTime={systemDrop ? formatTime(systemDrop.dropAt) : null}
+        offerPauseTime={offerPausedUntil ? formatTime(offerPausedUntil) : null}
         onDismissSystemDrop={() => setDismissedDropAt(systemDrop?.dropAt ?? null)}
         emailNotice={emailNotice}
         onToggleOnline={handleToggleOnline}

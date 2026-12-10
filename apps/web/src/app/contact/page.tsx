@@ -1,17 +1,18 @@
 import type { Metadata } from 'next';
+import { pageShareMetadata } from '@/lib/siteMetadata';
 
 export const metadata: Metadata = {
-  title: 'Contacto — TriciGo',
+  title: 'Contacto',
   description:
     'Ponte en contacto con el equipo de TriciGo. Correo de soporte y datos del operador del servicio.',
   alternates: {
     canonical: 'https://tricigo.com/contact',
   },
-  openGraph: {
-    title: 'Contacto — TriciGo',
+  ...pageShareMetadata({
+    title: 'Contacto | TriciGo',
     description: 'Ponte en contacto con el equipo de TriciGo.',
     url: 'https://tricigo.com/contact',
-  },
+  }),
 };
 
 const CONTACT_PHONE = '+5545998622511';

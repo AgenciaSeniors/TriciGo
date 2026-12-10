@@ -54,6 +54,25 @@ export function isValidPlateNumber(plate: string): boolean {
 }
 
 /**
+ * Oldest vehicle year a driver can register. Cuba still runs many cars from
+ * the 1950s to the 1980s (American classics, Ladas, Moskvich), so a recent
+ * cutoff locks real drivers out: a 1975 Lada was rejected under the old 1990
+ * limit.
+ */
+export const MIN_VEHICLE_YEAR = 1900;
+
+/**
+ * Validate the year typed for a vehicle: four digits, from MIN_VEHICLE_YEAR
+ * up to the current year on the device clock.
+ */
+export function isValidVehicleYear(year: string, now: Date = new Date()): boolean {
+  const trimmed = year.trim();
+  if (!/^\d{4}$/.test(trimmed)) return false;
+  const value = Number(trimmed);
+  return value >= MIN_VEHICLE_YEAR && value <= now.getFullYear();
+}
+
+/**
  * A plate reduced to its letters and digits, uppercase. Same rule as
  * tg_vehicles_client_guard (00650): rewriting a plate with spaces, dashes or
  * lowercase is not a change.
