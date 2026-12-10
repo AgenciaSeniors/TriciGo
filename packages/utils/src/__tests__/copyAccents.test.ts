@@ -285,5 +285,7 @@ describe('missing-accent detector', () => {
 describe('Spanish copy keeps its accents', () => {
   it('no locale string, app/package string, store listing or e-mail template drops an accent', () => {
     expect(offenders()).toEqual([]);
-  }, 30_000);
+    // It parses every source file, so it grows with the code: 15 to 28 s in CI
+    // by December 2026, and 33 s on a slow runner.
+  }, 120_000);
 });
