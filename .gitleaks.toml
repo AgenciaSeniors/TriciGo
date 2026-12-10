@@ -1,7 +1,8 @@
 # gitleaks configuration of the PR check (.github/workflows/security.yml): the default rules, plus
 # the client values that are public by design and already ship inside the apps (eas.json,
-# eas-update.yml), and hashes of our own code that a rule takes for a key. A secret in git stays in
-# every clone, so anything else that looks like a secret fails the PR.
+# eas-update.yml), hashes of our own code that a rule takes for a key, and made-up values that a
+# test already carries in a commit. A secret in git stays in every clone, so anything else that
+# looks like a secret fails the PR.
 # CI reads this file from master, so a PR cannot widen the allowlist it is judged by: a new entry
 # lands in its own PR first, with a reason a reviewer agrees with.
 #
@@ -27,4 +28,12 @@ description = "md5 of a function body that a migration rehearsal lists next to t
 regexTarget = "secret"
 regexes = [
   '''^1d7c2393b23815fdcc7f32060444cde9$''',
+]
+
+[[allowlists]]
+description = "Made-up values of screen tests, which open nothing. First entry: the tracking link of a fake ride, the same 12 characters twice (web, trackShare and safetyShareMark, TG-18). Second entry: the session a fake GoTrue answers, with the words header and sig where a JWT has its header and its signature, and the payload sub u-1 (panel, adminLogin, TG-121). They are here because the scan reads every commit of a PR, so a later commit cannot take them out. A new test can avoid this by building the value at run time, for example 'ab'.repeat(12)."
+regexTarget = "secret"
+regexes = [
+  '''^a1b2c3d4e5f6a1b2c3d4e5f6$''',
+  '''^header\.eyJzdWIiOiJ1LTEifQ\.sig$''',
 ]
