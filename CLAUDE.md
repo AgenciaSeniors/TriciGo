@@ -2481,6 +2481,17 @@ Desde la 00660, `/rides/[id]/assist` también ayuda a un viaje `accepted`, `driv
   ```
   Un push que no salió deja `rpc_attempt_log` con `push_failed`, y una liberación cuyo despacho falló deja `dispatch_failed`. Las dos acciones siguen valiendo.
 
+### Acciones de soporte: dicen lo que hacen y se pueden deshacer (TG-139, 00738, 2026-12-10)
+
+- **Suspender a un conductor solo hace lo que hace `ops_set_driver_status`:** lo saca de línea y deja de recibir viajes. No cancela su viaje en curso ni toca su billetera. El diálogo dice eso y muestra el viaje en curso (`OpenRidesNotice`). Si el servidor cambia, cambian los textos `drivers.suspend_effect_*`.
+- **Volver a aprobar a un suspendido no pide los cinco documentos** (el servidor nunca los pidió): una confirmación dice cuáles faltan. A uno nuevo o rechazado sí se le piden.
+- **Asistir:** «En línea» vale con un latido de 3 minutos o menos (`hasRecentSignal`, `@tricigo/utils`, la misma regla que `stale_heartbeat`). Sin señal no se puede asignar directo, y la oferta pide confirmación. Un conductor real en un viaje de prueba, o al revés, va marcado y pide confirmación; si no se pudo leer si la cuenta es de prueba, cuenta como real.
+- **`cleanup_orphan_searching_rides` no cancela una búsqueda que soporte atiende:** la dueña abrió el viaje hace menos de `support_help_keepalive_s`, o hay una oferta de soporte vigente. Una dueña que puso el servidor y nunca lo abrió no cuenta: pasado un minuto, casi todo viaje en espera tiene una.
+- **`ops_account_history(user)`** da quién bloqueó, suspendió o aprobó a una persona, cuándo y por qué, a admins y operadores (los operadores no leen `admin_actions`).
+- **Cancelar, bloquear y desbloquear piden un motivo de 3 caracteres o más en el panel.** El servidor solo lo exige para bloquear. Bloquear puede cancelar también el viaje que la persona pidió, con un motivo fijo, porque el pasajero puede leer `cancellation_reason`.
+- Una acción que puede sacar un viaje de la franja de espera llama a `notifySupportRidesChanged()` (`lib/supportRides.ts`).
+- **Cuerpos tras 00738** (md5/largo): `cleanup_orphan_searching_rides` `bed6fb24…/1804`, `admin_ride_assist_context` `07ab8b82…/3251`, `ops_account_history` `4cc2aba8…/687`. Una migración que redefina las dos primeras conserva sus líneas `-- 00738`. Ensayo: `supabase/tests/00738/run.sh`. **Estado:** sin aplicar en prod.
+
 ### Tickets de soporte: avisan al equipo y la respuesta le llega a la persona (00732, TG-94, 2026-12-08)
 
 Hasta la 00732, un ticket creado desde la app no avisaba a nadie (aparecía solo si alguien abría el panel) y la respuesta de soporte no le llegaba a la persona. Plan: `docs/superpowers/plans/2026-12-08-support-ticket-alerts-tg94.md`. Ensayo: `supabase/tests/00732/run.sh`.
