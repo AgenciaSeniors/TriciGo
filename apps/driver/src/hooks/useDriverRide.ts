@@ -6,7 +6,7 @@ import { attemptOfferLaunch } from '@/lib/offerLaunch';
 import { rideService, driverService, locationService, notificationService, presenceService, executeOrQueue, getOnlineStatus, logRideValidationEvent, ACCEPT_PREFLIGHT_TIMEOUT_MS } from '@tricigo/api';
 import { triggerHaptic, playSound, logger, mapLogger, isNetworkError, haversineDistance, formatTime } from '@tricigo/utils';
 import { demoteBgLocationToOnline, stopBgLocationTracking } from '@/services/locationBackgroundTask';
-import { getWorkVehicle, loadWorkVehicle } from '@/services/workVehicle';
+import { loadWorkVehicle, vehicleToAnnounce } from '@/services/workVehicle';
 import {
   initStatusTransitionBuffer,
   flushTransitions,
@@ -856,7 +856,7 @@ export function useDriverRideActions() {
       // 2. Only broadcast AFTER DB confirms success (BUG-005 fix)
       const user = useAuthStore.getState().user;
       const loc = useLocationStore.getState();
-      const vehicle = getWorkVehicle(profile.id);
+      const vehicle = vehicleToAnnounce(profile.id, ride.vehicle_id);
       if (user && loc.latitude && loc.longitude) {
         const broadcastData: DriverAcceptedBroadcast = {
           type: 'driver_accepted',

@@ -257,7 +257,8 @@ describe('Mis vehículos', () => {
     await waitFor(() => expect(queryAllButtons(chooseLabel).some((b) => isDisabled(b))).toBe(false));
   });
 
-  it('a choice the server made and whose answer got lost shows on the list and is the one announced', async () => {
+  // Last: for a minute after it, no read of the vehicle to announce is kept.
+  it('a choice the server made and whose answer got lost shows on the list, and the old one is not announced', async () => {
     backend.onPath('/rest/v1/rpc/set_current_vehicle', () => {
       rows = [{ ...AUTO, is_active: true }, { ...MOTO, is_active: false }];
       throw new TypeError('Network request failed');
@@ -268,8 +269,8 @@ describe('Mis vehículos', () => {
     await press(getButton(tr('vehicles.choose', { ns: 'driver' })));
     await waitFor(() => expect(Alert.alert).toHaveBeenCalled());
 
-    await waitFor(() => expect(getWorkVehicle(DRIVER_ID)?.id).toBe(AUTO.id));
     const card = () => document.querySelector(`[data-testid="vehicle-card-${AUTO.id}"]`)!;
     await waitFor(() => expect(card().textContent).toContain(tr('vehicles.chosen', { ns: 'driver' })));
+    expect(getWorkVehicle(DRIVER_ID)).toBeNull();
   });
 });

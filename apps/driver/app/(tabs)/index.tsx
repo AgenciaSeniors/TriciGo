@@ -304,6 +304,12 @@ function NativeDriverHomeScreen() {
   // so a fetch that failed while offline recovers without an app restart.
   useRefreshOnFocus(refetchOwnVehicleType);
 
+  // And once online: the server lets him change vehicle only offline, so this
+  // read is the one he works with, whatever a change without an answer ended in.
+  useEffect(() => {
+    if (isOnline) refetchOwnVehicleType();
+  }, [isOnline, refetchOwnVehicleType]);
+
   // Fetch service type configs once for fare calculation
   useEffect(() => {
     getSupabaseClient()

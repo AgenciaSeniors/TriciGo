@@ -303,3 +303,9 @@ PR 2, work id `multi-vehicle-2-apps`, on top of PR 1.
   - Same class: "Editar" uploaded every photo again in each retry. It uploads only the missing ones, with the same ids.
   - **R3.** Two choices in flight, answered in reverse, announced the wrong vehicle on the next accept. The list runs one action at a time. And since the driver can leave the screen and come back, `workVehicle.ts` keeps nothing while a change has no answer, and reads it from the server after one that failed or overlapped another. The list is read again after a failure too, and a late read does not replace a newer one, there and in the home.
   - The onboarding and "Documentos" upload as before this work (a new name in each attempt): not part of it.
+- **Round 2 (2026-12-10): FIX_NAO_CONFIRMADO.** R1 and R2 confirmed. R3 had one case left: the app gives up on a choice that is still running on the server, reads the old vehicle and keeps it, and the choice lands after. Fixed after the round, so no review has seen it yet:
+  - The accept announces only the vehicle the server put on the ride (`rides.vehicle_id`, 00713). With another one at hand it goes without the vehicle, which the passenger's card already allows for (his app reads it from the ride), and reads it again.
+  - After a change without an answer, no read is kept for a minute: by then the server finished or cancelled it. A refusal of the server is an answer, so it is read at once.
+  - The home reads "Trabajas con" again once he is online: the server lets him change vehicle only offline.
+  - Tests in `workVehicle.test.ts` and `lateTripResults.screen.test.tsx`; each protection was removed on its own and a test failed.
+  - The PR has no `Cross-review:` line until a third round (`--rodada-extra`), which Eduardo decides.
