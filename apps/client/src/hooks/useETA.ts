@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
-import { fetchRoute, haversineDistance, estimateRoadDistance } from '@tricigo/utils';
+import { haversineDistance, estimateRoadDistance } from '@tricigo/utils';
 import type { GeoPoint } from '@tricigo/utils';
 import { etaNeedsRecalc } from './etaRecalc';
+import { fetchRouteViaStops, stopsKey, straightLineViaStopsM } from '@/lib/routeViaStops';
 
 /** Average speed fallback: 20 km/h for Havana urban traffic */
 const FALLBACK_SPEED_MS = (20 * 1000) / 3600;
@@ -32,6 +33,11 @@ interface UseETAParams {
   rideStatus: string | null;
   /** Static estimate from ride (fallback) */
   estimatedDurationS?: number | null;
+  /**
+   * TG-87: the stops the driver has not left yet, in visit order. The minutes
+   * to the dropoff go through them.
+   */
+  pendingStops?: GeoPoint[] | null;
 }
 
 /**
@@ -45,6 +51,7 @@ export function useETA({
   dropoffLocation,
   rideStatus,
   estimatedDurationS,
+  pendingStops = null,
 }: UseETAParams): ETAResult {
   const [etaMinutes, setEtaMinutes] = useState<number | null>(null);
   const [distanceRemainingM, setDistanceRemainingM] = useState<number | null>(null);
@@ -67,11 +74,14 @@ export function useETA({
 
     // Determine destination based on status
     let destination: { latitude: number; longitude: number } | null = null;
+    // The stops count only on the way to the dropoff.
+    let via: GeoPoint[] | null = null;
 
     if (rideStatus === 'accepted' || rideStatus === 'driver_en_route') {
       destination = pickupLocation;
     } else if (rideStatus === 'in_progress') {
       destination = dropoffLocation;
+      via = pendingStops;
     } else if (rideStatus === 'arrived_at_pickup') {
       // Driver already at pickup — ETA is 0
       requestSeqRef.current++;
@@ -101,7 +111,8 @@ export function useETA({
 
     // Throttle and skip-if-not-moved, unless the destination changed (R6-04).
     const now = Date.now();
-    const targetKey = `${destination.latitude},${destination.longitude}`;
+    // A stop added or left is a new target (TG-87).
+    const targetKey = `${destination.latitude},${destination.longitude}#${stopsKey(via)}`;
     if (!etaNeedsRecalc({
       now,
       lastCalcAt: lastCalcRef.current,
@@ -119,10 +130,7 @@ export function useETA({
     setIsCalculating(true);
 
     try {
-      const route = await fetchRoute(
-        { lat: driverLocation.latitude, lng: driverLocation.longitude },
-        { lat: destination.latitude, lng: destination.longitude },
-      );
+      const route = await fetchRouteViaStops(driverLocation, via, destination);
 
       if (!mountedRef.current || seq !== requestSeqRef.current) return;
 
@@ -133,7 +141,7 @@ export function useETA({
         setDistanceRemainingM(route.distance_m);
       } else {
         // Fallback: haversine + road factor + average speed
-        const straight = haversineDistance(driverLocation, destination);
+        const straight = straightLineViaStopsM(driverLocation, via, destination);
         const road = estimateRoadDistance(straight);
         const seconds = road / FALLBACK_SPEED_MS;
         const rawMinutes = seconds / 60;
@@ -142,7 +150,7 @@ export function useETA({
     } catch {
       if (!mountedRef.current || seq !== requestSeqRef.current) return;
       // Fallback on error
-      const straight = haversineDistance(driverLocation, destination);
+      const straight = straightLineViaStopsM(driverLocation, via, destination);
       const road = estimateRoadDistance(straight);
       const seconds = road / FALLBACK_SPEED_MS;
       const rawMinutes = seconds / 60;
@@ -150,7 +158,8 @@ export function useETA({
     } finally {
       if (mountedRef.current && seq === requestSeqRef.current) setIsCalculating(false);
     }
-  }, [driverLocation, pickupLocation, dropoffLocation, rideStatus]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the stops by value (TG-87)
+  }, [driverLocation, pickupLocation, dropoffLocation, rideStatus, stopsKey(pendingStops)]);
 
   // Calculate on mount and when dependencies change
   useEffect(() => {

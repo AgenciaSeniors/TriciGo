@@ -1,0 +1,258 @@
+// ============================================================
+// The rider's ride in progress counts its stops (TG-87).
+//
+// Seen on the iOS simulator on 2026-12-06: El Capitolio → Parque Central (a
+// stop) → Línea y G. The route through the stop is 5.5 km, and the ride in
+// progress said "4.4 km restantes", as if it were direct. It did not name the
+// stop nor put its pin on the map: the stops came from the server with flat
+// coordinates and the screen read them from `location`, threw, and kept none.
+//
+// RideActiveView renders for real against a fake backend that answers the
+// stops as the server's RPC does. What needs a device or the internet is
+// replaced: the Mapbox map (a stub that says how many stops it got), the
+// driver's position and the routing services (a fake router that tells a
+// route through the stops from a direct one).
+// ============================================================
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createElement } from 'react';
+import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import type { GeoPoint } from '@tricigo/utils';
+import { useAuthStore } from '@/stores/auth.store';
+import { useRideStore } from '@/stores/ride.store';
+import { RideActiveView } from '@/components/RideActiveView';
+
+const PICKUP: GeoPoint = { latitude: 23.1352, longitude: -82.3599 }; // El Capitolio
+// The driver, a few meters on: the routes measured from the driver start here.
+const DRIVER_AT: GeoPoint = { latitude: 23.1353, longitude: -82.3598 };
+const PARQUE_CENTRAL: GeoPoint = { latitude: 23.137, longitude: -82.359 };
+const MALECON: GeoPoint = { latitude: 23.1445, longitude: -82.3667 };
+const HOTEL_NACIONAL: GeoPoint = { latitude: 23.1375, longitude: -82.3964 };
+const DROPOFF: GeoPoint = { latitude: 23.143, longitude: -82.393 }; // Línea y G
+
+// ── The fake router: a route's length and minutes depend only on how many
+// points it goes through, so a route through the stops is told from a direct
+// one. Pickup → dropoff is 4.4 km and 10 min; each stop adds 1.1 km and 4 min.
+// The direct route answers late, as a slow network might: the screen must not
+// keep it once the stops are known.
+const router = vi.hoisted(() => ({
+  calls: [] as Array<Array<{ lat: number; lng: number }>>,
+  route(points: Array<{ lat: number; lng: number }>) {
+    router.calls.push(points);
+    const stops = points.length - 2;
+    return {
+      coordinates: points.map((p) => [p.lat, p.lng] as [number, number]),
+      distance_m: 4_400 + 1_100 * stops,
+      duration_s: (10 + 4 * stops) * 60,
+    };
+  },
+}));
+vi.mock('@tricigo/utils', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@tricigo/utils')>();
+  return {
+    ...real,
+    fetchRoute: async (from: { lat: number; lng: number }, to: { lat: number; lng: number }) => {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      return router.route([from, to]);
+    },
+    fetchMultiStopRoute: async (points: Array<{ lat: number; lng: number }>) => router.route(points),
+  };
+});
+
+const driver = vi.hoisted(() => ({ current: null as GeoPoint | null }));
+vi.mock('@/hooks/useDriverPosition', () => ({
+  useDriverPositionWithCache: () => ({ position: driver.current, isCached: false, cachedAt: null }),
+  useDriverPosition: () => driver.current,
+}));
+// No live route from the driver: the screen measures on the planned one.
+vi.mock('@/hooks/useDriverToPickupRoute', () => ({
+  useLiveDriverRoute: () => null,
+  useDriverToPickupRoute: () => null,
+}));
+
+// Mapbox Directions: the stops it was asked to go through, and minutes to match.
+const mapbox = vi.hoisted(() => ({ calls: [] as Array<Array<{ lat: number; lng: number }>> }));
+vi.mock('@/services/mapbox.service', () => ({
+  getRouteETA: async (_origin: unknown, _target: unknown, via: Array<{ lat: number; lng: number }> = []) => {
+    mapbox.calls.push(via);
+    return { durationMinutes: 10 + 4 * via.length, distanceKm: 4.4 + 1.1 * via.length };
+  },
+}));
+
+vi.mock('@/components/RideMapView', () => ({
+  RideMapView: (props: { waypointLocations?: GeoPoint[] }) =>
+    createElement('div', {
+      'data-testid': 'ride-map',
+      'data-stops': String(props.waypointLocations?.length ?? 0),
+    }),
+}));
+
+const RIDER = {
+  id: '11111111-1111-4111-8111-111111111111',
+  phone: '+5350000001',
+  full_name: 'Pasajera Prueba',
+  role: 'customer',
+  level: 'bronce',
+  is_active: true,
+  email: null,
+  avatar_url: null,
+} as const;
+
+const RIDE_ID = '44444444-4444-4444-8444-444444444444';
+
+function ride(status: string) {
+  return {
+    id: RIDE_ID,
+    customer_id: RIDER.id,
+    driver_id: '55555555-5555-4555-8555-555555555555',
+    service_type: 'triciclo_basico',
+    status,
+    payment_method: 'cash',
+    ride_mode: 'passenger',
+    pickup_location: PICKUP,
+    pickup_address: 'El Capitolio, Prado',
+    dropoff_location: DROPOFF,
+    dropoff_address: 'Línea y G, Vedado',
+    estimated_fare_cup: 2329,
+    estimated_distance_m: 5_500,
+    // The booking's figure, shown until a route answers: none of the ones below.
+    estimated_duration_s: 30 * 60,
+    final_fare_cup: null,
+    scheduled_at: null,
+    is_scheduled: false,
+    accepted_at: new Date().toISOString(),
+    pickup_at: new Date().toISOString(),
+    completed_at: null,
+    canceled_at: null,
+    share_token: null,
+    created_at: new Date().toISOString(),
+  };
+}
+
+function withDriver(status: string) {
+  return {
+    ...ride(status),
+    driver_user_id: '66666666-6666-4666-8666-666666666666',
+    driver_name: 'QA Triciclo',
+    driver_avatar_url: null,
+    driver_rating: 4.8,
+    driver_phone: '+5350000002',
+    driver_masked_phone: null,
+    driver_total_rides: 9,
+    vehicle_make: 'Triciclo',
+    vehicle_model: 'Eléctrico',
+    vehicle_color: 'Rojo',
+    vehicle_plate: 'QA-0144',
+    vehicle_photo_url: null,
+    vehicle_year: 2024,
+    vehicle_type: 'triciclo',
+  };
+}
+
+/** A stop row as get_ride_waypoints_with_coords answers it: flat coordinates. */
+function stopRow(n: number, address: string, at: GeoPoint, state: { arrived?: boolean; departed?: boolean } = {}) {
+  const t = new Date().toISOString();
+  return {
+    id: `77777777-7777-4777-8777-77777777777${n}`,
+    ride_id: RIDE_ID,
+    address,
+    sort_order: n,
+    latitude: at.latitude,
+    longitude: at.longitude,
+    arrived_at: state.arrived || state.departed ? t : null,
+    departed_at: state.departed ? t : null,
+    created_at: t,
+  };
+}
+
+let backend: FakeSupabase;
+
+beforeEach(async () => {
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/rpc/', () => json(null));
+  router.calls.length = 0;
+  mapbox.calls.length = 0;
+  driver.current = DRIVER_AT; // the trip just started
+  useRideStore.getState().resetAll();
+  useAuthStore.getState().setUser(RIDER as never);
+  await backend.signIn(RIDER);
+});
+
+async function startTrip(stops: ReturnType<typeof stopRow>[]) {
+  backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () => json(stops));
+  useRideStore.getState().setActiveRide(ride('in_progress') as never);
+  useRideStore.getState().setRideWithDriver(withDriver('in_progress') as never);
+  useRideStore.getState().setFlowStep('active');
+  await renderScreen(RideActiveView);
+}
+
+function mapStops(): string | null {
+  return document.querySelector('[data-testid="ride-map"]')?.getAttribute('data-stops') ?? null;
+}
+
+const same = (a: { lat: number; lng: number }, b: GeoPoint) => a.lat === b.latitude && a.lng === b.longitude;
+
+describe('the ride in progress with stops', () => {
+  it('names the stop, puts it on the map and counts it in the distance and the minutes', async () => {
+    await startTrip([stopRow(1, 'Parque Central, Paseo del Prado, Habana', PARQUE_CENTRAL)]);
+
+    await waitFor(() => expect(screenText()).toContain('Parque Central, Paseo del Prado, Habana'), 3000);
+    expect(screenText()).toContain('PRÓXIMA PARADA');
+    expect(mapStops()).toBe('1');
+    // Through the stop: 5.5 km and 14 min, not the direct 4.4 km and 10 min.
+    await waitFor(() => expect(screenText()).toContain('5.5 km restantes'), 3000);
+    await waitFor(() => expect(screenText()).toContain('~14 min'), 3000);
+    expect(screenText()).not.toContain('4.4 km restantes');
+
+    // The minutes to the dropoff were asked from the driver through the stop.
+    const fromDriver = router.calls.filter((points) => same(points[0]!, DRIVER_AT));
+    expect(fromDriver.at(-1)?.map((p) => [p.lat, p.lng])).toEqual([
+      [DRIVER_AT.latitude, DRIVER_AT.longitude],
+      [PARQUE_CENTRAL.latitude, PARQUE_CENTRAL.longitude],
+      [DROPOFF.latitude, DROPOFF.longitude],
+    ]);
+    await waitFor(() => expect(mapbox.calls.at(-1)).toEqual([{ lat: PARQUE_CENTRAL.latitude, lng: PARQUE_CENTRAL.longitude }]), 3000);
+  }, 15_000);
+
+  it('with two stops and the first one done, the minutes count only the one still ahead', async () => {
+    await startTrip([
+      stopRow(1, 'Parque Central, Paseo del Prado, Habana', PARQUE_CENTRAL, { departed: true }),
+      stopRow(2, 'Malecón y Crespo', MALECON),
+    ]);
+
+    await waitFor(() => expect(screenText()).toContain('Malecón y Crespo'), 3000);
+    expect(screenText()).toContain('PARADA 1 · YA PASÓ');
+    expect(screenText()).toContain('PRÓXIMA PARADA');
+    expect(mapStops()).toBe('2');
+    // One stop ahead: 14 min, not 18.
+    await waitFor(() => expect(screenText()).toContain('~14 min'), 3000);
+    await waitFor(() => expect(mapbox.calls.at(-1)).toEqual([{ lat: MALECON.latitude, lng: MALECON.longitude }]), 3000);
+    const fromDriver = router.calls.filter((points) => same(points[0]!, DRIVER_AT));
+    expect(fromDriver.at(-1)?.map((p) => [p.lat, p.lng])).toEqual([
+      [DRIVER_AT.latitude, DRIVER_AT.longitude],
+      [MALECON.latitude, MALECON.longitude],
+      [DROPOFF.latitude, DROPOFF.longitude],
+    ]);
+  }, 15_000);
+
+  it('with three stops, lists them all in order and counts them all', async () => {
+    await startTrip([
+      stopRow(1, 'Parque Central, Paseo del Prado, Habana', PARQUE_CENTRAL),
+      stopRow(2, 'Malecón y Crespo', MALECON),
+      stopRow(3, 'Hotel Nacional, Calle O esq. 21, Vedado', HOTEL_NACIONAL),
+    ]);
+
+    await waitFor(() => expect(screenText()).toContain('Hotel Nacional, Calle O esq. 21, Vedado'), 3000);
+    const text = screenText();
+    expect(text.indexOf('Parque Central')).toBeLessThan(text.indexOf('Malecón y Crespo'));
+    expect(text.indexOf('Malecón y Crespo')).toBeLessThan(text.indexOf('Hotel Nacional'));
+    expect(mapStops()).toBe('3');
+    // 4.4 + 3 × 1.1 km; 10 + 3 × 4 min.
+    await waitFor(() => expect(screenText()).toContain('7.7 km restantes'), 3000);
+    await waitFor(() => expect(screenText()).toContain('~22 min'), 3000);
+    // There is no room for a fourth stop.
+    expect(screenText()).not.toContain('Agregar parada');
+  }, 15_000);
+});

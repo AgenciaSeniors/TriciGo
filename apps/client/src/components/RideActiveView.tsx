@@ -54,6 +54,7 @@ import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
 import { useMapDetail } from '@/hooks/useMapDetail';
 import type { GeoPoint } from '@tricigo/utils';
 import { getRouteETA } from '@/services/mapbox.service';
+import { stopsKey } from '@/lib/routeViaStops';
 
 export function RideActiveView() {
   const { t } = useTranslation('rider');
@@ -191,6 +192,8 @@ export function RideActiveView() {
     dropoffLocation: activeRide?.dropoff_location ?? null,
     rideStatus: activeRide?.status ?? null,
     estimatedDurationS: activeRide?.estimated_duration_s,
+    // TG-87: the minutes to the dropoff go through the stops still ahead.
+    pendingStops: pendingWaypointPoints,
   });
 
   // Trip progress (Uber-style progress bar during in_progress)
@@ -248,14 +251,20 @@ export function RideActiveView() {
       ? { lat: activeRide.pickup_location?.latitude ?? 0, lng: activeRide.pickup_location?.longitude ?? 0 }
       : { lat: activeRide.dropoff_location?.latitude ?? 0, lng: activeRide.dropoff_location?.longitude ?? 0 };
 
+    // TG-87: on the way to the dropoff, through the stops still ahead.
+    const toPickup = activeRide.status === 'driver_en_route' || activeRide.status === 'accepted';
+    const via = toPickup ? [] : pendingWaypointPoints.map((p) => ({ lat: p.latitude, lng: p.longitude }));
+
     const reqId = ++etaReqIdRef.current;
     getRouteETA(
       { lat: driverPosition.latitude, lng: driverPosition.longitude },
       target,
+      via,
     ).then((result) => {
       if (etaReqIdRef.current === reqId && result) setRouteETA(result);
     });
-  }, [driverPosition?.latitude, driverPosition?.longitude, activeRide?.status]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the stops by value (TG-87)
+  }, [driverPosition?.latitude, driverPosition?.longitude, activeRide?.status, stopsKey(pendingWaypointPoints)]);
 
   // Use Mapbox route ETA when available, fall back to useETA hook
   const displayEtaMinutes = routeETA?.durationMinutes ?? etaMinutes;
