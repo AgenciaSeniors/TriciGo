@@ -18,14 +18,15 @@ vi.mock('@tricigo/api', () => ({
     err instanceof Error &&
     (err as { code?: string }).code === 'rate_limited' &&
     typeof (err as { retryAfterSec?: unknown }).retryAfterSec === 'number',
+  isForeignCodesUsedUp: () => false,
   isSmsPausedError: (err: unknown) => err instanceof Error && (err as { code?: string }).code === 'sms_paused',
 }));
 
-// t(key, options) without the defaultValue, so the assertions see the key and its values.
+// t(key, options) without the defaultValue and the namespace, so the assertions see the key and its values.
 vi.mock('@tricigo/i18n', () => ({
   useTranslation: () => ({
     t: (key: string, options?: Record<string, unknown>) => {
-      const { defaultValue: _default, ...values } = options ?? {};
+      const { defaultValue: _default, ns: _ns, ...values } = options ?? {};
       return Object.keys(values).length > 0 ? `${key} ${JSON.stringify(values)}` : key;
     },
   }),

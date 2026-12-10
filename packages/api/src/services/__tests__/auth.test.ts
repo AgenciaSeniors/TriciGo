@@ -34,7 +34,7 @@ vi.mock('../../client', () => ({
 }));
 
 // Import after mock is set up
-import { authService, isAccountDeletionRefusal, isSmsPausedError, isRateLimitError } from '../auth.service';
+import { authService, isAccountDeletionRefusal, isSmsPausedError, isForeignCodesUsedUp, isRateLimitError } from '../auth.service';
 import { AppError } from '../../errors';
 
 describe('authService', () => {
@@ -93,7 +93,21 @@ describe('authService', () => {
 
       const err = await authService.sendOTP('+5355512345').catch((e) => e);
       expect(isRateLimitError(err)).toBe(true);
+      expect(isForeignCodesUsedUp(err)).toBe(false);
       expect(isSmsPausedError(err)).toBe(false);
+    });
+
+    it.each(['sendOTP', 'linkPhone'] as const)('%s tells the used-up codes for other countries from any other 429', async (send) => {
+      const ctx = new Response(
+        JSON.stringify({ error: 'Too many requests.', reason: 'foreign_daily_cap', retryAfterSec: 7200 }),
+        { status: 429, headers: { 'Retry-After': '7200' } },
+      );
+      mockFunctions.invoke.mockResolvedValue({ data: null, error: Object.assign(new Error('429'), { context: ctx }) });
+
+      const err = await authService[send]('+34612345678').catch((e) => e);
+      expect(isRateLimitError(err)).toBe(true);
+      expect(isForeignCodesUsedUp(err)).toBe(true);
+      expect(err).toMatchObject({ retryAfterSec: 7200 });
     });
 
     it('linkPhone also turns the paused answer into sms_paused', async () => {

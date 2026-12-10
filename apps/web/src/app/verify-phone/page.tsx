@@ -8,10 +8,18 @@
  */
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { authService, getSupabaseClient, isSmsPausedError } from '@tricigo/api';
-import { isValidCubanPhone, normalizeCubanPhone } from '@tricigo/utils';
+import { authService, getSupabaseClient, isRateLimitError, isSmsPausedError } from '@tricigo/api';
+import {
+  formatOtpCountdown,
+  hasOwnCountryCode,
+  isValidContactPhone,
+  normalizeContactPhone,
+  otpResendSeconds,
+  withoutCubanCode,
+} from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { useAuth } from '../providers';
+import { otpWaitText } from '@/lib/otpWaitText';
 import { loginHref, peekReturnTo, pendingProfileStep, popReturnTo } from '@/lib/loginReturn';
 import { DEMO_MODE, DEMO_DIAL_CODES, isValidDemoPhone, normalizeDemoPhone } from '@/config/demo';
 
@@ -30,6 +38,9 @@ export default function VerifyPhonePage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resendTimer, setResendTimer] = useState(0);
+  // After a 429 the number gets no new code for a while, but one from an earlier
+  // send can still be valid: offer the code step, as the login does.
+  const [offerCode, setOfferCode] = useState(false);
   // The form waits for the profile: an account that has its phone never sees it.
   const [needsPhone, setNeedsPhone] = useState(false);
 
@@ -56,13 +67,20 @@ export default function VerifyPhonePage() {
     return () => clearInterval(id);
   }, [resendTimer]);
 
+  function changePhone(value: string) {
+    // A pasted or autofilled number can bring its own +53.
+    setPhone(DEMO_MODE ? value : withoutCubanCode(value));
+    setOfferCode(false);
+    setError(null);
+  }
+
   async function handleSendCode() {
-    const valid = DEMO_MODE ? isValidDemoPhone(phone) : isValidCubanPhone(phone);
+    const valid = DEMO_MODE ? isValidDemoPhone(phone) : isValidContactPhone(phone);
     if (!valid) {
-      setError(t(DEMO_MODE ? 'auth.invalid_phone' : 'auth.cuban_mobile_invalid'));
+      setError(t(DEMO_MODE ? 'auth.invalid_phone' : 'errors.contact_phone_invalid'));
       return;
     }
-    const normalized = DEMO_MODE ? normalizeDemoPhone(phone, dialCode) : normalizeCubanPhone(phone);
+    const normalized = DEMO_MODE ? normalizeDemoPhone(phone, dialCode) : normalizeContactPhone(phone);
     setNormalizedPhone(normalized);
     setLoading(true);
     setError(null);
@@ -71,7 +89,13 @@ export default function VerifyPhonePage() {
       setStep('otp');
       setResendTimer(60);
     } catch (err) {
-      setError(isSmsPausedError(err) ? t('auth.sms_paused') : t('errors.generic', { defaultValue: 'Algo salió mal. Intenta de nuevo.' }));
+      if (isRateLimitError(err)) {
+        setResendTimer(otpResendSeconds(err.retryAfterSec));
+        setOfferCode(true);
+        setError(otpWaitText(t, err));
+      } else {
+        setError(isSmsPausedError(err) ? t('auth.sms_paused') : t('errors.generic', { defaultValue: 'Algo salió mal. Intenta de nuevo.' }));
+      }
     } finally {
       setLoading(false);
     }
@@ -115,10 +139,15 @@ export default function VerifyPhonePage() {
     if (resendTimer > 0) return;
     setError(null);
     try {
-      await authService.linkPhone(normalizedPhone || normalizeCubanPhone(phone));
+      await authService.linkPhone(normalizedPhone || normalizeContactPhone(phone));
       setResendTimer(60);
     } catch (err) {
-      setError(isSmsPausedError(err) ? t('auth.sms_paused_resend') : t('errors.generic', { defaultValue: 'Algo salió mal. Intenta de nuevo.' }));
+      if (isRateLimitError(err)) {
+        setResendTimer(otpResendSeconds(err.retryAfterSec));
+        setError(otpWaitText(t, err));
+      } else {
+        setError(isSmsPausedError(err) ? t('auth.sms_paused_resend') : t('errors.generic', { defaultValue: 'Algo salió mal. Intenta de nuevo.' }));
+      }
     }
   }
 
@@ -185,7 +214,7 @@ export default function VerifyPhonePage() {
                 <input
                   type="tel"
                   value={phone}
-                  onChange={(e) => { setPhone(e.target.value); setError(null); }}
+                  onChange={(e) => changePhone(e.target.value)}
                   placeholder="999999999"
                   className="input-base"
                   autoFocus
@@ -195,29 +224,47 @@ export default function VerifyPhonePage() {
             ) : (
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <span style={{ fontSize: '1.125rem', fontWeight: 600 }}>+53</span>
+                  {!hasOwnCountryCode(phone) && <span style={{ fontSize: '1.125rem', fontWeight: 600 }}>+53</span>}
                   <input
                     type="tel"
                     value={phone}
-                    // A pasted or autofilled number can bring its own +53.
-                    onChange={(e) => { setPhone(e.target.value.replace(/^\s*\+53\s*/, '')); setError(null); }}
+                    onChange={(e) => changePhone(e.target.value)}
                     placeholder="5XXXXXXX o 6XXXXXXX"
                     aria-label={t('auth.phone_label')}
-                    aria-describedby="verify-phone-hint"
+                    aria-describedby={hasOwnCountryCode(phone) ? 'verify-phone-hint' : undefined}
                     className="input-base"
                     autoFocus
                     style={{ flex: 1, minWidth: 0, fontSize: '1.125rem', letterSpacing: '0.05em' }}
                   />
                 </div>
-                <p id="verify-phone-hint" style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', lineHeight: 1.5, margin: '0.5rem 0 0' }}>
-                  {t('auth.cuban_mobile_only_verify')}
-                </p>
+                {hasOwnCountryCode(phone) && (
+                  <p id="verify-phone-hint" style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', lineHeight: 1.5, margin: '0.5rem 0 0' }}>
+                    {t('auth.phone_abroad_hint')}
+                  </p>
+                )}
+                <button
+                  type="button"
+                  onClick={() => changePhone(hasOwnCountryCode(phone) ? '' : '+')}
+                  style={{ background: 'none', border: 'none', padding: '0.5rem 0', color: 'var(--primary)', cursor: 'pointer', fontSize: '0.875rem', fontFamily: 'inherit' }}
+                >
+                  {t(hasOwnCountryCode(phone) ? 'auth.phone_use_cuban' : 'auth.phone_use_abroad')}
+                </button>
               </div>
             )}
             {error && <p role="alert" style={{ color: 'var(--error)', fontSize: '0.875rem', textAlign: 'center' }}>{error}</p>}
             <button onClick={handleSendCode} disabled={loading} style={btnStyle(!loading)}>
               {loading ? t('auth.sending', { defaultValue: 'Enviando...' }) : t('auth.send_code', { defaultValue: 'Enviar código' })}
             </button>
+            {offerCode && (
+              <button
+                type="button"
+                onClick={() => { setStep('otp'); setError(null); }}
+                disabled={loading}
+                style={{ background: 'none', border: 'none', color: 'var(--primary)', cursor: 'pointer', fontSize: '0.875rem', fontFamily: 'inherit' }}
+              >
+                {t('auth.have_code_enter_it')}
+              </button>
+            )}
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
@@ -247,7 +294,7 @@ export default function VerifyPhonePage() {
               style={{ background: 'none', border: 'none', color: resendTimer > 0 ? 'var(--text-tertiary)' : 'var(--primary)', cursor: resendTimer > 0 ? 'default' : 'pointer', fontSize: '0.875rem' }}
             >
               {resendTimer > 0
-                ? `${t('auth.resend_code', { defaultValue: 'Reenviar código' })} (${resendTimer}s)`
+                ? `${t('auth.resend_code', { defaultValue: 'Reenviar código' })} (${formatOtpCountdown(resendTimer)})`
                 : t('auth.resend_code', { defaultValue: 'Reenviar código' })}
             </button>
             <button

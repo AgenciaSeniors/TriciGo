@@ -1,0 +1,100 @@
+// ============================================================
+// Rider "verify your phone" (app/(auth)/verify-phone.tsx), where an account made
+// with Google or Apple adds its number: a number from another country (TG-130),
+// and what the screen says when no code is sent.
+// ============================================================
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { advance, getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto } from '@tricigo/screen-test/dom';
+import {
+  installFakeSupabase,
+  json,
+  rateLimitedResponse,
+  restRowsResponse,
+  smsSentResponse,
+  type FakeSupabase,
+} from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+import { useAuthStore } from '@/stores/auth.store';
+import VerifyPhoneScreen from '../../../app/(auth)/verify-phone';
+
+const ID = '11111111-1111-4111-8111-111111111111';
+const PHONE_FIELD = '5XXXXXXX o 6XXXXXXX';
+const SEND = 'Enviar código';
+const OFFER = () => tr('auth.have_code_enter_it');
+
+let backend: FakeSupabase;
+
+beforeEach(async () => {
+  backend = installFakeSupabase();
+  await backend.signIn({ id: ID, email: 'ana@example.com' });
+  useAuthStore.setState({ user: { id: ID, full_name: 'Ana', phone: null } as never });
+});
+
+async function sendCodeFor(phone: string) {
+  await typeInto(getField(PHONE_FIELD), phone);
+  await press(getButton(SEND));
+}
+
+describe('rider verify-phone', () => {
+  it('confirms and saves a number from another country', async () => {
+    const saved: unknown[] = [];
+    backend.onFunction('send-sms-otp', () => smsSentResponse());
+    backend.onFunction('link-phone', () => json({ success: true }));
+    backend.onPath('/rest/v1/users', (req) => {
+      if (req.method === 'PATCH') saved.push(req.body);
+      return restRowsResponse(req, [{ id: ID, full_name: 'Ana', phone: '+34612345678' }]);
+    });
+    await renderScreen(VerifyPhoneScreen);
+
+    await press(getButton(tr('auth.phone_use_abroad')));
+    expect(screenText()).not.toContain('+53');
+    await sendCodeFor('+34 612 345 678');
+    await typeInto(getField('000000'), '123456');
+    await press(getButton(tr('auth.verify')));
+
+    expect(backend.calls('send-sms-otp').map((c) => c.body)).toEqual([{ phone: '+34612345678' }]);
+    expect(backend.calls('link-phone').map((c) => c.body)).toEqual([{ phone: '+34612345678', code: '123456' }]);
+    expect(saved).toEqual([expect.objectContaining({ phone: '+34612345678' })]);
+  });
+
+  it('a pasted +53 stays out of the field, and the number is Cuban', async () => {
+    backend.onFunction('send-sms-otp', () => smsSentResponse());
+    await renderScreen(VerifyPhoneScreen);
+    await typeInto(getField(PHONE_FIELD), '+53 50000001');
+    expect(getField(PHONE_FIELD).value).toBe('50000001');
+    await press(getButton(SEND));
+    expect(backend.calls('send-sms-otp').map((c) => c.body)).toEqual([{ phone: '+5350000001' }]);
+  });
+
+  it.each([
+    ['foreign_daily_cap', 'auth.foreign_codes_used_up_hours'],
+    [undefined, 'auth.otp_rate_limited_wait_hours'],
+  ])('after a 429 (%s) it says the wait, and a code that already arrived can be typed', async (reason, key) => {
+    vi.useFakeTimers({ now: new Date('2026-12-10T15:00:00Z') });
+    backend.onFunction('send-sms-otp', () => rateLimitedResponse(2 * 3600, reason));
+    await renderScreen(VerifyPhoneScreen);
+    await sendCodeFor('+34612345678');
+    expect(screenText()).toContain(tr(key, { count: 2 }));
+    expect(screenText()).not.toContain(tr('errors.generic'));
+
+    await press(getButton(OFFER()));
+    const resend = getButton(/Reenviar código/);
+    expect(resend.textContent).toContain('2:00:00');
+    expect(isDisabled(resend)).toBe(true);
+    await advance(60_000);
+    expect(getButton(/Reenviar código/).textContent).toContain('1:59:00');
+  });
+
+  it('changing the number takes the message and the offer away', async () => {
+    backend.onFunction('send-sms-otp', () => rateLimitedResponse(2 * 3600, 'foreign_daily_cap'));
+    await renderScreen(VerifyPhoneScreen);
+    await sendCodeFor('+34612345678');
+    expect(queryAllButtons(OFFER())).toHaveLength(1);
+
+    await press(getButton(tr('auth.phone_use_cuban')));
+    expect(queryAllButtons(OFFER())).toHaveLength(0);
+    expect(screenText()).not.toContain(tr('auth.foreign_codes_used_up_hours', { count: 2 }));
+    expect(screenText()).toContain('+53');
+  });
+});

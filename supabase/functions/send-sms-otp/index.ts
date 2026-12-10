@@ -129,15 +129,18 @@ function getCorsHeaders(req: Request) {
 // Normalize a phone to E.164, applying Cuban ETECSA rules for local inputs.
 // Mirrors @tricigo/utils normalizeCubanPhone / _normalize_cuban_phone (00487)
 // — kept inline because Deno Edge Functions can't import @tricigo/utils.
+// A number with "+" brings its country code, so it is never read as a local one:
+// "+500 51234" (Falkland Islands) was texted as the Cuban mobile +53 5005 1234.
 function normalizePhone(raw: string): string {
-  const cleaned = raw.replace(/[\s\-()]/g, '');
+  const cleaned = raw.replace(/[\s\-().]/g, '');
+  if (cleaned.startsWith('+')) return cleaned;
   const digits = cleaned.replace(/\D/g, '');
   // Bare Cuban local mobile: 8 digits starting with 5 (legacy) or 6 (new 63/64)
   if (/^[56]\d{7}$/.test(digits)) return `+53${digits}`;
   // Cuban country code without +: 53 + 8-digit subscriber number
   if (/^53\d{8}$/.test(digits)) return `+${digits}`;
-  // Otherwise treat as already-international E.164; just ensure a leading +
-  return cleaned.startsWith('+') ? cleaned : `+${cleaned}`;
+  // Otherwise treat as already-international E.164; just add the +
+  return `+${cleaned}`;
 }
 
 // Every phone follows one flow: generate a 6-digit code, store it in
@@ -200,6 +203,17 @@ Deno.serve(async (req) => {
     if (normalizedPhone.startsWith('+53') && !/^\+53[56]\d{7}$/.test(normalizedPhone)) {
       return new Response(
         JSON.stringify({ error: 'Invalid Cuban phone. Use +53 5XXXXXXX or +53 6XXXXXXX.' }),
+        { status: 400, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } },
+      );
+    }
+
+    // A number from abroad with 8 digits that start with 5 or 6 (Falkland Islands,
+    // Cook Islands, Tuvalu) gets no code. GoTrue stores it without "+", and
+    // _normalize_cuban_phone and find_user_by_phone would then take it for the Cuban
+    // mobile +53 and those digits: someone else's number (TG-130).
+    if (/^\+[56]\d{7}$/.test(normalizedPhone)) {
+      return new Response(
+        JSON.stringify({ error: 'Numbers of this length are not supported.' }),
         { status: 400, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } },
       );
     }
@@ -359,7 +373,21 @@ Deno.serve(async (req) => {
         await giveBack(`send-sms-otp:phone:${normalizedPhone}`, PHONE_WINDOW_MS);
         await giveBack(otpSendDayKey(normalizedPhone), OTP_DAY_MS);
         await releaseLock();
-        return rateLimitResponse(rlForeign.retryAfterMs, getCorsHeaders(req));
+        // The same 429 as the other limits plus `reason`, so the app can say it is the day's
+        // cap for other countries and not this number's (isForeignCodesUsedUp in @tricigo/api).
+        const retryAfterSec = Math.ceil(rlForeign.retryAfterMs / 1000);
+        return new Response(
+          JSON.stringify({ error: 'Too many requests. Try again later.', reason: 'foreign_daily_cap', retryAfterSec }),
+          {
+            status: 429,
+            headers: {
+              ...getCorsHeaders(req),
+              'Content-Type': 'application/json',
+              'Retry-After': String(retryAfterSec),
+              'Access-Control-Expose-Headers': 'Retry-After',
+            },
+          },
+        );
       }
     }
 

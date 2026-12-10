@@ -6,16 +6,27 @@ import Toast from 'react-native-toast-message';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { Input } from '@tricigo/ui/Input';
+import { PhoneCountrySwitch } from '@tricigo/ui/PhoneCountrySwitch';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
-import { authService, isSmsPausedError } from '@tricigo/api';
-import { isValidCubanPhone, normalizeCubanPhone, isValidOTP, triggerHaptic } from '@tricigo/utils';
+import { authService, isRateLimitError, isSmsPausedError } from '@tricigo/api';
+import {
+  formatOtpCountdown,
+  hasOwnCountryCode,
+  isValidContactPhone,
+  isValidOTP,
+  normalizeContactPhone,
+  otpResendSeconds,
+  triggerHaptic,
+  withoutCubanCode,
+} from '@tricigo/utils';
 import { DEMO_MODE, DEMO_DIAL_CODES, isValidDemoPhone, normalizeDemoPhone } from '@/config/demo';
 import { colors, darkColors } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { useTokens } from '@/hooks/useTokens';
 import { SwitchAccountFooter } from '@/components/auth/SwitchAccountFooter';
+import { otpWaitText } from '@/lib/otpWaitText';
 
 type Step = 'phone' | 'otp';
 
@@ -43,6 +54,15 @@ export default function VerifyPhoneScreen() {
   const [error, setError] = useState('');
   const [resendTimer, setResendTimer] = useState(0);
   const [normalizedPhone, setNormalizedPhone] = useState('');
+  // After a 429 the number gets no new code for a while, but one from an earlier
+  // send can still be valid: offer the code step, as the login does.
+  const [offerCode, setOfferCode] = useState(false);
+
+  const changePhone = (v: string) => {
+    setPhone(DEMO_MODE ? v : withoutCubanCode(v));
+    setOfferCode(false);
+    if (error) setError('');
+  };
 
   // The name captured from the Apple credential is written right after the
   // token exchange, which can land after this screen has mounted. Adopt it
@@ -68,15 +88,15 @@ export default function VerifyPhoneScreen() {
 
   const handleSendCode = async () => {
     setError('');
-    const isValid = DEMO_MODE ? isValidDemoPhone(phone) : isValidCubanPhone(phone);
+    const isValid = DEMO_MODE ? isValidDemoPhone(phone) : isValidContactPhone(phone);
     if (!isValid) {
-      setError(t('auth.invalid_phone'));
+      setError(t(DEMO_MODE ? 'auth.invalid_phone' : 'errors.contact_phone_invalid'));
       return;
     }
 
     const normalized = DEMO_MODE
       ? normalizeDemoPhone(phone, dialCode)
-      : normalizeCubanPhone(phone);
+      : normalizeContactPhone(phone);
     setNormalizedPhone(normalized);
     setLoading(true);
     try {
@@ -85,7 +105,13 @@ export default function VerifyPhoneScreen() {
       setStep('otp');
       setResendTimer(60);
     } catch (err) {
-      setError(isSmsPausedError(err) ? t('auth.sms_paused') : t('errors.generic'));
+      if (isRateLimitError(err)) {
+        setResendTimer(otpResendSeconds(err.retryAfterSec));
+        setOfferCode(true);
+        setError(otpWaitText(t, err));
+      } else {
+        setError(isSmsPausedError(err) ? t('auth.sms_paused') : t('errors.generic'));
+      }
     } finally {
       setLoading(false);
     }
@@ -144,7 +170,12 @@ export default function VerifyPhoneScreen() {
         visibilityTime: 2500,
       });
     } catch (err) {
-      setError(isSmsPausedError(err) ? t('auth.sms_paused_resend') : t('errors.generic'));
+      if (isRateLimitError(err)) {
+        setResendTimer(otpResendSeconds(err.retryAfterSec));
+        setError(otpWaitText(t, err));
+      } else {
+        setError(isSmsPausedError(err) ? t('auth.sms_paused_resend') : t('errors.generic'));
+      }
     }
   };
 
@@ -196,7 +227,7 @@ export default function VerifyPhoneScreen() {
                       {DEMO_DIAL_CODES.find((d) => d.code === dialCode)?.emoji ?? '🏳️'} {dialCode}
                     </Text>
                   </Pressable>
-                ) : (
+                ) : hasOwnCountryCode(phone) ? null : (
                   <View className="bg-neutral-100 dark:bg-neutral-800 rounded-xl px-3 py-3.5 flex-row items-center">
                     <Text variant="body" className="font-semibold">🇨🇺 +53</Text>
                   </View>
@@ -206,11 +237,13 @@ export default function VerifyPhoneScreen() {
                     placeholder={DEMO_MODE ? '999999999' : '5XXXXXXX o 6XXXXXXX'}
                     keyboardType="phone-pad"
                     value={phone}
-                    onChangeText={setPhone}
+                    onChangeText={changePhone}
+                    accessibilityLabel={t('auth.phone_input_label')}
                     autoFocus
                   />
                 </View>
               </View>
+              {DEMO_MODE ? null : <PhoneCountrySwitch phone={phone} onSwitch={changePhone} />}
 
               {/* Dial-code picker (demo mode only) */}
               {DEMO_MODE && dialPickerOpen && (
@@ -279,6 +312,17 @@ export default function VerifyPhoneScreen() {
                 size="lg"
                 className="mt-2"
               />
+
+              {offerCode ? (
+                <Button
+                  title={t('auth.have_code_enter_it')}
+                  variant="ghost"
+                  onPress={() => { setStep('otp'); setError(''); }}
+                  disabled={loading}
+                  fullWidth
+                  className="mt-2"
+                />
+              ) : null}
             </>
           ) : (
             <>
@@ -324,7 +368,7 @@ export default function VerifyPhoneScreen() {
               />
 
               <Button
-                title={resendTimer > 0 ? `${t('auth.resend_code')} (${resendTimer}s)` : t('auth.resend_code')}
+                title={resendTimer > 0 ? `${t('auth.resend_code')} (${formatOtpCountdown(resendTimer)})` : t('auth.resend_code')}
                 variant="ghost"
                 onPress={handleResend}
                 disabled={resendTimer > 0}
@@ -344,10 +388,9 @@ export default function VerifyPhoneScreen() {
           )}
 
           {/* Escape hatch (Apple Guideline 2.1 / HIG escape-routes): a user who
-              signed in with Google/Apple lands here with no phone, and in
-              production the input only accepts +53 — so a non-Cuban reviewer
-              can't send a code, can't skip, and the RootNavigator guard bounces
-              them back if they try to leave. Without this they're trapped.
+              signed in with Google/Apple lands here with no phone, can't skip,
+              and the RootNavigator guard bounces them back if they try to leave.
+              Without this, whoever can't get a code is trapped.
               Reuses the same logout footer as complete-profile. */}
           <SwitchAccountFooter />
         </View>
