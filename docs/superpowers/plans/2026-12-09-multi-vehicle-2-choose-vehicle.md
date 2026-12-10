@@ -153,7 +153,7 @@ SELECT count(*) FILTER (WHERE NOT v.is_active) AS will_be_removed,
 
 - [x] **Step 3: `supabase/tests/00740/reapply.sh`** — after the apps used the migration (a vehicle added and approved, a document uploaded before a vehicle), a second application changes no row of `vehicles`, `driver_documents` or `admin_actions`; the control without the first-application guard removes the added vehicle:
 
-- [x] **Step 4: Run them.** `negative.sh` → 14 `ok` (12 when written; N13 and N14 came with the access review); `race.sh` → `ok` R1 to R5, R7 and five `ok R6` (four when written; R7 came with the code review); `reapply.sh` → `ok A1`, `ok A2`; each exit 0.
+- [x] **Step 4: Run them.** `negative.sh` → 14 `ok` (12 when written; N13 and N14 came with the access review); `race.sh` → `ok` R1 to R5, R7 to R9 and seven `ok R6` (four when written; R7 to R9 came with the code review); `reapply.sh` → `ok A1`, `ok A2`; each exit 0.
 - [x] **Step 5: Commit** `test(db): 00740 self-checks, plate races and a second application`.
 
 ### Task 4: Shared packages
@@ -261,12 +261,13 @@ The cross-review of the whole branch (60 files, 648,747 characters of diff) ende
 - Choosing a vehicle and accepting an offer at the same instant cannot both succeed for the same driver: choosing requires being offline and accepting requires being online.
 - The driver page's "Documentos" section shows the newest document of each type across all his vehicles; each vehicle's own documents are under "Vehículos".
 - A passenger of a ride still reads the vehicle's `review_status`, `reviewed_at`, `has_plate` and `plate_key` (00713): states, no text, and he already saw the plate.
-- The review token includes removed vehicles of other accounts with the same plate: a removal there makes the card stale, and the panel reloads it.
+- A card goes stale when another account with the same plate removes its vehicle, chooses another or changes its name: the panel reloads it. Names and phones are in the token but not locked: one changed in the instant of the decision is a change made after it.
+- Approving a driver locks his profile and then his vehicle, and an edit of that vehicle by him locks them the other way: at the same instant, Postgres cancels one of the two after a second and it has to be repeated.
 - A note stays in `vehicle_review_notes` after the vehicle is approved again; it is shown only while the vehicle is rejected.
 
 ### The rehearsal now
 
-RED 27 failures (the 20 of before and T16 to T22); GREEN, applied twice; CRLF; `negative.sh` 14; `race.sh` R1 to R7; `reapply.sh` A1 and A2. After merging master on 2026-12-10, vitest: `@tricigo/api` 2779 of 2780 (`google.test.ts`, TG-105, fails on Windows only: it looks for `
+RED 28 failures (the 20 of before and T16 to T23); GREEN, applied twice; CRLF; `negative.sh` 14; `race.sh` R1 to R9; `reapply.sh` A1 and A2. After merging master on 2026-12-10, vitest: `@tricigo/api` 2779 of 2780 (`google.test.ts`, TG-105, fails on Windows only: it looks for `
 ` in files checked out with CRLF) and `@tricigo/utils` 1788.
 
 ## Plan review
@@ -289,3 +290,7 @@ Work id `multi-vehicle-2-plan` (`cross-plan-tricigo`: Claude Code wrote the plan
 PR 1, work id `multi-vehicle-2-server` (`cross-review-tricigo`: Claude Code wrote it, Codex reviews it).
 
 - **An attempt on 2026-12-10 ended without a verdict**, so it does not count as a round: OpenAI's content filter stopped the reviewer. It was running a case of its own, which was repeated here and is a real race: approving a driver confirmed his plate while another account was registering the same one, because the approval did not take the plate's lock. The state was the one of approving first, but the other account's registration sent no notice. `driver_profiles_approve_vehicle` takes the lock now: the approval waits for the registration and leaves the plate for a reviewer to confirm. `race.sh` R7 and its control in R6.
+- **Round 1 (2026-12-10): BLOQUEADO**, one blocker.
+  - **B1.** The card showed whether another account with the same plate works with that vehicle and is online, and the token covered neither: after the other account connected, the old card still confirmed the plate. Reproduced here for the chosen vehicle (T23a). The cause was that the token listed its fields apart from the card, so the two could differ. Now one function builds the card (`_vehicle_review_card`) and the token is the md5 of the whole card, plus every column of the vehicle, its documents and the license.
+  - Same class: the name of the other account (T23d) and the status of the driver (T23e) were shown and not covered either. Choosing, removing, reviewing and confirming a vehicle did not take its plate's lock, so a change in flight during the decision was not seen: `vehicles_after_write` takes the lock for every change that another account's card shows (`race.sh` R8 and its control). Choosing changes two vehicles, so it takes both plates' locks in one order (R9 and its control); all the locks go through `_vehicle_plate_lock`.
+  - Presence left the card instead of entering the token: it changes with every connection and every drop of the app, so a card bound to it would be refused with nothing new to look at, and it decides nothing, because the server checks at the decision that the plate is not online in another account (`plate_in_use_elsewhere`, T7f, R2 to R4). T23f and T23g. The panel of PR 2 loses its online marks.
