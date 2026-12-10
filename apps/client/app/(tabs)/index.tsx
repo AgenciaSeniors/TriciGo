@@ -5017,7 +5017,7 @@ function ReviewingView() {
           <Text variant="bodySmall" color="secondary" className="ml-2">
             {t('home.eta_with_clock', {
               minutes: Math.ceil(fareEstimate.estimated_duration_s / 60),
-              time: formatArrivalTime(Math.ceil(fareEstimate.estimated_duration_s / 60), new Date(serverNowMs())),
+              time: formatArrivalTime(Math.ceil(fareEstimate.estimated_duration_s / 60)),
               defaultValue: '~{{minutes}} min · llega ~{{time}}',
             })}
           </Text>

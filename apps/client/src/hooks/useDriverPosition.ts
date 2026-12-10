@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
-import { getSupabaseClient } from '@tricigo/api';
+import { getSupabaseClient, serverNowMs } from '@tricigo/api';
 import {
   cacheDriverPosition,
   getCachedDriverPosition,
@@ -220,7 +220,7 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
           }
           return;
         }
-        const recordedAt = row.recorded_at ? new Date(row.recorded_at).getTime() : Date.now();
+        const recordedAt = row.recorded_at ? new Date(row.recorded_at).getTime() : serverNowMs();
         const pos: DriverPosition = {
           latitude: row.latitude,
           longitude: row.longitude,
@@ -237,7 +237,7 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
             lat: pos.latitude.toFixed(5),
             lng: pos.longitude.toFixed(5),
             hdg: pos.heading,
-            age_s: Math.round((Date.now() - (recordedAt || Date.now())) / 1000),
+            age_s: Math.round((serverNowMs() - recordedAt) / 1000),
           });
         }
         // BUG-271: relaxed dedup — only skip if EXACT same recordedAt timestamp

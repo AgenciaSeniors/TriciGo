@@ -1,10 +1,6 @@
 import { useEffect, useRef, useMemo, useState } from 'react';
-import { projectPointOnPolyline, formatArrivalTime } from '@tricigo/utils';
-import { serverNowMs } from '@tricigo/api/serverClock';
+import { estimateTripProgress, formatArrivalTime } from '@tricigo/utils';
 import type { GeoPoint } from '@tricigo/utils';
-// projectPointOnPolyline is no longer used here (estimateTripProgress projects);
-// the line above stays as it was so the open R9-04 change to these imports merges.
-import { estimateTripProgress } from '@tricigo/utils';
 
 interface UseTripProgressParams {
   driverLocation: GeoPoint | null;
@@ -221,9 +217,7 @@ export function useTripProgress({
       distanceRemainingM: remainingM,
       distanceRemainingKm: remainingM != null ? (remainingM / 1000).toFixed(1) : null,
       etaMinutes: scaledEta,
-      // The server's clock, not the phone's: a phone set an hour ahead by hand
-      // (common in Cuba since 2026-11-01) showed every arrival an hour late (R9-04).
-      arrivalTime: scaledEta != null && scaledEta > 0 ? formatArrivalTime(scaledEta, new Date(serverNowMs())) : null,
+      arrivalTime: scaledEta != null && scaledEta > 0 ? formatArrivalTime(scaledEta) : null,
       routeTravelledFraction: progress.routeTravelledFraction,
       isActive: true,
     };

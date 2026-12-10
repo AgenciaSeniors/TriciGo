@@ -13,11 +13,13 @@
 // OSRM routes and the Mapbox ETA.
 // ============================================================
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
-import { haversineDistance, type GeoPoint, type TripRoute } from '@tricigo/utils';
+import { installServerClock } from '@tricigo/api';
+import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
+import { formatArrivalTime, haversineDistance, setClockSource, type GeoPoint, type TripRoute } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { RideActiveView } from '@/components/RideActiveView';
@@ -344,6 +346,40 @@ describe('during the trip, as the review of #1390 found it', () => {
     expect(screenText()).toContain('0%');
     expect(screenText()).not.toMatch(/[1-9]\d?%/);
   }, 20_000);
+});
+
+// Since 2026-11-01 many phones in Cuba are set an hour ahead by hand: the clock
+// looks right, but the phone's UTC is an hour ahead of the server's.
+describe('on a phone set an hour ahead (R9-04)', () => {
+  const HOUR = 60 * 60_000;
+  const serverNow = () => Date.now() - HOUR;
+
+  beforeEach(() => {
+    installServerClock(); // what app/_layout.tsx does at startup
+    noteServerDate(new Date(serverNow()).toUTCString(), Date.now());
+  });
+  afterEach(() => {
+    resetServerClock();
+    setClockSource(null);
+  });
+
+  it('a position from a moment ago is not "Posición desactualizada"; one from two minutes ago is', async () => {
+    await startAt('driver_en_route', { ...point(3), recordedAt: serverNow() - 5_000 } as GeoPoint);
+    await waitFor(() => expect(screenText()).toContain('min'), 3000);
+    expect(screenText()).not.toContain('Posición desactualizada');
+
+    await moveDriver({ ...point(2.9), recordedAt: serverNow() - 120_000 } as GeoPoint);
+    await waitFor(() => expect(screenText()).toContain('Posición desactualizada'), 3000);
+  }, 15_000);
+
+  it('the arrival time is the server\'s, not an hour later', async () => {
+    mapbox.toDropoffMin = 9;
+    await startAt('in_progress', point(3));
+    await waitFor(() => expect(screenText()).toContain('~9 min'), 3000);
+    const at = (ms: number) => [0, 1].map((late) => formatArrivalTime(9, new Date(ms - late * 60_000)));
+    expect(at(serverNow()).some((time) => screenText().includes(time))).toBe(true);
+    expect(at(Date.now()).some((time) => screenText().includes(time))).toBe(false);
+  }, 15_000);
 });
 
 describe('scrolling the panel', () => {

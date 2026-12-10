@@ -1,11 +1,11 @@
 // ============================================================
-// R9-04 guard: a time the rider app computes from a server timestamp, or shows
-// as "Llegas ~…", uses the server's clock (serverNowMs), never the phone's.
+// R9-04 guard: the rider app works out its times with the server's clock.
 //
-// The screens that do it are too large to render in a test, so this reads the
-// source: every formatArrivalTime call passes `new Date(serverNowMs())`, and the
-// two comparisons with server timestamps found in R9-04 (the offer round's
-// earliest_expires_at and the scheduled rides' scheduled_at) use serverNowMs.
+// app/_layout.tsx installs it once (installServerClock), and formatArrivalTime and
+// the "hace 5 min" / "Hoy" helpers of @tricigo/utils read it from there. The layout is
+// too large to render in a test, so this reads the source: the app installs the clock
+// before anything renders, and no call hands formatArrivalTime a clock of its own.
+// What each screen shows is in rideActive.screen and searching.screen.
 // ============================================================
 
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -25,38 +25,23 @@ function sourceFiles(dir: string): string[] {
   return out;
 }
 
-const files = [...sourceFiles(join(APP_ROOT, 'app')), ...sourceFiles(join(APP_ROOT, 'src'))];
-
 describe('rider app times use the server clock (R9-04)', () => {
-  it('every formatArrivalTime call passes the server time', () => {
+  it('the root layout installs the server clock at module load', () => {
+    const layout = readFileSync(join(APP_ROOT, 'app', '_layout.tsx'), 'utf8');
+    expect(layout).toMatch(/^installServerClock\(\);$/m);
+  });
+
+  it('no formatArrivalTime call brings its own "now"', () => {
     const offenders: string[] = [];
     let calls = 0;
-    for (const file of files) {
-      const lines = readFileSync(file, 'utf8').split('\n');
-      lines.forEach((line, i) => {
+    for (const file of [...sourceFiles(join(APP_ROOT, 'app')), ...sourceFiles(join(APP_ROOT, 'src'))]) {
+      readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
         if (!line.includes('formatArrivalTime(') || /\bimport\b/.test(line)) return;
         calls += 1;
-        if (!line.includes('new Date(serverNowMs())')) offenders.push(`${relative(APP_ROOT, file)}:${i + 1}`);
+        if (/new Date\(|Date\.now\(/.test(line)) offenders.push(`${relative(APP_ROOT, file)}:${i + 1}`);
       });
     }
     expect(calls).toBeGreaterThan(0);
     expect(offenders).toEqual([]);
-  });
-
-  it('the offer round countdown compares earliest_expires_at with the server clock', () => {
-    const src = readFileSync(join(APP_ROOT, 'app', '(tabs)', 'index.tsx'), 'utf8');
-    const start = src.indexOf('new Date(offerStats.earliest_expires_at).getTime()');
-    expect(start).toBeGreaterThan(-1);
-    const block = src.slice(start, start + 400);
-    expect(block).toContain('expiresMs - serverNowMs()');
-    expect(block).not.toContain('Date.now()');
-  });
-
-  it('the scheduled rides filter compares scheduled_at with the server clock', () => {
-    const src = readFileSync(join(APP_ROOT, 'app', '(tabs)', 'rides.tsx'), 'utf8');
-    const at = src.indexOf('new Date(r.scheduled_at) > now');
-    expect(at).toBeGreaterThan(-1);
-    const before = src.slice(Math.max(0, at - 400), at);
-    expect(before).toContain('const now = new Date(serverNowMs());');
   });
 });

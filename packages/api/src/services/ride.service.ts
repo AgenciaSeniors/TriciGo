@@ -1853,7 +1853,8 @@ export const rideService = {
       .eq('customer_id', userId)
       .eq('is_scheduled', true)
       .eq('status', 'searching')
-      .gt('scheduled_at', new Date().toISOString())
+      // The server's clock: a phone an hour ahead (R9-04) lost the next hour's rides.
+      .gt('scheduled_at', new Date(serverNowMs()).toISOString())
       .order('scheduled_at', { ascending: true });
     if (error) throw error;
     return (data ?? []) as Ride[];

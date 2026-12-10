@@ -435,8 +435,11 @@ export function RideActiveView() {
   // GPS-fix timestamp (recordedAt) so a driver who goes offline mid-ride (the
   // position freezes but isCached stays false after the first poll) still trips
   // the banner. Falls back to the cached timestamp when there's no live recordedAt.
+  // The fix's time is compared with the server's clock, not this phone's: one set an
+  // hour ahead by hand called every position an hour old (R9-04). cachedAt is this
+  // phone's own time, so it is measured with this phone's clock.
   const positionAgeMs = driverPosition?.recordedAt != null
-    ? Date.now() - driverPosition.recordedAt
+    ? serverNowMs() - driverPosition.recordedAt
     : (driverPosState.isCached && driverPosState.cachedAt
         ? Date.now() - new Date(driverPosState.cachedAt).getTime()
         : null);
@@ -1484,7 +1487,7 @@ export function RideActiveView() {
                     ? t('ride.distance_eta_clock', {
                         distance: displayDistanceKm !== null ? displayDistanceKm.toFixed(1) : (haversineDistance(driverPosition, activeRide.pickup_location) / 1000).toFixed(1),
                         eta: displayEtaMinutes,
-                        time: formatArrivalTime(displayEtaMinutes, new Date(serverNowMs())),
+                        time: formatArrivalTime(displayEtaMinutes),
                       })
                     : t('ride.eta_driver_arriving', { minutes: displayEtaMinutes })
               }

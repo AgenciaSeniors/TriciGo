@@ -5,14 +5,15 @@
 // (Android kept the old DST rule). Their wall clock looks right but their UTC
 // time is an hour ahead, so "Llegas ~2:28 a. m." showed with the clock at 1:27.
 // serverNowMs() (packages/api/src/serverClock.ts) corrects for that with the
-// Date header of every Supabase response; useTripProgress has to use it.
+// Date header of every Supabase response, and installServerClock() (app/_layout.tsx)
+// hands it to formatArrivalTime and the other helpers of @tricigo/utils.
 // ============================================================
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderScreen, screenText } from '@tricigo/screen-test/dom';
-import { formatArrivalTime } from '@tricigo/utils';
-import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
+import { formatArrivalTime, setClockSource } from '@tricigo/utils';
+import { installServerClock, noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
 import { useTripProgress } from '../useTripProgress';
 
 const SERVER_NOW = Date.parse('2026-12-04T05:27:00Z'); // 1:27 a. m. in Havana
@@ -33,11 +34,13 @@ describe('useTripProgress arrival time', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(PHONE_NOW);
+    installServerClock();
     // A Supabase response carried the server's time.
     noteServerDate(new Date(SERVER_NOW).toUTCString(), PHONE_NOW);
   });
   afterEach(() => {
     resetServerClock();
+    setClockSource(null);
     vi.useRealTimers();
     document.body.innerHTML = '';
   });

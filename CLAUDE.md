@@ -130,6 +130,7 @@ TriciGo opera en Cuba. Tener en cuenta:
 - **Idioma:** Español neutro. La UI también soporta inglés/francés/portugués/guaraní para turistas (archivos en `packages/i18n/src/locales/`), pero el tono principal es español cubano neutro — profesional, claro, sin modismos fuertes.
 - **Moneda:** CUP (Peso cubano). Usar `formatCUP` de `@tricigo/utils`.
 - **Zona horaria:** `America/Havana` (CUT, UTC−5 / UTC−4 en horario de verano). Persistir UTC internamente, formatear con `Intl.DateTimeFormat('es', { timeZone: 'America/Havana' })` al mostrar.
+- **El reloj del teléfono puede estar una hora adelantado.** Android tiene la regla vieja de Cuba desde el 2026-11-01 y mucha gente adelantó la hora a mano: el reloj se ve bien, pero su UTC va una hora adelante. Lo que se calcula a partir de "ahora" o se compara con una hora del servidor usa `serverNowMs()` (`@tricigo/api`) o `clockNowMs()` (`@tricigo/utils`), nunca `Date.now()`. `formatArrivalTime`, `formatTimestamp(…, 'relative')`, `getRelativeTime` y `getRelativeDay` ya lo leen, porque la app del pasajero y la web llaman a `installServerClock()` al arrancar (QA R9-04). Dos horas del propio teléfono (una caché, una cola) se comparan con `Date.now()`, y el vencimiento de la sesión también (`clockSafeAuth.ts`).
 - **Direcciones:** Formato cubano (calle entre cross-streets, número, municipio). Ver utilidades en `packages/utils/src/geo.ts`.
 
 ## Idioma de comunicación
