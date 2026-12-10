@@ -94,6 +94,16 @@ describe('startWebAnalytics', () => {
     expect(load).not.toHaveBeenCalled();
   });
 
+  it('until it is told who is signed in it loads nothing', async () => {
+    vi.resetModules();
+    const page = await import('../lib/webAnalytics'); // A page that has just opened.
+    expect(await page.startWebAnalytics(load)).toBe(false);
+    expect(load).not.toHaveBeenCalled();
+    page.setAnalyticsAccount(null);
+    expect(await page.startWebAnalytics(load)).toBe(true);
+    page.stopWebAnalytics();
+  });
+
   it('loads PostHog once, with no autocapture, recording, external scripts or flags', async () => {
     expect(await startWebAnalytics(load)).toBe(true);
     expect(await startWebAnalytics(load)).toBe(true);
