@@ -931,6 +931,7 @@
     "note_wallet_short": "If your balance is not enough, the difference is paid in cash.",
     "note_estimate": "Estimated amount: waiting at the pickup or a new stop can raise it.",
     "note_estimate_end": "Estimated amount: waiting at the pickup can add to it. The exact total shows when the trip is closed.",
-    "note_estimate_closed": "Estimated amount: the exact total has not reached the app yet."
+    "note_estimate_closed": "Estimated amount: the exact total has not reached the app yet.",
+    "note_tip_wallet": "The tip, {{amount}}, was charged to your balance."
   }
 }

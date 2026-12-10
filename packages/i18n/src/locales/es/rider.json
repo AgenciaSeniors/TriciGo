@@ -931,6 +931,7 @@
     "note_wallet_short": "Si tu saldo no alcanza, la diferencia se paga en efectivo.",
     "note_estimate": "Monto estimado: la espera en la recogida o una parada nueva pueden subirlo.",
     "note_estimate_end": "Monto estimado: puede sumar la espera en la recogida. El total exacto aparece cuando se cierra el viaje.",
-    "note_estimate_closed": "Monto estimado: el total exacto todavía no llegó a la app."
+    "note_estimate_closed": "Monto estimado: el total exacto todavía no llegó a la app.",
+    "note_tip_wallet": "La propina, {{amount}}, se cobró de tu saldo."
   }
 }

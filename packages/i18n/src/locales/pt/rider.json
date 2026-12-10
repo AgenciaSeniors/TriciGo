@@ -931,6 +931,7 @@
     "note_wallet_short": "Se seu saldo não for suficiente, a diferença é paga em dinheiro.",
     "note_estimate": "Valor estimado: a espera no embarque ou uma parada nova podem aumentá-lo.",
     "note_estimate_end": "Valor estimado: a espera no embarque pode somar. O total exato aparece quando a viagem é encerrada.",
-    "note_estimate_closed": "Valor estimado: o total exato ainda não chegou ao app."
+    "note_estimate_closed": "Valor estimado: o total exato ainda não chegou ao app.",
+    "note_tip_wallet": "A gorjeta, {{amount}}, foi cobrada do seu saldo."
   }
 }

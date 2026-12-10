@@ -283,6 +283,18 @@ describe('the end of the ride says what the app knows', () => {
     expect(paymentLine().textContent).toBe(rt('ride_payment.closed_mixed', { wallet: trc(1000), cash: cup(544) }));
   });
 
+  it('a tip is charged to the balance (add_tip), not added to the cash', async () => {
+    await showComplete(closed({ final_fare_cup: 1544, final_fare_trc: 1544, tip_amount: 100 }));
+    const text = paymentLine().textContent ?? '';
+    expect(text).toContain(rt('ride_payment.closed_cash', { amount: cup(1544) }));
+    expect(text).toContain(rt('ride_payment.note_tip_wallet', { amount: trc(100) }));
+  });
+
+  it('a ride support moved to disputed before it was charged says nothing about paying', async () => {
+    await showActive(ride('disputed'));
+    expect(document.querySelector('[data-testid="ride-payment-line"]')).toBeNull();
+  });
+
   it('company: charged to the company', async () => {
     await showComplete(closed({ payment_method: 'corporate', final_fare_cup: 1544, final_fare_trc: 1544 }));
     expect(paymentLine().textContent).toBe(rt('ride_payment.closed_corporate', { amount: cup(1544) }));

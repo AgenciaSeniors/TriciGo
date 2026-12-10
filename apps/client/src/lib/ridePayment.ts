@@ -48,6 +48,11 @@ export interface RidePaymentView {
   walletTrc: number;
   /** What the company pays, in CUP. */
   companyCup: number;
+  /**
+   * A tip add_tip took from the balance (it always debits customer_cash), when
+   * it is not already in walletTrc: on a closed cash or company ride.
+   */
+  tipTrc: number;
 }
 
 /** The ride columns the payment line reads. Loose, so tests and partial rows fit. */
@@ -118,22 +123,26 @@ export function ridePaymentView(
   const phase = ridePaymentPhase(ride.status);
   const method = ride.payment_method ?? '';
   if (!phase || !KINDS.has(method)) return null;
+  // Support can move a ride in progress to disputed (00098): it may never be charged.
+  if (ride.status === 'disputed' && ride.final_fare_cup == null) return null;
   const fixed = phase === 'closed' && ride.final_fare_cup != null;
-  const view = (kind: RidePaymentKind, cashCup: number, walletTrc: number, companyCup = 0): RidePaymentView => ({
+  const view = (kind: RidePaymentKind, cashCup: number, walletTrc: number, companyCup = 0, tipTrc = 0): RidePaymentView => ({
     phase,
     kind,
     fixed,
     cashCup: whole(cashCup),
     walletTrc: whole(walletTrc),
     companyCup: whole(companyCup),
+    tipTrc: whole(tipTrc),
   });
   const fareCup = riderExpectedFareCup(ride);
   const fareTrc = riderExpectedFareTrc(ride) ?? fareCup;
   if (!fixed && fareCup <= 0) return null;
 
-  if (method === 'corporate') {
-    return view('corporate', 0, 0, fixed ? riderChargedTotal(ride) : fareCup);
-  }
+  // add_tip always takes the tip from the rider's balance (customer_cash), never
+  // in cash nor from the company: it is apart from the fare on those rides.
+  const tip = fixed ? whole(ride.tip_amount) : 0;
+  if (method === 'corporate') return view('corporate', 0, 0, fareCup, tip);
 
   const split = ride.is_split === true && splits.length > 0;
   if (fixed && split) {
@@ -145,7 +154,7 @@ export function ridePaymentView(
   }
 
   if (fixed) {
-    if (method === 'cash') return view('cash', riderChargedTotal(ride), 0);
+    if (method === 'cash') return view('cash', fareCup, 0, 0, tip);
     if (method === 'mixed') {
       // add_tip takes the tip from the wallet, so it is on the wallet's side.
       return view('mixed', ride.cash_amount_cup ?? 0, whole(ride.wallet_amount_cup) + whole(ride.tip_amount));

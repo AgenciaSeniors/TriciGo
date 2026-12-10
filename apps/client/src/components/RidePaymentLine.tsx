@@ -56,7 +56,10 @@ function paymentLines(view: RidePaymentView, isDelivery: boolean): { main: Line;
   const amount = kind === 'cash' ? cash : kind === 'tricicoin' ? wallet : formatCUP(view.companyCup);
   const values: Record<string, string> = kind === 'mixed' ? { cash, wallet } : { amount };
 
-  if (view.fixed) return { main: { key: `ride_payment.closed_${kind}`, values }, notes: [] };
+  if (view.fixed) {
+    const notes: Line[] = view.tipTrc > 0 ? [{ key: 'ride_payment.note_tip_wallet', values: { amount: formatTRC(view.tipTrc) } }] : [];
+    return { main: { key: `ride_payment.closed_${kind}`, values }, notes };
+  }
 
   const imperative = view.phase !== 'before' && !isDelivery;
   const main: Line = { key: `ride_payment.${imperative ? 'arrived' : 'before'}_${kind}`, values };

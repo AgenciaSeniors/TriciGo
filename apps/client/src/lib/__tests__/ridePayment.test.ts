@@ -46,6 +46,20 @@ describe('ridePaymentView', () => {
     expect(ridePaymentView({ ...base, discount_amount_cup: 200 })?.cashCup).toBe(1344);
   });
 
+  it('a ride support moved to disputed before it was charged: nothing to pay is certain', () => {
+    expect(ridePaymentView({ ...base, status: 'disputed' })).toBeNull();
+    // Disputed after it closed: the server already charged it.
+    expect(ridePaymentView({ ...base, status: 'disputed', final_fare_cup: 1544 })).toMatchObject({ fixed: true, cashCup: 1544 });
+  });
+
+  it('add_tip takes the tip from the balance: never in the cash nor the company figure', () => {
+    const closed = { ...base, status: 'completed', final_fare_cup: 1544, final_fare_trc: 1544, tip_amount: 100 };
+    expect(ridePaymentView(closed)).toMatchObject({ kind: 'cash', cashCup: 1544, walletTrc: 0, tipTrc: 100 });
+    expect(ridePaymentView({ ...closed, payment_method: 'corporate' })).toMatchObject({ companyCup: 1544, tipTrc: 100 });
+    // On a TriciCoin ride it is already in what came off the balance.
+    expect(ridePaymentView({ ...closed, payment_method: 'tricicoin' })).toMatchObject({ walletTrc: 1644, tipTrc: 0 });
+  });
+
   it('nothing to say for a canceled ride, an unknown method or a ride without a fare', () => {
     expect(ridePaymentView({ ...base, status: 'canceled' })).toBeNull();
     expect(ridePaymentView({ ...base, payment_method: 'stripe' })).toBeNull();
