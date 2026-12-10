@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { haversineDistance, projectPointOnPolyline, type GeoPoint } from '../geo';
 import {
   estimateTripProgress,
-  followStops,
-  NO_STOP_VISITS,
   pickRideEtaMinutes,
   pickTripRoute,
   polylineLengthM,
@@ -368,12 +366,35 @@ describe('a trip out to a stop and back along the same street (TG-71, third revi
     expect(measure(END, []).fraction).toBeCloseTo(1, 2);
   });
 
-  it('follows a driver who drove past a stop nobody marked as left', () => {
-    // A straight trip: the stop at 4 is still pending and the driver is at 7.
-    const estimate = estimateTripProgress({
-      driver: point(7), routeAhead: PLANNED, routeStops: [point(4)], pendingStops: [point(4)], dropoff: DROPOFF, plannedDistanceM: PLANNED_M,
-    })!;
-    expect(estimate.fraction).toBeCloseTo(0.7, 2);
+  describe('a straight trip with a stop at 4', () => {
+    const at = (driver: GeoPoint, pendingStops: GeoPoint[]) =>
+      estimateTripProgress({ driver, routeAhead: PLANNED, routeStops: [point(4)], pendingStops, dropoff: DROPOFF, plannedDistanceM: PLANNED_M })!;
+
+    it('not marked: a driver further on still has to go back to it', () => {
+      // The way back is a guess, and the rest is the route after the stop.
+      const estimate = at(point(7), [point(4)]);
+      expect(estimate.remainingM / legM).toBeCloseTo(3 * 1.3 + 6, 1);
+      expect(estimate.measuredOn).toBe('straight_line');
+      // The line drawn is travelled up to the driver all the same.
+      expect(estimate.routeFraction).toBeCloseTo(0.7, 2);
+    });
+
+    it('not marked: the distance left grows from the stop on, without a jump', () => {
+      const left = [3.8, 4, 4.2, 5].map((i) => at(point(i), [point(4)]).remainingM / legM);
+      expect(left[0]).toBeCloseTo(6.2, 1);
+      expect(left[1]).toBeCloseTo(6, 1);
+      expect(left[2]).toBeCloseTo(6 + 0.2 * 1.3, 1);
+      expect(left[3]).toBeCloseTo(6 + 1.3, 1);
+    });
+
+    it('marked: the driver goes on from it', () => {
+      expect(at(point(7), []).fraction).toBeCloseTo(0.7, 2);
+      expect(at(point(7), []).measuredOn).toBe('route');
+    });
+
+    it('marked before getting to it: the route through it is still ahead', () => {
+      expect(at(point(3), []).remainingM / legM).toBeCloseTo(7, 1);
+    });
   });
 
   it('a driver off the whole route is not past a pending stop', () => {
@@ -401,109 +422,5 @@ describe('a trip out to a stop and back along the same street (TG-71, third revi
     expect(at(off(point(2), 10, 0), stops.slice(1))).toBeCloseTo(2 * legM, -2);
     expect(at(off(north(3.5), -10, 0), stops.slice(2))).toBeCloseTo(4.5 * legM, -2);
     expect(at(off(north(2), -10, 0), [])).toBeCloseTo(6 * legM, -2);
-  });
-});
-
-describe('followStops', () => {
-  type Stop = Parameters<typeof followStops>[2][number];
-  const stop = (id: string, at: GeoPoint, extra: Partial<Stop> = {}): Stop => ({ id, ...at, arrived_at: null, ...extra });
-  const A = stop('a', point(4));
-  const B = stop('b', point(6));
-  const metersNorth = (p: GeoPoint, m: number): GeoPoint => ({ ...p, latitude: p.latitude + m / 111_195 });
-  /** The driver's positions, one after the other. */
-  const drive = (stops: Stop[], ...positions: GeoPoint[]) =>
-    positions.reduce((visits, at) => followStops(visits, at, stops.filter((s) => !visits.left.includes(s.id))), NO_STOP_VISITS);
-  /** A point this many meters east and north of the pickup. */
-  const m = (east: number, north = 0): GeoPoint =>
-    metersNorth({ latitude: LAT, longitude: START_LNG + east / (111_195 * Math.cos((LAT * Math.PI) / 180)) }, north);
-
-  it('a stop the driver reached and went away from is left, though nobody marked it', () => {
-    expect(drive([A, B], point(3), point(4)).left).toEqual([]);
-    expect(drive([A, B], point(3), point(4), point(4.2)).left).toEqual([]); // ~90 m: still there
-    expect(drive([A, B], point(3), point(4), point(5)).left).toEqual(['a']);
-    expect(drive([A, B], point(4), point(5), point(6), point(7)).left).toEqual(['a', 'b']);
-  });
-
-  it('stays left when the driver comes near again', () => {
-    expect(drive([A], point(4), point(5), point(4)).left).toEqual(['a']);
-  });
-
-  it('one the driver marked is left once the driver goes on: the app may open later', () => {
-    const marked = { ...A, arrived_at: '2026-12-10T12:00:00Z' };
-    expect(drive([marked], point(5)).left).toEqual([]); // first seen ~460 m away
-    expect(drive([marked], point(5), point(5.5)).left).toEqual(['a']);
-    expect(drive([marked], metersNorth(point(4), 100)).left).toEqual([]);
-  });
-
-  it('one marked away from its pin is not left while the driver is there', () => {
-    const marked = stop('a', m(0), { arrived_at: '2026-12-10T12:00:00Z' });
-    expect(drive([marked], m(-200), m(-210), m(-190)).left).toEqual([]);
-    // By the pin, which is on the way: near it, whatever the distance from the mark.
-    expect(drive([marked], m(-200), m(0), m(140)).left).toEqual([]);
-    expect(drive([marked], m(-200), m(0), m(160)).left).toEqual(['a']);
-    // The other way.
-    expect(drive([marked], m(-200), m(-340)).left).toEqual([]);
-    expect(drive([marked], m(-200), m(-360)).left).toEqual(['a']);
-  });
-
-  it('going by a later stop on the way to the first one is not a visit', () => {
-    // B is next to the way to A: only the next stop can be reached.
-    expect(drive([A, B], point(6), point(5.5), point(4.5))).toEqual(NO_STOP_VISITS);
-  });
-
-  it('one the driver never got near is still to come', () => {
-    expect(drive([A], metersNorth(point(4), 80), metersNorth(point(5), 80)).left).toEqual([]);
-  });
-
-  describe('in doubt, the stop is still to come (#1435 reviews)', () => {
-    const mid = stop('a', m(0));
-
-    it('first seen past it: the rider may have added it behind the driver', () => {
-      expect(drive([A, B], point(5), point(5.5), point(7))).toBe(NO_STOP_VISITS);
-    });
-
-    it('from the street the trip comes back on, 80 m from the way out to the stop', () => {
-      expect(drive([mid], m(-300), m(-300, 80), m(-150, 80), m(0, 80), m(200, 80))).toBe(NO_STOP_VISITS);
-    });
-
-    it('turning into the next street before it', () => {
-      expect(drive([mid], m(-70), m(150, 80), m(400, 80))).toBe(NO_STOP_VISITS);
-    });
-
-    it('one position before it and the next one after it: around the block gives the same two', () => {
-      expect(drive([mid], m(-100), m(100), m(250))).toBe(NO_STOP_VISITS);
-    });
-  });
-
-  describe('two stops close together (#1435 review R1-02)', () => {
-    const first = stop('a', m(0));
-    const second = stop('b', m(100));
-
-    it('are both left, though the driver was at the second before being away from the first', () => {
-      const positions = [-100, 0, 50, 100, 160, 200, 260, 400].map((east) => m(east));
-      expect(drive([first, second], ...positions).left).toEqual(['a', 'b']);
-    });
-
-    it('at the second one, the first is left and the second is not', () => {
-      expect(drive([first, second], m(0), m(100))).toEqual({ reached: { a: m(0), b: m(100) }, left: ['a'] });
-    });
-
-    it('the driver is at the nearest: the second one can be a long way by road', () => {
-      const across = stop('b', m(0, 45));
-      expect(drive([first, across], m(-100), m(0), m(0, 5))).toEqual({ reached: { a: m(0) }, left: [] });
-      expect(drive([first, across], m(0), m(200)).left).toEqual(['a']);
-    });
-
-    it('coming from the second one\'s side, the first still goes first', () => {
-      expect(drive([first, second], m(200), m(100), m(60))).toBe(NO_STOP_VISITS);
-      expect(drive([first, second], m(200), m(100), m(0), m(100), m(300)).left).toEqual(['a', 'b']);
-    });
-  });
-
-  it('gives back the same object when nothing changed', () => {
-    const visits = drive([A], point(4));
-    expect(followStops(visits, point(4), [A])).toBe(visits);
-    expect(followStops(NO_STOP_VISITS, point(1), [A])).toBe(NO_STOP_VISITS);
-    expect(followStops(NO_STOP_VISITS, point(1), [])).toBe(NO_STOP_VISITS);
   });
 });

@@ -320,8 +320,8 @@ describe('a stop added during the trip', () => {
   const STOP = { latitude: LAT + 0.0198, longitude: START_LNG + STEP * 5 };
   let stopRows: unknown[];
   let onStopsChanged: () => void;
-  async function setStops(departedAt: string | null = null, location = STOP) {
-    stopRows = [{ id: 'wp-1', address: 'Parada', sort_order: 1, ...location, arrived_at: null, departed_at: departedAt }];
+  async function setStops(departedAt: string | null = null, location = STOP, arrivedAt = departedAt) {
+    stopRows = [{ id: 'wp-1', address: 'Parada', sort_order: 1, ...location, arrived_at: arrivedAt, departed_at: departedAt }];
     await act(async () => {
       onStopsChanged();
       await Promise.resolve();
@@ -413,10 +413,11 @@ describe('a stop added during the trip', () => {
     await moveDriver(point(0.08));
     await waitFor(() => expect(mapEta()).toBe('2'), 3000);
     expect(screenText()).not.toContain('25 min');
+    expect(screenText()).not.toContain('incluida');
   }, 20_000);
 
-  it('a stop the driver drove past without marking it is not counted as a way back', async () => {
-    // The stop is on the road, half way. The bar already goes on after it.
+  it('driven past and not marked: the minutes and the distance both go back to it, until the mark', async () => {
+    // The stop is on the road, half way.
     const onTheWay = point(5);
     plannedRoute.value = { coordinates: PLANNED, distanceM: PLANNED_M, durationS: 12 * 60, stops: [onTheWay] };
     routing.live = false;
@@ -428,8 +429,15 @@ describe('a stop added during the trip', () => {
 
     await moveDriver(onTheWay);
     await moveDriver(point(7));
-    await waitFor(() => expect(screenText()).toContain('1.4 km restantes'), 3000);
+    const back = (haversineDistance(point(7), onTheWay) * 1.3 + haversineDistance(onTheWay, DROPOFF)) / 1000;
+    await waitFor(() => expect(screenText()).toContain(`${back.toFixed(1)} km restantes`), 3000);
+    expect(screenText()).toContain('~25 min');
+    expect(screenText()).toContain('Con la parada incluida');
+
+    await setStops(null, onTheWay, new Date().toISOString());
     await waitFor(() => expect(screenText()).toContain('~6 min'), 3000);
+    expect(screenText()).toContain('1.4 km restantes');
+    expect(screenText()).not.toContain('incluida');
   }, 20_000);
 });
 

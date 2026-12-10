@@ -5,7 +5,7 @@
  * skipped while the driver moved less than `minMoveM`. A NEW destination
  * (pickup → dropoff when the trip starts) always recalculates: otherwise a
  * driver who starts the trip without moving kept the pickup ETA, and a 4.7 km
- * trip read "~1 min" (QA R6-04). So does a stop added or left on the way to it.
+ * trip read "~1 min" (QA R6-04). So does a stop added or marked on the way to it.
  */
 export function etaNeedsRecalc(input: {
   now: number;

@@ -41,9 +41,7 @@ export interface StopsListProps {
 }
 
 function statusOf(stop: StopsListItem): StopStatus {
-  if (stop.departed_at) return 'completed';
-  if (stop.arrived_at) return 'current';
-  return 'pending';
+  return stop.arrived_at || stop.departed_at ? 'completed' : 'pending';
 }
 
 export function StopsList({ stops, onRemove, mode = 'light' }: StopsListProps) {
@@ -94,7 +92,8 @@ export function StopsList({ stops, onRemove, mode = 'light' }: StopsListProps) {
                 }}
               >
                 {status === 'completed'
-                  ? `PARADA ${stop.sort_order} · YA PASÓ`
+                  // Marcada la llegada, el conductor puede seguir en la parada.
+                  ? `PARADA ${stop.sort_order} · ${stop.departed_at ? 'YA PASÓ' : 'YA LLEGÓ'}`
                   : status === 'current'
                     ? `PRÓXIMA PARADA`
                     : `PARADA ${stop.sort_order}`}

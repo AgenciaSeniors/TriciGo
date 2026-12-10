@@ -578,6 +578,8 @@
     "trip_progress_remaining": "{{distance}} km restantes",
     "trip_progress_eta": "~{{minutes}} min",
     "trip_progress_arrival": "Chega ~{{time}}",
+    "trip_progress_stops_included_one": "Com a parada incluída",
+    "trip_progress_stops_included_other": "Com {{count}} paradas incluídas",
     "pickup_arrival_title": "Seu motorista chegou",
     "pickup_arrival_body": "{{name}} espera em {{vehicle}}",
     "view_driver_profile": "Ver perfil do motorista",

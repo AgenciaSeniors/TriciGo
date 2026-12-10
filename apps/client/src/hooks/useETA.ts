@@ -52,7 +52,7 @@ interface UseETAParams {
   rideStatus: string | null;
   /** Static estimate from ride (fallback) */
   estimatedDurationS?: number | null;
-  /** The stops the driver has not left yet, in visit order */
+  /** The stops the driver has not marked yet, in visit order */
   pendingStops?: GeoPoint[];
 }
 
