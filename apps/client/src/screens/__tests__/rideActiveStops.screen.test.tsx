@@ -17,7 +17,7 @@
 // ============================================================
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createElement } from 'react';
+import { act, createElement } from 'react';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { logger, type GeoPoint } from '@tricigo/utils';
@@ -280,4 +280,33 @@ describe('the ride in progress with stops', () => {
     expect(JSON.stringify(warn.mock.calls)).not.toContain('Catedral');
     warn.mockRestore();
   }, 15_000);
+
+  it('a stop left while the app was away shows once it is back, and a late older answer does not undo it', async () => {
+    // The first load answers late, with the stop still ahead.
+    let releaseFirst: (value: Response) => void = () => {};
+    let calls = 0;
+    backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () => {
+      calls += 1;
+      if (calls === 1) return new Promise<Response>((resolve) => { releaseFirst = resolve; });
+      return json([stopRow(1, 'Plaza de la Revolución', PLAZA_REVOLUCION, { departed: true })]);
+    });
+    useRideStore.getState().setActiveRide(ride('in_progress') as never);
+    useRideStore.getState().setRideWithDriver(withDriver('in_progress') as never);
+    useRideStore.getState().setFlowStep('active');
+    await renderScreen(RideActiveView);
+    await waitFor(() => expect(calls).toBe(1), 3000);
+
+    // The app comes back to the foreground: the stops are asked again.
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(screenText()).toContain('PARADA 1 · YA PASÓ'), 3000);
+
+    // The first answer lands now, older: it is dropped.
+    await act(async () => { releaseFirst(json([stopRow(1, 'Plaza de la Revolución', PLAZA_REVOLUCION)])); });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(screenText()).toContain('PARADA 1 · YA PASÓ');
+    expect(screenText()).not.toContain('PRÓXIMA PARADA');
+    // Nothing ahead: the minutes go straight to the dropoff.
+    await waitFor(() => expect(mapbox.calls.at(-1)).toEqual([]), 3000);
+  }, 15_000);
 });
+

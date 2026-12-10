@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect, useRef, useMemo } from 'react';
-import { View, Pressable, Linking, Alert, ActivityIndicator, Dimensions, Animated, ScrollView, Keyboard } from 'react-native';
+import { View, Pressable, Linking, Alert, ActivityIndicator, Dimensions, Animated, ScrollView, Keyboard, AppState } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -436,7 +436,13 @@ export function RideActiveView() {
 
     if (!activeRide) return;
     const rideId = activeRide.id;
+    // TG-87: the stops still ahead now steer the ETA and the route, so only
+    // the latest answer counts: an older one that lands last (arrive, then
+    // leave, on a slow network) must not bring back a stop already left.
+    let latestRequest = 0;
+    let closed = false;
     const refetch = () => {
+      const request = ++latestRequest;
       rideService.getRideWaypoints(rideId)
         // Bugfix: the service returns `Waypoint[]` with a nested
         // `location: GeoPoint` but the local state uses flat
@@ -453,7 +459,7 @@ export function RideActiveView() {
           }
           return placed;
         })
-        .then((wps) => setWaypoints(wps.map((wp) => ({
+        .then((wps) => closed || request !== latestRequest ? undefined : setWaypoints(wps.map((wp) => ({
           id: wp.id,
           address: wp.address,
           sort_order: wp.sort_order,
@@ -475,8 +481,15 @@ export function RideActiveView() {
       () => refetch(),
       () => refetch(),
     );
+    // TG-87: a stop left while the app was in the background sends no event
+    // this app hears; ask again when it comes back.
+    const appStateSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refetch();
+    });
 
     return () => {
+      closed = true;
+      appStateSub?.remove();
       if (waypointChannelRef.current) {
         const supabase = getSupabaseClient();
         supabase.removeChannel(waypointChannelRef.current);

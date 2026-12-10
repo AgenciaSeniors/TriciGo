@@ -41,13 +41,14 @@ export function straightLineViaStopsM(
 }
 
 /**
- * The stops a Mapbox ETA goes through for a ride status: none on the way to
- * the pickup, the stops still ahead on the way to the dropoff.
+ * The stops a Mapbox ETA goes through for a ride status: the stops still
+ * ahead while the trip is in progress, none otherwise (the way to the pickup,
+ * or a driver already waiting somewhere), as useETA counts them.
  */
 export function etaViaStops(
   status: string | null | undefined,
   pendingStops: ReadonlyArray<GeoPoint> | null | undefined,
 ): Array<{ lat: number; lng: number }> {
-  if (status === 'accepted' || status === 'driver_en_route') return [];
+  if (status !== 'in_progress') return [];
   return (pendingStops ?? []).map((s) => ({ lat: s.latitude, lng: s.longitude }));
 }
