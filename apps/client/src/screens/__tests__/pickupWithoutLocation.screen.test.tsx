@@ -287,15 +287,27 @@ describe('prices of the vehicles', () => {
     it('a price past its time is refused, for every vehicle, and asked for again', async () => {
       const releaseTriciclo = hold('triciclo_basico');
       const old = Date.now() - 6 * 60_000;
-      await act(async () => { useRideStore.setState({ fareEstimatedAt: old }); });
-      await press(getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+      const promoResult = { valid: true, discountAmount: 250 };
+      await act(async () => { useRideStore.setState({ fareEstimatedAt: old, promoCode: 'BIENVENIDA', promoResult }); });
+      await press(getButton(/^Solicitar viaje Triciclo · /));
       await pending(['triciclo_basico']);
       expect(useRideStore.getState().fareEstimate).toBeNull();
+      expect(useRideStore.getState().promoResult).toEqual(promoResult);
       expect(backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/rides'))).toHaveLength(0);
 
       await releaseTriciclo();
-      await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+      await waitFor(() => getButton(/^Solicitar viaje Triciclo · /));
       expect(useRideStore.getState().fareEstimatedAt).toBeGreaterThan(old);
+      await waitFor(() => expect(backend.requests.some((r) => r.path.includes('validate_promo_code'))).toBe(true));
+    }, 30000);
+
+    it('the selected one keeps its price, and the time it was computed, until it expires', async () => {
+      const pricedAt = useRideStore.getState().fareEstimatedAt;
+      failing.add('triciclo_basico');
+      await priceAgain();
+      await pending([]);
+      expect(isDisabled(getButton('Solicitar viaje Triciclo · 1,250 CUP'))).toBe(false);
+      expect(useRideStore.getState().fareEstimatedAt).toBe(pricedAt);
     }, 30000);
   });
 

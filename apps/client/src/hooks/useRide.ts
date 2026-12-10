@@ -392,7 +392,7 @@ export function useRideActions() {
       clearFares();
       isSubmittingRef.current = false;
       pendingRequestIdRef.current = null;
-      void requestEstimate();
+      void refreshEstimate(); // keeps the promo code, and validates it again
       return;
     }
 
@@ -868,7 +868,7 @@ export function useRideActions() {
       isSubmittingRef.current = false;
       pendingRequestIdRef.current = null;
     }
-  }, [setActiveRide, setFlowStep, setLoading, setError, user?.id, clearFares, requestEstimate]);
+  }, [setActiveRide, setFlowStep, setLoading, setError, user?.id, clearFares, refreshEstimate]);
 
   const cancelRide = useCallback(async (reason?: string) => {
     // QA 2026-05-13: ride got auto-canceled at insert — trace the caller.
