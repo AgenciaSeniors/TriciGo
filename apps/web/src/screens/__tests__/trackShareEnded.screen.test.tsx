@@ -5,11 +5,12 @@
 // made: whoever receives it still sees the photo of the delivery (Eduardo, 10/12).
 // ============================================================
 
-import type { ReactNode } from 'react';
+import { act, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { i18n } from '@tricigo/i18n';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
@@ -30,9 +31,16 @@ const web = (key: string) => tr(key, { ns: 'web' });
 let backend: FakeSupabase;
 let live: string;
 
+/** How the server answers each path now; hold() below delays one of these answers. */
+const answers = new Map<string, () => Response>();
+function serve(path: string, answer: () => Response) {
+  answers.set(path, answer);
+  backend.onPath(path, answer);
+}
+
 function shared(status: string) {
   live = status;
-  backend.onPath('/rest/v1/rpc/get_shared_ride_by_token', () => json([{
+  serve('/rest/v1/rpc/get_shared_ride_by_token', () => json([{
     id: '33333333-3333-4333-8333-333333333333', status, service_type: 'moto_standard',
     pickup_lat: 23.1352, pickup_lng: -82.3597, dropoff_lat: 23.1437, dropoff_lng: -82.3816,
     pickup_address: 'Capitolio', dropoff_address: 'Hotel Nacional', estimated_duration_s: 1380,
@@ -46,10 +54,29 @@ const DELIVERY_PHOTO = 'https://example.test/delivery.jpg';
 
 /** The ride is a delivery; its photo is there once the driver took it. */
 function asDelivery(photo: () => string | null) {
-  backend.onPath('/rest/v1/rpc/get_public_delivery_by_token', () => json([{
+  serve('/rest/v1/rpc/get_public_delivery_by_token', () => json([{
     recipient_first_name: 'Yanet', package_description: 'Documentos', package_category: 'documentos',
     pickup_photo_url: PICKUP_PHOTO, delivery_photo_url: photo(),
   }]));
+}
+
+const deliveryReads = () => backend.requests.filter((r) => r.path.endsWith('/get_public_delivery_by_token')).length;
+
+/**
+ * Keeps the next answer of `path` on its way: it is worked out when the page asks, as the
+ * server does, and arrives when the returned function runs. Later requests answer at once.
+ */
+function hold(path: string): () => Promise<void> {
+  let arrive!: () => void;
+  const arrived = new Promise<void>((resolve) => { arrive = resolve; });
+  let first = true;
+  const answer = answers.get(path)!;
+  backend.onPath(path, async () => {
+    const response = answer();
+    if (first) { first = false; await arrived; }
+    return response;
+  });
+  return () => act(async () => { arrive(); await new Promise((resolve) => setTimeout(resolve, 20)); });
 }
 
 const photos = () => [...document.querySelectorAll('img')].map((img) => img.getAttribute('src'));
@@ -89,8 +116,64 @@ describe('/track/share/<token>', () => {
     expect(document.querySelector('img')?.getAttribute('alt')).toBe(web('track.delivery_photo_alt'));
     expect(screenText()).toContain(web('track.trip_ended_delivery'));
     expectOnlyEnded();
-    // The read of the page's load already had the photo.
-    expect(backend.requests.filter((r) => r.path.endsWith('/get_public_delivery_by_token'))).toHaveLength(1);
+    // One read with the page's load and one after it knew the delivery was completed, no more.
+    expect(deliveryReads()).toBe(2);
+  });
+
+  // The page reads the ride and the delivery at the same time, so the two answers can be from
+  // different moments. Whatever the order, the photo comes from a read made after the end.
+  it.each([
+    ['the delivery is read before the photo, the ride after the end', [null, DELIVERY_PHOTO], 'completed', 'delivery'],
+    ['the same, and the ride answers first', [null, DELIVERY_PHOTO], 'completed', 'ride'],
+    ['the ride is read before the end, the delivery after the photo', [DELIVERY_PHOTO], 'arrived_at_destination', 'ride'],
+    ['the same, and the delivery answers first', [DELIVERY_PHOTO], 'arrived_at_destination', 'delivery'],
+  ] as const)('%s: the photo shows', async (_name, reads, rideStatus, first) => {
+    shared(rideStatus);
+    live = 'completed';
+    const rideAnswer = hold('/rest/v1/rpc/get_shared_ride_by_token');
+    let read = 0;
+    asDelivery(() => reads[Math.min(read++, reads.length - 1)]!);
+    const deliveryAnswer = hold('/rest/v1/rpc/get_public_delivery_by_token');
+    await renderScreen(SharedTrackingPage);
+    const order = first === 'ride' ? [rideAnswer, deliveryAnswer] : [deliveryAnswer, rideAnswer];
+    for (const release of order) await release();
+    await waitFor(() => expect(photos()).toEqual([DELIVERY_PHOTO]));
+    expectOnlyEnded();
+  });
+
+  it('the photo shows when the first read of the delivery failed', async () => {
+    shared('completed');
+    backend.onPath('/rest/v1/rpc/get_public_delivery_by_token', () => {
+      asDelivery(() => DELIVERY_PHOTO);
+      return json({ message: 'upstream timeout' }, { status: 504 });
+    });
+    await renderScreen(SharedTrackingPage);
+    await waitFor(() => expect(photos()).toEqual([DELIVERY_PHOTO]));
+    expect(screenText()).toContain(web('track.trip_ended_delivery'));
+    expectOnlyEnded();
+  });
+
+  it('an answer from before the end that arrives late takes nothing back', async () => {
+    let photo: string | null = null;
+    shared('in_progress');
+    asDelivery(() => photo);
+    await renderScreen(SharedTrackingPage);
+    await waitFor(() => expect(screenText()).toContain('Capitolio'));
+
+    // Changing the language reads everything again; that answer stays on its way.
+    const lateAnswer = hold('/rest/v1/rpc/get_shared_ride_by_token');
+    await act(async () => { await i18n.changeLanguage('en'); });
+    try {
+      photo = DELIVERY_PHOTO;
+      live = 'completed';
+      await waitFor(() => expect(photos()).toEqual([DELIVERY_PHOTO]), 10_000);
+      await lateAnswer();
+      expect(photos()).toEqual([DELIVERY_PHOTO]);
+      expect(document.querySelector('[data-testid="map"]')).toBeNull();
+      expect(screenText()).not.toContain('Capitolio');
+    } finally {
+      await act(async () => { await i18n.changeLanguage('es'); });
+    }
   });
 
   it.each(['canceled', 'disputed'])('a %s delivery shows no photo', async (status) => {

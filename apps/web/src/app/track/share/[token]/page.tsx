@@ -96,8 +96,9 @@ export default function SharedTrackingPage() {
   const token = params.token as string;
   const [ride, setRide] = useState<SharedRideView | null>(null);
   const [delivery, setDelivery] = useState<PublicDeliveryView | null>(null);
-  // Whether `delivery` was read after the ride was completed, so it carries the photo of the delivery.
-  const [finalDeliveryRead, setFinalDeliveryRead] = useState(false);
+  // The delivery as read AFTER this page knew the ride was completed, the only read that
+  // surely has the photo of the delivery. undefined: not read yet; null: not a delivery.
+  const [finalDelivery, setFinalDelivery] = useState<PublicDeliveryView | null | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [driverLocation, setDriverLocation] = useState<{ lat: number; lng: number; heading: number | null } | null>(null);
@@ -111,12 +112,13 @@ export default function SharedTrackingPage() {
       // the page needs to decide whether to render the package card.
       const [rideData, deliveryData] = await Promise.all([
         rideService.getPublicRideByShareToken(token),
-        deliveryService.getPublicDeliveryByToken(token).catch(() => undefined),
+        deliveryService.getPublicDeliveryByToken(token).catch(() => null),
       ]);
       if (rideData) {
-        setRide(rideData);
-        setDelivery(deliveryData ?? null);
-        setFinalDeliveryRead(rideData.status === 'completed' && deliveryData !== undefined);
+        // A late answer (this runs again when the language changes) does not reopen a ride
+        // the poll already saw end.
+        setRide((prev) => (prev?.id === rideData.id && ENDED_STATUSES.includes(prev.status) ? prev : rideData));
+        setDelivery(deliveryData);
       } else {
         setError(t('track.invalid_link', { defaultValue: 'Enlace de seguimiento inválido o expirado' }));
       }
@@ -201,19 +203,19 @@ export default function SharedTrackingPage() {
     return () => { cancelled = true; clearInterval(interval); };
   }, [ride?.id, token]);
 
-  // The driver takes the photo of the delivery at the end, after a page opened
-  // during the trip read `delivery`. Read it once more when the ride is
-  // completed, and again every 3s while that read fails.
-  const needsFinalDelivery = ride?.status === 'completed' && !finalDeliveryRead;
+  // The driver takes the photo of the delivery right before completing it, and
+  // fetchRide reads the ride and the delivery at the same time: its delivery can be
+  // from before the photo even when its ride is already completed. So the photo comes
+  // only from a read that starts once the ride is known to be completed, repeated
+  // every 3s while it fails.
+  const needsFinalDelivery = ride?.status === 'completed' && finalDelivery === undefined;
   useEffect(() => {
     if (!needsFinalDelivery) return;
     let cancelled = false;
     const read = async () => {
       try {
         const data = await deliveryService.getPublicDeliveryByToken(token);
-        if (cancelled) return;
-        if (data) setDelivery(data);
-        setFinalDeliveryRead(true);
+        if (!cancelled) setFinalDelivery(data);
       } catch {
         /* best-effort: the next tick tries again */
       }
@@ -255,9 +257,9 @@ export default function SharedTrackingPage() {
   if (ENDED_STATUSES.includes(ride.status)) {
     const detail = ride.status === 'canceled' ? t('track.trip_ended_canceled')
       : ride.status !== 'completed' ? null
-      : delivery ? t('track.trip_ended_delivery')
+      : finalDelivery ?? delivery ? t('track.trip_ended_delivery')
       : t('track.trip_ended_completed');
-    const deliveryPhoto = ride.status === 'completed' ? delivery?.delivery_photo_url : null;
+    const deliveryPhoto = ride.status === 'completed' ? finalDelivery?.delivery_photo_url : null;
     return (
       <div className="track-page" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24, textAlign: 'center' }}>
         <h1 className="track-panel-title">{t('track.trip_ended')}</h1>
