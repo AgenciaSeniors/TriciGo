@@ -279,7 +279,11 @@ export interface RouteWindow {
    * Where the vehicle had got to along the line. The stretch from `fromM` to a little past
    * it is looked at first, and a point on that stretch is there, even if a later pass over
    * the same street is nearer: with a fix every few metres, the two passes of a street
-   * differ by less than the GPS error (TG-78 dispatch review). Default: nothing first.
+   * differ by less than the GPS error (TG-78 dispatch review). A point on the stretch just
+   * before `fromM` went back (a GPS jump ahead that ended, a driver who reverses) if that is
+   * clearly less far along the line than a later pass: it stays at the window's start, as
+   * far from it as it is. At a turnaround both are as far, and it went on. Default: nothing
+   * first.
    */
   lastM?: number;
 }
@@ -288,6 +292,10 @@ export interface RouteWindow {
 const ROUTE_NEXT_FIX_M = 60;
 /** A point this near to the stretch around `lastM` is on it: GPS error plus a carriageway. */
 const ROUTE_SAME_PASS_M = 15;
+/** How far behind `lastM` a vehicle that went back is recognised. */
+const ROUTE_WENT_BACK_M = 300;
+/** How much less far than the later pass going back has to be. */
+const ROUTE_WENT_BACK_MARGIN_M = 30;
 
 /**
  * projectPointOnPolyline, only over the window (see RouteWindow). A point outside it
@@ -298,11 +306,27 @@ export function projectPointOnPolylineWithin(
   polyline: GeoPoint[],
   window: RouteWindow = {},
 ): { segmentIndex: number; projectedPoint: GeoPoint; distanceAlongRouteM: number } {
+  const { fromM = 0, lastM } = window;
+  if (lastM == null || !Number.isFinite(lastM)) return projectInWindow(point, polyline, window);
+
+  const next = projectOnPart(point, polyline, fromM, lastM + ROUTE_NEXT_FIX_M);
+  if (haversineDistance(point, next.projectedPoint) <= ROUTE_SAME_PASS_M) return next;
+
+  const onward = projectInWindow(point, polyline, window);
+  const behind = projectOnPart(point, polyline, lastM - ROUTE_WENT_BACK_M, fromM);
+  const wentBack =
+    haversineDistance(point, behind.projectedPoint) <= (window.nearM ?? ROUTE_SAME_PASS_M) &&
+    lastM - behind.distanceAlongRouteM + ROUTE_WENT_BACK_MARGIN_M < onward.distanceAlongRouteM - lastM;
+  return wentBack ? projectOnPart(point, polyline, fromM, fromM) : onward;
+}
+
+/** The window, then the rest of the line ahead if the point is further than `nearM` from it. */
+function projectInWindow(
+  point: GeoPoint,
+  polyline: GeoPoint[],
+  window: RouteWindow,
+): { segmentIndex: number; projectedPoint: GeoPoint; distanceAlongRouteM: number } {
   const fromM = window.fromM ?? 0;
-  if (window.lastM != null && Number.isFinite(window.lastM)) {
-    const next = projectOnPart(point, polyline, fromM, window.lastM + ROUTE_NEXT_FIX_M);
-    if (haversineDistance(point, next.projectedPoint) <= ROUTE_SAME_PASS_M) return next;
-  }
   const inWindow = projectOnPart(point, polyline, fromM, window.toM ?? Number.POSITIVE_INFINITY);
   const nearM = window.nearM;
   if (nearM == null || !(haversineDistance(point, inWindow.projectedPoint) > nearM)) return inWindow;

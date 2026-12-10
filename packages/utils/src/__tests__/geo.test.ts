@@ -141,6 +141,16 @@ describe('projectPointOnPolylineWithin — a place passed twice (TG-78)', () => 
     expect(samePass.distanceAlongRouteM).toBeLessThan(60);
   });
 
+  it('a point on the stretch just behind went back: it is not on a later pass over the same street', () => {
+    // It had got 180 m along the way out and is now at 100 m: 50 m before the window.
+    const back = pt(23.13, -82.38 + 100 / 102400);
+    const laterPass = projectPointOnPolylineWithin(back, outAndBack, { fromM: 150, nearM: 35 });
+    expect(laterPass.distanceAlongRouteM).toBeGreaterThan(300);
+    const behind = projectPointOnPolylineWithin(back, outAndBack, { fromM: 150, nearM: 35, lastM: 180 });
+    expect(behind.distanceAlongRouteM).toBeCloseTo(150, 0);
+    expect(haversineDistance(back, behind.projectedPoint)).toBeGreaterThan(45);
+  });
+
   it('a fix that is not around there is looked for in the window as before', () => {
     const onWestStreet = pt(23.134, -82.377);
     expect(projectPointOnPolylineWithin(onWestStreet, loop, { fromM: 0, nearM: 35, lastM: 50 }))

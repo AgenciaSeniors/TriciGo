@@ -426,6 +426,20 @@ describe('at the spacing of a real trip (a GPS fix every few metres)', () => {
     }
   });
 
+  it('a GPS jump ahead and back, where the route comes back the same street: never on the way back', async () => {
+    await act(async () => { void latest.startNavigation(at(-82.38), [], { leg: 'dropoff' }); });
+    await answer(0, outAndBackRoute());
+    for (let east = 8; east <= 96; east += 8) await moveTo(at(-82.38 + east * M));
+
+    // One fix 80 m too far, then the street again from where the driver was.
+    await moveTo(at(-82.38 + 180 * M));
+    for (let east = 104; east <= 196; east += 8) {
+      await moveTo(at(-82.38 + east * M));
+      // 409.6 m less what is driven; the way back would say 104 m at the first one.
+      expect(Math.abs(latest.remainingDistance_m - (409.6 - east)), `at ${east} m`).toBeLessThanOrEqual(65);
+    }
+  });
+
   it('a fix along a step draws the screen once', async () => {
     await act(async () => { void latest.startNavigation(PICKUP, [], { leg: 'pickup' }); });
     await answer(0, eastRoute());
