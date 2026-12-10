@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  formatTriciCoinNumber,
   DEFAULT_EXCHANGE_RATE,
   formatTRC,
   formatTriciCoin,
@@ -25,6 +26,7 @@ import {
   RECHARGE_LIMITS,
   computeRechargeFeeUsd,
   computeRechargeChargeUsd,
+  walletUsdBreakdown,
 } from '../currency';
 
 // ============================================================
@@ -40,19 +42,18 @@ describe('DEFAULT_EXCHANGE_RATE', () => {
 // TRC / CUP Formatting (post-rebase: 1 TRC = 1 CUP, whole units)
 // ============================================================
 describe('formatTRC', () => {
-  it('formats whole units with TRC suffix', () => {
-    expect(formatTRC(500)).toContain('500');
-    expect(formatTRC(500)).toContain('TRC');
+  // TG-81: the name people see is "TriciCoin", never "TRC" or "TC".
+  it('formats whole units with the TriciCoin name', () => {
+    expect(formatTRC(500)).toBe('500 TriciCoin');
   });
 
   it('formats large numbers with locale separators', () => {
     const result = formatTRC(1500);
-    expect(result).toContain('TRC');
+    expect(result).toMatch(/^1\D?500 TriciCoin$/);
   });
 
   it('formats zero', () => {
-    expect(formatTRC(0)).toContain('0');
-    expect(formatTRC(0)).toContain('TRC');
+    expect(formatTRC(0)).toBe('0 TriciCoin');
   });
 
   it('rounds decimals', () => {
@@ -60,8 +61,7 @@ describe('formatTRC', () => {
   });
 
   it('handles NaN safely', () => {
-    expect(formatTRC(NaN)).toContain('0');
-    expect(formatTRC(NaN)).toContain('TRC');
+    expect(formatTRC(NaN)).toBe('0 TriciCoin');
   });
 
   it('handles Infinity safely', () => {
@@ -69,10 +69,18 @@ describe('formatTRC', () => {
   });
 });
 
+describe('formatTriciCoinNumber', () => {
+  it('is the amount of formatTriciCoin without the name (the panel prints the unit apart)', () => {
+    expect(formatTriciCoinNumber(123456)).toBe('123,456');
+    expect(formatTriciCoinNumber(-5)).toBe('0');
+    expect(formatTriciCoin(123456)).toBe(`${formatTriciCoinNumber(123456)} TriciCoin`);
+  });
+});
+
 describe('formatTriciCoin', () => {
-  it('formats with TC suffix', () => {
+  it('formats with the TriciCoin name', () => {
     const result = formatTriciCoin(5000);
-    expect(result).toContain('TC');
+    expect(result).toMatch(/^5\D?000 TriciCoin$/);
   });
 
   it('handles NaN safely', () => {
@@ -221,7 +229,7 @@ describe('formatTRCasUSD', () => {
 describe('formatMultiCurrency', () => {
   it('formats all three currencies', () => {
     const result = formatMultiCurrency(500, 520);
-    expect(result).toContain('500 TRC');
+    expect(result).toContain('500 TriciCoin');
     expect(result).toContain('500 CUP');
     expect(result).toContain('$0.96');
   });
@@ -230,7 +238,7 @@ describe('formatMultiCurrency', () => {
 describe('getMultiCurrencyValues', () => {
   it('returns all currency representations', () => {
     const result = getMultiCurrencyValues(500, 520);
-    expect(result.trc).toContain('500 TRC');
+    expect(result.trc).toBe('500 TriciCoin');
     expect(result.cup).toContain('500 CUP');
     expect(result.usd).toContain('$0.96');
     expect(result.usdRaw).toBeCloseTo(0.9615, 3);
@@ -290,16 +298,16 @@ describe('trcCentavosToCupPesos (deprecated)', () => {
 });
 
 describe('formatCurrency (deprecated)', () => {
-  it('formats with default TC symbol', () => {
+  it('formats with the TriciCoin name by default', () => {
     const result = formatCurrency(2500);
-    expect(result).toContain('TC');
+    expect(result).toContain('TriciCoin');
     // Post-rebase: 2500 is whole units, not centavos
     expect(result).toContain('2');
   });
 
   it('formats without symbol when showSymbol is false', () => {
     const result = formatCurrency(2500, { showSymbol: false });
-    expect(result).not.toContain('TC');
+    expect(result).not.toContain('TriciCoin');
   });
 
   it('handles zero', () => {
@@ -459,5 +467,45 @@ describe('computeRechargeChargeUsd', () => {
   it('rounds to cents (no half-cents on the receipt)', () => {
     // $33.33 + $1.00 = $34.33 (would otherwise be 34.32999...)
     expect(computeRechargeChargeUsd(33.33)).toBe(34.33);
+  });
+});
+
+// ============================================================
+// walletUsdBreakdown — TG-97: "5,371 CUP ≈ $1.48 · valor protegido" read as if the whole
+// balance were worth $1.48. Only 1,446 CUP of it had a USD anchor (anchor_usd_cents 148); the
+// other 3,925 (the approval bonus less commissions) is unbacked_cup. Approved on 6/12: the
+// equivalent of the whole balance, and apart the protected part.
+// ============================================================
+describe('walletUsdBreakdown', () => {
+  it('QA Triciclo: the whole balance at the day\'s rate, and the protected part apart', () => {
+    const b = walletUsdBreakdown({ balanceCup: 5371, usdCupRate: 980, anchorUsdCents: 148, unbackedCup: 3925 });
+    expect(b.equivalentUsd).toBeCloseTo(5.48, 2);
+    expect(b.protectedUsd).toBeCloseTo(1.48, 2);
+    expect(b.allProtected).toBe(false);
+  });
+
+  it('no anchor: only the equivalent', () => {
+    expect(walletUsdBreakdown({ balanceCup: 5000, usdCupRate: 1000, anchorUsdCents: null, unbackedCup: 5000 }))
+      .toEqual({ equivalentUsd: 5, protectedUsd: null, allProtected: false });
+    expect(walletUsdBreakdown({ balanceCup: 5000, usdCupRate: 1000, anchorUsdCents: 0, unbackedCup: 5000 }).protectedUsd)
+      .toBeNull();
+  });
+
+  it('everything anchored: says so without a second amount', () => {
+    const b = walletUsdBreakdown({ balanceCup: 1446, usdCupRate: 977, anchorUsdCents: 148, unbackedCup: 0 });
+    expect(b.allProtected).toBe(true);
+    expect(b.protectedUsd).toBeCloseTo(1.48, 2);
+  });
+
+  it('an unknown unbacked part is never read as "all of it"', () => {
+    expect(walletUsdBreakdown({ balanceCup: 1446, usdCupRate: 977, anchorUsdCents: 148, unbackedCup: null }).allProtected)
+      .toBe(false);
+  });
+
+  it('a balance at or below zero has nothing protected', () => {
+    const b = walletUsdBreakdown({ balanceCup: -200, usdCupRate: 1000, anchorUsdCents: 148, unbackedCup: 0 });
+    expect(b.protectedUsd).toBeNull();
+    expect(b.allProtected).toBe(false);
+    expect(b.equivalentUsd).toBeCloseTo(-0.2, 6);
   });
 });

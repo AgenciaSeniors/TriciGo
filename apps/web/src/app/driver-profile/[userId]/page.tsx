@@ -19,17 +19,18 @@ import { useTranslation } from '@tricigo/i18n';
 import { authService, driverService, reviewService, getSupabaseClient } from '@tricigo/api';
 import type { User, DriverProfile, ReviewSummary, ReviewWithReviewer } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
+import { redirectToLogin } from '@/lib/loginReturn';
 
 function getRelativeDate(iso: string, t: (k: string, opts?: Record<string, unknown>) => string): string {
   const diff = Date.now() - new Date(iso).getTime();
   const days = Math.floor(diff / 86_400_000);
   if (days === 0) return t('common.today', { defaultValue: 'Hoy' });
   if (days === 1) return t('common.yesterday', { defaultValue: 'Ayer' });
-  if (days < 7) return t('common.days_ago', { count: days, defaultValue: `Hace ${days} días` });
+  if (days < 7) return t('common.days_ago', { count: days });
   const weeks = Math.floor(days / 7);
-  if (weeks < 5) return t('common.weeks_ago', { count: weeks, defaultValue: `Hace ${weeks} sem` });
+  if (weeks < 5) return t('common.weeks_ago', { count: weeks });
   const months = Math.floor(days / 30);
-  return t('common.months_ago', { count: months, defaultValue: `Hace ${months} mes` });
+  return t('common.months_ago', { count: months });
 }
 
 function getInitials(name: string): string {
@@ -60,7 +61,7 @@ export default function DriverProfilePage() {
   useEffect(() => {
     getSupabaseClient().auth.getSession().then(({ data: { session } }) => {
       if (!session?.user) {
-        router.replace('/login');
+        redirectToLogin(router);
         return;
       }
       setAuthed(true);
@@ -119,6 +120,7 @@ export default function DriverProfilePage() {
   if (authLoading || loading) {
     return (
       <main style={{ maxWidth: 640, margin: '0 auto', padding: '1.5rem 1rem' }}>
+        <h1 className="sr-only">{t('driver_profile.title', { defaultValue: 'Perfil del conductor' })}</h1>
         <WebSkeletonList count={4} />
       </main>
     );
@@ -129,6 +131,7 @@ export default function DriverProfilePage() {
   if (error || (!user && !driverProfile && !summary)) {
     return (
       <main style={{ maxWidth: 640, margin: '0 auto', padding: '1.5rem 1rem' }}>
+        <h1 className="sr-only">{t('driver_profile.title', { defaultValue: 'Perfil del conductor' })}</h1>
         <div style={{ textAlign: 'center', padding: '2rem 1rem', color: 'var(--text-secondary)' }}>
           {t('driver_profile.error', { defaultValue: 'No se pudo cargar el perfil del conductor.' })}
         </div>
@@ -218,7 +221,6 @@ export default function DriverProfilePage() {
             <span style={{ color: 'var(--text-secondary)', fontSize: '0.8125rem', marginLeft: 4 }}>
               · {t('driver_profile.review_count', {
                 count: summary.total_reviews,
-                defaultValue: `${summary.total_reviews} reseñas`,
               })}
             </span>
           )}

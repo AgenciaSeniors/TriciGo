@@ -108,6 +108,7 @@ export default function RideShareTokenRedirect() {
           animation: 'spin 0.9s linear infinite',
         }}
       />
+      <h1 className="sr-only">{t('track.title', { defaultValue: 'Seguimiento de viaje' })}</h1>
       <p style={{ color: 'var(--text-secondary)' }}>
         {t('deeplink.loading', { defaultValue: 'Cargando...' })}
       </p>

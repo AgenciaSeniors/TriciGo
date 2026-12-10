@@ -7,6 +7,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
 import { usePanelCan } from '@/lib/usePanelCan';
 import { cubaTimeZone } from '@tricigo/utils';
+import { POI_CATEGORY_LABEL, POI_SUBMISSION_STATUS_LABEL, SUBMITTER_ROLE_LABEL, labelFor } from '@/lib/labels';
 
 // ============================================================
 // POI moderation panel (PR 3 of POI parity program)
@@ -90,7 +91,7 @@ export default function PoisSubmissionsPage() {
       if (result?.error) {
         showToast('error', `Error: ${result.error}`);
       } else {
-        showToast('success', `Aprobado — POI #${result.promoted_poi_id}`);
+        showToast('success', `Aprobado: lugar #${result.promoted_poi_id}`);
         load();
       }
     } catch (e) {
@@ -133,7 +134,7 @@ export default function PoisSubmissionsPage() {
             Sugerencias de lugares
           </h1>
           <p className="text-sm text-neutral-600 dark:text-neutral-400 mt-1">
-            POIs propuestos por drivers y clientes desde la app. Aprobar agrega el lugar al mapa.
+            Lugares propuestos por conductores y pasajeros desde la app. Aprobar agrega el lugar al mapa.
           </p>
         </div>
 
@@ -172,7 +173,7 @@ export default function PoisSubmissionsPage() {
                 <th className="px-4 py-3 text-left font-semibold">Nombre</th>
                 <th className="px-4 py-3 text-left font-semibold">Categoría</th>
                 <th className="px-4 py-3 text-left font-semibold">Ubicación</th>
-                <th className="px-4 py-3 text-left font-semibold">Submitido por</th>
+                <th className="px-4 py-3 text-left font-semibold">Sugerido por</th>
                 <th className="px-4 py-3 text-left font-semibold">Fecha</th>
                 <th className="px-4 py-3 text-right font-semibold">Acción</th>
               </tr>
@@ -187,7 +188,7 @@ export default function PoisSubmissionsPage() {
                       <div className="text-xs text-red-500 mt-1">Razón rechazo: {s.rejection_reason}</div>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-neutral-600 dark:text-neutral-400">{s.tricigo_category}</td>
+                  <td className="px-4 py-3 text-neutral-600 dark:text-neutral-400">{labelFor(t, POI_CATEGORY_LABEL, s.tricigo_category)}</td>
                   <td className="px-4 py-3">
                     <a
                       href={`https://www.google.com/maps?q=${s.lat},${s.lng}`}
@@ -211,7 +212,7 @@ export default function PoisSubmissionsPage() {
                           : 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300'
                       }`}
                     >
-                      {s.submitter_role ?? 'unknown'}
+                      {labelFor(t, SUBMITTER_ROLE_LABEL, s.submitter_role)}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-xs text-neutral-500">
@@ -245,12 +246,12 @@ export default function PoisSubmissionsPage() {
                       )
                     ) : s.status === 'approved' ? (
                       <span className="text-xs text-green-700 dark:text-green-400">
-                        ✓ Aprobado{s.promoted_poi_id ? ` (POI #${s.promoted_poi_id})` : ''}
+                        ✓ Aprobado{s.promoted_poi_id ? ` (lugar #${s.promoted_poi_id})` : ''}
                       </span>
                     ) : s.status === 'rejected' ? (
                       <span className="text-xs text-red-600 dark:text-red-400">✗ Rechazado</span>
                     ) : (
-                      <span className="text-xs text-neutral-500">{s.status}</span>
+                      <span className="text-xs text-neutral-500">{labelFor(t, POI_SUBMISSION_STATUS_LABEL, s.status)}</span>
                     )}
                   </td>
                 </tr>

@@ -63,8 +63,7 @@ export function usePickupFromGps(): void {
         store.setPrefetchedPickup({ address, location: loc });
         store.setPickup(address, loc);
       },
-      // setPickup would drop the fare estimate, and the picker only asks for a
-      // new one when the coordinates change: the cards would sit without prices.
+      // Only the text changes: the rider's notes stay, and the trip is the same.
       setAddress: (address) => {
         const store = useRideStore.getState();
         const current = store.draft.pickup;

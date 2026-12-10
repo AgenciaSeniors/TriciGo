@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
-import { fetchRoute, haversineDistance, estimateRoadDistance } from '@tricigo/utils';
-import type { GeoPoint } from '@tricigo/utils';
+import { fetchRoute, haversineDistance, estimateRoadDistance, rideEtaPhase } from '@tricigo/utils';
+import type { GeoPoint, RideEtaPhase } from '@tricigo/utils';
 import { etaNeedsRecalc } from './etaRecalc';
 
 /** Average speed fallback: 20 km/h for Havana urban traffic */
@@ -15,6 +15,12 @@ const MIN_MOVE_M = 50;
 export interface ETAResult {
   /** ETA in minutes, null if unknown */
   etaMinutes: number | null;
+  /**
+   * The leg etaMinutes was measured for: to the pickup or to the dropoff. Null
+   * when it measures neither (the driver already arrived, the ride ended). The
+   * value can lag a status change until the next route answers (TG-71).
+   */
+  etaPhase: RideEtaPhase | null;
   /** Distance remaining to destination in meters */
   distanceRemainingM: number | null;
   /** Whether we're currently recalculating */
@@ -47,6 +53,7 @@ export function useETA({
   estimatedDurationS,
 }: UseETAParams): ETAResult {
   const [etaMinutes, setEtaMinutes] = useState<number | null>(null);
+  const [etaPhase, setEtaPhase] = useState<RideEtaPhase | null>(null);
   const [distanceRemainingM, setDistanceRemainingM] = useState<number | null>(null);
   const [isCalculating, setIsCalculating] = useState(false);
   const lastCalcRef = useRef(0);
@@ -78,6 +85,7 @@ export function useETA({
       lastTargetKeyRef.current = null;
       setIsCalculating(false); // the dropped request will not clear it
       setEtaMinutes(0);
+      setEtaPhase(null);
       setDistanceRemainingM(0);
       return;
     } else if (rideStatus === 'arrived_at_destination') {
@@ -86,6 +94,7 @@ export function useETA({
       lastTargetKeyRef.current = null;
       setIsCalculating(false); // the dropped request will not clear it
       setEtaMinutes(0);
+      setEtaPhase(null);
       setDistanceRemainingM(0);
       return;
     } else {
@@ -94,10 +103,12 @@ export function useETA({
       lastTargetKeyRef.current = null;
       setIsCalculating(false); // the dropped request will not clear it
       setEtaMinutes(null);
+      setEtaPhase(null);
       return;
     }
 
     if (!destination) return;
+    const phase = rideEtaPhase(rideStatus);
 
     // Throttle and skip-if-not-moved, unless the destination changed (R6-04).
     const now = Date.now();
@@ -130,6 +141,7 @@ export function useETA({
         // BUG-072: Show "< 1 min" (0) when ETA is under 1 minute instead of rounding up to 1
         const rawMinutes = route.duration_s / 60;
         setEtaMinutes(rawMinutes < 1 ? 0 : Math.round(rawMinutes));
+        setEtaPhase(phase);
         setDistanceRemainingM(route.distance_m);
       } else {
         // Fallback: haversine + road factor + average speed
@@ -138,6 +150,7 @@ export function useETA({
         const seconds = road / FALLBACK_SPEED_MS;
         const rawMinutes = seconds / 60;
         setEtaMinutes(rawMinutes < 1 ? 0 : Math.round(rawMinutes));
+        setEtaPhase(phase);
       }
     } catch {
       if (!mountedRef.current || seq !== requestSeqRef.current) return;
@@ -147,6 +160,7 @@ export function useETA({
       const seconds = road / FALLBACK_SPEED_MS;
       const rawMinutes = seconds / 60;
       setEtaMinutes(rawMinutes < 1 ? 0 : Math.round(rawMinutes));
+      setEtaPhase(phase);
     } finally {
       if (mountedRef.current && seq === requestSeqRef.current) setIsCalculating(false);
     }
@@ -154,14 +168,21 @@ export function useETA({
 
   // Calculate on mount and when dependencies change
   useEffect(() => {
-    // Set initial estimate from ride data if available
-    if (etaMinutes === null && estimatedDurationS) {
+    // Set initial estimate from ride data if available. The ride's estimated
+    // duration is the trip itself, pickup to dropoff, so it only stands in for
+    // the dropoff leg: before the pickup it showed the trip as the driver's
+    // wait ("Llega en ~12 min" from a driver 2 minutes away, TG-71).
+    if (etaMinutes === null && estimatedDurationS && rideStatus === 'in_progress') {
       const rawMinutes = estimatedDurationS / 60;
       setEtaMinutes(rawMinutes < 1 ? 0 : Math.round(rawMinutes));
+      setEtaPhase('dropoff');
     }
 
     calculateETA();
-  }, [calculateETA, estimatedDurationS]);
+  }, [calculateETA, estimatedDurationS, rideStatus]);
 
-  return useMemo(() => ({ etaMinutes, distanceRemainingM, isCalculating }), [etaMinutes, distanceRemainingM, isCalculating]);
+  return useMemo(
+    () => ({ etaMinutes, etaPhase, distanceRemainingM, isCalculating }),
+    [etaMinutes, etaPhase, distanceRemainingM, isCalculating],
+  );
 }

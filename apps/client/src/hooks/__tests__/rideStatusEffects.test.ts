@@ -24,6 +24,7 @@ vi.mock('@tricigo/api', () => ({
   rideService: {
     getRideWithDriver: (...a: unknown[]) => getRideWithDriver(...(a as [])),
   },
+  serverNowMs: () => Date.now(),
 }));
 
 const triggerHaptic = vi.fn();
@@ -116,11 +117,25 @@ describe('fireRideStatusEffects — cancellation wording', () => {
 
     const toast = lastToast();
     expect(toast?.type).toBe('info');
-    expect(toast?.text1).toBe('rider:ride.search_expired_title');
-    expect(toast?.text2).toBe('rider:ride.search_expired_msg');
+    // TG-80: the real reason (the app stopped reporting the search), not "no driver took it".
+    expect(toast?.text1).toBe('rider:ride.search_abandoned_title');
+    expect(toast?.text2).toBe('rider:ride.search_abandoned_msg');
     expect(toast?.text2).not.toBe('rider:ride.driver_canceled_msg');
     // The rider should also find out if the phone was in their pocket.
     expect(scheduleLocalNotification).toHaveBeenCalled();
+  });
+
+  // The server reaps a scheduled ride 10 min after its time whatever the app
+  // reports (00407): there nobody took it, and "saliste de la app" is not true.
+  it('a scheduled ride nobody took keeps "No encontramos conductor"', () => {
+    fireRideStatusEffects(
+      'searching',
+      makeRide({ status: 'canceled', cancellation_reason: 'searching_abandoned', is_scheduled: true }),
+    );
+
+    const toast = lastToast();
+    expect(toast?.text1).toBe('rider:ride.search_expired_title');
+    expect(toast?.text2).toBe('rider:ride.search_expired_msg');
   });
 
   // An admin/dispatcher cancel has no driver to blame. Saying "the driver
@@ -175,6 +190,40 @@ describe('fireRideStatusEffects — cancellation wording', () => {
 
     expect(toastShow).not.toHaveBeenCalled();
     expect(triggerHaptic).not.toHaveBeenCalled();
+  });
+});
+
+describe('fireRideStatusEffects — an old cancellation (TG-80)', () => {
+  // The rider asked for a ride, put the app away, and the server reaped the
+  // search 10 minutes later. An hour after that, with another trip completed
+  // in between, they opened the app and the first thing it said was
+  // "No encontramos conductor".
+  it('says nothing about a search reaped an hour ago', () => {
+    const anHourAgo = new Date(Date.now() - 60 * 60_000).toISOString();
+    fireRideStatusEffects(
+      'searching',
+      makeRide({ status: 'canceled', cancellation_reason: 'searching_abandoned', canceled_at: anHourAgo }),
+    );
+
+    expect(toastShow).not.toHaveBeenCalled();
+    expect(scheduleLocalNotification).not.toHaveBeenCalled();
+    expect(triggerHaptic).not.toHaveBeenCalled();
+  });
+
+  it('nor about a driver cancellation from long ago', () => {
+    const anHourAgo = new Date(Date.now() - 60 * 60_000).toISOString();
+    fireRideStatusEffects('accepted', makeRide({ status: 'canceled', driver_id: 'drv-1', canceled_at: anHourAgo }));
+    expect(toastShow).not.toHaveBeenCalled();
+  });
+
+  it('still explains a search reaped a few minutes ago', () => {
+    const twoMinutesAgo = new Date(Date.now() - 2 * 60_000).toISOString();
+    fireRideStatusEffects(
+      'searching',
+      makeRide({ status: 'canceled', cancellation_reason: 'searching_abandoned', canceled_at: twoMinutesAgo }),
+    );
+    expect(lastToast()?.text1).toBe('rider:ride.search_abandoned_title');
+    expect(scheduleLocalNotification).toHaveBeenCalled();
   });
 });
 

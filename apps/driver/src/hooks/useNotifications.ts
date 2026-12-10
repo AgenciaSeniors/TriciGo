@@ -4,7 +4,6 @@ import Constants from 'expo-constants';
 import { notificationService } from '@tricigo/api';
 import {
   classifyPushPermission,
-  shouldSpendPushPrompt,
   describePushError,
   isRetryablePushTokenError,
   shouldFallbackToProxy,
@@ -21,6 +20,7 @@ import { emitRideAssignedPush, isRideAssignedPush } from '@/utils/rideAssignedPu
 import { claimNotificationResponse } from '@/utils/notificationResponses';
 import { fleetUpdateRoute } from '@/utils/fleetPush';
 import { openSupportPanelLink } from '@/utils/supportPanel';
+import { supportTicketRoute } from '@tricigo/utils/supportTicketPush';
 
 const NOTIF_PREF_KEY = '@tricigo/notifications_enabled';
 
@@ -105,6 +105,12 @@ function handleNotificationNavigation(data: Record<string, unknown> | undefined)
   const fleetRoute = fleetUpdateRoute(data);
   if (fleetRoute) {
     router.push(fleetRoute);
+    return;
+  }
+  // Support answered the person's ticket or changed its status (00732): open the ticket.
+  const ticketRoute = supportTicketRoute(data);
+  if (ticketRoute) {
+    router.push(ticketRoute);
     return;
   }
 
@@ -381,18 +387,18 @@ export function useNotificationSetup(userId: string | null | undefined) {
         const pref = await AsyncStorage.getItem(NOTIF_PREF_KEY);
         if (pref === 'false') return;
 
-        // Ask again (2026-09-10). Measured: the share of people holding a
-        // token within 7 days of signing up fell from 24 % (July, n=302) to
-        // 7 % (August, n=209) when the app stopped asking and left it all to
-        // the soft-ask sheet. So we ask — but signed in, not at cold mount
-        // like July did, so the person has already seen what TriciGo is.
-        // shouldSpendPushPrompt spends the one-shot prompt only while the
-        // permission is undetermined; a denial goes to the sheet's Settings
-        // deep-link instead, since re-requesting it there shows nothing.
-        const promptIfNeeded = shouldSpendPushPrompt(await Notifications.getPermissionsAsync());
-        if (cancelled) return;
-
-        const result = await registerPushTokenForUser(userId!, { promptIfNeeded });
+        // Never spend the OS prompt from here (TG-74, 2026-12-09). The
+        // 2026-09-10 change asked from this effect while the permission was
+        // undetermined, so the system dialog appeared on top of our own
+        // "Activa las notificaciones" sheet (and, in the client, on top of the
+        // tour): a refusal there made the sheet useless. The one-shot prompt
+        // is now spent only by an explicit tap: "Activar" in
+        // NotificationPermissionSheet (or the settings switch / "Avísame").
+        // This path still registers the token whenever permission is already
+        // granted, retries on foreground, and reports the permission state
+        // (never_asked / denied / blocked) to push_registration_status, so the
+        // measurement keeps working.
+        const result = await registerPushTokenForUser(userId!, { promptIfNeeded: false });
         if (cancelled) return;
         if (result === 'registered') registeredRef.current = true;
       } catch {

@@ -1,0 +1,141 @@
+// ============================================================
+// What the web tells a passenger they paid (TG-123): /track/[id], /rides and
+// /rides/[id]. A canceled ride has no final fare, and the three pages showed
+// its estimate as "Tarifa final", as a bold price and as a fare breakdown.
+// ============================================================
+
+import type { ReactNode } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import {
+  emptyRestResponse,
+  installFakeSupabase,
+  json,
+  restRowsResponse,
+  type FakeSupabase,
+} from '@tricigo/screen-test/fakeSupabase';
+
+const RIDER_ID = '11111111-1111-4111-8111-111111111111';
+const RIDE_ID = '33333333-3333-4333-8333-333333333333';
+
+const navigation = vi.hoisted(() => ({
+  router: { push: vi.fn(), replace: vi.fn(), back: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() },
+}));
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => navigation.router,
+  useParams: () => ({ id: '33333333-3333-4333-8333-333333333333' }),
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => '/track/33333333-3333-4333-8333-333333333333',
+}));
+
+vi.mock('next/link', () => ({
+  default: ({ href, children }: { href: string; children?: ReactNode }) => <a href={href}>{children}</a>,
+}));
+
+// The map is a canvas the test cannot see; every dynamic() import is a stub.
+vi.mock('next/dynamic', () => ({ default: () => () => null }));
+
+import TrackRidePage from '@/app/track/[id]/page';
+import RidesPage from '@/app/rides/page';
+import RideDetailPage from '@/app/rides/[id]/page';
+
+const RIDE = {
+  id: RIDE_ID,
+  customer_id: RIDER_ID,
+  driver_id: null,
+  service_type: 'triciclo_basico',
+  ride_mode: 'passenger',
+  payment_method: 'cash',
+  pickup_address: 'Capitolio, Centro Habana',
+  dropoff_address: 'Hotel Nacional, Vedado',
+  pickup_lat: 23.1352,
+  pickup_lng: -82.3597,
+  dropoff_lat: 23.1437,
+  dropoff_lng: -82.3816,
+  estimated_fare_cup: 4012,
+  estimated_fare_trc: 4012,
+  final_fare_cup: null,
+  final_fare_trc: null,
+  discount_amount_cup: 400,
+  cancellation_fee_cup: 0,
+  wait_time_charge_cup: 0,
+  tip_amount: 0,
+  surge_multiplier: 1,
+  estimated_distance_m: 2600,
+  estimated_duration_s: 600,
+  created_at: '2026-12-08T15:00:00Z',
+  is_scheduled: false,
+  scheduled_at: null,
+};
+const CANCELED = { status: 'canceled', canceled_at: '2026-12-08T15:10:00Z' };
+const COMPLETED = {
+  status: 'completed', completed_at: '2026-12-08T15:30:00Z',
+  final_fare_cup: 3612, final_fare_trc: 3612, tip_amount: 100,
+};
+
+let backend: FakeSupabase;
+
+async function show(Page: () => ReactNode, ride: Record<string, unknown>): Promise<string> {
+  backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...RIDE, ...ride }]));
+  await renderScreen(Page);
+  await waitFor(() => expect(screenText()).toContain('Capitolio, Centro Habana'));
+  return screenText();
+}
+
+/** Text with no spaces: a label and its amount are separate elements. */
+const tight = (text: string) => text.replace(/\s+/g, '');
+
+beforeEach(async () => {
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/rpc/', () => json(null));
+  await backend.signIn({ id: RIDER_ID, phone: '+5350000001' });
+});
+
+describe.each([
+  ['/track/[id]', TrackRidePage],
+  ['/rides/[id]', RideDetailPage],
+])('web %s', (_path, Page) => {
+  it.each(['cash', 'tricicoin', 'mixed'])('a canceled %s ride says nothing was charged and shows no amount', async (payment_method) => {
+    const text = await show(Page, { ...CANCELED, payment_method });
+    expect(text).toContain('No se cobró nada');
+    for (const gone of ['Tarifa final', 'Total final', 'Desglose de tarifa', 'Descuento', 'Pago mixto', 'CUP']) {
+      expect(text).not.toContain(gone);
+    }
+  });
+
+  it('an old canceled ride that paid a fee shows the fee', async () => {
+    const text = await show(Page, { ...CANCELED, cancellation_fee_cup: 200 });
+    expect(tight(text)).toMatch(/Tarifadecancelación:?200CUP/);
+    expect(text).not.toContain('No se cobró nada');
+  });
+
+  it('a ride in progress shows the estimate with the discount, not a final fare', async () => {
+    const text = await show(Page, { status: 'in_progress', payment_method: 'mixed' });
+    expect(tight(text)).toContain('Tarifaestimada3,612CUP');
+    for (const gone of ['Tarifa final', 'Total final', 'Pago mixto']) expect(text).not.toContain(gone);
+  });
+
+  it('a completed ride shows what was charged, with the discount off once and the tip', async () => {
+    const text = await show(Page, COMPLETED);
+    expect(tight(text)).toMatch(/(Tarifafinal|Totalfinal)3,712CUP/);
+    expect(text).not.toContain('Tarifa estimada');
+  });
+});
+
+describe('web /rides', () => {
+  const prices = () => [...document.querySelectorAll('.ride-fare')].map((el) => el.textContent);
+
+  it('a canceled ride has no price', async () => {
+    const text = await show(RidesPage, CANCELED);
+    expect(text).toContain('No se cobró nada');
+    expect(text).not.toContain('CUP');
+    expect(prices()).toEqual([]);
+  });
+
+  it('a completed ride keeps its price', async () => {
+    await show(RidesPage, COMPLETED);
+    expect(prices()).toEqual(['3,712 CUP']);
+  });
+});
