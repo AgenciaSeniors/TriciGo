@@ -44,7 +44,12 @@ export function useRouteAhead(
       enabled && route && ahead
         ? {
             route,
-            progress: { cutDistanceM: ahead.cutDistanceM, vehicleCutDistanceM: ahead.vehicleCutDistanceM },
+            progress: {
+              cutDistanceM: ahead.cutDistanceM,
+              vehicleCutDistanceM: ahead.vehicleCutDistanceM,
+              laterPass: ahead.laterPass,
+              sample: ahead.sample,
+            },
           }
         : null;
   }, [enabled, route, ahead]);

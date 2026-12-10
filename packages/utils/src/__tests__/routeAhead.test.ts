@@ -274,3 +274,184 @@ describe('routeAheadOfMarker', () => {
     expect(routeAheadOfMarker(null, along(100), along(100), null)).toBeNull();
   });
 });
+
+// Two passes of a route closer together than the 50 m off-route limit (out
+// and back on one avenue, a U around a narrow block): both are "where the
+// vehicle is", so one sample cannot tell them apart. The way the vehicle
+// moves does. (Review tg69-route-trim-r3, F1.)
+describe('routeAheadOfMarker, passes close together', () => {
+  /** North 200 m, across `sep` m, back south 200 m and on 600 m more. */
+  const uTurn = (sep: number): GeoPoint[] => [xy(0, 0), xy(0, 200), xy(sep, 200), xy(sep, 0), xy(sep, -600)];
+
+  /** Feeds samples one by one with the marker on each, as when its glide has
+   *  ended, and returns what was drawn at each. */
+  function drive(route: GeoPoint[], samples: GeoPoint[]) {
+    let ahead: ReturnType<typeof routeAheadOfMarker> = null;
+    return samples.map((p) => {
+      ahead = routeAheadOfMarker(route, p, p, ahead)!;
+      return { gapM: haversineDistance(ahead.coordinates[0]!, p), cutM: ahead.cutDistanceM, line: ahead.coordinates };
+    });
+  }
+
+  /** Points every `stepM` along `route`, between two distances from its start. */
+  function walk(route: GeoPoint[], fromM: number, toM: number, stepM: number): GeoPoint[] {
+    const at = (m: number): GeoPoint => {
+      let left = m;
+      for (let i = 0; i < route.length - 1; i++) {
+        const len = haversineDistance(route[i]!, route[i + 1]!);
+        if (left <= len) {
+          const t = left / len;
+          return {
+            latitude: route[i]!.latitude + t * (route[i + 1]!.latitude - route[i]!.latitude),
+            longitude: route[i]!.longitude + t * (route[i + 1]!.longitude - route[i]!.longitude),
+          };
+        }
+        left -= len;
+      }
+      return route[route.length - 1]!;
+    };
+    const out: GeoPoint[] = [];
+    for (let m = fromM; m <= toM; m += stepM) out.push(at(m));
+    return out;
+  }
+
+  /** The same GPS error on every run: normal, 5 m of standard deviation. */
+  function gpsError(seed: number) {
+    let s = seed;
+    const uniform = () => {
+      s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+      return (s + 1) / (2 ** 32 + 1);
+    };
+    return () => 5 * Math.sqrt(-2 * Math.log(uniform())) * Math.cos(2 * Math.PI * uniform());
+  }
+
+  it('positions lost around a U with sides 20 m apart: the line reaches the marker on the way back', () => {
+    const route = uTurn(20);
+    const seen = drive(route, [xy(0, 100), xy(20, 100), xy(20, 80), xy(20, 60), xy(20, 40), xy(20, -100)]);
+    // Back on the second side for 40 m: the line starts under the vehicle.
+    expect(seen[3]!.gapM).toBeLessThan(1);
+    // The U is never drawn again, and the line goes on with the vehicle.
+    for (const { gapM, line } of seen.slice(3)) {
+      expect(gapM).toBeLessThan(1);
+      for (const p of line) expect((p.longitude - LNG0) * M_PER_DEG_LNG).toBeGreaterThan(19);
+    }
+  });
+
+  it.each([5, 10, 15, 20, 30, 40, 49])('sides %i m apart, wherever the positions were lost: caught up within 30 m driven', (sep) => {
+    const route = uTurn(sep);
+    const total = 200 + sep;
+    for (const lastSeen of [20, 60, 100, 140, 180]) {
+      for (const back of [10, 50, 100, 150, 190]) {
+        for (const step of [5, 12, 30]) {
+          const resumed = walk(route, total + back, total + back + 240, step);
+          const seen = drive(route, [xy(0, lastSeen), ...resumed]).slice(1);
+          seen.forEach(({ gapM }, i) => {
+            if (i * step >= 30) expect(gapM, `last ${lastSeen}, back ${back}, step ${step}, sample ${i}`).toBeLessThan(1);
+          });
+        }
+      }
+    }
+  });
+
+  it.each([5, 10, 20, 30, 45])('sides %i m apart, no position lost: the line is under the vehicle all the way', (sep) => {
+    const route = uTurn(sep);
+    for (const step of [3, 11, 25]) {
+      drive(route, walk(route, 0, 900, step)).forEach(({ gapM, cutM }, i) => {
+        expect(gapM).toBeLessThan(sep + 1);
+        // Never ahead of the vehicle by more than the turn itself.
+        expect(cutM - i * step).toBeLessThan(sep + 1);
+        expect(i * step - cutM).toBeLessThan(1);
+      });
+    }
+  });
+
+  // Seeds whose first swings look most like a drive along the other side.
+  it.each([1, 8, 49, 196, 199, 253, 307])('a stopped vehicle with GPS noise between the two sides keeps its pass (seed %i)', (seed) => {
+    const route = uTurn(20);
+    const error = gpsError(seed);
+    // 10 minutes at one sample every 3 s around the middle of the two sides.
+    // As the map does, each sample is moved onto the nearest side first.
+    const samples = Array.from({ length: 200 }, () => xy(error() < 0 ? 0 : 20, 100 + error()));
+    const seen = drive(route, [xy(0, 100), ...samples, ...walk(route, 125, 190, 10)]);
+    // One pass all along: no flicker, and no jump over the U.
+    for (const { cutM } of seen.slice(0, 201)) expect(cutM).toBeLessThan(125);
+    // It drives on north: still the first pass, the whole U ahead.
+    expect(seen[seen.length - 1]!.cutM).toBeCloseTo(185, 0);
+  });
+
+  it('driving the first side with the GPS on the other one does not jump the U', () => {
+    const route = uTurn(20);
+    // Every sample lands on the second side while the vehicle goes north.
+    const seen = drive(route, [xy(0, 20), ...Array.from({ length: 8 }, (_, i) => xy(20, 40 + i * 15))]);
+    seen.forEach(({ cutM }, i) => expect(cutM).toBeLessThan(21 + i * 15 + 5));
+  });
+
+  it('a corner next to a later pass: what the vehicle drives around it is not a lead there', () => {
+    // South, then west; the route comes back west along the street 20 m north
+    // of that one. Around the corner the GPS is on that street for a while.
+    const route = [xy(0, 0), xy(0, -120), xy(-100, -120), xy(-100, -320), xy(60, -320), xy(60, -100), xy(-300, -100)];
+    const seen = drive(route, [xy(0, -65), xy(0, -88), xy(12, -100), xy(20, -100), xy(0, -107), xy(-21, -100), xy(-44, -120)]);
+    for (const { cutM } of seen) expect(cutM).toBeLessThan(170);
+  });
+
+  it('a hop across a corner of the later pass counts for what the vehicle moved', () => {
+    // West along one street; the later pass comes along the next one, 20 m
+    // north, and turns south across it. One sample off to the turn is not
+    // 50 m driven there.
+    const route = [xy(0, 0), xy(-260, 0), xy(-260, -100), xy(-40, -100), xy(-40, 20), xy(-220, 20), xy(-220, -300)];
+    const seen = drive(route, [xy(-167, 0), xy(-180, 20), xy(-197, 0), xy(-196, 0), xy(-201, 0), xy(-220, -13), xy(-205, 0)]);
+    for (const { cutM } of seen) expect(cutM).toBeLessThan(230);
+  });
+
+  it('the GPS on the next street, 20 m away and the same way, for 80 m does not jump the block', () => {
+    const route = [xy(0, 0), xy(0, 300), xy(20, 300), xy(20, 0), xy(40, 0), xy(40, 900)];
+    // The same shape with the third pass 20 m from the first.
+    const sameWay = route.map((p) => ({ ...p, longitude: LNG0 + (p.longitude - LNG0) / 2 }));
+    const seen = drive(sameWay, [xy(0, 80), xy(20, 100), xy(20, 120), xy(20, 140), xy(20, 160), xy(20, 180), xy(0, 200)]);
+    expect(seen[seen.length - 1]!.cutM).toBeCloseTo(200, 0);
+  });
+
+  it('a later pass in the same direction, 40 m to the side, is caught up too', () => {
+    // North, back south 20 m to the east, north again 20 m further east.
+    const route = [xy(0, 0), xy(0, 300), xy(20, 300), xy(20, 0), xy(40, 0), xy(40, 900)];
+    const seen = drive(route, [xy(0, 50), ...Array.from({ length: 10 }, (_, i) => xy(40, 60 + i * 15))]);
+    for (const { gapM } of seen.slice(5)) expect(gapM).toBeLessThan(1);
+  });
+
+  it('a figure eight: each lobe stays ahead until driven, and one driven without positions is left behind', () => {
+    // Through (0,0) heading north-east, around the right lobe, through (0,0)
+    // again heading north-west, around the left lobe, and out to the south.
+    const eight = [xy(-150, -150), xy(150, 150), xy(150, -150), xy(-150, 150), xy(-300, 0), xy(-300, -600)];
+    const second = haversineDistance(eight[0]!, eight[1]!) + 300 + haversineDistance(xy(150, -150), xy(0, 0));
+    for (const step of [4, 15, 35]) {
+      drive(eight, walk(eight, 0, 1400, step)).forEach(({ gapM, cutM }, i) => {
+        expect(gapM).toBeLessThan(1);
+        expect(Math.abs(cutM - i * step)).toBeLessThan(1);
+      });
+    }
+    // Positions lost from just before the crossing to just after it, one lobe
+    // later.
+    const resumed = drive(eight, [xy(-20, -20), ...walk(eight, second + 10, second + 200, 10)]).slice(1);
+    for (const { gapM } of resumed.slice(4)) expect(gapM).toBeLessThan(1);
+  });
+
+  it('the same sample again (the marker gliding to it) is not new evidence', () => {
+    const route = uTurn(20);
+    let ahead = routeAheadOfMarker(route, xy(0, 100), xy(0, 100), null)!;
+    for (let i = 0; i <= 60; i++) ahead = routeAheadOfMarker(route, xy(i / 3, 100), xy(20, 100), ahead)!;
+    for (let i = 0; i <= 60; i++) ahead = routeAheadOfMarker(route, xy(20, 100 - i / 6), xy(20, 90), ahead)!;
+    expect(ahead.vehicleCutDistanceM).toBeCloseTo(100, 0);
+  });
+
+  it('once the later pass is confirmed, the glide to the vehicle never shows the first one', () => {
+    const route = uTurn(20);
+    let ahead = routeAheadOfMarker(route, xy(0, 100), xy(0, 100), null)!;
+    ahead = routeAheadOfMarker(route, xy(20, 100), xy(20, 100), ahead)!;
+    // 60 m in one sample; the marker starts its glide where it was.
+    for (let y = 100; y >= 40; y -= 2) {
+      ahead = routeAheadOfMarker(route, xy(20, y), xy(20, 40), ahead)!;
+      expect(haversineDistance(ahead.coordinates[0]!, xy(20, y))).toBeLessThan(1);
+    }
+    expect(ahead.vehicleCutDistanceM).toBeCloseTo(380, 0);
+  });
+});

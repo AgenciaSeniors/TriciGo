@@ -409,6 +409,17 @@ const ROUTE_AHEAD_LOOKAHEAD_COST = 0.25;
  *  between them, unless it is a loop (the inverse of the cost above). */
 const ROUTE_AHEAD_MAX_DETOUR = 1 / ROUTE_AHEAD_LOOKAHEAD_COST;
 
+/**
+ * Meters the vehicle has to drive along a later pass of the route, beyond
+ * what the pass it was on explains, for the cut to move to that later pass
+ * (see `followLaterPass`): one or two position samples of a moving vehicle.
+ */
+const ROUTE_AHEAD_CONFIRM_M = 25;
+
+/** And how many times the most it fell back meanwhile: a vehicle that drives
+ *  hardly falls back, one that stands still does so as much as it advances. */
+const ROUTE_AHEAD_CONFIRM_RATIO = 3;
+
 function isRoutePoint(p: GeoPoint | null | undefined): p is GeoPoint {
   return !!p && Number.isFinite(p.latitude) && Number.isFinite(p.longitude);
 }
@@ -514,6 +525,29 @@ export function routeAheadOf(
   return { coordinates: [cutPoint, ...pts.slice(i + 1)], cutDistanceM: cut };
 }
 
+/** A later pass of the route the vehicle may be on, followed from sample to
+ *  sample next to the current one (see `followLaterPass`). Every distance is
+ *  in meters; the ones along the route, from its start. */
+export interface LaterPass {
+  /** Where on the later pass the vehicle was first seen, and halfway there
+   *  from the cut it had then: the current pass ends and this one begins. */
+  fromM: number;
+  halfwayM: number;
+  /** The last sample, where it is on the later pass, and the farthest the
+   *  vehicle got on each of the two. */
+  sample: GeoPoint;
+  alongM: number;
+  farthestM: number;
+  currentFarthestM: number;
+  /** New ground on the later pass minus new ground on the current one. */
+  leadM: number;
+  /** New ground on the later pass, each meter weighed by the square of how
+   *  much closer it was than the current one (1 at the off-route limit). */
+  closerM: number;
+  /** The most the vehicle fell back on the later pass. */
+  backM: number;
+}
+
 /** Where a route was cut last time, for `routeAheadOfMarker`'s next call. */
 export interface RouteAheadProgress {
   /** Meters along the route to the drawn cut (under the marker). */
@@ -521,6 +555,124 @@ export interface RouteAheadProgress {
   /** Meters along the route to where the vehicle really is (the last
    *  position sample, the point the marker glides to). */
   vehicleCutDistanceM: number;
+  /** A later pass the samples are closer to, not confirmed yet. */
+  laterPass?: LaterPass | null;
+  /** The position sample the vehicle's cut was measured at. While the marker
+   *  glides to it (every frame), it is not measured again. */
+  sample?: GeoPoint | null;
+}
+
+/** The point of the route closest to `position` between two distances along
+ *  it (the first one, on a tie). */
+function nearestOnRoute(
+  pts: readonly GeoPoint[],
+  position: GeoPoint,
+  minM: number,
+  maxM: number,
+): { alongM: number; offM: number } {
+  let best = { alongM: minM, offM: Infinity };
+  let cumM = 0;
+  for (let i = 0; i < pts.length - 1 && cumM <= maxM; i++) {
+    const a = pts[i]!;
+    const b = pts[i + 1]!;
+    const segLen = haversineDistance(a, b);
+    if (segLen > 0 && cumM + segLen >= minM) {
+      const tMin = Math.max(0, (minM - cumM) / segLen);
+      const tMax = Math.min(1, (maxM - cumM) / segLen);
+      const t = Math.min(tMax, Math.max(tMin, segmentProjectionT(position, a, b)));
+      const offM = haversineDistance(position, lerpPoint(a, b, t));
+      if (offM < best.offM) best = { alongM: cumM + t * segLen, offM };
+    }
+    cumM += segLen;
+  }
+  return best;
+}
+
+/**
+ * Two passes of a route can be closer together than the off-route limit (out
+ * and back on one avenue, a U around a narrow block). Both are then where the
+ * vehicle is, and `routeAheadOf` stays on the earlier one: on a single sample
+ * the later pass is as likely to be GPS noise, and moving the cut there would
+ * erase a stretch still to be driven. But a vehicle that went around while no
+ * positions arrived really is on the later pass, and every sample there costs
+ * the same again, so the cut stayed behind it.
+ *
+ * What tells them apart is how the vehicle moves. From the first sample
+ * closer to a later pass, this follows the vehicle along both, and confirms
+ * the later one once it explains `ROUTE_AHEAD_CONFIRM_M` of the movement that
+ * the current one does not: either the vehicle covered that much more new
+ * ground on it (the passes go different ways), or they go the same way and
+ * the vehicle stays clearly closer to the later one (for about 40 m with the
+ * two 40 m apart, 150 m with them 20 m apart: the nearer they are, the less
+ * there is to correct). New ground is never more than the vehicle moved, so a
+ * corner of the route does not add to it. A vehicle standing still goes back
+ * and forth instead, so it also has to be `ROUTE_AHEAD_CONFIRM_RATIO` times
+ * the most it fell back.
+ *
+ * Null when the vehicle is on the current pass.
+ */
+function followLaterPass(
+  route: readonly GeoPoint[],
+  vehicle: GeoPoint,
+  cutM: number,
+  last: LaterPass | null,
+  maxOffRouteM: number,
+): { pass: LaterPass; confirmed: boolean } | null {
+  const pts = route.filter(isRoutePoint);
+
+  if (last && cutM < last.halfwayM) {
+    const movedM = haversineDistance(last.sample, vehicle);
+    // The route between two samples on one pass is no loop.
+    const reachM = ROUTE_AHEAD_MAX_DETOUR * movedM + 1;
+    const later = nearestOnRoute(pts, vehicle, Math.max(last.halfwayM, last.alongM - reachM), last.alongM + reachM);
+    const currentEndM = Math.min(last.halfwayM, Math.max(cutM, last.currentFarthestM + reachM));
+    const current = nearestOnRoute(pts, vehicle, cutM, currentEndM);
+    const farthestM = Math.max(last.farthestM, later.alongM);
+    const currentFarthestM = Math.max(last.currentFarthestM, current.alongM);
+    const groundM = Math.min(movedM, farthestM - last.farthestM);
+    const currentGroundM = Math.min(movedM, currentFarthestM - last.currentFarthestM);
+    const closer = Math.max(-1, Math.min(1, (current.offM - later.offM) / maxOffRouteM));
+    const pass: LaterPass = {
+      ...last,
+      sample: vehicle,
+      alongM: later.alongM,
+      farthestM,
+      currentFarthestM,
+      leadM: last.leadM + groundM - currentGroundM,
+      closerM: Math.max(0, last.closerM + groundM * closer * Math.abs(closer)),
+      backM: Math.max(last.backM, farthestM - later.alongM),
+    };
+    if (later.offM <= maxOffRouteM && pass.leadM > -ROUTE_AHEAD_CONFIRM_M) {
+      const unexplainedM = Math.max(pass.leadM, pass.closerM);
+      const confirmed =
+        later.offM < current.offM &&
+        unexplainedM >= ROUTE_AHEAD_CONFIRM_M &&
+        unexplainedM >= ROUTE_AHEAD_CONFIRM_RATIO * pass.backM;
+      return { pass, confirmed };
+    }
+  }
+
+  const { alongM, offM } = nearestOnRoute(pts, vehicle, cutM, Infinity);
+  const offCutM = nearestOnRoute(pts, vehicle, cutM, cutM).offM;
+  // Closest to the stretch the cut is on (no loop in between), or to none.
+  if (offM > maxOffRouteM || alongM - cutM <= ROUTE_AHEAD_MAX_DETOUR * (offCutM - offM)) return null;
+  const halfwayM = (cutM + alongM) / 2;
+  const current = nearestOnRoute(pts, vehicle, cutM, Math.min(halfwayM, cutM + ROUTE_AHEAD_MAX_DETOUR * offCutM));
+  if (offM >= current.offM) return null;
+  return {
+    pass: {
+      fromM: alongM,
+      halfwayM,
+      sample: vehicle,
+      alongM,
+      farthestM: alongM,
+      currentFarthestM: current.alongM,
+      leadM: 0,
+      closerM: 0,
+      backM: 0,
+    },
+    confirmed: false,
+  };
 }
 
 /** What `routeAheadOfMarker` returns: the route from the marker on, and
@@ -537,6 +689,8 @@ export interface MarkerRouteAhead extends RouteAhead, RouteAheadProgress {}
  *     previous cut. A new route (no `previous`) is computed from where the
  *     vehicle is, so the vehicle's position, not a marker still gliding from
  *     before, sets where it starts.
+ *   - When the samples are closer to a later pass of the route, the cut moves
+ *     there once the vehicle's movement confirms it (`followLaterPass`).
  *   - The drawn cut is where the marker is, never past the vehicle's cut and
  *     never behind the previous drawn cut. It is also no farther behind the
  *     vehicle's cut than the route can be between two points that close
@@ -554,15 +708,30 @@ export function routeAheadOfMarker(
   previous?: RouteAheadProgress | null,
   options: { maxOffRouteM?: number } = {},
 ): MarkerRouteAhead | null {
-  const { maxOffRouteM } = options;
-  const atVehicle = routeAheadOf(route, vehicle, {
-    fromDistanceM: previous?.vehicleCutDistanceM ?? null,
-    maxOffRouteM,
-  });
-  if (!atVehicle) return null;
-  const vehicleCutDistanceM = atVehicle.cutDistanceM;
+  const maxOffRouteM = options.maxOffRouteM ?? ROUTE_AHEAD_MAX_OFF_ROUTE_M;
+  const lastPass = previous?.laterPass ?? null;
+  let laterPass = lastPass;
+  let sample = previous?.sample ?? null;
+  let vehicleCutDistanceM = previous?.vehicleCutDistanceM ?? 0;
+  const newSample =
+    isRoutePoint(vehicle) &&
+    !(sample && sample.latitude === vehicle.latitude && sample.longitude === vehicle.longitude);
+  if (newSample || !previous) {
+    const atVehicle = routeAheadOf(route, vehicle, { fromDistanceM: vehicleCutDistanceM, maxOffRouteM });
+    if (!route || !atVehicle) return null;
+    vehicleCutDistanceM = atVehicle.cutDistanceM;
+    if (isRoutePoint(vehicle)) {
+      const followed = followLaterPass(route, vehicle, vehicleCutDistanceM, lastPass, maxOffRouteM);
+      if (followed?.confirmed) vehicleCutDistanceM = followed.pass.alongM;
+      laterPass = followed && !followed.confirmed ? followed.pass : null;
+      sample = vehicle;
+    }
+  }
 
   let from = previous?.cutDistanceM ?? 0;
+  // The vehicle is on the later pass it was seen on: so was the marker since
+  // then, and the glide to the vehicle does not go back to the earlier one.
+  if (lastPass && vehicleCutDistanceM >= lastPass.fromM) from = Math.max(from, lastPass.fromM);
   let maxCutM: number | null = null;
   if (isRoutePoint(vehicle)) {
     maxCutM = vehicleCutDistanceM;
@@ -571,8 +740,8 @@ export function routeAheadOfMarker(
     }
     from = Math.min(from, maxCutM);
   }
-  const atMarker = routeAheadOf(route, marker, { fromDistanceM: from, maxCutM, maxOffRouteM })!;
-  return { ...atMarker, vehicleCutDistanceM };
+  const atMarker = routeAheadOf(route, marker, { fromDistanceM: from, maxCutM, maxOffRouteM });
+  return atMarker && { ...atMarker, vehicleCutDistanceM, laterPass, sample };
 }
 
 /**

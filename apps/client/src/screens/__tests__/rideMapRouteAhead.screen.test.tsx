@@ -291,6 +291,29 @@ describe('rider ride map: only the route still ahead is drawn (TG-69)', () => {
     }
   }, 15_000);
 
+  it('after missed positions around a U 20 m wide, the line catches up on the way back (review r3 F1)', async () => {
+    // Up one side of an avenue, across, and back down the other side.
+    const uTurn = [xy(0, 0), xy(0, 200), xy(20, 200), xy(20, 0), xy(20, -600)];
+    await renderScreen(TripMap, { status: 'in_progress', start: xy(0, 100), route: uTurn });
+    await waitFor(() => expect(haversineDistance(shapeCoordinates('route')![0]!, xy(0, 100))).toBeLessThan(2), 2500);
+
+    // No positions until the driver is back on the other side.
+    for (const north of [100, 80]) {
+      await act(async () => moveDriver(xy(20, north)));
+      await sampleGlide((m) => eastOf(m) > 19.5 && northOf(m) < north + 1, 3000);
+    }
+    for (const north of [60, 40, -50]) {
+      await act(async () => moveDriver(xy(20, north)));
+      const samples = await sampleGlide((m) => northOf(m) < north + 1, 3000);
+      // From the third position on, at every frame: the line starts under the
+      // marker and the side already driven is gone.
+      for (const { line, marker } of samples) {
+        expect(haversineDistance(line[0]!, marker)).toBeLessThan(2);
+        for (const p of line) expect(eastOf(p)).toBeGreaterThan(19);
+      }
+    }
+  }, 20_000);
+
   // 10 m is the review's case; 60 m (a sample every few seconds) puts the
   // marker farther from the new route's start than from its later pass.
   it.each([10, 60])(
