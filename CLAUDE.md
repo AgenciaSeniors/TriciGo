@@ -1329,11 +1329,15 @@ También sanos: los 3 botones flotantes del mapa en `driver/(tabs)/index.tsx` (`
 **Lo que se usa:**
 - **Pantalla con el campo abajo** (chat, ticket de soporte): `KeyboardAwareView` de `@tricigo/ui/KeyboardAwareView`, uno solo para las dos apps. En iOS mide la vista en la pantalla (`measureInWindow`) y deja libre lo que tapa el teclado. En Android, una `View` con `paddingBottom` igual a `endCoordinates.height` de `keyboardDidShow`, que RN calcula como el teclado menos la barra de navegación (`ReactRootView.checkForKeyboardEvents`).
 - **Formulario que se desplaza:** `Screen scroll` y `DraggableSheet scrollable` pasan `automaticallyAdjustKeyboardInsets` (solo iOS), que hace lugar para llegar al final del formulario pero sube solo el renglón del cursor, una vez: un texto de varios renglones se seguía escribiendo detrás del teclado. Por eso, cuando el teclado terminó de abrir, `revealFocusedField` (`useRevealFocusedField.ts`) desplaza hasta mostrar el campo entero.
-- **`DraggableSheet` a medio abrir:** gorhom traba la lista en el inicio y deshace cualquier desplazamiento (así quedaba tapado el código de entrega). La hoja se abre entera primero y muestra el campo cuando llegó.
+- **`DraggableSheet` a medio abrir:** gorhom traba la lista en el inicio y deshace cualquier desplazamiento (así quedaba tapado el código de entrega). La hoja se abre entera primero y muestra el campo cuando llegó. Un campo de un `Modal` dibujado dentro de la hoja (el motivo de cancelación) no cuenta: `measureLayout` también responde por él, así que se busca el `Modal` entre los padres.
 - **Hoja propia pegada abajo** (la de elegir vehículo del pasajero): `useKeyboardInset(ref)`, del mismo archivo, dice cuánto subirla. Ahí Android queda como estaba.
 - **`Modal` propio:** `KeyboardAvoidingView` con `behavior="padding"` solo en iOS, a pantalla completa, o directamente `BottomSheet`.
 
 **Sin revisar:** las demás pantallas con `KeyboardAvoidingView` (login, verificar teléfono, completar perfil, tickets de soporte, onboarding del conductor). Antes de cambiarlas, probar en el emulador con el teclado abierto: `uiautomator` devuelve la posición del botón aunque el teclado lo tape, así que la prueba es una captura.
+
+### `Alert.prompt` existe en Android y no hace nada (TG-150, 2026-12-10)
+
+«Eliminar cuenta» del conductor preguntaba `if (Alert.prompt)`, que en Android también es verdadero: React Native define la función en las dos plataformas, con el cuerpo solo para iOS. El botón no hizo nada en Android desde abril. Una confirmación escrita va en una hoja nuestra (`DeleteAccountSheet`), igual en las dos. La app del pasajero usa `Alert.alert`, que anda en las dos.
 
 ### Un texto que se achica para entrar puede salir a 4 puntos en iPhone (TG-150, 2026-12-10)
 
