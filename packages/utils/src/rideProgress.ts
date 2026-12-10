@@ -284,7 +284,8 @@ export function followStops(
     const wasThere = !!stop.arrived_at
       || reached.includes(stop.id)
       || awayM <= STOP_REACHED_M
-      || (onRoute !== null && onRoute.driverM - onRoute.pendingM[k]! > STOP_LEFT_M);
+      // A meter of slack: short of the stop, the driver can be placed right at it.
+      || (onRoute !== null && onRoute.driverM > onRoute.pendingM[k]! + 1);
     if (!wasThere) break;
     if (!reached.includes(stop.id)) reached = [...reached, stop.id];
     if (awayM <= STOP_LEFT_M) break;

@@ -444,6 +444,17 @@ describe('followStops', () => {
     expect(followStops(NO_STOP_VISITS, point(7), [A, B], { coordinates: PLANNED, stops: [] }).left).toEqual([]);
   });
 
+  it('seen just past it, and next time on another street: it is left too', () => {
+    // ~90 m past the stop, and then off the road: no position was next to it.
+    const past = followStops(NO_STOP_VISITS, point(4.2), [A, B], route);
+    expect(past).toEqual({ reached: ['a'], left: [] });
+    expect(followStops(past, metersNorth(point(5), 200), [A, B], route).left).toEqual(['a']);
+  });
+
+  it('a driver off the whole route has not passed the stop', () => {
+    expect(followStops(NO_STOP_VISITS, metersNorth(point(5), 300), [A, B], route)).toBe(NO_STOP_VISITS);
+  });
+
   it('on a street driven out and back, the stop at its end is still to come', () => {
     const outAndBack: TripRoute = { coordinates: [point(0), point(4), point(1)], stops: [point(4)] };
     for (let i = 0; i < 4; i += 0.5) {
