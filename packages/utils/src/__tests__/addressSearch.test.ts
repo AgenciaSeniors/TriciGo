@@ -342,6 +342,14 @@ describe('mergeNearbyAddressRows (TG-105: one corner appears once)', () => {
   });
 });
 
+describe('searchResultEmoji with a point named by what is near (TG-105, round 5)', () => {
+  it('"Cerca de Universidad de La Habana" is not a university', () => {
+    const address = 'Cerca de Universidad de La Habana';
+    expect(searchResultEmoji({ place_name: address, address, category: 'plus_code' })).toBe('📍');
+    expect(searchResultEmoji({ place_name: 'Museo del Ron', address, category: 'point_of_interest' })).toBe('🖼️');
+  });
+});
+
 describe('withoutCornerRepeats (TG-105, round 5: being near the typed corner is not repeating it)', () => {
   const corner = { address: 'Calle 23 y Calle 12', displayName: 'Calle 23 y Calle 12', category: 'street', latitude: 23.13, longitude: -82.39 };
   const near = { latitude: 23.1303, longitude: -82.39 }; // ~33 m

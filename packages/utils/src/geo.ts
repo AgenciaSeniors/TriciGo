@@ -579,8 +579,9 @@ const NEAR_PRESET_RADIUS_M = 5000;
  * out a Plus code or a coordinate, and at best a town is left. Every form is
  * one the server's ride backstop (`_ride_address_is_placeholder`, 00546)
  * replaces with the real corner or place of the coordinates, anywhere in Cuba:
- *  1. "Cerca de <preset>", the nearest preset within 5 km;
- *  2. "Cerca de <what is left>" ("Cerca de Baracoa");
+ *  1. "Cerca de <preset>", the nearest preset within 5 km, when only known
+ *     places are left (a town says less than the preset);
+ *  2. "Cerca de <what is left>" ("Cerca de Baracoa", "Cerca de El Jamal");
  *  3. the coordinate, when nothing is left. The search lists show it as
  *     "Punto en el mapa".
  * The town alone ("Baracoa") must never be sent: it is a valid address for the
@@ -588,10 +589,12 @@ const NEAR_PRESET_RADIUS_M = 5000;
  */
 export function pointAddressText(left: string, point: GeoPoint): string {
   const finite = Number.isFinite(point.latitude) && Number.isFinite(point.longitude);
-  const preset = finite ? findNearestPreset(point, NEAR_PRESET_RADIUS_M) : null;
+  const text = withoutNearText(left).trim();
+  const place = isCoordinateText(text) ? '' : text;
+  const onlyPlaces = !place || place.split(',').every((s) => isCubanPlaceName(s));
+  const preset = finite && onlyPlaces ? findNearestPreset(point, NEAR_PRESET_RADIUS_M) : null;
   if (preset) return nearText(preset.label);
-  const place = withoutNearText(left).trim();
-  if (place && !isCoordinateText(place)) return nearText(place);
+  if (place) return nearText(place);
   return finite ? `${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}` : left;
 }
 

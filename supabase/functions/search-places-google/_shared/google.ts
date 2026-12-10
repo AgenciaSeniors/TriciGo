@@ -15,7 +15,7 @@
 //   - Modern REST instead of legacy XML/JSON-P
 // ============================================================
 
-import { addressLostItsStreet, cleanProviderAddress, cleanResultName, cubanStreetLine, isCubanPlaceName, nearText } from './address-text.ts';
+import { addressLostItsStreet, cleanProviderAddress, cleanResultName, cubanStreetLine, nearText } from './address-text.ts';
 
 export interface SearchBoxResult {
   latitude: number;
@@ -307,7 +307,8 @@ export async function googlePlacesAutocomplete(
     const row: SearchBoxResult = {
       latitude: d.lat,
       longitude: d.lng,
-      address: address || name,
+      // Empty only until withCubanStreetLines runs, for a row that was a Plus code.
+      address: address || (needsStreet ? '' : name),
       place_name: name || address,
       specificity: 0.95, // Google results are high-confidence by default
       matchedCategory,
@@ -344,12 +345,12 @@ export async function withCubanStreetLines(
   lookup: CrossStreetsRpc,
 ): Promise<SearchBoxResult[]> {
   const unresolved = (r: SearchBoxResult): SearchBoxResult | null => {
+    // A venue without any address text is still found by its name.
+    if (!r.address && r.place_name) return { ...r, address: r.place_name };
     if (!r.address) {
       console.warn('[search-places-google] plus_code_only placeId=%s', r.external_place_id);
       return null;
     }
-    // A venue without any address text carries its name there, and keeps it.
-    if (r.address === r.place_name && !r.address.split(',').every((s) => isCubanPlaceName(s))) return r;
     const address = nearText(r.address);
     return { ...r, address, place_name: r.place_name === r.address ? address : r.place_name };
   };

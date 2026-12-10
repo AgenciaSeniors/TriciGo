@@ -12,7 +12,7 @@
 // ============================================================
 
 import { haversineDistance, searchOriginInCuba, computeSpecificity, tricigoCategoryEmoji, isGenericStreetAddress, isSameSearchPlace, mayNameSamePlace, namesCorner, parseCornerQuery, parseCubanAddress, pointAddressText, repeatsAddress, type SearchBoxResult } from './geo';
-import { addressLostItsStreet, cleanStoredAddress } from './addressText';
+import { addressLostItsStreet, cleanStoredAddress, isNearText } from './addressText';
 import { HAVANA_RIDER_NEIGHBOURHOODS } from './cubanPlaceNames';
 import { stripAccents, fuzzyMatch } from './fuzzyMatch';
 import { CUBA_PROVINCES, CUBA_MUNICIPALITIES } from './cuba-geo';
@@ -618,7 +618,8 @@ export function searchResultEmoji(result: {
     }
   }
 
-  const words = stripAccents(`${name} ${addr}`.toLowerCase());
+  // "Cerca de Hospital Naval" says where a point is, not what it is.
+  const words = stripAccents([name, addr].filter((x) => !isNearText(x)).join(' ').toLowerCase());
   for (const [key, emoji] of NAME_KEYWORD_EMOJI) {
     if (words.includes(key)) return emoji;
   }

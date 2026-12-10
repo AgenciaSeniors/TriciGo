@@ -328,6 +328,8 @@ describe('cross-review round 5 (TG-105): the ride backstop recognises what clean
   const HAVANA = { latitude: 23.1355, longitude: -82.3828 };
   const LOST = [
     '4JG2+X45, Baracoa, Cuba', '4JG2+X45 Baracoa, Cuba', '4JG2+X45', '4JG2+X45, Cuba', 'Cuba',
+    // Towns the place list does not have.
+    '4JG2+X45, El Jamal, Cuba', '4JG2+X45 El Jamal',
     'Baracoa, 4JG2+X45, Guantánamo, Cuba', 'Reparto Paraíso, Baracoa, 4JG2+X45', '20.35000, -74.50000', 'Cerca de Baracoa',
   ];
 
@@ -341,6 +343,10 @@ describe('cross-review round 5 (TG-105): the ride backstop recognises what clean
     }
     expect(usableStoredAddress('4JG2+X45', FAR)).toBe('20.35000, -74.50000');
     expect(usableStoredAddress('Baracoa, 4JG2+X45, Guantánamo, Cuba', FAR)).toBe('Cerca de Baracoa, Guantánamo');
+    expect(usableStoredAddress('4JVC+HR3 Baracoa 97310', FAR)).toBe('Cerca de Baracoa');
+    // A name the list does not know may be the street: it is never swapped for a preset.
+    expect(usableStoredAddress('4JG2+X45, El Jamal, Cuba', FAR)).toBe('Cerca de El Jamal');
+    expect(usableStoredAddress('4JG2+X45, San Rafael', HAVANA)).toBe('Cerca de San Rafael');
   });
 
   it('a Google row without a street is too, whoever commits it before the street line arrives', async () => {
@@ -360,6 +366,10 @@ describe('cross-review round 5 (TG-105): the ride backstop recognises what clean
     for (const [raw, sent] of [
       ['4JG2+X45, San Rafael, La Habana, Cuba', 'San Rafael, La Habana'],
       ['Café Fortuna, 4JG2+X45, La Habana', 'Café Fortuna, La Habana'],
+      ['Café Fortuna, 4JG2+X45', 'Café Fortuna'],
+      ['Taller Paco 4JG2+X45, El Jamal', 'Taller Paco, El Jamal'],
+      ['4JG2+X45 Calle 100', 'Calle 100'],
+      ['4JG2+X45, Martí 12, El Jamal', 'Martí 12, El Jamal'],
       ['402 Cuba, La Habana', 'Calle Cuba #402, La Habana'],
       ['Baracoa, Guantánamo', 'Baracoa, Guantánamo'],
     ] as const) {

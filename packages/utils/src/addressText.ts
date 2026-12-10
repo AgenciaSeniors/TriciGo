@@ -251,7 +251,8 @@ function cleanText(raw: string | null | undefined, reorderNumber: AddressSource 
   // Postal codes: a whole segment, or the last word of a later segment. Five
   // digits after a street are its house number and stay.
   segments = segments.map((s, i, all) => {
-    if (i === 0) return s;
+    // "4JVC+HR3 La Habana 10100" starts with the town once the code is gone.
+    if (i === 0) return isCubanPlaceName(s.replace(/\s+\d{5}$/, '')) ? s.replace(/\s+\d{5}$/, '') : s;
     if (POSTAL_CODE.test(s)) return isFiveDigitHouseNumber(all[i - 1]!) ? s : '';
     const before = s.replace(/\s+\d{5}$/, '');
     return before !== s && isFiveDigitHouseNumber(before) ? s : before;
@@ -395,18 +396,28 @@ export function cleanResultName(
 /**
  * Whether cleaning removed the only street information the text had: it was a
  * coordinate, or it had a Plus code, in any segment, and everything left is a
- * Cuban place ("4JG2+X45, Vedado, La Habana", "Vedado, 4JG2+X45, La Habana").
- * Such a text needs its street line built from its coordinates. A street or a
- * name anywhere else stays: "4JG2+X45, San Rafael, La Habana", "4JG2+X45,
- * Vedado, Calle 100, La Habana" and "Café Fortuna, 4JG2+X45, La Habana" did
- * not lose it.
+ * place ("4JG2+X45, Vedado, La Habana", "Vedado, 4JG2+X45, La Habana"). Such a
+ * text needs its street line built from its coordinates.
+ *
+ * The last name after a Plus code is the town it belongs to, also when the
+ * list does not know it ("4JG2+X45, El Jamal, Cuba": the list has no hamlets,
+ * which is where Plus codes are used), unless it says it is a street ("4JG2+X45
+ * Calle 100"). Any other street or name stays: "4JG2+X45, San Rafael, La
+ * Habana", "4JG2+X45, Vedado, Calle 100, La Habana" and "Café Fortuna,
+ * 4JG2+X45, La Habana" did not lose it.
  */
 export function addressLostItsStreet(raw: string | null | undefined): boolean {
   if (!raw) return false;
   const text = collapseSpaces(raw);
   if (isCoordinateText(text)) return true;
-  if (!text.split(/[\s,]+/).some((t) => isPlusCode(t))) return false;
-  return !cleanText(text, null).split(',').some(looksLikeStreet);
+  const words = text.split(/([\s,]+)/);
+  const code = words.findIndex((w) => isPlusCode(w));
+  if (code < 0) return false;
+  const segments = (part: string[]) => cleanText(`,${part.join('')}`, null).split(',');
+  const before = segments(words.slice(0, code));
+  const after = segments(words.slice(code + 1));
+  const town = (s: string, i: number) => i === after.length - 1 && !isStreetLine(s) && !STREET_TYPE_WORD.test(s.trim());
+  return !before.some(looksLikeStreet) && after.every((s, i) => !looksLikeStreet(s) || town(s, i));
 }
 
 // ─── Street identity ─────────────────────────────────────────

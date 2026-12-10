@@ -352,18 +352,24 @@ describe('withCubanStreetLines (TG-105)', () => {
   });
 
   it('a row without a name is "Cerca de <town>" in both fields, and a venue without an address keeps its name there', async () => {
-    const [town, venue] = await withCubanStreetLines([
-      plusRow({ place_name: 'La Habana' }),
-      plusRow({ place_name: 'Finca El Mangal', address: 'Finca El Mangal' }),
-    ], async () => null);
-    expect([town?.place_name, town?.address]).toEqual(['Cerca de La Habana', 'Cerca de La Habana']);
-    expect([venue?.place_name, venue?.address]).toEqual(['Finca El Mangal', 'Finca El Mangal']);
+    stubGoogle([
+      { placeId: 'a', mainText: '4JG2+X45', types: ['plus_code'], address: '4JG2+X45, Baracoa, Cuba' },
+      { placeId: 'b', mainText: '4JG2+X46', types: ['plus_code'], address: '4JG2+X46, El Jamal, Cuba' },
+      { placeId: 'c', mainText: 'Finca El Mangal', types: ['restaurant'], address: '4JG2+X47' },
+    ]);
+    const out = await withCubanStreetLines(await googlePlacesAutocomplete('baracoa', CONFIG), async () => null);
+    expect(out.map((r) => [r.place_name, r.address])).toEqual([
+      ['Cerca de Baracoa', 'Cerca de Baracoa'],
+      ['Cerca de El Jamal', 'Cerca de El Jamal'],
+      ['Finca El Mangal', 'Finca El Mangal'],
+    ]);
+    expect(out.every((r) => r.addressNeedsStreet)).toBe(true);
   });
 });
 
 describe('address-text.ts stays the same as @tricigo/utils (TG-105 mirror)', () => {
   const CASES = [
-    'Vedado, 4JG2+X45, La Habana', 'Cerca de Baracoa', 'Casa de Ana, Avenida 51 No. 12207, Marianao', 'Avenida 51, 12207, Marianao',
+    '4JG2+X45, El Jamal, Cuba', '4JVC+HR3 La Habana 10100', 'Taller Paco 4JG2+X45', 'Vedado, 4JG2+X45, La Habana', 'Cerca de Baracoa', 'Casa de Ana, Avenida 51 No. 12207, Marianao', 'Avenida 51, 12207, Marianao',
     '23 No. 1206 e/ 12 y 14, Vedado', '402 Cuba e/ Obrapía y Lamparilla', '250 C. Jesús María', '80 (K)', '6 Oeste entre 14 y 15 Norte', '1830',
     '4JG2+X45', '4JG2+X45, La Habana, Cuba', '4JVC+HR3 La Habana', '4MP2+X42, Calle 100, La Habana 10100, Cuba',
     '402 Cuba, La Habana, Cuba', '1060 Calle 23, La Habana', 'Carlos lll, La Habana', 'Belascoain. 409e/ S.Jose, y, Zanja',
