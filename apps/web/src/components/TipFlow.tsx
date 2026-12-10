@@ -187,7 +187,7 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
             <input
               type="text"
               inputMode="numeric"
-              placeholder={t('ride.tip_custom_placeholder', { defaultValue: 'Escribe un monto en TRC' })}
+              placeholder={t('ride.tip_custom_placeholder', { defaultValue: 'Escribe un monto en TriciCoin' })}
               value={customValue}
               onChange={(e) => setCustomValue(e.target.value.replace(/[^0-9]/g, ''))}
               disabled={sending}

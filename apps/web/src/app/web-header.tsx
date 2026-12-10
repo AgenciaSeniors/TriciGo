@@ -2,10 +2,12 @@
 
 import { useState, useEffect } from 'react';
 import { usePathname } from 'next/navigation';
+import Image from 'next/image';
 import { useTranslation } from '@tricigo/i18n/web';
 import { getSupabaseClient, notificationService, useFeatureFlag } from '@tricigo/api';
 import { realEmail } from '@tricigo/utils';
 import type { User } from '@supabase/supabase-js';
+import { subscribeToTheme, toggleTheme } from '@/lib/webTheme';
 
 export function WebHeader() {
   const { t } = useTranslation('web');
@@ -14,7 +16,6 @@ export function WebHeader() {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [pathname, setPathname] = useState('/');
-  const [isDark, setIsDark] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const rechargeOn = useFeatureFlag('diaspora_recharge_enabled');
 
@@ -22,33 +23,10 @@ export function WebHeader() {
     setPathname(window.location.pathname);
   }, []);
 
-  useEffect(() => {
-    const saved = localStorage.getItem('tricigo-theme');
-    if (saved === 'dark') {
-      document.documentElement.setAttribute('data-theme', 'dark');
-      setIsDark(true);
-    } else if (saved === 'light') {
-      document.documentElement.setAttribute('data-theme', 'light');
-      setIsDark(false);
-    } else {
-      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-      if (prefersDark) {
-        setIsDark(true);
-      }
-    }
-  }, []);
-
-  const toggleDark = () => {
-    const newDark = !isDark;
-    setIsDark(newDark);
-    if (newDark) {
-      document.documentElement.setAttribute('data-theme', 'dark');
-      localStorage.setItem('tricigo-theme', 'dark');
-    } else {
-      document.documentElement.setAttribute('data-theme', 'light');
-      localStorage.setItem('tricigo-theme', 'light');
-    }
-  };
+  // Follows the system theme and the other tabs while a page is open. What
+  // changes with the theme here is CSS on [data-theme] (TG-125), so the logo is
+  // right in the server HTML, before hydration.
+  useEffect(() => subscribeToTheme(() => {}), []);
 
   useEffect(() => {
     const supabase = getSupabaseClient();
@@ -93,7 +71,7 @@ export function WebHeader() {
 
   const DarkToggle = () => (
     <button
-      onClick={toggleDark}
+      onClick={toggleTheme}
       className="theme-toggle"
       aria-label={t('toggle_theme', { defaultValue: 'Cambiar tema' })}
       style={{
@@ -109,23 +87,20 @@ export function WebHeader() {
         transition: 'background var(--transition-fast)',
       }}
     >
-      {isDark ? (
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="12" cy="12" r="5" />
-          <line x1="12" y1="1" x2="12" y2="3" />
-          <line x1="12" y1="21" x2="12" y2="23" />
-          <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
-          <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
-          <line x1="1" y1="12" x2="3" y2="12" />
-          <line x1="21" y1="12" x2="23" y2="12" />
-          <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
-          <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
-        </svg>
-      ) : (
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-        </svg>
-      )}
+      <svg className="theme-dark-only" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="12" cy="12" r="5" />
+        <line x1="12" y1="1" x2="12" y2="3" />
+        <line x1="12" y1="21" x2="12" y2="23" />
+        <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+        <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+        <line x1="1" y1="12" x2="3" y2="12" />
+        <line x1="21" y1="12" x2="23" y2="12" />
+        <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
+        <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
+      </svg>
+      <svg className="theme-light-only" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+      </svg>
     </button>
   );
 
@@ -317,9 +292,22 @@ export function WebHeader() {
         margin: '0 auto',
       }}>
         <a href="/" style={{ textDecoration: 'none', color: 'inherit', display: 'flex', alignItems: 'center' }} aria-label="Ir a inicio de TriciGo">
-          <img
-            src={isDark ? '/logo-wordmark-white.png' : '/logo-wordmark.png'}
+          {/* next/image serves the 600x143 PNG at the size it shows (28 px tall)
+              as WebP: about 3 KB instead of 40 KB on every page (TG-60). */}
+          <Image
+            className="theme-light-only"
+            src="/logo-wordmark.png"
             alt="TriciGo"
+            width={117}
+            height={28}
+            style={{ height: 28, width: 'auto' }}
+          />
+          <Image
+            className="theme-dark-only"
+            src="/logo-wordmark-white.png"
+            alt="TriciGo"
+            width={117}
+            height={28}
             style={{ height: 28, width: 'auto' }}
           />
         </a>

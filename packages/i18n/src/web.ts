@@ -50,6 +50,9 @@ export function initWebI18n() {
 
 type JsonModule = { default?: Record<string, unknown> } & Record<string, unknown>;
 
+/** Downloads the texts of `lng`: one JSON module per namespace, in WEB_NAMESPACES order. */
+export type WebLanguageLoader = (lng: 'en' | 'pt') => Promise<JsonModule[]>;
+
 // Literal paths, so the bundler makes one chunk per file and downloads it only
 // when this runs.
 function importLanguage(lng: 'en' | 'pt'): Promise<JsonModule[]> {
@@ -67,22 +70,54 @@ function importLanguage(lng: 'en' | 'pt'): Promise<JsonModule[]> {
   ]) as Promise<JsonModule[]>;
 }
 
+// The latest changeWebLanguage call on each i18next instance. A call that is
+// no longer the latest when its download ends must not touch the language.
+const latestCall = new WeakMap<I18n, number>();
+
 /**
  * Switches the web to `lng`, downloading its texts the first time. A language
- * the web does not have is ignored. Returns the language in use afterwards.
- * Throws when the download fails, and the language stays as it was.
+ * the web does not have is ignored, and the language in use is returned.
+ *
+ * Only the latest call on `instance` changes the language. A download can take
+ * a while, and meanwhile the person can pick another language (or pick one
+ * while the provider still applies the saved one on load). When a later call
+ * started before this one ended, this one resolves with null and changes
+ * nothing, whether its download worked or failed: its caller must leave the
+ * page alone too (selection, saved language, <html lang>, preferred_language).
+ *
+ * Otherwise it resolves with the language in use afterwards, or throws when the
+ * download fails, and the language stays as it was.
+ *
+ * `load` is the download; tests pass one they control.
  */
-export async function changeWebLanguage(lng: string, instance: I18n = i18n): Promise<string> {
+export async function changeWebLanguage(
+  lng: string,
+  instance: I18n = i18n,
+  load: WebLanguageLoader = importLanguage,
+): Promise<string | null> {
   if (!isWebLanguage(lng)) return instance.language;
+  const call = (latestCall.get(instance) ?? 0) + 1;
+  latestCall.set(instance, call);
+  const superseded = () => latestCall.get(instance) !== call;
+
   if (lng !== 'es' && !WEB_NAMESPACES.every((ns) => instance.hasResourceBundle(lng, ns))) {
-    const modules = await importLanguage(lng);
+    let modules: JsonModule[];
+    try {
+      modules = await load(lng);
+    } catch (error) {
+      if (superseded()) return null;
+      throw error;
+    }
+    // Kept even when a later call superseded this one: picking this language
+    // again then needs no download.
     WEB_NAMESPACES.forEach((ns, i) => {
       const mod = modules[i]!;
       instance.addResourceBundle(lng, ns, mod.default ?? mod, true, true);
     });
+    if (superseded()) return null;
   }
   await instance.changeLanguage(lng);
-  return instance.language;
+  return superseded() ? null : instance.language;
 }
 
 /** The language the server renders every web page in. */
@@ -115,7 +150,7 @@ type UseTranslation = typeof useReactI18nextTranslation;
  * component that hydrated after the saved language was applied (a Suspense
  * boundary whose code arrived late) rendered English over Spanish HTML, and
  * React logged error #418 (TG-63). Web code imports useTranslation from here
- * (apps/web/src/__tests__/hydrationLanguage.test.ts checks it).
+ * (apps/web/src/__tests__/hydrationLanguage.test.tsx checks it).
  */
 export const useTranslation = ((...args: Parameters<UseTranslation>) => {
   const [ns, options] = args;

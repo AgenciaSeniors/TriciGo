@@ -25,7 +25,9 @@ export default function GiftCodeLanding() {
         <div style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>
           Trici<span style={{ color: 'var(--primary)' }}>Go</span>
         </div>
-        <p style={{ fontSize: '0.875rem' }}>{t('gift.opening', { defaultValue: 'Abriendo regalo…' })}</p>
+        <h1 style={{ fontSize: '0.875rem', fontWeight: 400, margin: 0 }}>
+          {t('gift.opening', { defaultValue: 'Abriendo regalo…' })}
+        </h1>
       </div>
     </main>
   );

@@ -19,6 +19,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { rateLimit, rateLimitResponse } from '../_shared/rate-limiter.ts';
 import { getServiceKey, isServiceKeyToken } from '../_shared/service-key.ts';
 import { canSendPush, isOpsRole, isPanelStaffRole, pushDataForRole } from '../_shared/panel-roles.ts';
+import { androidChannelFor } from '../_shared/push-channels.ts';
 
 // ── CORS: restrict to allowed origins ──
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map(s => s.trim()).filter(Boolean);
@@ -477,12 +478,13 @@ Deno.serve(async (req) => {
             // FCM high priority: wakes the device and shows a heads-up
             // notification even when the app is in Doze / killed.
             priority: 'high' as const,
-            // Android: route to the high-importance 'rides' channel both
-            // apps create (driver: useNotifications.ts, client:
-            // push.service.ts). Without this, killed-app pushes land on
-            // the low-importance default channel and stay silent. iOS
-            // ignores channelId.
-            channelId: 'rides',
+            // Android: route to a high-importance channel the apps create
+            // (driver: useNotifications.ts, client: appNotifications.ts).
+            // Without it, killed-app pushes land on the low-importance
+            // default channel and stay silent. Ride offers get their own
+            // channel (TG-40, _shared/push-channels.ts). iOS ignores
+            // channelId.
+            channelId: androidChannelFor(category),
             badge: 1,
             ...(Object.keys(pushData).length > 0 ? { data: pushData } : {}),
           }),

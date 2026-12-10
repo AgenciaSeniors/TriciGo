@@ -8,6 +8,7 @@ import { useTranslation } from '@tricigo/i18n/web';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { WebEmptyState } from '@/components/WebEmptyState';
 import { cubaTimeZone } from '@tricigo/utils';
+import { redirectToLogin } from '@/lib/loginReturn';
 
 // RECARGA V2 — Receipts history.
 //
@@ -83,7 +84,7 @@ export default function ReceiptsPage() {
   useEffect(() => {
     if (authLoading) return;
     if (!userId) {
-      router.replace('/login');
+      redirectToLogin(router);
       return;
     }
 

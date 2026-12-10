@@ -10,12 +10,14 @@ import { rideService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import { formatTRC, splitAmountTrc } from '@tricigo/utils';
 import type { SplitInvite } from '@tricigo/types';
+import { useShownAddress } from '@/lib/useShownAddress';
 
 const POLL_MS = 20_000;
 const NOTICE_MS = 8_000;
 
 export function SplitInviteBanner({ userId }: { userId: string | null | undefined }) {
   const { t } = useTranslation('web');
+  const { shownAddress } = useShownAddress();
   const [invites, setInvites] = useState<SplitInvite[]>([]);
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   // Which action did not go through, per invite (the invite is still there).
@@ -125,13 +127,13 @@ export function SplitInviteBanner({ userId }: { userId: string | null | undefine
 
             {invite.rides?.pickup_address && (
               <p style={{ margin: '0 0 0.4rem', fontSize: '0.8rem', color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                📍 {invite.rides.pickup_address}
+                📍 {shownAddress(invite.rides.pickup_address)}
               </p>
             )}
 
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
               <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                {t('split.your_share', { pct: invite.share_pct, defaultValue: `Tu parte: ${invite.share_pct}%` })}
+                {t('split.your_share', { pct: invite.share_pct })}
               </span>
               {estimatedShare != null && (
                 <span style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--primary)' }}>~{formatTRC(estimatedShare)}</span>

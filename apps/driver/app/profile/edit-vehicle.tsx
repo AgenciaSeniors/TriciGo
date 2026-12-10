@@ -83,9 +83,9 @@ interface PhotoDoc {
 }
 
 const INITIAL_PHOTOS: PhotoDoc[] = [
-  { type: 'vehicle_photo', labelKey: 'profile.vehicle_photo_label', defaultLabel: 'Foto del vehículo', icon: 'car', uri: null, uploading: false, uploaded: false, error: null },
-  { type: 'vehicle_registration', labelKey: 'profile.plate_photo', defaultLabel: 'Foto de matrícula', icon: 'document-text', uri: null, uploading: false, uploaded: false, error: null },
-  { type: 'drivers_license', labelKey: 'profile.license_photo', defaultLabel: 'Licencia de conducir', icon: 'id-card', uri: null, uploading: false, uploaded: false, error: null },
+  { type: 'vehicle_photo', labelKey: 'driver:profile.vehicle_photo_label', defaultLabel: 'Foto del vehículo', icon: 'car', uri: null, uploading: false, uploaded: false, error: null },
+  { type: 'vehicle_registration', labelKey: 'driver:profile.plate_photo', defaultLabel: 'Foto de matrícula', icon: 'document-text', uri: null, uploading: false, uploaded: false, error: null },
+  { type: 'drivers_license', labelKey: 'driver:profile.license_photo', defaultLabel: 'Licencia de conducir', icon: 'id-card', uri: null, uploading: false, uploaded: false, error: null },
 ];
 
 export default function EditVehicleScreen() {

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { getSupabaseClient, authService, referralService, isRateLimitError, isSmsPausedError } from '@tricigo/api';
 import {
@@ -12,7 +12,6 @@ import {
   otpCountdownLeft,
   otpResendSeconds,
   otpWait,
-  safeInternalPath,
   startOtpCountdown,
   tickOtpCountdown,
 } from '@tricigo/utils';
@@ -20,6 +19,7 @@ import { PENDING_LOGIN_STORAGE_KEY, serializePendingLogin } from '@tricigo/utils
 import { useTranslation } from '@tricigo/i18n/web';
 import { useAuth } from '../providers';
 import { registerWebLoginDevice } from '@/lib/webDevice';
+import { loginSubtitleKey, peekReturnTo, popReturnTo, rememberReturnTo } from '@/lib/loginReturn';
 import { DEMO_MODE, DEMO_DIAL_CODES, isValidDemoPhone, normalizeDemoPhone } from '@/config/demo';
 
 type Step = 'phone' | 'otp';
@@ -33,28 +33,6 @@ const PENDING_REFERRAL_KEY = 'tricigo_pending_referral';
 // was approved and the Apple OAuth provider is enabled in Supabase (Services ID
 // com.tricigo.signin, verified 302 -> appleid.apple.com on 2026-06-27).
 const APPLE_SIGN_IN_ENABLED = true;
-
-// sessionStorage key shared with /auth/callback: page guards send users here
-// with ?return=<path> (e.g. /empresas/registro) and the user must land back
-// on their original destination after authenticating — including across the
-// OAuth round-trip, hence sessionStorage and not React state.
-const RETURN_TO_KEY = 'tricigo_return_to';
-
-/** Same-site paths only. safeInternalPath also refuses "/\host", which browsers read as "//host". */
-function sanitizeReturnTo(value: string | null): string | null {
-  return safeInternalPath(value?.trim());
-}
-
-/** Read + consume the stored return destination. */
-function popReturnTo(): string | null {
-  try {
-    const v = sanitizeReturnTo(sessionStorage.getItem(RETURN_TO_KEY));
-    sessionStorage.removeItem(RETURN_TO_KEY);
-    return v;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Lets the Google/Apple redirect sign this browser in. The client takes a
@@ -72,7 +50,6 @@ function markLoginStarted(): void {
 
 export default function LoginPage() {
   const router = useRouter();
-  const searchParams = useSearchParams();
   // 'common' namespace — auth keys are shared across web/client/driver
   // so the rider sees the same OTP/login copy whichever surface they
   // sign in from. Web.docx 2026-05-08: "que el mensaje de registro se
@@ -87,6 +64,12 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resendConfirm, setResendConfirm] = useState(false);
+  // True from the moment a code is checked until the page moves on. The session
+  // arrives before routeAfterAuth ends; without this, the "already logged in"
+  // effect used up the ?return= destination and routeAfterAuth went to /book.
+  const [finishingSignIn, setFinishingSignIn] = useState(false);
+  // Where the person was going, for the subtitle. Null on the server and first render.
+  const [returnTo, setReturnTo] = useState<string | null>(null);
   const [pendingReferralCode, setPendingReferralCode] = useState<string | null>(null);
   // The resend button counts down to a deadline, not by ticks: a background tab runs its
   // timers late (Chrome, once a minute after 5 min), and after a 429 the wait can be hours.
@@ -128,17 +111,23 @@ export default function LoginPage() {
   // the user lands back where they were going. Stored in sessionStorage to
   // survive the OAuth round-trip. Also surface ?error=oauth, set by
   // /auth/callback when the provider returns an error (user cancelled).
+  // The query is read from the URL on mount, not with useSearchParams: Next
+  // renders a page that calls useSearchParams only in the browser, so the
+  // server HTML had no form and a slow phone showed a blank page (TG-60).
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const ret = sanitizeReturnTo(searchParams.get('return'));
-    if (ret) {
-      try { sessionStorage.setItem(RETURN_TO_KEY, ret); } catch { /* ignore */ }
-    }
-    if (searchParams.get('error') === 'oauth') {
+    const searchParams = new URLSearchParams(window.location.search);
+    const oauthError = searchParams.get('error') === 'oauth';
+    // A login opened without ?return= forgets the destination of an earlier,
+    // abandoned visit. Coming back from a failed Google/Apple sign-in keeps it.
+    const ret = searchParams.get('return');
+    if (ret !== null || !oauthError) rememberReturnTo(ret);
+    setReturnTo(peekReturnTo());
+    if (oauthError) {
       setError(t('auth.oauth_provider_error', { defaultValue: 'No se completó el inicio de sesión con el proveedor. Intenta de nuevo.' }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
+  }, []);
 
   // Capture ?ref=CODE on mount and persist it. The query param goes
   // first; if absent, fall back to whatever was already stashed
@@ -147,7 +136,7 @@ export default function LoginPage() {
   // redirects within the tab.
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const fromQuery = searchParams.get('ref')?.trim().toUpperCase() ?? null;
+    const fromQuery = new URLSearchParams(window.location.search).get('ref')?.trim().toUpperCase() ?? null;
     if (fromQuery) {
       try {
         sessionStorage.setItem(PENDING_REFERRAL_KEY, fromQuery);
@@ -158,7 +147,7 @@ export default function LoginPage() {
     try {
       setPendingReferralCode(sessionStorage.getItem(PENDING_REFERRAL_KEY));
     } catch { /* ignore */ }
-  }, [searchParams]);
+  }, []);
 
   // Apply a pending referral once the user has a session — an influencer /
   // channel code records the signup source, anything else goes through the
@@ -183,12 +172,15 @@ export default function LoginPage() {
 
   // Redirect if already logged in — honoring a pending ?return= destination.
   useEffect(() => {
-    if (!isLoading && isAuthenticated) {
+    if (!isLoading && isAuthenticated && !finishingSignIn) {
       router.replace(popReturnTo() ?? '/book');
     }
-  }, [isLoading, isAuthenticated, router]);
+  }, [isLoading, isAuthenticated, finishingSignIn, router]);
 
-  if (isLoading || isAuthenticated) {
+  // Only a session hides the form. While the session is still being checked
+  // the form shows: the check waits for the JavaScript, which on a slow phone
+  // took seconds of "Cargando..." (TG-60).
+  if (isAuthenticated) {
     return (
       <main style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-page)' }}>
         <p style={{ color: 'var(--text-tertiary)', fontSize: '0.9rem' }}>{t('loading')}</p>
@@ -226,7 +218,7 @@ export default function LoginPage() {
   async function handleSendOtp() {
     const valid = DEMO_MODE ? isValidDemoPhone(phone) : isValidCubanPhone(phone);
     if (!valid) {
-      setError(t('auth.invalid_phone', { defaultValue: 'Número de teléfono inválido' }));
+      setError(t(DEMO_MODE ? 'auth.invalid_phone' : 'auth.cuban_mobile_invalid'));
       return;
     }
     const normalized = DEMO_MODE ? normalizeDemoPhone(phone, dialCode) : normalizeCubanPhone(phone);
@@ -269,14 +261,16 @@ export default function LoginPage() {
     const code = codeArg ?? otp;
     if (code.length < 6 || loading) return;
     setLoading(true);
+    setFinishingSignIn(true);
     setError(null);
     try {
       const data = await authService.verifyOTP(normalizedPhone || normalizeCubanPhone(phone), code);
       if (data?.error) throw new Error(data.error);
       const uid = data?.session?.user?.id as string | undefined;
       if (uid) await routeAfterAuth(uid);
-      else router.push('/book');
+      else router.push(popReturnTo() ?? '/book');
     } catch (err) {
+      setFinishingSignIn(false);
       // Distinguish "expired" from "wrong digits" via the EF's stable reason code
       // (set by authService.verifyOTP) instead of a blanket "invalid" message.
       const reason = (err as { code?: string } | null)?.code;
@@ -409,12 +403,12 @@ export default function LoginPage() {
       <div style={{ maxWidth: 400, width: '100%' }}>
         {/* Brand */}
         <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
-          <h1 style={{ fontSize: '2.5rem', fontWeight: 800, margin: 0 }}>
+          <div style={{ fontSize: '2.5rem', fontWeight: 800, lineHeight: 1.2 }}>
             Trici<span style={{ color: 'var(--primary)' }}>Go</span>
+          </div>
+          <h1 style={{ color: 'var(--text-tertiary)', fontSize: '0.9rem', fontWeight: 400, margin: '0.5rem 0 0' }}>
+            {t(loginSubtitleKey(returnTo))}
           </h1>
-          <p style={{ color: 'var(--text-tertiary)', fontSize: '0.9rem', marginTop: '0.5rem' }}>
-            {t('auth.subtitle')}
-          </p>
         </div>
 
         {/* Social Login Buttons */}
@@ -431,7 +425,7 @@ export default function LoginPage() {
 
           {APPLE_SIGN_IN_ENABLED && (
           <button onClick={handleAppleLogin} disabled={loading} style={socialBtnStyle}>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="#000">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <path d="M17.05 20.28c-.98.95-2.05.88-3.08.4-1.09-.5-2.08-.48-3.24 0-1.44.62-2.2.44-3.06-.4C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.09zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z"/>
             </svg>
             {t('auth.continue_with_apple')}
@@ -478,22 +472,25 @@ export default function LoginPage() {
                   />
                 </div>
               ) : (
-                <input
-                  id="login-phone"
-                  type="tel"
-                  value={phone}
-                  onChange={(e) => { setPhone(e.target.value); setError(null); sendGate.edit(); }}
-                  placeholder="+53 5XXXXXXX o 6XXXXXXX"
-                  className="input-base"
-                  style={{ fontSize: '1.125rem', letterSpacing: '0.05em' }}
-                />
+                <>
+                  <input
+                    id="login-phone"
+                    type="tel"
+                    value={phone}
+                    onChange={(e) => { setPhone(e.target.value); setError(null); sendGate.edit(); }}
+                    placeholder="+53 5XXXXXXX o 6XXXXXXX"
+                    className="input-base"
+                    aria-describedby="login-phone-hint"
+                    style={{ fontSize: '1.125rem', letterSpacing: '0.05em' }}
+                  />
+                  <p id="login-phone-hint" style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', lineHeight: 1.5, margin: '0.5rem 0 0' }}>
+                    {t('auth.cuban_mobile_only_login')}
+                  </p>
+                </>
               )}
             </div>
-            <button
-              onClick={handleSendOtp}
-              disabled={(DEMO_MODE ? !isValidDemoPhone(phone) : !isValidCubanPhone(phone)) || loading}
-              style={btnStyle((DEMO_MODE ? isValidDemoPhone(phone) : isValidCubanPhone(phone)) && !loading)}
-            >
+            {/* Never off because of the number: a tap says what is wrong with it. */}
+            <button onClick={handleSendOtp} disabled={loading} style={btnStyle(!loading)}>
               {loading ? t('auth.sending') : t('auth.send_code')}
             </button>
 

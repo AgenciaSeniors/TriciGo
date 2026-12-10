@@ -31,6 +31,8 @@
     "./haptics": "./src/haptics.ts",
     "./htmlSafety": "./src/htmlSafety.ts",
     "./supportPanelLink": "./src/supportPanelLink.ts",
+    "./supportTicketPush": "./src/supportTicketPush.ts",
+    "./supportTicketForm": "./src/supportTicketForm.ts",
     "./sharedRequest": "./src/sharedRequest.ts",
     "./teamInvitation": "./src/teamInvitation.ts",
     "./historyExport": "./src/historyExport.ts",
@@ -41,6 +43,7 @@
     "./ride-config": "./src/ride-config.ts",
     "./sentryNoise": "./src/sentryNoise.ts",
     "./sentryPrivacy": "./src/sentryPrivacy.ts",
+    "./shareRide": "./src/shareRide.ts",
     "./sounds": "./src/sounds.ts",
     "./useDebouncePress": "./src/useDebouncePress.ts",
     "./validation": "./src/validation.ts"

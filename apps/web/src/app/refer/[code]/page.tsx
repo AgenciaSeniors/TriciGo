@@ -126,9 +126,9 @@ export default function ReferralLandingPage() {
       >
         {/* Brand */}
         <div style={{ marginBottom: 'var(--space-lg)' }}>
-          <h1 style={{ fontSize: 'var(--text-3xl)', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
+          <div style={{ fontSize: 'var(--text-3xl)', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
             Trici<span style={{ color: 'var(--primary)' }}>Go</span>
-          </h1>
+          </div>
         </div>
 
         {/* Icon shifts with the status so the page feels alive even
@@ -150,7 +150,7 @@ export default function ReferralLandingPage() {
           </span>
         </div>
 
-        <h2 style={{ fontSize: 'var(--text-2xl)', fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 var(--space-sm)' }}>
+        <h1 style={{ fontSize: 'var(--text-2xl)', fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 var(--space-sm)' }}>
           {status === 'source'
             ? t('profile.invite_code_source_applied', { ns: 'common', defaultValue: '¡Gracias! Ya sabemos cómo nos conociste.' })
             : status === 'applied'
@@ -158,7 +158,7 @@ export default function ReferralLandingPage() {
             : status === 'failed'
               ? t('refer.failed_title', { defaultValue: 'No se pudo aplicar' })
               : t('refer.invited_title', { defaultValue: '¡Te invitaron a TriciGo!' })}
-        </h2>
+        </h1>
 
         <p style={{ color: 'var(--text-secondary)', margin: '0 0 var(--space-sm)', lineHeight: 1.5 }}>
           {status === 'source'

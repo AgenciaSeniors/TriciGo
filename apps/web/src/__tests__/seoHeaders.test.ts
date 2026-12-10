@@ -51,6 +51,7 @@ const PRIVATE = [
   '/promo/BIENVENIDA',
   '/resumen-diario/baja',
   '/login',
+  '/book',
   '/complete-profile',
   '/verify-phone',
   '/support/3b0c8f1e-0000-4000-8000-000000000000',
@@ -62,7 +63,6 @@ const PRIVATE = [
 
 const PUBLIC = [
   '/',
-  '/book',
   '/blog',
   '/blog/como-pedir-un-triciclo',
   '/support',
@@ -72,6 +72,17 @@ const PUBLIC = [
   '/empresas',
   '/recargar',
   '/delivery-policy',
+  // The pages that place TriciGo in Cuba (TG-16).
+  '/transporte',
+  '/transporte/la-habana',
+  '/transporte/la-habana/habana-vieja',
+  '/transporte/aeropuerto-la-habana',
+  '/transporte/aeropuerto-la-habana/vedado',
+  '/triciclo',
+  '/moto',
+  '/auto',
+  '/mensajeria',
+  '/uber-cuba',
 ];
 
 describe('web headers: search index', () => {
@@ -106,5 +117,12 @@ describe('web headers: Referer', () => {
       expect(h['x-frame-options'], path).toBe('DENY');
       expect(h['content-security-policy'], path).toBeTruthy();
     }
+  });
+});
+
+describe('web redirects: a shared trip has one page (TG-131)', () => {
+  it.each(['/ride/share/:token', '/delivery/:token'])('%s goes to /track/share', async (source) => {
+    const rule = (await nextConfig.redirects!() as { source: string; destination: string }[]).find((x) => x.source === source);
+    expect(rule?.destination).toBe('/track/share/:token');
   });
 });

@@ -1,5 +1,6 @@
 import type { RideLocationEvent } from '@tricigo/types';
 import { getSupabaseClient } from '../client';
+import { parsePostgisPoint } from './_postgis-point';
 
 export const locationService = {
   async recordRideLocation(params: {
@@ -56,7 +57,21 @@ export const locationService = {
       .eq('ride_id', rideId)
       .order('recorded_at', { ascending: true });
     if (error) throw error;
-    return (data ?? []) as RideLocationEvent[];
+    // The table has no latitude/longitude columns: `location` comes back as
+    // EWKB hex. Without this the rows reached the map with undefined
+    // coordinates (TG-82). A row whose point can't be read is dropped.
+    const events: RideLocationEvent[] = [];
+    for (const row of (data ?? []) as Array<Record<string, unknown>>) {
+      const point = parsePostgisPoint(
+        typeof row.latitude === 'number' && typeof row.longitude === 'number'
+          ? { latitude: row.latitude, longitude: row.longitude }
+          : row.location,
+      );
+      if (!point) continue;
+      const { location: _location, ...rest } = row;
+      events.push({ ...(rest as unknown as RideLocationEvent), latitude: point.latitude, longitude: point.longitude });
+    }
+    return events;
   },
 
   /**

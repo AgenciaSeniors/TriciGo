@@ -30,7 +30,7 @@ export default function TeamPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
-  const [role, setRole] = useState<TeamRole>('admin');
+  const [role, setRole] = useState<TeamRole | ''>('');
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState<(InvitationSent & { email: string }) | null>(null);
   const [roleChange, setRoleChange] = useState<{ member: TeamMember; role: TeamRole; reason: string } | null>(null);
@@ -65,6 +65,7 @@ export default function TeamPage() {
 
   const invite = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!role) return;
     setSending(true);
     try {
       const result = await teamService.invite(email, role, name);
@@ -77,6 +78,7 @@ export default function TeamPage() {
       );
       setEmail('');
       setName('');
+      setRole('');
       await load();
     } catch (err) {
       showToast('error', getErrorMessage(err));
@@ -243,14 +245,16 @@ export default function TeamPage() {
         <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
           <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder={t('team.email_placeholder', { defaultValue: 'correo@gmail.com' })} aria-label={t('team.col_email', { defaultValue: 'Correo' })} className={`${inputCls} md:col-span-2`} />
           <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder={t('team.name_placeholder', { defaultValue: 'Nombre (opcional)' })} aria-label={t('team.col_name', { defaultValue: 'Nombre' })} className={inputCls} />
-          <select value={role} onChange={(e) => setRole(e.target.value as TeamRole)} aria-label={t('team.col_role', { defaultValue: 'Rol' })} className={inputCls}>
+          {/* No role chosen beforehand: it used to say "Administrador" (TG-140). */}
+          <select required value={role} onChange={(e) => setRole(e.target.value as TeamRole)} aria-label={t('team.col_role', { defaultValue: 'Rol' })} className={inputCls}>
+            <option value="" disabled>{t('team.role_placeholder', { defaultValue: 'Elige el rol' })}</option>
             {ROLES.map((r) => (
               <option key={r} value={r}>{roleLabel(r)}</option>
             ))}
           </select>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <button type="submit" disabled={sending} className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-[12.5px] font-medium text-surface transition-opacity hover:opacity-90 disabled:opacity-50">
+          <button type="submit" disabled={sending || !role} className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-[12.5px] font-medium text-surface transition-opacity hover:opacity-90 disabled:opacity-50">
             <UserPlus className="h-3.5 w-3.5" /> {t('team.invite', { defaultValue: 'Invitar' })}
           </button>
           {sent && (

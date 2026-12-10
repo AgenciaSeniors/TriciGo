@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { getSupabaseClient } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
+import { redirectToLogin } from '@/lib/loginReturn';
 
 export default function AboutPage() {
   const router = useRouter();
@@ -22,19 +23,19 @@ export default function AboutPage() {
   if (authLoading) {
     return (
       <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
-        <p style={{ color: 'var(--text-tertiary)' }}>Cargando...</p>
+        <p style={{ color: 'var(--text-tertiary)' }}>{t('profile.loading')}</p>
       </div>
     );
   }
 
   if (!userId) {
-    router.replace('/login');
+    redirectToLogin(router);
     return null;
   }
 
   const linkItems = [
-    { label: 'Política de privacidad', href: '/privacy' },
-    { label: 'Términos y condiciones', href: '/terms' },
+    { label: t('profile.about_privacy'), href: '/privacy' },
+    { label: t('profile.about_terms'), href: '/terms' },
     { label: 'Blog', href: '/blog' },
   ];
 
@@ -42,12 +43,12 @@ export default function AboutPage() {
     <main style={{ maxWidth: 600, margin: '0 auto', padding: '2rem 1rem', minHeight: '100vh' }}>
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'center', marginBottom: '2rem' }}>
-        <Link href="/profile" aria-label={t('back', { defaultValue: 'Volver' })} style={{ color: 'var(--text-primary)', textDecoration: 'none', marginRight: '1rem' }}>
+        <Link href="/profile" aria-label={t('back', { ns: 'common' })} style={{ color: 'var(--text-primary)', textDecoration: 'none', marginRight: '1rem' }}>
           <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <polyline points="15 18 9 12 15 6" />
           </svg>
         </Link>
-        <h1 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0 }}>Acerca de</h1>
+        <h1 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0 }}>{t('profile.menu_about')}</h1>
       </div>
 
       {/* App Info */}
@@ -63,9 +64,8 @@ export default function AboutPage() {
           T
         </div>
         <h2 style={{ margin: '0 0 0.25rem', fontSize: '1.25rem', fontWeight: 700, color: 'var(--text-primary)' }}>TriciGo</h2>
-        <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-tertiary)' }}>Versión 1.0.0</p>
         <p style={{ margin: '0.75rem 0 0', fontSize: '0.9rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-          Plataforma de movilidad urbana. Conectamos pasajeros con conductores de triciclos y taxis de forma segura y conveniente.
+          {t('profile.about_description')}
         </p>
       </div>
 
@@ -98,7 +98,7 @@ export default function AboutPage() {
         padding: '1.25rem',
       }}>
         <h3 style={{ margin: '0 0 0.5rem', fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-          Contacto
+          {t('profile.about_contact')}
         </h3>
         <a
           href="mailto:soporte@tricigo.com"
@@ -107,11 +107,11 @@ export default function AboutPage() {
           soporte@tricigo.com
         </a>
         <p style={{ margin: '0.75rem 0 0', fontSize: '0.8rem', color: 'var(--text-tertiary)', lineHeight: 1.5 }}>
-          TriciGo es un servicio operado por MACH DIGITAL TECH S.R.L.
+          {t('profile.about_operator')}
           <br />
           CUI 54552055 &middot; Nr. Reg. Com. J2026027319006
           <br />
-          Str. Lungă nr. 149, Ap. P3, Brașov, Rumanía
+          Str. Lungă nr. 149, Ap. P3, Brașov, {t('profile.about_country')}
         </p>
       </div>
     </main>

@@ -5,8 +5,8 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n/web';
-import { AppError, getSupabaseClient, rideService, deliveryService, reviewService, nearbyService, trustedContactService, incidentService, notificationService, useFeatureFlag } from '@tricigo/api';
-import { formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback } from '@tricigo/utils';
+import { AppError, getSupabaseClient, rideService, deliveryService, nearbyService, trustedContactService, incidentService, notificationService } from '@tricigo/api';
+import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideCharge } from '@tricigo/utils';
 import type { RideWithDriver, RideStatus, Waypoint } from '@tricigo/types';
 import { useDriverPosition } from '../../../hooks/useDriverPosition';
 import { useRiderLocationSharing } from '../../../hooks/useRiderLocationSharing';
@@ -16,45 +16,37 @@ import { useUnreadChatCount } from '../../../hooks/useUnreadChatCount';
 import { useTripProgress } from '../../../hooks/useTripProgress';
 import { fetchRoute } from '../../../services/geoService';
 import { TipFlow } from '../../../components/TipFlow';
+import { RateDriverCard } from '../../../components/RateDriverCard';
+import { useReadAgain } from '../../../hooks/useReadAgain';
+import { trackRideCanceled } from '../../../lib/rideEvents';
 import { AddressAutocomplete } from '../../../components/AddressAutocomplete';
+import { TrackPanel } from '../TrackPanel';
+import { CancelRideDialog } from './CancelRideDialog';
 import { FareSplitCard } from './FareSplitCard';
 import { SupportHelpCard } from './SupportHelpCard';
 import { FareRaiseCard } from './FareRaiseCard';
 import { StopPickerMap } from './StopPickerMap';
+import { DeliveryShareButton } from './DeliveryShareButton';
+import { TripShareStatus } from './TripShareStatus';
+import { useTripShare } from '../../../hooks/useTripShare';
+import { createShareReadGuard, keepShareToken, shareOrCopy, withoutShareToken } from '../../../lib/rideShare';
+import { buildShareUrl } from '@tricigo/utils/shareRide';
+import { redirectToLogin } from '@/lib/loginReturn';
+import { useShownAddress } from '@/lib/useShownAddress';
 import './track.css';
 
-// Categorized rating tag keys — mirror the mobile RideCompleteView fallback
-// set (apps/client/src/components/RideCompleteView.tsx). The tag chips are
-// gated behind the `categorized_ratings_enabled` feature flag, exactly like
-// the native client; when enabled, the selected keys are passed to
-// reviewService.submitReview as `tags` (NOT folded into the comment text).
-const FALLBACK_POSITIVE_TAGS = [
-  'clean_vehicle', 'great_conversation', 'expert_navigation', 'smooth_driving', 'went_above_and_beyond',
-];
-const FALLBACK_NEGATIVE_TAGS = [
-  'dirty_vehicle', 'unsafe_driving', 'rude_behavior', 'wrong_route', 'long_wait',
-];
-const RATING_TAG_LABELS_ES: Record<string, string> = {
-  clean_vehicle: 'Vehículo limpio',
-  great_conversation: 'Gran conversación',
-  expert_navigation: 'Navegación experta',
-  smooth_driving: 'Manejo suave',
-  went_above_and_beyond: 'Fue más allá',
-  dirty_vehicle: 'Vehículo sucio',
-  unsafe_driving: 'Manejo inseguro',
-  rude_behavior: 'Comportamiento grosero',
-  wrong_route: 'Ruta incorrecta',
-  long_wait: 'Espera larga',
-};
-
 // Inline "hace X" formatter (parity con formatTimeAgo de @tricigo/utils, que
-// no está re-exportado del index del paquete). Usado por el banner "Visto hace X".
-function formatTimeAgo(timestampMs: number): string {
+// no está re-exportado del index del paquete). Usado por el banner "Visto hace X",
+// que lo mete en un texto traducido: va traducido también (TG-92).
+function formatTimeAgo(timestampMs: number, t: (key: string, options?: Record<string, unknown>) => string): string {
   const diffMin = Math.floor((Date.now() - timestampMs) / 60000);
-  if (diffMin < 1) return 'ahora';
-  if (diffMin < 60) return `hace ${diffMin} min`;
-  return `hace ${Math.floor(diffMin / 60)}h`;
+  if (diffMin < 1) return t('web:track.seen_now', { defaultValue: 'ahora' });
+  if (diffMin < 60) return t('web:track.seen_minutes_ago', { minutes: diffMin, defaultValue: 'hace {{minutes}} min' });
+  return t('web:track.seen_hours_ago', { hours: Math.floor(diffMin / 60), defaultValue: 'hace {{hours}}h' });
 }
+
+/** The server takes a rider's cancel in these (and the app offers it in the same ones). */
+const CANCELABLE_STATUSES: readonly string[] = ['searching', 'accepted', 'driver_en_route', 'arrived_at_pickup'];
 
 const TrackingMap = dynamic(() => import('../TrackingMap'), {
   ssr: false,
@@ -165,6 +157,7 @@ function StatusStepper({ steps, currentIdx }: { steps: { key: string; label: str
 /* ── Main Page ── */
 export default function TrackRidePage() {
   const { t } = useTranslation('web');
+  const { shownAddress } = useShownAddress();
   const params = useParams();
   const router = useRouter();
   const rideId = params.id as string;
@@ -181,7 +174,7 @@ export default function TrackRidePage() {
   }, []);
 
   useEffect(() => {
-    if (!authLoading && !userId) router.replace('/login');
+    if (!authLoading && !userId) redirectToLogin(router);
   }, [authLoading, userId, router]);
 
   const [ride, setRide] = useState<RideWithDriver | null>(null);
@@ -189,7 +182,9 @@ export default function TrackRidePage() {
   const [error, setError] = useState<string | null>(null);
   const [shareCopied, setShareCopied] = useState(false);
   const [sharing, setSharing] = useState(false);
-  const [canceling, setCanceling] = useState(false);
+  // What to tell the rider when sharing could not finish by itself.
+  const [shareProblem, setShareProblem] = useState<{ url: string | null } | null>(null);
+  const [cancelOpen, setCancelOpen] = useState(false);
   // Moto Deportiva has a single pilot: after 2 minutes searching, offer a regular moto.
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [switchingToMoto, setSwitchingToMoto] = useState(false);
@@ -248,7 +243,9 @@ export default function TrackRidePage() {
 
   // Dynamic ETA (min) recomputed from the driver's live position toward the
   // current target (pickup before in_progress, dropoff during the trip).
-  const [dynamicEtaMin, setDynamicEtaMin] = useState<number | null>(null);
+  const [dynamicEta, setDynamicEta] = useState<{ min: number; toDropoff: boolean } | null>(null);
+  // A time measured to the pickup says nothing about the destination.
+  const dynamicEtaMin = dynamicEta && dynamicEta.toDropoff === (ride?.status === 'in_progress') ? dynamicEta.min : null;
 
   // Trip progress bar (parity con useTripProgress móvil): the pickup→dropoff
   // polyline + total distance, captured once the trip starts so the driver
@@ -264,36 +261,8 @@ export default function TrackRidePage() {
   // Nearby vehicles (shown during searching)
   const [nearbyVehicles, setNearbyVehicles] = useState<Array<{ latitude: number; longitude: number; heading?: number | null; vehicle_type?: string }>>([]);
 
-  // Review form state
-  const [rating, setRating] = useState(0);
-  const [reviewComment, setReviewComment] = useState('');
-  const [reviewTags, setReviewTags] = useState<string[]>([]);
-  const [reviewSubmitting, setReviewSubmitting] = useState(false);
-  const [reviewSubmitted, setReviewSubmitted] = useState(false);
-
-  // Reset selected tags when the star rating crosses the positive/negative
-  // threshold (>=4) — otherwise a hidden negative tag picked at 3★ ships with
-  // a 5★ review. Mirrors mobile RideCompleteView's polarity reset.
-  const tagPolarity = rating >= 4;
-  useEffect(() => {
-    setReviewTags([]);
-  }, [tagPolarity]);
-
-  // Categorized rating tags — gated behind the same feature flag the mobile
-  // client uses, so the web matches whatever the native rider shows.
-  const categorizedRatingsEnabled = useFeatureFlag('categorized_ratings_enabled');
-  const [positiveTags, setPositiveTags] = useState<string[]>(FALLBACK_POSITIVE_TAGS);
-  const [negativeTags, setNegativeTags] = useState<string[]>(FALLBACK_NEGATIVE_TAGS);
-  useEffect(() => {
-    if (!categorizedRatingsEnabled) return;
-    Promise.all([
-      reviewService.getTagDefinitions('rider_to_driver', 'positive'),
-      reviewService.getTagDefinitions('rider_to_driver', 'negative'),
-    ]).then(([pos, neg]) => {
-      if (pos.length > 0) setPositiveTags(pos.map((d) => d.key));
-      if (neg.length > 0) setNegativeTags(neg.map((d) => d.key));
-    }).catch(() => { /* use fallback keys */ });
-  }, [categorizedRatingsEnabled]);
+  // The ride is completed and not rated yet (RateDriverCard says so).
+  const [canRate, setCanRate] = useState(false);
 
   const mapboxToken = process.env.NEXT_PUBLIC_MAPBOX_TOKEN || '';
 
@@ -320,38 +289,20 @@ export default function TrackRidePage() {
   const [receiptEmailed, setReceiptEmailed] = useState(false);
   const [showRatingReminder, setShowRatingReminder] = useState(false);
 
-  const handleSubmitReview = async () => {
-    if (!rating || !ride?.driver_id || !userId) return;
-    setReviewSubmitting(true);
-    try {
-      // Pass the selected categorized tag keys as the dedicated `tags` param
-      // (parity con el mobile RideCompleteView — reviewService los inserta en
-      // review_tags por tag_key, sin doblarlos en el comentario).
-      await reviewService.submitReview({
-        ride_id: rideId,
-        reviewer_id: userId,
-        reviewee_id: ride.driver_id,
-        rating: rating as 1 | 2 | 3 | 4 | 5,
-        comment: reviewComment.trim() || undefined,
-        tags: categorizedRatingsEnabled && reviewTags.length > 0 ? reviewTags : undefined,
-      });
-      setReviewSubmitted(true);
-    } catch (err) {
-      console.error('Review submission failed:', err);
-    } finally {
-      setReviewSubmitting(false);
-    }
-  };
-
   const rideStatusRef = useRef(ride?.status);
   rideStatusRef.current = ride?.status;
   // Consecutive "not found" polls (RLS reject / inexistent ride). After a few
   // we stop the 3s poll so we don't hammer the DB forever for a ride the user
   // can never see; a transient null still tolerates a couple of retries.
   const notFoundStreakRef = useRef(0);
+  // A read that started before "Dejar de compartir" finished never changes the
+  // ride's link: the network can hold it for seconds and answer with a link the
+  // server no longer has (TG-18, cross-review R1-01).
+  const [shareReads] = useState(createShareReadGuard);
 
   const fetchRide = useCallback(async () => {
     if (!userId) return;
+    const read = shareReads.start();
     try {
       const data = await rideService.getRideWithDriver(rideId);
       // A transient failure of one 3s poll must NOT take down the live view:
@@ -360,7 +311,7 @@ export default function TrackRidePage() {
       // so the page self-heals when connectivity returns.
       if (data) {
         notFoundStreakRef.current = 0;
-        setRide(data);
+        setRide(read.startedBeforeRevoke() ? (held) => keepShareToken(held, data) : data);
         setError(null);
       } else if (!rideStatusRef.current) {
         notFoundStreakRef.current += 1;
@@ -373,7 +324,61 @@ export default function TrackRidePage() {
     } finally {
       setLoading(false);
     }
-  }, [rideId, t, userId]);
+  }, [rideId, t, userId, shareReads]);
+
+  // The polling stops when the ride ends. If the read that closed it did not
+  // bring who drove, the rating is missing: read it again when the connection
+  // or the tab comes back.
+  useReadAgain(fetchRide, ride?.status === 'completed' && !!ride.driver_id && !ride.driver_user_id);
+
+  // "Viaje compartido · Dejar de compartir" and the share mark (TG-18, point 7).
+  const onShareRevoked = useCallback(() => {
+    shareReads.revoked();
+    // An update queued before this one (a read that answered while the revoke
+    // was on its way) comes first, so its link goes too.
+    setRide(withoutShareToken);
+    // The link left on screen to copy by hand no longer opens the trip.
+    setShareProblem(null);
+    fetchRide();
+  }, [shareReads, fetchRide]);
+  const tripShare = useTripShare({ rideId, shareToken: ride?.share_token, userId, onRevoked: onShareRevoked });
+
+  // "Compartir viaje": the phone's share sheet, or the clipboard where there is
+  // none. Safari refuses both when the link took too long to create: the link
+  // then stays on screen to copy by hand, and the next tap finds it ready (F44).
+  const handleShareRide = async () => {
+    if (sharing) return;
+    setSharing(true);
+    setShareProblem(null);
+    try {
+      // Not ride.share_token: a poll that started before "Dejar de compartir" may still carry the revoked link.
+      let token = tripShare.shareToken;
+      if (!token) {
+        try {
+          token = await rideService.generateShareToken(rideId);
+        } catch {
+          setShareProblem({ url: null });
+          return;
+        }
+        fetchRide();
+      }
+      const url = buildShareUrl(token);
+      const result = await shareOrCopy({ title: 'TriciGo', text: t('common:web.share_trip_message', { url }), copyText: url });
+      if (result === 'shared' || result === 'copied') tripShare.markShared();
+      if (result === 'copied') {
+        setShareCopied(true);
+        setTimeout(() => setShareCopied(false), 2000);
+      }
+      if (result === 'failed') {
+        // The rider copies the link by hand, so it counts as shared: without the
+        // mark there was no "Dejar de compartir".
+        tripShare.markShared();
+        setShareProblem({ url });
+      }
+    } finally {
+      setSharing(false);
+    }
+  };
 
   const handleFinishResponse = async (confirm: boolean) => {
     if (!ride || ride.id !== rideId || !isFinishAwaitingRider(ride) || finishSubmittingRef.current) return;
@@ -471,7 +476,7 @@ export default function TrackRidePage() {
     const win = typeof window !== 'undefined' ? window.open('', '_blank') : null;
     try {
       const data = await rideService.getReceiptData(rideId, 'passenger');
-      const html = generateReceiptHTML(data);
+      const html = generateReceiptHTML({ ...data, pickupAddress: shownAddress(data.pickupAddress), dropoffAddress: shownAddress(data.dropoffAddress) });
       if (win) {
         win.document.open();
         win.document.write(html);
@@ -568,6 +573,8 @@ export default function TrackRidePage() {
       setShowStopMap(false);
       setPendingStop(null);
     }
+    // Nothing left to cancel: the driver picked the rider up, or the ride ended.
+    if (ride && !CANCELABLE_STATUSES.includes(ride.status)) setCancelOpen(false);
   }, [ride?.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Poll nearby vehicles during searching status
@@ -609,6 +616,7 @@ export default function TrackRidePage() {
   // movement, ~30s throttle). Falls back to the static estimate when we have
   // no live position yet.
   const etaThrottleRef = useRef(0);
+  const etaTargetRef = useRef<boolean | null>(null);
   // Latest-request-wins guard instead of a cleanup `cancelled` flag: the old
   // cleanup aborted the in-flight route fetch on EVERY re-render (deps included
   // the per-poll `ride` object identity), so the ETA promise was discarded
@@ -621,16 +629,18 @@ export default function TrackRidePage() {
   const dropoffLatDep = typeof ride?.dropoff_location === 'object' ? ride.dropoff_location.latitude : 0;
   const dropoffLngDep = typeof ride?.dropoff_location === 'object' ? ride.dropoff_location.longitude : 0;
   useEffect(() => {
-    if (!rideStatus || !driverLocation || !driverActive) { setDynamicEtaMin(null); return; }
+    if (!rideStatus || !driverLocation || !driverActive) { setDynamicEta(null); return; }
     const now = Date.now();
-    if (now - etaThrottleRef.current < 30_000) return;
-    etaThrottleRef.current = now;
     const inProgress = rideStatus === 'in_progress';
+    // A new target (the trip started) does not wait for the last one's turn.
+    if (etaTargetRef.current === inProgress && now - etaThrottleRef.current < 30_000) return;
+    etaTargetRef.current = inProgress;
+    etaThrottleRef.current = now;
     const target = inProgress ? { lat: dropoffLatDep, lng: dropoffLngDep } : { lat: pickupLatDep, lng: pickupLngDep };
     if (!target.lat || !target.lng) return;
     const reqId = ++etaReqIdRef.current;
     fetchRoute({ lat: driverLocation.lat, lng: driverLocation.lng }, target)
-      .then((r) => { if (etaReqIdRef.current === reqId && r) setDynamicEtaMin(Math.max(1, Math.ceil(r.duration_s / 60))); })
+      .then((r) => { if (etaReqIdRef.current === reqId && r) setDynamicEta({ min: Math.max(1, Math.ceil(r.duration_s / 60)), toDropoff: inProgress }); })
       .catch(() => { /* keep last ETA */ });
   }, [rideStatus, driverLocation, driverActive, pickupLatDep, pickupLngDep, dropoffLatDep, dropoffLngDep]);
 
@@ -724,13 +734,13 @@ export default function TrackRidePage() {
   // si sigue sin calificar 5 min después de completar, mostramos un banner que
   // hace scroll al rating. Sin notificación local (no aplica en web).
   useEffect(() => {
-    if (!ride || ride.status !== 'completed' || reviewSubmitted || !ride.driver_id) {
+    if (!canRate) {
       setShowRatingReminder(false);
       return;
     }
     const timer = setTimeout(() => setShowRatingReminder(true), 5 * 60_000);
     return () => clearTimeout(timer);
-  }, [ride?.status, reviewSubmitted, ride?.driver_id]);
+  }, [canRate]);
 
   /* ── Loading State ── */
   // Auth gate — block render until authenticated (BUG-004 fix)
@@ -775,8 +785,12 @@ export default function TrackRidePage() {
 
   const currentStepIdx = statusSteps.findIndex((s) => s.key === ride.status);
   const isCanceled = ride.status === 'canceled';
+  // TG-98: a code the server or an app stored becomes a sentence; never print it raw.
+  const cancelReason = isCanceled ? cancellationReasonText(ride.cancellation_reason, t, ride) : null;
   const isDisputed = ride.status === 'disputed';
   const isTerminal = isCanceled || isDisputed || ride.status === 'completed';
+  // TG-123: "final" only for a ride that was charged.
+  const charge = rideCharge(ride);
 
   const pickupLat = typeof ride.pickup_location === 'object' ? ride.pickup_location.latitude : 0;
   const pickupLng = typeof ride.pickup_location === 'object' ? ride.pickup_location.longitude : 0;
@@ -793,14 +807,11 @@ export default function TrackRidePage() {
     && ride.status === 'in_progress'
     && haversineDistance({ latitude: driverLocation.lat, longitude: driverLocation.lng }, { latitude: dropoffLat, longitude: dropoffLng }) < PROXIMITY_THRESHOLD_M;
 
-  const statusBadgeClass = isCanceled ? 'track-status-badge--canceled'
-    : ride.status === 'completed' ? 'track-status-badge--completed'
+  const statusBadgeClass = ride.status === 'completed' ? 'track-status-badge--completed'
     : ride.status === 'searching' ? 'track-status-badge--searching'
     : 'track-status-badge--active';
 
-  const statusLabel = isCanceled ? t('track.canceled', { defaultValue: 'Cancelado' })
-    : isDisputed ? t('track.disputed', { defaultValue: 'En disputa' })
-    : ride.status === 'completed' ? t('track.step_completed', { defaultValue: 'Completado' })
+  const statusLabel = ride.status === 'completed' ? t('track.step_completed', { defaultValue: 'Completado' })
     : ride.status === 'searching' ? t('track.step_searching', { defaultValue: 'Buscando' })
     : t('track.step_in_progress', { defaultValue: 'En curso' });
 
@@ -829,24 +840,23 @@ export default function TrackRidePage() {
             style={{ width: '100%', height: '100%', borderRadius: 0 }}
           />
 
-          {/* ETA Badge floating on map — dynamic (from live driver position) when available */}
-          {!isTerminal && (dynamicEtaMin != null || ride.estimated_duration_s > 0) && (
+          {/* Minutes measured from the driver's position, and to where (D06). Without
+              a position there is none: the badge used to show the length of the
+              trip while nobody had accepted it yet. */}
+          {dynamicEtaMin != null && ['accepted', 'driver_en_route', 'in_progress'].includes(ride.status) && (
             <div className="track-eta-badge">
               <IconClock />
               <span>
-                ~{dynamicEtaMin ?? Math.ceil(ride.estimated_duration_s / 60)} min
-                {dynamicEtaMin != null && (
-                  <span style={{ opacity: 0.7, marginLeft: 4 }}>
-                    {ride.status === 'in_progress' ? t('track.eta_to_dest', { defaultValue: 'a destino' }) : t('track.eta_to_pickup', { defaultValue: 'al punto' })}
-                  </span>
-                )}
+                {ride.status === 'in_progress'
+                  ? t('track.eta_dropoff', { min: dynamicEtaMin })
+                  : t('track.eta_pickup', { min: dynamicEtaMin })}
               </span>
             </div>
           )}
 
           {/* Nearby drivers count during searching */}
           {ride.status === 'searching' && (
-            <div style={{ position: 'absolute', bottom: 16, left: 16, background: 'rgba(0,0,0,0.7)', color: '#fff', padding: '6px 12px', borderRadius: 20, fontSize: '0.8125rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+            <div style={{ position: 'absolute', bottom: 'var(--track-map-overlay-bottom, 16px)', left: 16, background: 'rgba(0,0,0,0.7)', color: '#fff', padding: '6px 12px', borderRadius: 20, fontSize: '0.8125rem', display: 'flex', alignItems: 'center', gap: 6 }}>
               <span style={{
                 width: 8,
                 height: 8,
@@ -856,7 +866,7 @@ export default function TrackRidePage() {
                 animation: (searchingDrivers.length === 0 && nearbyVehicles.length === 0) ? 'searchPulse 1.5s ease-in-out infinite' : 'none',
               }} />
               {searchingDrivers.length > 0
-                ? t('track.drivers_reviewing', { defaultValue: `${searchingDrivers.length} conductor${searchingDrivers.length > 1 ? 'es' : ''} revisando tu solicitud` })
+                ? t('track.drivers_reviewing', { count: searchingDrivers.length })
                 : searchRound > 0
                   ? t('track.search_expanding', { defaultValue: 'Ampliando la búsqueda…' })
                   : nearbyVehicles.length > 0
@@ -869,19 +879,19 @@ export default function TrackRidePage() {
               during the trip (parity con TripProgressBar móvil; useTripProgress
               proyecta el GPS del conductor sobre la polyline → % monótono). */}
           {tripProgress.isActive && (
-            <div style={{ position: 'absolute', bottom: 16, left: 16, right: 16, background: 'rgba(255,255,255,0.96)', backdropFilter: 'blur(8px)', borderRadius: 12, padding: '0.7rem 0.9rem', boxShadow: '0 4px 16px rgba(0,0,0,0.18)' }}>
+            <div style={{ position: 'absolute', bottom: 'var(--track-map-overlay-bottom, 16px)', left: 16, right: 16, background: 'var(--bg-card)', borderRadius: 12, padding: '0.7rem 0.9rem', boxShadow: '0 4px 16px rgba(0,0,0,0.18)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 6 }}>
-                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#111' }}>
+                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                   {tripProgress.progressPercent >= 100
                     ? t('track.progress_arrived', { defaultValue: 'Llegando al destino' })
                     : t('track.progress_en_route', { defaultValue: 'En camino al destino' })}
                 </span>
-                <span style={{ fontSize: '0.74rem', color: '#555' }}>
+                <span style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
                   {tripProgress.distanceRemainingKm} km
                   {tripProgress.etaMinutes != null && tripProgress.etaMinutes > 0 ? ` · ~${tripProgress.etaMinutes} min` : ''}
                 </span>
               </div>
-              <div style={{ height: 6, borderRadius: 999, background: 'rgba(0,0,0,0.1)', overflow: 'hidden' }}>
+              <div style={{ height: 6, borderRadius: 999, background: 'var(--switch-off)', overflow: 'hidden' }}>
                 <div style={{ height: '100%', width: `${tripProgress.progressPercent}%`, background: 'var(--primary, #FF4D00)', borderRadius: 999, transition: 'width 0.5s ease' }} />
               </div>
             </div>
@@ -889,7 +899,7 @@ export default function TrackRidePage() {
         </div>
 
         {/* ═══ RIGHT: Info Panel ═══ */}
-        <div className="track-panel">
+        <TrackPanel>
           {/* Header */}
           <div>
             <Link href="/" className="track-back-link"><IconArrowLeft /> {t('track.back_home', { defaultValue: 'Volver al inicio' })}</Link>
@@ -902,7 +912,10 @@ export default function TrackRidePage() {
               </h1>
               <span className="track-panel-id">ID: {ride.id.slice(0, 8)}</span>
             </div>
-            <span className={`track-status-badge ${statusBadgeClass}`} aria-live="polite">{statusLabel}</span>
+            {/* A canceled or disputed ride says it in the card below, once (I25). */}
+            {!isCanceled && !isDisputed && (
+              <span className={`track-status-badge ${statusBadgeClass}`} aria-live="polite">{statusLabel}</span>
+            )}
           </div>
 
           {/* Status Stepper or Canceled/Disputed */}
@@ -910,8 +923,8 @@ export default function TrackRidePage() {
             <div className="track-canceled-card track-card">
               <div className="track-canceled-icon"><IconX /></div>
               <div className="track-canceled-title">{t('track.canceled', { defaultValue: 'Viaje cancelado' })}</div>
-              {ride.cancellation_reason && (
-                <div className="track-canceled-reason">{ride.cancellation_reason}</div>
+              {cancelReason && (
+                <div className="track-canceled-reason">{cancelReason}</div>
               )}
             </div>
           ) : isDisputed ? (
@@ -950,7 +963,8 @@ export default function TrackRidePage() {
                 onClick={async () => {
                   setSwitchingToMoto(true);
                   try {
-                    await rideService.cancelRide(rideId, userId ?? undefined, 'moto_deportiva_fallback');
+                    const canceled = await rideService.cancelRide(rideId, userId ?? undefined, 'moto_deportiva_fallback');
+                    trackRideCanceled(rideId, 'moto_deportiva_fallback', canceled?.ratingImpact);
                   } catch (err) {
                     // Already closed server-side is fine; any other failure keeps the
                     // rider here (the ride may still be searching) and says so.
@@ -1080,9 +1094,8 @@ export default function TrackRidePage() {
               </div>
               <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', margin: '0 0 0.75rem' }}>
                 {t('track.gps_check_body', {
-                  driverName: ride.driver_name ?? 'Tu conductor',
+                  driverName: ride.driver_name ?? t('track.your_driver', { defaultValue: 'Tu conductor' }),
                   distance: ride.gps_check_distance_m ?? '?',
-                  defaultValue: `${ride.driver_name ?? 'Tu conductor'} dice que llegó (${ride.gps_check_distance_m ?? '?'}m según su GPS). Confirma si lo ves cerca.`,
                 })}
               </p>
               <div style={{ display: 'flex', gap: '0.5rem' }}>
@@ -1120,7 +1133,7 @@ export default function TrackRidePage() {
                 </span>
                 {driverPos.position && (driverStuck || driverPos.isStale) && (
                   <span style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)' }}>
-                    {t('track.last_seen', { time: formatTimeAgo(driverPos.position.recordedAt), defaultValue: 'Visto {{time}}' })}
+                    {t('track.last_seen', { time: formatTimeAgo(driverPos.position.recordedAt, t), defaultValue: 'Visto {{time}}' })}
                   </span>
                 )}
               </div>
@@ -1128,15 +1141,16 @@ export default function TrackRidePage() {
           )}
 
           {/* Dividir tarifa — gestión del solicitante en un viaje tricicoin
-              activo (parity con FareSplitSheet). Sólo para el dueño del viaje. */}
-          {!isTerminal && ride.payment_method === 'tricicoin' && userId === ride.customer_id && (
+              activo (parity con FareSplitSheet). Sólo para el dueño del viaje, y
+              cuando ya hay conductor (I25). */}
+          {!isTerminal && ride.status !== 'searching' && ride.payment_method === 'tricicoin' && userId === ride.customer_id && (
             <FareSplitCard rideId={ride.id} userId={userId} estimatedFareTrc={ride.estimated_fare_trc ?? 0} />
           )}
 
           {/* Recordatorio de calificación — aparece 5 min después de completar
               si el viaje sigue sin calificar (parity liviano con el rating
               reminder de useRide.ts, sin la notificación local). */}
-          {showRatingReminder && !reviewSubmitted && ride.status === 'completed' && ride.driver_id && (
+          {showRatingReminder && canRate && (
             <div className="track-card" style={{ background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.4)', display: 'flex', alignItems: 'center', gap: 10 }}>
               <span style={{ fontSize: '1.2rem' }} aria-hidden="true">⭐</span>
               <span style={{ flex: 1, fontSize: '0.84rem', color: 'var(--text-primary)', fontWeight: 600 }}>
@@ -1152,123 +1166,16 @@ export default function TrackRidePage() {
             </div>
           )}
 
-          {/* Ride Completion + Rating */}
-          {ride.status === 'completed' && !reviewSubmitted && ride.driver_id && (
-            <div ref={ratingCardRef} className="track-card" style={{ textAlign: 'center' }}>
-              <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>🎉</div>
-              <h3 style={{ fontSize: '1.125rem', fontWeight: 700, marginBottom: '0.25rem' }}>
-                {t('track.ride_completed', { defaultValue: '¡Viaje completado!' })}
-              </h3>
-              <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
-                {t('track.rate_driver', { defaultValue: '¿Cómo fue tu experiencia con el conductor?' })}
-              </p>
-
-              {/* Star Rating */}
-              <div style={{ display: 'flex', justifyContent: 'center', gap: '0.5rem', marginBottom: '1rem' }}>
-                {[1, 2, 3, 4, 5].map((star) => (
-                  <button
-                    key={star}
-                    onClick={() => setRating(star)}
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      cursor: 'pointer',
-                      fontSize: '2rem',
-                      color: star <= rating ? '#F59E0B' : '#D1D5DB',
-                      transition: 'color 0.15s',
-                      padding: '0.25rem',
-                    }}
-                    aria-label={`${star} estrellas`}
-                  >
-                    ★
-                  </button>
-                ))}
-              </div>
-
-              {/* Comment + Submit */}
-              {rating > 0 && (
-                <>
-                  {/* Categorized rating tags by tag_key — gated behind the
-                      same `categorized_ratings_enabled` feature flag as the
-                      mobile RideCompleteView. Selected keys go to submitReview
-                      as `tags` (review_tags rows), not folded into the comment. */}
-                  {categorizedRatingsEnabled && (
-                    <div style={{ marginBottom: '0.75rem' }}>
-                      <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', textAlign: 'center', margin: '0 0 0.5rem' }}>
-                        {t('track.rating_tags_title', { defaultValue: '¿Qué destacó?' })}
-                      </p>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', justifyContent: 'center' }}>
-                        {(rating >= 4 ? positiveTags : negativeTags).slice(0, 3).map((key) => {
-                          const on = reviewTags.includes(key);
-                          return (
-                            <button
-                              key={key}
-                              type="button"
-                              onClick={() => setReviewTags((prev) => prev.includes(key) ? prev.filter((x) => x !== key) : [...prev, key])}
-                              style={{
-                                padding: '0.35rem 0.7rem', borderRadius: '999px', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer',
-                                border: on ? '2px solid var(--primary)' : '1px solid var(--border)',
-                                background: on ? 'rgba(255,77,0,0.08)' : 'var(--bg-card)',
-                                color: on ? 'var(--primary)' : 'var(--text-secondary)',
-                              }}
-                            >
-                              {t(`track.tag_${key}`, { defaultValue: RATING_TAG_LABELS_ES[key] ?? key })}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                  <textarea
-                    value={reviewComment}
-                    onChange={(e) => setReviewComment(e.target.value)}
-                    placeholder={t('track.review_placeholder', { defaultValue: 'Comentario opcional...' })}
-                    rows={2}
-                    style={{
-                      width: '100%',
-                      padding: '0.75rem',
-                      borderRadius: 'var(--radius-md, 8px)',
-                      border: '1px solid var(--border-light, #e5e7eb)',
-                      fontSize: '0.875rem',
-                      resize: 'none',
-                      marginBottom: '0.75rem',
-                    }}
-                  />
-                  <button
-                    onClick={handleSubmitReview}
-                    disabled={reviewSubmitting}
-                    style={{
-                      width: '100%',
-                      padding: '0.75rem',
-                      borderRadius: 'var(--radius-md, 8px)',
-                      background: 'var(--primary, #00C853)',
-                      color: '#fff',
-                      fontWeight: 700,
-                      fontSize: '0.9375rem',
-                      border: 'none',
-                      cursor: reviewSubmitting ? 'not-allowed' : 'pointer',
-                      opacity: reviewSubmitting ? 0.6 : 1,
-                    }}
-                  >
-                    {reviewSubmitting
-                      ? t('track.submitting_review', { defaultValue: 'Enviando...' })
-                      : t('track.submit_review', { defaultValue: 'Enviar calificación' })}
-                  </button>
-                </>
-              )}
-            </div>
-          )}
-
-          {/* Thank you after review */}
-          {ride.status === 'completed' && reviewSubmitted && (
-            <div className="track-card" style={{ textAlign: 'center' }}>
-              <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>✅</div>
-              <h3 style={{ fontSize: '1.125rem', fontWeight: 700, marginBottom: '0.25rem' }}>
-                {t('track.review_thanks', { defaultValue: '¡Gracias por tu calificación!' })}
-              </h3>
-              <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
-                {t('track.review_helps', { defaultValue: 'Tu opinión ayuda a mejorar la experiencia.' })}
-              </p>
+          {/* Rate the driver, once per ride */}
+          {ride.status === 'completed' && ride.driver_user_id && userId === ride.customer_id && (
+            <div ref={ratingCardRef} className="track-rating">
+              <RateDriverCard
+                rideId={ride.id}
+                reviewerId={userId}
+                driverUserId={ride.driver_user_id}
+                driverName={ride.driver_name}
+                onCanRate={setCanRate}
+              />
             </div>
           )}
 
@@ -1288,11 +1195,11 @@ export default function TrackRidePage() {
               <div className="track-route-addresses">
                 <div>
                   <div className="track-route-label">{t('track.from', { defaultValue: 'Desde' })}</div>
-                  <div className="track-route-address">{ride.pickup_address}</div>
+                  <div className="track-route-address">{shownAddress(ride.pickup_address)}</div>
                 </div>
                 <div>
                   <div className="track-route-label">{t('track.to', { defaultValue: 'Hasta' })}</div>
-                  <div className="track-route-address">{ride.dropoff_address}</div>
+                  <div className="track-route-address">{shownAddress(ride.dropoff_address)}</div>
                 </div>
               </div>
             </div>
@@ -1323,7 +1230,7 @@ export default function TrackRidePage() {
                           {done ? <IconCheck /> : idx + 1}
                         </span>
                         <span style={{ flex: 1, fontSize: '0.82rem', color: done ? 'var(--text-tertiary)' : 'var(--text-primary)', textDecoration: done ? 'line-through' : 'none' }}>
-                          {wp.address}
+                          {shownAddress(wp.address)}
                         </span>
                         {current && (
                           <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--primary, #FF4D00)' }}>{t('track.stop_current', { defaultValue: 'Actual' })}</span>
@@ -1470,6 +1377,14 @@ export default function TrackRidePage() {
                   </div>
                 </button>
               )}
+              {/* The link and the code in one message for the recipient (TG-18, point 3). */}
+              {!isTerminal && deliveryDetails.delivery_otp && tripShare.shareToken && (
+                <DeliveryShareButton
+                  shareToken={tripShare.shareToken}
+                  otp={deliveryDetails.delivery_otp}
+                  onShared={tripShare.markShared}
+                />
+              )}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 'var(--text-sm)' }}>
                 {deliveryDetails.recipient_name && (
                   <div className="track-delivery-row"><span>Destinatario: </span><strong>{deliveryDetails.recipient_name}</strong></div>
@@ -1514,18 +1429,19 @@ export default function TrackRidePage() {
           <div className="track-card">
             <div className="track-fare">
               <span className="track-fare-label">
-                {isTerminal ? t('track.final_fare', { defaultValue: 'Tarifa final' }) : t('track.estimated_fare', { defaultValue: 'Tarifa estimada' })}
+                {charge.kind === 'not_charged' ? t('common:ride_charge.not_charged')
+                  : charge.kind === 'cancellation_fee' ? t('common:ride_charge.cancellation_fee')
+                  : charge.kind === 'charged' ? t('track.final_fare', { defaultValue: 'Tarifa final' })
+                  : t('track.estimated_fare', { defaultValue: 'Tarifa estimada' })}
               </span>
-              <span className="track-fare-amount">
-                {/* riderChargedTotal sums the tip back in: add_tip only bumps
-                    tip_amount, never final_fare_cup, so the raw column understates
-                    the real debit once a tip is left (parity with rides/[id]). */}
-                {formatCUP(riderChargedTotal(ride))}
-              </span>
+              {/* The charged amount includes the tip (parity with rides/[id]). */}
+              {charge.kind !== 'not_charged' && (
+                <span className="track-fare-amount">{formatCUP(charge.cup)}</span>
+              )}
             </div>
             {/* Descuento aplicado (promo y/o compartir viaje) — parity con
                 RideCompleteView ("Descuento aplicado: -$X"). */}
-            {(ride.discount_amount_cup ?? 0) > 0 && (
+            {!isCanceled && (ride.discount_amount_cup ?? 0) > 0 && (
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
                 <span style={{ fontSize: '0.82rem', color: '#16a34a', fontWeight: 600 }}>
                   {t('track.discount_applied', { defaultValue: 'Descuento aplicado' })}
@@ -1536,8 +1452,9 @@ export default function TrackRidePage() {
               </div>
             )}
             {/* Pago mixto: desglose billetera/efectivo (parity con RideCompleteView).
-                wallet_amount_cup / cash_amount_cup los computa complete_ride_and_pay. */}
-            {ride.payment_method === 'mixed' && (
+                wallet_amount_cup / cash_amount_cup los computa complete_ride_and_pay,
+                así que antes del cobro no hay nada que repartir. */}
+            {charge.kind === 'charged' && ride.payment_method === 'mixed' && (
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
                 <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
                   {t('track.paid_mixed_label', { defaultValue: 'Pago mixto' })}
@@ -1546,7 +1463,6 @@ export default function TrackRidePage() {
                   {t('track.paid_mixed_value', {
                     wallet: formatCUP(ride.wallet_amount_cup ?? 0),
                     cash: formatCUP(ride.cash_amount_cup ?? 0),
-                    defaultValue: `${formatCUP(ride.wallet_amount_cup ?? 0)} TriciCoin + ${formatCUP(ride.cash_amount_cup ?? 0)} efectivo`,
                   })}
                 </span>
               </div>
@@ -1611,27 +1527,9 @@ export default function TrackRidePage() {
               <button
                 className="track-action-btn track-action-btn--share"
                 disabled={sharing}
-                onClick={async () => {
-                  let token = ride.share_token;
-                  if (!token) {
-                    setSharing(true);
-                    try {
-                      token = await rideService.generateShareToken(rideId);
-                      fetchRide();
-                    } catch {
-                      setSharing(false);
-                      return;
-                    }
-                    setSharing(false);
-                  }
-                  const url = `https://tricigo.com/track/share/${token}`;
-                  navigator.clipboard.writeText(url).then(() => {
-                    setShareCopied(true);
-                    setTimeout(() => setShareCopied(false), 2000);
-                  });
-                }}
+                onClick={() => { void handleShareRide(); }}
               >
-                {shareCopied ? <><IconCheck /> Enlace copiado</> : <><IconShare /> {sharing ? 'Generando…' : 'Compartir viaje'}</>}
+                {shareCopied ? <><IconCheck /> {t('track.share_link_copied')}</> : <><IconShare /> {sharing ? t('track.share_generating') : t('track.share_ride')}</>}
               </button>
               {/* In-app chat (parity con el botón de chat de RideActiveView):
                   abre /chat/[id] con badge de no-leídos. Antes la web no tenía
@@ -1664,44 +1562,12 @@ export default function TrackRidePage() {
               {/* arrived_at_pickup incluido: el backend acepta cancelar en ese
                   estado y el móvil lo permite (RideActiveView canCancel) —
                   ocultarlo dejaba al pasajero web sin salida. */}
-              {['searching', 'accepted', 'driver_en_route', 'arrived_at_pickup'].includes(ride.status) && (
+              {CANCELABLE_STATUSES.includes(ride.status) && (
                 <button
                   className="track-action-btn track-action-btn--cancel"
-                  disabled={canceling}
-                  onClick={async () => {
-                    if (!userId) return;
-                    // Cancelling no longer charges money — a late cancel lowers
-                    // the rider's visible rating instead. Preview that impact
-                    // before confirming (parity with the mobile cancel sheet).
-                    let confirmMsg = t('track.cancel_confirm_free', { defaultValue: '¿Seguro que quieres cancelar este viaje? No afecta tu calificación.' });
-                    try {
-                      const impact = await rideService.previewCancellationImpact(rideId);
-                      if (impact === null) {
-                        // Couldn't compute the impact — don't claim it's free.
-                        confirmMsg = t('track.cancel_confirm', { defaultValue: '¿Seguro que quieres cancelar este viaje?' });
-                      } else if (impact.rating_penalized) {
-                        confirmMsg = typeof impact.stars_after === 'number'
-                          ? t('track.cancel_confirm_rating', { defaultValue: `Cancelar ahora baja tu calificación a ★${impact.stars_after.toFixed(1)}. ¿Continuar?` })
-                          : t('track.cancel_confirm_rating_generic', { defaultValue: 'Cancelar ahora baja tu calificación. ¿Continuar?' });
-                      }
-                    } catch {
-                      confirmMsg = t('track.cancel_confirm', { defaultValue: '¿Seguro que quieres cancelar este viaje?' });
-                    }
-                    if (!confirm(confirmMsg)) return;
-                    setCanceling(true);
-                    try {
-                      await rideService.cancelRide(rideId, userId ?? undefined, 'rider_canceled');
-                    } catch {
-                      // Surface the failure — a silent catch left the user
-                      // guessing whether the trip was canceled or not.
-                      alert(t('track.cancel_failed', { defaultValue: 'No se pudo cancelar el viaje. Verifica tu conexión e intenta de nuevo.' }));
-                      fetchRide();
-                    } finally {
-                      setCanceling(false);
-                    }
-                  }}
+                  onClick={() => setCancelOpen(true)}
                 >
-                  {canceling ? t('track.canceling', { defaultValue: 'Cancelando...' }) : <>{t('track.cancel_ride', { defaultValue: 'Cancelar viaje' })}</>}
+                  {t('rider:ride.cancel_ride')}
                 </button>
               )}
 
@@ -1779,7 +1645,6 @@ export default function TrackRidePage() {
                           showSosToast(
                             t('track.sos_contacts_notified', {
                               count: res.contacts_notified,
-                              defaultValue: `${res.contacts_notified} contactos avisados por SMS`,
                             }),
                             '#16a34a',
                           );
@@ -1822,6 +1687,19 @@ export default function TrackRidePage() {
               )}
             </div>
           )}
+          {!isTerminal && shareProblem && (
+            <div role="alert" className="track-card" style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
+              {shareProblem.url ? (
+                <>
+                  {t('track.share_link_manual')}
+                  <div style={{ marginTop: 6, userSelect: 'all', overflowWrap: 'anywhere', fontWeight: 600, color: 'var(--text-primary)' }}>{shareProblem.url}</div>
+                </>
+              ) : t('track.share_link_failed')}
+            </div>
+          )}
+          {!isTerminal && (
+            <TripShareStatus shared={tripShare.tripShared} revoking={tripShare.revoking} onRevoke={tripShare.revoke} />
+          )}
 
           {/* Live Indicator */}
           {!isTerminal && (
@@ -1830,8 +1708,18 @@ export default function TrackRidePage() {
               {t('track.live_updates', { defaultValue: 'Actualizando en tiempo real' })}
             </div>
           )}
-        </div>
+        </TrackPanel>
       </div>
+
+      {cancelOpen && (
+        <CancelRideDialog
+          rideId={ride.id}
+          userId={userId}
+          status={ride.status}
+          onClose={() => setCancelOpen(false)}
+          onCanceled={() => { setCancelOpen(false); fetchRide(); }}
+        />
+      )}
 
       {/* Confirmar parada — preview del delta de tarifa antes de agregar
           (parity con el BottomSheet de RideActiveView). */}
@@ -1845,7 +1733,7 @@ export default function TrackRidePage() {
               {t('track.confirm_stop_title', { defaultValue: '¿Agregar esta parada?' })}
             </h3>
             <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: '0 0 14px', overflow: 'hidden', textOverflow: 'ellipsis', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>
-              {pendingStop.address}
+              {shownAddress(pendingStop.address)}
             </p>
             {pendingStop.estimateFailed ? (
               <div style={{ background: 'var(--bg-light)', borderRadius: 12, padding: 14, marginBottom: 14 }}>

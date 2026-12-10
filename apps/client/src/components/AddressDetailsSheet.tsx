@@ -8,6 +8,7 @@ import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { colors } from '@tricigo/theme';
 import { ADDRESS_NOTES_MAX, trimNotes, triggerHaptic } from '@tricigo/utils';
+import { useShownAddress } from '@/lib/useShownAddress';
 
 interface AddressDetailsSheetProps {
   visible: boolean;
@@ -30,6 +31,7 @@ const QUICK_WORDS = ['Apto', 'Edificio', 'Timbre', 'Portón', 'Frente a', 'Al la
  */
 export function AddressDetailsSheet({ visible, target, address, value, onSave, onClose }: AddressDetailsSheetProps) {
   const { t } = useTranslation('rider');
+  const { shownAddress } = useShownAddress();
   const [text, setText] = useState(value ?? '');
   useEffect(() => {
     if (visible) setText(value ?? '');
@@ -60,7 +62,7 @@ export function AddressDetailsSheet({ visible, target, address, value, onSave, o
       <View className="flex-row items-center mb-3">
         <Ionicons name="location-outline" size={14} color={colors.neutral[500]} />
         <Text variant="caption" color="secondary" numberOfLines={2} className="ml-1 flex-1">
-          {address}
+          {shownAddress(address)}
         </Text>
       </View>
       <Input
