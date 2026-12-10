@@ -107,11 +107,11 @@ async function openDestinationSearch() {
 }
 
 /** Home → search → "Hotel Nacional" (a popular place) → the price for a triciclo. */
-async function reviewTripToHotelNacional() {
+async function reviewTripToHotelNacional(price: string | RegExp = 'Solicitar viaje Triciclo · 1,250 CUP') {
   await openDestinationSearch();
 
   await press(getByText('Hotel Nacional'));
-  await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+  await waitFor(() => getButton(price));
 }
 
 describe('rider books a ride from the home screen', () => {
@@ -228,7 +228,7 @@ describe('rider books a ride from the home screen', () => {
   // first left a delivery without details, which no driver is ever offered.
   /** The delivery form filled in on the review, with the vehicles and fares a delivery needs.
    *  Returns the request button. The answer of create_ride_with_delivery is the caller's. */
-  async function fillDelivery() {
+  async function fillDelivery(price: string | RegExp = 'Solicitar viaje Triciclo · 1,250 CUP') {
     // The same fare config for every vehicle a delivery can use.
     backend.onPath('/rest/v1/service_type_configs', (req) => {
       const slug = /slug=eq\.([a-z_]+)/.exec(req.path)?.[1];
@@ -245,7 +245,7 @@ describe('rider books a ride from the home screen', () => {
       if (req.method !== 'POST') return emptyRestResponse(req);
       return json({ ...(req.body as object), id: '44444444-4444-4444-8444-444444444444' }, { status: 201 });
     });
-    await reviewTripToHotelNacional();
+    await reviewTripToHotelNacional(price);
 
     await press(getButton(/^Mensajería/));
     await waitFor(() => getByText('Datos del envío'));
@@ -284,6 +284,32 @@ describe('rider books a ride from the home screen', () => {
     expect(rideInserts()).toHaveLength(0);
     expect(backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/delivery_details'))).toHaveLength(0);
     expect(Toast.show).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+  }, 30000);
+
+  it('a delivery from the airport shows and sends its vehicle price, not the zone minimum (00725)', async () => {
+    // Another pickup than the zone test above: the estimate keeps each route's answers for 20 s.
+    (Location as unknown as { setFakeLocation: (lat: number, lng: number) => void }).setFakeLocation(22.9975, -82.4073);
+    backend.onPath('/rest/v1/rpc/get_zone_fare_minimums', () =>
+      json([{ service_type: 'moto_standard', min_fare_cup: 24500, zone_name: 'Aeropuerto José Martí' }]));
+    backend.onPath('/rest/v1/rpc/create_ride_with_delivery', (req) => {
+      const { p_ride } = req.body as { p_ride: Record<string, unknown> };
+      return json({ ...p_ride, id: RIDE_ID, created_at: new Date().toISOString() });
+    });
+    const request = await fillDelivery(/^Solicitar viaje Triciclo/);
+
+    // The moto of a passenger pays the minimum; the same moto with a package does not.
+    const quote = useRideStore.getState().allFareEstimates!.moto_standard!;
+    const own = quote.delivery_estimate!.estimated_fare_cup;
+    expect(quote.estimated_fare_cup).toBe(24500);
+    expect(own).toBeLessThan(24500);
+    expect(request.textContent).toContain(own.toLocaleString('en-US'));
+    expect(getButton(/^Mensajería/).textContent).toContain(own.toLocaleString('en-US'));
+    expect(screenText()).not.toContain('Tarifa mínima de zona');
+
+    await press(request);
+    await waitFor(() => getByText('Buscando conductor cercano…'));
+    const [call] = backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/create_ride_with_delivery'));
+    expect((call!.body as { p_ride: object }).p_ride).toMatchObject({ ride_mode: 'cargo', estimated_fare_cup: own });
   }, 30000);
 
   it('package details the server refuses leave nothing behind, and the rider reads why', async () => {

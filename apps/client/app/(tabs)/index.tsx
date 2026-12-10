@@ -1457,6 +1457,13 @@ function WebHomeScreen() {
               </div>
             </div>
 
+            {/* 00725: a zone minimum (the airport) set this price: say so. */}
+            {selectedEstimate?.pricing_zone_name && (
+              <div style={{ margin: '-8px 0 16px', fontSize: 12, color: c.textMuted }}>
+                {t('ride.zone_min_fare_note', { zone: selectedEstimate.pricing_zone_name })}
+              </div>
+            )}
+
             {/* ═══ Delivery form ═══ */}
             {serviceType === 'mensajeria' && (
               <div style={{ marginBottom: 16, padding: 16, borderRadius: 12, border: '2px solid ' + colors.brand.orange, background: isDark ? c.surface : 'linear-gradient(135deg, rgba(255,77,0,0.03), rgba(255,77,0,0.08))' }}>

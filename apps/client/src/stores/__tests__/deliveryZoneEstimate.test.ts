@@ -58,6 +58,17 @@ describe('delivery from the airport', () => {
     expect(store().fareEstimate).toBe(deliveryCopy);
   });
 
+  it('a price that arrives with the delivery already chosen is the vehicle price too', () => {
+    store().clearFares();
+    store().setServiceType('mensajeria');
+    store().setDeliveryField('deliveryVehicleType', 'auto');
+    expect(store().fareEstimate).toBeNull();
+    store().setFare('auto_standard', airportQuote);
+    expect(store().fareEstimate).toBe(deliveryCopy);
+    // The passenger card of the same vehicle keeps the minimum.
+    expect(store().allFareEstimates!.auto_standard).toBe(airportQuote);
+  });
+
   it('a delivery in Auto takes the vehicle price when mensajería is picked after the vehicle', () => {
     store().setDeliveryField('deliveryVehicleType', 'auto');
     store().setServiceType('mensajeria');
