@@ -16,6 +16,7 @@
       "default": "./src/config.mjs"
     },
     "./expo-router": "./src/stubs/expo-router.ts",
+    "./datetimepicker": "./src/stubs/datetimepicker.tsx",
     "./web": {
       "types": "./src/web.d.mts",
       "default": "./src/web.mjs"

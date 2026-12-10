@@ -10,6 +10,7 @@ import {
   fareRaiseOptions,
   formatCUP,
   type FareRaiseConfig,
+  searchStartedAtMs,
 } from '@tricigo/utils';
 import type { Ride } from '@tricigo/types';
 
@@ -52,7 +53,7 @@ export function FareRaiseCard({ ride, onRaised }: FareRaiseCardProps) {
       status: ride.status,
       hasDriver: !!ride.driver_id,
       eligible: fareRaiseEligible(ride),
-      startedAtMs: Math.max(Date.parse(ride.created_at), ride.scheduled_at ? Date.parse(ride.scheduled_at) : 0),
+      startedAtMs: searchStartedAtMs(ride) ?? Number.NaN,
       raisedAtMs: ride.fare_raised_at ? Date.parse(ride.fare_raised_at) : null,
       raisePct,
       nowMs: now,

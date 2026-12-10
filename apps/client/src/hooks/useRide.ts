@@ -1,6 +1,7 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
 import i18next from 'i18next';
 import Toast from 'react-native-toast-message';
+import { router } from 'expo-router';
 import { rideService, walletService, corporateService, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug } from '@tricigo/types';
 import { trackEvent, getErrorMessage, logger, mapLogger, haversineDistance, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba, normalizeRecipientPhone, deliveryAmount, deliveryDetailsErrorText } from '@tricigo/utils';
@@ -14,7 +15,8 @@ import { isMotoDeportivaRequestable, useMotoDeportivaStore } from '@/hooks/useMo
 import { muteCancelAnnouncementFor } from '@/hooks/rideStatusEffects';
 import { startRideWatcher } from '@/hooks/rideWatcher';
 import { isNetworkError, walletCoversFare } from '@tricigo/utils';
-import { getOnlineStatus } from '@tricigo/api';
+import { scheduleProblem, SCHEDULE_PROBLEM_TEXT, formatScheduledAt } from '@tricigo/utils';
+import { getOnlineStatus, serverNowMs } from '@tricigo/api';
 const SEARCH_TIMEOUT_MS = RIDE_CONFIG.SEARCH_TIMEOUT_MS;
 
 /**
@@ -183,6 +185,7 @@ export function useRideActions() {
 
     const from = draft.pickup.location;
     const to = draft.dropoff.location;
+    const scheduledAt = draft.scheduledAt?.toISOString();
     const stops = pricedStops(draft).map((p) => ({ lat: p.latitude, lng: p.longitude }));
 
     // Partner-place discount for this destination. Display only: the amount
@@ -232,6 +235,7 @@ export function useRideActions() {
           dropoff_lat: to.latitude,
           dropoff_lng: to.longitude,
           waypoints: stops.length > 0 ? stops : undefined,
+          scheduled_at: scheduledAt,
         });
         if (!isCurrent()) return;
         setFare(slug, est);
@@ -560,15 +564,16 @@ export function useRideActions() {
       return;
     }
 
-    // BUG-074: Validate scheduled ride is at least 15 minutes in the future
-    const MIN_ADVANCE_MS = 15 * 60 * 1000;
-    if (d.scheduledAt && d.scheduledAt.getTime() < Date.now() + MIN_ADVANCE_MS) {
+    // BUG-074 / TG-90: the hour may have come too close while the sheet was open.
+    // On the server's clock: phones in Cuba can be an hour off.
+    const scheduleIssue = d.scheduledAt ? scheduleProblem(d.scheduledAt, serverNowMs()) : null;
+    if (scheduleIssue) {
       isSubmittingRef.current = false;
       pendingRequestIdRef.current = null;
       Toast.show({
         type: 'error',
-        text1: i18next.t('rider:ride.schedule_too_soon_title', { defaultValue: 'Hora muy cercana' }),
-        text2: i18next.t('rider:ride.schedule_too_soon_msg', { defaultValue: 'Programa el viaje con al menos 15 minutos de antelación.' }),
+        text1: i18next.t('common:schedule.check_hour', { defaultValue: 'Revisa la hora del viaje' }),
+        text2: i18next.t(`common:schedule.${scheduleIssue}`, { defaultValue: SCHEDULE_PROBLEM_TEXT[scheduleIssue] }),
       });
       return;
     }
@@ -699,6 +704,31 @@ export function useRideActions() {
       // Save pickup & dropoff as recent addresses (fire-and-forget)
       recentAddressService.add(d.pickup.address, d.pickup.location.latitude, d.pickup.location.longitude, d.pickup.notes).catch(() => {});
       recentAddressService.add(d.dropoff.address, d.dropoff.location.latitude, d.dropoff.location.longitude, d.dropoff.notes).catch(() => {});
+
+      // TG-86: a ride for later is not being searched yet. It is in "Viajes"
+      // until the server opens its search, and the watcher brings it back then.
+      if (d.scheduledAt) {
+        trackEvent('ride_requested', {
+          ride_id: ride.id,
+          service_type: d.serviceType,
+          payment_method: d.paymentMethod,
+          has_promo: !!promoResult?.valid,
+          scheduled: true,
+        });
+        useRideStore.getState().resetDraft();
+        setFlowStep('idle');
+        Toast.show({
+          type: 'success',
+          text1: i18next.t('common:schedule.done_title', { defaultValue: 'Viaje programado' }),
+          text2: i18next.t('common:schedule.done_msg', {
+            when: formatScheduledAt(d.scheduledAt, i18next.language),
+            defaultValue: '{{when}}, hora de Cuba. Puedes verlo o cancelarlo en Viajes.',
+          }),
+          visibilityTime: 6000,
+        });
+        router.push('/(tabs)/rides');
+        return;
+      }
 
       setActiveRide(ride);
       setFlowStep('searching');

@@ -30,6 +30,8 @@ import { colors } from '@tricigo/theme';
 import { SkeletonCard } from '@tricigo/ui/Skeleton';
 import { useAuth } from '@/lib/useAuth';
 import { RateDriverCard } from '@/components/RateDriverCard';
+import { ScheduledRideCard } from '@/components/ScheduledRideCard';
+import { isWaitingForItsTime } from '@tricigo/utils';
 import { buildRideDetailRoute, rideDetailDuration, durationMinutes } from '@/lib/rideDetail';
 
 export default function RideDetailScreen() {
@@ -250,8 +252,8 @@ export default function RideDetailScreen() {
           onBack={() => router.back()}
           rightAction={
             <StatusBadge
-              label={STATUS_LABEL[ride.status] ?? ride.status}
-              variant={isCompleted ? 'success' : 'error'}
+              label={isWaitingForItsTime(ride) ? t('ride.scheduled_for', { defaultValue: 'Programado' }) : STATUS_LABEL[ride.status] ?? ride.status}
+              variant={isCompleted ? 'success' : isWaitingForItsTime(ride) ? 'warning' : 'error'}
             />
           }
         />
@@ -272,6 +274,11 @@ export default function RideDetailScreen() {
           height={isTablet ? 300 : 180}
         />
         <View className="h-4" />
+
+        <ScheduledRideCard
+          ride={ride}
+          onCanceled={() => { void rideService.getRideWithDriver(ride.id).then((fresh) => { if (fresh) setRide(fresh); }).catch(() => {}); }}
+        />
 
         {/* Route */}
         <Card variant="outlined" padding="md" className="mb-4">
