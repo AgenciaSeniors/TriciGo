@@ -67,9 +67,10 @@ vi.mock('@/hooks/useDriverPosition', async (importOriginal) => {
   };
   return {
     useDriverPositionWithCache: (rideId: string | null) => {
-      if (driver.real) return actual.useDriverPositionWithCache(rideId);
+      // Without a ride the real hook does nothing.
+      const polled = actual.useDriverPositionWithCache(driver.real ? rideId : null);
       const position = React.useSyncExternalStore(subscribe, () => driver.current);
-      return { position, isCached: false, cachedAt: null, isStale: false };
+      return driver.real ? polled : { position, isCached: false, cachedAt: null, isStale: false };
     },
     useDriverPosition: () => driver.current,
   };
