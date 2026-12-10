@@ -1,10 +1,11 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { Alert, AppState } from 'react-native';
+import { router } from 'expo-router';
 import i18next from 'i18next';
 import Toast from 'react-native-toast-message';
 import { attemptOfferLaunch } from '@/lib/offerLaunch';
 import { rideService, driverService, locationService, notificationService, presenceService, executeOrQueue, getOnlineStatus, logRideValidationEvent, ACCEPT_PREFLIGHT_TIMEOUT_MS } from '@tricigo/api';
-import { triggerHaptic, playSound, logger, mapLogger, isNetworkError, haversineDistance, formatTime } from '@tricigo/utils';
+import { formatCUP, triggerHaptic, playSound, logger, mapLogger, isNetworkError, haversineDistance, formatTime } from '@tricigo/utils';
 import { demoteBgLocationToOnline, stopBgLocationTracking } from '@/services/locationBackgroundTask';
 import {
   initStatusTransitionBuffer,
@@ -51,6 +52,7 @@ import {
   savePendingTripStep,
   setPendingTripStep,
 } from '@/services/pendingTripStep';
+import { forgetOpenTrip, getOpenTrips, rememberOpenTrip, type OpenTrip } from '@/services/openTrip';
 
 /** Cached vehicle info for broadcast — loaded once per session */
 const cachedVehicles = new Map<string, Vehicle | null>();
@@ -220,6 +222,21 @@ function clearAcceptAttempt(rideId: string): void {
   if (i >= 0) acceptAttemptedRideIds.splice(i, 1);
 }
 
+/** Earlier charged trips already said with another trip on screen, in this run of the app. */
+const toldChargeIds = new Set<string>();
+
+/** Test seam: forget which notices were said, as a process that dies does. */
+export function __forgetTripNotices(): void {
+  toldChargeIds.clear();
+  lastAssignedNoticeAt = 0;
+  activeTripBaseline = null;
+}
+
+/** This driver's trip, charged: completed, or completed and then disputed by the passenger before he saw it. */
+function isChargedTo(row: Ride, driverId: string): boolean {
+  return row.driver_id === driverId && (row.status === 'completed' || (row.status === 'disputed' && !!row.completed_at));
+}
+
 /** Say that a ride appeared on screen without the driver accepting an offer. */
 function announceAssignedRide(): void {
   lastAssignedNoticeAt = Date.now();
@@ -257,6 +274,158 @@ export function useDriverRideInit() {
 
     let mounted = true;
 
+    /**
+     * The server has no active trip for this driver, and the app had this one: on screen, or kept because
+     * he has not closed it (services/openTrip). The one way a trip ends on the app's side when the
+     * driver's own action did not say so, whoever finds out first: the poll, the sync (the app coming back,
+     * the profile changing, which the charge itself does) or the app opening again. It reads how the trip
+     * ended and tells the driver once: the summary with what the server charged (TG-76: the sync used to take the
+     * ride off without reading it, and the summary was lost), or why the trip left. Told means seen: in the
+     * background the ride leaves the screen and its GPS, and the notice waits for him (the app coming back
+     * runs the sync). A summary stays pending until he closes it (clearCompletedTrip).
+     *
+     * Returns the ride when it is this driver's again (released and given back between the two reads,
+     * 00686), for the caller to put on screen.
+     */
+    async function settleEndedTrip({ rideId, replaced }: OpenTrip, owner: TripOwner): Promise<Ride | null> {
+      const driverId = owner.driverId;
+      // Something newer than the empty answer reached the screen or left it, or the driver's own
+      // cancellation is travelling (cancelTrip clears the screen and speaks for itself).
+      const overtaken = () => {
+        const store = useDriverRideStore.getState();
+        return !mounted || !ownsTrip(owner) || !store.isFreshEmptyAnswer(owner) || store.isDriverCanceling;
+      };
+      if (overtaken()) return null;
+      let row: Ride | null;
+      try {
+        row = await driverService.getTripById(rideId);
+      } catch (rowErr: unknown) {
+        // A dropped read says nothing about how the trip ended: clearing the screen here hid a completion,
+        // with the cash to collect. The trip stays, and the poll, or the retry below, asks again.
+        logger.info('[DriverRide] could not read why the trip left', { ride_id: rideId, error: describeError(rowErr) });
+        if (!useDriverRideStore.getState().activeTrip) retryLater();
+        return null;
+      }
+      if (overtaken()) return null;
+      const store = useDriverRideStore.getState();
+      const screen = store.activeTrip;
+      // The screen already shows this state of the ride or a newer one; the next tick looks again.
+      if (typeof row?.version === 'number' && typeof screen?.version === 'number' && row.version <= screen.version) return null;
+
+      const mine = row?.driver_id === driverId;
+      if (row && isChargedTo(row, driverId)) {
+        // The driver's own "Finalizar" is travelling: what advanceStatus stores is richer (it comes from
+        // complete_ride_and_pay's answer).
+        if (store.isAdvancing) return null;
+        // With what the server charged: the fare, and the cash to collect on a mixed ride.
+        if (screen) {
+          store.applyServerTrip({ ...withServerCompletion(screen, row), version: row.version ?? screen.version }, owner, { partial: true });
+          store.setFarPinPrompt(null);
+        } else {
+          store.setActiveTrip({ ...row, status: 'completed' });
+        }
+        unbindBgLocationFromRide(driverId);
+        logger.info('[DriverRide] the trip ended as completed, summary shown', { ride_id: rideId, was_on_screen: !!screen });
+        return null;
+      }
+      if (row && mine && DRIVER_ACTIVE_STATUSES.includes(row.status)) {
+        activeTripBaseline = { profileId: driverId, tripId: row.id };
+        return row;
+      }
+
+      // He went on with another trip since: a notice now would read as that one's. Only a charge is still
+      // news for him. The next one he has not closed, if any, goes now.
+      if (replaced) {
+        await forgetOpenTrip(driverId, rideId);
+        void checkUnseenTrips();
+        return null;
+      }
+
+      // Nobody is there to read a notice. Off the screen now; said when he comes back.
+      if (AppState.currentState !== 'active') {
+        logger.info('[DriverRide] active trip left this driver in the background', { ride_id: rideId, terminal_status: row?.status ?? null });
+        if (screen) {
+          triggerHaptic('warning');
+          unbindBgLocationFromRide(driverId);
+          store.reset();
+        }
+        return null;
+      }
+
+      // The trip left this driver. WHY it left decides what we say — the ride leaving the driver's active
+      // set is NOT the same event as the passenger cancelling, and telling him it was the passenger every
+      // time is a lie that reads as "aquí se caen las carreras". The row carries the answer.
+      const byThisDriver = row?.status === 'canceled' && !!row.canceled_by && row.canceled_by === profile!.user_id;
+      const notice = byThisDriver
+        ? { title: i18next.t('driver:trip.cancel_already_closed'), body: undefined }
+        // With another driver by now, wherever it is: released from this one.
+        : describeLostTrip(row && !mine && row.status !== 'canceled' ? 'searching' : row?.status ?? null, row?.cancellation_reason ?? null);
+      triggerHaptic('warning');
+      Toast.show({ type: 'info', text1: notice.title, text2: notice.body, visibilityTime: 5000 });
+      logger.info('[DriverRide] active trip left this driver', {
+        ride_id: rideId, terminal_status: row?.status ?? null, cancellation_reason: row?.cancellation_reason ?? null,
+      });
+      void forgetOpenTrip(driverId, rideId);
+      // Unbind the background task from it.
+      unbindBgLocationFromRide(driverId);
+      store.reset();
+      return null;
+    }
+
+    /** With nothing on screen, the sync tells the driver how the next trip he has not closed ended. */
+    async function checkUnseenTrips(): Promise<void> {
+      if ((await getOpenTrips(profile!.id)).length === 0) return;
+      if (mounted && isAccountSignedIn(profile!.id) && !useDriverRideStore.getState().activeTrip) void checkActive();
+    }
+
+    // Kept when a trip comes on screen. When one leaves it, there may be an earlier one to tell.
+    const keepOpenTrip = (trip: Ride | null) => {
+      if (trip?.driver_id === profile!.id && DRIVER_ACTIVE_STATUSES.includes(trip.status)) void rememberOpenTrip(profile!.id, trip.id);
+    };
+    keepOpenTrip(useDriverRideStore.getState().activeTrip);
+    const offTripChange = useDriverRideStore.subscribe(({ activeTrip: now }, { activeTrip: before }) => {
+      if (now?.id === before?.id) return;
+      if (now) { keepOpenTrip(now); earlierChargeToTell = true; }
+      else if (AppState.currentState === 'active') void checkUnseenTrips();
+    });
+
+    /**
+     * Another trip is on screen and an earlier one was charged with its summary still to close: say what to
+     * collect, with a tap to its detail. The full summary comes when this trip ends. Once per trip and run
+     * of the app; a read that fails is tried again on the next tick.
+     */
+    let earlierChargeToTell = true;
+    async function tellEarlierCharge(): Promise<void> {
+      // After "Soporte te asignó un viaje", which came with the new trip: a toast replaces the last one.
+      if (!earlierChargeToTell || AppState.currentState !== 'active' || Date.now() - lastAssignedNoticeAt < 6_000) return;
+      const owner = tripOwner(profile!.id, useDriverRideStore.getState().activeTrip?.id ?? null);
+      const earlier = (await getOpenTrips(owner.driverId)).find((t) => t.replaced && !toldChargeIds.has(t.rideId));
+      if (!earlier) { earlierChargeToTell = false; return; }
+      const row = await driverService.getTripById(earlier.rideId);
+      if (!mounted || !ownsTrip(owner) || AppState.currentState !== 'active') return;
+      toldChargeIds.add(earlier.rideId);
+      if (!row || !isChargedTo(row, owner.driverId)) return;
+      const cash = row.payment_method === 'cash' ? row.final_fare_cup : row.payment_method === 'mixed' ? row.cash_amount_cup : null;
+      const amount = formatCUP(cash ?? row.final_fare_cup ?? 0);
+      triggerHaptic('warning');
+      Toast.show({
+        type: 'info',
+        text1: i18next.t('driver:trip.previous_trip_title', { defaultValue: 'Viaje anterior completado' }),
+        text2: cash != null
+          ? i18next.t('driver:trip.previous_trip_collect', { amount, defaultValue: 'Cobra {{amount}} en efectivo. Toca para ver el detalle.' })
+          : i18next.t('driver:trip.previous_trip_total', { amount, defaultValue: 'Total: {{amount}}. Toca para ver el detalle.' }),
+        visibilityTime: 15_000,
+        onPress: () => { Toast.hide(); router.push(`/trip/${row.id}`); },
+      });
+    }
+
+    // One retry waiting at a time, whoever asked for it.
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    function retryLater(): void {
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(() => { if (mounted) void checkActive(); }, 30_000);
+    }
+
     async function checkActive() {
       try {
         // Pre-cache vehicle info for broadcast on accept
@@ -271,7 +440,7 @@ export function useDriverRideInit() {
         // undo it (TG-96). A ride the server released and gave back (00686) restarts at `accepted`
         // with a newer version, so it is taken.
         const owner = tripOwner(driverId, null);
-        const trip = await driverService.getActiveTrip(driverId);
+        let trip = await driverService.getActiveTrip(driverId);
         lastActiveTripCheckAt = Date.now();
         if (!mounted || !ownsTrip(owner)) return;
         // Only a run that applies its answer to the store moves the baseline: a run the effect
@@ -287,19 +456,17 @@ export function useDriverRideInit() {
           }
           activeTripBaseline = { profileId: profile!.id, tripId: null };
           const localTrip = useDriverRideStore.getState().activeTrip;
-          // Don't clear a completed trip — let TripCompleteView show the earnings summary.
-          if (localTrip && localTrip.status !== 'completed') {
-            logger.info('[Reconcile] Clearing stale local trip', { ride_id: localTrip.id });
-            // Whoever takes a ride off the screen unbinds it: a result of it that comes later does not.
-            unbindBgLocationFromRide(driverId);
-            useDriverRideStore.getState().setActiveTrip(null);
-          }
+          // A completed trip stays: TripCompleteView is showing the summary.
+          const ended: OpenTrip | undefined = localTrip
+            ? (localTrip.status === 'completed' ? undefined : { rideId: localTrip.id })
+            : (await getOpenTrips(driverId))[0];
           logger.info('[Reconcile] Result', {
             had_local_trip: !!localTrip,
             server_trip: false,
-            action: localTrip?.status === 'completed' ? 'kept_completed' : 'cleared',
+            action: ended ? 'reading_how_it_ended' : localTrip ? 'kept_completed' : 'none',
           });
-          return;
+          if (ended) trip = await settleEndedTrip(ended, { ...owner, rideId: localTrip?.id ?? null });
+          if (!trip) return;
         }
 
         const heldTrip = useDriverRideStore.getState().activeTrip;
@@ -362,21 +529,17 @@ export function useDriverRideInit() {
         }
         console.warn('[Reconcile] caught error:', errorMsg, err);
 
-        const isNetworkError = errorMsg.includes('network') ||
-          errorMsg.includes('timeout') ||
-          errorMsg.includes('fetch') ||
-          errorMsg.includes('Failed to fetch') ||
-          (err instanceof Error && err.name === 'AbortError');
+        // React Native says "Network request failed": the old check looked for "network" and never retried.
+        const noLine = isConnectionFailure(err);
 
         const isAuthError = errorMsg.includes('JWT') ||
           errorMsg.includes('token') ||
           errorMsg.includes('401') ||
           errorMsg.includes('auth');
 
-        if (isNetworkError) {
+        if (noLine) {
           logger.warn('[Reconcile] Network error, keeping local state', { error: errorMsg });
-          // Retry in 30 seconds
-          setTimeout(() => { if (mounted) checkActive(); }, 30_000);
+          retryLater();
         } else if (isAuthError) {
           logger.error('[Reconcile] Auth error', { error: errorMsg });
         } else {
@@ -386,12 +549,13 @@ export function useDriverRideInit() {
           if (localTrip) {
             logger.warn('[Reconcile] Keeping local trip despite server error');
           }
+          retryLater();
         }
 
         logger.info('[Reconcile] Result', {
           had_local_trip: !!useDriverRideStore.getState().activeTrip,
           server_trip: false,
-          action: isNetworkError ? 'retry' : 'kept_local',
+          action: noLine ? 'retry' : 'kept_local',
         });
       }
     }
@@ -464,6 +628,7 @@ export function useDriverRideInit() {
       }
       // What the screen had applied when this tick's reads left: an answer older than that does
       // not undo it (TG-96).
+      tellEarlierCharge().catch(() => { /* the next tick tries again */ });
       const owner = tripOwner(profile.id, localTrip.id);
       try {
         let fresh = await driverService.getActiveTrip(profile.id);
@@ -481,97 +646,10 @@ export function useDriverRideInit() {
         // him again) is announced as new.
         activeTripBaseline = { profileId: profile.id, tripId: fresh?.id ?? null };
 
-        // BUG-active-trip-cancel: the passenger (or an admin) canceled the
-        // trip. Realtime is disabled (subscribeToRide is a no-op, BUG-277)
-        // and checkActive() only runs on mount + app-foreground, so without
-        // this the driver kept seeing the trip until they relaunched the app
-        // ("tenía que salir y volver a entrar"). getActiveTrip filters to
-        // ACTIVE statuses, so a null here means the trip left the active set.
-        // Read the row to tell a real cancel apart from a completion the
-        // local store hasn't caught yet (don't nuke TripCompleteView).
-        let terminalStatus: string | null = null;
-        let cancelReason: string | null = null;
-        if (!fresh) {
-          // Something newer than this empty answer reached the screen while it travelled.
-          if (!useDriverRideStore.getState().isFreshEmptyAnswer(owner)) return;
-          // The driver's own cancel is mid-flight (cancelTrip sets this and
-          // calls reset() itself); don't announce it as a passenger cancel.
-          if (useDriverRideStore.getState().isDriverCanceling) return;
-          let row: Awaited<ReturnType<typeof driverService.getTripById>> = null;
-          try {
-            row = await driverService.getTripById(localTrip.id);
-            terminalStatus = row?.status ?? null;
-            cancelReason = row?.cancellation_reason ?? null;
-          } catch (rowErr: unknown) {
-            // A dropped read says nothing about how the trip ended. The next tick asks again:
-            // clearing the screen here hid a completion, with the cash to collect.
-            logger.info('[DriverRide] could not read why the trip left', { ride_id: localTrip.id, error: describeError(rowErr) });
-            return;
-          }
-          if (!mounted || !ownsTrip(owner)) return;
-          // The row read is a snapshot too: something reached the screen meanwhile, the driver started
-          // to cancel, or the screen already shows this state of the ride or a newer one. Nothing below
-          // applies; the next tick looks again.
-          const rowStore = useDriverRideStore.getState();
-          if (!rowStore.isFreshEmptyAnswer(owner) || rowStore.isDriverCanceling) return;
-          const screenNow = rowStore.activeTrip;
-          if (typeof row?.version === 'number' && typeof screenNow?.version === 'number'
-              && row.version <= screenNow.version) return;
-          if (terminalStatus === 'completed') {
-            // The driver's own "Finalizar" landed while this poll was in flight: what
-            // advanceStatus stored is richer (it comes from complete_ride_and_pay's answer).
-            const current = useDriverRideStore.getState();
-            if (current.isAdvancing
-                || (current.activeTrip?.id === localTrip.id && current.activeTrip.status === 'completed')) {
-              return;
-            }
-            // A completion the store missed (e.g. offline replay flushed, or
-            // support finished the ride from the panel, 00660): surface it as
-            // completed so TripCompleteView renders instead of flashing a
-            // bogus "canceled" toast, with what the server charged (the fare,
-            // and the cash to collect on a mixed ride).
-            useDriverRideStore.getState().applyServerTrip(
-              { ...withServerCompletion(localTrip, row), version: row?.version ?? localTrip.version },
-              owner,
-              { partial: true },
-            );
-            useDriverRideStore.getState().setFarPinPrompt(null);
-            return;
-          }
-          // The server released the ride and gave it back between the two reads (00686): it is this
-          // driver's again, so it goes on screen like any other answer, below.
-          if (row && row.driver_id === profile.id && DRIVER_ACTIVE_STATUSES.includes(row.status)) {
-            fresh = row;
-            activeTripBaseline = { profileId: profile.id, tripId: row.id };
-          }
-        }
-        if (!fresh) {
-          // The trip left this driver. WHY it left decides what we say — the
-          // ride leaving the driver's active set is NOT the same event as the
-          // passenger cancelling, and telling him it was the passenger every
-          // time is a lie that reads as "aquí se caen las carreras". The row
-          // carries the answer in status + cancellation_reason; read it.
-          const notice = describeLostTrip(terminalStatus, cancelReason);
-          triggerHaptic('warning');
-          Toast.show({
-            type: 'info',
-            text1: notice.title,
-            text2: notice.body,
-            visibilityTime: 5000,
-          });
-          logger.info('[DriverRide] active trip left this driver', {
-            ride_id: localTrip.id,
-            terminal_status: terminalStatus,
-            cancellation_reason: cancelReason,
-          });
-          // The trip is gone; unbind the background task from it. This poll runs
-          // in the background too (the foreground service is what keeps the JS
-          // runtime alive), so this is the one path here that regularly fires
-          // while minimized.
-          unbindBgLocationFromRide(profile?.id);
-          useDriverRideStore.getState().reset();
-          return;
-        }
+        // BUG-active-trip-cancel: realtime is disabled (subscribeToRide is a no-op, BUG-277), so
+        // without this the driver kept seeing a canceled trip until they relaunched the app.
+        if (!fresh) fresh = await settleEndedTrip({ rideId: localTrip.id }, owner);
+        if (!fresh) return;
 
         // Any newer snapshot of the trip goes on screen: support moved the ride (00660), the
         // driver's own tap landed with its answer lost, the rider added a stop (the fare and the
@@ -621,12 +699,14 @@ export function useDriverRideInit() {
               text1: i18next.t('driver:trip.rider_confirmed_arrival_title', {
                 defaultValue: 'Pasajero confirmó',
               }),
-              text2: i18next.t('driver:trip.rider_confirmed_arrival_sub', {
-                defaultValue: target === 'pickup'
-                  ? 'Toca "Llegué" de nuevo para avanzar'
-                  : 'Toca "Llegué al destino" para completar',
-                target,
-              }),
+              // One text per target: a key has one text in every language (TG-92).
+              text2: target === 'pickup'
+                ? i18next.t('driver:trip.rider_confirmed_arrival_sub_pickup', {
+                    defaultValue: 'Toca "Llegué al pasajero" de nuevo para avanzar',
+                  })
+                : i18next.t('driver:trip.rider_confirmed_arrival_sub_destination', {
+                    defaultValue: 'Toca "Llegué al destino" para completar',
+                  }),
               visibilityTime: 6000,
             });
           }
@@ -636,11 +716,13 @@ export function useDriverRideInit() {
 
     return () => {
       mounted = false;
+      offTripChange();
       offRideAssigned();
       channelRef.current?.unsubscribe();
       activeChannelIdRef.current = null;
       appStateSub.remove();
       clearInterval(pollInterval);
+      clearTimeout(retryTimer);
     };
   }, [isInitialized, profile, setActiveTrip]);
 }
@@ -1530,7 +1612,6 @@ export function useDriverRideActions() {
             type: 'info',
             text1: i18next.t('driver:trip.awaiting_rider_confirm', { defaultValue: 'Esperando al pasajero' }),
             text2: i18next.t('driver:trip.awaiting_rider_confirm_sub', {
-              defaultValue: `Estás a ${result.distance_m}m. Le pedimos al pasajero que confirme.`,
               distance: result.distance_m ?? 0,
             }),
             visibilityTime: 4000,
@@ -1686,6 +1767,7 @@ export function useDriverRideActions() {
       // end the shift, so an on-shift driver keeps the service and its
       // heartbeat and stays matchable.
       unbindBgLocationFromRide(driverId);
+      void forgetOpenTrip(driverId, activeTrip.id);
       channelRef.current?.unsubscribe();
       channelRef.current = null;
       activeChannelIdRef.current = null;
@@ -1700,7 +1782,7 @@ export function useDriverRideActions() {
       if (!isAccountSignedIn(driverId)) return 'cancelled';
       const until = driverCancellation?.pause_until ?? null;
       const toast = pauseToast(until, driverCancellation?.pause_minutes ?? 0,
-        (key, opts) => i18next.t(`driver:${key}`, opts), formatTime);
+        (key, opts) => i18next.t(key, opts), formatTime);
       if (until && toast) {
         useOfferPauseStore.getState().setPausedUntil(until);
         Toast.show({ type: 'info', text1: toast, visibilityTime: 6000 });
@@ -1745,8 +1827,11 @@ export function useDriverRideActions() {
     channelRef.current?.unsubscribe();
     channelRef.current = null;
     activeChannelIdRef.current = null;
-    useDriverRideStore.getState().setActiveTrip(null);
-  }, []);
+    // The only thing that ends a charged trip for the app (TG-76).
+    const { activeTrip, setActiveTrip } = useDriverRideStore.getState();
+    if (driverId && activeTrip) void forgetOpenTrip(driverId, activeTrip.id);
+    setActiveTrip(null);
+  }, [driverId]);
 
   // 00537: driver dismissed the far-pin override modal without finishing.
   // Log it (telemetry parity with complete_blocked_distance) and close.

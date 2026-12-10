@@ -10,6 +10,7 @@ import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { StopsList } from '@tricigo/ui';
 import { formatTRC, formatCUP, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, riderExpectedFareTrc, isFinishAwaitingRider, canInviteToSplit, requesterShareTrc, splitAmountTrc } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
 import Toast from 'react-native-toast-message';
 import * as Clipboard from 'expo-clipboard';
@@ -48,7 +49,7 @@ import { ConfirmLocationScreen } from '@/components/ConfirmLocationScreen';
 import { ConfettiOverlay } from '@/components/ConfettiOverlay';
 import { ArrivalCard } from '@/components/ArrivalCard';
 import { RideFinishConfirmCard } from '@/components/RideFinishConfirmCard';
-import { ProximityBanner } from '@/components/ProximityBanner';
+import { ProximityBanner, PROXIMITY_BANNER_HEIGHT } from '@/components/ProximityBanner';
 import { useProximityAlert } from '@/hooks/useProximityAlert';
 import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
 import { useMapDetail } from '@/hooks/useMapDetail';
@@ -65,6 +66,7 @@ const STOPS_RETRY_MS = 5_000;
 
 export function RideActiveView() {
   const { t } = useTranslation('rider');
+  const { shownAddress } = useShownAddress();
   const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
   const insets = useSafeAreaInsets();
   const { mapDetail } = useMapDetail();
@@ -447,16 +449,10 @@ export function RideActiveView() {
     }
   }, [driverPosition, activeRide?.status]);
 
-  // Stale position detection (4.3) — position older than 60s. Based on the real
-  // GPS-fix timestamp (recordedAt) so a driver who goes offline mid-ride (the
-  // position freezes but isCached stays false after the first poll) still trips
-  // the banner. Falls back to the cached timestamp when there's no live recordedAt.
-  const positionAgeMs = driverPosition?.recordedAt != null
-    ? Date.now() - driverPosition.recordedAt
-    : (driverPosState.isCached && driverPosState.cachedAt
-        ? Date.now() - new Date(driverPosState.cachedAt).getTime()
-        : null);
-  const positionIsStale = positionAgeMs != null ? positionAgeMs > 60_000 : false;
+  // Stale position (4.3): more than a minute old. The hook knows which clock each time
+  // came from and checks it every second, so a driver who goes offline mid-ride trips
+  // the banner even if nothing else redraws this screen.
+  const positionIsStale = driverPosState.isStale;
 
   // `waypoints` state is declared earlier (near the useRoutePolyline
   // call) so the route hook sees them. Only the add-stop UI state
@@ -947,7 +943,6 @@ export function RideActiveView() {
                     type: 'success',
                     text1: t('ride.sos_contacts_notified', {
                       count: res.contacts_notified,
-                      defaultValue: `${res.contacts_notified} contactos avisados`,
                     }),
                   });
                 } else {
@@ -1098,8 +1093,7 @@ export function RideActiveView() {
           </View>
           <Text variant="caption" color="secondary" className="mb-3">
             {t('ride.driver_no_gps_body', {
-              defaultValue: `${rideWithDriver?.driver_name ?? 'Tu conductor'} nos avisó que su GPS no funciona. No podrás ver su ubicación en tiempo real ni el sistema validará automáticamente cuándo llega.`,
-              driverName: rideWithDriver?.driver_name ?? 'Tu conductor',
+              driverName: rideWithDriver?.driver_name ?? t('ride.your_driver', { defaultValue: 'Tu conductor' }),
             })}
           </Text>
           <Text variant="caption" color="tertiary" className="mb-3">
@@ -1139,7 +1133,7 @@ export function RideActiveView() {
                     text1: t('ride.driver_no_gps_canceled', { defaultValue: 'Viaje cancelado sin cargo' }),
                   });
                 } catch (err) {
-                  Toast.show({ type: 'error', text1: t('ride.driver_no_gps_failed', { defaultValue: 'No se pudo cancelar' }) });
+                  Toast.show({ type: 'error', text1: t('ride.driver_no_gps_cancel_failed', { defaultValue: 'No se pudo cancelar' }) });
                 }
               }}
               style={{ flex: 1 }}
@@ -1170,8 +1164,7 @@ export function RideActiveView() {
           </View>
           <Text variant="caption" color="secondary" className="mb-3">
             {t('ride.gps_check_body', {
-              defaultValue: `${rideWithDriver?.driver_name ?? 'Tu conductor'} dice que llegó (${(activeRide as any).gps_check_distance_m ?? '?'}m según su GPS). Confirma si lo ves cerca.`,
-              driverName: rideWithDriver?.driver_name ?? 'Tu conductor',
+              driverName: rideWithDriver?.driver_name ?? t('ride.your_driver', { defaultValue: 'Tu conductor' }),
               distance: (activeRide as any).gps_check_distance_m ?? '?',
             })}
           </Text>
@@ -1217,28 +1210,10 @@ export function RideActiveView() {
         </View>
       )}
 
-      {/* Proximity banners */}
-      {proximityAlert.showPickupBanner && (
-        <ProximityBanner
-          type="pickup"
-          driverName={rideWithDriver?.driver_name}
-          serviceType={activeRide.service_type}
-          etaMinutes={displayEtaMinutes ?? 2}
-          onDismiss={proximityAlert.dismissPickupBanner}
-        />
-      )}
-      {proximityAlert.showDropoffBanner && (
-        <ProximityBanner
-          type="dropoff"
-          isDelivery={isDelivery}
-          etaMinutes={displayEtaMinutes ?? 2}
-          onDismiss={proximityAlert.dismissDropoffBanner}
-        />
-      )}
-
       {/* Live map with route polyline */}
       <View style={{ position: 'relative' }}>
         <RideMapView
+          bottomOverlay={proximityAlert.showPickupBanner || proximityAlert.showDropoffBanner ? PROXIMITY_BANNER_HEIGHT : 0}
           pickupLocation={activeRide.pickup_location}
           dropoffLocation={activeRide.dropoff_location}
           driverLocation={driverPosition}
@@ -1294,6 +1269,24 @@ export function RideActiveView() {
             )}
           </View>
         )}
+        {/* Proximity banners: on the map's bottom edge, clear of SOS and of the driver (TG-150). */}
+        {proximityAlert.showPickupBanner && (
+          <ProximityBanner
+            type="pickup"
+            driverName={rideWithDriver?.driver_name}
+            serviceType={activeRide.service_type}
+            etaMinutes={displayEtaMinutes ?? 2}
+            onDismiss={proximityAlert.dismissPickupBanner}
+          />
+        )}
+        {proximityAlert.showDropoffBanner && (
+          <ProximityBanner
+            type="dropoff"
+            isDelivery={isDelivery}
+            etaMinutes={displayEtaMinutes ?? 2}
+            onDismiss={proximityAlert.dismissDropoffBanner}
+          />
+        )}
       </View>
       {/* Bug B — fixed action bar: Mensaje · Llamar · Seguridad.
            Sits between the map and the scrolling panel so it's always
@@ -1330,7 +1323,7 @@ export function RideActiveView() {
         <RideFinishConfirmCard
           key={finishRequestKey}
           rideId={activeRide.id}
-          driverName={rideWithDriver?.driver_name ?? t('ride.your_driver', { defaultValue: 'Tu chofer' })}
+          driverName={rideWithDriver?.driver_name ?? t('ride.your_driver', { defaultValue: 'Tu conductor' })}
           fareCup={riderExpectedFareCup(activeRide)}
           isDark={isDark}
           onAnswered={() => {
@@ -1648,8 +1641,8 @@ export function RideActiveView() {
       {/* Route info — pickup + dropoff (paradas abajo en el nuevo StopsList) */}
       <Card variant="outlined" padding="md" className="mb-4">
         <RouteSummary
-          pickupAddress={activeRide.pickup_address}
-          dropoffAddress={activeRide.dropoff_address}
+          pickupAddress={shownAddress(activeRide.pickup_address)}
+          dropoffAddress={shownAddress(activeRide.dropoff_address)}
           pickupLabel={t('ride.pickup')}
           dropoffLabel={t('ride.dropoff')}
         />
@@ -1715,7 +1708,7 @@ export function RideActiveView() {
             stops={waypoints.map((wp) => ({
               id: wp.id,
               sort_order: wp.sort_order,
-              address: wp.address,
+              address: shownAddress(wp.address),
               arrived_at: wp.arrived_at,
               departed_at: wp.departed_at,
             }))}
@@ -1910,7 +1903,7 @@ export function RideActiveView() {
               {t('ride.confirm_stop_title', { defaultValue: '¿Agregar esta parada?' })}
             </Text>
             <Text variant="body" color="secondary" className="mb-4" numberOfLines={2}>
-              {pendingStop.address}
+              {shownAddress(pendingStop.address)}
             </Text>
 
             {pendingStop.estimateFailed ? (

@@ -162,7 +162,15 @@
     "continue_with_apple": "Continuar com a Apple",
     "google": "Google",
     "apple": "Apple",
-    "driver_tagline": "Seu app para dirigir em Cuba"
+    "driver_tagline": "Seu app para dirigir em Cuba",
+    "login_required": "Entre para ver seu saldo TriciCoin",
+    "phone_input_label": "Número de telefone",
+    "sign_in_google": "Entrar com o Google",
+    "sign_in_apple": "Entrar com a Apple",
+    "saving": "Salvando...",
+    "not_you_sign_out": "Não é você? Sair",
+    "oauth_provider_error": "O login com o provedor não foi concluído. Tente novamente.",
+    "dial_code": "Código do país"
   },
 
   "processing": "Processando…",
@@ -176,6 +184,8 @@
     "recharge": "Recarregar",
     "history": "Histórico",
     "no_transactions": "Ainda sem movimentações",
+    "movements_load_failed": "Não conseguimos carregar suas movimentações",
+    "movements_load_failed_desc": "Verifique sua conexão e tente de novo.",
     "coming_soon": "Em breve",
     "no_account": "Você ainda não tem TriciCoin",
     "request_recharge": "Solicitar recarga",
@@ -239,11 +249,42 @@
     "recharge_inapp_hint": "Você paga com cartão com segurança, sem sair do app.",
     "physical_service_disclaimer": "O saldo só pode ser usado em viagens físicas. Não desbloqueia conteúdo digital nem recursos premium no app.",
     "pay_with_card": "Pagar com cartão",
-    "txn_insurance": "Seguro de viagem"
+    "txn_insurance": "Seguro de viagem",
+    "available_balance": "Saldo disponível",
+    "held_balance": "Retido",
+    "load_more": "Carregar mais",
+    "recharge_title": "Comprar TriciCoin",
+    "recharge_web_hint": "Use a versão web (tricigo.com/wallet) para recarregar com cartão",
+    "request_ride_cta": "Peça sua primeira viagem"
   },
 
   "profile": {
     "logout": "Sair",
+    "no_blog_posts": "Ainda não há publicações",
+    "no_blog_posts_desc": "As publicações do blog vão aparecer aqui.",
+    "no_saved_locations_desc": "Salve seus endereços frequentes para reservar mais rápido.",
+    "notif_permission_msg_rider": "As notificações do TriciGo estão desativadas no seu telefone. Ative-as nas configurações do sistema para voltar a recebê-las.",
+    "notif_permission_title": "Notificações bloqueadas",
+    "pick_from_map": "Escolher no mapa",
+    "privacy": "Política de privacidade",
+    "safety": "Segurança",
+    "saved_location_deleted": "Local excluído",
+    "section_business": "Negócios",
+    "support": "Suporte",
+    "terms": "Termos e condições",
+    "trusted_contacts": "Contatos de confiança",
+    "vehicle": "Veículo",
+    "section_security": "Segurança",
+    "no_posts": "Ainda sem artigos",
+    "no_posts_desc": "Em breve você vai encontrar notícias e dicas aqui.",
+    "notif_permission_msg": "As notificações do TriciGo estão desativadas no seu telefone. Sem elas, você não vai receber ofertas de viagem. Ative-as nas configurações do sistema.",
+    "delete_error": "Não foi possível excluir a conta.",
+    "delete_account_title": "Excluir conta",
+    "delete_account_confirm": "Digite ELIMINAR para confirmar. A ação é imediata e irreversível: sua conta, perfil e documentos KYC serão excluídos. O histórico de viagens é anonimizado (não é excluído) por exigências de auditoria AML.",
+    "delete": "Excluir",
+    "delete_mismatch": "Texto incorreto.",
+    "delete_account_confirm_android": "Tem certeza? Esta ação é imediata e irreversível: sua conta, perfil e documentos KYC serão excluídos. O histórico de viagens é anonimizado por auditoria AML.",
+    "email_optional": "E-mail (opcional)",
     "logout_confirm_title": "Sair",
     "logout_confirm_msg": "Tem certeza de que quer sair?",
     "driver_app_name": "TriciGo Motorista",
@@ -283,6 +324,7 @@
     "delete_account_confirm_title": "Excluir conta?",
     "delete_account_confirm_msg": "Esta ação não pode ser desfeita. Sua conta, perfil e saldo serão excluídos imediatamente. O histórico de viagens é anonimizado (não excluído) para cumprir as normas de auditoria financeira.",
     "delete_account_error": "Não foi possível excluir a conta. Tente novamente mais tarde.",
+    "delete_account_type": "Escreva ELIMINAR para confirmar",
     "edit_profile": "Editar perfil",
     "name": "Nome completo",
     "phone": "Telefone",
@@ -457,7 +499,13 @@
     "referral_error_code_invalid": "Esse código de indicação não é válido",
     "referral_error_own_code": "Você não pode usar o seu próprio código",
     "referral_error_already_used": "Você já usou um código de indicação",
-    "referral_error_phone_required": "Confirme seu telefone para usar um código de indicação."
+    "referral_error_phone_required": "Confirme seu telefone para usar um código de indicação.",
+    "about_legal": "Legal",
+    "blog_title": "Blog TriciGo",
+    "edit_location": "Editar local",
+    "help_subject_required": "Digite um assunto para seu ticket",
+    "location_address_placeholder": "Buscar endereço...",
+    "location_saved": "Local salvo"
   },
 
   "reviews": {
@@ -515,12 +563,23 @@
     "report_status_dismissed": "Descartado",
     "call_contact": "Ligar para contato",
     "trusted_contacts_count_one": "{{count}} contato de confiança",
+    "trusted_contacts_count_many": "{{count}} contatos de confiança",
     "trusted_contacts_count_other": "{{count}} contatos de confiança",
     "share_with_contacts": "Compartilhar com Contatos",
     "share_with_contacts_desc": "Enviar link para {{count}} contatos de confiança",
     "share_sent_to_n": "Enviado para {{count}} contatos",
     "share_for_contacts": "Envie este link para: {{names}}",
-    "no_trusted_contacts": "Sem contatos de confiança configurados"
+    "no_trusted_contacts": "Sem contatos de confiança configurados",
+    "sos_title": "SOS — Ligar para a emergência",
+    "sos_body": "Você vai ligar para o 106 e avisar seus contatos de confiança por SMS. Confirma?",
+    "sos_cancel": "Cancelar",
+    "sos_call_emergency": "Ligar para a emergência",
+    "sos_contacts_notified_one": "{{count}} contato avisado por SMS",
+    "sos_contacts_notified_many": "{{count}} contatos avisados por SMS",
+    "sos_contacts_notified_other": "{{count}} contatos avisados por SMS",
+    "sos_no_contacts": "Você não tem contatos de confiança configurados",
+    "sos_no_contacts_hint": "Adicione-os em Perfil → Contatos de confiança",
+    "sos_processing": "Processando…"
   },
 
   "trusted_contacts": {
@@ -546,7 +605,10 @@
     "max_reached": "Máximo de 5 contatos de confiança permitidos",
     "duplicate_phone": "Você já tem um contato com esse número de telefone",
     "share_sent": "Link enviado",
-    "share_sent_desc": "Seus contatos receberão um SMS com o link de acompanhamento"
+    "share_sent_desc": "Seus contatos receberão um SMS com o link de acompanhamento",
+    "auto_share_description": "Recebe o link de acompanhamento automaticamente ao iniciar uma viagem",
+    "contact_added": "Contato adicionado",
+    "email_optional": "E-mail (opcional)"
   },
 
   "insurance": {
@@ -569,7 +631,23 @@
 
   "notifications": {
     "permission_title": "Notificações",
-    "permission_message": "Permita notificações para receber atualizações da sua viagem"
+    "permission_message": "Permita notificações para receber atualizações da sua viagem",
+    "benefit_chat": "Receber mensagens do motorista",
+    "benefit_ride": "Saber quando seu motorista está a caminho",
+    "benefit_wallet": "Confirmações de pagamentos e recargas",
+    "enable_button": "Ativar notificações",
+    "open_settings_button": "Abrir Configurações",
+    "permission_body": "Avisaremos quando um motorista aceitar sua viagem, chegar ao ponto de embarque e quando você receber mensagens. Sem spam.",
+    "permission_body_denied": "As notificações estão desativadas. Ative-as nas Configurações para saber quando um motorista aceitar sua viagem, chegar ao ponto de embarque e quando você receber mensagens.",
+    "skip_button": "Agora não",
+    "driver_permission_title": "Ative as notificações",
+    "driver_permission_body_denied": "As notificações estão desativadas. Ative-as nas Configurações para não perder as ofertas de viagem, as mensagens do passageiro e seus pagamentos.",
+    "driver_permission_body_pending": "Avisamos você assim que revisarmos sua conta e, depois, sempre que chegar uma oferta de viagem. Sem spam.",
+    "driver_permission_body": "Avisamos você na hora quando chega uma oferta de viagem, quando o passageiro escreve para você e sobre seus pagamentos. Sem spam.",
+    "driver_benefit_approval": "Aviso assim que aprovarmos sua conta",
+    "driver_benefit_offers": "Receber ofertas de viagem na hora",
+    "driver_benefit_chat": "Mensagens do passageiro",
+    "driver_benefit_earnings": "Confirmações de pagamentos e recargas"
   },
 
   "update": {
@@ -582,7 +660,8 @@
   "location": {
     "permission_title": "Localização",
     "permission_message": "Precisamos da sua localização para rastrear a viagem",
-    "denied": "Permissão de localização negada"
+    "denied": "Permissão de localização negada",
+    "no_address": "Ponto no mapa"
   },
 
   "today": "Hoje",
@@ -653,7 +732,9 @@
     "receipt_failed": "Falha ao enviar recibo",
     "export_unavailable": "Exportação indisponível",
     "feature_unavailable": "Esta função ainda não está disponível.",
-    "document_locked": "Este arquivo já está registrado e não pode ser substituído. Envie o documento de novo."
+    "document_locked": "Este arquivo já está registrado e não pode ser substituído. Envie o documento de novo.",
+    "invalid_email": "E-mail inválido",
+    "title": "Erro"
   },
 
   "preferences": {
@@ -841,6 +922,7 @@
     "add": "Adicionar",
     "trusted_contacts": "Contatos de confiança",
     "trusted_contacts_hint": "Adicione as pessoas que devem receber um SMS se você ativar o SOS.",
+    "trusted_contacts_load_error": "Não conseguimos carregar seus contatos. Verifique sua conexão e tente novamente.",
     "add_contact_button": "Adicionar contato",
     "safety_tips": "Dicas de segurança",
     "safety_tip_1": "Sempre verifique a placa do veículo antes de embarcar",
@@ -939,7 +1021,14 @@
     "address_origin": "Origem",
     "address_destination": "Destino",
     "address_placeholder": "Buscar endereço...",
-    "address_no_results": "Nenhum endereço encontrado"
+    "address_no_results": "Nenhum endereço encontrado",
+    "chat_ride": "Chat da viagem",
+    "loading_messages": "Carregando mensagens...",
+    "no_messages": "Ainda não há mensagens. Envie a primeira.",
+    "message_pending": "Pendente · sem rede",
+    "typing": "digitando…",
+    "chat_offline": "Sem conexão — as mensagens serão enviadas quando você reconectar.",
+    "type_message": "Escreva uma mensagem..."
   },
   "block": {
     "block_action": "Bloquear",
@@ -1031,6 +1120,63 @@
     "cannot_self": "Você não pode enviar um presente para si mesmo",
     "success_title": "Presente enviado!",
     "success_msg": "Você enviou {{amount}} para {{name}}",
-    "share_code_message": "Me mande um presente no TriciGo com o meu código: {{code}}"
-  }
+    "share_code_message": "Me mande um presente no TriciGo com o meu código: {{code}}",
+    "camera_permission": "Precisamos da câmera para escanear o código QR.",
+    "close_scanner": "Fechar",
+    "grant_camera": "Permitir câmera",
+    "scan_hint": "Aponte para o código QR do seu amigo",
+    "searching": "Buscando…",
+    "sending": "Enviando…"
+  },
+  "continue": "Continuar",
+  "load_error": "Não foi possível carregar o conteúdo. Verifique sua conexão.",
+  "no_name": "Sem nome",
+  "deeplink": {
+    "applying_referral": "Aplicando código de indicação...",
+    "loading": "Carregando..."
+  },
+  "emergency": {
+    "contact_saved": "Contato de emergência salvo",
+    "name_required": "Digite o nome do contato"
+  },
+  "support": {
+    "title": "Suporte",
+    "contact_us": "Fale conosco",
+    "whatsapp_desc": "Converse com nossa equipe",
+    "email": "E-mail",
+    "help_center": "Central de Ajuda",
+    "help_center_desc": "Tickets, histórico e acompanhamento",
+    "faq_title": "Perguntas frequentes",
+    "available": "Disponível 24/7",
+    "faq_q1": "Como solicito uma viagem?",
+    "faq_a1": "Abra o app, selecione seu destino no mapa ou digite-o na barra de busca, escolha o tipo de veículo e confirme sua solicitação.",
+    "faq_q2": "Como compro TriciCoin?",
+    "faq_a2": "Vá até a aba TriciCoin, toque em \"Recarregar\" e digite o valor que quiser.",
+    "faq_q3": "Como reporto um problema com uma viagem?",
+    "faq_a3": "Vá em Perfil → Ajuda e crie um novo ticket com a categoria \"Problema com viagem\".",
+    "faq_q5": "Como entro em contato com o motorista?",
+    "faq_a5": "Durante uma viagem ativa, você pode conversar com seu motorista pela tela da viagem ou ligar diretamente para ele."
+  },
+  "corporate": {
+    "title": "Corporativo"
+  },
+  "vehicle": {
+    "type": "Tipo",
+    "make": "Marca",
+    "model": "Modelo",
+    "year": "Ano",
+    "color": "Cor",
+    "plate": "Placa",
+    "capacity": "Capacidade",
+    "passengers": "passageiros",
+    "accepts_cargo": "Aceita carga",
+    "cargo_dimensions": "Dimensões máx.",
+    "cargo_categories": "Categorias"
+  },
+  "yes": "Sim",
+  "no": "Não",
+  "type_message": "Escreva uma mensagem...",
+  "send": "Enviar",
+  "otp_code": "Código de verificação",
+  "copy_code": "Copiar meu código"
 }

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { View, Pressable, Alert } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
@@ -9,13 +9,14 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api/services/ride';
-import { reviewService } from '@tricigo/api/services/review';
 import { disputeService, lostItemService, deliveryService, blockService } from '@tricigo/api';
 import type { DeliveryDetails } from '@tricigo/api';
 import { locationService } from '@tricigo/api/services/location';
 import { useFeatureFlag } from '@tricigo/api/hooks/useFeatureFlag';
+import { useRideReviewCheck } from '@tricigo/api/hooks/useRideReviewCheck';
 import { formatTRC, formatCUP, formatUSD, cupToUsd, DEFAULT_EXCHANGE_RATE, triggerHaptic, logger, formatTimestamp, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, getErrorMessage } from '@tricigo/utils';
 import { shareRideLink } from '@/lib/sharedTrip';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { rideShareDeps } from '@/lib/rideShareDeps';
 import { Ionicons } from '@expo/vector-icons';
 import type { RideWithDriver, RidePricingSnapshot, RideLocationEvent, RideDispute, LostItem } from '@tricigo/types';
@@ -24,6 +25,8 @@ import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { RouteSummary } from '@tricigo/ui/RouteSummary';
 import { useRideStops } from '@/hooks/useRideStops';
+import { useConnectivity } from '@/hooks/useConnectivity';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { DeliveryProofCard } from '@/components/DeliveryProofCard';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { colors } from '@tricigo/theme';
@@ -36,6 +39,7 @@ export default function RideDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t } = useTranslation('rider');
   const { t: tc } = useTranslation('common');
+  const { shownAddress } = useShownAddress();
   const { isTablet } = useResponsive();
   const { userId } = useAuth();
   // R6-08: the ride detail listed only pickup → dropoff, without its stops.
@@ -60,9 +64,6 @@ export default function RideDetailScreen() {
   const [lostItem, setLostItem] = useState<LostItem | null>(null);
   const [routeCoords, setRouteCoords] = useState<{ latitude: number; longitude: number }[] | null>(null);
   const [loading, setLoading] = useState(true);
-  // TG-82: null while unknown (or the lookup failed), so the card never shows
-  // for a ride that may already be rated.
-  const [needsReview, setNeedsReview] = useState<boolean | null>(null);
   // BUG-G1b: when the ride is a delivery (ride_mode='cargo'), the rider
   // needs to see the 4-digit OTP so they can hand it to the recipient.
   // The driver will ask for it at drop-off to validate via validate_delivery_otp.
@@ -146,14 +147,29 @@ export default function RideDetailScreen() {
   // by its rider; it has no time window.
   const rideStatus = ride?.status;
   const driverUserId = ride?.driver_user_id ?? null;
+  const review = useRideReviewCheck(id, rideStatus === 'completed' && driverUserId ? userId : null);
+  const { checkAgain: checkReviewAgain } = review;
+
+  // A read that failed hid the rating until the screen was opened again
+  // (TG-131): ask again when the screen, the app or the connection comes back.
+  // Who drove is a read of its own, and the rating needs it.
+  const driverMissing = rideStatus === 'completed' && !!ride?.driver_id && !driverUserId;
+  const readAgain = useCallback(() => {
+    checkReviewAgain();
+    if (!id || !driverMissing) return;
+    rideService.getRideWithDriver(id)
+      .then((data) => {
+        if (data?.driver_user_id) setRide((held) => (held?.driver_user_id ? held : data));
+      })
+      .catch(() => { /* the next time it comes back */ });
+  }, [checkReviewAgain, id, driverMissing]);
+  useRefreshOnFocus(readAgain);
+  const { isConnected } = useConnectivity();
+  const wasConnected = useRef(isConnected);
   useEffect(() => {
-    if (!id || !userId || rideStatus !== 'completed' || !driverUserId) return;
-    let cancelled = false;
-    reviewService.getReviewForRide(id, userId)
-      .then((review) => { if (!cancelled) setNeedsReview(!review); })
-      .catch(() => { /* unknown: don't offer it */ });
-    return () => { cancelled = true; };
-  }, [id, userId, rideStatus, driverUserId]);
+    if (isConnected && !wasConnected.current) readAgain();
+    wasConnected.current = isConnected;
+  }, [isConnected, readAgain]);
 
   const handleCopyRideId = useCallback(async () => {
     if (!id) return;
@@ -276,8 +292,8 @@ export default function RideDetailScreen() {
         {/* Route */}
         <Card variant="outlined" padding="md" className="mb-4">
           <RouteSummary
-            pickupAddress={ride.pickup_address}
-            dropoffAddress={ride.dropoff_address}
+            pickupAddress={shownAddress(ride.pickup_address)}
+            dropoffAddress={shownAddress(ride.dropoff_address)}
             pickupLabel={t('ride.pickup')}
             dropoffLabel={t('ride.dropoff')}
             waypoints={stops}
@@ -495,13 +511,20 @@ export default function RideDetailScreen() {
           )}
         </Card>
 
-        {isCompleted && needsReview && userId && ride.driver_user_id && (
+        {isCompleted && review.state === 'failed' && (
+          <Card variant="elevated" padding="lg" className="mb-4">
+            <Text variant="bodySmall" color="secondary" className="mb-3">{t('ride.review_check_failed')}</Text>
+            <Button title={tc('retry')} variant="outline" size="sm" onPress={checkReviewAgain} loading={review.checking} />
+          </Card>
+        )}
+
+        {isCompleted && review.state === 'open' && userId && ride.driver_user_id && (
           <RateDriverCard
             rideId={ride.id}
             reviewerId={userId}
             driverUserId={ride.driver_user_id}
             driverName={ride.driver_name}
-            onRated={() => setNeedsReview(false)}
+            onRated={review.markRated}
           />
         )}
 

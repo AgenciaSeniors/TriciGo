@@ -5,10 +5,13 @@ import dynamic from 'next/dynamic';
 import { useRouter, useParams } from 'next/navigation';
 import Link from 'next/link';
 import { rideService, getSupabaseClient, notificationService, deliveryService, disputeService, lostItemService, useFeatureFlag } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { cancellationReasonText, formatTRC, formatTRCasUSD, formatCUP, getRelativeDay, formatTime, formatDate, DEFAULT_EXCHANGE_RATE, generateReceiptHTML, rideCharge, riderChargedTotalTrc } from '@tricigo/utils';
 import type { RideWithDriver, RideSplit, RidePricingSnapshot, RideDispute, LostItem } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
+import { RateDriverCard } from '@/components/RateDriverCard';
+import { useReadAgain } from '@/hooks/useReadAgain';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { TipFlow } from '@/components/TipFlow';
 import { DriverSafetyActions } from '@/components/DriverSafetyActions';
 import { redirectToLogin } from '@/lib/loginReturn';
@@ -62,6 +65,7 @@ export default function RideDetailPage() {
   // Shared `rider` namespace — same keys the mobile ride detail uses for the
   // dispute / lost-item cards (PASS2 PR-J parity section below).
   const { t } = useTranslation('rider');
+  const { shownAddress } = useShownAddress();
 
   // ── Dispute / lost-item flags (parity con apps/client/app/ride/[id].tsx) ──
   const disputesEnabled = useFeatureFlag('formal_disputes_enabled');
@@ -129,6 +133,18 @@ export default function RideDetailPage() {
     loadRide();
   }, [loadRide]);
 
+  // Who drove is a read of its own. When it fails, the rating and the driver's
+  // card are missing: read it again when the connection or the tab comes back.
+  const driverMissing = ride?.status === 'completed' && !!ride.driver_id && !ride.driver_user_id;
+  useReadAgain(() => {
+    if (!rideId) return;
+    rideService.getRideWithDriver(rideId)
+      .then((data) => {
+        if (data?.driver_user_id) setRide((held) => (held?.driver_user_id ? held : data));
+      })
+      .catch(() => { /* the next time it comes back */ });
+  }, driverMissing);
+
   // Fetch delivery details for cargo rides (parity con el bloque cargo del detalle móvil).
   useEffect(() => {
     if (!ride || ride.ride_mode !== 'cargo') { setCargo(null); return; }
@@ -178,7 +194,7 @@ export default function RideDetailPage() {
     const win = typeof window !== 'undefined' ? window.open('', '_blank') : null;
     try {
       const data = await rideService.getReceiptData(rideId, 'passenger');
-      const html = generateReceiptHTML(data);
+      const html = generateReceiptHTML({ ...data, pickupAddress: shownAddress(data.pickupAddress), dropoffAddress: shownAddress(data.dropoffAddress) });
       if (win) {
         win.document.open();
         win.document.write(html);
@@ -303,7 +319,7 @@ export default function RideDetailPage() {
                     <span style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--success)', flexShrink: 0, marginTop: 4 }} />
                     <div>
                       <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: 0 }}>Recogida</p>
-                      <p style={{ fontSize: '0.875rem', color: 'var(--text-primary)', margin: 0 }}>{ride.pickup_address}</p>
+                      <p style={{ fontSize: '0.875rem', color: 'var(--text-primary)', margin: 0 }}>{shownAddress(ride.pickup_address)}</p>
                       {ride.pickup_notes && (
                         <p style={{ fontSize: '0.75rem', color: 'var(--primary)', margin: '0.15rem 0 0', whiteSpace: 'pre-line' }}>{ride.pickup_notes}</p>
                       )}
@@ -314,7 +330,7 @@ export default function RideDetailPage() {
                     <span style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--error)', flexShrink: 0, marginTop: 4 }} />
                     <div>
                       <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: 0 }}>Destino</p>
-                      <p style={{ fontSize: '0.875rem', color: 'var(--text-primary)', margin: 0 }}>{ride.dropoff_address}</p>
+                      <p style={{ fontSize: '0.875rem', color: 'var(--text-primary)', margin: 0 }}>{shownAddress(ride.dropoff_address)}</p>
                       {ride.dropoff_notes && (
                         <p style={{ fontSize: '0.75rem', color: 'var(--primary)', margin: '0.15rem 0 0', whiteSpace: 'pre-line' }}>{ride.dropoff_notes}</p>
                       )}
@@ -388,6 +404,23 @@ export default function RideDetailPage() {
                       )}
                     </div>
                   )}
+                  {userId === ride.customer_id && (
+                    <Link href={`/chat/${ride.id}`} style={{ display: 'inline-block', marginTop: '0.75rem', fontSize: '0.85rem', fontWeight: 600, color: 'var(--primary)', textDecoration: 'none' }}>
+                      {t('web:track.view_messages')}
+                    </Link>
+                  )}
+                </div>
+              )}
+
+              {/* Rate the driver from the detail, once per ride (parity con el detalle móvil, TG-82) */}
+              {ride.status === 'completed' && ride.driver_user_id && userId === ride.customer_id && (
+                <div className="ride-detail-rating">
+                  <RateDriverCard
+                    rideId={ride.id}
+                    reviewerId={userId}
+                    driverUserId={ride.driver_user_id}
+                    driverName={ride.driver_name}
+                  />
                 </div>
               )}
 
@@ -680,7 +713,7 @@ export default function RideDetailPage() {
                   closed: t('dispute.status_closed', { defaultValue: 'Cerrada' }),
                 };
                 return (
-                  <div style={{ padding: '1rem', borderRadius: '0.75rem', border: '1px solid #fed7aa', background: 'rgba(255,237,213,0.45)' }}>
+                  <div style={{ padding: '1rem', borderRadius: '0.75rem', border: '1px solid var(--warning-border)', background: 'var(--warning-bg)' }}>
                     <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: '0 0 0.5rem', textTransform: 'uppercase', fontWeight: 600 }}>
                       {t('dispute.your_dispute', { defaultValue: 'Tu disputa' })}
                     </p>
@@ -693,7 +726,7 @@ export default function RideDetailPage() {
                       </span>
                     </div>
                     {dispute.resolution_notes && (
-                      <div style={{ marginTop: '0.6rem', paddingTop: '0.6rem', borderTop: '1px solid #fed7aa' }}>
+                      <div style={{ marginTop: '0.6rem', paddingTop: '0.6rem', borderTop: '1px solid var(--warning-border)' }}>
                         <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: '0 0 0.2rem' }}>
                           {t('dispute.resolution_notes', { defaultValue: 'Notas de resolución' })}
                         </p>
@@ -726,7 +759,7 @@ export default function RideDetailPage() {
                   closed: t('lost_found.status_closed', { defaultValue: 'Cerrado' }),
                 };
                 return (
-                  <div style={{ padding: '1rem', borderRadius: '0.75rem', border: '1px solid #fde68a', background: 'rgba(254,243,199,0.45)' }}>
+                  <div style={{ padding: '1rem', borderRadius: '0.75rem', border: '1px solid var(--warning-border)', background: 'var(--warning-bg)' }}>
                     <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: '0 0 0.5rem', textTransform: 'uppercase', fontWeight: 600 }}>
                       {t('lost_found.title', { defaultValue: 'Objetos perdidos' })}
                     </p>

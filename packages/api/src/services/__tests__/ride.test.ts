@@ -2651,6 +2651,7 @@ describe('createRide — corporate rejections reach the rider in Spanish (00625)
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockRpc.mockReset();
     mockGetUser.mockResolvedValue({ data: { user: { id: 'user-1' } }, error: null });
   });
 
@@ -2678,6 +2679,7 @@ describe('createRide — corporate rejections reach the rider in Spanish (00625)
     ['EXCEEDS_RIDE_CAP', 'El viaje supera el tope por viaje que fijó la empresa.'],
     ['EXCEEDS_MONTHLY_BUDGET', 'El viaje supera lo que le queda al presupuesto mensual de la empresa.'],
     ['SERVICE_TYPE_NOT_ALLOWED', 'La empresa no paga viajes en este tipo de vehículo.'],
+    ['DELIVERY_NOT_ALLOWED', 'La empresa no paga envíos.'],
     ['OUTSIDE_ALLOWED_HOURS', 'La empresa no paga viajes a esta hora.'],
   ])('the pre-check reason %s is shown as a sentence, not a code', async (reason, message) => {
     vi.mocked(corporateService.validateCorporateRide).mockResolvedValueOnce({ valid: false, reason });
@@ -2687,6 +2689,19 @@ describe('createRide — corporate rejections reach the rider in Spanish (00625)
     expect(err.code).toBe(reason);
     expect(err.statusCode).toBe(400);
     expect(insert).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [undefined, 'passenger'],
+    ['passenger', 'passenger'],
+    ['cargo', 'cargo'],
+  ] as const)('the pre-check learns whether the ride is a delivery (ride_mode %s)', async (rideMode, expected) => {
+    vi.mocked(corporateService.validateCorporateRide).mockResolvedValueOnce({ valid: false, reason: 'DELIVERY_NOT_ALLOWED' });
+    insertResult({ data: { id: 'never' }, error: null });
+    await rideService.createRide({ ...BASE, ...(rideMode ? { ride_mode: rideMode } : {}) }).catch(() => undefined);
+    expect(corporateService.validateCorporateRide).toHaveBeenCalledWith(
+      COMPANY, 'user-1', 5000, 'triciclo_basico', expected,
+    );
   });
 
   it('an unknown pre-check reason still reads as a sentence', async () => {
@@ -2712,6 +2727,27 @@ describe('createRide — corporate rejections reach the rider in Spanish (00625)
     );
     expect(err.code).toBe('CORPORATE_INSUFFICIENT_BALANCE');
     expect(err.statusCode).toBe(400);
+  });
+
+  // A delivery is created by create_ride_with_delivery (00733), which runs the same trigger.
+  it("the server's refusal of a delivery the company does not pay reaches the sender (00722)", async () => {
+    const insert = insertResult({ data: { id: 'never' }, error: null });
+    mockRpc.mockImplementation((name: string) => Promise.resolve(name === 'create_ride_with_delivery'
+      ? { data: null, error: { code: 'P0001', message: 'La empresa no paga envíos.', details: 'corporate_service_type_not_allowed', hint: null } }
+      : { data: null, error: null }));
+    const err = await rideService.createRide({
+      ...BASE,
+      ride_mode: 'cargo',
+      delivery_details: {
+        package_description: 'Caja de libros',
+        recipient_name: 'Ana',
+        recipient_phone: '+5355551234',
+      },
+    }).then(() => null, (e: unknown) => e as AppError);
+    expect(err).toBeInstanceOf(AppError);
+    expect(err?.message).toBe('La empresa no paga envíos.');
+    expect(err?.code).toBe('CORPORATE_SERVICE_TYPE_NOT_ALLOWED');
+    expect(insert).not.toHaveBeenCalled();
   });
 
   it('any other insert error keeps the generic wrapping', async () => {

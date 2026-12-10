@@ -119,3 +119,10 @@ describe('web headers: Referer', () => {
     }
   });
 });
+
+describe('web redirects: a shared trip has one page (TG-131)', () => {
+  it.each(['/ride/share/:token', '/delivery/:token'])('%s goes to /track/share', async (source) => {
+    const rule = (await nextConfig.redirects!() as { source: string; destination: string }[]).find((x) => x.source === source);
+    expect(rule?.destination).toBe('/track/share/:token');
+  });
+});

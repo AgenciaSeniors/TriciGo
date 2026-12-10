@@ -8,7 +8,9 @@
 // sent whether or not the phone is online.
 // ============================================================
 
+import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { press, queryAllButtons, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -110,4 +112,27 @@ describe('rider settings: SMS alerts', () => {
     expect(text).toMatch(/Además de la notificación/);
   });
 
+});
+
+// TG-150: the driver's button did nothing on Android (it relied on the iOS-only Alert.prompt). The
+// rider's asks with Alert.alert, which works on both. These tests run as Android.
+describe('rider settings: Eliminar cuenta', () => {
+  it('asks first, and confirming deletes the account once', async () => {
+    backend.onPath('/auth/v1/', () => json({}));
+    backend.onFunction('delete-account', () => json({ success: true }));
+    const deletions = () => backend.requests.filter((r) => r.path.startsWith('/functions/v1/delete-account'));
+    await renderScreen(SettingsScreen);
+
+    await press(queryAllButtons(new RegExp(tr('profile.delete_account')))[0]!);
+    expect(Alert.alert).toHaveBeenCalledWith(
+      tr('profile.delete_account_confirm_title'),
+      tr('profile.delete_account_confirm_msg'),
+      expect.any(Array),
+    );
+    expect(deletions()).toHaveLength(0);
+
+    const buttons = vi.mocked(Alert.alert).mock.calls[0]![2] as { style?: string; onPress?: () => Promise<void> }[];
+    await act(async () => buttons.find((b) => b.style === 'destructive')!.onPress!());
+    expect(deletions()).toHaveLength(1);
+  });
 });

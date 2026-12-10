@@ -8,6 +8,10 @@
  * type; the actions stay off until the ride is of their type.
  * Every row says the driver's vehicle type. A list that mixes types (a car ride takes Auto and
  * Confort, a delivery takes any vehicle that carries cargo) can be narrowed to one of them.
+ * is_online outlives the app by 10 to 15 minutes, so a driver whose last heartbeat is older than 3
+ * minutes shows as without signal and cannot be assigned: the server refuses it (stale_heartbeat).
+ * The dispatch never crosses a test ride with a real driver, or a real ride with a test driver
+ * (00685). Here support may, so those drivers are marked and both actions ask first.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -15,9 +19,10 @@ import { MessageCircle, Phone } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
 import { rideAssistService, type AssistCandidate, type RideOfferStatus } from '@tricigo/api';
 import type { VehicleType } from '@tricigo/types';
-import { waMeLink } from '@tricigo/utils';
+import { hasRecentSignal, waMeLink } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { isReasonValid } from '@/lib/actionReason';
 import { VEHICLE_TYPE_LABEL, labelFor } from '@/lib/labels';
 import { assistErrorKey } from './assistErrors';
 import { agoLabel, telLink } from './supportFormat';
@@ -32,6 +37,8 @@ interface Props {
   rideId: string;
   rideServiceType: string;
   pickupAddress: string;
+  /** The rider is a test account. */
+  rideIsTest: boolean;
   typeOptions: ServiceTypeOption[];
   onChanged: () => void;
   /** Shows the offer and assign buttons (rides.act). */
@@ -49,7 +56,7 @@ const FILTER_BTN =
 const FILTER_ON = 'border-line-strong bg-surface text-ink shadow-elev-1';
 const FILTER_OFF = 'border-transparent text-ink-muted hover:bg-surface-sunken';
 
-export function AssistCandidates({ rideId, rideServiceType, pickupAddress, typeOptions, onChanged, allowed = true, disabled = false }: Props) {
+export function AssistCandidates({ rideId, rideServiceType, pickupAddress, rideIsTest, typeOptions, onChanged, allowed = true, disabled = false }: Props) {
   const { t } = useTranslation('admin');
   const { showToast } = useToast();
   const [serviceType, setServiceType] = useState(rideServiceType);
@@ -58,6 +65,11 @@ export function AssistCandidates({ rideId, rideServiceType, pickupAddress, typeO
   const [now, setNow] = useState(() => Date.now());
   const [busyId, setBusyId] = useState<string | null>(null);
   const [assignTo, setAssignTo] = useState<AssistCandidate | null>(null);
+  // An offer that needs a yes first: the driver's app gives no signal, or it crosses test and real.
+  const [offerTo, setOfferTo] = useState<AssistCandidate | null>(null);
+  const [testFlags, setTestFlags] = useState<Record<string, boolean>>({});
+  // Null until the first list arrives: it opens on its own only when nobody is online.
+  const [showOffline, setShowOffline] = useState<boolean | null>(null);
   const [reason, setReason] = useState('');
   const [vehicleFilter, setVehicleFilter] = useState<VehicleType | null>(null);
 
@@ -69,6 +81,7 @@ export function AssistCandidates({ rideId, rideServiceType, pickupAddress, typeO
   // A filter belongs to the list it was picked on.
   useEffect(() => {
     setVehicleFilter(null);
+    setShowOffline(null);
   }, [serviceType]);
 
   // How many drivers of each type the list has, in VEHICLE_TYPE_ORDER.
@@ -80,6 +93,12 @@ export function AssistCandidates({ rideId, rideServiceType, pickupAddress, typeO
   // A type that a refresh left out of the list stops filtering it.
   const activeFilter = vehicleFilter !== null && typeCounts.some((c) => c.type === vehicleFilter) ? vehicleFilter : null;
   const shownRows = rows === null || activeFilter === null ? rows : rows.filter((c) => c.vehicle_type === activeFilter);
+
+  const onlineRows = shownRows?.filter((c) => c.is_online) ?? [];
+  const offlineRows = shownRows?.filter((c) => !c.is_online) ?? [];
+
+  // A driver whose flag could not be read counts as real: on a test ride that asks first.
+  const crosses = (c: AssistCandidate) => (testFlags[c.driver_profile_id] === true) !== rideIsTest;
 
   const otherType = serviceType !== rideServiceType;
   const options = typeOptions.some((o) => o.slug === rideServiceType)
@@ -97,7 +116,12 @@ export function AssistCandidates({ rideId, rideServiceType, pickupAddress, typeO
         serviceType === rideServiceType ? undefined : serviceType,
       );
       if (seq !== latestLoad.current) return;
+      const flags = await rideAssistService.getTestFlags(next.map((c) => c.driver_profile_id));
+      if (seq !== latestLoad.current) return;
+      // A failed read keeps what an earlier one said.
+      setTestFlags((prev) => ({ ...prev, ...flags }));
       setRows(next);
+      setShowOffline((prev) => prev ?? !next.some((c) => c.is_online));
       setLoadFailed(false);
       setNow(Date.now());
     } catch {
@@ -112,8 +136,15 @@ export function AssistCandidates({ rideId, rideServiceType, pickupAddress, typeO
     return () => clearInterval(id);
   }, [load]);
 
+  // The offer chips and the age of each signal run between refreshes.
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1_000);
+    return () => clearInterval(id);
+  }, []);
+
   // Stable, so the modal does not re-run its focus effect on every parent render.
   const closeAssign = useCallback(() => setAssignTo(null), []);
+  const closeOffer = useCallback(() => setOfferTo(null), []);
 
   const offer = async (c: AssistCandidate) => {
     setBusyId(c.driver_profile_id);
@@ -136,6 +167,14 @@ export function AssistCandidates({ rideId, rideServiceType, pickupAddress, typeO
     }
   };
 
+  const silent = (c: AssistCandidate) => c.is_online && !hasRecentSignal(c.last_heartbeat_at, now);
+  const askOrOffer = (c: AssistCandidate) => {
+    if (crosses(c) || silent(c)) setOfferTo(c);
+    else void offer(c);
+  };
+  const crossText = (c: AssistCandidate) =>
+    crosses(c) ? t(rideIsTest ? 'ride_assist.cross_real_driver' : 'ride_assist.cross_test_driver', { name: c.full_name }) : '';
+
   const confirmAssign = async () => {
     if (!assignTo) return;
     const why = reason.trim();
@@ -153,6 +192,109 @@ export function AssistCandidates({ rideId, rideServiceType, pickupAddress, typeO
       showToast('error', t(assistErrorKey(err)));
       onChanged();
     }
+  };
+
+  const renderRow = (c: AssistCandidate) => {
+    const wa = waMeLink(c.phone, t('ride_assist.driver_whatsapp_text', { pickup: pickupAddress }));
+    const tel = telLink(c.phone);
+    const offerLapsed =
+      c.offer_status === 'pending' && c.offer_expires_at !== null && new Date(c.offer_expires_at).getTime() <= now;
+    const offerShown: RideOfferStatus | null = offerLapsed ? 'expired' : c.offer_status;
+    const canAct = !otherType && busyId === null && !disabled;
+    const noSignal = silent(c);
+    return (
+      <li key={c.driver_profile_id} className="flex flex-col gap-2 py-3 md:flex-row md:items-center">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold text-ink">{c.full_name}</p>
+          <p className="truncate text-xs text-ink-muted">{c.vehicle_label}</p>
+          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+            <VehicleTypeChip type={c.vehicle_type} />
+            {crosses(c) && (
+              <span className={`${CHIP} bg-red-500/10 text-red-700 dark:text-red-400`}>
+                {t(rideIsTest ? 'ride_assist.chip_real' : 'ride_assist.chip_test')}
+              </span>
+            )}
+            {noSignal ? (
+              <span className={`${CHIP} bg-amber-500/10 text-amber-800 dark:text-amber-400`}>
+                {c.last_heartbeat_at
+                  ? t('ride_assist.online_no_signal', { time: agoLabel(c.last_heartbeat_at, now) })
+                  : t('ride_assist.online_never_signal')}
+              </span>
+            ) : c.is_online ? (
+              <span className={`${CHIP} bg-green-500/10 text-green-700 dark:text-green-400`}>
+                {t('ride_assist.online')}
+              </span>
+            ) : (
+              <span className={`${CHIP} bg-surface-sunken text-ink-muted`}>
+                {c.last_heartbeat_at
+                  ? t('ride_assist.offline_seen', { time: agoLabel(c.last_heartbeat_at, now) })
+                  : t('ride_assist.seen_never')}
+              </span>
+            )}
+            {c.distance_m !== null && (
+              <span className="text-xs text-ink-muted">
+                {t('ride_assist.distance_km', { km: (c.distance_m / 1000).toFixed(1) })}
+              </span>
+            )}
+            {c.busy_ride_id && (
+              <span className={`${CHIP} bg-amber-500/10 text-amber-800 dark:text-amber-400`}>
+                {t('ride_assist.chip_busy')}
+              </span>
+            )}
+            {!c.can_afford && (
+              <span className={`${CHIP} bg-red-500/10 text-red-700 dark:text-red-400`}>
+                {t('ride_assist.chip_no_balance')}
+              </span>
+            )}
+            {offerShown && (
+              <span className={`${CHIP} bg-surface-sunken text-ink-muted`}>
+                {t(`ride_assist.offer_status_${offerShown}`)}
+              </span>
+            )}
+          </div>
+          {allowed && noSignal && (
+            <p className="mt-1 text-xs text-amber-800 dark:text-amber-400">{t('ride_assist.assign_no_signal')}</p>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {wa && (
+            <a href={wa} target="_blank" rel="noopener noreferrer" className={LINK_BTN}>
+              <MessageCircle className="h-3.5 w-3.5" />
+              {t('ride_assist.whatsapp')}
+            </a>
+          )}
+          {tel && (
+            <a href={tel} className={LINK_BTN}>
+              <Phone className="h-3.5 w-3.5" />
+              {t('ride_assist.call')}
+            </a>
+          )}
+          {allowed && (
+            <>
+              <button
+                type="button"
+                onClick={() => askOrOffer(c)}
+                disabled={!canAct}
+                className="rounded-lg bg-primary-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {t('ride_assist.send_offer')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setReason('');
+                  setAssignTo(c);
+                }}
+                disabled={!canAct || !c.is_online || noSignal || c.busy_ride_id !== null}
+                className="rounded-lg border border-line px-3 py-1.5 text-xs font-semibold text-ink hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {t('ride_assist.assign')}
+              </button>
+            </>
+          )}
+        </div>
+      </li>
+    );
   };
 
   return (
@@ -209,110 +351,50 @@ export function AssistCandidates({ rideId, rideServiceType, pickupAddress, typeO
         </div>
       )}
 
-      {shownRows !== null && shownRows.length > 0 && (
-        <ul className="divide-y divide-line">
-          {shownRows.map((c) => {
-            const wa = waMeLink(c.phone, t('ride_assist.driver_whatsapp_text', { pickup: pickupAddress }));
-            const tel = telLink(c.phone);
-            const offerLapsed =
-              c.offer_status === 'pending' && c.offer_expires_at !== null && new Date(c.offer_expires_at).getTime() <= now;
-            const offerShown: RideOfferStatus | null = offerLapsed ? 'expired' : c.offer_status;
-            const canAct = !otherType && busyId === null && !disabled;
-            return (
-              <li key={c.driver_profile_id} className="flex flex-col gap-2 py-3 md:flex-row md:items-center">
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold text-ink">{c.full_name}</p>
-                  <p className="truncate text-xs text-ink-muted">{c.vehicle_label}</p>
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                    <VehicleTypeChip type={c.vehicle_type} />
-                    {c.is_online ? (
-                      <span className={`${CHIP} bg-green-500/10 text-green-700 dark:text-green-400`}>
-                        {t('ride_assist.online')}
-                      </span>
-                    ) : (
-                      <span className={`${CHIP} bg-surface-sunken text-ink-muted`}>
-                        {c.last_heartbeat_at
-                          ? t('ride_assist.offline_seen', { time: agoLabel(c.last_heartbeat_at, now) })
-                          : t('ride_assist.seen_never')}
-                      </span>
-                    )}
-                    {c.distance_m !== null && (
-                      <span className="text-xs text-ink-muted">
-                        {t('ride_assist.distance_km', { km: (c.distance_m / 1000).toFixed(1) })}
-                      </span>
-                    )}
-                    {c.busy_ride_id && (
-                      <span className={`${CHIP} bg-amber-500/10 text-amber-800 dark:text-amber-400`}>
-                        {t('ride_assist.chip_busy')}
-                      </span>
-                    )}
-                    {!c.can_afford && (
-                      <span className={`${CHIP} bg-red-500/10 text-red-700 dark:text-red-400`}>
-                        {t('ride_assist.chip_no_balance')}
-                      </span>
-                    )}
-                    {offerShown && (
-                      <span className={`${CHIP} bg-surface-sunken text-ink-muted`}>
-                        {t(`ride_assist.offer_status_${offerShown}`)}
-                      </span>
-                    )}
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {wa && (
-                    <a href={wa} target="_blank" rel="noopener noreferrer" className={LINK_BTN}>
-                      <MessageCircle className="h-3.5 w-3.5" />
-                      {t('ride_assist.whatsapp')}
-                    </a>
-                  )}
-                  {tel && (
-                    <a href={tel} className={LINK_BTN}>
-                      <Phone className="h-3.5 w-3.5" />
-                      {t('ride_assist.call')}
-                    </a>
-                  )}
-                  {allowed && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => void offer(c)}
-                        disabled={!canAct}
-                        className="rounded-lg bg-primary-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        {t('ride_assist.send_offer')}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setReason('');
-                          setAssignTo(c);
-                        }}
-                        disabled={!canAct || !c.is_online || c.busy_ride_id !== null}
-                        className="rounded-lg border border-line px-3 py-1.5 text-xs font-semibold text-ink hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        {t('ride_assist.assign')}
-                      </button>
-                    </>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+      {onlineRows.length > 0 && <ul className="divide-y divide-line">{onlineRows.map(renderRow)}</ul>}
+      {offlineRows.length > 0 && (
+        <>
+          {onlineRows.length === 0 && <p className="text-sm text-ink-muted">{t('ride_assist.nobody_online')}</p>}
+          <button
+            type="button"
+            aria-expanded={showOffline === true}
+            onClick={() => setShowOffline((v) => !v)}
+            className="mt-2 text-sm font-semibold text-primary-700 hover:underline dark:text-primary-400"
+          >
+            {t(showOffline ? 'ride_assist.hide_offline' : 'ride_assist.show_offline', { total: offlineRows.length })}
+          </button>
+          {showOffline && <ul className="divide-y divide-line">{offlineRows.map(renderRow)}</ul>}
+        </>
       )}
 
       <AdminConfirmModal
         open={assignTo !== null}
         title={t('ride_assist.assign_title', { name: assignTo?.full_name ?? '' })}
-        message={t('ride_assist.assign_message', { name: assignTo?.full_name ?? '' })}
+        message={assignTo ? [crossText(assignTo), t('ride_assist.assign_message', { name: assignTo.full_name })].filter(Boolean).join(' ') : ''}
         confirmLabel={t('ride_assist.assign_confirm')}
         cancelLabel={t('common.cancel')}
         variant="warning"
+        confirmDisabled={!isReasonValid(reason)}
         onConfirm={confirmAssign}
         onCancel={closeAssign}
         inputValue={reason}
         onInputChange={setReason}
         inputPlaceholder={t('ride_assist.assign_reason_placeholder')}
+      />
+      <AdminConfirmModal
+        open={offerTo !== null}
+        title={t('ride_assist.offer_confirm_title', { name: offerTo?.full_name ?? '' })}
+        message={offerTo ? [crossText(offerTo), silent(offerTo) ? t('ride_assist.offer_no_signal') : ''].filter(Boolean).join(' ') : ''}
+        confirmLabel={t('ride_assist.offer_confirm')}
+        cancelLabel={t('common.cancel')}
+        variant="warning"
+        onConfirm={async () => {
+          if (!offerTo) return;
+          const to = offerTo;
+          setOfferTo(null);
+          await offer(to);
+        }}
+        onCancel={closeOffer}
       />
     </section>
   );
