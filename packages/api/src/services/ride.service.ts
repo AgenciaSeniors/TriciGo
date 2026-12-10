@@ -2561,7 +2561,20 @@ export const rideService = {
     const { data, error } = await supabase
       .rpc('get_ride_waypoints_with_coords', { p_ride_id: rideId });
     if (error) throw error;
-    return (data ?? []) as Waypoint[];
+    // TG-87: the RPC answers flat latitude/longitude columns; `Waypoint` has
+    // them in `location`. The rider's active ride read `location` and threw on
+    // every stop, so the trip showed as if it had none. Both shapes are kept:
+    // the driver app reads the flat columns.
+    return ((data ?? []) as Array<Record<string, unknown>>).map((row) => {
+      const { latitude, longitude } = row;
+      return {
+        ...row,
+        location: typeof latitude === 'number' && Number.isFinite(latitude)
+          && typeof longitude === 'number' && Number.isFinite(longitude)
+          ? { latitude, longitude }
+          : (row.location as Waypoint['location']),
+      } as unknown as Waypoint;
+    });
   },
 
   /**

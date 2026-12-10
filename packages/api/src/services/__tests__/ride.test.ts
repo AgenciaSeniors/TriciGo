@@ -1039,6 +1039,26 @@ describe('rideService.getRideWaypoints', () => {
     const result = await rideService.getRideWaypoints('r-1');
     expect(result).toEqual([]);
   });
+
+  // TG-87: the RPC answers flat latitude/longitude columns, and the rider's
+  // active ride and the web track page read `location`. Without it they threw
+  // on every stop and showed the ride as if it had none.
+  it('gives each waypoint its location from the flat coordinates the RPC returns', async () => {
+    mockRpc.mockResolvedValueOnce({
+      data: [{
+        id: 'wp-1', ride_id: 'r-1', sort_order: 1, address: 'Parque Central, Paseo del Prado, Habana',
+        latitude: 23.137, longitude: -82.359, arrived_at: null, departed_at: null, created_at: '2026-12-06T12:00:00Z',
+      }],
+      error: null,
+    });
+
+    const [waypoint] = await rideService.getRideWaypoints('r-1');
+    assert(waypoint);
+    expect(waypoint.location).toEqual({ latitude: 23.137, longitude: -82.359 });
+    expect(waypoint.address).toBe('Parque Central, Paseo del Prado, Habana');
+    // The flat columns stay, for the callers that read them (the driver app).
+    expect(waypoint).toMatchObject({ latitude: 23.137, longitude: -82.359 });
+  });
 });
 
 // ==================== getShareTokenForRide ====================
