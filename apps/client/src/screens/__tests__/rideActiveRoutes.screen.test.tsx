@@ -401,20 +401,20 @@ describe('the list of stops', () => {
   }, 30_000);
 
   it('shows once a stop that the live channel brought before the answer to adding it', async () => {
+    let added!: (stop: unknown) => void;
     vi.spyOn(rideService, 'estimateWaypointAddition').mockResolvedValue({ extraDistanceKm: 1, extraFareCup: 100 } as never);
-    vi.spyOn(rideService, 'addWaypointToActiveRide').mockImplementation(async () => {
-      stopRows = [PENDING];
-      onStopsChanged();
-      await waitFor(() => expect(screenText()).toContain('PRÓXIMA PARADA'), 5000);
-      // Nothing after this answers: the list on screen is what the app made of the two.
-      vi.spyOn(rideService, 'getRideWaypoints').mockRejectedValue(new TypeError('Network request failed'));
-      return { id: PENDING.id, address: 'Parada', sort_order: 1 } as never;
-    });
+    vi.spyOn(rideService, 'addWaypointToActiveRide').mockImplementation(() => new Promise((resolve) => { added = resolve as never; }));
     await open(PICKUP);
     await press(getButton('Agregar parada'));
     await press(getButton('Elegir la parada'));
     await waitFor(() => getButton('Confirmar parada'), 5000);
     await press(getButton('Confirmar parada'));
+    await setStops([PENDING]);
+    await waitFor(() => expect(screenText()).toContain('PRÓXIMA PARADA'), 5000);
+
+    // Nothing after this answers: the list on screen is what the app made of the two.
+    vi.spyOn(rideService, 'getRideWaypoints').mockRejectedValue(new TypeError('Network request failed'));
+    await act(async () => { added({ id: PENDING.id, address: 'Parada', sort_order: 1 }); });
     await waitFor(() => expect(screenText()).not.toContain('Confirmar parada'), 5000);
     expect(screenText().match(/PRÓXIMA PARADA|PARADA \d/g)).toEqual(['PRÓXIMA PARADA']);
   }, 30_000);
