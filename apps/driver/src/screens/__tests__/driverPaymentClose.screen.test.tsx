@@ -9,6 +9,7 @@
 // ============================================================
 
 import { Pressable, Text } from 'react-native';
+import Toast from 'react-native-toast-message';
 import type { Ride } from '@tricigo/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
@@ -152,5 +153,30 @@ describe('a tip', () => {
     await renderScreen(() => <TripCompleteView />);
     await waitFor(() => expect(cell('net')).toContain(formatCUP(4071 - 611 + 200)));
     expect(screenText()).toContain(tr('trip_payment.note_tip', { ...D, amount: formatTRC(200) }));
+  });
+});
+
+describe('"GPS limitado"', () => {
+  const lowGpsToasts = () => vi.mocked(Toast.show).mock.calls
+    .map(([options]) => options as { text1?: string; text2?: string })
+    .filter((o) => o.text1 === tr('trip.low_gps_title', D));
+
+  beforeEach(() => {
+    vi.mocked(Toast.show).mockClear();
+    // A sparse trail: 2 points over 1 km on a 16 km ride.
+    backend.onPath('/rest/v1/rpc/calculate_ride_distance', () => json([{ distance_m: 1000, point_count: 2 }]));
+  });
+
+  it('a ride with the agreed price: nothing about the GPS, the fare does not depend on it', async () => {
+    await finish('cash', completed({ strict_parity_applied: true }));
+    expect(lowGpsToasts()).toEqual([]);
+    expect(JSON.stringify(vi.mocked(Toast.show).mock.calls)).not.toContain('se ajustará');
+  });
+
+  it('a ride charged from the trail: the notice says the fare it came to, whole', async () => {
+    await finish('cash', completed({ strict_parity_applied: false }));
+    expect(lowGpsToasts()).toEqual([
+      expect.objectContaining({ text2: tr('trip.low_gps_fare', { ...D, amount: formatCUP(6271) }) }),
+    ]);
   });
 });

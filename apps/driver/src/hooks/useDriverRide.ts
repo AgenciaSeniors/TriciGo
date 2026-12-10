@@ -5,7 +5,7 @@ import i18next from 'i18next';
 import Toast from 'react-native-toast-message';
 import { attemptOfferLaunch } from '@/lib/offerLaunch';
 import { rideService, driverService, locationService, notificationService, presenceService, executeOrQueue, getOnlineStatus, logRideValidationEvent, ACCEPT_PREFLIGHT_TIMEOUT_MS } from '@tricigo/api';
-import { formatCUP, triggerHaptic, playSound, logger, mapLogger, isNetworkError, haversineDistance, formatTime } from '@tricigo/utils';
+import { formatCUP, formatTRC, triggerHaptic, playSound, logger, mapLogger, isNetworkError, haversineDistance, formatTime } from '@tricigo/utils';
 import { demoteBgLocationToOnline, stopBgLocationTracking } from '@/services/locationBackgroundTask';
 import {
   initStatusTransitionBuffer,
@@ -1372,12 +1372,12 @@ export function useDriverRideActions() {
         // Warn if GPS trail is suspiciously sparse per-km (possible fraud or GPS issue)
         const distanceKm = actualDistanceM / 1000;
         const pointsPerKm = distanceKm > 0 ? gpsPointCount / distanceKm : 0;
-        if (pointsPerKm < 3 && estimatedM > 0 && actualDistanceM < estimatedM * 0.5) {
+        // TG-109: told after the server answers, with the fare it charged (below). Before, a toast
+        // said "la tarifa se ajustará automáticamente" here, cut with "…", and on a ride with the
+        // estimate snapshot the GPS does not change the fare at all (TG-96).
+        const lowGps = pointsPerKm < 3 && estimatedM > 0 && actualDistanceM < estimatedM * 0.5;
+        if (lowGps) {
           console.warn(`[DriverRide] Low GPS quality: ${gpsPointCount} points, actual=${actualDistanceM}m vs estimated=${estimatedM}m`);
-          Toast.show({
-            type: 'info',
-            text1: i18next.t('driver:trip.low_gps_warning', { defaultValue: 'GPS limitado — la tarifa se ajustará automáticamente' }),
-          });
         }
 
         // Retry logic — trip completion is critical and must survive transient failures.
@@ -1584,6 +1584,18 @@ export function useDriverRideActions() {
         } as Ride, owner, { partial: true });
         if ((result.wait_time_charge_cup ?? 0) > 0 && result.wait_time_minutes == null) {
           fillWaitMinutes(activeTrip.id, owner);
+        }
+        // TG-109: "GPS limitado" only when the fare came from the GPS trail (a ride without the
+        // estimate snapshot, complete_ride_and_pay's legacy path), and with that fare, whole. With the
+        // snapshot the fare is the agreed one, whatever the GPS recorded, so there is nothing to say.
+        if (lowGps && result.strict_parity_applied === false) {
+          const charged = result.payment_method === 'tricicoin' ? formatTRC(result.final_fare_cup) : formatCUP(result.final_fare_cup);
+          Toast.show({
+            type: 'info',
+            text1: i18next.t('driver:trip.low_gps_title', { defaultValue: 'GPS limitado' }),
+            text2: i18next.t('driver:trip.low_gps_fare', { amount: charged, defaultValue: 'La tarifa quedó en {{amount}}' }),
+            visibilityTime: 6000,
+          });
         }
       } else {
         // BUG-244: send driver GPS coords for proximity gate when transitioning
