@@ -8,7 +8,7 @@ export const metadata: Metadata = {
     canonical: 'https://tricigo.com/terms',
   },
   ...pageShareMetadata({
-    title: 'Términos de Servicio — TriciGo',
+    title: 'Términos de Servicio | TriciGo',
     description: 'Términos y condiciones de uso de TriciGo.',
     url: 'https://tricigo.com/terms',
   }),

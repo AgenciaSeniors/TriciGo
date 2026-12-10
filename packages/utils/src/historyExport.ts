@@ -5,6 +5,7 @@
 
 import { classifyWalletTxn, type WalletTxnView } from './ledger';
 import { cubaTimeZone } from './date';
+import { csvCell } from './csvCell';
 
 interface ExportableRide {
   id: string;
@@ -83,11 +84,10 @@ const SERVICE_LABELS: Record<string, Record<string, string>> = {
   },
 };
 
+// Text in these exports is typed by people (addresses, gift notes from other users): csvCell also
+// keeps a cell that starts like a formula from running in the spreadsheet (TG-97).
 function escapeCsv(value: string): string {
-  if (value.includes(',') || value.includes('"') || value.includes('\n')) {
-    return `"${value.replace(/"/g, '""')}"`;
-  }
-  return value;
+  return csvCell(value);
 }
 
 function formatDate(dateStr: string): string {

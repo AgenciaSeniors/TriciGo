@@ -120,6 +120,7 @@ export default function DriverProfilePage() {
   if (authLoading || loading) {
     return (
       <main style={{ maxWidth: 640, margin: '0 auto', padding: '1.5rem 1rem' }}>
+        <h1 className="sr-only">{t('driver_profile.title', { defaultValue: 'Perfil del conductor' })}</h1>
         <WebSkeletonList count={4} />
       </main>
     );
@@ -130,6 +131,7 @@ export default function DriverProfilePage() {
   if (error || (!user && !driverProfile && !summary)) {
     return (
       <main style={{ maxWidth: 640, margin: '0 auto', padding: '1.5rem 1rem' }}>
+        <h1 className="sr-only">{t('driver_profile.title', { defaultValue: 'Perfil del conductor' })}</h1>
         <div style={{ textAlign: 'center', padding: '2rem 1rem', color: 'var(--text-secondary)' }}>
           {t('driver_profile.error', { defaultValue: 'No se pudo cargar el perfil del conductor.' })}
         </div>
