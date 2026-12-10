@@ -142,7 +142,7 @@ export default function TrustedContactsPage() {
   if (authLoading) {
     return (
       <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
-        <p style={{ color: 'var(--text-tertiary)' }}>{t('common.loading', { defaultValue: 'Cargando...' })}</p>
+        <p style={{ color: 'var(--text-tertiary)' }}>{t('loading', { defaultValue: 'Cargando...' })}</p>
       </div>
     );
   }
@@ -156,7 +156,7 @@ export default function TrustedContactsPage() {
     <main style={{ maxWidth: 600, margin: '0 auto', padding: '2rem 1rem', minHeight: '100vh' }}>
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'center', marginBottom: '2rem' }}>
-        <Link href="/profile" aria-label="Volver al perfil" style={{ color: 'var(--text-primary)', textDecoration: 'none', marginRight: '1rem' }}>
+        <Link href="/profile" aria-label={t('web.back_to_profile')} style={{ color: 'var(--text-primary)', textDecoration: 'none', marginRight: '1rem' }}>
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <polyline points="15 18 9 12 15 6" />
           </svg>
@@ -165,14 +165,14 @@ export default function TrustedContactsPage() {
       </div>
 
       <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginBottom: '1.5rem', lineHeight: 1.5 }}>
-        {t('web.trusted_contacts_desc', { defaultValue: 'Estas personas serán notificadas si activas el botón SOS durante un viaje.' })}
+        {t('web.trusted_contacts_desc')}
       </p>
 
       {error && (
         <div style={{ background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.3)', borderRadius: '0.75rem', padding: '1rem', marginBottom: '1rem' }}>
           <p style={{ color: '#c53030', margin: 0, fontSize: '0.9rem' }}>{error}</p>
           <button onClick={() => { setError(null); loadContacts(); }} style={{ marginTop: '0.5rem', color: 'var(--primary)', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: '0.85rem' }}>
-            {t('common.retry', { defaultValue: 'Reintentar' })}
+            {t('retry', { defaultValue: 'Reintentar' })}
           </button>
         </div>
       )}
@@ -184,7 +184,7 @@ export default function TrustedContactsPage() {
         <WebEmptyState
           icon="👥"
           title={t('web.no_trusted_contacts', { defaultValue: 'No tienes contactos de confianza aún' })}
-          description={t('web.trusted_contacts_desc', { defaultValue: 'Estas personas serán notificadas si activas el botón SOS durante un viaje.' })}
+          description={t('web.trusted_contacts_hint')}
         />
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
@@ -210,7 +210,7 @@ export default function TrustedContactsPage() {
                     <p style={{ margin: '0.15rem 0 0', fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>{contact.relationship}</p>
                   )}
                 </div>
-                <button onClick={() => handleDelete(contact)} aria-label={`Eliminar contacto ${contact.name}`} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.25rem', color: 'var(--text-tertiary)' }}>
+                <button onClick={() => handleDelete(contact)} aria-label={t('web.delete_contact_label', { name: contact.name })} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.25rem', color: 'var(--text-tertiary)' }}>
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                     <polyline points="3 6 5 6 21 6" />
                     <path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2" />
@@ -347,7 +347,7 @@ export default function TrustedContactsPage() {
                 border: '1px solid var(--border)', borderRadius: '0.5rem', fontSize: '0.9rem', fontWeight: 600, cursor: 'pointer',
               }}
             >
-              {t('common.cancel', { defaultValue: 'Cancelar' })}
+              {t('cancel', { defaultValue: 'Cancelar' })}
             </button>
             <button
               onClick={handleAdd} disabled={adding || !newName.trim() || !newPhone.trim()}
