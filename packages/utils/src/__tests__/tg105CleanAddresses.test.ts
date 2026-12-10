@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { asReceived, bareStreetName, dedupeSearchResults, searchAddressGoogle, searchAddressSearchBox, type SearchBoxResult } from '../geo';
 import { capSearchResults, isProviderStreetResult, isZoneLevelResult, rankSearchResults, usableStoredAddress } from '../addressSearch';
-import { addressLostItsStreet } from '../addressPlaces';
+import { addressLostItsStreet, shownAddress, shownName } from '../addressPlaces';
 
 // TG-105 (screen audit 2026-12-08): what Google returned reached the search
 // list and Recientes as it came. These tests drive the real wiring of the
@@ -343,5 +343,39 @@ describe('the rows are compared and ranked by the text that came (TG-105)', () =
       expect(listOf(next, query), query).toEqual(before);
     }
     expect(today.map(asReceived).map((r) => [r.place_name, r.address])).toEqual(GOOGLE.map((r) => [r.place_name, r.address]));
+  });
+});
+
+describe('shownAddress and shownName: what the rider reads (TG-105, cross-review of the reduced scope)', () => {
+  const shown = (text: string | null | undefined) => shownAddress(text, 'Punto en el mapa');
+
+  it('never a coordinate nor a Plus code', () => {
+    for (const raw of ['20.35000, -74.50000', '20.35,-74.5', ' 23.1352, -82.3597 ', '4JG2+X45', '4JG2+X45, Cuba', '76FM4JG2+X45']) {
+      expect(shown(raw)).toBe('Punto en el mapa');
+    }
+    expect(shown('4JG2+X45, Baracoa, Cuba')).toBe('Cerca de Baracoa');
+    expect(shown('4JG2+X45, Vedado, La Habana 10400, Cuba')).toBe('Cerca de Vedado, La Habana');
+    expect(shown('Café Fortuna, 4JG2+X45, La Habana')).toBe('Café Fortuna, La Habana');
+  });
+
+  it('leaves any other address as it is, also one it wrote before', () => {
+    for (const text of ['Calle 23 e/ L y M, Vedado, La Habana', 'Calle Cuba #402, La Habana', 'Cerca de Baracoa', 'Punto en el mapa', '1830, Malecón 1252', '402 Cuba, La Habana', 'Baracoa', 'Cuba']) {
+      expect(shown(text)).toBe(text);
+      expect(shown(shown(text))).toBe(text);
+    }
+  });
+
+  it('no address stays empty, so the placeholder of the screen shows', () => {
+    for (const none of [null, undefined, '', '   ']) {
+      expect(shown(none)).toBe('');
+      expect(shownName(none, 'Punto en el mapa')).toBe('');
+    }
+  });
+
+  it('a name keeps every word', () => {
+    expect(shownName('Banco Popular de Ahorro, Cuba', 'x')).toBe('Banco Popular de Ahorro, Cuba');
+    expect(shownName('1830', 'x')).toBe('1830');
+    expect(shownName('4JG2+X45', 'Punto en el mapa')).toBe('Punto en el mapa');
+    expect(shownName('20.35000, -74.50000', 'Punto en el mapa')).toBe('Punto en el mapa');
   });
 });

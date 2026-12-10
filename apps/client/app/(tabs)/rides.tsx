@@ -6,7 +6,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api/services/ride';
-import { formatTRC, formatCUP, formatUSD, cupToUsd, DEFAULT_EXCHANGE_RATE, formatTime, generateHistoryCSV, getRelativeDay, getErrorMessage, triggerSelection, logger, formatTimestamp, riderChargedTotal, riderChargedTotalTrc, cleanAddress } from '@tricigo/utils';
+import { formatTRC, formatCUP, formatUSD, cupToUsd, DEFAULT_EXCHANGE_RATE, formatTime, generateHistoryCSV, getRelativeDay, getErrorMessage, triggerSelection, logger, formatTimestamp, riderChargedTotal, riderChargedTotalTrc } from '@tricigo/utils';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { AnimatedCard, StaggeredList } from '@tricigo/ui/AnimatedCard';
 import type { Ride, ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
@@ -34,6 +34,7 @@ import Toast from 'react-native-toast-message';
 import { vehicleSelectionImages } from '@/utils/vehicleImages';
 
 import { Platform, useColorScheme } from 'react-native';
+import { useShownAddress } from '@/lib/useShownAddress';
 
 const PAGE_SIZE = 20;
 
@@ -71,15 +72,6 @@ const WEB_PAYMENT_LABELS: Record<string, string> = {
   corporate: 'Corporativo',
 };
 
-/**
- * TG-105: a ride saved before addresses were cleaned can carry a Plus code
- * or a raw coordinate. Mis viajes shows the cleaned text, or "Punto en el mapa" when nothing usable is left. Display only: the
- * stored ride is not changed.
- */
-function shownRideAddress(raw: string | null | undefined, fallback: string): string {
-  return cleanAddress(raw) || fallback;
-}
-
 function webGroupRidesByDate(rides: Ride[]): { label: string; rides: Ride[] }[] {
   const groups: Map<string, Ride[]> = new Map();
   for (const ride of rides) {
@@ -94,6 +86,7 @@ function webGroupRidesByDate(rides: Ride[]): { label: string; rides: Ride[] }[] 
 const HISTORY_SERVICE_TYPES = ['triciclo_basico', 'moto_standard', 'moto_deportiva', 'auto_standard', 'auto_confort', 'mensajeria'] as const;
 
 function WebRidesScreen() {
+  const { shownAddress } = useShownAddress();
   const { t } = useTranslation('common');
   const userId = useAuthStore((s) => s.user?.id);
   const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
@@ -397,11 +390,11 @@ function WebRidesScreen() {
                           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 12, minWidth: 0 }}>
                             <div>
                               <div style={{ fontSize: 10, fontWeight: 600, textTransform: 'uppercase' as const, letterSpacing: '0.04em', color: c.textSubtle, marginBottom: 1 }}>Desde</div>
-                              <div style={{ fontSize: 13, fontWeight: 500, color: c.text, lineHeight: '1.3', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shownRideAddress(ride.pickup_address, t('location.no_address', { defaultValue: 'Punto en el mapa' }))}</div>
+                              <div style={{ fontSize: 13, fontWeight: 500, color: c.text, lineHeight: '1.3', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shownAddress(ride.pickup_address)}</div>
                             </div>
                             <div>
                               <div style={{ fontSize: 10, fontWeight: 600, textTransform: 'uppercase' as const, letterSpacing: '0.04em', color: c.textSubtle, marginBottom: 1 }}>Hasta</div>
-                              <div style={{ fontSize: 13, fontWeight: 500, color: c.text, lineHeight: '1.3', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shownRideAddress(ride.dropoff_address, t('location.no_address', { defaultValue: 'Punto en el mapa' }))}</div>
+                              <div style={{ fontSize: 13, fontWeight: 500, color: c.text, lineHeight: '1.3', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shownAddress(ride.dropoff_address)}</div>
                             </div>
                           </div>
                         </div>
@@ -461,6 +454,7 @@ function WebRidesScreen() {
 
 function NativeRidesScreen() {
   const { t } = useTranslation('rider');
+  const { shownAddress } = useShownAddress();
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
   const tokens = useTokens();
@@ -637,14 +631,14 @@ function NativeRidesScreen() {
       return;
     }
     try {
-      const csv = generateHistoryCSV(rides, 'es');
+      const csv = generateHistoryCSV(rides.map((r) => ({ ...r, pickup_address: shownAddress(r.pickup_address), dropoff_address: shownAddress(r.dropoff_address) })), 'es');
       const fileUri = cacheDir + 'historial_viajes.csv';
       await FileSystem.writeAsStringAsync(fileUri, csv, { encoding: FileSystem.EncodingType.UTF8 });
       await Sharing.shareAsync(fileUri, { mimeType: 'text/csv', dialogTitle: 'Exportar historial' });
     } catch (err) {
       logger.error('Error exporting CSV', { error: String(err) });
     }
-  }, [rides, t]);
+  }, [rides, shownAddress, t]);
 
   const loadMore = useCallback(() => {
     if (rides.length >= (page + 1) * PAGE_SIZE) {
@@ -692,9 +686,8 @@ function NativeRidesScreen() {
     const dayAndKind = isDelivery ? `${dayLabel} · ${t('delivery_trip.list_label')}` : dayLabel;
     const statusColor = isCompleted ? '#22C55E' : '#EF4444';
     const statusDarker = isCompleted ? '#16A34A' : '#DC2626';
-    const noAddress = t('common:location.no_address', { defaultValue: 'Punto en el mapa' });
-    const pickupShown = shownRideAddress(item.pickup_address, noAddress);
-    const dropoffShown = shownRideAddress(item.dropoff_address, noAddress);
+    const pickupShown = shownAddress(item.pickup_address);
+    const dropoffShown = shownAddress(item.dropoff_address);
 
     return (
       <AnimatedCard delay={Math.min(index * 60, 300)}>
@@ -934,8 +927,8 @@ function NativeRidesScreen() {
                       <StatusBadge label={t('ride.scheduled_for', { defaultValue: 'Programado' })} variant="warning" />
                     </View>
                     <RouteSummary
-                      pickupAddress={ride.pickup_address}
-                      dropoffAddress={ride.dropoff_address}
+                      pickupAddress={shownAddress(ride.pickup_address)}
+                      dropoffAddress={shownAddress(ride.dropoff_address)}
                       compact
                     />
                   </View>

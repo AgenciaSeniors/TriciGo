@@ -26,6 +26,7 @@ import { SourceAttribution, inferAttributionSource } from '@tricigo/ui';
 import { getSupabaseClient } from '@tricigo/api';
 import { colors } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
+import { useShownAddress } from '@/lib/useShownAddress';
 
 /* ─── Types ─── */
 
@@ -164,6 +165,7 @@ export function WebAddressInput({
   recentAddresses,
   onAddRecent,
 }: WebAddressInputProps) {
+  const { shownAddress, shownName } = useShownAddress();
   const [query, setQuery] = useState(value ?? '');
   const [results, setResults] = useState<SearchBoxResult[]>([]);
   const [crossStreets, setCrossStreets] = useState<string[]>([]);
@@ -458,7 +460,7 @@ export function WebAddressInput({
       latitude: result.latitude,
       longitude: result.longitude,
     };
-    setQuery(result.place_name || result.address);
+    setQuery(shownName(result.place_name) || shownAddress(result.address));
     setSelected(true);
     setShowDropdown(false);
     setShowSaved(false);
@@ -524,7 +526,7 @@ export function WebAddressInput({
       latitude: item.latitude,
       longitude: item.longitude,
     };
-    setQuery(addr.address);
+    setQuery('label' in item ? item.label : shownAddress(item.address));
     setSelected(true);
     setShowDropdown(false);
     setShowSaved(false);
@@ -725,16 +727,16 @@ export function WebAddressInput({
                   <View style={{ flex: 1 }}>
                     {Platform.OS === 'web' ? (
                       <div style={{ fontSize: 13, fontWeight: 600, color: c.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {renderHighlight(r.place_name || r.address)}
+                        {renderHighlight(shownName(r.place_name) || shownAddress(r.address))}
                       </div>
                     ) : (
                       <Text style={{ fontSize: 13, fontWeight: '600', color: c.text }} numberOfLines={1}>
-                        {r.place_name || r.address}
+                        {shownName(r.place_name) || shownAddress(r.address)}
                       </Text>
                     )}
                     {secondary && (
                       <Text style={{ fontSize: 11, color: c.textSubtle, marginTop: 2 }} numberOfLines={1}>
-                        {secondary}
+                        {shownAddress(secondary)}
                       </Text>
                     )}
                     {r.source === 'supabase' && (
@@ -810,7 +812,7 @@ export function WebAddressInput({
                         {loc.label}
                       </Text>
                       <Text style={{ fontSize: 11, color: c.textSubtle, marginTop: 1 }} numberOfLines={1}>
-                        {loc.address}
+                        {shownAddress(loc.address)}
                       </Text>
                     </View>
                   </Pressable>
@@ -843,7 +845,7 @@ export function WebAddressInput({
                     <Text style={{ fontSize: 18, marginRight: 10 }}>🕐</Text>
                     <View style={{ flex: 1 }}>
                       <Text style={{ fontSize: 13, fontWeight: '500', color: c.text }} numberOfLines={1}>
-                        {addr.address}
+                        {shownAddress(addr.address)}
                       </Text>
                     </View>
                   </Pressable>

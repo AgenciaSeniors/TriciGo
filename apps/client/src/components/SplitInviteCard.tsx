@@ -12,6 +12,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { colors } from '@tricigo/theme';
 import type { SplitInvite } from '@tricigo/types';
+import { useShownAddress } from '@/lib/useShownAddress';
 
 interface SplitInviteCardProps {
   /** Called after accepting or declining so parent can refresh */
@@ -20,6 +21,7 @@ interface SplitInviteCardProps {
 
 function SplitInviteCardInner({ onAction }: SplitInviteCardProps) {
   const { t } = useTranslation('rider');
+  const { shownAddress } = useShownAddress();
   const userId = useAuthStore((s) => s.user?.id);
   const [invites, setInvites] = useState<SplitInvite[]>([]);
   const [loading, setLoading] = useState<Record<string, boolean>>({});
@@ -134,7 +136,7 @@ function SplitInviteCardInner({ onAction }: SplitInviteCardProps) {
             {/* Ride info */}
             {invite.rides?.pickup_address && (
               <Text variant="caption" color="secondary" className="mb-1" numberOfLines={1}>
-                📍 {invite.rides.pickup_address}
+                📍 {shownAddress(invite.rides.pickup_address)}
               </Text>
             )}
 

@@ -22,6 +22,7 @@ import { getInitials, formatRating } from '@tricigo/utils';
 import { colors, darkColors } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
 import type { SearchingDriverPresence } from '@tricigo/types';
+import { useShownAddress } from '@/lib/useShownAddress';
 
 interface DriverInfoMiniCardProps {
   /** Drivers with the offer open on screen; their names and photos fill the driver row. */
@@ -202,6 +203,7 @@ function TripSummary({
   isDark: boolean;
   t: (key: string, opts?: Record<string, unknown>) => string;
 }) {
+  const { shownAddress } = useShownAddress();
   if (!pickupAddress && !dropoffAddress && !fareDisplay && !etaLabel) return null;
   const text = isDark ? darkColors.text.primary : colors.neutral[900];
   const mute = isDark ? darkColors.text.tertiary : colors.neutral[500];
@@ -213,7 +215,7 @@ function TripSummary({
         <View style={styles.summaryRow}>
           <View style={[styles.summaryDot, { backgroundColor: '#22c55e' }]} />
           <Text style={[styles.summaryRowText, { color: text }]} numberOfLines={1}>
-            {pickupAddress}
+            {shownAddress(pickupAddress)}
           </Text>
         </View>
       ) : null}
@@ -221,7 +223,7 @@ function TripSummary({
         <View style={styles.summaryRow}>
           <View style={[styles.summaryDot, { backgroundColor: colors.brand.orange }]} />
           <Text style={[styles.summaryRowText, { color: text }]} numberOfLines={1}>
-            {dropoffAddress}
+            {shownAddress(dropoffAddress)}
           </Text>
         </View>
       ) : null}

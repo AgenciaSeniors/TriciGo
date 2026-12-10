@@ -12,6 +12,7 @@ import 'mapbox-gl/dist/mapbox-gl.css';
 import { reverseGeocode } from '@tricigo/utils';
 import { MAPBOX_TOKEN, HAS_MAPBOX_TOKEN } from '@/config/mapbox';
 import { MapUnavailable } from '@/components/MapUnavailable';
+import { useShownAddress } from '@/lib/useShownAddress';
 
 mapboxgl.accessToken = MAPBOX_TOKEN;
 
@@ -23,6 +24,7 @@ interface StopPickerMapProps {
 }
 
 export function StopPickerMap({ center, onConfirm, onClose }: StopPickerMapProps) {
+  const { shownAddress } = useShownAddress();
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const markerRef = useRef<mapboxgl.Marker | null>(null);
@@ -84,7 +86,7 @@ export function StopPickerMap({ center, onConfirm, onClose }: StopPickerMapProps
           : <div style={{ width: '100%', height: 320 }}><MapUnavailable /></div>}
         <div style={{ padding: '12px 16px', borderTop: '1px solid var(--border-light)' }}>
           <p style={{ margin: '0 0 10px', fontSize: '0.82rem', color: selected ? 'var(--text-primary)' : 'var(--text-tertiary)', minHeight: '1.1rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {resolving ? 'Buscando dirección…' : selected ? `📍 ${selected.address}` : 'Sin punto seleccionado'}
+            {resolving ? 'Buscando dirección…' : selected ? `📍 ${shownAddress(selected.address)}` : 'Sin punto seleccionado'}
           </p>
           <div style={{ display: 'flex', gap: 10 }}>
             <button

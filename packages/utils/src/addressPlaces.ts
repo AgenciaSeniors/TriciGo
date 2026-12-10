@@ -8,7 +8,7 @@
 
 import { stripAccents } from './fuzzyMatch';
 import { CUBAN_PLACE_NAMES } from './cubanPlaceNames';
-import { hasPlusCode, isCoordinateText, isPlusCode, tidySegments } from './addressText';
+import { cleanPlaceName, hasPlusCode, isCoordinateText, isPlusCode, nearText, tidySegments } from './addressText';
 
 /** A name that says it is a place: "Reparto Eléctrico", "Rpto. Kohly", "Barrio Chino", "Municipio Playa". */
 const PLACE_PREFIX = /^(?:reparto|rpto\.?|barrio|municipio|provincia|consejo popular)\s/;
@@ -75,4 +75,28 @@ export function addressLostItsStreet(raw: string | null | undefined): boolean {
   const after = addressSegments(words.slice(code + 1).join(''));
   return before.every((s) => isCubanPlaceName(s))
     && after.every((s, i) => isCubanPlaceName(s) || (i === after.length - 1 && !SAYS_STREET.test(s)));
+}
+
+/**
+ * The text of an address for a person to read, wherever it comes from: the
+ * server, a recent, a saved place, the draft, a past ride. A place without an
+ * address is kept and sent as its coordinate, which the server turns into the
+ * real corner (00546), and a text from before TG-105 may have a Plus code. The
+ * rider reads the clean address, "Cerca de Baracoa" when only the town is left,
+ * or `noAddress` ("Punto en el mapa") when nothing is. No address stays "", so
+ * the screen's own placeholder shows. Never send the result.
+ *
+ * Screens use it through `useShownAddress`; shownAddressGuard.test.ts fails on
+ * one that does not.
+ */
+export function shownAddress(text: string | null | undefined, noAddress: string): string {
+  const clean = cleanAddress(text);
+  // "Cuba" alone is also a street of La Habana Vieja: only a code or a coordinate is no address.
+  if (!clean) return isCoordinateText(text) || hasPlusCode(text) ? noAddress : text?.trim() ?? '';
+  return addressLostItsStreet(text) ? nearText(clean) : clean;
+}
+
+/** The same for the NAME of a place, which keeps every word: "Banco Popular de Ahorro, Cuba". */
+export function shownName(name: string | null | undefined, noAddress: string): string {
+  return cleanPlaceName(name) || (name?.trim() ? noAddress : '');
 }

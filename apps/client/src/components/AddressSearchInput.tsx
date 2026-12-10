@@ -6,7 +6,7 @@ import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { requestKeyboardFor, scheduleAutoFocus } from '../lib/autoFocusInput';
 import { Text } from '@tricigo/ui/Text';
-import { searchAddress, searchOriginInCuba, reverseGeocode, reverseGeocodeStructured, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, fuzzyMatch, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces, cleanAddress, completeAddress, isCoordinateText, pickedLabel, savedPlaceLabel, usableStoredAddress } from '@tricigo/utils';
+import { searchAddress, searchOriginInCuba, reverseGeocode, reverseGeocodeStructured, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, fuzzyMatch, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces, completeAddress, pickedLabel, savedPlaceLabel, usableStoredAddress } from '@tricigo/utils';
 import { SourceAttribution, inferAttributionSource } from '@tricigo/ui';
 import { getSupabaseClient } from '@tricigo/api';
 import type { GeoPoint, AddressSearchResult, SearchBoxResult } from '@tricigo/utils';
@@ -20,6 +20,7 @@ import type { RecentAddress } from '@/services/recentAddresses';
 import type { PredictedDestination } from '@tricigo/utils';
 import { getCachedResults, setCachedResults } from '@/services/geocodeCache';
 import { selectSearchRows } from '@/lib/searchRowSelection';
+import { useShownAddress } from '@/lib/useShownAddress';
 
 /** Skeleton placeholder rows shown while searching */
 function SkeletonRows() {
@@ -132,8 +133,7 @@ function AddressSearchInputInner({
   // TG-105: stored addresses (recents, saved places, predictions) may predate
   // the cleaning of provider text. Shown cleaned; never a Plus code or a raw
   // coordinate.
-  const shownAddress = (raw: string): string =>
-    cleanAddress(raw) || t('common:location.no_address', { defaultValue: 'Punto en el mapa' });
+  const { shownAddress, shownName } = useShownAddress();
   const placeNames = {
     home: t('common:profile.location_kind_home', { defaultValue: 'Casa' }),
     work: t('common:profile.location_kind_work', { defaultValue: 'Trabajo' }),
@@ -1009,10 +1009,7 @@ function AddressSearchInputInner({
       >
         <Ionicons name="location-outline" size={18} color={colors.brand.orange} />
         <Text variant="body" color="primary" className="flex-1 ml-2" numberOfLines={1}>
-          {/* TG-105: a place without an address is committed as its coordinate
-              (the ride backstop resolves it on the server); the rider reads
-              "Punto en el mapa", never the numbers. */}
-          {isCoordinateText(selectedAddress) ? shownAddress(selectedAddress) : selectedAddress}
+          {shownAddress(selectedAddress)}
         </Text>
         <Ionicons name="pencil-outline" size={16} color={isDark ? darkColors.text.secondary : colors.neutral[400]} />
       </Pressable>
@@ -1077,7 +1074,7 @@ function AddressSearchInputInner({
                 key={`merged-${item.source}-${item.latitude}-${item.longitude}`}
                 className={`px-4 flex-row items-center border-b border-neutral-100 dark:border-neutral-800 ${index === 0 ? 'py-4' : 'py-3'}`}
                 onPress={() => handleSelectMerged(item)}
-                accessibilityLabel={searchResultA11yLabel(item.displayName, shownAddress(item.address))}
+                accessibilityLabel={searchResultA11yLabel(shownName(item.displayName) || undefined, shownAddress(item.address))}
               >
                 {item.emoji ? (
                   <Text style={{ fontSize: index === 0 ? 20 : 18, width: 22, textAlign: 'center' }}>
@@ -1101,7 +1098,7 @@ function AddressSearchInputInner({
                         className="font-semibold"
                         numberOfLines={1}
                       >
-                        {item.displayName}
+                        {shownName(item.displayName)}
                       </Text>
                       {item.address && item.address !== item.displayName && (
                         <Text variant="caption" color="tertiary" numberOfLines={1} className="mt-0.5">

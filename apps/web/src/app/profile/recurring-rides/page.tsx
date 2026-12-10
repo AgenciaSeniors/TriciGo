@@ -10,6 +10,7 @@ import { WebSkeletonList } from '@/components/WebSkeleton';
 import { WebEmptyState } from '@/components/WebEmptyState';
 import { AddressAutocomplete } from '@/components/AddressAutocomplete';
 import { cubaTimeZone } from '@tricigo/utils';
+import { useShownAddress } from '@/lib/useShownAddress';
 
 // Mirrors the mobile CreateRecurringRideSheet: the recurring booking only
 // offers the 3 base ride services (no confort/mensajería) and the 2
@@ -68,6 +69,7 @@ const fieldLabelStyle: React.CSSProperties = {
 
 export default function RecurringRidesPage() {
   const { t } = useTranslation();
+  const { shownAddress } = useShownAddress();
   const router = useRouter();
   const enabled = useFeatureFlag('recurring_rides_enabled');
   const mapboxToken = process.env.NEXT_PUBLIC_MAPBOX_TOKEN || '';
@@ -271,10 +273,10 @@ export default function RecurringRidesPage() {
                   <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '0.75rem' }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <p style={{ margin: 0, fontSize: '0.92rem', fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {ride.pickup_address}
+                        {shownAddress(ride.pickup_address)}
                       </p>
                       <p style={{ margin: '0.2rem 0 0', fontSize: '0.85rem', color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        → {ride.dropoff_address}
+                        → {shownAddress(ride.dropoff_address)}
                       </p>
                     </div>
                     <span style={{
@@ -389,8 +391,8 @@ export default function RecurringRidesPage() {
                   mobile sheet, fixes the route once created). */}
               {editing ? (
                 <div style={{ marginBottom: '1rem', fontSize: '0.85rem', color: 'var(--text-secondary)', background: 'var(--bg-light)', borderRadius: '0.5rem', padding: '0.75rem' }}>
-                  <p style={{ margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{form.pickupAddress}</p>
-                  <p style={{ margin: '0.25rem 0 0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>→ {form.dropoffAddress}</p>
+                  <p style={{ margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shownAddress(form.pickupAddress)}</p>
+                  <p style={{ margin: '0.25rem 0 0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>→ {shownAddress(form.dropoffAddress)}</p>
                 </div>
               ) : (
                 <>
@@ -398,7 +400,7 @@ export default function RecurringRidesPage() {
                     <label style={fieldLabelStyle}>{t('web.recurring_pickup', { defaultValue: 'Origen' })}</label>
                     <AddressAutocomplete
                       placeholder={t('web.recurring_pickup_ph', { defaultValue: '¿Dónde te recogemos?' })}
-                      value={form.pickupAddress}
+                      value={shownAddress(form.pickupAddress)}
                       mapboxToken={mapboxToken}
                       onSelect={(r) => setForm((prev) => ({ ...prev, pickupAddress: r.address, pickupLat: r.latitude, pickupLng: r.longitude }))}
                       onClear={() => setForm((prev) => ({ ...prev, pickupAddress: '', pickupLat: null, pickupLng: null }))}
@@ -408,7 +410,7 @@ export default function RecurringRidesPage() {
                     <label style={fieldLabelStyle}>{t('web.recurring_dropoff', { defaultValue: 'Destino' })}</label>
                     <AddressAutocomplete
                       placeholder={t('web.recurring_dropoff_ph', { defaultValue: '¿A dónde vas?' })}
-                      value={form.dropoffAddress}
+                      value={shownAddress(form.dropoffAddress)}
                       mapboxToken={mapboxToken}
                       onSelect={(r) => setForm((prev) => ({ ...prev, dropoffAddress: r.address, dropoffLat: r.latitude, dropoffLng: r.longitude }))}
                       onClear={() => setForm((prev) => ({ ...prev, dropoffAddress: '', dropoffLat: null, dropoffLng: null }))}

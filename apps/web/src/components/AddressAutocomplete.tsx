@@ -2,9 +2,10 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useTranslation } from '@tricigo/i18n';
-import { haversineDistance, lookupIntersectionPoint, searchAddressSearchBox, searchAddressUnified, newSessionToken, searchPoisSupabase, searchStreetsSupabase, computeSpecificity, stripAccents, fuzzyMatch, isGenericStreetAddress, parseCubanAddress, suggestCrossStreetsSupabase, searchResultEmoji, rankSearchResults, searchResultCap, capSearchResults, searchOriginInCuba, SEARCH_DEBOUNCE_MS, isProviderStreetResult, filterProviderStreetsByLocalAnchor, cleanAddress, cleanPlaceName, completeAddress, isCoordinateText, ownName, savedPlaceLabel, usableStoredAddress, asReceived } from '@tricigo/utils';
+import { haversineDistance, lookupIntersectionPoint, searchAddressSearchBox, searchAddressUnified, newSessionToken, searchPoisSupabase, searchStreetsSupabase, computeSpecificity, stripAccents, fuzzyMatch, isGenericStreetAddress, parseCubanAddress, suggestCrossStreetsSupabase, searchResultEmoji, rankSearchResults, searchResultCap, capSearchResults, searchOriginInCuba, SEARCH_DEBOUNCE_MS, isProviderStreetResult, filterProviderStreetsByLocalAnchor, cleanPlaceName, completeAddress, isCoordinateText, ownName, savedPlaceLabel, usableStoredAddress, asReceived } from '@tricigo/utils';
 import type { SearchBoxResult, CubanParsed, ReceivedText, StreetLine } from '@tricigo/utils';
 import { getSupabaseClient } from '@tricigo/api';
+import { useShownAddress } from '@/lib/useShownAddress';
 
 // suggestCrossStreets and parseCubanAddress imported from @tricigo/utils (Supabase-backed, ~5ms)
 
@@ -105,9 +106,9 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
   // before addresses were cleaned. Shown cleaned, never a Plus code or a raw
   // coordinate, and committed cleaned.
   const noAddress = t('common:location.no_address', { defaultValue: 'Punto en el mapa' });
-  const shownAddress = (raw: string): string => cleanAddress(raw) || noAddress;
+  const { shownAddress, shownName } = useShownAddress();
   // A row that was only a Plus code far from everything is named by its point.
-  const rowName = (r: AddressResult): string => (isCoordinateText(r.place_name) ? noAddress : r.place_name);
+  const rowName = (r: AddressResult): string => shownName(r.place_name);
   const placeNames = {
     home: t('common:profile.location_kind_home', { defaultValue: 'Casa' }),
     work: t('common:profile.location_kind_work', { defaultValue: 'Trabajo' }),
@@ -116,7 +117,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
     const usable = usableStoredAddress(address, { latitude, longitude });
     // A place without an address is committed as its coordinate (the ride
     // backstop resolves it on the server); the input shows "Punto en el mapa".
-    const shown = isCoordinateText(usable) ? noAddress : usable;
+    const shown = shownAddress(usable);
     // A name that is the start of its own address ("402 Cuba") is shown by the
     // address, so the two never disagree.
     const name = cleanPlaceName(ownName({ displayName: placeName, address }), address);
@@ -377,6 +378,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
             tricigoCategory: r.tricigoCategory ?? null,
             source: 'supabase' as const,
             specificity: r.specificity,
+            addressNeedsStreet: r.addressNeedsStreet || undefined,
           }))
         ),
         searchStreetsSupabase(q, proximity ?? null, 8).then(items =>
@@ -966,7 +968,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
                       whiteSpace: 'nowrap',
                     }}
                   >
-                    {formatSecondaryAddress(r)}
+                    {shownAddress(formatSecondaryAddress(r))}
                   </div>
                 </div>
               </li>

@@ -9,6 +9,7 @@ import { useTranslation } from '@tricigo/i18n';
 import type { Ride, ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { WebEmptyState } from '@/components/WebEmptyState';
+import { useShownAddress } from '@/lib/useShownAddress';
 
 /* ── Constants ── */
 const PAGE_SIZE = 20;
@@ -43,6 +44,7 @@ type TabFilter = 'all' | 'completed' | 'canceled';
 /* ── Page Component ── */
 export default function RidesPage() {
   const { t } = useTranslation('web');
+  const { shownAddress } = useShownAddress();
   const router = useRouter();
 
   // Service / payment labels (i18n). Slug → translated label, falling back
@@ -221,7 +223,7 @@ export default function RidesPage() {
   // En web descargamos el archivo en vez de compartirlo.
   const handleExportCsv = () => {
     if (rides.length === 0) return;
-    const csv = generateHistoryCSV(rides, 'es');
+    const csv = generateHistoryCSV(rides.map((r) => ({ ...r, pickup_address: shownAddress(r.pickup_address), dropoff_address: shownAddress(r.dropoff_address) })), 'es');
     // BOM so Excel-Windows decodes the UTF-8 accents (Método, direcciones
     // cubanas) — same as the admin's exportCsv helper.
     const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' });
@@ -392,11 +394,11 @@ export default function RidesPage() {
                       <div className="ride-route-addresses">
                         <div>
                           <div className="ride-address-label">{t('rides.route_from', { defaultValue: 'Desde' })}</div>
-                          <div className="ride-address">{ride.pickup_address}</div>
+                          <div className="ride-address">{shownAddress(ride.pickup_address)}</div>
                         </div>
                         <div>
                           <div className="ride-address-label">{t('rides.route_to', { defaultValue: 'Hasta' })}</div>
-                          <div className="ride-address">{ride.dropoff_address}</div>
+                          <div className="ride-address">{shownAddress(ride.dropoff_address)}</div>
                         </div>
                       </div>
                     </div>
@@ -445,7 +447,7 @@ export default function RidesPage() {
                         role="button"
                         tabIndex={0}
                         style={{ animationDelay: `${Math.min(cardIdx * 0.05, 0.4)}s` }}
-                        aria-label={t('rides.card_aria', { pickup: ride.pickup_address, dropoff: ride.dropoff_address, defaultValue: 'Ver viaje de {{pickup}} a {{dropoff}}' })}
+                        aria-label={t('rides.card_aria', { pickup: shownAddress(ride.pickup_address), dropoff: shownAddress(ride.dropoff_address), defaultValue: 'Ver viaje de {{pickup}} a {{dropoff}}' })}
                         onClick={() => router.push(`/rides/${ride.id}`)}
                         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') router.push(`/rides/${ride.id}`); }}
                       >
@@ -479,11 +481,11 @@ export default function RidesPage() {
                           <div className="ride-route-addresses">
                             <div>
                               <div className="ride-address-label">{t('rides.route_from', { defaultValue: 'Desde' })}</div>
-                              <div className="ride-address">{ride.pickup_address}</div>
+                              <div className="ride-address">{shownAddress(ride.pickup_address)}</div>
                             </div>
                             <div>
                               <div className="ride-address-label">{t('rides.route_to', { defaultValue: 'Hasta' })}</div>
-                              <div className="ride-address">{ride.dropoff_address}</div>
+                              <div className="ride-address">{shownAddress(ride.dropoff_address)}</div>
                             </div>
                           </div>
                         </div>

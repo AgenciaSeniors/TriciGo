@@ -24,6 +24,7 @@ import { ErrorState } from '@tricigo/ui/ErrorState';
 import type { Ride, SupportTicket, TicketCategory } from '@tricigo/types';
 import { ticketAsksForRide, ticketRidePlace, TICKET_RIDE_CHOICES } from '@tricigo/utils/supportTicketForm';
 import { helpTicketPreset } from '@/lib/helpTicketPreset';
+import { useShownAddress } from '@/lib/useShownAddress';
 
 // Same e-mail support.tsx links to. The WhatsApp numbers: the operator on shift
 // (useSupportPhone, 00683) first, then platform_config's list (useSupportPhones, 00682).
@@ -53,6 +54,7 @@ const STATUS_COLORS: Record<string, { bg: string; text: string; key: string }> =
 
 export default function HelpScreen() {
   const { t } = useTranslation('common');
+  const { shownAddress } = useShownAddress();
   const tokens = useTokens();
   const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
   const CARD_SHADOW = {
@@ -400,7 +402,7 @@ export default function HelpScreen() {
               <View className="flex-row flex-wrap gap-2 mb-4">
                 {recentRides.map((ride) => {
                   const active = rideId === ride.id;
-                  const label = `${formatTimestamp(ride.created_at, 'short')} · ${ticketRidePlace(ride.dropoff_address)}`;
+                  const label = `${formatTimestamp(ride.created_at, 'short')} · ${ticketRidePlace(shownAddress(ride.dropoff_address))}`;
                   return (
                     <Pressable
                       key={ride.id}

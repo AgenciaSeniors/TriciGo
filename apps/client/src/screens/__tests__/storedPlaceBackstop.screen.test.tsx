@@ -62,15 +62,29 @@ function sentDropoffs(): unknown[] {
 const backstopResolves = (address: unknown) =>
   typeof address === 'string' && (address.startsWith('Cerca de ') || /^\s*-?\d{1,3}\.\d+\s*,\s*-?\d{1,3}\.\d+\s*$/.test(address));
 
-async function bookStored(stored: string, shown: string) {
-  await AsyncStorage.setItem('@tricigo/recent_addresses', JSON.stringify([{ address: stored, ...BARACOA, timestamp: Date.now() }]));
+/** A coordinate or a Plus code, as a person would see it. */
+const RAW = /-?\d{1,2}\.\d{3,}\s*,|[23456789CFGHJMPQRVWX]{4}\+[23456789CFGHJMPQRVWX]{2,}/;
+
+type Source = 'recent' | 'saved place' | 'suggestion';
+
+async function bookStored(stored: string, shown: string, source: Source = 'recent') {
+  if (source === 'recent') await AsyncStorage.setItem('@tricigo/recent_addresses', JSON.stringify([{ address: stored, ...BARACOA, timestamp: Date.now() }]));
+  if (source === 'saved place') {
+    backend.onPath('/rest/v1/customer_profiles', (req) =>
+      restRowsResponse(req, [{ id: 'c1', user_id: RIDER.id, saved_locations: [{ label: 'La finca', address: stored, ...BARACOA }] }]));
+  }
+  if (source === 'suggestion') backend.onPath('/rest/v1/rpc/get_destination_suggestions', () => json([{ address: stored, ...BARACOA, score: 1, reason: 'frequent' }]));
   await renderScreen(HomeScreen);
   await waitFor(() => getByText('¿A dónde vamos hoy?'));
   await press(getByText('Buscar dirección o lugar…').closest('[role="search"]') as HTMLElement);
-  await waitFor(() => getByText('Recientes'));
-  expect(screenText()).not.toContain('4JG2+X45');
-  await press(getByText(shown));
+  const row = await waitFor(() => getByText(source === 'saved place' ? 'La finca' : shown), 8000);
+  expect(screenText()).not.toMatch(RAW);
+  await press(row);
   const request = await waitFor(() => getButton(/^Solicitar viaje Triciclo/), 8000);
+  // The review: the pickup is a coordinate too, nothing here can name the point.
+  await waitFor(() => expect(useRideStore.getState().draft.pickup?.address).toMatch(RAW), 12000);
+  expect(screenText()).toContain(shown);
+  expect(screenText()).not.toMatch(RAW);
   await press(request);
   await waitFor(() => expect(sentDropoffs()).toHaveLength(1), 8000);
   return sentDropoffs()[0];
@@ -100,7 +114,7 @@ beforeEach(async () => {
 
 describe('a stored Plus code far from every preset, without a geocoder (TG-105)', () => {
   it('"4JG2+X45, Baracoa, Cuba" reaches the server as text it resolves, never the town alone', async () => {
-    const sent = await bookStored('4JG2+X45, Baracoa, Cuba', 'Baracoa');
+    const sent = await bookStored('4JG2+X45, Baracoa, Cuba', 'Cerca de Baracoa');
     expect(sent).toBe('Cerca de Baracoa');
     expect(backstopResolves(sent)).toBe(true);
   }, 30000);
@@ -110,4 +124,11 @@ describe('a stored Plus code far from every preset, without a geocoder (TG-105)'
     expect(sent).toBe('20.35000, -74.50000');
     expect(backstopResolves(sent)).toBe(true);
   }, 30000);
+
+  // Cross-review of the reduced scope (R1): the rule holds for every source.
+  for (const source of ['recent', 'saved place', 'suggestion'] as const) {
+    it(`a ${source} kept as a coordinate is read as "Punto en el mapa" and sent as it is`, async () => {
+      expect(await bookStored('20.35000, -74.50000', 'Punto en el mapa', source)).toBe('20.35000, -74.50000');
+    }, 30000);
+  }
 });

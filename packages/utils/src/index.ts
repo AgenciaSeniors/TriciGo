@@ -110,7 +110,7 @@ export {
 } from './addressSearch';
 export type { ScorableResult } from './addressSearch';
 export { joinAddressParts } from './addressParts';
-export { addressLostItsStreet, cleanAddress, isCubanPlaceName } from './addressPlaces';
+export { addressLostItsStreet, cleanAddress, isCubanPlaceName, shownAddress, shownName } from './addressPlaces';
 export { completeAddress, ownName, pickedLabel } from './pickedAddress';
 export type { PickedPlace } from './pickedAddress';
 export {

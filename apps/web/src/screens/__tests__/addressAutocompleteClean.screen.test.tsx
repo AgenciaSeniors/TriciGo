@@ -230,3 +230,42 @@ describe('web address search, cross-review round 6 (TG-105)', () => {
     expect(onSelect.mock.calls[0]![0]).toMatchObject({ place_name: '212 Cafe', address: 'Calle Obispo #55, La Habana' });
   }, 20000);
 });
+
+// Cross-review of the reduced scope (R2): the list dropped the mark of our own
+// places ("this address was a Plus code"), so they never got their street line.
+describe('web address search, our own places with a Plus code (TG-105, R2)', () => {
+  const place = (id: number, name: string, address: string, latitude: number) => ({
+    id, name, display_name: name, category: 'cafe', tricigo_category: 'restaurant', address, latitude, longitude: -82.3982, distance_m: id * 10, confidence: 0.9,
+  });
+  const LINE = 'Línea e/ Calle F y Avenida de los Presidentes (Calle G), Plaza de la Revolución';
+
+  it('the first row and one after the third get their line, with their own name and point', async () => {
+    backend.onPath('/rest/v1/rpc/search_pois_smart', () => json([
+      place(1, 'Kiosko Uno', '4JG2+X45, La Habana, Cuba', 23.1401),
+      place(2, 'Kiosko Dos', 'Calle Obispo #55', 23.1422),
+      place(3, 'Kiosko Tres', 'Calle Obispo #57', 23.1443),
+      place(4, 'Kiosko Cuatro', 'Calle Obispo #59', 23.1464),
+      place(5, 'Kiosko Cinco', '4JG2+X46, La Habana, Cuba', 23.1485),
+    ]));
+    for (const [name, latitude] of [['Kiosko Uno', 23.1401], ['Kiosko Cinco', 23.1485]] as const) {
+      localStorage.clear();
+      const onSelect = vi.fn();
+      const screen = await renderScreen(AddressAutocomplete, { onSelect, mapboxToken: '', placeholder: 'Buscar', enrichAddress: enrichWithCrossStreets });
+      await typeInto(getField('Buscar'), 'kiosko');
+      const rows = await waitFor(() => {
+        const found = [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent ?? '');
+        expect(found.length).toBeGreaterThanOrEqual(5);
+        expect(found.filter((r) => r.includes(LINE))).toHaveLength(2);
+        return found;
+      }, 8000);
+      expect(rows.findIndex((r) => r.includes('Kiosko Cinco'))).toBeGreaterThanOrEqual(3);
+      expect(screenText()).not.toMatch(/4JG2\+X4/);
+      await press(getByText(name));
+      await flush();
+      const picked = onSelect.mock.calls[0]![0];
+      expect(picked).toMatchObject({ place_name: name, latitude, longitude: -82.3982 });
+      expect(picked.address).toContain(LINE);
+      await screen.unmount();
+    }
+  }, 30000);
+});

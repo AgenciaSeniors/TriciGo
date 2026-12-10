@@ -3,9 +3,10 @@
 import { useEffect, useRef, useCallback } from 'react';
 import mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
-import { HAVANA_CENTER, reverseGeocode } from '@tricigo/utils';
+import { HAVANA_CENTER, escapeHtml, reverseGeocode } from '@tricigo/utils';
 import { MAPBOX_TOKEN, HAS_MAPBOX_TOKEN } from '@/config/mapbox';
 import { MapUnavailable } from '@/components/MapUnavailable';
+import { useShownAddress } from '@/lib/useShownAddress';
 
 mapboxgl.accessToken = MAPBOX_TOKEN;
 
@@ -106,6 +107,7 @@ function createClickMarkerEl(): HTMLDivElement {
 }
 
 export default function SavedLocationsMap({ locations, onMapClick, selectedIndex, selectMode }: SavedLocationsMapProps) {
+  const { shownAddress } = useShownAddress();
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const markersRef = useRef<mapboxgl.Marker[]>([]);
@@ -190,7 +192,7 @@ export default function SavedLocationsMap({ locations, onMapClick, selectedIndex
 
       const isSelected = selectedIndex === i;
       const popup = new mapboxgl.Popup({ offset: 25, closeButton: false })
-        .setHTML(`<div style="font-weight:600;font-size:0.85rem;">${loc.label}</div><div style="font-size:0.75rem;color:#666;max-width:200px;">${loc.address}</div>`);
+        .setHTML(`<div style="font-weight:600;font-size:0.85rem;">${escapeHtml(loc.label)}</div><div style="font-size:0.75rem;color:#666;max-width:200px;">${escapeHtml(shownAddress(loc.address))}</div>`);
 
       const marker = new mapboxgl.Marker({
         element: createMarkerEl(loc.label, isSelected),
@@ -215,7 +217,7 @@ export default function SavedLocationsMap({ locations, onMapClick, selectedIndex
     } else {
       map.fitBounds(bounds, { padding: 60, maxZoom: 15, duration: 800 });
     }
-  }, [locations, selectedIndex]);
+  }, [locations, selectedIndex, shownAddress]);
 
   if (!HAS_MAPBOX_TOKEN) return <MapUnavailable />;
 

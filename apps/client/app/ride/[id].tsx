@@ -31,11 +31,13 @@ import { SkeletonCard } from '@tricigo/ui/Skeleton';
 import { useAuth } from '@/lib/useAuth';
 import { RateDriverCard } from '@/components/RateDriverCard';
 import { buildRideDetailRoute, rideDetailDuration, durationMinutes } from '@/lib/rideDetail';
+import { useShownAddress } from '@/lib/useShownAddress';
 
 export default function RideDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t } = useTranslation('rider');
   const { t: tc } = useTranslation('common');
+  const { shownAddress } = useShownAddress();
   const { isTablet } = useResponsive();
   const { userId } = useAuth();
   // R6-08: the ride detail listed only pickup → dropoff, without its stops.
@@ -276,8 +278,8 @@ export default function RideDetailScreen() {
         {/* Route */}
         <Card variant="outlined" padding="md" className="mb-4">
           <RouteSummary
-            pickupAddress={ride.pickup_address}
-            dropoffAddress={ride.dropoff_address}
+            pickupAddress={shownAddress(ride.pickup_address)}
+            dropoffAddress={shownAddress(ride.dropoff_address)}
             pickupLabel={t('ride.pickup')}
             dropoffLabel={t('ride.dropoff')}
             waypoints={stops}

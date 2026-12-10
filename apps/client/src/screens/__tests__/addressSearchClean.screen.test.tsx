@@ -45,6 +45,10 @@ async function streetLineArrived(latitude: number, longitude: number): Promise<v
   await flush();
 }
 
+// The geocoder spaces its calls 1.1 s apart, so on a fast machine a test waits
+// for the calls the ones before it left in the queue.
+vi.setConfig({ testTimeout: 30000 });
+
 let backend: FakeSupabase;
 
 beforeEach(async () => {

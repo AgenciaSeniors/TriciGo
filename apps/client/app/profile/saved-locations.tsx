@@ -13,7 +13,7 @@ import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { colors, darkColors } from '@tricigo/theme';
 import { customerService } from '@tricigo/api';
-import { getErrorMessage, triggerHaptic, trimNotes, ADDRESS_NOTES_MAX, cleanAddress, savedPlaceLabel } from '@tricigo/utils';
+import { getErrorMessage, triggerHaptic, trimNotes, ADDRESS_NOTES_MAX, savedPlaceLabel } from '@tricigo/utils';
 import { EmptyState } from '@tricigo/ui/EmptyState';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { useAuthStore } from '@/stores/auth.store';
@@ -24,6 +24,7 @@ import { ErrorState } from '@tricigo/ui/ErrorState';
 import type { CustomerProfile, SavedLocation } from '@tricigo/types';
 import type { GeoPoint } from '@tricigo/utils';
 import { ConfirmLocationScreen } from '@/components/ConfirmLocationScreen';
+import { useShownAddress } from '@/lib/useShownAddress';
 
 // Lazy-load map component (web only)
 let SavedLocationsMapWeb: React.ComponentType<{
@@ -42,6 +43,7 @@ if (Platform.OS === 'web') {
 
 export default function SavedLocationsScreen() {
   const { t } = useTranslation('common');
+  const { shownAddress } = useShownAddress();
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
   const user = useAuthStore((s) => s.user);
@@ -249,7 +251,7 @@ export default function SavedLocationsScreen() {
                     })}
                   </Text>
                   <Text variant="bodySmall" color="secondary">
-                    {cleanAddress(item.address) || t('location.no_address', { defaultValue: 'Punto en el mapa' })}
+                    {shownAddress(item.address)}
                   </Text>
                 </View>
                 <View className="flex-row items-center gap-3">
@@ -382,7 +384,7 @@ export default function SavedLocationsScreen() {
           <View className="flex-row items-center mt-3 p-3 rounded-lg bg-green-50">
             <Ionicons name="checkmark-circle" size={18} color="#16a34a" />
             <Text variant="bodySmall" className="ml-2 flex-1 text-green-700" numberOfLines={2}>
-              {selectedAddress.address}
+              {shownAddress(selectedAddress.address)}
             </Text>
           </View>
         )}

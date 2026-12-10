@@ -10,6 +10,7 @@ import { MAPBOX_TOKEN, HAS_MAPBOX_TOKEN } from '@/config/mapbox';
 import { MapUnavailable } from '@/components/MapUnavailable';
 import type { LocationPreset } from '@tricigo/utils';
 import type { NearbyVehicle, ServiceTypeSlug } from '@tricigo/types';
+import { useShownAddress } from '@/lib/useShownAddress';
 
 mapboxgl.accessToken = MAPBOX_TOKEN;
 
@@ -221,6 +222,7 @@ export default function BookingMap({
   onMapCenterChange,
 }: BookingMapProps) {
   const { t } = useTranslation('web');
+  const { shownAddress } = useShownAddress();
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const pickupMarkerRef = useRef<mapboxgl.Marker | null>(null);
@@ -674,7 +676,7 @@ export default function BookingMap({
               {centerAddressLoading ? (
                 <span style={{ color: '#888' }}>{t('book.detecting_address', { defaultValue: 'Detectando direcci\u00f3n...' })}</span>
               ) : centerAddress ? (
-                centerAddress
+                shownAddress(centerAddress)
               ) : (
                 <span style={{ color: '#888' }}>{t('book.detecting_address', { defaultValue: 'Detectando direcci\u00f3n...' })}</span>
               )}
