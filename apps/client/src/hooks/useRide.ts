@@ -713,7 +713,6 @@ export function useRideActions() {
           service_type: d.serviceType,
           payment_method: d.paymentMethod,
           has_promo: !!promoResult?.valid,
-          scheduled: true,
         });
         useRideStore.getState().resetDraft();
         setFlowStep('idle');

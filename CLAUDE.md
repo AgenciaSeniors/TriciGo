@@ -5167,14 +5167,21 @@ Un tag de GitHub o una versión `latest` se pueden mover después de que los rev
 - **Dependabot alerts está encendido desde el 2026-12-06**, solo con alertas, sin PRs automáticos. Cómo leerlas y clasificarlas: la sección anterior.
 - **Si un workflow de EAS falla en "Validating authenticated account" con `The bearer token is revoked`**, el `EXPO_TOKEN` del repo está revocado: crear uno nuevo en expo.dev y reemplazar el secret. Así fallaron los dos OTA del 2026-10-06.
 
-### Viajes programados y recurrentes en la web: cada uno con su interruptor (TG-132, 2026-12-10)
+### Viajes programados: el servidor abre la búsqueda a su hora (00739, TG-90 y TG-86, 2026-12-10)
 
-Las apps muestran los viajes programados como «Próximamente» (TG-86, TG-90). La web los dejaba pedir y los vendía en el inicio, la FAQ y las páginas del aeropuerto.
+Un viaje programado nace `searching`, igual que uno para ahora. Hasta la 00739, `dispatch_ride`, la conexión de un conductor y el reintento de cada minuto no miraban la hora, y un viaje para más tarde se ofrecía enseguida (pasó el 2026-11-22). Plan: `docs/superpowers/plans/2026-12-10-scheduled-rides.md`. Ensayo: `supabase/tests/00739/run.sh`.
 
-- **`scheduled_rides_enabled`** muestra «Programar viaje» en `/book`. Sin fila, con error o mientras carga, queda escondido. La 00042 lo creó en `true` y hasta TG-132 nadie lo leía: para que la casilla desaparezca hay que apagarlo en el panel (Settings → Feature flags).
-- **`recurring_rides_enabled`** muestra «Viajes recurrentes» en el menú del perfil y la descripción de `/profile/recurring-rides`, igual que en la app.
-- **Antes de volver a prender `scheduled_rides_enabled`:** la casilla acepta desde «ahora» (la app exige 15 minutos) y lee la hora en la zona del navegador, no en la de Cuba (`havanaLocalToUtcIso` de `@tricigo/utils`). Además hay que revisar que el redespacho no ofrezca un viaje programado antes de hora (TG-90).
-- Es un control de pantalla: un INSERT directo todavía puede crear un viaje programado, con el tope de 5 de la 00655.
+- **Una sola puerta:** mientras `rides.scheduled_notified` es `false`, la búsqueda está cerrada y `dispatch_ride` no ofrece nada (`deferred: 'scheduled_not_due'`). La abre solo `activate_scheduled_rides` (cron cada minuto), `platform_config.scheduled_search_lead_min` minutos antes de la hora (20), y pone `rides.search_started_at`. Es una marca y no una cuenta con la hora porque la apertura puede fallar: si el pasajero sigue en otro viaje, `rides_one_active_per_customer` no la deja.
+- **Un solo reloj:** todo lo que cuenta cuánto hace que se busca usa `_ride_search_started_at(rides)` en SQL y `searchStartedAtMs` en las apps, nunca `created_at` ni `scheduled_at` sueltos. Lo usan la alerta de soporte, «Sin chofer», la disculpa (00681), «Sube tu oferta» y el aviso «Conéctate».
+- **Antelación:** de 30 minutos a 7 días, en `rides_schedule_window` (DETAIL `schedule_too_soon` y `schedule_too_far`) y en `packages/utils/src/scheduleRide.ts`. Una prueba compara los límites y los textos de los dos.
+- **Avisos al pasajero:** `notify_scheduled_ride_riders()` (cron cada minuto, etiqueta `scheduled-ride-notice`) avisa una vez si llegó la hora sin conductor y una vez si el viaje se canceló porque nadie lo tomó. Quedan en `scheduled_ride_notices`.
+- **La hora es siempre la de Cuba:** `scheduleFromField` y `scheduleToField` para un `datetime-local`, `scheduleFromPicker` y `scheduleToPicker` para el selector del celular, que trabaja en la zona del teléfono, y `formatScheduledAt` para mostrarla. Nunca `new Date(valorDelCampo)`.
+- **El precio es el de la franja de esa hora** (`getLocalFareEstimate({ scheduled_at })`). Cambiar la hora borra los precios y el descuento calculados con la anterior.
+- **Un viaje que espera su hora no es el viaje activo:** `getActiveRide` lo saltea y `getScheduledRides` lo devuelve. Se ve y se cancela en Viajes (`ScheduledRideCard`, en la app y en la web).
+- **Interruptores:** `scheduled_rides_enabled` muestra «Programar viaje» en la app, en su versión web y en `/book`; sin fila o con error queda escondido. `recurring_rides_enabled` muestra «Viajes recurrentes» y sigue apagado: antes de prenderlo hay que darles precio (00655).
+- **Orden de despliegue:** 00714 y 00716, después 00739, el merge y el OTA del pasajero. La 00739 se niega a correr si alguna de sus 16 funciones no tiene el cuerpo esperado. Una migración que redefina alguna parte del cuerpo que deja la 00739, o ese camino vuelve a ignorar la hora.
+- **Cuerpos tras 00739** (md5): `dispatch_ride` `34599a36…`, `dispatch_searching_rides_for_driver` `6a2f7120…`, `retry_dispatch_expired_rides` `1899600a…`, `activate_scheduled_rides` `81540895…`, `notify_offline_drivers_for_searching_rides` `fdfce805…`, `notify_support_waiting_rides` `dedad26b…`, `admin_support_waiting_rides_v2` `94eae699…`, `_support_alert_text` `2c4e3e59…`, `_support_help_email` `0855cc85…`, `admin_offer_ride_to_driver` `082b3abd…`, `admin_assign_ride_to_driver` `f9b526b5…`, `_missed_rider_summary` `bce7b2e2…`, `grant_missed_ride_apologies` `9898fe15…`, `_fare_raise_error` `0427e6a3…`, `notify_ride_status_change` `eefb6e15…`, `cleanup_stale_active_rides` `6e32c08a…`.
+- **Estado:** sin aplicar en prod.
 
 ### Pruebas de pantallas: `@tricigo/screen-test` (2026-11-28)
 

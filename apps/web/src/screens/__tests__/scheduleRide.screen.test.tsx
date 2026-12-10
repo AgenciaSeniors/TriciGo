@@ -11,7 +11,7 @@
 import type { ReactNode } from 'react';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
-import { getButton, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { scheduleToField } from '@tricigo/utils';
 
@@ -119,6 +119,17 @@ describe('web /book, a ride for later', () => {
     const body = posted()[0]!.body as { scheduled_at: string; estimated_fare_cup: number };
     expect(scheduleToField(new Date(body.scheduled_at))).toBe(`${DAY}T03:30`);
     expect(body.estimated_fare_cup).toBe(2000);
+  });
+
+  it('a discount computed on the price of the previous hour goes', async () => {
+    backend.onPath('/rest/v1/rpc/validate_promo_code', () =>
+      json({ valid: true, promotion_id: '6f1f3c2a-8b4e-4a6f-9c0d-1e2f3a4b5c6f', code: 'DIEZ', type: 'percentage_discount', discount_amount: 125 }));
+    await bookButton();
+    await typeInto(getField('Ingresa tu código'), 'DIEZ');
+    await press(getButton('Aplicar'));
+    await waitFor(() => getButton('Quitar'), WAIT_MS);
+    await typeInto(field()!, `${DAY}T03:30`);
+    expect(() => getButton('Quitar')).toThrow();
   });
 
   it('an hour too close, or none, is said and not sent', async () => {
