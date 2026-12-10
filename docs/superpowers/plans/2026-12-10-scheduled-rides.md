@@ -65,24 +65,27 @@ Spanish, DETAIL `schedule_too_soon` / `schedule_too_far`. No installed app sends
 2026-05-30 (#297 removed the last picker), so the 15-minute check of those builds never runs; a web tab opened
 before the deploy gets the server's sentence.
 
-**Notices to the rider.** `notify_scheduled_ride_riders()`, its own cron job every minute, one push per ride and
-kind (`scheduled_ride_notices`, a lock table), by `cron_http_post` with the label `scheduled-ride-notice`:
-`late` at the hour with the search open and no driver, `canceled` when `searching_abandoned` closed it. Each ride
-in its own block; the run fails when none could be queued.
+**Notices to the rider.** `notify_scheduled_ride_riders()`, its own cron job every minute, one notice per ride and kind:
+`late` at the hour without a driver, once the search has been open for 5 minutes (it may open at the hour itself), and
+`canceled` when `searching_abandoned` closed it.
 
-`cron_http_post` only queues the request, so queued is not sent. The row keeps `request_id`, `attempts` and
-`settled_at`, and the next runs reconcile it with `net._http_response`:
+1. **The notice is written by the database.** The row of `scheduled_ride_notices` (a lock table, primary key ride and
+   kind) and the rider's inbox row (`notifications`) go in one transaction, so there is exactly one, whatever happens
+   to the push. Each ride has its own block.
+2. **The push goes with it** by `cron_http_post`, with the label `scheduled-ride-notice` and `push_only: true`.
+   `send-push` honours that flag only from the server and then does not touch the inbox, so a push can be sent again
+   without a second notice, also when the first request ends after the retry.
+3. **`cron_http_post` only queues**, so the next runs read the answer in `net._http_response`:
 
 | What came back | What happens |
 |---|---|
-| HTTP 2xx | settled. `send-push` writes the notice in the rider's inbox before it answers 200 (if that insert fails it is only logged, as for every push) |
-| any other status, a timeout, or no response 60 s after queuing | sent again, up to 3 attempts and 15 minutes after the first |
-| the same, but the notice is already in the inbox (`notifications`, by `ride_id` and `event`) | settled: the work was done and only the answer was lost |
-| `late` still pending and the ride already has a driver or is closed | settled without another attempt |
+| HTTP 2xx, and a phone accepted it or there was no phone | settled |
+| HTTP 2xx with `sent: 0` and `failed` above 0 | sent again |
+| any other status, or no answer after a minute | sent again |
+| 3 attempts, 15 minutes, or `late` for a ride that is no longer searching | settled without another attempt |
 
-A 200 whose body says `sent: 0, failed: 1` (Expo refused the push) is settled on purpose. The notice is in the inbox,
-a retry would write it there twice, and no other push of the app is retried after Expo refuses it. HTTP failures are
-also reported by `check_cron_http_failures`, through the label.
+A run in which nothing worked fails, so `check_cron_sql_failures` reports it. A run that wrote a notice never fails,
+because failing would undo the notice. HTTP failures also reach `check_cron_http_failures`, through the label.
 
 **Price.** The floor is the service's lowest minimum and the ceiling its most expensive band (00631), so the
 price of any band passes both. The snapshot's total is the ride's `estimated_fare_cup`: the number shown.
@@ -107,20 +110,21 @@ Opening the search before the hour lets a driver arrive before it. Today the wai
 button count from the arrival, so a rider who comes out on time could pay for the driver being early (5 free minutes,
 then 79 to 314 CUP per minute, at most 20), and a ride could be canceled as a no-show before its hour.
 
-**The early search is not published without one of these two, and Eduardo chooses:**
+**So the early search does not ship with 00739.** `scheduled_search_lead_min` is 0: the search opens at the hour, no
+driver can accept or arrive before it, and payments do not change. The rider waits after the hour, and an untaken ride
+is canceled 10 minutes later, as today.
 
-1. **Protection (recommended), with a lead of 20 minutes.** For a scheduled ride, both count from the later of the
-   arrival and the agreed hour, and stay empty without an arrival. Rides asked for now do not change.
-   - Server: the three callers of `_wait_charge_for` (`calculate_wait_charge`, `_active_ride_charge_preview`,
-     `admin_advance_active_ride`), which stays a pure function.
-   - Server, the verified no-show of `_driver_cancellation_assess` (00726, merged and not applied on 2026-12-10): if
-     00726 is applied by then, 00739 patches it; if not, 00726 is edited in this PR.
-   - Driver app: `WaitTimer` and `noShowButtonVisible` take the later of the two times. An installed app keeps
-     showing the button early until it updates; the charge is right from the first day, because the server computes it.
-2. **No early search:** `scheduled_search_lead_min` ships as 0. The search opens at the hour, so no driver can accept
-   or arrive before it. No code changes; the rider waits after the hour.
+**The early search needs its own migration, 00740, if Eduardo wants it (recommended).** It raises the lead to 20 and, in
+the same transaction, makes both count from the later of the arrival and the agreed hour. Without an arrival they stay
+empty, and rides asked for now do not change.
 
-It changes what people pay, so option 1 is not coded before his yes. Until then the migration carries 0.
+- Server: the three callers of `_wait_charge_for` (`calculate_wait_charge`, `_active_ride_charge_preview`,
+  `admin_advance_active_ride`), which stays a pure function, and the verified no-show of `_driver_cancellation_assess`.
+  That one comes from 00726, so 00740 needs it applied and stops without it. 00726 itself is not edited.
+- Driver app: `WaitTimer` and `noShowButtonVisible` take the later of the two times. An installed app keeps showing
+  the button early until it updates; the charge is right from the first day, because the server computes it.
+
+It changes what people pay, so it is not coded before his yes.
 
 ## Rehearsal
 
@@ -128,14 +132,15 @@ It changes what people pay, so option 1 is not coded before his yes. Until then 
 connects, no offer. Then every path, the opening at the lead, a rider on another ride, the limits, the clocks (the
 support list and the support page give the same wait), the second application, unknown bodies.
 
-- Notices: once each; a SQL error while queuing; a 502 that arrives later, sent again and then settled; a timeout
-  whose notice is already in the inbox, not sent again; a 200 with `sent: 0`, not sent again; no fourth attempt.
+- Notices: once each; the push cannot be queued and the notice stays; the inbox refuses the row and nothing is
+  recorded; a 502, sent again and then settled; no answer, sent again, and the first request ending later; a 200 that no
+  phone accepted; a 200 without phones; never a fourth push. Always one inbox row.
 - Cancellations: automatic (the new notice, not the generic one), by support with the default reason and with a
   written one (the generic push, once), and by the rider (as today).
-- With option 1: arrival 20 minutes early and pickup at the hour, no charge; pickup 10 minutes after the hour, 5
+- The lead ships as 0: no offer one minute before the hour, and the opening at the hour. The other cases run with 20.
+- 00740, if it is made: arrival 20 minutes early and pickup at the hour, no charge; pickup 10 minutes after the hour, 5
   billable minutes; arrival after the hour and a ride asked for now, as today; a no-show 5 minutes after an early
   arrival is not verified, and 5 minutes after the hour it is.
-- With lead 0: no offer one minute before the hour, and the opening at the hour.
 
 ## Risks
 
@@ -146,18 +151,19 @@ support list and the support page give the same wait), the second application, u
 | A path offers the ride early anyway | The gate is inside `dispatch_ride`, not in its callers |
 | A client opens its own search | `scheduled_notified` and `search_started_at` are forced on INSERT, and `rides_client_write_guard` (00634) rejects an UPDATE of either |
 | A production body is not the one patched | md5 before and after each patch; the migration is one transaction |
-| Two pushes for one cancellation, or none | The generic push is left out for exactly the case the new notice covers, and the notice is retried when its request fails |
+| Two pushes for one cancellation, or none | The generic push is left out for exactly the case the new notice covers, and the notice does not depend on the push |
 
 ## Deploy order
 
 1. 00738 (#1430), if it is not applied yet. 00739 stops without changing anything if 00714, 00716 or 00738 is missing.
-2. 00739, with the lead that Eduardo's choice gives.
-3. The merge, which publishes the web, and later the apps. They work without the new column: they fall back to
+2. `send-push`, with `push_only`. An older one would write each notice in the inbox a second time.
+3. 00739.
+4. The merge, which publishes the web, and later the apps. They work without the new column: they fall back to
    today's clock.
 
 ## Not decided here
 
-Which of the two release options, the weather surcharge of a ride for another day, and whether support may assign a
+The early search (00740), the weather surcharge of a ride for another day, and whether support may assign a
 driver before the search opens.
 
 ## Verification commands for the reviewer
@@ -184,12 +190,20 @@ node --test scripts/review-areas.test.mjs
 
 ## Plan review
 
-Work id `tg90-scheduled-rides-plan`. Round 1, on 0636cb08: blocked by three findings, with one reservation.
+Work id `tg90-scheduled-rides-plan`.
 
-- **B1, the early search could be published without protecting the agreed hour.** It is now a release condition with
-  two options, and the migration carries a lead of 0 until Eduardo chooses.
-- **B2, a queued push was taken for a sent one.** The notice now keeps its request and is reconciled and retried.
-  Retrying after Expo refuses the push was considered and left out, with the reason above.
-- **B3, the plan left the generic cancellation push out of more cases than the new notice covers.** The condition is
-  now written exactly, and the rehearsal covers support's cancellations.
-- **R1, the support page kept another clock.** It is patched too, on the body 00738 leaves.
+**Round 1, on 0636cb08: blocked** by three findings, with one reservation.
+
+- B1, the early search could be published without protecting the agreed hour.
+- B2, a queued push was taken for a sent one.
+- B3, the plan left the generic cancellation push out of more cases than the new notice covers. Fixed, and confirmed in
+  round 2.
+- R1, the support page kept another clock. It is patched too, on the body 00738 leaves.
+
+**Round 2, on 8ef927fb: not confirmed.** Two points were left, and both are fixed above without a third round. The code
+review judges them.
+
+- B1: the release condition was right, but the plan edited 00726, which is already on master. The protection is now a
+  migration of its own, 00740, and 00739 ships with a lead of 0.
+- B2: `send-push` answers 200 also when its inbox insert fails, and a slow first request plus a retry wrote the notice
+  twice. The database now writes the notice itself, and `send-push` only sends the push.

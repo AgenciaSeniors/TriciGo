@@ -44,7 +44,7 @@ export function ScheduledRideCard({ ride, onCanceled }: { ride: Ride; onCanceled
       <Text variant="bodySmall" color="secondary" className="mt-1 mb-3">
         {t('schedule.detail_body', {
           when: formatScheduledAt(ride.scheduled_at, i18n.language),
-          defaultValue: '{{when}}, hora de Cuba. Empezaremos a buscar conductor poco antes.',
+          defaultValue: '{{when}}, hora de Cuba. Te avisaremos cuando un conductor acepte.',
         })}
       </Text>
       <Button

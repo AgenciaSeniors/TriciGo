@@ -13,7 +13,7 @@
     "too_far": "You can schedule a ride up to 7 days ahead.",
     "done_title": "Ride scheduled",
     "done_msg": "{{when}}, Cuba time. You can see it or cancel it in Rides.",
-    "detail_body": "{{when}}, Cuba time. We will start looking for a driver shortly before.",
+    "detail_body": "{{when}}, Cuba time. We will tell you when a driver accepts.",
     "cancel": "Cancel ride",
     "cancel_ask": "Cancel this scheduled ride? It is free.",
     "cancel_keep": "No, keep it",

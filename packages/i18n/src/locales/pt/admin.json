@@ -1692,7 +1692,7 @@
     "missed_ride_auto_apology_since": "Desculpa automática desde",
     "missed_ride_auto_apology_since_help": "Data e hora (UTC) a partir das quais as desculpas automáticas são enviadas. Definida pela migração 00681; viagens anteriores não recebem nada.",
     "scheduled_search_lead_min": "Procurar motorista antes de uma viagem agendada (minutos)",
-    "scheduled_search_lead_min_help": "Minutos antes da hora em que uma viagem agendada começa a procurar motorista (padrão 20, até 120).",
+    "scheduled_search_lead_min_help": "Minutos antes da hora em que uma viagem agendada começa a procurar motorista (padrão 0, na hora da viagem; até 120).",
     "support_alert_after_s": "Avisar o suporte depois de (segundos)",
     "support_alert_after_s_help": "Segundos sem motorista depois dos quais a viagem entra no alerta do painel e o suporte recebe o push e o e-mail (padrão 60).",
     "support_offer_ttl_s": "Duração da oferta do suporte (segundos)",

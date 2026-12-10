@@ -13,7 +13,7 @@
     "too_far": "Puedes programar un viaje hasta con 7 días de anticipación.",
     "done_title": "Viaje programado",
     "done_msg": "{{when}}, hora de Cuba. Puedes verlo o cancelarlo en Viajes.",
-    "detail_body": "{{when}}, hora de Cuba. Empezaremos a buscar conductor poco antes.",
+    "detail_body": "{{when}}, hora de Cuba. Te avisaremos cuando un conductor acepte.",
     "cancel": "Cancelar viaje",
     "cancel_ask": "¿Cancelar este viaje programado? Es gratis.",
     "cancel_keep": "No, dejarlo",

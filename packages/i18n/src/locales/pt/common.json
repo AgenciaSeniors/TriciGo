@@ -13,7 +13,7 @@
     "too_far": "Você pode agendar uma viagem com até 7 dias de antecedência.",
     "done_title": "Viagem agendada",
     "done_msg": "{{when}}, hora de Cuba. Você pode vê-la ou cancelá-la em Viagens.",
-    "detail_body": "{{when}}, hora de Cuba. Começaremos a procurar motorista pouco antes.",
+    "detail_body": "{{when}}, hora de Cuba. Avisaremos quando um motorista aceitar.",
     "cancel": "Cancelar viagem",
     "cancel_ask": "Cancelar esta viagem agendada? É grátis.",
     "cancel_keep": "Não, manter",

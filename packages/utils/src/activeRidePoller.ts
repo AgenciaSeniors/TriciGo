@@ -36,8 +36,8 @@ export interface ActiveRideLike {
  * Is `ride` happening now, rather than booked for later?
  *
  * A scheduled ride is created with status 'searching' (tg_rides_normalize_scheduling)
- * long before its time. Until the server opens its search (20 minutes before by
- * default, 00739), its time comes, or a driver takes it, it is not a ride in
+ * long before its time. Until the server opens its search (scheduled_search_lead_min,
+ * 00739), its time comes, or a driver takes it, it is not a ride in
  * progress. getActiveRide already leaves it out; this holds for any other source.
  */
 export function isLiveActiveRide(ride: ActiveRideLike, now: number): boolean {

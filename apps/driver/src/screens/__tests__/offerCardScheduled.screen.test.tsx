@@ -1,5 +1,5 @@
 // The offer of a ride booked for later says its hour on Cuba's clock, whatever the
-// driver's phone zone (TG-90): the search opens 20 minutes before that hour.
+// driver's phone zone (TG-90): the search can open before that hour (scheduled_search_lead_min).
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Ride } from '@tricigo/types';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
