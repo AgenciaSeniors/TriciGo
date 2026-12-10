@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import { Suspense } from 'react';
 import localFont from 'next/font/local';
 import './globals.css';
 import { I18nProvider } from './providers';
@@ -11,6 +10,7 @@ import { siteMetadata } from '../lib/siteMetadata';
 import { DemoBanner } from '../components/DemoBanner';
 import { WebOfflineBanner } from '../components/WebOfflineBanner';
 import { ActiveRideBanner } from '../components/ActiveRideBanner';
+import { CookieConsent } from '../components/CookieConsent';
 
 // Self-hosted Montserrat (variable font, latin subset) instead of
 // next/font/google. The deployed standalone build was NOT baking the Google
@@ -52,13 +52,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           {/* The rider's ride in progress, from any page: closing /track/<id>
               no longer loses it. Inside I18nProvider for useAuth and t(). */}
           <ActiveRideBanner />
-          {/* Suspense boundary so pages that read useSearchParams() (login,
-              wallet, gift, corporate…) don't trigger the CSR-bailout build
-              error now that the whole site is server-rendered. Pages that don't
-              suspend (home, blog, transporte, legal) still render fully in the
-              static HTML. */}
-          <Suspense fallback={null}>{children}</Suspense>
+          {/* No Suspense boundary here (TG-16): above every page it made each
+              notFound() answer 200. The pages that read useSearchParams()
+              have their own boundary in their segment's layout.tsx, and
+              `next build` fails if one is missing. */}
+          {children}
           <WebFooter />
+          {/* The cookie banner; PostHog loads only after "Aceptar" (TG-16). */}
+          <CookieConsent />
         </I18nProvider>
       </body>
     </html>

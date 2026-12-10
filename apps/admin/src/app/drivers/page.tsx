@@ -32,6 +32,7 @@ import {
   X,
   Users,
 } from 'lucide-react';
+import { VEHICLE_TYPE_LABEL, labelFor } from '@/lib/labels';
 
 const PAGE_SIZE = 20;
 
@@ -184,7 +185,8 @@ export default function DriversPage() {
         ...d,
         name: d.users?.full_name ?? '',
         phone: d.users?.phone ?? '',
-        vehicle: d.vehicles?.[0] ? `${d.vehicles[0].type} — ${d.vehicles[0].plate_number}` : '',
+        vehicle: d.vehicles?.[0] ? `${labelFor(t, VEHICLE_TYPE_LABEL, d.vehicles[0].type)} · ${d.vehicles[0].plate_number}` : '',
+        status: t(STATUS_LABEL_KEYS[d.status]),
       })) as unknown as Record<string, unknown>[],
       [
         { key: 'name', label: t('drivers.col_name') },
@@ -426,7 +428,7 @@ export default function DriversPage() {
                           <div className="flex items-center gap-2">
                             <VIcon size={16} className="text-ink-subtle" />
                             <div>
-                              <div className="text-sm text-ink-muted capitalize">{vehicle.type}</div>
+                              <div className="text-sm text-ink-muted">{labelFor(t, VEHICLE_TYPE_LABEL, vehicle.type)}</div>
                               <div className="text-xs text-ink-muted">{vehicle.plate_number}</div>
                             </div>
                           </div>

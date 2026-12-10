@@ -24,12 +24,14 @@ import dynamic from 'next/dynamic';
 import { Gift, Plus, X } from 'lucide-react';
 import { partnerPlaceService, walletService, TRICIGO_CATEGORIES } from '@tricigo/api';
 import type { AdminPartnerPlace, AdminPartnerPlaceInput } from '@tricigo/api';
+import { useTranslation } from '@tricigo/i18n';
 import { getErrorMessage, reverseGeocodeStructured } from '@tricigo/utils';
 import AdminAddressSearch from '@/components/AdminAddressSearch';
 import PartnerPhotoInput from '@/components/PartnerPhotoInput';
 import { useToast } from '@/components/ui/AdminToast';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { formatAdminDate } from '@/lib/formatDate';
+import { POI_CATEGORY_LABEL, geoInputValue, labelFor, municipalityLabel } from '@/lib/labels';
 
 // Leaflet touches `window`; the admin already loads its maps this way
 // (see /live-map). Do not swap in mapbox-gl here.
@@ -58,6 +60,7 @@ const emptyForm: AdminPartnerPlaceInput = {
 };
 
 export default function PartnersPage() {
+  const { t } = useTranslation('admin');
   const { showToast } = useToast();
   const [rows, setRows] = useState<AdminPartnerPlace[]>([]);
   const [loading, setLoading] = useState(true);
@@ -156,7 +159,7 @@ export default function PartnersPage() {
     { id: 'name', header: 'Lugar', primary: true,
       cell: (p) => <span className="font-medium text-ink">{p.name}</span> },
     { id: 'municipality', header: 'Municipio', hideBelow: 'md',
-      cell: (p) => p.municipality ?? <span className="text-ink-subtle">—</span> },
+      cell: (p) => municipalityLabel(t, p.municipality) },
     { id: 'discount', header: 'Descuento', width: '120px',
       cell: (p) => (
         <span className="font-medium tabular-nums text-orange-700 dark:text-orange-600">
@@ -273,7 +276,7 @@ export default function PartnersPage() {
               <label className="text-sm text-ink">Categoría
                 <select className={INPUT_CLS} value={form.category}
                   onChange={(e) => setForm({ ...form, category: e.target.value })}>
-                  {TRICIGO_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                  {TRICIGO_CATEGORIES.map((c) => <option key={c} value={c}>{labelFor(t, POI_CATEGORY_LABEL, c)}</option>)}
                 </select>
               </label>
               <label className="text-sm text-ink">Descuento (%)
@@ -305,11 +308,11 @@ export default function PartnersPage() {
                   onChange={(e) => setForm({ ...form, address: e.target.value })} />
               </label>
               <label className="text-sm text-ink">Municipio
-                <input className={INPUT_CLS} value={form.municipality ?? ''}
+                <input className={INPUT_CLS} value={geoInputValue('municipality', form.municipality)}
                   onChange={(e) => setForm({ ...form, municipality: e.target.value })} />
               </label>
               <label className="text-sm text-ink">Provincia
-                <input className={INPUT_CLS} value={form.province ?? ''}
+                <input className={INPUT_CLS} value={geoInputValue('province', form.province)}
                   onChange={(e) => setForm({ ...form, province: e.target.value })} />
               </label>
               <label className="text-sm text-ink">Teléfono

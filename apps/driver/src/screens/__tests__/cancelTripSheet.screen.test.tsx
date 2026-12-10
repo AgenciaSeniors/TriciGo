@@ -1,0 +1,382 @@
+// ============================================================
+// The driver's "Cancelar viaje" sheet (00726, TG-64): the reasons, what cancelling does (from
+// preview_driver_cancellation), the text required for "Otro motivo", and what it sends.
+//
+// The confirmation carries the consequence the sheet showed (kind and minutes of pause) and the
+// server checks it with its own clock: the phone's clock never decides whether a verdict still
+// holds. The tests named "phone clock" run with the phone 25 s off the server, below the 30 s that
+// serverClock.ts corrects, so serverNowMs() is the phone's clock there (cross-review
+// pr1376-tg64-r3, B1).
+// ============================================================
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  advance, getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor,
+} from '@tricigo/screen-test/dom';
+import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+import { rideService } from '@tricigo/api';
+import { CancelTripSheet, PREVIEW_TIMEOUT_MS } from '@/components/trip/CancelTripSheet';
+import type { CancellationReasonCode } from '@tricigo/types';
+
+const D = { ns: 'driver' };
+let backend: FakeSupabase;
+const onConfirm = vi.fn();
+const onClose = vi.fn();
+
+function previewBody(req: { body: unknown }): Record<string, unknown> {
+  const reason = (req.body as { p_reason?: string }).p_reason;
+  if (reason === 'breakdown') {
+    return { kind: 'exempt_reason', counted: false, strike: null, pause_minutes: 0, grace_seconds: 120, window_days: 7 };
+  }
+  return { kind: 'counted', counted: true, strike: 1, pause_minutes: 15, pause_until: '2026-12-05T16:15:00Z',
+           grace_seconds: 120, window_days: 7 };
+}
+
+/** A grace verdict as the server sends it: when it ends, and how long it had left when it answered. */
+const grace = (endsAt: number, leftMs: number) => ({
+  kind: 'grace', counted: false, strike: null, pause_minutes: 0, grace_seconds: 120, window_days: 7,
+  changes_at: new Date(endsAt).toISOString(), changes_in_ms: leftMs,
+});
+
+const COUNTED = { kind: 'counted', counted: true, strike: 1, pause_minutes: 15, pause_until: '2026-12-05T16:15:00Z',
+                 grace_seconds: 120, window_days: 7, changes_at: null, changes_in_ms: null };
+
+/** A preview answer the test hands out when it wants. */
+function held() {
+  let give: (r: Response) => void = () => {};
+  const answer = new Promise<Response>((resolve) => { give = resolve; });
+  return { answer, give: (body: unknown) => give(json(body)) };
+}
+
+/** onConfirm through the real service and the fake server below, as the trip screen does. */
+const viaServer = vi.fn(async (reason: CancellationReasonCode, note: string | null, expected?: unknown) => {
+  try {
+    await (rideService.driverCancelRide as (...a: unknown[]) => Promise<unknown>)('ride-1', reason, note, expected);
+    return 'cancelled';
+  } catch (err) {
+    return (err as { code?: string }).code === 'DRIVER_CANCEL_VERDICT_CHANGED' ? 'verdict_changed' : 'failed';
+  }
+});
+
+/**
+ * The server side of driver_cancel_ride (00726): it recomputes the verdict with its own clock and,
+ * when the app sent the consequence it showed and that is not the verdict now, cancels nothing.
+ */
+function serverCancels(verdictNow: () => { kind: string; pause_minutes: number }) {
+  const cancelled: Record<string, unknown>[] = [];
+  backend.onPath('/rest/v1/rpc/driver_cancel_ride', (req) => {
+    const b = req.body as Record<string, unknown>;
+    const v = verdictNow();
+    if (b.p_expected_kind != null
+        && (b.p_expected_kind !== v.kind || Number(b.p_expected_pause_minutes ?? 0) !== v.pause_minutes)) {
+      return json({ error: 'verdict_changed', kind: v.kind, pause_minutes: v.pause_minutes });
+    }
+    cancelled.push(b);
+    return json({ success: true, rating_penalized: false, is_grace: true, cancel_count_24h: 0,
+      driver_cancellation: { kind: v.kind, counted: v.pause_minutes > 0, strike: 1, pause_minutes: v.pause_minutes,
+        pause_until: null, needs_review: false } });
+  });
+  return cancelled;
+}
+
+const cancelRequests = () => backend.requests.filter((r) => r.path.endsWith('/rpc/driver_cancel_ride'));
+const previewRequests = () => backend.requests.filter((r) => r.path.endsWith('/rpc/preview_driver_cancellation'));
+
+async function open(initialReason: CancellationReasonCode | null = null, confirm: (...a: never[]) => unknown = onConfirm) {
+  await renderScreen(CancelTripSheet, { visible: true, rideId: 'ride-1', initialReason, onClose, onConfirm: confirm as never });
+}
+
+beforeEach(() => {
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/rpc/preview_driver_cancellation', (req) => json(previewBody(req)));
+  onConfirm.mockReset();
+  onClose.mockReset();
+  viaServer.mockClear();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('driver cancel sheet', () => {
+  it('lists the reasons, without "El pasajero no apareció"', async () => {
+    await open();
+    for (const key of ['too_far', 'accepted_by_mistake', 'rider_asked', 'cant_find_rider', 'breakdown',
+      'safety', 'emergency', 'changed_plans', 'other']) {
+      expect(getButton(tr(`trip.cancel_reason_${key}`, D))).toBeTruthy();
+    }
+    expect(queryAllButtons(tr('trip.cancel_reason_no_show', D))).toHaveLength(0);
+  });
+
+  it('shows the pause before confirming and sends the reason, the text and the consequence it showed', async () => {
+    await open();
+    await press(getButton(tr('trip.cancel_reason_too_far', D)));
+
+    await waitFor(() => expect(screenText()).toContain('no recibirás ofertas durante 15 minutos'));
+    const req = backend.requests.find((r) => r.path.endsWith('/rpc/preview_driver_cancellation'));
+    expect(req?.body).toEqual({ p_ride_id: 'ride-1', p_reason: 'too_far' });
+
+    await typeInto(getField(tr('trip.cancel_note_label', D)), '  Estaba a 20 km  ');
+    await press(getButton(tr('trip.cancel_submit', D)));
+    expect(onConfirm).toHaveBeenCalledWith('too_far', 'Estaba a 20 km', { kind: 'counted', pause_minutes: 15 });
+  });
+
+  it('"Otro motivo" needs the text before it can send', async () => {
+    await open();
+    await press(getButton(tr('trip.cancel_reason_other', D)));
+    const submit = getButton(tr('trip.cancel_submit', D));
+    expect(isDisabled(submit)).toBe(true);
+    expect(screenText()).toContain(tr('trip.cancel_note_required', D));
+    await press(submit);
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    await typeInto(getField(tr('trip.cancel_note_label', D)), 'Se me pinchó la goma');
+    expect(isDisabled(getButton(tr('trip.cancel_submit', D)))).toBe(false);
+    await press(getButton(tr('trip.cancel_submit', D)));
+    expect(onConfirm).toHaveBeenCalledWith('other', 'Se me pinchó la goma', { kind: 'counted', pause_minutes: 15 });
+  });
+
+  it('an exempt reason says it does not stop offers, and sends without text', async () => {
+    await open();
+    await press(getButton(tr('trip.cancel_reason_breakdown', D)));
+    await waitFor(() => expect(screenText()).toContain(tr('trip.cancel_effect_exempt', D)));
+    await press(getButton(tr('trip.cancel_submit', D)));
+    expect(onConfirm).toHaveBeenCalledWith('breakdown', null, { kind: 'exempt_reason', pause_minutes: 0 });
+  });
+
+  it('when the preview cannot be read, says nothing about it and lets the driver cancel without a consequence to check', async () => {
+    backend.onPath('/rest/v1/rpc/preview_driver_cancellation', () => json({ error: 'ride_not_active' }));
+    await open();
+    await press(getButton(tr('trip.cancel_reason_changed_plans', D)));
+    await waitFor(() => expect(screenText()).not.toContain(tr('trip.cancel_effect_loading', D)));
+    expect(screenText()).not.toContain('no recibirás ofertas');
+    await press(getButton(tr('trip.cancel_submit', D)));
+    expect(onConfirm).toHaveBeenCalledWith('changed_plans', null, null);
+  });
+
+  it('the no-show button opens on that reason, with what the server will do', async () => {
+    await open('no_show');
+    await waitFor(() => expect(screenText()).toContain('no recibirás ofertas durante 15 minutos'));
+    expect(screenText()).toContain(tr('trip.cancel_reason_no_show', D));
+    expect(queryAllButtons(tr('trip.cancel_reason_too_far', D))).toHaveLength(0);
+    const req = backend.requests.find((r) => r.path.endsWith('/rpc/preview_driver_cancellation'));
+    expect(req?.body).toEqual({ p_ride_id: 'ride-1', p_reason: 'no_show' });
+    await press(getButton(tr('trip.cancel_submit', D)));
+    expect(onConfirm).toHaveBeenCalledWith('no_show', null, { kind: 'counted', pause_minutes: 15 });
+  });
+
+  it('asks again when the verdict changes by itself (the grace runs out)', async () => {
+    let calls = 0;
+    backend.onPath('/rest/v1/rpc/preview_driver_cancellation', () => {
+      calls += 1;
+      return calls === 1 ? json(grace(Date.now() + 200, 200)) : json(COUNTED);
+    });
+    await open();
+    await press(getButton(tr('trip.cancel_reason_too_far', D)));
+    await waitFor(() => expect(screenText()).toContain(tr('trip.cancel_effect_grace', D)));
+    await waitFor(() => expect(screenText()).toContain('no recibirás ofertas durante 15 minutos'), 5000);
+    expect(screenText()).not.toContain(tr('trip.cancel_effect_grace', D));
+    expect(calls).toBe(2);
+  });
+
+  it('cannot confirm while the verdict of the reason is still loading', async () => {
+    const preview = held();
+    backend.onPath('/rest/v1/rpc/preview_driver_cancellation', () => preview.answer);
+    await open();
+    await press(getButton(tr('trip.cancel_reason_too_far', D)));
+    expect(screenText()).toContain(tr('trip.cancel_effect_loading', D));
+    expect(isDisabled(getButton(tr('trip.cancel_submit', D)))).toBe(true);
+    await press(getButton(tr('trip.cancel_submit', D)));
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    preview.give(COUNTED);
+    await waitFor(() => expect(screenText()).toContain('no recibirás ofertas durante 15 minutos'));
+    expect(isDisabled(getButton(tr('trip.cancel_submit', D)))).toBe(false);
+    await press(getButton(tr('trip.cancel_submit', D)));
+    expect(onConfirm).toHaveBeenCalledWith('too_far', null, { kind: 'counted', pause_minutes: 15 });
+  });
+
+  it('drops the grace when it runs out and cannot confirm until the new verdict comes', async () => {
+    const second = held();
+    let calls = 0;
+    backend.onPath('/rest/v1/rpc/preview_driver_cancellation', () => {
+      calls += 1;
+      return calls === 1 ? json(grace(Date.now() + 300, 300)) : second.answer;
+    });
+    await open();
+    await press(getButton(tr('trip.cancel_reason_too_far', D)));
+    await waitFor(() => expect(screenText()).toContain(tr('trip.cancel_effect_grace', D)));
+    expect(isDisabled(getButton(tr('trip.cancel_submit', D)))).toBe(false);
+
+    await waitFor(() => expect(calls).toBe(2), 3000);
+    expect(screenText()).not.toContain(tr('trip.cancel_effect_grace', D));
+    expect(screenText()).toContain(tr('trip.cancel_effect_loading', D));
+    expect(isDisabled(getButton(tr('trip.cancel_submit', D)))).toBe(true);
+    await press(getButton(tr('trip.cancel_submit', D)));
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    second.give(COUNTED);
+    await waitFor(() => expect(screenText()).toContain('no recibirás ofertas durante 15 minutos'));
+    await press(getButton(tr('trip.cancel_submit', D)));
+    expect(onConfirm).toHaveBeenCalledWith('too_far', null, { kind: 'counted', pause_minutes: 15 });
+  });
+
+  it('a verdict that never comes counts as unknown after the timeout, and the driver can cancel', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-05T16:00:00Z') });
+    backend.onPath('/rest/v1/rpc/preview_driver_cancellation', () => new Promise<Response>(() => {}));
+    await open();
+    await press(getButton(tr('trip.cancel_reason_changed_plans', D)));
+    expect(isDisabled(getButton(tr('trip.cancel_submit', D)))).toBe(true);
+
+    await advance(PREVIEW_TIMEOUT_MS - 100);
+    expect(isDisabled(getButton(tr('trip.cancel_submit', D)))).toBe(true);
+    await advance(200);
+    expect(screenText()).not.toContain(tr('trip.cancel_effect_loading', D));
+    expect(screenText()).not.toContain('no recibirás ofertas');
+    await press(getButton(tr('trip.cancel_submit', D)));
+    expect(onConfirm).toHaveBeenCalledWith('changed_plans', null, null);
+  });
+
+  // ── The server keeps the promise (cross-review pr1376-tg64-r3, B1) ──────────────────────────────
+
+  it('phone clock 25 s behind: a grace that already ended on the server is not confirmed; the sheet asks again', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-05T16:00:00Z') });
+    const serverNow = () => Date.now() + 25_000; // under the 30 s serverClock.ts corrects
+    const graceEnds = serverNow() - 10_000; // ended on the server 10 s ago; 15 s ahead by the phone
+    const cancelled = serverCancels(() => (serverNow() < graceEnds
+      ? { kind: 'grace', pause_minutes: 0 } : { kind: 'counted', pause_minutes: 15 }));
+    let calls = 0;
+    backend.onPath('/rest/v1/rpc/preview_driver_cancellation', () => {
+      calls += 1;
+      // The first answer was computed 2 s before the grace ended and arrived late.
+      return calls === 1 ? json(grace(graceEnds, 2_000)) : json(COUNTED);
+    });
+    await open(null, viaServer);
+    await press(getButton(tr('trip.cancel_reason_too_far', D)));
+    expect(screenText()).toContain(tr('trip.cancel_effect_grace', D));
+
+    // The tap comes before the phone's clock reaches changes_at and before the sheet asks again.
+    expect(Date.now()).toBeLessThan(graceEnds);
+    await press(getButton(tr('trip.cancel_submit', D)));
+    await advance(0);
+
+    // The confirmation carried what the sheet showed, and the server refused it: nothing was cancelled.
+    expect(cancelRequests()[0]?.body).toMatchObject({ p_ride_id: 'ride-1', p_reason: 'too_far',
+      p_expected_kind: 'grace', p_expected_pause_minutes: 0 });
+    expect(cancelled).toHaveLength(0);
+    expect(await viaServer.mock.results[0]!.value).toBe('verdict_changed');
+
+    // The sheet stays open, asks again, and shows the new verdict with a word about the change.
+    await advance(0);
+    expect(calls).toBe(2);
+    expect(screenText()).toContain('no recibirás ofertas durante 15 minutos');
+    expect(screenText()).not.toContain(tr('trip.cancel_effect_grace', D));
+    expect(screenText()).toContain(tr('trip.cancel_verdict_changed', D));
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Confirming the new verdict goes through.
+    await press(getButton(tr('trip.cancel_submit', D)));
+    await advance(0);
+    expect(cancelRequests()[1]?.body).toMatchObject({ p_expected_kind: 'counted', p_expected_pause_minutes: 15 });
+    expect(cancelled).toHaveLength(1);
+  });
+
+  it('phone clock 25 s behind: the sheet asks again when the server said the verdict changes, not 25 s later', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-05T16:00:00Z') });
+    const serverNow = () => Date.now() + 25_000;
+    let calls = 0;
+    backend.onPath('/rest/v1/rpc/preview_driver_cancellation', () => {
+      calls += 1;
+      return calls === 1 ? json(grace(serverNow() + 5_000, 5_000)) : json(COUNTED);
+    });
+    await open();
+    await press(getButton(tr('trip.cancel_reason_too_far', D)));
+    expect(screenText()).toContain(tr('trip.cancel_effect_grace', D));
+    await advance(4_900);
+    expect(calls).toBe(1);
+    await advance(200);
+    expect(calls).toBe(2);
+    expect(screenText()).toContain('no recibirás ofertas durante 15 minutos');
+  });
+
+  it('phone clock 25 s ahead: a grace the server still keeps is shown and confirmed, without asking in a loop', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-05T16:00:00Z') });
+    const serverNow = () => Date.now() - 25_000;
+    const graceEnds = serverNow() + 5_000; // 20 s in the past by the phone's clock
+    const cancelled = serverCancels(() => (serverNow() < graceEnds
+      ? { kind: 'grace', pause_minutes: 0 } : { kind: 'counted', pause_minutes: 15 }));
+    let calls = 0;
+    backend.onPath('/rest/v1/rpc/preview_driver_cancellation', () => {
+      calls += 1;
+      return calls === 1 ? json(grace(graceEnds, 5_000)) : json(COUNTED);
+    });
+    await open(null, viaServer);
+    await press(getButton(tr('trip.cancel_reason_too_far', D)));
+    expect(screenText()).toContain(tr('trip.cancel_effect_grace', D));
+    expect(isDisabled(getButton(tr('trip.cancel_submit', D)))).toBe(false);
+    await advance(3_000);
+    expect(calls).toBe(1);
+
+    await press(getButton(tr('trip.cancel_submit', D)));
+    await advance(0);
+    expect(cancelRequests()[0]?.body).toMatchObject({ p_expected_kind: 'grace', p_expected_pause_minutes: 0 });
+    expect(cancelled).toHaveLength(1);
+    expect(await viaServer.mock.results[0]!.value).toBe('cancelled');
+  });
+
+  it('a tap after the phone slept past the grace: the server refuses it and the sheet shows the new verdict', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-05T16:00:00Z') });
+    let calls = 0;
+    backend.onPath('/rest/v1/rpc/preview_driver_cancellation', () => {
+      calls += 1;
+      return calls === 1 ? json(grace(Date.now() + 60_000, 60_000)) : json(COUNTED);
+    });
+    onConfirm.mockResolvedValueOnce('verdict_changed').mockResolvedValueOnce('cancelled');
+    await open();
+    await press(getButton(tr('trip.cancel_reason_too_far', D)));
+    expect(screenText()).toContain(tr('trip.cancel_effect_grace', D));
+
+    // The phone slept: the clock moved past changes_at and the timer has not run yet.
+    vi.setSystemTime(new Date('2026-12-05T16:02:00Z'));
+    await press(getButton(tr('trip.cancel_submit', D)));
+    expect(onConfirm).toHaveBeenCalledWith('too_far', null, { kind: 'grace', pause_minutes: 0 });
+    await advance(0);
+    expect(calls).toBe(2);
+    expect(screenText()).toContain('no recibirás ofertas durante 15 minutos');
+    expect(screenText()).toContain(tr('trip.cancel_verdict_changed', D));
+    await press(getButton(tr('trip.cancel_submit', D)));
+    expect(onConfirm).toHaveBeenLastCalledWith('too_far', null, { kind: 'counted', pause_minutes: 15 });
+    expect(onConfirm).toHaveBeenCalledTimes(2);
+  });
+
+  it('while the cancellation is being sent it cannot be sent again, and a changed verdict keeps the text', async () => {
+    let finish: (v: string) => void = () => {};
+    onConfirm.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    await open();
+    await press(getButton(tr('trip.cancel_reason_other', D)));
+    await typeInto(getField(tr('trip.cancel_note_label', D)), 'Se rompió la cadena');
+    await waitFor(() => expect(screenText()).toContain('no recibirás ofertas durante 15 minutos'));
+    await press(getButton(tr('trip.cancel_submit', D)));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+
+    const sending = getButton(tr('trip.cancel_sending', D));
+    expect(isDisabled(sending)).toBe(true);
+    await press(sending);
+    await press(getButton(tr('trip.cancel_other_reason', D)));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(screenText()).toContain(tr('trip.cancel_reason_other', D));
+
+    finish('verdict_changed');
+    await waitFor(() => expect(previewRequests()).toHaveLength(2));
+    await waitFor(() => expect(screenText()).toContain(tr('trip.cancel_verdict_changed', D)));
+    expect(getField(tr('trip.cancel_note_label', D)).value).toBe('Se rompió la cadena');
+  });
+
+  it('"Elegir otro motivo" goes back to the list', async () => {
+    await open();
+    await press(getButton(tr('trip.cancel_reason_rider_asked', D)));
+    await press(getButton(tr('trip.cancel_other_reason', D)));
+    expect(getButton(tr('trip.cancel_reason_too_far', D))).toBeTruthy();
+  });
+});

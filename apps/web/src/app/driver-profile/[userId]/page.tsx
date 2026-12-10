@@ -19,6 +19,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { authService, driverService, reviewService, getSupabaseClient } from '@tricigo/api';
 import type { User, DriverProfile, ReviewSummary, ReviewWithReviewer } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
+import { redirectToLogin } from '@/lib/loginReturn';
 
 function getRelativeDate(iso: string, t: (k: string, opts?: Record<string, unknown>) => string): string {
   const diff = Date.now() - new Date(iso).getTime();
@@ -60,7 +61,7 @@ export default function DriverProfilePage() {
   useEffect(() => {
     getSupabaseClient().auth.getSession().then(({ data: { session } }) => {
       if (!session?.user) {
-        router.replace('/login');
+        redirectToLogin(router);
         return;
       }
       setAuthed(true);
@@ -119,6 +120,7 @@ export default function DriverProfilePage() {
   if (authLoading || loading) {
     return (
       <main style={{ maxWidth: 640, margin: '0 auto', padding: '1.5rem 1rem' }}>
+        <h1 className="sr-only">{t('driver_profile.title', { defaultValue: 'Perfil del conductor' })}</h1>
         <WebSkeletonList count={4} />
       </main>
     );
@@ -129,6 +131,7 @@ export default function DriverProfilePage() {
   if (error || (!user && !driverProfile && !summary)) {
     return (
       <main style={{ maxWidth: 640, margin: '0 auto', padding: '1.5rem 1rem' }}>
+        <h1 className="sr-only">{t('driver_profile.title', { defaultValue: 'Perfil del conductor' })}</h1>
         <div style={{ textAlign: 'center', padding: '2rem 1rem', color: 'var(--text-secondary)' }}>
           {t('driver_profile.error', { defaultValue: 'No se pudo cargar el perfil del conductor.' })}
         </div>

@@ -105,6 +105,20 @@ describe('campaignService segments (00707)', () => {
     expect(mockRpc).toHaveBeenCalledWith('admin_segment_counts');
   });
 
+  it('audienceCount asks the server for the size of the list send-campaign uses (00735)', async () => {
+    mockRpc.mockResolvedValueOnce({ data: 57, error: null });
+    await expect(campaignService.audienceCount('by_city', 'driver', 'city-1')).resolves.toBe(57);
+    expect(mockRpc).toHaveBeenCalledWith('admin_campaign_audience_count', {
+      p_segment: 'by_city', p_audience: 'driver', p_city_id: 'city-1',
+    });
+  });
+
+  it('audienceCount falls back only when the function is missing: a refusal is an error', async () => {
+    mockRpc.mockResolvedValueOnce({ data: null, error: { code: '42501', message: 'No', details: 'segments_forbidden' } });
+    await expect(campaignService.audienceCount('all', 'customer')).rejects.toMatchObject({ code: 'SEGMENTS_FORBIDDEN' });
+    expect(mockRpc).toHaveBeenCalledTimes(1);
+  });
+
   it('segmentUsers asks for one page and returns its rows and the segment total', async () => {
     mockRpc.mockResolvedValueOnce({ data: [row(1, 40), row(2, 40)], error: null });
     const page = await campaignService.segmentUsers('never_rode', { limit: 20, offset: 20 });

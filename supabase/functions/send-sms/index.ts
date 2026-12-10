@@ -1,11 +1,12 @@
-// send-sms — internal-only SMS sender. Sends through _shared/sms.ts (D7
-// Networks only until TG-37 delivery 2; Twilio removed 2026-06-07). Used by
+// send-sms — internal-only SMS sender. Sends through _shared/sms.ts (D7 and
+// Digits Cloud, by platform_config.sms_routes; Twilio removed 2026-06-07). Used by
 // broadcast-emergency (SOS), the
 // trusted-contact auto-share trigger (tracking link), and other
 // server-side notifications. apikey === SUPABASE_SERVICE_ROLE_KEY.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { sendSms } from '../_shared/sms.ts';
 import { getServiceKey, isServiceKeyToken } from '../_shared/service-key.ts';
+import { normalizeSmsPhone } from '../_shared/sms-phone.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -30,11 +31,17 @@ Deno.serve(async (req) => {
 
     const supabase = createClient(Deno.env.get('SUPABASE_URL')!, serviceRoleKey);
 
+    // TG-85: the callers pass numbers as stored. A delivery recipient saved
+    // before #1354 and 00717 has 8 digits without +53, which D7 does not
+    // deliver: the providers get the international form (_shared/sms-phone.ts),
+    // and the log keeps the number that was texted.
+    const to = normalizeSmsPhone(String(phone));
+
     // ── Through _shared/sms.ts (the providers come from platform_config.sms_routes) ──
     // gsm7: true is the caller saying the text fits GSM-7 (see _shared/d7.ts). Anything else stays unicode.
     const result = await sendSms(
       {
-        phone,
+        phone: to,
         body,
         eventType: event_type || 'unknown',
         ...(gsm7 === true ? { dataCoding: 'text' as const } : {}),
@@ -44,7 +51,7 @@ Deno.serve(async (req) => {
 
     // Audit log. The legacy `twilio_sid` column stores the provider's request_id.
     await supabase.from('sms_log').insert({
-      user_id: user_id || null, phone, message_body: body,
+      user_id: user_id || null, phone: to, message_body: body,
       ride_id: ride_id || null, event_type: event_type || 'unknown',
       twilio_sid: result.requestId ?? null, status: result.ok ? 'sent' : 'failed',
     });

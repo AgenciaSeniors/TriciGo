@@ -9,7 +9,7 @@ import type { User, UserLevel, ReviewTagSummaryItem } from '@tricigo/types';
 import { getErrorMessage } from '@tricigo/utils';
 import { AdminBreadcrumb } from '@/components/ui/AdminBreadcrumb';
 import { formatAdminDate } from '@/lib/formatDate';
-import { USER_LEVEL_LABEL, labelFor } from '@/lib/labels';
+import { USER_LEVEL_LABEL, USER_ROLE_LABEL, labelFor } from '@/lib/labels';
 import { usePanelCan } from '@/lib/usePanelCan';
 import { isPanelRole } from '@tricigo/utils/adminPanelAccess';
 import { UserDetailReadOnly } from '@/components/panel/UserDetailReadOnly';
@@ -195,7 +195,7 @@ function AdminUserDetailPage() {
                 roleBadgeClasses[user.role] ?? 'bg-surface-sunken text-ink-muted'
               }`}
             >
-              {t(`users.role_${user.role}`, { defaultValue: user.role })}
+              {labelFor(t, USER_ROLE_LABEL, user.role)}
             </span>
             <span
               className={`inline-block px-3 py-1 rounded-full text-sm font-medium ${levelBadgeClasses[currentLevel]}`}

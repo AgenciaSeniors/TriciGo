@@ -3,7 +3,13 @@
 //
 // Every block names the same Organization by `@id`, so Google reads one
 // entity instead of four unrelated ones. The passenger app is declared for
-// both stores. Rendered by app/layout.tsx (site-wide blocks), the blog post
+// both stores.
+//
+// No LocalBusiness block (TG-16, 2026-12-05). Its only address was the
+// company's registered office in Brașov, Romania: a LocalBusiness says "this is
+// where customers find us", and for a service that runs in Cuba that told
+// Google the wrong place. The Organization keeps the legal address (it is the
+// operator's) and says where the service runs with areaServed. Rendered by app/layout.tsx (site-wide blocks), the blog post
 // page (Article) and /empresas (Service).
 // ============================================================
 
@@ -37,6 +43,7 @@ export const organizationJsonLd = {
   description: 'Plataforma de transporte urbano. Solicita triciclos, motos y autos de forma rápida y segura.',
   taxID: '54552055',
   address: ADDRESS,
+  areaServed: { '@type': 'Country', name: 'Cuba' },
   contactPoint: {
     '@type': 'ContactPoint',
     email: 'soporte@tricigo.com',
@@ -60,19 +67,6 @@ export const webSiteJsonLd = {
     target: { '@type': 'EntryPoint', urlTemplate: `${SITE}/blog?q={search_term_string}` },
     'query-input': 'required name=search_term_string',
   },
-};
-
-export const localBusinessJsonLd = {
-  '@context': 'https://schema.org',
-  '@type': 'LocalBusiness',
-  '@id': `${SITE}/#localbusiness`,
-  name: 'TriciGo',
-  legalName: 'MACH DIGITAL TECH S.R.L.',
-  url: SITE,
-  description: 'Servicio de transporte bajo demanda. Triciclos, motos y autos.',
-  address: ADDRESS,
-  parentOrganization: organizationRef,
-  priceRange: '$',
 };
 
 const APP_DESCRIPTION =
@@ -112,7 +106,7 @@ export const appJsonLd = [
 ];
 
 /** The blocks app/layout.tsx puts on every page. */
-export const siteJsonLd = [organizationJsonLd, webSiteJsonLd, localBusinessJsonLd, ...appJsonLd];
+export const siteJsonLd = [organizationJsonLd, webSiteJsonLd, ...appJsonLd];
 
 /**
  * The image of a blog post's Article: its cover, or the OG image the post
