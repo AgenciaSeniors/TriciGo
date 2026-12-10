@@ -15,8 +15,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
-import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
-import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { asScreenText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { installServerClock } from '@tricigo/api';
 import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
 import { formatArrivalTime, haversineDistance, setClockSource, type GeoPoint, type TripRoute } from '@tricigo/utils';
@@ -38,6 +38,8 @@ const DROPOFF = PLANNED[10]!;
 const driver = vi.hoisted(() => ({
   current: null as GeoPoint | null,
   listeners: new Set<() => void>(),
+  // The real hook, polling the fake backend. Set before rendering, never during a test.
+  real: false,
 }));
 const mapbox = vi.hoisted(() => ({ toPickupMin: 2, toDropoffMin: 12 }));
 
@@ -56,16 +58,18 @@ vi.mock('@/components/RideMapView', () => ({
 // `live` off: only the planned route answers, no live route from the driver.
 const routing = vi.hoisted(() => ({ available: true, live: true, none: { coordinates: null, distanceM: null, durationS: null, stops: [] } }));
 
-vi.mock('@/hooks/useDriverPosition', async () => {
+vi.mock('@/hooks/useDriverPosition', async (importOriginal) => {
   const React = await import('react');
+  const actual = await importOriginal<typeof import('@/hooks/useDriverPosition')>();
   const subscribe = (listener: () => void) => {
     driver.listeners.add(listener);
     return () => driver.listeners.delete(listener);
   };
   return {
-    useDriverPositionWithCache: () => {
+    useDriverPositionWithCache: (rideId: string | null) => {
+      if (driver.real) return actual.useDriverPositionWithCache(rideId);
       const position = React.useSyncExternalStore(subscribe, () => driver.current);
-      return { position, isCached: false, cachedAt: null };
+      return { position, isCached: false, cachedAt: null, isStale: false };
     },
     useDriverPosition: () => driver.current,
   };
@@ -211,6 +215,7 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
   driver.current = null;
+  driver.real = false;
   driver.listeners.clear();
   routing.available = true;
   routing.live = true;
@@ -221,12 +226,12 @@ beforeEach(async () => {
   await backend.signIn(RIDER);
 });
 
-async function startAt(status: string, position: GeoPoint) {
+async function startAt(status: string, position: GeoPoint | null) {
   driver.current = position;
   useRideStore.getState().setActiveRide(ride(status) as never);
   useRideStore.getState().setRideWithDriver(withDriver(status) as never);
   useRideStore.getState().setFlowStep('active');
-  await renderScreen(RideActiveView);
+  return renderScreen(RideActiveView);
 }
 
 describe('driver arriving and arrived at the pickup', () => {
@@ -363,20 +368,37 @@ describe('on a phone set an hour ahead (R9-04)', () => {
     setClockSource(null);
   });
 
-  it('a position from a moment ago is not "Posición desactualizada"; one from two minutes ago is', async () => {
-    await startAt('driver_en_route', { ...point(3), recordedAt: serverNow() - 5_000 } as GeoPoint);
-    await waitFor(() => expect(screenText()).toContain('min'), 3000);
-    expect(screenText()).not.toContain('Posición desactualizada');
+  // The driver's phone writes the time of each point; it may be an hour ahead as well.
+  it.each([['on time', 0], ['an hour ahead too', HOUR]])(
+    'with the driver %s, a position from a moment ago is not "Posición desactualizada"; one from two minutes ago is',
+    async (_name, driverAhead) => {
+      let receivedMs = serverNow() - 5_000;
+      const at = (ms: number) => new Date(ms).toISOString();
+      driver.real = true;
+      backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [ride('driver_en_route')]));
+      backend.onPath('/rest/v1/rpc/get_driver_position', () =>
+        json([{ ...point(3), heading: 0, speed: 0, recorded_at: at(receivedMs + driverAhead) }]));
+      backend.onPath('/rest/v1/ride_location_events', (req) => restRowsResponse(req, [{ received_at: at(receivedMs) }]));
 
-    await moveDriver({ ...point(2.9), recordedAt: serverNow() - 120_000 } as GeoPoint);
-    await waitFor(() => expect(screenText()).toContain('Posición desactualizada'), 3000);
-  }, 15_000);
+      const asked = () => backend.requests.filter((r) => r.path.startsWith('/rest/v1/ride_location_events')).length;
+      const recent = await startAt('driver_en_route', null);
+      await waitFor(() => expect(asked()).toBe(1), 5000);
+      await waitFor(() => expect(screenText()).toContain('~2 min'), 3000);
+      expect(screenText()).not.toContain('Posición desactualizada');
+      await recent.unmount();
+
+      receivedMs = serverNow() - 120_000;
+      await startAt('driver_en_route', null);
+      await waitFor(() => expect(screenText()).toContain('Posición desactualizada'), 5000);
+    },
+    20_000,
+  );
 
   it('the arrival time is the server\'s, not an hour later', async () => {
     mapbox.toDropoffMin = 9;
     await startAt('in_progress', point(3));
     await waitFor(() => expect(screenText()).toContain('~9 min'), 3000);
-    const at = (ms: number) => [0, 1].map((late) => formatArrivalTime(9, new Date(ms - late * 60_000)));
+    const at = (ms: number) => [0, 1].map((late) => asScreenText(formatArrivalTime(9, new Date(ms - late * 60_000))));
     expect(at(serverNow()).some((time) => screenText().includes(time))).toBe(true);
     expect(at(Date.now()).some((time) => screenText().includes(time))).toBe(false);
   }, 15_000);

@@ -18,7 +18,7 @@ import { isTripShared, shareRideLink } from '@/lib/sharedTrip';
 import { rideShareDeps } from '@/lib/rideShareDeps';
 import { forgetRideShareToken, rememberRideShareToken } from '@/lib/rideShareToken';
 import { useRideSharedMark } from '@/hooks/useRideSharedMark';
-import { incidentService, rideService, trustedContactService, getSupabaseClient, deliveryService, serverNowMs } from '@tricigo/api';
+import { incidentService, rideService, trustedContactService, getSupabaseClient, deliveryService } from '@tricigo/api';
 import type { DeliveryDetails } from '@tricigo/api';
 import type { RideSplit } from '@tricigo/types';
 import { useRideStore } from '@/stores/ride.store';
@@ -433,19 +433,10 @@ export function RideActiveView() {
     }
   }, [driverPosition, activeRide?.status]);
 
-  // Stale position detection (4.3) — position older than 60s. Based on the real
-  // GPS-fix timestamp (recordedAt) so a driver who goes offline mid-ride (the
-  // position freezes but isCached stays false after the first poll) still trips
-  // the banner. Falls back to the cached timestamp when there's no live recordedAt.
-  // The fix's time is compared with the server's clock, not this phone's: one set an
-  // hour ahead by hand called every position an hour old (R9-04). cachedAt is this
-  // phone's own time, so it is measured with this phone's clock.
-  const positionAgeMs = driverPosition?.recordedAt != null
-    ? serverNowMs() - driverPosition.recordedAt
-    : (driverPosState.isCached && driverPosState.cachedAt
-        ? Date.now() - new Date(driverPosState.cachedAt).getTime()
-        : null);
-  const positionIsStale = positionAgeMs != null ? positionAgeMs > 60_000 : false;
+  // Stale position (4.3): more than a minute old. The hook knows which clock each time
+  // came from and checks it every second, so a driver who goes offline mid-ride trips
+  // the banner even if nothing else redraws this screen.
+  const positionIsStale = driverPosState.isStale;
 
   // `waypoints` state is declared earlier (near the useRoutePolyline
   // call) so the route hook sees them. Only the add-stop UI state

@@ -11,7 +11,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
-import { renderScreen, screenText } from '@tricigo/screen-test/dom';
+import { asScreenText, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { formatArrivalTime, setClockSource } from '@tricigo/utils';
 import { installServerClock, noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
 import { useTripProgress } from '../useTripProgress';
@@ -47,8 +47,8 @@ describe('useTripProgress arrival time', () => {
 
   it("uses the server's clock when the phone's clock is an hour ahead", async () => {
     await renderScreen(Probe);
-    const expected = formatArrivalTime(10, new Date(SERVER_NOW));
-    const phoneBased = formatArrivalTime(10, new Date(PHONE_NOW));
+    const expected = asScreenText(formatArrivalTime(10, new Date(SERVER_NOW)));
+    const phoneBased = asScreenText(formatArrivalTime(10, new Date(PHONE_NOW)));
     expect(expected).not.toBe(phoneBased);
     expect(screenText()).toContain(`arrival:${expected}`);
     expect(screenText()).not.toContain(phoneBased);
@@ -58,6 +58,6 @@ describe('useTripProgress arrival time', () => {
     resetServerClock();
     noteServerDate(new Date(PHONE_NOW).toUTCString(), PHONE_NOW);
     await renderScreen(Probe);
-    expect(screenText()).toContain(`arrival:${formatArrivalTime(10, new Date(PHONE_NOW))}`);
+    expect(screenText()).toContain(`arrival:${asScreenText(formatArrivalTime(10, new Date(PHONE_NOW)))}`);
   });
 });
