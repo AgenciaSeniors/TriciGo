@@ -15,12 +15,17 @@
 //   - mixed: the rider pays wallet_amount_cup from the balance and the rest in
 //     cash; the credit gets the wallet part less the commission.
 //   - corporate: the company pays; the credit gets the fare less the commission.
-//   - a promo code: the server pays the driver what the ride would have left
-//     without the rider's promo discount (00481): (fare before the promo + wait)
-//     less its commission. The difference comes from platform_promotions to the
-//     driver's credit. The shared-ride discount is not covered.
+//   - a promo code (00481) or a partner-place discount (00560): the server pays
+//     the driver what the ride would have left without the discount: (fare
+//     before the discount + wait) less its commission. The difference comes from
+//     platform_promotions to the driver's credit. The shared-ride discount is not
+//     covered.
 //   - a tip goes whole to the driver's credit (add_tip).
 // The commission is ROUND(fare × rate), the fare being what the rider pays.
+// After completion the exact commission is the server's (complete_ride_and_pay's
+// answer): a company with a lower rate, or a rate changed since the ride was
+// created, makes the live rate wrong. Without it the commission and what stays
+// are still estimates, even on a closed ride.
 //
 // Before completion every figure is an estimate: the wait at the pickup is
 // added only at completion, a stop added during the trip and the rider's raise
@@ -39,6 +44,8 @@ export interface DriverPaymentView {
   kind: DriverPaymentKind;
   /** True only once the server fixed the amounts (final_fare_cup on a closed ride). */
   fixed: boolean;
+  /** True when the commission (and so what stays) is the server's, not one from the live rate. */
+  commissionExact: boolean;
   /** What the rider pays for the ride (the fare), in CUP. */
   fareCup: number;
   /** What the driver collects from the rider in cash, in CUP. */
@@ -64,6 +71,10 @@ export interface DriverPaymentInput {
   discount_amount_cup?: number | null;
   shared_ride_discount_cup?: number | null;
   promo_code_id?: string | null;
+  /** A partner-place discount (00559); the server covers it like a promo (00560). */
+  partner_discount_cup?: number | null;
+  /** A company account: the rider confirms "Ya terminé" even on a cash ride (00697). */
+  corporate_account_id?: string | null;
   wallet_ratio?: number | null;
   wallet_amount_cup?: number | null;
   cash_amount_cup?: number | null;
@@ -100,6 +111,15 @@ function whole(n: number | null | undefined): number {
   return Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
 }
 
+/**
+ * ROUND of a positive amount the way Postgres rounds a numeric: half away from
+ * zero on the decimal value. A double can sit a hair under the half
+ * (100 × 0.145 = 14.4999…), where Math.round alone would round down.
+ */
+export function roundLikeServer(x: number): number {
+  return Math.round(Number(x.toFixed(6)));
+}
+
 /** A rate the server would use: 0, a negative or 1 and above fall back to 15 % (00494). */
 export function validCommissionRate(rate: number | null | undefined): number {
   const value = Number(rate);
@@ -118,9 +138,10 @@ function promoCover(
 ): number {
   const shared = whole(ride.shared_ride_discount_cup);
   const promoDiscount = Math.max(whole(ride.discount_amount_cup) - shared, 0);
-  if (promoDiscount <= 0 || ride.promo_code_id == null) return 0;
+  const covered = ride.promo_code_id != null || whole(ride.partner_discount_cup) > 0;
+  if (promoDiscount <= 0 || !covered) return 0;
   const grossNoPromo = Math.max(whole(ride.estimated_fare_cup) - shared, 0) + waitCup;
-  const driverShould = grossNoPromo - Math.round(grossNoPromo * rate);
+  const driverShould = grossNoPromo - roundLikeServer(grossNoPromo * rate);
   return Math.max(driverShould - driverEarnings, 0);
 }
 
@@ -145,14 +166,17 @@ export function driverPaymentView(
   const rate = validCommissionRate(commissionRate);
   const fixed = phase === 'closed' && ride.final_fare_cup != null;
 
+  // A discount can take the whole fare (a 100 % promo): the rider pays nothing and the driver
+  // still has the cover, so only a ride with no estimate has nothing to say.
+  if (!fixed && whole(ride.estimated_fare_cup) <= 0) return null;
   const fareCup = fixed
     ? whole(ride.final_fare_cup)
     : Math.max(whole(ride.estimated_fare_cup) - whole(ride.discount_amount_cup), 0);
-  if (!fixed && fareCup <= 0) return null;
 
-  const commissionCup = fixed && ride.commission_amount != null
+  const commissionExact = fixed && ride.commission_amount != null;
+  const commissionCup = commissionExact
     ? Math.min(whole(ride.commission_amount), fareCup)
-    : Math.round(fareCup * rate);
+    : roundLikeServer(fareCup * rate);
   const earnings = fareCup - commissionCup;
   const waitCup = fixed ? whole(ride.wait_time_charge_cup) : 0;
   const promoCup = promoCover(ride, rate, earnings, waitCup);
@@ -172,7 +196,7 @@ export function driverPaymentView(
       walletCup = fareCup - cashCup;
     } else {
       const ratio = Math.min(Math.max(Number(ride.wallet_ratio) || 0, 0), 1);
-      walletCup = Math.round(fareCup * ratio);
+      walletCup = roundLikeServer(fareCup * ratio);
       cashCup = fareCup - walletCup;
     }
   }
@@ -181,6 +205,7 @@ export function driverPaymentView(
     phase,
     kind,
     fixed,
+    commissionExact,
     fareCup,
     cashCup,
     walletCup,
