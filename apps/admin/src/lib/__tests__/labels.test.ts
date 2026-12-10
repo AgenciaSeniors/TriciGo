@@ -72,6 +72,8 @@ describe('label maps', () => {
     expect(labels.labelFor(t, labels.AUDIT_ACTION_LABEL, 'update_platform_config')).toBe('Cambió ajuste de plataforma');
     expect(labels.labelFor(t, labels.AUDIT_ACTION_LABEL, 'support_assign_ride')).toBe('Asignó viaje a un conductor');
     expect(labels.labelFor(t, labels.AUDIT_TARGET_LABEL, 'platform_config')).toBe('Ajuste de plataforma');
+    expect(labels.labelFor(t, labels.AUDIT_ACTION_LABEL, 'review_driver_cancellation')).toBe('Revisó cancelación de conductor');
+    expect(labels.labelFor(t, labels.AUDIT_TARGET_LABEL, 'driver_cancellation')).toBe('Cancelación de conductor');
   });
 });
 
