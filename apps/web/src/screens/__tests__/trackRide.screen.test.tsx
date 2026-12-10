@@ -48,6 +48,7 @@ import RideDetailPage from '@/app/rides/[id]/page';
 import DisputePage from '@/app/rides/[id]/dispute/page';
 import LostItemPage from '@/app/rides/[id]/lost-item/page';
 import ChatPage from '@/app/chat/[rideId]/page';
+import { forgetRideShared } from '@/lib/rideShare';
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -220,7 +221,11 @@ describe('sharing the ride', () => {
     Object.defineProperty(navigator, 'share', { value: share, configurable: true });
     Object.defineProperty(navigator, 'clipboard', { value: writeText ? { writeText } : undefined, configurable: true });
   }
-  beforeEach(() => { row = ride({ share_token: TOKEN }); });
+  beforeEach(() => {
+    row = ride({ share_token: TOKEN });
+    // The browser remembers a share, also between tests.
+    forgetRideShared(RIDE_ID);
+  });
   afterEach(() => browser(undefined, undefined));
 
   it('opens the share sheet of the phone', async () => {
@@ -237,6 +242,27 @@ describe('sharing the ride', () => {
     await renderScreen(TrackRidePage);
     await press(await waitFor(() => getButton(web('track.share_ride'))));
     await waitFor(() => getByText(URL_SHARED));
+  });
+
+  it('that link can be revoked without trusted contacts, and leaves the screen', async () => {
+    backend.onPath('/rest/v1/rides', (req) => {
+      if (req.method === 'PATCH') row = { ...row, ...(req.body as object) };
+      return restRowsResponse(req, [row]);
+    });
+    const refuse = async () => { throw new DOMException('no gesture', 'NotAllowedError'); };
+    browser(refuse, refuse);
+    await renderScreen(TrackRidePage);
+    const shareButton = await waitFor(() => getButton(web('track.share_ride')));
+    // Nobody has the link yet.
+    expect(queryAllButtons(web('track.stop_sharing'))).toHaveLength(0);
+    await press(shareButton);
+    await waitFor(() => getByText(URL_SHARED));
+
+    await press(await waitFor(() => getButton(web('track.stop_sharing'))));
+    await waitFor(() => expect(calls('/rest/v1/rides', 'PATCH').map((r) => r.body))
+      .toEqual([{ share_token: null, share_token_expires_at: null }]));
+    await waitFor(() => expect(queryAllByText(URL_SHARED)).toHaveLength(0));
+    expect(queryAllButtons(web('track.stop_sharing'))).toHaveLength(0);
   });
 });
 

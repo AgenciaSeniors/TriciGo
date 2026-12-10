@@ -337,6 +337,8 @@ export default function TrackRidePage() {
     // An update queued before this one (a read that answered while the revoke
     // was on its way) comes first, so its link goes too.
     setRide(withoutShareToken);
+    // The link left on screen to copy by hand no longer opens the trip.
+    setShareProblem(null);
     fetchRide();
   }, [shareReads, fetchRide]);
   const tripShare = useTripShare({ rideId, shareToken: ride?.share_token, userId, onRevoked: onShareRevoked });
@@ -367,7 +369,12 @@ export default function TrackRidePage() {
         setShareCopied(true);
         setTimeout(() => setShareCopied(false), 2000);
       }
-      if (result === 'failed') setShareProblem({ url });
+      if (result === 'failed') {
+        // The rider copies the link by hand, so it counts as shared: without the
+        // mark there was no "Dejar de compartir".
+        tripShare.markShared();
+        setShareProblem({ url });
+      }
     } finally {
       setSharing(false);
     }
@@ -872,19 +879,19 @@ export default function TrackRidePage() {
               during the trip (parity con TripProgressBar móvil; useTripProgress
               proyecta el GPS del conductor sobre la polyline → % monótono). */}
           {tripProgress.isActive && (
-            <div style={{ position: 'absolute', bottom: 'var(--track-map-overlay-bottom, 16px)', left: 16, right: 16, background: 'rgba(255,255,255,0.96)', backdropFilter: 'blur(8px)', borderRadius: 12, padding: '0.7rem 0.9rem', boxShadow: '0 4px 16px rgba(0,0,0,0.18)' }}>
+            <div style={{ position: 'absolute', bottom: 'var(--track-map-overlay-bottom, 16px)', left: 16, right: 16, background: 'var(--bg-card)', borderRadius: 12, padding: '0.7rem 0.9rem', boxShadow: '0 4px 16px rgba(0,0,0,0.18)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 6 }}>
-                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#111' }}>
+                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                   {tripProgress.progressPercent >= 100
                     ? t('track.progress_arrived', { defaultValue: 'Llegando al destino' })
                     : t('track.progress_en_route', { defaultValue: 'En camino al destino' })}
                 </span>
-                <span style={{ fontSize: '0.74rem', color: '#555' }}>
+                <span style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
                   {tripProgress.distanceRemainingKm} km
                   {tripProgress.etaMinutes != null && tripProgress.etaMinutes > 0 ? ` · ~${tripProgress.etaMinutes} min` : ''}
                 </span>
               </div>
-              <div style={{ height: 6, borderRadius: 999, background: 'rgba(0,0,0,0.1)', overflow: 'hidden' }}>
+              <div style={{ height: 6, borderRadius: 999, background: 'var(--switch-off)', overflow: 'hidden' }}>
                 <div style={{ height: '100%', width: `${tripProgress.progressPercent}%`, background: 'var(--primary, #FF4D00)', borderRadius: 999, transition: 'width 0.5s ease' }} />
               </div>
             </div>
