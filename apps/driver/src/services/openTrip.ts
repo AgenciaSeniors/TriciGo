@@ -1,5 +1,5 @@
 // ============================================================
-// TriciGo — the trips whose end this driver has not seen yet (TG-76)
+// TriciGo — the trips this driver has not closed yet (TG-76)
 // ============================================================
 //
 // The trip on screen lives in memory. If the app is closed while a trip is open, and the trip ends
@@ -8,13 +8,12 @@
 // which ones they were, so useDriverRideInit can read how each ended and tell the driver: the summary with
 // the amount to collect, or why the trip left.
 //
-// A trip is written when it comes on screen and dropped when the driver has SEEN how it ended: the summary
-// in front of him (TripCompleteView), the notice said with the app in the foreground, or his own answered
-// cancellation. Knowing it in memory is not enough: the poll also runs in the background, and the process
-// can die there.
+// A trip is written when it comes on screen. A charged one stays until the driver closes its summary, and
+// nothing else takes it out: not the app in the background, not a new trip, not a restart. One that ended
+// without a charge leaves when its notice was said with the app in the foreground, or with his own answered
+// cancellation.
 //
-// It is a list because another trip can come before he sees the end of the last one (support assigns it):
-// the new one must not take its place. Each account has its own: another driver can sign in on this phone.
+// It is a list because another trip can come before he closes the last one (support assigns it). Each account has its own: another driver can sign in on this phone.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -50,7 +49,7 @@ async function write(driverId: string, trips: OpenTrip[]): Promise<void> {
   else await AsyncStorage.removeItem(storageKey(driverId));
 }
 
-/** This trip came on the driver's screen. The ones before it are kept until he sees how they ended. */
+/** This trip came on the driver's screen. The ones before it stay. */
 export function rememberOpenTrip(driverId: string, rideId: string): Promise<void> {
   return inOrder(async () => {
     const before = (await read(driverId)).filter((t) => t.rideId !== rideId);
@@ -58,7 +57,7 @@ export function rememberOpenTrip(driverId: string, rideId: string): Promise<void
   }, undefined);
 }
 
-/** The driver has seen how this trip ended. */
+/** The driver closed this trip's summary, or was told why it left. */
 export function forgetOpenTrip(driverId: string, rideId: string): Promise<void> {
   return inOrder(async () => {
     const trips = await read(driverId);
@@ -67,7 +66,7 @@ export function forgetOpenTrip(driverId: string, rideId: string): Promise<void> 
   }, undefined);
 }
 
-/** The trips whose end the driver has not seen, the oldest first. */
+/** The trips the driver has not closed, the oldest first. */
 export function getOpenTrips(driverId: string): Promise<OpenTrip[]> {
   return inOrder(() => read(driverId), []);
 }

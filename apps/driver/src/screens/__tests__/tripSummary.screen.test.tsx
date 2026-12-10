@@ -15,6 +15,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Toast from 'react-native-toast-message';
+import { router } from 'expo-router';
 import type { Ride } from '@tricigo/types';
 import { advance, flush, getButton, press, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import {
@@ -22,25 +23,6 @@ import {
 } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
-// The home tab stays mounted while the driver is on another one: `tab.focused` says which is in front.
-const tab = vi.hoisted(() => ({ focused: true, changed: new Set<() => void>() }));
-vi.mock('expo-router', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('expo-router')>();
-  const { useEffect } = await import('react');
-  return {
-    ...actual,
-    useFocusEffect: (effect: () => void | (() => void)) => useEffect(() => {
-      let cleanup: void | (() => void);
-      const run = () => {
-        if (typeof cleanup === 'function') cleanup();
-        cleanup = tab.focused ? effect() : undefined;
-      };
-      run();
-      tab.changed.add(run);
-      return () => { tab.changed.delete(run); if (typeof cleanup === 'function') cleanup(); };
-    }, [effect]),
-  };
-});
 vi.mock('@react-native-community/netinfo', () => ({
   default: { addEventListener: vi.fn(() => vi.fn()), fetch: vi.fn(async () => ({ isConnected: true })) },
 }));
@@ -181,10 +163,6 @@ async function appInFront(inFront: boolean): Promise<void> {
   });
   await settle();
 }
-async function homeTabInFront(inFront: boolean): Promise<void> {
-  await act(async () => { tab.focused = inFront; for (const run of [...tab.changed]) run(); });
-  await settle();
-}
 async function openTrip(overrides: Partial<Ride> = {}) {
   server = ride(overrides);
   const screen = await renderScreen(App);
@@ -219,7 +197,7 @@ beforeEach(async () => {
   await __resetPendingTripStep();
   useDriverRideStore.setState(useDriverRideStore.getInitialState(), true);
   signIn();
-  tab.focused = true;
+  vi.mocked(router.push).mockClear();
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/driver_heartbeat', () => json(null));
@@ -370,7 +348,7 @@ describe('the app was closed before it knew how the trip ended', () => {
     expect(summaries).toBe(1);
   });
 
-  it('a summary the driver already saw is not shown again', async () => {
+  it('a summary the driver closed is not shown again', async () => {
     const first = await openTrip();
     for (const path of FINISH_PATHS) {
       backend.onPath(path, () => {
@@ -381,6 +359,8 @@ describe('the app was closed before it knew how the trip ended', () => {
     await press(getButton(FINISH));
     await settle();
     expect(summaryOnScreen()).toBe(true);
+    await press(getButton(CLOSE));
+    await settle();
     await reopen(first);
     await advance(60_000);
     expect(summaries).toBe(1);
@@ -514,7 +494,7 @@ describe('a trip that did not end in a charge says its own notice, once', () => 
   });
 });
 
-describe('told means seen: cross-review round 1', () => {
+describe('a charged trip stays pending until its summary is closed (cross-review round 1)', () => {
   const RIDE_B = '88888888-8888-4888-8888-888888888888';
   /** Several rides on the server, by id. */
   function serveRides(rides: Record<string, Ride>): void {
@@ -544,11 +524,13 @@ describe('told means seen: cross-review round 1', () => {
     expect(summaryOnScreen()).toBe(true);
     expect(screenText()).toMatch(/2[.,\s]?974/);
     expect(summaries).toBe(1);
+    await press(getButton(CLOSE));
+    await settle();
     await reopen(second);
     expect(summaryOnScreen()).toBe(false);
   });
 
-  it('F1: found out in the background, seen on coming back: not shown again', async () => {
+  it('F1: seen and not closed, a restart brings it back; closed, it does not', async () => {
     const first = await openTrip();
     await finishWithLostAnswer();
     await appInFront(false);
@@ -556,23 +538,12 @@ describe('told means seen: cross-review round 1', () => {
     await advance(10_000);
     await appInFront(true);
     expect(summaryOnScreen()).toBe(true);
-    await reopen(first);
-    await advance(35_000);
-    expect(summaryOnScreen()).toBe(false);
-  });
-
-  it('F1: with another tab in front the summary is not seen yet either', async () => {
-    const first = await openTrip();
-    await finishWithLostAnswer();
-    await homeTabInFront(false);
-    offline = false;
-    await advance(10_000);
-    expect(useDriverRideStore.getState().activeTrip?.status).toBe('completed');
-    await first.unmount();
-    tab.focused = true;
-    const second = await reopen({ unmount: async () => {} });
+    const second = await reopen(first);
     expect(summaryOnScreen()).toBe(true);
+    await press(getButton(CLOSE));
+    await settle();
     await reopen(second);
+    await advance(35_000);
     expect(summaryOnScreen()).toBe(false);
   });
 
@@ -641,6 +612,23 @@ describe('told means seen: cross-review round 1', () => {
     await settle();
     expect(summaryOnScreen()).toBe(false);
     expect(summaries).toBe(2);
+  });
+
+  it('F2: with the new ride on screen, a notice says what to collect of the last one and opens it, once', async () => {
+    const first = await openTrip();
+    await finishWithLostAnswer({ ...CHARGED, payment_method: 'mixed', cash_amount_cup: 1174 } as Partial<Ride>);
+    offline = false;
+    serveRides({ a: server!, b: ride({ id: RIDE_B, status: 'in_progress', version: 20 } as Partial<Ride>) });
+    vi.mocked(Toast.show).mockClear();
+    await reopen(first);
+    await advance(30_000);
+    const told = vi.mocked(Toast.show).mock.calls.map(([o]) => o as { text1?: string; text2?: string; onPress?: () => void })
+      .filter((o) => o.text1 === tr('trip.previous_trip_title', D));
+    expect(told).toHaveLength(1);
+    expect(told[0]!.text2).toMatch(/1[.,\s]?174/);
+    expect(useDriverRideStore.getState().activeTrip?.id).toBe(RIDE_B);
+    told[0]!.onPress!();
+    expect(router.push).toHaveBeenCalledWith(`/trip/${RIDE_ID}`);
   });
 
   it('F2: support replaces the charged ride while the app is open: its summary comes after the next one', async () => {

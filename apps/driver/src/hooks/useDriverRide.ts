@@ -1,10 +1,11 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { Alert, AppState } from 'react-native';
+import { router } from 'expo-router';
 import i18next from 'i18next';
 import Toast from 'react-native-toast-message';
 import { attemptOfferLaunch } from '@/lib/offerLaunch';
 import { rideService, driverService, locationService, notificationService, presenceService, executeOrQueue, getOnlineStatus, logRideValidationEvent, ACCEPT_PREFLIGHT_TIMEOUT_MS } from '@tricigo/api';
-import { triggerHaptic, playSound, logger, mapLogger, isNetworkError, haversineDistance, formatTime } from '@tricigo/utils';
+import { formatCUP, triggerHaptic, playSound, logger, mapLogger, isNetworkError, haversineDistance, formatTime } from '@tricigo/utils';
 import { demoteBgLocationToOnline, stopBgLocationTracking } from '@/services/locationBackgroundTask';
 import {
   initStatusTransitionBuffer,
@@ -221,6 +222,14 @@ function clearAcceptAttempt(rideId: string): void {
   if (i >= 0) acceptAttemptedRideIds.splice(i, 1);
 }
 
+/** Earlier charged trips already said with another trip on screen, in this run of the app. */
+const toldChargeIds = new Set<string>();
+
+/** This driver's trip, charged: completed, or completed and then disputed by the passenger before he saw it. */
+function isChargedTo(row: Ride, driverId: string): boolean {
+  return row.driver_id === driverId && (row.status === 'completed' || (row.status === 'disputed' && !!row.completed_at));
+}
+
 /** Say that a ride appeared on screen without the driver accepting an offer. */
 function announceAssignedRide(): void {
   lastAssignedNoticeAt = Date.now();
@@ -260,13 +269,13 @@ export function useDriverRideInit() {
 
     /**
      * The server has no active trip for this driver, and the app had this one: on screen, or kept because
-     * he has not seen how it ended (services/openTrip). The one way a trip ends on the app's side when the
+     * he has not closed it (services/openTrip). The one way a trip ends on the app's side when the
      * driver's own action did not say so, whoever finds out first: the poll, the sync (the app coming back,
      * the profile changing, which the charge itself does) or the app opening again. It reads how the trip
      * ended and tells the driver once: the summary with what the server charged (TG-76: the sync used to take the
      * ride off without reading it, and the summary was lost), or why the trip left. Told means seen: in the
      * background the ride leaves the screen and its GPS, and the notice waits for him (the app coming back
-     * runs the sync). The summary is dropped from the list by the summary itself (useSummarySeen).
+     * runs the sync). A summary stays pending until he closes it (clearCompletedTrip).
      *
      * Returns the ride when it is this driver's again (released and given back between the two reads,
      * 00686), for the caller to put on screen.
@@ -297,8 +306,7 @@ export function useDriverRideInit() {
       if (typeof row?.version === 'number' && typeof screen?.version === 'number' && row.version <= screen.version) return null;
 
       const mine = row?.driver_id === driverId;
-      // Charged: completed, or completed and then disputed by the passenger before the driver saw it.
-      if (row && mine && (row.status === 'completed' || (row.status === 'disputed' && row.completed_at))) {
+      if (row && isChargedTo(row, driverId)) {
         // The driver's own "Finalizar" is travelling: what advanceStatus stores is richer (it comes from
         // complete_ride_and_pay's answer).
         if (store.isAdvancing) return null;
@@ -319,7 +327,7 @@ export function useDriverRideInit() {
       }
 
       // He went on with another trip since: a notice now would read as that one's. Only a charge is still
-      // news for him. The next one he has not seen, if any, goes now.
+      // news for him. The next one he has not closed, if any, goes now.
       if (replaced) {
         await forgetOpenTrip(driverId, rideId);
         void checkUnseenTrips();
@@ -357,7 +365,7 @@ export function useDriverRideInit() {
       return null;
     }
 
-    /** With nothing on screen, the sync tells the driver how the next trip he has not seen ended. */
+    /** With nothing on screen, the sync tells the driver how the next trip he has not closed ended. */
     async function checkUnseenTrips(): Promise<void> {
       if ((await getOpenTrips(profile!.id)).length === 0) return;
       if (mounted && isAccountSignedIn(profile!.id) && !useDriverRideStore.getState().activeTrip) void checkActive();
@@ -370,9 +378,39 @@ export function useDriverRideInit() {
     keepOpenTrip(useDriverRideStore.getState().activeTrip);
     const offTripChange = useDriverRideStore.subscribe(({ activeTrip: now }, { activeTrip: before }) => {
       if (now?.id === before?.id) return;
-      if (now) keepOpenTrip(now);
+      if (now) { keepOpenTrip(now); earlierChargeToTell = true; }
       else if (AppState.currentState === 'active') void checkUnseenTrips();
     });
+
+    /**
+     * Another trip is on screen and an earlier one was charged with its summary still to close: say what to
+     * collect, with a tap to its detail. The full summary comes when this trip ends. Once per trip and run
+     * of the app; a read that fails is tried again on the next tick.
+     */
+    let earlierChargeToTell = true;
+    async function tellEarlierCharge(): Promise<void> {
+      // After "Soporte te asignó un viaje", which came with the new trip: a toast replaces the last one.
+      if (!earlierChargeToTell || AppState.currentState !== 'active' || Date.now() - lastAssignedNoticeAt < 6_000) return;
+      const owner = tripOwner(profile!.id, useDriverRideStore.getState().activeTrip?.id ?? null);
+      const earlier = (await getOpenTrips(owner.driverId)).find((t) => t.replaced && !toldChargeIds.has(t.rideId));
+      if (!earlier) { earlierChargeToTell = false; return; }
+      const row = await driverService.getTripById(earlier.rideId);
+      if (!mounted || !ownsTrip(owner) || AppState.currentState !== 'active') return;
+      toldChargeIds.add(earlier.rideId);
+      if (!row || !isChargedTo(row, owner.driverId)) return;
+      const cash = row.payment_method === 'cash' ? row.final_fare_cup : row.payment_method === 'mixed' ? row.cash_amount_cup : null;
+      const amount = formatCUP(cash ?? row.final_fare_cup ?? 0);
+      triggerHaptic('warning');
+      Toast.show({
+        type: 'info',
+        text1: i18next.t('driver:trip.previous_trip_title', { defaultValue: 'Viaje anterior completado' }),
+        text2: cash != null
+          ? i18next.t('driver:trip.previous_trip_collect', { amount, defaultValue: 'Cobra {{amount}} en efectivo. Toca para ver el detalle.' })
+          : i18next.t('driver:trip.previous_trip_total', { amount, defaultValue: 'Total: {{amount}}. Toca para ver el detalle.' }),
+        visibilityTime: 15_000,
+        onPress: () => { Toast.hide(); router.push(`/trip/${row.id}`); },
+      });
+    }
 
     // One retry waiting at a time, whoever asked for it.
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -583,6 +621,7 @@ export function useDriverRideInit() {
       }
       // What the screen had applied when this tick's reads left: an answer older than that does
       // not undo it (TG-96).
+      tellEarlierCharge().catch(() => { /* the next tick tries again */ });
       const owner = tripOwner(profile.id, localTrip.id);
       try {
         let fresh = await driverService.getActiveTrip(profile.id);
@@ -1780,7 +1819,7 @@ export function useDriverRideActions() {
     channelRef.current?.unsubscribe();
     channelRef.current = null;
     activeChannelIdRef.current = null;
-    // He closed it: seen, also if the summary had no time to say so (useSummarySeen).
+    // The only thing that ends a charged trip for the app (TG-76).
     const { activeTrip, setActiveTrip } = useDriverRideStore.getState();
     if (driverId && activeTrip) void forgetOpenTrip(driverId, activeTrip.id);
     setActiveTrip(null);

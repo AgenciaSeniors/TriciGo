@@ -34,7 +34,6 @@ import { walletService, rideService } from '@tricigo/api';
 import type { RideWithRider } from '@tricigo/types';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { useDriverRideActions } from '@/hooks/useDriverRide';
-import { useSummarySeen } from '@/hooks/useSummarySeen';
 import { useDriverStore } from '@/stores/driver.store';
 import { midnightEmber } from '@tricigo/theme';
 import { RiderRatingSheet } from '../RiderRatingSheet';
@@ -45,7 +44,6 @@ export function TripCompleteView() {
   const activeTrip = useDriverRideStore((s) => s.activeTrip);
   const driverProfile = useDriverStore((s) => s.profile);
   const { clearCompletedTrip } = useDriverRideActions();
-  useSummarySeen(driverProfile?.id, activeTrip?.status === 'completed' ? activeTrip.id : null);
   const [commissionRate, setCommissionRate] = useState(0.15);
   const [rideWithRider, setRideWithRider] = useState<RideWithRider | null>(null);
   const [showRating, setShowRating] = useState(true);
