@@ -13,6 +13,8 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN CREATE ROLE service_role NOLOGIN BYPASSRLS; END IF;
 END
 $roles$;
+-- Roles belong to the cluster: in CI another rehearsal may have created this one without it.
+ALTER ROLE service_role BYPASSRLS;
 GRANT CREATE, USAGE ON SCHEMA public TO postgres;
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 
