@@ -875,6 +875,8 @@
   "gift": {
     "title": "Send a gift",
     "your_balance": "Your balance",
+    "balance_load_error": "We couldn't load your balance. Please try again.",
+    "code_load_error": "We couldn't load your code. Please try again.",
     "find_recipient": "Who's the gift for?",
     "by_code": "Code",
     "by_phone": "Phone",
