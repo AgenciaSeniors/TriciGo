@@ -187,7 +187,7 @@ export function SafetySheet({
           />
           <Text variant="h3" className="text-white text-center font-bold" style={{ zIndex: 1 }}>
             {sosHolding
-              ? tr('ride.sos_holding', { defaultValue: 'Mantenga...' })
+              ? tr('ride.sos_holding', { defaultValue: 'Mantén…' })
               : tr('ride.sos_full')}
           </Text>
         </Pressable>

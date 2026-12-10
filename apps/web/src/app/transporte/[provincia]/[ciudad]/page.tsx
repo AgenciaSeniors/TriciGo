@@ -1,5 +1,5 @@
 // Per-city local-SEO landing page. Server-rendered with unique copy, plus
-// Service (areaServed = city), BreadcrumbList (4 levels) and FAQPage JSON-LD.
+// Service (areaServed = city) and BreadcrumbList (4 levels) JSON-LD.
 // Targets city-level searches like "transporte en Santiago de Cuba" /
 // "pedir un triciclo en Trinidad". Nested under the province for hierarchy.
 
@@ -53,7 +53,11 @@ export async function generateMetadata({
   if (!city) return { title: 'Ciudad no encontrada', robots: { index: false } };
   const url = `${SITE}/transporte/${city.provinceSlug}/${city.citySlug}`;
   // No "| TriciGo" here — the root layout's title template appends it.
-  const title = `Transporte en ${city.cityName} (${city.provinceName}) — Triciclos, motos y autos`;
+  // The province goes only when it adds something (not "Pinar del Río, Pinar del
+  // Río") and fits: over 32 characters here, the <title> passes 80 (TG-127).
+  const withProvince = `${city.cityName}, ${city.provinceName}`;
+  const place = city.cityName === city.provinceName || withProvince.length > 32 ? city.cityName : withProvince;
+  const title = `Transporte en ${place}: moto, triciclo y auto`;
   return {
     title,
     description: city.content.metaDescription,
@@ -103,21 +107,10 @@ export default async function CityPage({
     ],
   };
 
-  const faqJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'FAQPage',
-    mainEntity: city.content.faqs.map((f) => ({
-      '@type': 'Question',
-      name: f.q,
-      acceptedAnswer: { '@type': 'Answer', text: f.a },
-    })),
-  };
-
   return (
     <main style={{ maxWidth: 820, margin: '0 auto', padding: '3rem 1.5rem' }}>
       <JsonLd data={serviceJsonLd} />
       <JsonLd data={breadcrumbJsonLd} />
-      <JsonLd data={faqJsonLd} />
 
       {/* Breadcrumb */}
       <nav aria-label="Migas" style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', marginBottom: '1.25rem' }}>

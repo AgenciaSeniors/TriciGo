@@ -1242,6 +1242,21 @@ describe('search RPC proximity (Bug 1a — never fall back to Havana center)', (
     expect(body.lng).toBeNull();
   });
 
+  it('searchPoisSupabase takes the Plus code and the country out of our own addresses, and keeps every name (TG-105)', async () => {
+    const rows = [
+      { name: '212 Cafe', address: '4JQJ+8WQ, Calle Concordia, esquina, Escobar, La Habana, Cuba', municipality: 'Centro Habana', province: 'La Habana' },
+      { name: '1830', address: '4JQW+48 Havana, Cuba', municipality: 'La Habana Vieja', province: 'La Habana' },
+      { name: '508 San José', address: null, municipality: null, province: null },
+    ];
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify(rows.map((r) => ({ ...r, latitude: 20.35, longitude: -74.5 }))), { status: 200 })) as unknown as typeof fetch;
+    const out = await searchPoisSupabase('parqueTg105', null, 6);
+    expect(out.map((r) => [r.place_name, r.address, r.full_address, r.addressNeedsStreet ?? false])).toEqual([
+      ['212 Cafe', 'Calle Concordia, esquina, Escobar, La Habana, Centro Habana, La Habana', 'Calle Concordia, esquina, Escobar, La Habana, Centro Habana, La Habana', false],
+      ['1830', 'Cerca de Havana, La Habana Vieja, La Habana', 'Cerca de Havana, La Habana Vieja, La Habana', true],
+      ['508 San José', '508 San José', '', false],
+    ]);
+  });
+
   it('searchPoisSupabase forwards an explicit non-Havana proximity unchanged', async () => {
     const spy = stubRpc();
     await searchPoisSupabase('parqueHolguin', { latitude: 20.8872, longitude: -76.2631 }, 6);

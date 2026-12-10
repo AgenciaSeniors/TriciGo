@@ -386,3 +386,15 @@ export function utcIsoToHavanaLocal(iso: string): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${p.y}-${pad(p.mo)}-${pad(p.d)}T${pad(p.h)}:${pad(p.mi)}`;
 }
+
+/**
+ * The hour (0–23) on Cuba's clock at an instant, whatever the phone's time zone; null for an
+ * unreadable instant. `new Date(x).getHours()` reads the phone's zone, which is often not Cuba's
+ * (a phone set to another country, or Havana's tzdata during the 2026–27 summer-time extension):
+ * "Actividad por hora" put QA Triciclo's 2pm trips at 3pm (TG-97).
+ */
+export function havanaHourOf(at: Date | number | string): number | null {
+  const instant = at instanceof Date ? at : new Date(at);
+  if (!Number.isFinite(instant.getTime())) return null;
+  return havanaWallClock(instant).h;
+}

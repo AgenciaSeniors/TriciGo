@@ -4,10 +4,12 @@ import { isFinishAwaitingRider, playSound, triggerHaptic } from '@tricigo/utils'
 import i18next from 'i18next';
 import Toast from 'react-native-toast-message';
 import { useDriverRideStore } from '@/stores/ride.store';
+import { ownsTrip, tripOwner } from '@/stores/tripOwner';
 import { useDriverStore } from '@/stores/driver.store';
 import { withServerCompletion } from '@/utils/completedTrip';
 import { unbindBgLocationFromRide } from './useDriverRide';
 import { FINISH_TIMEOUT_MS, finishRideFailure, withFinishTimeout, type FinishRidePhase } from './finishRidePhase';
+import { REREAD_TIMEOUT_MS, describeError, withActionTimeout } from '@/utils/rideActionOutcome';
 
 export type { FinishRidePhase } from './finishRidePhase';
 
@@ -29,9 +31,11 @@ export function useFinishRide() {
   // Only the driver's own request: a background poll in flight must not swallow a tap on the
   // banner (seen on the emulator, where a poll took 16 s and the first tap did nothing).
   const tapInFlightRef = useRef(false);
-  // A tap that arrives while a background poll is in flight runs right after it.
+  // A tap that arrives while a background poll is in flight, or while a step travels (the automatic
+  // resend of a dropped one holds the button up to 10 s), runs right after it.
   // Tied to the ride it was tapped on: it never runs against another ride.
   const queuedRef = useRef<{ rideId: string; cashFallback: boolean } | null>(null);
+  const runQueuedRef = useRef<() => void>(() => {});
   const mountedRef = useRef(true);
   const closedRideRef = useRef<string | null>(null);
 
@@ -67,7 +71,8 @@ export function useFinishRide() {
   const finishWith = useCallback(async (cashFallback: boolean, fromPoll = false) => {
     const local = useDriverRideStore.getState().activeTrip;
     const state = useDriverRideStore.getState();
-    if (!local || state.isAdvancing || state.isDriverCanceling
+    const driverId = useDriverStore.getState().profile?.id;
+    if (!local || !driverId || state.isDriverCanceling
         || ['completed', 'canceled', 'disputed'].includes(local.status)) {
       // A queued tap that finds the ride already closed must not leave the buttons busy.
       if (!fromPoll && !inFlightRef.current) {
@@ -76,7 +81,7 @@ export function useFinishRide() {
       }
       return;
     }
-    if (inFlightRef.current) {
+    if (inFlightRef.current || state.isAdvancing) {
       if (!fromPoll) {
         queuedRef.current = { rideId: local.id, cashFallback };
         tapInFlightRef.current = true;
@@ -90,7 +95,71 @@ export function useFinishRide() {
       tapInFlightRef.current = true;
       setBusy(true);
     }
-    const isCurrent = () => mountedRef.current && useDriverRideStore.getState().activeTrip?.id === local.id;
+    // Who the finish is for, and what the screen had applied when it left: its answer, or the
+    // read-back, goes on screen only if it is newer (TG-96).
+    const owner = tripOwner(driverId, local.id, { kind: 'finish', n: state.beginAttempt('finish') });
+    const isCurrent = () => mountedRef.current && ownsTrip(owner);
+    // The ride is completed on the server: from the RPC's answer, or from the read-back below.
+    const showCompleted = (completed: typeof local) => {
+      useDriverRideStore.getState().applyServerTrip(completed, owner, { partial: true });
+      const shown = useDriverRideStore.getState().activeTrip;
+      // Something newer than this answer is on screen (it never moves the screen back).
+      if (shown?.id !== local.id || shown.status !== 'completed') return;
+      // Mirror normal completion: keep the on-shift heartbeat and send the receipt without blocking.
+      unbindBgLocationFromRide(driverId);
+      notificationService.sendRideReceipt(local.id, local.customer_id)
+        .catch((error: unknown) => console.warn('[Receipt] email failed:', error));
+      triggerHaptic('success');
+      playSound('trip_completed');
+      setPhase('idle');
+      setVisible(false);
+      closedRideRef.current = local.id;
+    };
+    /**
+     * TG-76: the call failed or had no answer in FINISH_TIMEOUT_MS, but the server may have done it
+     * (seen on 2026-12-06: "Sin conexión" with the trip already charged). Read the ride before
+     * saying so. True when the read-back explained the outcome. It never calls the server again:
+     * a second driver_finish_ride on a completed ride would answer ride_changed, never charge.
+     */
+    const settleFromServer = async (): Promise<boolean> => {
+      let row: Awaited<ReturnType<typeof driverService.getTripById>> = null;
+      try {
+        row = await withActionTimeout(driverService.getTripById(local.id), REREAD_TIMEOUT_MS);
+      } catch (rereadErr: unknown) {
+        console.warn('[FinishRide] read-back failed:', describeError(rereadErr));
+        return false;
+      }
+      if (!row || !isCurrent()) return false;
+      if (row.status === 'completed') {
+        showCompleted({
+          ...withServerCompletion(local, row),
+          finished_via: row.finished_via ?? local.finished_via,
+          version: row.version,
+        });
+        return true;
+      }
+      if (row.status === 'canceled' || row.status === 'disputed') {
+        Toast.show({
+          type: 'info',
+          text1: i18next.t('driver:trip.finish_ride_closed', { defaultValue: 'Este viaje ya se cerró' }),
+        });
+        closedRideRef.current = local.id;
+        setVisible(false);
+        setPhase('idle');
+        return true;
+      }
+      if (isFinishAwaitingRider(row)) {
+        const asked = Date.parse(row.finish_requested_at ?? '');
+        cashAtRef.current = Math.max(
+          (Number.isFinite(asked) ? asked : Date.now()) + CASH_AFTER_MS,
+          serverCashAtRef.current,
+        );
+        setCashAvailable(Date.now() >= cashAtRef.current);
+        setPhase('awaiting_rider');
+        return true;
+      }
+      return false;
+    };
     try {
       let expectedStatus = local.status;
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -111,26 +180,19 @@ export function useFinishRide() {
             return;
           }
 
-          // Mirror normal completion: keep the on-shift heartbeat and send the receipt without blocking.
-          unbindBgLocationFromRide(useDriverStore.getState().profile?.id);
-          notificationService.sendRideReceipt(local.id, local.customer_id)
-            .catch((error: unknown) => console.warn('[Receipt] email failed:', error));
-          triggerHaptic('success');
-          playSound('trip_completed');
           // Payment fields come from the RPC even if the summary refresh fails or is stale.
           const completedAt = new Date().toISOString();
-          useDriverRideStore.getState().updateActiveTrip({
+          showCompleted({
             ...withServerCompletion(local, { ...result, completed_at: completedAt }),
             finished_via: result.finished_via,
+            // driver_finish_ride_versioned reads it after the charge (00731; without it, as before).
+            version: typeof result.ride_version === 'number' ? result.ride_version : undefined,
           });
-          setPhase('idle');
-          setVisible(false);
-          closedRideRef.current = local.id;
           // The trip screen unmounts as soon as the trip shows completed, so this refresh
           // checks the store's trip, not mountedRef: it brings the distance and duration
           // the server recorded (seen on the emulator: "0.0 km" without it).
           void rideService.getRideWithDriver(local.id).then((row) => {
-            if (useDriverRideStore.getState().activeTrip?.id !== local.id || !row?.completed_at) return;
+            if (!row?.completed_at || !ownsTrip(owner)) return;
             const current = useDriverRideStore.getState().activeTrip;
             if (current?.status !== 'completed') return;
             useDriverRideStore.getState().updateActiveTrip(withServerCompletion(current, {
@@ -147,6 +209,11 @@ export function useFinishRide() {
           }
           if (failure.action === 'notice' && fromPoll) {
             return;
+          }
+          if (failure.action === 'notice' && failure.key === 'trip.finish_offline') {
+            if (await settleFromServer()) return;
+            // The driver left this trip during the read-back: nothing to say about it.
+            if (!isCurrent()) return;
           }
           if (failure.action === 'notice' || failure.action === 'close') {
             const defaults = {
@@ -175,19 +242,26 @@ export function useFinishRide() {
       inFlightRef.current = false;
       if (!fromPoll) tapInFlightRef.current = false;
       if (mountedRef.current && !fromPoll) setBusy(false);
-      const queued = queuedRef.current;
-      queuedRef.current = null;
-      if (queued && mountedRef.current
-          && useDriverRideStore.getState().activeTrip?.id === queued.rideId) {
-        void finishWithRef.current(queued.cashFallback, false);
-      } else if (queued) {
-        tapInFlightRef.current = false;
-        if (mountedRef.current) setBusy(false);
-      }
+      runQueuedRef.current();
     }
   }, []);
-  const finishWithRef = useRef(finishWith);
-  finishWithRef.current = finishWith;
+  runQueuedRef.current = () => {
+    const queued = queuedRef.current;
+    if (!queued) return;
+    queuedRef.current = null;
+    if (mountedRef.current && useDriverRideStore.getState().activeTrip?.id === queued.rideId) {
+      void finishWith(queued.cashFallback, false);
+    } else {
+      tapInFlightRef.current = false;
+      if (mountedRef.current) setBusy(false);
+    }
+  };
+
+  // The step that held the button is done: the tap that waited for it goes now.
+  const isAdvancing = useDriverRideStore((s) => s.isAdvancing);
+  useEffect(() => {
+    if (!isAdvancing && !inFlightRef.current) runQueuedRef.current();
+  }, [isAdvancing]);
 
   useEffect(() => {
     if (phase !== 'awaiting_rider') return;

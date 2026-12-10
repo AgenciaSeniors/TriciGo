@@ -200,12 +200,29 @@ export default function RechargePage() {
   };
   const helper: CSSProperties = { fontSize: '0.76rem', color: 'var(--text-tertiary)', marginTop: '0.4rem' };
 
+  // In every state: the server's HTML is the loading one, and without it the page
+  // Google reads had no text at all (TG-127).
+  const identity = (
+    <div style={{ textAlign: 'center', marginBottom: '1.75rem' }}>
+      <div style={{ fontSize: '1.35rem', fontWeight: 800, letterSpacing: '-0.02em', marginBottom: '0.85rem' }}>
+        Trici<span style={{ color: 'var(--primary)' }}>Go</span>
+      </div>
+      <h1 style={{ fontSize: '1.7rem', fontWeight: 800, letterSpacing: '-0.02em', lineHeight: 1.15, margin: 0 }}>
+        {t('recharge.title')}
+      </h1>
+      <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', margin: '0.5rem 0 0', lineHeight: 1.5 }}>
+        {t('recharge.subtitle')}
+      </p>
+    </div>
+  );
+
   // While the flag is still resolving, show a spinner — NOT "no disponible".
   // (The flag's false default would otherwise flash the unavailable message for
   // a frame before the real value arrives.)
   if (flagLoading) {
     return (
-      <main style={{ minHeight: '60vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem' }}>
+      <main style={{ minHeight: '60vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '2rem' }}>
+        {identity}
         <span
           className="tg-flag-spin"
           aria-label="Cargando"
@@ -218,7 +235,8 @@ export default function RechargePage() {
 
   if (!enabled) {
     return (
-      <main style={{ minHeight: '60vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem' }}>
+      <main style={{ minHeight: '60vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '2rem' }}>
+        {identity}
         <p style={{ color: 'var(--text-tertiary)', fontSize: '0.95rem' }}>
           {t('recharge.unavailable', { defaultValue: 'No disponible por el momento.' })}
         </p>
@@ -228,18 +246,7 @@ export default function RechargePage() {
 
   return (
     <main style={{ maxWidth: 460, margin: '0 auto', padding: '2.5rem 1.25rem 3.5rem' }}>
-      {/* Identity */}
-      <div style={{ textAlign: 'center', marginBottom: '1.75rem' }}>
-        <div style={{ fontSize: '1.35rem', fontWeight: 800, letterSpacing: '-0.02em', marginBottom: '0.85rem' }}>
-          Trici<span style={{ color: 'var(--primary)' }}>Go</span>
-        </div>
-        <h1 style={{ fontSize: '1.7rem', fontWeight: 800, letterSpacing: '-0.02em', lineHeight: 1.15, margin: 0 }}>
-          {t('recharge.title')}
-        </h1>
-        <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', margin: '0.5rem 0 0', lineHeight: 1.5 }}>
-          {t('recharge.subtitle')}
-        </p>
-      </div>
+      {identity}
 
       {/* Result banner (post-Checkout return) */}
       {status && (

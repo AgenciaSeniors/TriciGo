@@ -35,7 +35,7 @@ export function webScreenConfig(appSrc) {
       // Every test of the app, not only the screens: the web and the panel have no
       // other vitest project, so a test the include missed would run nowhere.
       include: ['src/**/*.test.{ts,tsx}'],
-      setupFiles: [here('./setup-web.ts')],
+      setupFiles: [here('../../../tools/vitest/isolate-env.setup.ts'), here('./setup-web.ts')],
     },
   };
 }
