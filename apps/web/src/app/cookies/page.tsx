@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { legalUpdatedText } from '@/lib/legalDates';
 import { pageShareMetadata } from '@/lib/siteMetadata';
 
 export const metadata: Metadata = {
@@ -10,7 +11,7 @@ export const metadata: Metadata = {
     canonical: 'https://tricigo.com/cookies',
   },
   ...pageShareMetadata({
-    title: 'Política de Cookies — TriciGo',
+    title: 'Política de Cookies | TriciGo',
     description: 'Qué cookies usa TriciGo y cómo controlarlas.',
     url: 'https://tricigo.com/cookies',
   }),
@@ -39,7 +40,7 @@ export default function CookiesPage() {
         Qué cookies y tecnologías de almacenamiento usamos, y cómo controlarlas.
       </p>
       <p style={{ color: 'var(--text-tertiary)', fontSize: '0.875rem', marginBottom: '2.5rem' }}>
-        Última actualización: 30 de mayo de 2026
+        Última actualización: {legalUpdatedText('/cookies')}
       </p>
 
       <Section title="Qué son las cookies">
