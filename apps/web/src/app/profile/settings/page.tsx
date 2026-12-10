@@ -169,7 +169,7 @@ export default function SettingsPage() {
   if (authLoading) {
     return (
       <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
-        <p style={{ color: 'var(--text-tertiary)' }}>{t('common.loading', { defaultValue: 'Cargando...' })}</p>
+        <p style={{ color: 'var(--text-tertiary)' }}>{t('loading', { defaultValue: 'Cargando...' })}</p>
       </div>
     );
   }
@@ -262,16 +262,16 @@ export default function SettingsPage() {
           vive en customer_profiles.default_payment_method, no en el auth user). */}
       <div style={{ marginBottom: '2rem' }}>
         <h2 style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.75rem' }}>
-          {t('web.payment_method', { defaultValue: 'Método de pago' })}
+          {t('profile.payment_method', { defaultValue: 'Método de pago' })}
         </h2>
         <div style={{ background: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid var(--border-light)', overflow: 'hidden', display: 'flex' }}>
           {PAYMENT_METHODS.map((method) => {
             const on = paymentMethod === method;
             const label = method === 'cash'
-              ? t('web.payment_cash', { defaultValue: 'Efectivo' })
+              ? t('profile.payment_cash', { defaultValue: 'Efectivo' })
               : method === 'tricicoin'
-                ? t('web.payment_tricicoin', { defaultValue: 'TriciCoin' })
-                : t('web.payment_mixed', { defaultValue: 'Mixto' });
+                ? t('profile.payment_tricicoin', { defaultValue: 'TriciCoin' })
+                : t('profile.payment_mixed', { defaultValue: 'Mixto' });
             return (
               <button
                 key={method}
@@ -291,7 +291,8 @@ export default function SettingsPage() {
           })}
         </div>
         <p style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)', margin: '0.5rem 0 0' }}>
-          {t('web.payment_method_hint', { defaultValue: 'Se usará por defecto al pedir un viaje.' })}
+          {t('web.payment_method_hint', { defaultValue: 'Se usará por defecto al pedir un viaje.' })}{' '}
+          {t('web.payment_mixed_hint')}
         </p>
       </div>
 
@@ -353,6 +354,10 @@ export default function SettingsPage() {
         <h2 style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.75rem' }}>
           {t('web.notifications', { defaultValue: 'Notificaciones' })}
         </h2>
+        {/* The site sends no push: these are the app's notifications (TG-136). */}
+        <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0 0 0.75rem' }}>
+          {t('web.notifications_app_hint')}
+        </p>
         <div style={{ background: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid var(--border-light)', overflow: 'hidden' }}>
           {NOTIF_CATEGORIES.map(({ key, labelKey }) => {
             const label = t(labelKey);
@@ -395,7 +400,7 @@ export default function SettingsPage() {
               <p style={{ margin: 0, fontSize: '0.95rem', fontWeight: 500, color: 'var(--text-primary)' }}>{t('web.sms', { defaultValue: 'SMS' })}</p>
               <p style={{ margin: '0.25rem 0 0', fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>{t('web.sms_updates', { defaultValue: 'Actualizaciones por mensaje de texto' })}</p>
             </div>
-            <button onClick={handleToggleSms} disabled={prefsLoading} style={toggleStyle(smsNotifications)}>
+            <button type="button" role="switch" aria-checked={smsNotifications} aria-label={t('web.sms')} onClick={handleToggleSms} disabled={prefsLoading} style={toggleStyle(smsNotifications)}>
               <div style={toggleKnobStyle(smsNotifications)} />
             </button>
           </div>
@@ -412,7 +417,7 @@ export default function SettingsPage() {
                 <p style={{ margin: 0, fontSize: '0.95rem', fontWeight: 500, color: 'var(--text-primary)' }}>{t('profile.marketing_settings_title', { defaultValue: 'Novedades por WhatsApp, SMS y correo' })}</p>
                 <p style={{ margin: '0.25rem 0 0', fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>{t('profile.marketing_settings_subtitle', { defaultValue: 'Promociones y avisos de TriciGo fuera de la app' })}</p>
               </div>
-              <button onClick={handleToggleMarketing} disabled={marketingSaving} style={toggleStyle(marketingOptIn === true)}>
+              <button type="button" role="switch" aria-checked={marketingOptIn === true} aria-label={t('profile.marketing_settings_title')} onClick={handleToggleMarketing} disabled={marketingSaving} style={toggleStyle(marketingOptIn === true)}>
                 <div style={toggleKnobStyle(marketingOptIn === true)} />
               </button>
             </div>
@@ -424,13 +429,13 @@ export default function SettingsPage() {
           página /account/delete ya existía pero no estaba enlazada desde aquí. */}
       <div style={{ marginTop: '2rem' }}>
         <h2 style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--error, #dc2626)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.75rem' }}>
-          {t('web.account', { defaultValue: 'Cuenta' })}
+          {t('profile.section_account', { defaultValue: 'Cuenta' })}
         </h2>
         <Link
           href="/account/delete"
           style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '1rem 1.25rem', background: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid rgba(239,68,68,0.3)', textDecoration: 'none', color: 'var(--error, #dc2626)', fontSize: '0.95rem', fontWeight: 600 }}
         >
-          {t('web.delete_account', { defaultValue: 'Eliminar mi cuenta' })}
+          {t('profile.delete_account', { defaultValue: 'Eliminar mi cuenta' })}
           <span aria-hidden="true">›</span>
         </Link>
       </div>

@@ -7,6 +7,7 @@ import { useTranslation } from '@tricigo/i18n';
 import type { EmailConfirmationStatus } from '@tricigo/types';
 import { realEmail } from '@tricigo/utils';
 import { EmailConfirmNotice } from '@/components/EmailConfirmNotice';
+import { accountPhone } from '@/lib/accountPhone';
 
 /* ── SVG Icons ── */
 function IconEdit() { return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7" /><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z" /></svg>; }
@@ -98,6 +99,7 @@ export default function ProfilePage() {
   // Loyalty tier lives in users.level; auth metadata is never synced to it, so we
   // must read it from the DB (otherwise the badge is always missing/stale on web).
   const [level, setLevel] = useState<string | null>(null);
+  const [profilePhone, setProfilePhone] = useState<string | null>(null);
   const [emailStatus, setEmailStatus] = useState<EmailConfirmationStatus | null>(null);
   const emailStatusSeq = useRef(0);
   const loadEmailStatus = useCallback(() => {
@@ -115,10 +117,11 @@ export default function ProfilePage() {
       if (session?.user?.id) {
         const { data } = await getSupabaseClient()
           .from('users')
-          .select('level')
+          .select('level, phone')
           .eq('id', session.user.id)
           .single();
         setLevel(data?.level ?? null);
+        setProfilePhone(data?.phone ?? null);
       }
     });
   }, []);
@@ -178,6 +181,7 @@ export default function ProfilePage() {
   // session (auth.users) only once confirmed, so show the pending one.
   const unconfirmedEmail = emailStatus?.status === 'unconfirmed' ? emailStatus.email : null;
   const email = unconfirmedEmail ?? realEmail(user?.email) ?? '';
+  const phone = accountPhone(profilePhone, user?.phone);
   const initial = fullName[0]?.toUpperCase() || '?';
 
   return (
@@ -199,7 +203,9 @@ export default function ProfilePage() {
           )}
         </div>
         <h1 className="profile-name">{fullName}</h1>
-        <p className="profile-email">{email}</p>
+        {/* The app shows the phone; an account without an email showed nothing here. */}
+        {phone && <p className="profile-email">{phone}</p>}
+        {email && <p className="profile-email">{email}</p>}
         {unconfirmedEmail && (
           <EmailConfirmNotice
             email={unconfirmedEmail}
@@ -210,7 +216,7 @@ export default function ProfilePage() {
         {level && (
           <span className="profile-level-badge">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" /></svg>
-            {t('profile.level', { level })}
+            {t('profile.level', { level: t(`profile.level_${level}`, { ns: 'common', defaultValue: level }) })}
           </span>
         )}
       </div>
