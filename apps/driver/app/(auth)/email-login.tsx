@@ -13,7 +13,8 @@ import React, { useState } from 'react';
 import { View, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Input } from '@tricigo/ui/Input';
 import { Button } from '@tricigo/ui/Button';
@@ -24,6 +25,7 @@ import { isValidEmail } from '@tricigo/utils';
 import { colors, midnightEmber } from '@tricigo/theme';
 
 export default function EmailLoginScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
@@ -61,12 +63,12 @@ export default function EmailLoginScreen() {
   };
 
   return (
-    <Screen bg="dark" statusBarStyle="light-content" padded>
+    <Screen bg="dark" statusBarStyle="light-content" padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={{ flex: 1 }}
       >
-        <ScrollView contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={{ flexGrow: 1, paddingBottom: insets.bottom }} keyboardShouldPersistTaps="handled">
           <View className="pt-4 pb-6">
             <Button
               title={t('back')}

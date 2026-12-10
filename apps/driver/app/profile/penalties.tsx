@@ -1,7 +1,8 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { View, FlatList, RefreshControl, useColorScheme } from 'react-native';
 import { router } from 'expo-router';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
@@ -16,6 +17,7 @@ import { ErrorState } from '@tricigo/ui/ErrorState';
 import type { CancellationPenalty } from '@tricigo/types';
 
 export default function PenaltiesScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('driver');
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
@@ -85,7 +87,7 @@ export default function PenaltiesScreen() {
   if (error) return <ErrorState title="Error" description={error} onRetry={() => { setError(null); fetchData(); }} />;
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'}>
+    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
       <View className="pt-4 px-5 flex-1">
         <ScreenHeader
@@ -114,6 +116,7 @@ export default function PenaltiesScreen() {
         )}
 
         <FlatList
+          contentContainerStyle={{ paddingBottom: insets.bottom }}
           data={penalties}
           keyExtractor={(item) => item.id}
           renderItem={renderPenalty}

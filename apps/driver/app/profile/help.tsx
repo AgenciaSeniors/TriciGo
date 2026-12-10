@@ -2,7 +2,8 @@ import React, { useState, useCallback, useEffect } from 'react';
 import { View, Pressable, FlatList, Alert, TextInput, useColorScheme, Linking } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
@@ -43,6 +44,7 @@ const STATUS_COLORS: Record<string, { bg: string; text: string; key: string }> =
 };
 
 export default function DriverHelpScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
@@ -163,7 +165,7 @@ export default function DriverHelpScreen() {
   };
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded>
+    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
       <View className="pt-4 flex-1">
         <ProfileScreenHeader
@@ -172,6 +174,7 @@ export default function DriverHelpScreen() {
         />
 
         <FlatList
+          contentContainerStyle={{ paddingBottom: insets.bottom }}
           data={tickets}
           keyExtractor={(item) => item.id}
           renderItem={renderTicket}

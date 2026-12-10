@@ -2,7 +2,8 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { View, Pressable, RefreshControl, ScrollView, useColorScheme } from 'react-native';
 import { router } from 'expo-router';
 import i18next from 'i18next';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { EmptyState } from '@tricigo/ui/EmptyState';
 import { SkeletonCard } from '@tricigo/ui/Skeleton';
@@ -16,6 +17,7 @@ import type { BlogPost } from '@tricigo/api';
 import { logger, formatTimestamp } from '@tricigo/utils';
 
 export default function BlogScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
@@ -58,9 +60,10 @@ export default function BlogScreen() {
       bg={isDark ? 'dark' : 'white'}
       statusBarStyle={isDark ? 'light-content' : 'dark-content'}
       padded
+      edges={SCREEN_EDGES_NO_BOTTOM}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); fetchPosts(); }} tintColor={colors.brand.orange} />}
     >
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }}>
       <View className="pt-4 pb-8">
         <ProfileScreenHeader
           title={t('profile.blog', { defaultValue: 'Blog' })}

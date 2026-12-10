@@ -3,7 +3,8 @@ import { View, FlatList, RefreshControl, useColorScheme, Pressable, Alert } from
 import { router } from 'expo-router';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
@@ -36,6 +37,7 @@ function StarRow({ rating, palette }: { rating: number; palette: typeof cubanLig
 }
 
 export default function DriverReviewsScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('driver');
   const userId = useAuthStore((s) => s.user?.id);
 
@@ -182,7 +184,7 @@ export default function DriverReviewsScreen() {
   if (error) return <ErrorState title="Error" description={error} onRetry={() => { setError(null); fetchReviews(0, true); }} />;
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'}>
+    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4 px-5">
         <ScreenHeader
           title={t('reviews.title', { defaultValue: 'Mis Reseñas' })}
@@ -237,6 +239,7 @@ export default function DriverReviewsScreen() {
 
         {/* Reviews list */}
         <FlatList
+          contentContainerStyle={{ paddingBottom: insets.bottom }}
           data={reviews}
           keyExtractor={(item) => item.id}
           renderItem={renderReview}
