@@ -2675,7 +2675,11 @@ export const rideService = {
     const { data, error } = await supabase
       .rpc('get_ride_waypoints_with_coords', { p_ride_id: rideId });
     if (error) throw error;
-    return (data ?? []) as Waypoint[];
+    // The RPC answers the coordinates on their own. Returned as they came, every
+    // reader of `location` failed: the rider's app never loaded a trip's stops and
+    // the web's /track broke (TG-71).
+    const rows = (data ?? []) as Array<Omit<Waypoint, 'location'> & Waypoint['location']>;
+    return rows.map(({ latitude, longitude, ...row }) => ({ ...row, location: { latitude, longitude } }));
   },
 
   /**

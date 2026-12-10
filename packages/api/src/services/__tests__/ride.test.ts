@@ -1042,6 +1042,19 @@ describe('rideService.getRideWaypoints', () => {
     expect(mockRpc).toHaveBeenCalledWith('get_ride_waypoints_with_coords', { p_ride_id: 'r-1' });
   });
 
+  it('gives each stop its location: the server answers the coordinates on their own (TG-71)', async () => {
+    const row = {
+      id: 'wp-1', ride_id: 'r-1', sort_order: 1, address: 'A', latitude: 23.1, longitude: -82.3,
+      arrived_at: '2026-12-10T12:00:00Z', departed_at: null, created_at: '2026-12-10T11:00:00Z',
+    };
+    mockRpc.mockResolvedValueOnce({ data: [row], error: null });
+
+    const [stop] = await rideService.getRideWaypoints('r-1');
+    expect(stop).toMatchObject({
+      id: 'wp-1', address: 'A', location: { latitude: 23.1, longitude: -82.3 }, arrived_at: '2026-12-10T12:00:00Z',
+    });
+  });
+
   it('returns empty array when no waypoints', async () => {
     mockRpc.mockResolvedValueOnce({ data: [], error: null });
 

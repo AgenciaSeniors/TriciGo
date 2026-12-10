@@ -321,7 +321,7 @@ describe('a stop added during the trip', () => {
   let stopRows: unknown[];
   let onStopsChanged: () => void;
   async function setStops(departedAt: string | null = null, location = STOP) {
-    stopRows = [{ id: 'wp-1', address: 'Parada', sort_order: 1, location, arrived_at: null, departed_at: departedAt }];
+    stopRows = [{ id: 'wp-1', address: 'Parada', sort_order: 1, ...location, arrived_at: null, departed_at: departedAt }];
     await act(async () => {
       onStopsChanged();
       await Promise.resolve();
@@ -422,7 +422,7 @@ describe('during the trip, as the review of #1390 found it', () => {
       (haversineDistance(PICKUP, stop) + haversineDistance(stop, DROPOFF)) * 1.3,
     );
     backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () =>
-      json([{ id: 'wp-1', address: 'Parada', sort_order: 1, location: stop, arrived_at: null, departed_at: null }]),
+      json([{ id: 'wp-1', address: 'Parada', sort_order: 1, ...stop, arrived_at: null, departed_at: null }]),
     );
     driver.current = PICKUP;
     useRideStore.getState().setActiveRide(ride('in_progress', { estimated_distance_m: viaStopM }) as never);

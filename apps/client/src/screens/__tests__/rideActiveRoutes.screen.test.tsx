@@ -164,7 +164,8 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
   backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () =>
-    json(stopRows.map((row, i) => ({ address: 'Parada', sort_order: i + 1, arrived_at: null, ...row }))),
+    // As the server answers: the coordinates on their own, not in a `location`.
+    json(stopRows.map(({ location, ...row }, i) => ({ address: 'Parada', sort_order: i + 1, arrived_at: null, ...location, ...row }))),
   );
   useRideStore.getState().resetAll();
   useAuthStore.getState().setUser(RIDER as never);
