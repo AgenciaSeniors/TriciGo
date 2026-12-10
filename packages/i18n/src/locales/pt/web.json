@@ -57,13 +57,12 @@
     "not_saved_close": "Entendi"
   },
   "support": {
-    "title": "Suporte",
     "new_ticket": "+ Novo chamado",
     "cancel": "Cancelar",
     "login_prompt": "Entre para ver seus chamados",
     "login_link": "Entrar",
+    "tickets_title": "Seus chamados",
     "contact_whatsapp_desc": "Converse com nossa equipe",
-    "contact_email_title": "E-mail",
     "category_label": "Categoria",
     "subject_label": "Assunto",
     "subject_placeholder": "Descreva brevemente seu problema",
