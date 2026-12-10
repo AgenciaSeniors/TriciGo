@@ -29,7 +29,7 @@ interface RouteRequest {
   answer: (route: GeoPoint[] | null) => void;
 }
 
-const driver = vi.hoisted(() => ({ current: null as unknown, listeners: new Set<() => void>() }));
+const driver = vi.hoisted(() => ({ current: null as unknown, isCached: false, listeners: new Set<() => void>() }));
 const routing = vi.hoisted(() => ({ requests: [] as unknown[] }));
 const requests = routing.requests as RouteRequest[];
 
@@ -66,7 +66,7 @@ vi.mock('@/hooks/useDriverPosition', async () => {
   return {
     useDriverPositionWithCache: () => ({
       position: React.useSyncExternalStore(subscribe, () => driver.current),
-      isCached: false,
+      isCached: driver.isCached,
       cachedAt: null,
     }),
     useDriverPosition: () => driver.current,
@@ -157,6 +157,7 @@ let clockMs: number;
 beforeEach(async () => {
   requests.length = 0;
   driver.listeners.clear();
+  driver.isCached = false;
   stopRows = [];
   // The live route waits 3 s between requests: each driver move is 10 s later.
   clockMs = 0;
@@ -188,8 +189,8 @@ async function open(position: GeoPoint) {
   useRideStore.getState().setFlowStep('active');
   await renderScreen(RideActiveView);
 }
-async function drive(position: GeoPoint, afterMs = 10_000) {
-  clockMs += afterMs;
+async function drive(position: GeoPoint) {
+  clockMs += 10_000;
   await act(async () => {
     driver.current = position;
     driver.listeners.forEach((listener) => listener());
@@ -345,56 +346,33 @@ describe('a stop nobody marked as left', () => {
   /** A point this many meters east of the stop. */
   const east = (metres: number): GeoPoint => ({ latitude: STOP.latitude, longitude: STOP.longitude + metres / 102_250 });
 
-  it('positions far apart, none next to the stop: going by it is seen between two of them (#1435 review)', async () => {
+  it('no position next to it and no mark: still to come until the driver marks it', async () => {
+    // Before it and after it is not a visit: around the block gives the same two.
     stopRows = [PENDING];
     await open(east(-100));
     await waitFor(() => expect(screenText()).toContain('PRÓXIMA PARADA'), 5000);
-    await failAll();
-    await drive(east(100));
-    await failAll();
-    await drive(east(250));
+    for (const metres of [100, 250, 400]) await drive(east(metres));
+    expect(screenText()).toContain('PRÓXIMA PARADA');
+    expect(screenText()).not.toContain('YA PASÓ');
+
+    await setStops([{ ...PENDING, arrived_at: new Date().toISOString(), departed_at: new Date().toISOString() }]);
     await waitFor(() => expect(screenText()).toContain('YA PASÓ'), 5000);
-    await failAll();
-    await drive(east(400));
-    await take([]);
-    expect(requests.some(asksFor([STOP]))).toBe(false);
   }, 30_000);
 
-  it.each([
-    ['too far apart', 10_000, 400],
-    ['too long apart', 90_000, 100],
-  ])('positions %s say nothing of what is between: still to come', async (_name, afterMs, metres) => {
+  it('the arrival marked away from the pin: the driver is at the stop until going on', async () => {
     stopRows = [PENDING];
-    await open(east(-100));
+    await open(east(-400));
     await waitFor(() => expect(screenText()).toContain('PRÓXIMA PARADA'), 5000);
-    await drive(east(metres), afterMs);
-    await drive(east(metres + 200));
-    expect(screenText()).toContain('PRÓXIMA PARADA');
+    await drive(east(-200));
+    await setStops([{ ...PENDING, arrived_at: new Date().toISOString() }]);
+    await drive(east(-210));
     expect(screenText()).not.toContain('YA PASÓ');
-  }, 30_000);
 
-  it('the same place again does not make it newer: the server repeats the last one while there is no signal', async () => {
-    stopRows = [PENDING];
-    await open(east(-100));
-    await waitFor(() => expect(screenText()).toContain('PRÓXIMA PARADA'), 5000);
-    await drive(east(-100), 50_000);
-    await drive(east(-100), 50_000);
-    await drive(east(100));
-    await drive(east(300));
-    expect(screenText()).toContain('PRÓXIMA PARADA');
+    // By the pin, and away from both.
+    await drive(east(0));
     expect(screenText()).not.toContain('YA PASÓ');
-  }, 30_000);
-
-  it('reading the stops again does not make the last position newer', async () => {
-    stopRows = [PENDING];
-    await open(east(-100));
-    await waitFor(() => expect(screenText()).toContain('PRÓXIMA PARADA'), 5000);
-    clockMs += 80_000;
-    await setStops([{ ...PENDING }]);
-    await drive(east(100));
-    await drive(east(300));
-    expect(screenText()).toContain('PRÓXIMA PARADA');
-    expect(screenText()).not.toContain('YA PASÓ');
+    await drive(east(200));
+    await waitFor(() => expect(screenText()).toContain('YA PASÓ'), 5000);
   }, 30_000);
 
   it('two stops 100 m apart, no marks and no routes: both are behind', async () => {
@@ -414,6 +392,9 @@ describe('a stop nobody marked as left', () => {
   it('the app opened after the stop: the server says the driver had reached it', async () => {
     stopRows = [{ ...PENDING, arrived_at: new Date().toISOString() }];
     await open(after);
+    await failAll();
+    // First seen away from it: it is left once the driver is seen to go on.
+    await drive(between(STOP, DROPOFF, 0.6));
     await waitFor(() => expect(screenText()).toContain('YA PASÓ'), 5000);
     await failAll();
     await drive(offRoad);
@@ -439,6 +420,45 @@ describe('a stop the driver has not been to', () => {
     await drive(m(200, 80));
     await drive(m(450, 80));
     await drive(m(700, 80));
+    expect(screenText()).toContain('PRÓXIMA PARADA');
+    expect(screenText()).not.toContain('YA PASÓ');
+  }, 30_000);
+
+  it('is still to come when the driver turns into the next street before it (#1435 review CR1-01)', async () => {
+    const stop = m(500, 0);
+    stopRows = [{ ...PENDING, location: stop }];
+    await open(m(430, 0));
+    await waitFor(() => expect(screenText()).toContain('PRÓXIMA PARADA'), 5000);
+    await drive(m(650, 80));
+    await drive(m(900, 80));
+    expect(screenText()).toContain('PRÓXIMA PARADA');
+    expect(screenText()).not.toContain('YA PASÓ');
+  }, 30_000);
+
+  it('is still to come when it was added while the list was loading (CR1-02)', async () => {
+    let answerStops!: () => void;
+    const stop = m(500, 0);
+    backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () => new Promise((resolve) => {
+      answerStops = () => resolve(json([{ id: 'wp-1', address: 'Parada', sort_order: 1, arrived_at: null, departed_at: null, ...stop }]));
+    }));
+    await open(m(400, 0));
+    await act(async () => { answerStops(); });
+    await waitFor(() => expect(screenText()).toContain('PRÓXIMA PARADA'), 5000);
+    await drive(m(600, 0));
+    await drive(m(800, 0));
+    expect(screenText()).toContain('PRÓXIMA PARADA');
+    expect(screenText()).not.toContain('YA PASÓ');
+  }, 30_000);
+
+  it('is still to come when only a position kept from before the app was closed was there (CR1-03)', async () => {
+    const stop = m(500, 0);
+    stopRows = [{ ...PENDING, location: stop }];
+    driver.isCached = true;
+    await open(m(490, 0));
+    await waitFor(() => expect(screenText()).toContain('PRÓXIMA PARADA'), 5000);
+    driver.isCached = false;
+    await drive(m(100, 0));
+    await drive(m(150, 0));
     expect(screenText()).toContain('PRÓXIMA PARADA');
     expect(screenText()).not.toContain('YA PASÓ');
   }, 30_000);

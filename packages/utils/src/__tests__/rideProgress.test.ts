@@ -410,15 +410,9 @@ describe('followStops', () => {
   const A = stop('a', point(4));
   const B = stop('b', point(6));
   const metersNorth = (p: GeoPoint, m: number): GeoPoint => ({ ...p, latitude: p.latitude + m / 111_195 });
-  /** The driver's positions, one after the other, this far apart in time. */
-  const driveEvery = (seconds: number, stops: Stop[], ...positions: GeoPoint[]) => {
-    const seen = positions.map((p, i) => ({ ...p, at: i * seconds * 1000 }));
-    return seen.reduce(
-      (visits, at, i) => followStops(visits, at, stops.filter((s) => !visits.left.includes(s.id)), seen[i - 1] ?? null),
-      NO_STOP_VISITS,
-    );
-  };
-  const drive = (stops: Stop[], ...positions: GeoPoint[]) => driveEvery(15, stops, ...positions);
+  /** The driver's positions, one after the other. */
+  const drive = (stops: Stop[], ...positions: GeoPoint[]) =>
+    positions.reduce((visits, at) => followStops(visits, at, stops.filter((s) => !visits.left.includes(s.id))), NO_STOP_VISITS);
   /** A point this many meters east and north of the pickup. */
   const m = (east: number, north = 0): GeoPoint =>
     metersNorth({ latitude: LAT, longitude: START_LNG + east / (111_195 * Math.cos((LAT * Math.PI) / 180)) }, north);
@@ -434,10 +428,22 @@ describe('followStops', () => {
     expect(drive([A], point(4), point(5), point(4)).left).toEqual(['a']);
   });
 
-  it('one the server says was reached is left once the driver is away: the app may open later', () => {
-    const reached = { ...A, arrived_at: '2026-12-10T12:00:00Z' };
-    expect(drive([reached], point(5)).left).toEqual(['a']);
-    expect(drive([reached], metersNorth(point(4), 100)).left).toEqual([]);
+  it('one the driver marked is left once the driver goes on: the app may open later', () => {
+    const marked = { ...A, arrived_at: '2026-12-10T12:00:00Z' };
+    expect(drive([marked], point(5)).left).toEqual([]); // first seen ~460 m away
+    expect(drive([marked], point(5), point(5.5)).left).toEqual(['a']);
+    expect(drive([marked], metersNorth(point(4), 100)).left).toEqual([]);
+  });
+
+  it('one marked away from its pin is not left while the driver is there', () => {
+    const marked = stop('a', m(0), { arrived_at: '2026-12-10T12:00:00Z' });
+    expect(drive([marked], m(-200), m(-210), m(-190)).left).toEqual([]);
+    // By the pin, which is on the way: near it, whatever the distance from the mark.
+    expect(drive([marked], m(-200), m(0), m(140)).left).toEqual([]);
+    expect(drive([marked], m(-200), m(0), m(160)).left).toEqual(['a']);
+    // The other way.
+    expect(drive([marked], m(-200), m(-340)).left).toEqual([]);
+    expect(drive([marked], m(-200), m(-360)).left).toEqual(['a']);
   });
 
   it('going by a later stop on the way to the first one is not a visit', () => {
@@ -449,55 +455,23 @@ describe('followStops', () => {
     expect(drive([A], metersNorth(point(4), 80), metersNorth(point(5), 80)).left).toEqual([]);
   });
 
-  it('further on along the road is not a visit: in doubt, it is still to come (#1435 review R1-01)', () => {
-    // First seen past it: the rider may have added it behind the driver.
-    expect(drive([A, B], point(5), point(5.5), point(7))).toBe(NO_STOP_VISITS);
-    // ~900 m with nothing seen on the way.
-    expect(drive([A], point(3), point(5))).toBe(NO_STOP_VISITS);
-  });
-
-  describe('a stop gone by between two positions, neither next to it (#1435 review R1-01)', () => {
+  describe('in doubt, the stop is still to come (#1435 reviews)', () => {
     const mid = stop('a', m(0));
-    const seenAt = (p: GeoPoint, seconds: number, stopIds?: string[]) => ({ ...p, at: seconds * 1000, stopIds });
 
-    it('the straight line between them goes by it', () => {
-      expect(drive([mid], m(-100), m(100))).toEqual({ reached: ['a'], left: [] });
-      expect(drive([mid], m(-100), m(100), m(250)).left).toEqual(['a']);
-      // The pin is at the door, not in the middle of the street.
-      expect(drive([stop('a', m(0, 20))], m(-100), m(100), m(250)).left).toEqual(['a']);
+    it('first seen past it: the rider may have added it behind the driver', () => {
+      expect(drive([A, B], point(5), point(5.5), point(7))).toBe(NO_STOP_VISITS);
     });
 
-    it('not from the next street, 80 m away, however far apart the positions', () => {
-      expect(drive([mid], m(-140, 80), m(140, 80), m(400, 80))).toBe(NO_STOP_VISITS);
-      expect(drive([mid], m(-300), m(-300, 80), m(-50, 80), m(200, 80))).toBe(NO_STOP_VISITS);
-      // Turned into it before the stop: the line between the two cuts the block.
-      expect(drive([mid], m(-140), m(140, 80), m(400, 80))).toBe(NO_STOP_VISITS);
+    it('from the street the trip comes back on, 80 m from the way out to the stop', () => {
+      expect(drive([mid], m(-300), m(-300, 80), m(-150, 80), m(0, 80), m(200, 80))).toBe(NO_STOP_VISITS);
     });
 
-    it('not when they are too far or too long apart to tell the street', () => {
-      expect(drive([mid], m(-140), m(150)).reached).toEqual(['a']);
-      expect(drive([mid], m(-160), m(150))).toBe(NO_STOP_VISITS);
-      expect(driveEvery(60, [mid], m(-100), m(100)).reached).toEqual(['a']);
-      expect(driveEvery(61, [mid], m(-100), m(100))).toBe(NO_STOP_VISITS);
+    it('turning into the next street before it', () => {
+      expect(drive([mid], m(-70), m(150, 80), m(400, 80))).toBe(NO_STOP_VISITS);
     });
 
-    it('not on a GPS jump, nor when the clock goes back', () => {
-      expect(driveEvery(2, [mid], m(-100), m(100))).toBe(NO_STOP_VISITS);
-      expect(followStops(NO_STOP_VISITS, seenAt(m(100), 0), [mid], seenAt(m(-100), 15))).toBe(NO_STOP_VISITS);
-    });
-
-    it('not one added after the first of them: the driver may have been past it already', () => {
-      expect(followStops(NO_STOP_VISITS, seenAt(m(100), 15), [mid], seenAt(m(-100), 0, []))).toBe(NO_STOP_VISITS);
-      expect(followStops(NO_STOP_VISITS, seenAt(m(100), 15), [mid], seenAt(m(-100), 0, ['a'])).reached).toEqual(['a']);
-    });
-
-    it('two stops on the line count in the order of the visit', () => {
-      const next = stop('b', m(80));
-      expect(drive([mid, next], m(-100), m(180)).reached).toEqual(['a', 'b']);
-      // The other way: by the second and then the first. The second is still to come.
-      expect(drive([mid, next], m(180), m(-100))).toEqual({ reached: ['a'], left: [] });
-      // Ends at the first: the second was before it.
-      expect(drive([mid, next], m(180), m(10))).toEqual({ reached: ['a'], left: [] });
+    it('one position before it and the next one after it: around the block gives the same two', () => {
+      expect(drive([mid], m(-100), m(100), m(250))).toBe(NO_STOP_VISITS);
     });
   });
 
@@ -511,12 +485,12 @@ describe('followStops', () => {
     });
 
     it('at the second one, the first is left and the second is not', () => {
-      expect(drive([first, second], m(0), m(100))).toEqual({ reached: ['a', 'b'], left: ['a'] });
+      expect(drive([first, second], m(0), m(100))).toEqual({ reached: { a: m(0), b: m(100) }, left: ['a'] });
     });
 
     it('the driver is at the nearest: the second one can be a long way by road', () => {
       const across = stop('b', m(0, 45));
-      expect(drive([first, across], m(-100), m(0), m(0, 5))).toEqual({ reached: ['a'], left: [] });
+      expect(drive([first, across], m(-100), m(0), m(0, 5))).toEqual({ reached: { a: m(0) }, left: [] });
       expect(drive([first, across], m(0), m(200)).left).toEqual(['a']);
     });
 
@@ -528,9 +502,8 @@ describe('followStops', () => {
 
   it('gives back the same object when nothing changed', () => {
     const visits = drive([A], point(4));
-    const seen = { ...point(4), at: 0 };
-    expect(followStops(visits, seen, [A], seen)).toBe(visits);
-    expect(followStops(NO_STOP_VISITS, { ...point(1), at: 0 }, [A], null)).toBe(NO_STOP_VISITS);
-    expect(followStops(NO_STOP_VISITS, { ...point(1), at: 0 }, [], null)).toBe(NO_STOP_VISITS);
+    expect(followStops(visits, point(4), [A])).toBe(visits);
+    expect(followStops(NO_STOP_VISITS, point(1), [A])).toBe(NO_STOP_VISITS);
+    expect(followStops(NO_STOP_VISITS, point(1), [])).toBe(NO_STOP_VISITS);
   });
 });

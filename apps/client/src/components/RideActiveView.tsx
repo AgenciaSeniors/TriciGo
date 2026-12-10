@@ -52,7 +52,7 @@ import { ProximityBanner } from '@/components/ProximityBanner';
 import { useProximityAlert } from '@/hooks/useProximityAlert';
 import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
 import { useMapDetail } from '@/hooks/useMapDetail';
-import type { GeoPoint, RideEtaPhase, SeenPosition, TripRoute } from '@tricigo/utils';
+import type { GeoPoint, RideEtaPhase, TripRoute } from '@tricigo/utils';
 import { getRouteETA } from '@/services/mapbox.service';
 import { followStops, NO_STOP_VISITS, pickRideEtaMinutes, pickTripRoute, rideEtaPhase, sameStops } from '@tricigo/utils';
 import { rideFlowContentEndPadding } from '@/lib/rideFlowLayout';
@@ -103,13 +103,13 @@ export function RideActiveView() {
 
   // Waypoints state — declared early so useRoutePolyline below can
   // include them in the route fetch. State is populated by a useEffect
-  // further down (initial fetch + realtime subscription). Null until it loads.
-  const [serverStops, setServerStops] = useState<Array<{ id: string; address: string; sort_order: number; latitude: number; longitude: number; arrived_at?: string | null; departed_at?: string | null }> | null>(null);
+  // further down (initial fetch + realtime subscription).
+  const [serverStops, setServerStops] = useState<Array<{ id: string; address: string; sort_order: number; latitude: number; longitude: number; arrived_at?: string | null; departed_at?: string | null }>>([]);
   // A stop the driver went on from without marking it counts as left for the
   // whole screen: the list, the map, the bar and the minutes (TG-71).
   const [stopVisits, setStopVisits] = useState(NO_STOP_VISITS);
   const waypoints = useMemo(
-    () => (serverStops ?? []).map((stop) => (!stop.departed_at && stopVisits.left.includes(stop.id)
+    () => serverStops.map((stop) => (!stop.departed_at && stopVisits.left.includes(stop.id)
       ? { ...stop, departed_at: stop.arrived_at ?? new Date().toISOString() }
       : stop)),
     [serverStops, stopVisits],
@@ -210,26 +210,12 @@ export function RideActiveView() {
   const plannedDistanceM = sameStops(routeData.stops, waypointPoints) ? routeData.distanceM : null;
 
   const tripStatus = activeRide?.status;
-  const lastSeenRef = useRef<SeenPosition | null>(null);
+  const positionIsCached = driverPosState.isCached;
   useEffect(() => {
-    if (tripStatus !== 'in_progress') lastSeenRef.current = null;
-    if (tripStatus !== 'in_progress' || !driverPosition) return;
-    const { latitude, longitude } = driverPosition;
-    const last = lastSeenRef.current;
-    const stopIds = serverStops?.map((stop) => stop.id) ?? null;
-    if (last && last.latitude === latitude && last.longitude === longitude) {
-      // The same place is not a newer position: the stops changed, or the server
-      // repeats the last one while the driver has no signal. It keeps its time and
-      // the stops it was seen with, so one added now is not behind it.
-      const seen = { ...last, stopIds: last.stopIds ?? stopIds };
-      lastSeenRef.current = seen;
-      setStopVisits((visits) => followStops(visits, seen, pendingStops, null));
-      return;
-    }
-    const seen: SeenPosition = { latitude, longitude, at: Date.now(), stopIds };
-    lastSeenRef.current = seen;
-    setStopVisits((visits) => followStops(visits, seen, pendingStops, last));
-  }, [tripStatus, driverPosition, pendingStops, serverStops]);
+    // A cached position is from before the app was closed, not where the driver is.
+    if (tripStatus !== 'in_progress' || !driverPosition || positionIsCached) return;
+    setStopVisits((visits) => followStops(visits, driverPosition, pendingStops));
+  }, [tripStatus, driverPosition, positionIsCached, pendingStops]);
 
   const driverToPickupRoute = useDriverToPickupRoute(
     driverPosition,
@@ -706,7 +692,7 @@ export function RideActiveView() {
         longitude: pendingStop.location.longitude,
       } as typeof waypoints[number];
       // The live channel may have brought it already.
-      setServerStops((prev) => [...(prev ?? []).filter((stop) => stop.id !== wpWithCoords.id), wpWithCoords]);
+      setServerStops((prev) => [...prev.filter((stop) => stop.id !== wpWithCoords.id), wpWithCoords]);
       // A list asked for before it was added does not have it: ask again.
       refetchStopsRef.current();
       setPendingStop(null);
