@@ -76,6 +76,7 @@
     "apps/client/src/stores/chat.store.ts",
     "apps/client/src/stores/notification.store.ts",
     "apps/client/src/stores/theme.store.ts",
+    "apps/client/src/stores/themeSync.ts",
     "apps/driver/src/stores/chat.store.ts",
     "apps/driver/src/stores/notification.store.ts",
     "apps/driver/src/stores/onboarding.store.ts",
