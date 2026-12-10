@@ -21,7 +21,7 @@ import { flush, getButton, isDisabled, press, renderScreen, waitFor } from '@tri
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 
 const ph = vi.hoisted(() => {
-  const instance = { capture: vi.fn(), identify: vi.fn(), reset: vi.fn(), set_config: vi.fn(), __loaded: true };
+  const instance = { capture: vi.fn(), identify: vi.fn(), reset: vi.fn(), set_config: vi.fn(), get_property: vi.fn(), __loaded: true };
   return { ...instance, init: vi.fn((_key: string, _options: unknown, _name: string) => instance) };
 });
 // posthog-js is the only fake: webAnalytics loads it with import('posthog-js').
@@ -58,7 +58,7 @@ import BookPage from '@/app/book/page';
 import RootLayout from '@/app/layout';
 import { CookieConsent } from '@/components/CookieConsent';
 import { CONSENT_STORAGE_KEY, clearConsent } from '@/lib/cookieConsent';
-import { startWebAnalytics, stopWebAnalytics } from '@/lib/webAnalytics';
+import { setAnalyticsAccount, startWebAnalytics, stopWebAnalytics } from '@/lib/webAnalytics';
 import { trackPromoApplied, trackRideCanceled, trackRideRated, trackRideRequested } from '@/lib/rideEvents';
 
 // The whole /book page, over several requests: slow on a busy machine.
@@ -238,6 +238,7 @@ describe('every ride event of the web', () => {
     expect(ph.capture).not.toHaveBeenCalled();
 
     stored('all');
+    setAnalyticsAccount(null);
     expect(await startWebAnalytics()).toBe(true);
     send();
     expect(ph.capture.mock.calls.map(([name]) => name)).toEqual([

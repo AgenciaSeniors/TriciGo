@@ -5,8 +5,8 @@
  * Without an answer, or with "Solo esenciales", PostHog is never loaded: the
  * site keeps only what it needs to work (lib/cookieConsent.ts). With "Aceptar",
  * lib/webAnalytics.ts loads it, and this component:
- *   - ties the visit to the account when the visitor is signed in, and forgets
- *     it on sign out (identifyUser / resetAnalytics, the same calls as the apps);
+ *   - ties the visit to the signed-in account, and to nobody without a session
+ *     (setAnalyticsAccount). PostHog starts once the page knows which it is;
  *   - records each page visited ($pageview);
  *   - records the clicks on the App Store and Google Play links, the step from
  *     the web to the app (store_link_clicked).
@@ -16,15 +16,15 @@
  */
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useTranslation } from '@tricigo/i18n';
-import { identifyUser, resetAnalytics, trackEvent } from '@tricigo/utils/analytics';
+import { trackEvent } from '@tricigo/utils/analytics';
 import { realEmail } from '@tricigo/utils/validation';
 import { useAuth } from '@/app/providers';
 import { analyticsGrant, onConsentChange, readConsent, writeConsent, type ConsentChoice } from '@/lib/cookieConsent';
-import { startWebAnalytics, stopWebAnalytics } from '@/lib/webAnalytics';
+import { setAnalyticsAccount, startWebAnalytics, stopWebAnalytics } from '@/lib/webAnalytics';
 
 /** The store a link points at, and which app, or null when it is not a store link. */
 export function storeLinkTarget(href: string): { store: 'google_play' | 'app_store'; app: 'client' | 'driver' } | null {
@@ -54,51 +54,45 @@ export function CookieConsent() {
   // 'hidden' until mounted: the server and the first client render show no
   // banner, so the HTML is the same for everyone and crawlers see no banner.
   const [view, setView] = useState<'hidden' | 'ask' | 'not_saved'>('hidden');
-  // Which start of PostHog is on, 0 when it is off. What may be sent is not
+  // Goes up each time the stored answer is applied: on load and on every change in any tab.
+  const [answers, setAnswers] = useState(0);
+  // Which of them PostHog is on for, 0 when it is off. What may be sent is not
   // decided with it: every event asks the stored answer (lib/webAnalytics.ts).
   const [running, setRunning] = useState(0);
-  const starts = useRef(0);
-  const identified = useRef<string | null>(null);
 
-  // Applies the stored answer: now, and each time it changes in any tab.
   useEffect(() => {
-    let mounted = true;
     const apply = () => {
-      const mine = ++starts.current;
-      identified.current = null;
-      setRunning(0);
       setView(readConsent() === null ? 'ask' : 'hidden');
-      if (!analyticsGrant()) {
-        stopWebAnalytics();
-        return;
-      }
-      void startWebAnalytics().then((on) => {
-        if (on && mounted && mine === starts.current) setRunning(mine);
-      });
+      setRunning(0);
+      setAnswers((n) => n + 1);
+      if (!analyticsGrant()) stopWebAnalytics();
     };
     apply();
-    const stopListening = onConsentChange(apply);
-    return () => {
-      mounted = false;
-      stopListening();
-    };
+    return onConsentChange(apply);
   }, []);
 
   const answer = (choice: ConsentChoice) => {
     if (!writeConsent(choice)) setView('not_saved');
   };
 
-  // The signed-in account, like the apps do on sign in and sign out.
+  // Who is signed in, before PostHog starts and each time it changes.
+  const userId = user?.id;
+  const email = realEmail(user?.email) ?? undefined;
   useEffect(() => {
-    if (!running || isLoading) return;
-    if (user && identified.current !== user.id) {
-      identified.current = user.id;
-      identifyUser(user.id, { email: realEmail(user.email) ?? undefined });
-    } else if (!user && identified.current) {
-      identified.current = null;
-      resetAnalytics();
-    }
-  }, [running, isLoading, user]);
+    if (!isLoading) setAnalyticsAccount(userId ? { id: userId, email } : null);
+  }, [isLoading, userId, email]);
+
+  // Starts PostHog once the session is known, if the stored answer allows it.
+  useEffect(() => {
+    if (isLoading || !answers || !analyticsGrant()) return;
+    let latest = true;
+    void startWebAnalytics().then((on) => {
+      if (on && latest) setRunning(answers);
+    });
+    return () => {
+      latest = false;
+    };
+  }, [isLoading, answers]);
 
   // The page the visitor is on, and each one they go to.
   useEffect(() => {

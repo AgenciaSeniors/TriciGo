@@ -19,16 +19,19 @@ const auth = vi.hoisted(() => ({ user: null as null | { id: string; email?: stri
 const analytics = vi.hoisted(() => ({
   start: vi.fn(async () => true),
   stop: vi.fn(),
+  account: vi.fn(),
 }));
 const route = vi.hoisted(() => ({ pathname: '/' }));
 const shared = vi.hoisted(() => ({
-  identifyUser: vi.fn(),
-  resetAnalytics: vi.fn(),
   trackEvent: vi.fn(),
 }));
 
 vi.mock('@/app/providers', () => ({ useAuth: () => auth }));
-vi.mock('@/lib/webAnalytics', () => ({ startWebAnalytics: analytics.start, stopWebAnalytics: analytics.stop }));
+vi.mock('@/lib/webAnalytics', () => ({
+  startWebAnalytics: analytics.start,
+  stopWebAnalytics: analytics.stop,
+  setAnalyticsAccount: analytics.account,
+}));
 vi.mock('@tricigo/utils/analytics', () => shared);
 vi.mock('next/navigation', () => ({ usePathname: () => route.pathname }));
 vi.mock('next/link', () => ({
@@ -153,19 +156,27 @@ describe('cookie banner', () => {
 });
 
 describe('after "Aceptar"', () => {
-  it('identifies the signed-in account like the apps, without the synthetic phone email', async () => {
+  it('gives the signed-in account before it starts, without the synthetic phone email', async () => {
     auth.user = { id: 'user-1', email: 'phone_5355550199@tricigo.app' };
     stored('all');
     await renderScreen(CookieConsent);
-    expect(shared.identifyUser).toHaveBeenCalledWith('user-1', { email: undefined });
+    expect(analytics.account.mock.calls).toEqual([[{ id: 'user-1', email: undefined }]]);
+    expect(analytics.account.mock.invocationCallOrder[0]).toBeLessThan(analytics.start.mock.invocationCallOrder[0]!);
   });
 
-  it('identifies nobody before the visitor accepts', async () => {
-    auth.user = { id: 'user-1', email: 'ana@example.com' };
+  it('without a session it says there is none', async () => {
+    stored('all');
     await renderScreen(CookieConsent);
-    expect(shared.identifyUser).not.toHaveBeenCalled();
-    await press(getButton('Aceptar'));
-    expect(shared.identifyUser).toHaveBeenCalledWith('user-1', { email: 'ana@example.com' });
+    expect(analytics.account.mock.calls).toEqual([[null]]);
+  });
+
+  it('starts nothing and counts nothing until the page knows who is signed in', async () => {
+    auth.isLoading = true;
+    stored('all');
+    await renderScreen(CookieConsent);
+    expect(analytics.account).not.toHaveBeenCalled();
+    expect(analytics.start).not.toHaveBeenCalled();
+    expect(shared.trackEvent).not.toHaveBeenCalled();
   });
 
   it('counts the clicks on the store links, and nothing else', async () => {

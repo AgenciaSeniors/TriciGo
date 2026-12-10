@@ -19,7 +19,7 @@ const download = vi.hoisted(() => {
   return { done, finish: () => finish(), asked: false };
 });
 const ph = vi.hoisted(() => {
-  const instance = { capture: vi.fn(), identify: vi.fn(), reset: vi.fn(), set_config: vi.fn(), __loaded: true };
+  const instance = { capture: vi.fn(), identify: vi.fn(), reset: vi.fn(), set_config: vi.fn(), get_property: vi.fn(), __loaded: true };
   return { ...instance, init: vi.fn(() => instance) };
 });
 vi.mock('posthog-js', async () => {

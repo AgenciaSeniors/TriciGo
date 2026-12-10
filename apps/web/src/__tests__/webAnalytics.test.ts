@@ -11,13 +11,14 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { CaptureResult } from 'posthog-js';
-import { identifyUser, trackEvent } from '@tricigo/utils/analytics';
+import { trackEvent } from '@tricigo/utils/analytics';
 import { clearConsent, writeConsent } from '../lib/cookieConsent';
 import {
   POSTHOG_HOSTS,
   clearPosthogStorage,
   posthogOptions,
   posthogSettings,
+  setAnalyticsAccount,
   startWebAnalytics,
   stopWebAnalytics,
   type PosthogLoader,
@@ -30,7 +31,7 @@ interface FakeOptions extends Record<string, unknown> {
 
 /** posthog-js: init makes an instance per name, like the real one. */
 function fakePosthog() {
-  const methods = { capture: vi.fn(), identify: vi.fn(), reset: vi.fn(), set_config: vi.fn() };
+  const methods = { capture: vi.fn(), identify: vi.fn(), reset: vi.fn(), set_config: vi.fn(), get_property: vi.fn() };
   const instances: (typeof methods & { __loaded: boolean })[] = [];
   const init = vi.fn((_key: string, _options: FakeOptions, _name: string) => {
     const made = { ...methods, __loaded: true };
@@ -51,6 +52,7 @@ beforeEach(() => {
   vi.stubEnv('NEXT_PUBLIC_POSTHOG_API_KEY', 'phc_test_project_key');
   vi.stubEnv('NEXT_PUBLIC_POSTHOG_HOST', 'https://us.i.posthog.com');
   writeConsent('all');
+  setAnalyticsAccount(null);
 });
 
 afterEach(() => {
@@ -112,10 +114,10 @@ describe('startWebAnalytics', () => {
     expect(options().fetch_options.signal.aborted).toBe(false);
   });
 
-  it('the shared trackEvent and identifyUser reach PostHog, with the apps’ names', async () => {
+  it('the shared trackEvent and the signed-in account reach PostHog, with the apps’ names', async () => {
     await startWebAnalytics(load);
     trackEvent('ride_requested', { service_type: 'moto' });
-    identifyUser('user-1', { email: 'ana@example.com' });
+    setAnalyticsAccount({ id: 'user-1', email: 'ana@example.com' });
     expect(ph.capture).toHaveBeenCalledWith('ride_requested', { service_type: 'moto' });
     expect(ph.identify).toHaveBeenCalledWith('user-1', { email: 'ana@example.com' });
   });
@@ -144,6 +146,16 @@ describe('beforeSend', () => {
     const text = JSON.stringify(out);
     expect(text).not.toMatch(/abc123def456abc123def456|eyJ\.secret|refresh_token=r1|t0k3n/);
     expect(out.properties.$pathname).toBe('/track/share/[token]');
+  });
+
+  it('drops an event that carries an account that is not the one signed in', async () => {
+    await startWebAnalytics(load);
+    const of = (id?: string) => event(id ? { $user_id: id } : {});
+    expect(options().before_send(of())).not.toBeNull();
+    expect(options().before_send(of('user-1'))).toBeNull();
+    setAnalyticsAccount({ id: 'user-1' });
+    expect(options().before_send(of('user-1'))).not.toBeNull();
+    expect(options().before_send(of('user-2'))).toBeNull();
   });
 
   it('drops every event once the consent is gone, also before anything told PostHog to stop', async () => {
