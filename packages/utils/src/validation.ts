@@ -81,17 +81,17 @@ export function plateKey(plate: string): string {
   return plate.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
 }
 
-/** 00729: what a moto or triciclo without a plate shows where the plate goes. */
+/** 00740: what a moto or triciclo without a plate shows where the plate goes. */
 export const NO_PLATE_TEXT = 'Sin chapa';
 
-/** 00729: a driver keeps at most this many vehicles that are not deleted. */
+/** 00740: a driver keeps at most this many vehicles that are not deleted. */
 export const MAX_VEHICLES_PER_DRIVER = 3;
 
 /**
  * Whether the plate is a filler: empty, "Sin chapa", an example the forms used
  * to show (X12345, P123456, P00000...) or one repeated digit. Anchored on the
  * whole plate, so a real plate that only contains 12345 is not one. Same rule
- * as _plate_is_placeholder in the database (00729).
+ * as _plate_is_placeholder in the database (00740).
  */
 export function isPlaceholderPlate(plate: string): boolean {
   const key = plateKey(plate);
@@ -102,7 +102,7 @@ export function isPlaceholderPlate(plate: string): boolean {
     || key === 'SINPLACA';
 }
 
-/** 00729: only a moto or a triciclo can be registered without a plate. */
+/** 00740: only a moto or a triciclo can be registered without a plate. */
 export function vehicleCanHaveNoPlate(type: string): boolean {
   return type === 'moto' || type === 'triciclo';
 }
@@ -110,7 +110,7 @@ export function vehicleCanHaveNoPlate(type: string): boolean {
 /**
  * Whether saving this vehicle sends it back to review: a new type or a
  * different plate (adding or removing the plate included). Everything else
- * saves directly. Since 00729 only that vehicle goes back to review, not the
+ * saves directly. Since 00740 only that vehicle goes back to review, not the
  * driver (00650 sent the whole profile).
  */
 export function vehicleChangeNeedsReview(

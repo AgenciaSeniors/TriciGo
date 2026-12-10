@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Negative tests of 00729's self-checks: each case breaks one thing the migration must refuse, and
+# Negative tests of 00740's self-checks: each case breaks one thing the migration must refuse, and
 # the migration has to fail with the expected message.
-#   supabase/tests/00729/negative.sh supabase/migrations/00729_multi_vehicle_drivers.sql
+#   supabase/tests/00740/negative.sh supabase/migrations/00740_multi_vehicle_drivers.sql
 set -u
 export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
 DIR="$(cd "$(dirname "$0")" && pwd)"
 MIG="${1:?usage: negative.sh <migration file>}"
 BIN="${PGBIN:-/usr/lib/postgresql/16/bin}"
 CONN=(-h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5433}" -U "${PGUSER:-pgtest}")
-DB="rehearsal_00729_neg"
+DB="rehearsal_00740_neg"
 db() { "$BIN/psql" "${CONN[@]}" -d "$DB" -qAt -v ON_ERROR_STOP=1 "$@"; }
 fresh() {
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -v ON_ERROR_STOP=1 \

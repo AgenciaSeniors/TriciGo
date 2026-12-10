@@ -1515,8 +1515,8 @@ describe('driverService', () => {
   });
 });
 
-// ==================== several vehicles (00729) ====================
-describe('driverService: several vehicles (00729)', () => {
+// ==================== several vehicles (00740) ====================
+describe('driverService: several vehicles (00740)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockFrom.mockImplementation(() => createMockQueryChain());
@@ -1536,7 +1536,7 @@ describe('driverService: several vehicles (00729)', () => {
       expect(chain.order).toHaveBeenNthCalledWith(2, 'created_at', { ascending: true });
     });
 
-    it('before 00729 is applied (no removed_at), falls back to the chosen vehicle', async () => {
+    it('before 00740 is applied (no removed_at), falls back to the chosen vehicle', async () => {
       const missing = createMockQueryChain({
         data: null,
         error: { code: '42703', message: 'column vehicles.removed_at does not exist' },
@@ -1672,7 +1672,7 @@ describe('driverService: several vehicles (00729)', () => {
     });
   });
 
-  describe('has_plate before 00729 is applied', () => {
+  describe('has_plate before 00740 is applied', () => {
     const missingHasPlate = {
       code: 'PGRST204',
       message: "Could not find the 'has_plate' column of 'vehicles' in the schema cache",
@@ -1713,7 +1713,7 @@ describe('driverService: several vehicles (00729)', () => {
       expect(mockFrom).toHaveBeenCalledTimes(1);
     });
 
-    it("surfaces the 00729 guard's reasons (the limit)", async () => {
+    it("surfaces the 00740 guard's reasons (the limit)", async () => {
       const first = createMockQueryChain();
       first.single.mockResolvedValue({
         data: null,
@@ -1768,7 +1768,7 @@ describe('driverService: several vehicles (00729)', () => {
       expect(chain.insert).toHaveBeenCalledWith(expect.objectContaining({ vehicle_id: 'v-2' }));
     });
 
-    it('retries without vehicle_id before 00729 is applied', async () => {
+    it('retries without vehicle_id before 00740 is applied', async () => {
       mockFunctionsInvoke.mockResolvedValueOnce({ data: { path: 'p' }, error: null });
       const first = createMockQueryChain();
       first.single.mockResolvedValue({

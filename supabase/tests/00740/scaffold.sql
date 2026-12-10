@@ -1,4 +1,4 @@
--- Scaffold of the rehearsal of migration 00729: the objects the migration touches, with prod's
+-- Scaffold of the rehearsal of migration 00740: the objects the migration touches, with prod's
 -- bodies as git has them (tables reduced to the columns the migration, the bodies and tests.sql
 -- use). Generated on 2026-12-09 from:
 --   tg_driver_profiles_protect_admin_fields, tg_vehicles_client_guard, tg_driver_documents_protect_review:

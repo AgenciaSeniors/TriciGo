@@ -461,7 +461,7 @@ describe('isValidVehicleYear', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Filler plates and vehicles without a plate (00729)
+// Filler plates and vehicles without a plate (00740)
 // ---------------------------------------------------------------------------
 describe('isPlaceholderPlate', () => {
   it('treats the examples the forms used to show as fillers', () => {

@@ -13,14 +13,14 @@
 #   R6  the controls: R1, R2 and R4 against a copy of the migration without the plate lock let both
 #       accounts online with the plate, and R5 without the documents' lock approves on the old card,
 #       so the results above come from the locks and not from the timing.
-#   supabase/tests/00729/race.sh supabase/migrations/00729_multi_vehicle_drivers.sql
+#   supabase/tests/00740/race.sh supabase/migrations/00740_multi_vehicle_drivers.sql
 set -u
 export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
 DIR="$(cd "$(dirname "$0")" && pwd)"
 MIG="${1:?usage: race.sh <migration file>}"
 BIN="${PGBIN:-/usr/lib/postgresql/16/bin}"
 CONN=(-h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5433}" -U "${PGUSER:-pgtest}")
-DB="rehearsal_00729_race"
+DB="rehearsal_00740_race"
 db() { "$BIN/psql" "${CONN[@]}" -d "$DB" -qAt -v ON_ERROR_STOP=1 "$@"; }
 ADMIN=a0000000-0000-4000-8000-000000000001
 DIEGO_USER=a0000000-0000-4000-8000-000000000014; DIEGO=b0000000-0000-4000-8000-000000000004
