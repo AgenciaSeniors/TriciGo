@@ -17,7 +17,7 @@
 //   saved before it. A saved value the web does not have can never load, so
 //   it is replaced by the language in use.
 // Only the latest request does any of this: one that a later request
-// overtook changes nothing.
+// overtook changes nothing, and its failure is told to nobody.
 // ============================================================
 
 import { useSyncExternalStore } from 'react';
@@ -55,9 +55,10 @@ function save(lng: string) {
  * Switches the page to `lng`. Resolves with the language applied, or null when
  * nothing was applied: a later request overtook this one, or its download
  * failed. Only an applied language is saved; a failed download leaves the
- * saved language, the page and <html lang> as they were.
+ * saved language, the page and <html lang> as they were, and calls
+ * `onDownloadFailed`.
  */
-async function request(lng: string): Promise<string | null> {
+async function request(lng: string, onDownloadFailed?: () => void): Promise<string | null> {
   // Not a web language: ignored, like changeWebLanguage does, without
   // overtaking a pending request.
   if (!isWebLanguage(lng)) return i18n.language;
@@ -75,6 +76,7 @@ async function request(lng: string): Promise<string | null> {
       // shows, and the row goes back to it when the pending mark is cleared
       // below. The saved language is not touched (see the header).
       document.documentElement.lang = i18n.language;
+      onDownloadFailed?.();
       return null;
     }
     if (applied === null || !latest()) return null;
@@ -93,10 +95,12 @@ async function request(lng: string): Promise<string | null> {
  * The person picked `lng` in the settings. Saved once it applies; if its
  * download fails, the language saved before stays. Resolves with the language
  * applied, or null (see request): only a non-null result is the person's
- * language to persist.
+ * language to persist. `onDownloadFailed` runs when the download of the latest
+ * choice failed, so the page can say why the mark went back; not when a later
+ * request overtook this one.
  */
-export function chooseWebLanguage(lng: string): Promise<string | null> {
-  return request(lng);
+export function chooseWebLanguage(lng: string, onDownloadFailed?: () => void): Promise<string | null> {
+  return request(lng, onDownloadFailed);
 }
 
 /**

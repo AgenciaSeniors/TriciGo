@@ -5,7 +5,9 @@
 // The page stays in the language in use and the row goes back to it. The
 // language saved before the choice stays saved: a language that never loaded
 // is never saved (Eduardo, 2026-12-09), and nothing goes to
-// users.preferred_language.
+// users.preferred_language. The page says which language could not be
+// downloaded, so the mark going back is not a mystery (review pr1365-r3); a
+// choice that a later one overtook says nothing.
 //
 // The download is the real one of @tricigo/i18n/web, held and then failed by a
 // vi.mock of the JSON module its dynamic import asks for. A mocked module is
@@ -24,6 +26,7 @@ import {
   restRowsResponse,
   type FakeSupabase,
 } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
 
 const downloads = vi.hoisted(() => {
   const held = () => {
@@ -124,6 +127,13 @@ async function fail(download: { fail(): void; failed: boolean }) {
   for (let i = 0; i < 5; i++) await flush();
 }
 
+const failedMessage = (language: string) => tr('web.language_download_failed', { language });
+
+/** The message about a language that could not be downloaded, as a screen reader hears it. */
+function alertText(): string | null {
+  return document.querySelector('[role="alert"]')?.textContent ?? null;
+}
+
 function expectSpanishPage() {
   expect(i18n.language).toBe('es');
   expect(selectedLanguages()).toEqual(['Español']);
@@ -142,9 +152,11 @@ describe('web settings, a choice whose download fails', () => {
     // While it downloads, the row shows it; nothing is saved yet.
     expect(selectedLanguages()).toEqual(['English']);
     expect(localStorage.getItem('tricigo_language')).toBe('pt');
+    expect(alertText()).toBeNull();
 
     await fail(downloads.en);
     expectSpanishPage();
+    expect(alertText()).toBe(failedMessage('English'));
     expect(localStorage.getItem('tricigo_language')).toBe('pt');
     expect(persistedLanguages()).toEqual([]);
   });
@@ -159,5 +171,12 @@ describe('web settings, a choice whose download fails', () => {
     expectSpanishPage();
     expect(localStorage.getItem('tricigo_language')).toBeNull();
     expect(persistedLanguages()).toEqual([]);
+    expect(alertText()).toBe(failedMessage('Português'));
+
+    // Picking a language that works takes the message away.
+    await press(getButton('Español'));
+    await flush();
+    expect(alertText()).toBeNull();
+    expectSpanishPage();
   });
 });

@@ -189,6 +189,28 @@ describe('a choice in the settings', () => {
     expect(state()).toEqual(all('en'));
   });
 
+  it('that fails tells its caller, once', async () => {
+    const onDownloadFailed = vi.fn();
+    const choice = chooseWebLanguage('en', onDownloadFailed);
+    expect(onDownloadFailed).not.toHaveBeenCalled();
+    await fail('en');
+    expect(await choice).toBeNull();
+    expect(onDownloadFailed).toHaveBeenCalledTimes(1);
+  });
+
+  it('that a later one overtook never tells its caller, and neither does one that applies', async () => {
+    const englishFailed = vi.fn();
+    const portugueseFailed = vi.fn();
+    const english = chooseWebLanguage('en', englishFailed);
+    const portuguese = chooseWebLanguage('pt', portugueseFailed);
+    await fail('en');
+    await finish('pt');
+    expect(await english).toBeNull();
+    expect(await portuguese).toBe('pt');
+    expect(englishFailed).not.toHaveBeenCalled();
+    expect(portugueseFailed).not.toHaveBeenCalled();
+  });
+
   it('works with the storage blocked', async () => {
     const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('blocked');

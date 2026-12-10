@@ -25,6 +25,8 @@ export default function SettingsPage() {
   // be the one in use (its download failed on load; it is tried again on the
   // next visit).
   const language = useSelectedWebLanguage();
+  // The name of the last language picked, when its download failed.
+  const [failedLanguage, setFailedLanguage] = useState<string | null>(null);
   const [pushNotifications, setPushNotifications] = useState(true);
   const [emailNotifications, setEmailNotifications] = useState(true);
   const [smsNotifications, setSmsNotifications] = useState(false);
@@ -153,13 +155,15 @@ export default function SettingsPage() {
     }
   }
 
-  function handleLanguageChange(code: string) {
+  function handleLanguageChange({ code, label }: { code: string; label: string }) {
     // The first switch to English or Portuguese downloads its texts (TG-62),
     // and the person can pick another language meanwhile. null = a later
     // choice superseded this one, or its download failed: lib/webLanguage.ts
     // already put the row back on the language in use, kept the language
-    // saved before, and there is nothing to persist.
-    void chooseWebLanguage(code).then((lng) => {
+    // saved before, and there is nothing to persist. A failed download is said
+    // under the list; a superseded choice is not.
+    setFailedLanguage(null);
+    void chooseWebLanguage(code, () => setFailedLanguage(label)).then((lng) => {
       if (lng === null) return;
       // Persist to public.users so the language syncs across devices (parity con
       // el users.preferred_language del settings móvil). Best-effort.
@@ -234,7 +238,7 @@ export default function SettingsPage() {
           {languages.map((lang, index) => (
             <button
               key={lang.code}
-              onClick={() => handleLanguageChange(lang.code)}
+              onClick={() => handleLanguageChange(lang)}
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -259,6 +263,11 @@ export default function SettingsPage() {
             </button>
           ))}
         </div>
+        {failedLanguage && (
+          <p role="alert" style={{ fontSize: '0.85rem', color: 'var(--text-primary)', margin: '0.75rem 0 0' }}>
+            {t('web.language_download_failed', { language: failedLanguage })}
+          </p>
+        )}
       </div>
 
       {/* Default payment method (parity con el selector del settings móvil —

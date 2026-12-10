@@ -643,6 +643,7 @@
   "web": {
     "settings": "Configuracoes",
     "language": "Idioma",
+    "language_download_failed": "Não foi possível baixar {{language}}. Verifique sua conexão e tente novamente.",
     "notifications": "Notificacoes",
     "push_notifications": "Notificacoes push",
     "realtime_alerts": "Alertas em tempo real",
