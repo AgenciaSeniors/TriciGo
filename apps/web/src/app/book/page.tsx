@@ -5,8 +5,9 @@ import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { BOOK_SIGNED_OUT_TARGET } from '@/lib/bookSignedOutRedirect';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
-import { formatTRC, formatTRCasUSD, formatCUP, findNearestPreset, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText } from '@tricigo/utils';
+import { completeAddress, reverseGeocodeStructured, usableStoredAddress, formatTRC, formatTRCasUSD, formatCUP, findNearestPreset, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText } from '@tricigo/utils';
 import type { LocationPreset, VehicleCargoCapabilities } from '@tricigo/utils';
 import { rideService, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, type SignupPromotion } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug, PaymentMethod, NearbyVehicle, VehicleType, CorporateAccount, PackageCategory, RidePreferences } from '@tricigo/types';
@@ -161,6 +162,7 @@ export default function BookPage() {
   /* ─── Route & address state ─── */
   const [pickupAddress, setPickupAddress] = useState<string | null>(null);
   const [dropoffAddress, setDropoffAddress] = useState<string | null>(null);
+  const { shownAddress, shownName } = useShownAddress();
   const [routeCoords, setRouteCoords] = useState<[number, number][] | null>(null);
   const [routeLoading, setRouteLoading] = useState(false);
   const [routeInfo, setRouteInfo] = useState<{ distance_m: number; duration_s: number } | null>(null);
@@ -484,8 +486,10 @@ export default function BookPage() {
       sessionStorage.removeItem('tricigo_book_draft');
       const d = JSON.parse(raw) as { pickup?: LocationPreset; dropoff?: LocationPreset; serviceType?: ServiceTypeSlug };
       const ok = (l?: LocationPreset): l is LocationPreset => !!l && Number.isFinite(l.latitude) && Number.isFinite(l.longitude);
-      if (ok(d.pickup)) { autoSetPickupRef.current = true; handleSetPickup(d.pickup); }
-      if (ok(d.dropoff)) handleSetDropoff(d.dropoff);
+      // TG-105: the texts of a ride are stored text; send what the server resolves.
+      const kept = (l: LocationPreset): LocationPreset => ({ ...l, address: usableStoredAddress(l.address, l) });
+      if (ok(d.pickup)) { autoSetPickupRef.current = true; handleSetPickup(kept(d.pickup)); }
+      if (ok(d.dropoff)) handleSetDropoff(kept(d.dropoff));
       if (d.serviceType === 'moto_standard') setServiceType('moto_standard');
     } catch { /* ignore a broken draft */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -578,9 +582,11 @@ export default function BookPage() {
     } else {
       setPickupAddress(null);
       const geoId = ++pickupGeoIdRef.current;
-      reverseGeocode(loc.latitude, loc.longitude).then((addr) => {
+      reverseGeocodeStructured(loc.latitude, loc.longitude).then((line) => {
         if (geoId !== pickupGeoIdRef.current) return; // Discard stale result
-        if (addr) setPickupAddress(addr);
+        // TG-105: the street line adds its corner to the picked address; it
+        // never takes its place.
+        if (line) setPickupAddress(completeAddress(loc.address || loc.label, line));
       });
     }
     if (dropoff) {
@@ -600,9 +606,11 @@ export default function BookPage() {
     } else {
       setDropoffAddress(null);
       const geoId = ++dropoffGeoIdRef.current;
-      reverseGeocode(loc.latitude, loc.longitude).then((addr) => {
+      reverseGeocodeStructured(loc.latitude, loc.longitude).then((line) => {
         if (geoId !== dropoffGeoIdRef.current) return; // Discard stale result
-        if (addr) setDropoffAddress(addr);
+        // TG-105: the street line adds its corner to the picked address; it
+        // never takes its place.
+        if (line) setDropoffAddress(completeAddress(loc.address || loc.label, line));
       });
     }
     // Fetch route if pickup already set
@@ -1180,7 +1188,7 @@ export default function BookPage() {
           <AddressAutocomplete
             label={t('web.address_origin', { defaultValue: 'Origen' })}
             placeholder={t('book.pickup_placeholder', { defaultValue: '¿Dónde te recogemos?' })}
-            value={pickupAddress || ''}
+            value={shownAddress(pickupAddress)}
             mapboxToken={mapboxToken}
             savedLocations={savedLocations}
             proximity={mapCenter}
@@ -1233,7 +1241,7 @@ export default function BookPage() {
           <AddressAutocomplete
             label={t('web.address_destination', { defaultValue: 'Destino' })}
             placeholder={t('book.dropoff_placeholder', { defaultValue: '¿A dónde vas?' })}
-            value={dropoffAddress || ''}
+            value={shownAddress(dropoffAddress)}
             mapboxToken={mapboxToken}
             savedLocations={savedLocations}
             predictions={destinationPredictions}
@@ -1271,8 +1279,8 @@ export default function BookPage() {
           locationLoading={geoLoading}
           locationError={geoError}
           selectionStep={selectionStep}
-          pickupAddress={pickupAddress}
-          dropoffAddress={dropoffAddress}
+          pickupAddress={shownAddress(pickupAddress) || null}
+          dropoffAddress={shownAddress(dropoffAddress) || null}
           routeCoords={routeCoords}
           routeLoading={routeLoading}
           nearbyVehicles={nearbyVehicles}
@@ -1337,11 +1345,11 @@ export default function BookPage() {
                     }}
                   />
                   <span style={{ fontWeight: 600 }}>{t('book.map_pickup_label')}:</span>
-                  <span style={{ color: 'var(--text-secondary)' }}>{pickup.label}</span>
+                  <span style={{ color: 'var(--text-secondary)' }}>{shownName(pickup.label)}</span>
                 </div>
                 {pickupAddress && (
                   <p style={{ margin: '0.25rem 0 0 1.375rem', fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
-                    {pickupAddress}
+                    {shownAddress(pickupAddress)}
                   </p>
                 )}
                 <input
@@ -1376,11 +1384,11 @@ export default function BookPage() {
                     }}
                   />
                   <span style={{ fontWeight: 600 }}>{t('book.map_dropoff_label')}:</span>
-                  <span style={{ color: 'var(--text-secondary)' }}>{dropoff.label}</span>
+                  <span style={{ color: 'var(--text-secondary)' }}>{shownName(dropoff.label)}</span>
                 </div>
                 {dropoffAddress && (
                   <p style={{ margin: '0.25rem 0 0 1.375rem', fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
-                    {dropoffAddress}
+                    {shownAddress(dropoffAddress)}
                   </p>
                 )}
                 <input
@@ -1421,7 +1429,7 @@ export default function BookPage() {
                         }}
                       />
                       <span style={{ fontWeight: 600 }}>Parada {idx + 1}:</span>
-                      <span style={{ color: 'var(--text-secondary)' }}>{wp.label}</span>
+                      <span style={{ color: 'var(--text-secondary)' }}>{shownName(wp.label)}</span>
                     </div>
                     <button
                       type="button"

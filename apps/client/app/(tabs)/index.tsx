@@ -15,6 +15,7 @@ import Toast from 'react-native-toast-message';
 import { formatTRC, formatCUP, balanceUsdValue, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, formatArrivalTime, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, motoDeportivaCard as buildMotoDeportivaCard, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText } from '@tricigo/utils';
 import * as Location from 'expo-location';
 import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { pickerInitialAddress } from '@/lib/pickerAddress';
 import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete, isTooCloseToRide, MIN_RIDE_DISTANCE_M } from '@/lib/bookingCta';
 import { lastRideReturnTarget } from '@/lib/returnSuggestion';
@@ -75,7 +76,7 @@ import { PACKAGE_CATEGORIES } from '@tricigo/types';
 import type { PredictedDestination } from '@tricigo/utils';
 import { useCorporateAccounts } from '@/hooks/useCorporateAccounts';
 import { rideService } from '@tricigo/api/services/ride';
-import { reverseGeocode, isPlaceholderAddress, searchingDriverCount } from '@tricigo/utils';
+import { reverseGeocode, isPlaceholderAddress, searchingDriverCount, usableStoredAddress, withoutNearText } from '@tricigo/utils';
 import { NotificationPermissionSheet, requestNotificationPermissionSheet } from '@/components/NotificationPermissionSheet';
 import { MarketingConsentSheet } from '@/components/MarketingConsentSheet';
 import { UpdateAvailableSheet } from '@/components/UpdateAvailableSheet';
@@ -220,6 +221,7 @@ function WebSearchingState({
   const [elapsedSec, setElapsedSec] = useState(0);
 
   // ── Interactive searching: real-time driver presence ──
+  const { shownAddress } = useShownAddress();
   const activeRideId = useRideStore((s) => s.activeRide?.id ?? null);
   const { searchingDrivers, acceptedDriver } = useSearchingDrivers(activeRideId);
 
@@ -547,11 +549,11 @@ function WebSearchingState({
             <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div>
                 <div style={{ fontSize: 10, fontWeight: 600, color: c.textFaint, textTransform: 'uppercase' as const, letterSpacing: '0.04em', marginBottom: 2 }}>Desde</div>
-                <div style={{ fontSize: 13, fontWeight: 600, color: c.text, lineHeight: '1.4' }}>{pickupAddress || 'Origen'}</div>
+                <div style={{ fontSize: 13, fontWeight: 600, color: c.text, lineHeight: '1.4' }}>{shownAddress(pickupAddress) || 'Origen'}</div>
               </div>
               <div>
                 <div style={{ fontSize: 10, fontWeight: 600, color: c.textFaint, textTransform: 'uppercase' as const, letterSpacing: '0.04em', marginBottom: 2 }}>Hasta</div>
-                <div style={{ fontSize: 13, fontWeight: 600, color: c.text, lineHeight: '1.4' }}>{dropoffAddress || 'Destino'}</div>
+                <div style={{ fontSize: 13, fontWeight: 600, color: c.text, lineHeight: '1.4' }}>{shownAddress(dropoffAddress) || 'Destino'}</div>
               </div>
             </div>
           </div>
@@ -629,6 +631,7 @@ function WebSearchingState({
 // Web version of home screen — full booking flow matching tricigo.com
 function WebHomeScreen() {
   const { t } = useTranslation('rider');
+  const { shownAddress } = useShownAddress();
   const user = useAuthStore((s) => s.user);
   const font = { fontFamily: 'Montserrat, system-ui, sans-serif' };
 
@@ -1316,7 +1319,7 @@ function WebHomeScreen() {
               <div style={{ position: 'relative', zIndex: 30 }}>
                 <WebAddressInput
                   placeholder="Origen — ¿Dónde te recogemos?"
-                  value={pickupAddress}
+                  value={shownAddress(pickupAddress)}
                   onSelect={handleSetPickup}
                   onClear={() => { setPickup(null); setPickupAddress(''); setAllEstimates({}); setSelectionStep('pickup'); }}
                   onFocus={() => setSelectionStep('pickup')}
@@ -1339,7 +1342,7 @@ function WebHomeScreen() {
               <div style={{ position: 'relative', zIndex: 20 }}>
                 <WebAddressInput
                   placeholder="Destino — ¿A dónde vas?"
-                  value={dropoffAddress}
+                  value={shownAddress(dropoffAddress)}
                   onSelect={handleSetDropoff}
                   onClear={() => { setDropoff(null); setDropoffAddress(''); setAllEstimates({}); setSelectionStep('dropoff'); }}
                   onFocus={() => setSelectionStep('dropoff')}
@@ -1381,7 +1384,7 @@ function WebHomeScreen() {
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 20, backgroundColor: 'rgba(34,197,94,0.1)', border: '1px solid rgba(34,197,94,0.2)' }}>
                     <div style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: '#22c55e' }} />
                     <span style={{ fontSize: 12, color: '#16a34a', fontWeight: 500, maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {pickupAddress || 'Origen'}
+                      {shownAddress(pickupAddress) || 'Origen'}
                     </span>
                   </div>
                 )}
@@ -1389,7 +1392,7 @@ function WebHomeScreen() {
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 20, backgroundColor: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.2)' }}>
                     <div style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: '#ef4444' }} />
                     <span style={{ fontSize: 12, color: '#dc2626', fontWeight: 500, maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {dropoffAddress || 'Destino'}
+                      {shownAddress(dropoffAddress) || 'Destino'}
                     </span>
                   </div>
                 )}
@@ -1870,7 +1873,7 @@ function WebHomeScreen() {
                   <span style={{ fontSize: 13, color: '#9ca3af' }}>Buscando dirección...</span>
                 ) : (
                   <span style={{ fontSize: 13, color: '#1a1a1a', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block' }}>
-                    {centerAddress}
+                    {shownAddress(centerAddress)}
                   </span>
                 )}
                 <span style={{ fontSize: 11, color: '#9ca3af', marginTop: 2, display: 'block' }}>
@@ -2154,6 +2157,10 @@ function IdleView() {
     () => lastRideReturnTarget(lastRide, userCenter ? { latitude: userCenter[1], longitude: userCenter[0] } : null),
     [lastRide, userCenter],
   );
+  // TG-105: the ride may keep a Plus code or a coordinate; the card never shows it.
+  const { shownAddress } = useShownAddress();
+  // It goes inside "¿Volver a …?", where "Cerca de" does not read well.
+  const returnShown = withoutNearText(shownAddress(returnTarget?.address));
   const { recentAddresses } = useRecentAddresses();
   // Predictions are proximity-aware server-side (get_destination_suggestions
   // takes lat/lng); without `near` that tier was dead on mobile.
@@ -2453,7 +2460,10 @@ function IdleView() {
           : hoursAgo < 48
             ? t('home.yesterday', { defaultValue: 'Ayer' })
             : t('home.days_ago', { defaultValue: `Hace ${Math.floor(hoursAgo / 24)}d`, days: Math.floor(hoursAgo / 24) });
-    return { id, name: ra.address, when };
+    // TG-105: a recent saved before addresses were cleaned shows cleaned —
+    // never a Plus code or a raw coordinate.
+    const name = shownAddress(ra.address);
+    return { id, name, when };
   });
 
   const handleRecentSelect = (p: { id: string }) => {
@@ -2464,7 +2474,7 @@ function IdleView() {
     if (prefetchedPickup) {
       setPickup(prefetchedPickup.address, prefetchedPickup.location);
     }
-    setDropoff(raw.address, { latitude: raw.latitude, longitude: raw.longitude });
+    setDropoff(usableStoredAddress(raw.address, raw), { latitude: raw.latitude, longitude: raw.longitude });
     resetServiceSelection(); // passenger trip — never inherit a stuck mensajería mode
     // Go to `selecting` (mapa + vehicle picker) — NOT `reviewing`, which
     // would render null because fareEstimate is still null until the
@@ -2651,7 +2661,7 @@ function IdleView() {
             <Pressable
               onPress={() => {
                 triggerHaptic('light');
-                setDropoff(returnTarget.address, returnTarget.location, returnTarget.notes);
+                setDropoff(usableStoredAddress(returnTarget.address, returnTarget.location), returnTarget.location, returnTarget.notes);
                 resetServiceSelection(); // passenger trip — never inherit a stuck mensajería mode
                 setFlowStep('selecting');
               }}
@@ -2667,8 +2677,8 @@ function IdleView() {
               }}
               accessibilityRole="button"
               accessibilityLabel={t('home.last_ride_a11y', {
-                defaultValue: `Volver a ${returnTarget.address}`,
-                address: returnTarget.address,
+                defaultValue: `Volver a ${returnShown}`,
+                address: returnShown,
               })}
             >
               <View
@@ -2703,7 +2713,7 @@ function IdleView() {
                     color: tokens.ink.primary,
                   }}
                 >
-                  {returnTarget.address}?
+                  {returnShown}?
                 </Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={tokens.ink.subtle} />
@@ -3312,6 +3322,7 @@ function SelectingView({ openPicker }: {
     }, []),
   );
   const { t, i18n } = useTranslation('rider');
+  const { shownAddress } = useShownAddress();
   const user = useAuthStore((s) => s.user);
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const mode: 'light' | 'dark' = resolvedScheme;
@@ -4005,7 +4016,7 @@ function SelectingView({ openPicker }: {
                 <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: MAP_COLORS.pickup, marginRight: 10 }} />
                 <View style={{ flex: 1 }}>
                   <Text variant="body" numberOfLines={1} style={{ color: draft.pickup?.address ? colors.neutral[900] : pickupMissing ? colors.primary[700] : colors.neutral[400] }}>
-                    {draft.pickup?.address || (pickupMissing
+                    {shownAddress(draft.pickup?.address) || (pickupMissing
                       ? choosePickupText
                       : t('ride.enter_pickup', { defaultValue: 'Punto de recogida' }))}
                   </Text>
@@ -4043,7 +4054,7 @@ function SelectingView({ openPicker }: {
                 <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.brand.orange, marginRight: 10 }} />
                 <View style={{ flex: 1 }}>
                   <Text variant="body" numberOfLines={1} style={{ color: draft.dropoff?.address ? colors.neutral[900] : colors.neutral[400] }}>
-                    {draft.dropoff?.address || t('ride.where_to', { defaultValue: '¿A dónde vas?' })}
+                    {shownAddress(draft.dropoff?.address) || t('ride.where_to', { defaultValue: '¿A dónde vas?' })}
                   </Text>
                   {adjusting === 'dropoff' && (
                     <Text variant="caption" style={{ color: colors.brand.orange }}>
@@ -4089,7 +4100,7 @@ function SelectingView({ openPicker }: {
         <AddressDetailsSheet
           visible
           target={detailsTarget}
-          address={draft[detailsTarget]?.address ?? ''}
+          address={shownAddress(draft[detailsTarget]?.address)}
           value={draft[detailsTarget]?.notes ?? null}
           onSave={(notes) => (detailsTarget === 'pickup' ? setPickupNotes(notes) : setDropoffNotes(notes))}
           onClose={() => setDetailsTarget(null)}
@@ -4515,7 +4526,7 @@ function SelectingView({ openPicker }: {
                   .filter(wp => wp.address)
                   .map((wp, i) => ({
                     sort_order: i + 1,
-                    address: wp.address,
+                    address: shownAddress(wp.address),
                   }))}
                 onRemove={(idx) => {
                   // StopsList shows only waypoints that have an address;
@@ -4793,6 +4804,7 @@ function SelectingView({ openPicker }: {
 
 function ReviewingView() {
   const { t, i18n } = useTranslation('rider');
+  const { shownAddress } = useShownAddress();
   const { isTablet } = useResponsive();
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const mode: 'light' | 'dark' = resolvedScheme;
@@ -5149,14 +5161,14 @@ function ReviewingView() {
           {/* UX-3: Route summary (moved from main view) */}
           <Card variant="outlined" padding="md" className="mb-4">
             <RouteSummary
-              pickupAddress={draft.pickup?.address ?? ''}
-              dropoffAddress={draft.dropoff?.address ?? ''}
+              pickupAddress={shownAddress(draft.pickup?.address)}
+              dropoffAddress={shownAddress(draft.dropoff?.address)}
               pickupLabel={t('ride.pickup')}
               dropoffLabel={t('ride.dropoff')}
               pickupNote={draft.pickup?.notes}
               dropoffNote={draft.dropoff?.notes}
               waypoints={draft.waypoints.map((wp, i) => ({
-                address: wp.address,
+                address: shownAddress(wp.address),
                 label: t('ride.stop_n', { n: i + 1, defaultValue: `Parada ${i + 1}` }),
               }))}
             />
@@ -5179,7 +5191,7 @@ function ReviewingView() {
               <AddressDetailsSheet
                 visible
                 target={reviewDetailsTarget}
-                address={draft[reviewDetailsTarget]?.address ?? ''}
+                address={shownAddress(draft[reviewDetailsTarget]?.address)}
                 value={draft[reviewDetailsTarget]?.notes ?? null}
                 onSave={(notes) => (reviewDetailsTarget === 'pickup' ? setPickupNotes(notes) : setDropoffNotes(notes))}
                 onClose={() => setReviewDetailsTarget(null)}

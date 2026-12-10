@@ -608,7 +608,8 @@
   "location": {
     "permission_title": "Ubicación",
     "permission_message": "Necesitamos tu ubicación para rastrear el viaje",
-    "denied": "Permiso de ubicación denegado"
+    "denied": "Permiso de ubicación denegado",
+    "no_address": "Punto en el mapa"
   },
 
   "today": "Hoy",

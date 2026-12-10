@@ -9,6 +9,7 @@ import { rideService, deliveryService, getSupabaseClient } from '@tricigo/api';
 import type { PublicDeliveryView } from '@tricigo/api';
 import type { SharedRideView, RideStatus } from '@tricigo/types';
 import '../../[id]/track.css';
+import { useShownAddress } from '@/lib/useShownAddress';
 
 const TrackingMap = dynamic(() => import('../../TrackingMap'), { ssr: false });
 
@@ -88,6 +89,7 @@ function StatusStepper({ steps, currentIdx }: { steps: { key: string; label: str
 /* ── Main Page ── */
 export default function SharedTrackingPage() {
   const { t } = useTranslation('web');
+  const { shownAddress } = useShownAddress();
   const params = useParams();
   const token = params.token as string;
   const [ride, setRide] = useState<SharedRideView | null>(null);
@@ -329,13 +331,13 @@ export default function SharedTrackingPage() {
                 <div>
                   <div className="track-route-label">{t('track.from', { defaultValue: 'Origen' })}</div>
                   <div className="track-route-address">
-                    {ride.pickup_address || t('track.pickup_point', { defaultValue: 'Punto de recogida' })}
+                    {shownAddress(ride.pickup_address) || t('track.pickup_point', { defaultValue: 'Punto de recogida' })}
                   </div>
                 </div>
                 <div>
                   <div className="track-route-label">{t('track.to', { defaultValue: 'Destino' })}</div>
                   <div className="track-route-address">
-                    {ride.dropoff_address || t('track.dropoff_point', { defaultValue: 'Punto de destino' })}
+                    {shownAddress(ride.dropoff_address) || t('track.dropoff_point', { defaultValue: 'Punto de destino' })}
                   </div>
                 </div>
               </div>

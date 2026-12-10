@@ -6,7 +6,7 @@ import { referralService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
-import { logger } from '@tricigo/utils';
+import { logger, usableStoredAddress } from '@tricigo/utils';
 import { handleAuthLink } from '@/lib/authLink';
 
 const PENDING_REFERRAL_KEY = 'pending_referral_code';
@@ -117,10 +117,11 @@ export function useDeepLinkHandler() {
         if (parsed.path === 'book' && parsed.queryParams) {
           const lat = parseFloat(parsed.queryParams.lat as string);
           const lng = parseFloat(parsed.queryParams.lng as string);
-          const address = (parsed.queryParams.address as string) || `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
 
           if (!isNaN(lat) && !isNaN(lng)) {
-            setDropoff(address, { latitude: lat, longitude: lng });
+            // TG-105: the link may bring a Plus code; keep what the server resolves.
+            const point = { latitude: lat, longitude: lng };
+            setDropoff(usableStoredAddress((parsed.queryParams.address as string | undefined) ?? '', point), point);
             resetServiceSelection(); // book deep link = passenger trip — never inherit a stuck mensajería mode
             setFlowStep('selecting');
           }

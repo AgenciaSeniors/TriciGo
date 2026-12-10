@@ -9,6 +9,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { cancellationReasonText, formatTRC, formatTRCasUSD, formatCUP, getRelativeDay, formatTime, formatDate, DEFAULT_EXCHANGE_RATE, generateReceiptHTML, rideCharge, riderChargedTotalTrc } from '@tricigo/utils';
 import type { RideWithDriver, RideSplit, RidePricingSnapshot, RideDispute, LostItem } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { TipFlow } from '@/components/TipFlow';
 import { DriverSafetyActions } from '@/components/DriverSafetyActions';
 import { redirectToLogin } from '@/lib/loginReturn';
@@ -64,6 +65,7 @@ export default function RideDetailPage() {
   // Shared `rider` namespace — same keys the mobile ride detail uses for the
   // dispute / lost-item cards (PASS2 PR-J parity section below).
   const { t } = useTranslation('rider');
+  const { shownAddress } = useShownAddress();
 
   // ── Dispute / lost-item flags (parity con apps/client/app/ride/[id].tsx) ──
   const disputesEnabled = useFeatureFlag('formal_disputes_enabled');
@@ -194,7 +196,7 @@ export default function RideDetailPage() {
     const win = typeof window !== 'undefined' ? window.open('', '_blank') : null;
     try {
       const data = await rideService.getReceiptData(rideId, 'passenger');
-      const html = generateReceiptHTML(data);
+      const html = generateReceiptHTML({ ...data, pickupAddress: shownAddress(data.pickupAddress), dropoffAddress: shownAddress(data.dropoffAddress) });
       if (win) {
         win.document.open();
         win.document.write(html);
@@ -323,7 +325,7 @@ export default function RideDetailPage() {
                     <span style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--success)', flexShrink: 0, marginTop: 4 }} />
                     <div>
                       <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: 0 }}>Recogida</p>
-                      <p style={{ fontSize: '0.875rem', color: 'var(--text-primary)', margin: 0 }}>{ride.pickup_address}</p>
+                      <p style={{ fontSize: '0.875rem', color: 'var(--text-primary)', margin: 0 }}>{shownAddress(ride.pickup_address)}</p>
                       {ride.pickup_notes && (
                         <p style={{ fontSize: '0.75rem', color: 'var(--primary)', margin: '0.15rem 0 0', whiteSpace: 'pre-line' }}>{ride.pickup_notes}</p>
                       )}
@@ -334,7 +336,7 @@ export default function RideDetailPage() {
                     <span style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--error)', flexShrink: 0, marginTop: 4 }} />
                     <div>
                       <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: 0 }}>Destino</p>
-                      <p style={{ fontSize: '0.875rem', color: 'var(--text-primary)', margin: 0 }}>{ride.dropoff_address}</p>
+                      <p style={{ fontSize: '0.875rem', color: 'var(--text-primary)', margin: 0 }}>{shownAddress(ride.dropoff_address)}</p>
                       {ride.dropoff_notes && (
                         <p style={{ fontSize: '0.75rem', color: 'var(--primary)', margin: '0.15rem 0 0', whiteSpace: 'pre-line' }}>{ride.dropoff_notes}</p>
                       )}
