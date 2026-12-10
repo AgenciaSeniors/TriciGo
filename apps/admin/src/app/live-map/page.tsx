@@ -28,6 +28,7 @@ import { adminService, getSupabaseClient } from '@tricigo/api';
 import type { Ride, OnlineFleetDriver, VehicleType } from '@tricigo/types';
 import dynamic from 'next/dynamic';
 import { markerSizeForZoom } from './markerSize';
+import { SERVICE_TYPE_LABEL, labelFor, otherLabel } from '@/lib/labels';
 
 // Dynamically import Leaflet components (no SSR)
 const MapContainer = dynamic(
@@ -465,10 +466,10 @@ export default function LiveMapPage() {
                 >
                   <PopupDynamic>
                     <div className="text-xs">
-                      <p className="font-bold">{statusLabels[ride.status] ?? ride.status}</p>
+                      <p className="font-bold">{statusLabels[ride.status] ?? otherLabel(t)}</p>
                       <p className="text-ink-muted mt-1">{ride.pickup_address ?? 'Pickup'}</p>
                       <p className="text-ink-muted">{ride.dropoff_address ?? 'Dropoff'}</p>
-                      <p className="text-ink-subtle mt-1">{ride.service_type}</p>
+                      <p className="text-ink-subtle mt-1">{labelFor(t, SERVICE_TYPE_LABEL, ride.service_type)}</p>
                     </div>
                   </PopupDynamic>
                 </CircleMarkerDynamic>
@@ -512,7 +513,7 @@ export default function LiveMapPage() {
                           color: STATUS_COLORS[ride.status] ?? '#999',
                         }}
                       >
-                        {statusLabels[ride.status] ?? ride.status}
+                        {statusLabels[ride.status] ?? otherLabel(t)}
                       </span>
                     </td>
                     <td className="px-4 py-2 text-ink-muted max-w-xs truncate">
