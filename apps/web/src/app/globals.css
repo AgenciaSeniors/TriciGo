@@ -2240,6 +2240,19 @@ html {
   white-space: nowrap;
 }
 
+/* Read by screen readers and crawlers, not drawn. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .active-ride-banner__cta {
   flex: 0 0 auto;
   min-height: 44px;

@@ -22,6 +22,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { getQuickRepliesForRole, cubaTimeZone, shouldRefreshRideChatStatus } from '@tricigo/utils';
 import { useChat } from '@/hooks/useChat';
 import { DriverSafetyActions } from '@/components/DriverSafetyActions';
+import { redirectToLogin } from '@/lib/loginReturn';
 
 const MAX_CHARS = 500;
 const CHAR_WARN = 400;
@@ -68,7 +69,7 @@ export default function ChatPage() {
   }, []);
 
   useEffect(() => {
-    if (!authLoading && !userId) router.replace('/login');
+    if (!authLoading && !userId) redirectToLogin(router);
   }, [authLoading, userId, router]);
 
   // Driver header lookup — name + vehicle/plate (parity con el header del chat

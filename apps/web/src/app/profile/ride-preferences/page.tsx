@@ -8,6 +8,7 @@ import { useTranslation } from '@tricigo/i18n';
 import type { RidePreferences, AccessibilityNeed } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { WebEmptyState } from '@/components/WebEmptyState';
+import { redirectToLogin } from '@/lib/loginReturn';
 
 // Mirror of the mobile screen (apps/client/app/profile/ride-preferences.tsx):
 // same fields, same persistence (customer_profiles.ride_preferences via
@@ -103,11 +104,15 @@ export default function RidePreferencesPage() {
   }, [profileId]);
 
   const toggleQuietMode = useCallback(() => {
-    savePrefs({ ...prefs, quiet_mode: !prefs.quiet_mode });
+    // Quiet and "conversation welcome" contradict each other: the driver would
+    // see both chips. Turning one on turns the other off (TG-136).
+    const on = !prefs.quiet_mode;
+    savePrefs({ ...prefs, quiet_mode: on, ...(on ? { conversation_ok: false } : {}) });
   }, [prefs, savePrefs]);
 
   const toggleConversation = useCallback(() => {
-    savePrefs({ ...prefs, conversation_ok: !prefs.conversation_ok });
+    const on = !prefs.conversation_ok;
+    savePrefs({ ...prefs, conversation_ok: on, ...(on ? { quiet_mode: false } : {}) });
   }, [prefs, savePrefs]);
 
   const toggleLuggage = useCallback(() => {
@@ -135,7 +140,7 @@ export default function RidePreferencesPage() {
   }
 
   if (!userId) {
-    router.replace('/login');
+    redirectToLogin(router);
     return null;
   }
 

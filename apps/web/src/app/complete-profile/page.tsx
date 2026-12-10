@@ -11,6 +11,7 @@ import { useRouter } from 'next/navigation';
 import { authService, getSupabaseClient, referralService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import { useAuth } from '../providers';
+import { loginHref, peekReturnTo, pendingProfileStep, popReturnTo } from '@/lib/loginReturn';
 
 // Mirror of LoginPage's PENDING_REFERRAL_KEY (a /refer/CODE or ?ref=CODE
 // link stashed before login).
@@ -37,7 +38,7 @@ export default function CompleteProfilePage() {
 
   // Auth gate.
   useEffect(() => {
-    if (!isLoading && !isAuthenticated) router.replace('/login');
+    if (!isLoading && !isAuthenticated) router.replace(loginHref(peekReturnTo()));
   }, [isLoading, isAuthenticated, router]);
 
   // Prefill from a pending referral/influencer link, if login has not
@@ -52,9 +53,11 @@ export default function CompleteProfilePage() {
   // If the profile is already complete, don't strand the user here.
   useEffect(() => {
     if (!user?.id) return;
+    let cancelled = false;
     authService.getUserById(user.id).then((p) => {
-      if (p?.full_name) router.replace('/book');
+      if (!cancelled && p?.full_name) router.replace(pendingProfileStep(p) ?? popReturnTo() ?? '/book');
     }).catch(() => { /* ignore */ });
+    return () => { cancelled = true; };
   }, [user?.id, router]);
 
   async function handleContinue() {
@@ -68,11 +71,11 @@ export default function CompleteProfilePage() {
       const session = await getSupabaseClient().auth.getSession();
       uid = session.data.session?.user?.id;
     }
-    if (!uid) { router.replace('/login'); return; }
+    if (!uid) { router.replace(loginHref(peekReturnTo())); return; }
     setSaving(true);
     setError(null);
     try {
-      await authService.updateProfile(uid, {
+      const updated = await authService.updateProfile(uid, {
         full_name: trimmed,
         ...(email.trim() ? { email: email.trim() } : {}),
       });
@@ -102,7 +105,10 @@ export default function CompleteProfilePage() {
       } catch (err) {
         console.warn('[complete-profile] setMarketingOptIn failed', err);
       }
-      router.push('/book');
+      // A Google/Apple account still has to confirm its phone, and that page ends
+      // at the destination. Going there first would lose it: the session guard
+      // sends an account without a phone to /verify-phone.
+      router.push(updated && !updated.phone ? '/verify-phone' : popReturnTo() ?? '/book');
     } catch {
       setError(t('errors.generic', { defaultValue: 'Algo salió mal. Intenta de nuevo.' }));
     } finally {
@@ -171,7 +177,7 @@ export default function CompleteProfilePage() {
               type="text"
               value={inviteCode}
               onChange={(e) => { setInviteCode(e.target.value); setInviteError(null); }}
-              placeholder={t('profile.invite_code_placeholder', { defaultValue: 'Ej.: MOTORENKO' })}
+              placeholder={t('profile.invite_code_placeholder', { defaultValue: 'Ej.: TRICI123' })}
               className="input-base"
               autoCapitalize="characters"
               autoCorrect="off"
@@ -230,7 +236,7 @@ export default function CompleteProfilePage() {
               sesión sin quedar atrapado completando el perfil. */}
           <button
             type="button"
-            onClick={async () => { await signOut(); router.replace('/login'); }}
+            onClick={async () => { await signOut(); router.replace(loginHref(peekReturnTo())); }}
             style={{ background: 'none', border: 'none', color: 'var(--text-tertiary)', fontSize: '0.8rem', cursor: 'pointer', marginTop: '0.25rem' }}
           >
             {t('auth.not_you_sign_out', { defaultValue: '¿No eres tú? Cerrar sesión' })}

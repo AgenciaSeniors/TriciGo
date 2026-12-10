@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { View, Pressable, Switch, Platform, ScrollView, KeyboardAvoidingView, Modal } from 'react-native';
+import { View, Pressable, Platform, ScrollView, KeyboardAvoidingView, Modal } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -22,6 +22,17 @@ import { SwitchAccountFooter } from '@/components/onboarding/SwitchAccountFooter
 import { inviteCodeErrorMessage } from '@/utils/inviteCode';
 import { isValidEmail, sanitizeText, isValidCubanId, isValidCubanPhone, normalizeCubanPhone, isValidOTP, CUBA_PROVINCES, CUBA_MUNICIPALITIES, realEmail } from '@tricigo/utils';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
+import { useFirstErrorReveal } from '@/hooks/useFirstErrorReveal';
+import { OnboardingSwitch } from '@/components/onboarding/OnboardingSwitch';
+
+/** The form fields top to bottom, for TG-72's "go to the first error". */
+const FIELD_ORDER = ['fullName', 'phone', 'email', 'identityNumber', 'province', 'municipality', 'address'] as const;
+
+/** "+5355550100" → "+53 5555 0100"; any other number is shown as stored. */
+function displayPhone(phone: string): string {
+  const m = /^\+53(\d{4})(\d{4})$/.exec(phone);
+  return m ? `+53 ${m[1]} ${m[2]}` : phone;
+}
 
 function useSteps() {
   const { t } = useTranslation('driver');
@@ -133,13 +144,21 @@ export default function PersonalInfoScreen() {
   const setUser = useAuthStore((s) => s.setUser);
   const { personalInfo, setPersonalInfo } = useOnboardingStore();
 
-  // Extract phone without +53 prefix for editing
-  const rawPhone = user?.phone?.replace(/^\+53/, '') || '';
-  const isPhoneFromOtp = !!user?.phone && isValidCubanPhone(user.phone);
+  // TG-72: the account's phone is the one it confirmed by SMS (OTP login, or
+  // linked earlier in this onboarding; since 00599 a client can only write the
+  // number its account confirmed). It is shown as fixed data: changing it is a
+  // separate, explicit action that sends a new code. Before, the field stayed
+  // editable behind a fixed "+53", and a confirmed number from outside Cuba was
+  // flagged as an invalid Cuban number, blocking the step.
+  const confirmedPhone = user?.phone || '';
+  const [changingPhone, setChangingPhone] = useState(false);
+  const phoneLocked = !!confirmedPhone && !changingPhone;
 
   // Form state
   const [fullName, setFullName] = useState(personalInfo.full_name || user?.full_name || '');
-  const [phone, setPhone] = useState(personalInfo.phone || rawPhone || '');
+  const [phone, setPhone] = useState(
+    confirmedPhone ? '' : (personalInfo.phone || '').replace(/^\+53/, ''),
+  );
   // BUG-205 (3b): pre-fill email lazily. The user object can hydrate after the
   // first render (e.g. after Supabase Auth resolves a Google OAuth session),
   // so a one-shot useState initializer leaves the field blank. We use a ref to
@@ -248,6 +267,7 @@ export default function PersonalInfoScreen() {
 
   // Errors
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const { scrollRef, contentRef, fieldRef, inputRef, revealFirstError } = useFirstErrorReveal(FIELD_ORDER);
 
   // Phone OTP verification (OAuth signups type the phone by hand — it must be
   // verified before the application accepts it; OTP logins already verified it).
@@ -286,7 +306,7 @@ export default function PersonalInfoScreen() {
     setMunicipality('');
   };
 
-  const validate = (): boolean => {
+  const validate = (): Record<string, string> => {
     const newErrors: Record<string, string> = {};
     const trimmedName = sanitizeText(fullName);
 
@@ -294,7 +314,9 @@ export default function PersonalInfoScreen() {
       newErrors.fullName = t('onboarding.error_name_required');
     }
     const normalizedPhone = phone.trim().startsWith('+53') ? phone.trim() : `+53${phone.trim()}`;
-    if (!phone.trim()) {
+    if (phoneLocked) {
+      // Confirmed by SMS: nothing to check.
+    } else if (!phone.trim()) {
       newErrors.phone = t('onboarding.error_phone_required', { defaultValue: 'El teléfono es obligatorio' });
     } else if (!isValidCubanPhone(normalizedPhone)) {
       newErrors.phone = t('onboarding.error_phone_invalid', { defaultValue: 'Número cubano inválido (5XXXXXXX o 6XXXXXXX)' });
@@ -318,7 +340,7 @@ export default function PersonalInfoScreen() {
     }
 
     setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+    return newErrors;
   };
 
   const proceedToVehicle = (normalizedPhone: string) => {
@@ -337,7 +359,11 @@ export default function PersonalInfoScreen() {
   };
 
   const handleNext = async () => {
-    if (!validate()) {
+    const found = validate();
+    if (Object.keys(found).length > 0) {
+      // TG-72: take the driver to the first field with an error and focus it;
+      // on a tall form the error was often above the fold.
+      revealFirstError(found);
       // UX: without a global cue, drivers hit "Siguiente" and the button
       // appears to do nothing — the inline red marks are easy to miss on
       // a tall form. This toast tells them WHY it didn't advance.
@@ -347,6 +373,10 @@ export default function PersonalInfoScreen() {
         text2: t('onboarding.validation_summary_sub', { defaultValue: 'Faltan datos o hay errores marcados en rojo.' }),
         visibilityTime: 3000,
       });
+      return;
+    }
+    if (phoneLocked) {
+      proceedToVehicle(confirmedPhone);
       return;
     }
     const finalPhone = phone.trim().startsWith('+53') ? phone.trim() : `+53${phone.trim()}`;
@@ -395,12 +425,18 @@ export default function PersonalInfoScreen() {
       // link-phone EF validates the code and links the phone server-side
       // (auth.users + public.users mirror) — no separate updateProfile needed.
       await authService.verifyPhoneLink(pendingPhone, otpCode);
-      if (user) {
+      // The new number is the confirmed one from here on, whatever the refresh
+      // below does: with the old one in the store, opening this step again put
+      // it back in the application (TG-72).
+      const linkedUser = useAuthStore.getState().user;
+      if (linkedUser) {
+        setUser({ ...linkedUser, phone: pendingPhone });
         try {
-          const updated = await authService.getUserById(user.id);
-          if (updated) setUser(updated);
+          const updated = await authService.getUserById(linkedUser.id);
+          if (updated) setUser({ ...updated, phone: pendingPhone });
         } catch { /* store refresh is best-effort — the server already linked it */ }
       }
+      setChangingPhone(false);
       setOtpVisible(false);
       proceedToVehicle(pendingPhone);
     } catch (err) {
@@ -443,10 +479,12 @@ export default function PersonalInfoScreen() {
         className="flex-1"
       >
         <ScrollView
+          ref={scrollRef}
           contentContainerStyle={{ flexGrow: 1, paddingBottom: 40 }}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
+          <View ref={contentRef} collapsable={false}>
           {/* Header gradient */}
           <LinearGradient
             colors={['#1A1A1A', '#111111']}
@@ -504,49 +542,110 @@ export default function PersonalInfoScreen() {
                 className="mb-5"
                 style={{ backgroundColor: midnightEmber.map.bg.surface }}
               >
-                <Input
-                  label={t('onboarding.full_name')}
-                  placeholder="Juan Pérez"
-                  value={fullName}
-                  onChangeText={setFullName}
-                  error={errors.fullName}
-                  variant="dark"
-                  autoFocus
-                />
-                <View>
+                <View ref={fieldRef('fullName')} collapsable={false}>
+                  <Input
+                    ref={inputRef('fullName')}
+                    label={t('onboarding.full_name')}
+                    placeholder="Juan Pérez"
+                    value={fullName}
+                    onChangeText={setFullName}
+                    error={errors.fullName}
+                    variant="dark"
+                    autoFocus
+                  />
+                </View>
+                <View ref={fieldRef('phone')} collapsable={false}>
                   <Text variant="bodySmall" color="inverse" className="mb-1.5 font-medium opacity-70">
                     {t('onboarding.phone')}
                   </Text>
-                  <View className="flex-row items-center gap-2">
+                  {phoneLocked ? (
                     <View
-                      className="border rounded-xl px-3 py-3.5"
+                      className="flex-row items-center justify-between border rounded-xl px-4 py-3.5 mb-4"
                       style={{
-                        backgroundColor: midnightEmber.map.bg.surface,
+                        backgroundColor: midnightEmber.map.bg.sunken,
                         borderColor: midnightEmber.map.line.hairline,
                       }}
                     >
-                      <Text variant="body" color="inverse" className="font-semibold">+53</Text>
+                      <View className="flex-1 mr-3">
+                        <Text variant="body" color="inverse" className="font-semibold" testID="confirmed-phone">
+                          {displayPhone(confirmedPhone)}
+                        </Text>
+                        <View className="flex-row items-center mt-1">
+                          <Ionicons name="checkmark-circle" size={14} color={midnightEmber.state.success} />
+                          <Text variant="caption" className="ml-1" style={{ color: midnightEmber.map.text.secondary }}>
+                            {t('onboarding.phone_verified')}
+                          </Text>
+                        </View>
+                      </View>
+                      <Pressable
+                        onPress={() => {
+                          setPhone('');
+                          setErrors((prev) => ({ ...prev, phone: '' }));
+                          setChangingPhone(true);
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel={t('onboarding.change_phone')}
+                        hitSlop={8}
+                      >
+                        <Text variant="bodySmall" className="font-semibold" style={{ color: midnightEmber.accent[500] }}>
+                          {t('onboarding.change_phone')}
+                        </Text>
+                      </Pressable>
                     </View>
-                    <View className="flex-1">
-                      <Input
-                        placeholder="5XXXXXXX o 6XXXXXXX"
-                        keyboardType="phone-pad"
-                        maxLength={8}
-                        value={phone}
-                        onChangeText={setPhone}
-                        error={errors.phone}
-                        variant="dark"
-                        editable={!isPhoneFromOtp}
-                      />
-                    </View>
-                  </View>
-                  {isPhoneFromOtp && (
-                    <Text variant="caption" color="secondary" className="mt-1" style={{ color: midnightEmber.map.text.secondary }}>
-                      {t('onboarding.phone_verified', { defaultValue: 'Verificado por OTP' })}
-                    </Text>
+                  ) : (
+                    <>
+                      <View className="flex-row items-center gap-2">
+                        <View
+                          className="border rounded-xl px-3 py-3.5"
+                          style={{
+                            backgroundColor: midnightEmber.map.bg.surface,
+                            borderColor: midnightEmber.map.line.hairline,
+                          }}
+                        >
+                          <Text variant="body" color="inverse" className="font-semibold">+53</Text>
+                        </View>
+                        <View className="flex-1">
+                          <Input
+                            ref={inputRef('phone')}
+                            placeholder="5XXXXXXX o 6XXXXXXX"
+                            accessibilityLabel={t('onboarding.phone')}
+                            keyboardType="phone-pad"
+                            maxLength={8}
+                            value={phone}
+                            onChangeText={setPhone}
+                            error={errors.phone}
+                            variant="dark"
+                            autoFocus={changingPhone}
+                          />
+                        </View>
+                      </View>
+                      {changingPhone && (
+                        <View className="flex-row items-center justify-between -mt-2 mb-4">
+                          <Text variant="caption" className="flex-1 mr-3" style={{ color: midnightEmber.map.text.secondary }}>
+                            {t('onboarding.change_phone_hint')}
+                          </Text>
+                          <Pressable
+                            onPress={() => {
+                              setPhone('');
+                              setErrors((prev) => ({ ...prev, phone: '' }));
+                              setChangingPhone(false);
+                            }}
+                            accessibilityRole="button"
+                            accessibilityLabel={t('onboarding.keep_phone')}
+                            hitSlop={8}
+                          >
+                            <Text variant="bodySmall" className="font-semibold" style={{ color: midnightEmber.accent[500] }}>
+                              {t('onboarding.keep_phone')}
+                            </Text>
+                          </Pressable>
+                        </View>
+                      )}
+                    </>
                   )}
                 </View>
+                <View ref={fieldRef('email')} collapsable={false}>
                 <Input
+                  ref={inputRef('email')}
                   // BUG-205 (3a): the i18n value for `onboarding.email` already
                   // includes "(opcional)" / "(optional)" / "(opcional)" in
                   // every locale. Concatenating an extra
@@ -560,7 +659,10 @@ export default function PersonalInfoScreen() {
                   error={errors.email}
                   variant="dark"
                 />
+                </View>
+                <View ref={fieldRef('identityNumber')} collapsable={false}>
                 <Input
+                  ref={inputRef('identityNumber')}
                   label={t('onboarding.identity_number')}
                   placeholder={t('onboarding.identity_number_placeholder')}
                   keyboardType="number-pad"
@@ -570,6 +672,7 @@ export default function PersonalInfoScreen() {
                   error={errors.identityNumber}
                   variant="dark"
                 />
+                </View>
               </Card>
             </AnimatedCard>
 
@@ -603,6 +706,7 @@ export default function PersonalInfoScreen() {
                 className="mb-5"
                 style={{ backgroundColor: midnightEmber.map.bg.surface }}
               >
+                <View ref={fieldRef('province')} collapsable={false}>
                 <SelectField
                   label={t('onboarding.province')}
                   value={province}
@@ -611,6 +715,8 @@ export default function PersonalInfoScreen() {
                   placeholder={t('onboarding.select_province')}
                   error={errors.province}
                 />
+                </View>
+                <View ref={fieldRef('municipality')} collapsable={false}>
                 <SelectField
                   label={t('onboarding.municipality')}
                   value={municipality}
@@ -619,7 +725,10 @@ export default function PersonalInfoScreen() {
                   placeholder={t('onboarding.select_municipality')}
                   error={errors.municipality}
                 />
+                </View>
+                <View ref={fieldRef('address')} collapsable={false}>
                 <Input
+                  ref={inputRef('address')}
                   label={t('onboarding.address')}
                   placeholder={t('onboarding.address_placeholder')}
                   value={address}
@@ -629,6 +738,7 @@ export default function PersonalInfoScreen() {
                   multiline
                   numberOfLines={2}
                 />
+                </View>
               </Card>
             </AnimatedCard>
 
@@ -677,11 +787,9 @@ export default function PersonalInfoScreen() {
                       })}
                     </Text>
                   </View>
-                  <Switch
+                  <OnboardingSwitch
                     value={hasCriminalRecord}
                     onValueChange={setHasCriminalRecord}
-                    trackColor={{ false: midnightEmber.map.bg.elevated, true: midnightEmber.accent[500] }}
-                    thumbColor={midnightEmber.map.text.onAccent}
                     accessibilityLabel={t('onboarding.criminal_record')}
                   />
                 </View>
@@ -730,7 +838,7 @@ export default function PersonalInfoScreen() {
                     <View className="mt-3">
                       <Input
                         label=""
-                        placeholder={tc('profile.invite_code_placeholder', { defaultValue: 'Ej.: MOTORENKO' })}
+                        placeholder={tc('profile.invite_code_placeholder', { defaultValue: 'Ej.: TRICI123' })}
                         value={inviteCode}
                         onChangeText={setInviteCode}
                         autoCapitalize="characters"
@@ -770,6 +878,7 @@ export default function PersonalInfoScreen() {
             {/* BUG-299: escape hatch — driver can switch accounts at any
                 onboarding step. Without this they're trapped after OTP. */}
             <SwitchAccountFooter />
+          </View>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

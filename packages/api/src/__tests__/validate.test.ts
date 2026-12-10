@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { ValidationError } from '../errors';
 import {
+  contactPhoneSchema,
   createDisputeSchema,
   createRideSchema,
   cubanPhoneSchema,
@@ -50,6 +51,12 @@ describe('validate', () => {
 
   it('returns parsed data on success', () => {
     expect(validate(cubanPhoneSchema, '55123456')).toBe('+5355123456');
+  });
+
+  it('contactPhoneSchema takes a number from abroad and refuses one without its country', () => {
+    expect(validate(contactPhoneSchema, '55123456')).toBe('+5355123456');
+    expect(validate(contactPhoneSchema, '+34 612 345 678')).toBe('+34612345678');
+    expect(() => validate(contactPhoneSchema, '612345678')).toThrow(/otro país/);
   });
 });
 

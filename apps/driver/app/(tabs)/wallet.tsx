@@ -451,7 +451,7 @@ export default function WalletScreen() {
       >
         <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: 16, paddingTop: 16 }}>
           <Text style={{ color: palette.ink.primary, fontSize: 28, fontWeight: '800', marginBottom: 20 }}>
-            {t('wallet.title', { defaultValue: 'Billetera' })}
+            {t('wallet.balance_title', { defaultValue: 'TriciCoin' })}
           </Text>
           {/* Hero skeleton */}
           <View style={{ height: 160, borderRadius: 24, backgroundColor: palette.bg.elev1, marginBottom: 20, ...CARD_SHADOW }} />
@@ -508,7 +508,7 @@ export default function WalletScreen() {
               {/* Header — title + export CSV */}
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
                 <Text style={{ color: palette.ink.primary, fontSize: 28, fontWeight: '800', letterSpacing: -0.5 }}>
-                  {t('wallet.title', { defaultValue: 'Billetera' })}
+                  {t('wallet.balance_title', { defaultValue: 'TriciCoin' })}
                 </Text>
                 <Pressable
                   onPress={handleExportCSV}
@@ -561,7 +561,7 @@ export default function WalletScreen() {
                       marginBottom: 10,
                     }}
                   >
-                    {t('wallet.balance_label', { defaultValue: 'Crédito de comisión' })}
+                    {t('wallet.balance_label', { defaultValue: 'Saldo TriciCoin' })}
                   </Text>
                   <Text
                     style={{

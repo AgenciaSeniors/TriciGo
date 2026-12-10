@@ -33,17 +33,12 @@ import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber, cubanLight, cubanDark, colors } from '@tricigo/theme';
 import { deviceService, authService } from '@tricigo/api';
+import { devicePlatformLabel } from '@tricigo/utils';
 import type { KnownDevice } from '@tricigo/api';
 import { getOrCreateDeviceId } from '@/lib/device';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useNotificationStore } from '@/stores/notification.store';
-
-const PLATFORM_LABELS: Record<string, string> = {
-  ios: 'iOS',
-  android: 'Android',
-  web: 'Web',
-};
 
 export default function DriverDevicesScreen() {
   const { t } = useTranslation('common');
@@ -94,7 +89,7 @@ export default function DriverDevicesScreen() {
   };
 
   const deviceTitle = (device: KnownDevice): string => {
-    const platformLabel = device.platform ? PLATFORM_LABELS[device.platform] ?? device.platform : null;
+    const platformLabel = devicePlatformLabel(device.platform);
     const title = [device.model, platformLabel].filter(Boolean).join(' · ');
     return title || t('devices.unknown', { defaultValue: 'Dispositivo desconocido' });
   };

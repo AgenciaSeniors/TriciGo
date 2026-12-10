@@ -11,6 +11,7 @@ import type { RideWithDriver, RideSplit, RidePricingSnapshot, RideDispute, LostI
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { TipFlow } from '@/components/TipFlow';
 import { DriverSafetyActions } from '@/components/DriverSafetyActions';
+import { redirectToLogin } from '@/lib/loginReturn';
 
 // Static route map for the historical detail — reuse TrackingMap with no driver
 // props (parity con el mapa del detalle de viaje móvil). ssr:false (Leaflet/Mapbox).
@@ -230,7 +231,7 @@ export default function RideDetailPage() {
     );
   }
   if (!userId) {
-    router.replace('/login');
+    redirectToLogin(router);
     return (
       <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <div style={{ textAlign: 'center', color: 'var(--text-tertiary)' }}>

@@ -25,6 +25,7 @@ import { DeliveryShareButton } from './DeliveryShareButton';
 import { TripShareStatus } from './TripShareStatus';
 import { useTripShare } from '../../../hooks/useTripShare';
 import { createShareReadGuard, keepShareToken, withoutShareToken } from '../../../lib/rideShare';
+import { redirectToLogin } from '@/lib/loginReturn';
 import './track.css';
 
 // Categorized rating tag keys — mirror the mobile RideCompleteView fallback
@@ -185,7 +186,7 @@ export default function TrackRidePage() {
   }, []);
 
   useEffect(() => {
-    if (!authLoading && !userId) router.replace('/login');
+    if (!authLoading && !userId) redirectToLogin(router);
   }, [authLoading, userId, router]);
 
   const [ride, setRide] = useState<RideWithDriver | null>(null);

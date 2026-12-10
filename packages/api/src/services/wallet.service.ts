@@ -15,9 +15,9 @@ import type {
   DriverQuotaStatus,
 } from '@tricigo/types';
 import { getSupabaseClient } from '../client';
-import { validate, rechargeSchema, sendGiftSchema, giftCodeSchema, cubanPhoneSchema } from '../schemas';
+import { validate, rechargeSchema, sendGiftSchema, giftCodeSchema, contactPhoneSchema } from '../schemas';
 import { logger } from '@tricigo/utils';
-import { NotFoundError } from '../errors';
+import { NotFoundError, NetworkError, isPostgrestTransportError } from '../errors';
 import { readCorporateBalance } from './_corporate-balance';
 
 /** getTransactions fell back to the direct read once already (logged once per process). */
@@ -183,7 +183,14 @@ export const walletService = {
       .eq('user_id', userId)
       .eq('account_type', accountType)
       .single();
-    if (error && error.code !== 'PGRST116') throw error;
+    if (error && error.code !== 'PGRST116') {
+      // TG-91: a read that never reached the server (no internet, or our
+      // 30 s timeout, which postgrest-js reports as "AbortError: ...") is a
+      // lost connection. This read passes no AbortSignal of its own, so an
+      // abort here is always the timeout, never a request someone cancelled.
+      if (isPostgrestTransportError(error)) throw new NetworkError();
+      throw error;
+    }
     if (!data) {
       return { available: 0, held: 0, availableUsdCents: null, heldUsdCents: null, migrationRate: null, migrationBonusPct: null, anchorUsdCents: null, unbackedCup: null };
     }
@@ -333,14 +340,14 @@ export const walletService = {
   },
 
   /**
-   * Resolve a gift recipient by exact phone (+53XXXXXXXX). Server-side
+   * Resolve a gift recipient by exact phone (Cuban, or E.164 from abroad). Server-side
    * rate-limited (30/h, anti-enumeration). Returns null when no active
    * user matches.
    */
   async findUserByPhone(
     phone: string,
   ): Promise<{ id: string; full_name: string; phone: string } | null> {
-    const validPhone = validate(cubanPhoneSchema, phone);
+    const validPhone = validate(contactPhoneSchema, phone);
     const supabase = getSupabaseClient();
     const { data, error } = await supabase.rpc('find_user_by_phone', { p_phone: validPhone });
     if (error) throw error;

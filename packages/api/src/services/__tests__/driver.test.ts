@@ -55,11 +55,12 @@ const mockFetch = vi.fn();
 global.fetch = mockFetch;
 
 // Import after mock is set up
-import { driverService } from '../driver.service';
+import { driverService, __resetVersionedRpcs } from '../driver.service';
 
 describe('driverService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    __resetVersionedRpcs();
     mockFrom.mockImplementation(() => createMockQueryChain());
   });
 
@@ -515,11 +516,12 @@ describe('driverService', () => {
 
   // ==================== submitForVerification ====================
   describe('submitForVerification', () => {
-    it('updates driver profile status to under_review', async () => {
-      const chain = createMockQueryChain({ data: null, error: null });
+    it('updates driver profile status to under_review and returns the row it wrote', async () => {
+      const sent = { id: 'd-1', status: 'under_review' };
+      const chain = createMockQueryChain({ data: sent, error: null });
       mockFrom.mockReturnValueOnce(chain);
 
-      await driverService.submitForVerification('d-1');
+      await expect(driverService.submitForVerification('d-1')).resolves.toEqual(sent);
 
       expect(mockFrom).toHaveBeenCalledWith('driver_profiles');
       expect(chain.update).toHaveBeenCalledWith({ status: 'under_review' });
@@ -532,6 +534,16 @@ describe('driverService', () => {
       mockFrom.mockReturnValueOnce(chain);
 
       await expect(driverService.submitForVerification('d-1')).rejects.toEqual(err);
+    });
+
+    it('a write that reached no row is not a sent application', async () => {
+      const err = { code: 'PGRST116', details: 'The result contains 0 rows', message: 'JSON object requested, multiple (or no) rows returned' };
+      const chain = createMockQueryChain({ data: null, error: err });
+      mockFrom.mockReturnValueOnce(chain);
+
+      await expect(driverService.submitForVerification('d-1', { termsAccepted: true })).rejects.toEqual(err);
+      expect(chain.single).toHaveBeenCalled();
+      expect(mockFrom).toHaveBeenCalledTimes(1);
     });
 
     it('stamps terms_accepted_at in the same update when termsAccepted is true', async () => {
@@ -876,10 +888,11 @@ describe('driverService', () => {
   // ==================== updateRideStatus ====================
   //
   // BUG-244: routed through update_ride_status_v2 RPC for proximity gate
-  // on arrived_at_pickup / arrived_at_destination. The service ALSO
-  // does a follow-up SELECT on rides for delivery-mode notifications.
+  // on arrived_at_pickup / arrived_at_destination. For the two steps a cargo
+  // passenger is told about (arrived_at_pickup, in_progress) the service also
+  // reads the ride for delivery-mode notifications, without waiting for it (TG-76).
   describe('updateRideStatus', () => {
-    it('routes through update_ride_status_v2 RPC for arrived_at_pickup', async () => {
+    it('routes through update_ride_status_versioned for arrived_at_pickup', async () => {
       // RPC succeeds (not gated, no proximity issue)
       mockRpc.mockResolvedValueOnce({ data: { success: true }, error: null });
 
@@ -893,10 +906,69 @@ describe('driverService', () => {
 
       await driverService.updateRideStatus('r-1', 'arrived_at_pickup' as any);
 
-      expect(mockRpc).toHaveBeenCalledWith('update_ride_status_v2', expect.objectContaining({
+      expect(mockRpc).toHaveBeenCalledWith('update_ride_status_versioned', expect.objectContaining({
         p_ride_id: 'r-1',
         p_new_status: 'arrived_at_pickup',
       }));
+    });
+
+    it('returns the ride version and status the versioned step read after it (00731, TG-96)', async () => {
+      mockRpc.mockResolvedValueOnce({ data: { success: true, ride_version: 4711, ride_status: 'in_progress' }, error: null });
+      mockFrom.mockReturnValueOnce(createMockQueryChain());
+
+      await expect(driverService.updateRideStatus('r-1', 'in_progress' as any))
+        .resolves.toMatchObject({ success: true, ride_version: 4711, ride_status: 'in_progress' });
+    });
+
+    it('falls back to update_ride_status_v2 without 00731, and stops asking for the versioned one', async () => {
+      mockRpc
+        .mockResolvedValueOnce({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } })
+        .mockResolvedValueOnce({ data: { success: true }, error: null })
+        .mockResolvedValueOnce({ data: { success: true }, error: null });
+
+      await driverService.updateRideStatus('r-1', 'driver_en_route' as any);
+      await driverService.updateRideStatus('r-1', 'driver_en_route' as any);
+
+      expect(mockRpc.mock.calls.map((c) => c[0])).toEqual([
+        'update_ride_status_versioned', 'update_ride_status_v2', 'update_ride_status_v2',
+      ]);
+    });
+
+    it('does not fall back on another error of the versioned step', async () => {
+      mockRpc.mockResolvedValueOnce({ data: null, error: { code: 'P0001', message: 'Forbidden' } });
+
+      await expect(driverService.updateRideStatus('r-1', 'driver_en_route' as any)).rejects.toThrow('Forbidden');
+      expect(mockRpc).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns as soon as the RPC answers, without waiting for the cargo read (TG-76)', async () => {
+      mockRpc.mockResolvedValueOnce({ data: { success: true }, error: null });
+      // The read for delivery notifications never answers (a stalled line).
+      const stalled = createMockQueryChain();
+      stalled.single.mockReturnValue(new Promise(() => {}));
+      mockFrom.mockReturnValueOnce(stalled);
+
+      await expect(driverService.updateRideStatus('r-1', 'arrived_at_pickup' as any))
+        .resolves.toEqual({ success: true });
+      expect(mockFrom).toHaveBeenCalledWith('rides');
+    });
+
+    it('still tells a cargo passenger the driver arrived', async () => {
+      const { notificationService } = await import('../notification.service');
+      mockRpc.mockResolvedValueOnce({ data: { success: true }, error: null });
+      const cargo = createMockQueryChain();
+      cargo.single.mockResolvedValue({ data: { customer_id: 'u-9', ride_mode: 'cargo' }, error: null });
+      mockFrom.mockReturnValueOnce(cargo);
+
+      await driverService.updateRideStatus('r-1', 'arrived_at_pickup' as any);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(notificationService.notifyUser).toHaveBeenCalledWith(
+        'u-9',
+        'Conductor en punto de recogida',
+        expect.any(String),
+        { ride_id: 'r-1', type: 'delivery_arrived_at_pickup' },
+      );
     });
 
     it('throws when status is completed', async () => {
@@ -929,29 +1001,17 @@ describe('driverService', () => {
         data: { success: true, far_from_pin_override: true },
         error: null,
       });
-      const followUpChain = createMockQueryChain();
-      followUpChain.single.mockResolvedValue({
-        data: { customer_id: 'u-1', ride_mode: 'passenger' },
-        error: null,
-      });
-      mockFrom.mockReturnValueOnce(followUpChain);
 
       await driverService.updateRideStatus('r-1', 'arrived_at_destination' as any, {
         driverLat: 23.127, driverLng: -82.3929, confirmFar: true,
       });
-      expect(mockRpc).toHaveBeenCalledWith('update_ride_status_v2', expect.objectContaining({
+      expect(mockRpc).toHaveBeenCalledWith('update_ride_status_versioned', expect.objectContaining({
         p_confirm_far: true,
       }));
 
       // Without confirmFar the param must be ABSENT (older backend signatures
       // keep resolving the 5-arg overload).
       mockRpc.mockResolvedValueOnce({ data: { success: true }, error: null });
-      const followUpChain2 = createMockQueryChain();
-      followUpChain2.single.mockResolvedValue({
-        data: { customer_id: 'u-1', ride_mode: 'passenger' },
-        error: null,
-      });
-      mockFrom.mockReturnValueOnce(followUpChain2);
 
       await driverService.updateRideStatus('r-1', 'arrived_at_destination' as any, {
         driverLat: 23.127, driverLng: -82.3929,
@@ -975,7 +1035,7 @@ describe('driverService', () => {
       };
       const result = await driverService.completeRide(params);
 
-      expect(mockRpc).toHaveBeenCalledWith('complete_ride_and_pay', {
+      expect(mockRpc).toHaveBeenCalledWith('complete_ride_and_pay_versioned', {
         p_ride_id: 'r-1',
         p_driver_id: 'd-1',
         p_actual_distance_m: 2500,
@@ -1568,9 +1628,52 @@ describe('driverService', () => {
     });
   });
 
+  // ==================== a server that cannot run the call (TG-96) ====================
+  describe('updateRideStatus when the API is up without its database, or the gateway has no answer', () => {
+    it.each([
+      [{ data: null, error: { code: 'PGRST002', message: 'Could not query the database for the schema cache. Retrying.' }, status: 503 }],
+      [{ data: null, error: { message: 'error code: 522' }, status: 522 }],
+      [{ data: null, error: { message: '<html>502 Bad Gateway</html>' }, status: 502 }],
+    ])('says SERVER_UNAVAILABLE, not a refusal, and does not try the plain function', async (answer) => {
+      mockRpc.mockResolvedValueOnce(answer);
+      await expect(driverService.updateRideStatus('r-1', 'in_progress')).rejects.toMatchObject({
+        name: 'AppError', code: 'SERVER_UNAVAILABLE',
+      });
+      expect(mockRpc).toHaveBeenCalledTimes(1);
+    });
+
+    it('a refusal keeps its own code and message', async () => {
+      mockRpc.mockResolvedValueOnce({
+        data: null, error: { code: 'P0001', message: 'Estás a 900 m', details: 'too_far_for_bypass' }, status: 400,
+      });
+      await expect(driverService.updateRideStatus('r-1', 'arrived_at_destination')).rejects.toMatchObject({
+        code: 'TOO_FAR_FOR_BYPASS', message: 'Estás a 900 m',
+      });
+    });
+  });
+
+  // ==================== getTripById (TG-96) ====================
+  describe('getTripById', () => {
+    it('reads the ride in one request, in any status', async () => {
+      mockFrom.mockReturnValueOnce(createMockQueryChain({ data: { id: 'r-1', status: 'completed', version: 9 }, error: null }));
+      await expect(driverService.getTripById('r-1')).resolves.toMatchObject({ id: 'r-1', status: 'completed', version: 9 });
+      expect(mockFrom).toHaveBeenCalledTimes(1);
+      expect(mockRpc).not.toHaveBeenCalled();
+    });
+
+    it('null when the driver cannot read it; a failed read throws', async () => {
+      const err = { message: 'TypeError: Network request failed', code: '' };
+      mockFrom
+        .mockReturnValueOnce(createMockQueryChain({ data: null, error: null }))
+        .mockReturnValueOnce(createMockQueryChain({ data: null, error: err }));
+      await expect(driverService.getTripById('r-1')).resolves.toBeNull();
+      await expect(driverService.getTripById('r-1')).rejects.toEqual(err);
+    });
+  });
+
   // ==================== finishRide (00697) ====================
   describe('finishRide', () => {
-    it('calls driver_finish_ride and returns a completed ride', async () => {
+    it('calls driver_finish_ride_versioned and returns a completed ride', async () => {
       mockRpc.mockResolvedValueOnce({
         data: {
           status: 'completed', finished_via: 'driver_trail', final_fare_cup: 2142,
@@ -1579,7 +1682,7 @@ describe('driverService', () => {
         error: null,
       });
       const result = await driverService.finishRide('r-1', 'accepted');
-      expect(mockRpc).toHaveBeenCalledWith('driver_finish_ride', {
+      expect(mockRpc).toHaveBeenCalledWith('driver_finish_ride_versioned', {
         p_ride_id: 'r-1', p_expected_status: 'accepted', p_cash_fallback: false,
       });
       expect(result).toMatchObject({ status: 'completed', cash_amount_cup: 2142 });
@@ -1612,7 +1715,24 @@ describe('driverService', () => {
     it('sends p_cash_fallback when asked', async () => {
       mockRpc.mockResolvedValueOnce({ data: { status: 'completed', finished_via: 'driver_trail_cash_fallback' }, error: null });
       await driverService.finishRide('r-1', 'accepted', { cashFallback: true });
-      expect(mockRpc).toHaveBeenCalledWith('driver_finish_ride', expect.objectContaining({ p_cash_fallback: true }));
+      expect(mockRpc).toHaveBeenCalledWith('driver_finish_ride_versioned', expect.objectContaining({ p_cash_fallback: true }));
+    });
+
+    it('falls back to driver_finish_ride and complete_ride_and_pay without 00731', async () => {
+      const missing = { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } };
+      mockRpc
+        .mockResolvedValueOnce(missing)
+        .mockResolvedValueOnce({ data: { status: 'completed', finished_via: 'driver_trail' }, error: null })
+        .mockResolvedValueOnce(missing)
+        .mockResolvedValueOnce({ data: { final_fare_cup: 2600 }, error: null });
+
+      await driverService.finishRide('r-1', 'accepted');
+      await driverService.completeRide({ rideId: 'r-2', driverId: 'd-1', actualDistanceM: 1, actualDurationS: 1 });
+
+      expect(mockRpc.mock.calls.map((c) => c[0])).toEqual([
+        'driver_finish_ride_versioned', 'driver_finish_ride',
+        'complete_ride_and_pay_versioned', 'complete_ride_and_pay',
+      ]);
     });
 
     it('throws the PostgREST error as is', async () => {
