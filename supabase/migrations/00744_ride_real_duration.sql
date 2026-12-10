@@ -60,8 +60,9 @@ CREATE OR REPLACE FUNCTION public._ride_real_duration_s(p_ride_id uuid, p_pickup
  SET search_path TO ''
 AS $function$
   -- 00744: seconds from the pickup to the first arrival at the destination recorded after it, or to
-  -- the completion. NULL when unknown or outside 0..8 h (tg_rides_validate_actuals' limit).
-  SELECT CASE WHEN m.seconds BETWEEN 0 AND 28800 THEN m.seconds END
+  -- the completion. NULL when unknown or outside 0..8 h (tg_rides_validate_actuals' limit). Cast
+  -- after the range check: a pickup_at years off would not fit an integer and fail the completion.
+  SELECT CASE WHEN m.seconds BETWEEN 0 AND 28800 THEN m.seconds::integer END
   FROM (SELECT round(extract(epoch FROM
                  LEAST(p_completed_at,
                        COALESCE((SELECT min(t.created_at) FROM public.ride_transitions t
@@ -69,7 +70,7 @@ AS $function$
                                     AND t.to_status = 'arrived_at_destination'
                                     AND t.created_at >= p_pickup_at),
                                 p_completed_at))
-                 - p_pickup_at))::integer AS seconds) m
+                 - p_pickup_at)) AS seconds) m
   WHERE p_pickup_at IS NOT NULL AND p_completed_at IS NOT NULL
 $function$;
 
@@ -173,7 +174,7 @@ BEGIN
   SELECT p.provolatile, p.prosecdef, p.proconfig, md5(p.prosrc) AS md5, position(chr(13) IN p.prosrc) > 0 AS has_cr
     INTO v_row
   FROM pg_proc p WHERE p.oid = 'public._ride_real_duration_s(uuid,timestamptz,timestamptz)'::regprocedure;
-  IF v_row.md5 <> '45f313e56183941d8fdde23b9a2f9acc' OR v_row.provolatile <> 's' OR v_row.prosecdef OR v_row.has_cr
+  IF v_row.md5 <> '50af31fd8733b7befcb7588a81b4ff79' OR v_row.provolatile <> 's' OR v_row.prosecdef OR v_row.has_cr
      OR v_row.proconfig IS DISTINCT FROM ARRAY['search_path=""'] THEN
     RAISE EXCEPTION '00744 check: _ride_real_duration_s is not as expected';
   END IF;

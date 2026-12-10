@@ -48,6 +48,8 @@ SELECT rehearsal.run_case('C', 'b0000000-0000-4000-8000-00000000000c', 'arrived_
 SELECT rehearsal.run_case('D', 'b0000000-0000-4000-8000-00000000000d', 'in_progress', interval '9 hours', NULL, 32400);
 -- E no pickup time (moved to in progress by hand): the caller passes the estimate.
 SELECT rehearsal.run_case('E', 'b0000000-0000-4000-8000-00000000000e', 'in_progress', NULL, NULL, 1920);
+-- F a pickup time 200 years off (bad data): more seconds than an integer holds.
+SELECT rehearsal.run_case('F', 'b0000000-0000-4000-8000-00000000000f', 'in_progress', interval '200 years', NULL, 1920);
 
 SELECT rehearsal.t('C' || c.k || ' the completion goes through', c.err IS NULL, c.err) FROM rehearsal.cases c;
 
@@ -58,13 +60,14 @@ FROM (VALUES
   ('B', 'stores the server''s time (780 s), not the phone''s', 780),
   ('C', 'ends at the arrival at the destination (780 s), not at the charge', 780),
   ('D', 'stores nothing for more than 8 hours', NULL),
-  ('E', 'stores nothing without a pickup time, never the estimate', NULL)) AS e(k, what, want)
+  ('E', 'stores nothing without a pickup time, never the estimate', NULL),
+  ('F', 'stores nothing for a pickup time years off, and does not fail', NULL)) AS e(k, what, want)
 JOIN public.rides r ON r.id = ('b0000000-0000-4000-8000-00000000000' || lower(e.k))::uuid;
 
 -- The final snapshot carries the same measure (0 when unknown: the column is NOT NULL).
 SELECT rehearsal.t('S' || e.k || ' the final snapshot has duration ' || e.want, s.duration_s IS NOT DISTINCT FROM e.want,
                    coalesce(s.duration_s::text, 'no final snapshot'))
-FROM (VALUES ('A', 900), ('B', 780), ('C', 780), ('D', 0), ('E', 0)) AS e(k, want)
+FROM (VALUES ('A', 900), ('B', 780), ('C', 780), ('D', 0), ('E', 0), ('F', 0)) AS e(k, want)
 LEFT JOIN public.ride_pricing_snapshots s
   ON s.ride_id = ('b0000000-0000-4000-8000-00000000000' || lower(e.k))::uuid AND s.snapshot_type = 'final';
 
