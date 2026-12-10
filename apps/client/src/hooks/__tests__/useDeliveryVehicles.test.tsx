@@ -15,7 +15,7 @@ const WAIT_MS = 2000;
 const SPECS: PackageSpecs = { weightKg: 15, category: 'comida' };
 
 function Probe() {
-  const { options, loading } = useDeliveryVehicles(SPECS);
+  const { options, loading } = useDeliveryVehicles(SPECS, false);
   const line = options.map((o) => `${o.type}:${o.compatibility.reason ?? 'ok'}`).join(' ');
   return <Text>{`${loading ? 'loading' : 'loaded'} ${line}`}</Text>;
 }

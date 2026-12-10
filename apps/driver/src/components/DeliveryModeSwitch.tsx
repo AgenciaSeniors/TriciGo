@@ -1,12 +1,16 @@
 import React from 'react';
 import { Pressable, Text as RNText, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, type cubanLight } from '@tricigo/theme';
+import { colors } from '@tricigo/theme';
 import { triggerSelection } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import type { DeliveryMode } from '@/hooks/useDeliveryMode';
 
-type Palette = { [K in keyof typeof cubanLight]: (typeof cubanLight)[K] };
+/** The part of cubanLight / cubanDark it uses. */
+interface Palette {
+  bg: { elev1: string };
+  ink: { primary: string; secondary: string };
+}
 
 interface DeliveryModeSwitchProps {
   mode: DeliveryMode;
