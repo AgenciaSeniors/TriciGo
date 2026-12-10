@@ -180,7 +180,19 @@
     "visit_site": "Visitar tricigo.com"
   },
   "gift": {
-    "opening": "Abrindo presente…"
+    "opening": "Abrindo presente…",
+    "scan_title": "Escanear o QR de um presente",
+    "scan_video_label": "Imagem da câmera",
+    "scan_starting": "Abrindo a câmera…",
+    "scan_hint": "Aponte a câmera para o código QR do seu amigo.",
+    "scan_found": "Código lido. Abrindo o presente…",
+    "scan_not_gift": "Esse QR não é um código de presente do TriciGo. Tente outro.",
+    "scan_denied": "Você não permitiu o uso da câmera. Você pode permitir nas configurações do navegador ou digitar o código do seu amigo.",
+    "scan_no_camera": "Não encontramos uma câmera neste dispositivo. Digite o código do seu amigo.",
+    "scan_camera_error": "Não foi possível abrir a câmera. Feche outros apps que estejam usando a câmera e tente de novo.",
+    "scan_unsupported": "Este navegador não consegue ler códigos QR. Digite o código do seu amigo.",
+    "scan_retry": "Tentar de novo",
+    "scan_type_code": "Digitar o código"
   },
   "help": {
     "loading": "Carregando...",
@@ -458,6 +470,15 @@
     "paid_mixed_value": "{{wallet}} TriciCoin + {{cash}} dinheiro",
     "your_driver": "Seu motorista",
     "live_updates": "Atualizando em tempo real",
+    "delivery_share_link_and_code": "Compartilhar link e código",
+    "delivery_share_message": "TriciGo: estou te enviando um pacote. Acompanhe aqui: {{url}}\n\nCódigo para receber: {{otp}}",
+    "delivery_share_copied": "Link e código copiados",
+    "delivery_share_failed": "Não foi possível compartilhar. Copie o código e envie ao destinatário.",
+    "trip_shared": "Viagem compartilhada",
+    "stop_sharing": "Parar de compartilhar",
+    "stopping_sharing": "Parando de compartilhar...",
+    "share_revoked": "Você parou de compartilhar a viagem. O link não abre mais.",
+    "share_revoke_failed": "Não foi possível parar de compartilhar. Tente de novo.",
     "step_searching": "Buscando motorista",
     "step_accepted": "Motorista atribuído",
     "step_en_route": "A caminho para buscá-lo",
@@ -511,7 +532,28 @@
     "menu_blog": "Blog",
     "logout": "Sair",
     "logging_out": "Saindo...",
-    "menu_aria": "Menu do perfil"
+    "menu_aria": "Menu do perfil",
+    "menu_blocked_users": "Usuários bloqueados"
+  },
+  "driver_safety": {
+    "title": "Segurança",
+    "card_desc": "Se algo não foi bem com o motorista, você pode bloqueá-lo ou denunciá-lo.",
+    "menu_label": "Opções de segurança",
+    "blocking": "Bloqueando...",
+    "blocked_ok": "Motorista bloqueado. Você não será mais pareado com este motorista.",
+    "report": "Denunciar motorista",
+    "reporting": "Enviando denúncia...",
+    "reported": "Denúncia enviada",
+    "report_confirm_title": "Denunciar motorista?",
+    "report_confirm_msg": "Enviaremos esta corrida para a nossa equipe de segurança revisar.",
+    "reported_ok": "Denúncia enviada. Nossa equipe de segurança vai revisá-la.",
+    "action_failed": "Não foi possível concluir. Tente novamente."
+  },
+  "blocked_users": {
+    "load_error": "Não foi possível carregar os usuários bloqueados.",
+    "retry": "Tentar novamente",
+    "unblock_failed": "Não foi possível desbloquear. Tente novamente.",
+    "unblocking": "Desbloqueando..."
   },
   "trusted_contacts": {
     "title": "Contatos de confiança",

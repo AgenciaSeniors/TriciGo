@@ -21,7 +21,7 @@ import type {
   PaymentMethod,
   SelfieCheck,
 } from '@tricigo/types';
-import type { DriverStatus, RideStatus } from '@tricigo/types';
+import type { DriverOfferPause, DriverStatus, RideStatus } from '@tricigo/types';
 import { logger } from '@tricigo/utils';
 import { AppError } from '../errors';
 import { getSupabaseClient } from '../client';
@@ -69,6 +69,13 @@ async function hasSession(supabase: ReturnType<typeof getSupabaseClient>): Promi
 function isPermissionDenied(error: { code?: string; message?: string } | null | undefined): boolean {
   return error?.code === '42501' || /permission denied/i.test(error?.message ?? '');
 }
+
+/**
+ * What a periodic push reports (TG-77): 'sent' once the RPC went through, 'no_session' when it was
+ * skipped for lack of a session. A skip is not a success: the driver app keeps retrying the
+ * position until the server took one.
+ */
+export type DriverPushResult = 'sent' | 'no_session';
 
 let warnedNoSession = false;
 /** Periodic pushes (heartbeat, position) simply skip without a session: the
@@ -540,9 +547,9 @@ export const driverService = {
     heading?: number;
     speed?: number;
     rideId?: string;
-  }): Promise<void> {
+  }): Promise<DriverPushResult> {
     const supabase = getSupabaseClient();
-    if (await skipWithoutSession(supabase, 'update_driver_position')) return;
+    if (await skipWithoutSession(supabase, 'update_driver_position')) return 'no_session';
     const { error } = await supabase.rpc('update_driver_position', {
       p_driver_id: params.driverId,
       p_latitude: params.latitude,
@@ -552,6 +559,24 @@ export const driverService = {
       p_ride_id: params.rideId ?? null,
     });
     if (error) throw new Error(error.message || JSON.stringify(error));
+    return 'sent';
+  },
+
+  /**
+   * The driver's active pause of offers after cancelling a ride (00726, TG-64): null when there is
+   * none, undefined when it could not be read (keep what the app knows). The banner is a hint: the
+   * server enforces the pause.
+   */
+  async getMyOfferPause(): Promise<DriverOfferPause | null | undefined> {
+    try {
+      const { data, error } = await getSupabaseClient().rpc('get_my_offer_pause');
+      if (error) return undefined;
+      const r = data as Record<string, unknown> | null;
+      if (!r || typeof r.paused_until !== 'string') return null;
+      return { paused_until: r.paused_until, strike: r.strike == null ? null : Number(r.strike) };
+    } catch {
+      return undefined;
+    }
   },
 
   /**
@@ -574,18 +599,18 @@ export const driverService = {
   async answerKeepalive(
     driverId: string,
     position: { latitude: number; longitude: number } | null,
-  ): Promise<void> {
+  ): Promise<DriverPushResult> {
     const supabase = getSupabaseClient();
-    if (await skipWithoutSession(supabase, 'driver_keepalive')) return;
+    if (await skipWithoutSession(supabase, 'driver_keepalive')) return 'no_session';
     const { error } = await supabase.rpc('driver_keepalive', {
       p_driver_id: driverId,
       p_latitude: position?.latitude ?? null,
       p_longitude: position?.longitude ?? null,
     });
-    if (!error) return;
+    if (!error) return 'sent';
     if (error.code === 'PGRST202') {
       await supabase.rpc('driver_heartbeat', { p_driver_id: driverId });
-      return;
+      return 'sent';
     }
     throw new Error(error.message || JSON.stringify(error));
   },

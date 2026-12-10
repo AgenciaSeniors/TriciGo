@@ -143,6 +143,16 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   low_rating_rider_dispatch_limit: { type: 'number', helpKey: 'platform_config.low_rating_rider_dispatch_limit_help' },
   low_rating_rider_radius_m: { type: 'number', helpKey: 'platform_config.low_rating_rider_radius_m_help' },
 
+  // ── Pause of offers for drivers who cancel (00726, TG-64) ──
+  driver_cancel_pause_enabled: { type: 'select', helpKey: 'platform_config.driver_cancel_pause_enabled_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
+  driver_cancel_window_days: { type: 'number', helpKey: 'platform_config.driver_cancel_window_days_help' },
+  driver_cancel_pause_1_min: { type: 'number', helpKey: 'platform_config.driver_cancel_pause_1_min_help' },
+  driver_cancel_pause_2_min: { type: 'number', helpKey: 'platform_config.driver_cancel_pause_2_min_help' },
+  driver_cancel_pause_3_min: { type: 'number', helpKey: 'platform_config.driver_cancel_pause_3_min_help' },
+  driver_cancel_exempt_review_count: { type: 'number', helpKey: 'platform_config.driver_cancel_exempt_review_count_help' },
+  driver_no_show_wait_s: { type: 'number', helpKey: 'platform_config.driver_no_show_wait_s_help' },
+  driver_no_show_radius_m: { type: 'number', helpKey: 'platform_config.driver_no_show_radius_m_help' },
+
   // ── Support shift: handover of rides nobody opens (00683) ──
   support_handoff_after_s: { type: 'number', helpKey: 'platform_config.support_handoff_after_s_help' },
   support_auto_offshift_misses: { type: 'number', helpKey: 'platform_config.support_auto_offshift_misses_help' },
@@ -332,7 +342,7 @@ export default function PlatformConfigPage() {
 
   return (
     <div>
-      <Link href="/settings" aria-label="Back to settings" className="text-sm text-primary-500 hover:underline mb-4 inline-block">
+      <Link href="/settings" aria-label={t('settings.back_to_settings')} className="text-sm text-primary-500 hover:underline mb-4 inline-block">
         &larr; {t('settings.back_to_settings')}
       </Link>
       <h1 className="text-3xl font-bold mb-2">{t('platform_config.title')}</h1>
@@ -390,7 +400,7 @@ export default function PlatformConfigPage() {
         <p className="text-ink-subtle">{t('common.loading')}</p>
       ) : configs.length === 0 ? (
         <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-8 text-center">
-          <p className="text-ink-subtle">No configuration entries found</p>
+          <p className="text-ink-subtle">{t('platform_config.empty', { defaultValue: 'No hay ajustes para mostrar.' })}</p>
         </div>
       ) : (
         <div className="space-y-4">
@@ -413,7 +423,7 @@ export default function PlatformConfigPage() {
                     </p>
                     {known && (
                       <p className="text-sm text-ink-muted mt-1">
-                        {t(known.helpKey)}
+                        {t(known.helpKey, { defaultValue: '' })}
                       </p>
                     )}
                   </div>

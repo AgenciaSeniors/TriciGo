@@ -7,6 +7,7 @@ import { getSupabaseClient, customerService, incidentService, rideService } from
 import type { IncidentReport, Ride } from '@tricigo/types';
 import { useTranslation } from '@tricigo/i18n';
 import { cubaTimeZone } from '@tricigo/utils';
+import { rememberRideShared } from '@/lib/rideShare';
 
 const INCIDENT_TYPE_LABELS: Record<string, string> = {
   sos: 'SOS',
@@ -68,8 +69,11 @@ export default function SafetyPage() {
       const message = t('web.share_trip_message', { url, defaultValue: `Sigue mi viaje de TriciGo en tiempo real: ${url}` });
       if (typeof navigator !== 'undefined' && navigator.share) {
         await navigator.share({ title: 'TriciGo', text: message, url });
+        // The ride screen offers "Dejar de compartir" once the rider shared (TG-18, point 7).
+        rememberRideShared(activeRide.id);
       } else if (typeof navigator !== 'undefined' && navigator.clipboard) {
         await navigator.clipboard.writeText(url);
+        rememberRideShared(activeRide.id);
         setShareFeedback(t('web.share_trip_copied', { defaultValue: 'Enlace copiado al portapapeles' }));
       }
     } catch {
