@@ -9,6 +9,7 @@ import { getErrorMessage } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
+import { otherLabel } from '@/lib/labels';
 
 const QUEST_TYPES = ['trip_count', 'earnings', 'rating', 'hours_online', 'peak_hours'] as const;
 
@@ -37,7 +38,7 @@ export default function QuestsPage() {
       trip_count: 'Número de viajes', earnings: 'Ganancias', rating: 'Calificación',
       hours_online: 'Horas en línea', peak_hours: 'Horas pico',
     };
-    return t(`quests.type_${type}`, { defaultValue: fallbacks[type] ?? type });
+    return t(`quests.type_${type}`, { defaultValue: fallbacks[type] ?? otherLabel(t) });
   };
   const stateLabel = (s: QuestState): string => {
     const fallbacks: Record<QuestState, string> = { active: 'Activa', expired: 'Expirada', inactive: 'Inactiva' };

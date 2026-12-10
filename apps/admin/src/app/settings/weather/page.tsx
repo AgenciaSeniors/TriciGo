@@ -8,6 +8,7 @@ import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
 import { cubaTimeZone } from '@tricigo/utils';
+import { weatherLabel } from '@/lib/labels';
 
 interface WeatherStatus {
   condition: string;
@@ -87,12 +88,12 @@ export default function WeatherPage() {
 
   return (
     <div>
-      <Link href="/settings" aria-label="Back to settings" className="text-sm text-primary-500 hover:underline mb-4 inline-block">
+      <Link href="/settings" aria-label={t('settings.back_to_settings')} className="text-sm text-primary-500 hover:underline mb-4 inline-block">
         &larr; {t('settings.back_to_settings')}
       </Link>
 
       <div className="flex items-center justify-between mb-2">
-        <h1 className="text-3xl font-bold">{t('weather.title', { defaultValue: 'Clima — tarifa por mal tiempo' })}</h1>
+        <h1 className="text-3xl font-bold">{t('weather.title', { defaultValue: 'Clima: tarifa por mal tiempo' })}</h1>
         <div className="flex items-center gap-3">
           <label className="flex items-center gap-2 text-sm text-ink-muted">
             <input type="checkbox" checked={autoRefresh} onChange={(e) => setAutoRefresh(e.target.checked)} className="rounded" />
@@ -124,7 +125,7 @@ export default function WeatherPage() {
               <span className="text-4xl">{emoji}</span>
               <div>
                 <h3 className="font-semibold text-ink">{t('weather.current', { defaultValue: 'Clima actual' })}</h3>
-                <p className="text-sm text-ink-muted capitalize">{weather.description || '—'}</p>
+                <p className="text-sm text-ink-muted">{weatherLabel(t, weather.condition, weather.description)}</p>
                 {weather.temp > 0 && (
                   <p className="text-xs text-ink-subtle">{t('weather.temp', { defaultValue: 'Temperatura' })}: {weather.temp}°C</p>
                 )}
@@ -205,7 +206,7 @@ export default function WeatherPage() {
       {/* Tuning note */}
       <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-4">
         <p className="text-sm text-ink-muted">
-          {t('weather.tuning_note', { defaultValue: 'Los multiplicadores por condición y el umbral de frío extremo se ajustan en Configuración de plataforma (weather_cold_threshold_c, weather_cold_multiplier).' })}
+          {t('weather.tuning_note', { defaultValue: 'Los multiplicadores por condición y el umbral de frío extremo se ajustan en Configuración de plataforma.' })}
         </p>
         <Link href="/settings/platform-config" className="mt-2 inline-block text-sm text-primary-500 hover:underline">
           {t('weather.go_to_config', { defaultValue: 'Ir a Configuración de plataforma' })} &rarr;
