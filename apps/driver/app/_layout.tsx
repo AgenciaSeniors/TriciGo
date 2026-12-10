@@ -23,6 +23,7 @@ import { getSupabaseClient, driverService } from '@tricigo/api';
 import { ErrorBoundary } from '@tricigo/ui/ErrorBoundary';
 import { initSentry, Sentry } from '@/lib/sentry';
 import Toast from 'react-native-toast-message';
+import { brandToastConfig } from '@tricigo/ui/BrandToast';
 import { registerSoundAssets, setupRuntimeLogging } from '@tricigo/utils';
 import { useDynamicOfflineMap } from '@/hooks/useDynamicOfflineMap';
 import { useAuthDeepLink } from '@/hooks/useAuthDeepLink';
@@ -363,7 +364,7 @@ function RootLayoutInner() {
       <ErrorBoundary onError={(error) => Sentry.captureException(error)}>
         <AppProviders>
           <RootNavigator />
-          <Toast />
+          <Toast config={brandToastConfig} />
         </AppProviders>
       </ErrorBoundary>
       {/* BUG-289 — branded animated splash overlay. Renders ABOVE the

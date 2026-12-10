@@ -33,6 +33,7 @@ import { getSupabaseClient } from '@tricigo/api';
 import { initSentry, Sentry } from '@/lib/sentry';
 import { ensureMapboxToken } from '@/lib/mapbox';
 import Toast from 'react-native-toast-message';
+import { brandToastConfig } from '@tricigo/ui/BrandToast';
 import { registerSoundAssets, setupRuntimeLogging } from '@tricigo/utils';
 import { useDynamicOfflineMap } from '@/hooks/useDynamicOfflineMap';
 import { useOfflineSync } from '@/hooks/useOfflineSync';
@@ -317,7 +318,7 @@ function RootLayoutInner() {
         {/* DemoBanner only renders when EXPO_PUBLIC_DEMO_MODE=true.
             Otherwise it returns null — zero overhead in prod builds. */}
         <DemoBanner />
-        <Toast />
+        <Toast config={brandToastConfig} />
       </AppProviders>
       {/* BUG-289 — animated splash overlay (orange gradient, white pin
           + wordmark, dot loader, "Cuba" tagline). Sits above everything
