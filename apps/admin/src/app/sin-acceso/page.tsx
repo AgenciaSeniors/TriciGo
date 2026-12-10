@@ -1,11 +1,21 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { LogOut, ShieldAlert } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
 import { maskedEmailParam, noAccessReason } from '@tricigo/utils/teamInvitation';
 import { createBrowserClient } from '@/lib/supabase-server';
 import { GoogleIcon } from '@/components/ui/GoogleIcon';
+import {
+  AuthAlert,
+  AuthShell,
+  BUTTON_GOOGLE,
+  BUTTON_PRIMARY,
+  BUTTON_QUIET,
+  Spinner,
+} from '@/components/auth/AuthShell';
+import { authErrorKey, type AuthErrorKey } from '@/components/auth/authErrors';
 
 /**
  * Where the panel sends a signed-in account that has no panel role (00661), with
@@ -20,8 +30,10 @@ function NoAccess() {
   // Only the masked shape the server produces; a hand-made link shows no address.
   const invited = maskedEmailParam(params.get('email'));
   const [signedInAs, setSignedInAs] = useState('');
-  const [leaving, setLeaving] = useState(false);
-  const [error, setError] = useState('');
+  /** Which button is running; both stay off until it finishes. */
+  const [leaving, setLeaving] = useState<'google' | 'sign_out' | null>(null);
+  const leavingRef = useRef(false);
+  const [error, setError] = useState<AuthErrorKey | null>(null);
 
   useEffect(() => {
     createBrowserClient()
@@ -30,7 +42,9 @@ function NoAccess() {
   }, []);
 
   const signOut = async () => {
-    setLeaving(true);
+    if (leavingRef.current) return;
+    leavingRef.current = true;
+    setLeaving('sign_out');
     await createBrowserClient().auth.signOut();
     router.replace('/login');
   };
@@ -38,8 +52,10 @@ function NoAccess() {
   // Google signs the same account in again unless it is asked to show the account picker.
   // Back in the panel, the middleware accepts a pending invitation for the new address.
   const otherGoogleAccount = async () => {
-    setLeaving(true);
-    setError('');
+    if (leavingRef.current) return;
+    leavingRef.current = true;
+    setLeaving('google');
+    setError(null);
     const supabase = createBrowserClient();
     await supabase.auth.signOut();
     const { error: oauthError } = await supabase.auth.signInWithOAuth({
@@ -50,8 +66,9 @@ function NoAccess() {
       },
     });
     if (oauthError) {
-      setError(oauthError.message);
-      setLeaving(false);
+      setError(authErrorKey(oauthError, 'google'));
+      leavingRef.current = false;
+      setLeaving(null);
     }
   };
   const offerOtherAccount = reason === 'none' || reason === 'wrong_account' || reason === 'needs_google';
@@ -98,42 +115,39 @@ function NoAccess() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-neutral-950 px-4">
-      <div className="w-full max-w-sm">
-        <div className="mb-8 text-center">
-          <img src="/logo-wordmark-white.png" alt="TriciGo" className="mx-auto mb-2 h-10 w-auto" />
-          <p className="text-sm text-neutral-500">{t('login.admin_panel')}</p>
-        </div>
-        <div className="space-y-4 rounded-xl bg-neutral-900 p-6 text-sm text-neutral-300">
-          <h1 className="text-lg font-semibold text-white">{t('no_access.title', { defaultValue: 'Sin acceso al panel' })}</h1>
-          <p role="alert">{messages[reason]}</p>
-          {error && <p className="text-red-400">{error}</p>}
-          {offerOtherAccount && (
-            <button
-              type="button"
-              onClick={otherGoogleAccount}
-              disabled={leaving}
-              className="flex w-full items-center justify-center gap-2 rounded-lg border border-neutral-700 bg-neutral-800 py-2.5 font-medium text-white transition-colors hover:bg-neutral-700 disabled:opacity-50"
-            >
-              <GoogleIcon className="h-5 w-5" />
-              {t('no_access.other_google', { defaultValue: 'Entrar con otra cuenta de Google' })}
-            </button>
-          )}
+    <AuthShell
+      icon={<ShieldAlert className="h-6 w-6" aria-hidden="true" />}
+      title={t('no_access.title', { defaultValue: 'Sin acceso al panel' })}
+    >
+      <p role="alert" className="text-[15px] leading-relaxed text-ink-muted">
+        {messages[reason]}
+      </p>
+      {error && <AuthAlert>{t(error)}</AuthAlert>}
+      <div className="space-y-3">
+        {offerOtherAccount && (
           <button
             type="button"
-            onClick={signOut}
-            disabled={leaving}
-            className={
-              offerOtherAccount
-                ? 'w-full rounded-lg py-2.5 font-medium text-neutral-300 transition-colors hover:text-white disabled:opacity-50'
-                : 'w-full rounded-lg bg-primary-500 py-2.5 font-medium text-white transition-colors hover:bg-primary-600 disabled:opacity-50'
-            }
+            onClick={() => void otherGoogleAccount()}
+            disabled={leaving !== null}
+            aria-busy={leaving === 'google' || undefined}
+            className={BUTTON_GOOGLE}
           >
-            {t('no_access.sign_out', { defaultValue: 'Cerrar sesión' })}
+            {leaving === 'google' ? <Spinner /> : <GoogleIcon className="h-5 w-5 shrink-0" />}
+            {t('no_access.other_google', { defaultValue: 'Entrar con otra cuenta de Google' })}
           </button>
-        </div>
+        )}
+        <button
+          type="button"
+          onClick={() => void signOut()}
+          disabled={leaving !== null}
+          aria-busy={leaving === 'sign_out' || undefined}
+          className={offerOtherAccount ? `${BUTTON_QUIET} gap-2` : BUTTON_PRIMARY}
+        >
+          {leaving === 'sign_out' ? <Spinner /> : <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />}
+          {t('no_access.sign_out', { defaultValue: 'Cerrar sesión' })}
+        </button>
       </div>
-    </div>
+    </AuthShell>
   );
 }
 

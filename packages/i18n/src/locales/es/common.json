@@ -10,6 +10,10 @@
     "driver_delay": "El conductor se demoraba",
     "wrong_price": "El precio no era el esperado",
     "other": "Otro motivo",
+    "too_far": "La recogida estaba muy lejos",
+    "accepted_by_mistake": "El conductor aceptó por error",
+    "rider_asked": "El pasajero pidió cancelar",
+    "cant_find_rider": "El conductor no encontró al pasajero o la dirección",
     "no_show": "El pasajero no apareció",
     "passenger_gone": "El pasajero ya no estaba",
     "breakdown": "Avería del vehículo",
@@ -671,6 +675,7 @@
   "web": {
     "settings": "Configuración",
     "language": "Idioma",
+    "language_download_failed": "No se pudo descargar {{language}}. Revisa tu conexión y vuelve a intentarlo.",
     "notifications": "Notificaciones",
     "push_notifications": "Notificaciones push",
     "realtime_alerts": "Alertas en tiempo real",
@@ -870,6 +875,8 @@
   "gift": {
     "title": "Enviar regalo",
     "your_balance": "Tu saldo",
+    "balance_load_error": "No pudimos cargar tu saldo. Inténtalo de nuevo.",
+    "code_load_error": "No pudimos cargar tu código. Inténtalo de nuevo.",
     "find_recipient": "¿A quién le regalas?",
     "by_code": "Código",
     "by_phone": "Teléfono",

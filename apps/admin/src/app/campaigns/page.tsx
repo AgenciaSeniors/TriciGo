@@ -20,6 +20,7 @@ import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
 import { StatusBadge } from '@/components/data/StatusBadge';
 import { formatAdminDate } from '@/lib/formatDate';
+import { PROMOTION_TYPE_LABEL, labelFor, otherLabel } from '@/lib/labels';
 import { usePanelRole } from '@/lib/panelRole';
 import { useAdminUser } from '@/lib/useAdminUser';
 
@@ -72,15 +73,15 @@ export default function CampaignsPage() {
       all: 'Todos', by_city: 'Por ciudad',
       never_rode: 'Nunca pidieron', missed_ride: 'Sin chofer', lapsed: 'Viajaron, +30 días sin pedir',
     };
-    return t(`campaigns.segment_${v}`, { defaultValue: fallbacks[v] ?? v });
+    return t(`campaigns.segment_${v}`, { defaultValue: fallbacks[v] ?? otherLabel(t) });
   };
   const channelLabel = (v: string): string => {
     const fallbacks: Record<string, string> = { push: 'Push', email: 'Email', both: 'Ambos' };
-    return t(`campaigns.channel_${v}`, { defaultValue: fallbacks[v] ?? v });
+    return t(`campaigns.channel_${v}`, { defaultValue: fallbacks[v] ?? otherLabel(t) });
   };
   const audienceLabel = (v: string): string => {
     const fallbacks: Record<string, string> = { customer: 'Pasajeros', driver: 'Conductores' };
-    return t(`campaigns.audience_${v}`, { defaultValue: fallbacks[v] ?? v });
+    return t(`campaigns.audience_${v}`, { defaultValue: fallbacks[v] ?? otherLabel(t) });
   };
   // Who each segment reaches, under the select. Same text as the Segments page.
   const segmentHint = (v: string): string | null => {
@@ -607,7 +608,7 @@ export default function CampaignsPage() {
                 {promotions.map((promo) => (
                   <option key={promo.id} value={promo.id}>
                     {promo.code}
-                    {promo.type ? ` · ${promo.type}` : ''}
+                    {promo.type ? ` · ${labelFor(t, PROMOTION_TYPE_LABEL, promo.type)}` : ''}
                   </option>
                 ))}
               </select>
