@@ -1,0 +1,151 @@
+/**
+ * The ride's money for the driver, with the same three figures and the same
+ * names on every screen, from the offer to the close (TG-109): "Cobras en
+ * efectivo", "Comisión" and "Te quedan". Before the server charges the ride
+ * every figure is an estimate and carries "~".
+ *
+ * `lead` makes one figure big (the offer leads with what stays, the close with
+ * the cash to collect); the other two sit below it. Without it the three sit
+ * side by side. The notes say where the money goes for this payment method.
+ */
+import React from 'react';
+import { View, Text as RNText } from 'react-native';
+import { Text } from '@tricigo/ui/Text';
+import { useTranslation } from '@tricigo/i18n';
+import { formatCUP, formatTRC } from '@tricigo/utils';
+import { midnightEmber } from '@tricigo/theme';
+import {
+  driverPaymentView,
+  type DriverPaymentInput,
+  type DriverPaymentView,
+} from '@/utils/driverPayment';
+
+type Figure = 'cash' | 'commission' | 'net';
+
+interface DriverPaymentLineProps {
+  ride: DriverPaymentInput;
+  commissionRate: number | null | undefined;
+  /** Which figure is big: what stays ('net'), the cash ('cash'), or the cash when there is any ('auto'). */
+  lead?: 'net' | 'cash' | 'auto';
+  /** Show the notes under the figures (where the money goes, the promo cover, the tip). */
+  notes?: boolean;
+  testID?: string;
+}
+
+/** Credit-only rides speak TriciCoin; anything with cash speaks CUP (1 TriciCoin = 1 CUP). */
+function inCredit(view: DriverPaymentView): boolean {
+  return view.kind === 'tricicoin' || view.kind === 'corporate';
+}
+
+export function DriverPaymentLine({
+  ride,
+  commissionRate,
+  lead,
+  notes = true,
+  testID = 'driver-payment-line',
+}: DriverPaymentLineProps) {
+  const { t } = useTranslation('driver');
+  const view = driverPaymentView(ride, commissionRate);
+  if (!view) return null;
+
+  const approx = !view.fixed;
+  const format = (figure: Figure, amount: number) =>
+    figure !== 'cash' && inCredit(view) ? formatTRC(amount) : formatCUP(amount);
+  const amountOf: Record<Figure, number> = {
+    cash: view.cashCup,
+    commission: view.commissionCup,
+    net: view.netCup,
+  };
+  // Nothing to collect is not an estimate: "0 CUP", never "~0 CUP".
+  const isApprox = (figure: Figure) => approx && amountOf[figure] > 0;
+  const shown = (figure: Figure) => `${isApprox(figure) ? '~' : ''}${format(figure, amountOf[figure])}`;
+  const spoken = (figure: Figure) => isApprox(figure)
+    ? t('trip_payment.approx_spoken', { amount: format(figure, amountOf[figure]), defaultValue: 'unos {{amount}}' })
+    : format(figure, amountOf[figure]);
+  const labels: Record<Figure, string> = {
+    cash: t('trip_payment.cash', { defaultValue: 'Cobras en efectivo' }),
+    commission: t('trip_payment.commission', { defaultValue: 'Comisión' }),
+    net: t('trip_payment.net', { defaultValue: 'Te quedan' }),
+  };
+
+  const leadFigure: Figure | null = lead === 'auto'
+    ? (view.cashCup > 0 ? 'cash' : 'net')
+    : lead ?? null;
+  const order: Figure[] = ['cash', 'commission', 'net'];
+  const rest = leadFigure ? order.filter((f) => f !== leadFigure) : order;
+
+  const noteLines: string[] = [];
+  if (notes) {
+    if (view.kind === 'cash') {
+      noteLines.push(t('trip_payment.note_cash', { defaultValue: 'La comisión sale de tu crédito TriciCoin.' }));
+    } else if (view.kind === 'tricicoin') {
+      noteLines.push(view.fixed
+        ? t('trip_payment.note_tricicoin_closed', { defaultValue: 'Pagó con su saldo TriciCoin: no le cobres.' })
+        : t('trip_payment.note_tricicoin', { defaultValue: 'Paga con su saldo TriciCoin: no le cobres. Si no le alcanza, al finalizar te decimos cuánto cobrar en efectivo.' }));
+    } else if (view.kind === 'mixed') {
+      const wallet = `${approx ? '~' : ''}${formatTRC(view.walletCup)}`;
+      noteLines.push(view.fixed
+        ? t('trip_payment.note_mixed_closed', { amount: wallet, defaultValue: 'El resto, {{amount}}, lo pagó con su saldo.' })
+        : t('trip_payment.note_mixed', { amount: wallet, defaultValue: 'El resto, {{amount}}, lo paga con su saldo.' }));
+    } else {
+      noteLines.push(t('trip_payment.note_corporate', { defaultValue: 'Paga la empresa: no le cobres.' }));
+    }
+    if (view.promoCup > 0) {
+      noteLines.push(t('trip_payment.note_promo', {
+        amount: `${approx ? '~' : ''}${formatTRC(view.promoCup)}`,
+        defaultValue: 'Incluye {{amount}} que TriciGo pone por el descuento del pasajero.',
+      }));
+    }
+    if (view.tipCup > 0) {
+      noteLines.push(t('trip_payment.note_tip', { amount: formatTRC(view.tipCup), defaultValue: 'Incluye una propina de {{amount}}.' }));
+    }
+    if (approx && view.phase === 'arrived') {
+      noteLines.push(t('trip_payment.note_estimate', { defaultValue: 'Aproximado: el monto final sale al finalizar y puede sumar la espera.' }));
+    }
+  }
+
+  const a11y = order.map((f) => `${labels[f]}: ${spoken(f)}`).join('. ');
+
+  const cell = (figure: Figure) => (
+    <View key={figure} style={{ flex: 1, minWidth: 0 }} testID={`driver-payment-${figure}`}>
+      <Text variant="caption" style={{ color: midnightEmber.map.text.tertiary }}>
+        {labels[figure]}
+      </Text>
+      <Text
+        variant="bodySmall"
+        style={{ color: midnightEmber.map.text.primary, fontWeight: '700' }}
+      >
+        {shown(figure)}
+      </Text>
+    </View>
+  );
+
+  return (
+    <View testID={testID} accessible accessibilityLabel={a11y} style={{ marginBottom: 12 }}>
+      {leadFigure && (
+        <View testID={`driver-payment-${leadFigure}`} style={{ marginBottom: 8 }}>
+          <RNText
+            style={{ ...midnightEmber.text.meta, color: midnightEmber.map.text.tertiary, marginBottom: 4 }}
+          >
+            {labels[leadFigure].toUpperCase()}
+          </RNText>
+          <RNText style={{ ...midnightEmber.text.hero, color: midnightEmber.accent.warm }}>
+            {shown(leadFigure)}
+          </RNText>
+        </View>
+      )}
+      <View style={{ flexDirection: 'row', gap: 12 }}>
+        {rest.map(cell)}
+      </View>
+      {noteLines.map((line) => (
+        <Text
+          key={line}
+          variant="caption"
+          style={{ color: midnightEmber.map.text.secondary, marginTop: 6 }}
+        >
+          {line}
+        </Text>
+      ))}
+    </View>
+  );
+}

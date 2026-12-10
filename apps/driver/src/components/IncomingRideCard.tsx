@@ -49,6 +49,8 @@ import { View, Animated, Pressable, Text as RNText, Easing, ActivityIndicator, A
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
 import { formatCUP, cupToTrcCentavos, haversineDistance, jitterLocation, triggerHaptic, isCargoRide, cubaTimeZone } from '@tricigo/utils';
+import { DriverPaymentLine } from './trip/DriverPaymentLine';
+import { driverPaymentView } from '@/utils/driverPayment';
 import { useTranslation } from '@tricigo/i18n';
 import { presenceService, serverNowMs, trackValidationEvent, walletService } from '@tricigo/api';
 import { midnightEmber } from '@tricigo/theme';
@@ -191,10 +193,22 @@ function IncomingRideCardInner({
     return { cup: fareCup, trc: fareTrc };
   }, [ride, driverCustomRateCup, serviceConfig]);
 
-  const netEarnings = useMemo(() => {
-    const fare = driverFare.cup || 0;
-    return Math.round(fare * (1 - commissionRate));
-  }, [driverFare.cup, commissionRate]);
+  // TG-109: the ride the money figures read. A legacy ride without the server's fare gets the
+  // local estimate, which already has the discount taken off.
+  const paymentRide = useMemo(
+    () => (ride.estimated_fare_cup != null && ride.estimated_fare_cup > 0
+      ? ride
+      : { ...ride, estimated_fare_cup: driverFare.cup ?? 0, discount_amount_cup: 0 }),
+    [ride, driverFare.cup],
+  );
+
+  // What stays with the driver, the same figure the card shows ("Te quedan"): the fare the rider
+  // pays less the commission, plus what TriciGo covers of a promo discount (00481).
+  const netEarnings = useMemo(
+    () => driverPaymentView(paymentRide, commissionRate)?.netCup
+      ?? Math.round((driverFare.cup || 0) * (1 - commissionRate)),
+    [paymentRide, driverFare.cup, commissionRate],
+  );
 
   // ── Profit tier solo decide el tiempo de auto-accept,
   //    NO un color visual (eso era el rainbow legacy). ──
@@ -384,8 +398,6 @@ function IncomingRideCardInner({
     ? Math.round((surgeMultiplier - 1) * 100)
     : 0;
 
-  const fare = driverFare.cup || 0;
-
   // Service type → icono.
   const vehicleIcon =
     ride.service_type === 'triciclo_basico' || ride.service_type === 'triciclo_cargo'
@@ -446,73 +458,57 @@ function IncomingRideCardInner({
           }} />
         </View>
 
-        {/* ── HERO: total fare label + número + surge inline ──
-             The headline is the gross fare, so the label must say so.
-             It used to read "GANAS" over the net figure; leaving that
-             wording on a gross number would overstate what the driver
-             keeps. Reuses trip.total_fare (already in es/en/pt), which
-             text.meta upper-cases on its own. */}
-        <RNText style={{
-          ...midnightEmber.text.meta,
-          color: midnightEmber.map.text.tertiary,
-          marginBottom: 4,
-        }}>
-          {t('trip.total_fare')}
-        </RNText>
-        <View style={{
-          flexDirection: 'row',
-          alignItems: 'baseline',
-          flexWrap: 'wrap',
-          gap: 10,
-          marginBottom: 10,
-        }}
-          accessible
-          accessibilityLabel={`${t('trip.total_fare')}: ${formatCUP(fare)}`}
-        >
-          <RNText style={{
-            ...midnightEmber.text.hero,
-            color: midnightEmber.accent.warm,
+        {/* ── HERO (TG-109): what stays with the driver, big, and below it the cash to collect and
+             the commission, with the names every trip screen uses ("Cobras en efectivo", "Comisión",
+             "Te quedan"). The headline used to be the gross fare alone ("TARIFA TOTAL"), which on a
+             cash ride never said what the driver keeps. Surge and raise pills sit under it. */}
+        <DriverPaymentLine ride={paymentRide} commissionRate={commissionRate} lead="net" notes={false} />
+        {(surgePercent > 0 || (ride.fare_raise_cup ?? 0) > 0) && (
+          <View style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 10,
+            marginBottom: 10,
           }}>
-            ${fare.toLocaleString()}
-          </RNText>
-          {surgePercent > 0 && (
-            <View style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 4,
-              backgroundColor: midnightEmber.accent[300],
-              paddingHorizontal: 9,
-              paddingVertical: 3,
-              borderRadius: midnightEmber.radius.pill,
-            }}>
-              <Ionicons name="flame" size={12} color={midnightEmber.accent[800]} />
-              <RNText style={{
-                ...midnightEmber.text.dataSm,
-                color: midnightEmber.accent[800],
-                fontWeight: '700',
+            {surgePercent > 0 && (
+              <View style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+                backgroundColor: midnightEmber.accent[300],
+                paddingHorizontal: 9,
+                paddingVertical: 3,
+                borderRadius: midnightEmber.radius.pill,
               }}>
-                +{surgePercent}%
-              </RNText>
-            </View>
-          )}
-          {(ride.fare_raise_cup ?? 0) > 0 && (
-            <View style={{
-              backgroundColor: midnightEmber.accent[300],
-              paddingHorizontal: 9,
-              paddingVertical: 3,
-              borderRadius: midnightEmber.radius.pill,
-            }}>
-              <RNText style={{
-                ...midnightEmber.text.dataSm,
-                color: midnightEmber.accent[800],
-                fontWeight: '700',
+                <Ionicons name="flame" size={12} color={midnightEmber.accent[800]} />
+                <RNText style={{
+                  ...midnightEmber.text.dataSm,
+                  color: midnightEmber.accent[800],
+                  fontWeight: '700',
+                }}>
+                  +{surgePercent}%
+                </RNText>
+              </View>
+            )}
+            {(ride.fare_raise_cup ?? 0) > 0 && (
+              <View style={{
+                backgroundColor: midnightEmber.accent[300],
+                paddingHorizontal: 9,
+                paddingVertical: 3,
+                borderRadius: midnightEmber.radius.pill,
               }}>
-                {t('home.offer_raised_label', { amount: formatCUP(ride.fare_raise_cup ?? 0) })}
-              </RNText>
-            </View>
-          )}
-        </View>
-
+                <RNText style={{
+                  ...midnightEmber.text.dataSm,
+                  color: midnightEmber.accent[800],
+                  fontWeight: '700',
+                }}>
+                  {t('home.offer_raised_label', { amount: formatCUP(ride.fare_raise_cup ?? 0) })}
+                </RNText>
+              </View>
+            )}
+          </View>
+        )}
         {/* ── META LINE: trip stats + rating en una sola tira ── */}
         <RNText style={{
           ...midnightEmber.text.meta,

@@ -1391,5 +1391,20 @@
   },
   "requests": {
     "expired": "Offer expired"
+  },
+  "trip_payment": {
+    "cash": "You collect in cash",
+    "commission": "Commission",
+    "net": "You keep",
+    "approx_spoken": "about {{amount}}",
+    "note_cash": "The commission comes out of your TriciCoin credit.",
+    "note_tricicoin": "They pay from their TriciCoin balance: don't charge them. If it falls short, we'll tell you when you finish how much to collect in cash.",
+    "note_tricicoin_closed": "They paid from their TriciCoin balance: don't charge them.",
+    "note_mixed": "The rest, {{amount}}, comes from their balance.",
+    "note_mixed_closed": "The rest, {{amount}}, came from their balance.",
+    "note_corporate": "The company pays: don't charge them.",
+    "note_promo": "Includes {{amount}} that TriciGo adds for the rider's discount.",
+    "note_tip": "Includes a tip of {{amount}}.",
+    "note_estimate": "Approximate: the final amount comes when you finish and can add the wait."
   }
 }

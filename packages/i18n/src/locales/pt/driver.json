@@ -1391,5 +1391,20 @@
   },
   "requests": {
     "expired": "Oferta expirada"
+  },
+  "trip_payment": {
+    "cash": "Você recebe em dinheiro",
+    "commission": "Comissão",
+    "net": "Fica com você",
+    "approx_spoken": "cerca de {{amount}}",
+    "note_cash": "A comissão sai do seu crédito TriciCoin.",
+    "note_tricicoin": "Paga com o saldo TriciCoin: não cobre. Se não for suficiente, ao finalizar avisamos quanto cobrar em dinheiro.",
+    "note_tricicoin_closed": "Pagou com o saldo TriciCoin: não cobre.",
+    "note_mixed": "O resto, {{amount}}, sai do saldo.",
+    "note_mixed_closed": "O resto, {{amount}}, saiu do saldo.",
+    "note_corporate": "A empresa paga: não cobre.",
+    "note_promo": "Inclui {{amount}} que a TriciGo coloca pelo desconto do passageiro.",
+    "note_tip": "Inclui uma gorjeta de {{amount}}.",
+    "note_estimate": "Aproximado: o valor final sai ao finalizar e pode somar a espera."
   }
 }
