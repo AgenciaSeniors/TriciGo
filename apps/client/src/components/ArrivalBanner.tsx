@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
+import { colors } from '@tricigo/theme';
 import { rideCopyKey } from '@/lib/deliveryCopy';
 
 interface ArrivalBannerProps {
@@ -19,9 +20,16 @@ interface ArrivalBannerProps {
   onDismiss: () => void;
 }
 
-const COLORS = {
-  pickup_arrival: '#0EA5E9',   // sky-500
-  destination_arrival: '#16A34A', // green-600
+// TG-103: one brand surface for both arrivals, the same as the toasts: Trici
+// Black with a Go Orange leading bar and icon. The sky blue (pickup) and green
+// (destination) it had were off the brand palette, and white text on them read at
+// 2.4-3.3:1. The two arrivals are told apart by their icon (a car, a check) and
+// their title. On #111111 the title reads at 18.9:1, the body at 13.7:1 and the
+// icon at 5.7:1; the orange bar is the edge on the dark map (5.8:1).
+const BANNER_COLORS = {
+  surface: colors.brand.black,
+  accent: colors.brand.orange,
+  title: colors.brand.white,
 };
 
 const ICONS = {
@@ -89,7 +97,6 @@ export function ArrivalBanner({ type, driverName, vehicleDescription, onDismiss,
       })
     : '';
 
-  const bgColor = COLORS[type];
   const icon = ICONS[type];
 
   return (
@@ -103,13 +110,13 @@ export function ArrivalBanner({ type, driverName, vehicleDescription, onDismiss,
         style={[
           styles.banner,
           {
-            backgroundColor: bgColor,
+            backgroundColor: BANNER_COLORS.surface,
             opacity: opacityAnim,
             transform: [{ translateY: slideAnim }],
           },
         ]}
       >
-        <Ionicons name={icon} size={22} color="#fff" style={styles.icon} />
+        <Ionicons name={icon} size={22} color={BANNER_COLORS.accent} style={styles.icon} />
         <Animated.View style={styles.textContainer}>
           <Text style={styles.title}>{title}</Text>
           {body !== '' && (
@@ -135,7 +142,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderRadius: 14,
-    paddingHorizontal: 16,
+    // The 4 px bar takes 4 px of the left padding, so the icon and the text stay
+    // where they were.
+    borderLeftWidth: 4,
+    borderLeftColor: BANNER_COLORS.accent,
+    paddingLeft: 12,
+    paddingRight: 16,
     paddingVertical: 14,
     shadowColor: '#000',
     shadowOpacity: 0.2,
@@ -150,7 +162,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   title: {
-    color: '#fff',
+    color: BANNER_COLORS.title,
     fontSize: 15,
     fontWeight: '700',
   },

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Animated, Easing, StyleSheet } from 'react-native';
 import { useColorScheme } from 'nativewind';
+import { colors } from '@tricigo/theme';
 import { Text } from './Text';
 
 export interface TripProgressBarProps {
@@ -22,7 +23,10 @@ export interface TripProgressBarProps {
   arrivalLabel?: string;
 }
 
-const FILL_COLOR = '#0EA5E9';
+// TG-103: the brand orange, not sky blue (#0EA5E9, off the palette). Against the
+// track it reads at 2.7:1 in light (the blue was 2.2:1) and 3.1:1 in dark; the
+// percentage next to the bar says the same in text.
+const FILL_COLOR = colors.brand.orange;
 const TRACK_COLOR = '#E5E7EB';
 const TEXT_PRIMARY = '#1F2937';
 const TEXT_SECONDARY = '#6B7280';

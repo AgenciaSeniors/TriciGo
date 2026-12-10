@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Animated, useColorScheme } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { colors } from '@tricigo/theme';
 import { Text } from './Text';
 
 export interface ETABadgeProps {
@@ -83,7 +84,10 @@ export function ETABadge({
   // so the orange text + icon read at the WCAG-AA contrast level on any
   // light surface; bg-primary-50 alone was too close to the orange tones.
   const bgClass = isDark ? 'bg-neutral-700' : 'bg-white border border-primary-200';
-  const iconColor = isDark ? '#f97316' : '#ea580c'; // orange-500 / orange-600
+  // TG-103: the brand orange in both variants, not Tailwind's orange-500/600.
+  // The icon reads at 3.3:1 on the white pill and 3.1:1 on neutral-700; the
+  // label carries the ETA in text.
+  const iconColor = colors.brand.orange;
   const textColorProp = isDark ? 'inverse' : 'primary';
 
   return (
