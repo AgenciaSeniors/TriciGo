@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { haversineDistance } from '../geo';
-import { shouldOfferFinishRide, isFinishAwaitingRider, FINISH_RIDE_RADIUS_M } from '../finishRide';
+import { shouldOfferFinishRide, isFinishAwaitingRider, FINISH_RIDE_RADIUS_M, finishCashFallbackApplies } from '../finishRide';
 
 const dropoff = { latitude: 23.1418, longitude: -82.3816 };
 const near = { latitude: 23.1418, longitude: -82.3813 }; // ~30 m
@@ -63,5 +63,19 @@ describe('isFinishAwaitingRider', () => {
   });
   it('false without a request', () => {
     expect(isFinishAwaitingRider({})).toBe(false);
+  });
+});
+
+describe('finishCashFallbackApplies (00697: the cash fallback after 60 s without an answer)', () => {
+  it('a TriciCoin or mixed ride: the driver may collect it in cash', () => {
+    expect(finishCashFallbackApplies({ payment_method: 'tricicoin' })).toBe(true);
+    expect(finishCashFallbackApplies({ payment_method: 'mixed' })).toBe(true);
+  });
+  it('a company ride, a cash ride or a delivery: no fallback', () => {
+    expect(finishCashFallbackApplies({ payment_method: 'tricicoin', corporate_account_id: 'c1' })).toBe(false);
+    expect(finishCashFallbackApplies({ payment_method: 'corporate' })).toBe(false);
+    expect(finishCashFallbackApplies({ payment_method: 'cash' })).toBe(false);
+    expect(finishCashFallbackApplies({ payment_method: 'tricicoin', ride_mode: 'cargo' })).toBe(false);
+    expect(finishCashFallbackApplies({})).toBe(false);
   });
 });

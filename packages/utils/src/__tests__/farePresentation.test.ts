@@ -5,9 +5,11 @@ import {
   riderChargedTotalTrc,
   riderExpectedFareCup,
   riderExpectedFareTrc,
+  riderExpectedFareText,
   TIP_PERCENT_OPTIONS,
   tipAmountForPercent,
 } from '../farePresentation';
+import { formatCUP, formatTRC } from '../currency';
 
 describe('riderExpectedFareCup', () => {
   it('returns the estimate when there is no discount', () => {
@@ -231,5 +233,15 @@ describe('rideCharge', () => {
   it('a disputed ride counts as charged only if it was completed first', () => {
     expect(rideCharge({ ...base, status: 'disputed', final_fare_cup: 5491 })).toEqual({ kind: 'charged', cup: 5491 });
     expect(rideCharge({ ...base, status: 'disputed' })).toEqual({ kind: 'estimated', cup: 5491 });
+  });
+});
+
+describe('riderExpectedFareText', () => {
+  it('in the unit the ride is paid in, with the discount off', () => {
+    expect(riderExpectedFareText({ payment_method: 'tricicoin', estimated_fare_cup: 1544, estimated_fare_trc: 1544 })).toBe(formatTRC(1544));
+    expect(riderExpectedFareText({ payment_method: 'cash', estimated_fare_cup: 1544, estimated_fare_trc: 1544 })).toBe(formatCUP(1544));
+    expect(riderExpectedFareText({ payment_method: 'corporate', estimated_fare_cup: 1544, discount_amount_cup: 44 })).toBe(formatCUP(1500));
+    // A TriciCoin row without a TRC fare (an old row) falls back to CUP.
+    expect(riderExpectedFareText({ payment_method: 'tricicoin', estimated_fare_cup: 1544 })).toBe(formatCUP(1544));
   });
 });

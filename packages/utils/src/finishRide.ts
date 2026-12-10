@@ -44,3 +44,23 @@ export function isFinishAwaitingRider(ride: FinishRideRequestState): boolean {
     .some((t) => Date.parse(t) >= asked);
   return !answered;
 }
+
+export interface FinishCashFallbackInput {
+  payment_method?: string | null;
+  corporate_account_id?: string | null;
+  ride_mode?: string | null;
+}
+
+/** How long driver_finish_ride waits for the passenger's answer before the cash fallback. */
+export const FINISH_CASH_FALLBACK_AFTER_S = 60;
+
+/**
+ * Whether, once the driver asks "Ya terminé" and the passenger does not answer
+ * for FINISH_CASH_FALLBACK_AFTER_S, the driver may close the ride and collect it
+ * in cash (00697): a TriciCoin or mixed ride, not a company's, not a delivery.
+ * A "No, todavía no" stops it. The server decides; this only says it to the rider.
+ */
+export function finishCashFallbackApplies(ride: FinishCashFallbackInput): boolean {
+  if (ride.ride_mode === 'cargo' || ride.corporate_account_id) return false;
+  return ride.payment_method === 'tricicoin' || ride.payment_method === 'mixed';
+}
