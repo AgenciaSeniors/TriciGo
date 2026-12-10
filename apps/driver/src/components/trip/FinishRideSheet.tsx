@@ -75,7 +75,7 @@ export function FinishRideSheet(p: FinishRideSheetProps) {
                 <Text variant="bodySmall" style={{ color: midnightEmber.map.text.secondary }}>
                   {t('trip.finish_confirm_note', { defaultValue: 'Se cobra el precio acordado; si marcaste tu llegada a la recogida y esperaste, también la espera. El pasajero recibe su recibo.' })}
                 </Text>
-                {p.ride.payment_method !== 'cash' ? (
+                {p.ride.payment_method !== 'cash' || p.ride.corporate_account_id ? (
                   <Text variant="bodySmall" style={{ color: midnightEmber.map.text.secondary }}>
                     {t('trip.finish_confirm_rider_confirms', { defaultValue: 'Antes de cobrarse, el pasajero tiene que confirmar en su app que el viaje terminó.' })}
                   </Text>
@@ -93,7 +93,9 @@ export function FinishRideSheet(p: FinishRideSheetProps) {
                   {t('trip.finish_waiting_body', { defaultValue: 'Le llegó un aviso en su app. Cuando confirme, el viaje se cobra solo.' })}
                 </Text>
                 {p.cashAllowed ? (
-                  <Button title={t('trip.finish_collect_cash', { defaultValue: 'Cobrar {{amount}} en efectivo', amount: formatCUP(p.fareCup) })}
+                  // TG-109: an estimate: the fallback keeps a wait the driver marked (00697), which
+                  // the agreed price does not have yet.
+                  <Button title={t('trip.finish_collect_cash', { defaultValue: 'Cobrar {{amount}} en efectivo', amount: `~${formatCUP(p.fareCup)}` })}
                     fullWidth size="lg" forceDark disabled={!p.cashAvailable || p.busy} loading={p.busy}
                     onPress={p.onCollectCash} />
                 ) : (

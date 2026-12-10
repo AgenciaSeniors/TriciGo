@@ -143,6 +143,24 @@ describe('the close says what to collect and what stays', () => {
   });
 });
 
+describe('an answer lost on the way', () => {
+  it('the commission the snapshot could not give is an estimate, never "Comisión 0"', async () => {
+    useDriverRideStore.setState({ activeTrip: atDestination('cash'), isAdvancing: false });
+    backend.onPath('/rest/v1/rpc/complete_ride_and_pay', () =>
+      json({ message: 'Ride cannot be completed (current: completed)', code: 'P0001' }, { status: 400 }));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{
+      ...atDestination('cash'), status: 'completed', final_fare_cup: 6271, wait_time_minutes: 45, wait_time_charge_cup: 2200,
+    }]));
+    backend.onPath('/rest/v1/ride_pricing_snapshots', () => json({ message: 'unavailable' }, { status: 503 }));
+    await renderScreen(Trip);
+    await press(getButton('Finalizar viaje'));
+    await waitFor(() => expect(document.querySelector('[data-testid="trip-complete-payment"]')).toBeTruthy());
+    expect(cell('cash')).toBe(`${tr('trip_payment.cash', D).toUpperCase()}${formatCUP(6271)}`);
+    expect(cell('commission')).toBe(`${tr('trip_payment.commission', D)}~${formatCUP(941)}`);
+    expect(cell('net')).toBe(`${tr('trip_payment.net', D)}~${formatCUP(5330)}`);
+  });
+});
+
 describe('a tip', () => {
   it('adds to what stays and says so', async () => {
     useDriverRideStore.setState({
@@ -151,7 +169,12 @@ describe('a tip', () => {
       } as unknown as Ride,
     });
     await renderScreen(() => <TripCompleteView />);
-    await waitFor(() => expect(cell('net')).toContain(formatCUP(4071 - 611 + 200)));
+    // Closed by support or "Ya terminé": no commission from the server, so it and what stays are
+    // estimates, from the rate.
+    await waitFor(() => expect(cell('net')).toContain(`~${formatCUP(4071 - 611 + 200)}`));
+    expect(cell('commission')).toContain(`~${formatCUP(611)}`);
+    expect(cell('cash')).toContain(formatCUP(4071));
+    expect(cell('cash')).not.toContain('~');
     expect(screenText()).toContain(tr('trip_payment.note_tip', { ...D, amount: formatTRC(200) }));
   });
 });

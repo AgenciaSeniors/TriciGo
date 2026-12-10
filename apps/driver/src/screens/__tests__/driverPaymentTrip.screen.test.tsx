@@ -109,13 +109,13 @@ describe('the money on the trip screen', () => {
 
   it('a TriciCoin ride: nothing to collect, and at the destination why', async () => {
     await showTrip({ status: 'in_progress', payment_method: 'tricicoin' });
-    expect(cell('cash')).toBe(`${tr('trip_payment.cash', D)}${formatCUP(0)}`);
+    expect(cell('cash')).toBe(`${tr('trip_payment.cash', D)}~${formatCUP(0)}`);
     expect(screenText()).not.toContain(tr('trip_payment.note_tricicoin', D));
     await act(async () => {
       useDriverRideStore.setState({ activeTrip: trip({ status: 'arrived_at_destination', payment_method: 'tricicoin' }) });
     });
     await waitFor(() => expect(screenText()).toContain(tr('trip_payment.note_tricicoin', D)));
-    expect(cell('cash')).toBe(`${tr('trip_payment.cash', D)}${formatCUP(0)}`);
+    expect(cell('cash')).toBe(`${tr('trip_payment.cash', D)}~${formatCUP(0)}`);
     expect(cell('net')).toContain(`~${formatTRC(2210)}`);
   });
 
@@ -136,8 +136,8 @@ describe('the money on the trip screen', () => {
     expect(screenText()).toContain(tr('trip_payment.note_corporate', D));
   });
 
-  it('a promo code: less cash, the same that stays, and what TriciGo adds', async () => {
-    await showTrip({ status: 'arrived_at_destination', discount_amount_cup: 650, promo_code_id: 'p1000000-0000-0000-0000-000000000001' });
+  it('a promo code: less cash, the same that stays, and on the way already what TriciGo adds', async () => {
+    await showTrip({ status: 'in_progress', discount_amount_cup: 650, promo_code_id: 'p1000000-0000-0000-0000-000000000001' });
     expect(cell('cash')).toContain(`~${formatCUP(1950)}`);
     expect(cell('net')).toContain(`~${formatCUP(2210)}`);
     expect(screenText()).toContain(tr('trip_payment.note_promo', { ...D, amount: `~${formatTRC(553)}` }));

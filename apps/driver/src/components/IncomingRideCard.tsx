@@ -210,8 +210,8 @@ function IncomingRideCardInner({
     [paymentRide, driverFare.cup, commissionRate],
   );
 
-  // ── Profit tier solo decide el tiempo de auto-accept,
-  //    NO un color visual (eso era el rainbow legacy). ──
+  // ── Profit tier: only an analytics tag on the offer events (see ProfitTier above), never a
+  //    colour or an auto-accept timing. It reads "Te quedan", the figure the card shows. ──
   const profitTier: ProfitTier = useMemo(() => {
     if (!pickupDistanceKm || pickupDistanceKm <= 0) return 'good';
     const perKm = netEarnings / pickupDistanceKm;

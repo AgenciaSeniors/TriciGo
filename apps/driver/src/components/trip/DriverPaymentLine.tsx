@@ -27,8 +27,11 @@ interface DriverPaymentLineProps {
   commissionRate: number | null | undefined;
   /** Which figure is big: what stays ('net'), the cash ('cash'), or the cash when there is any ('auto'). */
   lead?: 'net' | 'cash' | 'auto';
-  /** Show the notes under the figures (where the money goes, the promo cover, the tip). */
+  /** Show the notes under the figures (where the money goes, the tip, the estimate). The promo
+   *  cover always shows: without it the three figures do not add up. */
   notes?: boolean;
+  /** 'compact' keeps the lead figure smaller, for the trip sheet. */
+  size?: 'hero' | 'compact';
   testID?: string;
 }
 
@@ -42,13 +45,13 @@ export function DriverPaymentLine({
   commissionRate,
   lead,
   notes = true,
+  size = 'hero',
   testID = 'driver-payment-line',
 }: DriverPaymentLineProps) {
   const { t } = useTranslation('driver');
   const view = driverPaymentView(ride, commissionRate);
   if (!view) return null;
 
-  const approx = !view.fixed;
   const format = (figure: Figure, amount: number) =>
     figure !== 'cash' && inCredit(view) ? formatTRC(amount) : formatCUP(amount);
   const amountOf: Record<Figure, number> = {
@@ -56,8 +59,13 @@ export function DriverPaymentLine({
     commission: view.commissionCup,
     net: view.netCup,
   };
-  // Nothing to collect is not an estimate: "0 CUP", never "~0 CUP".
-  const isApprox = (figure: Figure) => approx && amountOf[figure] > 0;
+  // The cash is exact once charged. Before, it is an estimate, also at 0 on a TriciCoin or mixed
+  // ride: a short balance (00637) or an unanswered "Ya terminé" (00697) turns it into cash. A
+  // company never pays in cash, so its 0 is exact. The commission and what stays are exact only
+  // with the commission the server charged.
+  const isApprox = (figure: Figure) => (figure === 'cash'
+    ? !view.fixed && (view.cashCup > 0 || view.kind === 'tricicoin' || view.kind === 'mixed')
+    : !view.commissionExact && amountOf[figure] > 0);
   const shown = (figure: Figure) => `${isApprox(figure) ? '~' : ''}${format(figure, amountOf[figure])}`;
   const spoken = (figure: Figure) => isApprox(figure)
     ? t('trip_payment.approx_spoken', { amount: format(figure, amountOf[figure]), defaultValue: 'unos {{amount}}' })
@@ -83,25 +91,25 @@ export function DriverPaymentLine({
         ? t('trip_payment.note_tricicoin_closed', { defaultValue: 'Pagó con su saldo TriciCoin: no le cobres.' })
         : t('trip_payment.note_tricicoin', { defaultValue: 'Paga con su saldo TriciCoin: no le cobres. Si no le alcanza, al finalizar te decimos cuánto cobrar en efectivo.' }));
     } else if (view.kind === 'mixed') {
-      const wallet = `${approx ? '~' : ''}${formatTRC(view.walletCup)}`;
+      const wallet = `${view.fixed ? '' : '~'}${formatTRC(view.walletCup)}`;
       noteLines.push(view.fixed
         ? t('trip_payment.note_mixed_closed', { amount: wallet, defaultValue: 'El resto, {{amount}}, lo pagó con su saldo.' })
         : t('trip_payment.note_mixed', { amount: wallet, defaultValue: 'El resto, {{amount}}, lo paga con su saldo.' }));
     } else {
       noteLines.push(t('trip_payment.note_corporate', { defaultValue: 'Paga la empresa: no le cobres.' }));
     }
-    if (view.promoCup > 0) {
-      noteLines.push(t('trip_payment.note_promo', {
-        amount: `${approx ? '~' : ''}${formatTRC(view.promoCup)}`,
-        defaultValue: 'Incluye {{amount}} que TriciGo pone por el descuento del pasajero.',
-      }));
-    }
     if (view.tipCup > 0) {
       noteLines.push(t('trip_payment.note_tip', { amount: formatTRC(view.tipCup), defaultValue: 'Incluye una propina de {{amount}}.' }));
     }
-    if (approx && view.phase === 'arrived') {
+    if (!view.fixed && view.phase === 'arrived') {
       noteLines.push(t('trip_payment.note_estimate', { defaultValue: 'Aproximado: el monto final sale al finalizar y puede sumar la espera.' }));
     }
+  }
+  if (view.promoCup > 0) {
+    noteLines.push(t('trip_payment.note_promo', {
+      amount: `${view.commissionExact ? '' : '~'}${formatTRC(view.promoCup)}`,
+      defaultValue: 'Incluye {{amount}} que TriciGo pone por el descuento del pasajero.',
+    }));
   }
 
   const a11y = order.map((f) => `${labels[f]}: ${spoken(f)}`).join('. ');
@@ -129,7 +137,11 @@ export function DriverPaymentLine({
           >
             {labels[leadFigure].toUpperCase()}
           </RNText>
-          <RNText style={{ ...midnightEmber.text.hero, color: midnightEmber.accent.warm }}>
+          <RNText style={{
+            ...midnightEmber.text.hero,
+            ...(size === 'compact' ? { fontSize: 24, lineHeight: 28 } : null),
+            color: midnightEmber.accent.warm,
+          }}>
             {shown(leadFigure)}
           </RNText>
         </View>

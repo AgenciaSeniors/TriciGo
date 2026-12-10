@@ -69,9 +69,10 @@ describe('the offer card money', () => {
     expect(screenText()).not.toContain(tr('trip.total_fare', D));
   });
 
-  it('a TriciCoin ride: nothing to collect, and what stays in TriciCoin', async () => {
+  it('a TriciCoin ride: nothing to collect, an estimate too, and what stays in TriciCoin', async () => {
     await showOffer(offer({ payment_method: 'tricicoin' }));
-    expect(cell('cash')).toBe(`${tr('trip_payment.cash', D)}${formatCUP(0)}`);
+    // A short balance (00637) or an unanswered "Ya terminé" (00697) can turn it into cash.
+    expect(cell('cash')).toBe(`${tr('trip_payment.cash', D)}~${formatCUP(0)}`);
     expect(cell('net')).toContain(`~${formatTRC(2210)}`);
   });
 
@@ -79,6 +80,20 @@ describe('the offer card money', () => {
     await showOffer(offer({ discount_amount_cup: 650, promo_code_id: 'p1000000-0000-0000-0000-000000000001' }));
     expect(cell('cash')).toContain(`~${formatCUP(1950)}`);
     expect(cell('commission')).toContain(`~${formatCUP(293)}`);
+    expect(cell('net')).toContain(`~${formatCUP(2210)}`);
+    // Without the note the figures do not add up (1950 − 293 ≠ 2210).
+    expect(screenText()).toContain(tr('trip_payment.note_promo', { ...D, amount: `~${formatTRC(553)}` }));
+  });
+
+  it('a partner-place discount: TriciGo covers it too (00560)', async () => {
+    await showOffer(offer({ discount_amount_cup: 300, partner_discount_cup: 300 } as Partial<Ride>));
+    expect(cell('cash')).toContain(`~${formatCUP(2300)}`);
+    expect(cell('net')).toContain(`~${formatCUP(2210)}`);
+  });
+
+  it('a discount that takes the whole fare: still says what stays', async () => {
+    await showOffer(offer({ discount_amount_cup: 2600, promo_code_id: 'p1000000-0000-0000-0000-000000000001' }));
+    expect(cell('cash')).toBe(`${tr('trip_payment.cash', D)}${formatCUP(0)}`);
     expect(cell('net')).toContain(`~${formatCUP(2210)}`);
   });
 

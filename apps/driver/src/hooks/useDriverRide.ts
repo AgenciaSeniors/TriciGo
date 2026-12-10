@@ -1412,13 +1412,16 @@ export function useDriverRideActions() {
                   // cuando el RPC ya había completado pero la respuesta no
                   // llegó al cliente). Best-effort: si el fetch falla, caemos
                   // al fallback ?? 0.
-                  let snapCommission = 0;
+                  // TG-109: the close shows this commission as the server's. Unknown (the read
+                  // failed, or the latest snapshot is not the final one) stays null, so the close
+                  // marks the commission and what stays as estimates instead of "Comisión 0".
+                  let snapCommission: number | null = null;
                   let snapSurge: number | null = null;
                   let snapPricingRuleId: string | null = null;
                   try {
                     const snap = await rideService.getPricingSnapshot(activeTrip.id);
                     if (snap) {
-                      snapCommission = snap.commission_amount ?? 0;
+                      snapCommission = snap.snapshot_type === 'final' ? snap.commission_amount ?? null : null;
                       snapSurge = snap.surge_multiplier ?? null;
                       snapPricingRuleId = snap.pricing_rule_id ?? null;
                     }
@@ -1436,7 +1439,7 @@ export function useDriverRideActions() {
                     final_fare_usd: fresh.final_fare_usd ?? 0,
                     exchange_rate_usd_cup: fresh.exchange_rate_usd_cup ?? 1,
                     commission_amount: snapCommission,
-                    driver_earnings: finalFare - snapCommission,
+                    driver_earnings: finalFare - (snapCommission ?? 0),
                     payment_method: fresh.payment_method ?? 'cash',
                     share_token: fresh.share_token ?? '',
                     surge_multiplier: snapSurge ?? fresh.surge_multiplier ?? 1,
@@ -1547,7 +1550,8 @@ export function useDriverRideActions() {
 
         // Through the version gate, with the version complete_ride_and_pay_versioned read after the
         // charge (00731; without it, as before).
-        useDriverRideStore.getState().applyServerTrip({
+        // commission_amount is not a rides column: the close reads it from the trip on screen.
+        const completedTrip: Ride & { commission_amount?: number | null } = {
           ...activeTrip,
           version: typeof result.ride_version === 'number' ? result.ride_version : undefined,
           status: 'completed',
@@ -1581,7 +1585,8 @@ export function useDriverRideActions() {
           // lower rate, a rate that changed since the ride was created) instead of the live rate.
           commission_amount: result.commission_amount,
           completed_at: new Date().toISOString(),
-        } as Ride, owner, { partial: true });
+        };
+        useDriverRideStore.getState().applyServerTrip(completedTrip, owner, { partial: true });
         if ((result.wait_time_charge_cup ?? 0) > 0 && result.wait_time_minutes == null) {
           fillWaitMinutes(activeTrip.id, owner);
         }
@@ -1589,7 +1594,10 @@ export function useDriverRideActions() {
         // estimate snapshot, complete_ride_and_pay's legacy path), and with that fare, whole. With the
         // snapshot the fare is the agreed one, whatever the GPS recorded, so there is nothing to say.
         if (lowGps && result.strict_parity_applied === false) {
-          const charged = result.payment_method === 'tricicoin' ? formatTRC(result.final_fare_cup) : formatCUP(result.final_fare_cup);
+          // In the ride's unit, as DriverPaymentLine shows it: credit-only rides in TriciCoin.
+          const charged = result.payment_method === 'tricicoin' || result.payment_method === 'corporate'
+            ? formatTRC(result.final_fare_cup)
+            : formatCUP(result.final_fare_cup);
           Toast.show({
             type: 'info',
             text1: i18next.t('driver:trip.low_gps_title', { defaultValue: 'GPS limitado' }),

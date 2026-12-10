@@ -24,19 +24,19 @@ function ride(payment_method: string) {
   };
 }
 
-async function confirmSheet(payment_method: string) {
+async function confirmSheet(payment_method: string, opts: { phase?: 'confirm' | 'awaiting_rider'; corporate?: boolean } = {}) {
   await renderScreen(() => (
     <FinishRideSheet
       visible
-      phase="confirm"
+      phase={opts.phase ?? 'confirm'}
       busy={false}
-      cashAvailable={false}
+      cashAvailable
       cashAllowed={payment_method === 'tricicoin' || payment_method === 'mixed'}
       fromCancel={false}
       pickupAddress="El Capitolio"
       dropoffAddress="Hotel Nacional"
       fareCup={2600}
-      ride={ride(payment_method)}
+      ride={{ ...ride(payment_method), corporate_account_id: opts.corporate ? 'c0000000-0000-0000-0000-000000000001' : null }}
       commissionRate={0.15}
       rideShortCode="33333333"
       onConfirm={() => {}}
@@ -69,7 +69,7 @@ describe('"¿Terminaste el viaje?" says who collects', () => {
   it('a TriciCoin ride: nothing in cash, and the rider confirms before it is charged', async () => {
     await confirmSheet('tricicoin');
     expect(cell('net')).toBe(`${tr('trip_payment.net', D).toUpperCase()}~${formatTRC(2210)}`);
-    expect(cell('cash')).toBe(`${tr('trip_payment.cash', D)}${formatCUP(0)}`);
+    expect(cell('cash')).toBe(`${tr('trip_payment.cash', D)}~${formatCUP(0)}`);
     expect(screenText()).toContain(tr('trip_payment.note_tricicoin', D));
     expect(screenText()).toContain(tr('trip.finish_confirm_rider_confirms', D));
   });
@@ -78,5 +78,15 @@ describe('"¿Terminaste el viaje?" says who collects', () => {
     await confirmSheet('corporate');
     expect(screenText()).toContain(tr('trip_payment.note_corporate', D));
     expect(screenText()).toContain(tr('trip.finish_confirm_rider_confirms', D));
+  });
+
+  it('a company account paying in cash: the rider confirms too (00697)', async () => {
+    await confirmSheet('cash', { corporate: true });
+    expect(screenText()).toContain(tr('trip.finish_confirm_rider_confirms', D));
+  });
+
+  it('no answer from the rider: the cash button is an estimate, the wait may add to it', async () => {
+    await confirmSheet('tricicoin', { phase: 'awaiting_rider' });
+    expect(screenText()).toContain(tr('trip.finish_collect_cash', { ...D, amount: `~${formatCUP(2600)}` }));
   });
 });
