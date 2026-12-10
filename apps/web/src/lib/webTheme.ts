@@ -7,27 +7,16 @@
 // track.css are written for [data-theme="dark"], so a page without the
 // attribute got light text on white panels when the phone was in dark mode.
 //
-// THEME_SCRIPT writes the attribute from <head>, before the first paint.
-// After that only setThemePreference() changes it, and the header, the
-// settings page and the maps read it from here.
+// THEME_SCRIPT (themeScript.ts) writes the attribute from <head>, before the
+// first paint. After that only setThemePreference() changes it, and the
+// header, the settings page and the maps read it from here.
 // ============================================================
 
 import { useSyncExternalStore } from 'react';
+import { DARK_QUERY, THEME_STORAGE_KEY } from './themeScript';
 
 export type ThemePreference = 'light' | 'dark' | 'system';
 export type ResolvedTheme = 'light' | 'dark';
-
-export const THEME_STORAGE_KEY = 'tricigo-theme';
-const DARK_QUERY = '(prefers-color-scheme: dark)';
-
-/**
- * Runs inline in <head> (app/layout.tsx). It repeats resolveTheme() because it
- * has to finish before any bundle downloads; webTheme.test.ts runs both.
- * The CSP of next.config.ts already allows inline scripts, which Next needs.
- * Do not add a hash or a nonce for this one: with either of them the browser
- * ignores 'unsafe-inline' and blocks the scripts of Next.
- */
-export const THEME_SCRIPT = `(function(){var t=null;try{t=localStorage.getItem('${THEME_STORAGE_KEY}')}catch(e){}if(t!=='dark'&&t!=='light'){t='light';try{if(matchMedia('${DARK_QUERY}').matches)t='dark'}catch(e){}}document.documentElement.setAttribute('data-theme',t)})()`;
 
 const listeners = new Set<() => void>();
 // The choice of this visit when the browser does not let us save it.

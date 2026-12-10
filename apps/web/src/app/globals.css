@@ -196,7 +196,7 @@
 }
 
 /* Fallback for a browser without JavaScript: the script in <head>
-   (lib/webTheme.ts) always sets data-theme, also for the system theme. */
+   (lib/themeScript.ts) always sets data-theme, also for the system theme. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]):not([data-theme="dark"]) {
     color-scheme: dark;

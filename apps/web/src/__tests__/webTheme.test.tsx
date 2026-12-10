@@ -20,7 +20,8 @@ vi.mock('next/navigation', () => ({
 }));
 
 import RootLayout from '@/app/layout';
-import { resolveTheme, setThemePreference, subscribeToTheme, THEME_SCRIPT, THEME_STORAGE_KEY, toggleTheme } from '@/lib/webTheme';
+import { THEME_SCRIPT, THEME_STORAGE_KEY } from '@/lib/themeScript';
+import { resolveTheme, setThemePreference, subscribeToTheme, toggleTheme } from '@/lib/webTheme';
 
 const html = document.documentElement;
 let systemDark = false;
