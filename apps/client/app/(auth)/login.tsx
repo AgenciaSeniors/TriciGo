@@ -205,7 +205,7 @@ export default function LoginScreen() {
                 className="mt-3"
                 style={{ color: 'rgba(255,255,255,0.85)', fontSize: 16 }}
               >
-                {t('auth.tagline', { defaultValue: 'Tu plataforma de movilidad en La Habana' })}
+                {t('auth.tagline', { defaultValue: 'Tu plataforma de movilidad en Cuba' })}
               </Text>
 
               {/* Vehicle illustration — small, subtle, right-aligned (hi-res, gaps cleaned) */}
