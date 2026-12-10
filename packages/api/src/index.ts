@@ -180,6 +180,8 @@ export { motoDeportivaService } from './services/moto-deportiva.service';
 export type { MotoDeportivaPilot, MotoDeportivaOverview, MotoDeportivaMetrics, MotoDeportivaSubscriber } from './services/moto-deportiva.service';
 export { buildFleetRequest, createFleetRequestSubmission } from './services/fleetRequestSubmission';
 export type { FleetRequestFormValues } from './services/fleetRequestSubmission';
+export { accountOpsService } from './services/account-ops.service';
+export type { AccountAction, AccountHistoryEntry, OpenRide } from './services/account-ops.service';
 export { onboardingService, ONBOARDING_UNAVAILABLE } from './services/onboarding.service';
 export type {
   DriverDecision,

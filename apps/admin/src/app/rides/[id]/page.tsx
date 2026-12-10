@@ -11,9 +11,12 @@ import type { Ride, RidePricingSnapshot, RideStatus, RideTransition } from '@tri
 import type { DeliveryDetails, AdminRideMessage } from '@tricigo/api';
 import { AdminBreadcrumb } from '@/components/ui/AdminBreadcrumb';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { useRequestGuard } from '@/hooks/useRequestGuard';
+import { isReasonValid } from '@/lib/actionReason';
 import { formatAdminDate } from '@/lib/formatDate';
 import { PAYMENT_LABEL, labelFor, otherLabel } from '@/lib/labels';
 import { canAssistRide, rideAssistHref } from '@/lib/rideAssist';
+import { notifySupportRidesChanged } from '@/lib/supportRides';
 import { usePanelCan } from '@/lib/usePanelCan';
 import { RideDetailReadOnly } from '@/components/panel/RideDetailReadOnly';
 import { rideTypeLabel } from '@/lib/rideType';
@@ -86,20 +89,24 @@ function AdminRideDetailPage() {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
 
+  // Only the newest read writes the page.
+  const beginRead = useRequestGuard();
   const refetch = useCallback(async () => {
     if (!id) return;
+    const isLatest = beginRead();
     const data = await adminService.getRideDetail(id);
-    setDetail(data);
-  }, [id]);
+    if (isLatest()) setDetail(data);
+  }, [id, beginRead]);
 
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
+    const isLatest = beginRead();
 
     async function load() {
       try {
         const data = await adminService.getRideDetail(id);
-        if (!cancelled) setDetail(data);
+        if (!cancelled && isLatest()) setDetail(data);
       } catch (err) {
         // Error handled by UI
       } finally {
@@ -109,16 +116,26 @@ function AdminRideDetailPage() {
 
     load();
     return () => { cancelled = true; };
-  }, [id]);
+  }, [id, beginRead]);
+
+  const closeCancel = useCallback(() => setCancelOpen(false), []);
 
   const handleCancelConfirm = async () => {
-    if (!detail) return;
+    const reason = cancelReason.trim();
+    if (!detail || !isReasonValid(reason)) return;
     try {
-      await adminService.cancelRide(detail.ride.id, cancelReason.trim() || undefined);
+      await adminService.cancelRide(detail.ride.id, reason);
+      // The answer is enough to show it canceled: waiting for the re-read left "Cancelar viaje" on
+      // the page for seconds. The re-read only fills in the rest, and its failure is not the action's.
+      setDetail((prev) => prev && {
+        ...prev,
+        ride: { ...prev.ride, status: 'canceled', cancellation_reason: reason, canceled_at: new Date().toISOString() },
+      });
       showToast('success', t('rides.cancel_success', { defaultValue: 'Viaje cancelado' }));
       setCancelOpen(false);
       setCancelReason('');
-      await refetch();
+      notifySupportRidesChanged();
+      refetch().catch(() => {});
     } catch (err) {
       const code = err instanceof Error ? err.message : 'error';
       const msg =
@@ -132,6 +149,10 @@ function AdminRideDetailPage() {
               ? t('rides.cancel_self_ride', { defaultValue: 'No puedes cancelar como soporte un viaje en el que eres el pasajero o el conductor' })
               : t('rides.cancel_error', { defaultValue: 'No se pudo cancelar el viaje' });
       showToast('error', msg);
+      if (code === 'ride_already_closed') {
+        setCancelOpen(false);
+        refetch().catch(() => {});
+      }
     }
   };
 
@@ -663,9 +684,10 @@ function AdminRideDetailPage() {
         cancelLabel={t('rides.cancel_dismiss', { defaultValue: 'No, volver' })}
         inputValue={cancelReason}
         onInputChange={setCancelReason}
-        inputPlaceholder={t('rides.cancel_reason_placeholder', { defaultValue: 'Motivo (opcional)' })}
+        inputPlaceholder={t('rides.cancel_reason_placeholder')}
+        confirmDisabled={!isReasonValid(cancelReason)}
         onConfirm={handleCancelConfirm}
-        onCancel={() => setCancelOpen(false)}
+        onCancel={closeCancel}
       />
     </div>
   );
