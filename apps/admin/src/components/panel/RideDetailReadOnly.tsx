@@ -11,7 +11,7 @@ import { AdminBreadcrumb } from '@/components/ui/AdminBreadcrumb';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { AdminTableSkeleton } from '@/components/ui/AdminTableSkeleton';
 import { formatAdminDate } from '@/lib/formatDate';
-import { PAYMENT_LABEL, labelFor } from '@/lib/labels';
+import { PAYMENT_LABEL, labelFor, otherLabel } from '@/lib/labels';
 import { rideTypeLabel } from '@/lib/rideType';
 import { rideCancelSummary } from '@/lib/rideCancel';
 import { Field } from './Field';
@@ -66,7 +66,7 @@ export function RideDetailReadOnly({ rideId }: { rideId: string }) {
       ? t('panel_view.pricing_snapshot_final', { defaultValue: 'Cálculo final, al terminar el viaje' })
       : pricing.snapshot_type === 'estimate'
         ? t('panel_view.pricing_snapshot_estimate', { defaultValue: 'Cálculo estimado, al pedir el viaje' })
-        : String(pricing.snapshot_type)
+        : otherLabel(t)
     : undefined;
 
   return (

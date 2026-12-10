@@ -342,7 +342,7 @@ export default function PlatformConfigPage() {
 
   return (
     <div>
-      <Link href="/settings" aria-label="Back to settings" className="text-sm text-primary-500 hover:underline mb-4 inline-block">
+      <Link href="/settings" aria-label={t('settings.back_to_settings')} className="text-sm text-primary-500 hover:underline mb-4 inline-block">
         &larr; {t('settings.back_to_settings')}
       </Link>
       <h1 className="text-3xl font-bold mb-2">{t('platform_config.title')}</h1>
@@ -400,7 +400,7 @@ export default function PlatformConfigPage() {
         <p className="text-ink-subtle">{t('common.loading')}</p>
       ) : configs.length === 0 ? (
         <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-8 text-center">
-          <p className="text-ink-subtle">No configuration entries found</p>
+          <p className="text-ink-subtle">{t('platform_config.empty', { defaultValue: 'No hay ajustes para mostrar.' })}</p>
         </div>
       ) : (
         <div className="space-y-4">
@@ -423,7 +423,7 @@ export default function PlatformConfigPage() {
                     </p>
                     {known && (
                       <p className="text-sm text-ink-muted mt-1">
-                        {t(known.helpKey)}
+                        {t(known.helpKey, { defaultValue: '' })}
                       </p>
                     )}
                   </div>
