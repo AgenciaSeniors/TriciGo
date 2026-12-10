@@ -1,6 +1,6 @@
 # TG-4: bicycles for deliveries only, and a "deliveries only" mode for every driver
 
-Status: reviewed in two rounds; what round 2 left open was fixed here without a third round, except TG4-6, which waits for the task owner. No code yet. TG-67 was merged into TG-4.
+Status: reviewed in two rounds; what round 2 left open was fixed here without a third round. No code yet. TG-67 was merged into TG-4.
 
 ## Goal
 
@@ -14,7 +14,7 @@ Status: reviewed in two rounds; what round 2 left open was fixed here without a 
 | "Solo viajes" | Stays. It is today's "Acepta carga" off, and those drivers (178 on 10/12) do not change | Task owner, 10/12 |
 | Bicycle documents | ID card, selfie, photo of the bicycle. No driver's license, no registration | Task owner, 10/12 |
 | Where the mode is chosen | Driver home, next to "Conectarme", saved in the profile | Task proposal, accepted 10/12 |
-| Support | Cannot offer or assign a passenger ride to a "Solo mensajería" driver. A driver whose vehicle serves that ride is listed, marked and disabled. A bicycle serves no passenger service, so it is not listed there, as an Auto is not listed on a moto ride | Task owner, 10/12; scope of the list set in this plan |
+| Support | Cannot offer or assign a passenger ride to a "Solo mensajería" driver. A driver whose vehicle serves that ride is listed, marked and disabled. A bicycle serves no passenger service, so it is not listed there, as an Auto is not listed on a moto ride | Task owner, 10/12, bicycles out of the list included |
 | Panel | Mark, count and filter | Task owner, 10/12 |
 | Bicycle price | 20 % less than the moto. Replaces the fixed amount of 27/11 | Task owner, 10/12 |
 | Bicycle load | 15 kg at most, no special distance limit; the offer shows distance and weight | TG-4 comment, 27/11 |
@@ -172,7 +172,6 @@ Installed driver apps do not know the type `bicicleta`. They matter only if a bi
 
 ## Open points
 
-- **TG4-6, for the task owner:** on a passenger ride, should support's list also show bicycles, marked and disabled? This plan leaves them out, because a bicycle can never take that ride. Either way the server refuses.
 - Bicycle images (selection card and map marker) do not exist in the repository.
 - Dimensions and package categories a bicycle accepts were not decided. Default: the driver declares them, as for any other vehicle.
 
@@ -219,6 +218,6 @@ Not runnable on the author's laptop on 2026-12-10: the SQL rehearsals (no Postgr
 | TG4-3, a bicycle ride without its package could reach support | Refused at commit; 00733 is a requirement |
 | TG4-4, overlapping bands could cancel the discount | One band order for both services |
 | TG4-5, offers already expired were forgiven | Only live offers are withdrawn |
-| TG4-6, bicycles in support's list | Open: the task owner decides |
+| TG4-6, bicycles in support's list | Decided by the task owner on 10/12: bicycles are not listed on a passenger ride |
 | TG4-7, the approval itself did not check the photo | Trigger on the change to `approved` |
 | TG4-9, the weight could not be tested before opening | `bicicleta_public`: test accounts first |
