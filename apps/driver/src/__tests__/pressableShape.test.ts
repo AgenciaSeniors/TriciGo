@@ -25,6 +25,7 @@ it.each([
   ['app/wallet/recharge.tsx', '${preset}\n'],
   ['app/profile/settings.tsx', "name=\"trash-outline\" size={18}"],
   ['src/components/MapRoundButton.tsx', '{children}'],
+  ['src/components/chat/ChatInput.tsx', 'styles.quickReplyText,'],
 ])('%s: %s has its layout in a plain style object', (file, marker) => {
   expect(buttonTag(file, marker)).not.toMatch(/style=\{\(/);
 });
