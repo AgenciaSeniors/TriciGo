@@ -103,7 +103,6 @@ export function PersonalPeakHours({ data, loading }: Props) {
             day: t(`earnings.dow_${peakDow}`, { defaultValue: peakDow }),
             hour: peakHourLabel,
             amount: formatCUP(peak.total_earnings_cup),
-            defaultValue: `Tu mejor turno: ${t(`earnings.dow_${peakDow}`, { defaultValue: peakDow })} ${peakHourLabel} (${formatCUP(peak.total_earnings_cup)})`,
           })}
         </Text>
       )}
