@@ -337,6 +337,8 @@ export default function TrackRidePage() {
     // An update queued before this one (a read that answered while the revoke
     // was on its way) comes first, so its link goes too.
     setRide(withoutShareToken);
+    // The link left on screen to copy by hand no longer opens the trip.
+    setShareProblem(null);
     fetchRide();
   }, [shareReads, fetchRide]);
   const tripShare = useTripShare({ rideId, shareToken: ride?.share_token, userId, onRevoked: onShareRevoked });
@@ -367,7 +369,12 @@ export default function TrackRidePage() {
         setShareCopied(true);
         setTimeout(() => setShareCopied(false), 2000);
       }
-      if (result === 'failed') setShareProblem({ url });
+      if (result === 'failed') {
+        // The rider copies the link by hand, so it counts as shared: without the
+        // mark there was no "Dejar de compartir".
+        tripShare.markShared();
+        setShareProblem({ url });
+      }
     } finally {
       setSharing(false);
     }
