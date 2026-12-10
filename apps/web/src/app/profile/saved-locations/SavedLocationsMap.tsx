@@ -3,11 +3,14 @@
 import { useEffect, useRef, useCallback } from 'react';
 import mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
+import { followPageAppearance, pageMapStyle } from '@/lib/mapAppearance';
 import { HAVANA_CENTER, reverseGeocode } from '@tricigo/utils';
 import { MAPBOX_TOKEN, HAS_MAPBOX_TOKEN } from '@/config/mapbox';
 import { MapUnavailable } from '@/components/MapUnavailable';
 
 mapboxgl.accessToken = MAPBOX_TOKEN;
+
+const LIGHT_STYLE = 'mapbox://styles/mapbox/streets-v12';
 
 interface SavedLocation {
   label: string;
@@ -118,16 +121,18 @@ export default function SavedLocationsMap({ locations, onMapClick, selectedIndex
 
     const map = new mapboxgl.Map({
       container: mapContainerRef.current,
-      style: 'mapbox://styles/mapbox/streets-v12',
+      style: pageMapStyle(LIGHT_STYLE),
       center: [HAVANA_CENTER.longitude, HAVANA_CENTER.latitude],
       zoom: 13,
       attributionControl: false,
     });
 
     map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
+    const appearance = followPageAppearance(map, { light: LIGHT_STYLE });
     mapRef.current = map;
 
     return () => {
+      appearance.stop();
       map.remove();
       mapRef.current = null;
     };
@@ -190,7 +195,7 @@ export default function SavedLocationsMap({ locations, onMapClick, selectedIndex
 
       const isSelected = selectedIndex === i;
       const popup = new mapboxgl.Popup({ offset: 25, closeButton: false })
-        .setHTML(`<div style="font-weight:600;font-size:0.85rem;">${loc.label}</div><div style="font-size:0.75rem;color:#666;max-width:200px;">${loc.address}</div>`);
+        .setHTML(`<div style="font-weight:600;font-size:0.85rem;">${loc.label}</div><div style="font-size:0.75rem;color:var(--text-secondary);max-width:200px;">${loc.address}</div>`);
 
       const marker = new mapboxgl.Marker({
         element: createMarkerEl(loc.label, isSelected),

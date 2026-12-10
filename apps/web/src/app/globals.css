@@ -70,6 +70,7 @@
 }
 
 :root {
+  color-scheme: light;
   --primary: #FF4D00;
   --primary-light: #FF6B2C;
   --primary-dark: #e04400;
@@ -87,6 +88,8 @@
   --bg-page: #fafafa;
   --bg-card: #ffffff;
   --bg-hover: #f5f5f5;
+  /* The track of a switch that is off; its knob is white in both themes. */
+  --switch-off: #e5e5e5;
   --success: #22c55e;
   --error: #ef4444;
   --warning: #f59e0b;
@@ -150,6 +153,8 @@
 
 /* Class-based dark mode (toggled manually) */
 [data-theme="dark"] {
+  /* Native controls too: selects, date pickers, autofill, scrollbars. */
+  color-scheme: dark;
   --primary: #FF6D38;
   --primary-light: #FF8A5C;
   --primary-dark: #FF4D00;
@@ -166,6 +171,8 @@
   --bg-page: #0d0d1a;
   --bg-card: #1a1a2e;
   --bg-hover: #252540;
+  /* 3:1 against the cards and against the white knob (TG-125). */
+  --switch-off: #6b6b85;
   --success: #22c55e;
   --error: #ef4444;
   --warning: #f59e0b;
@@ -188,9 +195,11 @@
   --primary-alpha-20: rgba(255, 109, 56, 0.2);
 }
 
-/* System preference fallback (only when user hasn't explicitly chosen) */
+/* Fallback for a browser without JavaScript: the script in <head>
+   (lib/webTheme.ts) always sets data-theme, also for the system theme. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]):not([data-theme="dark"]) {
+    color-scheme: dark;
     --primary: #FF6D38;
     --primary-light: #FF8A5C;
     --primary-dark: #FF4D00;
@@ -205,6 +214,7 @@
     --bg-page: #0d0d1a;
     --bg-card: #1a1a2e;
     --bg-hover: #252540;
+    --switch-off: #6b6b85;
     --success: #22c55e;
     --error: #ef4444;
     --warning: #f59e0b;
@@ -214,7 +224,36 @@
   }
 }
 
+/* Two versions of the same image (the logo, the icon of the theme button):
+   only the one of the theme shows, from the first paint (TG-125). */
+.theme-dark-only,
+[data-theme="dark"] .theme-light-only {
+  display: none;
+}
+[data-theme="dark"] .theme-dark-only {
+  display: inline-block;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) .theme-light-only {
+    display: none;
+  }
+  :root:not([data-theme="light"]):not([data-theme="dark"]) .theme-dark-only {
+    display: inline-block;
+  }
+}
+
 /* Dark mode overrides for hardcoded colors */
+/* The popup of a map is white in mapbox-gl.css and its text is ours. */
+[data-theme="dark"] .mapboxgl-popup-content {
+  background: var(--bg-card);
+}
+[data-theme="dark"] .mapboxgl-popup-anchor-bottom .mapboxgl-popup-tip {
+  border-top-color: var(--bg-card);
+}
+[data-theme="dark"] .mapboxgl-popup-anchor-top .mapboxgl-popup-tip {
+  border-bottom-color: var(--bg-card);
+}
+
 [data-theme="dark"] .booking-estimate-card {
   background: rgba(255, 77, 0, 0.08);
 }

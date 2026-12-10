@@ -8,6 +8,7 @@ import { WebFooter } from './web-footer';
 import { JsonLd } from '../components/JsonLd';
 import { siteJsonLd } from '../lib/siteJsonLd';
 import { siteMetadata } from '../lib/siteMetadata';
+import { THEME_SCRIPT } from '../lib/webTheme';
 import { DemoBanner } from '../components/DemoBanner';
 import { WebOfflineBanner } from '../components/WebOfflineBanner';
 import { ActiveRideBanner } from '../components/ActiveRideBanner';
@@ -34,8 +35,12 @@ export const metadata: Metadata = siteMetadata;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="es" className={montserrat.variable}>
+    // THEME_SCRIPT adds data-theme before React hydrates, so <html> never matches
+    // the server's attributes; the suppression covers this element only.
+    <html lang="es" className={montserrat.variable} suppressHydrationWarning>
       <head>
+        {/* First: the theme is set before anything paints (TG-125, lib/webTheme.ts). */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
         {siteJsonLd.map((block) => (
           <JsonLd key={block['@id']} data={block} />
         ))}

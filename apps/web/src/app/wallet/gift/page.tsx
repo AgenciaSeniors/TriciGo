@@ -276,7 +276,7 @@ export default function GiftPage() {
             <div style={{ fontSize: '0.95rem', fontWeight: 600, margin: '1rem 0 0.5rem' }}>{t('gift.message_optional', { defaultValue: 'Mensaje (opcional)' })}</div>
             <input type="text" value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder="¡Feliz cumple!" aria-label={t('gift.message_optional', { defaultValue: 'Mensaje (opcional)' })} className="input-base" style={{ width: '100%' }} />
             <button type="button" onClick={handleSend} disabled={!amountValid || submitting}
-              style={{ width: '100%', marginTop: '1rem', padding: '0.85rem', borderRadius: '0.7rem', border: 'none', color: '#fff', fontWeight: 700, cursor: !amountValid || submitting ? 'not-allowed' : 'pointer', background: !amountValid || submitting ? '#ccc' : 'var(--primary)' }}>
+              style={{ width: '100%', marginTop: '1rem', padding: '0.85rem', borderRadius: '0.7rem', border: 'none', color: !amountValid || submitting ? 'var(--text-tertiary)' : '#fff', fontWeight: 700, cursor: !amountValid || submitting ? 'not-allowed' : 'pointer', background: !amountValid || submitting ? 'var(--border)' : 'var(--primary)' }}>
               {submitting ? t('gift.sending', { defaultValue: 'Enviando…' }) : t('gift.send', { defaultValue: 'Enviar regalo' })}
             </button>
           </div>

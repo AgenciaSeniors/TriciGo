@@ -1,0 +1,107 @@
+// The maps follow the theme and the language of the page (TG-125).
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type mapboxgl from 'mapbox-gl';
+import { i18n } from '@tricigo/i18n';
+import { MAP_STYLE_DARK, MAP_STYLE_LIGHT } from '@tricigo/utils';
+import { followPageAppearance, localizeTextField, pageMapStyle } from '@/lib/mapAppearance';
+import { setThemePreference } from '@/lib/webTheme';
+
+// The text-field of light-v11 and dark-v11 (settlements and airports).
+const NAME = ['coalesce', ['get', 'name_en'], ['get', 'name']];
+const AIRPORT = ['step', ['get', 'sizerank'], ['case', ['has', 'ref'], ['concat', ['get', 'ref'], ' -\n', NAME], NAME], 15, ['get', 'ref']];
+
+type Layer = { id: string; type: string; source?: string; layout?: Record<string, unknown> };
+
+/** What followPageAppearance uses of a map: a style that loads when the test says so. */
+function fakeMap() {
+  const handlers = new Set<() => void>();
+  let sources: Record<string, unknown> = {};
+  let layers: Layer[] = [];
+  const map = {
+    on: (_: string, fn: () => void) => handlers.add(fn),
+    off: (_: string, fn: () => void) => handlers.delete(fn),
+    getStyle: () => ({ sources, layers }),
+    getSource: (id: string) => sources[id],
+    getLayer: (id: string) => layers.find((l) => l.id === id),
+    addSource: (id: string, source: unknown) => { sources[id] = source; },
+    addLayer: (layer: Layer) => { layers.push(layer); },
+    setLayoutProperty: (id: string, key: string, value: unknown) => {
+      const layer = layers.find((l) => l.id === id)!;
+      layer.layout = { ...layer.layout, [key]: value };
+    },
+    setStyle: vi.fn((_url: string) => { sources = {}; layers = []; }),
+  };
+  const loadStyle = () => {
+    sources = { composite: {} };
+    layers = [
+      { id: 'land', type: 'background' },
+      { id: 'settlement-major-label', type: 'symbol', source: 'composite', layout: { 'text-field': NAME } },
+    ];
+    handlers.forEach((fn) => fn());
+  };
+  return { map, loadStyle, handlers, as: map as unknown as mapboxgl.Map };
+}
+
+beforeEach(() => setThemePreference('light'));
+afterEach(async () => {
+  setThemePreference('system');
+  await i18n.changeLanguage('es');
+});
+
+describe('labels', () => {
+  it('reads the Spanish name, also nested, and keeps the local name as the fallback', () => {
+    expect(localizeTextField(NAME, 'es')).toEqual(['coalesce', ['get', 'name_es'], ['get', 'name']]);
+    expect(JSON.stringify(localizeTextField(AIRPORT, 'es'))).not.toContain('name_en');
+    expect(localizeTextField(['get', 'ref'], 'es')).toEqual(['get', 'ref']);
+  });
+
+  it('follows the language of the page', async () => {
+    const { map, loadStyle, as } = fakeMap();
+    const appearance = followPageAppearance(as);
+    loadStyle();
+    const field = () => JSON.stringify(map.getLayer('settlement-major-label')!.layout!['text-field']);
+    expect(field()).toContain('name_es');
+    await i18n.changeLanguage('pt');
+    expect(field()).toContain('name_pt');
+    appearance.stop();
+  });
+});
+
+describe('theme', () => {
+  it('starts with the style of the theme', () => {
+    expect(pageMapStyle()).toBe(MAP_STYLE_LIGHT);
+    expect(pageMapStyle('streets')).toBe('streets');
+    setThemePreference('dark');
+    expect(pageMapStyle('streets')).toBe(MAP_STYLE_DARK);
+  });
+
+  it('a change keeps the route, even when the theme changes twice before the style loads', () => {
+    const { map, loadStyle, handlers, as } = fakeMap();
+    const onStyleChanged = vi.fn();
+    const appearance = followPageAppearance(as, { ownSources: ['route'], onStyleChanged });
+    loadStyle();
+    const route = { type: 'geojson', data: 'the route' };
+    map.addSource('route', route);
+    map.addLayer({ id: 'route-line', type: 'line', source: 'route' });
+
+    setThemePreference('dark');
+    expect(map.setStyle).toHaveBeenLastCalledWith(MAP_STYLE_DARK, { diff: false });
+    expect(appearance.isChanging()).toBe(true);
+    setThemePreference('light');
+    setThemePreference('dark');
+    expect(onStyleChanged).not.toHaveBeenCalled();
+
+    loadStyle();
+    expect(map.getSource('route')).toBe(route);
+    expect(map.getLayer('route-line')).toBeDefined();
+    expect(appearance.isChanging()).toBe(false);
+    expect(onStyleChanged).toHaveBeenCalledTimes(1);
+
+    const calls = map.setStyle.mock.calls.length;
+    appearance.stop();
+    setThemePreference('light');
+    expect(map.setStyle).toHaveBeenCalledTimes(calls);
+    expect(handlers.size).toBe(0);
+  });
+});

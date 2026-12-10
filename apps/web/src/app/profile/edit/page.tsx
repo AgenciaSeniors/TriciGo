@@ -382,15 +382,8 @@ export default function EditProfilePage() {
             type="text"
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
-            style={{
-              width: '100%',
-              padding: '0.75rem 1rem',
-              border: '1px solid var(--border)',
-              borderRadius: '0.75rem',
-              fontSize: '0.95rem',
-              outline: 'none',
-              boxSizing: 'border-box',
-            }}
+            className="input-base"
+            style={{ padding: '0.75rem 1rem', borderRadius: '0.75rem', fontSize: '0.95rem' }}
           />
         </div>
 
@@ -404,15 +397,8 @@ export default function EditProfilePage() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             aria-describedby={pendingEmail ? 'pe-email-notice' : undefined}
-            style={{
-              width: '100%',
-              padding: '0.75rem 1rem',
-              border: '1px solid var(--border)',
-              borderRadius: '0.75rem',
-              fontSize: '0.95rem',
-              outline: 'none',
-              boxSizing: 'border-box',
-            }}
+            className="input-base"
+            style={{ padding: '0.75rem 1rem', borderRadius: '0.75rem', fontSize: '0.95rem' }}
           />
           {pendingEmail && (
             <EmailConfirmNotice
@@ -434,15 +420,8 @@ export default function EditProfilePage() {
             type="tel"
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
-            style={{
-              width: '100%',
-              padding: '0.75rem 1rem',
-              border: '1px solid var(--border)',
-              borderRadius: '0.75rem',
-              fontSize: '0.95rem',
-              outline: 'none',
-              boxSizing: 'border-box',
-            }}
+            className="input-base"
+            style={{ padding: '0.75rem 1rem', borderRadius: '0.75rem', fontSize: '0.95rem' }}
           />
         </div>
 

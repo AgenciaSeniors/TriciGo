@@ -12,6 +12,9 @@ import 'mapbox-gl/dist/mapbox-gl.css';
 import { reverseGeocode } from '@tricigo/utils';
 import { MAPBOX_TOKEN, HAS_MAPBOX_TOKEN } from '@/config/mapbox';
 import { MapUnavailable } from '@/components/MapUnavailable';
+import { followPageAppearance, pageMapStyle } from '@/lib/mapAppearance';
+
+const LIGHT_STYLE = 'mapbox://styles/mapbox/streets-v12';
 
 mapboxgl.accessToken = MAPBOX_TOKEN;
 
@@ -49,7 +52,7 @@ export function StopPickerMap({ center, onConfirm, onClose }: StopPickerMapProps
     try {
       map = new mapboxgl.Map({
         container: containerRef.current,
-        style: 'mapbox://styles/mapbox/streets-v12',
+        style: pageMapStyle(LIGHT_STYLE),
         center: validCenter ? [center.longitude, center.latitude] : [-82.3666, 23.1136],
         zoom: 14,
         attributionControl: false,
@@ -61,8 +64,9 @@ export function StopPickerMap({ center, onConfirm, onClose }: StopPickerMapProps
     map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
     map.getCanvas().style.cursor = 'crosshair';
     map.on('click', (e) => { placeAt(e.lngLat.lat, e.lngLat.lng); });
+    const appearance = followPageAppearance(map, { light: LIGHT_STYLE });
     mapRef.current = map;
-    return () => { map.remove(); mapRef.current = null; };
+    return () => { appearance.stop(); map.remove(); mapRef.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

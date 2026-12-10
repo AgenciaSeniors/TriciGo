@@ -890,19 +890,19 @@ export default function TrackRidePage() {
               during the trip (parity con TripProgressBar móvil; useTripProgress
               proyecta el GPS del conductor sobre la polyline → % monótono). */}
           {tripProgress.isActive && (
-            <div style={{ position: 'absolute', bottom: 16, left: 16, right: 16, background: 'rgba(255,255,255,0.96)', backdropFilter: 'blur(8px)', borderRadius: 12, padding: '0.7rem 0.9rem', boxShadow: '0 4px 16px rgba(0,0,0,0.18)' }}>
+            <div style={{ position: 'absolute', bottom: 16, left: 16, right: 16, background: 'var(--bg-card)', borderRadius: 12, padding: '0.7rem 0.9rem', boxShadow: '0 4px 16px rgba(0,0,0,0.18)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 6 }}>
-                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#111' }}>
+                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                   {tripProgress.progressPercent >= 100
                     ? t('track.progress_arrived', { defaultValue: 'Llegando al destino' })
                     : t('track.progress_en_route', { defaultValue: 'En camino al destino' })}
                 </span>
-                <span style={{ fontSize: '0.74rem', color: '#555' }}>
+                <span style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
                   {tripProgress.distanceRemainingKm} km
                   {tripProgress.etaMinutes != null && tripProgress.etaMinutes > 0 ? ` · ~${tripProgress.etaMinutes} min` : ''}
                 </span>
               </div>
-              <div style={{ height: 6, borderRadius: 999, background: 'rgba(0,0,0,0.1)', overflow: 'hidden' }}>
+              <div style={{ height: 6, borderRadius: 999, background: 'var(--switch-off)', overflow: 'hidden' }}>
                 <div style={{ height: '100%', width: `${tripProgress.progressPercent}%`, background: 'var(--primary, #FF4D00)', borderRadius: 999, transition: 'width 0.5s ease' }} />
               </div>
             </div>
@@ -1245,11 +1245,10 @@ export default function TrackRidePage() {
                     onChange={(e) => setReviewComment(e.target.value)}
                     placeholder={t('track.review_placeholder', { defaultValue: 'Comentario opcional...' })}
                     rows={2}
+                    className="input-base"
                     style={{
-                      width: '100%',
                       padding: '0.75rem',
                       borderRadius: 'var(--radius-md, 8px)',
-                      border: '1px solid var(--border-light, #e5e7eb)',
                       fontSize: '0.875rem',
                       resize: 'none',
                       marginBottom: '0.75rem',

@@ -8,13 +8,13 @@ import {
   fetchMultiStopRoute,
   distanceToPolyline,
   haversineDistance,
-  MAP_STYLE_LIGHT,
   MAP_COLORS,
   MARKER,
   ROUTE,
 } from '@tricigo/utils';
 import { MAPBOX_TOKEN, HAS_MAPBOX_TOKEN } from '@/config/mapbox';
 import { MapUnavailable } from '@/components/MapUnavailable';
+import { followPageAppearance, pageMapStyle } from '@/lib/mapAppearance';
 
 mapboxgl.accessToken = MAPBOX_TOKEN;
 
@@ -144,6 +144,9 @@ export default function TrackingMap({
   const vehicleMarkersRef = useRef<mapboxgl.Marker[]>([]);
   const waypointMarkersRef = useRef<mapboxgl.Marker[]>([]);
   const [mapReady, setMapReady] = useState(false);
+  // Goes up when the theme changed the map style: a route that arrived while
+  // the style downloaded had no source to go to.
+  const [styleVersion, setStyleVersion] = useState(0);
 
   // BUG-279-web: cache the current polyline so the live-route effect can
   // measure how far the driver has deviated from it.
@@ -179,7 +182,7 @@ export default function TrackingMap({
     try {
       map = new mapboxgl.Map({
         container,
-        style: MAP_STYLE_LIGHT,
+        style: pageMapStyle(),
         center: [pickupLng, pickupLat],
         zoom: 13,
         attributionControl: false,
@@ -254,9 +257,14 @@ export default function TrackingMap({
       console.error('[TrackingMap] Mapbox runtime error:', e.error?.message ?? e);
     });
 
+    const appearance = followPageAppearance(map, {
+      ownSources: ['route', 'approach-route'],
+      onStyleChanged: () => setStyleVersion((v) => v + 1),
+    });
     mapRef.current = map;
 
     return () => {
+      appearance.stop();
       map.remove();
       mapRef.current = null;
     };
@@ -431,7 +439,7 @@ export default function TrackingMap({
     })();
 
     return () => { cancelled = true; };
-  }, [pickupLat, pickupLng, dropoffLat, dropoffLng, mapReady, waypointsKey, isLivePhase]);
+  }, [pickupLat, pickupLng, dropoffLat, dropoffLng, mapReady, waypointsKey, isLivePhase, styleVersion]);
 
   /* ── BUG-279-web: LIVE route during in_progress/arrived_at_destination ──
      Refetches OSRM whenever the driver deviates >50 m from the cached
