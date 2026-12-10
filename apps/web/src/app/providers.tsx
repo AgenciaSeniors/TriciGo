@@ -2,10 +2,11 @@
 
 import React, { useState, useEffect, useRef, createContext, useContext } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { initI18n, i18n } from '@tricigo/i18n';
+import { initWebI18n } from '@tricigo/i18n/web';
 import { getSupabaseClient, authService } from '@tricigo/api';
 import type { User } from '@supabase/supabase-js';
 import { pendingProfileStep, rememberReturnTo } from '@/lib/loginReturn';
+import { restoreSavedWebLanguage } from '@/lib/webLanguage';
 
 // Initialize i18n synchronously at module load. The resources are bundled JSON
 // (no async backend), so the very first render — on the SERVER and on the
@@ -13,8 +14,9 @@ import { pendingProfileStep, rememberReturnTo } from '@/lib/loginReturn';
 // server-rendered into the HTML: previously I18nProvider gated every page
 // behind a client-only spinner, so crawlers received an empty shell. We default
 // to Spanish (matches <html lang="es"> and the canonical content); the user's
-// saved language is applied after mount, below.
-initI18n();
+// saved language is applied after mount, below. Only Spanish common, rider and
+// web are bundled; English and Portuguese download when needed (TG-62).
+initWebI18n();
 
 // ── Auth Context ──
 interface AuthContextType {
@@ -130,14 +132,10 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
   // stay on the default 'es', so there is no hydration mismatch; switching to a
   // saved en/pt happens here and triggers a re-render.
   useEffect(() => {
-    const savedLang =
-      typeof window !== 'undefined'
-        ? localStorage.getItem('tricigo_language') ?? undefined
-        : undefined;
-    if (savedLang && savedLang !== i18n.language) {
-      i18n.changeLanguage(savedLang);
-      document.documentElement.lang = savedLang;
-    }
+    // Downloads the saved language first. If that fails (no data), the page
+    // stays in Spanish and the saved language stays saved, so the next visit
+    // tries it again (lib/webLanguage.ts).
+    void restoreSavedWebLanguage();
   }, []);
 
   return <AuthProvider>{children}</AuthProvider>;

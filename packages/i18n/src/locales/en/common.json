@@ -686,6 +686,7 @@
   "web": {
     "settings": "Settings",
     "language": "Language",
+    "language_download_failed": "{{language}} could not be downloaded. Check your connection and try again.",
     "notifications": "Notifications",
     "push_notifications": "Push notifications",
     "realtime_alerts": "Real-time alerts",
@@ -885,6 +886,8 @@
   "gift": {
     "title": "Send a gift",
     "your_balance": "Your balance",
+    "balance_load_error": "We couldn't load your balance. Please try again.",
+    "code_load_error": "We couldn't load your code. Please try again.",
     "find_recipient": "Who's the gift for?",
     "by_code": "Code",
     "by_phone": "Phone",
