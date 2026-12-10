@@ -233,8 +233,8 @@ The cross-review of the whole branch (60 files, 648,747 characters of diff) ende
 
 ### Driver app and panel (Tasks 5 and 6)
 
-- The screens set the cached vehicle (`setCachedVehicle(vehicle | null)` in `useDriverRide.ts`) instead of the `invalidateCachedVehicle()` of Task 5, Step 5: after choosing, editing or removing they know which vehicle is chosen now.
-- "Agregar vehículo" remembers what it registered, so a retry registers nothing new and uploads only the documents that are missing. "Editar" warns about a review only for a change of type or of the plate it would save, and refuses that change on the chosen vehicle online or during a trip before uploading anything.
+- The vehicle the accept broadcast announces is in its own module, `apps/driver/src/services/workVehicle.ts`, instead of the `invalidateCachedVehicle()` of Task 5, Step 5: the screens run each change through `changeWorkVehicle` (see the code review of PR 2).
+- "Agregar vehículo" chooses the ids of the vehicle and of each document and keeps them in every retry, so a retry saves nothing twice, also after an answer that got lost, and uploads only the documents that are missing. "Editar" warns about a review only for a change of type or of the plate it would save, and refuses that change on the chosen vehicle online or during a trip before uploading anything.
 - `updateVehicleCargo` turns the guard's codes into their Spanish text, like the other vehicle writes.
 - `driverService.getVehicles` reads the reason of each rejected vehicle from `vehicle_review_notes` (see the access findings) and fills `review_reason`; without it the card says "Rechazado".
 
@@ -295,3 +295,11 @@ PR 1, work id `multi-vehicle-2-server` (`cross-review-tricigo`: Claude Code wrot
   - Same class: the name of the other account (T23d) and the status of the driver (T23e) were shown and not covered either. Choosing, removing, reviewing and confirming a vehicle did not take its plate's lock, so a change in flight during the decision was not seen: `vehicles_after_write` takes the lock for every change that another account's card shows (`race.sh` R8 and its control). Choosing changes two vehicles, so it takes both plates' locks in one order (R9 and its control); all the locks go through `_vehicle_plate_lock`.
   - Presence left the card instead of entering the token: it changes with every connection and every drop of the app, so a card bound to it would be refused with nothing new to look at, and it decides nothing, because the server checks at the decision that the plate is not online in another account (`plate_in_use_elsewhere`, T7f, R2 to R4). T23f and T23g. The panel of PR 2 loses its online marks.
 - **Round 2 (2026-12-10): FIX_CONFIRMADO** on `18504707`, with a case of the reviewer's own: a card loaded before a change it shows is refused. The first run of this round confirmed B1 too, but the runner refused its answer because it listed the API suite as failed (timeouts of 5 s and `google.test.ts` with CRLF, on Windows). It ran again with those files in LF and a 30 s timeout: 2780 of 2780.
+
+PR 2, work id `multi-vehicle-2-apps`, on top of PR 1.
+
+- **Round 1 (2026-12-10): BLOQUEADO**, three blockers, all about answers that get lost or come late:
+  - **R1 and R2.** When the server saved a vehicle or a document and its answer got lost, the retry saved it again. The app chooses the id now: one for the new vehicle and one per photo, the same in every retry. `registerVehicle` and `uploadDocument` look for the row with that id after any error and return it if it is there (the retry can fail on the taken id, on the limit of three that the first attempt filled, or on `document_locked`). If he changed the form between the two attempts, the retry saves the change. Tested with a server that saves and drops the connection.
+  - Same class: "Editar" uploaded every photo again in each retry. It uploads only the missing ones, with the same ids.
+  - **R3.** Two choices in flight, answered in reverse, announced the wrong vehicle on the next accept. The list runs one action at a time. And since the driver can leave the screen and come back, `workVehicle.ts` keeps nothing while a change has no answer, and reads it from the server after one that failed or overlapped another. The list is read again after a failure too, and a late read does not replace a newer one, there and in the home.
+  - The onboarding and "Documentos" upload as before this work (a new name in each attempt): not part of it.

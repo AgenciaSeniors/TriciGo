@@ -14,7 +14,7 @@ import { vehicleChangeNeedsReview } from '@tricigo/utils';
 import type { DocumentType, Vehicle } from '@tricigo/types';
 import { useDriverStore } from '@/stores/driver.store';
 import { useDriverRideStore } from '@/stores/ride.store';
-import { setCachedVehicle } from '@/hooks/useDriverRide';
+import { changeWorkVehicle } from '@/services/workVehicle';
 import {
   VehicleFields,
   EMPTY_VEHICLE_FIELDS,
@@ -38,9 +38,9 @@ interface PhotoDoc extends PhotoSlot {
 }
 
 const INITIAL_PHOTOS: PhotoDoc[] = [
-  { type: 'vehicle_photo', icon: 'car', uri: null, uploading: false, uploaded: false, error: null },
-  { type: 'vehicle_registration', icon: 'document-text', uri: null, uploading: false, uploaded: false, error: null },
-  { type: 'drivers_license', icon: 'id-card', uri: null, uploading: false, uploaded: false, error: null },
+  { type: 'vehicle_photo', icon: 'car', uri: null, documentId: null, uploading: false, uploaded: false, error: null },
+  { type: 'vehicle_registration', icon: 'document-text', uri: null, documentId: null, uploading: false, uploaded: false, error: null },
+  { type: 'drivers_license', icon: 'id-card', uri: null, documentId: null, uploading: false, uploaded: false, error: null },
 ];
 
 /** The photos that belong to the vehicle (00740 ties them to its id); the license is the driver's. */
@@ -208,24 +208,25 @@ export default function EditVehicleScreen() {
     if (!driverId || !fields.type) return;
     setSaving(true);
     try {
-      // 1. Upload all verification photos: the vehicle's with its id, the license without.
+      // 1. Upload the verification photos still missing: the vehicle's with its id, the license
+      // without. A retry keeps each photo's document id, so none is saved twice.
       for (let i = 0; i < photos.length; i++) {
         const photo = photos[i]!;
-        if (!photo.uri) continue;
+        if (!photo.uri || !photo.documentId || photo.uploaded) continue;
 
         setPhotos((prev) => prev.map((p, idx) =>
           idx === i ? { ...p, uploading: true } : p,
         ));
 
         try {
-          const fileName = `${photo.type}-${Date.now()}.jpg`;
           await driverService.uploadDocument(
             driverId,
             photo.type,
             photo.uri,
-            fileName,
+            `${photo.type}.jpg`,
             'image/jpeg',
             VEHICLE_DOCUMENTS.has(photo.type) ? vId : undefined,
+            photo.documentId,
           );
           setPhotos((prev) => prev.map((p, idx) =>
             idx === i ? { ...p, uploading: false, uploaded: true } : p,
@@ -242,8 +243,8 @@ export default function EditVehicleScreen() {
 
       // 2. Update vehicle data
       const plate = platePayload(fields.plate, fields.hasPlate, fields.type);
-      const updated = await driverService.updateVehicle(vId, {
-        type: fields.type,
+      const update = () => driverService.updateVehicle(vId, {
+        type: fields.type!,
         make: fields.make.trim(),
         model: fields.model.trim(),
         year: parseInt(fields.year, 10),
@@ -251,11 +252,12 @@ export default function EditVehicleScreen() {
         capacity: parseInt(fields.capacity, 10),
         ...plate,
       });
-      const wasChosen = savedRef.current?.chosen ?? false;
-      savedRef.current = { type: fields.type, plate: plate.plate_number, chosen: updated.is_active };
       // The next accept announces the vehicle as it is now; one that went back
       // to review is not the one he works with any more (the server un-chose it).
-      if (wasChosen) setCachedVehicle(updated.is_active ? updated : null);
+      const updated = savedRef.current?.chosen
+        ? await changeWorkVehicle(driverId, update, (v) => (v.is_active ? v : null))
+        : await update();
+      savedRef.current = { type: fields.type, plate: plate.plate_number, chosen: updated.is_active };
 
       Alert.alert(
         '',

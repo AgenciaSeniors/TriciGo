@@ -6,6 +6,7 @@ import { attemptOfferLaunch } from '@/lib/offerLaunch';
 import { rideService, driverService, locationService, notificationService, presenceService, executeOrQueue, getOnlineStatus, logRideValidationEvent, ACCEPT_PREFLIGHT_TIMEOUT_MS } from '@tricigo/api';
 import { triggerHaptic, playSound, logger, mapLogger, isNetworkError, haversineDistance, formatTime } from '@tricigo/utils';
 import { demoteBgLocationToOnline, stopBgLocationTracking } from '@/services/locationBackgroundTask';
+import { getWorkVehicle, loadWorkVehicle } from '@/services/workVehicle';
 import {
   initStatusTransitionBuffer,
   flushTransitions,
@@ -51,20 +52,6 @@ import {
   savePendingTripStep,
   setPendingTripStep,
 } from '@/services/pendingTripStep';
-
-/** The vehicle each driver works with, for the broadcast on accept. Loaded once, then set by setCachedVehicle. */
-const cachedVehicles = new Map<string, Vehicle | null>();
-
-/**
- * 00740: after the driver chooses, edits or deletes a vehicle, the next accept
- * announces the vehicle he works with now: the screen passes it (or null, and
- * the next active-trip check loads it again). The passenger reads
- * `rides.vehicle_id` anyway since 00713; this keeps the instant broadcast right.
- */
-export function setCachedVehicle(vehicle: Vehicle | null): void {
-  if (vehicle) cachedVehicles.set(vehicle.driver_id, vehicle);
-  else cachedVehicles.clear();
-}
 
 /**
  * `cancellation_reason` values written by the server's own housekeeping, not
@@ -272,12 +259,7 @@ export function useDriverRideInit() {
       try {
         // Pre-cache vehicle info for broadcast on accept
         const driverId = profile!.id;
-        if (!cachedVehicles.get(driverId)) {
-          driverService.getVehicle(driverId).then((v) => {
-            // A choice made while this was loading is newer than its answer.
-            if (!cachedVehicles.get(driverId)) cachedVehicles.set(driverId, v);
-          }).catch(() => { /* non-critical */ });
-        }
+        void loadWorkVehicle(driverId);
 
         // What the screen had applied when the request left: an answer older than that does not
         // undo it (TG-96). A ride the server released and gave back (00686) restarts at `accepted`
@@ -874,7 +856,7 @@ export function useDriverRideActions() {
       // 2. Only broadcast AFTER DB confirms success (BUG-005 fix)
       const user = useAuthStore.getState().user;
       const loc = useLocationStore.getState();
-      const vehicle = cachedVehicles.get(profile.id);
+      const vehicle = getWorkVehicle(profile.id);
       if (user && loc.latitude && loc.longitude) {
         const broadcastData: DriverAcceptedBroadcast = {
           type: 'driver_accepted',

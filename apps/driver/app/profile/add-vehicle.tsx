@@ -22,6 +22,7 @@ import { usePhotoSlots, type PhotoSlot } from '@/components/vehicle/usePhotoSlot
 import { PhotoSlotRow } from '@/components/vehicle/PhotoSlotRow';
 import { platePayload } from '@/lib/vehiclePlate';
 import { vehicleErrorText } from '@/lib/vehicleLabel';
+import { newUuid } from '@/lib/device';
 
 const RECOVERY_FLOW = 'add-vehicle-photo';
 
@@ -33,16 +34,17 @@ interface DocSlot extends PhotoSlot {
 
 /** The driver's license and his ID are on file already: a new vehicle brings its own papers. */
 const INITIAL_DOCS: DocSlot[] = [
-  { type: 'vehicle_photo', icon: 'car', optional: false, uri: null, uploading: false, uploaded: false, error: null },
-  { type: 'vehicle_registration', icon: 'document-text', optional: false, uri: null, uploading: false, uploaded: false, error: null },
-  { type: 'operating_license', icon: 'ribbon-outline', optional: true, uri: null, uploading: false, uploaded: false, error: null },
+  { type: 'vehicle_photo', icon: 'car', optional: false, uri: null, documentId: null, uploading: false, uploaded: false, error: null },
+  { type: 'vehicle_registration', icon: 'document-text', optional: false, uri: null, documentId: null, uploading: false, uploaded: false, error: null },
+  { type: 'operating_license', icon: 'ribbon-outline', optional: true, uri: null, documentId: null, uploading: false, uploaded: false, error: null },
 ];
 
 /**
  * 00740: an approved driver adds a vehicle (up to three). It is registered not
  * chosen and waits for its own review; its documents go with its id. If a
  * document fails to upload, the vehicle stays and "Enviar a revisión" uploads
- * only the documents still missing.
+ * only the documents still missing. The app chooses the ids, so a retry after
+ * an answer that got lost finds what was saved instead of saving it again.
  */
 export default function AddVehicleScreen() {
   const { t } = useTranslation('driver');
@@ -54,9 +56,12 @@ export default function AddVehicleScreen() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const { photos, setPhotos, choosePhotoSource } = usePhotoSlots<DocSlot>(RECOVERY_FLOW, INITIAL_DOCS);
-  // The vehicle once registered, and the fields it was saved with: a retry
-  // registers nothing new, and saves the fields again only if they changed.
-  const registered = useRef<{ id: string; saved: string } | null>(null);
+  // The id of the new vehicle, and the fields of every attempt to register it.
+  const vehicleId = useRef(newUuid());
+  const sent = useRef<string[]>([]);
+  // Once registered: the fields the server has, or null if an attempt that got
+  // no answer sent others. A retry saves them again only if they changed.
+  const registered = useRef<{ saved: string | null } | null>(null);
 
   const docLabel = (doc: DocSlot): string => {
     switch (doc.type) {
@@ -98,9 +103,10 @@ export default function AddVehicleScreen() {
         ...platePayload(fields.plate, fields.hasPlate, fields.type),
       };
       const saved = JSON.stringify(details);
-      let vehicleId = registered.current?.id ?? null;
-      if (!vehicleId) {
-        const vehicle = await driverService.registerVehicle({
+      if (!registered.current) {
+        sent.current.push(saved);
+        await driverService.registerVehicle({
+          id: vehicleId.current,
           driver_id: driverId,
           ...details,
           accepts_cargo: false,
@@ -113,19 +119,21 @@ export default function AddVehicleScreen() {
           is_active: false,
           photo_url: null,
         });
-        vehicleId = vehicle.id;
-        registered.current = { id: vehicle.id, saved };
-      } else if (registered.current?.saved !== saved) {
-        await driverService.updateVehicle(vehicleId, details);
-        registered.current = { id: vehicleId, saved };
+        registered.current = { saved: sent.current.every((x) => x === saved) ? saved : null };
+      }
+      if (registered.current.saved !== saved) {
+        await driverService.updateVehicle(vehicleId.current, details);
+        registered.current = { saved };
       }
 
       for (let i = 0; i < photos.length; i++) {
         const doc = photos[i]!;
-        if (!doc.uri || doc.uploaded) continue;
+        if (!doc.uri || !doc.documentId || doc.uploaded) continue;
         setPhotos((prev) => prev.map((p, idx) => (idx === i ? { ...p, uploading: true, error: null } : p)));
         try {
-          await driverService.uploadDocument(driverId, doc.type, doc.uri, `${doc.type}-${Date.now()}.jpg`, 'image/jpeg', vehicleId);
+          await driverService.uploadDocument(
+            driverId, doc.type, doc.uri, `${doc.type}.jpg`, 'image/jpeg', vehicleId.current, doc.documentId,
+          );
           setPhotos((prev) => prev.map((p, idx) => (idx === i ? { ...p, uploading: false, uploaded: true } : p)));
         } catch (err) {
           const message = vehicleErrorText(err, t);

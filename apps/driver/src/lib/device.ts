@@ -17,7 +17,8 @@ function uuidv4(): string {
   });
 }
 
-function newUuid(): string {
+/** A new id. The app chooses the id of what it creates when a retry must not create it twice. */
+export function newUuid(): string {
   const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
   return c?.randomUUID ? c.randomUUID() : uuidv4();
 }

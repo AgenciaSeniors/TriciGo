@@ -7,7 +7,8 @@
 // A moto or a triciclo can go without a plate, and then the registration
 // document is the circulación or the purchase invoice. If a document fails to
 // upload, the vehicle stays registered and the next "Enviar a revisión"
-// uploads only what is missing.
+// uploads only what is missing. And when the server saved something but its
+// answer got lost, the retry finds it: one vehicle, one document per photo.
 // ============================================================
 
 import type { DriverProfile, Vehicle } from '@tricigo/types';
@@ -17,14 +18,13 @@ import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { driverService } from '@tricigo/api';
 import { getButton, press, renderScreen, screenText, typeInto, getField, waitFor } from '@tricigo/screen-test/dom';
-import { emptyRestResponse, installFakeSupabase, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
 import AddVehicleScreen from '../../../app/profile/add-vehicle';
 import { useDriverStore } from '@/stores/driver.store';
 
 const DRIVER_ID = '00000000-0000-4000-8000-0000000000d1';
-const NEW_VEHICLE_ID = '00000000-0000-4000-8000-0000000000b9';
 const driver = (key: string, opts: Record<string, unknown> = {}) => tr(key, { ns: 'driver', ...opts });
 
 let backend: FakeSupabase;
@@ -112,7 +112,7 @@ describe('Agregar vehículo', () => {
   it('keeps the vehicle when a document fails, and the retry uploads only what is missing', async () => {
     const register = vi
       .spyOn(driverService, 'registerVehicle')
-      .mockResolvedValue({ id: NEW_VEHICLE_ID } as Vehicle);
+      .mockResolvedValue({} as Vehicle);
     const upload = vi
       .spyOn(driverService, 'uploadDocument')
       .mockResolvedValueOnce({ id: 'doc-1' } as never)
@@ -147,14 +147,113 @@ describe('Agregar vehículo', () => {
 
     // Registered once; the photo uploaded once; the invoice twice (failed, then uploaded).
     expect(register).toHaveBeenCalledTimes(1);
+    const vehicleId = register.mock.calls[0]![0].id;
+    expect(vehicleId).toMatch(/^[0-9a-f-]{36}$/);
     expect(upload.mock.calls.map((c) => [c[1], c[5]])).toEqual([
-      ['vehicle_photo', NEW_VEHICLE_ID],
-      ['vehicle_registration', NEW_VEHICLE_ID],
-      ['vehicle_registration', NEW_VEHICLE_ID],
+      ['vehicle_photo', vehicleId],
+      ['vehicle_registration', vehicleId],
+      ['vehicle_registration', vehicleId],
     ]);
+    // One document id per photo, kept in the retry.
+    const ids = upload.mock.calls.map((c) => c[6]);
+    expect(ids[1]).toBe(ids[2]);
+    expect(ids[0]).not.toBe(ids[1]);
     const [, message, buttons] = vi.mocked(Alert.alert).mock.calls[0]!;
     expect(message).toBe(driver('vehicles.submitted'));
     buttons!.find((b) => b.text === 'OK')!.onPress!();
     expect(router.back).toHaveBeenCalled();
   });
+});
+
+/**
+ * A server that keeps what it is sent. `loseAnswerOf` saves the next insert of
+ * a table and drops the connection before answering; it stays down until
+ * `online` is set again.
+ */
+function statefulServer() {
+  const tables = { vehicles: [] as Record<string, unknown>[], driver_documents: [] as Record<string, unknown>[] };
+  const state = { online: true, loseAnswerOf: null as keyof typeof tables | null, objects: [] as string[], tables };
+  const offline = () => new TypeError('Network request failed');
+  const table = (name: keyof typeof tables) => (req: FakeRequest) => {
+    if (!state.online) throw offline();
+    const rows = tables[name];
+    const id = /[?&]id=eq\.([^&]+)/.exec(req.path)?.[1];
+    if (req.method === 'POST') {
+      const row: Record<string, unknown> = { id: globalThis.crypto.randomUUID(), ...(req.body as object) };
+      if (rows.some((r) => r.id === row.id)) {
+        return json({ code: '23505', message: `duplicate key value violates unique constraint "${name}_pkey"`, details: null, hint: null }, { status: 409 });
+      }
+      rows.push({ ...row });
+      if (state.loseAnswerOf === name) {
+        state.loseAnswerOf = null;
+        state.online = false;
+        throw offline();
+      }
+      return json(row, { status: 201 });
+    }
+    const found = rows.filter((r) => r.id === id);
+    if (req.method === 'PATCH') found.forEach((r) => Object.assign(r, req.body));
+    return restRowsResponse(req, found);
+  };
+  backend.onPath('/rest/v1/vehicles', table('vehicles'));
+  backend.onPath('/rest/v1/driver_documents', table('driver_documents'));
+  // As storage-upload (TG-25): a path with a row is locked; one without a row is this upload's retry.
+  backend.onFunction('storage-upload', (req) => {
+    if (!state.online) throw offline();
+    const path = String((req.body as FormData).get('path'));
+    if (tables.driver_documents.some((d) => d.storage_path === path)) return json({ error: 'document_locked' }, { status: 409 });
+    if (!state.objects.includes(path)) state.objects.push(path);
+    return json({ ok: true });
+  });
+  return state;
+}
+
+describe('Agregar vehículo: the server saved it and the answer got lost', () => {
+  async function fillAndSubmit() {
+    await renderScreen(AddVehicleScreen);
+    await fillVehicle('Moto', 'M481516');
+    await attachPhoto(driver('vehicles.doc_photo'), 'file:///photo.jpg');
+    await attachPhoto(driver('vehicles.doc_registration'), 'file:///circulacion.jpg');
+    await submit();
+  }
+  async function submit() {
+    vi.mocked(Alert.alert).mockClear();
+    await press(getButton(driver('vehicles.submit')));
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalled(), { timeout: 8000 });
+    return vi.mocked(Alert.alert).mock.calls[0]![1];
+  }
+
+  it('the vehicle: the retry does not register it twice, and saves what he changed meanwhile', async () => {
+    const server = statefulServer();
+    server.loseAnswerOf = 'vehicles';
+    await fillAndSubmit();
+    expect(server.tables.vehicles).toHaveLength(1);
+    expect(server.tables.driver_documents).toHaveLength(0);
+
+    server.online = true;
+    await typeInto(getField(driver('onboarding.vehicle_color')), 'Azul');
+    expect(await submit()).toBe(driver('vehicles.submitted'));
+
+    expect(server.tables.vehicles).toHaveLength(1);
+    const [saved] = server.tables.vehicles;
+    expect(saved).toMatchObject({ color: 'Azul', plate_number: 'M481516' });
+    expect(server.tables.driver_documents.map((d) => [d.document_type, d.vehicle_id])).toEqual([
+      ['vehicle_photo', saved!.id],
+      ['vehicle_registration', saved!.id],
+    ]);
+  }, 20000);
+
+  it('a document: the retry does not save it twice', async () => {
+    const server = statefulServer();
+    server.loseAnswerOf = 'driver_documents';
+    await fillAndSubmit();
+    expect(server.tables.driver_documents).toHaveLength(1);
+
+    server.online = true;
+    expect(await submit()).toBe(driver('vehicles.submitted'));
+
+    expect(server.tables.vehicles).toHaveLength(1);
+    expect(server.tables.driver_documents.map((d) => d.document_type)).toEqual(['vehicle_photo', 'vehicle_registration']);
+    expect(server.objects).toEqual(server.tables.driver_documents.map((d) => d.storage_path));
+  }, 20000);
 });

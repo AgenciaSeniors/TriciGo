@@ -256,13 +256,17 @@ function NativeDriverHomeScreen() {
   const [ownVehicleType, setOwnVehicleType] = useState<OwnVehicleType | undefined>(undefined);
   // 00740: "Trabajas con: Moto · P481516" under "Conectarme". null = none chosen, or not known yet.
   const [workVehicleLabel, setWorkVehicleLabel] = useState<string | null>(null);
+  // Only the last read counts: a late answer must not put back the vehicle he worked with before.
+  const lastVehicleRead = useRef(0);
 
   // Refetch the vehicle type from the network and persist it. Stable identity
   // (keyed on profile.id) so it can be wired to focus/foreground retries.
   const refetchOwnVehicleType = useCallback(() => {
     const id = profile?.id;
     if (!id) return;
+    const read = ++lastVehicleRead.current;
     driverService.getVehicle(id).then((vehicle) => {
+      if (read !== lastVehicleRead.current) return;
       const mapped = mapOwnVehicleType(vehicle?.type);
       if (mapped) {
         setOwnVehicleType(mapped);

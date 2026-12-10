@@ -1970,6 +1970,73 @@ describe('driverService: several vehicles (00740)', () => {
     });
   });
 
+  // The app chooses the id of a new vehicle or document and keeps it in every
+  // retry: an insert that landed and whose answer got lost is found, not repeated.
+  describe('a retry with the id the app chose', () => {
+    const lost = { message: 'TypeError: Network request failed', details: '', hint: '', code: '' };
+    const failedInsert = (error: unknown) => {
+      const chain = createMockQueryChain();
+      chain.single.mockResolvedValue({ data: null, error });
+      return chain;
+    };
+    const readBack = (data: unknown) => {
+      const chain = createMockQueryChain();
+      chain.maybeSingle.mockResolvedValue({ data, error: null });
+      return chain;
+    };
+
+    it.each([
+      ['the answer got lost', lost],
+      ['the id is taken', { code: '23505', message: 'duplicate key value violates unique constraint "vehicles_pkey"' }],
+      ['it filled the limit itself', { code: 'P0001', message: 'Puedes tener hasta 3 vehículos.', details: 'vehicle_limit' }],
+    ])('registerVehicle returns the vehicle already registered (%s)', async (_why, error) => {
+      const insert = failedInsert(error);
+      const read = readBack({ id: 'v-9', color: 'Rojo' });
+      mockFrom.mockReturnValueOnce(insert).mockReturnValueOnce(read);
+
+      await expect(driverService.registerVehicle({ id: 'v-9', driver_id: 'd-1' } as any)).resolves.toEqual({ id: 'v-9', color: 'Rojo' });
+      expect(insert.insert).toHaveBeenCalledWith({ id: 'v-9', driver_id: 'd-1' });
+      expect(read.eq).toHaveBeenCalledWith('id', 'v-9');
+    });
+
+    it('registerVehicle throws the original reason when it was not saved', async () => {
+      mockFrom
+        .mockReturnValueOnce(failedInsert({ code: 'P0001', message: 'Puedes tener hasta 3 vehículos.', details: 'vehicle_limit' }))
+        .mockReturnValueOnce(readBack(null));
+      await expect(driverService.registerVehicle({ id: 'v-9' } as any)).rejects.toMatchObject({ code: 'VEHICLE_LIMIT' });
+    });
+
+    it('uploadDocument names the object and the row with the id, so a retry has the same path', async () => {
+      mockFunctionsInvoke.mockResolvedValue({ data: { ok: true }, error: null });
+      const first = failedInsert(lost);
+      const second = createMockQueryChain();
+      second.single.mockResolvedValue({ data: { id: 'doc-9' }, error: null });
+      mockFrom.mockReturnValueOnce(first).mockReturnValueOnce(readBack(null)).mockReturnValueOnce(second);
+      const upload = () => driverService.uploadDocument('d-1', 'vehicle_photo', 'file:///p.jpg', 'vehicle_photo.jpg', 'image/jpeg', 'v-2', 'doc-9');
+
+      await expect(upload()).rejects.toEqual(lost);
+      await expect(upload()).resolves.toEqual({ id: 'doc-9' });
+      const row = { id: 'doc-9', vehicle_id: 'v-2', storage_path: 'driver-docs/d-1/vehicle_photo/doc-9-vehicle_photo.jpg' };
+      expect(first.insert).toHaveBeenCalledWith(expect.objectContaining(row));
+      expect(second.insert).toHaveBeenCalledWith(expect.objectContaining(row));
+    });
+
+    it('uploadDocument returns the document already saved when storage-upload says it is registered', async () => {
+      mockFunctionsInvoke.mockResolvedValueOnce({ data: { error: 'document_locked' }, error: null });
+      mockFrom.mockReturnValueOnce(readBack({ id: 'doc-9' }));
+
+      await expect(
+        driverService.uploadDocument('d-1', 'vehicle_photo', 'file:///p.jpg', 'p.jpg', 'image/jpeg', 'v-2', 'doc-9'),
+      ).resolves.toEqual({ id: 'doc-9' });
+    });
+
+    it('without an id nothing is read back', async () => {
+      mockFrom.mockReturnValueOnce(failedInsert(lost));
+      await expect(driverService.registerVehicle({ driver_id: 'd-1' } as any)).rejects.toEqual(lost);
+      expect(mockFrom).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('updateVehicleCargo', () => {
     it("surfaces the server's reason when the vehicle was deleted meanwhile", async () => {
       const chain = createMockQueryChain();

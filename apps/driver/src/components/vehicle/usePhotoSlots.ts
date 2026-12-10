@@ -4,12 +4,15 @@ import * as ImagePicker from 'expo-image-picker';
 import Toast from 'react-native-toast-message';
 import { useTranslation } from '@tricigo/i18n';
 import { compressDocument, formatSizeDelta } from '@/lib/compressDocument';
+import { newUuid } from '@/lib/device';
 import { ensurePickerPermission } from '@/lib/ensurePickerPermission';
 import { markPickerLaunch, clearPickerMarker, consumeRecoveredPickerAsset } from '@/lib/cameraRecovery';
 
 /** A photo the driver attaches before saving: picked (uri), then uploaded. */
 export interface PhotoSlot {
   uri: string | null;
+  /** The id its document will have: one per photo, the same in every retry, so it is saved once. */
+  documentId: string | null;
   uploading: boolean;
   uploaded: boolean;
   error: string | null;
@@ -42,7 +45,7 @@ export function usePhotoSlots<T extends PhotoSlot>(flow: string, initial: T[]) {
       });
     }
     setPhotos((prev) => prev.map((p, i) =>
-      i === index ? { ...p, uri: compressed.uri, uploaded: false, error: null } : p,
+      i === index ? { ...p, uri: compressed.uri, documentId: newUuid(), uploaded: false, error: null } : p,
     ));
   }, [t]);
 

@@ -24,10 +24,8 @@ import {
 import { installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
-const { setCachedVehicle } = vi.hoisted(() => ({ setCachedVehicle: vi.fn() }));
-vi.mock('@/hooks/useDriverRide', () => ({ setCachedVehicle }));
-
 import VehiclesScreen from '../../../app/profile/vehicles';
+import { getWorkVehicle } from '@/services/workVehicle';
 import { useDriverStore } from '@/stores/driver.store';
 import { useDriverRideStore } from '@/stores/ride.store';
 
@@ -90,10 +88,11 @@ function signInAs(status: DriverProfile['status'], isOnline = false) {
 
 beforeEach(() => {
   vi.mocked(Alert.alert).mockClear();
-  setCachedVehicle.mockClear();
   rows = [MOTO, AUTO];
   backend = installFakeSupabase();
-  backend.onPath('/rest/v1/vehicles', (req) => restRowsResponse(req, rows));
+  backend.onPath('/rest/v1/vehicles', (req) =>
+    restRowsResponse(req, req.path.includes('is_active=eq.true') ? rows.filter((v) => v.is_active) : rows),
+  );
   backend.onPath('/rest/v1/rpc/set_current_vehicle', () =>
     json({ vehicle_id: AUTO.id, changed: true, expired_offers: 0 }),
   );
@@ -121,7 +120,7 @@ describe('Mis vehículos', () => {
     await waitFor(() => expect(rpcCalls('set_current_vehicle')).toHaveLength(1));
     expect(rpcCalls('set_current_vehicle')[0]!.body).toEqual({ p_vehicle_id: AUTO.id });
     // The next accept announces the vehicle chosen now.
-    expect(setCachedVehicle).toHaveBeenCalledWith(expect.objectContaining({ id: AUTO.id, is_active: true }));
+    await waitFor(() => expect(getWorkVehicle(DRIVER_ID)).toMatchObject({ id: AUTO.id, is_active: true }));
   });
 
   it('does not let him change vehicle online, and says why', async () => {
@@ -228,6 +227,49 @@ describe('Mis vehículos', () => {
 
     await press(getButton(tr('vehicles.choose', { ns: 'driver' })));
     await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith('', 'Ese vehículo todavía no está aprobado.'));
-    expect(setCachedVehicle).not.toHaveBeenCalled();
+    // Refused: he still works with the one the server has.
+    await waitFor(() => expect(getWorkVehicle(DRIVER_ID)?.id).toBe(MOTO.id));
+  });
+
+  it('one action at a time: while a choice has no answer, no other vehicle can be chosen, edited or deleted', async () => {
+    rows = [MOTO, AUTO, { ...TRICICLO, review_status: 'approved' }];
+    let answer!: () => void;
+    backend.onPath('/rest/v1/rpc/set_current_vehicle', () => new Promise((resolve) => {
+      answer = () => resolve(json({ vehicle_id: AUTO.id, changed: true, expired_offers: 0 }));
+    }));
+    await renderScreen(VehiclesScreen);
+    await waitFor(() => expect(screenText()).toContain('Triciclo · Sin chapa'));
+
+    const chooseLabel = tr('vehicles.choose', { ns: 'driver' });
+    const [auto, triciclo] = queryAllButtons(chooseLabel);
+    await press(auto!);
+    await waitFor(() => expect(rpcCalls('set_current_vehicle')).toHaveLength(1));
+    expect(isDisabled(triciclo!)).toBe(true);
+    await press(triciclo!);
+    for (const key of ['vehicles.edit', 'vehicles.cargo', 'vehicles.remove']) {
+      expect(queryAllButtons(tr(key, { ns: 'driver' })).every((b) => isDisabled(b))).toBe(true);
+    }
+
+    rows = [{ ...MOTO, is_active: false }, { ...AUTO, is_active: true }, { ...TRICICLO, review_status: 'approved' }];
+    answer();
+    await waitFor(() => expect(getWorkVehicle(DRIVER_ID)?.id).toBe(AUTO.id));
+    expect(rpcCalls('set_current_vehicle')).toHaveLength(1);
+    await waitFor(() => expect(queryAllButtons(chooseLabel).some((b) => isDisabled(b))).toBe(false));
+  });
+
+  it('a choice the server made and whose answer got lost shows on the list and is the one announced', async () => {
+    backend.onPath('/rest/v1/rpc/set_current_vehicle', () => {
+      rows = [{ ...AUTO, is_active: true }, { ...MOTO, is_active: false }];
+      throw new TypeError('Network request failed');
+    });
+    await renderScreen(VehiclesScreen);
+    await waitFor(() => expect(screenText()).toContain('Auto · P372819'));
+
+    await press(getButton(tr('vehicles.choose', { ns: 'driver' })));
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalled());
+
+    await waitFor(() => expect(getWorkVehicle(DRIVER_ID)?.id).toBe(AUTO.id));
+    const card = () => document.querySelector(`[data-testid="vehicle-card-${AUTO.id}"]`)!;
+    await waitFor(() => expect(card().textContent).toContain(tr('vehicles.chosen', { ns: 'driver' })));
   });
 });

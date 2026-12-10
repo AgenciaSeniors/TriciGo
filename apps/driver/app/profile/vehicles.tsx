@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { View, Image, Pressable, Alert, ActivityIndicator, useColorScheme } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -16,7 +16,7 @@ import type { Vehicle } from '@tricigo/types';
 import { useDriverStore } from '@/stores/driver.store';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
-import { setCachedVehicle } from '@/hooks/useDriverRide';
+import { changeWorkVehicle } from '@/services/workVehicle';
 import { vehicleErrorText, vehiclePlateLabel, vehicleShortLabel, vehicleTypeLabel } from '@/lib/vehicleLabel';
 import { vehicleTypeImage } from '@/components/vehicle/vehicleConfigs';
 
@@ -42,36 +42,54 @@ export default function VehiclesScreen() {
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
+  // One action at a time, and only the last read counts: an answer that comes
+  // late must not put back what the driver already changed.
+  const acting = useRef(false);
+  const lastRead = useRef(0);
+
   const load = useCallback(() => {
     if (!driverId) return;
+    const read = ++lastRead.current;
     driverService
       .getVehicles(driverId)
-      .then((list) => { setVehicles(list); setError(null); })
-      .catch((err) => setError(getErrorMessage(err)));
+      .then((list) => {
+        if (read !== lastRead.current) return;
+        setVehicles(list);
+        setError(null);
+      })
+      .catch((err) => { if (read === lastRead.current) setError(getErrorMessage(err)); });
   }, [driverId]);
 
   // The list changes behind the screen: a review, an edit, a new vehicle.
   useRefreshOnFocus(load);
 
-  const choose = useCallback(async (vehicle: Vehicle) => {
+  const act = useCallback(async (vehicle: Vehicle, action: () => Promise<string>) => {
+    if (acting.current) return;
+    acting.current = true;
     setBusyId(vehicle.id);
     try {
-      await driverService.setCurrentVehicle(vehicle.id);
-      setCachedVehicle({ ...vehicle, is_active: true });
-      Toast.show({
-        type: 'success',
-        text1: t('vehicles.chosen_ok', {
-          vehicle: vehicleShortLabel(vehicle, t),
-          defaultValue: 'Ahora trabajas con: {{vehicle}}.',
-        }),
-      });
-      load();
+      Toast.show({ type: 'success', text1: await action() });
     } catch (err) {
       Alert.alert('', vehicleErrorText(err, t));
     } finally {
+      acting.current = false;
       setBusyId(null);
+      // After a failure too: the server may have done it and the answer got lost.
+      load();
     }
   }, [load, t]);
+
+  const choose = useCallback((vehicle: Vehicle) => act(vehicle, async () => {
+    await changeWorkVehicle(
+      vehicle.driver_id,
+      () => driverService.setCurrentVehicle(vehicle.id),
+      () => ({ ...vehicle, is_active: true }),
+    );
+    return t('vehicles.chosen_ok', {
+      vehicle: vehicleShortLabel(vehicle, t),
+      defaultValue: 'Ahora trabajas con: {{vehicle}}.',
+    });
+  }), [act, t]);
 
   const remove = useCallback((vehicle: Vehicle) => {
     Alert.alert(
@@ -84,23 +102,14 @@ export default function VehiclesScreen() {
         {
           text: t('vehicles.remove', { defaultValue: 'Eliminar' }),
           style: 'destructive',
-          onPress: async () => {
-            setBusyId(vehicle.id);
-            try {
-              const result = await driverService.removeVehicle(vehicle.id);
-              if (result.was_chosen) setCachedVehicle(null);
-              Toast.show({ type: 'success', text1: t('vehicles.removed_ok', { defaultValue: 'Vehículo eliminado.' }) });
-              load();
-            } catch (err) {
-              Alert.alert('', vehicleErrorText(err, t));
-            } finally {
-              setBusyId(null);
-            }
-          },
+          onPress: () => act(vehicle, async () => {
+            await changeWorkVehicle(vehicle.driver_id, () => driverService.removeVehicle(vehicle.id), () => null);
+            return t('vehicles.removed_ok', { defaultValue: 'Vehículo eliminado.' });
+          }),
         },
       ],
     );
-  }, [load, t]);
+  }, [act, t]);
 
   if (error && !vehicles) {
     return <ErrorState title="Error" description={error} onRetry={load} />;
@@ -149,6 +158,7 @@ export default function VehiclesScreen() {
                 key={vehicle.id}
                 vehicle={vehicle}
                 busy={busyId === vehicle.id}
+                locked={busyId !== null}
                 chooseBlocker={chooseBlocker}
                 onChoose={() => { void choose(vehicle); }}
                 onEdit={() => router.push({ pathname: '/profile/edit-vehicle', params: { vehicleId: vehicle.id } })}
@@ -187,6 +197,7 @@ type Palette = typeof cubanLight | typeof cubanDark;
 function VehicleCard({
   vehicle,
   busy,
+  locked,
   chooseBlocker,
   removeBlocked,
   onChoose,
@@ -198,7 +209,10 @@ function VehicleCard({
   t,
 }: {
   vehicle: Vehicle;
+  /** The action running is on this vehicle. */
   busy: boolean;
+  /** An action is running, on this vehicle or another. */
+  locked: boolean;
   chooseBlocker: string | null;
   removeBlocked: boolean;
   onChoose: () => void;
@@ -285,7 +299,7 @@ function VehicleCard({
           <Button
             title={t('vehicles.choose', { defaultValue: 'Trabajar con este' })}
             onPress={onChoose}
-            disabled={!!chooseBlocker || busy}
+            disabled={!!chooseBlocker || locked}
             loading={busy}
             fullWidth
           />
@@ -298,13 +312,13 @@ function VehicleCard({
       )}
 
       <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 10, gap: 18 }}>
-        <CardAction icon="create-outline" label={t('vehicles.edit', { defaultValue: 'Editar' })} onPress={onEdit} palette={palette} />
-        <CardAction icon="cube-outline" label={t('vehicles.cargo', { defaultValue: 'Carga' })} onPress={onCargo} palette={palette} />
+        <CardAction icon="create-outline" label={t('vehicles.edit', { defaultValue: 'Editar' })} onPress={onEdit} disabled={locked} palette={palette} />
+        <CardAction icon="cube-outline" label={t('vehicles.cargo', { defaultValue: 'Carga' })} onPress={onCargo} disabled={locked} palette={palette} />
         <CardAction
           icon="trash-outline"
           label={t('vehicles.remove', { defaultValue: 'Eliminar' })}
           onPress={onRemove}
-          disabled={busy || removeBlocked}
+          disabled={locked || removeBlocked}
           danger
           palette={palette}
         />

@@ -18,9 +18,8 @@ import { getButton, getField, press, renderScreen, screenText, typeInto, waitFor
 import { installFakeSupabase, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
-vi.mock('@/hooks/useDriverRide', () => ({ setCachedVehicle: vi.fn() }));
-
 import EditVehicleScreen from '../../../app/profile/edit-vehicle';
+import { getWorkVehicle } from '@/services/workVehicle';
 import { useDriverStore } from '@/stores/driver.store';
 import { useDriverRideStore } from '@/stores/ride.store';
 
@@ -126,5 +125,36 @@ describe('Editar vehículo', () => {
     expect(Alert.alert).toHaveBeenCalledWith('', driver('vehicles.change_offline_hint'));
     expect(upload).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
+  });
+
+  it('a retry uploads only the photos still missing, each with the same document id', async () => {
+    const upload = vi.spyOn(driverService, 'uploadDocument')
+      .mockResolvedValueOnce({} as never)
+      .mockRejectedValueOnce(new TypeError('Network request failed'))
+      .mockResolvedValue({} as never);
+    const update = vi.spyOn(driverService, 'updateVehicle').mockResolvedValue({ ...MOTO, color: 'Azul' });
+    await renderScreen(EditVehicleScreen);
+    await waitFor(() => expect(getField(driver('onboarding.vehicle_color')).value).toBe('Rojo'));
+    await typeInto(getField(driver('onboarding.vehicle_color')), 'Azul');
+    await attachPhoto(driver('profile.vehicle_photo_label'), 'file:///a.jpg');
+    await attachPhoto(driver('profile.plate_photo'), 'file:///b.jpg');
+    await attachPhoto(driver('profile.license_photo'), 'file:///c.jpg');
+
+    vi.mocked(Alert.alert).mockClear();
+    await press(getButton(driver('profile.cargo_save')));
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledTimes(1));
+    expect(update).not.toHaveBeenCalled();
+    await press(getButton(driver('profile.cargo_save')));
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledTimes(2));
+
+    expect(upload.mock.calls.map((c) => c[1])).toEqual([
+      'vehicle_photo', 'vehicle_registration', 'vehicle_registration', 'drivers_license',
+    ]);
+    const ids = upload.mock.calls.map((c) => c[6]);
+    expect(ids[1]).toBe(ids[2]);
+    expect(new Set(ids).size).toBe(3);
+    expect(update).toHaveBeenCalledTimes(1);
+    // The next accept announces it as it is now.
+    expect(getWorkVehicle(DRIVER_ID)).toMatchObject({ id: MOTO.id, color: 'Azul' });
   });
 });
