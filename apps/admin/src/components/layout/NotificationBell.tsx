@@ -80,10 +80,13 @@ export function NotificationBell() {
 
   // SOS rows are a subset of open_incidents — counting them again would
   // double-count, so the badge total excludes them explicitly.
-  const queues = waitingQueues(metrics, role).filter((q) => (q.count ?? 0) > 0);
+  const allQueues = waitingQueues(metrics, role);
+  const queues = allQueues.filter((q) => (q.count ?? 0) > 0);
   const total = queues.reduce((sum, q) => sum + (q.count ?? 0), 0);
   const hasUrgent = sosCount > 0;
-  const isEmpty = total === 0 && sosCount === 0;
+  // "Nothing new" needs every queue read: a failed read, or a count 00737 has not added yet, is
+  // not an empty queue.
+  const isEmpty = sosCount === 0 && allQueues.length > 0 && allQueues.every((q) => q.count === 0);
   const close = () => setOpen(false);
 
   return (
@@ -177,8 +180,8 @@ export function NotificationBell() {
               );
             })}
 
-            {/* Nothing to act on. A failed read is not an empty queue: the list just stays blank. */}
-            {isEmpty && metrics && (
+            {/* Nothing to act on. While a queue is not known, the list just stays blank. */}
+            {isEmpty && (
               <div className="flex flex-col items-center gap-2 px-3 py-8 text-center">
                 <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-500">
                   <Bell className="h-5 w-5" strokeWidth={1.8} />

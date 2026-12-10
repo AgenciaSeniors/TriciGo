@@ -191,6 +191,22 @@ describe('the bell', () => {
     expect(link('/pois/submissions')).toBeNull();
   });
 
+  const EMPTY = Object.fromEntries(Object.keys(METRICS).map((key) => [key, 0]));
+  it('says there is nothing new only when every queue was read', async () => {
+    rpcs.get_admin_dashboard_metrics = [EMPTY];
+    await show(NotificationBell);
+    await press(getButton('Novedades'));
+    await waitFor(() => expect(screenText()).toContain('Sin novedades'), PATIENCE_MS);
+  });
+
+  it('does not say it while 00737 is not applied', async () => {
+    rpcs.get_admin_dashboard_metrics = [{ ...OLD_METRICS, open_incidents: 0 }];
+    await show(NotificationBell);
+    await press(getButton('Novedades'));
+    await waitFor(() => expect(backend.requests.length).toBeGreaterThan(1), PATIENCE_MS);
+    expect(screenText()).not.toContain('Sin novedades');
+  });
+
   it('loads the list again when it is the page already open', async () => {
     nav.path = '/drivers';
     await show(NotificationBell);
