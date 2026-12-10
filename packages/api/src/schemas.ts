@@ -42,7 +42,7 @@ export const cubanPhoneSchema = z.preprocess(
 // mobile or a number from abroad in E.164. The same rule the forms check (TG-130).
 export const contactPhoneSchema = z.preprocess(
   (v) => (typeof v === 'string' ? normalizeContactPhone(v) : v),
-  z.string().refine(isValidContactPhone, 'Teléfono inválido: escribe un móvil cubano o, si es de otro país, + y el código del país'),
+  z.string().refine((v) => isValidContactPhone(v), 'Teléfono inválido: escribe un móvil cubano o, si es de otro país, + y el código del país'),
 );
 
 // Demo mode: when EXPO_PUBLIC_DEMO_MODE=true, relax geographic bounds to global
