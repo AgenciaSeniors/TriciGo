@@ -1,0 +1,165 @@
+// ============================================================
+// A ride for later on the web (TG-90).
+//
+// /book: the field is Cuba's clock whatever the browser's zone, says so, and the
+// price is the one of that hour. An hour that is too close, or no hour, is not sent.
+// /rides/[id]: the ride says its hour and can be canceled.
+//
+// The browser is in Madrid. Before TG-90 "3:30" there booked 3:30 of Madrid.
+// ============================================================
+
+import type { ReactNode } from 'react';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import { getButton, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { scheduleToField } from '@tricigo/utils';
+
+const navigation = vi.hoisted(() => ({
+  router: { push: vi.fn(), replace: vi.fn(), back: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() },
+}));
+const RIDER = vi.hoisted(() => ({ id: '7a7d1c43-2b0e-4f0b-9d5e-3f6f6f1a2b03', phone: '+5355550199' }));
+const RIDE_ID = '5d1f3c2a-8b4e-4a6f-9c0d-1e2f3a4b5c6f';
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => navigation.router,
+  useSearchParams: () => new URLSearchParams(),
+  useParams: () => ({ id: '5d1f3c2a-8b4e-4a6f-9c0d-1e2f3a4b5c6f' }),
+  usePathname: () => '/book',
+}));
+vi.mock('next/link', () => ({
+  default: ({ href, children }: { href: string; children?: ReactNode }) => <a href={href}>{children}</a>,
+}));
+vi.mock('next/image', () => ({ default: ({ alt }: { alt: string }) => <img alt={alt} /> }));
+vi.mock('next/dynamic', () => ({ default: () => () => null })); // the map needs a real browser
+vi.mock('@/app/providers', () => ({
+  useAuth: () => ({ user: RIDER, isAuthenticated: true, isLoading: false, signOut: async () => undefined }),
+}));
+
+import BookPage from '@/app/book/page';
+import RideDetailPage from '@/app/rides/[id]/page';
+
+vi.setConfig({ testTimeout: 30_000 });
+const WAIT_MS = 8000;
+
+const realTz = process.env.TZ;
+process.env.TZ = 'Europe/Madrid';
+afterAll(() => {
+  if (realTz === undefined) delete process.env.TZ;
+  else process.env.TZ = realTz;
+});
+
+// Every hour costs 1,250 CUP, except from 3 to 4 in the morning: 2,000.
+const CONFIG = {
+  id: '9b0e7f3a-5c1d-4e2f-8a6b-0c1d2e3f4a5c', slug: 'triciclo_basico', service_type: 'triciclo_basico', name_es: 'Triciclo', is_active: true,
+  base_fare_cup: 300, per_km_rate_cup: 120, per_minute_rate_cup: 10, min_fare_cup: 1250, max_passengers: 4,
+};
+const DAWN = { ...CONFIG, id: '9b0e7f3a-5c1d-4e2f-8a6b-0c1d2e3f4a5d', min_fare_cup: 2000, time_window_start: '03:00:00', time_window_end: '04:00:00', day_of_week: null };
+
+// Three days from now in Cuba, at 3:30 in the morning.
+const DAY = scheduleToField(new Date(Date.now() + 3 * 86_400_000)).slice(0, 10);
+
+let backend: FakeSupabase;
+const posted = () => backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/rides'));
+const field = () => document.querySelector('input[type="datetime-local"]') as HTMLInputElement | null;
+
+beforeEach(async () => {
+  navigation.router.push.mockReset();
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/rpc/', () => json(null));
+  backend.onPath('/rest/v1/rpc/get_weather_surge', () => json(1));
+  backend.onPath('/rest/v1/feature_flags', (req) =>
+    restRowsResponse(req, req.path.includes('key=eq.scheduled_rides_enabled') ? [{ value: true }] : []));
+  backend.onPath('/rest/v1/service_type_configs', (req) =>
+    restRowsResponse(req, req.path.includes('slug=eq.triciclo_basico') ? [CONFIG] : []));
+  backend.onPath('/rest/v1/pricing_rules', (req) => restRowsResponse(req, [DAWN]));
+  backend.onPath('/rest/v1/rides', (req) =>
+    req.method === 'POST'
+      ? json({ ...(req.body as object), id: RIDE_ID, created_at: new Date().toISOString() }, { status: 201 })
+      : emptyRestResponse(req));
+  await backend.signIn(RIDER);
+});
+afterEach(() => { sessionStorage.clear(); });
+
+describe('web /book, a ride for later', () => {
+  beforeEach(async () => {
+    sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
+      pickup: { label: 'El Capitolio', address: 'Paseo del Prado', latitude: 23.1352, longitude: -82.3597 },
+      dropoff: { label: 'Hotel Nacional', address: 'Calle 21 y O', latitude: 23.1426, longitude: -82.381 },
+    }));
+    await renderScreen(BookPage);
+    const checkbox = await waitFor(() => {
+      const label = [...document.querySelectorAll('label')].find((l) => l.textContent?.includes('Programar viaje'));
+      expect(label).toBeTruthy();
+      return label!.querySelector('input')!;
+    }, WAIT_MS);
+    await waitFor(() => expect(isDisabled(getButton('Solicitar viaje ahora'))).toBe(false), WAIT_MS);
+    await press(checkbox);
+  });
+
+  /** The button that books the ride for later, once it has a price. */
+  const bookButton = () => waitFor(() => {
+    const button = getButton(/^Programar viaje$/);
+    expect(isDisabled(button)).toBe(false);
+    return button;
+  }, WAIT_MS);
+
+  it("sends the hour of Cuba, at that hour's price, and goes to the rides", async () => {
+    expect(screenText()).toContain('Hora de Cuba');
+    // Starts on an hour that can be booked, about an hour from now in Cuba.
+    expect(field()!.value.slice(0, 10)).toBe(scheduleToField(new Date(Date.now() + 62 * 60_000)).slice(0, 10));
+
+    await typeInto(field()!, `${DAY}T03:30`);
+    await waitFor(() => expect(screenText()).toContain('2,000'), WAIT_MS);
+    await press(await bookButton());
+    await waitFor(() => expect(navigation.router.push).toHaveBeenCalledWith('/rides'), WAIT_MS);
+
+    expect(posted()).toHaveLength(1);
+    const body = posted()[0]!.body as { scheduled_at: string; estimated_fare_cup: number };
+    expect(scheduleToField(new Date(body.scheduled_at))).toBe(`${DAY}T03:30`);
+    expect(body.estimated_fare_cup).toBe(2000);
+  });
+
+  it('an hour too close, or none, is said and not sent', async () => {
+    await typeInto(field()!, scheduleToField(new Date(Date.now() + 10 * 60_000)));
+    await press(await bookButton());
+    expect(screenText()).toContain('Programa el viaje con al menos 30 minutos');
+
+    // Emptying the field must not book a ride for now.
+    await typeInto(field()!, '');
+    await press(await bookButton());
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(posted()).toHaveLength(0);
+  });
+});
+
+describe('web /rides/[id], a ride waiting for its hour', () => {
+  it("says its hour in Cuba's time and cancels it", async () => {
+    let status = 'searching';
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{
+      id: RIDE_ID, customer_id: RIDER.id, driver_id: null, status, is_scheduled: true, scheduled_notified: false,
+      scheduled_at: '2026-12-12T01:30:00Z', ride_mode: 'passenger', service_type: 'triciclo_basico', payment_method: 'cash',
+      pickup_address: 'El Capitolio', dropoff_address: '23 y 12, Vedado', estimated_fare_cup: 2240, estimated_distance_m: 3200,
+      estimated_duration_s: 900, discount_amount_cup: 0, created_at: '2026-12-10T12:00:00Z',
+    }]));
+    backend.onPath('/rest/v1/rpc/cancel_ride', () => {
+      status = 'canceled';
+      return json({ success: true, status, rating_penalized: false, is_grace: true, cancel_count_24h: 0 });
+    });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    await renderScreen(RideDetailPage);
+    await waitFor(() => expect(screenText()).toContain('Viaje programado'), WAIT_MS);
+    expect(screenText()).toMatch(/9:30\sp\.\sm\., hora de Cuba/);
+
+    const calls = () => backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/cancel_ride'));
+    await press(getButton('Cancelar viaje'));
+    expect(calls()).toHaveLength(0); // "No"
+
+    confirm.mockReturnValue(true);
+    await press(getButton('Cancelar viaje'));
+    await waitFor(() => expect(screenText()).not.toContain('Viaje programado'), WAIT_MS);
+    expect(calls()).toHaveLength(1);
+    confirm.mockRestore();
+  });
+});

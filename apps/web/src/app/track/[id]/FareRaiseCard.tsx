@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from '@tricigo/i18n';
 import { AppError, fareRaiseService, serverNowMs } from '@tricigo/api';
-import { fareRaiseCardState, fareRaiseEligible, fareRaiseOptions, formatCUP, type FareRaiseConfig } from '@tricigo/utils';
+import { fareRaiseCardState, fareRaiseEligible, fareRaiseOptions, formatCUP, searchStartedAtMs, type FareRaiseConfig } from '@tricigo/utils';
 import type { Ride } from '@tricigo/types';
 
 interface Props {
@@ -40,7 +40,7 @@ export function FareRaiseCard({ ride, onRaised }: Props) {
     status: ride.status,
     hasDriver: !!ride.driver_id,
     eligible: fareRaiseEligible(ride),
-    startedAtMs: Math.max(Date.parse(ride.created_at), ride.scheduled_at ? Date.parse(ride.scheduled_at) : 0),
+    startedAtMs: searchStartedAtMs(ride) ?? Number.NaN,
     raisedAtMs: ride.fare_raised_at ? Date.parse(ride.fare_raised_at) : null,
     raisePct,
     nowMs: now,

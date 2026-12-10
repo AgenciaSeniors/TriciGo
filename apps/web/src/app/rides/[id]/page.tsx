@@ -12,6 +12,8 @@ import { WebSkeletonList } from '@/components/WebSkeleton';
 import { TipFlow } from '@/components/TipFlow';
 import { DriverSafetyActions } from '@/components/DriverSafetyActions';
 import { redirectToLogin } from '@/lib/loginReturn';
+import { ScheduledRideCard } from '@/components/ScheduledRideCard';
+import { isWaitingForItsTime } from '@tricigo/utils';
 
 // Static route map for the historical detail — reuse TrackingMap with no driver
 // props (parity con el mapa del detalle de viaje móvil). ssr:false (Leaflet/Mapbox).
@@ -277,7 +279,9 @@ export default function RideDetailPage() {
 
         {/* Ride detail */}
         {!loading && ride && (() => {
-          const statusInfo = STATUS_CONFIG[ride.status] ?? { label: ride.status, bg: 'var(--bg-hover)', color: 'var(--text-secondary)' };
+          const statusInfo = isWaitingForItsTime(ride)
+            ? { ...STATUS_CONFIG.searching!, label: t('ride.scheduled_for', { defaultValue: 'Programado' }) }
+            : STATUS_CONFIG[ride.status] ?? { label: ride.status, bg: 'var(--bg-hover)', color: 'var(--text-secondary)' };
 
           return (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
@@ -293,6 +297,8 @@ export default function RideDetailPage() {
                   {SERVICE_LABELS[ride.service_type] ?? ride.service_type}
                 </span>
               </div>
+
+              <ScheduledRideCard ride={ride} onCanceled={loadRide} />
 
               {/* Addresses */}
               <div style={{ padding: '1rem', borderRadius: '0.75rem', border: '1px solid var(--border-light)', background: 'var(--bg-card)' }}>

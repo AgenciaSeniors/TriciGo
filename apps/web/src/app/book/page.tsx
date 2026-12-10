@@ -20,6 +20,9 @@ import { AddressAutocomplete } from '@/components/AddressAutocomplete';
 import { SplitInviteBanner } from '@/components/SplitInviteBanner';
 import { HomeDashboard } from '@/components/HomeDashboard';
 import { WalletShortNotice } from '@/components/WalletShortNotice';
+import { ScheduleRideField } from '@/components/ScheduleRideField';
+import { serverNowMs } from '@tricigo/api';
+import { scheduleFromField, scheduleProblem, SCHEDULE_PROBLEM_TEXT } from '@tricigo/utils';
 import { walletCoversFare } from '@tricigo/utils';
 import { DeliveryVehiclePicker, blockedReason, packageSpecsFromForm, reasonLang } from '@/components/DeliveryVehiclePicker';
 
@@ -252,6 +255,10 @@ export default function BookPage() {
   /* ─── Schedule a future ride (parity con app móvil) ─── */
   const [isScheduled, setIsScheduled] = useState(false);
   const [scheduleDate, setScheduleDate] = useState('');
+  // The field is Cuba's clock, not the browser's (TG-90). The hour picks the price band.
+  const scheduledIso = isScheduled ? scheduleFromField(scheduleDate)?.toISOString() : undefined;
+  const scheduledIsoRef = useRef(scheduledIso);
+  scheduledIsoRef.current = scheduledIso;
 
   /* ─── Estimate freshness (X1.3: reject stale > FARE_ESTIMATE_TTL_MS) ─── */
   const fareEstimatedAtRef = useRef<number | null>(null);
@@ -693,6 +700,7 @@ export default function BookPage() {
         // web omitted them everywhere, so the shown price ignored up to 3
         // stops while the server charged the real multi-stop route).
         waypoints: waypoints.length > 0 ? waypoints.map((w) => ({ lat: w.latitude, lng: w.longitude })) : undefined,
+        scheduled_at: scheduledIso,
       });
       setEstimate(result);
     } catch (err) {
@@ -722,6 +730,7 @@ export default function BookPage() {
             dropoff_lng: dropoff.longitude,
             service_type: st,
             waypoints: waypoints.length > 0 ? waypoints.map((w) => ({ lat: w.latitude, lng: w.longitude })) : undefined,
+            scheduled_at: scheduledIso,
           })
         )
       );
@@ -731,6 +740,9 @@ export default function BookPage() {
         const r = results[i];
         estimates[st] = r.status === 'fulfilled' ? r.value : null;
       });
+      // Another hour was chosen meanwhile: these are the prices of the old one, and
+      // the effect below asks again.
+      if (scheduledIsoRef.current !== scheduledIso) return;
       setAllEstimates(estimates);
       fareEstimatedAtRef.current = Date.now();
     } catch {
@@ -738,7 +750,19 @@ export default function BookPage() {
     } finally {
       setEstimateLoading(false);
     }
-  }, [pickup, dropoff, estimateLoading, waypoints]);
+  }, [pickup, dropoff, estimateLoading, waypoints, scheduledIso]);
+
+  /* ─── Another hour, another price band: no price of the previous one stays (TG-90) ─── */
+  function handleScheduleChange(scheduled: boolean, value: string) {
+    setIsScheduled(scheduled);
+    setScheduleDate(value);
+    setEstimate(null);
+    setAllEstimates({});
+    // A discount was computed on the previous price.
+    promoReqRef.current++;
+    setPromoResult(null);
+    setError(null);
+  }
 
   /* ─── Auto-fetch estimates when both locations set ─── */
   useEffect(() => {
@@ -746,7 +770,7 @@ export default function BookPage() {
       handleEstimateAll();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pickup?.latitude, pickup?.longitude, dropoff?.latitude, dropoff?.longitude, waypoints]);
+  }, [pickup?.latitude, pickup?.longitude, dropoff?.latitude, dropoff?.longitude, waypoints, scheduledIso, estimateLoading]);
 
   /* ─── Promo code validation ─── */
   async function handleApplyPromo(opts?: { auto?: boolean }) {
@@ -823,6 +847,15 @@ export default function BookPage() {
 
     // Double-submit guard — sync refs (state updates are async). Mirrors client useRide.
     if (isSubmittingRef.current || pendingRequestIdRef.current !== null) return;
+
+    // A ride for later: the hour may be missing, or have come too close (TG-90).
+    if (isScheduled) {
+      const problem = scheduleProblem(scheduleFromField(scheduleDate), serverNowMs());
+      if (problem) {
+        setError(t(`common:schedule.${problem}`, { defaultValue: SCHEDULE_PROBLEM_TEXT[problem] }));
+        return;
+      }
+    }
 
     // Reject a stale fare estimate (>FARE_ESTIMATE_TTL_MS, 5 min). Mirrors the
     // client's X1.3 guard (useRide.ts:424-432): a rider who left the tab open
@@ -956,6 +989,7 @@ export default function BookPage() {
           dropoff_lat: dropoff.latitude,
           dropoff_lng: dropoff.longitude,
           waypoints: waypoints.length > 0 ? waypoints.map((w) => ({ lat: w.latitude, lng: w.longitude })) : undefined,
+          scheduled_at: scheduledIso,
         });
         setAllEstimates(prev => ({ ...prev, [activeSlug]: reEstimated }));
         fareEstimatedAtRef.current = Date.now();
@@ -1023,9 +1057,8 @@ export default function BookPage() {
         // ride defaults to wallet_ratio=0 → wallet portion 0 → charged all as
         // cash and the split never shows. Only for 'mixed'; ignored otherwise.
         wallet_ratio: paymentMethod === 'mixed' ? walletRatio : undefined,
-        // Schedule a future ride — only when the toggle is on AND a date is
-        // picked. The spread keeps scheduled_at absent for on-demand rides.
-        ...(isScheduled && scheduleDate && { scheduled_at: new Date(scheduleDate).toISOString() }),
+        // Absent for a ride for now.
+        ...(scheduledIso && { scheduled_at: scheduledIso }),
         // TG-117: the package details go with the ride, in one request
         // (create_ride_with_delivery, 00733). As a second request, a lost answer
         // to the first one left a delivery no driver is ever offered.
@@ -2259,41 +2292,7 @@ export default function BookPage() {
 
           {/* ═══ Schedule a future ride, only with scheduled_rides_enabled (TG-132) ═══ */}
           {scheduledRidesEnabled && (
-            <div style={{ marginTop: '0.75rem' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={isScheduled}
-                  onChange={(e) => { setIsScheduled(e.target.checked); if (!e.target.checked) setScheduleDate(''); }}
-                />
-                <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
-                  {t('book.schedule_toggle', { defaultValue: 'Programar viaje' })}
-                </span>
-              </label>
-              {isScheduled && (
-                <input
-                  type="datetime-local"
-                  value={scheduleDate}
-                  onChange={(e) => setScheduleDate(e.target.value)}
-                  // datetime-local is read in the browser's LOCAL zone — build min
-                  // in local time, not UTC, so near-future times aren't blocked for
-                  // Cuba (UTC−4/−5; toISOString() min was ~4-5h ahead of local now).
-                  min={(() => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); })()}
-                  aria-label={t('book.schedule_toggle', { defaultValue: 'Programar viaje' })}
-                  style={{
-                    width: '100%',
-                    marginTop: '0.5rem',
-                    padding: '0.5rem',
-                    borderRadius: '0.5rem',
-                    border: '1px solid var(--border)',
-                    background: 'var(--bg-page)',
-                    color: 'var(--text-primary)',
-                    fontSize: '0.85rem',
-                    boxSizing: 'border-box',
-                  }}
-                />
-              )}
-            </div>
+            <ScheduleRideField scheduled={isScheduled} value={scheduleDate} onChange={handleScheduleChange} />
           )}
 
           {walletShort && (
@@ -2304,7 +2303,7 @@ export default function BookPage() {
             <button
               onClick={handleRequest}
               disabled={isRequesting || !selectedEstimate}
-              aria-label="Solicitar viaje ahora"
+              aria-label={isScheduled ? t('common:schedule.toggle', { defaultValue: 'Programar viaje' }) : 'Solicitar viaje ahora'}
               style={{
                 width: '100%',
                 padding: '1rem',
@@ -2321,7 +2320,7 @@ export default function BookPage() {
               {isRequesting
                 ? t('book.requesting')
                 : selectedEstimate
-                  ? `${t('book.request_ride', { defaultValue: 'Solicitar' })} ${(SERVICE_TYPE_KEYS.find(s => s.slug === serviceType)?.label || '')} · ${formatPrice(displayFareCup, displayFareTrc)}`
+                  ? `${isScheduled ? t('common:schedule.confirm', { defaultValue: 'Programar' }) : t('book.request_ride', { defaultValue: 'Solicitar' })} ${(SERVICE_TYPE_KEYS.find(s => s.slug === serviceType)?.label || '')} · ${formatPrice(displayFareCup, displayFareTrc)}`
                   : t('book.request_ride', { defaultValue: 'Solicitar viaje' })
               }
             </button>
@@ -2373,7 +2372,7 @@ export default function BookPage() {
             {isRequesting
               ? t('book.requesting')
               : selectedEstimate
-                ? `${t('book.request_ride', { defaultValue: 'Solicitar' })} ${(SERVICE_TYPE_KEYS.find(s => s.slug === serviceType)?.label || '')} \u00b7 ${formatPrice(displayFareCup, displayFareTrc)}`
+                ? `${isScheduled ? t('common:schedule.confirm', { defaultValue: 'Programar' }) : t('book.request_ride', { defaultValue: 'Solicitar' })} ${(SERVICE_TYPE_KEYS.find(s => s.slug === serviceType)?.label || '')} \u00b7 ${formatPrice(displayFareCup, displayFareTrc)}`
                 : t('book.request_ride', { defaultValue: 'Solicitar viaje' })
             }
           </button>
