@@ -3,13 +3,15 @@
 //
 // react-native-web renders the real component tree into react-dom, so a screen
 // keeps its own layout components (View, Pressable, TextInput, Modal, Animated)
-// and a disabled Pressable really ignores a click. Three things differ from RNW:
+// and a disabled Pressable really ignores a click. Four things differ from RNW:
 //
 // - Platform.OS is 'android', as on most of our users' phones. RNW says 'web',
 //   and our screens take web-only branches on that (window.location.origin for
 //   the OAuth redirect, no Apple button), which a phone never runs.
 // - Alert.alert is a spy, so a test can read what the screen told the person.
 //   RNW's Alert does nothing.
+// - AccessibilityInfo.announceForAccessibilityWithOptions, which RNW does not
+//   have, is a spy: what a screen reader would say.
 // - A view has a native tag, and UIManager.dispatchViewManagerCommand is a spy
 //   that records what was sent to it. RNW's findNodeHandle throws, and its
 //   UIManager has no such method.
@@ -47,6 +49,11 @@ export const ActionSheetIOS = {
   showActionSheetWithOptions: vi.fn(),
 };
 
+export const AccessibilityInfo = {
+  ...RNW.AccessibilityInfo,
+  announceForAccessibilityWithOptions: vi.fn(),
+};
+
 // A ref to a host component is its DOM node here. Even numbers, as Fabric gives.
 const nativeTags = new WeakMap<Element, number>();
 let lastNativeTag = 0;
@@ -75,4 +82,4 @@ export const UIManager = {
   }),
 };
 
-export default { ...RNW, Platform, Alert, ActionSheetIOS, UIManager, findNodeHandle };
+export default { ...RNW, Platform, Alert, ActionSheetIOS, AccessibilityInfo, UIManager, findNodeHandle };

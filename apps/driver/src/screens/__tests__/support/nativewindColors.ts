@@ -38,9 +38,10 @@ export interface Rgba {
 }
 
 interface CompiledRule {
-  /** NativeWind's tie-break after specificity: [class count, stylesheet order]. */
-  rank: [number, number];
+  /** What NativeWind compares, in this order: [important (`!`), class count, stylesheet order]. */
+  rank: [number, number, number];
   values: Partial<Record<ColorProp, Rgba>>;
+  opacity?: number;
 }
 
 /** The attribute `classNameRecorder` writes an element's className into. */
@@ -129,9 +130,12 @@ export async function compileNativewind(classes: Iterable<string>) {
 
   const compiled = new Map<string, CompiledRule>();
   for (const name of list) {
-    const rule = (rules as Record<string, { n?: { s: number[]; d?: unknown[] }[] }>)[name]?.n?.[0];
+    // `n` holds the normal rules, `i` the important ones (`!border-primary-500`).
+    const set = (rules as Record<string, Partial<Record<'n' | 'i', { s: number[]; d?: unknown[] }[]>>>)[name];
+    const rule = set?.n?.[0] ?? set?.i?.[0];
     if (!rule) continue;
     const values: CompiledRule['values'] = {};
+    let opacity: number | undefined;
     for (const decl of rule.d ?? []) {
       if (Array.isArray(decl) && typeof decl[1] === 'string') {
         const prop = colorProp(decl[1]);
@@ -139,13 +143,28 @@ export async function compileNativewind(classes: Iterable<string>) {
         if (v && prop) values[prop] = v;
       } else if (Array.isArray(decl) && decl[0] && typeof decl[0] === 'object') {
         for (const [name, raw] of Object.entries(decl[0] as Record<string, unknown>)) {
+          if (name === 'opacity' && typeof raw === 'number') opacity = raw;
           const prop = colorProp(name);
           const v = valueOf(raw);
           if (v && prop) values[prop] = v;
         }
       }
     }
-    compiled.set(name, { rank: [rule.s[1] ?? 0, rule.s[0] ?? 0], values });
+    compiled.set(name, { rank: [rule.s[2] ?? 0, rule.s[1] ?? 0, rule.s[0] ?? 0], values, opacity });
+  }
+
+  /** The highest-ranked rule of `classNames` for `scheme` among those that set something. */
+  function winner(classNames: string[], scheme: Scheme, sets: (rule: CompiledRule) => boolean) {
+    let best: { rule: CompiledRule; name: string } | null = null;
+    for (const name of classNames) {
+      if (/^(active|focus|hover|disabled):/.test(name.replace(/^dark:/, ''))) continue;
+      if (name.startsWith('dark:') && scheme === 'light') continue;
+      const rule = compiled.get(name);
+      if (!rule || !sets(rule)) continue;
+      const differs = best ? rule.rank.findIndex((v, i) => v !== best!.rule.rank[i]) : 0;
+      if (!best || (differs >= 0 && rule.rank[differs]! > best.rule.rank[differs]!)) best = { rule, name };
+    }
+    return best;
   }
 
   return {
@@ -153,19 +172,12 @@ export async function compileNativewind(classes: Iterable<string>) {
     has: (name: string) => compiled.has(name),
     /** The color `classes` paint for `prop` in `scheme`, and the class that wins. */
     resolve(classNames: string[], prop: ColorProp, scheme: Scheme): { color: Rgba; from: string } | null {
-      let best: { rule: CompiledRule; name: string } | null = null;
-      for (const name of classNames) {
-        if (/^(active|focus|hover|disabled):/.test(name.replace(/^dark:/, ''))) continue;
-        if (name.startsWith('dark:') && scheme === 'light') continue;
-        const rule = compiled.get(name);
-        if (!rule?.values[prop]) continue;
-        const wins =
-          !best ||
-          rule.rank[0] > best.rule.rank[0] ||
-          (rule.rank[0] === best.rule.rank[0] && rule.rank[1] > best.rule.rank[1]);
-        if (wins) best = { rule, name };
-      }
+      const best = winner(classNames, scheme, (rule) => rule.values[prop] !== undefined);
       return best ? { color: best.rule.values[prop]!, from: best.name } : null;
+    },
+    /** The opacity `classes` give in `scheme`; 1 when none sets it. */
+    opacity(classNames: string[], scheme: Scheme): number {
+      return winner(classNames, scheme, (rule) => rule.opacity !== undefined)?.rule.opacity ?? 1;
     },
   };
 }
@@ -216,9 +228,14 @@ export function paints(el: Element, prop: ColorProp, nw: NativewindResolver, sch
   return nw.resolve(classesOf(el), prop, scheme);
 }
 
-/** The text color an element paints: its inline style, else what NativeWind picks. */
+/**
+ * The text color an element paints: its inline style, else what NativeWind picks.
+ * An opacity class on the text itself goes into the alpha: paint it with `over`.
+ */
 export function textColor(el: Element, nw: NativewindResolver, scheme: Scheme): { color: Rgba; from: string } | null {
-  return paints(el, 'color', nw, scheme);
+  const text = paints(el, 'color', nw, scheme);
+  if (!text) return null;
+  return { ...text, color: { ...text.color, a: text.color.a * nw.opacity(classesOf(el), scheme) } };
 }
 
 /**

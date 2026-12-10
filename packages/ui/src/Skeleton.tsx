@@ -57,7 +57,7 @@ export function Skeleton({
 /** Skeleton for a card with title + 2-3 lines */
 export function SkeletonCard({ lines = 3 }: { lines?: number }) {
   return (
-    <View className="bg-neutral-100 dark:bg-neutral-800 rounded-xl p-4 mb-3">
+    <View className="bg-neutral-100 dark:bg-cuban-dark-elev1 rounded-xl p-4 mb-3">
       <Skeleton width="40%" height={14} className="mb-3" />
       {Array.from({ length: lines }).map((_, i) => (
         <Skeleton key={i} width={i === lines - 1 ? '60%' : '100%'} height={12} className="mb-2" />
@@ -83,7 +83,7 @@ export function SkeletonListItem() {
 /** Skeleton for balance badge */
 export function SkeletonBalance() {
   return (
-    <View className="bg-primary-50 dark:bg-neutral-800 rounded-2xl p-5 mb-6">
+    <View className="bg-primary-50 dark:bg-cuban-dark-elev1 rounded-2xl p-5 mb-6">
       <Skeleton width="30%" height={12} className="mb-2" />
       <Skeleton width="50%" height={28} className="mb-1" />
       <Skeleton width="35%" height={10} />

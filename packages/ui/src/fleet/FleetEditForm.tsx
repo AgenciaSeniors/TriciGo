@@ -61,7 +61,7 @@ function Chip({ selected, onPress, label }: { selected: boolean; onPress: () => 
         className={`px-3 rounded-lg border ${
           selected
             ? 'bg-primary-500 border-primary-500'
-            : 'bg-white dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700'
+            : 'bg-white dark:bg-cuban-dark-elev1 border-neutral-200 dark:border-cuban-dark-border'
         }`}
         style={{ minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center' }}
       >

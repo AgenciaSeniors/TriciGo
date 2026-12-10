@@ -9,6 +9,9 @@
 // elev1 #11172A for cards and fields, paper #0A0E1A for the sheets (darker than
 // the grays they replace, so their text gains contrast, and a card on a sheet
 // still stands out), and the opaque border #232839 (cubanDark.line over elev1).
+// The same goes for the surfaces other shared components draw themselves: the
+// vehicle chips of the two fleet forms, the service card, the loading cards and the
+// location box of the POI sheet.
 //
 // @tricigo/ui has no test runner of its own; like cardTints.test.ts, this runs
 // in the driver, whose Tailwind config compiles packages/ui with the same preset
@@ -19,18 +22,27 @@
 import { describe, expect, it, vi } from 'vitest';
 import { View } from 'react-native';
 import { cubanDark, midnightEmber } from '@tricigo/theme';
-import { getByText, renderScreen } from '@tricigo/screen-test/dom';
+import { getButton, getByText, press, renderScreen } from '@tricigo/screen-test/dom';
+import { tr } from '@tricigo/screen-test/i18n';
+import type { DriverFleet } from '@tricigo/types';
 import { Card } from '@tricigo/ui/Card';
 import { Input } from '@tricigo/ui/Input';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
 import { Text, type TextProps } from '@tricigo/ui/Text';
+import { FleetEditForm, type FleetEditFormProps } from '@tricigo/ui/fleet/FleetEditForm';
+import { FleetRequestForm } from '@tricigo/ui/fleet/FleetRequestForm';
+import { ServiceTypeCard } from '@tricigo/ui/ServiceTypeCard';
+import { SkeletonBalance, SkeletonCard } from '@tricigo/ui/Skeleton';
+import { SubmitPoiSheet } from '@tricigo/ui/SubmitPoiSheet';
 import {
   allClasses,
   backgroundBehind,
+  classesOf,
   compileNativewind,
   contrast,
   hex,
+  over,
   paints,
   parseColor,
   textColor,
@@ -38,11 +50,13 @@ import {
   type Rgba,
 } from './support/nativewindColors';
 
-vi.mock('react-native', async (importOriginal) =>
-  (await import('./support/nativewindColors')).classNameRecorder(await importOriginal<Record<string, unknown>>()),
-);
+// The screen-test stubs are always light; these surfaces are about the dark theme,
+// where react-native and NativeWind both answer dark.
+vi.mock('react-native', async (importOriginal) => ({
+  ...(await import('./support/nativewindColors')).classNameRecorder(await importOriginal<Record<string, unknown>>()),
+  useColorScheme: () => 'dark',
+}));
 
-// The screen-test stub is always light; these surfaces are about the dark theme.
 vi.mock('nativewind', () => ({
   useColorScheme: () => ({ colorScheme: 'dark', setColorScheme: () => undefined, toggleColorScheme: () => undefined }),
   cssInterop: <T,>(component: T) => component,
@@ -93,7 +107,8 @@ function worstContrast(el: HTMLElement, nw: NativewindResolver) {
   if (!text) throw new Error(`«${el.textContent}» has no color`);
   return PAGES.map((page) => {
     const bg = backgroundBehind(el, nw, 'dark', page);
-    return { ratio: contrast(text.color, bg), why: `${hex(text.color)} (${text.from}) on ${hex(bg)}` };
+    const ink = over(text.color, bg);
+    return { ratio: contrast(ink, bg), why: `${hex(ink)} (${text.from}) on ${hex(bg)}` };
   }).reduce((a, b) => (b.ratio < a.ratio ? b : a));
 }
 
@@ -202,5 +217,171 @@ describe('sheets in the dark theme', () => {
     const nw = await compiled(document.body);
     const m = worstContrast(getByText('Texto del viaje'), nw);
     expect(m.ratio, m.why).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+/** The texts under `root`: the elements that hold a text node of their own. */
+function textsIn(root: Element): HTMLElement[] {
+  return [root, ...root.querySelectorAll('*')].filter((el): el is HTMLElement =>
+    Array.from(el.childNodes).some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim()),
+  );
+}
+
+/** Every text under `root` reads at 4.5:1 or more. */
+function expectReadable(root: Element, nw: NativewindResolver) {
+  const texts = textsIn(root);
+  expect(texts.length).toBeGreaterThan(0);
+  for (const el of texts) {
+    const m = worstContrast(el, nw);
+    expect(m.ratio, `«${el.textContent}»: ${m.why}`).toBeGreaterThanOrEqual(4.5);
+  }
+}
+
+/** The element under `root`, or `root`, that paints the background. */
+function faceOf(root: HTMLElement, nw: NativewindResolver): HTMLElement {
+  const face = [root, ...Array.from(root.querySelectorAll<HTMLElement>('*'))].find((el) =>
+    paints(el, 'backgroundColor', nw, 'dark'),
+  );
+  if (!face) throw new Error(`«${root.textContent}» paints no background`);
+  return face;
+}
+
+const FLEET: DriverFleet = {
+  id: '33333333-3333-4333-8333-333333333333',
+  corporate_account_id: '44444444-4444-4444-8444-444444444444',
+  name: 'TaxiHabana',
+  city: 'La Habana',
+  vehicle_count_estimate: 12,
+  vehicle_types: ['triciclo_basico'],
+  operating_zones: ['Vedado'],
+  estimated_rides_per_day_per_vehicle: 8,
+  operating_hours_start: '06:00:00',
+  operating_hours_end: '22:00:00',
+  notes: null,
+  created_at: '2026-12-01T12:00:00Z',
+  updated_at: '2026-12-01T12:00:00Z',
+};
+
+function renderFleetEdit() {
+  const screen = {
+    view: { kind: 'ready', ownerFleet: { fleet: FLEET, members: [] } },
+    reload: async () => undefined,
+  } as unknown as FleetEditFormProps['screen'];
+  return renderScreen(FleetEditForm, { screen, onBack: () => undefined, onSaved: () => undefined });
+}
+
+function renderFleetRequest() {
+  return renderScreen(FleetRequestForm, { ownerUserId: 'owner', ownerPhone: '', onSubmitted: () => undefined });
+}
+
+// The vehicle types that are not chosen: FLEET has the tricycle, a new request none.
+describe.each([
+  ['edit a fleet', renderFleetEdit, ['Moto', 'Auto', 'Cargo']],
+  ['request a fleet', renderFleetRequest, ['Triciclo', 'Moto', 'Auto', 'Cargo']],
+])('the form to %s in the dark theme', (_name, render, unselected) => {
+  it('has navy elev1 vehicle chips with the brand border, and their text reads', async () => {
+    const { container } = await render();
+    const nw = await compiled(container);
+    for (const label of unselected) {
+      const chip = getByText(label).closest<HTMLElement>('[role="checkbox"]')!;
+      expectColor(paints(faceOf(chip, nw), 'backgroundColor', nw, 'dark'), ELEV1);
+      expectColor(paints(faceOf(chip, nw), 'borderColor', nw, 'dark'), BORDER);
+      expectReadable(chip, nw);
+    }
+  });
+
+  it('has navy elev1 text fields that keep their focus border, and the typed text reads', async () => {
+    const { container } = await render();
+    const nw = await compiled(container);
+    const fields = Array.from(container.querySelectorAll('input'));
+    expect(fields.length).toBeGreaterThanOrEqual(7);
+    for (const field of fields) {
+      const box = field.parentElement!;
+      expectColor(paints(box, 'backgroundColor', nw, 'dark'), ELEV1);
+      expect(classesOf(box)).toContain('focus:border-primary-500');
+      const m = worstContrast(field, nw);
+      expect(m.ratio, m.why).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});
+
+describe('the form to edit a fleet, with errors, in the dark theme', () => {
+  it('marks the field in red on the same navy surface, and the messages read', async () => {
+    const screen = {
+      view: { kind: 'ready', ownerFleet: { fleet: { ...FLEET, name: '', vehicle_types: [] }, members: [] } },
+      reload: async () => undefined,
+    } as unknown as FleetEditFormProps['screen'];
+    const { container } = await renderScreen(FleetEditForm, { screen, onBack: () => undefined, onSaved: () => undefined });
+    await press(getButton(tr('fleet.edit_save', { ns: 'driver' })));
+    const nw = await compiled(container);
+    const box = container.querySelector('input')!.parentElement!;
+    expectColor(paints(box, 'backgroundColor', nw, 'dark'), ELEV1);
+    expect(paints(box, 'borderColor', nw, 'dark')?.from).toBe('border-error');
+    const messages = textsIn(container).filter((el) => classesOf(el).includes('text-error'));
+    // The name, the vehicle types and the line by the button.
+    expect(messages).toHaveLength(3);
+    for (const el of messages) {
+      const m = worstContrast(el, nw);
+      expect(m.ratio, `«${el.textContent}»: ${m.why}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});
+
+describe('the box around each driver of the fleet request in the dark theme', () => {
+  it('has the brand border', async () => {
+    const { container } = await renderFleetRequest();
+    const nw = await compiled(container);
+    let box: Element | null = getByText(tr('fleet.request_driver_row', { ns: 'driver', row: 1 }));
+    while (box && !classesOf(box).includes('border')) box = box.parentElement;
+    expectColor(paints(box!, 'borderColor', nw, 'dark'), BORDER);
+  });
+});
+
+describe('ServiceTypeCard in the dark theme', () => {
+  const props = { slug: 'triciclo_basico', name: 'Triciclo', icon: { uri: 'x' }, priceHint: '~150 CUP', maxPassengers: 2 };
+
+  it('is the navy elev1 card with the brand border when it is not selected, and its text reads', async () => {
+    const { container } = await renderScreen(ServiceTypeCard, props);
+    const nw = await compiled(container);
+    const card = faceOf(container, nw);
+    expectColor(paints(card, 'backgroundColor', nw, 'dark'), ELEV1);
+    expectColor(paints(card, 'borderColor', nw, 'dark'), BORDER);
+    expectReadable(card, nw);
+  });
+
+  it('keeps its orange border when it is selected, and its text reads', async () => {
+    const { container } = await renderScreen(ServiceTypeCard, { ...props, selected: true });
+    const nw = await compiled(container);
+    const card = faceOf(container, nw);
+    expect(paints(card, 'borderColor', nw, 'dark')?.from).toBe('!border-primary-500');
+    expectReadable(card, nw);
+  });
+});
+
+describe('loading cards in the dark theme', () => {
+  it.each([
+    ['SkeletonCard', SkeletonCard],
+    ['SkeletonBalance', SkeletonBalance],
+  ])('%s is the navy elev1 surface, like the card it stands for', async (_name, Skeleton) => {
+    const { container } = await renderScreen(Skeleton);
+    const nw = await compiled(container);
+    expectColor(paints(container.firstElementChild!, 'backgroundColor', nw, 'dark'), ELEV1);
+  });
+});
+
+describe('SubmitPoiSheet in the dark theme', () => {
+  it('draws the location on a navy elev1 box, and it reads', async () => {
+    await renderScreen(SubmitPoiSheet, {
+      visible: true,
+      onClose: () => undefined,
+      lat: 23.1,
+      lng: -82.3,
+      address: 'Calle 23 entre L y M',
+      supabase: { rpc: async () => ({ data: null, error: null }) },
+    });
+    const nw = await compiled(document.body);
+    const box = getByText('Calle 23 entre L y M').parentElement!;
+    expectColor(paints(box, 'backgroundColor', nw, 'dark'), ELEV1);
+    expectReadable(box, nw);
   });
 });

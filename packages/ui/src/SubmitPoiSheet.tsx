@@ -190,7 +190,7 @@ export function SubmitPoiSheet({
         </Text>
 
         {/* Location indicator (read-only) */}
-        <View className="flex-row items-center mb-4 p-3 bg-neutral-100 dark:bg-neutral-800 rounded-xl">
+        <View className="flex-row items-center mb-4 p-3 bg-neutral-100 dark:bg-cuban-dark-elev1 rounded-xl">
           <Ionicons name="location" size={18} color="#FF4D00" />
           <Text className="ml-2 text-xs text-neutral-700 dark:text-neutral-300 flex-1" numberOfLines={2}>
             {address ?? `${lat.toFixed(5)}, ${lng.toFixed(5)}`}
