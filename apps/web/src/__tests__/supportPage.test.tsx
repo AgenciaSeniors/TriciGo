@@ -13,7 +13,7 @@
 // component, shown when there is a session.
 // ============================================================
 
-import type { ReactNode } from 'react';
+import { act, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import { i18n } from '@tricigo/i18n';
@@ -157,5 +157,97 @@ describe('/support in the browser', () => {
     expect(faqsIn(document.body)).toEqual(EXPECTED_FAQS);
     expect(screenText()).toContain('+ Nuevo ticket');
     expect(screenText()).not.toContain('Inicia sesión para ver tus tickets');
+  });
+});
+
+// The title, the contact labels and the questions follow the language the
+// visitor chose (web i18n); only Spanish is the default of the server HTML.
+// The five app questions are the rider app's own en/pt help texts; the two
+// that come from the home FAQ (Spanish only there) are written here.
+const TRANSLATED = {
+  en: {
+    title: 'Support',
+    contact: 'Contact',
+    emailLabel: 'Support email',
+    phoneLabel: 'Phone',
+    contactLink: 'See the contact page',
+    faqTitle: 'Frequently asked questions',
+    home: [
+      {
+        q: 'How do I pay for my ride?',
+        a: 'In cash, with TriciCoin balance or a mix of both. One TriciCoin equals one peso, so what you top up is what it is worth.',
+      },
+      {
+        q: 'Do I need a credit card to ride?',
+        a: 'No. You can pay for your rides in cash, no card needed. If you would rather pay without cash, you top up TriciCoin balance from the app (that top-up is made by card) and the ride is deducted automatically.',
+      },
+    ],
+  },
+  pt: {
+    title: 'Suporte',
+    contact: 'Contato',
+    emailLabel: 'E-mail de suporte',
+    phoneLabel: 'Telefone',
+    contactLink: 'Ver a página de contato',
+    faqTitle: 'Perguntas frequentes',
+    home: [
+      {
+        q: 'Como pago minha viagem?',
+        a: 'Em dinheiro, com saldo TriciCoin ou de forma mista. Um TriciCoin equivale a um peso, então o que você carrega é o que vale.',
+      },
+      {
+        q: 'Preciso de cartão de crédito para viajar?',
+        a: 'Não. Você pode pagar suas viagens em dinheiro, sem cartão. Se preferir pagar sem dinheiro, você carrega saldo TriciCoin pelo app (essa recarga é feita com cartão) e a viagem é descontada automaticamente.',
+      },
+    ],
+  },
+} as const;
+
+function expectedFaqs(lang: 'en' | 'pt'): { q: string; a: string }[] {
+  const t = i18n.getFixedT(lang, 'common');
+  const app = (n: number) => ({ q: t(`profile.faq_q${n}`), a: t(`profile.faq_a${n}`) });
+  const [pay, card] = TRANSLATED[lang].home;
+  return [app(1), app(2), app(3), pay, card, app(8), app(9)];
+}
+
+describe.each(['en', 'pt'] as const)('/support in %s', (lang) => {
+  const words = TRANSLATED[lang];
+
+  beforeEach(async () => {
+    await i18n.changeLanguage(lang);
+  });
+
+  it('translates the title and the contact labels in the server HTML', () => {
+    const root = serverDom();
+    expect(root.querySelector('h1')?.textContent).toBe(words.title);
+    const text = root.textContent ?? '';
+    for (const word of [words.contact, words.emailLabel, words.phoneLabel, words.contactLink, words.faqTitle]) {
+      expect(text).toContain(word);
+    }
+    expect(text).not.toContain('Correo de soporte');
+    expect(text).not.toContain('Ver la página de contacto');
+    // The e-mail and the phone are the same in every language.
+    expect(text).toContain(SUPPORT_EMAIL);
+    expect(text).toContain(CONTACT_PHONE);
+  });
+
+  it('translates the questions and their answers, in order', () => {
+    const faqs = faqsIn(serverDom());
+    expect(faqs).toEqual(expectedFaqs(lang));
+    expect(JSON.stringify(faqs)).not.toContain('¿');
+  });
+});
+
+describe('/support when the visitor switches language in the browser', () => {
+  it('follows the language chosen after the first render', async () => {
+    const backend = installFakeSupabase();
+    backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+    await renderScreen(SupportPage);
+    expect(document.querySelector('h1')?.textContent).toBe('Soporte');
+    await act(async () => {
+      await i18n.changeLanguage('en');
+    });
+    expect(document.querySelector('h1')?.textContent).toBe('Support');
+    expect(faqsIn(document.body)).toEqual(expectedFaqs('en'));
   });
 });
