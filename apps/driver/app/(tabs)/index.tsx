@@ -53,6 +53,7 @@ import { useOverlayBubble } from '@/hooks/useOverlayBubble';
 import { isDriverOverlayAvailable } from '../../modules/driver-overlay';
 import { maybePromptOverlay } from '@/lib/overlayPrompt';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { useOfferPause } from '@/hooks/useOfferPause';
 import { useEmailConfirmation } from '@/hooks/useEmailConfirmation';
 import * as Location from 'expo-location';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -757,6 +758,8 @@ function NativeDriverHomeScreen() {
   // above "Conectarme" (lib/systemDropNotice). Closing it lasts until the next drop.
   const [dismissedDropAt, setDismissedDropAt] = useState<string | null>(null);
   const systemDrop = systemDropNotice(profile, isOnline, serverNowMs(), dismissedDropAt);
+  // 00726 (TG-64): no offers until this time after cancelling a ride.
+  const offerPausedUntil = useOfferPause();
   useEffect(() => {
     let cancelled = false;
     walletService.getConfigValue('driver_whatsapp_group_url')
@@ -1554,6 +1557,7 @@ function NativeDriverHomeScreen() {
         sessionHours={sessionHours}
         whatsappGroupUrl={whatsappBannerDismissed ? null : whatsappGroupUrl}
         systemDropTime={systemDrop ? formatTime(systemDrop.dropAt) : null}
+        offerPauseTime={offerPausedUntil ? formatTime(offerPausedUntil) : null}
         onDismissSystemDrop={() => setDismissedDropAt(systemDrop?.dropAt ?? null)}
         emailNotice={emailNotice}
         onToggleOnline={handleToggleOnline}
