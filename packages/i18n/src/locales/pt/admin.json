@@ -859,7 +859,9 @@
     "sender_user": "Usuário",
     "no_messages": "Sem mensagens ainda.",
     "reply_aria": "Resposta",
-    "sending": "Enviando…"
+    "sending": "Enviando…",
+    "ticket_ride": "Ver a viagem",
+    "ticket_not_found": "Esse ticket não existe mais."
   },
   "audit": {
     "title": "Auditoria",

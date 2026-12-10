@@ -96,7 +96,7 @@ export function RideDetailReadOnly({ rideId }: { rideId: string }) {
             </Field>
             {ride.status === 'canceled' && (
               <Field label={t('panel_view.ride_canceled', { defaultValue: 'Cancelación' })}>
-                {rideCancelSummary(t, ride.canceled_by_role, ride.cancellation_reason)}
+                {rideCancelSummary(t, ride.canceled_by_role, ride.cancellation_reason, ride)}
               </Field>
             )}
           </dl>
