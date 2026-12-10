@@ -3519,6 +3519,10 @@ Cada mañana, cada cuenta con rol de panel (super_admin, admin, marketing) recib
 3. **`sms_log.user_id` es nullable desde 00474** — era NOT NULL y el trigger SOS no lo pasaba → la EF tragaba el error del insert y TODO SMS de SOS quedaba sin auditar. El error solo era visible en los logs de Postgres (`null value in column "user_id"`). Los 3 triggers ahora pasan `user_id`.
 4. **Verificación de entrega**: `sms_log` (envío aceptado) + `sms_deliveries` join por `request_id=twilio_sid` (DLR real) + `net._http_response` (respuesta de la EF). `share_access_log` registra aperturas del link vía RPC `log_share_access` (anon, solo tokens que resuelven).
 5. **E2E de viaje por SQL**: INSERT ride `searching` (respetar fare floor `tg_rides_validate_estimated_fare` — pedía ≥3739 CUP triciclo) + UPDATE walk del FSM (`searching→accepted→driver_en_route→arrived_at_pickup→in_progress→completed`). Los triggers disparan igual que en la app; `enforce_ride_update_columns` se salta con `auth.uid()` NULL. Limpieza: borrar incidents→location_events→snapshots→ride→contacto y `SELECT recompute_user_level(<rider>),(<driver user_id>)` para restaurar contadores de tier.
+6. **Un SMS a terceros nunca lleva texto que escribe el usuario** (00715, TG-51). Hasta la 00715, el SMS de SOS que sale de la base (`notify_trusted_contacts_on_sos`) ponía `users.full_name` entero. `full_name` no tiene límite de largo ni CHECK y lo escribe su dueño, así que una cuenta podía mandar, firmado "TriciGo", su propio texto (un enlace, un pedido de plata) a 5 números que ella eligió, una vez por minuto, y lo pagábamos nosotros.
+   - Desde la 00715 el nombre pasa por `public._third_party_person_name()`, como en los demás SMS a terceros (00635): primera palabra e inicial de la segunda, solo letras. Si no queda ninguna letra, el SMS dice "Un contacto tuyo".
+   - Cuerpo tras la 00715: md5 `4fd3e19c…`, largo 2588 (parche en sitio con verja md5). Una migración que redefina `notify_trusted_contacts_on_sos` parte de este cuerpo y conserva la línea `-- 00715`.
+   - Ensayo: `supabase/tests/00715/run.sh`.
 
 ### Un envío se crea con sus datos en una sola llamada (00733, TG-117)
 
