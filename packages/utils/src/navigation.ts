@@ -181,8 +181,9 @@ export function computeManeuverAlongDistances(
     // there first; if the steps' lengths do not match the line, ahead of the previous
     // maneuver, where the first pass wins.
     let along: number | null = null;
-    const stepM = i > 0 ? steps[i - 1]!.distance_m : 0;
-    if (stepM > 0) {
+    // A step of 0 m counts: a stop's arrival, and the departure right after it.
+    const stepM = i > 0 ? steps[i - 1]!.distance_m : Number.NaN;
+    if (stepM >= 0) {
       const slackM = Math.max(MANEUVER_STEP_SLACK_MIN_M, stepM * MANEUVER_STEP_SLACK_RATIO);
       const near = projectPointOnPolylineWithin(point, polyline, {
         fromM: prev + Math.max(0, stepM - slackM),

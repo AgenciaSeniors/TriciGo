@@ -73,6 +73,7 @@ vi.mock('@tricigo/utils', async (importOriginal) => {
 });
 
 import { haversineDistance } from '@tricigo/utils';
+import Toast from 'react-native-toast-message';
 import { rideService } from '@tricigo/api';
 import { DriverTripView, useActiveTripMapData } from '@/components/DriverTripView';
 import { useDriverRideStore } from '@/stores/ride.store';
@@ -567,6 +568,49 @@ describe('driver trip screen (TG-78)', () => {
     await flush();
     expect(footerText()).toContain(tr('trip.depart_from_stop', { ...D, n: 1 }));
     expect(footerText()).not.toContain(tr('trip.arrive_at_stop', { ...D, n: 1 }));
+  });
+
+  it('a stop added during the ride, before its position is known, does not start the automatic arrival', async () => {
+    const toast = vi.spyOn(Toast, 'show');
+    const reads = holdStopReads();
+    useLocationStore.setState({ ...PICKUP, heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', { pickup_at: new Date().toISOString() }) });
+    await renderScreen(DriverTripView);
+    await act(async () => { reads[0]!([]); });
+    await act(async () => { waypointEvents!.insert(eventStop()); });
+    await flush();
+
+    // The list has not answered: the stop is on screen without a position.
+    expect(footerText()).toContain(tr('trip.arrive_at_stop', { ...D, n: 1 }));
+    expect(toast).not.toHaveBeenCalledWith(expect.objectContaining({ text1: tr('trip.auto_arriving', D) }));
+  });
+
+  it('a finger down on «Llegué a Parada 1» while the arrival lands on its own does not send the departure', async () => {
+    vi.spyOn(rideService, 'getRideWaypoints').mockResolvedValue([listedStop()] as never);
+    const depart = vi.spyOn(rideService, 'departFromWaypoint').mockResolvedValue(undefined as never);
+    useLocationStore.setState({ ...PICKUP, heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', { pickup_at: new Date().toISOString() }) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(footerText()).toContain(tr('trip.arrive_at_stop', { ...D, n: 1 })), WAIT_MS);
+
+    const button = getButton(tr('trip.arrive_at_stop', { ...D, n: 1 }));
+    const mouse = (type: string) => new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, buttons: type === 'mousedown' ? 1 : 0 });
+    await act(async () => { button.dispatchEvent(mouse('mousedown')); });
+    vi.spyOn(rideService, 'getRideWaypoints').mockResolvedValue([listedStop({ arrived_at: ARRIVED_AT })] as never);
+    await act(async () => { waypointEvents!.update(eventStop({ arrived_at: ARRIVED_AT })); });
+    await waitFor(() => expect(footerText()).toContain(tr('trip.depart_from_stop', { ...D, n: 1 })), WAIT_MS);
+
+    // The finger lifts where it went down.
+    await act(async () => {
+      button.dispatchEvent(mouse('mouseup'));
+      button.dispatchEvent(mouse('click'));
+    });
+    await flush();
+    expect(depart).not.toHaveBeenCalled();
+
+    // A tap on the new button is the departure.
+    await press(getButton(tr('trip.depart_from_stop', { ...D, n: 1 })));
+    expect(depart).toHaveBeenCalledTimes(1);
   });
 
   it('on the map too, an older read of the stops answering late does not bring a finished stop back', async () => {

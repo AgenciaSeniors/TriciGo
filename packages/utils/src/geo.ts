@@ -275,7 +275,19 @@ export interface RouteWindow {
    * is followed on the route instead of read as a detour. Default: never.
    */
   nearM?: number;
+  /**
+   * Where the vehicle had got to along the line. The stretch from `fromM` to a little past
+   * it is looked at first, and a point on that stretch is there, even if a later pass over
+   * the same street is nearer: with a fix every few metres, the two passes of a street
+   * differ by less than the GPS error (TG-78 dispatch review). Default: nothing first.
+   */
+  lastM?: number;
 }
+
+/** How far past `lastM` a vehicle can be one GPS fix later. */
+const ROUTE_NEXT_FIX_M = 60;
+/** A point this near to the stretch around `lastM` is on it: GPS error plus a carriageway. */
+const ROUTE_SAME_PASS_M = 15;
 
 /**
  * projectPointOnPolyline, only over the window (see RouteWindow). A point outside it
@@ -287,6 +299,10 @@ export function projectPointOnPolylineWithin(
   window: RouteWindow = {},
 ): { segmentIndex: number; projectedPoint: GeoPoint; distanceAlongRouteM: number } {
   const fromM = window.fromM ?? 0;
+  if (window.lastM != null && Number.isFinite(window.lastM)) {
+    const next = projectOnPart(point, polyline, fromM, window.lastM + ROUTE_NEXT_FIX_M);
+    if (haversineDistance(point, next.projectedPoint) <= ROUTE_SAME_PASS_M) return next;
+  }
   const inWindow = projectOnPart(point, polyline, fromM, window.toM ?? Number.POSITIVE_INFINITY);
   const nearM = window.nearM;
   if (nearM == null || !(haversineDistance(point, inWindow.projectedPoint) > nearM)) return inWindow;
@@ -294,39 +310,6 @@ export function projectPointOnPolylineWithin(
   return haversineDistance(point, ahead.projectedPoint) < haversineDistance(point, inWindow.projectedPoint)
     ? ahead
     : inWindow;
-}
-
-/** How a vehicle that follows a route is looked for between two fixes (followAlongRoute). */
-export const FOLLOW_ROUTE_BACKTRACK_M = 30;
-export const FOLLOW_ROUTE_LOOKAHEAD_M = 250;
-export const FOLLOW_ROUTE_NEAR_M = 50;
-
-/**
- * Where a vehicle that follows a route is along it, and what is left of the route, given
- * where it was at the last fix on this route (null: none yet). It is looked for from a
- * little behind the last position to a little ahead, so a route that passes a place twice
- * (to a stop and back the same street, a loop that crosses itself) is followed on the
- * pass the vehicle is on; a fix far from that part (a GPS gap, the app in the background)
- * is looked for further on. The passenger's trip progress jumped back to the way out
- * (TG-78 follow-up). What is left is this route's length past that point, never a total
- * from somewhere else.
- */
-export function followAlongRoute(
-  point: GeoPoint,
-  polyline: GeoPoint[],
-  lastAlongM: number | null,
-): { alongM: number; remainingM: number } {
-  const window: RouteWindow = lastAlongM == null || !Number.isFinite(lastAlongM)
-    ? {}
-    : {
-        fromM: Math.max(0, lastAlongM - FOLLOW_ROUTE_BACKTRACK_M),
-        toM: lastAlongM + FOLLOW_ROUTE_LOOKAHEAD_M,
-        nearM: FOLLOW_ROUTE_NEAR_M,
-      };
-  const alongM = projectPointOnPolylineWithin(point, polyline, window).distanceAlongRouteM;
-  let lengthM = 0;
-  for (let i = 0; i < polyline.length - 1; i++) lengthM += haversineDistance(polyline[i]!, polyline[i + 1]!);
-  return { alongM, remainingM: Math.max(0, lengthM - alongM) };
 }
 
 /** projectPointOnPolyline over the part of the line between `fromAlongM` and `toAlongM`. */

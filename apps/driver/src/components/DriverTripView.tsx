@@ -872,6 +872,8 @@ export function DriverTripView() {
   // snap point, and nothing that appears above it (the wait timer, a banner) can
   // move it under a finger. At most one: the main button, or the stop's
   // arrive / depart. A cargo photo step keeps its own sheet in the content.
+  // The stop's two buttons have their own key: as one button that changes, a finger
+  // down on «Llegué» while the arrival landed by itself sent the departure on release.
   const stepAction =
     actionLabel && !(activeTrip.status === 'in_progress' && nextWaypoint) && !needsDeliveryPhoto && !needsPickupPhoto ? (
       <Animated.View style={{ transform: [{ scale: nearDropoff ? pulseAnim : 1 }] }}>
@@ -887,6 +889,7 @@ export function DriverTripView() {
       </Animated.View>
     ) : activeTrip.status === 'in_progress' && nextWaypoint && !isAtWaypoint ? (
       <Button
+        key={`arrive-${nextWaypoint.id}`}
         title={t('trip.arrive_at_stop', { n: nextWaypoint.sort_order })}
         variant="outline"
         size="lg"
@@ -897,6 +900,7 @@ export function DriverTripView() {
       />
     ) : activeTrip.status === 'in_progress' && isAtWaypoint && nextWaypoint ? (
       <Button
+        key={`depart-${nextWaypoint.id}`}
         title={t('trip.depart_from_stop', { n: nextWaypoint.sort_order })}
         size="lg"
         fullWidth

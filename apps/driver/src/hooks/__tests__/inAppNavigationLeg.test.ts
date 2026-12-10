@@ -155,7 +155,9 @@ let container: HTMLDivElement;
 let latest: UseInAppNavigationReturn;
 let position: GeoPoint | null = at(-82.38);
 
+let renders = 0;
 function Harness() {
+  renders += 1;
   latest = useInAppNavigation(position, true);
   return null;
 }
@@ -383,6 +385,55 @@ describe('a route that crosses itself (TG-78 cross-review)', () => {
     expect(latest.remainingDistance_m).toBeGreaterThan(960);
     expect(latest.remainingDistance_m).toBeLessThan(1020);
     expect(fetchNavigationRoute).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('at the spacing of a real trip (a GPS fix every few metres)', () => {
+  // 1 m of longitude at this latitude.
+  const M = 0.001 / 102.4;
+
+  it.each([4, 8, 16, 25])('a turnaround with no maneuver, a fix every %d m: followed back to the end', async (gap) => {
+    await act(async () => { void latest.startNavigation(at(-82.379), [], { leg: 'dropoff' }); });
+    await answer(0, backToCornerRoute());
+
+    // 307.2 m out to C, then 204.8 m back to the corner.
+    for (let driven = gap; driven < 490 && latest.isNavigating; driven += gap) {
+      const east = driven <= 307.2 ? driven : 614.4 - driven;
+      await moveTo(at(-82.38 + east * M));
+      // Right after the turnaround both passes are the same place within the backtrack.
+      expect(Math.abs(latest.remainingDistance_m - (512 - driven)), `at ${driven} m`).toBeLessThanOrEqual(65);
+    }
+    for (const east of [125, 115, 105, 102.4]) await moveTo(at(-82.38 + east * M));
+    expect(latest.isNavigating).toBe(false);
+    expect(fetchNavigationRoute).toHaveBeenCalledTimes(1);
+  });
+
+  it('on the way out, a fix nearer to the way back of the same street stays on the way out', async () => {
+    // The way back is drawn 5.5 m north of the way out (two carriageways).
+    const NORTH = LAT + 0.00005;
+    const route: NavigationRouteResult = {
+      ...outAndBackRoute(),
+      coordinates: [[LAT, -82.38], [LAT, -82.379], [LAT, -82.378], [NORTH, -82.378], [NORTH, -82.379], [NORTH, -82.38]],
+    };
+    await act(async () => { void latest.startNavigation(at(-82.38), [], { leg: 'dropoff' }); });
+    await answer(0, route);
+
+    for (let east = 8; east <= 120; east += 8) {
+      // 4.4 m north of the way out: 1.1 m from the way back.
+      await moveTo({ latitude: LAT + 0.00004, longitude: -82.38 + east * M });
+      expect(latest.currentStepIndex, `at ${east} m`).toBe(0);
+      expect(latest.remainingDistance_m, `at ${east} m`).toBeGreaterThan(280);
+    }
+  });
+
+  it('a fix along a step draws the screen once', async () => {
+    await act(async () => { void latest.startNavigation(PICKUP, [], { leg: 'pickup' }); });
+    await answer(0, eastRoute());
+    await moveTo(at(-82.3798));
+    renders = 0;
+    await moveTo(at(-82.3797));
+    await moveTo(at(-82.3796));
+    expect(renders).toBe(2);
   });
 });
 

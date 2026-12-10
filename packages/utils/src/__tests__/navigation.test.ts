@@ -229,6 +229,24 @@ describe('computeManeuverAlongDistances', () => {
     expect(along[2]).toBeLessThan(520);
   });
 
+  it('leaving a stop: the departure is at the stop, not on a later pass by it', () => {
+    // A stop ends with an arrival of 0 m and the next leg departs from the same point. The
+    // street comes back past it on a line 3.3 m north, nearer to the departure's point.
+    const pastAgain: [number, number][] = [
+      [23.13, -82.380], [23.13, -82.379], [23.13, -82.377], [23.13003, -82.377], [23.13003, -82.379], [23.13003, -82.380],
+    ];
+    const steps: NavigationStep[] = [
+      mk({ maneuver_type: 'depart', distance_m: 102.4, maneuver_location: [23.13, -82.380] }),
+      mk({ maneuver_type: 'arrive', distance_m: 0, maneuver_location: [23.13, -82.379] }),
+      mk({ maneuver_type: 'depart', distance_m: 515, maneuver_location: [23.13002, -82.379] }),
+      mk({ maneuver_type: 'arrive', distance_m: 0, maneuver_location: [23.13003, -82.380] }),
+    ];
+    const along = computeManeuverAlongDistances(pastAgain, steps);
+    expect(along[1]).toBeCloseTo(102.4, 0);
+    expect(along[2]).toBeCloseTo(102.4, 0);
+    expect(along[3]).toBeGreaterThan(610);
+  });
+
   it('without step lengths, the next pass after the previous maneuver', () => {
     const loopBack: [number, number][] = [
       [23.13, -82.380], [23.13, -82.379], [23.13, -82.378], [23.13, -82.377], [23.13, -82.378], [23.13, -82.379],
