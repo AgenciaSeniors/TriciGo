@@ -6,6 +6,7 @@ import type { Ride } from '@tricigo/types';
 import { logger } from '@tricigo/utils';
 import { serverNowMs } from '@tricigo/api/serverClock';
 import { decideIncomingOffer } from '@/utils/incomingOffer';
+import { isStatusAhead } from '@/utils/tripStatusOrder';
 
 /** Ride with a local timestamp for TTL expiry */
 type TimestampedRide = Ride & { _receivedAt: number };
@@ -35,12 +36,22 @@ interface DriverRideState {
   activeTrip: Ride | null;
   /**
    * The greatest ride version (rides.version, 00731) applied from a snapshot of a ride that was
-   * active for this driver. It never goes down, also when the trip leaves the screen. A snapshot of
-   * another ride is put on screen only if it is active for this driver and newer than this (TG-96).
-   * Snapshots of rides that are no longer the driver's do not count: a ride keeps taking versions
-   * after it leaves him (a dispute on a completed ride, the rider's heartbeat on a released one).
+   * active for this driver, since the app last took a trip off the screen; -1 when there is none
+   * (rides not written since 00731 are at version 0). A snapshot of another ride is put on screen
+   * only if it is active for this driver and newer than this (TG-96). Snapshots of rides that are no
+   * longer the driver's do not count: a ride keeps taking versions after it leaves him (a dispute on
+   * a completed ride, the rider's heartbeat on a released one).
+   * It starts over when the app takes the trip off the screen: the epoch drops every answer that
+   * left before, and the same ride may have to come back with the version it had (the driver signed
+   * out and in again in the middle of a trip, or another driver did on this phone).
    */
   lastActiveVersion: number;
+  /**
+   * The trip on screen was put together by the app from an answer that is not the whole row (the
+   * step's own answer brings the status and the version, not driver_arrived_at or pickup_at). The
+   * full row of the same version replaces it.
+   */
+  tripIsPartial: boolean;
   /** Counts the snapshots put on screen (see TripTicket). */
   applySeq: number;
   /** Goes up each time the app takes the trip off the screen itself (reset, a closed summary). */
@@ -77,14 +88,18 @@ interface DriverRideState {
    * The one way a server snapshot of a ride reaches the screen (TG-96). Dropped if the app took the
    * trip off the screen since the request left. Then:
    * - the ride on screen: applied when its version is greater than the screen's (one ride's
-   *   versions follow its commits, under the row lock);
+   *   versions follow its commits, under the row lock), or equal when the screen is partial and this
+   *   is the full row;
    * - another ride, or nothing on screen: applied only when it is active for this driver and its
    *   version is greater than lastActiveVersion. A driver has one active ride at a time, and the
    *   next one is written only after the previous one left him, so between two snapshots taken
    *   while each ride was his the greater version is the later ride.
-   * A snapshot without a version (a server without 00731) is applied as before, only for the epoch.
+   * Without a version on one side (a server without 00731) the ride on screen never goes back to an
+   * earlier status with an answer that travelled while something else reached the screen; another
+   * ride is applied, only for the epoch.
+   * `partial`: the snapshot was put together by the app, not read whole (see tripIsPartial).
    */
-  applyServerTrip: (trip: Ride, ticket: TripTicket) => ApplyOutcome;
+  applyServerTrip: (trip: Ride, ticket: TripTicket, opts?: { partial?: boolean }) => ApplyOutcome;
   /** An empty answer ("no active trip") is news only if nothing was applied or cleared while it travelled. */
   isFreshEmptyAnswer: (ticket: TripTicket) => boolean;
   /** Takes the step button for one action; returns the action's token. */
@@ -115,6 +130,15 @@ function isActiveForDriver(trip: Ride | null | undefined): boolean {
   return !!trip && !!trip.driver_id && DRIVER_ACTIVE_STATUSES.includes(trip.status);
 }
 
+/** The trip at `status` is an earlier state of one that is at `screen`. */
+function isEarlierStatus(status: string, screen: string): boolean {
+  if (!DRIVER_ACTIVE_STATUSES.includes(screen)) return DRIVER_ACTIVE_STATUSES.includes(status);
+  return isStatusAhead(screen, status);
+}
+
+/** lastActiveVersion with nothing applied: below every version, also the 0 of old rows. */
+const NO_VERSION_YET = -1;
+
 /** lastActiveVersion after `trip` reaches the screen. */
 function activeMark(current: number, trip: Ride | null | undefined): number {
   const v = versionOf(trip);
@@ -126,7 +150,8 @@ export const useDriverRideStore = create<DriverRideState>((set, get) => ({
   /** Offers the driver explicitly turned down this session. */
   dismissedRequests: {},
   activeTrip: null,
-  lastActiveVersion: 0,
+  lastActiveVersion: NO_VERSION_YET,
+  tripIsPartial: false,
   applySeq: 0,
   tripEpoch: 0,
   isAdvancing: false,
@@ -236,7 +261,8 @@ export const useDriverRideStore = create<DriverRideState>((set, get) => ({
 
   setActiveTrip: (activeTrip) => set((s) => ({
     activeTrip,
-    lastActiveVersion: activeMark(s.lastActiveVersion, activeTrip),
+    lastActiveVersion: activeTrip ? activeMark(s.lastActiveVersion, activeTrip) : NO_VERSION_YET,
+    tripIsPartial: false,
     applySeq: s.applySeq + 1,
     tripEpoch: activeTrip ? s.tripEpoch : s.tripEpoch + 1,
   })),
@@ -252,33 +278,46 @@ export const useDriverRideStore = create<DriverRideState>((set, get) => ({
     return { epoch: tripEpoch, seq: applySeq };
   },
 
-  applyServerTrip: (trip, ticket) => {
+  applyServerTrip: (trip, ticket, opts) => {
     const s = get();
+    const partial = opts?.partial === true;
     if (ticket.epoch !== s.tripEpoch) {
       logger.info('[DriverRide] dropped an answer that left before the trip left the screen', { ride_id: trip.id });
       return 'stale';
     }
     const version = versionOf(trip);
-    if (version !== null) {
-      const screen = s.activeTrip;
-      if (screen && screen.id === trip.id) {
-        const screenVersion = versionOf(screen);
-        if (screenVersion !== null && version === screenVersion) return 'current';
-        if (screenVersion !== null && version < screenVersion) {
+    const screen = s.activeTrip;
+    if (screen && screen.id === trip.id) {
+      const screenVersion = versionOf(screen);
+      if (version !== null && screenVersion !== null) {
+        if (version === screenVersion && (partial || !s.tripIsPartial)) return 'current';
+        if (version < screenVersion) {
           logger.info('[DriverRide] dropped an older answer', {
             ride_id: trip.id, version, screen_version: screenVersion, status: trip.status,
           });
           return 'stale';
         }
-      } else if (!isActiveForDriver(trip) || version <= s.lastActiveVersion) {
-        logger.info('[DriverRide] dropped an answer about another ride', {
-          ride_id: trip.id, version, last_active: s.lastActiveVersion, status: trip.status,
-          screen_ride_id: screen?.id ?? null,
+      } else if (ticket.seq !== s.applySeq && isEarlierStatus(trip.status, screen.status)) {
+        // No version to compare. A request that left after the last change on screen read the server
+        // after it, so its answer is taken, also backwards (00686); this one left before.
+        logger.info('[DriverRide] dropped an answer behind the screen', {
+          ride_id: trip.id, status: trip.status, screen_status: screen.status,
         });
         return 'stale';
       }
+    } else if (version !== null && (!isActiveForDriver(trip) || version <= s.lastActiveVersion)) {
+      logger.info('[DriverRide] dropped an answer about another ride', {
+        ride_id: trip.id, version, last_active: s.lastActiveVersion, status: trip.status,
+        screen_ride_id: screen?.id ?? null,
+      });
+      return 'stale';
     }
-    set({ activeTrip: trip, lastActiveVersion: activeMark(s.lastActiveVersion, trip), applySeq: s.applySeq + 1 });
+    set({
+      activeTrip: trip,
+      lastActiveVersion: activeMark(s.lastActiveVersion, trip),
+      tripIsPartial: partial,
+      applySeq: s.applySeq + 1,
+    });
     return 'applied';
   },
 
@@ -300,6 +339,7 @@ export const useDriverRideStore = create<DriverRideState>((set, get) => ({
 
   reset: () => set((s) => ({
     incomingRequests: [], activeTrip: null, tripEpoch: s.tripEpoch + 1,
+    lastActiveVersion: NO_VERSION_YET, tripIsPartial: false,
     isAdvancing: false, advanceOwner: s.advanceOwner + 1, isDriverCanceling: false, farPinPrompt: null,
   })),
 }));

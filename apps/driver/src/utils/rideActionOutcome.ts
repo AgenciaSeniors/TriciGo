@@ -1,5 +1,5 @@
-import type { RideStatus } from '@tricigo/types';
-import { isNetworkError } from '@tricigo/utils';
+import type { Ride, RideStatus } from '@tricigo/types';
+import { FINISH_RIDE_RADIUS_M, haversineDistance, isNetworkError, shouldOfferFinishRide } from '@tricigo/utils';
 import { isStatusAhead } from './tripStatusOrder';
 
 /**
@@ -86,10 +86,15 @@ export function acceptErrorCode(err: unknown): string | null {
   return text(record.code) ?? text(record.message);
 }
 
-/** No answer: the line dropped, or one of our time limits ran out. The server may have done it. */
+/**
+ * No answer from the ride's functions: the line dropped, one of our time limits ran out (the server
+ * may have done it), or the API was up without its database (PGRST000 to PGRST003; driver.service
+ * says SERVER_UNAVAILABLE). None of them is a refusal of the action.
+ */
 export function isConnectionFailure(err: unknown): boolean {
   const code = asRecord(err).code;
-  return code === STEP_TIMEOUT_CODE || code === 'FINISH_TIMEOUT' || isNetworkError(err);
+  return code === STEP_TIMEOUT_CODE || code === 'FINISH_TIMEOUT' || code === 'SERVER_UNAVAILABLE'
+    || (typeof code === 'string' && /^PGRST00[0-3]$/.test(code)) || isNetworkError(err);
 }
 
 /** The server already has this step, or a later one: the driver's tap landed. */
@@ -102,4 +107,22 @@ const TERMINAL_STATUSES = new Set(['completed', 'canceled', 'disputed']);
 /** The trip is over: completed, canceled or in dispute. */
 export function isFinishedTripStatus(status: string | null | undefined): boolean {
   return TERMINAL_STATUSES.has(status ?? '');
+}
+
+/**
+ * The driver is at the dropoff, away from the pickup, with the trip still at an earlier step: he made
+ * the trip. "Iniciar viaje" sent from there would set pickup_at at that moment and bill the trip as
+ * waiting (00660). The app offers "Ya terminé el viaje" (00697), which takes the start of the trip
+ * from the GPS trail.
+ */
+export function madeTheTrip(
+  trip: Pick<Ride, 'status' | 'ride_mode' | 'pickup_location' | 'dropoff_location'>,
+  position: { latitude: number | null; longitude: number | null },
+): boolean {
+  const { latitude, longitude } = position;
+  if (latitude === null || longitude === null || !trip.pickup_location) return false;
+  const driver = { latitude, longitude };
+  return shouldOfferFinishRide({
+    status: trip.status, rideMode: trip.ride_mode, driver, dropoff: trip.dropoff_location ?? null,
+  }) && haversineDistance(driver, trip.pickup_location) > FINISH_RIDE_RADIUS_M;
 }

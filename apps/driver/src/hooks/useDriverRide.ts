@@ -30,6 +30,7 @@ import {
   describeError,
   isConnectionFailure,
   isFinishedTripStatus,
+  madeTheTrip,
   stepLanded,
   withActionTimeout,
 } from '@/utils/rideActionOutcome';
@@ -480,12 +481,17 @@ export function useDriverRideInit() {
           if (useDriverRideStore.getState().isDriverCanceling) return;
           let terminalStatus: string | null = null;
           let cancelReason: string | null = null;
-          let row: Awaited<ReturnType<typeof rideService.getRideWithDriver>> = null;
+          let row: Awaited<ReturnType<typeof driverService.getTripById>> = null;
           try {
-            row = await rideService.getRideWithDriver(localTrip.id);
+            row = await driverService.getTripById(localTrip.id);
             terminalStatus = row?.status ?? null;
             cancelReason = row?.cancellation_reason ?? null;
-          } catch { /* best-effort — treat as gone below */ }
+          } catch (rowErr: unknown) {
+            // A dropped read says nothing about how the trip ended. The next tick asks again:
+            // clearing the screen here hid a completion, with the cash to collect.
+            logger.info('[DriverRide] could not read why the trip left', { ride_id: localTrip.id, error: describeError(rowErr) });
+            return;
+          }
           if (!mounted) return;
           // The row read is a snapshot too: the trip left the screen meanwhile, or the screen already
           // shows this state of it or a newer one, and nothing below applies.
@@ -511,6 +517,7 @@ export function useDriverRideInit() {
             useDriverRideStore.getState().applyServerTrip(
               { ...withServerCompletion(localTrip, row), version: row?.version ?? localTrip.version },
               ticket,
+              { partial: true },
             );
             useDriverRideStore.getState().setFarPinPrompt(null);
             return;
@@ -1033,12 +1040,15 @@ export function useDriverRideActions() {
     // The automatic resend of a dropped step: only while the trip is still where the tap left it.
     // It is silent unless the server takes the step.
     const resend = advOpts?.resend === true;
+    let confirmFar = advOpts?.confirmFar === true;
     if (resend) {
       const pending = getPendingTripStep(profile.id);
       if (!pending || pending.rideId !== activeTrip.id || pending.fromStatus !== activeTrip.status) {
         clearPendingTripStep();
         return;
       }
+      // "El pasajero ya llegó" is sent again as the driver confirmed it (00537).
+      confirmFar = pending.confirmFar === true;
     }
 
     const nextStatus = NEXT_STATUS[activeTrip.status];
@@ -1106,8 +1116,8 @@ export function useDriverRideActions() {
     // found the step there) through the version gate, and says what is on screen: the step's
     // confirmation when the screen shows the step, "Tu viaje se actualizó" when it shows another
     // status (a newer snapshot took it further while the step travelled), nothing on a finished trip.
-    const showServerStep = (serverTrip: Ride) => {
-      useDriverRideStore.getState().applyServerTrip(serverTrip, ticket);
+    const showServerStep = (serverTrip: Ride, opts?: { partial?: boolean }) => {
+      useDriverRideStore.getState().applyServerTrip(serverTrip, ticket, opts);
       const shown = useDriverRideStore.getState().activeTrip;
       if (shown?.id !== activeTrip.id) return;
       if (shown.status === nextStatus) {
@@ -1135,8 +1145,10 @@ export function useDriverRideActions() {
     // TG-96: the step is kept before it is sent, so a process that dies while it travels (or while
     // its read-back does) still sends it again after a restart. It is cleared once the server
     // answers it, refuses it, or the trip is no longer where the tap left it.
-    if (nextStatus !== 'completed') {
-      setPendingTripStep({ driverId: profile.id, rideId: activeTrip.id, fromStatus: activeTrip.status });
+    if (nextStatus !== 'completed' && !resend) {
+      setPendingTripStep({
+        driverId: profile.id, rideId: activeTrip.id, fromStatus: activeTrip.status, ...(confirmFar ? { confirmFar } : {}),
+      });
     }
 
     // Captured outside the try: the far-pin prompt in the catch measures the
@@ -1396,7 +1408,7 @@ export function useDriverRideActions() {
           wait_time_charge_cup: result.wait_time_charge_cup ?? activeTrip.wait_time_charge_cup,
           wait_time_minutes: result.wait_time_minutes ?? activeTrip.wait_time_minutes,
           completed_at: new Date().toISOString(),
-        }, ticket);
+        }, ticket, { partial: true });
         if ((result.wait_time_charge_cup ?? 0) > 0 && result.wait_time_minutes == null) {
           fillWaitMinutes(activeTrip.id);
         }
@@ -1416,7 +1428,7 @@ export function useDriverRideActions() {
           driverLng: tapLng ?? undefined,
           // 00537 far-pin override: only meaningful on arrived_at_destination
           // (the server rejects it elsewhere by design).
-          confirmFar: advOpts?.confirmFar && nextStatus === 'arrived_at_destination',
+          confirmFar: confirmFar && nextStatus === 'arrived_at_destination',
         }), resend ? STEP_RESEND_TIMEOUT_MS : STEP_TIMEOUT_MS);
         // 00537: the override went through — close the modal if it was open.
         if (result?.far_from_pin_override) {
@@ -1440,14 +1452,15 @@ export function useDriverRideActions() {
           return;
         }
         clearMyStep();
-        // The step's own answer, with the version update_ride_status_versioned read after it
-        // (00731; without it, applied as before).
+        // The step's own answer, with the version update_ride_status_versioned read after it (00731).
+        // It does not bring the rest of the row (driver_arrived_at, pickup_at, a fare changed just
+        // before): partial, so the next read of the ride, at the same version, completes it.
         const current = useDriverRideStore.getState().activeTrip;
         showServerStep({
           ...(current?.id === activeTrip.id ? current : activeTrip),
           status: result.ride_status ?? nextStatus,
           version: typeof result.ride_version === 'number' ? result.ride_version : undefined,
-        });
+        }, { partial: true });
       }
     } catch (err: unknown) {
       const errMsg = err instanceof Error ? err.message : String(err);
@@ -1628,11 +1641,18 @@ export function useDriverRideActions() {
 
   // The flush effect's timer and NetInfo listener resend a dropped step through this (TG-96).
   resendStepRef.current = (lineIsBack: boolean) => {
-    if (!profile || !getPendingTripStep(profile.id)) return;
+    const pending = profile ? getPendingTripStep(profile.id) : null;
+    if (!pending) return;
     // After a restart the trip loads from the server a moment later: wait for it, the resend is
     // checked against it.
-    if (!useDriverRideStore.getState().activeTrip) return;
-    if (!lineIsBack && Date.now() - lastTripStepSendAt() < STEP_RESEND_EVERY_MS) return;
+    const trip = useDriverRideStore.getState().activeTrip;
+    if (!trip) return;
+    // The distance in time, in either direction: a phone clock set back an hour (common in Cuba when
+    // the line returns) must not stop the resend for that hour.
+    if (!lineIsBack && Math.abs(Date.now() - lastTripStepSendAt()) < STEP_RESEND_EVERY_MS) return;
+    // "Iniciar viaje" sent from the dropoff would bill the trip as waiting: "Ya terminé el viaje"
+    // is offered there.
+    if (pending.fromStatus === 'arrived_at_pickup' && madeTheTrip(trip, useLocationStore.getState())) return;
     markTripStepSent();
     void advanceStatus({ resend: true });
   };

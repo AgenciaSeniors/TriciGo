@@ -248,6 +248,30 @@ EXCEPTION WHEN OTHERS THEN
   IF SQLERRM NOT LIKE '%Forbidden%' THEN PERFORM rehearsal.fail('W5 an inner error reaches the caller', SQLERRM); END IF;
 END $t$;
 
+-- W6: the version read runs the caller's RLS after the charge. If a policy helper breaks there, the
+-- charge stays and the answer comes back without a version.
+DO $t$
+DECLARE r jsonb; st text;
+BEGIN
+  UPDATE public.rides SET status = 'arrived_at_destination' WHERE id = '00000000-0000-4000-8000-000000000002';
+  EXECUTE $q$CREATE FUNCTION rehearsal.broken_helper() RETURNS boolean LANGUAGE plpgsql AS $h$
+             BEGIN RAISE EXCEPTION 'policy helper broke'; END $h$ $q$;
+  ALTER POLICY r_select ON public.rides USING (rehearsal.broken_helper());
+  PERFORM rehearsal.as_user('authenticated', '00000000-0000-4000-8000-0000000000d1');
+  r := public.complete_ride_and_pay_versioned('00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-0000000000d1', 2500, 600);
+  RESET ROLE;
+  SELECT status::text INTO st FROM public.rides WHERE id = '00000000-0000-4000-8000-000000000002';
+  IF st IS DISTINCT FROM 'completed' THEN PERFORM rehearsal.fail('W6 the charge stays when the version read fails', st); END IF;
+  IF (r->>'final_fare_cup')::int IS DISTINCT FROM 2600 OR r->'ride_version' <> 'null'::jsonb THEN
+    PERFORM rehearsal.fail('W6 the inner answer comes back without a version', r::text);
+  END IF;
+  ALTER POLICY r_select ON public.rides USING (customer_id = (SELECT auth.uid()) OR driver_id = (SELECT auth.uid()));
+  DROP FUNCTION rehearsal.broken_helper();
+EXCEPTION WHEN OTHERS THEN
+  RESET ROLE;
+  PERFORM rehearsal.fail('W6 a broken policy helper does not undo the charge', SQLERRM);
+END $t$;
+
 -- P1: permissions.
 DO $t$
 DECLARE fn text;

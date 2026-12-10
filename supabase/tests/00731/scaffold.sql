@@ -23,6 +23,11 @@ GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
 
 SET ROLE postgres;
 
+-- Production gives every new sequence and table of public to the API roles (pg_default_acl, read on
+-- 2026-09-27): the migration has to take the sequence away from them.
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON SEQUENCES TO anon, authenticated, service_role;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role;
+
 CREATE TYPE public.ride_status AS ENUM (
   'searching', 'accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress',
   'arrived_at_destination', 'completed', 'canceled', 'disputed'
@@ -36,6 +41,7 @@ CREATE TABLE public.rides (
   updated_at timestamptz NOT NULL DEFAULT now(),
   share_token text,
   searching_seen_at timestamptz,
+  vehicle_id uuid,
   touched_by text
 );
 ALTER TABLE public.rides ENABLE ROW LEVEL SECURITY;

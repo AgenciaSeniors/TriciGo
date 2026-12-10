@@ -76,6 +76,22 @@ if [ "$MIG" != none ]; then
     *"V6 "*) ;;
     *) echo "FAIL N3 V6 reports a version trigger that runs before the guard"; neg=1 ;;
   esac
+  # N4 to N6: what the migration stands on. Each refusal leaves nothing behind.
+  refuses() {  # <name> <setup sql> <text of the refusal> [migration file]
+    fresh
+    if [ -n "$2" ]; then db -c "SET ROLE postgres; $2" >/dev/null || { echo "could not set up $1"; exit 2; }; fi
+    out=$(db -1 -c "SET SESSION AUTHORIZATION postgres" -f "${4:-$MIG}" 2>&1 >/dev/null)
+    case "$out" in *"$3"*) ;; *) echo "FAIL $1: ${out:-it applied}"; neg=1 ;; esac
+    left=$(db -c "SELECT count(*) FROM pg_attribute WHERE attrelid = 'public.rides'::regclass AND attname = 'version'")
+    [ "${left//$'\r'/}" = 0 ] || { echo "FAIL $1: the refused migration left rides.version"; neg=1; }
+  }
+  refuses "N4 refuses before 00713" "ALTER TABLE public.rides DROP COLUMN vehicle_id" "apply 00713 first"
+  refuses "N5 refuses when an inner function has another signature" \
+    "DROP FUNCTION public.complete_ride_and_pay(uuid, uuid, integer, integer)" "complete_ride_and_pay(uuid, uuid, integer, integer) does not exist"
+  # With production's default privileges, a copy that does not revoke the sequence is refused.
+  open="$(mktemp)"; grep -v '^REVOKE ALL ON SEQUENCE' "$MIG" > "$open"
+  refuses "N6 refuses to leave the sequence to the clients" "" "clients must not use rides_version_seq" "$open"
+  rm -f "$open"
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1
   [ "$neg" = 0 ] || exit 1
 fi

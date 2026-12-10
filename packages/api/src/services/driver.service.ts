@@ -70,13 +70,22 @@ async function rpcWithVersion(
   versioned: string,
   plain: string,
   args: Record<string, unknown>,
-): Promise<{ data: unknown; error: { message?: string; code?: string; details?: string } | null }> {
+): Promise<{ data: unknown; error: { message?: string; code?: string; details?: string } | null; status?: number }> {
   if (!missingVersionedRpcs.has(versioned)) {
     const res = await supabase.rpc(versioned, args);
     if ((res.error as { code?: string } | null)?.code !== 'PGRST202') return res;
     missingVersionedRpcs.add(versioned);
   }
   return supabase.rpc(plain, args);
+}
+
+/**
+ * The API could not run the call: PostgREST without its database (PGRST000 to PGRST003) or a gateway
+ * with no answer from it (502 to 504, Cloudflare's 520 to 527). Not a refusal of the action.
+ */
+function isServerUnavailable(error: { code?: string }, status: number | undefined): boolean {
+  if (/^PGRST00[0-3]$/.test(error.code ?? '')) return true;
+  return status !== undefined && ((status >= 502 && status <= 504) || (status >= 520 && status <= 527));
 }
 
 /** Test seam: forget which versioned actions the server lacked. */
@@ -740,13 +749,16 @@ export const driverService = {
     // -> driver_gps_status='rider_consented', which update_ride_status_v2 honours.
     // p_confirm_far (00537) is only included when true so builds talking to a
     // backend without the param keep resolving the 5-arg signature.
-    const { data, error } = await rpcWithVersion(supabase, 'update_ride_status_versioned', 'update_ride_status_v2', {
+    const { data, error, status: httpStatus } = await rpcWithVersion(supabase, 'update_ride_status_versioned', 'update_ride_status_v2', {
       p_ride_id: rideId,
       p_new_status: status,
       p_driver_lat: opts?.driverLat ?? null,
       p_driver_lng: opts?.driverLng ?? null,
       ...(opts?.confirmFar ? { p_confirm_far: true } : {}),
     });
+    if (error && isServerUnavailable(error, httpStatus)) {
+      throw new AppError(error.message || 'server unavailable', 'SERVER_UNAVAILABLE', 503);
+    }
     if (error) {
       // 00537: the RPC signals machine-readable outcomes in DETAIL (PostgREST
       // exposes it as error.details): 'too_far_for_bypass' | 'gps_required'.
@@ -931,6 +943,23 @@ export const driverService = {
       .in('status', activeStatuses)
       .order('created_at', { ascending: false })
       .limit(1)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) return null;
+    return transformRideCoordinates(data as Record<string, unknown>);
+  },
+
+  /**
+   * One ride, in any status, in a single request (rideService.getRideWithDriver makes up to four,
+   * one after the other: too many for a read-back with a time limit on a slow line). Null when the
+   * driver cannot read it; a failed read throws.
+   */
+  async getTripById(rideId: string): Promise<Ride | null> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('rides')
+      .select('*')
+      .eq('id', rideId)
       .maybeSingle();
     if (error) throw error;
     if (!data) return null;

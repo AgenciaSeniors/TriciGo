@@ -3,6 +3,7 @@ import {
   acceptErrorCode,
   describeError,
   isConnectionFailure,
+  madeTheTrip,
   stepLanded,
   withActionTimeout,
 } from '../rideActionOutcome';
@@ -59,6 +60,12 @@ describe('isConnectionFailure', () => {
     expect(isConnectionFailure({ code: 'FINISH_TIMEOUT' })).toBe(true);
   });
 
+  it('is true when the API could not run the call', () => {
+    expect(isConnectionFailure({ code: 'SERVER_UNAVAILABLE' })).toBe(true);
+    expect(isConnectionFailure({ code: 'PGRST002', message: 'Could not query the database for the schema cache. Retrying.' })).toBe(true);
+    expect(isConnectionFailure({ code: 'PGRST202', message: 'Could not find the function' })).toBe(false);
+  });
+
   it('is false for a decision the server made', () => {
     expect(isConnectionFailure(new Error('Estás a 900 m del punto de recogida'))).toBe(false);
     expect(isConnectionFailure({ code: '42501', message: 'permission denied' })).toBe(false);
@@ -94,5 +101,25 @@ describe('withActionTimeout', () => {
 
   it('passes the answer through when it comes in time', async () => {
     await expect(withActionTimeout(Promise.resolve(7), 1000)).resolves.toBe(7);
+  });
+});
+
+describe('madeTheTrip', () => {
+  const pickup = { latitude: 23.1352, longitude: -82.3597 };
+  const dropoff = { latitude: 23.1436, longitude: -82.3815 };
+  const trip = { status: 'arrived_at_pickup' as const, ride_mode: 'passenger' as const, pickup_location: pickup, dropoff_location: dropoff };
+
+  it('is true at the dropoff, away from the pickup', () => {
+    expect(madeTheTrip(trip, dropoff)).toBe(true);
+  });
+
+  it('is false at the pickup, on the way, or with no position', () => {
+    expect(madeTheTrip(trip, pickup)).toBe(false);
+    expect(madeTheTrip(trip, { latitude: 23.1390, longitude: -82.3700 })).toBe(false);
+    expect(madeTheTrip(trip, { latitude: null, longitude: null })).toBe(false);
+  });
+
+  it('is false on a round trip that has not left: the dropoff is the pickup', () => {
+    expect(madeTheTrip({ ...trip, dropoff_location: pickup }, pickup)).toBe(false);
   });
 });

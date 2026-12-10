@@ -1500,6 +1500,49 @@ describe('driverService', () => {
     });
   });
 
+  // ==================== a server that cannot run the call (TG-96) ====================
+  describe('updateRideStatus when the API is up without its database, or the gateway has no answer', () => {
+    it.each([
+      [{ data: null, error: { code: 'PGRST002', message: 'Could not query the database for the schema cache. Retrying.' }, status: 503 }],
+      [{ data: null, error: { message: 'error code: 522' }, status: 522 }],
+      [{ data: null, error: { message: '<html>502 Bad Gateway</html>' }, status: 502 }],
+    ])('says SERVER_UNAVAILABLE, not a refusal, and does not try the plain function', async (answer) => {
+      mockRpc.mockResolvedValueOnce(answer);
+      await expect(driverService.updateRideStatus('r-1', 'in_progress')).rejects.toMatchObject({
+        name: 'AppError', code: 'SERVER_UNAVAILABLE',
+      });
+      expect(mockRpc).toHaveBeenCalledTimes(1);
+    });
+
+    it('a refusal keeps its own code and message', async () => {
+      mockRpc.mockResolvedValueOnce({
+        data: null, error: { code: 'P0001', message: 'Estás a 900 m', details: 'too_far_for_bypass' }, status: 400,
+      });
+      await expect(driverService.updateRideStatus('r-1', 'arrived_at_destination')).rejects.toMatchObject({
+        code: 'TOO_FAR_FOR_BYPASS', message: 'Estás a 900 m',
+      });
+    });
+  });
+
+  // ==================== getTripById (TG-96) ====================
+  describe('getTripById', () => {
+    it('reads the ride in one request, in any status', async () => {
+      mockFrom.mockReturnValueOnce(createMockQueryChain({ data: { id: 'r-1', status: 'completed', version: 9 }, error: null }));
+      await expect(driverService.getTripById('r-1')).resolves.toMatchObject({ id: 'r-1', status: 'completed', version: 9 });
+      expect(mockFrom).toHaveBeenCalledTimes(1);
+      expect(mockRpc).not.toHaveBeenCalled();
+    });
+
+    it('null when the driver cannot read it; a failed read throws', async () => {
+      const err = { message: 'TypeError: Network request failed', code: '' };
+      mockFrom
+        .mockReturnValueOnce(createMockQueryChain({ data: null, error: null }))
+        .mockReturnValueOnce(createMockQueryChain({ data: null, error: err }));
+      await expect(driverService.getTripById('r-1')).resolves.toBeNull();
+      await expect(driverService.getTripById('r-1')).rejects.toEqual(err);
+    });
+  });
+
   // ==================== finishRide (00697) ====================
   describe('finishRide', () => {
     it('calls driver_finish_ride_versioned and returns a completed ride', async () => {

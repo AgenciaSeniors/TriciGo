@@ -31,6 +31,8 @@ export interface PendingTripStep {
   fromStatus: RideStatus;
   /** Epoch ms of the tap. */
   at: number;
+  /** "El pasajero ya llegó" (00537): the driver confirmed the arrival far from the pin. */
+  confirmFar?: boolean;
 }
 
 let pending: PendingTripStep | null = null;

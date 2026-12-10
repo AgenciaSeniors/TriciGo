@@ -25,9 +25,10 @@ class is closed in one place.
   `now()`, the start of the transaction, so an older change can commit later with a lower value.
 - `update_ride_status_versioned`, `driver_finish_ride_versioned` and `complete_ride_and_pay_versioned`
   (SECURITY INVOKER, plpgsql) call the inner functions unchanged and return their answer plus
-  `ride_version` and `ride_status`, read in a statement after the call, with the caller's RLS.
-- Rehearsal `supabase/tests/00731/`: RED 14 failures, GREEN on a second apply, a negative check of the
-  migration's own trigger-order check, and a CRLF copy.
+  `ride_version` and `ride_status`, read in a statement after the call, with the caller's RLS. If that
+  read fails, the action stays and the answer goes without a version.
+- It refuses to run before 00713 (whose backfill would abort once `version` exists) and when one of the
+  three inner functions is missing, has another signature or is closed to `authenticated`.
 
 **App, one gate.**
 - `applyServerTrip(snapshot, ticket)` in the ride store is the one way a server snapshot reaches the
@@ -39,7 +40,7 @@ class is closed in one place.
   - A snapshot of the ride on screen: applied when its version is greater than the screen's.
   - Another ride, or an empty screen: applied only when it is active for this driver (active status,
     `driver_id` set) and its version is greater than `lastActiveVersion`, the greatest version
-    applied from an active snapshot (it never goes down). The global sequence orders two rides
+    applied from an active snapshot since the app last cleared the screen. The global sequence orders two rides
     correctly only through snapshots taken while each was the driver's active ride: he has one at a
     time, and the next one is written only after the previous one left him. A ride keeps taking
     versions after it leaves him (a dispute on a completed ride, the rider's search heartbeat on a
@@ -54,19 +55,44 @@ class is closed in one place.
 - Removed, because the gate covers them: `tripVersion`, `screenIsAhead`, `syncAnswerIsStale`, the
   ahead-only checks in the poll and in `showServerStep`, and the store's 2 s `updated_at` rule.
 - Without 00731 the services get PGRST202 and call the plain functions (once per session); the
-  snapshots then have no version and the gate only checks the epoch, as before.
+  snapshots then have no version, and the gate checks the epoch and, for the ride on screen, does not
+  go back to an earlier status with an answer that travelled while something else reached the screen.
+
+**What the area reviews found (2026-12-09), fixed before the cross-review.** Two read-only reviewers
+(dispatch and money; schema and access) ran on the merge with master. Each case has a test that failed
+before the fix.
+- The step's own answer has the new version but not the rest of the row. The poll then brought the full
+  row with the same version and the gate dropped it: no `driver_arrived_at`, so no wait timer and no
+  "El pasajero no apareció"; no `pickup_at`; an old fare. A snapshot the app puts together is now
+  `partial`, and the full row of the same version replaces it.
+- A trip the app took off the screen without a write on the server (signed out and in again in the
+  middle of the trip, one empty answer, another driver on the phone) never came back, because its
+  version was not greater than the mark; and a ride not written since 00731 (version 0) did not load.
+  The mark now starts over, at -1, on every local clear. The epoch already drops what left before.
+- Without 00731 the app was worse than before the redesign (the ahead-only check was gone): the rule
+  above.
+- "Terminar": the read-back made four requests in a row inside 8 s. It is one now
+  (`driverService.getTripById`). A tap while the automatic resend held the button was lost; it waits.
+- The resend: a phone clock set back stopped it for that time; "El pasajero ya llegó" was sent again
+  without the driver's confirmation; a 503 of the API or the gateway counted as a refusal; "Iniciar
+  viaje" sent from the dropoff billed the trip as waiting.
+- The poll cleared a trip whose final state it could not read, with the cash to collect.
 
 **Tests first.** The three round-5 cases (accept read-back over another ride, a home-screen resend
 freeing the trip screen's button, the app dying during a read-back) were written first and fail on
-788db5bb. The gate's rules have their own tests (`apps/driver/src/stores/__tests__/tripGate.test.ts`,
-5 of 11 fail with the first global mark). Mutations of the gate each leave the suite red: no active
-check for another ride (1 test fails), the mark taken from every snapshot (3), the empty answer
-ignoring applies (1), the ride on screen never stale (7), no epoch (3), no button owner (2).
+788db5bb. The gate's rules have their own tests (`apps/driver/src/stores/__tests__/tripGate.test.ts`).
+Eleven mutations of the gate each leave `tripGate.test.ts` and `driverTripActions.screen.test.tsx` red
+(60 tests): no active check for another ride (1 fails), the mark from every snapshot (2), the empty answer
+ignoring applies (1), the ride on screen never stale (8), no epoch (4), partial ignored (4), a partial over
+the full row (1), the mark kept on a clear (2), the mark starting at 0 (1), no rule without versions (3), no
+button owner (2).
 
 **Rehearsal.** `supabase/tests/00731/` runs the 00634 guard as in production: a client's raw update
 that sends `version` gets `ride_column_via_rpc`; the customer's `share_token` update still works
 because the version trigger runs after the guard (N3 shows the check sees the order);
-`touch_searching_ride` and service-role updates take a version.
+`touch_searching_ride` and service-role updates take a version. W6 breaks a policy helper and shows
+the charge stays. N4 to N6 show the refusals: before 00713, without an inner function, and with the
+sequence left to the clients under production's default privileges.
 
 The sections below describe the first design; where they mention `tripVersion`, `screenIsAhead` or
 `syncAnswerIsStale`, the gate above replaced them.
@@ -111,7 +137,8 @@ Pure helpers, with unit tests:
 
 - `describeError(err)`: a one-line string for the log from an `Error`, a PostgREST error object (`message`, `code`, `details`, `hint`) or anything else. Never `[object Object]`.
 - `acceptErrorCode(err)`: the business code of an accept refusal (`ride_already_taken`, `insufficient_balance`, …), or `null`. An empty `code` is not a code.
-- `isConnectionFailure(err)`: `isNetworkError(err)` or one of our own timeouts.
+- `isConnectionFailure(err)`: `isNetworkError(err)`, one of our own timeouts, or the API without its database.
+- `madeTheTrip(trip, position)`: the driver is at the dropoff, away from the pickup, at an earlier step.
 - `withActionTimeout(promise, ms, code)`: rejects with `{ code }` after `ms`, like `withFinishTimeout`.
 - `stepLanded(serverStatus, nextStatus)`: true when the server is at `nextStatus` or past it.
 - `STEP_TIMEOUT_MS = 20_000`, `REREAD_TIMEOUT_MS = 8_000`, `ACCEPT_REREAD_TIMEOUT_MS = 5_000`.
@@ -186,7 +213,7 @@ Each one fails without the change, except the accept double tap (point 4 already
 
 - TG-96 points 5 to 14 and TG-78 (distances and notices on the trip screen): left in Jira as the next step.
 - Points 15 and 16 (cancel) are TG-64, PR #1376. Points 17 to 20 (home and offer card) are other tasks.
-- No SQL change: migration 00731 stays free.
+- The time a trip started when its "Iniciar viaje" reaches the server late, with the driver already on the way: the server sets `pickup_at` when it arrives. Taking it from the GPS trail, as `driver_finish_ride` does, is a server change of its own.
 
 ## How to validate
 

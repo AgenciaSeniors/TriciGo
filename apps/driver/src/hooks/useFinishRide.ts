@@ -30,9 +30,11 @@ export function useFinishRide() {
   // Only the driver's own request: a background poll in flight must not swallow a tap on the
   // banner (seen on the emulator, where a poll took 16 s and the first tap did nothing).
   const tapInFlightRef = useRef(false);
-  // A tap that arrives while a background poll is in flight runs right after it.
+  // A tap that arrives while a background poll is in flight, or while a step travels (the automatic
+  // resend of a dropped one holds the button up to 10 s), runs right after it.
   // Tied to the ride it was tapped on: it never runs against another ride.
   const queuedRef = useRef<{ rideId: string; cashFallback: boolean } | null>(null);
+  const runQueuedRef = useRef<() => void>(() => {});
   const mountedRef = useRef(true);
   const closedRideRef = useRef<string | null>(null);
 
@@ -68,7 +70,7 @@ export function useFinishRide() {
   const finishWith = useCallback(async (cashFallback: boolean, fromPoll = false) => {
     const local = useDriverRideStore.getState().activeTrip;
     const state = useDriverRideStore.getState();
-    if (!local || state.isAdvancing || state.isDriverCanceling
+    if (!local || state.isDriverCanceling
         || ['completed', 'canceled', 'disputed'].includes(local.status)) {
       // A queued tap that finds the ride already closed must not leave the buttons busy.
       if (!fromPoll && !inFlightRef.current) {
@@ -77,7 +79,7 @@ export function useFinishRide() {
       }
       return;
     }
-    if (inFlightRef.current) {
+    if (inFlightRef.current || state.isAdvancing) {
       if (!fromPoll) {
         queuedRef.current = { rideId: local.id, cashFallback };
         tapInFlightRef.current = true;
@@ -97,7 +99,7 @@ export function useFinishRide() {
     const ticket = useDriverRideStore.getState().tripTicket();
     // The ride is completed on the server: from the RPC's answer, or from the read-back below.
     const showCompleted = (completed: typeof local) => {
-      useDriverRideStore.getState().applyServerTrip(completed, ticket);
+      useDriverRideStore.getState().applyServerTrip(completed, ticket, { partial: true });
       const shown = useDriverRideStore.getState().activeTrip;
       // Something newer than this answer is on screen (it never moves the screen back).
       if (shown?.id !== local.id || shown.status !== 'completed') return;
@@ -118,9 +120,9 @@ export function useFinishRide() {
      * a second driver_finish_ride on a completed ride would answer ride_changed, never charge.
      */
     const settleFromServer = async (): Promise<boolean> => {
-      let row: Awaited<ReturnType<typeof rideService.getRideWithDriver>> = null;
+      let row: Awaited<ReturnType<typeof driverService.getTripById>> = null;
       try {
-        row = await withActionTimeout(rideService.getRideWithDriver(local.id), REREAD_TIMEOUT_MS);
+        row = await withActionTimeout(driverService.getTripById(local.id), REREAD_TIMEOUT_MS);
       } catch (rereadErr: unknown) {
         console.warn('[FinishRide] read-back failed:', describeError(rereadErr));
         return false;
@@ -238,19 +240,26 @@ export function useFinishRide() {
       inFlightRef.current = false;
       if (!fromPoll) tapInFlightRef.current = false;
       if (mountedRef.current && !fromPoll) setBusy(false);
-      const queued = queuedRef.current;
-      queuedRef.current = null;
-      if (queued && mountedRef.current
-          && useDriverRideStore.getState().activeTrip?.id === queued.rideId) {
-        void finishWithRef.current(queued.cashFallback, false);
-      } else if (queued) {
-        tapInFlightRef.current = false;
-        if (mountedRef.current) setBusy(false);
-      }
+      runQueuedRef.current();
     }
   }, []);
-  const finishWithRef = useRef(finishWith);
-  finishWithRef.current = finishWith;
+  runQueuedRef.current = () => {
+    const queued = queuedRef.current;
+    if (!queued) return;
+    queuedRef.current = null;
+    if (mountedRef.current && useDriverRideStore.getState().activeTrip?.id === queued.rideId) {
+      void finishWith(queued.cashFallback, false);
+    } else {
+      tapInFlightRef.current = false;
+      if (mountedRef.current) setBusy(false);
+    }
+  };
+
+  // The step that held the button is done: the tap that waited for it goes now.
+  const isAdvancing = useDriverRideStore((s) => s.isAdvancing);
+  useEffect(() => {
+    if (!isAdvancing && !inFlightRef.current) runQueuedRef.current();
+  }, [isAdvancing]);
 
   useEffect(() => {
     if (phase !== 'awaiting_rider') return;

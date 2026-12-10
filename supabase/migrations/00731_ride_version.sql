@@ -26,11 +26,48 @@
 --    return, plus ride_version and ride_status read in the same transaction, in a statement after
 --    the inner call so the read sees its update. They are SECURITY
 --    INVOKER: the row is read with the caller's RLS, so a wrapper never shows a ride the caller
---    cannot read (an inner refusal returned as jsonb gets null there). The inner bodies are not
---    touched. Until this migration is applied the app gets PGRST202 and falls back to the inner
---    function, reading the ride once to learn its version.
+--    cannot read (an inner refusal returned as jsonb gets null there). Reading the version never
+--    undoes the action: if that read fails, the answer goes without a version. The inner bodies are
+--    not touched. Until this migration is applied the app gets PGRST202 and calls the inner function;
+--    its answer has no version.
+--
+-- Order: after 00713. Its backfill compares every ride before and after its UPDATE, and with this
+-- trigger that UPDATE also moves version, so 00713 would abort.
+-- A migration that changes the signature of one of the three inner functions changes its wrapper too.
 
 SET lock_timeout = '5s';
+
+-- 0. What this migration stands on -----------------------------------------------------------------
+
+DO $before$
+DECLARE
+  v_fn text;
+  v_proc regprocedure;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_attribute
+                 WHERE attrelid = 'public.rides'::regclass AND attname = 'vehicle_id' AND NOT attisdropped) THEN
+    RAISE EXCEPTION '00731: apply 00713 first (rides.vehicle_id is missing): its backfill aborts once rides.version exists';
+  END IF;
+  -- plpgsql resolves the inner call only when it runs: without this check a live signature that
+  -- differs would leave the migration applied and every trip step failing with 42883.
+  FOREACH v_fn IN ARRAY ARRAY[
+    'public.update_ride_status_v2(uuid, text, double precision, double precision, boolean, boolean)',
+    'public.driver_finish_ride(uuid, text, boolean)',
+    'public.complete_ride_and_pay(uuid, uuid, integer, integer)'
+  ] LOOP
+    v_proc := to_regprocedure(v_fn);
+    IF v_proc IS NULL THEN
+      RAISE EXCEPTION '00731: % does not exist', v_fn;
+    END IF;
+    IF (SELECT p.prorettype FROM pg_proc p WHERE p.oid = v_proc) <> 'jsonb'::regtype THEN
+      RAISE EXCEPTION '00731: % does not return jsonb', v_fn;
+    END IF;
+    IF NOT has_function_privilege('authenticated', v_proc, 'EXECUTE') THEN
+      RAISE EXCEPTION '00731: authenticated cannot run %, and the wrapper runs it as the caller', v_fn;
+    END IF;
+  END LOOP;
+END
+$before$;
 
 -- 1. The version ---------------------------------------------------------------------------------
 
@@ -58,8 +95,7 @@ END
 $f$;
 REVOKE ALL ON FUNCTION public.tg_rides_version() FROM PUBLIC, anon, authenticated, service_role;
 
-DROP TRIGGER IF EXISTS zz_rides_version ON public.rides;
-CREATE TRIGGER zz_rides_version
+CREATE OR REPLACE TRIGGER zz_rides_version
   BEFORE INSERT OR UPDATE ON public.rides
   FOR EACH ROW EXECUTE FUNCTION public.tg_rides_version();
 
@@ -78,7 +114,15 @@ DECLARE
   v_version bigint;
   v_status text;
 BEGIN
-  SELECT r.version, r.status::text INTO v_version, v_status FROM public.rides r WHERE r.id = p_ride_id;
+  -- The read runs the caller's RLS after the ride was already charged or moved. Whatever fails here
+  -- must not undo that: the app then applies the answer without a version.
+  BEGIN
+    SELECT r.version, r.status::text INTO v_version, v_status FROM public.rides r WHERE r.id = p_ride_id;
+  EXCEPTION WHEN OTHERS THEN
+    v_version := NULL;
+    v_status := NULL;
+    RAISE WARNING '_ride_with_version: could not read the ride: % %', SQLSTATE, SQLERRM;
+  END;
   RETURN coalesce(p_result, '{}'::jsonb) || jsonb_build_object('ride_version', v_version, 'ride_status', v_status);
 END
 $f$;
@@ -202,5 +246,7 @@ BEGIN
   END IF;
 END
 $check$;
+
+NOTIFY pgrst, 'reload schema';
 
 RESET lock_timeout;

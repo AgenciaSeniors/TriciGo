@@ -21,7 +21,9 @@ const store = () => useDriverRideStore.getState();
 
 beforeEach(() => {
   store().reset();
-  useDriverRideStore.setState({ lastActiveVersion: 0, applySeq: 0 });
+  // As a fresh app: the store's own initial values.
+  const { lastActiveVersion, applySeq } = useDriverRideStore.getInitialState();
+  useDriverRideStore.setState({ lastActiveVersion, applySeq });
 });
 
 describe('the trip gate (TG-96): one ride is ordered by its own version', () => {
@@ -90,10 +92,91 @@ describe('the trip gate (TG-96): two rides are ordered only while each was activ
     expect(store().applyServerTrip(ride(X, 'accepted', 75), store().tripTicket())).toBe('applied');
   });
 
-  it('a snapshot without a version (server without 00731) is applied, only for the epoch', () => {
+  it('loads an active ride nothing has written since 00731 (version 0) on a fresh app', () => {
+    expect(store().applyServerTrip(ride(X, 'accepted', 0), store().tripTicket())).toBe('applied');
+  });
+
+  it('the same trip comes back with the version it had after the app cleared it', () => {
+    // Signed out and in again in the middle of the trip, or one empty answer: nothing wrote the ride.
+    store().setActiveTrip(ride(X, 'in_progress', 50));
+    store().reset();
+    expect(store().applyServerTrip(ride(X, 'in_progress', 50), store().tripTicket())).toBe('applied');
+    store().setActiveTrip(null);
+    expect(store().applyServerTrip(ride(X, 'in_progress', 50), store().tripTicket())).toBe('applied');
+  });
+
+  it('another driver who signs in on the same phone starts with no mark', () => {
+    const OTHER_DRIVER = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    store().setActiveTrip(ride(X, 'in_progress', 500));
+    store().reset();
+    expect(store().applyServerTrip(ride(Y, 'accepted', 400, OTHER_DRIVER), store().tripTicket())).toBe('applied');
+    expect(store().activeTrip?.id).toBe(Y);
+  });
+});
+
+describe('an answer that is not the whole row (the step\'s own answer) gives way to the row', () => {
+  const partial = { partial: true };
+
+  it('the full row of the same version replaces it, once', () => {
+    store().setActiveTrip(ride(X, 'driver_en_route', 50));
+    store().applyServerTrip(ride(X, 'arrived_at_pickup', 51), store().tripTicket(), partial);
+    const row = { ...ride(X, 'arrived_at_pickup', 51), driver_arrived_at: '2026-12-09T20:00:00Z' } as Ride;
+    expect(store().applyServerTrip(row, store().tripTicket())).toBe('applied');
+    expect(store().activeTrip?.driver_arrived_at).toBe('2026-12-09T20:00:00Z');
+    expect(store().applyServerTrip(row, store().tripTicket())).toBe('current');
+  });
+
+  it('it never replaces the full row of its own version, and older rows stay out', () => {
+    store().setActiveTrip(ride(X, 'driver_en_route', 50));
+    const ticket = store().tripTicket();
+    const row = { ...ride(X, 'arrived_at_pickup', 51), driver_arrived_at: '2026-12-09T20:00:00Z' } as Ride;
+    store().applyServerTrip(row, store().tripTicket());
+    expect(store().applyServerTrip(ride(X, 'arrived_at_pickup', 51), ticket, partial)).toBe('current');
+    expect(store().activeTrip?.driver_arrived_at).toBe('2026-12-09T20:00:00Z');
+
+    store().applyServerTrip(ride(X, 'in_progress', 52), store().tripTicket(), partial);
+    expect(store().applyServerTrip(row, store().tripTicket())).toBe('stale');
+  });
+
+  it('merging local fields keeps it partial', () => {
+    store().setActiveTrip(ride(X, 'arrived_at_destination', 50));
+    store().applyServerTrip(ride(X, 'completed', 51), store().tripTicket(), partial);
+    store().updateActiveTrip({ ...store().activeTrip!, tip_amount: 100 } as Ride);
+    expect(store().applyServerTrip(ride(X, 'completed', 51), store().tripTicket())).toBe('applied');
+  });
+});
+
+describe('a server without 00731: no version on one side', () => {
+  const legacy = (id: string, status: RideStatus) => ({ id, status, driver_id: DRIVER } as unknown as Ride);
+
+  it('an answer that travelled while the screen moved on does not move it back', () => {
+    store().setActiveTrip(legacy(X, 'driver_en_route'));
+    const ticket = store().tripTicket();
+    store().applyServerTrip(legacy(X, 'arrived_at_pickup'), store().tripTicket(), { partial: true });
+    expect(store().applyServerTrip(legacy(X, 'driver_en_route'), ticket)).toBe('stale');
+    expect(store().activeTrip?.status).toBe('arrived_at_pickup');
+
+    const beforeEnd = store().tripTicket();
+    store().applyServerTrip(legacy(X, 'completed'), store().tripTicket(), { partial: true });
+    expect(store().applyServerTrip(legacy(X, 'arrived_at_pickup'), beforeEnd)).toBe('stale');
+  });
+
+  it('an answer of a request that left after the last change is taken, also backwards (00686)', () => {
+    store().setActiveTrip(legacy(X, 'driver_en_route'));
+    expect(store().applyServerTrip(legacy(X, 'accepted'), store().tripTicket())).toBe('applied');
+  });
+
+  it('the same rule when only one side has a version', () => {
+    store().setActiveTrip(ride(X, 'driver_en_route', 50));
+    const ticket = store().tripTicket();
+    store().applyServerTrip(legacy(X, 'arrived_at_pickup'), store().tripTicket(), { partial: true });
+    expect(store().applyServerTrip(ride(X, 'driver_en_route', 50), ticket)).toBe('stale');
+    expect(store().applyServerTrip(ride(X, 'arrived_at_pickup', 51), store().tripTicket())).toBe('applied');
+  });
+
+  it('another ride is taken, only for the epoch', () => {
     store().setActiveTrip(ride(Y, 'accepted', 20));
-    const legacy = { id: X, status: 'accepted', driver_id: DRIVER } as unknown as Ride;
-    expect(store().applyServerTrip(legacy, store().tripTicket())).toBe('applied');
+    expect(store().applyServerTrip(legacy(X, 'accepted'), store().tripTicket())).toBe('applied');
   });
 });
 
