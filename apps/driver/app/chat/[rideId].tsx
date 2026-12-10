@@ -14,7 +14,7 @@ import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService, blockService, incidentService, chatService } from '@tricigo/api';
-import { getQuickRepliesForRole, cubaTimeZone } from '@tricigo/utils';
+import { getQuickRepliesForRole, cubaTimeZone, getRelativeDay } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
 import { useAuthStore } from '@/stores/auth.store';
 import { useChatStore } from '@/stores/chat.store';
@@ -27,27 +27,20 @@ import { ChatInput } from '@/components/chat/ChatInput';
 import { KeyboardAwareView } from '@/components/KeyboardAwareView';
 import { TypingIndicator } from '@/components/chat/TypingIndicator';
 
-/** Group messages by calendar date for date separator rendering. */
-function getDateLabel(dateStr: string): { key: string; isToday: boolean; isYesterday: boolean; dateString: string } {
-  const date = new Date(dateStr);
-  const now = new Date();
-
-  const stripTime = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const dayMs = 86_400_000;
-
-  const today = stripTime(now);
-  const target = stripTime(date);
-
-  const isToday = target === today;
-  const isYesterday = target === today - dayMs;
-  const dateString = date.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
-
-  return { key: `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`, isToday, isYesterday, dateString };
+/**
+ * The Cuba calendar day (YYYY-MM-DD) a message was sent on, for the date
+ * separators. The bubble times are Cuba time, but the separators used the
+ * phone's time zone: on a phone east of Cuba, a message sent at 11:50 p. m. the
+ * day before in Cuba sat under "Hoy" (TG-113). getRelativeDay names the day in
+ * Cuba time too.
+ */
+function cubaDayKey(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-CA', { timeZone: cubaTimeZone(iso) });
 }
 
 export default function ChatScreen() {
   const { rideId } = useLocalSearchParams<{ rideId: string }>();
-  const { t } = useTranslation('driver');
+  const { t, i18n } = useTranslation('driver');
   const user = useAuthStore((s) => s.user);
   const messages = useChatStore((s) => s.messages);
   const remoteTyping = useChatStore((s) => s.remoteTyping);
@@ -82,24 +75,26 @@ export default function ChatScreen() {
 
   /** Build a flat list of items that includes date separators interleaved with messages. */
   type ListItem =
-    | { type: 'date'; key: string; isToday: boolean; isYesterday: boolean; dateString: string }
+    | { type: 'date'; key: string; label: string }
     | { type: 'message'; data: ChatMessage };
 
   const listItems: ListItem[] = useMemo(() => {
     const items: ListItem[] = [];
     let lastDateKey = '';
+    const today = t('notifications.today', { defaultValue: 'Hoy' });
+    const yesterday = t('notifications.yesterday', { defaultValue: 'Ayer' });
 
     for (const msg of messages) {
-      const label = getDateLabel(msg.created_at);
-      if (label.key !== lastDateKey) {
-        items.push({ type: 'date', ...label });
-        lastDateKey = label.key;
+      const key = cubaDayKey(msg.created_at);
+      if (key !== lastDateKey) {
+        items.push({ type: 'date', key, label: getRelativeDay(msg.created_at, today, yesterday, i18n.language) });
+        lastDateKey = key;
       }
       items.push({ type: 'message', data: msg });
     }
 
     return items;
-  }, [messages]);
+  }, [messages, t, i18n.language]);
 
   const handleSend = async (text: string) => {
     if (!text.trim()) return;
@@ -122,7 +117,7 @@ export default function ChatScreen() {
               overflow: 'hidden',
             }}
           >
-            {item.isToday ? 'Hoy' : item.isYesterday ? 'Ayer' : item.dateString}
+            {item.label}
           </Text>
         </View>
       );

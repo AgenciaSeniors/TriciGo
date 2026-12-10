@@ -1,19 +1,25 @@
 // ============================================================
-// Driver chat (app/chat/[rideId].tsx): the state of my message (TG-113).
+// Driver chat (app/chat/[rideId].tsx): the state of my message and the day
+// separators (TG-113).
 //
-// useChat keeps `_pending: true` on a message that has not left the phone
-// (sending, or waiting in the offline queue), but ChatBubble only knew
-// `isRead`: such a message showed the "sent" check. It now shows a clock and
-// says "En cola" until the server row replaces it.
+// 1. useChat keeps `_pending: true` on a message that has not left the phone
+//    (sending, or waiting in the offline queue), but ChatBubble only knew
+//    `isRead`: such a message showed the "sent" check. It now shows a clock
+//    and says "En cola" until the server row replaces it.
+// 2. The bubble times are Cuba time, but the separators used the phone's time
+//    zone and a hardcoded "Hoy"/"Ayer". On a phone outside Cuba, a message sent
+//    before midnight in Cuba landed under "Hoy". The separators now follow
+//    Cuba's calendar day, in the app's language.
 //
 // The screen, useChat and chatService are the real ones, over the fake
 // backend. Only the realtime channels (they need a socket) and NetInfo (so the
 // test can bring the network back) are replaced.
 // ============================================================
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n } from '@tricigo/i18n';
 import { chatService } from '@tricigo/api';
-import { getButton, getField, press, renderScreen, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import {
   emptyRestResponse,
@@ -50,6 +56,7 @@ const DRIVER = {
   email: null,
   avatar_url: null,
 } as const;
+const RIDER_ID = '22222222-2222-4222-8222-222222222222';
 const RIDE_ID = '33333333-3333-4333-8333-333333333333';
 const D = { ns: 'driver' };
 
@@ -138,5 +145,75 @@ describe('driver chat: the state of my message', () => {
     await renderScreen(ChatScreen);
 
     await waitFor(() => expect(deliveryMark(tr('chat.message_read', D))).toBe('Ionicons:checkmark-done'));
+  });
+});
+
+describe('driver chat: day separators follow Cuba\'s calendar', () => {
+  // 2026-12-10 00:30 in Cuba (UTC−4 until 2027-11-07), 13:30 the same day on a phone in Tokyo.
+  const NOW = new Date('2026-12-10T04:30:00Z');
+  const LATE_LAST_NIGHT = '2026-12-10T03:50:00Z'; // Cuba: 9 Dec, 11:50 p. m. Tokyo: 10 Dec.
+  const JUST_NOW = '2026-12-10T04:20:00Z'; // Cuba: 10 Dec, 12:20 a. m.
+  const TWO_DAYS_AGO = '2026-12-08T03:30:00Z'; // Cuba: 7 Dec, 11:30 p. m. Tokyo: 8 Dec.
+
+  let phoneZone: string | undefined;
+  beforeAll(() => {
+    phoneZone = process.env.TZ;
+    process.env.TZ = 'Asia/Tokyo';
+  });
+  afterAll(() => {
+    if (phoneZone === undefined) delete process.env.TZ;
+    else process.env.TZ = phoneZone;
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true, now: NOW });
+    serverMessages = [
+      serverRow('Llegando al Capitolio', { sender_id: RIDER_ID, created_at: TWO_DAYS_AGO }),
+      serverRow('¿Ya viene?', { sender_id: RIDER_ID, created_at: LATE_LAST_NIGHT }),
+      serverRow('Estoy en la puerta', { sender_id: RIDER_ID, created_at: JUST_NOW }),
+    ];
+  });
+
+  /** The text of the separators and messages, in screen order, from the first message on. */
+  async function thread(): Promise<string> {
+    await renderScreen(ChatScreen);
+    const text = await waitFor(() => {
+      const all = screenText();
+      expect(all).toContain('Estoy en la puerta');
+      return all;
+    });
+    return text;
+  }
+
+  it('a message sent before midnight in Cuba is under "Ayer", the next one under "Hoy"', async () => {
+    // The case of the bug: the phone (Tokyo, 12:50 p. m.) puts 11:50 p. m. in Cuba on the same day as now.
+    expect(new Date(LATE_LAST_NIGHT).getHours()).toBe(12);
+    expect(new Date(LATE_LAST_NIGHT).getDate()).toBe(new Date().getDate());
+    const text = await thread();
+    const yesterday = tr('notifications.yesterday', D);
+    const today = tr('notifications.today', D);
+    const cubaShortDate = new Date(TWO_DAYS_AGO).toLocaleDateString('es', {
+      day: 'numeric',
+      month: 'short',
+      timeZone: 'America/Santo_Domingo',
+    });
+
+    const order = [cubaShortDate, 'Llegando al Capitolio', yesterday, '¿Ya viene?', today, 'Estoy en la puerta'].map(
+      (part) => text.indexOf(part),
+    );
+    expect(order.every((at) => at >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(text.split(today).length - 1).toBe(1);
+    expect(text.split(yesterday).length - 1).toBe(1);
+  });
+
+  it('the separators are in the app\'s language', async () => {
+    await i18n.changeLanguage('en');
+    const text = await thread();
+
+    expect(text).toContain('Yesterday');
+    expect(text).toContain('Today');
+    expect(text).not.toContain('Ayer');
+    expect(text).not.toContain('Hoy');
   });
 });
