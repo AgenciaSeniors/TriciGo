@@ -16,6 +16,7 @@ import { formatCUP, cubaTimeZone } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { assistErrorKey } from './assistErrors';
+import { SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
 
 /** A price is only ever shown, proposed or applied together with the type it was quoted for. */
 interface Quote {
@@ -72,7 +73,7 @@ export function AssistServiceChange({ ride, configs, proposalLine, onChanged, di
       ),
     [configs, ride.service_type, ride.passenger_count],
   );
-  const typeName = (slug: string) => configs.find((c) => c.slug === slug)?.name_es ?? slug;
+  const typeName = (slug: string) => configs.find((c) => c.slug === slug)?.name_es ?? labelFor(t, SERVICE_TYPE_LABEL, slug);
   // The quote on screen, only while it is for the type selected now.
   const shownQuote = quote && quote.target === target ? quote : null;
   const closeApply = useCallback(() => setApplyOpen(false), []);
