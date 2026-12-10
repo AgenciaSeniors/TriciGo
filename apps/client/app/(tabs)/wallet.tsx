@@ -789,6 +789,7 @@ function NativeWalletScreen() {
     // Another account starts from nothing: not the previous one's balance or
     // movements, not even as the last ones known.
     appliedSeqRef.current = { balance: 0, movements: 0, receipts: 0 };
+    prevBalanceRef.current = 0;
     setBalanceKind('unknown');
     setTransactions([]);
     setMovementsRead(false);
@@ -804,6 +805,7 @@ function NativeWalletScreen() {
     const stored = await loadLastBalance(userId);
     if (!stored || generation !== queryGenerationRef.current || appliedSeqRef.current.balance > 0) return;
     setBalance((cur) => ({ ...cur, available: stored.available, anchorUsdCents: stored.anchorUsdCents }));
+    setDisplayBalance(stored.available);
     setBalanceKind('cached');
   }, [userId]);
 
@@ -831,6 +833,9 @@ function NativeWalletScreen() {
       ]);
       if (takes('balance')) {
         setBalance(balanceData);
+        // The figure counts up from one balance to the next; the first one is
+        // just shown, without passing through 0.
+        if (prevBalanceRef.current === 0) setDisplayBalance(balanceData.available);
         setBalanceKind('live');
         setAccountId(account?.id ?? null);
         if (rate) setExchangeRate(rate);
@@ -937,7 +942,9 @@ function NativeWalletScreen() {
   // Load the next page on reaching the list end (infinite scroll). The filter
   // chips still filter the already-loaded set client-side, same as web/driver.
   const loadMore = useCallback(async () => {
-    if (!accountId || loadingMore || !hasMore) return;
+    // Not before the first page: an empty list asks for the next one at once, and
+    // its empty answer, being newer, left the first page out (TG-150).
+    if (!accountId || !movementsRead || loadingMore || !hasMore) return;
     const generation = queryGenerationRef.current;
     const seq = ++fetchSeqRef.current;
     setLoadingMore(true);
@@ -960,7 +967,7 @@ function NativeWalletScreen() {
     } finally {
       if (generation === queryGenerationRef.current) setLoadingMore(false);
     }
-  }, [accountId, page, loadingMore, hasMore]);
+  }, [accountId, movementsRead, page, loadingMore, hasMore]);
 
   // Recharge handlers
   const handleRecharge = () => {

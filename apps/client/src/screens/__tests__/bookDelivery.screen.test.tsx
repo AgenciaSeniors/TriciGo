@@ -227,6 +227,8 @@ describe('the delivery form and the keyboard on an iPhone', () => {
       });
       await play('keyboardWillShow');
       expect(getComputedStyle(sheet).bottom).toBe('242px');
+      // Over the address card and the map's buttons (30 at most), not under them.
+      expect(Number(getComputedStyle(sheet).zIndex)).toBeGreaterThan(30);
       await play('keyboardWillHide');
       expect(getComputedStyle(sheet).bottom).toBe('0px');
     } finally {

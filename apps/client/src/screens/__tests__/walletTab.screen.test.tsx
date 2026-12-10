@@ -7,7 +7,7 @@
 // broke "TriciCoin" into "TriciCoi" and "n" (the rest of TG-81).
 // ============================================================
 
-import { act } from 'react';
+import { act, createElement, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
@@ -15,6 +15,22 @@ import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type Fa
 import { setOnlineStatus } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import WalletScreen from '../../../app/(tabs)/wallet';
+
+// The list as iOS plays it: it asks for the next page (onEndReached) as soon as it has nothing to show.
+// react-native-web needs a layout for that, and jsdom has none, so the test calls it.
+type ListProps = {
+  data: unknown[]; keyExtractor: (item: unknown) => string; renderItem: (info: { item: unknown; index: number }) => ReactNode;
+  ListHeaderComponent?: ReactNode; ListEmptyComponent?: ReactNode; onEndReached?: () => void;
+};
+const list = vi.hoisted(() => ({ onEndReached: undefined as undefined | (() => void) }));
+vi.mock('react-native', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  FlatList: ({ data, keyExtractor, renderItem, ListHeaderComponent, ListEmptyComponent, onEndReached }: ListProps) => {
+    list.onEndReached = onEndReached;
+    return createElement('div', null, ListHeaderComponent,
+      data.length ? data.map((item, index) => createElement('div', { key: keyExtractor(item) }, renderItem({ item, index }))) : ListEmptyComponent);
+  },
+}));
 
 vi.mock('@/components/NetopiaCheckout', () => ({
   useNetopiaCheckout: () => ({ present: vi.fn(), prewarm: vi.fn(), checkoutElement: null }),
@@ -89,9 +105,15 @@ describe('the TriciCoin tab without internet', () => {
   it('shows the last balance read on this phone and says so, never an empty history', async () => {
     await AsyncStorage.setItem(`@tricigo/last_balance:${RIDER.id}`, JSON.stringify({ available: 2251, anchorUsdCents: null }));
     goOffline();
+    // Every text that was replaced by another one.
+    const replaced: string[] = [];
+    const watcher = new MutationObserver((records) => records.forEach((r) => replaced.push(r.oldValue ?? '')));
+    watcher.observe(document.body, { subtree: true, characterData: true, characterDataOldValue: true });
 
     await renderScreen(WalletScreen);
     await waitFor(() => expect(screenText()).toContain(LAST_KNOWN));
+    watcher.disconnect();
+    expect(replaced).not.toContain('0 TriciCoin');
 
     expect(screenText()).toMatch(/2[.,]?251 TriciCoin/);
     expect(screenText()).toContain(MOVEMENTS_FAILED);
@@ -113,13 +135,42 @@ describe('the TriciCoin tab without internet', () => {
     await renderScreen(WalletScreen);
     await waitFor(() => expect(screenText()).toContain(MOVEMENTS_FAILED));
 
+    const replaced: string[] = [];
+    const watcher = new MutationObserver((records) => records.forEach((r) => replaced.push(r.oldValue ?? '')));
+    watcher.observe(document.body, { subtree: true, characterData: true, characterDataOldValue: true });
     network = 'up';
     await act(async () => setOnlineStatus(true));
 
     await waitFor(() => expect(screenText()).toMatch(/2[.,]?251 TriciCoin/), 5000);
+    watcher.disconnect();
+    expect(replaced).toContain('—');
+    expect(replaced).not.toContain('0 TriciCoin');
     await waitFor(() => expect(screenText()).not.toContain(MOVEMENTS_FAILED));
+    expect(screenText()).toMatch(/2[.,]?463 TriciCoin/);
     expect(screenText()).not.toContain('Sin datos de saldo');
     expect(screenText()).not.toContain(LAST_KNOWN);
+  }, 30000);
+
+  // Seen on the simulator: the list, empty while the first page was on its way, asked for the second one.
+  // The second came back empty and the first was dropped as older: "No hay movimientos aún".
+  it('a next page asked for before the first one arrives does not hide the movements', async () => {
+    goOffline();
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain(MOVEMENTS_FAILED));
+
+    let answer: (r: Response) => void = () => undefined;
+    const firstPage = new Promise<Response>((resolve) => { answer = resolve; });
+    backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', (req) =>
+      (req.body as { p_offset: number }).p_offset > 0 ? json([]) : firstPage,
+    );
+    network = 'up';
+    await act(async () => setOnlineStatus(true));
+    await waitFor(() => expect(screenText()).not.toContain('Sin datos de saldo'), 5000);
+    await act(async () => list.onEndReached?.());
+    await act(async () => answer(json([RIDE_PAYMENT])));
+
+    await waitFor(() => expect(screenText()).toMatch(/2[.,]?463 TriciCoin/));
+    expect(screenText()).not.toContain(EMPTY_HISTORY);
   }, 30000);
 
   it('"Reintentar" reads it again', async () => {
