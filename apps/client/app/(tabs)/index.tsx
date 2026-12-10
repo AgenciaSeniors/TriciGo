@@ -22,7 +22,7 @@ import * as Notifications from 'expo-notifications';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, blogService, type BlogPost, announcementService, type HomeAnnouncement, exchangeRateService, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
-import { useRideStore } from '@/stores/ride.store';
+import { isSelectedFarePending, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { useNotificationStore } from '@/stores/notification.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { useRideActions } from '@/hooks/useRide';
@@ -3288,14 +3288,14 @@ function SelectingView({ openPicker }: {
     removeWaypoint,
     updateWaypoint,
     isLoading,
-    isFareEstimating,
-    isComparingFares,
+    pendingFares,
     error,
     promoCode,
     promoResult,
     setPromoCode,
     fareEstimate,
   } = useRideStore();
+  const isFareEstimating = useRideStore(isSelectedFarePending);
   const { requestEstimate, refreshEstimate, confirmRide, validatePromo, validatingPromo } = useRideActions();
   const { card: motoCard, setWaitlist: setMotoWaitlist } = useMotoDeportivaStatus(true);
   // "Avísame": ask for push permission only while it is still undetermined
@@ -3809,6 +3809,9 @@ function SelectingView({ openPicker }: {
   // TG-79: a destination and no pickup (GPS off, permission denied, no fix
   // yet). The pickup is what is missing, so it is marked and asked for.
   const pickupMissing = !draft.pickup && !!draft.dropoff;
+  const choosePickupText = isDelivery
+    ? t('ride.choose_pickup_delivery', { defaultValue: 'Elige dónde recogemos el paquete' })
+    : t('ride.choose_pickup', { defaultValue: 'Elige dónde te recogemos' });
   // TG-83: a trip shorter than the minimum gets no price. Say so, never
   // "No pudimos calcular la tarifa" next to cards without a price.
   const tooClose = isTooCloseToRide(draft.pickup?.location, draft.dropoff?.location);
@@ -3818,7 +3821,7 @@ function SelectingView({ openPicker }: {
     hasDropoff: !!draft.dropoff,
     tooClose,
     hasEstimate: !!selectedEstimate,
-    estimating: isFareEstimating || (!selectedEstimate && isComparingFares),
+    estimating: isFareEstimating,
     isDelivery,
     deliveryComplete: isDeliveryDraftComplete(draft.delivery),
   });
@@ -3940,7 +3943,7 @@ function SelectingView({ openPicker }: {
                 <View style={{ flex: 1 }}>
                   <Text variant="body" numberOfLines={1} style={{ color: draft.pickup?.address ? colors.neutral[900] : pickupMissing ? colors.primary[700] : colors.neutral[400] }}>
                     {draft.pickup?.address || (pickupMissing
-                      ? t('ride.choose_pickup', { defaultValue: 'Elige dónde te recogemos' })
+                      ? choosePickupText
                       : t('ride.enter_pickup', { defaultValue: 'Punto de recogida' }))}
                   </Text>
                   {adjusting === 'pickup' && (
@@ -4142,7 +4145,7 @@ function SelectingView({ openPicker }: {
       {!searchingField && pickupMissing && (
         <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: tokens.bg.elev1, borderTopLeftRadius: 20, borderTopRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, paddingHorizontal: 16, paddingTop: 20, paddingBottom: insets.bottom + 16 }}>
           <Text variant="h4" accessibilityRole="header">
-            {t('ride.choose_pickup', { defaultValue: 'Elige dónde te recogemos' })}
+            {choosePickupText}
           </Text>
           <Text variant="body" color="secondary" accessibilityLiveRegion="polite" style={{ marginTop: 4, marginBottom: 16 }}>
             {t('ride.choose_pickup_hint', { defaultValue: 'Con el punto de recogida te mostramos los vehículos y sus precios.' })}
@@ -4243,7 +4246,7 @@ function SelectingView({ openPicker }: {
                           <Text variant="caption" color="tertiary">{t('delivery.price_by_vehicle', { defaultValue: 'Según vehículo' })}</Text>
                         ) : null}
                       </>
-                    ) : !tooClose && (isFareEstimating || isComparingFares) ? (
+                    ) : !tooClose && pendingFares.includes(selectedFareSlug({ serviceType: slug, delivery: draft.delivery })) ? (
                       <ActivityIndicator
                         size="small"
                         color={colors.brand.orange}
@@ -4718,7 +4721,8 @@ function ReviewingView() {
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const mode: 'light' | 'dark' = resolvedScheme;
   const tokens = mode === 'dark' ? cubanDark : cubanLight;
-  const { draft, fareEstimate, allFareEstimates, setFlowStep, setServiceType, isLoading, isFareEstimating, error, promoCode, promoResult, setPromoCode, setInsurance, setRidePreferences, setShareRide } = useRideStore();
+  const { draft, fareEstimate, allFareEstimates, setFlowStep, setServiceType, isLoading, error, promoCode, promoResult, setPromoCode, setInsurance, setRidePreferences, setShareRide } = useRideStore();
+  const isFareEstimating = useRideStore(isSelectedFarePending);
   const setPickupNotes = useRideStore((s) => s.setPickupNotes);
   const setDropoffNotes = useRideStore((s) => s.setDropoffNotes);
   const [reviewDetailsTarget, setReviewDetailsTarget] = useState<'pickup' | 'dropoff' | null>(null);

@@ -123,6 +123,18 @@ function freshDraft(defaultPaymentMethod: PaymentMethod): RideRequestDraft {
   return { ...defaultDraft, paymentMethod: defaultPaymentMethod };
 }
 
+/** The vehicle whose price the booking shows and charges: a delivery has its vehicle's. */
+export function selectedFareSlug(draft: Pick<RideRequestDraft, 'serviceType' | 'delivery'>): ServiceTypeSlug {
+  return draft.serviceType === 'mensajeria' && draft.delivery.deliveryVehicleType
+    ? deliveryVehicleToSlug(draft.delivery.deliveryVehicleType)
+    : draft.serviceType;
+}
+
+/** The price of the selected vehicle is still on its way. The others may be too, or not (TG-79). */
+export function isSelectedFarePending(s: Pick<RideState, 'draft' | 'pendingFares'>): boolean {
+  return s.pendingFares.includes(selectedFareSlug(s.draft));
+}
+
 interface PromoResult {
   valid: boolean;
   discountAmount: number;
@@ -138,10 +150,9 @@ interface RideState {
   activeRide: Ride | null;
   rideWithDriver: RideWithDriver | null;
   isLoading: boolean;
-  isFareEstimating: boolean;
-  /** Some vehicle's price for the current route is still on its way (TG-79).
-   *  `isFareEstimating` covers only the selected one. */
-  isComparingFares: boolean;
+  /** Vehicles whose price for the current route is still on its way (TG-79).
+   *  For the selected one, `isSelectedFarePending`. */
+  pendingFares: ServiceTypeSlug[];
   error: string | null;
 
   // Pre-fetched pickup from GPS on app launch
@@ -203,8 +214,7 @@ interface RideState {
   setRideWithDriver: (ride: RideWithDriver | null) => void;
   updateRideFromRealtime: (ride: Ride) => void;
   setLoading: (loading: boolean) => void;
-  setFareEstimating: (v: boolean) => void;
-  setComparingFares: (v: boolean) => void;
+  setPendingFares: (slugs: ServiceTypeSlug[]) => void;
   setError: (error: string | null) => void;
   setPromoCode: (code: string) => void;
   setPromoResult: (result: PromoResult | null) => void;
@@ -251,8 +261,7 @@ export const useRideStore = create<RideState>((set, get) => {
   activeRide: null,
   rideWithDriver: null,
   isLoading: false,
-  isFareEstimating: false,
-  isComparingFares: false,
+  pendingFares: [],
   error: null,
   prefetchedPickup: null,
   defaultPaymentMethod: 'cash',
@@ -469,8 +478,7 @@ export const useRideStore = create<RideState>((set, get) => {
   },
 
   setLoading: (isLoading) => set({ isLoading }),
-  setFareEstimating: (isFareEstimating) => set({ isFareEstimating }),
-  setComparingFares: (isComparingFares) => set({ isComparingFares }),
+  setPendingFares: (pendingFares) => set({ pendingFares }),
   setError: (error) => set({ error }),
   // A result belongs to the code it was validated for: a different code clears
   // it, so a result (the signup code's auto-validated one included) never stays
@@ -642,8 +650,7 @@ export const useRideStore = create<RideState>((set, get) => {
       activeRide: null,
       rideWithDriver: null,
       isLoading: false,
-      isFareEstimating: false,
-      isComparingFares: false,
+      pendingFares: [],
       error: null,
       promoCode: '',
       promoResult: null,

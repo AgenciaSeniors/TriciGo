@@ -287,6 +287,7 @@
     "tag_long_wait": "Espera larga",
     "enter_pickup": "Punto de recogida",
     "choose_pickup": "Elige dónde te recogemos",
+    "choose_pickup_delivery": "Elige dónde recogemos el paquete",
     "choose_pickup_hint": "Con el punto de recogida te mostramos los vehículos y sus precios.",
     "search_pickup": "Buscar la recogida",
     "enter_dropoff": "Destino",

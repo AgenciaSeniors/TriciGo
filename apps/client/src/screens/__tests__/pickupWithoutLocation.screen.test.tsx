@@ -13,7 +13,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ExpoLocation from 'expo-location';
 import { act } from 'react';
-import { getButton, getByText, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -157,6 +157,15 @@ describe('booking with no location', () => {
     await press(getButton('Elegir en el mapa'));
     await waitFor(() => expect(screenText()).toContain('picker:pickup'));
   }, 30000);
+
+  it('a delivery asks where to pick up the package', async () => {
+    await openDestinationSearch();
+    await pickPlace('¿A dónde vas?', 'Hotel Nacional');
+    await waitFor(() => getButton('Buscar la recogida'));
+    await act(async () => { useRideStore.getState().setServiceType('mensajeria'); });
+    expect(screenText().split('Elige dónde recogemos el paquete')).toHaveLength(3);
+    expect(screenText()).not.toContain('Elige dónde te recogemos');
+  }, 30000);
 });
 
 describe('prices of the vehicles', () => {
@@ -207,8 +216,62 @@ describe('prices of the vehicles', () => {
 
     await act(async () => { useRideStore.getState().resetDraft(); });
     await releaseTriciclo();
-    await waitFor(() => expect(useRideStore.getState().isComparingFares).toBe(false));
+    await waitFor(() => expect(useRideStore.getState().pendingFares).toEqual([]));
     expect(useRideStore.getState().allFareEstimates).toBeNull();
     expect(useRideStore.getState().fareEstimate).toBeNull();
+  }, 30000);
+
+  it('a vehicle that has its price can be requested while another one is stuck', async () => {
+    const releaseTriciclo = hold('triciclo_basico');
+    await chooseHotelNacional();
+    await waitFor(() => expect(screenText()).toContain('580 CUP'));
+
+    await press(getByText('Moto').closest('[role="button"]') as HTMLElement);
+    await waitFor(() => expect(isDisabled(getButton('Solicitar viaje Moto · 580 CUP'))).toBe(false));
+    expect(useRideStore.getState().pendingFares).toEqual(['triciclo_basico']);
+
+    // The one nobody is looking at fails: no error, and the moto keeps its price.
+    failing.add('triciclo_basico');
+    await releaseTriciclo();
+    await waitFor(() => expect(useRideStore.getState().pendingFares).toEqual([]));
+    expect(useRideStore.getState().error).toBeNull();
+    expect(useRideStore.getState().fareEstimate?.service_type).toBe('moto_standard');
+    expect(isDisabled(getButton('Solicitar viaje Moto · 580 CUP'))).toBe(false);
+  }, 30000);
+
+  it('a destination with no service says so at once, with prices still on their way', async () => {
+    const releaseTriciclo = hold('triciclo_basico');
+    await chooseHotelNacional();
+    await waitFor(() => expect(screenText()).toContain('580 CUP'));
+
+    await act(async () => { useRideStore.getState().setDropoff('Miami', { latitude: 25.77, longitude: -80.19 }); });
+    await waitFor(() => expect(screenText()).toContain('El destino está fuera de Cuba'));
+    expect(loadingCards()).toBe(0);
+
+    await releaseTriciclo();
+    expect(useRideStore.getState().allFareEstimates).toBeNull();
+    expect(screenText()).toContain('El destino está fuera de Cuba');
+  }, 30000);
+
+  it('pricing the same trip again: a vehicle that fails loses its old price, and without connection all stay', async () => {
+    await chooseHotelNacional();
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+    await waitFor(() => expect(useRideStore.getState().pendingFares).toEqual([]));
+    const priced = () => Object.keys(useRideStore.getState().allFareEstimates ?? {}).sort();
+    expect(priced()).toEqual(Object.keys(MIN_FARE).sort());
+    /** Another payment method prices the trip again. */
+    const priceAgain = async (method: 'mixed' | 'cash') => {
+      await act(async () => { useRideStore.getState().setPaymentMethod(method); });
+      await waitFor(() => expect(useRideStore.getState().pendingFares).toEqual([]));
+    };
+
+    Object.keys(MIN_FARE).forEach((slug) => failing.add(slug));
+    await priceAgain('mixed');
+    expect(priced()).toEqual(Object.keys(MIN_FARE).sort());
+
+    failing = new Set(['auto_confort']);
+    await priceAgain('cash');
+    await waitFor(() => expect(priced()).not.toContain('auto_confort'));
+    expect(priced()).toHaveLength(Object.keys(MIN_FARE).length - 1);
   }, 30000);
 });
