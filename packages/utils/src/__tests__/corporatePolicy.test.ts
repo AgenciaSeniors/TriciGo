@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { corporateAllowsRide, corporateRideKind } from '../corporatePolicy';
+import { CORPORATE_RIDE_KINDS, corporateAllowedKinds, corporateAllowsRide, corporateRideKind } from '../corporatePolicy';
 
 const delivery = { ride_mode: 'cargo', service_type: 'moto_standard' };
 const motoRide = { ride_mode: 'passenger', service_type: 'moto_standard' };
@@ -36,5 +36,31 @@ describe('corporateAllowsRide', () => {
   it('a company that allows "Moto" pays moto rides but not deliveries by moto', () => {
     expect(corporateAllowsRide(['moto_standard'], motoRide)).toBe(true);
     expect(corporateAllowsRide(['moto_standard'], delivery)).toBe(false);
+  });
+
+  it('the old "Triciclo Cargo" option pays deliveries, not passenger rides', () => {
+    expect(corporateAllowsRide(['triciclo_cargo'], { ride_mode: 'cargo', service_type: 'triciclo_basico' })).toBe(true);
+    expect(corporateAllowsRide(['triciclo_cargo'], delivery)).toBe(true);
+    expect(corporateAllowsRide(['triciclo_cargo'], { ride_mode: 'passenger', service_type: 'triciclo_basico' })).toBe(false);
+  });
+
+  it('every kind a company can choose pays some ride when it is the only one ticked', () => {
+    for (const kind of CORPORATE_RIDE_KINDS) {
+      const ride = kind === 'mensajeria' ? delivery : { ride_mode: 'passenger', service_type: kind };
+      expect(corporateAllowsRide([kind], ride), kind).toBe(true);
+    }
+  });
+});
+
+describe('corporateAllowedKinds', () => {
+  it('reads the old "Triciclo Cargo" as "mensajeria", once', () => {
+    expect(corporateAllowedKinds(['triciclo_cargo'])).toEqual(['mensajeria']);
+    expect(corporateAllowedKinds(['moto_standard', 'triciclo_cargo', 'mensajeria'])).toEqual(['moto_standard', 'mensajeria']);
+  });
+
+  it('keeps any other list as it is', () => {
+    expect(corporateAllowedKinds(['auto_standard', 'mensajeria'])).toEqual(['auto_standard', 'mensajeria']);
+    expect(corporateAllowedKinds([])).toEqual([]);
+    expect(corporateAllowedKinds(null)).toEqual([]);
   });
 });

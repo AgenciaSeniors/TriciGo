@@ -17,7 +17,7 @@ export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
 DB="${PGDB:-pr722}"
 AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 LIVE_MD5=1ce7e55f97ad92e5f6e3416e375e374a
-NEW_MD5=1dc9f7dc8fe9eef8cd5887d041fc1e3d
+NEW_MD5=48e76f032b380bf3fbe8d1814b4adb5c
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
@@ -31,13 +31,15 @@ apply_err(){ local out; if out=$("$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP
 CREATOR=f1000000-0000-0000-0000-000000000001
 EMP=f1000000-0000-0000-0000-000000000002
 C(){ echo "a7000000-0000-0000-0000-00000000000$1"; }   # companies
-# Company 1 pays only deliveries, 2 only moto rides, 3 everything (empty list).
+# Company 1 pays only deliveries, 2 only moto rides, 3 everything (empty list), 4 ticked only the
+# old "Triciclo Cargo" option.
 SEED="TRUNCATE corporate_accounts, corporate_employees, wallet_accounts, corporate_rides, rides;
 INSERT INTO corporate_accounts (id, status, created_by, allowed_service_types) VALUES
   ('$(C 1)', 'approved', '$CREATOR', '{mensajeria}'),
   ('$(C 2)', 'approved', '$CREATOR', '{moto_standard}'),
-  ('$(C 3)', 'approved', '$CREATOR', '{}');
-INSERT INTO corporate_employees (corporate_account_id, user_id) VALUES ('$(C 1)', '$EMP'), ('$(C 2)', '$EMP'), ('$(C 3)', '$EMP');
+  ('$(C 3)', 'approved', '$CREATOR', '{}'),
+  ('$(C 4)', 'approved', '$CREATOR', '{triciclo_cargo}');
+INSERT INTO corporate_employees (corporate_account_id, user_id) VALUES ('$(C 1)', '$EMP'), ('$(C 2)', '$EMP'), ('$(C 3)', '$EMP'), ('$(C 4)', '$EMP');
 INSERT INTO wallet_accounts (user_id, account_type, balance) VALUES ('$CREATOR', 'corporate_cash', 1000000);"
 # Inserts a ride and prints "ok" or "err|<message>|<detail>".
 RIDE(){
@@ -62,6 +64,9 @@ checks(){
   val "T4 and refuses one by auto" "$(RIDE 2 auto_standard passenger)" "$NOT_ALLOWED_RIDE" "$db"
   val "T5 an empty list pays a delivery" "$(RIDE 3 moto_standard cargo)" "ok" "$db"
   val "T5 and any passenger ride" "$(RIDE 3 auto_confort passenger)" "ok" "$db"
+  val "T9 a company with only the old Triciclo Cargo option pays a delivery by triciclo" "$(RIDE 4 triciclo_basico cargo)" "ok" "$db"
+  val "T9 and one by moto" "$(RIDE 4 moto_standard cargo)" "ok" "$db"
+  val "T9 and refuses a passenger ride by triciclo" "$(RIDE 4 triciclo_basico passenger)" "$NOT_ALLOWED_RIDE" "$db"
   # T6: a cash ride moved to company 2 (moto only) as a delivery is refused on the switch.
   run "$db" "INSERT INTO rides (id, customer_id, service_type, ride_mode, estimated_fare_cup) VALUES
     ('c9000000-0000-0000-0000-000000000001', '$EMP', 'moto_standard', 'cargo', 1000)" >/dev/null

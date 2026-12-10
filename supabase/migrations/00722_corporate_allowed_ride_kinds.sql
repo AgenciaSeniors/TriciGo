@@ -12,6 +12,9 @@
 -- MESSAGE the apps show):
 --   - a delivery (ride_mode 'cargo', or the legacy 'triciclo_cargo' slug)
 --     counts as 'mensajeria', whatever vehicle carries it;
+--   - 'triciclo_cargo' in the list counts as 'mensajeria': the policy forms up to
+--     1.8.1 offer it, nobody can ask for that service, and a company that ticked
+--     only that would have every ride refused;
 --   - a passenger ride counts as its service_type;
 --   - an empty list pays every kind, as before.
 -- Only when the company starts paying the ride (insert, or a change of the
@@ -20,7 +23,8 @@
 -- The apps apply the same rule (corporateAllowsRide, @tricigo/utils).
 --
 -- Measured in prod on 2026-12-05: the 12 companies have an empty list and no
--- ride was ever paid by a company, so nothing that exists changes.
+-- ride was ever paid by a company, so nothing that exists changes. On 2026-12-10
+-- the same holds for the 15 there are.
 --
 -- The patch is applied in place on the live body (md5-guarded); a later
 -- redefinition of this function has to keep the "-- 00722" lines.
@@ -31,7 +35,7 @@ SET lock_timeout = '5s';
 DO $patch$
 DECLARE
   c_live CONSTANT text := '1ce7e55f97ad92e5f6e3416e375e374a';  -- prod on 2026-12-05
-  c_new  CONSTANT text := '1dc9f7dc8fe9eef8cd5887d041fc1e3d';
+  c_new  CONSTANT text := '48e76f032b380bf3fbe8d1814b4adb5c';
   v_md5  text;
   v_def  text;
   v_out  text;
@@ -57,17 +61,19 @@ $b$, $b$  SELECT status, created_by, per_ride_cap_trc, monthly_budget_trc, allow
 $b$],
       [$c$  v_fare := COALESCE(NULLIF(NEW.estimated_fare_trc, 0), NULLIF(NEW.estimated_fare_cup, 0), 0);
 $c$, $c$  -- 00722 (TG-9 point 11): the kinds of ride the company pays. A delivery
-  -- counts as 'mensajeria', whatever vehicle carries it; a passenger ride, as
-  -- its service type; an empty list pays every kind. Only when the company
-  -- starts paying the ride, never on a fare change.
+  -- counts as 'mensajeria', whatever vehicle carries it, and so does the old
+  -- 'triciclo_cargo' option of the list; a passenger ride, as its service type;
+  -- an empty list pays every kind. Only when the company starts paying the
+  -- ride, never on a fare change.
   IF COALESCE(cardinality(v_allowed), 0) > 0
      AND NEW.payment_method = 'corporate'
      AND (TG_OP = 'INSERT'
           OR NEW.corporate_account_id IS DISTINCT FROM OLD.corporate_account_id
           OR NEW.payment_method IS DISTINCT FROM OLD.payment_method)
      AND NOT COALESCE(
-       (CASE WHEN NEW.ride_mode = 'cargo' OR NEW.service_type = 'triciclo_cargo' THEN 'mensajeria'
-             ELSE NEW.service_type END) = ANY (v_allowed),
+       CASE WHEN NEW.ride_mode = 'cargo' OR NEW.service_type = 'triciclo_cargo'
+            THEN 'mensajeria' = ANY (v_allowed) OR 'triciclo_cargo' = ANY (v_allowed)
+            ELSE NEW.service_type = ANY (v_allowed) END,
        false) THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001',
       MESSAGE = CASE WHEN NEW.ride_mode = 'cargo' OR NEW.service_type = 'triciclo_cargo'

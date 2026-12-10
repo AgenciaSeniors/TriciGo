@@ -12,6 +12,21 @@
 
 import { isCargoRide } from './delivery';
 
+/** The kinds a company can choose, in the order its policy form shows them. */
+export const CORPORATE_RIDE_KINDS = [
+  'triciclo_basico', 'triciclo_premium',
+  'moto_standard', 'auto_standard', 'auto_confort', 'mensajeria',
+] as const;
+
+/**
+ * A saved list with the names above. The forms up to 1.8.1 also offer "Triciclo Cargo"
+ * ('triciclo_cargo'), a service nobody can ask for: a company that ticked only that had every
+ * ride refused, its deliveries too. It means deliveries, so it counts as 'mensajeria'.
+ */
+export function corporateAllowedKinds(allowed: readonly string[] | null | undefined): string[] {
+  return [...new Set((allowed ?? []).map((kind) => (kind === 'triciclo_cargo' ? 'mensajeria' : kind)))];
+}
+
 /** The kind a company's allowed list names this ride by: 'mensajeria' for a delivery. */
 export function corporateRideKind(ride: { ride_mode?: string | null; service_type?: string | null }): string {
   return isCargoRide(ride) ? 'mensajeria' : (ride.service_type ?? '');
@@ -22,6 +37,6 @@ export function corporateAllowsRide(
   allowed: readonly string[] | null | undefined,
   ride: { ride_mode?: string | null; service_type?: string | null },
 ): boolean {
-  if (!allowed || allowed.length === 0) return true;
-  return allowed.includes(corporateRideKind(ride));
+  const kinds = corporateAllowedKinds(allowed);
+  return kinds.length === 0 || kinds.includes(corporateRideKind(ride));
 }
