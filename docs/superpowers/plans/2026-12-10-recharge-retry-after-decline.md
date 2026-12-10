@@ -56,7 +56,7 @@ Leaving without a notice is by far the common case. 11 of those 135 were followe
 | `expired`, not closed | `unconfirmed` |
 | anything else | `processing` |
 
-- `platform_config.netopia_close_enabled = false`, with `ON CONFLICT DO NOTHING`.
+- Two switches in `platform_config`, both `false`, with `ON CONFLICT DO NOTHING`: `netopia_close_enabled` (call `expire`) and `netopia_retry_unprocessed` (status 1 also allows paying again when no decline was recorded).
 
 `failed` without a stored ntpID is also `confirming`. The start call may have timed out after NETOPIA opened the payment, so a missing id does not prove that there is no payment page. The payer never received its link, though, and did not come back through `?intent=`.
 
@@ -72,7 +72,7 @@ Leaving without a notice is by far the common case. 11 of those 135 were followe
    - **Charged (3, 5):** post the paid notice to `process-netopia-webhook` with our order id and the stored ntpID. This is the only credit path. The webhook asks NETOPIA again by itself, claims the intent, credits it once, sends the push and the receipt. Then re-read the row and answer from it. If NETOPIA's own notice arrives at the same time, the webhook's claim lets only one credit it.
    - **Ended (4, 23):** store `provider_closed_*` with an update that requires the row to be still `created`, `pending`, `failed` or `expired`, then answer from the row.
    - **1 or 12, `netopia_close_enabled` true, and at least 2 minutes since the last change of the row:** call `/operation/expire`, then ask for the status again. Only the second status decides: the answer of `expire` is logged and never trusted. The 2 minutes are six times the only gap on record between a decline and its paid notice (20 seconds).
-   - **1, when it was not closed:** `not_started`. It is not stored.
+   - **1, when it was not closed, `netopia_retry_unprocessed` is true and the row is not `failed`:** `not_started`. It is not stored.
    - **Anything else:** `confirming` for a declined payment, `processing` for the others.
 
 Nothing is closed in 2, 11, 13, 14 or 15: there may be an authorization, a review or a 3-D Secure step in progress.
@@ -89,7 +89,7 @@ Behaviour does not change. If it credits an intent that has `provider_closed_at`
 |---|---|---|
 | `confirming` | «Estamos confirmando el pago con el banco» and the support contact | Button «Quiero intentar de nuevo», which calls `check()`. The form appears only if the result becomes `declined` |
 | `declined` | The bank did not approve it, nothing was charged | Yes |
-| `processing`, `unconfirmed` | No notice has arrived. «Si tu banco muestra el cobro, no pagues de nuevo» and the support contact | Button «Salí sin pagar», which calls `check()`. The form appears on `closed` or `not_started` |
+| `processing`, `unconfirmed` | No notice has arrived. «Si tu banco muestra el cobro, no pagues de nuevo» and the support contact | Button «Salí sin pagar», which calls `check()`. The form appears on `closed`, or on `not_started` with its switch on |
 | `closed` | That payment was closed without a charge | Yes |
 | `credited` | The balance was credited | «Hacer otra recarga» |
 | `refunded` | The money was returned | Yes |
@@ -104,12 +104,11 @@ Behaviour does not change. If it credits an intent that has `provider_closed_at`
 1. **In the app** nothing changes: they can start another recharge at any time.
 2. **On the web, without `?intent=`** (opening `/recargar` or `/wallet` normally) nothing changes either.
 3. **On a result page**, they tap «Salí sin pagar». The server asks NETOPIA:
-   - 1 (no card processed): they can pay again at once, also while `expire` is not confirmed. The page says not to pay on the old NETOPIA page too.
-   - 4 or 23: the same.
+   - 4 or 23: they can pay again.
    - 3 or 5: the balance is credited, and the page says so.
-   - Anything else, or no answer: no form, only the support contact.
+   - Anything else, or no answer: no form. The page shows the support contact and says that they can start another recharge from the app or `/wallet`, and not to if their bank shows the charge.
 
-**This is an exception to "only 4 or 23", and Eduardo has to confirm it.** Status 1 is not final: the old link may still work. But, by its description, no card has been processed, so a second charge needs the person to go back and pay there too. If he says no, the form waits for 4 or 23 in this case as well, and points 1 and 2 stay as the way to pay again.
+**The rule as built is strict: only 4 or 23.** Status 1 ("created, not processed") is behind `netopia_retry_unprocessed`, off until Eduardo answers. It is not final, because the old link may still work. But, by its description, no card has been processed, so a second charge needs the person to go back and pay there too. With the switch on, 1 also shows the form, with a line that says not to pay on the old NETOPIA page.
 
 ## When NETOPIA does not answer
 
@@ -136,7 +135,7 @@ Turning the switch off again goes back to "support contact only".
 - `supabase/functions/process-netopia-webhook/index.ts`: imports the shared call, adds the log line
 - `packages/api/src/services/payment.service.ts`: the new words and `checkRecharge`
 - `apps/web`: `useRechargeResult.ts`, `RechargeReturn.tsx`, `/recargar`, `/wallet`, `/profile/corporate`
-- `apps/admin`: `netopia_close_enabled` in the platform config page
+- `apps/admin`: the two switches in the platform config page
 - Texts in es, en and pt; the CLAUDE.md section; `docs/review/areas.json`
 
 ## Risks
@@ -156,6 +155,7 @@ Turning the switch off again goes back to "support contact only".
 - `check-netopia-payment`: every status from 1 to 23, an unknown one, no status, a timeout, a non-JSON answer and another order's id; `expire` with the switch off, under 2 minutes, in 13 and in 15 (never called); `expire` OK followed by 12 (not closed); 3 goes to the webhook and nothing else credits; the limits.
 - Webhook: the current tests without edits, plus the paid notice after closed.
 - Screens: each row of the page table on the four pages. With today's code, the decline of more than 15 minutes and the expired payment that is later paid must fail.
+- Status 1 with its switch off and on, and on a declined row (never `not_started`).
 - Mutations: accept 12 as ended, trust the answer of `expire`, drop the 2 minutes. Each must turn a test red.
 
 ## Out of scope
