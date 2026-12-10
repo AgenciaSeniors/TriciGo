@@ -6,7 +6,7 @@ import type { CityContent } from './cities';
 
 export const CITY_CONTENT: Record<string, CityContent> = {
   "pinar_del_rio": {
-    "metaDescription": "Transporte en Pinar del Río con TriciGo: pide triciclo, moto, auto o mensajería y mira el precio en CUP antes de confirmar. App con mapa en vivo y SOS.",
+    "metaDescription": "Del Parque de la Independencia al Teatro Milanés o rumbo a Viñales: pide tu viaje en Pinar del Río con TriciGo y mira el precio en CUP antes de confirmar.",
     "intro": "En la capital tabacalera, moverte del Parque de la Independencia al Teatro José Jacinto Milanés o salir rumbo a Viñales se hace simple con TriciGo. Pide tu viaje desde la app de transporte en Pinar del Río, mira el precio en CUP antes de confirmar y sigue al conductor en el mapa en vivo.",
     "bodyParagraphs": [
       "En Pinar del Río el día a día se mueve sobre dos y tres ruedas: triciclos que cruzan el centro y coches que conectan los barrios con la salida a la carretera. TriciGo suma ese mismo espíritu, pero con la tranquilidad de la app. Si vas del Parque de la Independencia a una cita cerca del Teatro José Jacinto Milanés, pide un triciclo eléctrico para los tramos cortos del casco histórico; para trechos más largos o con apuro, elige una moto (motorina o mototaxi). Cada vez que pides un triciclo o una moto en Pinar del Río, el precio en CUP aparece en pantalla antes de confirmar, así sabes cuánto vas a pagar y nadie te clava.",
@@ -29,7 +29,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     ]
   },
   "vinales": {
-    "metaDescription": "Transporte en Viñales con TriciGo: pide triciclo, moto, auto o mensajería desde la app, con el precio en CUP antes de confirmar y seguimiento en vivo.",
+    "metaDescription": "Muévete por Viñales, del Parque Martí a los miradores del Valle, en triciclo, moto o auto. TriciGo te muestra el precio en CUP antes de salir.",
     "intro": "En Viñales, entre mogotes y secaderos de tabaco, TriciGo te ayuda a moverte sin regateos: ves el precio en CUP antes de confirmar el viaje y sigues a tu conductor en el mapa, lo mismo para entrar al pueblo desde la Carretera a Pinar que para salir hacia un mirador del Valle.",
     "bodyParagraphs": [
       "Viñales es un pueblo chico de calles tranquilas donde el movimiento gira en torno a la Carretera Central, el Parque Martí, las casas particulares de Salvador Cisneros y el flujo constante de turismo rural hacia el Valle. Para el transporte en Viñales, con TriciGo pides un triciclo eléctrico para los tramos cortos dentro del poblado donde hoy abundan los triciclos y los coches de caballos; una moto (motorina o mototaxi) cuando quieres llegar más rápido a un secadero de tabaco o a una finca; o un auto, como alternativa al almendrón, cuando vas con equipaje o en grupo. Abres la app, pones tu destino y ves cuánto cuesta en CUP antes de aceptar, sin sorpresas al bajarte.",
@@ -52,7 +52,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     ]
   },
   "artemisa": {
-    "metaDescription": "Transporte en Artemisa con TriciGo: pide triciclo, moto, auto o mensajería desde la app. Ves el precio en CUP antes de confirmar y sigues el viaje en vivo.",
+    "metaDescription": "¿Vas al centro, al Mausoleo a los Mártires o a la terminal de Artemisa? Pide triciclo, moto o auto con TriciGo y sigue al conductor en el mapa.",
     "intro": "En Artemisa, cabecera provincial agrícola a un paso de La Habana, TriciGo te conecta con triciclos, motos, autos y mensajería desde el celular. Pides tu viaje, ves el precio en CUP antes de confirmar y sigues al conductor en el mapa hasta llegar.",
     "bodyParagraphs": [
       "Moverse por Artemisa suele ser cuestión de resolver rápido: bajar al centro cerca del Mausoleo a los Mártires, llegar a la terminal para enganchar la ruta hacia la capital o cruzar el casco urbano cuando aprieta el sol del mediodía. Con TriciGo pides un triciclo eléctrico para los trayectos cortos dentro de la ciudad, una moto (motorina o mototaxi) cuando andas con apuro y la calle está despejada, o un auto como alternativa al almendrón, la máquina o el botero para los tramos más largos. Antes de confirmar ves el precio exacto en CUP, así no hay sorpresas ni te claven a mitad de camino.",
@@ -75,7 +75,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     ]
   },
   "san_antonio_de_los_banos": {
-    "metaDescription": "Transporte en San Antonio de los Baños: pide triciclo, moto, auto o mensajería con TriciGo. Ves el precio en CUP antes de confirmar tu viaje.",
+    "metaDescription": "En la Villa del Humor, del Museo del Humor al río Ariguanabo: pide triciclo, moto o auto en San Antonio de los Baños y ve el precio antes de confirmar.",
     "intro": "En San Antonio de los Baños, la Villa del Humor a orillas del río Ariguanabo, moverte ya no es esperar en la esquina ni discutir el precio al llegar. Con TriciGo pides tu viaje desde el celular y ves cuánto vas a pagar en CUP antes de confirmar.",
     "bodyParagraphs": [
       "San Antonio de los Baños tiene ese ritmo de pueblo que enamora: el Museo del Humor en la calle 60, las cuadras del centro histórico, los puentes sobre el Ariguanabo y los caminos que salen hacia Güira de Melena, Bejucal y la capital. Para todo ese movimiento, TriciGo te deja elegir el servicio según el tramo. Un triciclo eléctrico para las distancias cortas del centro y hasta el río; una moto, la motorina o mototaxi de toda la vida, cuando andas apurado por el pueblo; o un auto como alternativa al almendrón cuando vas con la familia o cargado de jabas. Todo desde la app de transporte en San Antonio de los Baños, sin caminar buscando quién te lleve.",
@@ -98,7 +98,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     ]
   },
   "habana_vieja": {
-    "metaDescription": "Transporte en Habana Vieja con TriciGo: pide triciclo, moto, auto o mensajería y ve el precio en CUP antes de confirmar, con seguimiento en vivo en el mapa.",
+    "metaDescription": "Entre la Plaza de la Catedral, la Plaza Vieja y la calle Obispo: pide un triciclo o una moto en Habana Vieja con el precio en CUP a la vista, sin regatear.",
     "intro": "Moverte por Habana Vieja tiene su arte: adoquines, calles estrechas y mucho turismo entre la Plaza de la Catedral, la Plaza Vieja y la calle Obispo. Con TriciGo pides triciclo, moto, auto o mensajería desde el celular y ves el precio en CUP antes de confirmar, sin regatear.",
     "bodyParagraphs": [
       "En el centro histórico, Patrimonio de la Humanidad, donde el cocotaxi y el triciclo son parte del paisaje, TriciGo te suma una opción clara para pedir transporte en Habana Vieja sin adivinar la tarifa ni discutir el monto. Para los tramos cortos entre la Plaza Vieja, la calle Obispo y la Plaza de la Catedral, el triciclo eléctrico entra bien por las calles angostas y empedradas del casco antiguo. Si necesitas llegar más rápido al Capitolio o cruzar hacia el Malecón, pedir una moto en Habana Vieja te resuelve; y cuando vas con equipaje o en grupo, el auto es la alternativa cómoda al almendrón, la máquina o el botero. Cada viaje muestra el precio en CUP antes de confirmar, así sabes exactamente lo que vas a pagar antes de subirte.",
@@ -121,7 +121,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     ]
   },
   "plaza_de_la_revolucion": {
-    "metaDescription": "Pide triciclo, moto, auto o mensajería en Plaza de la Revolución con TriciGo: ves el precio en CUP antes de confirmar y sigues en el mapa.",
+    "metaDescription": "De El Vedado y La Rampa a la Universidad o la Plaza: viajes en triciclo, moto y auto en Plaza de la Revolución, La Habana, con precio en CUP por adelantado.",
     "intro": "En Plaza de la Revolución, el corazón institucional de La Habana, TriciGo te conecta con triciclo, moto, auto o mensajería desde la app. Desde El Vedado y La Rampa hasta la propia Plaza, pides tu viaje y ves el precio en CUP antes de confirmar.",
     "bodyParagraphs": [
       "Plaza de la Revolución concentra buena parte de la vida diaria de La Habana: ministerios, zona de oficinas, hospitales y la Universidad de La Habana conviven con la trama residencial de El Vedado. Con TriciGo eliges el vehículo según el trayecto. El triciclo eléctrico resuelve los recorridos cortos por las calles del Vedado, entre la escalinata universitaria y una cita cercana; la moto (motorina o mototaxi) agiliza el día cuando vas con tiempo justo a una oficina o a un turno de hospital; y el auto, como alternativa al almendrón, conviene para cargar bultos o viajar acompañado hacia otros municipios. Antes de confirmar ves el precio estimado en CUP, sigues el viaje en el mapa en vivo y pagas en efectivo o con créditos TriciCoin, con conductores verificados y botón SOS en cada trayecto.",
@@ -144,7 +144,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     ]
   },
   "playa": {
-    "metaDescription": "Pide triciclo, moto, auto o mensajería en Playa, La Habana, con TriciGo. Ves el precio en CUP antes de confirmar, sigues el viaje en vivo y pagas en efectivo.",
+    "metaDescription": "Miramar, la 5ta Avenida, Jaimanitas o la Marina Hemingway: pide un auto o una moto en Playa, La Habana, y sigue el recorrido en el mapa con TriciGo.",
     "intro": "TriciGo acerca el transporte bajo demanda a Playa, en el oeste de La Habana: el municipio de Miramar, la 5ta Avenida, la zona de embajadas y los repartos del litoral. Pide tu viaje desde la app, conoce el precio en CUP antes de confirmar y sigue el recorrido en el mapa en tiempo real, sin regateo ni esperas inciertas en la calle.",
     "bodyParagraphs": [
       "Playa es un municipio extenso y de distancias largas, y eso define cómo conviene moverse. La 5ta Avenida atraviesa Miramar entre residencias, embajadas y oficinas hasta el túnel sobre el río Quibú, y más al oeste se abre hacia Jaimanitas, el Náutico y la Marina Hemingway. Por eso, para pedir un auto en Playa, suele ser la mejor opción cuando vas de una reunión en Miramar a un punto cerca de Santa Fe o cruzas el municipio con equipaje. La moto agiliza los trayectos rápidos entre repartos como Buenavista, Cubanacán o Flores, y el triciclo encaja en recorridos cortos dentro de un mismo barrio. Con TriciGo eliges el servicio según la distancia, ves el estimado en CUP antes de confirmar y pagas en efectivo o con créditos TriciCoin.",
@@ -167,7 +167,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     ]
   },
   "centro_habana": {
-    "metaDescription": "Transporte en Centro Habana con TriciGo: pide triciclo, moto, auto o mensajería viendo el precio en CUP antes de confirmar. Mapa en vivo y SOS.",
+    "metaDescription": "Galiano, el Barrio Chino, San Rafael o el Malecón: en Centro Habana pide un triciclo para el tramo corto o una moto con prisa, y mira el precio antes.",
     "intro": "¿Buscas transporte en Centro Habana? Entre el Barrio Chino, Galiano (Avenida Italia) y el Boulevard de San Rafael, moverse es un reto: es uno de los municipios más densos de La Habana, con calles estrechas y tráfico constante. Con TriciGo pides triciclo, moto, auto o un mandao y ves el precio en CUP antes de confirmar.",
     "bodyParagraphs": [
       "Centro Habana concentra muchísima gente en muy poco espacio: es de los municipios de mayor densidad de la capital, con una cuadrícula de calles cortas y comercio en cada esquina. Las arterias como Galiano, Reina (Simón Bolívar) y el Boulevard de San Rafael viven llenas de peatones, y los tramos hacia el Barrio Chino, Cuatro Caminos o bajando al Malecón suelen estar congestionados. Para esos trayectos cortos pero trabados, el triciclo eléctrico de TriciGo se mueve con agilidad por donde un auto se atasca; y si necesitas llegar más rápido o salir del municipio hacia Vedado o Habana Vieja, la moto (motorina o mototaxi) te esquiva el embotellamiento.",
@@ -190,7 +190,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     ]
   },
   "san_jose_de_las_lajas": {
-    "metaDescription": "Transporte en San José de las Lajas: pide triciclo, moto, auto o mensajería con TriciGo y mira el precio en CUP antes de confirmar. Se despliega por zonas.",
+    "metaDescription": "Del centro a la terminal o rumbo a la Autopista Nacional: pide transporte en San José de las Lajas, capital de Mayabeque, y mira la tarifa en CUP antes.",
     "intro": "Moverte por San José de las Lajas, capital de Mayabeque, ahora es más claro: con TriciGo pides triciclo, moto, auto o mensajería desde el celular, ves la tarifa en CUP antes de confirmar y sigues tu viaje en el mapa. El servicio se despliega por zonas, así que consulta la disponibilidad en la app para tu punto.",
     "bodyParagraphs": [
       "San José de las Lajas, cabecera de Mayabeque, vive con un ritmo propio: es centro administrativo de la provincia y un nudo natural hacia La Habana por la Autopista Nacional, con gente que entra y sale cada día para trabajar, estudiar o resolver, y un polo industrial que mueve trabajadores hacia las afueras del casco urbano. Para los tramos cortos dentro de la ciudad —del centro a la terminal, de tu casa a una consulta o a hacer una gestión— pedir un triciclo o una moto en San José de las Lajas te resuelve rápido y sin vueltas. Cuando lo que necesitas es salir hacia la capital o llegar a la zona industrial, el auto es la alternativa cómoda al almendrón, la máquina o el botero, sin quedarte parado en la cola esperando que aparezca un asiento. Con TriciGo eliges el servicio según tu apuro y tu bolsillo, y siempre ves cuánto vas a pagar en CUP antes de tocar confirmar.",
@@ -213,7 +213,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     ]
   },
   "guines": {
-    "metaDescription": "Transporte en Güines con TriciGo: pide triciclo, moto, auto o mensajería desde la app, mira el precio en CUP antes de confirmar y sigue el viaje en vivo.",
+    "metaDescription": "Del parque a los repartos o de la finca al mercado: en Güines, Mayabeque, pide triciclo, motorina o auto desde el celular y mira cuánto pagas antes de salir.",
     "intro": "En Güines, importante centro agrícola del valle de Mayabeque, TriciGo te conecta con triciclos, motorinas, autos y mensajería desde el celular. Tú eliges a dónde vas; nosotros te mostramos el precio en CUP antes de que confirmes, así pides un taxi en Güines sin sorpresas.",
     "bodyParagraphs": [
       "Güines es un pueblo llano y caminable, pero cuando hay que cruzar de un extremo al otro —del centro hacia los repartos, del parque a la zona de la vieja estación de ferrocarril, o de una finca del valle al casco urbano— moverse rápido marca la diferencia. Con la app de transporte en Güines pides un triciclo o una motorina para los tramos cortos del centro, un auto cuando llevas bultos del mercado o vas con la familia, y mensajería (un mandao) cuando lo que tiene que viajar es un paquete y no tú. Cada modalidad te muestra el costo estimado en CUP de entrada, así sabes con qué cuentas antes de subirte y nadie te clava al llegar.",
@@ -236,7 +236,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     ]
   },
   "matanzas": {
-    "metaDescription": "Transporte en Matanzas con TriciGo: pide triciclo, moto, auto o mensajería y mira el precio en CUP antes de confirmar. App de transporte en Matanzas, Cuba.",
+    "metaDescription": "Cruza la ciudad de los puentes, de Versalles al centro o a Pueblo Nuevo, sin sorpresas: en Matanzas, TriciGo te muestra el precio en CUP antes de confirmar.",
     "intro": "Moverte por Matanzas, la Atenas de Cuba, ahora es más simple: con TriciGo pides un triciclo, una moto, un auto o mensajería desde el celular y ves el precio en CUP antes de confirmar, sin sorpresas al bajarte. Cruzar la ciudad de los puentes deja de ser un dolor de cabeza.",
     "bodyParagraphs": [
       "Matanzas es la ciudad de los puentes y los ríos, partida por el Yumurí y el San Juan, y eso define cómo se mueve la gente: cruzar de Versalles al centro histórico, bajar hacia Pueblo Nuevo o llegar al borde de la bahía implica salvar puentes y cuestas que cansan a pie y se complican bajo el sol. Con TriciGo pides un triciclo eléctrico para los trayectos cortos del casco histórico, una moto (motorina o mototaxi) cuando necesitas cruzar la ciudad rápido, o un auto como alternativa al almendrón cuando vas con equipaje o en grupo. En todos los casos ves el precio en CUP antes de confirmar y sigues al conductor en vivo en el mapa, así sabes exactamente cuánto vas a pagar y cuándo llega.",
@@ -259,7 +259,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     ]
   },
   "cardenas": {
-    "metaDescription": "Transporte en Cárdenas con TriciGo: pide triciclo, moto, auto o mensajería y ve el precio en CUP antes de confirmar. App de transporte en Cárdenas, Matanzas.",
+    "metaDescription": "Por el centro de la Ciudad Bandera, a los repartos o rumbo a Varadero: pide tu viaje en Cárdenas con TriciGo y conoce el precio en CUP antes de subirte.",
     "intro": "En Cárdenas, la Ciudad Bandera, moverte por el centro en cuadrícula, llegar a los repartos o salir rumbo a Varadero se hace más simple: TriciGo te conecta con triciclo, moto, auto y mensajería, y ves el precio en CUP antes de confirmar el viaje.",
     "bodyParagraphs": [
       "Cárdenas se recorre en cuadrícula: calles numeradas que se cruzan con avenidas largas, distancias que en el centro se hacen a pie pero que pesan cuando cargas la compra del agro, vas al policlínico o subes hacia un reparto en las afueras. Junto a los coches de caballos, parte del paisaje cardenense de toda la vida, TriciGo suma una opción que pides desde el teléfono: un triciclo eléctrico para el tramo corto por el centro y la zona del Parque Colón, una motorina (mototaxi) cuando andas con prisa, o un auto como alternativa al almendrón y la máquina cuando viajas con la familia o llevas equipaje. Pedir un triciclo o una moto en Cárdenas deja de depender de salir a la esquina a esperar: lo ves acercarse en el mapa, en vivo, y sabes cuánto vas a pagar antes de subir.",
@@ -282,7 +282,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     ]
   },
   "santa_clara": {
-    "metaDescription": "Transporte en Santa Clara con TriciGo: pide triciclo, moto, auto o mensajería, ve el precio en CUP antes de confirmar y sigue tu viaje en vivo.",
+    "metaDescription": "Del Parque Vidal al Mausoleo del Che, al Tren Blindado o a la UCLV: elige triciclo, moto o auto en Santa Clara y sigue tu viaje en el mapa con TriciGo.",
     "intro": "En Santa Clara, capital de Villa Clara y nudo del centro de Cuba, TriciGo te lleva del Parque Vidal al Mausoleo del Che, al Tren Blindado o a la UCLV sin sorpresas: eliges triciclo, moto o auto, ves el precio en CUP antes de confirmar y sigues tu viaje en el mapa.",
     "bodyParagraphs": [
       "Moverse por Santa Clara cambia según el tramo, y con TriciGo pides el vehículo que mejor le viene a cada recorrido. Para el casco histórico —del bulevar a la Iglesia del Carmen o un salto desde el Parque Vidal al Teatro La Caridad— un triciclo eléctrico entra por las calles estrechas del centro. Si vas con tiempo justo a una cita o a la terminal de ómnibus, una moto (motorina o mototaxi) te saca rápido. Y cuando subes con equipaje, en familia o tiras para el Mausoleo del Che, la Loma del Capiro o un reparto alejado como Sandino o el Camino de la Vigía, un auto resuelve como alternativa al almendrón sin tener que parar máquina en la esquina. En todos los casos ves la tarifa en CUP antes de confirmar, así sabes lo que pagas y nadie te clava al bajar.",
@@ -305,7 +305,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     ]
   },
   "cienfuegos": {
-    "metaDescription": "Transporte en Cienfuegos con TriciGo: pide triciclo, moto, auto o mensajería en la Perla del Sur. Ves el precio en CUP antes de confirmar y sigues el viaje en vivo.",
+    "metaDescription": "Punta Gorda, el Paseo del Prado y el Teatro Tomás Terry, a un viaje de distancia. Pide transporte en Cienfuegos, la Perla del Sur, con el precio en CUP claro.",
     "intro": "En Cienfuegos, la Perla del Sur, moverse entre Punta Gorda, el Paseo del Prado y el centro afrancesado es parte del día a día. Con TriciGo pides triciclo, moto, auto o mensajería desde el celular, con el precio en CUP a la vista antes de confirmar el viaje.",
     "bodyParagraphs": [
       "Cienfuegos tiene un ritmo propio: el trazado afrancesado y ordenado de su centro histórico hace que las cuadras se sientan caminables, pero el calor del mediodía o un mandado con bultos cambian la cuenta. Para los tramos cortos por el casco, alrededor del Teatro Tomas Terry y el Parque José Martí, o subiendo por el Paseo del Prado, pedir un triciclo eléctrico en Cienfuegos es la forma natural de resolverlo sin caminar al sol. Si la cosa es ir hasta Punta Gorda bordeando la bahía, o llegar a un reparto más alejado con tiempo justo, la moto (la motorina o el mototaxi) te saca rápido, y el auto funciona como alternativa cómoda al almendrón o la máquina cuando viajas con familia o equipaje.",
@@ -328,7 +328,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     ]
   },
   "sancti_spiritus": {
-    "metaDescription": "Transporte en Sancti Spíritus con TriciGo: pide triciclo, moto, auto o mensajería y ves el precio en CUP antes de confirmar. Mapa en vivo, conductores verificados y SOS.",
+    "metaDescription": "Del Puente Yayabo a la Parroquial Mayor o a tu reparto: en la ciudad de Sancti Spíritus, TriciGo te dice cuánto vas a pagar en CUP antes de subirte.",
     "intro": "En Sancti Spíritus, moverte entre el casco colonial y los repartos de la ciudad es más fácil con TriciGo: pides triciclo, moto o auto desde el celular y ves cuánto vas a pagar en CUP antes de subirte. Del Puente Yayabo a donde necesites, sin regateo.",
     "bodyParagraphs": [
       "Sancti Spíritus es una ciudad para caminar despacio por su casco colonial, pero no siempre se puede: del Puente Yayabo a la iglesia Parroquial Mayor, del Boulevard de la calle Independencia a los repartos donde vive la gente, a veces necesitas llegar rápido y sin negociar la tarifa a ojo. Con la app de transporte en Sancti Spíritus de TriciGo eliges el servicio que te conviene: triciclo eléctrico para los trayectos cortos por las calles estrechas y empedradas del centro histórico, moto (motorina o mototaxi) cuando vas con prisa, o auto como alternativa al almendrón cuando llevas equipaje o vas en grupo. Marcas recogida y destino, y arranca el viaje desde el celular.",
@@ -351,7 +351,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     ]
   },
   "trinidad": {
-    "metaDescription": "Transporte en Trinidad con TriciGo: pide triciclo, moto, auto o mensajería y mira el precio en CUP antes de confirmar. Seguimiento en vivo y pago en efectivo.",
+    "metaDescription": "No cargues maletas sobre los adoquines: pide un triciclo o una moto en Trinidad, de la Plaza Mayor a tu casa de renta, o un auto hasta Playa Ancón.",
     "intro": "Moverse por Trinidad, la ciudad colonial Patrimonio de la Humanidad en Sancti Spíritus, tiene su arte: entre calles empedradas, la Plaza Mayor y las casas de tejas del casco histórico, TriciGo te conecta con triciclo, moto, auto o mensajería viendo el precio en CUP antes de confirmar.",
     "bodyParagraphs": [
       "Trinidad es una ciudad para caminar despacio, pero no para cargar maletas sobre adoquines ni para subir a pie hasta la Plaza Mayor con sol del mediodía. Los coches de caballos y los almendrones siempre han movido a la gente, y ahora TriciGo suma una opción clara: pedir un triciclo o una moto desde la app con el precio en CUP a la vista antes de aceptar. En el casco histórico, donde el empedrado de calles como Simón Bolívar o Desengaño castiga a los autos, el triciclo eléctrico se mueve con soltura por las cuadras estrechas hasta la puerta de tu casa particular, tu paladar o el hostal. Nada de regatear al subir: ves cuánto vas a pagar y decides.",
@@ -374,7 +374,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     ]
   },
   "ciego_de_avila": {
-    "metaDescription": "Transporte en Ciego de Ávila con TriciGo: pide triciclo, moto, auto o mensajería con el precio en CUP antes de confirmar, mapa en vivo y pago flexible.",
+    "metaDescription": "En la Ciudad de los Portales, del Parque Martí a la terminal de ómnibus: pide triciclo, motorina o auto en Ciego de Ávila y mira el precio en CUP antes.",
     "intro": "En Ciego de Ávila, la Ciudad de los Portales, TriciGo te conecta con triciclos, motorinas, autos y mensajería desde tu teléfono. Ves el precio en CUP antes de confirmar y sigues tu viaje en el mapa, del Parque Martí a donde tengas que llegar, sin sorpresas al bajarte.",
     "bodyParagraphs": [
       "Moverse por Ciego de Ávila tiene su propio ritmo: una ciudad llana, de calles rectas y los portales que le dan nombre, donde el Parque Martí y los soportales del centro marcan el corazón de la vida cotidiana, entre el casco histórico y los repartos. Con TriciGo pides un triciclo cuando vas cerca, del Parque a una gestión de trámites o a la terminal de ómnibus, una motorina cuando necesitas cruzar rápido al otro extremo, o un auto cuando llevas equipaje o vas con la familia. La app reúne las opciones que ya usas a diario para moverte por la ciudad, pero con una diferencia clave: ves el precio en CUP antes de confirmar, así sabes cuánto pagas desde el primer toque y nadie te clava al final del recorrido.",
@@ -397,7 +397,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     ]
   },
   "moron": {
-    "metaDescription": "Transporte en Morón con TriciGo: pide triciclo, moto, auto o mensajería con el precio en CUP antes de confirmar, seguimiento en vivo y conductores verificados.",
+    "metaDescription": "De la calle Martí al hospital o a la estación, y viajes largos hacia Cayo Coco: pide transporte en Morón, la Ciudad del Gallo, con TriciGo y precio en CUP.",
     "intro": "En Morón, la Ciudad del Gallo, TriciGo te conecta desde el celular con triciclos, motorinas, autos y mensajería. Pide tu transporte, mira el precio exacto en CUP antes de confirmar y sigue el viaje en vivo en el mapa, sin regateo ni sorpresas al bajarte.",
     "bodyParagraphs": [
       "Morón se mueve a varios ritmos: el ir y venir por la calle Martí y la zona del Gallo de hierro, las vueltas al mercado, al hospital Roberto Rodríguez y a la estación de ferrocarril, y los traslados largos hacia el norte rumbo a Cayo Coco y Cayo Guillermo, en los Jardines del Rey. Con la app de transporte en Morón de TriciGo eliges el servicio que te sirve para cada caso: triciclo eléctrico para los tramos cortos por el centro y los repartos, motorina cuando tienes apuro, y auto como alternativa cómoda al almendón o la máquina cuando llevas equipaje o vas en grupo. Antes de confirmar ves el precio exacto en CUP, así lo que aparece en pantalla es lo que pagas, sin discutir tarifa con el chofer.",
@@ -420,7 +420,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     ]
   },
   "camaguey": {
-    "metaDescription": "Transporte en Camagüey con TriciGo: pide triciclo, moto, auto o mensajería desde la app. Ves el precio en CUP antes de confirmar, con mapa en vivo y botón SOS.",
+    "metaDescription": "Deja que el conductor se sepa el laberinto: pide triciclo, moto o auto en Camagüey, de la Plaza San Juan de Dios a los repartos, con el precio en CUP antes.",
     "intro": "En la ciudad de los tinajones y del laberinto de calles, moverse tiene su truco. Con TriciGo pides transporte en Camagüey desde el teléfono —triciclo, moto, auto o mensajería— y ves el precio en CUP claro antes de confirmar el viaje. Seguimiento en vivo en el mapa y botón SOS, para que llegues tranquilo.",
     "bodyParagraphs": [
       "Moverse por el casco histórico de Camagüey, Patrimonio de la Humanidad, tiene su arte: las calles estrechas, los callejones y plazas se trazaron a propósito en forma de laberinto para confundir al que no conoce. Entre la Plaza San Juan de Dios, el centro y los repartos hacia las afueras, conviene tener a mano una app de transporte en Camagüey que resuelva sin vueltas. Con TriciGo pides un triciclo eléctrico para las distancias cortas dentro del centro, una moto (motorina o mototaxi) cuando andas con prisa por esas calles angostas, o un auto como alternativa al almendrón cuando vas más lejos o cargado. En todos los casos ves el precio en CUP antes de confirmar: nada de discutir la tarifa al final ni de que te claven.",
@@ -443,7 +443,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     ]
   },
   "las_tunas": {
-    "metaDescription": "Transporte en Las Tunas con TriciGo: pide triciclo, moto, auto o mensajería y mira el precio en CUP antes de confirmar. El servicio se despliega por zonas.",
+    "metaDescription": "En la ciudad de las esculturas o rumbo a Puerto Padre: pide un triciclo, una moto o un auto en Las Tunas con TriciGo y ve el precio en CUP antes de salir.",
     "intro": "TriciGo acerca el transporte bajo demanda a Las Tunas, el Balcón de Oriente, capital de la décima y el Cucalambé. En la ciudad de las esculturas o rumbo a Puerto Padre, en la costa norte, pides un triciclo, una moto, un auto o mensajería y ves el precio en CUP antes de confirmar.",
     "bodyParagraphs": [
       "La ciudad de Las Tunas, cabecera provincial conocida como la ciudad de las esculturas, tiene un trazado llano y calles cómodas que hacen del triciclo una opción natural para el día a día: moverte por el centro, llegar a la terminal de ómnibus o cargar las compras de la plaza. Cuando buscas rapidez con poco equipaje, la moto resuelve; para ir en grupo o alcanzar los repartos de las afueras, el auto encaja mejor; y si solo necesitas enviar un paquete dentro de la ciudad, la mensajería se encarga. En todos los casos puedes pedir un taxi, un triciclo o una moto en Las Tunas desde la app, ves el estimado en CUP, sigues al conductor verificado en el mapa en tiempo real y cuentas con botón SOS durante el trayecto.",
@@ -466,7 +466,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     ]
   },
   "holguin": {
-    "metaDescription": "Transporte en Holguín con TriciGo: pide triciclo, moto, auto o mensajería desde la app, ves el precio en CUP antes de confirmar y sigues el viaje en vivo en el mapa.",
+    "metaDescription": "Del Parque Calixto García a las calles Frexes y Martí: muévete por Holguín, la Ciudad de los Parques, en triciclo, moto o auto y sin regatear la tarifa.",
     "intro": "Moverte por la Ciudad de los parques es más fácil con TriciGo: pide triciclo, moto o auto en Holguín desde la app, con el precio en CUP a la vista antes de confirmar y seguimiento en vivo en el mapa hasta tu destino. Sin regateo y sin sorpresas al llegar.",
     "bodyParagraphs": [
       "En Holguín el día arranca temprano alrededor del Parque Calixto García y por las calles Frexes y Martí, donde está buena parte del movimiento comercial, y no siempre es fácil conseguir transporte sin ponerse a regatear. Con la app de transporte en Holguín de TriciGo eliges el servicio que mejor te conviene: el triciclo eléctrico para trayectos cortos entre los parques del centro, la moto (motorina o mototaxi) cuando andas con apuro, o el auto como alternativa cómoda al almendrón, la máquina o el botero de toda la vida. Antes de confirmar ves el precio en CUP, así sabes exactamente cuánto vas a pagar y nadie te clava.",
@@ -489,7 +489,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     ]
   },
   "bayamo": {
-    "metaDescription": "Transporte en Bayamo con TriciGo: pide triciclo, moto, auto o mensajería y mira el precio en CUP antes de confirmar. App de transporte en Bayamo, Granma.",
+    "metaDescription": "Parque Céspedes, Paseo Bayamés o el hospital: en Bayamo, la Ciudad de los Coches, pide tu viaje o manda un paquete y mira el precio en CUP antes.",
     "intro": "En Bayamo, la Ciudad de los Coches y cuna del Himno Nacional, TriciGo te acerca el transporte que necesitas sin sorpresas: pides un triciclo, una moto, un auto o un mandao y ves el precio en CUP antes de confirmar el viaje. Todo desde la app, con el recorrido a la vista en el mapa.",
     "bodyParagraphs": [
       "En la capital de Granma, donde los coches de caballos todavía marcan el ritmo del centro, moverse entre el Parque Céspedes, el Paseo Bayamés y barrios como Jesús Menéndez, Antonio Guiteras o Camilo Cienfuegos no siempre es rápido. Con TriciGo pides un triciclo eléctrico para los trayectos cortos por el casco histórico, una moto o motorina cuando tienes apuro para llegar al Hospital Carlos Manuel de Céspedes o a la Terminal de Ómnibus, y un auto como alternativa moderna al almendrón o la máquina cuando viajas con la familia o cargas bultos. Abres la app, marcas tu destino y el precio en CUP aparece antes de confirmar: nada de regateo ni de que te claven al bajarte.",
@@ -512,7 +512,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     ]
   },
   "manzanillo": {
-    "metaDescription": "Transporte en Manzanillo con TriciGo: pide triciclo, moto, auto o mensajería viendo el precio en CUP antes de confirmar. App de transporte en Manzanillo, Granma.",
+    "metaDescription": "Del malecón a La Glorieta y el Parque Céspedes: en Manzanillo, Granma, pide triciclo, motorina o auto desde el celular y sigue el viaje en vivo.",
     "intro": "En Manzanillo, la Ciudad del Golfo de Guacanabo, TriciGo te conecta con triciclos, motorinas, autos y mensajería: pides desde la app, ves el precio en CUP antes de confirmar y sigues tu viaje en vivo, ya sea por el malecón o subiendo de La Glorieta hacia el Parque Céspedes.",
     "bodyParagraphs": [
       "Manzanillo se mueve a su propio compás, entre el malecón abierto al Golfo de Guacanabo y el casco histórico donde La Glorieta guarda los órganos orientales que le dieron fama a la ciudad. Con TriciGo pides un triciclo o una motorina para esos trayectos cortos del centro —del Parque Céspedes a la zona del puerto pesquero, o cuando vuelves cargado del mercado—, y un auto cuando necesitas algo más cómodo, como alternativa al almendrón o la máquina de siempre. En todos los casos ves el precio en CUP antes de confirmar, así nadie te clava la tarifa al bajarte. Pedir un taxi, un triciclo o una moto en Manzanillo se vuelve tan simple como abrir la app.",
@@ -535,7 +535,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     ]
   },
   "santiago_de_cuba": {
-    "metaDescription": "Pide triciclo, moto, auto o mensajería en Santiago de Cuba con TriciGo: ves el precio en CUP antes de confirmar y sigues el viaje en vivo.",
+    "metaDescription": "Sube las lomas sin cansarte: del Parque Céspedes a Enramadas o al Tivolí, pide triciclo, moto o auto en la ciudad de Santiago de Cuba con TriciGo.",
     "intro": "TriciGo acerca el transporte bajo demanda a Santiago de Cuba, la capital del Caribe cubano. Entre lomas empinadas, calor todo el año y el bullicio del Parque Céspedes, pides un triciclo, una moto o un auto desde la app y ves el precio en CUP antes de confirmar el viaje.",
     "bodyParagraphs": [
       "Moverse por Santiago de Cuba tiene su reto: es una ciudad de lomas, con cuestas pronunciadas como las que suben hacia Tivolí y un calor que aprieta todo el año. Por el centro histórico, entre el Parque Céspedes, la Catedral y la calle Enramadas, las vías estrechas y en pendiente hacen que el triciclo eléctrico resuelva bien los trayectos cortos, mientras la motorina o mototaxi te saca rápido del tránsito cuando vas con prisa hacia el Moncada o la Plaza de Marte. Para subir a barrios altos como Vista Alegre o Sueño, o para cargar con equipaje, el auto es la opción cómoda y una buena alternativa al almendrón, la máquina o el botero de siempre. Pedir un taxi en Santiago de Cuba desde una sola app te deja elegir el vehículo según la cuesta, la distancia y el bolsillo, con el estimado a la vista antes de aceptar.",
@@ -558,7 +558,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     ]
   },
   "guantanamo": {
-    "metaDescription": "Transporte en Guantánamo con TriciGo: pide triciclo, moto, auto o mensajería desde la app. Ves el precio en CUP antes de confirmar. Consulta disponibilidad por zona.",
+    "metaDescription": "Del centro a la Plaza Mariana Grajales o hacia el Zoológico de Piedra: en la ciudad de Guantánamo, pide tu viaje y conoce el precio en CUP antes de salir.",
     "intro": "En la cuna del changüí, moverte por Guantánamo se hace simple con TriciGo: pides triciclo, moto, auto o mensajería desde el celular, ves el precio en CUP antes de confirmar y sigues tu viaje en vivo en el mapa. Del calor seco de la mañana a la salida hacia Boquerón, organizas tu día sin sorpresas.",
     "bodyParagraphs": [
       "Guantánamo es una ciudad para recorrer puerta a puerta: del centro a la Plaza Mariana Grajales, de una diligencia rápida por el parque a la salida hacia el Zoológico de Piedra en Boquerón. Con TriciGo eliges el servicio según el trayecto: el triciclo eléctrico para distancias cortas y tranquilas dentro del casco urbano, la moto (motorina o mototaxi) cuando quieres llegar ligero esquivando el tráfico, y el auto como alternativa cómoda al almendrón, la máquina o el botero cuando vas con equipaje o en grupo. Abres la app, marcas tu destino y ves de una vez el precio en CUP: nada de regatear bajo el sol guantanamero ni que te claven al final del viaje.",
@@ -581,7 +581,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     ]
   },
   "baracoa": {
-    "metaDescription": "Pide triciclo, moto, auto o mensajería en Baracoa con TriciGo. Transporte en Baracoa con precio en CUP antes de confirmar y viaje seguido en vivo.",
+    "metaDescription": "De la Catedral al Fuerte Matachín o al malecón, al pie de El Yunque: pide un triciclo o una motorina en Baracoa con TriciGo y mira el precio en CUP antes.",
     "intro": "TriciGo lleva el transporte bajo demanda a Baracoa, la primada ciudad de Cuba, al pie de El Yunque y entre los ríos Toa y Miel. Pide un triciclo, una moto, un auto o un servicio de mensajería desde el celular y conoce el precio en CUP antes de confirmar el viaje.",
     "bodyParagraphs": [
       "En Baracoa, la primera villa fundada por Diego Velázquez, el casco histórico que rodea la bahía de Miel es terreno natural para el triciclo: ideal para moverte entre la Catedral de Nuestra Señora de la Asunción, el Fuerte Matachín, el mercado o el malecón, o para cargar las compras de vuelta a casa. Cuando buscas rapidez por las calles que trepan hacia las lomas, la motorina resuelve los trayectos cortos; y para subir a los barrios en pendiente o viajar acompañado con equipaje, el auto, alternativa al almendrón o la máquina de siempre, conviene más. Con TriciGo eliges el vehículo según tu recorrido desde la app, ves el estimado en CUP antes de confirmar y sigues el viaje en tiempo real, con conductores verificados y botón SOS a mano.",

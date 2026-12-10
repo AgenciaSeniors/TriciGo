@@ -73,10 +73,11 @@ describe('send-bulk-sms', () => {
   it('reads the route table once and texts each number with a + through D7, tracked as bulk_campaign', async () => {
     const res = await send();
     expect(await res.json()).toEqual({ ok: true, sent: 2, failed: 0, total_targets: 2 });
-    expect(db.reads.filter((t) => t === 'platform_config')).toHaveLength(1);
+    // One load of the routes: the sms_routes row and the two balance rows, read together.
+    expect(db.reads.filter((t) => t === 'platform_config')).toHaveLength(3);
     expect(d7.sendSmsViaD7.mock.calls).toEqual([
-      ['+5355512345', 'TriciGo: hola', { tracker: expect.anything(), eventType: 'bulk_campaign' }],
-      ['+5355512346', 'TriciGo: hola', { tracker: expect.anything(), eventType: 'bulk_campaign' }],
+      ['+5355512345', 'TriciGo: hola', { tracker: expect.anything(), eventType: 'bulk_campaign', signal: expect.any(AbortSignal), onAccepted: expect.any(Function) }],
+      ['+5355512346', 'TriciGo: hola', { tracker: expect.anything(), eventType: 'bulk_campaign', signal: expect.any(AbortSignal), onAccepted: expect.any(Function) }],
     ]);
   });
 

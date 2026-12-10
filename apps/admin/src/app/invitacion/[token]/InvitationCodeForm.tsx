@@ -6,6 +6,16 @@ import { useTranslation } from '@tricigo/i18n';
 import { teamService, type InvitationCodeAccepted } from '@tricigo/api';
 import { panelHome } from '@tricigo/utils/adminPanelAccess';
 import { createBrowserClient } from '@/lib/supabase-server';
+import {
+  BUTTON_PRIMARY,
+  BUTTON_QUIET,
+  BUTTON_SECONDARY,
+  INPUT as AUTH_INPUT,
+  LABEL as AUTH_LABEL,
+  Spinner,
+  TEXT_LINK,
+  inputBorder,
+} from '@/components/auth/AuthShell';
 
 /** Seconds before "Enviar otro código" comes back: the server's own cooldown (00664). */
 const RESEND_AFTER_S = 60;
@@ -31,14 +41,11 @@ const ANSWER_FIELD: Partial<Record<string, Field>> = {
 
 const ERROR_ID = 'invite-code-error';
 
-const INPUT =
-  'w-full px-4 py-2.5 bg-neutral-800 border border-neutral-700 rounded-lg text-white placeholder-neutral-500 focus:outline-none focus:border-primary-500 text-sm';
-const PRIMARY =
-  'w-full py-2.5 bg-primary-500 hover:bg-primary-600 disabled:opacity-50 text-white font-medium rounded-lg text-sm transition-colors';
-const SECONDARY =
-  'w-full py-1 text-sm text-neutral-400 transition-colors hover:text-white disabled:opacity-50 disabled:hover:text-neutral-400';
-const LABEL = 'block text-sm font-medium text-neutral-300 mb-1';
-const LINK = 'text-primary-400 hover:text-primary-300';
+// The look of the panel's way in (components/auth/AuthShell.tsx).
+const PRIMARY = BUTTON_PRIMARY;
+const SECONDARY = BUTTON_QUIET;
+const LABEL = `${AUTH_LABEL} mb-1.5`;
+const LINK = TEXT_LINK;
 
 interface CodeFailure {
   message: string;
@@ -305,18 +312,14 @@ export function InvitationCodeForm({ token, emailMasked, onSettled }: Invitation
 
   if (!open) {
     return (
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="w-full rounded-lg border border-neutral-700 py-2.5 text-sm font-medium text-neutral-200 transition-colors hover:bg-neutral-800"
-      >
+      <button type="button" onClick={() => setOpen(true)} className={BUTTON_SECONDARY}>
         {t('invitation.code_option', { defaultValue: 'Entrar con un código por correo' })}
       </button>
     );
   }
 
   return (
-    <div className="space-y-3 border-t border-neutral-800 pt-4">
+    <div className="space-y-3 border-t border-line pt-5 text-[15px] leading-relaxed text-ink-muted">
       {closedBy ? null : done ? (
         !notice && (
           <p role="status" aria-live="polite">
@@ -338,6 +341,7 @@ export function InvitationCodeForm({ token, emailMasked, onSettled }: Invitation
             disabled={sending || wait > 0}
             className={PRIMARY}
           >
+            {sending && <Spinner />}
             {sending
               ? t('invitation.code_sending', { defaultValue: 'Enviando…' })
               : wait > 0
@@ -362,7 +366,7 @@ export function InvitationCodeForm({ token, emailMasked, onSettled }: Invitation
                 })}
           </p>
           {accountExists === true && (
-            <p className="text-neutral-400">
+            <p>
               {t('invitation.code_existing', {
                 defaultValue: 'Ya hay una cuenta con este correo: elige una contraseña nueva para entrar.',
               })}
@@ -381,7 +385,7 @@ export function InvitationCodeForm({ token, emailMasked, onSettled }: Invitation
               autoComplete="one-time-code"
               aria-invalid={errorField === 'code' || undefined}
               aria-describedby={describedBy('code')}
-              className={`${INPUT} tracking-[0.3em]`}
+              className={`${AUTH_INPUT} ${inputBorder(errorField === 'code')} tracking-[0.3em]`}
             />
           </div>
           {accountExists !== true && (
@@ -399,7 +403,7 @@ export function InvitationCodeForm({ token, emailMasked, onSettled }: Invitation
                 maxLength={80}
                 aria-invalid={errorField === 'name' || undefined}
                 aria-describedby={describedBy('name')}
-                className={INPUT}
+                className={`${AUTH_INPUT} ${inputBorder(errorField === 'name')}`}
               />
             </div>
           )}
@@ -416,9 +420,9 @@ export function InvitationCodeForm({ token, emailMasked, onSettled }: Invitation
               maxLength={MAX_PASSWORD_BYTES}
               aria-invalid={errorField === 'password' || undefined}
               aria-describedby={describedBy('password', 'invite-password-hint')}
-              className={INPUT}
+              className={`${AUTH_INPUT} ${inputBorder(errorField === 'password')}`}
             />
-            <p id="invite-password-hint" className="mt-1 text-xs text-neutral-500">
+            <p id="invite-password-hint" className="mt-1.5 text-sm text-ink-muted">
               {t('invitation.code_password_hint', { defaultValue: 'Al menos 8 caracteres.' })}
             </p>
           </div>
@@ -435,10 +439,11 @@ export function InvitationCodeForm({ token, emailMasked, onSettled }: Invitation
               maxLength={MAX_PASSWORD_BYTES}
               aria-invalid={errorField === 'repeat' || undefined}
               aria-describedby={describedBy('repeat')}
-              className={INPUT}
+              className={`${AUTH_INPUT} ${inputBorder(errorField === 'repeat')}`}
             />
           </div>
-          <button type="submit" disabled={submitting || sending} className={PRIMARY}>
+          <button type="submit" disabled={submitting || sending} aria-busy={submitting || undefined} className={PRIMARY}>
+            {submitting && <Spinner />}
             {submitting
               ? t('invitation.code_submitting', { defaultValue: 'Entrando…' })
               : accountExists === false
@@ -458,18 +463,23 @@ export function InvitationCodeForm({ token, emailMasked, onSettled }: Invitation
         </form>
       )}
       {error && (
-        <p id={ERROR_ID} role="alert" aria-live="assertive" className="text-red-400">
+        <p
+          id={ERROR_ID}
+          role="alert"
+          aria-live="assertive"
+          className="rounded-xl border border-red-600/25 bg-red-500/10 px-3.5 py-3 text-sm text-red-700 dark:border-red-400/30 dark:text-red-300"
+        >
           {error}
           {closedBy === 'used' && <> {loginLink}</>}
         </p>
       )}
       {info && (
-        <p role="status" aria-live="polite" className="text-neutral-400">
+        <p role="status" aria-live="polite">
           {info}
         </p>
       )}
       {notice && (
-        <p role="status" aria-live="polite" className="text-neutral-300">
+        <p role="status" aria-live="polite" className="text-ink">
           {notice} {loginLink}
         </p>
       )}

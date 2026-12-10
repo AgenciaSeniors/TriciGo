@@ -1,17 +1,18 @@
-// Screen tests — stand-in for @react-native-community/netinfo: always online.
+// Screen tests — stand-in for @react-native-community/netinfo: always connected.
+// The real package requires react-native from Node (outside the alias), which
+// fails to load. A test that needs "no internet" makes the backend fail
+// (fakeSupabase) and calls setOnlineStatus(false) from @tricigo/api, like the
+// app does when NetInfo reports it.
 import { vi } from 'vitest';
 
-const online = { type: 'wifi', isConnected: true, isInternetReachable: true, details: null };
+const CONNECTED = { type: 'wifi', isConnected: true, isInternetReachable: true, details: null };
 
 const NetInfo = {
+  fetch: vi.fn(async () => CONNECTED),
+  refresh: vi.fn(async () => CONNECTED),
   configure: vi.fn(),
-  fetch: vi.fn(async () => online),
-  addEventListener: vi.fn((listener: (state: typeof online) => void) => {
-    listener(online);
-    return () => {};
-  }),
-  useNetInfo: () => online,
+  addEventListener: vi.fn(() => () => {}),
 };
 
-export const { configure, fetch, addEventListener, useNetInfo } = NetInfo;
 export default NetInfo;
+export const useNetInfo = () => CONNECTED;

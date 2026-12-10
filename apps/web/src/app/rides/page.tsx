@@ -4,11 +4,12 @@ import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { rideService, getSupabaseClient } from '@tricigo/api';
-import { formatTRC, formatCUP, getRelativeDay, formatTime, riderChargedTotal, riderChargedTotalTrc, generateHistoryCSV, cubaTimeZone } from '@tricigo/utils';
+import { formatTRC, formatCUP, getRelativeDay, formatTime, rideCharge, riderChargedTotalTrc, generateHistoryCSV, cubaTimeZone } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import type { Ride, ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { WebEmptyState } from '@/components/WebEmptyState';
+import { redirectToLogin } from '@/lib/loginReturn';
 
 /* ── Constants ── */
 const PAGE_SIZE = 20;
@@ -187,7 +188,7 @@ export default function RidesPage() {
 
   // Redirect if not authenticated
   useEffect(() => {
-    if (!authLoading && !userId) router.replace('/login');
+    if (!authLoading && !userId) redirectToLogin(router);
   }, [authLoading, userId, router]);
 
   // Auth gate
@@ -490,16 +491,28 @@ export default function RidesPage() {
 
                         {/* Footer */}
                         <div className="ride-card-footer">
-                          <span className="ride-fare">
-                            {(() => {
-                              // Currency-aware + tip-inclusive (parity con riderChargedTotal del
-                              // rides móvil): efectivo/mixto/corporativo en CUP, tricicoin en TRC.
-                              // Antes mostraba TRC para todos (incl. efectivo) y omitía la propina.
-                              const cup = riderChargedTotal(ride);
-                              const trc = riderChargedTotalTrc(ride);
-                              return ride.payment_method === 'tricicoin' ? formatTRC(trc ?? cup) : formatCUP(cup);
-                            })()}
-                          </span>
+                          {(() => {
+                            // TG-123: only a charged ride shows a bold price.
+                            const charge = rideCharge(ride);
+                            if (charge.kind === 'not_charged') {
+                              return <span className="ride-fare-note">{t('common:ride_charge.not_charged')}</span>;
+                            }
+                            if (charge.kind !== 'charged') {
+                              return (
+                                <span className="ride-fare-note">
+                                  {t(`common:ride_charge.${charge.kind}`)}: {formatCUP(charge.cup)}
+                                </span>
+                              );
+                            }
+                            // Tip included. Cash, mixed and corporate in CUP, tricicoin in TRC.
+                            return (
+                              <span className="ride-fare">
+                                {ride.payment_method === 'tricicoin'
+                                  ? formatTRC(riderChargedTotalTrc(ride) ?? charge.cup)
+                                  : formatCUP(charge.cup)}
+                              </span>
+                            );
+                          })()}
                           <div className="ride-card-footer-right">
                             {ride.estimated_distance_m != null && ride.estimated_distance_m > 0 && (
                               <span className="ride-distance">

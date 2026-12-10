@@ -49,7 +49,7 @@ export default function AboutScreen() {
               style={{ width: 80, height: 80, borderRadius: 16 }}
             />
           </View>
-          <Text variant="h4" color="primary">TriciGo Driver</Text>
+          <Text variant="h4" color="primary">{t('profile.driver_app_name', { defaultValue: 'TriciGo Conductor' })}</Text>
           <Text variant="bodySmall" color="secondary">
             {t('profile.version', { version: APP_VERSION, defaultValue: `v${APP_VERSION}` })}
           </Text>

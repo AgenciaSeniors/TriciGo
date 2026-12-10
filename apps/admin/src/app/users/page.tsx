@@ -12,6 +12,7 @@ import { formatAdminDate } from '@/lib/formatDate';
 import { exportToCsv } from '@/lib/exportCsv';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useRequestGuard } from '@/hooks/useRequestGuard';
+import { USER_ROLE_LABEL, labelFor } from '@/lib/labels';
 
 const PAGE_SIZE = 20;
 
@@ -51,14 +52,6 @@ export default function UsersPage() {
     { id: 'driver', label: t('users.filter_driver', { defaultValue: 'Conductores' }), tone: 'warning' },
     { id: 'admin', label: t('users.filter_admin', { defaultValue: 'Administradores' }), tone: 'primary' },
   ], [t]);
-
-  const roleLabel = useCallback((r: string): string => {
-    const fallbacks: Record<string, string> = {
-      customer: 'Pasajero', driver: 'Conductor', admin: 'Admin', super_admin: 'Super admin', marketing: 'Marketing',
-      operator: 'Operador',
-    };
-    return t(`users.role_${r}`, { defaultValue: fallbacks[r] ?? r });
-  }, [t]);
 
   // Debounce the free-text search so typing doesn't fire a fetch per keystroke.
   const debouncedSearch = useDebouncedValue(filters.search, 300);
@@ -123,7 +116,7 @@ export default function UsersPage() {
 
   const handleExportCsv = useCallback(() => {
     exportToCsv(
-      sortedUsers as unknown as Record<string, unknown>[],
+      sortedUsers.map((u) => ({ ...u, role: labelFor(t, USER_ROLE_LABEL, u.role) })) as unknown as Record<string, unknown>[],
       [
         { key: 'full_name', label: t('users.col_name', { defaultValue: 'Nombre' }) },
         { key: 'phone', label: t('users.col_phone', { defaultValue: 'Teléfono' }) },
@@ -180,7 +173,7 @@ export default function UsersPage() {
               ROLE_CLASS[u.role] ?? 'bg-surface-sunken text-ink-muted'
             }`}
           >
-            {roleLabel(u.role)}
+            {labelFor(t, USER_ROLE_LABEL, u.role)}
           </span>
         ),
         width: '130px',
@@ -209,7 +202,7 @@ export default function UsersPage() {
         width: '170px',
       },
     ],
-    [t, roleLabel],
+    [t],
   );
 
   return (

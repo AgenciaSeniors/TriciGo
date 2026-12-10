@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect } from 'react';
 import { Stack, useSegments, useRouter, useNavigationContainerRef } from 'expo-router';
 import { View, ActivityIndicator, Platform, Alert, LogBox, AppState } from 'react-native';
-import { useColorScheme } from 'nativewind';
 import { useFonts } from 'expo-font';
 import {
   Montserrat_400Regular,
@@ -24,7 +23,8 @@ import {
 import * as SplashScreen from 'expo-splash-screen';
 import { AppProviders } from '@/providers/app-providers';
 import { useAuthStore } from '@/stores/auth.store';
-import { useThemeStore, useSystemThemeSync } from '@/stores/theme.store';
+import { useThemeStore } from '@/stores/theme.store';
+import { useThemeSync } from '@/stores/themeSync';
 import { ErrorBoundary } from '@tricigo/ui/ErrorBoundary';
 import { DemoBanner } from '@/components/DemoBanner';
 import { AnimatedSplash } from '@/components/AnimatedSplash';
@@ -91,14 +91,9 @@ function RootNavigator() {
   const isLoading = useAuthStore((s) => s.isLoading);
   const segments = useSegments();
 
-  // Dark mode: sync NativeWind color scheme with theme store
+  // Dark mode: sync NativeWind and the phone's appearance with the theme store
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
-  const { setColorScheme } = useColorScheme();
-  useSystemThemeSync();
-
-  useEffect(() => {
-    setColorScheme(resolvedScheme);
-  }, [resolvedScheme, setColorScheme]);
+  useThemeSync();
 
   // Re-initialize Mapbox after React mounts — belt + suspenders with
   // the module-level call above.
