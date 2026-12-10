@@ -15,7 +15,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
-import { asScreenText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { asScreenText, flush, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { installServerClock } from '@tricigo/api';
 import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
@@ -379,20 +379,30 @@ describe('on a phone set an hour ahead (R9-04)', () => {
       backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [ride('driver_en_route')]));
       backend.onPath('/rest/v1/rpc/get_driver_position', () =>
         json([{ ...point(3), heading: 0, speed: 0, recorded_at: at(receivedMs + driverAhead) }]));
-      backend.onPath('/rest/v1/ride_location_events', (req) => restRowsResponse(req, [{ received_at: at(receivedMs) }]));
+      // The first read of received_at fails each time the ride opens.
+      let reads = 0;
+      backend.onPath('/rest/v1/ride_location_events', (req) => {
+        reads += 1;
+        return reads === 1
+          ? json({ message: 'down' }, { status: 503 })
+          : restRowsResponse(req, [{ recorded_at: at(receivedMs + driverAhead), received_at: at(receivedMs) }]);
+      });
 
-      const asked = () => backend.requests.filter((r) => r.path.startsWith('/rest/v1/ride_location_events')).length;
       const recent = await startAt('driver_en_route', null);
-      await waitFor(() => expect(asked()).toBe(1), 5000);
+      await waitFor(() => expect(reads).toBe(2), 5000);
       await waitFor(() => expect(screenText()).toContain('~2 min'), 3000);
-      expect(screenText()).not.toContain('Posición desactualizada');
+      await waitFor(() => expect(screenText()).not.toContain('Posición desactualizada'), 3000);
       await recent.unmount();
 
       receivedMs = serverNow() - 120_000;
+      reads = 0;
       await startAt('driver_en_route', null);
       await waitFor(() => expect(screenText()).toContain('Posición desactualizada'), 5000);
+      await waitFor(() => expect(reads).toBe(2), 5000);
+      await flush();
+      expect(screenText()).toContain('Posición desactualizada');
     },
-    20_000,
+    30_000,
   );
 
   it('the arrival time is the server\'s, not an hour later', async () => {

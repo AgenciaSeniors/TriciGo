@@ -5,6 +5,7 @@ import {
   getCachedDriverPosition,
   clearDriverPositionCache,
 } from '@/services/driverPositionCache';
+import { createPositionAge, momentAgo, type RidePoint } from '@/services/positionAge';
 
 export interface DriverPosition {
   latitude: number;
@@ -13,12 +14,10 @@ export interface DriverPosition {
   // BUG-256: speed (m/s) lets the client dead-reckon between samples so the
   // marker keeps moving in real time even when the network is slow.
   speed?: number | null;
-  // The time get_driver_position gives the sample: the driver's phone's clock for a
-  // point of the ride, the server's for the driver's last heartbeat. It only tells one
-  // sample from another; how old the sample is comes from receivedAt.
+  // The date get_driver_position gives the sample: the driver's phone's clock for a point of
+  // the ride, the server's for the driver's last heartbeat. It only tells one sample from
+  // another. How old the position is, see isStale.
   recordedAt?: number;
-  // When the server got the sample, on the server's clock.
-  receivedAt?: number;
 }
 
 export interface DriverPositionState {
@@ -27,27 +26,21 @@ export interface DriverPositionState {
   isCached: boolean;
   /** Timestamp of the cached position (if isCached). */
   cachedAt: number | null;
-  /** True when the position is more than a minute old. Checked every second. */
+  /**
+   * True when the server last heard from the driver more than a minute ago, or when that is
+   * not known. Checked every second (services/positionAge.ts).
+   */
   isStale: boolean;
 }
 
 const NO_POSITION: DriverPositionState = { position: null, isCached: false, cachedAt: null, isStale: false };
 const STALE_MS = 60_000;
-// After this long without an answer, a sample that is new to this phone may have
-// reached the server a while ago.
-const WATCH_GAP_MS = 10_000;
 
-/** Each age is measured with the clock its time came from (R9-04). */
-function isPositionStale(state: DriverPositionState): boolean {
-  if (state.position?.receivedAt != null) return serverNowMs() - state.position.receivedAt > STALE_MS;
-  // This phone wrote cachedAt, so it is measured with this phone's clock.
-  return state.isCached && state.cachedAt != null && Date.now() - state.cachedAt > STALE_MS;
+/** This phone wrote cachedAt, so it is measured with this phone's clock. */
+function isCacheStale(cachedAt: number | null): boolean {
+  const ageMs = cachedAt == null ? null : Date.now() - cachedAt;
+  return ageMs == null || ageMs < 0 || ageMs > STALE_MS;
 }
-
-const withStale = (state: DriverPositionState): DriverPositionState => {
-  const isStale = isPositionStale(state);
-  return isStale === state.isStale ? state : { ...state, isStale };
-};
 
 export function useDriverPosition(rideId: string | null): DriverPosition | null {
   const state = useDriverPositionWithCache(rideId);
@@ -74,7 +67,7 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
 
     getCachedDriverPosition(rideId).then((cached) => {
       if (cached && !hasRealtimeRef.current) {
-        setState(withStale({
+        setState({
           position: {
             latitude: cached.latitude,
             longitude: cached.longitude,
@@ -82,8 +75,8 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
           },
           isCached: true,
           cachedAt: cached.timestamp,
-          isStale: false,
-        }));
+          isStale: isCacheStale(cached.timestamp),
+        });
       }
     }).catch(() => { /* best effort */ });
   }, [rideId]);
@@ -228,43 +221,75 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
       return null;
     }
 
-    // When the server got the sample on screen (R9-04). The time of a ride's point is the
-    // driver's phone's, and many run an hour ahead (21 of the 56 drivers with points in the
-    // 30 days to 2026-12-10 sent some from the future): compared with the server's clock,
-    // a driver who stopped sending looked live for an hour. A sample that
-    // shows up while this phone is watching just arrived, so it is never newer than now.
-    // After a gap (or on opening the ride) it may be old: the ride's point says when the
-    // server got it (received_at, 00659). One request then, not one per second.
-    let sample: { recordedAt: number; receivedAt: number } | null = null;
-    let lastAnswerAt: number | null = null;
+    let cancelled = false;
 
-    async function askReceivedAt(recordedAtIso: string, recordedAt: number) {
-      try {
-        const { data } = await supabase
-          .from('ride_location_events')
-          .select('received_at')
-          .eq('ride_id', rideId)
-          .eq('recorded_at', recordedAtIso)
-          .maybeSingle();
-        // No row: the sample is the driver's last heartbeat, already on the server's clock.
-        const receivedAt = data?.received_at ? new Date(data.received_at).getTime() : null;
-        if (receivedAt == null || sample?.recordedAt !== recordedAt || receivedAt >= sample.receivedAt) return;
-        sample = { recordedAt, receivedAt };
-        setState((prev) =>
-          prev.position?.recordedAt === recordedAt
-            ? withStale({ ...prev, position: { ...prev.position, receivedAt } })
-            : prev,
-        );
-      } catch {
-        /* best effort: without it the minute counts from now */
+    // The rider may read the points of their own ride (rl_select).
+    const age = createPositionAge(async (sample) => {
+      const { data, error } = await supabase
+        .from('ride_location_events')
+        .select('recorded_at, received_at')
+        .eq('ride_id', rideId)
+        .lte('recorded_at', sample)
+        .order('recorded_at', { ascending: false })
+        .limit(1);
+      if (error) throw error;
+      return (data?.[0] as RidePoint | undefined) ?? null;
+    }, serverNowMs);
+    const isLiveStale = () => {
+      const ageMs = age.ageMs();
+      return ageMs == null || ageMs > STALE_MS;
+    };
+    const refreshStale = () =>
+      setState((prev) => {
+        if (!prev.position) return prev;
+        const isStale = prev.isCached ? isCacheStale(prev.cachedAt) : isLiveStale();
+        return isStale === prev.isStale ? prev : { ...prev, isStale };
+      });
+
+    let latest: DriverPosition | null = null;
+    const show = () => {
+      // On opening the ride the position waits for the server's first word on its age (3 s at
+      // most), so it never shows up as live first and as old a moment later.
+      if (cancelled || !latest || !age.hasAnswer()) return;
+      const pos = latest;
+      hasRealtimeRef.current = true;
+      // BUG-271: relaxed dedup — only skip if EXACT same recordedAt timestamp
+      // (true duplicate from server). Coordinate-based dedup at 0.000001 was
+      // too tight and could block real movement on Cuban networks.
+      setState((prev) =>
+        prev.position && !prev.isCached && prev.position.recordedAt === pos.recordedAt
+          ? prev // exact same server sample — no need to re-render
+          : { position: pos, isCached: false, cachedAt: null, isStale: isLiveStale() },
+      );
+      refreshStale();
+      // The cache keeps when the server last heard from the driver, not when this phone last
+      // asked: reopening the app must not make an old position recent.
+      const ageMs = age.ageMs();
+      if (ageMs != null) {
+        cacheDriverPosition({
+          rideId: rideId!,
+          latitude: pos.latitude,
+          longitude: pos.longitude,
+          heading: pos.heading,
+          timestamp: Date.now() - ageMs,
+        }).catch(() => {});
       }
-    }
+    };
+    const askAge = () => {
+      void age.ask().then((asked) => {
+        if (asked) show();
+      });
+    };
 
     let pollSeq = 0;
+    let lastAnsweredSeq = 0;
     const pollInterval = setInterval(async () => {
       pollSeq += 1;
+      const seq = pollSeq;
+      const sentAt = momentAgo();
       // The age grows with no new sample, and with no answer at all.
-      setState(withStale);
+      refreshStale();
+      askAge();
       try {
         const row = await fetchPositionWithRetry();
         if (!row || row.latitude == null || row.longitude == null) {
@@ -275,61 +300,38 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
           }
           return;
         }
-        const recordedAt = row.recorded_at ? new Date(row.recorded_at).getTime() : serverNowMs();
-        const wasWatching = lastAnswerAt != null && Math.abs(Date.now() - lastAnswerAt) < WATCH_GAP_MS;
-        lastAnswerAt = Date.now();
-        if (sample?.recordedAt !== recordedAt) {
-          // recordedAt still counts when it is the earlier one: after a minute without
-          // points the RPC answers with the heartbeat, a new time for an old position.
-          sample = { recordedAt, receivedAt: Math.min(serverNowMs(), recordedAt) };
-          if (!wasWatching && row.recorded_at) void askReceivedAt(row.recorded_at, recordedAt);
-        }
-        const pos: DriverPosition = {
+        // Polls overlap on a slow network: a late answer is older than what is on screen.
+        if (cancelled || seq < lastAnsweredSeq) return;
+        lastAnsweredSeq = seq;
+        age.answered(row.recorded_at, sentAt);
+        latest = {
           latitude: row.latitude,
           longitude: row.longitude,
           heading: row.heading ?? null,
           speed: row.speed ?? null,
-          recordedAt,
-          receivedAt: sample.receivedAt,
+          recordedAt: row.recorded_at ? new Date(row.recorded_at).getTime() : undefined,
         };
-        hasRealtimeRef.current = true;
         // DEBUG-271: one line per poll makes the pipeline visible while
         // developing. At 1 Hz that is ~3600 lines/hour, so it stays out of
         // release builds.
         if (__DEV__) {
+          const ageMs = age.ageMs();
           console.log('[useDriverPosition] poll #' + pollSeq, {
-            lat: pos.latitude.toFixed(5),
-            lng: pos.longitude.toFixed(5),
-            hdg: pos.heading,
-            age_s: Math.round((serverNowMs() - sample.receivedAt) / 1000),
+            lat: latest.latitude.toFixed(5),
+            lng: latest.longitude.toFixed(5),
+            hdg: latest.heading,
+            age_s: ageMs == null ? null : Math.round(ageMs / 1000),
           });
         }
-        // BUG-271: relaxed dedup — only skip if EXACT same recordedAt timestamp
-        // (true duplicate from server). Coordinate-based dedup at 0.000001 was
-        // too tight and could block real movement on Cuban networks.
-        setState((prev) => {
-          if (
-            prev.position &&
-            prev.position.recordedAt != null &&
-            prev.position.recordedAt === recordedAt
-          ) {
-            return prev; // exact same server sample — no need to re-render
-          }
-          return withStale({ position: pos, isCached: false, cachedAt: null, isStale: false });
-        });
-        cacheDriverPosition({
-          rideId: rideId!,
-          latitude: pos.latitude,
-          longitude: pos.longitude,
-          heading: pos.heading,
-          timestamp: Date.now(),
-        }).catch(() => {});
+        show();
+        askAge();
       } catch (err) {
         console.warn('[useDriverPosition] poll failed', String(err));
       }
     }, 1_000);
 
     return () => {
+      cancelled = true;
       clearInterval(pollInterval);
     };
   }, [rideId]);
