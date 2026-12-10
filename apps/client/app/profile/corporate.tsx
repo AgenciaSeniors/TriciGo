@@ -663,7 +663,9 @@ export default function CorporateProfileScreen() {
               <Text variant="caption" color="secondary">
                 {t('corporate.allowed_services', { defaultValue: 'Servicios permitidos' })}
               </Text>
-              <Text variant="body">{corporateAllowedKinds(acc.allowed_service_types).join(', ')}</Text>
+              <Text variant="body">
+                {corporateAllowedKinds(acc.allowed_service_types).map((svc) => SERVICE_LABELS[svc] || svc).join(', ')}
+              </Text>
             </View>
           )}
 

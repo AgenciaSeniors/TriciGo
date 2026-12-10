@@ -6,6 +6,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { tr } from '@tricigo/screen-test/i18n';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 // The payment WebView is a native module.
 vi.mock('@/components/NetopiaCheckout', () => ({
@@ -37,11 +38,17 @@ beforeEach(async () => {
 describe('client Cuenta Corporativa, kinds of ride', { timeout: 30_000 }, () => {
   it('does not offer "Triciclo Cargo", and a company that had it saves "mensajeria"', async () => {
     await renderScreen(CorporateProfileScreen);
-    await press(await waitFor(() => getButton(/Políticas/)));
-    await waitFor(() => expect(screenText()).toContain('Mensajería'));
+    const edit = await waitFor(() => getButton(tr('corporate.policies_section', { ns: 'rider' })));
+    // The account's own list says the name people know, not the stored value.
+    expect(screenText()).toContain('Mensajería');
+    expect(screenText()).not.toContain('mensajeria');
+
+    await press(edit);
+    const save = await waitFor(() => getButton(tr('corporate.save_policies', { ns: 'rider' })));
+    expect(screenText()).toContain('Moto'); // the kinds to choose from
     expect(screenText()).not.toContain('Triciclo Cargo');
 
-    await press(getButton(/Guardar/));
+    await press(save);
     const saved = await waitFor(() => {
       const patch = backend.requests.find((r) => r.method === 'PATCH' && r.path.startsWith('/rest/v1/corporate_accounts'));
       expect(patch).toBeDefined();
