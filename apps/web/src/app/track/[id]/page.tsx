@@ -6,7 +6,8 @@ import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n';
 import { AppError, getSupabaseClient, rideService, deliveryService, nearbyService, trustedContactService, incidentService, notificationService } from '@tricigo/api';
-import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideCharge } from '@tricigo/utils';
+import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, shouldOfferMotoFallback, rideCharge } from '@tricigo/utils';
+import { finishCashFallbackApplies, riderExpectedFareText } from '@tricigo/utils';
 import type { RideWithDriver, RideStatus, Waypoint } from '@tricigo/types';
 import { useDriverPosition } from '../../../hooks/useDriverPosition';
 import { useRiderLocationSharing } from '../../../hooks/useRiderLocationSharing';
@@ -1060,13 +1061,19 @@ export default function TrackRidePage() {
                   {t('track.finish_title', { defaultValue: '¿Llegaste a tu destino?' })}
                 </span>
               </div>
-              <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', margin: '0 0 0.75rem' }}>
+              {/* TG-109: an estimate until the ride closes, in the ride's own unit. */}
+              <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', margin: finishCashFallbackApplies(ride) ? '0 0 0.4rem' : '0 0 0.75rem' }}>
                 {t('track.finish_body', {
                   driverName: ride.driver_name ?? 'Tu chofer',
-                  amount: formatCUP(riderChargedTotal(ride)),
-                  defaultValue: '{{driverName}} dice que el viaje terminó. Si confirmas, se cobran {{amount}}.',
+                  amount: riderExpectedFareText(ride),
+                  defaultValue: '{{driverName}} dice que el viaje terminó. Si confirmas, se cobran unos {{amount}}.',
                 })}
               </p>
+              {finishCashFallbackApplies(ride) && (
+                <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', fontWeight: 600, margin: '0 0 0.75rem' }}>
+                  {t('track.finish_cash_fallback')}
+                </p>
+              )}
               <div style={{ display: 'flex', gap: '0.5rem' }}>
                 <button type="button" disabled={finishBusy} onClick={() => { void handleFinishResponse(true); }}
                   style={{ flex: 1, padding: '0.6rem', borderRadius: '0.6rem', border: 'none', background: 'var(--primary, #FF4D00)', color: '#fff', cursor: finishBusy ? 'not-allowed' : 'pointer', fontSize: '0.82rem', fontWeight: 700, opacity: finishBusy ? 0.7 : 1 }}>
