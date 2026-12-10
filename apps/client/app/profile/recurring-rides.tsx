@@ -2,7 +2,8 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { View, Pressable, Alert, ActivityIndicator, ScrollView, RefreshControl } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
@@ -29,6 +30,7 @@ function formatNextOccurrence(dateStr: string | null): string {
 }
 
 export default function RecurringRidesScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('rider');
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
@@ -142,7 +144,7 @@ export default function RecurringRidesScreen() {
   }
 
   return (
-    <Screen>
+    <Screen edges={SCREEN_EDGES_NO_BOTTOM}>
       <ScreenHeader
         title={t('recurring.title')}
         onBack={() => router.back()}
@@ -172,7 +174,7 @@ export default function RecurringRidesScreen() {
       ) : (
         <ScrollView
           className="flex-1"
-          contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 16, gap: 12 }}
+          contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: insets.bottom, gap: 12 }}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor="#FF4D00" />
           }

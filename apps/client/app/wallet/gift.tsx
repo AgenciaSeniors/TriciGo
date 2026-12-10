@@ -3,7 +3,8 @@ import { View, ActivityIndicator, Pressable, ScrollView, Share, Platform } from 
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import Toast from 'react-native-toast-message';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
@@ -35,6 +36,7 @@ type Recipient = { id: string; full_name: string };
  * or by phone. Mirrors the wallet/referral screen style.
  */
 export default function GiftScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const userId = useAuthStore((s) => s.user?.id);
   const { code: codeParam } = useLocalSearchParams<{ code?: string }>();
@@ -194,11 +196,15 @@ export default function GiftScreen() {
   };
 
   return (
-    <Screen bg="cuban" padded>
+    <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View className="pt-4 flex-1">
         <ScreenHeader title={t('gift.title', { defaultValue: 'Enviar regalo' })} onBack={() => router.back()} />
 
-        <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ paddingBottom: insets.bottom }}
+        >
           {/* Balance */}
           <Card variant="filled" padding="md" className="mb-4 bg-primary-50">
             <View className="flex-row items-center justify-between">

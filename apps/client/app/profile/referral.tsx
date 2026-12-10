@@ -4,7 +4,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import Toast from 'react-native-toast-message';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
@@ -31,6 +32,7 @@ const STATUS_DISPLAY: Record<string, { bg: string; text: string; key: string }> 
 };
 
 export default function ReferralScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
@@ -165,11 +167,12 @@ export default function ReferralScreen() {
   if (error) return <ErrorState title="Error" description={error} onRetry={() => { setError(null); fetchData(); }} />;
 
   return (
-    <Screen bg="cuban" padded>
+    <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View className="pt-4 flex-1">
         <ScreenHeader title={t('profile.referral_title')} onBack={() => router.back()} />
 
         <FlatList
+          contentContainerStyle={{ paddingBottom: insets.bottom }}
           data={referrals}
           keyExtractor={(item) => item.id}
           renderItem={renderReferral}

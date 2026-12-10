@@ -2,7 +2,7 @@ import React, { useState, useCallback } from 'react';
 import { View, Pressable, ScrollView, RefreshControl, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Avatar } from '@tricigo/ui/Avatar';
@@ -100,7 +100,7 @@ function WebProfileScreen() {
   ];
 
   return (
-    <Screen scroll bg="cuban" padded>
+    <Screen scroll bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View className="pt-4">
         <Text variant="h4" className="mb-6">{t('profile.title', { defaultValue: 'Perfil' })}</Text>
         <Card variant="filled" padding="md" className="mb-6 flex-row items-center">
@@ -231,7 +231,7 @@ function NativeProfileScreen() {
 
   if (isLoading) {
     return (
-      <Screen scroll bg="cuban" padded>
+      <Screen scroll bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
         <View className="pt-4">
           <SkeletonCard lines={2} />
           <SkeletonCard lines={3} />
@@ -302,7 +302,7 @@ function NativeProfileScreen() {
   ];
 
   return (
-    <Screen bg="cuban" padded={false}>
+    <Screen bg="cuban" padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
       <ScrollView
         contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 16 }}
         showsVerticalScrollIndicator={false}

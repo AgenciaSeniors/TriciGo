@@ -5,7 +5,8 @@ import * as ImagePicker from 'expo-image-picker';
 import { AvatarCropModal } from '@tricigo/ui/AvatarCropModal';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Input } from '@tricigo/ui/Input';
 import { Button } from '@tricigo/ui/Button';
@@ -40,6 +41,7 @@ interface PendingCrop {
 }
 
 export default function CompleteProfileScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
@@ -229,7 +231,7 @@ export default function CompleteProfileScreen() {
   };
 
   return (
-    <Screen bg="white" padded={false}>
+    <Screen bg="white" padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
       {/* Top accent bar */}
       <LinearGradient
         colors={['#FF4D00', '#FF6B2C']}
@@ -245,7 +247,7 @@ export default function CompleteProfileScreen() {
         {/* Scrollable so the Continue button stays reachable on short screens
             with the keyboard open (the invite-code field made it taller). */}
         <ScrollView
-          contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingHorizontal: 24 }}
+          contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingHorizontal: 24, paddingBottom: insets.bottom }}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
