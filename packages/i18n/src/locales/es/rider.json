@@ -314,6 +314,7 @@
     "trip_summary": "Resumen del viaje",
     "done": "Listo",
     "review_thanks": "¡Gracias por tu calificación!",
+    "review_check_failed": "No pudimos comprobar si ya calificaste al conductor.",
     "your_comment": "Comentario (opcional)",
     "protected_number": "Número protegido",
     "promo_code_placeholder": "Ingresa tu código",

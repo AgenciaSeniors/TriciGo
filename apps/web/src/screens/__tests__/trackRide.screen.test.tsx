@@ -289,6 +289,78 @@ describe.each([
     await waitFor(() => expect(screenText()).toContain(tr('errors.review_submit_failed')));
     expect(events.trackRideRated).not.toHaveBeenCalled();
   });
+
+  // A failed read is not a rating: it used to hide the form until the page was
+  // opened again (review of #1432, R1-01).
+  describe('when asking for an earlier rating fails', () => {
+    let down: boolean;
+    beforeEach(() => {
+      down = true;
+      row = ride(COMPLETED);
+      backend.onPath('/rest/v1/reviews', (req) => {
+        if (req.method === 'POST') return json({ id: 'r1', ...(req.body as object) }, { status: 201 });
+        return down ? json({ code: '57014', message: 'timeout' }, { status: 500 }) : restRowsResponse(req, reviews);
+      });
+    });
+
+    const failed = () => waitFor(() => expect(screenText()).toContain(rider('ride.review_check_failed')));
+
+    it.each([
+      ['the connection comes back', () => { window.dispatchEvent(new Event('online')); }],
+      ['the tab comes back', () => { document.dispatchEvent(new Event('visibilitychange')); }],
+      ['the person retries', () => { getButton(tr('retry')).click(); }],
+    ])('offers the form once %s', async (_when, comeBack) => {
+      await renderScreen(Page);
+      await failed();
+      expect(queryAllButtons(rider('ride.submit_review'))).toHaveLength(0);
+
+      down = false;
+      await act(async () => { comeBack(); });
+      await press(await waitFor(() => getButton('5 estrellas')));
+      expect(screenText()).not.toContain(rider('ride.review_check_failed'));
+      await press(getButton(rider('ride.submit_review')));
+      await waitFor(() => expect(screenText()).toContain(rider('ride.review_thanks')));
+      expect(calls('/rest/v1/reviews')).toHaveLength(1);
+    });
+
+    it('keeps saying so while it fails, and can be retried again', async () => {
+      await renderScreen(Page);
+      await failed();
+      const before = calls('/rest/v1/reviews', 'GET').length;
+      await press(getButton(tr('retry')));
+      await waitFor(() => expect(calls('/rest/v1/reviews', 'GET').length).toBeGreaterThan(before));
+      await waitFor(() => expect(isDisabled(getButton(tr('retry')))).toBe(false));
+      await failed();
+    });
+
+    it('offers nothing when the answer is that it was rated', async () => {
+      reviews = [{ id: 'r0', ride_id: RIDE_ID, reviewer_id: RIDER_ID, rating: 4 }];
+      await renderScreen(Page);
+      await failed();
+      down = false;
+      await act(async () => { window.dispatchEvent(new Event('online')); });
+      await waitFor(() => expect(screenText()).not.toContain(rider('ride.review_check_failed')));
+      expect(queryAllButtons(rider('ride.submit_review'))).toHaveLength(0);
+    });
+  });
+
+  it('comes back when it was who drove that could not be read', async () => {
+    row = ride(COMPLETED);
+    let down = true;
+    const driver = () => (down
+      ? json({ code: '57014', message: 'timeout' }, { status: 500 })
+      : json([{ user_id: DRIVER_USER_ID, rating_avg: 4.8, total_rides_completed: 10 }]));
+    backend.onPath('/rest/v1/rpc/get_assigned_driver_info', driver);
+    backend.onPath('/rest/v1/rpc/get_finished_ride_driver', () => json({ code: '57014', message: 'timeout' }, { status: 500 }));
+    await renderScreen(Page);
+    await waitFor(() => expect(screenText()).toContain('Hotel Nacional'));
+    expect(queryAllButtons(rider('ride.submit_review'))).toHaveLength(0);
+
+    down = false;
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    await waitFor(() => getButton(rider('ride.submit_review')));
+    expect(screenText()).toContain('Carlos Pérez');
+  });
 });
 
 describe('/rides/[id] of a ride older than a day', () => {

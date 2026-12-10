@@ -6,8 +6,9 @@
 // refused every rating made on the web and the page said nothing (TG-131).
 
 import { useEffect, useState } from 'react';
-import { reviewService, useFeatureFlag } from '@tricigo/api';
+import { reviewService, useFeatureFlag, useRideReviewCheck } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
+import { useReadAgain } from '@/hooks/useReadAgain';
 import { trackRideRated } from '@/lib/rideEvents';
 
 // Same fallback tags as the app's RideCompleteView, behind the same flag.
@@ -38,28 +39,21 @@ interface Props {
 
 export function RateDriverCard({ rideId, reviewerId, driverUserId, driverName, onCanRate }: Props) {
   const { t } = useTranslation('rider');
-  // 'unknown' shows nothing, as in the app: an earlier rating cannot be changed.
-  const [state, setState] = useState<'unknown' | 'open' | 'sent'>('unknown');
+  // An earlier rating cannot be changed, so nothing shows until the server says
+  // there is none. A read that failed says so and asks again.
+  const { state: check, checking, checkAgain } = useRideReviewCheck(rideId, reviewerId);
+  useReadAgain(checkAgain, check === 'failed');
+  const [sent, setSent] = useState(false);
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState('');
   const [tags, setTags] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [failed, setFailed] = useState(false);
 
+  const canRate = check === 'open' && !sent;
   useEffect(() => {
-    let cancelled = false;
-    reviewService.getReviewForRide(rideId, reviewerId)
-      .then((review) => {
-        if (cancelled || review) return;
-        setState('open');
-      })
-      .catch(() => { /* unknown: don't offer it */ });
-    return () => { cancelled = true; };
-  }, [rideId, reviewerId]);
-
-  useEffect(() => {
-    onCanRate?.(state === 'open');
-  }, [state, onCanRate]);
+    onCanRate?.(canRate);
+  }, [canRate, onCanRate]);
 
   const tagsEnabled = useFeatureFlag('categorized_ratings_enabled');
   const [positiveTags, setPositiveTags] = useState(FALLBACK_POSITIVE_TAGS);
@@ -92,7 +86,7 @@ export function RateDriverCard({ rideId, reviewerId, driverUserId, driverName, o
         comment: comment.trim() || undefined,
         tags: tagsEnabled && tags.length > 0 ? tags : undefined,
       });
-      setState('sent');
+      setSent(true);
       trackRideRated(rideId, rating);
     } catch (err) {
       console.error('Review submission failed:', err);
@@ -102,8 +96,7 @@ export function RateDriverCard({ rideId, reviewerId, driverUserId, driverName, o
     }
   };
 
-  if (state === 'unknown') return null;
-  if (state === 'sent') {
+  if (sent) {
     return (
       <div role="status" style={{ textAlign: 'center' }}>
         <p style={{ margin: 0, fontWeight: 700, color: 'var(--text-primary)' }}>{t('ride.review_thanks')}</p>
@@ -111,6 +104,23 @@ export function RateDriverCard({ rideId, reviewerId, driverUserId, driverName, o
       </div>
     );
   }
+
+  if (check === 'failed') {
+    return (
+      <div role="status" style={{ textAlign: 'center' }}>
+        <p style={{ margin: '0 0 0.75rem', fontSize: '0.875rem', color: 'var(--text-secondary)' }}>{t('ride.review_check_failed')}</p>
+        <button
+          type="button"
+          onClick={checkAgain}
+          disabled={checking}
+          style={{ minHeight: 44, padding: '0 1.25rem', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-primary)', fontWeight: 600, fontSize: '0.875rem', cursor: checking ? 'wait' : 'pointer', opacity: checking ? 0.6 : 1 }}
+        >
+          {t('common:retry')}
+        </button>
+      </div>
+    );
+  }
+  if (check !== 'open') return null;
 
   const firstName = driverName?.split(' ')[0];
   return (

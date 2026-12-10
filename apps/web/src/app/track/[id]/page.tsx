@@ -17,6 +17,7 @@ import { useTripProgress } from '../../../hooks/useTripProgress';
 import { fetchRoute } from '../../../services/geoService';
 import { TipFlow } from '../../../components/TipFlow';
 import { RateDriverCard } from '../../../components/RateDriverCard';
+import { useReadAgain } from '../../../hooks/useReadAgain';
 import { trackRideCanceled } from '../../../lib/rideEvents';
 import { AddressAutocomplete } from '../../../components/AddressAutocomplete';
 import { TrackPanel } from '../TrackPanel';
@@ -323,6 +324,11 @@ export default function TrackRidePage() {
       setLoading(false);
     }
   }, [rideId, t, userId, shareReads]);
+
+  // The polling stops when the ride ends. If the read that closed it did not
+  // bring who drove, the rating is missing: read it again when the connection
+  // or the tab comes back.
+  useReadAgain(fetchRide, ride?.status === 'completed' && !!ride.driver_id && !ride.driver_user_id);
 
   // "Viaje compartido · Dejar de compartir" and the share mark (TG-18, point 7).
   const onShareRevoked = useCallback(() => {

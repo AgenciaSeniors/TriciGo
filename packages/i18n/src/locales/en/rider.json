@@ -314,6 +314,7 @@
     "trip_summary": "Trip summary",
     "done": "Done",
     "review_thanks": "Thanks for your rating!",
+    "review_check_failed": "We couldn't check whether you already rated the driver.",
     "your_comment": "Comment (optional)",
     "protected_number": "Protected number",
     "promo_code_placeholder": "Enter your code",

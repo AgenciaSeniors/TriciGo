@@ -10,6 +10,7 @@ import { cancellationReasonText, formatTRC, formatTRCasUSD, formatCUP, getRelati
 import type { RideWithDriver, RideSplit, RidePricingSnapshot, RideDispute, LostItem } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { RateDriverCard } from '@/components/RateDriverCard';
+import { useReadAgain } from '@/hooks/useReadAgain';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { TipFlow } from '@/components/TipFlow';
 import { DriverSafetyActions } from '@/components/DriverSafetyActions';
@@ -131,6 +132,18 @@ export default function RideDetailPage() {
   useEffect(() => {
     loadRide();
   }, [loadRide]);
+
+  // Who drove is a read of its own. When it fails, the rating and the driver's
+  // card are missing: read it again when the connection or the tab comes back.
+  const driverMissing = ride?.status === 'completed' && !!ride.driver_id && !ride.driver_user_id;
+  useReadAgain(() => {
+    if (!rideId) return;
+    rideService.getRideWithDriver(rideId)
+      .then((data) => {
+        if (data?.driver_user_id) setRide((held) => (held?.driver_user_id ? held : data));
+      })
+      .catch(() => { /* the next time it comes back */ });
+  }, driverMissing);
 
   // Fetch delivery details for cargo rides (parity con el bloque cargo del detalle móvil).
   useEffect(() => {
