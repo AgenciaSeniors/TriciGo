@@ -13,6 +13,9 @@ import { renderScreen } from '@tricigo/screen-test/dom';
 
 type Scheme = 'light' | 'dark';
 
+// The first test loads the app inside it: 2.8 s in CI, and more than the default 5 s on a busy computer.
+vi.setConfig({ testTimeout: 30_000 });
+
 // Every test is a new start of the app. doMock and not mock: a reset of the
 // modules keeps what a mock already returned, so from the second test on the
 // app would run over the phone of the first one.
