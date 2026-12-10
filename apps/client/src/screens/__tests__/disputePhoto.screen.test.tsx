@@ -12,6 +12,8 @@ import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import DisputeFormScreen from '../../../app/ride/dispute/[rideId]';
 
+// Shorter than a test's own limit, so a case that fails does not run into the next one.
+const SOON = 2000;
 const ADD = tr('dispute.add_photo', { ns: 'rider' });
 const REMOVE = tr('delete');
 const alerts = () => vi.mocked(Alert.alert).mock.calls.map(([title, body]) => [title, body]);
@@ -27,13 +29,13 @@ beforeEach(async () => {
   useAuthStore.getState().setUser({ id: 'user-1', full_name: 'Ana Pérez' } as never);
   setSearchParams({ rideId: 'ride-1' });
   await renderScreen(DisputeFormScreen);
-  await waitFor(() => getButton(ADD));
+  await waitFor(() => getButton(ADD), SOON);
 });
 
 it('says how to get a photo that is in iCloud, and the next one can be added', async () => {
   pickerRejects('Failed to read picked image', 'ERR_FAILED_TO_READ_IMAGE');
   await press(getButton(ADD));
-  await waitFor(() => expect(alerts()).toEqual([[tr('errors.generic_title'), tr('errors.photo_unreadable')]]));
+  await waitFor(() => expect(alerts()).toEqual([[tr('errors.generic_title'), tr('errors.photo_unreadable')]]), SOON);
   expect(queryAllButtons(REMOVE)).toHaveLength(0);
 
   vi.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValueOnce({
@@ -41,19 +43,19 @@ it('says how to get a photo that is in iCloud, and the next one can be added', a
     assets: [{ uri: 'file:///cache/receipt.jpg', width: 100, height: 100 }],
   } as never);
   await press(getButton(ADD));
-  await waitFor(() => expect(queryAllButtons(REMOVE)).toHaveLength(1));
+  await waitFor(() => expect(queryAllButtons(REMOVE)).toHaveLength(1), SOON);
   expect(alerts()).toHaveLength(1);
 });
 
 it('says the picker failed for any other error', async () => {
   pickerRejects('No activity', 'ERR_MISSING_CURRENT_VIEW_CONTROLLER');
   await press(getButton(ADD));
-  await waitFor(() => expect(alerts()).toEqual([[tr('errors.generic_title'), tr('errors.photo_picker_failed')]]));
+  await waitFor(() => expect(alerts()).toEqual([[tr('errors.generic_title'), tr('errors.photo_picker_failed')]]), SOON);
 });
 
 it('says nothing when the person cancels', async () => {
   await press(getButton(ADD));
-  await waitFor(() => expect(ImagePicker.launchImageLibraryAsync).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(ImagePicker.launchImageLibraryAsync).toHaveBeenCalledTimes(1), SOON);
   await flush();
   expect(alerts()).toEqual([]);
   expect(queryAllButtons(REMOVE)).toHaveLength(0);
