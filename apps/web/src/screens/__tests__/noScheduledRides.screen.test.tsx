@@ -4,9 +4,10 @@
 //
 // - /book shows "Programar viaje" only while `scheduled_rides_enabled` is on.
 // - The profile menu shows "Viajes recurrentes" only while
-//   `recurring_rides_enabled` is on, as the rider app does (TG-93).
-// - The home, its FAQ (JSON-LD included) and the airport pages do not promise
-//   to schedule or reserve a ride.
+//   `recurring_rides_enabled` is on, as the rider app does (TG-93). The page
+//   itself, opened from a link, only says "Próximamente" while it is off.
+// - The home, its FAQ (JSON-LD included), the airport pages and /empresas do not
+//   promise to schedule or reserve a ride.
 //
 // useFeatureFlag keeps a value it read for 5 minutes, so each test starts ten
 // minutes after the one before.
@@ -44,8 +45,10 @@ vi.mock('@/app/providers', () => ({
 vi.mock('@/lib/blog-server', () => ({ getPublishedSlugsServer: async () => [] }));
 
 import BookPage from '@/app/book/page';
+import CompaniesPage from '@/app/empresas/page';
 import HomePage from '@/app/page';
 import ProfilePage from '@/app/profile/page';
+import RecurringRidesPage from '@/app/profile/recurring-rides/page';
 import AirportHubPage, { metadata as airportHubMetadata } from '@/app/transporte/aeropuerto-la-habana/page';
 import AirportRoutePage, { generateMetadata as airportRouteMetadata } from '@/app/transporte/aeropuerto-la-habana/[destino]/page';
 import { getAllRouteSlugs } from '@/lib/airport-routes';
@@ -53,7 +56,7 @@ import { getAllRouteSlugs } from '@/lib/airport-routes';
 const WAIT_MS = 4000;
 const RIDE_ID = '5d1f3c2a-8b4e-4a6f-9c0d-1e2f3a4b5c6e';
 /** A promise to schedule, repeat or reserve a ride. */
-const SCHEDULING = /\bprogram(a|ar|as|ado|ados)\b|\breserv(a|ar|as)\b|para más tarde/i;
+const SCHEDULING = /\bprogram(a|ar|as|ado|ados|ada|adas)\b|\breserv(a|ar|as)\b|para más tarde/i;
 
 const TRICICLO_CONFIG = {
   id: '9b0e7f3a-5c1d-4e2f-8a6b-0c1d2e3f4a5c',
@@ -164,6 +167,26 @@ describe('web profile menu, "Viajes recurrentes"', () => {
   });
 });
 
+describe('web /profile/recurring-rides', () => {
+  // Both texts are the defaultValue of keys the locale files do not have yet.
+  const DESCRIPTION = 'Programa tus viajes habituales';
+  const COMING_SOON = 'Próximamente';
+
+  it('only says it is coming while the switch is off', async () => {
+    await renderScreen(RecurringRidesPage);
+    await flagRead('recurring_rides_enabled');
+    await waitFor(() => expect(screenText()).toContain(COMING_SOON), WAIT_MS);
+    expect(screenText()).not.toContain(DESCRIPTION);
+  });
+
+  it('describes the feature with the switch on', async () => {
+    flags = { recurring_rides_enabled: true };
+    await renderScreen(RecurringRidesPage);
+    await waitFor(() => expect(screenText()).toContain(DESCRIPTION), WAIT_MS);
+    expect(screenText()).not.toContain(COMING_SOON);
+  });
+});
+
 describe('web pages that sell the service', () => {
   it('the home, its FAQ and its JSON-LD do not promise to schedule a ride', async () => {
     await renderScreen(HomePage);
@@ -172,6 +195,12 @@ describe('web pages that sell the service', () => {
     expect(jsonLd.join('\n')).not.toMatch(SCHEDULING);
     expect(screenText()).toContain('Todo lo que puedes hacer');
     expect(screenText()).not.toMatch(SCHEDULING);
+  });
+
+  it('/empresas does not offer scheduled deliveries', () => {
+    const html = renderToString(<CompaniesPage />);
+    expect(html).toContain('operadores logísticos');
+    expect(html).not.toMatch(SCHEDULING);
   });
 
   it('the airport pages say to request the ride, not to reserve it', async () => {

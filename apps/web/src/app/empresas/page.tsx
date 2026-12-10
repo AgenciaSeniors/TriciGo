@@ -201,7 +201,7 @@ export default function EmpresasPage() {
           de turismo que llevan clientes a excursiones, restaurantes y bares
           que necesitan traslado de equipo nocturno, hospitales y clínicas que
           coordinan visitas médicas, oficinas que ofrecen movilidad a su
-          plantilla, y operadores logísticos que necesitan envíos programados.
+          plantilla, y operadores logísticos que necesitan envíos frecuentes.
         </p>
       </Section>
 
