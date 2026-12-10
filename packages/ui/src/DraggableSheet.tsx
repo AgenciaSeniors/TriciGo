@@ -1,11 +1,15 @@
-import React, { useCallback, useMemo, useRef } from 'react';
-import { View, StyleSheet, Platform } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import { Keyboard, View, StyleSheet, Platform, type KeyboardEvent, type ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import BottomSheetLib, {
   BottomSheetScrollView,
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
 } from '@gorhom/bottom-sheet';
+import { revealFocusedField, withFocusedField } from './useRevealFocusedField';
+
+/** Left free under a field of the sheet: the button that sends it (the delivery code's "Validar código"). */
+const BUTTON_UNDER_FIELD = 84;
 
 export interface DraggableSheetProps {
   /** Snap points as percentages or pixel values, e.g. ['25%', '50%', '90%'] */
@@ -97,12 +101,44 @@ export function DraggableSheet({
     [isDark, enablePanDownToClose],
   );
 
+  // iOS: a field of the sheet above the keyboard (TG-150). While the sheet is half
+  // open its list is locked at the start and undoes any scroll, so the sheet opens
+  // in full first and the field is brought up once it got there.
+  const listRef = useRef<ScrollView>(null);
+  const contentRef = useRef<View>(null);
+  const keyboardToClear = useRef<KeyboardEvent | null>(null);
+  const reveal = useCallback((event: KeyboardEvent) => {
+    revealFocusedField(event, listRef.current, contentRef.current, BUTTON_UNDER_FIELD);
+  }, []);
+  useEffect(() => {
+    if (Platform.OS !== 'ios' || !scrollable) return;
+    const shown = Keyboard.addListener('keyboardDidShow', (event) => {
+      withFocusedField(contentRef.current, () => {
+        keyboardToClear.current = event;
+        ref.current?.expand();
+        // Already in full: the sheet does not move, so nothing else would call it.
+        reveal(event);
+      });
+    });
+    const hidden = Keyboard.addListener('keyboardDidHide', () => {
+      keyboardToClear.current = null;
+    });
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, [scrollable, ref, reveal]);
+
   const handleSheetChange = useCallback(
     (index: number) => {
+      if (keyboardToClear.current) {
+        reveal(keyboardToClear.current);
+        keyboardToClear.current = null;
+      }
       if (index === -1 && onClose) onClose();
       if (onChange) onChange(index);
     },
-    [onClose, onChange],
+    [onClose, onChange, reveal],
   );
 
   // Web fallback: render as a fixed bottom panel if needed
@@ -147,12 +183,14 @@ export function DraggableSheet({
     >
       {scrollable ? (
         <BottomSheetScrollView
-          // iOS only: a field in the sheet (the driver's delivery code) scrolls
-          // above the keyboard (TG-150).
+          ref={listRef as never}
+          // iOS only: room to scroll a field of the sheet above the keyboard.
           automaticallyAdjustKeyboardInsets
+          // "Validar código" answers the first tap, with the keyboard open.
+          keyboardShouldPersistTaps="handled"
           contentContainerStyle={[styles.scrollContent, { paddingBottom: 24 + bottomPad }]}
         >
-          {children}
+          <View ref={contentRef}>{children}</View>
         </BottomSheetScrollView>
       ) : (
         <View style={[styles.content, { paddingBottom: bottomPad }]}>{children}</View>

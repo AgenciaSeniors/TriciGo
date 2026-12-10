@@ -1,18 +1,22 @@
 // ============================================================
-// A text of several lines in a form that scrolls, on an iPhone (TG-150).
+// The whole field above the keyboard in a list that scrolls, on an iPhone (TG-150).
 //
 // iOS brings only the line with the cursor above the keyboard. The dispute's description is four lines
 // tall: the first one was in view and the rest were typed behind the keyboard (iPhone 17, 2026-12-10).
 // Once the keyboard is up, Screen scrolls until the whole field shows.
 //
+// The driver's trip sheet has one more step: while it is half open its list is locked at the start, and
+// the delivery code stayed behind the keyboard. The sheet opens in full first.
+//
 // jsdom has no layout: the test says where each view is, with the numbers of that phone.
 // ============================================================
 
-import { act, createElement } from 'react';
+import { act, createElement, forwardRef, useImperativeHandle, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Keyboard, Platform, TextInput } from 'react-native';
+import { Keyboard, Platform, TextInput, View } from 'react-native';
 import { renderScreen } from '@tricigo/screen-test/dom';
 import { Screen } from '@tricigo/ui/Screen';
+import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
 
 type Listener = (event: unknown) => void;
 type Measured = HTMLElement & { measureInWindow: unknown; measureLayout: unknown; scrollTo: unknown };
@@ -21,6 +25,29 @@ const listeners = new Map<string, Set<Listener>>();
 /** iPhone 17: the keyboard starts at 538. The list of a Screen starts under the status bar, at 62. */
 const KEYBOARD = { duration: 250, endCoordinates: { screenX: 0, screenY: 538, width: 402, height: 336 } };
 const LIST_TOP = 62;
+
+const sheet = vi.hoisted(() => ({
+  expand: undefined as unknown as ReturnType<typeof vi.fn>,
+  onChange: undefined as undefined | ((index: number) => void),
+  list: undefined as unknown as Record<string, unknown>,
+}));
+
+vi.mock('@gorhom/bottom-sheet', async (importOriginal) => {
+  const original = await importOriginal<Record<string, unknown>>();
+  type Props = { children?: ReactNode; onChange?: (index: number) => void };
+  return {
+    ...original,
+    default: forwardRef<unknown, Props>(function Sheet({ children, onChange }, ref) {
+      sheet.onChange = onChange;
+      useImperativeHandle(ref, () => ({ expand: sheet.expand }));
+      return createElement(View, null, children);
+    }),
+    BottomSheetScrollView: forwardRef<unknown, Props>(function List({ children }, ref) {
+      useImperativeHandle(ref, () => sheet.list);
+      return createElement(View, { testID: 'sheet-list' }, children);
+    }),
+  };
+});
 
 const realOS = Platform.OS;
 const realState = (TextInput as unknown as { State: unknown }).State;
@@ -114,6 +141,67 @@ describe('a field of several lines in a Screen that scrolls', () => {
     await form();
     layOut({ scrolled: 148, top: 601, height: 120 });
     await keyboardDidShow();
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+});
+
+describe("the driver's trip sheet", () => {
+  const code = () =>
+    renderScreen(() =>
+      createElement(
+        DraggableSheet,
+        { snapPoints: ['20%', '38%', '90%'], scrollable: true } as never,
+        createElement(TextInput, { multiline: true }),
+      ),
+    );
+
+  /** Half open, the sheet's list starts at 540; in full, at 62. The code is 590 points down the list. */
+  function layOutSheet(listTop: () => number, inThisSheet = true) {
+    const content = document.querySelector('[data-testid="sheet-list"]')!.firstElementChild as unknown as Measured;
+    sheet.list.measureInWindow = (cb: (...n: number[]) => void) => cb(0, listTop(), 402, 812);
+    content.measureInWindow = (cb: (...n: number[]) => void) => cb(0, listTop(), 402, 1300);
+    field().measureLayout = (relativeTo: unknown, ok: (...n: number[]) => void, fail?: () => void) => {
+      if (inThisSheet && relativeTo === content) ok(32, 590, 298, 44);
+      else fail?.();
+    };
+  }
+
+  beforeEach(() => {
+    sheet.expand = vi.fn();
+    sheet.list = { scrollTo };
+  });
+
+  it('opens in full, and then brings the code and the button under it above the keyboard', async () => {
+    let listTop = 540;
+    await code();
+    layOutSheet(() => listTop);
+
+    await keyboardDidShow();
+    expect(sheet.expand).toHaveBeenCalledTimes(1);
+
+    scrollTo.mockClear();
+    listTop = 62;
+    await act(async () => sheet.onChange?.(2));
+    // 62 + 590 + 44 of the field + 84 for the button - 538.
+    expect(scrollTo).toHaveBeenCalledWith({ y: 242, animated: true });
+  });
+
+  it('moves once: the driver can drag the sheet afterwards without it jumping', async () => {
+    await code();
+    layOutSheet(() => 62);
+    await keyboardDidShow();
+    await act(async () => sheet.onChange?.(2));
+    scrollTo.mockClear();
+    await act(async () => sheet.onChange?.(1));
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+
+  it('stays where it is when the keyboard is for a field outside it (the chat, the cancel reason)', async () => {
+    await code();
+    layOutSheet(() => 540, false);
+    await keyboardDidShow();
+    await act(async () => sheet.onChange?.(1));
+    expect(sheet.expand).not.toHaveBeenCalled();
     expect(scrollTo).not.toHaveBeenCalled();
   });
 });
