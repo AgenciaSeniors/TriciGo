@@ -131,7 +131,25 @@ jobs:
           # --clear: never trust a warm Metro cache. Verified locally that a
           # warm cache reuses modules with a PREVIOUS run's env value already
           # inlined, which silently masks a missing variable.
-          npx expo export --platform android --platform ios --output-dir dist --clear
+          #
+          # --source-maps: a .map next to each bundle, for Sentry (the step
+          # "Set the source maps aside" moves them out before anything else
+          # reads dist).
+          npx expo export --platform android --platform ios --output-dir dist --clear --source-maps
+
+      - name: Set the source maps aside
+        working-directory: apps/${{ inputs.app }}
+        run: |
+          # The source maps go to Sentry, never to the phones. Copy the bundles
+          # and their maps out of dist, then delete the maps from dist: the
+          # env check below keeps reading only the bundles, and eas update
+          # publishes the same folder it did before this step existed.
+          # metro.config.js (getSentryExpoConfig) writes the same debug ID into
+          # each bundle and its map; that is how Sentry pairs them.
+          mkdir -p "$RUNNER_TEMP/sentry-sourcemaps"
+          cp -R dist/_expo "$RUNNER_TEMP/sentry-sourcemaps/"
+          find dist -name '*.map' -delete
+          echo "Bundles and maps set aside: $(find "$RUNNER_TEMP/sentry-sourcemaps" -name '*.hbc' | wc -l) bundle(s), $(find "$RUNNER_TEMP/sentry-sourcemaps" -name '*.map' | wc -l) map(s)"
 
       - name: Verify env inlining — gate before anything ships
         working-directory: apps/${{ inputs.app }}
@@ -208,6 +226,34 @@ jobs:
             --input-dir dist \
             --skip-bundler \
             --non-interactive
+
+      - name: Upload the source maps to Sentry
+        # After the publish on purpose: a Sentry outage or a bad token must not
+        # hold back an OTA. The step still fails the job, so an upload that did
+        # not happen shows in red instead of passing quietly.
+        working-directory: apps/${{ inputs.app }}
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: agencia-senores
+          SENTRY_PROJECT: tricigo-mobile
+          SENTRY_URL: https://sentry.io/
+        run: |
+          set -o pipefail
+          maps="$RUNNER_TEMP/sentry-sourcemaps"
+          bundles=$(find "$maps" -name '*.hbc' | wc -l)
+          withMap=$(find "$maps" -name '*.hbc.map' | wc -l)
+          if [ "$bundles" -eq 0 ] || [ "$bundles" -ne "$withMap" ]; then
+            echo "::error::$bundles Hermes bundle(s) but $withMap source map(s): nothing complete to upload."
+            exit 1
+          fi
+          # The script needs ORG, PROJECT and URL in the env; without them it
+          # looks for the Sentry Expo plugin in the app config, which we do not use.
+          npx sentry-expo-upload-sourcemaps "$maps" | tee "$RUNNER_TEMP/sentry-upload.log"
+          # It exits 0 when it skipped every bundle (no map found): check what it said.
+          if ! grep -q "Uploaded bundles and sourcemaps to Sentry successfully" "$RUNNER_TEMP/sentry-upload.log"; then
+            echo "::error::The Sentry upload did not report success. The OTA is published; its stack traces will arrive minified."
+            exit 1
+          fi
 
       - name: What to do next
         run: |

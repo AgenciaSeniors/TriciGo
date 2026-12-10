@@ -234,7 +234,7 @@ Fuente de verdad = `RideActiveView`/`RideCompleteView` + `useRide.ts`. La págin
 | Polyline en vivo conductor→destino (en viaje) | ✅ | `TrackingMap` live route |
 | **Banner llegada/llegando a destino** | ✅ FIX | cubierto por el banner de proximidad (driver→dropoff <300m) |
 | Tarjeta de llegada + confeti | n/a | Confeti = diseño; el aviso textual lo da el banner |
-| Barra de progreso del viaje (% + km restante) | ✅ FIX PR-FU-4 | `useTripProgress` web (port del móvil: proyecta GPS sobre la polyline pickup→dropoff, % monótono) + barra flotante en `in_progress`/`arrived_at_destination` |
+| Barra de progreso del viaje (% + km restante) | ✅ FIX PR-FU-4 | `useTripProgress` web (proyecta el GPS sobre la polyline pickup→dropoff, % monótono) + barra flotante en `in_progress`/`arrived_at_destination`. Nació como port del móvil, pero desde TG-71 (#1390) el móvil mide lo que falta en la ruta por delante del conductor (`estimateTripProgress` en `packages/utils/src/rideProgress.ts`: el avance es el largo planeado menos lo que falta) y en `arrived_at_destination` dice "Llegaste" sin "Llegando". La web no cambió: con la polyline planeada no tiene el 0 % que tenía el móvil, pero en `arrived_at_destination` fuerza el 100 % y su barra dice "Llegando al destino" |
 
 ### 3.4 Modales GPS
 | Comportamiento (client) | Web | Nota |

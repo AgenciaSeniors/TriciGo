@@ -14,6 +14,7 @@ import { View, Pressable } from 'react-native';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber } from '@tricigo/theme';
+import { havanaHourOf } from '@tricigo/utils';
 import type { Ride } from '@tricigo/types';
 
 interface HourlyHeatmapProps {
@@ -57,7 +58,9 @@ export function HourlyHeatmap({ trips, theme = 'dark' }: HourlyHeatmapProps) {
   const hourCounts = useMemo(() => {
     const counts = new Array(24).fill(0) as number[];
     for (const trip of trips) {
-      const hour = new Date(trip.created_at).getHours();
+      // Cuba's clock, not the phone's: a phone set to another zone moved every trip (TG-97).
+      const hour = havanaHourOf(trip.created_at);
+      if (hour == null) continue;
       counts[hour] = (counts[hour] ?? 0) + 1;
     }
     return counts;
@@ -175,7 +178,7 @@ export function HourlyHeatmap({ trips, theme = 'dark' }: HourlyHeatmapProps) {
           className="text-center mb-2"
           style={{ color: midnightEmber.accent[500] }}
         >
-          {HOUR_LABELS[selectedHour]}: {t('earnings.trips_at_hour', { count: hourCounts[selectedHour]!, defaultValue: `${hourCounts[selectedHour]} viajes` })}
+          {HOUR_LABELS[selectedHour]}: {t('earnings.trips_at_hour', { count: hourCounts[selectedHour]! })}
         </Text>
       )}
 

@@ -80,6 +80,7 @@ import { useLocationStore } from '@/stores/location.store';
 import { useDriverProximityAlert } from '@/hooks/useDriverProximityAlert';
 import { midnightEmber } from '@tricigo/theme';
 import { DeliveryPhotoSheet } from './DeliveryPhotoSheet';
+import { deliveryProofProgress } from '@/lib/deliveryProof';
 import { useTripAutoNavigation } from '@/hooks/useTripAutoNavigation';
 import { useNearDropoffPulse } from '@/hooks/useNearDropoffPulse';
 import { useWaypointProximity } from '@/hooks/useWaypointProximity';
@@ -331,10 +332,16 @@ export function DriverTripView() {
   const [deliveryDetails, setDeliveryDetails] = useState<DeliveryDetails | null>(null);
   const [pickupPhotoUploaded, setPickupPhotoUploaded] = useState(false);
   const [deliveryPhotoUploaded, setDeliveryPhotoUploaded] = useState(false);
+  // What the server row already has counts too: after an app restart the local
+  // flags start false, and the photos and the recipient's code were asked for again.
+  const proof = deliveryProofProgress(deliveryDetails, {
+    pickupUploaded: pickupPhotoUploaded,
+    deliveryUploaded: deliveryPhotoUploaded,
+  });
   const needsPickupPhoto =
-    isDeliveryRide && activeTrip?.status === 'arrived_at_pickup' && !pickupPhotoUploaded;
+    isDeliveryRide && activeTrip?.status === 'arrived_at_pickup' && !proof.pickupDone;
   const needsDeliveryPhoto =
-    isDeliveryRide && activeTrip?.status === 'in_progress' && !deliveryPhotoUploaded;
+    isDeliveryRide && activeTrip?.status === 'in_progress' && !proof.deliveryDone;
 
   // ── Misc ──
   const lastAdvancePressRef = useRef(0);
@@ -895,13 +902,13 @@ export function DriverTripView() {
           let primary: string;
           if (isToPickup) {
             primary = etaMinutes !== null
-              ? t('trip.eta_driver_to_pickup', { minutes: etaMinutes, defaultValue: `~${etaMinutes} min al pickup` })
+              ? t('trip.eta_driver_to_pickup', { minutes: etaMinutes })
               : t('trip.heading_to_pickup', { defaultValue: 'En camino al pickup' });
           } else if (isAtPickup) {
             primary = t('trip.eta_driver_arrived', { defaultValue: 'Llegaste al pickup' });
           } else if (isOnTrip) {
             primary = etaMinutes !== null
-              ? t('trip.eta_to_destination', { minutes: etaMinutes, defaultValue: `~${etaMinutes} min al destino` })
+              ? t('trip.eta_to_destination', { minutes: etaMinutes })
               : t('trip.heading_to_destination', { defaultValue: 'En camino al destino' });
           } else if (isAtDest) {
             primary = t('trip.arrived_at_destination', { defaultValue: 'Llegaste al destino' });
@@ -1042,7 +1049,7 @@ export function DriverTripView() {
       {/* Waypoint action buttons (arrive / depart) */}
       {activeTrip.status === 'in_progress' && nextWaypoint && !isAtWaypoint && (
         <Button
-          title={t('trip.arrive_at_stop', { n: nextWaypoint.sort_order, defaultValue: `Llegué a Parada ${nextWaypoint.sort_order}` })}
+          title={t('trip.arrive_at_stop', { n: nextWaypoint.sort_order })}
           variant="outline"
           size="lg"
           fullWidth
@@ -1054,7 +1061,7 @@ export function DriverTripView() {
       )}
       {activeTrip.status === 'in_progress' && isAtWaypoint && nextWaypoint && (
         <Button
-          title={t('trip.depart_from_stop', { n: nextWaypoint.sort_order, defaultValue: `Continuar desde Parada ${nextWaypoint.sort_order}` })}
+          title={t('trip.depart_from_stop', { n: nextWaypoint.sort_order })}
           size="lg"
           fullWidth
           onPress={handleDepartFromWaypoint}
@@ -1090,6 +1097,7 @@ export function DriverTripView() {
           recipientName={deliveryDetails?.recipient_name}
           recipientPhone={deliveryDetails?.recipient_phone}
           specialInstructions={deliveryDetails?.special_instructions}
+          otpValidatedAt={deliveryDetails?.delivery_otp_validated_at}
         />
       )}
 

@@ -10,6 +10,7 @@ import { WebSkeletonList } from '@/components/WebSkeleton';
 import { WebEmptyState } from '@/components/WebEmptyState';
 import { cubaTimeZone } from '@tricigo/utils';
 import { supportTicketId } from '@tricigo/utils/supportTicketPush';
+import { redirectToLogin } from '@/lib/loginReturn';
 
 // Keyed by the real notification categories send-push writes to
 // notifications.type (ride, ride_offer, announcement, blog, promo…) PLUS the
@@ -245,7 +246,7 @@ export default function NotificationsPage() {
 
   // Redirect to login if not authenticated
   useEffect(() => {
-    if (!authLoading && !userId) router.replace('/login');
+    if (!authLoading && !userId) redirectToLogin(router);
   }, [authLoading, userId, router]);
 
   // Re-fetch from page 1 whenever userId becomes available or the

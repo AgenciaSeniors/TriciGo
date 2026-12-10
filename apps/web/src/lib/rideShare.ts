@@ -30,7 +30,7 @@ function browserNavigator(): ShareTarget | undefined {
  * `canceled`: nothing was sent, so nothing is copied either.
  */
 export async function shareOrCopy(
-  data: { title?: string; text: string },
+  data: { title?: string; text: string; /** What the clipboard gets instead of `text`. */ copyText?: string },
   nav: ShareTarget | undefined = browserNavigator(),
 ): Promise<ShareOutcome> {
   if (!nav) return 'failed';
@@ -46,7 +46,7 @@ export async function shareOrCopy(
   }
   if (typeof nav.clipboard?.writeText !== 'function') return 'failed';
   try {
-    await nav.clipboard.writeText(data.text);
+    await nav.clipboard.writeText(data.copyText ?? data.text);
     return 'copied';
   } catch {
     return 'failed';
