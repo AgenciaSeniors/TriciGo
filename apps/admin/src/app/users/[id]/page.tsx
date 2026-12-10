@@ -8,6 +8,7 @@ import { useToast } from '@/components/ui/AdminToast';
 import type { User, UserLevel, ReviewTagSummaryItem } from '@tricigo/types';
 import { getErrorMessage } from '@tricigo/utils';
 import { AdminBreadcrumb } from '@/components/ui/AdminBreadcrumb';
+import { useRequestGuard } from '@/hooks/useRequestGuard';
 import { isReasonValid } from '@/lib/actionReason';
 import { formatAdminDate } from '@/lib/formatDate';
 import { USER_LEVEL_LABEL, USER_ROLE_LABEL, labelFor } from '@/lib/labels';
@@ -100,8 +101,7 @@ function AdminUserDetailPage() {
       }));
       setWalletModalOpen(false);
       // Refresh user detail to see new balance
-      const data = await adminService.getUserDetail(id);
-      setDetail(data);
+      await refreshDetail();
     } catch (err) {
       showToast('error', getErrorMessage(err));
     } finally {
@@ -109,9 +109,19 @@ function AdminUserDetailPage() {
     }
   };
 
+  // Only the newest read writes the page: one that left before a block and
+  // answers after it would show the account active again.
+  const beginRead = useRequestGuard();
+  const refreshDetail = async () => {
+    const isLatest = beginRead();
+    const data = await adminService.getUserDetail(id);
+    if (isLatest()) setDetail(data);
+  };
+
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
+    const isLatest = beginRead();
 
     async function load() {
       try {
@@ -120,8 +130,10 @@ function AdminUserDetailPage() {
           reviewService.getReviewSummary(id).catch(() => null),
         ]);
         if (!cancelled) {
-          setDetail(data);
-          setSelectedLevel(data.user.level ?? 'bronce');
+          if (isLatest()) {
+            setDetail(data);
+            setSelectedLevel(data.user.level ?? 'bronce');
+          }
           if (reviewSummary?.top_tags) setTopTags(reviewSummary.top_tags);
         }
       } catch (err) {
@@ -148,6 +160,7 @@ function AdminUserDetailPage() {
             ? { ...prev, user: { ...prev.user, level: selectedLevel } }
             : null,
         );
+        refreshDetail().catch(() => {});
         showToast('success', t('users.level_updated', { defaultValue: 'Nivel actualizado' }));
       } catch (err) {
         // Revert the select so the UI doesn't claim a level that didn't save.
@@ -182,12 +195,18 @@ function AdminUserDetailPage() {
           ? { ...prev, user: { ...prev.user, is_active: newActive } }
           : null,
       );
-      if (canceled.some((r) => r.status === 'rejected')) {
+      refreshDetail().catch(() => {});
+      // Closed by someone else since the dialog opened: there is nothing left to cancel.
+      const alreadyClosed = (r: PromiseSettledResult<unknown>) =>
+        r.status === 'rejected' && r.reason instanceof Error && r.reason.message === 'ride_already_closed';
+      if (canceled.some((r) => r.status === 'rejected' && !alreadyClosed(r))) {
         showToast('warning', t('users.blocked_ride_not_canceled'), 10000);
       } else {
         showToast('success', newActive
           ? t('users.user_unblocked')
-          : t(toCancel.length > 0 ? 'users.user_blocked_ride_canceled' : 'users.user_blocked'));
+          : t(canceled.some((r) => r.status === 'fulfilled') ? 'users.user_blocked_ride_canceled'
+            : canceled.length > 0 ? 'users.user_blocked_ride_closed'
+            : 'users.user_blocked'));
       }
     } catch (err) {
       showToast('error', getErrorMessage(err));

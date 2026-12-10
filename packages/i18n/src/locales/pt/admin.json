@@ -644,6 +644,7 @@
     "unblock_reason": "Motivo do desbloqueio",
     "block_cancel_rides": "Cancelar também a viagem que ele pediu. Ela é cancelada sem cobrança.",
     "user_blocked_ride_canceled": "Usuário bloqueado e viagem cancelada.",
+    "user_blocked_ride_closed": "Usuário bloqueado. A viagem dele já tinha terminado.",
     "blocked_ride_not_canceled": "O usuário ficou bloqueado, mas não conseguimos cancelar a viagem dele. Abra em Viagens para cancelar.",
     "title": "Usuários",
     "top_review_tags": "Tags de avaliações mais frequentes",

@@ -11,6 +11,7 @@ import type { Ride, RidePricingSnapshot, RideStatus, RideTransition } from '@tri
 import type { DeliveryDetails, AdminRideMessage } from '@tricigo/api';
 import { AdminBreadcrumb } from '@/components/ui/AdminBreadcrumb';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { useRequestGuard } from '@/hooks/useRequestGuard';
 import { isReasonValid } from '@/lib/actionReason';
 import { formatAdminDate } from '@/lib/formatDate';
 import { PAYMENT_LABEL, labelFor, otherLabel } from '@/lib/labels';
@@ -88,20 +89,24 @@ function AdminRideDetailPage() {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
 
+  // Only the newest read writes the page.
+  const beginRead = useRequestGuard();
   const refetch = useCallback(async () => {
     if (!id) return;
+    const isLatest = beginRead();
     const data = await adminService.getRideDetail(id);
-    setDetail(data);
-  }, [id]);
+    if (isLatest()) setDetail(data);
+  }, [id, beginRead]);
 
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
+    const isLatest = beginRead();
 
     async function load() {
       try {
         const data = await adminService.getRideDetail(id);
-        if (!cancelled) setDetail(data);
+        if (!cancelled && isLatest()) setDetail(data);
       } catch (err) {
         // Error handled by UI
       } finally {
@@ -111,7 +116,7 @@ function AdminRideDetailPage() {
 
     load();
     return () => { cancelled = true; };
-  }, [id]);
+  }, [id, beginRead]);
 
   const closeCancel = useCallback(() => setCancelOpen(false), []);
 

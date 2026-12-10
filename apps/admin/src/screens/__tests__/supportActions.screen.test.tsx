@@ -3,10 +3,10 @@
 // the actions that cannot be taken back ask for a reason, and the page follows the action's answer.
 // ============================================================
 
-import type { ReactNode } from 'react';
+import { act, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor,
+  getButton, getField, getSelect, isDisabled, press, queryAllButtons, renderScreen, screenText, selectOption, typeInto, waitFor,
 } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 
@@ -91,6 +91,42 @@ describe('driver page', () => {
     expect(sent('ops_set_driver_status')[0]).toMatchObject({ p_status: 'approved', p_expected_status: 'suspended' });
   });
 
+  it('a read from before the last decision does not bring the old status back', async () => {
+    let status = 'suspended';
+    let hold = false;
+    const held: (() => void)[] = [];
+    serve();
+    backend.onPath('/rest/v1/driver_profiles', (req) => {
+      const answer = restRowsResponse(req, [driver({ status, suspended_reason: status === 'suspended' ? 'Quejas' : null })]);
+      return hold ? new Promise<Response>((resolve) => held.push(() => resolve(answer))) : answer;
+    });
+    rpc('ops_set_driver_status', () => {
+      status = sent('ops_set_driver_status').length === 1 ? 'approved' : 'suspended';
+      return { success: true, status, bonus: null };
+    });
+    await open();
+    await press(getButton('Volver a aprobar'));
+    // The re-read after the approval takes long.
+    hold = true;
+    await press(queryAllButtons('Volver a aprobar').at(-1)!);
+    await waitFor(() => expect(held.length).toBeGreaterThan(0));
+    await waitFor(() => expect(screenText()).not.toContain('Conductor suspendido: no recibe viajes.'));
+    hold = false;
+
+    await press(getButton('Acciones'));
+    await press(getButton(/^Suspender/));
+    await typeInto(getField(/motivo/i), 'Otra queja');
+    await press(queryAllButtons(/^Suspender/).at(-1)!);
+    await waitFor(() => expect(screenText()).toContain('Conductor suspendido: no recibe viajes.'));
+    await act(async () => {
+      held.forEach((release) => release());
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screenText()).toContain('Conductor suspendido: no recibe viajes.');
+    await press(getButton('Acciones'));
+    expect(queryAllButtons('Volver a aprobar')).toHaveLength(1);
+  });
+
   it('still asks a new applicant for the documents', async () => {
     serve({ status: 'under_review' });
     await open();
@@ -138,11 +174,15 @@ describe('driver page', () => {
 // ── /users/[id] ───────────────────────────────────────────────
 describe('user page', () => {
   const serve = (isActive: boolean) => {
+    let active = isActive;
     backend.onPath('/rest/v1/users', (req) => restRowsResponse(req, [{
       id: ID, full_name: 'Rita Pasajera', phone: '+5350000002', email: null, role: 'customer', level: 'bronce',
-      is_active: isActive, preferred_language: 'es', created_at: '2026-07-01T12:00:00Z',
+      is_active: active, preferred_language: 'es', created_at: '2026-07-01T12:00:00Z',
     }]));
-    rpc('admin_set_user_active', () => ({ is_active: !isActive }));
+    rpc('admin_set_user_active', () => {
+      active = !isActive;
+      return { is_active: active };
+    });
   };
   const serveOpenRide = () =>
     backend.onPath('/rest/v1/rides', (req) =>
@@ -207,6 +247,50 @@ describe('user page', () => {
     await typeInto(getField('Motivo del bloqueo'), 'Amenazas');
     await press(getButton('Confirmar'));
     await waitFor(() => expect(screenText()).toContain('no pudimos cancelar su viaje'));
+    expect(screenText()).toContain('Cuenta bloqueada: no puede iniciar sesión.');
+  });
+
+  it('a ride that someone else closed meanwhile is not a failure', async () => {
+    serve(true);
+    serveOpenRide();
+    rpc('admin_cancel_ride', () => ({ error: 'ride_already_closed', status: 'canceled' }));
+    await open();
+    await press(getButton('Bloquear usuario'));
+    await waitFor(() => expect(screenText()).toContain('Capitolio → Vedado'));
+    await press(document.querySelector<HTMLElement>('[role=dialog] input[type=checkbox]')!);
+    await typeInto(getField('Motivo del bloqueo'), 'Amenazas');
+    await press(getButton('Confirmar'));
+    await waitFor(() => expect(screenText()).toContain('Usuario bloqueado. Su viaje ya había terminado.'));
+    expect(screenText()).not.toContain('no pudimos cancelar su viaje');
+    expect(screenText()).toContain('Cuenta bloqueada: no puede iniciar sesión.');
+  });
+
+  it('a read from before the block does not show the account active again', async () => {
+    serve(true);
+    rpc('admin_set_user_level', () => ({ level: 'plata' }));
+    await open();
+    const row = (isActive: boolean) => [{
+      id: ID, full_name: 'Rita Pasajera', phone: '+5350000002', email: null, role: 'customer', level: 'plata',
+      is_active: isActive, preferred_language: 'es', created_at: '2026-07-01T12:00:00Z',
+    }];
+    // The re-read after the level change takes long.
+    const held: (() => void)[] = [];
+    backend.onPath('/rest/v1/users', (req) =>
+      new Promise<Response>((resolve) => held.push(() => resolve(restRowsResponse(req, row(true))))));
+    await selectOption(getSelect(/nivel/i), 'plata');
+    await press(getButton(/^(Guardar|Cambiar nivel)/));
+    await press(getButton('Confirmar'));
+    await waitFor(() => expect(held.length).toBeGreaterThan(0));
+    backend.onPath('/rest/v1/users', (req) => restRowsResponse(req, row(false)));
+
+    await press(getButton('Bloquear usuario'));
+    await typeInto(getField('Motivo del bloqueo'), 'Amenazas');
+    await press(getButton('Confirmar'));
+    await waitFor(() => expect(screenText()).toContain('Cuenta bloqueada: no puede iniciar sesión.'));
+    await act(async () => {
+      held.forEach((release) => release());
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
     expect(screenText()).toContain('Cuenta bloqueada: no puede iniciar sesión.');
   });
 });

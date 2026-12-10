@@ -644,6 +644,7 @@
     "unblock_reason": "Reason for unblocking",
     "block_cancel_rides": "Also cancel the ride they requested. It is canceled at no charge.",
     "user_blocked_ride_canceled": "User blocked and ride canceled.",
+    "user_blocked_ride_closed": "User blocked. Their ride had already ended.",
     "blocked_ride_not_canceled": "The user is blocked, but we could not cancel their ride. Open it in Rides to cancel it.",
     "title": "Users",
     "top_review_tags": "Top review tags",

@@ -21,6 +21,7 @@ import type {
 import { AccountHistoryCard, AccountStoppedNotice, lastDecision, useAccountHistory } from '@/components/accounts/AccountHistory';
 import { OpenRidesNotice, useOpenRides } from '@/components/accounts/OpenRides';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { useRequestGuard } from '@/hooks/useRequestGuard';
 import { isReasonValid } from '@/lib/actionReason';
 import { formatAdminDate } from '@/lib/formatDate';
 import {
@@ -148,9 +149,13 @@ function AdminDriverDetailPage() {
   const openRides = useOpenRides(driver?.profile.user_id, showReasonModal === 'suspend');
 
   // ─── Data loading ──────────────────────────────────────────
+  // Only the newest read writes the page: one that left before a decision and
+  // answers after it would bring the old status back.
+  const beginRead = useRequestGuard();
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
+    const isLatest = beginRead();
 
     (async () => {
       try {
@@ -162,8 +167,10 @@ function AdminDriverDetailPage() {
           adminService.getDriverContract(id).catch(() => null),
         ]);
         if (!cancelled) {
-          setDriver(data);
-          setSelfieChecks(checks);
+          if (isLatest()) {
+            setDriver(data);
+            setSelfieChecks(checks);
+          }
           setContract(contractRow);
           if (reviewSummary?.top_tags) setTopTags(reviewSummary.top_tags);
           adminService.getDriverChurnRisk(id).then((risk) => {
@@ -178,7 +185,7 @@ function AdminDriverDetailPage() {
     })();
 
     return () => { cancelled = true; };
-  }, [id]);
+  }, [id, beginRead]);
 
   // Signed URLs for every document, in one request.
   useEffect(() => {
@@ -233,10 +240,12 @@ function AdminDriverDetailPage() {
   // ─── Handlers ──────────────────────────────────────────────
   const refreshDriver = async () => {
     if (!id) return;
+    const isLatest = beginRead();
     const [data, checks] = await Promise.all([
       adminService.getDriverDetail(id),
       adminService.getDriverSelfieChecks(id).catch(() => [] as SelfieCheck[]),
     ]);
+    if (!isLatest()) return;
     setDriver(data);
     setSelfieChecks(checks);
   };
