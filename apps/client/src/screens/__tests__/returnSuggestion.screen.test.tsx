@@ -238,7 +238,7 @@ describe('a trip too short to price says so (TG-83)', () => {
 
     // A late answer for the previous trip lands after the clear: still no price.
     await act(async () => {
-      useRideStore.getState().setAllFareEstimates(previousPrices);
+      useRideStore.setState({ allFareEstimates: previousPrices });
     });
     expect(getButton(tr('ride.too_close_cta', { ns: 'rider' }))).toBeTruthy();
     expect(screenText()).not.toContain(price);

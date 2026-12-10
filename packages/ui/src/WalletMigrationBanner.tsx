@@ -13,15 +13,26 @@ export interface WalletMigrationBannerProps {
   balanceUsdCents: number;
   /** Bonus % applied during migration (5 for passenger/corporate, 0 for driver). */
   bonusPct: number;
+  /**
+   * What the balance card next to the notice shows: the dollar value with the CUP under it, or the
+   * amount in TriciCoin. The notice describes that card, so each screen says which one it draws.
+   */
+  card: 'usd' | 'tricicoin';
   /** Called when the user taps "Entendido" — caller persists dismissal. */
   onDismiss: () => void;
   /** Tailwind className override for the outer wrapper. */
   className?: string;
 }
 
+const NOTICE = {
+  usd: 'Tu saldo ahora guarda su valor en dólares: lo ves en USD y, debajo, cuánto es en CUP (1 TriciCoin = 1 CUP).',
+  tricicoin: 'Tu saldo ahora guarda su valor en dólares: lo ves en TriciCoin (1 TriciCoin = 1 CUP).',
+} as const;
+
 export function WalletMigrationBanner({
   balanceUsdCents,
   bonusPct,
+  card,
   onDismiss,
   className,
 }: WalletMigrationBannerProps) {
@@ -38,7 +49,7 @@ export function WalletMigrationBanner({
       accessibilityLabel={
         showsBonus
           ? `TriciCoin actualizado. Te regalamos un bono del ${bonusPct.toFixed(0)} por ciento de bienvenida.`
-          : 'TriciCoin actualizado. Tu saldo ahora se muestra en USD.'
+          : 'TriciCoin actualizado. Tu saldo ahora guarda su valor en dólares.'
       }
     >
       <Text className="text-[13px] font-bold text-orange-900 dark:text-orange-200">
@@ -48,9 +59,10 @@ export function WalletMigrationBanner({
         className="mt-1 text-[12.5px] leading-[18px] text-orange-900/80 dark:text-orange-100/80"
         style={{ fontVariant: ['tabular-nums'] }}
       >
+        {/* 1 TriciCoin = 1 CUP. It said "1 TriciCoin ≡ 1 USD" until cross-review R1-01. */}
         {showsBonus
-          ? `Tu saldo ahora se muestra en USD (1 TC ≡ 1 USD). Te regalamos ~$${bonusUsd.toFixed(2)} (${bonusPct.toFixed(0)}%) como bienvenida al nuevo modelo.`
-          : 'Tu saldo ahora se muestra en USD (1 TC ≡ 1 USD). Mismo importe, nueva unidad para reflejar el valor real.'}
+          ? `${NOTICE[card]} Te regalamos ~$${bonusUsd.toFixed(2)} (${bonusPct.toFixed(0)}%) como bienvenida al nuevo modelo.`
+          : NOTICE[card]}
       </Text>
       <Pressable
         onPress={onDismiss}

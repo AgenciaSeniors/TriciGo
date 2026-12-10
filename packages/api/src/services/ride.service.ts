@@ -58,13 +58,14 @@ import {
 import { getSupabaseClient } from '../client';
 import { transformRideCoordinates } from './_ride-coordinates';
 import { exchangeRateService } from './exchange-rate.service';
+import { currentCallerId, requireCallerId } from './_caller';
 import { corporateService } from './corporate.service';
 import { corporatePreCheckRejection, corporateServerRejection } from './_corporate-rides';
 import { notificationService } from './notification.service';
 import { validate, createRideSchema } from '../schemas';
 import { logger } from '@tricigo/utils';
 import { realtimeStatusLogger } from './_realtime-status';
-import { AppError, AuthError, ValidationError, ForbiddenError } from '../errors';
+import { AppError, NetworkError, ValidationError, ForbiddenError, isPostgrestTransportError } from '../errors';
 import { deliveryService, deliveryDetailsRow, type CreateDeliveryParams } from './delivery.service';
 import { serverNowMs } from '../serverClock';
 import { isMissingRpc } from './_ops-rpc';
@@ -556,7 +557,7 @@ export const rideService = {
     const hasStops = stops.length > 0;
     const directRouteKey = `route:${params.pickup_lat.toFixed(6)},${params.pickup_lng.toFixed(6)}->${params.dropoff_lat.toFixed(6)},${params.dropoff_lng.toFixed(6)}`;
 
-    const [configResult, rulesResult, routeResult, surgeResult, experimentResult, exchangeRate, directRouteResult] =
+    const [configResult, rulesResult, routeResult, surgeResult, experimentResult, exchangeRate, directRouteResult, insuranceConfig] =
       await Promise.all([
         supabase
           .from('service_type_configs')
@@ -598,6 +599,9 @@ export const rideService = {
               ).catch(() => null),
             )
           : Promise.resolve(null),
+        // Not critical, and it depends on nothing above: read with the rest
+        // instead of one more round trip after them (TG-79).
+        this.getInsuranceConfig(params.service_type).catch(() => null),
       ]);
 
     if (configResult.error) throw configResult.error;
@@ -708,7 +712,7 @@ export const rideService = {
       const experiment = experimentResult.data;
       if (experiment) {
         // Only fetch user if we have an active experiment
-        const userId = params.for_user_id ?? (await supabase.auth.getUser()).data.user?.id;
+        const userId = params.for_user_id ?? (await currentCallerId(supabase));
         if (userId) {
           // Simple hash: sum of char codes mod 2
           const hash = userId.split('').reduce((acc, c) => acc + c.charCodeAt(0), 0);
@@ -765,7 +769,6 @@ export const rideService = {
     let insuranceCoverageDesc: string | undefined;
 
     try {
-      const insuranceConfig = await this.getInsuranceConfig(params.service_type);
       if (insuranceConfig) {
         insuranceAvailable = true;
         const premium = this.calculateInsurancePremium(totalFare, insuranceConfig);
@@ -868,9 +871,9 @@ export const rideService = {
 
     const supabase = getSupabaseClient();
 
-    // Get current user for customer_id
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) throw new AuthError();
+    // GoTrue confirms the rider (a revoked session stops here), and a call
+    // that got no answer is "Sin conexión", not "Sesión expirada" (TG-91).
+    const user = { id: await requireCallerId(supabase) };
 
     // Snapshot exchange rate at ride creation for consistent pricing
     const exchangeRate = await exchangeRateService.getUsdCupRate();
@@ -1026,6 +1029,8 @@ export const rideService = {
       // `err instanceof Error` get "[object Object]" / `false`. Wrap
       // the most informative field in a real Error so the booking-page
       // toast (apps/web/src/app/book/page.tsx) can render `err.message`.
+      // TG-91: no internet is "Sin conexión", not a raw English message.
+      if (isPostgrestTransportError(error)) throw new NetworkError();
       const detail = error.message || error.details || error.hint || error.code || 'unknown error';
       throw new Error(`createRide failed: ${detail}`);
     }
