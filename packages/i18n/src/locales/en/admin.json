@@ -1,7 +1,7 @@
 {
   "moto_deportiva": {
     "activate": "Activate",
-    "activate_message": "It can be ordered while the pilot is online. If a pilot is online now, subscribers will be notified.",
+    "activate_message": "People can request it while the pilot is online. If a pilot is online now, the people on the list ({{n}}) will be notified.",
     "activate_title": "Activate Moto Deportiva",
     "activated_toast": "Moto Deportiva activated.",
     "add": "Add",
@@ -62,7 +62,7 @@
     "remove_subscriber_message": "{{name}} will stop getting the notice when Moto Deportiva is available.",
     "remove_subscriber_title": "Remove from notices",
     "show_card": "Put card in the app",
-    "show_card_message": "The card appears in the app and on the web again. If the pilot is available, subscribers will be notified.",
+    "show_card_message": "The card shows again in the app and on the web. If the pilot is available, the people on the list ({{n}}) will be notified.",
     "show_card_title": "Put the card in the app",
     "state_title": "Status",
     "status_available": "Available",
@@ -618,6 +618,11 @@
     "empty_zero_body": "No rides yet. When they arrive, you will see them here in real time.",
     "label_driver_earnings": "Driver",
     "label_total_charged": "Total charged",
+    "not_charged": "Nothing was charged",
+    "label_estimated": "Estimate",
+    "label_cancellation_fee": "Cancellation fee",
+    "label_wait": "Waiting time",
+    "label_tip": "Tip",
     "label_trip_fare": "Ride fare",
     "type_triciclo_premium": "Triciclo Premium",
     "label_finished_via": "How it ended",
@@ -1191,7 +1196,10 @@
     "field_grant_only": "Apology coupon",
     "grant_only_help": "Only the person support gives it to from No driver can use it. It is never published.",
     "grant_only_locked": "Chosen when the promotion is created",
-    "badge_grant_only": "Apology"
+    "badge_grant_only": "Apology",
+    "action_activate": "Activate",
+    "action_deactivate": "Deactivate",
+    "notify_on_publish_help": "When you activate it, it says how many people it reaches and asks you to confirm"
   },
   "service_types": {
     "title": "Service types",
@@ -1290,7 +1298,13 @@
     "key_placeholder": "flag_name",
     "description_placeholder": "Flag description",
     "no_flags": "No feature flags configured",
-    "no_description": "No description"
+    "no_description": "No description",
+    "turn_on_title": "Turn on {{key}}",
+    "turn_off_title": "Turn off {{key}}",
+    "turn_on": "Turn on",
+    "turn_off": "Turn off",
+    "turn_on_confirm": "The feature turns on for everyone who uses TriciGo, without a new release.",
+    "turn_off_confirm": "The feature turns off for everyone who uses TriciGo, without a new release."
   },
   "settings": {
     "title": "Settings",
@@ -1710,7 +1724,7 @@
     "whatsapp_invite_no_url": "Set the group link first (driver_whatsapp_group_url, below) before inviting.",
     "whatsapp_invite_button": "Invite approved drivers",
     "whatsapp_invite_sending": "Sending…",
-    "whatsapp_invite_confirm": "A push notification will be sent to every approved driver inviting them to the WhatsApp group. Continue?",
+    "whatsapp_invite_confirm": "A notification goes to every approved driver: {{people}}. Once sent, it cannot be undone.",
     "whatsapp_invite_sent": "Invitation sent to {{count}} driver(s).",
     "whatsapp_invite_none": "No approved drivers to invite.",
     "whatsapp_invite_error": "Could not send the invitation.",
@@ -1750,6 +1764,7 @@
     "competitor_session_warn_hours_help": "Warn when a competitor session expires within this many hours.",
     "competitor_quotes_retention_days_help": "Days of quote history to keep before pruning.",
     "competitor_quotes_prune_batch_help": "Rows deleted per prune run (batched, avoids WAL spikes).",
+    "whatsapp_invite_confirm_title": "Invite to the WhatsApp group",
     "active_payment_provider": "Active payment provider",
     "active_payment_provider_help": "Which provider charges card top-ups on the top-up page and in the web wallet.",
     "coupon_validate_max_per_window": "Allowed coupon validations",
@@ -1797,7 +1812,12 @@
     "col_rate": "Rate (CUP/USD)",
     "col_source": "Source",
     "col_status": "Status",
-    "active": "Current"
+    "active": "Current",
+    "confirm_title": "Change the exchange rate",
+    "confirm_change": "1 USD goes from {{from}} to {{to}} CUP ({{change}}%).",
+    "confirm_new": "1 USD becomes {{to}} CUP.",
+    "confirm_effect": "The fares of new rides and what each top-up credits change right away. Tonight the wallet balances are recalculated with this rate. If automatic updates are on, the next elTOQUE figure replaces it.",
+    "confirm_button": "Change the rate"
   },
   "notifications": {
     "title": "Notifications",
@@ -1870,7 +1890,12 @@
     "history_eyebrow": "History",
     "history_title": "Sent pushes",
     "empty_history_title": "No history",
-    "empty_history_body": "No notifications sent from this panel yet."
+    "empty_history_body": "No notifications sent from this panel yet.",
+    "compose_open": "New notice",
+    "compose_cancel": "Cancel",
+    "placeholder_audience": "Choose who gets it",
+    "choose_audience_error": "Choose who gets it",
+    "confirm_title": "Send to: {{audience}}"
   },
   "lost_found": {
     "title": "Lost items",
@@ -1982,10 +2007,12 @@
     "empty_title": "No posts",
     "empty_body": "Create the first so the journal tells the TriciGo story.",
     "action_edit": "Edit",
-    "action_toggle_publish": "Publish/Unpublish",
     "action_delete": "Delete",
     "delete_title": "Delete post",
-    "delete_confirm": "This action cannot be undone."
+    "delete_confirm": "This action cannot be undone.",
+    "action_publish": "Publish",
+    "action_unpublish": "Unpublish",
+    "notify_on_publish_help": "When you publish it, it says how many people it reaches and asks you to confirm"
   },
   "businesses": {
     "title": "Allied companies",
@@ -2220,14 +2247,16 @@
     "filter_hasta": "To",
     "empty_title": "No reviews yet",
     "empty_body": "When the first feedback arrives, it will appear here.",
-    "action_toggle_visibility": "Show/Hide",
-    "action_toggle_featured": "Feature",
     "toast_visible": "Review visible",
     "toast_hidden": "Review hidden",
     "visibility_error": "Could not change visibility.",
     "toast_featured": "Review featured",
     "toast_unfeatured": "Review unfeatured",
-    "featured_error": "Could not change featured."
+    "featured_error": "Could not change featured.",
+    "action_hide": "Hide",
+    "action_show": "Show",
+    "action_feature": "Feature",
+    "action_unfeature": "Remove from featured"
   },
   "segments": {
     "title": "Segments",
@@ -2350,6 +2379,7 @@
     "required": "Required",
     "choose_city_error": "Choose a city",
     "future_error": "Must be in the future",
+    "schedule_passed": "The chosen time passed while you were confirming, so nothing was scheduled. Choose another one.",
     "processing": "Processing…",
     "schedule_btn": "Schedule",
     "send_now_btn": "Send now",
@@ -2384,7 +2414,13 @@
     "warn_not_recorded": "The send went out, but the list could not save the result. Check the counts before sending it again.",
     "segment_never_rode": "Never asked",
     "segment_missed_ride": "No driver",
-    "segment_lapsed": "Rode, 30+ days without asking"
+    "segment_lapsed": "Rode, 30+ days without asking",
+    "confirm_send_title": "Send the campaign now",
+    "confirm_schedule_title": "Schedule the campaign for {{when}} (Cuba time)",
+    "confirm_reach": "{{audience}}, segment \"{{segment}}\": {{people}} today.",
+    "confirm_no_undo": "Once sent, it cannot be undone.",
+    "confirm_recount": "The number is counted again when it is sent. You can cancel it until then.",
+    "confirm_back": "Back"
   },
   "status_registry": {
     "ride": {
@@ -2557,7 +2593,8 @@
     "col_period": "Period",
     "empty_title": "No quests",
     "empty_body": "Create the first to motivate drivers with rewards.",
-    "action_toggle": "Activate/Deactivate"
+    "action_activate": "Activate",
+    "action_deactivate": "Deactivate"
   },
   "content": {
     "page_eyebrow": "Content · CMS",
@@ -3171,7 +3208,8 @@
     "remove": "Remove access",
     "remove_title": "Remove panel access",
     "remove_message": "{{name}} can no longer open the panel. Their account keeps working as a passenger or driver.",
-    "member_removed": "Access removed."
+    "member_removed": "Access removed.",
+    "role_placeholder": "Choose the role"
   },
   "invitation": {
     "loading": "Loading the invitation…",
@@ -3602,5 +3640,35 @@
   "auth_shell": {
     "help_prefix": "Trouble signing in?",
     "help_link": "Write to soporte@tricigo.com"
+  },
+  "audience_confirm": {
+    "starts_later": "It has not started, so nobody is notified now. From {{when}} you can do it with \"Notify now\".",
+    "ended_meanwhile": "It ended while you were confirming, so nobody was notified.",
+    "one_person": "1 person",
+    "n_people": "{{n}} people",
+    "counting": "Counting how many people it reaches…",
+    "unknown": "We could not count how many people it reaches. If you go on, it is sent anyway.",
+    "nobody": "Right now it reaches nobody.",
+    "preview_title": "Title: \"{{title}}\"",
+    "preview_body": "Message: \"{{body}}\"",
+    "sending": "Sending…",
+    "send": "Send",
+    "send_to": "Send to {{people}}",
+    "cancel": "Do not send",
+    "notify_title": "Send notification",
+    "published_title": "It is published. Do you want to notify people now?",
+    "reach_active": "It reaches at most {{people}}: those who signed in during the last 30 days and have notifications on. Anyone who turned off this kind of notice does not get it. Once sent, it cannot be undone.",
+    "reach_group": "It reaches at most {{people}} with notifications on. Anyone who turned off this kind of notice does not get it. Once sent, it cannot be undone."
+  },
+  "announcements": {
+    "action_activate": "Activate",
+    "action_deactivate": "Deactivate",
+    "notify_on_publish_help": "When you activate it, it says how many people it reaches and asks you to confirm"
+  },
+  "weather": {
+    "enable_title": "Turn on the bad weather surcharge",
+    "disable_title": "Turn off the bad weather surcharge",
+    "enable_confirm": "New rides across the country will cost more in bad weather. The surcharge starts with the next weather check, within 15 minutes.",
+    "disable_confirm": "New rides have no surcharge anywhere in the country, even in bad weather. Rides already requested keep their price."
   }
 }

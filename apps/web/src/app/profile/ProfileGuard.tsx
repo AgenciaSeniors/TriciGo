@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { getSupabaseClient } from '@tricigo/api';
+import { useTranslation } from '@tricigo/i18n';
 import { redirectToLogin } from '@/lib/loginReturn';
 
 /**
@@ -11,6 +12,7 @@ import { redirectToLogin } from '@/lib/loginReturn';
  */
 export default function ProfileGuard({ children }: { children: React.ReactNode }) {
   const router = useRouter();
+  const { t } = useTranslation('common');
   const [authChecked, setAuthChecked] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
 
@@ -38,7 +40,7 @@ export default function ProfileGuard({ children }: { children: React.ReactNode }
           <div style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>
             Trici<span style={{ color: 'var(--primary, #00C853)' }}>Go</span>
           </div>
-          <p style={{ fontSize: '0.875rem' }}>Cargando...</p>
+          <p style={{ fontSize: '0.875rem' }}>{t('loading')}</p>
         </div>
       </div>
     );

@@ -2187,6 +2187,18 @@ export const adminService = {
     if (error) throw error;
   },
 
+  /** Which of these people have a frozen wallet (freeze_wallet freezes every account of a person). */
+  async getFrozenWalletUserIds(userIds: string[]): Promise<string[]> {
+    if (userIds.length === 0) return [];
+    const { data, error } = await getSupabaseClient()
+      .from('wallet_accounts')
+      .select('user_id')
+      .in('user_id', userIds)
+      .eq('is_frozen', true);
+    if (error) throw error;
+    return [...new Set((data ?? []).map((r: { user_id: string }) => r.user_id))];
+  },
+
   /**
    * Unfreeze a user's wallet. Delegates to unfreeze_wallet (00013/00211).
    */

@@ -4,26 +4,11 @@ import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { deviceService, authService, type KnownDevice } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
-import { getWebDeviceId } from '@/lib/webDevice';
-import { cubaTimeZone } from '@tricigo/utils';
-
-function formatLastSeen(iso: string): string {
-  try {
-    return new Intl.DateTimeFormat('es-CU', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      timeZone: cubaTimeZone(iso),
-    }).format(new Date(iso));
-  } catch {
-    return iso;
-  }
-}
+import { describeUserAgent, getWebDeviceId } from '@/lib/webDevice';
+import { formatProfileDate } from '@/lib/profileDate';
 
 export default function DevicesPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [devices, setDevices] = useState<KnownDevice[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -52,19 +37,31 @@ export default function DevicesPage() {
     loadDevices();
   }, [loadDevices]);
 
+  function browserLabel(userAgent: string | null): string {
+    const { browser, system } = describeUserAgent(userAgent);
+    if (browser && system) return t('web.browser_on', { browser, system });
+    return browser ?? system ?? t('web.browser_generic');
+  }
+
+  // A browser registers its user agent as the model: show "Chrome en Windows".
+  function deviceLabel(device: KnownDevice): string {
+    if (device.platform === 'web') return browserLabel(device.model);
+    return [device.model, device.platform].filter(Boolean).join(' · ') || t('devices.unknown');
+  }
+
   async function handleRevoke(device: KnownDevice) {
-    if (!confirm(t('web.revoke_device_confirm', { defaultValue: '¿Quitar este dispositivo? Tendrás que volver a confirmarlo la próxima vez que inicies sesión desde él.' }))) return;
+    if (!confirm(t('web.revoke_device_confirm', { device: deviceLabel(device) }))) return;
     try {
       await deviceService.revokeDevice(device.id);
       await loadDevices();
     } catch (err) {
       console.error('Error revoking device:', err);
-      alert(t('web.revoke_device_error', { defaultValue: 'Error al quitar el dispositivo. Intenta de nuevo.' }));
+      alert(t('devices.revoke_error'));
     }
   }
 
   async function handleSignOutAll() {
-    if (!confirm(t('web.sign_out_all_confirm', { defaultValue: '¿Cerrar sesión en todos los dispositivos? Tendrás que iniciar sesión de nuevo en cada uno.' }))) return;
+    if (!confirm(t('web.sign_out_all_confirm'))) return;
     setLoggingOut(true);
     try {
       // Global scope: this is the one action where the user explicitly
@@ -72,10 +69,13 @@ export default function DevicesPage() {
       // local-only by design.
       await authService.signOutAllDevices();
     } catch (err) {
+      // Leaving here would read as done while the other sessions stay open.
       console.error('Error signing out everywhere:', err);
-    } finally {
-      window.location.href = '/';
+      setLoggingOut(false);
+      alert(t('web.sign_out_all_error'));
+      return;
     }
+    window.location.href = '/';
   }
 
   const DeleteIcon = () => (
@@ -101,16 +101,16 @@ export default function DevicesPage() {
             <polyline points="15 18 9 12 15 6" />
           </svg>
         </Link>
-        <h1 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0 }}>{t('web.devices_title', { defaultValue: 'Tus dispositivos' })}</h1>
+        <h1 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0 }}>{t('devices.title')}</h1>
       </div>
 
       <p style={{ fontSize: '0.85rem', color: 'var(--text-tertiary)', margin: '0 0 1.5rem' }}>
-        {t('web.devices_subtitle', { defaultValue: 'Dispositivos desde los que has iniciado sesión en tu cuenta.' })}
+        {t('web.devices_subtitle')}
       </p>
 
       {loading ? (
         <p style={{ color: 'var(--text-tertiary)', textAlign: 'center', padding: '2rem 0' }}>
-          {t('web.loading_devices', { defaultValue: 'Cargando dispositivos...' })}
+          {t('web.loading_devices')}
         </p>
       ) : error ? (
         <div style={{
@@ -122,7 +122,7 @@ export default function DevicesPage() {
           marginBottom: '1.5rem',
         }}>
           <p style={{ fontSize: '0.9rem', color: 'var(--text-tertiary)', margin: '0 0 1rem' }}>
-            {t('web.devices_load_error', { defaultValue: 'No se pudieron cargar los dispositivos.' })}
+            {t('devices.error_title')}
           </p>
           <button
             onClick={loadDevices}
@@ -131,7 +131,7 @@ export default function DevicesPage() {
               border: '1px solid var(--primary)', borderRadius: '0.5rem', fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer',
             }}
           >
-            {t('common.retry', { defaultValue: 'Reintentar' })}
+            {t('retry')}
           </button>
         </div>
       ) : devices.length === 0 ? (
@@ -144,7 +144,7 @@ export default function DevicesPage() {
           marginBottom: '1.5rem',
         }}>
           <p style={{ fontSize: '0.9rem', color: 'var(--text-tertiary)', margin: 0 }}>
-            {t('web.no_devices', { defaultValue: 'No hay dispositivos registrados todavía.' })}
+            {t('devices.empty')}
           </p>
         </div>
       ) : (
@@ -156,8 +156,7 @@ export default function DevicesPage() {
           marginBottom: '1.5rem',
         }}>
           {devices.map((device, index) => {
-            const title = [device.model, device.platform].filter(Boolean).join(' · ')
-              || t('web.unknown_device', { defaultValue: 'Dispositivo desconocido' });
+            const title = deviceLabel(device);
             const isCurrent = currentDeviceId != null && device.device_id === currentDeviceId;
             return (
               <div
@@ -196,20 +195,24 @@ export default function DevicesPage() {
                         padding: '0.1rem 0.45rem',
                         flexShrink: 0,
                       }}>
-                        {t('web.this_device', { defaultValue: 'Este dispositivo' })}
+                        {t('devices.this_device')}
                       </span>
                     )}
                   </div>
-                  {device.os_version && (
+                  {device.os_version && device.platform !== 'web' && (
                     <p style={{ margin: '0.2rem 0 0', fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>{device.os_version}</p>
                   )}
                   <p style={{ margin: '0.2rem 0 0', fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>
-                    {t('web.last_seen', { defaultValue: 'Visto por última vez {{date}}', date: formatLastSeen(device.last_seen_at) })}
+                    {t('devices.last_seen', {
+                      when: formatProfileDate(device.last_seen_at, i18n.language, {
+                        day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+                      }),
+                    })}
                   </p>
                 </div>
                 <button
                   onClick={() => handleRevoke(device)}
-                  aria-label={t('web.revoke_device', { defaultValue: 'Quitar' })}
+                  aria-label={`${t('devices.revoke')}: ${title}`}
                   style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.5rem', flexShrink: 0 }}
                 >
                   <DeleteIcon />
@@ -218,6 +221,12 @@ export default function DevicesPage() {
             );
           })}
         </div>
+      )}
+
+      {!loading && !error && currentDeviceId && !devices.some((d) => d.device_id === currentDeviceId) && (
+        <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: '0 0 1.5rem' }}>
+          {t('web.devices_this_browser_unlisted', { browser: browserLabel(navigator.userAgent) })}
+        </p>
       )}
 
       {/* Sign out everywhere */}
@@ -233,9 +242,12 @@ export default function DevicesPage() {
         }}
       >
         {loggingOut
-          ? t('web.signing_out_all', { defaultValue: 'Cerrando sesión...' })
-          : t('web.sign_out_all', { defaultValue: 'Cerrar sesión en todos los dispositivos' })}
+          ? t('web.signing_out_all')
+          : t('devices.sign_out_all_button')}
       </button>
+      <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0.5rem 0 0', textAlign: 'center' }}>
+        {t('web.sign_out_all_hint')}
+      </p>
     </main>
   );
 }

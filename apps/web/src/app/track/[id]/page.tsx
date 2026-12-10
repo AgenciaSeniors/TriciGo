@@ -6,7 +6,7 @@ import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n';
 import { AppError, getSupabaseClient, rideService, deliveryService, reviewService, nearbyService, trustedContactService, incidentService, notificationService, useFeatureFlag } from '@tricigo/api';
-import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback } from '@tricigo/utils';
+import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, rideCharge, riderChargedTotal, shouldOfferMotoFallback } from '@tricigo/utils';
 import type { RideWithDriver, RideStatus, Waypoint } from '@tricigo/types';
 import { useDriverPosition } from '../../../hooks/useDriverPosition';
 import { useRiderLocationSharing } from '../../../hooks/useRiderLocationSharing';
@@ -16,6 +16,7 @@ import { useUnreadChatCount } from '../../../hooks/useUnreadChatCount';
 import { useTripProgress } from '../../../hooks/useTripProgress';
 import { fetchRoute } from '../../../services/geoService';
 import { TipFlow } from '../../../components/TipFlow';
+import { trackRideCanceled, trackRideRated } from '../../../lib/rideEvents';
 import { AddressAutocomplete } from '../../../components/AddressAutocomplete';
 import { FareSplitCard } from './FareSplitCard';
 import { SupportHelpCard } from './SupportHelpCard';
@@ -343,6 +344,7 @@ export default function TrackRidePage() {
         tags: categorizedRatingsEnabled && reviewTags.length > 0 ? reviewTags : undefined,
       });
       setReviewSubmitted(true);
+      trackRideRated(rideId, rating);
     } catch (err) {
       console.error('Review submission failed:', err);
     } finally {
@@ -801,6 +803,8 @@ export default function TrackRidePage() {
   const cancelReason = isCanceled ? cancellationReasonText(ride.cancellation_reason, t, ride) : null;
   const isDisputed = ride.status === 'disputed';
   const isTerminal = isCanceled || isDisputed || ride.status === 'completed';
+  // TG-123: "final" only for a ride that was charged.
+  const charge = rideCharge(ride);
 
   const pickupLat = typeof ride.pickup_location === 'object' ? ride.pickup_location.latitude : 0;
   const pickupLng = typeof ride.pickup_location === 'object' ? ride.pickup_location.longitude : 0;
@@ -974,7 +978,8 @@ export default function TrackRidePage() {
                 onClick={async () => {
                   setSwitchingToMoto(true);
                   try {
-                    await rideService.cancelRide(rideId, userId ?? undefined, 'moto_deportiva_fallback');
+                    const canceled = await rideService.cancelRide(rideId, userId ?? undefined, 'moto_deportiva_fallback');
+                    trackRideCanceled(rideId, 'moto_deportiva_fallback', canceled?.ratingImpact);
                   } catch (err) {
                     // Already closed server-side is fine; any other failure keeps the
                     // rider here (the ride may still be searching) and says so.
@@ -1546,18 +1551,19 @@ export default function TrackRidePage() {
           <div className="track-card">
             <div className="track-fare">
               <span className="track-fare-label">
-                {isTerminal ? t('track.final_fare', { defaultValue: 'Tarifa final' }) : t('track.estimated_fare', { defaultValue: 'Tarifa estimada' })}
+                {charge.kind === 'not_charged' ? t('common:ride_charge.not_charged')
+                  : charge.kind === 'cancellation_fee' ? t('common:ride_charge.cancellation_fee')
+                  : charge.kind === 'charged' ? t('track.final_fare', { defaultValue: 'Tarifa final' })
+                  : t('track.estimated_fare', { defaultValue: 'Tarifa estimada' })}
               </span>
-              <span className="track-fare-amount">
-                {/* riderChargedTotal sums the tip back in: add_tip only bumps
-                    tip_amount, never final_fare_cup, so the raw column understates
-                    the real debit once a tip is left (parity with rides/[id]). */}
-                {formatCUP(riderChargedTotal(ride))}
-              </span>
+              {/* The charged amount includes the tip (parity with rides/[id]). */}
+              {charge.kind !== 'not_charged' && (
+                <span className="track-fare-amount">{formatCUP(charge.cup)}</span>
+              )}
             </div>
             {/* Descuento aplicado (promo y/o compartir viaje) — parity con
                 RideCompleteView ("Descuento aplicado: -$X"). */}
-            {(ride.discount_amount_cup ?? 0) > 0 && (
+            {!isCanceled && (ride.discount_amount_cup ?? 0) > 0 && (
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
                 <span style={{ fontSize: '0.82rem', color: '#16a34a', fontWeight: 600 }}>
                   {t('track.discount_applied', { defaultValue: 'Descuento aplicado' })}
@@ -1568,8 +1574,9 @@ export default function TrackRidePage() {
               </div>
             )}
             {/* Pago mixto: desglose billetera/efectivo (parity con RideCompleteView).
-                wallet_amount_cup / cash_amount_cup los computa complete_ride_and_pay. */}
-            {ride.payment_method === 'mixed' && (
+                wallet_amount_cup / cash_amount_cup los computa complete_ride_and_pay,
+                así que antes del cobro no hay nada que repartir. */}
+            {charge.kind === 'charged' && ride.payment_method === 'mixed' && (
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
                 <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
                   {t('track.paid_mixed_label', { defaultValue: 'Pago mixto' })}
@@ -1724,7 +1731,8 @@ export default function TrackRidePage() {
                     if (!confirm(confirmMsg)) return;
                     setCanceling(true);
                     try {
-                      await rideService.cancelRide(rideId, userId ?? undefined, 'rider_canceled');
+                      const canceled = await rideService.cancelRide(rideId, userId ?? undefined, 'rider_canceled');
+                      trackRideCanceled(rideId, 'rider_canceled', canceled?.ratingImpact);
                     } catch {
                       // Surface the failure — a silent catch left the user
                       // guessing whether the trip was canceled or not.
