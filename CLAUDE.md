@@ -5153,6 +5153,14 @@ Las apps muestran los viajes programados como «Próximamente» (TG-86, TG-90). 
 - **Antes de volver a prender `scheduled_rides_enabled`:** la casilla acepta desde «ahora» (la app exige 15 minutos) y lee la hora en la zona del navegador, no en la de Cuba (`havanaLocalToUtcIso` de `@tricigo/utils`). Además hay que revisar que el redespacho no ofrezca un viaje programado antes de hora (TG-90).
 - Es un control de pantalla: un INSERT directo todavía puede crear un viaje programado, con el tope de 5 de la 00655.
 
+### Viajes en la web: cancelar, calificar y enlaces compartidos (TG-131, 2026-12-10)
+
+- **`reviews.reviewee_id` es un `users.id`.** Una pantalla que califica manda `driver_user_id`, nunca `rides.driver_id` (el perfil). `/track` mandaba el perfil y callaba el error. La web califica solo con `RateDriverCard`, que usan `/track/[id]` y `/rides/[id]`.
+- **Un enlace compartido tiene una sola página, `/track/share/<token>`.** `/ride/share` y `/delivery` redirigen ahí desde `next.config.ts`. Con el viaje terminado (`completed`, `canceled`, `disputed`) dice solo que terminó: sin ruta, conductor, fotos ni botones.
+- **La regla del aviso al cancelar** (`cancelPenaltyNotice`) vive en `@tricigo/utils`, para la app y la web. Mientras busca conductor no se pide motivo, igual que en la app.
+- **El panel de `/track` en el celular es una hoja que se arrastra** (`TrackPanel`). Un diálogo va fuera de ese panel: su `backdrop-filter` atrapa todo lo que tenga `position: fixed` adentro.
+- **En `/book`, los avisos del botón van en `requestNotices`**, que se dibuja en el botón de escritorio y en la barra fija del celular (solo uno se ve). Un error de un campo del envío va al lado del campo (`deliveryError`).
+
 ### Pruebas de pantallas: `@tricigo/screen-test` (2026-11-28)
 
 Hasta acá el repo no tenía cómo probar una pantalla: #1287, #1288 y #1291 (el freno de SMS de login) se mergearon con `No tests because:`. Desde el 2026-11-28, `packages/screen-test` dibuja pantallas enteras en jsdom con vitest. Plan: `docs/superpowers/plans/2026-11-28-screen-tests.md`.
