@@ -10,8 +10,9 @@
 //   - the vehicle gets to a later pass by being matched along the road between
 //     the two, in order;
 //   - nothing is for good. After positions were lost, or on a wrong one, the cut
-//     may jump over a stretch, but the place it jumped from is remembered, and
-//     the next position that fits there brings it back.
+//     may jump over a stretch, but the place it jumped from is remembered until
+//     the new one is surely behind, and a position that fits there brings it
+//     back.
 // With a GPS error of up to ON_ROUTE_M the cut never passes the vehicle by more
 // than that error, whatever the route (see `followRoute`).
 // ============================================================
@@ -45,6 +46,8 @@ interface Stretch {
  */
 interface MatchedRun extends Stretch {
   position: GeoPoint;
+  /** `fromM` when the run began. */
+  startM: number;
   /** More than one position. A place jumped to and seen only once may be a
    *  wrong position. */
   confirmed: boolean;
@@ -149,7 +152,7 @@ function continueRun(route: MeasuredRoute, run: MatchedRun, near: Stretch[], pos
   let toM = Math.max(run.toM, first.toM);
   for (const s of ahead) if (s.fromM <= toM) toM = Math.max(toM, s.toM);
   const drivenM = Math.min(first.fromM, toM - SURELY_DRIVEN_M);
-  return { fromM: Math.max(run.fromM, drivenM), toM, position, confirmed: true };
+  return { fromM: Math.max(run.fromM, drivenM), toM, position, startM: run.startM, confirmed: true };
 }
 
 /** From a place near the position, the route gets closer to it and then away:
@@ -183,14 +186,16 @@ export function followRoute(
 ): RouteProgress | null {
   const measured = measureRoute(route);
   if (!measured) return null;
-  const runs = previous?.runs ?? [];
+  // A route starts where the vehicle was.
+  const runs = previous?.runs ?? [{ fromM: 0, toM: 0, position: measured.points[0]!, startM: 0, confirmed: true }];
   const near = isPoint(position) ? stretchesNear(measured, position) : [];
   if (!isPoint(position) || near.length === 0) return { cutM: previous?.cutM ?? 0, onRoute: false, runs };
 
   const at = (kept: MatchedRun[], run: MatchedRun): RouteProgress => ({
     cutM: closestFrom(measured, Math.max(run.fromM, near.find((s) => s.toM >= run.fromM)!.fromM), position),
     onRoute: true,
-    runs: [...kept, run],
+    // Once the place a run began at is surely driven, so is what came before.
+    runs: run.fromM > run.startM ? [run] : [...kept, run],
   });
 
   // The earliest run the position fits: what came after it was a mistake.
@@ -201,11 +206,13 @@ export function followRoute(
   // None: positions were lost, or this one is wrong. The first stretch near it
   // after the latest confirmed run that has one ahead; else (the vehicle turned
   // back), from the start of the route.
-  const confirmed = runs.filter((run, i) => i === 0 || run.confirmed);
+  const confirmed = runs.filter((run) => run.confirmed);
   for (let i = confirmed.length; i >= 0; i--) {
     const afterM = i > 0 ? confirmed[i - 1]!.fromM : 0;
     const first = near.find((s) => s.toM >= afterM);
-    if (first) return at(confirmed.slice(0, i), { fromM: Math.max(afterM, first.fromM), toM: first.toM, position, confirmed: false });
+    if (!first) continue;
+    const fromM = Math.max(afterM, first.fromM);
+    return at(confirmed.slice(0, i), { fromM, toM: first.toM, position, startM: fromM, confirmed: false });
   }
   return { cutM: previous?.cutM ?? 0, onRoute: false, runs };
 }

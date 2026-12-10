@@ -173,9 +173,25 @@ describe('a route that passes next to itself', () => {
     // on from there, not from the wrong place.
     const route = [[0, 0], [-124, 0], [-124, -108], [-54, -108], [-54, 1], [17, 1], [17, 108], [-80, 108], [-80, 24], [40, 24], [40, -89]]
       .map(([x, y]) => xy(x!, y!));
-    const seen = cuts(route, [256, 267, 289, 316, 369].map((m) => at(route, m)).concat(xy(5, 84), xy(13, 2)));
-    expect(Math.round(seen[4]!)).toBe(369);
-    expect(Math.abs(seen[6]! - 478)).toBeLessThan(5);
+    const driven = [0, 35, 70, 105, 140, 175, 210, 240, 256, 267, 289, 316, 369];
+    const seen = cuts(route, [...driven.map((m) => at(route, m)), xy(5, 84), xy(13, 2)]);
+    expect(Math.round(seen[driven.length - 1]!)).toBe(369);
+    expect(Math.abs(seen[driven.length + 1]! - 478)).toBeLessThan(5);
+  });
+
+  it('a wrong first position does not hide the road ahead', () => {
+    // At the pickup, the GPS first says 62 m to the side: next to the way back.
+    const route = [xy(0, 0), xy(0, 300), xy(30, 300), xy(30, -400)];
+    const seen = cuts(route, [xy(62, 10), xy(0, 5), xy(0, 20), xy(0, 40)]);
+    expect(seen.slice(1).map(Math.round)).toEqual([5, 20, 40]);
+  });
+
+  it('driving past the place where positions were lost, much later, does not bring the road since then back', () => {
+    // Around a block and on across its start; the first two sides without positions.
+    const route = [xy(0, 0), xy(0, 600), xy(600, 600), xy(600, 0), xy(-900, 0)];
+    const drive = Array.from({ length: 220 }, (_, i) => i * 15).filter((m) => m <= 100 || m >= 700);
+    const driven = cuts(route, drive.map((m) => at(route, m))).map((cut, i) => drive[i]! - cut);
+    expect(Math.max(...driven)).toBeLessThan(60);
   });
 
   it.each([0, 10, 20, 34])('up an avenue and back, %i m apart: driven road is gone 250 m after the turn at most', (sep) => {
@@ -265,7 +281,7 @@ describe('road ahead is never missing (property)', () => {
       const r = random(seed);
       const route = randomRoute(r, 100);
       const drive = randomDrive(r, route, true);
-      const wrong = drive.map((_, i) => i % 3 === 1 && r() < 0.15);
+      const wrong = drive.map((_, i) => (i === 0 ? r() < 0.5 : i % 3 === 2 && r() < 0.15));
       wrongOnes += wrong.filter(Boolean).length;
       const seen = cuts(route, drive.map((m, i) => (wrong[i] ? withError(r, at(route, m), 35, 120) : withError(r, at(route, m), 0, 15))));
       expect(mostMissing(seen, drive, (i) => !wrong[i]), `seed ${seed}`).toBeLessThan(60);
