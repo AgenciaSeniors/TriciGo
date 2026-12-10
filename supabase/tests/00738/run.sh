@@ -41,8 +41,7 @@ if [ "$MIG" != none ]; then
   }
   BODIES="SELECT string_agg(md5(prosrc), ',' ORDER BY proname) FROM pg_proc WHERE proname IN ('cleanup_orphan_searching_rides','admin_ride_assist_context','ops_account_history')"
   fresh
-  neg -c "SET SESSION AUTHORIZATION postgres" -c "CREATE OR REPLACE FUNCTION public.cleanup_orphan_searching_rides() RETURNS integer LANGUAGE sql SECURITY DEFINER SET search_path TO 'public', 'pg_catalog' AS 'SELECT 0'" >/dev/null 2>&1 \
-    || neg -c "UPDATE pg_proc SET prosrc = prosrc || ' ' WHERE proname = 'cleanup_orphan_searching_rides'" >/dev/null
+  neg -c "SET SESSION AUTHORIZATION postgres" -c "CREATE OR REPLACE FUNCTION public.cleanup_orphan_searching_rides() RETURNS integer LANGUAGE sql SECURITY DEFINER SET search_path TO 'public', 'pg_catalog' AS 'SELECT 0'" >/dev/null || { echo "could not change the body ($NEG)"; exit 2; }
   if neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" >/dev/null 2>&1; then
     db -c "INSERT INTO rehearsal._t_fail VALUES ('N1 an unknown body does not stop the migration', NULL)" >/dev/null
   fi
