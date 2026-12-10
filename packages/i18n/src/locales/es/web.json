@@ -40,6 +40,20 @@
     "error_region": "Los pagos con tarjeta no están disponibles desde tu país. Pídele a alguien en el exterior que haga la recarga."
   },
   "offline": "Sin conexión — revisa tu red.",
+  "cookie_consent": {
+    "label": "Aviso de cookies",
+    "title": "Cookies en TriciGo",
+    "body": "Usamos cookies esenciales para que el sitio funcione. Si aceptas, también usamos PostHog para medir cómo se usa la web y mejorarla. Puedes cambiar tu elección cuando quieras.",
+    "accept": "Aceptar",
+    "essential_only": "Solo esenciales",
+    "more": "Más información",
+    "current_all": "Aceptaste las cookies de analítica.",
+    "current_essential": "Elegiste solo las cookies esenciales.",
+    "current_none": "Todavía no elegiste: solo usamos las esenciales.",
+    "change": "Cambiar mi elección",
+    "not_saved": "Tu navegador no nos dejó guardar tu elección. Mientras tanto, solo usamos las cookies esenciales.",
+    "not_saved_close": "Entendido"
+  },
   "support": {
     "title": "Soporte",
     "new_ticket": "+ Nuevo ticket",

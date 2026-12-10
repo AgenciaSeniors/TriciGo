@@ -16,6 +16,7 @@ import { useUnreadChatCount } from '../../../hooks/useUnreadChatCount';
 import { useTripProgress } from '../../../hooks/useTripProgress';
 import { fetchRoute } from '../../../services/geoService';
 import { TipFlow } from '../../../components/TipFlow';
+import { trackRideCanceled, trackRideRated } from '../../../lib/rideEvents';
 import { AddressAutocomplete } from '../../../components/AddressAutocomplete';
 import { FareSplitCard } from './FareSplitCard';
 import { SupportHelpCard } from './SupportHelpCard';
@@ -341,6 +342,7 @@ export default function TrackRidePage() {
         tags: categorizedRatingsEnabled && reviewTags.length > 0 ? reviewTags : undefined,
       });
       setReviewSubmitted(true);
+      trackRideRated(rideId, rating);
     } catch (err) {
       console.error('Review submission failed:', err);
     } finally {
@@ -972,7 +974,8 @@ export default function TrackRidePage() {
                 onClick={async () => {
                   setSwitchingToMoto(true);
                   try {
-                    await rideService.cancelRide(rideId, userId ?? undefined, 'moto_deportiva_fallback');
+                    const canceled = await rideService.cancelRide(rideId, userId ?? undefined, 'moto_deportiva_fallback');
+                    trackRideCanceled(rideId, 'moto_deportiva_fallback', canceled?.ratingImpact);
                   } catch (err) {
                     // Already closed server-side is fine; any other failure keeps the
                     // rider here (the ride may still be searching) and says so.
@@ -1722,7 +1725,8 @@ export default function TrackRidePage() {
                     if (!confirm(confirmMsg)) return;
                     setCanceling(true);
                     try {
-                      await rideService.cancelRide(rideId, userId ?? undefined, 'rider_canceled');
+                      const canceled = await rideService.cancelRide(rideId, userId ?? undefined, 'rider_canceled');
+                      trackRideCanceled(rideId, 'rider_canceled', canceled?.ratingImpact);
                     } catch {
                       // Surface the failure — a silent catch left the user
                       // guessing whether the trip was canceled or not.
