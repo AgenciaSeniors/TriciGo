@@ -1,10 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 
 // The server sends it in Spanish; a language saved in the browser is applied
-// after mount, like on the rest of the site (app/providers.tsx).
+// after mount, like on the rest of the site: the web's useTranslation renders the
+// first pass in Spanish, so hydration matches (src/__tests__/hydrationLanguage.test.tsx).
 //
 // The links use the text colours and not the orange of the other buttons:
 // white on --primary, or --primary on white, reads at 3.33:1, under the 4.5:1

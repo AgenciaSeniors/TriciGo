@@ -9,9 +9,10 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import React from 'react';
+import React, { act } from 'react';
 import { renderToString } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
+import { createRoot } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 
 vi.mock('next/link', () => ({
@@ -26,10 +27,34 @@ import NotFound, { metadata } from '../app/not-found';
 
 const CSS = readFileSync(join(__dirname, '..', 'app', 'globals.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 
-function page(): HTMLElement {
+/** The HTML the server sends. */
+function serverPage(): HTMLElement {
   const root = document.createElement('div');
   root.innerHTML = renderToString(<NotFound />);
   return root;
+}
+
+const unmounts: (() => void)[] = [];
+afterEach(async () => {
+  await act(async () => unmounts.splice(0).forEach((unmount) => unmount()));
+  await i18n.changeLanguage('es');
+});
+
+/** The page in the browser, once mounted: the language saved there applies from then on. */
+async function browserPage(): Promise<HTMLElement> {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  await act(async () => root.render(<NotFound />));
+  unmounts.push(() => {
+    root.unmount();
+    container.remove();
+  });
+  return container;
+}
+
+function waysOut(html: HTMLElement): (string | null)[][] {
+  return [...html.querySelectorAll('a')].map((a) => [a.getAttribute('href'), a.textContent]);
 }
 
 describe('the 404 page', () => {
@@ -37,15 +62,26 @@ describe('the 404 page', () => {
     expect(metadata.title).toBe('Página no encontrada');
   });
 
+  // The web's useTranslation renders the server pass in Spanish, so hydration matches (TG-63).
+  it.each(['es', 'en', 'pt'])('is in Spanish in the HTML the server sends, with %s chosen in the browser', async (language) => {
+    await i18n.changeLanguage(language);
+    const html = serverPage();
+    expect(html.querySelector('h1')?.textContent).toBe('No encontramos esta página');
+    expect(waysOut(html)).toEqual([
+      ['/', 'Ir al inicio'],
+      ['/blog', 'Ver el blog'],
+    ]);
+  });
+
   it.each([
     ['es', 'No encontramos esta página', 'Ir al inicio', 'Ver el blog'],
     ['en', "We can't find this page", 'Go to the home page', 'View the blog'],
     ['pt', 'Não encontramos esta página', 'Ir para o início', 'Ver o blog'],
-  ])('has its message and its two ways out in %s', async (language, title, home, blog) => {
+  ])('has its message and its two ways out in %s once in the browser', async (language, title, home, blog) => {
     await i18n.changeLanguage(language);
-    const html = page();
+    const html = await browserPage();
     expect(html.querySelector('h1')?.textContent).toBe(title);
-    expect([...html.querySelectorAll('a')].map((a) => [a.getAttribute('href'), a.textContent])).toEqual([
+    expect(waysOut(html)).toEqual([
       ['/', home],
       ['/blog', blog],
     ]);
@@ -109,7 +145,7 @@ describe.each(Object.entries(THEMES))('its text in the %s theme', (name, tokens)
   });
 
   it.each(['', ':hover:not(:disabled)', ':focus-visible'])('reads at 4.5:1 or more %s', (state) => {
-    const texts = [...page().querySelectorAll<HTMLElement>('p, h1, a')];
+    const texts = [...serverPage().querySelectorAll<HTMLElement>('p, h1, a')];
     expect(texts).toHaveLength(5);
     const low = texts
       .map((el) => {
