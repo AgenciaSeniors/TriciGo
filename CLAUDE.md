@@ -3610,6 +3610,17 @@ ORDER BY created_at DESC LIMIT 20;
 - Los códigos que mandaban las apps entre marzo y julio de 2026 (`passenger_no_show`, `user_canceled`, hasta #768) siguen en filas viejas y tienen su frase (`LegacyCancellationReason`).
 - Lo que escribe un admin al cancelar desde el panel le llega al pasajero en la web, igual que antes de TG-98. Si esas notas pueden ser internas, es una decisión pendiente (TG-95).
 
+### Un viaje que no se cobró nunca aparece como cobrado: `rideCharge` (TG-123, 2026-12-10)
+
+`riderChargedTotal` cae al estimado cuando no hay tarifa final, así que un viaje cancelado sin conductor decía «Total cobrado 6,384 CUP», con comisión y parte del conductor. Qué se puede llamar «cobrado» lo decide una sola función, `rideCharge(ride)` (`packages/utils/src/farePresentation.ts`), por el **estado** del viaje: `charged`, `estimated`, `not_charged` o `cancellation_fee` (la tarifa que existió hasta la 00373).
+
+- **Una pantalla nueva que muestre el precio de un viaje usa `rideCharge`**, nunca `final_fare_cup ?? estimated_fare_cup`. Un cancelado dice «No se cobró nada», sin desglose.
+- **`final_fare_cup` ya tiene el descuento restado** por `complete_ride_and_pay`: no se resta otra vez. El estimado es bruto, y ahí sí se resta.
+- Un viaje en disputa con tarifa final cuenta como cobrado: se completó antes de la disputa.
+- La comisión se muestra solo si el snapshot es `final`: la del `estimate` nunca se cobró.
+- `getReceiptData` rechaza con `RIDE_NOT_CHARGED` un viaje sin cobrar, y el CSV del historial exporta 0 en un cancelado.
+- La lista y el detalle de la app del pasajero todavía usan `riderChargedTotal`.
+
 ### Ajustar saldo de wallet: usar `admin_adjust_wallet`, NUNCA `UPDATE wallet_accounts.balance` (verificado 2026-07-16)
 
 El ancla USD del conductor (`wallet_accounts.anchor_usd_cents`) la mantiene **`trg_ledger_maintain_usd_anchor`, un trigger sobre `ledger_entries`** — NO hay trigger sobre `wallet_accounts`. Consecuencia: un `UPDATE` directo del `balance` **no toca el ancla** → queda respaldando un saldo que ya no existe y la próxima revaluación cambiaria regala o destruye valor.
