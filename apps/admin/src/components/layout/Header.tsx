@@ -41,6 +41,7 @@ const BREADCRUMB_LABELS: Record<string, string> = {
   'launch-pulse': 'Pulso del lanzamiento',
   'incomplete-drivers': 'Choferes sin terminar',
   'missed-rides': 'Sin chofer',
+  'driver-cancellations': 'Cancelaciones de choferes',
   businesses: 'Aliados',
   quests: 'Misiones',
   audit: 'Auditoría',
