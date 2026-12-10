@@ -3826,6 +3826,18 @@ ORDER BY created_at DESC LIMIT 20;
 - `getReceiptData` rechaza con `RIDE_NOT_CHARGED` un viaje sin cobrar, y el CSV del historial exporta 0 en un cancelado.
 - La lista y el detalle de la app del pasajero todavía usan `riderChargedTotal`.
 
+### El dinero del viaje en las dos apps: cuánto cobrar y cuánto queda (TG-109, 2026-12-10)
+
+En un viaje en efectivo la plata pasa de mano en mano: las dos apps dicen la cifra y el método desde la oferta o la búsqueda hasta el cierre. Antes de que `complete_ride_and_pay` escriba `final_fare_cup`, toda cifra es aproximada y lleva «~»: la espera se suma al cerrar, una parada o la subida del pasajero cambian el precio, y en TriciCoin un saldo corto pasa el resto a efectivo (00637).
+
+- **Conductor:** tres cifras con los mismos nombres en la oferta, el viaje, «¿Terminaste el viaje?» y el cierre: «Cobras en efectivo», «Comisión» y «Te quedan» (`DriverPaymentLine`, sobre `driverPaymentView` de `apps/driver/src/utils/driverPayment.ts`). La oferta empieza por «Te quedan»; al llegar al destino y en el cierre, por el efectivo (o por «Te quedan» si no hay efectivo). Durante el viaje van las cifras solas, y las notas (adónde va la comisión, «no le cobres», la promoción) recién en el destino.
+- **`driverPaymentView` copia cómo mueve la plata el servidor**, método por método: efectivo (la comisión sale del crédito TriciCoin), TriciCoin, mixto (`wallet_amount_cup` / `cash_amount_cup`), empresa (00447) y el subsidio de una promoción (00481: el conductor termina con el precio sin la promoción, más la espera, menos su comisión; el descuento por viaje compartido no se cubre). La comisión es `ROUND(tarifa × tasa)` sobre lo que paga el pasajero. **Si cambia el reparto en `complete_ride_and_pay` o en el subsidio, cambia esta función y sus pruebas.**
+- **El cierre usa la comisión que cobró el servidor:** la respuesta de `complete_ride_and_pay` deja `commission_amount` en el viaje de la pantalla. Sin ella (el viaje lo cerró soporte), se calcula con la tasa.
+- **«GPS limitado»** sale solo cuando el servidor cobró por el rastro (`strict_parity_applied` false, un viaje sin snapshot) y dice la tarifa cobrada. Con el snapshot el precio es el acordado, haga lo que haga el GPS.
+- **Pasajero:** `RidePaymentLine` (`apps/client/src/lib/ridePayment.ts`) dice el monto y el método desde la búsqueda hasta la llegada, «Paga ~X en efectivo» al llegar y, al cerrar, solo lo que la app sabe. En un viaje dividido, «Tu parte» cuenta solo las invitaciones aceptadas, como el cobro.
+- **Con TG-108** (`claude/tg108-driver-trip-states`, sin mergear): la línea del conductor va dentro del bloque del paso que mide la hoja, justo antes del aviso «Ya terminé el viaje». Al mergear la segunda de las dos ramas, el conflicto en `DriverTripView` se resuelve así.
+- Pruebas: `apps/driver/src/screens/__tests__/driverPayment*.screen.test.tsx` y `apps/client/src/screens/__tests__/ridePayment*.screen.test.tsx`. Falta probarlo en un teléfono: tamaño de la línea a 360 dp, modo claro y oscuro y el lector de pantalla.
+
 ### Ajustar saldo de wallet: usar `admin_adjust_wallet`, NUNCA `UPDATE wallet_accounts.balance` (verificado 2026-07-16)
 
 El ancla USD del conductor (`wallet_accounts.anchor_usd_cents`) la mantiene **`trg_ledger_maintain_usd_anchor`, un trigger sobre `ledger_entries`** — NO hay trigger sobre `wallet_accounts`. Consecuencia: un `UPDATE` directo del `balance` **no toca el ancla** → queda respaldando un saldo que ya no existe y la próxima revaluación cambiaria regala o destruye valor.
