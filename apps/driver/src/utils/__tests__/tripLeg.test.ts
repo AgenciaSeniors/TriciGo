@@ -9,6 +9,7 @@ import {
   navTargetFor,
   readLeg,
 } from '../tripLeg';
+import { useLocationStore } from '@/stores/location.store';
 
 const PICKUP = { latitude: 23.1352, longitude: -82.3597 };
 const DROPOFF = { latitude: 23.1436, longitude: -82.3815 };
@@ -41,6 +42,13 @@ describe('gpsState', () => {
     expect(gpsState(null, NOW, NOW)).toBe('missing');
     expect(gpsState(PICKUP, NOW - 10_000, NOW)).toBe('ok');
     expect(gpsState(PICKUP, NOW - GPS_STALE_MS - 1, NOW)).toBe('stale');
+  });
+
+  it("counts a position from the OS cache (up to an hour old) as stale, and a new fix as fresh", () => {
+    useLocationStore.getState().setLocation(PICKUP.latitude, PICKUP.longitude, null, true);
+    expect(gpsState(PICKUP, useLocationStore.getState().fixAt, Date.now())).toBe('stale');
+    useLocationStore.getState().setLocation(PICKUP.latitude, PICKUP.longitude, null);
+    expect(gpsState(PICKUP, useLocationStore.getState().fixAt, Date.now())).toBe('ok');
   });
 });
 

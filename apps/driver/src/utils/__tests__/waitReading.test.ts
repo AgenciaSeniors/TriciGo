@@ -14,8 +14,8 @@ describe('waitReading', () => {
     expect(waitReading(AT, 5, at + 108_000)).toEqual({ kind: 'free', elapsed: '01:48', freeLeft: '03:12' });
   });
 
-  it('counts the charged minutes the way the server does (whole minutes past the free ones)', () => {
-    expect(waitReading(AT, 5, at + 7 * 60_000 + 30_000)).toEqual({ kind: 'charging', elapsed: '07:30', billableMinutes: 2 });
+  it('counts the whole minutes past the free ones, the way the server does', () => {
+    expect(waitReading(AT, 5, at + 7 * 60_000 + 30_000)).toEqual({ kind: 'charging', elapsed: '07:30', pastFreeMinutes: 2 });
   });
 
   it('starts at 0 on a clock behind the server', () => {

@@ -41,6 +41,11 @@ export interface DraggableSheetProps {
    * of a floating header. Percentage snap points are measured on the space below it.
    */
   topInset?: number;
+  /**
+   * @gorhom/bottom-sheet adds a snap point at the content's height unless this is false.
+   * Leave it unset to keep the library's default.
+   */
+  enableDynamicSizing?: boolean;
 }
 
 /**
@@ -60,6 +65,7 @@ export function DraggableSheet({
   onChange,
   bottomSafeArea = false,
   topInset,
+  enableDynamicSizing,
 }: DraggableSheetProps) {
   const internalRef = useRef<BottomSheetLib>(null);
   const ref = sheetRef ?? internalRef;
@@ -150,6 +156,7 @@ export function DraggableSheet({
       onChange={handleSheetChange}
       style={style}
       topInset={topInset}
+      {...(enableDynamicSizing === undefined ? {} : { enableDynamicSizing })}
       animateOnMount
     >
       {scrollable ? (

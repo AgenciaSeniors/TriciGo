@@ -26,6 +26,13 @@ import { act } from 'react';
 import { flush, getButton, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
+import * as ExpoLocation from 'expo-location';
+
+// The screen-test stand-in for expo-location: where the fake phone is, and whether it answers.
+const { setFakeLocation, setLocationPermission } = ExpoLocation as unknown as {
+  setFakeLocation: (latitude: number, longitude: number) => void;
+  setLocationPermission: (status: 'granted' | 'denied') => void;
+};
 
 vi.mock('expo-speech', () => ({ speak: vi.fn(), stop: vi.fn(async () => undefined) }));
 
@@ -158,7 +165,9 @@ describe('notices that tell the truth', () => {
     expect(getButton('Llegué al pasajero')).toBeTruthy();
   });
 
-  it('with an old fix, says nothing about being near or having arrived', async () => {
+  it('with an old fix the GPS does not renew, says nothing about being near or having arrived', async () => {
+    // The phone does not answer a request for a current fix.
+    setLocationPermission('denied');
     useDriverRideStore.setState({ activeTrip: trip({ status: 'driver_en_route' }) });
     at(NEAR_PICKUP, Date.now() - 3 * 60_000);
     await renderScreen(TripScreen);
@@ -204,6 +213,31 @@ describe('notices that tell the truth', () => {
 
     await waitFor(() => expect(screenText()).toContain('Parece que ya llegaste al destino'));
     expect(document.querySelector('[data-testid="trip-step-action-secondary"]')?.textContent).toContain('Voy en camino');
+  });
+
+  it('a driver standing still with a working GPS gets a new fix, not "Sin GPS reciente"', async () => {
+    // The watcher calls back only after 3 m: the last fix of a driver stopped at the destination
+    // is more than two minutes old, and the phone still knows where it is.
+    setFakeLocation(NEAR_DROPOFF.latitude, NEAR_DROPOFF.longitude);
+    useDriverRideStore.setState({ activeTrip: trip({ status: 'accepted' }) });
+    at(NEAR_DROPOFF, Date.now() - 130_000);
+    await renderScreen(TripScreen);
+
+    await waitFor(() => expect(screenText()).toContain('Parece que ya llegaste al destino'));
+    expect(screenText()).not.toContain('Sin GPS reciente');
+  });
+
+  it('during the trip with a pending stop, at the destination, "Ya terminé el viaje" stays', async () => {
+    backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', (req) => restRowsResponse(req, [{
+      id: '55555555-5555-4555-8555-555555555555', ride_id: RIDE_ID, address: 'Parada 1', sort_order: 1,
+      latitude: 23.14, longitude: -82.37, arrived_at: null, departed_at: null,
+    }]));
+    useDriverRideStore.setState({ activeTrip: trip({ status: 'in_progress' }) });
+    at(NEAR_DROPOFF);
+    await renderScreen(TripScreen);
+
+    await waitFor(() => expect(screenText()).toContain('Llegué a Parada 1'));
+    expect(screenText()).toContain('Parece que ya llegaste al destino');
   });
 
   it('says the far pin may be wrong, with the distance in the screen\'s format', async () => {

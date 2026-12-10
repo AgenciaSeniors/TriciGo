@@ -8,15 +8,12 @@
  *   - fires a single light haptic
  *   - emits `driver_near_dropoff` validation event (once per ride)
  *
- * Also exposes a 1.0–1.05 pulse `Animated.Value` that loops while
- * nearDropoff is true; the parent uses it to scale the "Finalizar
- * viaje" CTA so the driver sees a subtle prompt the moment they're
- * near.
+ * TG-108: the 1.0–1.05 scale pulse it used to run is gone: scaling the
+ * step button made it wider than its column.
  *
  * Behavior preserved verbatim from inline version.
  */
 import { useEffect, useRef, useState } from 'react';
-import { Animated } from 'react-native';
 import { trackValidationEvent } from '@tricigo/api';
 import { triggerHaptic, haversineDistance } from '@tricigo/utils';
 
@@ -31,7 +28,6 @@ interface UseNearDropoffPulseArgs {
 
 interface UseNearDropoffPulseResult {
   nearDropoff: boolean;
-  pulseAnim: Animated.Value;
 }
 
 export function useNearDropoffPulse({
@@ -42,7 +38,6 @@ export function useNearDropoffPulse({
   hasPendingWaypoint,
 }: UseNearDropoffPulseArgs): UseNearDropoffPulseResult {
   const [nearDropoff, setNearDropoff] = useState(false);
-  const pulseAnim = useRef(new Animated.Value(1)).current;
   const trackedRef = useRef(false);
   const prevRef = useRef(false);
 
@@ -81,19 +76,5 @@ export function useNearDropoffPulse({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [driverLocation?.latitude, driverLocation?.longitude, status, hasPendingWaypoint]);
 
-  // Pulse animation while near dropoff
-  useEffect(() => {
-    if (nearDropoff) {
-      Animated.loop(
-        Animated.sequence([
-          Animated.timing(pulseAnim, { toValue: 1.05, duration: 600, useNativeDriver: true }),
-          Animated.timing(pulseAnim, { toValue: 1, duration: 600, useNativeDriver: true }),
-        ]),
-      ).start();
-    } else {
-      pulseAnim.setValue(1);
-    }
-  }, [nearDropoff, pulseAnim]);
-
-  return { nearDropoff, pulseAnim };
+  return { nearDropoff };
 }

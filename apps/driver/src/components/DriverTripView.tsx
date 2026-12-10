@@ -88,6 +88,7 @@ import { legLine, navTargetFor, readLeg, samePoint } from '@/utils/tripLeg';
 import { showFinishBanner, stepEmphasis, stepTitle } from '@/utils/tripStep';
 import { roundBlockHeight, tripSheetSnapPoints } from '@/utils/tripSheet';
 import { useTripSheetStore } from '@/stores/tripSheet.store';
+import { useFreshFix } from '@/hooks/useFreshFix';
 import { GpsConsentBanner } from './trip/GpsConsentBanner';
 import { TripStepper } from './trip/TripStepper';
 import { RouteInfoCard } from './trip/RouteInfoCard';
@@ -355,6 +356,10 @@ export function DriverTripView() {
   // TG-108: when the last fix arrived. A fix older than two minutes says nothing about where the
   // driver is; the clock below re-reads it while no new fix comes.
   const driverFixAt = useLocationStore((s) => s.fixAt);
+  // The watcher only calls back after the driver moves 3 m: a driver standing still asks for a fix.
+  useFreshFix(
+    activeTrip?.status === 'accepted' || activeTrip?.status === 'driver_en_route' || activeTrip?.status === 'in_progress',
+  );
   const [clockMs, setClockMs] = useState(() => Date.now());
   useEffect(() => {
     const id = setInterval(() => setClockMs(Date.now()), 15_000);
@@ -859,6 +864,7 @@ export function DriverTripView() {
     offerFinish,
     gps: leg.gps,
     awaitingRider: finishRide.phase === 'awaiting_rider',
+    pendingStop: !!nextWaypoint,
   });
   const emphasis = stepEmphasis({ status: activeTrip.status, leg, finishBannerShown });
   // The banner shows only a navigation that guides where this step goes: never the pickup route
@@ -882,6 +888,9 @@ export function DriverTripView() {
       snapPoints={snapPoints}
       initialIndex={0}
       topInset={sheetTopInset}
+      // The heights above are the only ones: a content-height detent would shift the indexes
+      // onChange reports, and the map's camera padding with them.
+      enableDynamicSizing={false}
       theme="dark"
       scrollable
       // BUG-235 hides the tab bar during an active trip, so this sheet

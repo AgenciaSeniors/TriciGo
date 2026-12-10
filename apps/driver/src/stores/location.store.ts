@@ -5,11 +5,13 @@ interface LocationState {
   longitude: number | null;
   heading: number | null;
   /**
-   * When this phone received the last fix (Date.now()). The trip screen does not say the driver
-   * is near or has arrived on a fix older than two minutes (TG-108).
+   * When this phone received the last fix (Date.now()), or 0 for a position from the OS cache,
+   * which can be an hour old. The trip screen does not say the driver is near or has arrived on
+   * a fix older than two minutes (TG-108).
    */
   fixAt: number | null;
-  setLocation: (lat: number, lng: number, heading: number | null) => void;
+  /** `cached`: a position from the OS's last known fix, not a new one. */
+  setLocation: (lat: number, lng: number, heading: number | null, cached?: boolean) => void;
 }
 
 export const useLocationStore = create<LocationState>((set) => ({
@@ -17,5 +19,6 @@ export const useLocationStore = create<LocationState>((set) => ({
   longitude: null,
   heading: null,
   fixAt: null,
-  setLocation: (latitude, longitude, heading) => set({ latitude, longitude, heading, fixAt: Date.now() }),
+  setLocation: (latitude, longitude, heading, cached = false) =>
+    set({ latitude, longitude, heading, fixAt: cached ? 0 : Date.now() }),
 }));

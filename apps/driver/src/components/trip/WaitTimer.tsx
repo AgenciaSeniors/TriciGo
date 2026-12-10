@@ -101,9 +101,10 @@ export function WaitTimer({ arrivedAt, freeMinutes }: WaitTimerProps) {
                 fontWeight: '600',
               }}
             >
-              {t('trip.wait_charging_minutes', {
-                count: reading.billableMinutes,
-                defaultValue: 'Espera cobrada: {{count}} min',
+              {/* Time past the free minutes, not an amount: the server also caps what it charges. */}
+              {t('trip.wait_past_free', {
+                count: reading.pastFreeMinutes,
+                defaultValue: 'Pasado el tiempo gratis: {{count}} min',
               })}
             </Text>
           )}

@@ -190,10 +190,12 @@ function RootNavigator() {
           });
           if (last && !cancelled) {
             console.log('[DriverLocation] last known fix:', last.coords.latitude, last.coords.longitude);
+            // TG-108: up to an hour old: for the map, not proof the driver is there now.
             useLocationStore.getState().setLocation(
               last.coords.latitude,
               last.coords.longitude,
               last.coords.heading ?? null,
+              true,
             );
           }
         } catch (e) {

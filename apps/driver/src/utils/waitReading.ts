@@ -6,7 +6,7 @@
 export type WaitReading =
   | { kind: 'pending' }
   | { kind: 'free'; elapsed: string; freeLeft: string }
-  | { kind: 'charging'; elapsed: string; billableMinutes: number };
+  | { kind: 'charging'; elapsed: string; pastFreeMinutes: number };
 
 function mmss(totalSeconds: number): string {
   const s = Math.max(0, Math.floor(totalSeconds));
@@ -22,7 +22,8 @@ export function waitReading(arrivedAt: string | null | undefined, freeMinutes: n
   if (elapsedS < freeS) {
     return { kind: 'free', elapsed: mmss(elapsedS), freeLeft: mmss(freeS - elapsedS) };
   }
-  // The server counts whole minutes of wait and charges those past the free ones.
-  const billableMinutes = Math.max(0, Math.floor(elapsedS / 60) - Math.max(0, freeMinutes));
-  return { kind: 'charging', elapsed: mmss(elapsedS), billableMinutes };
+  // Whole minutes past the free ones, as the server counts them. Not what it charges: the server
+  // also caps the charged minutes (max_billable_wait_minutes), which the app does not have.
+  const pastFreeMinutes = Math.max(0, Math.floor(elapsedS / 60) - Math.max(0, freeMinutes));
+  return { kind: 'charging', elapsed: mmss(elapsedS), pastFreeMinutes };
 }

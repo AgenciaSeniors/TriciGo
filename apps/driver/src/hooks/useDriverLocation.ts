@@ -446,7 +446,8 @@ export function useDriverLocationTracking(
         };
         chosen = { pos, speed: null, seq: nextPositionArrival() };
         setLocation(pos);
-        useLocationStore.getState().setLocation(pos.latitude, pos.longitude, pos.heading);
+        // TG-108: the OS's last known fix (up to an hour old) is for the map, not a fresh fix.
+        useLocationStore.getState().setLocation(pos.latitude, pos.longitude, pos.heading, acquired.source === 'last_known');
       } else {
         console.warn('[GPS upload] no position available for this shift yet');
         if (!positionSentRef.current) setPositionStatus('no_fix');
