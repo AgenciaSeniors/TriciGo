@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
+import i18next from 'i18next';
 import { notificationService } from '@tricigo/api';
 import {
   classifyPushPermission,
@@ -182,22 +183,27 @@ const RIDE_OFFER_VIBRATION = [0, 600, 300, 600, 300, 600];
  * TG-40: offers get their own channel so a driver who mutes the other notices
  * keeps hearing the offers. Android freezes a channel's sound, vibration and
  * importance the first time it is created: calling this again only updates the
- * name. That is why 'rides' could be renamed from "Viajes y ofertas", and why a
+ * name and the description. That is why 'rides' could be renamed from "Viajes y ofertas", and why a
  * custom offer sound will need a new channel id.
+ *
+ * The names show in the phone's settings, in the app's language: changing the
+ * language runs this again (see useNotificationSetup).
  *
  * The client app creates 'rides' too (apps/client/src/lib/appNotifications.ts).
  */
 async function ensureAndroidChannels() {
   if (Platform.OS !== 'android') return;
   await Notifications.setNotificationChannelAsync(RIDES_CHANNEL_ID, {
-    name: 'Viajes y avisos',
+    name: i18next.t('driver:notifications.channel_rides', { defaultValue: 'Viajes y avisos' }),
     importance: Notifications.AndroidImportance.HIGH,
     vibrationPattern: [0, 250, 250, 250],
   });
   try {
     await Notifications.setNotificationChannelAsync(RIDE_OFFERS_CHANNEL_ID, {
-      name: 'Ofertas de viaje',
-      description: 'Suena cuando te llega un viaje para aceptar.',
+      name: i18next.t('driver:notifications.channel_offers', { defaultValue: 'Ofertas de viaje' }),
+      description: i18next.t('driver:notifications.channel_offers_desc', {
+        defaultValue: 'Suena cuando te llega un viaje para aceptar.',
+      }),
       importance: Notifications.AndroidImportance.MAX,
       vibrationPattern: RIDE_OFFER_VIBRATION,
     });
@@ -436,6 +442,15 @@ export function useNotificationSetup(userId: string | null | undefined) {
 
     register();
 
+    // The saved language is applied after the app starts, and the driver can
+    // change it in Settings: the channel names follow it.
+    const renameChannels = () => {
+      ensureAndroidChannels().catch(() => {
+        // Only the names stay in the previous language.
+      });
+    };
+    i18next.on('languageChanged', renameChannels);
+
     // Handle notification taps (app in background). Claimed by identifier, so the
     // cold-start read below (which runs again whenever userId changes) cannot replay it.
     responseListenerRef.current = Notifications.addNotificationResponseReceivedListener(
@@ -480,6 +495,7 @@ export function useNotificationSetup(userId: string | null | undefined) {
 
     return () => {
       cancelled = true;
+      i18next.off('languageChanged', renameChannels);
       responseListenerRef.current?.remove();
       receivedListener.remove();
       appStateSubscription.remove();

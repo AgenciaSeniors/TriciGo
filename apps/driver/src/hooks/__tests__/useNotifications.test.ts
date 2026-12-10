@@ -54,7 +54,12 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
 vi.mock('expo-router', () => ({ router: { push: vi.fn(), replace: vi.fn() } }));
 
 import { PUSH_TOKEN_MAX_ATTEMPTS } from '@tricigo/utils';
+import { i18n } from '@tricigo/i18n';
+import { bootI18n } from '@/lib/i18nStartup';
 import { registerPushTokenForUser } from '../useNotifications';
+
+// As AppProviders does at module load, before anything registers.
+bootI18n();
 
 /**
  * Run a registration with timers faked, so the retry backoff costs no wall
@@ -148,6 +153,22 @@ describe('registerPushTokenForUser', () => {
     expect(offers!.importance).toBe(5);
     expect(offers!.vibrationPattern).toBeDefined();
     expect(offers!.vibrationPattern).not.toEqual(rides!.vibrationPattern);
+  });
+
+  // The names show in the phone's settings (cross-review R1).
+  it.each([
+    ['es', 'Viajes y avisos', 'Ofertas de viaje', 'Suena cuando te llega un viaje para aceptar.'],
+    ['en', 'Rides and notices', 'Ride offers', 'Rings when a ride arrives for you to accept.'],
+    ['pt', 'Viagens e avisos', 'Ofertas de viagem', 'Toca quando chega uma viagem para você aceitar.'],
+  ])('names the channels in the app language (%s)', async (lang, rides, offers, description) => {
+    await i18n.changeLanguage(lang);
+    try {
+      await registerPushTokenForUser('user-1');
+      expect(setNotificationChannelAsync).toHaveBeenCalledWith('rides', expect.objectContaining({ name: rides }));
+      expect(setNotificationChannelAsync).toHaveBeenCalledWith('ride_offers', expect.objectContaining({ name: offers, description }));
+    } finally {
+      await i18n.changeLanguage('es');
+    }
   });
 
   it('still registers the token when the ride offers channel cannot be created', async () => {
