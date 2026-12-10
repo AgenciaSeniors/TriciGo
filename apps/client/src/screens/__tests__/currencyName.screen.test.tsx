@@ -7,7 +7,8 @@
 // TG-91: a chat message sent without internet stays queued with a clock and
 // "En cola", not the tick of a sent message.
 // ============================================================
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Platform } from 'react-native';
 import { getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
@@ -81,6 +82,43 @@ describe('TG-81: one name for the currency on the rider screens', () => {
     expect(screenText()).toMatch(/≈ 41[.,]?500 CUP/);
     expect(screenText()).not.toMatch(/TriciCoin\s*[≡=]\s*1?\s*(?:USD|\$)|1\s*USD\s*[≡=]\s*1?\s*TriciCoin/);
   }, 30000);
+
+  // Cross-review R3 (tg91-tg80-rider-offline-v2): the notice said "lo ves en USD y, debajo, cuánto es en CUP" over a card
+  // that shows TriciCoin. Two cards do: the Expo web wallet, and the phone's with a migrated wallet worth 0 cents.
+  describe('the migration notice over a card in TriciCoin', () => {
+    const phone = Platform.OS;
+    afterEach(() => { (Platform as { OS: string }).OS = phone; });
+    const TRICICOIN_NOTICE = 'Tu saldo ahora guarda su valor en dólares: lo ves en TriciCoin (1 TriciCoin = 1 CUP).';
+
+    it('Expo web: says TriciCoin, not USD with the CUP under it', async () => {
+      (Platform as { OS: string }).OS = 'web';
+      backend.onPath('/rest/v1/wallet_accounts', (req) =>
+        restRowsResponse(req, [{
+          balance: 41500, held_balance: 0, balance_usd_cents: 8300, held_balance_usd_cents: 0,
+          migration_rate: 500, migration_bonus_pct: 5, anchor_usd_cents: 8300,
+        }]),
+      );
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(screenText()).toContain('¡Nuevo TriciCoin con bono!'));
+      await waitFor(() => expect(screenText()).toMatch(/41[.,]?500 TriciCoin/));
+      expect(screenText()).toContain(`${TRICICOIN_NOTICE} Te regalamos ~$3.95 (5%) como bienvenida al nuevo modelo.`);
+      expect(screenText()).not.toContain('lo ves en USD');
+    }, 30000);
+
+    it('the phone, a migrated wallet at 0: says TriciCoin too', async () => {
+      backend.onPath('/rest/v1/wallet_accounts', (req) =>
+        restRowsResponse(req, [{
+          balance: 0, held_balance: 0, balance_usd_cents: 0, held_balance_usd_cents: 0,
+          migration_rate: 500, migration_bonus_pct: 0, anchor_usd_cents: 0,
+        }]),
+      );
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(screenText()).toContain('TriciCoin actualizado'));
+      expect(screenText()).toContain('0 TriciCoin');
+      expect(screenText()).toContain(TRICICOIN_NOTICE);
+      expect(screenText()).not.toContain('lo ves en USD');
+    }, 30000);
+  });
 
   it('the company budget and per-ride cap are in TriciCoin', async () => {
     const account = {

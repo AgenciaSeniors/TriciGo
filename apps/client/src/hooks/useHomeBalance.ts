@@ -58,8 +58,15 @@ export async function saveLastBalance(userId: string, balance: StoredBalance): P
   }
 }
 
-/** Forget every stored balance on this phone: on sign-out the balance does not stay behind. */
+/** Goes up on every sign-out: a read that started before it must not store its answer. */
+let signOuts = 0;
+
+/**
+ * Forget every stored balance on this phone: on sign-out the balance does not
+ * stay behind, not even one whose read is still on its way.
+ */
 export async function clearLastBalances(): Promise<void> {
+  signOuts += 1;
   try {
     const keys = (await AsyncStorage.getAllKeys()).filter((k) => k.startsWith(KEY_PREFIX));
     if (keys.length) await AsyncStorage.multiRemove(keys);
@@ -91,21 +98,39 @@ export function useHomeBalance(userId: string | undefined): HomeBalance {
     return () => { cancelled = true; };
   }, [userId]);
 
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
   const requestedFor = useRef<string | undefined>(undefined);
+  // Reads are numbered as they start. Two can be on their way at once (focus and
+  // foreground), and the slower one is not always the newer one.
+  const reads = useRef({ started: 0, shown: 0 });
   const refresh = useCallback(() => {
     if (!userId) return;
     requestedFor.current = userId;
+    const read = ++reads.current.started;
+    const signOutsAtStart = signOuts;
+    // Another account, a sign-out, a closed screen, or a newer balance already shown.
+    const outdated = () =>
+      !mounted.current
+      || userRef.current !== userId
+      || signOuts !== signOutsAtStart
+      || read < reads.current.shown;
     walletService
       .getBalance(userId)
       .then((b) => {
-        if (userRef.current !== userId) return;
+        if (outdated()) return;
+        reads.current.shown = read;
         const fresh = { available: b.available, anchorUsdCents: b.anchorUsdCents };
         setBalance({ kind: 'live', ...fresh });
         void saveLastBalance(userId, fresh);
       })
       .catch((err) => {
         logger.warn('Failed to load wallet', { error: String(err) });
-        if (userRef.current !== userId) return;
+        if (outdated()) return;
         setBalance((cur) =>
           cur.available === null ? { ...cur, kind: 'unavailable' } : { ...cur, kind: 'cached' },
         );
@@ -115,8 +140,10 @@ export function useHomeBalance(userId: string | undefined): HomeBalance {
   useRefreshOnFocus(refresh);
   // The focus subscription is made once: another account on a screen that stays
   // focused reads its balance here. After useRefreshOnFocus, so mount reads once.
+  // Signed out, nothing is requested: the same account coming back reads again.
   useEffect(() => {
-    if (userId && requestedFor.current !== userId) refresh();
+    if (!userId) requestedFor.current = undefined;
+    else if (requestedFor.current !== userId) refresh();
   }, [userId, refresh]);
   return balance;
 }

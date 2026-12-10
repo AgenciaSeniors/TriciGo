@@ -414,6 +414,7 @@ function WebWalletScreen() {
             <WalletMigrationBanner
               balanceUsdCents={balance.availableUsdCents}
               bonusPct={balance.migrationBonusPct ?? 0}
+              card="tricicoin"
               onDismiss={dismissWebMigrationBanner}
             />
           )}
@@ -1356,6 +1357,7 @@ function NativeWalletScreen() {
                 <WalletMigrationBanner
                   balanceUsdCents={balance.availableUsdCents}
                   bonusPct={balance.migrationBonusPct ?? 0}
+                  card={heroUsdMode ? 'usd' : 'tricicoin'}
                   onDismiss={dismissMigrationBanner}
                 />
               )}
