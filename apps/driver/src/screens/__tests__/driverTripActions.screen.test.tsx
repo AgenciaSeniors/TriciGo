@@ -12,7 +12,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Alert, Pressable, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Toast from 'react-native-toast-message';
 import { logger } from '@tricigo/utils';
@@ -58,7 +58,7 @@ import { IncomingRideCard } from '@/components/IncomingRideCard';
 import { useDriverRideActions, useDriverRideInit } from '@/hooks/useDriverRide';
 import { useFinishRide } from '@/hooks/useFinishRide';
 import { getPendingTransitionCount, __resetStatusTransitionBuffer } from '@/services/statusTransitionBuffer';
-import { __forgetPendingTripStepInMemory, __resetPendingTripStep, getPendingTripStep } from '@/services/pendingTripStep';
+import { __forgetPendingTripStepInMemory, __resetPendingTripStep, getPendingTripStep, loadPendingTripStep } from '@/services/pendingTripStep';
 import { __resetVersionedRpcs } from '@tricigo/api/services/driver';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
@@ -1300,22 +1300,140 @@ describe('cross-review of the redesign, round 1', () => {
     }
   });
 
-  it('B3: a phone that cannot store the step still sends it, at once or after 2 s', async () => {
+  /** The question the app asks when the phone did not save the step, and its buttons. */
+  function savedQuestion() {
+    const calls = vi.mocked(Alert.alert).mock.calls.filter(([title]) => title === tr('trip.step_not_saved_title', { ns: 'driver' }));
+    const pressIt = async (key: string) => {
+      const button = calls[calls.length - 1]![2]!.find((b) => b.text === tr(key, { ns: 'driver' }));
+      await act(async () => { button!.onPress?.(); });
+      await flush();
+      await flush();
+    };
+    return { count: calls.length, sendNow: () => pressIt('trip.step_not_saved_send'), wait: () => pressIt('trip.step_not_saved_wait') };
+  }
+
+  it('B3: a write that takes long sends nothing; once it finishes the step goes, and survives the process dying', async () => {
     vi.useFakeTimers();
-    onStep(() => stepOk());
-    let write = controlStepWrite('fail');
+    const write = controlStepWrite('hold');
     try {
-      useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'accepted' }));
+      onStep(never);
+      backend.onPath('/rest/v1/rides', never);
+      useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'arrived_at_pickup', version: 5 } as Partial<Ride>));
+      const first = await renderScreen(Harness);
+      await press(getButton(NEXT_STEP));
+      await advance(2_000);
+      // The driver is told, and the button is his again; nothing goes out, also not on its own.
+      expect(savedQuestion().count).toBe(1);
+      expect(useDriverRideStore.getState().isAdvancing).toBe(false);
+      await savedQuestion().wait();
+      await advance(60_000);
+      expect(stepCalls()).toHaveLength(0);
+
+      write.finish();
+      await flush();
+      await flush();
+      expect(stepCalls()).toHaveLength(1);
+
+      // The process dies here: nothing else is written.
+      await first.unmount();
+      vi.clearAllTimers();
+      __forgetPendingTripStepInMemory();
+      useDriverRideStore.getState().reset();
+      useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'arrived_at_pickup', version: 5 } as Partial<Ride>));
+      onStep(() => json({ success: true, ride_version: 9, ride_status: 'in_progress' }));
+      await renderScreen(Harness);
+      await advance(60_000);
+      expect(stepCalls()).toHaveLength(2);
+      expect(screenStatus()).toBe('in_progress');
+    } finally {
+      write.restore();
+    }
+  });
+
+  it('B3: a phone with no space sends nothing on its own; the app saves it again and sends it when it can', async () => {
+    vi.useFakeTimers();
+    const write = controlStepWrite('fail');
+    try {
+      onStep(() => stepOk());
+      useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'arrived_at_pickup' }));
       await renderScreen(Harness);
       await press(getButton(NEXT_STEP));
-      expect(screenStatus()).toBe('driver_en_route');
-
+      expect(savedQuestion().count).toBe(1);
+      await advance(60_000);
+      expect(stepCalls()).toHaveLength(0);
+      expect(screenStatus()).toBe('arrived_at_pickup');
+      // Asked once per tap, not on every attempt of the app.
+      expect(savedQuestion().count).toBe(1);
+    } finally {
       write.restore();
-      write = controlStepWrite('hold');
+    }
+    await advance(60_000);
+    expect(stepCalls()).toHaveLength(1);
+    expect(screenStatus()).toBe('in_progress');
+  });
+
+  it('B3: the driver can send it without saving: it goes at once, and again on its own while the app lives', async () => {
+    vi.useFakeTimers();
+    const write = controlStepWrite('fail');
+    try {
+      let online = false;
+      onStep(() => (online ? stepOk() : dropped()));
+      ridesReadDropped = true;
+      useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'arrived_at_pickup' }));
+      await renderScreen(Harness);
       await press(getButton(NEXT_STEP));
+      expect(stepCalls()).toHaveLength(0);
+      await savedQuestion().sendNow();
       expect(stepCalls()).toHaveLength(1);
-      await advance(2_000);
+      expect(toastTexts()).toContain(tr('trip.step_not_sent_title', { ns: 'driver' }));
+      online = true;
+      await advance(60_000);
       expect(stepCalls()).toHaveLength(2);
+      expect(screenStatus()).toBe('in_progress');
+    } finally {
+      write.restore();
+    }
+  });
+
+  it('B3: a step sent without saving is still saved as soon as the phone can, so a restart finds it', async () => {
+    vi.useFakeTimers();
+    const write = controlStepWrite('fail');
+    try {
+      onStep(dropped);
+      ridesReadDropped = true;
+      useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'arrived_at_pickup', version: 5 } as Partial<Ride>));
+      await renderScreen(Harness);
+      await press(getButton(NEXT_STEP));
+      await savedQuestion().sendNow();
+      expect(stepCalls()).toHaveLength(1);
+    } finally {
+      write.restore();
+    }
+    const id = getPendingTripStep(DRIVER_ID)?.id;
+    expect(id).toBeDefined();
+    await advance(60_000);
+
+    // The process dies: only what is on the phone is left.
+    __forgetPendingTripStepInMemory();
+    await loadPendingTripStep();
+    expect(getPendingTripStep(DRIVER_ID)?.id).toBe(id);
+  });
+
+  it('B3: an answer to that question after the trip moved on sends nothing', async () => {
+    const write = controlStepWrite('fail');
+    try {
+      onStep(() => stepOk());
+      useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'accepted', version: 5 } as Partial<Ride>));
+      await renderScreen(Harness);
+      await press(getButton(NEXT_STEP));
+      const question = savedQuestion();
+      expect(question.count).toBe(1);
+      await act(async () => {
+        const store = useDriverRideStore.getState();
+        store.applyServerTrip(rideRow({ status: 'arrived_at_pickup', version: 8 } as Partial<Ride>), store.tripTicket());
+      });
+      await question.sendNow();
+      expect(stepCalls()).toHaveLength(0);
       expect(screenStatus()).toBe('arrived_at_pickup');
     } finally {
       write.restore();

@@ -87,10 +87,21 @@ before the fix.
   (00686), and the answer of the earlier tap dropped the later one. Each tap now has an id, the answer of an
   action whose trip is not on screen any more changes nothing, and an answer older than the screen leaves the
   step to the trip on screen. The step button belongs to the ride: one that replaces it finds it free.
-- B3: the request left before the step was on the phone. It now waits for the write (2 s at most; a
-  failed write is logged and the step goes anyway), and sends nothing if the trip moved meanwhile. The
-  tests' restart no longer waits for pending writes.
+- B3: the request left before the step was on the phone. It now waits for the write, and sends nothing if
+  the trip moved meanwhile. The tests' restart no longer waits for pending writes. (The first fix still sent
+  the step after 2 s or a failed write; see round 2.)
 - R1 (it existed before): an empty row read that came late cleared a trip that had come back meanwhile.
+
+**Round 2 (2026-12-10): B1 and B2 confirmed, B3 not.** After 2 s, or with a failed write, the step still went
+out only in memory, and a process that died then lost it. Now:
+- No step goes out before it is on the phone, neither from the tap nor from the resend
+  (`canSendPendingTripStep`). The button waits 2 s for the write; past that, or if it fails, nothing is sent.
+- The app keeps trying to save it and sends it once it is there: the late write itself, or the resend's next
+  attempt.
+- A phone that cannot save (no space) must not leave a driver unable to move any trip, so the driver is told
+  and can choose "Enviar ahora", with the warning not to close the app until it is confirmed. That is the only
+  way an unsaved step goes out, and the app still saves it as soon as it can. If the app dies first, the
+  screen shows the server's status after the restart and the driver taps again.
 
 **Tests first.** The three round-5 cases (accept read-back over another ride, a home-screen resend
 freeing the trip screen's button, the app dying during a read-back) were written first and fail on

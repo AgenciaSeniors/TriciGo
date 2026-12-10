@@ -18,8 +18,8 @@ export const STEP_RESEND_TIMEOUT_MS = 10_000;
 /** The automatic resend runs at most this often, or when the phone reports the line is back. */
 export const STEP_RESEND_EVERY_MS = 30_000;
 /**
- * How long a step waits to be stored on the phone before it is sent (pendingTripStep). Past it, or if
- * the write fails, it goes anyway: a full or stuck storage must not stop the trip.
+ * How long the button waits for a step to be saved on the phone (pendingTripStep). Past it, or if the
+ * write fails, nothing is sent: the driver is told and chooses, and the app keeps trying to save it.
  */
 export const STEP_STORE_TIMEOUT_MS = 2_000;
 /** How long the read-back after a failed step or finish may take. */

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useCallback } from 'react';
-import { AppState } from 'react-native';
+import { Alert, AppState } from 'react-native';
 import i18next from 'i18next';
 import Toast from 'react-native-toast-message';
 import { attemptOfferLaunch } from '@/lib/offerLaunch';
@@ -40,11 +40,14 @@ import {
   withActionTimeout,
 } from '@/utils/rideActionOutcome';
 import {
+  allowUnsavedTripStep,
+  canSendPendingTripStep,
   clearPendingTripStep,
   getPendingTripStep,
   lastTripStepSendAt,
   loadPendingTripStep,
   markTripStepSent,
+  savePendingTripStep,
   setPendingTripStep,
 } from '@/services/pendingTripStep';
 
@@ -745,6 +748,8 @@ export function useDriverRideActions() {
   // "Iniciar viaje" went out only when the driver tapped again, and the server's pickup_at, which
   // ends the paid wait, came that much later.
   const resendStepRef = useRef<(lineIsBack: boolean) => void>(() => {});
+  // "Enviar ahora" of the question about a step the phone did not save.
+  const sendUnsavedStepRef = useRef<(stepId: string) => void>(() => {});
 
   // Replay status taps that an older build queued while the driver had no coverage. Since TG-96
   // (2026-12) a failed step is no longer queued (see advanceStatus); this only drains what is
@@ -1037,7 +1042,7 @@ export function useDriverRideActions() {
     }
   }, [profile, removeRequest]);
 
-  const advanceStatus = useCallback(async (advOpts?: { confirmFar?: boolean; resend?: boolean }) => {
+  const advanceStatus = useCallback(async (advOpts?: { confirmFar?: boolean; resend?: boolean; keptStepId?: string }) => {
     // Prevent double execution. A tap while the previous one is still travelling sends nothing:
     // on a slow line the step would otherwise go twice (TG-96 point 4).
     if (completingRef.current || useDriverRideStore.getState().isAdvancing) return;
@@ -1048,12 +1053,16 @@ export function useDriverRideActions() {
     const resend = advOpts?.resend === true;
     let confirmFar = advOpts?.confirmFar === true;
     let stepId: string | null = null;
-    if (resend) {
+    // A step that is already kept: the resend, or the driver's own "Enviar ahora" of one the phone did
+    // not save (keptStepId), which is a tap like any other from here on.
+    if (resend || advOpts?.keptStepId !== undefined) {
       const pending = getPendingTripStep(profile.id);
       if (!pending || pending.rideId !== activeTrip.id || pending.fromStatus !== activeTrip.status) {
         clearPendingTripStep();
         return;
       }
+      if (advOpts?.keptStepId !== undefined && pending.id !== advOpts.keptStepId) return;
+      if (!canSendPendingTripStep(pending.id)) return;
       // "El pasajero ya llegó" is sent again as the driver confirmed it (00537).
       confirmFar = pending.confirmFar === true;
       stepId = pending.id;
@@ -1077,16 +1086,13 @@ export function useDriverRideActions() {
     // TG-96: the step is on the phone before it is sent, so a process that dies while it travels (or
     // while its read-back does) still sends it again after a restart. It is cleared once the server
     // takes it, refuses it, or the trip is no longer where the tap left it.
-    if (nextStatus !== 'completed' && !resend) {
+    if (nextStatus !== 'completed' && stepId === null) {
       const { epoch } = useDriverRideStore.getState().tripTicket();
       const step = setPendingTripStep({
         driverId: profile.id, rideId: activeTrip.id, fromStatus: activeTrip.status, ...(confirmFar ? { confirmFar } : {}),
       });
       stepId = step.id;
       const stored = await withActionTimeout(step.stored, STEP_STORE_TIMEOUT_MS).catch(() => false);
-      if (!stored) {
-        logger.warn('[DriverRide] the step could not be stored, sent anyway', { ride_id: activeTrip.id, next_status: nextStatus });
-      }
       // The trip left the screen, or moved, while the step was being stored: nothing to send.
       const now = useDriverRideStore.getState();
       if (now.tripTicket().epoch !== epoch || now.activeTrip?.id !== activeTrip.id || now.activeTrip.status !== activeTrip.status) {
@@ -1094,7 +1100,33 @@ export function useDriverRideActions() {
         release();
         return;
       }
+      // The phone did not save it (no space, a stuck storage). It does not go out on its own until it is
+      // saved: the write that is running, or the resend's next attempt, sends it then. A phone like that
+      // must not stop the trip, so the driver can send it now, told what it takes.
+      if (!stored) {
+        logger.warn('[DriverRide] the step is not saved on the phone yet, not sent', { ride_id: activeTrip.id, next_status: nextStatus });
+        release();
+        void step.stored.then((saved) => {
+          if (saved) resendStepRef.current(true);
+        });
+        triggerHaptic('warning');
+        Alert.alert(
+          i18next.t('driver:trip.step_not_saved_title', { defaultValue: 'No pudimos guardar el paso' }),
+          i18next.t('driver:trip.step_not_saved_body', {
+            defaultValue: 'Tu teléfono no lo guardó, quizás porque le falta espacio. Seguimos intentando y lo enviamos cuando se guarde. Si lo envías ahora, no cierres la app hasta que se confirme.',
+          }),
+          [
+            { text: i18next.t('driver:trip.step_not_saved_wait', { defaultValue: 'Esperar' }), style: 'cancel' },
+            {
+              text: i18next.t('driver:trip.step_not_saved_send', { defaultValue: 'Enviar ahora' }),
+              onPress: () => sendUnsavedStepRef.current(step.id),
+            },
+          ],
+        );
+        return;
+      }
     }
+    if (nextStatus !== 'completed') markTripStepSent();
 
     // What the screen had applied when the step left: its answer, or its read-back, goes on screen
     // only if it is newer (TG-96).
@@ -1714,8 +1746,20 @@ export function useDriverRideActions() {
     // "Iniciar viaje" sent from the dropoff would bill the trip as waiting: "Ya terminé el viaje"
     // is offered there.
     if (pending.fromStatus === 'arrived_at_pickup' && madeTheTrip(trip, useLocationStore.getState())) return;
-    markTripStepSent();
+    // The phone has not saved it yet: save it first, and send it once it is there.
+    if (!canSendPendingTripStep(pending.id)) {
+      void savePendingTripStep().then((saved) => {
+        if (saved) resendStepRef.current(true);
+      });
+      return;
+    }
+    // Sent without saving by the driver's choice: it is saved as soon as the phone can.
+    void savePendingTripStep();
     void advanceStatus({ resend: true });
+  };
+  sendUnsavedStepRef.current = (stepId: string) => {
+    allowUnsavedTripStep(stepId);
+    void advanceStatus({ keptStepId: stepId });
   };
   const isAdvancing = useDriverRideStore((s) => s.isAdvancing);
   const farPinPrompt = useDriverRideStore((s) => s.farPinPrompt);

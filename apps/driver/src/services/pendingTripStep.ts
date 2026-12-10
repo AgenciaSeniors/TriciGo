@@ -15,8 +15,11 @@
 // its own id: the same ride can come back to the same status (released and given back, 00686), and
 // the answer of the earlier tap must not drop the later one.
 //
-// The caller waits for `stored` before it sends the request, so a process that dies right after
-// still finds the step.
+// No step goes out before it is on the phone, so a process that dies right after still finds it. A
+// phone that cannot save it (no space, a stuck storage) must not stop the trip either: the app keeps
+// trying and sends the step once it is saved, and the driver can choose to send it without saving
+// (allowUnsavedTripStep), knowing that closing the app would lose it. canSendPendingTripStep is that
+// rule.
 //
 // This is not the old status buffer (statusTransitionBuffer), which replayed a step later and
 // moved the screen first. Nothing here moves the screen: the resend is an ordinary step whose
@@ -43,6 +46,12 @@ export interface PendingTripStep {
 }
 
 let pending: PendingTripStep | null = null;
+/** The step that is in AsyncStorage: written by this run, or read from it after a restart. */
+let storedId: string | null = null;
+/** The step the driver chose to send although the phone did not save it. */
+let unsavedOkId: string | null = null;
+/** The write that is running, if any. */
+let running: Promise<boolean> | null = null;
 /** When the step was last sent, by a tap or by the automatic resend. Shared by every screen. */
 let lastSendAt = 0;
 let loading: Promise<void> | null = null;
@@ -59,16 +68,21 @@ function isPendingTripStep(v: unknown): v is PendingTripStep {
  * says whether this write reached the phone's storage; without it the step is only in memory.
  */
 function persist(): Promise<boolean> {
-  const write = writes.then(async () => {
+  const write: Promise<boolean> = writes.then(async () => {
+    const step = pending;
     try {
-      if (pending) await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(pending));
+      if (step) await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(step));
       else await AsyncStorage.removeItem(STORAGE_KEY);
+      storedId = step?.id ?? null;
       return true;
     } catch {
       return false;
     }
   });
-  writes = write.then(() => undefined);
+  running = write;
+  writes = write.then(() => {
+    if (running === write) running = null;
+  });
   return write;
 }
 
@@ -82,6 +96,7 @@ export function loadPendingTripStep(): Promise<void> {
         const stored: unknown = JSON.parse(raw);
         if (isPendingTripStep(stored) && Date.now() - stored.at <= MAX_AGE_MS) {
           pending = stored;
+          storedId = stored.id;
         } else {
           void persist();
         }
@@ -105,7 +120,7 @@ export function getPendingTripStep(driverId: string): PendingTripStep | null {
 
 /**
  * Keep the step of a tap, to send it again when the line is back if it gets no answer. `stored`
- * resolves once it is on the phone (false if it could not be written): wait for it before sending.
+ * resolves once it is on the phone (false if it could not be written).
  */
 export function setPendingTripStep(
   step: Omit<PendingTripStep, 'id' | 'at'>,
@@ -113,8 +128,25 @@ export function setPendingTripStep(
   const at = Date.now();
   const id = `${at.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
   pending = { ...step, id, at };
-  lastSendAt = at;
-  return { id, stored: persist() };
+  return { id, stored: persist().then(() => storedId === id) };
+}
+
+/** The step may go out: it is on the phone, or the driver chose to send it without saving. */
+export function canSendPendingTripStep(stepId: string): boolean {
+  return pending?.id === stepId && (storedId === stepId || unsavedOkId === stepId);
+}
+
+/** Try again to save a step the phone did not save. True once it is saved; false if not, or if a write is running. */
+export async function savePendingTripStep(): Promise<boolean> {
+  const step = pending;
+  if (!step || running) return false;
+  if (storedId !== step.id) await persist();
+  return storedId === step.id;
+}
+
+/** The driver chose to send this step although the phone did not save it. */
+export function allowUnsavedTripStep(stepId: string): void {
+  if (pending?.id === stepId) unsavedOkId = stepId;
 }
 
 /**
@@ -143,6 +175,9 @@ export function markTripStepSent(): void {
  */
 export function __forgetPendingTripStepInMemory(): void {
   pending = null;
+  storedId = null;
+  unsavedOkId = null;
+  running = null;
   lastSendAt = 0;
   loading = null;
   writes = Promise.resolve();

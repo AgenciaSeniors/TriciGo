@@ -12,11 +12,14 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
+  allowUnsavedTripStep,
+  canSendPendingTripStep,
   clearPendingTripStep,
   getPendingTripStep,
   lastTripStepSendAt,
   loadPendingTripStep,
   markTripStepSent,
+  savePendingTripStep,
   setPendingTripStep,
   __forgetPendingTripStepInMemory,
   __resetPendingTripStep,
@@ -94,13 +97,11 @@ describe('pendingTripStep', () => {
     expect(getPendingTripStep(DRIVER)?.rideId).toBe('new');
   });
 
-  it('remembers when the step was last sent, shared by every screen', () => {
-    expect(lastTripStepSendAt()).toBe(0);
+  it('remembers when the step was last sent, shared by every screen; keeping it is not sending it', () => {
     setPendingTripStep({ driverId: DRIVER, rideId: 'ride-1', fromStatus: 'accepted' });
-    const afterTap = lastTripStepSendAt();
-    expect(afterTap).toBeGreaterThan(0);
+    expect(lastTripStepSendAt()).toBe(0);
     markTripStepSent();
-    expect(lastTripStepSendAt()).toBeGreaterThanOrEqual(afterTap);
+    expect(lastTripStepSendAt()).toBeGreaterThan(0);
   });
 
   it('each tap is a step of its own: only its id clears it, also on the same ride and status', () => {
@@ -132,14 +133,36 @@ describe('pendingTripStep', () => {
     __forgetPendingTripStepInMemory();
     await loadPendingTripStep();
     expect(getPendingTripStep(DRIVER)?.id).toBe(step.id);
+    // Read from the phone: it can go out.
+    expect(canSendPendingTripStep(step.id)).toBe(true);
   });
 
-  it('says so when it could not be written, and keeps it for this run of the app', async () => {
+  it('cannot go out until it is on the phone; saving it again later lets it', async () => {
     vi.mocked(AsyncStorage.setItem).mockRejectedValueOnce(new Error('disk full'));
     const step = setPendingTripStep({ driverId: DRIVER, rideId: 'ride-1', fromStatus: 'accepted' });
+    expect(canSendPendingTripStep(step.id)).toBe(false);
+    // A write is running: no second one is started.
+    await expect(savePendingTripStep()).resolves.toBe(false);
     await expect(step.stored).resolves.toBe(false);
     expect(getPendingTripStep(DRIVER)?.id).toBe(step.id);
-    // The next write works.
-    await expect(setPendingTripStep({ driverId: DRIVER, rideId: 'ride-1', fromStatus: 'accepted' }).stored).resolves.toBe(true);
+    expect(canSendPendingTripStep(step.id)).toBe(false);
+
+    await Promise.resolve();
+    await expect(savePendingTripStep()).resolves.toBe(true);
+    expect(canSendPendingTripStep(step.id)).toBe(true);
+  });
+
+  it('the driver can let one step go without saving, only that one', async () => {
+    vi.mocked(AsyncStorage.setItem).mockRejectedValueOnce(new Error('disk full')).mockRejectedValueOnce(new Error('disk full'));
+    const first = setPendingTripStep({ driverId: DRIVER, rideId: 'ride-1', fromStatus: 'accepted' });
+    await first.stored;
+    allowUnsavedTripStep(first.id);
+    expect(canSendPendingTripStep(first.id)).toBe(true);
+
+    const second = setPendingTripStep({ driverId: DRIVER, rideId: 'ride-1', fromStatus: 'accepted' });
+    await second.stored;
+    allowUnsavedTripStep(first.id);
+    expect(canSendPendingTripStep(second.id)).toBe(false);
+    expect(canSendPendingTripStep(first.id)).toBe(false);
   });
 });
