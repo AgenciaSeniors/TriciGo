@@ -191,7 +191,8 @@ describe('web pages that sell the service', () => {
   it('the home, its FAQ and its JSON-LD do not promise to schedule a ride', async () => {
     await renderScreen(HomePage);
     const jsonLd = [...document.querySelectorAll('script[type="application/ld+json"]')].map((el) => el.textContent ?? '');
-    expect(jsonLd.some((text) => text.includes('FAQPage'))).toBe(true);
+    expect(jsonLd.some((text) => text.includes('"Service"'))).toBe(true);
+    expect(screenText()).toContain('Preguntas frecuentes');
     expect(jsonLd.join('\n')).not.toMatch(SCHEDULING);
     expect(screenText()).toContain('Todo lo que puedes hacer');
     expect(screenText()).not.toMatch(SCHEDULING);

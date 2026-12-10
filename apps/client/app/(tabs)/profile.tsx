@@ -1,5 +1,5 @@
 import React, { useState, useCallback } from 'react';
-import { View, Pressable, ScrollView, RefreshControl, StyleSheet } from 'react-native';
+import { View, Pressable, ScrollView, RefreshControl, StyleSheet, Alert } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Screen } from '@tricigo/ui/Screen';
@@ -49,7 +49,7 @@ function WebProfileScreen() {
   const reset = useAuthStore((s) => s.reset);
   const [loggingOut, setLoggingOut] = useState(false);
 
-  const handleLogout = async () => {
+  const doLogout = async () => {
     setLoggingOut(true);
     try {
       await authService.signOut();
@@ -62,6 +62,14 @@ function WebProfileScreen() {
       ]).catch(() => {});
       reset();
     } catch { setLoggingOut(false); }
+  };
+
+  // Ask first, like the driver app (TG-74). RN's Alert is a no-op on web.
+  const handleLogout = () => {
+    const ok = typeof window !== 'undefined' && typeof window.confirm === 'function'
+      ? window.confirm(t('profile.logout_confirm_msg', { defaultValue: '¿Seguro que quieres cerrar sesión?' }))
+      : true;
+    if (ok) void doLogout();
   };
 
   const menuSections = [
@@ -240,7 +248,7 @@ function NativeProfileScreen() {
     );
   }
 
-  const handleLogout = async () => {
+  const doLogout = async () => {
     setLoggingOut(true);
     try {
       await authService.signOut();
@@ -262,6 +270,20 @@ function NativeProfileScreen() {
     } catch {
       setLoggingOut(false);
     }
+  };
+
+  // Ask first, like the driver app (TG-74): the button sits at the end of a
+  // long scroll and a stray tap used to end the session on the spot.
+  const handleLogout = () => {
+    triggerHaptic('warning');
+    Alert.alert(
+      t('profile.logout_confirm_title', { defaultValue: 'Cerrar sesión' }),
+      t('profile.logout_confirm_msg', { defaultValue: '¿Seguro que quieres cerrar sesión?' }),
+      [
+        { text: t('cancel'), style: 'cancel' },
+        { text: t('profile.logout', { defaultValue: 'Cerrar sesión' }), style: 'destructive', onPress: () => { void doLogout(); } },
+      ],
+    );
   };
 
   const menuSections = [

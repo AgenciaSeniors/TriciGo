@@ -1,5 +1,5 @@
 import type { NextConfig } from 'next';
-import { withSentryConfig } from '@sentry/nextjs';
+import { withSentryConfig } from '@sentry/nextjs/config';
 
 // Content-Security-Policy for the public web app, built from its actual
 // external origins:
@@ -114,7 +114,7 @@ const nextConfig: NextConfig = {
       // never in a search index (TG-16). A page with its own metadata.robots
       // keeps it; this header also covers the 'use client' pages that have none.
       {
-        source: '/(rides|wallet|profile|notifications)(.*)',
+        source: '/(book|rides|wallet|profile|notifications)(.*)',
         headers: [
           { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
         ],

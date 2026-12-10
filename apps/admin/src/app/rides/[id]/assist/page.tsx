@@ -34,6 +34,8 @@ import { AssistServiceChange } from '@/components/support/AssistServiceChange';
 import { AssistFareRaise } from '@/components/support/AssistFareRaise';
 import { telLink, waitLabel } from '@/components/support/supportFormat';
 import { formatAdminDate } from '@/lib/formatDate';
+import { PAYMENT_LABEL, SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
+import { getStatusLabel } from '@/lib/status-registry';
 import { usePanelCan } from '@/lib/usePanelCan';
 import { useAdminUser } from '@/lib/useAdminUser';
 
@@ -157,7 +159,7 @@ export default function RideAssistPage() {
       .catch(() => setConfigs([]));
   }, []);
 
-  const typeName = useCallback((slug: string) => configs.find((c) => c.slug === slug)?.name_es ?? slug, [configs]);
+  const typeName = useCallback((slug: string) => configs.find((c) => c.slug === slug)?.name_es ?? labelFor(t, SERVICE_TYPE_LABEL, slug), [configs, t]);
   const typeOptions = useMemo(
     () => configs.filter((c) => c.is_active).map((c) => ({ slug: c.slug, name: c.name_es })),
     [configs],
@@ -246,7 +248,7 @@ export default function RideAssistPage() {
 
       {!searching && !active && (
         <div className="mb-6 rounded-xl bg-amber-500/10 p-4 text-sm text-amber-800 dark:text-amber-400">
-          {activeError ? t(activeError) : t('ride_assist.not_searching', { status: ride.status })}{' '}
+          {activeError ? t(activeError) : t('ride_assist.not_searching', { status: getStatusLabel('ride', ride.status, t) })}{' '}
           <Link href={`/rides/${ride.id}`} className="font-semibold underline">
             {t('ride_assist.see_ride')}
           </Link>
@@ -283,7 +285,7 @@ export default function RideAssistPage() {
                   <div>
                     <dt className="text-ink-muted">{t('ride_assist.payment')}</dt>
                     <dd className="font-medium text-ink">
-                      {t(`rides.payment_${ride.payment_method}`, { defaultValue: ride.payment_method })}
+                      {labelFor(t, PAYMENT_LABEL, ride.payment_method)}
                     </dd>
                   </div>
                 </div>

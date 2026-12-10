@@ -1,6 +1,6 @@
 // Per-destination airport transfer page (e.g. /transporte/aeropuerto-la-habana/vedado).
 // Targets "taxi del aeropuerto de La Habana al <destino>" — high transactional
-// intent. Honest pricing (orientative only). Service + BreadcrumbList + FAQPage JSON-LD.
+// intent. Honest pricing (orientative only). Service + BreadcrumbList JSON-LD.
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -73,21 +73,10 @@ export default async function AirportRoutePage({
     ],
   };
 
-  const faqJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'FAQPage',
-    mainEntity: r.faqs.map((f) => ({
-      '@type': 'Question',
-      name: f.q,
-      acceptedAnswer: { '@type': 'Answer', text: f.a },
-    })),
-  };
-
   return (
     <main style={{ maxWidth: 760, margin: '0 auto', padding: '3rem 1.5rem' }}>
       <JsonLd data={serviceJsonLd} />
       <JsonLd data={breadcrumbJsonLd} />
-      <JsonLd data={faqJsonLd} />
 
       <nav aria-label="Migas" style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', marginBottom: '1.25rem' }}>
         <Link href="/" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Inicio</Link>
