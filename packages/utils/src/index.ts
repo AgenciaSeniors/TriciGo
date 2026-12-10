@@ -47,6 +47,7 @@ export type { MinimalSentryEvent, MinimalSentryHint } from './sentryNoise';
 // No URL fragment reaches Sentry: the web gets the login session and the digest opt-out token there.
 export { scrubUrlSecrets, stripUrlSecrets } from './sentryPrivacy';
 export { isNetworkError } from './networkError';
+export { isUnreadablePickedPhoto, pickErrorCode } from './photoPicker';
 export { walletCoversFare, WALLET_FARE_MARGIN } from './walletCoverage';
 export { useDebouncePress } from './useDebouncePress';
 // BUG-marker-position-lag: smooth coordinate interpolation for Uber-style
