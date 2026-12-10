@@ -39,3 +39,15 @@ export function straightLineViaStopsM(
   for (let i = 0; i < points.length - 1; i++) meters += haversineDistance(points[i]!, points[i + 1]!);
   return meters;
 }
+
+/**
+ * The stops a Mapbox ETA goes through for a ride status: none on the way to
+ * the pickup, the stops still ahead on the way to the dropoff.
+ */
+export function etaViaStops(
+  status: string | null | undefined,
+  pendingStops: ReadonlyArray<GeoPoint> | null | undefined,
+): Array<{ lat: number; lng: number }> {
+  if (status === 'accepted' || status === 'driver_en_route') return [];
+  return (pendingStops ?? []).map((s) => ({ lat: s.latitude, lng: s.longitude }));
+}

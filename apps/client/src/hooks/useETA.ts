@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
-import { haversineDistance, estimateRoadDistance } from '@tricigo/utils';
+import { fetchRoute, haversineDistance, estimateRoadDistance } from '@tricigo/utils';
 import type { GeoPoint } from '@tricigo/utils';
 import { etaNeedsRecalc } from './etaRecalc';
+// fetchRoute is called through fetchRouteViaStops now (TG-87); its import line
+// stays as master has it so the open TG-71 change to that line merges.
 import { fetchRouteViaStops, stopsKey, straightLineViaStopsM } from '@/lib/routeViaStops';
 
 /** Average speed fallback: 20 km/h for Havana urban traffic */

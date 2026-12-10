@@ -34,6 +34,7 @@ import { useRoutePolyline } from '@/hooks/useRoutePolyline';
 import { useDriverToPickupRoute, useLiveDriverRoute } from '@/hooks/useDriverToPickupRoute';
 import { useETA } from '@/hooks/useETA';
 import { useTripProgress } from '@/hooks/useTripProgress';
+import { etaViaStops, stopsKey } from '@/lib/routeViaStops';
 import { TripProgressBar } from '@tricigo/ui/TripProgressBar';
 import { ArrivalBanner } from '@/components/ArrivalBanner';
 import { RouteSummary } from '@tricigo/ui/RouteSummary';
@@ -54,7 +55,6 @@ import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
 import { useMapDetail } from '@/hooks/useMapDetail';
 import type { GeoPoint } from '@tricigo/utils';
 import { getRouteETA } from '@/services/mapbox.service';
-import { stopsKey } from '@/lib/routeViaStops';
 
 export function RideActiveView() {
   const { t } = useTranslation('rider');
@@ -251,15 +251,12 @@ export function RideActiveView() {
       ? { lat: activeRide.pickup_location?.latitude ?? 0, lng: activeRide.pickup_location?.longitude ?? 0 }
       : { lat: activeRide.dropoff_location?.latitude ?? 0, lng: activeRide.dropoff_location?.longitude ?? 0 };
 
-    // TG-87: on the way to the dropoff, through the stops still ahead.
-    const toPickup = activeRide.status === 'driver_en_route' || activeRide.status === 'accepted';
-    const via = toPickup ? [] : pendingWaypointPoints.map((p) => ({ lat: p.latitude, lng: p.longitude }));
-
     const reqId = ++etaReqIdRef.current;
     getRouteETA(
       { lat: driverPosition.latitude, lng: driverPosition.longitude },
       target,
-      via,
+      // TG-87: on the way to the dropoff, through the stops still ahead.
+      etaViaStops(activeRide.status, pendingWaypointPoints),
     ).then((result) => {
       if (etaReqIdRef.current === reqId && result) setRouteETA(result);
     });
