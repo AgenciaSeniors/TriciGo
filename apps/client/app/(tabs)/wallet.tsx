@@ -976,6 +976,9 @@ function NativeWalletScreen() {
       // Pagination and replacements share the successful-response order. A
       // pending focus read of fewer pages cannot remove this completed page.
       if (generation !== queryGenerationRef.current || seq <= appliedSeqRef.current.movements) return;
+      // It goes in only right after the page before it: a pull-to-refresh that landed meanwhile
+      // cut the list back to the first one, and the pages in between would be missing.
+      if (pageRef.current !== nextPage - 1) return;
       appliedSeqRef.current.movements = seq;
       const typed = txns as TransactionWithAmount[];
       // A movement that lands on top between two pages shifts the next one: keep the

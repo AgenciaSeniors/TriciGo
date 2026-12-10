@@ -859,6 +859,157 @@ describe('Mis viajes (native) review findings', () => {
   });
 });
 
+// The cross-review of #1274: with the next page still pending, a reload on focus that failed
+// freed "load more", which asked for the page after it. The pending one was then dropped, and 20
+// rides were missing.
+describe('Mis viajes (native) paging next to a reload', () => {
+  beforeEach(() => {
+    rideApi.getScheduledRides.mockResolvedValue([]);
+  });
+
+  const askedPages = () =>
+    rideApi.getRideHistoryFiltered.mock.calls.map((c) => c[0] as { page: number; pageSize: number }).map((q) => `${q.page}x${q.pageSize}`);
+  const tapLoadMore = () => {
+    const button = Array.from(host.querySelectorAll('button')).find((b) => b.textContent === 'rides_history.load_more');
+    act(() => { button?.click(); });
+  };
+  const rowNumbers = () =>
+    Array.from(host.querySelectorAll('span')).map((e) => /^Recogida (\d+)$/.exec(e.textContent ?? '')?.[1]).filter(Boolean).map(Number);
+  const upTo = (n: number) => Array.from({ length: n }, (_, i) => i);
+
+  it.each(['focus', 'pull-to-refresh'])('a %s that fails with a page pending does not let the next one skip it', async (how) => {
+    rideApi.getRideHistoryFiltered.mockResolvedValueOnce(rides(20));
+    await mount(RidesScreen);
+
+    const second = deferred<unknown[]>();
+    rideApi.getRideHistoryFiltered.mockReturnValueOnce(second.promise);
+    tapLoadMore();
+    await settle();
+    rideApi.getRideHistoryFiltered.mockRejectedValueOnce(new Error('Network request failed'));
+    if (how === 'focus') await act(async () => { focusScreen(); });
+    else click(how);
+    await settle();
+    tapLoadMore();
+    await settle();
+    expect(askedPages()).toEqual(['0x20', '1x20', '0x40']);
+
+    second.resolve(rides(20, 20));
+    await settle();
+    expect(rowNumbers()).toEqual(upTo(40));
+
+    rideApi.getRideHistoryFiltered.mockResolvedValueOnce(rides(5, 40));
+    tapLoadMore();
+    await settle();
+    expect(askedPages().at(-1)).toBe('2x20');
+    expect(rowNumbers()).toEqual(upTo(45));
+  });
+
+  it('a reload that answers with the pending page in it lets the list go on', async () => {
+    rideApi.getRideHistoryFiltered.mockResolvedValueOnce(rides(20));
+    await mount(RidesScreen);
+    const second = deferred<unknown[]>();
+    rideApi.getRideHistoryFiltered.mockReturnValueOnce(second.promise);
+    tapLoadMore();
+    await settle();
+    rideApi.getRideHistoryFiltered.mockResolvedValueOnce(rides(40));
+    await act(async () => { focusScreen(); });
+    await settle();
+    rideApi.getRideHistoryFiltered.mockResolvedValueOnce(rides(5, 40));
+    tapLoadMore();
+    await settle();
+    second.reject(new Error('Network request failed'));
+    await settle();
+    expect(rowNumbers()).toEqual(upTo(45));
+    expect(screenText()).not.toContain('Error al cargar viajes');
+  });
+
+  it('two taps in the same frame ask for one page', async () => {
+    rideApi.getRideHistoryFiltered.mockResolvedValueOnce(rides(20));
+    await mount(RidesScreen);
+    rideApi.getRideHistoryFiltered.mockResolvedValue(rides(20, 20));
+    const button = Array.from(host.querySelectorAll('button')).find((b) => b.textContent === 'rides_history.load_more')!;
+    act(() => { button.click(); button.click(); });
+    await settle();
+    expect(askedPages()).toEqual(['0x20', '1x20']);
+    expect(rowNumbers()).toEqual(upTo(40));
+  });
+
+  it('a reload that fails during the first load leaves the skeleton, not "Aún no has hecho viajes"', async () => {
+    const first = deferred<unknown[]>();
+    rideApi.getRideHistoryFiltered.mockReturnValueOnce(first.promise);
+    await mount(RidesScreen);
+    rideApi.getRideHistoryFiltered.mockRejectedValueOnce(new Error('Network request failed'));
+    await act(async () => { focusScreen(); });
+    await settle();
+    expect(screenText()).not.toContain('Aún no has hecho viajes');
+    expect(host.querySelector('[data-testid="skeleton"]')).not.toBeNull();
+    first.resolve(rides(3));
+    await settle();
+    expect(rowNumbers()).toEqual(upTo(3));
+  });
+});
+
+describe('TriciCoin (native) paging next to a reload', () => {
+  const shownMovements = () =>
+    Array.from(host.querySelectorAll('span, p')).map((e) => /^Movimiento (\d+)$/.exec(e.textContent ?? '')?.[1]).filter(Boolean).map(Number);
+  const upTo = (n: number) => Array.from({ length: n }, (_, i) => i);
+  const askedPages = () => walletApi.getTransactions.mock.calls.map((c) => `${c[1]}x${c[2]}`);
+
+  beforeEach(() => {
+    walletApi.ensureAccount.mockResolvedValue(undefined);
+    walletApi.getAccount.mockResolvedValue({ id: 'acc-1' });
+    walletApi.getReceipts.mockResolvedValue([]);
+    walletApi.getBalance.mockResolvedValue(balance(5794));
+  });
+
+  it('a reload that fails with a page pending does not let the next one skip it', async () => {
+    walletApi.getTransactions.mockResolvedValueOnce(movements(20));
+    await mount(WalletScreen);
+    const second = deferred<unknown[]>();
+    walletApi.getTransactions.mockReturnValueOnce(second.promise);
+    click('end-reached');
+    await settle();
+    walletApi.getTransactions.mockRejectedValueOnce(new Error('Network request failed'));
+    await act(async () => { focusScreen(); });
+    await settle();
+    click('end-reached');
+    await settle();
+    expect(askedPages()).toEqual(['0x20', '1x20', '0x20']);
+    second.resolve(movements(20, 20));
+    await settle();
+    expect(shownMovements()).toEqual(upTo(40));
+  });
+
+  it('a page that lands after a pull cut the list back does not leave a gap', async () => {
+    walletApi.getTransactions.mockResolvedValueOnce(movements(20));
+    await mount(WalletScreen);
+    walletApi.getTransactions.mockResolvedValueOnce(movements(20, 20));
+    click('end-reached');
+    await settle();
+    expect(shownMovements()).toEqual(upTo(40));
+
+    const pull = deferred<unknown[]>();
+    const third = deferred<unknown[]>();
+    walletApi.getTransactions.mockReturnValueOnce(pull.promise);
+    click('pull-to-refresh');
+    await settle();
+    walletApi.getTransactions.mockReturnValueOnce(third.promise);
+    click('end-reached');
+    await settle();
+    pull.resolve(movements(20));
+    await settle();
+    third.resolve(movements(20, 40));
+    await settle();
+    expect(shownMovements()).toEqual(upTo(20));
+
+    walletApi.getTransactions.mockResolvedValueOnce(movements(20, 20));
+    click('end-reached');
+    await settle();
+    expect(askedPages().at(-1)).toBe('1x20');
+    expect(shownMovements()).toEqual(upTo(40));
+  });
+});
+
 describe('TriciCoin (native) review findings', () => {
   beforeEach(() => {
     walletApi.ensureAccount.mockResolvedValue(undefined);

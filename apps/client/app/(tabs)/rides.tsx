@@ -490,6 +490,11 @@ function NativeRidesScreen() {
   // a page that overlaps the one before it is deduped (below).
   const [hasMore, setHasMore] = useState(false);
   const [filters, setFilters] = useState<HistoryFilterState>({});
+  // The page on screen, with the query it belongs to. `page` is the one asked for, and it only
+  // moves on once that one is here. A reload on focus that fails meanwhile does not change that:
+  // with the next page still pending, another "load more" skipped it whole.
+  const [shown, setShown] = useState<{ userId?: string; filters: HistoryFilterState; page: number } | null>(null);
+  const pageShown = shown?.userId === userId && shown?.filters === filters && shown?.page === page;
 
   // Invalidate reads on query changes/unmount, not on another refresh. Within
   // the same query, only a newer successful response supersedes an older one.
@@ -576,6 +581,7 @@ function NativeRidesScreen() {
     if (quiet) void fetchScheduledRides();
 
     async function fetchRides() {
+      let covered = false;
       try {
         const data = await rideService.getRideHistoryFiltered({
           userId: userId!,
@@ -612,6 +618,8 @@ function NativeRidesScreen() {
           // Counted on the rows the query returned: the list on screen can be
           // shorter, since a page that overlaps the one before it is deduped.
           setHasMore(data.length >= (quiet ? (page + 1) * PAGE_SIZE : PAGE_SIZE));
+          setShown({ userId, filters, page });
+          covered = true;
           setError(null);
         }
       } catch (err) {
@@ -620,7 +628,8 @@ function NativeRidesScreen() {
         if (isCurrentQuery() && seq > appliedSeqRef.current.history && !quiet) setError(getErrorMessage(err));
       } finally {
         if (isCurrentQuery()) {
-          setLoading(false);
+          // A quiet reload that failed leaves the page still being read as it was.
+          if (!quiet || covered) setLoading(false);
           setRefreshing(false);
         }
       }
@@ -661,10 +670,9 @@ function NativeRidesScreen() {
   }, [rides, shownAddress, t]);
 
   const loadMore = useCallback(() => {
-    if (hasMore && !loading) {
-      setPage((p) => p + 1);
-    }
-  }, [hasMore, loading]);
+    // page + 1, not p + 1: two taps in the same frame ask for the same page.
+    if (hasMore && pageShown) setPage(page + 1);
+  }, [hasMore, pageShown, page]);
 
   // Pull-to-refresh is the same quiet reload as a focus, so successful
   // responses share their ordering, and it refreshes the scheduled rides

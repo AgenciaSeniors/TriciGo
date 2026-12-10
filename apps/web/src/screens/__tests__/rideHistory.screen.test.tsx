@@ -7,9 +7,9 @@
 // as the rider opened a dispute.
 // ============================================================
 
-import type { ReactNode } from 'react';
+import { act, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 
@@ -43,6 +43,8 @@ function ride(n: number, fields: Record<string, unknown> = {}) {
 let backend: FakeSupabase;
 /** The history as the server has it; a test can add a ride on top between two pages. */
 let history: ReturnType<typeof ride>[];
+/** Holds an answer back, or fails it, until the test says so. */
+let hold: (req: FakeRequest) => Promise<'down' | void> | undefined;
 
 const query = (req: FakeRequest) => new URL(req.path, 'http://x').searchParams;
 const isHistory = (req: FakeRequest) => req.path.startsWith('/rest/v1/rides') && (query(req).get('status') ?? '').startsWith('in.');
@@ -52,12 +54,14 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
   // Answers like PostgREST: the statuses asked for, then offset and limit.
-  backend.onPath('/rest/v1/rides', (req) => {
+  hold = () => undefined;
+  backend.onPath('/rest/v1/rides', async (req) => {
     if (!isHistory(req)) return emptyRestResponse(req);
     const q = query(req);
     const statuses = q.get('status')!.slice('in.('.length, -1).split(',');
     const from = Number(q.get('offset') ?? 0);
     const rows = history.filter((r) => statuses.includes(r.status as string)).slice(from, from + Number(q.get('limit')));
+    if ((await hold(req)) === 'down') return json({ message: 'down' }, { status: 503 });
     return restRowsResponse(req, rows);
   });
   await backend.signIn({ id: RIDER_ID, phone: '+5350000001' });
@@ -65,6 +69,10 @@ beforeEach(async () => {
 
 const times = (text: string) => screenText().split(text).length - 1;
 const LOAD_MORE = tr('rides.load_more_aria', { ns: 'web' });
+const shown = () => [...document.querySelectorAll('.ride-address')].map((e) => /^Recogida (\d+)\.$/.exec(e.textContent ?? '')?.[1]).filter(Boolean).map(Number);
+const upTo = (n: number) => Array.from({ length: n }, (_, i) => i);
+const offsetOf = (req: FakeRequest) => Number(query(req).get('offset') ?? 0);
+const focusTab = () => act(async () => { window.dispatchEvent(new Event('focus')); });
 
 describe('web /rides', () => {
   it('does not repeat a ride when another one ended between two pages', async () => {
@@ -91,5 +99,62 @@ describe('web /rides', () => {
     expect(badges.map((b) => b.textContent)).toEqual([tr('rides.status_disputed', { ns: 'web' })]);
     expect(badges[0]!.className).not.toContain('canceled');
     expect(screenText()).toContain('2,000 CUP');
+  });
+
+  describe('with a page pending', () => {
+    let size: number;
+    let land: (how?: 'down') => void;
+
+    /** Two pages on screen and the third asked for, not answered yet. */
+    async function askForTheThirdPage() {
+      history = Array.from({ length: 90 }, (_, n) => ride(n));
+      await renderScreen(RidesPage);
+      await waitFor(() => expect(shown().length).toBeGreaterThan(0));
+      size = shown().length;
+      await press(getButton(LOAD_MORE));
+      await waitFor(() => expect(shown()).toEqual(upTo(size * 2)));
+      hold = (req) => (offsetOf(req) === size * 2 ? new Promise((resolve) => { land = resolve; }) : undefined);
+      await press(getButton(LOAD_MORE));
+      await flush();
+    }
+
+    it('a refresh that cuts the list back does not leave a gap when the page lands', async () => {
+      await askForTheThirdPage();
+      await focusTab();
+      await waitFor(() => expect(shown()).toEqual(upTo(size)));
+      land();
+      await flush();
+      expect(shown()).toEqual(upTo(size));
+
+      hold = () => undefined;
+      await press(getButton(LOAD_MORE));
+      await waitFor(() => expect(shown()).toEqual(upTo(size * 2)));
+    });
+
+    it('a refresh that fails does not skip it', async () => {
+      await askForTheThirdPage();
+      const pending = hold;
+      hold = (req) => (offsetOf(req) === 0 ? Promise.resolve('down' as const) : pending(req));
+      await focusTab();
+      await flush();
+      for (const button of queryAllButtons(LOAD_MORE)) await press(button);
+      land();
+      await flush();
+      expect(backend.requests.filter(isHistory).map(offsetOf)).not.toContain(size * 3);
+
+      hold = () => undefined;
+      await focusTab();
+      await waitFor(() => expect(shown()).toEqual(upTo(size)));
+    });
+
+    it('a page of the filter before does not land in the new one', async () => {
+      await askForTheThirdPage();
+      history = [...history, ride(95, { status: 'canceled' })];
+      await press(getButton(tr('rides.tab_canceled', { ns: 'web' })));
+      await waitFor(() => expect(shown()).toEqual([95]));
+      land();
+      await flush();
+      expect(shown()).toEqual([95]);
+    });
   });
 });

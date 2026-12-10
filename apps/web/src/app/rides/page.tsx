@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { rideService, getSupabaseClient } from '@tricigo/api';
@@ -103,6 +103,10 @@ export default function RidesPage() {
   const [hasMore, setHasMore] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Reads overlap: a refresh on focus next to "load more", or another filter. `query` changes
+  // with the user and the filters, and an answer to an earlier one is dropped. `page` is the last
+  // page on screen: the next one goes in only right after it.
+  const listRef = useRef({ query: 0, page: -1 });
 
   // Filters
   const [activeTab, setActiveTab] = useState<TabFilter>('all');
@@ -126,6 +130,7 @@ export default function RidesPage() {
   // rides móvil).
   type LoadOpts = { tab: TabFilter; serviceType: string; paymentMethod: string; dateFrom: string; dateTo: string };
   const loadRides = useCallback(async (uid: string, pg: number, append: boolean, opts: LoadOpts) => {
+    const query = listRef.current.query;
     if (!append) { setLoading(true); setError(null); }
     else setLoadingMore(true);
 
@@ -145,6 +150,9 @@ export default function RidesPage() {
         ...(opts.dateFrom && { dateFrom: new Date(`${opts.dateFrom}T00:00:00-04:00`).toISOString() }),
         ...(opts.dateTo && { dateTo: new Date(`${opts.dateTo}T23:59:59-04:00`).toISOString() }),
       });
+      if (query !== listRef.current.query) return;
+      // A refresh landed meanwhile and cut the list back: the pages in between would be missing.
+      if (append && listRef.current.page !== pg - 1) return;
       // History (completed, canceled, disputed) comes from getRideHistoryFiltered. Upcoming
       // scheduled rides are status='searching', which that query CANNOT return,
       // so fetch them via the dedicated getScheduledRides (page 0 owns the list).
@@ -157,15 +165,20 @@ export default function RidesPage() {
         rideService.getScheduledRides(uid).then(setScheduledRides).catch(() => setScheduledRides([]));
       }
       setHasMore(data.length >= PAGE_SIZE);
+      listRef.current.page = pg;
       setPage(pg);
     } catch (err) {
       console.error('Failed to load rides:', err);
+      if (query !== listRef.current.query) return;
       // Surface the failure (parity con el ErrorState + retry del rides móvil)
       // en vez de mostrar un "sin viajes" engañoso.
       if (!append) setError(t('rides.error_loading', { defaultValue: 'No se pudieron cargar tus viajes. Revisa tu conexión e intenta de nuevo.' }));
     } finally {
-      setLoading(false);
-      setLoadingMore(false);
+      // Each read ends its own wait: a refresh does not free "load more" with its page pending.
+      if (query === listRef.current.query) {
+        if (append) setLoadingMore(false);
+        else setLoading(false);
+      }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -174,6 +187,8 @@ export default function RidesPage() {
 
   useEffect(() => {
     if (!userId) return;
+    listRef.current = { query: listRef.current.query + 1, page: -1 };
+    setLoadingMore(false);
     loadRides(userId, 0, false, { tab: activeTab, serviceType: serviceFilter, paymentMethod: paymentFilter, dateFrom, dateTo });
   }, [userId, activeTab, serviceFilter, paymentFilter, dateFrom, dateTo, loadRides]);
 
