@@ -171,6 +171,8 @@
     "recharge": "Top up",
     "history": "History",
     "no_transactions": "No transactions yet",
+    "movements_load_failed": "We couldn't load your transactions",
+    "movements_load_failed_desc": "Check your connection and try again.",
     "coming_soon": "Coming soon",
     "no_account": "No TriciCoin yet",
     "request_recharge": "Request top-up",

@@ -171,6 +171,8 @@
     "recharge": "Recarregar",
     "history": "Histórico",
     "no_transactions": "Ainda sem movimentações",
+    "movements_load_failed": "Não conseguimos carregar suas movimentações",
+    "movements_load_failed_desc": "Verifique sua conexão e tente de novo.",
     "coming_soon": "Em breve",
     "no_account": "Você ainda não tem TriciCoin",
     "request_recharge": "Solicitar recarga",

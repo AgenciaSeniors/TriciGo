@@ -101,6 +101,9 @@ export function Screen({
           contentContainerStyle={{ flexGrow: 1 }}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
+          // iOS only: the field being typed in scrolls above the keyboard, and
+          // the end of the form can be reached with it open (TG-150).
+          automaticallyAdjustKeyboardInsets
           refreshControl={refreshControl}
         >
           {content}

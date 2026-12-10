@@ -794,33 +794,41 @@ export default function DriverSettingsScreen() {
                   primary CTAs). */}
             <Pressable
               onPress={handleDeleteAccount}
-              style={({ pressed }) => ({
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'center',
-                paddingVertical: 12,
-                borderRadius: midnightEmber.radius.input,
-                backgroundColor: `${midnightEmber.state.danger}1F`,
-                borderWidth: 1,
-                borderColor: `${midnightEmber.state.danger}4D`,
-                minHeight: 48,
-                opacity: pressed ? 0.7 : 1,
-              })}
+              // The box is in the View: from a style function iOS dropped it and the
+              // icon and the text came out one over the other (TG-150).
+              style={{ borderRadius: midnightEmber.radius.input }}
               android_ripple={{ color: `${midnightEmber.state.danger}26` }}
               accessibilityRole="button"
               accessibilityLabel={t('profile.delete_account', { defaultValue: 'Eliminar cuenta' })}
             >
-              <Ionicons name="trash-outline" size={18} color={midnightEmber.state.danger} />
-              <Text
-                variant="body"
-                style={{
-                  color: midnightEmber.state.danger,
-                  marginLeft: 8,
-                  fontWeight: '600',
-                }}
-              >
-                {t('profile.delete_account', { defaultValue: 'Eliminar cuenta' })}
-              </Text>
+              {({ pressed }) => (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    paddingVertical: 12,
+                    borderRadius: midnightEmber.radius.input,
+                    backgroundColor: `${midnightEmber.state.danger}1F`,
+                    borderWidth: 1,
+                    borderColor: `${midnightEmber.state.danger}4D`,
+                    minHeight: 48,
+                    opacity: pressed ? 0.7 : 1,
+                  }}
+                >
+                  <Ionicons name="trash-outline" size={18} color={midnightEmber.state.danger} />
+                  <Text
+                    variant="body"
+                    style={{
+                      color: midnightEmber.state.danger,
+                      marginLeft: 8,
+                      fontWeight: '600',
+                    }}
+                  >
+                    {t('profile.delete_account', { defaultValue: 'Eliminar cuenta' })}
+                  </Text>
+                </View>
+              )}
             </Pressable>
           </Card>
         </SettingsGroup>

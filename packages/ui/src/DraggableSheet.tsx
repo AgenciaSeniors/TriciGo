@@ -147,6 +147,9 @@ export function DraggableSheet({
     >
       {scrollable ? (
         <BottomSheetScrollView
+          // iOS only: a field in the sheet (the driver's delivery code) scrolls
+          // above the keyboard (TG-150).
+          automaticallyAdjustKeyboardInsets
           contentContainerStyle={[styles.scrollContent, { paddingBottom: 24 + bottomPad }]}
         >
           {children}

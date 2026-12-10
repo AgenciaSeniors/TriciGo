@@ -1,0 +1,154 @@
+// ============================================================
+// The rider's map: how wide it is and what it frames (TG-150).
+//
+// Seen on an iPhone 17 (2026-12-10):
+//   - "Buscando conductor" showed no map: the list centres its children, so a map with a height and no
+//     width was 0 points wide;
+//   - the ride detail stayed on the default centre of Havana instead of the trip. The trip's box was in
+//     the camera's props for one render only; the effect that followed took it out before iOS had built
+//     the map.
+//
+// RideMapView runs for real; @rnmapbox/maps (native) is a stand-in that keeps what the camera was given.
+// ============================================================
+
+import { act, createElement, type ReactNode } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderScreen } from '@tricigo/screen-test/dom';
+
+type Camera = { bounds?: { ne: number[]; sw: number[]; paddingTop: number }; centerCoordinate?: number[] };
+const mapbox = vi.hoisted(() => ({
+  cameras: [] as Record<string, unknown>[],
+  touch: undefined as undefined | (() => void),
+  drag: {} as Record<string, (payload: unknown) => void>,
+}));
+
+vi.mock('@/lib/mapbox', async (importOriginal) => {
+  const original = await importOriginal<Record<string, unknown>>();
+  const Nothing = () => null;
+  const parts: Record<string, unknown> = {
+    MapView: ({ children, onTouchStart }: { children?: ReactNode; onTouchStart?: () => void }) => {
+      mapbox.touch = onTouchStart;
+      return createElement('div', null, children);
+    },
+    Camera: (props: Record<string, unknown>) => {
+      mapbox.cameras.push(props);
+      return null;
+    },
+    PointAnnotation: ({ id, onDragEnd }: { id: string; onDragEnd?: (payload: unknown) => void }) => {
+      if (onDragEnd) mapbox.drag[id] = onDragEnd;
+      return null;
+    },
+    StyleURL: {},
+  };
+  const MapboxGL = new Proxy(parts, { get: (target, key: string) => (key in target ? target[key] : Nothing) });
+  return { ...original, getMapboxGL: () => MapboxGL, ensureMapboxToken: () => undefined };
+});
+
+import { RideMapView } from '@/components/RideMapView';
+
+const CAPITOLIO = { latitude: 23.1352, longitude: -82.3597 };
+const HOTEL_NACIONAL = { latitude: 23.1428, longitude: -82.3829 };
+const COPPELIA = { latitude: 23.139, longitude: -82.3826 };
+const route = (...extra: Array<{ latitude: number; longitude: number }>) => [CAPITOLIO, ...extra, HOTEL_NACIONAL];
+
+const camera = () => mapbox.cameras.at(-1) as Camera;
+
+let setProps: (props: Record<string, unknown>) => Promise<void>;
+
+async function renderMap(initial: Record<string, unknown>) {
+  const React = await import('react');
+  let set: (p: Record<string, unknown>) => void = () => undefined;
+  await renderScreen(() => {
+    const [props, setState] = React.useState(initial);
+    set = setState;
+    return createElement(RideMapView, props as never);
+  });
+  setProps = (props) => act(async () => set({ ...initial, ...props }));
+}
+
+beforeEach(() => {
+  mapbox.cameras.length = 0;
+  mapbox.touch = undefined;
+  mapbox.drag = {};
+});
+
+describe('how wide the map is', () => {
+  it('takes the width of its parent, also in a list that centres its children', async () => {
+    await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL, height: 220 });
+    const map = document.querySelector('[aria-label="Mapa del viaje"]') as HTMLElement;
+    expect(getComputedStyle(map).height).toBe('220px');
+    expect(getComputedStyle(map).alignSelf).toBe('stretch');
+  });
+});
+
+describe('what the camera frames', () => {
+  it('keeps the trip in its props: iOS builds the map after the first render', async () => {
+    await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL });
+    expect(camera().bounds).toMatchObject({
+      ne: [CAPITOLIO.longitude, HOTEL_NACIONAL.latitude],
+      sw: [HOTEL_NACIONAL.longitude, CAPITOLIO.latitude],
+    });
+  });
+
+  it('leaves the rider free to zoom in', async () => {
+    await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL });
+    expect(camera()).not.toHaveProperty('maxZoomLevel');
+  });
+
+  it('a new route for the same trip does not move the camera (BUG-286)', async () => {
+    await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL });
+    const before = camera().bounds;
+    expect(before).toBeTruthy();
+    await setProps({ routeCoordinates: route({ latitude: 23.2, longitude: -82.4 }) });
+    expect(camera().bounds).toEqual(before);
+  });
+
+  it('another destination is framed', async () => {
+    await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL });
+    await setProps({ dropoffLocation: COPPELIA });
+    expect(camera().bounds?.sw[0]).toBe(COPPELIA.longitude);
+  });
+
+  it('during the trip the camera follows the driver, and a finger on the map does not send it to the whole trip', async () => {
+    await renderMap({
+      pickupLocation: CAPITOLIO,
+      dropoffLocation: HOTEL_NACIONAL,
+      driverLocation: COPPELIA,
+      rideStatus: 'in_progress',
+    });
+    expect(camera().centerCoordinate).toEqual([COPPELIA.longitude, COPPELIA.latitude]);
+
+    await act(async () => mapbox.touch?.());
+    expect(camera().centerCoordinate).toBeUndefined();
+    expect(camera().bounds).toBeUndefined();
+  });
+
+  it('when the follow ends (arrived, or the driver position is lost) the camera stays where it was', async () => {
+    const trip = { pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL, driverLocation: COPPELIA, rideStatus: 'in_progress' };
+    await renderMap(trip);
+    expect(camera().centerCoordinate).toBeTruthy();
+
+    await setProps({ driverLocation: null });
+    expect(camera().bounds).toBeUndefined();
+    await setProps({});
+    await setProps({ rideStatus: 'arrived_at_destination' });
+    expect(camera().bounds).toBeUndefined();
+  });
+
+  it('a pin that was dragged does not move the map away from the finger', async () => {
+    const onDropoffDragEnd = vi.fn();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL, onDropoffDragEnd });
+      await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+      const [drag] = Object.values(mapbox.drag);
+      expect(drag).toBeTruthy();
+      await act(async () => drag!({ geometry: { coordinates: [COPPELIA.longitude, COPPELIA.latitude] } }));
+      expect(onDropoffDragEnd).toHaveBeenCalledWith(COPPELIA.longitude, COPPELIA.latitude);
+      await setProps({ dropoffLocation: COPPELIA });
+      expect(camera().bounds).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

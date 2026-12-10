@@ -6,6 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
 import { getDestinationApproachingMessage, getDriverApproachingBannerMessage } from '@/hooks/useProximityAlert';
 import { vehicleSelectionImages } from '@/utils/vehicleImages';
+import { sosButtonBottom } from '@/lib/sosButton';
 
 interface ProximityBannerProps {
   /** Type of proximity alert */
@@ -33,8 +34,12 @@ const ICONS = {
 };
 
 /**
- * Animated proximity banner that slides in from the top.
+ * Animated proximity banner that slides in under the SOS button.
  * Shows when driver is ~2 minutes from pickup or destination.
+ *
+ * It used to sit at the top of the screen, over SOS, for the ~15 s it is up; a
+ * tap there closed the banner (TG-150). The whole area that takes its taps
+ * starts below the button.
  */
 export function ProximityBanner({ type, driverName, etaMinutes, onDismiss, isDelivery = false, serviceType = null }: ProximityBannerProps) {
   const { t } = useTranslation('rider');
@@ -91,7 +96,7 @@ export function ProximityBanner({ type, driverName, etaMinutes, onDismiss, isDel
   return (
     <Pressable
       onPress={handleDismiss}
-      style={[styles.wrapper, { paddingTop: insets.top + 8 }]}
+      style={[styles.wrapper, { top: sosButtonBottom(insets.top) }]}
       accessibilityRole="alert"
       accessibilityLiveRegion="polite"
     >
@@ -130,7 +135,6 @@ export function ProximityBanner({ type, driverName, etaMinutes, onDismiss, isDel
 const styles = StyleSheet.create({
   wrapper: {
     position: 'absolute',
-    top: 0,
     left: 0,
     right: 0,
     zIndex: 99,

@@ -8,6 +8,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { Input } from '@tricigo/ui/Input';
+import { useKeyboardInset } from '@tricigo/ui/KeyboardAwareView';
 import { BalanceBadge } from '@tricigo/ui/BalanceBadge';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { ServiceTypeCard } from '@tricigo/ui/ServiceTypeCard';
@@ -3255,6 +3256,11 @@ function SelectingView({ openPicker }: {
   // Permission was already requested in IdleView, so this only reads it.
   const userCenter = useTwoStageUserCenter(true);
   const mapRef = useRef<RideMapViewHandle>(null);
+  // TG-150: on an iPhone the keyboard covered the delivery form in the sheet;
+  // the sheet sits on the keyboard while it is open. Android stays as it was.
+  const rootRef = useRef<View>(null);
+  const keyboardHeight = useKeyboardInset(rootRef);
+  const sheetBottom = Platform.OS === 'ios' ? keyboardHeight : 0;
   const { mapDetail } = useMapDetail();
   const { locate: locateMe, isLocating } = useLocateMe(
     useCallback((lng: number, lat: number) => {
@@ -3838,7 +3844,7 @@ function SelectingView({ openPicker }: {
     && !walletCoversFare(walletBalance, selectedEstimate?.estimated_fare_trc ?? 0);
 
   return (
-    <View style={{ flex: 1 }}>
+    <View ref={rootRef} style={{ flex: 1 }}>
       <StatusBar barStyle={mode === 'dark' ? 'light-content' : 'dark-content'} />
       {/* Opens only on demand here ("Avísame" with notifications off); the idle screen owns the automatic prompt. */}
       <NotificationPermissionSheet autoPrompt={false} />
@@ -4180,7 +4186,7 @@ function SelectingView({ openPicker }: {
 
       {/* Bottom panel — services, payment, request (hidden during search) */}
       {!searchingField && (draft.pickup && draft.dropoff) && (
-        <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: tokens.bg.elev1, borderTopLeftRadius: 20, borderTopRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, paddingHorizontal: 16, paddingTop: 12, paddingBottom: insets.bottom + 8, maxHeight: '50%' }}>
+        <View testID="booking-sheet" style={{ position: 'absolute', bottom: sheetBottom, left: 0, right: 0, backgroundColor: tokens.bg.elev1, borderTopLeftRadius: 20, borderTopRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, paddingHorizontal: 16, paddingTop: 12, paddingBottom: insets.bottom + 8, maxHeight: '50%' }}>
           <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: mode === 'dark' ? tokens.ink.subtle : colors.neutral[300], marginBottom: 8 }} />
           <ScrollView showsVerticalScrollIndicator={false}>
             {/* TG-83: why the cards below have no price, and what to change. */}
@@ -4477,31 +4483,37 @@ function SelectingView({ openPicker }: {
               {draft.waypoints.filter(wp => wp.address).length < 3 && (
                 <Pressable
                   onPress={() => { addWaypoint(); setSearchingField('waypoint' as any); }}
-                  style={({ pressed }) => ({
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 8,
-                    paddingVertical: 12,
-                    paddingHorizontal: 16,
-                    marginTop: draft.waypoints.filter(wp => wp.address).length > 0 ? 10 : 0,
-                    borderRadius: 14,
-                    borderWidth: 1,
-                    borderStyle: 'dashed',
-                    borderColor: tokens.accent.orange,
-                    backgroundColor: pressed ? tokens.accent.orangeGlow : 'transparent',
-                  })}
+                  // The box is in the View: from a style function iOS dropped it (TG-150).
+                  style={{ marginTop: draft.waypoints.filter(wp => wp.address).length > 0 ? 10 : 0 }}
                   accessibilityRole="button"
                 >
-                  {/* Plus built from two rotated lines — sticks to the
-                      design language (no Ionicons). */}
-                  <View style={{ width: 16, height: 16, alignItems: 'center', justifyContent: 'center' }}>
-                    <View style={{ position: 'absolute', width: 14, height: 1.8, backgroundColor: tokens.accent.orange, borderRadius: 2 }} />
-                    <View style={{ position: 'absolute', width: 1.8, height: 14, backgroundColor: tokens.accent.orange, borderRadius: 2 }} />
-                  </View>
-                  <Text style={{ fontFamily: 'JetBrainsMono_500Medium', fontSize: 11, letterSpacing: 2, color: tokens.accent.orange }}>
-                    {t('ride.add_stop_counter', { current: draft.waypoints.filter(wp => wp.address).length, max: 3, defaultValue: 'AGREGAR PARADA · {{current}}/{{max}}' })}
-                  </Text>
+                  {({ pressed }) => (
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 8,
+                        paddingVertical: 12,
+                        paddingHorizontal: 16,
+                        borderRadius: 14,
+                        borderWidth: 1,
+                        borderStyle: 'dashed',
+                        borderColor: tokens.accent.orange,
+                        backgroundColor: pressed ? tokens.accent.orangeGlow : 'transparent',
+                      }}
+                    >
+                      {/* Plus built from two rotated lines — sticks to the
+                          design language (no Ionicons). */}
+                      <View style={{ width: 16, height: 16, alignItems: 'center', justifyContent: 'center' }}>
+                        <View style={{ position: 'absolute', width: 14, height: 1.8, backgroundColor: tokens.accent.orange, borderRadius: 2 }} />
+                        <View style={{ position: 'absolute', width: 1.8, height: 14, backgroundColor: tokens.accent.orange, borderRadius: 2 }} />
+                      </View>
+                      <Text style={{ fontFamily: 'JetBrainsMono_500Medium', fontSize: 11, letterSpacing: 2, color: tokens.accent.orange }}>
+                        {t('ride.add_stop_counter', { current: draft.waypoints.filter(wp => wp.address).length, max: 3, defaultValue: 'AGREGAR PARADA · {{current}}/{{max}}' })}
+                      </Text>
+                    </View>
+                  )}
                 </Pressable>
               )}
             </View>

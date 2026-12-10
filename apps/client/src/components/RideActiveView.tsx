@@ -49,6 +49,7 @@ import { ConfettiOverlay } from '@/components/ConfettiOverlay';
 import { ArrivalCard } from '@/components/ArrivalCard';
 import { RideFinishConfirmCard } from '@/components/RideFinishConfirmCard';
 import { ProximityBanner } from '@/components/ProximityBanner';
+import { SOS_BUTTON, sosButtonTop } from '@/lib/sosButton';
 import { useProximityAlert } from '@/hooks/useProximityAlert';
 import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
 import { useMapDetail } from '@/hooks/useMapDetail';
@@ -1019,11 +1020,11 @@ export function RideActiveView() {
         onPress={handleSOS}
         style={{
           position: 'absolute',
-          top: insets.top + 12,
+          top: sosButtonTop(insets.top),
           right: 16,
-          width: 56,
-          height: 56,
-          borderRadius: 28,
+          width: SOS_BUTTON.size,
+          height: SOS_BUTTON.size,
+          borderRadius: SOS_BUTTON.size / 2,
           backgroundColor: '#DC2626',
           alignItems: 'center',
           justifyContent: 'center',

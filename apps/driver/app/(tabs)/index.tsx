@@ -46,6 +46,7 @@ import {
 import { IncomingRideCard } from '@/components/IncomingRideCard';
 import { DriverTripView, useActiveTripMapData } from '@/components/DriverTripView';
 import { HomeBottomSheet } from '@/components/HomeBottomSheet';
+import { MapRoundButton } from '@/components/MapRoundButton';
 import { LocationPermissionSheet } from '@/components/LocationPermissionSheet';
 import { useDriverLocationTracking } from '@/hooks/useDriverLocation';
 import { useSystemOfflineRecovery } from '@/hooks/useSystemOfflineRecovery';
@@ -1367,41 +1368,20 @@ function NativeDriverHomeScreen() {
            a calm navigation surface. Visual mirrors the popular zones
            toggle: filled icon when active, outline when off. */}
       {isOnline && (
-        <Pressable
+        <MapRoundButton
+          top={insets.top + 116}
           onPress={toggleSimpleMapMode}
           accessibilityRole="switch"
-          accessibilityState={{ checked: simpleMapMode }}
+          checked={simpleMapMode}
+          active={simpleMapMode}
           accessibilityLabel={t('home.simple_map_toggle', { defaultValue: 'Modo de mapa simple' })}
-          style={({ pressed }) => ({
-            position: 'absolute',
-            top: insets.top + 116,
-            right: 12,
-            width: 44,
-            height: 44,
-            borderRadius: 22,
-            backgroundColor: simpleMapMode
-              ? '#FF4D00'
-              : 'rgba(8, 8, 12, 0.7)',
-            borderWidth: 1,
-            borderColor: simpleMapMode
-              ? '#FF4D00'
-              : 'rgba(255, 255, 255, 0.12)',
-            alignItems: 'center',
-            justifyContent: 'center',
-            shadowColor: '#000',
-            shadowOpacity: 0.25,
-            shadowRadius: 6,
-            shadowOffset: { width: 0, height: 2 },
-            elevation: 4,
-            opacity: pressed ? 0.7 : 1,
-          })}
         >
           <Ionicons
             name={simpleMapMode ? 'eye-off' : 'eye-off-outline'}
             size={20}
             color="#FFFFFF"
           />
-        </Pressable>
+        </MapRoundButton>
       )}
 
       {/* Pre-launch QA — vehicle preview toggle. Dev/demo builds only
@@ -1443,7 +1423,8 @@ function NativeDriverHomeScreen() {
            snapshot at the moment they tap so the form has stable input.
            Sits below the simple-map toggle on the right edge. */}
       {isOnline && driverLocation && (
-        <Pressable
+        <MapRoundButton
+          top={insets.top + 168}
           onPress={() => {
             setSubmitPoiCoords({
               lat: driverLocation.latitude,
@@ -1453,28 +1434,9 @@ function NativeDriverHomeScreen() {
           }}
           accessibilityRole="button"
           accessibilityLabel={t('home.suggest_poi', { defaultValue: 'Sugerir lugar nuevo' })}
-          style={({ pressed }) => ({
-            position: 'absolute',
-            top: insets.top + 168,
-            right: 12,
-            width: 44,
-            height: 44,
-            borderRadius: 22,
-            backgroundColor: 'rgba(8, 8, 12, 0.7)',
-            borderWidth: 1,
-            borderColor: 'rgba(255, 255, 255, 0.12)',
-            alignItems: 'center',
-            justifyContent: 'center',
-            shadowColor: '#000',
-            shadowOpacity: 0.25,
-            shadowRadius: 6,
-            shadowOffset: { width: 0, height: 2 },
-            elevation: 4,
-            opacity: pressed ? 0.7 : 1,
-          })}
         >
           <Ionicons name="add" size={26} color="#FFFFFF" />
-        </Pressable>
+        </MapRoundButton>
       )}
 
       {/* SubmitPoiSheet — controlled by submitPoiOpen + submitPoiCoords */}

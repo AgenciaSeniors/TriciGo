@@ -730,27 +730,37 @@ function RideMapViewInner({
   // (the immutable identity of the ride). The polyline can update
   // freely during in_progress without triggering a camera refit. The
   // camera only re-snaps when the user is on a brand-new ride.
-  const [hasFitInitially, setHasFitInitially] = useState(false);
-  const lastFitRideKey = useRef('');
+  //
+  // TG-150: the box stays in the camera's props for as long as the ride is the
+  // same. It used to be there for one render and an effect took it out: iOS
+  // builds the map after that, so the ride detail never framed the trip. Mapbox
+  // only moves when the values change, so the rider can still pan.
   const rideKey = `${pickupLat ?? ''},${pickupLng ?? ''}|${dropoffLat ?? ''},${dropoffLng ?? ''}`;
-
-  const activeBounds = useMemo(() => {
-    if (!bounds) return null;
-    if (!hasFitInitially) return bounds;
-    if (rideKey === lastFitRideKey.current) return null;
-    return bounds;
+  // The ride a dropped pin produced: the map is already where the finger left it.
+  const droppedRideKey = useRef('');
+  const hasBounds = bounds !== null;
+  const boundsCamera = useMemo(() => {
+    if (!bounds || rideKey === droppedRideKey.current) return null;
+    return {
+      bounds: {
+        ne: bounds.ne,
+        sw: bounds.sw,
+        // BUG-231: tighter padding so the route fills more of
+        // the viewport. Combined with bounds excluding driver
+        // position (which could be 8+ km away), the rider
+        // sees the pickup→dropoff trip clearly.
+        paddingTop: 60,
+        paddingRight: 60,
+        paddingBottom: 60,
+        paddingLeft: 60,
+      },
+      // BUG-231 v2: no zoom limits here, they would stay on the rider's own
+      // pinch. computeBounds keeps a tiny box from going to building level.
+      animationDuration: 500,
+    };
+    // `bounds` also changes with every live route (BUG-286); only the ride counts.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rideKey, hasFitInitially]);
-
-  useEffect(() => {
-    if (bounds && !hasFitInitially) {
-      setHasFitInitially(true);
-      lastFitRideKey.current = rideKey;
-    } else if (bounds && hasFitInitially && rideKey !== lastFitRideKey.current) {
-      // A brand-new ride started — record its key so we don't keep snapping.
-      lastFitRideKey.current = rideKey;
-    }
-  }, [bounds, hasFitInitially, rideKey]);
+  }, [rideKey, hasBounds]);
 
   // A marker was dropped. The camera re-fits bounds whenever the
   // pickup+dropoff key changes, so record the key the parent's update will
@@ -762,7 +772,7 @@ function RideMapViewInner({
     if (!Array.isArray(coords)) return;
     const [lng, lat] = coords as [number, number];
     if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
-    lastFitRideKey.current = target === 'pickup'
+    droppedRideKey.current = target === 'pickup'
       ? `${lat},${lng}|${dropoffLat ?? ''},${dropoffLng ?? ''}`
       : `${pickupLat ?? ''},${pickupLng ?? ''}|${lat},${lng}`;
     if (target === 'dropoff') lastDragCoordRef.current = { latitude: lat, longitude: lng };
@@ -895,6 +905,13 @@ function RideMapViewInner({
     dropoffLng,
   ]);
 
+  // Once the camera followed the driver of this ride it stays where it was when
+  // the follow ends (arrived, or the position is lost), not on the whole trip.
+  const followedRideKey = useRef('');
+  useEffect(() => {
+    if (cameraProfile) followedRideKey.current = rideKey;
+  }, [cameraProfile, rideKey]);
+
   // PR G — surface camera profile transitions so QA can see exactly
   // which zoom/pitch/bearing was applied for each rideStatus on the
   // client side. Fires only when the memo recomputes (i.e. status
@@ -931,6 +948,7 @@ function RideMapViewInner({
       <View
         style={{
           height,
+          alignSelf: 'stretch',
           backgroundColor: isDark ? darkColors.background.tertiary : colors.neutral[100],
           justifyContent: 'center',
           alignItems: 'center',
@@ -943,7 +961,7 @@ function RideMapViewInner({
   }
 
   return (
-    <View style={fullscreen ? { flex: 1 } : { height, borderRadius: 12, overflow: 'hidden' }} accessibilityLabel={t('map.ride_map')}>
+    <View style={fullscreen ? { flex: 1 } : { height, alignSelf: 'stretch', borderRadius: 12, overflow: 'hidden' }} accessibilityLabel={t('map.ride_map')}>
       <MapboxGL.MapView
         ref={mapRef}
         style={{ flex: 1 }}
@@ -1031,7 +1049,7 @@ function RideMapViewInner({
             camera defaults to HAVANA_CENTER (São Paulo). Once the cache
             resolves, `initialUserCenter` becomes non-null and the `key`
             changes, forcing the Camera to remount with the user's actual
-            position. After that, activeBounds takes over once pickup/
+            position. After that, boundsCamera takes over once pickup/
             dropoff/driver are known and bounds are computed. */}
         <MapboxGL.Camera
           ref={cameraRef}
@@ -1054,29 +1072,11 @@ function RideMapViewInner({
                 animationDuration: 1500,
                 animationMode: 'flyTo',
               }
-            : cameraProfile && !userOverride
-              ? cameraProfile
-              : activeBounds
-                ? {
-                    bounds: {
-                      ne: activeBounds.ne,
-                      sw: activeBounds.sw,
-                      // BUG-231: tighter padding so the route fills more of
-                      // the viewport. Combined with bounds excluding driver
-                      // position (which could be 8+ km away), the rider
-                      // sees the pickup→dropoff trip clearly.
-                      paddingTop: 60,
-                      paddingRight: 60,
-                      paddingBottom: 60,
-                      paddingLeft: 60,
-                    },
-                    // BUG-231 v2: NO minZoomLevel — was blocking the user
-                    // from zooming out. Only cap max so we don't fly to
-                    // building-level when bounds are tiny.
-                    maxZoomLevel: 16,
-                    animationDuration: 500,
-                  }
-                : {})}
+            : cameraProfile
+              // A finger on the map pauses the follow; it does not send the
+              // camera to the whole trip.
+              ? (userOverride ? {} : cameraProfile)
+              : (rideKey !== followedRideKey.current && boundsCamera) || {})}
         />
 
         {/* The rider on their own map. Until now the app drew the rider's
