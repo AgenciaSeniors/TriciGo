@@ -22,6 +22,25 @@ import {
 } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
+// The home tab stays mounted while the driver is on another one: `tab.focused` says which is in front.
+const tab = vi.hoisted(() => ({ focused: true, changed: new Set<() => void>() }));
+vi.mock('expo-router', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('expo-router')>();
+  const { useEffect } = await import('react');
+  return {
+    ...actual,
+    useFocusEffect: (effect: () => void | (() => void)) => useEffect(() => {
+      let cleanup: void | (() => void);
+      const run = () => {
+        if (typeof cleanup === 'function') cleanup();
+        cleanup = tab.focused ? effect() : undefined;
+      };
+      run();
+      tab.changed.add(run);
+      return () => { tab.changed.delete(run); if (typeof cleanup === 'function') cleanup(); };
+    }, [effect]),
+  };
+});
 vi.mock('@react-native-community/netinfo', () => ({
   default: { addEventListener: vi.fn(() => vi.fn()), fetch: vi.fn(async () => ({ isConnected: true })) },
 }));
@@ -154,6 +173,18 @@ async function reopen(screen: { unmount: () => Promise<void> }, who: () => void 
   await settle();
   return next;
 }
+/** The driver leaves the app, or comes back to it. The timers go on: the location service keeps the app alive. */
+async function appInFront(inFront: boolean): Promise<void> {
+  await act(async () => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (inFront ? 'visible' : 'hidden') });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await settle();
+}
+async function homeTabInFront(inFront: boolean): Promise<void> {
+  await act(async () => { tab.focused = inFront; for (const run of [...tab.changed]) run(); });
+  await settle();
+}
 async function openTrip(overrides: Partial<Ride> = {}) {
   server = ride(overrides);
   const screen = await renderScreen(App);
@@ -188,6 +219,8 @@ beforeEach(async () => {
   await __resetPendingTripStep();
   useDriverRideStore.setState(useDriverRideStore.getInitialState(), true);
   signIn();
+  tab.focused = true;
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/driver_heartbeat', () => json(null));
   backend.onPath('/rest/v1/rides', (req) => {
@@ -478,5 +511,174 @@ describe('a trip that did not end in a charge says its own notice, once', () => 
     vi.mocked(Toast.show).mockClear();
     await reopen(first);
     expect(Toast.show).not.toHaveBeenCalled();
+  });
+});
+
+describe('told means seen: cross-review round 1', () => {
+  const RIDE_B = '88888888-8888-4888-8888-888888888888';
+  /** Several rides on the server, by id. */
+  function serveRides(rides: Record<string, Ride>): void {
+    backend.onPath('/rest/v1/rides', (req) => {
+      if (offline) throw new TypeError('Network request failed');
+      if (req.path.includes('driver_id=eq.')) {
+        const active = Object.values(rides).filter((r) => ['accepted', 'in_progress'].includes(r.status) && r.driver_id === DRIVER_ID);
+        return active.length ? restRowsResponse(req, active) : emptyRestResponse(req);
+      }
+      const row = Object.values(rides).find((r) => req.path.includes(r.id));
+      return row ? restRowsResponse(req, [row]) : emptyRestResponse(req);
+    });
+  }
+
+  it('F1: found out in the background and closed there, the summary shows when the app opens again, once', async () => {
+    const first = await openTrip();
+    await finishWithLostAnswer();
+    await appInFront(false);
+    offline = false;
+    await advance(10_000);
+    expect(useDriverRideStore.getState().activeTrip?.status).toBe('completed');
+
+    await first.unmount();
+    await appInFront(true);
+    summaries = 0;
+    const second = await reopen({ unmount: async () => {} });
+    expect(summaryOnScreen()).toBe(true);
+    expect(screenText()).toMatch(/2[.,\s]?974/);
+    expect(summaries).toBe(1);
+    await reopen(second);
+    expect(summaryOnScreen()).toBe(false);
+  });
+
+  it('F1: found out in the background, seen on coming back: not shown again', async () => {
+    const first = await openTrip();
+    await finishWithLostAnswer();
+    await appInFront(false);
+    offline = false;
+    await advance(10_000);
+    await appInFront(true);
+    expect(summaryOnScreen()).toBe(true);
+    await reopen(first);
+    await advance(35_000);
+    expect(summaryOnScreen()).toBe(false);
+  });
+
+  it('F1: with another tab in front the summary is not seen yet either', async () => {
+    const first = await openTrip();
+    await finishWithLostAnswer();
+    await homeTabInFront(false);
+    offline = false;
+    await advance(10_000);
+    expect(useDriverRideStore.getState().activeTrip?.status).toBe('completed');
+    await first.unmount();
+    tab.focused = true;
+    const second = await reopen({ unmount: async () => {} });
+    expect(summaryOnScreen()).toBe(true);
+    await reopen(second);
+    expect(summaryOnScreen()).toBe(false);
+  });
+
+  it('a notice waits for the driver too: canceled in the background, it is said on coming back, once', async () => {
+    const first = await openTrip();
+    await appInFront(false);
+    server = ride({ status: 'canceled', canceled_by: RIDER_ID, version: 6 } as Partial<Ride>);
+    await advance(10_000);
+    // The ride is off the screen at once; nobody is there to read why.
+    expect(useDriverRideStore.getState().activeTrip).toBeNull();
+    expect(notices()).toEqual([]);
+    await appInFront(true);
+    expect(notices()).toEqual([PASSENGER_CANCELED]);
+    await reopen(first);
+    expect(notices()).toHaveLength(1);
+  });
+
+  it('F2: another ride assigned before the app opened again: both summaries, each with its amount, once', async () => {
+    const first = await openTrip();
+    await finishWithLostAnswer();
+    offline = false;
+    const rides: Record<string, Ride> = {
+      a: server!,
+      b: ride({ id: RIDE_B, status: 'in_progress', version: 20 } as Partial<Ride>),
+    };
+    serveRides(rides);
+    const second = await reopen(first);
+    // The ride going on comes first.
+    expect(useDriverRideStore.getState().activeTrip).toMatchObject({ id: RIDE_B, status: 'in_progress' });
+    expect(summaries).toBe(0);
+
+    rides.b = ride({ ...CHARGED, id: RIDE_B, final_fare_cup: 1555, version: 21 } as Partial<Ride>);
+    await advance(6_000);
+    await settle();
+    expect(summaryOnScreen()).toBe(true);
+    expect(screenText()).toMatch(/1[.,\s]?555/);
+    await press(getButton(CLOSE));
+    await settle();
+    expect(summaryOnScreen()).toBe(true);
+    expect(screenText()).toMatch(/2[.,\s]?974/);
+    expect(summaries).toBe(2);
+    await press(getButton(CLOSE));
+    await settle();
+    expect(summaryOnScreen()).toBe(false);
+    await reopen(second);
+    await advance(35_000);
+    expect(summaries).toBe(2);
+  });
+
+  it('F2: two charged rides he never saw: one after the other, in the order they were driven', async () => {
+    const first = await openTrip();
+    await finishWithLostAnswer();
+    offline = false;
+    const rides: Record<string, Ride> = { a: server!, b: ride({ id: RIDE_B, status: 'in_progress', version: 20 } as Partial<Ride>) };
+    serveRides(rides);
+    const second = await reopen(first);
+    expect(useDriverRideStore.getState().activeTrip?.id).toBe(RIDE_B);
+    await second.unmount();
+    rides.b = ride({ ...CHARGED, id: RIDE_B, final_fare_cup: 1555, version: 21 } as Partial<Ride>);
+    await reopen({ unmount: async () => {} });
+    expect(screenText()).toMatch(/2[.,\s]?974/);
+    await press(getButton(CLOSE));
+    await settle();
+    expect(screenText()).toMatch(/1[.,\s]?555/);
+    await press(getButton(CLOSE));
+    await settle();
+    expect(summaryOnScreen()).toBe(false);
+    expect(summaries).toBe(2);
+  });
+
+  it('F2: support replaces the charged ride while the app is open: its summary comes after the next one', async () => {
+    await openTrip();
+    await finishWithLostAnswer();
+    const rides: Record<string, Ride> = { a: server!, b: ride({ id: RIDE_B, status: 'in_progress', version: 20 } as Partial<Ride>) };
+    serveRides(rides);
+    offline = false;
+    await advance(6_000);
+    await settle();
+    expect(useDriverRideStore.getState().activeTrip?.id).toBe(RIDE_B);
+    rides.b = ride({ ...CHARGED, id: RIDE_B, final_fare_cup: 1555, version: 21 } as Partial<Ride>);
+    await advance(6_000);
+    await settle();
+    await press(getButton(CLOSE));
+    await settle();
+    expect(screenText()).toMatch(/2[.,\s]?974/);
+    expect(summaries).toBe(2);
+  });
+
+  it('a ride that left without a charge, replaced by another, says nothing after the other one', async () => {
+    // "El pasajero canceló el viaje" right after finishing the next ride would read as that one's.
+    const first = await openTrip();
+    const rides: Record<string, Ride> = {
+      a: ride({ status: 'canceled', canceled_by: RIDER_ID, version: 6 } as Partial<Ride>),
+      b: ride({ id: RIDE_B, status: 'in_progress', version: 20 } as Partial<Ride>),
+    };
+    serveRides(rides);
+    const second = await reopen(first);
+    rides.b = ride({ ...CHARGED, id: RIDE_B, version: 21 } as Partial<Ride>);
+    await advance(6_000);
+    await settle();
+    vi.mocked(Toast.show).mockClear();
+    await press(getButton(CLOSE));
+    await advance(35_000);
+    expect(Toast.show).not.toHaveBeenCalled();
+    await reopen(second);
+    expect(Toast.show).not.toHaveBeenCalled();
+    expect(summaries).toBe(1);
   });
 });
