@@ -8,15 +8,25 @@ import { createRoot, type Root } from 'react-dom/client';
 
 type Pending = { resolve: (v: { duration_s: number; distance_m: number } | null) => void };
 const pending: Pending[] = [];
+/** The points each request asked for, in order. */
+const asked = vi.hoisted(() => [] as Array<Array<{ lat: number; lng: number }>>);
 
 vi.mock('@tricigo/utils', async (importOriginal) => {
   const real = await importOriginal<typeof import('@tricigo/utils')>();
   return {
     ...real,
-    fetchRoute: vi.fn(() => new Promise((resolve) => pending.push({ resolve }))),
+    fetchRoute: vi.fn((from: { lat: number; lng: number }, to: { lat: number; lng: number }) => {
+      asked.push([from, to]);
+      return new Promise((resolve) => pending.push({ resolve }));
+    }),
+    fetchMultiStopRoute: vi.fn((points: Array<{ lat: number; lng: number }>) => {
+      asked.push(points);
+      return new Promise((resolve) => pending.push({ resolve }));
+    }),
   };
 });
 
+import { polylineLengthM } from '@tricigo/utils';
 import { useETA } from '../useETA';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -35,6 +45,7 @@ let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
   pending.length = 0;
+  asked.length = 0;
   latest = null;
   container = document.createElement('div');
   root = createRoot(container);
@@ -131,5 +142,86 @@ describe('useETA tags its minutes with the leg', () => {
     await flush();
     expect(latest?.etaMinutes).toBe(9);
     expect(latest?.etaPhase).toBe('dropoff');
+  });
+});
+
+// TG-71, seen on 10-12 on the simulator: the rider added a stop, the bar and the
+// distance left went through it, and the minutes went on straight to the dropoff.
+const stop = { latitude: 23.1267, longitude: -82.3497 };
+const latLng = (p: { latitude: number; longitude: number }) => ({ lat: p.latitude, lng: p.longitude });
+type StopProps = {
+  stops?: Array<typeof stop>;
+  rideStatus?: string;
+  withDriver?: boolean;
+  estimatedDurationS?: number;
+};
+function ProbeWithStops({ stops, rideStatus = 'in_progress', withDriver = true, estimatedDurationS }: StopProps) {
+  latest = useETA({
+    driverLocation: withDriver ? driver : null,
+    pickupLocation: pickup,
+    dropoffLocation: dropoff,
+    rideStatus,
+    estimatedDurationS,
+    stopsOnTheWay: stops,
+  });
+  return null;
+}
+const show = (props: StopProps) => act(() => root.render(React.createElement(ProbeWithStops, props)));
+const throughStop = [latLng(driver), latLng(stop), latLng(dropoff)];
+
+describe('useETA counts the stops on the way', () => {
+  it('a stop added mid-trip is asked for at once, without moving, and tagged', async () => {
+    show({ stops: [] });
+    pending[0]!.resolve({ duration_s: 600, distance_m: 2700 });
+    await flush();
+    expect(latest?.etaMinutes).toBe(10);
+    expect(latest?.etaStops).toEqual([]);
+
+    show({ stops: [stop] });
+    expect(asked[1]).toEqual(throughStop);
+    pending[1]!.resolve({ duration_s: 1500, distance_m: 4900 });
+    await flush();
+    expect(latest?.etaMinutes).toBe(25);
+    expect(latest?.etaStops).toEqual([stop]);
+    expect(latest?.distanceRemainingM).toBe(4900);
+  });
+
+  it('a late answer without the stop does not replace it', async () => {
+    show({ stops: [] });
+    show({ stops: [stop] });
+    pending[1]!.resolve({ duration_s: 1500, distance_m: 4900 });
+    await flush();
+    pending[0]!.resolve({ duration_s: 600, distance_m: 2700 });
+    await flush();
+    expect(latest?.etaMinutes).toBe(25);
+    expect(latest?.etaStops).toEqual([stop]);
+  });
+
+  it('with no route, the guess goes through the stop', async () => {
+    show({ stops: [] });
+    pending[0]!.resolve(null);
+    await flush();
+    const direct = latest!.etaMinutes!;
+
+    show({ stops: [stop] });
+    pending[1]!.resolve(null);
+    await flush();
+    const km = (polylineLengthM([driver, stop, dropoff]) * 1.3) / 1000;
+    expect(latest?.etaMinutes).toBe(Math.round((km / 20) * 60));
+    expect(latest!.etaMinutes!).toBeGreaterThan(direct);
+    expect(latest?.etaStops).toEqual([stop]);
+  });
+
+  it('the way to the pickup goes through none', async () => {
+    show({ stops: [stop], rideStatus: 'driver_en_route' });
+    expect(asked).toEqual([[latLng(driver), latLng(pickup)]]);
+  });
+
+  it('without a driver position, the minutes are the ride\'s own, which the server counts with its stops', () => {
+    show({ stops: [], withDriver: false, estimatedDurationS: 600 });
+    expect(latest?.etaMinutes).toBe(10);
+    show({ stops: [stop], withDriver: false, estimatedDurationS: 1500 });
+    expect(latest?.etaMinutes).toBe(25);
+    expect(latest?.etaStops).toEqual([stop]);
   });
 });

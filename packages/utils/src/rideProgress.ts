@@ -29,10 +29,12 @@ export function rideEtaPhase(status: string | null | undefined): RideEtaPhase | 
   return null;
 }
 
-/** Minutes from one source, tagged with the leg they were measured for. */
+/** Minutes from one source, tagged with what they were measured for. */
 export interface PhasedEta {
   phase: RideEtaPhase | null;
   minutes: number | null;
+  /** The stops they were measured through, in visit order. Left out: none. */
+  stops?: ReadonlyArray<GeoPoint>;
 }
 
 /**
@@ -40,15 +42,22 @@ export interface PhasedEta {
  * that was measured for the status's leg. A source measured for another leg is
  * skipped: right after "Llegó" the Mapbox route still holds the minutes to the
  * pickup, and while the driver waits at the pickup it measures the whole trip.
+ *
+ * Minutes to the dropoff also have to go through every stop on the way
+ * (stopsAhead): after the rider added one, the bar and the distance left counted
+ * it and the minutes did not. The stops come after the pickup, so the wait for
+ * the driver has none.
  */
 export function pickRideEtaMinutes(
   status: string | null | undefined,
   sources: ReadonlyArray<PhasedEta | null | undefined>,
+  stopsOnTheWay: ReadonlyArray<GeoPoint> = [],
 ): number | null {
   const phase = rideEtaPhase(status);
   if (!phase) return null;
   for (const source of sources) {
     if (!source || source.phase !== phase) continue;
+    if (phase === 'dropoff' && !routeVisitsStops(source.stops ?? [], stopsOnTheWay)) continue;
     const { minutes } = source;
     if (typeof minutes === 'number' && Number.isFinite(minutes) && minutes >= 0) return minutes;
   }
@@ -192,38 +201,59 @@ function sliceRoute(route: ReadonlyArray<GeoPoint>, fromM: number, toM: number):
 const LEG_MATCH_M = 50;
 
 /**
- * Meters of the route behind the driver. The stops say which leg that is: the
- * driver is past the stops already left and not past the ones still pending.
- * On a trip that goes out to a stop and back along the same street, the
- * nearest point alone can be on the way back while the driver goes out.
+ * Where the driver and the pending stops are, in meters along the route. The
+ * stops say which leg the driver is on: past the ones already left and not past
+ * the ones still pending. On a trip that goes out to a stop and back along the
+ * same street, the nearest point alone can be on the way back while the driver
+ * goes out.
  */
-function metersAlongRoute(
+function locateOnRoute(
   driver: GeoPoint,
   route: ReadonlyArray<GeoPoint>,
   routeStops: ReadonlyArray<GeoPoint>,
   pendingStops: ReadonlyArray<GeoPoint>,
-): number {
+): { driverM: number; pendingM: number[] } {
   const nearest = projectPointOnPolyline(driver, route as GeoPoint[]);
-  if (routeStops.length === 0) return nearest.distanceAlongRouteM;
+  if (routeStops.length === 0) return { driverM: nearest.distanceAlongRouteM, pendingM: [] };
 
   // The stops still pending are the last ones of the route. Matched from the
   // end: a trip can stop twice at the same place.
+  const places = placeStopsOnRoute(route, routeStops);
+  const pendingM: number[] = new Array(pendingStops.length);
   let firstPending = routeStops.length;
   for (let k = pendingStops.length - 1; k >= 0; k--) {
     do firstPending--;
     while (firstPending > 0 && !sameStop(routeStops[firstPending]!, pendingStops[k]!));
+    pendingM[k] = places[firstPending]!;
   }
-  const places = placeStopsOnRoute(route, routeStops);
   const fromM = firstPending > 0 ? places[firstPending - 1]! : 0;
   const toM = firstPending < places.length ? places[firstPending]! : polylineLengthM(route);
   const leg = sliceRoute(route, fromM, toM);
-  if (leg.length < 2) return nearest.distanceAlongRouteM;
+  if (leg.length < 2) return { driverM: nearest.distanceAlongRouteM, pendingM };
 
   const onLeg = projectPointOnPolyline(driver, leg);
   const nearestM = haversineDistance(driver, nearest.projectedPoint);
   const legM = haversineDistance(driver, onLeg.projectedPoint);
   const onAnotherLeg = nearestM <= LEG_MATCH_M && legM - nearestM > LEG_MATCH_M;
-  return onAnotherLeg ? nearest.distanceAlongRouteM : fromM + onLeg.distanceAlongRouteM;
+  return { driverM: onAnotherLeg ? nearest.distanceAlongRouteM : fromM + onLeg.distanceAlongRouteM, pendingM };
+}
+
+/**
+ * The pending stops the driver still has to reach. A driver can go past one and
+ * forget to mark it: the bar goes on after it, and minutes measured back to it
+ * would contradict the bar. Without a route through them, all are ahead.
+ */
+export function stopsAhead(
+  driver: GeoPoint | null | undefined,
+  route: TripRoute | null | undefined,
+  pendingStops: GeoPoint[],
+): GeoPoint[] {
+  if (!driver || !route || route.coordinates.length < 2 || pendingStops.length === 0) return pendingStops;
+  if (!routeVisitsStops(route.stops, pendingStops)) return pendingStops;
+  const { driverM, pendingM } = locateOnRoute(driver, route.coordinates, route.stops, pendingStops);
+  // One meter of slack: at the stop, the two places are the same point.
+  const ahead = pendingStops.filter((_, k) => pendingM[k]! >= driverM - 1);
+  return ahead.length === pendingStops.length ? pendingStops : ahead;
 }
 
 export interface TripProgressInput {
@@ -317,7 +347,7 @@ export function estimateTripProgress(input: TripProgressInput): TripProgressEsti
   if (route && lengthM != null) {
     const routeStops = input.routeStops;
     const visitsStops = !routeStops || routeVisitsStops(routeStops, stops);
-    const alongM = Math.min(lengthM, Math.max(0, metersAlongRoute(driver, route, visitsStops ? routeStops ?? [] : [], stops)));
+    const alongM = Math.min(lengthM, Math.max(0, locateOnRoute(driver, route, visitsStops ? routeStops ?? [] : [], stops).driverM));
     routeFraction = lengthM > 0 ? alongM / lengthM : null;
     if (visitsStops) remainingM = lengthM - alongM;
   }

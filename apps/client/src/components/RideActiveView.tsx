@@ -54,7 +54,7 @@ import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
 import { useMapDetail } from '@/hooks/useMapDetail';
 import type { GeoPoint, RideEtaPhase, TripRoute } from '@tricigo/utils';
 import { getRouteETA } from '@/services/mapbox.service';
-import { pickRideEtaMinutes, pickTripRoute, rideEtaPhase, sameStops } from '@tricigo/utils';
+import { pickRideEtaMinutes, pickTripRoute, rideEtaPhase, sameStops, stopsAhead } from '@tricigo/utils';
 import { rideFlowContentEndPadding } from '@/lib/rideFlowLayout';
 
 /** The status title is the panel's second child (index 1); see the ScrollView below. */
@@ -199,12 +199,19 @@ export function RideActiveView() {
     activeRide?.pickup_location ?? null,
     activeRide?.status ?? null,
   );
-  const { etaMinutes, etaPhase, isCalculating } = useETA({
+  // The minutes count the stops the bar counts: not one the driver went past
+  // without marking it (TG-71).
+  const etaWaypointPoints = useMemo(
+    () => stopsAhead(driverPosition, tripRoute, pendingWaypointPoints),
+    [driverPosition, tripRoute, pendingWaypointPoints],
+  );
+  const { etaMinutes, etaPhase, etaStops, isCalculating } = useETA({
     driverLocation: driverPosition,
     pickupLocation: activeRide?.pickup_location ?? null,
     dropoffLocation: activeRide?.dropoff_location ?? null,
     rideStatus: activeRide?.status ?? null,
     estimatedDurationS: activeRide?.estimated_duration_s,
+    stopsOnTheWay: etaWaypointPoints,
   });
 
   // Arrival banner states
@@ -241,8 +248,9 @@ export function RideActiveView() {
 
   // INFRA-2: Mapbox Directions route ETA (more accurate than haversine).
   // TG-71: tagged with the leg it measured, so a figure for the pickup is never
-  // shown once the driver arrived, nor the trip's own duration as the wait.
-  const [routeETA, setRouteETA] = useState<{ durationMinutes: number; distanceKm: number; phase: RideEtaPhase } | null>(null);
+  // shown once the driver arrived, nor the trip's own duration as the wait. And
+  // with the stops it went through, so one measured before a stop was added goes.
+  const [routeETA, setRouteETA] = useState<{ durationMinutes: number; distanceKm: number; phase: RideEtaPhase; stops: GeoPoint[] } | null>(null);
   // Latest-wins guard: getRouteETA fires on every driverPosition change, so a
   // slow older request could resolve after a newer one and overwrite a fresher
   // ETA. Only the most recent request may set state.
@@ -263,20 +271,24 @@ export function RideActiveView() {
       ? { lat: activeRide.pickup_location?.latitude ?? 0, lng: activeRide.pickup_location?.longitude ?? 0 }
       : { lat: activeRide.dropoff_location?.latitude ?? 0, lng: activeRide.dropoff_location?.longitude ?? 0 };
 
+    const stops = phase === 'dropoff' ? etaWaypointPoints : [];
+
     getRouteETA(
       { lat: driverPosition.latitude, lng: driverPosition.longitude },
       target,
+      stops.map((s) => ({ lat: s.latitude, lng: s.longitude })),
     ).then((result) => {
-      if (etaReqIdRef.current === reqId && result) setRouteETA({ ...result, phase });
+      if (etaReqIdRef.current === reqId && result) setRouteETA({ ...result, phase, stops });
     });
-  }, [driverPosition?.latitude, driverPosition?.longitude, activeRide?.status]);
+  }, [driverPosition?.latitude, driverPosition?.longitude, activeRide?.status, etaWaypointPoints]);
 
   // One arrival figure per status (TG-71): Mapbox first, then the useETA hook,
-  // each only when it measured this status's leg. None once the driver arrived.
+  // each only when it measured this status's leg, through the stops on the
+  // way. None once the driver arrived.
   const displayEtaMinutes = pickRideEtaMinutes(activeRide?.status, [
-    routeETA ? { phase: routeETA.phase, minutes: routeETA.durationMinutes } : null,
-    { phase: etaPhase, minutes: etaMinutes },
-  ]);
+    routeETA ? { phase: routeETA.phase, minutes: routeETA.durationMinutes, stops: routeETA.stops } : null,
+    { phase: etaPhase, minutes: etaMinutes, stops: etaStops },
+  ], etaWaypointPoints);
   const displayDistanceKm = (routeETA && routeETA.phase === rideEtaPhase(activeRide?.status) ? routeETA.distanceKm : null) ?? (
     driverPosition && activeRide?.pickup_location
       ? (haversineDistance(driverPosition, activeRide.pickup_location) / 1000)

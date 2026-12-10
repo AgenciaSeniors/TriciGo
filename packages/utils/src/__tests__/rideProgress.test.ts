@@ -8,6 +8,7 @@ import {
   rideEtaPhase,
   routeVisitsStops,
   sameStops,
+  stopsAhead,
   type TripRoute,
 } from '../rideProgress';
 
@@ -66,6 +67,23 @@ describe('pickRideEtaMinutes', () => {
     ];
     expect(pickRideEtaMinutes('accepted', bad)).toBeNull();
     expect(pickRideEtaMinutes('accepted', [...bad, { phase: 'pickup', minutes: 0 }])).toBe(0);
+  });
+
+  it('skips minutes to the dropoff that do not count a stop still pending', () => {
+    // Seen on 10-12: a stop added mid-trip moved the bar, and the minutes stayed at 10.
+    const direct = { phase: 'dropoff' as const, minutes: 10, stops: [] };
+    const viaStop = { phase: 'dropoff' as const, minutes: 25, stops: [point(4)] };
+    expect(pickRideEtaMinutes('in_progress', [direct, viaStop], [point(4)])).toBe(25);
+    expect(pickRideEtaMinutes('in_progress', [direct], [point(4)])).toBeNull();
+    // A source that does not say which stops it went through counted none.
+    expect(pickRideEtaMinutes('in_progress', [{ phase: 'dropoff', minutes: 10 }], [point(4)])).toBeNull();
+    // Measured before the driver left the first stop: it still goes through the second.
+    expect(pickRideEtaMinutes('in_progress', [{ ...viaStop, stops: [point(4), point(6)] }], [point(6)])).toBe(25);
+    expect(pickRideEtaMinutes('in_progress', [viaStop], [])).toBe(25);
+  });
+
+  it('the wait for the driver has no stops: the pending ones are after the pickup', () => {
+    expect(pickRideEtaMinutes('driver_en_route', [{ phase: 'pickup', minutes: 4 }], [point(4)])).toBe(4);
   });
 });
 
@@ -377,5 +395,34 @@ describe('a trip out to a stop and back along the same street (TG-71, third revi
     expect(at(off(point(2), 10, 0), stops.slice(1))).toBeCloseTo(2 * legM, -2);
     expect(at(off(north(3.5), -10, 0), stops.slice(2))).toBeCloseTo(4.5 * legM, -2);
     expect(at(off(north(2), -10, 0), [])).toBeCloseTo(6 * legM, -2);
+  });
+
+  describe('stopsAhead', () => {
+    const route: TripRoute = { coordinates: PLANNED, stops: [point(4), point(6)] };
+
+    it('leaves out the ones the driver drove past, as the bar does', () => {
+      const pending = route.stops;
+      expect(stopsAhead(point(2), route, pending)).toBe(pending);
+      expect(stopsAhead(point(4), route, pending)).toBe(pending); // at the stop
+      expect(stopsAhead(point(5), route, pending)).toEqual([point(6)]);
+      expect(stopsAhead(point(7), route, pending)).toEqual([]);
+      // The first one was left and marked: the second one is the next.
+      expect(stopsAhead(point(5), route, [point(6)])).toEqual([point(6)]);
+    });
+
+    it('on a street driven out and back, the stop at its end is still ahead', () => {
+      const outAndBack: TripRoute = { coordinates: [point(0), point(4), point(1)], stops: [point(4)] };
+      for (let i = 0; i <= 4; i += 0.5) {
+        expect(stopsAhead(off(point(i), 10, 0), outAndBack, [point(4)]), `at ${i}`).toEqual([point(4)]);
+      }
+    });
+
+    it('without a route through them, all of them are ahead', () => {
+      const pending = [point(4)];
+      expect(stopsAhead(point(7), null, pending)).toBe(pending);
+      expect(stopsAhead(point(7), { coordinates: PLANNED, stops: [] }, pending)).toBe(pending);
+      expect(stopsAhead(null, route, pending)).toBe(pending);
+      expect(stopsAhead(point(7), { coordinates: [point(7)], stops: pending }, pending)).toBe(pending);
+    });
   });
 });
