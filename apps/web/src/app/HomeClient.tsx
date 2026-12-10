@@ -2,7 +2,7 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { HOME_FAQS } from '@/lib/home-faq';
 
 /* ── SVG Icons for Features ── */

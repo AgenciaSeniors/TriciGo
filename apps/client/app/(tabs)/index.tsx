@@ -22,7 +22,7 @@ import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete, isTooC
 import { lastRideReturnTarget } from '@/lib/returnSuggestion';
 import * as Notifications from 'expo-notifications';
 import { useTranslation } from '@tricigo/i18n';
-import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, blogService, type BlogPost, announcementService, type HomeAnnouncement, exchangeRateService, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
+import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, blogService, type BlogPost, announcementService, type HomeAnnouncement, exchangeRateService, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService, serverNowMs } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { isSelectedFarePending, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { useNotificationStore } from '@/stores/notification.store';
@@ -5578,7 +5578,8 @@ function SearchingView() {
     }
     const expiresMs = new Date(offerStats.earliest_expires_at).getTime();
     const tick = () => {
-      const remaining = Math.max(0, Math.ceil((expiresMs - Date.now()) / 1000));
+      // expires_at is the server's time: compare it with the server's clock (R9-04).
+      const remaining = Math.max(0, Math.ceil((expiresMs - serverNowMs()) / 1000));
       setOfferSecondsLeft(remaining);
     };
     tick();

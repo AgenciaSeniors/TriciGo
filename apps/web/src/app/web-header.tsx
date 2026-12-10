@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import Image from 'next/image';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { getSupabaseClient, notificationService, useFeatureFlag } from '@tricigo/api';
 import { realEmail } from '@tricigo/utils';
 import type { User } from '@supabase/supabase-js';

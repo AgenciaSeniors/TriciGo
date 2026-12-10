@@ -23,6 +23,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { advance, getButton, queryAllButtons, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import HomeScreen from '../../../app/(tabs)/index';
@@ -145,6 +146,20 @@ describe('the rider waits for a driver', () => {
     offerStats = { ...offerStats, pending_count: 0, earliest_expires_at: null };
     await waitSeconds(4);
     expect(screenText()).not.toMatch(/conductor(es)? evaluando/);
+  }, 60_000);
+
+  it('counts the offer down with the server\'s clock on a phone set an hour ahead (R9-04)', async () => {
+    const serverNow = Date.now() - 60 * 60_000;
+    noteServerDate(new Date(serverNow).toUTCString(), Date.now());
+    try {
+      useRideStore.setState({ activeRide: { ...RIDE, created_at: new Date(serverNow).toISOString() } as never });
+      offerStats = { ...offerStats, pending_count: 1, earliest_expires_at: new Date(serverNow + 52_000).toISOString() };
+      await renderScreen(HomeScreen);
+      await waitSeconds(5);
+      expect(screenText()).toMatch(/1 conductor evaluando · 4\d s para responder/);
+    } finally {
+      resetServerClock();
+    }
   }, 60_000);
 
   it('after 3 minutes "Pide ayuda" sits with "Cancelar viaje", out of the scrolled content', async () => {

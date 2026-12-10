@@ -17,7 +17,7 @@ import {
   otpResendSeconds,
   withoutCubanCode,
 } from '@tricigo/utils';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { useAuth } from '../providers';
 import { otpWaitText } from '@/lib/otpWaitText';
 import { loginHref, peekReturnTo, pendingProfileStep, popReturnTo } from '@/lib/loginReturn';

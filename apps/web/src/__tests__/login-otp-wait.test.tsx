@@ -23,7 +23,7 @@ vi.mock('@tricigo/api', () => ({
 }));
 
 // t(key, options) without the defaultValue and the namespace, so the assertions see the key and its values.
-vi.mock('@tricigo/i18n', () => ({
+vi.mock('@tricigo/i18n/web', () => ({
   useTranslation: () => ({
     t: (key: string, options?: Record<string, unknown>) => {
       const { defaultValue: _default, ns: _ns, ...values } = options ?? {};

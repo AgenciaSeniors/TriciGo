@@ -7,7 +7,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { rideService } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { formatTRC, splitAmountTrc } from '@tricigo/utils';
 import type { SplitInvite } from '@tricigo/types';
 import { useShownAddress } from '@/lib/useShownAddress';
