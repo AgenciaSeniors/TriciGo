@@ -255,7 +255,7 @@ describe('/recargar', () => {
   ])('back with status=%s and the payment %s', async (status, result, text) => {
     onResult(() => json(result));
     openAt(`/recargar?status=${status}&intent=${INTENT}`);
-    await open();
+    await renderScreen(RechargePage);
     await waitFor(() => expect(screenText()).toContain(text));
     if (result !== 'credited') expect(screenText()).not.toContain('La recarga se acreditó.');
     // The form to pay again is there, except while the decline can still turn into a payment.
