@@ -67,6 +67,7 @@ vi.mock('@/hooks/useDriverPosition', async () => {
       position: React.useSyncExternalStore(subscribe, () => driver.current),
       isCached: false,
       cachedAt: null,
+      isStale: false,
     }),
     useDriverPosition: () => driver.current,
   };
