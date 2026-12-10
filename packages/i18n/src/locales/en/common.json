@@ -836,6 +836,7 @@
     "add": "Add",
     "trusted_contacts": "Trusted contacts",
     "trusted_contacts_hint": "Add the people who should get an SMS if you activate the SOS.",
+    "trusted_contacts_load_error": "We couldn't load your contacts. Check your connection and try again.",
     "add_contact_button": "Add contact",
     "safety_tips": "Safety tips",
     "safety_tip_1": "Always verify the vehicle plate before boarding",
