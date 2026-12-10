@@ -53,7 +53,7 @@ const LEDGER_TYPE_LABELS: Record<string, string> = {
   quota_recharge: 'Recarga de cuota',
 };
 function ledgerTypeLabel(type: string): string {
-  return LEDGER_TYPE_LABELS[type] ?? type.replace(/_/g, ' ');
+  return LEDGER_TYPE_LABELS[type] ?? 'Otro';
 }
 
 export default function WalletPage() {
