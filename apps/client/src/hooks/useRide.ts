@@ -3,13 +3,13 @@ import i18next from 'i18next';
 import Toast from 'react-native-toast-message';
 import { rideService, walletService, corporateService, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug } from '@tricigo/types';
-import { trackEvent, getErrorMessage, logger, mapLogger, deliveryVehicleToSlug, haversineDistance, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba, normalizeRecipientPhone, deliveryAmount, deliveryDetailsErrorText } from '@tricigo/utils';
+import { trackEvent, getErrorMessage, logger, mapLogger, haversineDistance, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba, normalizeRecipientPhone, deliveryAmount, deliveryDetailsErrorText } from '@tricigo/utils';
 import { isDeliveryDraftComplete } from '@/lib/bookingCta';
 import { promoNeedsRevalidation } from '@/lib/promoRefresh';
 import { RIDE_CONFIG } from '@/config/ride';
 import { recentAddressService } from '@/services/recentAddresses';
 import { useAuthStore } from '@/stores/auth.store';
-import { isSelectedFarePending, selectedFareSlug, useRideStore } from '@/stores/ride.store';
+import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { isMotoDeportivaRequestable, useMotoDeportivaStore } from '@/hooks/useMotoDeportivaStatus';
 import { muteCancelAnnouncementFor } from '@/hooks/rideStatusEffects';
 import { startRideWatcher } from '@/hooks/rideWatcher';
@@ -43,20 +43,6 @@ export function useRideInit() {
 /** Numbers each fare request, across every mount of the hook: only the newest may write. */
 let fareRequestSeq = 0;
 
-type RideDraft = ReturnType<typeof useRideStore.getState>['draft'];
-
-/** The stops that count for the price: the ones with a place chosen. */
-function pricedStops(d: RideDraft) {
-  return d.waypoints.flatMap((w) => (w.location && w.address !== '' ? [w.location] : []));
-}
-
-/** The trip a price belongs to. Two drafts with the same text cost the same. */
-function fareRouteOf(d: RideDraft): string {
-  return [d.pickup?.location, ...pricedStops(d), d.dropoff?.location]
-    .map((p) => (p ? `${p.latitude},${p.longitude}` : ''))
-    .join('|');
-}
-
 /**
  * Ride actions for the customer flow.
  */
@@ -77,12 +63,13 @@ export function useRideActions() {
 
   const {
     draft,
-    setFareEstimate,
     setActiveRide,
     setFlowStep,
     setLoading,
-    setAllFareEstimates,
+    setFare,
+    dropFares,
     setPendingFares,
+    clearFares,
     setError,
     setPromoResult,
     setPartnerDiscount,
@@ -119,11 +106,9 @@ export function useRideActions() {
 
     // No price comes for such a trip: neither the shown ones nor the ones still
     // on their way belong to it.
-    const clearFares = () => {
+    const noFares = () => {
       fareRequestSeq += 1;
-      setFareEstimate(null);
-      setAllFareEstimates(null);
-      setPendingFares([]);
+      clearFares();
     };
 
     // QA R5-05: a point outside Cuba has no route and no price. Say so now,
@@ -133,7 +118,7 @@ export function useRideActions() {
       const pickupOut = !isLocationInCuba(draft.pickup.location.latitude, draft.pickup.location.longitude);
       const dropoffOut = !isLocationInCuba(draft.dropoff.location.latitude, draft.dropoff.location.longitude);
       if (pickupOut || dropoffOut) {
-        clearFares();
+        noFares();
         setError(
           pickupOut
             ? i18next.t('rider:ride.out_of_area_pickup_msg', {
@@ -159,7 +144,7 @@ export function useRideActions() {
     // cleared: the cards and the button showed them for a trip with no price.
     const dist = haversineDistance(draft.pickup.location, draft.dropoff.location);
     if (dist < RIDE_CONFIG.MIN_DISTANCE_M) {
-      clearFares();
+      noFares();
       setError(null);
       return;
     }
@@ -189,9 +174,8 @@ export function useRideActions() {
     if (isMotoDeportivaRequestable()) allSlugs.push('moto_deportiva');
     const otherSlugs = allSlugs.filter((s) => s !== primarySlug);
 
-    // No primary estimate means the route changed: the cards load again instead
-    // of showing the previous route's prices. A re-price of the same route keeps them.
-    if (!useRideStore.getState().fareEstimate) setAllFareEstimates(null);
+    // Any price still in the store is this trip's: another trip drops them
+    // (ride.store withTrip). Pricing the same one again keeps them meanwhile.
     setPendingFares([primarySlug, ...otherSlugs]);
     setError(null);
 
@@ -228,21 +212,12 @@ export function useRideActions() {
 
     // Pricing the same trip again keeps each old price until the new one lands.
     // One answer proves the connection works: from then on, a vehicle that could
-    // not be priced again loses its old price, selected or not, so it cannot be
-    // requested at it. The old prices stay when nothing answers (no connection),
-    // and the vehicle the request was for keeps its own until it expires.
+    // not be priced again loses its old price, chosen later or not, so it cannot
+    // be requested at it. The old prices stay when nothing answers (no
+    // connection), and the vehicle the request was for keeps its own while it is
+    // selected: confirmRide refuses a price older than FARE_ESTIMATE_TTL_MS.
     let answered = false;
     const failed = new Set<ServiceTypeSlug>();
-    const dropFailedFares = () => {
-      if (!answered || failed.size === 0) return;
-      const { allFareEstimates, draft: now } = useRideStore.getState();
-      if (allFareEstimates) {
-        const kept = { ...allFareEstimates };
-        failed.forEach((slug) => { delete kept[slug]; });
-        setAllFareEstimates(kept);
-      }
-      if (failed.has(selectedFareSlug(now))) setFareEstimate(null);
-    };
 
     // The singular estimate, the error and the button follow the vehicle
     // selected when each answer lands: the rider may have changed it meanwhile.
@@ -257,18 +232,15 @@ export function useRideActions() {
           waypoints: stops.length > 0 ? stops : undefined,
         });
         if (!isCurrent()) return;
-        setAllFareEstimates({ ...useRideStore.getState().allFareEstimates, [slug]: est });
-        if (isSelected(slug)) {
-          setFareEstimate(est);
-          previewPartnerDiscount(est);
-        }
+        setFare(slug, est);
+        if (isSelected(slug)) previewPartnerDiscount(est);
         answered = true;
-        dropFailedFares();
+        if (failed.size > 0) dropFares([...failed]);
       } catch (err) {
         if (!isCurrent()) return;
         if (isSelected(slug)) setError(getErrorMessage(err));
-        if (slug !== primarySlug) failed.add(slug);
-        dropFailedFares();
+        if (slug !== primarySlug || !isSelected(slug)) failed.add(slug);
+        if (answered) dropFares([...failed]);
       } finally {
         if (seq === fareRequestSeq) {
           setPendingFares(useRideStore.getState().pendingFares.filter((s) => s !== slug));
@@ -285,7 +257,7 @@ export function useRideActions() {
 
     // Auto-estimate stays on 'selecting' — inline prices, no ReviewingView transition
     await primary;
-  }, [draft, setFareEstimate, setError, setPromoResult, setPartnerDiscount, setAllFareEstimates, setPendingFares]);
+  }, [draft, setError, setPromoResult, setPartnerDiscount, setFare, dropFares, setPendingFares, clearFares]);
 
   /**
    * `opts.auto`: the signup code's promotion validated without a tap (00665);
@@ -328,10 +300,9 @@ export function useRideActions() {
     // against the current estimate, and a typed code needs another tap. That
     // second request compares against the estimate current at its own start,
     // so it only drops if the estimate changes again.
-    // The shown estimate alone is not enough: a route change clears
-    // `fareEstimate` but leaves the old `allFareEstimates` in place until the
-    // new estimate lands, so an estimate in flight, or a primary estimate
-    // replaced or cleared, also makes the result stale.
+    // The shown estimate alone is not enough: pricing the same trip again keeps
+    // the old one until the new one lands, so an estimate in flight, or a
+    // primary estimate replaced or cleared, also makes the result stale.
     const primary = state.fareEstimate;
     const isStale = () => {
       const now = useRideStore.getState();
@@ -417,30 +388,23 @@ export function useRideActions() {
     const estimatedAt = useRideStore.getState().fareEstimatedAt;
     if (!estimatedAt || Date.now() - estimatedAt > RIDE_CONFIG.FARE_ESTIMATE_TTL_MS) {
       Toast.show({ type: 'error', text1: i18next.t('errors.estimate_expired') });
-      useRideStore.getState().setFareEstimate(null);
+      // Every vehicle's: choosing another one must not bring an expired price back.
+      clearFares();
       isSubmittingRef.current = false;
       pendingRequestIdRef.current = null;
+      void requestEstimate();
       return;
     }
 
-    const { draft: d, fareEstimate, allFareEstimates, promoResult } = useRideStore.getState();
-    // BUG-213 (Issue A post-v1.1.14): defense-in-depth. The store action
-    // setServiceType already syncs fareEstimate from allFareEstimates,
-    // but if the user selected a vehicle whose background-fetched
-    // estimate hadn't arrived yet, fareEstimate may still be from the
-    // previous service_type. Read from the per-slug map first; fall
-    // back to the singular estimate only if the slug-specific one is
-    // missing. This guarantees the persisted ride row matches the
-    // service_type the user actually selected.
+    // BUG-213: the ride must carry the price of the vehicle it is for. The store
+    // keeps `fareEstimate` as the selected vehicle's price for this trip, or null,
+    // and a null one has no `fareEstimatedAt`, so it was refused above (TG-79).
+    const { draft: d, fareEstimate: selectedFare, promoResult } = useRideStore.getState();
     // Mensajería (cargo): el precio = el del VEHÍCULO elegido, no el config plano.
     // El ride se despacha a ese vehículo (effectiveServiceType) y la tarifa
-    // persistida/cobrada sale de su estimado (ya en allFareEstimates). Alinea con
-    // la web (apps/web book/page: isMensajeria ? allEstimates[vehicle] : ...).
-    const effectiveServiceType =
-      d.serviceType === 'mensajeria' && d.delivery.deliveryVehicleType
-        ? deliveryVehicleToSlug(d.delivery.deliveryVehicleType)
-        : d.serviceType;
-    const selectedFare = allFareEstimates?.[effectiveServiceType] ?? fareEstimate;
+    // persistida/cobrada sale de su estimado. Alinea con la web
+    // (apps/web book/page: isMensajeria ? allEstimates[vehicle] : ...).
+    const effectiveServiceType = selectedFareSlug(d);
     if (!d.pickup || !d.dropoff) {
       isSubmittingRef.current = false;
       pendingRequestIdRef.current = null;
@@ -507,11 +471,11 @@ export function useRideActions() {
     }
 
     // Validate mixed payment wallet balance
-    if (d.paymentMethod === 'mixed' && fareEstimate) {
+    if (d.paymentMethod === 'mixed' && selectedFare) {
       try {
         const userId = useAuthStore.getState().user?.id;
         if (userId) {
-          const walletPart = fareEstimate.estimated_fare_cup * (d.walletRatio ?? 0.5);
+          const walletPart = selectedFare.estimated_fare_cup * (d.walletRatio ?? 0.5);
           const bal = await walletService.getBalance(userId);
           if (bal.available < walletPart * 1.2) {
             isSubmittingRef.current = false;
@@ -538,7 +502,7 @@ export function useRideActions() {
     }
 
     // BUG-073: For corporate rides, re-fetch budget to account for pending rides
-    if (d.paymentMethod === 'corporate' && d.corporateAccountId && fareEstimate) {
+    if (d.paymentMethod === 'corporate' && d.corporateAccountId && selectedFare) {
       try {
         // Bugfix: method is `getAccount`, not `getAccountDetails` —
         // same return shape (CorporateAccount).
@@ -550,7 +514,7 @@ export function useRideActions() {
         const monthlyBudget = freshAccount?.monthly_budget_trc ?? 0;
         if (monthlyBudget > 0) {
           const remainingBudget = monthlyBudget - (freshAccount?.current_month_spent ?? 0);
-          if (remainingBudget < (fareEstimate.estimated_fare_trc ?? 0)) {
+          if (remainingBudget < (selectedFare.estimated_fare_trc ?? 0)) {
             isSubmittingRef.current = false;
             pendingRequestIdRef.current = null;
             Toast.show({
@@ -904,7 +868,7 @@ export function useRideActions() {
       isSubmittingRef.current = false;
       pendingRequestIdRef.current = null;
     }
-  }, [setActiveRide, setFlowStep, setLoading, setError, user?.id]);
+  }, [setActiveRide, setFlowStep, setLoading, setError, user?.id, clearFares, requestEstimate]);
 
   const cancelRide = useCallback(async (reason?: string) => {
     // QA 2026-05-13: ride got auto-canceled at insert — trace the caller.

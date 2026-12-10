@@ -215,8 +215,9 @@ describe('prices of the vehicles', () => {
     await waitFor(() => expect(screenText()).toContain('1,885 CUP'));
 
     await act(async () => { useRideStore.getState().resetDraft(); });
+    // Nothing of the discarded trip is on its way, even if its answer never comes.
+    expect(useRideStore.getState().pendingFares).toEqual([]);
     await releaseTriciclo();
-    await waitFor(() => expect(useRideStore.getState().pendingFares).toEqual([]));
     expect(useRideStore.getState().allFareEstimates).toBeNull();
     expect(useRideStore.getState().fareEstimate).toBeNull();
   }, 30000);
@@ -238,6 +239,65 @@ describe('prices of the vehicles', () => {
     expect(useRideStore.getState().fareEstimate?.service_type).toBe('moto_standard');
     expect(isDisabled(getButton('Solicitar viaje Moto · 580 CUP'))).toBe(false);
   }, 30000);
+
+  // Cross-review R1. Another payment method prices the same trip again.
+  describe('a vehicle that could not be priced again', () => {
+    const confortCard = () => getByText('Confort').closest('[role="button"]') as HTMLElement;
+    const priceAgain = () => act(async () => { useRideStore.getState().setPaymentMethod('mixed'); });
+    const pending = (slugs: string[]) => waitFor(() => expect(useRideStore.getState().pendingFares).toEqual(slugs));
+    const expectNoConfort = () => {
+      expect(isDisabled(getButton('No pudimos calcular la tarifa'))).toBe(true);
+      expect(screenText()).not.toContain('1,885 CUP');
+      expect(useRideStore.getState().fareEstimate).toBeNull();
+    };
+
+    beforeEach(async () => {
+      await chooseHotelNacional();
+      await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+      await pending([]);
+      expect(screenText()).toContain('1,885 CUP');
+    });
+
+    it('cannot be requested at its old price, with another one still on its way', async () => {
+      failing.add('auto_confort');
+      const releaseAuto = hold('auto_standard');
+      await priceAgain();
+      await pending(['auto_standard']);
+
+      await press(confortCard());
+      expectNoConfort();
+      await releaseAuto();
+      await pending([]);
+      expectNoConfort();
+    }, 30000);
+
+    it('loses it too when it was chosen before its answer', async () => {
+      const releaseConfort = hold('auto_confort');
+      await priceAgain();
+      await pending(['auto_confort']);
+      await press(confortCard());
+      expect(isDisabled(getButton('Calculando...'))).toBe(true);
+
+      failing.add('auto_confort');
+      await releaseConfort();
+      await pending([]);
+      expectNoConfort();
+    }, 30000);
+
+    it('a price past its time is refused, for every vehicle, and asked for again', async () => {
+      const releaseTriciclo = hold('triciclo_basico');
+      const old = Date.now() - 6 * 60_000;
+      await act(async () => { useRideStore.setState({ fareEstimatedAt: old }); });
+      await press(getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+      await pending(['triciclo_basico']);
+      expect(useRideStore.getState().fareEstimate).toBeNull();
+      expect(backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/rides'))).toHaveLength(0);
+
+      await releaseTriciclo();
+      await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+      expect(useRideStore.getState().fareEstimatedAt).toBeGreaterThan(old);
+    }, 30000);
+  });
 
   it('a destination with no service says so at once, with prices still on their way', async () => {
     const releaseTriciclo = hold('triciclo_basico');
