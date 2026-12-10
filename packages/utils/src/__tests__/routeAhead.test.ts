@@ -167,6 +167,17 @@ describe('a route that passes next to itself', () => {
     expect(seen.slice(-2).map(Math.round)).toEqual([100, 130]);
   });
 
+  it('a wrong position does not send the next good one further on either', () => {
+    // Streets close together. The vehicle turns a corner while one position is
+    // 100 m off, so the next good one is not next to the last good one: it goes
+    // on from there, not from the wrong place.
+    const route = [[0, 0], [-124, 0], [-124, -108], [-54, -108], [-54, 1], [17, 1], [17, 108], [-80, 108], [-80, 24], [40, 24], [40, -89]]
+      .map(([x, y]) => xy(x!, y!));
+    const seen = cuts(route, [256, 267, 289, 316, 369].map((m) => at(route, m)).concat(xy(5, 84), xy(13, 2)));
+    expect(Math.round(seen[4]!)).toBe(369);
+    expect(Math.abs(seen[6]! - 478)).toBeLessThan(5);
+  });
+
   it.each([0, 10, 20, 34])('up an avenue and back, %i m apart: driven road is gone 250 m after the turn at most', (sep) => {
     const route = [xy(0, 0), xy(0, 800), xy(sep, 800), xy(sep, 0), xy(sep, -600)];
     const turn = 800 + sep;
