@@ -382,7 +382,6 @@ export function TripCompleteView() {
               >
                 {t('trip.collect_cash_amount', {
                   amount: formatCUP(activeTrip.cash_amount_cup ?? Math.round(fare * 0.5)),
-                  defaultValue: `Cobrar $${(activeTrip.cash_amount_cup ?? Math.round(fare * 0.5)).toLocaleString()} en efectivo`,
                 })}
               </Text>
               <Text
@@ -391,7 +390,6 @@ export function TripCompleteView() {
               >
                 {t('trip.wallet_portion', {
                   amount: formatCUP(activeTrip.wallet_amount_cup ?? Math.round(fare * 0.5)),
-                  defaultValue: `$${(activeTrip.wallet_amount_cup ?? Math.round(fare * 0.5)).toLocaleString()} del wallet del pasajero`,
                 })}
               </Text>
             </View>
@@ -445,7 +443,6 @@ export function TripCompleteView() {
           >
             {t('trip.surge_active', {
               multiplier: activeTrip.surge_multiplier,
-              defaultValue: `Recargo por mal tiempo ${activeTrip.surge_multiplier}x`,
             })}
           </Text>
         )}
