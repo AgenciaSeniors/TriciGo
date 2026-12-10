@@ -416,7 +416,7 @@ export const rideAssistService = {
   },
 
   /**
-   * Which of these drivers are on "Solo mensajería" (00744): the server refuses to send them a
+   * Which of these drivers are on "Solo mensajería" (00746): the server refuses to send them a
    * passenger ride. Empty when the read fails or the migration is not applied; the server decides.
    */
   async getCargoOnlyFlags(driverProfileIds: string[]): Promise<Record<string, boolean>> {

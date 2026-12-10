@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Rehearsal of 00742 (the bicicleta vehicle type). Contract: supabase/tests/README.md.
-#   supabase/tests/00742/run.sh none | supabase/migrations/<file>
+# Rehearsal of 00746 ("Solo mensajería", and bicycles in dispatch). Contract: supabase/tests/README.md.
+#   supabase/tests/00746/run.sh none | supabase/migrations/<file>
 # Connection: PGHOST, PGPORT, PGUSER, PGBIN, as in supabase/tests/_template/run.sh.
 set -u
 export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
@@ -25,7 +25,15 @@ if [ "$MIG" != none ]; then
   done
 fi
 
-db -f "$DIR/tests.sql" >/dev/null || { echo "FAIL tests.sql raised an error"; exit 1; }
+# psql exits 3 when a statement of tests.sql raised an error: that is a result. Any other failure
+# (2: the connection was lost) is not a test result and must not pass for a RED.
+run_tests() {
+  local rc=0
+  db -f "$DIR/tests.sql" >/dev/null || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not run tests.sql (psql exited $rc)" >&2; exit 2; }
+  return "$rc"
+}
+run_tests || { echo "FAIL tests.sql raised an error"; exit 1; }
 # No pipe here: a failed read must stop the script, never look like "no failures".
 fails=$(db -c "SELECT name || coalesce(': ' || detail, '') FROM rehearsal._t_fail ORDER BY 1") || { echo "could not read rehearsal._t_fail"; exit 2; }
 fails=${fails//$'\r'/}

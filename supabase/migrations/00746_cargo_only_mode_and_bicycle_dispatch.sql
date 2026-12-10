@@ -1,8 +1,8 @@
 -- ============================================================
--- 00744 — "Solo mensajería", and bicycles in dispatch (TG-4)
+-- 00746 — "Solo mensajería", and bicycles in dispatch (TG-4)
 --
 -- Plan: docs/superpowers/plans/2026-12-10-delivery-only-bicycle-tg4.md
--- Needs 00743, 00726 (the bodies patched here) and 00721 (the offer shows the weight).
+-- Needs 00745, 00726 (the bodies patched here) and 00721 (the offer shows the weight).
 --
 -- A driver has three choices: only rides (vehicles.accepts_cargo off, as today), rides and
 -- deliveries, or only deliveries (driver_profiles.cargo_only). A bicycle is always the third.
@@ -16,42 +16,45 @@
 --    mode is checked again when the offer lands and when a ride gets its driver.
 -- D. Bicycle rules on vehicles, and the mode follows the vehicle.
 -- E. A bicycle, or a vehicle that was one, is approved only with its own verified photo.
--- F. md5-guarded patches. A later redefinition has to keep the "-- 00744" lines.
+-- F. md5-guarded patches. A later redefinition has to keep the "-- 00746" lines.
 -- G. panel_driver_profiles gains cargo_only.
 --
--- Rehearsal: supabase/tests/00744/run.sh
+-- Rehearsal: supabase/tests/00746/run.sh
 -- ============================================================
 
-SET lock_timeout = '5s';
+-- Under deadlock_timeout (1 s): on a lock cycle with the apps this migration is the one undone.
+SET lock_timeout = '500ms';
 
 DO $need$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.service_type_configs WHERE slug = 'bicicleta_envio') THEN
-    RAISE EXCEPTION '00744: apply 00743 first';
+    RAISE EXCEPTION '00746: apply 00745 first';
   END IF;
   IF to_regprocedure('public._driver_offers_paused(uuid)') IS NULL THEN
-    RAISE EXCEPTION '00744: apply 00726 first';
+    RAISE EXCEPTION '00746: apply 00726 first';
   END IF;
   IF to_regprocedure('public.get_offer_package(uuid)') IS NULL THEN
-    RAISE EXCEPTION '00744: apply 00721 first: without it the offer does not show the weight';
+    RAISE EXCEPTION '00746: apply 00721 first: without it the offer does not show the weight';
   END IF;
 END
 $need$;
 
 -- ── A. Columns ───────────────────────────────────────────────
-ALTER TABLE public.vehicles ADD COLUMN IF NOT EXISTS photo_required_since timestamptz;
+-- The order accept_ride_v2 locks them in: ride, offer, profile, then the vehicle.
+LOCK TABLE public.rides IN SHARE ROW EXCLUSIVE MODE;
+ALTER TABLE public.ride_offers ADD COLUMN IF NOT EXISTS withdrawn_at timestamptz;
 ALTER TABLE public.driver_profiles
   ADD COLUMN IF NOT EXISTS cargo_only boolean NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS signup_vehicle_type public.vehicle_type;
-ALTER TABLE public.ride_offers ADD COLUMN IF NOT EXISTS withdrawn_at timestamptz;
+ALTER TABLE public.vehicles ADD COLUMN IF NOT EXISTS photo_required_since timestamptz;
 COMMENT ON COLUMN public.driver_profiles.cargo_only IS
-  '00744: "Solo mensajería": no passenger rides. Written by set_my_cargo_only and by the vehicle rules.';
+  '00746: "Solo mensajería": no passenger rides. Written by set_my_cargo_only and by the vehicle rules.';
 COMMENT ON COLUMN public.driver_profiles.signup_vehicle_type IS
-  '00744: the vehicle chosen during sign-up, before the vehicle row exists. Only for the follow-up of incomplete sign-ups.';
+  '00746: the vehicle chosen during sign-up, before the vehicle row exists. Only for the follow-up of incomplete sign-ups.';
 COMMENT ON COLUMN public.vehicles.photo_required_since IS
-  '00744: the vehicle became, or stopped being, a bicycle: its photo has to be reviewed after this.';
+  '00746: the vehicle became, or stopped being, a bicycle: its photo has to be reviewed after this.';
 COMMENT ON COLUMN public.ride_offers.withdrawn_at IS
-  '00744: taken back because the driver turned on "Solo mensajería". Left out of the acceptance rate.';
+  '00746: taken back because the driver turned on "Solo mensajería". Left out of the acceptance rate.';
 
 -- ── B. The mode ──────────────────────────────────────────────
 -- A passenger ride and a driver who only does deliveries.
@@ -338,7 +341,7 @@ REVOKE ALL ON FUNCTION public._ride_refused_by_mode(public.rides, uuid), public.
 -- ── F. Patches of live bodies ────────────────────────────────
 -- p_pairs: old text, new text, ... Each old text has to be there exactly once. The texts lose any
 -- carriage return, so a copy pasted from Windows installs the same body.
-CREATE OR REPLACE FUNCTION pg_temp.m00744_patch(p_fn text, p_base text, p_new text, p_pairs text[])
+CREATE OR REPLACE FUNCTION pg_temp.m00746_patch(p_fn text, p_base text, p_new text, p_pairs text[])
  RETURNS void LANGUAGE plpgsql AS $fn$
 DECLARE
   v_oid regprocedure := p_fn::regprocedure;
@@ -349,71 +352,71 @@ BEGIN
   SELECT md5(prosrc), pg_get_functiondef(oid) INTO v_md5, v_def FROM pg_proc WHERE oid = v_oid;
   IF v_md5 = p_new THEN RETURN; END IF;
   IF v_md5 IS DISTINCT FROM p_base THEN
-    RAISE EXCEPTION '00744: % has an unknown body (md5 %): re-read it from production and redo the patch', p_fn, v_md5;
+    RAISE EXCEPTION '00746: % has an unknown body (md5 %): re-read it from production and redo the patch', p_fn, v_md5;
   END IF;
   FOR i IN 1 .. array_length(p_pairs, 1) / 2 LOOP
     v_old := replace(p_pairs[2 * i - 1], chr(13), '');
     IF (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old) <> 1 THEN
-      RAISE EXCEPTION '00744: % does not have exactly once: %', p_fn, v_old;
+      RAISE EXCEPTION '00746: % does not have exactly once: %', p_fn, v_old;
     END IF;
     v_def := replace(v_def, v_old, replace(p_pairs[2 * i], chr(13), ''));
   END LOOP;
   EXECUTE v_def;
   SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = v_oid;
   IF v_md5 IS DISTINCT FROM p_new THEN
-    RAISE EXCEPTION '00744: % patched to md5 %, expected %', p_fn, v_md5, p_new;
+    RAISE EXCEPTION '00746: % patched to md5 %, expected %', p_fn, v_md5, p_new;
   END IF;
 END
 $fn$;
 
-SELECT pg_temp.m00744_patch('public.find_best_drivers(double precision,double precision,text,integer,integer,boolean,integer,text,numeric,integer,integer,integer,uuid)', 'f64ea326afba4021f716970f2b3f92fc', '5fcf8be1943be615e4066dd50fca541a', ARRAY[
+SELECT pg_temp.m00746_patch('public.find_best_drivers(double precision,double precision,text,integer,integer,boolean,integer,text,numeric,integer,integer,integer,uuid)', 'f64ea326afba4021f716970f2b3f92fc', 'e7f331c327e27d38b2c91dcb88ca542b', ARRAY[
 $p$    WHEN p_service_type = 'mensajeria'   THEN NULL
 $p$,
-$p$    WHEN p_service_type = 'bicicleta_envio' THEN ARRAY['bicicleta'::vehicle_type]  -- 00744
+$p$    WHEN p_service_type = 'bicicleta_envio' THEN ARRAY['bicicleta'::vehicle_type]  -- 00746
     WHEN p_service_type = 'mensajeria'   THEN NULL
 $p$,
 $p$      AND (NOT p_is_delivery OR v.accepts_cargo = true)
 $p$,
 $p$      AND (NOT p_is_delivery OR v.accepts_cargo = true)
-      AND (p_is_delivery OR NOT dp.cargo_only)  -- 00744
+      AND (p_is_delivery OR NOT dp.cargo_only)  -- 00746
 $p$]);
 
-SELECT pg_temp.m00744_patch('public._vehicle_types_for_service(text)', '5299ab645064c495257109e7e53c6e4e', '5a97fb46c6d31867e33a44dd6eb9bb82', ARRAY[
+SELECT pg_temp.m00746_patch('public._vehicle_types_for_service(text)', '5299ab645064c495257109e7e53c6e4e', '8ed1a57938e99adfff62717dd273041e', ARRAY[
 $p$    WHEN p_service_type = 'mensajeria'   THEN NULL
 $p$,
-$p$    WHEN p_service_type = 'bicicleta_envio' THEN ARRAY['bicicleta'::public.vehicle_type]  -- 00744
+$p$    WHEN p_service_type = 'bicicleta_envio' THEN ARRAY['bicicleta'::public.vehicle_type]  -- 00746
     WHEN p_service_type = 'mensajeria'   THEN NULL
 $p$]);
 
-SELECT pg_temp.m00744_patch('public._driver_can_serve_ride(uuid,text,boolean)', '770b020e687a712eb87d29237bcf0b4f', 'e359dccc2403fa0a7f51654415774262', ARRAY[
+SELECT pg_temp.m00746_patch('public._driver_can_serve_ride(uuid,text,boolean)', '770b020e687a712eb87d29237bcf0b4f', '87d7d09eb1a37975ced91877998fb636', ARRAY[
 $p$      AND public._md_driver_allowed(p_driver_id, p_service_type)  -- 00679$p$,
 $p$      AND public._md_driver_allowed(p_driver_id, p_service_type)  -- 00679
       AND (p_is_delivery OR NOT EXISTS (
-        SELECT 1 FROM public.driver_profiles dp WHERE dp.id = p_driver_id AND dp.cargo_only))  -- 00744$p$]);
+        SELECT 1 FROM public.driver_profiles dp WHERE dp.id = p_driver_id AND dp.cargo_only))  -- 00746$p$]);
 
-SELECT pg_temp.m00744_patch('public.notify_offline_drivers_for_searching_rides()', '169dbc8b959c8366565eca55a08ab6fc', 'dfa739756201034e428204bad15e6889', ARRAY[
+SELECT pg_temp.m00746_patch('public.notify_offline_drivers_for_searching_rides()', '169dbc8b959c8366565eca55a08ab6fc', '98023ecfa9c5f1ea444ccdb73f885eb0', ARRAY[
 $p$        WHEN r.service_type = 'mensajeria'   THEN 'mensajeria'
 $p$,
-$p$        WHEN r.service_type = 'bicicleta_envio' THEN 'bicicleta'  -- 00744
+$p$        WHEN r.service_type = 'bicicleta_envio' THEN 'bicicleta'  -- 00746
         WHEN r.service_type = 'mensajeria'   THEN 'mensajeria'
 $p$,
 $p$                 WHEN r2.service_type = 'mensajeria'   THEN 'mensajeria'
 $p$,
-$p$                 WHEN r2.service_type = 'bicicleta_envio' THEN 'bicicleta'  -- 00744
+$p$                 WHEN r2.service_type = 'bicicleta_envio' THEN 'bicicleta'  -- 00746
                  WHEN r2.service_type = 'mensajeria'   THEN 'mensajeria'
 $p$,
 $p$        OR (v_group.label = 'mensajeria' AND v.accepts_cargo = true)
 $p$,
-$p$        OR (v_group.label = 'bicicleta' AND v.type = 'bicicleta')  -- 00744
+$p$        OR (v_group.label = 'bicicleta' AND v.type = 'bicicleta')  -- 00746
         OR (v_group.label = 'mensajeria' AND v.accepts_cargo = true)
 $p$,
 $p$      AND (NOT v_group.is_cargo OR v.accepts_cargo = true)  -- 00716
 $p$,
 $p$      AND (NOT v_group.is_cargo OR v.accepts_cargo = true)  -- 00716
-      AND (v_group.is_cargo OR NOT dp.cargo_only)  -- 00744
+      AND (v_group.is_cargo OR NOT dp.cargo_only)  -- 00746
 $p$]);
 
-SELECT pg_temp.m00744_patch('public._reclaim_released_ride(uuid)', '638c90286e1a40992a3e236014a0bf24', '21572b94ccb197de6d16c64d2136fdf9', ARRAY[
+SELECT pg_temp.m00746_patch('public._reclaim_released_ride(uuid)', '638c90286e1a40992a3e236014a0bf24', 'd13d68b451834c64ceee011d908c3902', ARRAY[
 $p$  IF NOT FOUND OR v_ride.status <> 'searching' OR v_ride.driver_id IS NOT NULL THEN
     RETURN NULL;
   END IF;
@@ -421,32 +424,32 @@ $p$,
 $p$  IF NOT FOUND OR v_ride.status <> 'searching' OR v_ride.driver_id IS NOT NULL THEN
     RETURN NULL;
   END IF;
-  -- 00744: he turned on "Solo mensajería" since. A passenger ride keeps searching.
+  -- 00746: he turned on "Solo mensajería" since. A passenger ride keeps searching.
   IF public._ride_refused_by_mode(v_ride, p_driver_id) THEN
     RETURN NULL;
   END IF;
 $p$]);
 
-SELECT pg_temp.m00744_patch('public._md_driver_allowed(uuid,text)', 'f8e411514956d0ccaf0484363a4154f9', '03ed133a9c6e00b5ebcc75357ccc624c', ARRAY[
+SELECT pg_temp.m00746_patch('public._md_driver_allowed(uuid,text)', 'f8e411514956d0ccaf0484363a4154f9', '1634d6558f11bd2c4133f7082adc613c', ARRAY[
 $p$    ELSE NOT EXISTS (SELECT 1 FROM public.moto_deportiva_pilots WHERE driver_profile_id = p_driver_profile_id)
 $p$,
-$p$    -- 00744: a pilot in "Solo mensajería" gets deliveries. Every caller also refuses him passenger rides.
+$p$    -- 00746: a pilot in "Solo mensajería" gets deliveries. Every caller also refuses him passenger rides.
     ELSE NOT EXISTS (SELECT 1 FROM public.moto_deportiva_pilots WHERE driver_profile_id = p_driver_profile_id)
       OR EXISTS (SELECT 1 FROM public.driver_profiles WHERE id = p_driver_profile_id AND cargo_only)
 $p$]);
 
-SELECT pg_temp.m00744_patch('public._moto_deportiva_raw_status()', '25ff0c6437d67c9e1a933859216a229b', '4902db1689efb9e1d2e7256d2f80c8b7', ARRAY[
+SELECT pg_temp.m00746_patch('public._moto_deportiva_raw_status()', '25ff0c6437d67c9e1a933859216a229b', 'e6eaa9892e8fdbf9c781fc46e9b34e3f', ARRAY[
 $p$      AND NOT public._driver_offers_paused(dp.id)  -- 00726
 $p$,
 $p$      AND NOT public._driver_offers_paused(dp.id)  -- 00726
-      AND NOT dp.cargo_only  -- 00744
+      AND NOT dp.cargo_only  -- 00746
 $p$,
 $p$    WHERE dp.is_online AND dp.status = 'approved'
 $p$,
-$p$    WHERE dp.is_online AND dp.status = 'approved' AND NOT dp.cargo_only  -- 00744
+$p$    WHERE dp.is_online AND dp.status = 'approved' AND NOT dp.cargo_only  -- 00746
 $p$]);
 
-SELECT pg_temp.m00744_patch('public.tg_ride_offer_refresh_acceptance()', '3643ec69ce31c4bef3081e52fde629c4', '3e0953c010ae55e3df845c39a6476fc6', ARRAY[
+SELECT pg_temp.m00746_patch('public.tg_ride_offer_refresh_acceptance()', '3643ec69ce31c4bef3081e52fde629c4', '3b03675da439ba348fb4e7962b44f0ea', ARRAY[
 $p$  SELECT COUNT(*) INTO v_total
   FROM ride_offers
   WHERE driver_profile_id = NEW.driver_profile_id;
@@ -454,19 +457,19 @@ $p$,
 $p$  SELECT COUNT(*) INTO v_total
   FROM ride_offers
   WHERE driver_profile_id = NEW.driver_profile_id
-    AND withdrawn_at IS NULL;  -- 00744: taken back when he turned on "Solo mensajería"
+    AND withdrawn_at IS NULL;  -- 00746: taken back when he turned on "Solo mensajería"
 $p$]);
 
-SELECT pg_temp.m00744_patch('public.admin_offer_ride_to_driver(uuid,uuid)', 'acb8692ca5d6ea8cfe0211646996a9a7', '90a433d28aa35486cce17772da8d2839', ARRAY[
+SELECT pg_temp.m00746_patch('public.admin_offer_ride_to_driver(uuid,uuid)', 'acb8692ca5d6ea8cfe0211646996a9a7', '2338b51b57b443c567d22c3bcf0983f4', ARRAY[
 $p$    RETURN jsonb_build_object('error', 'wrong_vehicle_type');
 $p$,
-$p$    -- 00744: say when the reason is "Solo mensajería".
+$p$    -- 00746: say when the reason is "Solo mensajería".
     RETURN jsonb_build_object('error', CASE WHEN public._ride_refused_by_mode(v_ride, v_dp.id)
                                             THEN 'driver_cargo_only' ELSE 'wrong_vehicle_type' END);
 $p$,
 $p$  INSERT INTO public.admin_actions (admin_id, action, target_type, target_id, old_values, new_values)
 $p$,
-$p$  -- 00744: the driver turned on "Solo mensajería" meanwhile and the offer was taken back.
+$p$  -- 00746: the driver turned on "Solo mensajería" meanwhile and the offer was taken back.
   IF EXISTS (SELECT 1 FROM public.ride_offers
               WHERE ride_id = p_ride_id AND driver_profile_id = p_driver_profile_id AND withdrawn_at IS NOT NULL) THEN
     RETURN jsonb_build_object('error', 'driver_cargo_only');
@@ -475,38 +478,38 @@ $p$  -- 00744: the driver turned on "Solo mensajería" meanwhile and the offer w
   INSERT INTO public.admin_actions (admin_id, action, target_type, target_id, old_values, new_values)
 $p$]);
 
-SELECT pg_temp.m00744_patch('public.admin_assign_ride_to_driver(uuid,uuid,text)', 'b74ff9ea6ab17c6aa64148297e64bcf3', '2bda5471cbc4cb6aaf4c04cf68e80d58', ARRAY[
+SELECT pg_temp.m00746_patch('public.admin_assign_ride_to_driver(uuid,uuid,text)', 'b74ff9ea6ab17c6aa64148297e64bcf3', '4152c938eff5fcea441c0699a682f574', ARRAY[
 $p$    RETURN jsonb_build_object('error', 'wrong_vehicle_type');
 $p$,
-$p$    -- 00744: say when the reason is "Solo mensajería".
+$p$    -- 00746: say when the reason is "Solo mensajería".
     RETURN jsonb_build_object('error', CASE WHEN public._ride_refused_by_mode(v_ride, v_dp.id)
                                             THEN 'driver_cargo_only' ELSE 'wrong_vehicle_type' END);
 $p$,
 $p$  SELECT * INTO v_dp FROM public.driver_profiles WHERE id = p_driver_profile_id;
 $p$,
-$p$  -- 00744: his offer before his profile, the order of accept_ride_v2 and set_my_cargo_only.
+$p$  -- 00746: his offer before his profile, the order of accept_ride_v2 and set_my_cargo_only.
   PERFORM 1 FROM public.ride_offers
    WHERE ride_id = p_ride_id AND driver_profile_id = p_driver_profile_id FOR UPDATE;
   SELECT * INTO v_dp FROM public.driver_profiles WHERE id = p_driver_profile_id;
 $p$]);
 
-SELECT pg_temp.m00744_patch('public.find_nearby_vehicles(double precision,double precision,text,integer,integer)', '84b198263456992160212f951b8419d3', '63e43f34f9dfa3157bef441e0af4c255', ARRAY[
+SELECT pg_temp.m00746_patch('public.find_nearby_vehicles(double precision,double precision,text,integer,integer)', '84b198263456992160212f951b8419d3', '0655755b6e693409751bd2c3d121da9e', ARRAY[
 $p$      AND (p_vehicle_type IS NULL OR v.type::text = p_vehicle_type)
 $p$,
-$p$      -- 00744: without a type this is the passenger's map, and a bicycle takes no passengers.
+$p$      -- 00746: without a type this is the passenger's map, and a bicycle takes no passengers.
       AND CASE WHEN p_vehicle_type IS NULL THEN v.type::text <> 'bicicleta' ELSE v.type::text = p_vehicle_type END
 $p$]);
 
-SELECT pg_temp.m00744_patch('public.admin_incomplete_driver_signups()', '8b9c5c6014c48768b51735b199d34d81', '5f7b55787361d1c11e3fb53de88f1bbf', ARRAY[
+SELECT pg_temp.m00746_patch('public.admin_incomplete_driver_signups()', '8b9c5c6014c48768b51735b199d34d81', '8e85b09120191391218c7608e3ff20e8', ARRAY[
 $p$    SELECT dp.id, dp.user_id, u.full_name, u.phone, dp.created_at, au.last_sign_in_at
 $p$,
 $p$    SELECT dp.id, dp.user_id, u.full_name, u.phone, dp.created_at, au.last_sign_in_at,
-           dp.signup_vehicle_type  -- 00744
+           dp.signup_vehicle_type  -- 00746
 $p$,
 $p$      WHERE NOT EXISTS (SELECT 1 FROM latest l WHERE l.driver_id = b.id AND l.doc_type = req.doc_type)),
 $p$,
 $p$      WHERE NOT EXISTS (SELECT 1 FROM latest l WHERE l.driver_id = b.id AND l.doc_type = req.doc_type)
-        -- 00744: a bicycle needs no license and has no registration.
+        -- 00746: a bicycle needs no license and has no registration.
         AND NOT (b.signup_vehicle_type IS NOT DISTINCT FROM 'bicicleta'
                  AND req.doc_type IN ('drivers_license', 'vehicle_registration'))),
 $p$]);
@@ -520,7 +523,7 @@ DECLARE
 BEGIN
   IF position('cargo_only' IN v_def) = 0 THEN
     IF (length(v_def) - length(replace(v_def, c_old, ''))) / length(c_old) <> 1 THEN
-      RAISE EXCEPTION '00744: panel_driver_profiles does not end its columns with vehicle_year';
+      RAISE EXCEPTION '00746: panel_driver_profiles does not end its columns with vehicle_year';
     END IF;
     EXECUTE 'CREATE OR REPLACE VIEW public.panel_driver_profiles WITH (security_barrier = true, security_invoker = false) AS '
       || replace(v_def, c_old, c_old || ', dp.cargo_only');
@@ -551,14 +554,14 @@ DO $check$
 BEGIN
   IF has_function_privilege('anon', 'public.set_my_cargo_only(boolean)', 'EXECUTE')
      OR NOT has_function_privilege('authenticated', 'public.set_my_cargo_only(boolean)', 'EXECUTE') THEN
-    RAISE EXCEPTION '00744 check: set_my_cargo_only has the wrong permissions';
+    RAISE EXCEPTION '00746 check: set_my_cargo_only has the wrong permissions';
   END IF;
   IF public._vehicle_types_for_service('bicicleta_envio') IS DISTINCT FROM ARRAY['bicicleta'::public.vehicle_type] THEN
-    RAISE EXCEPTION '00744 check: a bicycle delivery does not go to bicycles';
+    RAISE EXCEPTION '00746 check: a bicycle delivery does not go to bicycles';
   END IF;
   IF EXISTS (SELECT 1 FROM public.driver_profiles dp WHERE dp.cargo_only AND NOT EXISTS (
                SELECT 1 FROM public.vehicles v WHERE v.driver_id = dp.id AND v.is_active AND v.accepts_cargo)) THEN
-    RAISE EXCEPTION '00744 check: a driver is in the mode without a cargo vehicle';
+    RAISE EXCEPTION '00746 check: a driver is in the mode without a cargo vehicle';
   END IF;
 END
 $check$;

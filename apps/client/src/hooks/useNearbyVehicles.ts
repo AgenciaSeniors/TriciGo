@@ -5,7 +5,7 @@ import type { NearbyVehicle, VehicleType } from '@tricigo/types';
 export function useNearbyVehicles(
   lat: number | null | undefined,
   lng: number | null | undefined,
-  /** Only this type. Without it the server leaves bicycles out: they take no passengers (00744). */
+  /** Only this type. Without it the server leaves bicycles out: they take no passengers (00746). */
   vehicleType: VehicleType | null = null,
 ) {
   const [vehicles, setVehicles] = useState<NearbyVehicle[]>([]);

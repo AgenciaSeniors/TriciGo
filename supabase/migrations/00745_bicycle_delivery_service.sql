@@ -1,8 +1,8 @@
 -- ============================================================
--- 00743 — bicycle deliveries: the service, its price and who can order it (TG-4)
+-- 00745 — bicycle deliveries: the service, its price and who can order it (TG-4)
 --
 -- Plan: docs/superpowers/plans/2026-12-10-delivery-only-bicycle-tg4.md
--- Needs 00742 (enum value) and 00733 (create_ride_with_delivery).
+-- Needs 00744 (enum value) and 00733 (create_ride_with_delivery).
 --
 -- A. Service bicicleta_envio. max_passengers = 0: support cannot change a passenger ride into it
 --    (_ride_service_change_error, 00628). Nobody can order it yet: see D.
@@ -21,18 +21,19 @@
 --    platform_config.bicicleta_public is not true only test accounts can order it; a bicycle ride
 --    cannot be committed without its package row, nor with more than 15 kg.
 --
--- Rehearsal: supabase/tests/00743/run.sh
+-- Rehearsal: supabase/tests/00745/run.sh
 -- ============================================================
 
-SET lock_timeout = '5s';
+-- Under deadlock_timeout (1 s): on a lock cycle with the apps this migration is the one undone.
+SET lock_timeout = '500ms';
 
 DO $need$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_enum WHERE enumtypid = 'public.vehicle_type'::regtype AND enumlabel = 'bicicleta') THEN
-    RAISE EXCEPTION '00743: apply 00742 first';
+    RAISE EXCEPTION '00745: apply 00744 first';
   END IF;
   IF to_regprocedure('public.create_ride_with_delivery(jsonb,jsonb,jsonb)') IS NULL THEN
-    RAISE EXCEPTION '00743: apply 00733 first: a bicycle delivery needs the ride and its package in one transaction';
+    RAISE EXCEPTION '00745: apply 00733 first: a bicycle delivery needs the ride and its package in one transaction';
   END IF;
 END
 $need$;
@@ -53,10 +54,12 @@ SELECT 'bicicleta_envio', 'Bicicleta', 'Bicycle',
  WHERE s.slug = 'moto_standard'
 ON CONFLICT (slug) DO NOTHING;
 
+-- rides before pricing_rules: a ride being created holds rides and then reads the price bands.
+LOCK TABLE public.rides IN SHARE ROW EXCLUSIVE MODE;
 ALTER TABLE public.pricing_rules
   ADD COLUMN IF NOT EXISTS derived_from uuid UNIQUE REFERENCES public.pricing_rules(id) ON DELETE SET NULL;
 COMMENT ON COLUMN public.pricing_rules.derived_from IS
-  '00743: the moto band this bicycle band is copied from. Written by _sync_bicycle_prices.';
+  '00745: the moto band this bicycle band is copied from. Written by _sync_bicycle_prices.';
 
 -- ── B. The price follows the moto ────────────────────────────
 CREATE OR REPLACE FUNCTION public._lock_bicycle_prices()
@@ -195,28 +198,28 @@ DECLARE
 $o$, chr(13), '');
   c_new text := replace($n$    ORDER BY (CASE WHEN COALESCE(array_length(pr.day_of_week, 1), 0) > 0 THEN 0 ELSE 2 END)
            + (CASE WHEN pr.time_window_start IS NOT NULL AND pr.time_window_end IS NOT NULL THEN 0 ELSE 1 END),
-             COALESCE(pr.derived_from, pr.id)  -- 00743
+             COALESCE(pr.derived_from, pr.id)  -- 00745
     LIMIT 1;
   EXCEPTION WHEN OTHERS THEN
 $n$, chr(13), '');
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public._write_ride_estimate_snapshot(public.rides,boolean)', '34756a7ea1e38b482cd1c1e0aa9865a7', '4d9bdec1735273fe11438eea7ce25234'),
-    ('public._wait_charge_for(text,timestamp with time zone,timestamp with time zone)', 'cd7a8577019dd8945d6e5575639e63ea', '693d605e3448214a993f97f10b9554a3')
+    ('public._write_ride_estimate_snapshot(public.rides,boolean)', '34756a7ea1e38b482cd1c1e0aa9865a7', '5ca339cb837bf48adc3b74b1699ae5f4'),
+    ('public._wait_charge_for(text,timestamp with time zone,timestamp with time zone)', 'cd7a8577019dd8945d6e5575639e63ea', '70bf668165ecde9bfa54213e30696614')
   ) AS t(sig, base_md5, new_md5)
   LOOP
     SELECT md5(prosrc), pg_get_functiondef(oid) INTO v_md5, v_def FROM pg_proc WHERE oid = r.sig::regprocedure;
     CONTINUE WHEN v_md5 = r.new_md5;
     IF v_md5 IS DISTINCT FROM r.base_md5 THEN
-      RAISE EXCEPTION '00743: % has an unknown body (md5 %): re-read it from production and redo the patch', r.sig, v_md5;
+      RAISE EXCEPTION '00745: % has an unknown body (md5 %): re-read it from production and redo the patch', r.sig, v_md5;
     END IF;
     IF (length(v_def) - length(replace(v_def, c_old, ''))) / length(c_old) <> 1 THEN
-      RAISE EXCEPTION '00743: % does not pick its band exactly once', r.sig;
+      RAISE EXCEPTION '00745: % does not pick its band exactly once', r.sig;
     END IF;
     EXECUTE replace(v_def, c_old, c_new);
     SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = r.sig::regprocedure;
     IF v_md5 <> r.new_md5 THEN
-      RAISE EXCEPTION '00743: % patched to md5 %, expected %', r.sig, v_md5, r.new_md5;
+      RAISE EXCEPTION '00745: % patched to md5 %, expected %', r.sig, v_md5, r.new_md5;
     END IF;
   END LOOP;
 END
@@ -336,11 +339,11 @@ BEGIN
     SELECT 1 FROM public.service_type_configs b, public.service_type_configs m
      WHERE b.slug = 'bicicleta_envio' AND m.slug = 'moto_standard' AND b.max_passengers = 0
        AND b.min_fare_cup = ROUND(m.min_fare_cup * f) AND b.per_km_rate_cup = ROUND(m.per_km_rate_cup * f)) THEN
-    RAISE EXCEPTION '00743 check: the bicycle service does not follow the moto';
+    RAISE EXCEPTION '00745 check: the bicycle service does not follow the moto';
   END IF;
   IF (SELECT count(*) FROM public.pricing_rules WHERE service_type = 'moto_standard' AND is_active)
      <> (SELECT count(*) FROM public.pricing_rules WHERE service_type = 'bicicleta_envio' AND is_active) THEN
-    RAISE EXCEPTION '00743 check: the bicycle does not have the active bands of the moto';
+    RAISE EXCEPTION '00745 check: the bicycle does not have the active bands of the moto';
   END IF;
 END
 $check$;

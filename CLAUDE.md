@@ -2103,9 +2103,9 @@ El admin app (`apps/admin/`) usa **react-leaflet** para mapas (`live-map`, `flee
 - **Ensayo:** `supabase/tests/00679/run.sh` (RED: 52 fallos; GREEN 76/76, aplicada dos veces, copia CRLF y pruebas negativas de cada verja md5). En Windows se corrió con Postgres 16.14 + PostGIS 3.6.2 portables (binarios de EnterpriseDB y el bundle de OSGeo copiado encima de `pgsql/`); los zip se extraen con Python porque el `tar` de Windows no los abre.
 - **Límites conocidos, aceptados:** (1) `/settings/service-types` puede cambiar `is_active` de `moto_deportiva` sin pasar por `admin_set_moto_deportiva`, o sea sin fila en `admin_actions` ni aviso a los suscritos. (2) El mínimo de la Moto Deportiva se guarda en USD proporcional al de la moto; después de un cambio de tasa la diferencia de mínimos deja de ser exactamente 200 (el −200 del precio del viaje sí es fijo, porque lo aplica la app).
 
-### Bicicletas y "Solo mensajería" (00742, 00743 y 00744, TG-4)
+### Bicicletas y "Solo mensajería" (00744, 00745 y 00746, TG-4)
 
-Plan: `docs/superpowers/plans/2026-12-10-delivery-only-bicycle-tg4.md`. Ensayos: `supabase/tests/00742`, `00743` y `00744`.
+Plan: `docs/superpowers/plans/2026-12-10-delivery-only-bicycle-tg4.md`. Ensayos: `supabase/tests/00744`, `00745` y `00746`.
 
 - **Tres formas de trabajar:** solo viajes (`vehicles.accepts_cargo` apagado), viajes y mensajería, o solo mensajería (`driver_profiles.cargo_only`). La bicicleta (`vehicle_type` `bicicleta`) está siempre en la tercera. Una bicimoto se registra como moto.
 - **El modo se cambia solo con `set_my_cargo_only(p_on)`.** Un UPDATE directo del conductor falla con `cargo_only_via_rpc`. Al encenderlo se retiran sus ofertas de pasajeros vigentes, que quedan con `ride_offers.withdrawn_at` y no cuentan en su tasa de aceptación. Apagar la carga del vehículo apaga el modo.
@@ -2116,8 +2116,8 @@ Plan: `docs/superpowers/plans/2026-12-10-delivery-only-bicycle-tg4.md`. Ensayos:
 - **`bicicleta_public`** (Settings → Platform config) la abre a todos. En `false` solo la piden las cuentas de prueba. Las apps lo leen con `deliveryService.canOrderBicycle`.
 - **Documentos:** la bicicleta pide carné, selfie y foto. La regla está en `packages/utils/src/vehicleRequirements.ts`, con una copia para Deno en `supabase/functions/_shared/vehicle-requirements.ts`. Un vehículo que pasa a bicicleta, o deja de serlo, se aprueba solo con una foto **revisada** después del cambio (`vehicles.photo_required_since`). Cuenta la revisión y no la subida, porque la app sube la foto justo antes de guardar el vehículo.
 - **Sin placa, año ni asientos:** se guardan `''`, 0 y 0. Una pantalla nueva que muestre un vehículo tiene que aguantar esos valores.
-- **00744 parchea 12 funciones con verja md5.** Los cuerpos anteriores están en `supabase/tests/00744/live-bodies.sql` y los md5 nuevos, en la migración. Una migración que redefina una de ellas conserva sus líneas `-- 00744`.
-- **Orden de despliegue:** 00721, 00726 y 00733 antes que 00743 y 00744; después las Edge Functions (`auto-admin` y las que usan `ride_receipt.ts`), el merge y los OTA. Sin la 00744, las apps no muestran el selector ni el panel la marca.
+- **00746 parchea 12 funciones con verja md5.** Los cuerpos anteriores están en `supabase/tests/00746/live-bodies.sql` y los md5 nuevos, en la migración. Una migración que redefina una de ellas conserva sus líneas `-- 00746`.
+- **Orden de despliegue:** 00721, 00726 y 00733 antes que 00745 y 00746; después las Edge Functions (`auto-admin` y las que usan `ride_receipt.ts`), el merge y los OTA. Sin la 00746, las apps no muestran el selector ni el panel la marca.
 
 ### Ofertas al conductor y "Sube tu oferta" del pasajero (TG-34: #1302 y 00708, 2026-11-28)
 

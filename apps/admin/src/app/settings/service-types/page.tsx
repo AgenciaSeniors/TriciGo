@@ -10,7 +10,7 @@ import { useToast } from '@/components/ui/AdminToast';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
 
-/** The server writes the bicycle's prices from the moto's (00743). */
+/** The server writes the bicycle's prices from the moto's (00745). */
 const followsMoto = (config: ServiceTypeConfig) => config.slug === 'bicicleta_envio';
 
 export default function ServiceTypesPage() {

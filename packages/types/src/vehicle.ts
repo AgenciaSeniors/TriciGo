@@ -23,7 +23,7 @@ export interface Vehicle {
   is_active: boolean;
   photo_url: string | null;
   /**
-   * When this vehicle changed to or from bicycle (00744): its photo has to be
+   * When this vehicle changed to or from bicycle (00746): its photo has to be
    * newer. Optional: absent until the migration runs.
    */
   photo_required_since?: string | null;

@@ -1,5 +1,5 @@
 -- ============================================================
--- 00742 — bicycles for deliveries: the enum value (TG-4)
+-- 00744 — bicycles for deliveries: the enum value (TG-4)
 --
 -- Plan: docs/superpowers/plans/2026-12-10-delivery-only-bicycle-tg4.md
 -- A value added by ALTER TYPE ... ADD VALUE cannot be used in the transaction that adds it
