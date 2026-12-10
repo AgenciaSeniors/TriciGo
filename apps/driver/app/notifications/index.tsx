@@ -16,6 +16,7 @@ import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { fleetUpdateRoute } from '@/utils/fleetPush';
 import { openSupportPanelLink } from '@/utils/supportPanel';
 import { supportTicketRoute } from '@tricigo/utils/supportTicketPush';
+import { notificationDayGroup, notificationTimeAgo } from '@/utils/notificationTime';
 import type { AppNotification } from '@tricigo/types';
 
 // Keyed by the real notification categories send-push writes to
@@ -53,25 +54,11 @@ const FALLBACK_ICON: { name: keyof typeof Ionicons.glyphMap; color: string } = {
   color: '#6b7280',
 };
 
-function timeAgo(dateStr: string, t: (key: string, opts?: Record<string, unknown>) => string): string {
-  const diff = Date.now() - new Date(dateStr).getTime();
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return t('notifications.now', { defaultValue: 'Ahora' });
-  if (mins < 60) return `${mins}${t('notifications.minutes_short', { defaultValue: 'm' })}`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}${t('notifications.hours_short', { defaultValue: 'h' })}`;
-  const days = Math.floor(hours / 24);
-  return `${days}${t('notifications.days_short', { defaultValue: 'd' })}`;
-}
-
+// The day headers follow the calendar day in Cuba, not the phone's (TG-102).
 function getDateGroup(dateStr: string, t: (key: string, opts?: Record<string, unknown>) => string): string {
-  const d = new Date(dateStr);
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const yesterday = new Date(today.getTime() - 86400000);
-
-  if (d >= today) return t('notifications.today', { defaultValue: 'Hoy' });
-  if (d >= yesterday) return t('notifications.yesterday', { defaultValue: 'Ayer' });
+  const group = notificationDayGroup(dateStr);
+  if (group === 'today') return t('notifications.today', { defaultValue: 'Hoy' });
+  if (group === 'yesterday') return t('notifications.yesterday', { defaultValue: 'Ayer' });
   return t('notifications.older', { defaultValue: 'Anteriores' });
 }
 
@@ -283,7 +270,7 @@ export default function NotificationsScreen() {
         </View>
         <View className="items-end pt-0.5">
           <Text variant="caption" style={{ color: colors.neutral[600] }}>
-            {timeAgo(notif.created_at, t)}
+            {notificationTimeAgo(notif.created_at, t)}
           </Text>
           {!notif.read && (
             <View

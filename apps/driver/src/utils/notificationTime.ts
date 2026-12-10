@@ -1,0 +1,65 @@
+// ============================================================
+// Driver inbox (app/notifications/index.tsx): how old a notification is, and
+// under which day header it goes (TG-102).
+//
+// The headers ("Hoy", "Ayer", "Anteriores") follow the calendar day in Cuba,
+// not the phone's: a phone in another time zone moved notifications to the
+// wrong day. The age reads like getRelativeTime in @tricigo/utils ("ahora",
+// "hace 5 min", "hace 2 h", "ayer", "hace 11 días"), translated in es, en and
+// pt (that helper only knows es and en). From one day back it counts Cuba
+// calendar days, so a row never says "ayer" under "Anteriores".
+// ============================================================
+
+import { cubaTimeZone } from '@tricigo/utils';
+
+type Translate = (key: string, options?: Record<string, unknown>) => string;
+
+export type NotificationDayGroup = 'today' | 'yesterday' | 'older';
+
+const DAY_MS = 86_400_000;
+
+/** Days since 1970-01-01 of the calendar date in Cuba at `instant`. */
+function cubaDayNumber(instant: Date): number {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: cubaTimeZone(instant),
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(instant);
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  return Math.round(Date.UTC(get('year'), get('month') - 1, get('day')) / DAY_MS);
+}
+
+/** Cuba calendar days from `then` to `now` (0 the same day, 1 the day before, negative if later). */
+function cubaDaysBetween(then: Date, now: Date): number {
+  return cubaDayNumber(now) - cubaDayNumber(then);
+}
+
+/** The day header for a notification created at `createdAt`. A time ahead of the phone's clock counts as today. */
+export function notificationDayGroup(createdAt: string, now: Date = new Date()): NotificationDayGroup {
+  const created = new Date(createdAt);
+  if (!Number.isFinite(created.getTime())) return 'older';
+  const days = cubaDaysBetween(created, now);
+  if (days <= 0) return 'today';
+  if (days === 1) return 'yesterday';
+  return 'older';
+}
+
+/** "ahora", "hace 5 min", "hace 2 h", "ayer", "hace 11 días", in the app's language. */
+export function notificationTimeAgo(createdAt: string, t: Translate, now: Date = new Date()): string {
+  const created = new Date(createdAt);
+  if (!Number.isFinite(created.getTime())) return '';
+  const elapsedMs = now.getTime() - created.getTime();
+  // A phone clock behind the server's shows a fresh notification in the future.
+  if (elapsedMs < 60_000) return t('notifications.time_now');
+
+  const days = cubaDaysBetween(created, now);
+  if (days >= 2) return t('notifications.time_days', { days });
+
+  const minutes = Math.floor(elapsedMs / 60_000);
+  if (minutes < 60) return t('notifications.time_minutes', { minutes });
+  const hours = Math.floor(minutes / 60);
+  // A 25-hour day in Cuba (when summer time ends) can be 24 h old and still today.
+  if (hours < 24 || days < 1) return t('notifications.time_hours', { hours });
+  return t('notifications.time_yesterday');
+}
