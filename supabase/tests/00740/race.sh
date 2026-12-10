@@ -11,8 +11,10 @@
 #   R5  another reviewer verifies a document of a vehicle while its review decides on the card loaded
 #       before: the decision waits and is refused as stale;
 #   R6  the controls: R1, R2 and R4 against a copy of the migration without the plate lock let both
-#       accounts online with the plate, and R5 without the documents' lock approves on the old card,
-#       so the results above come from the locks and not from the timing.
+#       accounts online with the plate, R7 confirms it, and R5 without the documents' lock approves on
+#       the old card, so the results come from the locks and not from the timing;
+#   R7  a driver is approved while another account registers the same plate: the approval waits and
+#       leaves the plate for a reviewer to confirm.
 #   supabase/tests/00740/race.sh supabase/migrations/00740_multi_vehicle_drivers.sql
 set -u
 export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
@@ -27,6 +29,8 @@ DIEGO_USER=a0000000-0000-4000-8000-000000000014; DIEGO=b0000000-0000-4000-8000-0
 DELIA_USER=a0000000-0000-4000-8000-000000000015; DELIA=b0000000-0000-4000-8000-000000000005
 DIEGO_CAR=c0000000-0000-4000-8000-000000000005; DELIA_CAR=c0000000-0000-4000-8000-000000000006
 OPERATOR=a0000000-0000-4000-8000-000000000002
+NEW_USER=a0000000-0000-4000-8000-000000000019; NEW_DRIVER=b0000000-0000-4000-8000-000000000009  # not approved yet
+NEW_MOTO=c0000000-0000-4000-8000-000000000202
 NEW_CAR=c0000000-0000-4000-8000-000000000201; NEW_PHOTO=e0000000-0000-4000-8000-000000000201; NEW_CIRC=e0000000-0000-4000-8000-000000000202
 as_user() {  # $1 user id, $2 SQL, run inside BEGIN ... COMMIT with that JWT subject
   echo "BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub', '$1', true); $2 COMMIT;"
@@ -96,6 +100,16 @@ race_document_review() {  # $1 migration: R5
   local out; out=$(db -c "$(as_user "$OPERATOR" "SELECT public.ops_review_vehicle('$NEW_CAR', 'approve', '$tok');")" 2>&1)
   wait "$a"; echo "$(db -c "SELECT review_status FROM public.vehicles WHERE id = '$NEW_CAR'")|${out//$'\n'/ }"
 }
+race_register_approve() {  # $1 migration: R7
+  fresh "$1"
+  db -c "$(as_user "$NEW_USER" "INSERT INTO public.vehicles (id, driver_id, type, plate_number) VALUES ('$NEW_MOTO', '$NEW_DRIVER', 'moto', 'K707070');")" >/dev/null     || { echo "could not register the moto"; exit 2; }
+  db -c "$(as_user "$DIEGO_USER" "INSERT INTO public.vehicles (id, driver_id, type, plate_number) VALUES ('$NEW_CAR', '$DIEGO', 'auto', 'K707070'); SELECT pg_sleep(3);")" >/dev/null 2>&1 &
+  local a=$!; sleep 1
+  local out; out=$(db -c "UPDATE public.driver_profiles SET status = 'approved' WHERE id = '$NEW_DRIVER';" 2>&1)
+  wait "$a"
+  echo "$(db -c "SELECT review_status || ':' || coalesce(plate_key, 'unconfirmed') FROM public.vehicles WHERE id = '$NEW_MOTO'")|$(db -c "SELECT count(*) FROM public.vehicles WHERE id = '$NEW_CAR'")|${out//$'
+'/ }"
+}
 
 failed=0
 check() {  # $1 name, $2 result, $3 shell pattern the result must match
@@ -107,6 +121,7 @@ check "R3 going online in flight keeps the plate unconfirmed" "$(race_online_the
 res=$(race_confirm_confirm "$MIG")
 case "$res" in "1|"*vehicle_changed*|"1|"*plate_in_use_elsewhere*) echo "ok R4 two confirmations at once: one is effective" ;; *) echo "FAIL R4 two confirmations at once: one is effective: $res"; failed=1 ;; esac
 check "R5 a document verified during the decision makes it stale" "$(race_document_review "$MIG")" "pending|*vehicle_changed*"
+check "R7 a registration in flight keeps the plate of a driver being approved unconfirmed" "$(race_register_approve "$MIG")" "approved:unconfirmed|1|"
 
 nolock="$(mktemp)"
 sed '/PERFORM pg_advisory_xact_lock(hashtextextended(.vehicle_plate_online:/d' "$MIG" > "$nolock"
@@ -115,6 +130,7 @@ else
   check "R6 without the plate lock, R1 lets both online" "$(race_online_online "$nolock")" "2|*"
   check "R6 without the plate lock, R2 lets both online" "$(race_confirm_then_online "$nolock")" "2|*"
   check "R6 without the plate lock, R4 confirms both" "$(race_confirm_confirm "$nolock")" "2|*"
+  check "R6 without the plate lock, R7 confirms the plate" "$(race_register_approve "$nolock")" "approved:K707070|1|"
 fi
 rm -f "$nolock"
 noshare="$(mktemp)"

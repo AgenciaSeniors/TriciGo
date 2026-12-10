@@ -697,9 +697,18 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path TO 'public', 'pg_catalog'
 AS $fn$
+DECLARE
+  v_key text;
 BEGIN
   -- 00740: the reviewer approved the profile with its vehicle (ops_set_driver_status, auto-admin, an
   -- admin edit). The 00491 gate already required an active vehicle.
+  -- The plate's lock first: a registration of the same plate in flight in another account commits
+  -- before the check below reads, or it waits for this approval and its notice finds the plate.
+  SELECT public._plate_key(v.plate_number) INTO v_key FROM vehicles v
+   WHERE v.driver_id = NEW.id AND v.is_active AND v.review_status <> 'approved' AND v.has_plate;
+  IF v_key IS NOT NULL AND NOT public._plate_is_placeholder(v_key) THEN
+    PERFORM pg_advisory_xact_lock(hashtextextended('vehicle_plate_online:' || v_key, 0));
+  END IF;
   PERFORM set_config('app.vehicles_internal', '1', true);
   UPDATE vehicles v
      SET review_status = 'approved', reviewed_at = now(),

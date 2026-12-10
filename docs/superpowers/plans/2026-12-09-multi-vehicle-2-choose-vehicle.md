@@ -153,7 +153,7 @@ SELECT count(*) FILTER (WHERE NOT v.is_active) AS will_be_removed,
 
 - [x] **Step 3: `supabase/tests/00740/reapply.sh`** — after the apps used the migration (a vehicle added and approved, a document uploaded before a vehicle), a second application changes no row of `vehicles`, `driver_documents` or `admin_actions`; the control without the first-application guard removes the added vehicle:
 
-- [x] **Step 4: Run them.** `negative.sh` → 14 `ok` (12 when written; N13 and N14 came with the access review); `race.sh` → `ok` R1 to R5 and four `ok R6`; `reapply.sh` → `ok A1`, `ok A2`; each exit 0.
+- [x] **Step 4: Run them.** `negative.sh` → 14 `ok` (12 when written; N13 and N14 came with the access review); `race.sh` → `ok` R1 to R5, R7 and five `ok R6` (four when written; R7 came with the code review); `reapply.sh` → `ok A1`, `ok A2`; each exit 0.
 - [x] **Step 5: Commit** `test(db): 00740 self-checks, plate races and a second application`.
 
 ### Task 4: Shared packages
@@ -187,7 +187,7 @@ Every screen that shows vehicles refreshes on focus (`useRefreshOnFocus`, the st
 
 - [x] **Step 1: `vehicle-review.service.ts`** (`@tricigo/api`): `getQueue()` and `getDriverVehicles(driverId)` call `ops_vehicles` through `callOpsRpc` (`VEHICLES_UNAVAILABLE` when it does not exist); `review(card, decision, reason?)` calls `ops_review_vehicle` with the card's `review_token`. Tests first.
 - [x] **Step 2: The queue** (`app/vehicle-review/page.tsx`, "Vehículos en revisión"): one card per vehicle (`VehicleReviewCard`) with the driver (name, phone, status, link), the vehicle, its documents (signed in one request with `getDocumentUrls`), the license on file, badges "Chapa repetida" (other accounts with the plate, each linked) and "Confirmar chapa", and "Aprobar" / "Rechazar" (reason required, shown to the driver). After an action, or on `vehicle_changed`, the list reloads.
-- [x] **Step 3: Access.** `/vehicle-review` in `OPERATOR_ROUTES` (admins open everything; marketing does not); its test goes from 21 to 22 routes. A sidebar entry in the drivers group and its breadcrumb.
+- [x] **Step 3: Access.** `/vehicle-review` in `OPERATOR_ROUTES` (admins open everything; marketing does not); its test goes from 21 to 22 routes (23 after merging master, which added `/driver-cancellations`). A sidebar entry in the drivers group and its breadcrumb.
 - [x] **Step 4: Driver detail.** The single "Vehículo" card becomes "Vehículos": `getDriverVehicles`, the chosen one first, the removed ones folded ("Eliminados (n)"), each with its status, documents and the same review actions when it is pending. If `ops_vehicles` is not there yet, the old card.
 - [x] **Step 5: Errors.** `opsErrors.ts` adds `vehicle_not_found`, `vehicle_changed` (also in `STALE_CODES`), `driver_in_review`, `vehicle_documents_missing`, `plate_in_use_elsewhere` ("Otra cuenta está conectada ahora con esa chapa. Confírmala cuando se desconecte."), `invalid_decision`, `VEHICLES_UNAVAILABLE`, with their `admin.json` texts in es/en/pt. The card shows, for each other account with the plate, whether it is online now.
 - [x] **Step 6: Live fleet.** `getOnlineFleet`'s vehicle cache keeps an entry 60 s (it kept it until reload, so a driver who changed vehicle showed the old one).
@@ -266,7 +266,8 @@ The cross-review of the whole branch (60 files, 648,747 characters of diff) ende
 
 ### The rehearsal now
 
-RED 27 failures (the 20 of before and T16 to T22); GREEN, applied twice; CRLF; `negative.sh` 14; `race.sh` R1 to R6; `reapply.sh` A1 and A2. vitest: `@tricigo/api` 2533 (one timeout under load that passes alone), driver screens 54, admin screens 22.
+RED 27 failures (the 20 of before and T16 to T22); GREEN, applied twice; CRLF; `negative.sh` 14; `race.sh` R1 to R7; `reapply.sh` A1 and A2. After merging master on 2026-12-10, vitest: `@tricigo/api` 2779 of 2780 (`google.test.ts`, TG-105, fails on Windows only: it looks for `
+` in files checked out with CRLF) and `@tricigo/utils` 1788.
 
 ## Plan review
 
@@ -282,3 +283,9 @@ Work id `multi-vehicle-2-plan` (`cross-plan-tricigo`: Claude Code wrote the plan
   - **B2:** the plan had no test of two confirmations of the same plate at the same instant on two online accounts. Added `race.sh` R4 (one confirmation is effective, the other is refused) and its control in R6 (without the plate lock both are effective). The review now takes the plate's lock before reading the card, so the second confirmation reads the first one's commit.
   - **B3:** the token covered the documents' id, type and path and only the license's id, so a verification, a rejection or a license replaced in place by another reviewer left it unchanged, and nothing serialized such a change with the decision. The token now covers every field of the documents and of the license, and the vehicles of other accounts with the same plate; the review locks the documents and licenses `FOR SHARE` and takes the plate's lock before reading the card, and every write of a plate takes that lock too. Tests T5n–p, `race.sh` R5 and its control in R6.
   - All the rehearsal scripts pass again (RED 20 failures; GREEN twice; CRLF; `negative.sh` 12; `race.sh` R1–R6; `reapply.sh` A1–A2).
+
+## Code review
+
+PR 1, work id `multi-vehicle-2-server` (`cross-review-tricigo`: Claude Code wrote it, Codex reviews it).
+
+- **An attempt on 2026-12-10 ended without a verdict**, so it does not count as a round: OpenAI's content filter stopped the reviewer. It was running a case of its own, which was repeated here and is a real race: approving a driver confirmed his plate while another account was registering the same one, because the approval did not take the plate's lock. The state was the one of approving first, but the other account's registration sent no notice. `driver_profiles_approve_vehicle` takes the lock now: the approval waits for the registration and leaves the plate for a reviewer to confirm. `race.sh` R7 and its control in R6.
