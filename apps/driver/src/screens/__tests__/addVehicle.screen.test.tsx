@@ -219,7 +219,7 @@ describe('Agregar vehículo: the server saved it and the answer got lost', () =>
   async function submit() {
     vi.mocked(Alert.alert).mockClear();
     await press(getButton(driver('vehicles.submit')));
-    await waitFor(() => expect(Alert.alert).toHaveBeenCalled(), { timeout: 8000 });
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalled(), 8000);
     return vi.mocked(Alert.alert).mock.calls[0]![1];
   }
 
