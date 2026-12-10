@@ -49,6 +49,7 @@ import { ConfettiOverlay } from '@/components/ConfettiOverlay';
 import { ArrivalCard } from '@/components/ArrivalCard';
 import { RideFinishConfirmCard } from '@/components/RideFinishConfirmCard';
 import { RidePaymentLine } from '@/components/RidePaymentLine';
+import { riderFareText } from '@/lib/ridePayment';
 import { ProximityBanner } from '@/components/ProximityBanner';
 import { useProximityAlert } from '@/hooks/useProximityAlert';
 import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
@@ -1251,7 +1252,7 @@ export function RideActiveView() {
           key={finishRequestKey}
           rideId={activeRide.id}
           driverName={rideWithDriver?.driver_name ?? t('ride.your_driver', { defaultValue: 'Tu chofer' })}
-          fareCup={riderExpectedFareCup(activeRide)}
+          fareText={riderFareText(activeRide)}
           isDark={isDark}
           onAnswered={() => {
             // Hide this exact request before the fetch, even while the poll still has stale data.

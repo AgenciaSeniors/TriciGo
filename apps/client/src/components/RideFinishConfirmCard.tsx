@@ -5,18 +5,19 @@ import Toast from 'react-native-toast-message';
 import { Button, Text } from '@tricigo/ui';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api';
-import { formatCUP, logger } from '@tricigo/utils';
+import { logger } from '@tricigo/utils';
 import { classifyRideFinishAnswerError } from '@/lib/rideFinishAnswer';
 
 interface RideFinishConfirmCardProps {
   rideId: string;
   driverName: string;
-  fareCup: number;
+  /** The fare as the rider expects it (riderFareText); not final until the ride closes. */
+  fareText: string;
   isDark: boolean;
   onAnswered: () => void;
 }
 
-export function RideFinishConfirmCard({ rideId, driverName, fareCup, isDark, onAnswered }: RideFinishConfirmCardProps) {
+export function RideFinishConfirmCard({ rideId, driverName, fareText, isDark, onAnswered }: RideFinishConfirmCardProps) {
   const { t } = useTranslation('rider');
   const [busy, setBusy] = useState<'yes' | 'no' | null>(null);
   const submitting = useRef(false);
@@ -75,9 +76,9 @@ export function RideFinishConfirmCard({ rideId, driverName, fareCup, isDark, onA
       </View>
       <Text variant="caption" color="secondary" style={{ marginBottom: 12 }}>
         {t('ride.finish_body', {
-          defaultValue: '{{driverName}} dice que el viaje terminó. Si confirmas, se cobran {{amount}}.',
+          defaultValue: '{{driverName}} dice que el viaje terminó. Si confirmas, se cobran unos {{amount}}.',
           driverName,
-          amount: formatCUP(fareCup),
+          amount: fareText,
         })}
       </Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>

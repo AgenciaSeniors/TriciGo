@@ -1,0 +1,298 @@
+// ============================================================
+// How much the rider pays and how, during the ride and at its end (TG-109).
+//
+// In a cash ride the money goes from hand to hand. QA found that "Llegaste a
+// tu destino" said neither the amount nor "efectivo", that no state of the
+// active ride said how the ride is paid, and that the end screen said
+// "Pagado en efectivo", which the app cannot know: it only knows the driver
+// closed the ride.
+//
+// Before complete_ride_and_pay writes final_fare_cup the figure can still
+// change (the wait at the pickup, a stop, the wallet falling short), so every
+// figure before that carries "~" and says it is an estimate.
+//
+// RideActiveView and RideCompleteView render for real against a fake backend.
+// What needs a device or the internet is replaced: the Mapbox map, the
+// driver's position, the Mapbox ETA and the ETA hook.
+// ============================================================
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createElement } from 'react';
+import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { tr } from '@tricigo/screen-test/i18n';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { formatCUP, formatTRC } from '@tricigo/utils';
+import { useAuthStore } from '@/stores/auth.store';
+import { useRideStore } from '@/stores/ride.store';
+import { RideActiveView } from '@/components/RideActiveView';
+import { RideCompleteView } from '@/components/RideCompleteView';
+
+vi.mock('@/components/RideMapView', () => ({
+  RideMapView: () => createElement('div', { 'data-testid': 'ride-map' }),
+}));
+vi.mock('@/hooks/useDriverPosition', () => ({
+  useDriverPositionWithCache: () => ({ position: null, isCached: false, cachedAt: null }),
+  useDriverPosition: () => null,
+}));
+vi.mock('@/services/mapbox.service', () => ({ getRouteETA: async () => null }));
+vi.mock('@/hooks/useETA', () => ({ useETA: () => ({ etaMinutes: null, etaPhase: null, isCalculating: false }) }));
+
+const RIDER = {
+  id: '11111111-1111-4111-8111-111111111111',
+  phone: '+5350000001',
+  full_name: 'Pasajera Prueba',
+  role: 'customer',
+  level: 'bronce',
+  is_active: true,
+  email: null,
+  avatar_url: null,
+} as const;
+
+const RIDE_ID = '44444444-4444-4444-8444-444444444444';
+const PICKUP = { latitude: 23.1357, longitude: -82.3597 };
+const DROPOFF = { latitude: 23.1436, longitude: -82.3829 };
+
+/** The QA ride: 1,544 CUP, paid in cash. */
+function ride(status: string, overrides: Record<string, unknown> = {}) {
+  return {
+    id: RIDE_ID,
+    customer_id: RIDER.id,
+    driver_id: '55555555-5555-4555-8555-555555555555',
+    service_type: 'moto_standard',
+    status,
+    payment_method: 'cash',
+    ride_mode: 'passenger',
+    pickup_location: PICKUP,
+    pickup_address: 'El Capitolio, Prado',
+    dropoff_location: DROPOFF,
+    dropoff_address: 'Hotel Nacional, Calle O',
+    estimated_fare_cup: 1544,
+    estimated_fare_trc: 1544,
+    estimated_distance_m: 3200,
+    estimated_duration_s: 720,
+    discount_amount_cup: 0,
+    final_fare_cup: null,
+    final_fare_trc: null,
+    tip_amount: 0,
+    wallet_ratio: null,
+    wallet_amount_cup: null,
+    cash_amount_cup: null,
+    actual_distance_m: null,
+    actual_duration_s: null,
+    scheduled_at: null,
+    is_scheduled: false,
+    is_split: false,
+    accepted_at: new Date().toISOString(),
+    driver_arrived_at: null,
+    pickup_at: null,
+    arrived_at_destination_at: null,
+    completed_at: null,
+    share_token: null,
+    corporate_account_id: null,
+    created_at: new Date().toISOString(),
+    ...overrides,
+  };
+}
+
+function withDriver(r: Record<string, unknown>) {
+  return {
+    ...r,
+    driver_user_id: '66666666-6666-4666-8666-666666666666',
+    driver_name: 'QA Moto',
+    driver_avatar_url: null,
+    driver_rating: 4,
+    driver_phone: '+5350000002',
+    driver_masked_phone: null,
+    driver_total_rides: 9,
+    vehicle_make: 'Suzuki',
+    vehicle_model: 'GN125',
+    vehicle_color: 'Negro',
+    vehicle_plate: 'QA-0141',
+    vehicle_photo_url: null,
+    vehicle_year: 2022,
+    vehicle_type: 'moto',
+  };
+}
+
+let backend: FakeSupabase;
+
+beforeEach(async () => {
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/rpc/', () => json(null));
+  useRideStore.getState().resetAll();
+  useAuthStore.getState().setUser(RIDER as never);
+  await backend.signIn(RIDER);
+});
+
+async function showActive(r: Record<string, unknown>) {
+  useRideStore.setState({ activeRide: r as never, rideWithDriver: withDriver(r) as never, flowStep: 'active' });
+  await renderScreen(RideActiveView);
+}
+
+async function showComplete(r: Record<string, unknown>) {
+  useRideStore.setState({ activeRide: r as never, rideWithDriver: withDriver(r) as never, flowStep: 'completed' });
+  await renderScreen(RideCompleteView);
+}
+
+function paymentLine(): HTMLElement {
+  const line = document.querySelector<HTMLElement>('[data-testid="ride-payment-line"]');
+  if (!line) throw new Error('no payment line on screen');
+  return line;
+}
+
+/** The first element whose own text is exactly `text`. */
+function elementWithText(text: string): HTMLElement {
+  const all = Array.from(document.querySelectorAll<HTMLElement>('body *'));
+  const hit = all.find((el) => Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.textContent?.trim() === text));
+  if (!hit) throw new Error(`no element says "${text}"`);
+  return hit;
+}
+
+/** A rider text in Spanish; throws when the key is missing. */
+const rt = (key: string, values: Record<string, unknown> = {}) => tr(key, { ns: 'rider', ...values });
+const cup = (n: number) => formatCUP(n);
+const trc = (n: number) => formatTRC(n);
+const BEFORE_STATUSES = ['accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress'] as const;
+
+describe('a cash ride says the amount and "efectivo" in every state', () => {
+  it.each(BEFORE_STATUSES)('%s: "Pago en efectivo: ~1,544 CUP", as an estimate', async (status) => {
+    await showActive(ride(status));
+    const text = paymentLine().textContent ?? '';
+    expect(text).toContain(rt('ride_payment.before_cash', { amount: cup(1544) }));
+    expect(text).toContain(rt('ride_payment.note_estimate'));
+  });
+
+  it('arrived: "Paga ~1,544 CUP en efectivo" at the top, before the status title', async () => {
+    await showActive(ride('arrived_at_destination', { arrived_at_destination_at: new Date().toISOString() }));
+    const line = paymentLine();
+    expect(line.textContent).toContain(rt('ride_payment.arrived_cash', { amount: cup(1544) }));
+    expect(line.textContent).toContain('~1,544');
+    // The wait at the pickup is charged only when the ride closes: the figure is not final yet.
+    expect(line.textContent).toContain(rt('ride_payment.note_estimate_end'));
+
+    const title = elementWithText(rt('ride.arrived_at_destination_title'));
+    expect(line.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Nothing of the panel comes before it but the map and the action bar.
+    const stepper = elementWithText(rt('ride.status_arrived_at_destination'));
+    expect(line.compareDocumentPosition(stepper) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('a discount comes off: the line says what the rider pays, not the gross fare', async () => {
+    await showActive(ride('arrived_at_destination', { discount_amount_cup: 200 }));
+    expect(paymentLine().textContent).toContain(rt('ride_payment.arrived_cash', { amount: cup(1344) }));
+  });
+
+  it('a delivery at the destination keeps the neutral wording: its sender is usually not in the car', async () => {
+    await showActive(ride('arrived_at_destination', { ride_mode: 'cargo' }));
+    const text = paymentLine().textContent ?? '';
+    expect(text).toContain(rt('ride_payment.before_cash', { amount: cup(1544) }));
+    expect(text).not.toContain(rt('ride_payment.arrived_cash', { amount: cup(1544) }));
+    expect(text).toContain(rt('ride_payment.note_estimate_end'));
+  });
+});
+
+describe('the other methods', () => {
+  it.each([...BEFORE_STATUSES, 'arrived_at_destination'])('TriciCoin, %s: from the balance, and the rest in cash if it falls short', async (status) => {
+    await showActive(ride(status, { payment_method: 'tricicoin' }));
+    const text = paymentLine().textContent ?? '';
+    const key = status === 'arrived_at_destination' ? 'ride_payment.arrived_tricicoin' : 'ride_payment.before_tricicoin';
+    expect(text).toContain(rt(key, { amount: trc(1544) }));
+    expect(text).toContain(rt('ride_payment.note_wallet_short'));
+    expect(text).not.toMatch(/efectivo:/);
+  });
+
+  it('mixed before the destination: both parts, as complete_ride_and_pay splits them', async () => {
+    // wallet = ROUND(1544 × 0.6) = 926, cash = 618.
+    await showActive(ride('in_progress', { payment_method: 'mixed', wallet_ratio: 0.6 }));
+    expect(paymentLine().textContent).toContain(rt('ride_payment.before_mixed', { wallet: trc(926), cash: cup(618) }));
+  });
+
+  it('mixed at the destination: only the cash part is paid by hand', async () => {
+    await showActive(ride('arrived_at_destination', { payment_method: 'mixed', wallet_ratio: 0.6 }));
+    const text = paymentLine().textContent ?? '';
+    expect(text).toContain(rt('ride_payment.arrived_mixed', { cash: cup(618) }));
+    expect(text).toContain(rt('ride_payment.note_mixed_wallet', { wallet: trc(926) }));
+    expect(text).toContain(rt('ride_payment.note_wallet_short'));
+  });
+
+  it.each([...BEFORE_STATUSES, 'arrived_at_destination'])('company, %s: the rider pays nothing', async (status) => {
+    await showActive(ride(status, { payment_method: 'corporate', corporate_account_id: '77777777-7777-4777-8777-777777777777' }));
+    const text = paymentLine().textContent ?? '';
+    const key = status === 'arrived_at_destination' ? 'ride_payment.arrived_corporate' : 'ride_payment.before_corporate';
+    expect(text).toContain(rt(key, { amount: cup(1544) }));
+    expect(text).not.toContain(rt('ride_payment.note_wallet_short'));
+  });
+
+  it('a split TriciCoin ride: the rider pays their own part, without the invites nobody answered', async () => {
+    // One invitee accepted 50 %, another was invited for 25 % and did not answer:
+    // complete_ride_and_pay charges only the accepted one, so the rider pays 772.
+    const splits = [
+      { id: 's1', ride_id: RIDE_ID, user_id: 'u1', share_pct: 50, amount_trc: null, payment_status: 'pending', accepted_at: new Date().toISOString(), created_at: new Date().toISOString() },
+      { id: 's2', ride_id: RIDE_ID, user_id: 'u2', share_pct: 25, amount_trc: null, payment_status: 'pending', accepted_at: null, created_at: new Date().toISOString() },
+    ];
+    backend.onPath('/rest/v1/ride_splits', (req) => restRowsResponse(req, splits));
+    await showActive(ride('accepted', { payment_method: 'tricicoin', is_split: true }));
+    await waitFor(() => expect(paymentLine().textContent).toContain(rt('ride_payment.before_tricicoin', { amount: trc(772) })));
+  });
+});
+
+describe('"¿Llegaste a tu destino?" does not state an unfixed charge as final', () => {
+  it('says "unos" and the ride\'s own unit', async () => {
+    await showActive(ride('in_progress', {
+      payment_method: 'tricicoin',
+      finish_requested_at: new Date().toISOString(),
+    }));
+    await waitFor(() => expect(screenText()).toContain(rt('ride.finish_title')));
+    expect(screenText()).toContain(rt('ride.finish_body', { driverName: 'QA Moto', amount: trc(1544) }));
+    expect(rt('ride.finish_body', { driverName: 'X', amount: 'Y' })).toMatch(/unos Y/);
+  });
+});
+
+describe('the end of the ride says what the app knows', () => {
+  const closed = (overrides: Record<string, unknown>) =>
+    ride('completed', { completed_at: new Date().toISOString(), ...overrides });
+
+  it('cash: the amount and that it goes to the driver, never "Pagado"', async () => {
+    await showComplete(closed({ final_fare_cup: 1544, final_fare_trc: 1544 }));
+    expect(paymentLine().textContent).toBe(rt('ride_payment.closed_cash', { amount: cup(1544) }));
+    expect(screenText()).not.toMatch(/Pagado/);
+    expect(screenText()).toContain(cup(1544));
+    expect(screenText()).not.toContain(`~${cup(1544)}`);
+  });
+
+  it('TriciCoin: what the server took from the balance, tip included', async () => {
+    await showComplete(closed({ payment_method: 'tricicoin', final_fare_cup: 1544, final_fare_trc: 1544, tip_amount: 100 }));
+    expect(paymentLine().textContent).toBe(rt('ride_payment.closed_tricicoin', { amount: trc(1644) }));
+  });
+
+  it('mixed: the wallet part the server charged and the cash part for the driver', async () => {
+    await showComplete(closed({
+      payment_method: 'mixed', wallet_ratio: 0.6, final_fare_cup: 1544, final_fare_trc: 1544,
+      wallet_amount_cup: 900, cash_amount_cup: 644,
+    }));
+    expect(paymentLine().textContent).toBe(rt('ride_payment.closed_mixed', { wallet: trc(900), cash: cup(644) }));
+    expect(screenText()).not.toMatch(/Pagado/);
+  });
+
+  it('a TriciCoin ride the wallet did not cover ends as mixed (00637)', async () => {
+    await showComplete(closed({
+      payment_method: 'mixed', wallet_ratio: 0.6477, final_fare_cup: 1544, final_fare_trc: 1544,
+      wallet_amount_cup: 1000, cash_amount_cup: 544,
+    }));
+    expect(paymentLine().textContent).toBe(rt('ride_payment.closed_mixed', { wallet: trc(1000), cash: cup(544) }));
+  });
+
+  it('company: charged to the company', async () => {
+    await showComplete(closed({ payment_method: 'corporate', final_fare_cup: 1544, final_fare_trc: 1544 }));
+    expect(paymentLine().textContent).toBe(rt('ride_payment.closed_corporate', { amount: cup(1544) }));
+  });
+
+  it('closed before the final figure reached the app: "~" on the amount, and an estimate note', async () => {
+    await showComplete(closed({ final_fare_cup: null }));
+    const text = paymentLine().textContent ?? '';
+    expect(text).toContain(rt('ride_payment.arrived_cash', { amount: cup(1544) }));
+    expect(text).toContain(rt('ride_payment.note_estimate_closed'));
+    expect(screenText()).toContain(`~${cup(1544)}`);
+  });
+});
