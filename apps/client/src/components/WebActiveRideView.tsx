@@ -2,6 +2,7 @@ import React, { useState, useCallback } from 'react';
 import { View, Platform } from 'react-native';
 import { useTranslation } from '@tricigo/i18n';
 import { useRideStore } from '@/stores/ride.store';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { rememberRideShareToken } from '@/lib/rideShareToken';
 import { useDriverPositionWithCache } from '@/hooks/useDriverPosition';
 import { useRoutePolyline } from '@/hooks/useRoutePolyline';
@@ -12,7 +13,6 @@ import { WebMapView } from './WebMapView';
 import { getInitials, buildShareUrl } from '@tricigo/utils';
 import { colors } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
-import { useShownAddress } from '@/lib/useShownAddress';
 
 /* ── CSS keyframes for active ride animations ── */
 const WEB_ACTIVE_CSS = `

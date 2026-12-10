@@ -11,6 +11,7 @@ import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { AnimatedCard, StaggeredList } from '@tricigo/ui/AnimatedCard';
 import type { Ride, ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
 import { useAuthStore } from '@/stores/auth.store';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { useTokens } from '@/hooks/useTokens';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { isDeliveryRide } from '@/lib/deliveryCopy';
@@ -34,7 +35,6 @@ import Toast from 'react-native-toast-message';
 import { vehicleSelectionImages } from '@/utils/vehicleImages';
 
 import { Platform, useColorScheme } from 'react-native';
-import { useShownAddress } from '@/lib/useShownAddress';
 
 const PAGE_SIZE = 20;
 

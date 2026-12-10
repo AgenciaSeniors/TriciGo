@@ -19,6 +19,7 @@ import { useTranslation } from '@tricigo/i18n';
 import type { LedgerTransaction, WalletAccount, PaymentProviderConfig } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { WebEmptyState } from '@/components/WebEmptyState';
+import { redirectToLogin } from '@/lib/loginReturn';
 
 // Minimal `t` signature so the module-scope helpers below can take the
 // translator without depending on the full i18n types.
@@ -285,6 +286,10 @@ export default function WalletPage() {
     setRechargeStep('verifying');
 
     (async () => {
+      // Without a session the payment cannot be read, and the cleanup below would
+      // take ?intent= out of the URL before the login guard keeps it.
+      const { data: { session } } = await getSupabaseClient().auth.getSession();
+      if (!session || cancelled) return;
       try {
         const intent = await paymentService.pollIntentStatus(intentId, 20, 2000);
         if (cancelled) return;
@@ -390,7 +395,7 @@ export default function WalletPage() {
     );
   }
   if (!userId) {
-    router.replace('/login');
+    redirectToLogin(router);
     return null;
   }
 

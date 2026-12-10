@@ -9,9 +9,10 @@ import { useTranslation } from '@tricigo/i18n';
 import { cancellationReasonText, formatTRC, formatTRCasUSD, formatCUP, getRelativeDay, formatTime, formatDate, DEFAULT_EXCHANGE_RATE, generateReceiptHTML, riderChargedTotal, riderChargedTotalTrc } from '@tricigo/utils';
 import type { RideWithDriver, RideSplit, RidePricingSnapshot, RideDispute, LostItem } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { TipFlow } from '@/components/TipFlow';
 import { DriverSafetyActions } from '@/components/DriverSafetyActions';
-import { useShownAddress } from '@/lib/useShownAddress';
+import { redirectToLogin } from '@/lib/loginReturn';
 
 // Static route map for the historical detail — reuse TrackingMap with no driver
 // props (parity con el mapa del detalle de viaje móvil). ssr:false (Leaflet/Mapbox).
@@ -232,7 +233,7 @@ export default function RideDetailPage() {
     );
   }
   if (!userId) {
-    router.replace('/login');
+    redirectToLogin(router);
     return (
       <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <div style={{ textAlign: 'center', color: 'var(--text-tertiary)' }}>

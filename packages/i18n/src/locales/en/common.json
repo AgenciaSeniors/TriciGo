@@ -62,6 +62,15 @@
   },
 
   "auth": {
+    "subtitle_business": "Sign in to register your company",
+    "subtitle_gift": "Sign in to send your gift",
+    "subtitle_wallet": "Sign in to see your wallet",
+    "subtitle_rides": "Sign in to see your rides",
+    "subtitle_support": "Sign in to see your messages with support",
+    "subtitle_continue": "Sign in to continue",
+    "cuban_mobile_invalid": "Enter a Cuban mobile: 8 digits starting with 5 or 6.",
+    "cuban_mobile_only_login": "For now we only send the code to Cuban mobiles (+53). If your number is from another country, sign in with Google or Apple; we will then ask you to confirm a Cuban mobile.",
+    "cuban_mobile_only_verify": "For now we can only confirm Cuban mobiles (+53).",
     "sign_in_email": "Sign in with my email",
     "continue_with_email": "Continue with my email",
     "email_login_title": "Sign in with your email",
@@ -510,6 +519,7 @@
   },
 
   "trusted_contacts": {
+    "phone_abroad_hint": "If it is from another country, type + and the country code.",
     "title": "Trusted Contacts",
     "desc": "Add people who will automatically receive a link to track your rides in real time",
     "add_contact": "Add Contact",
@@ -601,6 +611,7 @@
   },
 
   "errors": {
+    "contact_phone_invalid": "Check the phone: a Cuban mobile has 8 digits and starts with 5 or 6, and one from another country starts with +.",
     "generic": "Something went wrong. Please try again.",
     "generic_title": "Error",
     "invalid_phone": "Invalid phone number",

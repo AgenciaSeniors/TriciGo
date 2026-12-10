@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { getSupabaseClient } from '@tricigo/api';
+import { redirectToLogin } from '@/lib/loginReturn';
 
 /**
  * BUG-015 fix: auth guard for all profile/* pages (profile/layout.tsx).
@@ -18,7 +19,7 @@ export default function ProfileGuard({ children }: { children: React.ReactNode }
       if (session?.user) {
         setIsAuthenticated(true);
       } else {
-        router.replace('/login');
+        redirectToLogin(router);
       }
       setAuthChecked(true);
     });

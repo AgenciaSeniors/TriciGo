@@ -16,6 +16,7 @@ import { locationService } from '@tricigo/api/services/location';
 import { useFeatureFlag } from '@tricigo/api/hooks/useFeatureFlag';
 import { formatTRC, formatCUP, formatUSD, cupToUsd, DEFAULT_EXCHANGE_RATE, triggerHaptic, logger, formatTimestamp, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, getErrorMessage } from '@tricigo/utils';
 import { shareRideLink } from '@/lib/sharedTrip';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { rideShareDeps } from '@/lib/rideShareDeps';
 import { Ionicons } from '@expo/vector-icons';
 import type { RideWithDriver, RidePricingSnapshot, RideLocationEvent, RideDispute, LostItem } from '@tricigo/types';
@@ -31,7 +32,6 @@ import { SkeletonCard } from '@tricigo/ui/Skeleton';
 import { useAuth } from '@/lib/useAuth';
 import { RateDriverCard } from '@/components/RateDriverCard';
 import { buildRideDetailRoute, rideDetailDuration, durationMinutes } from '@/lib/rideDetail';
-import { useShownAddress } from '@/lib/useShownAddress';
 
 export default function RideDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();

@@ -16,10 +16,10 @@ import Toast from 'react-native-toast-message';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import type { RecurringRide } from '@tricigo/types';
 import { useAuthStore } from '@/stores/auth.store';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { useThemeStore } from '@/stores/theme.store';
 import { CreateRecurringRideSheet } from '@/components/CreateRecurringRideSheet';
 import { EditRecurringRideSheet } from '@/components/EditRecurringRideSheet';
-import { useShownAddress } from '@/lib/useShownAddress';
 
 const DAY_KEYS = ['day_mon', 'day_tue', 'day_wed', 'day_thu', 'day_fri', 'day_sat', 'day_sun'] as const;
 

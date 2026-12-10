@@ -9,10 +9,10 @@ import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api';
 import { formatTRC, splitAmountTrc } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { colors } from '@tricigo/theme';
 import type { SplitInvite } from '@tricigo/types';
-import { useShownAddress } from '@/lib/useShownAddress';
 
 interface SplitInviteCardProps {
   /** Called after accepting or declining so parent can refresh */

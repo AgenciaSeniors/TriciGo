@@ -25,8 +25,9 @@ import { DeliveryShareButton } from './DeliveryShareButton';
 import { TripShareStatus } from './TripShareStatus';
 import { useTripShare } from '../../../hooks/useTripShare';
 import { createShareReadGuard, keepShareToken, withoutShareToken } from '../../../lib/rideShare';
-import './track.css';
+import { redirectToLogin } from '@/lib/loginReturn';
 import { useShownAddress } from '@/lib/useShownAddress';
+import './track.css';
 
 // Categorized rating tag keys — mirror the mobile RideCompleteView fallback
 // set (apps/client/src/components/RideCompleteView.tsx). The tag chips are
@@ -187,7 +188,7 @@ export default function TrackRidePage() {
   }, []);
 
   useEffect(() => {
-    if (!authLoading && !userId) router.replace('/login');
+    if (!authLoading && !userId) redirectToLogin(router);
   }, [authLoading, userId, router]);
 
   const [ride, setRide] = useState<RideWithDriver | null>(null);

@@ -5,8 +5,8 @@ import mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
 import { HAVANA_CENTER, escapeHtml, reverseGeocode } from '@tricigo/utils';
 import { MAPBOX_TOKEN, HAS_MAPBOX_TOKEN } from '@/config/mapbox';
-import { MapUnavailable } from '@/components/MapUnavailable';
 import { useShownAddress } from '@/lib/useShownAddress';
+import { MapUnavailable } from '@/components/MapUnavailable';
 
 mapboxgl.accessToken = MAPBOX_TOKEN;
 

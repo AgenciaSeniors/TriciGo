@@ -17,6 +17,7 @@ import { getErrorMessage, triggerHaptic, trimNotes, ADDRESS_NOTES_MAX, savedPlac
 import { EmptyState } from '@tricigo/ui/EmptyState';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { useAuthStore } from '@/stores/auth.store';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { useThemeStore } from '@/stores/theme.store';
 import { useRecentAddresses } from '@/hooks/useRecentAddresses';
 import { AddressSearchInput } from '@/components/AddressSearchInput';
@@ -24,7 +25,6 @@ import { ErrorState } from '@tricigo/ui/ErrorState';
 import type { CustomerProfile, SavedLocation } from '@tricigo/types';
 import type { GeoPoint } from '@tricigo/utils';
 import { ConfirmLocationScreen } from '@/components/ConfirmLocationScreen';
-import { useShownAddress } from '@/lib/useShownAddress';
 
 // Lazy-load map component (web only)
 let SavedLocationsMapWeb: React.ComponentType<{

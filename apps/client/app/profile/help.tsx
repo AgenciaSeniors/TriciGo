@@ -12,6 +12,7 @@ import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { Input } from '@tricigo/ui/Input';
 import { EmptyState } from '@tricigo/ui/EmptyState';
 import { useTokens } from '@/hooks/useTokens';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { useThemeStore } from '@/stores/theme.store';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService, supportService, useSupportPhones } from '@tricigo/api';
@@ -24,7 +25,6 @@ import { ErrorState } from '@tricigo/ui/ErrorState';
 import type { Ride, SupportTicket, TicketCategory } from '@tricigo/types';
 import { ticketAsksForRide, ticketRidePlace, TICKET_RIDE_CHOICES } from '@tricigo/utils/supportTicketForm';
 import { helpTicketPreset } from '@/lib/helpTicketPreset';
-import { useShownAddress } from '@/lib/useShownAddress';
 
 // Same e-mail support.tsx links to. The WhatsApp numbers: the operator on shift
 // (useSupportPhone, 00683) first, then platform_config's list (useSupportPhones, 00682).

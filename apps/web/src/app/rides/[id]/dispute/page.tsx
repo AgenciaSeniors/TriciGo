@@ -25,6 +25,7 @@ import { getErrorMessage } from '@tricigo/utils';
 import type { RideWithDriver, RideDispute, DisputeReason } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { WebEmptyState } from '@/components/WebEmptyState';
+import { redirectToLogin } from '@/lib/loginReturn';
 
 const REASONS: DisputeReason[] = [
   'wrong_fare',
@@ -273,7 +274,7 @@ export default function RideDisputePage() {
     );
   }
   if (!userId) {
-    router.replace('/login');
+    redirectToLogin(router);
     return null;
   }
 

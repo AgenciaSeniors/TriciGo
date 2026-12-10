@@ -62,6 +62,15 @@
   },
 
   "auth": {
+    "subtitle_business": "Inicia sesión para registrar tu empresa",
+    "subtitle_gift": "Inicia sesión para enviar tu regalo",
+    "subtitle_wallet": "Inicia sesión para ver tu billetera",
+    "subtitle_rides": "Inicia sesión para ver tus viajes",
+    "subtitle_support": "Inicia sesión para ver tus mensajes con soporte",
+    "subtitle_continue": "Inicia sesión para continuar",
+    "cuban_mobile_invalid": "Escribe un móvil cubano: 8 dígitos que empiezan por 5 o 6.",
+    "cuban_mobile_only_login": "Por ahora enviamos el código solo a móviles cubanos (+53). Si tu número es de otro país, entra con Google o Apple; después te pediremos confirmar un móvil cubano.",
+    "cuban_mobile_only_verify": "Por ahora solo podemos confirmar móviles cubanos (+53).",
     "sign_in_email": "Entrar con mi correo",
     "continue_with_email": "Continuar con mi correo",
     "email_login_title": "Entrar con tu correo",
@@ -510,6 +519,7 @@
   },
 
   "trusted_contacts": {
+    "phone_abroad_hint": "Si es de otro país, escribe + y el código del país.",
     "title": "Contactos de Confianza",
     "desc": "Agrega personas que recibirán automáticamente un link para seguir tus viajes en tiempo real",
     "add_contact": "Agregar Contacto",
@@ -601,6 +611,7 @@
   },
 
   "errors": {
+    "contact_phone_invalid": "Revisa el teléfono: un móvil cubano tiene 8 dígitos y empieza por 5 o 6, y uno de otro país empieza con +.",
     "generic": "Algo salió mal. Inténtalo de nuevo.",
     "generic_title": "Error",
     "invalid_phone": "Número de teléfono inválido",

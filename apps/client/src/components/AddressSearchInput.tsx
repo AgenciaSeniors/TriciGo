@@ -13,6 +13,7 @@ import type { GeoPoint, AddressSearchResult, SearchBoxResult } from '@tricigo/ut
 import type { SavedLocation } from '@tricigo/types';
 import { useTranslation } from '@tricigo/i18n';
 import { useTokens } from '@/hooks/useTokens';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { PartnerPlacesCarousel } from './PartnerPlacesCarousel';
 import { colors, darkColors } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
@@ -20,7 +21,6 @@ import type { RecentAddress } from '@/services/recentAddresses';
 import type { PredictedDestination } from '@tricigo/utils';
 import { getCachedResults, setCachedResults } from '@/services/geocodeCache';
 import { selectSearchRows } from '@/lib/searchRowSelection';
-import { useShownAddress } from '@/lib/useShownAddress';
 
 /** Skeleton placeholder rows shown while searching */
 function SkeletonRows() {

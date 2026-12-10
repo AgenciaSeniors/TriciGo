@@ -21,8 +21,8 @@ import { useTranslation } from '@tricigo/i18n';
 import { getInitials, formatRating } from '@tricigo/utils';
 import { colors, darkColors } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
-import type { SearchingDriverPresence } from '@tricigo/types';
 import { useShownAddress } from '@/lib/useShownAddress';
+import type { SearchingDriverPresence } from '@tricigo/types';
 
 interface DriverInfoMiniCardProps {
   /** Drivers with the offer open on screen; their names and photos fill the driver row. */
