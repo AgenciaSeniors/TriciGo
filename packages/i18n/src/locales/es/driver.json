@@ -417,7 +417,8 @@
     "stop": "Detener navegación",
     "stop_short": "Salir",
     "arrive_pickup": "Llegada al pasajero",
-    "arrive_dropoff": "Llegada al destino"
+    "arrive_dropoff": "Llegada al destino",
+    "arrive_stop": "Llegada a la parada"
   },
 
   "performance": {

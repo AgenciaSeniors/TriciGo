@@ -258,6 +258,20 @@ describe('the navigation banner follows the step', () => {
     expect(navState.current.stopNavigation).not.toHaveBeenCalled();
   });
 
+  it('names a passenger stop on the way as a stop, not as the destination', async () => {
+    navState.current = nav({
+      isNavigating: true, destination: { ...DROPOFF },
+      currentStep: step('turn', 300), nextStep: { ...step('arrive', 0), waypoint_index: 0 } as NavigationStep,
+      remainingDistance_m: 3361, remainingDuration_s: 610, toNextManeuver_m: 300,
+    });
+    useDriverRideStore.setState({ activeTrip: trip({ status: 'in_progress' }) });
+    at(PICKUP);
+    await renderScreen(TripScreen);
+
+    await waitFor(() => expect(screenText()).toContain('Luego: Llegada a la parada'));
+    expect(screenText()).not.toContain('Llegada al destino');
+  });
+
   it('the banner and the title give the same road distance', async () => {
     navState.current = nav({
       isNavigating: true, destination: { ...DROPOFF },

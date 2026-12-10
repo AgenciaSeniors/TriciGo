@@ -46,8 +46,12 @@ function NavigationOverlayInner({
 
   if (!currentStep) return null;
 
+  // TG-108: an "arrive" step is a passenger's stop when the route goes on after it
+  // (waypoint_index), else the end of this leg: never the route's "Llegaste a tu destino".
   const label_ = (step: NavigationStep): string =>
-    step.maneuver_type === 'arrive' && arrivalLabel
+    step.maneuver_type === 'arrive' && step.waypoint_index != null
+      ? t('nav.arrive_stop', { defaultValue: 'Llegada a la parada' })
+      : step.maneuver_type === 'arrive' && arrivalLabel
       ? arrivalLabel
       : getManeuverLabel(
           step.maneuver_type,
