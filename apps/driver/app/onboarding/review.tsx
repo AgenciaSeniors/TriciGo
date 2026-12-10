@@ -174,15 +174,20 @@ export default function ReviewScreen() {
       // 3. Submit for verification (status → under_review). termsAccepted
       // stamps driver_profiles.terms_accepted_at in the same update — the
       // acceptance-contract trigger (00405) reads it to date the contract.
-      await driverService.submitForVerification(driverProfileId, { termsAccepted });
+      const sentProfile = await driverService.submitForVerification(driverProfileId, { termsAccepted });
 
-      // 4. Refresh driver profile in store
-      const updatedProfile = await driverService.getProfile(user.id);
-      if (updatedProfile) setProfile(updatedProfile);
+      // 4. The application is sent: the store says so before anything else can
+      // fail, or the waiting screen would take the driver for one who did not.
+      setProfile(sentProfile);
 
-      // 5. Update auth user in store
-      const updatedUser = await authService.getCurrentUser();
-      if (updatedUser) useAuthStore.getState().setUser(updatedUser);
+      // 5. Update auth user in store. Best-effort: a failure here is not a
+      // failed submission.
+      try {
+        const updatedUser = await authService.getCurrentUser();
+        if (updatedUser) useAuthStore.getState().setUser(updatedUser);
+      } catch (err) {
+        console.warn('Onboarding user refresh error:', err);
+      }
 
       // 6. Clear onboarding draft
       reset();

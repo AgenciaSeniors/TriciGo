@@ -425,12 +425,18 @@ export default function PersonalInfoScreen() {
       // link-phone EF validates the code and links the phone server-side
       // (auth.users + public.users mirror) — no separate updateProfile needed.
       await authService.verifyPhoneLink(pendingPhone, otpCode);
-      if (user) {
+      // The new number is the confirmed one from here on, whatever the refresh
+      // below does: with the old one in the store, opening this step again put
+      // it back in the application (TG-72).
+      const linkedUser = useAuthStore.getState().user;
+      if (linkedUser) {
+        setUser({ ...linkedUser, phone: pendingPhone });
         try {
-          const updated = await authService.getUserById(user.id);
-          if (updated) setUser(updated);
+          const updated = await authService.getUserById(linkedUser.id);
+          if (updated) setUser({ ...updated, phone: pendingPhone });
         } catch { /* store refresh is best-effort — the server already linked it */ }
       }
+      setChangingPhone(false);
       setOtpVisible(false);
       proceedToVehicle(pendingPhone);
     } catch (err) {

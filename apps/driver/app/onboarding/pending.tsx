@@ -9,7 +9,7 @@ import { Button } from '@tricigo/ui/Button';
 import { Input } from '@tricigo/ui/Input';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber } from '@tricigo/theme';
-import { driverService, referralService, walletService, useSupportPhones } from '@tricigo/api';
+import { authService, driverService, referralService, walletService, useSupportPhones } from '@tricigo/api';
 import { orderSupportPhones, primarySupportPhone, supportWhatsAppUrl } from '@tricigo/utils';
 import { useDriverStore } from '@/stores/driver.store';
 import { useAuthStore } from '@/stores/auth.store';
@@ -31,7 +31,8 @@ export default function PendingScreen() {
   const setProfile = useDriverStore((s) => s.setProfile);
   // TG-72: this screen is only for a driver who sent the application. Until the
   // status is known it shows a spinner, never "Estamos revisando tu solicitud";
-  // with nothing sent it goes to the onboarding step that is missing.
+  // with nothing sent it goes to the onboarding step that is missing. Only the
+  // server says that nothing was sent: the stored status can be from before.
   const storedStatus = useDriverStore((s) => s.profile?.status);
   const [driverStatus, setDriverStatus] = useState<string>(
     hasSubmittedApplication(storedStatus) ? storedStatus! : 'checking',
@@ -136,14 +137,19 @@ export default function PendingScreen() {
     if (!user?.id) return;
     try {
       const profile = await driverService.getProfile(user.id);
-      if (!hasSubmittedApplication(profile?.status)) {
-        // An empty answer does not undo an application known to be sent: a
-        // request without a usable session gets no row (RLS), not an error.
-        if (!profile && hasSubmittedApplication(useDriverStore.getState().profile?.status)) return;
+      if (!profile) {
+        // No row is not proof that nothing was sent: a request without a
+        // session also gets none (RLS), not an error. It counts only with a
+        // session and with no sent application known here.
+        if (hasSubmittedApplication(useDriverStore.getState().profile?.status)) return;
+        if (!(await authService.getSession())) return;
         goToMissingStep();
         return;
       }
-      if (!profile) return;
+      if (!hasSubmittedApplication(profile.status)) {
+        goToMissingStep();
+        return;
+      }
 
       setDriverStatus(profile.status);
 
@@ -185,12 +191,6 @@ export default function PendingScreen() {
     const interval = setInterval(checkStatus, 15000);
     return () => clearInterval(interval);
   }, [checkStatus]);
-
-  // A profile already loaded in this session that was never sent: no need to
-  // wait for the network to leave.
-  useEffect(() => {
-    if (storedStatus === 'pending_verification') goToMissingStep();
-  }, [storedStatus, goToMissingStep]);
 
   if (driverStatus === 'checking') {
     return (

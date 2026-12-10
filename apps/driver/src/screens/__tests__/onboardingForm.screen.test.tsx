@@ -9,7 +9,8 @@
 // - vehicle-info.tsx: the selected vehicle is brand orange (the moto was
 //   blue) and "Marca" has a Spanish example (it was "Custom").
 // - The criminal-record switch looks different off and on.
-// - pending.tsx: without a sent application it goes to the missing step.
+// - pending.tsx: without a sent application it goes to the missing step, and
+//   only the server can say that nothing was sent.
 // ============================================================
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -23,7 +24,7 @@ import {
   typeInto,
   waitFor,
 } from '@tricigo/screen-test/dom';
-import { installFakeSupabase, json, smsSentResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, smsSentResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { midnightEmber } from '@tricigo/theme';
 import type { User, DriverProfile } from '@tricigo/types';
@@ -34,6 +35,7 @@ import { SWITCH_OFF_THUMB } from '@/components/onboarding/OnboardingSwitch';
 import PersonalInfoScreen from '../../../app/onboarding/personal-info';
 import VehicleInfoScreen from '../../../app/onboarding/vehicle-info';
 import PendingScreen from '../../../app/onboarding/pending';
+import ReviewScreen from '../../../app/onboarding/review';
 
 /** The screen's default text for this error (no locale entry). */
 const PHONE_INVALID = 'Número cubano inválido (5XXXXXXX o 6XXXXXXX)';
@@ -177,6 +179,28 @@ describe('personal info: the phone confirmed by SMS', () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 
+  it('a number just verified stays, also if the profile cannot be read again', async () => {
+    useAuthStore.getState().setUser({ ...GOOGLE_DRIVER, phone: '+5355550100' } as unknown as User);
+    fillPersonalInfo('');
+    backend.onFunction('send-sms-otp', () => smsSentResponse());
+    backend.onFunction('link-phone', () => json({ success: true }));
+    backend.onPath('/rest/v1/users', () => json({ message: 'unavailable' }, { status: 503 }));
+    const { unmount } = await renderScreen(PersonalInfoScreen);
+    await press(getButton(tr('onboarding.change_phone', { ns: 'driver' })));
+    await typeInto(getField(tr('onboarding.phone', { ns: 'driver' })), '50000002');
+    await press(getButton('Siguiente'));
+    await typeInto(getField('000000'), '123456');
+    await press(getButton(tr('auth.verify')));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith('/onboarding/vehicle-info'));
+    await unmount();
+
+    await renderScreen(PersonalInfoScreen);
+    expect(screenText()).toContain('+53 5000 0002');
+    await press(getButton('Siguiente'));
+
+    expect(useOnboardingStore.getState().personalInfo.phone).toBe('+5350000002');
+  });
+
   it('"Mantener mi número" goes back to the confirmed one', async () => {
     useAuthStore.getState().setUser({ ...GOOGLE_DRIVER, phone: '+5355550100' } as unknown as User);
     fillPersonalInfo('');
@@ -251,12 +275,73 @@ describe('vehicle info', () => {
   });
 });
 
+const UNSENT = { id: 'dp-1', user_id: USER_ID, status: 'pending_verification' } as unknown as DriverProfile;
+
+describe('sending the application', () => {
+  /** The whole form filled, and a server that takes it. Returns the reads of the driver profile. */
+  async function readyToSend() {
+    const user = { ...GOOGLE_DRIVER, phone: '+5355550100' } as unknown as User;
+    useAuthStore.getState().setUser(user);
+    await backend.signIn({ id: USER_ID });
+    fillPersonalInfo('+5355550100');
+    const draft = useOnboardingStore.getState();
+    draft.setVehicle({ type: 'triciclo', make: 'Minerva', model: 'M1', year: '2020', color: 'Rojo', plate_number: 'T123456', capacity: '4' });
+    for (const doc of draft.documents) draft.setDocumentUploaded(doc.document_type);
+    draft.setDriverProfileId('dp-1');
+    useDriverStore.getState().setProfile(UNSENT);
+
+    backend.onPath('/rest/v1/users', (req) => restRowsResponse(req, [user]));
+    const reads: string[] = [];
+    let row = UNSENT;
+    backend.onPath('/rest/v1/driver_profiles', (req) => {
+      if (req.method === 'PATCH') {
+        row = { ...row, ...(req.body as Partial<DriverProfile>) };
+        return restRowsResponse(req, [row]);
+      }
+      // The first read after sending comes back empty.
+      reads.push(row.status);
+      return reads.length === 1 ? emptyRestResponse(req) : restRowsResponse(req, [row]);
+    });
+    return reads;
+  }
+
+  async function send() {
+    await renderScreen(ReviewScreen);
+    const terms = tr('onboarding.accept_terms', { ns: 'driver' });
+    await press(document.querySelector<HTMLElement>(`[role="checkbox"][aria-label="${terms}"]`)!);
+    await press(getButton(tr('onboarding.submit', { ns: 'driver' })));
+    await waitFor(() => expect(router.replace).toHaveBeenCalled());
+  }
+
+  it('waits for the review, also if the first read after it is empty', async () => {
+    const reads = await readyToSend();
+
+    await send();
+    await renderScreen(PendingScreen);
+    await waitFor(() => expect(reads.length).toBeGreaterThan(0));
+
+    expect(vi.mocked(router.replace).mock.calls).toEqual([['/onboarding/pending']]);
+    expect(screenText()).toContain(tr('onboarding.pending_review', { ns: 'driver' }));
+  });
+
+  it('a user that cannot be read again is not a failed application', async () => {
+    await readyToSend();
+    backend.onPath('/auth/v1/user', () => json({ message: 'unavailable' }, { status: 503 }));
+
+    await send();
+
+    expect(vi.mocked(router.replace).mock.calls).toEqual([['/onboarding/pending']]);
+    expect(useDriverStore.getState().profile?.status).toBe('under_review');
+  });
+});
+
 describe('waiting screen without a sent application', () => {
   beforeEach(() => {
     useAuthStore.getState().setUser({ ...GOOGLE_DRIVER, phone: '+5355550100', role: 'driver' } as unknown as User);
   });
 
   it('with no driver profile, goes to the first step and never says it is reviewing', async () => {
+    await backend.signIn({ id: USER_ID });
     await renderScreen(PendingScreen);
 
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/onboarding/personal-info'));
@@ -265,11 +350,32 @@ describe('waiting screen without a sent application', () => {
 
   it('with an unsent profile, goes to the step that is missing', async () => {
     fillPersonalInfo('+5355550100');
-    useDriverStore.getState().setProfile({ id: 'dp-1', user_id: USER_ID, status: 'pending_verification' } as unknown as DriverProfile);
+    backend.onPath('/rest/v1/driver_profiles', (req) => restRowsResponse(req, [UNSENT]));
+    useDriverStore.getState().setProfile(UNSENT);
 
     await renderScreen(PendingScreen);
 
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/onboarding/vehicle-info'));
+  });
+
+  it('an old unsent profile here does not count: the server says it was sent', async () => {
+    backend.onPath('/rest/v1/driver_profiles', (req) => restRowsResponse(req, [{ ...UNSENT, status: 'under_review' }]));
+    useDriverStore.getState().setProfile(UNSENT);
+
+    await renderScreen(PendingScreen);
+
+    await waitFor(() => expect(screenText()).toContain(tr('onboarding.pending_review', { ns: 'driver' })));
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it('an empty answer to a request without a session says nothing', async () => {
+    let reads = 0;
+    backend.onPath('/rest/v1/driver_profiles', (req) => { reads += 1; return emptyRestResponse(req); });
+
+    await renderScreen(PendingScreen);
+    await waitFor(() => expect(reads).toBeGreaterThan(0));
+
+    expect(router.replace).not.toHaveBeenCalled();
   });
 
   it('with a sent application, stays and says it is reviewing', async () => {
