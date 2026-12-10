@@ -63,12 +63,23 @@ function withRechargeTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 }
 
 /**
- * The words of get_recharge_result (00736). Only 'declined' and 'unconfirmed' are final without a
- * credit: after 'confirming' (a decline under 15 minutes old) the paid notice can still come, so a
- * page must not say nothing was charged, nor offer to pay again.
+ * The words of get_recharge_result (00736). 'declined' and 'closed' mean that NETOPIA said the
+ * payment ended without a charge, and only after them may a page offer to pay again. After
+ * 'confirming' (a decline), 'processing' and 'unconfirmed' the paid notice can still come.
  */
-const RECHARGE_RESULTS = ['processing', 'credited', 'confirming', 'declined', 'unconfirmed', 'refunded'] as const;
+const RECHARGE_RESULTS = ['processing', 'credited', 'confirming', 'declined', 'closed', 'unconfirmed', 'refunded'] as const;
 export type RechargeResult = (typeof RECHARGE_RESULTS)[number];
+
+/**
+ * What check-netopia-payment answered, or 'unavailable' when there was no answer (NETOPIA, the
+ * network, too many tries): that says nothing about the payment. 'not_started': no card was
+ * processed. 'unknown': there is no such payment.
+ */
+const RECHARGE_CHECKS = [...RECHARGE_RESULTS, 'not_started', 'unknown'] as const;
+export type RechargeCheck = (typeof RECHARGE_CHECKS)[number] | 'unavailable';
+
+/** The function takes 24 s at worst. */
+const CHECK_TIMEOUT_MS = 30_000;
 
 export const paymentService = {
   /**
@@ -107,6 +118,34 @@ export const paymentService = {
       return status ? 'processing' : null;
     } catch {
       return null;
+    }
+  },
+
+  /**
+   * Ask the server to ask NETOPIA whether the payer may pay again (check-netopia-payment, TG-133).
+   * Never throws.
+   */
+  async checkRecharge(intentId: string): Promise<RechargeCheck> {
+    try {
+      const { data, error } = await withRechargeTimeout(
+        getSupabaseClient().functions.invoke('check-netopia-payment', { body: { intent_id: intentId } }),
+        CHECK_TIMEOUT_MS,
+      );
+      if (error) return 'unavailable';
+      return RECHARGE_CHECKS.find((r) => r === (data as { result?: unknown } | null)?.result) ?? 'unavailable';
+    } catch {
+      return 'unavailable';
+    }
+  },
+
+  /** Whether the server may ask NETOPIA to close a declined payment. Off when it cannot be read. */
+  async canCloseDeclinedRecharge(): Promise<boolean> {
+    try {
+      const { data } = await getSupabaseClient()
+        .from('platform_config').select('value').eq('key', 'netopia_close_enabled').maybeSingle();
+      return data?.value === true || data?.value === 'true';
+    } catch {
+      return false;
     }
   },
 

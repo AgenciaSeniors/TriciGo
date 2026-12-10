@@ -37,4 +37,5 @@ ALTER TABLE public.payment_intents ENABLE ROW LEVEL SECURITY;
 CREATE POLICY pi_own_select ON public.payment_intents FOR SELECT USING (user_id = auth.uid());
 GRANT SELECT ON public.payment_intents TO anon, authenticated;
 GRANT ALL ON public.payment_intents TO service_role;
+CREATE TABLE public.platform_config (key text PRIMARY KEY, value jsonb);
 RESET ROLE;

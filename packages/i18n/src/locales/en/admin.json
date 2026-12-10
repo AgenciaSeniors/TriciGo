@@ -1569,6 +1569,10 @@
     "type_review_abuse": "Reported review"
   },
   "platform_config": {
+    "netopia_close_enabled": "Close a declined payment at NETOPIA",
+    "netopia_close_enabled_help": "true/false: when someone wants to pay again after a decline, the server asks NETOPIA to close that payment before offering it. Turn on only after NETOPIA confirms that we can close payments.",
+    "netopia_retry_unprocessed": "Pay again if it was not processed",
+    "netopia_retry_unprocessed_help": "true/false: if NETOPIA says a payment was created and not processed, and there was no decline, the result page allows another top-up. Off, only when the payment shows as canceled or expired.",
     "fare_raise_enabled": "Raise the offer",
     "fare_raise_enabled_help": "Allows the rider to raise the offer when nobody accepted the first round (TG-34).",
     "fare_raise_after_s": "Wait before raising the offer (seconds)",

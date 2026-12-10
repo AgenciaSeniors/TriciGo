@@ -9,6 +9,7 @@ import { getErrorMessage, formatTRC, cubaTimeZone } from '@tricigo/utils';
 import type { CorporateAccount, CorporateEmployeeRole, CorporateEmployeeWithUser, EmployeeReport, CorporateBillingSummary, CorporateRide } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import CorporateRequestForm from './CorporateRequestForm';
+import { RechargePending } from '@/components/RechargePending';
 import { useRechargeResult } from '@/hooks/useRechargeResult';
 import { redirectToLogin } from '@/lib/loginReturn';
 
@@ -330,9 +331,10 @@ export default function CorporatePage() {
   // after a decline, as the other recharge pages (TG-133).
   const searchParams = useSearchParams();
   const returnIntentId = (userId && searchParams?.get('intent')) || '';
-  const returnResult = useRechargeResult(returnIntentId);
+  const recharge = useRechargeResult(returnIntentId);
+  const returnResult = recharge.result;
   useEffect(() => {
-    if (!returnIntentId || returnResult === 'processing') return;
+    if (!returnIntentId) return;
     let cancelled = false;
     if (returnResult === 'credited') {
       setError(null);
@@ -345,7 +347,7 @@ export default function CorporatePage() {
         setRechargeSuccess(accountId);
         setRechargeAmount('');
       })().catch(() => { /* the balance shows on the next load */ });
-    } else {
+    } else if (returnResult === 'declined' || returnResult === 'closed' || returnResult === 'refunded') {
       setError(t(`recharge.${returnResult}`));
     }
     return () => { cancelled = true; };
@@ -508,6 +510,16 @@ export default function CorporatePage() {
         </div>
       )}
 
+      {/* No new link while the last payment can still be charged (TG-133). */}
+      {(recharge.pending || recharge.unprocessed) && (
+        <div role="status" style={{ border: '1px solid var(--border)', borderRadius: '0.75rem', padding: '1rem', marginBottom: '1.5rem' }}>
+          <p style={{ margin: '0 0 0.75rem', fontSize: '0.9rem' }}>
+            {t(recharge.unprocessed ? 'recharge_check.not_started' : `recharge.${returnResult}`)}
+          </p>
+          {recharge.pending && <RechargePending intentId={returnIntentId} recharge={recharge} />}
+        </div>
+      )}
+
       {loading ? (
         <WebSkeletonList count={2} />
       ) : accounts.length === 0 ? (
@@ -658,7 +670,7 @@ export default function CorporatePage() {
                         />
                         <button
                           onClick={() => handleRecharge(acc.id)}
-                          disabled={recharging || !rechargeAmount || returnResult === 'confirming'}
+                          disabled={recharging || !rechargeAmount || recharge.pending}
                           style={{
                             padding: '0.6rem 1rem', background: 'var(--primary)', color: '#fff',
                             border: 'none', borderRadius: '0.5rem', fontSize: '0.85rem',

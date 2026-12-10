@@ -12,12 +12,27 @@ INSERT INTO public.payment_intents (id, user_id, amount_usd, status, intent_type
   ('e0000000-0000-4000-8000-000000000008', 'a0000000-0000-4000-8000-000000000001', 20, 'completed',  NULL, NULL, NULL),
   ('e0000000-0000-4000-8000-000000000009', 'a0000000-0000-4000-8000-000000000001', 20, 'completed',  'ride_payment', NULL, NULL);
 
--- A decline is not a result for 15 minutes, counted from the decline and not from the creation.
+-- Time never turns a decline into a result: one of a minute ago and one of a year ago read the same.
 INSERT INTO public.payment_intents (id, user_id, status, intent_type, created_at, updated_at) VALUES
-  ('e0000000-0000-4000-8000-00000000000a', 'a0000000-0000-4000-8000-000000000001', 'failed',    'recharge', now() - interval '40 minutes', now() - interval '14 minutes'),
-  ('e0000000-0000-4000-8000-00000000000b', 'a0000000-0000-4000-8000-000000000001', 'failed',    'recharge', now() - interval '40 minutes', now() - interval '16 minutes'),
-  ('e0000000-0000-4000-8000-00000000000c', 'a0000000-0000-4000-8000-000000000001', 'failed',    'recharge', now() - interval '16 minutes', NULL),
-  ('e0000000-0000-4000-8000-00000000000d', 'a0000000-0000-4000-8000-000000000001', 'completed', 'recharge', now() - interval '40 minutes', now() - interval '1 minute');
+  ('e0000000-0000-4000-8000-00000000000a', 'a0000000-0000-4000-8000-000000000001', 'failed', 'recharge', now() - interval '2 minutes', now() - interval '1 minute'),
+  ('e0000000-0000-4000-8000-00000000000b', 'a0000000-0000-4000-8000-000000000001', 'failed', 'recharge', now() - interval '1 year', now() - interval '1 year');
+
+-- Payments NETOPIA said had ended: 1 declined, 2 pending, 3 expired, 4 credited anyway, 5 refunded.
+-- Dynamic, so that without the migration each one is a check that fails and not an error of this file.
+DO $t$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES ('1', 'failed', 4), ('2', 'pending', 23), ('3', 'expired', 23), ('4', 'completed', 23), ('5', 'refunded', 4)) v(n, st, closed) LOOP
+    BEGIN
+      EXECUTE format('INSERT INTO public.payment_intents (id, user_id, status, intent_type, provider_closed_at, provider_closed_status)
+                      VALUES (%L, %L, %L, ''recharge'', now(), %s)',
+                     'c0000000-0000-4000-8000-00000000000' || r.n, 'a0000000-0000-4000-8000-000000000001', r.st, r.closed);
+    EXCEPTION WHEN undefined_column THEN
+      INSERT INTO rehearsal._t_fail VALUES ('T0 a payment can be marked as ended', r.st);
+    END;
+  END LOOP;
+END
+$t$;
 
 -- Calls the function as p_role with the session of p_sub, the way PostgREST does.
 CREATE FUNCTION rehearsal.result_as(p_role text, p_sub text, p_intent uuid) RETURNS text LANGUAGE plpgsql AS $f$
@@ -44,16 +59,45 @@ FROM (
          rehearsal.result_as(w.who, w.sub, ('e0000000-0000-4000-8000-00000000000' || t.n)::uuid) AS got
   FROM (VALUES ('1', 'processing'), ('2', 'processing'), ('3', 'processing'), ('4', 'credited'), ('5', 'confirming'),
                ('6', 'unconfirmed'), ('7', 'refunded'), ('8', 'credited'), ('9', NULL),
-               ('a', 'confirming'), ('b', 'declined'), ('c', 'declined'), ('d', 'credited')) t(n, want),
+               ('a', 'confirming'), ('b', 'confirming')) t(n, want),
        (VALUES ('anon', ''), ('authenticated', 'a0000000-0000-4000-8000-000000000002')) w(who, sub)
 ) c
 WHERE c.got IS DISTINCT FROM c.want;
 
--- T1b the paid notice wins whenever it comes, also after the 15 minutes.
+-- T1b the paid notice wins whenever it comes, also a year after the decline.
 UPDATE public.payment_intents SET status = 'completed', updated_at = now() WHERE id = 'e0000000-0000-4000-8000-00000000000b';
 INSERT INTO rehearsal._t_fail
 SELECT 'T1b a late paid notice gives credited', 'got ' || coalesce(g, 'NULL')
 FROM rehearsal.result_as('anon', '', 'e0000000-0000-4000-8000-00000000000b') g WHERE g IS DISTINCT FROM 'credited';
+
+-- T1c what NETOPIA said had ended. A credit or a refund that came later still wins.
+INSERT INTO rehearsal._t_fail
+SELECT format('T1c ended payment %s reads %s', t.n, t.want), 'got ' || coalesce(g.got, 'NULL')
+FROM (VALUES ('1', 'declined'), ('2', 'closed'), ('3', 'closed'), ('4', 'credited'), ('5', 'refunded')) t(n, want),
+     LATERAL (SELECT rehearsal.result_as('anon', '', ('c0000000-0000-4000-8000-00000000000' || t.n)::uuid) AS got) g
+WHERE g.got IS DISTINCT FROM t.want;
+
+-- T1d only 4 and 23 count as ended, and the status and its time go together.
+DO $t$
+DECLARE c text;
+BEGIN
+  FOREACH c IN ARRAY ARRAY['now(), 12', 'now(), 1', 'now(), 3', 'now(), NULL', 'NULL, 23'] LOOP
+    BEGIN
+      EXECUTE format('UPDATE public.payment_intents SET (provider_closed_at, provider_closed_status) = (%s)
+                      WHERE id = ''e0000000-0000-4000-8000-000000000005''', c);
+      INSERT INTO rehearsal._t_fail VALUES ('T1d refused as ended', c);
+    EXCEPTION
+      WHEN check_violation THEN NULL;
+      WHEN undefined_column THEN INSERT INTO rehearsal._t_fail VALUES ('T1d refused as ended', c || ': no column');
+    END;
+  END LOOP;
+END
+$t$;
+
+-- T1e both switches exist and start off.
+INSERT INTO rehearsal._t_fail
+SELECT 'T1e the switch starts off', k FROM unnest(ARRAY['netopia_close_enabled', 'netopia_retry_unprocessed']) k
+WHERE (SELECT value FROM public.platform_config WHERE key = k) IS DISTINCT FROM 'false'::jsonb;
 
 -- T2 an id that does not exist says nothing, and so does NULL.
 INSERT INTO rehearsal._t_fail

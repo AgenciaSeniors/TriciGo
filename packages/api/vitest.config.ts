@@ -42,6 +42,8 @@ export default defineConfig({
       '../../supabase/functions/register-login-device/*.test.ts',
       // process-netopia-webhook: supabase-js and jose (both esm.sh) replaced with vi.mock.
       '../../supabase/functions/process-netopia-webhook/*.test.ts',
+      // check-netopia-payment (TG-133): real handler; supabase-js, the rate limiter and NETOPIA mocked.
+      '../../supabase/functions/check-netopia-payment/*.test.ts',
       // create-stripe-payment-intent: real handler, external clients mocked and Deno stubbed.
       '../../supabase/functions/create-stripe-payment-intent/*.test.ts',
       // create-stripe-recharge-intent: real handler, external clients mocked and Deno stubbed.

@@ -19,6 +19,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslation } from '@tricigo/i18n';
+import { RechargePending } from '@/components/RechargePending';
 import { useRechargeResult } from '@/hooks/useRechargeResult';
 
 const APPS = {
@@ -32,6 +33,7 @@ const ICONS = {
   credited: { color: '#16a34a', paths: ['M20 6 9 17l-5-5'] },
   confirming: { color: '#d97706', paths: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 7v5l3 2'] },
   declined: { color: '#dc2626', paths: ['M18 6 6 18', 'M6 6l12 12'] },
+  closed: { color: '#d97706', paths: ['M18 6 6 18', 'M6 6l12 12'] },
   unconfirmed: { color: '#d97706', paths: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 8v5', 'M12 16h.01'] },
   refunded: { color: '#d97706', paths: ['M9 14 4 9l5-5', 'M4 9h10a6 6 0 0 1 0 12h-3'] },
 } as const;
@@ -54,7 +56,7 @@ export function RechargeReturn({ app }: { app: keyof typeof APPS }) {
     if (!m) router.replace(`/wallet${query}`);
   }, [query, router]);
 
-  const result = useRechargeResult(mobile ? intent : '');
+  const recharge = useRechargeResult(mobile ? intent : '');
 
   if (mobile === null) return <h1 className="sr-only">{t('recharge_return.page_title')}</h1>;
 
@@ -71,7 +73,7 @@ export function RechargeReturn({ app }: { app: keyof typeof APPS }) {
   }
 
   const { scheme, name } = APPS[app];
-  const state = intent ? result : 'none';
+  const state = intent ? recharge.result : 'none';
   const icon = ICONS[state];
 
   return (
@@ -110,10 +112,12 @@ export function RechargeReturn({ app }: { app: keyof typeof APPS }) {
           </p>
           {state !== 'none' && state !== 'credited' && state !== 'refunded' && (
             <p style={{ fontSize: '0.875rem', lineHeight: 1.5, color: 'var(--text-secondary)', margin: '0.75rem 0 0' }}>
-              {t(`recharge_return.${state}_help`)}
+              {t(recharge.unprocessed ? 'recharge_check.not_started' : `recharge_return.${state}_help`)}
             </p>
           )}
         </div>
+
+        {recharge.pending && <RechargePending intentId={intent} recharge={recharge} />}
 
         <a href={`${scheme}://wallet${query}`} className="btn-base btn-primary-solid" style={{ width: '100%', minHeight: 52, fontSize: '1rem', fontWeight: 700 }}>
           {t('recharge_return.open_app', { app: name })}

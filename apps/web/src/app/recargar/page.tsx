@@ -11,6 +11,7 @@ import {
   RECHARGE_FEE_PCT,
   RECHARGE_LIMITS,
 } from '@tricigo/utils';
+import { RechargePending } from '@/components/RechargePending';
 import { useRechargeResult } from '@/hooks/useRechargeResult';
 
 type Recipient = { found: boolean; fullName?: string };
@@ -67,7 +68,8 @@ export default function RechargePage() {
   const [btnHover, setBtnHover] = useState(false);
   const [returnStatus, setReturnStatus] = useState<ReturnStatus>(null);
   const [returnIntent, setReturnIntent] = useState('');
-  const result = useRechargeResult(returnIntent);
+  const recharge = useRechargeResult(returnIntent);
+  const { result } = recharge;
   const [provider, setProvider] = useState<Provider>('netopia');
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -283,6 +285,8 @@ export default function RechargePage() {
   const resultText = result === 'credited' ? t('recharge.success')
     : result === 'processing' ? t(returnStatus === 'cancel' ? 'recharge.cancelled' : 'recharge.processing')
     : t(`recharge.${result}`);
+  // NETOPIA always comes back with "processing": "cancel" is Stripe's, where the payer did cancel.
+  const pending = recharge.pending && !(returnStatus === 'cancel' && result === 'processing');
   const resultBanner = returnStatus && (
     <div role="status" style={{
       display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.85rem 1rem', marginBottom: '1.25rem',
@@ -294,9 +298,13 @@ export default function RechargePage() {
       <span style={{ flexShrink: 0, display: 'flex' }}>
         {result === 'credited' ? <IconCheck color="var(--success, #1a7f55)" /> : result === 'declined' ? <IconX /> : <IconInfo />}
       </span>
-      {resultText}
+      <span>
+        {resultText}
+        {recharge.unprocessed && <> {t('recharge_check.not_started')}</>}
+      </span>
     </div>
   );
+  const pendingBlock = pending && <RechargePending intentId={returnIntent} recharge={recharge} />;
 
   // While the flag is still resolving, show a spinner — NOT "no disponible".
   // (The flag's false default would otherwise flash the unavailable message for
@@ -320,6 +328,7 @@ export default function RechargePage() {
       <main style={{ minHeight: '60vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '2rem' }}>
         {identity}
         {resultBanner}
+        {pendingBlock}
         <p style={{ color: 'var(--text-tertiary)', fontSize: '0.95rem' }}>
           {t('recharge.unavailable', { defaultValue: 'No disponible por el momento.' })}
         </p>
@@ -327,14 +336,14 @@ export default function RechargePage() {
     );
   }
 
-  // A decline that can still turn into a payment: no form to pay again until it is final.
-  // Credited, the form goes too, also when the payment had expired and the person was already
-  // filling it in again: another recharge takes one more tap.
-  if (returnStatus && (result === 'confirming' || result === 'credited')) {
+  // No form to pay again while the payment can still be charged. Credited, the form goes too:
+  // another recharge takes one more tap.
+  if (returnStatus && (pending || result === 'credited')) {
     return (
       <main style={{ maxWidth: 460, margin: '0 auto', padding: '2.5rem 1.25rem 3.5rem' }}>
         {identity}
         {resultBanner}
+        {pendingBlock}
         {result === 'credited' && (
           <button
             type="button"

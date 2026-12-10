@@ -7,8 +7,9 @@
 --
 -- get_recharge_result(p_intent_id) answers one word, and nothing else of the row:
 --   credited     the wallet was credited (completed)
---   confirming   declined less than 15 minutes ago: the paid notice can still come
---   declined     declined more than 15 minutes ago (failed)
+--   confirming   declined (failed), and NETOPIA has not said that it ended: the paid notice can still come
+--   declined     declined, and NETOPIA said that it ended without a charge
+--   closed       no decline recorded, and NETOPIA said that it ended without a charge
 --   unconfirmed  no notice in 24 hours (expired by expire-stale-payment-intents)
 --   refunded     it was credited and then refunded
 --   processing   anything else: no confirmation yet
@@ -20,11 +21,42 @@
 -- (intent_type other than recharge) is not answered.
 --
 -- A failed intent can still become completed: NETOPIA may send a declined notice and then the paid
--- one (process-netopia-webhook). It happened in production on 2026-05-23, 20 seconds apart, the only
--- case on record. So a recent decline is not a result yet: a page that said "not charged, try again"
--- would invite a second charge. The 15 minutes are 45 times that gap. They are counted here, with
--- the server's clock, from updated_at, which the webhook sets with the decline, so every page says
--- the same. The pages keep asking after a decline: a paid notice that comes later still shows.
+-- one, and process-netopia-webhook credits it however late it comes. It happened in production on
+-- 2026-05-23, 20 seconds apart, the only case on record. So time never turns a decline into a result:
+-- a page that said "declined, try again" could invite a second charge. 'declined' and 'closed', the
+-- answers after which a page offers to pay again, need NETOPIA to have said that the payment ended
+-- without a charge (status 4 or 23). check-netopia-payment asks it, and writes provider_closed_*.
+--
+-- Both switches start off:
+--   netopia_close_enabled      check-netopia-payment may ask NETOPIA to close a declined payment
+--                              (POST /operation/expire), which we have never used;
+--   netopia_retry_unprocessed  status 1 (created, not processed) is also enough to pay again, when no
+--                              decline was recorded.
+-- Plan: docs/superpowers/plans/2026-12-10-recharge-retry-after-decline.md
+
+SET lock_timeout = '5s';
+
+ALTER TABLE public.payment_intents
+  ADD COLUMN IF NOT EXISTS provider_closed_at timestamptz,
+  ADD COLUMN IF NOT EXISTS provider_closed_status smallint;
+
+COMMENT ON COLUMN public.payment_intents.provider_closed_at IS
+  '00736 (TG-133): when NETOPIA answered that this payment ended without a charge. Written only by check-netopia-payment.';
+
+DO $constraint$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                 WHERE conrelid = 'public.payment_intents'::regclass AND conname = 'payment_intents_provider_closed_check') THEN
+    ALTER TABLE public.payment_intents ADD CONSTRAINT payment_intents_provider_closed_check CHECK (
+      (provider_closed_at IS NULL AND provider_closed_status IS NULL)
+      OR (provider_closed_at IS NOT NULL AND provider_closed_status IS NOT NULL AND provider_closed_status IN (4, 23)));
+  END IF;
+END
+$constraint$;
+
+INSERT INTO public.platform_config (key, value)
+VALUES ('netopia_close_enabled', 'false'::jsonb), ('netopia_retry_unprocessed', 'false'::jsonb)
+ON CONFLICT (key) DO NOTHING;
 
 CREATE OR REPLACE FUNCTION public.get_recharge_result(p_intent_id uuid)
 RETURNS text
@@ -35,10 +67,11 @@ SET search_path = public, pg_catalog
 AS $fn$
   SELECT CASE
            WHEN pi.status = 'completed' THEN 'credited'
-           WHEN pi.status = 'failed' AND coalesce(pi.updated_at, pi.created_at) > now() - interval '15 minutes' THEN 'confirming'
-           WHEN pi.status = 'failed' THEN 'declined'
-           WHEN pi.status = 'expired' THEN 'unconfirmed'
            WHEN pi.status = 'refunded' THEN 'refunded'
+           WHEN pi.status = 'failed' AND pi.provider_closed_at IS NOT NULL THEN 'declined'
+           WHEN pi.status = 'failed' THEN 'confirming'
+           WHEN pi.status IN ('created', 'pending', 'expired') AND pi.provider_closed_at IS NOT NULL THEN 'closed'
+           WHEN pi.status = 'expired' THEN 'unconfirmed'
            ELSE 'processing'
          END
   FROM public.payment_intents pi
@@ -47,7 +80,7 @@ AS $fn$
 $fn$;
 
 COMMENT ON FUNCTION public.get_recharge_result(uuid) IS
-  '00736 (TG-133): credited, confirming (declined under 15 minutes ago), declined, unconfirmed, refunded or processing for one wallet recharge, by its random id. Open to anon on purpose (the provider sends the payer back without a session); returns nothing else of the row.';
+  '00736 (TG-133): credited, refunded, confirming (declined, NETOPIA has not said it ended), declined (it ended), closed (no decline, it ended), unconfirmed (expired without a notice) or processing for one wallet recharge, by its random id. Open to anon on purpose (the provider sends the payer back without a session); returns nothing else of the row.';
 
 REVOKE ALL ON FUNCTION public.get_recharge_result(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.get_recharge_result(uuid) TO anon, authenticated, service_role;
@@ -82,5 +115,11 @@ BEGIN
   IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.payment_intents'::regclass) THEN
     RAISE EXCEPTION '00736: payment_intents must keep row level security';
   END IF;
+  IF has_table_privilege('anon', 'public.payment_intents', 'UPDATE') OR has_table_privilege('authenticated', 'public.payment_intents', 'UPDATE')
+     OR has_column_privilege('authenticated', 'public.payment_intents', 'provider_closed_at', 'UPDATE') THEN
+    RAISE EXCEPTION '00736: only the server may say that a payment ended';
+  END IF;
 END
 $check$;
+
+RESET lock_timeout;

@@ -10,7 +10,7 @@
 import type { ReactNode } from 'react';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { advance, getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { advance, getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -43,7 +43,7 @@ const USER = { id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001',
 const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 6a) Mobile';
 
 /** What a page must not say while a decline can still turn into a payment. */
-const PAY_AGAIN = /no se cobr|intentarlo de nuevo|intentar de nuevo|otra recarga|no acreditamos/i;
+const PAY_AGAIN = /no se cobr|sin cobro|intentarlo de nuevo|intentar de nuevo|otra recarga|no acreditamos/i;
 
 let backend: FakeSupabase;
 
@@ -54,6 +54,20 @@ function openAt(path: string) {
 function onResult(answer: () => Response) {
   backend.onPath('/rest/v1/rpc/get_recharge_result', answer);
 }
+/** NETOPIA, through check-netopia-payment, and what the row says from then on. */
+function onCheck(answer: string | number, after?: string) {
+  backend.onFunction('check-netopia-payment', () => {
+    if (after) onResult(() => json(after));
+    return typeof answer === 'number' ? json({ error: 'provider_unavailable' }, { status: answer }) : json({ result: answer });
+  });
+}
+const checks = () => backend.calls('check-netopia-payment');
+/** The server may close a declined payment at NETOPIA. */
+function allowClosing() {
+  backend.onPath('/rest/v1/platform_config', (req) => (
+    req.path.includes('netopia_close_enabled') ? restRowsResponse(req, [{ value: true }]) : emptyRestResponse(req)));
+}
+const supportLink = () => [...document.querySelectorAll('a')].find((a) => a.textContent === 'Escribir a soporte');
 
 beforeEach(() => {
   auth.state = { user: null, isAuthenticated: false, isLoading: false };
@@ -83,6 +97,7 @@ describe.each([
     ['credited', 'Saldo acreditado', /el saldo ya está en tu cuenta/],
     ['confirming', 'Estamos confirmando el pago con el banco', /No pagues otra vez hasta ver el resultado/],
     ['declined', 'El banco no aprobó el pago', /Puedes intentarlo de nuevo desde la app/],
+    ['closed', 'Ese pago se cerró sin cobro', /Puedes hacer otra recarga desde la app/],
     ['unconfirmed', 'No llegó la confirmación del pago', /Si tu banco muestra el cargo/],
     ['refunded', 'El pago se devolvió', /Devolvimos esta recarga/],
     ['processing', 'Tu pago está en proceso', /no pagues otra vez/],
@@ -92,6 +107,8 @@ describe.each([
     await waitFor(() => expect(document.querySelector('h1')?.textContent).toBe(title));
     expect(screenText()).toMatch(body);
     if (result !== 'credited') expect(screenText()).not.toMatch(/acreditad/i);
+    // Support, with the reference of the payment, while there is no result.
+    expect(!!supportLink()).toBe(['confirming', 'unconfirmed', 'processing'].includes(result));
     expect(backend.requests.find((r) => r.path.includes('get_recharge_result'))?.body).toEqual({ p_intent_id: INTENT });
     const open = [...document.querySelectorAll('a')].find((a) => a.textContent === openLabel);
     expect(open?.getAttribute('href')).toBe(`${scheme}://wallet?intent=${INTENT}`);
@@ -132,18 +149,19 @@ describe('the result changes while the page is open', () => {
     expect(screenText()).not.toMatch(PAY_AGAIN);
     await advance(3000);
     expect(screenText()).toContain('Saldo acreditado');
-    const asked = backend.requests.length;
+    const reads = () => backend.requests.filter((q) => q.path.includes('get_recharge_result')).length;
+    const asked = reads();
     await advance(30_000);
-    expect(backend.requests.length).toBe(asked);
+    expect(reads()).toBe(asked);
   });
 
-  it('a decline that stays is final only when the server says so, and a late payment still shows', async () => {
+  it('a decline never becomes a result with time, only when the server says so, and a late payment still shows', async () => {
     vi.useFakeTimers();
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(PHONE_UA);
     openAt(`/app/client/wallet?intent=${INTENT}`);
     onResult(() => json('confirming'));
     await renderScreen(ClientReturn);
-    for (let i = 0; i < 14; i++) await advance(60_000);
+    for (let i = 0; i < 19; i++) await advance(60_000);
     expect(screenText()).toContain('Estamos confirmando el pago con el banco');
     expect(screenText()).not.toMatch(PAY_AGAIN);
     onResult(() => json('declined'));
@@ -161,11 +179,115 @@ describe('the result changes while the page is open', () => {
     onResult(() => json('processing'));
     await renderScreen(ClientReturn);
     for (let i = 0; i < 25; i++) await advance(60_000);
-    expect(backend.requests.length).toBe(112);
+    expect(backend.requests.filter((q) => q.path.includes('get_recharge_result'))).toHaveLength(112);
     onResult(() => json('credited'));
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
     await advance(0);
     expect(screenText()).toContain('Saldo acreditado');
+  });
+});
+
+describe('asking NETOPIA before paying again', () => {
+  const back = `/recargar?status=processing&intent=${INTENT}`;
+  const form = () => document.getElementById('rec-amount');
+  async function openResult(result: string, text: string) {
+    onResult(() => json(result));
+    openAt(back);
+    await renderScreen(RechargePage);
+    await waitFor(() => expect(screenText()).toContain(text));
+  }
+
+  it('a decline, while we may not close payments: only support, with the reference', async () => {
+    await openResult('confirming', 'Estamos confirmando el pago con el banco.');
+    await waitFor(() => expect(supportLink()).toBeTruthy());
+    expect(queryAllButtons('Quiero intentar de nuevo')).toHaveLength(0);
+    expect(form()).toBeNull();
+    expect(screenText()).toContain('Referencia del pago: E0000000.');
+    expect(supportLink()!.getAttribute('href')).not.toContain(INTENT);
+    expect(checks()).toHaveLength(0);
+  });
+
+  it('a decline NETOPIA closes: the form appears', async () => {
+    allowClosing();
+    onCheck('declined', 'declined');
+    await openResult('confirming', 'Estamos confirmando el pago con el banco.');
+    await press(await waitFor(() => getButton('Quiero intentar de nuevo')));
+    await waitFor(() => expect(form()).not.toBeNull());
+    expect(screenText()).toContain('se cerró sin cobro. Puedes intentarlo de nuevo.');
+    expect(checks().map((c) => c.body)).toEqual([{ intent_id: INTENT }]);
+  });
+
+  it.each([
+    ['still open', 'confirming', 'El pago todavía no se cerró'],
+    ['NETOPIA does not answer', 503, 'No pudimos consultar el pago ahora.'],
+    ['asked too often', 429, 'No pudimos consultar el pago ahora.'],
+    ['a payment the server does not know', 'unknown', 'El pago todavía no se cerró'],
+  ])('a decline, %s: no form, and it says which of the two', async (_why, answer, text) => {
+    allowClosing();
+    onCheck(answer);
+    await openResult('confirming', 'Estamos confirmando el pago con el banco.');
+    const button = await waitFor(() => getButton('Quiero intentar de nuevo'));
+    await press(button);
+    await waitFor(() => expect(screenText()).toContain(text));
+    expect(form()).toBeNull();
+    expect(screenText()).not.toMatch(PAY_AGAIN);
+    // The server takes one question every 20 seconds.
+    expect(isDisabled(getButton('Quiero intentar de nuevo'))).toBe(true);
+  });
+
+  it('it was charged after all: credited, without the form', async () => {
+    allowClosing();
+    onCheck('credited', 'credited');
+    await openResult('confirming', 'Estamos confirmando el pago con el banco.');
+    await press(await waitFor(() => getButton('Quiero intentar de nuevo')));
+    await waitFor(() => expect(screenText()).toContain('La recarga se acreditó.'));
+    expect(form()).toBeNull();
+  });
+
+  it.each([['processing', 'Pago en proceso.'], ['unconfirmed', 'No llegó la confirmación del pago.']])(
+    'left without paying (%s): the form only when the payment is closed',
+    async (result, text) => {
+      onCheck(result);
+      await openResult(result, text);
+      expect(form()).toBeNull();
+      await press(getButton('Salí sin pagar'));
+      await waitFor(() => expect(screenText()).toContain('El pago todavía no se cerró'));
+      expect(form()).toBeNull();
+
+      onCheck('closed', 'closed');
+      await renderScreen(RechargePage);
+      await press(await waitFor(() => getButton('Salí sin pagar')));
+      await waitFor(() => expect(form()).not.toBeNull());
+      expect(screenText()).toContain('Ese pago se cerró sin cobro.');
+    },
+  );
+
+  it('not processed, when the server accepts it: the form, and not to pay on the old page too', async () => {
+    onCheck('not_started');
+    await openResult('processing', 'Pago en proceso.');
+    await press(getButton('Salí sin pagar'));
+    await waitFor(() => expect(form()).not.toBeNull());
+    expect(screenText()).toContain('no pagues también en la página anterior');
+    // A decline that arrives now takes it away.
+    onResult(() => json('confirming'));
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(form()).toBeNull());
+  });
+
+  it('a read from before the answer does not take the form away', async () => {
+    allowClosing();
+    onCheck('declined');
+    await openResult('confirming', 'Estamos confirmando el pago con el banco.');
+    const button = await waitFor(() => getButton('Quiero intentar de nuevo'));
+    const held: (() => void)[] = [];
+    backend.onPath('/rest/v1/rpc/get_recharge_result', () =>
+      new Promise<Response>((resolve) => { held.push(() => resolve(json('confirming'))); }));
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(held.length).toBeGreaterThan(0));
+    await press(button);
+    await waitFor(() => expect(form()).not.toBeNull());
+    await act(async () => { held.shift()!(); await new Promise((done) => setTimeout(done, 30)); });
+    expect(form()).not.toBeNull();
   });
 });
 
@@ -258,22 +380,19 @@ describe('/recargar', () => {
     await renderScreen(RechargePage);
     await waitFor(() => expect(screenText()).toContain(text));
     if (result !== 'credited') expect(screenText()).not.toContain('La recarga se acreditó.');
-    // The form to pay again is there, except while the decline can still turn into a payment
-    // and once the balance is credited.
-    expect(document.getElementById('rec-amount') !== null).toBe(result !== 'confirming' && result !== 'credited');
+    // The form to pay again is there only when the payment ended. "cancel" is Stripe's: the payer did cancel.
+    expect(document.getElementById('rec-amount') !== null).toBe(result === 'declined' || status === 'cancel');
   });
 
-  it('an expired payment that completes later replaces the form the person was filling in', async () => {
-    let result = 'unconfirmed';
-    onResult(() => json(result));
+  it('an expired payment that completes later says it was credited, and another recharge takes a tap', async () => {
+    onResult(() => json('unconfirmed'));
     openAt(`/recargar?status=processing&intent=${INTENT}`);
-    await open();
+    await renderScreen(RechargePage);
     await waitFor(() => expect(screenText()).toContain('No llegó la confirmación del pago.'));
-    await typeInto(amount(), '50');
-    result = 'credited';
-    await waitFor(() => expect(screenText()).toContain('La recarga se acreditó.'), 8000);
+    onResult(() => json('credited'));
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(screenText()).toContain('La recarga se acreditó.'));
     expect(document.getElementById('rec-amount')).toBeNull();
-    expect(screenText()).not.toContain('Realizar pago');
 
     await press(getButton('Hacer otra recarga'));
     await waitFor(() => getButton('Realizar pago'));
@@ -318,6 +437,23 @@ describe('/wallet', () => {
     await waitFor(() => expect(screenText()).toContain('Recarga exitosa'));
     expect(window.location.search).toBe('');
   });
+
+  it.each([['processing', 'Pago en proceso'], ['unconfirmed', 'No llegó la confirmación del pago']])(
+    'without a notice (%s): back to the form only when the payment is closed',
+    async (result, title) => {
+      await backend.signIn(USER);
+      onResult(() => json(result));
+      onCheck('closed', 'closed');
+      openAt(`/wallet?intent=${INTENT}`);
+      await renderScreen(WalletPage);
+      await waitFor(() => expect(screenText()).toContain(title));
+      expect(queryAllButtons(/Volver a la billetera|Intentar de nuevo/)).toHaveLength(0);
+      expect(supportLink()).toBeTruthy();
+      await press(await waitFor(() => getButton('Salí sin pagar')));
+      await waitFor(() => expect(screenText()).toContain('Ese pago se cerró sin cobro.'));
+      expect(queryAllButtons('Intentar de nuevo')).toHaveLength(1);
+    },
+  );
 
   it('a final decline gives the reason and lets the person try again, and a late payment still shows', async () => {
     await backend.signIn(USER);
@@ -367,9 +503,11 @@ describe('/profile/corporate', () => {
     await renderScreen(CorporatePage);
     await waitFor(() => expect(screenText()).toContain('Estamos confirmando el pago con el banco.'));
     expect(screenText()).not.toMatch(PAY_AGAIN);
+    expect(supportLink()).toBeTruthy();
     onResult(() => json('declined'));
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
-    await waitFor(() => expect(screenText()).toContain('El banco no aprobó el pago.'));
+    await waitFor(() => expect(screenText()).toContain('El banco no aprobó el pago'));
+    expect(supportLink()).toBeFalsy();
   });
 });
 

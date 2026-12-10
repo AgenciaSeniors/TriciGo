@@ -67,13 +67,14 @@ Leaving without a notice is by far the common case. 11 of those 135 were followe
 1. Limits, through `_shared/rate-limiter.ts`: 20 calls per hour per IP, and per payment one call every 20 seconds and 20 per day. Over the limit: 429, and the page keeps what it showed.
 2. Load the intent with the service role. It must be a NETOPIA wallet recharge with a stored ntpID. A missing intent and one of another kind get the same answer, `unknown`.
 3. `completed`, `refunded` or already closed: answer from the row, without calling NETOPIA.
-4. Ask `/operation/status` with the stored ntpID and our order id. `requeryNetopiaStatus` moves from the webhook to `_shared/netopia-status.ts` with the same behaviour, plus a timeout argument: 8 seconds here, 15 in the webhook. If the answer names another order, it is "not final".
+4. Ask `/operation/status` with the stored ntpID and our order id. `requeryNetopiaStatus` moves from the webhook to `_shared/netopia-status.ts` with the same behaviour, plus a timeout argument: 6 seconds here, 15 in the webhook. If the answer names another order, it is "not final".
 5. By class:
-   - **Charged (3, 5):** post the paid notice to `process-netopia-webhook` with our order id and the stored ntpID. This is the only credit path. The webhook asks NETOPIA again by itself, claims the intent, credits it once, sends the push and the receipt. Then re-read the row and answer from it. If NETOPIA's own notice arrives at the same time, the webhook's claim lets only one credit it.
+   - **Charged (3, 5):** post the paid notice to `process-netopia-webhook` with our order id and the stored ntpID. This is the only credit path. The webhook asks NETOPIA again by itself, claims the intent, credits it once, sends the push and the receipt. Then wait up to 6 seconds for it, re-read the row and answer from it. The webhook goes on in the background after that, and the page sees the credit on its next read. If NETOPIA's own notice arrives at the same time, the webhook's claim lets only one credit it.
    - **Ended (4, 23):** store `provider_closed_*` with an update that requires the row to be still `created`, `pending`, `failed` or `expired`, then answer from the row.
    - **1 or 12, `netopia_close_enabled` true, and at least 2 minutes since the last change of the row:** call `/operation/expire`, then ask for the status again. Only the second status decides: the answer of `expire` is logged and never trusted. The 2 minutes are six times the only gap on record between a decline and its paid notice (20 seconds).
    - **1, when it was not closed, `netopia_retry_unprocessed` is true and the row is not `failed`:** `not_started`. It is not stored.
-   - **Anything else:** `confirming` for a declined payment, `processing` for the others.
+   - **Anything else:** what the row says, `confirming` for a declined payment.
+   - **No usable answer** (timeout, not JSON, no status): HTTP 503 `provider_unavailable`, never a result. The service turns 503, 429 and a network failure into `unavailable`.
 
 Nothing is closed in 2, 11, 13, 14 or 15: there may be an authorization, a review or a 3-D Secure step in progress.
 
@@ -106,13 +107,13 @@ Behaviour does not change. If it credits an intent that has `provider_closed_at`
 3. **On a result page**, they tap «Salí sin pagar». The server asks NETOPIA:
    - 4 or 23: they can pay again.
    - 3 or 5: the balance is credited, and the page says so.
-   - Anything else, or no answer: no form. The page shows the support contact and says that they can start another recharge from the app or `/wallet`, and not to if their bank shows the charge.
+   - Anything else, or no answer: no form, only the support contact.
 
 **The rule as built is strict: only 4 or 23.** Status 1 ("created, not processed") is behind `netopia_retry_unprocessed`, off until Eduardo answers. It is not final, because the old link may still work. But, by its description, no card has been processed, so a second charge needs the person to go back and pay there too. With the switch on, 1 also shows the form, with a line that says not to pay on the old NETOPIA page.
 
 ## When NETOPIA does not answer
 
-- NETOPIA's calls take 24 seconds at worst (three of 8 seconds). The page keeps its text, says the check was not possible now, and lets the person try again after 20 seconds.
+- The function takes 24 seconds at worst: three calls to NETOPIA of 6 seconds and 6 for the webhook. The page stops waiting at 30, keeps the result it had, says the check was not possible now, and lets the person try again after 20 seconds. A valid answer that the payment is still open has its own text.
 - **How long someone can be without a retry on that page:** with no answer from NETOPIA, or while `expire` is not confirmed, there is no limit by time. Time proves nothing, which is why the previous version was rejected. They have the support contact with the reference, and support can look the payment up in NETOPIA's console.
 - They are never locked out of TriciGo: a new recharge from the app, `/wallet` or `/recargar` is not blocked by an old payment. Blocking it on the server is out of scope.
 
@@ -161,7 +162,7 @@ Turning the switch off again goes back to "support contact only".
 ## Out of scope
 
 - The apps stop at the first decline (`pollIntentStatus`). That is app work for 2.0.0.
-- Stripe is not the active provider. Its recharges have no check: a decline shows the support contact.
+- Stripe is not the active provider. Its recharges have no check: a decline shows the support contact, and coming back from Stripe's own "cancel" keeps the form.
 
 ## Verification commands for the reviewer
 
@@ -173,3 +174,11 @@ grep -n "interval '15 minutes'" supabase/migrations/00736_recharge_result_by_int
 pnpm --filter @tricigo/api exec vitest run --maxWorkers=2 ../../supabase/functions/process-netopia-webhook/index.test.ts
 pnpm --filter @tricigo/web exec vitest run --maxWorkers=2 rechargeResult
 ```
+
+## Plan review
+
+Work id `pr1427-tg133-plan`, round 1 on 5ca50262: approved with reservations, no blockers.
+
+- **R1 (P2), the time budget left out the webhook's own question to NETOPIA.** Fixed above: 6 seconds per call, at most 6 waiting for the webhook, which goes on in the background, and 30 seconds in the page.
+- **R2 (P2), no answer and "still open" looked the same.** Fixed above: 503 against a result, with a text for each.
+- **R3 (P3), the author's note told the reviewer what not to run.** It should only have said that the dependencies were not installed.

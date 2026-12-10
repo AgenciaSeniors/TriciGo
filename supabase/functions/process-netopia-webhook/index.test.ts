@@ -217,6 +217,13 @@ describe('process-netopia-webhook paid path', () => {
     expect(db.intents.get(ORDER)!.status).toBe('completed');
   });
 
+  it('credits a payment NETOPIA had said was closed, and says so loudly', async () => {
+    Object.assign(seed('failed'), { provider_closed_at: '2026-12-10T00:00:00Z' });
+    expect((await handler(paidIpn())).status).toBe(200);
+    expect(credits()).toBe(1);
+    expect(vi.mocked(console.error).mock.calls.flat().join(' ')).toContain('CRITICAL: intent');
+  });
+
   it('acknowledges a completed intent without crediting it again', async () => {
     seed('completed');
     const res = await handler(paidIpn());

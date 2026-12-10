@@ -22,6 +22,7 @@ import { useTranslation } from '@tricigo/i18n';
 import type { LedgerTransaction, WalletAccount, PaymentProviderConfig } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { WebEmptyState } from '@/components/WebEmptyState';
+import { RechargePending } from '@/components/RechargePending';
 import { useRechargeResult } from '@/hooks/useRechargeResult';
 import { redirectToLogin } from '@/lib/loginReturn';
 
@@ -275,7 +276,8 @@ export default function WalletPage() {
   // the paid notice can come later. The id stays in the URL until the payment is
   // credited or refunded, so a reload asks again.
   const [returnIntent, setReturnIntent] = useState('');
-  const returnResult = useRechargeResult(returnIntent);
+  const recharge = useRechargeResult(returnIntent);
+  const returnResult = recharge.result;
   useEffect(() => {
     const intentId = new URLSearchParams(window.location.search).get('intent');
     // Legacy success/cancel params from previous integrations: ignore.
@@ -331,8 +333,8 @@ export default function WalletPage() {
       window.history.replaceState({}, '', '/wallet');
       setRechargeError(t('wallet.refunded_desc'));
       setRechargeStep('failed');
-    } else if (returnResult === 'unconfirmed') {
-      setRechargeError(t('recharge.unconfirmed'));
+    } else if (returnResult === 'closed') {
+      setRechargeError(t('recharge.closed'));
       setRechargeStep('failed');
     } else if (returnResult === 'declined') {
       setRechargeError(t('wallet.failed_short', { defaultValue: 'El pago no pudo ser procesado' }));
@@ -341,7 +343,7 @@ export default function WalletPage() {
         .then((intent) => { if (!cancelled && intent?.error_message) setRechargeError(translateNetopiaError(intent.error_message)); })
         .catch(() => {});
     } else {
-      // processing or confirming: not a result yet, whatever the reason.
+      // processing, confirming or unconfirmed: not a result yet, whatever the reason.
       setRechargeStep('success');
     }
     return () => { cancelled = true; };
@@ -762,11 +764,13 @@ export default function WalletPage() {
               <p style={{ fontSize: '1rem', fontWeight: 700, margin: '0 0 0.25rem' }}>
                 {rechargeSettled
                   ? t('wallet.success_title', { defaultValue: 'Recarga exitosa' })
-                  : t(returnResult === 'confirming' ? 'recharge_return.confirming_title' : 'wallet.settling_title')}
+                  : t(returnResult === 'confirming' || returnResult === 'unconfirmed' ? `recharge_return.${returnResult}_title` : 'wallet.settling_title')}
               </p>
               <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0 0 1rem' }}>
                 {rechargeSettled
                   ? t('wallet.success_desc', { defaultValue: 'Tu saldo ha sido actualizado.' })
+                  : recharge.unprocessed ? t('recharge_check.not_started')
+                  : returnResult === 'unconfirmed' ? t('recharge_return.unconfirmed_help')
                   : t(returnResult === 'confirming' ? 'wallet.confirming_desc' : 'wallet.settling_desc')}
               </p>
               {/* RECARGA V2: surface the receipt as soon as the user lands on success.
@@ -793,9 +797,9 @@ export default function WalletPage() {
                       : t('wallet.generating_receipt', { defaultValue: 'Generando recibo…' })}
                   </Link>
                 )}
-                {/* Paying again is offered only after a result. While a decline can still
-                    turn into a payment there is no way to the form from here. */}
-                {returnResult !== 'confirming' && (
+                {/* Paying again is offered only after a result. While the payment can
+                    still be charged there is no way to the form from here. */}
+                {recharge.pending ? <RechargePending intentId={returnIntent} recharge={recharge} /> : (
                   <button
                     onClick={handleRechargeReset}
                     className="btn-base btn-secondary-outline"

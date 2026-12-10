@@ -35,7 +35,7 @@ describe('paymentService', () => {
   describe('getRechargeResult', () => {
     const ID = 'e0000000-0000-4000-8000-000000000001';
 
-    it.each(['processing', 'credited', 'confirming', 'declined', 'unconfirmed', 'refunded'])('passes on %s', async (result) => {
+    it.each(['processing', 'credited', 'confirming', 'declined', 'closed', 'unconfirmed', 'refunded'])('passes on %s', async (result) => {
       mockRpc.mockResolvedValue({ data: result, error: null });
       expect(await paymentService.getRechargeResult(ID)).toBe(result);
       expect(mockRpc).toHaveBeenCalledWith('get_recharge_result', { p_intent_id: ID });
@@ -70,6 +70,35 @@ describe('paymentService', () => {
     it('does not ask for something that is not an id', async () => {
       expect(await paymentService.getRechargeResult('success')).toBeNull();
       expect(mockRpc).not.toHaveBeenCalled();
+    });
+  });
+
+  // ─── checkRecharge (check-netopia-payment, TG-133) ───
+  describe('checkRecharge', () => {
+    const ID = 'e0000000-0000-4000-8000-000000000001';
+
+    it.each(['declined', 'closed', 'confirming', 'credited', 'not_started', 'unknown'])('passes on %s', async (result) => {
+      mockInvoke.mockResolvedValue({ data: { result }, error: null });
+      expect(await paymentService.checkRecharge(ID)).toBe(result);
+      expect(mockInvoke).toHaveBeenCalledWith('check-netopia-payment', { body: { intent_id: ID } });
+    });
+
+    it.each([
+      ['NETOPIA gave no answer (503) or too many tries (429)', () => mockInvoke.mockResolvedValue({ data: null, error: new Error('non-2xx') })],
+      ['there is no connection', () => mockInvoke.mockRejectedValue(new TypeError('Failed to fetch'))],
+      ['the answer is a word it does not know', () => mockInvoke.mockResolvedValue({ data: { result: 'paid' }, error: null })],
+    ])('is unavailable, never a result, when %s', async (_why, arrange) => {
+      arrange();
+      expect(await paymentService.checkRecharge(ID)).toBe('unavailable');
+    });
+
+    it('stops waiting at 30 seconds', async () => {
+      vi.useFakeTimers();
+      mockInvoke.mockReturnValue(new Promise(() => {}));
+      const asked = paymentService.checkRecharge(ID);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(await asked).toBe('unavailable');
+      vi.useRealTimers();
     });
   });
 

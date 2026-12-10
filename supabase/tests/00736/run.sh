@@ -34,7 +34,8 @@ db -f "$DIR/tests.sql" >/dev/null || { echo "FAIL tests.sql raised an error"; ex
 # 00736 only, after GREEN, each on a fresh database:
 #   N1 its own check stops a copy that is not SECURITY DEFINER (anon would always read NULL);
 #   N2 its own check stops a copy that returns the whole row;
-#   N3 its own check stops a copy that anon cannot execute.
+#   N3 its own check stops a copy that anon cannot execute;
+#   N4 its own check stops a base where a person could write that their payment ended.
 if [ "$MIG" != none ]; then
   NEG="${DB}_neg"
   neg() { "$BIN/psql" "${CONN[@]}" -d "$NEG" -qAt -v ON_ERROR_STOP=1 "$@"; }
@@ -55,6 +56,8 @@ if [ "$MIG" != none ]; then
   mutant 'N2 a copy that returns the row is refused' 'expected one text' "$F"
   F="$(mktemp)"; sed 's/TO anon, authenticated, service_role;/TO authenticated, service_role;/' "$MIG" > "$F"
   mutant 'N3 a copy closed to anon is refused' 'must execute get_recharge_result' "$F"
+  F="$(mktemp)"; { echo 'GRANT UPDATE ON public.payment_intents TO authenticated;'; cat "$MIG"; } > "$F"
+  mutant 'N4 a base where a person can write the result is refused' 'only the server may say' "$F"
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$NEG\" WITH (FORCE)" >/dev/null 2>&1
 fi
 # No pipe here: a failed read must stop the script, never look like "no failures".
