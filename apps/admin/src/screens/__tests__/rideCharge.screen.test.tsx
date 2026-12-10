@@ -157,6 +157,12 @@ describe('panel ride detail, read-only (marketing)', () => {
     expect(text).toContain('Total5,691CUP');
     expect(text).toContain('Comisión854CUP');
   });
+
+  it('without the final snapshot, the total is still what was charged', async () => {
+    const text = tight(await show(RideDetailPage, COMPLETED, ESTIMATE));
+    expect(text).toContain('Total5,691CUP');
+    expect(text).not.toContain('Comisión');
+  });
 });
 
 describe('panel rides list', () => {

@@ -160,7 +160,7 @@ export function RideDetailReadOnly({ rideId }: { rideId: string }) {
                 <Field label={t('rides.label_discount', { defaultValue: 'Descuento' })}>-{formatCUP(ride.discount_amount_cup)}</Field>
               )}
               {isCharged ? (
-                <Field label={t('panel_view.pricing_total', { defaultValue: 'Total' })}>{formatCUP(pricing.total ?? 0)}</Field>
+                <Field label={t('panel_view.pricing_total', { defaultValue: 'Total' })}>{formatCUP(ride.final_fare_cup ?? charge.cup)}</Field>
               ) : (
                 <Field label={t('rides.label_estimated', { defaultValue: 'Estimado' })}>{formatCUP(charge.cup)}</Field>
               )}
