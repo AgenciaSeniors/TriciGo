@@ -13,7 +13,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { walletService, referralService } from '@tricigo/api';
 import { formatTRC, getErrorMessage, isValidContactPhone, newGiftIdempotencyKey } from '@tricigo/utils';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { QRCodeSVG } from 'qrcode.react';
 import { useAuth } from '../../providers';
 import { redirectToLogin } from '@/lib/loginReturn';

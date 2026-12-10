@@ -32,7 +32,7 @@
 // ============================================================
 
 import { useState } from 'react';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { authService, isAccountDeletionRefusal } from '@tricigo/api';
 import { useAuth } from '../../providers';
 

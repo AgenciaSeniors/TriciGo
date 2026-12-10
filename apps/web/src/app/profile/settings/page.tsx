@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { getSupabaseClient, notificationService, customerService, authService } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { chooseWebLanguage, useSelectedWebLanguage } from '@/lib/webLanguage';
 import { setThemePreference, useThemePreference } from '@/lib/webTheme';
 import type { CustomerProfile, PaymentMethod } from '@tricigo/types';

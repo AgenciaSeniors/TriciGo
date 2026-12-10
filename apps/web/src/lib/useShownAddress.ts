@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { shownAddress, shownName } from '@tricigo/utils';
 
 /**

@@ -8,7 +8,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { getSupabaseClient, supportService, useSupportPhones } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import type { SupportTicket, TicketCategory } from '@tricigo/types';
 import { cubaTimeZone, orderSupportPhones, primarySupportPhone, supportWhatsAppUrl } from '@tricigo/utils';
 import { useSupportPhone } from '@/lib/useSupportPhone';

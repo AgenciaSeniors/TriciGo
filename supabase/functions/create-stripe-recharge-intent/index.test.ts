@@ -162,6 +162,15 @@ describe('create-stripe-recharge-intent handler', () => {
   it('rejects a sanctioned payer region', async () => {
     await rejected(await call({}, { 'cf-ipcountry': 'cu' }), 451, 'region_unsupported');
   });
+  it('rejects a body over 1 MiB before counting the request or resolving a phone', async () => {
+    await rejected(await call({}, { 'content-length': '1048577' }), 413, 'payload_too_large');
+    expect(fake.rateLimit).not.toHaveBeenCalled();
+    expect(fake.rpc).not.toHaveBeenCalled();
+  });
+  it('accepts a body of exactly 1 MiB as far as the size check goes', async () => {
+    const res = await call({}, { 'content-length': '1048576' });
+    expect(res.status).not.toBe(413);
+  });
   it('enforces the IP request limit', async () => {
     fake.rateLimit.mockResolvedValue({ allowed: false, retryAfterMs: 60000 });
     await rejected(await call(), 429, 'rate_limited');
