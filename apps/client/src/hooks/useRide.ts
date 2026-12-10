@@ -226,6 +226,24 @@ export function useRideActions() {
         });
     };
 
+    // Pricing the same trip again keeps each old price until the new one lands.
+    // One answer proves the connection works: from then on, a vehicle that could
+    // not be priced again loses its old price, selected or not, so it cannot be
+    // requested at it. The old prices stay when nothing answers (no connection),
+    // and the vehicle the request was for keeps its own until it expires.
+    let answered = false;
+    const failed = new Set<ServiceTypeSlug>();
+    const dropFailedFares = () => {
+      if (!answered || failed.size === 0) return;
+      const { allFareEstimates, draft: now } = useRideStore.getState();
+      if (allFareEstimates) {
+        const kept = { ...allFareEstimates };
+        failed.forEach((slug) => { delete kept[slug]; });
+        setAllFareEstimates(kept);
+      }
+      if (failed.has(selectedFareSlug(now))) setFareEstimate(null);
+    };
+
     // The singular estimate, the error and the button follow the vehicle
     // selected when each answer lands: the rider may have changed it meanwhile.
     const priceOf = async (slug: ServiceTypeSlug) => {
@@ -244,9 +262,13 @@ export function useRideActions() {
           setFareEstimate(est);
           previewPartnerDiscount(est);
         }
+        answered = true;
+        dropFailedFares();
       } catch (err) {
-        if (isCurrent() && isSelected(slug)) setError(getErrorMessage(err));
-        throw err;
+        if (!isCurrent()) return;
+        if (isSelected(slug)) setError(getErrorMessage(err));
+        if (slug !== primarySlug) failed.add(slug);
+        dropFailedFares();
       } finally {
         if (seq === fareRequestSeq) {
           setPendingFares(useRideStore.getState().pendingFares.filter((s) => s !== slug));
@@ -259,21 +281,10 @@ export function useRideActions() {
     // they looked the route up all over again. The selected one goes first in
     // the phone's request queue.
     const primary = priceOf(primarySlug);
-    void Promise.allSettled([primary, ...otherSlugs.map((slug) => priceOf(slug))]).then(([first, ...others]) => {
-      // A re-price of the same route: a vehicle that could not be priced again
-      // loses its old price. Not the selected one, and none when the first one
-      // failed too (no connection).
-      const prices = useRideStore.getState().allFareEstimates;
-      if (!isCurrent() || !prices || first?.status !== 'fulfilled') return;
-      const failed = otherSlugs.filter((slug, i) => others[i]?.status === 'rejected' && !isSelected(slug));
-      if (!failed.some((slug) => prices[slug])) return;
-      const kept = { ...prices };
-      for (const slug of failed) delete kept[slug];
-      setAllFareEstimates(kept);
-    });
+    otherSlugs.forEach((slug) => { void priceOf(slug); });
 
     // Auto-estimate stays on 'selecting' — inline prices, no ReviewingView transition
-    await primary.catch(() => {});
+    await primary;
   }, [draft, setFareEstimate, setError, setPromoResult, setPartnerDiscount, setAllFareEstimates, setPendingFares]);
 
   /**
