@@ -896,7 +896,7 @@ export function DriverTripView() {
           if (isToPickup) {
             primary = etaMinutes !== null
               ? t('trip.eta_driver_to_pickup', { minutes: etaMinutes })
-              : t('trip.heading_to_pickup', { defaultValue: 'En camino al pasajero' });
+              : t('trip.heading_to_pickup', { defaultValue: 'En camino al punto de recogida' });
           } else if (isAtPickup) {
             primary = t('trip.eta_driver_arrived', { defaultValue: 'Llegaste al punto de recogida' });
           } else if (isOnTrip) {

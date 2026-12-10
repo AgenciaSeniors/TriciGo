@@ -19,7 +19,7 @@ const NAMESPACES = ['rider', 'driver', 'common', 'web'];
 /** language, the word that must not appear, and what the apps say instead. */
 const WORDS: Array<[lang: string, word: RegExp, instead: string]> = [
   ['es', /\bwallet\b/i, 'billetera'],
-  ['es', /\bpickup\b/i, 'recogida, pasajero'],
+  ['es', /\bpickup\b/i, 'recogida'],
   ['es', /\bfeedback\b/i, 'calificación, comentario'],
   ['es', /\bremover\b/i, 'quitar'],
   ['es', /\bbalance\b/i, 'saldo'],

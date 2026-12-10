@@ -1354,7 +1354,7 @@ export function RideActiveView() {
             </View>
           );
         }
-        // Past a minute the stale banner above takes over, so this is always under one.
+        // Read by the phone under a minute ago when this renders: past that, the stale banner above takes over.
         if (driverPosState.isCached && driverPosState.cachedAt) {
           return (
             <View className="items-center mt-1">
