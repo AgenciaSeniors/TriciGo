@@ -154,6 +154,26 @@ describe('booking a ride with a stop', () => {
     ]);
   }, 30000);
 
+  it('while a stop change is being priced, the line does not pair the new stops with the old amount', async () => {
+    await tripToHotelNacional();
+    await addParqueCentral();
+    expect(screenText()).toContain(`Incluye la parada: +${STOP_SURCHARGE_CUP} CUP`);
+
+    // The server's answer for two stops is held.
+    let release: (value: Response) => void = () => {};
+    backend.onPath('/rest/v1/rpc/preview_stops_surcharge', () => new Promise<Response>((resolve) => { release = resolve; }));
+    await press(getButton('Agregar parada'));
+    await waitFor(() => getByText('Lugares populares'));
+    await press(getByText('Malecón'));
+    await waitFor(() => expect(document.querySelector('[data-testid="booking-stop-2"]')).not.toBeNull());
+
+    expect(screenText()).not.toContain('Incluye las 2 paradas');
+    expect(screenText()).not.toContain('Incluye la parada');
+
+    release(json(300));
+    await waitFor(() => expect(screenText()).toContain('Incluye las 2 paradas: +300 CUP'));
+  }, 30000);
+
   it('removing the stop takes it out of the card and the price', async () => {
     await tripToHotelNacional();
     await addParqueCentral();

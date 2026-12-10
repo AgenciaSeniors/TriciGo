@@ -184,7 +184,6 @@
     "apply": "Aplicar",
     "no_nearby_vehicles": "Sin conductores cercanos",
     "trip_minutes": "~{{minutes}} min de viaje",
-    "add_stop_counter": "AGREGAR PARADA · {{current}}/{{max}}",
     "cup_per_km": "{{amount}} CUP por km",
     "invalid_location_title": "Ubicación inválida",
     "invalid_location_body": "Selecciona la recogida y el destino de nuevo",

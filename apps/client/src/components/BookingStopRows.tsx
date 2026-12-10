@@ -23,11 +23,15 @@ export interface DraftStop {
   location: GeoPoint | null;
 }
 
-/** The stops the rider picked, in visit order, with their index in the draft. */
+/**
+ * The stops the rider picked, in visit order, with their index in the draft:
+ * the ones the estimate prices and createRide sends (a place and an address).
+ */
 export function namedStops(waypoints: ReadonlyArray<DraftStop>): Array<{ address: string; draftIndex: number }> {
   return waypoints
-    .map((wp, draftIndex) => ({ address: wp.address, draftIndex }))
-    .filter((wp) => wp.address.trim().length > 0);
+    .map((wp, draftIndex) => ({ address: wp.address, location: wp.location, draftIndex }))
+    .filter((wp) => wp.location !== null && wp.address.trim().length > 0)
+    .map(({ address, draftIndex }) => ({ address, draftIndex }));
 }
 
 /**

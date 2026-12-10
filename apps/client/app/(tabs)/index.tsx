@@ -4429,8 +4429,10 @@ function SelectingView({ openPicker }: {
                     <Text style={{ fontSize: 18, fontWeight: '800', color: colors.brand.orange }}>{formatFare(netCup, netTrc)}</Text>
                   </View>
                 </View>
-                {/* TG-87: what the stops add, part of the fare above (00633: the server adds the same amount). */}
-                <StopsFareLine estimate={selectedEstimate} waypoints={draft.waypoints} format={formatFare} />
+                {/* TG-87: what the stops add, part of the fare above (00633: the server adds the same amount).
+                    Only once the estimate for the current stops landed: a stop change clears
+                    fareEstimate, and until then the card still holds the previous stops' price. */}
+                <StopsFareLine estimate={fareEstimate ? selectedEstimate : null} waypoints={draft.waypoints} format={formatFare} />
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 8 }}>
                   <Text variant="caption" color="tertiary">{(selectedEstimate.estimated_distance_m / 1000).toFixed(1)} km</Text>
                   <Text variant="caption" color="tertiary">{Math.ceil(selectedEstimate.estimated_duration_s / 60)} min</Text>

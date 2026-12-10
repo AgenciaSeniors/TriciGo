@@ -184,7 +184,6 @@
     "apply": "Apply",
     "no_nearby_vehicles": "No drivers nearby",
     "trip_minutes": "~{{minutes}} min ride",
-    "add_stop_counter": "ADD STOP · {{current}}/{{max}}",
     "cup_per_km": "{{amount}} CUP per km",
     "invalid_location_title": "Invalid location",
     "invalid_location_body": "Select the pickup and destination again",
