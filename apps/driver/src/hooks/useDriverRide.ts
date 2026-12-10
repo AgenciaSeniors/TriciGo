@@ -930,7 +930,7 @@ export function useDriverRideActions() {
         const req = payload?.required_trc;
         if (typeof bal === 'number' && typeof req === 'number') {
           entry.subtitle = i18next.t('driver:common.insufficient_balance_detail', {
-            defaultValue: 'Necesitas {{req}} TRC. Tu saldo actual: {{bal}} TRC.',
+            defaultValue: 'Necesitas {{req}} TriciCoin. Tu saldo actual: {{bal}} TriciCoin.',
             req,
             bal,
           });

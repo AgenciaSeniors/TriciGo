@@ -38,6 +38,7 @@ import { useDeliveryVehicles } from '@/hooks/useDeliveryVehicles';
 import { useTestVehicles } from '@/hooks/useTestVehicles';
 import { RideActiveView } from '@/components/RideActiveView';
 import { RideCompleteView } from '@/components/RideCompleteView';
+import { rideFlowScreenEdges } from '@/lib/rideFlowLayout';
 import { RideMapView } from '@/components/RideMapView';
 import type { RideMapViewHandle } from '@/components/RideMapView';
 import { useLocateMe } from '@/hooks/useLocateMe';
@@ -94,6 +95,11 @@ import { WebActiveRideView } from '@/components/WebActiveRideView';
 import { getMapFallbackCoordLngLat } from '@/config/demo';
 import { LAST_KNOWN_LOCATION_KEY, readCachedLocation, useTwoStageUserCenter } from '@/lib/userLocation';
 import { useMapDetail } from '@/hooks/useMapDetail';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { useHomeBalance } from '@/hooks/useHomeBalance';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { WalletShortNotice } from '@/components/WalletShortNotice';
+import { getErrorMessage, isNetworkError, walletCoversFare } from '@tricigo/utils';
 
 // Map fallback; Havana in prod, configurable for demo (see config/demo.ts).
 const MAP_FALLBACK_CENTER: [number, number] = getMapFallbackCoordLngLat();
@@ -1075,7 +1081,8 @@ function WebHomeScreen() {
         void motoDeportivaService.getStatus().then((st) => useMotoDeportivaStore.getState().setStatus(st));
       } else if ((err as { code?: string } | null)?.code === 'DELIVERY_DETAILS_INVALID') {
         setError(deliveryDetailsErrorText(err, (key, options) => t(key, options)));
-      } else if (msg.includes('Not authenticated')) setError('Debes iniciar sesión.');
+      } else if (isNetworkError(err)) setError(getErrorMessage(err));
+      else if (msg.includes('Not authenticated')) setError('Debes iniciar sesión.');
       else if (msg.includes('outside the service area')) setError('Ubicación fuera del área de servicio.');
       else setError(`Error: ${msg}`);
     } finally {
@@ -1992,7 +1999,7 @@ function NativeHomeScreen() {
     const enableScroll = flowStep !== 'active' && flowStep !== 'searching';
     return (
       <>
-        <Screen bg="cuban" padded scroll={enableScroll}>
+        <Screen bg="cuban" padded scroll={enableScroll} edges={rideFlowScreenEdges(flowStep)}>
           <Animated.View style={{ opacity: flowFadeAnim, flex: 1 }}>
             {flowStep === 'reviewing' && <ReviewingView />}
             {flowStep === 'searching' && <SearchingView />}
@@ -2063,10 +2070,12 @@ function IdleView() {
   const [initialLoading, setInitialLoading] = useState(true);
   const [userCenter, setUserCenter] = useState<[number, number] | null>(null);
   const userLocationSet = useRef(false);
-  const [walletBalance, setWalletBalance] = useState(0);
-  // USD anchor of the wallet (00443/00458). With it, the home card shows the
-  // same dollar value as the wallet screen (QA R2-09).
-  const [walletAnchorUsdCents, setWalletAnchorUsdCents] = useState<number | null>(null);
+  // TG-91: the last known balance, or "sin datos", never a made-up 0. Read on
+  // focus and on return to the app. The USD anchor (00443/00458) makes the home
+  // card show the same dollar value as the wallet screen (QA R2-09).
+  const homeBalance = useHomeBalance(user?.id);
+  const walletBalance = homeBalance.available;
+  const walletAnchorUsdCents = homeBalance.anchorUsdCents;
   // BUG-wallet-desync Cambio 4: usar exchange rate live en lugar del
   // hardcode /500 del BalanceHeroCard. Si el fetch falla, mantiene 500
   // (comportamiento previo) → sin regresión.
@@ -2189,8 +2198,6 @@ function IdleView() {
     (async () => {
       try {
         await walletService.ensureAccount(user.id);
-        const bal = await walletService.getBalance(user.id);
-        if (!cancelled) { setWalletBalance(bal.available); setWalletAnchorUsdCents(bal.anchorUsdCents); }
       } catch (err) { logger.warn('Failed to load wallet', { error: String(err) }); }
       // BUG-wallet-desync Cambio 4: traer exchange rate vigente para
       // que el USD mostrado debajo del balance refleje el rate real
@@ -2204,25 +2211,9 @@ function IdleView() {
     return () => { cancelled = true; };
   }, [user?.id]);
 
-  // The home tab stays mounted, so the [user?.id] effect above only runs once.
-  // Refetch the balance whenever the home regains focus (e.g. returning from
-  // /wallet) and when the app comes back to the foreground — otherwise an
-  // external credit (admin top-up, gift, ride payment) doesn't show on the home
-  // card until a full app restart, while the wallet screen (which refetches on
-  // focus) shows it correctly.
-  const refetchBalance = useCallback(() => {
-    if (!user?.id) return;
-    walletService.getBalance(user.id).then((b) => { setWalletBalance(b.available); setWalletAnchorUsdCents(b.anchorUsdCents); }).catch(() => {});
-  }, [user?.id]);
-
-  useFocusEffect(refetchBalance);
-
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') refetchBalance();
-    });
-    return () => sub.remove();
-  }, [refetchBalance]);
+  // The home tab stays mounted: useHomeBalance reads the balance again on focus
+  // (e.g. returning from /wallet) and when the app comes back to the foreground,
+  // so an external credit (admin top-up, gift, ride payment) shows here too.
 
   // Fetch home content feed — active promotions + recent blog posts.
   // Both are best-effort; failures are silent (the home stays usable
@@ -2541,9 +2532,16 @@ function IdleView() {
         {/* ── Balance ── */}
         <BalanceHeroCard
           balanceTc={walletBalance}
-          balanceUsd={balanceUsdValue(walletBalance, walletAnchorUsdCents, usdCupRate)}
+          balanceUsd={walletBalance === null ? null : balanceUsdValue(walletBalance, walletAnchorUsdCents, usdCupRate)}
           mode={mode}
           label={t('home.balance_label', { defaultValue: 'Saldo disponible' })}
+          note={
+            homeBalance.kind === 'cached'
+              ? t('home.balance_last_known', { defaultValue: 'Último saldo conocido. Sin conexión.' })
+              : homeBalance.kind === 'unavailable'
+                ? t('home.balance_unavailable', { defaultValue: 'Sin datos de saldo. Revisa tu conexión.' })
+                : undefined
+          }
           // '/wallet' does not exist — apps/client/app/wallet/ only holds
           // gift.tsx, so this landed on +not-found. The `as never` cast was
           // silencing the typed-route error that would have caught it.
@@ -3600,13 +3598,19 @@ function SelectingView({ openPicker }: {
   const [suggestionDismissed, setSuggestionDismissed] = useState(false);
   const [selectingDetailsExpanded, setSelectingDetailsExpanded] = useState(false);
   const [promoExpanded, setPromoExpanded] = useState(false);
-  const [walletBalance, setWalletBalance] = useState(0);
-
-  // Fetch wallet balance for mixed payment ratio selector
-  useEffect(() => {
+  // null until read: an unread balance never claims the wallet falls short (TG-81).
+  const [walletBalance, setWalletBalance] = useState<number | null>(null);
+  // Read again on focus: the rider can leave to recharge and come back (TG-81).
+  const refetchWalletBalance = useCallback(() => {
     if (!user?.id) return;
     walletService.getBalance(user.id).then((b) => setWalletBalance(b.available ?? 0)).catch(() => {});
   }, [user?.id]);
+  useRefreshOnFocus(refetchWalletBalance);
+  // A failed request reads the balance again: the check at the tap may have found
+  // it short (the notice then offers its two ways out), or a recharge may have landed.
+  useEffect(() => {
+    if (error) refetchWalletBalance();
+  }, [error, refetchWalletBalance]);
 
   // Nearest driver ETA
   const nearbyVehicles = useNearbyVehicles(
@@ -3676,6 +3680,8 @@ function SelectingView({ openPicker }: {
   // the draft always had one.
   const handlePaymentMethodChange = useCallback((method: 'cash' | 'tricicoin' | 'mixed') => {
     setPaymentMethod(method);
+    // The reason under the button was about the old method (TG-81).
+    useRideStore.getState().setError(null);
   }, [setPaymentMethod]);
 
   // Predictive pickup: suggest a better pickup point near a road
@@ -3818,6 +3824,11 @@ function SelectingView({ openPicker }: {
     isDelivery,
     deliveryComplete: isDeliveryDraftComplete(draft.delivery),
   });
+  // TG-81: TriciCoin chosen and the balance does not cover it: warn before the tap.
+  // The button stays on: the tap reads the balance fresh and decides (a gift may have landed).
+  const walletShort =
+    ctaState.kind === 'request' && draft.paymentMethod === 'tricicoin' && walletBalance !== null
+    && !walletCoversFare(walletBalance, selectedEstimate?.estimated_fare_trc ?? 0);
 
   return (
     <View style={{ flex: 1 }}>
@@ -4634,7 +4645,17 @@ function SelectingView({ openPicker }: {
           </ScrollView>
           {/* QA R5-05: the reason there is no price (e.g. a point outside Cuba).
               QA R5-11: a delivery needs its form before it can be requested. */}
-          {ctaState.kind === 'no_price' && error ? (
+          {/* TG-91 / TG-81: a request that failed says why here too; its toast was not seen over this sheet.
+              The wallet notice and the error are not either-or: a short balance read before the tap
+              must not hide why the tap failed (no connection). Only the notice's own words are not repeated. */}
+          {walletShort && (
+            <WalletShortNotice
+              onRecharge={() => router.push('/(tabs)/wallet')}
+              onPayCash={() => handlePaymentMethodChange('cash')}
+            />
+          )}
+          {(ctaState.kind === 'no_price' || ctaState.kind === 'request') && error
+            && !(walletShort && error === t('ride.wallet_short_msg', { defaultValue: 'No tienes saldo suficiente. Recarga o paga en efectivo.' })) ? (
             <Text variant="caption" color="error" style={{ marginTop: 8, textAlign: 'center' }} accessibilityLiveRegion="polite">
               {error}
             </Text>
@@ -5437,6 +5458,8 @@ function RadarPulseAnimation() {
 
 function SearchingView() {
   const { t } = useTranslation('rider');
+  // TG-91: offline, "Ampliando la búsqueda" read as if all was well.
+  const online = useOnlineStatus();
   const { isTablet, screenHeight } = useResponsive();
   const { isLoading, error, activeRide } = useRideStore();
   const { cancelRide } = useRideActions();
@@ -5639,6 +5662,9 @@ function SearchingView() {
   // Prefer live server-side state over the legacy time-based phases.
   const fallbackMessage = SEARCH_MESSAGES[searchPhase] ?? SEARCH_MESSAGES[0];
   const searchMessage = (() => {
+    if (!online) {
+      return t('home.searching_offline', { defaultValue: 'Sin conexión. Seguimos buscando unos minutos; verás al conductor cuando vuelva la red.' });
+    }
     if (showExpandingMsg) {
       return t('home.expanding_moment', { defaultValue: 'Ampliando búsqueda…' });
     }

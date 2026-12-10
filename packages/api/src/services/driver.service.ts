@@ -357,23 +357,31 @@ export const driverService = {
    * acceptance tracking must never block onboarding, so on a
    * column-missing error we retry with the status change alone.
    */
-  async submitForVerification(driverId: string, opts?: { termsAccepted?: boolean }): Promise<void> {
+  async submitForVerification(driverId: string, opts?: { termsAccepted?: boolean }): Promise<DriverProfile> {
     const supabase = getSupabaseClient();
     const update: Record<string, unknown> = { status: 'under_review' as DriverStatus };
     if (opts?.termsAccepted) update.terms_accepted_at = new Date().toISOString();
-    const { error } = await supabase
+    // The row comes back with the write: it is the proof that the application
+    // was sent, without a second read that can fail (TG-72). A write that
+    // reached no row is an error here, not a sent application.
+    const { data, error } = await supabase
       .from('driver_profiles')
       .update(update)
-      .eq('id', driverId);
+      .eq('id', driverId)
+      .select()
+      .single();
     if (error && opts?.termsAccepted && /column|schema cache/i.test(error.message)) {
-      const { error: retryErr } = await supabase
+      const { data: retried, error: retryErr } = await supabase
         .from('driver_profiles')
         .update({ status: 'under_review' as DriverStatus })
-        .eq('id', driverId);
+        .eq('id', driverId)
+        .select()
+        .single();
       if (retryErr) throw retryErr;
-      return;
+      return retried as DriverProfile;
     }
     if (error) throw error;
+    return data as DriverProfile;
   },
 
   /**

@@ -223,7 +223,7 @@ export default function DriverPricingScreen() {
               {formatCUP(activeRate)}
             </Text>
             <Text variant="bodySmall" color="primary" className="opacity-40">
-              /km (~{(activeRate / exchangeRate).toFixed(2)} TRC/km)
+              /km (~${(activeRate / exchangeRate).toFixed(2)} USD/km)
             </Text>
           </View>
           {isCustom && (

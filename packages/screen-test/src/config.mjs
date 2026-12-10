@@ -48,6 +48,7 @@ const NATIVE_STUBS = {
   'expo-clipboard': here('./stubs/expo-clipboard.ts'),
   'expo-print': here('./stubs/expo-print.ts'),
   'expo-sharing': here('./stubs/expo-sharing.ts'),
+  '@react-native-community/netinfo': here('./stubs/netinfo.ts'),
   '@gorhom/bottom-sheet': here('./stubs/gorhom-bottom-sheet.tsx'),
   'expo-file-system': here('./stubs/expo-file-system.ts'),
   'expo-file-system/legacy': here('./stubs/expo-file-system.ts'),

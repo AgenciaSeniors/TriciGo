@@ -17,7 +17,7 @@ export const revalidate = 3600;
 export const metadata: Metadata = {
   title: 'Taxi del aeropuerto de La Habana: precios y rutas al centro',
   description:
-    'Cómo llegar del Aeropuerto José Martí a El Vedado, La Habana Vieja, Miramar o las Playas del Este sin que te claven. Reserva con TriciGo y mira el precio en CUP antes de subir.',
+    'Cómo llegar del Aeropuerto José Martí a El Vedado, La Habana Vieja, Miramar o las Playas del Este sin que te claven. Pide con TriciGo y mira el precio en CUP antes de subir.',
   alternates: { canonical: `${SITE}${AIRPORT.hubPath}` },
   ...pageShareMetadata({
     title: 'Taxi del aeropuerto de La Habana: precios y rutas al centro',
