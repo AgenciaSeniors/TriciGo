@@ -67,6 +67,27 @@ export async function advance(ms: number): Promise<void> {
   await flush();
 }
 
+/**
+ * Waits, with real timers, until `check` stops throwing, and returns what it
+ * returned. For screens that need several requests and a timer or two before
+ * they show what the test looks for. On timeout it throws the last error.
+ */
+export async function waitFor<T>(check: () => T, timeoutMs = 5000): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  let lastError: unknown;
+  for (;;) {
+    try {
+      return check();
+    } catch (error) {
+      lastError = error;
+    }
+    if (Date.now() > deadline) throw lastError;
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    });
+  }
+}
+
 function normalize(s: string | null | undefined): string {
   return (s ?? '').replace(/\s+/g, ' ').trim();
 }

@@ -4,6 +4,31 @@ import { realtimeStatusLogger } from './_realtime-status';
 import { realEmail, PUSH_DETAIL_MAX_LEN } from '@tricigo/utils';
 import type { PushRegistrationOutcome } from '@tricigo/utils';
 
+export type AdminPushGroup = 'all' | 'customers' | 'drivers';
+
+/** Who "Notificar ahora" writes to: a push token and a sign-in in the last 30 days (admin or marketing). */
+async function activePushUserIds(): Promise<string[]> {
+  const { data, error } = await getSupabaseClient().rpc('get_active_push_user_ids', { p_active_days: 30 });
+  if (error) throw error;
+  return (data ?? []) as string[];
+}
+
+/** Who a manual notice to a group writes to: every account of the group with a push token. */
+async function adminPushUserIds(group: AdminPushGroup): Promise<string[]> {
+  let query = getSupabaseClient()
+    .from('user_devices')
+    .select('user_id, users!inner(role)')
+    .not('push_token', 'is', null);
+  if (group === 'customers') {
+    query = query.eq('users.role', 'customer');
+  } else if (group === 'drivers') {
+    query = query.eq('users.role', 'driver');
+  }
+  const { data, error } = await query;
+  if (error) throw error;
+  return [...new Set((data ?? []).map((d: Record<string, unknown>) => d.user_id as string))];
+}
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const notificationService = {
@@ -647,13 +672,7 @@ export const notificationService = {
     const supabase = getSupabaseClient();
 
     // 1. Resolve eligible user_ids (admin-only RPC)
-    const { data: userIds, error: rpcError } = await supabase.rpc(
-      'get_active_push_user_ids',
-      { p_active_days: 30 },
-    );
-    if (rpcError) throw rpcError;
-
-    const ids = (userIds ?? []) as string[];
+    const ids = await activePushUserIds();
     if (ids.length === 0) {
       return { targeted: 0 };
     }
@@ -676,6 +695,16 @@ export const notificationService = {
     if (pushError) throw pushError;
 
     return { targeted: ids.length };
+  },
+
+  /** How many people broadcastToActiveUsers would write to now: the same list it sends to. */
+  async countActiveUsers(): Promise<number> {
+    return (await activePushUserIds()).length;
+  },
+
+  /** How many people sendAdminPush would write to now for a group: the same list it sends to. */
+  async countAdminPush(group: AdminPushGroup): Promise<number> {
+    return (await adminPushUserIds(group)).length;
   },
 
   /**
@@ -731,7 +760,7 @@ export const notificationService = {
    * (notification_log.sent_by is a uuid; the panel used to pass 'admin').
    */
   async sendAdminPush(
-    target: 'all' | 'customers' | 'drivers' | { userId: string },
+    target: AdminPushGroup | { userId: string },
     opts: { title: string; body: string },
   ): Promise<{ successCount: number; errorCount: number }> {
     const supabase = getSupabaseClient();
@@ -748,18 +777,7 @@ export const notificationService = {
       targetUserId = target.userId;
     } else {
       targetType = target;
-      let query = supabase
-        .from('user_devices')
-        .select('user_id, users!inner(role)')
-        .not('push_token', 'is', null);
-      if (target === 'customers') {
-        query = query.eq('users.role', 'customer');
-      } else if (target === 'drivers') {
-        query = query.eq('users.role', 'driver');
-      }
-      const { data: devices, error } = await query;
-      if (error) throw error;
-      userIds = [...new Set((devices ?? []).map((d: Record<string, unknown>) => d.user_id as string))];
+      userIds = await adminPushUserIds(target);
     }
 
     let sent = 0;

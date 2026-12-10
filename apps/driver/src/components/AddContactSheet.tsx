@@ -3,7 +3,7 @@
  * `apps/client/src/components/AddContactSheet.tsx`.
  *
  * Same backing service (`trustedContactService.addContact`) and same
- * validation (`isValidCubanPhone`, MAX_CONTACTS=5 cap, duplicate-phone
+ * validation (`isValidContactPhone`, MAX_CONTACTS=5 cap, duplicate-phone
  * detection via Postgres 23505). Themed with Midnight Ember tokens to
  * match the driver's screen palette.
  *
@@ -19,7 +19,7 @@ import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber } from '@tricigo/theme';
 import { trustedContactService } from '@tricigo/api';
-import { isValidCubanPhone, normalizeCubanPhone, triggerHaptic } from '@tricigo/utils';
+import { isValidContactPhone, normalizeContactPhone, triggerHaptic } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
 
 interface AddContactSheetProps {
@@ -50,8 +50,8 @@ export function AddContactSheet({ visible, onClose, userId, onAdded }: AddContac
 
   const handleSave = async () => {
     if (!name.trim() || !phone.trim()) return;
-    if (!isValidCubanPhone(phone)) {
-      Alert.alert(t('error'), t('errors.invalid_phone'));
+    if (!isValidContactPhone(phone)) {
+      Alert.alert(t('error'), t('errors.contact_phone_invalid'));
       return;
     }
     // Email is optional; when provided it must be valid (trip updates go
@@ -65,8 +65,8 @@ export function AddContactSheet({ visible, onClose, userId, onAdded }: AddContac
       await trustedContactService.addContact({
         user_id: userId,
         name: name.trim(),
-        // E.164 (+53...) — D7 can't deliver raw local 8-digit numbers.
-        phone: normalizeCubanPhone(phone.trim()),
+        // E.164: D7 can't deliver raw local 8-digit numbers.
+        phone: normalizeContactPhone(phone),
         email: email.trim(),
         relationship: relationship.trim(),
         auto_share: autoShare,
@@ -115,6 +115,7 @@ export function AddContactSheet({ visible, onClose, userId, onAdded }: AddContac
         onChangeText={setPhone}
         keyboardType="phone-pad"
         placeholder="+53 5XXXXXXX o 6XXXXXXX"
+        hint={t('trusted_contacts.phone_abroad_hint')}
       />
       <Input
         label={t('trusted_contacts.email_optional', { defaultValue: 'Email (opcional)' })}

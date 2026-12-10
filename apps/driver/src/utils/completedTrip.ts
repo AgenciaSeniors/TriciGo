@@ -16,6 +16,7 @@ export function withServerCompletion(local: Ride, row: Partial<Ride> | null | un
     cash_amount_cup: row?.cash_amount_cup ?? local.cash_amount_cup,
     wallet_amount_cup: row?.wallet_amount_cup ?? local.wallet_amount_cup,
     wait_time_charge_cup: row?.wait_time_charge_cup ?? local.wait_time_charge_cup,
+    wait_time_minutes: row?.wait_time_minutes ?? local.wait_time_minutes,
     actual_distance_m: row?.actual_distance_m ?? local.actual_distance_m,
     actual_duration_s: row?.actual_duration_s ?? local.actual_duration_s,
     completed_at: row?.completed_at ?? local.completed_at,
