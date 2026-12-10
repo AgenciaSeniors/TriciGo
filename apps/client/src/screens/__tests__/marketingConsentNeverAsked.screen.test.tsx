@@ -1,7 +1,7 @@
 // ============================================================
 // TG-74 control: the marketing question still reaches someone who was never
 // asked (no answer stored on this device, profile says null). Its own file:
-// MarketingConsentSheet allows one attempt per process, so it cannot share a
+// MarketingConsentSheet allows one attempt per account and process, so it cannot share a
 // module with the "already answered" case in permissionsConsent.screen.test.tsx.
 // ============================================================
 
