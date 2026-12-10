@@ -30,8 +30,6 @@ import { Button } from '@tricigo/ui/Button';
 import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
 import {
   cubaTimeZone,
-  formatCUP,
-  formatTRC,
   formatDistance,
   triggerHaptic,
   haversineDistance,
@@ -59,6 +57,7 @@ import { useDriverRideActions } from '@/hooks/useDriverRide';
 import { useFinishRide } from '@/hooks/useFinishRide';
 import { FinishRideBanner } from './trip/FinishRideBanner';
 import { FinishRideSheet } from './trip/FinishRideSheet';
+import { DriverPaymentLine } from './trip/DriverPaymentLine';
 import { CancelTripSheet } from './trip/CancelTripSheet';
 import { noShowButtonVisible } from '@/utils/cancelConsequence';
 import { useRoutePolyline } from '@/hooks/useRoutePolyline';
@@ -998,6 +997,14 @@ export function DriverTripView() {
         })()}
       </View>
 
+      {/* TG-109: the money, in every step, right under the step: the cash to collect, the
+          commission and what stays. At the destination the cash leads. */}
+      <DriverPaymentLine
+        ride={activeTrip}
+        commissionRate={commissionRate}
+        lead={activeTrip.status === 'arrived_at_destination' ? 'auto' : undefined}
+      />
+
       {/* Who am I picking up? Passenger identity + quick chat. Hidden until
           the rider profile resolves (best-effort fetch). */}
       {riderInfo ? (
@@ -1253,45 +1260,6 @@ export function DriverTripView() {
         isCorporate={!!activeTrip.corporate_account_id}
         isMotoDeportiva={activeTrip.service_type === 'moto_deportiva'}
       />
-
-      {/* Fare — only visible during accepted (hidden while driving;
-          completed has its own view) */}
-      {activeTrip.status === 'accepted' && (
-        <View
-          style={{
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            marginBottom: 16,
-            paddingHorizontal: 8,
-          }}
-          accessible
-          accessibilityLabel={t('a11y.fare_amount', { ns: 'common', amount: formatCUP(Math.round(activeTrip.estimated_fare_cup * (1 - commissionRate))) })}
-        >
-          <Text
-            variant="bodySmall"
-            style={{ color: midnightEmber.map.text.tertiary }}
-          >
-            {t('trip.earned', { defaultValue: 'Vas a ganar' })}
-          </Text>
-          <View style={{ alignItems: 'flex-end' }}>
-            <Text
-              variant="h4"
-              style={{ color: midnightEmber.accent[500] }}
-            >
-              {formatCUP(Math.round(activeTrip.estimated_fare_cup * (1 - commissionRate)))}
-            </Text>
-            {activeTrip.estimated_fare_trc != null && (
-              <Text
-                variant="caption"
-                style={{ color: midnightEmber.map.text.tertiary }}
-              >
-                ~{formatTRC(Math.round(activeTrip.estimated_fare_trc * (1 - commissionRate)))}
-              </Text>
-            )}
-          </View>
-        </View>
-      )}
 
       {/* PR-C: surge indicator removed from the active-trip view. The
           driver already saw the surge multiplier in the IncomingRideCard

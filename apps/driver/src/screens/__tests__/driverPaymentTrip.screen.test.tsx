@@ -1,0 +1,137 @@
+// ============================================================
+// TG-109: the trip screen says the money in every step, right under the step:
+// the cash to collect, the commission and what stays. At the destination the
+// cash leads. "Vas a ganar" (only while accepted, only with the sheet up) is gone.
+//
+// The real DriverTripView with the trip in the store. Stand-ins: the trip actions,
+// the in-app navigation and the sheet (it renders its children as they are).
+// ============================================================
+
+import type { Ride } from '@tricigo/types';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+import { formatCUP, formatTRC } from '@tricigo/utils';
+
+vi.mock('expo-speech', () => ({ speak: vi.fn(), stop: vi.fn(async () => undefined) }));
+vi.mock('@/hooks/useDriverRide', () => ({
+  useDriverRideActions: () => ({
+    advanceStatus: vi.fn(),
+    cancelTrip: vi.fn(),
+    isAdvancing: false,
+    farPinPrompt: null,
+    dismissFarPinPrompt: vi.fn(),
+  }),
+}));
+vi.mock('@/hooks/useInAppNavigation', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/hooks/useInAppNavigation')>();
+  return {
+    ...actual,
+    useInAppNavigation: () => ({
+      isNavigating: false, isLoading: false, isRerouting: false, destination: null, steps: [],
+      currentStepIndex: 0, currentStep: null, nextStep: null, remainingDistance_m: 0,
+      remainingDuration_s: 0, toNextManeuver_m: 0, routeCoordinates: [],
+      startNavigation: vi.fn(), stopNavigation: vi.fn(), updateNavWaypoints: vi.fn(),
+    }),
+  };
+});
+vi.mock('@tricigo/ui/DraggableSheet', async () => {
+  const { View } = await import('react-native');
+  return {
+    DraggableSheet: (props: { children?: unknown }) => <View>{props.children as never}</View>,
+  };
+});
+
+import { DriverTripView } from '@/components/DriverTripView';
+import { useDriverRideStore } from '@/stores/ride.store';
+
+const D = { ns: 'driver' };
+
+function trip(overrides: Partial<Ride> = {}): Ride {
+  return {
+    id: '33333333-3333-4333-8333-333333333333',
+    customer_id: '44444444-4444-4444-8444-444444444444',
+    driver_id: '22222222-2222-4222-8222-222222222222',
+    status: 'driver_en_route',
+    service_type: 'triciclo_basico',
+    payment_method: 'cash',
+    ride_mode: 'passenger',
+    pickup_location: { latitude: 23.1352, longitude: -82.3597 },
+    dropoff_location: { latitude: 23.1436, longitude: -82.3815 },
+    pickup_address: 'El Capitolio',
+    dropoff_address: 'Hotel Nacional',
+    estimated_fare_cup: 2600,
+    estimated_fare_trc: 2600,
+    discount_amount_cup: 0,
+    promo_code_id: null,
+    driver_arrived_at: null,
+    version: 1,
+    ...overrides,
+  } as unknown as Ride;
+}
+
+const cell = (figure: 'cash' | 'commission' | 'net') =>
+  document.querySelector<HTMLElement>(`[data-testid="driver-payment-${figure}"]`)?.textContent ?? '';
+
+async function showTrip(overrides: Partial<Ride>) {
+  useDriverRideStore.setState({ activeTrip: trip(overrides) });
+  await renderScreen(() => <DriverTripView />);
+  await waitFor(() => expect(document.querySelector('[data-testid="driver-payment-line"]')).toBeTruthy());
+}
+
+beforeEach(() => {
+  const backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+});
+
+describe('the money on the trip screen', () => {
+  for (const status of ['accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress'] as const) {
+    it(`a cash ride, ${status}: the three figures, estimated`, async () => {
+      await showTrip({ status });
+      expect(cell('cash')).toBe(`${tr('trip_payment.cash', D)}~${formatCUP(2600)}`);
+      expect(cell('commission')).toBe(`${tr('trip_payment.commission', D)}~${formatCUP(390)}`);
+      expect(cell('net')).toBe(`${tr('trip_payment.net', D)}~${formatCUP(2210)}`);
+      expect(screenText()).toContain(tr('trip_payment.note_cash', D));
+      expect(screenText()).not.toContain(tr('trip.earned', D));
+    });
+  }
+
+  it('a cash ride at the destination: the cash leads, and it says the final amount comes at the end', async () => {
+    await showTrip({ status: 'arrived_at_destination' });
+    expect(cell('cash')).toBe(`${tr('trip_payment.cash', D).toUpperCase()}~${formatCUP(2600)}`);
+    expect(cell('net')).toContain(`~${formatCUP(2210)}`);
+    expect(screenText()).toContain(tr('trip_payment.note_estimate', D));
+  });
+
+  it('a TriciCoin ride: nothing to collect, and why', async () => {
+    await showTrip({ status: 'in_progress', payment_method: 'tricicoin' });
+    expect(cell('cash')).toBe(`${tr('trip_payment.cash', D)}${formatCUP(0)}`);
+    expect(cell('net')).toContain(`~${formatTRC(2210)}`);
+    expect(screenText()).toContain(tr('trip_payment.note_tricicoin', D));
+  });
+
+  it('a TriciCoin ride at the destination: what stays leads, not a cash amount of 0', async () => {
+    await showTrip({ status: 'arrived_at_destination', payment_method: 'tricicoin' });
+    expect(cell('net')).toBe(`${tr('trip_payment.net', D).toUpperCase()}~${formatTRC(2210)}`);
+  });
+
+  it('a mixed ride: the cash part, and the rest from the balance', async () => {
+    await showTrip({ status: 'in_progress', payment_method: 'mixed', wallet_ratio: 0.5 } as Partial<Ride>);
+    expect(cell('cash')).toContain(`~${formatCUP(1300)}`);
+    expect(screenText()).toContain(tr('trip_payment.note_mixed', { ...D, amount: `~${formatTRC(1300)}` }));
+  });
+
+  it('a company ride: nothing to collect', async () => {
+    await showTrip({ status: 'driver_en_route', payment_method: 'corporate', corporate_account_id: 'c0000000-0000-0000-0000-000000000001' } as Partial<Ride>);
+    expect(cell('cash')).toBe(`${tr('trip_payment.cash', D)}${formatCUP(0)}`);
+    expect(screenText()).toContain(tr('trip_payment.note_corporate', D));
+  });
+
+  it('a promo code: less cash, the same that stays, and what TriciGo adds', async () => {
+    await showTrip({ status: 'in_progress', discount_amount_cup: 650, promo_code_id: 'p1000000-0000-0000-0000-000000000001' });
+    expect(cell('cash')).toContain(`~${formatCUP(1950)}`);
+    expect(cell('net')).toContain(`~${formatCUP(2210)}`);
+    expect(screenText()).toContain(tr('trip_payment.note_promo', { ...D, amount: `~${formatTRC(553)}` }));
+  });
+});
