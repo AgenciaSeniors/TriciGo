@@ -1,9 +1,9 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
 import i18next from 'i18next';
 import Toast from 'react-native-toast-message';
-import { rideService, deliveryService, walletService, corporateService, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
+import { rideService, walletService, corporateService, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug } from '@tricigo/types';
-import { trackEvent, getErrorMessage, logger, mapLogger, deliveryVehicleToSlug, haversineDistance, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba, normalizeRecipientPhone, deliveryAmount } from '@tricigo/utils';
+import { trackEvent, getErrorMessage, logger, mapLogger, deliveryVehicleToSlug, haversineDistance, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba, normalizeRecipientPhone, deliveryAmount, deliveryDetailsErrorText } from '@tricigo/utils';
 import { isDeliveryDraftComplete } from '@/lib/bookingCta';
 import { promoNeedsRevalidation } from '@/lib/promoRefresh';
 import { RIDE_CONFIG } from '@/config/ride';
@@ -694,57 +694,28 @@ export function useRideActions() {
         // both movements and the completed screen. Only send for 'mixed';
         // other methods ignore wallet_ratio server-side.
         wallet_ratio: d.paymentMethod === 'mixed' ? d.walletRatio : undefined,
+        // TG-117: the package details go with the ride, in one request
+        // (create_ride_with_delivery, 00733). As a second request, a lost answer
+        // to the first one left a delivery no driver is ever offered.
+        delivery_details: isDelivery
+          ? {
+              // TG-9 point 6: the description is required (isDeliveryDraftComplete
+              // above), and the phone is stored with +53: send-sms hands it to D7
+              // as stored, and 8 digits without +53 came back un_delivered.
+              package_description: d.delivery.packageDescription.trim(),
+              recipient_name: d.delivery.recipientName.trim(),
+              recipient_phone: normalizeRecipientPhone(d.delivery.recipientPhone),
+              estimated_weight_kg: deliveryAmount(d.delivery.estimatedWeightKg, 'weight'),
+              special_instructions: d.delivery.specialInstructions || undefined,
+              package_category: d.delivery.packageCategory ?? undefined,
+              package_length_cm: deliveryAmount(d.delivery.packageLengthCm, 'measure'),
+              package_width_cm: deliveryAmount(d.delivery.packageWidthCm, 'measure'),
+              package_height_cm: deliveryAmount(d.delivery.packageHeightCm, 'measure'),
+              client_accompanies: d.delivery.clientAccompanies,
+              delivery_vehicle_type: d.delivery.deliveryVehicleType ?? undefined,
+            }
+          : undefined,
       });
-
-      // Bug 30: Save delivery details as blocking step — cancel ride if it fails.
-      // Gate ONLY on serviceType (see isDelivery note above): deliveryVehicleType
-      // is always truthy since #419, so passenger trips must not create details.
-      if (d.serviceType === 'mensajeria') {
-        try {
-          await deliveryService.createDeliveryDetails({
-            ride_id: ride.id,
-            // TG-9 point 6: the description is required (isDeliveryDraftComplete
-            // above), and the phone is stored with +53: send-sms hands it to D7
-            // as stored, and 8 digits without +53 came back un_delivered.
-            package_description: d.delivery.packageDescription.trim(),
-            recipient_name: d.delivery.recipientName.trim(),
-            recipient_phone: normalizeRecipientPhone(d.delivery.recipientPhone),
-            estimated_weight_kg: deliveryAmount(d.delivery.estimatedWeightKg, 'weight'),
-            special_instructions: d.delivery.specialInstructions || undefined,
-            package_category: d.delivery.packageCategory ?? undefined,
-            package_length_cm: deliveryAmount(d.delivery.packageLengthCm, 'measure'),
-            package_width_cm: deliveryAmount(d.delivery.packageWidthCm, 'measure'),
-            package_height_cm: deliveryAmount(d.delivery.packageHeightCm, 'measure'),
-            client_accompanies: d.delivery.clientAccompanies,
-            delivery_vehicle_type: d.delivery.deliveryVehicleType ?? undefined,
-          });
-        } catch (err) {
-          logger.error('Delivery details creation failed — cancelling ride', { error: String(err), rideId: ride.id });
-          // Cancel the orphaned ride so it doesn't exist without delivery metadata.
-          // reason is the 3rd arg (cancelRide(rideId, _userId?, reason?)) — passing
-          // it 2nd dropped it into the ignored userId slot (p_reason=null).
-          let cancelOk = true;
-          try {
-            await rideService.cancelRide(ride.id, undefined, 'delivery_details_failed');
-          } catch (cancelErr) {
-            cancelOk = false;
-            logger.error('Failed to cancel ride after delivery details error', { error: String(cancelErr) });
-          }
-          isSubmittingRef.current = false;
-          pendingRequestIdRef.current = null;
-          Toast.show({
-            type: 'error',
-            text1: i18next.t('rider:ride.delivery_details_failed_title', { defaultValue: 'Error al crear envío' }),
-            // If BOTH the details save AND the cancel failed, a cargo ride may still
-            // be live with no package info — tell the rider to check & cancel it.
-            text2: cancelOk
-              ? i18next.t('rider:ride.delivery_details_failed_msg', { defaultValue: 'No se pudieron guardar los detalles del envío. Intenta de nuevo.' })
-              : i18next.t('rider:ride.delivery_orphan_check_rides', { defaultValue: 'No se pudo guardar el envío ni cancelar el viaje. Revisa "Mis viajes" y cancela el viaje si sigue activo.' }),
-          });
-          setLoading(false);
-          return;
-        }
-      }
 
       // Save pickup & dropoff as recent addresses (fire-and-forget)
       recentAddressService.add(d.pickup.address, d.pickup.location.latitude, d.pickup.location.longitude, d.pickup.notes).catch(() => {});
@@ -859,6 +830,25 @@ export function useRideActions() {
         } catch {
           setFlowStep('selecting');
         }
+      } else if (
+        (err as { code?: string } | null)?.code === 'DELIVERY_DETAILS_INVALID'
+        || (err as { code?: string } | null)?.code === 'DELIVERY_DETAILS_FAILED'
+        || (err as { code?: string } | null)?.code === 'DELIVERY_DETAILS_ORPHANED'
+      ) {
+        // The package details were not saved (TG-117). INVALID: nothing was
+        // created, and the rider reads what to fix in their language. On a database
+        // without it the details are a second request, and if even the cancel
+        // failed a delivery may be left: ask the rider to check.
+        const code = (err as { code: string }).code;
+        Toast.show({
+          type: 'error',
+          text1: i18next.t('rider:ride.delivery_details_failed_title', { defaultValue: 'Error al crear envío' }),
+          text2: code === 'DELIVERY_DETAILS_INVALID'
+            ? deliveryDetailsErrorText(err, (key, options) => i18next.t(key, options))
+            : code === 'DELIVERY_DETAILS_FAILED'
+              ? i18next.t('rider:ride.delivery_details_failed_msg', { defaultValue: 'No se pudieron guardar los detalles del envío. Intenta de nuevo.' })
+              : i18next.t('rider:ride.delivery_orphan_check_rides', { defaultValue: 'No se pudo guardar el envío ni cancelar el viaje. Revisa "Mis viajes" y cancela el viaje si sigue activo.' }),
+        });
       } else if ((err as { code?: string } | null)?.code === 'MOTO_DEPORTIVA_UNAVAILABLE') {
         // The pilot went offline / busy between the last poll and the request.
         // Show the server's message, refresh the card and keep the draft.
