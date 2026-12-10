@@ -30,24 +30,26 @@ export async function ensurePickerPermission(
   // system PHPicker then returns only the chosen asset, which is all we need.
   if (res.status === 'granted') return true;
 
+  // The keys are in common.json and name it ("common:…"): `t` is the caller's,
+  // and the fleet screens translate with the driver namespace (TG-92).
   const body =
     source === 'camera'
-      ? t('permissions.camera_body', {
+      ? t('common:permissions.camera_body', {
           defaultValue: 'Activa el acceso a la cámara en Ajustes para tomar tu foto.',
         })
-      : t('permissions.gallery_body', {
+      : t('common:permissions.gallery_body', {
           defaultValue: 'Activa el acceso a tus fotos en Ajustes para elegir una imagen.',
         });
 
   Alert.alert(
-    t('permissions.title', { defaultValue: 'Permiso necesario' }),
+    t('common:permissions.title', { defaultValue: 'Permiso necesario' }),
     body,
     res.canAskAgain
-      ? [{ text: t('ok', { defaultValue: 'Entendido' }) }]
+      ? [{ text: t('common:ok', { defaultValue: 'Entendido' }) }]
       : [
-          { text: t('cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
+          { text: t('common:cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
           {
-            text: t('permissions.open_settings', { defaultValue: 'Abrir Ajustes' }),
+            text: t('common:permissions.open_settings', { defaultValue: 'Abrir Ajustes' }),
             onPress: () => {
               void Linking.openSettings();
             },

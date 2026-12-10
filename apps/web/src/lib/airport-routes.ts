@@ -33,7 +33,7 @@ export const AIRPORT_ROUTES: AirportRoute[] = [
     destino: 'El Vedado',
     distancia: 'unos 16-18 km (aprox. 25-40 minutos según el tránsito)',
     metaDescription:
-      'Del aeropuerto José Martí a El Vedado en taxi: distancia, qué esperar del precio y cómo reservar con TriciGo viendo la tarifa en CUP antes de subir, sin sobrecobro al llegar.',
+      'Del aeropuerto José Martí a El Vedado en taxi: distancia, qué esperar del precio y cómo pedir con TriciGo viendo la tarifa en CUP antes de subir, sin sobrecobro al llegar.',
     intro:
       'El Vedado es uno de los destinos más pedidos al salir del Aeropuerto Internacional José Martí: hoteles, casas particulares, oficinas y la Rampa quedan por esta zona. Aquí te contamos qué esperar del traslado y cómo evitar que te claven con el precio.',
     bodyParagraphs: [
@@ -61,13 +61,13 @@ export const AIRPORT_ROUTES: AirportRoute[] = [
     destino: 'La Habana Vieja',
     distancia: 'unos 18-20 km (aprox. 30-45 minutos según el tránsito)',
     metaDescription:
-      'Del aeropuerto José Martí a La Habana Vieja en taxi: distancia, precio orientativo y cómo reservar con TriciGo viendo la tarifa en CUP antes de subir, sin que te claven.',
+      'Del aeropuerto José Martí a La Habana Vieja en taxi: distancia, precio orientativo y cómo pedir con TriciGo viendo la tarifa en CUP antes de subir, sin que te claven.',
     intro:
       'El Centro Histórico de La Habana Vieja —la Catedral, la Plaza Vieja, el Capitolio— es el corazón turístico de la ciudad y uno de los traslados más comunes desde el Aeropuerto José Martí. Esto es lo que conviene saber del viaje.',
     bodyParagraphs: [
       'Del aeropuerto, al sur en Boyeros, hasta el casco histórico junto a la bahía hay <strong>unos 18-20 km</strong>, que se recorren en aproximadamente 30 a 45 minutos según el tránsito. Al llegar a un destino tan turístico, es justo donde más se intenta el sobrecobro al recién llegado.',
       'Ten presente las trampas clásicas del aeropuerto: el precio inflado "de turista", el cobro en MLC o dólares en vez de <strong>CUP</strong>, y el número que cambia al bajar. No existe una tarifa fija; el precio razonable es un <strong>rango orientativo</strong>. La regla de oro: nunca arranques sin tener el precio claro de antemano.',
-      'La forma más simple de no llevarte una sorpresa es reservar con <strong>TriciGo</strong>: ingresas tu destino en La Habana Vieja, <strong>ves el precio en CUP antes de confirmar</strong> y un conductor verificado te recoge. Sigues el recorrido en el mapa, pagas en efectivo o con TriciCoin, y olvidas el regateo en plena acera con las maletas.',
+      'La forma más simple de no llevarte una sorpresa es pedir con <strong>TriciGo</strong>: ingresas tu destino en La Habana Vieja, <strong>ves el precio en CUP antes de confirmar</strong> y un conductor verificado te recoge. Sigues el recorrido en el mapa, pagas en efectivo o con TriciCoin, y olvidas el regateo en plena acera con las maletas.',
     ],
     faqs: [
       {
@@ -89,7 +89,7 @@ export const AIRPORT_ROUTES: AirportRoute[] = [
     destino: 'Miramar (Playa)',
     distancia: 'unos 20-22 km (aprox. 30-45 minutos según el tránsito)',
     metaDescription:
-      'Del aeropuerto José Martí a Miramar (Playa) en taxi: distancia, precio orientativo y cómo reservar con TriciGo viendo la tarifa en CUP antes de subir, sin sobrecobro.',
+      'Del aeropuerto José Martí a Miramar (Playa) en taxi: distancia, precio orientativo y cómo pedir con TriciGo viendo la tarifa en CUP antes de subir, sin sobrecobro.',
     intro:
       'Miramar, en el municipio Playa, concentra embajadas, oficinas, hoteles y zonas residenciales del oeste de La Habana. Es un destino frecuente desde el Aeropuerto José Martí y aquí te explicamos cómo hacer el traslado sin pagar de más.',
     bodyParagraphs: [
@@ -107,8 +107,8 @@ export const AIRPORT_ROUTES: AirportRoute[] = [
         a: 'No hay una tarifa única: depende de la distancia, la hora y la disponibilidad. Siempre cuesta más que un trayecto urbano corto. Con TriciGo ves el precio en CUP antes de confirmar, sin sorpresas.',
       },
       {
-        q: '¿Puedo reservar antes de llegar?',
-        a: 'Sí. Puedes pedir el viaje desde la app al aterrizar y ver el precio en CUP antes de confirmar, así no tienes que negociar con maletas en mano.',
+        q: '¿Puedo pedir el viaje al aterrizar?',
+        a: 'Sí. Lo pides desde la app y ves el precio en CUP antes de confirmar, así no tienes que negociar con maletas en mano.',
       },
     ],
   },
@@ -117,13 +117,13 @@ export const AIRPORT_ROUTES: AirportRoute[] = [
     destino: 'Playas del Este',
     distancia: 'unos 30-35 km (aprox. 45-60 minutos según el tránsito)',
     metaDescription:
-      'Del aeropuerto José Martí a Playas del Este (Santa María, Guanabo) en taxi: distancia, precio orientativo y cómo reservar con TriciGo viendo la tarifa en CUP antes de subir.',
+      'Del aeropuerto José Martí a Playas del Este (Santa María, Guanabo) en taxi: distancia, precio orientativo y cómo pedir con TriciGo viendo la tarifa en CUP antes de subir.',
     intro:
       'Las Playas del Este —Santa María del Mar, Guanabo, Boca Ciega— son el destino de sol y arena más cercano a La Habana. Si llegas al Aeropuerto José Martí y vas directo a la playa, este es el traslado más largo dentro del área de la capital.',
     bodyParagraphs: [
       'Del aeropuerto, al sur de la ciudad, hasta las Playas del Este, al noreste, hay <strong>unos 30-35 km</strong>, aproximadamente 45 a 60 minutos según el tránsito. Al ser un trayecto más largo, naturalmente cuesta más que un viaje dentro del centro, y es importante tenerlo claro de antemano para no llevarte un susto.',
       'Como en todo traslado de aeropuerto, cuidado con el precio "de turista", el cobro en MLC o dólares en vez de <strong>CUP</strong>, y la cifra que cambia al llegar. No hay tarifa fija; el precio razonable es un <strong>rango orientativo</strong> que depende de la distancia, la hora y la disponibilidad de autos.',
-      'Con <strong>TriciGo</strong> reservas un auto hasta Santa María, Guanabo o Boca Ciega y <strong>ves el precio en CUP antes de confirmar</strong>. Para un trayecto largo como este, ver la tarifa de antemano es aún más valioso: nada de negociar bajo el sol con las maletas. Conductor verificado, seguimiento en vivo y pago en efectivo o con TriciCoin.',
+      'Con <strong>TriciGo</strong> pides un auto hasta Santa María, Guanabo o Boca Ciega y <strong>ves el precio en CUP antes de confirmar</strong>. Para un trayecto largo como este, ver la tarifa de antemano es aún más valioso: nada de negociar bajo el sol con las maletas. Conductor verificado, seguimiento en vivo y pago en efectivo o con TriciCoin.',
     ],
     faqs: [
       {
@@ -135,7 +135,7 @@ export const AIRPORT_ROUTES: AirportRoute[] = [
         a: 'Al ser un trayecto largo, cuesta más que un viaje urbano corto, pero no hay una tarifa fija: depende de distancia, hora y disponibilidad. Con TriciGo ves el precio en CUP antes de confirmar.',
       },
       {
-        q: '¿Vale la pena reservar por app para ir a la playa?',
+        q: '¿Vale la pena pedir el viaje por app para ir a la playa?',
         a: 'Sí, sobre todo en un trayecto largo: ves el precio de antemano, evitas el sobrecobro al recién llegado y no tienes que regatear con el equipaje. Pagas en CUP, sin tarjeta extranjera.',
       },
     ],

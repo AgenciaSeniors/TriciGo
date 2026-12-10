@@ -1,13 +1,13 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import {
   View,
   StatusBar,
   ScrollView,
   type ViewProps,
 } from 'react-native';
-import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets, type Edge } from 'react-native-safe-area-context';
 import { useColorScheme } from 'nativewind';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useRevealFocusedField } from './useRevealFocusedField';
 
 /**
  * Safe-area edges for a screen whose content handles the bottom itself: its own
@@ -70,8 +70,13 @@ export function Screen({
   children,
   ...props
 }: ScreenProps & { className?: string }) {
+  const scrollRef = useRef<ScrollView>(null);
+  const contentRef = useRef<View>(null);
+  useRevealFocusedField(scrollRef, contentRef);
+
   const content = (
     <View
+      ref={contentRef}
       className={`flex-1 ${padded ? 'px-4' : ''} ${className ?? ''}`}
       {...props}
     >
@@ -92,7 +97,7 @@ export function Screen({
   // with the inset. A fixed layout keeps the edge, so a button at its foot stays
   // above the home indicator. Given `edges`, the screen's content owns the bottom.
   const scrollOwnsBottom = scroll && edges === undefined;
-  if (scrollOwnsBottom) edges = SCREEN_EDGES_NO_BOTTOM;
+  const safeEdges = scrollOwnsBottom ? SCREEN_EDGES_NO_BOTTOM : edges;
 
   let statusBarBg: string | undefined;
   let resolvedBarStyle: 'light-content' | 'dark-content' = statusBarStyle;
@@ -111,16 +116,21 @@ export function Screen({
   }
 
   return (
-    <SafeAreaView className={`flex-1 ${bgClasses[bg]}`} edges={edges}>
+    <SafeAreaView className={`flex-1 ${bgClasses[bg]}`} edges={safeEdges}>
       <StatusBar
         barStyle={resolvedBarStyle}
         backgroundColor={statusBarBg}
       />
       {scroll ? (
         <ScrollView
+          ref={scrollRef}
           contentContainerStyle={{ flexGrow: 1, paddingBottom: scrollOwnsBottom ? insets.bottom : 0 }}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
+          // iOS only: the line being typed in scrolls above the keyboard, and the
+          // end of the form can be reached with it open (TG-150). The rest of the
+          // field: useRevealFocusedField.
+          automaticallyAdjustKeyboardInsets
           refreshControl={refreshControl}
         >
           {content}

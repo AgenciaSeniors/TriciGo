@@ -167,6 +167,43 @@ describe('send-push: internal calls', () => {
   });
 });
 
+// TG-40: a ride offer goes on its own Android channel, so a driver who mutes the other notices
+// does not mute the offers too.
+describe('send-push: Android channel', () => {
+  const visibleBodies = () =>
+    fetchMock.mock.calls
+      .map((call) => JSON.parse(String(call[1]?.body)))
+      .filter((body) => typeof body.title === 'string');
+
+  beforeEach(() => {
+    db.devices = [{ push_token: 'ExponentPushToken[android-1]', platform: 'android' }];
+    fetchMock.mockImplementation(async () => new Response('{"data":{"status":"ok"}}', { status: 200 }));
+  });
+
+  it('sends a ride offer on the ride_offers channel', async () => {
+    const res = await internalPush('ride_offer');
+    expect(res.status).toBe(200);
+    const bodies = visibleBodies();
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0].channelId).toBe('ride_offers');
+    fetchMock.mockImplementation(async () => new Response('{"data":[]}', { status: 200 }));
+  });
+
+  it.each(['ride', 'ride_matching', 'system'])('sends a %s push on the rides channel', async (category) => {
+    await internalPush(category);
+    const bodies = visibleBodies();
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0].channelId).toBe('rides');
+    fetchMock.mockImplementation(async () => new Response('{"data":[]}', { status: 200 }));
+  });
+
+  it('sends an uncategorized push on the rides channel', async () => {
+    await internalPush();
+    expect(visibleBodies().map((b) => b.channelId)).toEqual(['rides']);
+    fetchMock.mockImplementation(async () => new Response('{"data":[]}', { status: 200 }));
+  });
+});
+
 // driver_keepalive (00694): the silent nudge that wakes a driver app the phone stopped. Data only,
 // high priority, Android only, no visible notification and no inbox row.
 const keepalive = (headers: Record<string, string>) =>

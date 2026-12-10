@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Pressable, Switch, Image, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Pressable, Image, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -19,6 +19,8 @@ import { useAuthStore } from '@/stores/auth.store';
 import { ensureDriverProfile } from '@/lib/ensureDriverProfile';
 import { SwitchAccountFooter } from '@/components/onboarding/SwitchAccountFooter';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
+import { useFirstErrorReveal } from '@/hooks/useFirstErrorReveal';
+import { OnboardingSwitch } from '@/components/onboarding/OnboardingSwitch';
 import { isValidPlateNumber, isValidVehicleYear, sanitizeText, PACKAGE_CATEGORY_LABELS } from '@tricigo/utils';
 import type { VehicleType, PackageCategory, ServiceTypeSlug } from '@tricigo/types';
 import { PACKAGE_CATEGORIES } from '@tricigo/types';
@@ -33,6 +35,14 @@ function useSteps() {
   ];
 }
 
+/** The form fields top to bottom, for TG-72's "go to the first error". */
+const FIELD_ORDER = ['type', 'make', 'model', 'year', 'color', 'plate', 'capacity', 'cargo_weight', 'cargo_categories'] as const;
+
+/** TG-72: the chosen vehicle is marked in the brand orange for every type
+ * (each type used its own color before: the moto was blue). */
+const SELECTED_COLOR = midnightEmber.accent[500];
+const SELECTED_BG = midnightEmber.accent.glow;
+
 // Vehicle type configurations with images and metadata
 const VEHICLE_CONFIGS = [
   {
@@ -43,7 +53,6 @@ const VEHICLE_CONFIGS = [
     defaultCapacity: 3,
     maxCapacity: 8,
     image: require('../../assets/vehicles/selection/triciclo.png'),
-    accent: '#F97316',
   },
   {
     vehicleType: 'moto' as VehicleType,
@@ -53,7 +62,6 @@ const VEHICLE_CONFIGS = [
     defaultCapacity: 1,
     maxCapacity: 1,
     image: require('../../assets/vehicles/selection/moto.png'),
-    accent: '#3B82F6',
   },
   {
     vehicleType: 'auto' as VehicleType,
@@ -67,7 +75,6 @@ const VEHICLE_CONFIGS = [
     // confort cards. markers/auto_clasico.png is a top-down map icon \u2014
     // kept only for the live map (RideMapView).
     image: require('../../assets/vehicles/selection/auto.png'),
-    accent: '#22C55E',
   },
   {
     // 00263: 'confort' is now a first-class vehicle_type. The
@@ -81,7 +88,6 @@ const VEHICLE_CONFIGS = [
     defaultCapacity: 4,
     maxCapacity: 16,
     image: require('../../assets/vehicles/selection/confort.png'),
-    accent: '#A855F7',
   },
 ];
 
@@ -136,6 +142,7 @@ export default function VehicleInfoScreen() {
   const [maxCargoHeight, setMaxCargoHeight] = useState(vehicle.max_cargo_height_cm);
   const [acceptedCategories, setAcceptedCategories] = useState<PackageCategory[]>(vehicle.accepted_cargo_categories);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const { scrollRef, contentRef, fieldRef, inputRef, revealFirstError } = useFirstErrorReveal(FIELD_ORDER);
 
   const handleTypeSelect = (config: typeof VEHICLE_CONFIGS[number]) => {
     setSelectedSlug(config.serviceSlug);
@@ -148,7 +155,7 @@ export default function VehicleInfoScreen() {
     }
   };
 
-  const validate = (): boolean => {
+  const validate = (): Record<string, string> => {
     const e: Record<string, string> = {};
     if (!selectedSlug) e.type = t('onboarding.error_vehicle_type_required');
     if (!sanitizeText(make)) e.make = t('onboarding.error_make_required');
@@ -168,11 +175,13 @@ export default function VehicleInfoScreen() {
       }
     }
     setErrors(e);
-    return Object.keys(e).length === 0;
+    return e;
   };
 
   const handleNext = () => {
-    if (!validate()) {
+    const found = validate();
+    if (Object.keys(found).length > 0) {
+      revealFirstError(found);
       // Same pattern as personal-info.tsx — a global toast when the
       // button appears to do nothing. Vehicle form is even longer,
       // errors are easier to miss inline.
@@ -210,10 +219,12 @@ export default function VehicleInfoScreen() {
         className="flex-1"
       >
         <ScrollView
+          ref={scrollRef}
           contentContainerStyle={{ flexGrow: 1, paddingBottom: 40 + insets.bottom }}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
+          <View ref={contentRef} collapsable={false}>
           {/* Header gradient */}
           <LinearGradient
             colors={['#1A1A1A', '#111111']}
@@ -265,19 +276,23 @@ export default function VehicleInfoScreen() {
 
             {/* Vehicle type cards — 2x2 grid */}
             <AnimatedCard delay={100} duration={400}>
-              <View className="flex-row flex-wrap gap-3 mb-5">
+              <View ref={fieldRef('type')} collapsable={false} className="flex-row flex-wrap gap-3 mb-5">
                 {VEHICLE_CONFIGS.map((config) => {
                   const isSelected = selectedSlug === config.serviceSlug;
                   return (
                     <Pressable
                       key={config.serviceSlug}
                       onPress={() => handleTypeSelect(config)}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: isSelected }}
+                      accessibilityLabel={t(config.labelKey, { defaultValue: config.labelKey })}
+                      testID={`vehicle-type-${config.vehicleType}`}
                       style={{
                         width: '47.5%',
                         borderWidth: 2,
-                        borderColor: isSelected ? config.accent : midnightEmber.map.bg.elevated,
+                        borderColor: isSelected ? SELECTED_COLOR : midnightEmber.map.bg.elevated,
                         borderRadius: 16,
-                        backgroundColor: isSelected ? `${config.accent}15` : midnightEmber.map.bg.surface,
+                        backgroundColor: isSelected ? SELECTED_BG : midnightEmber.map.bg.surface,
                         padding: 16,
                         alignItems: 'center',
                       }}
@@ -289,13 +304,13 @@ export default function VehicleInfoScreen() {
                       />
                       <Text
                         variant="body"
-                        style={{ color: isSelected ? config.accent : midnightEmber.map.text.primary, fontWeight: '700', textAlign: 'center' }}
+                        style={{ color: isSelected ? SELECTED_COLOR : midnightEmber.map.text.primary, fontWeight: '700', textAlign: 'center' }}
                       >
                         {t(config.labelKey, { defaultValue: config.labelKey })}
                       </Text>
                       {isSelected && (
                         <View style={{ position: 'absolute', top: 8, right: 8 }}>
-                          <Ionicons name="checkmark-circle" size={20} color={config.accent} />
+                          <Ionicons name="checkmark-circle" size={20} color={SELECTED_COLOR} />
                         </View>
                       )}
                     </Pressable>
@@ -339,22 +354,34 @@ export default function VehicleInfoScreen() {
                     className="mb-5"
                     style={{ backgroundColor: midnightEmber.map.bg.surface }}
                   >
-                    <Input label={t('onboarding.vehicle_make')} placeholder="Custom" value={make} onChangeText={setMake} error={errors.make} variant="dark" />
-                    <Input label={t('onboarding.vehicle_model')} placeholder="Ej: YBR 125, Piaggio, Geely..." value={model} onChangeText={setModel} error={errors.model} variant="dark" />
+                    <View ref={fieldRef('make')} collapsable={false}>
+                      <Input ref={inputRef('make')} label={t('onboarding.vehicle_make')} placeholder={t('onboarding.vehicle_make_placeholder')} value={make} onChangeText={setMake} error={errors.make} variant="dark" />
+                    </View>
+                    <View ref={fieldRef('model')} collapsable={false}>
+                      <Input ref={inputRef('model')} label={t('onboarding.vehicle_model')} placeholder="Ej: YBR 125, Piaggio, Geely..." value={model} onChangeText={setModel} error={errors.model} variant="dark" />
+                    </View>
                     <View className="flex-row gap-3">
                       <View className="flex-1">
-                        <Input label={t('onboarding.vehicle_year')} placeholder="2024" keyboardType="number-pad" value={year} onChangeText={setYear} error={errors.year} variant="dark" />
+                        <View ref={fieldRef('year')} collapsable={false}>
+                          <Input ref={inputRef('year')} label={t('onboarding.vehicle_year')} placeholder="2024" keyboardType="number-pad" value={year} onChangeText={setYear} error={errors.year} variant="dark" />
+                        </View>
                       </View>
                       <View className="flex-1">
-                        <Input label={t('onboarding.vehicle_color')} placeholder="Azul" value={color} onChangeText={setColor} error={errors.color} variant="dark" />
+                        <View ref={fieldRef('color')} collapsable={false}>
+                          <Input ref={inputRef('color')} label={t('onboarding.vehicle_color')} placeholder="Azul" value={color} onChangeText={setColor} error={errors.color} variant="dark" />
+                        </View>
                       </View>
                     </View>
-                    <Input label={t('onboarding.plate_number')} placeholder="P123456" autoCapitalize="characters" value={plateNumber} onChangeText={setPlateNumber} error={errors.plate} variant="dark" />
+                    <View ref={fieldRef('plate')} collapsable={false}>
+                      <Input ref={inputRef('plate')} label={t('onboarding.plate_number')} placeholder="P123456" autoCapitalize="characters" value={plateNumber} onChangeText={setPlateNumber} error={errors.plate} variant="dark" />
+                    </View>
 
                     {/* Capacity + Passengers */}
                     <View className="flex-row items-center gap-3">
                       <View className="flex-1">
+                        <View ref={fieldRef('capacity')} collapsable={false}>
                         <Input
+                          ref={inputRef('capacity')}
                           label={t('onboarding.max_passengers')}
                           placeholder={String(selectedConfig?.defaultCapacity || 4)}
                           keyboardType="number-pad"
@@ -364,6 +391,7 @@ export default function VehicleInfoScreen() {
                           editable={vehicleType !== 'moto'}
                           variant="dark"
                         />
+                        </View>
                       </View>
                       <View className="items-center pt-4">
                         <Ionicons name="people" size={24} color={midnightEmber.map.text.tertiary} />
@@ -396,18 +424,18 @@ export default function VehicleInfoScreen() {
                           </Text>
                         </View>
                       </View>
-                      <Switch
+                      <OnboardingSwitch
                         value={acceptsCargo}
                         onValueChange={setAcceptsCargo}
-                        trackColor={{ false: midnightEmber.map.bg.elevated, true: midnightEmber.accent[500] }}
-                        thumbColor={midnightEmber.map.text.onAccent}
                         accessibilityLabel={t('onboarding.accepts_deliveries')}
                       />
                     </View>
 
                     {acceptsCargo && (
                       <View className="mt-2">
+                        <View ref={fieldRef('cargo_weight')} collapsable={false}>
                         <Input
+                          ref={inputRef('cargo_weight')}
                           label={t('onboarding.max_cargo_weight')}
                           placeholder="100"
                           keyboardType="numeric"
@@ -416,6 +444,7 @@ export default function VehicleInfoScreen() {
                           error={errors.cargo_weight}
                           variant="dark"
                         />
+                        </View>
 
                         <Text variant="bodySmall" color="secondary" className="mb-2 mt-1" style={{ color: midnightEmber.map.text.secondary }}>
                           {t('onboarding.cargo_dimensions')}
@@ -435,7 +464,7 @@ export default function VehicleInfoScreen() {
                         <Text variant="bodySmall" color="secondary" className="mb-2" style={{ color: midnightEmber.map.text.secondary }}>
                           {t('onboarding.cargo_categories')}
                         </Text>
-                        <View className="flex-row flex-wrap gap-2 mb-1">
+                        <View ref={fieldRef('cargo_categories')} collapsable={false} className="flex-row flex-wrap gap-2 mb-1">
                           {PACKAGE_CATEGORIES.map((cat) => {
                             const selected = acceptedCategories.includes(cat);
                             return (
@@ -489,6 +518,7 @@ export default function VehicleInfoScreen() {
             {/* BUG-299: escape hatch — driver can switch accounts at any
                 onboarding step. Without this they're trapped after OTP. */}
             <SwitchAccountFooter />
+          </View>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

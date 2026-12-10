@@ -116,7 +116,6 @@ export default function DriverPricingScreen() {
         text1: t('pricing.saved_title', { defaultValue: 'Tarifa actualizada' }),
         text2: t('pricing.saved_sub', {
           rate: formatCUP(numValue),
-          defaultValue: `${formatCUP(numValue)}/km activa en tu próximo viaje`,
         }),
         visibilityTime: 2500,
       });
@@ -225,7 +224,7 @@ export default function DriverPricingScreen() {
               {formatCUP(activeRate)}
             </Text>
             <Text variant="bodySmall" color="primary" className="opacity-40">
-              /km (~{(activeRate / exchangeRate).toFixed(2)} TRC/km)
+              /km (~${(activeRate / exchangeRate).toFixed(2)} USD/km)
             </Text>
           </View>
           {isCustom && (
@@ -275,7 +274,6 @@ export default function DriverPricingScreen() {
               <Text variant="caption" style={{ color: midnightEmber.screen.text.secondary }}>
                 {t('pricing.preview_10km', {
                   amount: formatCUP(previewFor10km),
-                  defaultValue: `Un viaje de 10 km: ${formatCUP(previewFor10km)}`,
                 })}
               </Text>
             </View>

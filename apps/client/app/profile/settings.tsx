@@ -238,7 +238,9 @@ export default function SettingsScreen() {
       await AsyncStorage.setItem(NOTIF_PREF_KEY, 'false').catch(() => {});
       Alert.alert(
         t('profile.notif_permission_title', { defaultValue: 'Notificaciones bloqueadas' }),
-        t('profile.notif_permission_msg', {
+        // Not profile.notif_permission_msg: the driver app shows that key with
+        // its own text, about ride offers (TG-92).
+        t('profile.notif_permission_msg_rider', {
           defaultValue:
             'Tu teléfono tiene las notificaciones de TriciGo desactivadas. Actívalas desde los ajustes del sistema para volver a recibirlas.',
         }),
@@ -453,7 +455,7 @@ export default function SettingsScreen() {
                     'Esta acción no se puede deshacer. Se eliminarán inmediatamente tu cuenta, perfil y saldo. El historial de viajes se anonimiza (no se borra) para cumplir con la normativa de auditoría financiera.',
                 }),
                 [
-                  { text: t('common.cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
+                  { text: t('cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
                   {
                     text: t('profile.delete_account', { defaultValue: 'Eliminar cuenta' }),
                     style: 'destructive',

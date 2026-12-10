@@ -278,7 +278,7 @@ export default function DocumentsScreen() {
         <ProfileScreenHeader
           title={t('profile.documents', { defaultValue: 'Documentos' })}
           onBack={() => router.back()}
-          backAccessibilityLabel={t('common.back', { defaultValue: 'Volver' })}
+          backAccessibilityLabel={t('back', { defaultValue: 'Volver' })}
         />
 
         {loading ? (

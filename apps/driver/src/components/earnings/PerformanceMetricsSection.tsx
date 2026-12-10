@@ -94,7 +94,6 @@ export function PerformanceMetricsSection({ stats }: PerformanceMetricsSectionPr
             >
               {t('earnings.cancellation_alert_title', {
                 pct: Math.round(stats.cancellationRate * 100),
-                defaultValue: `Cancelaste el ${Math.round(stats.cancellationRate * 100)}% de los viajes`,
               })}
             </Text>
             <Text
@@ -181,7 +180,7 @@ export function PerformanceMetricsSection({ stats }: PerformanceMetricsSectionPr
               {Math.round(stats.cancellationRate * 100)}%
             </Text>
             <Text variant="badge" style={{ color: midnightEmber.accent[500], marginTop: 4 }}>
-              {t('earnings.see_penalties', { defaultValue: 'Ver penalidades →' })}
+              {t('earnings.see_penalties', { defaultValue: 'Ver penalidades' })} →
             </Text>
           </Card>
         </Pressable>

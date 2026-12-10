@@ -203,6 +203,7 @@ export default function GiftScreen() {
         <ScrollView
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
           contentContainerStyle={{ paddingBottom: insets.bottom }}
         >
           {/* Balance */}

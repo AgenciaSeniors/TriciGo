@@ -11,6 +11,7 @@ import { Input } from '@tricigo/ui/Input';
 import { useTranslation } from '@tricigo/i18n';
 import {
   formatCUP,
+  formatTRC,
   getErrorMessage,
   logger,
   computeRechargeFeeUsd,
@@ -200,7 +201,7 @@ export default function RechargeScreen() {
         Toast.show({
           type: 'success',
           text1: t('wallet.recharge_success', { defaultValue: '¡Recarga exitosa!' }),
-          text2: `$${selectedAmount.toFixed(2)} USD → +${result.amountCupCredited.toLocaleString('es-CU')} TC`,
+          text2: `$${selectedAmount.toFixed(2)} USD → +${result.amountCupCredited.toLocaleString('es-CU')} TriciCoin`,
         });
 
         // Fire-and-forget receipt poll. Stops as soon as the PDF row appears.
@@ -273,7 +274,7 @@ export default function RechargeScreen() {
         Toast.show({
           type: 'success',
           text1: t('wallet.recharge_success', { defaultValue: '¡Recarga exitosa!' }),
-          text2: `+${(intent.amount_cup ?? 0).toLocaleString('es-CU')} TC`,
+          text2: `+${(intent.amount_cup ?? 0).toLocaleString('es-CU')} TriciCoin`,
         });
       } else if (intent?.status === 'failed') {
         await clearPendingRecharge();
@@ -362,11 +363,11 @@ export default function RechargeScreen() {
               variant="metric"
               style={{ color: colors.brand.orange, marginBottom: 4 }}
             >
-              +{successView.tcCredited.toLocaleString('es-CU')} TC
+              +{formatTRC(successView.tcCredited)}
             </Text>
             <Text variant="caption" color="tertiary" style={{ textAlign: 'center' }}>
               {t('wallet.recharge_success_hint', {
-                defaultValue: 'Tu crédito de comisión se actualizó.',
+                defaultValue: 'Tu saldo TriciCoin se actualizó.',
               })}
             </Text>
           </View>
@@ -459,6 +460,7 @@ export default function RechargeScreen() {
       <ScrollView
         contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 16, paddingHorizontal: 16 }}
         keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
       >
         {/* Header */}
         <View className="flex-row items-center mb-6">
@@ -488,30 +490,35 @@ export default function RechargeScreen() {
               <Pressable
                 key={preset}
                 onPress={() => setAmount(String(preset))}
-                style={({ pressed }) => [
-                  {
-                    flex: 1,
-                    minWidth: '45%',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    paddingVertical: 16,
-                    backgroundColor: isSelected ? 'rgba(249,115,22,0.15)' : '#1a1a2e',
-                    borderWidth: isSelected ? 2 : 1.5,
-                    borderColor: isSelected ? colors.brand.orange : 'rgba(255,255,255,0.15)',
-                    borderRadius: 16,
-                    minHeight: 60,
-                  },
-                  pressed && { transform: [{ scale: 0.97 }] },
-                ]}
+                // A plain object: from a style function iOS dropped it and the
+                // amounts lost their boxes (TG-150).
+                style={{ flex: 1, minWidth: '45%' }}
                 accessibilityRole="button"
+                accessibilityState={{ selected: isSelected }}
                 accessibilityLabel={`$${preset} USD`}
               >
-                <Text
-                  variant="metric"
-                  style={{ color: isSelected ? colors.brand.orange : '#fff' }}
-                >
-                  ${preset}
-                </Text>
+                {({ pressed }) => (
+                  <View
+                    style={{
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      paddingVertical: 16,
+                      backgroundColor: isSelected ? 'rgba(249,115,22,0.15)' : '#1a1a2e',
+                      borderWidth: isSelected ? 2 : 1.5,
+                      borderColor: isSelected ? colors.brand.orange : 'rgba(255,255,255,0.15)',
+                      borderRadius: 16,
+                      minHeight: 60,
+                      transform: [{ scale: pressed ? 0.97 : 1 }],
+                    }}
+                  >
+                    <Text
+                      variant="metric"
+                      style={{ color: isSelected ? colors.brand.orange : '#fff' }}
+                    >
+                      ${preset}
+                    </Text>
+                  </View>
+                )}
               </Pressable>
             );
           })}

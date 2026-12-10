@@ -27,7 +27,8 @@ real driver availability.
 
 ### Wallet recharge — Apple Guideline 3.1.1 defense
 
-The in-app trip credit balance (visible at bottom tab "Créditos de viaje") accepts top-ups via
+The in-app ride balance, called "TriciCoin" (bottom tab "TriciCoin"), is prepaid credit for
+rides, not money: it cannot be cashed out or sent outside the app. It accepts top-ups via
 **NETOPIA Payments** (a Romanian payment processor) opened in a hosted
 checkout page via `WebBrowser.openAuthSessionAsync`. **This is intentionally
 not StoreKit / In-App Purchase**, and we believe it falls outside Apple's

@@ -205,6 +205,7 @@ export default function DriverGiftScreen() {
         <ScrollView
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
           contentContainerStyle={{ paddingBottom: insets.bottom }}
         >
           {/* Balance */}

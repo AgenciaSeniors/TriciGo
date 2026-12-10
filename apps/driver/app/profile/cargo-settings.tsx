@@ -99,7 +99,7 @@ export default function CargoSettingsScreen() {
     // Validate
     const weight = parseFloat(maxWeight);
     if (!maxWeight || isNaN(weight) || weight <= 0) {
-      setWeightError(t('onboarding.error_cargo_weight_required', { defaultValue: 'Ingresa el peso máximo' }));
+      setWeightError(t('onboarding.error_cargo_weight_required', { defaultValue: 'Ingresa el peso máximo de carga' }));
       return;
     }
     if (categories.length === 0) {

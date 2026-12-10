@@ -187,7 +187,7 @@ export function AddFleetDriverForm({
               accessibilityHint={errorTexts.phone}
             />
             <Input
-              label={t('fleet.add_driver_email', { defaultValue: 'Email' })}
+              label={t('fleet.add_driver_email', { defaultValue: 'Correo electrónico' })}
               value={form.email}
               onChangeText={setField('email')}
               keyboardType="email-address"

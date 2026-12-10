@@ -17,6 +17,7 @@ import Toast from 'react-native-toast-message';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import type { RecurringRide } from '@tricigo/types';
 import { useAuthStore } from '@/stores/auth.store';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { useThemeStore } from '@/stores/theme.store';
 import { CreateRecurringRideSheet } from '@/components/CreateRecurringRideSheet';
 import { EditRecurringRideSheet } from '@/components/EditRecurringRideSheet';
@@ -32,6 +33,7 @@ function formatNextOccurrence(dateStr: string | null): string {
 export default function RecurringRidesScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('rider');
+  const { shownAddress } = useShownAddress();
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
   const userId = useAuthStore((s) => s.user?.id);
@@ -189,9 +191,9 @@ export default function RecurringRidesScreen() {
                   <View className="w-2.5 h-2.5 rounded-full bg-neutral-400" />
                 </View>
                 <View className="flex-1">
-                  <Text className="text-sm text-neutral-900 dark:text-neutral-100" numberOfLines={1}>{ride.pickup_address}</Text>
+                  <Text className="text-sm text-neutral-900 dark:text-neutral-100" numberOfLines={1}>{shownAddress(ride.pickup_address)}</Text>
                   <View className="h-1" />
-                  <Text className="text-sm text-neutral-600 dark:text-neutral-400" numberOfLines={1}>{ride.dropoff_address}</Text>
+                  <Text className="text-sm text-neutral-600 dark:text-neutral-400" numberOfLines={1}>{shownAddress(ride.dropoff_address)}</Text>
                 </View>
                 <StatusBadge
                   label={ride.status === 'active' ? t('recurring.status_active') : t('recurring.status_paused')}

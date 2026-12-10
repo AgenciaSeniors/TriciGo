@@ -1,16 +1,18 @@
 import { useEffect, useRef } from 'react';
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
+import i18next from 'i18next';
 import { notificationService } from '@tricigo/api';
 import {
   classifyPushPermission,
-  shouldSpendPushPrompt,
   describePushError,
   isRetryablePushTokenError,
   shouldFallbackToProxy,
   pushTokenRetryDelayMs,
   PUSH_TOKEN_MAX_ATTEMPTS,
   isSilentPush,
+  RIDES_CHANNEL_ID,
+  RIDE_OFFERS_CHANNEL_ID,
 } from '@tricigo/utils';
 import type { PushRegistrationOutcome } from '@tricigo/utils';
 import { Platform, AppState } from 'react-native';
@@ -164,20 +166,51 @@ function handleNotificationNavigation(data: Record<string, unknown> | undefined)
 }
 
 /**
- * Android: ensure the high-importance 'rides' channel exists so
- * killed-app pushes (the server sends channelId:'rides') make sound +
- * heads-up. Creating a channel needs no permission and is idempotent,
- * so it runs before the pref/permission gates — a device whose channel
- * is missing stays silent even after the user re-enables everything.
- * Mirrors the client (apps/client/src/services/push.service.ts).
+ * Vibration of the ride offers channel: three long pulses, against the short
+ * double buzz of 'rides', so a driver can tell an offer from any other notice
+ * with the phone in a pocket.
  */
-async function ensureAndroidRidesChannel() {
+const RIDE_OFFER_VIBRATION = [0, 600, 300, 600, 300, 600];
+
+/**
+ * Android: ensure the high-importance channels exist so killed-app pushes
+ * make sound + heads-up. send-push names one on every push
+ * (supabase/functions/_shared/push-channels.ts): 'ride_offers' for an offer,
+ * 'rides' for everything else. Creating a channel needs no permission and is
+ * idempotent, so it runs before the pref/permission gates — a device whose
+ * channel is missing stays silent even after the user re-enables everything.
+ *
+ * TG-40: offers get their own channel so a driver who mutes the other notices
+ * keeps hearing the offers. Android freezes a channel's sound, vibration and
+ * importance the first time it is created: calling this again only updates the
+ * name and the description. That is why 'rides' could be renamed from "Viajes y ofertas", and why a
+ * custom offer sound will need a new channel id.
+ *
+ * The names show in the phone's settings, in the app's language: changing the
+ * language runs this again (see useNotificationSetup).
+ *
+ * The client app creates 'rides' too (apps/client/src/lib/appNotifications.ts).
+ */
+async function ensureAndroidChannels() {
   if (Platform.OS !== 'android') return;
-  await Notifications.setNotificationChannelAsync('rides', {
-    name: 'Viajes y ofertas',
+  await Notifications.setNotificationChannelAsync(RIDES_CHANNEL_ID, {
+    name: i18next.t('driver:notifications.channel_rides', { defaultValue: 'Viajes y avisos' }),
     importance: Notifications.AndroidImportance.HIGH,
     vibrationPattern: [0, 250, 250, 250],
   });
+  try {
+    await Notifications.setNotificationChannelAsync(RIDE_OFFERS_CHANNEL_ID, {
+      name: i18next.t('driver:notifications.channel_offers', { defaultValue: 'Ofertas de viaje' }),
+      description: i18next.t('driver:notifications.channel_offers_desc', {
+        defaultValue: 'Suena cuando te llega un viaje para aceptar.',
+      }),
+      importance: Notifications.AndroidImportance.MAX,
+      vibrationPattern: RIDE_OFFER_VIBRATION,
+    });
+  } catch {
+    // Never block the token registration that runs after this: without the
+    // channel, an offer still shows, on expo-notifications' fallback channel.
+  }
 }
 
 /**
@@ -292,7 +325,7 @@ export async function registerPushTokenForUser(
   };
 
   try {
-    await ensureAndroidRidesChannel();
+    await ensureAndroidChannels();
 
     const permissions = await Notifications.getPermissionsAsync();
     let state = classifyPushPermission(permissions);
@@ -382,24 +415,24 @@ export function useNotificationSetup(userId: string | null | undefined) {
 
     async function register() {
       try {
-        // Before the pref gate on purpose — see ensureAndroidRidesChannel.
-        await ensureAndroidRidesChannel();
+        // Before the pref gate on purpose — see ensureAndroidChannels.
+        await ensureAndroidChannels();
 
         const pref = await AsyncStorage.getItem(NOTIF_PREF_KEY);
         if (pref === 'false') return;
 
-        // Ask again (2026-09-10). Measured: the share of people holding a
-        // token within 7 days of signing up fell from 24 % (July, n=302) to
-        // 7 % (August, n=209) when the app stopped asking and left it all to
-        // the soft-ask sheet. So we ask — but signed in, not at cold mount
-        // like July did, so the person has already seen what TriciGo is.
-        // shouldSpendPushPrompt spends the one-shot prompt only while the
-        // permission is undetermined; a denial goes to the sheet's Settings
-        // deep-link instead, since re-requesting it there shows nothing.
-        const promptIfNeeded = shouldSpendPushPrompt(await Notifications.getPermissionsAsync());
-        if (cancelled) return;
-
-        const result = await registerPushTokenForUser(userId!, { promptIfNeeded });
+        // Never spend the OS prompt from here (TG-74, 2026-12-09). The
+        // 2026-09-10 change asked from this effect while the permission was
+        // undetermined, so the system dialog appeared on top of our own
+        // "Activa las notificaciones" sheet (and, in the client, on top of the
+        // tour): a refusal there made the sheet useless. The one-shot prompt
+        // is now spent only by an explicit tap: "Activar" in
+        // NotificationPermissionSheet (or the settings switch / "Avísame").
+        // This path still registers the token whenever permission is already
+        // granted, retries on foreground, and reports the permission state
+        // (never_asked / denied / blocked) to push_registration_status, so the
+        // measurement keeps working.
+        const result = await registerPushTokenForUser(userId!, { promptIfNeeded: false });
         if (cancelled) return;
         if (result === 'registered') registeredRef.current = true;
       } catch {
@@ -408,6 +441,15 @@ export function useNotificationSetup(userId: string | null | undefined) {
     }
 
     register();
+
+    // The saved language is applied after the app starts, and the driver can
+    // change it in Settings: the channel names follow it.
+    const renameChannels = () => {
+      ensureAndroidChannels().catch(() => {
+        // Only the names stay in the previous language.
+      });
+    };
+    i18next.on('languageChanged', renameChannels);
 
     // Handle notification taps (app in background). Claimed by identifier, so the
     // cold-start read below (which runs again whenever userId changes) cannot replay it.
@@ -453,6 +495,7 @@ export function useNotificationSetup(userId: string | null | undefined) {
 
     return () => {
       cancelled = true;
+      i18next.off('languageChanged', renameChannels);
       responseListenerRef.current?.remove();
       receivedListener.remove();
       appStateSubscription.remove();

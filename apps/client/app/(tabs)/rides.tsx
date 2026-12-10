@@ -11,6 +11,7 @@ import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { AnimatedCard, StaggeredList } from '@tricigo/ui/AnimatedCard';
 import type { Ride, ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
 import { useAuthStore } from '@/stores/auth.store';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { useTokens } from '@/hooks/useTokens';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { isDeliveryRide } from '@/lib/deliveryCopy';
@@ -85,6 +86,7 @@ function webGroupRidesByDate(rides: Ride[]): { label: string; rides: Ride[] }[] 
 const HISTORY_SERVICE_TYPES = ['triciclo_basico', 'moto_standard', 'moto_deportiva', 'auto_standard', 'auto_confort', 'mensajeria'] as const;
 
 function WebRidesScreen() {
+  const { shownAddress } = useShownAddress();
   const { t } = useTranslation('common');
   const userId = useAuthStore((s) => s.user?.id);
   const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
@@ -388,11 +390,11 @@ function WebRidesScreen() {
                           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 12, minWidth: 0 }}>
                             <div>
                               <div style={{ fontSize: 10, fontWeight: 600, textTransform: 'uppercase' as const, letterSpacing: '0.04em', color: c.textSubtle, marginBottom: 1 }}>Desde</div>
-                              <div style={{ fontSize: 13, fontWeight: 500, color: c.text, lineHeight: '1.3', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ride.pickup_address}</div>
+                              <div style={{ fontSize: 13, fontWeight: 500, color: c.text, lineHeight: '1.3', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shownAddress(ride.pickup_address)}</div>
                             </div>
                             <div>
                               <div style={{ fontSize: 10, fontWeight: 600, textTransform: 'uppercase' as const, letterSpacing: '0.04em', color: c.textSubtle, marginBottom: 1 }}>Hasta</div>
-                              <div style={{ fontSize: 13, fontWeight: 500, color: c.text, lineHeight: '1.3', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ride.dropoff_address}</div>
+                              <div style={{ fontSize: 13, fontWeight: 500, color: c.text, lineHeight: '1.3', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shownAddress(ride.dropoff_address)}</div>
                             </div>
                           </div>
                         </div>
@@ -452,6 +454,7 @@ function WebRidesScreen() {
 
 function NativeRidesScreen() {
   const { t } = useTranslation('rider');
+  const { shownAddress } = useShownAddress();
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
   const tokens = useTokens();
@@ -628,14 +631,14 @@ function NativeRidesScreen() {
       return;
     }
     try {
-      const csv = generateHistoryCSV(rides, 'es');
+      const csv = generateHistoryCSV(rides.map((r) => ({ ...r, pickup_address: shownAddress(r.pickup_address), dropoff_address: shownAddress(r.dropoff_address) })), 'es');
       const fileUri = cacheDir + 'historial_viajes.csv';
       await FileSystem.writeAsStringAsync(fileUri, csv, { encoding: FileSystem.EncodingType.UTF8 });
       await Sharing.shareAsync(fileUri, { mimeType: 'text/csv', dialogTitle: 'Exportar historial' });
     } catch (err) {
       logger.error('Error exporting CSV', { error: String(err) });
     }
-  }, [rides, t]);
+  }, [rides, shownAddress, t]);
 
   const loadMore = useCallback(() => {
     if (rides.length >= (page + 1) * PAGE_SIZE) {
@@ -683,13 +686,15 @@ function NativeRidesScreen() {
     const dayAndKind = isDelivery ? `${dayLabel} · ${t('delivery_trip.list_label')}` : dayLabel;
     const statusColor = isCompleted ? '#22C55E' : '#EF4444';
     const statusDarker = isCompleted ? '#16A34A' : '#DC2626';
+    const pickupShown = shownAddress(item.pickup_address);
+    const dropoffShown = shownAddress(item.dropoff_address);
 
     return (
       <AnimatedCard delay={Math.min(index * 60, 300)}>
         <Pressable
           onPress={() => router.push(`/ride/${item.id}`)}
           accessibilityRole="button"
-          accessibilityLabel={`${dayAndKind}, ${statusLabel}, ${item.pickup_address} → ${item.dropoff_address}, ${fareLabel}`}
+          accessibilityLabel={`${dayAndKind}, ${statusLabel}, ${pickupShown} → ${dropoffShown}, ${fareLabel}`}
           style={({ pressed }) => [
             {
               backgroundColor: tokens.bg.elev1,
@@ -755,11 +760,11 @@ function NativeRidesScreen() {
             </View>
             <View style={{ flex: 1, marginLeft: 12 }}>
               <Text style={{ color: tokens.ink.primary, fontSize: 14, fontWeight: '500' }} numberOfLines={1}>
-                {item.pickup_address}
+                {pickupShown}
               </Text>
               <View style={{ height: 14 }} />
               <Text style={{ color: tokens.ink.primary, fontSize: 14, fontWeight: '500' }} numberOfLines={1}>
-                {item.dropoff_address}
+                {dropoffShown}
               </Text>
             </View>
           </View>
@@ -922,8 +927,8 @@ function NativeRidesScreen() {
                       <StatusBadge label={t('ride.scheduled_for', { defaultValue: 'Programado' })} variant="warning" />
                     </View>
                     <RouteSummary
-                      pickupAddress={ride.pickup_address}
-                      dropoffAddress={ride.dropoff_address}
+                      pickupAddress={shownAddress(ride.pickup_address)}
+                      dropoffAddress={shownAddress(ride.dropoff_address)}
                       compact
                     />
                   </View>

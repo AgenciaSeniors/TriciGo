@@ -68,7 +68,7 @@ export default function BlogScreen() {
         <ProfileScreenHeader
           title={t('profile.blog', { defaultValue: 'Blog' })}
           onBack={() => router.back()}
-          backAccessibilityLabel={t('common.back', { defaultValue: 'Back' })}
+          backAccessibilityLabel={t('back', { defaultValue: 'Volver' })}
         />
 
         {loading && (

@@ -7,6 +7,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { useChatStore } from '@/stores/chat.store';
 import { useNotificationStore } from '@/stores/notification.store';
+import { clearLastBalances } from '@/hooks/useHomeBalance';
 import type { User } from '@tricigo/types';
 import { SECURE_STORE_SERVICE } from '@/lib/secureStoreService';
 
@@ -316,6 +317,8 @@ export function useAuthInit() {
           // Safe to wipe the offline cache: this is an EXPLICIT sign-out, not a
           // session we merely failed to read.
           clearAuthCache();
+          // The last balance shown offline goes too (TG-91).
+          void clearLastBalances();
         } else if (!session) {
           // A null session that did NOT arrive as SIGNED_OUT means "we could not
           // read one", not "there isn't one" — the iOS keychain reports a locked

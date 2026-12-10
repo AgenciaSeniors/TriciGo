@@ -99,7 +99,7 @@ export default function PrivacyScreen() {
       <View className="flex-1 items-center justify-center px-6">
         <Ionicons name="cloud-offline-outline" size={48} color={colors.neutral[500]} />
         <Text variant="body" color="tertiary" className="mt-4 mb-4 text-center">
-          {t('common.load_error', { defaultValue: 'No se pudo cargar el contenido. Verifica tu conexión.' })}
+          {t('load_error', { defaultValue: 'No se pudo cargar el contenido. Verifica tu conexión.' })}
         </Text>
         <Pressable
           onPress={() => void loadCms()}
@@ -107,7 +107,7 @@ export default function PrivacyScreen() {
           style={{ backgroundColor: colors.brand.orange }}
         >
           <Text variant="body" color="primary" className="font-semibold">
-            {t('common.retry', { defaultValue: 'Reintentar' })}
+            {t('retry', { defaultValue: 'Reintentar' })}
           </Text>
         </Pressable>
       </View>

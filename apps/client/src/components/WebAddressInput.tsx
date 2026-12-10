@@ -9,7 +9,8 @@ import {
   stripAccents,
   fuzzyMatch,
   lookupIntersectionPoint,
-  reverseGeocode,
+  reverseGeocodeStructured,
+  completeAddress,
   parseCubanAddress,
   suggestCrossStreetsSupabase,
   rankSearchResults,
@@ -18,12 +19,15 @@ import {
   searchOriginInCuba,
   searchResultEmoji,
   SEARCH_DEBOUNCE_MS,
+  asReceived,
+  usableStoredAddress,
 } from '@tricigo/utils';
 import type { SearchBoxResult, CubanParsed } from '@tricigo/utils';
 import { SourceAttribution, inferAttributionSource } from '@tricigo/ui';
 import { getSupabaseClient } from '@tricigo/api';
 import { colors } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
+import { useShownAddress } from '@/lib/useShownAddress';
 
 /* ─── Types ─── */
 
@@ -117,8 +121,8 @@ function deduplicateResults(results: SearchBoxResult[]): SearchBoxResult[] {
         { latitude: r.latitude, longitude: r.longitude },
       );
       if (dist > 500) return false;
-      const n1 = stripAccents((d.place_name || d.address || '').toLowerCase());
-      const n2 = stripAccents((r.place_name || r.address || '').toLowerCase());
+      const n1 = stripAccents((asReceived(d).place_name || asReceived(d).address || '').toLowerCase());
+      const n2 = stripAccents((asReceived(r).place_name || asReceived(r).address || '').toLowerCase());
       // Use fuzzyMatch for better similarity detection
       return fuzzyMatch(n1, n2) || n1.includes(n2) || n2.includes(n1) || dist < 100;
     });
@@ -162,6 +166,7 @@ export function WebAddressInput({
   recentAddresses,
   onAddRecent,
 }: WebAddressInputProps) {
+  const { shownAddress, shownName } = useShownAddress();
   const [query, setQuery] = useState(value ?? '');
   const [results, setResults] = useState<SearchBoxResult[]>([]);
   const [crossStreets, setCrossStreets] = useState<string[]>([]);
@@ -408,21 +413,18 @@ export function WebAddressInput({
           setShowDropdown(scored.length > 0 || searchQuery.length >= 8);
           setLoading(false);
 
-          // Background enrichment (fire-and-forget): reverse geocode top 3
-          // Only update if enriched address has cross-streets (more specific).
+          // Background enrichment (fire-and-forget): the street line of the
+          // top 3 adds its corner to their address, and never replaces it
+          // (TG-105: it dropped the house number).
           if (scored.length > 0) {
             const enrichThisId = thisId;
             scored.slice(0, 3).forEach(async (r, idx) => {
               try {
-                const enriched = await reverseGeocode(r.latitude, r.longitude);
-                if (enriched && searchIdRef.current === enrichThisId) {
-                  // Only overwrite if enriched is MORE specific (has cross-streets)
-                  const hasCrossStreets = enriched.includes(' e/ ') || enriched.includes(' entre ');
-                  if (hasCrossStreets) {
-                    setResults((prev) =>
-                      prev.map((p, i) => (i === idx ? { ...p, full_address: enriched } : p)),
-                    );
-                  }
+                const line = await reverseGeocodeStructured(r.latitude, r.longitude);
+                if (line?.street.includes(' e/ ') && searchIdRef.current === enrichThisId) {
+                  setResults((prev) =>
+                    prev.map((p, i) => (i === idx ? { ...p, full_address: completeAddress(p.full_address || p.address, line) } : p)),
+                  );
                 }
               } catch {
                 /* silent */
@@ -459,7 +461,7 @@ export function WebAddressInput({
       latitude: result.latitude,
       longitude: result.longitude,
     };
-    setQuery(result.place_name || result.address);
+    setQuery(shownName(result.place_name) || shownAddress(result.address));
     setSelected(true);
     setShowDropdown(false);
     setShowSaved(false);
@@ -521,11 +523,12 @@ export function WebAddressInput({
 
   const handleSelectSaved = (item: SavedLocationItem | SelectResult) => {
     const addr: SelectResult = {
-      address: 'label' in item ? item.label : item.address,
+      // TG-105: an old recent may be a Plus code; send what the server resolves.
+      address: 'label' in item ? item.label : usableStoredAddress(item.address, item),
       latitude: item.latitude,
       longitude: item.longitude,
     };
-    setQuery(addr.address);
+    setQuery('label' in item ? item.label : shownAddress(item.address));
     setSelected(true);
     setShowDropdown(false);
     setShowSaved(false);
@@ -726,16 +729,16 @@ export function WebAddressInput({
                   <View style={{ flex: 1 }}>
                     {Platform.OS === 'web' ? (
                       <div style={{ fontSize: 13, fontWeight: 600, color: c.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {renderHighlight(r.place_name || r.address)}
+                        {renderHighlight(shownName(r.place_name) || shownAddress(r.address))}
                       </div>
                     ) : (
                       <Text style={{ fontSize: 13, fontWeight: '600', color: c.text }} numberOfLines={1}>
-                        {r.place_name || r.address}
+                        {shownName(r.place_name) || shownAddress(r.address)}
                       </Text>
                     )}
                     {secondary && (
                       <Text style={{ fontSize: 11, color: c.textSubtle, marginTop: 2 }} numberOfLines={1}>
-                        {secondary}
+                        {shownAddress(secondary)}
                       </Text>
                     )}
                     {r.source === 'supabase' && (
@@ -811,7 +814,7 @@ export function WebAddressInput({
                         {loc.label}
                       </Text>
                       <Text style={{ fontSize: 11, color: c.textSubtle, marginTop: 1 }} numberOfLines={1}>
-                        {loc.address}
+                        {shownAddress(loc.address)}
                       </Text>
                     </View>
                   </Pressable>
@@ -844,7 +847,7 @@ export function WebAddressInput({
                     <Text style={{ fontSize: 18, marginRight: 10 }}>🕐</Text>
                     <View style={{ flex: 1 }}>
                       <Text style={{ fontSize: 13, fontWeight: '500', color: c.text }} numberOfLines={1}>
-                        {addr.address}
+                        {shownAddress(addr.address)}
                       </Text>
                     </View>
                   </Pressable>

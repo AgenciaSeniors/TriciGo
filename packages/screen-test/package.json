@@ -10,6 +10,7 @@
     "./dom": "./src/dom.ts",
     "./fakeSupabase": "./src/fakeSupabase.ts",
     "./i18n": "./src/i18n.ts",
+    "./i18n-keys": "./src/i18nKeys.ts",
     "./layout": "./src/layout.ts",
     "./network": "./src/noNetwork.ts",
     "./native": {
