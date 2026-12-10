@@ -170,6 +170,7 @@ Installed driver apps do not know the type `bicicleta`. They matter only if a bi
 - **The passenger map can show a `cargo_only` moto, triciclo or car** that will not take a ride. Hiding it would also hide it from someone sending a package. If it matters, `find_nearby_vehicles` needs a mode parameter, in its own change.
 - **TG-6 (several vehicles per driver)** adds `has_plate` with a CHECK that allows no plate only for moto and triciclo. Its next delivery has to include `bicicleta`, and choosing another vehicle has to run the mode triggers.
 - **#1357 (00719)** replaces `get_cargo_vehicle_caps`. This plan does not touch it; both versions group by type, so the bicycle appears in either.
+- **#1434 (00739, open on 2026-12-10)** patches `admin_offer_ride_to_driver`, `admin_assign_ride_to_driver` and `notify_offline_drivers_for_searching_rides`, three of the bodies 00744 patches. Whichever lands second is refused by its own md5 guard and has to take the other's bodies as its base.
 - **#1377, #1360 and #1434** also edit `ride.service.ts` or dispatch. Re-read the live bodies and merge master, not rebase, after the review.
 - **Abuse:** a client that declares the bicycle slug to pay less on a passenger ride is refused by the guard. On a real delivery it gets the bicycle price and only bicycles receive it.
 
