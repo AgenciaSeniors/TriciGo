@@ -122,7 +122,21 @@
     "dark_mode": "Modo oscuro",
     "role_admin": "Administrador",
     "role_marketing": "Marketing",
-    "role_operator": "Operador"
+    "role_operator": "Operador",
+    "detail": {
+      "ride": "Viaje",
+      "driver": "Conductor",
+      "user": "Usuario",
+      "incident": "Incidente",
+      "case": "Caso de colusión",
+      "business": "Empresa"
+    },
+    "page": {
+      "ride_assist": "Asistir viaje",
+      "poi_submissions": "Sugerencias de lugares",
+      "data_preview": "Vista previa de datos",
+      "not_found": "Página no encontrada"
+    }
   },
   "notifications_bell": {
     "aria": "Novedades",
@@ -158,29 +172,29 @@
   },
   "sidebar": {
     "moto_deportiva": "Moto Deportiva",
-    "dashboard": "Dashboard",
+    "dashboard": "Pulso general",
     "drivers": "Conductores",
     "rides": "Viajes",
     "users": "Usuarios",
-    "wallet": "Créditos / Finanzas",
-    "settings": "Configuración",
+    "wallet": "Billeteras",
+    "settings": "Ajustes",
     "audit": "Auditoría",
     "reports": "Reportes",
     "incidents": "Incidentes",
-    "cancellations": "Cancelaciones",
+    "cancellations": "Anticolusión",
     "support": "Soporte",
     "disputes": "Disputas",
-    "lost_found": "Objetos Perdidos",
-    "fraud": "Fraude",
+    "lost_found": "Objetos perdidos",
+    "fraud": "Antifraude",
     "referrals": "Referidos",
-    "code_performance": "Rendimiento",
+    "code_performance": "Rendimiento de códigos",
     "launch_pulse": "Pulso del lanzamiento",
     "launch_pulse_short": "Pulso",
-    "incomplete_drivers": "Choferes sin terminar",
-    "missed_rides": "Sin chofer",
-    "driver_cancellations": "Cancelaciones de choferes",
-    "notifications": "Notificaciones",
-    "content": "Contenido",
+    "incomplete_drivers": "Registros incompletos",
+    "missed_rides": "Pasajeros sin conductor",
+    "driver_cancellations": "Cancelaciones de conductores",
+    "notifications": "Notificaciones push",
+    "content": "Páginas legales y FAQ",
     "live_map": "Mapa en vivo",
     "quests": "Misiones",
     "blog": "Blog",
@@ -190,13 +204,29 @@
     "cities": "Ciudades",
     "segments": "Segmentos",
     "campaigns": "Campañas",
-    "funnel": "Conversión",
+    "funnel": "Embudo de conversión",
     "validation": "Validación",
     "logout": "Cerrar sesión",
     "close_menu": "Cerrar menú",
     "open_menu": "Abrir menú",
     "competitors": "Competencia",
-    "team": "Equipo"
+    "team": "Equipo",
+    "dashboard_short": "Pulso",
+    "wallet_receipts": "Comprobantes",
+    "gifts": "Regalos",
+    "earnings": "Ingresos",
+    "promotions": "Promociones",
+    "announcements": "Anuncios del inicio",
+    "pois": "Puntos de interés",
+    "partners": "Lugares aliados",
+    "group": {
+      "overview": "Panorama",
+      "operations": "Operación",
+      "people": "Gente",
+      "growth": "Crecimiento",
+      "content": "Contenido",
+      "system": "Sistema"
+    }
   },
   "referrals": {
     "title": "Referidos",
@@ -2685,7 +2715,8 @@
     "section_experiments_title": "Experimentos",
     "section_experiments_desc": "A/B tests activos y resultados",
     "section_platform_config_title": "Configuración de plataforma",
-    "section_platform_config_desc": "Valores internos del sistema"
+    "section_platform_config_desc": "Valores internos del sistema",
+    "section_weather_title": "Clima (tarifa por mal tiempo)"
   },
   "competitors": {
     "eyebrow": "Inteligencia de precios",
@@ -3178,7 +3209,7 @@
     "error_no_agreed_price": "Este viaje no tiene precio acordado; no se puede cobrar desde soporte.",
     "error_self_ride": "No puedes asistir un viaje en el que eres el pasajero o el conductor.",
     "shift_label": "En turno",
-    "shift_switch_aria": "Estar en turno de soporte",
+    "shift_switch_aria": "Ponerme en turno de soporte",
     "shift_details_aria": "Detalles del turno",
     "shift_my_number": "Tu WhatsApp: {{phone}}",
     "shift_change_number": "Cambiar número",
@@ -3222,7 +3253,8 @@
     "delivery_proof_missing_note": "Envío sin prueba de entrega (código del destinatario y foto). La app del conductor la pide mientras el viaje está en curso; soporte no puede marcar la llegada al destino ni cobrarlo. Si la app no funciona, cancélalo desde el detalle del viaje.",
     "delivery_proof_missing_note_at_destination": "Envío sin prueba de entrega: no se puede terminar y cobrar desde soporte, y en el destino la app del conductor ya no pide el código del destinatario ni la foto. Cancélalo desde el detalle del viaje.",
     "done_started": "Viaje iniciado a las {{time}}. Espera registrada: {{wait}}.",
-    "done_complete_cash": "Viaje terminado por {{total}}. Avísale al conductor que cobre {{cash}} en efectivo."
+    "done_complete_cash": "Viaje terminado por {{total}}. Avísale al conductor que cobre {{cash}} en efectivo.",
+    "shift_label_off": "Ponerme en turno"
   },
   "team": {
     "title": "Equipo",

@@ -11,7 +11,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { rideService } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { cancelPenaltyNotice } from '@tricigo/utils';
 import { PASSENGER_CANCELLATION_REASONS, type CancellationRatingImpact, type CancellationReasonCode } from '@tricigo/types';
 import { trackRideCanceled } from '@/lib/rideEvents';

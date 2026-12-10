@@ -18,7 +18,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { rideService } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import type { Ride } from '@tricigo/types';
 import { startActiveRidePoller, type PollerWakeSignals } from '@tricigo/utils/activeRidePoller';
 import { useAuth } from '@/app/providers';

@@ -1,9 +1,6 @@
 import { useEffect, useRef, useMemo, useState } from 'react';
-import { projectPointOnPolyline, formatArrivalTime } from '@tricigo/utils';
+import { estimateTripProgress, formatArrivalTime } from '@tricigo/utils';
 import type { GeoPoint } from '@tricigo/utils';
-// projectPointOnPolyline is no longer used here (estimateTripProgress projects);
-// the line above stays as it was so the open R9-04 change to these imports merges.
-import { estimateTripProgress } from '@tricigo/utils';
 
 interface UseTripProgressParams {
   driverLocation: GeoPoint | null;

@@ -122,7 +122,21 @@
     "dark_mode": "Dark mode",
     "role_admin": "Administrator",
     "role_marketing": "Marketing",
-    "role_operator": "Operator"
+    "role_operator": "Operator",
+    "detail": {
+      "ride": "Ride",
+      "driver": "Driver",
+      "user": "User",
+      "incident": "Incident",
+      "case": "Collusion case",
+      "business": "Business"
+    },
+    "page": {
+      "ride_assist": "Assist ride",
+      "poi_submissions": "Place suggestions",
+      "data_preview": "Data preview",
+      "not_found": "Page not found"
+    }
   },
   "notifications_bell": {
     "aria": "Updates",
@@ -158,29 +172,29 @@
   },
   "sidebar": {
     "moto_deportiva": "Moto Deportiva",
-    "dashboard": "Dashboard",
+    "dashboard": "Overall pulse",
     "drivers": "Drivers",
     "rides": "Rides",
     "users": "Users",
-    "wallet": "Credits / Finance",
+    "wallet": "Wallets",
     "settings": "Settings",
     "audit": "Audit",
     "reports": "Reports",
     "incidents": "Incidents",
-    "cancellations": "Cancellations",
+    "cancellations": "Anti-collusion",
     "support": "Support",
     "disputes": "Disputes",
     "lost_found": "Lost & Found",
-    "fraud": "Fraud",
+    "fraud": "Anti-fraud",
     "referrals": "Referrals",
-    "code_performance": "Performance",
+    "code_performance": "Code performance",
     "launch_pulse": "Launch pulse",
     "launch_pulse_short": "Pulse",
     "incomplete_drivers": "Unfinished signups",
-    "missed_rides": "No driver",
+    "missed_rides": "Riders with no driver",
     "driver_cancellations": "Driver cancellations",
-    "notifications": "Notifications",
-    "content": "Content",
+    "notifications": "Push notifications",
+    "content": "Legal pages and FAQ",
     "live_map": "Live Map",
     "quests": "Quests",
     "blog": "Blog",
@@ -190,13 +204,29 @@
     "cities": "Cities",
     "segments": "Segments",
     "campaigns": "Campaigns",
-    "funnel": "Conversion",
+    "funnel": "Conversion funnel",
     "validation": "Validation",
     "logout": "Log out",
     "close_menu": "Close menu",
     "open_menu": "Open menu",
     "competitors": "Competitors",
-    "team": "Team"
+    "team": "Team",
+    "dashboard_short": "Pulse",
+    "wallet_receipts": "Receipts",
+    "gifts": "Gifts",
+    "earnings": "Earnings",
+    "promotions": "Promotions",
+    "announcements": "Home announcements",
+    "pois": "Points of interest",
+    "partners": "Partner places",
+    "group": {
+      "overview": "Overview",
+      "operations": "Operations",
+      "people": "People",
+      "growth": "Growth",
+      "content": "Content",
+      "system": "System"
+    }
   },
   "referrals": {
     "title": "Referrals",
@@ -2685,7 +2715,8 @@
     "section_experiments_title": "Experiments",
     "section_experiments_desc": "Active A/B tests and results",
     "section_platform_config_title": "Platform configuration",
-    "section_platform_config_desc": "Internal system values"
+    "section_platform_config_desc": "Internal system values",
+    "section_weather_title": "Weather (bad-weather fare)"
   },
   "competitors": {
     "eyebrow": "Price intelligence",
@@ -3178,7 +3209,7 @@
     "error_no_agreed_price": "This ride has no agreed price; support cannot charge it.",
     "error_self_ride": "You can't assist a ride where you are the rider or the driver.",
     "shift_label": "On shift",
-    "shift_switch_aria": "Be on support shift",
+    "shift_switch_aria": "Put me on shift for support",
     "shift_details_aria": "Shift details",
     "shift_my_number": "Your WhatsApp: {{phone}}",
     "shift_change_number": "Change number",
@@ -3222,7 +3253,8 @@
     "delivery_proof_missing_note": "Delivery without proof (recipient code and photo). The driver's app asks for it while the ride is in progress; support cannot mark the arrival at the destination or charge it. If the app doesn't work, cancel it from the ride page.",
     "delivery_proof_missing_note_at_destination": "Delivery without proof: support cannot finish and charge it, and at the destination the driver's app no longer asks for the recipient's code or the photo. Cancel it from the ride page.",
     "done_started": "Ride started at {{time}}. Recorded wait: {{wait}}.",
-    "done_complete_cash": "Ride finished for {{total}}. Tell the driver to collect {{cash}} in cash."
+    "done_complete_cash": "Ride finished for {{total}}. Tell the driver to collect {{cash}} in cash.",
+    "shift_label_off": "Put me on shift"
   },
   "team": {
     "title": "Team",
