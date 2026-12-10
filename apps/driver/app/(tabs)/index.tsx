@@ -34,6 +34,7 @@ import { openNavigation } from '@/utils/navigation';
 import { PAID_TRIP_STATUSES } from '@/utils/tripHistoryStatus';
 import { homeEarnings } from '@/utils/tripNetEarnings';
 import { useLocationStore } from '@/stores/location.store';
+import { useTripSheetStore } from '@/stores/tripSheet.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { useNotificationStore } from '@/stores/notification.store';
@@ -130,6 +131,8 @@ function ActiveTripMap({
   // to read it and forward it. Without this, RideMapView line 991 was
   // always rotating to 0deg (the `??` fallback).
   const driverHeading = useLocationStore((s) => s.heading);
+  // TG-108: the camera keeps the driver above the trip sheet.
+  const sheetHeight = useTripSheetStore((s) => s.height);
   // BUG-218 (b): vehicleType for driver marker derived from ride.service_type.
   // The previous hardcoded "triciclo" was wrong for drivers with auto/moto/confort.
   const vehicleType = useMemo(() => {
@@ -163,6 +166,7 @@ function ActiveTripMap({
       // BUG-267 v3 — drive the per-status cinematic camera profile
       // (zoom/pitch tailored to accepted → in_progress).
       rideStatus={rideStatus}
+      bottomOffset={sheetHeight || undefined}
     />
   );
 }

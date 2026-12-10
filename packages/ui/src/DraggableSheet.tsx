@@ -36,6 +36,11 @@ export interface DraggableSheetProps {
    * that rest on a visible tab bar (it already absorbs the inset).
    */
   bottomSafeArea?: boolean;
+  /**
+   * Distance (px) from the top of the screen the sheet never goes above, e.g. the bottom edge
+   * of a floating header. Percentage snap points are measured on the space below it.
+   */
+  topInset?: number;
 }
 
 /**
@@ -54,6 +59,7 @@ export function DraggableSheet({
   sheetRef,
   onChange,
   bottomSafeArea = false,
+  topInset,
 }: DraggableSheetProps) {
   const internalRef = useRef<BottomSheetLib>(null);
   const ref = sheetRef ?? internalRef;
@@ -143,6 +149,7 @@ export function DraggableSheet({
       enablePanDownToClose={enablePanDownToClose}
       onChange={handleSheetChange}
       style={style}
+      topInset={topInset}
       animateOnMount
     >
       {scrollable ? (

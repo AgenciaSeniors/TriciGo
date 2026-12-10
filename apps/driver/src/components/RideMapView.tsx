@@ -9,6 +9,7 @@ import type { NearbyVehicle, DemandHotspot, PopularLocation } from '@tricigo/typ
 import { StopMarker } from '@tricigo/ui';
 import { HotspotPulseMarker } from './HotspotPulseMarker';
 import { PopularLocationPin } from './PopularLocationPin';
+import { MapLoadingOverlay } from './MapLoadingOverlay';
 import { useMapboxReady } from '../hooks/useMapboxReady';
 import { mapLogger } from '@tricigo/utils';
 
@@ -117,7 +118,10 @@ interface RideMapViewProps {
    * zoom-16.5/pitch-45. Only consulted when `followMode` is true.
    */
   rideStatus?: string | null;
-  /** Bottom padding offset to shift controls above bottom sheet */
+  /**
+   * Height (px) of what covers the bottom of the map: the trip sheet. The camera keeps the
+   * driver in the part of the map above it (TG-108).
+   */
   bottomOffset?: number;
   /** Additional style for the map container */
   containerStyle?: object;
@@ -614,7 +618,7 @@ function WebMapboxView({
  * top of <MapboxGL.MapView>. Pass `height` to render as a standalone
  * block (legacy fallback paths).
  */
-function MapFallbackGrid({ height, absolute = false }: { height?: number; absolute?: boolean }) {
+function MapFallbackGrid({ height, absolute = false, watermark = true }: { height?: number; absolute?: boolean; watermark?: boolean }) {
   const containerStyle = absolute
     ? [webFallbackStyles.container, StyleSheet.absoluteFillObject as object]
     : [webFallbackStyles.container, { height }];
@@ -631,9 +635,11 @@ function MapFallbackGrid({ height, absolute = false }: { height?: number; absolu
         ))}
         <View style={webFallbackStyles.diagonalLine} />
       </View>
-      <View style={webFallbackStyles.cityWatermark}>
-        <Text style={webFallbackStyles.cityText}>LA HABANA</Text>
-      </View>
+      {watermark && (
+        <View style={webFallbackStyles.cityWatermark}>
+          <Text style={webFallbackStyles.cityText}>LA HABANA</Text>
+        </View>
+      )}
       <View style={webFallbackStyles.glowOrange} />
       <View style={webFallbackStyles.glowOrange2} />
     </View>
@@ -663,6 +669,7 @@ function RideMapViewInner(
     demandHotspots,
     popularLocations,
     rideStatus,
+    bottomOffset,
   }: RideMapViewProps,
   ref: React.Ref<RideMapViewRef>,
 ) {
@@ -1307,6 +1314,8 @@ function RideMapViewInner(
         <MapboxGL.Camera
           ref={cameraRef}
           defaultSettings={{ centerCoordinate: defaultCenter, zoomLevel: 14 }}
+          // TG-108: the sheet covers the bottom of the map; the camera centres the driver in what is left.
+          padding={bottomOffset ? { paddingTop: 0, paddingBottom: bottomOffset, paddingLeft: 0, paddingRight: 0 } : undefined}
           // No minZoomLevel during the trip: clamping zoom-out to z14 made the
           // map "spring back" when the driver pinched out to see the wider
           // route (matches the client's BUG-231 v2 fix, which removed it for
@@ -1327,7 +1336,7 @@ function RideMapViewInner(
                     sw: bounds.sw,
                     paddingTop: 80,
                     paddingRight: 60,
-                    paddingBottom: 360,
+                    paddingBottom: bottomOffset ? bottomOffset + 40 : 360,
                     paddingLeft: 60,
                   },
                   animationDuration: 600,
@@ -1661,7 +1670,10 @@ function RideMapViewInner(
           and the real tiles take over. Subsequent launches hit the
           style cache, so styleLoaded flips true within ms and the
           overlay is effectively invisible. */}
-      {!styleLoaded && <MapFallbackGrid absolute />}
+      {/* TG-108: over the grid, a spinner and the step ("Viaje aceptado"), not a giant
+          "LA HABANA" with no sign of loading. */}
+      {!styleLoaded && <MapFallbackGrid absolute watermark={false} />}
+      {!styleLoaded && <MapLoadingOverlay rideStatus={rideStatus} />}
       {!followMode && driverLocation && (
         <Pressable
           onPress={onRecenter}

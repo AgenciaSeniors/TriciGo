@@ -64,7 +64,7 @@
     "accepting": "Aceitando viagem",
     "accepting_full": "Aceitando…",
     "net_earnings_label": "VOCÊ GANHA",
-    "meta_pickup_distance": "ATÉ EMBARQUE {{km}} KM",
+    "meta_pickup_straight": "ATÉ EMBARQUE {{distance}} EM LINHA RETA",
     "meta_trip_distance": "VIAGEM {{km}} KM",
     "meta_trip_duration": "{{min}} MIN",
     "cargo_chip": "Carga",
@@ -238,8 +238,8 @@
     "sos_cancel": "Cancelar",
     "sos_call_emergency": "Ligar emergência",
     "far_pin_title": "Você está longe do destino marcado",
-    "far_pin_body": "Se o passageiro já chegou ao destino real, você pode finalizar aqui. O destino marcado estava mal localizado.",
-    "far_pin_body_distance": "Você está a {{distance}} m do pino. Se o passageiro já chegou ao destino real, você pode finalizar aqui. O destino marcado estava mal localizado.",
+    "far_pin_body": "Se o passageiro já chegou ao destino, você pode finalizar aqui: o destino pode estar marcado no lugar errado no mapa.",
+    "far_pin_body_distance": "Você está a {{distance}} do destino marcado. Se o passageiro já chegou ao destino, você pode finalizar aqui: o destino pode estar marcado no lugar errado no mapa.",
     "far_pin_confirm": "O passageiro já chegou — Finalizar aqui",
     "far_pin_cancel": "Cancelar",
     "cancel_title": "Cancelar viagem",
@@ -302,8 +302,10 @@
     "view_preferences": "Ver preferências",
     "hide_preferences": "Ocultar preferências",
     "waiting_passenger": "Aguardando",
-    "wait_free": "Grátis",
-    "wait_charging": "Cobrando",
+    "wait_free_left": "Espera grátis: faltam {{time}}",
+    "wait_then_charged": "Depois, cada minuto de espera é cobrado",
+    "wait_starting": "Confirmando o horário de chegada…",
+    "wait_charging_minutes": "Espera cobrada: {{count}} min",
     "view_full_route": "Ver rota completa",
     "hide_route": "Ocultar rota",
     "done": "Pronto",
@@ -339,7 +341,18 @@
     "finish_support_msg": "Fiz a viagem {{code}} mas o app não me deixa finalizar.",
     "finish_offline": "Sem conexão, tente de novo",
     "finish_retry": "Não foi possível finalizar agora, tente de novo",
-    "finish_ride_closed": "Esta viagem já foi encerrada"
+    "finish_ride_closed": "Esta viagem já foi encerrada",
+    "title_accepted": "Viagem aceita",
+    "title_to_pickup": "A caminho do passageiro",
+    "title_near_pickup": "Perto do passageiro",
+    "title_to_destination": "A caminho do destino",
+    "title_near_destination": "Perto do destino",
+    "title_at_destination": "Você chegou ao destino",
+    "in_progress": "Viagem ativa",
+    "leg_road": "{{distance}} pela rua · {{duration}}",
+    "leg_straight": "{{distance}} em linha reta",
+    "leg_gps_stale": "Sem GPS recente: não sabemos a que distância você está",
+    "gps_unavailable": "Sem GPS · Reinicie a localização"
   },
 
   "ride": {
@@ -402,7 +415,9 @@
     "then": "Depois:",
     "rerouting": "Recalculando...",
     "stop": "Parar navegação",
-    "stop_short": "Sair"
+    "stop_short": "Sair",
+    "arrive_pickup": "Chegada ao passageiro",
+    "arrive_dropoff": "Chegada ao destino"
   },
 
   "performance": {
@@ -894,7 +909,9 @@
   },
 
   "map": {
-    "recenter": "Recentralizar"
+    "recenter": "Recentralizar",
+    "loading": "Carregando o mapa…",
+    "loading_accepted": "Viagem aceita · carregando o mapa"
   },
 
   "common": {

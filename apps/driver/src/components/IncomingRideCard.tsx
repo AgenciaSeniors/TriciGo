@@ -48,7 +48,7 @@ import React, { useMemo, useRef, useCallback, useState, useEffect } from 'react'
 import { View, Animated, Pressable, Text as RNText, Easing, ActivityIndicator, AppState } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
-import { formatCUP, cupToTrcCentavos, haversineDistance, jitterLocation, triggerHaptic, isCargoRide, cubaTimeZone } from '@tricigo/utils';
+import { formatCUP, formatDistance, cupToTrcCentavos, haversineDistance, jitterLocation, triggerHaptic, isCargoRide, cubaTimeZone } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { presenceService, serverNowMs, trackValidationEvent, walletService } from '@tricigo/api';
 import { midnightEmber } from '@tricigo/theme';
@@ -519,10 +519,12 @@ function IncomingRideCardInner({
           marginBottom: 16,
         }}>
           {[
+            // TG-108: a straight line from the driver's fix, said as such (the trip screen gives the
+            // road distance once accepted), in the trip screen's format.
             pickupDistanceKm != null
-              ? t('home.meta_pickup_distance', {
-                  km: pickupDistanceKm,
-                  defaultValue: 'AL RECOGER {{km}} KM',
+              ? t('home.meta_pickup_straight', {
+                  distance: formatDistance(pickupDistanceKm * 1000),
+                  defaultValue: 'AL RECOGER {{distance}} EN LÍNEA RECTA',
                 })
               : null,
             tripDistanceKm

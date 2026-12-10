@@ -10,6 +10,12 @@
  *      (the passenger added a stop, or the driver departed one) — via
  *      inAppNav.updateNavWaypoints, WITHOUT restarting navigation.
  *
+ *   4. TG-108: stop a navigation that does not guide to this step's target. It
+ *      used to outlive its leg: the pickup route stayed on the banner at the
+ *      pickup and through the whole trip (the in_progress auto-start skipped
+ *      because a navigation was "already running"), and kept guiding at the
+ *      destination. Stopping it lets effect 2 start the trip navigation.
+ *
  * Effects 1 & 2 are gated by:
  *   - Driver location available (no point trying to nav without GPS)
  *   - Navigation not already running / loading
@@ -19,12 +25,16 @@
  */
 import { useEffect, useRef } from 'react';
 import type { GeoPoint } from '@tricigo/utils';
+import { navTargetFor, samePoint } from '@/utils/tripLeg';
 
 interface InAppNavigation {
   isNavigating: boolean;
   isLoading: boolean;
   startNavigation: (target: GeoPoint, waypoints?: GeoPoint[], options?: { intro?: boolean }) => void;
   updateNavWaypoints: (waypoints: GeoPoint[]) => void;
+  /** Where the running navigation guides to (TG-108). */
+  destination: GeoPoint | null;
+  stopNavigation: () => void;
 }
 
 interface UseTripAutoNavigationArgs {
@@ -52,6 +62,19 @@ export function useTripAutoNavigation({
 }: UseTripAutoNavigationArgs) {
   const autoStartedRef = useRef(false);
   const autoRetargetedRef = useRef(false);
+
+  // TG-108: a navigation that guides somewhere this step does not go is stopped: the pickup route
+  // once the driver is at the pickup or on the trip, anything at the destination.
+  const allowedLeg = navTargetFor(status);
+  const allowedPoint = allowedLeg === 'pickup' ? pickupLocation : allowedLeg === 'dropoff' ? dropoffLocation : null;
+  const destKey = inAppNav.destination ? `${inAppNav.destination.latitude},${inAppNav.destination.longitude}` : '';
+  const allowedKey = allowedPoint ? `${allowedPoint.latitude},${allowedPoint.longitude}` : '';
+  useEffect(() => {
+    if (!rideId || !inAppNav.isNavigating) return;
+    if (allowedPoint && samePoint(inAppNav.destination, allowedPoint)) return;
+    inAppNav.stopNavigation();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rideId, status, inAppNav.isNavigating, destKey, allowedKey]);
 
   // Reset both latches when the active ride changes.
   useEffect(() => {

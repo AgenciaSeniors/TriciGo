@@ -12,6 +12,7 @@ import {
   type NavigationRouteResult,
   type GeoPoint,
 } from '@tricigo/utils';
+import { routeProgress } from '@/utils/navProgress';
 
 /**
  * BUG-278: voice-timing constants for two-tier turn-by-turn announcements.
@@ -62,10 +63,14 @@ export interface InAppNavState {
   currentStep: NavigationStep | null;
   /** Next step object */
   nextStep: NavigationStep | null;
-  /** Remaining distance to destination in meters */
+  /** Remaining distance to destination in meters, from where the driver is on the route */
   remainingDistance_m: number;
-  /** Remaining duration in seconds */
+  /** Remaining duration in seconds, the route's estimate for that distance */
   remainingDuration_s: number;
+  /** Distance to the next maneuver along the route, in meters (TG-108) */
+  toNextManeuver_m: number;
+  /** Where this navigation guides to, or null when it is not navigating (TG-108) */
+  destination: GeoPoint | null;
   /** Full route coordinates for map rendering */
   routeCoordinates: [number, number][];
   /** Whether route is loading */
@@ -106,6 +111,11 @@ export function useInAppNavigation(
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const [isRerouting, setIsRerouting] = useState(false);
+  // TG-108: the driver's arc length along the route (null before the first fix on it), so the
+  // distances follow the driver inside a step; and the destination, so the trip screen can tell
+  // a navigation of an earlier leg from the one of its step.
+  const [driverAlongM, setDriverAlongM] = useState<number | null>(null);
+  const [destination, setDestination] = useState<GeoPoint | null>(null);
 
   const destinationRef = useRef<GeoPoint | null>(null);
   // Pending passenger stops the active route threads through (driver → stops →
@@ -157,23 +167,6 @@ export function useInAppNavigation(
   const currentStep = steps[currentStepIndex] ?? null;
   const nextStep = steps[currentStepIndex + 1] ?? null;
 
-  // Calculate remaining distance/duration from current step onward
-  const { remainingDistance_m, remainingDuration_s } = useMemo(() => {
-    if (!route || steps.length === 0) {
-      return { remainingDistance_m: 0, remainingDuration_s: 0 };
-    }
-    let dist = 0;
-    let dur = 0;
-    for (let i = currentStepIndex; i < steps.length; i++) {
-      const step = steps[i];
-      if (step) {
-        dist += step.distance_m;
-        dur += step.duration_s;
-      }
-    }
-    return { remainingDistance_m: Math.round(dist), remainingDuration_s: Math.round(dur) };
-  }, [route, steps, currentStepIndex]);
-
   const routeCoordinates = route?.coordinates ?? [];
 
   /**
@@ -187,6 +180,14 @@ export function useInAppNavigation(
     () => computeManeuverAlongDistances(route?.coordinates ?? [], route?.steps ?? []),
     [route],
   );
+
+  // TG-108: what is left, measured from the driver's position on the route. Adding up the steps
+  // from the current one on froze the numbers inside a step ("471 m · 2 min" for 15 minutes).
+  const { remainingDistanceM: remainingDistance_m, remainingDurationS: remainingDuration_s, toNextManeuverM: toNextManeuver_m } =
+    useMemo(
+      () => (route ? routeProgress(steps, maneuverAlongM, currentStepIndex, driverAlongM) : { remainingDistanceM: 0, remainingDurationS: 0, toNextManeuverM: 0 }),
+      [route, steps, maneuverAlongM, currentStepIndex, driverAlongM],
+    );
 
   // Fetch route from current driver position to destination
   const fetchRoute = useCallback(async (from: GeoPoint, to: GeoPoint): Promise<NavigationRouteResult | null> => {
@@ -216,6 +217,8 @@ export function useInAppNavigation(
       if (result && result.steps.length > 0) {
         setRoute(result);
         setCurrentStepIndex(0);
+        setDriverAlongM(null);
+        setDestination(destination);
         setIsNavigating(true);
       }
     } finally {
@@ -241,6 +244,7 @@ export function useInAppNavigation(
       if (result && result.steps.length > 0) {
         setRoute(result);
         setCurrentStepIndex(0);
+        setDriverAlongM(null);
         resetAnnouncements();
       }
     } finally {
@@ -252,6 +256,8 @@ export function useInAppNavigation(
     setIsNavigating(false);
     setRoute(null);
     setCurrentStepIndex(0);
+    setDriverAlongM(null);
+    setDestination(null);
     destinationRef.current = null;
     waypointsRef.current = [];
     navWpKeyRef.current = '';
@@ -352,6 +358,10 @@ export function useInAppNavigation(
     const driverAlongM = proj.distanceAlongRouteM;
     const driftM = haversineDistance(driverLocation, proj.projectedPoint);
     const onRoute = driftM <= REROUTE_THRESHOLD_M;
+    // TG-108: the banner's distances follow this projection. Rounded to the metre so a fix that
+    // did not move does not re-render the trip screen.
+    const alongRounded = Math.round(driverAlongM);
+    setDriverAlongM((prev) => (prev === alongRounded ? prev : alongRounded));
 
     // Mid-route: pre-announce + imminent + advance to next step.
     if (currentStepIndex < steps.length - 1) {
@@ -457,6 +467,7 @@ export function useInAppNavigation(
           if (newRoute && newRoute.steps.length > 0) {
             setRoute(newRoute);
             setCurrentStepIndex(0);
+            setDriverAlongM(null);
             resetAnnouncements();
           }
         })
@@ -472,6 +483,8 @@ export function useInAppNavigation(
     nextStep,
     remainingDistance_m,
     remainingDuration_s,
+    toNextManeuver_m,
+    destination,
     routeCoordinates,
     isLoading,
     isRerouting,

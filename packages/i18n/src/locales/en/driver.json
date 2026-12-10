@@ -64,7 +64,7 @@
     "accepting": "Accepting trip",
     "accepting_full": "Accepting…",
     "net_earnings_label": "YOU EARN",
-    "meta_pickup_distance": "TO PICKUP {{km}} KM",
+    "meta_pickup_straight": "TO PICKUP {{distance}} IN A STRAIGHT LINE",
     "meta_trip_distance": "TRIP {{km}} KM",
     "meta_trip_duration": "{{min}} MIN",
     "cargo_chip": "Cargo",
@@ -238,8 +238,8 @@
     "sos_cancel": "Cancel",
     "sos_call_emergency": "Call emergency",
     "far_pin_title": "You are far from the marked destination",
-    "far_pin_body": "If the passenger already reached their real destination, you can finish here. The marked destination was misplaced.",
-    "far_pin_body_distance": "You are {{distance}} m from the pin. If the passenger already reached their real destination, you can finish here. The marked destination was misplaced.",
+    "far_pin_body": "If the passenger already reached their destination, you can finish here: the destination may be marked in the wrong place on the map.",
+    "far_pin_body_distance": "You are {{distance}} from the marked destination. If the passenger already reached their destination, you can finish here: the destination may be marked in the wrong place on the map.",
     "far_pin_confirm": "The passenger arrived — Finish here",
     "far_pin_cancel": "Cancel",
     "cancel_title": "Cancel trip",
@@ -302,8 +302,10 @@
     "view_preferences": "View preferences",
     "hide_preferences": "Hide preferences",
     "waiting_passenger": "Waiting",
-    "wait_free": "Free",
-    "wait_charging": "Charging",
+    "wait_free_left": "Free wait: {{time}} left",
+    "wait_then_charged": "After that, every minute of waiting is charged",
+    "wait_starting": "Confirming your arrival time…",
+    "wait_charging_minutes": "Waiting charged: {{count}} min",
     "view_full_route": "View full route",
     "hide_route": "Hide route",
     "done": "Done",
@@ -339,7 +341,18 @@
     "finish_support_msg": "I made trip {{code}} but the app won't let me finish it.",
     "finish_offline": "No connection, try again",
     "finish_retry": "Couldn't finish right now, try again",
-    "finish_ride_closed": "This trip is already closed"
+    "finish_ride_closed": "This trip is already closed",
+    "title_accepted": "Trip accepted",
+    "title_to_pickup": "Heading to the passenger",
+    "title_near_pickup": "Near the passenger",
+    "title_to_destination": "Heading to the destination",
+    "title_near_destination": "Near the destination",
+    "title_at_destination": "You reached the destination",
+    "in_progress": "Active trip",
+    "leg_road": "{{distance}} by road · {{duration}}",
+    "leg_straight": "{{distance}} in a straight line",
+    "leg_gps_stale": "No recent GPS: we don't know how far you are",
+    "gps_unavailable": "No GPS · Restart location"
   },
 
   "ride": {
@@ -402,7 +415,9 @@
     "then": "Then:",
     "rerouting": "Rerouting...",
     "stop": "Stop navigation",
-    "stop_short": "Exit"
+    "stop_short": "Exit",
+    "arrive_pickup": "Arrival at the passenger",
+    "arrive_dropoff": "Arrival at the destination"
   },
 
   "performance": {
@@ -894,7 +909,9 @@
   },
 
   "map": {
-    "recenter": "Recenter"
+    "recenter": "Recenter",
+    "loading": "Loading the map…",
+    "loading_accepted": "Trip accepted · loading the map"
   },
 
   "common": {

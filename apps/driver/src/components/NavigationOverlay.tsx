@@ -4,14 +4,23 @@ import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { colors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
+import { formatDistance } from '@tricigo/utils';
 import type { NavigationStep } from '@tricigo/utils';
 import { getManeuverIcon, getManeuverLabel } from '@/hooks/useInAppNavigation';
+import { formatLegDuration } from '@/utils/tripLeg';
 
 interface NavigationOverlayProps {
   currentStep: NavigationStep | null;
   nextStep: NavigationStep | null;
   remainingDistance_m: number;
   remainingDuration_s: number;
+  /** Distance to the next maneuver, from where the driver is (TG-108). Defaults to the step's length. */
+  toNextManeuver_m?: number;
+  /**
+   * What the route's last step says: "Llegada al pasajero" on the way to the pickup. The
+   * route's own "Llegaste a tu destino" read as a fact, and named the wrong place (TG-108).
+   */
+  arrivalLabel?: string;
   isRerouting: boolean;
   onStop: () => void;
   destinationLabel?: string;
@@ -20,26 +29,13 @@ interface NavigationOverlayProps {
   onToggleVoice?: () => void;
 }
 
-function formatDistance(meters: number): string {
-  if (meters < 1000) {
-    return `${Math.round(meters)} m`;
-  }
-  return `${(meters / 1000).toFixed(1)} km`;
-}
-
-function formatDuration(seconds: number): string {
-  const mins = Math.round(seconds / 60);
-  if (mins < 60) return `${mins} min`;
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
-  return `${h}h ${m}m`;
-}
-
 function NavigationOverlayInner({
   currentStep,
   nextStep,
   remainingDistance_m,
   remainingDuration_s,
+  toNextManeuver_m,
+  arrivalLabel,
   isRerouting,
   onStop,
   destinationLabel,
@@ -50,17 +46,22 @@ function NavigationOverlayInner({
 
   if (!currentStep) return null;
 
+  const label_ = (step: NavigationStep): string =>
+    step.maneuver_type === 'arrive' && arrivalLabel
+      ? arrivalLabel
+      : getManeuverLabel(
+          step.maneuver_type,
+          step.maneuver_modifier,
+          step.name,
+          t as (key: string, opts?: Record<string, unknown>) => string,
+          step.maneuver_exit,
+        );
+
   let icon: string;
   let label: string;
   try {
     icon = getManeuverIcon(currentStep.maneuver_type, currentStep.maneuver_modifier) ?? 'navigate-outline';
-    label = getManeuverLabel(
-      currentStep.maneuver_type,
-      currentStep.maneuver_modifier,
-      currentStep.name,
-      t as (key: string, opts?: Record<string, unknown>) => string,
-      currentStep.maneuver_exit,
-    ) ?? currentStep.name ?? '';
+    label = label_(currentStep) ?? currentStep.name ?? '';
   } catch {
     icon = 'navigate-outline';
     label = currentStep.name ?? '';
@@ -70,15 +71,8 @@ function NavigationOverlayInner({
   // dominating the bottom sheet). Now ~80pt: line 1 = current maneuver +
   // distance + total km, line 2 = next step + voice + exit. Frees up
   // ~120pt for the map. Inspired by Waze/Google Maps in-app nav strip.
-  const nextStepLabel = nextStep
-    ? getManeuverLabel(
-        nextStep.maneuver_type,
-        nextStep.maneuver_modifier,
-        nextStep.name,
-        t as (key: string, opts?: Record<string, unknown>) => string,
-        nextStep.maneuver_exit,
-      )
-    : null;
+  const nextStepLabel = nextStep ? label_(nextStep) : null;
+  const stepDistance = toNextManeuver_m ?? currentStep.distance_m ?? 0;
 
   // BUG-238 fix: removed `absolute top-0` positioning. The overlay was
   // anchoring to the bottom sheet's content area (its nearest positioned
@@ -96,15 +90,15 @@ function NavigationOverlayInner({
             <Text className="text-white text-sm font-bold flex-shrink" numberOfLines={1}>
               {label}
             </Text>
-            {(currentStep.distance_m ?? 0) > 0 && (
+            {stepDistance > 0 && (
               <Text className="text-neutral-300 text-xs">
-                {formatDistance(currentStep.distance_m)}
+                {formatDistance(stepDistance)}
               </Text>
             )}
           </View>
           <View className="flex-row items-center gap-2">
             <Text className="text-primary-400 text-xs font-semibold">
-              {formatDistance(remainingDistance_m)} · {formatDuration(remainingDuration_s)}
+              {formatDistance(remainingDistance_m)} · {formatLegDuration(remainingDuration_s)}
             </Text>
           </View>
         </View>
