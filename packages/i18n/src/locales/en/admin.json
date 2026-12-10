@@ -1691,6 +1691,8 @@
     "missed_ride_auto_apology_enabled_help": "true/false: when a ride is canceled with no driver after waiting the time below, gives the rider the apology coupon (once per phone), writes to them from support and sends a push.",
     "missed_ride_auto_apology_since": "Automatic apology since",
     "missed_ride_auto_apology_since_help": "Date and time (UTC) from which automatic apologies are sent. Set by migration 00681; earlier rides get nothing.",
+    "scheduled_search_lead_min": "Search before a scheduled ride (minutes)",
+    "scheduled_search_lead_min_help": "Minutes before its time when a scheduled ride starts looking for a driver (default 20, up to 120).",
     "support_alert_after_s": "Alert support after (seconds)",
     "support_alert_after_s_help": "Seconds without a driver after which the ride appears in the panel's alert and support gets the push and the e-mail (default 60).",
     "support_offer_ttl_s": "Support offer duration (seconds)",

@@ -1,4 +1,26 @@
 {
+  "schedule": {
+    "toggle": "Programar viaje",
+    "toggle_hint": "Elige el día y la hora de la recogida",
+    "cuba_time": "Hora de Cuba",
+    "day": "Día",
+    "hour": "Hora",
+    "price_note": "El precio es el de esa hora y no cambia.",
+    "confirm": "Programar",
+    "check_hour": "Revisa la hora del viaje",
+    "invalid": "Elige una fecha y una hora.",
+    "too_soon": "Programa el viaje con al menos 30 minutos de anticipación.",
+    "too_far": "Puedes programar un viaje hasta con 7 días de anticipación.",
+    "done_title": "Viaje programado",
+    "done_msg": "{{when}}, hora de Cuba. Puedes verlo o cancelarlo en Viajes.",
+    "detail_body": "{{when}}, hora de Cuba. Empezaremos a buscar conductor poco antes.",
+    "cancel": "Cancelar viaje",
+    "cancel_ask": "¿Cancelar este viaje programado? Es gratis.",
+    "cancel_keep": "No, dejarlo",
+    "cancel_failed": "No pudimos cancelar el viaje. Revisa tu conexión e inténtalo de nuevo.",
+    "canceled": "Viaje cancelado",
+    "canceling": "Cancelando..."
+  },
   "chat": {
     "in_chat": "El conductor está en el chat",
     "message_read": "Leído",

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, assert } from 'vitest';
-import { maskPhone, haversineDistance, logger } from '@tricigo/utils';
+import { maskPhone, haversineDistance, logger, SCHEDULE_PROBLEM_TEXT } from '@tricigo/utils';
 import { createMockQueryChain, UUID } from './helpers/mockSupabase';
 
 // Mock the Supabase client
@@ -2775,6 +2775,8 @@ describe('createRide — other rides the server refuses (00655)', () => {
   it.each([
     ['fare_required', 'FARE_REQUIRED', 'No pudimos calcular el precio de este viaje. Vuelve a calcularlo e inténtalo de nuevo.'],
     ['scheduled_limit', 'SCHEDULED_LIMIT', 'Puedes tener hasta 5 viajes programados pendientes. Cancela alguno para programar otro.'],
+    ['schedule_too_soon', 'SCHEDULE_TOO_SOON', SCHEDULE_PROBLEM_TEXT.too_soon],
+    ['schedule_too_far', 'SCHEDULE_TOO_FAR', SCHEDULE_PROBLEM_TEXT.too_far],
   ])("%s is shown with the server's Spanish message", async (details, code, message) => {
     mockFrom.mockReturnValue({
       insert: vi.fn().mockReturnValue({

@@ -1,4 +1,26 @@
 {
+  "schedule": {
+    "toggle": "Schedule ride",
+    "toggle_hint": "Choose the pickup day and time",
+    "cuba_time": "Cuba time",
+    "day": "Day",
+    "hour": "Time",
+    "price_note": "The price is for that time and does not change.",
+    "confirm": "Schedule",
+    "check_hour": "Check the ride time",
+    "invalid": "Choose a date and a time.",
+    "too_soon": "Schedule the ride at least 30 minutes ahead.",
+    "too_far": "You can schedule a ride up to 7 days ahead.",
+    "done_title": "Ride scheduled",
+    "done_msg": "{{when}}, Cuba time. You can see it or cancel it in Rides.",
+    "detail_body": "{{when}}, Cuba time. We will start looking for a driver shortly before.",
+    "cancel": "Cancel ride",
+    "cancel_ask": "Cancel this scheduled ride? It is free.",
+    "cancel_keep": "No, keep it",
+    "cancel_failed": "We could not cancel the ride. Check your connection and try again.",
+    "canceled": "Ride canceled",
+    "canceling": "Canceling..."
+  },
   "chat": {
     "in_chat": "The driver is in the chat",
     "message_read": "Read",

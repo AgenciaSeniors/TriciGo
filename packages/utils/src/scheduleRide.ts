@@ -1,0 +1,105 @@
+/**
+ * Scheduling a ride for later (TG-90, TG-86): how far ahead, and the hour, always on Cuba's clock.
+ *
+ * A date field or picker works in the zone of the browser or the phone, and a rider abroad (or with
+ * a phone whose zone is wrong) would schedule for another hour. Everything here reads and writes
+ * Cuba's wall clock (cubaTimeZone).
+ */
+import { cubaTimeZone, havanaLocalToUtcIso, utcIsoToHavanaLocal } from './date';
+
+/** The least and the most a ride can be scheduled ahead. tg_rides_schedule_window (00739) enforces the same. */
+export const SCHEDULE_MIN_ADVANCE_MIN = 30;
+export const SCHEDULE_MAX_ADVANCE_DAYS = 7;
+
+const MIN_MS = SCHEDULE_MIN_ADVANCE_MIN * 60_000;
+const MAX_MS = SCHEDULE_MAX_ADVANCE_DAYS * 24 * 60 * 60_000;
+/** Between choosing "in 30 minutes" and confirming. The server gives two minutes. */
+const CONFIRM_SLACK_MS = 60_000;
+const STEP_MS = 5 * 60_000;
+
+export type ScheduleProblem = 'invalid' | 'too_soon' | 'too_far';
+
+/** Why a ride cannot be scheduled for `at`, or null. `nowMs` should be the server's clock. */
+export function scheduleProblem(at: Date | null | undefined, nowMs: number): ScheduleProblem | null {
+  const ms = at ? at.getTime() : Number.NaN;
+  if (!Number.isFinite(ms)) return 'invalid';
+  if (ms < nowMs + MIN_MS - CONFIRM_SLACK_MS) return 'too_soon';
+  if (ms > nowMs + MAX_MS) return 'too_far';
+  return null;
+}
+
+/** The sentence for each problem: key under `common:schedule` and its Spanish text. */
+export const SCHEDULE_PROBLEM_TEXT: Record<ScheduleProblem, string> = {
+  invalid: 'Elige una fecha y una hora.',
+  too_soon: 'Programa el viaje con al menos 30 minutos de anticipación.',
+  too_far: 'Puedes programar un viaje hasta con 7 días de anticipación.',
+};
+
+/** The hour offered first: in an hour, on the next five minutes. */
+export function defaultScheduleAt(nowMs: number): Date {
+  return new Date(Math.ceil((nowMs + 60 * 60_000) / STEP_MS) * STEP_MS);
+}
+
+/** The limits of a date field: the first whole minute allowed and the last. */
+export function scheduleLimits(nowMs: number): { min: Date; max: Date } {
+  return { min: new Date(Math.ceil((nowMs + MIN_MS) / 60_000) * 60_000), max: new Date(nowMs + MAX_MS) };
+}
+
+/** A `datetime-local` value read on Cuba's clock; null when it is empty or not a real date. */
+export function scheduleFromField(value: string): Date | null {
+  try {
+    return new Date(havanaLocalToUtcIso(value));
+  } catch {
+    return null;
+  }
+}
+
+/** The `datetime-local` value that shows `at` on Cuba's clock. */
+export function scheduleToField(at: Date): string {
+  return utcIsoToHavanaLocal(at.toISOString());
+}
+
+/**
+ * The native picker only knows the phone's zone. These two hand it a date whose hour on the phone
+ * is the hour in Cuba, and read the answer back the same way.
+ */
+export function scheduleToPicker(at: Date): Date {
+  const [y, mo, d, h, mi] = scheduleToField(at).split(/[-T:]/).map(Number) as [number, number, number, number, number];
+  return new Date(y, mo - 1, d, h, mi);
+}
+
+export function scheduleFromPicker(picked: Date): Date | null {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return scheduleFromField(
+    `${picked.getFullYear()}-${pad(picked.getMonth() + 1)}-${pad(picked.getDate())}T${pad(picked.getHours())}:${pad(picked.getMinutes())}`,
+  );
+}
+
+/** "vie, 11 dic, 8:30 p. m." on Cuba's clock, in the app's language. */
+export function formatScheduledAt(at: Date | string, locale = 'es'): string {
+  const instant = typeof at === 'string' ? new Date(at) : at;
+  if (!Number.isFinite(instant.getTime())) return '';
+  return new Intl.DateTimeFormat(locale, {
+    timeZone: cubaTimeZone(instant),
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+    // hourCycle, not hour12: see formatArrivalTime.
+    hourCycle: 'h12',
+  }).format(instant);
+}
+
+/** The fields that say whether a scheduled ride still waits for its time. */
+export interface ScheduledRideLike {
+  status: string;
+  is_scheduled?: boolean | null;
+  /** The server opened the search (activate_scheduled_rides). */
+  scheduled_notified?: boolean | null;
+}
+
+/** A ride booked for later whose search has not started: nobody is looking for a driver yet. */
+export function isWaitingForItsTime(ride: ScheduledRideLike): boolean {
+  return ride.status === 'searching' && !!ride.is_scheduled && !ride.scheduled_notified;
+}

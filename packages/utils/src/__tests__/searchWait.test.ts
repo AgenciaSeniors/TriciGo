@@ -218,6 +218,11 @@ describe('searchElapsedSeconds — how long the search has run (TG-70)', () => {
     expect(searchElapsedSeconds({ created_at: '2026-12-09T10:00:00Z', scheduled_at: '2026-12-09T09:00:00Z' }, at('2026-12-09T10:00:30Z'))).toBe(30);
   });
 
+  it('counts a scheduled ride from when the server opened its search, before its hour (00739)', () => {
+    const ride = { created_at: '2026-12-09T08:00:00Z', scheduled_at: '2026-12-09T10:00:00Z', search_started_at: '2026-12-09T09:40:10Z' };
+    expect(searchElapsedSeconds(ride, at('2026-12-09T09:41:10Z'))).toBe(60);
+  });
+
   it('never goes negative when the clock is a little behind the server', () => {
     expect(searchElapsedSeconds({ created_at: '2026-12-09T10:00:10Z' }, at('2026-12-09T10:00:00Z'))).toBe(0);
   });

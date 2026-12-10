@@ -487,6 +487,8 @@ export const rideService = {
     for_user_id?: string;
     /** IANA zone for the time band. Default: Cuba's official clock (cubaTimeZone). */
     time_zone?: string;
+    /** A ride for later (TG-90): priced with the time band of this instant, not of now. */
+    scheduled_at?: string;
   }): Promise<FareEstimate> {
     // Moto Deportiva: the moto fare for the same trip plus a configurable offset
     // (−200 CUP), floored at its own minimum. Both reads are best-effort: with the
@@ -613,8 +615,10 @@ export const rideService = {
     // The time band follows Cuba's official clock read on the server's time,
     // not the phone's clock or zone: phones disagree with Cuba on both since
     // 2026-11-01 (see cubaTimeZone, serverClock.ts), and the server picks the
-    // band for the snapshot the same way.
-    const pricingAt = new Date(serverNowMs());
+    // band for the snapshot the same way. A scheduled ride is priced for its
+    // own hour (TG-90).
+    const scheduledMs = params.scheduled_at ? Date.parse(params.scheduled_at) : Number.NaN;
+    const pricingAt = new Date(Number.isFinite(scheduledMs) ? scheduledMs : serverNowMs());
     const { hhmm: currentHour, day: currentDay } = pricingClock(pricingAt, params.time_zone ?? cubaTimeZone(pricingAt));
 
     let baseFare = svcConfig.base_fare_cup;
@@ -1015,10 +1019,13 @@ export const rideService = {
       // An estimate above what the tariff could produce (00631): the server's
       // message is a sentence for the rider; the HINT carries the numbers.
       // A ride without a price, or a sixth pending scheduled ride (00655): same.
+      // A ride scheduled too soon or too far ahead (00739): same.
       if (
         (error.details === 'fare_above_ceiling'
           || error.details === 'fare_required'
           || error.details === 'scheduled_limit'
+          || error.details === 'schedule_too_soon'
+          || error.details === 'schedule_too_far'
           || error.details === 'moto_deportiva_unavailable')
         && error.message
       ) {
@@ -1561,6 +1568,12 @@ export const rideService = {
       .select('*')
       .eq('customer_id', userId)
       .in('status', activeStatuses)
+      // TG-90: a ride booked for later is 'searching' from the moment it is
+      // booked, but nobody looks for a driver until the server opens its search
+      // (scheduled_notified). Before that it is not the active ride: it would
+      // hold the app on "Buscando conductor" for hours and hide the ride in
+      // progress. getScheduledRides returns it.
+      .or('is_scheduled.is.false,scheduled_notified.is.true,status.neq.searching')
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle();
@@ -1839,8 +1852,8 @@ export const rideService = {
   },
 
   /**
-   * Upcoming one-off scheduled rides for a customer (still in 'searching',
-   * is_scheduled, scheduled_at in the future). getRideHistoryFiltered CANNOT
+   * Upcoming one-off scheduled rides for a customer, whose search has not
+   * opened yet (then it is the active ride: getActiveRide). getRideHistoryFiltered CANNOT
    * return these — it hard-restricts the query to completed/canceled — so the
    * "Programados" lists (web + móvil) need their own fetch. Additive: does not
    * touch getActiveRide or the dispatch/lock path.
@@ -1853,7 +1866,7 @@ export const rideService = {
       .eq('customer_id', userId)
       .eq('is_scheduled', true)
       .eq('status', 'searching')
-      .gt('scheduled_at', new Date().toISOString())
+      .eq('scheduled_notified', false)
       .order('scheduled_at', { ascending: true });
     if (error) throw error;
     return (data ?? []) as Ride[];

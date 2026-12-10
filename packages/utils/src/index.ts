@@ -198,6 +198,21 @@ export { classifyPushPermission, shouldSpendPushPrompt, describePushError, isRet
 export type { PushPermissionState, PushPermissionSnapshot, PushRegistrationOutcome } from './pushRegistration';
 
 export {
+  SCHEDULE_MIN_ADVANCE_MIN,
+  SCHEDULE_MAX_ADVANCE_DAYS,
+  SCHEDULE_PROBLEM_TEXT,
+  scheduleProblem,
+  defaultScheduleAt,
+  scheduleLimits,
+  scheduleFromField,
+  scheduleToField,
+  scheduleFromPicker,
+  scheduleToPicker,
+  formatScheduledAt,
+  isWaitingForItsTime,
+} from './scheduleRide';
+export type { ScheduleProblem, ScheduledRideLike } from './scheduleRide';
+export {
   SEARCH_TYPICAL_WAIT_S,
   SEARCH_LONG_WAIT_S,
   searchWaitStage,
@@ -205,6 +220,7 @@ export {
   searchHelpAvailable,
   searchingDriverCount,
   searchElapsedSeconds,
+  searchStartedAtMs,
   searchMessagePhase,
   rideShortCode,
   supportHelpWhatsAppText,
