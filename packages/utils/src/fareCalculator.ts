@@ -26,7 +26,7 @@ export interface FareResult {
 
 export interface PricingRuleMatch {
   id: string;
-  /** The band this one is a copy of (bicycle bands copy the moto's, 00741). */
+  /** The band this one is a copy of (bicycle bands copy the moto's, 00743). */
   derived_from?: string | null;
   time_window_start?: string | null;
   time_window_end?: string | null;
@@ -180,7 +180,7 @@ export function calculateDiscount(fare: number, discount: DiscountParams): numbe
 /**
  * The order in which overlapping bands are tried: bands for certain days first,
  * then bands with a time window, then the rest; ties by COALESCE(derived_from, id).
- * The SQL readers use the same order (00741).
+ * The SQL readers use the same order (00743).
  *
  * The database returns the rows in no fixed order, so without this two services
  * could use different bands at the same hour. A band and its copy (the bicycle's

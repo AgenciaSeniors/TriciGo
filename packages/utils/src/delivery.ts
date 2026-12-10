@@ -106,7 +106,7 @@ export function isPackageCompatible(
 }
 
 // ── The delivery vehicle picker (rider app and web) ──
-/** The most a bicycle may carry (TG-4). The server refuses more (00741). */
+/** The most a bicycle may carry (TG-4). The server refuses more (00743). */
 export const BICYCLE_MAX_WEIGHT_KG = 15;
 
 /**
