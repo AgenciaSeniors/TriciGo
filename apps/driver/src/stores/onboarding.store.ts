@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { VehicleType, DocumentType, PackageCategory, ServiceTypeSlug } from '@tricigo/types';
+import { requiredDocumentTypes } from '@tricigo/utils';
 
 interface PersonalInfoDraft {
   full_name: string;
@@ -104,6 +105,16 @@ const INITIAL_DOCUMENTS: DocumentDraft[] = [
   { document_type: 'vehicle_registration', uri: '', fileName: '', mimeType: null, uploaded: false, uploading: false, error: null },
   { document_type: 'vehicle_photo', uri: '', fileName: '', mimeType: null, uploaded: false, uploading: false, error: null },
 ];
+
+/**
+ * The documents to ask for this vehicle (TG-4). A bicycle needs no license, registration or operating
+ * license: those are not shown. Their drafts stay in the store, in case the driver goes back and picks
+ * another vehicle.
+ */
+export function documentsForVehicle(documents: DocumentDraft[], type: VehicleType | null): DocumentDraft[] {
+  const required = requiredDocumentTypes(type);
+  return documents.filter((d) => required.includes(d.document_type) || (d.optional && type !== 'bicicleta'));
+}
 
 const INITIAL_STATE = {
   personalInfo: {

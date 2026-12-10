@@ -17,6 +17,14 @@
   },
 
   "home": {
+    "delivery_mode_both": "Viagens e entregas",
+    "delivery_mode_only": "Só entregas",
+    "delivery_mode_active": "Você só recebe entregas",
+    "delivery_mode_rides_only": "Você só recebe viagens. Ative as entregas no seu veículo.",
+    "delivery_mode_error": "Não foi possível mudar",
+    "delivery_mode_needs_cargo": "Ative primeiro as entregas no seu veículo.",
+    "delivery_mode_busy": "Uma oferta está chegando. Tente de novo.",
+    "idle_status_deliveries": "Online · Procurando entregas",
     "offer_raised_label": "+{{amount}} do passageiro",
     "go_online": "Ficar online",
     "system_drop_title": "Deixamos você offline às {{time}}",
@@ -642,6 +650,10 @@
   },
 
   "onboarding": {
+    "bicicleta": "Bicicleta",
+    "vehicle_bicicleta_desc": "Só entregas · até 15 kg",
+    "bicycle_note": "A bicicleta faz só entregas, de até {{max}} kg. Se a sua tem motor (bicimoto), escolha Moto.",
+    "error_bicycle_weight": "Uma bicicleta leva até {{max}} kg",
     "title": "Cadastro de motorista",
     "step_personal": "Dados pessoais",
     "step_vehicle": "Veículo",

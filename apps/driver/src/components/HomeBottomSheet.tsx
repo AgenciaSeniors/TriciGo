@@ -37,6 +37,8 @@ import { triggerHaptic } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { router } from 'expo-router';
+import { DeliveryModeSwitch } from '@/components/DeliveryModeSwitch';
+import type { DeliveryMode } from '@/hooks/useDeliveryMode';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -105,6 +107,12 @@ export interface HomeBottomSheetProps {
   systemDropTime?: string | null;
   /** "HH:mm" when the pause of offers after cancelling a ride ends (00726), or null. */
   offerPauseTime?: string | null;
+
+  // ── Rides or deliveries (TG-4) ──
+  /** null: not known yet, or the server does not have the mode. Nothing is shown. */
+  deliveryMode?: DeliveryMode | null;
+  deliveryModeSaving?: boolean;
+  onSetDeliveriesOnly?: (on: boolean) => void;
 
   // ── Callbacks ──
   onToggleOnline: () => void;
@@ -270,6 +278,9 @@ function SheetContent({
   emailNotice,
   systemDropTime,
   offerPauseTime,
+  deliveryMode,
+  deliveryModeSaving,
+  onSetDeliveriesOnly,
   onToggleOnline,
   onToggleBreak,
   onSubmitSelfie,
@@ -537,6 +548,17 @@ function SheetContent({
     </>
   );
 
+  const deliverySwitch = deliveryMode ? (
+    <DeliveryModeSwitch
+      mode={deliveryMode}
+      saving={!!deliveryModeSaving}
+      palette={palette}
+      onChange={(on) => onSetDeliveriesOnly?.(on)}
+      onOpenCargoSettings={() => router.push('/profile/vehicle')}
+    />
+  ) : null;
+  const onlyDeliveries = deliveryMode === 'deliveries' || deliveryMode === 'bicycle';
+
   // ── State 1: OFFLINE ──────────────────────────────────────────
   if (!isOnline) {
     const tod = getTimeOfDayKey();
@@ -566,6 +588,8 @@ function SheetContent({
         </RNText>
 
         {banners}
+
+        {deliverySwitch}
 
         {/* Primary CTA — Cuban gradient + glow */}
         <Animated.View style={{ transform: [{ scale: ctaScaleAnim }], ...GLOW_CTA }}>
@@ -649,10 +673,14 @@ function SheetContent({
         label={
           isOnBreak
             ? t('home.break_status', { defaultValue: 'En descanso · No recibes solicitudes' })
-            : t('home.idle_status', { defaultValue: 'En línea · Buscando viajes' })
+            : onlyDeliveries
+              ? t('home.idle_status_deliveries')
+              : t('home.idle_status', { defaultValue: 'En línea · Buscando viajes' })
         }
         palette={palette}
       />
+
+      {deliverySwitch}
 
       {/* Hero earnings card — Cuban gradient + orange glow corner */}
       <View

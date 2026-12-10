@@ -17,6 +17,14 @@
   },
 
   "home": {
+    "delivery_mode_both": "Rides and deliveries",
+    "delivery_mode_only": "Deliveries only",
+    "delivery_mode_active": "You only get deliveries",
+    "delivery_mode_rides_only": "You only get rides. Turn on deliveries in your vehicle.",
+    "delivery_mode_error": "Could not change it",
+    "delivery_mode_needs_cargo": "Turn on deliveries in your vehicle first.",
+    "delivery_mode_busy": "An offer is coming in. Try again.",
+    "idle_status_deliveries": "Online · Looking for deliveries",
     "offer_raised_label": "+{{amount}} from the rider",
     "go_online": "Go online",
     "system_drop_title": "We took you offline at {{time}}",
@@ -642,6 +650,10 @@
   },
 
   "onboarding": {
+    "bicicleta": "Bicycle",
+    "vehicle_bicicleta_desc": "Deliveries only · up to 15 kg",
+    "bicycle_note": "Bicycles only do deliveries, up to {{max}} kg. If yours has an engine (motorized bicycle), choose Moto.",
+    "error_bicycle_weight": "A bicycle carries up to {{max}} kg",
     "title": "Driver registration",
     "step_personal": "Personal info",
     "step_vehicle": "Vehicle",

@@ -55,6 +55,7 @@ import { useOverlayBubble } from '@/hooks/useOverlayBubble';
 import { isDriverOverlayAvailable } from '../../modules/driver-overlay';
 import { maybePromptOverlay } from '@/lib/overlayPrompt';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { useDeliveryMode } from '@/hooks/useDeliveryMode';
 import { useOfferPause } from '@/hooks/useOfferPause';
 import { useEmailConfirmation } from '@/hooks/useEmailConfirmation';
 import * as Location from 'expo-location';
@@ -296,6 +297,8 @@ function NativeDriverHomeScreen() {
   // Retry when the app returns to the foreground / the Inicio tab regains focus,
   // so a fetch that failed while offline recovers without an app restart.
   useRefreshOnFocus(refetchOwnVehicleType);
+
+  const { mode: deliveryMode, saving: deliveryModeSaving, setDeliveriesOnly } = useDeliveryMode();
 
   // Fetch service type configs once for fare calculation
   useEffect(() => {
@@ -1535,6 +1538,9 @@ function NativeDriverHomeScreen() {
         offerPauseTime={offerPausedUntil ? formatTime(offerPausedUntil) : null}
         onDismissSystemDrop={() => setDismissedDropAt(systemDrop?.dropAt ?? null)}
         emailNotice={emailNotice}
+        deliveryMode={deliveryMode}
+        deliveryModeSaving={deliveryModeSaving}
+        onSetDeliveriesOnly={setDeliveriesOnly}
         onToggleOnline={handleToggleOnline}
         onToggleBreak={handleToggleBreak}
         onSubmitSelfie={submitSelfie}

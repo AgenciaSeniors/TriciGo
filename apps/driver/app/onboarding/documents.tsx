@@ -16,7 +16,7 @@ import { driverService } from '@tricigo/api';
 import { getErrorMessage } from '@tricigo/utils';
 import { documentUploadErrorMessage } from '@/lib/documentUploadError';
 import { useAuthStore } from '@/stores/auth.store';
-import { useOnboardingStore } from '@/stores/onboarding.store';
+import { documentsForVehicle, useOnboardingStore } from '@/stores/onboarding.store';
 import { SwitchAccountFooter } from '@/components/onboarding/SwitchAccountFooter';
 import { compressDocument, formatSizeDelta } from '@/lib/compressDocument';
 import { ensureDriverProfile } from '@/lib/ensureDriverProfile';
@@ -58,7 +58,8 @@ export default function DocumentsScreen() {
   const STEPS = useSteps();
   const user = useAuthStore((s) => s.user);
   const {
-    documents,
+    documents: allDocuments,
+    vehicle,
     driverProfileId,
     setDocumentUri,
     setDocumentUploaded,
@@ -66,6 +67,7 @@ export default function DocumentsScreen() {
     setDocumentError,
     hydrateUploadedDocuments,
   } = useOnboardingStore();
+  const documents = documentsForVehicle(allDocuments, vehicle.type);
 
   // Tracks the eager profile-creation so the UI can show progress / retry
   // instead of a dead-end generic error when the driver taps a document tile
