@@ -3,9 +3,9 @@
 // apps/client/src/hooks/useRide.ts):
 // - A delivery is counted as a delivery: service_type is 'mensajeria', not the
 //   vehicle that carries it (the ride row keeps the vehicle).
-// - It is sent once the ride is booked, after the delivery details are saved.
-//   When they are not, the ride is canceled and nothing is counted: the app
-//   returns before its event in that case.
+// - It is sent once the ride is booked, its delivery details included (one call
+//   since TG-117, two requests on a database without it). When the details are
+//   refused or not saved, nothing is counted: the app skips its event too.
 // ============================================================
 
 import type { ReactNode } from 'react';
@@ -104,12 +104,11 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/rpc/get_cargo_vehicle_caps', () =>
     json(['moto', 'triciclo', 'auto', 'confort'].map(capsRow)),
   );
-  // TG-117 books a delivery in one call (create_ride_with_delivery, 00733) and
-  // falls back to the two requests when the database lacks it. This test
-  // drives the two requests; on master nothing calls the function yet.
-  backend.onPath('/rest/v1/rpc/create_ride_with_delivery', () =>
-    json({ code: 'PGRST202', message: 'Could not find the function public.create_ride_with_delivery', details: null, hint: null }, { status: 404 }),
-  );
+  // A delivery is booked in one call (create_ride_with_delivery, 00733).
+  backend.onPath('/rest/v1/rpc/create_ride_with_delivery', (req) => {
+    const { p_ride } = req.body as { p_ride: Record<string, unknown> };
+    return json({ ...p_ride, id: RIDE_ID, created_at: new Date().toISOString() });
+  });
   backend.onPath('/rest/v1/rpc/cancel_ride', () =>
     json({ success: true, status: 'canceled', rating_penalized: false, is_grace: true, cancel_count_24h: 0 }),
   );
@@ -142,20 +141,50 @@ async function requestButton() {
   }, WAIT_MS);
 }
 
-/** A moto delivery with its form filled in, booked. */
-async function bookMotoDelivery() {
+/** A database without 00733: the page saves the ride and its details in two requests. */
+function withoutTheOneCall() {
+  backend.onPath('/rest/v1/rpc/create_ride_with_delivery', () =>
+    json({ code: 'PGRST202', message: 'Could not find the function public.create_ride_with_delivery', details: null, hint: null }, { status: 404 }),
+  );
+}
+
+/** A moto delivery with its form filled in, requested. */
+async function requestMotoDelivery() {
   openBook('mensajeria');
   const request = await requestButton();
   await typeInto(getField('¿Qué envías?'), 'Una caja de zapatos');
   await typeInto(getField('Nombre completo'), 'Ana Pérez');
   await typeInto(getField('+53 5XXXXXXX o 6XXXXXXX'), '52223344');
   await press(request);
-  await waitFor(() => expect(posts('/rest/v1/delivery_details')).toHaveLength(1), WAIT_MS);
 }
 
 describe('web /book, ride_requested', () => {
   it('a delivery is sent once, as mensajeria, and the ride keeps its vehicle', async () => {
-    await bookMotoDelivery();
+    await requestMotoDelivery();
+    await waitFor(() => expect(navigation.router.push).toHaveBeenCalledWith(`/track/${RIDE_ID}`), WAIT_MS);
+
+    const calls = posts('/rest/v1/rpc/create_ride_with_delivery');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.body).toMatchObject({ p_ride: { service_type: 'moto_standard' } });
+    expect(rideRequested()).toEqual([
+      { ride_id: RIDE_ID, service_type: 'mensajeria', payment_method: 'cash', has_promo: false },
+    ]);
+  });
+
+  it('a delivery whose details the server refuses is not counted', async () => {
+    const sentence = 'No se pudieron guardar los datos del envío. Revisa el paquete y el destinatario.';
+    backend.onPath('/rest/v1/rpc/create_ride_with_delivery', () =>
+      json({ code: '22P02', message: sentence, details: 'delivery_details_invalid', hint: 'invalid input' }, { status: 400 }),
+    );
+    await requestMotoDelivery();
+    await waitFor(() => expect(screenText()).toContain(sentence), WAIT_MS);
+    expect(navigation.router.push).not.toHaveBeenCalled();
+    expect(rideRequested()).toEqual([]);
+  });
+
+  it('in two requests, a delivery is also sent once, as mensajeria', async () => {
+    withoutTheOneCall();
+    await requestMotoDelivery();
     await waitFor(() => expect(navigation.router.push).toHaveBeenCalledWith(`/track/${RIDE_ID}`), WAIT_MS);
 
     expect((posts('/rest/v1/rides')[0]!.body as Record<string, unknown>).service_type).toBe('moto_standard');
@@ -164,12 +193,13 @@ describe('web /book, ride_requested', () => {
     ]);
   });
 
-  it('a delivery whose details were not saved is canceled and not counted', async () => {
+  it('in two requests, a delivery whose details were not saved is canceled and not counted', async () => {
+    withoutTheOneCall();
     backend.onPath('/rest/v1/delivery_details', (req) => {
       if (req.method !== 'POST') return emptyRestResponse(req);
       return json({ code: '23514', message: 'new row violates check constraint', details: null, hint: null }, { status: 400 });
     });
-    await bookMotoDelivery();
+    await requestMotoDelivery();
     // The page's own text (defaultValue): the web locale has no entry for it.
     await waitFor(() => expect(screenText()).toContain('No se pudieron guardar los detalles del envío. Intenta de nuevo.'), WAIT_MS);
 
