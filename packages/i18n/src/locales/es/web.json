@@ -26,6 +26,7 @@
     "payer_email": "Tu email (para el comprobante)",
     "pay": "Realizar pago",
     "success": "La recarga se acreditó. El comprobante llega a tu email.",
+    "another": "Hacer otra recarga",
     "cancelled": "Pago cancelado.",
     "processing": "Pago en proceso. Cuando se confirme, acreditamos la billetera y te enviamos el comprobante por email. Si cancelaste el pago, no se te cobra nada.",
     "error": "No se pudo procesar. Inténtalo de nuevo.",

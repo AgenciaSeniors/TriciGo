@@ -258,8 +258,26 @@ describe('/recargar', () => {
     await renderScreen(RechargePage);
     await waitFor(() => expect(screenText()).toContain(text));
     if (result !== 'credited') expect(screenText()).not.toContain('La recarga se acreditó.');
-    // The form to pay again is there, except while the decline can still turn into a payment.
-    expect(document.getElementById('rec-amount') !== null).toBe(result !== 'confirming');
+    // The form to pay again is there, except while the decline can still turn into a payment
+    // and once the balance is credited.
+    expect(document.getElementById('rec-amount') !== null).toBe(result !== 'confirming' && result !== 'credited');
+  });
+
+  it('an expired payment that completes later replaces the form the person was filling in', async () => {
+    let result = 'unconfirmed';
+    onResult(() => json(result));
+    openAt(`/recargar?status=processing&intent=${INTENT}`);
+    await open();
+    await waitFor(() => expect(screenText()).toContain('No llegó la confirmación del pago.'));
+    await typeInto(amount(), '50');
+    result = 'credited';
+    await waitFor(() => expect(screenText()).toContain('La recarga se acreditó.'), 8000);
+    expect(document.getElementById('rec-amount')).toBeNull();
+    expect(screenText()).not.toContain('Realizar pago');
+
+    await press(getButton('Hacer otra recarga'));
+    await waitFor(() => getButton('Realizar pago'));
+    expect(screenText()).not.toContain('La recarga se acreditó.');
   });
 });
 

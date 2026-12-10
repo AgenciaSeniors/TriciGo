@@ -328,11 +328,26 @@ export default function RechargePage() {
   }
 
   // A decline that can still turn into a payment: no form to pay again until it is final.
-  if (returnStatus && result === 'confirming') {
+  // Credited, the form goes too, also when the payment had expired and the person was already
+  // filling it in again: another recharge takes one more tap.
+  if (returnStatus && (result === 'confirming' || result === 'credited')) {
     return (
       <main style={{ maxWidth: 460, margin: '0 auto', padding: '2.5rem 1.25rem 3.5rem' }}>
         {identity}
         {resultBanner}
+        {result === 'credited' && (
+          <button
+            type="button"
+            className="btn-base btn-secondary-outline"
+            style={{ width: '100%', minHeight: 48 }}
+            onClick={() => {
+              setReturnStatus(null);
+              setReturnIntent('');
+            }}
+          >
+            {t('recharge.another')}
+          </button>
+        )}
       </main>
     );
   }

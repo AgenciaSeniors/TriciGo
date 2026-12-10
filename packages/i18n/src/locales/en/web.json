@@ -26,6 +26,7 @@
     "payer_email": "Your email (for the receipt)",
     "pay": "Pay now",
     "success": "The top-up was credited. The receipt is on its way to your email.",
+    "another": "Make another top-up",
     "cancelled": "Payment cancelled.",
     "processing": "Payment in progress. Once it's confirmed, we credit the wallet and email you the receipt. If you canceled the payment, you won't be charged.",
     "error": "Couldn't process. Please try again.",

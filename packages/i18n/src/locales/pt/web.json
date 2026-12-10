@@ -26,6 +26,7 @@
     "payer_email": "Seu email (para o comprovante)",
     "pay": "Pagar",
     "success": "A recarga foi creditada. O comprovante chega ao seu email.",
+    "another": "Fazer outra recarga",
     "cancelled": "Pagamento cancelado.",
     "processing": "Pagamento em andamento. Quando for confirmado, creditamos a carteira e enviamos o comprovante por email. Se você cancelou o pagamento, nada será cobrado.",
     "error": "Não foi possível processar. Tente novamente.",
