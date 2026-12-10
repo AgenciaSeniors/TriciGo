@@ -7,7 +7,7 @@
 
 import { useEffect, useState } from 'react';
 import { reviewService, useFeatureFlag, useRideReviewCheck } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { useReadAgain } from '@/hooks/useReadAgain';
 import { trackRideRated } from '@/lib/rideEvents';
 
