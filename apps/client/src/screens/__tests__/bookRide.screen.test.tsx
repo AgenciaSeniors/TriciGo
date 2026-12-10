@@ -15,6 +15,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { act } from 'react';
 import { findNodeHandle, UIManager } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { getButton, getByText, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
@@ -26,6 +27,7 @@ import {
   type FakeRequest,
   type FakeSupabase,
 } from '@tricigo/screen-test/fakeSupabase';
+import { i18n } from '@tricigo/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import HomeScreen from '../../../app/(tabs)/index';
@@ -291,4 +293,51 @@ describe('rider books a ride from the home screen', () => {
     expect(backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/create_ride_with_delivery'))).toHaveLength(0);
     expect(screenText()).not.toContain('Buscando conductor cercano…');
   }, 30000);
+
+  // Cross-review round 3, R1: both reasons came in Spanish whatever the language.
+  describe.each([
+    {
+      lng: 'en',
+      title: 'The delivery could not be created',
+      tooLong: 'The special instructions can be up to 1000 characters long.',
+      refused: 'The delivery details could not be saved. Check the package and the recipient.',
+    },
+    {
+      lng: 'pt',
+      title: 'Não foi possível criar a entrega',
+      tooLong: 'As instruções especiais podem ter até 1000 caracteres.',
+      refused: 'Não foi possível salvar os dados da entrega. Revise o pacote e o destinatário.',
+    },
+  ])('a delivery in $lng', ({ lng, title, tooLong, refused }) => {
+    // The form is filled in Spanish (the helper finds its fields by their
+    // Spanish texts) and the app switches before the request.
+    const switchLanguage = () => act(async () => { await i18n.changeLanguage(lng); });
+
+    it('instructions past the limit: the reason is in that language', async () => {
+      const request = await fillDelivery();
+      await typeInto(getField('Instrucciones especiales (opcional)'), 'x'.repeat(1001));
+      await switchLanguage();
+      await press(request);
+
+      await waitFor(() =>
+        expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', text1: title, text2: tooLong })),
+      );
+    }, 30000);
+
+    it('details the server refuses: the reason is in that language', async () => {
+      backend.onPath('/rest/v1/rpc/create_ride_with_delivery', () => json({
+        code: '22P02',
+        message: 'No se pudieron guardar los datos del envío. Revisa el paquete y el destinatario.',
+        details: 'delivery_details_invalid',
+        hint: 'invalid input',
+      }, { status: 400 }));
+      const request = await fillDelivery();
+      await switchLanguage();
+      await press(request);
+
+      await waitFor(() =>
+        expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', text1: title, text2: refused })),
+      );
+    }, 30000);
+  });
 });

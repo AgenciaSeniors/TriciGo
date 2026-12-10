@@ -13,6 +13,8 @@
 
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import { i18n } from '@tricigo/i18n';
 import { getField, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
@@ -180,4 +182,47 @@ describe('web /book, a delivery (TG-117)', () => {
     expect(backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/create_ride_with_delivery'))).toHaveLength(0);
     expect(navigation.router.push).not.toHaveBeenCalledWith(`/track/${RIDE_ID}`);
   }, 45000);
+
+  // Cross-review round 3, R1: both reasons came in Spanish whatever the language.
+  describe.each([
+    {
+      lng: 'en',
+      tooLong: 'The special instructions can be up to 1000 characters long.',
+      refused: 'The delivery details could not be saved. Check the package and the recipient.',
+    },
+    {
+      lng: 'pt',
+      tooLong: 'As instruções especiais podem ter até 1000 caracteres.',
+      refused: 'Não foi possível salvar os dados da entrega. Revise o pacote e o destinatário.',
+    },
+  ])('in $lng', ({ lng, tooLong, refused }) => {
+    // The form is filled in Spanish (the helper finds its fields by their
+    // Spanish texts) and the page switches before the request.
+    const switchLanguage = () => act(async () => { await i18n.changeLanguage(lng); });
+
+    it('instructions past the limit: the reason is in that language', async () => {
+      const request = await fillDelivery();
+      await typeInto(getField('Ej: Tocar timbre, preguntar por Juan...'), 'x'.repeat(1001));
+      await switchLanguage();
+      await press(request);
+
+      await waitFor(() => expect(screenText()).toContain(tooLong), 15000);
+      expect(screenText()).not.toContain('Las instrucciones especiales pueden');
+    }, 45000);
+
+    it('details the server refuses: the reason is in that language', async () => {
+      backend.onPath('/rest/v1/rpc/create_ride_with_delivery', () => json({
+        code: '22P02',
+        message: 'No se pudieron guardar los datos del envío. Revisa el paquete y el destinatario.',
+        details: 'delivery_details_invalid',
+        hint: 'invalid input',
+      }, { status: 400 }));
+      const request = await fillDelivery();
+      await switchLanguage();
+      await press(request);
+
+      await waitFor(() => expect(screenText()).toContain(refused), 15000);
+      expect(screenText()).not.toContain('No se pudieron guardar');
+    }, 45000);
+  });
 });

@@ -1807,9 +1807,12 @@ describe('rideService.createRide', () => {
     );
     expect(err).toBeInstanceOf(AppError);
     expect((err as AppError).code).toBe('DELIVERY_DETAILS_INVALID');
-    expect((err as AppError).message).toBe(
-      'No se pudieron guardar los datos del envío. Revisa el paquete y el destinatario.',
-    );
+    // No field to name: the screens show their own sentence, in the rider's language.
+    expect((err as AppError).details).toEqual({
+      field: null,
+      max: null,
+      hint: 'invalid input syntax for type numeric: "mucho"',
+    });
     // Nothing exists to cancel: the function rolled the ride back with the details.
     expect(mockRpc).not.toHaveBeenCalledWith('cancel_ride', expect.anything());
   });
@@ -1893,7 +1896,8 @@ describe('rideService.createRide', () => {
     );
     expect(err).toBeInstanceOf(AppError);
     expect((err as AppError).code).toBe('DELIVERY_DETAILS_INVALID');
-    expect((err as AppError).message).toBe('Las instrucciones especiales pueden tener hasta 1000 caracteres.');
+    // The field and its limit, not a sentence: the screens translate it (R1 of round 3).
+    expect((err as AppError).details).toMatchObject({ field: 'special_instructions', max: 1000 });
     expect(mockRpc).not.toHaveBeenCalledWith('create_ride_with_delivery', expect.anything());
   });
 
