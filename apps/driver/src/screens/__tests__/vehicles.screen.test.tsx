@@ -1,5 +1,5 @@
 // ============================================================
-// "Mis vehículos" (00729, TG-6): a driver keeps up to three vehicles and
+// "Mis vehículos" (00740, TG-6): a driver keeps up to three vehicles and
 // chooses the one he works with.
 //
 // The screen shows the vehicle he works with marked, lets him choose another
@@ -144,6 +144,31 @@ describe('Mis vehículos', () => {
     expect(screenText()).toContain(tr('vehicles.status_pending', { ns: 'driver' }));
     // A vehicle in review cannot be chosen: one button, for the approved auto.
     expect(queryAllButtons(tr('vehicles.choose', { ns: 'driver' }))).toHaveLength(1);
+  });
+
+  it("shows why a vehicle was rejected, from the reviewer's note", async () => {
+    const REJECTED = vehicle({
+      id: '00000000-0000-4000-8000-0000000000a4',
+      type: 'auto',
+      make: 'Moskvich',
+      model: '412',
+      plate_number: 'P556677',
+      review_status: 'rejected',
+    });
+    rows = [MOTO, REJECTED];
+    backend.onPath('/rest/v1/vehicle_review_notes', (req) =>
+      restRowsResponse(req, [{ vehicle_id: REJECTED.id, review_reason: 'La foto no deja ver la chapa' }]),
+    );
+    await renderScreen(VehiclesScreen);
+    await waitFor(() =>
+      expect(screenText()).toContain(
+        tr('vehicles.status_rejected', { ns: 'driver', reason: 'La foto no deja ver la chapa' }),
+      ),
+    );
+    // The note is read only for the rejected vehicle.
+    const noteReads = backend.requests.filter((r) => r.path.startsWith('/rest/v1/vehicle_review_notes'));
+    expect(noteReads).toHaveLength(1);
+    expect(decodeURIComponent(noteReads[0]!.path)).toContain(`vehicle_id=in.(${REJECTED.id})`);
   });
 
   it('hides "Agregar vehículo" at three vehicles and says the limit', async () => {

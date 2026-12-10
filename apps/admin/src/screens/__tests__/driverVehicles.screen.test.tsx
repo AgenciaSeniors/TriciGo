@@ -1,9 +1,9 @@
 // ============================================================
-// Panel: the "Vehículos" section of a driver's page (app/drivers/[id]/page.tsx, 00729).
+// Panel: the "Vehículos" section of a driver's page (app/drivers/[id]/page.tsx, 00740).
 //
 // With ops_vehicles deployed, the page lists every vehicle of the driver: the
 // one he works with first, the removed ones folded, each with its review.
-// Before 00729 is applied (ops_vehicles missing) it keeps the single
+// Before 00740 is applied (ops_vehicles missing) it keeps the single
 // "Vehículo" card it always showed.
 // ============================================================
 
@@ -266,7 +266,7 @@ describe('panel: the vehicles of a driver', () => {
     expect(cards()[0]!.textContent).toContain(a('vehicle_review.review_with_profile'));
   });
 
-  it('keeps the single vehicle card while 00729 is not applied', async () => {
+  it('keeps the single vehicle card while 00740 is not applied', async () => {
     vehiclesAnswer = () =>
       json(
         { code: 'PGRST202', details: null, hint: null, message: 'Could not find the function public.ops_vehicles(p_driver_id) in the schema cache' },

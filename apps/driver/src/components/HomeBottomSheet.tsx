@@ -99,7 +99,7 @@ export interface HomeBottomSheetProps {
   /** "HH:mm" of a drop by the system the driver has not closed (lib/systemDropNotice), or null. */
   systemDropTime?: string | null;
 
-  // ── The vehicle he works with (00729) ──
+  // ── The vehicle he works with (00740) ──
   /** "Moto · P481516" ("Sin chapa" without a plate); null while unknown or with none chosen. */
   workVehicleLabel?: string | null;
 
@@ -901,7 +901,7 @@ function SheetContent({
 
 // ─── Subcomponents ─────────────────────────────────────────────────────────────
 
-/** 00729: "Trabajas con: Moto · P481516", and "Cambiar" while offline. */
+/** 00740: "Trabajas con: Moto · P481516", and "Cambiar" while offline. */
 function WorkVehicleLine({
   label,
   onChange,

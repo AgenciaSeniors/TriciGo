@@ -10,10 +10,10 @@ import { VehicleReviewCard, useVehicleDocumentUrls } from '@/components/vehicles
 import { usePanelCan } from '@/lib/usePanelCan';
 import { opsErrorMessage } from '@/lib/opsErrors';
 
-// Vehicles to review (00729): the ones approved or suspended drivers added or changed, and approved
+// Vehicles to review (00740): the ones approved or suspended drivers added or changed, and approved
 // ones whose plate is not confirmed yet, oldest first. A driver still in review has his vehicle
 // approved with his profile, from his page. Data: ops_vehicles; decisions: ops_review_vehicle,
-// bound to the card the reviewer saw (supabase/migrations/00729_multi_vehicle_drivers.sql).
+// bound to the card the reviewer saw (supabase/migrations/00740_multi_vehicle_drivers.sql).
 
 export default function VehicleReviewPage() {
   const { t } = useTranslation('admin');

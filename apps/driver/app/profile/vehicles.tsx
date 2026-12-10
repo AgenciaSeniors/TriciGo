@@ -24,7 +24,7 @@ import { vehicleTypeImage } from '@/components/vehicle/vehicleConfigs';
 const TRIP_IN_PROGRESS = new Set(['accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination']);
 
 /**
- * 00729: "Mis vehículos". Each vehicle with its review status; the one the
+ * 00740: "Mis vehículos". Each vehicle with its review status; the one the
  * driver works with first. He chooses another approved one offline and
  * without a trip, edits, sets cargo, deletes, and adds up to three.
  */
@@ -209,7 +209,7 @@ function VehicleCard({
   isDark: boolean;
   t: (key: string, opts?: Record<string, unknown>) => string;
 }) {
-  // Rows read before 00729 have no review_status: the vehicle he works with was approved with him.
+  // Rows read before 00740 have no review_status: the vehicle he works with was approved with him.
   const status = vehicle.review_status ?? (vehicle.is_active ? 'approved' : 'pending');
   const statusText =
     status === 'approved'

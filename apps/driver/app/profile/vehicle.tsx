@@ -1,7 +1,7 @@
 import { Redirect } from 'expo-router';
 
 /**
- * 00729: a driver can have several vehicles, so "Mi vehículo" became
+ * 00740: a driver can have several vehicles, so "Mi vehículo" became
  * "Mis vehículos". This route stays for links and notifications that still
  * point here.
  */

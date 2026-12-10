@@ -32,7 +32,7 @@ export interface PlateFieldProps {
 }
 
 /**
- * 00729: the plate, written as on the circulación (no example to copy: drivers
+ * 00740: the plate, written as on the circulación (no example to copy: drivers
  * copied "P123456"), and for a moto or a triciclo the box "Mi vehículo no tiene
  * chapa", which hides the field.
  */

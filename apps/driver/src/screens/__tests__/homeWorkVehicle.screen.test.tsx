@@ -1,5 +1,5 @@
 // ============================================================
-// The home sheet says which vehicle the driver works with (00729, TG-6).
+// The home sheet says which vehicle the driver works with (00740, TG-6).
 //
 // With several vehicles, "Conectarme" goes online with the chosen one, so the
 // home says it under the button ("Trabajas con: Moto · M481516"), with

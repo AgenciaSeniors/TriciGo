@@ -27,7 +27,7 @@ import { withServerCompletion } from '@/utils/completedTrip';
 let cachedVehicle: Vehicle | null = null;
 
 /**
- * 00729: after the driver chooses, edits or deletes a vehicle, the next accept
+ * 00740: after the driver chooses, edits or deletes a vehicle, the next accept
  * announces the vehicle he works with now: the screen passes it (or null, and
  * the next active-trip check loads it again). The passenger reads
  * `rides.vehicle_id` anyway since 00713; this keeps the instant broadcast right.

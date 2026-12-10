@@ -253,7 +253,7 @@ function NativeDriverHomeScreen() {
   // were being drawn as a car; now they get a neutral marker until the real
   // type resolves.
   const [ownVehicleType, setOwnVehicleType] = useState<OwnVehicleType | undefined>(undefined);
-  // 00729: "Trabajas con: Moto · P481516" under "Conectarme". null = none chosen, or not known yet.
+  // 00740: "Trabajas con: Moto · P481516" under "Conectarme". null = none chosen, or not known yet.
   const [workVehicleLabel, setWorkVehicleLabel] = useState<string | null>(null);
 
   // Refetch the vehicle type from the network and persist it. Stable identity
@@ -1092,7 +1092,7 @@ function NativeDriverHomeScreen() {
       logger.error('[Toggle] Failed to set online status', { error: rawMsg });
       // 00491: friendly message when the driver has no registered vehicle
       // (service pre-check + DB trigger). Otherwise show the raw error.
-      // 00729: an approved driver without a chosen vehicle (he deleted it, or
+      // 00740: an approved driver without a chosen vehicle (he deleted it, or
       // it went back to review) chooses another one in "Mis vehículos".
       const friendly = /driver_has_no_active_vehicle/.test(rawMsg)
         ? t('vehicles.online_needs_choice', {

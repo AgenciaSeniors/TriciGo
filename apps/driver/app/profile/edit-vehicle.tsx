@@ -43,13 +43,13 @@ const INITIAL_PHOTOS: PhotoDoc[] = [
   { type: 'drivers_license', icon: 'id-card', uri: null, uploading: false, uploaded: false, error: null },
 ];
 
-/** The photos that belong to the vehicle (00729 ties them to its id); the license is the driver's. */
+/** The photos that belong to the vehicle (00740 ties them to its id); the license is the driver's. */
 const VEHICLE_DOCUMENTS = new Set<DocumentType>(['vehicle_photo', 'vehicle_registration', 'operating_license']);
 
 /**
  * Edit one of the driver's vehicles: `?vehicleId=` from "Mis vehículos", else
  * the one he works with. A new type or plate sends that vehicle back to review
- * (00729), so the screen asks first.
+ * (00740), so the screen asks first.
  */
 export default function EditVehicleScreen() {
   const { t } = useTranslation('driver');
@@ -164,7 +164,7 @@ export default function EditVehicleScreen() {
       }
     }
 
-    // A new type or plate sends this vehicle back to review (00729): say so before saving.
+    // A new type or plate sends this vehicle back to review (00740): say so before saving.
     const saved = savedRef.current;
     const plate = platePayload(fields.plate, fields.hasPlate, fields.type);
     const needsReview = driverStatus === 'approved' && saved !== null

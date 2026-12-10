@@ -76,8 +76,8 @@ type DriverDetail = {
 };
 
 /**
- * Every vehicle of the driver (00729, ops_vehicles), or why they could not be read. 'unavailable':
- * 00729 is not applied yet, so the page shows the single "Vehículo" card as before.
+ * Every vehicle of the driver (00740, ops_vehicles), or why they could not be read. 'unavailable':
+ * 00740 is not applied yet, so the page shows the single "Vehículo" card as before.
  */
 type DriverVehicles =
   | { status: 'ready'; cards: VehicleCard[] }
@@ -183,7 +183,7 @@ function AdminDriverDetailPage() {
           reviewService.getReviewSummary(id).catch(() => null),
           // Tolerates the 00405 migration not being applied yet (returns null).
           adminService.getDriverContract(id).catch(() => null),
-          // Tolerates 00729 not being applied yet (the old single vehicle card).
+          // Tolerates 00740 not being applied yet (the old single vehicle card).
           loadDriverVehicles(id),
         ]);
         if (!cancelled) {
@@ -262,7 +262,7 @@ function AdminDriverDetailPage() {
     const [data, checks, vehicleList] = await Promise.all([
       adminService.getDriverDetail(id),
       adminService.getDriverSelfieChecks(id).catch(() => [] as SelfieCheck[]),
-      // Approving a driver approves his vehicle too (00729): read them again with the profile.
+      // Approving a driver approves his vehicle too (00740): read them again with the profile.
       loadDriverVehicles(id),
     ]);
     setDriver(data);
@@ -509,10 +509,10 @@ function AdminDriverDetailPage() {
   ).length;
   const allDocsVerified = requiredVerifiedCount === REQUIRED_DOC_TYPES.length;
   const VIcon = vehicleIcon(vehicle?.type);
-  // 00729: every vehicle, the chosen one first (the server's order); the removed ones are folded.
+  // 00740: every vehicle, the chosen one first (the server's order); the removed ones are folded.
   const currentVehicles = vehicleCards?.filter((c) => !c.removed_at) ?? [];
   const removedVehicles = vehicleCards?.filter((c) => !!c.removed_at) ?? [];
-  // Until 00729 is applied, or when the vehicles could not be read: the single card, as before.
+  // Until 00740 is applied, or when the vehicles could not be read: the single card, as before.
   const showLegacyVehicle = vehicles?.status !== 'ready';
 
   return (
@@ -885,7 +885,7 @@ function AdminDriverDetailPage() {
             </div>
           </section>
 
-          {/* Vehicles (00729): each one with its status, its documents and its review */}
+          {/* Vehicles (00740): each one with its status, its documents and its review */}
           {vehicles && vehicles.status !== 'unavailable' && (
             <section className="bg-surface-elevated rounded-xl border border-line p-5">
               <div className="flex items-center justify-between mb-4">
@@ -1161,7 +1161,7 @@ function AdminDriverDetailPage() {
             )}
           </section>
 
-          {/* Vehicle: the one he works with, while the "Vehículos" section is not available (00729) */}
+          {/* Vehicle: the one he works with, while the "Vehículos" section is not available (00740) */}
           {showLegacyVehicle && vehicle && (
             <section className="bg-surface-elevated rounded-xl border border-line p-5">
               <h2 className="text-xs font-medium text-ink-muted uppercase tracking-wider mb-3">

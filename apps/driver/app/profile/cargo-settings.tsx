@@ -23,7 +23,7 @@ export default function CargoSettingsScreen() {
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   const driverId = useDriverStore((s) => s.profile?.id);
-  // 00729: the vehicle from "Mis vehículos"; without it, the one he works with.
+  // 00740: the vehicle from "Mis vehículos"; without it, the one he works with.
   const { vehicleId: vehicleIdParam } = useLocalSearchParams<{ vehicleId?: string }>();
 
   const [vehicleId, setVehicleId] = useState<string | null>(null);

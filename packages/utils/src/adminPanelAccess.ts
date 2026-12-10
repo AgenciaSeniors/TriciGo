@@ -74,7 +74,7 @@ export const OPERATOR_ROUTES: readonly string[] = [
   '/notifications',
   // 00674: people whose ride found no driver.
   '/missed-rides',
-  // 00729: vehicles drivers added or changed after their approval, and plates to confirm. Its
+  // 00740: vehicles drivers added or changed after their approval, and plates to confirm. Its
   // actions are driver onboarding's (drivers.review).
   '/vehicle-review',
 ];
@@ -158,7 +158,7 @@ export type PanelCapability =
   | 'tickets.act'
   /** Incidents, disputes and lost items: notes, status, resolution. Refunds are money.act. */
   | 'cases.act'
-  /** Driver onboarding: documents, approve, reject, suspend, upload, contract, outreach; and each vehicle's review (00729). */
+  /** Driver onboarding: documents, approve, reject, suspend, upload, contract, outreach; and each vehicle's review (00740). */
   | 'drivers.review'
   /** Fleet requests and the drivers a fleet invites. */
   | 'fleets.review'
@@ -200,7 +200,7 @@ const MARKETING_CAPABILITIES: readonly PanelCapability[] = ['tickets.act', 'prom
  * (00671), runs driver onboarding and fleet review, including deleting an account that never
  * finished signing up (00672), and works support, cases, account blocks, moderation and a push to
  * one person (00673), writes to people whose ride found no driver (00674), and reviews each
- * driver's vehicles with drivers.review (00729).
+ * driver's vehicles with drivers.review (00740).
  * Refunds stay with admins: the operator proposes one.
  */
 const OPERATOR_CAPABILITIES: readonly PanelCapability[] = [
