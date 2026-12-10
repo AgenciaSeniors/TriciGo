@@ -6,7 +6,7 @@ import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { BOOK_SIGNED_OUT_TARGET } from '@/lib/bookSignedOutRedirect';
 import { useTranslation } from '@tricigo/i18n';
-import { formatTRC, formatTRCasUSD, formatCUP, findNearestPreset, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME } from '@tricigo/utils';
+import { formatTRC, formatTRCasUSD, formatCUP, findNearestPreset, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText } from '@tricigo/utils';
 import type { LocationPreset, VehicleCargoCapabilities } from '@tricigo/utils';
 import { rideService, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, type SignupPromotion } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug, PaymentMethod, NearbyVehicle, VehicleType, CorporateAccount, PackageCategory, RidePreferences } from '@tricigo/types';
@@ -156,7 +156,6 @@ export default function BookPage() {
   /* ─── Center pin state (for BookingMap) ─── */
   const [centerAddress, setCenterAddress] = useState<string | null>(null);
   const [centerAddressLoading, setCenterAddressLoading] = useState(false);
-  const centerGeoIdRef = useRef(0); // Race condition guard for reverse geocode
   const pickupGeoIdRef = useRef(0); // Race condition guard for pickup reverse geocode
   const dropoffGeoIdRef = useRef(0); // Race condition guard for dropoff reverse geocode
   const [flyToTarget, setFlyToTarget] = useState<{ latitude: number; longitude: number } | null>(null);
@@ -406,21 +405,23 @@ export default function BookPage() {
       return;
     }
     setCenterAddressLoading(true);
-    const geoId = ++centerGeoIdRef.current;
+    // Set when the map moves, the step changes or the page closes: a lookup
+    // already out then writes nothing.
+    let cancelled = false;
     const timeout = setTimeout(async () => {
       try {
         const addr = await reverseGeocode(mapCenter.latitude, mapCenter.longitude);
-        // Only update if this is still the latest request (race condition guard)
-        if (geoId !== centerGeoIdRef.current) return;
-        setCenterAddress(addr);
+        if (!cancelled) setCenterAddress(addr);
       } catch {
-        if (geoId !== centerGeoIdRef.current) return;
-        setCenterAddress(null);
+        if (!cancelled) setCenterAddress(null);
       } finally {
-        if (geoId === centerGeoIdRef.current) setCenterAddressLoading(false);
+        if (!cancelled) setCenterAddressLoading(false);
       }
     }, 400);
-    return () => clearTimeout(timeout);
+    return () => {
+      cancelled = true;
+      clearTimeout(timeout);
+    };
   }, [mapCenter.latitude, mapCenter.longitude, selectionStep]);
 
   /* ─── Geolocation ─── */
@@ -1013,14 +1014,11 @@ export default function BookPage() {
         // Schedule a future ride — only when the toggle is on AND a date is
         // picked. The spread keeps scheduled_at absent for on-demand rides.
         ...(isScheduled && scheduleDate && { scheduled_at: new Date(scheduleDate).toISOString() }),
-      });
-
-      // Delivery details as a blocking step — cancel the ride if it fails so it
-      // never exists without its delivery metadata (mirrors client Bug 30).
-      if (isDelivery) {
-        try {
-          await deliveryService.createDeliveryDetails({
-            ride_id: ride.id,
+        // TG-117: the package details go with the ride, in one request
+        // (create_ride_with_delivery, 00733). As a second request, a lost answer
+        // to the first one left a delivery no driver is ever offered.
+        ...(isDelivery && {
+          delivery_details: {
             // TG-9 point 6: the description is required (no more "Delivery"),
             // and the phone is stored with +53: send-sms hands it to D7 as
             // stored, and 8 digits without +53 came back un_delivered.
@@ -1035,18 +1033,9 @@ export default function BookPage() {
             package_height_cm: deliveryAmount(deliveryDetails.package_height_cm, 'measure'),
             client_accompanies: deliveryDetails.client_accompanies,
             delivery_vehicle_type: serviceTypeToVehicleType(deliveryVehicle) ?? undefined,
-          });
-        } catch (deliveryErr) {
-          try {
-            // cancelRide(rideId, _userId?, reason?) — the reason is the 3rd arg;
-            // passing it 2nd dropped it into the ignored userId slot (p_reason=null).
-            await rideService.cancelRide(ride.id, undefined, 'delivery_details_failed');
-          } catch { /* best-effort cleanup */ }
-          console.error('[Book] delivery details failed — ride cancelled:', deliveryErr);
-          setError(t('book.delivery_details_failed', { defaultValue: 'No se pudieron guardar los detalles del envío. Intenta de nuevo.' }));
-          return;
-        }
-      }
+          },
+        }),
+      });
 
       // Like the app (useRide.ts): counted once the ride is booked, its delivery
       // details included, and a delivery as 'mensajeria', not its vehicle.
@@ -1064,7 +1053,16 @@ export default function BookPage() {
       console.error('[Book] createRide failed:', err);
       const msg = err instanceof Error ? err.message : String(err);
 
-      if ((err as { code?: string } | null)?.code === 'MOTO_DEPORTIVA_UNAVAILABLE') {
+      const code = (err as { code?: string } | null)?.code;
+      if (code === 'DELIVERY_DETAILS_INVALID') {
+        // The package details were refused (TG-117): nothing was created, and
+        // the rider reads what to fix in the page's language.
+        setError(deliveryDetailsErrorText(err, (key, options) => t(key, options)));
+      } else if (code === 'DELIVERY_DETAILS_FAILED' || code === 'DELIVERY_DETAILS_ORPHANED') {
+        // The two-request fallback (no 00733): the details were not saved and
+        // the ride was cancelled, or not.
+        setError(t('book.delivery_details_failed', { defaultValue: 'No se pudieron guardar los detalles del envío. Intenta de nuevo.' }));
+      } else if (code === 'MOTO_DEPORTIVA_UNAVAILABLE') {
         setError(msg);
         void motoDeportivaService.getStatus().then((st) => refreshMotoDeportivaStatus(st));
       } else if (msg.includes('Not authenticated') || msg.includes('Missing')) {
@@ -1711,7 +1709,7 @@ export default function BookPage() {
                 {/* Instructions */}
                 <div>
                   <label htmlFor="delivery-instructions" style={labelStyle}>Instrucciones especiales</label>
-                  <input id="delivery-instructions" type="text" value={deliveryDetails.special_instructions}
+                  <input id="delivery-instructions" type="text" value={deliveryDetails.special_instructions} maxLength={DELIVERY_MAX_INSTRUCTIONS}
                     onChange={(e) => setDeliveryDetails(d => ({ ...d, special_instructions: e.target.value }))}
                     placeholder="Ej: Tocar timbre, preguntar por Juan..."
                     style={{ ...inputBase, border: '1px solid var(--border)' }}

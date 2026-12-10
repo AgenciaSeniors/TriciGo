@@ -126,8 +126,8 @@ export type { AnnouncementCtaAction, AnnouncementCtaTarget } from './announcemen
 export { translateNetopiaError } from './netopia-errors';
 export { deliveryVehicleToSlug, isCargoRide, isPackageCompatible, deliveryVehicleOptions, DELIVERY_VEHICLE_TYPES, PACKAGE_CATEGORY_LABELS, INCOMPATIBILITY_REASON_LABELS } from './delivery';
 export type { PackageSpecs, VehicleCargoCapabilities, CompatibilityResult, DeliveryVehicleOption } from './delivery';
-export { isValidRecipientPhone, normalizeRecipientPhone, deliveryFormProblems, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME } from './deliveryForm';
-export type { DeliveryFormFields, DeliveryFormField, DeliveryFormProblem } from './deliveryForm';
+export { isValidRecipientPhone, normalizeRecipientPhone, deliveryFormProblems, deliveryAmount, deliveryDetailsErrorText, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS } from './deliveryForm';
+export type { DeliveryFormFields, DeliveryFormField, DeliveryFormProblem, DeliveryDetailsTextField } from './deliveryForm';
 export { logger, setLogContext, clearLogContext } from './logger';
 // Crash-proof star-rating formatter (rating_avg can be null for new accounts).
 export { formatRating } from './rating';

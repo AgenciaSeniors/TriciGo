@@ -327,6 +327,7 @@
     "delivery_name_too_long": "El nombre puede tener hasta {{max}} caracteres.",
     "delivery_description_too_long": "La descripción puede tener hasta {{max}} caracteres.",
     "delivery_measures_invalid": "Las medidas tienen que ser números mayores que 0.",
+    "delivery_details_failed": "No se pudieron guardar los detalles del envío. Intenta de nuevo.",
     "category_documentos": "Documentos",
     "category_comida": "Comida",
     "category_paquete_pequeno": "Paquete pequeño",
