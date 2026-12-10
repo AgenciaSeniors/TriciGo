@@ -7,36 +7,25 @@ import { getSupabaseClient, recurringRideService, useFeatureFlag } from '@tricig
 import { useTranslation } from '@tricigo/i18n';
 import type { RecurringRide, ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { WebEmptyState } from '@/components/WebEmptyState';
 import { AddressAutocomplete } from '@/components/AddressAutocomplete';
-import { cubaTimeZone } from '@tricigo/utils';
+import { formatProfileDate } from '@/lib/profileDate';
 import { redirectToLogin } from '@/lib/loginReturn';
 
 // Mirrors the mobile CreateRecurringRideSheet: the recurring booking only
 // offers the 3 base ride services (no confort/mensajería) and the 2
 // payment methods the dispatcher can charge unattended.
-const SERVICE_TYPES: { slug: ServiceTypeSlug; icon: string; label: string }[] = [
-  { slug: 'triciclo_basico', icon: '🛺', label: 'Triciclo' },
-  { slug: 'moto_standard', icon: '🏍️', label: 'Moto' },
-  { slug: 'auto_standard', icon: '🚗', label: 'Auto' },
+const SERVICE_TYPES: { slug: ServiceTypeSlug; icon: string; labelKey: string }[] = [
+  { slug: 'triciclo_basico', icon: '🛺', labelKey: 'web.recurring_service_triciclo_basico' },
+  { slug: 'moto_standard', icon: '🏍️', labelKey: 'web.recurring_service_moto_standard' },
+  { slug: 'auto_standard', icon: '🚗', labelKey: 'web.recurring_service_auto_standard' },
 ];
 
-const PAYMENT_METHODS: { key: PaymentMethod; icon: string; label: string }[] = [
-  { key: 'tricicoin', icon: '👛', label: 'TriciCoin' },
-  { key: 'cash', icon: '💵', label: 'Efectivo' },
+const PAYMENT_METHODS: { key: PaymentMethod; icon: string; labelKey: string }[] = [
+  { key: 'tricicoin', icon: '👛', labelKey: 'profile.payment_tricicoin' },
+  { key: 'cash', icon: '💵', labelKey: 'profile.payment_cash' },
 ];
-
-// ISO days: 1=Mon..7=Sun (same convention as recurring_rides.days_of_week).
-const DAY_LABELS = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
-
-function formatNextOccurrence(dateStr: string | null): string {
-  if (!dateStr) return '—';
-  return new Date(dateStr).toLocaleDateString('es-CU', {
-    weekday: 'short', month: 'short', day: 'numeric',
-    hour: '2-digit', minute: '2-digit',
-    timeZone: cubaTimeZone(dateStr),
-  });
-}
 
 interface FormState {
   pickupAddress: string;
@@ -68,7 +57,18 @@ const fieldLabelStyle: React.CSSProperties = {
 };
 
 export default function RecurringRidesPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const { shownAddress } = useShownAddress();
+  // ISO days: 1=Mon..7=Sun (same convention as recurring_rides.days_of_week).
+  const dayLabels = t('web.recurring_day_initials').split(',');
+  const serviceLabel = (slug: string) => {
+    const service = SERVICE_TYPES.find((s) => s.slug === slug);
+    return service ? t(service.labelKey) : slug;
+  };
+  const paymentLabel = (key: string) => {
+    const method = PAYMENT_METHODS.find((p) => p.key === key);
+    return method ? t(method.labelKey) : key;
+  };
   const router = useRouter();
   const enabled = useFeatureFlag('recurring_rides_enabled');
   const mapboxToken = process.env.NEXT_PUBLIC_MAPBOX_TOKEN || '';
@@ -208,7 +208,7 @@ export default function RecurringRidesPage() {
   if (authLoading) {
     return (
       <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
-        <p style={{ color: 'var(--text-tertiary)' }}>{t('common.loading', { defaultValue: 'Cargando...' })}</p>
+        <p style={{ color: 'var(--text-tertiary)' }}>{t('loading', { defaultValue: 'Cargando...' })}</p>
       </div>
     );
   }
@@ -249,7 +249,7 @@ export default function RecurringRidesPage() {
             <div style={{ background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.3)', borderRadius: '0.75rem', padding: '1rem', marginBottom: '1rem' }}>
               <p style={{ color: '#c53030', margin: 0, fontSize: '0.9rem' }}>{error}</p>
               <button onClick={() => { setError(null); setLoading(true); loadRides(); }} style={{ marginTop: '0.5rem', color: 'var(--primary)', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: '0.85rem' }}>
-                {t('common.retry', { defaultValue: 'Reintentar' })}
+                {t('retry', { defaultValue: 'Reintentar' })}
               </button>
             </div>
           )}
@@ -275,10 +275,10 @@ export default function RecurringRidesPage() {
                   <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '0.75rem' }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <p style={{ margin: 0, fontSize: '0.92rem', fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {ride.pickup_address}
+                        {shownAddress(ride.pickup_address)}
                       </p>
                       <p style={{ margin: '0.2rem 0 0', fontSize: '0.85rem', color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        → {ride.dropoff_address}
+                        → {shownAddress(ride.dropoff_address)}
                       </p>
                     </div>
                     <span style={{
@@ -294,7 +294,7 @@ export default function RecurringRidesPage() {
 
                   {/* Days + time */}
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', marginTop: '0.75rem', flexWrap: 'wrap' }}>
-                    {DAY_LABELS.map((label, i) => {
+                    {dayLabels.map((label, i) => {
                       const active = ride.days_of_week.includes(i + 1);
                       return (
                         <span key={i} style={{
@@ -314,11 +314,13 @@ export default function RecurringRidesPage() {
 
                   {/* Service + payment + next */}
                   <p style={{ margin: '0.6rem 0 0', fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>
-                    {SERVICE_TYPES.find((s) => s.slug === ride.service_type)?.label ?? ride.service_type}
+                    {serviceLabel(ride.service_type)}
                     {' · '}
-                    {PAYMENT_METHODS.find((p) => p.key === ride.payment_method)?.label ?? ride.payment_method}
+                    {paymentLabel(ride.payment_method)}
                     {ride.next_occurrence_at && (
-                      <> · {t('web.recurring_next', { defaultValue: 'Próximo:' })} {formatNextOccurrence(ride.next_occurrence_at)}</>
+                      <> · {t('web.recurring_next', { defaultValue: 'Próximo:' })} {formatProfileDate(ride.next_occurrence_at, i18n.language, {
+                        weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+                      })}</>
                     )}
                   </p>
 
@@ -393,8 +395,8 @@ export default function RecurringRidesPage() {
                   mobile sheet, fixes the route once created). */}
               {editing ? (
                 <div style={{ marginBottom: '1rem', fontSize: '0.85rem', color: 'var(--text-secondary)', background: 'var(--bg-light)', borderRadius: '0.5rem', padding: '0.75rem' }}>
-                  <p style={{ margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{form.pickupAddress}</p>
-                  <p style={{ margin: '0.25rem 0 0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>→ {form.dropoffAddress}</p>
+                  <p style={{ margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shownAddress(form.pickupAddress)}</p>
+                  <p style={{ margin: '0.25rem 0 0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>→ {shownAddress(form.dropoffAddress)}</p>
                 </div>
               ) : (
                 <>
@@ -402,7 +404,7 @@ export default function RecurringRidesPage() {
                     <label style={fieldLabelStyle}>{t('web.recurring_pickup', { defaultValue: 'Origen' })}</label>
                     <AddressAutocomplete
                       placeholder={t('web.recurring_pickup_ph', { defaultValue: '¿Dónde te recogemos?' })}
-                      value={form.pickupAddress}
+                      value={shownAddress(form.pickupAddress)}
                       mapboxToken={mapboxToken}
                       onSelect={(r) => setForm((prev) => ({ ...prev, pickupAddress: r.address, pickupLat: r.latitude, pickupLng: r.longitude }))}
                       onClear={() => setForm((prev) => ({ ...prev, pickupAddress: '', pickupLat: null, pickupLng: null }))}
@@ -412,7 +414,7 @@ export default function RecurringRidesPage() {
                     <label style={fieldLabelStyle}>{t('web.recurring_dropoff', { defaultValue: 'Destino' })}</label>
                     <AddressAutocomplete
                       placeholder={t('web.recurring_dropoff_ph', { defaultValue: '¿A dónde vas?' })}
-                      value={form.dropoffAddress}
+                      value={shownAddress(form.dropoffAddress)}
                       mapboxToken={mapboxToken}
                       onSelect={(r) => setForm((prev) => ({ ...prev, dropoffAddress: r.address, dropoffLat: r.latitude, dropoffLng: r.longitude }))}
                       onClear={() => setForm((prev) => ({ ...prev, dropoffAddress: '', dropoffLat: null, dropoffLng: null }))}
@@ -425,7 +427,7 @@ export default function RecurringRidesPage() {
               <div style={{ marginBottom: '1rem' }}>
                 <label style={fieldLabelStyle}>{t('web.recurring_days', { defaultValue: 'Días de la semana' })}</label>
                 <div style={{ display: 'flex', gap: '0.4rem' }}>
-                  {DAY_LABELS.map((label, i) => {
+                  {dayLabels.map((label, i) => {
                     const day = i + 1;
                     const active = form.days.includes(day);
                     return (
@@ -463,7 +465,7 @@ export default function RecurringRidesPage() {
               <div style={{ marginBottom: '1rem' }}>
                 <label style={fieldLabelStyle}>{t('web.recurring_service', { defaultValue: 'Tipo de servicio' })}</label>
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
-                  {SERVICE_TYPES.map(({ slug, icon, label }) => {
+                  {SERVICE_TYPES.map(({ slug, icon, labelKey }) => {
                     const active = form.serviceType === slug;
                     return (
                       <button
@@ -478,7 +480,7 @@ export default function RecurringRidesPage() {
                           color: active ? 'var(--primary)' : 'var(--text-secondary)',
                         }}
                       >
-                        {icon} {label}
+                        {icon} {t(labelKey)}
                       </button>
                     );
                   })}
@@ -489,7 +491,7 @@ export default function RecurringRidesPage() {
               <div style={{ marginBottom: '1.25rem' }}>
                 <label style={fieldLabelStyle}>{t('web.recurring_payment', { defaultValue: 'Método de pago' })}</label>
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
-                  {PAYMENT_METHODS.map(({ key, icon, label }) => {
+                  {PAYMENT_METHODS.map(({ key, icon, labelKey }) => {
                     const active = form.paymentMethod === key;
                     return (
                       <button
@@ -504,7 +506,7 @@ export default function RecurringRidesPage() {
                           color: active ? 'var(--primary)' : 'var(--text-secondary)',
                         }}
                       >
-                        {icon} {label}
+                        {icon} {t(labelKey)}
                       </button>
                     );
                   })}
@@ -521,7 +523,7 @@ export default function RecurringRidesPage() {
                     border: '1px solid var(--border)', borderRadius: '0.5rem', fontSize: '0.9rem', fontWeight: 600, cursor: 'pointer',
                   }}
                 >
-                  {t('common.cancel', { defaultValue: 'Cancelar' })}
+                  {t('cancel', { defaultValue: 'Cancelar' })}
                 </button>
                 <button
                   onClick={handleSave}

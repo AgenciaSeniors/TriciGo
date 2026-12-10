@@ -12,8 +12,9 @@ import { useRouter } from 'next/navigation';
 import { rideService, announcementService, promotionService, partnerPlaceService, type ActivePromotion } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import type { Ride, PartnerPlace } from '@tricigo/types';
-import { announcementCtaWebHref, cubaTimeZone } from '@tricigo/utils';
+import { announcementCtaWebHref, cubaTimeZone, usableStoredAddress } from '@tricigo/utils';
 import type { LocationPreset } from '@tricigo/utils';
+import { useShownAddress } from '@/lib/useShownAddress';
 
 /** getRideHistoryFiltered returns the raw rides row: the geography columns
  *  (dropoff_location) arrive as opaque WKB hex STRINGS, not {lat,lng} —
@@ -51,6 +52,7 @@ export function HomeDashboard({ userId, onRebook, onApplyPromo }: {
 }) {
   const router = useRouter();
   const { t } = useTranslation('web');
+  const { shownAddress } = useShownAddress();
   const [lastRide, setLastRide] = useState<RawHistoryRide | null>(null);
   const [promos, setPromos] = useState<ActivePromotion[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
@@ -123,6 +125,7 @@ export function HomeDashboard({ userId, onRebook, onApplyPromo }: {
   // Nothing to show → render nothing (no empty chrome).
   if (!lastRide && promos.length === 0 && announcements.length === 0
       && places.length === 0) return null;
+  const lastDropoff = shownAddress(lastRide?.dropoff_address);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', marginTop: '1.75rem' }}>
@@ -133,8 +136,9 @@ export function HomeDashboard({ userId, onRebook, onApplyPromo }: {
           <button
             type="button"
             onClick={() => onRebook({
-              label: lastRide.dropoff_address,
-              address: lastRide.dropoff_address,
+              label: lastDropoff,
+              // TG-105: a ride of before may carry a Plus code; send what the server resolves.
+              address: usableStoredAddress(lastRide.dropoff_address, { latitude: lastRide.dropoff_lat as number, longitude: lastRide.dropoff_lng as number }),
               // dropoff_location on the raw history row is a WKB hex string —
               // the numeric trigger-synced columns are the real coords.
               latitude: lastRide.dropoff_lat as number,
@@ -149,7 +153,7 @@ export function HomeDashboard({ userId, onRebook, onApplyPromo }: {
             <span style={{ fontSize: '1.2rem' }}>🔁</span>
             <span style={{ flex: 1, minWidth: 0 }}>
               <span style={{ display: 'block', fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {lastRide.dropoff_address}
+                {lastDropoff}
               </span>
               <span style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>
                 {t('home.dashboard_rebook', { defaultValue: 'Pedir de nuevo' })}
@@ -199,7 +203,6 @@ export function HomeDashboard({ userId, onRebook, onApplyPromo }: {
                   }}>
                     {t('home.partner_discount_badge', {
                       pct: Math.round(p.discount_percent),
-                      defaultValue: `-${Math.round(p.discount_percent)}% en tu viaje`,
                     })}
                   </span>
                   <strong style={{ display: 'block', fontSize: '0.95rem', marginTop: '0.45rem', color: 'var(--text-primary)' }}>
@@ -251,7 +254,7 @@ export function HomeDashboard({ userId, onRebook, onApplyPromo }: {
                   // /book, right below the form). Was wrongly routing to
                   // /profile/referral — same class of bug the mobile home fixed.
                   onClick={() => onApplyPromo(p.code)}
-                  aria-label={t('home.dashboard_promo_aria', { code: p.code, headline, defaultValue: `Promo ${p.code}: ${headline}` })}
+                  aria-label={t('home.dashboard_promo_aria', { code: p.code, headline })}
                   style={{
                     flex: '0 0 auto', width: 200, textAlign: 'left', cursor: 'pointer',
                     padding: '0.85rem', borderRadius: '0.85rem',
@@ -266,7 +269,7 @@ export function HomeDashboard({ userId, onRebook, onApplyPromo }: {
                   </span>
                   {expiry && (
                     <span style={{ display: 'block', fontSize: '0.72rem', color: 'var(--text-tertiary)', marginTop: 2 }}>
-                      {t('home.dashboard_promo_until', { expiry, defaultValue: `Hasta ${expiry}` })}
+                      {t('home.dashboard_promo_until', { expiry })}
                     </span>
                   )}
                 </button>

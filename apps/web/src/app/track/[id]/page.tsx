@@ -6,7 +6,7 @@ import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n';
 import { AppError, getSupabaseClient, rideService, deliveryService, reviewService, nearbyService, trustedContactService, incidentService, notificationService, useFeatureFlag } from '@tricigo/api';
-import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback } from '@tricigo/utils';
+import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, rideCharge, riderChargedTotal, shouldOfferMotoFallback } from '@tricigo/utils';
 import type { RideWithDriver, RideStatus, Waypoint } from '@tricigo/types';
 import { useDriverPosition } from '../../../hooks/useDriverPosition';
 import { useRiderLocationSharing } from '../../../hooks/useRiderLocationSharing';
@@ -16,6 +16,7 @@ import { useUnreadChatCount } from '../../../hooks/useUnreadChatCount';
 import { useTripProgress } from '../../../hooks/useTripProgress';
 import { fetchRoute } from '../../../services/geoService';
 import { TipFlow } from '../../../components/TipFlow';
+import { trackRideCanceled, trackRideRated } from '../../../lib/rideEvents';
 import { AddressAutocomplete } from '../../../components/AddressAutocomplete';
 import { FareSplitCard } from './FareSplitCard';
 import { SupportHelpCard } from './SupportHelpCard';
@@ -26,6 +27,7 @@ import { TripShareStatus } from './TripShareStatus';
 import { useTripShare } from '../../../hooks/useTripShare';
 import { createShareReadGuard, keepShareToken, withoutShareToken } from '../../../lib/rideShare';
 import { redirectToLogin } from '@/lib/loginReturn';
+import { useShownAddress } from '@/lib/useShownAddress';
 import './track.css';
 
 // Categorized rating tag keys — mirror the mobile RideCompleteView fallback
@@ -53,12 +55,13 @@ const RATING_TAG_LABELS_ES: Record<string, string> = {
 };
 
 // Inline "hace X" formatter (parity con formatTimeAgo de @tricigo/utils, que
-// no está re-exportado del index del paquete). Usado por el banner "Visto hace X".
-function formatTimeAgo(timestampMs: number): string {
+// no está re-exportado del index del paquete). Usado por el banner "Visto hace X",
+// que lo mete en un texto traducido: va traducido también (TG-92).
+function formatTimeAgo(timestampMs: number, t: (key: string, options?: Record<string, unknown>) => string): string {
   const diffMin = Math.floor((Date.now() - timestampMs) / 60000);
-  if (diffMin < 1) return 'ahora';
-  if (diffMin < 60) return `hace ${diffMin} min`;
-  return `hace ${Math.floor(diffMin / 60)}h`;
+  if (diffMin < 1) return t('web:track.seen_now', { defaultValue: 'ahora' });
+  if (diffMin < 60) return t('web:track.seen_minutes_ago', { minutes: diffMin, defaultValue: 'hace {{minutes}} min' });
+  return t('web:track.seen_hours_ago', { hours: Math.floor(diffMin / 60), defaultValue: 'hace {{hours}}h' });
 }
 
 const TrackingMap = dynamic(() => import('../TrackingMap'), {
@@ -170,6 +173,7 @@ function StatusStepper({ steps, currentIdx }: { steps: { key: string; label: str
 /* ── Main Page ── */
 export default function TrackRidePage() {
   const { t } = useTranslation('web');
+  const { shownAddress } = useShownAddress();
   const params = useParams();
   const router = useRouter();
   const rideId = params.id as string;
@@ -341,6 +345,7 @@ export default function TrackRidePage() {
         tags: categorizedRatingsEnabled && reviewTags.length > 0 ? reviewTags : undefined,
       });
       setReviewSubmitted(true);
+      trackRideRated(rideId, rating);
     } catch (err) {
       console.error('Review submission failed:', err);
     } finally {
@@ -491,7 +496,7 @@ export default function TrackRidePage() {
     const win = typeof window !== 'undefined' ? window.open('', '_blank') : null;
     try {
       const data = await rideService.getReceiptData(rideId, 'passenger');
-      const html = generateReceiptHTML(data);
+      const html = generateReceiptHTML({ ...data, pickupAddress: shownAddress(data.pickupAddress), dropoffAddress: shownAddress(data.dropoffAddress) });
       if (win) {
         win.document.open();
         win.document.write(html);
@@ -799,6 +804,8 @@ export default function TrackRidePage() {
   const cancelReason = isCanceled ? cancellationReasonText(ride.cancellation_reason, t, ride) : null;
   const isDisputed = ride.status === 'disputed';
   const isTerminal = isCanceled || isDisputed || ride.status === 'completed';
+  // TG-123: "final" only for a ride that was charged.
+  const charge = rideCharge(ride);
 
   const pickupLat = typeof ride.pickup_location === 'object' ? ride.pickup_location.latitude : 0;
   const pickupLng = typeof ride.pickup_location === 'object' ? ride.pickup_location.longitude : 0;
@@ -878,7 +885,7 @@ export default function TrackRidePage() {
                 animation: (searchingDrivers.length === 0 && nearbyVehicles.length === 0) ? 'searchPulse 1.5s ease-in-out infinite' : 'none',
               }} />
               {searchingDrivers.length > 0
-                ? t('track.drivers_reviewing', { defaultValue: `${searchingDrivers.length} conductor${searchingDrivers.length > 1 ? 'es' : ''} revisando tu solicitud` })
+                ? t('track.drivers_reviewing', { count: searchingDrivers.length })
                 : searchRound > 0
                   ? t('track.search_expanding', { defaultValue: 'Ampliando la búsqueda…' })
                   : nearbyVehicles.length > 0
@@ -972,7 +979,8 @@ export default function TrackRidePage() {
                 onClick={async () => {
                   setSwitchingToMoto(true);
                   try {
-                    await rideService.cancelRide(rideId, userId ?? undefined, 'moto_deportiva_fallback');
+                    const canceled = await rideService.cancelRide(rideId, userId ?? undefined, 'moto_deportiva_fallback');
+                    trackRideCanceled(rideId, 'moto_deportiva_fallback', canceled?.ratingImpact);
                   } catch (err) {
                     // Already closed server-side is fine; any other failure keeps the
                     // rider here (the ride may still be searching) and says so.
@@ -1102,9 +1110,8 @@ export default function TrackRidePage() {
               </div>
               <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', margin: '0 0 0.75rem' }}>
                 {t('track.gps_check_body', {
-                  driverName: ride.driver_name ?? 'Tu conductor',
+                  driverName: ride.driver_name ?? t('track.your_driver', { defaultValue: 'Tu conductor' }),
                   distance: ride.gps_check_distance_m ?? '?',
-                  defaultValue: `${ride.driver_name ?? 'Tu conductor'} dice que llegó (${ride.gps_check_distance_m ?? '?'}m según su GPS). Confirma si lo ves cerca.`,
                 })}
               </p>
               <div style={{ display: 'flex', gap: '0.5rem' }}>
@@ -1142,7 +1149,7 @@ export default function TrackRidePage() {
                 </span>
                 {driverPos.position && (driverStuck || driverPos.isStale) && (
                   <span style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)' }}>
-                    {t('track.last_seen', { time: formatTimeAgo(driverPos.position.recordedAt), defaultValue: 'Visto {{time}}' })}
+                    {t('track.last_seen', { time: formatTimeAgo(driverPos.position.recordedAt, t), defaultValue: 'Visto {{time}}' })}
                   </span>
                 )}
               </div>
@@ -1310,11 +1317,11 @@ export default function TrackRidePage() {
               <div className="track-route-addresses">
                 <div>
                   <div className="track-route-label">{t('track.from', { defaultValue: 'Desde' })}</div>
-                  <div className="track-route-address">{ride.pickup_address}</div>
+                  <div className="track-route-address">{shownAddress(ride.pickup_address)}</div>
                 </div>
                 <div>
                   <div className="track-route-label">{t('track.to', { defaultValue: 'Hasta' })}</div>
-                  <div className="track-route-address">{ride.dropoff_address}</div>
+                  <div className="track-route-address">{shownAddress(ride.dropoff_address)}</div>
                 </div>
               </div>
             </div>
@@ -1345,7 +1352,7 @@ export default function TrackRidePage() {
                           {done ? <IconCheck /> : idx + 1}
                         </span>
                         <span style={{ flex: 1, fontSize: '0.82rem', color: done ? 'var(--text-tertiary)' : 'var(--text-primary)', textDecoration: done ? 'line-through' : 'none' }}>
-                          {wp.address}
+                          {shownAddress(wp.address)}
                         </span>
                         {current && (
                           <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--primary, #FF4D00)' }}>{t('track.stop_current', { defaultValue: 'Actual' })}</span>
@@ -1544,18 +1551,19 @@ export default function TrackRidePage() {
           <div className="track-card">
             <div className="track-fare">
               <span className="track-fare-label">
-                {isTerminal ? t('track.final_fare', { defaultValue: 'Tarifa final' }) : t('track.estimated_fare', { defaultValue: 'Tarifa estimada' })}
+                {charge.kind === 'not_charged' ? t('common:ride_charge.not_charged')
+                  : charge.kind === 'cancellation_fee' ? t('common:ride_charge.cancellation_fee')
+                  : charge.kind === 'charged' ? t('track.final_fare', { defaultValue: 'Tarifa final' })
+                  : t('track.estimated_fare', { defaultValue: 'Tarifa estimada' })}
               </span>
-              <span className="track-fare-amount">
-                {/* riderChargedTotal sums the tip back in: add_tip only bumps
-                    tip_amount, never final_fare_cup, so the raw column understates
-                    the real debit once a tip is left (parity with rides/[id]). */}
-                {formatCUP(riderChargedTotal(ride))}
-              </span>
+              {/* The charged amount includes the tip (parity with rides/[id]). */}
+              {charge.kind !== 'not_charged' && (
+                <span className="track-fare-amount">{formatCUP(charge.cup)}</span>
+              )}
             </div>
             {/* Descuento aplicado (promo y/o compartir viaje) — parity con
                 RideCompleteView ("Descuento aplicado: -$X"). */}
-            {(ride.discount_amount_cup ?? 0) > 0 && (
+            {!isCanceled && (ride.discount_amount_cup ?? 0) > 0 && (
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
                 <span style={{ fontSize: '0.82rem', color: '#16a34a', fontWeight: 600 }}>
                   {t('track.discount_applied', { defaultValue: 'Descuento aplicado' })}
@@ -1566,8 +1574,9 @@ export default function TrackRidePage() {
               </div>
             )}
             {/* Pago mixto: desglose billetera/efectivo (parity con RideCompleteView).
-                wallet_amount_cup / cash_amount_cup los computa complete_ride_and_pay. */}
-            {ride.payment_method === 'mixed' && (
+                wallet_amount_cup / cash_amount_cup los computa complete_ride_and_pay,
+                así que antes del cobro no hay nada que repartir. */}
+            {charge.kind === 'charged' && ride.payment_method === 'mixed' && (
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
                 <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
                   {t('track.paid_mixed_label', { defaultValue: 'Pago mixto' })}
@@ -1576,7 +1585,6 @@ export default function TrackRidePage() {
                   {t('track.paid_mixed_value', {
                     wallet: formatCUP(ride.wallet_amount_cup ?? 0),
                     cash: formatCUP(ride.cash_amount_cup ?? 0),
-                    defaultValue: `${formatCUP(ride.wallet_amount_cup ?? 0)} TriciCoin + ${formatCUP(ride.cash_amount_cup ?? 0)} efectivo`,
                   })}
                 </span>
               </div>
@@ -1713,7 +1721,7 @@ export default function TrackRidePage() {
                         confirmMsg = t('track.cancel_confirm', { defaultValue: '¿Seguro que quieres cancelar este viaje?' });
                       } else if (impact.rating_penalized) {
                         confirmMsg = typeof impact.stars_after === 'number'
-                          ? t('track.cancel_confirm_rating', { defaultValue: `Cancelar ahora baja tu calificación a ★${impact.stars_after.toFixed(1)}. ¿Continuar?` })
+                          ? t('track.cancel_confirm_rating', { stars: impact.stars_after.toFixed(1) })
                           : t('track.cancel_confirm_rating_generic', { defaultValue: 'Cancelar ahora baja tu calificación. ¿Continuar?' });
                       }
                     } catch {
@@ -1722,7 +1730,8 @@ export default function TrackRidePage() {
                     if (!confirm(confirmMsg)) return;
                     setCanceling(true);
                     try {
-                      await rideService.cancelRide(rideId, userId ?? undefined, 'rider_canceled');
+                      const canceled = await rideService.cancelRide(rideId, userId ?? undefined, 'rider_canceled');
+                      trackRideCanceled(rideId, 'rider_canceled', canceled?.ratingImpact);
                     } catch {
                       // Surface the failure — a silent catch left the user
                       // guessing whether the trip was canceled or not.
@@ -1811,7 +1820,6 @@ export default function TrackRidePage() {
                           showSosToast(
                             t('track.sos_contacts_notified', {
                               count: res.contacts_notified,
-                              defaultValue: `${res.contacts_notified} contactos avisados por SMS`,
                             }),
                             '#16a34a',
                           );
@@ -1880,7 +1888,7 @@ export default function TrackRidePage() {
               {t('track.confirm_stop_title', { defaultValue: '¿Agregar esta parada?' })}
             </h3>
             <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: '0 0 14px', overflow: 'hidden', textOverflow: 'ellipsis', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>
-              {pendingStop.address}
+              {shownAddress(pendingStop.address)}
             </p>
             {pendingStop.estimateFailed ? (
               <div style={{ background: 'var(--bg-light)', borderRadius: 12, padding: 14, marginBottom: 14 }}>

@@ -265,7 +265,7 @@ export default function DriverSettingsScreen() {
           'Dejarás de recibir ofertas de viaje cuando la app no esté en pantalla, y la app podría desconectarte sin que te des cuenta.',
       }),
       [
-        { text: t('common.cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
+        { text: t('cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
         {
           text: t('profile.notif_off_confirm_action', { defaultValue: 'Apagar' }),
           style: 'destructive',
@@ -373,7 +373,7 @@ export default function DriverSettingsScreen() {
       revert();
       logger.warn('[DriverSettings] Failed to save matching preferences', { error: String(err) });
       Alert.alert(
-        t('common.error', { defaultValue: 'Error' }),
+        t('errors.generic_title', { defaultValue: 'Error' }),
         t('profile.prefs_save_failed', { defaultValue: 'No se pudo guardar. Intenta de nuevo.' }),
       );
     } finally {
@@ -442,7 +442,7 @@ export default function DriverSettingsScreen() {
         <ProfileScreenHeader
           title={t('profile.settings_title')}
           onBack={() => router.back()}
-          backAccessibilityLabel={t('common.back', { defaultValue: 'Volver' })}
+          backAccessibilityLabel={t('back', { defaultValue: 'Volver' })}
         />
 
         {/* ── Group 1: Pantalla ────────────────────────────────────────── */}
@@ -629,7 +629,7 @@ export default function DriverSettingsScreen() {
               value={
                 maxDistanceKm === null
                   ? t('profile.max_distance_none', { defaultValue: 'Sin límite' })
-                  : t('profile.max_distance_km', { km: maxDistanceKm, defaultValue: `${maxDistanceKm} km` })
+                  : t('profile.max_distance_km', { km: maxDistanceKm })
               }
               iconBg="warning"
               onPress={prefsSaving ? undefined : handleMaxDistanceChange}
@@ -643,7 +643,7 @@ export default function DriverSettingsScreen() {
               title={t('profile.accepts_long_trips', { defaultValue: 'Aceptar viajes largos' })}
               subtitle={t('profile.accepts_long_trips_desc', {
                 km: LONG_TRIP_KM,
-                defaultValue: `Si lo apagas, no vas a recibir viajes de más de ${LONG_TRIP_KM} km`,
+                defaultValue: 'Si lo apagas, no vas a recibir viajes de más de {{km}} km',
               })}
               right={
                 <Switch

@@ -136,7 +136,7 @@ function WebProfileScreen() {
             </View>
           </View>
           <View className="flex-1">
-            <Text variant="h4">{user?.full_name ?? t('common.no_name', { defaultValue: 'Sin nombre' })}</Text>
+            <Text variant="h4">{user?.full_name ?? t('no_name', { defaultValue: 'Sin nombre' })}</Text>
             <Text variant="caption" color="secondary">{realEmail(user?.email) ?? user?.phone ?? ''}</Text>
           </View>
         </Card>

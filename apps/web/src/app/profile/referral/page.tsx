@@ -3,8 +3,9 @@
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useTranslation } from '@tricigo/i18n';
-import { getSupabaseClient, referralService, walletService } from '@tricigo/api';
-import { getErrorMessage, cubaTimeZone } from '@tricigo/utils';
+import { getSupabaseClient, referralService, REFERRAL_ERROR_MESSAGES, walletService } from '@tricigo/api';
+import { getErrorMessage } from '@tricigo/utils';
+import { formatProfileDate } from '@/lib/profileDate';
 import type { Referral } from '@tricigo/types';
 
 const STATUS_BADGE: Record<Referral['status'], { bg: string; color: string; key: string; defaultLabel: string }> = {
@@ -25,15 +26,17 @@ const STATUS_BADGE: Record<Referral['status'], { bg: string; color: string; key:
   },
 };
 
-function formatShortDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('es-CU', {
-    day: 'numeric', month: 'short', year: 'numeric',
-    timeZone: cubaTimeZone(iso),
-  });
+/** "Ana Pérez" as "Ana P.": enough to recognise a friend. */
+function shortName(fullName: string | undefined): string | null {
+  const [first, second] = (fullName ?? '').trim().split(/\s+/);
+  if (!first) return null;
+  return second ? `${first} ${second[0]!.toUpperCase()}.` : first;
 }
 
 export default function ReferralPage() {
-  const { t } = useTranslation('web');
+  // The web.referral_* keys live in common.json: read from 'web' none was found
+  // and English and Portuguese showed the Spanish fallbacks (TG-136).
+  const { t, i18n } = useTranslation('common');
   const [userId, setUserId] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
 
@@ -45,6 +48,7 @@ export default function ReferralPage() {
   // unusable. Switching to the service unifies with mobile.
   const [myCode, setMyCode] = useState('');
   const [referrals, setReferrals] = useState<Referral[]>([]);
+  const [names, setNames] = useState<Record<string, string>>({});
   const [hasBeenReferred, setHasBeenReferred] = useState(false);
   const [dataLoading, setDataLoading] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
@@ -84,6 +88,8 @@ export default function ReferralPage() {
       ]);
       setMyCode(code);
       setReferrals(history);
+      // Names arrive after the list; without them each row says "Persona invitada".
+      void referralService.getInvitedNames(history.map((r) => r.referee_id)).then(setNames);
       setHasBeenReferred(referred);
       const parsedBonus = bonusRaw != null ? parseInt(bonusRaw, 10) : NaN;
       if (Number.isFinite(parsedBonus) && parsedBonus > 0) setBonusCup(parsedBonus);
@@ -133,7 +139,7 @@ export default function ReferralPage() {
     if (typeof navigator !== 'undefined' && 'share' in navigator) {
       try {
         await navigator.share({
-          title: t('web.referral_share_title', { defaultValue: 'TriciGo — invitación' }),
+          title: t('web.referral_share_title', { defaultValue: 'Invitación a TriciGo' }),
           text: t('web.referral_share_text', {
             defaultValue: 'Usa mi código {{code}} y descarga TriciGo: ',
             code: myCode,
@@ -162,7 +168,12 @@ export default function ReferralPage() {
       // and the input is hidden.
       await loadData(userId);
     } catch (err) {
-      setSubmitError(getErrorMessage(err));
+      const code = (err as { code?: string } | null)?.code;
+      setSubmitError(
+        code && code in REFERRAL_ERROR_MESSAGES
+          ? t(`profile.${code.toLowerCase().replace('referral_', 'referral_error_')}`)
+          : getErrorMessage(err),
+      );
     } finally {
       setSubmitting(false);
     }
@@ -195,7 +206,7 @@ export default function ReferralPage() {
     <main style={{ maxWidth: 480, margin: '0 auto', padding: '2rem 1rem', background: 'var(--bg-card)', minHeight: '100vh' }}>
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'center', marginBottom: '2rem' }}>
-        <Link href="/profile" aria-label={t('web.back', { defaultValue: 'Volver' })}
+        <Link href="/profile" aria-label={t('back')}
           style={{ color: 'var(--text-primary)', textDecoration: 'none', marginRight: '1rem' }}>
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <polyline points="15 18 9 12 15 6" />
@@ -280,6 +291,9 @@ export default function ReferralPage() {
             </p>
           )}
         </div>
+        <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0.5rem 0 0', textAlign: 'center' }}>
+          {t('web.referral_same_as_gift')}
+        </p>
       </div>
 
       {/* Share Link + actions */}
@@ -437,7 +451,7 @@ export default function ReferralPage() {
       {!dataLoading && referrals.length > 0 && (
         <section style={{ marginBottom: '2rem' }}>
           <h2 style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.75rem' }}>
-            {t('web.referral_history_title', { defaultValue: 'Mis referidos' })}
+            {t('web.referral_history_title', { defaultValue: 'A quién invitaste' })}
           </h2>
           <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
             {referrals.map((r) => {
@@ -462,14 +476,13 @@ export default function ReferralPage() {
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
                       whiteSpace: 'nowrap',
-                      fontFamily: 'monospace',
                     }}>
-                      {r.code}
+                      {shortName(names[r.referee_id]) ?? t('web.referral_guest')}
                     </p>
                     <p style={{ margin: '2px 0 0', fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
-                      {formatShortDate(r.created_at)}
+                      {formatProfileDate(r.created_at, i18n.language)}
                       {r.status === 'rewarded' && r.rewarded_at && (
-                        <> · {t('web.referral_rewarded_on', { defaultValue: 'Premiado' })} {formatShortDate(r.rewarded_at)}</>
+                        <> · {t('web.referral_rewarded_on', { defaultValue: 'Premiado' })} {formatProfileDate(r.rewarded_at, i18n.language)}</>
                       )}
                     </p>
                   </div>

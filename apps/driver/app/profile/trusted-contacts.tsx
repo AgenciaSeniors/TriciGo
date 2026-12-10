@@ -102,7 +102,7 @@ export default function TrustedContactsScreen() {
           <ProfileScreenHeader
             title={t('trusted_contacts.title')}
             onBack={() => router.back()}
-            backAccessibilityLabel={t('common.back', { defaultValue: 'Back' })}
+            backAccessibilityLabel={t('back', { defaultValue: 'Volver' })}
             className="mb-4"
           />
 
