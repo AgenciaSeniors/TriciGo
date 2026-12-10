@@ -76,7 +76,10 @@
   --text: #111111;
   --text-primary: #1a1a1a;
   --text-secondary: #666;
-  --text-tertiary: #999;
+  /* TG-57: #999 gave 2.5-2.85:1 on the light backgrounds. #6c6c6c is the
+     lightest gray with 4.5:1 on all of them (#fff, #fafafa, #f8f9fa, #f5f5f5,
+     #f0f0f0): 4.61-5.25:1. Checked in src/__tests__/textContrast.test.ts. */
+  --text-tertiary: #6c6c6c;
   --border: #e5e5e5;
   --border-light: #f0f0f0;
   --bg: #ffffff;
@@ -153,7 +156,9 @@
   --text: #f5f5f5;
   --text-primary: #f5f5f5;
   --text-secondary: #a0a0a0;
-  --text-tertiary: #666666;
+  /* TG-57: #666666 gave 2.58-3.36:1. #909090: 4.64-6.04:1 on #0d0d1a,
+     #1a1a2e and #252540 (src/__tests__/textContrast.test.ts). */
+  --text-tertiary: #909090;
   --border: #333333;
   --border-light: #222222;
   --bg: #0d0d1a;
@@ -192,7 +197,7 @@
     --text: #f5f5f5;
     --text-primary: #f5f5f5;
     --text-secondary: #a0a0a0;
-    --text-tertiary: #666666;
+    --text-tertiary: #909090;  /* TG-57, as [data-theme="dark"] */
     --border: #333333;
     --border-light: #222222;
     --bg: #0d0d1a;
@@ -692,6 +697,8 @@ body {
 .btn-store {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-width: 11rem;
   gap: 0.5rem;
   background: #111;
   color: #fff;
@@ -976,6 +983,7 @@ a.bento-tile:hover {
   transition: transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
 }
 .bento-btn--white {
+  border: 1px solid transparent;
   background: #fff;
   color: var(--primary);
 }
@@ -1100,6 +1108,54 @@ a.bento-tile:hover {
 
 .booking-cta-fixed {
   display: none;
+}
+
+.booking-map-canvas {
+  height: 420px;
+}
+
+/* Desktop: the map stays in view on the left, the form scrolls on the right. */
+@media (min-width: 1024px) {
+  .page-container.page-container--book {
+    max-width: 1160px;
+  }
+
+  .book-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 460px;
+    grid-template-rows: auto 1fr;
+    column-gap: 2rem;
+    align-items: start;
+  }
+
+  .book-map {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    position: sticky;
+    top: 80px;
+  }
+
+  .book-addresses,
+  .book-details {
+    grid-column: 2;
+    min-width: 0;
+  }
+
+  .booking-map-canvas {
+    height: calc(100vh - 290px);
+    min-height: 420px;
+  }
+}
+
+/* ── Ride detail: the rating card, only when there is something to rate ── */
+.ride-detail-rating:empty {
+  display: none;
+}
+.ride-detail-rating:not(:empty) {
+  padding: 1rem;
+  border: 1px solid var(--border-light);
+  border-radius: 0.75rem;
+  background: var(--bg-card);
 }
 
 /* ── Rides page — Premium ── */
@@ -1351,6 +1407,13 @@ a.bento-tile:hover {
   letter-spacing: -0.02em;
 }
 
+/* A ride that was not charged: no bold price (TG-123) */
+.ride-fare-note {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
 .ride-card-footer-right {
   display: flex;
   align-items: center;
@@ -1507,6 +1570,11 @@ a.bento-tile:hover {
   .booking-service-btn {
     flex: 0 0 auto;
     min-width: 110px;
+  }
+
+  /* Booking: the fixed bar below is the only request button on a phone */
+  .booking-cta-inline {
+    display: none;
   }
 
   /* Booking: fixed bottom CTA when estimate is shown */
@@ -1899,8 +1967,17 @@ a.bento-tile:hover {
   max-width: var(--max-width);
   margin: 0 auto;
   display: grid;
-  grid-template-columns: 2fr 1fr 1fr;
+  /* One column per block: brand, Links, Servicios, Legal. With three, Legal
+     dropped alone to a second row (TG-49; src/__tests__/footerGrid.test.tsx). */
+  grid-template-columns: 2fr 1fr 1fr 1fr;
   gap: var(--space-3xl);
+}
+
+/* Tablets and small laptops: a smaller gap, so the four columns fit. */
+@media (max-width: 1024px) {
+  .footer-grid {
+    gap: var(--space-xl);
+  }
 }
 
 .footer-brand-name {
@@ -2188,6 +2265,19 @@ html {
   color: var(--text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Read by screen readers and crawlers, not drawn. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
   white-space: nowrap;
 }
 

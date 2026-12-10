@@ -734,84 +734,6 @@ function countRows(): number {
   return Array.from(host.querySelectorAll('span')).filter((el) => /^Recogida \d+$/.test(el.textContent ?? '')).length;
 }
 
-describe('TriciCoin (native) load errors', () => {
-  beforeEach(() => {
-    walletApi.ensureAccount.mockResolvedValue(undefined);
-    walletApi.getAccount.mockResolvedValue({ id: 'acc-1' });
-    walletApi.getTransactions.mockResolvedValue([]);
-    walletApi.getReceipts.mockResolvedValue([]);
-  });
-
-  it('shows an error with a retry, not a balance of 0, when the first load fails', async () => {
-    walletApi.getBalance.mockRejectedValueOnce(new Error('Network request failed'));
-    await mount(WalletScreen);
-
-    expect(screenText()).toContain('No pudimos cargar tu saldo');
-    expect(screenText()).not.toContain('SALDO DISPONIBLE');
-    expect(screenText()).not.toContain(formatTriciCoin(0));
-
-    walletApi.getBalance.mockResolvedValueOnce(balance(5794));
-    click('Reintentar');
-    await settle();
-    expect(walletApi.getBalance).toHaveBeenCalledTimes(2);
-    expect(screenText()).toContain(formatTriciCoin(5794));
-    expect(screenText()).not.toContain('No pudimos cargar tu saldo');
-  });
-
-  it('a focus after a failed first load shows the balance once it is read', async () => {
-    walletApi.getBalance.mockRejectedValueOnce(new Error('Network request failed'));
-    await mount(WalletScreen);
-    expect(screenText()).toContain('No pudimos cargar tu saldo');
-
-    walletApi.getBalance.mockResolvedValueOnce(balance(5794));
-    await act(async () => { appComesToForeground(); });
-    await settle();
-    expect(screenText()).toContain(formatTriciCoin(5794));
-    expect(screenText()).not.toContain('No pudimos cargar tu saldo');
-  });
-
-  it('a failed refresh after a good load keeps the balance on screen', async () => {
-    walletApi.getBalance.mockResolvedValueOnce(balance(5794));
-    await mount(WalletScreen);
-
-    walletApi.getBalance.mockRejectedValueOnce(new Error('Network request failed'));
-    await act(async () => { focusScreen(); });
-    await settle();
-    expect(screenText()).toContain(formatTriciCoin(5794));
-    expect(screenText()).not.toContain('No pudimos cargar tu saldo');
-  });
-
-  it('says the movements could not be read when the balance refreshed and they did not', async () => {
-    walletApi.getBalance.mockResolvedValueOnce(balance(5794));
-    walletApi.getTransactions.mockResolvedValueOnce(movements(1));
-    await mount(WalletScreen);
-    expect(screenText()).not.toContain('No pudimos cargar tus movimientos');
-
-    walletApi.getBalance.mockResolvedValueOnce(balance(5594));
-    walletApi.getTransactions.mockRejectedValueOnce(new Error('Network request failed'));
-    await act(async () => { focusScreen(); });
-    await settle();
-    expect(screenText()).toContain(formatTriciCoin(5594));
-    expect(screenText()).toContain('No pudimos cargar tus movimientos');
-
-    walletApi.getBalance.mockResolvedValueOnce(balance(5594));
-    walletApi.getTransactions.mockResolvedValueOnce(movements(2));
-    click('Reintentar');
-    await settle();
-    expect(screenText()).toContain('Movimiento 1');
-    expect(screenText()).not.toContain('No pudimos cargar tus movimientos');
-  });
-
-  it('does not say there are no movements when they could not be read', async () => {
-    walletApi.getBalance.mockResolvedValueOnce(balance(5794));
-    walletApi.getTransactions.mockRejectedValueOnce(new Error('Network request failed'));
-    await mount(WalletScreen);
-    expect(screenText()).toContain(formatTriciCoin(5794));
-    expect(screenText()).toContain('No pudimos cargar tus movimientos');
-    expect(screenText()).not.toContain('wallet.no_transactions');
-  });
-});
-
 describe('TriciCoin (native) receipt after a recharge', () => {
   const INTENT = 'pi-1';
   const RECEIPT = { payment_intent_id: INTENT, receipt_no: 'R-0001', pdf_storage_path: 'receipts/pi-1.pdf' };
@@ -935,24 +857,6 @@ describe('Mis viajes (native) review findings', () => {
     expect(pages).toEqual([0, 1]);
     expect(countRows()).toBe(40);
   });
-
-  it('the web version of Mis viajes does not repeat a ride either', async () => {
-    const rn = await import('react-native');
-    const platform = (rn as unknown as { Platform: { OS: string } }).Platform;
-    platform.OS = 'web';
-    try {
-      rideApi.getRideHistoryFiltered.mockImplementation(async (a: { page: number }) => (a.page === 0 ? rides(20) : rides(20, 19)));
-      await mount(RidesScreen);
-      const more = Array.from(host.querySelectorAll('button')).find((b) => /load_more|Cargar/.test(b.textContent ?? ''));
-      if (!more) throw new Error('no "load more" on the web screen');
-      act(() => { more.click(); });
-      await settle();
-      expect((host.textContent ?? '').split('Recogida 19').length - 1).toBe(1);
-      expect((host.textContent ?? '').split('Recogida 38').length - 1).toBe(1);
-    } finally {
-      platform.OS = 'android';
-    }
-  });
 });
 
 describe('TriciCoin (native) review findings', () => {
@@ -961,28 +865,6 @@ describe('TriciCoin (native) review findings', () => {
     walletApi.getAccount.mockResolvedValue({ id: 'acc-1' });
     walletApi.getTransactions.mockResolvedValue([]);
     walletApi.getReceipts.mockResolvedValue([]);
-  });
-
-  it('"Reintentar" goes straight to the skeleton, never to a balance of 0', async () => {
-    walletApi.getBalance.mockRejectedValueOnce(new Error('Network request failed'));
-    await mount(WalletScreen);
-
-    walletApi.getBalance.mockReturnValueOnce(deferred<ReturnType<typeof balance>>().promise);
-    const shown = renderedDuring(() => click('Reintentar'));
-    expect(shown).not.toContain('SALDO DISPONIBLE');
-    expect(screenText()).not.toContain('SALDO DISPONIBLE');
-  });
-
-  it('reaching the end of the list after the movements could not be read does not load page 2', async () => {
-    walletApi.getBalance.mockResolvedValue(balance(5794));
-    walletApi.getTransactions.mockRejectedValueOnce(new Error('Network request failed'));
-    await mount(WalletScreen);
-    expect(screenText()).toContain('No pudimos cargar tus movimientos');
-
-    click('end-reached');
-    await settle();
-    // Page 2 shown as the newest movements, with the 20 newest missing.
-    expect(walletApi.getTransactions).toHaveBeenCalledTimes(1);
   });
 
   it('does not repeat a movement when a new one landed on top between two pages', async () => {

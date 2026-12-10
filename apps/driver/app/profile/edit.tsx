@@ -13,7 +13,7 @@ import { Card } from '@tricigo/ui/Card';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
-import { authService, driverService } from '@tricigo/api';
+import { authService, driverService, isSmsPausedError } from '@tricigo/api';
 import {
   isValidEmail,
   isValidCubanPhone,
@@ -274,8 +274,8 @@ export default function EditProfileScreen() {
         try {
           await authService.sendOTP(normalized);
           setOtpStep(true);
-        } catch {
-          Alert.alert('Error', t('errors.generic'));
+        } catch (err) {
+          Alert.alert('Error', isSmsPausedError(err) ? t('auth.sms_paused') : t('errors.generic'));
         } finally {
           setSendingOtp(false);
         }
@@ -495,7 +495,7 @@ export default function EditProfileScreen() {
               </View>
               <View className="px-3 py-1.5 rounded-full flex-row items-center gap-1" style={{ backgroundColor: midnightEmber.screen.bg.sunken }}>
                 <Ionicons name="people" size={12} color={midnightEmber.screen.text.tertiary} />
-                <Text variant="caption" color="primary">{vehicle.capacity} pasajeros</Text>
+                <Text variant="caption" color="primary">{td('onboarding.vehicle_capacity', { count: Number(vehicle.capacity) || 0, defaultValue: '{{count}} pasajeros' })}</Text>
               </View>
             </View>
 

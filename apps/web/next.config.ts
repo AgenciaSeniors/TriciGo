@@ -1,5 +1,5 @@
 import type { NextConfig } from 'next';
-import { withSentryConfig } from '@sentry/nextjs';
+import { withSentryConfig } from '@sentry/nextjs/config';
 
 // Content-Security-Policy for the public web app, built from its actual
 // external origins:
@@ -10,6 +10,9 @@ import { withSentryConfig } from '@sentry/nextjs';
 //   - Nominatim: address fallback fetched directly in AddressAutocomplete.
 //   - Stripe: libs are still bundled, so its script/frame/connect origins
 //     are allowed defensively.
+//   - PostHog: analytics events, only after the visitor accepts them in the
+//     cookie banner (lib/webAnalytics.ts). Bundled, with external scripts
+//     disabled, so it needs connect-src only (lib/webAnalytics POSTHOG_HOSTS).
 // 'unsafe-inline'/'unsafe-eval' are required by Next.js hydration + Mapbox;
 // the protection here is (a) restricting WHICH origins may load scripts /
 // be connected to, and (b) frame-ancestors (anti-clickjacking), object-src,
@@ -31,7 +34,7 @@ const CONTENT_SECURITY_POLICY = [
   "style-src 'self' 'unsafe-inline' https://api.mapbox.com",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
-  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.mapbox.com https://nominatim.openstreetmap.org https://*.sentry.io https://api.stripe.com",
+  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.mapbox.com https://nominatim.openstreetmap.org https://*.sentry.io https://api.stripe.com https://us.i.posthog.com https://eu.i.posthog.com",
   "frame-src 'self' https://js.stripe.com https://hooks.stripe.com",
   "manifest-src 'self'",
   "media-src 'self'",
@@ -84,6 +87,14 @@ const nextConfig: NextConfig = {
         destination: '/track/share/:token',
         permanent: true,
       },
+      // The old trip link. Its page read `rides` directly, which RLS hides from
+      // anyone who is not part of the ride, so a valid link said "Viaje no
+      // encontrado" (TG-131). One page for every shared link.
+      {
+        source: '/ride/share/:token',
+        destination: '/track/share/:token',
+        permanent: true,
+      },
     ];
   },
   async headers() {
@@ -110,10 +121,54 @@ const nextConfig: NextConfig = {
           { key: 'Cache-Control', value: 'public, max-age=3600, stale-while-revalidate=86400' },
         ],
       },
+      // Private screens, and pages whose URL carries a token, a code or an id:
+      // never in a search index (TG-16). A page with its own metadata.robots
+      // keeps it; this header also covers the 'use client' pages that have none.
       {
-        source: '/(rides|wallet|profile|notifications)(.*)',
+        source: '/(book|rides|wallet|profile|notifications)(.*)',
         headers: [
           { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        ],
+      },
+      {
+        source:
+          '/(account|app|auth|chat|ride|track|driver-profile|gift|refer|promo|resumen-diario|login|complete-profile|verify-phone)/:path*',
+        headers: [
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        ],
+      },
+      {
+        source: '/support/:ticketId+',
+        headers: [
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        ],
+      },
+      // The token in a share link is the access to the trip: the page must not
+      // send its URL to another site in the Referer. These come after '/(.*)',
+      // so they replace its Referrer-Policy (for the same key, the last match wins).
+      {
+        source: '/(track|ride)/share/:token*',
+        headers: [
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+        ],
+      },
+      {
+        source: '/driver-profile/:userId*',
+        headers: [
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+        ],
+      },
+      // The gift QR scanner (TG-18) is the only page that may use the camera,
+      // and only for this site's own code (self). Everything else keeps
+      // camera=() from '/(.*)'; this rule comes after it, so it replaces the
+      // header on this path only. The policy belongs to the document, so the
+      // gift page opens the scanner with a full page load, not a client-side
+      // navigation (src/__tests__/giftQrScanner.test.ts checks the headers,
+      // src/screens/__tests__/giftScan.screen.test.tsx the plain links).
+      {
+        source: '/wallet/gift/scan',
+        headers: [
+          { key: 'Permissions-Policy', value: 'camera=(self), microphone=(), geolocation=(self)' },
         ],
       },
       // BUG-202: Android Digital Asset Links + iOS Universal Links files

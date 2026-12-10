@@ -1,0 +1,188 @@
+// ============================================================
+// Blog index pagination (TG-16, gap 10).
+//
+// Before, /blog showed the 50 newest posts and nothing else: post 51 and later
+// had no link from the index. Now the index shows BLOG_PAGE_SIZE posts per
+// page, with links to the pages around it, and page 2 onwards declares its own
+// canonical so Google does not fold it into /blog.
+// ============================================================
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import React from 'react';
+import { renderToString } from 'react-dom/server';
+import {
+  BLOG_PAGE_SIZE,
+  blogPageHref,
+  blogPageSlice,
+  parseBlogPage,
+} from '../lib/blogPagination';
+
+const posts = vi.hoisted(() => ({ list: vi.fn() }));
+vi.mock('@/lib/blog-server', () => ({ getPublishedPostListServer: posts.list }));
+vi.mock('next/navigation', () => ({
+  notFound: () => {
+    throw new Error('NEXT_NOT_FOUND');
+  },
+}));
+vi.mock('next/image', () => ({
+  default: ({ src, alt }: { src: string; alt: string }) => <img src={src} alt={alt} />,
+}));
+vi.mock('next/link', () => ({
+  default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+
+import BlogPage, { generateMetadata } from '../app/blog/page';
+
+function fakePosts(n: number) {
+  return Array.from({ length: n }, (_, i) => ({
+    id: `id-${i + 1}`,
+    slug: `post-${i + 1}`,
+    title_es: `Post número ${i + 1}`,
+    excerpt_es: i === 0 ? 'Cómo pedir un triciclo' : `Resumen ${i + 1}`,
+    cover_image_url: null,
+    published_at: '2026-11-01T15:00:00Z',
+  }));
+}
+
+async function render(searchParams: { page?: string; q?: string }): Promise<string> {
+  return renderToString(await BlogPage({ searchParams: Promise.resolve(searchParams) }));
+}
+
+/** Titles shown on the page, in order. */
+function titles(html: string): number[] {
+  return [...html.matchAll(/<h2[^>]*>Post número (\d+)<\/h2>/g)].map((m) => Number(m[1]));
+}
+
+beforeEach(() => {
+  posts.list.mockReset();
+});
+
+describe('parseBlogPage', () => {
+  it('reads page 1 when the parameter is missing or empty', () => {
+    expect(parseBlogPage(undefined)).toBe(1);
+    expect(parseBlogPage('')).toBe(1);
+  });
+
+  it('reads a positive whole number', () => {
+    expect(parseBlogPage('1')).toBe(1);
+    expect(parseBlogPage('7')).toBe(7);
+  });
+
+  it('rejects anything else', () => {
+    for (const raw of ['0', '-1', '2.5', 'abc', '02', ' 2', '1e3', '9999999']) {
+      expect(parseBlogPage(raw), raw).toBeNull();
+    }
+    expect(parseBlogPage(['2', '3'])).toBeNull();
+  });
+});
+
+describe('blogPageSlice', () => {
+  const items = Array.from({ length: BLOG_PAGE_SIZE * 2 + 3 }, (_, i) => i);
+
+  it('cuts the page it is asked for', () => {
+    expect(blogPageSlice(items, 1)).toEqual({ items: items.slice(0, BLOG_PAGE_SIZE), page: 1, pages: 3 });
+    expect(blogPageSlice(items, 3)).toEqual({ items: items.slice(BLOG_PAGE_SIZE * 2), page: 3, pages: 3 });
+  });
+
+  it('has no page past the last one', () => {
+    expect(blogPageSlice(items, 4)).toBeNull();
+  });
+
+  it('keeps page 1 when there is nothing to show', () => {
+    expect(blogPageSlice([], 1)).toEqual({ items: [], page: 1, pages: 1 });
+    expect(blogPageSlice([], 2)).toBeNull();
+  });
+});
+
+describe('blogPageHref', () => {
+  it('sends page 1 to /blog', () => {
+    expect(blogPageHref(1)).toBe('/blog');
+    expect(blogPageHref(2)).toBe('/blog?page=2');
+  });
+
+  it('keeps the search', () => {
+    expect(blogPageHref(1, 'moto')).toBe('/blog?q=moto');
+    expect(blogPageHref(3, 'taxi & moto')).toBe('/blog?q=taxi+%26+moto&page=3');
+  });
+});
+
+describe('/blog', () => {
+  it('shows the first page with a link to the next one', async () => {
+    posts.list.mockResolvedValue(fakePosts(BLOG_PAGE_SIZE + 5));
+    const html = await render({});
+    expect(titles(html)).toEqual(Array.from({ length: BLOG_PAGE_SIZE }, (_, i) => i + 1));
+    expect(html).toContain('href="/blog?page=2"');
+    expect(html).toContain('Página 1 de 2');
+  });
+
+  it('shows page 2 with a link back to /blog', async () => {
+    posts.list.mockResolvedValue(fakePosts(BLOG_PAGE_SIZE + 5));
+    const html = await render({ page: '2' });
+    expect(titles(html)).toEqual(Array.from({ length: 5 }, (_, i) => BLOG_PAGE_SIZE + i + 1));
+    expect(html).toContain('href="/blog"');
+    expect(html).not.toContain('href="/blog?page=3"');
+  });
+
+  it('has no page links when everything fits', async () => {
+    posts.list.mockResolvedValue(fakePosts(3));
+    const html = await render({});
+    expect(titles(html)).toEqual([1, 2, 3]);
+    expect(html).not.toContain('Página 1 de 1');
+    expect(html).not.toContain('?page=');
+  });
+
+  it('answers 404 for a page that does not exist', async () => {
+    posts.list.mockResolvedValue(fakePosts(3));
+    await expect(render({ page: '2' })).rejects.toThrow('NEXT_NOT_FOUND');
+    await expect(render({ page: 'abc' })).rejects.toThrow('NEXT_NOT_FOUND');
+  });
+
+  it('searches every post, not only the first page', async () => {
+    posts.list.mockResolvedValue(fakePosts(BLOG_PAGE_SIZE * 2));
+    const html = await render({ q: 'Post número 20' });
+    expect(titles(html)).toEqual([20]);
+  });
+
+  // TG-46's browser smoke saw /blog scroll 12 px sideways at 360 px in CI: the
+  // search box would not shrink below its natural width (size=20, so it
+  // depends on the font), and the "Buscar" button went past the edge.
+  it('lets the search box shrink on a narrow phone', async () => {
+    posts.list.mockResolvedValue(fakePosts(3));
+    const html = await render({});
+    const input = html.match(/<input[^>]*type="search"[^>]*>/)?.[0] ?? '';
+    expect(input).toMatch(/min-width:0/);
+  });
+
+  it('keeps the search in the page links', async () => {
+    posts.list.mockResolvedValue(fakePosts(BLOG_PAGE_SIZE * 2));
+    const html = await render({ q: 'Post' });
+    expect(html).toContain('href="/blog?q=Post&amp;page=2"');
+  });
+});
+
+describe('/blog metadata', () => {
+  async function meta(searchParams: { page?: string; q?: string }) {
+    return generateMetadata({ searchParams: Promise.resolve(searchParams) });
+  }
+
+  it('leaves page 1 to the layout', async () => {
+    expect(await meta({})).toEqual({});
+    expect(await meta({ page: '1' })).toEqual({});
+  });
+
+  it('gives page 2 onwards its own title and canonical', async () => {
+    expect(await meta({ page: '2' })).toEqual({
+      title: 'Blog, página 2',
+      alternates: { canonical: 'https://tricigo.com/blog?page=2' },
+    });
+  });
+
+  it('keeps search results out of the index', async () => {
+    expect(await meta({ q: 'moto' })).toEqual({ robots: { index: false, follow: true } });
+    expect(await meta({ q: 'moto', page: '2' })).toEqual({ robots: { index: false, follow: true } });
+  });
+});

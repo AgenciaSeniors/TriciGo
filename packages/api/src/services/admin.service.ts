@@ -1736,9 +1736,10 @@ export const adminService = {
   },
 
   /**
-   * Update a platform config value (upsert).
+   * Update a platform config value (upsert). A string is stored as a jsonb string; a list (the
+   * steps of fare_raise_steps_pct) as a jsonb array.
    */
-  async updatePlatformConfig(key: string, value: string): Promise<void> {
+  async updatePlatformConfig(key: string, value: string | number[]): Promise<void> {
     const supabase = getSupabaseClient();
     const { error } = await supabase
       .from('platform_config')
@@ -2184,6 +2185,18 @@ export const adminService = {
       p_admin_id: admin.id,
     });
     if (error) throw error;
+  },
+
+  /** Which of these people have a frozen wallet (freeze_wallet freezes every account of a person). */
+  async getFrozenWalletUserIds(userIds: string[]): Promise<string[]> {
+    if (userIds.length === 0) return [];
+    const { data, error } = await getSupabaseClient()
+      .from('wallet_accounts')
+      .select('user_id')
+      .in('user_id', userIds)
+      .eq('is_frozen', true);
+    if (error) throw error;
+    return [...new Set((data ?? []).map((r: { user_id: string }) => r.user_id))];
   },
 
   /**

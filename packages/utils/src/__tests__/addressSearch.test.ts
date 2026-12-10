@@ -165,9 +165,9 @@ describe('searchResultEmoji', () => {
     ).toBe('🏛️');
   });
 
-  it('gives a road emoji to a plain street and a cross emoji to "X e/ Y"', () => {
+  it('gives a road emoji to a plain street and the address pin to "X e/ Y"', () => {
     expect(searchResultEmoji({ category: 'street', address: 'Neptuno' })).toBe('🛣️');
-    expect(searchResultEmoji({ category: 'street', address: 'Belascoaín e/ San José' })).toBe('🔀');
+    expect(searchResultEmoji({ category: 'street', address: 'Belascoaín e/ San José' })).toBe('📍');
   });
 
   it('maps a raw provider category when tricigo is other (public_transport → bus)', () => {
@@ -197,12 +197,63 @@ describe('searchResultEmoji', () => {
     ).toBe('🎭');
   });
 
-  it('still returns the cross-street icon for a bare "X e/ Y" address with no POI/category signal', () => {
-    expect(searchResultEmoji({ address: 'Belascoaín e/ San Lázaro y Ánimas' })).toBe('🔀');
+  it('still returns the address pin for a bare "X e/ Y" address with no POI/category signal', () => {
+    expect(searchResultEmoji({ address: 'Belascoaín e/ San Lázaro y Ánimas' })).toBe('📍');
+  });
+
+  // TG-105 (screen audit 2026-12-08): the icon followed a category or keyword
+  // guess about what was really a corner.
+  it('a corner is an address, never a plate or a beach umbrella', () => {
+    // "23 y 12" came back from the provider typed as a restaurant.
+    expect(searchResultEmoji({ category: 'restaurant', tricigoCategory: 'restaurant', place_name: '23 y 12', address: '23 y 12, La Habana' })).toBe('📍');
+    // "23 y Malecon" got 🏖️ from the "malecon" name keyword.
+    expect(searchResultEmoji({ category: '', place_name: '23 y Malecon', address: '23 y Malecon, La Habana' })).toBe('📍');
+    expect(searchResultEmoji({ category: 'intersection', place_name: 'Línea y G', address: 'Línea y G, La Habana' })).toBe('📍');
+  });
+
+  it('the resolved corner row (category street, "X y Y") is an address, not a road', () => {
+    expect(searchResultEmoji({ category: 'street', place_name: '23 y 12', address: '23 y 12' })).toBe('📍');
+  });
+
+  it('never returns the blue shuffle symbol', () => {
+    const rows = [
+      { category: 'street', address: 'Belascoaín e/ San José' },
+      { address: 'Belascoaín e/ San Lázaro y Ánimas' },
+      { category: 'route', address: 'Calle 23 e/ L y M' },
+    ];
+    for (const r of rows) expect(searchResultEmoji(r)).not.toBe('🔀');
+  });
+
+  it('the Malecón as a street is not a beach', () => {
+    expect(searchResultEmoji({ category: 'route', place_name: 'Malecón', address: 'Malecón, La Habana' })).toBe('🛣️');
+    expect(searchResultEmoji({ place_name: 'Malecón', address: 'Malecón, La Habana' })).toBe('📍');
+  });
+
+  it('a zone gets the zone icon', () => {
+    expect(searchResultEmoji({ category: 'sublocality_level_1', place_name: 'Vedado', address: 'Vedado, La Habana' })).toBe('🏘️');
+  });
+
+  it('a venue with a name that only looks like words keeps its own icon', () => {
+    expect(searchResultEmoji({ tricigoCategory: 'cafe', place_name: 'Café Entre Amigos', address: 'Calle 23, Vedado' })).toBe('☕');
+    expect(searchResultEmoji({ tricigoCategory: 'restaurant', place_name: 'Pan y Canela', address: 'Calle 23, Vedado' })).toBe('🍽️');
+  });
+});
+
+describe('searchResultEmoji with a point named by what is near (TG-105, round 5)', () => {
+  it('"Cerca de Universidad de La Habana" is not a university', () => {
+    const address = 'Cerca de Universidad de La Habana';
+    expect(searchResultEmoji({ place_name: address, address, category: 'plus_code' })).toBe('📍');
+    expect(searchResultEmoji({ place_name: 'Museo del Ron', address, category: 'point_of_interest' })).toBe('🖼️');
   });
 });
 
 describe('shouldEnrichResult', () => {
+  it('a numbered street takes its block too: the line only adds (TG-105, round 6)', () => {
+    expect(shouldEnrichResult({ address: 'Calle Cuba #402, La Habana' })).toBe(true);
+    expect(shouldEnrichResult({ address: 'Calle 23, Vedado' })).toBe(true);
+    expect(shouldEnrichResult({ displayName: '212 Cafe', address: 'Calle Cuba #402, La Habana' })).toBe(false);
+  });
+
   // Bug 1b: the background cross-street enrichment rewrites a result's
   // coordinates to a fuzzy intersection point. It must run ONLY for pure
   // street rows, never for POIs — a POI carries a `displayName` but its
@@ -220,6 +271,10 @@ describe('shouldEnrichResult', () => {
 
   it('does not enrich an address that already carries cross-streets', () => {
     expect(shouldEnrichResult({ address: 'Reina e/ Galiano y Águila' })).toBe(false);
+  });
+
+  it('enriches a venue whose provider address was a Plus code (TG-105)', () => {
+    expect(shouldEnrichResult({ displayName: 'Café Fortuna', address: 'La Habana', addressNeedsStreet: true })).toBe(true);
   });
 
   it('does not enrich a bare POI name that has no street prefix', () => {
@@ -365,8 +420,8 @@ describe('searchResultEmoji — Google street types read as streets, not as a ba
     expect(searchResultEmoji({ category: 'street_address', address: 'San Lázaro 123' })).toBe('🛣️');
   });
 
-  it('a street row with a Cuban cross-street address still reads 🔀', () => {
-    expect(searchResultEmoji({ category: 'intersection', address: 'Calle 23 e/ L y M' })).toBe('🔀');
+  it('a street row with a Cuban cross-street address reads as an address (📍, TG-105)', () => {
+    expect(searchResultEmoji({ category: 'intersection', address: 'Calle 23 e/ L y M' })).toBe('📍');
   });
 
   it('leaves local rows and Google venues exactly as they were', () => {

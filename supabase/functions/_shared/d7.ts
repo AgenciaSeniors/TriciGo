@@ -1,7 +1,10 @@
 // ============================================================
 // Shared D7 Networks SMS sender.
 //
-// D7 is TriciGo's SOLE SMS provider (Cuba + rest of world).
+// D7 is TriciGo's main SMS provider (Cuba + rest of world); Digits Cloud
+// (_shared/digits.ts) is the second one since TG-37 delivery 2.
+// Nothing calls this file directly but _shared/sms.ts, which picks the
+// provider per number (TG-37); a guard in sms.test.ts keeps it that way.
 // Twilio + Meta WhatsApp fallback were fully removed 2026-06-07
 // (Twilio doesn't deliver to Cuba; D7 delivers globally — verified
 // ~9s delivery to +53 with DLR confirmation).
@@ -35,11 +38,23 @@ const D7_URL = 'https://api.d7networks.com/messages/v1/send';
  *
  * When `opts.tracker` (a service-role Supabase client) is provided,
  * inserts an sms_deliveries row (status 'sent') for DLR correlation.
+ *
+ * `opts.signal` aborts the request: _shared/sms.ts gives every provider a
+ * time limit, so a D7 that hangs does not keep the next provider from
+ * being tried. `opts.onAccepted` tells it the moment D7 accepted: a slow
+ * sms_deliveries insert after that is not a failed send.
  */
 export async function sendSmsViaD7(
   phone: string,
   body: string,
-  opts?: { tracker?: SupabaseClient; eventType?: string; dataCoding?: 'text' | 'unicode' },
+  opts?: {
+    tracker?: SupabaseClient;
+    eventType?: string;
+    dataCoding?: 'text' | 'unicode';
+    signal?: AbortSignal;
+    /** Called as soon as D7 accepted, before the sms_deliveries row is written (sms.ts stops its clock here). */
+    onAccepted?: (result: D7SendResult) => void;
+  },
 ): Promise<D7SendResult> {
   const token = Deno.env.get('D7_API_TOKEN');
   if (!token) {
@@ -67,10 +82,12 @@ export async function sendSmsViaD7(
         }],
         message_globals: { originator: sender },
       }),
+      ...(opts?.signal ? { signal: opts.signal } : {}),
     });
   } catch (err) {
-    console.error('[d7] network error:', (err as Error).message);
-    return { ok: false, status: 0, error: (err as Error).message };
+    const aborted = opts?.signal?.aborted === true;
+    console.error(`[d7] ${aborted ? 'timed out' : 'network error'}:`, (err as Error).message);
+    return { ok: false, status: 0, error: aborted ? 'timeout' : (err as Error).message };
   }
 
   const result = await res.json().catch(() => ({} as Record<string, unknown>));
@@ -90,11 +107,13 @@ export async function sendSmsViaD7(
     Array.isArray(errors) ? errors.length > 0 : Object.keys(errors as object).length > 0
   );
   const accepted = res.ok && !!requestId && !hasErrors;
+  if (accepted) opts?.onAccepted?.({ ok: true, status: res.status, requestId });
 
   // Best-effort delivery tracking — process-sms-dlr updates the status later.
   if (accepted && opts?.tracker) {
     try {
-      await opts.tracker.from('sms_deliveries').insert({
+      // supabase-js answers a failed insert with { error } instead of throwing.
+      const tracked = await opts.tracker.from('sms_deliveries').insert({
         request_id: requestId,
         recipient: phone,
         originator: sender,
@@ -103,6 +122,10 @@ export async function sendSmsViaD7(
         sent_at: new Date().toISOString(),
         raw_dlr: { initial_send_response: result, event_type: opts?.eventType ?? null },
       });
+      const trackError = (tracked as { error?: { code?: string; message?: string } | null } | null | undefined)?.error;
+      if (trackError) {
+        console.error('[d7] sms_deliveries insert failed (non-fatal):', trackError.code ?? '', trackError.message ?? '');
+      }
     } catch (trackErr) {
       console.error('[d7] sms_deliveries insert failed (non-fatal):', (trackErr as Error).message);
     }

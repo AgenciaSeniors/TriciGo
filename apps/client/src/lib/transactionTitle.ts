@@ -43,41 +43,45 @@ export function transactionTitle(tx: TitledTransaction, label: string): string {
   return ref ? `${label} ${ref}` : label;
 }
 
-/** Human-readable i18n label from a classified transaction view (kind + direction). */
+/**
+ * Human-readable i18n label from a classified transaction view (kind + direction).
+ * The keys are in common.json and name it ("common:…"): `t` is the caller's, and
+ * its namespace could be another one.
+ */
 export function getTransactionLabel(
   view: { kind: string; isCredit: boolean },
   t: (key: string, opts?: Record<string, unknown>) => string,
 ): string {
   switch (view.kind) {
     case 'recharge':
-      return t('wallet.txn_recharge', { defaultValue: 'Recarga de saldo' });
+      return t('common:wallet.txn_recharge', { defaultValue: 'Recarga de saldo' });
     case 'ride':
       return view.isCredit
-        ? t('wallet.txn_ride_earning', { defaultValue: 'Ingreso por viaje' })
-        : t('wallet.txn_ride_payment', { defaultValue: 'Pago de viaje' });
+        ? t('common:wallet.txn_ride_earning', { defaultValue: 'Ingreso por viaje' })
+        : t('common:wallet.txn_ride_payment', { defaultValue: 'Pago de viaje' });
     case 'commission':
-      return t('wallet.txn_commission', { defaultValue: 'Comisión' });
+      return t('common:wallet.txn_commission', { defaultValue: 'Comisión' });
     case 'gift':
     case 'transfer':
       return view.isCredit
-        ? t('wallet.txn_gift_received', { defaultValue: 'Regalo recibido' })
-        : t('wallet.txn_gift_sent', { defaultValue: 'Regalo enviado' });
+        ? t('common:wallet.txn_gift_received', { defaultValue: 'Regalo recibido' })
+        : t('common:wallet.txn_gift_sent', { defaultValue: 'Regalo enviado' });
     case 'tip':
       return view.isCredit
-        ? t('wallet.txn_tip_received', { defaultValue: 'Propina recibida' })
-        : t('wallet.txn_tip_sent', { defaultValue: 'Propina enviada' });
+        ? t('common:wallet.txn_tip_received', { defaultValue: 'Propina recibida' })
+        : t('common:wallet.txn_tip_sent', { defaultValue: 'Propina enviada' });
     case 'penalty':
-      return t('wallet.txn_penalty', { defaultValue: 'Penalización por cancelación' });
+      return t('common:wallet.txn_penalty', { defaultValue: 'Penalización por cancelación' });
     case 'bonus':
-      return t('wallet.txn_bonus', { defaultValue: 'Bonificación' });
+      return t('common:wallet.txn_bonus', { defaultValue: 'Bonificación' });
     case 'refund':
-      return t('wallet.txn_refund', { defaultValue: 'Reembolso' });
+      return t('common:wallet.txn_refund', { defaultValue: 'Reembolso' });
     case 'insurance':
-      return t('wallet.txn_insurance', { defaultValue: 'Seguro de viaje' });
+      return t('common:wallet.txn_insurance', { defaultValue: 'Seguro de viaje' });
     case 'fx':
-      return t('wallet.txn_fx', { defaultValue: 'Ajuste por tipo de cambio' });
+      return t('common:wallet.txn_fx', { defaultValue: 'Ajuste por tipo de cambio' });
     case 'adjustment':
     default:
-      return t('wallet.txn_adjustment', { defaultValue: 'Ajuste' });
+      return t('common:wallet.txn_adjustment', { defaultValue: 'Ajuste' });
   }
 }

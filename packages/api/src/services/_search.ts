@@ -6,6 +6,34 @@ export function escapeLikePattern(pattern: string): string {
 }
 
 /**
+ * A value for a PostgREST `or=(...)` filter, between double quotes so a comma, a parenthesis or a
+ * dot in it stays part of the value. Inside the quotes PostgREST reads `\x` as `x`, so backslashes
+ * (the LIKE escapes) and quotes are escaped once more.
+ */
+export function postgrestQuote(value: string): string {
+  return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+}
+
+/**
+ * What the drivers list search looks for. A text made only of digits and the signs a phone number
+ * is written with (spaces, +, -, dots, parentheses), with 3 digits or more, is a phone: it matches
+ * the digits anywhere in the stored number (`+5355550100`), so "5555 0100", "+53 5555-0100" and
+ * "55550100" all find it. Anything else is a name or a plate. null for an empty search.
+ */
+export type DriverSearch = { kind: 'phone'; pattern: string } | { kind: 'text'; or: string };
+
+export function driverSearch(text: string): DriverSearch | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  const digits = trimmed.replace(/\D/g, '');
+  if (/^[\d\s+().-]+$/.test(trimmed) && digits.length >= 3) {
+    return { kind: 'phone', pattern: `%${digits}%` };
+  }
+  const value = postgrestQuote(`%${escapeLikePattern(trimmed)}%`);
+  return { kind: 'text', or: `full_name.ilike.${value},plate_number.ilike.${value}` };
+}
+
+/**
  * A ride code as riders and support write it ("F1A2B3C4", "#f1a2b3c4"): the first 8 hex
  * characters of the ride id, lower-cased. null when the text is not one.
  */

@@ -8,14 +8,18 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Button } from '@tricigo/ui/Button';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { useTranslation } from '@tricigo/i18n';
+import { getOnlineStatus } from '@tricigo/api';
 import { walletService } from '@tricigo/api/services/wallet';
 import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
 import { paymentService } from '@tricigo/api/services/payment';
 import {
+  appendNewById,
   formatTriciCoin,
+  formatTriciCoinNumber,
   formatTriciCoinUsd,
   formatCupApprox,
   formatUSD,
+  TRICICOIN_NAME,
   trcToUsd,
   DEFAULT_EXCHANGE_RATE,
   getRelativeDay,
@@ -30,17 +34,17 @@ import {
   signedLedgerAmountForAccount,
   classifyWalletTxn,
   walletTxnIcon,
-  appendNewById,
 } from '@tricigo/utils';
 import type { LedgerTransaction, LedgerEntryType } from '@tricigo/types';
 import Toast from 'react-native-toast-message';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { AnimatedCard } from '@tricigo/ui/AnimatedCard';
 import { EmptyState } from '@tricigo/ui/EmptyState';
-import { ErrorState } from '@tricigo/ui/ErrorState';
 import { useAuthStore } from '@/stores/auth.store';
 import { useTokens } from '@/hooks/useTokens';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { beginBalanceRead, loadLastBalance } from '@/hooks/useHomeBalance';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useThemeStore } from '@/stores/theme.store';
 import { Input } from '@tricigo/ui/Input';
 import { colors, darkColors } from '@tricigo/theme';
@@ -104,6 +108,14 @@ type TransactionWithAmount = LedgerTransaction & {
 };
 
 const PAGE_SIZE = 20;
+
+/** A wallet nothing is known about yet. */
+const NO_BALANCE = {
+  available: 0, held: 0,
+  availableUsdCents: null, heldUsdCents: null,
+  migrationRate: null, migrationBonusPct: null,
+  anchorUsdCents: null,
+};
 
 function useDebouncePress(callback: (...args: unknown[]) => void, delayMs = 1000) {
   const lastPress = useRef(0);
@@ -269,7 +281,7 @@ function WebWalletScreen() {
         Toast.show({
           type: 'success',
           text1: t('wallet.recharge_success', { defaultValue: '¡Recarga exitosa!' }),
-          text2: `+${(intent.amount_cup ?? 0).toLocaleString()} TC`,
+          text2: `+${(intent.amount_cup ?? 0).toLocaleString()} TriciCoin`,
         });
       } else if (intent?.status === 'failed') {
         await clearPendingRecharge();
@@ -324,9 +336,7 @@ function WebWalletScreen() {
       // nextPage * PAGE_SIZE asked for rows 400-419 and loaded nothing.
       const txns = await walletService.getTransactions(accountId, nextPage, PAGE_SIZE);
       const typed = txns as TransactionWithAmount[];
-      // A movement that lands on top between two pages shifts the next one: a
-      // repeated debit would read as a double charge.
-      setTransactions((prev) => appendNewById(prev, typed));
+      setTransactions((prev) => [...prev, ...typed]);
       setPage(nextPage);
       setHasMore(typed.length >= PAGE_SIZE);
     } catch (err) {
@@ -379,7 +389,7 @@ function WebWalletScreen() {
     return (
       <Screen bg="cuban" padded>
         <View className="flex-1 justify-center items-center">
-          <Text variant="body" color="secondary">{t('auth.login_required', { defaultValue: 'Inicia sesión para ver tus créditos de viaje' })}</Text>
+          <Text variant="body" color="secondary">{t('auth.login_required', { defaultValue: 'Inicia sesión para ver tu saldo TriciCoin' })}</Text>
         </View>
       </Screen>
     );
@@ -418,6 +428,7 @@ function WebWalletScreen() {
             <WalletMigrationBanner
               balanceUsdCents={balance.availableUsdCents}
               bonusPct={balance.migrationBonusPct ?? 0}
+              card="tricicoin"
               onDismiss={dismissWebMigrationBanner}
             />
           )}
@@ -591,7 +602,7 @@ function WebWalletScreen() {
           {/* ─── Recharge Section ─── */}
           <View className="bg-neutral-50 dark:bg-neutral-900 rounded-2xl p-5 mb-6">
             <Text variant="h4" className="mb-1">
-              {t('wallet.recharge_title', { defaultValue: 'Comprar créditos de viaje' })}
+              {t('wallet.recharge_title', { defaultValue: 'Comprar TriciCoin' })}
             </Text>
             <Text variant="caption" color="tertiary" className="mb-4">
               {t('wallet.recharge_coming_soon', { defaultValue: 'Próximamente: recarga con tarjeta' })}
@@ -677,24 +688,23 @@ function NativeWalletScreen() {
     migrationRate: number | null;
     migrationBonusPct: number | null;
     anchorUsdCents: number | null;
-  }>({
-    available: 0, held: 0,
-    availableUsdCents: null, heldUsdCents: null,
-    migrationRate: null, migrationBonusPct: null,
-    anchorUsdCents: null,
-  });
+  }>(NO_BALANCE);
   const [accountId, setAccountId] = useState<string | null>(null);
   const [transactions, setTransactions] = useState<TransactionWithAmount[]>([]);
   const [loading, setLoading] = useState(true);
+  // TG-150: what could be read. A read that failed is not a balance of 0 nor an
+  // empty history: the balance is the last one read on this phone (`cached`) or
+  // "—" (`unknown`), and the history says it could not be loaded.
+  const [balanceKind, setBalanceKind] = useState<'unknown' | 'cached' | 'live'>('unknown');
+  const [movementsRead, setMovementsRead] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [activeFilter, setActiveFilter] = useState<TxnFilter>('all');
   // Pagination (mirror of WebWalletScreen / driver wallet) — without it the
   // native history capped at the first 20 rows; older movements were
   // unreachable on the phone.
   const [page, setPage] = useState(0);
-  // False until a page of movements is read: with the first read failed,
-  // reaching the end of the empty list loaded page 2 as the newest movements.
-  const [hasMore, setHasMore] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
 
   // Wallet v2 phase 2: dismissal state for the migration banner.
@@ -778,18 +788,37 @@ function NativeWalletScreen() {
   const fetchSeqRef = useRef(0);
   const appliedSeqRef = useRef({ balance: 0, movements: 0, receipts: 0 });
   const queryGenerationRef = useRef(0);
+  /** Times the connection came back while this screen was up. */
+  const reconnectionsRef = useRef(0);
+  const fetchDataRef = useRef<(options?: { keepLoadedPages?: boolean }) => Promise<void>>(async () => {});
   useEffect(() => {
     queryGenerationRef.current++;
+    // Another account starts from nothing: not the previous one's balance or
+    // movements, not even as the last ones known.
+    appliedSeqRef.current = { balance: 0, movements: 0, receipts: 0 };
+    prevBalanceRef.current = 0;
+    setBalanceKind('unknown');
+    setBalance(NO_BALANCE);
+    setAccountId(null);
+    setTransactions([]);
+    setPage(0);
+    setReceiptByPiId(new Map());
+    setMovementsRead(false);
+    setLoadFailed(false);
     return () => { queryGenerationRef.current++; };
   }, [userId]);
-  // No balance could be read yet: an error with a retry, not a balance of 0.
-  // Cleared by the first read that succeeds.
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [loadAttempt, setLoadAttempt] = useState(0);
-  // The last read of the movements failed, so the list on screen is older
-  // than the balance above it, or was never read.
-  const [movementsError, setMovementsError] = useState(false);
-  const [retryingMovements, setRetryingMovements] = useState(false);
+
+  // The last balance read on this phone (the home card keeps it), while there is
+  // none from the server.
+  const showLastBalance = useCallback(async () => {
+    if (!userId) return;
+    const generation = queryGenerationRef.current;
+    const stored = await loadLastBalance(userId);
+    if (!stored || generation !== queryGenerationRef.current || appliedSeqRef.current.balance > 0) return;
+    setBalance({ ...NO_BALANCE, available: stored.available, anchorUsdCents: stored.anchorUsdCents });
+    setDisplayBalance(stored.available);
+    setBalanceKind('cached');
+  }, [userId]);
 
   // Fetch wallet data.
   // ensureAccount, balance, account, exchange rate have no dependencies
@@ -800,36 +829,33 @@ function NativeWalletScreen() {
   const fetchData = useCallback(async (options?: { keepLoadedPages?: boolean }) => {
     if (!userId) return;
     const generation = queryGenerationRef.current;
+    const reconnections = reconnectionsRef.current;
+    const stored = beginBalanceRead(userId);
     const seq = ++fetchSeqRef.current;
     const takes = (part: 'balance' | 'movements' | 'receipts') => {
       if (generation !== queryGenerationRef.current || seq <= appliedSeqRef.current[part]) return false;
       appliedSeqRef.current[part] = seq;
       return true;
     };
-    let account: Awaited<ReturnType<typeof walletService.getAccount>>;
     try {
-      const [, balanceData, accountRow, rate] = await Promise.all([
+      const [, balanceData, account, rate] = await Promise.all([
         walletService.ensureAccount(userId),
         walletService.getBalance(userId),
         walletService.getAccount(userId),
         exchangeRateService.getUsdCupRate().catch(() => null),
       ]);
-      account = accountRow;
       if (takes('balance')) {
         setBalance(balanceData);
+        // The figure counts up from one balance to the next; the first one is
+        // just shown, without passing through 0.
+        if (prevBalanceRef.current === 0) setDisplayBalance(balanceData.available);
+        setBalanceKind('live');
+        void stored.save(balanceData);
         setAccountId(account?.id ?? null);
         if (rate) setExchangeRate(rate);
-        setLoadError(null);
       }
-    } catch (err) {
-      logger.error('Error fetching wallet', { error: String(err) });
-      // Nothing read yet: the screen would show a balance of 0 as fact.
-      if (generation === queryGenerationRef.current && appliedSeqRef.current.balance === 0) setLoadError(getErrorMessage(err));
-      return;
-    }
 
-    if (account?.id) {
-      try {
+      if (account?.id) {
         const pages = options?.keepLoadedPages ? pageRef.current + 1 : 1;
         const limit = pages * PAGE_SIZE;
         const txns = await walletService.getTransactions(account.id, 0, limit);
@@ -841,30 +867,39 @@ function NativeWalletScreen() {
           pageRef.current = pages - 1;
           setPage(pages - 1);
           setHasMore((txns as TransactionWithAmount[]).length >= limit);
-          // An older read can land after a newer balance: the list is only
-          // up to date once it is as new as the balance.
-          if (appliedSeqRef.current.movements >= appliedSeqRef.current.balance) setMovementsError(false);
         }
-      } catch (err) {
-        logger.error('Error fetching wallet movements', { error: String(err) });
-        // Unless a newer read of the movements already landed.
-        if (generation === queryGenerationRef.current && seq > appliedSeqRef.current.movements) setMovementsError(true);
       }
-    }
+      if (generation === queryGenerationRef.current) {
+        setMovementsRead(true);
+        setLoadFailed(false);
+      }
 
-    // Wallet v2 PR 4: load user receipts for the download button.
-    try {
-      const receipts = await walletService.getReceipts(userId, 100);
-      if (!takes('receipts')) return;
-      const map = new Map<string, { receipt_no: string; pdf_storage_path: string | null }>();
-      for (const r of receipts) {
-        map.set(r.payment_intent_id, { receipt_no: r.receipt_no, pdf_storage_path: r.pdf_storage_path });
+      // Wallet v2 PR 4: load user receipts for the download button.
+      try {
+        const receipts = await walletService.getReceipts(userId, 100);
+        if (!takes('receipts')) return;
+        const map = new Map<string, { receipt_no: string; pdf_storage_path: string | null }>();
+        for (const r of receipts) {
+          map.set(r.payment_intent_id, { receipt_no: r.receipt_no, pdf_storage_path: r.pdf_storage_path });
+        }
+        setReceiptByPiId(map);
+      } catch (err) {
+        logger.warn('Receipts fetch error (non-fatal)', { error: String(err) });
       }
-      setReceiptByPiId(map);
     } catch (err) {
-      logger.warn('Receipts fetch error (non-fatal)', { error: String(err) });
+      logger.error('Error fetching wallet', { error: String(err) });
+      if (generation !== queryGenerationRef.current) return;
+      // The connection came back while this read was waiting: ask again now. Only
+      // another reconnection would make the new one ask again.
+      if (reconnections !== reconnectionsRef.current) return fetchDataRef.current(options);
+      setLoadFailed(true);
+      // Only the movements failed, or a newer read already answered.
+      if (appliedSeqRef.current.balance >= seq) return;
+      setBalanceKind((cur) => (cur === 'live' ? 'cached' : cur));
+      await showLastBalance();
     }
-  }, [userId]);
+  }, [userId, showLastBalance]);
+  fetchDataRef.current = fetchData;
 
   useEffect(() => {
     if (!userId) {
@@ -875,33 +910,21 @@ function NativeWalletScreen() {
 
     async function load() {
       setLoading(true);
+      // Already known to be offline: say what is known now, not after the read
+      // times out.
+      if (!getOnlineStatus()) {
+        await showLastBalance();
+        if (cancelled) return;
+        setLoadFailed(true);
+        setLoading(false);
+      }
       await fetchData();
       if (!cancelled) setLoading(false);
     }
 
     load();
     return () => { cancelled = true; };
-  }, [userId, fetchData, loadAttempt]);
-
-  // "Reintentar" on the load error: the first load again, with the skeleton.
-  // `loading` goes up in the same render as the error comes down, or one
-  // frame of the screen would show a balance of 0.
-  const retryLoad = useCallback(() => {
-    setLoading(true);
-    setLoadError(null);
-    setLoadAttempt((n) => n + 1);
-  }, []);
-
-  // "Reintentar" on the movements notice: re-read them without cutting the
-  // list back to the first page.
-  const retryMovements = useCallback(async () => {
-    setRetryingMovements(true);
-    try {
-      await fetchData({ keepLoadedPages: true });
-    } finally {
-      setRetryingMovements(false);
-    }
-  }, [fetchData]);
+  }, [userId, fetchData, showLastBalance]);
 
   // This is a tab and stays mounted: re-read the balance and the movements on
   // screen when it regains focus or the app returns to the foreground, so a
@@ -919,6 +942,17 @@ function NativeWalletScreen() {
     return () => { mountingRef.current = true; };
   }, []);
 
+  // The connection came back with a read that had failed on screen. One still
+  // waiting asks again by itself if it fails (reconnectionsRef).
+  const online = useOnlineStatus();
+  const wasOnlineRef = useRef(online);
+  useEffect(() => {
+    const cameBack = online && !wasOnlineRef.current;
+    wasOnlineRef.current = online;
+    if (cameBack) reconnectionsRef.current += 1;
+    if (cameBack && loadFailed) void fetchData({ keepLoadedPages: true });
+  }, [online, loadFailed, fetchData]);
+
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     await fetchData();
@@ -928,7 +962,9 @@ function NativeWalletScreen() {
   // Load the next page on reaching the list end (infinite scroll). The filter
   // chips still filter the already-loaded set client-side, same as web/driver.
   const loadMore = useCallback(async () => {
-    if (!accountId || loadingMore || !hasMore) return;
+    // Not before the first page: an empty list asks for the next one at once, and
+    // its empty answer, being newer, left the first page out (TG-150).
+    if (!accountId || !movementsRead || loadingMore || !hasMore) return;
     const generation = queryGenerationRef.current;
     const seq = ++fetchSeqRef.current;
     setLoadingMore(true);
@@ -942,8 +978,8 @@ function NativeWalletScreen() {
       if (generation !== queryGenerationRef.current || seq <= appliedSeqRef.current.movements) return;
       appliedSeqRef.current.movements = seq;
       const typed = txns as TransactionWithAmount[];
-      // A movement that lands on top between two pages shifts the next one: a
-      // repeated debit would read as a double charge.
+      // A movement that lands on top between two pages shifts the next one: keep the
+      // first copy (hasMore below counts the page as it came).
       setTransactions((prev) => appendNewById(prev, typed));
       pageRef.current = nextPage;
       setPage(nextPage);
@@ -953,7 +989,7 @@ function NativeWalletScreen() {
     } finally {
       if (generation === queryGenerationRef.current) setLoadingMore(false);
     }
-  }, [accountId, page, loadingMore, hasMore]);
+  }, [accountId, movementsRead, page, loadingMore, hasMore]);
 
   // Recharge handlers
   const handleRecharge = () => {
@@ -1059,7 +1095,7 @@ function NativeWalletScreen() {
         Toast.show({
           type: 'success',
           text1: t('wallet.recharge_success', { defaultValue: '¡Recarga exitosa!' }),
-          text2: `+${result.amountCupCredited.toLocaleString()} TC`,
+          text2: `+${result.amountCupCredited.toLocaleString()} TriciCoin`,
         });
         await fetchData();
         // RECARGA V2 PARITY: the receipt PDF is generated async by the
@@ -1350,28 +1386,20 @@ function NativeWalletScreen() {
     );
   }
 
-  if (loadError) {
-    return (
-      <Screen bg="cuban" padded>
-        <View className="pt-4 flex-1" style={{ backgroundColor: tokens.bg.paper }}>
-          <ErrorState
-            title={t('wallet.load_error_title', { defaultValue: 'No pudimos cargar tu saldo' })}
-            description={loadError}
-            onRetry={retryLoad}
-            retryLabel={t('retry', { defaultValue: 'Reintentar' })}
-          />
-        </View>
-      </Screen>
-    );
-  }
-
   // Hero balance display — replicate BalanceBadge's USD/legacy logic so the
   // hand-rolled premium hero shows the same figures (no display regression).
   const heroRate = balance.migrationRate ?? exchangeRate;
   const heroUsdMode = balance.availableUsdCents != null && balance.availableUsdCents > 0;
-  const heroPrimary = heroUsdMode
-    ? formatTriciCoinUsd(balance.availableUsdCents ?? 0)
-    : formatTriciCoin(displayBalance);
+  const heroPrimary = balanceKind === 'unknown'
+    ? '—'
+    : heroUsdMode
+      ? formatTriciCoinUsd(balance.availableUsdCents ?? 0)
+      : formatTriciCoin(displayBalance);
+  const heroNotice = balanceKind === 'cached'
+    ? t('home.balance_last_known', { ns: 'rider', defaultValue: 'Último saldo conocido. No pudimos actualizarlo.' })
+    : balanceKind === 'unknown'
+      ? t('home.balance_unavailable', { ns: 'rider', defaultValue: 'Sin datos de saldo. Revisa tu conexión.' })
+      : null;
   // 00443: when the wallet is USD-anchored, show its protected dollar value
   // (anchor) as the subtitle. CUP stays the primary figure; the dollar value
   // is what's preserved against inflation.
@@ -1426,6 +1454,7 @@ function NativeWalletScreen() {
                 <WalletMigrationBanner
                   balanceUsdCents={balance.availableUsdCents}
                   bonusPct={balance.migrationBonusPct ?? 0}
+                  card={heroUsdMode ? 'usd' : 'tricicoin'}
                   onDismiss={dismissMigrationBanner}
                 />
               )}
@@ -1479,14 +1508,24 @@ function NativeWalletScreen() {
                       >
                         {heroPrimary}
                       </Text>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8 }}>
-                        <View
-                          style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: tokens.accent.warm, marginRight: 8 }}
-                        />
-                        <Text style={{ fontSize: 15, fontWeight: '600', color: tokens.accent.warm, ...TABULAR }}>
-                          {heroSubtitle}
+                      {balanceKind !== 'unknown' && (
+                        <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8 }}>
+                          <View
+                            style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: tokens.accent.warm, marginRight: 8 }}
+                          />
+                          <Text style={{ fontSize: 15, fontWeight: '600', color: tokens.accent.warm, ...TABULAR }}>
+                            {heroSubtitle}
+                          </Text>
+                        </View>
+                      )}
+                      {heroNotice && (
+                        <Text
+                          accessibilityLiveRegion="polite"
+                          style={{ fontSize: 13, color: tokens.ink.secondary, marginTop: 8 }}
+                        >
+                          {heroNotice}
                         </Text>
-                      </View>
+                      )}
                       {heroHasHeld && (
                         <View
                           style={{
@@ -1597,9 +1636,9 @@ function NativeWalletScreen() {
                   </Text>
                   <View className="flex-row gap-3">
                     {[
-                      { label: t('wallet.total_spent', { defaultValue: 'Total gastado' }), value: formatTriciCoin(monthlyInsights.totalSpent) },
-                      { label: t('wallet.rides_count', { defaultValue: 'Viajes' }), value: String(monthlyInsights.ridesCount) },
-                      { label: t('wallet.avg_ride', { defaultValue: 'Promedio' }), value: formatTriciCoin(monthlyInsights.avgRide) },
+                      { label: t('wallet.total_spent', { defaultValue: 'Total gastado' }), value: formatTriciCoinNumber(monthlyInsights.totalSpent), unit: TRICICOIN_NAME },
+                      { label: t('wallet.rides_count', { defaultValue: 'Viajes' }), value: String(monthlyInsights.ridesCount), unit: null },
+                      { label: t('wallet.avg_ride', { defaultValue: 'Promedio' }), value: formatTriciCoinNumber(monthlyInsights.avgRide), unit: TRICICOIN_NAME },
                     ].map((stat) => (
                       <View
                         key={stat.label}
@@ -1620,9 +1659,21 @@ function NativeWalletScreen() {
                         <Text
                           variant="numberMono"
                           style={{ color: tokens.accent.orange, fontWeight: '600', fontSize: 17 }}
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
                         >
                           {stat.value}
                         </Text>
+                        {/* Its own line: next to the number a third of the screen
+                            broke it into "TriciCoi" and "n" (TG-150). */}
+                        {stat.unit && (
+                          <Text
+                            style={{ color: tokens.accent.orange, fontWeight: '600', fontSize: 12 }}
+                            numberOfLines={1}
+                          >
+                            {stat.unit}
+                          </Text>
+                        )}
                       </View>
                     ))}
                   </View>
@@ -1635,38 +1686,6 @@ function NativeWalletScreen() {
                 </Text>
                 <View style={{ flex: 1, height: 1, backgroundColor: tokens.line, marginLeft: 12 }} />
               </View>
-
-              {/* The balance above was read but the movements were not: say so
-                  instead of showing an old list (or "no movements") as current. */}
-              {movementsError && (
-                <View
-                  accessibilityRole="alert"
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    backgroundColor: tokens.bg.elev1,
-                    borderColor: tokens.line,
-                    borderWidth: 1,
-                    borderRadius: 14,
-                    paddingVertical: 10,
-                    paddingLeft: 14,
-                    paddingRight: 10,
-                    marginBottom: 12,
-                  }}
-                >
-                  <Ionicons name="cloud-offline-outline" size={18} color={tokens.ink.secondary} style={{ marginRight: 10 }} />
-                  <Text style={{ flex: 1, color: tokens.ink.primary, fontSize: 13, marginRight: 8 }}>
-                    {t('wallet.movements_error', { defaultValue: 'No pudimos cargar tus movimientos.' })}
-                  </Text>
-                  <Button
-                    title={t('retry', { defaultValue: 'Reintentar' })}
-                    variant="outline"
-                    size="sm"
-                    onPress={retryMovements}
-                    loading={retryingMovements}
-                  />
-                </View>
-              )}
 
               {/* Filter chips — clean implementation that doesn't fight the
                   parent layout. Wrapping the ScrollView in a fixed-height
@@ -1751,9 +1770,8 @@ function NativeWalletScreen() {
                recharge bottom sheet (web can't charge cards directly).
                Filter-empty → "Mostrar todos"; truly-empty → "Recargar
                saldo" as the primary because funding the wallet is the
-               natural first step on day 1. The movements notice above says
-               when they could not be read: "no movements" would be a lie. */
-            movementsError ? null : activeFilter !== 'all' ? (
+               natural first step on day 1. */
+            activeFilter !== 'all' ? (
               <EmptyState
                 icon="filter-outline"
                 title={t('wallet.no_results_title', { defaultValue: 'Sin resultados' })}
@@ -1763,11 +1781,18 @@ function NativeWalletScreen() {
                   onPress: () => setActiveFilter('all'),
                 }}
               />
+            ) : loadFailed && !movementsRead ? (
+              <EmptyState
+                icon="cloud-offline-outline"
+                title={t('wallet.movements_load_failed', { defaultValue: 'No pudimos cargar tus movimientos' })}
+                description={t('wallet.movements_load_failed_desc', { defaultValue: 'Revisa tu conexión e intenta de nuevo.' })}
+                action={{ label: t('retry', { defaultValue: 'Reintentar' }), onPress: () => { void onRefresh(); } }}
+              />
             ) : (
               <EmptyState
                 icon="wallet-outline"
                 title={t('wallet.no_transactions')}
-                description={t('wallet.no_transactions_first_desc', { defaultValue: 'Compra créditos de viaje o pide un viaje para ver movimientos aquí.' })}
+                description={t('wallet.no_transactions_first_desc', { defaultValue: 'Compra TriciCoin o pide un viaje para ver movimientos aquí.' })}
                 action={{
                   label: t('wallet.recharge_cta', { defaultValue: 'Recargar saldo' }),
                   onPress: () => { triggerHaptic('light'); setRechargeSheetVisible(true); },

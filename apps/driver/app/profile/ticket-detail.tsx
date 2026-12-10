@@ -1,13 +1,16 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { View, Pressable, FlatList, TextInput, KeyboardAvoidingView, Platform, useColorScheme } from 'react-native';
+import React, { useState, useCallback, useRef } from 'react';
+import { View, Pressable, FlatList, TextInput, useColorScheme } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
+import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
+import { ticketBubbleColors } from '@tricigo/ui/ticketBubble';
 import { useTranslation } from '@tricigo/i18n';
-import { colors, midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
+import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
 import { supportService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import type { SupportTicket, TicketMessage } from '@tricigo/types';
 import { cubaTimeZone } from '@tricigo/utils';
 
@@ -50,9 +53,9 @@ export default function DriverTicketDetailScreen() {
     }
   }, [ticketId]);
 
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+  // Again on every return to the screen and to the app: support answers and changes the status
+  // from the panel (TG-94).
+  useRefreshOnFocus(fetchData);
 
   const handleSend = async () => {
     if (!userId || !ticketId || !messageText.trim()) return;
@@ -77,12 +80,9 @@ export default function DriverTicketDetailScreen() {
 
   const renderMessage = ({ item }: { item: TicketMessage }) => {
     const isOwn = item.sender_id === userId;
-    const bubbleBg = isOwn
-      ? midnightEmber.accent[500]
-      : item.is_admin
-        ? `${midnightEmber.state.info}1F`
-        : midnightEmber.screen.bg.sunken;
-    const bodyColor = isOwn ? midnightEmber.screen.text.inverse : midnightEmber.screen.text.primary;
+    const theirs = ticketBubbleColors(item.is_admin ? 'support' : 'other', isDark);
+    const bubbleBg = isOwn ? midnightEmber.accent[500] : theirs.bubble;
+    const bodyColor = isOwn ? midnightEmber.screen.text.inverse : theirs.text;
     return (
       <View className={`mb-3 ${isOwn ? 'items-end' : 'items-start'}`}>
         <View
@@ -90,7 +90,7 @@ export default function DriverTicketDetailScreen() {
           style={{ backgroundColor: bubbleBg }}
         >
           {item.is_admin && (
-            <Text variant="caption" className="font-semibold mb-0.5" style={{ color: midnightEmber.state.info }}>
+            <Text variant="caption" className="font-semibold mb-0.5" style={{ color: isOwn ? midnightEmber.screen.text.inverse : theirs.label }}>
               Soporte
             </Text>
           )}
@@ -114,17 +114,13 @@ export default function DriverTicketDetailScreen() {
   return (
     <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        className="flex-1"
-        keyboardVerticalOffset={0}
-      >
+      <KeyboardAwareView>
         <View className="flex-1">
           {/* Header */}
           <View className="px-5 pt-4 pb-3 border-b border-[#E2E8F0]">
             <View className="flex-row items-center">
               <Pressable onPress={() => router.back()} className="mr-3">
-                <Ionicons name="arrow-back" size={24} color={colors.neutral[800]} />
+                <Ionicons name="arrow-back" size={24} color={palette.ink.primary} />
               </Pressable>
               <View className="flex-1">
                 <Text variant="body" color="primary" className="font-semibold" numberOfLines={1}>
@@ -193,7 +189,7 @@ export default function DriverTicketDetailScreen() {
             </View>
           )}
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardAwareView>
       </View>
     </Screen>
   );

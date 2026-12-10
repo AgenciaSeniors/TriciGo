@@ -1,0 +1,7 @@
+Novedades de TriciGo Conductor:
+• Nuevo botón "Ya terminé el viaje": si la app se quedó en un paso anterior, terminas el viaje al llegar al destino.
+• Si te desconectamos por falta de señal, vuelves a quedar en línea cuando regresa.
+• Las ofertas de viaje abren la app en más teléfonos.
+• La sesión ya no se cierra si la hora del teléfono está mal.
+• Dueños de flota: agrega conductores e invítalos por SMS.
+• El chat queda por encima del teclado.

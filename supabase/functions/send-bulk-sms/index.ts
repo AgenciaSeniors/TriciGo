@@ -1,12 +1,13 @@
 // ============================================================
 // TriciGo — send-bulk-sms edge function
 //
-// Sends an SMS to many users at once via D7 Networks (sole SMS
-// provider; Twilio removed 2026-06-07). Called from the admin
-// /campaigns page when channel='sms' or 'both'. Non-blocking per-recipient.
+// Sends an SMS to many users at once through _shared/sms.ts (the route
+// table is read once per call; D7 and Digits Cloud since TG-37 delivery 2).
+// Called from the admin /campaigns page when channel='sms' or 'both'.
+// Non-blocking per-recipient.
 //
-// Throttled to ~10 SMS/sec. D7 credentials come from the D7_API_TOKEN
-// env secret (via the shared _shared/d7.ts helper).
+// Throttled to ~10 SMS/sec. Provider credentials are Edge Function secrets
+// (D7_API_TOKEN for D7, DIGITS_PUBLIC_KEY and DIGITS_SECRET_KEY for Digits).
 //
 // BUG-179 fix: this EF previously had NO authentication. Any
 // authenticated user could call it with arbitrary user_ids and
@@ -16,7 +17,7 @@
 // ============================================================
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
-import { sendSmsViaD7 } from '../_shared/d7.ts';
+import { loadSmsRoutes, sendSms } from '../_shared/sms.ts';
 import { getServiceKey, isServiceKeyToken } from '../_shared/service-key.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map(s => s.trim()).filter(Boolean);
@@ -95,11 +96,15 @@ Deno.serve(async (req) => {
 
     const recipients = (users ?? []).filter((u) => u.phone && u.phone.startsWith('+'));
 
-    // 2. Send loop via D7 Networks (sole SMS provider). ~10 SMS/sec throttle.
+    // 2. Send loop through _shared/sms.ts, with the route table read once. ~10 SMS/sec throttle.
+    const routes = await loadSmsRoutes(supabase);
     let sent = 0;
     let failed = 0;
     for (const user of recipients) {
-      const result = await sendSmsViaD7(user.phone!, smsBody, { tracker: supabase, eventType: 'bulk_campaign' });
+      const result = await sendSms(
+        { phone: user.phone!, body: smsBody, eventType: 'bulk_campaign' },
+        { db: supabase, routes },
+      );
       if (result.ok) sent++; else failed++;
       await sleep(100);
     }

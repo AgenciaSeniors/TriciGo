@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Download, Route, Search } from 'lucide-react';
 import { panelReadService, type PanelRide } from '@tricigo/api';
-import { formatCUP, getErrorMessage } from '@tricigo/utils';
+import { formatCUP, getErrorMessage, rideCharge } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { createBrowserClient } from '@/lib/supabase-server';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
@@ -12,6 +12,7 @@ import { DataTable, type DataColumn, type SortState } from '@/components/data/Da
 import { StatusBadge } from '@/components/data/StatusBadge';
 import { formatAdminDate } from '@/lib/formatDate';
 import { PAYMENT_LABEL, labelFor } from '@/lib/labels';
+import { getStatusLabel } from '@/lib/status-registry';
 import { rideTypeLabel } from '@/lib/rideType';
 import { rideCancelSummary } from '@/lib/rideCancel';
 import { exportToCsv } from '@/lib/exportCsv';
@@ -156,12 +157,16 @@ export default function RidesPage() {
     exportToCsv(
       sortedRides.map((r) => ({
         ...r,
+        status: getStatusLabel('ride', r.status, t),
+        service_type: rideTypeLabel(t, r.service_type, r.ride_mode),
+        payment_method: labelFor(t, PAYMENT_LABEL, r.payment_method),
         canceled_by_summary:
-          r.status === 'canceled' ? rideCancelSummary(t, r.canceled_by_role, r.cancellation_reason) : '',
+          r.status === 'canceled' ? rideCancelSummary(t, r.canceled_by_role, r.cancellation_reason, r) : '',
       })) as unknown as Record<string, unknown>[],
       [
         { key: 'pickup_address', label: t('rides.csv_col_origin', { defaultValue: 'Origen' }) },
         { key: 'dropoff_address', label: t('rides.csv_col_destination', { defaultValue: 'Destino' }) },
+        { key: 'service_type', label: t('rides.col_vehicle', { defaultValue: 'Vehículo' }) },
         { key: 'status', label: t('rides.csv_col_status', { defaultValue: 'Estado' }) },
         { key: 'estimated_fare_cup', label: t('rides.csv_col_estimated_fare', { defaultValue: 'Tarifa estimada (CUP)' }) },
         { key: 'final_fare_cup', label: t('rides.csv_col_final_fare', { defaultValue: 'Tarifa final (CUP)' }) },
@@ -201,7 +206,7 @@ export default function RidesPage() {
       header: t('rides.col_status', { defaultValue: 'Estado' }),
       cell: (r) => {
         const cancelNote =
-          r.status === 'canceled' ? rideCancelSummary(t, r.canceled_by_role, r.cancellation_reason) : null;
+          r.status === 'canceled' ? rideCancelSummary(t, r.canceled_by_role, r.cancellation_reason, r) : null;
         return (
           <div className="flex flex-col gap-0.5">
             <StatusBadge domain="ride" status={r.status} />
@@ -220,7 +225,8 @@ export default function RidesPage() {
       id: 'fare',
       header: t('rides.col_fare', { defaultValue: 'Tarifa' }),
       cell: (r) => {
-        if (r.final_fare_cup != null) {
+        const { kind } = rideCharge(r);
+        if (kind === 'charged' && r.final_fare_cup != null) {
           return (
             <span className="inline-flex items-baseline gap-1.5">
               <span className="font-medium text-ink">{formatCUP(r.final_fare_cup)}</span>
@@ -232,10 +238,17 @@ export default function RidesPage() {
             </span>
           );
         }
-        return (
+        const estimate = (
           <span className="text-ink-muted">
             {formatCUP(r.estimated_fare_cup)}{' '}
             <span className="text-[10px] text-ink-subtle">({t('rides.fare_estimated_suffix', { defaultValue: 'est.' })})</span>
+          </span>
+        );
+        if (kind !== 'not_charged') return estimate;
+        return (
+          <span className="flex flex-col items-end">
+            <span className="font-sans text-ink-muted">{t('rides.not_charged', { defaultValue: 'No se cobró nada' })}</span>
+            {estimate}
           </span>
         );
       },

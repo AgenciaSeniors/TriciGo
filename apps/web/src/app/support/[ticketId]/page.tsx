@@ -12,6 +12,7 @@ import { getSupabaseClient, supportService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import type { SupportTicket, TicketMessage } from '@tricigo/types';
 import { cubaTimeZone } from '@tricigo/utils';
+import { redirectToLogin } from '@/lib/loginReturn';
 
 const STATUS_LABELS: Record<string, string> = {
   open: 'Abierto',
@@ -51,7 +52,7 @@ export default function TicketDetailPage() {
   }, []);
 
   useEffect(() => {
-    if (!authLoading && !userId) router.replace('/login');
+    if (!authLoading && !userId) redirectToLogin(router);
   }, [authLoading, userId, router]);
 
   const fetchData = useCallback(async () => {
@@ -131,7 +132,7 @@ export default function TicketDetailPage() {
       <div style={{ flex: 1, overflowY: 'auto', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
         {loading ? (
           <p style={{ color: 'var(--text-tertiary)', fontSize: '0.85rem', textAlign: 'center', padding: '2rem' }}>
-            {t('common.loading', { defaultValue: 'Cargando...' })}
+            {t('loading', { defaultValue: 'Cargando...' })}
           </p>
         ) : (
           <>
@@ -184,7 +185,7 @@ export default function TicketDetailPage() {
           <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-tertiary)' }}>
             {/* The key exists in common.json with a {{status}} placeholder —
                 without passing the variable the literal "{{status}}" rendered. */}
-            {t('profile.ticket_closed_message', { status: STATUS_LABELS[status]?.toLowerCase() ?? 'cerrado', defaultValue: `Este ticket está ${STATUS_LABELS[status]?.toLowerCase() ?? 'cerrado'}.` })}
+            {t('profile.ticket_closed_message', { status: STATUS_LABELS[status]?.toLowerCase() ?? 'cerrado' })}
           </p>
         </div>
       ) : (
@@ -194,7 +195,7 @@ export default function TicketDetailPage() {
             value={messageText}
             onChange={(e) => setMessageText(e.target.value)}
             placeholder={t('profile.ticket_message_placeholder', { defaultValue: 'Escribe un mensaje...' })}
-            aria-label={t('type_message', { defaultValue: 'Escribe un mensaje' })}
+            aria-label={t('type_message', { defaultValue: 'Escribe un mensaje...' })}
             style={{ flex: 1, padding: '0.75rem 1rem', borderRadius: '1.5rem', border: '1px solid var(--border)', background: 'var(--bg-page)', color: 'var(--text-primary)', fontSize: '0.9rem', outline: 'none' }}
           />
           <button

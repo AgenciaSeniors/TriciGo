@@ -90,11 +90,9 @@ describe('storageUpsert', () => {
   });
 
   it("keeps the caller's flag anywhere else", () => {
-    // driver-docs/ still overwrites on purpose: installed driver apps re-upload
-    // under the gallery file name and rely on it. Closing it needs its own rollout.
-    // A write-once rule there (planned after #1156) still has to let a retry of
-    // the same call rewrite the file its first attempt saved: uploadFileFromUri
-    // retries once with the same path.
+    // driver-docs/ keeps the caller's flag here, but storage-upload never uses
+    // it: a driver document is uploaded create-only, and a taken key is answered
+    // from the rows (driver-docs.ts, TG-25).
     const driverDoc = ['driver-docs', '00000000-0000-4000-8000-000000000301', 'drivers_license', 'IMG_1234.jpg'];
     expect(storageUpsert('driver-documents', driverDoc, true)).toBe(true);
     expect(storageUpsert('driver-documents', driverDoc, false)).toBe(false);

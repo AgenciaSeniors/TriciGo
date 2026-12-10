@@ -2,8 +2,8 @@ export { getSupabaseClient, getSupabaseAdmin, setSupabaseClient } from './client
 export * from './schemas';
 export * from './errors';
 export type { SupabaseClient } from './client';
-export { authService, isAccountDeletionRefusal, isRateLimitError } from './services/auth.service';
-export type { RateLimitError } from './services/auth.service';
+export { authService, isAccountDeletionRefusal, isRateLimitError, isSmsPausedError } from './services/auth.service';
+export type { RateLimitError, SmsPausedError } from './services/auth.service';
 export { poiService, TRICIGO_CATEGORIES } from './services/poi.service';
 export type { Poi, PoiInput, PoiSource, TriciGoCategory, PoiListFilters, PoiListResult } from './services/poi.service';
 export { walletService } from './services/wallet.service';
@@ -23,10 +23,11 @@ export { queryKeys } from './queries/keys';
 export { createStorageAdapter } from './storage';
 export type { StorageAdapter, StorageAdapterOptions } from './storage';
 export { configureStorage, didAuthStorageReadFail, AUTH_STORAGE_KEY } from './client';
+export { setNetworkFailureListener } from './client';
 export { serverNowMs, serverClockOffsetMs } from './serverClock';
 export { completeAuthCallback } from './authCallback';
 export type { AuthCallbackHooks, AuthCallbackOutcome } from './authCallback';
-export { uploadFileFromUri } from './services/_storage-upload';
+export { uploadFileFromUri, isDocumentLockedError } from './services/_storage-upload';
 export { customerService } from './services/customer.service';
 export { chatService, isFinalChatSendError } from './services/chat.service';
 export { incidentService } from './services/incident.service';
@@ -64,6 +65,9 @@ export type {
   OutreachChannel,
 } from './services/launch-pulse.service';
 export { rideAssistService, RIDE_ASSIST_UNAVAILABLE, isProposalGone } from './services/ride-assist.service';
+export { AppError } from './errors';
+export { fareRaiseService, FARE_RAISE_UNAVAILABLE } from './services/fare-raise.service';
+export type { FareRaiseResult, RideFareRaises, FareRaiseRow } from './services/fare-raise.service';
 export type {
   SupportWaitingRide,
   AssistOwner,
@@ -86,7 +90,7 @@ export { supportContactService } from './services/support-contact.service';
 export { supportShiftService } from './services/support-shift.service';
 export type { SupportShiftStatus, SupportShiftChange } from './services/support-shift.service';
 export { deliveryService, DELIVERY_OTP_LOCKOUT_SECONDS } from './services/delivery.service';
-export type { DeliveryDetails, PublicDeliveryView, ValidateOtpResult, CreateDeliveryParams } from './services/delivery.service';
+export type { DeliveryDetails, OfferPackage, PublicDeliveryView, ValidateOtpResult, CreateDeliveryParams } from './services/delivery.service';
 export { nearbyService } from './services/nearby.service';
 export { exchangeRateService } from './services/exchange-rate.service';
 export { presenceService } from './services/presence.service';
@@ -105,6 +109,8 @@ export {
 export type { QueuedMutation, ProcessingStatus } from './lib/offlineQueue';
 export { registerAllOfflineMutations } from './lib/offlineMutations';
 export { useFeatureFlag, useFeatureFlagState } from './hooks/useFeatureFlag';
+export { useRideReviewCheck } from './hooks/useRideReviewCheck';
+export type { RideReviewState } from './hooks/useRideReviewCheck';
 export { useSupportPhones } from './hooks/useSupportPhones';
 export { cmsService, type CmsContent } from './services/cms.service';
 export { questService } from './services/quest.service';
@@ -119,6 +125,10 @@ export {
   type CampaignSegment,
   type CampaignSendResult,
   type CampaignChannelResult,
+  PASSENGER_ONLY_SEGMENTS,
+  type SegmentCountKey,
+  type SegmentUser,
+  type SegmentPage,
 } from './services/campaign.service';
 export {
   teamService,
@@ -143,6 +153,9 @@ export {
   type PanelDriverListItem,
   type PanelRideFilters,
   type PanelDriverFilters,
+  type DriverConnectionFilter,
+  type DriverTripsFilter,
+  type DriverRegisteredFilter,
   type PanelRideDetail,
   type PanelDriverDocument,
   type PanelChurnRisk,
@@ -177,6 +190,10 @@ export type {
 export { caseOpsService, CASES_UNAVAILABLE } from './services/case-ops.service';
 export type { DisputeEscalation, IncidentDecision, RefundResolution, NoRefundResolution } from './services/case-ops.service';
 export { missedRideService, MISSED_RIDES_UNAVAILABLE } from './services/missed-ride.service';
+export { driverCancellationService, DRIVER_CANCELLATIONS_UNAVAILABLE } from './services/driver-cancellation.service';
+export type {
+  DriverCancellationRow, DriverCancellationFilters, DriverCancellationSummary, DriverCancellationReviewReason,
+} from './services/driver-cancellation.service';
 export type {
   MissedRider, MissedRideCoupon, MissedRiderContact, MissedRiderView, MissedRiderCouponStatus, MissedRideCouponReason,
 } from './services/missed-ride.service';

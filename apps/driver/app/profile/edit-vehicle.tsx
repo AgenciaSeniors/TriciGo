@@ -14,7 +14,7 @@ import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
 import { AppError, driverService } from '@tricigo/api';
-import { isValidPlateNumber, vehicleChangeNeedsReview } from '@tricigo/utils';
+import { isValidPlateNumber, isValidVehicleYear, vehicleChangeNeedsReview } from '@tricigo/utils';
 import { useDriverStore } from '@/stores/driver.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { ensurePickerPermission } from '@/lib/ensurePickerPermission';
@@ -83,9 +83,9 @@ interface PhotoDoc {
 }
 
 const INITIAL_PHOTOS: PhotoDoc[] = [
-  { type: 'vehicle_photo', labelKey: 'profile.vehicle_photo_label', defaultLabel: 'Foto del vehículo', icon: 'car', uri: null, uploading: false, uploaded: false, error: null },
-  { type: 'vehicle_registration', labelKey: 'profile.plate_photo', defaultLabel: 'Foto de matrícula', icon: 'document-text', uri: null, uploading: false, uploaded: false, error: null },
-  { type: 'drivers_license', labelKey: 'profile.license_photo', defaultLabel: 'Licencia de conducir', icon: 'id-card', uri: null, uploading: false, uploaded: false, error: null },
+  { type: 'vehicle_photo', labelKey: 'driver:profile.vehicle_photo_label', defaultLabel: 'Foto del vehículo', icon: 'car', uri: null, uploading: false, uploaded: false, error: null },
+  { type: 'vehicle_registration', labelKey: 'driver:profile.plate_photo', defaultLabel: 'Foto de matrícula', icon: 'document-text', uri: null, uploading: false, uploaded: false, error: null },
+  { type: 'drivers_license', labelKey: 'driver:profile.license_photo', defaultLabel: 'Licencia de conducir', icon: 'id-card', uri: null, uploading: false, uploaded: false, error: null },
 ];
 
 export default function EditVehicleScreen() {
@@ -254,8 +254,7 @@ export default function EditVehicleScreen() {
     if (!vehicleType) e.type = t('onboarding.error_vehicle_type_required', { defaultValue: 'Selecciona un tipo' });
     if (!make.trim()) e.make = t('onboarding.error_make_required', { defaultValue: 'Marca requerida' });
     if (!model.trim()) e.model = t('onboarding.error_model_required', { defaultValue: 'Modelo requerido' });
-    const y = parseInt(year, 10);
-    if (!y || y < 1990 || y > new Date().getFullYear()) e.year = t('onboarding.error_year_invalid', { defaultValue: 'Año inválido' });
+    if (!isValidVehicleYear(year)) e.year = t('onboarding.error_year_invalid', { defaultValue: 'Año inválido' });
     if (!color.trim()) e.color = t('onboarding.error_color_required', { defaultValue: 'Color requerido' });
     if (!isValidPlateNumber(plateNumber.trim().toUpperCase())) e.plate = t('onboarding.error_plate_invalid', { defaultValue: 'Placa inválida' });
     const c = parseInt(capacity, 10);

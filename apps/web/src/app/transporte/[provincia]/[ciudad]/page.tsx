@@ -1,5 +1,5 @@
 // Per-city local-SEO landing page. Server-rendered with unique copy, plus
-// Service (areaServed = city), BreadcrumbList (4 levels) and FAQPage JSON-LD.
+// Service (areaServed = city) and BreadcrumbList (4 levels) JSON-LD.
 // Targets city-level searches like "transporte en Santiago de Cuba" /
 // "pedir un triciclo en Trinidad". Nested under the province for hierarchy.
 
@@ -7,7 +7,10 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { JsonLd } from '@/components/JsonLd';
+import { getPublishedSlugsServer } from '@/lib/blog-server';
 import { getAllCityParams, getCityBySlug } from '@/lib/cities';
+import { pageShareMetadata } from '@/lib/siteMetadata';
+import { organizationRef } from '@/lib/siteJsonLd';
 
 const SITE = 'https://tricigo.com';
 
@@ -20,18 +23,21 @@ const SERVICES: { emoji: string; title: string; desc: string }[] = [
 
 const ORIENTE = new Set(['las_tunas', 'holguin', 'granma', 'santiago_de_cuba', 'guantanamo', 'camaguey']);
 
-function blogLinksFor(provinceValue: string): { href: string; label: string }[] {
+function blogLinksFor(provinceValue: string): { slug: string; label: string }[] {
   const links = [
-    { href: '/blog/tarifas-transporte-cuba-2026', label: 'tarifas de transporte en Cuba 2026' },
-    { href: '/blog/glosario-transporte-cubano', label: 'glosario del transporte cubano' },
+    { slug: 'tarifas-transporte-cuba-2026', label: 'tarifas de transporte en Cuba 2026' },
+    { slug: 'glosario-transporte-cubano', label: 'glosario del transporte cubano' },
   ];
   if (provinceValue === 'la_habana') {
-    links.unshift({ href: '/blog/como-moverse-en-la-habana', label: 'cómo moverse en La Habana' });
+    links.unshift({ slug: 'como-moverse-en-la-habana', label: 'cómo moverse en La Habana' });
   } else if (ORIENTE.has(provinceValue)) {
-    links.unshift({ href: '/blog/como-pedir-carro-app-oriente-cuba', label: 'cómo pedir un carro por app en oriente' });
+    links.unshift({ slug: 'como-pedir-carro-app-oriente-cuba', label: 'cómo pedir un carro por app en oriente' });
   }
   return links;
 }
+
+// Hourly, like the list of published posts it reads (lib/blog-server.ts).
+export const revalidate = 3600;
 
 export function generateStaticParams() {
   return getAllCityParams();
@@ -47,17 +53,20 @@ export async function generateMetadata({
   if (!city) return { title: 'Ciudad no encontrada', robots: { index: false } };
   const url = `${SITE}/transporte/${city.provinceSlug}/${city.citySlug}`;
   // No "| TriciGo" here — the root layout's title template appends it.
-  const title = `Transporte en ${city.cityName} (${city.provinceName}) — Triciclos, motos y autos`;
+  // The province goes only when it adds something (not "Pinar del Río, Pinar del
+  // Río") and fits: over 32 characters here, the <title> passes 80 (TG-127).
+  const withProvince = `${city.cityName}, ${city.provinceName}`;
+  const place = city.cityName === city.provinceName || withProvince.length > 32 ? city.cityName : withProvince;
+  const title = `Transporte en ${place}: moto, triciclo y auto`;
   return {
     title,
     description: city.content.metaDescription,
     alternates: { canonical: url },
-    openGraph: {
+    ...pageShareMetadata({
       title,
       description: city.content.metaDescription,
       url,
-      siteName: 'TriciGo',
-    },
+    }),
   };
 }
 
@@ -72,7 +81,9 @@ export default async function CityPage({
 
   const url = `${SITE}/transporte/${city.provinceSlug}/${city.citySlug}`;
   const provinceUrl = `${SITE}/transporte/${city.provinceSlug}`;
-  const blogLinks = blogLinksFor(city.provinceValue);
+  // The guides are linked only while they are published (TG-16).
+  const published = await getPublishedSlugsServer();
+  const blogLinks = blogLinksFor(city.provinceValue).filter((b) => published.includes(b.slug));
 
   const serviceJsonLd = {
     '@context': 'https://schema.org',
@@ -80,7 +91,7 @@ export default async function CityPage({
     serviceType: 'Transporte bajo demanda',
     name: `TriciGo en ${city.cityName}`,
     description: city.content.intro,
-    provider: { '@type': 'Organization', name: 'TriciGo', url: SITE },
+    provider: organizationRef,
     areaServed: { '@type': 'City', name: `${city.cityName}, ${city.provinceName}, Cuba` },
     offers: { '@type': 'Offer', availability: 'https://schema.org/InStock' },
   };
@@ -96,21 +107,10 @@ export default async function CityPage({
     ],
   };
 
-  const faqJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'FAQPage',
-    mainEntity: city.content.faqs.map((f) => ({
-      '@type': 'Question',
-      name: f.q,
-      acceptedAnswer: { '@type': 'Answer', text: f.a },
-    })),
-  };
-
   return (
     <main style={{ maxWidth: 820, margin: '0 auto', padding: '3rem 1.5rem' }}>
       <JsonLd data={serviceJsonLd} />
       <JsonLd data={breadcrumbJsonLd} />
-      <JsonLd data={faqJsonLd} />
 
       {/* Breadcrumb */}
       <nav aria-label="Migas" style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', marginBottom: '1.25rem' }}>
@@ -200,9 +200,9 @@ export default async function CityPage({
           transporte en {city.provinceName}
         </Link>
         {blogLinks.map((b, i) => (
-          <span key={b.href}>
+          <span key={b.slug}>
             {i === 0 ? ', o lee sobre ' : ' y '}
-            <Link href={b.href} style={{ color: 'var(--primary)', fontWeight: 600 }}>{b.label}</Link>
+            <Link href={`/blog/${b.slug}`} style={{ color: 'var(--primary)', fontWeight: 600 }}>{b.label}</Link>
           </span>
         ))}
         .

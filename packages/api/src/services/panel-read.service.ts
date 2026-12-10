@@ -21,7 +21,7 @@ import type {
   VehicleType,
 } from '@tricigo/types';
 import { getSupabaseClient } from '../client';
-import { applyRideListFilters, escapeLikePattern, type RideListFilters } from './_search';
+import { applyRideListFilters, driverSearch, type RideListFilters } from './_search';
 
 /** Who canceled a ride: unknown is a canceler who is none of the others (00663). */
 export type CanceledByRole = 'customer' | 'driver' | 'staff' | 'system' | 'unknown';
@@ -122,13 +122,28 @@ export interface PanelDriverListItem extends PanelDriverRow {
 /** The rides-list filters, the same as the admin list's. */
 export type PanelRideFilters = RideListFilters;
 
+/** Whether the driver has the app connected: now, in the last 7 days, or not for 7 days. */
+export type DriverConnectionFilter = 'online' | 'active_7d' | 'inactive_7d';
+/** Completed trips: none yet, or at least one. */
+export type DriverTripsFilter = 'none' | 'some';
+/** When the driver signed up. */
+export type DriverRegisteredFilter = 'last_7d' | 'last_30d';
+
 export interface PanelDriverFilters {
   status?: string;
+  /** A phone number, a name or a plate (see driverSearch). */
   search?: string;
   ratingMin?: number;
   vehicleType?: string;
   cityId?: string;
+  /** A CUBA_PROVINCES value ('la_habana'). Drivers have no city, but most have a province. */
+  province?: string;
+  connection?: DriverConnectionFilter;
+  trips?: DriverTripsFilter;
+  registered?: DriverRegisteredFilter;
 }
+
+const DAY_MS = 86_400_000;
 
 export interface PanelRideDetail {
   ride: PanelRide;
@@ -311,10 +326,27 @@ export const panelReadService = {
       .range(from, from + pageSize - 1);
 
     if (filters.status && filters.status !== 'all') query = query.eq('status', filters.status);
-    if (filters.search) query = query.ilike('full_name', `%${escapeLikePattern(filters.search)}%`);
+    const search = filters.search ? driverSearch(filters.search) : null;
+    if (search?.kind === 'phone') query = query.ilike('phone', search.pattern);
+    if (search?.kind === 'text') query = query.or(search.or);
     if (filters.ratingMin !== undefined && filters.ratingMin > 0) query = query.gte('rating_avg', filters.ratingMin);
     if (filters.cityId) query = query.eq('city_id', filters.cityId);
+    if (filters.province) query = query.eq('province', filters.province);
     if (filters.vehicleType) query = query.eq('vehicle_type', filters.vehicleType);
+
+    const now = Date.now();
+    const sevenDaysAgo = new Date(now - 7 * DAY_MS).toISOString();
+    if (filters.connection === 'online') query = query.eq('is_online', true);
+    // last_heartbeat_at is never null on driver_profiles (measured 2026-11-27), so lt() misses nobody.
+    if (filters.connection === 'active_7d') query = query.gte('last_heartbeat_at', sevenDaysAgo);
+    if (filters.connection === 'inactive_7d') query = query.lt('last_heartbeat_at', sevenDaysAgo);
+    // total_rides_completed is the maintained counter (NOT NULL DEFAULT 0); total_rides is legacy.
+    if (filters.trips === 'none') query = query.eq('total_rides_completed', 0);
+    if (filters.trips === 'some') query = query.gt('total_rides_completed', 0);
+    if (filters.registered === 'last_7d') query = query.gte('created_at', sevenDaysAgo);
+    if (filters.registered === 'last_30d') {
+      query = query.gte('created_at', new Date(now - 30 * DAY_MS).toISOString());
+    }
 
     const { data, error } = await query;
     if (error) throw error;

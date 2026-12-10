@@ -34,7 +34,7 @@ vi.mock('../../client', () => ({
 }));
 
 // Import after mock is set up
-import { authService, isAccountDeletionRefusal } from '../auth.service';
+import { authService, isAccountDeletionRefusal, isSmsPausedError, isRateLimitError } from '../auth.service';
 import { AppError } from '../../errors';
 
 describe('authService', () => {
@@ -59,6 +59,48 @@ describe('authService', () => {
       mockFunctions.invoke.mockResolvedValue({ data: null, error: err });
 
       await expect(authService.sendOTP('+573001234567')).rejects.toEqual(err);
+    });
+
+    // send-sms-otp answers 503 { reason: 'sms_paused' } while platform_config.sms_otp_paused
+    // is on (00705): the UI needs a stable code to say so instead of a generic error.
+    const pausedError = () => Object.assign(new Error('503'), {
+      context: new Response(JSON.stringify({ success: false, error: 'Login codes by SMS are paused', reason: 'sms_paused' }), { status: 503 }),
+    });
+
+    it('turns the paused answer of send-sms-otp into sms_paused', async () => {
+      mockFunctions.invoke.mockResolvedValue({ data: null, error: pausedError() });
+
+      const err = await authService.sendOTP('+5355512345').catch((e) => e);
+      expect(isSmsPausedError(err)).toBe(true);
+      expect(err).toMatchObject({ code: 'sms_paused' });
+      expect(isRateLimitError(err)).toBe(false);
+    });
+
+    it('keeps any other 503 as the raw error', async () => {
+      const raw = Object.assign(new Error('503'), {
+        context: new Response(JSON.stringify({ error: 'SMS service not configured' }), { status: 503 }),
+      });
+      mockFunctions.invoke.mockResolvedValue({ data: null, error: raw });
+
+      const err = await authService.sendOTP('+5355512345').catch((e) => e);
+      expect(err).toBe(raw);
+      expect(isSmsPausedError(err)).toBe(false);
+    });
+
+    it('keeps a 429 as rate_limited', async () => {
+      const ctx = new Response(JSON.stringify({ error: 'Too many requests.', retryAfterSec: 120 }), { status: 429 });
+      mockFunctions.invoke.mockResolvedValue({ data: null, error: Object.assign(new Error('429'), { context: ctx }) });
+
+      const err = await authService.sendOTP('+5355512345').catch((e) => e);
+      expect(isRateLimitError(err)).toBe(true);
+      expect(isSmsPausedError(err)).toBe(false);
+    });
+
+    it('linkPhone also turns the paused answer into sms_paused', async () => {
+      mockFunctions.invoke.mockResolvedValue({ data: null, error: pausedError() });
+
+      const err = await authService.linkPhone('+5355512345').catch((e) => e);
+      expect(isSmsPausedError(err)).toBe(true);
     });
   });
 
@@ -250,6 +292,52 @@ describe('authService', () => {
       mockUsersUpdate({ data: null, error: err });
 
       await expect(authService.setMarketingOptIn('u-1', true, 'settings')).rejects.toEqual(err);
+    });
+  });
+
+  // ==================== fillMarketingOptIn (TG-74) ====================
+  describe('fillMarketingOptIn', () => {
+    function mockUsersFill(result: { data: unknown; error: unknown }) {
+      const mockSelect = vi.fn().mockResolvedValue(result);
+      const mockIs = vi.fn(() => ({ select: mockSelect }));
+      const mockEq = vi.fn(() => ({ is: mockIs }));
+      const mockUpdate = vi.fn(() => ({ eq: mockEq }));
+      mockFrom.mockReturnValueOnce({ update: mockUpdate });
+      return { mockUpdate, mockEq, mockIs };
+    }
+
+    it('writes only where the consent is still empty', async () => {
+      const filled = { id: 'u-1', marketing_opt_in: true, marketing_opt_in_source: 'signup' };
+      const { mockUpdate, mockEq, mockIs } = mockUsersFill({ data: [filled], error: null });
+
+      await expect(authService.fillMarketingOptIn('u-1', true, 'signup')).resolves.toEqual(filled);
+
+      expect(mockUpdate).toHaveBeenCalledWith({ marketing_opt_in: true, marketing_opt_in_source: 'signup' });
+      expect(mockEq).toHaveBeenCalledWith('id', 'u-1');
+      expect(mockIs).toHaveBeenCalledWith('marketing_opt_in', null);
+    });
+
+    it('returns the answer the server already has when there is one', async () => {
+      mockUsersFill({ data: [], error: null });
+      const refused = { id: 'u-1', marketing_opt_in: false, marketing_opt_in_source: 'settings' };
+      const mockSingle = vi.fn().mockResolvedValue({ data: refused, error: null });
+      mockFrom.mockReturnValueOnce({ select: vi.fn(() => ({ eq: vi.fn(() => ({ single: mockSingle })) })) });
+
+      await expect(authService.fillMarketingOptIn('u-1', true, 'signup')).resolves.toEqual(refused);
+    });
+
+    it.each([
+      ['PGRST204', "Could not find the 'marketing_opt_in' column of 'users' in the schema cache"],
+      ['42703', 'column users.marketing_opt_in does not exist'],
+    ])('returns null while the consent columns do not exist (%s)', async (code, message) => {
+      mockUsersFill({ data: null, error: { code, message } });
+      await expect(authService.fillMarketingOptIn('u-1', true, 'signup')).resolves.toBeNull();
+    });
+
+    it('throws any other error', async () => {
+      const err = { code: '42501', message: 'permission denied for table users' };
+      mockUsersFill({ data: null, error: err });
+      await expect(authService.fillMarketingOptIn('u-1', true, 'signup')).rejects.toEqual(err);
     });
   });
 

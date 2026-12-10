@@ -55,11 +55,12 @@ const mockFetch = vi.fn();
 global.fetch = mockFetch;
 
 // Import after mock is set up
-import { driverService } from '../driver.service';
+import { driverService, __resetVersionedRpcs } from '../driver.service';
 
 describe('driverService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    __resetVersionedRpcs();
     mockFrom.mockImplementation(() => createMockQueryChain());
   });
 
@@ -254,6 +255,25 @@ describe('driverService', () => {
       expect(result).toEqual(mockDoc);
     });
 
+    it("cleans the picker's name in the key and keeps it whole in the row", async () => {
+      // storage-upload refuses a key the request URL would rewrite (`#`, `?`, edge spaces…), and
+      // the PDF picker passes the device's name as is (TG-25).
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(1760000000000);
+      mockFunctionsInvoke.mockResolvedValueOnce({ data: { path: 'ignored' }, error: null });
+      const chain = createMockQueryChain();
+      chain.single.mockResolvedValue({ data: { id: 'doc-1' }, error: null });
+      mockFrom.mockReturnValueOnce(chain);
+
+      await driverService.uploadDocument('d-1', 'license', 'file:///x.pdf', 'Licencia #2 ñ?.pdf ', 'application/pdf');
+
+      expect(uploadedPath()).toBe('driver-docs/d-1/license/1760000000000-Licencia_2_.pdf');
+      expect(chain.insert).toHaveBeenCalledWith(expect.objectContaining({
+        storage_path: 'driver-docs/d-1/license/1760000000000-Licencia_2_.pdf',
+        file_name: 'Licencia #2 ñ?.pdf ',
+      }));
+    });
+
     it('never reuses a path when the same file name is uploaded again', async () => {
       vi.useFakeTimers({ toFake: ['Date'] });
       vi.setSystemTime(1760000000000);
@@ -317,6 +337,20 @@ describe('driverService', () => {
       );
       expect(mockFrom).toHaveBeenCalledWith('selfie_checks');
       expect(result).toEqual(mockCheck);
+    });
+
+    it('cleans the file name in the key it records (TG-25)', async () => {
+      const chain = createMockQueryChain();
+      chain.single.mockResolvedValue({ data: { id: 'chk-1' }, error: null });
+      mockFrom.mockReturnValueOnce(chain);
+
+      await driverService.uploadSelfieCheck('chk-1', 'd-1', 'file:///tmp/s.jpg', 'selfie #1?.jpg');
+
+      const form = (mockFunctionsInvoke.mock.calls[0]![1] as { body: FormData }).body;
+      expect(form.get('path')).toBe('selfie-checks/d-1/chk-1/selfie_1_.jpg');
+      expect(chain.update).toHaveBeenCalledWith(expect.objectContaining({
+        storage_path: 'selfie-checks/d-1/chk-1/selfie_1_.jpg',
+      }));
     });
 
     it('throws when the storage-upload EF returns an error', async () => {
@@ -482,11 +516,12 @@ describe('driverService', () => {
 
   // ==================== submitForVerification ====================
   describe('submitForVerification', () => {
-    it('updates driver profile status to under_review', async () => {
-      const chain = createMockQueryChain({ data: null, error: null });
+    it('updates driver profile status to under_review and returns the row it wrote', async () => {
+      const sent = { id: 'd-1', status: 'under_review' };
+      const chain = createMockQueryChain({ data: sent, error: null });
       mockFrom.mockReturnValueOnce(chain);
 
-      await driverService.submitForVerification('d-1');
+      await expect(driverService.submitForVerification('d-1')).resolves.toEqual(sent);
 
       expect(mockFrom).toHaveBeenCalledWith('driver_profiles');
       expect(chain.update).toHaveBeenCalledWith({ status: 'under_review' });
@@ -499,6 +534,16 @@ describe('driverService', () => {
       mockFrom.mockReturnValueOnce(chain);
 
       await expect(driverService.submitForVerification('d-1')).rejects.toEqual(err);
+    });
+
+    it('a write that reached no row is not a sent application', async () => {
+      const err = { code: 'PGRST116', details: 'The result contains 0 rows', message: 'JSON object requested, multiple (or no) rows returned' };
+      const chain = createMockQueryChain({ data: null, error: err });
+      mockFrom.mockReturnValueOnce(chain);
+
+      await expect(driverService.submitForVerification('d-1', { termsAccepted: true })).rejects.toEqual(err);
+      expect(chain.single).toHaveBeenCalled();
+      expect(mockFrom).toHaveBeenCalledTimes(1);
     });
 
     it('stamps terms_accepted_at in the same update when termsAccepted is true', async () => {
@@ -843,10 +888,11 @@ describe('driverService', () => {
   // ==================== updateRideStatus ====================
   //
   // BUG-244: routed through update_ride_status_v2 RPC for proximity gate
-  // on arrived_at_pickup / arrived_at_destination. The service ALSO
-  // does a follow-up SELECT on rides for delivery-mode notifications.
+  // on arrived_at_pickup / arrived_at_destination. For the two steps a cargo
+  // passenger is told about (arrived_at_pickup, in_progress) the service also
+  // reads the ride for delivery-mode notifications, without waiting for it (TG-76).
   describe('updateRideStatus', () => {
-    it('routes through update_ride_status_v2 RPC for arrived_at_pickup', async () => {
+    it('routes through update_ride_status_versioned for arrived_at_pickup', async () => {
       // RPC succeeds (not gated, no proximity issue)
       mockRpc.mockResolvedValueOnce({ data: { success: true }, error: null });
 
@@ -860,10 +906,69 @@ describe('driverService', () => {
 
       await driverService.updateRideStatus('r-1', 'arrived_at_pickup' as any);
 
-      expect(mockRpc).toHaveBeenCalledWith('update_ride_status_v2', expect.objectContaining({
+      expect(mockRpc).toHaveBeenCalledWith('update_ride_status_versioned', expect.objectContaining({
         p_ride_id: 'r-1',
         p_new_status: 'arrived_at_pickup',
       }));
+    });
+
+    it('returns the ride version and status the versioned step read after it (00731, TG-96)', async () => {
+      mockRpc.mockResolvedValueOnce({ data: { success: true, ride_version: 4711, ride_status: 'in_progress' }, error: null });
+      mockFrom.mockReturnValueOnce(createMockQueryChain());
+
+      await expect(driverService.updateRideStatus('r-1', 'in_progress' as any))
+        .resolves.toMatchObject({ success: true, ride_version: 4711, ride_status: 'in_progress' });
+    });
+
+    it('falls back to update_ride_status_v2 without 00731, and stops asking for the versioned one', async () => {
+      mockRpc
+        .mockResolvedValueOnce({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } })
+        .mockResolvedValueOnce({ data: { success: true }, error: null })
+        .mockResolvedValueOnce({ data: { success: true }, error: null });
+
+      await driverService.updateRideStatus('r-1', 'driver_en_route' as any);
+      await driverService.updateRideStatus('r-1', 'driver_en_route' as any);
+
+      expect(mockRpc.mock.calls.map((c) => c[0])).toEqual([
+        'update_ride_status_versioned', 'update_ride_status_v2', 'update_ride_status_v2',
+      ]);
+    });
+
+    it('does not fall back on another error of the versioned step', async () => {
+      mockRpc.mockResolvedValueOnce({ data: null, error: { code: 'P0001', message: 'Forbidden' } });
+
+      await expect(driverService.updateRideStatus('r-1', 'driver_en_route' as any)).rejects.toThrow('Forbidden');
+      expect(mockRpc).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns as soon as the RPC answers, without waiting for the cargo read (TG-76)', async () => {
+      mockRpc.mockResolvedValueOnce({ data: { success: true }, error: null });
+      // The read for delivery notifications never answers (a stalled line).
+      const stalled = createMockQueryChain();
+      stalled.single.mockReturnValue(new Promise(() => {}));
+      mockFrom.mockReturnValueOnce(stalled);
+
+      await expect(driverService.updateRideStatus('r-1', 'arrived_at_pickup' as any))
+        .resolves.toEqual({ success: true });
+      expect(mockFrom).toHaveBeenCalledWith('rides');
+    });
+
+    it('still tells a cargo passenger the driver arrived', async () => {
+      const { notificationService } = await import('../notification.service');
+      mockRpc.mockResolvedValueOnce({ data: { success: true }, error: null });
+      const cargo = createMockQueryChain();
+      cargo.single.mockResolvedValue({ data: { customer_id: 'u-9', ride_mode: 'cargo' }, error: null });
+      mockFrom.mockReturnValueOnce(cargo);
+
+      await driverService.updateRideStatus('r-1', 'arrived_at_pickup' as any);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(notificationService.notifyUser).toHaveBeenCalledWith(
+        'u-9',
+        'Conductor en punto de recogida',
+        expect.any(String),
+        { ride_id: 'r-1', type: 'delivery_arrived_at_pickup' },
+      );
     });
 
     it('throws when status is completed', async () => {
@@ -896,29 +1001,17 @@ describe('driverService', () => {
         data: { success: true, far_from_pin_override: true },
         error: null,
       });
-      const followUpChain = createMockQueryChain();
-      followUpChain.single.mockResolvedValue({
-        data: { customer_id: 'u-1', ride_mode: 'passenger' },
-        error: null,
-      });
-      mockFrom.mockReturnValueOnce(followUpChain);
 
       await driverService.updateRideStatus('r-1', 'arrived_at_destination' as any, {
         driverLat: 23.127, driverLng: -82.3929, confirmFar: true,
       });
-      expect(mockRpc).toHaveBeenCalledWith('update_ride_status_v2', expect.objectContaining({
+      expect(mockRpc).toHaveBeenCalledWith('update_ride_status_versioned', expect.objectContaining({
         p_confirm_far: true,
       }));
 
       // Without confirmFar the param must be ABSENT (older backend signatures
       // keep resolving the 5-arg overload).
       mockRpc.mockResolvedValueOnce({ data: { success: true }, error: null });
-      const followUpChain2 = createMockQueryChain();
-      followUpChain2.single.mockResolvedValue({
-        data: { customer_id: 'u-1', ride_mode: 'passenger' },
-        error: null,
-      });
-      mockFrom.mockReturnValueOnce(followUpChain2);
 
       await driverService.updateRideStatus('r-1', 'arrived_at_destination' as any, {
         driverLat: 23.127, driverLng: -82.3929,
@@ -942,7 +1035,7 @@ describe('driverService', () => {
       };
       const result = await driverService.completeRide(params);
 
-      expect(mockRpc).toHaveBeenCalledWith('complete_ride_and_pay', {
+      expect(mockRpc).toHaveBeenCalledWith('complete_ride_and_pay_versioned', {
         p_ride_id: 'r-1',
         p_driver_id: 'd-1',
         p_actual_distance_m: 2500,
@@ -1165,25 +1258,44 @@ describe('driverService', () => {
 
   // ==================== getDriverStats ====================
   describe('getDriverStats', () => {
-    it('counts a disputed trip in "this week" and "this month", which count completed trips', async () => {
+    // Query order: profile, completed trips, trips he canceled, the exempt ones among them, this
+    // week, this month, the dispatch TTL, his accepted offers. The cancellations are counted by the
+    // server (cross-review R1): driverStats.rowsCap.test.ts runs them through a PostgREST with max_rows.
+    function mockStats(opts: {
+      completed?: number;
+      canceled?: number;
+      exempt?: number;
+      week?: number;
+      month?: number;
+      ttl?: unknown;
+      offers?: { offered_at: string; expires_at: string; responded_at: string }[];
+    } = {}) {
       const profileChain = createMockQueryChain();
       profileChain.single.mockResolvedValue({
-        data: { acceptance_rate: 90, total_rides_offered: 10, total_rides: 5, total_rides_completed: 5, rating_avg: 4.8, match_score: 60 },
+        data: { user_id: 'u-1', acceptance_rate: 90, total_rides_offered: 7, total_rides: 4, total_rides_completed: 4, rating_avg: 4.8, match_score: 60 },
         error: null,
       });
-      const canceledResp = { data: null, error: null, count: 1 };
-      const weekResp = { data: null, error: null, count: 3 };
-      const monthResp = { data: null, error: null, count: 4 };
-      const canceledChain = createMockQueryChain(canceledResp);
-      const weekChain = createMockQueryChain(weekResp);
-      const monthChain = createMockQueryChain(monthResp);
-      const recentChain = createMockQueryChain({ data: [], error: null });
+      const completedChain = createMockQueryChain({ data: null, error: null, count: opts.completed ?? 4 } as never);
+      const canceledChain = createMockQueryChain({ data: null, error: null, count: opts.canceled ?? 1 } as never);
+      const exemptChain = createMockQueryChain({ data: null, error: null, count: opts.exempt ?? 0 } as never);
+      const weekChain = createMockQueryChain({ data: null, error: null, count: opts.week ?? 3 } as never);
+      const monthChain = createMockQueryChain({ data: null, error: null, count: opts.month ?? 4 } as never);
+      const ttlChain = createMockQueryChain({ data: opts.ttl === undefined ? null : { value: opts.ttl }, error: null });
+      const offersChain = createMockQueryChain({ data: opts.offers ?? [], error: null });
       mockFrom
         .mockReturnValueOnce(profileChain)
+        .mockReturnValueOnce(completedChain)
         .mockReturnValueOnce(canceledChain)
+        .mockReturnValueOnce(exemptChain)
         .mockReturnValueOnce(weekChain)
         .mockReturnValueOnce(monthChain)
-        .mockReturnValueOnce(recentChain);
+        .mockReturnValueOnce(ttlChain)
+        .mockReturnValueOnce(offersChain);
+      return { profileChain, completedChain, canceledChain, exemptChain, weekChain, monthChain, ttlChain, offersChain };
+    }
+
+    it('counts a disputed trip in "this week" and "this month", which count completed trips', async () => {
+      const { weekChain, monthChain } = mockStats();
 
       const stats = await driverService.getDriverStats('d-1');
 
@@ -1192,9 +1304,107 @@ describe('driverService', () => {
         expect(chain.eq).not.toHaveBeenCalledWith('status', 'completed');
         expect(chain.gte).toHaveBeenCalledWith('completed_at', expect.any(String));
       }
-      expect(canceledChain.eq).toHaveBeenCalledWith('status', 'canceled');
       expect(stats.ridesThisWeek).toBe(3);
       expect(stats.ridesThisMonth).toBe(4);
+    });
+
+    // TG-97: QA Triciclo had 4 completed trips and 3 canceled ones, and canceled only 1 himself:
+    // the rider and an admin canceled the other two. The screen said "Cancelas 43 %" (3 / 7 offers).
+    it('counts only the trips the driver canceled himself (rides.canceled_by)', async () => {
+      const { profileChain, completedChain, canceledChain } = mockStats({ completed: 4, canceled: 1 });
+
+      const stats = await driverService.getDriverStats('d-1');
+
+      expect(profileChain.select).toHaveBeenCalledWith(expect.stringContaining('user_id'));
+      expect(canceledChain.eq).toHaveBeenCalledWith('driver_id', 'd-1');
+      expect(canceledChain.eq).toHaveBeenCalledWith('status', 'canceled');
+      expect(canceledChain.eq).toHaveBeenCalledWith('canceled_by', 'u-1');
+      expect(canceledChain.select).toHaveBeenCalledWith('id', { count: 'exact', head: true });
+      expect(completedChain.eq).toHaveBeenCalledWith('driver_id', 'd-1');
+      expect(completedChain.in).toHaveBeenCalledWith('status', ['completed', 'disputed']);
+      expect(stats.totalRidesCanceled).toBe(1);
+      expect(stats.cancellationRate).toBeCloseTo(0.2, 6);
+      expect(stats.completionRate).toBeCloseTo(0.8, 6);
+    });
+
+    // cancel_ride does not penalize a no-show, a breakdown, safety or an emergency (00486), nor the
+    // old app's 'passenger_no_show': "Cancelas" does not count them against him either.
+    it('leaves out the cancellations cancel_ride exempts', async () => {
+      const { exemptChain } = mockStats({ completed: 7, canceled: 4, exempt: 3 });
+
+      const stats = await driverService.getDriverStats('d-1');
+
+      expect(exemptChain.eq).toHaveBeenCalledWith('canceled_by', 'u-1');
+      expect(exemptChain.or).toHaveBeenCalledWith(
+        'cancellation_reason_code.in.(no_show,passenger_gone,breakdown,safety,emergency),'
+        + 'cancellation_reason.in.(no_show,passenger_gone,breakdown,safety,emergency,passenger_no_show)',
+      );
+      expect(stats.totalRidesCanceled).toBe(1);
+      expect(stats.cancellationRate).toBeCloseTo(1 / 8, 6);
+    });
+
+    it('does not show a made-up rate when the counts cannot be read', async () => {
+      const profileChain = createMockQueryChain();
+      profileChain.single.mockResolvedValue({
+        data: { user_id: 'u-1', acceptance_rate: 90, total_rides_offered: 7, total_rides: 4, total_rides_completed: 4, rating_avg: 4.8, match_score: 60 },
+        error: null,
+      });
+      const failed = createMockQueryChain({ data: null, error: { message: 'timeout', code: '57014' } });
+      mockFrom
+        .mockReturnValueOnce(profileChain)
+        .mockReturnValueOnce(createMockQueryChain({ data: null, error: null, count: 4 } as never))
+        .mockReturnValueOnce(failed);
+
+      await expect(driverService.getDriverStats('d-1')).rejects.toBeTruthy();
+    });
+
+    it('does not show a made-up rate when the exempt count cannot be read', async () => {
+      const profileChain = createMockQueryChain();
+      profileChain.single.mockResolvedValue({
+        data: { user_id: 'u-1', acceptance_rate: 90, total_rides_offered: 7, total_rides: 4, total_rides_completed: 4, rating_avg: 4.8, match_score: 60 },
+        error: null,
+      });
+      mockFrom
+        .mockReturnValueOnce(profileChain)
+        .mockReturnValueOnce(createMockQueryChain({ data: null, error: null, count: 4 } as never))
+        .mockReturnValueOnce(createMockQueryChain({ data: null, error: null, count: 3 } as never))
+        .mockReturnValueOnce(createMockQueryChain({ data: null, error: { message: 'timeout', code: '57014' } }));
+
+      await expect(driverService.getDriverStats('d-1')).rejects.toBeTruthy();
+    });
+
+    // TG-97: "Respondes en 219s" counted from the ride's creation, so it included the time the ride
+    // spent looking for other drivers.
+    it('measures the response from the driver\'s own accepted offers', async () => {
+      const { offersChain, ttlChain } = mockStats({
+        ttl: 60,
+        offers: [
+          { offered_at: '2026-12-06T18:00:00Z', expires_at: '2026-12-06T18:01:00Z', responded_at: '2026-12-06T18:00:12Z' },
+          { offered_at: '2026-12-06T19:00:00Z', expires_at: '2026-12-06T19:01:00Z', responded_at: '2026-12-06T19:00:30Z' },
+          // Re-armed: offered at 20:00, answered the fresh window at 20:04:20. Not measurable.
+          { offered_at: '2026-12-06T20:00:00Z', expires_at: '2026-12-06T20:05:00Z', responded_at: '2026-12-06T20:04:20Z' },
+        ],
+      });
+
+      const stats = await driverService.getDriverStats('d-1');
+
+      expect(mockFrom).toHaveBeenCalledWith('ride_offers');
+      expect(offersChain.eq).toHaveBeenCalledWith('driver_profile_id', 'd-1');
+      expect(offersChain.eq).toHaveBeenCalledWith('status', 'accepted');
+      expect(ttlChain.eq).toHaveBeenCalledWith('key', 'offer_ttl_seconds');
+      expect(stats.avgResponseTimeS).toBe(21);
+    });
+
+    it('uses the server\'s 30 s fallback when the TTL is not configured', async () => {
+      mockStats({
+        offers: [
+          { offered_at: '2026-12-06T18:00:00Z', expires_at: '2026-12-06T18:00:30Z', responded_at: '2026-12-06T18:00:20Z' },
+        ],
+      });
+
+      const stats = await driverService.getDriverStats('d-1');
+
+      expect(stats.avgResponseTimeS).toBe(20);
     });
   });
 
@@ -1418,9 +1628,52 @@ describe('driverService', () => {
     });
   });
 
+  // ==================== a server that cannot run the call (TG-96) ====================
+  describe('updateRideStatus when the API is up without its database, or the gateway has no answer', () => {
+    it.each([
+      [{ data: null, error: { code: 'PGRST002', message: 'Could not query the database for the schema cache. Retrying.' }, status: 503 }],
+      [{ data: null, error: { message: 'error code: 522' }, status: 522 }],
+      [{ data: null, error: { message: '<html>502 Bad Gateway</html>' }, status: 502 }],
+    ])('says SERVER_UNAVAILABLE, not a refusal, and does not try the plain function', async (answer) => {
+      mockRpc.mockResolvedValueOnce(answer);
+      await expect(driverService.updateRideStatus('r-1', 'in_progress')).rejects.toMatchObject({
+        name: 'AppError', code: 'SERVER_UNAVAILABLE',
+      });
+      expect(mockRpc).toHaveBeenCalledTimes(1);
+    });
+
+    it('a refusal keeps its own code and message', async () => {
+      mockRpc.mockResolvedValueOnce({
+        data: null, error: { code: 'P0001', message: 'Estás a 900 m', details: 'too_far_for_bypass' }, status: 400,
+      });
+      await expect(driverService.updateRideStatus('r-1', 'arrived_at_destination')).rejects.toMatchObject({
+        code: 'TOO_FAR_FOR_BYPASS', message: 'Estás a 900 m',
+      });
+    });
+  });
+
+  // ==================== getTripById (TG-96) ====================
+  describe('getTripById', () => {
+    it('reads the ride in one request, in any status', async () => {
+      mockFrom.mockReturnValueOnce(createMockQueryChain({ data: { id: 'r-1', status: 'completed', version: 9 }, error: null }));
+      await expect(driverService.getTripById('r-1')).resolves.toMatchObject({ id: 'r-1', status: 'completed', version: 9 });
+      expect(mockFrom).toHaveBeenCalledTimes(1);
+      expect(mockRpc).not.toHaveBeenCalled();
+    });
+
+    it('null when the driver cannot read it; a failed read throws', async () => {
+      const err = { message: 'TypeError: Network request failed', code: '' };
+      mockFrom
+        .mockReturnValueOnce(createMockQueryChain({ data: null, error: null }))
+        .mockReturnValueOnce(createMockQueryChain({ data: null, error: err }));
+      await expect(driverService.getTripById('r-1')).resolves.toBeNull();
+      await expect(driverService.getTripById('r-1')).rejects.toEqual(err);
+    });
+  });
+
   // ==================== finishRide (00697) ====================
   describe('finishRide', () => {
-    it('calls driver_finish_ride and returns a completed ride', async () => {
+    it('calls driver_finish_ride_versioned and returns a completed ride', async () => {
       mockRpc.mockResolvedValueOnce({
         data: {
           status: 'completed', finished_via: 'driver_trail', final_fare_cup: 2142,
@@ -1429,7 +1682,7 @@ describe('driverService', () => {
         error: null,
       });
       const result = await driverService.finishRide('r-1', 'accepted');
-      expect(mockRpc).toHaveBeenCalledWith('driver_finish_ride', {
+      expect(mockRpc).toHaveBeenCalledWith('driver_finish_ride_versioned', {
         p_ride_id: 'r-1', p_expected_status: 'accepted', p_cash_fallback: false,
       });
       expect(result).toMatchObject({ status: 'completed', cash_amount_cup: 2142 });
@@ -1462,7 +1715,24 @@ describe('driverService', () => {
     it('sends p_cash_fallback when asked', async () => {
       mockRpc.mockResolvedValueOnce({ data: { status: 'completed', finished_via: 'driver_trail_cash_fallback' }, error: null });
       await driverService.finishRide('r-1', 'accepted', { cashFallback: true });
-      expect(mockRpc).toHaveBeenCalledWith('driver_finish_ride', expect.objectContaining({ p_cash_fallback: true }));
+      expect(mockRpc).toHaveBeenCalledWith('driver_finish_ride_versioned', expect.objectContaining({ p_cash_fallback: true }));
+    });
+
+    it('falls back to driver_finish_ride and complete_ride_and_pay without 00731', async () => {
+      const missing = { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } };
+      mockRpc
+        .mockResolvedValueOnce(missing)
+        .mockResolvedValueOnce({ data: { status: 'completed', finished_via: 'driver_trail' }, error: null })
+        .mockResolvedValueOnce(missing)
+        .mockResolvedValueOnce({ data: { final_fare_cup: 2600 }, error: null });
+
+      await driverService.finishRide('r-1', 'accepted');
+      await driverService.completeRide({ rideId: 'r-2', driverId: 'd-1', actualDistanceM: 1, actualDurationS: 1 });
+
+      expect(mockRpc.mock.calls.map((c) => c[0])).toEqual([
+        'driver_finish_ride_versioned', 'driver_finish_ride',
+        'complete_ride_and_pay_versioned', 'complete_ride_and_pay',
+      ]);
     });
 
     it('throws the PostgREST error as is', async () => {

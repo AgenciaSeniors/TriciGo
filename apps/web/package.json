@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint . --config ../../tools/lint-rules.config.mjs",
-    "check-types": "tsc --noEmit"
+    "check-types": "tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
     "@stripe/react-stripe-js": "^3.6.0",
@@ -16,18 +17,22 @@
     "@tricigo/i18n": "workspace:*",
     "@tricigo/types": "workspace:*",
     "@tricigo/utils": "workspace:*",
+    "barcode-detector": "3.1.3",
     "isomorphic-dompurify": "^2.16.0",
     "jspdf": "^4.2.1",
     "leaflet": "^1.9.4",
     "mapbox-gl": "^3.20.0",
     "next": "15.5.29",
+    "posthog-js": "1.453.0",
     "qrcode.react": "^4.2.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "react-leaflet": "^5.0.0"
+    "react-leaflet": "^5.0.0",
+    "zxing-wasm": "3.0.3"
   },
   "devDependencies": {
-    "@sentry/nextjs": "^10.43.0",
+    "@sentry/nextjs": "^10.78.0",
+    "@tricigo/screen-test": "workspace:*",
     "@types/leaflet": "^1.9.21",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",

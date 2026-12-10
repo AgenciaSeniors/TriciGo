@@ -11,6 +11,7 @@ import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { AnimatedCard, StaggeredList } from '@tricigo/ui/AnimatedCard';
 import type { Ride, ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
 import { useAuthStore } from '@/stores/auth.store';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { useTokens } from '@/hooks/useTokens';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { isDeliveryRide } from '@/lib/deliveryCopy';
@@ -40,10 +41,10 @@ const PAGE_SIZE = 20;
 // The status pill of a history row. A disputed ride was completed and is under
 // review: amber, not the red of a cancelled ride. Its text on the dark card
 // is a lighter amber (#B45309 there is 2.9:1; #FBBF24 is 8.6:1).
-const HISTORY_STATUS_COLORS: Record<RideHistoryStatus, { tint: string; text: string; textDark: string; web: string }> = {
-  completed: { tint: '#22C55E', text: '#16A34A', textDark: '#16A34A', web: '#22c55e' },
-  canceled: { tint: '#EF4444', text: '#DC2626', textDark: '#DC2626', web: '#ef4444' },
-  disputed: { tint: '#F59E0B', text: '#B45309', textDark: '#FBBF24', web: '#d97706' },
+const HISTORY_STATUS_COLORS: Record<RideHistoryStatus, { tint: string; text: string; textDark: string }> = {
+  completed: { tint: '#22C55E', text: '#16A34A', textDark: '#16A34A' },
+  canceled: { tint: '#EF4444', text: '#DC2626', textDark: '#DC2626' },
+  disputed: { tint: '#F59E0B', text: '#B45309', textDark: '#FBBF24' },
 };
 
 // Tabular-nums for monetary alignment (mirrors driver trips.tsx).
@@ -94,6 +95,7 @@ function webGroupRidesByDate(rides: Ride[]): { label: string; rides: Ride[] }[] 
 const HISTORY_SERVICE_TYPES = ['triciclo_basico', 'moto_standard', 'moto_deportiva', 'auto_standard', 'auto_confort', 'mensajeria'] as const;
 
 function WebRidesScreen() {
+  const { shownAddress } = useShownAddress();
   const { t } = useTranslation('common');
   const userId = useAuthStore((s) => s.user?.id);
   const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
@@ -139,8 +141,7 @@ function WebRidesScreen() {
         ...(tab !== 'all' && { status: [tab] }),
       });
       if (append) {
-        // A ride that lands on top between two pages shifts the next one.
-        setRides((prev) => appendNewById(prev, data));
+        setRides((prev) => [...prev, ...data]);
       } else {
         setRides(data);
       }
@@ -320,8 +321,7 @@ function WebRidesScreen() {
                         ? formatTRC(rTrc)
                         : formatCUP(rCup ?? 0);
                     const serviceType = ride.service_type ?? '';
-                    const rowStatus = rideHistoryStatus(ride.status);
-                    const rowStatusColor = HISTORY_STATUS_COLORS[rowStatus].web;
+                    const isCompleted = ride.status === 'completed';
 
                     return (
                       <div
@@ -367,18 +367,14 @@ function WebRidesScreen() {
                             padding: '4px 10px', borderRadius: 999,
                             fontSize: 11, fontWeight: 700,
                             textTransform: 'uppercase' as const, letterSpacing: '0.03em',
-                            background: `${rowStatusColor}14`,
-                            color: rowStatusColor,
+                            background: isCompleted ? 'rgba(34,197,94,0.08)' : 'rgba(239,68,68,0.08)',
+                            color: isCompleted ? '#22c55e' : '#ef4444',
                           }}>
                             <span style={{
                               width: 6, height: 6, borderRadius: '50%',
                               background: 'currentColor', flexShrink: 0,
                             }} />
-                            {rowStatus === 'completed'
-                              ? t('rider:rides_history.completed', { defaultValue: 'Completado' })
-                              : rowStatus === 'disputed'
-                                ? t('rider:rides_history.disputed', { defaultValue: 'En disputa' })
-                                : t('rider:rides_history.canceled', { defaultValue: 'Cancelado' })}
+                            {isCompleted ? 'Completado' : 'Cancelado'}
                           </span>
                         </div>
 
@@ -403,11 +399,11 @@ function WebRidesScreen() {
                           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 12, minWidth: 0 }}>
                             <div>
                               <div style={{ fontSize: 10, fontWeight: 600, textTransform: 'uppercase' as const, letterSpacing: '0.04em', color: c.textSubtle, marginBottom: 1 }}>Desde</div>
-                              <div style={{ fontSize: 13, fontWeight: 500, color: c.text, lineHeight: '1.3', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ride.pickup_address}</div>
+                              <div style={{ fontSize: 13, fontWeight: 500, color: c.text, lineHeight: '1.3', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shownAddress(ride.pickup_address)}</div>
                             </div>
                             <div>
                               <div style={{ fontSize: 10, fontWeight: 600, textTransform: 'uppercase' as const, letterSpacing: '0.04em', color: c.textSubtle, marginBottom: 1 }}>Hasta</div>
-                              <div style={{ fontSize: 13, fontWeight: 500, color: c.text, lineHeight: '1.3', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ride.dropoff_address}</div>
+                              <div style={{ fontSize: 13, fontWeight: 500, color: c.text, lineHeight: '1.3', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shownAddress(ride.dropoff_address)}</div>
                             </div>
                           </div>
                         </div>
@@ -467,6 +463,7 @@ function WebRidesScreen() {
 
 function NativeRidesScreen() {
   const { t } = useTranslation('rider');
+  const { shownAddress } = useShownAddress();
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
   const tokens = useTokens();
@@ -654,14 +651,14 @@ function NativeRidesScreen() {
       return;
     }
     try {
-      const csv = generateHistoryCSV(rides, 'es');
+      const csv = generateHistoryCSV(rides.map((r) => ({ ...r, pickup_address: shownAddress(r.pickup_address), dropoff_address: shownAddress(r.dropoff_address) })), 'es');
       const fileUri = cacheDir + 'historial_viajes.csv';
       await FileSystem.writeAsStringAsync(fileUri, csv, { encoding: FileSystem.EncodingType.UTF8 });
       await Sharing.shareAsync(fileUri, { mimeType: 'text/csv', dialogTitle: 'Exportar historial' });
     } catch (err) {
       logger.error('Error exporting CSV', { error: String(err) });
     }
-  }, [rides, t]);
+  }, [rides, shownAddress, t]);
 
   const loadMore = useCallback(() => {
     if (hasMore && !loading) {
@@ -712,13 +709,15 @@ function NativeRidesScreen() {
     const dayAndKind = isDelivery ? `${dayLabel} · ${t('delivery_trip.list_label')}` : dayLabel;
     const statusColor = HISTORY_STATUS_COLORS[rowStatus].tint;
     const statusDarker = HISTORY_STATUS_COLORS[rowStatus][isDark ? 'textDark' : 'text'];
+    const pickupShown = shownAddress(item.pickup_address);
+    const dropoffShown = shownAddress(item.dropoff_address);
 
     return (
       <AnimatedCard delay={Math.min(index * 60, 300)}>
         <Pressable
           onPress={() => router.push(`/ride/${item.id}`)}
           accessibilityRole="button"
-          accessibilityLabel={`${dayAndKind}, ${statusLabel}, ${item.pickup_address} → ${item.dropoff_address}, ${fareLabel}`}
+          accessibilityLabel={`${dayAndKind}, ${statusLabel}, ${pickupShown} → ${dropoffShown}, ${fareLabel}`}
           style={({ pressed }) => [
             {
               backgroundColor: tokens.bg.elev1,
@@ -784,11 +783,11 @@ function NativeRidesScreen() {
             </View>
             <View style={{ flex: 1, marginLeft: 12 }}>
               <Text style={{ color: tokens.ink.primary, fontSize: 14, fontWeight: '500' }} numberOfLines={1}>
-                {item.pickup_address}
+                {pickupShown}
               </Text>
               <View style={{ height: 14 }} />
               <Text style={{ color: tokens.ink.primary, fontSize: 14, fontWeight: '500' }} numberOfLines={1}>
-                {item.dropoff_address}
+                {dropoffShown}
               </Text>
             </View>
           </View>
@@ -951,8 +950,8 @@ function NativeRidesScreen() {
                       <StatusBadge label={t('ride.scheduled_for', { defaultValue: 'Programado' })} variant="warning" />
                     </View>
                     <RouteSummary
-                      pickupAddress={ride.pickup_address}
-                      dropoffAddress={ride.dropoff_address}
+                      pickupAddress={shownAddress(ride.pickup_address)}
+                      dropoffAddress={shownAddress(ride.dropoff_address)}
                       compact
                     />
                   </View>

@@ -2,11 +2,17 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { panelReadService, type PanelDriverListItem } from '@tricigo/api';
+import {
+  panelReadService,
+  type DriverConnectionFilter,
+  type DriverRegisteredFilter,
+  type DriverTripsFilter,
+  type PanelDriverFilters,
+  type PanelDriverListItem,
+} from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import type { DriverStatus } from '@tricigo/types';
-import { getErrorMessage } from '@tricigo/utils';
-import { createBrowserClient } from '@/lib/supabase-server';
+import { CUBA_PROVINCES, getErrorMessage } from '@tricigo/utils';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { AdminTableSkeleton } from '@/components/ui/AdminTableSkeleton';
 import { useSortableTable } from '@/hooks/useSortableTable';
@@ -26,6 +32,7 @@ import {
   X,
   Users,
 } from 'lucide-react';
+import { VEHICLE_TYPE_LABEL, labelFor } from '@/lib/labels';
 
 const PAGE_SIZE = 20;
 
@@ -105,36 +112,35 @@ export default function DriversPage() {
   const [search, setSearch] = useState('');
   const [ratingMin, setRatingMin] = useState('');
   const [vehicleType, setVehicleType] = useState('');
-  const [cities, setCities] = useState<{ id: string; name: string }[]>([]);
-  const [selectedCity, setSelectedCity] = useState('');
+  // Province, not city: no driver has a city, but most have a province (2026-11-27: 532 of 1,191).
+  const [province, setProvince] = useState('');
+  const [connection, setConnection] = useState<DriverConnectionFilter | ''>('');
+  const [trips, setTrips] = useState<DriverTripsFilter | ''>('');
+  const [registered, setRegistered] = useState<DriverRegisteredFilter | ''>('');
 
-  const hasFilters = !!(statusFilter !== 'all' || search || ratingMin || vehicleType || selectedCity);
+  const hasFilters = !!(
+    statusFilter !== 'all' || search.trim() || ratingMin || vehicleType || province || connection || trips || registered
+  );
 
   // Debounce the free-text search so typing doesn't fire a fetch per keystroke.
   const debouncedSearch = useDebouncedValue(search, 300);
 
   // ─── Data loading ──────────────────────────────────────────
   useEffect(() => {
-    const supabase = createBrowserClient();
-    supabase.from('cities').select('id, name').eq('is_active', true).order('name')
-      .then(
-        ({ data }) => { if (data) setCities(data); },
-        () => { /* city filter is best-effort; ignore load failure */ },
-      );
-  }, []);
-
-  useEffect(() => {
     let cancelled = false;
     setLoading(true);
 
     (async () => {
       try {
-        const filters: Record<string, unknown> = {};
+        const filters: PanelDriverFilters = {};
         if (statusFilter !== 'all') filters.status = statusFilter;
-        if (debouncedSearch) filters.search = debouncedSearch;
+        if (debouncedSearch.trim()) filters.search = debouncedSearch;
         if (ratingMin) filters.ratingMin = parseFloat(ratingMin);
         if (vehicleType) filters.vehicleType = vehicleType;
-        if (selectedCity) filters.cityId = selectedCity;
+        if (province) filters.province = province;
+        if (connection) filters.connection = connection;
+        if (trips) filters.trips = trips;
+        if (registered) filters.registered = registered;
 
         const data = await panelReadService.getDrivers(page, PAGE_SIZE, filters);
         if (!cancelled) setDrivers(data);
@@ -149,7 +155,7 @@ export default function DriversPage() {
     })();
 
     return () => { cancelled = true; };
-  }, [page, statusFilter, debouncedSearch, ratingMin, vehicleType, selectedCity]);
+  }, [page, statusFilter, debouncedSearch, ratingMin, vehicleType, province, connection, trips, registered]);
 
   const { sortedData, toggleSort, sortKey, sortDirection } = useSortableTable(drivers, 'created_at');
 
@@ -166,7 +172,10 @@ export default function DriversPage() {
     setSearch('');
     setRatingMin('');
     setVehicleType('');
-    setSelectedCity('');
+    setProvince('');
+    setConnection('');
+    setTrips('');
+    setRegistered('');
     setPage(0);
   }, []);
 
@@ -176,7 +185,8 @@ export default function DriversPage() {
         ...d,
         name: d.users?.full_name ?? '',
         phone: d.users?.phone ?? '',
-        vehicle: d.vehicles?.[0] ? `${d.vehicles[0].type} — ${d.vehicles[0].plate_number}` : '',
+        vehicle: d.vehicles?.[0] ? `${labelFor(t, VEHICLE_TYPE_LABEL, d.vehicles[0].type)} · ${d.vehicles[0].plate_number}` : '',
+        status: t(STATUS_LABEL_KEYS[d.status]),
       })) as unknown as Record<string, unknown>[],
       [
         { key: 'name', label: t('drivers.col_name') },
@@ -233,7 +243,8 @@ export default function DriversPage() {
             type="text"
             value={search}
             onChange={(e) => { setSearch(e.target.value); setPage(0); }}
-            placeholder={t('filters.search_driver_placeholder', { defaultValue: 'Buscar nombre o teléfono...' })}
+            placeholder={t('filters.search_driver_placeholder', { defaultValue: 'Buscar por nombre, teléfono o matrícula...' })}
+            aria-label={t('filters.search_driver_placeholder', { defaultValue: 'Buscar por nombre, teléfono o matrícula...' })}
             className="w-full h-9 pl-9 pr-3 rounded-md border border-line bg-surface text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
           />
         </div>
@@ -260,17 +271,53 @@ export default function DriversPage() {
           <option value="triciclo">{t('drivers.type_triciclo', { defaultValue: 'Triciclo' })}</option>
           <option value="moto">{t('drivers.type_moto', { defaultValue: 'Moto' })}</option>
           <option value="auto">{t('drivers.type_auto', { defaultValue: 'Auto' })}</option>
+          <option value="confort">{t('drivers.type_confort', { defaultValue: 'Confort' })}</option>
         </select>
 
         <select
-          value={selectedCity}
-          onChange={(e) => { setSelectedCity(e.target.value); setPage(0); }}
+          value={province}
+          onChange={(e) => { setProvince(e.target.value); setPage(0); }}
+          aria-label={t('drivers.filter_province_aria', { defaultValue: 'Provincia' })}
           className="h-9 px-3 rounded-md border border-line bg-surface text-sm text-ink hover:border-line-strong focus:outline-none focus:ring-2 focus:ring-primary-500"
         >
-          <option value="">{t('cities.all_cities', { defaultValue: 'Todas las ciudades' })}</option>
-          {cities.map((c) => (
-            <option key={c.id} value={c.id}>{c.name}</option>
+          <option value="">{t('drivers.filter_all_provinces', { defaultValue: 'Todas las provincias' })}</option>
+          {CUBA_PROVINCES.map((p) => (
+            <option key={p.value} value={p.value}>{p.label}</option>
           ))}
+        </select>
+
+        <select
+          value={connection}
+          onChange={(e) => { setConnection(e.target.value as DriverConnectionFilter | ''); setPage(0); }}
+          aria-label={t('drivers.filter_connection_aria', { defaultValue: 'Conexión' })}
+          className="h-9 px-3 rounded-md border border-line bg-surface text-sm text-ink hover:border-line-strong focus:outline-none focus:ring-2 focus:ring-primary-500"
+        >
+          <option value="">{t('drivers.filter_any_connection', { defaultValue: 'Cualquier conexión' })}</option>
+          <option value="online">{t('drivers.filter_online', { defaultValue: 'En línea ahora' })}</option>
+          <option value="active_7d">{t('drivers.filter_active_7d', { defaultValue: 'Conectado en los últimos 7 días' })}</option>
+          <option value="inactive_7d">{t('drivers.filter_inactive_7d', { defaultValue: 'Sin conectarse hace más de 7 días' })}</option>
+        </select>
+
+        <select
+          value={trips}
+          onChange={(e) => { setTrips(e.target.value as DriverTripsFilter | ''); setPage(0); }}
+          aria-label={t('drivers.filter_trips_aria', { defaultValue: 'Viajes hechos' })}
+          className="h-9 px-3 rounded-md border border-line bg-surface text-sm text-ink hover:border-line-strong focus:outline-none focus:ring-2 focus:ring-primary-500"
+        >
+          <option value="">{t('drivers.filter_any_trips', { defaultValue: 'Con o sin viajes' })}</option>
+          <option value="none">{t('drivers.filter_no_trips', { defaultValue: 'Sin ningún viaje' })}</option>
+          <option value="some">{t('drivers.filter_some_trips', { defaultValue: 'Con al menos un viaje' })}</option>
+        </select>
+
+        <select
+          value={registered}
+          onChange={(e) => { setRegistered(e.target.value as DriverRegisteredFilter | ''); setPage(0); }}
+          aria-label={t('drivers.filter_registered_aria', { defaultValue: 'Fecha de registro' })}
+          className="h-9 px-3 rounded-md border border-line bg-surface text-sm text-ink hover:border-line-strong focus:outline-none focus:ring-2 focus:ring-primary-500"
+        >
+          <option value="">{t('drivers.filter_any_registered', { defaultValue: 'Registrados cuando sea' })}</option>
+          <option value="last_7d">{t('drivers.filter_registered_7d', { defaultValue: 'Registrados en los últimos 7 días' })}</option>
+          <option value="last_30d">{t('drivers.filter_registered_30d', { defaultValue: 'Registrados en los últimos 30 días' })}</option>
         </select>
 
         <select
@@ -381,7 +428,7 @@ export default function DriversPage() {
                           <div className="flex items-center gap-2">
                             <VIcon size={16} className="text-ink-subtle" />
                             <div>
-                              <div className="text-sm text-ink-muted capitalize">{vehicle.type}</div>
+                              <div className="text-sm text-ink-muted">{labelFor(t, VEHICLE_TYPE_LABEL, vehicle.type)}</div>
                               <div className="text-xs text-ink-muted">{vehicle.plate_number}</div>
                             </div>
                           </div>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Text as RNText, StyleSheet, type TextProps as RNTextProps } from 'react-native';
+import { PixelRatio, Platform, Text as RNText, StyleSheet, type TextProps as RNTextProps } from 'react-native';
 
 export interface TextProps extends RNTextProps {
   variant?:
@@ -59,6 +59,9 @@ const variantLineHeight: Partial<Record<NonNullable<TextProps['variant']>, numbe
   numberMono: 20,
 };
 
+/** Cap of the person's font size setting, see maxFontSizeMultiplier below. */
+const MAX_FONT_SCALE = 2.0;
+
 const colorClasses = {
   primary: 'text-neutral-950 dark:text-neutral-50',
   secondary: 'text-neutral-600 dark:text-neutral-400',
@@ -93,6 +96,19 @@ export function Text({
   ) {
     resolvedStyle = [style, { lineHeight: Math.ceil(flat.fontSize * 1.25) }];
   }
+  // TG-150: to shrink a text, iOS also asks for its height, and a fixed line
+  // height does not shrink with the font. With the box rounded a fraction below
+  // the line no size fits, and the amount came out at the smallest one, 4 points.
+  // One more point of box and it always fits by height.
+  if (Platform.OS === 'ios' && props.adjustsFontSizeToFit && props.numberOfLines === 1) {
+    const lineHeight = StyleSheet.flatten(resolvedStyle)?.lineHeight ?? variantLH;
+    if (lineHeight != null) {
+      const scale = props.allowFontScaling === false
+        ? 1
+        : Math.min(PixelRatio.getFontScale(), props.maxFontSizeMultiplier ?? MAX_FONT_SCALE);
+      resolvedStyle = [resolvedStyle, { minHeight: Math.ceil(lineHeight * scale) + 1 }];
+    }
+  }
 
   return (
     <RNText
@@ -107,7 +123,7 @@ export function Text({
       // 2.0 preserves full WCAG 1.4.4 (200%) text resize for body copy while
       // capping the runaway cases. Placed before the spread so a
       // caller-provided value still wins.
-      maxFontSizeMultiplier={2.0}
+      maxFontSizeMultiplier={MAX_FONT_SCALE}
       {...props}
     >
       {children}

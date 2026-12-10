@@ -40,7 +40,7 @@ import { EmptyState } from '@tricigo/ui/EmptyState';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService } from '@tricigo/api/services/wallet';
 import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
-import { formatCUP, formatUSD, trcToUsd, DEFAULT_EXCHANGE_RATE, generateWalletCSV, classifyWalletTxn, walletTxnIcon, getErrorMessage, cubaTimeZone } from '@tricigo/utils';
+import { formatCUP, formatUSD, walletUsdBreakdown, DEFAULT_EXCHANGE_RATE, generateWalletCSV, classifyWalletTxn, walletTxnIcon, getErrorMessage, cubaTimeZone } from '@tricigo/utils';
 import { colors, cubanLight, cubanDark } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
 import type { LedgerTransaction, WalletSummary } from '@tricigo/types';
@@ -96,9 +96,11 @@ export default function WalletScreen() {
   const [summary, setSummary] = useState<WalletSummary | null>(null);
   const [transactions, setTransactions] = useState<LedgerTransaction[]>([]);
   const [exchangeRate, setExchangeRate] = useState(DEFAULT_EXCHANGE_RATE);
-  // 00444: USD anchor (cents) for the tricicoin wallet — the protected dollar
-  // value shown under the CUP balance. Null until the anchor is set.
+  // 00444: USD anchor (cents) for the tricicoin wallet — the part of the balance
+  // with a protected dollar value. Null until the anchor is set. unbacked_cup
+  // (00446) is the rest of the balance: promos, bonuses, admin credits (TG-97).
   const [anchorUsdCents, setAnchorUsdCents] = useState<number | null>(null);
+  const [unbackedCup, setUnbackedCup] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   // A ref, not state, and deliberately so. This value is never read during
@@ -136,6 +138,7 @@ export default function WalletScreen() {
       setSummary(summaryData);
       setExchangeRate(rateData);
       setAnchorUsdCents(balanceData?.anchorUsdCents ?? null);
+      setUnbackedCup(balanceData?.unbackedCup ?? null);
 
       let txData: LedgerTransaction[] = [];
       if (summaryData.account_id) {
@@ -448,7 +451,7 @@ export default function WalletScreen() {
       >
         <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: 16, paddingTop: 16 }}>
           <Text style={{ color: palette.ink.primary, fontSize: 28, fontWeight: '800', marginBottom: 20 }}>
-            {t('wallet.title', { defaultValue: 'Billetera' })}
+            {t('wallet.balance_title', { defaultValue: 'TriciCoin' })}
           </Text>
           {/* Hero skeleton */}
           <View style={{ height: 160, borderRadius: 24, backgroundColor: palette.bg.elev1, marginBottom: 20, ...CARD_SHADOW }} />
@@ -468,6 +471,17 @@ export default function WalletScreen() {
   const held = summary?.held_balance ?? 0;
   const totalEarned = summary?.total_earned ?? 0;
   const totalSpent = summary?.total_spent ?? 0;
+  // TG-97 (approved 2026-12-06): the dollars of the whole balance at the day's rate and, apart,
+  // the part with a protected value. The anchor alone next to the balance read as if 5,371 CUP
+  // were worth $1.48, when only 1,446 of them were anchored.
+  const usd = walletUsdBreakdown({ balanceCup: balance, usdCupRate: exchangeRate, anchorUsdCents, unbackedCup });
+  const balanceUsdLine = `≈ ${formatUSD(usd.equivalentUsd)}${
+    usd.allProtected
+      ? ` · ${t('wallet.usd_protected_all', { defaultValue: 'con valor protegido' })}`
+      : usd.protectedUsd != null
+        ? ` · ${t('wallet.usd_protected_part', { amount: formatUSD(usd.protectedUsd), defaultValue: '{{amount}} con valor protegido' })}`
+        : ''
+  }`;
 
   return (
     <Screen
@@ -494,7 +508,7 @@ export default function WalletScreen() {
               {/* Header — title + export CSV */}
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
                 <Text style={{ color: palette.ink.primary, fontSize: 28, fontWeight: '800', letterSpacing: -0.5 }}>
-                  {t('wallet.title', { defaultValue: 'Billetera' })}
+                  {t('wallet.balance_title', { defaultValue: 'TriciCoin' })}
                 </Text>
                 <Pressable
                   onPress={handleExportCSV}
@@ -547,7 +561,7 @@ export default function WalletScreen() {
                       marginBottom: 10,
                     }}
                   >
-                    {t('wallet.balance_label', { defaultValue: 'Crédito de comisión' })}
+                    {t('wallet.balance_label', { defaultValue: 'Saldo TriciCoin' })}
                   </Text>
                   <Text
                     style={{
@@ -581,7 +595,7 @@ export default function WalletScreen() {
                         ...TABULAR,
                       }}
                     >
-                      ≈ {formatUSD(anchorUsdCents != null ? anchorUsdCents / 100 : trcToUsd(balance, exchangeRate))}{anchorUsdCents != null ? ` · ${t('wallet.usd_protected', { defaultValue: 'valor protegido' })}` : ''}
+                      {balanceUsdLine}
                     </Text>
                   </View>
                   {held > 0 && (
@@ -626,7 +640,7 @@ export default function WalletScreen() {
                     <Pressable
                       onPress={() => router.push('/wallet/recharge')}
                       accessibilityRole="button"
-                      accessibilityLabel={t('wallet.recharge', { defaultValue: 'Recargar wallet' })}
+                      accessibilityLabel={t('wallet.recharge_a11y', { defaultValue: 'Recargar saldo' })}
                       style={{ width: quickActionHalf }}
                       android_ripple={{ color: 'rgba(255,255,255,0.18)' }}
                     >
