@@ -13,8 +13,11 @@ Eduardo's decision (2026-12-10): fix scheduled rides and keep `scheduled_rides_e
 4. The price is the one of the hour the ride is asked, not the hour of the ride.
 5. Nobody is told that the hour came without a driver. The automatic cancellation sends the generic
    "Tu viaje fue cancelado", without the reason.
-6. `cleanup_stale_active_rides` counts from `accepted_at` (30 min) and `driver_arrived_at` (20 min): a driver
-   who accepts 20 minutes early and waits at the door would lose the ride minutes after its hour.
+
+**Checked in production, read only, on 2026-12-10:** the 15 functions below have the md5 this plan names; 00714 and
+00716 are applied; there are 2 scheduled rides in history, both canceled (2026-11-22), and none pending.
+`cleanup_stale_active_rides` (00282) is only in git: production has neither the function nor its job, so an accepted
+ride is not swept by time there. `release_rides_from_dead_drivers` releases it when the driver goes silent.
 
 ## Server: migration 00739
 
@@ -44,12 +47,17 @@ Eduardo's decision (2026-12-10): fix scheduled rides and keep `scheduled_rides_e
 | `_missed_rider_summary`, `grant_missed_ride_apologies` | same |
 | `_fare_raise_error` | allowed while the search is open, counted from its start |
 | `admin_offer_ride_to_driver`, `admin_assign_ride_to_driver` | allowed from the search start (today: from the hour) |
-| `cleanup_stale_active_rides` | never counts time before `scheduled_at` |
 | `notify_ride_status_change` (`77b86ba3`) | leaves the cancellation of an untaken scheduled ride to the new notice |
 
 All patched in place from the live body, with md5 before and after. Left alone on purpose, because open PRs patch
 them with their own md5 gates: `_write_ride_estimate_snapshot` and `_ride_service_change_error` (#1377),
-`admin_ride_assist_context` and `cleanup_orphan_searching_rides` (#1430).
+`admin_ride_assist_context` and `cleanup_orphan_searching_rides` (#1430), and `reject_ride_offer` (#1306, already
+applied). That one starts the next round at once only after the ride's hour; before it, a rejection waits for
+`retry_dispatch_expired_rides`, at most a minute. `cleanup_orphan_searching_rides` keeps today's rule: an untaken
+scheduled ride is canceled `searching_abandon_seconds` (600) after its hour.
+
+Support can still not release or advance an accepted ride before its hour (`scheduled_not_due`), as today. It can
+cancel it.
 
 **Advance.** `rides_schedule_window` (BEFORE INSERT, client roles that are not admin): `scheduled_at` between 30
 minutes and 7 days ahead, with 2 minutes of slack for the time between choosing and confirming. MESSAGE in
@@ -79,11 +87,39 @@ price of any band passes both. The snapshot's total is the ride's `estimated_far
 - Driver: the offer and trip cards already say the hour in Cuba's time; they get a test.
 - "Viajes recurrentes" is already hidden behind its flag (TG-93).
 
+## Proposal, not decided: waiting and no-show count from the agreed hour
+
+Opening the search 20 minutes early lets a driver arrive before the hour. Today the waiting charge and the driver's
+no-show button count from the arrival, so a rider who comes out on time could pay for the driver being early (5
+free minutes, then 79 to 314 CUP per minute, at most 20), and a ride could be canceled as a no-show before its hour.
+
+For a scheduled ride, both would count from `GREATEST(driver_arrived_at, scheduled_at)`, and stay empty without an
+arrival. Rides asked for now do not change.
+
+- Server: the three callers of `_wait_charge_for` (`calculate_wait_charge`, `_active_ride_charge_preview`,
+  `admin_advance_active_ride`), which stays a pure function; and `_driver_cancellation_assess` (00726, merged and not
+  applied), which verifies a no-show by the arrival.
+- Driver app: `WaitTimer` and `noShowButtonVisible` take the later of the two times.
+
+It changes what people pay, so it is not coded until Eduardo says yes. Without it, the rest of this plan still works,
+and the PR says that early arrival is charged.
+
 ## Rehearsal
 
 `supabase/tests/00739/`: RED without the migration. The 2026-11-22 case first: a ride in one hour, a driver who
 connects, no offer. Then every path, the opening at the lead, a rider on another ride, the limits, the clocks, the
-stale sweep, the notices once each, the second application, unknown bodies.
+notices once each, the second application, unknown bodies.
+
+## Risks
+
+| Risk | Answer |
+|---|---|
+| The opening fails and the ride never searches | The job runs every minute and retries until 15 minutes after the hour. The migration aborts if the job is missing or inactive. A ride that never opened is canceled 10 minutes after its hour, and the rider is told |
+| The rider is on another ride when the search should open | `rides_one_active_per_customer` refuses the opening; it is retried every minute, and the notice says why if it never opened |
+| A path offers the ride early anyway | The gate is inside `dispatch_ride`, not in its callers |
+| A client opens its own search | `scheduled_notified` and `search_started_at` are forced on INSERT, and `rides_client_write_guard` (00634) rejects an UPDATE of either |
+| A production body is not the one patched | md5 before and after each patch; the migration is one transaction |
+| Two pushes for one cancellation | `notify_ride_status_change` leaves that one case to the new notice. If the notice fails, its row is undone and the next minute retries, for up to an hour |
 
 ## Deploy order
 
@@ -92,5 +128,27 @@ fall back to today's clock.
 
 ## Not decided here
 
-Waiting charge and no-show before the agreed hour, the weather surcharge of a ride for another day, support
-assigning before the search opens. See the report.
+The proposal above, the weather surcharge of a ride for another day, and whether support may assign a driver before
+the search opens.
+
+## Verification commands for the reviewer
+
+```bash
+# the two loops and dispatch_ride do not look at the scheduled time today
+grep -n "scheduled" supabase/migrations/00648_*.sql supabase/migrations/00685_*.sql
+# who calls dispatch_ride
+grep -rln "dispatch_ride(" supabase/migrations | sort | tail -12
+# the flag, forced on INSERT, and the index rule it feeds
+grep -n "scheduled_notified" supabase/migrations/*.sql | tail -12
+# what a client may UPDATE on rides
+grep -n "c_client_columns" -A6 supabase/migrations/00634_*.sql
+# the browser's zone in the web date field
+grep -n "scheduleDate" apps/web/src/app/book/page.tsx
+# the waiting charge counts from the arrival
+grep -n "_wait_charge_for(" supabase/migrations/00660_stuck_ride_support.sql
+# the Cuba time helpers this plan relies on, in the apps and in SQL
+grep -n "export function" packages/utils/src/date.ts
+grep -rn "FUNCTION public.cuba_tz" supabase/migrations
+# runs without dependencies
+node --test scripts/review-areas.test.mjs
+```
