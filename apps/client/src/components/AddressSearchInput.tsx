@@ -6,7 +6,7 @@ import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { requestKeyboardFor, scheduleAutoFocus } from '../lib/autoFocusInput';
 import { Text } from '@tricigo/ui/Text';
-import { searchAddress, searchOriginInCuba, reverseGeocode, reverseGeocodeStructured, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, fuzzyMatch, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces, cleanAddress, completeAddress, isCoordinateText, mergeNearbyAddressRows, pickedLabel, savedPlaceLabel, usableStoredAddress, withoutCornerRepeats } from '@tricigo/utils';
+import { searchAddress, searchOriginInCuba, reverseGeocode, reverseGeocodeStructured, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, fuzzyMatch, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces, cleanAddress, completeAddress, isCoordinateText, pickedLabel, savedPlaceLabel, usableStoredAddress } from '@tricigo/utils';
 import { SourceAttribution, inferAttributionSource } from '@tricigo/ui';
 import { getSupabaseClient } from '@tricigo/api';
 import type { GeoPoint, AddressSearchResult, SearchBoxResult } from '@tricigo/utils';
@@ -373,6 +373,10 @@ function AddressSearchInputInner({
           // TG-105: the provider address was a Plus code; the enrichment pass
           // below builds the Cuban street line from the row's coordinates.
           addressNeedsStreet: r.addressNeedsStreet || undefined,
+          received: r.received && {
+            address: r.received.address,
+            displayName: r.received.place_name && r.received.place_name !== r.received.address ? r.received.place_name : undefined,
+          },
         });
 
         // Fire Google + cuba_pois + streets in parallel. Streets are always
@@ -465,12 +469,9 @@ function AddressSearchInputInner({
         ).map((r) => normalize(r));
 
         // The resolved corner goes first (displayName === address → it is a
-        // street row, so it asks for pin confirmation like any other). Street
-        // rows that repeat that corner go; the café on it stays.
-        // TG-105: one corner shows once — nearby address rows that name the
-        // same address collapse into the first, best-ranked. Two house numbers
-        // or two streets never do, however close.
-        const searchResults: AddressSearchResult[] = mergeNearbyAddressRows(cornerHit
+        // street row, so it asks for pin confirmation like any other). Rows
+        // that sit on the same corner (≤100 m) are duplicates and go.
+        const searchResults: AddressSearchResult[] = cornerHit
           ? [
               {
                 address: cornerHit.address,
@@ -479,9 +480,13 @@ function AddressSearchInputInner({
                 longitude: cornerHit.longitude,
                 category: 'street',
               },
-              ...withoutCornerRepeats(rankedResults, cornerHit),
+              ...rankedResults.filter((r) =>
+                haversineDistance(
+                  { latitude: r.latitude, longitude: r.longitude },
+                  { latitude: cornerHit.latitude, longitude: cornerHit.longitude },
+                ) > 100),
             ].slice(0, searchResultCap(text))
-          : rankedResults);
+          : rankedResults;
 
         // Last-resort: nothing came back from anywhere → ultimate Mapbox/
         // Nominatim fallback (free, slower) so the user gets *something*.
@@ -506,14 +511,22 @@ function AddressSearchInputInner({
             if (!shouldEnrichResult(r)) return null;
             const enriched = await enrichWithCrossStreets(r.latitude, r.longitude);
             if (enriched && lastQueryRef.current === currentQuery) {
+              const hasBlock = enriched.address.includes(' e/ ') || enriched.address.includes(' entre ');
               // A row that lost a Plus code takes any Cuban street line, a
               // corner ("X y Y") included: anything beats the bare town name.
-              if (r.addressNeedsStreet || enriched.address.includes(' e/ ') || enriched.address.includes(' entre ')) {
+              if (r.addressNeedsStreet || hasBlock) {
                 // Match back by identity, not array position: `results` can be
                 // replaced while these promises are in flight, and an index
                 // would then land the enrichment on a different row.
                 // The text too: two rows can share one point.
-                return { lat: r.latitude, lng: r.longitude, from: r.address, address: completeAddress(r.address, enriched) };
+                return {
+                  lat: r.latitude,
+                  lng: r.longitude,
+                  from: r.address,
+                  address: completeAddress(r.address, enriched),
+                  // The text this row had here before TG-105: the block alone.
+                  received: hasBlock && shouldEnrichResult(r.received ?? r) ? { address: enriched.address, displayName: enriched.address } : r.received,
+                };
               }
             }
             return null;
@@ -531,7 +544,7 @@ function AddressSearchInputInner({
                   // A named venue keeps its name; a street row is named by its
                   // address, now with its corner.
                   const named = !!row.displayName && row.displayName !== row.address;
-                  return { ...row, address: s.value.address, displayName: named ? row.displayName : s.value.address, addressNeedsStreet: undefined };
+                  return { ...row, address: s.value.address, displayName: named ? row.displayName : s.value.address, addressNeedsStreet: undefined, received: s.value.received };
                 }
               }
               return row;
@@ -941,6 +954,7 @@ function AddressSearchInputInner({
         // handleSelectMerged, which completes the query instead of selecting.
         needsResolution: r.needsResolution,
         zoneLike: r.zoneLike,
+        received: r.received,
       }));
 
     const all = [...matchedPreds, ...matchedSvd, ...matchedRec, ...matchedApi];

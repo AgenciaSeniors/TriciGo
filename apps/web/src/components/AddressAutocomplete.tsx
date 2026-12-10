@@ -2,8 +2,8 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useTranslation } from '@tricigo/i18n';
-import { lookupIntersectionPoint, searchAddressSearchBox, searchAddressUnified, newSessionToken, searchPoisSupabase, searchStreetsSupabase, computeSpecificity, stripAccents, isGenericStreetAddress, parseCubanAddress, suggestCrossStreetsSupabase, searchResultEmoji, rankSearchResults, searchResultCap, capSearchResults, searchOriginInCuba, SEARCH_DEBOUNCE_MS, isProviderStreetResult, filterProviderStreetsByLocalAnchor, cleanAddress, cleanPlaceName, completeAddress, isCoordinateText, ownName, savedPlaceLabel, usableStoredAddress, isRepeatedSearchRow, namesDifferentAddresses } from '@tricigo/utils';
-import type { SearchBoxResult, CubanParsed, StreetLine } from '@tricigo/utils';
+import { haversineDistance, lookupIntersectionPoint, searchAddressSearchBox, searchAddressUnified, newSessionToken, searchPoisSupabase, searchStreetsSupabase, computeSpecificity, stripAccents, fuzzyMatch, isGenericStreetAddress, parseCubanAddress, suggestCrossStreetsSupabase, searchResultEmoji, rankSearchResults, searchResultCap, capSearchResults, searchOriginInCuba, SEARCH_DEBOUNCE_MS, isProviderStreetResult, filterProviderStreetsByLocalAnchor, cleanAddress, cleanPlaceName, completeAddress, isCoordinateText, ownName, savedPlaceLabel, usableStoredAddress, asReceived } from '@tricigo/utils';
+import type { SearchBoxResult, CubanParsed, ReceivedText, StreetLine } from '@tricigo/utils';
 import { getSupabaseClient } from '@tricigo/api';
 
 // suggestCrossStreets and parseCubanAddress imported from @tricigo/utils (Supabase-backed, ~5ms)
@@ -27,6 +27,8 @@ interface AddressResult {
   /** TG-105: the provider's address was a Plus code, so the row has no street
    *  line of its own; the enrichment builds one from its coordinates. */
   addressNeedsStreet?: boolean;
+  /** The provider's text, which rows are compared by. Never shown nor kept. */
+  received?: ReceivedText;
 }
 
 interface SavedLocationItem {
@@ -264,6 +266,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
           : (r.source === 'overpass' ? 'nominatim' : r.source) as AddressResult['source'],
         specificity: r.specificity,
         addressNeedsStreet: r.addressNeedsStreet || undefined,
+        received: r.received,
         // PR 4b: keep original SearchBoxResult so handleSelect can fire-and-forget
         // import-mapbox-poi for Google-sourced selections.
       }));
@@ -284,6 +287,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
           source: 'mapbox' as AddressResult['source'],
           specificity: r.specificity,
           addressNeedsStreet: r.addressNeedsStreet || undefined,
+          received: r.received,
         }));
       } catch {
         return [];
@@ -432,9 +436,16 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
         for (let j = i + 1; j < filtered.length; j++) {
           if (used.has(j)) continue;
           const other = filtered[j]!;
-          // Same place by name and distance. TG-105: never by distance alone,
-          // which left one row of two houses (or two venues) within 100 m.
-          if (isRepeatedSearchRow(best, other)) {
+          const dist = haversineDistance(
+            { latitude: best.latitude, longitude: best.longitude },
+            { latitude: other.latitude, longitude: other.longitude },
+          );
+          const bestName = asReceived(best).place_name;
+          const otherName = asReceived(other).place_name;
+          const namesSimilar = fuzzyMatch(bestName, otherName, 0.25)
+            || fuzzyMatch(otherName, bestName, 0.25);
+          // Same name within 500m, or exact coordinates within 100m
+          if ((namesSimilar && dist < 500) || dist < 100) {
             used.add(j);
             // Keep the one with higher specificity; prefer searchbox on tie
             if ((other.specificity ?? 0) > (best.specificity ?? 0)
@@ -548,11 +559,9 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
     try {
       const stored = localStorage.getItem('tricigo_recent_addresses');
       const recents: AddressResult[] = stored ? JSON.parse(stored) : [];
-      // Remove duplicate if exists: the same point, unless it names another
-      // address (TG-105: "Calle 23 #100" and "#110" are ~11 m apart).
+      // Remove duplicate if exists
       const filtered = recents.filter(r =>
         Math.abs(r.latitude - result.latitude) > 0.0001 || Math.abs(r.longitude - result.longitude) > 0.0001
-        || namesDifferentAddresses(r.address || r.place_name, result.address || result.place_name)
       );
       // Add to front, keep max 5
       const updated = [result, ...filtered].slice(0, 5);
@@ -574,7 +583,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
       return;
     }
 
-    const picked = { ...result, place_name: rowName(result) };
+    const picked: AddressResult = { ...result, place_name: rowName(result), received: undefined };
     setQuery(picked.place_name); // Show immediately
     setIsOpen(false);
     setActiveIndex(-1);

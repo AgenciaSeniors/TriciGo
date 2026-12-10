@@ -5,7 +5,9 @@ import {
   searchAddressUnified,
   newSessionToken,
   searchPoisSupabase,
+  haversineDistance,
   stripAccents,
+  fuzzyMatch,
   lookupIntersectionPoint,
   reverseGeocodeStructured,
   completeAddress,
@@ -17,7 +19,7 @@ import {
   searchOriginInCuba,
   searchResultEmoji,
   SEARCH_DEBOUNCE_MS,
-  isRepeatedSearchRow,
+  asReceived,
 } from '@tricigo/utils';
 import type { SearchBoxResult, CubanParsed } from '@tricigo/utils';
 import { SourceAttribution, inferAttributionSource } from '@tricigo/ui';
@@ -111,8 +113,17 @@ async function searchNominatimEnhanced(
 function deduplicateResults(results: SearchBoxResult[]): SearchBoxResult[] {
   const deduped: SearchBoxResult[] = [];
   for (const r of results) {
-    // Same place by name and distance, never by distance alone (TG-105).
-    const dupIdx = deduped.findIndex((d) => isRepeatedSearchRow(d, r));
+    const dupIdx = deduped.findIndex((d) => {
+      const dist = haversineDistance(
+        { latitude: d.latitude, longitude: d.longitude },
+        { latitude: r.latitude, longitude: r.longitude },
+      );
+      if (dist > 500) return false;
+      const n1 = stripAccents((asReceived(d).place_name || asReceived(d).address || '').toLowerCase());
+      const n2 = stripAccents((asReceived(r).place_name || asReceived(r).address || '').toLowerCase());
+      // Use fuzzyMatch for better similarity detection
+      return fuzzyMatch(n1, n2) || n1.includes(n2) || n2.includes(n1) || dist < 100;
+    });
     if (dupIdx === -1) {
       deduped.push(r);
     } else {

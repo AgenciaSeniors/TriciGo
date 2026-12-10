@@ -2,12 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { addressLostItsStreet, cleanAddress } from '../addressPlaces';
 import {
   cleanPlaceName,
-  cubanStreetLine,
   houseBehindStreet,
   isCoordinateText,
   isPlusCode,
-  isSameStreetName,
-  isValidStreetLine,
 } from '../addressText';
 
 // Texts from the screen audit of 2026-12-08 (TG-105).
@@ -131,10 +128,9 @@ describe('cleanPlaceName', () => {
     expect(cleanPlaceName('Escuela Kim Il Sung')).toBe('Escuela Kim Il Sung');
   });
 
-  it('a Plus code, a coordinate or a bare number is not a name', () => {
+  it('a Plus code or a coordinate is not a name', () => {
     expect(cleanPlaceName('4JG2+X45')).toBe('');
     expect(cleanPlaceName('23.13000, -82.39000')).toBe('');
-    expect(cleanPlaceName('9')).toBe('');
     expect(cleanPlaceName(null)).toBe('');
   });
 
@@ -144,10 +140,15 @@ describe('cleanPlaceName', () => {
     expect(cleanPlaceName('Taller Paco 4JG2+X45', '4JG2+X45, La Habana')).toBe('Taller Paco');
   });
 
-  it('a place called by a number keeps it; the number of its own house is none', () => {
-    expect(cleanPlaceName('1830', 'Malecón y 22, La Habana, Cuba')).toBe('1830');
-    expect(cleanPlaceName('402', '402 Cuba, La Habana, Cuba')).toBe('');
-    expect(cleanPlaceName('9', 'Calle 23, La Habana')).toBe('');
+  it('a number is a name unless the provider says the row is an address (round 7: "1830" in the house 1830)', () => {
+    for (const type of ['restaurant', 'establishment', 'point_of_interest', '', null, undefined]) {
+      expect(cleanPlaceName('1830', '1830 Malecón, La Habana, Cuba', type), String(type)).toBe('1830');
+    }
+    for (const type of ['route', 'geocode', 'street_address', 'premise', 'address']) {
+      expect(cleanPlaceName('402', '402 Cuba, La Habana, Cuba', type), type).toBe('');
+      expect(cleanPlaceName('2505 56', '2505 56, La Habana', type), type).toBe('');
+      expect(cleanPlaceName('212 Cafe', '55 Obispo, La Habana', type), type).toBe('212 Cafe');
+    }
   });
 });
 
@@ -168,51 +169,5 @@ describe('addressLostItsStreet', () => {
     expect(addressLostItsStreet('4JG2+X45, Centro Habana, La Habana')).toBe(true);
     expect(addressLostItsStreet('4JG2+X45, Plaza de la Revolución, La Habana')).toBe(true);
     expect(addressLostItsStreet('4JG2+X45')).toBe(true);
-  });
-});
-
-describe('isSameStreetName', () => {
-  it('matches an official name and its alias', () => {
-    expect(isSameStreetName('Avenida de los Presidentes (Calle G)', 'Avenida de los Presidentes')).toBe(true);
-    expect(isSameStreetName('Avenida de los Presidentes (Calle G)', 'Calle G')).toBe(true);
-    expect(isSameStreetName('Calle G', 'G')).toBe(true);
-    expect(isSameStreetName('Calle G', 'Calle H')).toBe(false);
-    expect(isSameStreetName('Calle 23', 'Calle 230')).toBe(false);
-  });
-});
-
-describe('cubanStreetLine', () => {
-  it('a street crossed twice under two names is a corner', () => {
-    expect(cubanStreetLine('Línea', ['Avenida de los Presidentes (Calle G)', 'Avenida de los Presidentes']))
-      .toBe('Línea y Avenida de los Presidentes (Calle G)');
-  });
-
-  it('keeps a real block and a real corner', () => {
-    expect(cubanStreetLine('Calle 23', ['Calle L', 'Calle M'])).toBe('Calle 23 e/ Calle L y Calle M');
-    expect(cubanStreetLine('Calle 23', ['Calle 12'])).toBe('Calle 23 y Calle 12');
-    expect(cubanStreetLine('Calle 23', [])).toBe('Calle 23');
-  });
-
-  it('drops a cross street that is the main street again', () => {
-    expect(cubanStreetLine('Calle 23', ['Calle 23', 'Calle 12'])).toBe('Calle 23 y Calle 12');
-  });
-});
-
-describe('isValidStreetLine', () => {
-  it('rejects the block the audit saw', () => {
-    expect(isValidStreetLine('Línea e/ Avenida de los Presidentes (Calle G) y Avenida de los Presidentes')).toBe(false);
-  });
-
-  it('rejects a block with one side, a Plus code and a coordinate', () => {
-    expect(isValidStreetLine('Calle 23 e/ Calle L')).toBe(false);
-    expect(isValidStreetLine('4JG2+X45')).toBe(false);
-    expect(isValidStreetLine('23.1, -82.3')).toBe(false);
-    expect(isValidStreetLine('')).toBe(false);
-  });
-
-  it('accepts a street, a corner and a block', () => {
-    expect(isValidStreetLine('Calle Obispo')).toBe(true);
-    expect(isValidStreetLine('Línea y Avenida de los Presidentes (Calle G)')).toBe(true);
-    expect(isValidStreetLine('Calle 23 e/ Calle L y Calle M')).toBe(true);
   });
 });

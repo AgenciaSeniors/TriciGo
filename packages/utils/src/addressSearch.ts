@@ -11,7 +11,7 @@
 // the ranking + label + constants layer on top.
 // ============================================================
 
-import { haversineDistance, searchOriginInCuba, computeSpecificity, tricigoCategoryEmoji, isGenericStreetAddress, isSameSearchPlace, mayNameSamePlace, namesCorner, parseCornerQuery, parseCubanAddress, pointAddressText, repeatsAddress, type SearchBoxResult } from './geo';
+import { haversineDistance, searchOriginInCuba, computeSpecificity, tricigoCategoryEmoji, isGenericStreetAddress, isSameSearchPlace, asReceived, parseCornerQuery, parseCubanAddress, pointAddressText, type ReceivedText, type SearchBoxResult } from './geo';
 import { isNearText } from './addressText';
 import { addressLostItsStreet, cleanAddress } from './addressPlaces';
 import { HAVANA_RIDER_NEIGHBOURHOODS } from './cubanPlaceNames';
@@ -33,6 +33,7 @@ export interface ScorableResult {
   matchedCategory?: string | null;
   category?: string;
   address?: string;
+  received?: ReceivedText;
 }
 
 interface GeoPointLike {
@@ -152,12 +153,14 @@ const PROVIDER_STREET_CATEGORIES: ReadonlySet<string> = new Set([
  * street-shaped rows the LOCAL coordinate must win; for named venues Google
  * stays authoritative (the airport-bug ordering, PR F 2026-05-25).
  */
-export function isProviderStreetResult(r: {
+export function isProviderStreetResult(row: {
   source?: SearchBoxResult['source'] | string;
   matchedCategory?: string | null;
   place_name?: string;
   address?: string;
+  received?: ReceivedText;
 }): boolean {
+  const r = asReceived(row);
   const external = r.source === 'google' || r.source === 'searchbox' || r.source === 'mapbox';
   if (!external) return false;
   if (r.matchedCategory && PROVIDER_STREET_CATEGORIES.has(r.matchedCategory)) return true;
@@ -261,13 +264,15 @@ function knownZoneNames(): Set<string> {
  * whenever the provider gave one; the name-based fallback only runs when both
  * category fields are empty, because a café called "Vedado" is a café.
  */
-export function isZoneLevelResult(r: {
+export function isZoneLevelResult(row: {
   source?: SearchBoxResult['source'] | string;
   matchedCategory?: string | null;
   category?: string;
   place_name?: string;
   address?: string;
+  received?: ReceivedText;
 }): boolean {
+  const r = asReceived(row);
   const external = r.source === 'google' || r.source === 'searchbox' || r.source === 'mapbox';
   if (!external) return false;
   const cat = (r.matchedCategory || r.category || '').toLowerCase();
@@ -330,11 +335,12 @@ export function proximityBucket(distanceM: number): number {
  * still gets a nudge.
  */
 export function scoreSearchResult(
-  result: ScorableResult,
+  row: ScorableResult,
   query: string,
   proximity?: GeoPointLike | null,
   frequentZones?: ReadonlyArray<GeoPointLike>,
 ): number {
+  const result = asReceived(row);
   const origin = searchOriginInCuba(proximity);
   const q = stripAccents(query.toLowerCase().trim());
   const name = stripAccents((result.place_name ?? '').toLowerCase().trim());
@@ -445,8 +451,8 @@ export function rankSearchResults<T extends ScorableResult>(
  * buckets already rank it, so the list is just capped.
  */
 export function capSearchResults<
-  T extends { place_name?: string; address?: string; latitude: number; longitude: number },
-  L extends { place_name?: string; address?: string; latitude: number; longitude: number } = T,
+  T extends { place_name?: string; address?: string; latitude: number; longitude: number; received?: ReceivedText },
+  L extends { place_name?: string; address?: string; latitude: number; longitude: number; received?: ReceivedText } = T,
 >(
   ranked: ReadonlyArray<T>,
   cap: number,
@@ -630,102 +636,14 @@ export function searchResultEmoji(result: {
   return GENERIC_PIN;
 }
 
-// ─── Nearby duplicates ───────────────────────────────────────
-
-/** Radius within which two address rows name the same spot for a driver. */
-export const ADDRESS_MERGE_RADIUS_M = 50;
-/** Radius within which two rows of the same corner, by name, are one corner. */
-export const SAME_CORNER_RADIUS_M = 250;
-
-/** A row of a search list, as far as telling repeated rows apart needs it. */
-interface ListRow {
-  address: string;
-  displayName?: string | null;
-  category?: string | null;
-  latitude: number;
-  longitude: number;
-}
-
-const metersBetween = (a: ListRow | SearchRowLike, b: ListRow | SearchRowLike) => haversineDistance(
-  { latitude: a.latitude, longitude: a.longitude },
-  { latitude: b.latitude, longitude: b.longitude },
-);
-
-/** A row without a venue name of its own: `displayName` missing or equal to `address`. */
-function hasNoNameOfItsOwn(row: ListRow): boolean {
-  return !row.displayName || row.displayName.trim().toLowerCase() === row.address.trim().toLowerCase();
-}
-
-/**
- * Collapse rows that name the same spot (TG-105: "la misma esquina tres
- * veces"). Only ADDRESS rows are merged: a row without a venue name of its
- * own. Two venues on the same corner stay apart, and so do a venue and the
- * corner it stands on. Being close is never enough (cross-review round 5):
- * an address row goes only when it names nothing an earlier kept one does not
- * (`repeatsAddress`) and is within `ADDRESS_MERGE_RADIUS_M` of it, or within
- * `SAME_CORNER_RADIUS_M` when it names the same corner or block. "Calle 23
- * #100" and "Calle 23 #110" both stay, 11 m apart. The first row wins: callers
- * pass the list already ranked. Rows without finite coordinates are kept as
- * they are.
- */
-export function mergeNearbyAddressRows<T extends ListRow>(rows: ReadonlyArray<T>): T[] {
-  const kept: T[] = [];
-  const keptAddresses: T[] = [];
-  for (const row of rows) {
-    if (!hasNoNameOfItsOwn(row) || !Number.isFinite(row.latitude) || !Number.isFinite(row.longitude)) {
-      kept.push(row);
-      continue;
-    }
-    const radius = namesCorner(row.address) ? SAME_CORNER_RADIUS_M : ADDRESS_MERGE_RADIUS_M;
-    if (keptAddresses.some((k) => metersBetween(k, row) <= radius && repeatsAddress(row.address, k.address))) continue;
-    kept.push(row);
-    keptAddresses.push(row);
-  }
-  return kept;
-}
-
-/**
- * The rows that still have something to say once the corner the rider typed
- * ("23 y 12") is the first row: STREET rows within 100 m that repeat it are
- * left out. The café on that corner, the house next to it and the next corner
- * stay; they used to go too, for being close.
- */
-export function withoutCornerRepeats<T extends ListRow>(rows: ReadonlyArray<T>, corner: ListRow): T[] {
-  return rows.filter((row) => {
-    const isStreetRow = hasNoNameOfItsOwn(row) || row.category === 'street' || PROVIDER_STREET_CATEGORIES.has(row.category ?? '');
-    return !(isStreetRow && metersBetween(row, corner) <= 100 && repeatsAddress(row.address, corner.address));
-  });
-}
-
-interface SearchRowLike {
-  address: string;
-  place_name?: string;
-  latitude: number;
-  longitude: number;
-}
-
-/**
- * Whether a row of a web search box repeats another one, from any source. The
- * web boxes merge all their sources in one pass, so this is wider than
- * `isSameSearchPlace` (a similar spelling within 500 m also counts) but never
- * by distance alone: two venues or two houses on one block are two rows.
- */
-export function isRepeatedSearchRow(a: SearchRowLike, b: SearchRowLike): boolean {
-  if (metersBetween(a, b) > 500) return false;
-  if (isSameSearchPlace(a, b)) return true;
-  const nameA = a.place_name || a.address;
-  const nameB = b.place_name || b.address;
-  return (fuzzyMatch(nameA, nameB, 0.25) || fuzzyMatch(nameB, nameA, 0.25)) && mayNameSamePlace(nameA, nameB);
-}
-
 // ─── Stored addresses ────────────────────────────────────────
 
 /**
  * The text to commit when the rider picks a stored place (a recent, a saved
  * place, a prediction) whose address may predate TG-105: without Plus codes,
- * coordinates and the country, every other word as it was. When cleaning took away the only thing that said where the
- * place is (a Plus code or a coordinate), a town at best is left, and the
- * server keeps a town as it comes. Then it is `pointAddressText`: "Cerca de
+ * coordinates and the country, every other word as it was. When cleaning took
+ * away the only thing that said where the place is (a Plus code or a
+ * coordinate), a town at best is left, and the server keeps a town as it comes. Then it is `pointAddressText`: "Cerca de
  * <preset>", "Cerca de Baracoa" far from every preset, or the coordinate, all
  * of which the server's ride-creation backstop (00539, 00546) turns into the
  * real corner of the point.

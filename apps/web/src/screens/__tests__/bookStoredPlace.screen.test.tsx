@@ -121,7 +121,7 @@ describe('web /book keeps the picked house in the box (TG-105)', () => {
     await flush();
     await press(await waitFor(() => getByText('212 Cafe')));
     await waitFor(() => expect((getField('¿A dónde vas?') as HTMLInputElement).value)
-      .toBe('Calle Obispo #55 e/ Cuba y San Ignacio, La Habana Vieja, La Habana'), 8000);
+      .toBe('Calle Obispo #55, Obispo e/ Cuba y San Ignacio, La Habana Vieja, La Habana'), 8000);
     expect(screenText()).toContain('212 Cafe');
   }, 30000);
 });

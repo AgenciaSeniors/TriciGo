@@ -1,4 +1,4 @@
-import { haversineDistance, namesDifferentAddresses, tokenOverlapRatio } from '@tricigo/utils';
+import { haversineDistance, tokenOverlapRatio } from '@tricigo/utils';
 
 /**
  * The rows the address search dropdown shows, from the history (predictions,
@@ -21,6 +21,14 @@ export interface SearchRow {
   priority: number;
   /** 'poi' for a named search result, 'api' for a street, else a history source. */
   source: string;
+  /** A search result as it was before TG-105 cleaned its text. Rows are told apart by it; it is never shown. */
+  received?: { address: string; displayName?: string };
+}
+
+/** The row with the text it had before TG-105, so the list merges what it merged then. */
+function asReceived(row: SearchRow): SearchRow {
+  const { received } = row;
+  return received ? { ...row, address: received.address, displayName: received.displayName, source: received.displayName ? 'poi' : 'api' } : row;
 }
 
 /** History rows kept above the search results while there are any. */
@@ -36,15 +44,15 @@ function distanceM(a: SearchRow, b: SearchRow): number {
  * Two rows of the same group (history with history, search with search) as
  * the dropdown merged them before: under 100 m and with overlapping words,
  * except a POI and a street, which are different things even at the same
- * spot (the entrance of "Hotel Bruzón" is on "Calle 25"), and two different
- * addresses, which share most of their words ("Calle 23 #100" and "Calle 23
- * #110", TG-105).
+ * spot (the entrance of "Hotel Bruzón" is on "Calle 25").
  */
-function sameGroupDuplicate(a: SearchRow, b: SearchRow): boolean {
+function sameGroupDuplicate(rowA: SearchRow, rowB: SearchRow): boolean {
+  const a = asReceived(rowA);
+  const b = asReceived(rowB);
   if ((a.source === 'poi') !== (b.source === 'poi')) return false;
   if (distanceM(a, b) >= 100) return false;
   const label = (x: SearchRow) => x.displayName || x.address || '';
-  return !namesDifferentAddresses(label(a), label(b)) && tokenOverlapRatio(label(a), label(b)) >= 0.3;
+  return tokenOverlapRatio(label(a), label(b)) >= 0.3;
 }
 
 /** A row's place name: the POI name, else the address up to its first comma, normalized. */
@@ -58,10 +66,13 @@ function placeName(row: SearchRow): string {
     .trim();
 }
 
-/** A history row and a search result are the same place: under 100 m and the same name. */
+/**
+ * A history row and a search result are the same place: under 100 m and the
+ * same name. The history may hold the text of before TG-105 or of after it.
+ */
 export function sameHistoryAndSearchPlace(history: SearchRow, search: SearchRow): boolean {
   const name = placeName(history);
-  return name !== '' && name === placeName(search) && distanceM(history, search) < 100;
+  return name !== '' && [search, asReceived(search)].some((x) => name === placeName(x)) && distanceM(history, search) < 100;
 }
 
 /**

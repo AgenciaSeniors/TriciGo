@@ -18,7 +18,7 @@
 // ============================================================
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
-import { computeCacheKey, cubaProximity, googlePlacesAutocomplete, withCubanStreetLines, type SearchBoxResult } from './_shared/google.ts';
+import { computeCacheKey, cubaProximity, googlePlacesAutocomplete, type SearchBoxResult } from './_shared/google.ts';
 import { getServiceKey } from '../_shared/service-key.ts';
 import { rateLimit } from '../_shared/rate-limiter.ts';
 
@@ -205,18 +205,6 @@ Deno.serve(async (req: Request) => {
       reason: 'google_error',
     }, 200);
   }
-
-  // TG-105: a row whose Google address was a Plus code gets the Cuban street
-  // line of its own point from street_intersections before it is cached.
-  results = await withCubanStreetLines(results, async (lat, lng) => {
-    const { data, error } = await supabase.rpc('get_nearest_cross_streets', {
-      p_lat: lat,
-      p_lng: lng,
-      p_radius_m: 150,
-    });
-    if (error) throw new Error(error.message);
-    return Array.isArray(data) ? (data[0] ?? null) : null;
-  });
 
   // ── Cache it + increment counter ──
   // PR I (2026-05-25): SKIP cache_put when results.length === 0.

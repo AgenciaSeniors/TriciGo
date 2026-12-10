@@ -121,21 +121,30 @@ export function houseBehindStreet(text: string, streets: ReadonlyArray<string | 
   return `${STREET_TYPE_WORD.test(street) ? street : `Calle ${street}`} #${house[1]}`;
 }
 
+/** The types Google and Mapbox give to a row that is an address, not a place with a name. */
+const ADDRESS_TYPES: ReadonlySet<string> = new Set([
+  'route', 'geocode', 'street_address', 'intersection', 'premise', 'subpremise', 'street', 'address', 'secondary_address',
+]);
+
+/** Whether a provider's type says the row is an address. */
+export function isAddressType(type: string | null | undefined): boolean {
+  return !!type && ADDRESS_TYPES.has(type);
+}
+
 /**
  * The NAME of a place, as it came. Only a Plus code is taken out (and "lll"
  * reads as the numeral III). Returns "" when no name is left and the row has
  * to show its address: a coordinate, a Plus code, a Plus code with a piece of
- * the place's own address ("4JG2+X45 La Habana"), and a bare number ("9"). A
- * place can be called by a number (the restaurant "1830"): three digits or
- * more are a name unless they are in its address.
+ * the place's own address ("4JG2+X45 La Habana"), and a bare number when
+ * `type` says the row is an address (the house "402", the street "230"). The
+ * restaurant "1830" keeps its name, also in the house 1830.
  */
-export function cleanPlaceName(raw: string | null | undefined, address?: string | null): string {
+export function cleanPlaceName(raw: string | null | undefined, address?: string | null, type?: string | null): string {
   const text = collapseSpaces(raw ?? '');
   if (!text || isCoordinateText(text)) return '';
   const name = hasPlusCode(text) ? tidyWords(text).replace(/^[\s,]+|[\s,]+$/g, '') : tidyWords(text);
   if (hasPlusCode(text) && tidySegments(name).every((s) => tidySegments(address).some((a) => isSameText(a, s)))) return '';
-  if (!/^[\d\s#.\-/]+$/.test(name)) return name;
-  return /^\d{3,5}$/.test(name) && !(address ?? '').split(/\D+/).includes(name) ? name : '';
+  return /^[\d\s#.\-/]+$/.test(name) && isAddressType(type) ? '' : name;
 }
 
 /**
@@ -158,82 +167,4 @@ export function nearText(place: string): string {
 /** "Cerca de Baracoa" → "Baracoa"; any other text stays as it is. */
 export function withoutNearText(text: string): string {
   return isNearText(text) ? text.trim().slice(NEAR_PREFIX.length).trim() : text;
-}
-
-// ─── Street identity ─────────────────────────────────────────
-
-const LEADING_STREET_TYPE = /^(?:calle|avenida|avda\.?|ave\.?|av\.?|calzada|calz\.?|callej[oó]n|cj[oó]n\.?|carr\.?|paseo|carretera|autopista|boulevard|bulevar|blvd\.?|camino|sendero|pasaje)\s+/i;
-
-function streetKey(name: string): string {
-  return collapseSpaces(stripAccents(name.toLowerCase()).replace(LEADING_STREET_TYPE, '').replace(/[.]/g, ''));
-}
-
-/**
- * The names a street answers to: its official name and, for OSM's
- * "Official (Alias)" form, the alias. "Avenida de los Presidentes (Calle G)"
- * → ["de los presidentes", "g"], so it is the same street as "Avenida de los
- * Presidentes" and as "Calle G".
- */
-export function streetIdentityKeys(name: string | null | undefined): string[] {
-  if (!name) return [];
-  const m = name.match(/^(.+?)\s*\(([^)]+)\)\s*$/);
-  const parts = m && m[1] && m[2] ? [m[1], m[2]] : [name];
-  return parts.map(streetKey).filter(Boolean);
-}
-
-/** Whether two street names refer to the same street (shared official name or alias). */
-export function isSameStreetName(a: string | null | undefined, b: string | null | undefined): boolean {
-  const ka = streetIdentityKeys(a);
-  const kb = new Set(streetIdentityKeys(b));
-  return ka.some((k) => kb.has(k));
-}
-
-/**
- * The Cuban street line for a point: "X e/ Y y Z" on a block, "X y Y" at a
- * corner, "X" alone. Cross streets that are the main street again, or each
- * other under another name, are dropped first: Avenida de los Presidentes has
- * two carriageways, so Línea crosses it twice, and the old line read "Línea e/
- * Avenida de los Presidentes (Calle G) y Avenida de los Presidentes", a block
- * that does not exist, for the corner of Línea and G.
- */
-export function cubanStreetLine(main: string, crosses: ReadonlyArray<string>): string {
-  const kept: string[] = [];
-  for (const cross of crosses) {
-    if (!cross || !cross.trim()) continue;
-    if (isSameStreetName(cross, main)) continue;
-    if (kept.some((k) => isSameStreetName(k, cross))) continue;
-    kept.push(cross.trim());
-  }
-  if (kept.length >= 2) return `${main} e/ ${kept[0]} y ${kept[1]}`;
-  if (kept.length === 1) return `${main} y ${kept[0]}`;
-  return main;
-}
-
-/**
- * Whether a street line is a real Cuban address the rider can be told is
- * exact: a street, a corner of two different streets, or a block between two
- * different streets that are not the street itself. A block with one side
- * ("23 e/ L"), a block whose sides are the same street, a Plus code or a
- * coordinate is not.
- */
-export function isValidStreetLine(street: string | null | undefined): boolean {
-  if (!street) return false;
-  const line = collapseSpaces(street);
-  if (!line || isCoordinateText(line)) return false;
-  if (line.split(' ').some((t) => isPlusCode(t))) return false;
-  const block = line.match(/^(.+?)\s+(?:e\/|entre)\s+(.*)$/i);
-  if (block) {
-    const main = block[1]!;
-    const sides = block[2]!.split(/\s+y\s+/i).map((s) => s.trim()).filter(Boolean);
-    if (sides.length !== 2) return false;
-    const [a, b] = sides as [string, string];
-    if (isSameStreetName(a, b) || isSameStreetName(a, main) || isSameStreetName(b, main)) return false;
-    return true;
-  }
-  const corner = line.split(/\s+y\s+/i);
-  if (corner.length === 2) {
-    const [a, b] = corner as [string, string];
-    if (!a.trim() || !b.trim() || isSameStreetName(a, b)) return false;
-  }
-  return true;
 }

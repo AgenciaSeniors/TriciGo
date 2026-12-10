@@ -4,11 +4,11 @@
 // ============================================================
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { haversineDistance, namesDifferentAddresses } from '@tricigo/utils';
+import { haversineDistance } from '@tricigo/utils';
 
 const STORAGE_KEY = '@tricigo/recent_addresses';
 const MAX_ENTRIES = 10;
-/** Two addresses within 50 m are the same place, unless they name two (TG-105: the houses #100 and #110) */
+/** Two addresses within 50 m are considered the same place */
 const DEDUP_THRESHOLD_M = 50;
 
 export interface RecentAddress {
@@ -55,7 +55,7 @@ async function getAll(): Promise<RecentAddress[]> {
 
 /**
  * Add an address to the recent list.
- * - Deduplicates by proximity (50 m threshold), but never two different addresses
+ * - Deduplicates by proximity (50 m threshold)
  * - Prepends (most recent first)
  * - Trims to MAX_ENTRIES
  * Returns the updated list.
@@ -83,7 +83,7 @@ async function add(
       haversineDistance(
         { latitude: entry.latitude, longitude: entry.longitude },
         { latitude, longitude },
-      ) > DEDUP_THRESHOLD_M || namesDifferentAddresses(entry.address, address),
+      ) > DEDUP_THRESHOLD_M,
   );
 
   const entry: RecentAddress = {

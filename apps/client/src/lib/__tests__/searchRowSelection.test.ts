@@ -93,23 +93,32 @@ describe('selectSearchRows', () => {
   });
 });
 
-// TG-105, cross-review round 5: two addresses share most of their words.
-describe('selectSearchRows keeps two different addresses (TG-105)', () => {
-  it('in the history and in the search results', () => {
-    for (const [a, b] of [
-      ['Calle 23 #100, Vedado, La Habana', 'Calle 23 #110, Vedado, La Habana'],
-      ['Casa de Ana, Calle 23 #100, Vedado', 'Casa de Pepe, Calle 23 #110, Vedado'],
-      ['Calle 21 y L, Vedado', 'Calle 23 y L, Vedado'],
-      ['Calle 23, Vedado', 'Calle 23 #100, Vedado'],
-    ] as const) {
-      expect(labels(selectSearchRows([recent(a), recent(b, 11)], 6))).toEqual([`recent:${a}`, `recent:${b}`]);
-      expect(labels(selectSearchRows([street(a), street(b, 11)], 6))).toEqual([`api:${a}`, `api:${b}`]);
-      expect(labels(selectSearchRows([poi(a), poi(b, 11)], 6))).toEqual([`poi:${a}`, `poi:${b}`]);
-    }
+// TG-105 cleans what a row shows. The list merges by the text that came, so it
+// keeps the rows it kept before.
+describe('selectSearchRows compares the text that came (TG-105)', () => {
+  const cleaned = (row: SearchRow, address: string, displayName?: string): SearchRow => ({
+    ...row, address, displayName, source: displayName ? 'poi' : 'api', received: { address: row.address, displayName: row.displayName },
   });
 
-  it('and still shows one address written two ways once', () => {
-    expect(labels(selectSearchRows([recent('Calle 23 #100, Vedado'), recent('Calle 23 No. 100 e/ L y M, Vedado', 11)], 6)))
-      .toEqual(['recent:Calle 23 #100, Vedado']);
+  it('two Plus codes that now read the same are still two points', () => {
+    const rows = [poi('4JG2+X45', 0, '4JG2+X45, La Habana'), poi('4JG3+X47', 60, '4JG3+X47, La Habana')];
+    const shown = rows.map((r) => cleaned(r, 'Cerca de Vedado'));
+    expect(selectSearchRows(rows, 6)).toHaveLength(2);
+    expect(selectSearchRows(shown, 6)).toEqual(shown);
+  });
+
+  it('a number that stopped being a name does not become a street that swallows another', () => {
+    const rows = [poi('230', 0, '230, La Habana'), street('230 y 15, La Habana', 20)];
+    const shown = [cleaned(rows[0]!, '230, La Habana'), rows[1]!];
+    expect(selectSearchRows(rows, 6)).toHaveLength(2);
+    expect(selectSearchRows(shown, 6)).toEqual(shown);
+  });
+
+  it('a place of the history shows once, kept with the text of before or of after', () => {
+    const house = cleaned(poi('402 Cuba', 10), 'Calle Cuba #402, La Habana', 'Calle Cuba #402');
+    for (const kept of ['402 Cuba, La Habana', 'Calle Cuba #402, Cuba e/ Obrapía y Lamparilla, La Habana Vieja']) {
+      expect(selectSearchRows([recent(kept), house], 6), kept).toEqual([house]);
+    }
+    expect(selectSearchRows([recent('Calle Cuba #404, La Habana'), house], 6)).toHaveLength(2);
   });
 });

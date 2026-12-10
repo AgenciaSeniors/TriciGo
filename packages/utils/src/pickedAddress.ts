@@ -12,7 +12,7 @@
 import { CUBA_PROVINCES } from './cuba-geo';
 import { isCoordinateText, isNearText, isSameText } from './addressText';
 import { isCubanPlaceName } from './addressPlaces';
-import { namesCorner, type StreetLine } from './geo';
+import { parseCornerQuery, parseCubanAddress, type StreetLine } from './geo';
 
 /** A picked row: the venue's name, when it has one, and its address. */
 export interface PickedPlace {
@@ -21,13 +21,23 @@ export interface PickedPlace {
 }
 
 const isProvince = (place: string) => CUBA_PROVINCES.some((p) => isSameText(p.label, place));
-const withoutCalle = (street: string) => street.replace(/^calle\s+/i, '');
+const segmentsOf = (address: string) => address.split(',').map((s) => s.trim()).filter(Boolean);
+
+/** Whether some part of an address already says a corner or a block. "San Juan y Martínez" is a municipality. */
+function saysCorner(address: string): boolean {
+  return segmentsOf(address)
+    .filter((s) => !isCubanPlaceName(s))
+    .map((s) => s.replace(/\s*\([^)]*\)/g, ''))
+    .some((s) => !!parseCubanAddress(s) || !!parseCornerQuery(s));
+}
 
 /**
  * `address` with what the street line of its point adds:
- *  - the corner or the block, when the address names none. Behind the same
- *    street it continues it ("Calle Obispo #55" → "Calle Obispo #55 e/ Cuba y
- *    San Ignacio"); otherwise it is one more segment, before the town;
+ *  - the corner or the block, when the address says none, as one more part
+ *    before the town: "Calle Obispo #55, Obispo e/ Cuba y San Ignacio". It does
+ *    not ask whether the two name the same street, so it can be wrong about
+ *    neither. A part that is, letter by letter, the start of the line is not
+ *    written twice: "Calle 23" gives "Calle 23 e/ Calle L y Calle M";
  *  - the municipality, when the address names no place or only the province.
  *
  * The one text it replaces is the stand-in for a point without a street
@@ -40,26 +50,20 @@ export function completeAddress(address: string, line: StreetLine | null | undef
   const towns = [line.municipality, line.province]
     .filter((t, i, all): t is string => !!t && (i === 0 || !all[0] || !isSameText(t, all[0])));
   if (!address.trim() || isNearText(address) || isCoordinateText(address)) return [street, ...towns].join(', ');
+  if (!/\s(?:e\/|y)\s/.test(street) || saysCorner(address)) return address;
 
-  const corner = street.match(/^(.+?)(\s(?:e\/|y)\s.+)$/);
-  if (!corner || namesCorner(address)) return address;
-
-  // "Martí" is a municipality and a street in most towns: the line says which.
-  const isItsStreet = (s: string) => isSameText(withoutCalle(s.replace(/\s*#\s*\w+$/, '')), withoutCalle(corner[1]!));
-  const segments = address.split(',').map((s) => s.trim()).filter(Boolean);
+  const startsLine = (s: string) => street.startsWith(`${s} `);
+  const segments = segmentsOf(address);
   let end = segments.length;
-  while (end > 0 && isCubanPlaceName(segments[end - 1]) && !isItsStreet(segments[end - 1]!)) end--;
+  while (end > 0 && isCubanPlaceName(segments[end - 1]) && !startsLine(segments[end - 1]!)) end--;
   const own = segments.slice(0, end);
   const places = segments.slice(end);
-
-  const last = own[own.length - 1];
-  if (last && isItsStreet(last)) own[own.length - 1] = `${last}${corner[2]}`;
-  else own.push(street);
+  if (own.length > 0 && startsLine(own[own.length - 1]!)) own.pop();
 
   const missing = places.length === 0
     ? towns
     : towns.slice(0, 1).filter((t) => places.every((x) => isProvince(x) && !isSameText(x, t)));
-  return [...own, ...missing, ...places].join(', ');
+  return [...own, street, ...missing, ...places].join(', ');
 }
 
 /**

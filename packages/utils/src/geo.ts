@@ -5,7 +5,7 @@
 
 import { localizeMapboxAddress } from './mapboxAddress';
 import { joinAddressParts } from './addressParts';
-import { cleanPlaceName, cubanStreetLine, houseBehindStreet, isCoordinateText, isNearText, isSameText, nearText, streetIdentityKeys, withoutNearText } from './addressText';
+import { cleanPlaceName, houseBehindStreet, isCoordinateText, isNearText, isSameText, nearText, withoutNearText } from './addressText';
 import { addressLostItsStreet, cleanAddress, isCubanPlaceName } from './addressPlaces';
 import type { ServiceTypeSlug } from '@tricigo/types';
 // PR G — categorised debug logger; see packages/utils/src/mapLogger.ts.
@@ -704,6 +704,11 @@ export interface AddressSearchResult {
    * coordinates (the Cuban "X e/ Y y Z" form) instead of showing the code.
    */
   addressNeedsStreet?: boolean;
+  /**
+   * TG-105: the row as it was before its text was cleaned. The dropdown tells
+   * repeated rows apart by it (see `asReceived`); it is never shown.
+   */
+  received?: { address: string; displayName?: string };
 }
 
 /* ─── Nominatim throttle ─── */
@@ -2038,7 +2043,7 @@ export function bareStreetName(address: string): string | null {
   const head = address.split(',')[0]?.trim() ?? '';
   if (!head) return null;
   if (parseCornerQuery(head)) return null;
-  if (hasHouseNumber(address)) return null;
+  if (/#\s*\d/.test(address)) return null;
   return head;
 }
 
@@ -2066,202 +2071,6 @@ export function parseCornerQuery(query: string): CornerParsed | null {
     if (CORNER_GRID_SIDE.test(stripAccentsLower(side))) strength = 'strong';
   }
   return { main, cross1, strength };
-}
-
-// ============================================================
-// Address identity (TG-105, cross-review round 5)
-//
-// Being close, or sharing words, does not make two rows the same address:
-// "Calle 23 #100" and "Calle 23 #110" are 11 m apart and differ in one word.
-// Everything that merges or drops a row (search lists, recents) asks here
-// whether the two texts can name the same address.
-//
-// This READS texts to compare them, and may read a name as an address ("212
-// Cafe" as house 212). Nothing here gives a text to show or to send.
-// ============================================================
-
-interface AddressParts {
-  /** The names of each street, the main one first ("23 e/ L y M" → 23, L, M). */
-  streets: string[][];
-  /** The house number, lower case ("402", "104a"), or null. */
-  number: string | null;
-  /** The text says it is an address: a street word, a number mark, a corner or a block. */
-  isStreet: boolean;
-  /** Index of the segment the address was read from. */
-  at: number;
-}
-
-/** A street word that starts a street name. */
-const STREET_START = /^(?:calle|avenida|avda|ave|av|calzada|calz|callejon|cjon|carr|paseo|carretera|autopista|boulevard|bulevar|blvd|camino|sendero|pasaje|linea|malecon|via)(?![a-z])/;
-/** Words that need a name after them: the digits of "Calle 23" are the name, those of "Malecón 663" a house. */
-const STREET_WORD_ALONE = /^(?:calle|avenida|avda|ave|av|callejon|cjon|carr|carretera|autopista|boulevard|bulevar|blvd|camino|sendero|pasaje|via|km|kilometro|avenue|street)\.?$/;
-/** A marked house number: "#402", "No. 402", "Nº 402", "Núm. 402". */
-const MARKED_NUMBER = /\s*(?:#|\b(?:no|nro|num(?:ero)?)[.º°]*|\bn[.º°]+)\s*(\d{1,5}[a-z]?)(?![a-z\d])/;
-/** An unmarked one at the end: "Neptuno 556", "Avenida 51 12207". */
-const TRAILING_NUMBER = /^(.*[^\s.])\.?\s+(\d{1,5}[a-z]?)$/;
-/** A segment that is only a house number: "#402", "No. 402", "402". */
-const ONLY_NUMBER = /^(?:#|(?:no|nro|num(?:ero)?)[.º°]*|n[.º°]+)?\s*(\d{1,5}[a-z]?)$/;
-
-/** The names of a street, so that "Calle 23", "23" and "Avenida 23" agree, like "5ta Avenida" and "Avenida 5ta". */
-function streetNames(street: string): string[] {
-  return streetIdentityKeys(street).map((key) => {
-    const name = key
-      .replace(/\s+(?:avenida|ave|av|calle)$/, '')
-      .replace(/\b(\d{1,3})(?:ra|da|ta|ma|va|na|ro|do|to|mo|vo|no)\b/g, '$1');
-    return name.split(' ').filter((w) => !/^(?:de|del|la|las|los|el)$/.test(w)).join(' ') || name;
-  });
-}
-
-/** `parseCornerQuery` for a label: an alias in brackets ("Avenida de los Presidentes (Calle G)") does not count as words. */
-function cornerStreets(text: string): { main: string; cross1: string } | null {
-  if (!parseCornerQuery(text.replace(/\s*\([^)]*\)/g, ''))) return null;
-  const [main, cross1, ...more] = text.split(CORNER_SEPARATOR).map((x) => x.trim());
-  return main && cross1 && more.length === 0 ? { main, cross1 } : null;
-}
-
-function segmentParts(segment: string): Omit<AddressParts, 'at'> {
-  const written = stripAccentsLower(segment)
-    .replace(/\s*&\s*/g, ' y ')
-    .replace(/(^|\s)c\.\s*(?=\S)/g, '$1calle ');
-  // A marked number counts wherever it is: "5ta e/ 18 y 20 #3038".
-  const marked = written.match(MARKED_NUMBER);
-  const text = written.replace(MARKED_NUMBER, ' ').replace(/\s+/g, ' ').trim();
-  // "Café Entre Amigos" is a name, not a block.
-  const venue = CORNER_BUSINESS_START.test(text) && !/\se\//.test(text);
-  const block = venue ? null : parseCubanAddress(text);
-  const corner = block || venue ? null : cornerStreets(text);
-  let main = block?.main ?? corner?.main ?? text;
-  const crosses = [block?.cross1 ?? corner?.cross1, block?.cross2].filter((c): c is string => !!c);
-  let number: string | null = marked?.[1] ?? null;
-  const trailing = marked ? null : main.match(TRAILING_NUMBER);
-  if (trailing && !STREET_WORD_ALONE.test(trailing[1]!)) {
-    main = trailing[1]!;
-    number = trailing[2]!;
-  }
-  return {
-    streets: [main, ...crosses].map(streetNames),
-    number,
-    isStreet: !!marked || crosses.length > 0 || STREET_START.test(main),
-  };
-}
-
-/**
- * Google's order, as it is in history and in our own places: "402 Cuba" is the
- * house 402 of Cuba. Not a corner ("23 y 12"), a date-named street ("10 de
- * Octubre") or a numbered street with its house ("23 No. 1206", "41 1820"),
- * its letter ("26 B"), its alias ("80 (K)") or its side ("6 Oeste").
- */
-const HOUSE_FIRST = /^(\d{1,5}[a-z]?)\s+(?=[a-zà-ÿ\d])(?!(?:de|del|y|entre|esq\.?|esquina)\b|e\s?\/|(?:no|nro|n[uú]m(?:ero)?|n)[.º°]*\s*\d|\d+[a-z]?(?:\s|$)|[a-z](?:\s|$)|(?:norte|sur|este|oeste)(?:\s|$)|(?:avenida|ave|av|calle)\.?\s*(?:-|$))(.*[a-zà-ÿ].*)$/i;
-
-function readHouseFirst(segment: string): string {
-  const house = segment.match(HOUSE_FIRST);
-  return house ? `${house[2]} #${house[1]}` : segment;
-}
-
-function labelSegments(label: string | null | undefined): string[] {
-  const text = withoutNearText(label ?? '');
-  return (cleanAddress(text) || text).split(',').map((x) => x.trim()).filter(Boolean);
-}
-
-/**
- * The address a label names: its first segment that is a street ("Casa de Ana,
- * Calle 23 #100, Vedado" → Calle 23, 100), or its head when none is. Null for
- * an empty label.
- */
-function addressParts(label: string | null | undefined): AddressParts | null {
-  const segments = labelSegments(label);
-  if (segments.length === 0) return null;
-  // The head is a place's name when a street or another name follows it ("212 Café, Obispo").
-  const headIsAddress = segments.slice(1).every((x) => isCubanPlaceName(x));
-  const parts = segments.map((x, i) => segmentParts(i > 0 || headIsAddress ? readHouseFirst(x) : x));
-  const at = Math.max(0, parts.findIndex((x, i) => x.isStreet && !isCubanPlaceName(segments[i])));
-  const found = { ...parts[at]!, at };
-  const next = segments[at + 1];
-  if (next && !found.number) {
-    // "Calle 23, #100": the number in a segment of its own.
-    found.number = stripAccentsLower(next).match(ONLY_NUMBER)?.[1] ?? null;
-  } else if (next && found.streets[0]!.length === 0 && !isCubanPlaceName(next)) {
-    // "No. 12204, Avenida 51": the number before its street.
-    found.streets = parts[at + 1]!.streets;
-  }
-  return found;
-}
-
-const sameStreet = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) =>
-  (a.length === 0 && b.length === 0) || a.some((name) => b.includes(name));
-const namesStreet = (streets: ReadonlyArray<string[]>, street: ReadonlyArray<string>) => streets.some((x) => sameStreet(x, street));
-
-/**
- * Whether `address` names nothing that `kept` does not, so a list that shows
- * `kept` can leave it out. House numbers have to agree, and a row without one
- * is not the numbered one:
- *  - the same number on the same street;
- *  - the same corner, in any order ("23 y 12" and "Calle 12 y Calle 23");
- *  - the same block of the same street;
- *  - a street alone that `kept` already names ("Calle 23" after "Calle 23 e/ 12 y 14").
- * A label that is not a street ("Hotel Nacional") repeats only its own name.
- */
-export function repeatsAddress(address: string, kept: string): boolean {
-  const a = addressParts(address);
-  const b = addressParts(kept);
-  if (!a || !b || a.number !== b.number || isNearText(address) !== isNearText(kept)) return false;
-  const [main, ...sides] = a.streets as [string[], ...string[][]];
-  if (a.number) return sameStreet(main, b.streets[0]!);
-  if (sides.length === 0) return namesStreet(b.streets, main);
-  if (a.streets.length !== b.streets.length) return false;
-  if (sides.length === 1) return a.streets.every((x) => namesStreet(b.streets, x)) && b.streets.every((x) => namesStreet(a.streets, x));
-  const otherSides = b.streets.slice(1);
-  return sameStreet(main, b.streets[0]!) && sides.every((x) => namesStreet(otherSides, x)) && otherSides.every((x) => namesStreet(sides, x));
-}
-
-/** Whether any part of a label names a corner or a block (two streets or more). */
-export function namesCorner(label: string): boolean {
-  // "San Juan y Martínez" is a municipality.
-  return labelSegments(label).some((x) => !isCubanPlaceName(x) && segmentParts(x).streets.length > 1);
-}
-
-/** Whether a label names a house: "Calle Cuba #402", "Neptuno 556", "Casa de Ana, Calle 23 #100". */
-export function hasHouseNumber(label: string | null | undefined): boolean {
-  return !!addressParts(label)?.number;
-}
-
-/**
- * Whether two labels name addresses that cannot be the same one, however close
- * they are and however many words they share: two house numbers, a numbered
- * house and the street (or the corner) next to it, or two different streets
- * or corners. False when the texts do not say it: a venue against a street,
- * or the same place name in front of two ways to write its address.
- */
-export function namesDifferentAddresses(a: string, b: string): boolean {
-  const x = addressParts(a);
-  const y = addressParts(b);
-  if (!x || !y) return false;
-  const head = (label: string) => stripAccentsLower(label.split(',')[0] ?? '').trim();
-  // One place name in front of two ways to write its address.
-  const startsWithAddress = (parts: AddressParts) => parts.at === 0 && (parts.isStreet || parts.number !== null);
-  if (head(a) === head(b) && !startsWithAddress(x) && !startsWithAddress(y)) return false;
-  const main = sameStreet(x.streets[0]!, y.streets[0]!);
-  if (x.number && y.number) return x.number !== y.number || (x.isStreet && y.isStreet && !main);
-  if (x.number || y.number) return (x.number ? x : y).isStreet || (main && !CORNER_BUSINESS_START.test(head(x.number ? a : b)));
-  if (!x.isStreet || !y.isStreet) return false;
-  if (x.streets.every((st) => namesStreet(y.streets, st)) || y.streets.every((st) => namesStreet(x.streets, st))) return false;
-  // Two blocks of one street that share a corner: the same spot can read as either.
-  const neighbours = main && x.streets.length > 2 && y.streets.length > 2 && x.streets.slice(1).some((st) => namesStreet(y.streets.slice(1), st));
-  return !neighbours;
-}
-
-/** Whether a label stands for a point without naming it ("Cerca de …", a coordinate). */
-function namesOnlyAPoint(label: string): boolean {
-  return isNearText(label) || isCoordinateText(label);
-}
-
-/**
- * Whether the words of two labels may be compared at all to call them one
- * place. They may not when one only stands for a point ("Cerca de Vedado"
- * twice is two points), nor when they name different addresses.
- */
-export function mayNameSamePlace(a: string, b: string): boolean {
-  return !namesOnlyAPoint(a) && !namesOnlyAPoint(b) && !namesDifferentAddresses(a, b);
 }
 
 /**
@@ -2401,8 +2210,12 @@ export async function enrichWithCrossStreets(
   const result = await lookupCrossStreetsSupabase(lat, lng);
   if (!result || result.crossStreets.length === 0) return null;
   const { mainStreet, crossStreets, municipality, province } = result;
-  const streetPart = cubanStreetLine(mainStreet, crossStreets);
-  if (streetPart === mainStreet) return null;
+  let streetPart = mainStreet;
+  if (crossStreets.length >= 2) {
+    streetPart = `${mainStreet} e/ ${crossStreets[0]} y ${crossStreets[1]}`;
+  } else if (crossStreets.length === 1) {
+    streetPart = `${mainStreet} y ${crossStreets[0]}`;
+  }
   const parts = [streetPart];
   if (municipality) parts.push(municipality);
   if (province && province !== municipality) parts.push(province);
@@ -2586,11 +2399,11 @@ export interface StructuredAddress extends StreetLine {
   source: 'cross_streets' | 'overpass' | 'road' | 'nearest_street' | 'locality' | 'poi_only';
 }
 
-/** Format the Cuban "X e/ Y y Z" / "X y Y" / "X" street line from a main + crosses.
- *  Cross streets that repeat the main street or each other are dropped first
- *  (TG-105, see `cubanStreetLine`). */
+/** Format the Cuban "X e/ Y y Z" / "X y Y" / "X" street line from a main + crosses. */
 function buildStreetPart(main: string, cross: string[]): string {
-  return cubanStreetLine(main, cross);
+  if (cross.length >= 2) return `${main} e/ ${cross[0]} y ${cross[1]}`;
+  if (cross.length === 1) return `${main} y ${cross[0]}`;
+  return main;
 }
 
 /** Raw inputs gathered by `reverseGeocodeStructured`, fed to the pure composer. */
@@ -3291,6 +3104,25 @@ export interface SearchBoxResult {
   tricigoCategory?: string | null;       // category of the actual row
   /** TG-105: the provider address was a Plus code or a coordinate (see `cleanProviderResult`). */
   addressNeedsStreet?: boolean;
+  /** The text before TG-105 cleaned it (see `asReceived`). Never shown, never sent. */
+  received?: ReceivedText;
+}
+
+/** The name and the address of a row as the provider sent them. */
+export interface ReceivedText {
+  place_name: string;
+  address: string;
+}
+
+/**
+ * The row with the provider's own text, the one that decides what is a street,
+ * a zone or a repeated place, and the order of the list (TG-105). Cleaning
+ * only changes what the rider reads: "402 Santa Catalina" shares 2 of 3 words
+ * with "Calle Santa Catalina" and stays; compared as "Calle Santa Catalina
+ * #402" it would share 3 of 4 and be taken for the same place.
+ */
+export function asReceived<T extends { received?: ReceivedText }>(row: T): T {
+  return row.received ? { ...row, ...row.received } : row;
 }
 
 /**
@@ -3304,13 +3136,15 @@ export interface SearchBoxResult {
  * can build its street line from the coordinates, and until then its address is
  * `pointAddressText`, never the bare town: whoever commits the row before (or
  * without) that line still sends something the server turns into the real
- * corner. Returns null for a row with no text at all.
+ * corner. The text as it came stays in `received`, for `asReceived`. Returns null
+ * for a row with no text at all.
  */
 export function cleanProviderResult<T extends SearchBoxResult>(row: T): T | null {
   const needsStreet = !!row.addressNeedsStreet || addressLostItsStreet(row.address) || addressLostItsStreet(row.full_address);
   const address = cleanAddress(row.address);
   const fullAddress = cleanAddress(row.full_address);
-  const name = cleanPlaceName(row.place_name, row.address);
+  // A row that brings `received` was already cleaned by who knew its type.
+  const name = cleanPlaceName(row.place_name, row.address, row.received ? null : row.category);
   if (!address && !name && !needsStreet) return null;
   // A venue with nothing but a Plus code for an address is still found by its
   // name, unless that is a town too ("Reparto Barbosa").
@@ -3324,6 +3158,7 @@ export function cleanProviderResult<T extends SearchBoxResult>(row: T): T | null
     // localized address keeps full_address "").
     full_address: needsStreet && row.full_address ? shown : fullAddress,
     place_name: name && !isNearText(name) ? name : shown,
+    received: row.received ?? { place_name: row.place_name, address: row.address },
   };
   if (needsStreet) cleaned.addressNeedsStreet = true;
   return cleaned;
@@ -3645,9 +3480,9 @@ export async function searchAddressSearchBox(
       const streets = [context?.address?.street_name, context?.street?.name];
       const isAddress = props?.feature_type === 'address' || props?.feature_type === 'secondary_address';
       const rawName = (props?.name as string) || '';
-      const name = isAddress ? houseBehindStreet(rawName, streets) : rawName;
-      const fullAddr = localizeMapboxAddress((props?.full_address as string) || (props?.place_formatted as string) || '')
-        .split(', ').map((s) => houseBehindStreet(s, streets)).join(', ');
+      const rawAddr = localizeMapboxAddress((props?.full_address as string) || (props?.place_formatted as string) || '');
+      const name = isAddress ? houseBehindStreet(cleanPlaceName(rawName, rawAddr, 'address'), streets) : rawName;
+      const fullAddr = rawAddr.split(', ').map((s) => houseBehindStreet(s, streets)).join(', ');
       const poiCategory = (props?.poi_category as string[])
         ?? ((props?.poi_category_ids as string[]) || []);
       const category = Array.isArray(poiCategory) && poiCategory.length > 0
@@ -3662,7 +3497,8 @@ export async function searchAddressSearchBox(
         full_address: fullAddr,
         category: typeof category === 'string' ? category : '',
         source: 'searchbox' as const,
-        specificity: computeSpecificity(name),
+        received: { place_name: rawName, address: rawAddr || rawName },
+        specificity: computeSpecificity(rawName),
         // PR J (2026-05-25): translate Mapbox poi_category (e.g. "fuel",
         // "lodging", "food") into our tricigo vocabulary so the search
         // dropdown can render the right emoji via tricigoCategoryEmoji.
@@ -3800,6 +3636,7 @@ export async function searchAddressGoogle(
         // TG-105: the EF (from v3 of its cache) flags a row whose Google
         // address was a Plus code it could not turn into a street line.
         ...(r.addressNeedsStreet === true ? { addressNeedsStreet: true } : {}),
+        ...(r.received ? { received: r.received } : {}),
       }))
       // TG-105: the EF cleans too, but its 30-day cache and older deploys keep
       // serving the raw text, so every row is cleaned again here.
@@ -3937,32 +3774,27 @@ interface SearchPlaceLike {
   longitude: number;
   place_name?: string;
   address?: string;
+  received?: ReceivedText;
 }
-
-/** Two rows that only stand for a point are the same one this close. */
-const SAME_POINT_RADIUS_M = 50;
 
 /**
  * Whether two search rows are the same place, by the rule
  * `dedupeSearchResults` drops on: within 100 m with names that share at least
  * 30% of their words (a cafe and a bank on the same corner stay apart), or
  * names that share at least 70% within 5 km ("Bar El Rincón" in La Habana and
- * in Santiago stay apart). Two different addresses are never the same place,
- * whatever the words say: "Calle Santa Catalina #402" is not the street
- * "Calle Santa Catalina" (TG-105, `mayNameSamePlace`). Exported so `capSearchResults` can find the row
+ * in Santiago stay apart). Exported so `capSearchResults` can find the row
  * that stands for one of ours after the dedupe (QA R6-01, round 7).
  */
-export function isSameSearchPlace(a: SearchPlaceLike, b: SearchPlaceLike): boolean {
+export function isSameSearchPlace(rowA: SearchPlaceLike, rowB: SearchPlaceLike): boolean {
+  const a = asReceived(rowA);
+  const b = asReceived(rowB);
   const meters = haversineDistance(
     { latitude: a.latitude, longitude: a.longitude },
     { latitude: b.latitude, longitude: b.longitude },
   );
-  const nameA = a.place_name ?? a.address ?? '';
-  const nameB = b.place_name ?? b.address ?? '';
-  if (namesOnlyAPoint(nameA) && namesOnlyAPoint(nameB)) return meters <= SAME_POINT_RADIUS_M;
-  const overlap = tokenOverlapRatio(nameA, nameB);
-  const alike = (meters <= COORD_DEDUP_RADIUS_M && overlap >= 0.3) || (meters <= 5000 && overlap >= NAME_DEDUP_THRESHOLD);
-  return alike && mayNameSamePlace(nameA, nameB);
+  const overlap = tokenOverlapRatio(a.place_name ?? a.address ?? '', b.place_name ?? b.address ?? '');
+  if (meters <= COORD_DEDUP_RADIUS_M && overlap >= 0.3) return true;
+  return overlap >= NAME_DEDUP_THRESHOLD && meters <= 5000;
 }
 
 /**

@@ -103,8 +103,6 @@ export function ConfirmLocationScreen({
   // caption: a pin with no street within 200 m used to render
   // "Cerro, La Habana" exactly like a real address — 13 % of prod dropoffs.
   const [source, setSource] = useState<StructuredAddress['source'] | null>(null);
-  // The street line behind `source`: "Dirección exacta" only on a real one (TG-105).
-  const [street, setStreet] = useState<string | null>(null);
   const centerRef = useRef<GeoPoint>(initialLocation ?? getMapFallbackLatLng());
   const [isGeocoding, setIsGeocoding] = useState(false);
   // Confirm button is decoupled from geocoding — see handleConfirm.
@@ -168,7 +166,6 @@ export function ConfirmLocationScreen({
       setIsGeocoding(true);
       setDisplay(null); // Show shimmer
       setSource(null);
-      setStreet(null);
 
       // The name the rider can SEE wins. The map draws places from the
       // Mapbox tiles; the reverse-geocode POI comes from cuba_pois — two
@@ -215,7 +212,6 @@ export function ConfirmLocationScreen({
           if (visiblePoi) d.line1 = visiblePoi;
           setDisplay(d);
           setSource(result?.source ?? null);
-          setStreet(result?.street ?? null);
         }
         setIsGeocoding(false);
       }
@@ -341,7 +337,7 @@ export function ConfirmLocationScreen({
 
   const isPickup = mode === 'pickup';
   const pinColor = isPickup ? MAP_COLORS.pickup : colors.brand.orange;
-  const confidence = pinConfidence(source, street ?? undefined);
+  const confidence = pinConfidence(source);
   const showConfidence = !isGeocoding && !!display;
 
   // BUG-282 (revised) — cache-then-GPS centering, skipped entirely when the

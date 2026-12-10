@@ -9,17 +9,20 @@ const OBISPO = { street: 'Obispo e/ Cuba y San Ignacio', municipality: 'La Haban
 const LINEA = { street: 'Línea y Avenida de los Presidentes (Calle G)', municipality: 'Plaza de la Revolución' };
 
 describe('completeAddress', () => {
-  it('continues the street it names with its block', () => {
-    expect(completeAddress('Calle Obispo #55, La Habana', OBISPO)).toBe('Calle Obispo #55 e/ Cuba y San Ignacio, La Habana Vieja, La Habana');
-    expect(completeAddress('Calle Obispo', OBISPO)).toBe('Calle Obispo e/ Cuba y San Ignacio, La Habana Vieja, La Habana');
-    expect(completeAddress('23, Vedado', { street: 'Calle 23 e/ Calle L y Calle M' })).toBe('23 e/ Calle L y Calle M, Vedado');
-  });
-
-  it('puts the line of another street after the address, before its town', () => {
+  it('writes the line after the address, before its town, without asking if it is the same street', () => {
+    expect(completeAddress('Calle Obispo #55, La Habana', OBISPO)).toBe('Calle Obispo #55, Obispo e/ Cuba y San Ignacio, La Habana Vieja, La Habana');
     expect(completeAddress('Calle Cuba #402, La Habana', LINEA))
       .toBe('Calle Cuba #402, Línea y Avenida de los Presidentes (Calle G), Plaza de la Revolución, La Habana');
-    // An avenue and a street can share their number in Miramar.
+    // Round 7: an avenue and a street can share their number.
     expect(completeAddress('Avenida 5 #55, Miramar', { street: 'Calle 5 e/ 2 y 4' })).toBe('Avenida 5 #55, Calle 5 e/ 2 y 4, Miramar');
+    expect(completeAddress('Avenida 5, Miramar', { street: 'Calle 5 e/ 2 y 4' })).toBe('Avenida 5, Calle 5 e/ 2 y 4, Miramar');
+    expect(completeAddress('Avenida 5, Miramar', { street: 'Avenida 5 e/ Calle 5 y Calle 7' })).toBe('Avenida 5 e/ Calle 5 y Calle 7, Miramar');
+  });
+
+  it('does not write twice a part that is, letter by letter, the start of the line', () => {
+    expect(completeAddress('Calle 23, Vedado', { street: 'Calle 23 e/ Calle L y Calle M' })).toBe('Calle 23 e/ Calle L y Calle M, Vedado');
+    expect(completeAddress('23, Vedado', { street: 'Calle 23 e/ Calle L y Calle M' })).toBe('23, Calle 23 e/ Calle L y Calle M, Vedado');
+    expect(completeAddress('Calle 2, Vedado', { street: 'Calle 23 e/ Calle L y Calle M' })).toBe('Calle 2, Calle 23 e/ Calle L y Calle M, Vedado');
   });
 
   it('a zone gets the line in front', () => {
@@ -60,7 +63,7 @@ describe('pickedLabel', () => {
     for (const displayName of ['212 Cafe', "304 O'Reilly", '18 Plantas', 'Pan y Canela', 'Café Entre Amigos', '23 y 12', 'Calle Obispo Bar', 'Vedado', 'Cuba']) {
       const item = { displayName, address: 'Calle Obispo #55, La Habana' };
       expect(pickedLabel(item)).toBe(`${displayName}, Calle Obispo #55, La Habana`);
-      expect(pickedLabel(item, OBISPO)).toBe(`${displayName}, Calle Obispo #55 e/ Cuba y San Ignacio, La Habana Vieja, La Habana`);
+      expect(pickedLabel(item, OBISPO)).toBe(`${displayName}, Calle Obispo #55, Obispo e/ Cuba y San Ignacio, La Habana Vieja, La Habana`);
     }
   });
 

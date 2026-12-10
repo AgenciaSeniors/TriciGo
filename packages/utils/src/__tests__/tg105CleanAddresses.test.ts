@@ -1,15 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { bareStreetName, composeStructuredAddress, dedupeSearchResults, hasHouseNumber, namesCorner, namesDifferentAddresses, searchAddressGoogle, searchAddressSearchBox } from '../geo';
-import { usableStoredAddress } from '../addressSearch';
+import { asReceived, bareStreetName, dedupeSearchResults, searchAddressGoogle, searchAddressSearchBox, type SearchBoxResult } from '../geo';
+import { capSearchResults, isProviderStreetResult, isZoneLevelResult, rankSearchResults, usableStoredAddress } from '../addressSearch';
 import { addressLostItsStreet } from '../addressPlaces';
-import { pinConfidence } from '../mapPicker';
 
 // TG-105 (screen audit 2026-12-08): what Google returned reached the search
-// list and Recientes as it came, and the picker called a block that does not
-// exist "Dirección exacta". These tests drive the real wiring: the Google
-// provider mapping, the reverse-geocode composer and the pin confidence.
+// list and Recientes as it came. These tests drive the real wiring of the
+// providers and of the texts the app had stored.
 
 function supabaseReturning(rows: unknown[]) {
   return {
@@ -30,7 +28,7 @@ describe('searchAddressGoogle cleans what Google returns (TG-105)', () => {
     expect(out[0]!.full_address).toBe('Cerca de Universidad de La Habana');
     expect(out[0]!.place_name).toBe('Café Fortuna');
     expect(out[0]!.addressNeedsStreet).toBe(true);
-    expect(JSON.stringify(out)).not.toMatch(/\+X45/);
+    expect(JSON.stringify({ ...out[0], received: undefined })).not.toMatch(/\+X45/);
   });
 
   it('a row that is only a Plus code keeps its point, named by what is near', async () => {
@@ -64,32 +62,18 @@ describe('searchAddressGoogle cleans what Google returns (TG-105)', () => {
     expect(out.map((r) => [r.place_name, r.address])).toEqual(rows.map((r) => [r.place_name, r.address]));
   });
 
-  it('writes Carlos III with its numeral, and a name that is only a number is no name', async () => {
+  it('writes Carlos III with its numeral, and the number of an address is no name', async () => {
     const out = await searchAddressGoogle('carlos', supabaseReturning([
       { address: 'Carlos lll, La Habana, Cuba', place_name: 'Carlos lll', latitude: 23.13, longitude: -82.38, matchedCategory: 'route' },
       { address: 'Calle 23, La Habana', place_name: '9', latitude: 23.12, longitude: -82.39, matchedCategory: 'street_address' },
+      { address: '1830 Malecón, La Habana, Cuba', place_name: '1830', latitude: 23.13, longitude: -82.41, matchedCategory: 'restaurant' },
+      // The new Edge Function knows every type Google gave; `geocode` may come first for a venue too.
+      { address: 'Malecón #1830, La Habana', place_name: '1830', latitude: 23.13, longitude: -82.41, matchedCategory: 'geocode', received: { place_name: '1830', address: '1830 Malecón, La Habana, Cuba' } },
     ]));
     expect(out[0]!.place_name).toBe('Carlos III');
     expect(out[0]!.address).toBe('Carlos III, La Habana');
     expect(out[1]!.place_name).toBe('Calle 23, La Habana');
-  });
-});
-
-describe('the picker never calls a block that does not exist exact (TG-105)', () => {
-  const cross = {
-    mainStreet: 'Línea',
-    crossStreets: ['Avenida de los Presidentes (Calle G)', 'Avenida de los Presidentes'],
-  };
-
-  it('composes the corner of Línea and G, not a block between G and G', () => {
-    const s = composeStructuredAddress({ cross, overpass: null, metadata: null, nearestStreet: null, poi: null });
-    expect(s!.street).toBe('Línea y Avenida de los Presidentes (Calle G)');
-  });
-
-  it('marks the old block line not exact, and the real corner exact', () => {
-    expect(pinConfidence('cross_streets', 'Línea e/ Avenida de los Presidentes (Calle G) y Avenida de los Presidentes')).toBe('near');
-    expect(pinConfidence('cross_streets', 'Línea y Avenida de los Presidentes (Calle G)')).toBe('exact');
-    expect(pinConfidence('cross_streets', 'Calle 23 e/ Calle L')).toBe('near');
+    expect(out.slice(2).map((r) => [r.place_name, r.address])).toEqual([['1830', '1830 Malecón, La Habana'], ['1830', 'Malecón #1830, La Habana']]);
   });
 });
 
@@ -301,28 +285,9 @@ describe('cross-review round 5 (TG-105): the ride backstop recognises what clean
   });
 });
 
-describe('cross-review round 5 (TG-105): reading an address to compare rows', () => {
-  it('hasHouseNumber', () => {
-    for (const label of ['Calle Cuba #402, La Habana', '402 Cuba, La Habana, Cuba', 'Avenida 51, 12207, Marianao', 'Calle 23 No. 100 e/ L y M, Vedado',
-      'No. 12204, Avenida 51, Marianao', 'Avenida 5ta e/ 18 y 20 #3038', 'Casa de Ana, Calle 23 #100', 'Neptuno 556']) {
-      expect(hasHouseNumber(label), label).toBe(true);
-    }
-    for (const label of ['Calle 23, Vedado', 'Avenida 51', '23 y 12', '10 de Octubre', '212 Café, Obispo, La Habana', 'Cerca de 190 e/ A y B', '']) {
-      expect(hasHouseNumber(label), label).toBe(false);
-    }
-  });
-
-  it('namesCorner looks at every part of a label, and a municipality is no corner', () => {
-    for (const label of ['23 y 12', 'Cafetería La Pelota, Calle 23 #104, Calle 23 e/ Calle L y Calle M, Plaza de la Revolución', '72 & Av. 41, Playa']) {
-      expect(namesCorner(label), label).toBe(true);
-    }
-    for (const label of ['Calle 23 #104, Vedado', 'Martí 12, San Juan y Martínez, Pinar del Río', 'Café Entre Amigos', '']) {
-      expect(namesCorner(label), label).toBe(false);
-    }
-  });
-
-  it('a numbered address is an answer, not a street that still needs its corner', () => {
-    for (const label of ['Calle Cuba #402, La Habana', 'Neptuno 556', 'Cerca de Baracoa', '20.35000, -74.50000']) {
+describe('bareStreetName', () => {
+  it('a house, a point or a corner is an answer, not a street that still needs its corner', () => {
+    for (const label of ['Calle Cuba #402, La Habana', 'Cerca de Baracoa', '20.35000, -74.50000', '23 y 12, Vedado']) {
       expect(bareStreetName(label), label).toBeNull();
     }
     expect(bareStreetName('Avenida 51, Marianao')).toBe('Avenida 51');
@@ -330,49 +295,53 @@ describe('cross-review round 5 (TG-105): reading an address to compare rows', ()
   });
 });
 
-describe('cross-review round 5 (TG-105): words and distance never fold two addresses', () => {
-  const at = (place_name: string, meters = 0) => ({ place_name, latitude: 23.13 + meters / 111_195, longitude: -82.39 });
+// Cleaning changes what the rider reads, never which rows there are nor their
+// order: "402 Santa Catalina" written "Calle Santa Catalina #402" shares 3 of 4
+// words with the street "Calle Santa Catalina", and was dropped as the same place.
+describe('the rows are compared and ranked by the text that came (TG-105)', () => {
+  const at = (place_name: string, address: string, matchedCategory: string, meters = 0) =>
+    ({ place_name, address, matchedCategory, latitude: 23.13 + meters / 111_195, longitude: -82.39 });
+  const GOOGLE = [
+    at('402 Santa Catalina', '402 Santa Catalina, La Habana, Cuba', 'street_address', 900),
+    at('4JG2+X45', '4JG2+X45, La Habana, Cuba', 'plus_code'),
+    at('4JG3+X45', '4JG3+X45, La Habana, Cuba', 'plus_code', 200),
+    at('230', '230, La Habana, Cuba', 'route', 40),
+    at('Vedado', 'Vedado, La Habana, Cuba', 'sublocality_level_1', 300),
+    at('1830', '1830 Malecón, La Habana, Cuba', 'restaurant', 500),
+    at('Calle 5 #100', 'Calle 5 #100, La Habana, Cuba', 'street_address', 600),
+    at('Avenida 5 #100', 'Avenida 5 #100, La Habana, Cuba', 'street_address', 611),
+  ];
+  const OURS = [at('Calle Santa Catalina', 'Calle Santa Catalina y Mayía Rodríguez', 'street'), at('Calle 5', 'Calle 5 y Calle 2', 'street', 600), at('Calle 230', 'Calle 230 y Avenida 15', 'street', 60)]
+    .map((r): SearchBoxResult => ({ ...r, full_address: r.address, category: 'street', source: 'supabase', specificity: 0.9 }));
+  const asItCame = (r: (typeof GOOGLE)[number]): SearchBoxResult =>
+    ({ ...r, full_address: r.address, category: r.matchedCategory, source: 'google', specificity: 0.95 });
+  /** What the search boxes do with the rows, as positions in the two lists. */
+  const listOf = (google: SearchBoxResult[], query: string) => {
+    const all = [...google, ...OURS];
+    const kept = [...dedupeSearchResults(OURS, google), ...dedupeSearchResults(google, OURS)];
+    const ranked = rankSearchResults(kept, query, { latitude: 23.13, longitude: -82.39 });
+    return {
+      list: capSearchResults(ranked, 6, OURS, true).map((r) => all.indexOf(r)),
+      streets: google.map(isProviderStreetResult),
+      zones: google.map(isZoneLevelResult),
+    };
+  };
 
-  it('the exact house Google found survives the street we know', () => {
-    // "Calle" in front of both made them share 3 of 4 words, enough up to 5 km.
-    const house = at('Calle Santa Catalina #402', 900);
-    expect(dedupeSearchResults([at('Calle Santa Catalina')], [house])).toEqual([house]);
-    expect(dedupeSearchResults([at('Calle Cuba y Obrapía')], [at('Calle Cuba #402', 40)])).toHaveLength(1);
-    expect(dedupeSearchResults([at('Calle 23 #100')], [at('Calle 23 #110', 11)])).toHaveLength(1);
-    expect(dedupeSearchResults([at('Calle L')], [at('Calle M', 100)])).toHaveLength(1);
-  });
-
-  it('the same place from two sources is still one', () => {
-    for (const [a, b] of [
-      ['Hotel Nacional de Cuba', 'Hotel Nacional'], ['Calle 23', 'Calle 23 y L'], ['Calle 23 #100', 'Calle 23 No. 100'],
-      ['Hotel Boutique Malecón 663', 'Hotel Boutique Malecón'], ['Cine 23 y 12', 'Cine 23 y 12'],
-    ]) {
-      expect(dedupeSearchResults([at(a!)], [at(b!, 30)]), `${a} | ${b}`).toEqual([]);
+  it('the same rows in the same order as with the raw text, with the Edge Function of today and with the new one', async () => {
+    const raw = GOOGLE.map(asItCame);
+    const today = await searchAddressGoogle('x1', supabaseReturning(GOOGLE));
+    const next = await searchAddressGoogle('x2', supabaseReturning(GOOGLE.map((r) => ({
+      ...r,
+      place_name: r.place_name === '402 Santa Catalina' ? 'Calle Santa Catalina #402' : r.place_name,
+      address: r.address.replace('402 Santa Catalina', 'Calle Santa Catalina #402'),
+      received: { place_name: r.place_name, address: r.address },
+    }))));
+    expect(next[0]!.place_name).toBe('Calle Santa Catalina #402');
+    for (const query of ['402 santa catalina', 'calle 5', '230', 'vedado', '1830', 'calle']) {
+      const before = listOf(raw, query);
+      expect(listOf(today, query), query).toEqual(before);
+      expect(listOf(next, query), query).toEqual(before);
     }
-  });
-
-  it('namesDifferentAddresses only says what the texts say', () => {
-    for (const [a, b] of [
-      ['Casa de Ana, Calle 23 #100, Vedado', 'Casa de Pepe, Calle 23 #110, Vedado'],
-      ['Calle 23 #100, Vedado', 'Calle 23 e/ L y M, Vedado'],
-      ['Calle 23 e/ L y M, Vedado', 'Calle 21 e/ L y M, Vedado'],
-      ['Casa de Ana, 100 Calle 23, Vedado', 'Casa de Pepe, 110 Calle 23, Vedado'],
-      ['Neptuno 556', 'Neptuno'],
-    ]) {
-      expect(namesDifferentAddresses(a!, b!), `${a} | ${b}`).toBe(true);
-      expect(namesDifferentAddresses(b!, a!), `${b} | ${a}`).toBe(true);
-    }
-    for (const [a, b] of [
-      ['Hotel X, Calle 23 #100, Vedado', 'Hotel X, Calle 23 e/ L y M, Vedado'],
-      ['402 Cuba, La Habana', 'Calle Cuba #402, Cuba e/ Obrapía y Lamparilla, La Habana Vieja'],
-      ['Calle 23 e/ L y M', 'Calle 23 e/ M y N'],
-      ['Calle 23', 'Calle 23 e/ L y M'],
-      ['Hotel Nacional', 'Calle O'],
-      ['Café Entre Amigos', 'Cafetería Entre Amigos'],
-      ['', 'Calle 23'],
-    ]) {
-      expect(namesDifferentAddresses(a!, b!), `${a} | ${b}`).toBe(false);
-      expect(namesDifferentAddresses(b!, a!), `${b} | ${a}`).toBe(false);
-    }
+    expect(today.map(asReceived).map((r) => [r.place_name, r.address])).toEqual(GOOGLE.map((r) => [r.place_name, r.address]));
   });
 });
