@@ -85,6 +85,7 @@ import { useRideOfferStats } from '@/hooks/useRideOfferStats';
 import { useSearchElapsedSeconds } from '@/hooks/useSearchElapsed';
 import { searchMessagePhase } from '@tricigo/utils';
 import { DriverInfoMiniCard } from '@/components/DriverInfoMiniCard';
+import { RidePaymentLine } from '@/components/RidePaymentLine';
 import { AcceptedDriverCard } from '@/components/AcceptedDriverCard';
 import { ServiceProposalCard } from '@/components/ServiceProposalCard';
 import { FareRaiseCard } from '@/components/FareRaiseCard';
@@ -5769,6 +5770,9 @@ function SearchingView() {
           />
         );
       })()}
+
+      {/* TG-109: how much and how the rider pays, from the search on. */}
+      {activeRide && <RidePaymentLine ride={activeRide} />}
 
       {/* Fallback radar — visible only while the card itself isn't shown
            (e.g. when activeRide is null in an edge state). */}

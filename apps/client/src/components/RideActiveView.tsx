@@ -48,6 +48,7 @@ import { ConfirmLocationScreen } from '@/components/ConfirmLocationScreen';
 import { ConfettiOverlay } from '@/components/ConfettiOverlay';
 import { ArrivalCard } from '@/components/ArrivalCard';
 import { RideFinishConfirmCard } from '@/components/RideFinishConfirmCard';
+import { RidePaymentLine } from '@/components/RidePaymentLine';
 import { ProximityBanner } from '@/components/ProximityBanner';
 import { useProximityAlert } from '@/hooks/useProximityAlert';
 import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
@@ -1273,6 +1274,9 @@ export function RideActiveView() {
           }}
         />
       )}
+
+      {/* TG-109: how much and how the rider pays, at the top in every state. */}
+      <RidePaymentLine ride={activeRide} splits={splits} />
 
       {/* Live-tracking state — UX: three overlapping banners (stale,
            last-seen, not-moving) used to cluster vertically with mixed

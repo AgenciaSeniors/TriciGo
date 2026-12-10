@@ -916,5 +916,24 @@
     "photo_label": "Foto de la entrega",
     "list_label": "Envío",
     "list_delivered": "Entregado"
+  },
+  "ride_payment": {
+    "before_cash": "Pago en efectivo: ~{{amount}}",
+    "before_tricicoin": "Pago con tu saldo: ~{{amount}}",
+    "before_mixed": "Pago mixto: ~{{wallet}} de tu saldo y ~{{cash}} en efectivo",
+    "before_corporate": "Lo paga tu empresa: ~{{amount}}",
+    "arrived_cash": "Paga ~{{amount}} en efectivo",
+    "arrived_tricicoin": "Se cobra ~{{amount}} de tu saldo",
+    "arrived_mixed": "Paga ~{{cash}} en efectivo",
+    "arrived_corporate": "No pagas nada: lo paga tu empresa (~{{amount}})",
+    "closed_cash": "Pago en efectivo a tu conductor: {{amount}}",
+    "closed_tricicoin": "Cobrado de tu saldo: {{amount}}",
+    "closed_mixed": "Cobrado de tu saldo: {{wallet}} · En efectivo a tu conductor: {{cash}}",
+    "closed_corporate": "Cobrado a tu empresa: {{amount}}",
+    "note_mixed_wallet": "Además se cobran ~{{wallet}} de tu saldo.",
+    "note_wallet_short": "Si tu saldo no alcanza, la diferencia se paga en efectivo.",
+    "note_estimate": "Monto estimado: la espera en la recogida o una parada nueva pueden subirlo.",
+    "note_estimate_end": "Monto estimado: puede sumar la espera en la recogida. El total exacto aparece cuando se cierra el viaje.",
+    "note_estimate_closed": "Monto estimado: el total exacto todavía no llegó a la app."
   }
 }

@@ -916,5 +916,24 @@
     "photo_label": "Delivery photo",
     "list_label": "Delivery",
     "list_delivered": "Delivered"
+  },
+  "ride_payment": {
+    "before_cash": "Paying in cash: ~{{amount}}",
+    "before_tricicoin": "Paying from your balance: ~{{amount}}",
+    "before_mixed": "Split payment: ~{{wallet}} from your balance and ~{{cash}} in cash",
+    "before_corporate": "Your company pays: ~{{amount}}",
+    "arrived_cash": "Pay ~{{amount}} in cash",
+    "arrived_tricicoin": "~{{amount}} comes off your balance",
+    "arrived_mixed": "Pay ~{{cash}} in cash",
+    "arrived_corporate": "You pay nothing: your company pays (~{{amount}})",
+    "closed_cash": "Cash payment to your driver: {{amount}}",
+    "closed_tricicoin": "Charged to your balance: {{amount}}",
+    "closed_mixed": "Charged to your balance: {{wallet}} · In cash to your driver: {{cash}}",
+    "closed_corporate": "Charged to your company: {{amount}}",
+    "note_mixed_wallet": "~{{wallet}} also comes off your balance.",
+    "note_wallet_short": "If your balance is not enough, the difference is paid in cash.",
+    "note_estimate": "Estimated amount: waiting at the pickup or a new stop can raise it.",
+    "note_estimate_end": "Estimated amount: waiting at the pickup can add to it. The exact total shows when the trip is closed.",
+    "note_estimate_closed": "Estimated amount: the exact total has not reached the app yet."
   }
 }
