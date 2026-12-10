@@ -24,6 +24,7 @@ import { getErrorMessage } from '@tricigo/utils';
 import type { RideWithDriver, LostItem, LostItemCategory } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { WebEmptyState } from '@/components/WebEmptyState';
+import { redirectToLogin } from '@/lib/loginReturn';
 
 // Spanish fallbacks match packages/i18n/src/locales/es/rider.json exactly —
 // real translations (es/en/pt) resolve from the shared `rider` namespace.
@@ -138,7 +139,7 @@ export default function RideLostItemPage() {
     );
   }
   if (!userId) {
-    router.replace('/login');
+    redirectToLogin(router);
     return null;
   }
 

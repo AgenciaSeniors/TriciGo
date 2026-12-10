@@ -46,7 +46,53 @@ export interface FinishRideAwaitingRider {
   requested_at: string;
 }
 
-export type FinishRideResult = FinishRideCompleted | FinishRideAwaitingRider;
+/**
+ * 00731: what the versioned trip actions add to the answer, read in the same transaction as the
+ * action. The driver app applies a ride snapshot only when its version is newer than the last one
+ * it applied (TG-96). Absent when the server does not have 00731 yet, and null when the caller
+ * cannot read the ride.
+ */
+export interface RideVersionFields {
+  ride_version?: number | null;
+  ride_status?: RideStatus | null;
+}
+
+export type FinishRideResult = (FinishRideCompleted | FinishRideAwaitingRider) & RideVersionFields;
+
+/** Versioned trip actions the server answered PGRST202 for (00731 not applied): not asked again. */
+const missingVersionedRpcs = new Set<string>();
+
+/**
+ * Calls the versioned trip action of 00731, or the plain one while the server does not have it.
+ * The plain one answers the same, without ride_version and ride_status.
+ */
+async function rpcWithVersion(
+  supabase: ReturnType<typeof getSupabaseClient>,
+  versioned: string,
+  plain: string,
+  args: Record<string, unknown>,
+): Promise<{ data: unknown; error: { message?: string; code?: string; details?: string } | null; status?: number }> {
+  if (!missingVersionedRpcs.has(versioned)) {
+    const res = await supabase.rpc(versioned, args);
+    if ((res.error as { code?: string } | null)?.code !== 'PGRST202') return res;
+    missingVersionedRpcs.add(versioned);
+  }
+  return supabase.rpc(plain, args);
+}
+
+/**
+ * The API could not run the call: PostgREST without its database (PGRST000 to PGRST003) or a gateway
+ * with no answer from it (502 to 504, Cloudflare's 520 to 527). Not a refusal of the action.
+ */
+function isServerUnavailable(error: { code?: string }, status: number | undefined): boolean {
+  if (/^PGRST00[0-3]$/.test(error.code ?? '')) return true;
+  return status !== undefined && ((status >= 502 && status <= 504) || (status >= 520 && status <= 527));
+}
+
+/** Test seam: forget which versioned actions the server lacked. */
+export function __resetVersionedRpcs(): void {
+  missingVersionedRpcs.clear();
+}
 
 /**
  * Whether GoTrue currently holds a session. Session-only calls check this FIRST:
@@ -712,7 +758,7 @@ export const driverService = {
     offline_trail_used?: boolean;
     trail_arrived_at?: string;
     far_from_pin_override?: boolean;
-  }> {
+  } & RideVersionFields> {
     if (status === 'completed') {
       throw new Error('Use completeRide() for ride completion');
     }
@@ -729,13 +775,16 @@ export const driverService = {
     // -> driver_gps_status='rider_consented', which update_ride_status_v2 honours.
     // p_confirm_far (00537) is only included when true so builds talking to a
     // backend without the param keep resolving the 5-arg signature.
-    const { data, error } = await supabase.rpc('update_ride_status_v2', {
+    const { data, error, status: httpStatus } = await rpcWithVersion(supabase, 'update_ride_status_versioned', 'update_ride_status_v2', {
       p_ride_id: rideId,
       p_new_status: status,
       p_driver_lat: opts?.driverLat ?? null,
       p_driver_lng: opts?.driverLng ?? null,
       ...(opts?.confirmFar ? { p_confirm_far: true } : {}),
     });
+    if (error && isServerUnavailable(error, httpStatus)) {
+      throw new AppError(error.message || 'server unavailable', 'SERVER_UNAVAILABLE', 503);
+    }
     if (error) {
       // 00537: the RPC signals machine-readable outcomes in DETAIL (PostgREST
       // exposes it as error.details): 'too_far_for_bypass' | 'gps_required'.
@@ -765,32 +814,36 @@ export const driverService = {
       trail_arrived_at?: string;
       far_from_pin_override?: boolean;
       new_status?: string;
-    };
+    } & RideVersionFields;
     // If gated, the caller decides what to do (show "rider confirm?" prompt)
     if (result?.gated) {
       return result;
     }
 
-    // Delivery-specific notifications
-    const { data: rideData } = await supabase
-      .from('rides')
-      .select('customer_id, ride_mode')
-      .eq('id', rideId)
-      .single();
-    if (rideData?.ride_mode === 'cargo') {
-      const msgs: Record<string, { title: string; body: string }> = {
-        arrived_at_pickup: { title: 'Conductor en punto de recogida', body: 'El conductor llegó al punto de recogida de tu paquete' },
-        in_progress: { title: 'Tu paquete está en camino', body: 'El conductor recogió tu paquete y va en camino al destino' },
-      };
-      const msg = msgs[status];
-      if (msg) {
-        notificationService.notifyUser(
+    // Delivery-specific notifications. Not awaited: the step is done once the RPC answered, and
+    // on a slow line a second request here doubled the driver's wait (TG-76: "Llegué" spun for a
+    // minute with the arrival already saved).
+    const msgs: Record<string, { title: string; body: string }> = {
+      arrived_at_pickup: { title: 'Conductor en punto de recogida', body: 'El conductor llegó al punto de recogida de tu paquete' },
+      in_progress: { title: 'Tu paquete está en camino', body: 'El conductor recogió tu paquete y va en camino al destino' },
+    };
+    const msg = msgs[status];
+    if (msg) {
+      void Promise.resolve(
+        supabase
+          .from('rides')
+          .select('customer_id, ride_mode')
+          .eq('id', rideId)
+          .single(),
+      ).then(({ data: rideData }) => {
+        if (rideData?.ride_mode !== 'cargo') return;
+        return notificationService.notifyUser(
           rideData.customer_id,
           msg.title,
           msg.body,
           { ride_id: rideId, type: `delivery_${status}` },
-        ).catch(() => { /* non-blocking */ });
-      }
+        );
+      }).catch(() => { /* non-blocking */ });
     }
     return result;
   },
@@ -810,7 +863,7 @@ export const driverService = {
     opts?: { cashFallback?: boolean },
   ): Promise<FinishRideResult> {
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase.rpc('driver_finish_ride', {
+    const { data, error } = await rpcWithVersion(supabase, 'driver_finish_ride_versioned', 'driver_finish_ride', {
       p_ride_id: rideId,
       p_expected_status: expectedStatus,
       p_cash_fallback: opts?.cashFallback ?? false,
@@ -875,16 +928,16 @@ export const driverService = {
     driverId: string;
     actualDistanceM: number;
     actualDurationS: number;
-  }): Promise<CompleteRideResult> {
+  }): Promise<CompleteRideResult & RideVersionFields> {
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase.rpc('complete_ride_and_pay', {
+    const { data, error } = await rpcWithVersion(supabase, 'complete_ride_and_pay_versioned', 'complete_ride_and_pay', {
       p_ride_id: params.rideId,
       p_driver_id: params.driverId,
       p_actual_distance_m: params.actualDistanceM,
       p_actual_duration_s: params.actualDurationS,
     });
     if (error) throw new Error(error.message || JSON.stringify(error));
-    return data as CompleteRideResult;
+    return data as CompleteRideResult & RideVersionFields;
   },
 
   /**
@@ -916,6 +969,23 @@ export const driverService = {
       .in('status', activeStatuses)
       .order('created_at', { ascending: false })
       .limit(1)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) return null;
+    return transformRideCoordinates(data as Record<string, unknown>);
+  },
+
+  /**
+   * One ride, in any status, in a single request (rideService.getRideWithDriver makes up to four,
+   * one after the other: too many for a read-back with a time limit on a slow line). Null when the
+   * driver cannot read it; a failed read throws.
+   */
+  async getTripById(rideId: string): Promise<Ride | null> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('rides')
+      .select('*')
+      .eq('id', rideId)
       .maybeSingle();
     if (error) throw error;
     if (!data) return null;

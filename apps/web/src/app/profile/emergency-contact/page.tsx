@@ -10,9 +10,10 @@ import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { getSupabaseClient, customerService, trustedContactService } from '@tricigo/api';
-import { isValidCubanPhone } from '@tricigo/utils';
+import { isValidContactPhone, normalizeContactPhone } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import type { CustomerProfile, TrustedContact } from '@tricigo/types';
+import { redirectToLogin } from '@/lib/loginReturn';
 
 export default function EmergencyContactPage() {
   const router = useRouter();
@@ -38,7 +39,7 @@ export default function EmergencyContactPage() {
   }, []);
 
   useEffect(() => {
-    if (!authLoading && !userId) router.replace('/login');
+    if (!authLoading && !userId) redirectToLogin(router);
   }, [authLoading, userId, router]);
 
   const loadData = useCallback(async () => {
@@ -77,7 +78,9 @@ export default function EmergencyContactPage() {
   async function handleSave() {
     if (!profile || !userId) return;
     if (name.trim().length < 2) { setError('Ingresa el nombre del contacto.'); return; }
-    if (!isValidCubanPhone(phone.trim())) { setError('Ingresa un número de teléfono cubano válido.'); return; }
+    if (!isValidContactPhone(phone)) { setError(t('errors.contact_phone_invalid')); return; }
+    // E.164: an 8-digit number without +53 never gets the SOS text.
+    const contactPhone = normalizeContactPhone(phone);
     setSaving(true);
     setError(null);
     try {
@@ -88,12 +91,12 @@ export default function EmergencyContactPage() {
       //    to the SOS broadcast, while the UI said it failed.
       if (existingContact) {
         await trustedContactService.updateContact(existingContact.id, {
-          name: name.trim(), phone: phone.trim(), relationship: relationship.trim(), is_emergency: true,
+          name: name.trim(), phone: contactPhone, relationship: relationship.trim(), is_emergency: true,
         });
       } else {
         try {
           await trustedContactService.addContact({
-            user_id: userId, name: name.trim(), phone: phone.trim(),
+            user_id: userId, name: name.trim(), phone: contactPhone,
             relationship: relationship.trim(), auto_share: true, is_emergency: true,
           });
         } catch (err: unknown) {
@@ -110,7 +113,7 @@ export default function EmergencyContactPage() {
       }
       // 2. customer_profiles JSONB (backward compat) after the gate passed.
       await customerService.updateProfile(profile.id, {
-        emergency_contact: { name: name.trim(), phone: phone.trim(), relationship: relationship.trim() },
+        emergency_contact: { name: name.trim(), phone: contactPhone, relationship: relationship.trim() },
       });
       setSaved(true);
       setTimeout(() => router.push('/profile/safety'), 800);
@@ -166,7 +169,10 @@ export default function EmergencyContactPage() {
             <label htmlFor="ec-phone" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.25rem', color: 'var(--text-secondary)' }}>
               {t('profile.emergency_phone', { defaultValue: 'Teléfono' })}
             </label>
-            <input id="ec-phone" type="tel" value={phone} onChange={(e) => { setPhone(e.target.value); setError(null); }} placeholder="+53 5XXXXXXX o 6XXXXXXX" style={inputStyle} />
+            <input id="ec-phone" aria-describedby="ec-phone-hint" type="tel" value={phone} onChange={(e) => { setPhone(e.target.value); setError(null); }} placeholder="+53 5XXXXXXX o 6XXXXXXX" style={inputStyle} />
+            <p id="ec-phone-hint" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0.35rem 0 0', lineHeight: 1.4 }}>
+              {t('trusted_contacts.phone_abroad_hint')}
+            </p>
           </div>
           <div>
             <label htmlFor="ec-relationship" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.25rem', color: 'var(--text-secondary)' }}>

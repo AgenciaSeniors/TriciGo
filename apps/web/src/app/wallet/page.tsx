@@ -22,6 +22,7 @@ import { useTranslation } from '@tricigo/i18n';
 import type { LedgerTransaction, WalletAccount, PaymentProviderConfig } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { WebEmptyState } from '@/components/WebEmptyState';
+import { redirectToLogin } from '@/lib/loginReturn';
 
 // Minimal `t` signature so the module-scope helpers below can take the
 // translator without depending on the full i18n types.
@@ -286,10 +287,10 @@ export default function WalletPage() {
     setRechargeStep('verifying');
 
     (async () => {
-      // Without a session the row cannot be read: the auth gate sends the
-      // person to the login, which comes back here with the same ?intent=.
+      // Without a session the payment cannot be read, and the cleanup below would
+      // take ?intent= out of the URL before the login guard keeps it.
       const { data: { session } } = await getSupabaseClient().auth.getSession();
-      if (cancelled || !session) return;
+      if (!session || cancelled) return;
       try {
         const intent = await paymentService.pollIntentStatus(intentId, 20, 2000);
         if (cancelled) return;
@@ -391,14 +392,6 @@ export default function WalletPage() {
     document.getElementById('wallet-recharge')?.scrollIntoView({ block: 'start' });
   }, [userId, balanceLoading]);
 
-  // Signed out on the way back from a payment: the login returns to its result.
-  const signedOut = !authLoading && !userId;
-  useEffect(() => {
-    if (!signedOut) return;
-    const intentId = new URLSearchParams(window.location.search).get('intent');
-    router.replace(intentId ? `/login?return=${encodeURIComponent(`/wallet?intent=${encodeURIComponent(intentId)}`)}` : '/login');
-  }, [signedOut, router]);
-
   // ── Auth gate ──
   if (authLoading) {
     return (
@@ -412,7 +405,10 @@ export default function WalletPage() {
       </div>
     );
   }
-  if (!userId) return null;
+  if (!userId) {
+    redirectToLogin(router);
+    return null;
+  }
 
   // ── Filtered transactions ──
   const filterTypes = getFilterTypes(filter);

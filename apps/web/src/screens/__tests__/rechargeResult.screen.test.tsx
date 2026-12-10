@@ -264,7 +264,7 @@ describe('/wallet', () => {
     openAt(`/wallet?intent=${INTENT}`);
     await renderScreen(WalletPage);
     await waitFor(() => expect(nav.router.replace).toHaveBeenCalledWith(
-      `/login?return=${encodeURIComponent(`/wallet?intent=${INTENT}`)}`));
+      `/login?return=/wallet%3Fintent%3D${INTENT}`));
     expect(backend.requests.some((r) => r.path.startsWith('/rest/v1/payment_intents'))).toBe(false);
   });
 
@@ -291,7 +291,7 @@ describe('/wallet/gift with a code', () => {
     openAt('/wallet/gift?code=ABC123');
     await renderScreen(GiftPage);
     await waitFor(() => expect(nav.router.replace).toHaveBeenCalledWith(
-      `/login?return=${encodeURIComponent('/wallet/gift?code=ABC123')}`));
+      '/login?return=/wallet/gift%3Fcode%3DABC123'));
     expect(lookups()).toHaveLength(0);
   });
 
