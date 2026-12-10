@@ -5,6 +5,11 @@
     "message_sent": "Enviado"
   },
   "app_name": "TriciGo",
+  "ride_charge": {
+    "not_charged": "Nada foi cobrado",
+    "estimated": "Estimado",
+    "cancellation_fee": "Taxa de cancelamento"
+  },
   "cancel_reason": {
     "changed_plans": "Mudança de planos",
     "driver_delay": "O motorista estava demorando",
@@ -577,7 +582,8 @@
   "location": {
     "permission_title": "Localização",
     "permission_message": "Precisamos da sua localização para rastrear a viagem",
-    "denied": "Permissão de localização negada"
+    "denied": "Permissão de localização negada",
+    "no_address": "Ponto no mapa"
   },
 
   "today": "Hoje",

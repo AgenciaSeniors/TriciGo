@@ -1,7 +1,7 @@
 {
   "moto_deportiva": {
     "show_card_title": "Poner la tarjeta en la app",
-    "show_card_message": "La tarjeta vuelve a aparecer en la app y en la web. Si el piloto está disponible, se avisará a las personas suscritas.",
+    "show_card_message": "La tarjeta vuelve a aparecer en la app y en la web. Si el piloto está disponible, se avisará a las personas suscritas ({{n}}).",
     "show_card": "Poner tarjeta en la app",
     "hide_card_title": "Quitar la tarjeta de la app",
     "hide_card_message": "La Moto Deportiva dejará de aparecer en la app y en la web, aunque el piloto esté conectado. Nadie podrá pedirla y no saldrán avisos.",
@@ -19,7 +19,7 @@
     "last_notice": "Último aviso: {{when}}",
     "days": "{{count}} días",
     "activate": "Activar",
-    "activate_message": "Se podrá pedir mientras el piloto esté conectado. Si hay un piloto en línea, se avisará a las personas suscritas.",
+    "activate_message": "Se podrá pedir mientras el piloto esté conectado. Si hay un piloto en línea, se avisará a las personas suscritas ({{n}}).",
     "activate_title": "Activar Moto Deportiva",
     "activated_toast": "Moto Deportiva activada.",
     "add": "Agregar",
@@ -618,6 +618,11 @@
     "empty_zero_body": "Aún no hay viajes registrados. Cuando lleguen, los verás aquí en tiempo real.",
     "label_driver_earnings": "Conductor",
     "label_total_charged": "Total cobrado",
+    "not_charged": "No se cobró nada",
+    "label_estimated": "Estimado",
+    "label_cancellation_fee": "Tarifa de cancelación",
+    "label_wait": "Espera",
+    "label_tip": "Propina",
     "label_trip_fare": "Tarifa del viaje",
     "type_triciclo_premium": "Triciclo Premium",
     "label_finished_via": "Cómo terminó",
@@ -1191,7 +1196,10 @@
     "field_grant_only": "Cupón de disculpa",
     "grant_only_help": "Solo lo usa quien lo recibe de soporte desde Sin chofer. No se publica.",
     "grant_only_locked": "Se elige al crear la promoción",
-    "badge_grant_only": "Disculpa"
+    "badge_grant_only": "Disculpa",
+    "action_activate": "Activar",
+    "action_deactivate": "Desactivar",
+    "notify_on_publish_help": "Al activarla te dice a cuántas personas llega y te pide confirmar"
   },
   "service_types": {
     "title": "Tipos de servicio",
@@ -1290,7 +1298,13 @@
     "key_placeholder": "nombre_de_flag",
     "description_placeholder": "Descripción del flag",
     "no_flags": "Sin feature flags configurados",
-    "no_description": "Sin descripción"
+    "no_description": "Sin descripción",
+    "turn_on_title": "Encender {{key}}",
+    "turn_off_title": "Apagar {{key}}",
+    "turn_on": "Encender",
+    "turn_off": "Apagar",
+    "turn_on_confirm": "La función se enciende para todas las personas que usan TriciGo, sin publicar una versión nueva.",
+    "turn_off_confirm": "La función se apaga para todas las personas que usan TriciGo, sin publicar una versión nueva."
   },
   "settings": {
     "title": "Configuración",
@@ -1710,7 +1724,7 @@
     "whatsapp_invite_no_url": "Configura primero el enlace del grupo (driver_whatsapp_group_url, abajo) para poder invitar.",
     "whatsapp_invite_button": "Invitar a conductores aprobados",
     "whatsapp_invite_sending": "Enviando…",
-    "whatsapp_invite_confirm": "Se enviará una notificación push a todos los conductores aprobados invitándolos al grupo de WhatsApp. ¿Continuar?",
+    "whatsapp_invite_confirm": "Se envía una notificación a todos los conductores aprobados: {{people}}. Una vez enviada, no se puede deshacer.",
     "whatsapp_invite_sent": "Invitación enviada a {{count}} conductor(es).",
     "whatsapp_invite_none": "No hay conductores aprobados para invitar.",
     "whatsapp_invite_error": "No se pudo enviar la invitación.",
@@ -1750,6 +1764,7 @@
     "competitor_session_warn_hours_help": "Avisar cuando la sesión de un competidor vence dentro de estas horas.",
     "competitor_quotes_retention_days_help": "Días de historial de cotizaciones a conservar antes de podar.",
     "competitor_quotes_prune_batch_help": "Filas borradas por corrida de poda (por tandas, evita picos de WAL).",
+    "whatsapp_invite_confirm_title": "Invitar al grupo de WhatsApp",
     "active_payment_provider": "Proveedor de pagos activo",
     "active_payment_provider_help": "Con qué proveedor se cobran las recargas con tarjeta en la página de recargas y en la billetera web.",
     "coupon_validate_max_per_window": "Validaciones de cupón permitidas",
@@ -1797,7 +1812,12 @@
     "col_rate": "Tasa (CUP/USD)",
     "col_source": "Fuente",
     "col_status": "Estado",
-    "active": "Actual"
+    "active": "Actual",
+    "confirm_title": "Cambiar la tasa de cambio",
+    "confirm_change": "1 USD pasa de {{from}} a {{to}} CUP ({{change}} %).",
+    "confirm_new": "1 USD pasa a valer {{to}} CUP.",
+    "confirm_effect": "Cambian enseguida las tarifas de los viajes nuevos y lo que acredita cada recarga. Esta noche se recalculan con esta tasa los saldos de las billeteras. Si la actualización automática está encendida, el próximo dato de elTOQUE la reemplaza.",
+    "confirm_button": "Cambiar la tasa"
   },
   "notifications": {
     "title": "Notificaciones",
@@ -1870,7 +1890,12 @@
     "history_eyebrow": "Historial",
     "history_title": "Pushes enviados",
     "empty_history_title": "Sin historial",
-    "empty_history_body": "Todavía no se envió ninguna notificación desde este panel."
+    "empty_history_body": "Todavía no se envió ninguna notificación desde este panel.",
+    "compose_open": "Nuevo aviso",
+    "compose_cancel": "Cancelar",
+    "placeholder_audience": "Elige a quién le llega",
+    "choose_audience_error": "Elige a quién le llega",
+    "confirm_title": "Enviar a: {{audience}}"
   },
   "lost_found": {
     "title": "Objetos perdidos",
@@ -1982,10 +2007,12 @@
     "empty_title": "Sin posts",
     "empty_body": "Crea el primero para que la bitácora cuente la historia de TriciGo.",
     "action_edit": "Editar",
-    "action_toggle_publish": "Publicar/Despublicar",
     "action_delete": "Eliminar",
     "delete_title": "Eliminar post",
-    "delete_confirm": "Esta acción no se puede deshacer."
+    "delete_confirm": "Esta acción no se puede deshacer.",
+    "action_publish": "Publicar",
+    "action_unpublish": "Despublicar",
+    "notify_on_publish_help": "Al publicarlo te dice a cuántas personas llega y te pide confirmar"
   },
   "businesses": {
     "title": "Empresas aliadas",
@@ -2220,14 +2247,16 @@
     "filter_hasta": "Hasta",
     "empty_title": "Sin reseñas aún",
     "empty_body": "Cuando lleguen las primeras opiniones, van a aparecer aquí.",
-    "action_toggle_visibility": "Mostrar/Ocultar",
-    "action_toggle_featured": "Destacar",
     "toast_visible": "Reseña visible",
     "toast_hidden": "Reseña ocultada",
     "visibility_error": "No pudimos cambiar la visibilidad.",
     "toast_featured": "Reseña destacada",
     "toast_unfeatured": "Reseña sin destacar",
-    "featured_error": "No pudimos cambiar el destacado."
+    "featured_error": "No pudimos cambiar el destacado.",
+    "action_hide": "Ocultar",
+    "action_show": "Mostrar",
+    "action_feature": "Destacar",
+    "action_unfeature": "Quitar de destacadas"
   },
   "segments": {
     "title": "Segmentos",
@@ -2350,6 +2379,7 @@
     "required": "Requerido",
     "choose_city_error": "Elige una ciudad",
     "future_error": "Tiene que ser en el futuro",
+    "schedule_passed": "La hora elegida pasó mientras confirmabas, así que no se programó nada. Elige otra.",
     "processing": "Procesando…",
     "schedule_btn": "Programar",
     "send_now_btn": "Enviar ahora",
@@ -2384,7 +2414,13 @@
     "warn_not_recorded": "El envío salió, pero la lista no pudo guardar el resultado. Antes de volver a mandarla, revisa los contadores.",
     "segment_never_rode": "Nunca pidieron",
     "segment_missed_ride": "Sin chofer",
-    "segment_lapsed": "Viajaron, +30 días sin pedir"
+    "segment_lapsed": "Viajaron, +30 días sin pedir",
+    "confirm_send_title": "Enviar la campaña ahora",
+    "confirm_schedule_title": "Programar la campaña para el {{when}} (hora de Cuba)",
+    "confirm_reach": "{{audience}}, segmento «{{segment}}»: hoy son {{people}}.",
+    "confirm_no_undo": "Una vez enviada, no se puede deshacer.",
+    "confirm_recount": "La cantidad se vuelve a calcular al enviarla. Puedes cancelarla hasta esa hora.",
+    "confirm_back": "Volver"
   },
   "status_registry": {
     "ride": {
@@ -2557,7 +2593,8 @@
     "col_period": "Periodo",
     "empty_title": "Sin misiones",
     "empty_body": "Crea la primera para motivar a los conductores con recompensas.",
-    "action_toggle": "Activar/Desactivar"
+    "action_activate": "Activar",
+    "action_deactivate": "Desactivar"
   },
   "content": {
     "page_eyebrow": "Contenido · CMS",
@@ -3171,7 +3208,8 @@
     "remove": "Quitar acceso",
     "remove_title": "Quitar acceso al panel",
     "remove_message": "{{name}} deja de entrar al panel. Su cuenta sigue funcionando como pasajero o conductor.",
-    "member_removed": "Acceso quitado."
+    "member_removed": "Acceso quitado.",
+    "role_placeholder": "Elige el rol"
   },
   "invitation": {
     "loading": "Cargando la invitación…",
@@ -3602,5 +3640,35 @@
   "auth_shell": {
     "help_prefix": "¿Problemas para entrar?",
     "help_link": "Escríbenos a soporte@tricigo.com"
+  },
+  "audience_confirm": {
+    "starts_later": "Todavía no empieza, así que ahora no se avisa a nadie. Desde el {{when}} puedes hacerlo con «Notificar ahora».",
+    "ended_meanwhile": "Terminó mientras confirmabas, así que no se avisó a nadie.",
+    "one_person": "1 persona",
+    "n_people": "{{n}} personas",
+    "counting": "Calculando a cuántas personas llega…",
+    "unknown": "No pudimos calcular a cuántas personas llega. Si sigues, se envía igual.",
+    "nobody": "Ahora mismo no llega a nadie.",
+    "preview_title": "Título: «{{title}}»",
+    "preview_body": "Mensaje: «{{body}}»",
+    "sending": "Enviando…",
+    "send": "Enviar",
+    "send_to": "Enviar a {{people}}",
+    "cancel": "No enviar",
+    "notify_title": "Enviar notificación",
+    "published_title": "Ya se publicó. ¿Quieres avisar ahora?",
+    "reach_active": "Llega como máximo a {{people}}: quienes entraron en los últimos 30 días y tienen las notificaciones activas. No la recibe quien apagó este tipo de avisos. Una vez enviada, no se puede deshacer.",
+    "reach_group": "Llega como máximo a {{people}} con las notificaciones activas. No la recibe quien apagó este tipo de avisos. Una vez enviada, no se puede deshacer."
+  },
+  "announcements": {
+    "action_activate": "Activar",
+    "action_deactivate": "Desactivar",
+    "notify_on_publish_help": "Al activarlo te dice a cuántas personas llega y te pide confirmar"
+  },
+  "weather": {
+    "enable_title": "Activar el recargo por mal tiempo",
+    "disable_title": "Desactivar el recargo por mal tiempo",
+    "enable_confirm": "Los viajes nuevos de todo el país van a costar más cuando haya mal tiempo. El recargo empieza con el próximo chequeo del clima, en 15 minutos como máximo.",
+    "disable_confirm": "Los viajes nuevos dejan de tener recargo en todo el país, aunque haya mal tiempo. Los viajes ya pedidos conservan su precio."
   }
 }

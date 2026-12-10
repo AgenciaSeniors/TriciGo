@@ -6,6 +6,7 @@
 import { classifyWalletTxn, type WalletTxnView } from './ledger';
 import { cubaTimeZone } from './date';
 import { csvCell } from './csvCell';
+import { rideCharge, riderExpectedFareTrc } from './farePresentation';
 
 interface ExportableRide {
   id: string;
@@ -18,6 +19,8 @@ interface ExportableRide {
   final_fare_cup: number | null;
   estimated_fare_trc: number | null;
   final_fare_trc: number | null;
+  discount_amount_cup?: number | null;
+  cancellation_fee_cup?: number | null;
   estimated_distance_m: number;
   actual_distance_m: number | null;
   estimated_duration_s: number;
@@ -105,6 +108,19 @@ function formatDate(dateStr: string): string {
 }
 
 /**
+ * The two fare cells of a ride, without the tip. A canceled ride was not
+ * charged, so it exports 0 and never its estimate (TG-123); a ride with
+ * nothing charged yet leaves the cells empty.
+ */
+function fareCells(ride: ExportableRide): [cup: string, trc: string] {
+  const { kind, cup } = rideCharge(ride);
+  if (kind === 'estimated') return ['', ''];
+  // TRC is stored 1:1 with CUP as whole units since mig 00379: never ÷100.
+  if (kind !== 'charged') return [String(cup), String(cup)];
+  return [String(ride.final_fare_cup ?? cup), String(riderExpectedFareTrc(ride) ?? 0)];
+}
+
+/**
  * Generate a CSV string from a list of rides.
  */
 export function generateHistoryCSV(
@@ -115,8 +131,7 @@ export function generateHistoryCSV(
   const lines: string[] = [headers.join(',')];
 
   for (const ride of rides) {
-    const fare = ride.final_fare_cup ?? ride.estimated_fare_cup;
-    const fareTrc = ride.final_fare_trc ?? ride.estimated_fare_trc ?? 0;
+    const [fareCup, fareTrc] = fareCells(ride);
     const distanceKm = ((ride.actual_distance_m ?? ride.estimated_distance_m) / 1000).toFixed(1);
     const durationMin = Math.round(
       (ride.actual_duration_s ?? ride.estimated_duration_s) / 60,
@@ -131,11 +146,8 @@ export function generateHistoryCSV(
       PAYMENT_LABELS[locale]?.[ride.payment_method] ?? ride.payment_method,
       escapeCsv(ride.pickup_address),
       escapeCsv(ride.dropoff_address),
-      fare.toString(),
-      // TRC is stored 1:1 with CUP as whole units since mig 00379 — the old
-      // ÷100 was a leftover of the retired TRC-centavos model and exported
-      // amounts 100× too small.
-      fareTrc.toString(),
+      fareCup,
+      fareTrc,
       distanceKm,
       durationMin.toString(),
     ];

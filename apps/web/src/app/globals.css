@@ -1403,6 +1403,13 @@ a.bento-tile:hover {
   letter-spacing: -0.02em;
 }
 
+/* A ride that was not charged: no bold price (TG-123) */
+.ride-fare-note {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
 .ride-card-footer-right {
   display: flex;
   align-items: center;

@@ -84,6 +84,7 @@
     "apps/driver/src/stores/onboarding.store.ts",
     "apps/driver/src/stores/theme.store.ts",
     "apps/admin/src/lib/chime.ts",
+    "apps/admin/src/lib/contentWindow.ts",
     "apps/admin/src/lib/dashboardMetrics.ts",
     "apps/admin/src/lib/exportCsv.ts",
     "apps/admin/src/lib/formatDate.ts",
