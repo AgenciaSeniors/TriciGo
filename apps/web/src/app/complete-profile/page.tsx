@@ -171,7 +171,7 @@ export default function CompleteProfilePage() {
               type="text"
               value={inviteCode}
               onChange={(e) => { setInviteCode(e.target.value); setInviteError(null); }}
-              placeholder={t('profile.invite_code_placeholder', { defaultValue: 'Ej.: MOTORENKO' })}
+              placeholder={t('profile.invite_code_placeholder', { defaultValue: 'Ej.: TRICI123' })}
               className="input-base"
               autoCapitalize="characters"
               autoCorrect="off"

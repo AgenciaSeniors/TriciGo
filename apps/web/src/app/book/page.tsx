@@ -79,6 +79,8 @@ export default function BookPage() {
      sent as rider_preferences on createRide so the driver sees them — same
      source + shape as the mobile client (useRide.ts). */
   const ridePreferencesEnabled = useFeatureFlag('ride_preferences_enabled');
+  // TG-132: "Programar viaje" stays hidden while the apps do not have it.
+  const scheduledRidesEnabled = useFeatureFlag('scheduled_rides_enabled');
   const [ridePrefs, setRidePrefs] = useState<RidePreferences>({});
 
   useEffect(() => {
@@ -2233,42 +2235,44 @@ export default function BookPage() {
             );
           })()}
 
-          {/* ═══ Schedule a future ride (parity con app móvil) ═══ */}
-          <div style={{ marginTop: '0.75rem' }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
-              <input
-                type="checkbox"
-                checked={isScheduled}
-                onChange={(e) => { setIsScheduled(e.target.checked); if (!e.target.checked) setScheduleDate(''); }}
-              />
-              <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
-                {t('book.schedule_toggle', { defaultValue: 'Programar viaje' })}
-              </span>
-            </label>
-            {isScheduled && (
-              <input
-                type="datetime-local"
-                value={scheduleDate}
-                onChange={(e) => setScheduleDate(e.target.value)}
-                // datetime-local is read in the browser's LOCAL zone — build min
-                // in local time, not UTC, so near-future times aren't blocked for
-                // Cuba (UTC−4/−5; toISOString() min was ~4-5h ahead of local now).
-                min={(() => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); })()}
-                aria-label={t('book.schedule_toggle', { defaultValue: 'Programar viaje' })}
-                style={{
-                  width: '100%',
-                  marginTop: '0.5rem',
-                  padding: '0.5rem',
-                  borderRadius: '0.5rem',
-                  border: '1px solid var(--border)',
-                  background: 'var(--bg-page)',
-                  color: 'var(--text-primary)',
-                  fontSize: '0.85rem',
-                  boxSizing: 'border-box',
-                }}
-              />
-            )}
-          </div>
+          {/* ═══ Schedule a future ride, only with scheduled_rides_enabled (TG-132) ═══ */}
+          {scheduledRidesEnabled && (
+            <div style={{ marginTop: '0.75rem' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={isScheduled}
+                  onChange={(e) => { setIsScheduled(e.target.checked); if (!e.target.checked) setScheduleDate(''); }}
+                />
+                <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                  {t('book.schedule_toggle', { defaultValue: 'Programar viaje' })}
+                </span>
+              </label>
+              {isScheduled && (
+                <input
+                  type="datetime-local"
+                  value={scheduleDate}
+                  onChange={(e) => setScheduleDate(e.target.value)}
+                  // datetime-local is read in the browser's LOCAL zone — build min
+                  // in local time, not UTC, so near-future times aren't blocked for
+                  // Cuba (UTC−4/−5; toISOString() min was ~4-5h ahead of local now).
+                  min={(() => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); })()}
+                  aria-label={t('book.schedule_toggle', { defaultValue: 'Programar viaje' })}
+                  style={{
+                    width: '100%',
+                    marginTop: '0.5rem',
+                    padding: '0.5rem',
+                    borderRadius: '0.5rem',
+                    border: '1px solid var(--border)',
+                    background: 'var(--bg-page)',
+                    color: 'var(--text-primary)',
+                    fontSize: '0.85rem',
+                    boxSizing: 'border-box',
+                  }}
+                />
+              )}
+            </div>
+          )}
 
           {/* Request button with price */}
             <button
