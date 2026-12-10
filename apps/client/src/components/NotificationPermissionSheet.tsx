@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { View, Modal, Pressable, Linking } from 'react-native';
+import { View, Modal, Pressable, Linking, AppState } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Notifications from 'expo-notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -29,6 +29,25 @@ const RESHOW_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 // cooldown: if the block turned out to be permanent the sheet would come back
 // on every single launch.
 const ERROR_RETRY_INTERVAL_MS = 24 * 60 * 60 * 1000; // 24 hours
+// Let the home screen load before the sheet slides up.
+const SHOW_DELAY_MS = 1500;
+
+type SheetPermission = 'granted' | 'denied' | 'ask';
+
+/**
+ * The permission as this sheet acts on it, or null when it cannot be read.
+ * 'denied' gets the Settings text and button: the OS will not ask again.
+ * Same logic as the driver's sheet (apps/driver); keep the two in step.
+ */
+async function readPermission(): Promise<SheetPermission | null> {
+  try {
+    const { status } = await Notifications.getPermissionsAsync();
+    if (status === 'granted') return 'granted';
+    return status === 'denied' ? 'denied' : 'ask';
+  } catch {
+    return null;
+  }
+}
 
 // Lets other screens (the Moto Deportiva "Avísame" button) open this sheet on
 // demand when the OS will not ask again. The sheet stays the only owner of the
@@ -41,7 +60,9 @@ export function requestNotificationPermissionSheet(): void {
 /**
  * Friendly bottom sheet explaining why notifications are needed. Re-surfaces
  * periodically while permission is not granted (capped to once per 7 days so
- * it informs without nagging) and routes denied users to system Settings.
+ * it informs without nagging) and routes denied users to system Settings. It
+ * reads the permission again right before it appears and whenever the app
+ * comes back to the front, so it never shows a state that is no longer true.
  */
 export function NotificationPermissionSheet({ autoPrompt = true }: { autoPrompt?: boolean } = {}) {
   const { t } = useTranslation('common');
@@ -64,8 +85,9 @@ export function NotificationPermissionSheet({ autoPrompt = true }: { autoPrompt?
 
     async function check() {
       try {
-        const { status } = await Notifications.getPermissionsAsync();
-        if (status === 'granted') return; // already on — nothing to nudge
+        const first = await readPermission();
+        // Already on — nothing to nudge. Unreadable — stay quiet, as before.
+        if (first === null || first === 'granted') return;
 
         // Re-show at most once per interval so we inform without nagging.
         const lastRaw = await AsyncStorage.getItem(PROMPT_LAST_SHOWN_KEY);
@@ -73,20 +95,56 @@ export function NotificationPermissionSheet({ autoPrompt = true }: { autoPrompt?
         if (last && Number.isFinite(last) && Date.now() - last < RESHOW_INTERVAL_MS) return;
 
         if (!cancelled) {
-          setDenied(status === 'denied');
           // Show after a short delay (let the home screen load first)
           setTimeout(() => {
-            if (!cancelled) setVisible(true);
-          }, 1500);
+            if (!cancelled) void show(first);
+          }, SHOW_DELAY_MS);
         }
       } catch {
         // Silent — best effort
       }
     }
 
+    // Read the permission again when the delay ends (TG-110). After sign-in
+    // useNotificationSetup fires the OS prompt while the permission is
+    // undetermined, and the answer can land between the first read and this
+    // one: the sheet offered "Activar notificaciones" to someone who had just
+    // tapped "No permitir". A failed re-read keeps what the first read said.
+    async function show(first: SheetPermission) {
+      const now = (await readPermission()) ?? first;
+      // Granted meanwhile: nothing to ask, and a sheet that never appeared
+      // leaves its cooldown unspent.
+      if (cancelled || now === 'granted') return;
+      setDenied(now === 'denied');
+      setVisible(true);
+    }
+
     check();
     return () => { cancelled = true; };
   }, [autoPrompt]);
+
+  // While the sheet is up the permission can still change behind it: the OS
+  // dialog answered after the sheet appeared (it pauses the app while it is on
+  // screen), or Settings reached some other way. Re-read every time the app
+  // comes back to the front (TG-110). Covers the on-demand open() too.
+  useEffect(() => {
+    if (!visible) return;
+    let cancelled = false;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      void readPermission().then((now) => {
+        if (cancelled || now === null) return;
+        // Closed by the permission, not answered by the person: the cooldown
+        // stays unspent, so someone who later turns it off is asked again.
+        if (now === 'granted') setVisible(false);
+        else setDenied(now === 'denied');
+      });
+    });
+    return () => {
+      cancelled = true;
+      sub.remove();
+    };
+  }, [visible]);
 
   /**
    * Stamp the cooldown. `retryAfterMs` is how long until the sheet may
