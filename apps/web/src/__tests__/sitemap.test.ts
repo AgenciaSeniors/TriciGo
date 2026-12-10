@@ -3,8 +3,9 @@
 //
 // Every public page is listed, /delivery-policy and /recargar included; /book
 // and /support are not (without a session they only offer the login, TG-127).
-// A page carries lastModified only when there is a real date of its last edit; the pages that place TriciGo in Cuba
-// are listed (decided 2026-11-27); the private pages stay out.
+// A page carries lastModified only when there is a real date of its last edit;
+// the pages that place TriciGo in Cuba are listed (decided 2026-11-27); the
+// private pages stay out.
 // ============================================================
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';

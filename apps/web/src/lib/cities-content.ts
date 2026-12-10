@@ -213,7 +213,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     ]
   },
   "guines": {
-    "metaDescription": "Del parque a los repartos o de la finca al mercado: en Güines, Mayabeque, pide triciclo, motorina o auto desde el celular y sabe cuánto pagas antes de salir.",
+    "metaDescription": "Del parque a los repartos o de la finca al mercado: en Güines, Mayabeque, pide triciclo, motorina o auto desde el celular y mira cuánto pagas antes de salir.",
     "intro": "En Güines, importante centro agrícola del valle de Mayabeque, TriciGo te conecta con triciclos, motorinas, autos y mensajería desde el celular. Tú eliges a dónde vas; nosotros te mostramos el precio en CUP antes de que confirmes, así pides un taxi en Güines sin sorpresas.",
     "bodyParagraphs": [
       "Güines es un pueblo llano y caminable, pero cuando hay que cruzar de un extremo al otro —del centro hacia los repartos, del parque a la zona de la vieja estación de ferrocarril, o de una finca del valle al casco urbano— moverse rápido marca la diferencia. Con la app de transporte en Güines pides un triciclo o una motorina para los tramos cortos del centro, un auto cuando llevas bultos del mercado o vas con la familia, y mensajería (un mandao) cuando lo que tiene que viajar es un paquete y no tú. Cada modalidad te muestra el costo estimado en CUP de entrada, así sabes con qué cuentas antes de subirte y nadie te clava al llegar.",
