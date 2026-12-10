@@ -234,6 +234,21 @@ describe('the other methods', () => {
     backend.onPath('/rest/v1/ride_splits', (req) => restRowsResponse(req, splits));
     await showActive(ride('accepted', { payment_method: 'tricicoin', is_split: true }));
     await waitFor(() => expect(paymentLine().textContent).toContain(rt('ride_payment.before_tricicoin', { amount: trc(772) })));
+    // The split card says the same "Tu parte", and why: the pending part stays the rider's.
+    // Its row: "Tu parte" and the amount. Before, it took the pending 25 % off too: ~386.
+    const yourShareRow = elementWithText(rt('ride.split_your_share')).parentElement;
+    expect(yourShareRow?.textContent).toBe(`${rt('ride.split_your_share')}~${trc(772)}`);
+    expect(screenText()).toContain(rt('ride.split_pending_note'));
+  });
+
+  it('a split ride where every invite was accepted: no pending note', async () => {
+    const splits = [
+      { id: 's1', ride_id: RIDE_ID, user_id: 'u1', share_pct: 50, amount_trc: null, payment_status: 'pending', accepted_at: new Date().toISOString(), created_at: new Date().toISOString() },
+    ];
+    backend.onPath('/rest/v1/ride_splits', (req) => restRowsResponse(req, splits));
+    await showActive(ride('accepted', { payment_method: 'tricicoin', is_split: true }));
+    await waitFor(() => expect(screenText()).toContain(rt('ride.split_your_share')));
+    expect(screenText()).not.toContain(rt('ride.split_pending_note'));
   });
 });
 
@@ -246,6 +261,25 @@ describe('"¿Llegaste a tu destino?" does not state an unfixed charge as final',
     await waitFor(() => expect(screenText()).toContain(rt('ride.finish_title')));
     expect(screenText()).toContain(rt('ride.finish_body', { driverName: 'QA Moto', amount: trc(1544) }));
     expect(rt('ride.finish_body', { driverName: 'X', amount: 'Y' })).toMatch(/unos Y/);
+    // Without an answer in 60 s the driver may collect a TriciCoin ride in cash (00697).
+    expect(screenText()).toContain(rt('ride.finish_cash_fallback'));
+  });
+
+  it('a mixed ride gets the same warning', async () => {
+    await showActive(ride('in_progress', { payment_method: 'mixed', wallet_ratio: 0.5, finish_requested_at: new Date().toISOString() }));
+    await waitFor(() => expect(screenText()).toContain(rt('ride.finish_title')));
+    expect(screenText()).toContain(rt('ride.finish_body', { driverName: 'QA Moto', amount: cup(1544) }));
+    expect(screenText()).toContain(rt('ride.finish_cash_fallback'));
+  });
+
+  it('a company ride has no cash fallback, so no warning', async () => {
+    await showActive(ride('in_progress', {
+      payment_method: 'corporate',
+      corporate_account_id: '77777777-7777-4777-8777-777777777777',
+      finish_requested_at: new Date().toISOString(),
+    }));
+    await waitFor(() => expect(screenText()).toContain(rt('ride.finish_title')));
+    expect(screenText()).not.toContain(rt('ride.finish_cash_fallback'));
   });
 });
 

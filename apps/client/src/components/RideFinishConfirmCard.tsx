@@ -11,13 +11,15 @@ import { classifyRideFinishAnswerError } from '@/lib/rideFinishAnswer';
 interface RideFinishConfirmCardProps {
   rideId: string;
   driverName: string;
-  /** The fare as the rider expects it (riderFareText); not final until the ride closes. */
+  /** The fare as the rider expects it (riderExpectedFareText); not final until the ride closes. */
   fareText: string;
+  /** finishCashFallbackApplies: without an answer the driver may collect it in cash (00697). */
+  cashIfUnanswered: boolean;
   isDark: boolean;
   onAnswered: () => void;
 }
 
-export function RideFinishConfirmCard({ rideId, driverName, fareText, isDark, onAnswered }: RideFinishConfirmCardProps) {
+export function RideFinishConfirmCard({ rideId, driverName, fareText, cashIfUnanswered, isDark, onAnswered }: RideFinishConfirmCardProps) {
   const { t } = useTranslation('rider');
   const [busy, setBusy] = useState<'yes' | 'no' | null>(null);
   const submitting = useRef(false);
@@ -74,13 +76,18 @@ export function RideFinishConfirmCard({ rideId, driverName, fareText, isDark, on
           {t('ride.finish_title', { defaultValue: '¿Llegaste a tu destino?' })}
         </Text>
       </View>
-      <Text variant="caption" color="secondary" style={{ marginBottom: 12 }}>
+      <Text variant="caption" color="secondary" style={{ marginBottom: cashIfUnanswered ? 6 : 12 }}>
         {t('ride.finish_body', {
           defaultValue: '{{driverName}} dice que el viaje terminó. Si confirmas, se cobran unos {{amount}}.',
           driverName,
           amount: fareText,
         })}
       </Text>
+      {cashIfUnanswered && (
+        <Text variant="caption" color="secondary" style={{ marginBottom: 12, fontWeight: '600' }}>
+          {t('ride.finish_cash_fallback')}
+        </Text>
+      )}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         <Button
           title={t('ride.finish_yes', { defaultValue: 'Sí, llegué' })}

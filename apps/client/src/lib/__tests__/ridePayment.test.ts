@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatCUP, formatTRC } from '@tricigo/utils';
-import { ridePaymentPhase, ridePaymentView, riderFareText } from '../ridePayment';
+import { isChargedSplit, ridePaymentPhase, ridePaymentView } from '../ridePayment';
 
 const base = {
   status: 'in_progress',
@@ -99,10 +98,10 @@ describe('ridePaymentView', () => {
   });
 });
 
-describe('riderFareText', () => {
-  it('in the unit the ride is paid in', () => {
-    expect(riderFareText({ ...base, payment_method: 'tricicoin' })).toBe(formatTRC(1544));
-    expect(riderFareText(base)).toBe(formatCUP(1544));
-    expect(riderFareText({ ...base, payment_method: 'corporate', discount_amount_cup: 44 })).toBe(formatCUP(1500));
+describe('isChargedSplit', () => {
+  it('an accepted or paid invite, never a pending one', () => {
+    expect(isChargedSplit({ accepted_at: '2026-12-01T10:00:00Z', payment_status: 'pending' })).toBe(true);
+    expect(isChargedSplit({ accepted_at: null, payment_status: 'paid' })).toBe(true);
+    expect(isChargedSplit({ accepted_at: null, payment_status: 'pending' })).toBe(false);
   });
 });

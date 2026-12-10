@@ -22,8 +22,6 @@
 
 import {
   completedSplitBreakdown,
-  formatCUP,
-  formatTRC,
   riderChargedTotal,
   riderChargedTotalTrc,
   riderExpectedFareCup,
@@ -104,8 +102,12 @@ function whole(n: number | null | undefined): number {
   return Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
 }
 
-/** An invite the server charges: complete_ride_and_pay reads only accepted splits. */
-function isCharged(split: RidePaymentSplit): boolean {
+/**
+ * An invite the server charges: complete_ride_and_pay reads only accepted
+ * splits, and one nobody answered is dropped when the ride ends, its part
+ * staying with the rider (00616).
+ */
+export function isChargedSplit(split: Pick<RidePaymentSplit, 'accepted_at' | 'payment_status'>): boolean {
   return split.accepted_at != null || split.payment_status === 'paid';
 }
 
@@ -171,18 +173,7 @@ export function ridePaymentView(
   }
   // TriciCoin. With invitees who accepted, the rider pays the fare minus their parts.
   const invitees = split
-    ? splits.filter(isCharged).reduce((sum, s) => sum + splitAmountTrc(whole(fareTrc), s.share_pct), 0)
+    ? splits.filter(isChargedSplit).reduce((sum, s) => sum + splitAmountTrc(whole(fareTrc), s.share_pct), 0)
     : 0;
   return view('tricicoin', 0, Math.max(whole(fareTrc) - invitees, 0));
-}
-
-/**
- * The ride's fare as the rider expects it, in the unit the ride is paid in:
- * TriciCoin for a TriciCoin ride, CUP otherwise. Not final before completion.
- */
-export function riderFareText(ride: RidePaymentInput): string {
-  const trc = riderExpectedFareTrc(ride);
-  return ride.payment_method === 'tricicoin' && trc != null
-    ? formatTRC(trc)
-    : formatCUP(riderExpectedFareCup(ride));
 }
