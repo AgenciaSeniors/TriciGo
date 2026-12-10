@@ -150,7 +150,8 @@ describe('rider books a ride from the home screen', () => {
       service_type: 'triciclo_basico',
       payment_method: 'cash',
       estimated_fare_cup: 1250,
-      dropoff_address: 'Calle O esq. 21, Vedado',
+      // TG-87: a popular place keeps its name before its street.
+      dropoff_address: 'Hotel Nacional, Calle O esq. 21, Vedado',
       ride_mode: 'passenger',
       status: 'searching',
     });

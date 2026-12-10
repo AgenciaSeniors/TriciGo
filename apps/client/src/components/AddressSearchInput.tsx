@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { requestKeyboardFor, scheduleAutoFocus } from '../lib/autoFocusInput';
+import { presetAddress } from '../lib/presetAddress';
 import { Text } from '@tricigo/ui/Text';
 import { searchAddress, searchOriginInCuba, reverseGeocode, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, fuzzyMatch, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces } from '@tricigo/utils';
 import { SourceAttribution, inferAttributionSource } from '@tricigo/ui';
@@ -624,7 +625,8 @@ function AddressSearchInputInner({
     setResults([]);
     setIsExpanded(false);
     sessionTokenRef.current = null;
-    onSelect(preset.address, { latitude: preset.latitude, longitude: preset.longitude });
+    // TG-87: with its name, not only its street.
+    onSelect(presetAddress(preset), { latitude: preset.latitude, longitude: preset.longitude });
   };
 
   const handleUseMyLocation = async () => {
@@ -1401,7 +1403,7 @@ function AddressSearchInputInner({
                   <Pressable
                     key={p.label}
                     className={`px-3 py-1.5 rounded-full ${
-                      selectedAddress === p.address
+                      selectedAddress === presetAddress(p)
                         ? 'bg-primary-500'
                         : 'bg-neutral-100 dark:bg-neutral-800'
                     }`}
@@ -1409,7 +1411,7 @@ function AddressSearchInputInner({
                   >
                     <Text
                       variant="caption"
-                      color={selectedAddress === p.address ? 'inverse' : 'secondary'}
+                      color={selectedAddress === presetAddress(p) ? 'inverse' : 'secondary'}
                     >
                       {p.label}
                     </Text>
