@@ -303,6 +303,7 @@ export default function SettingsScreen() {
             icon="language-outline"
             tint="#3B82F6"
             label={t('profile.preferred_language')}
+            subtitle={t('profile.preferred_language_desc')}
             value={languageLabel}
             onPress={() => setLanguageSheetVisible(true)}
           />
@@ -334,6 +335,11 @@ export default function SettingsScreen() {
               />
             }
           />
+          {notificationsEnabled && (
+            <Text variant="caption" style={{ color: tokens.ink.secondary, paddingHorizontal: 16, paddingVertical: 8 }}>
+              {t('profile.notif_account_hint')}
+            </Text>
+          )}
           {notificationsEnabled &&
             NOTIF_CATEGORIES.map((cat, idx) => (
               <ProfileRow
@@ -400,21 +406,21 @@ export default function SettingsScreen() {
               />
             }
           />
-          {/* Marketing consent (WhatsApp, SMS, email) */}
+          {/* Marketing consent: only the campaign emails read it (TG-93) */}
           {showMarketingRow && (
             <ProfileRow
               icon="megaphone-outline"
               tint="#FF4D00"
-              label={t('profile.marketing_settings_title', { defaultValue: 'Novedades por WhatsApp, SMS y correo' })}
+              label={t('profile.marketing_settings_title', { defaultValue: 'Novedades por correo' })}
               subtitle={t('profile.marketing_settings_subtitle', {
-                defaultValue: 'Promociones y avisos de TriciGo fuera de la app',
+                defaultValue: 'Las campañas de TriciGo con promociones y novedades',
               })}
               isLast
               right={
                 <Switch
                   value={marketingEnabled}
                   disabled={marketingPending !== null}
-                  accessibilityLabel={t('profile.marketing_settings_title', { defaultValue: 'Novedades por WhatsApp, SMS y correo' })}
+                  accessibilityLabel={t('profile.marketing_settings_title', { defaultValue: 'Novedades por correo' })}
                   onValueChange={handleMarketingToggle}
                   trackColor={{ false: tokens.line, true: tokens.accent.orange }}
                   thumbColor="#FFFFFF"

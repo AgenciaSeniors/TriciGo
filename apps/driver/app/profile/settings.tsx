@@ -119,7 +119,7 @@ export default function DriverSettingsScreen() {
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   const userId = useAuthStore((s) => s.user?.id);
-  // Marketing consent (WhatsApp, SMS, email). `undefined` = cached user or a
+  // Marketing consent (email). `undefined` = cached user or a
   // database without the column yet: the row stays hidden. `null` (never
   // asked) shows as off until the driver chooses.
   const marketingOptIn = useAuthStore((s) => s.user?.marketing_opt_in);
@@ -452,6 +452,7 @@ export default function DriverSettingsScreen() {
             <MenuRow
               icon="language-outline"
               label={t('profile.preferred_language')}
+              subtitle={t('profile.preferred_language_desc')}
               value={LANG_LABELS[currentLang] ?? currentLang}
               iconBg="info"
               onPress={toggleLanguage}
@@ -509,8 +510,11 @@ export default function DriverSettingsScreen() {
                   borderTopColor: midnightEmber.screen.line.default,
                 }}
               >
-                <Text variant="caption" color="secondary" className="mb-2">
+                <Text variant="caption" color="secondary">
                   {t('profile.notif_section_title')}
+                </Text>
+                <Text variant="caption" color="secondary" className="mb-2">
+                  {t('profile.notif_account_hint')}
                 </Text>
                 {NOTIF_CATEGORIES.map((cat) => (
                   // V2 — row height enforced to ≥44pt (HIG). Previously
@@ -545,7 +549,7 @@ export default function DriverSettingsScreen() {
             )}
           </Card>
 
-          {/* Marketing consent (WhatsApp, SMS, email). Its own card, not a
+          {/* Marketing consent: only the campaign emails read it. Its own card, not a
               notification category: it is not push, and turning
               notifications off must not hide it. */}
           {!!userId && marketingOptIn !== undefined && (
@@ -553,10 +557,10 @@ export default function DriverSettingsScreen() {
               <SettingsRow
                 icon="megaphone-outline"
                 title={t('profile.marketing_settings_title', {
-                  defaultValue: 'Novedades por WhatsApp, SMS y correo',
+                  defaultValue: 'Novedades por correo',
                 })}
                 subtitle={t('profile.marketing_settings_subtitle', {
-                  defaultValue: 'Promociones y avisos de TriciGo fuera de la app',
+                  defaultValue: 'Las campañas de TriciGo con promociones y novedades',
                 })}
                 right={
                   <Switch
@@ -565,7 +569,7 @@ export default function DriverSettingsScreen() {
                     onValueChange={handleMarketingToggle}
                     trackColor={SWITCH_TRACK}
                     accessibilityLabel={t('profile.marketing_settings_title', {
-                      defaultValue: 'Novedades por WhatsApp, SMS y correo',
+                      defaultValue: 'Novedades por correo',
                     })}
                     accessibilityState={{
                       checked: marketingEnabled,

@@ -4,11 +4,14 @@
 // ============================================================
 
 import { beforeEach, describe, expect, it } from 'vitest';
+import Constants from 'expo-constants';
 import { i18n } from '@tricigo/i18n';
 import { renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { useAuthStore } from '@/stores/auth.store';
+import CorporateRequestForm from '@/components/CorporateRequestForm';
 import LoginScreen from '../../../app/(auth)/login';
+import SupportScreen from '../../../app/support';
 
 const RIDER = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -38,6 +41,25 @@ describe('copy', () => {
     await renderScreen(LoginScreen);
     expect(screenText()).toContain('Tu plataforma de movilidad en Cuba');
     expect(screenText()).not.toContain('La Habana');
+  });
+
+  it('Soporte shows the version of the app, not one written by hand', async () => {
+    const before = Constants.expoConfig!.version;
+    Constants.expoConfig!.version = '9.8.7';
+    try {
+      await renderScreen(SupportScreen);
+      expect(screenText()).toContain('TriciGo v9.8.7');
+      expect(screenText()).not.toContain('v1.0.0');
+    } finally {
+      Constants.expoConfig!.version = before;
+    }
+  });
+
+  it('the corporate account asks for the NIT and the Correo', async () => {
+    await renderScreen(() => <CorporateRequestForm onSubmitted={() => undefined} />);
+    expect(screenText()).toContain('NIT');
+    expect(screenText()).toContain('Correo');
+    expect(screenText()).not.toMatch(/RUC|Tax ID|Email/);
   });
 
   it('plurals and translated labels in es, en and pt', () => {

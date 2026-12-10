@@ -420,28 +420,6 @@ export function computeRechargeChargeUsd(amountUsd: number): number {
 }
 
 // ──────────────────────────────────────────────
-// Driver Rate Validation
-// ──────────────────────────────────────────────
-
-/**
- * Validate a driver's custom per-km rate (CUP/TRC whole units) against the default and max multiplier.
- */
-export function validateDriverRate(
-  customRate: number,
-  defaultRate: number,
-  maxMultiplier: number,
-): { valid: boolean; clampedRate: number; error?: string } {
-  if (customRate < defaultRate) {
-    return { valid: false, clampedRate: defaultRate, error: 'below_minimum' };
-  }
-  const maxRate = Math.round(defaultRate * maxMultiplier);
-  if (customRate > maxRate) {
-    return { valid: false, clampedRate: maxRate, error: 'above_maximum' };
-  }
-  return { valid: true, clampedRate: customRate };
-}
-
-// ──────────────────────────────────────────────
 // Service Type → Vehicle Type Mapping
 // ──────────────────────────────────────────────
 

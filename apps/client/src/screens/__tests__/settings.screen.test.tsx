@@ -19,8 +19,9 @@ import { useAuthStore } from '@/stores/auth.store';
 import { themeStore } from '@/stores/theme.store';
 import ProfileScreen from '../../../app/(tabs)/profile';
 import SettingsScreen from '../../../app/profile/settings';
+import RidePreferencesScreen from '../../../app/profile/ride-preferences';
 
-const flags = vi.hoisted(() => ({ recurring: false }));
+const flags = vi.hoisted(() => ({ recurring: false, preferences: false }));
 vi.mock('@tricigo/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tricigo/api')>();
   return {
@@ -28,7 +29,7 @@ vi.mock('@tricigo/api', async (importOriginal) => {
     // The real hook caches a flag for 5 minutes across renders, so two tests
     // with the flag in different states would read the first one's value.
     useFeatureFlag: (key: string, defaultValue = false) =>
-      key === 'recurring_rides_enabled' ? flags.recurring : defaultValue,
+      key === 'recurring_rides_enabled' ? flags.recurring : key === 'ride_preferences_enabled' ? flags.preferences : defaultValue,
   };
 });
 
@@ -38,6 +39,7 @@ beforeEach(() => {
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', () => json([]));
   flags.recurring = false;
+  flags.preferences = false;
   themeStore.setState({ mode: 'light', resolvedScheme: 'light', contextMode: 'standard' });
   useAuthStore.setState({
     user: { id: '22222222-2222-4222-8222-222222222222', role: 'customer', full_name: 'Ana Pérez' } as never,
@@ -112,6 +114,40 @@ describe('rider settings: SMS alerts', () => {
     expect(text).toMatch(/Además de la notificación/);
   });
 
+});
+
+// TG-93: each text says what the setting does today. No function of the server reads the language,
+// the categories are one row per account that both apps share, and only the campaign emails look at
+// the marketing consent.
+describe('rider settings: what the rows say', () => {
+  it('the language is the one of the app, and what we send comes in Spanish', async () => {
+    await renderScreen(SettingsScreen);
+    expect(screenText()).toContain('Idioma de la app');
+    expect(screenText()).toContain('Las notificaciones, los SMS y los correos que te enviamos llegan en español.');
+    expect(screenText()).not.toContain('Idioma preferido');
+  });
+
+  it('the categories are of the account, in both apps', async () => {
+    await renderScreen(SettingsScreen);
+    expect(screenText()).toContain('valen igual en la app de pasajero y en la de conductor');
+  });
+
+  it('the marketing consent is only for email', async () => {
+    useAuthStore.setState({
+      user: { id: '22222222-2222-4222-8222-222222222222', role: 'customer', full_name: 'Ana Pérez', marketing_opt_in: true } as never,
+    });
+    await renderScreen(SettingsScreen);
+    expect(screenText()).toContain('Novedades por correo');
+    expect(screenText()).not.toMatch(/WhatsApp/);
+  });
+});
+
+describe('rider preferences', () => {
+  it('says the driver sees them after accepting, and what to do for special help', async () => {
+    flags.preferences = true;
+    await renderScreen(RidePreferencesScreen);
+    expect(screenText()).toContain('El conductor las ve después de aceptar tu viaje, y no se usan para elegirlo.');
+  });
 });
 
 // TG-150: the driver's button did nothing on Android (it relied on the iOS-only Alert.prompt). The

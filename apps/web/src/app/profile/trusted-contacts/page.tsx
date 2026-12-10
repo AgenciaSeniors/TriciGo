@@ -93,8 +93,8 @@ export default function TrustedContactsPage() {
   const handleAdd = async () => {
     if (!userId || !newName.trim() || !newPhone.trim()) return;
     // A trusted contact must be SMS-reachable for SOS; validate the phone
-    // before insert (the emergency-contact sibling already does this — without it
-    // the web let you save an unreachable contact the SOS broadcast can't text).
+    // before insert (without it the web let you save an unreachable contact the
+    // SOS broadcast can't text).
     if (!isValidContactPhone(newPhone)) {
       setError(t('errors.contact_phone_invalid'));
       return;

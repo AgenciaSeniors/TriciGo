@@ -855,28 +855,6 @@
     "go_online_cta": "Ir a Inicio"
   },
 
-  "pricing": {
-    "title": "Mi tarifa por km",
-    "explanation": "Configura cu\u00e1nto cobras por kil\u00f3metro. Los pasajeros ver\u00e1n tu tarifa al solicitar un viaje.",
-    "default_rate": "Tarifa por defecto",
-    "max_rate": "Tarifa m\u00e1xima",
-    "current_rate": "Tu tarifa actual",
-    "custom_label": "Personalizada",
-    "set_rate": "Nueva tarifa (CUP/km)",
-    "trc_equivalent": "~ ${{amount}} USD/km",
-    "save": "Guardar tarifa",
-    "saving": "Guardando...",
-    "saved": "Tarifa guardada correctamente",
-    "reset_default": "Restablecer tarifa por defecto",
-    "error_loading": "No se pudo cargar la configuraci\u00f3n",
-    "error_saving": "No se pudo guardar la tarifa",
-    "error_invalid": "Ingresa un n\u00famero v\u00e1lido",
-    "error_below_min": "La tarifa no puede ser menor a {{min}}",
-    "error_above_max": "La tarifa no puede superar {{max}}",
-    "saved_title": "Tarifa actualizada",
-    "saved_sub": "{{rate}}/km activa en tu próximo viaje",
-    "preview_10km": "Un viaje de 10 km: {{amount}}"
-  },
 
   "offline": {
     "syncing": "Sincronizando {{current}}/{{total}}: {{action}}...",
@@ -1247,7 +1225,7 @@
     "request_fleet": "Flota",
     "request_fleet_name": "Nombre de la flota *",
     "request_fleet_name_placeholder": "Ej: TaxiHabana",
-    "request_tax_id": "RUC / Tax ID",
+    "request_tax_id": "NIT",
     "request_city": "Ciudad / municipio principal *",
     "request_city_placeholder": "Ej: La Habana",
     "request_responsible": "Responsable (nombre)",
@@ -1256,7 +1234,7 @@
     "request_owner_phone_invalid": "Escribe un móvil cubano: 8 dígitos que empiezan por 5 o 6.",
     "entry_title": "Flota de conductores",
     "entry_subtitle": "Registra tu flota o mira tus conductores",
-    "request_contact_email": "Email de contacto",
+    "request_contact_email": "Correo de contacto",
     "request_vehicles": "Vehículos",
     "request_vehicle_types": "Tipos *",
     "request_vehicle_count": "Cantidad estimada",

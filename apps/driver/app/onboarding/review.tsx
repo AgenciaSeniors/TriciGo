@@ -387,7 +387,7 @@ export default function ReviewScreen() {
           </Pressable>
         </Card>
 
-        {/* Optional marketing consent (WhatsApp, SMS, email). Unchecked by
+        {/* Optional marketing consent (email). Unchecked by
             default and never gates Submit — it is saved alongside the
             profile in handleSubmit and can be changed later in Settings. */}
         <Card forceDark variant="surface" padding="md" className="mb-4">
@@ -397,7 +397,7 @@ export default function ReviewScreen() {
             accessibilityState={{ checked: marketingOptIn }}
             accessibilityLabel={t('profile.marketing_opt_in_label', {
               ns: 'common',
-              defaultValue: 'Quiero recibir novedades y promociones de TriciGo por WhatsApp, SMS y correo.',
+              defaultValue: 'Quiero recibir novedades y promociones de TriciGo por correo.',
             })}
             hitSlop={8}
             className="flex-row items-start gap-2"
@@ -412,7 +412,7 @@ export default function ReviewScreen() {
               <Text variant="bodySmall" color="inverse">
                 {t('profile.marketing_opt_in_label', {
                   ns: 'common',
-                  defaultValue: 'Quiero recibir novedades y promociones de TriciGo por WhatsApp, SMS y correo.',
+                  defaultValue: 'Quiero recibir novedades y promociones de TriciGo por correo.',
                 })}
               </Text>
               <Text variant="caption" style={{ color: midnightEmber.map.text.secondary, marginTop: 4 }}>

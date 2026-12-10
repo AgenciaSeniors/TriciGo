@@ -155,6 +155,22 @@ describe('driver settings: what each row says', () => {
     expect(tr('profile.notif_sms_desc_driver')).toMatch(/cancele/);
   });
 
+  // TG-93: nothing on the server reads the language; the categories are one row per account.
+  it('says what the language and the categories are', async () => {
+    await renderScreen(SettingsScreen);
+    expect(screenText()).toContain('Idioma de la app');
+    expect(screenText()).toContain('Las notificaciones, los SMS y los correos que te enviamos llegan en español.');
+    expect(screenText()).toContain('valen igual en la app de pasajero y en la de conductor');
+    expect(screenText()).not.toContain('Idioma preferido');
+  });
+
+  it('the marketing consent is only for email', async () => {
+    useAuthStore.setState({ user: { id: '11111111-1111-4111-8111-111111111111', role: 'driver', marketing_opt_in: true } as never });
+    await renderScreen(SettingsScreen);
+    expect(screenText()).toContain('Novedades por correo');
+    expect(screenText()).not.toMatch(/WhatsApp/);
+  });
+
   it('says from how many km a trip is long', async () => {
     await renderScreen(SettingsScreen);
     expect(screenText()).toContain('Si lo apagas, no vas a recibir viajes de más de 10 km');

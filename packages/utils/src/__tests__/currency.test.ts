@@ -19,7 +19,6 @@ import {
   centavosToUnits,
   unitsToCentavos,
   formatCurrency,
-  validateDriverRate,
   serviceTypeToVehicleType,
   RECHARGE_FEE_PCT,
   RECHARGE_FEE_MIN_USD,
@@ -313,60 +312,6 @@ describe('formatCurrency (deprecated)', () => {
   it('handles zero', () => {
     const result = formatCurrency(0);
     expect(result).toContain('0');
-  });
-});
-
-// ============================================================
-// validateDriverRate (whole CUP/TRC units)
-// ============================================================
-describe('validateDriverRate', () => {
-  const defaultRate = 100; // 100 CUP/km
-  const maxMultiplier = 2; // max 2x
-
-  it('accepts rate within valid range', () => {
-    const result = validateDriverRate(150, defaultRate, maxMultiplier);
-    expect(result.valid).toBe(true);
-    expect(result.clampedRate).toBe(150);
-    expect(result.error).toBeUndefined();
-  });
-
-  it('accepts rate equal to default', () => {
-    const result = validateDriverRate(100, defaultRate, maxMultiplier);
-    expect(result.valid).toBe(true);
-    expect(result.clampedRate).toBe(100);
-  });
-
-  it('accepts rate equal to max', () => {
-    const result = validateDriverRate(200, defaultRate, maxMultiplier);
-    expect(result.valid).toBe(true);
-    expect(result.clampedRate).toBe(200);
-  });
-
-  it('rejects and clamps rate below minimum', () => {
-    const result = validateDriverRate(50, defaultRate, maxMultiplier);
-    expect(result.valid).toBe(false);
-    expect(result.clampedRate).toBe(100);
-    expect(result.error).toBe('below_minimum');
-  });
-
-  it('rejects and clamps rate above maximum', () => {
-    const result = validateDriverRate(300, defaultRate, maxMultiplier);
-    expect(result.valid).toBe(false);
-    expect(result.clampedRate).toBe(200);
-    expect(result.error).toBe('above_maximum');
-  });
-
-  it('works with different multipliers', () => {
-    const result = validateDriverRate(250, 100, 3);
-    expect(result.valid).toBe(true);
-    expect(result.clampedRate).toBe(250);
-  });
-
-  it('rejects rate above max with 3x multiplier', () => {
-    const result = validateDriverRate(350, 100, 3);
-    expect(result.valid).toBe(false);
-    expect(result.clampedRate).toBe(300);
-    expect(result.error).toBe('above_maximum');
   });
 });
 

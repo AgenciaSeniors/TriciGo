@@ -855,28 +855,6 @@
     "go_online_cta": "Go to Home"
   },
 
-  "pricing": {
-    "title": "My per-km rate",
-    "explanation": "Set how much you charge per kilometer. Passengers will see your rate when requesting a ride.",
-    "default_rate": "Default rate",
-    "max_rate": "Maximum rate",
-    "current_rate": "Your current rate",
-    "custom_label": "Custom",
-    "set_rate": "New rate (CUP/km)",
-    "trc_equivalent": "~ ${{amount}} USD/km",
-    "save": "Save rate",
-    "saving": "Saving...",
-    "saved": "Rate saved successfully",
-    "reset_default": "Reset to default rate",
-    "error_loading": "Could not load configuration",
-    "error_saving": "Could not save rate",
-    "error_invalid": "Enter a valid number",
-    "error_below_min": "Rate cannot be below {{min}}",
-    "error_above_max": "Rate cannot exceed {{max}}",
-    "saved_title": "Rate updated",
-    "saved_sub": "{{rate}}/km takes effect on your next ride",
-    "preview_10km": "A 10 km ride: {{amount}}"
-  },
 
   "offline": {
     "syncing": "Syncing {{current}}/{{total}}: {{action}}...",
@@ -1247,7 +1225,7 @@
     "request_fleet": "Fleet",
     "request_fleet_name": "Fleet name *",
     "request_fleet_name_placeholder": "E.g. TaxiHabana",
-    "request_tax_id": "Tax ID",
+    "request_tax_id": "Tax ID (NIT)",
     "request_city": "Main city / municipality *",
     "request_city_placeholder": "E.g. Havana",
     "request_responsible": "Contact person (name)",

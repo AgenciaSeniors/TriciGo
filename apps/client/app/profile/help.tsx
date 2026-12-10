@@ -172,8 +172,7 @@ export default function HelpScreen() {
     if (!userId) return;
     // UX: silent return when subject was empty left the Submit button
     // feeling unresponsive. Nudge the user toward the required field
-    // with a warning haptic + info toast, matching the edit.tsx and
-    // emergency-contact.tsx patterns.
+    // with a warning haptic + info toast, matching the edit.tsx pattern.
     if (!subject.trim()) {
       triggerHaptic('warning');
       Toast.show({

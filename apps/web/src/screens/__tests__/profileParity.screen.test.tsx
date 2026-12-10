@@ -84,7 +84,7 @@ describe('web /profile/safety contacts', () => {
     const rows = Array.from(document.querySelectorAll('li')).map((li) => li.textContent ?? '');
     expect(rows.find((r) => r.includes('Rosa'))).toContain(tr('web.emergency'));
     expect(rows.find((r) => r.includes('Pedro'))).not.toContain(tr('web.emergency'));
-    expect(screenText()).not.toContain(tr('web.emergency_contact'));
+    expect(screenText()).not.toContain('Contacto de emergencia');
     await press(getButton(tr('web.manage_contacts')));
     expect(navigation.push).toHaveBeenCalledWith('/profile/trusted-contacts');
   });

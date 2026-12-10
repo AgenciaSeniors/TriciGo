@@ -1,6 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { View } from 'react-native';
-import * as Notifications from 'expo-notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
@@ -8,19 +7,18 @@ import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { authService } from '@tricigo/api';
-import { logger } from '@tricigo/utils';
+import { isPushSheetDue, logger } from '@tricigo/utils';
 import { colors } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
 import { readMarketingAnswer } from '@/lib/marketingAnswer';
+import { readPushPermission } from '@/lib/pushPermission';
 
 // Let the home screen settle first; NotificationPermissionSheet surfaces at
 // 1500 ms and UpdateAvailableSheet at 2500 ms.
 const SHOW_DELAY_MS = 4000;
 
-// Same key and re-show interval as NotificationPermissionSheet, which keeps
-// them private. Keep in sync with that file.
+// Same key as NotificationPermissionSheet, which keeps it private.
 const PUSH_PROMPT_LAST_SHOWN_KEY = '@tricigo/notification_prompt_last_shown';
-const PUSH_PROMPT_RESHOW_MS = 7 * 24 * 60 * 60 * 1000;
 // One question at a time: a person who just answered the push prompt is not
 // asked about marketing in the same breath.
 const PUSH_PROMPT_QUIET_MS = 10 * 60 * 1000;
@@ -43,8 +41,7 @@ async function pushPromptOwnsThisSession(): Promise<boolean> {
     const last = lastRaw ? parseInt(lastRaw, 10) : 0;
     const age = last && Number.isFinite(last) ? Date.now() - last : Infinity;
     if (age < PUSH_PROMPT_QUIET_MS) return true;
-    const { status } = await Notifications.getPermissionsAsync();
-    return status !== 'granted' && age >= PUSH_PROMPT_RESHOW_MS;
+    return isPushSheetDue(await readPushPermission(), lastRaw);
   } catch {
     // The push sheet stays silent on these same errors, so nothing to avoid.
     return false;
@@ -53,7 +50,7 @@ async function pushPromptOwnsThisSession(): Promise<boolean> {
 
 /**
  * One-time question for existing users who were never asked about marketing
- * communications (WhatsApp, SMS, email). Shown only when the profile row
+ * communications (email). Shown only when the profile row
  * says `marketing_opt_in === null`: `undefined` means a cached profile or a
  * database without the column, and must never trigger it. Dismissing it via
  * the backdrop is not an answer — it asks again next session.
@@ -149,7 +146,7 @@ export function MarketingConsentSheet() {
       <Text variant="body" color="secondary" className="text-center mb-6 leading-6">
         {t('profile.marketing_prompt_body', {
           defaultValue:
-            'Promociones, descuentos y novedades de TriciGo por WhatsApp, SMS y correo. Puedes cambiarlo cuando quieras en Ajustes.',
+            'Promociones, descuentos y novedades de TriciGo por correo. Puedes cambiarlo cuando quieras en Ajustes.',
         })}
       </Text>
 

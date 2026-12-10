@@ -36,12 +36,12 @@ beforeEach(() => {
   });
 });
 
-/** Opens the app on a phone with this appearance, with what was chosen last time. */
-async function openApp(system: Scheme, chosen: 'light' | 'dark' | 'system') {
+/** Opens the app on a phone with this appearance, with what was chosen last time (null: never chose). */
+async function openApp(system: Scheme, chosen: 'light' | 'dark' | 'system' | null) {
   const { startOn, phone, nativewind, Appearance, leaveAndComeBack } = await import('./realAppearance');
   startOn(system);
   const { default: AsyncStorage } = await import('@react-native-async-storage/async-storage');
-  await AsyncStorage.setItem('@tricigo/theme_mode', chosen);
+  if (chosen) await AsyncStorage.setItem('@tricigo/theme_mode', chosen);
   const { themeStore, setThemeMode } = await import('@/stores/theme.store');
   const { useThemeSync } = await import('@/stores/themeSync');
   function Root() {
@@ -63,6 +63,7 @@ async function openApp(system: Scheme, chosen: 'light' | 'dark' | 'system') {
     leaveMap: () => step(() => themeStore.getState().setContextMode('standard')),
     leaveAndComeBack: () => step(leaveAndComeBack),
     /** Our screens, NativeWind's classes, React Native's hook and the phone's own views. */
+    mode: () => themeStore.getState().mode,
     everywhere: () => ({
       store: themeStore.getState().resolvedScheme,
       nativewind: nativewind.get(),
@@ -83,6 +84,22 @@ describe.each<Scheme>(['dark', 'light'])('a phone in %s mode', (system) => {
     await app.choose('system');
 
     expect(app.everywhere()).toEqual(all(system));
+  });
+
+  // Eduardo's decision in TG-93: it used to open light for everyone.
+  it('whoever never chose opens in the phone’s and follows it', async () => {
+    const app = await openApp(system, null);
+    expect(app.mode()).toBe('system');
+    expect(app.everywhere()).toEqual(all(system));
+
+    await app.changePhone(other(system));
+    expect(app.everywhere()).toEqual(all(other(system)));
+  });
+
+  it.each<Scheme>(['light', 'dark'])('whoever chose %s keeps it', async (chosen) => {
+    const app = await openApp(system, chosen);
+    expect(app.mode()).toBe(chosen);
+    expect(app.everywhere()).toEqual(all(chosen));
   });
 
   it('opens in the phone’s when Automático was chosen before', async () => {

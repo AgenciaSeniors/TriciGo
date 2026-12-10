@@ -855,28 +855,6 @@
     "go_online_cta": "Ir para Início"
   },
 
-  "pricing": {
-    "title": "Minha tarifa por km",
-    "explanation": "Configure quanto você cobra por quilômetro. Os passageiros verão sua tarifa ao solicitar uma viagem.",
-    "default_rate": "Tarifa padrão",
-    "max_rate": "Tarifa máxima",
-    "current_rate": "Sua tarifa atual",
-    "custom_label": "Personalizada",
-    "set_rate": "Nova tarifa (CUP/km)",
-    "trc_equivalent": "~ ${{amount}} USD/km",
-    "save": "Salvar tarifa",
-    "saving": "Salvando...",
-    "saved": "Tarifa salva com sucesso",
-    "reset_default": "Restaurar tarifa padrão",
-    "error_loading": "Não foi possível carregar a configuração",
-    "error_saving": "Não foi possível salvar a tarifa",
-    "error_invalid": "Digite um número válido",
-    "error_below_min": "A tarifa não pode ser menor que {{min}}",
-    "error_above_max": "A tarifa não pode ultrapassar {{max}}",
-    "saved_title": "Tarifa atualizada",
-    "saved_sub": "{{rate}}/km passa a valer na sua próxima viagem",
-    "preview_10km": "Uma viagem de 10 km: {{amount}}"
-  },
 
   "offline": {
     "syncing": "Sincronizando {{current}}/{{total}}: {{action}}...",
@@ -1247,7 +1225,7 @@
     "request_fleet": "Frota",
     "request_fleet_name": "Nome da frota *",
     "request_fleet_name_placeholder": "Ex.: TaxiHabana",
-    "request_tax_id": "Identificação fiscal (Tax ID)",
+    "request_tax_id": "Identificação fiscal (NIT)",
     "request_city": "Cidade / município principal *",
     "request_city_placeholder": "Ex.: Havana",
     "request_responsible": "Responsável (nome)",

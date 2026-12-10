@@ -287,7 +287,7 @@ export default function EmpresasRegistroPage() {
         {/* Tax ID */}
         <div style={{ marginBottom: '1.25rem' }}>
           <label style={labelStyle} htmlFor="taxId">
-            ID fiscal / CUIT (opcional)
+            NIT (opcional)
           </label>
           <input
             id="taxId"

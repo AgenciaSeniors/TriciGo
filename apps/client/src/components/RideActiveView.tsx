@@ -870,7 +870,7 @@ export function RideActiveView() {
               // Tres acciones SOS en paralelo:
               //   1. createSOSReport      → registra el incidente en DB
               //   2. broadcastEmergency   → SMS automático a trusted
-              //                              contacts con auto_share=true
+              //                              contacts con auto_share o is_emergency
               //                              (vía edge function)
               //   3. Linking.openURL(tel) → línea cubana 106 (policía)
               // Antes solo se hacían (1) y (3) — los contactos de

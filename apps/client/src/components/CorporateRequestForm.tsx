@@ -126,7 +126,7 @@ export default function CorporateRequestForm({ onSubmitted, initialError }: Prop
         <Text variant="h4" className="mb-3">Empresa</Text>
         <Input label="Nombre comercial *" value={name} onChangeText={setName} placeholder="Ej: Hotel Palmares S.A." />
         <View className="h-3" />
-        <Input label="RUC / Tax ID" value={taxId} onChangeText={setTaxId} placeholder="Opcional" />
+        <Input label="NIT" value={taxId} onChangeText={setTaxId} placeholder="Opcional" />
 
         <Text variant="caption" color="secondary" className="mt-3 mb-2">Sector *</Text>
         <View className="flex-row flex-wrap gap-2">
@@ -157,7 +157,7 @@ export default function CorporateRequestForm({ onSubmitted, initialError }: Prop
         />
         <View className="h-3" />
         <Input
-          label="Email"
+          label="Correo"
           value={contactEmail}
           onChangeText={setContactEmail}
           keyboardType="email-address"

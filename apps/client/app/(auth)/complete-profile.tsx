@@ -322,14 +322,14 @@ export default function CompleteProfileScreen() {
             className="mt-2"
           />
 
-          {/* Marketing consent (WhatsApp, SMS, email). Optional and
+          {/* Marketing consent (email). Optional and
               unchecked by default — it does not gate Continue. */}
           <Pressable
             onPress={() => setMarketingOptIn((v) => !v)}
             accessibilityRole="checkbox"
             accessibilityState={{ checked: marketingOptIn }}
             accessibilityLabel={t('profile.marketing_opt_in_label', {
-              defaultValue: 'Quiero recibir novedades y promociones de TriciGo por WhatsApp, SMS y correo.',
+              defaultValue: 'Quiero recibir novedades y promociones de TriciGo por correo.',
             })}
             hitSlop={8}
             className="flex-row items-start gap-2 mt-4"
@@ -343,7 +343,7 @@ export default function CompleteProfileScreen() {
             <View className="flex-1">
               <Text variant="bodySmall">
                 {t('profile.marketing_opt_in_label', {
-                  defaultValue: 'Quiero recibir novedades y promociones de TriciGo por WhatsApp, SMS y correo.',
+                  defaultValue: 'Quiero recibir novedades y promociones de TriciGo por correo.',
                 })}
               </Text>
               <Text variant="caption" color="tertiary" className="mt-1">
