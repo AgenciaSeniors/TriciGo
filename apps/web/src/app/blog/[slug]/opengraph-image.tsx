@@ -9,7 +9,7 @@ import { getPostBySlugServer } from '@/lib/blog-server';
 // shares with a branded, title-specific image — even the posts that have no
 // cover_image_url. Generated in code with next/og (no manual PNGs).
 export const runtime = 'nodejs';
-export const alt = 'TriciGo — Blog';
+export const alt = 'Blog de TriciGo';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 

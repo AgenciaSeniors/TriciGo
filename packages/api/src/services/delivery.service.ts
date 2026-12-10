@@ -110,6 +110,27 @@ export interface OfferPackage {
   client_accompanies: boolean | null;
 }
 
+/**
+ * The delivery_details columns a rider writes for a new delivery, without
+ * ride_id. One shape for both ways a delivery is created: the separate insert
+ * below and create_ride_with_delivery (00733), which takes it as p_delivery.
+ */
+export function deliveryDetailsRow(params: Omit<CreateDeliveryParams, 'ride_id'>) {
+  return {
+    package_description: params.package_description,
+    recipient_name: params.recipient_name,
+    recipient_phone: params.recipient_phone,
+    estimated_weight_kg: params.estimated_weight_kg ?? null,
+    special_instructions: params.special_instructions ?? null,
+    package_category: params.package_category ?? null,
+    package_length_cm: params.package_length_cm ?? null,
+    package_width_cm: params.package_width_cm ?? null,
+    package_height_cm: params.package_height_cm ?? null,
+    client_accompanies: params.client_accompanies ?? false,
+    delivery_vehicle_type: params.delivery_vehicle_type ?? null,
+  };
+}
+
 export const deliveryService = {
   /**
    * Create delivery details for a ride.
@@ -119,20 +140,7 @@ export const deliveryService = {
 
     const { data, error } = await supabase
       .from('delivery_details')
-      .insert({
-        ride_id: params.ride_id,
-        package_description: params.package_description,
-        recipient_name: params.recipient_name,
-        recipient_phone: params.recipient_phone,
-        estimated_weight_kg: params.estimated_weight_kg ?? null,
-        special_instructions: params.special_instructions ?? null,
-        package_category: params.package_category ?? null,
-        package_length_cm: params.package_length_cm ?? null,
-        package_width_cm: params.package_width_cm ?? null,
-        package_height_cm: params.package_height_cm ?? null,
-        client_accompanies: params.client_accompanies ?? false,
-        delivery_vehicle_type: params.delivery_vehicle_type ?? null,
-      })
+      .insert({ ride_id: params.ride_id, ...deliveryDetailsRow(params) })
       .select()
       .single();
 

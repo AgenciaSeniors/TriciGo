@@ -9,6 +9,7 @@ import { rideService, deliveryService, getSupabaseClient } from '@tricigo/api';
 import type { PublicDeliveryView } from '@tricigo/api';
 import type { SharedRideView, RideStatus } from '@tricigo/types';
 import '../../[id]/track.css';
+import { useShownAddress } from '@/lib/useShownAddress';
 
 const TrackingMap = dynamic(() => import('../../TrackingMap'), { ssr: false });
 
@@ -88,6 +89,7 @@ function StatusStepper({ steps, currentIdx }: { steps: { key: string; label: str
 /* ── Main Page ── */
 export default function SharedTrackingPage() {
   const { t } = useTranslation('web');
+  const { shownAddress } = useShownAddress();
   const params = useParams();
   const token = params.token as string;
   const [ride, setRide] = useState<SharedRideView | null>(null);
@@ -201,6 +203,7 @@ export default function SharedTrackingPage() {
       <div className="track-page" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <div style={{ textAlign: 'center' }}>
           <div style={{ width: 40, height: 40, border: '3px solid var(--border)', borderTopColor: 'var(--primary)', borderRadius: '50%', animation: 'spin 0.6s linear infinite', margin: '0 auto 16px' }} />
+          <h1 className="sr-only">{t('track.title', { defaultValue: 'Seguimiento de viaje' })}</h1>
           <p style={{ color: 'var(--text-tertiary)', fontSize: 'var(--text-sm)' }}>{t('track.loading', { defaultValue: 'Cargando viaje...' })}</p>
         </div>
       </div>
@@ -214,6 +217,7 @@ export default function SharedTrackingPage() {
         <div style={{ width: 56, height: 56, borderRadius: '50%', background: 'rgba(239,68,68,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <IconX />
         </div>
+        <h1 className="sr-only">{t('track.title', { defaultValue: 'Seguimiento de viaje' })}</h1>
         <p style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>{error ?? t('track.not_found', { defaultValue: 'Viaje no encontrado' })}</p>
         <Link href="/" className="track-back-link">{t('track.back_home', { defaultValue: 'Ir a TriciGo' })}</Link>
       </div>
@@ -327,13 +331,13 @@ export default function SharedTrackingPage() {
                 <div>
                   <div className="track-route-label">{t('track.from', { defaultValue: 'Origen' })}</div>
                   <div className="track-route-address">
-                    {ride.pickup_address || t('track.pickup_point', { defaultValue: 'Punto de recogida' })}
+                    {shownAddress(ride.pickup_address) || t('track.pickup_point', { defaultValue: 'Punto de recogida' })}
                   </div>
                 </div>
                 <div>
                   <div className="track-route-label">{t('track.to', { defaultValue: 'Destino' })}</div>
                   <div className="track-route-address">
-                    {ride.dropoff_address || t('track.dropoff_point', { defaultValue: 'Punto de destino' })}
+                    {shownAddress(ride.dropoff_address) || t('track.dropoff_point', { defaultValue: 'Punto de destino' })}
                   </div>
                 </div>
               </div>

@@ -239,7 +239,7 @@ export default function SettingsScreen() {
       Alert.alert(
         t('profile.notif_permission_title', { defaultValue: 'Notificaciones bloqueadas' }),
         // Not profile.notif_permission_msg: the driver app shows that key with
-        // its own text (ride offers), and it is not in the locale files (TG-92).
+        // its own text, about ride offers (TG-92).
         t('profile.notif_permission_msg_rider', {
           defaultValue:
             'Tu teléfono tiene las notificaciones de TriciGo desactivadas. Actívalas desde los ajustes del sistema para volver a recibirlas.',

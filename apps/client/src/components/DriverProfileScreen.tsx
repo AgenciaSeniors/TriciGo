@@ -221,11 +221,11 @@ export function DriverProfileScreen({ driverUserId }: DriverProfileScreenProps) 
             style={styles.contactButton}
             onPress={handleChat}
             accessibilityRole="button"
-            accessibilityLabel={t('common.chat', { defaultValue: 'Chat', ns: 'rider' })}
+            accessibilityLabel={t('common.chat', { defaultValue: 'Mensaje' })}
           >
             <Ionicons name="chatbubble-outline" size={20} color="#0EA5E9" />
             <Text style={styles.contactButtonText}>
-              {t('common.chat', { defaultValue: 'Chat', ns: 'rider' })}
+              {t('common.chat', { defaultValue: 'Mensaje' })}
             </Text>
           </Pressable>
         </View>

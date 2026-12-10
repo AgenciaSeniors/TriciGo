@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { panelReadService, type PanelRideDetail } from '@tricigo/api';
-import { formatCUP, getErrorMessage } from '@tricigo/utils';
+import { formatCUP, getErrorMessage, rideCharge } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { StatusBadge } from '@/components/data/StatusBadge';
 import { SectionCard } from '@/components/dashboard/SectionCard';
@@ -11,7 +11,7 @@ import { AdminBreadcrumb } from '@/components/ui/AdminBreadcrumb';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { AdminTableSkeleton } from '@/components/ui/AdminTableSkeleton';
 import { formatAdminDate } from '@/lib/formatDate';
-import { PAYMENT_LABEL, labelFor } from '@/lib/labels';
+import { PAYMENT_LABEL, labelFor, otherLabel } from '@/lib/labels';
 import { rideTypeLabel } from '@/lib/rideType';
 import { rideCancelSummary } from '@/lib/rideCancel';
 import { Field } from './Field';
@@ -59,6 +59,8 @@ export function RideDetailReadOnly({ rideId }: { rideId: string }) {
   }
 
   const { ride, transitions, pricing, pricingUnavailable, customerInfo, driverInfo } = data;
+  const charge = rideCharge(ride);
+  const isCharged = charge.kind === 'charged';
   const km = (m: number | null) => (m == null ? '—' : `${(m / 1000).toFixed(1)} km`);
   const min = (s: number | null) => (s == null ? '—' : `${Math.round(s / 60)} min`);
   const snapshotLabel = pricing
@@ -66,7 +68,7 @@ export function RideDetailReadOnly({ rideId }: { rideId: string }) {
       ? t('panel_view.pricing_snapshot_final', { defaultValue: 'Cálculo final, al terminar el viaje' })
       : pricing.snapshot_type === 'estimate'
         ? t('panel_view.pricing_snapshot_estimate', { defaultValue: 'Cálculo estimado, al pedir el viaje' })
-        : String(pricing.snapshot_type)
+        : otherLabel(t)
     : undefined;
 
   return (
@@ -85,7 +87,11 @@ export function RideDetailReadOnly({ rideId }: { rideId: string }) {
             <Field label={t('panel_view.ride_pickup', { defaultValue: 'Origen' })}>{ride.pickup_address}</Field>
             <Field label={t('panel_view.ride_dropoff', { defaultValue: 'Destino' })}>{ride.dropoff_address}</Field>
             <Field label={t('panel_view.ride_estimate', { defaultValue: 'Tarifa estimada' })}>{formatCUP(ride.estimated_fare_cup)}</Field>
-            <Field label={t('panel_view.ride_final', { defaultValue: 'Tarifa final' })}>{ride.final_fare_cup == null ? '—' : formatCUP(ride.final_fare_cup)}</Field>
+            <Field label={t('panel_view.ride_final', { defaultValue: 'Tarifa final' })}>
+              {charge.kind === 'not_charged'
+                ? t('rides.not_charged', { defaultValue: 'No se cobró nada' })
+                : isCharged && ride.final_fare_cup != null ? formatCUP(ride.final_fare_cup) : '—'}
+            </Field>
             <Field label={t('panel_view.ride_payment', { defaultValue: 'Pago' })}>{labelFor(t, PAYMENT_LABEL, ride.payment_method)}</Field>
             <Field label={t('panel_view.ride_distance', { defaultValue: 'Distancia (estimada / real)' })}>{km(ride.estimated_distance_m)} / {km(ride.actual_distance_m)}</Field>
             <Field label={t('panel_view.ride_duration', { defaultValue: 'Duración (estimada / real)' })}>{min(ride.estimated_duration_s)} / {min(ride.actual_duration_s)}</Field>
@@ -96,7 +102,7 @@ export function RideDetailReadOnly({ rideId }: { rideId: string }) {
             </Field>
             {ride.status === 'canceled' && (
               <Field label={t('panel_view.ride_canceled', { defaultValue: 'Cancelación' })}>
-                {rideCancelSummary(t, ride.canceled_by_role, ride.cancellation_reason)}
+                {rideCancelSummary(t, ride.canceled_by_role, ride.cancellation_reason, ride)}
               </Field>
             )}
           </dl>
@@ -139,7 +145,8 @@ export function RideDetailReadOnly({ rideId }: { rideId: string }) {
           )}
         </SectionCard>
 
-        {pricingUnavailable ? (
+        {/* TG-123: no breakdown for a canceled ride, no commission before the ride is charged. */}
+        {ride.status === 'canceled' ? null : pricingUnavailable ? (
           <SectionCard title={t('panel_view.ride_pricing', { defaultValue: 'Desglose de tarifa' })}>
             <p className="text-[13px] text-ink-muted">{notAvailable}</p>
           </SectionCard>
@@ -149,8 +156,17 @@ export function RideDetailReadOnly({ rideId }: { rideId: string }) {
               <Field label={t('panel_view.pricing_base', { defaultValue: 'Base' })}>{formatCUP(pricing.base_fare ?? 0)}</Field>
               <Field label={t('panel_view.pricing_per_km', { defaultValue: 'Por km' })}>{formatCUP(pricing.per_km_rate ?? 0)}</Field>
               <Field label={t('panel_view.pricing_per_min', { defaultValue: 'Por minuto' })}>{formatCUP(pricing.per_minute_rate ?? 0)}</Field>
-              <Field label={t('panel_view.pricing_total', { defaultValue: 'Total' })}>{formatCUP(pricing.total ?? 0)}</Field>
-              <Field label={t('panel_view.pricing_commission', { defaultValue: 'Comisión' })}>{formatCUP(pricing.commission_amount ?? 0)}</Field>
+              {ride.discount_amount_cup > 0 && (
+                <Field label={t('rides.label_discount', { defaultValue: 'Descuento' })}>-{formatCUP(ride.discount_amount_cup)}</Field>
+              )}
+              {isCharged ? (
+                <Field label={t('panel_view.pricing_total', { defaultValue: 'Total' })}>{formatCUP(ride.final_fare_cup ?? charge.cup)}</Field>
+              ) : (
+                <Field label={t('rides.label_estimated', { defaultValue: 'Estimado' })}>{formatCUP(charge.cup)}</Field>
+              )}
+              {isCharged && pricing.snapshot_type === 'final' && (
+                <Field label={t('panel_view.pricing_commission', { defaultValue: 'Comisión' })}>{formatCUP(pricing.commission_amount ?? 0)}</Field>
+              )}
             </dl>
           </SectionCard>
         ) : null}

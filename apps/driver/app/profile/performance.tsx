@@ -280,7 +280,7 @@ export default function PerformanceScreen() {
                 </RNText>
                 <RNText style={styles.alertBody}>
                   {t('performance.alert_cancellation_body', {
-                    defaultValue: 'Cancelaciones repetidas afectan tu match score y tus ofertas. Si pasó algo puntual, ignora este aviso.',
+                    defaultValue: 'Cancelaciones repetidas bajan tu puntuación y tus ofertas. Si pasó algo puntual, ignora este aviso.',
                   })}
                 </RNText>
               </View>

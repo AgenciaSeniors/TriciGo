@@ -47,3 +47,13 @@ The review of the whole branch (part 1 and part 2) blocked on one finding: the s
 5. **Keys in constants, maps and helpers that return one** (`DOC_LABELS`, `DOC_TYPE_KEY`). `checkStrings` looks up every other dotted string in the file's namespaces and the app's: a key must be in es, en and pt, and a string that starts with a section of those namespaces but is in no locale file fails as a missing key. The only false hit today, the driver's offline queue name `ride.complete`, is in the driver test's `NOT_KEYS`.
 
 With the branch's locale files nothing fails: the gap hid no missing key. Removing one key from es, en and pt (so `check:i18n` still passes) is now caught in each case above; the previous scanner missed cases 2 to 5.
+
+## Merging master (2026-12-10)
+
+`master` had moved 39 commits, with conflicts in 14 files. No valid verdict was lost: the last review round ended without one.
+
+1. **Locale files.** Merged by key: `master`'s file plus the keys only this branch adds. Where both added a key, `master`'s text stays. No entry of `master` changes or goes.
+2. **Texts `master` reworded.** #1410 renamed the currency to "TriciCoin" in the `defaultValue` of 11 texts whose keys only this branch has in the locale files, with the old wording. Nothing conflicts, but the old text would have won. Every literal default was compared with the Spanish text of its key, and the 11 were updated in es, en and pt.
+3. **Keys `master` stopped using.** 55 of the keys this branch added (the web's referral page, devices and payment method now use others) were dropped.
+4. **New code.** `cancelConsequence.ts` names `driver:` on its keys, `t('common.cancel')` in the driver's settings is `t('cancel')`, two `${}` defaults became `{{value}}` text, and the plural keys `master` added got their `_many` form.
+5. The web support page's `STATUS_LABELS` are translated now (out of scope above).
