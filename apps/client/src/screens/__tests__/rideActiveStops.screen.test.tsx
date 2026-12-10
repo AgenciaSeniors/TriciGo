@@ -10,8 +10,10 @@
 // RideActiveView renders for real against a fake backend that answers the
 // stops as the server's RPC does. What needs a device or the internet is
 // replaced: the Mapbox map (a stub that says how many stops it got), the
-// driver's position and the routing services (a fake router that tells a
-// route through the stops from a direct one).
+// driver's position and the routing services (a fake router whose routes are
+// the straight lines through their points). The stops below are real places
+// off the direct line, so the route through them is clearly longer: El
+// Capitolio → Línea y G is 3.5 km straight, through Plaza de la Revolución 5.5.
 // ============================================================
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -26,30 +28,36 @@ import { RideActiveView } from '@/components/RideActiveView';
 const PICKUP: GeoPoint = { latitude: 23.1352, longitude: -82.3599 }; // El Capitolio
 // The driver, a few meters on: the routes measured from the driver start here.
 const DRIVER_AT: GeoPoint = { latitude: 23.1353, longitude: -82.3598 };
-const PARQUE_CENTRAL: GeoPoint = { latitude: 23.137, longitude: -82.359 };
-const MALECON: GeoPoint = { latitude: 23.1445, longitude: -82.3667 };
-const HOTEL_NACIONAL: GeoPoint = { latitude: 23.1375, longitude: -82.3964 };
+const PLAZA_REVOLUCION: GeoPoint = { latitude: 23.121, longitude: -82.3826 };
+const CATEDRAL: GeoPoint = { latitude: 23.1407, longitude: -82.3505 };
+const UNIVERSIDAD: GeoPoint = { latitude: 23.1367, longitude: -82.3838 };
 const DROPOFF: GeoPoint = { latitude: 23.143, longitude: -82.393 }; // Línea y G
 
-// ── The fake router: a route's length and minutes depend only on how many
-// points it goes through, so a route through the stops is told from a direct
-// one. Pickup → dropoff is 4.4 km and 10 min; each stop adds 1.1 km and 4 min.
-// The direct route answers late, as a slow network might: the screen must not
-// keep it once the stops are known.
+// ── The fake router: a route is the straight lines through its points, and
+// its length is theirs. Its minutes depend only on how many stops it goes
+// through: 10 direct, 4 more per stop. The direct route answers late, as a
+// slow network might: the screen must not keep it once the stops are known.
 const router = vi.hoisted(() => ({
   calls: [] as Array<Array<{ lat: number; lng: number }>>,
+  lengthM: null as null | ((points: Array<{ lat: number; lng: number }>) => number),
   route(points: Array<{ lat: number; lng: number }>) {
     router.calls.push(points);
-    const stops = points.length - 2;
     return {
       coordinates: points.map((p) => [p.lat, p.lng] as [number, number]),
-      distance_m: 4_400 + 1_100 * stops,
-      duration_s: (10 + 4 * stops) * 60,
+      distance_m: router.lengthM!(points),
+      duration_s: (10 + 4 * (points.length - 2)) * 60,
     };
   },
 }));
 vi.mock('@tricigo/utils', async (importOriginal) => {
   const real = await importOriginal<typeof import('@tricigo/utils')>();
+  router.lengthM = (points) => points.slice(1).reduce(
+    (m, p, i) => m + real.haversineDistance(
+      { latitude: points[i]!.lat, longitude: points[i]!.lng },
+      { latitude: p.lat, longitude: p.lng },
+    ),
+    0,
+  );
   return {
     ...real,
     fetchRoute: async (from: { lat: number; lng: number }, to: { lat: number; lng: number }) => {
@@ -196,61 +204,61 @@ const same = (a: { lat: number; lng: number }, b: GeoPoint) => a.lat === b.latit
 
 describe('the ride in progress with stops', () => {
   it('names the stop, puts it on the map and counts it in the distance and the minutes', async () => {
-    await startTrip([stopRow(1, 'Parque Central, Paseo del Prado, Habana', PARQUE_CENTRAL)]);
+    await startTrip([stopRow(1, 'Plaza de la Revolución', PLAZA_REVOLUCION)]);
 
-    await waitFor(() => expect(screenText()).toContain('Parque Central, Paseo del Prado, Habana'), 3000);
+    await waitFor(() => expect(screenText()).toContain('Plaza de la Revolución'), 3000);
     expect(screenText()).toContain('PRÓXIMA PARADA');
     expect(mapStops()).toBe('1');
-    // Through the stop: 5.5 km and 14 min, not the direct 4.4 km and 10 min.
+    // Through the stop: 5.5 km and 14 min, not the direct 3.5 km and 10 min.
     await waitFor(() => expect(screenText()).toContain('5.5 km restantes'), 3000);
     await waitFor(() => expect(screenText()).toContain('~14 min'), 3000);
-    expect(screenText()).not.toContain('4.4 km restantes');
+    expect(screenText()).not.toContain('3.5 km restantes');
 
     // The minutes to the dropoff were asked from the driver through the stop.
     const fromDriver = router.calls.filter((points) => same(points[0]!, DRIVER_AT));
     expect(fromDriver.at(-1)?.map((p) => [p.lat, p.lng])).toEqual([
       [DRIVER_AT.latitude, DRIVER_AT.longitude],
-      [PARQUE_CENTRAL.latitude, PARQUE_CENTRAL.longitude],
+      [PLAZA_REVOLUCION.latitude, PLAZA_REVOLUCION.longitude],
       [DROPOFF.latitude, DROPOFF.longitude],
     ]);
-    await waitFor(() => expect(mapbox.calls.at(-1)).toEqual([{ lat: PARQUE_CENTRAL.latitude, lng: PARQUE_CENTRAL.longitude }]), 3000);
+    await waitFor(() => expect(mapbox.calls.at(-1)).toEqual([{ lat: PLAZA_REVOLUCION.latitude, lng: PLAZA_REVOLUCION.longitude }]), 3000);
   }, 15_000);
 
   it('with two stops and the first one done, the minutes count only the one still ahead', async () => {
     await startTrip([
-      stopRow(1, 'Parque Central, Paseo del Prado, Habana', PARQUE_CENTRAL, { departed: true }),
-      stopRow(2, 'Malecón y Crespo', MALECON),
+      stopRow(1, 'Plaza de la Catedral, Empedrado', CATEDRAL, { departed: true }),
+      stopRow(2, 'Plaza de la Revolución', PLAZA_REVOLUCION),
     ]);
 
-    await waitFor(() => expect(screenText()).toContain('Malecón y Crespo'), 3000);
+    await waitFor(() => expect(screenText()).toContain('Plaza de la Revolución'), 3000);
     expect(screenText()).toContain('PARADA 1 · YA PASÓ');
     expect(screenText()).toContain('PRÓXIMA PARADA');
     expect(mapStops()).toBe('2');
     // One stop ahead: 14 min, not 18.
     await waitFor(() => expect(screenText()).toContain('~14 min'), 3000);
-    await waitFor(() => expect(mapbox.calls.at(-1)).toEqual([{ lat: MALECON.latitude, lng: MALECON.longitude }]), 3000);
+    await waitFor(() => expect(mapbox.calls.at(-1)).toEqual([{ lat: PLAZA_REVOLUCION.latitude, lng: PLAZA_REVOLUCION.longitude }]), 3000);
     const fromDriver = router.calls.filter((points) => same(points[0]!, DRIVER_AT));
     expect(fromDriver.at(-1)?.map((p) => [p.lat, p.lng])).toEqual([
       [DRIVER_AT.latitude, DRIVER_AT.longitude],
-      [MALECON.latitude, MALECON.longitude],
+      [PLAZA_REVOLUCION.latitude, PLAZA_REVOLUCION.longitude],
       [DROPOFF.latitude, DROPOFF.longitude],
     ]);
   }, 15_000);
 
   it('with three stops, lists them all in order and counts them all', async () => {
     await startTrip([
-      stopRow(1, 'Parque Central, Paseo del Prado, Habana', PARQUE_CENTRAL),
-      stopRow(2, 'Malecón y Crespo', MALECON),
-      stopRow(3, 'Hotel Nacional, Calle O esq. 21, Vedado', HOTEL_NACIONAL),
+      stopRow(1, 'Plaza de la Catedral, Empedrado', CATEDRAL),
+      stopRow(2, 'Plaza de la Revolución', PLAZA_REVOLUCION),
+      stopRow(3, 'Universidad de La Habana, Calle L', UNIVERSIDAD),
     ]);
 
-    await waitFor(() => expect(screenText()).toContain('Hotel Nacional, Calle O esq. 21, Vedado'), 3000);
+    await waitFor(() => expect(screenText()).toContain('Universidad de La Habana, Calle L'), 3000);
     const text = screenText();
-    expect(text.indexOf('Parque Central')).toBeLessThan(text.indexOf('Malecón y Crespo'));
-    expect(text.indexOf('Malecón y Crespo')).toBeLessThan(text.indexOf('Hotel Nacional'));
+    expect(text.indexOf('Plaza de la Catedral')).toBeLessThan(text.indexOf('Plaza de la Revolución'));
+    expect(text.indexOf('Plaza de la Revolución')).toBeLessThan(text.indexOf('Universidad de La Habana'));
     expect(mapStops()).toBe('3');
-    // 4.4 + 3 × 1.1 km; 10 + 3 × 4 min.
-    await waitFor(() => expect(screenText()).toContain('7.7 km restantes'), 3000);
+    // 8.0 km through the three stops; 10 + 3 × 4 min.
+    await waitFor(() => expect(screenText()).toContain('8.0 km restantes'), 3000);
     await waitFor(() => expect(screenText()).toContain('~22 min'), 3000);
     // There is no room for a fourth stop.
     expect(screenText()).not.toContain('Agregar parada');
