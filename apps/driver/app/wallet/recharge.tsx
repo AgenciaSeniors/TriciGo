@@ -11,6 +11,7 @@ import { Input } from '@tricigo/ui/Input';
 import { useTranslation } from '@tricigo/i18n';
 import {
   formatCUP,
+  formatTRC,
   getErrorMessage,
   logger,
   computeRechargeFeeUsd,
@@ -200,7 +201,7 @@ export default function RechargeScreen() {
         Toast.show({
           type: 'success',
           text1: t('wallet.recharge_success', { defaultValue: '¡Recarga exitosa!' }),
-          text2: `$${selectedAmount.toFixed(2)} USD → +${result.amountCupCredited.toLocaleString('es-CU')} TC`,
+          text2: `$${selectedAmount.toFixed(2)} USD → +${result.amountCupCredited.toLocaleString('es-CU')} TriciCoin`,
         });
 
         // Fire-and-forget receipt poll. Stops as soon as the PDF row appears.
@@ -273,7 +274,7 @@ export default function RechargeScreen() {
         Toast.show({
           type: 'success',
           text1: t('wallet.recharge_success', { defaultValue: '¡Recarga exitosa!' }),
-          text2: `+${(intent.amount_cup ?? 0).toLocaleString('es-CU')} TC`,
+          text2: `+${(intent.amount_cup ?? 0).toLocaleString('es-CU')} TriciCoin`,
         });
       } else if (intent?.status === 'failed') {
         await clearPendingRecharge();
@@ -362,11 +363,11 @@ export default function RechargeScreen() {
               variant="metric"
               style={{ color: colors.brand.orange, marginBottom: 4 }}
             >
-              +{successView.tcCredited.toLocaleString('es-CU')} TC
+              +{formatTRC(successView.tcCredited)}
             </Text>
             <Text variant="caption" color="tertiary" style={{ textAlign: 'center' }}>
               {t('wallet.recharge_success_hint', {
-                defaultValue: 'Tu crédito de comisión se actualizó.',
+                defaultValue: 'Tu saldo TriciCoin se actualizó.',
               })}
             </Text>
           </View>

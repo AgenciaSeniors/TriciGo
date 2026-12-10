@@ -66,8 +66,10 @@ export function SupportHelpButton({ ride, elapsedSeconds }: SupportHelpButtonPro
     }
   };
 
+  // Sits in SearchingView's fixed action area, above "Cancelar viaje" and as
+  // wide as it (TG-70), so it never scrolls out of reach.
   return (
-    <View className="w-full px-8 mb-4">
+    <View className="w-full mb-3">
       <Button
         title={sent ? t('home.support_help_again') : t('home.support_help_cta')}
         variant="primary"

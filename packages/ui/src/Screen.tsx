@@ -5,7 +5,7 @@ import {
   ScrollView,
   type ViewProps,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 import { useColorScheme } from 'nativewind';
 
 export interface ScreenProps extends ViewProps {
@@ -27,6 +27,12 @@ export interface ScreenProps extends ViewProps {
   bg?: 'white' | 'neutral' | 'dark' | 'mapDark' | 'lightPrimary' | 'cuban';
   /** Add horizontal padding */
   padded?: boolean;
+  /**
+   * Safe-area edges to pad. All four by default. A screen whose content pads
+   * the home indicator itself leaves out 'bottom', so its list runs to the
+   * bottom edge instead of stopping 34 pt above it.
+   */
+  edges?: ReadonlyArray<Edge>;
   /** Optional RefreshControl for pull-to-refresh (requires scroll=true) */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   refreshControl?: React.ReactElement<any>;
@@ -47,6 +53,7 @@ export function Screen({
   bg = 'white',
   padded = true,
   refreshControl,
+  edges,
   className,
   children,
   ...props
@@ -84,7 +91,7 @@ export function Screen({
   }
 
   return (
-    <SafeAreaView className={`flex-1 ${bgClasses[bg]}`}>
+    <SafeAreaView className={`flex-1 ${bgClasses[bg]}`} edges={edges}>
       <StatusBar
         barStyle={resolvedBarStyle}
         backgroundColor={statusBarBg}

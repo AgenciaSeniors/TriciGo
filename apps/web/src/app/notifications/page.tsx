@@ -9,6 +9,8 @@ import type { AppNotification } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { WebEmptyState } from '@/components/WebEmptyState';
 import { cubaTimeZone } from '@tricigo/utils';
+import { supportTicketId } from '@tricigo/utils/supportTicketPush';
+import { redirectToLogin } from '@/lib/loginReturn';
 
 // Keyed by the real notification categories send-push writes to
 // notifications.type (ride, ride_offer, announcement, blog, promo…) PLUS the
@@ -244,7 +246,7 @@ export default function NotificationsPage() {
 
   // Redirect to login if not authenticated
   useEffect(() => {
-    if (!authLoading && !userId) router.replace('/login');
+    if (!authLoading && !userId) redirectToLogin(router);
   }, [authLoading, userId, router]);
 
   // Re-fetch from page 1 whenever userId becomes available or the
@@ -499,7 +501,11 @@ export default function NotificationsPage() {
                   const rid = notif.data && typeof (notif.data as Record<string, unknown>).ride_id === 'string'
                     ? (notif.data as Record<string, string>).ride_id
                     : null;
-                  if ((notif.type as string) === 'chat' && rid) {
+                  // Support answered the person's ticket or changed its status (00732).
+                  const ticketId = supportTicketId(notif.data);
+                  if (ticketId) {
+                    router.push(`/support/${ticketId}`);
+                  } else if ((notif.type as string) === 'chat' && rid) {
                     router.push(`/chat/${rid}`);
                   } else if (rid) {
                     router.push(`/track/${rid}`);
