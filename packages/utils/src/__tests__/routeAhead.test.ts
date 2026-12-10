@@ -72,9 +72,8 @@ describe('the line to draw', () => {
   it('follows the vehicle without jumps, and stays where it was while the vehicle is off the route', () => {
     const along = Array.from({ length: 300 }, (_, i) => xy(i * 3, 0));
     cuts(STRAIGHT, along).forEach((cut, i) => expect(Math.abs(cut - i * 3)).toBeLessThan(1));
-    const [on, off, none, back] = cuts(STRAIGHT, [xy(320, 0), xy(400, 200), null, xy(500, 0)]);
-    expect([on, off, none].map(Math.round)).toEqual([320, 320, 320]);
-    expect(back).toBeCloseTo(500, 0);
+    const seen = cuts(STRAIGHT, [xy(320, 0), xy(400, 200), null, xy(500, 0)]);
+    expect(seen.map(Math.round)).toEqual([320, 320, 320, 500]);
   });
 
   it('a vehicle that turns back has that road ahead again', () => {
