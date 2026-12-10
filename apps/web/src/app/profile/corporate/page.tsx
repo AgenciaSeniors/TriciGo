@@ -3,12 +3,13 @@
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { AppError, getSupabaseClient, corporateService, paymentService, invoiceService } from '@tricigo/api';
 import { getErrorMessage, formatTRC, cubaTimeZone } from '@tricigo/utils';
 import type { CorporateAccount, CorporateEmployeeRole, CorporateEmployeeWithUser, EmployeeReport, CorporateBillingSummary, CorporateRide } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import CorporateRequestForm from './CorporateRequestForm';
+import { redirectToLogin } from '@/lib/loginReturn';
 
 const ALL_SERVICE_TYPES = [
   'triciclo_basico', 'triciclo_premium', 'triciclo_cargo',
@@ -401,7 +402,7 @@ export default function CorporatePage() {
       doc.text('Fecha', 16, startY + 5.5);
       doc.text('Empleado', 50, startY + 5.5);
       doc.text('Teléfono', 110, startY + 5.5);
-      doc.text('Monto TRC', 160, startY + 5.5);
+      doc.text('Monto TriciCoin', 160, startY + 5.5);
 
       // Table rows
       doc.setFont('helvetica', 'normal');
@@ -426,11 +427,11 @@ export default function CorporatePage() {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(10);
       doc.text(`Total viajes: ${data.total_rides}`, 14, rowY);
-      doc.text(`Total: ${Math.round(data.total_trc).toLocaleString('es-CU')} TRC`, 130, rowY);
+      doc.text(`Total: ${Math.round(data.total_trc).toLocaleString('es-CU')} TriciCoin`, 130, rowY);
       if (data.budget_trc > 0) {
         rowY += 7;
         doc.setFont('helvetica', 'normal');
-        doc.text(`Presupuesto mensual: ${Math.round(data.budget_trc).toLocaleString('es-CU')} TRC`, 14, rowY);
+        doc.text(`Presupuesto mensual: ${Math.round(data.budget_trc).toLocaleString('es-CU')} TriciCoin`, 14, rowY);
       }
 
       doc.save(`factura-${data.account_name.replace(/\s/g, '_')}-${data.period.replace(/\s/g, '_')}.pdf`);
@@ -459,7 +460,7 @@ export default function CorporatePage() {
   }
 
   if (!userId) {
-    router.replace('/login');
+    redirectToLogin(router);
     return null;
   }
 
@@ -620,7 +621,7 @@ export default function CorporatePage() {
                       <div style={{ width: `${budgetPercent}%`, background: budgetPercent < 20 ? '#dc2626' : 'var(--primary)', borderRadius: 3 }} />
                     </div>
                     <p style={{ margin: '0.3rem 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                      {Math.round(budgetRemaining).toLocaleString('es-CU')} / {Math.round(acc.monthly_budget_trc).toLocaleString('es-CU')} {t('corporate_remaining', { defaultValue: 'TRC restante' })}
+                      {Math.round(budgetRemaining).toLocaleString('es-CU')} / {Math.round(acc.monthly_budget_trc).toLocaleString('es-CU')} {t('corporate_remaining', { defaultValue: 'TriciCoin restante' })}
                     </p>
                   </div>
                 )}
@@ -631,7 +632,7 @@ export default function CorporatePage() {
                     <p style={labelStyle}>{t('corporate_balance', { defaultValue: 'Balance corporativo' })}</p>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                       <p style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                        {Math.round(corporateBalances[acc.id] ?? 0).toLocaleString('es-CU')} TRC
+                        {formatTRC(corporateBalances[acc.id] ?? 0)}
                       </p>
                       <button
                         onClick={() => setRechargeAccountId(rechargeAccountId === acc.id ? null : acc.id)}
@@ -758,7 +759,7 @@ export default function CorporatePage() {
                     {acc.per_ride_cap_trc > 0 && (
                       <div style={{ marginBottom: '0.75rem' }}>
                         <p style={labelStyle}>{t('corporate_per_ride', { defaultValue: 'Máximo por viaje' })}</p>
-                        <p style={{ margin: '0.2rem 0 0', fontSize: '0.9rem', color: 'var(--text-primary)' }}>{Math.round(acc.per_ride_cap_trc).toLocaleString('es-CU')} TRC</p>
+                        <p style={{ margin: '0.2rem 0 0', fontSize: '0.9rem', color: 'var(--text-primary)' }}>{Math.round(acc.per_ride_cap_trc).toLocaleString('es-CU')} TriciCoin</p>
                       </div>
                     )}
                     {acc.allowed_service_types.length > 0 && (
@@ -817,7 +818,7 @@ export default function CorporatePage() {
 
                     {/* Monthly budget */}
                     <div style={{ marginBottom: '1rem' }}>
-                      <label style={labelStyle}>{t('corporate_monthly_budget', { defaultValue: 'Presupuesto mensual (TRC)' })}</label>
+                      <label style={labelStyle}>{t('corporate_monthly_budget', { defaultValue: 'Presupuesto mensual (TriciCoin)' })}</label>
                       <input
                         type="number"
                         min={0}
@@ -833,7 +834,7 @@ export default function CorporatePage() {
 
                     {/* Per-ride cap */}
                     <div style={{ marginBottom: '1rem' }}>
-                      <label style={labelStyle}>{t('corporate_ride_cap', { defaultValue: 'Tope por viaje (TRC)' })}</label>
+                      <label style={labelStyle}>{t('corporate_ride_cap', { defaultValue: 'Tope por viaje (TriciCoin)' })}</label>
                       <input
                         type="number"
                         min={0}

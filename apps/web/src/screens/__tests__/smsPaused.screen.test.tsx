@@ -57,6 +57,8 @@ import LoginPage from '@/app/login/page';
 import VerifyPhonePage from '@/app/verify-phone/page';
 
 const PHONE_FIELD = '+53 5XXXXXXX o 6XXXXXXX';
+// +53 is outside the field of /verify-phone (TG-130).
+const VERIFY_FIELD = '5XXXXXXX o 6XXXXXXX';
 const SEND = 'Enviar código';
 const RESEND = 'Reenviar código';
 
@@ -134,7 +136,7 @@ describe('web /verify-phone while login-code SMS are paused', () => {
     backend.onFunction('send-sms-otp', () => smsPausedResponse());
     await renderScreen(VerifyPhonePage);
 
-    await typeInto(getField(PHONE_FIELD), '+5350000001');
+    await typeInto(getField(VERIFY_FIELD), '50000001');
     await press(getButton(SEND));
 
     expect(backend.calls('send-sms-otp')[0]!.body).toEqual({ phone: '+5350000001' });
@@ -145,7 +147,7 @@ describe('web /verify-phone while login-code SMS are paused', () => {
   it('the resend says the resend is paused', async () => {
     backend.onFunction('send-sms-otp', () => smsSentResponse());
     await renderScreen(VerifyPhonePage);
-    await typeInto(getField(PHONE_FIELD), '+5350000001');
+    await typeInto(getField(VERIFY_FIELD), '50000001');
     await press(getButton(SEND));
     await advance(60_000);
 

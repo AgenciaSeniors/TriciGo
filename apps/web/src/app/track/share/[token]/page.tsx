@@ -4,12 +4,15 @@ import { useEffect, useState, useCallback, useMemo } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { rideService, deliveryService, getSupabaseClient } from '@tricigo/api';
 import type { PublicDeliveryView } from '@tricigo/api';
 import type { SharedRideView, RideStatus } from '@tricigo/types';
 import { rideDriverMarkerType } from '@tricigo/utils';
+import { shareOrCopy } from '@/lib/rideShare';
+import { TrackPanel } from '../../TrackPanel';
 import '../../[id]/track.css';
+import { useShownAddress } from '@/lib/useShownAddress';
 
 const TrackingMap = dynamic(() => import('../../TrackingMap'), { ssr: false });
 
@@ -22,9 +25,6 @@ const IconX = () => (
 );
 const IconStar = ({ filled }: { filled: boolean }) => (
   <svg width="13" height="13" viewBox="0 0 24 24" fill={filled ? '#F59E0B' : 'none'} stroke={filled ? '#F59E0B' : '#d1d5db'} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" /></svg>
-);
-const IconClock = () => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></svg>
 );
 const IconShare = () => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></svg>
@@ -86,9 +86,13 @@ function StatusStepper({ steps, currentIdx }: { steps: { key: string; label: str
   );
 }
 
+/** A ride in one of these is over: its link says so and shows nothing else. */
+const ENDED_STATUSES: readonly string[] = ['completed', 'canceled', 'disputed'];
+
 /* ── Main Page ── */
 export default function SharedTrackingPage() {
   const { t } = useTranslation('web');
+  const { shownAddress } = useShownAddress();
   const params = useParams();
   const token = params.token as string;
   const [ride, setRide] = useState<SharedRideView | null>(null);
@@ -156,8 +160,7 @@ export default function SharedTrackingPage() {
   // once the ride reaches a terminal state.
   useEffect(() => {
     if (!ride) return;
-    const isTerminalStatus = (s: string) =>
-      ['completed', 'canceled', 'disputed'].includes(s);
+    const isTerminalStatus = (s: string) => ENDED_STATUSES.includes(s);
     if (isTerminalStatus(ride.status)) return;
 
     let cancelled = false;
@@ -202,6 +205,7 @@ export default function SharedTrackingPage() {
       <div className="track-page" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <div style={{ textAlign: 'center' }}>
           <div style={{ width: 40, height: 40, border: '3px solid var(--border)', borderTopColor: 'var(--primary)', borderRadius: '50%', animation: 'spin 0.6s linear infinite', margin: '0 auto 16px' }} />
+          <h1 className="sr-only">{t('track.title', { defaultValue: 'Seguimiento de viaje' })}</h1>
           <p style={{ color: 'var(--text-tertiary)', fontSize: 'var(--text-sm)' }}>{t('track.loading', { defaultValue: 'Cargando viaje...' })}</p>
         </div>
       </div>
@@ -215,43 +219,48 @@ export default function SharedTrackingPage() {
         <div style={{ width: 56, height: 56, borderRadius: '50%', background: 'rgba(239,68,68,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <IconX />
         </div>
+        <h1 className="sr-only">{t('track.title', { defaultValue: 'Seguimiento de viaje' })}</h1>
         <p style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>{error ?? t('track.not_found', { defaultValue: 'Viaje no encontrado' })}</p>
         <Link href="/" className="track-back-link">{t('track.back_home', { defaultValue: 'Ir a TriciGo' })}</Link>
       </div>
     );
   }
 
+  /* ── The ride is over (TG-131): no route, no driver and nothing left to share ── */
+  if (ENDED_STATUSES.includes(ride.status)) {
+    const detail = ride.status === 'canceled' ? t('track.trip_ended_canceled')
+      : ride.status !== 'completed' ? null
+      : delivery ? t('track.trip_ended_delivery')
+      : t('track.trip_ended_completed');
+    return (
+      <div className="track-page" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24, textAlign: 'center' }}>
+        <h1 className="track-panel-title">{t('track.trip_ended')}</h1>
+        {detail && <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>{detail}</p>}
+        <Link href="/" className="track-back-link">{t('track.go_tricigo')}</Link>
+      </div>
+    );
+  }
+
   const currentStepIdx = statusSteps.findIndex((s) => s.key === ride.status);
-  const isCanceled = ride.status === 'canceled';
-  const isCompleted = ride.status === 'completed';
-  const isTerminal = isCanceled || isCompleted || ride.status === 'disputed';
 
   const pickupLat = ride.pickup_location?.latitude ?? 0;
   const pickupLng = ride.pickup_location?.longitude ?? 0;
   const dropoffLat = ride.dropoff_location?.latitude ?? 0;
   const dropoffLng = ride.dropoff_location?.longitude ?? 0;
 
-  const statusBadgeClass = isCanceled ? 'track-status-badge--canceled'
-    : ride.status === 'completed' ? 'track-status-badge--completed'
-    : ride.status === 'searching' ? 'track-status-badge--searching'
+  const statusBadgeClass = ride.status === 'searching' ? 'track-status-badge--searching'
     : 'track-status-badge--active';
 
-  const statusLabel = isCanceled ? t('track.canceled', { defaultValue: 'Cancelado' })
-    : ride.status === 'completed' ? t('track.step_completed', { defaultValue: 'Completado' })
-    : ride.status === 'arrived_at_destination' ? t('track.step_at_destination', { defaultValue: 'En destino' })
+  const statusLabel = ride.status === 'arrived_at_destination' ? t('track.step_at_destination', { defaultValue: 'En destino' })
     : ride.status === 'searching' ? t('track.step_searching', { defaultValue: 'Buscando' })
     : t('track.step_in_progress', { defaultValue: 'En curso' });
 
   const shareUrl = typeof window !== 'undefined' ? window.location.href : '';
 
   const handleShare = async () => {
-    if (navigator.share) {
-      await navigator.share({ title: 'TriciGo — Seguimiento', url: shareUrl });
-    } else {
-      await navigator.clipboard.writeText(shareUrl);
-      setShareCopied(true);
-      setTimeout(() => setShareCopied(false), 2000);
-    }
+    if ((await shareOrCopy({ title: 'TriciGo', text: shareUrl })) !== 'copied') return;
+    setShareCopied(true);
+    setTimeout(() => setShareCopied(false), 2000);
   };
 
   return (
@@ -272,18 +281,10 @@ export default function SharedTrackingPage() {
             rideStatus={ride.status}
             style={{ width: '100%', height: '100%', borderRadius: 0 }}
           />
-
-          {/* ETA Badge */}
-          {!isTerminal && ride.estimated_duration_s > 0 && (
-            <div className="track-eta-badge">
-              <IconClock />
-              <span>~{Math.ceil(ride.estimated_duration_s / 60)} min</span>
-            </div>
-          )}
         </div>
 
         {/* ═══ RIGHT: Info Panel ═══ */}
-        <div className="track-panel">
+        <TrackPanel>
           {/* Shared branding */}
           <div style={{ textAlign: 'center', paddingBottom: 4 }}>
             <h2 style={{ fontSize: 'var(--text-lg)', fontWeight: 800, margin: 0 }}>
@@ -304,17 +305,9 @@ export default function SharedTrackingPage() {
             <span className={`track-status-badge ${statusBadgeClass}`}>{statusLabel}</span>
           </div>
 
-          {/* Status Stepper or Canceled */}
-          {isCanceled ? (
-            <div className="track-canceled-card track-card">
-              <div className="track-canceled-icon"><IconX /></div>
-              <div className="track-canceled-title">{t('track.canceled', { defaultValue: 'Viaje cancelado' })}</div>
-            </div>
-          ) : (
-            <div className="track-card">
-              <StatusStepper steps={statusSteps} currentIdx={currentStepIdx} />
-            </div>
-          )}
+          <div className="track-card">
+            <StatusStepper steps={statusSteps} currentIdx={currentStepIdx} />
+          </div>
 
           {/* Route Card — exact pickup / dropoff addresses */}
           <div className="track-card">
@@ -328,13 +321,13 @@ export default function SharedTrackingPage() {
                 <div>
                   <div className="track-route-label">{t('track.from', { defaultValue: 'Origen' })}</div>
                   <div className="track-route-address">
-                    {ride.pickup_address || t('track.pickup_point', { defaultValue: 'Punto de recogida' })}
+                    {shownAddress(ride.pickup_address) || t('track.pickup_point', { defaultValue: 'Punto de recogida' })}
                   </div>
                 </div>
                 <div>
                   <div className="track-route-label">{t('track.to', { defaultValue: 'Destino' })}</div>
                   <div className="track-route-address">
-                    {ride.dropoff_address || t('track.dropoff_point', { defaultValue: 'Punto de destino' })}
+                    {shownAddress(ride.dropoff_address) || t('track.dropoff_point', { defaultValue: 'Punto de destino' })}
                   </div>
                 </div>
               </div>
@@ -423,12 +416,12 @@ export default function SharedTrackingPage() {
             </div>
           )}
 
-          {/* ETA Card — estimated duration (no fare for privacy) */}
-          {!isTerminal && ride.estimated_duration_s > 0 && (
+          {/* How long the ride takes, not when the driver arrives (no fare for privacy) */}
+          {ride.estimated_duration_s > 0 && (
             <div className="track-card">
               <div className="track-fare">
                 <span className="track-fare-label">
-                  {t('track.estimated_time', { defaultValue: 'Tiempo estimado' })}
+                  {t('track.trip_duration_label')}
                 </span>
                 <span className="track-fare-amount">
                   ~{Math.ceil(ride.estimated_duration_s / 60)} min
@@ -455,19 +448,17 @@ export default function SharedTrackingPage() {
           </div>
 
           {/* Live indicator */}
-          {!isTerminal && (
-            <div className="track-live">
-              <div className="track-live-dot" />
-              {t('track.live_updates', { defaultValue: 'Actualización en tiempo real' })}
-            </div>
-          )}
+          <div className="track-live">
+            <div className="track-live-dot" />
+            {t('track.live_updates', { defaultValue: 'Actualización en tiempo real' })}
+          </div>
 
           {/* Powered-by footer */}
           <div className="track-powered-by">
             <span>Powered by</span>
             <span className="track-powered-logo">Trici<span>Go</span></span>
           </div>
-        </div>
+        </TrackPanel>
       </div>
     </div>
   );

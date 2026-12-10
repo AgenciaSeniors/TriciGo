@@ -56,15 +56,19 @@ export function ChatInput({ onSend, onQuickReply, quickReplies = [], placeholder
             <Pressable
               key={reply.id}
               onPress={() => handleQuickReply(reply)}
-              style={({ pressed }) => [
-                styles.quickReplyPill,
-                isDark ? styles.quickReplyPillDark : styles.quickReplyPillLight,
-                pressed && { opacity: 0.7 },
-              ]}
+              style={[styles.quickReplyPill, isDark ? styles.quickReplyPillDark : styles.quickReplyPillLight]}
             >
-              <Text style={[styles.quickReplyText, isDark ? styles.quickReplyTextDark : styles.quickReplyTextLight]}>
-                {reply.text}
-              </Text>
+              {({ pressed }) => (
+                <Text
+                  style={[
+                    styles.quickReplyText,
+                    isDark ? styles.quickReplyTextDark : styles.quickReplyTextLight,
+                    pressed && { opacity: 0.7 },
+                  ]}
+                >
+                  {reply.text}
+                </Text>
+              )}
             </Pressable>
           ))}
         </ScrollView>

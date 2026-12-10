@@ -1,10 +1,10 @@
 import React, { useEffect, useRef } from 'react';
-import { Pressable, Animated, StyleSheet } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Pressable, Animated, StyleSheet, Image, View } from 'react-native';
 import { Text } from '@tricigo/ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
-import { getDestinationApproachingMessage, getDriverApproachingMessage } from '@/hooks/useProximityAlert';
+import { getDestinationApproachingMessage, getDriverApproachingBannerMessage } from '@/hooks/useProximityAlert';
+import { vehicleSelectionImages } from '@/utils/vehicleImages';
 
 interface ProximityBannerProps {
   /** Type of proximity alert */
@@ -13,8 +13,10 @@ interface ProximityBannerProps {
   driverName?: string | null;
   /** A delivery: the dropoff banner talks about the package (QA R9-05). */
   isDelivery?: boolean;
-  /** Current ETA in minutes */
+  /** Current ETA in minutes, from the same source as the rest of the screen */
   etaMinutes: number;
+  /** The ride's service type: the pickup banner shows that vehicle, not always a car (TG-71). */
+  serviceType?: string | null;
   /** Called when banner is dismissed (tap or auto) */
   onDismiss: () => void;
 }
@@ -29,20 +31,25 @@ const ICONS = {
   dropoff: 'location-outline' as const,
 };
 
+/** What the banner takes of the map's bottom edge, with its margins. */
+export const PROXIMITY_BANNER_HEIGHT = 90;
+
 /**
- * Animated proximity banner that slides in from the top.
+ * Animated proximity banner, on the bottom edge of the map it is rendered in.
  * Shows when driver is ~2 minutes from pickup or destination.
+ *
+ * Over the top of the screen it covered SOS for the ~15 s it is up, and a tap
+ * there closed the banner (TG-150). The driver is at the centre of the map.
  */
-export function ProximityBanner({ type, driverName, etaMinutes, onDismiss, isDelivery = false }: ProximityBannerProps) {
+export function ProximityBanner({ type, driverName, etaMinutes, onDismiss, isDelivery = false, serviceType = null }: ProximityBannerProps) {
   const { t } = useTranslation('rider');
-  const insets = useSafeAreaInsets();
-  const slideAnim = useRef(new Animated.Value(-100)).current;
+  const slideAnim = useRef(new Animated.Value(60)).current;
   const opacityAnim = useRef(new Animated.Value(0)).current;
   const onDismissRef = useRef(onDismiss);
   onDismissRef.current = onDismiss;
 
   useEffect(() => {
-    // Slide in + fade in
+    // Slide up + fade in
     Animated.parallel([
       Animated.spring(slideAnim, {
         toValue: 0,
@@ -71,18 +78,24 @@ export function ProximityBanner({ type, driverName, etaMinutes, onDismiss, isDel
     ? t('ride.driver_approaching_title', { defaultValue: 'Driver nearby' })
     : t(dropoffMessage.title, { defaultValue: 'Arriving at destination' });
 
-  const pickupMessage = getDriverApproachingMessage(driverName);
+  // No minutes in the body: the badge carries the one live figure (TG-71).
+  const pickupMessage = getDriverApproachingBannerMessage(driverName);
   const body = type === 'pickup'
     ? t(pickupMessage.key, pickupMessage.options)
-    : t(dropoffMessage.body, { defaultValue: "You're ~2 minutes from your destination" });
+    : t(dropoffMessage.bannerBody, { defaultValue: "You're almost at your destination" });
 
   const bgColor = COLORS[type];
   const icon = ICONS[type];
+  // Own keys only: a plain lookup would hand back Object.prototype members.
+  const vehicleImage = type === 'pickup' && serviceType
+    && Object.prototype.hasOwnProperty.call(vehicleSelectionImages, serviceType)
+    ? vehicleSelectionImages[serviceType as keyof typeof vehicleSelectionImages]
+    : undefined;
 
   return (
     <Pressable
       onPress={handleDismiss}
-      style={[styles.wrapper, { paddingTop: insets.top + 8 }]}
+      style={styles.wrapper}
       accessibilityRole="alert"
       accessibilityLiveRegion="polite"
     >
@@ -96,7 +109,18 @@ export function ProximityBanner({ type, driverName, etaMinutes, onDismiss, isDel
           },
         ]}
       >
-        <Ionicons name={icon} size={22} color="#fff" style={styles.icon} />
+        {vehicleImage ? (
+          <View style={[styles.icon, styles.vehicleCircle]}>
+            <Image
+              source={vehicleImage}
+              style={styles.vehicleImage}
+              resizeMode="contain"
+              testID={`proximity-banner-vehicle-${serviceType}`}
+            />
+          </View>
+        ) : (
+          <Ionicons name={icon} size={22} color="#fff" style={styles.icon} />
+        )}
         <Animated.View style={styles.textContainer}>
           <Text style={styles.title}>{title}</Text>
           <Text style={styles.body} numberOfLines={1}>{body}</Text>
@@ -110,12 +134,11 @@ export function ProximityBanner({ type, driverName, etaMinutes, onDismiss, isDel
 const styles = StyleSheet.create({
   wrapper: {
     position: 'absolute',
-    top: 0,
+    bottom: 0,
     left: 0,
     right: 0,
     zIndex: 99,
-    paddingHorizontal: 16,
-    paddingTop: 8,
+    padding: 10,
   },
   banner: {
     flexDirection: 'row',
@@ -131,6 +154,18 @@ const styles = StyleSheet.create({
   },
   icon: {
     marginRight: 12,
+  },
+  vehicleCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#fff',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  vehicleImage: {
+    width: 28,
+    height: 28,
   },
   textContainer: {
     flex: 1,

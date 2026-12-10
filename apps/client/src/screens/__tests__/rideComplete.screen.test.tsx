@@ -1,0 +1,120 @@
+// ============================================================
+// "Listo" at the end of the ride is never cut (TG-71).
+//
+// Seen on 6-12: the button showed cut in half with a 34 pt band of background
+// under it. The home tab's Screen padded the iPhone's home indicator, so the
+// list stopped 34 pt above the bottom edge. Now the ride flows leave that edge
+// to their content, which ends with the inset plus a margin.
+//
+// jsdom does not lay anything out, so this checks the structure that decides
+// it: the Screen's safe area has no bottom edge, and the content under "Listo"
+// pads the inset. The home screen renders for real against a fake backend; the
+// safe area reports an iPhone's insets.
+// ============================================================
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getButton, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { useAuthStore } from '@/stores/auth.store';
+import { useRideStore } from '@/stores/ride.store';
+import { RIDE_PANEL_END_MARGIN } from '@/lib/rideFlowLayout';
+import HomeScreen from '../../../app/(tabs)/index';
+
+const HOME_INDICATOR = 34;
+
+vi.mock('react-native-safe-area-context', async () => {
+  const { createElement } = await import('react');
+  const { View } = await import('react-native');
+  const insets = { top: 47, right: 0, bottom: 34, left: 0 };
+  const frame = { x: 0, y: 0, width: 393, height: 852 };
+  return {
+    useSafeAreaInsets: () => insets,
+    useSafeAreaFrame: () => frame,
+    // Names the edges it pads, so the test can read them.
+    SafeAreaView: ({ children, style, edges }: { children?: unknown; style?: unknown; edges?: string[] }) =>
+      createElement(View, { style, dataSet: { safeEdges: edges ? edges.join(',') : 'all' } } as never, children as never),
+    SafeAreaProvider: ({ children }: { children?: unknown }) => children ?? null,
+    initialWindowMetrics: { insets, frame },
+  };
+});
+vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
+vi.mock('@/components/WebMapView', () => ({ WebMapView: () => null, default: () => null }));
+
+const RIDER = {
+  id: '11111111-1111-4111-8111-111111111111',
+  phone: '+5350000001',
+  full_name: 'Pasajera Prueba',
+  role: 'customer',
+  level: 'bronce',
+  is_active: true,
+  email: null,
+  avatar_url: null,
+} as const;
+
+const COMPLETED_RIDE = {
+  id: '44444444-4444-4444-8444-444444444444',
+  customer_id: RIDER.id,
+  driver_id: '55555555-5555-4555-8555-555555555555',
+  service_type: 'moto_standard',
+  status: 'completed',
+  payment_method: 'cash',
+  ride_mode: 'passenger',
+  pickup_location: { latitude: 23.1357, longitude: -82.3597 },
+  pickup_address: 'El Capitolio, Prado',
+  dropoff_location: { latitude: 23.1434, longitude: -82.3808 },
+  dropoff_address: 'Hotel Nacional, Calle O',
+  estimated_fare_cup: 1544,
+  estimated_distance_m: 4700,
+  estimated_duration_s: 780,
+  final_fare_cup: 1544,
+  actual_distance_m: 4700,
+  actual_duration_s: 780,
+  scheduled_at: null,
+  is_scheduled: false,
+  accepted_at: new Date().toISOString(),
+  driver_arrived_at: null,
+  pickup_at: null,
+  arrived_at_destination_at: null,
+  completed_at: new Date().toISOString(),
+  canceled_at: null,
+  canceled_by: null,
+  cancellation_reason: null,
+  cancellation_reason_code: null,
+  cancellation_fee_cup: 0,
+  cancellation_fee_trc: 0,
+  share_token: null,
+  created_at: new Date().toISOString(),
+};
+
+let backend: FakeSupabase;
+
+beforeEach(async () => {
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/rpc/', () => json(null));
+  await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
+  useRideStore.getState().resetAll();
+  useAuthStore.getState().setUser(RIDER as never);
+  await backend.signIn(RIDER);
+  useRideStore.getState().setActiveRide(COMPLETED_RIDE as never);
+  useRideStore.getState().setFlowStep('completed');
+});
+
+describe('end of the ride', () => {
+  it('runs the list to the bottom edge and ends it under "Listo" with the inset plus a margin', async () => {
+    await renderScreen(HomeScreen);
+    const done = await waitFor(() => getButton('Listo'));
+
+    // The Screen around the completed ride pads the top and sides, not the bottom.
+    const content = document.querySelector('[data-testid="ride-complete-content"]') as HTMLElement;
+    expect(content).not.toBeNull();
+    const safeArea = content.closest('[data-safe-edges]') as HTMLElement;
+    expect(safeArea).not.toBeNull();
+    expect(safeArea.getAttribute('data-safe-edges')).toBe('top,left,right');
+
+    // "Listo" is inside that content, and the content pads the home indicator.
+    expect(content.contains(done)).toBe(true);
+    expect(getComputedStyle(content).paddingBottom).toBe(`${HOME_INDICATOR + RIDE_PANEL_END_MARGIN}px`);
+  });
+});

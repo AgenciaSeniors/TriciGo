@@ -1,0 +1,159 @@
+// ============================================================
+// The routes of the live trip survive a change of theme (TG-125).
+//
+// A new theme is a new map style, and while it downloads the map has no sources.
+// A route that arrives in that moment, or one that ends, has to be right when
+// the style is there: the first live route was lost, and the driver's way to the
+// pickup came back after the trip had started.
+//
+// The real component and lib/mapAppearance, with a map whose styles load when
+// the test says so and routes that answer when the test says so.
+// ============================================================
+
+import { act, useState } from 'react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { renderScreen } from '@tricigo/screen-test/dom';
+
+type Data = { type: string; features?: unknown[]; geometry?: { coordinates: number[][] } };
+type Source = { type: string; data: Data };
+type Layer = { id: string; source?: string };
+
+const fake = vi.hoisted(() => ({
+  sources: {} as Record<string, Source>,
+  layers: [] as Layer[],
+  handlers: [] as [string, () => void][],
+  requests: [] as { from: { lat: number; lng: number }; to: { lat: number; lng: number }; answer: (r: unknown) => void }[],
+}));
+
+vi.mock('mapbox-gl/dist/mapbox-gl.css', () => ({}));
+vi.mock('@/config/mapbox', () => ({ MAPBOX_TOKEN: 'pk.test', HAS_MAPBOX_TOKEN: true }));
+vi.mock('@tricigo/utils', async (original) => ({
+  ...(await original<typeof import('@tricigo/utils')>()),
+  fetchRoute: (from: never, to: never) => new Promise((answer) => { fake.requests.push({ from, to, answer }); }),
+}));
+vi.mock('mapbox-gl', () => {
+  class FakeMap {
+    addControl() {}
+    remove() {}
+    fitBounds() {}
+    on(event: string, fn: () => void) { fake.handlers.push([event, fn]); }
+    off(event: string, fn: () => void) { fake.handlers = fake.handlers.filter(([e, f]) => e !== event || f !== fn); }
+    getStyle() { return { sources: { ...fake.sources }, layers: [...fake.layers] }; }
+    addSource(id: string, source: Source) { fake.sources[id] = { ...source }; }
+    addLayer(layer: Layer) { fake.layers.push(layer); }
+    getLayer(id: string) { return fake.layers.find((l) => l.id === id); }
+    getSource(id: string) {
+      const source = fake.sources[id];
+      return source && { setData: (data: Data) => { source.data = data; } };
+    }
+    setStyle() { fake.sources = {}; fake.layers = []; }
+  }
+  class Marker {
+    private at = { lng: 0, lat: 0 };
+    setLngLat([lng, lat]: [number, number]) { this.at = { lng, lat }; return this; }
+    getLngLat() { return this.at; }
+    setRotation() { return this; }
+    getRotation() { return 0; }
+    addTo() { return this; }
+    remove() {}
+  }
+  class Control {}
+  class LngLatBounds { extend() { return this; } }
+  return { default: { accessToken: '', Map: FakeMap, Marker, NavigationControl: Control, AttributionControl: Control, LngLatBounds } };
+});
+
+import TrackingMap from '@/app/track/TrackingMap';
+import { setThemePreference } from '@/lib/webTheme';
+
+const PICKUP = { lat: 23.1352, lng: -82.3597 };
+const DROPOFF = { lat: 23.1436, lng: -82.3815 };
+const DRIVER = { lat: 23.125, lng: -82.35 };
+
+let setStatus: (status: string) => void;
+
+function Trip({ status }: { status: string }) {
+  const [rideStatus, set] = useState(status);
+  setStatus = set;
+  return (
+    <TrackingMap
+      pickupLat={PICKUP.lat} pickupLng={PICKUP.lng} dropoffLat={DROPOFF.lat} dropoffLng={DROPOFF.lng}
+      driverLat={DRIVER.lat} driverLng={DRIVER.lng} rideStatus={rideStatus}
+    />
+  );
+}
+
+const fire = (event: string) => act(async () => { for (const [e, fn] of [...fake.handlers]) if (e === event) fn(); });
+const changeTheme = () => act(async () => setThemePreference('dark'));
+const requestTo = (to: { lat: number; lng: number }, from: { lat: number; lng: number }) =>
+  fake.requests.filter((r) => r.to.lat === to.lat && r.from.lat === from.lat);
+const answer = (request: (typeof fake.requests)[number] | undefined, middle: [number, number]) => act(async () => {
+  request!.answer({ coordinates: [[request!.from.lat, request!.from.lng], middle, [request!.to.lat, request!.to.lng]], distance_m: 3000, duration_s: 600 });
+});
+/** The points of a source on the map, as [lng, lat]; [] when it is empty. */
+const drawn = (id: string) => fake.sources[id]!.data.geometry?.coordinates ?? [];
+
+async function openTrip(status: string) {
+  await renderScreen(() => <Trip status={status} />);
+  await fire('style.load');
+  await fire('load');
+}
+
+beforeEach(() => {
+  fake.sources = {};
+  fake.layers = [];
+  fake.handlers = [];
+  fake.requests = [];
+  setThemePreference('light');
+  // jsdom has no layout, and the map waits for a container with a size.
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(390);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(400);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  setThemePreference('system');
+});
+
+it('the first live route that arrives while the style downloads is drawn with it', async () => {
+  await openTrip('in_progress');
+  const [live] = requestTo(DROPOFF, DRIVER);
+  await changeTheme();
+  expect(fake.sources).toEqual({});
+  await answer(live, [23.13, -82.36]);
+  await fire('style.load');
+  expect(drawn('route')).toContainEqual([-82.36, 23.13]);
+  expect(fake.layers.map((l) => l.id)).toEqual(expect.arrayContaining(['route-shadow', 'route-line', 'approach-route-line']));
+  // It was kept, not asked for again.
+  expect(fake.requests).toHaveLength(1);
+});
+
+it("the driver's way to the pickup does not come back if the trip started meanwhile", async () => {
+  await openTrip('accepted');
+  await answer(requestTo(PICKUP, DRIVER)[0], [23.13, -82.355]);
+  expect(drawn('approach-route')).toHaveLength(3);
+  await changeTheme();
+  await act(async () => setStatus('in_progress'));
+  await fire('style.load');
+  expect(drawn('approach-route')).toEqual([]);
+});
+
+it('the way to the pickup and the trip that arrive while the style downloads are drawn with it', async () => {
+  await openTrip('accepted');
+  await changeTheme();
+  await answer(requestTo(PICKUP, DRIVER)[0], [23.13, -82.355]);
+  await answer(requestTo(DROPOFF, PICKUP)[0], [23.14, -82.37]);
+  await fire('style.load');
+  expect(drawn('approach-route')).toContainEqual([-82.355, 23.13]);
+  expect(drawn('route')).toContainEqual([-82.37, 23.14]);
+  expect(fake.requests).toHaveLength(2);
+});
+
+it('routes already drawn stay after the change', async () => {
+  await openTrip('accepted');
+  await answer(requestTo(PICKUP, DRIVER)[0], [23.13, -82.355]);
+  await answer(requestTo(DROPOFF, PICKUP)[0], [23.14, -82.37]);
+  await changeTheme();
+  await fire('style.load');
+  expect(drawn('approach-route')).toContainEqual([-82.355, 23.13]);
+  expect(drawn('route')).toContainEqual([-82.37, 23.14]);
+});
