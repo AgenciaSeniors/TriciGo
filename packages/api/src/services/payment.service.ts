@@ -109,7 +109,7 @@ export const paymentService = {
       if (!error) return RECHARGE_RESULTS.find((r) => r === data) ?? null;
       if (error.code !== 'PGRST202') return null;
       // 00736 is not applied yet: the owner, signed in, can still read the row.
-      // A decline is never final here, because only the server's clock says so.
+      // A decline is never final here: whether NETOPIA ended it is in a column that 00736 adds.
       const status = (await this.getPaymentIntent(intentId))?.status;
       if (status === 'completed') return 'credited';
       if (status === 'failed') return 'confirming';
