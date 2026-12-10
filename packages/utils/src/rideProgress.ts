@@ -278,6 +278,8 @@ export interface TripProgressEstimate {
    * when it was fetched, so the trip's share of it is mostly still ahead.
    */
   routeFraction: number | null;
+  /** Length of that route in meters, or null without one. */
+  routeLengthM: number | null;
 }
 
 /**
@@ -311,8 +313,8 @@ export function estimateTripProgress(input: TripProgressInput): TripProgressEsti
   let remainingM: number | null = null;
   let measuredOn: TripProgressSource = 'route';
   let routeFraction: number | null = null;
-  if (route) {
-    const lengthM = polylineLengthM(route);
+  const lengthM = route ? polylineLengthM(route) : null;
+  if (route && lengthM != null) {
     const routeStops = input.routeStops;
     const visitsStops = !routeStops || routeVisitsStops(routeStops, stops);
     const alongM = Math.min(lengthM, Math.max(0, metersAlongRoute(driver, route, visitsStops ? routeStops ?? [] : [], stops)));
@@ -329,5 +331,5 @@ export function estimateTripProgress(input: TripProgressInput): TripProgressEsti
     ? plannedDistanceM
     : polylineLengthM(plannedRoute);
   const fraction = total > 0 ? Math.min(1, Math.max(0, 1 - remainingM / total)) : null;
-  return { remainingM, fraction, measuredOn, routeFraction };
+  return { remainingM, fraction, measuredOn, routeFraction, routeLengthM: lengthM };
 }

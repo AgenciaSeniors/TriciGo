@@ -80,6 +80,13 @@ function sameProgress(prev: ProgressState, next: ProgressState): ProgressState {
 }
 
 /**
+ * How far back along the route a position may put the driver and still be GPS
+ * noise, which the bar does not follow. Further back, what was wrong is the
+ * position before (one fix next to a later part of the route): it is dropped.
+ */
+const GPS_NOISE_M = 100;
+
+/**
  * The bar's high-water mark. It holds for one trip as the screen knows it (the
  * same planned length and pending stops) and only on the route it was measured
  * on: a new route is measured again, whatever the one before said.
@@ -89,9 +96,11 @@ interface BarMark {
   /** The route the mark was measured on; null when it is a guess. */
   route: GeoPoint[] | null;
   percent: number;
+  /** Meters that were left when it was measured. */
+  leftM: number;
 }
 
-const NO_MARK: Readonly<BarMark> = { trip: null, route: null, percent: 0 };
+const NO_MARK: Readonly<BarMark> = { trip: null, route: null, percent: 0, leftM: 0 };
 
 function tripKey(totalDistanceM: number | null, pendingStops: GeoPoint[] | null): string {
   const stops = (pendingStops ?? []).map((p) => `${p.latitude},${p.longitude}`).join('|');
@@ -103,7 +112,8 @@ function tripKey(totalDistanceM: number | null, pendingStops: GeoPoint[] | null)
  * the distance left, measured on the route ahead of the driver (TG-71). The
  * distance left is what the position says.
  *
- * While the driver follows one route the share never goes back (GPS noise).
+ * While the driver follows one route the share does not go back with GPS noise
+ * (`GPS_NOISE_M`).
  * That mark does not outlive its route: when another one answers, the share is
  * measured on it from scratch, so on a detour it can go down, as the distance
  * left goes up. Holding it across routes kept any wrong measure for the rest
@@ -170,17 +180,19 @@ export function useTripProgress({
     const measuredRoute = estimate.measuredOn === 'route' ? routeCoordinates : null;
     const held = barRef.current;
     const sameRoute = measuredRoute !== null && held.route === measuredRoute && held.trip === trip;
-    const bar: BarMark = { trip, route: measuredRoute, percent: sameRoute ? Math.max(held.percent, percent) : percent };
+    const backM = estimate.remainingM - held.leftM;
+    const bar: BarMark = sameRoute && backM > 0 && backM <= GPS_NOISE_M
+      ? held
+      : { trip, route: measuredRoute, percent, leftM: estimate.remainingM };
     barRef.current = bar;
 
     let routeTravelledFraction: number | null = null;
     if (routeCoordinates && estimate.routeFraction != null) {
       const line = lineRef.current;
-      if (line.route !== routeCoordinates) {
+      const backM = (line.fraction - estimate.routeFraction) * (estimate.routeLengthM ?? 0);
+      if (line.route !== routeCoordinates || backM <= 0 || backM > GPS_NOISE_M) {
         line.route = routeCoordinates;
         line.fraction = estimate.routeFraction;
-      } else {
-        line.fraction = Math.max(line.fraction, estimate.routeFraction);
       }
       routeTravelledFraction = Math.round(line.fraction * 1000) / 1000;
     }

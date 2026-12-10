@@ -129,6 +129,19 @@ describe('the bar on a route', () => {
     expect(latest.progressPercent).toBe(half);
   }, 15_000);
 
+  it('one bad position far ahead on the same route is gone with the next one', async () => {
+    // A fix next to the last leg while the driver starts the first one.
+    store.inputs = { ...store.inputs, routeCoordinates: PLANNED, routeStops: [], pendingStops: [] };
+    await renderScreen(Probe);
+    await set({ driverLocation: along(PICKUP, STOP, 0.2) });
+    const real = latest;
+    await set({ driverLocation: along(STOP, DROPOFF, 0.6) });
+    expect(latest.progressPercent).toBeGreaterThan(70);
+    await set({ driverLocation: along(PICKUP, STOP, 0.21) });
+    expect(latest.progressPercent).toBeCloseTo(percentAt(LEG1_M * 0.21), 0);
+    expect(latest.routeTravelledFraction).toBeCloseTo(real.routeTravelledFraction!, 1);
+  }, 15_000);
+
   it('on a detour says what the new route says, like the distance left', async () => {
     store.inputs = { ...store.inputs, routeCoordinates: PLANNED, routeStops: [STOP], pendingStops: [STOP] };
     await renderScreen(Probe);
