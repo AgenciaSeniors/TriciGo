@@ -68,6 +68,8 @@ import ReceiptsPage from '@/app/wallet/receipts/page';
 const ID = '11111111-1111-4111-8111-111111111111';
 const KEY = 'tricigo_return_to';
 const SEND = 'Enviar código';
+// They only leave the site after the browser resolves their dots.
+const LEAVES_LATER = ['/a/..//evil.example', '/.//evil.example', '/%2e//evil.example?a=1#b'];
 const LOGIN_FIELD = '+53 5XXXXXXX o 6XXXXXXX';
 const VERIFY_FIELD = '5XXXXXXX o 6XXXXXXX';
 
@@ -165,6 +167,21 @@ describe('/login', () => {
     expect(destinations()).toEqual(['/wallet/gift?code=ANA12345']);
   });
 
+  it.each(LEAVES_LATER)('with %s in the link, the end is /book', async (value) => {
+    await open(`/login?return=${encodeURIComponent(value)}`, LoginPage);
+    await signInWithCode();
+    await went('push', '/book');
+    expect(destinations()).toEqual(['/book']);
+  });
+
+  it.each(LEAVES_LATER)('with %s kept through a canceled Google sign-in, the end is /book', async (value) => {
+    sessionStorage.setItem(KEY, value);
+    await open('/login?error=oauth', LoginPage);
+    await signInWithCode();
+    await went('push', '/book');
+    expect(destinations()).toEqual(['/book']);
+  });
+
   it('a new account goes to its profile first, with the destination kept', async () => {
     profile.full_name = null;
     await open('/login?return=/rides', LoginPage);
@@ -188,7 +205,7 @@ describe('/login', () => {
     expect(screenText()).toContain(tr('auth.subtitle_business'));
   });
 
-  it.each(['//evil.example', '/\\evil.example', 'https://evil.example', '/login?return=/rides', '/verify-phone'])(
+  it.each(['//evil.example', '/\\evil.example', 'https://evil.example', '/login?return=/rides', '/verify-phone', ...LEAVES_LATER])(
     'does not keep %s as a destination',
     async (value) => {
       await open(`/login?return=${encodeURIComponent(value)}`, LoginPage);
@@ -273,14 +290,16 @@ describe('/complete-profile', () => {
 });
 
 describe('/verify-phone', () => {
-  it.each([
+  it.each<[string | null, string]>([
     [null, '/book'],
     ['/rides', '/rides'],
+    ...LEAVES_LATER.map((value): [string, string] => [value, '/book']),
   ])('with the phone already confirmed and the destination %s it goes to %s, without the form', async (kept, target) => {
     if (kept) sessionStorage.setItem(KEY, kept);
     await backend.signIn({ id: ID, phone: '+5350000001' });
     await open('/verify-phone', VerifyPhonePage);
     await went('replace', target);
+    expect(destinations()).toEqual([target]);
     expect(queryAllButtons(SEND)).toHaveLength(0);
   });
 
