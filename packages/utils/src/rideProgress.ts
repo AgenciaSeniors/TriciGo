@@ -66,12 +66,165 @@ export function polylineLengthM(points: ReadonlyArray<GeoPoint> | null | undefin
 }
 
 /**
- * How far the measured distance left may fall short of the straight line
- * through what is still ahead before the route is taken to skip a stop: the
- * routing service snaps the driver, each stop and the dropoff to the nearest
- * road, which can shorten the route by a few tens of meters per point.
+ * A route together with the stops it was asked to go through, in visit order.
+ * The points alone do not say it: a winding route that skips a stop can be
+ * longer than the right one (#1390 review: the bar was set on such a route).
  */
-const ROUTE_SNAP_SLACK_M = 150;
+export interface TripRoute {
+  coordinates: GeoPoint[];
+  stops: GeoPoint[];
+}
+
+/** The same stop, to about a meter: its coordinates may come from two sources. */
+function sameStop(a: GeoPoint, b: GeoPoint): boolean {
+  return Math.abs(a.latitude - b.latitude) < 1e-5 && Math.abs(a.longitude - b.longitude) < 1e-5;
+}
+
+/** Whether two lists name the same stops in the same order. */
+export function sameStops(a: ReadonlyArray<GeoPoint>, b: ReadonlyArray<GeoPoint>): boolean {
+  return a.length === b.length && a.every((stop, i) => sameStop(stop, b[i]!));
+}
+
+/**
+ * Whether a route asked to go through `routeStops` visits every stop still
+ * pending, in order. Stops the driver already left may come before them: the
+ * route was fetched when they were pending too.
+ */
+export function routeVisitsStops(
+  routeStops: ReadonlyArray<GeoPoint>,
+  pendingStops: ReadonlyArray<GeoPoint>,
+): boolean {
+  let next = 0;
+  for (const stop of routeStops) {
+    if (next < pendingStops.length && sameStop(stop, pendingStops[next]!)) next++;
+  }
+  return next === pendingStops.length;
+}
+
+/**
+ * The route to draw and measure during the trip: the live one from the driver
+ * while it visits the stops still pending, else the planned one if it was
+ * planned through the trip's stops, else whatever there is. After a stop is
+ * added, the live route still skips it until the new one answers.
+ */
+export function pickTripRoute(
+  live: TripRoute | null | undefined,
+  planned: TripRoute | null | undefined,
+  tripStops: ReadonlyArray<GeoPoint>,
+  pendingStops: ReadonlyArray<GeoPoint>,
+): TripRoute | null {
+  if (live && routeVisitsStops(live.stops, pendingStops)) return live;
+  if (planned && sameStops(planned.stops, tripStops)) return planned;
+  return live ?? planned ?? null;
+}
+
+/**
+ * Meters along the route at which it reaches each stop, in visit order. A
+ * route often passes a stop's street twice (out and back), so the stops are
+ * placed together: the places, in order, that are nearest to them overall.
+ */
+function placeStopsOnRoute(route: ReadonlyArray<GeoPoint>, stops: ReadonlyArray<GeoPoint>): number[] {
+  const segments = route.length - 1;
+  const startM: number[] = [0];
+  for (let i = 0; i < segments; i++) startM.push(startM[i]! + haversineDistance(route[i]!, route[i + 1]!));
+
+  // cost[i]: the least total distance with the stops so far placed in order up
+  // to segment i. at[j][i]: the segment that holds stop j in that case.
+  let cost: number[] = new Array(segments).fill(0);
+  const at: number[][] = [];
+  const alongM: number[][] = [];
+  for (const stop of stops) {
+    const nextCost: number[] = [];
+    const seg: number[] = [];
+    const along: number[] = [];
+    for (let i = 0; i < segments; i++) {
+      const hit = projectPointOnPolyline(stop, [route[i]!, route[i + 1]!]);
+      along.push(startM[i]! + hit.distanceAlongRouteM);
+      const here = cost[i]! + haversineDistance(stop, hit.projectedPoint);
+      const before = i > 0 ? nextCost[i - 1]! : Infinity;
+      // Out and back on one line, both passes are as near: the first one counts.
+      const later = here < before - 1;
+      nextCost.push(later ? here : before);
+      seg.push(later ? i : seg[i - 1]!);
+    }
+    cost = nextCost;
+    at.push(seg);
+    alongM.push(along);
+  }
+
+  const places: number[] = new Array(stops.length);
+  let last = segments - 1;
+  for (let j = stops.length - 1; j >= 0; j--) {
+    last = at[j]![last]!;
+    places[j] = alongM[j]![last]!;
+  }
+  // Two stops on one segment may come out swapped; they are visited in order.
+  for (let j = 1; j < places.length; j++) places[j] = Math.max(places[j]!, places[j - 1]!);
+  return places;
+}
+
+/** The part of a route between two distances along it. */
+function sliceRoute(route: ReadonlyArray<GeoPoint>, fromM: number, toM: number): GeoPoint[] {
+  const part: GeoPoint[] = [];
+  let walked = 0;
+  for (let i = 0; i < route.length - 1; i++) {
+    const a = route[i]!;
+    const b = route[i + 1]!;
+    const length = haversineDistance(a, b);
+    const at = (m: number): GeoPoint => {
+      const t = length > 0 ? Math.min(1, Math.max(0, (m - walked) / length)) : 0;
+      return { latitude: a.latitude + (b.latitude - a.latitude) * t, longitude: a.longitude + (b.longitude - a.longitude) * t };
+    };
+    if (walked + length >= fromM && walked <= toM) {
+      if (part.length === 0) part.push(at(fromM));
+      part.push(at(toM));
+    }
+    walked += length;
+  }
+  return part;
+}
+
+/**
+ * How close counts as on the route: the two carriageways of an avenue plus GPS
+ * error. A driver on another leg, and this much further from the one the stops
+ * say, drove past a stop that nobody marked as left.
+ */
+const LEG_MATCH_M = 50;
+
+/**
+ * Meters of the route behind the driver. The stops say which leg that is: the
+ * driver is past the stops already left and not past the ones still pending.
+ * On a trip that goes out to a stop and back along the same street, the
+ * nearest point alone can be on the way back while the driver goes out.
+ */
+function metersAlongRoute(
+  driver: GeoPoint,
+  route: ReadonlyArray<GeoPoint>,
+  routeStops: ReadonlyArray<GeoPoint>,
+  pendingStops: ReadonlyArray<GeoPoint>,
+): number {
+  const nearest = projectPointOnPolyline(driver, route as GeoPoint[]);
+  if (routeStops.length === 0) return nearest.distanceAlongRouteM;
+
+  // The stops still pending are the last ones of the route. Matched from the
+  // end: a trip can stop twice at the same place.
+  let firstPending = routeStops.length;
+  for (let k = pendingStops.length - 1; k >= 0; k--) {
+    do firstPending--;
+    while (firstPending > 0 && !sameStop(routeStops[firstPending]!, pendingStops[k]!));
+  }
+  const places = placeStopsOnRoute(route, routeStops);
+  const fromM = firstPending > 0 ? places[firstPending - 1]! : 0;
+  const toM = firstPending < places.length ? places[firstPending]! : polylineLengthM(route);
+  const leg = sliceRoute(route, fromM, toM);
+  if (leg.length < 2) return nearest.distanceAlongRouteM;
+
+  const onLeg = projectPointOnPolyline(driver, leg);
+  const nearestM = haversineDistance(driver, nearest.projectedPoint);
+  const legM = haversineDistance(driver, onLeg.projectedPoint);
+  const onAnotherLeg = nearestM <= LEG_MATCH_M && legM - nearestM > LEG_MATCH_M;
+  return onAnotherLeg ? nearest.distanceAlongRouteM : fromM + onLeg.distanceAlongRouteM;
+}
 
 export interface TripProgressInput {
   /** The driver's latest position. */
@@ -89,9 +242,15 @@ export interface TripProgressInput {
   /** The dropoff, for when there is no route at all. */
   dropoff?: GeoPoint | null;
   /**
+   * The stops that route was asked to go through, in visit order. A route
+   * that was not asked to visit a stop still pending is not measured on: it
+   * was fetched before the stop was added or loaded. Leave it out when the
+   * caller has no way to know.
+   */
+  routeStops?: ReadonlyArray<GeoPoint> | null;
+  /**
    * The stops the driver has not left yet, in visit order. The guess on the
-   * straight line goes through them, and a route that skips one is not
-   * trusted (TG-71 review: it was fetched before the stops loaded).
+   * straight line goes through them.
    */
   pendingStops?: ReadonlyArray<GeoPoint> | null;
 }
@@ -105,7 +264,7 @@ export interface TripProgressEstimate {
   /** Share of the planned trip already behind, 0 to 1, or null when its length is unknown. */
   fraction: number | null;
   /**
-   * 'route' when measured on a route that goes through every stop still
+   * 'route' when measured on a route asked to go through every stop still
    * pending; 'straight_line' when it is a guess: the straight line through
    * the stops to the dropoff, times the road factor. A guess can be far off
    * (a stop it does not know of, a winding road), so a screen should not
@@ -127,8 +286,8 @@ export interface TripProgressEstimate {
  * The distance left is measured on the route ahead of the driver when there is
  * one (its length minus what the driver covered since it was fetched), else on
  * the planned route, else guessed on the straight line through the pending
- * stops to the dropoff. A route that falls clearly short of that straight line
- * skips a stop, so the guess is used instead. The progress is the planned
+ * stops to the dropoff. A route that was not asked to visit a pending stop is
+ * not measured on: the guess is used instead. The progress is the planned
  * length minus the distance left, so a detour never shows more than 100 % done.
  *
  * Projecting the driver onto the route ahead and dividing by the planned length
@@ -154,16 +313,11 @@ export function estimateTripProgress(input: TripProgressInput): TripProgressEsti
   let routeFraction: number | null = null;
   if (route) {
     const lengthM = polylineLengthM(route);
-    const { distanceAlongRouteM } = projectPointOnPolyline(driver, route as GeoPoint[]);
-    const alongM = Math.min(lengthM, Math.max(0, distanceAlongRouteM));
+    const routeStops = input.routeStops;
+    const visitsStops = !routeStops || routeVisitsStops(routeStops, stops);
+    const alongM = Math.min(lengthM, Math.max(0, metersAlongRoute(driver, route, visitsStops ? routeStops ?? [] : [], stops)));
     routeFraction = lengthM > 0 ? alongM / lengthM : null;
-    const onRouteM = Math.max(0, lengthM - alongM);
-    // No road is shorter than the straight line through the same points: a
-    // route that is, by more than snapping explains, goes around a stop.
-    const skipsAStop = stops.length > 0
-      && straightM != null
-      && onRouteM + ROUTE_SNAP_SLACK_M * (stops.length + 1) < straightM;
-    if (!skipsAStop) remainingM = onRouteM;
+    if (visitsStops) remainingM = lengthM - alongM;
   }
   if (remainingM == null) {
     if (straightM == null) return null;

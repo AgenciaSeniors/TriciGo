@@ -276,7 +276,8 @@ export { shortAddress, riderAssistMessage, activeDriverAssistMessage } from './a
 export type { AssistWhatsAppMessage } from './assistWhatsApp';
 export * from './motoDeportiva';
 export { rideEtaPhase, pickRideEtaMinutes, polylineLengthM, estimateTripProgress } from './rideProgress';
-export type { RideEtaPhase, PhasedEta, TripProgressInput, TripProgressEstimate, TripProgressSource } from './rideProgress';
+export { sameStops, routeVisitsStops, pickTripRoute } from './rideProgress';
+export type { RideEtaPhase, PhasedEta, TripProgressInput, TripProgressEstimate, TripProgressSource, TripRoute } from './rideProgress';
 export * from './cancellationReason';
 
 export { localizeMapboxAddress } from './mapboxAddress';

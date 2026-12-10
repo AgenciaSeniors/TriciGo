@@ -4,7 +4,6 @@ import type { GeoPoint } from '@tricigo/utils';
 // projectPointOnPolyline is no longer used here (estimateTripProgress projects);
 // the line above stays as it was so the open R9-04 change to these imports merges.
 import { estimateTripProgress } from '@tricigo/utils';
-import type { TripProgressSource } from '@tricigo/utils';
 
 interface UseTripProgressParams {
   driverLocation: GeoPoint | null;
@@ -13,6 +12,11 @@ interface UseTripProgressParams {
    * during the trip, or the planned one when there is none yet.
    */
   routeCoordinates: GeoPoint[] | null;
+  /**
+   * The stops that route was asked to go through, in visit order. A route
+   * that was not asked to visit a stop still pending does not move the bar.
+   */
+  routeStops?: GeoPoint[] | null;
   /** The planned trip's length in meters. */
   totalDistanceM: number | null;
   /**
@@ -25,7 +29,7 @@ interface UseTripProgressParams {
   dropoffLocation?: GeoPoint | null;
   /**
    * The stops the driver has not left yet, in visit order. The guess without
-   * a route goes through them, and a route that skips one is not trusted.
+   * a route goes through them.
    */
   pendingStops?: GeoPoint[] | null;
 }
@@ -77,15 +81,17 @@ function sameProgress(prev: ProgressState, next: ProgressState): ProgressState {
 
 /**
  * The bar's high-water mark. It holds for one trip as the screen knows it (the
- * same planned length and pending stops): a new length or a stop added or left
- * is a different trip, measured again.
+ * same planned length and pending stops) and only on the route it was measured
+ * on: a new route is measured again, whatever the one before said.
  */
 interface BarMark {
   trip: string | null;
+  /** The route the mark was measured on; null when it is a guess. */
+  route: GeoPoint[] | null;
   percent: number;
-  /** What the mark was measured on; null before the first measure of this trip. */
-  measuredOn: TripProgressSource | null;
 }
+
+const NO_MARK: Readonly<BarMark> = { trip: null, route: null, percent: 0 };
 
 function tripKey(totalDistanceM: number | null, pendingStops: GeoPoint[] | null): string {
   const stops = (pendingStops ?? []).map((p) => `${p.latitude},${p.longitude}`).join('|');
@@ -97,16 +103,20 @@ function tripKey(totalDistanceM: number | null, pendingStops: GeoPoint[] | null)
  * the distance left, measured on the route ahead of the driver (TG-71). The
  * distance left is what the position says.
  *
- * The share never goes back on a route, even on a detour. A guess on the
- * straight line (no route yet) never holds it: the first measure on a route
- * replaces it, and once there is one a guess does not move it (#1390 review:
- * a guess of 90 % at the pickup stayed for the whole trip).
+ * While the driver follows one route the share never goes back (GPS noise).
+ * That mark does not outlive its route: when another one answers, the share is
+ * measured on it from scratch, so on a detour it can go down, as the distance
+ * left goes up. Holding it across routes kept any wrong measure for the rest
+ * of the trip (#1390 review: a route fetched before a stop was added said 51 %
+ * at the pickup; a driver off the old route after a gap does the same). A guess
+ * on the straight line, without a route, holds nothing.
  *
  * Only active when rideStatus is 'in_progress' or 'arrived_at_destination'.
  */
 export function useTripProgress({
   driverLocation,
   routeCoordinates,
+  routeStops = null,
   totalDistanceM,
   etaMinutes,
   rideStatus,
@@ -123,29 +133,30 @@ export function useTripProgress({
       ? estimateTripProgress({
           driver: driverLocation,
           routeAhead: routeCoordinates,
+          routeStops,
           plannedDistanceM: totalDistanceM,
           dropoff: dropoffLocation,
           pendingStops,
         })
       : null),
-    [rideStatus, driverLocation, routeCoordinates, totalDistanceM, dropoffLocation, pendingStops],
+    [rideStatus, driverLocation, routeCoordinates, routeStops, totalDistanceM, dropoffLocation, pendingStops],
   );
   const trip = tripKey(totalDistanceM, pendingStops);
 
   const [progress, setProgress] = useState<ProgressState>(EMPTY_PROGRESS);
-  const barRef = useRef<BarMark>({ trip: null, percent: 0, measuredOn: null });
+  const barRef = useRef<BarMark>({ ...NO_MARK });
   // The map's mark holds for one drawn line: a new line starts from its own start.
   const lineRef = useRef<{ route: GeoPoint[] | null; fraction: number }>({ route: null, fraction: 0 });
 
   useEffect(() => {
     if (!isActive) {
-      barRef.current = { trip: null, percent: 0, measuredOn: null };
+      barRef.current = { ...NO_MARK };
       lineRef.current = { route: null, fraction: 0 };
       setProgress((prev) => sameProgress(prev, EMPTY_PROGRESS));
       return;
     }
     if (arrived) {
-      barRef.current = { trip, percent: 100, measuredOn: 'route' };
+      barRef.current = { ...NO_MARK };
       setProgress((prev) => sameProgress(prev, {
         progressPercent: 100,
         distanceRemainingM: 0,
@@ -156,23 +167,11 @@ export function useTripProgress({
     if (!estimate) return;
 
     const percent = estimate.fraction != null ? estimate.fraction * 100 : 0;
-    const bar = barRef.current;
-    if (bar.trip !== trip) {
-      // A different trip (first measure, a new length, a stop added or left).
-      bar.trip = trip;
-      bar.percent = 0;
-      bar.measuredOn = null;
-    }
-    if (estimate.measuredOn === 'route') {
-      // On a route the bar never goes back, even on a detour; but a guess it
-      // held so far is replaced, whatever it said.
-      bar.percent = bar.measuredOn === 'route' ? Math.max(bar.percent, percent) : percent;
-      bar.measuredOn = 'route';
-    } else if (bar.measuredOn !== 'route') {
-      bar.percent = Math.max(bar.percent, percent);
-      bar.measuredOn = 'straight_line';
-    }
-    // else: a guess never moves a bar measured on a route.
+    const measuredRoute = estimate.measuredOn === 'route' ? routeCoordinates : null;
+    const held = barRef.current;
+    const sameRoute = measuredRoute !== null && held.route === measuredRoute && held.trip === trip;
+    const bar: BarMark = { trip, route: measuredRoute, percent: sameRoute ? Math.max(held.percent, percent) : percent };
+    barRef.current = bar;
 
     let routeTravelledFraction: number | null = null;
     if (routeCoordinates && estimate.routeFraction != null) {

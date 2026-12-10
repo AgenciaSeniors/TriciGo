@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { projectPointOnPolyline, type GeoPoint } from '../geo';
+import { haversineDistance, projectPointOnPolyline, type GeoPoint } from '../geo';
 import {
   estimateTripProgress,
   pickRideEtaMinutes,
+  pickTripRoute,
   polylineLengthM,
   rideEtaPhase,
+  routeVisitsStops,
+  sameStops,
+  type TripRoute,
 } from '../rideProgress';
 
 // A straight trip due east along one latitude in Havana: 11 points, ~460 m
@@ -162,22 +166,28 @@ describe('estimateTripProgress with pending stops (TG-71 review R1)', () => {
     expect(guess.remainingM).toBeCloseTo(PLANNED_VIA_STOP_M * 1.3, -1);
   });
 
-  it('does not trust a route that skips a stop still pending', () => {
-    // Fetched before the stops loaded: straight from the driver to the dropoff.
+  it('does not measure on a route that was not asked to visit a stop still pending', () => {
+    // Fetched before the stops loaded. However long it winds, it is not this
+    // trip's route (third review, R1: its length passed for the right one's).
+    const winding = [point(0), { latitude: LAT + 0.03, longitude: START_LNG }, NEAR_DROPOFF];
+    expect(polylineLengthM(winding)).toBeGreaterThan(PLANNED_VIA_STOP_M);
     const stale = estimateTripProgress({
       driver: point(0),
-      routeAhead: [point(0), NEAR_DROPOFF],
+      routeAhead: winding,
+      routeStops: [],
       dropoff: NEAR_DROPOFF,
       pendingStops: [STOP],
       plannedDistanceM: PLANNED_VIA_STOP_M,
     })!;
     expect(stale.measuredOn).toBe('straight_line');
+    expect(stale.remainingM).toBeCloseTo(PLANNED_VIA_STOP_M * 1.3, -1);
     expect(stale.fraction).toBe(0);
 
-    // The route through the stop is trusted.
+    // The route asked to go through the stop is measured on.
     const fresh = estimateTripProgress({
       driver: point(0),
       routeAhead: PLANNED_VIA_STOP,
+      routeStops: [STOP],
       dropoff: NEAR_DROPOFF,
       pendingStops: [STOP],
       plannedDistanceM: PLANNED_VIA_STOP_M,
@@ -185,6 +195,22 @@ describe('estimateTripProgress with pending stops (TG-71 review R1)', () => {
     expect(fresh.measuredOn).toBe('route');
     expect(fresh.remainingM).toBeCloseTo(PLANNED_VIA_STOP_M, -1);
     expect(fresh.fraction).toBeCloseTo(0, 2);
+  });
+
+  it('measures on the right route even when a stop is far from any road', () => {
+    // The stop is 600 m off the road the route can reach: the route is shorter
+    // than the straight line through the stop, and it is still the right one.
+    const offRoad: GeoPoint = { latitude: LAT + 0.0054, longitude: START_LNG + STEP * 2 };
+    const estimate = estimateTripProgress({
+      driver: point(0),
+      routeAhead: PLANNED.slice(0, 5),
+      routeStops: [offRoad],
+      dropoff: point(4),
+      pendingStops: [offRoad],
+      plannedDistanceM: polylineLengthM(PLANNED.slice(0, 5)),
+    })!;
+    expect(estimate.measuredOn).toBe('route');
+    expect(estimate.fraction).toBeCloseTo(0, 2);
   });
 
   it('trusts a route once the stop is behind (departed) and no longer pending', () => {
@@ -224,5 +250,132 @@ describe('estimateTripProgress: the share of the drawn route behind the driver (
   it('follows the planned route when that is the one drawn, and is null without one', () => {
     expect(estimateTripProgress({ driver: point(5), plannedRoute: PLANNED, plannedDistanceM: PLANNED_M })!.routeFraction).toBeCloseTo(0.5, 2);
     expect(estimateTripProgress({ driver: point(5), dropoff: DROPOFF, plannedDistanceM: PLANNED_M })!.routeFraction).toBeNull();
+  });
+});
+
+describe('which route a trip is measured on (TG-71, third review R1)', () => {
+  const s1 = point(2);
+  const s2 = point(4);
+  const s3 = point(6);
+  const route = (stops: GeoPoint[]): TripRoute => ({ coordinates: [point(0), ...stops, DROPOFF], stops });
+
+  it('a route visits the pending stops when it was asked for them, in order', () => {
+    expect(routeVisitsStops([], [])).toBe(true);
+    expect(routeVisitsStops([s1, s2], [s1, s2])).toBe(true);
+    // s1 was left after the route was fetched.
+    expect(routeVisitsStops([s1, s2], [s2])).toBe(true);
+    expect(routeVisitsStops([s1, s2], [])).toBe(true);
+    // Added later, or in another order.
+    expect(routeVisitsStops([], [s1])).toBe(false);
+    expect(routeVisitsStops([s1], [s1, s2])).toBe(false);
+    expect(routeVisitsStops([s2, s1], [s1, s2])).toBe(false);
+    // The same stop from another source, centimeters away.
+    expect(routeVisitsStops([{ latitude: s1.latitude + 1e-7, longitude: s1.longitude }], [s1])).toBe(true);
+  });
+
+  it('two stop lists are the same only with the same stops in the same order', () => {
+    expect(sameStops([], [])).toBe(true);
+    expect(sameStops([s1, s2], [s1, s2])).toBe(true);
+    expect(sameStops([s1], [s1, s2])).toBe(false);
+    expect(sameStops([s2, s1], [s1, s2])).toBe(false);
+  });
+
+  it('picks the live route, then the planned one through the trip\'s stops, then what there is', () => {
+    const liveOld = route([s1]);
+    const liveNew = route([s1, s2]);
+    const plannedOld = route([s1]);
+    const plannedNew = route([s1, s2]);
+    const now = [s1, s2];
+    expect(pickTripRoute(liveNew, plannedNew, now, now)).toBe(liveNew);
+    // s2 was just added: the planned route through it answered first.
+    expect(pickTripRoute(liveOld, plannedNew, now, now)).toBe(plannedNew);
+    expect(pickTripRoute(liveOld, plannedOld, now, now)).toBe(liveOld);
+    expect(pickTripRoute(null, plannedOld, now, now)).toBe(plannedOld);
+    expect(pickTripRoute(null, null, now, now)).toBeNull();
+    // s1 was left: the live route through both is still the one being driven.
+    expect(pickTripRoute(liveNew, plannedNew, now, [s2])).toBe(liveNew);
+    // s3 replaced s2 in the trip: a plan through s2 is another trip's.
+    expect(pickTripRoute(null, plannedNew, [s1, s3], [s3])).toBe(plannedNew);
+    expect(estimateTripProgress({
+      driver: point(0), routeAhead: plannedNew.coordinates, routeStops: plannedNew.stops, pendingStops: [s3], dropoff: DROPOFF, plannedDistanceM: PLANNED_M,
+    })!.measuredOn).toBe('straight_line');
+  });
+});
+
+describe('a trip out to a stop and back along the same street (TG-71, third review R1)', () => {
+  // Pickup at 0, the stop at 4, back past the pickup's street to a dropoff at 1.
+  // The way back is the other carriageway, 12 m north.
+  const north = (i: number): GeoPoint => ({ latitude: LAT + 12 / 111_320, longitude: START_LNG + STEP * i });
+  const OUT = [0, 1, 2, 3, 4].map(point);
+  const BACK = [4, 3, 2, 1].map(north);
+  const TIP = point(4);
+  const END = north(1);
+  const ROUTE = [...OUT, ...BACK];
+  const ROUTE_M = polylineLengthM(ROUTE);
+  const legM = haversineDistance(point(0), point(1));
+  /** GPS error across the street and along it, in meters. */
+  const off = (p: GeoPoint, dNorth: number, dEast: number): GeoPoint => ({
+    latitude: p.latitude + dNorth / 111_320,
+    longitude: p.longitude + dEast / (111_320 * Math.cos((LAT * Math.PI) / 180)),
+  });
+  const measure = (driver: GeoPoint, pendingStops: GeoPoint[], routeStops: GeoPoint[] = [TIP]) =>
+    estimateTripProgress({ driver, routeAhead: ROUTE, routeStops, pendingStops, dropoff: END, plannedDistanceM: ROUTE_M })!;
+
+  it('the stop still pending keeps the driver on the way out, whatever the GPS error', () => {
+    for (let i = 0.1; i < 4; i += 0.3) {
+      for (const dNorth of [-15, 0, 6, 12, 20]) {
+        const { fraction } = measure(off(point(i), dNorth, 10), [TIP]);
+        expect(Math.abs(fraction! - (i * legM) / ROUTE_M), `at ${i}, ${dNorth} m north`).toBeLessThan(0.01);
+      }
+    }
+  });
+
+  it('once the stop is left, the driver is on the way back', () => {
+    for (let i = 3.9; i > 1; i -= 0.3) {
+      for (const dNorth of [-20, -12, -6, 0, 15]) {
+        const { fraction } = measure(off(north(i), dNorth, 10), []);
+        expect(Math.abs(fraction! - ((8 - i) * legM) / ROUTE_M), `at ${i}, ${dNorth} m north`).toBeLessThan(0.01);
+      }
+    }
+  });
+
+  it('next to the dropoff on the way out, the trip is not almost done', () => {
+    expect(measure(END, [TIP]).fraction).toBeLessThan(0.2);
+    expect(measure(END, []).fraction).toBeCloseTo(1, 2);
+  });
+
+  it('follows a driver who drove past a stop nobody marked as left', () => {
+    // A straight trip: the stop at 4 is still pending and the driver is at 7.
+    const estimate = estimateTripProgress({
+      driver: point(7), routeAhead: PLANNED, routeStops: [point(4)], pendingStops: [point(4)], dropoff: DROPOFF, plannedDistanceM: PLANNED_M,
+    })!;
+    expect(estimate.fraction).toBeCloseTo(0.7, 2);
+  });
+
+  it('a driver off the whole route is not past a pending stop', () => {
+    // 300 m south of the dropoff, nearer to the way back than to the way out.
+    const route = [point(0), { latitude: LAT + 0.02, longitude: START_LNG }, point(3), DROPOFF];
+    const stop = route[1]!;
+    const { fraction } = estimateTripProgress({
+      driver: off(point(8), -300, 0), routeAhead: route, routeStops: [stop], pendingStops: [stop], dropoff: DROPOFF, plannedDistanceM: polylineLengthM(route),
+    })!;
+    expect(fraction).toBeLessThan(polylineLengthM(route.slice(0, 2)) / polylineLengthM(route) + 0.001);
+  });
+
+  it('a trip that stops twice at the same place knows which time is pending', () => {
+    // Stops at 2 on the way out, at 4, and at 2 again on the way back.
+    const twice = [point(2), TIP, point(2)];
+    expect(measure(point(3), [point(2)], twice).fraction! * ROUTE_M).toBeCloseTo(5 * legM, -2);
+    expect(measure(point(3), [TIP, point(2)], twice).fraction! * ROUTE_M).toBeCloseTo(3 * legM, -2);
+  });
+
+  it('places several stops on a street driven twice', () => {
+    // Out past 1 (a stop) to 4 (a stop), back past 3 (a stop) to the dropoff.
+    const stops = [point(1.5), TIP, north(3)];
+    const at = (driver: GeoPoint, pending: GeoPoint[]) => measure(driver, pending, stops).fraction! * ROUTE_M;
+    expect(at(off(point(1), 10, 0), stops)).toBeCloseTo(legM, -2);
+    expect(at(off(point(2), 10, 0), stops.slice(1))).toBeCloseTo(2 * legM, -2);
+    expect(at(off(north(3.5), -10, 0), stops.slice(2))).toBeCloseTo(4.5 * legM, -2);
+    expect(at(off(north(2), -10, 0), [])).toBeCloseTo(6 * legM, -2);
   });
 });

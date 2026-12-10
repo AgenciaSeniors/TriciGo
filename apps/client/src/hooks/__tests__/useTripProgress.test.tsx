@@ -7,6 +7,10 @@
 // for the rest of the trip because it never goes back. R2: the map painted the
 // trip's share of a route that starts at the driver, so the part ahead looked
 // travelled.
+//
+// Third review of #1390, R1: a route fetched before a stop was added, winding
+// enough to pass for the right one, said 51 % at the pickup, and the bar kept
+// it after the right route answered. A measure does not outlive its route.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { act, useSyncExternalStore } from 'react';
 import { renderScreen } from '@tricigo/screen-test/dom';
@@ -103,32 +107,43 @@ describe('a guess on the straight line before any route answered (review R1)', (
     expect(latest.distanceRemainingM).toBeGreaterThan(PLANNED_M);
   }, 15_000);
 
-  it('a guess never moves a bar measured on a route', async () => {
-    store.inputs = { ...store.inputs, routeCoordinates: PLANNED };
+  it('holds nothing: without a route the bar follows the position, both ways', async () => {
+    store.inputs = { ...store.inputs, pendingStops: [STOP], totalDistanceM: PLANNED_M * 1.3 };
     await renderScreen(Probe);
+    // One bad position next to the stop, then the real one.
     await set({ driverLocation: STOP });
-    const onRoute = latest.progressPercent;
-    expect(onRoute).toBeCloseTo(percentAt(LEG1_M), 0);
-
-    // The route is lost; only the straight line is left.
-    await set({ routeCoordinates: null, driverLocation: along(STOP, DROPOFF, 0.9) });
-    expect(latest.progressPercent).toBe(onRoute);
-    // The distance left still says what the position says.
-    expect(latest.distanceRemainingM).toBeLessThan(LEG2_M);
+    expect(latest.progressPercent).toBeCloseTo(percentAt(LEG1_M), 0);
+    await set({ driverLocation: along(PICKUP, STOP, 0.1) });
+    expect(latest.progressPercent).toBeCloseTo(percentAt(LEG1_M * 0.1), 0);
   }, 15_000);
 });
 
 describe('the bar on a route', () => {
-  it('never goes back on a detour, when the route is fetched again from the driver', async () => {
-    store.inputs = { ...store.inputs, routeCoordinates: PLANNED, pendingStops: [STOP] };
+  it('never goes back with GPS noise while the driver follows one route', async () => {
+    store.inputs = { ...store.inputs, routeCoordinates: PLANNED, routeStops: [STOP], pendingStops: [STOP] };
     await renderScreen(Probe);
-    await set({ driverLocation: STOP });
-    const atStop = latest.progressPercent;
+    await set({ driverLocation: along(PICKUP, STOP, 0.5) });
+    const half = latest.progressPercent;
+    expect(half).toBeCloseTo(percentAt(LEG1_M / 2), 0);
+    await set({ driverLocation: along(PICKUP, STOP, 0.48) });
+    expect(latest.progressPercent).toBe(half);
+  }, 15_000);
 
-    // The driver drives away from the dropoff; the route is fetched from there.
+  it('on a detour says what the new route says, like the distance left', async () => {
+    store.inputs = { ...store.inputs, routeCoordinates: PLANNED, routeStops: [STOP], pendingStops: [STOP] };
+    await renderScreen(Probe);
+    await set({ driverLocation: along(PICKUP, STOP, 0.9) });
+    const before = latest;
+
+    // The driver drives away from the stop; the route is fetched from there.
     const away: GeoPoint = { latitude: STOP.latitude + 0.005, longitude: STOP.longitude };
-    await set({ driverLocation: away, routeCoordinates: [away, STOP, DROPOFF] });
-    expect(latest.progressPercent).toBe(atStop);
+    const detour = [away, STOP, DROPOFF];
+    await set({ driverLocation: away, routeCoordinates: detour });
+    const left = polylineLengthM(detour);
+    expect(latest.distanceRemainingM).toBeCloseTo(left, 0);
+    expect(latest.distanceRemainingM!).toBeGreaterThan(before.distanceRemainingM!);
+    expect(latest.progressPercent).toBeCloseTo((1 - left / PLANNED_M) * 100, 0);
+    expect(latest.progressPercent).toBeLessThan(before.progressPercent);
   }, 15_000);
 
   it('measures again when the trip changes: a stop added makes it longer', async () => {
@@ -153,6 +168,78 @@ describe('the bar on a route', () => {
     const total = polylineLengthM([PICKUP, STOP, DROPOFF]);
     expect(latest.progressPercent).toBeCloseTo(Math.max(0, (1 - left / total) * 100), 0);
     expect(latest.progressPercent).toBeLessThan(80);
+  }, 15_000);
+});
+
+describe('a new planned length on the same route', () => {
+  it('is another trip: the bar is measured again, up or down', async () => {
+    // The length was the one of a trip with a stop that is no longer there.
+    const route = [PICKUP, STOP];
+    store.inputs = { ...store.inputs, routeCoordinates: route, routeStops: [], dropoffLocation: STOP, totalDistanceM: LEG1_M * 2 };
+    await renderScreen(Probe);
+    expect(latest.progressPercent).toBeCloseTo(50, 0);
+    await set({ totalDistanceM: LEG1_M });
+    expect(latest.progressPercent).toBeLessThan(1);
+    await set({ totalDistanceM: LEG1_M * 4 });
+    expect(latest.progressPercent).toBeCloseTo(75, 0);
+  }, 15_000);
+});
+
+// The reviewer's trip: the route without the stop winds north, the right one
+// winds south through the stop, and both are longer than the straight line.
+describe('a route does not leave its mark on the bar after it is gone (third review, R1)', () => {
+  const A: GeoPoint = { latitude: 23.1357, longitude: -82.3597 };
+  const B: GeoPoint = { latitude: 23.1357, longitude: -82.3397 };
+  const ADDED: GeoPoint = { latitude: 23.1267, longitude: -82.3497 };
+  const OLD = [A, { latitude: 23.1507, longitude: -82.3497 }, B];
+  const SOUTH: GeoPoint = { latitude: 23.1057, longitude: -82.3697 };
+  const RIGHT = [A, SOUTH, ADDED, B];
+  const RIGHT_M = polylineLengthM(RIGHT);
+
+  beforeEach(() => {
+    store.inputs = {
+      ...store.inputs,
+      driverLocation: A,
+      dropoffLocation: B,
+      totalDistanceM: RIGHT_M,
+      pendingStops: [ADDED],
+    };
+  });
+
+  it('the driver at the pickup is at 0 % once the right route answers', async () => {
+    // The reviewer's probe: nobody said which stops the old route was for.
+    store.inputs = { ...store.inputs, routeCoordinates: OLD };
+    await renderScreen(Probe);
+    expect(latest.progressPercent).toBeCloseTo(51.2, 0);
+
+    await set({ routeCoordinates: RIGHT });
+    expect(latest.progressPercent).toBeLessThan(1);
+    expect(latest.distanceRemainingM).toBeCloseTo(RIGHT_M, 0);
+  }, 15_000);
+
+  it('a route asked for without the stop is not measured on, however long it is', async () => {
+    store.inputs = { ...store.inputs, routeCoordinates: OLD, routeStops: [] };
+    await renderScreen(Probe);
+    // What is left goes through the stop, not along the old route.
+    const guessM = polylineLengthM([A, ADDED, B]) * 1.3;
+    expect(latest.distanceRemainingM).toBeCloseTo(guessM, 0);
+
+    await set({ routeCoordinates: RIGHT, routeStops: [ADDED] });
+    expect(latest.progressPercent).toBeLessThan(1);
+  }, 15_000);
+
+  it('a driver far off the old route does not keep what it said there', async () => {
+    // Back after a gap: the nearest point of the old route is near its end.
+    store.inputs = { ...store.inputs, pendingStops: [], totalDistanceM: polylineLengthM(OLD), routeCoordinates: OLD, routeStops: [] };
+    await renderScreen(Probe);
+    const off: GeoPoint = { latitude: 23.1257, longitude: -82.3367 };
+    await set({ driverLocation: off });
+    expect(latest.progressPercent).toBeGreaterThan(95);
+
+    const back = [off, { latitude: 23.1257, longitude: -82.3597 }, B];
+    await set({ routeCoordinates: back });
+    expect(latest.progressPercent).toBeCloseTo(Math.max(0, 1 - polylineLengthM(back) / polylineLengthM(OLD)) * 100, 0);
+    expect(latest.progressPercent).toBeLessThan(20);
   }, 15_000);
 });
 

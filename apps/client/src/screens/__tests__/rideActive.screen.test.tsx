@@ -17,7 +17,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
-import { haversineDistance, type GeoPoint } from '@tricigo/utils';
+import { haversineDistance, type GeoPoint, type TripRoute } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { RideActiveView } from '@/components/RideActiveView';
@@ -52,7 +52,7 @@ vi.mock('@/components/RideMapView', () => ({
 // Whether the routing services answer. Off: reopening a trip before (or
 // without) any route, as on a bad connection.
 // `live` off: only the planned route answers, no live route from the driver.
-const routing = vi.hoisted(() => ({ available: true, live: true, none: { coordinates: null, distanceM: null, durationS: null } }));
+const routing = vi.hoisted(() => ({ available: true, live: true, none: { coordinates: null, distanceM: null, durationS: null, stops: [] } }));
 
 vi.mock('@/hooks/useDriverPosition', async () => {
   const React = await import('react');
@@ -76,14 +76,15 @@ const plannedRoute = vi.hoisted(() => ({ value: null as unknown }));
 vi.mock('@/hooks/useRoutePolyline', () => ({
   useRoutePolyline: (pickup: GeoPoint | null, dropoff: GeoPoint | null) => {
     if (!pickup || !dropoff || !routing.available) return routing.none;
-    plannedRoute.value ??= { coordinates: PLANNED, distanceM: PLANNED_M, durationS: 12 * 60 };
+    plannedRoute.value ??= { coordinates: PLANNED, distanceM: PLANNED_M, durationS: 12 * 60, stops: [] };
     return plannedRoute.value;
   },
 }));
 
 // The live route during the trip starts at the driver, like the real one
 // (refetched from the driver's position): the driver, then what is ahead. One
-// array per position, as the real hook keeps its route in state.
+// route per position, as the real hook keeps its route in state. The real hooks
+// run in rideActiveRoutes.screen.test.tsx.
 const liveRoutes = vi.hoisted(() => new Map<string, unknown>());
 vi.mock('@/hooks/useDriverToPickupRoute', () => ({
   useLiveDriverRoute: (position: GeoPoint | null, _target: GeoPoint | null, enabled: boolean) => {
@@ -91,9 +92,9 @@ vi.mock('@/hooks/useDriverToPickupRoute', () => ({
     const key = `${position.latitude},${position.longitude}`;
     if (!liveRoutes.has(key)) {
       const ahead = PLANNED.filter((p) => p.longitude > position.longitude + 1e-9);
-      liveRoutes.set(key, ahead.length ? [position, ...ahead] : null);
+      liveRoutes.set(key, ahead.length ? { coordinates: [position, ...ahead], stops: [] } : null);
     }
-    return liveRoutes.get(key) as GeoPoint[] | null;
+    return liveRoutes.get(key) as TripRoute | null;
   },
   useDriverToPickupRoute: () => null,
 }));

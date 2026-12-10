@@ -52,9 +52,9 @@ import { ProximityBanner } from '@/components/ProximityBanner';
 import { useProximityAlert } from '@/hooks/useProximityAlert';
 import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
 import { useMapDetail } from '@/hooks/useMapDetail';
-import type { GeoPoint, RideEtaPhase } from '@tricigo/utils';
+import type { GeoPoint, RideEtaPhase, TripRoute } from '@tricigo/utils';
 import { getRouteETA } from '@/services/mapbox.service';
-import { pickRideEtaMinutes, rideEtaPhase } from '@tricigo/utils';
+import { pickRideEtaMinutes, pickTripRoute, rideEtaPhase, sameStops } from '@tricigo/utils';
 import { rideFlowContentEndPadding } from '@/lib/rideFlowLayout';
 
 /** The status title is the panel's second child (index 1); see the ScrollView below. */
@@ -181,9 +181,18 @@ export function RideActiveView() {
   );
 
   // The polyline we hand to the map: live during the trip, static otherwise.
-  const routeCoordinates = isInProgress
-    ? (liveDriverToDropoffRoute ?? routeData.coordinates)
-    : routeData.coordinates;
+  // Each route knows the stops it was asked for. While the live one still skips
+  // a stop just added, the planned route through it is drawn and measured.
+  const plannedRoute = useMemo<TripRoute | null>(
+    () => (routeData.coordinates ? { coordinates: routeData.coordinates, stops: routeData.stops } : null),
+    [routeData.coordinates, routeData.stops],
+  );
+  const tripRoute = isInProgress
+    ? pickTripRoute(liveDriverToDropoffRoute, plannedRoute, waypointPoints, pendingWaypointPoints)
+    : plannedRoute;
+  const routeCoordinates = tripRoute?.coordinates ?? null;
+  // A length planned through other stops is another trip's.
+  const plannedDistanceM = sameStops(routeData.stops, waypointPoints) ? routeData.distanceM : null;
 
   const driverToPickupRoute = useDriverToPickupRoute(
     driverPosition,
@@ -280,12 +289,13 @@ export function RideActiveView() {
   const tripProgress = useTripProgress({
     driverLocation: driverPosition,
     routeCoordinates: routeCoordinates,
-    totalDistanceM: routeData.distanceM ?? activeRide?.estimated_distance_m ?? null,
+    routeStops: tripRoute?.stops ?? null,
+    totalDistanceM: plannedDistanceM ?? activeRide?.estimated_distance_m ?? null,
     etaMinutes: displayEtaMinutes,
     rideStatus: activeRide?.status ?? null,
     dropoffLocation: activeRide?.dropoff_location ?? null,
-    // The guess without a route goes through them; a route that skips one
-    // (fetched before they loaded) is not trusted (#1390 review).
+    // A route that was not asked to visit one of them (fetched before it was
+    // added or loaded) does not move the bar (#1390 review).
     pendingStops: pendingWaypointPoints,
   });
 
