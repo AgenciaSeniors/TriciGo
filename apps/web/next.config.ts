@@ -84,6 +84,14 @@ const nextConfig: NextConfig = {
         destination: '/track/share/:token',
         permanent: true,
       },
+      // The old trip link. Its page read `rides` directly, which RLS hides from
+      // anyone who is not part of the ride, so a valid link said "Viaje no
+      // encontrado" (TG-131). One page for every shared link.
+      {
+        source: '/ride/share/:token',
+        destination: '/track/share/:token',
+        permanent: true,
+      },
     ];
   },
   async headers() {

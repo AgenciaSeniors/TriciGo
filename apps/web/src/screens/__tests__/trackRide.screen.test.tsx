@@ -1,0 +1,326 @@
+// ============================================================
+// The ride on the web (TG-131): /track/[id], its detail /rides/[id] and its chat.
+//
+// - Canceling asks why, as the app's sheet, and sends that reason. It used the
+//   browser's confirm() and always sent 'rider_canceled'.
+// - The rating names the driver's user, not the driver's profile, says when it
+//   failed, and is also on the ride detail.
+// - The minutes say what they are: none while nobody accepted.
+// - The chat of a ride that ended has no field to write in.
+//
+// The real pages and services, against a fake backend. The map is left out.
+// ============================================================
+
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import { getButton, getByText, isDisabled, press, queryAllButtons, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+
+const RIDER_ID = '11111111-1111-4111-8111-111111111111';
+const DRIVER_PROFILE_ID = '22222222-2222-4222-8222-222222222222';
+const DRIVER_USER_ID = '55555555-5555-4555-8555-555555555555';
+const RIDE_ID = '33333333-3333-4333-8333-333333333333';
+
+const navigation = vi.hoisted(() => ({
+  router: { push: vi.fn(), replace: vi.fn(), back: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() },
+}));
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => navigation.router,
+  useParams: () => ({ id: '33333333-3333-4333-8333-333333333333', rideId: '33333333-3333-4333-8333-333333333333' }),
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => '/track/33333333-3333-4333-8333-333333333333',
+}));
+vi.mock('next/link', () => ({
+  default: ({ href, children }: { href: string; children?: ReactNode }) => <a href={href}>{children}</a>,
+}));
+vi.mock('next/dynamic', () => ({ default: () => () => null }));
+// Nine minutes from the driver to wherever the page asks.
+vi.mock('@/services/geoService', () => ({ fetchRoute: async () => ({ coordinates: [], distance_m: 2000, duration_s: 540 }) }));
+
+import TrackRidePage from '@/app/track/[id]/page';
+import RideDetailPage from '@/app/rides/[id]/page';
+import DisputePage from '@/app/rides/[id]/dispute/page';
+import LostItemPage from '@/app/rides/[id]/lost-item/page';
+import ChatPage from '@/app/chat/[rideId]/page';
+
+vi.setConfig({ testTimeout: 20_000 });
+
+const rider = (key: string, vars?: Record<string, unknown>) => tr(key, { ns: 'rider', ...vars });
+const web = (key: string, vars?: Record<string, unknown>) => tr(key, { ns: 'web', ...vars });
+
+function ride(extra: Record<string, unknown> = {}) {
+  return {
+    id: RIDE_ID,
+    customer_id: RIDER_ID,
+    driver_id: DRIVER_PROFILE_ID,
+    status: 'driver_en_route',
+    service_type: 'moto_standard',
+    ride_mode: 'passenger',
+    payment_method: 'cash',
+    pickup_address: 'Capitolio, Centro Habana',
+    dropoff_address: 'Hotel Nacional, Vedado',
+    pickup_lat: 23.1352,
+    pickup_lng: -82.3597,
+    dropoff_lat: 23.1437,
+    dropoff_lng: -82.3816,
+    estimated_fare_cup: 1250,
+    estimated_fare_trc: 1250,
+    discount_amount_cup: 0,
+    estimated_distance_m: 2600,
+    estimated_duration_s: 1380,
+    surge_multiplier: 1,
+    created_at: new Date().toISOString(),
+    canceled_at: null,
+    share_token: null,
+    is_scheduled: false,
+    scheduled_at: null,
+    ...extra,
+  };
+}
+
+const COMPLETED = { status: 'completed', final_fare_cup: 1250, completed_at: '2026-12-08T15:30:00Z' };
+
+let backend: FakeSupabase;
+let row: Record<string, unknown>;
+let reviews: Record<string, unknown>[];
+
+function calls(prefix: string, method = 'POST') {
+  return backend.requests.filter((r) => r.method === method && r.path.startsWith(prefix));
+}
+
+/** Pick a radio by the text of its label. */
+async function pick(label: string) {
+  const input = getByText(label).closest('label')!.querySelector('input')!;
+  await act(async () => { input.click(); });
+}
+
+beforeEach(async () => {
+  // jsdom has no layout: the chat scrolls to its last message.
+  Element.prototype.scrollIntoView = () => undefined;
+  row = ride();
+  reviews = [];
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/rpc/', () => json(null));
+  backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [row]));
+  backend.onPath('/rest/v1/reviews', (req) =>
+    req.method === 'POST' ? json({ id: 'r1', ...(req.body as object) }, { status: 201 }) : restRowsResponse(req, reviews));
+  backend.onPath('/rest/v1/rpc/get_assigned_driver_info', () =>
+    json([{ user_id: DRIVER_USER_ID, rating_avg: 4.8, total_rides_completed: 10 }]));
+  backend.onPath('/rest/v1/rpc/get_ride_party_profiles', () => json({ driver_name: 'Carlos Pérez', driver_avatar_url: null, driver_rating: 4.8 }));
+  backend.onPath('/rest/v1/rpc/preview_cancellation_rating_impact', () =>
+    json([{ rating_penalized: true, is_grace: false, cancel_count_24h: 1, rating_value: 3, stars_before: 4.8, stars_after: 4.5 }]));
+  backend.onPath('/rest/v1/rpc/cancel_ride', () => {
+    row = { ...row, status: 'canceled', canceled_at: new Date().toISOString() };
+    return json({ success: true, rating_penalized: false });
+  });
+  await backend.signIn({ id: RIDER_ID, phone: '+5350000001' });
+});
+
+afterEach(() => { vi.restoreAllMocks(); });
+
+describe('canceling on /track/[id]', () => {
+  async function openDialog() {
+    await renderScreen(TrackRidePage);
+    await press(await waitFor(() => getButton(rider('ride.cancel_ride'))));
+  }
+
+  it('asks why, says what it does to the rating and sends the reason picked', async () => {
+    await openDialog();
+    expect(screenText()).toContain(rider('ride.cancel_reason_label'));
+    expect(isDisabled(getButton(rider('ride.cancel_confirm')))).toBe(true);
+
+    await pick(rider('ride.cancel_reason_changed_plans'));
+    await waitFor(() => expect(screenText()).toContain(rider('ride.cancel_rating_drop')));
+    expect(screenText()).toContain('★ 4.8 → ★ 4.5');
+
+    // Feeling unsafe never lowers the rating (00486).
+    await pick(rider('ride.cancel_reason_safety'));
+    expect(screenText()).toContain(rider('ride.cancel_no_penalty_safety'));
+    expect(screenText()).not.toContain(rider('ride.cancel_rating_drop'));
+
+    await press(getButton(rider('ride.cancel_confirm')));
+    expect(calls('/rest/v1/rpc/cancel_ride').map((r) => r.body)).toEqual([{ p_ride_id: RIDE_ID, p_reason: 'safety' }]);
+    // The page shows the canceled ride at once, and says so a single time.
+    await waitFor(() => expect(queryAllByText(web('track.canceled'))).toHaveLength(1));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('while searching only asks to confirm', async () => {
+    row = ride({ status: 'searching', driver_id: null });
+    await openDialog();
+    expect(screenText()).toContain(rider('ride.cancel_search_msg'));
+    expect(screenText()).not.toContain(rider('ride.cancel_reason_label'));
+    await press(getButton(rider('ride.cancel_search_confirm')));
+    expect(calls('/rest/v1/rpc/cancel_ride')).toHaveLength(1);
+  });
+
+  it('stays open and says so when the server could not cancel', async () => {
+    backend.onPath('/rest/v1/rpc/cancel_ride', () => json({ message: 'boom' }, { status: 500 }));
+    await openDialog();
+    await pick(rider('ride.cancel_reason_other'));
+    await waitFor(() => expect(isDisabled(getButton(rider('ride.cancel_confirm')))).toBe(false));
+    await press(getButton(rider('ride.cancel_confirm')));
+    await waitFor(() => expect(screenText()).toContain(web('track.cancel_failed')));
+    expect(isDisabled(getButton(rider('ride.cancel_confirm')))).toBe(false);
+  });
+
+  it('a ride somebody else already closed is not a failure', async () => {
+    backend.onPath('/rest/v1/rpc/cancel_ride', () => json({ error: 'ride_already_closed', status: 'canceled' }));
+    await openDialog();
+    await pick(rider('ride.cancel_reason_other'));
+    await waitFor(() => expect(isDisabled(getButton(rider('ride.cancel_confirm')))).toBe(false));
+    await press(getButton(rider('ride.cancel_confirm')));
+    await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    expect(screenText()).not.toContain(web('track.cancel_failed'));
+  });
+});
+
+describe('/track/[id], before and after a driver accepts', () => {
+  it('shows no minutes and no fare split', async () => {
+    row = ride({ status: 'searching', driver_id: null, payment_method: 'tricicoin' });
+    await renderScreen(TrackRidePage);
+    await waitFor(() => getButton(rider('ride.cancel_ride')));
+    expect(screenText()).not.toMatch(/~\d+ min/);
+    expect(screenText()).not.toContain('Dividir tarifa');
+  });
+
+  it.each([
+    ['driver_en_route', 'track.eta_pickup'],
+    ['in_progress', 'track.eta_dropoff'],
+  ])('with the driver on the map (%s), the minutes say to where', async (status, key) => {
+    row = ride({ status });
+    backend.onPath('/rest/v1/rpc/get_driver_position', () =>
+      json([{ latitude: 23.12, longitude: -82.37, heading: 0, speed: 5, recorded_at: new Date().toISOString() }]));
+    await renderScreen(TrackRidePage);
+    await waitFor(() => getByText(web(key, { min: 9 })));
+  });
+
+  it('offers the split once there is a driver', async () => {
+    row = ride({ status: 'accepted', payment_method: 'tricicoin' });
+    await renderScreen(TrackRidePage);
+    await waitFor(() => expect(screenText()).toContain('Dividir tarifa'));
+  });
+});
+
+describe('sharing the ride', () => {
+  const TOKEN = 'a1b2c3d4e5f6a1b2c3d4e5f6';
+  const URL_SHARED = `https://tricigo.com/track/share/${TOKEN}`;
+  function browser(share: unknown, writeText: unknown) {
+    Object.defineProperty(navigator, 'share', { value: share, configurable: true });
+    Object.defineProperty(navigator, 'clipboard', { value: writeText ? { writeText } : undefined, configurable: true });
+  }
+  beforeEach(() => { row = ride({ share_token: TOKEN }); });
+  afterEach(() => browser(undefined, undefined));
+
+  it('opens the share sheet of the phone', async () => {
+    const share = vi.fn(async () => undefined);
+    browser(share, undefined);
+    await renderScreen(TrackRidePage);
+    await press(await waitFor(() => getButton(web('track.share_ride'))));
+    expect(share).toHaveBeenCalledWith({ title: 'TriciGo', text: expect.stringContaining(URL_SHARED) });
+  });
+
+  it('leaves the link on screen when the browser refuses both (Safari)', async () => {
+    const refuse = async () => { throw new DOMException('no gesture', 'NotAllowedError'); };
+    browser(refuse, refuse);
+    await renderScreen(TrackRidePage);
+    await press(await waitFor(() => getButton(web('track.share_ride'))));
+    await waitFor(() => getByText(URL_SHARED));
+  });
+});
+
+describe('the panel on a phone', () => {
+  it('its handle opens it to the top and back', async () => {
+    await renderScreen(TrackRidePage);
+    const handle = await waitFor(() => getButton(web('track.panel_expand')));
+    const panel = document.querySelector('.track-panel')!;
+    expect(panel.getAttribute('data-snap')).toBe('half');
+    await press(handle);
+    expect(panel.getAttribute('data-snap')).toBe('full');
+    await press(getButton(web('track.panel_collapse')));
+    expect(panel.getAttribute('data-snap')).toBe('half');
+  });
+});
+
+describe.each([
+  ['/track/[id]', TrackRidePage],
+  ['/rides/[id]', RideDetailPage],
+])('rating the driver on %s', (_route, Page) => {
+  it('rates the user who drove', async () => {
+    row = ride(COMPLETED);
+    await renderScreen(Page);
+    await press(await waitFor(() => getButton('5 estrellas')));
+    await press(getButton(rider('ride.submit_review')));
+    await waitFor(() => expect(screenText()).toContain(rider('ride.review_thanks')));
+    expect(calls('/rest/v1/reviews')[0]!.body).toMatchObject({
+      ride_id: RIDE_ID, reviewer_id: RIDER_ID, reviewee_id: DRIVER_USER_ID, rating: 5,
+    });
+  });
+
+  it('is not offered twice', async () => {
+    row = ride(COMPLETED);
+    reviews = [{ id: 'r0', ride_id: RIDE_ID, reviewer_id: RIDER_ID, rating: 4 }];
+    await renderScreen(Page);
+    await waitFor(() => expect(calls('/rest/v1/reviews', 'GET').length).toBeGreaterThan(0));
+    await waitFor(() => expect(screenText()).toContain('Carlos Pérez'));
+    expect(queryAllButtons(rider('ride.submit_review'))).toHaveLength(0);
+  });
+
+  it('says when it could not be sent', async () => {
+    row = ride(COMPLETED);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    backend.onPath('/rest/v1/reviews', (req) =>
+      req.method === 'POST' ? json({ code: '23503', message: 'fk' }, { status: 409 }) : restRowsResponse(req, []));
+    await renderScreen(Page);
+    await press(await waitFor(() => getButton('5 estrellas')));
+    await press(getButton(rider('ride.submit_review')));
+    await waitFor(() => expect(screenText()).toContain(tr('errors.review_submit_failed')));
+  });
+});
+
+describe('/rides/[id] of a ride older than a day', () => {
+  it('names the driver, offers the rating and links to its messages', async () => {
+    row = ride(COMPLETED);
+    backend.onPath('/rest/v1/rpc/get_assigned_driver_info', () => json([]));
+    backend.onPath('/rest/v1/rpc/get_finished_ride_driver', () => json([{ driver_user_id: DRIVER_USER_ID, driver_display_name: 'Carlos P.' }]));
+    await renderScreen(RideDetailPage);
+    await waitFor(() => expect(screenText()).toContain('Carlos P.'));
+    await waitFor(() => getButton(rider('ride.submit_review')));
+    expect(document.querySelector(`a[href="/chat/${RIDE_ID}"]`)).not.toBeNull();
+  });
+});
+
+describe('/chat/[rideId]', () => {
+  it('of a ride that ended says it closed and has no field', async () => {
+    row = ride(COMPLETED);
+    await renderScreen(ChatPage);
+    await waitFor(() => expect(screenText()).toContain(rider('chat.closed')));
+    await waitFor(() => expect(screenText()).toContain(rider('chat.no_messages_closed')));
+    expect(document.querySelector('form')).toBeNull();
+    expect(document.querySelector(`a[href="/rides/${RIDE_ID}"]`)).not.toBeNull();
+  });
+
+  it('of an active ride keeps the field', async () => {
+    await renderScreen(ChatPage);
+    await waitFor(() => expect(document.querySelector(`a[href="/track/${RIDE_ID}"]`)).not.toBeNull());
+    expect(document.querySelector('form')).not.toBeNull();
+    expect(screenText()).not.toContain(rider('chat.closed'));
+  });
+});
+
+describe.each([
+  ['dispute', DisputePage],
+  ['lost-item', LostItemPage],
+])('/rides/[id]/%s while the form is off', (_route, Page) => {
+  it('offers WhatsApp with the code of the ride', async () => {
+    await renderScreen(Page);
+    const link = await waitFor(() => getByText(rider('dispute.whatsapp_cta')).closest('a')!);
+    const url = new URL(link.href);
+    expect(url.hostname).toBe('wa.me');
+    expect(url.searchParams.get('text')).toContain('33333333');
+  });
+});

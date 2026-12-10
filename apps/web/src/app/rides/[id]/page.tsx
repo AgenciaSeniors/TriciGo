@@ -9,6 +9,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { cancellationReasonText, formatTRC, formatTRCasUSD, formatCUP, getRelativeDay, formatTime, formatDate, DEFAULT_EXCHANGE_RATE, generateReceiptHTML, riderChargedTotal, riderChargedTotalTrc } from '@tricigo/utils';
 import type { RideWithDriver, RideSplit, RidePricingSnapshot, RideDispute, LostItem } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
+import { RateDriverCard } from '@/components/RateDriverCard';
 import { TipFlow } from '@/components/TipFlow';
 import { DriverSafetyActions } from '@/components/DriverSafetyActions';
 import { redirectToLogin } from '@/lib/loginReturn';
@@ -386,6 +387,23 @@ export default function RideDetailPage() {
                       )}
                     </div>
                   )}
+                  {userId === ride.customer_id && (
+                    <Link href={`/chat/${ride.id}`} style={{ display: 'inline-block', marginTop: '0.75rem', fontSize: '0.85rem', fontWeight: 600, color: 'var(--primary)', textDecoration: 'none' }}>
+                      {t('web:track.view_messages')}
+                    </Link>
+                  )}
+                </div>
+              )}
+
+              {/* Rate the driver from the detail, once per ride (parity con el detalle móvil, TG-82) */}
+              {ride.status === 'completed' && ride.driver_user_id && userId === ride.customer_id && (
+                <div className="ride-detail-rating">
+                  <RateDriverCard
+                    rideId={ride.id}
+                    reviewerId={userId}
+                    driverUserId={ride.driver_user_id}
+                    driverName={ride.driver_name}
+                  />
                 </div>
               )}
 

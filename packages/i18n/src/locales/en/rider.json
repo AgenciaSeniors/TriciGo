@@ -607,6 +607,8 @@
   },
 
   "dispute": {
+    "whatsapp_cta": "Message us on WhatsApp",
+    "whatsapp_text": "Hi, I need help with my trip {{code}}.",
     "title": "Ride dispute",
     "open_dispute": "Dispute this ride",
     "reason_label": "Reason for dispute",
@@ -713,6 +715,8 @@
   },
 
   "chat": {
+    "not_open_yet": "The chat opens when a driver accepts your trip.",
+    "no_messages_closed": "There were no messages on this trip.",
     "sender_driver": "The driver",
     "in_chat": "The driver is in the chat",
     "message_read": "Read",

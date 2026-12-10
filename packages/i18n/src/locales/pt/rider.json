@@ -607,6 +607,8 @@
   },
 
   "dispute": {
+    "whatsapp_cta": "Fale conosco pelo WhatsApp",
+    "whatsapp_text": "Olá, preciso de ajuda com a minha viagem {{code}}.",
     "title": "Disputa de viagem",
     "open_dispute": "Disputar viagem",
     "reason_label": "Motivo da disputa",
@@ -713,6 +715,8 @@
   },
 
   "chat": {
+    "not_open_yet": "O chat abre quando um motorista aceita sua viagem.",
+    "no_messages_closed": "Não houve mensagens nesta viagem.",
     "sender_driver": "O motorista",
     "in_chat": "O motorista está no chat",
     "message_read": "Lido",
