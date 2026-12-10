@@ -10,6 +10,10 @@
     "driver_delay": "The driver was running late",
     "wrong_price": "The price was not what was expected",
     "other": "Other reason",
+    "too_far": "The pickup was too far",
+    "accepted_by_mistake": "The driver accepted by mistake",
+    "rider_asked": "The passenger asked to cancel",
+    "cant_find_rider": "The driver could not find the passenger or the address",
     "no_show": "The passenger did not show up",
     "passenger_gone": "The passenger was no longer there",
     "breakdown": "Vehicle breakdown",
@@ -676,6 +680,7 @@
   "web": {
     "settings": "Settings",
     "language": "Language",
+    "language_download_failed": "{{language}} could not be downloaded. Check your connection and try again.",
     "notifications": "Notifications",
     "push_notifications": "Push notifications",
     "realtime_alerts": "Real-time alerts",
@@ -875,6 +880,8 @@
   "gift": {
     "title": "Send a gift",
     "your_balance": "Your balance",
+    "balance_load_error": "We couldn't load your balance. Please try again.",
+    "code_load_error": "We couldn't load your code. Please try again.",
     "find_recipient": "Who's the gift for?",
     "by_code": "Code",
     "by_phone": "Phone",
