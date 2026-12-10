@@ -262,7 +262,7 @@ export default function CorporateProfileScreen() {
       doc.setFont('helvetica', 'bold');
       doc.text('Fecha', 16, startY + 5.5);
       doc.text('Empleado', 50, startY + 5.5);
-      doc.text('Monto TRC', 160, startY + 5.5);
+      doc.text('Monto TriciCoin', 160, startY + 5.5);
 
       doc.setFont('helvetica', 'normal');
       let y = startY + 14;
@@ -279,7 +279,7 @@ export default function CorporateProfileScreen() {
       y += 8;
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(10);
-      doc.text(`Total: ${data.total_trc.toFixed(2)} TRC (${data.total_rides} viajes)`, 14, y);
+      doc.text(`Total: ${data.total_trc.toFixed(2)} TriciCoin (${data.total_rides} viajes)`, 14, y);
 
       // Bugfix: `.split(',')[1]` can be `undefined` under
       // noUncheckedIndexedAccess; writeAsStringAsync requires a string.
@@ -785,14 +785,14 @@ export default function CorporateProfileScreen() {
               {policyExpanded === acc.id && (
                 <View className="mt-2 mb-2">
                   <Input
-                    label={t('corporate.monthly_budget', { defaultValue: 'Presupuesto mensual (TRC)' })}
+                    label={t('corporate.monthly_budget', { defaultValue: 'Presupuesto mensual (TriciCoin)' })}
                     value={String(policyForm.monthly_budget_trc)}
                     onChangeText={(v) => setPolicyForm((p) => ({ ...p, monthly_budget_trc: parseFloat(v) || 0 }))}
                     keyboardType="numeric"
                   />
                   <View className="h-3" />
                   <Input
-                    label={t('corporate.ride_cap', { defaultValue: 'Tope por viaje (TRC)' })}
+                    label={t('corporate.ride_cap', { defaultValue: 'Tope por viaje (TriciCoin)' })}
                     value={String(policyForm.per_ride_cap_trc)}
                     onChangeText={(v) => setPolicyForm((p) => ({ ...p, per_ride_cap_trc: parseFloat(v) || 0 }))}
                     keyboardType="numeric"
