@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import {
   View,
   StatusBar,
@@ -7,6 +7,7 @@ import {
 } from 'react-native';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 import { useColorScheme } from 'nativewind';
+import { useRevealFocusedField } from './useRevealFocusedField';
 
 export interface ScreenProps extends ViewProps {
   /** Use scroll view for scrollable content */
@@ -58,8 +59,13 @@ export function Screen({
   children,
   ...props
 }: ScreenProps & { className?: string }) {
+  const scrollRef = useRef<ScrollView>(null);
+  const contentRef = useRef<View>(null);
+  useRevealFocusedField(scrollRef, contentRef);
+
   const content = (
     <View
+      ref={contentRef}
       className={`flex-1 ${padded ? 'px-4' : ''} ${className ?? ''}`}
       {...props}
     >
@@ -98,11 +104,13 @@ export function Screen({
       />
       {scroll ? (
         <ScrollView
+          ref={scrollRef}
           contentContainerStyle={{ flexGrow: 1 }}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
-          // iOS only: the field being typed in scrolls above the keyboard, and
-          // the end of the form can be reached with it open (TG-150).
+          // iOS only: the line being typed in scrolls above the keyboard, and the
+          // end of the form can be reached with it open (TG-150). The rest of the
+          // field: useRevealFocusedField.
           automaticallyAdjustKeyboardInsets
           refreshControl={refreshControl}
         >
