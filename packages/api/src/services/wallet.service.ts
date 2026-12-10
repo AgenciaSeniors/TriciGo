@@ -15,7 +15,7 @@ import type {
   DriverQuotaStatus,
 } from '@tricigo/types';
 import { getSupabaseClient } from '../client';
-import { validate, rechargeSchema, sendGiftSchema, giftCodeSchema, cubanPhoneSchema } from '../schemas';
+import { validate, rechargeSchema, sendGiftSchema, giftCodeSchema, contactPhoneSchema } from '../schemas';
 import { logger } from '@tricigo/utils';
 import { NotFoundError } from '../errors';
 import { readCorporateBalance } from './_corporate-balance';
@@ -305,14 +305,14 @@ export const walletService = {
   },
 
   /**
-   * Resolve a gift recipient by exact phone (+53XXXXXXXX). Server-side
+   * Resolve a gift recipient by exact phone (Cuban, or E.164 from abroad). Server-side
    * rate-limited (30/h, anti-enumeration). Returns null when no active
    * user matches.
    */
   async findUserByPhone(
     phone: string,
   ): Promise<{ id: string; full_name: string; phone: string } | null> {
-    const validPhone = validate(cubanPhoneSchema, phone);
+    const validPhone = validate(contactPhoneSchema, phone);
     const supabase = getSupabaseClient();
     const { data, error } = await supabase.rpc('find_user_by_phone', { p_phone: validPhone });
     if (error) throw error;

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ValidationError } from './errors';
-import { normalizeCubanPhone } from '@tricigo/utils';
+import { isValidContactPhone, normalizeContactPhone, normalizeCubanPhone } from '@tricigo/utils';
 import type { DisputeReason, TicketCategory } from '@tricigo/types';
 
 /**
@@ -36,6 +36,13 @@ const utcDateTimeSchema = z.union(
 export const cubanPhoneSchema = z.preprocess(
   (v) => (typeof v === 'string' ? normalizeCubanPhone(v.trim()) : v),
   z.string().regex(/^\+53[56]\d{7}$/, 'Número cubano inválido (+53 5XXXXXXX o 6XXXXXXX)'),
+);
+
+// The phone of another person (trusted or emergency contact, gift recipient): a Cuban
+// mobile or a number from abroad in E.164. The same rule the forms check (TG-130).
+export const contactPhoneSchema = z.preprocess(
+  (v) => (typeof v === 'string' ? normalizeContactPhone(v) : v),
+  z.string().refine(isValidContactPhone, 'Teléfono inválido: escribe un móvil cubano o, si es de otro país, + y el código del país'),
 );
 
 // Demo mode: when EXPO_PUBLIC_DEMO_MODE=true, relax geographic bounds to global
@@ -267,7 +274,7 @@ export const updateProfileSchema = z.object({
   })).max(20).optional(),
   emergency_contact: z.object({
     name: z.string().min(1).max(200),
-    phone: cubanPhoneSchema,
+    phone: contactPhoneSchema,
     relationship: z.string().max(50).optional(),
   }).optional(),
 });
@@ -282,7 +289,7 @@ export const applyReferralSchema = z.object({
 export const addContactSchema = z.object({
   user_id: uuidSchema,
   name: z.string().min(1).max(200),
-  phone: cubanPhoneSchema,
+  phone: contactPhoneSchema,
   // Optional: when present, ride notifications go to email instead of SMS
   // (cost saving, mig 00497). Empty string = SMS fallback (current behavior).
   email: z.string().trim().toLowerCase().email().max(320).optional().or(z.literal('')),
