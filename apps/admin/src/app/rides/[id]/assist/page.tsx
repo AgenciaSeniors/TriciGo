@@ -362,7 +362,8 @@ export default function RideAssistPage() {
                 rideServiceType={ride.service_type}
                 pickupAddress={ride.pickup_address}
                 rideIsTest={ride.customer_is_test}
-                rideIsDelivery={ride.ride_mode === 'cargo'}
+                // The server's rule: ride_mode 'cargo', or the legacy mensajeria slug.
+                rideIsDelivery={ride.ride_mode === 'cargo' || ride.service_type === 'mensajeria'}
                 // A bicycle takes no passengers: support does not see bicycles on a ride (TG-4).
                 typeOptions={ride.ride_mode === 'cargo' ? typeOptions : typeOptions.filter((o) => o.slug !== 'bicicleta_envio')}
                 onChanged={changed}

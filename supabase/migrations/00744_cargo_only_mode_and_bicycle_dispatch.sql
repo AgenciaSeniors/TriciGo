@@ -89,6 +89,9 @@ CREATE OR REPLACE TRIGGER driver_profiles_cargo_only_guard
 CREATE OR REPLACE FUNCTION public.set_my_cargo_only(p_on boolean)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_catalog'
+ -- Under deadlock_timeout (1 s): a dispatch that already holds his profile and wants one of his
+ -- offers (dispatch_searching_rides_for_driver) makes this attempt give way, not deadlock.
+ SET lock_timeout TO '500ms'
 AS $function$
 DECLARE
   v_uid     uuid := auth.uid();
@@ -139,8 +142,9 @@ BEGIN
        WHERE id = ANY (v_offers) AND status = 'pending' AND expires_at > clock_timestamp();
       GET DIAGNOSTICS v_count = ROW_COUNT;
       RETURN jsonb_build_object('success', true, 'cargo_only', p_on, 'withdrawn', v_count);
-    EXCEPTION WHEN SQLSTATE 'TG004' THEN
-      NULL;
+    EXCEPTION WHEN SQLSTATE 'TG004' OR lock_not_available THEN
+      -- Undoing the attempt releases its locks; the next one starts again from the offers.
+      PERFORM pg_sleep(0.05 * attempt);
     END;
   END LOOP;
   RETURN jsonb_build_object('error', 'busy');
@@ -552,7 +556,8 @@ BEGIN
   IF public._vehicle_types_for_service('bicicleta_envio') IS DISTINCT FROM ARRAY['bicicleta'::public.vehicle_type] THEN
     RAISE EXCEPTION '00744 check: a bicycle delivery does not go to bicycles';
   END IF;
-  IF EXISTS (SELECT 1 FROM public.driver_profiles WHERE cargo_only) AND NOT EXISTS (SELECT 1 FROM public.vehicles WHERE accepts_cargo) THEN
+  IF EXISTS (SELECT 1 FROM public.driver_profiles dp WHERE dp.cargo_only AND NOT EXISTS (
+               SELECT 1 FROM public.vehicles v WHERE v.driver_id = dp.id AND v.is_active AND v.accepts_cargo)) THEN
     RAISE EXCEPTION '00744 check: a driver is in the mode without a cargo vehicle';
   END IF;
 END
