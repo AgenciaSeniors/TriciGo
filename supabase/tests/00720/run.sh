@@ -115,15 +115,35 @@ photo_checks(){
   val "P11 only the service role can run it" \
       "SELECT has_function_privilege('anon', '$SIG', 'EXECUTE') || '/' || has_function_privilege('authenticated', '$SIG', 'EXECUTE') || '/' || has_function_privilege('service_role', '$SIG', 'EXECUTE')" \
       "false/false/true" "$db"
-  # The race the review reproduced: the ride is canceled while the photo is uploading. The
-  # cancel holds the ride for 2 s; the call has to wait for it and then see the canceled ride.
-  "$BIN/psql" $CONN -d "$db" -qAt -c "BEGIN; UPDATE public.rides SET status = 'canceled' WHERE id = $(Q 06); SELECT pg_sleep(2); COMMIT;" >/dev/null 2>&1 &
-  local holder=$!
-  sleep 0.5
-  val "R1 a delivery canceled during the call keeps no new proof (the call waited for the cancel)" \
-      "SELECT public.record_delivery_photo($(Q 06), 'delivery', 'https://example.test/late.jpg', '$DRIVER_U') || '/' || (clock_timestamp() - statement_timestamp() > interval '1 second')" \
-      "wrong_ride_status/true" "$db"
+  # The race the review reproduced: the ride is canceled while the photo is uploading. The cancel
+  # holds the ride until it sees the call waiting for a lock (10 s at most), so the test does not
+  # depend on how long a psql takes to start; the call starts once the cancel has the ride.
+  local held; held="$(mktemp)"
+  "$BIN/psql" $CONN -d "$db" -qAt -v ON_ERROR_STOP=1 -c "BEGIN;
+    UPDATE public.rides SET status = 'canceled' WHERE id = $(Q 06);
+    DO \$h\$ DECLARE v_waited boolean := false; BEGIN
+      FOR i IN 1..200 LOOP
+        PERFORM pg_stat_clear_snapshot();
+        SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                        WHERE application_name = 'r1call' AND datname = current_database() AND wait_event_type = 'Lock') INTO v_waited;
+        EXIT WHEN v_waited;
+        PERFORM pg_sleep(0.05);
+      END LOOP;
+      RAISE NOTICE 'waited=%', v_waited;
+    END \$h\$;
+    COMMIT;" >"$held" 2>&1 &
+  local holder=$! i
+  for i in $(seq 1 200); do
+    [ -z "$(run "$db" "SELECT 1 FROM public.rides WHERE id = $(Q 06) FOR UPDATE SKIP LOCKED")" ] && break
+    sleep 0.05
+  done
+  PGAPPNAME=r1call val "R1 a delivery canceled during the call keeps no new proof" \
+      "SELECT public.record_delivery_photo($(Q 06), 'delivery', 'https://example.test/late.jpg', '$DRIVER_U')" \
+      "wrong_ride_status" "$db"
   wait "$holder"
+  if grep -q 'waited=t' "$held"; then ok "R1 and the call waited for the cancel"
+  else ko "R1 and the call waited for the cancel" "$(tr -d '\r' < "$held" | paste -sd';' -)"; fi
+  rm -f "$held"
   val "R1 and the canceled delivery has no delivery photo" "$(PHOTO delivery 06)" "-" "$db"
 }
 
