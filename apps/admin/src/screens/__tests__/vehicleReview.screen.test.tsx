@@ -91,7 +91,7 @@ function pendingCard(overrides: Partial<VehicleCard> = {}): VehicleCard {
     plate_confirmed: false,
     review_token: 'token-1',
     plate_to_confirm: false,
-    driver: { id: 'dp-1', user_id: 'u-1', full_name: 'Ana Pérez', phone: '+5355550199', status: 'approved', is_online: false },
+    driver: { id: 'dp-1', user_id: 'u-1', full_name: 'Ana Pérez', phone: '+5355550199', status: 'approved' },
     documents: [
       doc('vehicle_photo', 'driver-docs/dp-1/vehicle_photo/a.jpg'),
       doc('vehicle_registration', 'driver-docs/dp-1/vehicle_registration/b.jpg'),
@@ -116,7 +116,7 @@ function plateToConfirmCard(): VehicleCard {
     reviewed_at: '2026-06-01T10:00:00Z',
     review_token: 'token-2',
     plate_to_confirm: true,
-    driver: { id: 'dp-2', user_id: 'u-2', full_name: 'Beto Ruiz', phone: '+5355550198', status: 'approved', is_online: true },
+    driver: { id: 'dp-2', user_id: 'u-2', full_name: 'Beto Ruiz', phone: '+5355550198', status: 'approved' },
     same_plate: [
       {
         driver_id: 'dp-3',
@@ -125,7 +125,6 @@ function plateToConfirmCard(): VehicleCard {
         review_status: 'approved',
         is_active: true,
         plate_confirmed: false,
-        is_online: true,
       },
     ],
   });
@@ -195,7 +194,7 @@ describe('panel: vehicle review queue', () => {
     expect(shared.textContent).toContain(a('vehicle_review.badge_plate_to_confirm'));
     expect(shared.textContent).toContain(a('vehicle_review.chosen'));
     expect(shared.querySelector('a[href="/drivers/dp-3"]')?.textContent).toBe('Carlos Díaz');
-    expect(shared.textContent).toContain(a('vehicle_review.same_plate_online'));
+    expect(shared.textContent).toContain(a('vehicle_review.same_plate_works_with_it'));
 
     // Every document of the list is signed in one request.
     await settle(() => expect(pending.querySelector('img')).not.toBeNull());

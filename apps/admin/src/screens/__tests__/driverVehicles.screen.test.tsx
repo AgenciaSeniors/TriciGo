@@ -106,7 +106,7 @@ function card(overrides: Partial<VehicleCard>): VehicleCard {
     plate_confirmed: true,
     review_token: 'token-chosen',
     plate_to_confirm: false,
-    driver: { id: 'dp-1', user_id: 'u-1', full_name: 'Ana Pérez', phone: '+5355550199', status: 'approved', is_online: false },
+    driver: { id: 'dp-1', user_id: 'u-1', full_name: 'Ana Pérez', phone: '+5355550199', status: 'approved' },
     documents: [
       {
         id: 'doc-photo',

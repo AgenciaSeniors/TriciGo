@@ -114,15 +114,6 @@ function isPdf(doc: Doc): boolean {
   return doc.mime_type === 'application/pdf' || doc.storage_path.toLowerCase().endsWith('.pdf');
 }
 
-function OnlineMark({ online, onLabel, offLabel }: { online: boolean; onLabel: string; offLabel: string }) {
-  return (
-    <span className={`${CHIP} ${online ? TONE.approved : TONE.muted}`}>
-      <span className={`h-1.5 w-1.5 rounded-full ${online ? 'bg-emerald-500' : 'bg-ink-subtle'}`} aria-hidden="true" />
-      {online ? onLabel : offLabel}
-    </span>
-  );
-}
-
 function DocumentTile({
   label,
   doc,
@@ -369,11 +360,6 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
             <span className={`${CHIP} ${card.driver.status === 'approved' ? TONE.approved : TONE.pending}`}>
               {t(DRIVER_STATUS_KEY[card.driver.status] ?? 'drivers.status_pending')}
             </span>
-            <OnlineMark
-              online={card.driver.is_online}
-              onLabel={t('vehicle_review.driver_online')}
-              offLabel={t('vehicle_review.driver_offline')}
-            />
           </div>
         </div>
       )}
@@ -400,11 +386,6 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
                 >
                   {other.full_name?.trim() || t('vehicle_review.no_name')}
                 </Link>
-                <OnlineMark
-                  online={other.is_online}
-                  onLabel={t('vehicle_review.same_plate_online')}
-                  offLabel={t('vehicle_review.same_plate_offline')}
-                />
                 <span className="text-[11.5px] text-ink-muted">
                   {[
                     t(REVIEW_STATUS_KEY[other.review_status] ?? 'vehicle_review.status_pending'),
