@@ -93,6 +93,7 @@
     "apps/admin/src/lib/status-registry.ts",
     "apps/web/src/hooks/useDestinationPredictions.ts",
     "apps/web/src/hooks/useGeolocation.ts",
+    "apps/web/src/hooks/useReadAgain.ts",
     "apps/web/src/hooks/useUnreadChatCount.ts"
   ],
   "crossReview": {
