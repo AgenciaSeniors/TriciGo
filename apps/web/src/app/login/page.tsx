@@ -415,12 +415,12 @@ export default function LoginPage() {
       <div style={{ maxWidth: 400, width: '100%' }}>
         {/* Brand */}
         <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
-          <h1 style={{ fontSize: '2.5rem', fontWeight: 800, margin: 0 }}>
+          <div style={{ fontSize: '2.5rem', fontWeight: 800, lineHeight: 1.2 }}>
             Trici<span style={{ color: 'var(--primary)' }}>Go</span>
-          </h1>
-          <p style={{ color: 'var(--text-tertiary)', fontSize: '0.9rem', marginTop: '0.5rem' }}>
+          </div>
+          <h1 style={{ color: 'var(--text-tertiary)', fontSize: '0.9rem', fontWeight: 400, margin: '0.5rem 0 0' }}>
             {t('auth.subtitle')}
-          </p>
+          </h1>
         </div>
 
         {/* Social Login Buttons */}

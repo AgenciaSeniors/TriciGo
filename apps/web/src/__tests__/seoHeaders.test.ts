@@ -51,6 +51,7 @@ const PRIVATE = [
   '/promo/BIENVENIDA',
   '/resumen-diario/baja',
   '/login',
+  '/book',
   '/complete-profile',
   '/verify-phone',
   '/support/3b0c8f1e-0000-4000-8000-000000000000',
@@ -62,7 +63,6 @@ const PRIVATE = [
 
 const PUBLIC = [
   '/',
-  '/book',
   '/blog',
   '/blog/como-pedir-un-triciclo',
   '/support',
