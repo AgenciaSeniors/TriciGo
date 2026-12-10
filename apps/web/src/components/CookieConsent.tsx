@@ -62,6 +62,7 @@ export function CookieConsent() {
 
   // Applies the stored answer: now, and each time it changes in any tab.
   useEffect(() => {
+    let mounted = true;
     const apply = () => {
       const mine = ++starts.current;
       identified.current = null;
@@ -72,13 +73,13 @@ export function CookieConsent() {
         return;
       }
       void startWebAnalytics().then((on) => {
-        if (on && mine === starts.current) setRunning(mine);
+        if (on && mounted && mine === starts.current) setRunning(mine);
       });
     };
     apply();
     const stopListening = onConsentChange(apply);
     return () => {
-      starts.current++;
+      mounted = false;
       stopListening();
     };
   }, []);

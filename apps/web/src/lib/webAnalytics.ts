@@ -139,9 +139,9 @@ async function launch(run: Run, settings: PosthogSettings, load: PosthogLoader):
       `web_${++runs}`,
     );
     run.posthog = ph;
-    /** Uses PostHog if it may; if not, turns it off and deletes what it stored. */
-    const ifAllowed = (use: () => void) => {
-      if (isAllowed(run)) use();
+    /** Calls PostHog if it may; if not, turns it off and deletes what it stored. */
+    const ifAllowed = (call: () => void) => {
+      if (isAllowed(run)) call();
       else if (run === current) stopWebAnalytics();
     };
     initAnalytics({
