@@ -9,6 +9,8 @@ import { formatCUP, orderSupportPhones, primarySupportPhone, supportWhatsAppUrl 
 import { midnightEmber } from '@tricigo/theme';
 import { useSupportPhone } from '@/hooks/useSupportPhone';
 import type { FinishRidePhase } from '@/hooks/finishRidePhase';
+import type { DriverPaymentInput } from '@/utils/driverPayment';
+import { DriverPaymentLine } from './DriverPaymentLine';
 
 interface FinishRideSheetProps {
   visible: boolean;
@@ -20,6 +22,9 @@ interface FinishRideSheetProps {
   pickupAddress: string;
   dropoffAddress: string;
   fareCup: number;
+  /** TG-109: the ride, for the three money figures (what to collect, the commission, what stays). */
+  ride: DriverPaymentInput;
+  commissionRate: number;
   rideShortCode: string;
   onConfirm: () => void;
   onCollectCash: () => void;
@@ -65,13 +70,16 @@ export function FinishRideSheet(p: FinishRideSheetProps) {
                   <Text variant="bodySmall" style={{ color: midnightEmber.map.text.secondary }}>{p.pickupAddress}</Text>
                   <Text variant="body" style={{ color: midnightEmber.map.text.primary }}>{p.dropoffAddress}</Text>
                 </View>
-                <Text variant="caption" style={{ color: midnightEmber.map.text.secondary }}>
-                  {t('trip.finish_confirm_amount', { defaultValue: 'Precio acordado' })}
-                </Text>
-                <Text variant="h3" style={{ color: midnightEmber.accent[500] }}>{formatCUP(p.fareCup)}</Text>
+                {/* TG-109: who collects and how much, with the figures of every trip screen. */}
+                <DriverPaymentLine ride={p.ride} commissionRate={p.commissionRate} lead="auto" testID="finish-payment" />
                 <Text variant="bodySmall" style={{ color: midnightEmber.map.text.secondary }}>
-                  {t('trip.finish_confirm_note', { defaultValue: 'Se cobra el precio acordado, sin espera. El pasajero recibe su recibo.' })}
+                  {t('trip.finish_confirm_note', { defaultValue: 'Se cobra el precio acordado; si marcaste tu llegada a la recogida y esperaste, también la espera. El pasajero recibe su recibo.' })}
                 </Text>
+                {p.ride.payment_method !== 'cash' ? (
+                  <Text variant="bodySmall" style={{ color: midnightEmber.map.text.secondary }}>
+                    {t('trip.finish_confirm_rider_confirms', { defaultValue: 'Antes de cobrarse, el pasajero tiene que confirmar en su app que el viaje terminó.' })}
+                  </Text>
+                ) : null}
                 <Button title={t('trip.finish_confirm_yes', { defaultValue: 'Sí, terminar y cobrar' })}
                   fullWidth size="lg" forceDark onPress={p.onConfirm} loading={p.busy} />
                 <Button title={p.fromCancel

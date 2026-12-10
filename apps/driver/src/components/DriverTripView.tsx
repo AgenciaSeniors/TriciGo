@@ -1355,6 +1355,8 @@ export function DriverTripView() {
         pickupAddress={activeTrip.pickup_address}
         dropoffAddress={activeTrip.dropoff_address}
         fareCup={riderExpectedFareCup(activeTrip)}
+        ride={activeTrip}
+        commissionRate={commissionRate}
         rideShortCode={activeTrip.id.slice(0, 8)}
         onConfirm={finishRide.confirm}
         onCollectCash={finishRide.collectCash}
