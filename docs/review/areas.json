@@ -166,7 +166,7 @@
         "^AGENTS\\.md$",
         "^packages/api/src/services/(notification|support-shift)\\.service\\.ts$",
         "^apps/driver/app/\\(tabs\\)/profile\\.tsx$",
-        "^apps/web/src/hooks/(useChat|useRiderLocationSharing)\\.ts$",
+        "^apps/web/src/hooks/(useChat|useRiderLocationSharing|useTripShare)\\.ts$",
         "^scripts/ci/",
         "^scripts/sql/",
         "^\\.gitleaks\\.toml$",
@@ -219,7 +219,7 @@
         "^apps/driver/src/stores/(driver|location)\\.store\\.ts$",
         "^apps/admin/src/lib/(rideAssist|rideCancel)\\.ts$",
         "^apps/driver/app/\\(tabs\\)/profile\\.tsx$",
-        "^apps/web/src/hooks/(useDriverPosition|useSearchingDrivers|useSearchingRide|useTripProgress|useMotoDeportivaStatus)\\.ts$"
+        "^apps/web/src/hooks/(useDriverPosition|useSearchingDrivers|useSearchingRide|useTripProgress|useMotoDeportivaStatus|useTripShare)\\.ts$"
       ],
       "migrationWords": [
         "ride", "rides", "dispatch", "offer", "offers", "driver", "drivers", "matching", "match",

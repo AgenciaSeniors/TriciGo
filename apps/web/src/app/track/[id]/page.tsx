@@ -21,6 +21,10 @@ import { FareSplitCard } from './FareSplitCard';
 import { SupportHelpCard } from './SupportHelpCard';
 import { FareRaiseCard } from './FareRaiseCard';
 import { StopPickerMap } from './StopPickerMap';
+import { DeliveryShareButton } from './DeliveryShareButton';
+import { TripShareStatus } from './TripShareStatus';
+import { useTripShare } from '../../../hooks/useTripShare';
+import { createShareReadGuard, keepShareToken, withoutShareToken } from '../../../lib/rideShare';
 import './track.css';
 
 // Categorized rating tag keys — mirror the mobile RideCompleteView fallback
@@ -349,9 +353,14 @@ export default function TrackRidePage() {
   // we stop the 3s poll so we don't hammer the DB forever for a ride the user
   // can never see; a transient null still tolerates a couple of retries.
   const notFoundStreakRef = useRef(0);
+  // A read that started before "Dejar de compartir" finished never changes the
+  // ride's link: the network can hold it for seconds and answer with a link the
+  // server no longer has (TG-18, cross-review R1-01).
+  const [shareReads] = useState(createShareReadGuard);
 
   const fetchRide = useCallback(async () => {
     if (!userId) return;
+    const read = shareReads.start();
     try {
       const data = await rideService.getRideWithDriver(rideId);
       // A transient failure of one 3s poll must NOT take down the live view:
@@ -360,7 +369,7 @@ export default function TrackRidePage() {
       // so the page self-heals when connectivity returns.
       if (data) {
         notFoundStreakRef.current = 0;
-        setRide(data);
+        setRide(read.startedBeforeRevoke() ? (held) => keepShareToken(held, data) : data);
         setError(null);
       } else if (!rideStatusRef.current) {
         notFoundStreakRef.current += 1;
@@ -373,7 +382,17 @@ export default function TrackRidePage() {
     } finally {
       setLoading(false);
     }
-  }, [rideId, t, userId]);
+  }, [rideId, t, userId, shareReads]);
+
+  // "Viaje compartido · Dejar de compartir" and the share mark (TG-18, point 7).
+  const onShareRevoked = useCallback(() => {
+    shareReads.revoked();
+    // An update queued before this one (a read that answered while the revoke
+    // was on its way) comes first, so its link goes too.
+    setRide(withoutShareToken);
+    fetchRide();
+  }, [shareReads, fetchRide]);
+  const tripShare = useTripShare({ rideId, shareToken: ride?.share_token, userId, onRevoked: onShareRevoked });
 
   const handleFinishResponse = async (confirm: boolean) => {
     if (!ride || ride.id !== rideId || !isFinishAwaitingRider(ride) || finishSubmittingRef.current) return;
@@ -1472,6 +1491,14 @@ export default function TrackRidePage() {
                   </div>
                 </button>
               )}
+              {/* The link and the code in one message for the recipient (TG-18, point 3). */}
+              {!isTerminal && deliveryDetails.delivery_otp && tripShare.shareToken && (
+                <DeliveryShareButton
+                  shareToken={tripShare.shareToken}
+                  otp={deliveryDetails.delivery_otp}
+                  onShared={tripShare.markShared}
+                />
+              )}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 'var(--text-sm)' }}>
                 {deliveryDetails.recipient_name && (
                   <div className="track-delivery-row"><span>Destinatario: </span><strong>{deliveryDetails.recipient_name}</strong></div>
@@ -1614,7 +1641,8 @@ export default function TrackRidePage() {
                 className="track-action-btn track-action-btn--share"
                 disabled={sharing}
                 onClick={async () => {
-                  let token = ride.share_token;
+                  // Not ride.share_token: a poll that started before "Dejar de compartir" may still carry the revoked link.
+                  let token = tripShare.shareToken;
                   if (!token) {
                     setSharing(true);
                     try {
@@ -1628,6 +1656,7 @@ export default function TrackRidePage() {
                   }
                   const url = `https://tricigo.com/track/share/${token}`;
                   navigator.clipboard.writeText(url).then(() => {
+                    tripShare.markShared();
                     setShareCopied(true);
                     setTimeout(() => setShareCopied(false), 2000);
                   });
@@ -1823,6 +1852,9 @@ export default function TrackRidePage() {
                 </button>
               )}
             </div>
+          )}
+          {!isTerminal && (
+            <TripShareStatus shared={tripShare.tripShared} revoking={tripShare.revoking} onRevoke={tripShare.revoke} />
           )}
 
           {/* Live Indicator */}
