@@ -52,8 +52,8 @@ interface UseETAParams {
   rideStatus: string | null;
   /** Static estimate from ride (fallback) */
   estimatedDurationS?: number | null;
-  /** The stops between the driver and the dropoff, in visit order */
-  stopsOnTheWay?: GeoPoint[];
+  /** The stops the driver has not left yet, in visit order */
+  pendingStops?: GeoPoint[];
 }
 
 /**
@@ -67,7 +67,7 @@ export function useETA({
   dropoffLocation,
   rideStatus,
   estimatedDurationS,
-  stopsOnTheWay = NO_STOPS,
+  pendingStops = NO_STOPS,
 }: UseETAParams): ETAResult {
   const [etaMinutes, setEtaMinutes] = useState<number | null>(null);
   const [etaPhase, setEtaPhase] = useState<RideEtaPhase | null>(null);
@@ -128,7 +128,7 @@ export function useETA({
     if (!destination) return;
     const phase = rideEtaPhase(rideStatus);
     // The stops come after the pickup: the way to it goes through none.
-    const stops = phase === 'dropoff' ? stopsOnTheWay : NO_STOPS;
+    const stops = phase === 'dropoff' ? pendingStops : NO_STOPS;
 
     // Throttle and skip-if-not-moved, unless the destination changed (R6-04) or
     // the stops on the way did (TG-71).
@@ -180,7 +180,7 @@ export function useETA({
     } finally {
       if (mountedRef.current && seq === requestSeqRef.current) setIsCalculating(false);
     }
-  }, [driverLocation, pickupLocation, dropoffLocation, rideStatus, stopsOnTheWay]);
+  }, [driverLocation, pickupLocation, dropoffLocation, rideStatus, pendingStops]);
 
   // Calculate on mount and when dependencies change
   useEffect(() => {
@@ -197,8 +197,8 @@ export function useETA({
 
   return useMemo(
     () => (estimatedMinutes !== null
-      ? { etaMinutes: estimatedMinutes, etaPhase: 'dropoff' as const, etaStops: stopsOnTheWay, distanceRemainingM, isCalculating }
+      ? { etaMinutes: estimatedMinutes, etaPhase: 'dropoff' as const, etaStops: pendingStops, distanceRemainingM, isCalculating }
       : { etaMinutes, etaPhase, etaStops, distanceRemainingM, isCalculating }),
-    [estimatedMinutes, stopsOnTheWay, etaMinutes, etaPhase, etaStops, distanceRemainingM, isCalculating],
+    [estimatedMinutes, pendingStops, etaMinutes, etaPhase, etaStops, distanceRemainingM, isCalculating],
   );
 }

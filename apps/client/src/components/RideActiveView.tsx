@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect, useRef, useMemo } from 'react';
-import { View, Pressable, Linking, Alert, ActivityIndicator, Dimensions, Animated, ScrollView, Keyboard } from 'react-native';
+import { View, Pressable, Linking, Alert, ActivityIndicator, Dimensions, Animated, ScrollView, Keyboard, AppState } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -54,11 +54,14 @@ import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
 import { useMapDetail } from '@/hooks/useMapDetail';
 import type { GeoPoint, RideEtaPhase, TripRoute } from '@tricigo/utils';
 import { getRouteETA } from '@/services/mapbox.service';
-import { pickRideEtaMinutes, pickTripRoute, rideEtaPhase, sameStops, stopsAhead } from '@tricigo/utils';
+import { followStops, NO_STOP_VISITS, pickRideEtaMinutes, pickTripRoute, rideEtaPhase, sameStops } from '@tricigo/utils';
 import { rideFlowContentEndPadding } from '@/lib/rideFlowLayout';
 
 /** The status title is the panel's second child (index 1); see the ScrollView below. */
 const STATUS_TITLE_CHILD_INDEX = 1;
+
+/** Wait before asking again for the stops when a request for them failed. */
+const STOPS_RETRY_MS = 5_000;
 
 export function RideActiveView() {
   const { t } = useTranslation('rider');
@@ -101,7 +104,16 @@ export function RideActiveView() {
   // Waypoints state — declared early so useRoutePolyline below can
   // include them in the route fetch. State is populated by a useEffect
   // further down (initial fetch + realtime subscription).
-  const [waypoints, setWaypoints] = useState<Array<{ id: string; address: string; sort_order: number; latitude: number; longitude: number; arrived_at?: string | null; departed_at?: string | null }>>([]);
+  const [serverStops, setServerStops] = useState<Array<{ id: string; address: string; sort_order: number; latitude: number; longitude: number; arrived_at?: string | null; departed_at?: string | null }>>([]);
+  // A stop the driver went on from without marking it counts as left for the
+  // whole screen: the list, the map, the bar and the minutes (TG-71).
+  const [stopVisits, setStopVisits] = useState(NO_STOP_VISITS);
+  const waypoints = useMemo(
+    () => serverStops.map((stop) => (!stop.departed_at && stopVisits.left.includes(stop.id)
+      ? { ...stop, departed_at: stop.arrived_at ?? new Date().toISOString() }
+      : stop)),
+    [serverStops, stopVisits],
+  );
 
   // Route polyline through pickup → waypoints → dropoff. Recomputes
   // automatically when a stop is added (waypoints state changes →
@@ -132,13 +144,16 @@ export function RideActiveView() {
   /** Stops the driver still has to visit (not yet departed), in order. The
    *  live trip route threads through these so a newly added stop is actually
    *  drawn on the map during in_progress. */
-  const pendingWaypointPoints = useMemo(
+  const pendingStops = useMemo(
     () =>
       waypoints
         .filter((w) => !w.departed_at && typeof w.latitude === 'number' && typeof w.longitude === 'number')
-        .sort((a, b) => a.sort_order - b.sort_order)
-        .map((w) => ({ latitude: w.latitude, longitude: w.longitude })),
+        .sort((a, b) => a.sort_order - b.sort_order),
     [waypoints],
+  );
+  const pendingWaypointPoints = useMemo(
+    () => pendingStops.map((w) => ({ latitude: w.latitude, longitude: w.longitude })),
+    [pendingStops],
   );
   const routeData = useRoutePolyline(
     activeRide?.pickup_location ?? null,
@@ -194,16 +209,16 @@ export function RideActiveView() {
   // A length planned through other stops is another trip's.
   const plannedDistanceM = sameStops(routeData.stops, waypointPoints) ? routeData.distanceM : null;
 
+  const tripStatus = activeRide?.status;
+  useEffect(() => {
+    if (tripStatus !== 'in_progress' || !driverPosition) return;
+    setStopVisits((visits) => followStops(visits, driverPosition, pendingStops, tripRoute));
+  }, [tripStatus, driverPosition, pendingStops, tripRoute]);
+
   const driverToPickupRoute = useDriverToPickupRoute(
     driverPosition,
     activeRide?.pickup_location ?? null,
     activeRide?.status ?? null,
-  );
-  // The minutes count the stops the bar counts: not one the driver went past
-  // without marking it (TG-71).
-  const etaWaypointPoints = useMemo(
-    () => stopsAhead(driverPosition, tripRoute, pendingWaypointPoints),
-    [driverPosition, tripRoute, pendingWaypointPoints],
   );
   const { etaMinutes, etaPhase, etaStops, isCalculating } = useETA({
     driverLocation: driverPosition,
@@ -211,7 +226,7 @@ export function RideActiveView() {
     dropoffLocation: activeRide?.dropoff_location ?? null,
     rideStatus: activeRide?.status ?? null,
     estimatedDurationS: activeRide?.estimated_duration_s,
-    stopsOnTheWay: etaWaypointPoints,
+    pendingStops: pendingWaypointPoints,
   });
 
   // Arrival banner states
@@ -271,7 +286,7 @@ export function RideActiveView() {
       ? { lat: activeRide.pickup_location?.latitude ?? 0, lng: activeRide.pickup_location?.longitude ?? 0 }
       : { lat: activeRide.dropoff_location?.latitude ?? 0, lng: activeRide.dropoff_location?.longitude ?? 0 };
 
-    const stops = phase === 'dropoff' ? etaWaypointPoints : [];
+    const stops = phase === 'dropoff' ? pendingWaypointPoints : [];
 
     getRouteETA(
       { lat: driverPosition.latitude, lng: driverPosition.longitude },
@@ -280,15 +295,15 @@ export function RideActiveView() {
     ).then((result) => {
       if (etaReqIdRef.current === reqId && result) setRouteETA({ ...result, phase, stops });
     });
-  }, [driverPosition?.latitude, driverPosition?.longitude, activeRide?.status, etaWaypointPoints]);
+  }, [driverPosition?.latitude, driverPosition?.longitude, activeRide?.status, pendingWaypointPoints]);
 
   // One arrival figure per status (TG-71): Mapbox first, then the useETA hook,
-  // each only when it measured this status's leg, through the stops on the
-  // way. None once the driver arrived.
+  // each only when it measured this status's leg, through the stops still
+  // pending. None once the driver arrived.
   const displayEtaMinutes = pickRideEtaMinutes(activeRide?.status, [
     routeETA ? { phase: routeETA.phase, minutes: routeETA.durationMinutes, stops: routeETA.stops } : null,
     { phase: etaPhase, minutes: etaMinutes, stops: etaStops },
-  ], etaWaypointPoints);
+  ], pendingWaypointPoints);
   const displayDistanceKm = (routeETA && routeETA.phase === rideEtaPhase(activeRide?.status) ? routeETA.distanceKm : null) ?? (
     driverPosition && activeRide?.pickup_location
       ? (haversineDistance(driverPosition, activeRide.pickup_location) / 1000)
@@ -454,7 +469,7 @@ export function RideActiveView() {
         : null);
   const positionIsStale = positionAgeMs != null ? positionAgeMs > 60_000 : false;
 
-  // `waypoints` state is declared earlier (near the useRoutePolyline
+  // The stops' state is declared earlier (near the useRoutePolyline
   // call) so the route hook sees them. Only the add-stop UI state
   // lives here.
   const [addStopVisible, setAddStopVisible] = useState(false);
@@ -464,6 +479,9 @@ export function RideActiveView() {
   // X1.6: Use refs for subscription channels to ensure proper cleanup on ride change
   const waypointChannelRef = useRef<ReturnType<typeof rideService.subscribeToWaypoints> | null>(null);
   const splitChannelRef = useRef<ReturnType<typeof rideService.subscribeToSplits> | null>(null);
+  // Only the latest request for the stops may write them.
+  const stopsRequestRef = useRef(0);
+  const refetchStopsRef = useRef<() => void>(() => {});
 
   // Fetch existing waypoints + subscribe to inserts AND updates (driver arrive/depart)
   useEffect(() => {
@@ -476,25 +494,36 @@ export function RideActiveView() {
 
     if (!activeRide) return;
     const rideId = activeRide.id;
+    let closed = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     const refetch = () => {
+      clearTimeout(retry);
+      const request = ++stopsRequestRef.current;
       rideService.getRideWaypoints(rideId)
-        // Bugfix: the service returns `Waypoint[]` with a nested
-        // `location: GeoPoint` but the local state uses flat
-        // latitude/longitude fields — the `as typeof waypoints` cast
-        // was unsound and downstream `wp.latitude` reads were landing
-        // on `undefined` at runtime. Flatten the shape explicitly.
-        .then((wps) => setWaypoints(wps.map((wp) => ({
-          id: wp.id,
-          address: wp.address,
-          sort_order: wp.sort_order,
-          latitude: wp.location.latitude,
-          longitude: wp.location.longitude,
-          arrived_at: wp.arrived_at ?? null,
-          departed_at: wp.departed_at ?? null,
-        }))))
-        .catch(() => {});
+        .then((wps) => {
+          if (closed || request !== stopsRequestRef.current) return;
+          setServerStops(wps.map((wp) => ({
+            id: wp.id,
+            address: wp.address,
+            sort_order: wp.sort_order,
+            latitude: wp.location.latitude,
+            longitude: wp.location.longitude,
+            arrived_at: wp.arrived_at ?? null,
+            departed_at: wp.departed_at ?? null,
+          })));
+        })
+        // The first requests of a cold start are often lost, and nothing else
+        // asks for the stops until one changes.
+        .catch(() => {
+          if (!closed && request === stopsRequestRef.current) retry = setTimeout(refetch, STOPS_RETRY_MS);
+        });
     };
+    refetchStopsRef.current = refetch;
     refetch();
+    // The live channel does not deliver what happened while the app was away.
+    const appState = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refetch();
+    });
 
     // Realtime payloads arrive with `location` as opaque GEOGRAPHY
     // hex (no latitude/longitude extracted). Instead of trying to
@@ -507,6 +536,9 @@ export function RideActiveView() {
     );
 
     return () => {
+      closed = true;
+      clearTimeout(retry);
+      appState.remove();
       if (waypointChannelRef.current) {
         const supabase = getSupabaseClient();
         supabase.removeChannel(waypointChannelRef.current);
@@ -654,7 +686,10 @@ export function RideActiveView() {
         latitude: pendingStop.location.latitude,
         longitude: pendingStop.location.longitude,
       } as typeof waypoints[number];
-      setWaypoints((prev) => [...prev, wpWithCoords]);
+      // The live channel may have brought it already.
+      setServerStops((prev) => [...prev.filter((stop) => stop.id !== wpWithCoords.id), wpWithCoords]);
+      // A list asked for before it was added does not have it: ask again.
+      refetchStopsRef.current();
       setPendingStop(null);
       // The sheet is open while `addStopVisible || pendingStop`: clearing only
       // `pendingStop` swapped it back to the empty search (QA R6-07).

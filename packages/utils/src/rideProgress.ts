@@ -43,21 +43,20 @@ export interface PhasedEta {
  * skipped: right after "Llegó" the Mapbox route still holds the minutes to the
  * pickup, and while the driver waits at the pickup it measures the whole trip.
  *
- * Minutes to the dropoff also have to go through every stop on the way
- * (stopsAhead): after the rider added one, the bar and the distance left counted
- * it and the minutes did not. The stops come after the pickup, so the wait for
- * the driver has none.
+ * Minutes to the dropoff also have to go through every stop still pending: after
+ * the rider added one, the bar and the distance left counted it and the minutes
+ * did not. The stops come after the pickup, so the wait for the driver has none.
  */
 export function pickRideEtaMinutes(
   status: string | null | undefined,
   sources: ReadonlyArray<PhasedEta | null | undefined>,
-  stopsOnTheWay: ReadonlyArray<GeoPoint> = [],
+  pendingStops: ReadonlyArray<GeoPoint> = [],
 ): number | null {
   const phase = rideEtaPhase(status);
   if (!phase) return null;
   for (const source of sources) {
     if (!source || source.phase !== phase) continue;
-    if (phase === 'dropoff' && !routeVisitsStops(source.stops ?? [], stopsOnTheWay)) continue;
+    if (phase === 'dropoff' && !routeVisitsStops(source.stops ?? [], pendingStops)) continue;
     const { minutes } = source;
     if (typeof minutes === 'number' && Number.isFinite(minutes) && minutes >= 0) return minutes;
   }
@@ -238,22 +237,60 @@ function locateOnRoute(
   return { driverM: onAnotherLeg ? nearest.distanceAlongRouteM : fromM + onLeg.distanceAlongRouteM, pendingM };
 }
 
+/** The driver is at a stop: the radius in which the driver's app marks the arrival by itself. */
+const STOP_REACHED_M = 50;
+/** The driver went on from a stop: further than parking or turning around it takes. */
+const STOP_LEFT_M = 150;
+
+/** A stop not marked as left yet. */
+export interface PendingStop extends GeoPoint {
+  id: string;
+  arrived_at?: string | null;
+}
+
+/** What the driver's positions say about the stops, by stop id. It only grows. */
+export interface StopVisits {
+  reached: ReadonlyArray<string>;
+  left: ReadonlyArray<string>;
+}
+export const NO_STOP_VISITS: StopVisits = { reached: [], left: [] };
+
 /**
- * The pending stops the driver still has to reach. A driver can go past one and
- * forget to mark it: the bar goes on after it, and minutes measured back to it
- * would contradict the bar. Without a route through them, all are ahead.
+ * The stops the driver already went on from, with one more position.
+ *
+ * A stop is marked as left only when the driver taps "Continuar", which is
+ * easily forgotten and fails without internet. Still pending, every new route
+ * goes back to it and the minutes grow until the dropoff. So a stop also counts
+ * as left once the driver was there and is away from it. "There" is the mark of
+ * the arrival, a position next to it, or one further on along a route through
+ * it (positions can come far apart). Stops are visited in order: going by a
+ * later one on the way to the first is not a visit.
+ *
+ * `pendingStops` are the ones not left yet, in visit order. The same object
+ * comes back when the position changes nothing.
  */
-export function stopsAhead(
-  driver: GeoPoint | null | undefined,
+export function followStops(
+  visits: StopVisits,
+  driver: GeoPoint,
+  pendingStops: ReadonlyArray<PendingStop>,
   route: TripRoute | null | undefined,
-  pendingStops: GeoPoint[],
-): GeoPoint[] {
-  if (!driver || !route || route.coordinates.length < 2 || pendingStops.length === 0) return pendingStops;
-  if (!routeVisitsStops(route.stops, pendingStops)) return pendingStops;
-  const { driverM, pendingM } = locateOnRoute(driver, route.coordinates, route.stops, pendingStops);
-  // One meter of slack: at the stop, the two places are the same point.
-  const ahead = pendingStops.filter((_, k) => pendingM[k]! >= driverM - 1);
-  return ahead.length === pendingStops.length ? pendingStops : ahead;
+): StopVisits {
+  const onRoute = route && route.coordinates.length >= 2 && pendingStops.length > 0 && routeVisitsStops(route.stops, pendingStops)
+    ? locateOnRoute(driver, route.coordinates, route.stops, pendingStops)
+    : null;
+  let { reached, left } = visits;
+  for (const [k, stop] of pendingStops.entries()) {
+    const awayM = haversineDistance(driver, stop);
+    const wasThere = !!stop.arrived_at
+      || reached.includes(stop.id)
+      || awayM <= STOP_REACHED_M
+      || (onRoute !== null && onRoute.driverM - onRoute.pendingM[k]! > STOP_LEFT_M);
+    if (!wasThere) break;
+    if (!reached.includes(stop.id)) reached = [...reached, stop.id];
+    if (awayM <= STOP_LEFT_M) break;
+    if (!left.includes(stop.id)) left = [...left, stop.id];
+  }
+  return reached === visits.reached && left === visits.left ? visits : { reached, left };
 }
 
 export interface TripProgressInput {

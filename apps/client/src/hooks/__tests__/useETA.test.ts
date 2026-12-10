@@ -162,14 +162,14 @@ function ProbeWithStops({ stops, rideStatus = 'in_progress', withDriver = true, 
     dropoffLocation: dropoff,
     rideStatus,
     estimatedDurationS,
-    stopsOnTheWay: stops,
+    pendingStops: stops,
   });
   return null;
 }
 const show = (props: StopProps) => act(() => root.render(React.createElement(ProbeWithStops, props)));
 const throughStop = [latLng(driver), latLng(stop), latLng(dropoff)];
 
-describe('useETA counts the stops on the way', () => {
+describe('useETA counts the stops still pending', () => {
   it('a stop added mid-trip is asked for at once, without moving, and tagged', async () => {
     show({ stops: [] });
     pending[0]!.resolve({ duration_s: 600, distance_m: 2700 });
