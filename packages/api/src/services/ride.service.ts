@@ -895,6 +895,7 @@ export const rideService = {
         user.id,
         quotedFareCup ? cupToTrc(quotedFareCup) : 0,
         validParams.service_type,
+        validParams.ride_mode ?? 'passenger',
       );
       if (!validation.valid) {
         throw corporatePreCheckRejection(validation.reason);

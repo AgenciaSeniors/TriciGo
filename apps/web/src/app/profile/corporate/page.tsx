@@ -5,21 +5,15 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslation } from '@tricigo/i18n/web';
 import { AppError, getSupabaseClient, corporateService, paymentService, invoiceService } from '@tricigo/api';
-import { getErrorMessage, formatTRC, cubaTimeZone } from '@tricigo/utils';
+import { CORPORATE_RIDE_KINDS, corporateAllowedKinds, getErrorMessage, formatTRC, cubaTimeZone } from '@tricigo/utils';
 import type { CorporateAccount, CorporateEmployeeRole, CorporateEmployeeWithUser, EmployeeReport, CorporateBillingSummary, CorporateRide } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import CorporateRequestForm from './CorporateRequestForm';
 import { redirectToLogin } from '@/lib/loginReturn';
 
-const ALL_SERVICE_TYPES = [
-  'triciclo_basico', 'triciclo_premium', 'triciclo_cargo',
-  'moto_standard', 'auto_standard', 'auto_confort', 'mensajeria',
-] as const;
-
 const SERVICE_LABELS: Record<string, string> = {
   triciclo_basico: 'Triciclo Básico',
   triciclo_premium: 'Triciclo Premium',
-  triciclo_cargo: 'Triciclo Cargo',
   moto_standard: 'Moto',
   auto_standard: 'Auto',
   auto_confort: 'Confort',
@@ -229,7 +223,7 @@ export default function CorporatePage() {
     setPolicyForm({
       monthly_budget_trc: acc.monthly_budget_trc,
       per_ride_cap_trc: acc.per_ride_cap_trc,
-      allowed_service_types: [...acc.allowed_service_types],
+      allowed_service_types: corporateAllowedKinds(acc.allowed_service_types),
       allowed_hours_start: acc.allowed_hours_start ?? '',
       allowed_hours_end: acc.allowed_hours_end ?? '',
     });
@@ -766,7 +760,7 @@ export default function CorporatePage() {
                       <div style={{ marginBottom: '0.75rem' }}>
                         <p style={labelStyle}>{t('corporate_services', { defaultValue: 'Servicios permitidos' })}</p>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginTop: '0.25rem' }}>
-                          {acc.allowed_service_types.map((svc) => (
+                          {corporateAllowedKinds(acc.allowed_service_types).map((svc) => (
                             <span key={svc} style={{
                               fontSize: '0.78rem', padding: '0.2rem 0.5rem', borderRadius: '0.35rem',
                               background: 'var(--border-light)', color: 'var(--text-secondary)',
@@ -852,7 +846,7 @@ export default function CorporatePage() {
                     <div style={{ marginBottom: '1rem' }}>
                       <label style={labelStyle}>{t('corporate_allowed_services', { defaultValue: 'Tipos de servicio permitidos' })}</label>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.25rem' }}>
-                        {ALL_SERVICE_TYPES.map((svc) => {
+                        {CORPORATE_RIDE_KINDS.map((svc) => {
                           const checked = policyForm.allowed_service_types.includes(svc);
                           return (
                             <button
