@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Rehearsal of 00739 (scheduled rides search at their time). The base is the 00683 rehearsal's
+# scaffold with 00683, 00688 and 00695 applied, which leaves the support functions as prod has them,
+# plus the live bodies of the dispatch (live-bodies.sql; the migration itself compares their md5).
+#   supabase/tests/00739/run.sh none                         -> must FAIL (exit 1)
+#   supabase/tests/00739/run.sh supabase/migrations/<file>   -> migration twice + tests, a CRLF copy on a
+#                                                              fresh database, an unknown body refused: must PASS
+# Exit 0 pass, 1 a check or the migration failed, 2 the rehearsal could not run.
+# Connection: PGHOST (127.0.0.1), PGPORT (5433), PGUSER (pgtest, a superuser), PGBIN (folder of psql).
+set -u
+export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
+DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$DIR/../../.." && pwd)"
+MIG="${1:?usage: run.sh none|<migration file>}"
+BIN="${PGBIN:-/usr/lib/postgresql/16/bin}"
+CONN=(-h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5433}" -U "${PGUSER:-pgtest}")
+DB=rehearsal_00739
+BASE="$DIR/../00683"
+M="$ROOT/supabase/migrations"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+db() { "$BIN/psql" "${CONN[@]}" -d "$DB" -qAt -v ON_ERROR_STOP=1 "$@"; }
+OWNER=(-1 -c "SET SESSION AUTHORIZATION postgres" -c "SET search_path = ''")
+
+fresh() {
+  "$BIN/psql" "${CONN[@]}" -d postgres -qAt -v ON_ERROR_STOP=1 \
+    -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" -c "CREATE DATABASE \"$DB\"" >/dev/null 2>&1 || { echo "could not create $DB"; exit 2; }
+  { db -1 -f "$BASE/scaffold.sql" -f "$BASE/tables.sql" -f "$BASE/live-bodies.sql" &&
+    db "${OWNER[@]}" -f "$M/00683_support_ride_owner.sql" &&
+    db "${OWNER[@]}" -f "$M/00688_support_help_email_now.sql" &&
+    db "${OWNER[@]}" -f "$M/00695_support_alert_pickup_in_title.sql" &&
+    db -f "$DIR/scaffold-extra.sql" &&
+    db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$DIR/live-bodies.sql" &&
+    db -f "$DIR/triggers.sql"; } >/dev/null 2>"$TMP/err" || { grep -v NOTICE "$TMP/err" | head -5; echo "scaffold failed"; exit 2; }
+}
+
+fresh
+db -c "CREATE SCHEMA rehearsal; CREATE TABLE rehearsal._t_fail (name text NOT NULL, detail text);
+       GRANT USAGE ON SCHEMA rehearsal TO PUBLIC; GRANT INSERT, SELECT ON rehearsal._t_fail TO PUBLIC;" >/dev/null || { echo "could not create rehearsal._t_fail"; exit 2; }
+if [ "$MIG" != none ]; then
+  for pass in 1 2; do
+    db "${OWNER[@]}" -f "$MIG" >/dev/null || { echo "FAIL migration (pass $pass)"; exit 1; }
+  done
+fi
+db -f "$DIR/tests.sql" >/dev/null 2>"$TMP/err" || { cat "$TMP/err"; echo "FAIL tests.sql raised an error"; exit 1; }
+# No pipe here: a failed read must stop the script, never look like "no failures".
+fails=$(db -c "SELECT name || coalesce(': ' || detail, '') FROM rehearsal._t_fail ORDER BY name COLLATE \"C\"") || { echo "could not read rehearsal._t_fail"; exit 2; }
+fails=${fails//$'\r'/}
+
+if [ "$MIG" != none ]; then
+  # A copy with Windows line ends patches the same: its md5 checks hold.
+  fresh
+  sed 's/\r$//; s/$/\r/' "$MIG" > "$TMP/crlf.sql"
+  db "${OWNER[@]}" -f "$TMP/crlf.sql" >/dev/null 2>"$TMP/err" || fails="$fails"$'\n'"X1 a CRLF copy: $(grep -m1 ERROR "$TMP/err")"
+  # A body nobody reviewed is not patched, and nothing else stays applied.
+  fresh
+  db -c "CREATE OR REPLACE FUNCTION public.cleanup_stale_active_rides() RETURNS jsonb LANGUAGE sql SECURITY DEFINER AS 'SELECT NULL::jsonb'" >/dev/null
+  if db "${OWNER[@]}" -f "$MIG" >/dev/null 2>"$TMP/err"; then fails="$fails"$'\n'"X2 an unknown body was accepted";
+  elif ! grep -q "cleanup_stale_active_rides() has a body this migration does not know" "$TMP/err"; then fails="$fails"$'\n'"X2 $(grep -m1 ERROR "$TMP/err")"; fi
+  [ "$(db -c "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.dispatch_ride(uuid,integer)'::regprocedure" | tr -d '\r')" = 36b69c9e4c3cb6235d780e41099ea150 ] \
+    || fails="$fails"$'\n'"X3 dispatch_ride changed although the migration aborted"
+fi
+"$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1
+fails="$(sed '/^$/d' <<< "$fails")"
+if [ -n "$fails" ]; then
+  while IFS= read -r line; do echo "FAIL $line"; done <<< "$fails"
+  exit 1
+fi
+echo "PASS"
