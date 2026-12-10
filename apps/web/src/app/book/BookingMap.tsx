@@ -19,6 +19,8 @@ type SelectionStep = 'pickup' | 'dropoff' | 'done';
 export interface BookingMapProps {
   pickup: LocationPreset | null;
   dropoff: LocationPreset | null;
+  /** The stops, in order: numbered on the map, and part of what it frames. */
+  waypoints?: LocationPreset[];
   userLocation: { latitude: number; longitude: number } | null;
   onSetPickup: (loc: LocationPreset) => void;
   onSetDropoff: (loc: LocationPreset) => void;
@@ -78,6 +80,18 @@ function createDropoffMarkerEl(): HTMLDivElement {
           filter: brightness(0) saturate(100%) invert(46%) sepia(89%) saturate(2613%) hue-rotate(2deg) brightness(102%) contrast(105%) drop-shadow(0 2px 4px rgba(0,0,0,0.3));"
       />
     </div>`;
+  return el;
+}
+
+function createStopMarkerEl(number: number): HTMLDivElement {
+  const el = document.createElement('div');
+  Object.assign(el.style, {
+    width: '26px', height: '26px', borderRadius: '50%', border: '3px solid white',
+    background: '#b45309', color: 'white', fontSize: '12px', fontWeight: '800',
+    display: 'flex', alignItems: 'center', justifyContent: 'center',
+    boxShadow: '0 2px 8px rgba(0,0,0,0.4)',
+  });
+  el.textContent = String(number);
   return el;
 }
 
@@ -197,10 +211,13 @@ const PULSE_STYLES = `
   }
 `;
 
+const NO_STOPS: LocationPreset[] = [];
+
 /* ── Main component ── */
 export default function BookingMap({
   pickup,
   dropoff,
+  waypoints = NO_STOPS,
   userLocation,
   onSetPickup,
   onSetDropoff,
@@ -227,6 +244,7 @@ export default function BookingMap({
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const pickupMarkerRef = useRef<mapboxgl.Marker | null>(null);
   const dropoffMarkerRef = useRef<mapboxgl.Marker | null>(null);
+  const stopMarkersRef = useRef<mapboxgl.Marker[]>([]);
   const userLocMarkerRef = useRef<mapboxgl.Marker | null>(null);
   // vehicleMarkersRef removed — vehicles now use GeoJSON source + symbol layer
   const presetMarkersRef = useRef<mapboxgl.Marker[]>([]);
@@ -410,6 +428,20 @@ export default function BookingMap({
     mapRef.current.flyTo({ center: [dropoff.longitude, dropoff.latitude], zoom: 16, duration: 1000 });
   }, [dropoff, mapReady]);
 
+  /* ── Stop markers ── */
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    stopMarkersRef.current = waypoints.map((stop, i) =>
+      new mapboxgl.Marker({ element: createStopMarkerEl(i + 1), anchor: 'center' })
+        .setLngLat([stop.longitude, stop.latitude])
+        .addTo(map));
+    return () => {
+      for (const marker of stopMarkersRef.current) marker.remove();
+      stopMarkersRef.current = [];
+    };
+  }, [waypoints, mapReady]);
+
   /* ── User location marker ── */
   useEffect(() => {
     if (!mapRef.current || !mapReady) return;
@@ -445,6 +477,7 @@ export default function BookingMap({
           type: 'LineString',
           coordinates: [
             [pickup.longitude, pickup.latitude],
+            ...waypoints.map((stop) => [stop.longitude, stop.latitude]),
             [dropoff.longitude, dropoff.latitude],
           ],
         },
@@ -452,7 +485,7 @@ export default function BookingMap({
     } else {
       source.setData({ type: 'FeatureCollection', features: [] });
     }
-  }, [routeCoords, pickup, dropoff, mapReady]);
+  }, [routeCoords, pickup, dropoff, waypoints, mapReady]);
 
   /* ── Fit bounds when both markers set ── */
   useEffect(() => {
@@ -461,9 +494,10 @@ export default function BookingMap({
 
     const bounds = new mapboxgl.LngLatBounds();
     bounds.extend([pickup.longitude, pickup.latitude]);
+    for (const stop of waypoints) bounds.extend([stop.longitude, stop.latitude]);
     bounds.extend([dropoff.longitude, dropoff.latitude]);
     map.fitBounds(bounds, { padding: 70, maxZoom: 15, duration: 800 });
-  }, [pickup, dropoff, mapReady]);
+  }, [pickup, dropoff, waypoints, mapReady]);
 
   /* ── Nearby vehicle markers (GeoJSON source + symbol layer for rock-solid positioning) ── */
   useEffect(() => {
@@ -576,8 +610,8 @@ export default function BookingMap({
       <div style={{ position: 'relative' }}>
         <div
           ref={mapContainerRef}
+          className="booking-map-canvas"
           style={{
-            height: 420,
             width: '100%',
             borderRadius: '0.75rem',
             overflow: 'hidden',
@@ -792,7 +826,7 @@ export default function BookingMap({
       )}
 
       {/* Location error */}
-      {locationError && (
+      {locationError && selectionStep !== 'done' && (
         <p style={{ fontSize: '0.8rem', color: '#ef4444', textAlign: 'center', margin: 0 }}>
           {locationError === 'denied' ? t('book.map_location_denied', { defaultValue: 'Permiso de ubicaci\u00f3n denegado' }) : t('book.map_location_unavailable', { defaultValue: 'Ubicaci\u00f3n no disponible' })}
         </p>

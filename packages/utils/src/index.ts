@@ -295,6 +295,8 @@ export { rideEtaPhase, pickRideEtaMinutes, polylineLengthM, estimateTripProgress
 export { sameStops, routeVisitsStops, pickTripRoute } from './rideProgress';
 export type { RideEtaPhase, PhasedEta, TripProgressInput, TripProgressEstimate, TripProgressSource, TripRoute } from './rideProgress';
 export * from './cancellationReason';
+export { cancelPenaltyNotice } from './cancelPenaltyNotice';
+export type { CancelPenaltyNotice } from './cancelPenaltyNotice';
 
 export { localizeMapboxAddress } from './mapboxAddress';
 export { shouldSheetCloseOnBack } from './sheetBack';
