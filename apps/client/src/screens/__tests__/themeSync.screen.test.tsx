@@ -1,0 +1,138 @@
+// ============================================================
+// TG-93: "Automático" takes the phone's appearance and keeps following it.
+//
+// The app forces its scheme through NativeWind, and after that React Native
+// reports the forced one as if it were the phone's. So reading it was not
+// enough: coming from "Claro" on a phone in dark mode, the app stayed light.
+// Runs the installed code of both (realAppearance.ts).
+// ============================================================
+
+import { act } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderScreen } from '@tricigo/screen-test/dom';
+
+vi.mock('react-native', async (importOriginal) => {
+  const real = await import('./realAppearance');
+  return {
+    ...(await importOriginal<Record<string, unknown>>()),
+    Appearance: real.Appearance,
+    DeviceEventEmitter: real.DeviceEventEmitter,
+    TurboModuleRegistry: { get: (name: string) => (name === 'Appearance' ? real.NativeAppearance : null) },
+  };
+});
+vi.mock('nativewind', async () => {
+  const real = await import('./realAppearance');
+  return { useColorScheme: () => ({ colorScheme: real.nativewind.get(), setColorScheme: real.nativewind.set }) };
+});
+
+type Scheme = 'light' | 'dark';
+
+beforeEach(() => {
+  vi.resetModules();
+});
+
+/** Opens the app on a phone with this appearance, with what was chosen last time. */
+async function openApp(system: Scheme, chosen: 'light' | 'dark' | 'system') {
+  // NativeWind reads the phone when it loads, so the phone comes first.
+  const { phone, nativewind, Appearance, leaveAndComeBack } = await import('./realAppearance');
+  phone.start(system);
+  const { default: AsyncStorage } = await import('@react-native-async-storage/async-storage');
+  await AsyncStorage.setItem('@tricigo/theme_mode', chosen);
+  const { themeStore, setThemeMode } = await import('@/stores/theme.store');
+  const { useThemeSync } = await import('@/stores/themeSync');
+  function Root() {
+    useThemeSync();
+    return null;
+  }
+  await renderScreen(Root);
+  /** One step of the person or the phone, and everything it sets off. */
+  const step = async (run: () => void = () => undefined) => {
+    await act(async () => run());
+    await act(async () => phone.settle());
+    await act(async () => phone.settle());
+  };
+  await step();
+  return {
+    choose: (mode: 'light' | 'dark' | 'system') => step(() => setThemeMode(mode)),
+    changePhone: (scheme: Scheme) => step(() => phone.change(scheme)),
+    enterMap: () => step(() => themeStore.getState().setContextMode('map')),
+    leaveMap: () => step(() => themeStore.getState().setContextMode('standard')),
+    leaveAndComeBack: () => step(leaveAndComeBack),
+    /** Our screens, NativeWind's classes, React Native's hook and the phone's own views. */
+    everywhere: () => ({
+      store: themeStore.getState().resolvedScheme,
+      nativewind: nativewind.get(),
+      reactNative: Appearance.getColorScheme(),
+      phone: phone.inUse,
+    }),
+  };
+}
+
+const all = (scheme: Scheme) => ({ store: scheme, nativewind: scheme, reactNative: scheme, phone: scheme });
+const other = (scheme: Scheme): Scheme => (scheme === 'dark' ? 'light' : 'dark');
+
+describe.each<Scheme>(['dark', 'light'])('a phone in %s mode', (system) => {
+  it.each<Scheme>(['light', 'dark'])('Automático after %s takes the phone’s', async (before) => {
+    const app = await openApp(system, before);
+    expect(app.everywhere()).toEqual(all(before));
+
+    await app.choose('system');
+
+    expect(app.everywhere()).toEqual(all(system));
+  });
+
+  it('opens in the phone’s when Automático was chosen before', async () => {
+    const app = await openApp(system, 'system');
+    expect(app.everywhere()).toEqual(all(system));
+  });
+
+  it('Automático keeps following the phone', async () => {
+    const app = await openApp(system, other(system));
+    await app.choose('system');
+
+    await app.changePhone(other(system));
+    expect(app.everywhere()).toEqual(all(other(system)));
+    await app.changePhone(system);
+    expect(app.everywhere()).toEqual(all(system));
+  });
+
+  it('Automático is the same after leaving the app and coming back', async () => {
+    const app = await openApp(system, system);
+    await app.choose('system');
+
+    await app.leaveAndComeBack();
+
+    expect(app.everywhere()).toEqual(all(system));
+  });
+
+  it('takes the phone’s of now, also if it changed while the app forced one', async () => {
+    const app = await openApp(other(system), other(system));
+    await app.changePhone(system);
+    expect(app.everywhere()).toEqual(all(other(system)));
+
+    await app.choose('system');
+
+    expect(app.everywhere()).toEqual(all(system));
+  });
+
+  it('a chosen scheme does not follow the phone', async () => {
+    const app = await openApp(system, 'system');
+    await app.choose(other(system));
+    expect(app.everywhere()).toEqual(all(other(system)));
+
+    await app.changePhone(other(system));
+    await app.changePhone(system);
+
+    expect(app.everywhere()).toEqual(all(other(system)));
+  });
+
+  it('the map is dark in Automático, and leaving it gives back the phone’s', async () => {
+    const app = await openApp(system, 'system');
+
+    await app.enterMap();
+    expect(app.everywhere()).toEqual(all('dark'));
+
+    await app.leaveMap();
+    expect(app.everywhere()).toEqual(all(system));
+  });
+});

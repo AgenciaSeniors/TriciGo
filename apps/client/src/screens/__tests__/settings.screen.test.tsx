@@ -9,7 +9,6 @@
 // ============================================================
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { Appearance } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { press, queryAllButtons, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -79,24 +78,18 @@ describe('rider profile: appearance', () => {
     expect(getRadio(tr('profile.theme_dark')).getAttribute('aria-checked')).toBe('false');
   });
 
-  it('Automático follows the phone, also coming from Claro on a phone in dark mode', async () => {
-    vi.spyOn(Appearance, 'getColorScheme').mockReturnValue('dark');
+  // That the app then takes the phone's scheme is in themeSync.screen.test.tsx.
+  it('Automático is chosen and remembered', async () => {
     await renderScreen(ProfileScreen);
 
     await press(getRadio(tr('profile.theme_auto')));
 
     expect(themeStore.getState().mode).toBe('system');
-    expect(themeStore.getState().resolvedScheme).toBe('dark');
     expect(await AsyncStorage.getItem('@tricigo/theme_mode')).toBe('system');
     expect(getRadio(tr('profile.theme_auto')).getAttribute('aria-checked')).toBe('true');
-
-    // And keeps following it when the phone changes.
-    themeStore.getState().setSystemScheme('light');
-    expect(themeStore.getState().resolvedScheme).toBe('light');
   });
 
   it('Oscuro stays dark whatever the phone says', async () => {
-    vi.spyOn(Appearance, 'getColorScheme').mockReturnValue('light');
     await renderScreen(ProfileScreen);
 
     await press(getRadio(tr('profile.theme_dark')));
