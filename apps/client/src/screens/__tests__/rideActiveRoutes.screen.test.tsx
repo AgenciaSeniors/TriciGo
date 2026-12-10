@@ -342,6 +342,21 @@ describe('a stop nobody marked as left', () => {
     expect(screenText()).toContain('YA PASÓ');
   }, 30_000);
 
+  it('two stops 100 m apart, no marks and no routes: both are behind', async () => {
+    const east = (metres: number): GeoPoint => ({ latitude: STOP.latitude, longitude: STOP.longitude + metres / 102_250 });
+    stopRows = [PENDING, { id: 'wp-2', location: east(100), departed_at: null }];
+    await open(east(-100));
+    for (const metres of [0, 50, 100, 160, 200, 260, 400]) {
+      await failAll();
+      await drive(east(metres));
+    }
+    await waitFor(() => expect(screenText().match(/YA PASÓ/g)).toHaveLength(2), 5000);
+    await failAll();
+    await drive(east(600));
+    await take([]);
+    expect(requests.some((r) => r.points.length > 2)).toBe(false);
+  }, 30_000);
+
   it('the app opened after the stop: the server says the driver had reached it', async () => {
     stopRows = [{ ...PENDING, arrived_at: new Date().toISOString() }];
     await open(after);
@@ -350,6 +365,40 @@ describe('a stop nobody marked as left', () => {
     await drive(offRoad);
     await take([]);
     expect(requests.some(asksFor([STOP]))).toBe(false);
+  }, 30_000);
+});
+
+describe('a stop the driver has not been to', () => {
+  /** A point this many meters east and north of the pickup. */
+  const m = (east: number, north: number): GeoPoint => ({
+    latitude: PICKUP.latitude + north / 111_195,
+    longitude: PICKUP.longitude + east / (111_195 * Math.cos((PICKUP.latitude * Math.PI) / 180)),
+  });
+
+  it('is still to come from the street the trip comes back on, one block away', async () => {
+    // Out along one street, back along the next one, 80 m north (the review's case).
+    const stop = m(500, 0);
+    stopRows = [{ ...PENDING, location: stop }];
+    await open(m(100, 0));
+    await answer(await take([stop]), [PICKUP, stop, m(1000, 0), m(1000, 80), m(0, 80), DROPOFF]);
+    await drive(m(200, 0));
+    await drive(m(200, 80));
+    await drive(m(150, 80));
+    await drive(m(100, 80));
+    expect(screenText()).toContain('PRÓXIMA PARADA');
+    expect(screenText()).not.toContain('YA PASÓ');
+  }, 30_000);
+
+  it('is still to come when the rider adds it where the driver already went by', async () => {
+    const stop = between(PICKUP, NORTH, 0.3);
+    await openOnDirect(between(PICKUP, NORTH, 0.6));
+    await drive(between(PICKUP, NORTH, 0.7));
+    await setStops([{ ...PENDING, location: stop }]);
+    // The planned route through it has the driver further on than the stop.
+    await answer(await take([stop]), [PICKUP, stop, NORTH, DROPOFF]);
+    await drive(between(PICKUP, NORTH, 0.75));
+    expect(screenText()).toContain('PRÓXIMA PARADA');
+    expect(screenText()).not.toContain('YA PASÓ');
   }, 30_000);
 });
 

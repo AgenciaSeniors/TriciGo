@@ -39,9 +39,10 @@ const driver = vi.hoisted(() => ({
   listeners: new Set<() => void>(),
 }));
 // `viaStop`: what it answers through a pending stop. A promise, so a test can hold it.
+// null: it does not answer.
 const mapbox = vi.hoisted(() => ({
   toPickupMin: 2,
-  toDropoffMin: 12,
+  toDropoffMin: 12 as number | null,
   viaStop: async (): Promise<number | null> => null,
 }));
 
@@ -113,9 +114,8 @@ vi.mock('@/services/mapbox.service', () => ({
       const minutes = await mapbox.viaStop();
       return minutes === null ? null : { durationMinutes: minutes, distanceKm: 9 };
     }
-    return toPickup
-      ? { durationMinutes: mapbox.toPickupMin, distanceKm: 0.4 }
-      : { durationMinutes: mapbox.toDropoffMin, distanceKm: 4.6 };
+    if (toPickup) return { durationMinutes: mapbox.toPickupMin, distanceKm: 0.4 };
+    return mapbox.toDropoffMin === null ? null : { durationMinutes: mapbox.toDropoffMin, distanceKm: 4.6 };
   },
 }));
 
@@ -369,6 +369,41 @@ describe('a stop added during the trip', () => {
     const km = ((haversineDistance(point(3), STOP) + haversineDistance(STOP, DROPOFF)) * 1.3) / 1000;
     await waitFor(() => expect(screenText()).toContain(`~${Math.round((km / 20) * 60)} min`), 8000);
   }, 20_000);
+
+  /** What the other source says with no service: the straight line as a road, at 20 km/h. */
+  const guess = (...points: GeoPoint[]) => {
+    let m = 0;
+    for (let i = 1; i < points.length; i++) m += haversineDistance(points[i - 1]!, points[i]!);
+    return `~${Math.round(((m * 1.3) / 20_000) * 60)} min`;
+  };
+
+  it('left, and Mapbox does not answer: the minutes through the stop do not stay', async () => {
+    mapbox.viaStop = async () => 25;
+    await startAt('in_progress', point(3));
+    await setStops();
+    await waitFor(() => expect(screenText()).toContain('~25 min'), 3000);
+
+    mapbox.toDropoffMin = null;
+    await setStops(new Date().toISOString());
+    await waitFor(() => expect(screenText()).toContain('YA PASÓ'), 3000);
+    await waitFor(() => expect(screenText()).toContain(guess(point(3), DROPOFF)), 8000);
+    expect(screenText()).not.toContain('~25 min');
+  }, 20_000);
+
+  it('nor do the minutes from before the stop was added come back', async () => {
+    mapbox.toDropoffMin = 10;
+    await startAt('in_progress', point(3));
+    await waitFor(() => expect(screenText()).toContain('~10 min'), 3000);
+
+    // From here on Mapbox does not answer. The stop is added, and left near the dropoff.
+    mapbox.toDropoffMin = null;
+    await setStops();
+    await waitFor(() => expect(screenText()).toContain(guess(point(3), STOP, DROPOFF)), 8000);
+    await moveDriver(point(8));
+    await setStops(new Date().toISOString());
+    await waitFor(() => expect(screenText()).toContain(guess(point(8), DROPOFF)), 8000);
+    expect(screenText()).not.toContain('~10 min');
+  }, 25_000);
 
   it('the wait for the driver does not go through a stop booked with the ride', async () => {
     mapbox.viaStop = async () => 25;

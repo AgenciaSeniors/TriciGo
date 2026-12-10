@@ -210,9 +210,15 @@ export function RideActiveView() {
   const plannedDistanceM = sameStops(routeData.stops, waypointPoints) ? routeData.distanceM : null;
 
   const tripStatus = activeRide?.status;
+  const lastSeenRef = useRef<GeoPoint | null>(null);
   useEffect(() => {
+    if (tripStatus !== 'in_progress') lastSeenRef.current = null;
     if (tripStatus !== 'in_progress' || !driverPosition) return;
-    setStopVisits((visits) => followStops(visits, driverPosition, pendingStops, tripRoute));
+    // With the same position again (a stop was added, a route answered) there is
+    // no drive between the two: the driver did not go by a stop added just now.
+    const previous = lastSeenRef.current;
+    lastSeenRef.current = driverPosition;
+    setStopVisits((visits) => followStops(visits, previous, driverPosition, pendingStops, tripRoute));
   }, [tripStatus, driverPosition, pendingStops, tripRoute]);
 
   const driverToPickupRoute = useDriverToPickupRoute(
@@ -264,7 +270,7 @@ export function RideActiveView() {
   // INFRA-2: Mapbox Directions route ETA (more accurate than haversine).
   // TG-71: tagged with the leg it measured, so a figure for the pickup is never
   // shown once the driver arrived, nor the trip's own duration as the wait. And
-  // with the stops it went through, so one measured before a stop was added goes.
+  // with the stops it went through, so one measured through other stops goes.
   const [routeETA, setRouteETA] = useState<{ durationMinutes: number; distanceKm: number; phase: RideEtaPhase; stops: GeoPoint[] } | null>(null);
   // Latest-wins guard: getRouteETA fires on every driverPosition change, so a
   // slow older request could resolve after a newer one and overwrite a fresher
@@ -287,6 +293,9 @@ export function RideActiveView() {
       : { lat: activeRide.dropoff_location?.latitude ?? 0, lng: activeRide.dropoff_location?.longitude ?? 0 };
 
     const stops = phase === 'dropoff' ? pendingWaypointPoints : [];
+    // Mapbox may not answer for the new stops. Kept, a figure from before a stop
+    // was added would be back once the driver leaves it.
+    setRouteETA((eta) => (eta && eta.phase === phase && sameStops(eta.stops, stops) ? eta : null));
 
     getRouteETA(
       { lat: driverPosition.latitude, lng: driverPosition.longitude },

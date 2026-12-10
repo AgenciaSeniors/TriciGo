@@ -78,9 +78,14 @@ describe('pickRideEtaMinutes', () => {
     expect(pickRideEtaMinutes('in_progress', [direct], [point(4)])).toBeNull();
     // A source that does not say which stops it went through counted none.
     expect(pickRideEtaMinutes('in_progress', [{ phase: 'dropoff', minutes: 10 }], [point(4)])).toBeNull();
-    // Measured before the driver left the first stop: it still goes through the second.
-    expect(pickRideEtaMinutes('in_progress', [{ ...viaStop, stops: [point(4), point(6)] }], [point(6)])).toBe(25);
-    expect(pickRideEtaMinutes('in_progress', [viaStop], [])).toBe(25);
+  });
+
+  it('skips minutes that still count a stop already left (#1435 review R1-03)', () => {
+    const viaStop = { phase: 'dropoff' as const, minutes: 25, stops: [point(4)] };
+    const direct = { phase: 'dropoff' as const, minutes: 6, stops: [] };
+    expect(pickRideEtaMinutes('in_progress', [viaStop, direct], [])).toBe(6);
+    expect(pickRideEtaMinutes('in_progress', [viaStop], [])).toBeNull();
+    expect(pickRideEtaMinutes('in_progress', [{ ...viaStop, stops: [point(4), point(6)] }], [point(6)])).toBeNull();
   });
 
   it('the wait for the driver has no stops: the pending ones are after the pickup', () => {
@@ -400,15 +405,22 @@ describe('a trip out to a stop and back along the same street (TG-71, third revi
 });
 
 describe('followStops', () => {
-  type Stop = Parameters<typeof followStops>[2][number];
+  type Stop = Parameters<typeof followStops>[3][number];
   const stop = (id: string, at: GeoPoint, extra: Partial<Stop> = {}): Stop => ({ id, ...at, arrived_at: null, ...extra });
   const A = stop('a', point(4));
   const B = stop('b', point(6));
   const route: TripRoute = { coordinates: PLANNED, stops: [point(4), point(6)] };
   const metersNorth = (p: GeoPoint, m: number): GeoPoint => ({ ...p, latitude: p.latitude + m / 111_195 });
-  /** The driver's positions, one after the other, with no route. */
-  const drive = (stops: Stop[], ...positions: GeoPoint[]) =>
-    positions.reduce((visits, at) => followStops(visits, at, stops.filter((s) => !visits.left.includes(s.id)), null), NO_STOP_VISITS);
+  /** The driver's positions, one after the other. */
+  const driveOn = (road: TripRoute | null, stops: Stop[], ...positions: GeoPoint[]) =>
+    positions.reduce(
+      (visits, at, i) => followStops(visits, positions[i - 1] ?? null, at, stops.filter((s) => !visits.left.includes(s.id)), road),
+      NO_STOP_VISITS,
+    );
+  const drive = (stops: Stop[], ...positions: GeoPoint[]) => driveOn(null, stops, ...positions);
+  /** A point this many meters east and north of the pickup. */
+  const m = (east: number, north = 0): GeoPoint =>
+    metersNorth({ latitude: LAT, longitude: START_LNG + east / (111_195 * Math.cos((LAT * Math.PI) / 180)) }, north);
 
   it('a stop the driver reached and went away from is left, though nobody marked it', () => {
     expect(drive([A, B], point(3), point(4)).left).toEqual([]);
@@ -436,36 +448,87 @@ describe('followStops', () => {
     expect(drive([A], metersNorth(point(4), 80), metersNorth(point(5), 80)).left).toEqual([]);
   });
 
-  it('positions far apart: past it on a route through it is enough', () => {
-    const visits = followStops(NO_STOP_VISITS, point(7), [A, B], route);
-    expect(visits.left).toEqual(['a', 'b']);
-    expect(followStops(NO_STOP_VISITS, point(5), [A, B], route).left).toEqual(['a']);
+  it('positions far apart: before it and then past it, on a route through it, is enough', () => {
+    expect(driveOn(route, [A, B], point(3), point(7)).left).toEqual(['a', 'b']);
+    expect(driveOn(route, [A, B], point(3), point(5)).left).toEqual(['a']);
     // A route that does not go through them says nothing about them.
-    expect(followStops(NO_STOP_VISITS, point(7), [A, B], { coordinates: PLANNED, stops: [] }).left).toEqual([]);
+    expect(driveOn({ coordinates: PLANNED, stops: [] }, [A, B], point(3), point(7)).left).toEqual([]);
+  });
+
+  it('positions far apart, with the stop at a corner', () => {
+    const corner = stop('a', m(300));
+    const road: TripRoute = { coordinates: [m(0), m(300), m(300, 900)], stops: [m(300)] };
+    expect(driveOn(road, [corner], m(130), m(300, 170)).left).toEqual(['a']);
   });
 
   it('seen just past it, and next time on another street: it is left too', () => {
     // ~90 m past the stop, and then off the road: no position was next to it.
-    const past = followStops(NO_STOP_VISITS, point(4.2), [A, B], route);
-    expect(past).toEqual({ reached: ['a'], left: [] });
-    expect(followStops(past, metersNorth(point(5), 200), [A, B], route).left).toEqual(['a']);
+    expect(driveOn(route, [A, B], point(3.5), point(4.2))).toEqual({ reached: ['a'], left: [] });
+    expect(driveOn(route, [A, B], point(3.5), point(4.2), metersNorth(point(5), 200)).left).toEqual(['a']);
+  });
+
+  it('first seen past it: the rider may have added it behind the driver', () => {
+    expect(driveOn(route, [A, B], point(5))).toBe(NO_STOP_VISITS);
+    expect(driveOn(route, [A, B], point(5), point(5.2), point(5.4), point(7)).left).toEqual([]);
   });
 
   it('a driver off the whole route has not passed the stop', () => {
-    expect(followStops(NO_STOP_VISITS, metersNorth(point(5), 300), [A, B], route)).toBe(NO_STOP_VISITS);
+    expect(driveOn(route, [A, B], point(3), metersNorth(point(5), 300))).toBe(NO_STOP_VISITS);
+    expect(driveOn(route, [A, B], metersNorth(point(3), 300), point(5))).toBe(NO_STOP_VISITS);
   });
 
   it('on a street driven out and back, the stop at its end is still to come', () => {
     const outAndBack: TripRoute = { coordinates: [point(0), point(4), point(1)], stops: [point(4)] };
-    for (let i = 0; i < 4; i += 0.5) {
-      expect(followStops(NO_STOP_VISITS, metersNorth(point(i), 10), [A], outAndBack).left, `at ${i}`).toEqual([]);
-    }
+    const out = Array.from({ length: 8 }, (_, i) => metersNorth(point(i / 2), 10));
+    expect(driveOn(outAndBack, [A], ...out).left).toEqual([]);
+  });
+
+  describe('a street the trip comes back on, 80 m from the way out (#1435 review R1-01)', () => {
+    const mid = stop('a', m(500));
+    const road: TripRoute = { coordinates: [m(0), m(500), m(1000), m(1000, 80), m(0, 80)], stops: [m(500)] };
+
+    it('a driver who turned into it before the stop has not been there', () => {
+      expect(driveOn(road, [mid], m(200, 80))).toBe(NO_STOP_VISITS);
+      expect(driveOn(road, [mid], m(100), m(200), m(200, 80))).toBe(NO_STOP_VISITS);
+      // Whichever way the driver goes on from there.
+      expect(driveOn(road, [mid], m(200), m(200, 80), m(120, 80), m(40, 80))).toBe(NO_STOP_VISITS);
+      expect(driveOn(road, [mid], m(200), m(200, 80), m(300, 80), m(420, 80))).toBe(NO_STOP_VISITS);
+    });
+
+    it('one who went through the stop has', () => {
+      expect(driveOn(road, [mid], m(350), m(680), m(990), m(800, 80)).left).toEqual(['a']);
+    });
+  });
+
+  describe('two stops close together (#1435 review R1-02)', () => {
+    const first = stop('a', m(0));
+    const second = stop('b', m(100));
+
+    it('are both left, though the driver was at the second before being away from the first', () => {
+      const positions = [-100, 0, 50, 100, 160, 200, 260, 400].map((east) => m(east));
+      expect(drive([first, second], ...positions).left).toEqual(['a', 'b']);
+    });
+
+    it('at the second one, the first is left and the second is not', () => {
+      expect(drive([first, second], m(0), m(100))).toEqual({ reached: ['a', 'b'], left: ['a'] });
+    });
+
+    it('the driver is at the nearest: the second one can be a long way by road', () => {
+      const across = stop('b', m(0, 45));
+      expect(drive([first, across], m(-100), m(0), m(0, 5))).toEqual({ reached: ['a'], left: [] });
+      expect(drive([first, across], m(0), m(200)).left).toEqual(['a']);
+    });
+
+    it('coming from the second one\'s side, the first still goes first', () => {
+      expect(drive([first, second], m(200), m(100), m(60))).toBe(NO_STOP_VISITS);
+      expect(drive([first, second], m(200), m(100), m(0), m(100), m(300)).left).toEqual(['a', 'b']);
+    });
   });
 
   it('gives back the same object when nothing changed', () => {
     const visits = drive([A], point(4));
-    expect(followStops(visits, point(4), [A], null)).toBe(visits);
-    expect(followStops(NO_STOP_VISITS, point(1), [A], route)).toBe(NO_STOP_VISITS);
-    expect(followStops(NO_STOP_VISITS, point(1), [], route)).toBe(NO_STOP_VISITS);
+    expect(followStops(visits, point(4), point(4), [A], null)).toBe(visits);
+    expect(followStops(NO_STOP_VISITS, null, point(1), [A], route)).toBe(NO_STOP_VISITS);
+    expect(followStops(NO_STOP_VISITS, point(0), point(1), [], route)).toBe(NO_STOP_VISITS);
   });
 });
