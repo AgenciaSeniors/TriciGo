@@ -6,6 +6,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_COLORS, MARKER, ROUTE, haversineDistance, snapDriverToRoute, smoothHeading, vehicleMarkerRotationOffset, useAnimatedCoordinate, useAnimatedHeading, estimateVehicleEtaMinutes, formatVehicleEtaMinutes, formatVehicleDistance, triggerSelection, triggerHaptic, POI_LAYER_ID, POI_SOURCE_ID, poiNameFromFeature, isNearScreenPoint, coordsEqual } from '@tricigo/utils';
 import { PlacesLayer } from './PlacesLayer';
 import { StopMarker } from '@tricigo/ui';
+import { useSampledAnimatedValues } from '@tricigo/ui/hooks/useSampledAnimatedValues';
 import { useThemeStore } from '@/stores/theme.store';
 import { getMapFallbackCoordLngLat } from '@/config/demo';
 import { getMapboxGL, ensureMapboxToken, toLngLat as toCoord } from '@/lib/mapbox';
@@ -469,23 +470,21 @@ function RideMapViewInner({
     1000, // matches useDriverPosition poll cadence
   );
 
-  // Pulse radius listener — the CircleLayer can't read Animated.Value
-  // natively, so we mirror the animated value into React state. The
-  // animation loop is started/stopped by the existing useEffect below
-  // (which targets `pulseAnim`).
-  const [pulseRadiusPx, setPulseRadiusPx] = useState<number>(MARKER.driver.ringSize / 2);
-  useEffect(() => {
-    const baseRadius = MARKER.driver.ringSize / 2;
-    const id = pulseAnim.addListener(({ value }) => {
-      // pulseAnim oscillates 1.0 ↔ 1.3 — multiply by base radius to get px
-      setPulseRadiusPx(baseRadius * value);
-    });
-    return () => pulseAnim.removeListener(id);
-  }, [pulseAnim]);
+  // Pulse radius — the CircleLayer can't read Animated.Value natively, so the
+  // animated value is copied into React state. The copy is sampled
+  // (useSampledAnimatedValues): a listener that set state on every frame
+  // re-rendered this whole map 60 times a second. pulseAnim oscillates
+  // 1.0 ↔ 1.3; multiply by the base radius to get px. The animation loop is
+  // started/stopped by the useEffect below.
+  const pulse = useSampledAnimatedValues({ scale: pulseAnim }, { scale: 1 }, 50);
+  const pulseRadiusPx = (MARKER.driver.ringSize / 2) * pulse.scale;
 
-  // Pulsing animation for driver marker
+  // Pulsing animation for driver marker. It depends on whether there is a
+  // driver position, not on the position object: the rider polls it every
+  // second, and depending on the object restarted the loop on each poll.
+  const hasDriverLocation = !!driverLocation;
   useEffect(() => {
-    if (!driverLocation) return;
+    if (!hasDriverLocation) return;
     const animation = Animated.loop(
       Animated.sequence([
         Animated.timing(pulseAnim, { toValue: 1.3, duration: 1000, useNativeDriver: true }),
@@ -494,11 +493,12 @@ function RideMapViewInner({
     );
     animation.start();
     return () => animation.stop();
-  }, [driverLocation, pulseAnim]);
+  }, [hasDriverLocation, pulseAnim]);
 
   // Pulsing ring animation for pickup marker
+  const hasPickupLocation = !!pickupLocation;
   useEffect(() => {
-    if (!pickupLocation) return;
+    if (!hasPickupLocation) return;
     const animation = Animated.loop(
       Animated.parallel([
         Animated.timing(pickupPulseAnim, { toValue: 2.5, duration: 2000, useNativeDriver: true }),
@@ -507,7 +507,7 @@ function RideMapViewInner({
     );
     animation.start();
     return () => animation.stop();
-  }, [pickupLocation, pickupPulseAnim, pickupPulseOpacity]);
+  }, [hasPickupLocation, pickupPulseAnim, pickupPulseOpacity]);
 
   // Bounce-in animation for dropoff marker
   useEffect(() => {
