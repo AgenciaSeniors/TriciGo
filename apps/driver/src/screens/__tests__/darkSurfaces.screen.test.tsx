@@ -10,8 +10,8 @@
 // the grays they replace, so their text gains contrast, and a card on a sheet
 // still stands out), and the opaque border #232839 (cubanDark.line over elev1).
 // The same goes for the surfaces other shared components draw themselves: the
-// vehicle chips of the two fleet forms, the service card, the loading cards and the
-// location box of the POI sheet.
+// vehicle chips of the two fleet forms, the service card, the loading cards, the
+// location box of the POI sheet and the filter bar of the trip history.
 //
 // @tricigo/ui has no test runner of its own; like cardTints.test.ts, this runs
 // in the driver, whose Tailwind config compiles packages/ui with the same preset
@@ -32,6 +32,7 @@ import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
 import { Text, type TextProps } from '@tricigo/ui/Text';
 import { FleetEditForm, type FleetEditFormProps } from '@tricigo/ui/fleet/FleetEditForm';
 import { FleetRequestForm } from '@tricigo/ui/fleet/FleetRequestForm';
+import { HistoryFilters } from '@tricigo/ui/HistoryFilters';
 import { ServiceTypeCard } from '@tricigo/ui/ServiceTypeCard';
 import { SkeletonBalance, SkeletonCard } from '@tricigo/ui/Skeleton';
 import { SubmitPoiSheet } from '@tricigo/ui/SubmitPoiSheet';
@@ -81,6 +82,7 @@ vi.mock('@gorhom/bottom-sheet', async () => {
 });
 
 const ELEV1 = parseColor(cubanDark.bg.elev1)!;
+const ELEV2 = parseColor(cubanDark.bg.elev2)!;
 const PAPER = parseColor(cubanDark.bg.paper)!;
 const BORDER = parseColor(cubanDark.border)!;
 // What the components sit on: the passenger's navy page, and #171717, the dark
@@ -383,5 +385,38 @@ describe('SubmitPoiSheet in the dark theme', () => {
     const box = getByText('Calle 23 entre L y M').parentElement!;
     expectColor(paints(box, 'backgroundColor', nw, 'dark'), ELEV1);
     expectReadable(box, nw);
+  });
+});
+
+describe('HistoryFilters (dark) in the dark theme', () => {
+  // The passenger's trip history, on the navy page. The chips have no border, so
+  // they are elev2, like the export button and the payment pill of that screen.
+  it('is the navy page color with elev2 chips, and their text reads', async () => {
+    const labels = {
+      filters: 'Filtros',
+      all: 'Todos',
+      completed: 'Completados',
+      canceled: 'Cancelados',
+      serviceType: 'Servicio',
+      paymentMethod: 'Pago',
+      clearFilters: 'Limpiar',
+    };
+    const { container } = await renderScreen(HistoryFilters, {
+      filters: {},
+      onFilterChange: () => undefined,
+      serviceTypes: [{ value: 'moto_standard', label: 'Moto' }],
+      labels,
+      dark: true,
+    });
+    await press(getButton(labels.filters));
+    await press(getButton(labels.serviceType));
+    const nw = await compiled(container);
+    expectColor(paints(container.firstElementChild!, 'backgroundColor', nw, 'dark'), PAPER);
+    expectReadable(getButton(labels.filters), nw);
+    for (const label of [labels.completed, labels.canceled, labels.serviceType, 'Moto']) {
+      const chip = getByText(label).parentElement!;
+      expectColor(paints(chip, 'backgroundColor', nw, 'dark'), ELEV2);
+      expectReadable(chip, nw);
+    }
   });
 });
