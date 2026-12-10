@@ -74,7 +74,6 @@ function layOut({ scrolled, top, height, inThisScreen = true }: { scrolled: numb
   list.measureInWindow = (cb: (...n: number[]) => void) => cb(0, LIST_TOP, 402, 778);
   (list as { scrollTo: unknown }).scrollTo = scrollTo;
   content.measureInWindow = (cb: (...n: number[]) => void) => cb(0, LIST_TOP - scrolled, 402, 1200);
-  field().measureInWindow = (cb: (...n: number[]) => void) => cb(14, LIST_TOP - scrolled + top, 374, height);
   field().measureLayout = (relativeTo: unknown, ok: (...n: number[]) => void, fail?: () => void) => {
     if (inThisScreen && relativeTo === content) ok(14, top, 374, height);
     else fail?.();
@@ -152,7 +151,7 @@ describe("the driver's trip sheet", () => {
       createElement(
         DraggableSheet,
         { snapPoints: ['20%', '38%', '90%'], scrollable: true } as never,
-        createElement(TextInput, { multiline: true }),
+        createElement(View, { testID: 'around-field' }, createElement(TextInput, { multiline: true })),
       ),
     );
 
@@ -161,8 +160,9 @@ describe("the driver's trip sheet", () => {
     const content = document.querySelector('[data-testid="sheet-list"]')!.firstElementChild as unknown as Measured;
     sheet.list.measureInWindow = (cb: (...n: number[]) => void) => cb(0, listTop(), 402, 812);
     content.measureInWindow = (cb: (...n: number[]) => void) => cb(0, listTop(), 402, 1300);
-    field().measureInWindow = (cb: (...n: number[]) => void) =>
-      cb(32, where === 'a modal of the sheet' ? 590 : listTop() + 590, 298, 44);
+    if (where === 'a modal of the sheet') {
+      Object.defineProperty(document.querySelector('[data-testid="around-field"]'), 'tagName', { value: 'RN:ModalHostView' });
+    }
     field().measureLayout = (relativeTo: unknown, ok: (...n: number[]) => void, fail?: () => void) => {
       if (where !== 'another screen' && relativeTo === content) ok(32, 590, 298, 44);
       else fail?.();
