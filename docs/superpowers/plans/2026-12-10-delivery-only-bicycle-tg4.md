@@ -175,7 +175,6 @@ Installed driver apps do not know the type `bicicleta`. They matter only if a bi
 
 ## Open points
 
-- Bicycle images (selection card and map marker) do not exist in the repository.
 - Dimensions and package categories a bicycle accepts were not decided. Default: the driver declares them, as for any other vehicle.
 
 ## Verification commands for the reviewer
@@ -193,6 +192,14 @@ node --test scripts/cross-review-tricigo.test.mjs
 ```
 
 Not runnable on the author's laptop on 2026-12-10: the SQL rehearsals (no Postgres yet) and the pnpm suites (dependencies still downloading).
+
+## Differences from the plan, found while implementing
+
+- **The offer that lands late is taken back by an AFTER trigger** (`ride_offers_withdraw_check`), not skipped by a BEFORE trigger: by then the two counter triggers have locked the profile, so it reads the mode that won without a new lock.
+- **`_ride_service_change_error` is not patched.** The service has `max_passengers = 0`, which that function already refuses.
+- **`bicicleta_envio` starts active.** Who can order it is decided by `bicicleta_public`, checked on the server.
+- **The vehicle photo counts by its review, not by its upload.** The app uploads the photo before it saves the vehicle, so "uploaded after the change" could never be met.
+- **The images exist now:** generated from the style of the moto and the triciclo, and a line icon for the web.
 
 ## Plan review
 
