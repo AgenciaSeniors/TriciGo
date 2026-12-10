@@ -3656,6 +3656,16 @@ Para que un agente pueda hacer rondas de prueba en prod, un viaje de una cuenta 
 - **Choferes de prueba:** desde el 2026-11-17 hay uno por tipo de vehículo; ver § "Rondas de prueba en el emulador".
 - **Estado: aplicada en prod el 2026-11-17** por MCP (`20261117011516`), dentro de un `DO` que solo la ejecutaba si el texto tenía el md5 del archivo (`a06b29a0…`). Verificado por objeto: los dos cuerpos con los md5 de arriba y sin `\r`, `_dispatch_same_test_world` `913ddc01…/189`, y las tres funciones solo para `postgres` y `service_role`. Probado después con las funciones vivas, en un bloque revertido: el viaje de la pasajera demo solo generó oferta al chofer demo, y el de un pasajero real, a los 2 choferes reales en línea en ese momento y no al demo.
 
+### El SMS al destinatario de un envío (00718, 2026-12-04)
+
+Cuando un chofer acepta un envío, `notify_delivery_recipient_on_accept` le manda al destinatario un SMS con el enlace de seguimiento y el código de entrega.
+
+- **Un envío de una cuenta de prueba (`users.is_test`) no le manda SMS al destinatario.** El número lo escribe quien prueba y puede ser de cualquiera: antes, una ronda de prueba en prod le mandaba un SMS real a ese número. Queda una fila en `rpc_attempt_log` (`rpc_name = 'notify_delivery_recipient_on_accept'`, `outcome = 'skipped_test_sender'`), y la app del remitente sigue mostrando el código.
+- **Los dos nombres pasan por `_third_party_person_name`** (00635: solo letras, como mucho 20 por palabra), y el SMS sigue usando la primera palabra. El nombre del destinatario lo escribe el remitente: antes podía poner un enlace y mandarlo, firmado TriciGo, a cualquier número.
+- **Cuerpo tras 00718** (parche en sitio con verja md5): `7f3f3132…/3183`. Una migración que redefina la función parte de este cuerpo y conserva sus líneas `-- 00718`.
+- Ensayo: `supabase/tests/00718/run.sh` (sin la migración, 5 fallas; con ella, 15/15, aplicada dos veces, con una copia CRLF y una prueba negativa de la verja).
+- **Estado:** no aplicada en prod.
+
 ### Rondas de prueba en el emulador: cuentas QA, Metro en modo producción y `adb_ui.py` (2026-11-17)
 
 Para que un agente pruebe las dos apps sin teléfono, contra prod. Se apoya en 00685: las cuentas de prueba solo despachan entre ellas.
