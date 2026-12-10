@@ -6,7 +6,7 @@
 // scroll, at most 45 % of the screen, with "Cancelar viaje" at the bottom.
 
 import { useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { PANEL_SNAP_PCT, draggedPanelPct, nearestPanelSnap, nextPanelSnap, type PanelSnap } from '@/lib/trackPanelSnap';
 
 /** Under this many pixels, a press is a tap and not a drag. */

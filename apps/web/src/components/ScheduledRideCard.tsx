@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { rideService, serverNowMs } from '@tricigo/api';
 import {
   formatScheduledAt, isScheduledRideLive, isWaitingForItsTime, scheduledRideMayMove, SCHEDULED_DETAIL_REFRESH_MS,

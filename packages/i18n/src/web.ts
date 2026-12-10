@@ -9,8 +9,9 @@
 // WEB_NAMESPACES (apps/web/src/__tests__/webI18n.test.ts checks it).
 // ============================================================
 
+import { useSyncExternalStore } from 'react';
 import i18n, { type i18n as I18n, type InitOptions, type Resource } from 'i18next';
-import { initReactI18next } from 'react-i18next';
+import { initReactI18next, useTranslation as useReactI18nextTranslation } from 'react-i18next';
 import esCommon from './locales/es/common.json';
 import esRider from './locales/es/rider.json';
 import esWeb from './locales/es/web.json';
@@ -118,5 +119,43 @@ export async function changeWebLanguage(
   await instance.changeLanguage(lng);
   return superseded() ? null : instance.language;
 }
+
+/** The language the server renders every web page in. */
+export const SERVER_LANGUAGE: WebLanguage = 'es';
+
+function subscribeToLanguage(onChange: () => void): () => void {
+  i18n.on('languageChanged', onChange);
+  return () => i18n.off('languageChanged', onChange);
+}
+
+/**
+ * The language the page shows. While React hydrates a component it is the
+ * server's language (useSyncExternalStore uses getServerSnapshot then), and
+ * right after, the language in use: a saved English or Portuguese never makes
+ * the browser's first render differ from the server HTML (TG-63).
+ */
+export function useWebLanguage(): string {
+  return useSyncExternalStore(
+    subscribeToLanguage,
+    () => i18n.language || SERVER_LANGUAGE,
+    () => SERVER_LANGUAGE,
+  );
+}
+
+type UseTranslation = typeof useReactI18nextTranslation;
+
+/**
+ * useTranslation for the web: react-i18next's, in the language of
+ * useWebLanguage(). The plain one reads the instance's current language, so a
+ * component that hydrated after the saved language was applied (a Suspense
+ * boundary whose code arrived late) rendered English over Spanish HTML, and
+ * React logged error #418 (TG-63). Web code imports useTranslation from here
+ * (apps/web/src/__tests__/hydrationLanguage.test.tsx checks it).
+ */
+export const useTranslation = ((...args: Parameters<UseTranslation>) => {
+  const [ns, options] = args;
+  const lng = useWebLanguage();
+  return useReactI18nextTranslation(ns, { ...options, lng: options?.lng ?? lng });
+}) as UseTranslation;
 
 export { i18n };

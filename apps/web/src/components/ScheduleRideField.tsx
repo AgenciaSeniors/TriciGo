@@ -1,6 +1,6 @@
 'use client';
 
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { serverNowMs } from '@tricigo/api';
 import {
   defaultScheduleAt, scheduleFromField, scheduleLimits, scheduleProblem, scheduleToField, SCHEDULE_PROBLEM_TEXT,

@@ -905,6 +905,7 @@ export const rideService = {
         user.id,
         quotedFareCup ? cupToTrc(quotedFareCup) : 0,
         validParams.service_type,
+        validParams.ride_mode ?? 'passenger',
       );
       if (!validation.valid) {
         throw corporatePreCheckRejection(validation.reason);
@@ -1887,6 +1888,8 @@ export const rideService = {
       .eq('customer_id', userId)
       .eq('is_scheduled', true)
       .eq('status', 'searching')
+      // No clock here: the server says whether the search opened. A phone an hour ahead (R9-04) lost
+      // the next hour's rides when this compared scheduled_at with "now".
       .eq('scheduled_notified', false)
       .order('scheduled_at', { ascending: true });
     if (error) throw error;

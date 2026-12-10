@@ -19,6 +19,44 @@ export const CUBA_SUMMER_TIME_EXTENSION = {
   endMs: Date.UTC(2027, 10, 7, 5, 0, 0),
 } as const;
 
+/**
+ * Where "now" comes from for the times this module works out from the present:
+ * the arrival time ("Llegas ~1:28 a. m.") and the relative labels ("hace 5 min",
+ * "Hoy"/"Ayer"). Defaults to the device clock.
+ *
+ * cubaTimeZone() fixes the zone but not a device whose UTC is wrong. Since
+ * 2026-11-01 many phones in Cuba have the clock set by hand, an hour forward,
+ * to undo the old rule: the clock looks right, but the phone's UTC runs an hour
+ * ahead of the server, and the arrival time came out an hour late (QA R9-04).
+ * The passenger app and the web plug in the server's clock (serverNowMs() of
+ * @tricigo/api, installServerClock()); this package cannot import it.
+ *
+ * Only for comparing with "now" something the server wrote or what is about to
+ * happen. A timestamp the device took itself (an offline queue item, a cached
+ * position) is measured against Date.now(), not this. Never for a session or
+ * token expiry: auth-js compares expires_at with the device clock, and
+ * clockSafeAuth.ts anchors it to that clock on purpose.
+ */
+let clockSource: (() => number) | null = null;
+
+/** Set the clock this module reads for "now"; null goes back to the device clock. */
+export function setClockSource(source: (() => number) | null): void {
+  clockSource = source;
+}
+
+/** The current time per the clock source, in ms since the epoch. Falls back to Date.now(). */
+export function clockNowMs(): number {
+  if (clockSource) {
+    try {
+      const ms = clockSource();
+      if (Number.isFinite(ms)) return ms;
+    } catch {
+      /* a broken source must not break a label: use the device clock */
+    }
+  }
+  return Date.now();
+}
+
 /** The IANA zone that shows Cuba's official clock at an instant (default: now). */
 export function cubaTimeZone(at?: Date | number | string | null): string {
   const ms =
@@ -108,7 +146,7 @@ export function getRelativeDay(
   locale = 'es-CU',
 ): string {
   const date = new Date(isoString);
-  const now = new Date();
+  const now = new Date(clockNowMs());
 
   // Compare calendar dates in Havana timezone (YYYY-MM-DD via en-CA)
   const dateDay = date.toLocaleDateString('en-CA', { timeZone: cubaTimeZone(date) });
@@ -132,7 +170,7 @@ export function getRelativeDay(
  * Get relative time string (e.g., "hace 5 min", "hace 2 h")
  */
 export function getRelativeTime(isoString: string, locale = 'es'): string {
-  const now = Date.now();
+  const now = clockNowMs();
   const date = new Date(isoString).getTime();
   const diffMs = now - date;
   const diffSec = Math.floor(diffMs / 1000);
@@ -186,7 +224,7 @@ export function formatTimestamp(
   const d = typeof date === 'string' ? new Date(date) : date;
 
   if (style === 'relative') {
-    const now = Date.now();
+    const now = clockNowMs();
     const diffMs = now - d.getTime();
     const diffSec = Math.floor(diffMs / 1000);
     const diffMin = Math.floor(diffSec / 60);
@@ -222,8 +260,11 @@ export function formatTimestamp(
  * time in the app. It used the phone's clock and a hand-written "AM"/"PM", so a
  * phone set to another time zone read "Llegas ~1:24 AM" while the chat of the
  * same ride said "12:27 a.m." (QA R6-05).
+ *
+ * "Now" is the clock source (setClockSource): on a phone whose clock was set by
+ * hand an hour forward, Date.now() read "Llegas ~2:28 a. m." at 1:27 (QA R9-04).
  */
-export function formatArrivalTime(etaMinutes: number, now: Date = new Date()): string {
+export function formatArrivalTime(etaMinutes: number, now: Date = new Date(clockNowMs())): string {
   const arrival = new Date(now.getTime() + etaMinutes * 60_000);
   return new Intl.DateTimeFormat('es', {
     hour: 'numeric',

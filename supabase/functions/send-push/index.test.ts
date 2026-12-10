@@ -1,27 +1,44 @@
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { OFFERS_CHANNEL_READ_TIMEOUT_MS } from '../_shared/push-channels.ts';
 
 // Runs the real send-push handler to check who may send which push (00642, marketing role).
 // supabase-js (esm.sh) is replaced with a fake client: a session table for auth.getUser, a role
 // per user, the device tokens in db.devices (none unless a test sets them, so nothing reaches
-// Expo), and empty answers for everything else. fetch is stubbed so Expo calls are observed.
+// Expo), the installs and push registrations the apps report (filtered as the query asks), and
+// empty answers for everything else. fetch is stubbed so Expo calls are observed.
 // The rate limiter is replaced too: it is DB-backed and imports supabase-js itself.
 
 const db = vi.hoisted(() => ({
   sessions: {} as Record<string, string>,
   roles: {} as Record<string, string>,
   devices: [] as Array<{ push_token: string; platform: string }>,
+  // What the channel of an offer is decided with (TG-40).
+  reports: { app_opens: [], push_registration_status: [] } as Record<string, Array<Record<string, string | null>>>,
+  reportReads: [] as string[],
+  reportFailure: {} as Record<string, 'error' | 'throw' | 'never'>,
   inserts: [] as Array<{ table: string; rows: unknown }>,
 }));
 
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
   function query(table: string) {
     let id: string | null = null;
+    const isReport = table in db.reports;
+    const filters: Array<(row: Record<string, string | null>) => boolean> = [];
     const q: Record<string, unknown> = {};
     q.select = () => q;
-    q.in = () => q;
+    q.in = (col: string, vals: string[]) => {
+      filters.push((row) => vals.includes(String(row[col])));
+      return q;
+    };
     q.not = () => q;
+    q.gte = (col: string, val: string) => {
+      filters.push((row) => String(row[col]) >= val);
+      return q;
+    };
+    q.abortSignal = () => q;
     q.eq = (col: string, val: string) => {
       if (col === 'id') id = val;
+      filters.push((row) => row[col] === val);
       return q;
     };
     q.single = () =>
@@ -34,8 +51,19 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
       db.inserts.push({ table, rows });
       return Promise.resolve({ data: null, error: null });
     };
-    q.then = (ok: (v: unknown) => unknown, ko: (e: unknown) => unknown) =>
-      Promise.resolve({ data: table === 'user_devices' ? db.devices : [], error: null }).then(ok, ko);
+    const answer = (): Promise<unknown> => {
+      if (table === 'user_devices') {
+        return Promise.resolve({ data: db.devices.map((d) => ({ user_id: TARGET, ...d })), error: null });
+      }
+      if (!isReport) return Promise.resolve({ data: [], error: null });
+      db.reportReads.push(table);
+      const failure = db.reportFailure[table];
+      if (failure === 'error') return Promise.resolve({ data: null, error: { message: 'statement timeout' } });
+      if (failure === 'throw') return Promise.reject(new Error('network down'));
+      if (failure === 'never') return new Promise(() => {});
+      return Promise.resolve({ data: db.reports[table].filter((row) => filters.every((f) => f(row))), error: null });
+    };
+    q.then = (ok: (v: unknown) => unknown, ko: (e: unknown) => unknown) => answer().then(ok, ko);
     return q;
   }
   return {
@@ -88,6 +116,9 @@ const TARGET = '00000000-0000-4000-8000-0000000000d1';
 beforeEach(() => {
   db.inserts.length = 0;
   db.devices = [];
+  db.reports = { app_opens: [], push_registration_status: [] };
+  db.reportReads.length = 0;
+  db.reportFailure = {};
   fetchMock.mockClear();
   db.sessions = { 'jwt-admin': ADMIN, 'jwt-marketing': MARKETING, 'jwt-customer': CUSTOMER, 'jwt-operator': OPERATOR };
   db.roles = { [ADMIN]: 'admin', [MARKETING]: 'marketing', [CUSTOMER]: 'customer', [OPERATOR]: 'operator' };
@@ -194,39 +225,122 @@ describe('send-push: push_only', () => {
 });
 
 // TG-40: a ride offer goes on its own Android channel, so a driver who mutes the other notices
-// does not mute the offers too.
+// does not mute the offers too. Only when the driver's app has that channel (2.0.0 on): in an older
+// one, with the app in the background or closed, the offer would stop popping up.
 describe('send-push: Android channel', () => {
-  const visibleBodies = () =>
-    fetchMock.mock.calls
-      .map((call) => JSON.parse(String(call[1]?.body)))
-      .filter((body) => typeof body.title === 'string');
+  const ANDROID = 'ExponentPushToken[android-1]';
+  const IPHONE = 'ExponentPushToken[ios-1]';
+  const sentBodies = () => fetchMock.mock.calls.map((call) => JSON.parse(String(call[1]?.body)));
+  /** token -> channel of the visible pushes. */
+  const channels = () =>
+    Object.fromEntries(sentBodies().filter((b) => typeof b.title === 'string').map((b) => [b.to, b.channelId]));
+  const daysAgo = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+  const opened = (app_version: string | null, over: Record<string, string | null> = {}) => ({
+    user_id: TARGET, app: 'driver', platform: 'android', app_version, last_opened_at: daysAgo(1), ...over,
+  });
 
   beforeEach(() => {
-    db.devices = [{ push_token: 'ExponentPushToken[android-1]', platform: 'android' }];
+    db.devices = [{ push_token: ANDROID, platform: 'android' }];
+    db.reports.push_registration_status = [{ user_id: TARGET, app: 'driver', outcome: 'registered' }];
     fetchMock.mockImplementation(async () => new Response('{"data":{"status":"ok"}}', { status: 200 }));
   });
+  afterEach(() => {
+    vi.useRealTimers();
+    fetchMock.mockImplementation(async () => new Response('{"data":[]}', { status: 200 }));
+  });
 
-  it('sends a ride offer on the ride_offers channel', async () => {
+  it.each([
+    ['2.0.0', [opened('2.0.0')], 'ride_offers'],
+    ['1.8.1', [opened('1.8.1')], 'rides'],
+    ['unknown: the app never reported an open', [], 'rides'],
+    ['unknown: the open has no version', [opened(null)], 'rides'],
+    ['2.0.0, but not opened for a month', [opened('2.0.0', { last_opened_at: daysAgo(31) })], 'rides'],
+    ['two phones, 2.0.0 and 1.8.1', [opened('2.0.0'), opened('1.8.1', { last_opened_at: daysAgo(9) })], 'rides'],
+    ['an old 1.8.1 install left behind', [opened('2.0.0'), opened('1.8.1', { last_opened_at: daysAgo(31) })], 'ride_offers'],
+    ['only the rider app is 2.0.0', [opened('2.0.0', { app: 'client' })], 'rides'],
+    ['2.0.0 on the iPhone, 1.8.1 on Android', [opened('2.0.0', { platform: 'ios' }), opened('1.8.1')], 'rides'],
+    ['1.8.1 on the iPhone, 2.0.0 on Android', [opened('1.8.1', { platform: 'ios' }), opened('2.0.0')], 'ride_offers'],
+    ['2.0.0 on the iPhone, unknown on Android', [opened('2.0.0', { platform: 'ios' })], 'rides'],
+    ['2.0.0 of another driver', [opened('2.0.0', { user_id: ADMIN })], 'rides'],
+  ])('ride offer, driver app %s', async (_name, opens, channel) => {
+    db.reports.app_opens = opens;
     const res = await internalPush('ride_offer');
     expect(res.status).toBe(200);
-    const bodies = visibleBodies();
-    expect(bodies).toHaveLength(1);
-    expect(bodies[0].channelId).toBe('ride_offers');
-    fetchMock.mockImplementation(async () => new Response('{"data":[]}', { status: 200 }));
+    expect(channels()).toEqual({ [ANDROID]: channel });
   });
 
-  it.each(['ride', 'ride_matching', 'system'])('sends a %s push on the rides channel', async (category) => {
+  it('keeps an offer on rides when only the rider app registered for pushes', async () => {
+    db.reports.app_opens = [opened('2.0.0')];
+    db.reports.push_registration_status = [
+      { user_id: TARGET, app: 'driver', outcome: 'denied' },
+      { user_id: TARGET, app: 'client', outcome: 'registered' },
+    ];
+    await internalPush('ride_offer');
+    expect(channels()).toEqual({ [ANDROID]: 'rides' });
+  });
+
+  it.each([
+    ['app_opens', 'error'],
+    ['app_opens', 'throw'],
+    ['push_registration_status', 'error'],
+    ['push_registration_status', 'throw'],
+  ] as const)('still sends the offer, on rides, when reading %s fails (%s)', async (table, failure) => {
+    db.reports.app_opens = [opened('2.0.0')];
+    db.reportFailure = { [table]: failure };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const res = await internalPush('ride_offer');
+    expect(await res.json()).toMatchObject({ sent: 1, failed: 0 });
+    expect(channels()).toEqual({ [ANDROID]: 'rides' });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('using rides'), failure === 'error' ? 'statement timeout' : 'network down');
+    warn.mockRestore();
+  });
+
+  it('waits for the version no longer than the limit, then sends the offer on rides', async () => {
+    vi.useFakeTimers();
+    db.reports.app_opens = [opened('2.0.0')];
+    db.reportFailure = { app_opens: 'never' };
+    const pending = internalPush('ride_offer');
+    await vi.advanceTimersByTimeAsync(OFFERS_CHANNEL_READ_TIMEOUT_MS - 1);
+    expect(fetchMock).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect((await pending).status).toBe(200);
+    expect(channels()).toEqual({ [ANDROID]: 'rides' });
+    expect(OFFERS_CHANNEL_READ_TIMEOUT_MS).toBeLessThanOrEqual(1000);
+  });
+
+  it('leaves the iPhone as it was, next to an Android phone with the channel', async () => {
+    db.devices = [{ push_token: ANDROID, platform: 'android' }, { push_token: IPHONE, platform: 'ios' }];
+    db.reports.app_opens = [opened('2.0.0')];
+    await internalPush('ride_offer');
+    expect(channels()).toEqual({ [ANDROID]: 'ride_offers', [IPHONE]: 'rides' });
+  });
+
+  it('an iPhone does not wait for the version', async () => {
+    db.devices = [{ push_token: IPHONE, platform: 'ios' }];
+    db.reportFailure = { app_opens: 'never' };
+    vi.useFakeTimers();
+    const pending = internalPush('ride_offer');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(channels()).toEqual({ [IPHONE]: 'rides' });
+    await vi.advanceTimersByTimeAsync(OFFERS_CHANNEL_READ_TIMEOUT_MS);
+    expect((await pending).status).toBe(200);
+  });
+
+  // The silent message that opens the app names no channel: with one, or with a title, Android would
+  // show it.
+  it.each(['1.8.1', '2.0.0'])('the silent message that opens the app is the same with %s', async (version) => {
+    db.reports.app_opens = [opened(version)];
+    await internalPush('ride_offer');
+    expect(sentBodies().filter((b) => b.title === undefined)).toEqual([
+      { to: ANDROID, priority: 'high', data: { type: 'ride_offer_launch' } },
+    ]);
+  });
+
+  it.each(['ride', 'ride_matching', 'system', undefined])('sends a %s push on rides, without reading the version', async (category) => {
+    db.reports.app_opens = [opened('2.0.0')];
     await internalPush(category);
-    const bodies = visibleBodies();
-    expect(bodies).toHaveLength(1);
-    expect(bodies[0].channelId).toBe('rides');
-    fetchMock.mockImplementation(async () => new Response('{"data":[]}', { status: 200 }));
-  });
-
-  it('sends an uncategorized push on the rides channel', async () => {
-    await internalPush();
-    expect(visibleBodies().map((b) => b.channelId)).toEqual(['rides']);
-    fetchMock.mockImplementation(async () => new Response('{"data":[]}', { status: 200 }));
+    expect(channels()).toEqual({ [ANDROID]: 'rides' });
+    expect(db.reportReads).toEqual([]);
   });
 });
 

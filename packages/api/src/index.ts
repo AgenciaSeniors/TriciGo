@@ -24,7 +24,7 @@ export { createStorageAdapter } from './storage';
 export type { StorageAdapter, StorageAdapterOptions } from './storage';
 export { configureStorage, didAuthStorageReadFail, AUTH_STORAGE_KEY } from './client';
 export { setNetworkFailureListener } from './client';
-export { serverNowMs, serverClockOffsetMs } from './serverClock';
+export { serverNowMs, serverClockOffsetMs, installServerClock } from './serverClock';
 export { completeAuthCallback } from './authCallback';
 export type { AuthCallbackHooks, AuthCallbackOutcome } from './authCallback';
 export { uploadFileFromUri, isDocumentLockedError } from './services/_storage-upload';
@@ -180,6 +180,8 @@ export { motoDeportivaService } from './services/moto-deportiva.service';
 export type { MotoDeportivaPilot, MotoDeportivaOverview, MotoDeportivaMetrics, MotoDeportivaSubscriber } from './services/moto-deportiva.service';
 export { buildFleetRequest, createFleetRequestSubmission } from './services/fleetRequestSubmission';
 export type { FleetRequestFormValues } from './services/fleetRequestSubmission';
+export { accountOpsService } from './services/account-ops.service';
+export type { AccountAction, AccountHistoryEntry, OpenRide } from './services/account-ops.service';
 export { onboardingService, ONBOARDING_UNAVAILABLE } from './services/onboarding.service';
 export type {
   DriverDecision,

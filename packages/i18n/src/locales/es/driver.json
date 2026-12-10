@@ -172,7 +172,7 @@
     "otp_forbidden": "No autorizado para validar este envío.",
     "otp_invalid": "Código incorrecto. Pídeselo al destinatario.",
     "otp_must_be_4_digits": "Ingresa 4 dígitos",
-    "otp_not_required": "Código no requerido para este envío",
+    "otp_missing": "Este envío no tiene código de entrega, así que no se puede terminar desde la app. Escribe a soporte.",
     "otp_request_desc": "El cliente le compartió un código de 4 dígitos al destinatario. Pídeselo para confirmar la entrega.",
     "otp_request_title": "Pide el código al destinatario",
     "otp_retry_in": "Reintenta en {{time}}",

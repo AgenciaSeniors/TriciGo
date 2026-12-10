@@ -19,7 +19,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { rateLimit, rateLimitResponse } from '../_shared/rate-limiter.ts';
 import { getServiceKey, isServiceKeyToken } from '../_shared/service-key.ts';
 import { canSendPush, isOpsRole, isPanelStaffRole, pushDataForRole } from '../_shared/panel-roles.ts';
-import { androidChannelFor } from '../_shared/push-channels.ts';
+import { androidChannelFor, driversWithOffersChannel } from '../_shared/push-channels.ts';
 
 // ── CORS: restrict to allowed origins ──
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map(s => s.trim()).filter(Boolean);
@@ -407,16 +407,19 @@ Deno.serve(async (req) => {
       );
     }
 
+    // TG-40: started next to the tokens' read, so it adds no wait of its own, and it has a limit.
+    const offersChannelRead = category === 'ride_offer' ? driversWithOffersChannel(supabase, deliverIds) : null;
+
     // Fetch device tokens for the remaining users
     const { data: devices, error } = await supabase
       .from('user_devices')
-      .select('push_token, platform')
+      .select('user_id, push_token, platform')
       .in('user_id', deliverIds)
       .not('push_token', 'is', null);
 
     if (error) throw error;
 
-    const deviceRows = (devices ?? []) as { push_token: string | null; platform: string | null }[];
+    const deviceRows = (devices ?? []) as { user_id: string; push_token: string | null; platform: string | null }[];
     const tokens = deviceRows
       .map((d) => d.push_token)
       .filter(Boolean) as string[];
@@ -455,6 +458,12 @@ Deno.serve(async (req) => {
       ...(category ? { type: category } : {}),
     };
 
+    // The Android tokens that may be sent on the offers channel (TG-40). iOS has no channels.
+    const withOffersChannel = offersChannelRead && androidTokens.length > 0 ? await offersChannelRead : new Set<string>();
+    const offersChannelTokens = new Set(
+      deviceRows.filter((d) => d.platform === 'android' && withOffersChannel.has(d.user_id)).map((d) => d.push_token),
+    );
+
     // Send via Expo push API — one request per token. Tokens can belong to
     // different Expo projects (the client and driver are separate Expo apps),
     // and Expo rejects a batch that mixes experience IDs with a 400
@@ -483,11 +492,11 @@ Deno.serve(async (req) => {
             priority: 'high' as const,
             // Android: route to a high-importance channel the apps create
             // (driver: useNotifications.ts, client: appNotifications.ts).
-            // Without it, killed-app pushes land on the low-importance
-            // default channel and stay silent. Ride offers get their own
-            // channel (TG-40, _shared/push-channels.ts). iOS ignores
-            // channelId.
-            channelId: androidChannelFor(category),
+            // Without it, killed-app pushes land on Firebase's fallback
+            // channel and nothing pops up. Ride offers get their own channel
+            // when the driver's app has it (TG-40, _shared/push-channels.ts).
+            // iOS ignores channelId.
+            channelId: androidChannelFor(category, offersChannelTokens.has(token)),
             badge: 1,
             ...(Object.keys(pushData).length > 0 ? { data: pushData } : {}),
           }),
