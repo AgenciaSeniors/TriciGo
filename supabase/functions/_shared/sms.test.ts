@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   BALANCE_STATUS_MAX_AGE_MS,
   DEFAULT_CHAIN,
+  DIGITS_SEND_TIMEOUT_MS,
   PROVIDER_SEND_TIMEOUT_MS,
   ROUTES_READ_TIMEOUT_MS,
   SMS_PROVIDERS,
@@ -396,6 +397,44 @@ describe('sendSms', () => {
       expect(await sent).toMatchObject({ ok: false, error: 'timeout' });
     });
 
+    it("waits a provider's own limit when it has one, and only then tries the next", async () => {
+      const a = Object.assign(hangingProvider('a'), { sendTimeoutMs: 15_000 });
+      const b = fakeProvider('b');
+      const sent = sendSms(MESSAGE, { chain: [a, b] });
+      await vi.advanceTimersByTimeAsync(PROVIDER_SEND_TIMEOUT_MS);
+      expect(a.signals[0].aborted).toBe(false);
+      expect(b.calls).toEqual([]);
+      await vi.advanceTimersByTimeAsync(15_000 - PROVIDER_SEND_TIMEOUT_MS);
+      const res = await sent;
+      expect(a.signals[0].aborted).toBe(true);
+      expect(res).toMatchObject({ ok: true, provider: 'b' });
+      expect(res.attempts[0]).toEqual({ provider: 'a', ok: false, status: 0, error: 'timeout' });
+    });
+
+    it("gives the next provider its own limit, not the one before's", async () => {
+      const a = fakeProvider('a', [{ ok: false, status: 400 }]);
+      const b = Object.assign(hangingProvider('b'), { sendTimeoutMs: 15_000 });
+      const c = hangingProvider('c');
+      const sent = sendSms(MESSAGE, { chain: [a, b, c] });
+      await vi.advanceTimersByTimeAsync(PROVIDER_SEND_TIMEOUT_MS);
+      expect(b.signals[0].aborted).toBe(false);
+      expect(c.signals).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(15_000 - PROVIDER_SEND_TIMEOUT_MS);
+      expect(b.signals[0].aborted).toBe(true);
+      expect(c.signals).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(PROVIDER_SEND_TIMEOUT_MS - 1);
+      expect(c.signals[0].aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect((await sent).attempts.map((x) => x.error)).toEqual([undefined, 'timeout', 'timeout']);
+    });
+
+    it("lets the caller's sendTimeoutMs override a provider's own limit", async () => {
+      const a = Object.assign(hangingProvider('a'), { sendTimeoutMs: 15_000 });
+      const sent = sendSms(MESSAGE, { chain: [a], sendTimeoutMs: 50 });
+      await vi.advanceTimersByTimeAsync(50);
+      expect(await sent).toMatchObject({ ok: false, error: 'timeout' });
+    });
+
     /** A provider that accepts at once and then never finishes (or throws in) its bookkeeping. */
     function acceptsThenStalls(name: string, then: 'hang' | 'throw') {
       const signals: AbortSignal[] = [];
@@ -549,6 +588,13 @@ describe('digitsProvider', () => {
     expect(digitsProvider.configured()).toBe(true);
     expect(digitsProvider.configured()).toBe(false);
   });
+
+  // 2026-12-06 12:08 UTC: the first Digits send after the deploy took more than 10 s to be accepted.
+  it('gets 20 s to accept (DIGITS_SEND_TIMEOUT_MS); D7 keeps the default limit', () => {
+    expect(DIGITS_SEND_TIMEOUT_MS).toBe(20_000);
+    expect(digitsProvider.sendTimeoutMs).toBe(DIGITS_SEND_TIMEOUT_MS);
+    expect(d7Provider.sendTimeoutMs).toBeUndefined();
+  });
 });
 
 describe('demoteProvider', () => {
@@ -619,27 +665,60 @@ describe('only sms.ts talks to Digits Cloud', () => {
     });
   const SPECIFIER_RE = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(['"])(\.{1,2}\/[^'"]+)\1/g;
 
-  /** Whether `source`, the file `fileRel` (relative to supabase/functions), reaches Digits' sender. */
+  /**
+   * Whether `source`, the file `fileRel` (relative to supabase/functions), reaches Digits' sender:
+   * an import of digits.ts, or one of the send endpoints (/api/Otp/… and /api/Message/…). As with
+   * D7's send URL, the host alone is allowed: digits-balance.ts reads /api/Account/Balance for
+   * check-digits-balance and sends nothing.
+   */
   const talksToDigits = (source: string, fileRel: string): boolean => {
     for (const match of source.matchAll(SPECIFIER_RE)) {
       if (posix.normalize(posix.join(posix.dirname(fileRel), match[2])) === '_shared/digits.ts') return true;
     }
-    return source.includes('api.totp.digits-cloud.com');
+    return /\/api\/(?:Otp|Message)\//.test(source);
   };
 
   it.each([
     ['a named import', 'x/index.ts', "import { sendSmsViaDigits } from '../_shared/digits.ts';", true],
     ['a dynamic import', 'x/index.ts', "const d = await import('../_shared/digits.ts');", true],
-    ['a raw call to the API', 'x/index.ts', "await fetch('https://api.totp.digits-cloud.com/api/Otp/Send', {});", true],
+    ['a raw call to the code endpoint', 'x/index.ts', "await fetch('https://api.totp.digits-cloud.com/api/Otp/Send', {});", true],
+    ['a raw call to the free-text endpoint', 'x/index.ts', "await fetch(`${base}/api/Message/Send`, {});", true],
+    ['a raw call to the template endpoint', 'x/index.ts', "await fetch('https://api.totp.digits-cloud.com/api/Message/SendTemplate');", true],
+    ['the balance helper', 'x/index.ts', "import { fetchDigitsBalance } from '../_shared/digits-balance.ts';", false],
+    ['a call to the balance endpoint', 'x/index.ts', "await fetch('https://api.totp.digits-cloud.com/api/Account/Balance');", false],
+    ['the signer', '_shared/digits-balance.ts', "import { digitsSignature } from './digits-auth.ts';", false],
     ['the sender of this file', 'x/index.ts', "import { sendSms } from '../_shared/sms.ts';", false],
   ])('sees %s', (_label, fileRel, source, expected) => {
     expect(talksToDigits(source, fileRel)).toBe(expected);
   });
 
-  it('no function reaches _shared/digits.ts or the Digits API but _shared/sms.ts', () => {
+  it('no function reaches _shared/digits.ts or the Digits send endpoints but _shared/sms.ts', () => {
     const importers = sources(functionsDir)
       .map((file) => relative(functionsDir, file).replaceAll('\\', '/'))
       .filter((fileRel) => fileRel !== '_shared/digits.ts' && talksToDigits(readFileSync(join(functionsDir, fileRel), 'utf8'), fileRel));
     expect(importers).toEqual(['_shared/sms.ts']);
+  });
+
+  // The signer is the other way to Digits: with it, a send path built from parts would pass the
+  // check above. Only the sender and the balance reader sign.
+  const importsSigner = (source: string, fileRel: string): boolean =>
+    [...source.matchAll(SPECIFIER_RE)].some(
+      (match) => posix.normalize(posix.join(posix.dirname(fileRel), match[2])) === '_shared/digits-auth.ts',
+    );
+
+  it.each([
+    ['the signer from a function', 'x/index.ts', "import { digitsSignature } from '../_shared/digits-auth.ts';", true],
+    ['the signer from _shared', '_shared/other.ts', "import { digitsSignature } from './digits-auth.ts';", true],
+    ['the re-export of digits.ts', 'x/index.ts', "import { digitsSignature } from '../_shared/digits.ts';", false],
+  ])('sees an import of the signer: %s', (_label, fileRel, source, expected) => {
+    expect(importsSigner(source, fileRel)).toBe(expected);
+  });
+
+  it('only the sender and the balance reader import the Digits signer', () => {
+    const importers = sources(functionsDir)
+      .map((file) => relative(functionsDir, file).replaceAll('\\', '/'))
+      .filter((fileRel) => importsSigner(readFileSync(join(functionsDir, fileRel), 'utf8'), fileRel))
+      .sort();
+    expect(importers).toEqual(['_shared/digits-balance.ts', '_shared/digits.ts']);
   });
 });

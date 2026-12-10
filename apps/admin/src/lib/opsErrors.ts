@@ -66,6 +66,9 @@ const CODES = new Set([
   'plate_in_use_elsewhere',
   'invalid_decision',
   'VEHICLES_UNAVAILABLE',
+  // 00726
+  'not_found',
+  'DRIVER_CANCELLATIONS_UNAVAILABLE',
 ]);
 
 /** Refusals that mean the row moved while it was on screen: the page should load it again. */

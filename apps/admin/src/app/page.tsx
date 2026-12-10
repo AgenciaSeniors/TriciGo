@@ -27,6 +27,9 @@ import { ActivityRow } from '@/components/dashboard/ActivityRow';
 import { PulseMap } from '@/components/dashboard/PulseMap';
 import { SosAlertBanner } from '@/components/dashboard/SosAlertBanner';
 import { StuckRideBanner } from '@/components/dashboard/StuckRideBanner';
+import { AUDIT_ACTION_LABEL, labelFor } from '@/lib/labels';
+import { getStatusMeta } from '@/lib/status-registry';
+import { useTranslation } from '@tricigo/i18n';
 
 type DashboardMetrics = {
   active_rides: number;
@@ -37,20 +40,6 @@ type DashboardMetrics = {
   open_incidents: number;
   // Optional: added by mig 00479; tolerate the RPC pre-migration.
   searching_rides?: number;
-};
-
-const STATUS_META: Record<
-  string,
-  { label: string; tone: 'default' | 'primary' | 'success' | 'warning' | 'danger' | 'info' }
-> = {
-  searching: { label: 'Buscando conductor', tone: 'warning' },
-  accepted: { label: 'Aceptado', tone: 'info' },
-  driver_en_route: { label: 'En camino', tone: 'info' },
-  arrived_at_pickup: { label: 'En origen', tone: 'info' },
-  in_progress: { label: 'En curso', tone: 'primary' },
-  completed: { label: 'Completado', tone: 'success' },
-  canceled: { label: 'Cancelado', tone: 'danger' },
-  disputed: { label: 'En disputa', tone: 'warning' },
 };
 
 function truncate(str: string, len: number) {
@@ -90,6 +79,7 @@ function deltaPercent(history: number[], current: number): number | null {
 }
 
 export default function DashboardPage() {
+  const { t } = useTranslation('admin');
   const { email } = useAdminUser();
   const { can } = usePanelCan();
   // The auto-actions card reads the audit log (00668: not for the operator).
@@ -355,7 +345,7 @@ export default function DashboardPage() {
           ) : (
             <div className="divide-y divide-line">
               {recentRides.map((ride) => {
-                const meta = STATUS_META[ride.status] ?? { label: ride.status, tone: 'default' as const };
+                const meta = getStatusMeta('ride', ride.status);
                 return (
                   <ActivityRow
                     key={ride.id}
@@ -409,7 +399,7 @@ export default function DashboardPage() {
                     key={action.id}
                     icon={Bot}
                     tone="info"
-                    primary={action.action.replace(/_/g, ' ')}
+                    primary={labelFor(t, AUDIT_ACTION_LABEL, action.action)}
                     secondary={
                       action.target_id ? (
                         <span className="font-mono text-[10px]">{action.target_id.slice(0, 10)}…</span>

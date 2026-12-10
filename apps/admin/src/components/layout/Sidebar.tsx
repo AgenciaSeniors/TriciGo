@@ -44,6 +44,7 @@ import {
   Rocket,
   UserRoundX,
   PhoneMissed,
+  Ban,
   UserCog,
   Bike,
 } from 'lucide-react';
@@ -115,6 +116,12 @@ const NAV_GROUPS: NavGroup[] = [
         icon: UserRoundX,
       },
       { href: '/missed-rides', labelKey: 'sidebar.missed_rides', defaultLabel: 'Sin chofer', icon: PhoneMissed },
+      {
+        href: '/driver-cancellations',
+        labelKey: 'sidebar.driver_cancellations',
+        defaultLabel: 'Cancelaciones de choferes',
+        icon: Ban,
+      },
       { href: '/users', labelKey: 'sidebar.users', defaultLabel: 'Pasajeros', icon: Users },
       { href: '/wallet', labelKey: 'sidebar.wallet', defaultLabel: 'Billeteras', icon: Wallet },
       { href: '/wallet/receipts', labelKey: 'sidebar.wallet_receipts', defaultLabel: 'Comprobantes', icon: Receipt },

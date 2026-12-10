@@ -54,6 +54,7 @@ import { useOverlayBubble } from '@/hooks/useOverlayBubble';
 import { isDriverOverlayAvailable } from '../../modules/driver-overlay';
 import { maybePromptOverlay } from '@/lib/overlayPrompt';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { useOfferPause } from '@/hooks/useOfferPause';
 import { useEmailConfirmation } from '@/hooks/useEmailConfirmation';
 import * as Location from 'expo-location';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -637,7 +638,13 @@ function NativeDriverHomeScreen() {
     activeTrip && activeTrip.status !== 'completed' && activeTrip.status !== 'canceled'
       ? activeTrip.id
       : null;
-  useDriverLocationTracking(profile?.id ?? null, isOnline, trackedRideId);
+  // TG-77: positionMissing says when the server has no position for this
+  // shift (dispatch cannot offer this driver anything); the sheet shows it.
+  const { positionMissing, retryPosition } = useDriverLocationTracking(
+    profile?.id ?? null,
+    isOnline,
+    trackedRideId,
+  );
 
   // Selfie verification check
   const { needsCheck, isProcessing, loading: selfieLoading, submitSelfie, check: selfieCheck } = useSelfieCheck();
@@ -756,6 +763,8 @@ function NativeDriverHomeScreen() {
   // above "Conectarme" (lib/systemDropNotice). Closing it lasts until the next drop.
   const [dismissedDropAt, setDismissedDropAt] = useState<string | null>(null);
   const systemDrop = systemDropNotice(profile, isOnline, serverNowMs(), dismissedDropAt);
+  // 00726 (TG-64): no offers until this time after cancelling a ride.
+  const offerPausedUntil = useOfferPause();
   useEffect(() => {
     let cancelled = false;
     walletService.getConfigValue('driver_whatsapp_group_url')
@@ -1518,13 +1527,12 @@ function NativeDriverHomeScreen() {
             <RNText style={{ color: '#FFE4D3', fontSize: 14, fontWeight: '700', fontFamily: 'Inter' }}>
               {demandHotspots.length === 1
                 ? t('home.hotspots_one', { defaultValue: '1 zona con alta demanda' })
-                : t('home.hotspots_many', { count: demandHotspots.length, defaultValue: `${demandHotspots.length} zonas con alta demanda` })}
+                : t('home.hotspots_many', { count: demandHotspots.length })}
             </RNText>
             {nearestHotZone && (
               <RNText style={{ color: 'rgba(255,228,211,0.7)', fontSize: 11, fontFamily: 'Inter', marginTop: 2 }}>
                 {t('home.hotspot_nearest', {
                   km: (nearestHotZone.distance / 1000).toFixed(1),
-                  defaultValue: `Más cercana a ${(nearestHotZone.distance / 1000).toFixed(1)} km`,
                 })}
               </RNText>
             )}
@@ -1543,6 +1551,8 @@ function NativeDriverHomeScreen() {
         isSelfieProcessing={isProcessing}
         selfieLoading={selfieLoading}
         notificationsBlocked={notificationsBlocked}
+        locationMissing={positionMissing}
+        onRetryLocation={retryPosition}
         todayEarnings={todayEarnings}
         yesterdayEarnings={yesterdayEarnings}
         userName={user?.full_name?.split(' ')[0] ?? user?.full_name}
@@ -1555,6 +1565,7 @@ function NativeDriverHomeScreen() {
         systemDropTime={systemDrop ? formatTime(systemDrop.dropAt) : null}
         workVehicleLabel={workVehicleLabel}
         onChangeVehicle={() => router.push('/profile/vehicles')}
+        offerPauseTime={offerPausedUntil ? formatTime(offerPausedUntil) : null}
         onDismissSystemDrop={() => setDismissedDropAt(systemDrop?.dropAt ?? null)}
         emailNotice={emailNotice}
         onToggleOnline={handleToggleOnline}

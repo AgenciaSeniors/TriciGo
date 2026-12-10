@@ -41,6 +41,10 @@ const REASON_LABELS: Record<CancellationReasonCode, string> = {
   passenger_gone: 'El pasajero no está',
   breakdown: 'Avería',
   emergency: 'Emergencia',
+  too_far: 'Muy lejos',
+  accepted_by_mistake: 'Aceptado por error',
+  rider_asked: 'El pasajero pidió cancelar',
+  cant_find_rider: 'No encuentro al pasajero',
 };
 
 function formatStars(value: number | null | undefined): string {

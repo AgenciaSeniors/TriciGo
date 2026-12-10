@@ -13,13 +13,13 @@ const TYPE_LABELS: Record<VehicleType, string> = {
 
 /** "Moto", "Triciclo"… in the driver's language (driver namespace). */
 export function vehicleTypeLabel(type: VehicleType, t: Translate): string {
-  return t(`vehicles.type_${type}`, { defaultValue: TYPE_LABELS[type] ?? type });
+  return t(`vehicles.type_${type}`, { ns: 'driver', defaultValue: TYPE_LABELS[type] ?? type });
 }
 
 /** The plate, or "Sin chapa" for a moto or triciclo without one (00740). */
 export function vehiclePlateLabel(vehicle: Pick<Vehicle, 'plate_number' | 'has_plate'>, t: Translate): string {
   return vehicle.has_plate === false
-    ? t('vehicles.no_plate', { defaultValue: NO_PLATE_TEXT })
+    ? t('vehicles.no_plate', { ns: 'driver', defaultValue: NO_PLATE_TEXT })
     : vehicle.plate_number;
 }
 
@@ -38,7 +38,7 @@ export function vehicleShortLabel(
  */
 export function vehicleErrorText(err: unknown, t: Translate): string {
   if (err instanceof AppError && err.code === 'VEHICLES_UNAVAILABLE') {
-    return t('vehicles.unavailable', { defaultValue: 'Esta función todavía no está disponible.' });
+    return t('vehicles.unavailable', { ns: 'driver', defaultValue: 'Esta función todavía no está disponible.' });
   }
   return getErrorMessage(err);
 }

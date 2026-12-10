@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { getSupabaseClient, notificationService, customerService, authService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
+import { chooseWebLanguage, useSelectedWebLanguage } from '@/lib/webLanguage';
 import type { CustomerProfile, PaymentMethod } from '@tricigo/types';
 
 const languages = [
@@ -14,14 +15,36 @@ const languages = [
 
 const PAYMENT_METHODS: PaymentMethod[] = ['cash', 'tricicoin', 'mixed'];
 
+// One switch per notification category, the same four (and labels) as the
+// app's settings (apps/client/app/profile/settings.tsx). Each is a column of
+// notification_preferences that send-push reads before sending (TG-18).
+const NOTIF_CATEGORIES = [
+  { key: 'ride_updates', labelKey: 'profile.notif_rides' },
+  { key: 'chat_messages', labelKey: 'profile.notif_chat' },
+  { key: 'payment_updates', labelKey: 'profile.notif_wallet' },
+  { key: 'promotions', labelKey: 'profile.notif_promos' },
+] as const;
+type NotifCategory = (typeof NOTIF_CATEGORIES)[number]['key'];
+const ALL_ON: Record<NotifCategory, boolean> = {
+  ride_updates: true,
+  chat_messages: true,
+  payment_updates: true,
+  promotions: true,
+};
+
 export default function SettingsPage() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [userId, setUserId] = useState<string | null>(null);
   const [user, setUser] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [language, setLanguage] = useState('es');
-  const [pushNotifications, setPushNotifications] = useState(true);
-  const [emailNotifications, setEmailNotifications] = useState(true);
+  // The row marked: the language on its way while it downloads, the one in
+  // use otherwise. Never a copy of localStorage: the saved language may not
+  // be the one in use (its download failed on load; it is tried again on the
+  // next visit).
+  const language = useSelectedWebLanguage();
+  // The name of the last language picked, when its download failed.
+  const [failedLanguage, setFailedLanguage] = useState<string | null>(null);
+  const [categoryPrefs, setCategoryPrefs] = useState<Record<NotifCategory, boolean>>(ALL_ON);
   const [smsNotifications, setSmsNotifications] = useState(false);
   const [prefsLoading, setPrefsLoading] = useState(false);
   const [darkMode, setDarkMode] = useState<'light' | 'dark' | 'system'>('system');
@@ -41,10 +64,6 @@ export default function SettingsPage() {
   }, []);
 
   useEffect(() => {
-    const saved = localStorage.getItem('tricigo_language');
-    if (saved) {
-      setLanguage(saved);
-    }
     // Same storage key the header toggle uses ('tricigo-theme'); the page
     // previously read/wrote 'tricigo_theme' — a key nothing else honored.
     const savedTheme = localStorage.getItem('tricigo-theme') as 'light' | 'dark' | null;
@@ -60,18 +79,12 @@ export default function SettingsPage() {
       notificationService.getSmsPreference(userId),
     ]).then(([prefs, sms]) => {
       if (prefs) {
-        // The web exposes ONE coarse "push" switch over three columns
-        // that `handleTogglePush` writes together. It used to read back
-        // only `ride_updates`, so a user who disabled just chat or
-        // payments in the mobile app saw this switch ON — and toggling
-        // it would then overwrite all three. Deriving it from all three
-        // means "on" honestly means "all push categories on"; anything
-        // partial reads as off, and turning it on re-enables the set.
-        // Per-category control stays in the mobile app.
-        setPushNotifications(
-          prefs.ride_updates && prefs.chat_messages && prefs.payment_updates,
-        );
-        setEmailNotifications(prefs.promotions);
+        setCategoryPrefs({
+          ride_updates: prefs.ride_updates,
+          chat_messages: prefs.chat_messages,
+          payment_updates: prefs.payment_updates,
+          promotions: prefs.promotions,
+        });
       }
       setSmsNotifications(sms);
     }).catch(() => {}).finally(() => setPrefsLoading(false));
@@ -107,23 +120,15 @@ export default function SettingsPage() {
     }
   }
 
-  async function handleTogglePush() {
-    const newVal = !pushNotifications;
-    setPushNotifications(newVal);
+  // Writes only the category that was touched, so a change made in the app to
+  // another category is never overwritten from here.
+  function handleToggleCategory(category: NotifCategory) {
+    const newVal = !categoryPrefs[category];
+    setCategoryPrefs((prev) => ({ ...prev, [category]: newVal }));
     if (userId) {
-      notificationService.updatePreferences(userId, {
-        ride_updates: newVal,
-        chat_messages: newVal,
-        payment_updates: newVal,
-      }).catch(() => setPushNotifications(!newVal));
-    }
-  }
-
-  async function handleToggleEmail() {
-    const newVal = !emailNotifications;
-    setEmailNotifications(newVal);
-    if (userId) {
-      notificationService.updatePreferences(userId, { promotions: newVal }).catch(() => setEmailNotifications(!newVal));
+      notificationService
+        .updatePreferences(userId, { [category]: newVal })
+        .catch(() => setCategoryPrefs((prev) => ({ ...prev, [category]: !newVal })));
     }
   }
 
@@ -152,22 +157,28 @@ export default function SettingsPage() {
     }
   }
 
-  function handleLanguageChange(code: string) {
-    setLanguage(code);
-    i18n.changeLanguage(code);
-    localStorage.setItem('tricigo_language', code);
-    document.documentElement.lang = code;
-    // Persist to public.users so the language syncs across devices (parity con
-    // el users.preferred_language del settings móvil). Best-effort.
-    if (userId) {
-      void getSupabaseClient().from('users').update({ preferred_language: code }).eq('id', userId).then(() => {}, () => {});
-    }
+  function handleLanguageChange({ code, label }: { code: string; label: string }) {
+    // The first switch to English or Portuguese downloads its texts (TG-62),
+    // and the person can pick another language meanwhile. null = a later
+    // choice superseded this one, or its download failed: lib/webLanguage.ts
+    // already put the row back on the language in use, kept the language
+    // saved before, and there is nothing to persist. A failed download is said
+    // under the list; a superseded choice is not.
+    setFailedLanguage(null);
+    void chooseWebLanguage(code, () => setFailedLanguage(label)).then((lng) => {
+      if (lng === null) return;
+      // Persist to public.users so the language syncs across devices (parity con
+      // el users.preferred_language del settings móvil). Best-effort.
+      if (userId) {
+        void getSupabaseClient().from('users').update({ preferred_language: lng }).eq('id', userId).then(() => {}, () => {});
+      }
+    });
   }
 
   if (authLoading) {
     return (
       <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
-        <p style={{ color: 'var(--text-tertiary)' }}>{t('common.loading', { defaultValue: 'Cargando...' })}</p>
+        <p style={{ color: 'var(--text-tertiary)' }}>{t('loading', { defaultValue: 'Cargando...' })}</p>
       </div>
     );
   }
@@ -229,7 +240,7 @@ export default function SettingsPage() {
           {languages.map((lang, index) => (
             <button
               key={lang.code}
-              onClick={() => handleLanguageChange(lang.code)}
+              onClick={() => handleLanguageChange(lang)}
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -254,22 +265,27 @@ export default function SettingsPage() {
             </button>
           ))}
         </div>
+        {failedLanguage && (
+          <p role="alert" style={{ fontSize: '0.85rem', color: 'var(--text-primary)', margin: '0.75rem 0 0' }}>
+            {t('web.language_download_failed', { language: failedLanguage })}
+          </p>
+        )}
       </div>
 
       {/* Default payment method (parity con el selector del settings móvil —
           vive en customer_profiles.default_payment_method, no en el auth user). */}
       <div style={{ marginBottom: '2rem' }}>
         <h2 style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.75rem' }}>
-          {t('web.payment_method', { defaultValue: 'Método de pago' })}
+          {t('profile.payment_method', { defaultValue: 'Método de pago' })}
         </h2>
         <div style={{ background: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid var(--border-light)', overflow: 'hidden', display: 'flex' }}>
           {PAYMENT_METHODS.map((method) => {
             const on = paymentMethod === method;
             const label = method === 'cash'
-              ? t('web.payment_cash', { defaultValue: 'Efectivo' })
+              ? t('profile.payment_cash', { defaultValue: 'Efectivo' })
               : method === 'tricicoin'
-                ? t('web.payment_tricicoin', { defaultValue: 'TriciCoin' })
-                : t('web.payment_mixed', { defaultValue: 'Mixto' });
+                ? t('profile.payment_tricicoin', { defaultValue: 'TriciCoin' })
+                : t('profile.payment_mixed', { defaultValue: 'Mixto' });
             return (
               <button
                 key={method}
@@ -289,7 +305,8 @@ export default function SettingsPage() {
           })}
         </div>
         <p style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)', margin: '0.5rem 0 0' }}>
-          {t('web.payment_method_hint', { defaultValue: 'Se usará por defecto al pedir un viaje.' })}
+          {t('web.payment_method_hint', { defaultValue: 'Se usará por defecto al pedir un viaje.' })}{' '}
+          {t('web.payment_mixed_hint')}
         </p>
       </div>
 
@@ -351,40 +368,39 @@ export default function SettingsPage() {
         <h2 style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.75rem' }}>
           {t('web.notifications', { defaultValue: 'Notificaciones' })}
         </h2>
+        {/* The site sends no push: these are the app's notifications (TG-136). */}
+        <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0 0 0.75rem' }}>
+          {t('web.notifications_app_hint')}
+        </p>
         <div style={{ background: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid var(--border-light)', overflow: 'hidden' }}>
-          {/* Push */}
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '1rem 1.25rem',
-            borderBottom: '1px solid var(--border-light)',
-          }}>
-            <div>
-              <p style={{ margin: 0, fontSize: '0.95rem', fontWeight: 500, color: 'var(--text-primary)' }}>{t('web.push_notifications', { defaultValue: 'Notificaciones push' })}</p>
-              <p style={{ margin: '0.25rem 0 0', fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>{t('web.realtime_alerts', { defaultValue: 'Alertas en tiempo real' })}</p>
-            </div>
-            <button onClick={handleTogglePush} disabled={prefsLoading} style={toggleStyle(pushNotifications)}>
-              <div style={toggleKnobStyle(pushNotifications)} />
-            </button>
-          </div>
-
-          {/* Email */}
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '1rem 1.25rem',
-            borderBottom: '1px solid var(--border-light)',
-          }}>
-            <div>
-              <p style={{ margin: 0, fontSize: '0.95rem', fontWeight: 500, color: 'var(--text-primary)' }}>{t('web.email_notifications', { defaultValue: 'Correo electrónico' })}</p>
-              <p style={{ margin: '0.25rem 0 0', fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>{t('web.receipts_promos', { defaultValue: 'Recibos y promociones' })}</p>
-            </div>
-            <button onClick={handleToggleEmail} disabled={prefsLoading} style={toggleStyle(emailNotifications)}>
-              <div style={toggleKnobStyle(emailNotifications)} />
-            </button>
-          </div>
+          {NOTIF_CATEGORIES.map(({ key, labelKey }) => {
+            const label = t(labelKey);
+            return (
+              <div
+                key={key}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '1rem 1.25rem',
+                  borderBottom: '1px solid var(--border-light)',
+                }}
+              >
+                <p style={{ margin: 0, fontSize: '0.95rem', fontWeight: 500, color: 'var(--text-primary)' }}>{label}</p>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={categoryPrefs[key]}
+                  aria-label={label}
+                  onClick={() => handleToggleCategory(key)}
+                  disabled={prefsLoading}
+                  style={toggleStyle(categoryPrefs[key])}
+                >
+                  <div style={toggleKnobStyle(categoryPrefs[key])} />
+                </button>
+              </div>
+            );
+          })}
 
           {/* SMS */}
           <div style={{
@@ -398,7 +414,7 @@ export default function SettingsPage() {
               <p style={{ margin: 0, fontSize: '0.95rem', fontWeight: 500, color: 'var(--text-primary)' }}>{t('web.sms', { defaultValue: 'SMS' })}</p>
               <p style={{ margin: '0.25rem 0 0', fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>{t('web.sms_updates', { defaultValue: 'Actualizaciones por mensaje de texto' })}</p>
             </div>
-            <button onClick={handleToggleSms} disabled={prefsLoading} style={toggleStyle(smsNotifications)}>
+            <button type="button" role="switch" aria-checked={smsNotifications} aria-label={t('web.sms')} onClick={handleToggleSms} disabled={prefsLoading} style={toggleStyle(smsNotifications)}>
               <div style={toggleKnobStyle(smsNotifications)} />
             </button>
           </div>
@@ -415,7 +431,7 @@ export default function SettingsPage() {
                 <p style={{ margin: 0, fontSize: '0.95rem', fontWeight: 500, color: 'var(--text-primary)' }}>{t('profile.marketing_settings_title', { defaultValue: 'Novedades por WhatsApp, SMS y correo' })}</p>
                 <p style={{ margin: '0.25rem 0 0', fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>{t('profile.marketing_settings_subtitle', { defaultValue: 'Promociones y avisos de TriciGo fuera de la app' })}</p>
               </div>
-              <button onClick={handleToggleMarketing} disabled={marketingSaving} style={toggleStyle(marketingOptIn === true)}>
+              <button type="button" role="switch" aria-checked={marketingOptIn === true} aria-label={t('profile.marketing_settings_title')} onClick={handleToggleMarketing} disabled={marketingSaving} style={toggleStyle(marketingOptIn === true)}>
                 <div style={toggleKnobStyle(marketingOptIn === true)} />
               </button>
             </div>
@@ -427,13 +443,13 @@ export default function SettingsPage() {
           página /account/delete ya existía pero no estaba enlazada desde aquí. */}
       <div style={{ marginTop: '2rem' }}>
         <h2 style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--error, #dc2626)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.75rem' }}>
-          {t('web.account', { defaultValue: 'Cuenta' })}
+          {t('profile.section_account', { defaultValue: 'Cuenta' })}
         </h2>
         <Link
           href="/account/delete"
           style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '1rem 1.25rem', background: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid rgba(239,68,68,0.3)', textDecoration: 'none', color: 'var(--error, #dc2626)', fontSize: '0.95rem', fontWeight: 600 }}
         >
-          {t('web.delete_account', { defaultValue: 'Eliminar mi cuenta' })}
+          {t('profile.delete_account', { defaultValue: 'Eliminar mi cuenta' })}
           <span aria-hidden="true">›</span>
         </Link>
       </div>

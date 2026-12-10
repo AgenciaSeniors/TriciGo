@@ -93,11 +93,19 @@ const LANG_LABELS: Record<string, string> = { es: 'Español', en: 'English', pt:
  * the check with `IS NULL`, so an absent key is the only way to express
  * "no restriction". Storing 0 would filter the driver out of every ride.
  *
- * The values stay at or below the dispatch radius (5 km by default);
- * anything larger would be a no-op the driver could not tell apart from
- * a working setting.
+ * Dispatch no longer has a 5 km radius: since 00524/00526 a new ride is
+ * offered within `dispatch_stage1_radius_m` (8 km) for its first 45 s and
+ * then up to `dispatch_max_radius_m` (50 km). These options are all below
+ * the first stage, so each one really narrows what reaches the driver.
  */
 const MAX_DISTANCE_OPTIONS: (number | null)[] = [null, 1, 2, 3, 5];
+
+/**
+ * A ride counts as "long" above this trip distance: `find_best_drivers`
+ * sets `v_is_long_trip := estimated_trip_distance_m > 10000` (00262, kept
+ * by 00524 and the in-place patches after it). Change both together.
+ */
+const LONG_TRIP_KM = 10;
 
 // Switch trackColor reused everywhere — extract once.
 const SWITCH_TRACK = {
@@ -236,6 +244,39 @@ export default function DriverSettingsScreen() {
     }
   };
 
+  /**
+   * Switching notifications OFF deletes this phone's push token, so the
+   * driver stops getting ride offers while the app is not on screen, and the
+   * silent keep-alive push (00694) that keeps them online after the system
+   * kills the app no longer reaches them either. That used to happen on a
+   * single tap with no warning: ask first, and only then do it. Turning them
+   * back ON needs no confirmation.
+   */
+  const handleNotificationSwitch = (enabled: boolean) => {
+    if (enabled) {
+      void handleNotificationToggle(true);
+      return;
+    }
+    Alert.alert(
+      t('profile.notif_off_confirm_title', { defaultValue: '¿Apagar las notificaciones?' }),
+      t('profile.notif_off_confirm_msg', {
+        defaultValue:
+          'Dejarás de recibir ofertas de viaje cuando la app no esté en pantalla, y la app podría desconectarte sin que te des cuenta.',
+      }),
+      [
+        { text: t('cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
+        {
+          text: t('profile.notif_off_confirm_action', { defaultValue: 'Apagar' }),
+          style: 'destructive',
+          onPress: () => {
+            void handleNotificationToggle(false);
+          },
+        },
+      ],
+      { cancelable: true },
+    );
+  };
+
   const handleNotificationToggle = async (enabled: boolean) => {
     setNotificationsEnabled(enabled);
     await AsyncStorage.setItem(NOTIF_PREF_KEY, String(enabled)).catch(() => {});
@@ -331,7 +372,7 @@ export default function DriverSettingsScreen() {
       revert();
       logger.warn('[DriverSettings] Failed to save matching preferences', { error: String(err) });
       Alert.alert(
-        t('common.error', { defaultValue: 'Error' }),
+        t('errors.generic_title', { defaultValue: 'Error' }),
         t('profile.prefs_save_failed', { defaultValue: 'No se pudo guardar. Intenta de nuevo.' }),
       );
     } finally {
@@ -439,7 +480,7 @@ export default function DriverSettingsScreen() {
             'Escribe ELIMINAR para confirmar. La acción es inmediata e irreversible: se borrarán tu cuenta, perfil y documentos KYC. El historial de viajes se anonimiza (no se borra) por requisitos de auditoría AML.',
         }),
         [
-          { text: t('common.cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
+          { text: t('cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
           {
             text: t('profile.delete', { defaultValue: 'Eliminar' }),
             style: 'destructive',
@@ -462,7 +503,7 @@ export default function DriverSettingsScreen() {
             '¿Estás seguro? Esta acción es inmediata e irreversible: se borrarán tu cuenta, perfil y documentos KYC. El historial de viajes se anonimiza por auditoría AML.',
         }),
         [
-          { text: t('common.cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
+          { text: t('cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
           {
             text: t('profile.delete', { defaultValue: 'Eliminar' }),
             style: 'destructive',
@@ -480,7 +521,7 @@ export default function DriverSettingsScreen() {
         <ProfileScreenHeader
           title={t('profile.settings_title')}
           onBack={() => router.back()}
-          backAccessibilityLabel={t('common.back', { defaultValue: 'Volver' })}
+          backAccessibilityLabel={t('back', { defaultValue: 'Volver' })}
         />
 
         {/* ── Group 1: Pantalla ────────────────────────────────────────── */}
@@ -532,7 +573,7 @@ export default function DriverSettingsScreen() {
               right={
                 <Switch
                   value={notificationsEnabled}
-                  onValueChange={handleNotificationToggle}
+                  onValueChange={handleNotificationSwitch}
                   trackColor={SWITCH_TRACK}
                   accessibilityLabel={t('profile.notifications_toggle')}
                 />
@@ -667,7 +708,7 @@ export default function DriverSettingsScreen() {
               value={
                 maxDistanceKm === null
                   ? t('profile.max_distance_none', { defaultValue: 'Sin límite' })
-                  : t('profile.max_distance_km', { km: maxDistanceKm, defaultValue: `${maxDistanceKm} km` })
+                  : t('profile.max_distance_km', { km: maxDistanceKm })
               }
               iconBg="warning"
               onPress={prefsSaving ? undefined : handleMaxDistanceChange}
@@ -680,7 +721,8 @@ export default function DriverSettingsScreen() {
               icon="trail-sign-outline"
               title={t('profile.accepts_long_trips', { defaultValue: 'Aceptar viajes largos' })}
               subtitle={t('profile.accepts_long_trips_desc', {
-                defaultValue: 'Si lo apagas, no vas a recibir viajes de larga distancia',
+                km: LONG_TRIP_KM,
+                defaultValue: 'Si lo apagas, no vas a recibir viajes de más de {{km}} km',
               })}
               right={
                 <Switch
@@ -700,7 +742,9 @@ export default function DriverSettingsScreen() {
             <SettingsRow
               icon="chatbubble-ellipses-outline"
               title={t('profile.notif_sms')}
-              subtitle={t('profile.notif_sms_desc')}
+              // The only SMS a driver can get is "El pasajero cancelo el viaje"
+              // (notify_ride_status_sms): the shared rider text promised more.
+              subtitle={t('profile.notif_sms_desc_driver')}
               right={
                 <Switch
                   value={smsEnabled}

@@ -7,6 +7,7 @@ import { useTranslation } from '@tricigo/i18n';
 import type { ReviewSummary, ReviewWithReviewer } from '@tricigo/types';
 import { SectionCard } from '@/components/dashboard/SectionCard';
 import { formatAdminDate } from '@/lib/formatDate';
+import { REVIEW_TAG_LABEL, labelFor } from '@/lib/labels';
 
 const MAX_TOP_TAGS = 5;
 const LATEST_REVIEWS = 10;
@@ -18,8 +19,6 @@ interface ReviewsState {
   reviews: ReviewWithReviewer[];
   error: string | null;
 }
-
-const humanize = (key: string) => key.replace(/_/g, ' ');
 
 function Stars({ rating }: { rating: number }) {
   const filled = Math.max(0, Math.min(5, Math.round(rating)));
@@ -114,7 +113,7 @@ export function ReviewsReadOnly({ userId }: { userId: string | null }) {
                     key={tag.tag_key}
                     className="inline-flex items-center gap-1 rounded-full bg-surface-sunken px-2 py-0.5 text-xs text-ink-muted"
                   >
-                    {t(`drivers.tag_${tag.tag_key}`, { defaultValue: humanize(tag.tag_key) })}
+                    {labelFor(t, REVIEW_TAG_LABEL, tag.tag_key)}
                     <span className="text-ink-subtle">({tag.count})</span>
                   </li>
                 ))}
@@ -146,7 +145,7 @@ export function ReviewsReadOnly({ userId }: { userId: string | null }) {
                           key={`${tag.key}-${i}`}
                           className="inline-flex items-center rounded-full bg-surface-sunken px-2 py-0.5 text-xs text-ink-muted"
                         >
-                          {tag.label_es || humanize(tag.key)}
+                          {tag.label_es || labelFor(t, REVIEW_TAG_LABEL, tag.key)}
                         </li>
                       ))}
                     </ul>

@@ -28,7 +28,10 @@ import type {
   ReviewTagSummaryItem,
 } from '@tricigo/types';
 import { formatAdminDate } from '@/lib/formatDate';
-import { DOC_TYPE_LABEL, VEHICLE_TYPE_LABEL, labelFor } from '@/lib/labels';
+import {
+  DOC_TYPE_LABEL, REVIEW_TAG_LABEL, RISK_LEVEL_LABEL, SCORE_EVENT_LABEL, SELFIE_STATUS_LABEL, VEHICLE_TYPE_LABEL,
+  labelFor, municipalityLabel, provinceLabel,
+} from '@/lib/labels';
 import { usePanelCan } from '@/lib/usePanelCan';
 import { opsErrorMessage } from '@/lib/opsErrors';
 import { approvalToast } from '@/lib/approvalBonus';
@@ -1023,10 +1026,10 @@ function AdminDriverDetailPage() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-line">
-                      <th className="text-left py-2 text-[10px] font-medium text-ink-muted uppercase tracking-wider">Fecha</th>
-                      <th className="text-left py-2 text-[10px] font-medium text-ink-muted uppercase tracking-wider">Estado</th>
-                      <th className="text-left py-2 text-[10px] font-medium text-ink-muted uppercase tracking-wider">Match</th>
-                      <th className="text-left py-2 text-[10px] font-medium text-ink-muted uppercase tracking-wider">Liveness</th>
+                      <th className="text-left py-2 text-[10px] font-medium text-ink-muted uppercase tracking-wider">{t('drivers.selfie_col_date', { defaultValue: 'Fecha' })}</th>
+                      <th className="text-left py-2 text-[10px] font-medium text-ink-muted uppercase tracking-wider">{t('drivers.selfie_col_status', { defaultValue: 'Estado' })}</th>
+                      <th className="text-left py-2 text-[10px] font-medium text-ink-muted uppercase tracking-wider">{t('drivers.selfie_col_match', { defaultValue: 'Parecido' })}</th>
+                      <th className="text-left py-2 text-[10px] font-medium text-ink-muted uppercase tracking-wider">{t('drivers.selfie_col_liveness', { defaultValue: 'Persona real' })}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1047,7 +1050,7 @@ function AdminDriverDetailPage() {
                               check.status === 'processing' ? 'bg-blue-500' :
                               'bg-neutral-400'
                             }`} />
-                            {check.status}
+                            {labelFor(t, SELFIE_STATUS_LABEL, check.status)}
                           </span>
                         </td>
                         <td>
@@ -1089,8 +1092,8 @@ function AdminDriverDetailPage() {
                       evt.delta > 0 ? 'bg-green-500' : evt.delta < 0 ? 'bg-red-500' : 'bg-neutral-300'
                     }`} />
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm text-ink-muted truncate capitalize">
-                        {evt.event_type.replace(/_/g, ' ')}
+                      <p className="text-sm text-ink-muted truncate">
+                        {labelFor(t, SCORE_EVENT_LABEL, evt.event_type)}
                       </p>
                       <p className="text-[10px] text-ink-subtle">{formatAdminDate(evt.created_at)}</p>
                     </div>
@@ -1127,16 +1130,16 @@ function AdminDriverDetailPage() {
               <Field icon={Phone} label={t('drivers.label_phone', { defaultValue: 'Teléfono' })} value={profile.users.phone} />
               <Field icon={Mail} label={t('drivers.label_email', { defaultValue: 'Email' })} value={profile.users.email || '—'} />
               {(profile as DriverProfile & { province?: string }).province && (
-                <Field icon={MapPin} label={t('drivers.label_province', { defaultValue: 'Provincia' })} value={(profile as DriverProfile & { province?: string }).province!} />
+                <Field icon={MapPin} label={t('drivers.label_province', { defaultValue: 'Provincia' })} value={provinceLabel(t, (profile as DriverProfile & { province?: string }).province)} />
               )}
               {(profile as DriverProfile & { municipality?: string }).municipality && (
-                <Field icon={MapPin} label={t('drivers.label_municipality', { defaultValue: 'Municipio' })} value={(profile as DriverProfile & { municipality?: string }).municipality!} />
+                <Field icon={MapPin} label={t('drivers.label_municipality', { defaultValue: 'Municipio' })} value={municipalityLabel(t, (profile as DriverProfile & { municipality?: string }).municipality)} />
               )}
               {(profile as DriverProfile & { address?: string }).address && (
                 <Field icon={MapPin} label={t('drivers.label_address', { defaultValue: 'Dirección' })} value={(profile as DriverProfile & { address?: string }).address!} />
               )}
               {(profile as DriverProfile & { identity_number?: string }).identity_number && (
-                <Field icon={Shield} label={t('drivers.label_ci', { defaultValue: 'Cédula' })} value={(profile as DriverProfile & { identity_number?: string }).identity_number!} />
+                <Field icon={Shield} label={t('drivers.label_ci', { defaultValue: 'Carné de identidad' })} value={(profile as DriverProfile & { identity_number?: string }).identity_number!} />
               )}
             </dl>
 
@@ -1144,7 +1147,7 @@ function AdminDriverDetailPage() {
             {topTags.length > 0 && (
               <div className="mt-4 pt-4 border-t border-line">
                 <p className="text-[10px] text-ink-muted uppercase tracking-wider mb-2">
-                  {t('drivers.top_review_tags', { defaultValue: 'Tags más comunes' })}
+                  {t('drivers.top_review_tags', { defaultValue: 'Etiquetas de reseñas más frecuentes' })}
                 </p>
                 <div className="flex flex-wrap gap-1">
                   {topTags.slice(0, 5).map((tag) => (
@@ -1152,7 +1155,7 @@ function AdminDriverDetailPage() {
                       key={tag.tag_key}
                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-sunken text-[10px] text-ink-muted"
                     >
-                      {t(`drivers.tag_${tag.tag_key}`, { defaultValue: tag.tag_key })}
+                      {labelFor(t, REVIEW_TAG_LABEL, tag.tag_key)}
                       <span className="text-ink-subtle">{tag.count}</span>
                     </span>
                   ))}
@@ -1200,7 +1203,7 @@ function AdminDriverDetailPage() {
             </h2>
             <div className="grid grid-cols-3 gap-3">
               <Metric
-                label={t('drivers.label_rating', { defaultValue: 'Rating' })}
+                label={t('drivers.label_rating', { defaultValue: 'Calificación' })}
                 value={Number(profile.rating_avg).toFixed(1)}
                 icon={<Star size={12} className="fill-amber-500 text-amber-500" />}
               />
@@ -1216,7 +1219,7 @@ function AdminDriverDetailPage() {
             {/* Match score mini */}
             <div className="mt-3 pt-3 border-t border-line">
               <div className="flex items-center justify-between">
-                <span className="text-xs text-neutral-500">{t('drivers.match_score', { defaultValue: 'Match score' })}</span>
+                <span className="text-xs text-neutral-500">{t('drivers.match_score', { defaultValue: 'Puntaje para recibir ofertas' })}</span>
                 <span className={`text-sm font-semibold tabular-nums ${
                   Number(profile.match_score ?? 50) >= 70 ? 'text-green-700 dark:text-green-600' :
                   Number(profile.match_score ?? 50) >= 40 ? 'text-yellow-800 dark:text-yellow-600' : 'text-red-600'
@@ -1292,8 +1295,7 @@ function AdminDriverDetailPage() {
                   churnRisk.risk_level === 'medium' ? 'bg-amber-100 text-amber-700' :
                   'bg-green-100 text-green-700'
                 }`}>
-                  {churnRisk.risk_level === 'high' ? 'ALTO' :
-                   churnRisk.risk_level === 'medium' ? 'MEDIO' : 'BAJO'}
+                  {labelFor(t, RISK_LEVEL_LABEL, churnRisk.risk_level).toUpperCase()}
                 </span>
               </div>
               <div className="flex items-baseline gap-1 mb-1">

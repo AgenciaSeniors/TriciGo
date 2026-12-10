@@ -41,6 +41,8 @@ export const MARKETING_ROUTES: readonly string[] = [
   '/incomplete-drivers',
   '/pois',
   '/validation',
+  // 00726 (TG-64): why drivers cancel, and how many. Read only.
+  '/driver-cancellations',
 ];
 
 /** Sub-pages of an allowed page that marketing still may not open: the stuck-ride assist tools. */
@@ -77,6 +79,8 @@ export const OPERATOR_ROUTES: readonly string[] = [
   // 00740: vehicles drivers added or changed after their approval, and plates to confirm. Its
   // actions are driver onboarding's (drivers.review).
   '/vehicle-review',
+  // 00726: drivers who cancel; the operator reviews and lifts pauses (drivers.review).
+  '/driver-cancellations',
 ];
 
 /** Sub-pages of an allowed page that the operator still may not open: gifts move money. */

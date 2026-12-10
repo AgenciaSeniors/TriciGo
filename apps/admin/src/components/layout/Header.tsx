@@ -42,6 +42,7 @@ const BREADCRUMB_LABELS: Record<string, string> = {
   'incomplete-drivers': 'Choferes sin terminar',
   'missed-rides': 'Sin chofer',
   'vehicle-review': 'Vehículos en revisión',
+  'driver-cancellations': 'Cancelaciones de choferes',
   businesses: 'Aliados',
   quests: 'Misiones',
   audit: 'Auditoría',

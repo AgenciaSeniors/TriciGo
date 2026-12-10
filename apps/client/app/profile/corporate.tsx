@@ -190,8 +190,8 @@ export default function CorporateProfileScreen() {
   const handleRemoveEmployee = (empUserId: string, empName: string) => {
     if (!expandedAccountId) return;
     Alert.alert(
-      t('corporate.remove_employee_title', { defaultValue: 'Remover empleado' }),
-      t('corporate.remove_employee_confirm', { defaultValue: 'Remover a {{name}}?', name: empName }),
+      t('corporate.remove_employee_title', { defaultValue: 'Quitar empleado' }),
+      t('corporate.remove_employee_confirm', { defaultValue: '¿Quitar a {{name}}?', name: empName }),
       [
         { text: t('common:cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
         {
@@ -262,7 +262,7 @@ export default function CorporateProfileScreen() {
       doc.setFont('helvetica', 'bold');
       doc.text('Fecha', 16, startY + 5.5);
       doc.text('Empleado', 50, startY + 5.5);
-      doc.text('Monto TRC', 160, startY + 5.5);
+      doc.text('Monto TriciCoin', 160, startY + 5.5);
 
       doc.setFont('helvetica', 'normal');
       let y = startY + 14;
@@ -279,7 +279,7 @@ export default function CorporateProfileScreen() {
       y += 8;
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(10);
-      doc.text(`Total: ${data.total_trc.toFixed(2)} TRC (${data.total_rides} viajes)`, 14, y);
+      doc.text(`Total: ${data.total_trc.toFixed(2)} TriciCoin (${data.total_rides} viajes)`, 14, y);
 
       // Bugfix: `.split(',')[1]` can be `undefined` under
       // noUncheckedIndexedAccess; writeAsStringAsync requires a string.
@@ -738,7 +738,7 @@ export default function CorporateProfileScreen() {
                         onPress={() => handleRemoveEmployee(emp.user_id, emp.users?.full_name || emp.users?.phone)}
                         hitSlop={8}
                         accessibilityRole="button"
-                        accessibilityLabel={t('corporate.remove_employee_title', { defaultValue: 'Remover empleado' })}
+                        accessibilityLabel={t('corporate.remove_employee_title', { defaultValue: 'Quitar empleado' })}
                       >
                         <Ionicons name="close-circle-outline" size={22} color={colors.error.DEFAULT} />
                       </Pressable>
@@ -767,7 +767,7 @@ export default function CorporateProfileScreen() {
                 onPress={() => handleTogglePolicy(acc)}
                 className="flex-row items-center justify-between py-2 mt-1 border-t border-neutral-100"
                 accessibilityRole="button"
-                accessibilityLabel={t('corporate.policies_section', { defaultValue: 'Políticas' })}
+                accessibilityLabel={t('corporate.policies_section', { defaultValue: 'Editar políticas' })}
               >
                 <View className="flex-row items-center gap-2">
                   <Ionicons name="settings-outline" size={18} color={colors.neutral[500]} />
@@ -785,14 +785,14 @@ export default function CorporateProfileScreen() {
               {policyExpanded === acc.id && (
                 <View className="mt-2 mb-2">
                   <Input
-                    label={t('corporate.monthly_budget', { defaultValue: 'Presupuesto mensual (TRC)' })}
+                    label={t('corporate.monthly_budget', { defaultValue: 'Presupuesto mensual (TriciCoin)' })}
                     value={String(policyForm.monthly_budget_trc)}
                     onChangeText={(v) => setPolicyForm((p) => ({ ...p, monthly_budget_trc: parseFloat(v) || 0 }))}
                     keyboardType="numeric"
                   />
                   <View className="h-3" />
                   <Input
-                    label={t('corporate.ride_cap', { defaultValue: 'Tope por viaje (TRC)' })}
+                    label={t('corporate.ride_cap', { defaultValue: 'Tope por viaje (TriciCoin)' })}
                     value={String(policyForm.per_ride_cap_trc)}
                     onChangeText={(v) => setPolicyForm((p) => ({ ...p, per_ride_cap_trc: parseFloat(v) || 0 }))}
                     keyboardType="numeric"
@@ -1062,7 +1062,7 @@ export default function CorporateProfileScreen() {
                 onPress={() => handleToggleReports(acc.id)}
                 className="flex-row items-center justify-between py-2 mt-1 border-t border-neutral-100"
                 accessibilityRole="button"
-                accessibilityLabel={t('corporate.reports_section', { defaultValue: 'Reportes' })}
+                accessibilityLabel={t('corporate.reports_section', { defaultValue: 'Reportes por empleado' })}
               >
                 <View className="flex-row items-center gap-2">
                   <Ionicons name="bar-chart-outline" size={18} color={colors.neutral[500]} />

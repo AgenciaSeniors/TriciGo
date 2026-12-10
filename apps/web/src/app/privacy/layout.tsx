@@ -9,7 +9,7 @@ export const metadata: Metadata = {
     canonical: 'https://tricigo.com/privacy',
   },
   ...pageShareMetadata({
-    title: 'Política de Privacidad — TriciGo',
+    title: 'Política de Privacidad | TriciGo',
     description:
       'Conoce cómo TriciGo protege tus datos personales.',
     url: 'https://tricigo.com/privacy',

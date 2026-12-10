@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Pressable } from 'react-native';
+import { View, Pressable, type TextInput } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Input } from '@tricigo/ui/Input';
 import { Text } from '@tricigo/ui/Text';
@@ -29,6 +29,8 @@ export interface PlateFieldProps {
   onChangeHasPlate: (hasPlate: boolean) => void;
   error?: string;
   variant: 'light' | 'dark';
+  /** Lets a form move the focus here when the plate is the first error (TG-72). */
+  inputRef?: React.Ref<TextInput>;
 }
 
 /**
@@ -36,7 +38,7 @@ export interface PlateFieldProps {
  * copied "P123456"), and for a moto or a triciclo the box "Mi vehículo no tiene
  * chapa", which hides the field.
  */
-export function PlateField({ type, plate, hasPlate, onChangePlate, onChangeHasPlate, error, variant }: PlateFieldProps) {
+export function PlateField({ type, plate, hasPlate, onChangePlate, onChangeHasPlate, error, variant, inputRef }: PlateFieldProps) {
   const { t } = useTranslation('driver');
   const noPlateAllowed = canHaveNoPlate(type);
   const showInput = hasPlate || !noPlateAllowed;
@@ -46,6 +48,7 @@ export function PlateField({ type, plate, hasPlate, onChangePlate, onChangeHasPl
     <View>
       {showInput ? (
         <Input
+          ref={inputRef}
           label={t('onboarding.plate_number', { defaultValue: 'Chapa' })}
           value={plate}
           onChangeText={onChangePlate}

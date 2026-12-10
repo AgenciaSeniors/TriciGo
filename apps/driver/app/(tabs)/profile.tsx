@@ -267,7 +267,7 @@ function NativeDriverProfileScreen() {
       items: [
         { icon: 'person-outline', label: t('profile.edit_profile'), onPress: () => router.push('/profile/edit'), tint: colors.brand.orange },
         { icon: 'document-text-outline', label: t('profile.documents'), onPress: () => router.push('/profile/documents'), tint: '#F59E0B' },
-        { icon: vehicleMenuIcon.ionicon, mciIcon: vehicleMenuIcon.mci, label: t('vehicles.title', { defaultValue: 'Mis vehículos' }), onPress: () => router.push('/profile/vehicles'), tint: palette.ink.secondary },
+        { icon: vehicleMenuIcon.ionicon, mciIcon: vehicleMenuIcon.mci, label: td('vehicles.title', { defaultValue: 'Mis vehículos' }), onPress: () => router.push('/profile/vehicles'), tint: palette.ink.secondary },
       ],
     },
     {

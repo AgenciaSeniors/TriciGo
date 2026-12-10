@@ -109,7 +109,6 @@ export function PartnerPlacesCarousel({ latitude, longitude, tokens, onSelect }:
                     }}>
                       {t('home.partner_discount_badge', {
                         pct: Math.round(p.discount_percent),
-                        defaultValue: `-${Math.round(p.discount_percent)}% EN TU VIAJE`,
                       })}
                     </Text>
                   </View>

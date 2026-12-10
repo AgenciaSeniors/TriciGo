@@ -4,11 +4,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { MapPin, Plus, X, Lock, Unlock, EyeOff, Eye } from 'lucide-react';
 import { poiService, TRICIGO_CATEGORIES } from '@tricigo/api';
 import type { Poi, PoiInput, TriciGoCategory, PoiSource } from '@tricigo/api';
+import { useTranslation } from '@tricigo/i18n';
 import { getErrorMessage } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { formatAdminDate } from '@/lib/formatDate';
+import { POI_CATEGORY_LABEL, POI_SOURCE_LABEL, geoInputValue, labelFor, municipalityLabel } from '@/lib/labels';
 import { usePanelCan } from '@/lib/usePanelCan';
 
 const PAGE_SIZE = 50;
@@ -30,6 +32,7 @@ const emptyForm: PoiInput & { _editingId: number | null } = {
 };
 
 export default function PoisAdminPage() {
+  const { t } = useTranslation('admin');
   const { showToast } = useToast();
   const { can } = usePanelCan();
   const canAct = can('pois.act');
@@ -81,8 +84,8 @@ export default function PoisAdminPage() {
   // Reload on filter change with a short debounce on the search box so we
   // don't hammer the RPC with each keystroke
   useEffect(() => {
-    const t = setTimeout(() => { void load(); }, search ? 300 : 0);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => { void load(); }, search ? 300 : 0);
+    return () => clearTimeout(timer);
   }, [load, search]);
 
   const resetForm = () => {
@@ -171,7 +174,7 @@ export default function PoisAdminPage() {
   const handleUnlock = async (poi: Poi) => {
     try {
       await poiService.unlock(poi.id);
-      showToast('success', 'POI desbloqueado — el próximo sync lo refrescará');
+      showToast('success', 'Lugar desbloqueado. La próxima actualización automática lo refrescará.');
       setUnlockTarget(null);
       await load();
     } catch (err) {
@@ -197,14 +200,14 @@ export default function PoisAdminPage() {
       header: 'Categoría',
       cell: (p) => p.tricigo_category ? (
         <span className="px-2 py-0.5 rounded text-xs bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300">
-          {p.tricigo_category}
+          {labelFor(t, POI_CATEGORY_LABEL, p.tricigo_category)}
         </span>
       ) : <span className="text-xs text-neutral-400">—</span>,
     },
     {
       id: 'municipality',
       header: 'Municipio',
-      cell: (p) => p.municipality ?? <span className="text-neutral-400">—</span>,
+      cell: (p) => municipalityLabel(t, p.municipality),
     },
     {
       id: 'source',
@@ -218,7 +221,7 @@ export default function PoisAdminPage() {
            p.source === 'foursquare' ? 'bg-pink-100 text-pink-800 dark:bg-pink-900/30 dark:text-pink-200' :
                                        'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-200')
         }>
-          {p.source}
+          {labelFor(t, POI_SOURCE_LABEL, p.source)}
         </span>
       ),
     },
@@ -228,8 +231,8 @@ export default function PoisAdminPage() {
       cell: (p) => (
         <div className="flex gap-1">
           {p.is_admin && (
-            <span title="Bloqueado contra sync" className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300">
-              ADMIN
+            <span title="La actualización automática no lo cambia" className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300">
+              EDITADO
             </span>
           )}
           {!p.is_active && (
@@ -278,7 +281,7 @@ export default function PoisAdminPage() {
               {p.is_admin && p.source !== 'admin' && (
                 <button
                   onClick={() => setUnlockTarget(p)}
-                  title="Desbloquear (permitir que el próximo sync lo refresque)"
+                  title="Desbloquear: la próxima actualización automática puede cambiarlo"
                   className="p-1.5 rounded hover:bg-blue-50 dark:hover:bg-blue-900/20 text-blue-600 dark:text-blue-400"
                 >
                   <Unlock size={14} />
@@ -287,14 +290,14 @@ export default function PoisAdminPage() {
             </>
           )}
           {!p.is_admin && (
-            <span title="Sync puede sobrescribir este POI" className="p-1.5 text-neutral-400">
+            <span title="La actualización automática puede cambiar este lugar" className="p-1.5 text-neutral-400">
               <Lock size={14} />
             </span>
           )}
         </div>
       ),
     },
-  ], [canAct]);
+  ], [canAct, t]);
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
@@ -307,7 +310,7 @@ export default function PoisAdminPage() {
             POIs (Cuba)
           </h1>
           <p className="text-sm text-neutral-500 mt-1">
-            {total.toLocaleString()} resultados — admin override sticky vs sync mensual
+            {total.toLocaleString()} resultados. Los lugares que edita el equipo no cambian con la actualización automática.
           </p>
         </div>
         {canAct && (
@@ -337,7 +340,7 @@ export default function PoisAdminPage() {
           >
             <option value="all">Todas las categorías</option>
             {TRICIGO_CATEGORIES.map((c) => (
-              <option key={c} value={c}>{c}</option>
+              <option key={c} value={c}>{labelFor(t, POI_CATEGORY_LABEL, c)}</option>
             ))}
           </select>
           <select
@@ -347,7 +350,7 @@ export default function PoisAdminPage() {
           >
             <option value="all">Todas las fuentes</option>
             {SOURCES.map((s) => (
-              <option key={s} value={s}>{s}</option>
+              <option key={s} value={s}>{labelFor(t, POI_SOURCE_LABEL, s)}</option>
             ))}
           </select>
           <div className="flex items-center gap-3 text-sm">
@@ -357,7 +360,7 @@ export default function PoisAdminPage() {
                 checked={onlyAdmin}
                 onChange={(e) => { setPage(0); setOnlyAdmin(e.target.checked); }}
               />
-              Solo admin
+              Solo editados por el equipo
             </label>
             <label className="flex items-center gap-1.5 cursor-pointer">
               <input
@@ -440,7 +443,7 @@ export default function PoisAdminPage() {
                   className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm"
                 >
                   {TRICIGO_CATEGORIES.map((c) => (
-                    <option key={c} value={c}>{c}</option>
+                    <option key={c} value={c}>{labelFor(t, POI_CATEGORY_LABEL, c)}</option>
                   ))}
                 </select>
               </div>
@@ -448,7 +451,7 @@ export default function PoisAdminPage() {
                 <label className="block text-xs font-medium mb-1">Municipio</label>
                 <input
                   type="text"
-                  value={form.municipality ?? ''}
+                  value={geoInputValue('municipality', form.municipality)}
                   onChange={(e) => setForm({ ...form, municipality: e.target.value })}
                   className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm"
                   placeholder="ej. Centro Habana"
@@ -488,7 +491,7 @@ export default function PoisAdminPage() {
                 <label className="block text-xs font-medium mb-1">Provincia</label>
                 <input
                   type="text"
-                  value={form.province ?? ''}
+                  value={geoInputValue('province', form.province)}
                   onChange={(e) => setForm({ ...form, province: e.target.value })}
                   className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm"
                   placeholder="ej. La Habana"
@@ -505,7 +508,7 @@ export default function PoisAdminPage() {
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium mb-1">Website</label>
+                <label className="block text-xs font-medium mb-1">Sitio web</label>
                 <input
                   type="url"
                   value={form.website ?? ''}

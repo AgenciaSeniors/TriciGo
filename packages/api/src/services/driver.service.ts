@@ -21,12 +21,13 @@ import type {
   PaymentMethod,
   SelfieCheck,
 } from '@tricigo/types';
-import type { DriverStatus, RideStatus } from '@tricigo/types';
+import type { DriverOfferPause, DriverStatus, RideStatus } from '@tricigo/types';
 import { logger } from '@tricigo/utils';
 import { AppError } from '../errors';
 import { getSupabaseClient } from '../client';
 import { storageSafeFileName, uploadFileFromUri } from './_storage-upload';
 import { isMissingRpc } from './_ops-rpc';
+import { averageOfferResponseSeconds, DEFAULT_OFFER_TTL_S, exemptCancellationOrFilter, tripRates, type AcceptedOfferTimes } from './_driver-stats';
 import { notificationService } from './notification.service';
 import { exchangeRateService } from './exchange-rate.service';
 
@@ -46,7 +47,53 @@ export interface FinishRideAwaitingRider {
   requested_at: string;
 }
 
-export type FinishRideResult = FinishRideCompleted | FinishRideAwaitingRider;
+/**
+ * 00731: what the versioned trip actions add to the answer, read in the same transaction as the
+ * action. The driver app applies a ride snapshot only when its version is newer than the last one
+ * it applied (TG-96). Absent when the server does not have 00731 yet, and null when the caller
+ * cannot read the ride.
+ */
+export interface RideVersionFields {
+  ride_version?: number | null;
+  ride_status?: RideStatus | null;
+}
+
+export type FinishRideResult = (FinishRideCompleted | FinishRideAwaitingRider) & RideVersionFields;
+
+/** Versioned trip actions the server answered PGRST202 for (00731 not applied): not asked again. */
+const missingVersionedRpcs = new Set<string>();
+
+/**
+ * Calls the versioned trip action of 00731, or the plain one while the server does not have it.
+ * The plain one answers the same, without ride_version and ride_status.
+ */
+async function rpcWithVersion(
+  supabase: ReturnType<typeof getSupabaseClient>,
+  versioned: string,
+  plain: string,
+  args: Record<string, unknown>,
+): Promise<{ data: unknown; error: { message?: string; code?: string; details?: string } | null; status?: number }> {
+  if (!missingVersionedRpcs.has(versioned)) {
+    const res = await supabase.rpc(versioned, args);
+    if ((res.error as { code?: string } | null)?.code !== 'PGRST202') return res;
+    missingVersionedRpcs.add(versioned);
+  }
+  return supabase.rpc(plain, args);
+}
+
+/**
+ * The API could not run the call: PostgREST without its database (PGRST000 to PGRST003) or a gateway
+ * with no answer from it (502 to 504, Cloudflare's 520 to 527). Not a refusal of the action.
+ */
+function isServerUnavailable(error: { code?: string }, status: number | undefined): boolean {
+  if (/^PGRST00[0-3]$/.test(error.code ?? '')) return true;
+  return status !== undefined && ((status >= 502 && status <= 504) || (status >= 520 && status <= 527));
+}
+
+/** Test seam: forget which versioned actions the server lacked. */
+export function __resetVersionedRpcs(): void {
+  missingVersionedRpcs.clear();
+}
 
 /**
  * Whether GoTrue currently holds a session. Session-only calls check this FIRST:
@@ -70,6 +117,13 @@ async function hasSession(supabase: ReturnType<typeof getSupabaseClient>): Promi
 function isPermissionDenied(error: { code?: string; message?: string } | null | undefined): boolean {
   return error?.code === '42501' || /permission denied/i.test(error?.message ?? '');
 }
+
+/**
+ * What a periodic push reports (TG-77): 'sent' once the RPC went through, 'no_session' when it was
+ * skipped for lack of a session. A skip is not a success: the driver app keeps retrying the
+ * position until the server took one.
+ */
+export type DriverPushResult = 'sent' | 'no_session';
 
 let warnedNoSession = false;
 /** Periodic pushes (heartbeat, position) simply skip without a session: the
@@ -482,23 +536,31 @@ export const driverService = {
    * acceptance tracking must never block onboarding, so on a
    * column-missing error we retry with the status change alone.
    */
-  async submitForVerification(driverId: string, opts?: { termsAccepted?: boolean }): Promise<void> {
+  async submitForVerification(driverId: string, opts?: { termsAccepted?: boolean }): Promise<DriverProfile> {
     const supabase = getSupabaseClient();
     const update: Record<string, unknown> = { status: 'under_review' as DriverStatus };
     if (opts?.termsAccepted) update.terms_accepted_at = new Date().toISOString();
-    const { error } = await supabase
+    // The row comes back with the write: it is the proof that the application
+    // was sent, without a second read that can fail (TG-72). A write that
+    // reached no row is an error here, not a sent application.
+    const { data, error } = await supabase
       .from('driver_profiles')
       .update(update)
-      .eq('id', driverId);
+      .eq('id', driverId)
+      .select()
+      .single();
     if (error && opts?.termsAccepted && /column|schema cache/i.test(error.message)) {
-      const { error: retryErr } = await supabase
+      const { data: retried, error: retryErr } = await supabase
         .from('driver_profiles')
         .update({ status: 'under_review' as DriverStatus })
-        .eq('id', driverId);
+        .eq('id', driverId)
+        .select()
+        .single();
       if (retryErr) throw retryErr;
-      return;
+      return retried as DriverProfile;
     }
     if (error) throw error;
+    return data as DriverProfile;
   },
 
   /**
@@ -675,9 +737,9 @@ export const driverService = {
     heading?: number;
     speed?: number;
     rideId?: string;
-  }): Promise<void> {
+  }): Promise<DriverPushResult> {
     const supabase = getSupabaseClient();
-    if (await skipWithoutSession(supabase, 'update_driver_position')) return;
+    if (await skipWithoutSession(supabase, 'update_driver_position')) return 'no_session';
     const { error } = await supabase.rpc('update_driver_position', {
       p_driver_id: params.driverId,
       p_latitude: params.latitude,
@@ -687,6 +749,24 @@ export const driverService = {
       p_ride_id: params.rideId ?? null,
     });
     if (error) throw new Error(error.message || JSON.stringify(error));
+    return 'sent';
+  },
+
+  /**
+   * The driver's active pause of offers after cancelling a ride (00726, TG-64): null when there is
+   * none, undefined when it could not be read (keep what the app knows). The banner is a hint: the
+   * server enforces the pause.
+   */
+  async getMyOfferPause(): Promise<DriverOfferPause | null | undefined> {
+    try {
+      const { data, error } = await getSupabaseClient().rpc('get_my_offer_pause');
+      if (error) return undefined;
+      const r = data as Record<string, unknown> | null;
+      if (!r || typeof r.paused_until !== 'string') return null;
+      return { paused_until: r.paused_until, strike: r.strike == null ? null : Number(r.strike) };
+    } catch {
+      return undefined;
+    }
   },
 
   /**
@@ -709,18 +789,18 @@ export const driverService = {
   async answerKeepalive(
     driverId: string,
     position: { latitude: number; longitude: number } | null,
-  ): Promise<void> {
+  ): Promise<DriverPushResult> {
     const supabase = getSupabaseClient();
-    if (await skipWithoutSession(supabase, 'driver_keepalive')) return;
+    if (await skipWithoutSession(supabase, 'driver_keepalive')) return 'no_session';
     const { error } = await supabase.rpc('driver_keepalive', {
       p_driver_id: driverId,
       p_latitude: position?.latitude ?? null,
       p_longitude: position?.longitude ?? null,
     });
-    if (!error) return;
+    if (!error) return 'sent';
     if (error.code === 'PGRST202') {
       await supabase.rpc('driver_heartbeat', { p_driver_id: driverId });
-      return;
+      return 'sent';
     }
     throw new Error(error.message || JSON.stringify(error));
   },
@@ -813,7 +893,7 @@ export const driverService = {
     offline_trail_used?: boolean;
     trail_arrived_at?: string;
     far_from_pin_override?: boolean;
-  }> {
+  } & RideVersionFields> {
     if (status === 'completed') {
       throw new Error('Use completeRide() for ride completion');
     }
@@ -830,13 +910,16 @@ export const driverService = {
     // -> driver_gps_status='rider_consented', which update_ride_status_v2 honours.
     // p_confirm_far (00537) is only included when true so builds talking to a
     // backend without the param keep resolving the 5-arg signature.
-    const { data, error } = await supabase.rpc('update_ride_status_v2', {
+    const { data, error, status: httpStatus } = await rpcWithVersion(supabase, 'update_ride_status_versioned', 'update_ride_status_v2', {
       p_ride_id: rideId,
       p_new_status: status,
       p_driver_lat: opts?.driverLat ?? null,
       p_driver_lng: opts?.driverLng ?? null,
       ...(opts?.confirmFar ? { p_confirm_far: true } : {}),
     });
+    if (error && isServerUnavailable(error, httpStatus)) {
+      throw new AppError(error.message || 'server unavailable', 'SERVER_UNAVAILABLE', 503);
+    }
     if (error) {
       // 00537: the RPC signals machine-readable outcomes in DETAIL (PostgREST
       // exposes it as error.details): 'too_far_for_bypass' | 'gps_required'.
@@ -866,32 +949,36 @@ export const driverService = {
       trail_arrived_at?: string;
       far_from_pin_override?: boolean;
       new_status?: string;
-    };
+    } & RideVersionFields;
     // If gated, the caller decides what to do (show "rider confirm?" prompt)
     if (result?.gated) {
       return result;
     }
 
-    // Delivery-specific notifications
-    const { data: rideData } = await supabase
-      .from('rides')
-      .select('customer_id, ride_mode')
-      .eq('id', rideId)
-      .single();
-    if (rideData?.ride_mode === 'cargo') {
-      const msgs: Record<string, { title: string; body: string }> = {
-        arrived_at_pickup: { title: 'Conductor en punto de recogida', body: 'El conductor llegó al punto de recogida de tu paquete' },
-        in_progress: { title: 'Tu paquete está en camino', body: 'El conductor recogió tu paquete y va en camino al destino' },
-      };
-      const msg = msgs[status];
-      if (msg) {
-        notificationService.notifyUser(
+    // Delivery-specific notifications. Not awaited: the step is done once the RPC answered, and
+    // on a slow line a second request here doubled the driver's wait (TG-76: "Llegué" spun for a
+    // minute with the arrival already saved).
+    const msgs: Record<string, { title: string; body: string }> = {
+      arrived_at_pickup: { title: 'Conductor en punto de recogida', body: 'El conductor llegó al punto de recogida de tu paquete' },
+      in_progress: { title: 'Tu paquete está en camino', body: 'El conductor recogió tu paquete y va en camino al destino' },
+    };
+    const msg = msgs[status];
+    if (msg) {
+      void Promise.resolve(
+        supabase
+          .from('rides')
+          .select('customer_id, ride_mode')
+          .eq('id', rideId)
+          .single(),
+      ).then(({ data: rideData }) => {
+        if (rideData?.ride_mode !== 'cargo') return;
+        return notificationService.notifyUser(
           rideData.customer_id,
           msg.title,
           msg.body,
           { ride_id: rideId, type: `delivery_${status}` },
-        ).catch(() => { /* non-blocking */ });
-      }
+        );
+      }).catch(() => { /* non-blocking */ });
     }
     return result;
   },
@@ -911,7 +998,7 @@ export const driverService = {
     opts?: { cashFallback?: boolean },
   ): Promise<FinishRideResult> {
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase.rpc('driver_finish_ride', {
+    const { data, error } = await rpcWithVersion(supabase, 'driver_finish_ride_versioned', 'driver_finish_ride', {
       p_ride_id: rideId,
       p_expected_status: expectedStatus,
       p_cash_fallback: opts?.cashFallback ?? false,
@@ -976,16 +1063,16 @@ export const driverService = {
     driverId: string;
     actualDistanceM: number;
     actualDurationS: number;
-  }): Promise<CompleteRideResult> {
+  }): Promise<CompleteRideResult & RideVersionFields> {
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase.rpc('complete_ride_and_pay', {
+    const { data, error } = await rpcWithVersion(supabase, 'complete_ride_and_pay_versioned', 'complete_ride_and_pay', {
       p_ride_id: params.rideId,
       p_driver_id: params.driverId,
       p_actual_distance_m: params.actualDistanceM,
       p_actual_duration_s: params.actualDurationS,
     });
     if (error) throw new Error(error.message || JSON.stringify(error));
-    return data as CompleteRideResult;
+    return data as CompleteRideResult & RideVersionFields;
   },
 
   /**
@@ -1017,6 +1104,23 @@ export const driverService = {
       .in('status', activeStatuses)
       .order('created_at', { ascending: false })
       .limit(1)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) return null;
+    return transformRideCoordinates(data as Record<string, unknown>);
+  },
+
+  /**
+   * One ride, in any status, in a single request (rideService.getRideWithDriver makes up to four,
+   * one after the other: too many for a read-back with a time limit on a slow line). Null when the
+   * driver cannot read it; a failed read throws.
+   */
+  async getTripById(rideId: string): Promise<Ride | null> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('rides')
+      .select('*')
+      .eq('id', rideId)
       .maybeSingle();
     if (error) throw error;
     if (!data) return null;
@@ -1486,17 +1590,38 @@ export const driverService = {
     // 1. Driver profile basic stats
     const { data: profile, error: profileErr } = await supabase
       .from('driver_profiles')
-      .select('acceptance_rate, total_rides_offered, total_rides, total_rides_completed, rating_avg, match_score')
+      .select('user_id, acceptance_rate, total_rides_offered, total_rides, total_rides_completed, rating_avg, match_score')
       .eq('id', driverId)
       .single();
     if (profileErr) throw profileErr;
 
-    // 2. Rides canceled by this driver
-    const { count: canceledCount } = await supabase
+    // 2. The trips that ended with him at the wheel and were his to finish (TG-97): the ones he
+    // completed (a disputed one too) and the ones he canceled himself. rides.canceled_by is the
+    // users.id of whoever canceled (cancel_ride 00373, admin_cancel_ride 00485; NULL for the
+    // system): a trip the rider or an admin canceled is not his. A cancellation cancel_ride exempts
+    // (no-show, breakdown, safety, emergency: 00486) is not held against him either. Both counts
+    // are needed for a true rate, so a failed read throws instead of showing a made-up one.
+    const { count: completedCount, error: completedErr } = await supabase
       .from('rides')
       .select('id', { count: 'exact', head: true })
       .eq('driver_id', driverId)
-      .eq('status', 'canceled');
+      .in('status', ['completed', 'disputed'])
+      .not('completed_at', 'is', null);
+    if (completedErr) throw completedErr;
+    // Counted by the server: a select returns at most max_rows rows (1000), so counting the rows
+    // it returned undercounted a driver with more cancellations (cross-review R1). His
+    // cancellations minus the exempt ones.
+    const canceledByHim = () => supabase
+      .from('rides')
+      .select('id', { count: 'exact', head: true })
+      .eq('driver_id', driverId)
+      .eq('status', 'canceled')
+      .eq('canceled_by', profile.user_id);
+    const { count: canceledAll, error: canceledErr } = await canceledByHim();
+    if (canceledErr) throw canceledErr;
+    const { count: canceledExempt, error: exemptErr } = await canceledByHim().or(exemptCancellationOrFilter());
+    if (exemptErr) throw exemptErr;
+    const canceledCount = Math.max(0, (canceledAll ?? 0) - (canceledExempt ?? 0));
 
     // 3. Rides completed this week (Monday-based)
     const now = new Date();
@@ -1524,29 +1649,36 @@ export const driverService = {
       .in('status', ['completed', 'disputed'])
       .gte('completed_at', monthStart.toISOString());
 
-    // 5. Average response time (time from ride creation to acceptance)
+    // 5. Average response time: from the moment an offer reached him to his acceptance (TG-97).
+    // It used to count from the ride's creation, so it included the time the ride spent looking
+    // for other drivers. Re-armed offers cannot be measured and are skipped (see the helper).
     let avgResponseTimeS: number | null = null;
     try {
-      const { data: recentRides } = await supabase
-        .from('rides')
-        .select('created_at, accepted_at')
-        .eq('driver_id', driverId)
-        .not('accepted_at', 'is', null)
-        .order('accepted_at', { ascending: false })
+      const { data: ttlRow } = await supabase
+        .from('platform_config')
+        .select('value')
+        .eq('key', 'offer_ttl_seconds')
+        .maybeSingle();
+      const ttl = Number(String((ttlRow as { value?: unknown } | null)?.value ?? '').replace(/"/g, ''));
+      const { data: offers } = await supabase
+        .from('ride_offers')
+        .select('offered_at, expires_at, responded_at')
+        .eq('driver_profile_id', driverId)
+        .eq('status', 'accepted')
+        .not('responded_at', 'is', null)
+        .order('responded_at', { ascending: false })
         .limit(50);
-
-      if (recentRides && recentRides.length > 0) {
-        const totalSeconds = recentRides.reduce((sum: number, r: { created_at: string; accepted_at: string }) => {
-          const diff = (new Date(r.accepted_at).getTime() - new Date(r.created_at).getTime()) / 1000;
-          return sum + Math.max(diff, 0);
-        }, 0);
-        avgResponseTimeS = Math.round(totalSeconds / recentRides.length);
-      }
+      avgResponseTimeS = averageOfferResponseSeconds(
+        (offers as AcceptedOfferTimes[] | null) ?? [],
+        Number.isFinite(ttl) && ttl > 0 ? ttl : DEFAULT_OFFER_TTL_S,
+      );
     } catch { /* non-critical */ }
 
-    const totalOffered = profile.total_rides_offered || 1;
-    const totalCanceled = canceledCount ?? 0;
-    const totalCompleted = profile.total_rides_completed ?? 0;
+    const totalCanceled = canceledCount;
+    const { completionRate, cancellationRate } = tripRates({
+      completed: completedCount ?? 0,
+      canceledByDriver: totalCanceled,
+    });
 
     return {
       // BUG-084 fix: driver_profiles.acceptance_rate is stored as a
@@ -1554,10 +1686,10 @@ export const driverService = {
       // computed as decimals (0-1). Normalize everything to decimal here
       // so the UI can uniformly multiply by 100 once for display.
       acceptanceRate: (profile.acceptance_rate ?? 0) / 100,
-      cancellationRate: totalOffered > 0 ? totalCanceled / totalOffered : 0,
-      completionRate: totalOffered > 0 ? totalCompleted / totalOffered : 0,
+      cancellationRate,
+      completionRate,
       totalRidesOffered: profile.total_rides_offered ?? 0,
-      totalRidesCompleted: totalCompleted,
+      totalRidesCompleted: profile.total_rides_completed ?? 0,
       totalRidesCanceled: totalCanceled,
       ridesThisWeek: weekCount ?? 0,
       ridesThisMonth: monthCount ?? 0,

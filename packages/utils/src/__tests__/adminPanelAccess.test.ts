@@ -89,8 +89,9 @@ describe('canOpenPanelPath', () => {
       '/', '/reports', '/launch-pulse', '/live-map', '/rides', '/support', '/incidents', '/disputes',
       '/lost-found', '/drivers', '/incomplete-drivers', '/businesses', '/users', '/reviews', '/fraud',
       '/cancellations', '/wallet', '/promotions', '/referrals', '/notifications', '/missed-rides', '/vehicle-review',
+      '/driver-cancellations',
     ]);
-    expect(OPERATOR_ROUTES).toHaveLength(22);
+    expect(OPERATOR_ROUTES).toHaveLength(23);
   });
 
   it('opens the vehicle review queue to admins and the operator, not to marketing (00740)', () => {
