@@ -339,6 +339,61 @@ BEGIN
 END
 $t$;
 
+-- T23 the token is the version of the whole card: nothing the card shows is left out ----------------
+-- Diego (auto c…05) and Delia (auto c…06) share A372819. The card under review is Diego's.
+CREATE FUNCTION rehearsal.card(p_vehicle uuid) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT e FROM jsonb_array_elements(rehearsal.call_as('a0000000-0000-4000-8000-000000000001',
+    format('SELECT public.ops_vehicles(%L)', (SELECT driver_id FROM public.vehicles WHERE id = p_vehicle)))::jsonb -> 'vehicles') e
+   WHERE e ->> 'id' = p_vehicle::text $$;
+DO $t$
+DECLARE
+  c_diego constant uuid := 'c0000000-0000-4000-8000-000000000005';
+  v text; v_card jsonb; v_shown boolean; v_step record;
+BEGIN
+  IF NOT rehearsal.migrated() THEN PERFORM rehearsal.fail('T23 (no migration)'); RETURN; END IF;
+  -- Each change of another account or of the driver that the card shows makes a decision stale. Every
+  -- step runs in its own subtransaction, undone at the end (the failures are recorded outside it).
+  FOR v_step IN SELECT * FROM (VALUES
+    ('T23a the other account stops working with it',
+     $q$UPDATE public.vehicles SET is_active = false WHERE id = 'c0000000-0000-4000-8000-000000000006'$q$),
+    ('T23b the other account removes it',
+     $q$UPDATE public.vehicles SET is_active = false, removed_at = now() WHERE id = 'c0000000-0000-4000-8000-000000000006'$q$),
+    ('T23c the other plate gets confirmed',
+     $q$UPDATE public.vehicles SET plate_key = CASE WHEN plate_key IS NULL THEN 'A372819' END WHERE id = 'c0000000-0000-4000-8000-000000000006'$q$),
+    ('T23d the other account changes its name',
+     $q$UPDATE public.users SET full_name = 'Otro Nombre' WHERE id = 'a0000000-0000-4000-8000-000000000015'$q$),
+    ('T23e the driver is suspended',
+     $q$UPDATE public.driver_profiles SET status = 'suspended' WHERE id = 'b0000000-0000-4000-8000-000000000004'$q$)
+  ) AS s(name, change) LOOP
+    BEGIN
+      UPDATE public.vehicles SET plate_key = NULL WHERE id = c_diego;
+      v_card := rehearsal.card(c_diego);
+      v := rehearsal.run_as(NULL, v_step.change);
+      v_shown := v = 'ok' AND rehearsal.card(c_diego) - 'review_token' <> v_card - 'review_token';
+      v := rehearsal.call_as('a0000000-0000-4000-8000-000000000001', format(
+        'SELECT public.ops_review_vehicle(%L, %L, %L)', c_diego, 'approve', v_card ->> 'review_token'));
+      RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = v;
+    EXCEPTION WHEN SQLSTATE 'P0099' THEN
+      IF NOT v_shown THEN PERFORM rehearsal.fail(v_step.name || ': the card does not show it'); END IF;
+      IF SQLERRM NOT LIKE '%vehicle_changed%' THEN PERFORM rehearsal.fail(v_step.name, SQLERRM); END IF;
+    END;
+  END LOOP;
+  -- Who is online is not on the card: connecting does not make a decision stale. (The plate online in
+  -- another account is refused when it matters: T7f.)
+  BEGIN
+    UPDATE public.vehicles SET plate_key = NULL WHERE id = c_diego;
+    v_card := rehearsal.card(c_diego);
+    v := rehearsal.run_as(NULL, $q$UPDATE public.driver_profiles SET is_online = NOT is_online WHERE id = 'b0000000-0000-4000-8000-000000000005'$q$);
+    v := v || ' ' || rehearsal.call_as('a0000000-0000-4000-8000-000000000001', format(
+      'SELECT public.ops_review_vehicle(%L, %L, %L)', c_diego, 'approve', v_card ->> 'review_token'));
+    RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = v;
+  EXCEPTION WHEN SQLSTATE 'P0099' THEN
+    IF v_card::text LIKE '%is_online%' THEN PERFORM rehearsal.fail('T23f the card says who is online'); END IF;
+    IF SQLERRM NOT LIKE 'ok %"success": true%' THEN PERFORM rehearsal.fail('T23g another account connecting does not make the card stale', SQLERRM); END IF;
+  END;
+END
+$t$;
+
 -- T6 choosing the vehicle ---------------------------------------------------------------------------
 DO $t$
 DECLARE v text; v_ride uuid := 'd0000000-0000-4000-8000-000000000001';

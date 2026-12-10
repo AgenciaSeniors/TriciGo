@@ -45,13 +45,13 @@
 -- 7. driver_profiles_approve_vehicle: approving a driver approves the vehicle he registered with.
 -- 8. Going online (patch of tg_driver_profiles_protect_admin_fields, md5 eb950c28...): the chosen
 --    vehicle is approved, and a vehicle with a confirmed real plate is online in one account at a
---    time (_vehicle_online_check and _plate_online_elsewhere: an advisory lock per plate, which a
---    confirmation takes too).
+--    time (_vehicle_online_check and _plate_online_elsewhere: an advisory lock per plate,
+--    _vehicle_plate_lock, which a confirmation takes too).
 -- 9. _reclaim_released_ride (patch, md5 638c9028...): a released ride comes back only with a vehicle
 --    that serves it.
 -- 10. RPCs: set_current_vehicle and remove_my_vehicle (the driver); ops_review_vehicle and
 --    ops_vehicles (admins and operators). A review is bound to the card the reviewer saw
---    (_vehicle_review_token: the vehicle, its documents and the driver's license).
+--    (_vehicle_review_token: the whole card of _vehicle_review_card, so nothing it shows is left out).
 -- 11. Self-checks.
 --
 -- Rehearsal: supabase/tests/00740/run.sh, negative.sh, race.sh and reapply.sh.
@@ -562,6 +562,27 @@ END
 $fn$;
 REVOKE ALL ON FUNCTION public._vehicle_plate_notice(uuid, uuid, text) FROM PUBLIC, anon, authenticated;
 
+-- The one lock of a plate. Who reads or changes what several accounts share of a plate (which one is
+-- online with it, what the card of a review says of the others) takes it first.
+CREATE OR REPLACE FUNCTION public._vehicle_plate_lock(VARIADIC p_keys text[])
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public', 'pg_catalog'
+AS $fn$
+DECLARE
+  v_key text;
+BEGIN
+  -- 00740: until the transaction ends. Several plates in one order, so two writers cannot wait for
+  -- each other. Nothing for no plate or a filler: those identify no vehicle.
+  FOR v_key IN SELECT DISTINCT k FROM unnest(p_keys) AS k
+                WHERE k IS NOT NULL AND NOT public._plate_is_placeholder(k) ORDER BY k LOOP
+    PERFORM pg_advisory_xact_lock(hashtextextended('vehicle_plate_online:' || v_key, 0));
+  END LOOP;
+END
+$fn$;
+REVOKE ALL ON FUNCTION public._vehicle_plate_lock(text[]) FROM PUBLIC, anon, authenticated;
+
 -- One account online per confirmed plate: every write that would put a confirmed plate online
 -- (going online, a confirmation or another write on the chosen vehicle of an online driver) asks
 -- here first.
@@ -579,7 +600,7 @@ BEGIN
   IF p_key IS NULL THEN
     RETURN false;
   END IF;
-  PERFORM pg_advisory_xact_lock(hashtextextended('vehicle_plate_online:' || p_key, 0));
+  PERFORM public._vehicle_plate_lock(p_key);
   RETURN EXISTS (SELECT 1 FROM vehicles o JOIN driver_profiles d ON d.id = o.driver_id
                   WHERE o.plate_key = p_key AND o.is_active AND d.is_online AND o.driver_id <> p_driver_id);
 END
@@ -595,11 +616,24 @@ SET search_path TO 'public', 'pg_catalog'
 AS $fn$
 DECLARE
   v_status text;
-  v_key text;
+  v_key text := CASE WHEN NEW.has_plate THEN public._plate_key(NEW.plate_number) END;
+  v_old_key text;
 BEGIN
+  -- 00740. What the review card of another account with this plate shows of this vehicle (its plate,
+  -- its review, whether it is confirmed, chosen or removed), written by anyone, takes the plate's
+  -- lock: a review of that other vehicle waits for it and finds its card stale, or it waits for the
+  -- review. First of all, so every read of other accounts below comes after the lock.
+  IF TG_OP = 'UPDATE' THEN
+    v_old_key := CASE WHEN OLD.has_plate THEN public._plate_key(OLD.plate_number) END;
+  END IF;
+  IF TG_OP = 'INSERT' OR v_old_key IS DISTINCT FROM v_key
+     OR (OLD.review_status, OLD.plate_key, OLD.is_active, OLD.removed_at)
+        IS DISTINCT FROM (NEW.review_status, NEW.plate_key, NEW.is_active, NEW.removed_at) THEN
+    PERFORM public._vehicle_plate_lock(v_old_key, v_key);
+  END IF;
   SELECT dp.status::text INTO v_status FROM driver_profiles dp WHERE dp.id = NEW.driver_id;
 
-  -- 00740 (1): the vehicle an approved driver works with is approved, whoever writes. Dispatch
+  -- (1) The vehicle an approved driver works with is approved, whoever writes. Dispatch
   -- reads "the active vehicle" of approved drivers: this keeps a vehicle in review or rejected out
   -- of it. Not for a suspended driver: one suspended during a 00650 re-review works with a vehicle
   -- in review, and approving him again approves it with him (driver_profiles_approve_vehicle).
@@ -631,19 +665,10 @@ BEGIN
                                                      WHERE v.driver_id = NEW.driver_id AND v.removed_at IS NOT NULL));
   END IF;
 
-  -- (3) A plate written or changed, by anyone, takes the plate's lock: a review of another vehicle
-  -- with this plate (whose card lists it) waits for it, or it waits for the review. Registered by a
-  -- driver, the other accounts that have it confirmed are told.
-  IF NEW.has_plate AND NEW.removed_at IS NULL
-     AND (TG_OP = 'INSERT' OR NOT OLD.has_plate
-          OR public._plate_key(NEW.plate_number) IS DISTINCT FROM public._plate_key(OLD.plate_number)) THEN
-    v_key := public._plate_key(NEW.plate_number);
-    IF NOT public._plate_is_placeholder(v_key) THEN
-      PERFORM pg_advisory_xact_lock(hashtextextended('vehicle_plate_online:' || v_key, 0));
-      IF auth.uid() IS NOT NULL THEN
-        PERFORM public._vehicle_plate_notice(NEW.id, NEW.driver_id, v_key);
-      END IF;
-    END IF;
+  -- (3) A plate registered by a driver: the other accounts that have it confirmed are told.
+  IF v_key IS NOT NULL AND v_old_key IS DISTINCT FROM v_key AND NEW.removed_at IS NULL
+     AND NOT public._plate_is_placeholder(v_key) AND auth.uid() IS NOT NULL THEN
+    PERFORM public._vehicle_plate_notice(NEW.id, NEW.driver_id, v_key);
   END IF;
   RETURN NULL;
 END
@@ -697,9 +722,16 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path TO 'public', 'pg_catalog'
 AS $fn$
+DECLARE
+  v_key text;
 BEGIN
   -- 00740: the reviewer approved the profile with its vehicle (ops_set_driver_status, auto-admin, an
   -- admin edit). The 00491 gate already required an active vehicle.
+  -- The plate's lock first: a registration of the same plate in flight in another account commits
+  -- before the check below reads, or it waits for this approval and its notice finds the plate.
+  SELECT public._plate_key(v.plate_number) INTO v_key FROM vehicles v
+   WHERE v.driver_id = NEW.id AND v.is_active AND v.review_status <> 'approved' AND v.has_plate;
+  PERFORM public._vehicle_plate_lock(v_key);
   PERFORM set_config('app.vehicles_internal', '1', true);
   UPDATE vehicles v
      SET review_status = 'approved', reviewed_at = now(),
@@ -847,6 +879,11 @@ BEGIN
   END IF;
 
   SELECT id INTO v_prev FROM vehicles WHERE driver_id = v_driver AND is_active;
+  -- Both plates at once and in order (vehicles_after_write would take them one by one): two accounts
+  -- that share both vehicles can swap them at the same instant.
+  PERFORM public._vehicle_plate_lock(VARIADIC (
+    SELECT array_agg(public._plate_key(v.plate_number)) FROM vehicles v
+     WHERE v.driver_id = v_driver AND v.has_plate AND (v.is_active OR v.id = v_vehicle.id)));
   PERFORM set_config('app.vehicles_internal', '1', true);
   UPDATE vehicles SET is_active = false WHERE driver_id = v_driver AND is_active;
   UPDATE vehicles SET is_active = true WHERE id = v_vehicle.id;
@@ -918,10 +955,65 @@ REVOKE ALL ON FUNCTION public.remove_my_vehicle(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.remove_my_vehicle(uuid) TO authenticated, service_role;
 
 -- 14. The review, for admins and operators ------------------------------------------------------------
--- What a reviewer decides on: the vehicle as the card shows it, its documents and the driver's newest
--- license (every field of each), and the vehicles of other accounts with the same plate. ops_vehicles
--- hands it out with each card; ops_review_vehicle refuses a decision taken on another version
--- (vehicle_changed). UTC, so the text of the timestamps does not depend on the session.
+-- What a reviewer decides on: the vehicle, its driver, its documents, the driver's newest license and
+-- the vehicles of other accounts with the same plate. Not who is online: it changes all the time and
+-- decides nothing, because a plate online in another account is checked when the decision is taken.
+CREATE OR REPLACE FUNCTION public._vehicle_review_card(p_vehicle_id uuid)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path TO 'public', 'pg_catalog'
+AS $fn$
+  -- 00740.
+  SELECT jsonb_build_object(
+           'id', v.id, 'driver_id', v.driver_id, 'type', v.type, 'make', v.make, 'model', v.model,
+           'year', v.year, 'color', v.color, 'plate_number', v.plate_number, 'has_plate', v.has_plate,
+           'capacity', v.capacity, 'photo_url', v.photo_url, 'accepts_cargo', v.accepts_cargo,
+           'is_active', v.is_active, 'review_status', v.review_status,
+           'review_reason', CASE WHEN v.review_status = 'rejected'
+                                 THEN (SELECT n.review_reason FROM vehicle_review_notes n WHERE n.vehicle_id = v.id) END,
+           'reviewed_at', v.reviewed_at, 'removed_at', v.removed_at, 'created_at', v.created_at,
+           'plate_confirmed', v.plate_key IS NOT NULL,
+           'plate_to_confirm', v.review_status = 'approved' AND v.has_plate AND v.plate_key IS NULL
+                               AND v.removed_at IS NULL
+                               AND NOT public._plate_is_placeholder(public._plate_key(v.plate_number)),
+           'driver', jsonb_build_object('id', dp.id, 'user_id', dp.user_id, 'full_name', u.full_name,
+                                        'phone', u.phone, 'status', dp.status),
+           'documents', coalesce((
+             SELECT jsonb_agg(jsonb_build_object('id', d.id, 'document_type', d.document_type,
+                                                 'storage_path', d.storage_path, 'mime_type', d.mime_type,
+                                                 'uploaded_at', d.uploaded_at, 'is_verified', d.is_verified,
+                                                 'rejection_reason', d.rejection_reason)
+                              ORDER BY d.uploaded_at DESC, d.id DESC)
+               FROM driver_documents d WHERE d.vehicle_id = v.id), '[]'::jsonb),
+           'license', (
+             SELECT jsonb_build_object('id', d.id, 'storage_path', d.storage_path, 'mime_type', d.mime_type,
+                                       'uploaded_at', d.uploaded_at, 'is_verified', d.is_verified)
+               FROM driver_documents d
+              WHERE d.driver_id = v.driver_id AND d.document_type::text = 'drivers_license'
+              ORDER BY d.uploaded_at DESC, d.id DESC LIMIT 1),
+           'same_plate', coalesce((
+             SELECT jsonb_agg(jsonb_build_object('driver_id', o.driver_id, 'vehicle_id', o.id,
+                                                 'full_name', ou.full_name, 'review_status', o.review_status,
+                                                 'is_active', o.is_active, 'plate_confirmed', o.plate_key IS NOT NULL)
+                              ORDER BY o.created_at, o.id)
+               FROM vehicles o
+               JOIN driver_profiles od ON od.id = o.driver_id
+               JOIN users ou ON ou.id = od.user_id
+              WHERE v.has_plate AND o.has_plate AND o.removed_at IS NULL AND o.driver_id <> v.driver_id
+                AND public._plate_key(o.plate_number) = public._plate_key(v.plate_number)), '[]'::jsonb))
+    FROM vehicles v
+    JOIN driver_profiles dp ON dp.id = v.driver_id
+    JOIN users u ON u.id = dp.user_id
+   WHERE v.id = p_vehicle_id
+$fn$;
+REVOKE ALL ON FUNCTION public._vehicle_review_card(uuid) FROM PUBLIC, anon, authenticated;
+
+-- The version of a card: all of it, and every column of the vehicle, its documents and the license,
+-- shown or not. ops_vehicles hands it out with each card; ops_review_vehicle refuses a decision taken
+-- on another version (vehicle_changed). UTC, so the text of the timestamps does not depend on the
+-- session.
 CREATE OR REPLACE FUNCTION public._vehicle_review_token(p_vehicle_id uuid)
 RETURNS text
 LANGUAGE sql
@@ -932,19 +1024,13 @@ SET "TimeZone" TO 'UTC'
 AS $fn$
   -- 00740.
   SELECT md5(jsonb_build_object(
+           'card', public._vehicle_review_card(v.id),
            'vehicle', to_jsonb(v) - 'updated_at',
            'documents', coalesce((SELECT jsonb_agg(to_jsonb(d) ORDER BY d.id)
                                     FROM driver_documents d WHERE d.vehicle_id = v.id), '[]'::jsonb),
            'license', (SELECT to_jsonb(d) FROM driver_documents d
                         WHERE d.driver_id = v.driver_id AND d.document_type::text = 'drivers_license'
-                        ORDER BY d.uploaded_at DESC, d.id DESC LIMIT 1),
-           'same_plate', coalesce((SELECT jsonb_agg(jsonb_build_array(o.id, o.driver_id, o.review_status,
-                                                                      o.plate_key IS NOT NULL, o.removed_at IS NULL)
-                                                    ORDER BY o.id)
-                                     FROM vehicles o
-                                    WHERE v.has_plate AND o.has_plate AND o.driver_id <> v.driver_id
-                                      AND public._plate_key(o.plate_number) = public._plate_key(v.plate_number)),
-                                  '[]'::jsonb))::text)
+                        ORDER BY d.uploaded_at DESC, d.id DESC LIMIT 1))::text)
     FROM vehicles v WHERE v.id = p_vehicle_id
 $fn$;
 REVOKE ALL ON FUNCTION public._vehicle_review_token(uuid) FROM PUBLIC, anon, authenticated;
@@ -993,17 +1079,16 @@ BEGIN
   IF v_refusal IS NOT NULL THEN
     RETURN jsonb_build_object('error', v_refusal);
   END IF;
-  -- What the token reads holds still until this decision commits: the vehicle and the profile are
+  -- What the card shows holds still until this decision commits: the vehicle and the profile are
   -- locked above (a new document or license waits on them through its foreign keys); the documents
-  -- and licenses here (a verification or a rejection by another reviewer waits); and the plate (a
-  -- registration of the same plate in another account waits, vehicles_after_write).
+  -- and licenses here (a verification or a rejection by another reviewer waits); and the plate (what
+  -- another account does with a vehicle of the same plate waits, vehicles_after_write). Only the
+  -- people's names and phones are not locked: one changed in this instant is a change made after it.
   PERFORM 1 FROM driver_documents d
    WHERE d.vehicle_id = v_vehicle.id
       OR (d.driver_id = v_vehicle.driver_id AND d.document_type::text = 'drivers_license')
      FOR SHARE;
-  IF v_vehicle.has_plate AND NOT public._plate_is_placeholder(public._plate_key(v_vehicle.plate_number)) THEN
-    PERFORM pg_advisory_xact_lock(hashtextextended('vehicle_plate_online:' || public._plate_key(v_vehicle.plate_number), 0));
-  END IF;
+  PERFORM public._vehicle_plate_lock(CASE WHEN v_vehicle.has_plate THEN public._plate_key(v_vehicle.plate_number) END);
   IF public._vehicle_review_token(v_vehicle.id) IS DISTINCT FROM p_expected_token THEN
     RETURN jsonb_build_object('error', 'vehicle_changed', 'review_status', v_vehicle.review_status);
   END IF;
@@ -1114,52 +1199,13 @@ BEGIN
   RETURN jsonb_build_object('vehicles', coalesce((
     SELECT jsonb_agg(q.card ORDER BY q.k1, q.k2, q.k3)
       FROM (
-        SELECT jsonb_build_object(
-                 'id', v.id, 'driver_id', v.driver_id, 'type', v.type, 'make', v.make, 'model', v.model,
-                 'year', v.year, 'color', v.color, 'plate_number', v.plate_number, 'has_plate', v.has_plate,
-                 'capacity', v.capacity, 'photo_url', v.photo_url, 'accepts_cargo', v.accepts_cargo,
-                 'is_active', v.is_active, 'review_status', v.review_status,
-                 'review_reason', CASE WHEN v.review_status = 'rejected'
-                                       THEN (SELECT n.review_reason FROM vehicle_review_notes n WHERE n.vehicle_id = v.id) END,
-                 'reviewed_at', v.reviewed_at, 'removed_at', v.removed_at, 'created_at', v.created_at,
-                 'plate_confirmed', v.plate_key IS NOT NULL,
-                 'review_token', public._vehicle_review_token(v.id),
-                 'plate_to_confirm', v.review_status = 'approved' AND v.has_plate AND v.plate_key IS NULL
-                                     AND v.removed_at IS NULL
-                                     AND NOT public._plate_is_placeholder(public._plate_key(v.plate_number)),
-                 'driver', jsonb_build_object('id', dp.id, 'user_id', dp.user_id, 'full_name', u.full_name,
-                                              'phone', u.phone, 'status', dp.status, 'is_online', dp.is_online),
-                 'documents', coalesce((
-                   SELECT jsonb_agg(jsonb_build_object('id', d.id, 'document_type', d.document_type,
-                                                       'storage_path', d.storage_path, 'mime_type', d.mime_type,
-                                                       'uploaded_at', d.uploaded_at, 'is_verified', d.is_verified,
-                                                       'rejection_reason', d.rejection_reason)
-                                    ORDER BY d.uploaded_at DESC)
-                     FROM driver_documents d WHERE d.vehicle_id = v.id), '[]'::jsonb),
-                 'license', (
-                   SELECT jsonb_build_object('id', d.id, 'storage_path', d.storage_path, 'mime_type', d.mime_type,
-                                             'uploaded_at', d.uploaded_at, 'is_verified', d.is_verified)
-                     FROM driver_documents d
-                    WHERE d.driver_id = v.driver_id AND d.document_type::text = 'drivers_license'
-                    ORDER BY d.uploaded_at DESC, d.id DESC LIMIT 1),
-                 'same_plate', coalesce((
-                   SELECT jsonb_agg(jsonb_build_object('driver_id', o.driver_id, 'vehicle_id', o.id,
-                                                       'full_name', ou.full_name, 'review_status', o.review_status,
-                                                       'is_active', o.is_active, 'plate_confirmed', o.plate_key IS NOT NULL,
-                                                       'is_online', od.is_online)
-                                    ORDER BY o.created_at)
-                     FROM vehicles o
-                     JOIN driver_profiles od ON od.id = o.driver_id
-                     JOIN users ou ON ou.id = od.user_id
-                    WHERE v.has_plate AND o.has_plate AND o.removed_at IS NULL AND o.driver_id <> v.driver_id
-                      AND public._plate_key(o.plate_number) = public._plate_key(v.plate_number)), '[]'::jsonb)
-               ) AS card,
+        SELECT public._vehicle_review_card(v.id)
+               || jsonb_build_object('review_token', public._vehicle_review_token(v.id)) AS card,
                CASE WHEN p_driver_id IS NULL THEN 0 WHEN v.is_active THEN 0 WHEN v.removed_at IS NULL THEN 1 ELSE 2 END AS k1,
                CASE WHEN p_driver_id IS NULL THEN v.created_at END AS k2,
                CASE WHEN p_driver_id IS NOT NULL THEN -extract(epoch FROM v.created_at) END AS k3
           FROM vehicles v
           JOIN driver_profiles dp ON dp.id = v.driver_id
-          JOIN users u ON u.id = dp.user_id
          WHERE (p_driver_id IS NOT NULL AND v.driver_id = p_driver_id)
             OR (p_driver_id IS NULL AND v.removed_at IS NULL AND dp.status::text IN ('approved', 'suspended')
                 AND (v.review_status = 'pending'
@@ -1200,7 +1246,8 @@ BEGIN
     'public.tg_driver_documents_vehicle()', 'public.tg_driver_profiles_approve_vehicle()',
     'public._vehicle_online_check(uuid)', 'public.set_current_vehicle(uuid)', 'public.remove_my_vehicle(uuid)',
     'public.ops_review_vehicle(uuid,text,text,text)', 'public.ops_vehicles(uuid)',
-    'public._plate_online_elsewhere(text,uuid)', 'public._vehicle_review_token(uuid)'
+    'public._plate_online_elsewhere(text,uuid)', 'public._vehicle_plate_lock(text[])',
+    'public._vehicle_review_card(uuid)', 'public._vehicle_review_token(uuid)'
   ]::regprocedure[] LOOP
     v_def := pg_get_functiondef(v_fn);
     IF position(chr(13) IN v_def) > 0 THEN
@@ -1257,6 +1304,7 @@ BEGIN
                               'public._vehicle_plate_notice(uuid,uuid,text)', 'public.tg_vehicles_after_write()',
                               'public.tg_driver_documents_vehicle()', 'public.tg_driver_profiles_approve_vehicle()',
                               'public._vehicle_online_check(uuid)', 'public._plate_online_elsewhere(text,uuid)',
+                              'public._vehicle_plate_lock(text[])', 'public._vehicle_review_card(uuid)',
                               'public._vehicle_review_token(uuid)'] LOOP
     IF has_function_privilege('anon', v_fn, 'EXECUTE') OR has_function_privilege('authenticated', v_fn, 'EXECUTE') THEN
       RAISE EXCEPTION '00740: clients can execute %', v_fn;

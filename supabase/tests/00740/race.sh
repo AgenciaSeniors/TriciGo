@@ -11,8 +11,14 @@
 #   R5  another reviewer verifies a document of a vehicle while its review decides on the card loaded
 #       before: the decision waits and is refused as stale;
 #   R6  the controls: R1, R2 and R4 against a copy of the migration without the plate lock let both
-#       accounts online with the plate, and R5 without the documents' lock approves on the old card,
-#       so the results above come from the locks and not from the timing.
+#       accounts online with the plate, R7 confirms it, R8 decides on the old card, and R5 without the documents' lock approves on
+#       the old card, so the results come from the locks and not from the timing;
+#   R7  a driver is approved while another account registers the same plate: the approval waits and
+#       leaves the plate for a reviewer to confirm;
+#   R8  another account removes its vehicle of the same plate, or chooses another, while a review
+#       decides on the card loaded before: the decision waits and is refused as stale;
+#   R9  two accounts that share two vehicles swap them in opposite orders at the same instant: both
+#       swaps go through.
 #   supabase/tests/00740/race.sh supabase/migrations/00740_multi_vehicle_drivers.sql
 set -u
 export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
@@ -27,6 +33,8 @@ DIEGO_USER=a0000000-0000-4000-8000-000000000014; DIEGO=b0000000-0000-4000-8000-0
 DELIA_USER=a0000000-0000-4000-8000-000000000015; DELIA=b0000000-0000-4000-8000-000000000005
 DIEGO_CAR=c0000000-0000-4000-8000-000000000005; DELIA_CAR=c0000000-0000-4000-8000-000000000006
 OPERATOR=a0000000-0000-4000-8000-000000000002
+NEW_USER=a0000000-0000-4000-8000-000000000019; NEW_DRIVER=b0000000-0000-4000-8000-000000000009  # not approved yet
+NEW_MOTO=c0000000-0000-4000-8000-000000000202
 NEW_CAR=c0000000-0000-4000-8000-000000000201; NEW_PHOTO=e0000000-0000-4000-8000-000000000201; NEW_CIRC=e0000000-0000-4000-8000-000000000202
 as_user() {  # $1 user id, $2 SQL, run inside BEGIN ... COMMIT with that JWT subject
   echo "BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub', '$1', true); $2 COMMIT;"
@@ -96,6 +104,41 @@ race_document_review() {  # $1 migration: R5
   local out; out=$(db -c "$(as_user "$OPERATOR" "SELECT public.ops_review_vehicle('$NEW_CAR', 'approve', '$tok');")" 2>&1)
   wait "$a"; echo "$(db -c "SELECT review_status FROM public.vehicles WHERE id = '$NEW_CAR'")|${out//$'\n'/ }"
 }
+race_register_approve() {  # $1 migration: R7
+  fresh "$1"
+  db -c "$(as_user "$NEW_USER" "INSERT INTO public.vehicles (id, driver_id, type, plate_number) VALUES ('$NEW_MOTO', '$NEW_DRIVER', 'moto', 'K707070');")" >/dev/null     || { echo "could not register the moto"; exit 2; }
+  db -c "$(as_user "$DIEGO_USER" "INSERT INTO public.vehicles (id, driver_id, type, plate_number) VALUES ('$NEW_CAR', '$DIEGO', 'auto', 'K707070'); SELECT pg_sleep(3);")" >/dev/null 2>&1 &
+  local a=$!; sleep 1
+  local out; out=$(db -c "UPDATE public.driver_profiles SET status = 'approved' WHERE id = '$NEW_DRIVER';" 2>&1)
+  wait "$a"
+  echo "$(db -c "SELECT review_status || ':' || coalesce(plate_key, 'unconfirmed') FROM public.vehicles WHERE id = '$NEW_MOTO'")|$(db -c "SELECT count(*) FROM public.vehicles WHERE id = '$NEW_CAR'")|${out//$'
+'/ }"
+}
+race_other_account_review() {  # $1 migration, $2 SQL Delia runs: R8
+  fresh "$1"
+  db -c "$(as_user "$DELIA_USER" "INSERT INTO public.vehicles (id, driver_id, type, plate_number) VALUES ('$NEW_CAR', '$DELIA', 'moto', 'K808080');")" \
+     -c "UPDATE public.vehicles SET review_status = 'approved', plate_key = 'K808080' WHERE id = '$NEW_CAR';" >/dev/null || { echo "could not prepare R8"; exit 2; }
+  local tok; tok=$(db -c "SELECT public._vehicle_review_token('$DIEGO_CAR')")
+  db -c "$(as_user "$DELIA_USER" "$2 SELECT pg_sleep(3);")" >/dev/null 2>&1 &
+  local a=$!; sleep 1
+  local out; out=$(db -c "$(as_user "$ADMIN" "SELECT public.ops_review_vehicle('$DIEGO_CAR', 'approve', '$tok');")" 2>&1)
+  wait "$a"; echo "$(db -c "SELECT coalesce(plate_key, 'unconfirmed') FROM public.vehicles WHERE id = '$DIEGO_CAR'")|${out//$'\n'/ }"
+}
+race_opposite_swaps() {  # $1 migration: R9
+  fresh "$1"
+  # Both accounts have the auto A372819 and the moto K909090; Diego works with the auto, Delia with the moto.
+  db -c "$(as_user "$DIEGO_USER" "INSERT INTO public.vehicles (id, driver_id, type, plate_number) VALUES ('$NEW_CAR', '$DIEGO', 'moto', 'K909090');")" \
+     -c "$(as_user "$DELIA_USER" "INSERT INTO public.vehicles (id, driver_id, type, plate_number) VALUES ('$NEW_MOTO', '$DELIA', 'moto', 'K909090');")" \
+     -c "UPDATE public.vehicles SET review_status = 'approved' WHERE id IN ('$NEW_CAR', '$NEW_MOTO');" \
+     -c "$(as_user "$DELIA_USER" "SELECT public.set_current_vehicle('$NEW_MOTO');")" >/dev/null || { echo "could not prepare R9"; exit 2; }
+  # A pause between the two writes of a swap, so the swaps overlap.
+  db -c "CREATE FUNCTION public.zz_pause() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN PERFORM pg_sleep(2); RETURN NULL; END';
+         CREATE TRIGGER zz_pause AFTER UPDATE ON public.vehicles FOR EACH ROW WHEN (OLD.is_active AND NOT NEW.is_active) EXECUTE FUNCTION public.zz_pause();" >/dev/null
+  db -c "$(as_user "$DIEGO_USER" "SELECT public.set_current_vehicle('$NEW_CAR');")" >/dev/null 2>&1 &
+  local a=$!; sleep 1
+  db -c "$(as_user "$DELIA_USER" "SELECT public.set_current_vehicle('$DELIA_CAR');")" >/dev/null 2>&1
+  wait "$a"; db -c "SELECT count(*) FROM public.vehicles WHERE id IN ('$NEW_CAR', '$DELIA_CAR') AND is_active"
+}
 
 failed=0
 check() {  # $1 name, $2 result, $3 shell pattern the result must match
@@ -107,6 +150,11 @@ check "R3 going online in flight keeps the plate unconfirmed" "$(race_online_the
 res=$(race_confirm_confirm "$MIG")
 case "$res" in "1|"*vehicle_changed*|"1|"*plate_in_use_elsewhere*) echo "ok R4 two confirmations at once: one is effective" ;; *) echo "FAIL R4 two confirmations at once: one is effective: $res"; failed=1 ;; esac
 check "R5 a document verified during the decision makes it stale" "$(race_document_review "$MIG")" "pending|*vehicle_changed*"
+check "R7 a registration in flight keeps the plate of a driver being approved unconfirmed" "$(race_register_approve "$MIG")" "approved:unconfirmed|1|"
+REMOVE="SELECT public.remove_my_vehicle('$DELIA_CAR');"; CHOOSE="SELECT public.set_current_vehicle('$NEW_CAR');"
+check "R8 another account removing its vehicle during the decision makes it stale" "$(race_other_account_review "$MIG" "$REMOVE")" "unconfirmed|*vehicle_changed*"
+check "R8 another account choosing another vehicle during the decision makes it stale" "$(race_other_account_review "$MIG" "$CHOOSE")" "unconfirmed|*vehicle_changed*"
+check "R9 two accounts swapping the same two vehicles at once both go through" "$(race_opposite_swaps "$MIG")" "2"
 
 nolock="$(mktemp)"
 sed '/PERFORM pg_advisory_xact_lock(hashtextextended(.vehicle_plate_online:/d' "$MIG" > "$nolock"
@@ -115,6 +163,8 @@ else
   check "R6 without the plate lock, R1 lets both online" "$(race_online_online "$nolock")" "2|*"
   check "R6 without the plate lock, R2 lets both online" "$(race_confirm_then_online "$nolock")" "2|*"
   check "R6 without the plate lock, R4 confirms both" "$(race_confirm_confirm "$nolock")" "2|*"
+  check "R6 without the plate lock, R7 confirms the plate" "$(race_register_approve "$nolock")" "approved:K707070|1|"
+  check "R6 without the plate lock, R8 decides on the old card" "$(race_other_account_review "$nolock" "$CHOOSE")" "A372819|*success*"
 fi
 rm -f "$nolock"
 noshare="$(mktemp)"
@@ -124,5 +174,12 @@ else
   check "R6 without the documents' lock, R5 approves on the old card" "$(race_document_review "$noshare")" "approved|*success*"
 fi
 rm -f "$noshare"
+unordered="$(mktemp)"
+sed '/PERFORM public._vehicle_plate_lock(VARIADIC (/,/)));$/d' "$MIG" > "$unordered"
+if cmp -s "$MIG" "$unordered"; then echo "FAIL R6: the order edit changed nothing"; failed=1
+else
+  check "R6 without both plates locked in order, R9 loses a swap" "$(race_opposite_swaps "$unordered")" "1"
+fi
+rm -f "$unordered"
 "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1
 exit $failed

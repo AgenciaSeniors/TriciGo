@@ -5,9 +5,10 @@
 // (supabase/migrations/00740_multi_vehicle_drivers.sql). The panel reads them with ops_vehicles: the
 // review queue (vehicles in review, and approved ones whose plate is not confirmed, of approved or
 // suspended drivers) or every vehicle of one driver. Each card carries a review_token, and
-// ops_review_vehicle refuses a decision taken on another version of the card (vehicle_changed): the
-// vehicle, its documents, the driver's license or the other accounts with the plate changed since it
-// was loaded. Admins and operators only; the server checks the caller and logs each decision.
+// ops_review_vehicle refuses a decision taken on another version of the card (vehicle_changed):
+// anything it shows changed since it was loaded. It does not say who is online, which changes all the
+// time: a plate online in another account is checked when the decision is taken
+// (plate_in_use_elsewhere). Admins and operators only; the server checks the caller and logs each decision.
 // ============================================================
 
 import type { DocumentType, DriverStatus, VehicleReviewStatus, VehicleType } from '@tricigo/types';
@@ -26,7 +27,6 @@ export interface VehicleReviewDriver {
   full_name: string | null;
   phone: string | null;
   status: DriverStatus;
-  is_online: boolean;
 }
 
 /** A document attached to the vehicle: its photo, its circulación or its operating license. */
@@ -59,8 +59,6 @@ export interface VehicleSamePlate {
   /** It is the vehicle that account works with. */
   is_active: boolean;
   plate_confirmed: boolean;
-  /** That account is online now. */
-  is_online: boolean;
 }
 
 /** A vehicle as ops_vehicles shows it, with everything the review is bound to. */

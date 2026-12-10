@@ -34,7 +34,7 @@ function card(overrides: Partial<VehicleReviewCard> = {}): VehicleReviewCard {
     plate_confirmed: false,
     review_token: 'token-1',
     plate_to_confirm: false,
-    driver: { id: 'dp-1', user_id: 'u-1', full_name: 'Ana Pérez', phone: '+5355550199', status: 'approved', is_online: false },
+    driver: { id: 'dp-1', user_id: 'u-1', full_name: 'Ana Pérez', phone: '+5355550199', status: 'approved' },
     documents: [],
     license: null,
     same_plate: [],
