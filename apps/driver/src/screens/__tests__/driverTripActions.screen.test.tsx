@@ -1249,7 +1249,7 @@ describe('cross-review of the redesign, round 1', () => {
     expect(getPendingTripStep(DRIVER_ID)).toBeNull();
   });
 
-  const STEP_KEY = '@tricigo/pending-trip-step';
+  const STEP_KEY = `@tricigo/pending-trip-step:${DRIVER_ID}`;
   /** Controls the write of the pending step; every other key is stored as usual. */
   function controlStepWrite(mode: 'hold' | 'fail') {
     const original = AsyncStorage.setItem.bind(AsyncStorage);
@@ -1415,7 +1415,7 @@ describe('cross-review of the redesign, round 1', () => {
 
     // The process dies: only what is on the phone is left.
     __forgetPendingTripStepInMemory();
-    await loadPendingTripStep();
+    await loadPendingTripStep(DRIVER_ID);
     expect(getPendingTripStep(DRIVER_ID)?.id).toBe(id);
   });
 

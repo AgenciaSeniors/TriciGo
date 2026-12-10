@@ -4,6 +4,7 @@ import { isFinishAwaitingRider, playSound, triggerHaptic } from '@tricigo/utils'
 import i18next from 'i18next';
 import Toast from 'react-native-toast-message';
 import { useDriverRideStore } from '@/stores/ride.store';
+import { ownsTrip, tripOwner } from '@/stores/tripOwner';
 import { useDriverStore } from '@/stores/driver.store';
 import { withServerCompletion } from '@/utils/completedTrip';
 import { unbindBgLocationFromRide } from './useDriverRide';
@@ -70,7 +71,8 @@ export function useFinishRide() {
   const finishWith = useCallback(async (cashFallback: boolean, fromPoll = false) => {
     const local = useDriverRideStore.getState().activeTrip;
     const state = useDriverRideStore.getState();
-    if (!local || state.isDriverCanceling
+    const driverId = useDriverStore.getState().profile?.id;
+    if (!local || !driverId || state.isDriverCanceling
         || ['completed', 'canceled', 'disputed'].includes(local.status)) {
       // A queued tap that finds the ride already closed must not leave the buttons busy.
       if (!fromPoll && !inFlightRef.current) {
@@ -93,23 +95,18 @@ export function useFinishRide() {
       tapInFlightRef.current = true;
       setBusy(true);
     }
-    // What the screen had applied when the finish left: its answer, or the read-back, goes on
-    // screen only if it is newer (TG-96).
-    const ticket = useDriverRideStore.getState().tripTicket();
-    // Still this trip, and not the same ride back after the app cleared the screen: an answer from
-    // before says nothing about it.
-    const isCurrent = () => {
-      const store = useDriverRideStore.getState();
-      return mountedRef.current && store.activeTrip?.id === local.id && store.tripTicket().epoch === ticket.epoch;
-    };
+    // Who the finish is for, and what the screen had applied when it left: its answer, or the
+    // read-back, goes on screen only if it is newer (TG-96).
+    const owner = tripOwner(driverId, local.id, { kind: 'finish', n: state.beginAttempt('finish') });
+    const isCurrent = () => mountedRef.current && ownsTrip(owner);
     // The ride is completed on the server: from the RPC's answer, or from the read-back below.
     const showCompleted = (completed: typeof local) => {
-      useDriverRideStore.getState().applyServerTrip(completed, ticket, { partial: true });
+      useDriverRideStore.getState().applyServerTrip(completed, owner, { partial: true });
       const shown = useDriverRideStore.getState().activeTrip;
       // Something newer than this answer is on screen (it never moves the screen back).
       if (shown?.id !== local.id || shown.status !== 'completed') return;
       // Mirror normal completion: keep the on-shift heartbeat and send the receipt without blocking.
-      unbindBgLocationFromRide(useDriverStore.getState().profile?.id);
+      unbindBgLocationFromRide(driverId);
       notificationService.sendRideReceipt(local.id, local.customer_id)
         .catch((error: unknown) => console.warn('[Receipt] email failed:', error));
       triggerHaptic('success');
@@ -195,7 +192,7 @@ export function useFinishRide() {
           // checks the store's trip, not mountedRef: it brings the distance and duration
           // the server recorded (seen on the emulator: "0.0 km" without it).
           void rideService.getRideWithDriver(local.id).then((row) => {
-            if (useDriverRideStore.getState().activeTrip?.id !== local.id || !row?.completed_at) return;
+            if (!row?.completed_at || !ownsTrip(owner)) return;
             const current = useDriverRideStore.getState().activeTrip;
             if (current?.status !== 'completed') return;
             useDriverRideStore.getState().updateActiveTrip(withServerCompletion(current, {

@@ -103,6 +103,57 @@ out only in memory, and a process that died then lost it. Now:
   way an unsaved step goes out, and the app still saves it as soon as it can. If the app dies first, the
   screen shows the server's status after the restart and the driver taps again.
 
+**Round 3 (2026-12-10): B3 confirmed; one new P1 and three P2 with one cause.** A late write of the previous
+account's step deleted the step of the account signed in now (B1); a late "El pasajero ya llegó" closed the
+question of the next ride (R1); a late "Finalizar" unbound the next ride's GPS (R2, in master already); the
+poll cleared a ride given back between its two reads (R3, in master already). In the first three an async
+result was applied to whatever the app had by then, not to what it was started for; R3 is a result read and
+not used. Fixed with one mechanism instead of one check per path:
+
+- `apps/driver/src/stores/tripOwner.ts`. An action takes an owner before it waits (`tripOwner`: the account, the
+  ride with its stay on screen, the attempt number), and every result passes `ownsTrip(owner)` before it touches
+  or says anything. The loose checks (`tripLeft`, `isCurrent`'s own comparison, ids compared by hand) are gone.
+- The kept step is per account: key, queue of writes and state (`pendingTripStep.ts`).
+- What belongs to a ride leaves with it, whoever takes it off the screen (`rideLeft`), and whoever takes it off
+  unbinds its GPS.
+- The poll puts on screen the row of its second read when it shows the ride active for this driver.
+
+Every async completion of the trip actions, and where it passes `ownsTrip`:
+
+| Completion | Owner | Without the check, this test fails |
+|---|---|---|
+| Sync (`checkActive`): the active trip | account | none: see below |
+| Idle check (30 s): the active trip | account | none: see below |
+| Trip poll (5 s): the active trip, then the row of a trip that left | account, ride | none: see below |
+| Realtime of the ride (off today, BUG-277), from the sync and from the accept | account, ride | "a realtime change of a ride that left", "of the ride accepted here" |
+| Accept: answer | account, attempt | none: see below |
+| Accept: refusal; read-back | account, attempt | "an accept refused after another account", "an accept read back after" |
+| Step: the write of the kept step, in time | account, ride, attempt | "two taps whose writes are still running" |
+| Step: the write that finishes late; "Enviar ahora" | account, ride, attempt | none: see below |
+| Step: answer (landed, waiting for the passenger, far-pin) | account, ride, attempt | R1 and the table |
+| Step: refusal or no line; read-back | account, ride, attempt | the table; "a step read back after its ride left" |
+| Resend: the retried write | account, ride | none: see below |
+| "Finalizar": the distance; a failed attempt; the pause before the next | account, ride, attempt | "while the distance is read", "a last attempt that fails", "during the pause" |
+| "Finalizar": charged; queued offline; the minutes of waiting | account, ride, attempt | R2; "queued while another ride arrives"; "the minutes of waiting" |
+| "Terminar": answer, failure, read-back; the summary read later | account, ride, attempt | the table; "the summary read after the charge" |
+| Cancellation: done; already closed, verdict changed, failure | account, ride, attempt | the table |
+| Cancellation: the pause of offers | account | "the pause of a late cancellation" |
+
+"None": another rule drops the same result, so removing the check there changes nothing today. The sync, the idle
+check, the poll and the accept's answer end in the version gate, which has the epoch and the count of applied
+snapshots; a late write only starts the resend, which looks up its own account's step and compares it with the
+trip on screen. They keep the check so that no wait is an exception to remember. Each of the other lines, and each
+part of `ownsTrip` (account, epoch, ride, attempt: `tripOwner.test.ts`), was removed on its own and left a test red.
+
+Not through it, on purpose: the receipt of a charged ride (it is about that ride, whatever is on screen), the
+steps an older build queued and the offline queue's `ride.complete` (they only talk to the server; the poll
+shows the result), the vehicle for the accept's broadcast (now kept per account), and the summary's tip poll
+(it stops with its ride and only merges fields into the same ride).
+
+Thirty-one of the 49 tests of `lateTripResults.screen.test.tsx` fail on 12bcb97c: the four findings and 27 more
+cases of the same cause (a cancellation answered late took the next ride off the screen; "Finalizar" retried
+and queued a ride that had left).
+
 **Tests first.** The three round-5 cases (accept read-back over another ride, a home-screen resend
 freeing the trip screen's button, the app dying during a read-back) were written first and fail on
 788db5bb. The gate's rules have their own tests (`apps/driver/src/stores/__tests__/tripGate.test.ts`).

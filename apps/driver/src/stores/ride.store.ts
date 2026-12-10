@@ -29,6 +29,9 @@ export interface TripTicket {
  */
 export type ApplyOutcome = 'applied' | 'current' | 'stale';
 
+/** What a driver can start with a tap on a trip. Each kind counts its attempts (see stores/tripOwner). */
+export type TripActionKind = 'step' | 'finish' | 'cancel' | 'accept';
+
 interface DriverRideState {
   incomingRequests: TimestampedRide[];
   /** Rides refused this session, with the fare refused (see dismissRequest). */
@@ -58,11 +61,12 @@ interface DriverRideState {
   tripEpoch: number;
   isAdvancing: boolean;
   /**
-   * Which trip action holds the step button. Every mounted copy of the trip actions (the home
-   * screen and the trip screen each mount one) shares it, so only the action that took the
-   * button frees it (TG-96).
+   * The last attempt of each action. An earlier one has nothing left to say (stores/tripOwner).
+   * `step` is also who holds the step button: every mounted copy of the trip actions (the home
+   * screen and the trip screen each mount one) shares it, so only the attempt that took the button
+   * frees it (TG-96).
    */
-  advanceOwner: number;
+  attempts: Record<TripActionKind, number>;
   isDriverCanceling: boolean;
   /** 00537 far-pin override: set when arrived_at_destination was rejected with
    *  too_far_for_bypass (>500 m from a possibly mis-geocoded dropoff pin).
@@ -103,7 +107,9 @@ interface DriverRideState {
   applyServerTrip: (trip: Ride, ticket: TripTicket, opts?: { partial?: boolean }) => ApplyOutcome;
   /** An empty answer ("no active trip") is news only if nothing was applied or cleared while it travelled. */
   isFreshEmptyAnswer: (ticket: TripTicket) => boolean;
-  /** Takes the step button for one action; returns the action's token. */
+  /** Counts a new attempt of an action; returns its number. */
+  beginAttempt: (kind: TripActionKind) => number;
+  /** Takes the step button for one action; returns the attempt's number. */
   beginAdvance: () => number;
   /** Frees the step button, only if `token` still holds it. */
   endAdvance: (token: number) => void;
@@ -118,7 +124,7 @@ function versionOf(trip: Ride | null | undefined): number | null {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
 
-const DRIVER_ACTIVE_STATUSES: readonly string[] = [
+export const DRIVER_ACTIVE_STATUSES: readonly string[] = [
   'accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination',
 ];
 
@@ -146,6 +152,19 @@ function activeMark(current: number, trip: Ride | null | undefined): number {
   return v !== null && isActiveForDriver(trip) ? Math.max(current, v) : current;
 }
 
+/**
+ * What belongs to the ride on screen and leaves with it: the step button (an action still travelling
+ * must not hold the next ride's), the driver's cancellation and the far-pin question.
+ */
+function rideLeft(s: DriverRideState) {
+  return {
+    isAdvancing: false,
+    attempts: { ...s.attempts, step: s.attempts.step + 1 },
+    isDriverCanceling: false,
+    farPinPrompt: null,
+  };
+}
+
 export const useDriverRideStore = create<DriverRideState>((set, get) => ({
   incomingRequests: [],
   /** Offers the driver explicitly turned down this session. */
@@ -156,7 +175,7 @@ export const useDriverRideStore = create<DriverRideState>((set, get) => ({
   applySeq: 0,
   tripEpoch: 0,
   isAdvancing: false,
-  advanceOwner: 0,
+  attempts: { step: 0, finish: 0, cancel: 0, accept: 0 },
   isDriverCanceling: false,
   farPinPrompt: null,
 
@@ -266,6 +285,7 @@ export const useDriverRideStore = create<DriverRideState>((set, get) => ({
     tripIsPartial: false,
     applySeq: s.applySeq + 1,
     tripEpoch: activeTrip ? s.tripEpoch : s.tripEpoch + 1,
+    ...(s.activeTrip && s.activeTrip.id !== activeTrip?.id ? rideLeft(s) : {}),
   })),
 
   updateActiveTrip: (trip) => {
@@ -320,11 +340,7 @@ export const useDriverRideStore = create<DriverRideState>((set, get) => ({
       lastActiveVersion: activeMark(s.lastActiveVersion, trip),
       tripIsPartial: partial,
       applySeq: s.applySeq + 1,
-      // The step button and the far-pin question belong to the ride they were opened on: an action of
-      // the previous ride still travelling must not hold the button of this one.
-      ...(screen && screen.id !== trip.id
-        ? { isAdvancing: false, advanceOwner: s.advanceOwner + 1, farPinPrompt: null }
-        : {}),
+      ...(screen && screen.id !== trip.id ? rideLeft(s) : {}),
     });
     return 'applied';
   },
@@ -334,20 +350,26 @@ export const useDriverRideStore = create<DriverRideState>((set, get) => ({
     return ticket.epoch === s.tripEpoch && ticket.seq === s.applySeq;
   },
 
+  beginAttempt: (kind) => {
+    const { attempts } = get();
+    const n = attempts[kind] + 1;
+    set({ attempts: { ...attempts, [kind]: n } });
+    return n;
+  },
+
   beginAdvance: () => {
-    const token = get().advanceOwner + 1;
-    set({ advanceOwner: token, isAdvancing: true });
+    const token = get().beginAttempt('step');
+    set({ isAdvancing: true });
     return token;
   },
 
   endAdvance: (token) => {
-    if (get().advanceOwner !== token) return;
+    if (get().attempts.step !== token) return;
     set({ isAdvancing: false });
   },
 
   reset: () => set((s) => ({
     incomingRequests: [], activeTrip: null, tripEpoch: s.tripEpoch + 1,
-    lastActiveVersion: NO_VERSION_YET, tripIsPartial: false,
-    isAdvancing: false, advanceOwner: s.advanceOwner + 1, isDriverCanceling: false, farPinPrompt: null,
+    lastActiveVersion: NO_VERSION_YET, tripIsPartial: false, ...rideLeft(s),
   })),
 }));
