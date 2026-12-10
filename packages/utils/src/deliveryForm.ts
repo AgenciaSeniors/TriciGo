@@ -115,3 +115,43 @@ export function deliveryAmount(raw: string, kind: 'weight' | 'measure'): number 
   if (n === null || !(n > 0)) return undefined;
   return kind === 'measure' ? Math.ceil(n) : n;
 }
+
+/** The package fields createRide can name in DELIVERY_DETAILS_INVALID. */
+export type DeliveryDetailsTextField = 'package_description' | 'recipient_name' | 'special_instructions';
+
+/** Key and Spanish text of "this field is too long". The keys carry their
+ *  namespace, so any i18next `t` works (the web loads `rider` too). */
+const TOO_LONG_TEXT: Record<DeliveryDetailsTextField, { key: string; defaultValue: string }> = {
+  package_description: {
+    key: 'rider:delivery.description_too_long',
+    defaultValue: 'La descripción puede tener hasta {{max}} caracteres.',
+  },
+  recipient_name: {
+    key: 'rider:delivery.name_too_long',
+    defaultValue: 'El nombre puede tener hasta {{max}} caracteres.',
+  },
+  special_instructions: {
+    key: 'rider:delivery.instructions_too_long',
+    defaultValue: 'Las instrucciones especiales pueden tener hasta {{max}} caracteres.',
+  },
+};
+
+/**
+ * What the rider reads for createRide's DELIVERY_DETAILS_INVALID, in their
+ * language. The error's `details` carry `field` and `max` when a text is too
+ * long; anything else (another field, or the server's refusal, 00733) asks to
+ * check the package and the recipient. The error's own message is for logs.
+ */
+export function deliveryDetailsErrorText(
+  err: unknown,
+  t: (key: string, options?: Record<string, unknown>) => string,
+): string {
+  const { field, max } = (err as { details?: { field?: unknown; max?: unknown } } | null)?.details ?? {};
+  if (typeof field === 'string' && typeof max === 'number' && Object.prototype.hasOwnProperty.call(TOO_LONG_TEXT, field)) {
+    const { key, defaultValue } = TOO_LONG_TEXT[field as DeliveryDetailsTextField];
+    return t(key, { max, defaultValue });
+  }
+  return t('rider:delivery.details_invalid', {
+    defaultValue: 'No se pudieron guardar los datos del envío. Revisa el paquete y el destinatario.',
+  });
+}

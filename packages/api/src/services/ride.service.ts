@@ -79,22 +79,19 @@ interface PostgrestLikeError {
 
 type CargoDeliveryInput = NonNullable<CreateRideParams['delivery_details']>;
 
-/** A createRideSchema failure in the package details, as a sentence for the
- *  rider, or null when no package field failed. Too long names the field and
- *  its limit (the forms stop each field there); anything else is generic. */
-function deliveryValidationSentence(issues: unknown): string | null {
+/** The package field a createRideSchema failure is about, with its limit when
+ *  the text is too long, or null when no package field failed. The screens turn
+ *  it into a sentence in the rider's language (deliveryDetailsErrorText). */
+function deliveryValidationProblem(issues: unknown): { field: string | null; max: number | null } | null {
   if (!Array.isArray(issues)) return null;
   const issue = (issues as Array<{ path?: unknown[]; code?: string; maximum?: unknown }>)
     .find((i) => Array.isArray(i.path) && i.path[0] === 'delivery_details');
   if (!issue) return null;
   const field = issue.path?.[1];
-  const max = typeof issue.maximum === 'number' || typeof issue.maximum === 'bigint' ? String(issue.maximum) : null;
-  if (issue.code === 'too_big' && max) {
-    if (field === 'special_instructions') return `Las instrucciones especiales pueden tener hasta ${max} caracteres.`;
-    if (field === 'package_description') return `La descripción del paquete puede tener hasta ${max} caracteres.`;
-    if (field === 'recipient_name') return `El nombre del destinatario puede tener hasta ${max} caracteres.`;
-  }
-  return 'Revisa los datos del paquete y del destinatario.';
+  return {
+    field: typeof field === 'string' ? field : null,
+    max: issue.code === 'too_big' && issue.maximum != null ? Number(issue.maximum) : null,
+  };
 }
 
 /** The package details of a delivery, as createRide received them, in the
@@ -857,9 +854,14 @@ export const rideService = {
     } catch (err) {
       // A package field the API does not take (cross-review TG-117, R2): the
       // forms showed "Verifica origen y destino" for it. Name the field.
-      const sentence = err instanceof ValidationError ? deliveryValidationSentence(err.details?.issues) : null;
-      if (sentence) {
-        throw new AppError(sentence, 'DELIVERY_DETAILS_INVALID', 400, (err as AppError).details);
+      const problem = err instanceof ValidationError ? deliveryValidationProblem(err.details?.issues) : null;
+      if (problem) {
+        throw new AppError(
+          `createRide refused the delivery details: ${problem.field ?? 'unknown field'}`,
+          'DELIVERY_DETAILS_INVALID',
+          400,
+          { ...(err as AppError).details, ...problem },
+        );
       }
       throw err;
     }
@@ -992,14 +994,15 @@ export const rideService = {
     }
     if (error) {
       // The server refused the package details (00733): nothing was created.
-      // Its message is a sentence for the rider ("Revisa el paquete…"); a
-      // retryable failure (deadlock, lock, timeout) comes back unwrapped.
+      // It does not say which field, so the screens ask to check the package
+      // and the recipient, in the rider's language. A retryable failure
+      // (deadlock, lock, timeout) comes back unwrapped.
       if (error.details === 'delivery_details_invalid') {
         throw new AppError(
           error.message || 'delivery_details_invalid',
           'DELIVERY_DETAILS_INVALID',
           400,
-          { hint: error.hint ?? null },
+          { field: null, max: null, hint: error.hint ?? null },
         );
       }
       // A company that will not pay this ride (00625): the server's message is

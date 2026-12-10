@@ -31,7 +31,8 @@ Measured on prod on 2026-12-08 (read only): 18 deliveries ever, all 18 with thei
 - `createRide`: a cargo ride with `delivery_details` calls the function. If it is not deployed
   (`PGRST202`), the old two requests run, with the same cancel-on-failure; their errors are now
   `AppError` `DELIVERY_DETAILS_FAILED` / `DELIVERY_DETAILS_ORPHANED`. A package the function
-  refuses is `DELIVERY_DETAILS_INVALID`, shown with the server's sentence. A missing category
+  refuses is `DELIVERY_DETAILS_INVALID`; the screens build its text in the rider's language
+  (`deliveryDetailsErrorText`). A missing category
   stays NULL (every vehicle matches), as the rider app stored it before.
 - `deliveryDetailsRow` (delivery.service): one shape for the row, used by both paths.
 - App (`useRide`) and web (`/book`): pass `delivery_details` inside `createRide` instead of a
@@ -63,6 +64,11 @@ Measured on prod on 2026-12-08 (read only): 18 deliveries ever, all 18 with thei
   (`DELIVERY_DETAILS_INVALID`). The R2 tests in `ride.test.ts`, `bookRide.screen.test.tsx` and
   web `bookDelivery.screen.test.tsx` fail on 8d24c4c7; `deliveryLimits.test.ts` keeps the schema
   limits equal to the form constants.
+- After the v3 review (its R1): those errors were Spanish in every language. `createRide` now gives
+  the field and its limit (`details.field`, `details.max`) and the three callers (useRide, the home
+  screen's web branch, /book) translate it with `deliveryDetailsErrorText`. The toasts around it
+  (title, details not saved, ride left active) had no en/pt text either and got it. The tests switch
+  the app and /book to English and Portuguese; they fail on 67afcd13.
 - After round 1 of the cross-review (R1): with round 1's `ride.service.ts` the stop tests in
   `createRideLostAnswer.test.ts` and `ride.test.ts` fail (the offer carried 2000 CUP and 0 stops
   instead of 2500 and 1); with the fix they pass.
@@ -71,7 +77,7 @@ Measured on prod on 2026-12-08 (read only): 18 deliveries ever, all 18 with thei
   fallback.
 - `apps/client`: `bookRide.screen.test.tsx` books a delivery from the home screen and checks one
   `create_ride_with_delivery` request with the package fields (no category stays NULL); a refused
-  package shows the server's sentence and creates nothing. Fails on master.
+  package says what to check and creates nothing. Fails on master.
 - `apps/web`: `bookDelivery.screen.test.tsx`, the same two cases on `/book`. Fails on master.
 - Types, tests and lint per project: api, client, web.
 
