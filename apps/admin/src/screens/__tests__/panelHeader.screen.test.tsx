@@ -262,6 +262,31 @@ describe('header: the support shift switch reads as a switch', () => {
     expect((sw.textContent ?? '').trim()).toBe(admin('ride_assist.shift_label'));
     expect(sw.getAttribute('aria-label')!.toLowerCase()).toContain(admin('ride_assist.shift_label').toLowerCase());
   });
+
+  it('shows its words on a phone too, off and on', async () => {
+    panel.role = 'admin';
+    await renderAt('/');
+    const sw = await waitFor(() => {
+      const el = header().querySelector<HTMLElement>('[role="switch"]');
+      if (!el) throw new Error('no shift switch yet');
+      return el;
+    });
+    // textContent also counts hidden text, and the tests load no CSS: look for the classes that hide it.
+    const hiding = (words: string) => {
+      const label = [...sw.querySelectorAll<HTMLElement>('span')].find((el) => el.textContent?.trim() === words);
+      if (!label) throw new Error(`no label «${words}»`);
+      const found: string[] = [];
+      for (let el: HTMLElement | null = label; el && el !== header(); el = el.parentElement) {
+        found.push(...[...el.classList].filter((c) => /^(max-\w+:)?(hidden|invisible|sr-only)$/.test(c)));
+      }
+      return found;
+    };
+
+    expect(hiding(admin('ride_assist.shift_label_off'))).toEqual([]);
+    await press(sw);
+    await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('true'));
+    expect(hiding(admin('ride_assist.shift_label'))).toEqual([]);
+  });
 });
 
 describe('menu: one distinct, accurate name per entry', () => {

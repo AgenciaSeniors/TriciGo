@@ -221,7 +221,8 @@ export function SupportShiftSwitch() {
             {/* eslint-disable-next-line tricigo/require-dark-variant -- the knob is white on both track colors, in both themes */}
             <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${on ? 'left-[18px]' : 'left-0.5'}`} />
           </span>
-          <span className={`hidden text-[12px] font-semibold sm:inline ${on ? 'text-green-700 dark:text-green-400' : 'text-ink-muted'}`}>
+          {/* On a phone the words take two short lines, so that the header's buttons still fit in one row. */}
+          <span className={`max-w-[4rem] text-left text-[11px] font-semibold leading-tight sm:max-w-none sm:text-[12px] ${on ? 'text-green-700 dark:text-green-400' : 'text-ink-muted'}`}>
             {on
               ? t('ride_assist.shift_label', { defaultValue: 'En turno' })
               : t('ride_assist.shift_label_off', { defaultValue: 'Ponerme en turno' })}
