@@ -12,8 +12,9 @@
 
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getByText, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getByText, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { reverseGeocodeStructured } from '@tricigo/utils';
 import { AddressSearchInput } from '@/components/AddressSearchInput';
 
 const RIDER = {
@@ -34,6 +35,16 @@ const LINEA_Y_G = {
   cross_streets: ['Avenida de los Presidentes (Calle G)', 'Avenida de los Presidentes'],
   municipality: 'Plaza de la Revolución',
 };
+
+/**
+ * Wait until the box has had its answer for the street line of a point: the
+ * same lookup, asked after it, ends after it (they share one queue). Waiting a
+ * fixed time passed on the old code too, because the line came later.
+ */
+async function streetLineArrived(latitude: number, longitude: number): Promise<void> {
+  expect((await reverseGeocodeStructured(latitude, longitude))?.street).toBeTruthy();
+  await flush();
+}
 
 let backend: FakeSupabase;
 
@@ -303,7 +314,7 @@ describe('cross-review round 5 (TG-105)', () => {
     });
     await waitFor(() => getByText('Recientes'));
     await press(getByText('23 No. 1206 e/ 12 y 14, Vedado'));
-    await new Promise((r) => setTimeout(r, 500));
+    await streetLineArrived(23.1282, -82.3989);
     expect(onSelect.mock.calls.map((c) => c[0])).toEqual(['23 No. 1206 e/ 12 y 14, Vedado']);
   }, 20000);
 
@@ -368,7 +379,7 @@ describe('cross-review round 6 (TG-105): what the rider picked only grows', () =
     });
     await waitFor(() => getByText('Recientes'));
     await press(getByText(label));
-    await new Promise((r) => setTimeout(r, 500));
+    await streetLineArrived(23.1395, -82.383);
     expect(onSelect.mock.calls.map((c) => c[0])).toEqual([label]);
   }, 20000);
 
