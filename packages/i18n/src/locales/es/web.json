@@ -39,7 +39,7 @@
     "not_charged": "El pago no se completó y no se cobró. Puedes intentarlo de nuevo. Si tu banco muestra el cargo, escribe a soporte@tricigo.com antes de pagar otra vez.",
     "refunded": "Este pago se devolvió a la tarjeta.",
     "from_abroad": "Para familiares fuera de Cuba",
-    "from_abroad_note": "En esta página no se puede pagar desde Cuba. Si estás en Cuba, recarga desde la app TriciGo.",
+    "from_abroad_note": "Desde Cuba no se puede pagar con tarjeta. Si estás en Cuba, comparte esta página con un familiar que esté en el exterior.",
     "amount_range": "De {{min}} a {{max}} USD. La comisión es del {{pct}} % (mínimo {{feeMin}} USD) y se suma al pago.",
     "amount_placeholder": "Ej.: 50",
     "phone_placeholder": "Ej.: 5 1234567",

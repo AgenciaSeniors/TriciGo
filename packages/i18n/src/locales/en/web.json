@@ -39,7 +39,7 @@
     "not_charged": "The payment wasn't completed and you weren't charged. You can try again. If your bank shows the charge, write to soporte@tricigo.com before paying again.",
     "refunded": "This payment was refunded to the card.",
     "from_abroad": "For family outside Cuba",
-    "from_abroad_note": "You can't pay on this page from Cuba. If you're in Cuba, top up from the TriciGo app.",
+    "from_abroad_note": "Card payments don't work from Cuba. If you're in Cuba, share this page with a relative abroad.",
     "amount_range": "From {{min}} to {{max}} USD. The fee is {{pct}}% (minimum {{feeMin}} USD) and is added to the payment.",
     "amount_placeholder": "E.g. 50",
     "phone_placeholder": "E.g. 5 1234567",

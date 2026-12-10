@@ -162,7 +162,7 @@ describe('/recargar', () => {
   it('says who it is for, the limits, the fee and who takes the payment before typing', async () => {
     await open();
     expect(screenText()).toContain('Para familiares fuera de Cuba');
-    expect(screenText()).toContain('Si estás en Cuba, recarga desde la app TriciGo.');
+    expect(screenText()).toContain('Desde Cuba no se puede pagar con tarjeta. Si estás en Cuba, comparte esta página con un familiar');
     expect(screenText()).toContain('De 20 a 500 USD. La comisión es del 3 % (mínimo 0.50 USD) y se suma al pago.');
     expect(screenText()).toMatch(/NETOPIA Payments, con tarjeta de crédito o débito Visa o Mastercard/);
     expect(amount().placeholder).toBe('Ej.: 50');
