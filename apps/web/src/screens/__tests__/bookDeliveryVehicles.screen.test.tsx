@@ -106,8 +106,12 @@ describe('web /book, the bicycle', () => {
   it.each([['true', false], [false, true]])('is shown when open to everyone or for a test account', async (everyone, testAccount) => {
     bicycleOpenTo(everyone, testAccount);
     await renderScreen(BookPage);
-    const bicycle = await waitFor(() => vehicleButton('Bicicleta'), WAIT_MS);
-    await press(bicycle);
+    await waitFor(() => vehicleButton('Bicicleta'), WAIT_MS);
+    // Without a weight a bicycle cannot be chosen: the 15 kg limit needs one.
+    expect(isDisabled(vehicleButton('Bicicleta'))).toBe(true);
+    await typeInto(getField('0.5'), '5');
+    await waitFor(() => expect(isDisabled(vehicleButton('Bicicleta'))).toBe(false), WAIT_MS);
+    await press(vehicleButton('Bicicleta'));
     expect(vehicleButton('Bicicleta').getAttribute('aria-pressed')).toBe('true');
     await typeInto(getField('0.5'), '16');
     await waitFor(() => expect(isDisabled(vehicleButton('Bicicleta'))).toBe(true), WAIT_MS);

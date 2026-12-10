@@ -91,7 +91,7 @@ SELECT pg_temp.is('T18 closed: a real account is refused', pg_temp.ride(1, 'carg
 SELECT pg_temp.is('T19 closed: a test account can order', pg_temp.ride(2, 'cargo', '5'), 'ok');
 SELECT pg_temp.is('T20 15 kg', pg_temp.ride(2, 'cargo', '15'), 'ok');
 SELECT pg_temp.is('T21 15.1 kg is refused', pg_temp.ride(2, 'cargo', '15.1'), 'bicycle_weight_limit');
-SELECT pg_temp.is('T22 a package without a weight', pg_temp.ride(2, 'cargo', 'NULL'), 'ok');
+SELECT pg_temp.is('T22 a package without a weight is refused', pg_temp.ride(2, 'cargo', 'NULL'), 'bicycle_weight_required');
 SELECT pg_temp.is('T23 a ride without its package is refused at commit', pg_temp.ride(2, 'cargo', NULL), 'bicycle_needs_package');
 SELECT pg_temp.is('T24 raising the weight later is refused',
   pg_temp.ride(2, 'cargo', '5') || '; UPDATE public.delivery_details SET estimated_weight_kg = 16', 'bicycle_weight_limit');

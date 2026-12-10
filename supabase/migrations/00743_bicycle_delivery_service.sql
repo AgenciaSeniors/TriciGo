@@ -284,7 +284,16 @@ CREATE OR REPLACE FUNCTION public.tg_delivery_details_bicycle_weight()
  SET search_path TO 'public', 'pg_catalog'
 AS $function$
 BEGIN
-  IF EXISTS (SELECT 1 FROM public.rides r WHERE r.id = NEW.ride_id AND r.service_type = 'bicicleta_envio') THEN
+  IF NOT EXISTS (SELECT 1 FROM public.rides r WHERE r.id = NEW.ride_id AND r.service_type = 'bicicleta_envio') THEN
+    RETURN NEW;
+  END IF;
+  -- Without a weight the 15 kg limit would mean nothing.
+  IF NEW.estimated_weight_kg IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001',
+      MESSAGE = 'Para enviar en bicicleta, indica el peso del paquete.',
+      DETAIL = 'bicycle_weight_required';
+  END IF;
+  IF NEW.estimated_weight_kg > 15 THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001',
       MESSAGE = 'Una bicicleta lleva hasta 15 kg. Elige otro vehículo para este paquete.',
       DETAIL = 'bicycle_weight_limit';
@@ -295,7 +304,8 @@ $function$;
 
 CREATE OR REPLACE TRIGGER delivery_details_bicycle_weight
   BEFORE INSERT OR UPDATE OF ride_id, estimated_weight_kg ON public.delivery_details
-  FOR EACH ROW WHEN (NEW.estimated_weight_kg > 15) EXECUTE FUNCTION public.tg_delivery_details_bicycle_weight();
+  FOR EACH ROW WHEN (NEW.estimated_weight_kg IS NULL OR NEW.estimated_weight_kg > 15)
+  EXECUTE FUNCTION public.tg_delivery_details_bicycle_weight();
 
 REVOKE ALL ON FUNCTION public.tg_rides_bicycle_guard(), public.tg_rides_bicycle_package(),
   public.tg_delivery_details_bicycle_weight() FROM PUBLIC, anon, authenticated;

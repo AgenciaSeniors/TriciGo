@@ -161,6 +161,10 @@ export function deliveryVehicleOptions(
 ): DeliveryVehicleOption[] {
   const types: readonly VehicleType[] = includeBicycle ? ['bicicleta', ...DELIVERY_VEHICLE_TYPES] : DELIVERY_VEHICLE_TYPES;
   return types.map((type) => {
+    // The server refuses a bicycle delivery without a weight (00743): the limit needs one.
+    if (type === 'bicicleta' && !pkg.weightKg) {
+      return { type, compatibility: { compatible: false, reason: 'weight_required' } };
+    }
     if (type === 'bicicleta' && exceeds(pkg.weightKg, BICYCLE_MAX_WEIGHT_KG)) {
       return { type, compatibility: { compatible: false, reason: 'exceeds_weight' } };
     }
@@ -193,5 +197,6 @@ export const INCOMPATIBILITY_REASON_LABELS: Record<string, { es: string; en: str
   exceeds_length: { es: 'Excede largo máximo', en: 'Exceeds max length', pt: 'Excede comprimento máximo' },
   exceeds_width: { es: 'Excede ancho máximo', en: 'Exceeds max width', pt: 'Excede largura máxima' },
   exceeds_height: { es: 'Excede alto máximo', en: 'Exceeds max height', pt: 'Excede altura máxima' },
+  weight_required: { es: 'Indica el peso del paquete', en: 'Enter the package weight', pt: 'Informe o peso do pacote' },
   category_not_accepted: { es: 'Categoría no aceptada', en: 'Category not accepted', pt: 'Categoria não aceita' },
 };

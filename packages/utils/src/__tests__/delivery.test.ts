@@ -205,8 +205,15 @@ describe('deliveryVehicleOptions', () => {
     }
   });
 
+  it('asks for the weight before it offers a bicycle', () => {
+    for (const list of [null, [caps('bicicleta', { maxWeightKg: 15 })]]) {
+      expect(deliveryVehicleOptions(list, {}, { includeBicycle: true })[0]!.compatibility)
+        .toEqual({ compatible: false, reason: 'weight_required' });
+    }
+  });
+
   it('keeps a bicycle delivery to bicycles', () => {
-    const options = deliveryVehicleOptions([caps('moto')], {}, { includeBicycle: true });
+    const options = deliveryVehicleOptions([caps('moto')], { weightKg: 2 }, { includeBicycle: true });
     expect(options.find((o) => o.type === 'bicicleta')!.compatibility).toEqual({ compatible: false, reason: 'no_vehicles_available' });
   });
 

@@ -155,16 +155,19 @@ describe('a delivery by bicycle', () => {
   it('is offered to a test account before everyone else', async () => {
     bicycleOpenTo({ everyone: false, testAccount: true });
     await openDeliveryToHotelNacional();
+    // Without a weight it says so: the 15 kg limit needs one.
+    await waitFor(() => expect(isDisabled(getButton(/^Bicicleta —/))).toBe(true), WAIT_MS);
+    await fill({ weight: '5' });
     await waitFor(() => getButton(/^Bicicleta$/), WAIT_MS);
   }, 30000);
 
   it('is booked as a delivery at its own price, and never offered for a ride', async () => {
     bicycleOpenTo({ everyone: 'true', testAccount: false });
     await openDeliveryToHotelNacional();
+    await fill({ description: 'Una caja', name: 'Ana Pérez', phone: '52223344', weight: '5' });
     // One button, inside the delivery form: the list of rides has none.
     await press(await waitFor(() => getButton(/^Bicicleta$/), WAIT_MS));
     expect(queryAllButtons(/^Bicicleta/)).toHaveLength(1);
-    await fill({ description: 'Una caja', name: 'Ana Pérez', phone: '52223344', weight: '5' });
 
     const request = await waitFor(() => {
       const button = requestButton();
@@ -185,6 +188,7 @@ describe('a delivery by bicycle', () => {
   it('does not take more than 15 kg', async () => {
     bicycleOpenTo({ everyone: true, testAccount: false });
     await openDeliveryToHotelNacional();
+    await fill({ weight: '5' });
     await waitFor(() => getButton(/^Bicicleta$/), WAIT_MS);
     await fill({ weight: '16' });
     await waitFor(() => expect(isDisabled(getButton(/^Bicicleta —/))).toBe(true), WAIT_MS);
