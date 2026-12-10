@@ -20,7 +20,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
-import type { GeoPoint } from '@tricigo/utils';
+import { logger, type GeoPoint } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { RideActiveView } from '@/components/RideActiveView';
@@ -61,8 +61,11 @@ vi.mock('@tricigo/utils', async (importOriginal) => {
   return {
     ...real,
     fetchRoute: async (from: { lat: number; lng: number }, to: { lat: number; lng: number }) => {
+      // Recorded when asked, not when it answers: the calls stay in the order
+      // the screen made them, whatever answers last.
+      const route = router.route([from, to]);
       await new Promise((resolve) => setTimeout(resolve, 150));
-      return router.route([from, to]);
+      return route;
     },
     fetchMultiStopRoute: async (points: Array<{ lat: number; lng: number }>) => router.route(points),
   };
@@ -262,5 +265,19 @@ describe('the ride in progress with stops', () => {
     await waitFor(() => expect(screenText()).toContain('~22 min'), 3000);
     // There is no room for a fourth stop.
     expect(screenText()).not.toContain('Agregar parada');
+  }, 15_000);
+
+  it('a stop without coordinates is left out, not every stop, and the failure is logged', async () => {
+    const warn = vi.spyOn(logger, 'warn');
+    const broken = { ...stopRow(1, 'Plaza de la Catedral, Empedrado', CATEDRAL), latitude: null, longitude: null };
+    await startTrip([broken as never, stopRow(2, 'Plaza de la Revolución', PLAZA_REVOLUCION)]);
+
+    await waitFor(() => expect(screenText()).toContain('Plaza de la Revolución'), 3000);
+    expect(screenText()).not.toContain('Plaza de la Catedral');
+    expect(mapStops()).toBe('1');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('stop'), expect.objectContaining({ rideId: RIDE_ID }));
+    // The log names the ride, never the address.
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('Catedral');
+    warn.mockRestore();
   }, 15_000);
 });

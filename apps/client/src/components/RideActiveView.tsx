@@ -443,6 +443,16 @@ export function RideActiveView() {
         // latitude/longitude fields — the `as typeof waypoints` cast
         // was unsound and downstream `wp.latitude` reads were landing
         // on `undefined` at runtime. Flatten the shape explicitly.
+        .then((wps) => {
+          // TG-87: a stop without coordinates is left out and logged, not
+          // the whole list (an empty catch hid every stop for months).
+          const placed = wps.filter((wp) => wp.location
+            && Number.isFinite(wp.location.latitude) && Number.isFinite(wp.location.longitude));
+          if (placed.length < wps.length) {
+            logger.warn('[RideActiveView] stop without coordinates left out', { rideId, dropped: wps.length - placed.length });
+          }
+          return placed;
+        })
         .then((wps) => setWaypoints(wps.map((wp) => ({
           id: wp.id,
           address: wp.address,
@@ -452,7 +462,7 @@ export function RideActiveView() {
           arrived_at: wp.arrived_at ?? null,
           departed_at: wp.departed_at ?? null,
         }))))
-        .catch(() => {});
+        .catch((err) => logger.warn('[RideActiveView] stops failed to load', { rideId, error: String(err) }));
     };
     refetch();
 
