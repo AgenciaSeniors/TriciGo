@@ -105,7 +105,8 @@ export {
   isZoneLevelResult,
   ZONE_LEVEL_CATEGORIES,
   mergeNearbyAddressRows,
-  cornerKey,
+  withoutCornerRepeats,
+  isRepeatedSearchRow,
   ADDRESS_MERGE_RADIUS_M,
   SAME_CORNER_RADIUS_M,
   usableStoredAddress,
@@ -120,6 +121,8 @@ export {
   isCubanPlaceName,
   isPlusCode,
   isCoordinateText,
+  isNearText,
+  nearText,
   addressLostItsStreet,
   streetIdentityKeys,
   isSameStreetName,
@@ -204,7 +207,7 @@ export function getInitials(name: string): string {
 export { CUBAN_CITY_PACKS } from './mapboxOffline';
 export type { SearchBoxResult, TricigoCategory } from './geo';
 export type { CubanParsed, CornerParsed } from './geo';
-export { bareStreetName } from './geo';
+export { bareStreetName, mayNameSamePlace, namesDifferentAddresses, numberedAddress, pointAddressText, repeatsAddress } from './geo';
 export { jitterLocation } from './geo';
 export { searchAddressSearchBox, searchOverpassPOI, searchPoisSupabase, searchStreetsSupabase, computeSpecificity, tricigoCategoryEmoji, mapExternalCategoryToTricigo, enrichWithCrossStreets, isGenericStreetAddress, isPlaceholderAddress, lookupIntersectionPoint, parseCubanAddress, suggestCrossStreetsSupabase } from './geo';
 export { coverScale, cropOffsetBounds, clampCropOffset, computeCropRect, computeDisplayRect } from './imageCrop';

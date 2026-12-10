@@ -11,8 +11,8 @@
 // the ranking + label + constants layer on top.
 // ============================================================
 
-import { haversineDistance, searchOriginInCuba, computeSpecificity, tricigoCategoryEmoji, isGenericStreetAddress, isSameSearchPlace, parseCornerQuery, parseCubanAddress, findNearestPreset, type SearchBoxResult } from './geo';
-import { addressLostItsStreet, cleanStoredAddress, streetIdentityKeys } from './addressText';
+import { haversineDistance, searchOriginInCuba, computeSpecificity, tricigoCategoryEmoji, isGenericStreetAddress, isSameSearchPlace, mayNameSamePlace, namesCorner, parseCornerQuery, parseCubanAddress, pointAddressText, repeatsAddress, type SearchBoxResult } from './geo';
+import { addressLostItsStreet, cleanStoredAddress } from './addressText';
 import { HAVANA_RIDER_NEIGHBOURHOODS } from './cubanPlaceNames';
 import { stripAccents, fuzzyMatch } from './fuzzyMatch';
 import { CUBA_PROVINCES, CUBA_MUNICIPALITIES } from './cuba-geo';
@@ -635,67 +635,85 @@ export const ADDRESS_MERGE_RADIUS_M = 50;
 /** Radius within which two rows of the same corner, by name, are one corner. */
 export const SAME_CORNER_RADIUS_M = 250;
 
-/**
- * The streets of a corner or block label, normalised and sorted, so "23 y 12",
- * "Calle 12 y Calle 23" and "12 esq. 23" share a key. Null when the label is
- * not a corner or a block.
- */
-export function cornerKey(label: string | null | undefined): string | null {
-  const head = headOf(label);
-  if (!head) return null;
-  const block = parseCubanAddress(head);
-  const streets: string[] = [];
-  if (block) {
-    streets.push(block.main, block.cross1);
-    if (block.cross2) streets.push(block.cross2);
-  } else {
-    const corner = parseCornerQuery(head);
-    if (!corner) return null;
-    streets.push(corner.main, corner.cross1);
-  }
-  const keys = streets.map((st) => streetIdentityKeys(st)[0] ?? '').filter(Boolean);
-  if (keys.length < 2) return null;
-  return [...new Set(keys)].sort().join('|');
+/** A row of a search list, as far as telling repeated rows apart needs it. */
+interface ListRow {
+  address: string;
+  displayName?: string | null;
+  category?: string | null;
+  latitude: number;
+  longitude: number;
+}
+
+const metersBetween = (a: ListRow | SearchRowLike, b: ListRow | SearchRowLike) => haversineDistance(
+  { latitude: a.latitude, longitude: a.longitude },
+  { latitude: b.latitude, longitude: b.longitude },
+);
+
+/** A row without a venue name of its own: `displayName` missing or equal to `address`. */
+function hasNoNameOfItsOwn(row: ListRow): boolean {
+  return !row.displayName || row.displayName.trim().toLowerCase() === row.address.trim().toLowerCase();
 }
 
 /**
  * Collapse rows that name the same spot (TG-105: "la misma esquina tres
- * veces"). Only ADDRESS rows are merged: a row without a venue name of its own
- * (`displayName` missing or equal to `address`). Two venues on the same corner
- * stay apart, and so do a venue and the corner it stands on. An address row is
- * a duplicate of an earlier kept one when they are within
- * `ADDRESS_MERGE_RADIUS_M`, or when both name the same corner or block
- * (`cornerKey`) within `SAME_CORNER_RADIUS_M`. The first row wins: callers pass
- * the list already ranked. Rows without finite coordinates are kept as they are.
+ * veces"). Only ADDRESS rows are merged: a row without a venue name of its
+ * own. Two venues on the same corner stay apart, and so do a venue and the
+ * corner it stands on. Being close is never enough (cross-review round 5):
+ * an address row goes only when it names nothing an earlier kept one does not
+ * (`repeatsAddress`) and is within `ADDRESS_MERGE_RADIUS_M` of it, or within
+ * `SAME_CORNER_RADIUS_M` when it names the same corner or block. "Calle 23
+ * #100" and "Calle 23 #110" both stay, 11 m apart. The first row wins: callers
+ * pass the list already ranked. Rows without finite coordinates are kept as
+ * they are.
  */
-export function mergeNearbyAddressRows<T extends {
-  address: string;
-  displayName?: string | null;
-  latitude: number;
-  longitude: number;
-}>(rows: ReadonlyArray<T>): T[] {
+export function mergeNearbyAddressRows<T extends ListRow>(rows: ReadonlyArray<T>): T[] {
   const kept: T[] = [];
-  const keptAddresses: Array<{ row: T; key: string | null }> = [];
+  const keptAddresses: T[] = [];
   for (const row of rows) {
-    const isAddress = !row.displayName || row.displayName.trim().toLowerCase() === row.address.trim().toLowerCase();
-    if (!isAddress || !Number.isFinite(row.latitude) || !Number.isFinite(row.longitude)) {
+    if (!hasNoNameOfItsOwn(row) || !Number.isFinite(row.latitude) || !Number.isFinite(row.longitude)) {
       kept.push(row);
       continue;
     }
-    const key = cornerKey(row.address);
-    const duplicate = keptAddresses.some((k) => {
-      const meters = haversineDistance(
-        { latitude: k.row.latitude, longitude: k.row.longitude },
-        { latitude: row.latitude, longitude: row.longitude },
-      );
-      if (meters <= ADDRESS_MERGE_RADIUS_M) return true;
-      return key !== null && k.key === key && meters <= SAME_CORNER_RADIUS_M;
-    });
-    if (duplicate) continue;
+    const radius = namesCorner(row.address) ? SAME_CORNER_RADIUS_M : ADDRESS_MERGE_RADIUS_M;
+    if (keptAddresses.some((k) => metersBetween(k, row) <= radius && repeatsAddress(row.address, k.address))) continue;
     kept.push(row);
-    keptAddresses.push({ row, key });
+    keptAddresses.push(row);
   }
   return kept;
+}
+
+/**
+ * The rows that still have something to say once the corner the rider typed
+ * ("23 y 12") is the first row: STREET rows within 100 m that repeat it are
+ * left out. The café on that corner, the house next to it and the next corner
+ * stay; they used to go too, for being close.
+ */
+export function withoutCornerRepeats<T extends ListRow>(rows: ReadonlyArray<T>, corner: ListRow): T[] {
+  return rows.filter((row) => {
+    const isStreetRow = hasNoNameOfItsOwn(row) || row.category === 'street' || PROVIDER_STREET_CATEGORIES.has(row.category ?? '');
+    return !(isStreetRow && metersBetween(row, corner) <= 100 && repeatsAddress(row.address, corner.address));
+  });
+}
+
+interface SearchRowLike {
+  address: string;
+  place_name?: string;
+  latitude: number;
+  longitude: number;
+}
+
+/**
+ * Whether a row of a web search box repeats another one, from any source. The
+ * web boxes merge all their sources in one pass, so this is wider than
+ * `isSameSearchPlace` (a similar spelling within 500 m also counts) but never
+ * by distance alone: two venues or two houses on one block are two rows.
+ */
+export function isRepeatedSearchRow(a: SearchRowLike, b: SearchRowLike): boolean {
+  if (metersBetween(a, b) > 500) return false;
+  if (isSameSearchPlace(a, b)) return true;
+  const nameA = a.place_name || a.address;
+  const nameB = b.place_name || b.address;
+  return mayNameSamePlace(nameA, nameB) && (fuzzyMatch(nameA, nameB, 0.25) || fuzzyMatch(nameB, nameA, 0.25));
 }
 
 // ─── Stored addresses ────────────────────────────────────────
@@ -703,22 +721,17 @@ export function mergeNearbyAddressRows<T extends {
 /**
  * The text to commit when the rider picks a stored place (a recent, a saved
  * place, a prediction) whose address may predate TG-105: cleaned the same way
- * as a search row. When the address was only a Plus code or a coordinate,
- * what cleaning leaves is at best a town name, so the place is named after
- * the nearest preset within 5 km instead ("Cerca de Vedado"): the sentinel the
- * server's ride-creation backstop (00539) upgrades to the real corner. With no
- * preset near, the cleaned text is used, or the raw text when nothing is left
- * (a coordinate, which that backstop also upgrades).
+ * as a search row. When cleaning took away the only thing that said where the
+ * place is (a Plus code or a coordinate), a town at best is left, and the
+ * server keeps a town as it comes. Then it is `pointAddressText`: "Cerca de
+ * <preset>", "Cerca de Baracoa" far from every preset, or the coordinate, all
+ * of which the server's ride-creation backstop (00539, 00546) turns into the
+ * real corner of the point.
  */
 export function usableStoredAddress(
   raw: string,
   point: { latitude: number; longitude: number },
 ): string {
   const cleaned = cleanStoredAddress(raw);
-  if (cleaned && !addressLostItsStreet(raw)) return cleaned;
-  if (Number.isFinite(point.latitude) && Number.isFinite(point.longitude)) {
-    const preset = findNearestPreset(point, 5000);
-    if (preset) return `Cerca de ${preset.label}`;
-  }
-  return cleaned || raw;
+  return cleaned && !addressLostItsStreet(raw) ? cleaned : pointAddressText(cleaned, point) || raw;
 }

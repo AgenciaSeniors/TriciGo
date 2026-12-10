@@ -92,3 +92,24 @@ describe('selectSearchRows', () => {
     expect(labels(selectSearchRows(rows, 6))).toEqual(['saved:Casa, Calle 23 #456, Vedado']);
   });
 });
+
+// TG-105, cross-review round 5: two addresses share most of their words.
+describe('selectSearchRows keeps two different addresses (TG-105)', () => {
+  it('in the history and in the search results', () => {
+    for (const [a, b] of [
+      ['Calle 23 #100, Vedado, La Habana', 'Calle 23 #110, Vedado, La Habana'],
+      ['Casa de Ana, Calle 23 #100, Vedado', 'Casa de Pepe, Calle 23 #110, Vedado'],
+      ['Calle 21 y L, Vedado', 'Calle 23 y L, Vedado'],
+      ['Calle 23, Vedado', 'Calle 23 #100, Vedado'],
+    ] as const) {
+      expect(labels(selectSearchRows([recent(a), recent(b, 11)], 6))).toEqual([`recent:${a}`, `recent:${b}`]);
+      expect(labels(selectSearchRows([street(a), street(b, 11)], 6))).toEqual([`api:${a}`, `api:${b}`]);
+      expect(labels(selectSearchRows([poi(a), poi(b, 11)], 6))).toEqual([`poi:${a}`, `poi:${b}`]);
+    }
+  });
+
+  it('and still shows one address written two ways once', () => {
+    expect(labels(selectSearchRows([recent('Calle 23 #100, Vedado'), recent('Calle 23 No. 100 e/ L y M, Vedado', 11)], 6)))
+      .toEqual(['recent:Calle 23 #100, Vedado']);
+  });
+});

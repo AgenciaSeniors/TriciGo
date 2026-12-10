@@ -123,3 +123,101 @@ describe('web address search, stored places (TG-105, cross-review R2)', () => {
     expect(JSON.stringify(onSelect.mock.calls)).not.toContain('Calle Café');
   });
 });
+
+// Cross-review round 5: rows went for being close, and a pick could lose its
+// house number, its point or the only text the server can resolve.
+describe('web address search, cross-review round 5 (TG-105)', () => {
+  const google = (rows: Array<Record<string, unknown>>) =>
+    backend.onFunction('search-places-google', () => json({ source: 'cache', data: rows.map((r) => ({ source: 'google', ...r })) }));
+  const render = (props: Record<string, unknown> = {}) => {
+    const onSelect = vi.fn();
+    return renderScreen(AddressAutocomplete, { onSelect, mapboxToken: '', placeholder: 'Buscar', enrichAddress: enrichWithCrossStreets, ...props })
+      .then((screen) => ({ onSelect, screen }));
+  };
+
+  it('two houses 11 m apart and the café beside them all show, and the house keeps its number and point', async () => {
+    google([
+      { address: '100 Calle 23, La Habana, Cuba', place_name: '100 Calle 23', matchedCategory: 'street_address', latitude: 23.13, longitude: -82.39 },
+      { address: '110 Calle 23, La Habana, Cuba', place_name: '110 Calle 23', matchedCategory: 'street_address', latitude: 23.1301, longitude: -82.39 },
+      { address: 'Calle 23 #104, La Habana, Cuba', place_name: 'Cafetería La Pelota', matchedCategory: 'cafe', latitude: 23.13005, longitude: -82.39 },
+    ]);
+    const { onSelect } = await render();
+    await typeInto(getField('Buscar'), 'calle 23 100');
+    await waitFor(() => getByText('Calle 23 #100'), 8000);
+    getByText('Calle 23 #110');
+    getByText('Cafetería La Pelota');
+    await new Promise((r) => setTimeout(r, 300));
+    await press(getByText('Calle 23 #110'));
+    expect(onSelect.mock.calls[0]![0]).toMatchObject({ address: 'Calle 23 #110, La Habana', place_name: 'Calle 23 #110', latitude: 23.1301, longitude: -82.39 });
+  }, 20000);
+
+  it('picking two houses 11 m apart keeps both in the recents', async () => {
+    const { onSelect } = await render({
+      predictions: [
+        { address: 'Calle 23 #100, Vedado', latitude: 23.13, longitude: -82.39 },
+        { address: 'Calle 23 #110, Vedado', latitude: 23.13005, longitude: -82.39 },
+      ],
+    });
+    for (const address of ['Calle 23 #100, Vedado', 'Calle 23 #110, Vedado', 'Calle 23 #100, Vedado']) {
+      getField('Buscar').focus();
+      await typeInto(getField('Buscar'), '');
+      await flush();
+      const option = await waitFor(() => {
+        getField('Buscar').blur();
+        getField('Buscar').focus();
+        const hit = [...document.querySelectorAll('li[role="option"]')].find((li) => li.textContent?.includes(address));
+        expect(hit).toBeTruthy();
+        return hit as HTMLElement;
+      });
+      await press(option);
+    }
+    expect(onSelect).toHaveBeenCalledTimes(3);
+    const recents = JSON.parse(localStorage.getItem('tricigo_recent_addresses')!) as Array<{ address: string }>;
+    expect(recents.map((r) => r.address)).toEqual(['Calle 23 #100, Vedado', 'Calle 23 #110, Vedado']);
+  }, 20000);
+
+  it('a row that reads as a block keeps its own point: the text is not looked up again', async () => {
+    backend.onPath('/rest/v1/rpc/find_intersection_point', () => json([{ latitude: 23.1, longitude: -82.4, address: 'Calle 23 e/ Calle L y Calle M' }]));
+    const { onSelect } = await render({
+      proximity: { latitude: 23.13, longitude: -82.39 },
+      predictions: [{ address: 'Calle 23 No. 100 e/ L y M, Vedado', latitude: 23.1386, longitude: -82.3822 }],
+    });
+    getField('Buscar').focus();
+    await flush();
+    await press(await waitFor(() => getByText('Calle 23 No. 100 e/ L y M, Vedado')));
+    await flush();
+    expect(onSelect.mock.calls[0]![0]).toMatchObject({ address: 'Calle 23 No. 100 e/ L y M, Vedado', latitude: 23.1386, longitude: -82.3822 });
+    expect(backend.requests.some((r) => r.path.includes('find_intersection_point'))).toBe(false);
+  }, 20000);
+
+  it('a street is picked with the block it shows and its own point', async () => {
+    backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', () => json([{ main_street: 'Calle 23', cross_streets: ['Calle L', 'Calle M'], municipality: 'Plaza de la Revolución' }]));
+    google([{ address: 'Calle 23, La Habana, Cuba', place_name: 'Calle 23', matchedCategory: 'route', latitude: 23.1386, longitude: -82.3822 }]);
+    const { onSelect } = await render({ proximity: { latitude: 23.13, longitude: -82.39 } });
+    await typeInto(getField('Buscar'), 'calle 23');
+    const row = await waitFor(() => getByText('Calle 23 e/ Calle L y Calle M, Plaza de la Revolución'), 8000);
+    await press(row);
+    await flush();
+    expect(onSelect.mock.calls[0]![0]).toMatchObject({
+      address: 'Calle 23 e/ Calle L y Calle M, Plaza de la Revolución', latitude: 23.1386, longitude: -82.3822,
+    });
+  }, 20000);
+
+  it('a Google row without a street, with no street line, is picked as something the server resolves', async () => {
+    backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', () => json([]));
+    for (const [address, shown, sent] of [
+      ['4JG2+X45, Baracoa, Cuba', 'Cerca de Baracoa', 'Cerca de Baracoa'],
+      ['4JG2+X45, Cuba', 'Punto en el mapa', '20.35000, -74.50000'],
+    ] as const) {
+      google([{ address, place_name: '4JG2+X45', matchedCategory: 'plus_code', latitude: 20.35, longitude: -74.5 }]);
+      const { onSelect, screen } = await render();
+      await typeInto(getField('Buscar'), 'baracoa');
+      await press(await waitFor(() => getByText(shown), 8000));
+      await flush();
+      expect(onSelect.mock.calls[0]![0]).toMatchObject({ address: sent, place_name: shown, latitude: 20.35, longitude: -74.5 });
+      expect((getField('Buscar') as HTMLInputElement).value).toBe(shown);
+      expect(screenText()).not.toContain('20.35');
+      await screen.unmount();
+    }
+  }, 30000);
+});

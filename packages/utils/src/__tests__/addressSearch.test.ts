@@ -15,7 +15,8 @@ import {
   isZoneLevelResult,
   ZONE_LEVEL_CATEGORIES,
   mergeNearbyAddressRows,
-  cornerKey,
+  withoutCornerRepeats,
+  isRepeatedSearchRow,
   type ScorableResult,
 } from '../addressSearch';
 
@@ -254,7 +255,7 @@ describe('mergeNearbyAddressRows (TG-105: one corner appears once)', () => {
     expect(mergeNearbyAddressRows(rows)).toEqual([rows[0]]);
   });
 
-  it('merges any two address rows within 50 m', () => {
+  it('a street alone after its own block is the same address', () => {
     const rows = [row('Calle 23 e/ 12 y 14', 23.1300, -82.3900), row('Calle 23, Vedado', 23.13025, -82.39005)];
     expect(mergeNearbyAddressRows(rows)).toEqual([rows[0]]);
   });
@@ -273,22 +274,133 @@ describe('mergeNearbyAddressRows (TG-105: one corner appears once)', () => {
     expect(mergeNearbyAddressRows(rows)).toEqual(rows);
   });
 
+  // Cross-review round 5, R1: rows went for being within 50 m, whatever they named.
+  it('keeps two houses of one street 11 m apart (the reviewer\'s probe)', () => {
+    const rows = [row('Calle 23 #100', 23.1300, -82.3900), row('Calle 23 #110', 23.1301, -82.3900)];
+    expect(mergeNearbyAddressRows(rows)).toEqual(rows);
+  });
+
+  it('keeps every pair of different addresses at the same point', () => {
+    for (const [a, b] of [
+      ['Calle 23 #100, La Habana', 'Calle 23 #110, La Habana'],
+      ['Calle 23 No. 100', 'Calle 23 No. 100a'],
+      ['Neptuno 556, Centro Habana', 'Neptuno 558, Centro Habana'],
+      ['Avenida 51 12207, Marianao', 'Avenida 51 12209, Marianao'],
+      ['Calle 21 #100', 'Calle 23 #100'],
+      ['Calle 23, #100, Vedado', 'Calle 23, #110, Vedado'],
+      ['Calle 23', 'Calle 23 #100'],
+      ['Calle 23 #100', 'Calle 23'],
+      ['23 y L', 'Calle 23 #100'],
+      ['Calle 23 #100 e/ L y M', 'Calle 23 #110 e/ L y M'],
+      ['Calle 21 y L', 'Calle 23 y L'],
+      ['Calle 23 y L', 'Calle 23 y M'],
+      ['Obispo', 'Obrapía'],
+      ['Calle 23', 'Calle 23 e/ 12 y 14'],
+      ['23 y 12', '23 e/ 12 y 14'],
+      ['Calle 12 e/ 23 y 25', 'Calle 25 e/ 12 y 23'],
+      ['Hotel Nacional, La Habana', 'Hotel Capri, La Habana'],
+      ['Cerca de Vedado', 'Vedado'],
+      ['No. 12204, Avenida 51', 'No. 12206, Avenida 51'],
+      ['Avenida 5ta e/ 18 y 20 #3038', 'Avenida 5ta e/ 18 y 20 #3040'],
+    ] as const) {
+      const rows = [row(a, 23.13, -82.39), row(b, 23.13, -82.39)];
+      expect(mergeNearbyAddressRows(rows), `${a} | ${b}`).toEqual(rows);
+    }
+  });
+
+  it('still drops a real duplicate, however it is written', () => {
+    for (const [a, b] of [
+      ['Calle 23 #100, La Habana', 'Calle 23 No. 100, Vedado'],
+      ['Calle 23 #100 e/ L y M', 'Calle 23 #100, La Habana'],
+      ['Calle Cuba #402, La Habana', '402 Cuba, La Habana, Cuba'],
+      ['Avenida 51 #12207', 'Avenida 51 12207, Marianao'],
+      ['23 y 12', 'Calle 12 & Calle 23'],
+      ['Línea esq. G', 'Calle G y Línea'],
+      ['Línea y Avenida de los Presidentes (Calle G)', 'Línea y G'],
+      ['Calle 23 e/ 12 y 14', '23 entre 14 y 12, Vedado'],
+      ['5ta Avenida y 42', 'Avenida 5ta y Calle 42, Miramar'],
+      ['Calzada del Cerro', 'Calzada de Cerro, La Habana'],
+      ['San Rafael, La Habana', 'San Rafael, Centro Habana'],
+      ['No. 12204, Avenida 51', 'Avenida 51 #12204, Marianao'],
+      ['5ta e/ 18 y 20 #3038', 'Avenida 5ta No. 3038 e/ 18 y 20'],
+    ] as const) {
+      const rows = [row(a, 23.13, -82.39), row(b, 23.1301, -82.39)];
+      expect(mergeNearbyAddressRows(rows), `${a} | ${b}`).toEqual([rows[0]]);
+    }
+  });
+
+  it('a house number has to agree for a corner or block by name too (250 m)', () => {
+    const rows = [row('Calle 23 #100 e/ L y M', 23.1300, -82.3900), row('Calle 23 #150 e/ L y M', 23.1308, -82.3900)];
+    expect(mergeNearbyAddressRows(rows)).toEqual(rows);
+    const same = [row('Calle 23 #100 e/ L y M', 23.1300, -82.3900), row('23 No. 100 e/ M y L, Vedado', 23.1308, -82.3900)];
+    expect(mergeNearbyAddressRows(same)).toEqual([same[0]]);
+  });
+
   it('keeps rows without coordinates (cross-street suggestions)', () => {
     const rows = [row('Calle 23 e/ L', NaN, NaN), row('Calle 23 e/ L', NaN, NaN)];
     expect(mergeNearbyAddressRows(rows)).toEqual(rows);
   });
 });
 
-describe('cornerKey', () => {
-  it('names one corner the same however it is written', () => {
-    expect(cornerKey('23 y 12')).toBe(cornerKey('Calle 12 y Calle 23, Vedado'));
-    expect(cornerKey('Línea esq. G')).toBe(cornerKey('Calle G y Línea'));
-    expect(cornerKey('23 y 12')).not.toBe(cornerKey('23 y 14'));
-    expect(cornerKey('Hotel Nacional')).toBeNull();
+describe('withoutCornerRepeats (TG-105, round 5: being near the typed corner is not repeating it)', () => {
+  const corner = { address: 'Calle 23 y Calle 12', displayName: 'Calle 23 y Calle 12', category: 'street', latitude: 23.13, longitude: -82.39 };
+  const near = { latitude: 23.1303, longitude: -82.39 }; // ~33 m
+
+  it('leaves out the street rows that repeat it', () => {
+    expect(withoutCornerRepeats([
+      { address: 'Calle 23 y Calle 12, Plaza de la Revolución', displayName: 'Calle 23', category: 'street', ...near },
+      { address: 'Calle 12 y Calle 23, Plaza de la Revolución', displayName: 'Calle 12', category: 'street', ...near },
+      { address: 'Calle 23, Vedado', displayName: 'Calle 23', category: 'route', ...near },
+      { address: '12 & 23, La Habana', ...near },
+    ], corner)).toEqual([]);
+  });
+
+  it('keeps the venues on it, the house next to it and the next corner', () => {
+    const rows = [
+      { address: 'Calle 23 y Calle 12, Vedado', displayName: 'Cafetería La Pelota', category: 'cafe', ...near },
+      { address: 'Calle 23 #1508, Vedado', displayName: 'Calle 23 #1508', category: 'street_address', ...near },
+      { address: 'Calle 23 y Calle 14, Plaza de la Revolución', displayName: 'Calle 23', category: 'street', latitude: 23.1308, longitude: -82.39 },
+      { address: 'Calle 23 y Calle 12, Playa', displayName: 'Calle 23', category: 'street', latitude: 23.1, longitude: -82.39 },
+    ];
+    expect(withoutCornerRepeats(rows, corner)).toEqual(rows);
+  });
+});
+
+describe('isRepeatedSearchRow (the web search boxes, TG-105 round 5)', () => {
+  const at = (place_name: string, meters = 0) => ({ place_name, address: place_name, latitude: 23.13 + meters / 111_195, longitude: -82.39 });
+
+  it('never repeats by distance alone: two houses, two streets, two venues', () => {
+    for (const [a, b] of [
+      ['Calle 23 #100', 'Calle 23 #110'], ['Calle 23', 'Calle 23 #100'], ['Calle L', 'Calle M'], ['Calle 21 y L', 'Calle 23 y L'],
+      ['Cafetería La Pelota', 'Banco Metropolitano'], ['Hotel Nacional', 'Calle O'], ['Bar 21', 'Bar 23'],
+    ]) {
+      expect(isRepeatedSearchRow(at(a!), at(b!, 11)), `${a} | ${b}`).toBe(false);
+    }
+  });
+
+  it('repeats the same place from two sources', () => {
+    expect(isRepeatedSearchRow(at('Hotel Nacional de Cuba'), at('Hotel Nacional', 60))).toBe(true);
+    expect(isRepeatedSearchRow(at('Restaurant El Aljibe'), at('Restaurante El Aljibe', 300))).toBe(true);
+    expect(isRepeatedSearchRow(at('Calle 23 #100'), at('Calle 23 No. 100', 11))).toBe(true);
+    expect(isRepeatedSearchRow(at('Restaurante El Aljibe'), at('Restaurante El Aljibe', 600))).toBe(false);
+  });
+
+  it('"Cerca de Vedado" twice is two points, unless they are the same one', () => {
+    expect(isRepeatedSearchRow(at('Cerca de Vedado'), at('Cerca de Vedado', 200))).toBe(false);
+    expect(isRepeatedSearchRow(at('Cerca de Vedado'), at('Cerca de Vedado', 20))).toBe(true);
+    expect(isRepeatedSearchRow(at('Cerca de Vedado'), at('Vedado', 20))).toBe(false);
   });
 });
 
 describe('shouldEnrichResult', () => {
+  it('a numbered address is complete: the street line has no number (TG-105, round 5)', () => {
+    for (const address of ['Calle Cuba #402, La Habana', 'Calle 23 No. 100', 'Avenida 51 12207, Marianao', '402 Cuba, La Habana']) {
+      expect(shouldEnrichResult({ address }), address).toBe(false);
+    }
+    expect(shouldEnrichResult({ address: 'Calle 23, Vedado' })).toBe(true);
+    expect(shouldEnrichResult({ address: 'Avenida 51, Marianao' })).toBe(true);
+  });
+
   // Bug 1b: the background cross-street enrichment rewrites a result's
   // coordinates to a fuzzy intersection point. It must run ONLY for pure
   // street rows, never for POIs — a POI carries a `displayName` but its

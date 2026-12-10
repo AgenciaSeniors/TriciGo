@@ -21,7 +21,7 @@
 // ============================================================
 
 import { stripAccents } from './fuzzyMatch';
-import { CUBAN_PLACE_NAMES } from './cubanPlaceNames';
+import { CUBAN_PLACE_NAMES, HAVANA_RIDER_NEIGHBOURHOODS } from './cubanPlaceNames';
 
 /**
  * One Open Location Code ("Plus code") token: an even number of code
@@ -49,18 +49,40 @@ export function isCoordinateText(text: string | null | undefined): boolean {
  * one gets "Calle" when the house number is moved behind it ("402 Cuba" →
  * "Calle Cuba #402"), so "Cuba" cannot be read as the country.
  */
-const STREET_TYPE_WORD = /^(?:calle|avenida|ave\.?|av\.?|calzada|callej[oó]n|paseo|carretera|autopista|boulevard|bulevar|blvd\.?|camino|sendero|pasaje|malec[oó]n|l[ií]nea|ampliaci[oó]n|prolongaci[oó]n|v[ií]a|circunvalaci[oó]n|reparto|plaza|parque|km\.?|kil[oó]metro)\b/i;
+const STREET_TYPE_WORD = /^(?:calle|avenida|avda\.?|ave\.?|av\.?|calzada|calz\.?|callej[oó]n|cj[oó]n\.?|carr\.?|paseo|carretera|autopista|boulevard|bulevar|blvd\.?|camino|sendero|pasaje|malec[oó]n|l[ií]nea|ampliaci[oó]n|prolongaci[oó]n|v[ií]a|circunvalaci[oó]n|reparto|plaza|parque|km\.?|kil[oó]metro)\b/i;
 
 /**
  * The first segment of a provider address when it starts with a house number,
  * Google's international order: "402 Cuba", "1060 Calle 23". Not a corner
- * ("23 y 12"), not a date-named street ("10 de Octubre", "1ro de Mayo") and
- * not a block ("23 e/ L y M").
+ * ("23 y 12"), not a date-named street ("10 de Octubre", "1ro de Mayo"), not
+ * a block ("23 e/ L y M") and not a numbered street written the Cuban way,
+ * whose own number comes first. After that one comes its house ("23 No. 1206
+ * e/ 12 y 14", "23 #1206", "41 1820 e/ 18 y 20"), its letter ("26 B e/ 23 y
+ * 25"), its alias ("80 (K)"), its block or corner in other signs ("86 / 107 y
+ * 109", "72 & Av. 41"), its side of the Guantánamo grid ("6 Oeste entre 14 y
+ * 15 Norte") or just the word ("1 Avenida"). Turning those around would hide
+ * the street. Checked over the 4,913 distinct addresses of 12,000 places.
  */
-const NUMBER_FIRST = /^(\d{1,5}[A-Za-z]?)\s+(?!(?:de|del|y|e\/|entre|esq\.?|esquina)\b|e\/)(.*[A-Za-zÀ-ÿ].*)$/i;
+const NUMBER_FIRST = new RegExp(
+  '^(\\d{1,5}[A-Za-z]?)\\s+(?=[A-Za-zÀ-ÿ\\d])(?!'
+  + [
+    '(?:de|del|y|entre|esq\\.?|esquina)\\b',
+    'e\\s?/',
+    '(?:no|nro|n[uú]m(?:ero)?|n)[.º°]*\\s*\\d',
+    '\\d+[A-Za-z]?(?:\\s|$)',
+    '[A-Za-z](?:\\s|$)',
+    '(?:norte|sur|este|oeste)(?:\\s|$)',
+    '(?:avenida|ave|av|calle)\\.?\\s*(?:-|$)',
+  ].join('|')
+  + ')(.*[A-Za-zÀ-ÿ].*)$',
+  'i',
+);
 
 /** A Cuban postal code: five digits ("10100", "10400"). */
 const POSTAL_CODE = /^\d{5}$/;
+
+/** How a house number is written before its digits: "No.", "Nº", "Núm.", "#". */
+const NUMBER_MARK = /(?:#|\b(?:no|nro|n[uú]m(?:ero)?)[.º°]*|\bn[.º°]+)$/i;
 
 /** Roman numerals typed with a lowercase L ("Carlos lll" for "Carlos III"). */
 const LOWERCASE_L_NUMERAL = /^[lI]{2,3}$/;
@@ -85,6 +107,28 @@ function cleanSegmentTokens(segment: string): string {
     kept.push(token);
   }
   return kept.join(' ');
+}
+
+/**
+ * The text the server's ride backstop (00539, 00546) replaces with the real
+ * corner or place of the point: `LIKE 'Cerca de %'`. It stands for a point
+ * whose address names no street, and it still reads well if nothing is found.
+ */
+const NEAR_PREFIX = 'Cerca de ';
+
+/** Whether `text` is the "Cerca de …" stand-in for a point without a street. */
+export function isNearText(text: string | null | undefined): boolean {
+  return !!text && text.trimStart().startsWith(NEAR_PREFIX);
+}
+
+/** "Baracoa" → "Cerca de Baracoa". A text that already says it stays as it is. */
+export function nearText(place: string): string {
+  return isNearText(place) ? place.trim() : `${NEAR_PREFIX}${place.trim()}`;
+}
+
+/** "Cerca de Baracoa" → "Baracoa"; any other text stays as it is. */
+export function withoutNearText(text: string): string {
+  return isNearText(text) ? text.trim().slice(NEAR_PREFIX.length).trim() : text;
 }
 
 /** A name that says it is a place: "Reparto Eléctrico", "Rpto. Kohly", "Barrio Chino", "Municipio Playa". */
@@ -138,6 +182,20 @@ function leadingStreet(segment: string): string {
 }
 
 /**
+ * Whether the five digits after `before` are a house number and not a postal
+ * code. Houses in the numbered grids of Marianao, La Lisa or Boyeros have five
+ * digits ("Avenida 51 No. 12207"), and that number is the only thing that says
+ * which door it is. They are one when what comes before is a street: a street
+ * word, a number of its own, or a number mark. After a place ("La Habana
+ * 10100") or a bare name they are the postal code.
+ */
+function isFiveDigitHouseNumber(before: string): boolean {
+  const s = collapseSpaces(before);
+  if (!s || isCubanPlaceName(s) || isCountry(s)) return false;
+  return NUMBER_MARK.test(s) || STREET_TYPE_WORD.test(s) || /\d/.test(s);
+}
+
+/**
  * Who wrote an address text, which decides how its leading "N NAME" reads:
  *  - 'provider': a provider's address field (Google's formattedAddress,
  *    Mapbox's full_address). It is an address, so "402 Santa Catalina, San
@@ -172,10 +230,15 @@ function cubanNumberOrder(segments: ReadonlyArray<string>, source: AddressSource
   const segment = segments[0]!;
   const m = segment.match(NUMBER_FIRST);
   if (!m || !m[1] || !m[2]) return segment;
-  const street = m[2].trim();
+  // Google shortens "Calle" to "C.": "250 C. Jesús María".
+  const street = m[2].trim().replace(/^c\.\s+/i, 'Calle ');
+  // "23 Vedado" is the street 23 in Vedado.
+  if (HAVANA_RIDER_NEIGHBOURHOODS.includes(stripAccents(street.toLowerCase()))) return segment;
   if (!isLeadingHouseNumber(segments, street, m[1], source)) return segment;
   const named = STREET_TYPE_WORD.test(street) ? street : `Calle ${street}`;
-  return `${named} #${m[1]}`;
+  // The number goes behind the street, before its block: "Calle Cuba #402 e/ Obrapía y Lamparilla".
+  const block = named.search(/\s+(?:e\/|entre\s)/i);
+  return block < 0 ? `${named} #${m[1]}` : `${named.slice(0, block)} #${m[1]}${named.slice(block)}`;
 }
 
 function cleanText(raw: string | null | undefined, reorderNumber: AddressSource | null): string {
@@ -185,11 +248,13 @@ function cleanText(raw: string | null | undefined, reorderNumber: AddressSource 
 
   let segments = text.split(',').map((s) => cleanSegmentTokens(s));
 
-  // Postal codes: a whole segment, or the last word of a later segment.
-  segments = segments.map((s, i) => {
+  // Postal codes: a whole segment, or the last word of a later segment. Five
+  // digits after a street are its house number and stay.
+  segments = segments.map((s, i, all) => {
     if (i === 0) return s;
-    if (POSTAL_CODE.test(s)) return '';
-    return s.replace(/\s+\d{5}$/, '');
+    if (POSTAL_CODE.test(s)) return isFiveDigitHouseNumber(all[i - 1]!) ? s : '';
+    const before = s.replace(/\s+\d{5}$/, '');
+    return before !== s && isFiveDigitHouseNumber(before) ? s : before;
   });
   segments = segments.filter((s) => s.length > 0);
 
@@ -223,7 +288,8 @@ function cleanText(raw: string | null | undefined, reorderNumber: AddressSource 
  *
  *  - Plus codes are dropped ("4JG2+X45, La Habana" → "La Habana").
  *  - A raw coordinate pair is not an address: it becomes "".
- *  - The country ("Cuba") and postal codes ("La Habana 10100") are dropped.
+ *  - The country ("Cuba") and postal codes ("La Habana 10100") are dropped;
+ *    a five-digit house number is not one ("Avenida 51 No. 12207" stays).
  *  - A leading house number moves behind its street: "402 Cuba" →
  *    "Calle Cuba #402", unless a later segment shows the head is a name
  *    (see `isLeadingHouseNumber`; which segments count depends on who wrote
@@ -298,7 +364,10 @@ function isHeadOf(name: string | null | undefined, address: string | null | unde
  * never disagree ("402 Santa Catalina" of "402 Santa Catalina, San Rafael, La
  * Habana" is "Calle Santa Catalina #402", like the address). A venue keeps its
  * own name, even one that starts with its number ("304 O'Reilly"); it is
- * cleaned with `cleanPlaceName`. Returns "" when no name is left.
+ * cleaned with `cleanPlaceName`. A typed venue can also be called by a number
+ * alone (the restaurant "1830"): from three digits on, and unless it is the
+ * house number of its own address, that is its name. Returns "" when no name
+ * is left.
  */
 export function cleanResultName(
   rawName: string | null | undefined,
@@ -308,10 +377,16 @@ export function cleanResultName(
   const t = (type ?? '').trim().toLowerCase();
   const isHead = isHeadOf(rawName, rawAddress);
   const isAddress = ADDRESS_RESULT_TYPES.has(t) || (!t && isHead);
-  if (!isAddress) return cleanPlaceName(rawName);
+  if (!isAddress) {
+    const own = cleanPlaceName(rawName);
+    const digits = (rawName ?? '').trim();
+    if (own || !t || !/^\d{3,5}$/.test(digits)) return own;
+    return new RegExp(`\\b${digits}\\b`).test(cleanProviderAddress(rawAddress)) ? '' : digits;
+  }
   const onlyNumber = /^[\d\s#.\-/]+$/;
   const name = cleanProviderAddress(rawName);
-  if (!name || onlyNumber.test(name)) return '';
+  // "4JG2+X45 La Habana" names a point in La Habana, not La Habana.
+  if (!name || onlyNumber.test(name) || addressLostItsStreet(rawName)) return '';
   if (!isHead) return name;
   const head = (cleanProviderAddress(rawAddress).split(',')[0] ?? '').trim();
   return head && !onlyNumber.test(head) ? head : name;
@@ -319,18 +394,18 @@ export function cleanResultName(
 
 /**
  * Whether cleaning removed the only street information the text had: it was a
- * coordinate, or a Plus code stood where the street goes and everything left
- * is a Cuban place ("4JG2+X45, Vedado, La Habana"). Such a row needs its
- * street line built from its coordinates. A street anywhere after the Plus
- * code stays: "4JG2+X45, San Rafael, La Habana" and "4JG2+X45, Vedado, Calle
- * 100, La Habana" did not lose it.
+ * coordinate, or it had a Plus code, in any segment, and everything left is a
+ * Cuban place ("4JG2+X45, Vedado, La Habana", "Vedado, 4JG2+X45, La Habana").
+ * Such a text needs its street line built from its coordinates. A street or a
+ * name anywhere else stays: "4JG2+X45, San Rafael, La Habana", "4JG2+X45,
+ * Vedado, Calle 100, La Habana" and "Café Fortuna, 4JG2+X45, La Habana" did
+ * not lose it.
  */
 export function addressLostItsStreet(raw: string | null | undefined): boolean {
   if (!raw) return false;
   const text = collapseSpaces(raw);
   if (isCoordinateText(text)) return true;
-  const first = text.split(',')[0] ?? '';
-  if (!first.split(' ').some((t) => isPlusCode(t))) return false;
+  if (!text.split(/[\s,]+/).some((t) => isPlusCode(t))) return false;
   return !cleanText(text, null).split(',').some(looksLikeStreet);
 }
 

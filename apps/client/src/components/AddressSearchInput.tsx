@@ -6,7 +6,7 @@ import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { requestKeyboardFor, scheduleAutoFocus } from '../lib/autoFocusInput';
 import { Text } from '@tricigo/ui/Text';
-import { searchAddress, searchOriginInCuba, reverseGeocode, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, fuzzyMatch, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces, cleanStoredAddress, isCoordinateText, mergeNearbyAddressRows, savedPlaceLabel, usableStoredAddress } from '@tricigo/utils';
+import { searchAddress, searchOriginInCuba, reverseGeocode, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, fuzzyMatch, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces, cleanStoredAddress, isCoordinateText, isNearText, mergeNearbyAddressRows, numberedAddress, savedPlaceLabel, usableStoredAddress, withoutCornerRepeats } from '@tricigo/utils';
 import { SourceAttribution, inferAttributionSource } from '@tricigo/ui';
 import { getSupabaseClient } from '@tricigo/api';
 import type { GeoPoint, AddressSearchResult, SearchBoxResult } from '@tricigo/utils';
@@ -465,10 +465,11 @@ function AddressSearchInputInner({
         ).map((r) => normalize(r));
 
         // The resolved corner goes first (displayName === address → it is a
-        // street row, so it asks for pin confirmation like any other). Rows
-        // that sit on the same corner (≤100 m) are duplicates and go.
-        // TG-105: one corner shows once — address rows within ~50 m (or
-        // naming the same corner nearby) collapse into the first, best-ranked.
+        // street row, so it asks for pin confirmation like any other). Street
+        // rows that repeat that corner go; the café on it stays.
+        // TG-105: one corner shows once — nearby address rows that name the
+        // same address collapse into the first, best-ranked. Two house numbers
+        // or two streets never do, however close.
         const searchResults: AddressSearchResult[] = mergeNearbyAddressRows(cornerHit
           ? [
               {
@@ -478,11 +479,7 @@ function AddressSearchInputInner({
                 longitude: cornerHit.longitude,
                 category: 'street',
               },
-              ...rankedResults.filter((r) =>
-                haversineDistance(
-                  { latitude: r.latitude, longitude: r.longitude },
-                  { latitude: cornerHit.latitude, longitude: cornerHit.longitude },
-                ) > 100),
+              ...withoutCornerRepeats(rankedResults, cornerHit),
             ].slice(0, searchResultCap(text))
           : rankedResults);
 
@@ -515,7 +512,8 @@ function AddressSearchInputInner({
                 // Match back by identity, not array position: `results` can be
                 // replaced while these promises are in flight, and an index
                 // would then land the enrichment on a different row.
-                return { lat: r.latitude, lng: r.longitude, address: enriched.address };
+                // The text too: two rows can share one point.
+                return { lat: r.latitude, lng: r.longitude, from: r.address, address: enriched.address };
               }
             }
             return null;
@@ -527,7 +525,8 @@ function AddressSearchInputInner({
             const updated = prev.map((row) => {
               for (const s of settled) {
                 if (s.status === 'fulfilled' && s.value
-                    && s.value.lat === row.latitude && s.value.lng === row.longitude) {
+                    && s.value.lat === row.latitude && s.value.lng === row.longitude
+                    && s.value.from === row.address) {
                   changed = true;
                   // A named venue keeps its name; a street row is named by its
                   // new street line.
@@ -738,7 +737,7 @@ function AddressSearchInputInner({
     // ("Vedado" / "Vedado, La Habana") would otherwise read "Vedado, Vedado".
     const initial = item.displayName && item.address && item.displayName !== item.address
       && !item.address.toLowerCase().startsWith(item.displayName.toLowerCase())
-      ? `${item.displayName}, ${item.address}`
+      ? `${item.displayName}, ${item.address.replace(/^Cerca de /, 'cerca de ')}`
       : item.address;
     // 00537 (incident b428022b): every street-address search result asks for
     // pin confirmation — geocoders mis-pin Cuban addresses and the local
@@ -769,16 +768,26 @@ function AddressSearchInputInner({
         // address doesn't already include it, keep prepending it so the
         // user-visible label always carries the POI name.
         const poiHint = item.displayName ?? item.address;
-        // TG-105: a house number ("Calle Cuba #402") stays in front, because
-        // the street line the upgrade brings has none.
-        const looksLikeStreet = !(item.displayName && /#\s*\d/.test(item.displayName)) && (
-          poiHint.includes(' e/ ') || poiHint.includes(' entre ') ||
-          /^(Calle|Avenida|Calzada|Carretera|Av\.)\s/i.test(poiHint));
-        // TG-105: a raw coordinate or the "Cerca de <preset>" sentinel names
-        // nothing; the upgrade replaces it instead of following it.
-        const namesNothing = isCoordinateText(poiHint) || poiHint.startsWith('Cerca de ');
-        const finalAddress = !namesNothing && !looksLikeStreet && !zoneLike && !enriched.includes(poiHint)
-          ? `${poiHint}, ${enriched}`
+        // TG-105: a raw coordinate or the "Cerca de …" sentinel names nothing;
+        // the upgrade replaces it instead of following it.
+        const namesNothing = isCoordinateText(poiHint) || isNearText(poiHint);
+        // TG-105: a house number ("Calle Cuba #402") stays in front, whether it
+        // came as a search row, from history or behind a venue's name, because
+        // the street line the upgrade brings has none. With its block it is
+        // already complete.
+        const numbered = namesNothing ? null : numberedAddress(poiHint);
+        const venueNumber = !numbered && item.displayName ? numberedAddress(item.address) : null;
+        if (numbered?.hasCrossStreets || venueNumber?.hasCrossStreets) return;
+        if (venueNumber) {
+          const line = enriched.startsWith(`${poiHint}, `) ? enriched.slice(poiHint.length + 2) : enriched;
+          onSelect(`${poiHint}, ${venueNumber.text}, ${line}`, { latitude: item.latitude, longitude: item.longitude });
+          return;
+        }
+        const looksLikeStreet = poiHint.includes(' e/ ') || poiHint.includes(' entre ') ||
+          /^(Calle|Avenida|Calzada|Carretera|Av\.)\s/i.test(poiHint);
+        const inFront = numbered ? numbered.text : poiHint;
+        const finalAddress = !namesNothing && (numbered || !looksLikeStreet) && !zoneLike && !enriched.includes(inFront)
+          ? `${inFront}, ${enriched}`
           : enriched;
         onSelect(finalAddress, { latitude: item.latitude, longitude: item.longitude });
       }).catch(() => {});

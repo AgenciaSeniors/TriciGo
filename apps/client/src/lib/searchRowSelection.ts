@@ -1,4 +1,4 @@
-import { haversineDistance, tokenOverlapRatio } from '@tricigo/utils';
+import { haversineDistance, namesDifferentAddresses, tokenOverlapRatio } from '@tricigo/utils';
 
 /**
  * The rows the address search dropdown shows, from the history (predictions,
@@ -36,13 +36,15 @@ function distanceM(a: SearchRow, b: SearchRow): number {
  * Two rows of the same group (history with history, search with search) as
  * the dropdown merged them before: under 100 m and with overlapping words,
  * except a POI and a street, which are different things even at the same
- * spot (the entrance of "Hotel Bruzón" is on "Calle 25").
+ * spot (the entrance of "Hotel Bruzón" is on "Calle 25"), and two different
+ * addresses, which share most of their words ("Calle 23 #100" and "Calle 23
+ * #110", TG-105).
  */
 function sameGroupDuplicate(a: SearchRow, b: SearchRow): boolean {
   if ((a.source === 'poi') !== (b.source === 'poi')) return false;
   if (distanceM(a, b) >= 100) return false;
   const label = (x: SearchRow) => x.displayName || x.address || '';
-  return tokenOverlapRatio(label(a), label(b)) >= 0.3;
+  return !namesDifferentAddresses(label(a), label(b)) && tokenOverlapRatio(label(a), label(b)) >= 0.3;
 }
 
 /** A row's place name: the POI name, else the address up to its first comma, normalized. */

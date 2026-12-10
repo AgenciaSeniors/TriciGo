@@ -15,7 +15,7 @@
 //   - Modern REST instead of legacy XML/JSON-P
 // ============================================================
 
-import { addressLostItsStreet, cleanProviderAddress, cleanResultName, cubanStreetLine } from './address-text.ts';
+import { addressLostItsStreet, cleanProviderAddress, cleanResultName, cubanStreetLine, isCubanPlaceName, nearText } from './address-text.ts';
 
 export interface SearchBoxResult {
   latitude: number;
@@ -294,13 +294,14 @@ export async function googlePlacesAutocomplete(
     // TG-105: Google's text is cleaned before it is cached: no Plus code, no
     // country, no postal code, the house number behind its street. A street
     // address is named by its cleaned address ("Calle Cuba #402", never "402
-    // Cuba"); a venue keeps its name. A row with nothing left (a bare Plus
-    // code) names no place a rider can recognise.
+    // Cuba"); a venue keeps its name. A row that was only a Plus code has no
+    // text yet: withCubanStreetLines names it by its corner or drops it.
     const matchedCategory = pickMatchedCategory(d.types);
     const address = cleanProviderAddress(d.formattedAddress);
     const name = cleanResultName(d.mainText, d.formattedAddress, matchedCategory);
-    if (!address && !name) {
-      console.warn('[search-places-google] plus_code_only placeId=%s', d.placeId);
+    const needsStreet = addressLostItsStreet(d.formattedAddress);
+    if (!address && !name && !needsStreet) {
+      console.warn('[search-places-google] no_text placeId=%s', d.placeId);
       continue;
     }
     const row: SearchBoxResult = {
@@ -313,7 +314,7 @@ export async function googlePlacesAutocomplete(
       source: 'google',
       external_place_id: d.placeId,
     };
-    if (addressLostItsStreet(d.formattedAddress)) row.addressNeedsStreet = true;
+    if (needsStreet) row.addressNeedsStreet = true;
     results.push(row);
   }
 
@@ -331,22 +332,36 @@ export type CrossStreetsRpc = (lat: number, lng: number) => Promise<{
  * TG-105: give every row whose Google address was a Plus code the Cuban
  * street line of its own point ("X e/ Y y Z" or "X y Y", then the
  * municipality), from our surveyed `street_intersections`. A row for which no
- * corner is found keeps its cleaned text and the `addressNeedsStreet` flag,
- * so the app can still try. Never throws: a failed lookup leaves the row.
+ * corner is found says "Cerca de <town>" and keeps the `addressNeedsStreet`
+ * flag, so the app can still try; the bare town would be kept by the ride as
+ * if it were the address, and the server turns "Cerca de …" into the real
+ * corner (00546), also for the apps that do not know the flag. A row with no
+ * text and no corner (a bare Plus code far from every street) is dropped.
+ * Never throws: a failed lookup counts as no corner.
  */
 export async function withCubanStreetLines(
   results: SearchBoxResult[],
   lookup: CrossStreetsRpc,
 ): Promise<SearchBoxResult[]> {
-  return Promise.all(results.map(async (r) => {
+  const unresolved = (r: SearchBoxResult): SearchBoxResult | null => {
+    if (!r.address) {
+      console.warn('[search-places-google] plus_code_only placeId=%s', r.external_place_id);
+      return null;
+    }
+    // A venue without any address text carries its name there, and keeps it.
+    if (r.address === r.place_name && !r.address.split(',').every((s) => isCubanPlaceName(s))) return r;
+    const address = nearText(r.address);
+    return { ...r, address, place_name: r.place_name === r.address ? address : r.place_name };
+  };
+  const rows = await Promise.all(results.map(async (r) => {
     if (!r.addressNeedsStreet) return r;
     try {
       const row = await lookup(r.latitude, r.longitude);
       const main = row?.main_street?.trim();
       const crosses = (row?.cross_streets ?? []).filter((c): c is string => typeof c === 'string');
-      if (!main || crosses.length === 0) return r;
+      if (!main || crosses.length === 0) return unresolved(r);
       const street = cubanStreetLine(main, crosses);
-      if (street === main) return r;
+      if (street === main) return unresolved(r);
       const address = [street, row?.municipality?.trim()].filter(Boolean).join(', ');
       const named = r.place_name && r.place_name !== r.address;
       const next: SearchBoxResult = { ...r, address, place_name: named ? r.place_name : address };
@@ -354,9 +369,10 @@ export async function withCubanStreetLines(
       return next;
     } catch (e) {
       console.warn('[search-places-google] street_line_fail placeId=%s err=%s', r.external_place_id, String(e instanceof Error ? e.message : e));
-      return r;
+      return unresolved(r);
     }
   }));
+  return rows.filter((r): r is SearchBoxResult => r !== null);
 }
 
 /**

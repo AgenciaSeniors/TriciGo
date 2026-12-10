@@ -65,6 +65,23 @@ describe('recentAddressService.add (isFinite guard)', () => {
   });
 });
 
+describe('recentAddressService.add (TG-105: close is not the same address)', () => {
+  it('keeps two houses 11 m apart, and replaces the same house written another way', async () => {
+    await recentAddressService.add('Calle 23 #100, Vedado', 23.13, -82.39);
+    await recentAddressService.add('Calle 23 #110, Vedado', 23.1301, -82.39);
+    const out = await recentAddressService.add('Calle 23 No. 100 e/ L y M, Vedado', 23.1300, -82.3901);
+    expect(out.map((r) => r.address)).toEqual(['Calle 23 No. 100 e/ L y M, Vedado', 'Calle 23 #110, Vedado']);
+  });
+
+  it('still replaces the same place within 50 m', async () => {
+    await recentAddressService.add('Hotel Nacional, Calle O', 23.1426, -82.381);
+    const out = await recentAddressService.add('Hotel Nacional, Calle O esq. 21, Vedado', 23.1427, -82.381);
+    expect(out.map((r) => r.address)).toEqual(['Hotel Nacional, Calle O esq. 21, Vedado']);
+    const near = await recentAddressService.add('Cerca de Vedado', 23.1427, -82.381);
+    expect(near.map((r) => r.address)).toEqual(['Cerca de Vedado']);
+  });
+});
+
 describe('recentAddressService.getAll (self-heal)', () => {
   it('drops rows with non-finite coordinates and rewrites storage', async () => {
     await seedStorage([

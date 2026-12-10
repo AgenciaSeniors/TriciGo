@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useTranslation } from '@tricigo/i18n';
-import { haversineDistance, lookupIntersectionPoint, searchAddressSearchBox, searchAddressUnified, newSessionToken, searchPoisSupabase, searchStreetsSupabase, computeSpecificity, stripAccents, fuzzyMatch, isGenericStreetAddress, parseCubanAddress, suggestCrossStreetsSupabase, searchResultEmoji, rankSearchResults, searchResultCap, capSearchResults, searchOriginInCuba, SEARCH_DEBOUNCE_MS, isProviderStreetResult, filterProviderStreetsByLocalAnchor, cleanStoredAddress, cleanPlaceName, isCoordinateText, savedPlaceLabel, usableStoredAddress } from '@tricigo/utils';
+import { lookupIntersectionPoint, searchAddressSearchBox, searchAddressUnified, newSessionToken, searchPoisSupabase, searchStreetsSupabase, computeSpecificity, stripAccents, isGenericStreetAddress, parseCubanAddress, suggestCrossStreetsSupabase, searchResultEmoji, rankSearchResults, searchResultCap, capSearchResults, searchOriginInCuba, SEARCH_DEBOUNCE_MS, isProviderStreetResult, filterProviderStreetsByLocalAnchor, cleanStoredAddress, cleanPlaceName, isCoordinateText, savedPlaceLabel, usableStoredAddress, isRepeatedSearchRow, namesDifferentAddresses, numberedAddress } from '@tricigo/utils';
 import type { SearchBoxResult, CubanParsed } from '@tricigo/utils';
 import { getSupabaseClient } from '@tricigo/api';
 
@@ -89,11 +89,11 @@ function getResultIcon(result: AddressResult): string {
 function formatSecondaryAddress(result: AddressResult): string {
   const full = result.address || '';
   const name = result.place_name || '';
+  if (full === name || isCoordinateText(full)) return '';
   if (full.toLowerCase().startsWith(name.toLowerCase())) {
     const rest = full.slice(name.length).replace(/^[,\s]+/, '');
     return rest || full;
   }
-  if (full === name) return '';
   return full;
 }
 
@@ -104,6 +104,8 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
   // coordinate, and committed cleaned.
   const noAddress = t('common:location.no_address', { defaultValue: 'Punto en el mapa' });
   const shownAddress = (raw: string): string => cleanStoredAddress(raw) || noAddress;
+  // A row that was only a Plus code far from everything is named by its point.
+  const rowName = (r: AddressResult): string => (isCoordinateText(r.place_name) ? noAddress : r.place_name);
   const placeNames = {
     home: t('common:profile.location_kind_home', { defaultValue: 'Casa' }),
     work: t('common:profile.location_kind_work', { defaultValue: 'Trabajo' }),
@@ -129,7 +131,6 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
   const listId = useRef(`address-listbox-${Math.random().toString(36).slice(2, 9)}`).current;
   const mapboxCacheRef = useRef<Map<string, AddressResult[]>>(new Map());
   const abortRef = useRef<AbortController | null>(null);
-  const isSelectingRef = useRef(false);
   // PR C of POI parity — Google Places session token. Lazy-init on first
   // keystroke, reset on select / clear / empty input. Reused for every
   // keystroke + the Place Details lookup in one billable session.
@@ -428,14 +429,9 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
         for (let j = i + 1; j < filtered.length; j++) {
           if (used.has(j)) continue;
           const other = filtered[j]!;
-          const dist = haversineDistance(
-            { latitude: best.latitude, longitude: best.longitude },
-            { latitude: other.latitude, longitude: other.longitude },
-          );
-          const namesSimilar = fuzzyMatch(best.place_name, other.place_name, 0.25)
-            || fuzzyMatch(other.place_name, best.place_name, 0.25);
-          // Same name within 500m, or exact coordinates within 100m
-          if ((namesSimilar && dist < 500) || dist < 100) {
+          // Same place by name and distance. TG-105: never by distance alone,
+          // which left one row of two houses (or two venues) within 100 m.
+          if (isRepeatedSearchRow(best, other)) {
             used.add(j);
             // Keep the one with higher specificity; prefer searchbox on tie
             if ((other.specificity ?? 0) > (best.specificity ?? 0)
@@ -497,12 +493,13 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
               }
               // Only enrich generic streets (not named POIs like hotels/airports)
               const hasCrossStreets = enriched.address.includes(' e/ ') || enriched.address.includes(' entre ');
-              const originalIsGeneric = isGenericStreetAddress(r.place_name || r.address);
+              const originalIsGeneric = isGenericStreetAddress(r.place_name || r.address) && !numberedAddress(r.address);
               if (hasCrossStreets && originalIsGeneric) {
                 // Label only — the row keeps its own coordinates. See
                 // enrichWithCrossStreets(): re-resolving the point moved pins
-                // to a fuzzy 5 km midpoint on an unrelated street.
-                return { idx, place_name: enriched.address, address: r.address };
+                // to a fuzzy 5 km midpoint on an unrelated street. The address
+                // too, as in the app: it is what the ride is created with.
+                return { idx, place_name: enriched.address, address: enriched.address };
               }
             }
           } catch { /* ignore */ }
@@ -554,9 +551,11 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
     try {
       const stored = localStorage.getItem('tricigo_recent_addresses');
       const recents: AddressResult[] = stored ? JSON.parse(stored) : [];
-      // Remove duplicate if exists
+      // Remove duplicate if exists: the same point, unless it names another
+      // address (TG-105: "Calle 23 #100" and "#110" are ~11 m apart).
       const filtered = recents.filter(r =>
         Math.abs(r.latitude - result.latitude) > 0.0001 || Math.abs(r.longitude - result.longitude) > 0.0001
+        || namesDifferentAddresses(r.address || r.place_name, result.address || result.place_name)
       );
       // Add to front, keep max 5
       const updated = [result, ...filtered].slice(0, 5);
@@ -565,9 +564,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
     } catch { /* ignore */ }
   }
 
-  async function handleSelect(result: AddressResult) {
-    if (isSelectingRef.current) return;
-
+  function handleSelect(result: AddressResult) {
     // A cross-street suggestion is a TEXT COMPLETION with no geometry. Put it
     // back in the input and re-search: once it reads "X e/ Y y Z" the complete
     // Cuban-address path resolves real coordinates. Never commit these.
@@ -580,41 +577,27 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
       return;
     }
 
-    isSelectingRef.current = true;
-    setQuery(result.place_name); // Show immediately
+    const picked = { ...result, place_name: rowName(result) };
+    setQuery(picked.place_name); // Show immediately
     setIsOpen(false);
     setActiveIndex(-1);
     // Session ends on selection — drop the Google Places session token so
     // the next search starts a fresh billable session.
     sessionTokenRef.current = null;
 
-    // If this is a Cuban address suggestion with "e/" pattern, resolve exact intersection coords
-    const parsed = parseCubanAddress(result.place_name);
-    if (parsed && !parsed.partial && parsed.cross1 && proximity) {
-      try {
-        const intersection = await lookupIntersectionPoint(parsed.main, parsed.cross1, parsed.cross2, proximity);
-        if (intersection) {
-          setQuery(intersection.address);
-          const intersectionResult = {
-            address: intersection.address,
-            latitude: intersection.latitude,
-            longitude: intersection.longitude,
-            place_name: intersection.address,
-          };
-          saveToRecent(intersectionResult);
-          onSelect(intersectionResult);
-          isSelectingRef.current = false;
-          return;
-        }
-      } catch { /* fallback below */ }
-    }
-
-    // For non-Cuban addresses: pass through immediately (no blocking enrichment).
+    // TG-105: a row that reads "X e/ Y y Z" used to be looked up again here and
+    // take the point the lookup gave. Every row that gets this far has its own
+    // coordinates (a typed block is resolved by the search, a suggestion
+    // without geometry went back to the box above), and the text may only be
+    // the street line written for that point: looking it up moved the pin to
+    // the middle of a block found by name up to 5 km away, and dropped a house
+    // number. The row keeps its point.
+    //
+    // Pass through immediately (no blocking enrichment).
     // The booking page will do background reverseGeocode to add cross-streets.
     // This prevents the bug where enriched address text didn't match pin coordinates.
-    saveToRecent(result);
-    onSelect(result);
-    isSelectingRef.current = false;
+    saveToRecent(picked);
+    onSelect(picked);
   }
 
   function handleClear() {
@@ -960,7 +943,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
                       whiteSpace: 'nowrap',
                     }}
                   >
-                    {highlightMatch(r.place_name, query)}
+                    {highlightMatch(rowName(r), query)}
                   </div>
                   <div
                     style={{

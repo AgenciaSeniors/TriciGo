@@ -245,3 +245,127 @@ describe('cross-review round 1 (TG-105)', () => {
     }
   });
 });
+
+// Cross-review round 5: rows went for being close, and the only precise thing
+// a row or a stored text had (a house number, a Plus code) got lost.
+describe('cross-review round 5 (TG-105)', () => {
+  const google = (rows: Array<Record<string, unknown>>) =>
+    backend.onFunction('search-places-google', () => json({ source: 'cache', data: rows.map((r) => ({ source: 'google', ...r })) }));
+  const search = async (text: string, props: Record<string, unknown> = {}) => {
+    const onSelect = vi.fn();
+    const screen = await renderScreen(AddressSearchInput, { onSelect, autoExpand: true, savedLocations: [], recentAddresses: [], ...props });
+    await typeInto(getField('Buscar dirección...'), text);
+    return { onSelect, screen };
+  };
+
+  it('R1: two houses 11 m apart both show, named by Google or by their address alone', async () => {
+    for (const row of [
+      (n: number) => ({ address: `${n} Calle 23, La Habana, Cuba`, place_name: `${n} Calle 23`, matchedCategory: 'street_address' }),
+      (n: number) => ({ address: `Calle 23 #${n}`, place_name: `Calle 23 #${n}`, matchedCategory: 'street_address' }),
+    ]) {
+      google([{ ...row(100), latitude: 23.13, longitude: -82.39 }, { ...row(110), latitude: 23.1301, longitude: -82.39 }]);
+      const screen = await renderScreen(AddressSearchInput, { onSelect: vi.fn(), autoExpand: true, savedLocations: [], recentAddresses: [] });
+      await typeInto(getField('Buscar dirección...'), 'calle 23 100');
+      await waitFor(() => expect(screenText()).toContain('Calle 23 #100'), 8000);
+      expect(screenText()).toContain('Calle 23 #110');
+      // The street line of the point has no number and never replaces one.
+      await new Promise((r) => setTimeout(r, 300));
+      expect(screenText()).toContain('Calle 23 #100');
+      expect(screenText()).toContain('Calle 23 #110');
+      await screen.unmount();
+    }
+  }, 30000);
+
+  it('R1: two recent houses 11 m apart both match the search', async () => {
+    google([]);
+    await search('calle 23', {
+      recentAddresses: [
+        { address: 'Calle 23 #100, Vedado, La Habana', latitude: 23.13, longitude: -82.39, timestamp: Date.now() },
+        { address: 'Calle 23 #110, Vedado, La Habana', latitude: 23.1301, longitude: -82.39, timestamp: Date.now() },
+      ],
+    });
+    await waitFor(() => expect(screenText()).toContain('Calle 23 #100'), 8000);
+    expect(screenText()).toContain('Calle 23 #110');
+  }, 20000);
+
+  it('the corner the rider typed comes first once, and the café on it stays', async () => {
+    const CORNER = { latitude: 23.13, longitude: -82.39 };
+    backend.onPath('/rest/v1/rpc/find_intersection_point', () => json([{ ...CORNER, address: 'Calle 23 y Calle 12' }]));
+    google([
+      { address: 'Calle 23 y 12, Vedado, La Habana, Cuba', place_name: 'Cafetería La Pelota', matchedCategory: 'cafe', latitude: 23.1302, longitude: -82.39 },
+      { address: 'Calle 12 y Calle 23, La Habana, Cuba', place_name: 'Calle 12 y Calle 23', matchedCategory: 'intersection', latitude: 23.1302, longitude: -82.39 },
+    ]);
+    await search('23 y 12');
+    await waitFor(() => expect(screenText()).toContain('Cafetería La Pelota'), 8000);
+    expect(screenText()).toContain('Calle 23 y Calle 12');
+    expect(screenText()).not.toContain('Calle 12 y Calle 23');
+  }, 20000);
+
+  it('a house number from history stays in front of the street line the upgrade brings', async () => {
+    const onSelect = vi.fn();
+    await renderScreen(AddressSearchInput, {
+      onSelect,
+      autoExpand: true,
+      savedLocations: [],
+      recentAddresses: [{ address: '402 Cuba, La Habana, Cuba', latitude: 23.1382, longitude: -82.3509, timestamp: Date.now() }],
+    });
+    await waitFor(() => getByText('Recientes'));
+    await press(getByText('Calle Cuba #402, La Habana'));
+    await waitFor(() => expect(onSelect).toHaveBeenCalledTimes(2), 8000);
+    expect(onSelect.mock.calls[1]![0]).toBe('Calle Cuba #402, Línea y Avenida de los Presidentes (Calle G), Plaza de la Revolución');
+  }, 20000);
+
+  it('a venue keeps its house number when the upgrade brings its corner', async () => {
+    google([{ address: '104 Calle 23, La Habana, Cuba', place_name: 'Cafetería La Pelota', matchedCategory: 'cafe', latitude: 23.13, longitude: -82.39 }]);
+    // The server may know the venue too: its name is not written twice.
+    for (const poi of [[], [{ name: 'Cafetería La Pelota', distance_m: 3 }]]) {
+      backend.onPath('/rest/v1/rpc/lookup_nearest_poi_ranked', () => json(poi));
+      const { onSelect, screen } = await search('pelota');
+      await press(await waitFor(() => getByText('Cafetería La Pelota'), 8000));
+      expect(onSelect.mock.calls[0]![0]).toBe('Cafetería La Pelota, Calle 23 #104, La Habana');
+      await waitFor(() => expect(onSelect).toHaveBeenCalledTimes(2), 8000);
+      expect(onSelect.mock.calls[1]![0]).toBe('Cafetería La Pelota, Calle 23 #104, Línea y Avenida de los Presidentes (Calle G), Plaza de la Revolución');
+      await screen.unmount();
+    }
+  }, 30000);
+
+  it('a stored address with its number and its block is already complete', async () => {
+    const onSelect = vi.fn();
+    await renderScreen(AddressSearchInput, {
+      onSelect,
+      autoExpand: true,
+      savedLocations: [],
+      recentAddresses: [{ address: '23 No. 1206 e/ 12 y 14, Vedado', latitude: 23.1282, longitude: -82.3989, timestamp: Date.now() }],
+    });
+    await waitFor(() => getByText('Recientes'));
+    await press(getByText('23 No. 1206 e/ 12 y 14, Vedado'));
+    await new Promise((r) => setTimeout(r, 500));
+    expect(onSelect.mock.calls.map((c) => c[0])).toEqual(['23 No. 1206 e/ 12 y 14, Vedado']);
+  }, 20000);
+
+  it('R2: a Google row without a street, picked before (or without) its street line, is something the server resolves', async () => {
+    backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', () => json([]));
+    google([
+      { address: '4JG2+X45, Baracoa, Cuba', place_name: '4JG2+X45', matchedCategory: 'plus_code', latitude: 20.35, longitude: -74.5 },
+      { address: '4JG2+X46, Baracoa, Cuba', place_name: 'Finca El Mangal', matchedCategory: 'restaurant', latitude: 20.36, longitude: -74.52 },
+    ]);
+    const first = await search('baracoa');
+    await waitFor(() => getByText('Finca El Mangal'), 8000);
+    expect(screenText()).not.toContain('+X4');
+    await press(getByText('Finca El Mangal'));
+    // The venue's name leads, so the server leaves the text alone.
+    expect(first.onSelect.mock.calls[0]![0]).toBe('Finca El Mangal, cerca de Baracoa');
+    await first.screen.unmount();
+
+    const { onSelect } = await search('baracoa');
+    const rows = await waitFor(() => {
+      const hits = Array.from(document.querySelectorAll('*')).filter((el) => el.children.length === 0 && el.textContent === 'Cerca de Baracoa');
+      expect(hits.length).toBeGreaterThan(0);
+      return hits;
+    }, 8000);
+    await press(rows[0] as HTMLElement);
+    await waitFor(() => expect(onSelect).toHaveBeenCalled(), 8000);
+    expect(onSelect.mock.calls[0]![0]).toBe('Cerca de Baracoa');
+    expect(onSelect.mock.calls[0]![1]).toEqual({ latitude: 20.35, longitude: -74.5 });
+  }, 30000);
+});
