@@ -142,13 +142,25 @@ export const Appearance = load(
 
 const OBSERVABLE = 'react-native-css-interop/dist/runtime/observable.js';
 const COLOR_SCHEME = 'react-native-css-interop/dist/runtime/native/appearance-observables.js';
+type NativeWindScheme = { get(): string; set(scheme: 'light' | 'dark' | 'system'): void };
+let loaded: NativeWindScheme | null = null;
+
+/** The app starts on a phone with this appearance. NativeWind reads it when it loads, so the phone comes first. */
+export function startOn(system: Scheme) {
+  phone.start(system);
+  loaded = load(COLOR_SCHEME, installed(COLOR_SCHEME), {
+    'react-native': {
+      Appearance,
+      AppState,
+      AccessibilityInfo: { isReduceMotionEnabled: async () => false, addEventListener: () => undefined },
+    },
+    '../../shared': { INTERNAL_RESET: Symbol('reset') },
+    '../observable': load(OBSERVABLE, installed(OBSERVABLE), {}),
+  }).colorScheme as NativeWindScheme;
+}
+
 /** What `useColorScheme` of NativeWind reads and sets. */
-export const nativewind = load(COLOR_SCHEME, installed(COLOR_SCHEME), {
-  'react-native': {
-    Appearance,
-    AppState,
-    AccessibilityInfo: { isReduceMotionEnabled: async () => false, addEventListener: () => undefined },
-  },
-  '../../shared': { INTERNAL_RESET: Symbol('reset') },
-  '../observable': load(OBSERVABLE, installed(OBSERVABLE), {}),
-}).colorScheme as { get(): string; set(scheme: 'light' | 'dark' | 'system'): void };
+export const nativewind: NativeWindScheme = {
+  get: () => loaded!.get(),
+  set: (scheme) => loaded!.set(scheme),
+};

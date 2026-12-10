@@ -11,31 +11,32 @@ import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '@tricigo/screen-test/dom';
 
-vi.mock('react-native', async (importOriginal) => {
-  const real = await import('./realAppearance');
-  return {
-    ...(await importOriginal<Record<string, unknown>>()),
-    Appearance: real.Appearance,
-    DeviceEventEmitter: real.DeviceEventEmitter,
-    TurboModuleRegistry: { get: (name: string) => (name === 'Appearance' ? real.NativeAppearance : null) },
-  };
-});
-vi.mock('nativewind', async () => {
-  const real = await import('./realAppearance');
-  return { useColorScheme: () => ({ colorScheme: real.nativewind.get(), setColorScheme: real.nativewind.set }) };
-});
-
 type Scheme = 'light' | 'dark';
 
+// Every test is a new start of the app. doMock and not mock: a reset of the
+// modules keeps what a mock already returned, so from the second test on the
+// app would run over the phone of the first one.
 beforeEach(() => {
   vi.resetModules();
+  vi.doMock('react-native', async (importOriginal) => {
+    const real = await import('./realAppearance');
+    return {
+      ...(await importOriginal<Record<string, unknown>>()),
+      Appearance: real.Appearance,
+      DeviceEventEmitter: real.DeviceEventEmitter,
+      TurboModuleRegistry: { get: (name: string) => (name === 'Appearance' ? real.NativeAppearance : null) },
+    };
+  });
+  vi.doMock('nativewind', async () => {
+    const real = await import('./realAppearance');
+    return { useColorScheme: () => ({ colorScheme: real.nativewind.get(), setColorScheme: real.nativewind.set }) };
+  });
 });
 
 /** Opens the app on a phone with this appearance, with what was chosen last time. */
 async function openApp(system: Scheme, chosen: 'light' | 'dark' | 'system') {
-  // NativeWind reads the phone when it loads, so the phone comes first.
-  const { phone, nativewind, Appearance, leaveAndComeBack } = await import('./realAppearance');
-  phone.start(system);
+  const { startOn, phone, nativewind, Appearance, leaveAndComeBack } = await import('./realAppearance');
+  startOn(system);
   const { default: AsyncStorage } = await import('@react-native-async-storage/async-storage');
   await AsyncStorage.setItem('@tricigo/theme_mode', chosen);
   const { themeStore, setThemeMode } = await import('@/stores/theme.store');
