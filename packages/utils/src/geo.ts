@@ -3029,6 +3029,23 @@ export async function searchAddressMapbox(
 /* ─── Forward Geocoding (Mapbox primary → Nominatim fallback) ─── */
 
 /**
+ * TG-105: what `cleanProviderResult` does, for a row of `searchAddress`. Its
+ * name is an address too. The text to send is one the server resolves, and the
+ * text as it came stays in `received`, so the list merges what it merged.
+ */
+function cleanFallbackRow(row: AddressSearchResult): AddressSearchResult {
+  const cleaned = cleanAddress(row.address);
+  const address = addressLostItsStreet(row.address) ? pointAddressText(cleaned, row) : cleaned || row.address;
+  const named = !!row.displayName && row.displayName !== row.address;
+  return {
+    ...row,
+    address,
+    displayName: named ? cleanAddress(row.displayName) || address : address,
+    received: { address: row.address, displayName: row.displayName },
+  };
+}
+
+/**
  * Search for addresses in Cuba. Tries Mapbox Geocoding v6 first (faster, better POI),
  * falls back to Nominatim if Mapbox fails or returns no results.
  */
@@ -3041,7 +3058,7 @@ export async function searchAddress(
 
   // Try Mapbox first (faster, no rate limit)
   const mapboxResults = await searchAddressMapbox(query, proximity, limit);
-  if (mapboxResults.length > 0) return mapboxResults;
+  if (mapboxResults.length > 0) return mapboxResults.map(cleanFallbackRow);
 
   // Fallback to Nominatim
   try {
@@ -3074,7 +3091,8 @@ export async function searchAddress(
         longitude: parseFloat(item.lon as string),
         displayName,
       };
-    }).filter(r => isFinite(r.latitude) && isFinite(r.longitude));
+    }).filter(r => isFinite(r.latitude) && isFinite(r.longitude))
+      .map(cleanFallbackRow);
   } catch {
     return [];
   }

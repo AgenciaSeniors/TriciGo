@@ -20,6 +20,7 @@ import {
   searchResultEmoji,
   SEARCH_DEBOUNCE_MS,
   asReceived,
+  usableStoredAddress,
 } from '@tricigo/utils';
 import type { SearchBoxResult, CubanParsed } from '@tricigo/utils';
 import { SourceAttribution, inferAttributionSource } from '@tricigo/ui';
@@ -522,7 +523,8 @@ export function WebAddressInput({
 
   const handleSelectSaved = (item: SavedLocationItem | SelectResult) => {
     const addr: SelectResult = {
-      address: 'label' in item ? item.label : item.address,
+      // TG-105: an old recent may be a Plus code; send what the server resolves.
+      address: 'label' in item ? item.label : usableStoredAddress(item.address, item),
       latitude: item.latitude,
       longitude: item.longitude,
     };
