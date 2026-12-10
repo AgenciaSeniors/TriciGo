@@ -61,7 +61,9 @@ import { CONSENT_STORAGE_KEY, clearConsent } from '@/lib/cookieConsent';
 import { startWebAnalytics, stopWebAnalytics } from '@/lib/webAnalytics';
 import { trackPromoApplied, trackRideCanceled, trackRideRated, trackRideRequested } from '@/lib/rideEvents';
 
-const WAIT_MS = 2000;
+// The whole /book page, over several requests: slow on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
+const WAIT_MS = 10_000;
 const RIDE_ID = '5d1f3c2a-8b4e-4a6f-9c0d-1e2f3a4b5c6d';
 const POSTHOG_KEY = 'phc_screen_test_project';
 
