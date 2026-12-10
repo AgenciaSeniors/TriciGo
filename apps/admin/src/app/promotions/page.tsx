@@ -90,8 +90,10 @@ function canAnnounce(p: Promotion): boolean {
   return isBroadcastable(p) && contentWindow(p.valid_from, p.valid_until) === 'open';
 }
 
+/** The apps do not list a promotion without uses left either (get_active_promotions). */
 function isBroadcastable(p: Promotion): boolean {
-  return p.is_active && p.is_public !== false && !p.grant_only;
+  const usedUp = p.max_uses != null && p.current_uses >= p.max_uses;
+  return p.is_active && p.is_public !== false && !p.grant_only && !usedUp;
 }
 
 export default function PromotionsAdminPage() {
@@ -359,6 +361,14 @@ export default function PromotionsAdminPage() {
   };
 
   const handleNotify = async (p: Promotion) => {
+    // Again: it can end while the dialog is open.
+    if (!canAnnounce(p)) {
+      setNotifyTarget(null);
+      showToast('warning', t('audience_confirm.ended_meanwhile', {
+        defaultValue: 'Terminó mientras confirmabas, así que no se avisó a nadie.',
+      }), 8000);
+      return;
+    }
     try {
       const { targeted } = await notificationService.broadcastToActiveUsers({
         title: p.title_es || p.code,

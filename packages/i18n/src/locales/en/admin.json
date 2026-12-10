@@ -2374,6 +2374,7 @@
     "required": "Required",
     "choose_city_error": "Choose a city",
     "future_error": "Must be in the future",
+    "schedule_passed": "The chosen time passed while you were confirming, so nothing was scheduled. Choose another one.",
     "processing": "Processing…",
     "schedule_btn": "Schedule",
     "send_now_btn": "Send now",
@@ -3637,6 +3638,7 @@
   },
   "audience_confirm": {
     "starts_later": "It has not started, so nobody is notified now. From {{when}} you can do it with \"Notify now\".",
+    "ended_meanwhile": "It ended while you were confirming, so nobody was notified.",
     "one_person": "1 person",
     "n_people": "{{n}} people",
     "counting": "Counting how many people it reaches…",

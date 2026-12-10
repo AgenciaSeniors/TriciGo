@@ -5,7 +5,7 @@
 // ============================================================
 
 import type { ComponentType, ReactNode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   getButton,
   getField,
@@ -19,6 +19,7 @@ import {
 } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { utcIsoToHavanaLocal } from '@tricigo/utils/date';
 
 vi.mock('next/link', () => ({
   default: ({ href, children }: { href: string; children?: ReactNode }) => <a href={href}>{children}</a>,
@@ -56,7 +57,15 @@ const checkboxOf = (text: string) =>
     .find((l) => l.textContent === text)!
     .querySelector('input')!;
 
+/** Moves only the clock: the dialog was left open for a while. */
+const minutesLater = (n: number) => vi.setSystemTime(Date.now() + n * 60_000);
+const inMinutes = (n: number) => new Date(Date.now() + n * 60_000).toISOString();
+
 let backend: FakeSupabase;
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 beforeEach(async () => {
   panel.role = 'super_admin';
@@ -149,6 +158,7 @@ describe('promotions', () => {
     ['off', { is_active: false }],
     ['expired', { valid_until: '2026-01-02T00:00:00Z' }],
     ['not started', { valid_from: '2099-01-01T15:00:00Z' }],
+    ['used up', { max_uses: 10, current_uses: 10 }],
   ])('no "Notificar ahora" when it is %s', async (_what, over) => {
     serve(promo(over));
     await open(PromotionsPage);
@@ -156,13 +166,28 @@ describe('promotions', () => {
     expect(queryAllButtons(NOTIFY)).toHaveLength(0);
   });
 
-  it('a public active one counts and asks', async () => {
-    serve(promo({}));
+  it.each([
+    ['without a limit', {}],
+    ['with uses left', { max_uses: 10, current_uses: 9 }],
+  ])('a public active one %s counts and asks', async (_what, over) => {
+    serve(promo(over));
     await open(PromotionsPage);
     expect(queryAllButtons('Activar')).toHaveLength(0);
     await press(rowAction(NOTIFY));
     expect(dialog()!.textContent).toContain('431 personas');
     expect(backend.calls('send-push')).toHaveLength(0);
+  });
+
+  it('one that ends while the dialog is open is not announced', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    serve(promo({ valid_until: inMinutes(5) }));
+    await open(PromotionsPage);
+    await press(rowAction(NOTIFY));
+    minutesLater(6);
+    await press(getButton('Enviar a 431 personas'));
+    expect(backend.calls('send-push')).toHaveLength(0);
+    expect(dialog()).toBeNull();
+    expect(screenText()).toContain(at('audience_confirm.ended_meanwhile'));
   });
 
   it('activating one that starts later says when to notify, and asks or sends nothing', async () => {
@@ -207,6 +232,18 @@ describe('announcements', () => {
     await open(AnnouncementsPage);
     expect(screenText()).toContain('Aviso del inicio');
     expect(queryAllButtons(NOTIFY)).toHaveLength(0);
+  });
+
+  it('one that ends while the dialog is open is not announced', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    backend.onPath('/rest/v1/home_announcements', (req) => restRowsResponse(req, [ad({ ends_at: inMinutes(5) })]));
+    await open(AnnouncementsPage);
+    await press(rowAction(NOTIFY));
+    minutesLater(6);
+    await press(getButton('Enviar a 431 personas'));
+    expect(backend.calls('send-push')).toHaveLength(0);
+    expect(dialog()).toBeNull();
+    expect(screenText()).toContain(at('audience_confirm.ended_meanwhile'));
   });
 
   it('activating one that starts later says when to notify, and asks or sends nothing', async () => {
@@ -313,6 +350,32 @@ describe('campaigns', () => {
     await press(getButton('Enviar a 57 personas'));
     expect(created).toHaveLength(1);
     expect(backend.calls('send-campaign')).toHaveLength(1);
+  });
+
+  // The server sends a campaign with a past time right away (00649).
+  it.each([
+    ['still ahead: it is scheduled', 1, 1],
+    ['passed while the dialog was open: nothing is saved or sent, and the form stays', 6, 0],
+  ])('the chosen time %s', async (_what, minutes, saved) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    backend.onPath('/rest/v1/rpc/admin_campaign_audience_count', () => json(57));
+    await open(CampaignsPage);
+    await fill();
+    await press(checkboxOf(at('campaigns.send_now')));
+    const when = inMinutes(5);
+    await typeInto(document.querySelector<HTMLInputElement>('input[type="datetime-local"]')!, utcIsoToHavanaLocal(when));
+    await press(getButton(at('campaigns.schedule_btn')));
+    expect(dialog()).not.toBeNull();
+
+    minutesLater(minutes);
+    await press(Array.from(dialog()!.querySelectorAll('button')).find((b) => b.textContent === at('campaigns.schedule_btn'))!);
+    expect(created).toHaveLength(saved);
+    expect(backend.calls('send-campaign')).toHaveLength(0);
+    expect(dialog()).toBeNull();
+    if (saved) return;
+    expect(screenText()).toContain(at('campaigns.schedule_passed'));
+    expect(screenText()).toContain(at('campaigns.future_error'));
+    expect(getField(at('campaigns.placeholder_title')).value).toBe('Te extrañamos');
   });
 
   it('going back keeps the form and sends nothing', async () => {

@@ -284,6 +284,14 @@ export default function CampaignsPage() {
 
   const handleSend = async () => {
     setConfirmOpen(false);
+    // Again: the dialog can stay open past the chosen time, and the server sends a campaign with a
+    // past time right away (00649).
+    if (!validateForm()) {
+      showToast('warning', t('campaigns.schedule_passed', {
+        defaultValue: 'La hora elegida pasó mientras confirmabas, así que no se programó nada. Elige otra.',
+      }), 8000);
+      return;
+    }
     setSending(true);
     try {
       // Throws on an unreadable value instead of falling back to "send now" (validateForm already

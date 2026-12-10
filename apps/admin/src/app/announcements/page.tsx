@@ -196,6 +196,14 @@ export default function AnnouncementsAdminPage() {
   };
 
   const handleNotify = async (a: HomeAnnouncement) => {
+    // Again: it can end while the dialog is open.
+    if (!canAnnounce(a)) {
+      setNotifyTarget(null);
+      showToast('warning', t('audience_confirm.ended_meanwhile', {
+        defaultValue: 'Terminó mientras confirmabas, así que no se avisó a nadie.',
+      }), 8000);
+      return;
+    }
     try {
       const { targeted } = await notificationService.broadcastToActiveUsers({
         title: a.title_es,

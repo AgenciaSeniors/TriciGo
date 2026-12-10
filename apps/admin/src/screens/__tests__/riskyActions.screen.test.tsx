@@ -3,6 +3,8 @@
 // chosen, and a row only offers the actions its state allows (TG-140).
 // ============================================================
 
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { ComponentType, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -119,20 +121,34 @@ describe('switches', () => {
     expect(writes.map((w) => w.body)).toMatchObject([{ p_source: 'manual', p_usd_cup_rate: 660 }]);
   });
 
-  it('moto deportiva: activating says how many subscribers may be notified', async () => {
+  // The text the server sends, from the newest migration that writes it.
+  const sentNotice = () => {
+    const dir = join(__dirname, '../../../../../supabase/migrations');
+    const sql = readdirSync(dir).sort().map((f) => readFileSync(join(dir, f), 'utf8'))
+      .filter((text) => /'moto-deportiva-waitlist'[\s\S]*?'title',/.test(text)).at(-1)!;
+    const [, title, body] = sql.match(/'moto-deportiva-waitlist'[\s\S]*?'title',\s*'([^']+)',\s*'body',\s*'([^']+)'/)!;
+    return { title: title!, body: body! };
+  };
+
+  it.each([
+    ['activating', { active: false, visible: true }, 'moto_deportiva.activate'],
+    ['showing the card again', { active: true, visible: false }, 'moto_deportiva.show_card'],
+  ])('moto deportiva: %s says how many subscribers may be notified, and with what text', async (_what, state, button) => {
     const subscriber = (n: number) => ({
       user_id: `s-${n}`, full_name: `S ${n}`, phone: null, subscribed_at: '2026-12-01T00:00:00Z', notified_at: null,
     });
     backend.onPath('/rest/v1/rpc/admin_moto_deportiva_overview', () =>
-      json({ active: false, visible: true, status: 'off', pilots: [], last_notice_at: null }),
+      json({ ...state, status: 'off', pilots: [], last_notice_at: null }),
     );
     backend.onPath('/rest/v1/rpc/admin_moto_deportiva_subscribers', () =>
       json({ subscribers: [subscriber(1), subscriber(2)] }),
     );
     backend.onPath('/rest/v1/rpc/admin_moto_deportiva_metrics', () => json({ message: 'x' }, { status: 400 }));
     await open(MotoDeportivaPage);
-    await press(getButton('Activar'));
+    await press(getButton(at(button)));
     expect(dialog()!.textContent).toContain('personas suscritas (2)');
+    expect(dialog()!.textContent).toContain(sentNotice().title);
+    expect(dialog()!.textContent).toContain(sentNotice().body);
   });
 });
 

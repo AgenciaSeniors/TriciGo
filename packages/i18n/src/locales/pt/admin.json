@@ -2374,6 +2374,7 @@
     "required": "Obrigatório",
     "choose_city_error": "Escolha uma cidade",
     "future_error": "Deve ser no futuro",
+    "schedule_passed": "O horário escolhido passou enquanto você confirmava, então nada foi programado. Escolha outro.",
     "processing": "Processando…",
     "schedule_btn": "Agendar",
     "send_now_btn": "Enviar agora",
@@ -3637,6 +3638,7 @@
   },
   "audience_confirm": {
     "starts_later": "Ainda não começou, então agora ninguém é avisado. A partir de {{when}} você pode avisar com «Notificar agora».",
+    "ended_meanwhile": "Terminou enquanto você confirmava, então ninguém foi avisado.",
     "one_person": "1 pessoa",
     "n_people": "{{n}} pessoas",
     "counting": "Calculando a quantas pessoas chega…",
