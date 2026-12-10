@@ -30,7 +30,10 @@ vi.mock('next/navigation', () => ({
   useRouter: () => navigation.router,
   useParams: () => navigation.params,
   // The same object while the query is the same, as in Next: pages have it in their effects.
-  useSearchParams: () => useMemo(() => new URLSearchParams(window.location.search), [window.location.search]),
+  useSearchParams: () => {
+    const { search } = window.location;
+    return useMemo(() => new URLSearchParams(search), [search]);
+  },
   usePathname: () => window.location.pathname,
 }));
 
