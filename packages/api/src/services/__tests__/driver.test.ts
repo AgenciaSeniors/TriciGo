@@ -515,11 +515,12 @@ describe('driverService', () => {
 
   // ==================== submitForVerification ====================
   describe('submitForVerification', () => {
-    it('updates driver profile status to under_review', async () => {
-      const chain = createMockQueryChain({ data: null, error: null });
+    it('updates driver profile status to under_review and returns the row it wrote', async () => {
+      const sent = { id: 'd-1', status: 'under_review' };
+      const chain = createMockQueryChain({ data: sent, error: null });
       mockFrom.mockReturnValueOnce(chain);
 
-      await driverService.submitForVerification('d-1');
+      await expect(driverService.submitForVerification('d-1')).resolves.toEqual(sent);
 
       expect(mockFrom).toHaveBeenCalledWith('driver_profiles');
       expect(chain.update).toHaveBeenCalledWith({ status: 'under_review' });
@@ -532,6 +533,16 @@ describe('driverService', () => {
       mockFrom.mockReturnValueOnce(chain);
 
       await expect(driverService.submitForVerification('d-1')).rejects.toEqual(err);
+    });
+
+    it('a write that reached no row is not a sent application', async () => {
+      const err = { code: 'PGRST116', details: 'The result contains 0 rows', message: 'JSON object requested, multiple (or no) rows returned' };
+      const chain = createMockQueryChain({ data: null, error: err });
+      mockFrom.mockReturnValueOnce(chain);
+
+      await expect(driverService.submitForVerification('d-1', { termsAccepted: true })).rejects.toEqual(err);
+      expect(chain.single).toHaveBeenCalled();
+      expect(mockFrom).toHaveBeenCalledTimes(1);
     });
 
     it('stamps terms_accepted_at in the same update when termsAccepted is true', async () => {
