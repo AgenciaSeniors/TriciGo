@@ -49,8 +49,6 @@ import { View, Animated, Pressable, Text as RNText, Easing, ActivityIndicator, A
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
 import { formatCUP, cupToTrcCentavos, haversineDistance, jitterLocation, triggerHaptic, isCargoRide, cubaTimeZone } from '@tricigo/utils';
-import { DriverPaymentLine } from './trip/DriverPaymentLine';
-import { driverPaymentView } from '@/utils/driverPayment';
 import { useTranslation } from '@tricigo/i18n';
 import { presenceService, serverNowMs, trackValidationEvent, walletService } from '@tricigo/api';
 import { midnightEmber } from '@tricigo/theme';
@@ -62,6 +60,8 @@ import type { Ride, SearchingDriverPresence } from '@tricigo/types';
 import { offerDeadlineMs, offerElapsedFraction, offerSecondsLeft } from '@/utils/offerCountdown';
 import { reportOfferShown } from '@/utils/offerEvents';
 import { OfferPackageSummary } from '@/components/offer/OfferPackageSummary';
+import { DriverPaymentLine } from '@/components/trip/DriverPaymentLine';
+import { driverPaymentView } from '@/utils/driverPayment';
 
 interface ServiceConfig {
   base_fare_cup: number;
