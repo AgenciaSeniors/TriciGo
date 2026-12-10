@@ -1,8 +1,11 @@
 import { defineConfig } from 'vitest/config';
+import { fileURLToPath } from 'node:url';
 
 export default defineConfig({
   test: {
     globals: true,
+    // Every test file starts from the empty environment CI has (tools/vitest/isolate-env.ts).
+    setupFiles: [fileURLToPath(new URL('../../tools/vitest/isolate-env.setup.ts', import.meta.url))],
     include: [
       'src/**/*.test.ts',
       // Edge Function shared helpers. They had NO runner: every vitest project here
@@ -77,6 +80,8 @@ export default defineConfig({
       // process-sms-dlr and check-sms-balance (TG-29, 00710): supabase-js and fetch replaced, Deno stubbed.
       '../../supabase/functions/process-sms-dlr/*.test.ts',
       '../../supabase/functions/check-sms-balance/*.test.ts',
+      // check-digits-balance (TG-37, 00730): supabase-js and fetch replaced, Deno stubbed.
+      '../../supabase/functions/check-digits-balance/*.test.ts',
       // confirm-email handler (TG-47): token redemption and exact-email verification stamp.
       '../../supabase/functions/confirm-email/*.test.ts',
       // request-password-reset handler (TG-47): proven email recovery and audit records.
@@ -87,7 +92,9 @@ export default defineConfig({
       '../../supabase/functions/set-password-after-otp/*.test.ts',
       // upload-delivery-photo handler (TG-47): ride driver ownership and phase-specific Storage writes.
       '../../supabase/functions/upload-delivery-photo/*.test.ts',
-      // broadcast-emergency handler (TG-47): caller contacts and database-only SOS context.
+      // broadcast-emergency handler: index.test.ts (TG-47) checks caller contacts and database-only
+      // SOS context with supabase-js mocked; index.vehicle.test.ts (00713) runs the real supabase-js
+      // over a stubbed fetch and checks that the plate is the vehicle the ride records.
       '../../supabase/functions/broadcast-emergency/*.test.ts',
       // generate-driver-contract handler (TG-47): ops authorization, idempotency and proven recipients.
       '../../supabase/functions/generate-driver-contract/*.test.ts',

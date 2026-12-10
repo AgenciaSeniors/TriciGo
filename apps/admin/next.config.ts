@@ -1,5 +1,5 @@
 import type { NextConfig } from 'next';
-import { withSentryConfig } from '@sentry/nextjs';
+import { withSentryConfig } from '@sentry/nextjs/config';
 
 // Security headers applied to every admin route. The admin panel is an
 // internal tool: deny framing (clickjacking), force HTTPS (HSTS), block

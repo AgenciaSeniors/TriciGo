@@ -269,6 +269,34 @@ export const authService = {
   },
 
   /**
+   * Re-send an answer the person gave earlier and that may not have been saved
+   * (TG-74). It only fills a consent that is still empty, and the condition is
+   * in the write itself: an answer given later, in Settings or in another app,
+   * always stays. Returns the profile as the server has it, with that later
+   * answer if there is one, or `null` while the columns do not exist.
+   */
+  async fillMarketingOptIn(
+    userId: string,
+    optIn: boolean,
+    source: MarketingOptInSource,
+  ): Promise<User | null> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('users')
+      .update({ marketing_opt_in: optIn, marketing_opt_in_source: source })
+      .eq('id', userId)
+      .is('marketing_opt_in', null)
+      .select();
+    if (error) {
+      // PGRST204: not in the schema cache. 42703: the filter names a missing column.
+      if (['PGRST204', '42703'].includes(error.code) && /marketing_opt_in/.test(error.message ?? '')) return null;
+      throw error;
+    }
+    const filled = (data as User[] | null)?.[0];
+    return filled ?? this.getUserById(userId);
+  },
+
+  /**
    * Upload an avatar image to Supabase Storage and update the user profile.
    *
    * @param userId - The user's ID

@@ -1,15 +1,16 @@
 // Per-province local-SEO landing page. Server-rendered with unique copy +
-// the province's real municipality list, plus Service (areaServed),
-// BreadcrumbList and FAQPage JSON-LD. Targets local searches like
+// the province's real municipality list, plus Service (areaServed)
+// and BreadcrumbList JSON-LD. Targets local searches like
 // "transporte en La Habana" / "pedir triciclo Santiago de Cuba".
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { JsonLd } from '@/components/JsonLd';
-import { getAllProvinceSlugs, getProvinceBySlug } from '@/lib/coverage';
+import { getAllProvinceSlugs, getProvinceBySlug, provinceHeading } from '@/lib/coverage';
 import { getCitiesForProvince } from '@/lib/cities';
 import { pageShareMetadata } from '@/lib/siteMetadata';
+import { organizationRef } from '@/lib/siteJsonLd';
 
 const SITE = 'https://tricigo.com';
 
@@ -35,7 +36,7 @@ export async function generateMetadata({
   const url = `${SITE}/transporte/${p.slug}`;
   // No "| TriciGo" here — the root layout's title template ('%s | TriciGo')
   // appends it. Including it would double the suffix in the <title>.
-  const title = `Transporte en ${p.name} — Triciclos, motos y autos`;
+  const title = `${provinceHeading(p)}: moto, triciclo y auto`;
   return {
     title,
     description: p.content.metaDescription,
@@ -66,7 +67,7 @@ export default async function ProvincePage({
     serviceType: 'Transporte bajo demanda',
     name: `TriciGo en ${p.name}`,
     description: p.content.intro,
-    provider: { '@type': 'Organization', name: 'TriciGo', url: SITE },
+    provider: organizationRef,
     areaServed: { '@type': 'AdministrativeArea', name: `${p.name}, Cuba` },
     offers: { '@type': 'Offer', availability: 'https://schema.org/InStock' },
   };
@@ -81,21 +82,10 @@ export default async function ProvincePage({
     ],
   };
 
-  const faqJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'FAQPage',
-    mainEntity: p.content.faqs.map((f) => ({
-      '@type': 'Question',
-      name: f.q,
-      acceptedAnswer: { '@type': 'Answer', text: f.a },
-    })),
-  };
-
   return (
     <main style={{ maxWidth: 820, margin: '0 auto', padding: '3rem 1.5rem' }}>
       <JsonLd data={serviceJsonLd} />
       <JsonLd data={breadcrumbJsonLd} />
-      <JsonLd data={faqJsonLd} />
 
       {/* Breadcrumb */}
       <nav aria-label="Migas" style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', marginBottom: '1.25rem' }}>
@@ -108,7 +98,7 @@ export default async function ProvincePage({
 
       {/* Hero */}
       <h1 style={{ fontSize: '2.25rem', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
-        Transporte en {p.name} con TriciGo
+        {provinceHeading(p)} con TriciGo
       </h1>
       <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', lineHeight: 1.6, marginBottom: '1.75rem' }}>
         {p.content.intro}

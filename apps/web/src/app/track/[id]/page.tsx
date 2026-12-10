@@ -6,7 +6,7 @@ import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n';
 import { AppError, getSupabaseClient, rideService, deliveryService, reviewService, nearbyService, trustedContactService, incidentService, notificationService, useFeatureFlag } from '@tricigo/api';
-import { formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback } from '@tricigo/utils';
+import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, rideCharge, riderChargedTotal, shouldOfferMotoFallback } from '@tricigo/utils';
 import type { RideWithDriver, RideStatus, Waypoint } from '@tricigo/types';
 import { useDriverPosition } from '../../../hooks/useDriverPosition';
 import { useRiderLocationSharing } from '../../../hooks/useRiderLocationSharing';
@@ -16,11 +16,17 @@ import { useUnreadChatCount } from '../../../hooks/useUnreadChatCount';
 import { useTripProgress } from '../../../hooks/useTripProgress';
 import { fetchRoute } from '../../../services/geoService';
 import { TipFlow } from '../../../components/TipFlow';
+import { trackRideCanceled, trackRideRated } from '../../../lib/rideEvents';
 import { AddressAutocomplete } from '../../../components/AddressAutocomplete';
 import { FareSplitCard } from './FareSplitCard';
 import { SupportHelpCard } from './SupportHelpCard';
 import { FareRaiseCard } from './FareRaiseCard';
 import { StopPickerMap } from './StopPickerMap';
+import { DeliveryShareButton } from './DeliveryShareButton';
+import { TripShareStatus } from './TripShareStatus';
+import { useTripShare } from '../../../hooks/useTripShare';
+import { createShareReadGuard, keepShareToken, withoutShareToken } from '../../../lib/rideShare';
+import { redirectToLogin } from '@/lib/loginReturn';
 import './track.css';
 
 // Categorized rating tag keys — mirror the mobile RideCompleteView fallback
@@ -181,7 +187,7 @@ export default function TrackRidePage() {
   }, []);
 
   useEffect(() => {
-    if (!authLoading && !userId) router.replace('/login');
+    if (!authLoading && !userId) redirectToLogin(router);
   }, [authLoading, userId, router]);
 
   const [ride, setRide] = useState<RideWithDriver | null>(null);
@@ -336,6 +342,7 @@ export default function TrackRidePage() {
         tags: categorizedRatingsEnabled && reviewTags.length > 0 ? reviewTags : undefined,
       });
       setReviewSubmitted(true);
+      trackRideRated(rideId, rating);
     } catch (err) {
       console.error('Review submission failed:', err);
     } finally {
@@ -349,9 +356,14 @@ export default function TrackRidePage() {
   // we stop the 3s poll so we don't hammer the DB forever for a ride the user
   // can never see; a transient null still tolerates a couple of retries.
   const notFoundStreakRef = useRef(0);
+  // A read that started before "Dejar de compartir" finished never changes the
+  // ride's link: the network can hold it for seconds and answer with a link the
+  // server no longer has (TG-18, cross-review R1-01).
+  const [shareReads] = useState(createShareReadGuard);
 
   const fetchRide = useCallback(async () => {
     if (!userId) return;
+    const read = shareReads.start();
     try {
       const data = await rideService.getRideWithDriver(rideId);
       // A transient failure of one 3s poll must NOT take down the live view:
@@ -360,7 +372,7 @@ export default function TrackRidePage() {
       // so the page self-heals when connectivity returns.
       if (data) {
         notFoundStreakRef.current = 0;
-        setRide(data);
+        setRide(read.startedBeforeRevoke() ? (held) => keepShareToken(held, data) : data);
         setError(null);
       } else if (!rideStatusRef.current) {
         notFoundStreakRef.current += 1;
@@ -373,7 +385,17 @@ export default function TrackRidePage() {
     } finally {
       setLoading(false);
     }
-  }, [rideId, t, userId]);
+  }, [rideId, t, userId, shareReads]);
+
+  // "Viaje compartido · Dejar de compartir" and the share mark (TG-18, point 7).
+  const onShareRevoked = useCallback(() => {
+    shareReads.revoked();
+    // An update queued before this one (a read that answered while the revoke
+    // was on its way) comes first, so its link goes too.
+    setRide(withoutShareToken);
+    fetchRide();
+  }, [shareReads, fetchRide]);
+  const tripShare = useTripShare({ rideId, shareToken: ride?.share_token, userId, onRevoked: onShareRevoked });
 
   const handleFinishResponse = async (confirm: boolean) => {
     if (!ride || ride.id !== rideId || !isFinishAwaitingRider(ride) || finishSubmittingRef.current) return;
@@ -775,8 +797,12 @@ export default function TrackRidePage() {
 
   const currentStepIdx = statusSteps.findIndex((s) => s.key === ride.status);
   const isCanceled = ride.status === 'canceled';
+  // TG-98: a code the server or an app stored becomes a sentence; never print it raw.
+  const cancelReason = isCanceled ? cancellationReasonText(ride.cancellation_reason, t, ride) : null;
   const isDisputed = ride.status === 'disputed';
   const isTerminal = isCanceled || isDisputed || ride.status === 'completed';
+  // TG-123: "final" only for a ride that was charged.
+  const charge = rideCharge(ride);
 
   const pickupLat = typeof ride.pickup_location === 'object' ? ride.pickup_location.latitude : 0;
   const pickupLng = typeof ride.pickup_location === 'object' ? ride.pickup_location.longitude : 0;
@@ -910,8 +936,8 @@ export default function TrackRidePage() {
             <div className="track-canceled-card track-card">
               <div className="track-canceled-icon"><IconX /></div>
               <div className="track-canceled-title">{t('track.canceled', { defaultValue: 'Viaje cancelado' })}</div>
-              {ride.cancellation_reason && (
-                <div className="track-canceled-reason">{ride.cancellation_reason}</div>
+              {cancelReason && (
+                <div className="track-canceled-reason">{cancelReason}</div>
               )}
             </div>
           ) : isDisputed ? (
@@ -950,7 +976,8 @@ export default function TrackRidePage() {
                 onClick={async () => {
                   setSwitchingToMoto(true);
                   try {
-                    await rideService.cancelRide(rideId, userId ?? undefined, 'moto_deportiva_fallback');
+                    const canceled = await rideService.cancelRide(rideId, userId ?? undefined, 'moto_deportiva_fallback');
+                    trackRideCanceled(rideId, 'moto_deportiva_fallback', canceled?.ratingImpact);
                   } catch (err) {
                     // Already closed server-side is fine; any other failure keeps the
                     // rider here (the ride may still be searching) and says so.
@@ -1470,6 +1497,14 @@ export default function TrackRidePage() {
                   </div>
                 </button>
               )}
+              {/* The link and the code in one message for the recipient (TG-18, point 3). */}
+              {!isTerminal && deliveryDetails.delivery_otp && tripShare.shareToken && (
+                <DeliveryShareButton
+                  shareToken={tripShare.shareToken}
+                  otp={deliveryDetails.delivery_otp}
+                  onShared={tripShare.markShared}
+                />
+              )}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 'var(--text-sm)' }}>
                 {deliveryDetails.recipient_name && (
                   <div className="track-delivery-row"><span>Destinatario: </span><strong>{deliveryDetails.recipient_name}</strong></div>
@@ -1514,18 +1549,19 @@ export default function TrackRidePage() {
           <div className="track-card">
             <div className="track-fare">
               <span className="track-fare-label">
-                {isTerminal ? t('track.final_fare', { defaultValue: 'Tarifa final' }) : t('track.estimated_fare', { defaultValue: 'Tarifa estimada' })}
+                {charge.kind === 'not_charged' ? t('common:ride_charge.not_charged')
+                  : charge.kind === 'cancellation_fee' ? t('common:ride_charge.cancellation_fee')
+                  : charge.kind === 'charged' ? t('track.final_fare', { defaultValue: 'Tarifa final' })
+                  : t('track.estimated_fare', { defaultValue: 'Tarifa estimada' })}
               </span>
-              <span className="track-fare-amount">
-                {/* riderChargedTotal sums the tip back in: add_tip only bumps
-                    tip_amount, never final_fare_cup, so the raw column understates
-                    the real debit once a tip is left (parity with rides/[id]). */}
-                {formatCUP(riderChargedTotal(ride))}
-              </span>
+              {/* The charged amount includes the tip (parity with rides/[id]). */}
+              {charge.kind !== 'not_charged' && (
+                <span className="track-fare-amount">{formatCUP(charge.cup)}</span>
+              )}
             </div>
             {/* Descuento aplicado (promo y/o compartir viaje) — parity con
                 RideCompleteView ("Descuento aplicado: -$X"). */}
-            {(ride.discount_amount_cup ?? 0) > 0 && (
+            {!isCanceled && (ride.discount_amount_cup ?? 0) > 0 && (
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
                 <span style={{ fontSize: '0.82rem', color: '#16a34a', fontWeight: 600 }}>
                   {t('track.discount_applied', { defaultValue: 'Descuento aplicado' })}
@@ -1536,8 +1572,9 @@ export default function TrackRidePage() {
               </div>
             )}
             {/* Pago mixto: desglose billetera/efectivo (parity con RideCompleteView).
-                wallet_amount_cup / cash_amount_cup los computa complete_ride_and_pay. */}
-            {ride.payment_method === 'mixed' && (
+                wallet_amount_cup / cash_amount_cup los computa complete_ride_and_pay,
+                así que antes del cobro no hay nada que repartir. */}
+            {charge.kind === 'charged' && ride.payment_method === 'mixed' && (
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
                 <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
                   {t('track.paid_mixed_label', { defaultValue: 'Pago mixto' })}
@@ -1612,7 +1649,8 @@ export default function TrackRidePage() {
                 className="track-action-btn track-action-btn--share"
                 disabled={sharing}
                 onClick={async () => {
-                  let token = ride.share_token;
+                  // Not ride.share_token: a poll that started before "Dejar de compartir" may still carry the revoked link.
+                  let token = tripShare.shareToken;
                   if (!token) {
                     setSharing(true);
                     try {
@@ -1626,6 +1664,7 @@ export default function TrackRidePage() {
                   }
                   const url = `https://tricigo.com/track/share/${token}`;
                   navigator.clipboard.writeText(url).then(() => {
+                    tripShare.markShared();
                     setShareCopied(true);
                     setTimeout(() => setShareCopied(false), 2000);
                   });
@@ -1690,7 +1729,8 @@ export default function TrackRidePage() {
                     if (!confirm(confirmMsg)) return;
                     setCanceling(true);
                     try {
-                      await rideService.cancelRide(rideId, userId ?? undefined, 'rider_canceled');
+                      const canceled = await rideService.cancelRide(rideId, userId ?? undefined, 'rider_canceled');
+                      trackRideCanceled(rideId, 'rider_canceled', canceled?.ratingImpact);
                     } catch {
                       // Surface the failure — a silent catch left the user
                       // guessing whether the trip was canceled or not.
@@ -1821,6 +1861,9 @@ export default function TrackRidePage() {
                 </button>
               )}
             </div>
+          )}
+          {!isTerminal && (
+            <TripShareStatus shared={tripShare.tripShared} revoking={tripShare.revoking} onRevoke={tripShare.revoke} />
           )}
 
           {/* Live Indicator */}

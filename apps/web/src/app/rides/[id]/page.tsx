@@ -6,10 +6,12 @@ import { useRouter, useParams } from 'next/navigation';
 import Link from 'next/link';
 import { rideService, getSupabaseClient, notificationService, deliveryService, disputeService, lostItemService, useFeatureFlag } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
-import { formatTRC, formatTRCasUSD, formatCUP, getRelativeDay, formatTime, formatDate, DEFAULT_EXCHANGE_RATE, generateReceiptHTML, riderChargedTotal, riderChargedTotalTrc } from '@tricigo/utils';
+import { cancellationReasonText, formatTRC, formatTRCasUSD, formatCUP, getRelativeDay, formatTime, formatDate, DEFAULT_EXCHANGE_RATE, generateReceiptHTML, rideCharge, riderChargedTotalTrc } from '@tricigo/utils';
 import type { RideWithDriver, RideSplit, RidePricingSnapshot, RideDispute, LostItem } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { TipFlow } from '@/components/TipFlow';
+import { DriverSafetyActions } from '@/components/DriverSafetyActions';
+import { redirectToLogin } from '@/lib/loginReturn';
 
 // Static route map for the historical detail — reuse TrackingMap with no driver
 // props (parity con el mapa del detalle de viaje móvil). ssr:false (Leaflet/Mapbox).
@@ -229,7 +231,7 @@ export default function RideDetailPage() {
     );
   }
   if (!userId) {
-    router.replace('/login');
+    redirectToLogin(router);
     return (
       <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <div style={{ textAlign: 'center', color: 'var(--text-tertiary)' }}>
@@ -276,6 +278,8 @@ export default function RideDetailPage() {
         {/* Ride detail */}
         {!loading && ride && (() => {
           const statusInfo = STATUS_CONFIG[ride.status] ?? { label: ride.status, bg: 'var(--bg-hover)', color: 'var(--text-secondary)' };
+          const charge = rideCharge(ride);
+          const isCharged = charge.kind === 'charged';
 
           return (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
@@ -425,7 +429,7 @@ export default function RideDetailPage() {
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                     {splits.map((s) => {
                       const fareTrc = ride.final_fare_trc ?? ride.estimated_fare_trc ?? 0;
-                      const shareTrc = fareTrc > 0 ? Math.round(fareTrc * s.share_pct / 100) : null;
+                      const shareTrc = ride.status !== 'canceled' && fareTrc > 0 ? Math.round(fareTrc * s.share_pct / 100) : null;
                       return (
                         <div key={s.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                           <div style={{ minWidth: 0 }}>
@@ -454,6 +458,8 @@ export default function RideDetailPage() {
                   { label: 'Completado', time: ride.completed_at, icon: '🏁' },
                   { label: 'Cancelado', time: ride.canceled_at, icon: '❌' },
                 ].filter((ts) => ts.time != null);
+                // TG-98: a stored code becomes a sentence; never print it raw.
+                const cancelReason = ride.canceled_at ? cancellationReasonText(ride.cancellation_reason, t, ride) : null;
 
                 if (timestamps.length === 0) return null;
 
@@ -478,16 +484,26 @@ export default function RideDetailPage() {
                         </div>
                       ))}
                     </div>
-                    {ride.canceled_at && ride.cancellation_reason && (
+                    {cancelReason && (
                       <p style={{ margin: '0.75rem 0 0', fontSize: '0.8rem', color: 'var(--error)', fontStyle: 'italic' }}>
-                        Motivo: {ride.cancellation_reason}
+                        Motivo: {cancelReason}
                       </p>
                     )}
                   </div>
                 );
               })()}
 
+              {/* TG-123: a canceled ride has no breakdown, only what was charged. */}
+              {ride.status === 'canceled' && (
+                <div style={{ padding: '1rem', borderRadius: '0.75rem', border: '1px solid var(--border-light)', background: 'var(--bg-card)', fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                  {charge.kind === 'cancellation_fee'
+                    ? <>{t('common:ride_charge.cancellation_fee')}: {formatCUP(charge.cup)}</>
+                    : t('common:ride_charge.not_charged')}
+                </div>
+              )}
+
               {/* Fare breakdown (W4.6) */}
+              {ride.status !== 'canceled' && (
               <div style={{ padding: '1rem', borderRadius: '0.75rem', border: '1px solid var(--border-light)', background: 'var(--bg-card)' }}>
                 <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: '0 0 0.75rem', textTransform: 'uppercase', fontWeight: 600 }}>Desglose de tarifa</p>
 
@@ -499,7 +515,7 @@ export default function RideDetailPage() {
                     = total, que sí reconcilia. */}
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.4rem' }}>
                   <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Tarifa del viaje</span>
-                  <span style={{ fontSize: '0.85rem', fontWeight: 500 }}>{formatCUP(pricing?.subtotal ?? ride.estimated_fare_cup)}</span>
+                  <span style={{ fontSize: '0.85rem', fontWeight: 500 }}>{formatCUP((isCharged ? pricing?.subtotal : null) ?? ride.estimated_fare_cup)}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.4rem' }}>
                   <span style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>Distancia · Tiempo</span>
@@ -548,30 +564,20 @@ export default function RideDetailPage() {
                   </div>
                 )}
 
-                {/* Cancellation fee */}
-                {ride.cancellation_fee_cup > 0 && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.4rem' }}>
-                    <span style={{ fontSize: '0.8rem', color: 'var(--error)', fontWeight: 600 }}>Tarifa de cancelación</span>
-                    <span style={{ fontSize: '0.8rem', color: 'var(--error)', fontWeight: 600 }}>
-                      {formatCUP(ride.cancellation_fee_cup)}
-                    </span>
-                  </div>
-                )}
-
-                {/* Divider + Final fare. riderChargedTotal sums the tip back
+                {/* Divider + total: "final" only once charged. rideCharge sums the tip back
                     in (add_tip only increments rides.tip_amount, never
                     final_fare_*) so the total reconciles with the breakdown
                     above AND with what the wallet was actually debited. CUP is
                     the primary currency; TRC only accompanies wallet-paid
                     rides (showing TRC as primary on a cash ride was wrong). */}
-                {ride.final_fare_cup != null && (() => {
-                  const totalCup = riderChargedTotal(ride);
+                {(() => {
+                  const totalCup = charge.cup;
                   const totalTrc = ['tricicoin', 'mixed'].includes(ride.payment_method) ? riderChargedTotalTrc(ride) : null;
                   return (
                   <>
                     <div style={{ borderTop: '1px solid var(--border-light)', margin: '0.75rem 0' }} />
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)' }}>Total final</span>
+                      <span style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)' }}>{isCharged ? 'Total final' : t('ride.estimated_fare')}</span>
                       <div style={{ textAlign: 'right' }}>
                         <span style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--primary)' }}>
                           {formatCUP(totalCup)}
@@ -592,6 +598,7 @@ export default function RideDetailPage() {
                   </p>
                 )}
               </div>
+              )}
 
               {/* Details */}
               <div style={{ padding: '1rem', borderRadius: '0.75rem', border: '1px solid var(--border-light)', background: 'var(--bg-card)' }}>
@@ -787,6 +794,20 @@ export default function RideDetailPage() {
                     )}
                   </div>
                 </div>
+              )}
+
+              {/* Block or report the driver (TG-18, Apple 1.2). The app's
+                  ride detail blocks on a completed ride; here also on a
+                  disputed one and on a canceled ride that still names its
+                  driver, where the rider is the most likely to want it. */}
+              {userId && ride.customer_id === userId && ride.driver_user_id &&
+                (ride.status === 'completed' || ride.status === 'disputed' || ride.status === 'canceled') && (
+                <DriverSafetyActions
+                  rideId={ride.id}
+                  reporterId={userId}
+                  driverUserId={ride.driver_user_id}
+                  origin="ride_detail"
+                />
               )}
 
             </div>

@@ -10,6 +10,7 @@ import { useToast } from '@/components/ui/AdminToast';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { formatAdminDate } from '@/lib/formatDate';
+import { COLLUSION_STATUS_LABEL, labelFor } from '@/lib/labels';
 import { useRequestGuard } from '@/hooks/useRequestGuard';
 import { usePanelCan } from '@/lib/usePanelCan';
 
@@ -160,7 +161,7 @@ export default function CancellationReviewsPage() {
         header: t('cancellations.col_status', { defaultValue: 'Estado' }),
         cell: (r) => (
           <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${STATUS_CLASS[r.status] ?? 'bg-surface-sunken text-ink-muted'}`}>
-            {t(`cancellations.status_${r.status}`, { defaultValue: r.status })}
+            {labelFor(t, COLLUSION_STATUS_LABEL, r.status)}
           </span>
         ),
         width: '150px',
