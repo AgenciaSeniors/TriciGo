@@ -5,6 +5,11 @@
     "message_sent": "Enviado"
   },
   "app_name": "TriciGo",
+  "ride_charge": {
+    "not_charged": "Nada foi cobrado",
+    "estimated": "Estimado",
+    "cancellation_fee": "Taxa de cancelamento"
+  },
   "cancel_reason": {
     "changed_plans": "Mudança de planos",
     "driver_delay": "O motorista estava demorando",

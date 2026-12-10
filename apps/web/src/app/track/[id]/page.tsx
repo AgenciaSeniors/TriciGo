@@ -6,7 +6,7 @@ import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n';
 import { AppError, getSupabaseClient, rideService, deliveryService, reviewService, nearbyService, trustedContactService, incidentService, notificationService, useFeatureFlag } from '@tricigo/api';
-import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback } from '@tricigo/utils';
+import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, rideCharge, riderChargedTotal, shouldOfferMotoFallback } from '@tricigo/utils';
 import type { RideWithDriver, RideStatus, Waypoint } from '@tricigo/types';
 import { useDriverPosition } from '../../../hooks/useDriverPosition';
 import { useRiderLocationSharing } from '../../../hooks/useRiderLocationSharing';
@@ -798,6 +798,8 @@ export default function TrackRidePage() {
   const cancelReason = isCanceled ? cancellationReasonText(ride.cancellation_reason, t, ride) : null;
   const isDisputed = ride.status === 'disputed';
   const isTerminal = isCanceled || isDisputed || ride.status === 'completed';
+  // TG-123: "final" only for a ride that was charged.
+  const charge = rideCharge(ride);
 
   const pickupLat = typeof ride.pickup_location === 'object' ? ride.pickup_location.latitude : 0;
   const pickupLng = typeof ride.pickup_location === 'object' ? ride.pickup_location.longitude : 0;
@@ -1543,18 +1545,19 @@ export default function TrackRidePage() {
           <div className="track-card">
             <div className="track-fare">
               <span className="track-fare-label">
-                {isTerminal ? t('track.final_fare', { defaultValue: 'Tarifa final' }) : t('track.estimated_fare', { defaultValue: 'Tarifa estimada' })}
+                {charge.kind === 'not_charged' ? t('common:ride_charge.not_charged')
+                  : charge.kind === 'cancellation_fee' ? t('common:ride_charge.cancellation_fee')
+                  : charge.kind === 'charged' ? t('track.final_fare', { defaultValue: 'Tarifa final' })
+                  : t('track.estimated_fare', { defaultValue: 'Tarifa estimada' })}
               </span>
-              <span className="track-fare-amount">
-                {/* riderChargedTotal sums the tip back in: add_tip only bumps
-                    tip_amount, never final_fare_cup, so the raw column understates
-                    the real debit once a tip is left (parity with rides/[id]). */}
-                {formatCUP(riderChargedTotal(ride))}
-              </span>
+              {/* The charged amount includes the tip (parity with rides/[id]). */}
+              {charge.kind !== 'not_charged' && (
+                <span className="track-fare-amount">{formatCUP(charge.cup)}</span>
+              )}
             </div>
             {/* Descuento aplicado (promo y/o compartir viaje) — parity con
                 RideCompleteView ("Descuento aplicado: -$X"). */}
-            {(ride.discount_amount_cup ?? 0) > 0 && (
+            {!isCanceled && (ride.discount_amount_cup ?? 0) > 0 && (
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
                 <span style={{ fontSize: '0.82rem', color: '#16a34a', fontWeight: 600 }}>
                   {t('track.discount_applied', { defaultValue: 'Descuento aplicado' })}
@@ -1565,8 +1568,9 @@ export default function TrackRidePage() {
               </div>
             )}
             {/* Pago mixto: desglose billetera/efectivo (parity con RideCompleteView).
-                wallet_amount_cup / cash_amount_cup los computa complete_ride_and_pay. */}
-            {ride.payment_method === 'mixed' && (
+                wallet_amount_cup / cash_amount_cup los computa complete_ride_and_pay,
+                así que antes del cobro no hay nada que repartir. */}
+            {charge.kind === 'charged' && ride.payment_method === 'mixed' && (
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
                 <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
                   {t('track.paid_mixed_label', { defaultValue: 'Pago mixto' })}
