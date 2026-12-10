@@ -10,7 +10,7 @@ import { ErrorState } from '@tricigo/ui/ErrorState';
 import { useTranslation } from '@tricigo/i18n';
 import { cubanLight, cubanDark, colors } from '@tricigo/theme';
 import { blockService } from '@tricigo/api';
-import { getErrorMessage } from '@tricigo/utils';
+import { logger } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import type { BlockedUser } from '@tricigo/types';
 
@@ -31,11 +31,15 @@ export default function BlockedUsersScreen() {
     try {
       setBlocked(await blockService.getBlockedUsers());
     } catch (err) {
-      setError(getErrorMessage(err));
+      // The service throws the server's error as it came (TG-18): its text is
+      // English or technical ("canceling statement due to statement timeout"),
+      // so the screen says it in the person's language and logs the cause.
+      logger.warn('[BlockedUsers] load failed', { error: String((err as { message?: unknown })?.message ?? err) });
+      setError(t('errors.generic'));
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [user, t]);
 
   useEffect(() => { load(); }, [load]);
 

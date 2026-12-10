@@ -492,7 +492,7 @@ export default function EditProfileScreen() {
               </View>
               <View className="px-3 py-1.5 rounded-full flex-row items-center gap-1" style={{ backgroundColor: midnightEmber.screen.bg.sunken }}>
                 <Ionicons name="people" size={12} color={midnightEmber.screen.text.tertiary} />
-                <Text variant="caption" color="primary">{vehicle.capacity} pasajeros</Text>
+                <Text variant="caption" color="primary">{td('onboarding.vehicle_capacity', { count: Number(vehicle.capacity) || 0, defaultValue: '{{count}} pasajeros' })}</Text>
               </View>
             </View>
 

@@ -147,6 +147,16 @@ describe('/blog', () => {
     expect(titles(html)).toEqual([20]);
   });
 
+  // TG-46's browser smoke saw /blog scroll 12 px sideways at 360 px in CI: the
+  // search box would not shrink below its natural width (size=20, so it
+  // depends on the font), and the "Buscar" button went past the edge.
+  it('lets the search box shrink on a narrow phone', async () => {
+    posts.list.mockResolvedValue(fakePosts(3));
+    const html = await render({});
+    const input = html.match(/<input[^>]*type="search"[^>]*>/)?.[0] ?? '';
+    expect(input).toMatch(/min-width:0/);
+  });
+
   it('keeps the search in the page links', async () => {
     posts.list.mockResolvedValue(fakePosts(BLOG_PAGE_SIZE * 2));
     const html = await render({ q: 'Post' });

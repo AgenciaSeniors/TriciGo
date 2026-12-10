@@ -107,12 +107,38 @@ describe('periodic pushes without a session', () => {
     expect(mockRpc).toHaveBeenCalledWith('driver_heartbeat', { p_driver_id: 'dp-1' });
   });
 
-  it('updateDriverPosition skips the RPC', async () => {
+  // TG-77 (cross-review): the driver app read "resolved" as "the server has the position", so a
+  // write skipped for lack of a session ended the retries with nothing on the server. A skip is
+  // now reported as such.
+  it('updateDriverPosition skips the RPC and says so', async () => {
     withoutSession();
 
     await expect(
       driverService.updateDriverPosition({ driverId: 'dp-1', latitude: 23.1, longitude: -82.3 }),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe('no_session');
     expect(mockRpc).not.toHaveBeenCalled();
+  });
+
+  it('updateDriverPosition reports sent once the RPC went through', async () => {
+    withSession();
+
+    await expect(
+      driverService.updateDriverPosition({ driverId: 'dp-1', latitude: 23.1, longitude: -82.3 }),
+    ).resolves.toBe('sent');
+    expect(mockRpc).toHaveBeenCalledWith('update_driver_position', expect.objectContaining({ p_driver_id: 'dp-1' }));
+  });
+
+  it('answerKeepalive skips the RPC and says so', async () => {
+    withoutSession();
+
+    await expect(driverService.answerKeepalive('dp-1', null)).resolves.toBe('no_session');
+    expect(mockRpc).not.toHaveBeenCalled();
+  });
+
+  it('answerKeepalive reports sent once the RPC went through', async () => {
+    withSession();
+
+    await expect(driverService.answerKeepalive('dp-1', { latitude: 23.1, longitude: -82.3 })).resolves.toBe('sent');
+    expect(mockRpc).toHaveBeenCalledWith('driver_keepalive', expect.objectContaining({ p_driver_id: 'dp-1' }));
   });
 });

@@ -64,9 +64,6 @@ describe('SITE_SHARE_IMAGE', () => {
 const OWN_SHARE_CARD: Record<string, string> = {
   // An article, with its own image (blog/[slug]/opengraph-image.tsx).
   'app/blog/[slug]/page.tsx': 'article',
-  // In a review area (money, dispatch): they change with a cross-reviewed PR.
-  'app/refunds/page.tsx': 'review area',
-  'app/track/share/[token]/layout.tsx': 'review area',
 };
 
 function sourceFiles(dir: string): string[] {

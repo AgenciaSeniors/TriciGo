@@ -35,6 +35,8 @@ export default function GiftsPage() {
   const [page, setPage] = useState(0);
   const [filter, setFilter] = useState<Filter>('all');
   const [sort, setSort] = useState<SortState | null>({ columnId: 'created_at', direction: 'desc' });
+  // Senders with a frozen wallet. null: it could not be read, so both actions stay available.
+  const [frozen, setFrozen] = useState<Set<string> | null>(null);
   const [sendOpen, setSendOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [stats, setStats] = useState({ total_gifts: 0, reversed: 0, volume_cup: 0, gifts_7d: 0, distinct_senders: 0 });
@@ -55,6 +57,9 @@ export default function GiftsPage() {
         adminService.listGifts(PAGE_SIZE, page * PAGE_SIZE),
         adminService.getGiftStats().catch(() => null),
       ]);
+      const senders = [...new Set(rows.map((g) => g.from_user_id).filter((id): id is string => !!id))];
+      const frozenIds = await adminService.getFrozenWalletUserIds(senders).catch(() => null);
+      setFrozen(frozenIds && new Set(frozenIds));
       setGifts(rows);
       if (s) setStats(s);
     } catch (err) {
@@ -312,18 +317,20 @@ export default function GiftsPage() {
           {
             label: t('gifts.action_reverse', { defaultValue: 'Revertir' }),
             tone: 'danger',
-            onClick: (g) => {
-              if (g.kind === 'gift' && !g.reversed_at && g.from_user_id) handleReverse(g);
-            },
+            // A gift from the platform has no sender to give it back to: admin_reverse_gift refuses it.
+            visible: (g) => g.kind === 'gift' && !g.reversed_at && !!g.from_user_id,
+            onClick: handleReverse,
           },
           {
             label: t('gifts.action_freeze', { defaultValue: 'Congelar emisor' }),
             tone: 'danger',
-            onClick: (g) => { if (g.from_user_id) handleFreeze(g); },
+            visible: (g) => !!g.from_user_id && !frozen?.has(g.from_user_id),
+            onClick: handleFreeze,
           },
           {
             label: t('gifts.action_unfreeze', { defaultValue: 'Descongelar emisor' }),
-            onClick: (g) => { if (g.from_user_id) handleUnfreeze(g); },
+            visible: (g) => !!g.from_user_id && (frozen === null || frozen.has(g.from_user_id)),
+            onClick: handleUnfreeze,
           },
         ]}
       />
