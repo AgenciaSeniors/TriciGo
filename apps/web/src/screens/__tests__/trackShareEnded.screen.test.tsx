@@ -1,7 +1,8 @@
 // ============================================================
 // The shared trip link /track/share/<token> (TG-131). Once the ride is over it
 // says so and shows nothing else: a canceled ride kept its route, its driver
-// and the buttons to go on sharing it.
+// and the buttons to go on sharing it. The one exception is a delivery that was
+// made: whoever receives it still sees the photo of the delivery (Eduardo, 10/12).
 // ============================================================
 
 import type { ReactNode } from 'react';
@@ -22,6 +23,9 @@ vi.mock('next/dynamic', () => ({ default: () => () => <div data-testid="map" /> 
 
 import SharedTrackingPage from '@/app/track/share/[token]/page';
 
+// waitFor (5 s) fails before the test does, so a failure does not run into the next test.
+vi.setConfig({ testTimeout: 20_000 });
+
 const web = (key: string) => tr(key, { ns: 'web' });
 let backend: FakeSupabase;
 let live: string;
@@ -37,9 +41,22 @@ function shared(status: string) {
   backend.onPath('/rest/v1/rpc/get_shared_trip_state', () => json([{ status: live }]));
 }
 
+const PICKUP_PHOTO = 'https://example.test/pickup.jpg';
+const DELIVERY_PHOTO = 'https://example.test/delivery.jpg';
+
+/** The ride is a delivery; its photo is there once the driver took it. */
+function asDelivery(photo: () => string | null) {
+  backend.onPath('/rest/v1/rpc/get_public_delivery_by_token', () => json([{
+    recipient_first_name: 'Yanet', package_description: 'Documentos', package_category: 'documentos',
+    pickup_photo_url: PICKUP_PHOTO, delivery_photo_url: photo(),
+  }]));
+}
+
+const photos = () => [...document.querySelectorAll('img')].map((img) => img.getAttribute('src'));
+
 function expectOnlyEnded() {
   expect(screenText()).toContain(web('track.trip_ended'));
-  for (const hidden of ['Capitolio', 'Hotel Nacional', 'Carlos', 'M123456', 'WhatsApp']) expect(screenText()).not.toContain(hidden);
+  for (const hidden of ['Capitolio', 'Hotel Nacional', 'Carlos', 'M123456', 'WhatsApp', 'Yanet', 'Documentos']) expect(screenText()).not.toContain(hidden);
   expect(document.querySelector('[data-testid="map"]')).toBeNull();
   expect(queryAllButtons(/./)).toHaveLength(0);
 }
@@ -60,7 +77,50 @@ describe('/track/share/<token>', () => {
     await renderScreen(SharedTrackingPage);
     await waitFor(() => expect(screenText()).toContain(web('track.trip_ended')));
     expectOnlyEnded();
+    expect(photos()).toEqual([]);
     if (detail) expect(screenText()).toContain(web(detail));
+  });
+
+  it('a delivery that was made shows the photo of the delivery, and nothing else comes back', async () => {
+    shared('completed');
+    asDelivery(() => DELIVERY_PHOTO);
+    await renderScreen(SharedTrackingPage);
+    await waitFor(() => expect(photos()).toEqual([DELIVERY_PHOTO]));
+    expect(document.querySelector('img')?.getAttribute('alt')).toBe(web('track.delivery_photo_alt'));
+    expect(screenText()).toContain(web('track.trip_ended_delivery'));
+    expectOnlyEnded();
+    // The read of the page's load already had the photo.
+    expect(backend.requests.filter((r) => r.path.endsWith('/get_public_delivery_by_token'))).toHaveLength(1);
+  });
+
+  it.each(['canceled', 'disputed'])('a %s delivery shows no photo', async (status) => {
+    shared(status);
+    asDelivery(() => DELIVERY_PHOTO);
+    await renderScreen(SharedTrackingPage);
+    await waitFor(() => expect(screenText()).toContain(web('track.trip_ended')));
+    expectOnlyEnded();
+    expect(photos()).toEqual([]);
+  });
+
+  it('the photo shows up when the delivery ends with the page open, even if one read fails', async () => {
+    let photo: string | null = null;
+    let failures = 0;
+    shared('in_progress');
+    asDelivery(() => photo);
+    await renderScreen(SharedTrackingPage);
+    await waitFor(() => expect(screenText()).toContain('Capitolio'));
+    expect(photos()).toEqual([PICKUP_PHOTO]);
+
+    photo = DELIVERY_PHOTO;
+    backend.onPath('/rest/v1/rpc/get_public_delivery_by_token', () => {
+      failures += 1;
+      asDelivery(() => photo);
+      return json({ message: 'upstream timeout' }, { status: 504 });
+    });
+    live = 'completed';
+    await waitFor(() => expect(photos()).toEqual([DELIVERY_PHOTO]), 10_000);
+    expect(failures).toBe(1);
+    expectOnlyEnded();
   });
 
   it('a ride under way shows the route, and says what its minutes are', async () => {
@@ -79,5 +139,5 @@ describe('/track/share/<token>', () => {
     live = 'completed';
     await waitFor(() => expect(screenText()).toContain(web('track.trip_ended')), 6000);
     expectOnlyEnded();
-  }, 15_000);
+  });
 });

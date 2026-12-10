@@ -96,6 +96,8 @@ export default function SharedTrackingPage() {
   const token = params.token as string;
   const [ride, setRide] = useState<SharedRideView | null>(null);
   const [delivery, setDelivery] = useState<PublicDeliveryView | null>(null);
+  // Whether `delivery` was read after the ride was completed, so it carries the photo of the delivery.
+  const [finalDeliveryRead, setFinalDeliveryRead] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [driverLocation, setDriverLocation] = useState<{ lat: number; lng: number; heading: number | null } | null>(null);
@@ -109,11 +111,12 @@ export default function SharedTrackingPage() {
       // the page needs to decide whether to render the package card.
       const [rideData, deliveryData] = await Promise.all([
         rideService.getPublicRideByShareToken(token),
-        deliveryService.getPublicDeliveryByToken(token).catch(() => null),
+        deliveryService.getPublicDeliveryByToken(token).catch(() => undefined),
       ]);
       if (rideData) {
         setRide(rideData);
-        setDelivery(deliveryData);
+        setDelivery(deliveryData ?? null);
+        setFinalDeliveryRead(rideData.status === 'completed' && deliveryData !== undefined);
       } else {
         setError(t('track.invalid_link', { defaultValue: 'Enlace de seguimiento inválido o expirado' }));
       }
@@ -198,6 +201,28 @@ export default function SharedTrackingPage() {
     return () => { cancelled = true; clearInterval(interval); };
   }, [ride?.id, token]);
 
+  // The driver takes the photo of the delivery at the end, after a page opened
+  // during the trip read `delivery`. Read it once more when the ride is
+  // completed, and again every 3s while that read fails.
+  const needsFinalDelivery = ride?.status === 'completed' && !finalDeliveryRead;
+  useEffect(() => {
+    if (!needsFinalDelivery) return;
+    let cancelled = false;
+    const read = async () => {
+      try {
+        const data = await deliveryService.getPublicDeliveryByToken(token);
+        if (cancelled) return;
+        if (data) setDelivery(data);
+        setFinalDeliveryRead(true);
+      } catch {
+        /* best-effort: the next tick tries again */
+      }
+    };
+    read();
+    const interval = setInterval(read, 3000);
+    return () => { cancelled = true; clearInterval(interval); };
+  }, [needsFinalDelivery, token]);
+
   /* ── Loading State ── */
   if (loading) {
     return (
@@ -225,16 +250,25 @@ export default function SharedTrackingPage() {
     );
   }
 
-  /* ── The ride is over (TG-131): no route, no driver and nothing left to share ── */
+  /* ── The ride is over (TG-131): no route, no driver and nothing left to share.
+        Whoever receives a delivery still sees its photo while the link is valid. ── */
   if (ENDED_STATUSES.includes(ride.status)) {
     const detail = ride.status === 'canceled' ? t('track.trip_ended_canceled')
       : ride.status !== 'completed' ? null
       : delivery ? t('track.trip_ended_delivery')
       : t('track.trip_ended_completed');
+    const deliveryPhoto = ride.status === 'completed' ? delivery?.delivery_photo_url : null;
     return (
       <div className="track-page" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24, textAlign: 'center' }}>
         <h1 className="track-panel-title">{t('track.trip_ended')}</h1>
         {detail && <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>{detail}</p>}
+        {deliveryPhoto && (
+          <img
+            src={deliveryPhoto}
+            alt={t('track.delivery_photo_alt')}
+            style={{ maxWidth: 'min(100%, 420px)', maxHeight: '60vh', objectFit: 'contain', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-light)' }}
+          />
+        )}
         <Link href="/" className="track-back-link">{t('track.go_tricigo')}</Link>
       </div>
     );

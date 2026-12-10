@@ -616,6 +616,7 @@
     "package": "Package",
     "pickup_photo": "Pickup",
     "delivery_photo": "Delivery",
+    "delivery_photo_alt": "Photo of the delivery",
     "estimated_time": "Estimated time",
     "copied": "Copied",
     "share_link": "Copy link",

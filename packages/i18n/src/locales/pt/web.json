@@ -616,6 +616,7 @@
     "package": "Pacote",
     "pickup_photo": "Coleta",
     "delivery_photo": "Entrega",
+    "delivery_photo_alt": "Foto da entrega",
     "estimated_time": "Tempo estimado",
     "copied": "Copiado",
     "share_link": "Copiar link",
