@@ -1,6 +1,6 @@
 # TG-4: bicycles for deliveries only, and a "deliveries only" mode for every driver
 
-Status: plan written, not reviewed, no code yet. TG-67 was merged into TG-4.
+Status: plan adjusted after review round 1, no code yet. TG-67 was merged into TG-4.
 
 ## Goal
 
@@ -14,7 +14,7 @@ Status: plan written, not reviewed, no code yet. TG-67 was merged into TG-4.
 | "Solo viajes" | Stays. It is today's "Acepta carga" off, and those drivers (178 on 10/12) do not change | Task owner, 10/12 |
 | Bicycle documents | ID card, selfie, photo of the bicycle. No driver's license, no registration | Task owner, 10/12 |
 | Where the mode is chosen | Driver home, next to "Conectarme", saved in the profile | Task proposal, accepted 10/12 |
-| Support | Cannot offer or assign a passenger ride to a "Solo mensajería" driver. The driver is listed, marked and disabled | Task owner, 10/12 |
+| Support | Cannot offer or assign a passenger ride to a "Solo mensajería" driver. A driver whose vehicle serves that ride is listed, marked and disabled. A bicycle serves no passenger service, so it is not listed there, as an Auto is not listed on a moto ride | Task owner, 10/12; scope of the list set in this plan |
 | Panel | Mark, count and filter | Task owner, 10/12 |
 | Bicycle price | 20 % less than the moto. Replaces the fixed amount of 27/11 | Task owner, 10/12 |
 | Bicycle load | 15 kg at most, no special distance limit; the offer shows distance and weight | TG-4 comment, 27/11 |
@@ -44,22 +44,38 @@ Numbers on 2026-12-10: master ends at 00735 and open PRs take up to 00739, so 00
 
 **Service and price**
 
-- `service_type_configs` gets `bicicleta_envio` with `max_passengers = 0`, and `pricing_rules` gets its time bands.
-- Its prices are the moto's `*_usd` values times `1 - bicicleta_discount_pct / 100`. `platform_config.bicicleta_discount_pct` starts at 20; the reader accepts 0 to 90 and falls back to 20.
-- `_sync_bicycle_prices()` rewrites those rows from `moto_standard`. Triggers run it when a moto price, a moto band or the percentage changes. A copy made once would stop being 20 % less on the next moto change, and #1370, #965 and #1160 change moto prices.
-- The sync ignores its own writes and the CUP columns, which `recompute_cup_from_usd_prices()` owns, so an exchange-rate change does not loop.
-- Because the rows themselves are 20 % cheaper, the normal quote, the fare floor, the ceiling (00631), the stop surcharge (00633), the waiting charge and the snapshot all use the same price. `getLocalFareEstimate` needs no special case. Each component is rounded to whole CUP, so a quote can differ from exactly 80 % by a few CUP.
-- A BEFORE INSERT OR UPDATE OF `service_type`, `ride_mode` guard on `rides` refuses `bicicleta_envio` unless `ride_mode = 'cargo'` (DETAIL `bicycle_delivery_only`), for every caller.
-- `_ride_service_change_error` already refuses a passenger ride changed to a service with `max_passengers <= 0`. A test covers it.
+- `service_type_configs` gets `bicicleta_envio` with `max_passengers = 0` and `is_active = false`. It is activated from the panel as the last release step.
+- `platform_config.bicicleta_discount_pct` starts at 20; the reader accepts 0 to 90 and falls back to 20. `f = 1 - pct / 100`.
+- `_sync_bicycle_prices()` derives the bicycle's rows from `moto_standard`. In one statement per table it writes **both** columns of each price, waiting rate included: `*_usd = moto *_usd * f` and `*_cup = ROUND(moto *_cup * f)`. The CUP price never waits for an exchange-rate change, and it uses the moto's CUP as it is at that moment, whatever rate the panel used to compute it.
+- `pricing_rules.derived_from uuid` (unique, references the moto band, ON DELETE SET NULL) links each bicycle band to its source. The sync upserts by it and copies window, days and `is_active`. When the moto band is deleted, its bicycle band becomes inactive and is not deleted, because snapshots reference it.
+- AFTER statement triggers run the sync on any write to `service_type_configs` or `pricing_rules`, and when the percentage changes. `recompute_cup_from_usd_prices()` writes those tables, so after it the bicycle is derived again from the moto's new CUP. The sync's own writes do not start it again (`app.bicycle_price_sync`).
+- **Locks:** a BEFORE statement trigger on both tables takes one transaction advisory lock before any row is locked, and the percentage trigger takes the same lock. A panel edit, a rate change and a percentage change run one after the other. Without it, the rate change (all rows) and a panel edit (moto row, then bicycle row) could deadlock.
+- A direct edit of the bicycle's prices is overwritten by the sync in the same transaction. The panel shows them read-only.
+- The normal quote, the fare floor, the ceiling (00631), the stop surcharge (00633), the waiting charge and the snapshot read these rows, so `getLocalFareEstimate` needs no special case. Each component is rounded to whole CUP, so a quote can differ from exactly 80 % by a few CUP.
+- A BEFORE INSERT OR UPDATE OF `service_type`, `ride_mode` guard on `rides` refuses `bicicleta_envio` unless `ride_mode = 'cargo'` (DETAIL `bicycle_delivery_only`), and an INSERT while the service is inactive, for every caller.
+- **15 kg on the server:** a BEFORE INSERT OR UPDATE guard on `delivery_details` refuses a weight above 15 for a `bicicleta_envio` ride (DETAIL `bicycle_weight_limit`). `create_ride_with_delivery` (00733) is one transaction, so nothing is left behind. No path can then dispatch, offer or assign such a ride. A package without a declared weight is allowed, as for any vehicle.
+- `_ride_service_change_error` already refuses a cargo ride and a service with `max_passengers <= 0`, so support cannot change a ride to or from the bicycle. A test covers it.
 
 **Mode**
 
-- `driver_profiles.cargo_only boolean NOT NULL DEFAULT false`. It is a new column on an existing table, so check that the live table grants and `tg_driver_profiles_protect_admin_fields` let the driver write it on their own row and on no other.
-- BEFORE INSERT OR UPDATE OF `cargo_only` on `driver_profiles`: turning it on without an active vehicle that accepts cargo is refused (DETAIL `cargo_only_requires_cargo`); turning it off with an active bicycle is refused (DETAIL `bicycle_cargo_only`).
-- BEFORE on `vehicles`, for a bicycle: a new one, or a vehicle changed to bicycle, gets `accepts_cargo = true`; turning it off later is refused (DETAIL `bicycle_cargo_required`). `max_cargo_weight_kg` is set to 15 when missing and refused above 15 (DETAIL `bicycle_weight_limit`).
-- AFTER on `vehicles`: an active bicycle sets `cargo_only = true`; an active vehicle that stops accepting cargo sets it to false. It locks the profile row first and then reads it in a new statement. An `UPDATE ... WHERE cargo_only` alone would miss a switch that commits at the same moment.
-- Changing from bicycle to another type still goes through review (00650). The mode stays on until the driver turns it off.
-- Turning the mode on expires the driver's pending passenger offers. An accepted ride is not touched.
+- `driver_profiles.cargo_only boolean NOT NULL DEFAULT false`. A client cannot write it directly: a SECURITY INVOKER guard refuses a change when `current_user` is `anon` or `authenticated` and the caller is not an admin (DETAIL `cargo_only_via_rpc`). An INSERT from a client starts at false.
+- `set_my_cargo_only(p_on boolean)` (SECURITY DEFINER, `authenticated` only) changes the caller's own profile. Errors: `cargo_only_requires_cargo`, `bicycle_cargo_only`, with the text in Spanish.
+- **Lock order: offer, then profile.** It is the order `accept_ride_v2` has (ride, offer, and the profile through `ride_offers_refresh_acceptance`). The function never locks a ride. Steps, inside a subtransaction:
+  1. lock the caller's pending passenger offers, ordered by id;
+  2. lock the profile and, in a new statement, check the active vehicle;
+  3. if a pending passenger offer exists that was not locked in step 1, roll the subtransaction back, which releases the locks, and start again, up to 3 times. Then answer `busy` and the app asks to try again;
+  4. write the mode and withdraw the locked offers.
+- **Withdrawn offers do not count against the driver.** `ride_offers.withdrawn_at` is set together with `status = 'expired'`. `tg_ride_offer_refresh_acceptance` is patched to leave rows with `withdrawn_at` out of its total. `total_rides_offered` goes down by the number withdrawn. If the offer is re-armed later (expired to pending), a trigger clears `withdrawn_at` and the counter goes up again. Accepted, rejected and normally expired offers count as today.
+- BEFORE on `vehicles`, for a bicycle: a new one, or a vehicle changed to bicycle, gets `accepts_cargo = true`; turning it off later is refused (DETAIL `bicycle_cargo_required`). `max_cargo_weight_kg` is set to 15 when missing and refused above 15.
+- AFTER on `vehicles`: an active bicycle sets `cargo_only = true`; an active vehicle that stops accepting cargo sets it to false. It locks the profile row and then reads it in a new statement. Changing to a bicycle sends the driver to review and offline (00650), so pending offers cannot be accepted.
+- Changing from bicycle to another type still goes through review. The mode stays on until the driver turns it off.
+
+**Last check, whatever path gives the ride**
+
+Reading eligibility and writing the offer or the ride are separate steps in dispatch and in support, so the mode can change in between. Two triggers check again, with the profile locked `FOR NO KEY UPDATE`:
+
+- `ride_offers`, BEFORE INSERT and BEFORE UPDATE to `pending`: a passenger ride for a `cargo_only` driver is not offered. From dispatch the row is skipped, so one driver does not stop the round. From support it is an error, and the functions return `driver_cargo_only`. The INSERT already takes this profile lock today through `ride_offers_increment_offered`.
+- `rides`, BEFORE UPDATE OF `driver_id`, when a driver is set: a passenger ride for a `cargo_only` driver is refused (DETAIL `driver_cargo_only`). It covers `accept_ride_v2`, support's assignment and the reclaim. A ride the driver already has is not touched.
 
 **Dispatch.** In-place patches with an md5 guard; each keeps the `-- 00679`, `-- 00685`, `-- 00714`, `-- 00716` and `-- 00726` lines its body has.
 
@@ -69,25 +85,31 @@ Numbers on 2026-12-10: master ends at 00735 and open PRs take up to 00739, so 00
 | `_vehicle_types_for_service` | `5299ab64…` | WHEN for `bicicleta_envio` |
 | `_driver_can_serve_ride` | `770b020e…` | No passenger ride for a `cargo_only` driver. Covers support's offer and assignment |
 | `notify_offline_drivers_for_searching_rides` | `169dbc8b…` | Label `bicicleta` in both CASEs and in the vehicle match; a passenger group skips `cargo_only` drivers |
-| `_moto_deportiva_raw_status` | `25ff0c64…` (after 00726) | A `cargo_only` pilot does not count as available. Otherwise the card offers a ride nobody would receive |
+| `_reclaim_released_ride` | `638c9028…` | A released passenger ride does not go back to a driver who is now `cargo_only`: it keeps searching. A delivery does go back |
+| `_md_driver_allowed` | read live | A pilot in `cargo_only` passes for services other than `moto_deportiva`, so he receives deliveries. Every caller also has the `cargo_only` check, so he gets no passenger ride. Out of the mode he is exclusive to Moto Deportiva again |
+| `_moto_deportiva_raw_status` | `25ff0c64…` (after 00726) | A `cargo_only` pilot does not count as available |
+| `tg_ride_offer_refresh_acceptance` | read live | Leaves withdrawn offers out |
+| `admin_offer_ride_to_driver`, `admin_assign_ride_to_driver` | read live | Return `driver_cargo_only` instead of `wrong_vehicle_type` when that is the reason |
+| `find_nearby_vehicles` | `84b19826…` | Without a requested type, leaves bicycles out before its LIMIT. A delivery by bicycle asks for `bicicleta` |
 
-`admin_ride_assist_candidates` is not patched, unlike the task suggests: support has to see the driver marked and disabled, so the driver must stay in the list. Returning a new column would need `DROP FUNCTION`. The panel reads `cargo_only` for the listed ids from `driver_profiles`, which admins and operators can read, and the server refuses through `_driver_can_serve_ride`.
-
-`find_nearby_vehicles` (the passenger's map) is not patched either. It does not know whether the person wants a ride or a delivery. The apps leave bicycles out of the passenger map by type. A `cargo_only` moto still shows there; see Risks.
+`admin_ride_assist_candidates` is not patched: it already returns the drivers whose vehicle serves the ride, and those have to stay in the list. Returning a new column would need `DROP FUNCTION`. The panel reads `cargo_only` for the listed ids from `driver_profiles`, which admins and operators can read, and the server refuses on its own.
 
 `panel_driver_profiles` gets `cargo_only` as its last column. The view keeps its gate, and the md5 recorded for it in 00668 is the base to check.
 
 ## Code
 
 1. **Shared types:** `VehicleType`, `ServiceTypeSlug`, the zod service enum in `packages/api/src/schemas.ts`, `VEHICLE_TO_SLUG`, `DELIVERY_VEHICLE_TYPES`, `DELIVERY_DISPATCH_POOL`, `serviceTypeToVehicleType`, the speeds in `geo.ts`, `test-vehicles.ts`, `historyExport.ts`.
-2. **Required documents by vehicle type:** one function in `@tricigo/utils`, used by the driver app and the panel. `auto-admin` runs on Deno and keeps a copy; a test compares the two.
-3. **Passenger app and web:** the bicycle appears only in the delivery picker and is quoted only for deliveries, never in the ride list. Images, map markers and ETA records.
+2. **Required documents by vehicle type:** one function in `@tricigo/utils`, used by the driver app and the panel. `auto-admin` runs on Deno and keeps a copy; a test compares the two. The function decides with the newest document of each type only, so an older verified one never hides a pending one.
+   - `vehicles.photo_required_since timestamptz` is set by the server when an existing vehicle changes to or from bicycle. The `vehicle_photo` must have been uploaded after it, so the photo of the old moto does not approve the bicycle. It is NULL for every other vehicle, whose review does not change.
+   - `edit-vehicle` asks for the new photo together with that change, saves the vehicle first and uploads the photo after. If the upload fails, the driver stays in review with the photo pending and can upload it again from Documentos.
+3. **Passenger app and web:** the bicycle appears only in the delivery picker, only while its service is active, and is quoted only for deliveries, never in the ride list. Images, map markers and ETA records.
 4. **Driver app**
    - Bicycle card in sign-up and in `edit-vehicle`, with a line saying a bicimoto is registered as a moto.
    - No plate, year or passenger capacity asked for a bicycle. `vehicles.year`, `capacity` and `plate_number` are `NOT NULL` (00001) and no migration adds a range CHECK, so a bicycle stores `0`, `0` and `''`, and every screen leaves out an empty plate, year or capacity. Confirm against the live table before writing 00741.
    - Cargo is always on for a bicycle and its switch is hidden. Weight field limited to 15.
    - Home: the "Viajes y mensajería / Solo mensajería" switch next to "Conectarme", and "Solo recibes envíos" while it is on. With cargo off, it explains how to turn cargo on. A bicycle sees the text without the switch.
-   - The switch shows the new state only after the server confirms it. Before the migration is applied the column is missing and the switch is hidden.
+   - The switch calls `set_my_cargo_only` and shows the new state only after the server confirms it. Then it removes the passenger offers on screen. Before the migration is applied the switch is hidden.
+   - The offer shows total distance and the package weight (`get_offer_package`, 00721).
    - An icon other than `bicycle-outline`, which the triciclo uses.
 5. **Panel**
    - "Solo mensajería" mark in Conductores, in the live map and in the driver's detail; count and filter in Conductores.
@@ -109,25 +131,35 @@ Numbers on 2026-12-10: master ends at 00735 and open PRs take up to 00739, so 00
 
 ## Tests
 
-- **SQL rehearsals** `supabase/tests/00740` and `00741`: RED without the migration, GREEN with it, applied twice, with a CRLF copy and negative tests of each md5 guard. The scaffold loads captured production bodies and checks their md5. Cases: each acceptance point; each DETAIL; the bicycle slug refused on a passenger ride by INSERT and by UPDATE; another driver's `cargo_only` not writable; pending passenger offers expired and delivery offers kept; a `cargo_only` pilot; the price after a moto change and after a rate change; two sessions where cargo is turned off while the mode is turned on.
-- **Vitest:** slug maps, `isPackageCompatible` at 15 and 15.1 kg, validation without a plate, documents by type and the Deno copy.
+- **SQL rehearsals** `supabase/tests/00740` and `00741`: RED without the migration, GREEN with it, applied twice, with a CRLF copy and negative tests of each md5 guard. The scaffold loads captured production bodies and checks their md5. Cases:
+  - each acceptance point and each DETAIL; the bicycle slug refused on a passenger ride by INSERT and by UPDATE; `cargo_only` not writable directly, neither on the caller's row nor on another's;
+  - **two sessions, in both orders, with no deadlock:** accepting and switching on the same offer; switching between dispatch's read and its INSERT; the same for a re-arm, a support offer and a support assignment; turning cargo off while switching the mode on;
+  - acceptance rate before the switch, after it and after the next normal offer, with a passenger and a delivery offer pending; a withdrawn offer re-armed later;
+  - a passenger ride released by silence, then the switch, then a heartbeat: it keeps searching. The same with a delivery: it goes back;
+  - 15 and 15.1 kg on creation, on an UPDATE of the weight, and through support's offer and assignment;
+  - a pilot in the mode gets a moto delivery and its reminder, no passenger ride, and Moto Deportiva again after leaving it;
+  - prices: a panel edit of the moto and of a band read back before any rate change; the same with an anchor computed at an old rate; a band added, switched off and deleted; a percentage change; a rate change concurrent with a panel edit;
+  - 30 bicycles nearer than one moto: the passenger map still returns the moto.
+- **Vitest:** slug maps, `isPackageCompatible` at 15 and 15.1 kg, validation without a plate, documents by type and the Deno copy, and a moto changed to bicycle with the old photo verified and the new one missing, pending and verified, in the panel and in `auto-admin`.
 - **Screen tests:** home switch (success, server refusal, no connection, bicycle), sign-up with a bicycle, the delivery picker with the bicycle and the ride list without it, assist page, panel filter and mark.
 - **Emulator** with the QA accounts, never María or Carlos: register and approve a bicycle, complete a delivery, and QA Moto in "Solo mensajería" receiving a delivery and not a ride.
 
 ## Order of release
 
 1. Cross-review of the code, then the PR.
-2. With an explicit OK for each step: 00726 if it is still pending, 00740, 00741, `auto-admin` and the functions that use `ride_receipt.ts`.
-3. Merge, which deploys web and panel.
+2. With an explicit OK for each step: 00721 and 00726 if still pending, 00740, 00741, `auto-admin` and the functions that use `ride_receipt.ts`. 00741 stops if `get_offer_package` does not exist, because without it the offer does not show the weight.
+3. Merge, which deploys web and panel. `bicicleta_envio` is still inactive, so nobody can order a bicycle delivery.
 4. OTA for both apps if the native fingerprint does not change.
-5. Review the bicycles registered as motos and write to those drivers.
+5. Approve the first bicycles and check, with the QA accounts, that the offer shows the weight.
+6. Activate `bicicleta_envio` from the panel.
+7. Review the bicycles registered as motos and write to those drivers.
 
 Installed driver apps do not know the type `bicicleta`. They matter only if a bicycle driver opens an old version, so sign-up starts with the OTA. Installed passenger apps do not offer it.
 
 ## Risks
 
 - **Fewer drivers for passengers.** Each driver in "Solo mensajería" leaves the passenger pool. The panel count makes it visible.
-- **The passenger map can show a `cargo_only` vehicle** that will not take a ride. Hiding it would also hide it from someone sending a package. If it matters, `find_nearby_vehicles` needs a mode parameter, in its own change.
+- **The passenger map can show a `cargo_only` moto, triciclo or car** that will not take a ride. Hiding it would also hide it from someone sending a package. If it matters, `find_nearby_vehicles` needs a mode parameter, in its own change.
 - **TG-6 (several vehicles per driver)** adds `has_plate` with a CHECK that allows no plate only for moto and triciclo. Its next delivery has to include `bicicleta`, and choosing another vehicle has to run the mode triggers.
 - **#1357 (00719)** replaces `get_cargo_vehicle_caps`. This plan does not touch it; both versions group by type, so the bicycle appears in either.
 - **#1377, #1360 and #1434** also edit `ride.service.ts` or dispatch. Re-read the live bodies and merge master, not rebase, after the review.
@@ -156,4 +188,19 @@ Not runnable on the author's laptop on 2026-12-10: the SQL rehearsals (no Postgr
 
 ## Plan review
 
-Pending (`cross-plan-tricigo`, areas dispatch, money, access and schema).
+`cross-plan-tricigo`, work id `tg4-delivery-only-plan`, Codex as reviewer, areas dispatch, money, access, schema and edge-functions.
+
+**Round 1 (2026-12-10, plan at 43a1f4b0): BLOQUEADO**, nine blockers and one reservation. Each was checked in the code.
+
+| Finding | Change |
+| --- | --- |
+| TG4-1, switching could deadlock with an accept or let a late offer through | `set_my_cargo_only` with the order offer, profile; two triggers check again when the offer and the ride are written |
+| TG4-2, the reclaim could give back a passenger ride | `_reclaim_released_ride` patched; the `rides` trigger as a second barrier |
+| TG4-3, support could give a bicycle more than 15 kg | Refused when the delivery is created or its weight changes |
+| TG4-4, the bicycle's CUP price was not updated with the moto | The sync writes USD and CUP together; one advisory lock for every price write |
+| TG4-5, expiring offers lowered the acceptance rate | `withdrawn_at`, left out of the rate |
+| TG4-6, bicycles missing from support's list | Scope written down: the list shows vehicles that serve the ride, and a bicycle serves no passenger ride. The server refuses it anyway |
+| TG4-7, the old vehicle's photo could approve the bicycle | Newest document per type and `photo_required_since` |
+| TG4-8, a pilot in the mode received nothing | `_md_driver_allowed` patched: he receives deliveries |
+| TG4-9, the weight depended on 00721 | 00721 is a requirement, and the service starts inactive |
+| TG4-10 (reservation), bicycles could fill the passenger map | Left out on the server, before the LIMIT |
