@@ -104,4 +104,29 @@ describe('theme', () => {
     expect(map.setStyle).toHaveBeenCalledTimes(calls);
     expect(handlers.size).toBe(0);
   });
+
+  it('data set while a style downloads replaces what the map had', () => {
+    const { map, loadStyle, as } = fakeMap();
+    const appearance = followPageAppearance(as, { ownSources: ['route', 'approach'] });
+    loadStyle();
+    map.addSource('route', { type: 'geojson', data: 'old route' });
+    map.addSource('approach', { type: 'geojson', data: 'old approach' });
+    const empty = { type: 'FeatureCollection' as const, features: [] };
+
+    setThemePreference('dark');
+    appearance.setSourceData('route', 'first');
+    appearance.setSourceData('route', 'last');
+    setThemePreference('light');
+    appearance.setSourceData('approach', empty);
+    loadStyle();
+    expect(map.getSource('route')).toEqual({ type: 'geojson', data: 'last' });
+    expect(map.getSource('approach')).toEqual({ type: 'geojson', data: empty });
+
+    // With the style there, it goes straight to the map.
+    const setData = vi.fn();
+    map.addSource('route', { setData });
+    appearance.setSourceData('route', 'now');
+    expect(setData).toHaveBeenCalledWith('now');
+    appearance.stop();
+  });
 });

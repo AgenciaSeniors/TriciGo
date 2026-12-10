@@ -57,9 +57,16 @@ interface FollowOptions {
   onStyleChanged?: () => void;
 }
 
+type GeoJsonData = Parameters<mapboxgl.GeoJSONSource['setData']>[0];
+
 export interface MapAppearance {
   /** True while a new style downloads: nothing can be added to the map then. */
   isChanging: () => boolean;
+  /**
+   * Sets the data of one of `ownSources`. The map has no sources while a new
+   * style downloads: what arrives then, or is cleared, comes back with the style.
+   */
+  setSourceData: (id: string, data: GeoJsonData) => void;
   stop: () => void;
 }
 
@@ -111,6 +118,14 @@ export function followPageAppearance(
 
   return {
     isChanging: () => kept !== null,
+    setSourceData: (id, data) => {
+      if (!kept) {
+        map.getSource<mapboxgl.GeoJSONSource>(id)?.setData(data);
+        return;
+      }
+      const entry = kept.sources.find(([keptId]) => keptId === id);
+      if (entry) entry[1] = { ...entry[1], data } as mapboxgl.SourceSpecification;
+    },
     stop: () => {
       map.off('style.load', onStyleLoad);
       unsubscribe();
