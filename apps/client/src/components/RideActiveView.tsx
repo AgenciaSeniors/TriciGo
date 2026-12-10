@@ -210,21 +210,25 @@ export function RideActiveView() {
   const plannedDistanceM = sameStops(routeData.stops, waypointPoints) ? routeData.distanceM : null;
 
   const tripStatus = activeRide?.status;
-  const lastSeenRef = useRef<{ position: GeoPoint; seen: SeenPosition } | null>(null);
+  const lastSeenRef = useRef<SeenPosition | null>(null);
   useEffect(() => {
     if (tripStatus !== 'in_progress') lastSeenRef.current = null;
     if (tripStatus !== 'in_progress' || !driverPosition) return;
+    const { latitude, longitude } = driverPosition;
     const last = lastSeenRef.current;
     const stopIds = serverStops?.map((stop) => stop.id) ?? null;
-    // The same position again: the stops changed, the driver did not move. It
-    // keeps the stops it was seen with, so one added now is not behind it.
-    const isNew = last?.position !== driverPosition;
-    const seen: SeenPosition = isNew
-      ? { latitude: driverPosition.latitude, longitude: driverPosition.longitude, at: Date.now(), stopIds }
-      : { ...last.seen, stopIds: last.seen.stopIds ?? stopIds };
-    lastSeenRef.current = { position: driverPosition, seen };
-    const previous = isNew ? last?.seen ?? null : null;
-    setStopVisits((visits) => followStops(visits, seen, pendingStops, previous));
+    if (last && last.latitude === latitude && last.longitude === longitude) {
+      // The same place is not a newer position: the stops changed, or the server
+      // repeats the last one while the driver has no signal. It keeps its time and
+      // the stops it was seen with, so one added now is not behind it.
+      const seen = { ...last, stopIds: last.stopIds ?? stopIds };
+      lastSeenRef.current = seen;
+      setStopVisits((visits) => followStops(visits, seen, pendingStops, null));
+      return;
+    }
+    const seen: SeenPosition = { latitude, longitude, at: Date.now(), stopIds };
+    lastSeenRef.current = seen;
+    setStopVisits((visits) => followStops(visits, seen, pendingStops, last));
   }, [tripStatus, driverPosition, pendingStops, serverStops]);
 
   const driverToPickupRoute = useDriverToPickupRoute(

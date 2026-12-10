@@ -373,6 +373,18 @@ describe('a stop nobody marked as left', () => {
     expect(screenText()).not.toContain('YA PASÓ');
   }, 30_000);
 
+  it('the same place again does not make it newer: the server repeats the last one while there is no signal', async () => {
+    stopRows = [PENDING];
+    await open(east(-100));
+    await waitFor(() => expect(screenText()).toContain('PRÓXIMA PARADA'), 5000);
+    await drive(east(-100), 50_000);
+    await drive(east(-100), 50_000);
+    await drive(east(100));
+    await drive(east(300));
+    expect(screenText()).toContain('PRÓXIMA PARADA');
+    expect(screenText()).not.toContain('YA PASÓ');
+  }, 30_000);
+
   it('reading the stops again does not make the last position newer', async () => {
     stopRows = [PENDING];
     await open(east(-100));
