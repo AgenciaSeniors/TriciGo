@@ -936,7 +936,7 @@ export default function CorporateProfileScreen() {
                             {corporateBalance !== null && (
                               <View className="items-end">
                                 <Text variant="caption" color="secondary">
-                                  {t('corporate.billing_balance', { defaultValue: 'Balance corporativo' })}
+                                  {t('corporate.billing_balance', { defaultValue: 'Saldo corporativo' })}
                                 </Text>
                                 <Text variant="body" className="font-semibold">{formatTRC(corporateBalance)}</Text>
                               </View>
