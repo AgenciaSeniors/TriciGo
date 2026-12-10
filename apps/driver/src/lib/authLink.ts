@@ -25,8 +25,7 @@ import { useAuthStore } from '@/stores/auth.store';
 
 const SCHEMES = ['tricigo-driver'] as const;
 
-const tr = (key: string, defaultValue: string, opts: Record<string, unknown> = {}) =>
-  i18n.t(key, { ns: 'common', defaultValue, ...opts });
+// Each call names its key: the key test (TG-92) cannot follow a key handed to t through a helper.
 
 /** Call right before sending the user to Google/Apple: their link is then
  *  taken without asking for the next few minutes. */
@@ -41,13 +40,20 @@ export async function markLoginStarted(kind: PendingLoginKind, expectedEmail?: s
 function confirmLinkSignIn(accountLabel: string | null): Promise<boolean> {
   return new Promise((resolve) => {
     Alert.alert(
-      tr('auth.link_signin_title', '¿Entrar con esta cuenta?'),
+      i18n.t('auth.link_signin_title', { ns: 'common', defaultValue: '¿Entrar con esta cuenta?' }),
       accountLabel
-        ? tr('auth.link_signin_body', 'Este enlace abre la cuenta {{account}}. Si no pediste entrar desde aquí, toca Cancelar.', { account: accountLabel })
-        : tr('auth.link_signin_body_unknown', 'Este enlace abre una cuenta de TriciGo. Si no pediste entrar desde aquí, toca Cancelar.'),
+        ? i18n.t('auth.link_signin_body', {
+            ns: 'common',
+            defaultValue: 'Este enlace abre la cuenta {{account}}. Si no pediste entrar desde aquí, toca Cancelar.',
+            account: accountLabel,
+          })
+        : i18n.t('auth.link_signin_body_unknown', {
+            ns: 'common',
+            defaultValue: 'Este enlace abre una cuenta de TriciGo. Si no pediste entrar desde aquí, toca Cancelar.',
+          }),
       [
-        { text: tr('cancel', 'Cancelar'), style: 'cancel', onPress: () => resolve(false) },
-        { text: tr('auth.link_signin_confirm', 'Entrar'), onPress: () => resolve(true) },
+        { text: i18n.t('cancel', { ns: 'common', defaultValue: 'Cancelar' }), style: 'cancel', onPress: () => resolve(false) },
+        { text: i18n.t('auth.link_signin_confirm', { ns: 'common', defaultValue: 'Entrar' }), onPress: () => resolve(true) },
       ],
       { cancelable: true, onDismiss: () => resolve(false) },
     );
@@ -72,14 +78,17 @@ export async function handleAuthLink(url: string): Promise<AuthCallbackOutcome |
   if (outcome === 'other_account_signed_in') {
     Toast.show({
       type: 'info',
-      text1: tr('auth.link_signin_other_session_title', 'Ya tienes una sesión abierta'),
-      text2: tr('auth.link_signin_other_session_body', 'Ese enlace es de otra cuenta. Para usarlo, primero cierra sesión.'),
+      text1: i18n.t('auth.link_signin_other_session_title', { ns: 'common', defaultValue: 'Ya tienes una sesión abierta' }),
+      text2: i18n.t('auth.link_signin_other_session_body', {
+        ns: 'common',
+        defaultValue: 'Ese enlace es de otra cuenta. Para usarlo, primero cierra sesión.',
+      }),
     });
   } else if (outcome === 'failed') {
     Toast.show({
       type: 'error',
-      text1: tr('auth.social_login_failed_title', 'No se pudo iniciar sesión'),
-      text2: tr('auth.link_signin_failed_body', 'El enlace venció o ya se usó. Pide uno nuevo.'),
+      text1: i18n.t('auth.social_login_failed_title', { ns: 'common', defaultValue: 'No se pudo iniciar sesión' }),
+      text2: i18n.t('auth.link_signin_failed_body', { ns: 'common', defaultValue: 'El enlace venció o ya se usó. Pide uno nuevo.' }),
     });
   }
   if (outcome !== 'signed_in' && outcome !== 'already_signed_in') {

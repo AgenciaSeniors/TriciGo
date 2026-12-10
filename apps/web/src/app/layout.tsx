@@ -11,6 +11,7 @@ import { THEME_SCRIPT } from '../lib/themeScript';
 import { DemoBanner } from '../components/DemoBanner';
 import { WebOfflineBanner } from '../components/WebOfflineBanner';
 import { ActiveRideBanner } from '../components/ActiveRideBanner';
+import { CookieConsent } from '../components/CookieConsent';
 
 // Self-hosted Montserrat (variable font, latin subset) instead of
 // next/font/google. The deployed standalone build was NOT baking the Google
@@ -62,6 +63,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               `next build` fails if one is missing. */}
           {children}
           <WebFooter />
+          {/* The cookie banner; PostHog loads only after "Aceptar" (TG-16). */}
+          <CookieConsent />
         </I18nProvider>
       </body>
     </html>

@@ -178,7 +178,7 @@ export function HourlyHeatmap({ trips, theme = 'dark' }: HourlyHeatmapProps) {
           className="text-center mb-2"
           style={{ color: midnightEmber.accent[500] }}
         >
-          {HOUR_LABELS[selectedHour]}: {t('earnings.trips_at_hour', { count: hourCounts[selectedHour]!, defaultValue: '{{count}} viajes' })}
+          {HOUR_LABELS[selectedHour]}: {t('earnings.trips_at_hour', { count: hourCounts[selectedHour]! })}
         </Text>
       )}
 

@@ -61,6 +61,27 @@ export async function saveLastBalance(userId: string, balance: StoredBalance): P
 /** Goes up on every sign-out: a read that started before it must not store its answer. */
 let signOuts = 0;
 
+/** Reads are numbered as they start; the number of the one stored for each account. */
+let balanceReads = 0;
+const storedRead = new Map<string, number>();
+
+/**
+ * A balance read from the server is starting. `save` stores its answer as the last
+ * one known, unless the person signed out since or a read that started later was
+ * stored: the home card and the TriciCoin tab read at the same time.
+ */
+export function beginBalanceRead(userId: string): { save: (balance: StoredBalance) => Promise<void> } {
+  const read = ++balanceReads;
+  const signOutsAtStart = signOuts;
+  return {
+    async save({ available, anchorUsdCents }) {
+      if (signOuts !== signOutsAtStart || read < (storedRead.get(userId) ?? 0)) return;
+      storedRead.set(userId, read);
+      await saveLastBalance(userId, { available, anchorUsdCents });
+    },
+  };
+}
+
 /**
  * Forget every stored balance on this phone: on sign-out the balance does not
  * stay behind, not even one whose read is still on its way.
@@ -113,6 +134,7 @@ export function useHomeBalance(userId: string | undefined): HomeBalance {
     requestedFor.current = userId;
     const read = ++reads.current.started;
     const signOutsAtStart = signOuts;
+    const stored = beginBalanceRead(userId);
     // Another account, a sign-out, a closed screen, or a newer balance already shown.
     const outdated = () =>
       !mounted.current
@@ -126,7 +148,7 @@ export function useHomeBalance(userId: string | undefined): HomeBalance {
         reads.current.shown = read;
         const fresh = { available: b.available, anchorUsdCents: b.anchorUsdCents };
         setBalance({ kind: 'live', ...fresh });
-        void saveLastBalance(userId, fresh);
+        void stored.save(fresh);
       })
       .catch((err) => {
         logger.warn('Failed to load wallet', { error: String(err) });

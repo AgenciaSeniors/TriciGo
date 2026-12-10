@@ -12,6 +12,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { formatTRC, formatCUP, generateReceiptHTML, triggerSelection, triggerHaptic, trackEvent, getErrorMessage, logger, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, riderExpectedFareCup, riderExpectedFareTrc, completedSplitBreakdown, TIP_PERCENT_OPTIONS, tipAmountForPercent } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
 import { reviewService } from '@tricigo/api/services/review';
 import { rideService, notificationService, useFeatureFlag, getSupabaseClient, deliveryService } from '@tricigo/api';
@@ -88,6 +89,7 @@ function AnimatedStar({ filled, onPress, delay = 0, label, checked }: {
 
 export function RideCompleteView() {
   const { t } = useTranslation('rider');
+  const { shownAddress } = useShownAddress();
   const insets = useSafeAreaInsets();
   const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
   const activeRide = useRideStore((s) => s.activeRide);
@@ -383,9 +385,9 @@ export function RideCompleteView() {
       stage = 'render';
       // Override the raw payment_method with a translated label when corporate.
       const dataWithPaymentLabel = activeRide.payment_method === 'corporate'
-        ? { ...data, paymentMethod: t('payment.paid_corporate', { defaultValue: 'Cuenta corporativa' }) }
+        ? { ...data, paymentMethod: t('payment.corporate_account', { defaultValue: 'Cuenta corporativa' }) }
         : data;
-      const html = generateReceiptHTML(dataWithPaymentLabel);
+      const html = generateReceiptHTML({ ...dataWithPaymentLabel, pickupAddress: shownAddress(data.pickupAddress), dropoffAddress: shownAddress(data.dropoffAddress) });
       stage = 'print';
       const { uri } = await Print.printToFileAsync({ html, base64: false });
       stage = 'share';
@@ -540,7 +542,6 @@ export function RideCompleteView() {
               ? t('ride.paid_mixed', {
                   wallet: formatCUP(activeRide.wallet_amount_cup ?? 0),
                   cash: formatCUP(activeRide.cash_amount_cup ?? 0),
-                  defaultValue: `Pagado: ${formatCUP(activeRide.wallet_amount_cup ?? 0)} con TriciCoin + ${formatCUP(activeRide.cash_amount_cup ?? 0)} en efectivo`,
                 })
               : t('ride.paid_tricicoin', { defaultValue: 'Pagado con TriciCoin' })}
       </Text>
@@ -637,8 +638,8 @@ export function RideCompleteView() {
       {/* Route summary */}
       <Card variant="outlined" padding="md" className="w-full mb-6">
         <RouteSummary
-          pickupAddress={activeRide.pickup_address}
-          dropoffAddress={activeRide.dropoff_address}
+          pickupAddress={shownAddress(activeRide.pickup_address)}
+          dropoffAddress={shownAddress(activeRide.dropoff_address)}
           pickupLabel={t('ride.pickup')}
           dropoffLabel={t('ride.dropoff')}
           waypoints={stops}
@@ -740,7 +741,6 @@ export function RideCompleteView() {
             {rideWithDriver?.driver_name
               ? t(rideCopyKey('ride.rate_driver_named', isDelivery), {
                   name: rideWithDriver.driver_name.split(' ')[0],
-                  defaultValue: `¿Cómo fue tu experiencia con ${rideWithDriver.driver_name.split(' ')[0]}?`,
                 })
               : t(rideCopyKey('ride.rate_driver', isDelivery))}
           </Text>

@@ -84,6 +84,7 @@
     "apps/driver/src/stores/onboarding.store.ts",
     "apps/driver/src/stores/theme.store.ts",
     "apps/admin/src/lib/chime.ts",
+    "apps/admin/src/lib/contentWindow.ts",
     "apps/admin/src/lib/dashboardMetrics.ts",
     "apps/admin/src/lib/exportCsv.ts",
     "apps/admin/src/lib/formatDate.ts",
@@ -92,6 +93,7 @@
     "apps/admin/src/lib/status-registry.ts",
     "apps/web/src/hooks/useDestinationPredictions.ts",
     "apps/web/src/hooks/useGeolocation.ts",
+    "apps/web/src/hooks/useReadAgain.ts",
     "apps/web/src/hooks/useUnreadChatCount.ts"
   ],
   "crossReview": {
@@ -208,7 +210,7 @@
         "^apps/client/src/hooks/useRide",
         "^apps/driver/app/trip/",
         "^apps/client/app/ride/",
-        "^apps/web/src/app/(ride|rides|track|book)/",
+        "^apps/web/src/app/(rides|track|book)/",
         "^apps/admin/src/app/(rides|live-map|missed-rides|cancellations|moto-deportiva)/",
         "^supabase/functions/(cancel-stale-rides|send-push|demand-heatmap)/",
         "^packages/api/src/services/driver(-cancellation)?\\.service\\.ts$",

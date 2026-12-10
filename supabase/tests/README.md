@@ -5,8 +5,17 @@ CI (`.github/workflows/migration-rehearsal.yml`) runs it on Postgres 17 + PostGI
 
 - `run.sh none` must exit **1** and print at least one line starting with `FAIL`: the checks see
   what the migration fixes. The template exits 2 when the rehearsal cannot run (scaffold failed,
-  no server); older runners exit 1 then, but they print no `FAIL` line, so an infrastructure error
-  never counts as a good RED.
+  no server, a failed read of `rehearsal._t_fail`), so an infrastructure error does not count as a
+  good RED. Its `run_tests` keeps psql's exit code: 3 (a statement of `tests.sql` raised an error,
+  with `ON_ERROR_STOP`) prints `FAIL tests.sql raised an error` and exits 1; any other failure (2,
+  the connection was lost; 1, psql could not run the file) exits 2, with the message on stderr. A
+  copy of the template runs `tests.sql` only through `run_tests`, also in a second pass such as a
+  CRLF copy. An error the server raises inside a statement (a statement timeout, out of memory)
+  still makes psql exit 3, so it still prints that `FAIL` line.
+  Older runners (their own `val`/`ok`/`ko` helpers) exit 1 without a `FAIL` line when the scaffold
+  fails, but a psql call that fails inside a check prints a `FAIL` line, so a connection lost
+  under `none` passes as RED. CI runs one only when its migration or folder changes: a new runner
+  copies the template, not an older runner.
 - `run.sh supabase/migrations/<file>` must exit **0**: applied twice (idempotent), every check holds.
 
 What else CI runs:
@@ -21,8 +30,9 @@ other check would see it.
 
 To start one, copy `_template/` to `<number>/`, paste the live objects into `scaffold.sql`
 (`scripts/sql/live-definitions.sql` prints them through the Supabase MCP), and write the checks in
-`tests.sql`; a failed check inserts a row into `rehearsal._t_fail`. A runner written in the older
-style (its own `val`/`ok`/`ko` helpers) is fine as long as it keeps the contract above.
+`tests.sql`; a failed check inserts a row into `rehearsal._t_fail`. Do not start from a runner
+written in the older style (its own `val`/`ok`/`ko` helpers): it does not keep the contract above
+when psql fails inside a check.
 
 A migration that really has nothing to rehearse starts with `-- rehearsal-exempt: <reason>`; the
 reviewers judge the reason. When the runner exists, it runs anyway.

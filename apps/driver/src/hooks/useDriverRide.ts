@@ -621,12 +621,14 @@ export function useDriverRideInit() {
               text1: i18next.t('driver:trip.rider_confirmed_arrival_title', {
                 defaultValue: 'Pasajero confirmó',
               }),
-              text2: i18next.t('driver:trip.rider_confirmed_arrival_sub', {
-                defaultValue: target === 'pickup'
-                  ? 'Toca "Llegué" de nuevo para avanzar'
-                  : 'Toca "Llegué al destino" para completar',
-                target,
-              }),
+              // One text per target: a key has one text in every language (TG-92).
+              text2: target === 'pickup'
+                ? i18next.t('driver:trip.rider_confirmed_arrival_sub_pickup', {
+                    defaultValue: 'Toca "Llegué al pasajero" de nuevo para avanzar',
+                  })
+                : i18next.t('driver:trip.rider_confirmed_arrival_sub_destination', {
+                    defaultValue: 'Toca "Llegué al destino" para completar',
+                  }),
               visibilityTime: 6000,
             });
           }
@@ -1530,7 +1532,6 @@ export function useDriverRideActions() {
             type: 'info',
             text1: i18next.t('driver:trip.awaiting_rider_confirm', { defaultValue: 'Esperando al pasajero' }),
             text2: i18next.t('driver:trip.awaiting_rider_confirm_sub', {
-              defaultValue: `Estás a ${result.distance_m}m. Le pedimos al pasajero que confirme.`,
               distance: result.distance_m ?? 0,
             }),
             visibilityTime: 4000,
@@ -1700,7 +1701,7 @@ export function useDriverRideActions() {
       if (!isAccountSignedIn(driverId)) return 'cancelled';
       const until = driverCancellation?.pause_until ?? null;
       const toast = pauseToast(until, driverCancellation?.pause_minutes ?? 0,
-        (key, opts) => i18next.t(`driver:${key}`, opts), formatTime);
+        (key, opts) => i18next.t(key, opts), formatTime);
       if (until && toast) {
         useOfferPauseStore.getState().setPausedUntil(until);
         Toast.show({ type: 'info', text1: toast, visibilityTime: 6000 });

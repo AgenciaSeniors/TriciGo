@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Download, Route, Search } from 'lucide-react';
 import { panelReadService, type PanelRide } from '@tricigo/api';
-import { formatCUP, getErrorMessage } from '@tricigo/utils';
+import { formatCUP, getErrorMessage, rideCharge } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { createBrowserClient } from '@/lib/supabase-server';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
@@ -225,7 +225,8 @@ export default function RidesPage() {
       id: 'fare',
       header: t('rides.col_fare', { defaultValue: 'Tarifa' }),
       cell: (r) => {
-        if (r.final_fare_cup != null) {
+        const { kind } = rideCharge(r);
+        if (kind === 'charged' && r.final_fare_cup != null) {
           return (
             <span className="inline-flex items-baseline gap-1.5">
               <span className="font-medium text-ink">{formatCUP(r.final_fare_cup)}</span>
@@ -237,10 +238,17 @@ export default function RidesPage() {
             </span>
           );
         }
-        return (
+        const estimate = (
           <span className="text-ink-muted">
             {formatCUP(r.estimated_fare_cup)}{' '}
             <span className="text-[10px] text-ink-subtle">({t('rides.fare_estimated_suffix', { defaultValue: 'est.' })})</span>
+          </span>
+        );
+        if (kind !== 'not_charged') return estimate;
+        return (
+          <span className="flex flex-col items-end">
+            <span className="font-sans text-ink-muted">{t('rides.not_charged', { defaultValue: 'No se cobró nada' })}</span>
+            {estimate}
           </span>
         );
       },

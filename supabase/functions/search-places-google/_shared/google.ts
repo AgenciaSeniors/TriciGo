@@ -15,6 +15,8 @@
 //   - Modern REST instead of legacy XML/JSON-P
 // ============================================================
 
+import { cleanPlaceName, hasPlusCode, houseBehindStreet, isAddressType, nearText, tidySegments } from './address-text.ts';
+
 export interface SearchBoxResult {
   latitude: number;
   longitude: number;
@@ -24,6 +26,56 @@ export interface SearchBoxResult {
   matchedCategory?: string | null;
   source: 'google' | 'mapbox' | 'supabase';
   external_place_id?: string; // Google place_id, retained indefinitely per TOS
+  /** TG-105: Google's address was a Plus code, so it names no street. The app adds the line of the point. */
+  addressNeedsStreet?: boolean;
+  /** TG-105: Google's own text. The app compares and ranks the rows by it, and never shows it. */
+  received?: { place_name: string; address: string };
+}
+
+/** One part of a Google address ("Cuba" as `route`, "402" as `street_number`). */
+export interface AddressComponent {
+  longText?: string;
+  shortText?: string;
+  types?: string[];
+}
+
+/**
+ * The name and the address of a Google place for a Cuban reader (TG-105).
+ *
+ * Google says which word is the street (the `route` component), so nothing is
+ * guessed from the text: "402 Cuba" is written "Calle Cuba #402" because its
+ * route is Cuba, and "18 Plantas, Avenida XX Aniversario" stays because its
+ * route is the avenue. The postal code goes out by its component too.
+ *
+ * A venue (`establishment`, `point_of_interest`) keeps its name whatever it
+ * looks like: "212 Cafe", "304 O'Reilly", "1830" in the house 1830. Any other row whose name is a number
+ * and its own street is an address, named like its address.
+ *
+ * `needsStreet`: a Plus code stood for a street Google does not know.
+ */
+export function cubanPlaceText(place: {
+  mainText: string;
+  formattedAddress: string;
+  addressComponents: AddressComponent[];
+  types: string[];
+}): { name: string; address: string; needsStreet: boolean } {
+  const component = (type: string) => place.addressComponents.find((c) => c.types?.includes(type));
+  const route = component('route');
+  const streets = [route?.longText, route?.shortText];
+  const postalCode = component('postal_code')?.longText?.trim();
+  const address = tidySegments(place.formattedAddress)
+    .map((s) => (postalCode && (s === postalCode || s.endsWith(` ${postalCode}`)) ? s.slice(0, -postalCode.length).trim() : s))
+    .filter(Boolean)
+    .map((s) => houseBehindStreet(s, streets))
+    .join(', ');
+  const isVenue = place.types.some((t) => t === 'establishment' || t === 'point_of_interest');
+  const isAddress = !isVenue && place.types.some((t) => t === 'geocode' || isAddressType(t));
+  const name = cleanPlaceName(place.mainText, place.formattedAddress, isAddress ? 'address' : null);
+  return {
+    name: isVenue ? name : houseBehindStreet(name, streets),
+    address,
+    needsStreet: hasPlusCode(place.formattedAddress) && !route,
+  };
 }
 
 export interface GooglePlacesConfig {
@@ -218,7 +270,8 @@ export async function googlePlacesAutocomplete(
           {
             headers: {
               'X-Goog-Api-Key': config.apiKey,
-              'X-Goog-FieldMask': 'location,formattedAddress',
+              // addressComponents: the same "Essentials" billing tier as the other two.
+              'X-Goog-FieldMask': 'location,formattedAddress,addressComponents',
             },
           },
         );
@@ -233,6 +286,7 @@ export async function googlePlacesAutocomplete(
         const d = await detailsResp.json() as {
           location?: { latitude?: number; longitude?: number };
           formattedAddress?: string;
+          addressComponents?: AddressComponent[];
         };
         if (!d.location?.latitude || !d.location?.longitude) {
           console.warn(
@@ -246,6 +300,7 @@ export async function googlePlacesAutocomplete(
           lat: d.location.latitude,
           lng: d.location.longitude,
           formattedAddress: d.formattedAddress ?? '',
+          addressComponents: Array.isArray(d.addressComponents) ? d.addressComponents : [],
           mainText,
           secondaryText: sug.placePrediction?.structuredFormat?.secondaryText?.text ?? '',
           types: sug.placePrediction?.types ?? [],
@@ -287,16 +342,30 @@ export async function googlePlacesAutocomplete(
       continue;
     }
 
-    results.push({
+    // TG-105: Google's text is cleaned before it is cached. Where a Plus code
+    // stood for the street the row says "Cerca de <town>", or its coordinate:
+    // the ride would keep a bare town as the address, and the server turns
+    // these two into the real corner (00546), also for the installed apps.
+    const { name, address, needsStreet } = cubanPlaceText(d);
+    const point = `${d.lat.toFixed(5)}, ${d.lng.toFixed(5)}`;
+    const shown = needsStreet ? (address ? nearText(address) : name || point) : address || name;
+    if (!shown) {
+      console.warn('[search-places-google] no_text placeId=%s', d.placeId);
+      continue;
+    }
+    const row: SearchBoxResult = {
       latitude: d.lat,
       longitude: d.lng,
-      address: d.formattedAddress,
-      place_name: d.mainText || d.formattedAddress,
+      address: shown,
+      place_name: name || shown,
       specificity: 0.95, // Google results are high-confidence by default
       matchedCategory: pickMatchedCategory(d.types),
       source: 'google',
       external_place_id: d.placeId,
-    });
+      received: { place_name: d.mainText || d.formattedAddress, address: d.formattedAddress },
+    };
+    if (needsStreet) row.addressNeedsStreet = true;
+    results.push(row);
   }
 
   return results;
@@ -334,7 +403,7 @@ export function pickMatchedCategory(types: string[]): string | null {
  * entries stop being served. v2 (2026-11-20): Spanish addresses (R3-04) and
  * zone types (R3-05). Unversioned entries simply expire.
  */
-const CACHE_KEY_VERSION = 'v2';
+const CACHE_KEY_VERSION = 'v3'; // v3 (TG-105): Plus codes and Google's address order cleaned
 
 /**
  * Compute a cache key from query + optional proximity. Proximity is

@@ -12,6 +12,7 @@ import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { Input } from '@tricigo/ui/Input';
 import { EmptyState } from '@tricigo/ui/EmptyState';
 import { useTokens } from '@/hooks/useTokens';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { useThemeStore } from '@/stores/theme.store';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService, supportService, useSupportPhones } from '@tricigo/api';
@@ -53,6 +54,7 @@ const STATUS_COLORS: Record<string, { bg: string; text: string; key: string }> =
 
 export default function HelpScreen() {
   const { t } = useTranslation('common');
+  const { shownAddress } = useShownAddress();
   const tokens = useTokens();
   const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
   const CARD_SHADOW = {
@@ -400,7 +402,7 @@ export default function HelpScreen() {
               <View className="flex-row flex-wrap gap-2 mb-4">
                 {recentRides.map((ride) => {
                   const active = rideId === ride.id;
-                  const label = `${formatTimestamp(ride.created_at, 'short')} · ${ticketRidePlace(ride.dropoff_address)}`;
+                  const label = `${formatTimestamp(ride.created_at, 'short')} · ${ticketRidePlace(shownAddress(ride.dropoff_address))}`;
                   return (
                     <Pressable
                       key={ride.id}

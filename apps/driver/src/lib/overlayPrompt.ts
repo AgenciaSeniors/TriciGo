@@ -24,10 +24,6 @@ const OVERLAY_PROMPT_AT_KEY = (userId: string): string => `@tricigo/overlay_prom
 const XIAOMI_PROMPT_AT_KEY = (userId: string): string => `@tricigo/xiaomi_prompt_at:${userId}`;
 const DRIVER_PACKAGE = 'app.tricigo.driver';
 
-function tr(key: string, defaultValue: string): string {
-  return i18next.t(`driver:overlay.${key}`, { defaultValue });
-}
-
 function parseTime(value: string | null): number | null {
   if (value === null) return null;
   const n = Number(value);
@@ -70,15 +66,21 @@ async function markXiaomiDone(userId: string): Promise<void> {
 async function showXiaomiAlert(userId: string): Promise<void> {
   await AsyncStorage.setItem(XIAOMI_PROMPT_AT_KEY(userId), String(Date.now()));
   Alert.alert(
-    tr('xiaomi_title', 'Un permiso más en tu Xiaomi'),
-    tr(
-      'xiaomi_body',
-      'Para que TriciGo se abra sola, activa también «Mostrar ventanas emergentes mientras se ejecuta en segundo plano». Toca Abrir permisos y búscalo en la lista; si se abre la información de la app, está en Otros permisos.',
-    ),
+    i18next.t('driver:overlay.xiaomi_title', { defaultValue: 'Un permiso más en tu Xiaomi' }),
+    i18next.t('driver:overlay.xiaomi_body', {
+      defaultValue:
+        'Para que TriciGo se abra sola, activa también «Mostrar ventanas emergentes mientras se ejecuta en segundo plano». Toca Abrir permisos y búscalo en la lista; si se abre la información de la app, está en Otros permisos.',
+    }),
     [
-      { text: tr('prompt_later', 'Ahora no'), style: 'cancel' },
-      { text: tr('xiaomi_done', 'Ya lo activé'), onPress: () => void markXiaomiDone(userId) },
-      { text: tr('xiaomi_open', 'Abrir permisos'), onPress: () => void openXiaomiPermissions() },
+      { text: i18next.t('driver:overlay.prompt_later', { defaultValue: 'Ahora no' }), style: 'cancel' },
+      {
+        text: i18next.t('driver:overlay.xiaomi_done', { defaultValue: 'Ya lo activé' }),
+        onPress: () => void markXiaomiDone(userId),
+      },
+      {
+        text: i18next.t('driver:overlay.xiaomi_open', { defaultValue: 'Abrir permisos' }),
+        onPress: () => void openXiaomiPermissions(),
+      },
     ],
   );
 }
@@ -108,15 +110,15 @@ function armReturnFromSettings(userId: string): void {
 async function showOverlayAlert(userId: string): Promise<void> {
   await AsyncStorage.setItem(OVERLAY_PROMPT_AT_KEY(userId), String(Date.now()));
   Alert.alert(
-    tr('prompt_title', 'No te pierdas ningún viaje'),
-    tr(
-      'prompt_body',
-      'Permite que TriciGo aparezca sobre otras apps: cuando llegue un viaje, la app se abrirá sola aunque estés usando otra aplicación, y verás un botón flotante para volver rápido.',
-    ),
+    i18next.t('driver:overlay.prompt_title', { defaultValue: 'No te pierdas ningún viaje' }),
+    i18next.t('driver:overlay.prompt_body', {
+      defaultValue:
+        'Permite que TriciGo aparezca sobre otras apps: cuando llegue un viaje, la app se abrirá sola aunque estés usando otra aplicación, y verás un botón flotante para volver rápido.',
+    }),
     [
-      { text: tr('prompt_later', 'Ahora no'), style: 'cancel' },
+      { text: i18next.t('driver:overlay.prompt_later', { defaultValue: 'Ahora no' }), style: 'cancel' },
       {
-        text: tr('prompt_enable', 'Activar'),
+        text: i18next.t('driver:overlay.prompt_enable', { defaultValue: 'Activar' }),
         onPress: () => {
           armReturnFromSettings(userId);
           DriverOverlay.openOverlaySettings();

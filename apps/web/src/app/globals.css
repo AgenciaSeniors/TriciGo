@@ -736,6 +736,8 @@ body {
 .btn-store {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-width: 11rem;
   gap: 0.5rem;
   background: #111;
   color: #fff;
@@ -1020,6 +1022,7 @@ a.bento-tile:hover {
   transition: transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
 }
 .bento-btn--white {
+  border: 1px solid transparent;
   background: #fff;
   color: var(--primary);
 }
@@ -1144,6 +1147,54 @@ a.bento-tile:hover {
 
 .booking-cta-fixed {
   display: none;
+}
+
+.booking-map-canvas {
+  height: 420px;
+}
+
+/* Desktop: the map stays in view on the left, the form scrolls on the right. */
+@media (min-width: 1024px) {
+  .page-container.page-container--book {
+    max-width: 1160px;
+  }
+
+  .book-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 460px;
+    grid-template-rows: auto 1fr;
+    column-gap: 2rem;
+    align-items: start;
+  }
+
+  .book-map {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    position: sticky;
+    top: 80px;
+  }
+
+  .book-addresses,
+  .book-details {
+    grid-column: 2;
+    min-width: 0;
+  }
+
+  .booking-map-canvas {
+    height: calc(100vh - 290px);
+    min-height: 420px;
+  }
+}
+
+/* ── Ride detail: the rating card, only when there is something to rate ── */
+.ride-detail-rating:empty {
+  display: none;
+}
+.ride-detail-rating:not(:empty) {
+  padding: 1rem;
+  border: 1px solid var(--border-light);
+  border-radius: 0.75rem;
+  background: var(--bg-card);
 }
 
 /* ── Rides page — Premium ── */
@@ -1391,6 +1442,13 @@ a.bento-tile:hover {
   letter-spacing: -0.02em;
 }
 
+/* A ride that was not charged: no bold price (TG-123) */
+.ride-fare-note {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
 .ride-card-footer-right {
   display: flex;
   align-items: center;
@@ -1547,6 +1605,11 @@ a.bento-tile:hover {
   .booking-service-btn {
     flex: 0 0 auto;
     min-width: 110px;
+  }
+
+  /* Booking: the fixed bar below is the only request button on a phone */
+  .booking-cta-inline {
+    display: none;
   }
 
   /* Booking: fixed bottom CTA when estimate is shown */
