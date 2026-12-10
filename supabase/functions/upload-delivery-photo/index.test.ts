@@ -483,16 +483,26 @@ describe('upload-delivery-photo handler', () => {
     expect(db.rows.delivery_details[0].delivery_photo_url).toBe(firstUrl);
   });
 
-  it('writes the URL directly while 00720 is not applied (the RPC is missing)', async () => {
-    db.rpcMode = 'missing';
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const response = await photo({ phase: 'delivery' });
-    expect(response.status).toBe(200);
-    expect(writes('delivery_details')).toEqual([
-      expect.objectContaining({ op: 'update', filters: [['ride_id', RIDE]] }),
-    ]);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('apply 00720'));
-  });
+  // Without the RPC nothing can check the step and write the URL together, so nothing is written:
+  // the third round of the cross-review replaced the proof of a finished delivery this way.
+  it.each(['in_progress', 'completed', 'canceled'])(
+    'records nothing while the RPC is missing (the ride ends up %s), and the upload is removed',
+    async (status) => {
+      db.rpcMode = 'missing';
+      db.rows.delivery_details[0].delivery_photo_url = 'https://example.test/original.jpg';
+      db.onUpload = () => {
+        db.rows.rides[0].status = status;
+      };
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const response = await photo({ phase: 'delivery' });
+      const path = `${RIDE}/delivery-${RIDE}-1796385600000-${uploadId(1)}.jpg`;
+      await error(response, 503, 'temporarily_unavailable');
+      expect(writes('delivery_details')).toEqual([]);
+      expect(db.rows.delivery_details[0].delivery_photo_url).toBe('https://example.test/original.jpg');
+      expect(db.removed).toEqual([`delivery-photos/${path}`]);
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('apply 00720'));
+    },
+  );
 
   it('an RPC error is a 500, not a recorded photo', async () => {
     db.rpcMode = 'error';
