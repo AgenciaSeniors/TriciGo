@@ -1,21 +1,38 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import Link from 'next/link';
+import { ArrowLeft, MailCheck } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
 import { createBrowserClient } from '@/lib/supabase-server';
+import {
+  AuthAlert,
+  AuthShell,
+  BUTTON_PRIMARY,
+  BUTTON_QUIET,
+  INPUT,
+  LABEL,
+  Spinner,
+  inputBorder,
+} from '@/components/auth/AuthShell';
+import { authErrorKey, type AuthErrorKey } from '@/components/auth/authErrors';
+
+const ERROR_ID = 'forgot-error';
 
 export default function ForgotPasswordPage() {
   const { t } = useTranslation('admin');
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const loadingRef = useRef(false);
+  const [error, setError] = useState<AuthErrorKey | null>(null);
   const [sent, setSent] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loadingRef.current) return;
+    loadingRef.current = true;
     setLoading(true);
-    setError('');
+    setError(null);
 
     try {
       const supabase = createBrowserClient();
@@ -25,92 +42,73 @@ export default function ForgotPasswordPage() {
       );
 
       if (resetError) {
-        setError(resetError.message);
+        setError(authErrorKey(resetError, 'reset_request'));
         return;
       }
 
       setSent(true);
-    } catch {
-      setError(t('forgot_password.error_generic'));
+    } catch (err) {
+      setError(authErrorKey(err, 'reset_request'));
     } finally {
+      loadingRef.current = false;
       setLoading(false);
     }
   };
 
+  const backToLogin = (
+    <Link href="/login" className={`${BUTTON_QUIET} gap-2`}>
+      <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+      {t('forgot_password.back_to_login')}
+    </Link>
+  );
+
+  if (sent) {
+    return (
+      <AuthShell
+        icon={<MailCheck className="h-6 w-6" aria-hidden="true" />}
+        title={t('forgot_password.success_title')}
+        description={<p role="status">{t('forgot_password.success_message', { email })}</p>}
+      >
+        {backToLogin}
+      </AuthShell>
+    );
+  }
+
+  const invalid = error === 'auth_errors.invalid_email';
+
   return (
-    <div className="min-h-screen bg-neutral-950 flex items-center justify-center px-4">
-      <div className="w-full max-w-sm">
-        {/* Logo */}
-        <div className="text-center mb-8">
-          <img
-            src="/logo-wordmark-white.png"
-            alt="TriciGo"
-            className="h-10 w-auto mx-auto mb-2"
+    <AuthShell title={t('forgot_password.title')} description={t('forgot_password.description')}>
+      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+        <div>
+          <label htmlFor="email" className={LABEL}>
+            {t('forgot_password.email_label')}
+          </label>
+          <input
+            id="email"
+            name="email"
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+            aria-invalid={invalid || undefined}
+            aria-describedby={error ? ERROR_ID : undefined}
+            className={`${INPUT} ${inputBorder(invalid)} mt-1.5`}
+            placeholder={t('forgot_password.email_placeholder')}
           />
-          <p className="text-neutral-500 text-sm">{t('login.admin_panel')}</p>
         </div>
 
-        {sent ? (
-          <div className="bg-neutral-900 rounded-xl p-6 space-y-4 text-center">
-            <div className="text-3xl mb-2">✉️</div>
-            <h2 className="text-white text-lg font-semibold">
-              {t('forgot_password.success_title')}
-            </h2>
-            <p className="text-neutral-400 text-sm">
-              {t('forgot_password.success_message', { email })}
-            </p>
-            <Link
-              href="/login"
-              className="block text-sm text-primary-400 hover:text-primary-300 mt-4"
-            >
-              {t('forgot_password.back_to_login')}
-            </Link>
-          </div>
-        ) : (
-          <form onSubmit={handleSubmit} className="bg-neutral-900 rounded-xl p-6 space-y-4">
-            <h2 className="text-white text-lg font-semibold">
-              {t('forgot_password.title')}
-            </h2>
-            <p className="text-neutral-400 text-sm">
-              {t('forgot_password.description')}
-            </p>
+        {error && <AuthAlert id={ERROR_ID}>{t(error)}</AuthAlert>}
 
-            <div>
-              <label htmlFor="email" className="block text-sm font-medium text-neutral-300 mb-1">
-                {t('forgot_password.email_label')}
-              </label>
-              <input
-                id="email"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-                className="w-full px-4 py-2.5 bg-neutral-800 border border-neutral-700 rounded-lg text-white placeholder-neutral-500 focus:outline-none focus:border-primary-500 text-sm"
-                placeholder={t('forgot_password.email_placeholder')}
-              />
-            </div>
-
-            {error && (
-              <p role="alert" className="text-red-400 text-sm">{error}</p>
-            )}
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full py-2.5 bg-primary-500 hover:bg-primary-600 disabled:opacity-50 text-white font-medium rounded-lg text-sm transition-colors"
-            >
-              {loading ? t('forgot_password.sending') : t('forgot_password.send_link')}
-            </button>
-
-            <Link
-              href="/login"
-              className="block text-center text-sm text-primary-400 hover:text-primary-300"
-            >
-              {t('forgot_password.back_to_login')}
-            </Link>
-          </form>
-        )}
-      </div>
-    </div>
+        <button type="submit" disabled={loading} aria-busy={loading || undefined} className={BUTTON_PRIMARY}>
+          {loading && <Spinner />}
+          {loading ? t('forgot_password.sending') : t('forgot_password.send_link')}
+        </button>
+      </form>
+      {backToLogin}
+    </AuthShell>
   );
 }

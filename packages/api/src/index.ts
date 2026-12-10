@@ -188,6 +188,10 @@ export type {
 export { caseOpsService, CASES_UNAVAILABLE } from './services/case-ops.service';
 export type { DisputeEscalation, IncidentDecision, RefundResolution, NoRefundResolution } from './services/case-ops.service';
 export { missedRideService, MISSED_RIDES_UNAVAILABLE } from './services/missed-ride.service';
+export { driverCancellationService, DRIVER_CANCELLATIONS_UNAVAILABLE } from './services/driver-cancellation.service';
+export type {
+  DriverCancellationRow, DriverCancellationFilters, DriverCancellationSummary, DriverCancellationReviewReason,
+} from './services/driver-cancellation.service';
 export type {
   MissedRider, MissedRideCoupon, MissedRiderContact, MissedRiderView, MissedRiderCouponStatus, MissedRideCouponReason,
 } from './services/missed-ride.service';
