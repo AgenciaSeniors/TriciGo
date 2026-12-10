@@ -9,7 +9,7 @@ export const metadata: Metadata = {
     canonical: 'https://tricigo.com/contact',
   },
   ...pageShareMetadata({
-    title: 'Contacto — TriciGo',
+    title: 'Contacto | TriciGo',
     description: 'Ponte en contacto con el equipo de TriciGo.',
     url: 'https://tricigo.com/contact',
   }),

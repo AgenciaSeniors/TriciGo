@@ -70,6 +70,17 @@ describe('generateWalletCSV', () => {
     expect(csvEn.split('\n')[1]).toContain('Gift received');
   });
 
+  // TG-97: the list now also has rows other people created (a gift received carries the sender's
+  // note), so a note that starts like a formula must not run in the spreadsheet.
+  it('a gift note that starts like a formula is written as text', () => {
+    const gift = [{ id: 'g', type: 'transfer_out', reference_type: 'wallet_transfer', metadata: { kind: 'gift' },
+      description: '=HYPERLINK("https://evil.example","Cobra aquí")', created_at: '2026-06-07T03:00:00Z',
+      ledger_entries: [{ account_id: 'me', amount: 200 }] }];
+    const row = generateWalletCSV(gift, 'me', 'es').split('\n')[1] ?? '';
+    expect(row).toContain(`"'=HYPERLINK(""https://evil.example"",""Cobra aquí"")"`);
+    expect(row).not.toMatch(/,=HYPERLINK/);
+  });
+
   it('header row present', () => {
     expect(lines[0]).toContain('Monto (TRC)');
   });

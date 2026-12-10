@@ -26,6 +26,7 @@ import { logger } from '@tricigo/utils';
 import { AppError } from '../errors';
 import { getSupabaseClient } from '../client';
 import { storageSafeFileName, uploadFileFromUri } from './_storage-upload';
+import { averageOfferResponseSeconds, DEFAULT_OFFER_TTL_S, exemptCancellationOrFilter, tripRates, type AcceptedOfferTimes } from './_driver-stats';
 import { notificationService } from './notification.service';
 import { exchangeRateService } from './exchange-rate.service';
 
@@ -1446,17 +1447,38 @@ export const driverService = {
     // 1. Driver profile basic stats
     const { data: profile, error: profileErr } = await supabase
       .from('driver_profiles')
-      .select('acceptance_rate, total_rides_offered, total_rides, total_rides_completed, rating_avg, match_score')
+      .select('user_id, acceptance_rate, total_rides_offered, total_rides, total_rides_completed, rating_avg, match_score')
       .eq('id', driverId)
       .single();
     if (profileErr) throw profileErr;
 
-    // 2. Rides canceled by this driver
-    const { count: canceledCount } = await supabase
+    // 2. The trips that ended with him at the wheel and were his to finish (TG-97): the ones he
+    // completed (a disputed one too) and the ones he canceled himself. rides.canceled_by is the
+    // users.id of whoever canceled (cancel_ride 00373, admin_cancel_ride 00485; NULL for the
+    // system): a trip the rider or an admin canceled is not his. A cancellation cancel_ride exempts
+    // (no-show, breakdown, safety, emergency: 00486) is not held against him either. Both counts
+    // are needed for a true rate, so a failed read throws instead of showing a made-up one.
+    const { count: completedCount, error: completedErr } = await supabase
       .from('rides')
       .select('id', { count: 'exact', head: true })
       .eq('driver_id', driverId)
-      .eq('status', 'canceled');
+      .in('status', ['completed', 'disputed'])
+      .not('completed_at', 'is', null);
+    if (completedErr) throw completedErr;
+    // Counted by the server: a select returns at most max_rows rows (1000), so counting the rows
+    // it returned undercounted a driver with more cancellations (cross-review R1). His
+    // cancellations minus the exempt ones.
+    const canceledByHim = () => supabase
+      .from('rides')
+      .select('id', { count: 'exact', head: true })
+      .eq('driver_id', driverId)
+      .eq('status', 'canceled')
+      .eq('canceled_by', profile.user_id);
+    const { count: canceledAll, error: canceledErr } = await canceledByHim();
+    if (canceledErr) throw canceledErr;
+    const { count: canceledExempt, error: exemptErr } = await canceledByHim().or(exemptCancellationOrFilter());
+    if (exemptErr) throw exemptErr;
+    const canceledCount = Math.max(0, (canceledAll ?? 0) - (canceledExempt ?? 0));
 
     // 3. Rides completed this week (Monday-based)
     const now = new Date();
@@ -1484,29 +1506,36 @@ export const driverService = {
       .in('status', ['completed', 'disputed'])
       .gte('completed_at', monthStart.toISOString());
 
-    // 5. Average response time (time from ride creation to acceptance)
+    // 5. Average response time: from the moment an offer reached him to his acceptance (TG-97).
+    // It used to count from the ride's creation, so it included the time the ride spent looking
+    // for other drivers. Re-armed offers cannot be measured and are skipped (see the helper).
     let avgResponseTimeS: number | null = null;
     try {
-      const { data: recentRides } = await supabase
-        .from('rides')
-        .select('created_at, accepted_at')
-        .eq('driver_id', driverId)
-        .not('accepted_at', 'is', null)
-        .order('accepted_at', { ascending: false })
+      const { data: ttlRow } = await supabase
+        .from('platform_config')
+        .select('value')
+        .eq('key', 'offer_ttl_seconds')
+        .maybeSingle();
+      const ttl = Number(String((ttlRow as { value?: unknown } | null)?.value ?? '').replace(/"/g, ''));
+      const { data: offers } = await supabase
+        .from('ride_offers')
+        .select('offered_at, expires_at, responded_at')
+        .eq('driver_profile_id', driverId)
+        .eq('status', 'accepted')
+        .not('responded_at', 'is', null)
+        .order('responded_at', { ascending: false })
         .limit(50);
-
-      if (recentRides && recentRides.length > 0) {
-        const totalSeconds = recentRides.reduce((sum: number, r: { created_at: string; accepted_at: string }) => {
-          const diff = (new Date(r.accepted_at).getTime() - new Date(r.created_at).getTime()) / 1000;
-          return sum + Math.max(diff, 0);
-        }, 0);
-        avgResponseTimeS = Math.round(totalSeconds / recentRides.length);
-      }
+      avgResponseTimeS = averageOfferResponseSeconds(
+        (offers as AcceptedOfferTimes[] | null) ?? [],
+        Number.isFinite(ttl) && ttl > 0 ? ttl : DEFAULT_OFFER_TTL_S,
+      );
     } catch { /* non-critical */ }
 
-    const totalOffered = profile.total_rides_offered || 1;
-    const totalCanceled = canceledCount ?? 0;
-    const totalCompleted = profile.total_rides_completed ?? 0;
+    const totalCanceled = canceledCount;
+    const { completionRate, cancellationRate } = tripRates({
+      completed: completedCount ?? 0,
+      canceledByDriver: totalCanceled,
+    });
 
     return {
       // BUG-084 fix: driver_profiles.acceptance_rate is stored as a
@@ -1514,10 +1543,10 @@ export const driverService = {
       // computed as decimals (0-1). Normalize everything to decimal here
       // so the UI can uniformly multiply by 100 once for display.
       acceptanceRate: (profile.acceptance_rate ?? 0) / 100,
-      cancellationRate: totalOffered > 0 ? totalCanceled / totalOffered : 0,
-      completionRate: totalOffered > 0 ? totalCompleted / totalOffered : 0,
+      cancellationRate,
+      completionRate,
       totalRidesOffered: profile.total_rides_offered ?? 0,
-      totalRidesCompleted: totalCompleted,
+      totalRidesCompleted: profile.total_rides_completed ?? 0,
       totalRidesCanceled: totalCanceled,
       ridesThisWeek: weekCount ?? 0,
       ridesThisMonth: monthCount ?? 0,

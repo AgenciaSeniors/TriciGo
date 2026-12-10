@@ -286,7 +286,7 @@ export default function ReviewScreen() {
               style={{ backgroundColor: midnightEmber.map.bg.elevated }}
             >
               <Ionicons name="people" size={12} color={midnightEmber.map.text.tertiary} />
-              <Text variant="caption" color="inverse">{vehicle.capacity} pasajeros</Text>
+              <Text variant="caption" color="inverse">{t('onboarding.vehicle_capacity', { count: Number(vehicle.capacity) || 0, defaultValue: '{{count}} pasajeros' })}</Text>
             </View>
           </View>
           {vehicle.accepts_cargo && (

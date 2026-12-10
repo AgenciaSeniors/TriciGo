@@ -1247,25 +1247,44 @@ describe('driverService', () => {
 
   // ==================== getDriverStats ====================
   describe('getDriverStats', () => {
-    it('counts a disputed trip in "this week" and "this month", which count completed trips', async () => {
+    // Query order: profile, completed trips, trips he canceled, the exempt ones among them, this
+    // week, this month, the dispatch TTL, his accepted offers. The cancellations are counted by the
+    // server (cross-review R1): driverStats.rowsCap.test.ts runs them through a PostgREST with max_rows.
+    function mockStats(opts: {
+      completed?: number;
+      canceled?: number;
+      exempt?: number;
+      week?: number;
+      month?: number;
+      ttl?: unknown;
+      offers?: { offered_at: string; expires_at: string; responded_at: string }[];
+    } = {}) {
       const profileChain = createMockQueryChain();
       profileChain.single.mockResolvedValue({
-        data: { acceptance_rate: 90, total_rides_offered: 10, total_rides: 5, total_rides_completed: 5, rating_avg: 4.8, match_score: 60 },
+        data: { user_id: 'u-1', acceptance_rate: 90, total_rides_offered: 7, total_rides: 4, total_rides_completed: 4, rating_avg: 4.8, match_score: 60 },
         error: null,
       });
-      const canceledResp = { data: null, error: null, count: 1 };
-      const weekResp = { data: null, error: null, count: 3 };
-      const monthResp = { data: null, error: null, count: 4 };
-      const canceledChain = createMockQueryChain(canceledResp);
-      const weekChain = createMockQueryChain(weekResp);
-      const monthChain = createMockQueryChain(monthResp);
-      const recentChain = createMockQueryChain({ data: [], error: null });
+      const completedChain = createMockQueryChain({ data: null, error: null, count: opts.completed ?? 4 } as never);
+      const canceledChain = createMockQueryChain({ data: null, error: null, count: opts.canceled ?? 1 } as never);
+      const exemptChain = createMockQueryChain({ data: null, error: null, count: opts.exempt ?? 0 } as never);
+      const weekChain = createMockQueryChain({ data: null, error: null, count: opts.week ?? 3 } as never);
+      const monthChain = createMockQueryChain({ data: null, error: null, count: opts.month ?? 4 } as never);
+      const ttlChain = createMockQueryChain({ data: opts.ttl === undefined ? null : { value: opts.ttl }, error: null });
+      const offersChain = createMockQueryChain({ data: opts.offers ?? [], error: null });
       mockFrom
         .mockReturnValueOnce(profileChain)
+        .mockReturnValueOnce(completedChain)
         .mockReturnValueOnce(canceledChain)
+        .mockReturnValueOnce(exemptChain)
         .mockReturnValueOnce(weekChain)
         .mockReturnValueOnce(monthChain)
-        .mockReturnValueOnce(recentChain);
+        .mockReturnValueOnce(ttlChain)
+        .mockReturnValueOnce(offersChain);
+      return { profileChain, completedChain, canceledChain, exemptChain, weekChain, monthChain, ttlChain, offersChain };
+    }
+
+    it('counts a disputed trip in "this week" and "this month", which count completed trips', async () => {
+      const { weekChain, monthChain } = mockStats();
 
       const stats = await driverService.getDriverStats('d-1');
 
@@ -1274,9 +1293,107 @@ describe('driverService', () => {
         expect(chain.eq).not.toHaveBeenCalledWith('status', 'completed');
         expect(chain.gte).toHaveBeenCalledWith('completed_at', expect.any(String));
       }
-      expect(canceledChain.eq).toHaveBeenCalledWith('status', 'canceled');
       expect(stats.ridesThisWeek).toBe(3);
       expect(stats.ridesThisMonth).toBe(4);
+    });
+
+    // TG-97: QA Triciclo had 4 completed trips and 3 canceled ones, and canceled only 1 himself:
+    // the rider and an admin canceled the other two. The screen said "Cancelas 43 %" (3 / 7 offers).
+    it('counts only the trips the driver canceled himself (rides.canceled_by)', async () => {
+      const { profileChain, completedChain, canceledChain } = mockStats({ completed: 4, canceled: 1 });
+
+      const stats = await driverService.getDriverStats('d-1');
+
+      expect(profileChain.select).toHaveBeenCalledWith(expect.stringContaining('user_id'));
+      expect(canceledChain.eq).toHaveBeenCalledWith('driver_id', 'd-1');
+      expect(canceledChain.eq).toHaveBeenCalledWith('status', 'canceled');
+      expect(canceledChain.eq).toHaveBeenCalledWith('canceled_by', 'u-1');
+      expect(canceledChain.select).toHaveBeenCalledWith('id', { count: 'exact', head: true });
+      expect(completedChain.eq).toHaveBeenCalledWith('driver_id', 'd-1');
+      expect(completedChain.in).toHaveBeenCalledWith('status', ['completed', 'disputed']);
+      expect(stats.totalRidesCanceled).toBe(1);
+      expect(stats.cancellationRate).toBeCloseTo(0.2, 6);
+      expect(stats.completionRate).toBeCloseTo(0.8, 6);
+    });
+
+    // cancel_ride does not penalize a no-show, a breakdown, safety or an emergency (00486), nor the
+    // old app's 'passenger_no_show': "Cancelas" does not count them against him either.
+    it('leaves out the cancellations cancel_ride exempts', async () => {
+      const { exemptChain } = mockStats({ completed: 7, canceled: 4, exempt: 3 });
+
+      const stats = await driverService.getDriverStats('d-1');
+
+      expect(exemptChain.eq).toHaveBeenCalledWith('canceled_by', 'u-1');
+      expect(exemptChain.or).toHaveBeenCalledWith(
+        'cancellation_reason_code.in.(no_show,passenger_gone,breakdown,safety,emergency),'
+        + 'cancellation_reason.in.(no_show,passenger_gone,breakdown,safety,emergency,passenger_no_show)',
+      );
+      expect(stats.totalRidesCanceled).toBe(1);
+      expect(stats.cancellationRate).toBeCloseTo(1 / 8, 6);
+    });
+
+    it('does not show a made-up rate when the counts cannot be read', async () => {
+      const profileChain = createMockQueryChain();
+      profileChain.single.mockResolvedValue({
+        data: { user_id: 'u-1', acceptance_rate: 90, total_rides_offered: 7, total_rides: 4, total_rides_completed: 4, rating_avg: 4.8, match_score: 60 },
+        error: null,
+      });
+      const failed = createMockQueryChain({ data: null, error: { message: 'timeout', code: '57014' } });
+      mockFrom
+        .mockReturnValueOnce(profileChain)
+        .mockReturnValueOnce(createMockQueryChain({ data: null, error: null, count: 4 } as never))
+        .mockReturnValueOnce(failed);
+
+      await expect(driverService.getDriverStats('d-1')).rejects.toBeTruthy();
+    });
+
+    it('does not show a made-up rate when the exempt count cannot be read', async () => {
+      const profileChain = createMockQueryChain();
+      profileChain.single.mockResolvedValue({
+        data: { user_id: 'u-1', acceptance_rate: 90, total_rides_offered: 7, total_rides: 4, total_rides_completed: 4, rating_avg: 4.8, match_score: 60 },
+        error: null,
+      });
+      mockFrom
+        .mockReturnValueOnce(profileChain)
+        .mockReturnValueOnce(createMockQueryChain({ data: null, error: null, count: 4 } as never))
+        .mockReturnValueOnce(createMockQueryChain({ data: null, error: null, count: 3 } as never))
+        .mockReturnValueOnce(createMockQueryChain({ data: null, error: { message: 'timeout', code: '57014' } }));
+
+      await expect(driverService.getDriverStats('d-1')).rejects.toBeTruthy();
+    });
+
+    // TG-97: "Respondes en 219s" counted from the ride's creation, so it included the time the ride
+    // spent looking for other drivers.
+    it('measures the response from the driver\'s own accepted offers', async () => {
+      const { offersChain, ttlChain } = mockStats({
+        ttl: 60,
+        offers: [
+          { offered_at: '2026-12-06T18:00:00Z', expires_at: '2026-12-06T18:01:00Z', responded_at: '2026-12-06T18:00:12Z' },
+          { offered_at: '2026-12-06T19:00:00Z', expires_at: '2026-12-06T19:01:00Z', responded_at: '2026-12-06T19:00:30Z' },
+          // Re-armed: offered at 20:00, answered the fresh window at 20:04:20. Not measurable.
+          { offered_at: '2026-12-06T20:00:00Z', expires_at: '2026-12-06T20:05:00Z', responded_at: '2026-12-06T20:04:20Z' },
+        ],
+      });
+
+      const stats = await driverService.getDriverStats('d-1');
+
+      expect(mockFrom).toHaveBeenCalledWith('ride_offers');
+      expect(offersChain.eq).toHaveBeenCalledWith('driver_profile_id', 'd-1');
+      expect(offersChain.eq).toHaveBeenCalledWith('status', 'accepted');
+      expect(ttlChain.eq).toHaveBeenCalledWith('key', 'offer_ttl_seconds');
+      expect(stats.avgResponseTimeS).toBe(21);
+    });
+
+    it('uses the server\'s 30 s fallback when the TTL is not configured', async () => {
+      mockStats({
+        offers: [
+          { offered_at: '2026-12-06T18:00:00Z', expires_at: '2026-12-06T18:00:30Z', responded_at: '2026-12-06T18:00:20Z' },
+        ],
+      });
+
+      const stats = await driverService.getDriverStats('d-1');
+
+      expect(stats.avgResponseTimeS).toBe(20);
     });
   });
 
