@@ -34,8 +34,8 @@ export const HOME_FAQS: HomeFaq[] = [
     a: 'Sí. La app incluye botón SOS, seguimiento en tiempo real, contactos de confianza que pueden ver tu recorrido y verificación de los conductores antes de manejar.',
   },
   {
-    q: '¿Puedo programar un viaje para más tarde?',
-    a: 'Sí. Puedes reservar un viaje para una hora posterior y hasta dejar programados tus viajes de siempre (por ejemplo, al trabajo o a la escuela) para que se repitan.',
+    q: '¿Puedo pedir un viaje desde la web?',
+    a: 'Sí. Entra a tricigo.com con tu cuenta, elige el origen y el destino, mira el precio estimado y pide el viaje. Después sigues el recorrido en el mapa, igual que en la app.',
   },
   {
     q: '¿Puedo enviar paquetes con TriciGo?',

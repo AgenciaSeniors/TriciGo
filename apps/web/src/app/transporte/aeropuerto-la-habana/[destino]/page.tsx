@@ -145,7 +145,7 @@ export default async function AirportRoutePage({
 
       <div style={{ marginTop: '2.5rem', padding: '2rem', background: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid var(--border-light)', textAlign: 'center' }}>
         <h2 style={{ fontSize: '1.2rem', fontWeight: 700, marginBottom: '0.5rem', color: 'var(--text-primary)' }}>
-          Reserva tu traslado a {r.destino}
+          Pide tu viaje a {r.destino}
         </h2>
         <p style={{ color: 'var(--text-secondary)', marginBottom: '1.25rem', fontSize: '0.95rem' }}>
           Mira el precio en CUP antes de confirmar y paga sin tarjeta extranjera.
