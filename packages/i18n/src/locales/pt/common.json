@@ -675,6 +675,7 @@
   "web": {
     "settings": "Configurações",
     "language": "Idioma",
+    "language_download_failed": "Não foi possível baixar {{language}}. Verifique sua conexão e tente novamente.",
     "notifications": "Notificações",
     "push_notifications": "Notificações push",
     "realtime_alerts": "Alertas em tempo real",
@@ -982,6 +983,8 @@
   "gift": {
     "title": "Enviar presente",
     "your_balance": "Seu saldo",
+    "balance_load_error": "Não foi possível carregar seu saldo. Tente novamente.",
+    "code_load_error": "Não foi possível carregar seu código. Tente novamente.",
     "find_recipient": "Para quem é o presente?",
     "by_code": "Código",
     "by_phone": "Telefone",
