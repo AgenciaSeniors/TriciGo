@@ -15,6 +15,17 @@ BIN="${PGBIN:-/usr/lib/postgresql/16/bin}"
 CONN=(-h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5433}" -U "${PGUSER:-pgtest}")
 DB="rehearsal_$(basename "$DIR")"
 db() { "$BIN/psql" "${CONN[@]}" -d "$DB" -qAt -v ON_ERROR_STOP=1 "$@"; }
+# Run tests.sql. psql exits 3 when a statement of it raised an error (ON_ERROR_STOP): that is a
+# result, and run_tests returns 3. Any other failure (2: the connection was lost; 1: psql could not
+# run the file) means the rehearsal could not run, so it stops the script with exit 2 and the
+# message on stderr: exit 1 with a FAIL line is what CI takes as the expected RED. Call it
+# directly, never inside $( ), where exit only leaves the subshell.
+run_tests() {
+  local rc=0
+  db -f "$DIR/tests.sql" >/dev/null || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not run tests.sql (psql exited $rc)" >&2; exit 2; }
+  return "$rc"
+}
 
 "$BIN/psql" "${CONN[@]}" -d postgres -qAt -v ON_ERROR_STOP=1 \
   -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" -c "CREATE DATABASE \"$DB\"" >/dev/null || { echo "could not create $DB"; exit 2; }
@@ -30,7 +41,7 @@ if [ "$MIG" != none ]; then
   done
 fi
 
-db -f "$DIR/tests.sql" >/dev/null || { echo "FAIL tests.sql raised an error"; exit 1; }
+run_tests || { echo "FAIL tests.sql raised an error"; exit 1; }
 # No pipe here: a failed read must stop the script, never look like "no failures".
 fails=$(db -c "SELECT name || coalesce(': ' || detail, '') FROM rehearsal._t_fail ORDER BY 1") || { echo "could not read rehearsal._t_fail"; exit 2; }
 fails=${fails//$'\r'/}

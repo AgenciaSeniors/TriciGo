@@ -1,0 +1,201 @@
+// ============================================================
+// Web /book (TG-131): the stops reach the map and the route, the minutes say
+// what they are, the fare summary adds up, a delivery error shows by its field,
+// and what the news and a promo link bring is said on the page.
+//
+// The real page, services and estimate against a fake backend. The map is a
+// stub that records what the page gives it.
+// ============================================================
+
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getButton, getByText, getField, isDisabled, press, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+
+const h = vi.hoisted(() => ({
+  router: { push: vi.fn(), replace: vi.fn(), back: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() },
+  map: { props: null as Record<string, unknown> | null },
+  stop: { place_name: 'Plaza de la Revolución', address: 'Paseo y Rancho Boyeros', latitude: 23.1247, longitude: -82.3865 },
+  directRoute: vi.fn(),
+  stopsRoute: vi.fn(),
+}));
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => h.router,
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => '/book',
+}));
+vi.mock('next/link', () => ({
+  default: ({ href, children }: { href: string; children?: ReactNode }) => <a href={href}>{children}</a>,
+}));
+vi.mock('next/dynamic', () => ({
+  default: () => (props: Record<string, unknown>) => { h.map.props = props; return null; },
+}));
+// A stop is picked in the address search; here one button picks it.
+vi.mock('@/components/AddressAutocomplete', () => ({
+  AddressAutocomplete: ({ label, onSelect }: { label: string; onSelect: (r: unknown) => void }) => (
+    <button type="button" onClick={() => onSelect(h.stop)}>{`elegir ${label}`}</button>
+  ),
+}));
+vi.mock('@tricigo/utils', async (original) => ({
+  ...(await original<typeof import('@tricigo/utils')>()),
+  fetchRoute: h.directRoute,
+  fetchMultiStopRoute: h.stopsRoute,
+  fetchETAsToPickup: async (origins: unknown[]) => origins.map(() => ({ duration_s: 240, distance_m: 900 })),
+}));
+
+const RIDER = { id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001', email: null };
+vi.mock('@/app/providers', () => ({
+  useAuth: () => ({ user: RIDER, isAuthenticated: true, isLoading: false, signOut: async () => undefined }),
+}));
+
+import BookPage from '@/app/book/page';
+
+vi.setConfig({ testTimeout: 30_000 });
+const WAIT = 15_000;
+const web = (key: string, vars?: Record<string, unknown>) => tr(key, { ns: 'web', ...vars });
+
+const CONFIG = {
+  id: '22222222-2222-4222-8222-222222222222', is_active: true, base_fare_cup: 300, per_km_rate_cup: 120,
+  per_minute_rate_cup: 10, min_fare_cup: 2000, max_passengers: 4,
+};
+const DRAFT = {
+  pickup: { label: 'Capitolio', address: 'Prado e/ Dragones y San José', latitude: 23.1352, longitude: -82.3597 },
+  dropoff: { label: 'Hotel Nacional', address: 'Calle O e/ 19 y 21', latitude: 23.1436, longitude: -82.3815 },
+};
+
+let backend: FakeSupabase;
+
+beforeEach(async () => {
+  h.map.props = null;
+  h.directRoute.mockResolvedValue({ coordinates: [[23.1352, -82.3597], [23.1436, -82.3815]], distance_m: 3400, duration_s: 900 });
+  h.stopsRoute.mockResolvedValue({ coordinates: [[23.1352, -82.3597], [23.1247, -82.3865], [23.1436, -82.3815]], distance_m: 6100, duration_s: 1500 });
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/rpc/', () => json(null));
+  backend.onPath('/rest/v1/rpc/get_weather_surge', () => json(1));
+  backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 500, is_current: true }]));
+  backend.onPath('/rest/v1/service_type_configs', (req) => {
+    const slug = ['triciclo_basico', 'moto_standard'].find((s) => req.path.includes(`slug=eq.${s}`));
+    return restRowsResponse(req, slug ? [{ ...CONFIG, slug }] : []);
+  });
+  await backend.signIn(RIDER);
+  sessionStorage.setItem('tricigo_book_draft', JSON.stringify(DRAFT));
+  localStorage.setItem('tricigo_payment_method', 'cash');
+});
+
+afterEach(() => {
+  window.history.replaceState({}, '', '/');
+  sessionStorage.clear();
+});
+
+/** The page with a price, ready to request. */
+async function pricedPage() {
+  await renderScreen(BookPage);
+  return waitFor(() => {
+    const button = getButton('Solicitar viaje ahora');
+    expect(isDisabled(button)).toBe(false);
+    return button;
+  }, WAIT);
+}
+
+describe('web /book, the stops', () => {
+  it('a stop goes to the map and the route passes through it', async () => {
+    await pricedPage();
+    await waitFor(() => expect(screenText()).toContain(web('book.route_distance', { distance: '3.4' })));
+    expect(h.map.props!.waypoints).toEqual([]);
+
+    await press(getButton(/Agregar parada/));
+    await press(getButton('elegir Parada'));
+
+    await waitFor(() => expect(screenText()).toContain(web('book.route_distance', { distance: '6.1' })), WAIT);
+    expect(h.map.props!.waypoints).toMatchObject([{ latitude: 23.1247, longitude: -82.3865 }]);
+    expect(h.map.props!.routeCoords).toHaveLength(3);
+
+    // Removing it goes back to the direct route.
+    await press(getButton('Eliminar parada 1'));
+    await waitFor(() => expect(screenText()).toContain(web('book.route_distance', { distance: '3.4' })), WAIT);
+    expect(h.map.props!.waypoints).toEqual([]);
+  });
+});
+
+describe('web /book, the fare summary', () => {
+  it('shows one price, its dollars and how long the trip takes', async () => {
+    await pricedPage();
+    const card = document.querySelector('.booking-estimate-card')!.textContent!;
+    expect(card).toContain('2,000 CUP');
+    expect(card).toContain('~$4.00 USD');
+    expect(card).toMatch(/Viaje de ~\d+ min/);
+    expect(card).not.toContain('≈');
+    expect(card).not.toContain('/km');
+    // The only minutes of the route box were a car's, different from these.
+    expect(screenText()).not.toContain('por carretera');
+  });
+
+  it('with a code, the rows add up and the dollars are of the final price', async () => {
+    backend.onPath('/rest/v1/rpc/validate_promo_code', () =>
+      json({ valid: true, promotion: { id: 'p1', code: 'BIENVENIDA' }, discount_amount: 500, discountAmount: 500 }));
+    window.history.replaceState({}, '', '/book?promo=BIENVENIDA');
+    await pricedPage();
+    expect(screenText()).toContain(web('book.promo_ready', { code: 'BIENVENIDA' }));
+
+    await press(getButton('Aplicar'));
+    await waitFor(() => expect(screenText()).toContain(web('book.discount_row')));
+    const card = document.querySelector('.booking-estimate-card')!.textContent!;
+    expect(card).toContain(`${web('book.fare_row')}2,000 CUP`);
+    expect(card).toContain(`${web('book.discount_row')}-500 CUP`);
+    expect(card).toContain('1,500 CUP');
+    expect(card).toContain('~$3.00 USD');
+    expect(screenText()).not.toContain(web('book.promo_ready', { code: 'BIENVENIDA' }));
+  });
+});
+
+describe('web /book, the minutes of each vehicle', () => {
+  it('says the driver arrives in those minutes', async () => {
+    backend.onPath('/rest/v1/rpc/find_nearby_vehicles', () =>
+      json([{ driver_profile_id: 'd1', vehicle_type: 'triciclo', latitude: 23.136, longitude: -82.36, heading: 0, distance_m: 100 }]));
+    await pricedPage();
+    await waitFor(() => expect(screenText()).toMatch(/Llega en ~\d+ min/), WAIT);
+  });
+});
+
+describe('web /book, a delivery', () => {
+  beforeEach(() => window.history.replaceState({}, '', '/book?service=mensajeria'));
+
+  it('shows the error by its field, marks it and takes the rider there', async () => {
+    const request = await pricedPage();
+    await press(request);
+    const message = web('book.delivery_description_required');
+    const field = getField('¿Qué envías?');
+    // Once: next to the field, not also by the button.
+    expect(queryAllByText(message)).toHaveLength(1);
+    expect(field.parentElement!.textContent).toContain(message);
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('says so when it could not check which vehicles carry the package', async () => {
+    backend.onPath('/rest/v1/rpc/get_cargo_vehicle_caps', () => json({ code: '57014', message: 'timeout' }, { status: 500 }));
+    await pricedPage();
+    await waitFor(() => expect(screenText()).toContain(web('book.delivery_caps_unknown')));
+  });
+});
+
+describe('web /book, the news', () => {
+  it('"Enviar paquete" selects the delivery, and a plain "Pedir viaje" is not a button', async () => {
+    const base = { body_es: null, image_url: null, is_active: true };
+    backend.onPath('/rest/v1/home_announcements', (req) => restRowsResponse(req, [
+      { ...base, id: 'a1', title_es: 'Manda lo que quieras', cta_label_es: 'Enviar paquete', cta_url: '/(tabs)?service=mensajeria' },
+      { ...base, id: 'a2', title_es: 'Muévete', cta_label_es: 'Pedir viaje', cta_url: '/(tabs)' },
+    ]));
+    window.scrollTo = vi.fn() as never;
+    await pricedPage();
+    await waitFor(() => getByText('Manda lo que quieras'));
+    expect(screenText()).not.toContain('Pedir viaje');
+    expect(document.getElementById('delivery-description')).toBeNull();
+    await press(getByText(/Enviar paquete/));
+    expect(document.getElementById('delivery-description')).not.toBeNull();
+    expect(h.router.push).not.toHaveBeenCalled();
+  });
+});
