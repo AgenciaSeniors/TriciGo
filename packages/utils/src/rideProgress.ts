@@ -96,19 +96,28 @@ export function sameStops(a: ReadonlyArray<GeoPoint>, b: ReadonlyArray<GeoPoint>
 }
 
 /**
- * Whether a route asked to go through `routeStops` visits every stop still
- * pending, in order. Stops the driver already left may come before them: the
- * route was fetched when they were pending too.
+ * Whether a route asked to go through `routeStops` ends with exactly the stops
+ * still pending. Stops already done may come before them: the route was fetched
+ * when they were pending too.
  */
 export function routeVisitsStops(
   routeStops: ReadonlyArray<GeoPoint>,
   pendingStops: ReadonlyArray<GeoPoint>,
 ): boolean {
-  let next = 0;
-  for (const stop of routeStops) {
-    if (next < pendingStops.length && sameStop(stop, pendingStops[next]!)) next++;
-  }
-  return next === pendingStops.length;
+  const done = routeStops.length - pendingStops.length;
+  return done >= 0 && sameStops(routeStops.slice(done), pendingStops);
+}
+
+/**
+ * The trip left when no route says it: the straight line from the driver through
+ * the stops still pending, as a road. The distance and the minutes both use it.
+ */
+export function tripLeftGuessM(
+  driver: GeoPoint,
+  pendingStops: ReadonlyArray<GeoPoint>,
+  destination: GeoPoint,
+): number {
+  return estimateRoadDistance(polylineLengthM([driver, ...pendingStops, destination]));
 }
 
 /**
@@ -202,18 +211,20 @@ interface PlaceOnRoute {
   alongM: number;
   /** Meters still to drive. */
   remainingM: number;
-  /** The driver is further on than a stop still pending: the way back to it is a guess. */
-  goesBack: boolean;
+  /** Part of them is a guess: the way to the next stop. */
+  guessed: boolean;
 }
 
 /**
- * Where the driver is on the route. The stops say which leg that is: the driver
- * is past the stops already done and not past the ones still pending. On a trip
- * that goes out to a stop and back along the same street, the nearest point
- * alone can be on the way back while the driver goes out.
+ * Where the driver is on the route. The stops say on which leg: after the ones
+ * already done, before the ones still pending. The nearest point alone does not:
+ * on a trip out to a stop and back along the same street, it can be on the way
+ * back while the driver goes out.
  *
- * A stop is done when the driver marks it, not when the driver goes by it: one
- * further on than a pending stop still has to go back to it.
+ * A stop is done when the driver marks it, wherever the driver is. So the driver
+ * may not be on that leg: further on than a stop not marked, or still on the way
+ * to one marked before getting to it. Then the way to the next stop, or to the
+ * dropoff, is a guess, and only the route after it is measured.
  */
 function placeOnRoute(
   driver: GeoPoint,
@@ -222,37 +233,26 @@ function placeOnRoute(
   pendingStops: ReadonlyArray<GeoPoint>,
 ): PlaceOnRoute {
   const lengthM = polylineLengthM(route);
-  const at = (m: number): PlaceOnRoute => {
-    const alongM = Math.min(lengthM, Math.max(0, m));
-    return { alongM, remainingM: lengthM - alongM, goesBack: false };
-  };
-  const nearest = projectPointOnPolyline(driver, route as GeoPoint[]);
-  if (routeStops.length === 0) return at(nearest.distanceAlongRouteM);
+  const clamp = (m: number) => Math.min(lengthM, Math.max(0, m));
+  const nearestM = clamp(projectPointOnPolyline(driver, route as GeoPoint[]).distanceAlongRouteM);
+  const onNearest: PlaceOnRoute = { alongM: nearestM, remainingM: lengthM - nearestM, guessed: false };
+  if (routeStops.length === 0) return onNearest;
 
-  // The stops still pending are the last ones of the route. Matched from the
-  // end: a trip can stop twice at the same place.
-  let firstPending = routeStops.length;
-  for (let k = pendingStops.length - 1; k >= 0; k--) {
-    do firstPending--;
-    while (firstPending > 0 && !sameStop(routeStops[firstPending]!, pendingStops[k]!));
-  }
+  // The stops still pending are the last ones of the route (routeVisitsStops).
+  const done = routeStops.length - pendingStops.length;
   const places = placeStopsOnRoute(route, routeStops);
-  const fromM = firstPending > 0 ? places[firstPending - 1]! : 0;
-  const toM = firstPending < places.length ? places[firstPending]! : lengthM;
+  const fromM = done > 0 ? places[done - 1]! : 0;
+  const toM = places[done] ?? lengthM;
   const leg = sliceRoute(route, fromM, toM);
-  if (leg.length < 2) return at(nearest.distanceAlongRouteM);
+  if (leg.length < 2) return onNearest;
 
   const onLeg = projectPointOnPolyline(driver, leg);
-  const nearestM = haversineDistance(driver, nearest.projectedPoint);
-  const legM = haversineDistance(driver, onLeg.projectedPoint);
-  const onAnotherLeg = nearestM <= LEG_MATCH_M && legM - nearestM > LEG_MATCH_M;
-  if (!onAnotherLeg) return at(fromM + onLeg.distanceAlongRouteM);
-
-  // Before the leg, the stop was marked on the way to it: the route goes on.
-  const place = at(nearest.distanceAlongRouteM);
-  if (place.alongM <= toM) return place;
-  const backM = estimateRoadDistance(haversineDistance(driver, routeStops[firstPending]!));
-  return { alongM: place.alongM, remainingM: backM + lengthM - toM, goesBack: true };
+  const alongM = clamp(fromM + onLeg.distanceAlongRouteM);
+  if (haversineDistance(driver, onLeg.projectedPoint) <= LEG_MATCH_M) {
+    return { alongM, remainingM: lengthM - alongM, guessed: false };
+  }
+  const next = pendingStops[0] ?? route[route.length - 1]!;
+  return { alongM: nearestM, remainingM: estimateRoadDistance(haversineDistance(driver, next)) + lengthM - toM, guessed: true };
 }
 
 export interface TripProgressInput {
@@ -272,9 +272,8 @@ export interface TripProgressInput {
   dropoff?: GeoPoint | null;
   /**
    * The stops that route was asked to go through, in visit order. A route
-   * that was not asked to visit a stop still pending is not measured on: it
-   * was fetched before the stop was added or loaded. Leave it out when the
-   * caller has no way to know.
+   * fetched before a stop was added, or that still goes by one already done, is
+   * not measured on. Leave it out when the caller has no way to know.
    */
   routeStops?: ReadonlyArray<GeoPoint> | null;
   /**
@@ -295,8 +294,8 @@ export interface TripProgressEstimate {
   /**
    * 'route' when measured on a route asked to go through every stop still
    * pending; 'straight_line' when it is a guess, all or in part: the straight
-   * line through the stops to the dropoff, or back to a stop the driver went
-   * by without marking it, times the road factor. A guess can be far off
+   * line through the stops to the dropoff, or to the next stop, times the
+   * road factor. A guess can be far off
    * (a stop it does not know of, a winding road), so a screen should not
    * hold on to it once a route answers.
    */
@@ -318,8 +317,9 @@ export interface TripProgressEstimate {
  * The distance left is measured on the route ahead of the driver when there is
  * one (its length minus what the driver covered since it was fetched), else on
  * the planned route, else guessed on the straight line through the pending
- * stops to the dropoff. A route that was not asked to visit a pending stop is
- * not measured on: the guess is used instead. The progress is the planned
+ * stops to the dropoff. What is left of a route has to go through exactly the
+ * pending stops, like the minutes (pickRideEtaMinutes): else, the guess is used.
+ * The progress is the planned
  * length minus the distance left, so a detour never shows more than 100 % done.
  *
  * Projecting the driver onto the route ahead and dividing by the planned length
@@ -337,9 +337,6 @@ export function estimateTripProgress(input: TripProgressInput): TripProgressEsti
       ? plannedRoute
       : null;
 
-  // The straight line from the driver through the pending stops to the dropoff.
-  const straightM = dropoff ? polylineLengthM([driver, ...stops, dropoff]) : null;
-
   let remainingM: number | null = null;
   let measuredOn: TripProgressSource = 'route';
   let routeFraction: number | null = null;
@@ -351,12 +348,12 @@ export function estimateTripProgress(input: TripProgressInput): TripProgressEsti
     routeFraction = lengthM > 0 ? place.alongM / lengthM : null;
     if (visitsStops) {
       remainingM = place.remainingM;
-      if (place.goesBack) measuredOn = 'straight_line';
+      if (place.guessed) measuredOn = 'straight_line';
     }
   }
   if (remainingM == null) {
-    if (straightM == null) return null;
-    remainingM = estimateRoadDistance(straightM);
+    if (!dropoff) return null;
+    remainingM = tripLeftGuessM(driver, stops, dropoff);
     measuredOn = 'straight_line';
   }
 

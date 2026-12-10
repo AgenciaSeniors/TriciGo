@@ -361,6 +361,52 @@ describe('a stop is done only when the driver marks it', () => {
     await waitFor(() => expect(screenText()).toContain('PARADA 1 · YA PASÓ'), 5000);
   }, 30_000);
 
+  describe('marked before getting to it, with no new route (#1435 review R1-01)', () => {
+    // VIA_STOP goes a long way around by the south to the stop.
+    const guessM = (...points: GeoPoint[]) => polylineLengthM(points) * 1.3;
+    async function openOnDetour(position: GeoPoint, rows: typeof stopRows, road: GeoPoint[]) {
+      stopRows = rows;
+      await open(position);
+      await waitFor(() => expect(screenText()).toMatch(/incluidas?/), 5000);
+      const stops = rows.map((row) => row.location);
+      await failAll();
+      await drive(between(position, road[1]!, 0.01));
+      await answer(await take(stops), rest(road, driver.current as GeoPoint));
+      await waitFor(() => expect(kmLeft()).toBeCloseTo(polylineLengthM(rest(road, driver.current as GeoPoint)) / 1000, 1), 5000);
+    }
+
+    it('from far: the distance and the bar leave it out at once, and go on without it', async () => {
+      await openOnDetour(PICKUP, [PENDING], VIA_STOP);
+      await setStops([{ ...PENDING, arrived_at: now() }]);
+      for (const t of [0.01, 0.2, 0.5]) {
+        if (t > 0.01) await drive(between(PICKUP, SOUTH, t));
+        const left = guessM(driver.current as GeoPoint, DROPOFF);
+        await waitFor(() => expect(kmLeft()).toBeCloseTo(left / 1000, 1), 5000);
+        await failAll();
+        expect(kmLeft()).toBeCloseTo(left / 1000, 1);
+      }
+      expect(screenText()).toContain('PARADA 1 · YA LLEGÓ');
+    }, 30_000);
+
+    it('from close: what is left of the route after it', async () => {
+      await openOnDetour(between(SOUTH, STOP, 0.5), [PENDING], [SOUTH, STOP, DROPOFF]);
+      await drive(east(-30));
+      await setStops([{ ...PENDING, arrived_at: now() }]);
+      await failAll();
+      await waitFor(() => expect(kmLeft()).toBeCloseTo(polylineLengthM([STOP, DROPOFF]) / 1000, 1), 5000);
+    }, 30_000);
+
+    it('two stops, the second one marked from far: only the first one counts', async () => {
+      const second: GeoPoint = { latitude: DROPOFF.latitude + 0.02, longitude: DROPOFF.longitude };
+      const rows = [PENDING, { id: 'wp-2', location: second, departed_at: null }];
+      await openOnDetour(PICKUP, rows, [PICKUP, SOUTH, STOP, second, DROPOFF]);
+      await setStops([rows[0]!, { ...rows[1]!, arrived_at: now() }]);
+      await failAll();
+      await waitFor(() => expect(kmLeft()).toBeCloseTo(guessM(driver.current as GeoPoint, STOP, DROPOFF) / 1000, 1), 5000);
+      expect(screenText()).toContain('Con la parada incluida');
+    }, 30_000);
+  });
+
   it('two stops, the first one marked: only the second one counts', async () => {
     const second = east(600);
     stopRows = [PENDING, { id: 'wp-2', location: second, departed_at: null }];

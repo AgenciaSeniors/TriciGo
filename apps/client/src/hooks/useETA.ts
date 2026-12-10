@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
-import { fetchMultiStopRoute, fetchRoute, haversineDistance, estimateRoadDistance, polylineLengthM, rideEtaPhase } from '@tricigo/utils';
+import { fetchMultiStopRoute, fetchRoute, haversineDistance, rideEtaPhase, tripLeftGuessM } from '@tricigo/utils';
 import type { GeoPoint, RideEtaPhase } from '@tricigo/utils';
 import { etaNeedsRecalc } from './etaRecalc';
 
@@ -150,10 +150,9 @@ export function useETA({
     const seq = ++requestSeqRef.current;
     setIsCalculating(true);
 
-    // Fallback: straight line through the stops + road factor + average speed
+    // Fallback: the same guess as the distance left, at an average speed
     const guess = () => {
-      const road = estimateRoadDistance(polylineLengthM([driverLocation, ...stops, destination]));
-      setEtaMinutes(toMinutes(road / FALLBACK_SPEED_MS));
+      setEtaMinutes(toMinutes(tripLeftGuessM(driverLocation, stops, destination) / FALLBACK_SPEED_MS));
       setEtaPhase(phase);
       setEtaStops(stops);
     };

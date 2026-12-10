@@ -19,6 +19,7 @@
 import React from 'react';
 import { View, Text as RNText, Pressable, StyleSheet } from 'react-native';
 import { cubanLight, cubanDark } from '@tricigo/theme';
+import { useTranslation } from '@tricigo/i18n';
 import { StopMarker, type StopStatus } from './StopMarker';
 
 export interface StopsListItem {
@@ -45,6 +46,7 @@ function statusOf(stop: StopsListItem): StopStatus {
 }
 
 export function StopsList({ stops, onRemove, mode = 'light' }: StopsListProps) {
+  const { t } = useTranslation('rider');
   const tokens = mode === 'dark' ? cubanDark : cubanLight;
 
   // Figure out which pending stop is the "next one up" for the driver.
@@ -91,12 +93,14 @@ export function StopsList({ stops, onRemove, mode = 'light' }: StopsListProps) {
                   color: tokens.ink.subtle,
                 }}
               >
-                {status === 'completed'
-                  // Marcada la llegada, el conductor puede seguir en la parada.
-                  ? `PARADA ${stop.sort_order} · ${stop.departed_at ? 'YA PASÓ' : 'YA LLEGÓ'}`
-                  : status === 'current'
-                    ? `PRÓXIMA PARADA`
-                    : `PARADA ${stop.sort_order}`}
+                {stop.departed_at
+                  ? t('ride.stops_list_left', { n: stop.sort_order })
+                  : stop.arrived_at
+                    // Marcada la llegada, el conductor puede seguir en la parada.
+                    ? t('ride.stops_list_arrived', { n: stop.sort_order })
+                    : status === 'current'
+                      ? t('ride.stops_list_next')
+                      : t('ride.stops_list_pending', { n: stop.sort_order })}
               </RNText>
               <RNText
                 style={{
@@ -122,7 +126,7 @@ export function StopsList({ stops, onRemove, mode = 'light' }: StopsListProps) {
                   { opacity: pressed ? 0.55 : 1 },
                 ]}
                 accessibilityRole="button"
-                accessibilityLabel={`Eliminar parada ${stop.sort_order}`}
+                accessibilityLabel={t('ride.stops_list_remove', { n: stop.sort_order })}
               >
                 <CloseGlyph color={tokens.ink.subtle} size={16} />
               </Pressable>

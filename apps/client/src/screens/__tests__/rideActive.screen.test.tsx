@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
-import { haversineDistance, type GeoPoint, type TripRoute } from '@tricigo/utils';
+import { haversineDistance, polylineLengthM, type GeoPoint, type TripRoute } from '@tricigo/utils';
 import { rideService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
@@ -437,6 +437,26 @@ describe('a stop added during the trip', () => {
     await setStops(null, onTheWay, new Date().toISOString());
     await waitFor(() => expect(screenText()).toContain('~6 min'), 3000);
     expect(screenText()).toContain('1.4 km restantes');
+    expect(screenText()).not.toContain('incluida');
+  }, 20_000);
+
+  it.each([8, null])('marked from far: the minutes and the distance both leave it out (Mapbox: %s min)', async (mapboxMin) => {
+    // The road known goes by the stop, 2 km off the way, and no other one answers.
+    const road = [PLANNED[0]!, point(5), STOP, point(5), DROPOFF];
+    plannedRoute.value = { coordinates: road, distanceM: polylineLengthM(road), durationS: 25 * 60, stops: [STOP] };
+    routing.live = false;
+    mapbox.toDropoffMin = mapboxMin;
+    mapbox.viaStop = async () => 25;
+    await startAt('in_progress', point(3));
+    await setStops();
+    await waitFor(() => expect(screenText()).toContain('~25 min'), 3000);
+    await waitFor(() => expect(screenText()).toContain(`${(polylineLengthM([point(3), ...road.slice(1)]) / 1000).toFixed(1)} km restantes`), 3000);
+
+    await setStops(null, STOP, new Date().toISOString());
+    const km = (haversineDistance(point(3), DROPOFF) * 1.3) / 1000;
+    await waitFor(() => expect(screenText()).toContain(`${km.toFixed(1)} km restantes`), 3000);
+    await waitFor(() => expect(screenText()).toContain(mapboxMin ? `~${mapboxMin} min` : `~${Math.round((km / 20) * 60)} min`), 8000);
+    expect(screenText()).toContain('YA LLEGÓ');
     expect(screenText()).not.toContain('incluida');
   }, 20_000);
 });
