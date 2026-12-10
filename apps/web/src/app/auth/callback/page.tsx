@@ -4,28 +4,13 @@ import { useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { getSupabaseClient, authService, referralService } from '@tricigo/api';
 import { registerWebLoginDevice } from '@/lib/webDevice';
-import { safeInternalPath } from '@tricigo/utils/htmlSafety';
+import { loginHref, peekReturnTo, pendingProfileStep, popReturnTo } from '@/lib/loginReturn';
 
 // Mirror of LoginPage's PENDING_REFERRAL_KEY — the referral code may
 // have been stashed before the OAuth round-trip, and now (with a
 // session in hand) is the right time to redeem it. applyInviteCode
 // also accepts influencer / channel codes (records the signup source).
 const PENDING_REFERRAL_KEY = 'tricigo_pending_referral';
-
-// Mirror of LoginPage's RETURN_TO_KEY: the OAuth round-trip must land the
-// user back on the page that sent them to /login?return=<path>.
-const RETURN_TO_KEY = 'tricigo_return_to';
-
-function popReturnTo(): string | null {
-  try {
-    const v = sessionStorage.getItem(RETURN_TO_KEY);
-    sessionStorage.removeItem(RETURN_TO_KEY);
-    // Same check as LoginPage's sanitizeReturnTo.
-    return safeInternalPath(v?.trim());
-  } catch {
-    return null;
-  }
-}
 
 async function applyPendingReferralIfAny(uid: string): Promise<void> {
   let code: string | null = null;
@@ -74,8 +59,8 @@ export default function AuthCallbackPage() {
         // OAuth users often lack a name and always lack a phone at first login.
         try {
           const profile = await authService.getUserById(uid);
-          if (!profile?.full_name) { router.replace('/complete-profile'); return; }
-          if (!profile?.phone) { router.replace('/verify-phone'); return; }
+          const step = pendingProfileStep(profile ?? {});
+          if (step) { router.replace(step); return; }
         } catch { /* fall through to /book on lookup failure */ }
       }
       router.replace(popReturnTo() ?? '/book');
@@ -97,7 +82,7 @@ export default function AuthCallbackPage() {
     const timeout = setTimeout(() => {
       if (!handled.current) {
         handled.current = true;
-        router.replace('/login');
+        router.replace(loginHref(peekReturnTo()));
       }
     }, 5000);
 

@@ -3457,6 +3457,14 @@ Google, Apple y el enlace de login por correo vuelven a las apps como `tricigo:/
   - Solo mira textos: un token cuyo nombre está en otro texto o en una clave (`{ token: '…' }`, los argumentos de un `console.*`) no se tacha. Hoy nada manda uno así.
   - **Una ruta nueva que lleve un secreto en la ruta** se suma a `SHARE_PATH_RE` en `sentryPrivacy.ts`; un secreto en la query, con un nombre que termine en `token`. Replay no está activo en la web (no hay `replayIntegration`), así que `replaysOnErrorSampleRate` no hace nada; si se activa, sus eventos no pasan por `beforeSend`.
 
+### Web: el destino después del login y los teléfonos de otros países (TG-130, 2026-12-09)
+
+- **Una página que necesita sesión usa `redirectToLogin(router)`** (`apps/web/src/lib/loginReturn.ts`), nunca `router.replace('/login')`: manda a `/login?return=<ruta y consulta>`. Una prueba falla si una página vuelve a ir a `/login` sin destino. El destino queda en `sessionStorage` y lo toma con `popReturnTo()` el último paso (`/login`, `/auth/callback`, `/complete-profile` o `/verify-phone`); los pasos intermedios no lo consumen. `ProfileGuard` también lo guarda cuando saca a alguien de una página para completar su cuenta.
+- **La sesión llega antes de que `/login` termine:** el efecto "ya tiene sesión" consumía el destino y la persona terminaba en `/book` aunque hubiera `?return=`. Lo frena `finishingSignIn` mientras se comprueba el código.
+- **`/verify-phone` decide con `users.phone`, igual que `ProfileGuard`.** Con otro criterio las dos páginas se mandarían a la persona una a la otra.
+- **Teléfono de otra persona** (contacto de confianza, de emergencia, destinatario de un regalo): `isValidContactPhone` y `normalizeContactPhone` de `@tricigo/utils`, en la web, las dos apps y `contactPhoneSchema`. Acepta un móvil cubano o un E.164 de otro país. Rechaza `+5…` y `+6…` de 8 dígitos, porque `_normalize_cuban_phone` ignora el `+` y los guardaría como móviles cubanos de otra persona.
+- **El login sigue pidiendo un móvil cubano**, y quien entra con Google o Apple también tiene que confirmar uno. `send-sms-otp` acepta cualquier E.164, con 20 SMS por día fuera de Cuba entre todos: abrirlo en la web es una decisión de producto pendiente.
+
 ### Cuentas de prueba aisladas del despacho (00685)
 
 Para que un agente pueda hacer rondas de prueba en prod, un viaje de una cuenta de prueba (`users.is_test`) no puede sonarle a un chofer real, y un viaje real no puede ir a un chofer de prueba. El chofer demo de las tiendas (Carlos Hernández) está aprobado y se conecta cuando Apple o Google revisan la app.
