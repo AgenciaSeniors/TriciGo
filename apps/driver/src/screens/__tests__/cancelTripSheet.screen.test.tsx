@@ -9,7 +9,9 @@
 // pr1376-tg64-r3, B1).
 // ============================================================
 
+import { createElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Platform } from 'react-native';
 import {
   advance, getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor,
 } from '@tricigo/screen-test/dom';
@@ -18,6 +20,19 @@ import { tr } from '@tricigo/screen-test/i18n';
 import { rideService } from '@tricigo/api';
 import { CancelTripSheet, PREVIEW_TIMEOUT_MS } from '@/components/trip/CancelTripSheet';
 import type { CancellationReasonCode } from '@tricigo/types';
+
+// What each KeyboardAvoidingView was given (react-native-web's does nothing with it).
+const avoiding = vi.hoisted(() => [] as Record<string, unknown>[]);
+vi.mock('react-native', async (importOriginal) => {
+  const original = await importOriginal<Record<string, unknown>>();
+  return {
+    ...original,
+    KeyboardAvoidingView: ({ children, ...props }: Record<string, unknown> & { children?: ReactNode }) => {
+      avoiding.push(props);
+      return createElement('div', null, children);
+    },
+  };
+});
 
 const D = { ns: 'driver' };
 let backend: FakeSupabase;
@@ -378,5 +393,24 @@ describe('driver cancel sheet', () => {
     await press(getButton(tr('trip.cancel_reason_rider_asked', D)));
     await press(getButton(tr('trip.cancel_other_reason', D)));
     expect(getButton(tr('trip.cancel_reason_too_far', D))).toBeTruthy();
+  });
+});
+
+// TG-150: on an iPhone the keyboard covered the text and "Cancelar viaje", which "Otro motivo" needs
+// to enable. The sheet is a full-screen modal, where KeyboardAvoidingView measures right (the shared
+// BottomSheet uses it too). jsdom has no keyboard: the lift was checked on the simulator.
+describe('keyboard', () => {
+  it('the sheet is inside a view that rises with the keyboard on iOS and stays as it was on Android', async () => {
+    avoiding.length = 0;
+    const os = Platform.OS;
+    (Platform as { OS: string }).OS = 'ios';
+    try {
+      await open('other');
+      expect(avoiding.at(-1)).toMatchObject({ behavior: 'padding' });
+    } finally {
+      (Platform as { OS: string }).OS = os;
+    }
+    await open('other');
+    expect(avoiding.at(-1)?.behavior).toBeUndefined();
   });
 });
