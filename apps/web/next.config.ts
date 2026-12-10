@@ -10,6 +10,9 @@ import { withSentryConfig } from '@sentry/nextjs/config';
 //   - Nominatim: address fallback fetched directly in AddressAutocomplete.
 //   - Stripe: libs are still bundled, so its script/frame/connect origins
 //     are allowed defensively.
+//   - PostHog: analytics events, only after the visitor accepts them in the
+//     cookie banner (lib/webAnalytics.ts). Bundled, with external scripts
+//     disabled, so it needs connect-src only (lib/webAnalytics POSTHOG_HOSTS).
 // 'unsafe-inline'/'unsafe-eval' are required by Next.js hydration + Mapbox;
 // the protection here is (a) restricting WHICH origins may load scripts /
 // be connected to, and (b) frame-ancestors (anti-clickjacking), object-src,
@@ -31,7 +34,7 @@ const CONTENT_SECURITY_POLICY = [
   "style-src 'self' 'unsafe-inline' https://api.mapbox.com",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
-  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.mapbox.com https://nominatim.openstreetmap.org https://*.sentry.io https://api.stripe.com",
+  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.mapbox.com https://nominatim.openstreetmap.org https://*.sentry.io https://api.stripe.com https://us.i.posthog.com https://eu.i.posthog.com",
   "frame-src 'self' https://js.stripe.com https://hooks.stripe.com",
   "manifest-src 'self'",
   "media-src 'self'",
