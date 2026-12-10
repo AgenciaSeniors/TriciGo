@@ -19,6 +19,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { authService, driverService, reviewService, getSupabaseClient } from '@tricigo/api';
 import type { User, DriverProfile, ReviewSummary, ReviewWithReviewer } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
+import { redirectToLogin } from '@/lib/loginReturn';
 
 function getRelativeDate(iso: string, t: (k: string, opts?: Record<string, unknown>) => string): string {
   const diff = Date.now() - new Date(iso).getTime();
@@ -60,7 +61,7 @@ export default function DriverProfilePage() {
   useEffect(() => {
     getSupabaseClient().auth.getSession().then(({ data: { session } }) => {
       if (!session?.user) {
-        router.replace('/login');
+        redirectToLogin(router);
         return;
       }
       setAuthed(true);

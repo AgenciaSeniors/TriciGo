@@ -9,6 +9,7 @@ import { getErrorMessage, formatTRC, cubaTimeZone } from '@tricigo/utils';
 import type { CorporateAccount, CorporateEmployeeRole, CorporateEmployeeWithUser, EmployeeReport, CorporateBillingSummary, CorporateRide } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import CorporateRequestForm from './CorporateRequestForm';
+import { redirectToLogin } from '@/lib/loginReturn';
 
 const ALL_SERVICE_TYPES = [
   'triciclo_basico', 'triciclo_premium', 'triciclo_cargo',
@@ -459,7 +460,7 @@ export default function CorporatePage() {
   }
 
   if (!userId) {
-    router.replace('/login');
+    redirectToLogin(router);
     return null;
   }
 

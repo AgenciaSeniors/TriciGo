@@ -5051,6 +5051,14 @@ Un tag de GitHub o una versión `latest` se pueden mover después de que los rev
 - **Dependabot alerts está encendido desde el 2026-12-06**, solo con alertas, sin PRs automáticos. Cómo leerlas y clasificarlas: la sección anterior.
 - **Si un workflow de EAS falla en "Validating authenticated account" con `The bearer token is revoked`**, el `EXPO_TOKEN` del repo está revocado: crear uno nuevo en expo.dev y reemplazar el secret. Así fallaron los dos OTA del 2026-10-06.
 
+### Web: el destino después del login y los teléfonos de otros países (TG-130, 2026-12-09)
+
+- **Una página que necesita sesión usa `redirectToLogin(router)`** (`apps/web/src/lib/loginReturn.ts`), nunca `router.replace('/login')`: manda a `/login?return=<ruta y consulta>`. Una prueba falla si una página vuelve a ir a `/login` sin destino. El destino queda en `sessionStorage` y lo toma con `popReturnTo()` el último paso (`/login`, `/auth/callback`, `/complete-profile` o `/verify-phone`); los pasos intermedios no lo consumen. `ProfileGuard` también lo guarda cuando saca a alguien de una página para completar su cuenta.
+- **La sesión llega antes de que `/login` termine:** el efecto "ya tiene sesión" consumía el destino y la persona terminaba en `/book` aunque hubiera `?return=`. Lo frena `finishingSignIn` mientras se comprueba el código.
+- **`/verify-phone` decide con `users.phone`, igual que `ProfileGuard`.** Con otro criterio las dos páginas se mandarían a la persona una a la otra.
+- **Teléfono de otra persona** (contacto de confianza, de emergencia, destinatario de un regalo): `isValidContactPhone` y `normalizeContactPhone` de `@tricigo/utils`, en la web, las dos apps y `contactPhoneSchema`. Acepta un móvil cubano o un E.164 de otro país. Rechaza `+5…` y `+6…` de 8 dígitos, porque `_normalize_cuban_phone` ignora el `+` y los guardaría como móviles cubanos de otra persona.
+- **El login sigue pidiendo un móvil cubano**, y quien entra con Google o Apple también tiene que confirmar uno. `send-sms-otp` acepta cualquier E.164, con 20 SMS por día fuera de Cuba entre todos: abrirlo en la web es una decisión de producto pendiente.
+
 ### Pruebas de pantallas: `@tricigo/screen-test` (2026-11-28)
 
 Hasta acá el repo no tenía cómo probar una pantalla: #1287, #1288 y #1291 (el freno de SMS de login) se mergearon con `No tests because:`. Desde el 2026-11-28, `packages/screen-test` dibuja pantallas enteras en jsdom con vitest. Plan: `docs/superpowers/plans/2026-11-28-screen-tests.md`.
