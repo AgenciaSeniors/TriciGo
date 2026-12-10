@@ -1,0 +1,125 @@
+// ============================================================
+// Regalar: an unknown balance is never shown as 0 (TG-73).
+//
+// The screen used to swallow a failed load and show "Tu saldo 0" with the code
+// as "...". Opened from a deep link it can also load before there is a session:
+// RLS then hides the wallet row, and "no row" reads as 0 without any error.
+// ============================================================
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { setSearchParams } from '@tricigo/screen-test/expo-router';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+import { formatTriciCoin } from '@tricigo/utils';
+
+// The camera and the QR drawing are native.
+vi.mock('@/components/GiftQrScanner', () => ({ GiftQrScanner: () => null }));
+
+import GiftScreen from '../../../app/wallet/gift';
+import { useAuthStore } from '@/stores/auth.store';
+
+const USER = '00000000-0000-4000-8000-00000000d001';
+const FRIEND = '00000000-0000-4000-8000-00000000d002';
+const RETRY = /^Reintentar$/;
+let backend: FakeSupabase;
+
+const boom = () => json({ message: 'boom' }, { status: 500 });
+
+function answerAll(balance = 14805) {
+  backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ balance, held_balance: 0 }]));
+  backend.onPath('/rest/v1/rpc/get_or_create_referral_code', () => json('QAMOTO73'));
+}
+
+async function pickFriend() {
+  await waitFor(() => expect(screenText()).toContain('Ana Friend'));
+  await typeInto(getField('0'), '100');
+}
+
+beforeEach(async () => {
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/rpc/find_user_by_gift_code', () => json([{ id: FRIEND, full_name: 'Ana Friend' }]));
+  useAuthStore.setState({ user: { id: USER } as never });
+});
+
+describe('client Regalar', { timeout: 30_000 }, () => {
+  it('shows the real balance and the code, and reads the customer_cash wallet', async () => {
+    await backend.signIn({ id: USER });
+    answerAll();
+    setSearchParams({ code: 'FRIEND01' });
+    await renderScreen(GiftScreen);
+    await waitFor(() => expect(screenText()).toContain(formatTriciCoin(14805)));
+    expect(screenText()).toContain('QAMOTO73');
+    expect(queryAllButtons(RETRY)).toHaveLength(0);
+    expect(backend.requests.find((r) => r.path.includes('wallet_accounts'))!.path).toContain('account_type=eq.customer_cash');
+    await pickFriend();
+    expect(isDisabled(getButton(tr('gift.send')))).toBe(false);
+  });
+
+  it('a failed balance shows an error and a retry, never 0, and nothing can be sent', async () => {
+    await backend.signIn({ id: USER });
+    answerAll();
+    backend.onPath('/rest/v1/wallet_accounts', boom);
+    setSearchParams({ code: 'FRIEND01' });
+    await renderScreen(GiftScreen);
+    await waitFor(() => expect(screenText()).toContain(tr('gift.balance_load_error')));
+    expect(screenText()).not.toContain(formatTriciCoin(0));
+    // The code loads on its own.
+    expect(screenText()).toContain('QAMOTO73');
+    await pickFriend();
+    expect(isDisabled(getButton(tr('gift.send')))).toBe(true);
+    expect(screenText()).not.toContain(tr('gift.insufficient'));
+
+    answerAll();
+    await press(getButton(RETRY));
+    await waitFor(() => expect(screenText()).toContain(formatTriciCoin(14805)));
+    expect(screenText()).not.toContain(tr('gift.balance_load_error'));
+    expect(isDisabled(getButton(tr('gift.send')))).toBe(false);
+  });
+
+  it('a failed code shows an error and a retry, not "..."', async () => {
+    await backend.signIn({ id: USER });
+    answerAll();
+    backend.onPath('/rest/v1/rpc/get_or_create_referral_code', boom);
+    await renderScreen(GiftScreen);
+    await waitFor(() => expect(screenText()).toContain(tr('gift.code_load_error')));
+    expect(screenText()).toContain(formatTriciCoin(14805));
+    expect(screenText()).not.toContain('...');
+    answerAll();
+    await press(getButton(RETRY));
+    await waitFor(() => expect(screenText()).toContain('QAMOTO73'));
+  });
+
+  it('without a session, the hidden wallet row is an error and not a balance of 0', async () => {
+    await renderScreen(GiftScreen);
+    await waitFor(() => expect(screenText()).toContain(tr('gift.balance_load_error')));
+    expect(screenText()).not.toContain(formatTriciCoin(0));
+
+    await backend.signIn({ id: USER });
+    answerAll();
+    await press(queryAllButtons(RETRY)[0]!);
+    await waitFor(() => expect(screenText()).toContain(formatTriciCoin(14805)));
+  });
+
+  it('while it loads, it shows neither 0 nor an error', async () => {
+    await backend.signIn({ id: USER });
+    answerAll();
+    backend.onPath('/rest/v1/wallet_accounts', () => new Promise<Response>(() => {}));
+    await renderScreen(GiftScreen);
+    expect(screenText()).toContain(tr('gift.your_balance'));
+    expect(screenText()).not.toContain(formatTriciCoin(0));
+    expect(screenText()).not.toContain(tr('gift.balance_load_error'));
+  });
+
+  it('a real balance of 0 shows 0 and nothing can be sent', async () => {
+    await backend.signIn({ id: USER });
+    answerAll(0);
+    setSearchParams({ code: 'FRIEND01' });
+    await renderScreen(GiftScreen);
+    await waitFor(() => expect(screenText()).toContain(formatTriciCoin(0)));
+    await pickFriend();
+    expect(isDisabled(getButton(tr('gift.send')))).toBe(true);
+    expect(screenText()).toContain(tr('gift.insufficient'));
+  });
+});

@@ -21,6 +21,10 @@ import type {
   TripInsuranceConfig,
   RidePreferences,
   CancellationRatingImpact,
+  CancellationReasonCode,
+  DriverCancellationExpectation,
+  DriverCancellationPreview,
+  DriverCancellationResult,
   Waypoint,
   RideSplit,
   SplitInvite,
@@ -63,6 +67,7 @@ import { realtimeStatusLogger } from './_realtime-status';
 import { AppError, AuthError, ValidationError, ForbiddenError } from '../errors';
 import { deliveryService } from './delivery.service';
 import { serverNowMs } from '../serverClock';
+import { isMissingRpc } from './_ops-rpc';
 
 /** PostgREST's "column does not exist" for exactly the 00578 note columns. */
 function isMissingNotesColumn(err: { code?: string; message?: string } | null | undefined): boolean {
@@ -334,6 +339,84 @@ async function previewStopsSurcharge(args: {
   const extraRoadM = Math.max(pathM - haversineDistance(args.pickup, args.dropoff), 0) * 1.3;
   const surge = Math.min(Math.max(args.surge || 1, 1), 3);
   return Math.round((extraRoadM / 1000) * args.perKmCup * surge);
+}
+
+/** Driver-side refusals of driver_cancel_ride (00726), as AppError codes the app turns into text. */
+const DRIVER_CANCEL_ERRORS: Record<string, string> = {
+  note_required: 'DRIVER_CANCEL_NOTE_REQUIRED',
+  note_too_long: 'DRIVER_CANCEL_NOTE_TOO_LONG',
+  invalid_reason: 'DRIVER_CANCEL_INVALID_REASON',
+};
+
+/** The answer of cancel_ride / driver_cancel_ride; a refusal becomes an error. */
+function parseCancelRideResult(data: unknown): {
+  ratingImpact: CancellationRatingImpact;
+  driverCancellation: DriverCancellationResult | null;
+} {
+  const result = data as {
+    success?: boolean;
+    error?: string;
+    status?: string;
+    rating_penalized?: boolean;
+    is_grace?: boolean;
+    cancel_count_24h?: number;
+    rating_value?: number | null;
+    stars_before?: number | null;
+    stars_after?: number | null;
+    driver_cancellation?: Record<string, unknown> | null;
+  } | null;
+
+  if (!result || result.error) {
+    const code = result?.error ?? 'unknown';
+    if (code === 'unauthorized') {
+      throw new ForbiddenError('User is not the customer or driver of this ride');
+    }
+    // The ride is already terminal (the other party or an admin cancelled it,
+    // or this is a double-tap). Typed so callers can treat it as "intent
+    // already satisfied" and clear their local trip instead of reporting a
+    // failure — the ride IS cancelled, just not by this call.
+    if (code === 'ride_already_closed') {
+      throw new AppError(`cancel_ride failed: ${code}`, 'RIDE_ALREADY_CLOSED', 409, {
+        status: result?.status ?? null,
+      });
+    }
+    // The consequence the sheet showed is not the verdict the server applies now (00726): nothing
+    // was cancelled. The details carry the verdict now; the sheet asks again and shows it whole.
+    if (code === 'verdict_changed') {
+      const r = result as Record<string, unknown> | null;
+      throw new AppError(`driver_cancel_ride refused: ${code}`, 'DRIVER_CANCEL_VERDICT_CHANGED', 409, {
+        kind: r?.kind ?? null,
+        pause_minutes: r?.pause_minutes == null ? null : Number(r.pause_minutes),
+      });
+    }
+    if (DRIVER_CANCEL_ERRORS[code]) {
+      throw new AppError(`driver_cancel_ride refused: ${code}`, DRIVER_CANCEL_ERRORS[code]!, 400);
+    }
+    throw new Error(`cancel_ride failed: ${code}`);
+  }
+
+  const ratingImpact: CancellationRatingImpact = {
+    rating_penalized: result.rating_penalized ?? false,
+    is_grace: result.is_grace ?? true,
+    cancel_count_24h: result.cancel_count_24h ?? 0,
+    rating_value: result.rating_value ?? null,
+    stars_before: result.stars_before ?? null,
+    stars_after: result.stars_after ?? null,
+  };
+
+  const dc = result.driver_cancellation;
+  const driverCancellation: DriverCancellationResult | null = dc && typeof dc.kind === 'string'
+    ? {
+      kind: dc.kind as DriverCancellationResult['kind'],
+      counted: dc.counted === true,
+      strike: dc.strike == null ? null : Number(dc.strike),
+      pause_minutes: Number(dc.pause_minutes ?? 0),
+      pause_until: (dc.pause_until as string | null | undefined) ?? null,
+      needs_review: dc.needs_review === true,
+    }
+    : null;
+
+  return { ratingImpact, driverCancellation };
 }
 
 export const rideService = {
@@ -1402,7 +1485,7 @@ export const rideService = {
     rideId: string,
     _userId?: string,
     reason?: string,
-  ): Promise<{ ratingImpact: CancellationRatingImpact } | null> {
+  ): Promise<{ ratingImpact: CancellationRatingImpact; driverCancellation: DriverCancellationResult | null } | null> {
     const supabase = getSupabaseClient();
 
     const { data, error } = await supabase.rpc('cancel_ride', {
@@ -1410,46 +1493,71 @@ export const rideService = {
       p_reason: reason ?? null,
     });
     if (error) throw error;
+    return parseCancelRideResult(data);
+  },
 
-    const result = data as {
-      success?: boolean;
-      error?: string;
-      status?: string;
-      rating_penalized?: boolean;
-      is_grace?: boolean;
-      cancel_count_24h?: number;
-      rating_value?: number | null;
-      stars_before?: number | null;
-      stars_after?: number | null;
-    } | null;
-
-    if (!result || result.error) {
-      const code = result?.error ?? 'unknown';
-      if (code === 'unauthorized') {
-        throw new ForbiddenError('User is not the customer or driver of this ride');
-      }
-      // The ride is already terminal (the other party or an admin cancelled it,
-      // or this is a double-tap). Typed so callers can treat it as "intent
-      // already satisfied" and clear their local trip instead of reporting a
-      // failure — the ride IS cancelled, just not by this call.
-      if (code === 'ride_already_closed') {
-        throw new AppError(`cancel_ride failed: ${code}`, 'RIDE_ALREADY_CLOSED', 409, {
-          status: result?.status ?? null,
-        });
-      }
-      throw new Error(`cancel_ride failed: ${code}`);
+  /**
+   * A driver cancels (00726, TG-64): the reason, an optional text (required for "other") and the
+   * pause of offers the server starts when the cancellation counts. `expected` is the consequence
+   * the sheet showed (null when it showed none): the server compares it with the verdict it would
+   * apply now, by its own clock, and when they differ cancels nothing and the call throws
+   * DRIVER_CANCEL_VERDICT_CHANGED. Before 00726 is deployed it falls back to cancel_ride, without the
+   * text (there is no preview then either, so nothing was shown).
+   */
+  async driverCancelRide(
+    rideId: string,
+    reason: CancellationReasonCode,
+    note?: string | null,
+    expected?: DriverCancellationExpectation | null,
+  ): Promise<{ ratingImpact: CancellationRatingImpact; driverCancellation: DriverCancellationResult | null }> {
+    const supabase = getSupabaseClient();
+    const text = note?.trim() ? note.trim() : null;
+    let { data, error } = await supabase.rpc('driver_cancel_ride', {
+      p_ride_id: rideId,
+      p_reason: reason,
+      p_note: text,
+      p_expected_kind: expected?.kind ?? null,
+      p_expected_pause_minutes: expected ? expected.pause_minutes : null,
+    });
+    if (error && isMissingRpc(error)) {
+      ({ data, error } = await supabase.rpc('cancel_ride', { p_ride_id: rideId, p_reason: reason }));
     }
+    if (error) throw error;
+    return parseCancelRideResult(data);
+  },
 
-    const ratingImpact: CancellationRatingImpact = {
-      rating_penalized: result.rating_penalized ?? false,
-      is_grace: result.is_grace ?? true,
-      cancel_count_24h: result.cancel_count_24h ?? 0,
-      rating_value: result.rating_value ?? null,
-      stars_before: result.stars_before ?? null,
-      stars_after: result.stars_after ?? null,
-    };
-
-    return { ratingImpact };
+  /**
+   * What cancelling now with this reason would do to the driver (00726): whether it counts and how
+   * long the pause would be. Null when it cannot be known (function missing, offline, refused):
+   * the sheet then shows no consequence line.
+   */
+  async previewDriverCancellation(
+    rideId: string,
+    reason: CancellationReasonCode,
+  ): Promise<DriverCancellationPreview | null> {
+    try {
+      const { data, error } = await getSupabaseClient().rpc('preview_driver_cancellation', {
+        p_ride_id: rideId,
+        p_reason: reason,
+      });
+      if (error || !data) return null;
+      const r = data as Record<string, unknown>;
+      if (typeof r.error === 'string' || typeof r.kind !== 'string') return null;
+      const left = r.changes_in_ms == null ? null : Number(r.changes_in_ms);
+      return {
+        kind: r.kind as DriverCancellationPreview['kind'],
+        counted: r.counted === true,
+        strike: r.strike == null ? null : Number(r.strike),
+        pause_minutes: Number(r.pause_minutes ?? 0),
+        pause_until: (r.pause_until as string | null | undefined) ?? null,
+        grace_seconds: r.grace_seconds == null ? null : Number(r.grace_seconds),
+        window_days: r.window_days == null ? null : Number(r.window_days),
+        changes_at: (r.changes_at as string | null | undefined) ?? null,
+        changes_in_ms: left != null && Number.isFinite(left) ? left : null,
+      };
+    } catch {
+      return null;
+    }
   },
 
   /**

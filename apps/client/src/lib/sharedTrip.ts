@@ -1,26 +1,8 @@
-/**
- * Whether the active ride screen says "Viaje compartido".
- *
- * The server creates the tracking link on every accepted ride, for the trusted
- * contacts' SMS. The screen used to say "Viaje compartido · Dejar de compartir"
- * whenever that link existed, so a rider with no trusted contacts who shared
- * nothing was told the ride was shared (QA R2-06). It is shared when the rider
- * shared the link from this ride, or has trusted contacts who get it
- * automatically.
- */
-export function isTripShared(input: {
-  shareToken: string | null | undefined;
-  sharedByRider: boolean;
-  autoShareContacts: number;
-}): boolean {
-  if (!input.shareToken) return false;
-  return input.sharedByRider || input.autoShareContacts > 0;
-}
+import { sharedByRiderKey } from '@tricigo/utils/shareRide';
 
-/** AsyncStorage key that remembers the rider shared this ride's link. */
-export function sharedByRiderKey(rideId: string): string {
-  return `tricigo_ride_shared:${rideId}`;
-}
+// isTripShared and sharedByRiderKey live in @tricigo/utils, shared with the web
+// (TG-18, point 7). Re-exported so the app's imports stay as they were.
+export { isTripShared, sharedByRiderKey } from '@tricigo/utils/shareRide';
 
 export interface ShareRideLinkDeps {
   /** `Share.share` of React Native. */
