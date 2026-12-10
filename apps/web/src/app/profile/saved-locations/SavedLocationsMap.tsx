@@ -5,6 +5,7 @@ import mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
 import { followPageAppearance, pageMapStyle } from '@/lib/mapAppearance';
 import { HAVANA_CENTER, reverseGeocode } from '@tricigo/utils';
+import { escapeHtml } from '@tricigo/utils/htmlSafety';
 import { MAPBOX_TOKEN, HAS_MAPBOX_TOKEN } from '@/config/mapbox';
 import { MapUnavailable } from '@/components/MapUnavailable';
 
@@ -53,7 +54,7 @@ function createMarkerEl(label: string, isSelected: boolean): HTMLDivElement {
         font-weight:700;
         font-size:${isSelected ? '14px' : '12px'};
         transition:all 0.2s ease;
-      ">${label[0]?.toUpperCase() || '?'}</div>
+      ">${escapeHtml(label[0]?.toUpperCase() || '?')}</div>
       <div style="
         width:0;height:0;
         border-left:6px solid transparent;
@@ -194,8 +195,9 @@ export default function SavedLocationsMap({ locations, onMapClick, selectedIndex
       if (!loc.latitude || !loc.longitude) return;
 
       const isSelected = selectedIndex === i;
+      // The address can carry the name of a place from OSM and other sources: escaped.
       const popup = new mapboxgl.Popup({ offset: 25, closeButton: false })
-        .setHTML(`<div style="font-weight:600;font-size:0.85rem;">${loc.label}</div><div style="font-size:0.75rem;color:var(--text-secondary);max-width:200px;">${loc.address}</div>`);
+        .setHTML(`<div style="font-weight:600;font-size:0.85rem;">${escapeHtml(loc.label)}</div><div style="font-size:0.75rem;color:var(--text-secondary);max-width:200px;">${escapeHtml(loc.address)}</div>`);
 
       const marker = new mapboxgl.Marker({
         element: createMarkerEl(loc.label, isSelected),
