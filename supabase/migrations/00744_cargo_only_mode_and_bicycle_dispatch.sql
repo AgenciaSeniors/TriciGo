@@ -234,10 +234,16 @@ BEGIN
   -- The photo has to be reviewed after this date: the one of the previous vehicle does not serve.
   -- Only the server writes it.
   IF TG_OP = 'INSERT' THEN
-    -- Sign-up uploads the photo before it saves the vehicle: reviewed after the replaced one is enough.
-    SELECT max(o.created_at) INTO NEW.photo_required_since FROM public.vehicles o
-     WHERE o.driver_id = NEW.driver_id AND o.id IS DISTINCT FROM NEW.id
-       AND (o.type = 'bicicleta') <> (NEW.type = 'bicicleta');
+    -- A first vehicle has no date: sign-up uploads its photo before it saves the vehicle, and the
+    -- review comes later. One that replaces a vehicle of the other kind gets now(): the photo of
+    -- the old one, reviewed before, does not serve.
+    IF EXISTS (SELECT 1 FROM public.vehicles o
+                WHERE o.driver_id = NEW.driver_id AND o.id IS DISTINCT FROM NEW.id
+                  AND (o.type = 'bicicleta') <> (NEW.type = 'bicicleta')) THEN
+      NEW.photo_required_since := now();
+    ELSE
+      NEW.photo_required_since := NULL;
+    END IF;
   ELSIF (OLD.type = 'bicicleta') <> (NEW.type = 'bicicleta') THEN
     NEW.photo_required_since := now();
   ELSE

@@ -71,10 +71,12 @@ async function autoApproveDrivers(supabase: ReturnType<typeof getSupabase>, conf
   if (!drivers?.length) return { count, errors };
   for (const driver of drivers) {
     try {
-      const { data: docs } = await supabase.from('driver_documents').select('document_type, is_verified, uploaded_at, verified_at').eq('driver_id', driver.id);
+      const { data: docs } = await supabase.from('driver_documents').select('document_type, is_verified, uploaded_at, verified_at').eq('driver_id', driver.id)
+        // The newest first, ties by id: the order the server's approval check uses (00744).
+        .order('uploaded_at', { ascending: false }).order('id', { ascending: false });
       // select('*'): photo_required_since does not exist until 00744 is applied.
       const { data: vehicle } = await supabase.from('vehicles').select('*').eq('driver_id', driver.id).eq('is_active', true)
-        .order('created_at', { ascending: false }).limit(1).maybeSingle();
+        .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle();
       if (!vehicle) continue;
       if (verifiedRequiredDocuments(vehicle, docs ?? []).length < requiredDocumentTypes(vehicle.type).length) continue;
       // CC-04: face_match_score gate removed (selfie verification not

@@ -212,6 +212,17 @@ SELECT pg_temp.ok('A7 uploaded before the change and reviewed after it, it does'
 SELECT pg_temp.ok('A8 nobody moves the date by hand', v = 'true', v)
   FROM pg_temp.try(format('UPDATE public.vehicles SET photo_required_since = NULL WHERE id = %s RETURNING photo_required_since IS NOT NULL', pg_temp.q(206))) v;
 
+-- Driver 10 signs up with a moto whose photo was reviewed, then saves a bicycle as a new vehicle.
+INSERT INTO public.users (id, role) VALUES (pg_temp.u(10), 'driver');
+INSERT INTO public.driver_profiles (id, user_id, status) VALUES (pg_temp.u(110), pg_temp.u(10), 'pending_verification');
+INSERT INTO public.vehicles (id, driver_id, type, accepts_cargo, created_at) VALUES (pg_temp.u(211), pg_temp.u(110), 'moto', true, now() - interval '10 days');
+SELECT pg_temp.photo(110, '-10 days', '-9 days');
+UPDATE public.vehicles SET is_active = false WHERE id = pg_temp.u(211);
+INSERT INTO public.vehicles (id, driver_id, type) VALUES (pg_temp.u(212), pg_temp.u(110), 'bicicleta');
+SELECT pg_temp.ok('A9 a bicycle saved after a moto does not take the moto''s photo', v = 'vehicle_photo_not_verified', v) FROM pg_temp.approve(110) v;
+UPDATE public.driver_documents SET verified_at = now() + interval '1 minute' WHERE driver_id = pg_temp.u(110);
+SELECT pg_temp.ok('A10 reviewed again after it, it does', v = 'ok', v) FROM pg_temp.approve(110) v;
+
 -- ── Incomplete sign-ups and the panel ──
 UPDATE public.driver_profiles SET status = 'pending_verification' WHERE id IN (pg_temp.u(108), pg_temp.u(109));
 SELECT pg_temp.try(format('UPDATE public.driver_profiles SET signup_vehicle_type = ''bicicleta'' WHERE id = %s RETURNING 1', pg_temp.q(108)));
