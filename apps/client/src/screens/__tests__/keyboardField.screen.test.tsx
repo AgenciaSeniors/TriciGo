@@ -182,8 +182,8 @@ describe("the driver's trip sheet", () => {
     scrollTo.mockClear();
     listTop = 62;
     await act(async () => sheet.onChange?.(2));
-    // 62 + 590 + 44 of the field + 84 for the button - 538.
-    expect(scrollTo).toHaveBeenCalledWith({ y: 242, animated: true });
+    // 62 + 590 + 44 of the field + 92 for the button - 538.
+    expect(scrollTo).toHaveBeenCalledWith({ y: 250, animated: true });
   });
 
   it('moves once: the driver can drag the sheet afterwards without it jumping', async () => {

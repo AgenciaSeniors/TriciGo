@@ -1328,11 +1328,16 @@ También sanos: los 3 botones flotantes del mapa en `driver/(tabs)/index.tsx` (`
 
 **Lo que se usa:**
 - **Pantalla con el campo abajo** (chat, ticket de soporte): `KeyboardAwareView` de `@tricigo/ui/KeyboardAwareView`, uno solo para las dos apps. En iOS mide la vista en la pantalla (`measureInWindow`) y deja libre lo que tapa el teclado. En Android, una `View` con `paddingBottom` igual a `endCoordinates.height` de `keyboardDidShow`, que RN calcula como el teclado menos la barra de navegación (`ReactRootView.checkForKeyboardEvents`).
-- **Formulario que se desplaza:** `Screen scroll` y `DraggableSheet scrollable` ya pasan `automaticallyAdjustKeyboardInsets` (solo iOS): el campo sube encima del teclado y se puede llegar al final del formulario.
+- **Formulario que se desplaza:** `Screen scroll` y `DraggableSheet scrollable` pasan `automaticallyAdjustKeyboardInsets` (solo iOS), que hace lugar para llegar al final del formulario pero sube solo el renglón del cursor, una vez: un texto de varios renglones se seguía escribiendo detrás del teclado. Por eso, cuando el teclado terminó de abrir, `revealFocusedField` (`useRevealFocusedField.ts`) desplaza hasta mostrar el campo entero.
+- **`DraggableSheet` a medio abrir:** gorhom traba la lista en el inicio y deshace cualquier desplazamiento (así quedaba tapado el código de entrega). La hoja se abre entera primero y muestra el campo cuando llegó.
 - **Hoja propia pegada abajo** (la de elegir vehículo del pasajero): `useKeyboardInset(ref)`, del mismo archivo, dice cuánto subirla. Ahí Android queda como estaba.
 - **`Modal` propio:** `KeyboardAvoidingView` con `behavior="padding"` solo en iOS, a pantalla completa, o directamente `BottomSheet`.
 
 **Sin revisar:** las demás pantallas con `KeyboardAvoidingView` (login, verificar teléfono, completar perfil, tickets de soporte, onboarding del conductor). Antes de cambiarlas, probar en el emulador con el teclado abierto: `uiautomator` devuelve la posición del botón aunque el teclado lo tape, así que la prueba es una captura.
+
+### Un texto que se achica para entrar puede salir a 4 puntos en iPhone (TG-150, 2026-12-10)
+
+Con `adjustsFontSizeToFit` y `numberOfLines={1}`, iOS también mira el alto. Si el renglón tiene un alto fijo y la caja queda medio punto más baja por redondeo, el texto «no entra» a ningún tamaño y sale diminuto: el saldo de la billetera se dibujaba a 4 puntos. `Text` de `@tricigo/ui` le da un `minHeight` un punto mayor que el renglón en ese caso. Un `Text` de React Native suelto con esa opción necesita lo mismo.
 
 ### El mapa del pasajero: el encuadre queda en las props de la cámara (TG-150, 2026-12-10)
 

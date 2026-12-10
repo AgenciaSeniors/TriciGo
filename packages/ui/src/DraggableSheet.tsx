@@ -9,7 +9,7 @@ import BottomSheetLib, {
 import { revealFocusedField, withFocusedField } from './useRevealFocusedField';
 
 /** Left free under a field of the sheet: the button that sends it (the delivery code's "Validar código"). */
-const BUTTON_UNDER_FIELD = 84;
+const BUTTON_UNDER_FIELD = 92;
 
 export interface DraggableSheetProps {
   /** Snap points as percentages or pixel values, e.g. ['25%', '50%', '90%'] */
