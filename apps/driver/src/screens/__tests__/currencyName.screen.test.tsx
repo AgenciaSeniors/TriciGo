@@ -128,8 +128,12 @@ describe("TG-81: the driver's balance is TriciCoin", () => {
   it('a finished TriciCoin trip: the commission in TriciCoin', async () => {
     useDriverRideStore.setState({ activeTrip: RIDE as never });
     await renderScreen(TripCompleteView);
-    await waitFor(() => expect(screenText()).toMatch(/\(= 300 TriciCoin\)/));
-    expect(screenText()).toContain('1 CUP = 1 TriciCoin');
+    // TG-109: the close shows the commission with the other two figures, in TriciCoin on a
+    // TriciCoin ride (15 % of 2,000).
+    await waitFor(() => expect(
+      document.querySelector('[data-testid="driver-payment-commission"]')?.textContent,
+    ).toMatch(/300 TriciCoin$/));
+    expect(screenText()).toMatch(/1[.,\s]?700 TriciCoin/);
     expect(screenText()).not.toMatch(OLD_NAMES);
   }, 30000);
 

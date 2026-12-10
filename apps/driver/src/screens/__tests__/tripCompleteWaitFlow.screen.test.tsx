@@ -142,7 +142,7 @@ describe('driver "Finalizar": the waiting reaches the summary', () => {
     await renderScreen(Trip);
     await press(getButton('Finalizar viaje'));
 
-    await waitFor(() => expect(screenText()).toContain(tr('trip.total_fare', D)));
+    await waitFor(() => expect(screenText()).toContain(tr('trip_payment.cash', D).toUpperCase()));
     expect(screenText()).not.toContain(tr('trip.wait_included_no_minutes', D));
   });
 });

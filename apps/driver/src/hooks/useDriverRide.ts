@@ -1577,8 +1577,11 @@ export function useDriverRideActions() {
           // with the answer; the minutes only on the ride row (read below when missing).
           wait_time_charge_cup: result.wait_time_charge_cup ?? activeTrip.wait_time_charge_cup,
           wait_time_minutes: result.wait_time_minutes ?? activeTrip.wait_time_minutes,
+          // TG-109: the commission the server charged, so the close shows it (a company with a
+          // lower rate, a rate that changed since the ride was created) instead of the live rate.
+          commission_amount: result.commission_amount,
           completed_at: new Date().toISOString(),
-        }, owner, { partial: true });
+        } as Ride, owner, { partial: true });
         if ((result.wait_time_charge_cup ?? 0) > 0 && result.wait_time_minutes == null) {
           fillWaitMinutes(activeTrip.id, owner);
         }
