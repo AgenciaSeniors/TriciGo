@@ -24,6 +24,7 @@ import {
   clearPickerMarker,
   consumeRecoveredPickerAsset,
 } from '@/lib/cameraRecovery';
+import { rememberMarketingAnswer } from '@/lib/marketingAnswer';
 
 const RECOVERY_FLOW = 'avatar-complete';
 // Written by app/refer/[code].tsx when a referral/influencer link opens
@@ -214,6 +215,10 @@ export default function CompleteProfileScreen() {
       // columns, which returns null) must never block sign-up — the user is
       // then simply asked later, in-app.
       let withConsent: typeof updated | null = null;
+      // Remember the answer on this device first: if the save below fails, or
+      // a stale profile later says "never asked", the home screen must not
+      // ask again (TG-74). The sheet re-sends this answer instead.
+      await rememberMarketingAnswer(user.id, marketingOptIn);
       try {
         withConsent = await authService.setMarketingOptIn(user.id, marketingOptIn, 'signup');
       } catch (err) {
