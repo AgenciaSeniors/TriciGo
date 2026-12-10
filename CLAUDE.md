@@ -2991,6 +2991,16 @@ El panel tardaba en cargar los datos, pero la base no era la causa. En 24 h, Pos
 - **Pendiente, aparte:** envolver `is_admin()` en `(SELECT …)` en las políticas que todavía lo llaman por fila (rides, users, driver_profiles, wallet_accounts, ledger, audit_log…) y crear índices `created_at DESC` en rides, users y driver_profiles. Hoy cuestan entre 1 y 13 ms; con miles de filas pesarían.
 - **Cómo medir:** en `edge_logs`, filtrar por referer `admin.tricigo.com` y comparar `x_envoy_upstream_service_time` (PostgREST más la base) con el tiempo hasta el origen. Si el primero es chico y la página igual tarda, el problema son las idas y vueltas, no la base.
 
+### Inicio y campana del panel: cada número enlaza a su lista, con el mismo filtro (00737, TG-137)
+
+`get_admin_dashboard_metrics` alimenta el inicio, la campana y las tarjetas de `/reports`. Hasta la 00737 sumaba a «por verificar» 824 registros abandonados con los 5 conductores que esperaban, llamaba ingreso a la suma de tarifas y contaba en línea a conductores sin señal.
+
+- **Las definiciones** están en la cabecera de la 00737, cada una con la lista a la que enlaza. La cola de aprobación es `under_review`; `pending_verification` se llama «Registro sin terminar» y va aparte. Los conteos incluyen las cuentas de prueba porque las listas también las muestran.
+- **«En línea» es `is_online` y un latido de menos de 3 minutos** (`hasRecentSignal` y `DRIVER_SIGNAL_MAX_AGE_MS`, `@tricigo/utils`), en el inicio, `/drivers`, `/live-map` y `/reports`. Es el mismo límite con el que el servidor rechaza una asignación directa (00628). En el mapa, un conductor sin señal tiene su propio estado.
+- **`commission_today` es NULL para el operador y marketing**: no abren `/earnings`.
+- **Un conteo que no se pudo leer se muestra como una raya, nunca como 0.** Antes de aplicar la 00737, las columnas nuevas faltan y `parseDashboardMetrics` no usa las viejas.
+- **Una cola nueva** se suma a `waitingQueues` (`components/dashboard/waitingQueues.ts`), que usan el inicio y la campana y que esconde las páginas que el rol no abre. Su lista lee el filtro del enlace con `useUrlFilter`.
+
 ### Rol `marketing` en el panel admin (00641/00642, PR #1115)
 
 Marketing entra al panel con su propio rol, no como admin. Diseño y decisiones: `docs/superpowers/specs/2026-10-08-marketing-role-design.md`. Ensayo: `supabase/tests/00642/run.sh` (con `none` falla la parte de marketing; con la migración, aplicada dos veces, pasa todo, incluidas las pruebas negativas).

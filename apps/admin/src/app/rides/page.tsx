@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Download, Route, Search } from 'lucide-react';
 import { panelReadService, type PanelRide } from '@tricigo/api';
-import { formatCUP, getErrorMessage } from '@tricigo/utils';
+import { formatCUP, getErrorMessage, utcIsoToHavanaLocal } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { createBrowserClient } from '@/lib/supabase-server';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
@@ -18,13 +18,15 @@ import { rideCancelSummary } from '@/lib/rideCancel';
 import { exportToCsv } from '@/lib/exportCsv';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useRequestGuard } from '@/hooks/useRequestGuard';
+import { useUrlFilter } from '@/hooks/useUrlFilter';
 import { canOpenPanelPath } from '@tricigo/utils/adminPanelAccess';
 import { canAssistRide, rideAssistHref } from '@/lib/rideAssist';
 import { usePanelRole } from '@/lib/panelRole';
 
 const PAGE_SIZE = 20;
 
-type StatusFilter = 'all' | 'searching' | 'accepted' | 'in_progress' | 'completed' | 'canceled' | 'disputed';
+const STATUS_IDS = ['searching', 'accepted', 'in_progress', 'completed', 'canceled', 'disputed'] as const;
+type StatusFilter = 'all' | (typeof STATUS_IDS)[number];
 
 const EMPTY_FILTERS = {
   serviceType: '',
@@ -72,6 +74,13 @@ export default function RidesPage() {
   const [cities, setCities] = useState<{ id: string; name: string }[]>([]);
   const [selectedCity, setSelectedCity] = useState('');
   const [sort, setSort] = useState<SortState | null>({ columnId: 'created_at', direction: 'desc' });
+
+  // The home links its counts here: ?status=searching, ?day=today&status=canceled.
+  useUrlFilter('status', STATUS_IDS, setStatusFilter);
+  useUrlFilter('day', ['today'], () => {
+    const today = utcIsoToHavanaLocal(new Date().toISOString()).slice(0, 10);
+    setFilters((prev) => ({ ...prev, dateFrom: today, dateTo: today }));
+  });
 
   useEffect(() => {
     const supabase = createBrowserClient();
