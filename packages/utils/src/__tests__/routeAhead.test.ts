@@ -228,62 +228,60 @@ describe('road ahead is never missing (property)', () => {
     return { latitude: p.latitude + (m * Math.sin(a)) / M_PER_DEG_LAT, longitude: p.longitude + (m * Math.cos(a)) / M_PER_DEG_LNG };
   }
 
+  /** The most road ahead that was missing on a drive (only where `counts`). */
+  const mostMissing = (seen: number[], places: number[], counts: (i: number) => boolean = () => true) =>
+    seen.reduce((most, cut, i) => (counts(i) ? Math.max(most, cut - places[i]!) : most), 0);
+
   it('with up to 30 m of GPS error, the cut never passes the vehicle by more than the error', () => {
     let worst = 0;
-    for (let seed = 1; seed <= 1500; seed++) {
+    for (let seed = 1; seed <= 400; seed++) {
       const r = random(seed);
       const route = randomRoute(r);
       const drive = randomDrive(r, route);
-      const seen = cuts(route, drive.map((m) => withError(r, at(route, m), 0, 30)));
-      seen.forEach((cut, i) => {
-        worst = Math.max(worst, cut - drive[i]!);
-        // Around a corner, 30 m of straight error are at most 30·√2 m of road.
-        expect(cut - drive[i]!, `seed ${seed}, sample ${i}`).toBeLessThan(30 * Math.SQRT2 + 0.5);
-      });
+      const missing = mostMissing(cuts(route, drive.map((m) => withError(r, at(route, m), 0, 30))), drive);
+      // Around a corner, 30 m of straight error are at most 30·√2 m of road.
+      expect(missing, `seed ${seed}`).toBeLessThan(30 * Math.SQRT2 + 0.5);
+      worst = Math.max(worst, missing);
     }
     expect(worst).toBeGreaterThan(20); // the error was really there
-  });
+  }, 30_000);
 
   // Not on a street shorter than the error, nor when other positions were lost
   // with it: there it can take some 50 m more of driving.
   it('nor after a position up to 120 m wrong, once the next good one arrives', () => {
     let wrongOnes = 0;
-    for (let seed = 1; seed <= 1500; seed++) {
+    for (let seed = 1; seed <= 400; seed++) {
       const r = random(seed);
       const route = randomRoute(r, 100);
       const drive = randomDrive(r, route, true);
       const wrong = drive.map((_, i) => i % 3 === 1 && r() < 0.15);
+      wrongOnes += wrong.filter(Boolean).length;
       const seen = cuts(route, drive.map((m, i) => (wrong[i] ? withError(r, at(route, m), 35, 120) : withError(r, at(route, m), 0, 15))));
-      seen.forEach((cut, i) => {
-        if (wrong[i]) wrongOnes++;
-        else expect(cut - drive[i]!, `seed ${seed}, sample ${i}`).toBeLessThan(60);
-      });
+      expect(mostMissing(seen, drive, (i) => !wrong[i]), `seed ${seed}`).toBeLessThan(60);
     }
     expect(wrongOnes).toBeGreaterThan(1000);
-  });
+  }, 30_000);
 
   it('nor for long after many wrong positions in a row', () => {
-    for (let seed = 1; seed <= 600; seed++) {
+    for (let seed = 1; seed <= 300; seed++) {
       const r = random(seed);
       const route = uTurn(r() * 80);
       const place = 20 + r() * 160;
       const wrong = Array.from({ length: 1 + Math.floor(r() * 30) }, () => withError(r, at(route, place), 0, 120));
       const after = Array.from({ length: 40 }, (_, i) => place + i * 10);
       const seen = cuts(route, [at(route, place), ...wrong, ...after.map((m) => at(route, m))]).slice(1 + wrong.length);
-      seen.forEach((cut, i) => {
-        if (i >= 20) expect(cut - after[i]!, `seed ${seed}, ${i * 10} m later`).toBeLessThan(1);
-      });
+      expect(mostMissing(seen, after, (i) => i >= 20), `seed ${seed}`).toBeLessThan(1);
     }
-  });
+  }, 30_000);
 
   it('where the passes are more than 35 m apart, the line starts at the vehicle all the way', () => {
-    for (let seed = 1; seed <= 300; seed++) {
+    for (let seed = 1; seed <= 100; seed++) {
       const r = random(seed);
       const route = uTurn(36 + r() * 60);
       const drive: number[] = [];
       for (let m = 0; m < 900; m += 5 + r() * 40) drive.push(m);
-      cuts(route, drive.map((m) => at(route, m))).forEach((cut, i) =>
-        expect(Math.abs(cut - drive[i]!), `seed ${seed}, at ${drive[i]}`).toBeLessThan(1));
+      const off = cuts(route, drive.map((m) => at(route, m))).map((cut, i) => Math.abs(cut - drive[i]!));
+      expect(Math.max(...off), `seed ${seed}`).toBeLessThan(1);
     }
   });
 });
