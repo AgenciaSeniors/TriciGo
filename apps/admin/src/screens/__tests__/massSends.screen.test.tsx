@@ -1,0 +1,338 @@
+// ============================================================
+// Panel: every mass send says how many people it reaches and asks first (TG-140).
+// Blog, promotions, announcements, manual notices, campaigns and the WhatsApp invitation.
+// The backend is HTTP, so "nothing was sent" means no request reached send-push / send-campaign.
+// ============================================================
+
+import type { ComponentType, ReactNode } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  getButton,
+  getField,
+  isDisabled,
+  press,
+  queryAllButtons,
+  renderScreen,
+  screenText,
+  selectOption,
+  typeInto,
+} from '@tricigo/screen-test/dom';
+import { installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+
+vi.mock('next/link', () => ({
+  default: ({ href, children }: { href: string; children?: ReactNode }) => <a href={href}>{children}</a>,
+}));
+const panel = vi.hoisted(() => ({ role: 'super_admin' as string }));
+vi.mock('@/lib/panelRole', () => ({ usePanelRole: () => ({ role: panel.role, loading: false }) }));
+vi.mock('@/lib/useAdminUser', () => ({
+  useAdminUser: () => ({ user: null, userId: 'admin-1', email: 'a@example.com', loading: false }),
+}));
+
+import BlogPage from '@/app/blog/page';
+import PromotionsPage from '@/app/promotions/page';
+import AnnouncementsPage from '@/app/announcements/page';
+import NotificationsPage from '@/app/notifications/page';
+import CampaignsPage from '@/app/campaigns/page';
+import PlatformConfigPage from '@/app/settings/platform-config/page';
+import { AdminToastProvider } from '@/components/ui/AdminToast';
+
+const open = (Screen: ComponentType) =>
+  renderScreen(() => (
+    <AdminToastProvider>
+      <Screen />
+    </AdminToastProvider>
+  ));
+
+const NOTIFY = 'Notificar ahora';
+const at = (key: string, options: Record<string, unknown> = {}) => tr(key, { ns: 'admin', ...options });
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+const ids = (n: number) => Array.from({ length: n }, (_, i) => `u-${i}`);
+/** The table and the phone cards both draw the row, so a row action appears twice in jsdom. */
+const rowAction = (name: string) => queryAllButtons(name)[0]!;
+const checkboxOf = (text: string) =>
+  Array.from(document.querySelectorAll('label'))
+    .find((l) => l.textContent === text)!
+    .querySelector('input')!;
+
+let backend: FakeSupabase;
+
+beforeEach(async () => {
+  panel.role = 'super_admin';
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => restRowsResponse(req, []));
+  backend.onPath('/rest/v1/rpc/get_active_push_user_ids', () => json(ids(431)));
+  backend.onFunction('send-push', () => json({ sent: 400, failed: 0 }));
+  await backend.signIn({ id: 'admin-1' });
+});
+
+describe('blog', () => {
+  const post = (over: Record<string, unknown>) => ({
+    id: 'p-1', slug: 'nota', title_es: 'Nota nueva', title_en: '', excerpt_es: 'Resumen', excerpt_en: '', body_es: '',
+    body_en: '', cover_image_url: null, is_published: false, published_at: null, notify_on_publish: true,
+    notified_at: null, author_id: null, created_at: '2026-12-01T00:00:00Z', ...over,
+  });
+  const serve = (row: unknown) => backend.onPath('/rest/v1/blog_posts', (req) => restRowsResponse(req, [row]));
+
+  it('a draft has no "Notificar ahora", and one verb to publish it', async () => {
+    serve(post({}));
+    await open(BlogPage);
+    expect(screenText()).toContain('Nota nueva');
+    expect(queryAllButtons(NOTIFY)).toHaveLength(0);
+    expect(queryAllButtons('Publicar').length).toBeGreaterThan(0);
+    expect(queryAllButtons('Despublicar')).toHaveLength(0);
+  });
+
+  it('a published post says how many people it reaches, and sends only after confirming', async () => {
+    serve(post({ is_published: true }));
+    await open(BlogPage);
+    await press(rowAction(NOTIFY));
+    expect(dialog()!.textContent).toContain('431 personas');
+    expect(dialog()!.textContent).toContain('Nota nueva');
+    expect(backend.calls('send-push')).toHaveLength(0);
+
+    await press(getButton('Enviar a 431 personas'));
+    expect(backend.calls('send-push')).toHaveLength(1);
+    expect((backend.calls('send-push')[0]!.body as { user_ids: string[] }).user_ids).toHaveLength(431);
+    expect(dialog()).toBeNull();
+  });
+
+  it('publishing a post with "Notificar al publicar" asks instead of sending', async () => {
+    serve(post({}));
+    await open(BlogPage);
+    await press(rowAction('Publicar'));
+    expect(dialog()!.textContent).toContain(at('audience_confirm.published_title'));
+    expect(dialog()!.textContent).toContain('431 personas');
+    await press(getButton(at('audience_confirm.cancel')));
+    expect(dialog()).toBeNull();
+    expect(backend.calls('send-push')).toHaveLength(0);
+  });
+
+  it('nobody to notify: the send stays disabled', async () => {
+    backend.onPath('/rest/v1/rpc/get_active_push_user_ids', () => json([]));
+    serve(post({ is_published: true }));
+    await open(BlogPage);
+    await press(rowAction(NOTIFY));
+    expect(dialog()!.textContent).toContain(at('audience_confirm.nobody'));
+    expect(isDisabled(getButton(at('audience_confirm.send')))).toBe(true);
+  });
+
+  it('a failed "already notified" stamp does not leave the send ready to repeat', async () => {
+    backend.onPath('/rest/v1/blog_posts', (req) =>
+      req.method === 'PATCH'
+        ? json({ message: 'boom' }, { status: 400 })
+        : restRowsResponse(req, [post({ is_published: true })]),
+    );
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await open(BlogPage);
+    await press(rowAction(NOTIFY));
+    await press(getButton('Enviar a 431 personas'));
+    expect(backend.calls('send-push')).toHaveLength(1);
+    expect(dialog()).toBeNull();
+    warn.mockRestore();
+  });
+});
+
+describe('promotions', () => {
+  const promo = (over: Record<string, unknown>) => ({
+    id: 'pr-1', code: 'VERANO', type: 'percentage_discount', discount_percent: 10, discount_fixed_cup: null, max_uses: null,
+    current_uses: 0, is_active: true, valid_from: '2026-01-01T00:00:00Z', valid_until: null, title_es: 'Verano', body_es: null,
+    image_url: null, notify_on_publish: false, notified_at: null, first_ride_only: false, is_public: true, grant_only: false,
+    revision: 1, created_at: '2026-12-01T00:00:00Z', ...over,
+  });
+  const serve = (row: unknown) => backend.onPath('/rest/v1/promotions', (req) => restRowsResponse(req, [row]));
+
+  it.each([
+    ['private', { is_public: false }],
+    ['an apology coupon', { is_public: false, grant_only: true }],
+    ['off', { is_active: false }],
+    ['expired', { valid_until: '2026-01-02T00:00:00Z' }],
+  ])('no "Notificar ahora" when it is %s', async (_what, over) => {
+    serve(promo(over));
+    await open(PromotionsPage);
+    expect(screenText()).toContain('VERANO');
+    expect(queryAllButtons(NOTIFY)).toHaveLength(0);
+  });
+
+  it('a public active one counts and asks', async () => {
+    serve(promo({}));
+    await open(PromotionsPage);
+    expect(queryAllButtons('Activar')).toHaveLength(0);
+    await press(rowAction(NOTIFY));
+    expect(dialog()!.textContent).toContain('431 personas');
+    expect(backend.calls('send-push')).toHaveLength(0);
+  });
+
+  it('a new one does not come with "Notificar al publicar" checked', async () => {
+    await open(PromotionsPage);
+    await press(queryAllButtons('Nueva promoción')[0]!);
+    expect(checkboxOf(at('promotions.notify_on_publish_help')).checked).toBe(false);
+  });
+});
+
+describe('announcements', () => {
+  const ad = (over: Record<string, unknown>) => ({
+    id: 'a-1', title_es: 'Aviso del inicio', body_es: 'Cuerpo', image_url: null, cta_label_es: null, cta_url: null, is_active: true,
+    starts_at: null, ends_at: null, city_id: null, priority: 0, notify_on_publish: true, notified_at: null,
+    created_at: '2026-12-01T00:00:00Z', ...over,
+  });
+
+  it('activating one with "Notificar al publicar" asks instead of sending', async () => {
+    backend.onPath('/rest/v1/home_announcements', (req) => restRowsResponse(req, [ad({ is_active: false })]));
+    await open(AnnouncementsPage);
+    expect(queryAllButtons(NOTIFY)).toHaveLength(0);
+    await press(rowAction('Activar'));
+    expect(dialog()!.textContent).toContain('431 personas');
+    expect(backend.calls('send-push')).toHaveLength(0);
+    await press(getButton('Enviar a 431 personas'));
+    expect(backend.calls('send-push')).toHaveLength(1);
+  });
+
+  it('a new one does not come with "Notificar al publicar" checked', async () => {
+    await open(AnnouncementsPage);
+    await press(queryAllButtons('Nuevo anuncio')[0]!);
+    expect(checkboxOf(at('announcements.notify_on_publish_help')).checked).toBe(false);
+  });
+});
+
+describe('manual notices', () => {
+  const send = () => getButton(at('notifications.send_push'));
+  const fill = async () => {
+    await typeInto(getField(at('notifications.placeholder_title')), 'Hola');
+    await typeInto(getField(at('notifications.placeholder_body')), 'Mensaje');
+  };
+
+  it('the form is closed until "Nuevo aviso", and no audience comes chosen', async () => {
+    await open(NotificationsPage);
+    expect(document.querySelector('select')).toBeNull();
+    await press(getButton('Nuevo aviso'));
+    expect(document.querySelector('select')!.value).toBe('');
+    await fill();
+    expect(isDisabled(send())).toBe(true);
+  });
+
+  it('a group says how many people it is before sending', async () => {
+    backend.onPath('/rest/v1/user_devices', () => json([{ user_id: 'd-1' }, { user_id: 'd-1' }, { user_id: 'd-2' }]));
+    await open(NotificationsPage);
+    await press(getButton('Nuevo aviso'));
+    await selectOption(document.querySelector('select')!, 'drivers');
+    await fill();
+    await press(send());
+    expect(dialog()!.textContent).toContain('2 personas');
+    expect(backend.calls('send-push')).toHaveLength(0);
+
+    await press(getButton('Enviar a 2 personas'));
+    expect((backend.calls('send-push')[0]!.body as { user_ids: string[] }).user_ids).toEqual(['d-1', 'd-2']);
+    expect(dialog()).toBeNull();
+    // Closed again: the next notice starts without an audience.
+    expect(document.querySelector('select')).toBeNull();
+  });
+
+  it('an operator only writes to one person', async () => {
+    panel.role = 'operator';
+    await open(NotificationsPage);
+    await press(getButton('Nuevo aviso'));
+    expect(Array.from(document.querySelector('select')!.options).map((o) => o.value)).toEqual(['user']);
+    await fill();
+    expect(isDisabled(send())).toBe(true);
+  });
+});
+
+describe('campaigns', () => {
+  let created: unknown[];
+  const fill = async () => {
+    await press(queryAllButtons('Nueva campaña')[0]!);
+    await typeInto(getField(at('campaigns.placeholder_name')), 'Vuelta');
+    await typeInto(getField(at('campaigns.placeholder_title')), 'Te extrañamos');
+    await typeInto(getField(at('campaigns.placeholder_body')), 'Vuelve a viajar');
+  };
+  const audienceSelect = () =>
+    Array.from(document.querySelectorAll('select')).find((s) => Array.from(s.options).some((o) => o.value === 'driver'))!;
+
+  beforeEach(() => {
+    created = [];
+    backend.onPath('/rest/v1/campaigns', (req) => {
+      if (req.method === 'POST') {
+        created.push(req.body);
+        return json({ id: 'c-1' }, { status: 201 });
+      }
+      return json([]);
+    });
+    backend.onFunction('send-campaign', () =>
+      json({
+        id: 'c-1', status: 'sent', recipient_count: 57, push_sent: 40, email_sent: 0, sent_count: 40, last_error: null,
+        channels: [{ channel: 'push', ok: true, sent: 40 }],
+      }),
+    );
+  });
+
+  it('counts the audience and saves or sends nothing until it is confirmed', async () => {
+    backend.onPath('/rest/v1/rpc/admin_campaign_audience_count', () => json(57));
+    await open(CampaignsPage);
+    await fill();
+    await selectOption(audienceSelect(), 'driver');
+    await press(getButton(at('campaigns.send_now_btn')));
+    expect(created).toHaveLength(0);
+    expect(backend.calls('send-campaign')).toHaveLength(0);
+    expect(dialog()!.textContent).toContain('hoy son 57 personas');
+    const count = backend.requests.find((r) => r.path.includes('admin_campaign_audience_count'))!;
+    expect(count.body).toEqual({ p_segment: 'new_users', p_audience: 'driver', p_city_id: null });
+
+    await press(getButton('Enviar a 57 personas'));
+    expect(created).toHaveLength(1);
+    expect(backend.calls('send-campaign')).toHaveLength(1);
+  });
+
+  it('going back keeps the form and sends nothing', async () => {
+    backend.onPath('/rest/v1/rpc/admin_campaign_audience_count', () => json(57));
+    await open(CampaignsPage);
+    await fill();
+    await press(getButton(at('campaigns.send_now_btn')));
+    await press(getButton(at('campaigns.confirm_back')));
+    expect(dialog()).toBeNull();
+    expect(getField(at('campaigns.placeholder_title')).value).toBe('Te extrañamos');
+    expect(created).toHaveLength(0);
+  });
+
+  describe('before migration 00735', () => {
+    beforeEach(() => {
+      backend.onPath('/rest/v1/rpc/admin_campaign_audience_count', () =>
+        json({ code: 'PGRST202', message: 'Could not find the function', details: null, hint: null }, { status: 404 }),
+      );
+      backend.onPath('/rest/v1/rpc/admin_segment_users', () => json([{ id: 'u-1', total_count: 862 }]));
+    });
+
+    it('passengers are counted with the Segments RPC', async () => {
+      await open(CampaignsPage);
+      await fill();
+      await press(getButton(at('campaigns.send_now_btn')));
+      expect(dialog()!.textContent).toContain('hoy son 862 personas');
+    });
+
+    it('drivers cannot be counted: it says so and still asks', async () => {
+      await open(CampaignsPage);
+      await fill();
+      await selectOption(audienceSelect(), 'driver');
+      await press(getButton(at('campaigns.send_now_btn')));
+      expect(dialog()!.textContent).toContain(at('audience_confirm.unknown'));
+      expect(created).toHaveLength(0);
+      await press(getButton(at('audience_confirm.send')));
+      expect(created).toHaveLength(1);
+    });
+  });
+});
+
+describe('WhatsApp group invitation', () => {
+  it('says how many approved drivers get it, and asks in the page', async () => {
+    backend.onPath('/rest/v1/platform_config', () =>
+      json([{ key: 'driver_whatsapp_group_url', value: 'https://chat.whatsapp.com/abc' }]),
+    );
+    backend.onPath('/rest/v1/driver_profiles', () => json([{ user_id: 'd-1' }, { user_id: 'd-2' }, { user_id: 'd-3' }]));
+    await open(PlatformConfigPage);
+    await press(getButton(at('platform_config.whatsapp_invite_button')));
+    expect(dialog()!.textContent).toContain('3 personas');
+    expect(backend.calls('send-push')).toHaveLength(0);
+    await press(getButton('Enviar a 3 personas'));
+    expect(backend.calls('send-push')).toHaveLength(1);
+  });
+});

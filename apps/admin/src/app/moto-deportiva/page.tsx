@@ -487,7 +487,8 @@ export default function MotoDeportivaPage() {
               })
             : t('moto_deportiva.activate_message', {
                 defaultValue:
-                  'Se podrá pedir mientras el piloto esté conectado. Si hay un piloto en línea, se avisará a las personas suscritas.',
+                  'Se podrá pedir mientras el piloto esté conectado. Si hay un piloto en línea, se avisará a las personas suscritas ({{n}}).',
+                n: subscribers?.length ?? 0,
               })
         }
         confirmLabel={active ? t('moto_deportiva.deactivate', { defaultValue: 'Desactivar' }) : t('moto_deportiva.activate', { defaultValue: 'Activar' })}
@@ -512,7 +513,8 @@ export default function MotoDeportivaPage() {
               })
             : t('moto_deportiva.show_card_message', {
                 defaultValue:
-                  'La tarjeta vuelve a aparecer en la app y en la web. Si el piloto está disponible, se avisará a las personas suscritas.',
+                  'La tarjeta vuelve a aparecer en la app y en la web. Si el piloto está disponible, se avisará a las personas suscritas ({{n}}).',
+                n: subscribers?.length ?? 0,
               })
         }
         confirmLabel={

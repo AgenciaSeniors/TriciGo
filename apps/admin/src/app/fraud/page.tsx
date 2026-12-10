@@ -205,9 +205,8 @@ export default function FraudAlertsPage() {
         rowActions={can('moderation.act') ? [
           {
             label: t('fraud.resolve', { defaultValue: 'Resolver' }),
-            onClick: (a) => {
-              if (!a.resolved) setResolveModalId(a.id);
-            },
+            visible: (a) => !a.resolved,
+            onClick: (a) => setResolveModalId(a.id),
           },
         ] : undefined}
       />

@@ -231,19 +231,15 @@ export default function IncidentsPage() {
         rowActions={canAct ? [
           {
             label: t('incidents.action_investigate', { defaultValue: 'Investigar' }),
-            onClick: (i) => {
-              if (i.status === 'open') {
-                void advanceStatus(i, 'investigating', t('incidents.toast_now_investigating', { defaultValue: 'Incidente pasado a investigación' }));
-              }
-            },
+            visible: (i) => i.status === 'open',
+            onClick: (i) =>
+              void advanceStatus(i, 'investigating', t('incidents.toast_now_investigating', { defaultValue: 'Incidente pasado a investigación' })),
           },
           {
             label: t('incidents.action_resolve', { defaultValue: 'Resolver' }),
-            onClick: (i) => {
-              if (i.status === 'investigating') {
-                void advanceStatus(i, 'resolved', t('incidents.toast_resolved', { defaultValue: 'Incidente resuelto' }));
-              }
-            },
+            visible: (i) => i.status === 'investigating',
+            onClick: (i) =>
+              void advanceStatus(i, 'resolved', t('incidents.toast_resolved', { defaultValue: 'Incidente resuelto' })),
           },
         ] : undefined}
         pagination={{ page, pageSize: PAGE_SIZE, hasMore: incidents.length === PAGE_SIZE }}

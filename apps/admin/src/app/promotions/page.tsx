@@ -9,6 +9,7 @@ import { getErrorMessage } from '@tricigo/utils';
 import { havanaLocalToUtcIso, utcIsoToHavanaLocal } from '@tricigo/utils/date';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { NotifyAllModal } from '@/components/ui/NotifyAllModal';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
 import { formatAdminDate } from '@/lib/formatDate';
 import { usePanelCan } from '@/lib/usePanelCan';
@@ -43,7 +44,7 @@ const emptyForm: FormState = {
   title_es: '',
   body_es: '',
   image_url: '',
-  notify_on_publish: true,
+  notify_on_publish: false,
   first_ride_only: false,
   is_public: true,
   grant_only: false,
@@ -80,6 +81,15 @@ function announcePromotionsChanged() {
   window.dispatchEvent(new Event('tricigo:promotions-changed'));
 }
 
+/**
+ * A push to everyone only makes sense for a promotion everyone can use now. A private code
+ * (influencer, partner, apology coupon) must never be broadcast.
+ */
+function canAnnounce(p: Promotion): boolean {
+  if (!p.is_active || p.is_public === false || p.grant_only) return false;
+  return !p.valid_until || new Date(p.valid_until) > new Date();
+}
+
 export default function PromotionsAdminPage() {
   const { t } = useTranslation('admin');
   const { showToast } = useToast();
@@ -93,8 +103,7 @@ export default function PromotionsAdminPage() {
   const [form, setForm] = useState<FormState>({ ...emptyForm });
   const [sort, setSort] = useState<SortState | null>({ columnId: 'created_at', direction: 'desc' });
   const [deleteModalId, setDeleteModalId] = useState<string | null>(null);
-  const [notifyTarget, setNotifyTarget] = useState<Promotion | null>(null);
-  const [notifying, setNotifying] = useState(false);
+  const [notifyTarget, setNotifyTarget] = useState<{ item: Promotion; justPublished: boolean } | null>(null);
   // 00666: marketing runs promotions like an admin (create active, activate, pause, edit live,
   // notify). The server still refuses deleting a used one (promo_delete_blocked), and its Spanish
   // message reaches the toast through getErrorMessage. The pending-approval count stays admin-only:
@@ -148,33 +157,12 @@ export default function PromotionsAdminPage() {
     setShowForm(false);
   };
 
-  // Fire the "notify on publish" push exactly once — only when the promo
-  // is active, opted in, and not yet notified. Manual "Notificar ahora"
-  // (handleNotify) handles re-sends and also stamps notified_at, so the
-  // two paths can't double-fire.
-  const maybeNotifyOnPublish = useCallback(async (p: Promotion) => {
-    // A private code (influencer / partner) must never be broadcast — the
-    // whole point is that only the people the influencer reaches have it.
-    if (p.is_public === false) return;
-    if (!p.is_active || !p.notify_on_publish || p.notified_at) return;
-    try {
-      const { targeted } = await notificationService.broadcastToActiveUsers({
-        title: p.title_es || p.code,
-        body: p.body_es ?? '',
-        contentType: 'promo',
-        contentId: p.id,
-      });
-      await promotionService.update(p.id, { notified_at: new Date().toISOString() });
-      showToast('success', t('promotions.toast_auto_notified', {
-        defaultValue: 'Publicada y notificada a {{count}} usuarios',
-        count: targeted,
-      }));
-    } catch {
-      showToast('error', t('promotions.auto_notify_error', {
-        defaultValue: 'Guardada, pero no se pudo enviar la notificación.',
-      }));
-    }
-  }, [showToast, t]);
+  // "Notificar al publicar" does not send by itself: activating opens the same confirmation as
+  // "Notificar ahora", with how many people it reaches.
+  const offerNotifyOnPublish = useCallback((p: Promotion) => {
+    if (!canAnnounce(p) || !p.notify_on_publish || p.notified_at) return;
+    setNotifyTarget({ item: p, justPublished: true });
+  }, []);
 
   /**
    * Reject the input combinations that silently produced a dead code.
@@ -263,7 +251,7 @@ export default function PromotionsAdminPage() {
         await promotionService.update(editingId, payload);
         showToast('success', t('promotions.toast_updated', { defaultValue: 'Promoción actualizada' }));
         const prev = items.find((i) => i.id === editingId);
-        await maybeNotifyOnPublish({
+        offerNotifyOnPublish({
           ...(prev as Promotion),
           ...payload,
           id: editingId,
@@ -279,13 +267,13 @@ export default function PromotionsAdminPage() {
         });
         if (payload.is_active && !created.is_active) {
           // A server still on 00642 saves marketing's promotions switched off, without an error.
-          // Say so, and send no publish push: maybeNotifyOnPublish skips an inactive promotion.
+          // Say so, and send no publish push: offerNotifyOnPublish skips an inactive promotion.
           showToast('warning', t('promotions.toast_saved_inactive', {
             defaultValue: 'Promoción guardada, pero quedó apagada. Un administrador tiene que activarla.',
           }), 8000);
         } else {
           showToast('success', t('promotions.toast_created', { defaultValue: 'Promoción creada' }));
-          await maybeNotifyOnPublish(created);
+          offerNotifyOnPublish(created);
         }
       }
       // A save can switch on a draft left pending before 00666: the Sidebar recounts its dot.
@@ -360,14 +348,6 @@ export default function PromotionsAdminPage() {
   };
 
   const handleNotify = async (p: Promotion) => {
-    if (p.is_public === false) {
-      showToast('error', t('promotions.notify_private_blocked', {
-        defaultValue: 'Es un código privado: no se difunde por push. Márcalo como público si quieres anunciarlo.',
-      }));
-      setNotifyTarget(null);
-      return;
-    }
-    setNotifying(true);
     try {
       const { targeted } = await notificationService.broadcastToActiveUsers({
         title: p.title_es || p.code,
@@ -375,9 +355,11 @@ export default function PromotionsAdminPage() {
         contentType: 'promo',
         contentId: p.id,
       });
-      // Stamp notified_at so the auto "notify on publish" path won't
-      // double-fire a promo that was already manually notified.
-      await promotionService.update(p.id, { notified_at: new Date().toISOString() });
+      // Stamp notified_at so publishing again does not offer it. The push already went out: a failed
+      // stamp must not show as a failed send, which would invite sending it twice.
+      await promotionService.update(p.id, { notified_at: new Date().toISOString() }).catch((err: unknown) => {
+        console.warn('[notify] could not stamp notified_at:', getErrorMessage(err));
+      });
       showToast(
         'success',
         targeted > 0
@@ -397,8 +379,6 @@ export default function PromotionsAdminPage() {
           ? err.message
           : t('promotions.notify_error', { defaultValue: 'No pudimos enviar la notificación.' }),
       );
-    } finally {
-      setNotifying(false);
     }
   };
 
@@ -417,8 +397,8 @@ export default function PromotionsAdminPage() {
         await promotionService.approve(p.id, p.revision ?? 0);
         announcePromotionsChanged();
         showToast('success', t('promotions.toast_activated', { defaultValue: 'Promoción activada' }));
-        // Activating (was inactive) is a "publish" event → maybe auto-notify.
-        await maybeNotifyOnPublish({ ...p, is_active: true });
+        // Activating (was inactive) is a "publish" event → maybe offer the push.
+        offerNotifyOnPublish({ ...p, is_active: true });
       }
       await loadItems();
     } catch (err) {
@@ -431,7 +411,7 @@ export default function PromotionsAdminPage() {
       }
       showToast('error', getErrorMessage(err));
     }
-  }, [showToast, t, maybeNotifyOnPublish, loadItems]);
+  }, [showToast, t, offerNotifyOnPublish, loadItems]);
 
   const sortedItems = useMemo(() => {
     if (!sort) return items;
@@ -786,7 +766,7 @@ export default function PromotionsAdminPage() {
                   className="h-4 w-4 rounded border-line disabled:opacity-50"
                 />
                 {form.is_public
-                  ? t('promotions.notify_on_publish_help', { defaultValue: 'Envía un push a todos al activarla (una sola vez)' })
+                  ? t('promotions.notify_on_publish_help', { defaultValue: 'Al activarla te dice a cuántas personas llega y te pide confirmar' })
                   : t('promotions.notify_disabled_private', { defaultValue: 'No disponible para códigos privados' })}
               </label>
             </Field>
@@ -835,12 +815,19 @@ export default function PromotionsAdminPage() {
         rowActions={canWrite ? [
           { label: t('promotions.action_edit', { defaultValue: 'Editar' }), onClick: (p) => handleEdit(p) },
           {
-            label: t('promotions.action_toggle', { defaultValue: 'Activar/Desactivar' }),
+            label: t('promotions.action_activate', { defaultValue: 'Activar' }),
+            visible: (p) => !p.is_active,
+            onClick: (p) => void handleToggleActive(p),
+          },
+          {
+            label: t('promotions.action_deactivate', { defaultValue: 'Desactivar' }),
+            visible: (p) => p.is_active,
             onClick: (p) => void handleToggleActive(p),
           },
           {
             label: t('promotions.action_notify', { defaultValue: 'Notificar ahora' }),
-            onClick: (p) => setNotifyTarget(p),
+            visible: canAnnounce,
+            onClick: (p) => setNotifyTarget({ item: p, justPublished: false }),
           },
           {
             label: t('promotions.action_delete', { defaultValue: 'Eliminar' }),
@@ -864,32 +851,18 @@ export default function PromotionsAdminPage() {
         onCancel={() => setDeleteModalId(null)}
       />
 
-      <AdminConfirmModal
-        open={!!notifyTarget}
-        title={t('promotions.notify_title', { defaultValue: 'Enviar notificación push' })}
-        message={
-          notifyTarget
-            ? t('promotions.notify_confirm', {
-                defaultValue:
-                  'Se enviará una notificación a todos los usuarios activos en los últimos 30 días con notificaciones habilitadas.\n\nTítulo: "{{title}}"\nCuerpo: "{{body}}"',
-                title: notifyTarget.title_es || notifyTarget.code,
-                body: notifyTarget.body_es ?? '(sin cuerpo)',
-              })
-            : ''
-        }
-        confirmLabel={
-          notifying
-            ? t('promotions.notifying', { defaultValue: 'Enviando…' })
-            : t('promotions.notify_confirm_btn', { defaultValue: 'Enviar' })
-        }
-        onConfirm={async () => {
-          if (notifyTarget && !notifying) {
-            await handleNotify(notifyTarget);
+      <NotifyAllModal
+        notice={
+          notifyTarget && {
+            title: notifyTarget.item.title_es || notifyTarget.item.code,
+            body: notifyTarget.item.body_es,
           }
+        }
+        justPublished={notifyTarget?.justPublished ?? false}
+        onConfirm={async () => {
+          if (notifyTarget) await handleNotify(notifyTarget.item);
         }}
-        onCancel={() => {
-          if (!notifying) setNotifyTarget(null);
-        }}
+        onCancel={() => setNotifyTarget(null)}
       />
     </div>
   );

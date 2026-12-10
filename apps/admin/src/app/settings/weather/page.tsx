@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { adminService } from '@tricigo/api/services/admin';
 import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
+import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
 import { cubaTimeZone } from '@tricigo/utils';
 
@@ -37,6 +38,9 @@ export default function WeatherPage() {
   const [enabled, setEnabled] = useState<boolean>(true);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  // The value the dialog offers to set, fixed when it opens: the page refreshes itself every 30 s.
+  const [pendingEnabled, setPendingEnabled] = useState<boolean | null>(null);
+  const closeConfirm = useCallback(() => setPendingEnabled(null), []);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(true);
 
@@ -63,11 +67,12 @@ export default function WeatherPage() {
     return () => clearInterval(interval);
   }, [autoRefresh, refresh]);
 
-  async function toggleEnabled() {
+  async function applyEnabled(next: boolean) {
+    setPendingEnabled(null);
     setSaving(true);
     try {
-      await adminService.updatePlatformConfig('weather_surge_enabled', String(!enabled));
-      setEnabled(!enabled);
+      await adminService.updatePlatformConfig('weather_surge_enabled', String(next));
+      setEnabled(next);
       showToast('success', t('platform_config.saved', { defaultValue: 'Guardado' }));
       await refresh();
     } catch {
@@ -156,7 +161,7 @@ export default function WeatherPage() {
             </p>
           </div>
           <button
-            onClick={toggleEnabled}
+            onClick={() => setPendingEnabled(!enabled)}
             disabled={saving || !isSuperAdmin}
             title={!isSuperAdmin ? t('platform_config.requires_super_admin', { defaultValue: 'Solo super_admin puede cambiar esto' }) : undefined}
             className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
@@ -169,6 +174,33 @@ export default function WeatherPage() {
           </button>
         </div>
       </div>
+
+      <AdminConfirmModal
+        open={pendingEnabled !== null}
+        title={
+          pendingEnabled
+            ? t('weather.enable_title', { defaultValue: 'Activar el recargo por mal tiempo' })
+            : t('weather.disable_title', { defaultValue: 'Desactivar el recargo por mal tiempo' })
+        }
+        message={
+          pendingEnabled
+            ? t('weather.enable_confirm', {
+                defaultValue: 'Los viajes nuevos de todo el país van a costar más cuando haya mal tiempo. El recargo empieza con el próximo chequeo del clima, en 15 minutos como máximo.',
+              })
+            : t('weather.disable_confirm', {
+                defaultValue: 'Los viajes nuevos dejan de tener recargo en todo el país, aunque haya mal tiempo. Los viajes ya pedidos conservan su precio.',
+              })
+        }
+        confirmLabel={
+          pendingEnabled ? t('weather.enable', { defaultValue: 'Activar' }) : t('weather.disable', { defaultValue: 'Desactivar' })
+        }
+        cancelLabel={t('common.cancel')}
+        variant="warning"
+        onConfirm={async () => {
+          if (pendingEnabled !== null) await applyEnabled(pendingEnabled);
+        }}
+        onCancel={closeConfirm}
+      />
 
       {/* Tuning note */}
       <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-4">

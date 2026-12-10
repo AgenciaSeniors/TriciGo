@@ -3261,6 +3261,16 @@ Marketing pidió mandar mensajes a tres grupos de pasajeros sin pasarles listas 
 - **Orden de despliegue:** aplicar la 00707 antes del merge. Sin ella, Segmentos muestra "Los segmentos todavía no están disponibles" (`SEGMENTS_UNAVAILABLE`, por `PGRST202`) y una campaña de un segmento nuevo falla en el CHECK (23514).
 - **Estado: aplicada en prod el 2026-11-27** por MCP (`20261127195742`), dentro de un `DO` que solo ejecutaba el texto si tenía el md5 del archivo (`bbef39b2…`). El repositorio ahora es privado, así que el atajo de bajarlo de `raw.githubusercontent.com` con `net.http_get` ya no sirve (404): el texto va dentro del bloque. Verificado por objeto: `_campaign_segment_user_ids` `40a0f382…/3322`, `campaign_recipient_ids` `c52ed1a4…/444`, `admin_segment_counts` `f2b318fa…/628`, `admin_segment_users` `2e5b64ed…/1509`, sin `\r`, con los permisos de los asserts. Probado después en un bloque revertido: 1.862, 85 y 8 destinatarios; la exportación en dos páginas (1.000 + 862); un pasajero y un operador reciben 42501; por HTTP, `anon` recibe `permission denied`.
 
+### Envíos masivos del panel: cuentan y piden confirmar (TG-140, 00735)
+
+Ningún envío a muchas personas sale con un solo clic. Todos pasan por `AudienceConfirmModal` (`apps/admin/src/components/ui/`), que al abrirse cuenta a cuántas personas llega, lo dice y recién ahí deja enviar. Un envío masivo nuevo del panel usa ese diálogo.
+
+- **El conteo usa la misma lista que el envío:** `notificationService.countActiveUsers()` para blog, promociones y anuncios (`NotifyAllModal`), `countAdminPush(grupo)` para Notificaciones y `campaignService.audienceCount()` para Campañas, que llama a `admin_campaign_audience_count` (00735, admin o marketing). Sin la 00735 los pasajeros se cuentan con `admin_segment_users`, y de los conductores el diálogo dice que no pudo calcularlo. Si el conteo falla, se puede enviar igual; si da 0, no (salvo una campaña programada).
+- **"Notificar al publicar" ya no envía solo:** al publicar o activar abre el diálogo. Viene desmarcado en lo nuevo, pero los borradores viejos lo tienen marcado en la base.
+- **"Notificar ahora" aparece solo** en posts publicados, promociones activas, públicas y vigentes, y anuncios activos y vigentes.
+- **Las acciones de fila siguen el estado** con `visible` de `DataTable`, un verbo por botón. No esconder el estado dentro del `onClick`: deja un botón que no hace nada.
+- Ensayo: `supabase/tests/00735/run.sh`. Pruebas: `massSends.screen.test.tsx` y `riskyActions.screen.test.tsx`.
+
 ### Resumen diario del equipo (00656)
 
 Cada mañana, cada cuenta con rol de panel (super_admin, admin, marketing) recibe un correo con los números del día anterior: viajes, altas, desgloses por municipio, vehículo y franja, marketing y, solo para super_admin y admin, dinero y pendientes. La versión de marketing no trae esos dos bloques (no van ocultos: no están). Diseño: `docs/superpowers/specs/2026-10-11-team-daily-digest-design.md`. Ensayo: `supabase/tests/00656/run.sh` (con `none`, 3 pasan y 48 fallan: solo los chequeos del andamio; con la migración, aplicada dos veces, 72/72, incluidas una copia CRLF, 6 pruebas negativas de los autochequeos y 14 mutaciones que quitan cada filtro de los números y exigen que cambien). Las dos Edge Functions, los helpers y la plantilla tienen 62 tests en vitest.

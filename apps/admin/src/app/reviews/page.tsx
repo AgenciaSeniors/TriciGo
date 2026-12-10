@@ -463,13 +463,27 @@ export default function ReviewsPage() {
         onPaginationChange={(next) => setPage(next.page)}
         rowActions={canAct || canFeature ? [
           ...(canAct ? [{
-            label: t('reviews.action_toggle_visibility', { defaultValue: 'Mostrar/Ocultar' }),
+            label: t('reviews.action_hide', { defaultValue: 'Ocultar' }),
+            visible: (r: ReviewRow) => r.is_visible,
+            onClick: (r: ReviewRow) => {
+              if (actionLoading !== r.id) void handleToggleVisibility(r);
+            },
+          }, {
+            label: t('reviews.action_show', { defaultValue: 'Mostrar' }),
+            visible: (r: ReviewRow) => !r.is_visible,
             onClick: (r: ReviewRow) => {
               if (actionLoading !== r.id) void handleToggleVisibility(r);
             },
           }] : []),
           ...(canFeature ? [{
-            label: t('reviews.action_toggle_featured', { defaultValue: 'Destacar' }),
+            label: t('reviews.action_feature', { defaultValue: 'Destacar' }),
+            visible: (r: ReviewRow) => !r.is_featured,
+            onClick: (r: ReviewRow) => {
+              if (actionLoading !== r.id) void handleToggleFeatured(r);
+            },
+          }, {
+            label: t('reviews.action_unfeature', { defaultValue: 'Quitar de destacadas' }),
+            visible: (r: ReviewRow) => !!r.is_featured,
             onClick: (r: ReviewRow) => {
               if (actionLoading !== r.id) void handleToggleFeatured(r);
             },
