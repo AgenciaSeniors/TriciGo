@@ -42,7 +42,7 @@ vi.mock('@tricigo/api', async (importOriginal) => {
 });
 
 import { TripCompleteView } from '@/components/trip/TripCompleteView';
-import { useDriverRideActions, useDriverRideInit } from '@/hooks/useDriverRide';
+import { __forgetTripNotices, useDriverRideActions, useDriverRideInit } from '@/hooks/useDriverRide';
 import { useFinishRide } from '@/hooks/useFinishRide';
 import { __resetStatusTransitionBuffer } from '@/services/statusTransitionBuffer';
 import { __resetPendingTripStep } from '@/services/pendingTripStep';
@@ -149,6 +149,7 @@ async function reopen(screen: { unmount: () => Promise<void> }, who: () => void 
   useDriverStore.getState().reset();
   useDriverRideStore.getState().reset();
   useDriverRideStore.setState(useDriverRideStore.getInitialState(), true);
+  __forgetTripNotices();
   lastSeen = null;
   who();
   const next = await renderScreen(App);
@@ -193,6 +194,7 @@ beforeEach(async () => {
   backend = installFakeSupabase();
   await backend.signIn({ id: USER_ID, phone: '+5355550199' });
   __resetStatusTransitionBuffer();
+  __forgetTripNotices();
   __resetVersionedRpcs();
   await __resetPendingTripStep();
   useDriverRideStore.setState(useDriverRideStore.getInitialState(), true);

@@ -225,6 +225,13 @@ function clearAcceptAttempt(rideId: string): void {
 /** Earlier charged trips already said with another trip on screen, in this run of the app. */
 const toldChargeIds = new Set<string>();
 
+/** Test seam: forget which notices were said, as a process that dies does. */
+export function __forgetTripNotices(): void {
+  toldChargeIds.clear();
+  lastAssignedNoticeAt = 0;
+  activeTripBaseline = null;
+}
+
 /** This driver's trip, charged: completed, or completed and then disputed by the passenger before he saw it. */
 function isChargedTo(row: Ride, driverId: string): boolean {
   return row.driver_id === driverId && (row.status === 'completed' || (row.status === 'disputed' && !!row.completed_at));
