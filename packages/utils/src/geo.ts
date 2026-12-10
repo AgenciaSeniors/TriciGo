@@ -2088,9 +2088,9 @@ interface AddressParts {
 }
 
 /** A street word that starts a street name. */
-const STREET_START = /^(?:calle|avenida|ave|av|calzada|callejon|paseo|carretera|autopista|boulevard|bulevar|blvd|camino|sendero|pasaje|linea|malecon|via)(?![a-z])/;
+const STREET_START = /^(?:calle|avenida|avda|ave|av|calzada|calz|callejon|cjon|carr|paseo|carretera|autopista|boulevard|bulevar|blvd|camino|sendero|pasaje|linea|malecon|via)(?![a-z])/;
 /** Words that need a name after them: the digits of "Calle 23" are the name, those of "Malecón 663" a house. */
-const STREET_WORD_ALONE = /^(?:calle|avenida|ave|av|callejon|carretera|autopista|boulevard|bulevar|blvd|camino|sendero|pasaje|via|km|kilometro|avenue|street)\.?$/;
+const STREET_WORD_ALONE = /^(?:calle|avenida|avda|ave|av|callejon|cjon|carr|carretera|autopista|boulevard|bulevar|blvd|camino|sendero|pasaje|via|km|kilometro|avenue|street)\.?$/;
 /** A marked house number: "#402", "No. 402", "Nº 402", "Núm. 402". */
 const MARKED_NUMBER = /\s*(?:#|\b(?:no|nro|num(?:ero)?)[.º°]*|\bn[.º°]+)\s*(\d{1,5}[a-z]?)(?![a-z\d])/;
 /** An unmarked one at the end: "Neptuno 556", "Avenida 51 12207". */
@@ -3944,10 +3944,9 @@ export function isSameSearchPlace(a: SearchPlaceLike, b: SearchPlaceLike): boole
   const nameA = a.place_name ?? a.address ?? '';
   const nameB = b.place_name ?? b.address ?? '';
   if (namesOnlyAPoint(nameA) && namesOnlyAPoint(nameB)) return meters <= SAME_POINT_RADIUS_M;
-  if (!mayNameSamePlace(nameA, nameB)) return false;
   const overlap = tokenOverlapRatio(nameA, nameB);
-  if (meters <= COORD_DEDUP_RADIUS_M && overlap >= 0.3) return true;
-  return overlap >= NAME_DEDUP_THRESHOLD && meters <= 5000;
+  const alike = (meters <= COORD_DEDUP_RADIUS_M && overlap >= 0.3) || (meters <= 5000 && overlap >= NAME_DEDUP_THRESHOLD);
+  return alike && mayNameSamePlace(nameA, nameB);
 }
 
 /**

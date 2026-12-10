@@ -301,6 +301,8 @@ describe('mergeNearbyAddressRows (TG-105: one corner appears once)', () => {
       ['Hotel Nacional, La Habana', 'Hotel Capri, La Habana'],
       ['Cerca de Vedado', 'Vedado'],
       ['No. 12204, Avenida 51', 'No. 12206, Avenida 51'],
+      ['Avda. 51', 'Avda. 53'],
+      ['Calle 23 #100 altos', 'Calle 23 #100 bajos'],
       ['Avenida 5ta e/ 18 y 20 #3038', 'Avenida 5ta e/ 18 y 20 #3040'],
     ] as const) {
       const rows = [row(a, 23.13, -82.39), row(b, 23.13, -82.39)];
@@ -322,6 +324,8 @@ describe('mergeNearbyAddressRows (TG-105: one corner appears once)', () => {
       ['Calzada del Cerro', 'Calzada de Cerro, La Habana'],
       ['San Rafael, La Habana', 'San Rafael, Centro Habana'],
       ['No. 12204, Avenida 51', 'Avenida 51 #12204, Marianao'],
+      ['Avda. 51 #12204', 'C. 51 No. 12204, Marianao'],
+      ['Cjón. del Aguacate #173', '173 Callejón del Aguacate, Camagüey'],
       ['5ta e/ 18 y 20 #3038', 'Avenida 5ta No. 3038 e/ 18 y 20'],
     ] as const) {
       const rows = [row(a, 23.13, -82.39), row(b, 23.1301, -82.39)];

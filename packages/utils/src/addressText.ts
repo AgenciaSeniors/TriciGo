@@ -422,7 +422,7 @@ export function addressLostItsStreet(raw: string | null | undefined): boolean {
 
 // ─── Street identity ─────────────────────────────────────────
 
-const LEADING_STREET_TYPE = /^(?:calle|avenida|ave\.?|av\.?|calzada|callej[oó]n|paseo|carretera|autopista|boulevard|bulevar|blvd\.?|camino|sendero|pasaje)\s+/i;
+const LEADING_STREET_TYPE = /^(?:calle|avenida|avda\.?|ave\.?|av\.?|calzada|calz\.?|callej[oó]n|cj[oó]n\.?|carr\.?|paseo|carretera|autopista|boulevard|bulevar|blvd\.?|camino|sendero|pasaje)\s+/i;
 
 function streetKey(name: string): string {
   return collapseSpaces(stripAccents(name.toLowerCase()).replace(LEADING_STREET_TYPE, '').replace(/[.]/g, ''));

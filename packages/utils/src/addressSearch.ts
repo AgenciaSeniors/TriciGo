@@ -714,7 +714,7 @@ export function isRepeatedSearchRow(a: SearchRowLike, b: SearchRowLike): boolean
   if (isSameSearchPlace(a, b)) return true;
   const nameA = a.place_name || a.address;
   const nameB = b.place_name || b.address;
-  return mayNameSamePlace(nameA, nameB) && (fuzzyMatch(nameA, nameB, 0.25) || fuzzyMatch(nameB, nameA, 0.25));
+  return (fuzzyMatch(nameA, nameB, 0.25) || fuzzyMatch(nameB, nameA, 0.25)) && mayNameSamePlace(nameA, nameB);
 }
 
 // ─── Stored addresses ────────────────────────────────────────
