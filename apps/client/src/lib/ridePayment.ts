@@ -1,0 +1,179 @@
+// ============================================================
+// What the rider pays, how, and whether the figure is final (TG-109).
+//
+// In a cash ride the money goes from hand to hand, so the rider app has to say
+// the figure and the method from the search to the arrival, and say only what
+// it knows at the end.
+//
+// When the figure is final: complete_ride_and_pay writes final_fare_cup in the
+// same UPDATE that marks the ride completed, and nothing before that fixes it.
+// Until then the fare can still change:
+//   - the wait at the pickup is charged only at completion (calculate_wait_charge),
+//     so a driver who waited past the free minutes adds to the fare;
+//   - a stop added during the trip raises the estimate (recalc trigger, 00386);
+//   - the rider's own raise while searching (00708) and support's change of
+//     vehicle type (00628) change it before pickup;
+//   - a ride without an estimate snapshot is charged from the trail (legacy path);
+//   - on a TriciCoin or mixed ride the wallet pays only what it holds and the
+//     rest goes to cash (00637), and an unanswered "Ya terminé" can be charged
+//     in cash (00697).
+// So every figure before completion is an estimate, and the screens say so.
+// ============================================================
+
+import {
+  completedSplitBreakdown,
+  formatCUP,
+  formatTRC,
+  riderChargedTotal,
+  riderChargedTotalTrc,
+  riderExpectedFareCup,
+  riderExpectedFareTrc,
+  splitAmountTrc,
+} from '@tricigo/utils';
+
+/** Where the ride is, for the payment line: before the destination, at it, or closed. */
+export type RidePaymentPhase = 'before' | 'arrived' | 'closed';
+
+/** How the rider pays: in cash, from the TriciCoin balance, both, or the company pays. */
+export type RidePaymentKind = 'cash' | 'tricicoin' | 'mixed' | 'corporate';
+
+export interface RidePaymentView {
+  phase: RidePaymentPhase;
+  kind: RidePaymentKind;
+  /** True only once the server fixed the amounts (final_fare_cup on a closed ride). */
+  fixed: boolean;
+  /** What the rider hands the driver in cash, in CUP. */
+  cashCup: number;
+  /** What comes off the rider's TriciCoin balance (1 TriciCoin = 1 CUP). */
+  walletTrc: number;
+  /** What the company pays, in CUP. */
+  companyCup: number;
+}
+
+/** The ride columns the payment line reads. Loose, so tests and partial rows fit. */
+export interface RidePaymentInput {
+  status: string;
+  payment_method?: string | null;
+  estimated_fare_cup?: number | null;
+  estimated_fare_trc?: number | null;
+  final_fare_cup?: number | null;
+  final_fare_trc?: number | null;
+  discount_amount_cup?: number | null;
+  tip_amount?: number | null;
+  wallet_ratio?: number | null;
+  wallet_amount_cup?: number | null;
+  cash_amount_cup?: number | null;
+  is_split?: boolean | null;
+}
+
+/** The split rows the payment line reads (RideSplit). */
+export interface RidePaymentSplit {
+  id: string;
+  share_pct: number | string;
+  amount_trc?: number | null;
+  payment_status?: string | null;
+  accepted_at?: string | null;
+}
+
+const BEFORE: ReadonlySet<string> = new Set([
+  'searching',
+  'accepted',
+  'driver_en_route',
+  'arrived_at_pickup',
+  'in_progress',
+]);
+
+/** The payment line's phase for a ride status, or null for a status it does not cover. */
+export function ridePaymentPhase(status: string | null | undefined): RidePaymentPhase | null {
+  if (!status) return null;
+  if (BEFORE.has(status)) return 'before';
+  if (status === 'arrived_at_destination') return 'arrived';
+  if (status === 'completed' || status === 'disputed') return 'closed';
+  return null;
+}
+
+const KINDS: ReadonlySet<string> = new Set(['cash', 'tricicoin', 'mixed', 'corporate']);
+
+function whole(n: number | null | undefined): number {
+  const value = Number(n);
+  return Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
+}
+
+/** An invite the server charges: complete_ride_and_pay reads only accepted splits. */
+function isCharged(split: RidePaymentSplit): boolean {
+  return split.accepted_at != null || split.payment_status === 'paid';
+}
+
+/**
+ * What the rider pays for this ride, how, and whether it is final, or null when
+ * the line has nothing true to say (a canceled ride, an unknown method, no fare).
+ *
+ * `splits` are the ride's fare splits (only a TriciCoin ride has them): the
+ * rider then pays their own part, as the server charges it.
+ */
+export function ridePaymentView(
+  ride: RidePaymentInput,
+  splits: ReadonlyArray<RidePaymentSplit> = [],
+): RidePaymentView | null {
+  const phase = ridePaymentPhase(ride.status);
+  const method = ride.payment_method ?? '';
+  if (!phase || !KINDS.has(method)) return null;
+  const fixed = phase === 'closed' && ride.final_fare_cup != null;
+  const view = (kind: RidePaymentKind, cashCup: number, walletTrc: number, companyCup = 0): RidePaymentView => ({
+    phase,
+    kind,
+    fixed,
+    cashCup: whole(cashCup),
+    walletTrc: whole(walletTrc),
+    companyCup: whole(companyCup),
+  });
+  const fareCup = riderExpectedFareCup(ride);
+  const fareTrc = riderExpectedFareTrc(ride) ?? fareCup;
+  if (!fixed && fareCup <= 0) return null;
+
+  if (method === 'corporate') {
+    return view('corporate', 0, 0, fixed ? riderChargedTotal(ride) : fareCup);
+  }
+
+  const split = ride.is_split === true && splits.length > 0;
+  if (fixed && split) {
+    // As RideCompleteView's split card: the rider's own part, wallet and cash.
+    const { requester } = completedSplitBreakdown(fareTrc, ride.tip_amount ?? 0, splits, ride);
+    const kind: RidePaymentKind =
+      requester.cashTrc > 0 ? (requester.walletTrc > 0 ? 'mixed' : 'cash') : 'tricicoin';
+    return view(kind, requester.cashTrc, requester.walletTrc);
+  }
+
+  if (fixed) {
+    if (method === 'cash') return view('cash', riderChargedTotal(ride), 0);
+    if (method === 'mixed') {
+      // add_tip takes the tip from the wallet, so it is on the wallet's side.
+      return view('mixed', ride.cash_amount_cup ?? 0, whole(ride.wallet_amount_cup) + whole(ride.tip_amount));
+    }
+    return view('tricicoin', 0, riderChargedTotalTrc(ride) ?? riderChargedTotal(ride));
+  }
+
+  if (method === 'cash') return view('cash', fareCup, 0);
+  if (method === 'mixed') {
+    // complete_ride_and_pay: wallet = ROUND(fare × wallet_ratio), the rest in cash.
+    const ratio = Math.min(Math.max(Number(ride.wallet_ratio) || 0, 0), 1);
+    const wallet = Math.round(fareTrc * ratio);
+    return view('mixed', fareTrc - wallet, wallet);
+  }
+  // TriciCoin. With invitees who accepted, the rider pays the fare minus their parts.
+  const invitees = split
+    ? splits.filter(isCharged).reduce((sum, s) => sum + splitAmountTrc(whole(fareTrc), s.share_pct), 0)
+    : 0;
+  return view('tricicoin', 0, Math.max(whole(fareTrc) - invitees, 0));
+}
+
+/**
+ * The ride's fare as the rider expects it, in the unit the ride is paid in:
+ * TriciCoin for a TriciCoin ride, CUP otherwise. Not final before completion.
+ */
+export function riderFareText(ride: RidePaymentInput): string {
+  const trc = riderExpectedFareTrc(ride);
+  return ride.payment_method === 'tricicoin' && trc != null
+    ? formatTRC(trc)
+    : formatCUP(riderExpectedFareCup(ride));
+}
