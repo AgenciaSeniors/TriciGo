@@ -9,6 +9,7 @@
 
 import type { Ride } from '@tricigo/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -92,7 +93,8 @@ describe('the money on the trip screen', () => {
       expect(cell('cash')).toBe(`${tr('trip_payment.cash', D)}~${formatCUP(2600)}`);
       expect(cell('commission')).toBe(`${tr('trip_payment.commission', D)}~${formatCUP(390)}`);
       expect(cell('net')).toBe(`${tr('trip_payment.net', D)}~${formatCUP(2210)}`);
-      expect(screenText()).toContain(tr('trip_payment.note_cash', D));
+      // On the way, the figures alone: the notes come at the destination.
+      expect(screenText()).not.toContain(tr('trip_payment.note_cash', D));
       expect(screenText()).not.toContain(tr('trip.earned', D));
     });
   }
@@ -101,14 +103,20 @@ describe('the money on the trip screen', () => {
     await showTrip({ status: 'arrived_at_destination' });
     expect(cell('cash')).toBe(`${tr('trip_payment.cash', D).toUpperCase()}~${formatCUP(2600)}`);
     expect(cell('net')).toContain(`~${formatCUP(2210)}`);
+    expect(screenText()).toContain(tr('trip_payment.note_cash', D));
     expect(screenText()).toContain(tr('trip_payment.note_estimate', D));
   });
 
-  it('a TriciCoin ride: nothing to collect, and why', async () => {
+  it('a TriciCoin ride: nothing to collect, and at the destination why', async () => {
     await showTrip({ status: 'in_progress', payment_method: 'tricicoin' });
     expect(cell('cash')).toBe(`${tr('trip_payment.cash', D)}${formatCUP(0)}`);
+    expect(screenText()).not.toContain(tr('trip_payment.note_tricicoin', D));
+    await act(async () => {
+      useDriverRideStore.setState({ activeTrip: trip({ status: 'arrived_at_destination', payment_method: 'tricicoin' }) });
+    });
+    await waitFor(() => expect(screenText()).toContain(tr('trip_payment.note_tricicoin', D)));
+    expect(cell('cash')).toBe(`${tr('trip_payment.cash', D)}${formatCUP(0)}`);
     expect(cell('net')).toContain(`~${formatTRC(2210)}`);
-    expect(screenText()).toContain(tr('trip_payment.note_tricicoin', D));
   });
 
   it('a TriciCoin ride at the destination: what stays leads, not a cash amount of 0', async () => {
@@ -117,19 +125,19 @@ describe('the money on the trip screen', () => {
   });
 
   it('a mixed ride: the cash part, and the rest from the balance', async () => {
-    await showTrip({ status: 'in_progress', payment_method: 'mixed', wallet_ratio: 0.5 } as Partial<Ride>);
+    await showTrip({ status: 'arrived_at_destination', payment_method: 'mixed', wallet_ratio: 0.5 } as Partial<Ride>);
     expect(cell('cash')).toContain(`~${formatCUP(1300)}`);
     expect(screenText()).toContain(tr('trip_payment.note_mixed', { ...D, amount: `~${formatTRC(1300)}` }));
   });
 
   it('a company ride: nothing to collect', async () => {
-    await showTrip({ status: 'driver_en_route', payment_method: 'corporate', corporate_account_id: 'c0000000-0000-0000-0000-000000000001' } as Partial<Ride>);
+    await showTrip({ status: 'arrived_at_destination', payment_method: 'corporate', corporate_account_id: 'c0000000-0000-0000-0000-000000000001' } as Partial<Ride>);
     expect(cell('cash')).toBe(`${tr('trip_payment.cash', D)}${formatCUP(0)}`);
     expect(screenText()).toContain(tr('trip_payment.note_corporate', D));
   });
 
   it('a promo code: less cash, the same that stays, and what TriciGo adds', async () => {
-    await showTrip({ status: 'in_progress', discount_amount_cup: 650, promo_code_id: 'p1000000-0000-0000-0000-000000000001' });
+    await showTrip({ status: 'arrived_at_destination', discount_amount_cup: 650, promo_code_id: 'p1000000-0000-0000-0000-000000000001' });
     expect(cell('cash')).toContain(`~${formatCUP(1950)}`);
     expect(cell('net')).toContain(`~${formatCUP(2210)}`);
     expect(screenText()).toContain(tr('trip_payment.note_promo', { ...D, amount: `~${formatTRC(553)}` }));

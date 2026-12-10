@@ -998,11 +998,14 @@ export function DriverTripView() {
       </View>
 
       {/* TG-109: the money, in every step, right under the step: the cash to collect, the
-          commission and what stays. At the destination the cash leads. */}
+          commission and what stays. At the destination, where the money changes hands, the cash
+          leads and the notes say where it goes; on the way the three figures alone keep the
+          step's action in view. */}
       <DriverPaymentLine
         ride={activeTrip}
         commissionRate={commissionRate}
         lead={activeTrip.status === 'arrived_at_destination' ? 'auto' : undefined}
+        notes={activeTrip.status === 'arrived_at_destination'}
       />
 
       {/* Who am I picking up? Passenger identity + quick chat. Hidden until
