@@ -24,6 +24,8 @@
  *    end, and effect 2 starts only when nothing runs — so the banner guided to the
  *    pickup during the trip and, at the destination, rerouted back to it. The
  *    navigation's leg is compared too: a round trip's destination can be its pickup.
+ *    A route still being asked for counts the same: on a slow line the pickup one was on
+ *    its way when the trip began, and the destination one waited for it (cross-review).
  *
  * A navigation toward the allowed point that is already running when effect 1 or 2
  * would start one (the driver's «Guía») counts as that start: stopping it with
@@ -39,6 +41,8 @@ interface InAppNavigation {
   destination: GeoPoint | null;
   /** The leg the running navigation guides (null when not navigating). */
   leg: TripLeg | null;
+  /** Where the route being loaded goes, and its leg (null when none is). */
+  requested: { destination: GeoPoint; leg: TripLeg | null } | null;
   startNavigation: (
     target: GeoPoint,
     waypoints?: GeoPoint[],
@@ -85,13 +89,16 @@ export function useTripAutoNavigation({
   const navLeg = navigationLegFor(status);
   const allowedTarget =
     navLeg === 'pickup' ? pickupLocation : navLeg === 'dropoff' ? dropoffLocation : null;
-  const navGoesToAllowed =
-    navLeg !== null && inAppNav.leg === navLeg && isSamePoint(inAppNav.destination, allowedTarget);
+  const isAllowed = (leg: TripLeg | null, destination: GeoPoint | null) =>
+    navLeg !== null && leg === navLeg && isSamePoint(destination, allowedTarget);
+  const navGoesToAllowed = isAllowed(inAppNav.leg, inAppNav.destination);
+  const { requested } = inAppNav;
+  const requestIsStale = requested !== null && !isAllowed(requested.leg, requested.destination);
   useEffect(() => {
-    if (!inAppNav.isNavigating || navGoesToAllowed) return;
+    if (!(inAppNav.isNavigating && !navGoesToAllowed) && !requestIsStale) return;
     inAppNav.stopNavigation();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inAppNav.isNavigating, navGoesToAllowed]);
+  }, [inAppNav.isNavigating, navGoesToAllowed, requestIsStale]);
 
   // Auto-start to pickup on accepted / driver_en_route.
   useEffect(() => {

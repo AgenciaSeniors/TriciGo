@@ -31,6 +31,8 @@ interface Props {
   status: string;
   isNavigating: boolean;
   isLoading?: boolean;
+  /** The route being loaded; by default none is known. */
+  requested?: { destination: GeoPoint; leg: TripLeg | null } | null;
   destination: GeoPoint | null;
   /** The running navigation's leg; by default the one of its point. */
   leg?: TripLeg | null;
@@ -61,6 +63,7 @@ function Harness(p: Props) {
     inAppNav: {
       isNavigating: p.isNavigating,
       isLoading: p.isLoading ?? false,
+      requested: p.requested ?? null,
       destination: p.destination,
       leg: legOf(p),
       startNavigation,

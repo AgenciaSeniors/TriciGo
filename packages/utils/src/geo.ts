@@ -1618,6 +1618,9 @@ export function parseNavigationRoute(route: {
   };
 }
 
+/** Per server. A request that never ends kept the navigation waiting for it. */
+const NAVIGATION_ROUTE_TIMEOUT_MS = 8000;
+
 /**
  * Fetch a turn-by-turn navigation route (with steps) from `from` to `to`,
  * optionally through intermediate `waypoints` (in visit order). Tries Mapbox
@@ -1644,7 +1647,7 @@ export async function fetchNavigationRoute(
         `https://api.mapbox.com/directions/v5/mapbox/driving/${coordStr}` +
         `?overview=full&geometries=geojson&steps=true&access_token=${token}`;
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 8000);
+      const timer = setTimeout(() => controller.abort(), NAVIGATION_ROUTE_TIMEOUT_MS);
       const res = await fetch(url, { signal: controller.signal });
       clearTimeout(timer);
       if (res.ok) {
@@ -1662,7 +1665,10 @@ export async function fetchNavigationRoute(
     const url =
       `https://router.project-osrm.org/route/v1/driving/${coordStr}` +
       `?overview=full&geometries=geojson&steps=true`;
-    const res = await fetch(url);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), NAVIGATION_ROUTE_TIMEOUT_MS);
+    const res = await fetch(url, { signal: controller.signal });
+    clearTimeout(timer);
     if (!res.ok) return null;
     const data = await res.json();
     return parseNavigationRoute(data?.routes?.[0]);

@@ -491,6 +491,7 @@ export function DriverTripView() {
     inAppNav: {
       isNavigating: inAppNav.isNavigating,
       isLoading: inAppNav.isLoading,
+      requested: inAppNav.requested,
       destination: inAppNav.destination,
       leg: inAppNav.leg,
       startNavigation: inAppNav.startNavigation,

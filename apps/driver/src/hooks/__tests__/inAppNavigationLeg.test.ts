@@ -50,6 +50,7 @@ vi.mock('@tricigo/utils', async () => {
 
 import * as Speech from 'expo-speech';
 import { useInAppNavigation, type UseInAppNavigationReturn } from '../useInAppNavigation';
+import { useTripAutoNavigation } from '../useTripAutoNavigation';
 
 // An east–west street at latitude 23.13: 0.001° of longitude is ≈ 102.4 m here.
 const LAT = 23.13;
@@ -448,6 +449,77 @@ describe('at the spacing of a real trip (a GPS fix every few metres)', () => {
     await moveTo(at(-82.3797));
     await moveTo(at(-82.3796));
     expect(renders).toBe(2);
+  });
+});
+
+describe('the pickup route is still being asked for when the ride moves on (TG-78 cross-review)', () => {
+  let status = 'accepted';
+  function TripHarness() {
+    latest = useInAppNavigation(position, true);
+    useTripAutoNavigation({
+      rideId: 'ride-1',
+      status,
+      pickupLocation: PICKUP,
+      dropoffLocation: DROPOFF,
+      pendingWaypoints: [],
+      driverLocation: position,
+      inAppNav: latest,
+    });
+    return null;
+  }
+  const goTo = async (next: string) => {
+    status = next;
+    await act(async () => { root.render(createElement(TripHarness)); });
+    await act(async () => { await Promise.resolve(); });
+  };
+  const asked = () => pending.map((p) => (p.to.lat === DROPOFF.latitude ? 'dropoff' : 'pickup'));
+
+  it('the destination route is asked for at once, and the late pickup answer changes nothing', async () => {
+    await goTo('accepted');
+    expect(asked()).toEqual(['pickup']);
+    expect(latest.isLoading).toBe(true);
+
+    await goTo('arrived_at_pickup');
+    await goTo('in_progress');
+    expect(asked()).toEqual(['pickup', 'dropoff']);
+
+    // On the route that answers, so nothing is asked for again.
+    position = { latitude: 23.14, longitude: -82.38 };
+    await goTo('in_progress');
+    await answer(1, northRoute());
+    expect(latest.isNavigating).toBe(true);
+    expect(latest.leg).toBe('dropoff');
+    await answer(0, eastRoute());
+    expect(latest.leg).toBe('dropoff');
+    expect(latest.currentStep?.name).toBe('Calle Norte');
+    expect(asked()).toEqual(['pickup', 'dropoff']);
+  });
+
+  it('the pickup request never answers: the destination one does not wait for it', async () => {
+    await goTo('driver_en_route');
+    await goTo('in_progress');
+    expect(asked()).toEqual(['pickup', 'dropoff']);
+    await answer(1, northRoute());
+    expect(latest.currentStep?.name).toBe('Calle Norte');
+  });
+
+  it('a request for the leg under way is left alone, also when the driver moves', async () => {
+    await goTo('accepted');
+    position = at(-82.3795);
+    await goTo('driver_en_route');
+    expect(asked()).toEqual(['pickup']);
+    expect(latest.isLoading).toBe(true);
+    await answer(0, eastRoute());
+    expect(latest.leg).toBe('pickup');
+  });
+
+  it('at the destination, a route still being asked for does not start', async () => {
+    await goTo('in_progress');
+    expect(asked()).toEqual(['dropoff']);
+    await goTo('arrived_at_destination');
+    expect(latest.isLoading).toBe(false);
+    await answer(0, northRoute());
+    expect(latest.isNavigating).toBe(false);
   });
 });
 

@@ -104,6 +104,11 @@ export interface InAppNavState {
   routeCoordinates: [number, number][];
   /** Whether route is loading */
   isLoading: boolean;
+  /**
+   * Where the route being loaded goes and the leg it guides; null when none is. The trip
+   * screen drops it when the ride moves on to another leg before it answers (TG-78).
+   */
+  requested: { destination: GeoPoint; leg: TripLeg | null } | null;
   /** Whether re-routing is in progress */
   isRerouting: boolean;
 }
@@ -139,7 +144,8 @@ export function useInAppNavigation(
   const [isNavigating, setIsNavigating] = useState(false);
   const [route, setRoute] = useState<NavigationRouteResult | null>(null);
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
-  const [isLoading, setIsLoading] = useState(false);
+  const [requested, setRequested] = useState<InAppNavState['requested']>(null);
+  const isLoading = requested !== null;
   const [isRerouting, setIsRerouting] = useState(false);
   // The point and the leg of the RUNNING navigation, set together with isNavigating so
   // the trip screen can tell which leg the banner is guiding (TG-78).
@@ -317,7 +323,7 @@ export function useInAppNavigation(
   ) => {
     if (!driverLocation || isNavigating || isLoading) return;
     const seq = ++requestSeqRef.current;
-    setIsLoading(true);
+    setRequested({ destination: target, leg: options?.leg ?? null });
     // Queue the trip-start welcome for the depart announce (in_progress only).
     introPendingRef.current = options?.intro ?? false;
     destinationRef.current = target;
@@ -337,7 +343,7 @@ export function useInAppNavigation(
         setIsNavigating(true);
       }
     } finally {
-      if (seq === requestSeqRef.current) setIsLoading(false);
+      if (seq === requestSeqRef.current) setRequested(null);
     }
   }, [driverLocation, isNavigating, isLoading, fetchRoute]);
 
@@ -378,7 +384,7 @@ export function useInAppNavigation(
     // Any route still on its way belongs to the navigation that ended.
     requestSeqRef.current += 1;
     setIsNavigating(false);
-    setIsLoading(false);
+    setRequested(null);
     setIsRerouting(false);
     setRoute(null);
     setCurrentStepIndex(0);
@@ -624,6 +630,7 @@ export function useInAppNavigation(
     nextManeuverDistance_m,
     routeCoordinates,
     isLoading,
+    requested,
     isRerouting,
     startNavigation,
     updateNavWaypoints,
