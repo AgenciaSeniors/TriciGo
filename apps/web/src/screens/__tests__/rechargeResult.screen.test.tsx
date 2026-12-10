@@ -32,6 +32,7 @@ vi.mock('@/app/providers', () => ({ useAuth: () => auth.state }));
 
 import ClientReturn from '@/app/app/client/wallet/page';
 import DriverReturn from '@/app/app/driver/wallet/page';
+import CorporatePage from '@/app/profile/corporate/page';
 import RechargePage from '@/app/recargar/page';
 import WalletPage from '@/app/wallet/page';
 import ReceiptsPage from '@/app/wallet/receipts/page';
@@ -40,6 +41,9 @@ import GiftPage from '@/app/wallet/gift/page';
 const INTENT = 'e0000000-0000-4000-8000-000000000001';
 const USER = { id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001', email: null };
 const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 6a) Mobile';
+
+/** What a page must not say while a decline can still turn into a payment. */
+const PAY_AGAIN = /no se cobr|intentarlo de nuevo|intentar de nuevo|otra recarga|no acreditamos/i;
 
 let backend: FakeSupabase;
 
@@ -77,7 +81,9 @@ describe.each([
 
   it.each([
     ['credited', 'Saldo acreditado', /el saldo ya está en tu cuenta/],
-    ['not_charged', 'El pago no se completó', /No se cobró la recarga y tu saldo no cambió/],
+    ['confirming', 'Estamos confirmando el pago con el banco', /No pagues otra vez hasta ver el resultado/],
+    ['declined', 'El banco no aprobó el pago', /Puedes intentarlo de nuevo desde la app/],
+    ['unconfirmed', 'No llegó la confirmación del pago', /Si tu banco muestra el cargo/],
     ['refunded', 'El pago se devolvió', /Devolvimos esta recarga/],
     ['processing', 'Tu pago está en proceso', /no pagues otra vez/],
   ])('%s', async (result, title, body) => {
@@ -116,13 +122,14 @@ describe('the result changes while the page is open', () => {
     vi.useFakeTimers();
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(PHONE_UA);
     openAt(`/app/client/wallet?intent=${INTENT}`);
-    const answers = ['processing', 'not_charged', 'credited'];
+    const answers = ['processing', 'confirming', 'credited'];
     onResult(() => json(answers.shift() ?? 'credited'));
     await renderScreen(ClientReturn);
     await advance(0);
     expect(screenText()).toContain('Tu pago está en proceso');
     await advance(3000);
-    expect(screenText()).toContain('El pago no se completó');
+    expect(screenText()).toContain('Estamos confirmando el pago con el banco');
+    expect(screenText()).not.toMatch(PAY_AGAIN);
     await advance(3000);
     expect(screenText()).toContain('Saldo acreditado');
     const asked = backend.requests.length;
@@ -130,15 +137,31 @@ describe('the result changes while the page is open', () => {
     expect(backend.requests.length).toBe(asked);
   });
 
-  it('stops after two minutes and asks again when the tab comes back', async () => {
+  it('a decline that stays is final only when the server says so, and a late payment still shows', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(PHONE_UA);
+    openAt(`/app/client/wallet?intent=${INTENT}`);
+    onResult(() => json('confirming'));
+    await renderScreen(ClientReturn);
+    for (let i = 0; i < 14; i++) await advance(60_000);
+    expect(screenText()).toContain('Estamos confirmando el pago con el banco');
+    expect(screenText()).not.toMatch(PAY_AGAIN);
+    onResult(() => json('declined'));
+    await advance(15_000);
+    expect(screenText()).toContain('El banco no aprobó el pago');
+    onResult(() => json('credited'));
+    await advance(15_000);
+    expect(screenText()).toContain('Saldo acreditado');
+  });
+
+  it('stops after twenty minutes and asks again when the tab comes back', async () => {
     vi.useFakeTimers();
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(PHONE_UA);
     openAt(`/app/client/wallet?intent=${INTENT}`);
     onResult(() => json('processing'));
     await renderScreen(ClientReturn);
-    for (let i = 0; i < 50; i++) await advance(3000);
-    const asked = backend.requests.length;
-    expect(asked).toBe(40);
+    for (let i = 0; i < 25; i++) await advance(60_000);
+    expect(backend.requests.length).toBe(112);
     onResult(() => json('credited'));
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
     await advance(0);
@@ -223,7 +246,9 @@ describe('/recargar', () => {
   });
 
   it.each([
-    ['processing', 'not_charged', 'El pago no se completó y no se cobró.'],
+    ['processing', 'confirming', 'Estamos confirmando el pago con el banco.'],
+    ['processing', 'declined', 'El banco no aprobó el pago.'],
+    ['processing', 'unconfirmed', 'No llegó la confirmación del pago.'],
     ['ok', 'processing', 'Pago en proceso.'],
     ['ok', 'credited', 'La recarga se acreditó.'],
     ['cancel', 'processing', 'Pago cancelado.'],
@@ -233,6 +258,8 @@ describe('/recargar', () => {
     await open();
     await waitFor(() => expect(screenText()).toContain(text));
     if (result !== 'credited') expect(screenText()).not.toContain('La recarga se acreditó.');
+    // The form to pay again is there, except while the decline can still turn into a payment.
+    expect(document.getElementById('rec-amount') !== null).toBe(result !== 'confirming');
   });
 });
 
@@ -260,6 +287,36 @@ describe('/wallet', () => {
     expect(screenText()).not.toMatch(/Pago no completado|Pago recibido|not found|Generando recibo/);
   });
 
+  it('a decline waits, with no way to pay again, and the payment that follows shows as credited', async () => {
+    await backend.signIn(USER);
+    onResult(() => json('confirming'));
+    openAt(`/wallet?intent=${INTENT}`);
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain('Estamos confirmando el pago con el banco'));
+    expect(screenText()).not.toMatch(PAY_AGAIN);
+    expect(window.location.search).toBe(`?intent=${INTENT}`);
+    onResult(() => json('credited'));
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(screenText()).toContain('Recarga exitosa'));
+    expect(window.location.search).toBe('');
+  });
+
+  it('a final decline gives the reason and lets the person try again, and a late payment still shows', async () => {
+    await backend.signIn(USER);
+    onResult(() => json('declined'));
+    backend.onPath('/rest/v1/payment_intents', (req) =>
+      restRowsResponse(req, [{ id: INTENT, status: 'failed', error_message: 'Invalid CVV' }]));
+    openAt(`/wallet?intent=${INTENT}`);
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain('Pago no completado'));
+    expect(screenText()).toContain('Intentar de nuevo');
+    await waitFor(() => expect(screenText()).toMatch(/CVV/));
+    onResult(() => json('credited'));
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(screenText()).toContain('Recarga exitosa'));
+    expect(screenText()).not.toContain('Pago no completado');
+  });
+
   it('without a session, the login comes back to the result', async () => {
     openAt(`/wallet?intent=${INTENT}`);
     await renderScreen(WalletPage);
@@ -281,6 +338,20 @@ describe('/wallet', () => {
     openAt(link.getAttribute('href')!);
     await renderScreen(WalletPage);
     await waitFor(() => expect(scrolled).toEqual(['wallet-recharge']));
+  });
+});
+
+describe('/profile/corporate', () => {
+  it('a decline waits for the result too', async () => {
+    await backend.signIn(USER);
+    onResult(() => json('confirming'));
+    openAt(`/profile/corporate?intent=${INTENT}`);
+    await renderScreen(CorporatePage);
+    await waitFor(() => expect(screenText()).toContain('Estamos confirmando el pago con el banco.'));
+    expect(screenText()).not.toMatch(PAY_AGAIN);
+    onResult(() => json('declined'));
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(screenText()).toContain('El banco no aprobó el pago.'));
   });
 });
 

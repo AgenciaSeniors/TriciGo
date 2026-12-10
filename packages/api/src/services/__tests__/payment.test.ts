@@ -35,19 +35,31 @@ describe('paymentService', () => {
   describe('getRechargeResult', () => {
     const ID = 'e0000000-0000-4000-8000-000000000001';
 
-    it.each(['processing', 'credited', 'not_charged', 'refunded'])('passes on %s', async (result) => {
+    it.each(['processing', 'credited', 'confirming', 'declined', 'unconfirmed', 'refunded'])('passes on %s', async (result) => {
       mockRpc.mockResolvedValue({ data: result, error: null });
       expect(await paymentService.getRechargeResult(ID)).toBe(result);
       expect(mockRpc).toHaveBeenCalledWith('get_recharge_result', { p_intent_id: ID });
     });
 
     it.each([
-      ['the migration is not applied', { data: null, error: { code: 'PGRST202', message: 'not found' } }],
+      ['the server fails', { data: null, error: { code: '57014', message: 'timeout' } }],
       ['the id is unknown', { data: null, error: null }],
       ['the answer is a word it does not know', { data: 'completed', error: null }],
     ])('is null when %s', async (_name, answer) => {
       mockRpc.mockResolvedValue(answer);
       expect(await paymentService.getRechargeResult(ID)).toBeNull();
+    });
+
+    it.each([
+      ['completed', 'credited'], ['failed', 'confirming'], ['expired', 'unconfirmed'],
+      ['refunded', 'refunded'], ['pending', 'processing'],
+    ])('before 00736, reads the owner\'s row: %s is %s', async (status, result) => {
+      mockRpc.mockResolvedValue({ data: null, error: { code: 'PGRST202', message: 'not found' } });
+      const read = vi.spyOn(paymentService, 'getPaymentIntent').mockResolvedValue({ status } as never);
+      expect(await paymentService.getRechargeResult(ID)).toBe(result);
+      read.mockResolvedValue(null);
+      expect(await paymentService.getRechargeResult(ID)).toBeNull();
+      read.mockRestore();
     });
 
     it('is null when the request throws', async () => {

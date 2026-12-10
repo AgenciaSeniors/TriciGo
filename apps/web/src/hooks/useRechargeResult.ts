@@ -3,9 +3,12 @@
 import { useEffect, useState } from 'react';
 import { paymentService, type RechargeResult } from '@tricigo/api';
 
-const POLL_MS = 3000;
-/** Two minutes: NETOPIA's notice usually takes seconds. */
-const MAX_READS = 40;
+/** Every 3 s for two minutes: NETOPIA's notice usually takes seconds. */
+const FAST_MS = 3000;
+const FAST_READS = 40;
+/** Then every 15 s for 18 more, past the 15 minutes a decline takes to be final (00736). */
+const SLOW_MS = 15_000;
+const MAX_READS = FAST_READS + 72;
 
 /**
  * The real result of the recharge in ?intent=, for the pages a card payment
@@ -13,9 +16,9 @@ const MAX_READS = 40;
  * answer changes it: a read that fails leaves what was last known, so a page
  * never says "credited" on its own.
  *
- * It stops on 'credited' and 'refunded', not on 'not_charged': NETOPIA can send
- * a declined notice and the paid one seconds later. After two minutes it asks
- * again each time the tab comes back to the front.
+ * It stops on 'credited' and 'refunded', never on a decline: NETOPIA can send a
+ * declined notice and the paid one later. After 20 minutes it asks again each
+ * time the tab comes back to the front.
  */
 export function useRechargeResult(intentId: string): RechargeResult {
   const [result, setResult] = useState<RechargeResult>('processing');
@@ -38,7 +41,7 @@ export function useRechargeResult(intentId: string): RechargeResult {
       if (stopped) return;
       if (next) setResult(next);
       if (next === 'credited' || next === 'refunded') stopped = true;
-      else if (reads < MAX_READS) timer = setTimeout(read, POLL_MS);
+      else if (reads < MAX_READS) timer = setTimeout(read, reads < FAST_READS ? FAST_MS : SLOW_MS);
     };
     const onVisible = () => {
       if (!document.hidden) void read();

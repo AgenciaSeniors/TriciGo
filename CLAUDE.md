@@ -3998,8 +3998,10 @@ Un manejador que aparece acá no es un bug por sí solo: hay que leer el cuerpo 
 
 `/app/client/wallet`, `/app/driver/wallet` y `/recargar` las abre el proveedor con `?intent=<id>`, muchas veces en un navegador sin sesión. Decían «el saldo ya está acreditado» a todos, también a quien canceló.
 
-- **`get_recharge_result(p_intent_id)`** (SECURITY DEFINER, abierta a `anon` a propósito) devuelve una sola palabra: `credited`, `not_charged`, `refunded` o `processing`, y NULL si no hay una recarga con ese id. El id es un uuid al azar y la respuesta no trae ningún dato de la persona ni del pago. **No agregarle columnas**: cualquiera con el enlace las leería.
-- **Lo que no se puede leer está «en proceso», nunca «acreditado» ni «fallido».** `paymentService.getRechargeResult` devuelve `null` ante cualquier error, también sin la migración. `useRechargeResult` sigue preguntando después de `not_charged`, porque NETOPIA puede mandar el rechazo y segundos después el pago.
+- **`get_recharge_result(p_intent_id)`** (SECURITY DEFINER, abierta a `anon` a propósito) devuelve una sola palabra: `credited`, `confirming`, `declined`, `unconfirmed`, `refunded` o `processing`, y NULL si no hay una recarga con ese id. El id es un uuid al azar y la respuesta no trae ningún dato de la persona ni del pago. **No agregarle columnas**: cualquiera con el enlace las leería.
+- **Lo que no se puede leer está «en proceso», nunca «acreditado» ni «fallido».** `paymentService.getRechargeResult` devuelve `null` ante cualquier error. Sin la migración, solo el dueño con sesión ve el estado.
+- **Un rechazo no es un resultado hasta 15 minutos después.** NETOPIA puede mandar el rechazo y después el pago (el 2026-05-23, 20 segundos después; es el único caso registrado). Mientras tanto la función responde `confirming`, con el reloj del servidor: ninguna página dice que no se cobró ni ofrece pagar otra vez. Después responde `declined`. `useRechargeResult` pregunta durante 20 minutos, también después de un rechazo, y otra vez cuando la pestaña vuelve: un pago tardío se ve igual. La usan `/app/*/wallet`, `/recargar`, `/wallet` y `/profile/corporate`.
+- **Las apps todavía usan `pollIntentStatus`, que se detiene en el primer `failed`.**
 - **El monto de una recarga se lee con `checkRechargeAmount`** (`@tricigo/utils`): da un número solo si el servidor lo acepta (20 a 500 USD), así que no se muestra un total de algo que no se puede pagar.
 
 ### Tuteo en el texto que sale de SQL: guard de CI y cómo escanear prod (verificado 2026-10-08)

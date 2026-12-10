@@ -9,6 +9,7 @@ import { getErrorMessage, formatTRC, cubaTimeZone } from '@tricigo/utils';
 import type { CorporateAccount, CorporateEmployeeRole, CorporateEmployeeWithUser, EmployeeReport, CorporateBillingSummary, CorporateRide } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import CorporateRequestForm from './CorporateRequestForm';
+import { useRechargeResult } from '@/hooks/useRechargeResult';
 import { redirectToLogin } from '@/lib/loginReturn';
 
 const ALL_SERVICE_TYPES = [
@@ -325,33 +326,31 @@ export default function CorporatePage() {
     }
   };
 
-  // PR-CORP-2: handle NETOPIA return — when ?intent=<id> is present on
-  // mount, poll the intent status and refresh balances on completion.
+  // Back from the provider with ?intent=<id>: the same result, and the same wait
+  // after a decline, as the other recharge pages (TG-133).
   const searchParams = useSearchParams();
-  const returnIntentId = searchParams?.get('intent');
+  const returnIntentId = (userId && searchParams?.get('intent')) || '';
+  const returnResult = useRechargeResult(returnIntentId);
   useEffect(() => {
-    if (!returnIntentId || !userId) return;
+    if (!returnIntentId || returnResult === 'processing') return;
     let cancelled = false;
-    (async () => {
-      try {
-        const final = await paymentService.pollIntentStatus(returnIntentId, 20, 2000);
+    if (returnResult === 'credited') {
+      setError(null);
+      (async () => {
+        const accountId = (await paymentService.getPaymentIntent(returnIntentId))?.corporate_account_id;
+        if (!accountId) return;
+        const newBalance = await corporateService.getCorporateBalance(accountId);
         if (cancelled) return;
-        if (final.status === 'completed' && final.corporate_account_id) {
-          // Refresh balance for the recharged account
-          const newBalance = await corporateService.getCorporateBalance(final.corporate_account_id);
-          setCorporateBalances((prev) => ({ ...prev, [final.corporate_account_id!]: newBalance }));
-          setRechargeSuccess(final.corporate_account_id);
-          setRechargeAmount('');
-        } else if (final.status === 'failed') {
-          setError(t('corporate_recharge_failed', { defaultValue: 'El pago no se procesó.' }));
-        }
-      } catch {
-        // silent on return-url poll failure
-      }
-    })();
+        setCorporateBalances((prev) => ({ ...prev, [accountId]: newBalance }));
+        setRechargeSuccess(accountId);
+        setRechargeAmount('');
+      })().catch(() => { /* the balance shows on the next load */ });
+    } else {
+      setError(t(`recharge.${returnResult}`));
+    }
     return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [returnIntentId, userId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- t is not a reason to ask again
+  }, [returnIntentId, returnResult]);
 
   const loadReports = async (accountId: string, monthStr: string) => {
     setLoadingReports(true);
@@ -659,7 +658,7 @@ export default function CorporatePage() {
                         />
                         <button
                           onClick={() => handleRecharge(acc.id)}
-                          disabled={recharging || !rechargeAmount}
+                          disabled={recharging || !rechargeAmount || returnResult === 'confirming'}
                           style={{
                             padding: '0.6rem 1rem', background: 'var(--primary)', color: '#fff',
                             border: 'none', borderRadius: '0.5rem', fontSize: '0.85rem',

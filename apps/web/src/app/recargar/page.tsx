@@ -287,12 +287,12 @@ export default function RechargePage() {
     <div role="status" style={{
       display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.85rem 1rem', marginBottom: '1.25rem',
       borderRadius: 12, fontSize: '0.9rem', fontWeight: 600, maxWidth: 460,
-      border: `1px solid ${result === 'credited' ? 'var(--success, #1a7f55)' : result === 'not_charged' ? 'var(--error, #d14343)' : 'var(--border)'}`,
+      border: `1px solid ${result === 'credited' ? 'var(--success, #1a7f55)' : result === 'declined' ? 'var(--error, #d14343)' : 'var(--border)'}`,
       background: result === 'credited' ? 'var(--success-alpha-10, rgba(26,127,85,0.1))' : 'var(--bg-card)',
       color: 'var(--text-primary)',
     }}>
       <span style={{ flexShrink: 0, display: 'flex' }}>
-        {result === 'credited' ? <IconCheck color="var(--success, #1a7f55)" /> : result === 'not_charged' ? <IconX /> : <IconInfo />}
+        {result === 'credited' ? <IconCheck color="var(--success, #1a7f55)" /> : result === 'declined' ? <IconX /> : <IconInfo />}
       </span>
       {resultText}
     </div>
@@ -323,6 +323,16 @@ export default function RechargePage() {
         <p style={{ color: 'var(--text-tertiary)', fontSize: '0.95rem' }}>
           {t('recharge.unavailable', { defaultValue: 'No disponible por el momento.' })}
         </p>
+      </main>
+    );
+  }
+
+  // A decline that can still turn into a payment: no form to pay again until it is final.
+  if (returnStatus && result === 'confirming') {
+    return (
+      <main style={{ maxWidth: 460, margin: '0 auto', padding: '2.5rem 1.25rem 3.5rem' }}>
+        {identity}
+        {resultBanner}
       </main>
     );
   }

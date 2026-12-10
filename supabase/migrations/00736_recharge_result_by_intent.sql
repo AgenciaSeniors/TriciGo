@@ -7,7 +7,9 @@
 --
 -- get_recharge_result(p_intent_id) answers one word, and nothing else of the row:
 --   credited     the wallet was credited (completed)
---   not_charged  the provider declined or canceled it, or it was abandoned (failed, expired)
+--   confirming   declined less than 15 minutes ago: the paid notice can still come
+--   declined     declined more than 15 minutes ago (failed)
+--   unconfirmed  no notice in 24 hours (expired by expire-stale-payment-intents)
 --   refunded     it was credited and then refunded
 --   processing   anything else: no confirmation yet
 -- NULL when there is no wallet recharge with that id.
@@ -17,8 +19,12 @@
 -- the answer names no person, amount, card, phone or date. It never writes. A ride payment
 -- (intent_type other than recharge) is not answered.
 --
--- A failed intent can still become completed: NETOPIA may send a declined notice and, seconds
--- later, the paid one (process-netopia-webhook). The pages keep asking after not_charged.
+-- A failed intent can still become completed: NETOPIA may send a declined notice and then the paid
+-- one (process-netopia-webhook). It happened in production on 2026-05-23, 20 seconds apart, the only
+-- case on record. So a recent decline is not a result yet: a page that said "not charged, try again"
+-- would invite a second charge. The 15 minutes are 45 times that gap. They are counted here, with
+-- the server's clock, from updated_at, which the webhook sets with the decline, so every page says
+-- the same. The pages keep asking after a decline: a paid notice that comes later still shows.
 
 CREATE OR REPLACE FUNCTION public.get_recharge_result(p_intent_id uuid)
 RETURNS text
@@ -29,7 +35,9 @@ SET search_path = public, pg_catalog
 AS $fn$
   SELECT CASE
            WHEN pi.status = 'completed' THEN 'credited'
-           WHEN pi.status IN ('failed', 'expired') THEN 'not_charged'
+           WHEN pi.status = 'failed' AND coalesce(pi.updated_at, pi.created_at) > now() - interval '15 minutes' THEN 'confirming'
+           WHEN pi.status = 'failed' THEN 'declined'
+           WHEN pi.status = 'expired' THEN 'unconfirmed'
            WHEN pi.status = 'refunded' THEN 'refunded'
            ELSE 'processing'
          END
@@ -39,7 +47,7 @@ AS $fn$
 $fn$;
 
 COMMENT ON FUNCTION public.get_recharge_result(uuid) IS
-  '00736 (TG-133): credited, not_charged, refunded or processing for one wallet recharge, by its random id. Open to anon on purpose (the provider sends the payer back without a session); returns nothing else of the row.';
+  '00736 (TG-133): credited, confirming (declined under 15 minutes ago), declined, unconfirmed, refunded or processing for one wallet recharge, by its random id. Open to anon on purpose (the provider sends the payer back without a session); returns nothing else of the row.';
 
 REVOKE ALL ON FUNCTION public.get_recharge_result(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.get_recharge_result(uuid) TO anon, authenticated, service_role;

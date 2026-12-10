@@ -7,7 +7,7 @@
 // With the app installed, the phone usually opens it directly (universal link)
 // and this page is never seen. When it is seen, it is often in a browser with
 // no session. It reads the real result of the payment by its id
-// (useRechargeResult) and says in process, credited or not completed; it used
+// (useRechargeResult) and says in process, credited or declined; it used
 // to say "el saldo ya está acreditado" to everyone, also to whoever canceled or
 // had the card declined (TG-133, D33).
 //
@@ -30,7 +30,9 @@ const ICONS = {
   none: { color: 'var(--primary)', paths: ['M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z', 'M10 18h4'] },
   processing: { color: '#d97706', paths: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 7v5l3 2'] },
   credited: { color: '#16a34a', paths: ['M20 6 9 17l-5-5'] },
-  not_charged: { color: '#dc2626', paths: ['M18 6 6 18', 'M6 6l12 12'] },
+  confirming: { color: '#d97706', paths: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 7v5l3 2'] },
+  declined: { color: '#dc2626', paths: ['M18 6 6 18', 'M6 6l12 12'] },
+  unconfirmed: { color: '#d97706', paths: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 8v5', 'M12 16h.01'] },
   refunded: { color: '#d97706', paths: ['M9 14 4 9l5-5', 'M4 9h10a6 6 0 0 1 0 12h-3'] },
 } as const;
 
@@ -106,7 +108,7 @@ export function RechargeReturn({ app }: { app: keyof typeof APPS }) {
           <p style={{ fontSize: '0.9375rem', lineHeight: 1.55, color: 'var(--text-secondary)', margin: 0 }}>
             {t(`recharge_return.${state}_body`)}
           </p>
-          {(state === 'processing' || state === 'not_charged') && (
+          {state !== 'none' && state !== 'credited' && state !== 'refunded' && (
             <p style={{ fontSize: '0.875rem', lineHeight: 1.5, color: 'var(--text-secondary)', margin: '0.75rem 0 0' }}>
               {t(`recharge_return.${state}_help`)}
             </p>

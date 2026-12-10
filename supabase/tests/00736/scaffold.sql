@@ -28,6 +28,8 @@ CREATE TABLE public.payment_intents (
   intent_type   text,
   error_message text,
   metadata      jsonb,
+  created_at    timestamptz DEFAULT now(),
+  updated_at    timestamptz DEFAULT now(),
   CONSTRAINT payment_intents_status_check CHECK (status IN
     ('created', 'pending', 'processing', 'completed', 'failed', 'expired', 'refunded'))
 );

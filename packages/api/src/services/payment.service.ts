@@ -62,7 +62,12 @@ function withRechargeTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   });
 }
 
-const RECHARGE_RESULTS = ['processing', 'credited', 'not_charged', 'refunded'] as const;
+/**
+ * The words of get_recharge_result (00736). Only 'declined' and 'unconfirmed' are final without a
+ * credit: after 'confirming' (a decline under 15 minutes old) the paid notice can still come, so a
+ * page must not say nothing was charged, nor offer to pay again.
+ */
+const RECHARGE_RESULTS = ['processing', 'credited', 'confirming', 'declined', 'unconfirmed', 'refunded'] as const;
 export type RechargeResult = (typeof RECHARGE_RESULTS)[number];
 
 export const paymentService = {
@@ -83,15 +88,23 @@ export const paymentService = {
   /**
    * What happened with one wallet recharge, for the page the provider sends the
    * payer back to, which often has no session (get_recharge_result, 00736).
-   * Never throws. `null` means it could not be read (offline, unknown id, the
-   * migration not applied): say "in process", never "credited".
+   * Never throws. `null` means it could not be read (offline, unknown id):
+   * say "in process", never "credited".
    */
   async getRechargeResult(intentId: string): Promise<RechargeResult | null> {
     if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(intentId)) return null;
     try {
       const { data, error } = await getSupabaseClient().rpc('get_recharge_result', { p_intent_id: intentId });
-      if (error) return null;
-      return RECHARGE_RESULTS.find((r) => r === data) ?? null;
+      if (!error) return RECHARGE_RESULTS.find((r) => r === data) ?? null;
+      if (error.code !== 'PGRST202') return null;
+      // 00736 is not applied yet: the owner, signed in, can still read the row.
+      // A decline is never final here, because only the server's clock says so.
+      const status = (await this.getPaymentIntent(intentId))?.status;
+      if (status === 'completed') return 'credited';
+      if (status === 'failed') return 'confirming';
+      if (status === 'expired') return 'unconfirmed';
+      if (status === 'refunded') return 'refunded';
+      return status ? 'processing' : null;
     } catch {
       return null;
     }
