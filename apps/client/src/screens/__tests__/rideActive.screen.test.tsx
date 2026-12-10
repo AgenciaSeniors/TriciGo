@@ -15,7 +15,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
-import { asScreenText, flush, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { asScreenText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { installServerClock } from '@tricigo/api';
 import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
@@ -385,38 +385,28 @@ describe('on a phone set an hour ahead (R9-04)', () => {
     setClockSource(null);
   });
 
-  // The driver's phone writes the time of each point; it may be an hour ahead as well.
+  // The driver's phone writes the date of each point; it may be an hour ahead as well. The server
+  // says how old the position is (get_driver_position_v2, 00741).
   it.each([['on time', 0], ['an hour ahead too', HOUR]])(
     'with the driver %s, a position from a moment ago is not "Posición desactualizada"; one from two minutes ago is',
     async (_name, driverAhead) => {
-      let receivedMs = serverNow() - 5_000;
-      const at = (ms: number) => new Date(ms).toISOString();
+      let ageMs = 5_000;
       driver.real = true;
       backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [ride('driver_en_route')]));
-      backend.onPath('/rest/v1/rpc/get_driver_position', () =>
-        json([{ ...point(3), heading: 0, speed: 0, recorded_at: at(receivedMs + driverAhead) }]));
-      // The first read of received_at fails each time the ride opens.
-      let reads = 0;
-      backend.onPath('/rest/v1/ride_location_events', (req) => {
-        reads += 1;
-        return reads === 1
-          ? json({ message: 'down' }, { status: 503 })
-          : restRowsResponse(req, [{ recorded_at: at(receivedMs + driverAhead), received_at: at(receivedMs) }]);
-      });
+      backend.onPath('/rest/v1/rpc/get_driver_position_v2', () =>
+        json([{
+          ...point(3), heading: 0, speed: 0, age_s: ageMs / 1000,
+          recorded_at: new Date(serverNow() - ageMs + driverAhead).toISOString(),
+        }]));
 
       const recent = await startAt('driver_en_route', null);
-      await waitFor(() => expect(reads).toBe(2), 5000);
-      await waitFor(() => expect(screenText()).toContain('~2 min'), 3000);
-      await waitFor(() => expect(screenText()).not.toContain('Posición desactualizada'), 3000);
+      await waitFor(() => expect(screenText()).toContain('~2 min'), 5000);
+      expect(screenText()).not.toContain('Posición desactualizada');
       await recent.unmount();
 
-      receivedMs = serverNow() - 120_000;
-      reads = 0;
+      ageMs = 120_000;
       await startAt('driver_en_route', null);
       await waitFor(() => expect(screenText()).toContain('Posición desactualizada'), 5000);
-      await waitFor(() => expect(reads).toBe(2), 5000);
-      await flush();
-      expect(screenText()).toContain('Posición desactualizada');
     },
     30_000,
   );
