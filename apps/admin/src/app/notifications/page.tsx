@@ -13,6 +13,7 @@ import { DataTable, type DataColumn, type SortState } from '@/components/data/Da
 import { KpiCard } from '@/components/dashboard/KpiCard';
 import { SectionCard } from '@/components/dashboard/SectionCard';
 import { formatAdminDate } from '@/lib/formatDate';
+import { PUSH_TYPE_LABEL, labelFor, otherLabel } from '@/lib/labels';
 import { usePanelCan } from '@/lib/usePanelCan';
 
 type NotificationLog = {
@@ -32,7 +33,7 @@ export default function NotificationsPage() {
     const fallbacks: Record<string, string> = {
       all: 'Todos', customers: 'Pasajeros', drivers: 'Conductores', user: 'Usuario específico',
     };
-    return t(`notifications.audience_${a}`, { defaultValue: fallbacks[a] ?? a });
+    return t(`notifications.audience_${a}`, { defaultValue: fallbacks[a] ?? otherLabel(t) });
   };
   const { showToast } = useToast();
   // The operator pushes one person and reads the history (00673): no group audiences and no inbox
@@ -249,7 +250,7 @@ export default function NotificationsPage() {
       header: t('notifications.col_type', { defaultValue: 'Tipo' }),
       cell: (n) => (
         <span className="inline-flex items-center rounded-full bg-surface-sunken px-2 py-0.5 font-mono text-[10px] text-ink-muted">
-          {n.type}
+          {labelFor(t, PUSH_TYPE_LABEL, n.type)}
         </span>
       ),
       width: '130px',
@@ -453,7 +454,7 @@ export default function NotificationsPage() {
                       key={type}
                       className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-[11px]"
                     >
-                      <span className="font-mono font-medium text-ink">{type}</span>
+                      <span className="font-medium text-ink">{labelFor(t, PUSH_TYPE_LABEL, type)}</span>
                       <span className="font-mono font-semibold text-ink-muted">{count}</span>
                     </span>
                   ))}
@@ -463,7 +464,7 @@ export default function NotificationsPage() {
 
           {inboxStats?.recent && (
             <SectionCard
-              eyebrow={t('notifications.inbox_eyebrow', { defaultValue: 'Inbox' })}
+              eyebrow={t('notifications.inbox_eyebrow', { defaultValue: 'Bandeja' })}
               title={t('notifications.inbox_title', { defaultValue: 'Últimas notificaciones entregadas' })}
             >
               <DataTable<AppNotification>
