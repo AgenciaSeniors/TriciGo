@@ -5,8 +5,9 @@ import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { BOOK_SIGNED_OUT_TARGET } from '@/lib/bookSignedOutRedirect';
+import { coherentRidePreferences } from '@/lib/ridePreferences';
 import { useShownAddress } from '@/lib/useShownAddress';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { formatTRC, formatTRCasUSD, formatCUP, fetchMultiStopRoute, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, completeAddress, reverseGeocodeStructured, usableStoredAddress } from '@tricigo/utils';
 import type { DeliveryFormProblem, LocationPreset, VehicleCargoCapabilities } from '@tricigo/utils';
 import { rideService, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, type SignupPromotion } from '@tricigo/api';
@@ -111,7 +112,7 @@ export default function BookPage() {
           setSavedLocations(profile.saved_locations.filter((l: any) => l.latitude && l.longitude));
         }
         if (profile?.ride_preferences) {
-          setRidePrefs(profile.ride_preferences);
+          setRidePrefs(coherentRidePreferences(profile.ride_preferences));
         }
         corporateService.getMyAccounts(user.id).then(setCorporateAccounts).catch(() => {});
       } catch { /* ignore — saved locations are optional */ }
@@ -1661,6 +1662,7 @@ export default function BookPage() {
               width: '100%', padding: '0.6rem 0.75rem', borderRadius: '0.6rem',
               fontSize: '0.85rem', boxSizing: 'border-box' as const, marginTop: '0.25rem',
               outline: 'none', transition: 'border-color 0.15s',
+              background: 'var(--bg-card)', color: 'var(--text-primary)',
             };
             const labelStyle = { fontSize: '0.75rem', fontWeight: 600 as const, color: 'var(--text-secondary)', letterSpacing: '0.02em' };
             const CATS = [
@@ -1819,7 +1821,7 @@ export default function BookPage() {
                 >
                   <div style={{
                     width: 40, height: 22, borderRadius: 11, position: 'relative',
-                    background: deliveryDetails.client_accompanies ? 'var(--primary)' : 'var(--border)',
+                    background: deliveryDetails.client_accompanies ? 'var(--primary)' : 'var(--switch-off)',
                     transition: 'background 0.2s', flexShrink: 0,
                   }}>
                     <div style={{
@@ -2125,6 +2127,7 @@ export default function BookPage() {
                   borderRadius: '0.5rem',
                   border: promoResult?.valid ? '2px solid #22c55e' : promoResult?.valid === false ? '2px solid #ef4444' : '1px solid var(--border)',
                   background: promoResult?.valid ? 'rgba(34,197,94,0.05)' : 'var(--bg-card)',
+                  color: 'var(--text-primary)',
                   fontSize: '0.85rem',
                   boxSizing: 'border-box',
                 }}
@@ -2157,8 +2160,8 @@ export default function BookPage() {
                     padding: '0.5rem 1rem',
                     borderRadius: '0.5rem',
                     border: 'none',
-                    background: !promoCode.trim() || !selectedEstimate || promoValidating || signupPromoBlocked ? '#ccc' : 'var(--primary)',
-                    color: 'white',
+                    background: !promoCode.trim() || !selectedEstimate || promoValidating || signupPromoBlocked ? 'var(--border)' : 'var(--primary)',
+                    color: !promoCode.trim() || !selectedEstimate || promoValidating || signupPromoBlocked ? 'var(--text-tertiary)' : 'white',
                     fontSize: '0.8rem',
                     fontWeight: 600,
                     cursor: !promoCode.trim() || !selectedEstimate || promoValidating || signupPromoBlocked ? 'not-allowed' : 'pointer',
@@ -2210,7 +2213,7 @@ export default function BookPage() {
               color: 'var(--text-secondary)', lineHeight: 1,
             };
             const Toggle = ({ on }: { on: boolean }) => (
-              <div style={{ width: 40, height: 22, borderRadius: 11, position: 'relative', flexShrink: 0, background: on ? 'var(--primary)' : 'var(--border)', transition: 'background 0.2s' }}>
+              <div style={{ width: 40, height: 22, borderRadius: 11, position: 'relative', flexShrink: 0, background: on ? 'var(--primary)' : 'var(--switch-off)', transition: 'background 0.2s' }}>
                 <div style={{ width: 18, height: 18, borderRadius: '50%', background: '#fff', position: 'absolute', top: 2, left: on ? 20 : 2, transition: 'left 0.2s', boxShadow: '0 1px 3px rgba(0,0,0,0.2)' }} />
               </div>
             );
@@ -2358,8 +2361,8 @@ export default function BookPage() {
                 padding: '1rem',
                 borderRadius: '0.75rem',
                 border: 'none',
-                background: !selectedEstimate ? '#ccc' : isRequesting ? '#ccc' : 'var(--primary)',
-                color: 'white',
+                background: !selectedEstimate || isRequesting ? 'var(--border)' : 'var(--primary)',
+                color: !selectedEstimate || isRequesting ? 'var(--text-tertiary)' : 'white',
                 fontSize: '1rem',
                 fontWeight: 700,
                 cursor: !selectedEstimate || isRequesting ? 'not-allowed' : 'pointer',
@@ -2420,8 +2423,8 @@ export default function BookPage() {
               padding: '1rem',
               borderRadius: '0.75rem',
               border: 'none',
-              background: !selectedEstimate ? '#ccc' : isRequesting ? '#ccc' : 'var(--primary)',
-              color: 'white',
+              background: !selectedEstimate || isRequesting ? 'var(--border)' : 'var(--primary)',
+              color: !selectedEstimate || isRequesting ? 'var(--text-tertiary)' : 'white',
               fontSize: '1rem',
               fontWeight: 700,
               cursor: !selectedEstimate || isRequesting ? 'not-allowed' : 'pointer',

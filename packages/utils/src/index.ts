@@ -211,6 +211,7 @@ export { coverScale, cropOffsetBounds, clampCropOffset, computeCropRect, compute
 export type { CropInput, CropRect } from './imageCrop';
 export { classifyPushPermission, shouldSpendPushPrompt, describePushError, isRetryablePushTokenError, shouldFallbackToProxy, pushTokenRetryDelayMs, PUSH_DETAIL_MAX_LEN, PUSH_TOKEN_MAX_ATTEMPTS } from './pushRegistration';
 export type { PushPermissionState, PushPermissionSnapshot, PushRegistrationOutcome } from './pushRegistration';
+export { RIDES_CHANNEL_ID, RIDE_OFFERS_CHANNEL_ID } from './pushChannels';
 
 export {
   SEARCH_TYPICAL_WAIT_S,
@@ -306,3 +307,4 @@ export * from './otpWait';
 export { shouldAskForStoreReview, STORE_REVIEW_MIN_DAYS } from './storeReview';
 export type { StoreReviewInput } from './storeReview';
 export { devicePlatformLabel } from './devicePlatform';
+export { DRIVER_SIGNAL_MAX_AGE_MS, hasRecentSignal } from './driverSignal';

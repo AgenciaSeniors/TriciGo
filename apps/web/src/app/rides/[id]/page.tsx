@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import { useRouter, useParams } from 'next/navigation';
 import Link from 'next/link';
 import { rideService, getSupabaseClient, notificationService, deliveryService, disputeService, lostItemService, useFeatureFlag } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { cancellationReasonText, formatTRC, formatTRCasUSD, formatCUP, getRelativeDay, formatTime, formatDate, DEFAULT_EXCHANGE_RATE, generateReceiptHTML, rideCharge, riderChargedTotalTrc } from '@tricigo/utils';
 import type { RideWithDriver, RideSplit, RidePricingSnapshot, RideDispute, LostItem } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
@@ -713,7 +713,7 @@ export default function RideDetailPage() {
                   closed: t('dispute.status_closed', { defaultValue: 'Cerrada' }),
                 };
                 return (
-                  <div style={{ padding: '1rem', borderRadius: '0.75rem', border: '1px solid #fed7aa', background: 'rgba(255,237,213,0.45)' }}>
+                  <div style={{ padding: '1rem', borderRadius: '0.75rem', border: '1px solid var(--warning-border)', background: 'var(--warning-bg)' }}>
                     <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: '0 0 0.5rem', textTransform: 'uppercase', fontWeight: 600 }}>
                       {t('dispute.your_dispute', { defaultValue: 'Tu disputa' })}
                     </p>
@@ -726,7 +726,7 @@ export default function RideDetailPage() {
                       </span>
                     </div>
                     {dispute.resolution_notes && (
-                      <div style={{ marginTop: '0.6rem', paddingTop: '0.6rem', borderTop: '1px solid #fed7aa' }}>
+                      <div style={{ marginTop: '0.6rem', paddingTop: '0.6rem', borderTop: '1px solid var(--warning-border)' }}>
                         <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: '0 0 0.2rem' }}>
                           {t('dispute.resolution_notes', { defaultValue: 'Notas de resolución' })}
                         </p>
@@ -759,7 +759,7 @@ export default function RideDetailPage() {
                   closed: t('lost_found.status_closed', { defaultValue: 'Cerrado' }),
                 };
                 return (
-                  <div style={{ padding: '1rem', borderRadius: '0.75rem', border: '1px solid #fde68a', background: 'rgba(254,243,199,0.45)' }}>
+                  <div style={{ padding: '1rem', borderRadius: '0.75rem', border: '1px solid var(--warning-border)', background: 'var(--warning-bg)' }}>
                     <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: '0 0 0.5rem', textTransform: 'uppercase', fontWeight: 600 }}>
                       {t('lost_found.title', { defaultValue: 'Objetos perdidos' })}
                     </p>

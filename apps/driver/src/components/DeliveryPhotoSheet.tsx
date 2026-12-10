@@ -22,6 +22,13 @@ interface DeliveryPhotoSheetProps {
   recipientName?: string;
   recipientPhone?: string;
   specialInstructions?: string | null;
+  /**
+   * When the server already recorded the recipient's code as validated
+   * (delivery_details.delivery_otp_validated_at). The sheet then starts at the
+   * photo: after an app restart the code was asked for again, and every try
+   * counts towards the 5-per-10-minutes lock (TG-9, point 8).
+   */
+  otpValidatedAt?: string | null;
 }
 
 /**
@@ -31,9 +38,11 @@ interface DeliveryPhotoSheetProps {
  *
  * Delivery phase: 4-digit OTP from the recipient validated via
  * `validate_delivery_otp` RPC THEN photo upload. The OTP unlocks the +5%
- * cargo bonus trigger (`trg_apply_cargo_completion_bonus`). If the RPC
- * is absent (legacy DB without the OTP feature), the UI surfaces a
- * "continue without OTP" path so completions never get stuck.
+ * cargo bonus trigger (`trg_apply_cargo_completion_bonus`), and
+ * tg_rides_require_delivery_proof refuses to complete a cargo ride without it.
+ * There is no way around the code here: a "continue without code" path for
+ * `no_otp_set` let the driver upload the photo of a ride the server would never
+ * complete (TG-9, point 7). That answer now says to contact support.
  */
 export function DeliveryPhotoSheet({
   rideId,
@@ -42,6 +51,7 @@ export function DeliveryPhotoSheet({
   recipientName,
   recipientPhone,
   specialInstructions,
+  otpValidatedAt,
 }: DeliveryPhotoSheetProps) {
   const { t } = useTranslation('driver');
   const [photoUri, setPhotoUri] = useState<string | null>(null);
@@ -49,10 +59,15 @@ export function DeliveryPhotoSheet({
 
   // OTP state — only relevant in `delivery` phase.
   const [otp, setOtp] = useState('');
-  const [otpValidated, setOtpValidated] = useState(false);
+  const [otpValidated, setOtpValidated] = useState(!!otpValidatedAt);
   const [otpError, setOtpError] = useState<string | null>(null);
   const [validatingOtp, setValidatingOtp] = useState(false);
-  const [otpUnavailable, setOtpUnavailable] = useState(false);
+
+  // The delivery details load after the sheet can appear: take the server's
+  // validation when it arrives. It never un-validates a code this sheet checked.
+  useEffect(() => {
+    if (otpValidatedAt) setOtpValidated(true);
+  }, [otpValidatedAt]);
   // validate_delivery_otp rate-limits to 5 tries per 600s per ride (00427).
   // Mirrored locally only so the countdown can be shown — the server is the
   // authority, so killing the app does not buy extra attempts.
@@ -70,7 +85,7 @@ export function DeliveryPhotoSheet({
   const lockLabel = `${Math.floor(lockRemainingS / 60)}:${String(lockRemainingS % 60).padStart(2, '0')}`;
 
   const isDelivery = phase === 'delivery';
-  const requiresOtp = isDelivery && !otpUnavailable;
+  const requiresOtp = isDelivery;
 
   const takePhoto = useCallback(async () => {
     try {
@@ -124,14 +139,16 @@ export function DeliveryPhotoSheet({
           text1: t('trip.otp_validated', { defaultValue: 'Código verificado' }),
         });
       } else if (result.error === 'no_otp_set') {
-        // Legacy ride (created before OTP feature). Allow completion
-        // without OTP — surface message + auto-mark validated.
-        setOtpUnavailable(true);
-        setOtpValidated(true);
-        Toast.show({
-          type: 'info',
-          text1: t('trip.otp_not_required', { defaultValue: 'Código no requerido para este envío' }),
-        });
+        // The delivery has no code (no delivery_details row, or a row without a
+        // code; since 00655 the server sets one on every row). The server will
+        // not complete it without a validated code, so do not open the photo
+        // step: the driver would upload a photo and still be stuck at the door.
+        triggerHaptic('error');
+        setOtpError(
+          t('trip.otp_missing', {
+            defaultValue: 'Este envío no tiene código de entrega, así que no se puede terminar desde la app. Escribe a soporte.',
+          }),
+        );
       } else if (result.error === 'invalid_otp') {
         triggerHaptic('error');
         setOtpError(t('trip.otp_invalid', { defaultValue: 'Código incorrecto. Pídeselo al destinatario.' }));
@@ -158,7 +175,7 @@ export function DeliveryPhotoSheet({
     } finally {
       setValidatingOtp(false);
     }
-  }, [otp, rideId, t]);
+  }, [otp, otpLocked, rideId, t]);
 
   const uploadAndConfirm = useCallback(async () => {
     if (!photoUri) return;
@@ -187,8 +204,8 @@ export function DeliveryPhotoSheet({
   }, [photoUri, rideId, phase, onPhotoUploaded, t]);
 
   // For delivery phase, the OTP card is the FIRST artifact the driver
-  // must clear. Once validated (or marked unavailable), the photo flow
-  // becomes available. For pickup phase, photo only — original UX.
+  // must clear. Once validated, the photo flow becomes available. For pickup
+  // phase, photo only — original UX.
   const canShowPhotoControls = !requiresOtp || otpValidated;
   const canConfirm = !!photoUri && (!requiresOtp || otpValidated);
 
@@ -279,15 +296,7 @@ export function DeliveryPhotoSheet({
       {/* Photo controls — gated on OTP for delivery phase */}
       {canShowPhotoControls && (
         <>
-          {otpValidated && otpUnavailable && (
-            <View className="flex-row items-center justify-center mb-2 bg-blue-900/15 rounded-lg p-2">
-              <Ionicons name="information-circle" size={14} color="#60A5FA" />
-              <Text variant="caption" color="inverse" className="ml-2 opacity-80">
-                {t('trip.otp_not_required', { defaultValue: 'Código no requerido para este envío' })}
-              </Text>
-            </View>
-          )}
-          {otpValidated && !otpUnavailable && isDelivery && (
+          {otpValidated && isDelivery && (
             <View className="flex-row items-center justify-center mb-2 bg-green-900/15 rounded-lg p-2">
               <Ionicons name="checkmark-circle" size={14} color="#22C55E" />
               <Text variant="caption" color="inverse" className="ml-2 opacity-90">

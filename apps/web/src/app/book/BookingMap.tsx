@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
-import { useTranslation } from '@tricigo/i18n';
-import { HAVANA_CENTER, CUBA_CENTER, CUBA_DEFAULT_ZOOM, HAVANA_PRESETS, findNearestPreset, reverseGeocode, MAP_STYLE_LIGHT, ROUTE } from '@tricigo/utils';
+import { useTranslation } from '@tricigo/i18n/web';
+import { HAVANA_CENTER, CUBA_CENTER, CUBA_DEFAULT_ZOOM, HAVANA_PRESETS, findNearestPreset, reverseGeocode, ROUTE } from '@tricigo/utils';
 import { DEMO_MODE, getMapFallbackCoordLngLat } from '@/config/demo';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { MAPBOX_TOKEN, HAS_MAPBOX_TOKEN } from '@/config/mapbox';
 import { MapUnavailable } from '@/components/MapUnavailable';
+import { followPageAppearance, pageMapStyle, type MapAppearance } from '@/lib/mapAppearance';
 import type { LocationPreset } from '@tricigo/utils';
 import type { NearbyVehicle, ServiceTypeSlug } from '@tricigo/types';
 
@@ -40,6 +41,27 @@ export interface BookingMapProps {
   selectedServiceType?: ServiceTypeSlug;
   initialCenter?: { latitude: number; longitude: number };
   onMapCenterChange?: (center: { latitude: number; longitude: number }) => void;
+}
+
+/** The vehicle images of the map. A new style starts without them. */
+function addVehicleImages(map: mapboxgl.Map) {
+  const images: [string, string][] = [
+    ['vehicle-triciclo', '/images/vehicles/markers/triciclo@2x.png'],
+    ['vehicle-moto', '/images/vehicles/markers/moto@2x.png'],
+    ['vehicle-auto', '/images/vehicles/markers/auto@2x.png'],
+    ['vehicle-confort', '/images/vehicles/markers/confort@2x.png'],
+    ['vehicle-mensajeria', '/images/vehicles/markers/mensajeria@2x.png'],
+  ];
+  images.forEach(([name, url]) => {
+    if (!map.hasImage(name)) {
+      const img = new Image(80, 80);
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        if (!map.hasImage(name)) map.addImage(name, img);
+      };
+      img.src = url;
+    }
+  });
 }
 
 /* ── Marker HTML builders ── */
@@ -250,6 +272,10 @@ export default function BookingMap({
   const presetMarkersRef = useRef<mapboxgl.Marker[]>([]);
   const animFrameRef = useRef<number | null>(null);
   const [mapReady, setMapReady] = useState(false);
+  const appearanceRef = useRef<MapAppearance | null>(null);
+  // Goes up when the theme changed the map style: what changed while the style
+  // downloaded is drawn again.
+  const [styleVersion, setStyleVersion] = useState(0);
   const [bounceKey, setBounceKey] = useState(0);
   const [isMapMoving, setIsMapMoving] = useState(false);
 
@@ -272,7 +298,7 @@ export default function BookingMap({
 
     const map = new mapboxgl.Map({
       container: mapContainerRef.current,
-      style: MAP_STYLE_LIGHT,
+      style: pageMapStyle(),
       center,
       zoom,
       attributionControl: false,
@@ -331,9 +357,11 @@ export default function BookingMap({
         [0, 3, 3, 1], [0, 3.5, 3, 0.5],
       ];
       function animateDash() {
-        if (!map.getLayer('route-line')) return;
-        dashStep = (dashStep + 1) % dashArraySeq.length;
-        map.setPaintProperty('route-line', 'line-dasharray', dashArraySeq[dashStep]);
+        // No layer for a moment while the theme changes the style.
+        if (map.getLayer('route-line')) {
+          dashStep = (dashStep + 1) % dashArraySeq.length;
+          map.setPaintProperty('route-line', 'line-dasharray', dashArraySeq[dashStep]);
+        }
         animFrameRef.current = requestAnimationFrame(animateDash);
       }
       animFrameRef.current = requestAnimationFrame(animateDash);
@@ -348,9 +376,18 @@ export default function BookingMap({
       }
     });
 
+    appearanceRef.current = followPageAppearance(map, {
+      ownSources: ['route', 'nearby-vehicles'],
+      onStyleChanged: () => {
+        addVehicleImages(map);
+        setStyleVersion((v) => v + 1);
+      },
+    });
     mapRef.current = map;
 
     return () => {
+      appearanceRef.current?.stop();
+      appearanceRef.current = null;
       if (animFrameRef.current) {
         cancelAnimationFrame(animFrameRef.current);
         animFrameRef.current = null;
@@ -485,7 +522,7 @@ export default function BookingMap({
     } else {
       source.setData({ type: 'FeatureCollection', features: [] });
     }
-  }, [routeCoords, pickup, dropoff, waypoints, mapReady]);
+  }, [routeCoords, pickup, dropoff, waypoints, mapReady, styleVersion]);
 
   /* ── Fit bounds when both markers set ── */
   useEffect(() => {
@@ -502,7 +539,7 @@ export default function BookingMap({
   /* ── Nearby vehicle markers (GeoJSON source + symbol layer for rock-solid positioning) ── */
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapReady) return;
+    if (!map || !mapReady || appearanceRef.current?.isChanging()) return;
 
     // Initialize source + layer on first run
     if (!map.getSource('nearby-vehicles')) {
@@ -511,24 +548,7 @@ export default function BookingMap({
         data: { type: 'FeatureCollection', features: [] },
       });
 
-      // Load vehicle images if not loaded
-      const images: [string, string][] = [
-        ['vehicle-triciclo', '/images/vehicles/markers/triciclo@2x.png'],
-        ['vehicle-moto', '/images/vehicles/markers/moto@2x.png'],
-        ['vehicle-auto', '/images/vehicles/markers/auto@2x.png'],
-        ['vehicle-confort', '/images/vehicles/markers/confort@2x.png'],
-        ['vehicle-mensajeria', '/images/vehicles/markers/mensajeria@2x.png'],
-      ];
-      images.forEach(([name, url]) => {
-        if (!map.hasImage(name)) {
-          const img = new Image(80, 80);
-          img.crossOrigin = 'anonymous';
-          img.onload = () => {
-            if (!map.hasImage(name)) map.addImage(name, img);
-          };
-          img.src = url;
-        }
-      });
+      addVehicleImages(map);
 
       // Vehicle icon layer
       map.addLayer({
@@ -563,7 +583,7 @@ export default function BookingMap({
     if (src) {
       src.setData({ type: 'FeatureCollection', features });
     }
-  }, [nearbyVehicles, mapReady]);
+  }, [nearbyVehicles, mapReady, styleVersion]);
 
   /* ── Preset click handler ── */
   const handlePresetClick = useCallback(

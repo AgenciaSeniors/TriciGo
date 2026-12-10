@@ -922,6 +922,7 @@
     "add": "Adicionar",
     "trusted_contacts": "Contatos de confiança",
     "trusted_contacts_hint": "Adicione as pessoas que devem receber um SMS se você ativar o SOS.",
+    "trusted_contacts_load_error": "Não conseguimos carregar seus contatos. Verifique sua conexão e tente novamente.",
     "add_contact_button": "Adicionar contato",
     "safety_tips": "Dicas de segurança",
     "safety_tip_1": "Sempre verifique a placa do veículo antes de embarcar",
