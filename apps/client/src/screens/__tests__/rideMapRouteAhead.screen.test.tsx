@@ -7,8 +7,8 @@
 //   - during the trip, the route line starts under the vehicle and goes to
 //     the destination; the stretch already travelled is not in the geometry
 //     and no layer paints it in another colour;
-//   - as the vehicle glides forward, the line shortens with it, never grows
-//     back and never leaves a gap in front of the marker;
+//   - as the vehicle glides forward, the line shortens with it and never
+//     leaves a gap in front of the marker;
 //   - on the way to the pickup, the dashed approach line is cut the same way,
 //     and the trip route (pickup → destination) is drawn whole.
 // ============================================================
@@ -180,7 +180,7 @@ describe('rider ride map: only the route still ahead is drawn (TG-69)', () => {
     expect(document.querySelector('[data-mapbox="LineLayer"][data-id="routeLine"]')).not.toBeNull();
   });
 
-  it('shortens with the vehicle as it glides: no gap in front of the marker, never grows back', async () => {
+  it('shortens with the vehicle as it glides: no gap in front of the marker', async () => {
     // Fake timers: the glide is an animation on the clock, so the test moves
     // the clock itself and sees every step of it. Sampling the real 1 s glide
     // saw none of it when a loaded CI runner stalled for that second.
@@ -205,10 +205,10 @@ describe('rider ride map: only the route still ahead is drawn (TG-69)', () => {
     for (const s of samples) expect(s.gap).toBeLessThan(2);
     for (let i = 1; i < samples.length; i++) expect(samples[i]!.start).toBeGreaterThanOrEqual(samples[i - 1]!.start - 0.01);
 
-    // A sample a few meters back (GPS noise) does not grow the line again.
+    // A sample a few meters back (GPS noise): the line stays under the marker.
     await act(async () => moveDriver(at(690)));
     await advance(1200); // let that glide finish
-    expect(eastOf(shapeCoordinates('route')![0]!)).toBeGreaterThan(698);
+    expect(haversineDistance(shapeCoordinates('route')![0]!, markerPoint())).toBeLessThan(2);
   }, 10_000);
 
   it('on the way to the pickup, cuts the approach line and draws the trip route whole', async () => {
@@ -291,28 +291,45 @@ describe('rider ride map: only the route still ahead is drawn (TG-69)', () => {
     }
   }, 15_000);
 
-  it('after missed positions around a U 20 m wide, the line catches up on the way back (review r3 F1)', async () => {
-    // Up one side of an avenue, across, and back down the other side.
-    const uTurn = [xy(0, 0), xy(0, 200), xy(20, 200), xy(20, 0), xy(20, -600)];
-    await renderScreen(TripMap, { status: 'in_progress', start: xy(0, 100), route: uTurn });
-    await waitFor(() => expect(haversineDistance(shapeCoordinates('route')![0]!, xy(0, 100))).toBeLessThan(2), 2500);
+  // Up one side of an avenue, across, and back down the other side, 20 m apart.
+  const U_TURN = [xy(0, 0), xy(0, 200), xy(20, 200), xy(20, 0), xy(20, -600)];
+  const hasTheTurn = (line: Point[]) => [xy(0, 200), xy(20, 200)].every((c) => line.some((p) => haversineDistance(p, c) < 1));
 
-    // No positions until the driver is back on the other side.
-    for (const north of [100, 80]) {
-      await act(async () => moveDriver(xy(20, north)));
-      await sampleGlide((m) => eastOf(m) > 19.5 && northOf(m) < north + 1, 3000);
-    }
-    for (const north of [60, 40, -50]) {
-      await act(async () => moveDriver(xy(20, north)));
-      const samples = await sampleGlide((m) => northOf(m) < north + 1, 3000);
-      // From the third position on, at every frame: the line starts under the
-      // marker and the side already driven is gone.
-      for (const { line, marker } of samples) {
-        expect(haversineDistance(line[0]!, marker)).toBeLessThan(2);
-        for (const p of line) expect(eastOf(p)).toBeGreaterThan(19);
+  it('GPS error on a stopped vehicle never takes the U still ahead off the map (third and fourth reviews)', async () => {
+    vi.useFakeTimers();
+    await renderScreen(TripMap, { status: 'in_progress', start: xy(0, 100), route: U_TURN });
+    await advance(1500);
+    const readings: Array<[number, number]> = [
+      [5.143479, 98.996808], [14.970969, 118.020205], [11.373224, 92.144276], [0, 100],
+      [16, 122], [18, 103], [13, 112], [16, 81], [0, 100], [0, 120], [0, 140], [0, 160],
+    ];
+    for (const [east, north] of readings) {
+      await act(async () => moveDriver(xy(east, north)));
+      for (let ms = 0; ms < 1200; ms += 200) {
+        await advance(200);
+        expect(hasTheTurn(shapeCoordinates('route')!)).toBe(true);
       }
     }
-  }, 20_000);
+    expect(haversineDistance(shapeCoordinates('route')![0]!, xy(0, 160))).toBeLessThan(2);
+  }, 15_000);
+
+  it('after missed positions around that U, the side already driven goes once the vehicle is clear of it', async () => {
+    vi.useFakeTimers();
+    await renderScreen(TripMap, { status: 'in_progress', start: xy(0, 100), route: U_TURN });
+    await advance(1500);
+    for (const north of [100, 60, 40]) {
+      await act(async () => moveDriver(xy(20, north)));
+      await advance(1200);
+      expect(hasTheTurn(shapeCoordinates('route')!)).toBe(true);
+    }
+    for (const north of [-60, -120]) {
+      await act(async () => moveDriver(xy(20, north)));
+      await advance(1200);
+      const line = shapeCoordinates('route')!;
+      expect(haversineDistance(line[0]!, markerPoint())).toBeLessThan(2);
+      for (const p of line) expect(eastOf(p)).toBeGreaterThan(19);
+    }
+  }, 15_000);
 
   // 10 m is the review's case; 60 m (a sample every few seconds) puts the
   // marker farther from the new route's start than from its later pass.
