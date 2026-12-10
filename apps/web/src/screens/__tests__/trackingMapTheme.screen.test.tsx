@@ -11,7 +11,7 @@
 // ============================================================
 
 import { act, useState } from 'react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '@tricigo/screen-test/dom';
 
 type Data = { type: string; features?: unknown[]; geometry?: { coordinates: number[][] } };
@@ -21,6 +21,8 @@ type Layer = { id: string; source?: string };
 const fake = vi.hoisted(() => ({
   sources: {} as Record<string, Source>,
   layers: [] as Layer[],
+  images: new Set<string>(),
+  imageLoads: [] as (() => void)[],
   handlers: [] as [string, () => void][],
   requests: [] as { from: { lat: number; lng: number }; to: { lat: number; lng: number }; answer: (r: unknown) => void }[],
 }));
@@ -40,20 +42,30 @@ vi.mock('mapbox-gl', () => {
     off(event: string, fn: () => void) { fake.handlers = fake.handlers.filter(([e, f]) => e !== event || f !== fn); }
     getStyle() { return { sources: { ...fake.sources }, layers: [...fake.layers] }; }
     addSource(id: string, source: Source) { fake.sources[id] = { ...source }; }
-    addLayer(layer: Layer) { fake.layers.push(layer); }
+    addLayer(layer: Layer, beforeId?: string) {
+      const before = beforeId ? fake.layers.findIndex((l) => l.id === beforeId) : fake.layers.length;
+      fake.layers.splice(before, 0, layer);
+    }
+    removeLayer(id: string) { fake.layers = fake.layers.filter((l) => l.id !== id); }
+    removeSource(id: string) { delete fake.sources[id]; }
+    hasImage(id: string) { return fake.images.has(id); }
+    addImage(id: string) { fake.images.add(id); }
+    loadImage(_url: string, done: (error: null, image: object) => void) { fake.imageLoads.push(() => done(null, {})); }
     getLayer(id: string) { return fake.layers.find((l) => l.id === id); }
     getSource(id: string) {
       const source = fake.sources[id];
       return source && { setData: (data: Data) => { source.data = data; } };
     }
-    setStyle() { fake.sources = {}; fake.layers = []; }
+    setStyle() { fake.sources = {}; fake.layers = []; fake.images.clear(); }
   }
   class Marker {
     private at = { lng: 0, lat: 0 };
+    private turn: number;
+    constructor({ rotation = 0 }: { rotation?: number } = {}) { this.turn = rotation; }
     setLngLat([lng, lat]: [number, number]) { this.at = { lng, lat }; return this; }
     getLngLat() { return this.at; }
-    setRotation() { return this; }
-    getRotation() { return 0; }
+    setRotation(turn: number) { this.turn = turn; return this; }
+    getRotation() { return this.turn; }
     addTo() { return this; }
     remove() {}
   }
@@ -64,25 +76,34 @@ vi.mock('mapbox-gl', () => {
 
 import TrackingMap from '@/app/track/TrackingMap';
 import { setThemePreference } from '@/lib/webTheme';
+import { MAP_STYLE_FIRST_LABEL_LAYER_ID } from '@tricigo/utils';
+import { DRIVER_GLOW_LAYER_ID, DRIVER_GLOW_SOURCE_ID, driverGlowFeature } from '@/lib/driverMarkerGlow';
 
 const PICKUP = { lat: 23.1352, lng: -82.3597 };
 const DROPOFF = { lat: 23.1436, lng: -82.3815 };
 const DRIVER = { lat: 23.125, lng: -82.35 };
 
 let setStatus: (status: string) => void;
+let setDriver: (driver: { lat: number; lng: number; heading: number }) => void;
 
-function Trip({ status }: { status: string }) {
+function Trip({ status, vehicleType }: { status: string; vehicleType?: string }) {
   const [rideStatus, set] = useState(status);
+  const [driver, moveDriver] = useState({ ...DRIVER, heading: 90 });
   setStatus = set;
+  setDriver = moveDriver;
   return (
     <TrackingMap
       pickupLat={PICKUP.lat} pickupLng={PICKUP.lng} dropoffLat={DROPOFF.lat} dropoffLng={DROPOFF.lng}
-      driverLat={DRIVER.lat} driverLng={DRIVER.lng} rideStatus={rideStatus}
+      driverLat={driver.lat} driverLng={driver.lng} driverHeading={driver.heading} vehicleType={vehicleType} rideStatus={rideStatus}
     />
   );
 }
 
-const fire = (event: string) => act(async () => { for (const [e, fn] of [...fake.handlers]) if (e === event) fn(); });
+const fire = (event: string) => act(async () => {
+  // Both styles of the page have this layer, the lowest of the street names.
+  if (event === 'style.load') fake.layers = [{ id: MAP_STYLE_FIRST_LABEL_LAYER_ID }];
+  for (const [e, fn] of [...fake.handlers]) if (e === event) fn();
+});
 const changeTheme = () => act(async () => setThemePreference('dark'));
 const requestTo = (to: { lat: number; lng: number }, from: { lat: number; lng: number }) =>
   fake.requests.filter((r) => r.to.lat === to.lat && r.from.lat === from.lat);
@@ -92,8 +113,8 @@ const answer = (request: (typeof fake.requests)[number] | undefined, middle: [nu
 /** The points of a source on the map, as [lng, lat]; [] when it is empty. */
 const drawn = (id: string) => fake.sources[id]!.data.geometry?.coordinates ?? [];
 
-async function openTrip(status: string) {
-  await renderScreen(() => <Trip status={status} />);
+async function openTrip(status: string, vehicleType?: string) {
+  await renderScreen(Trip, { status, vehicleType });
   await fire('style.load');
   await fire('load');
 }
@@ -101,6 +122,8 @@ async function openTrip(status: string) {
 beforeEach(() => {
   fake.sources = {};
   fake.layers = [];
+  fake.images.clear();
+  fake.imageLoads = [];
   fake.handlers = [];
   fake.requests = [];
   setThemePreference('light');
@@ -111,6 +134,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   setThemePreference('system');
 });
 
@@ -156,4 +180,44 @@ it('routes already drawn stay after the change', async () => {
   await fire('style.load');
   expect(drawn('approach-route')).toContainEqual([-82.355, 23.13]);
   expect(drawn('route')).toContainEqual([-82.37, 23.14]);
+});
+
+describe('the glow of the Moto Deportiva (TG-66)', () => {
+  const loadImages = () => act(async () => { for (const done of fake.imageLoads.splice(0)) done(); });
+  const order = () => fake.layers.map((l) => l.id);
+
+  it('comes back under the street names, where the moto waits', async () => {
+    await openTrip('arrived_at_pickup', 'moto_deportiva');
+    await loadImages();
+    const before = order();
+    expect(before.indexOf(DRIVER_GLOW_LAYER_ID)).toBeLessThan(before.indexOf(MAP_STYLE_FIRST_LABEL_LAYER_ID));
+    expect(fake.sources[DRIVER_GLOW_SOURCE_ID]!.data).toEqual(driverGlowFeature(DRIVER.lng, DRIVER.lat, 90));
+
+    await changeTheme();
+    await fire('style.load');
+    await loadImages();
+    expect(order()).toEqual(before);
+    expect(fake.sources[DRIVER_GLOW_SOURCE_ID]!.data).toEqual(driverGlowFeature(DRIVER.lng, DRIVER.lat, 90));
+  });
+
+  it('is at the last position when the moto moved while the style downloaded', async () => {
+    // Reduced motion: the marker jumps instead of gliding.
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduced-motion'), addEventListener() {}, removeEventListener() {} }));
+    await openTrip('in_progress', 'moto_deportiva');
+    await loadImages();
+    await changeTheme();
+    await act(async () => setDriver({ lat: 23.13, lng: -82.36, heading: 45 }));
+    await fire('style.load');
+    await loadImages();
+    expect(order()).toContain(DRIVER_GLOW_LAYER_ID);
+    expect(fake.sources[DRIVER_GLOW_SOURCE_ID]!.data).toEqual(driverGlowFeature(-82.36, 23.13, 45));
+  });
+
+  it('is not added to another vehicle', async () => {
+    await openTrip('in_progress', 'moto');
+    await changeTheme();
+    await fire('style.load');
+    expect(fake.imageLoads).toEqual([]);
+    expect(fake.sources[DRIVER_GLOW_SOURCE_ID]).toBeUndefined();
+  });
 });

@@ -28,7 +28,9 @@ export const DRIVER_GLOW_PIXEL_RATIO = 2;
 
 /** CSS px of the moto marker canvas the glow PNG is measured against. */
 const GLOW_REFERENCE_PX = 48;
-/** CSS px of a Moto Deportiva on the web map: the mockup's 40 px, 10% larger. */
+/** CSS px of a moto in the mockup. The Moto Deportiva is 10% larger than it,
+ *  44 px: about the circle of the other vehicles (45 px, with a 28 px image
+ *  inside), which it does not have. */
 const MOTO_DEPORTIVA_PX = 40;
 
 /** The vehicle PNG a driver marker type draws. */

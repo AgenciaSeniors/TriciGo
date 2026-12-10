@@ -164,6 +164,8 @@ export default function TrackingMap({
   // The routes are drawn through it: a change of theme drops the sources for a
   // moment, and a route that arrives or ends then must not be lost.
   const appearanceRef = useRef<MapAppearance | null>(null);
+  // Goes up when a new theme's style is on the map, without the glow.
+  const [styleVersion, setStyleVersion] = useState(0);
 
   // BUG-279-web: cache the current polyline so the live-route effect can
   // measure how far the driver has deviated from it.
@@ -274,7 +276,12 @@ export default function TrackingMap({
       console.error('[TrackingMap] Mapbox runtime error:', e.error?.message ?? e);
     });
 
-    const appearance = followPageAppearance(map, { ownSources: ['route', 'approach-route'] });
+    // The glow is not one of ownSources: those come back on top of the style,
+    // and it goes under the street names. Its own effect adds it again.
+    const appearance = followPageAppearance(map, {
+      ownSources: ['route', 'approach-route'],
+      onStyleChanged: () => setStyleVersion((v) => v + 1),
+    });
     appearanceRef.current = appearance;
     mapRef.current = map;
 
@@ -321,7 +328,9 @@ export default function TrackingMap({
   // Moto Deportiva glow (TG-66): a symbol layer before the style's lowest
   // label layer, so it sits under the street names and under the route
   // (added on top of the style). The layer waits for its PNG; until then
-  // only the moto shows. Any other marker type takes it off.
+  // only the moto shows. Any other marker type takes it off. A new theme's
+  // style starts without the source, the layer and the PNG: they are added
+  // again, where the moto is now (a driver who waits sends no new position).
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
@@ -329,8 +338,14 @@ export default function TrackingMap({
       removeDriverGlow(map);
       return;
     }
-    return addDriverGlow(map, vehicleType);
-  }, [mapReady, hasDriverGlow, vehicleType]);
+    const cancel = addDriverGlow(map, vehicleType);
+    const marker = driverMarkerRef.current;
+    if (marker) {
+      const { lng, lat } = marker.getLngLat();
+      setDriverGlowPosition(map, { lng, lat, rotation: marker.getRotation() });
+    }
+    return cancel;
+  }, [mapReady, hasDriverGlow, vehicleType, styleVersion]);
 
   // The DOM marker's position and rotation, set on the same animation frame.
   const syncDriverGlow = useCallback((position: { lng: number; lat: number; rotation: number } | null) => {
