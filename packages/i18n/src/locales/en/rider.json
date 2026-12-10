@@ -691,6 +691,7 @@
   "chat": {
     "sender_driver": "The driver",
     "in_chat": "The driver is in the chat",
+    "message_queued": "Queued",
     "message_read": "Read",
     "message_sent": "Sent",
     "title": "Chat",

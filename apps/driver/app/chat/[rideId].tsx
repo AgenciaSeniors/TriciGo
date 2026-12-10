@@ -22,6 +22,7 @@ import { useDriverRideStore } from '@/stores/ride.store';
 import { useChatInit, useChatActions } from '@/hooks/useChat';
 import type { ChatMessage, RideWithRider } from '@tricigo/types';
 import { ChatBubble } from '@/components/chat/ChatBubble';
+import { chatDelivery } from '@/lib/chatDelivery';
 import { ChatInput } from '@/components/chat/ChatInput';
 import { KeyboardAwareView } from '@/components/KeyboardAwareView';
 import { TypingIndicator } from '@/components/chat/TypingIndicator';
@@ -128,15 +129,23 @@ export default function ChatScreen() {
     }
 
     const msg = item.data;
+    // Clock while the message is still on the phone (useChat's `_pending`),
+    // then a check, then a double check once the rider opened the chat
+    // (read_at, 00516).
+    const delivery = chatDelivery(msg);
     return (
       <ChatBubble
         message={msg.body}
         timestamp={new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: cubaTimeZone(msg.created_at) })}
         isOwn={msg.sender_id === userId}
-        // Was hardcoded false, which made ChatBubble's double check
-        // unreachable and the single check meaningless. read_at (00516) is the
-        // fact behind it now.
-        isRead={!!msg.read_at}
+        delivery={delivery}
+        deliveryLabel={
+          delivery === 'queued'
+            ? t('chat.message_queued', { defaultValue: 'En cola' })
+            : delivery === 'read'
+              ? t('chat.message_read', { defaultValue: 'Leído' })
+              : t('chat.message_sent', { defaultValue: 'Enviado' })
+        }
         theme="light"
       />
     );

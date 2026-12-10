@@ -691,6 +691,7 @@
   "chat": {
     "sender_driver": "El conductor",
     "in_chat": "El conductor está en el chat",
+    "message_queued": "En cola",
     "message_read": "Leído",
     "message_sent": "Enviado",
     "title": "Chat",
