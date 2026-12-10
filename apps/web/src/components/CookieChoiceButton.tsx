@@ -6,28 +6,28 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { CONSENT_EVENT, clearConsent, readConsent, type ConsentChoice } from '@/lib/cookieConsent';
+import { useTranslation } from '@tricigo/i18n';
+import { clearConsent, onConsentChange, readConsent, type ConsentChoice } from '@/lib/cookieConsent';
 
 const CURRENT: Record<ConsentChoice | 'none', string> = {
-  all: 'Aceptaste las cookies de analítica.',
-  essential: 'Elegiste solo las cookies esenciales.',
-  none: 'Todavía no elegiste: solo usamos las esenciales.',
+  all: 'cookie_consent.current_all',
+  essential: 'cookie_consent.current_essential',
+  none: 'cookie_consent.current_none',
 };
 
 export function CookieChoiceButton() {
+  const { t } = useTranslation('web');
   // undefined until mounted, so the server HTML does not depend on the browser.
   const [choice, setChoice] = useState<ConsentChoice | null | undefined>(undefined);
 
   useEffect(() => {
     setChoice(readConsent());
-    const onChange = (e: Event) => setChoice((e as CustomEvent<ConsentChoice | null>).detail ?? null);
-    window.addEventListener(CONSENT_EVENT, onChange);
-    return () => window.removeEventListener(CONSENT_EVENT, onChange);
+    return onConsentChange(setChoice);
   }, []);
 
   return (
     <div style={{ marginTop: '0.75rem' }}>
-      {choice !== undefined && <p style={{ margin: '0 0 0.75rem' }}>{CURRENT[choice ?? 'none']}</p>}
+      {choice !== undefined && <p style={{ margin: '0 0 0.75rem' }}>{t(CURRENT[choice ?? 'none'])}</p>}
       <button
         type="button"
         onClick={clearConsent}
@@ -42,7 +42,7 @@ export function CookieChoiceButton() {
           cursor: 'pointer',
         }}
       >
-        Cambiar mi elección
+        {t('cookie_consent.change')}
       </button>
     </div>
   );

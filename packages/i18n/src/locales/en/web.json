@@ -46,7 +46,11 @@
     "body": "We use essential cookies so the site works. If you accept, we also use PostHog to measure how the site is used and improve it. You can change your choice at any time.",
     "accept": "Accept",
     "essential_only": "Essential only",
-    "more": "Learn more"
+    "more": "Learn more",
+    "current_all": "You accepted the analytics cookies.",
+    "current_essential": "You chose essential cookies only.",
+    "current_none": "You have not chosen yet: we only use the essential ones.",
+    "change": "Change my choice"
   },
   "support": {
     "title": "Support",

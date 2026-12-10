@@ -5,16 +5,16 @@
 // with no autocapture, no recording, no external scripts and no flags; the
 // shared trackEvent/identifyUser reach it; the URLs it sends lose the share
 // token and the login fragment; and stopping it drops every later event and
-// deletes what it stored in the browser.
+// deletes what it stored in the browser. What posthog-js itself still had to
+// send is in webAnalyticsWithdrawal.test.ts, with the real library.
 // ============================================================
 
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { CaptureResult } from 'posthog-js';
 import { identifyUser, trackEvent } from '@tricigo/utils/analytics';
+import { clearConsent, writeConsent } from '../lib/cookieConsent';
 import {
   POSTHOG_HOSTS,
-  __resetWebAnalyticsForTests,
-  beforeSend,
   clearPosthogStorage,
   posthogOptions,
   posthogSettings,
@@ -23,29 +23,39 @@ import {
   type PosthogLoader,
 } from '../lib/webAnalytics';
 
+interface FakeOptions extends Record<string, unknown> {
+  before_send: (e: CaptureResult | null) => CaptureResult | null;
+  fetch_options: { signal: AbortSignal };
+}
+
+/** posthog-js: init makes an instance per name, like the real one. */
 function fakePosthog() {
-  return {
-    init: vi.fn(),
-    capture: vi.fn(),
-    identify: vi.fn(),
-    reset: vi.fn(),
-    set_config: vi.fn(),
-  };
+  const methods = { capture: vi.fn(), identify: vi.fn(), reset: vi.fn(), set_config: vi.fn() };
+  const instances: (typeof methods & { __loaded: boolean })[] = [];
+  const init = vi.fn((_key: string, _options: FakeOptions, _name: string) => {
+    const made = { ...methods, __loaded: true };
+    instances.push(made);
+    return made;
+  });
+  return { ...methods, instances, init };
 }
 
 let ph: ReturnType<typeof fakePosthog>;
+/** The options the last instance was made with. */
+const options = () => ph.init.mock.calls.at(-1)![1];
 let load: Mock<PosthogLoader>;
 
 beforeEach(() => {
-  __resetWebAnalyticsForTests();
   ph = fakePosthog();
   load = vi.fn<PosthogLoader>(async () => ph as unknown as Awaited<ReturnType<PosthogLoader>>);
   vi.stubEnv('NEXT_PUBLIC_POSTHOG_API_KEY', 'phc_test_project_key');
   vi.stubEnv('NEXT_PUBLIC_POSTHOG_HOST', 'https://us.i.posthog.com');
+  writeConsent('all');
 });
 
-afterEach(async () => {
-  await stopWebAnalytics();
+afterEach(() => {
+  clearConsent();
+  stopWebAnalytics();
   vi.unstubAllEnvs();
   localStorage.clear();
 });
@@ -74,16 +84,24 @@ describe('startWebAnalytics', () => {
     expect(load).not.toHaveBeenCalled();
   });
 
+  it('without consent it loads nothing', async () => {
+    clearConsent();
+    expect(await startWebAnalytics(load)).toBe(false);
+    writeConsent('essential');
+    expect(await startWebAnalytics(load)).toBe(false);
+    expect(load).not.toHaveBeenCalled();
+  });
+
   it('loads PostHog once, with no autocapture, recording, external scripts or flags', async () => {
     expect(await startWebAnalytics(load)).toBe(true);
     expect(await startWebAnalytics(load)).toBe(true);
     expect(load).toHaveBeenCalledTimes(1);
     expect(ph.init).toHaveBeenCalledTimes(1);
-    const [key, options] = ph.init.mock.calls[0];
-    expect(key).toBe('phc_test_project_key');
-    expect(options).toMatchObject({
+    expect(ph.init.mock.calls[0]![0]).toBe('phc_test_project_key');
+    expect(options()).toMatchObject({
       api_host: 'https://us.i.posthog.com',
-      capture_pageview: 'history_change',
+      capture_pageview: false,
+      disable_beacon: true,
       autocapture: false,
       disable_session_recording: true,
       disable_surveys: true,
@@ -91,7 +109,7 @@ describe('startWebAnalytics', () => {
       advanced_disable_flags: true,
       person_profiles: 'identified_only',
     });
-    expect(options.before_send).toBe(beforeSend);
+    expect(options().fetch_options.signal.aborted).toBe(false);
   });
 
   it('the shared trackEvent and identifyUser reach PostHog, with the apps’ names', async () => {
@@ -107,7 +125,6 @@ describe('startWebAnalytics', () => {
       throw new Error('blocked by an extension');
     };
     expect(await startWebAnalytics(failing)).toBe(false);
-    expect(beforeSend(event({}))).toBeNull();
     expect(await startWebAnalytics(load)).toBe(true);
     expect(load).toHaveBeenCalledTimes(1);
   });
@@ -116,7 +133,7 @@ describe('startWebAnalytics', () => {
 describe('beforeSend', () => {
   it('removes the trip share token and the login fragment from the URLs', async () => {
     await startWebAnalytics(load);
-    const out = beforeSend(
+    const out = options().before_send(
       event({
         $current_url: 'https://tricigo.com/track/share/abc123def456abc123def456',
         $pathname: '/track/share/abc123def456abc123def456',
@@ -129,8 +146,13 @@ describe('beforeSend', () => {
     expect(out.properties.$pathname).toBe('/track/share/[token]');
   });
 
-  it('drops every event while the analytics are off', () => {
-    expect(beforeSend(event({ $current_url: 'https://tricigo.com/' }))).toBeNull();
+  it('drops every event once the consent is gone, also before anything told PostHog to stop', async () => {
+    await startWebAnalytics(load);
+    const e = event({ $current_url: 'https://tricigo.com/' });
+    expect(options().before_send(e)).toEqual(e);
+    localStorage.clear();
+    expect(options().before_send(e)).toBeNull();
+    expect(options().fetch_options.signal.aborted).toBe(true);
   });
 });
 
@@ -143,10 +165,13 @@ describe('stopWebAnalytics', () => {
     document.cookie = 'ph_phc_test_project_key_posthog=abc; path=/';
     document.cookie = 'keep_me=1; path=/';
 
-    await stopWebAnalytics();
+    const { signal } = options().fetch_options;
+    stopWebAnalytics();
     trackEvent('ride_requested');
     expect(ph.capture).not.toHaveBeenCalled();
-    expect(beforeSend(event({}))).toBeNull();
+    expect(options().before_send(event({}))).toBeNull();
+    expect(signal.aborted).toBe(true);
+    expect(ph.instances[0]!.__loaded).toBe(false);
     expect(ph.reset).toHaveBeenCalled();
     expect(ph.set_config).toHaveBeenCalledWith({ disable_persistence: true });
     expect(localStorage.getItem('ph_phc_test_project_key_posthog')).toBeNull();
@@ -163,14 +188,12 @@ describe('stopWebAnalytics', () => {
       () => new Promise((resolve) => { arrive = () => resolve(ph as unknown as Awaited<ReturnType<PosthogLoader>>); }),
     );
     const starting = startWebAnalytics(slow);
-    const stopping = stopWebAnalytics();
+    stopWebAnalytics();
     arrive();
     expect(await starting).toBe(false);
-    await stopping;
     trackEvent('ride_requested', { ride_id: 'r1' });
     expect(ph.init).not.toHaveBeenCalled();
     expect(ph.capture).not.toHaveBeenCalled();
-    expect(beforeSend(event({}))).toBeNull();
 
     expect(await startWebAnalytics(load)).toBe(true);
     trackEvent('ride_requested', { ride_id: 'r2' });
@@ -178,31 +201,35 @@ describe('stopWebAnalytics', () => {
     expect(ph.capture.mock.calls).toEqual([['ride_requested', { ride_id: 'r2' }]]);
   });
 
-  it('yes, no and yes again during one download: it ends on, initialized once and storing', async () => {
+  it('yes, no and yes again during one download: it ends on, initialized once', async () => {
     let arrive!: () => void;
-    const slow = vi.fn<PosthogLoader>(
-      () => new Promise((resolve) => { arrive = () => resolve(ph as unknown as Awaited<ReturnType<PosthogLoader>>); }),
-    );
+    // import() gives every caller the same download.
+    const download = new Promise<Awaited<ReturnType<PosthogLoader>>>((resolve) => {
+      arrive = () => resolve(ph as unknown as Awaited<ReturnType<PosthogLoader>>);
+    });
+    const slow: PosthogLoader = () => download;
     const first = startWebAnalytics(slow);
-    const stopping = stopWebAnalytics();
+    stopWebAnalytics();
     const second = startWebAnalytics(slow);
     arrive();
     expect(await first).toBe(false);
-    await stopping;
     expect(await second).toBe(true);
-    expect(slow).toHaveBeenCalledTimes(1);
     expect(ph.init).toHaveBeenCalledTimes(1);
-    expect(ph.set_config).toHaveBeenLastCalledWith({ disable_persistence: false });
     trackEvent('ride_rated', { ride_id: 'r1', rating: 5 });
     expect(ph.capture.mock.calls).toEqual([['ride_rated', { ride_id: 'r1', rating: 5 }]]);
   });
 
-  it('starts again without loading twice, and stores again', async () => {
+  it('accepting again makes another instance, and the first stays off', async () => {
     await startWebAnalytics(load);
-    await stopWebAnalytics();
+    const first = options();
+    stopWebAnalytics();
     expect(await startWebAnalytics(load)).toBe(true);
-    expect(load).toHaveBeenCalledTimes(1);
-    expect(ph.set_config).toHaveBeenLastCalledWith({ disable_persistence: false });
+    const names = ph.init.mock.calls.map(([, , name]) => name);
+    expect(new Set(names).size).toBe(2);
+    expect(first.fetch_options.signal.aborted).toBe(true);
+    expect(first.before_send(event({}))).toBeNull();
+    expect(options().fetch_options.signal.aborted).toBe(false);
+    expect(ph.instances.map((i) => i.__loaded)).toEqual([false, true]);
     trackEvent('store_link_clicked');
     expect(ph.capture).toHaveBeenCalledWith('store_link_clicked', undefined);
   });

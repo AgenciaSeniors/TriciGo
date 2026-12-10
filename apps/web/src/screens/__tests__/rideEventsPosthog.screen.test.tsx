@@ -20,13 +20,10 @@ import type { CaptureResult } from 'posthog-js';
 import { flush, getButton, isDisabled, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 
-const ph = vi.hoisted(() => ({
-  init: vi.fn(),
-  capture: vi.fn(),
-  identify: vi.fn(),
-  reset: vi.fn(),
-  set_config: vi.fn(),
-}));
+const ph = vi.hoisted(() => {
+  const instance = { capture: vi.fn(), identify: vi.fn(), reset: vi.fn(), set_config: vi.fn(), __loaded: true };
+  return { ...instance, init: vi.fn((_key: string, _options: unknown, _name: string) => instance) };
+});
 // posthog-js is the only fake: webAnalytics loads it with import('posthog-js').
 vi.mock('posthog-js', () => ({ default: ph }));
 
@@ -61,7 +58,7 @@ import BookPage from '@/app/book/page';
 import RootLayout from '@/app/layout';
 import { CookieConsent } from '@/components/CookieConsent';
 import { CONSENT_STORAGE_KEY, clearConsent } from '@/lib/cookieConsent';
-import { __resetWebAnalyticsForTests, startWebAnalytics, stopWebAnalytics } from '@/lib/webAnalytics';
+import { startWebAnalytics, stopWebAnalytics } from '@/lib/webAnalytics';
 import { trackPromoApplied, trackRideCanceled, trackRideRated, trackRideRequested } from '@/lib/rideEvents';
 
 const WAIT_MS = 2000;
@@ -140,7 +137,6 @@ function containsElementOf(node: ReactNode, type: unknown): boolean {
 }
 
 beforeEach(async () => {
-  __resetWebAnalyticsForTests();
   localStorage.clear();
   vi.stubEnv('NEXT_PUBLIC_POSTHOG_API_KEY', POSTHOG_KEY);
   vi.stubEnv('NEXT_PUBLIC_POSTHOG_HOST', 'https://us.i.posthog.com');
@@ -157,9 +153,9 @@ beforeEach(async () => {
   await backend.signIn(RIDER);
 });
 
-afterEach(async () => {
-  await stopWebAnalytics();
-  __resetWebAnalyticsForTests();
+afterEach(() => {
+  clearConsent();
+  stopWebAnalytics();
   vi.unstubAllEnvs();
   localStorage.clear();
   sessionStorage.clear();
@@ -178,7 +174,7 @@ describe('/book, ride_requested in PostHog', () => {
     const request = await openMotoRide();
     await press(getButton('Aceptar'));
     await waitFor(() => expect(ph.init).toHaveBeenCalledTimes(1), WAIT_MS);
-    expect(ph.init).toHaveBeenCalledWith(POSTHOG_KEY, expect.objectContaining({ api_host: 'https://us.i.posthog.com' }));
+    expect(ph.init).toHaveBeenCalledWith(POSTHOG_KEY, expect.objectContaining({ api_host: 'https://us.i.posthog.com' }), expect.any(String));
 
     await book(request);
 
@@ -239,6 +235,7 @@ describe('every ride event of the web', () => {
     send();
     expect(ph.capture).not.toHaveBeenCalled();
 
+    stored('all');
     expect(await startWebAnalytics()).toBe(true);
     send();
     expect(ph.capture.mock.calls.map(([name]) => name)).toEqual([

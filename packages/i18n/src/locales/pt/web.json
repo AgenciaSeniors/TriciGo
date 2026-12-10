@@ -46,7 +46,11 @@
     "body": "Usamos cookies essenciais para o site funcionar. Se você aceitar, também usamos o PostHog para medir como o site é usado e melhorá-lo. Você pode mudar sua escolha quando quiser.",
     "accept": "Aceitar",
     "essential_only": "Somente essenciais",
-    "more": "Saiba mais"
+    "more": "Saiba mais",
+    "current_all": "Você aceitou os cookies de análise.",
+    "current_essential": "Você escolheu somente os cookies essenciais.",
+    "current_none": "Você ainda não escolheu: usamos somente os essenciais.",
+    "change": "Mudar minha escolha"
   },
   "support": {
     "title": "Suporte",

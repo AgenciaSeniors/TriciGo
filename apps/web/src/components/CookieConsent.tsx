@@ -7,20 +7,22 @@
  * lib/webAnalytics.ts loads it, and this component:
  *   - ties the visit to the account when the visitor is signed in, and forgets
  *     it on sign out (identifyUser / resetAnalytics, the same calls as the apps);
+ *   - records each page visited ($pageview);
  *   - records the clicks on the App Store and Google Play links, the step from
  *     the web to the app (store_link_clicked).
  * The choice can be changed on /cookies (CookieChoiceButton), which clears it
- * and brings the banner back.
+ * and brings the banner back, in this tab and in the others.
  */
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { useTranslation } from '@tricigo/i18n';
 import { identifyUser, resetAnalytics, trackEvent } from '@tricigo/utils/analytics';
 import { realEmail } from '@tricigo/utils/validation';
 import { useAuth } from '@/app/providers';
-import { CONSENT_EVENT, readConsent, writeConsent, type ConsentChoice } from '@/lib/cookieConsent';
+import { onConsentChange, readConsent, writeConsent, type ConsentChoice } from '@/lib/cookieConsent';
 import { startWebAnalytics, stopWebAnalytics } from '@/lib/webAnalytics';
 
 /** The store a link points at, and which app, or null when it is not a store link. */
@@ -47,42 +49,37 @@ export function storeLinkTarget(href: string): { store: 'google_play' | 'app_sto
 export function CookieConsent() {
   const { t } = useTranslation('web');
   const { user, isLoading } = useAuth();
+  const pathname = usePathname();
   // undefined until mounted: the server and the first client render show no
   // banner, so the HTML is the same for everyone and crawlers see no banner.
   const [choice, setChoice] = useState<ConsentChoice | null | undefined>(undefined);
   const [analyticsOn, setAnalyticsOn] = useState(false);
+  // Goes up with every answer: "no" and "yes" in a row still start PostHog anew.
+  const [answers, setAnswers] = useState(0);
   const identified = useRef<string | null>(null);
-  // A start was asked for, finished or not: posthog-js can take long to
-  // download, and taking the answer back meanwhile has to stop it too.
-  const started = useRef(false);
 
   useEffect(() => {
     setChoice(readConsent());
-    const onChange = (e: Event) => setChoice((e as CustomEvent<ConsentChoice | null>).detail ?? null);
-    window.addEventListener(CONSENT_EVENT, onChange);
-    return () => window.removeEventListener(CONSENT_EVENT, onChange);
-  }, []);
-
-  // Start PostHog only after "all"; stop it if the choice is taken back.
-  useEffect(() => {
-    if (choice === undefined) return;
-    let cancelled = false;
-    if (choice === 'all') {
-      if (analyticsOn) return;
-      started.current = true;
-      void startWebAnalytics().then((on) => {
-        if (!cancelled) setAnalyticsOn(on);
-      });
-    } else if (started.current) {
-      started.current = false;
+    return onConsentChange((next) => {
+      // At once, not after the next render.
+      if (next !== 'all') stopWebAnalytics();
       identified.current = null;
       setAnalyticsOn(false);
-      void stopWebAnalytics();
-    }
+      setChoice(next);
+      setAnswers((n) => n + 1);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (choice !== 'all') return;
+    let cancelled = false;
+    void startWebAnalytics().then((on) => {
+      if (!cancelled) setAnalyticsOn(on);
+    });
     return () => {
       cancelled = true;
     };
-  }, [choice, analyticsOn]);
+  }, [choice, answers]);
 
   // The signed-in account, like the apps do on sign in and sign out.
   useEffect(() => {
@@ -95,6 +92,11 @@ export function CookieConsent() {
       resetAnalytics();
     }
   }, [analyticsOn, isLoading, user]);
+
+  // The page the visitor is on, and each one they go to.
+  useEffect(() => {
+    if (analyticsOn) trackEvent('$pageview');
+  }, [analyticsOn, pathname]);
 
   // Clicks on the store links, wherever they are on the site.
   useEffect(() => {

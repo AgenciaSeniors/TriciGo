@@ -18,6 +18,7 @@
 import type { CaptureResult, PostHog, PostHogConfig } from 'posthog-js';
 import { initAnalytics } from '@tricigo/utils/analytics';
 import { scrubUrlSecrets } from '@tricigo/utils/sentryPrivacy';
+import { analyticsGrant } from './cookieConsent';
 
 /** The PostHog hosts the Content-Security-Policy allows (next.config.ts). */
 export const POSTHOG_HOSTS = ['https://us.i.posthog.com', 'https://eu.i.posthog.com'] as const;
@@ -43,23 +44,12 @@ export function posthogSettings(
   return { key: token, host: allowed };
 }
 
-let active = false;
-
-/**
- * Drops every event while the analytics are off, and removes the secrets URLs
- * carry: the token of a trip share link and the fragment of a login link
- * (the same cleaning Sentry gets, @tricigo/utils/sentryPrivacy).
- */
-export function beforeSend(event: CaptureResult | null): CaptureResult | null {
-  if (!active || !event) return null;
-  return scrubUrlSecrets(event);
-}
-
 export function posthogOptions(host: string): Partial<PostHogConfig> {
   return {
     api_host: host,
-    // Page views on every client-side navigation of the App Router.
-    capture_pageview: 'history_change',
+    // The banner sends them (CookieConsent): posthog-js hooks the navigation once
+    // per page load, and an instance made by accepting again would get none.
+    capture_pageview: false,
     capture_pageleave: true,
     // Like the apps: only the events the code sends.
     autocapture: false,
@@ -77,49 +67,74 @@ export function posthogOptions(host: string): Partial<PostHogConfig> {
     disable_external_dependency_loading: true,
     advanced_disable_flags: true,
     person_profiles: 'identified_only',
-    before_send: beforeSend,
+    // Closing the page uses fetch (keepalive), which checks the consent; a beacon cannot.
+    disable_beacon: true,
   };
 }
 
-type Client = Pick<PostHog, 'init' | 'capture' | 'identify' | 'reset' | 'set_config'>;
+type Instance = Pick<PostHog, 'capture' | 'identify' | 'reset' | 'set_config' | '__loaded'>;
+interface Library {
+  init(key: string, config: Partial<PostHogConfig>, name: string): Instance;
+}
 /** Loads posthog-js; tests pass a fake. */
-export type PosthogLoader = () => Promise<Client>;
+export type PosthogLoader = () => Promise<Library>;
 
 const loadPosthog: PosthogLoader = () => import('posthog-js').then((m) => m.default);
 
-/** null when the visitor took the consent back before posthog-js arrived. */
-let client: Promise<Client | null> | null = null;
-/** Goes up with every start and stop: the last answer wins over a download still on its way. */
-let turn = 0;
+/** PostHog under one "Aceptar". Withdrawing ends it for good; accepting again makes another. */
+interface Run {
+  grant: string;
+  aborter: AbortController;
+  posthog: Instance | null;
+  ready: Promise<boolean>;
+}
+let current: Run | null = null;
+let runs = 0;
+
+/** Asked before every capture and every request: the answer may have changed in another tab. */
+function isAllowed(run: Run): boolean {
+  return run === current && analyticsGrant() === run.grant;
+}
+
+/** Drops the event without consent, and cleans its URLs like Sentry's (@tricigo/utils/sentryPrivacy). */
+function beforeSend(run: Run) {
+  return (event: CaptureResult | null): CaptureResult | null =>
+    event && isAllowed(run) ? scrubUrlSecrets(event) : null;
+}
 
 /**
- * Starts the analytics (the visitor accepted them). Loads and initializes
- * PostHog once; a second call after stopWebAnalytics turns it back on.
- * Returns false when the build has no key, PostHog could not be loaded, or the
- * visitor changed the answer while it was loading.
+ * before_send only sees an event when it is captured. posthog-js then keeps it
+ * for seconds in a batch, or longer if it failed, and empties both when the
+ * page closes. It reads these options for each fetch, so the consent is checked
+ * there too: with an aborted signal the browser makes no request, and one
+ * already on its way is cut. Chromium does not cut a keepalive request, so only
+ * the ones made while the page closes, which need it, are keepalive.
  */
-export async function startWebAnalytics(load: PosthogLoader = loadPosthog): Promise<boolean> {
-  const settings = posthogSettings();
-  if (!settings) return false;
-  const mine = ++turn;
+function fetchOptions(run: Run): PostHogConfig['fetch_options'] {
+  const options = {
+    get signal() {
+      if (!isAllowed(run)) run.aborter.abort();
+      return run.aborter.signal;
+    },
+    get keepalive() {
+      return window.event?.type === 'pagehide';
+    },
+  };
+  return options as PostHogConfig['fetch_options'];
+}
+
+async function launch(run: Run, settings: PosthogSettings, load: PosthogLoader): Promise<boolean> {
   try {
-    const firstStart = !client;
-    // On before init: init captures the first page view, and beforeSend drops
-    // every event while the analytics are off.
-    active = true;
-    if (!client) {
-      client = load().then((ph) => {
-        if (!active) {
-          client = null;
-          return null;
-        }
-        ph.init(settings.key, posthogOptions(settings.host));
-        return ph;
-      });
-    }
-    const ph = await client;
-    if (!ph || mine !== turn) return false;
-    if (!firstStart) ph.set_config({ disable_persistence: false });
+    const library = await load();
+    if (!isAllowed(run)) return false;
+    // A name of its own: posthog-js has no way to empty its queues, so each
+    // "Aceptar" gets a new instance and the old one never sends again.
+    const ph = library.init(
+      settings.key,
+      { ...posthogOptions(settings.host), before_send: beforeSend(run), fetch_options: fetchOptions(run) },
+      `web_${++runs}`,
+    );
+    run.posthog = ph;
     initAnalytics({
       capture: (event, properties) => ph.capture(event, properties),
       identify: (userId, traits) => ph.identify(userId, traits),
@@ -127,10 +142,44 @@ export async function startWebAnalytics(load: PosthogLoader = loadPosthog): Prom
     });
     return true;
   } catch {
-    client = null;
-    if (mine === turn) active = false;
+    if (current === run) current = null;
     return false;
   }
+}
+
+/** Ends a run: its requests are cut, what it had waiting is never sent and it captures nothing more. */
+function end(run: Run): void {
+  if (current === run) current = null;
+  run.aborter.abort();
+  initAnalytics({ capture: () => {}, identify: () => {}, reset: () => {} });
+  const ph = run.posthog;
+  if (!ph) return;
+  try {
+    ph.reset();
+    ph.set_config({ disable_persistence: true });
+  } catch {
+    // It still stops below.
+  }
+  // An instance that is not loaded drops its queues instead of sending them.
+  ph.__loaded = false;
+}
+
+/**
+ * Starts the analytics if the visitor accepted them. Calling it again for the
+ * same "Aceptar" changes nothing. Returns false without consent or without a
+ * key in the build, when PostHog could not be loaded, and when the answer
+ * changed while it was loading.
+ */
+export function startWebAnalytics(load: PosthogLoader = loadPosthog): Promise<boolean> {
+  const settings = posthogSettings();
+  const grant = analyticsGrant();
+  if (!settings || !grant) return Promise.resolve(false);
+  if (current?.grant === grant) return current.ready;
+  if (current) end(current);
+  const run: Run = { grant, aborter: new AbortController(), posthog: null, ready: Promise.resolve(false) };
+  current = run;
+  run.ready = launch(run, settings, load);
+  return run.ready;
 }
 
 /** Every cookie and storage key PostHog writes starts with ph_ or __ph_. */
@@ -170,29 +219,12 @@ export function clearPosthogStorage(): void {
 }
 
 /**
- * Stops the analytics (the visitor took the consent back on /cookies): no
- * event leaves the page from here on, PostHog forgets the visitor and what it
- * stored is deleted. On the next page load PostHog is not loaded at all. If
- * posthog-js is still downloading, it is not initialized when it arrives.
+ * Stops the analytics (the visitor withdrew the consent, here or in another
+ * tab): from here on nothing leaves the page, not even what was waiting to be
+ * sent, and what PostHog stored is deleted. If posthog-js is still downloading,
+ * it is not initialized when it arrives.
  */
-export async function stopWebAnalytics(): Promise<void> {
-  turn++;
-  active = false;
-  initAnalytics({ capture: () => {}, identify: () => {}, reset: () => {} });
-  if (client) {
-    try {
-      const ph = await client;
-      ph?.reset();
-      ph?.set_config({ disable_persistence: true });
-    } catch {
-      // It never loaded: nothing to forget.
-    }
-  }
+export function stopWebAnalytics(): void {
+  if (current) end(current);
   clearPosthogStorage();
-}
-
-/** For tests: forget the loaded client. */
-export function __resetWebAnalyticsForTests(): void {
-  client = null;
-  active = false;
 }

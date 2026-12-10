@@ -18,13 +18,17 @@ const download = vi.hoisted(() => {
   const done = new Promise<void>((resolve) => { finish = resolve; });
   return { done, finish: () => finish(), asked: false };
 });
-const ph = vi.hoisted(() => ({ init: vi.fn(), capture: vi.fn(), identify: vi.fn(), reset: vi.fn(), set_config: vi.fn() }));
+const ph = vi.hoisted(() => {
+  const instance = { capture: vi.fn(), identify: vi.fn(), reset: vi.fn(), set_config: vi.fn(), __loaded: true };
+  return { ...instance, init: vi.fn(() => instance) };
+});
 vi.mock('posthog-js', async () => {
   download.asked = true;
   await download.done;
   return { default: ph };
 });
 vi.mock('@/app/providers', () => ({ useAuth: () => ({ user: null, isLoading: false }) }));
+vi.mock('next/navigation', () => ({ usePathname: () => '/' }));
 vi.mock('next/link', () => ({
   default: ({ href, children }: { href: string; children?: ReactNode }) => <a href={href}>{children}</a>,
 }));
@@ -58,5 +62,5 @@ it('sends nothing when the answer was taken back during the download, and starts
   await press(getButton('Aceptar'));
   await vi.waitFor(() => expect(ph.init).toHaveBeenCalledTimes(1));
   trackRideRated('ride-2', 4);
-  expect(ph.capture.mock.calls).toEqual([['ride_rated', { ride_id: 'ride-2', rating: 4 }]]);
+  expect(ph.capture.mock.calls.filter(([name]) => name !== '$pageview')).toEqual([['ride_rated', { ride_id: 'ride-2', rating: 4 }]]);
 });

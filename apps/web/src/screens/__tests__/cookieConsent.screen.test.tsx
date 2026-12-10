@@ -3,22 +3,24 @@
 //
 // Without an answer the banner shows and PostHog is not started. "Solo
 // esenciales" never starts it; "Aceptar" does, and then the signed-in account
-// is identified and the store links are counted. A stored answer is applied
-// without the banner; taking it back on /cookies stops PostHog and brings the
-// banner back. The server HTML has no banner.
+// is identified and the pages and store links are counted. A stored answer is
+// applied without the banner; taking it back on /cookies stops PostHog and
+// brings the banner back, also when that happened in another tab. The server
+// HTML has no banner.
 // ============================================================
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import React from 'react';
+import React, { act, useState } from 'react';
 import { renderToString } from 'react-dom/server';
-import { act } from 'react';
+import { i18n } from '@tricigo/i18n';
 import { getButton, press, queryAllButtons, renderScreen, screenText, flush } from '@tricigo/screen-test/dom';
 
 const auth = vi.hoisted(() => ({ user: null as null | { id: string; email?: string }, isLoading: false }));
 const analytics = vi.hoisted(() => ({
   start: vi.fn(async () => true),
-  stop: vi.fn(async () => {}),
+  stop: vi.fn(),
 }));
+const route = vi.hoisted(() => ({ pathname: '/' }));
 const shared = vi.hoisted(() => ({
   identifyUser: vi.fn(),
   resetAnalytics: vi.fn(),
@@ -28,6 +30,7 @@ const shared = vi.hoisted(() => ({
 vi.mock('@/app/providers', () => ({ useAuth: () => auth }));
 vi.mock('@/lib/webAnalytics', () => ({ startWebAnalytics: analytics.start, stopWebAnalytics: analytics.stop }));
 vi.mock('@tricigo/utils/analytics', () => shared);
+vi.mock('next/navigation', () => ({ usePathname: () => route.pathname }));
 vi.mock('next/link', () => ({
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
     <a href={href} {...rest}>
@@ -38,7 +41,7 @@ vi.mock('next/link', () => ({
 
 import { CookieConsent, storeLinkTarget } from '../../components/CookieConsent';
 import { CookieChoiceButton } from '../../components/CookieChoiceButton';
-import { CONSENT_STORAGE_KEY, clearConsent, readConsent } from '../../lib/cookieConsent';
+import { CONSENT_STORAGE_KEY, analyticsGrant, clearConsent, readConsent } from '../../lib/cookieConsent';
 
 function stored(choice: string, v = 1) {
   localStorage.setItem(CONSENT_STORAGE_KEY, JSON.stringify({ v, choice, at: '2026-12-05T00:00:00.000Z' }));
@@ -48,7 +51,30 @@ beforeEach(() => {
   localStorage.clear();
   auth.user = null;
   auth.isLoading = false;
+  route.pathname = '/';
 });
+
+/** What another tab of the site did to the shared storage, and the event the browser sends here for it. */
+async function inAnotherTab(change: () => void, key: string | null = CONSENT_STORAGE_KEY) {
+  await act(async () => {
+    change();
+    window.dispatchEvent(new StorageEvent('storage', { key }));
+  });
+  await flush();
+}
+
+/** /cookies as the layout shows it: the button of the page and the banner. */
+function Both() {
+  return (
+    <>
+      <CookieConsent />
+      <CookieChoiceButton />
+    </>
+  );
+}
+
+/** The events sent, without the page views. */
+const clicks = () => shared.trackEvent.mock.calls.filter(([name]) => name !== '$pageview');
 
 describe('cookie banner', () => {
   it('asks without an answer, and starts nothing', async () => {
@@ -149,10 +175,33 @@ describe('after "Aceptar"', () => {
     } finally {
       document.removeEventListener('click', noNav);
     }
-    expect(shared.trackEvent.mock.calls).toEqual([
+    expect(clicks()).toEqual([
       ['store_link_clicked', { store: 'google_play', app: 'client', path: '/' }],
       ['store_link_clicked', { store: 'app_store', app: 'driver', path: '/' }],
     ]);
+  });
+
+  it('counts the page the visitor is on and each one they go to, once', async () => {
+    stored('all');
+    let render!: () => void;
+    function Site() {
+      const [, setTurn] = useState(0);
+      render = () => setTurn((n) => n + 1);
+      return <CookieConsent />;
+    }
+    await renderScreen(Site);
+    expect(shared.trackEvent.mock.calls).toEqual([['$pageview']]);
+    await act(async () => render());
+    expect(shared.trackEvent).toHaveBeenCalledTimes(1);
+    route.pathname = '/blog';
+    await act(async () => render());
+    expect(shared.trackEvent.mock.calls).toEqual([['$pageview'], ['$pageview']]);
+  });
+
+  it('counts no page without consent', async () => {
+    await renderScreen(CookieConsent);
+    await press(getButton('Solo esenciales'));
+    expect(shared.trackEvent).not.toHaveBeenCalled();
   });
 
   it('does not count store clicks without consent', async () => {
@@ -177,7 +226,116 @@ describe('storeLinkTarget', () => {
   });
 });
 
+describe('the same choice in every tab', () => {
+  it('withdrawn in another tab: PostHog stops here, the banner asks and the button says so', async () => {
+    stored('all');
+    await renderScreen(Both);
+    expect(screenText()).toContain('Aceptaste las cookies de analítica.');
+    await inAnotherTab(() => localStorage.removeItem(CONSENT_STORAGE_KEY));
+    expect(analytics.stop).toHaveBeenCalledTimes(1);
+    expect(getButton('Aceptar')).toBeTruthy();
+    expect(screenText()).toContain('Todavía no elegiste');
+  });
+
+  it('the whole storage cleared in another tab (the event has no key) counts as withdrawn', async () => {
+    stored('all');
+    await renderScreen(Both);
+    await inAnotherTab(() => localStorage.clear(), null);
+    expect(analytics.stop).toHaveBeenCalledTimes(1);
+    expect(screenText()).toContain('Todavía no elegiste');
+  });
+
+  it('"Solo esenciales" in another tab stops PostHog here without asking again', async () => {
+    stored('all');
+    await renderScreen(Both);
+    await inAnotherTab(() => stored('essential'));
+    expect(analytics.stop).toHaveBeenCalledTimes(1);
+    expect(queryAllButtons('Aceptar')).toHaveLength(0);
+    expect(screenText()).toContain('Elegiste solo las cookies esenciales.');
+  });
+
+  it('accepted in another tab: the banner closes here and PostHog starts', async () => {
+    await renderScreen(Both);
+    expect(getButton('Aceptar')).toBeTruthy();
+    await inAnotherTab(() => stored('all'));
+    expect(queryAllButtons('Aceptar')).toHaveLength(0);
+    expect(analytics.start).toHaveBeenCalledTimes(1);
+    expect(screenText()).toContain('Aceptaste las cookies de analítica.');
+  });
+
+  it.each([
+    ['comes back to the front', () => document.dispatchEvent(new Event('visibilitychange'))],
+    ['comes back with the back button', () => window.dispatchEvent(new Event('pageshow'))],
+  ])('a tab that missed the event notices when it %s', async (_how, wake) => {
+    stored('all');
+    await renderScreen(Both);
+    localStorage.removeItem(CONSENT_STORAGE_KEY);
+    expect(analytics.stop).not.toHaveBeenCalled();
+    await act(async () => { wake(); });
+    await flush();
+    expect(analytics.stop).toHaveBeenCalledTimes(1);
+    expect(screenText()).toContain('Todavía no elegiste');
+  });
+
+  it('another key changing, or coming back with the same answer, changes nothing', async () => {
+    stored('all');
+    await renderScreen(Both);
+    await inAnotherTab(() => localStorage.setItem('tricigo_language', 'en'), 'tricigo_language');
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(analytics.start).toHaveBeenCalledTimes(1);
+    expect(analytics.stop).not.toHaveBeenCalled();
+  });
+});
+
+describe('when the browser blocks the storage', () => {
+  it('the answer holds for this page, and coming back to it does not lose it', async () => {
+    const blocked = () => { throw new DOMException('blocked', 'SecurityError'); };
+    const spies = (['getItem', 'setItem', 'removeItem'] as const).map((m) => vi.spyOn(Storage.prototype, m).mockImplementation(blocked));
+    try {
+      await renderScreen(CookieConsent);
+      await press(getButton('Aceptar'));
+      expect(analytics.start).toHaveBeenCalledTimes(1);
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+      expect(analytics.stop).not.toHaveBeenCalled();
+      await act(async () => clearConsent());
+      expect(analytics.stop).toHaveBeenCalledTimes(1);
+      expect(getButton('Aceptar')).toBeTruthy();
+    } finally {
+      spies.forEach((s) => s.mockRestore());
+    }
+  });
+
+  it('a stored "Aceptar" that cannot be deleted stops counting when it is withdrawn', async () => {
+    localStorage.setItem(CONSENT_STORAGE_KEY, JSON.stringify({ v: 1, choice: 'all', at: '2026-12-01T00:00:00.000Z' }));
+    await renderScreen(CookieConsent);
+    const spy = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => { throw new DOMException('blocked', 'SecurityError'); });
+    try {
+      await act(async () => clearConsent());
+    } finally {
+      spy.mockRestore();
+    }
+    expect(readConsent()).toBeNull();
+    expect(analyticsGrant()).toBeNull();
+    expect(analytics.stop).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('the /cookies button', () => {
+  it.each([
+    ['en', 'You accepted the analytics cookies.', 'Change my choice', 'You have not chosen yet: we only use the essential ones.', 'Essential only', 'You chose essential cookies only.'],
+    ['pt', 'Você aceitou os cookies de análise.', 'Mudar minha escolha', 'Você ainda não escolheu: usamos somente os essenciais.', 'Somente essenciais', 'Você escolheu somente os cookies essenciais.'],
+  ])('speaks the language of the site: %s', async (language, accepted, change, none, essentialOnly, essential) => {
+    // The setup goes back to Spanish before each test.
+    await i18n.changeLanguage(language);
+    stored('all');
+    await renderScreen(Both);
+    expect(screenText()).toContain(accepted);
+    await press(getButton(change));
+    expect(screenText()).toContain(none);
+    await press(getButton(essentialOnly));
+    expect(screenText()).toContain(essential);
+  });
+
   it('shows the current choice and takes it back', async () => {
     stored('all');
     await renderScreen(CookieChoiceButton);
