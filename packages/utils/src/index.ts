@@ -81,7 +81,7 @@ export { csvCell } from './csvCell';
 export { clusterDestinations, scorePredictions } from './destinationPredictor';
 export { pinConfidence, pickerZoomFor, isNearScreenPoint, coordsEqual } from './mapPicker';
 export { trimNotes, ADDRESS_NOTES_MAX } from './addressNotes';
-export { resolveFixedPlaces } from './savedPlaces';
+export { resolveFixedPlaces, savedPlaceLabel } from './savedPlaces';
 export type { FixedPlaceKind, FixedPlaces } from './savedPlaces';
 export type { PinConfidence, ScreenPoint } from './mapPicker';
 export type {
@@ -107,9 +107,23 @@ export {
   LOCAL_STREET_TRUST_RADIUS_M,
   isZoneLevelResult,
   ZONE_LEVEL_CATEGORIES,
+  usableStoredAddress,
 } from './addressSearch';
 export type { ScorableResult } from './addressSearch';
 export { joinAddressParts } from './addressParts';
+export { addressLostItsStreet, cleanAddress, isCubanPlaceName, shownAddress, shownName } from './addressPlaces';
+export { completeAddress, ownName, pickedLabel } from './pickedAddress';
+export type { PickedPlace } from './pickedAddress';
+export {
+  cleanPlaceName,
+  houseBehindStreet,
+  isPlusCode,
+  isCoordinateText,
+  isNearText,
+  isSameText,
+  nearText,
+  withoutNearText,
+} from './addressText';
 export { isRideChatOpen, RIDE_CHAT_OPEN_STATUSES, shouldRefreshRideChatStatus } from './rideChat';
 export { QUICK_REPLIES, getQuickRepliesForRole } from './chatQuickReplies';
 export type { QuickReply } from './chatQuickReplies';
@@ -188,9 +202,9 @@ export function getInitials(name: string): string {
     .join('');
 }
 export { CUBAN_CITY_PACKS } from './mapboxOffline';
-export type { SearchBoxResult, TricigoCategory } from './geo';
+export type { ReceivedText, SearchBoxResult, StreetLine, TricigoCategory } from './geo';
 export type { CubanParsed, CornerParsed } from './geo';
-export { bareStreetName } from './geo';
+export { asReceived, bareStreetName, pointAddressText } from './geo';
 export { jitterLocation } from './geo';
 export { searchAddressSearchBox, searchOverpassPOI, searchPoisSupabase, searchStreetsSupabase, computeSpecificity, tricigoCategoryEmoji, mapExternalCategoryToTricigo, enrichWithCrossStreets, isGenericStreetAddress, isPlaceholderAddress, lookupIntersectionPoint, parseCubanAddress, suggestCrossStreetsSupabase } from './geo';
 export { coverScale, cropOffsetBounds, clampCropOffset, computeCropRect, computeDisplayRect } from './imageCrop';

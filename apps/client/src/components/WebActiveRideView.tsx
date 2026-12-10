@@ -2,6 +2,7 @@ import React, { useState, useCallback } from 'react';
 import { View, Platform } from 'react-native';
 import { useTranslation } from '@tricigo/i18n';
 import { useRideStore } from '@/stores/ride.store';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { rememberRideShareToken } from '@/lib/rideShareToken';
 import { useDriverPositionWithCache } from '@/hooks/useDriverPosition';
 import { useRoutePolyline } from '@/hooks/useRoutePolyline';
@@ -31,6 +32,7 @@ interface WebActiveRideViewProps {
 
 export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
   const { t } = useTranslation('rider');
+  const { shownAddress } = useShownAddress();
   const activeRide = useRideStore((s) => s.activeRide);
   const rideWithDriver = useRideStore((s) => s.rideWithDriver);
   const activeRideId = activeRide?.id ?? null;
@@ -368,10 +370,10 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
               </div>
               <div style={{ flex: 1 }}>
                 <div style={{ fontSize: 12, fontWeight: 600, color: c.text, marginBottom: 6, lineHeight: '14px' }}>
-                  {activeRide?.pickup_address ?? t('ride.pickup')}
+                  {shownAddress(activeRide?.pickup_address) || t('ride.pickup')}
                 </div>
                 <div style={{ fontSize: 12, fontWeight: 600, color: c.text, lineHeight: '14px' }}>
-                  {activeRide?.dropoff_address ?? t('ride.dropoff')}
+                  {shownAddress(activeRide?.dropoff_address) || t('ride.dropoff')}
                 </div>
               </div>
             </div>

@@ -22,6 +22,7 @@ import { useTranslation } from '@tricigo/i18n';
 import type { Ride } from '@tricigo/types';
 import { startActiveRidePoller, type PollerWakeSignals } from '@tricigo/utils/activeRidePoller';
 import { useAuth } from '@/app/providers';
+import { useShownAddress } from '@/lib/useShownAddress';
 
 /** Sign-in and onboarding: the rider is not in the site yet, the notice would be noise. */
 const HIDDEN_ON = ['/login', '/auth', '/complete-profile', '/verify-phone'];
@@ -61,6 +62,7 @@ function statusKey(ride: Ride): string {
 
 export function ActiveRideBanner() {
   const { t } = useTranslation('web');
+  const { shownAddress } = useShownAddress();
   const { user } = useAuth();
   const pathname = usePathname() ?? '';
   const userId = user?.id ?? null;
@@ -89,7 +91,7 @@ export function ActiveRideBanner() {
   const delivery = ride.ride_mode === 'cargo';
   const status = t(statusKey(ride));
   const destination = ride.dropoff_address
-    ? t('active_ride_banner.to', { address: ride.dropoff_address })
+    ? t('active_ride_banner.to', { address: shownAddress(ride.dropoff_address) })
     : '';
   const detail = destination ? `${status} · ${destination}` : status;
 
