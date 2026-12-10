@@ -7,12 +7,29 @@ const GAP = 12;
 
 /**
  * Calls `found` when the field being typed in is inside `content`, with where it
- * is in it. Every mounted screen hears the keyboard, the ones under this one too.
+ * and the content are on the screen. Every mounted screen hears the keyboard, the
+ * ones under this one too.
+ *
+ * A field in a Modal rendered inside `content` (the driver's cancel reason) also
+ * answers measureLayout, with its place in the Modal: there the two do not add up.
  */
-export function withFocusedField(content: View | null, found: (top: number, height: number) => void): void {
+export function withFocusedField(
+  content: View | null,
+  found: (fieldTop: number, height: number, contentTop: number) => void,
+): void {
   const field = TextInput.State.currentlyFocusedInput();
   if (!field || !content) return;
-  field.measureLayout(content, (_x, top, _width, height) => found(top, height), () => {});
+  field.measureLayout(
+    content,
+    (_x, top, _width, height) => {
+      content.measureInWindow((_cx, contentTop) => {
+        field.measureInWindow((_fx, fieldTop) => {
+          if (Math.abs(contentTop + top - fieldTop) <= 2) found(fieldTop, height, contentTop);
+        });
+      });
+    },
+    () => {},
+  );
 }
 
 /** Scrolls until the field being typed in, and `gap` points under it, are above the keyboard. */
@@ -23,15 +40,13 @@ export function revealFocusedField(
   gap = GAP,
 ): void {
   if (!scroll || !content) return;
-  withFocusedField(content, (top, height) => {
-    content.measureInWindow((_cx, contentTop) => {
-      // The ScrollView ref is its host view, which its type leaves out.
-      (scroll as unknown as View).measureInWindow((_sx, listTop) => {
-        const covered = keyboardOverlap(event, contentTop + top + height + gap);
-        // A field taller than the room left keeps its start in view.
-        const move = Math.min(covered, contentTop + top - listTop);
-        if (move > 0) scroll.scrollTo({ y: listTop - contentTop + move, animated: true });
-      });
+  withFocusedField(content, (fieldTop, height, contentTop) => {
+    // The ScrollView ref is its host view, which its type leaves out.
+    (scroll as unknown as View).measureInWindow((_sx, listTop) => {
+      const covered = keyboardOverlap(event, fieldTop + height + gap);
+      // A field taller than the room left keeps its start in view.
+      const move = Math.min(covered, fieldTop - listTop);
+      if (move > 0) scroll.scrollTo({ y: listTop - contentTop + move, animated: true });
     });
   });
 }

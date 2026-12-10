@@ -14,6 +14,7 @@ import { getButton, getByText, press, renderScreen, screenText, waitFor } from '
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { setOnlineStatus } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
+import { saveLastBalance } from '@/hooks/useHomeBalance';
 import WalletScreen from '../../../app/(tabs)/wallet';
 
 // The list as iOS plays it: it asks for the next page (onEndReached) as soon as it has nothing to show.
@@ -193,6 +194,23 @@ describe('the TriciCoin tab without internet', () => {
     await waitFor(() => expect(screenText()).toContain('Sin datos de saldo. Revisa tu conexión.'));
     expect(screenText()).not.toMatch(/2[.,]?251/);
     expect(screenText()).not.toMatch(/2[.,]?463/);
+  }, 30000);
+
+  it('nor the dollars and the held amount of the previous one under its own last balance', async () => {
+    const other = '99999999-9999-4999-8999-999999999999';
+    await saveLastBalance(other, { available: 1250, anchorUsdCents: null });
+    backend.onPath('/rest/v1/wallet_accounts', (req) =>
+      restRowsResponse(req, [{ ...ACCOUNT, balance_usd_cents: 8300, held_balance: 700, held_balance_usd_cents: 140 }]));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('83.00'));
+    expect(screenText()).toContain('1.40');
+
+    goOffline();
+    await act(async () => useAuthStore.getState().setUser({ ...RIDER, id: other } as never));
+
+    await waitFor(() => expect(screenText()).toMatch(/1[.,]?250 TriciCoin/));
+    expect(screenText()).not.toContain('83.00');
+    expect(screenText()).not.toContain('1.40');
   }, 30000);
 
   it('the balance was read and only the movements failed: the balance is not called old', async () => {

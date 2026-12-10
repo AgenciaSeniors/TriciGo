@@ -31,6 +31,9 @@ const ICONS = {
   dropoff: 'location-outline' as const,
 };
 
+/** What the banner takes of the map's bottom edge, with its margins. */
+export const PROXIMITY_BANNER_HEIGHT = 90;
+
 /**
  * Animated proximity banner, on the bottom edge of the map it is rendered in.
  * Shows when driver is ~2 minutes from pickup or destination.

@@ -108,6 +108,14 @@ type TransactionWithAmount = LedgerTransaction & {
 
 const PAGE_SIZE = 20;
 
+/** A wallet nothing is known about yet. */
+const NO_BALANCE = {
+  available: 0, held: 0,
+  availableUsdCents: null, heldUsdCents: null,
+  migrationRate: null, migrationBonusPct: null,
+  anchorUsdCents: null,
+};
+
 function useDebouncePress(callback: (...args: unknown[]) => void, delayMs = 1000) {
   const lastPress = useRef(0);
   return useCallback((...args: unknown[]) => {
@@ -679,12 +687,7 @@ function NativeWalletScreen() {
     migrationRate: number | null;
     migrationBonusPct: number | null;
     anchorUsdCents: number | null;
-  }>({
-    available: 0, held: 0,
-    availableUsdCents: null, heldUsdCents: null,
-    migrationRate: null, migrationBonusPct: null,
-    anchorUsdCents: null,
-  });
+  }>(NO_BALANCE);
   const [accountId, setAccountId] = useState<string | null>(null);
   const [transactions, setTransactions] = useState<TransactionWithAmount[]>([]);
   const [loading, setLoading] = useState(true);
@@ -791,7 +794,11 @@ function NativeWalletScreen() {
     appliedSeqRef.current = { balance: 0, movements: 0, receipts: 0 };
     prevBalanceRef.current = 0;
     setBalanceKind('unknown');
+    setBalance(NO_BALANCE);
+    setAccountId(null);
     setTransactions([]);
+    setPage(0);
+    setReceiptByPiId(new Map());
     setMovementsRead(false);
     setLoadFailed(false);
     return () => { queryGenerationRef.current++; };
@@ -804,7 +811,7 @@ function NativeWalletScreen() {
     const generation = queryGenerationRef.current;
     const stored = await loadLastBalance(userId);
     if (!stored || generation !== queryGenerationRef.current || appliedSeqRef.current.balance > 0) return;
-    setBalance((cur) => ({ ...cur, available: stored.available, anchorUsdCents: stored.anchorUsdCents }));
+    setBalance({ ...NO_BALANCE, available: stored.available, anchorUsdCents: stored.anchorUsdCents });
     setDisplayBalance(stored.available);
     setBalanceKind('cached');
   }, [userId]);

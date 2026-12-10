@@ -72,6 +72,8 @@ interface RideMapViewProps {
   isAcceptAnimating?: boolean;
   /** Location to fly the camera to on accept */
   acceptedDriverLocation?: GeoPoint | null;
+  /** Height of what is drawn over the map's bottom edge: "Recentrar" goes above it. */
+  bottomOverlay?: number;
   /** Route from driver's current position to pickup (blue dashed line) */
   driverToPickupRoute?: GeoPoint[] | null;
   /** Vehicle type slug for driver marker (triciclo, moto, auto, confort) */
@@ -177,6 +179,7 @@ function RideMapViewInner({
   searchingDrivers,
   acceptedDriverId,
   isAcceptAnimating,
+  bottomOverlay = 0,
   acceptedDriverLocation,
   driverToPickupRoute,
   vehicleType,
@@ -906,11 +909,12 @@ function RideMapViewInner({
   ]);
 
   // Once the camera followed the driver of this ride it stays where it was when
-  // the follow ends (arrived, or the position is lost), not on the whole trip.
+  // the follow ends (arrived, or the position is lost), not on the whole trip. The
+  // same after flying to the driver who accepted.
   const followedRideKey = useRef('');
   useEffect(() => {
-    if (cameraProfile) followedRideKey.current = rideKey;
-  }, [cameraProfile, rideKey]);
+    if (cameraProfile || isAcceptAnimating) followedRideKey.current = rideKey;
+  }, [cameraProfile, isAcceptAnimating, rideKey]);
 
   // PR G — surface camera profile transitions so QA can see exactly
   // which zoom/pitch/bearing was applied for each rideStatus on the
@@ -1589,7 +1593,7 @@ function RideMapViewInner({
           style={{
             position: 'absolute',
             right: 14,
-            bottom: 14,
+            bottom: 14 + bottomOverlay,
             width: 44,
             height: 44,
             borderRadius: 22,

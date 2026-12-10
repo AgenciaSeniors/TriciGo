@@ -4189,7 +4189,8 @@ function SelectingView({ openPicker }: {
         // On the keyboard it goes over the address card and the map's buttons, and needs no safe area.
         <View testID="booking-sheet" style={{ position: 'absolute', bottom: sheetBottom, zIndex: sheetBottom > 0 ? 40 : undefined, left: 0, right: 0, backgroundColor: tokens.bg.elev1, borderTopLeftRadius: 20, borderTopRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, paddingHorizontal: 16, paddingTop: 12, paddingBottom: (sheetBottom > 0 ? 0 : insets.bottom) + 8, maxHeight: '50%' }}>
           <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: mode === 'dark' ? tokens.ink.subtle : colors.neutral[300], marginBottom: 8 }} />
-          <ScrollView showsVerticalScrollIndicator={false}>
+          {/* "handled": "Aplicar" answers the first tap with the keyboard open. */}
+          <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
             {/* TG-83: why the cards below have no price, and what to change. */}
             {tooClose && (
               <View

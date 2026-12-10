@@ -280,6 +280,7 @@
     "delete_account_confirm_title": "Delete account?",
     "delete_account_confirm_msg": "This action can't be undone. Your account, profile and balance will be deleted immediately. Ride history is anonymized (not deleted) to comply with financial-audit regulations.",
     "delete_account_error": "Couldn't delete the account. Please try again later.",
+    "delete_account_type": "Type ELIMINAR to confirm",
     "edit_profile": "Edit profile",
     "name": "Full name",
     "phone": "Phone",

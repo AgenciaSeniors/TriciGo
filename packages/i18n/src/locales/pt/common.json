@@ -280,6 +280,7 @@
     "delete_account_confirm_title": "Excluir conta?",
     "delete_account_confirm_msg": "Esta ação não pode ser desfeita. Sua conta, perfil e saldo serão excluídos imediatamente. O histórico de viagens é anonimizado (não excluído) para cumprir as normas de auditoria financeira.",
     "delete_account_error": "Não foi possível excluir a conta. Tente novamente mais tarde.",
+    "delete_account_type": "Escreva ELIMINAR para confirmar",
     "edit_profile": "Editar perfil",
     "name": "Nome completo",
     "phone": "Telefone",

@@ -121,6 +121,12 @@ describe('what the camera frames', () => {
     await act(async () => mapbox.touch?.());
     expect(camera().centerCoordinate).toBeUndefined();
     expect(camera().bounds).toBeUndefined();
+
+    // "Recentrar" moves up while the nearby banner is on the map's bottom edge.
+    const recenter = () => getComputedStyle(document.querySelector('[aria-label="Recentrar mapa"]') as HTMLElement).bottom;
+    expect(recenter()).toBe('14px');
+    await setProps({ bottomOverlay: 90 });
+    expect(recenter()).toBe('104px');
   });
 
   it('when the follow ends (arrived, or the driver position is lost) the camera stays where it was', async () => {
@@ -132,6 +138,13 @@ describe('what the camera frames', () => {
     expect(camera().bounds).toBeUndefined();
     await setProps({});
     await setProps({ rideStatus: 'arrived_at_destination' });
+    expect(camera().bounds).toBeUndefined();
+  });
+
+  it('after flying to the driver who accepted, the camera does not go back to the whole trip', async () => {
+    await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL, isAcceptAnimating: true, acceptedDriverLocation: COPPELIA });
+    expect(camera().centerCoordinate).toBeDefined();
+    await setProps({ isAcceptAnimating: false });
     expect(camera().bounds).toBeUndefined();
   });
 
