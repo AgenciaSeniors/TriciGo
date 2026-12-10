@@ -210,16 +210,10 @@ export function RideActiveView() {
   const plannedDistanceM = sameStops(routeData.stops, waypointPoints) ? routeData.distanceM : null;
 
   const tripStatus = activeRide?.status;
-  const lastSeenRef = useRef<GeoPoint | null>(null);
   useEffect(() => {
-    if (tripStatus !== 'in_progress') lastSeenRef.current = null;
     if (tripStatus !== 'in_progress' || !driverPosition) return;
-    // With the same position again (a stop was added, a route answered) there is
-    // no drive between the two: the driver did not go by a stop added just now.
-    const previous = lastSeenRef.current;
-    lastSeenRef.current = driverPosition;
-    setStopVisits((visits) => followStops(visits, previous, driverPosition, pendingStops, tripRoute));
-  }, [tripStatus, driverPosition, pendingStops, tripRoute]);
+    setStopVisits((visits) => followStops(visits, driverPosition, pendingStops));
+  }, [tripStatus, driverPosition, pendingStops]);
 
   const driverToPickupRoute = useDriverToPickupRoute(
     driverPosition,

@@ -202,72 +202,38 @@ function sliceRoute(route: ReadonlyArray<GeoPoint>, fromM: number, toM: number):
 const LEG_MATCH_M = 50;
 
 /**
- * Where the driver and the pending stops are, in meters along the route. The
- * stops say which leg the driver is on: past the ones already left and not past
- * the ones still pending. On a trip that goes out to a stop and back along the
- * same street, the nearest point alone can be on the way back while the driver
- * goes out. `offM` is how far the driver is from that place.
+ * Meters of the route behind the driver. The stops say which leg that is: the
+ * driver is past the stops already left and not past the ones still pending.
+ * On a trip that goes out to a stop and back along the same street, the
+ * nearest point alone can be on the way back while the driver goes out.
  */
-function locateOnRoute(
+function metersAlongRoute(
   driver: GeoPoint,
   route: ReadonlyArray<GeoPoint>,
   routeStops: ReadonlyArray<GeoPoint>,
   pendingStops: ReadonlyArray<GeoPoint>,
-): { driverM: number; offM: number; pendingM: number[] } {
+): number {
   const nearest = projectPointOnPolyline(driver, route as GeoPoint[]);
-  const nearestM = haversineDistance(driver, nearest.projectedPoint);
-  const atNearest = { driverM: nearest.distanceAlongRouteM, offM: nearestM };
-  if (routeStops.length === 0) return { ...atNearest, pendingM: [] };
+  if (routeStops.length === 0) return nearest.distanceAlongRouteM;
 
   // The stops still pending are the last ones of the route. Matched from the
   // end: a trip can stop twice at the same place.
-  const places = placeStopsOnRoute(route, routeStops);
-  const pendingM: number[] = new Array(pendingStops.length);
   let firstPending = routeStops.length;
   for (let k = pendingStops.length - 1; k >= 0; k--) {
     do firstPending--;
     while (firstPending > 0 && !sameStop(routeStops[firstPending]!, pendingStops[k]!));
-    pendingM[k] = places[firstPending]!;
   }
+  const places = placeStopsOnRoute(route, routeStops);
   const fromM = firstPending > 0 ? places[firstPending - 1]! : 0;
   const toM = firstPending < places.length ? places[firstPending]! : polylineLengthM(route);
   const leg = sliceRoute(route, fromM, toM);
-  if (leg.length < 2) return { ...atNearest, pendingM };
+  if (leg.length < 2) return nearest.distanceAlongRouteM;
 
   const onLeg = projectPointOnPolyline(driver, leg);
+  const nearestM = haversineDistance(driver, nearest.projectedPoint);
   const legM = haversineDistance(driver, onLeg.projectedPoint);
   const onAnotherLeg = nearestM <= LEG_MATCH_M && legM - nearestM > LEG_MATCH_M;
-  return onAnotherLeg
-    ? { ...atNearest, pendingM }
-    : { driverM: fromM + onLeg.distanceAlongRouteM, offM: legM, pendingM };
-}
-
-/**
- * Between two positions the driver followed the route if it is not much longer
- * than the straight line between them. A right-angle corner is 1.4 times it.
- */
-const ROUTE_FOLLOWED_RATIO = 1.5;
-
-/**
- * Which pending stops the driver drove by between two positions, both on a route
- * through them, one before the stop and the next one after it. One position
- * further on than the stop is not enough: it can be on a street the trip comes
- * back on, one block from the way out, or the rider added the stop behind the
- * driver.
- */
-function drivenBy(
-  previous: GeoPoint,
-  driver: GeoPoint,
-  pendingStops: ReadonlyArray<GeoPoint>,
-  route: TripRoute | null | undefined,
-): (k: number) => boolean {
-  if (!route || route.coordinates.length < 2 || pendingStops.length === 0 || !routeVisitsStops(route.stops, pendingStops)) return () => false;
-  const before = locateOnRoute(previous, route.coordinates, route.stops, pendingStops);
-  const now = locateOnRoute(driver, route.coordinates, route.stops, pendingStops);
-  const followed = before.offM <= LEG_MATCH_M && now.offM <= LEG_MATCH_M
-    && now.driverM - before.driverM <= ROUTE_FOLLOWED_RATIO * haversineDistance(previous, driver);
-  // A meter of slack: short of the stop, the driver can be placed right at it.
-  return (k) => followed && before.driverM <= now.pendingM[k]! + 1 && now.driverM > now.pendingM[k]! + 1;
+  return onAnotherLeg ? nearest.distanceAlongRouteM : fromM + onLeg.distanceAlongRouteM;
 }
 
 /** The driver is at a stop: the radius in which the driver's app marks the arrival by itself. */
@@ -295,23 +261,23 @@ export const NO_STOP_VISITS: StopVisits = { reached: [], left: [] };
  * easily forgotten and fails without internet. Still pending, every new route
  * goes back to it and the minutes grow until the dropoff. So a stop also counts
  * as left once the driver was there and is away from it, or at the next one.
- * "There" is the mark of the arrival, a position next to it, or two positions
- * that drove by it along a route (they can come far apart). Stops are visited in
- * order: going by a later one on the way to the first is not a visit. Of two
- * stops close together, the driver is at the nearest.
  *
- * `previous` is the position seen before `driver`, if any. `pendingStops` are the
- * ones not left yet, in visit order. The same object comes back when the position
- * changes nothing.
+ * "There" is the mark of the arrival or a position next to it, and nothing else:
+ * in doubt, the stop is still to come. Being further on along the route does not
+ * say it was visited. The driver can be on a street the trip comes back on, one
+ * block from the way out, or the rider added the stop behind the driver (#1435
+ * review R1-01). Stops are visited in order: going by a later one on the way to
+ * the first is not a visit. Of two stops close together, the driver is at the
+ * nearest.
+ *
+ * `pendingStops` are the ones not left yet, in visit order. The same object
+ * comes back when the position changes nothing.
  */
 export function followStops(
   visits: StopVisits,
-  previous: GeoPoint | null,
   driver: GeoPoint,
   pendingStops: ReadonlyArray<PendingStop>,
-  route: TripRoute | null | undefined,
 ): StopVisits {
-  const wasDrivenBy = previous ? drivenBy(previous, driver, pendingStops, route) : () => false;
   const add = (list: ReadonlyArray<string>, id: string) => (list.includes(id) ? list : [...list, id]);
   let { reached, left } = visits;
   for (const [k, stop] of pendingStops.entries()) {
@@ -319,8 +285,7 @@ export function followStops(
     const stopBefore = pendingStops[k - 1];
     const wasThere = !!stop.arrived_at
       || reached.includes(stop.id)
-      || (awayM <= STOP_REACHED_M && (!stopBefore || awayM <= haversineDistance(driver, stopBefore)))
-      || wasDrivenBy(k);
+      || (awayM <= STOP_REACHED_M && (!stopBefore || awayM <= haversineDistance(driver, stopBefore)));
     if (!wasThere) break;
     reached = add(reached, stop.id);
     if (stopBefore) left = add(left, stopBefore.id);
@@ -420,7 +385,7 @@ export function estimateTripProgress(input: TripProgressInput): TripProgressEsti
   if (route && lengthM != null) {
     const routeStops = input.routeStops;
     const visitsStops = !routeStops || routeVisitsStops(routeStops, stops);
-    const alongM = Math.min(lengthM, Math.max(0, locateOnRoute(driver, route, visitsStops ? routeStops ?? [] : [], stops).driverM));
+    const alongM = Math.min(lengthM, Math.max(0, metersAlongRoute(driver, route, visitsStops ? routeStops ?? [] : [], stops)));
     routeFraction = lengthM > 0 ? alongM / lengthM : null;
     if (visitsStops) remainingM = lengthM - alongM;
   }

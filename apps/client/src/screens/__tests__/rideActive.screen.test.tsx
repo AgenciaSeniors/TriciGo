@@ -426,6 +426,7 @@ describe('a stop added during the trip', () => {
     await setStops(null, onTheWay);
     await waitFor(() => expect(screenText()).toContain('~25 min'), 3000);
 
+    await moveDriver(onTheWay);
     await moveDriver(point(7));
     await waitFor(() => expect(screenText()).toContain('1.4 km restantes'), 3000);
     await waitFor(() => expect(screenText()).toContain('~6 min'), 3000);
