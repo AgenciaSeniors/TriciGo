@@ -235,11 +235,10 @@ BEGIN
   -- Only the server writes it.
   IF TG_OP = 'INSERT' THEN
     -- A first vehicle has no date: sign-up uploads its photo before it saves the vehicle, and the
-    -- review comes later. One that replaces a vehicle of the other kind gets now(): the photo of
-    -- the old one, reviewed before, does not serve.
+    -- review comes later. Any vehicle after another gets now(): a photo reviewed before belongs to
+    -- an earlier vehicle (one that may itself have been changed to this kind).
     IF EXISTS (SELECT 1 FROM public.vehicles o
-                WHERE o.driver_id = NEW.driver_id AND o.id IS DISTINCT FROM NEW.id
-                  AND (o.type = 'bicicleta') <> (NEW.type = 'bicicleta')) THEN
+                WHERE o.driver_id = NEW.driver_id AND o.id IS DISTINCT FROM NEW.id) THEN
       NEW.photo_required_since := now();
     ELSE
       NEW.photo_required_since := NULL;
