@@ -1360,6 +1360,18 @@ Las reglas oscuras de `globals.css` y `track.css` están escritas para `[data-th
 
 **Sin revisar:** las demás pantallas con `KeyboardAvoidingView` (login, verificar teléfono, completar perfil, tickets de soporte, onboarding del conductor). Antes de cambiarlas, probar en el emulador con el teclado abierto: `uiautomator` devuelve la posición del botón aunque el teclado lo tape, así que la prueba es una captura.
 
+### Dónde termina una pantalla abajo (TG-99, 2026-12-10)
+
+`Screen` reservaba el borde inferior entero (34 pt en un iPhone, la barra de navegación en Android), así que las listas se cortaban antes del borde, con una franja de fondo debajo. El `SafeAreaView` nativo toma los márgenes del proveedor raíz sin mirar dónde está la vista: dentro de una pestaña también reservaba esos 34 pt, encima de la barra de pestañas. Ahora:
+- **`Screen scroll` sin `edges`:** el desplazamiento llega al borde y el contenido termina con `insets.bottom`. No hace falta nada más.
+- **Lista propia** (`FlatList`, `ScrollView`, también dentro de un `KeyboardAvoidingView`): `edges={SCREEN_EDGES_NO_BOTTOM}` (de `@tricigo/ui/Screen`) y la lista suma `useSafeAreaInsets().bottom` a su `paddingBottom`.
+- **Caja de color propia adentro** (la crema del conductor sobre un `Screen` blanco): el margen va dentro de la caja; si no, queda una franja del color de `Screen` debajo.
+- **Pestaña con la barra visible:** `edges={SCREEN_EDGES_NO_BOTTOM}` sin margen: la barra de pestañas ya cubre la barra de inicio.
+- **Diseño fijo** (un botón al pie, el chat, el ticket con `KeyboardAwareView`): sin `edges`. En Android, `KeyboardAwareView` cuenta con que `Screen` reserve la barra de navegación.
+- **Con `edges`, `Screen` no agrega nada abajo:** el contenido se encarga.
+- **Pruebas:** `setSafeAreaInsets` de `@tricigo/screen-test/safe-area` (el stub rellena los bordes como la vista nativa) y los lectores de `@tricigo/screen-test/layout`.
+- **Pendiente:** la tarjeta «HOY» del inicio del conductor, que tapa la barra de pestañas (es la hoja deslizable, no `Screen`), y Ganancias y Crédito del conductor, que todavía reservan el borde encima de las pestañas.
+
 ### `Alert.prompt` existe en Android y no hace nada (TG-150, 2026-12-10)
 
 «Eliminar cuenta» del conductor preguntaba `if (Alert.prompt)`, que en Android también es verdadero: React Native define la función en las dos plataformas, con el cuerpo solo para iOS. El botón no hizo nada en Android desde abril. Una confirmación escrita va en una hoja nuestra (`DeleteAccountSheet`), igual en las dos. La app del pasajero usa `Alert.alert`, que anda en las dos.
