@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
-import { Keyboard, View, StyleSheet, Platform, type KeyboardEvent, type ScrollView } from 'react-native';
+import { View, StyleSheet, Platform, type ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import BottomSheetLib, {
   BottomSheetScrollView,
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
 } from '@gorhom/bottom-sheet';
-import { revealFocusedField, withFocusedField } from './useRevealFocusedField';
+import { onKeyboardShown, revealFocusedField, withFocusedField, type ShownKeyboard } from './useRevealFocusedField';
 
 /** Left free under a field of the sheet: the button that sends it (the delivery code's "Validar código"). */
 const BUTTON_UNDER_FIELD = 92;
@@ -106,27 +106,20 @@ export function DraggableSheet({
   // in full first and the field is brought up once it got there.
   const listRef = useRef<ScrollView>(null);
   const contentRef = useRef<View>(null);
-  const keyboardToClear = useRef<KeyboardEvent | null>(null);
-  const reveal = useCallback((event: KeyboardEvent) => {
-    revealFocusedField(event, listRef.current, contentRef.current, BUTTON_UNDER_FIELD);
+  const keyboardToClear = useRef<ShownKeyboard | null>(null);
+  const reveal = useCallback((keyboard: ShownKeyboard) => {
+    revealFocusedField(keyboard, listRef.current, contentRef.current, BUTTON_UNDER_FIELD);
   }, []);
   useEffect(() => {
     if (Platform.OS !== 'ios' || !scrollable) return;
-    const shown = Keyboard.addListener('keyboardDidShow', (event) => {
-      withFocusedField(contentRef.current, () => {
-        keyboardToClear.current = event;
+    return onKeyboardShown((keyboard) => {
+      withFocusedField(keyboard, contentRef.current, () => {
+        keyboardToClear.current = keyboard;
         ref.current?.expand();
         // Already in full: the sheet does not move, so nothing else would call it.
-        reveal(event);
+        reveal(keyboard);
       });
     });
-    const hidden = Keyboard.addListener('keyboardDidHide', () => {
-      keyboardToClear.current = null;
-    });
-    return () => {
-      shown.remove();
-      hidden.remove();
-    };
   }, [scrollable, ref, reveal]);
 
   const handleSheetChange = useCallback(

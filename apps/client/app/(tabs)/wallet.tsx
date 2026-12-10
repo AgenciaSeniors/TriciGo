@@ -42,7 +42,7 @@ import { EmptyState } from '@tricigo/ui/EmptyState';
 import { useAuthStore } from '@/stores/auth.store';
 import { useTokens } from '@/hooks/useTokens';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
-import { loadLastBalance } from '@/hooks/useHomeBalance';
+import { beginBalanceRead, loadLastBalance } from '@/hooks/useHomeBalance';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useThemeStore } from '@/stores/theme.store';
 import { Input } from '@tricigo/ui/Input';
@@ -787,6 +787,9 @@ function NativeWalletScreen() {
   const fetchSeqRef = useRef(0);
   const appliedSeqRef = useRef({ balance: 0, movements: 0, receipts: 0 });
   const queryGenerationRef = useRef(0);
+  /** Times the connection came back while this screen was up. */
+  const reconnectionsRef = useRef(0);
+  const fetchDataRef = useRef<(options?: { keepLoadedPages?: boolean }) => Promise<void>>(async () => {});
   useEffect(() => {
     queryGenerationRef.current++;
     // Another account starts from nothing: not the previous one's balance or
@@ -825,6 +828,8 @@ function NativeWalletScreen() {
   const fetchData = useCallback(async (options?: { keepLoadedPages?: boolean }) => {
     if (!userId) return;
     const generation = queryGenerationRef.current;
+    const reconnections = reconnectionsRef.current;
+    const stored = beginBalanceRead(userId);
     const seq = ++fetchSeqRef.current;
     const takes = (part: 'balance' | 'movements' | 'receipts') => {
       if (generation !== queryGenerationRef.current || seq <= appliedSeqRef.current[part]) return false;
@@ -844,6 +849,7 @@ function NativeWalletScreen() {
         // just shown, without passing through 0.
         if (prevBalanceRef.current === 0) setDisplayBalance(balanceData.available);
         setBalanceKind('live');
+        void stored.save(balanceData);
         setAccountId(account?.id ?? null);
         if (rate) setExchangeRate(rate);
       }
@@ -882,6 +888,9 @@ function NativeWalletScreen() {
     } catch (err) {
       logger.error('Error fetching wallet', { error: String(err) });
       if (generation !== queryGenerationRef.current) return;
+      // The connection came back while this read was waiting: ask again now. Only
+      // another reconnection would make the new one ask again.
+      if (reconnections !== reconnectionsRef.current) return fetchDataRef.current(options);
       setLoadFailed(true);
       // Only the movements failed, or a newer read already answered.
       if (appliedSeqRef.current.balance >= seq) return;
@@ -889,6 +898,7 @@ function NativeWalletScreen() {
       await showLastBalance();
     }
   }, [userId, showLastBalance]);
+  fetchDataRef.current = fetchData;
 
   useEffect(() => {
     if (!userId) {
@@ -931,12 +941,14 @@ function NativeWalletScreen() {
     return () => { mountingRef.current = true; };
   }, []);
 
-  // The connection came back with a read that had failed on screen.
+  // The connection came back with a read that had failed on screen. One still
+  // waiting asks again by itself if it fails (reconnectionsRef).
   const online = useOnlineStatus();
   const wasOnlineRef = useRef(online);
   useEffect(() => {
     const cameBack = online && !wasOnlineRef.current;
     wasOnlineRef.current = online;
+    if (cameBack) reconnectionsRef.current += 1;
     if (cameBack && loadFailed) void fetchData({ keepLoadedPages: true });
   }, [online, loadFailed, fetchData]);
 

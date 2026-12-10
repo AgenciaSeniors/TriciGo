@@ -14,7 +14,7 @@ import { getButton, getByText, press, renderScreen, screenText, waitFor } from '
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { setOnlineStatus } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
-import { saveLastBalance } from '@/hooks/useHomeBalance';
+import { clearLastBalances, loadLastBalance, saveLastBalance } from '@/hooks/useHomeBalance';
 import WalletScreen from '../../../app/(tabs)/wallet';
 
 // The list as iOS plays it: it asks for the next page (onEndReached) as soon as it has nothing to show.
@@ -90,6 +90,14 @@ function goOffline() {
   network = 'down';
   setOnlineStatus(false);
   for (const path of ['/rest/v1/wallet_accounts', '/rest/v1/rpc/']) failWhileDown(path);
+}
+
+/** Long enough for the screen to see both: it looks every 2 s. */
+async function connectionDropsAndReturns() {
+  for (const online of [false, true]) {
+    setOnlineStatus(online);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 2200)));
+  }
 }
 
 function failWhileDown(path: string) {
@@ -174,6 +182,44 @@ describe('the TriciCoin tab without internet', () => {
     expect(screenText()).not.toContain(EMPTY_HISTORY);
   }, 30000);
 
+  // The connection went and came back while the first read was still waiting: when that read failed, the
+  // return had already passed and nothing asked again (cross-review R1).
+  it('a read that fails after the connection came back is asked again, once', async () => {
+    let fail: () => void = () => undefined;
+    let reads = 0;
+    backend.onPath('/rest/v1/rpc/ensure_wallet_account', () => {
+      reads += 1;
+      return reads === 1
+        ? new Promise<Response>((_resolve, reject) => { fail = () => reject(new TypeError('Network request failed')); })
+        : json(ACCOUNT_ID);
+    });
+    await renderScreen(WalletScreen);
+    await connectionDropsAndReturns();
+
+    await act(async () => fail());
+    await waitFor(() => expect(screenText()).toMatch(/2[.,]?251 TriciCoin/));
+    await waitFor(() => expect(screenText()).toMatch(/2[.,]?463 TriciCoin/));
+    expect(screenText()).not.toContain(MOVEMENTS_FAILED);
+    expect(reads).toBe(2);
+  }, 30000);
+
+  it('if the second one fails too it stops there, with "Reintentar"', async () => {
+    let fail: () => void = () => undefined;
+    let reads = 0;
+    backend.onPath('/rest/v1/rpc/ensure_wallet_account', () => {
+      reads += 1;
+      if (reads > 1) throw new TypeError('Network request failed');
+      return new Promise<Response>((_resolve, reject) => { fail = () => reject(new TypeError('Network request failed')); });
+    });
+    await renderScreen(WalletScreen);
+    await connectionDropsAndReturns();
+
+    await act(async () => fail());
+    await waitFor(() => expect(getButton('Reintentar')).toBeTruthy());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 2500)));
+    expect(reads).toBe(2);
+  }, 30000);
+
   it('"Reintentar" reads it again', async () => {
     goOffline();
     await renderScreen(WalletScreen);
@@ -226,6 +272,38 @@ describe('the TriciCoin tab without internet', () => {
     await renderScreen(WalletScreen);
     await waitFor(() => expect(screenText()).toContain(EMPTY_HISTORY));
     expect(screenText()).not.toContain(MOVEMENTS_FAILED);
+  }, 30000);
+});
+
+// Only the home card kept the last balance: a recharge seen on this tab was missing from the "last known"
+// one when the app opened offline (cross-review R2).
+describe('the balance read on this tab', () => {
+  it('is the last one known the next time, without internet', async () => {
+    await saveLastBalance(RIDER.id, { available: 100, anchorUsdCents: null });
+    const first = await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toMatch(/2[.,]?251 TriciCoin/));
+    await first.unmount();
+
+    goOffline();
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain(LAST_KNOWN));
+    expect(screenText()).toMatch(/2[.,]?251 TriciCoin/);
+  }, 30000);
+
+  it.each([
+    ['signing out', () => clearLastBalances()],
+    ['another account', async () => useAuthStore.getState().setUser({ ...RIDER, id: '99999999-9999-4999-8999-999999999999' } as never)],
+  ])('is not stored when it answers after %s', async (_what, happens) => {
+    let answer: () => void = () => undefined;
+    backend.onPath('/rest/v1/wallet_accounts', (req) => new Promise<Response>((resolve) => {
+      const before = answer;
+      answer = () => { before(); resolve(restRowsResponse(req, [ACCOUNT])); };
+    }));
+    await renderScreen(WalletScreen);
+    await act(async () => { await happens(); });
+    await act(async () => answer());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(await loadLastBalance(RIDER.id)).toBeNull();
   }, 30000);
 });
 

@@ -52,6 +52,7 @@ vi.mock('@gorhom/bottom-sheet', async (importOriginal) => {
 const realOS = Platform.OS;
 const realState = (TextInput as unknown as { State: unknown }).State;
 let scrollTo: ReturnType<typeof vi.fn>;
+let screen: Awaited<ReturnType<typeof renderScreen>>;
 
 async function keyboardDidShow(event: unknown = KEYBOARD) {
   await act(async () => {
@@ -133,6 +134,26 @@ describe('a field of several lines in a Screen that scrolls', () => {
     await form();
     layOut({ scrolled: 148, top: 601, height: 120, inThisScreen: false });
     await keyboardDidShow();
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+
+  // The measures answer later (cross-review R3).
+  it.each([
+    ['the keyboard closed', async () => act(async () => listeners.get('keyboardDidHide')?.forEach((l) => l(KEYBOARD)))],
+    ['the person went to another field', async () => {
+      (TextInput as unknown as { State: unknown }).State = { currentlyFocusedInput: () => document.createElement('input') };
+    }],
+    ['the screen closed', async () => screen.unmount()],
+  ])('a measure that answers after %s does not move the form', async (_what, happens) => {
+    screen = await form();
+    layOut({ scrolled: 148, top: 601, height: 120 });
+    let answer: () => void = () => undefined;
+    const measured = field().measureLayout as (r: unknown, ok: (...n: number[]) => void, fail?: () => void) => void;
+    field().measureLayout = (r: unknown, ok: (...n: number[]) => void, fail?: () => void) => { answer = () => measured(r, ok, fail); };
+
+    await keyboardDidShow();
+    await happens();
+    await act(async () => answer());
     expect(scrollTo).not.toHaveBeenCalled();
   });
 

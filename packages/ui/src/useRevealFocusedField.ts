@@ -21,30 +21,69 @@ function isInModalOf(content: HostNode, field: HostNode): boolean {
   return false;
 }
 
+/** A keyboard on screen. The measures answer later: by then it may have closed. */
+export interface ShownKeyboard {
+  event: KeyboardEventLike;
+  /** False once it closed, opened again, or the listener stopped. */
+  isUp: () => boolean;
+}
+
+/** iOS: calls `onShown` every time the keyboard is up. Returns how to stop. */
+export function onKeyboardShown(onShown: (keyboard: ShownKeyboard) => void): () => void {
+  let latest = 0;
+  const gone = () => {
+    latest += 1;
+  };
+  const subscriptions = [
+    Keyboard.addListener('keyboardDidShow', (event) => {
+      const mine = ++latest;
+      onShown({ event, isUp: () => mine === latest });
+    }),
+    Keyboard.addListener('keyboardWillHide', gone),
+    Keyboard.addListener('keyboardDidHide', gone),
+  ];
+  return () => {
+    gone();
+    subscriptions.forEach((s) => s.remove());
+  };
+}
+
 /**
  * Calls `found` when the field being typed in is inside `content`, with where it
  * is in it. Every mounted screen hears the keyboard, the ones under this one too.
  */
-export function withFocusedField(content: View | null, found: (top: number, height: number) => void): void {
+export function withFocusedField(
+  keyboard: ShownKeyboard,
+  content: View | null,
+  found: (top: number, height: number, isCurrent: () => boolean) => void,
+): void {
   const field = TextInput.State.currentlyFocusedInput();
   // measureLayout also answers for a field of a Modal, with its place in the Modal.
   if (!field || !content || isInModalOf(content as HostNode, field as HostNode)) return;
-  field.measureLayout(content, (_x, top, _width, height) => found(top, height), () => {});
+  const isCurrent = () => keyboard.isUp() && TextInput.State.currentlyFocusedInput() === field;
+  field.measureLayout(
+    content,
+    (_x, top, _width, height) => {
+      if (isCurrent()) found(top, height, isCurrent);
+    },
+    () => {},
+  );
 }
 
 /** Scrolls until the field being typed in, and `gap` points under it, are above the keyboard. */
 export function revealFocusedField(
-  event: KeyboardEventLike,
+  keyboard: ShownKeyboard,
   scroll: ScrollView | null,
   content: View | null,
   gap = GAP,
 ): void {
   if (!scroll || !content) return;
-  withFocusedField(content, (top, height) => {
+  withFocusedField(keyboard, content, (top, height, isCurrent) => {
     content.measureInWindow((_cx, contentTop) => {
       // The ScrollView ref is its host view, which its type leaves out.
       (scroll as unknown as View).measureInWindow((_sx, listTop) => {
-        const covered = keyboardOverlap(event, contentTop + top + height + gap);
+        if (!isCurrent()) return;
+        const covered = keyboardOverlap(keyboard.event, contentTop + top + height + gap);
         // A field taller than the room left keeps its start in view.
         const move = Math.min(covered, contentTop + top - listTop);
         if (move > 0) scroll.scrollTo({ y: listTop - contentTop + move, animated: true });
@@ -66,9 +105,6 @@ export function useRevealFocusedField(
 ): void {
   useEffect(() => {
     if (Platform.OS !== 'ios') return;
-    const shown = Keyboard.addListener('keyboardDidShow', (event) => {
-      revealFocusedField(event, scrollRef.current, contentRef.current);
-    });
-    return () => shown.remove();
+    return onKeyboardShown((keyboard) => revealFocusedField(keyboard, scrollRef.current, contentRef.current));
   }, [scrollRef, contentRef]);
 }
