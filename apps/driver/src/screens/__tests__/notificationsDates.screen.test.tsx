@@ -121,6 +121,7 @@ describe('phone in Los Angeles, 10 Dec 00:10 in Cuba (9 Dec 20:10 on the phone)'
       notification(1, '2026-12-10T04:09:40Z'), // Cuba 10 Dec 00:09
       notification(2, '2026-12-10T03:50:00Z'), // Cuba 9 Dec 23:50, the phone's today
       notification(3, '2026-12-09T03:50:00Z'), // Cuba 8 Dec 23:50, 24 h 20 min before
+      notification(4, '2026-11-30T03:59:00Z'), // Cuba 29 Nov 23:59, 10 days and 11 min before
     ];
   });
 
@@ -130,6 +131,6 @@ describe('phone in Los Angeles, 10 Dec 00:10 in Cuba (9 Dec 20:10 on the phone)'
     const text = screenText();
     expect(text).toContain('HoyAviso 1Texto 1ahora');
     expect(text).toContain('AyerAviso 2Texto 2hace 20 min');
-    expect(text).toContain('AnterioresAviso 3Texto 3hace 2 días');
+    expect(text).toContain('AnterioresAviso 3Texto 3hace 1 díaAviso 4Texto 4hace 10 días');
   }, 30000);
 });

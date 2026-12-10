@@ -713,6 +713,7 @@
     "time_minutes": "hace {{minutes}} min",
     "time_hours": "hace {{hours}} h",
     "time_yesterday": "ayer",
+    "time_one_day": "hace 1 día",
     "time_days": "hace {{days}} días",
     "type_ride_update": "Actualización de viaje",
     "type_ride_completed": "Viaje completado",

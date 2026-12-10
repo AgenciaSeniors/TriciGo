@@ -6,8 +6,9 @@
 // not the phone's: a phone in another time zone moved notifications to the
 // wrong day. The age reads like getRelativeTime in @tricigo/utils ("ahora",
 // "hace 5 min", "hace 2 h", "ayer", "hace 11 días"), translated in es, en and
-// pt (that helper only knows es and en). From one day back it counts Cuba
-// calendar days, so a row never says "ayer" under "Anteriores".
+// pt (that helper only knows es and en). The numbers are the time that passed.
+// "ayer" is the day before in Cuba, so a row never says it under "Anteriores":
+// 24 h old and two Cuba days back, it says "hace 1 día".
 // ============================================================
 
 import { cubaTimeZone } from '@tricigo/utils';
@@ -53,13 +54,13 @@ export function notificationTimeAgo(createdAt: string, t: Translate, now: Date =
   // A phone clock behind the server's shows a fresh notification in the future.
   if (elapsedMs < 60_000) return t('notifications.time_now');
 
-  const days = cubaDaysBetween(created, now);
-  if (days >= 2) return t('notifications.time_days', { days });
-
   const minutes = Math.floor(elapsedMs / 60_000);
   if (minutes < 60) return t('notifications.time_minutes', { minutes });
   const hours = Math.floor(minutes / 60);
+  const cubaDays = cubaDaysBetween(created, now);
   // A 25-hour day in Cuba (when summer time ends) can be 24 h old and still today.
-  if (hours < 24 || days < 1) return t('notifications.time_hours', { hours });
-  return t('notifications.time_yesterday');
+  if (hours < 24 || cubaDays < 1) return t('notifications.time_hours', { hours });
+  if (cubaDays === 1) return t('notifications.time_yesterday');
+  const days = Math.floor(hours / 24);
+  return days === 1 ? t('notifications.time_one_day') : t('notifications.time_days', { days });
 }

@@ -713,6 +713,7 @@
     "time_minutes": "{{minutes}} min ago",
     "time_hours": "{{hours}} h ago",
     "time_yesterday": "yesterday",
+    "time_one_day": "1 day ago",
     "time_days": "{{days}} days ago",
     "type_ride_update": "Ride update",
     "type_ride_completed": "Ride completed",

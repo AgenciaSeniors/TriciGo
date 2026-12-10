@@ -83,7 +83,7 @@ describe.each(PHONE_ZONES)('how old a notification is, with the phone in %s', (z
     expect(notificationTimeAgo('2026-12-10T03:50:00Z', t, CUBA_DEC10_0010)).toBe('hace 20 min');
     // 8 Dec 23:50, seen at 10 Dec 00:10 (24 h 20 min): under "Anteriores", so not "ayer".
     expect(notificationDayGroup('2026-12-09T03:50:00Z', CUBA_DEC10_0010)).toBe('older');
-    expect(notificationTimeAgo('2026-12-09T03:50:00Z', t, CUBA_DEC10_0010)).toBe('hace 2 días');
+    expect(notificationTimeAgo('2026-12-09T03:50:00Z', t, CUBA_DEC10_0010)).toBe('hace 1 día');
     // 9 Dec 00:15, seen at 10 Dec 00:10 (23 h 55 min): under "Ayer".
     expect(notificationTimeAgo('2026-12-09T04:15:00Z', t, CUBA_DEC10_0010)).toBe('hace 23 h');
   });
@@ -96,6 +96,7 @@ describe('how old a notification is', () => {
       ['2026-12-10T03:25:00Z', '5 min ago|hace 5 min|há 5 min'],
       ['2026-12-09T14:00:00Z', '13 h ago|hace 13 h|há 13 h'],
       ['2026-12-09T02:00:00Z', 'yesterday|ayer|ontem'],
+      ['2026-12-08T03:30:00Z', '2 days ago|hace 2 días|há 2 dias'],
       ['2026-11-28T16:00:00Z', '11 days ago|hace 11 días|há 11 dias'],
     ];
     for (const [createdAt, expected] of cases) {
@@ -103,6 +104,23 @@ describe('how old a notification is', () => {
       expect(notificationTimeAgo(createdAt, i18n.getFixedT('en', 'driver'), CUBA_DEC9_2330)).toBe(en);
       expect(notificationTimeAgo(createdAt, i18n.getFixedT('es', 'driver'), CUBA_DEC9_2330)).toBe(es);
       expect(notificationTimeAgo(createdAt, i18n.getFixedT('pt', 'driver'), CUBA_DEC9_2330)).toBe(pt);
+    }
+  });
+
+  it('counts the days that passed, not the midnights', () => {
+    const now = new Date('2026-12-10T04:01:00Z'); // 10 Dec 00:01 in Cuba
+    const cases: Array<[string, string]> = [
+      // 29 Nov 23:59 in Cuba: 10 days and 2 minutes, across 11 midnights.
+      ['2026-11-30T03:59:00Z', '10 days ago|hace 10 días|há 10 dias'],
+      // 8 Dec 23:59 in Cuba: 24 h 2 min, across two midnights.
+      ['2026-12-09T03:59:00Z', '1 day ago|hace 1 día|há 1 dia'],
+    ];
+    for (const [createdAt, expected] of cases) {
+      const [en, es, pt] = expected.split('|');
+      expect(notificationDayGroup(createdAt, now)).toBe('older');
+      expect(notificationTimeAgo(createdAt, i18n.getFixedT('en', 'driver'), now)).toBe(en);
+      expect(notificationTimeAgo(createdAt, i18n.getFixedT('es', 'driver'), now)).toBe(es);
+      expect(notificationTimeAgo(createdAt, i18n.getFixedT('pt', 'driver'), now)).toBe(pt);
     }
   });
 
