@@ -34,6 +34,15 @@ fresh() {
     db -f "$DIR/triggers.sql"; } >/dev/null 2>"$TMP/err" || { grep -v NOTICE "$TMP/err" | head -5; echo "scaffold failed"; exit 2; }
 }
 
+# As in _template: psql exits 3 when a statement of tests.sql raised an error, which is a result. Any
+# other failure (2: the connection was lost) means the rehearsal could not run: exit 2, never a FAIL.
+run_tests() {
+  local rc=0
+  db -f "$DIR/tests.sql" >/dev/null || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not run tests.sql (psql exited $rc)" >&2; exit 2; }
+  return "$rc"
+}
+
 fresh
 db -c "CREATE SCHEMA rehearsal; CREATE TABLE rehearsal._t_fail (name text NOT NULL, detail text);
        GRANT USAGE ON SCHEMA rehearsal TO PUBLIC; GRANT INSERT, SELECT ON rehearsal._t_fail TO PUBLIC;" >/dev/null || { echo "could not create rehearsal._t_fail"; exit 2; }
@@ -42,7 +51,7 @@ if [ "$MIG" != none ]; then
     db "${OWNER[@]}" -f "$MIG" >/dev/null || { echo "FAIL migration (pass $pass)"; exit 1; }
   done
 fi
-db -f "$DIR/tests.sql" >/dev/null 2>"$TMP/err" || { cat "$TMP/err"; echo "FAIL tests.sql raised an error"; exit 1; }
+run_tests || { echo "FAIL tests.sql raised an error"; exit 1; }
 # No pipe here: a failed read must stop the script, never look like "no failures".
 fails=$(db -c "SELECT name || coalesce(': ' || detail, '') FROM rehearsal._t_fail ORDER BY name COLLATE \"C\"") || { echo "could not read rehearsal._t_fail"; exit 2; }
 fails=${fails//$'\r'/}

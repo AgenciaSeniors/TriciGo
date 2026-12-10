@@ -120,7 +120,7 @@ const realRunner = (folder, target, { rc, passFirst = 0 }) => {
   return { ...r, calls: readFileSync(calls, 'utf8').split('\n').length - 1 };
 };
 // The template and the runners copied from it that tell a lost connection from a failed check.
-const RUNNERS = ['_template', '00693', '00694', '00695', '00696', '00698', '00699', '00702'];
+const RUNNERS = ['_template', '00693', '00694', '00695', '00696', '00698', '00699', '00702', '00739'];
 
 for (const folder of RUNNERS) {
   test(`${folder}/run.sh: only an error raised by tests.sql is a FAIL`, () => {
