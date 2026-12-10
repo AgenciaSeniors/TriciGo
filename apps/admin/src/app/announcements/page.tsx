@@ -11,6 +11,7 @@ import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { NotifyAllModal } from '@/components/ui/NotifyAllModal';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
+import { contentWindow } from '@/lib/contentWindow';
 import { formatAdminDate } from '@/lib/formatDate';
 
 type FormState = {
@@ -61,7 +62,7 @@ function inputToIso(value: string): string | null {
 
 /** A push to everyone only makes sense for an announcement the apps are showing. */
 function canAnnounce(a: HomeAnnouncement): boolean {
-  return a.is_active && (!a.ends_at || new Date(a.ends_at) > new Date());
+  return a.is_active && contentWindow(a.starts_at, a.ends_at) === 'open';
 }
 
 export default function AnnouncementsAdminPage() {
@@ -107,8 +108,15 @@ export default function AnnouncementsAdminPage() {
   // "Notificar al publicar" does not send by itself: activating opens the same confirmation as
   // "Notificar ahora", with how many people it reaches.
   const offerNotifyOnPublish = (a: HomeAnnouncement) => {
-    if (!canAnnounce(a) || !a.notify_on_publish || a.notified_at) return;
-    setNotifyTarget({ item: a, justPublished: true });
+    if (!a.is_active || !a.notify_on_publish || a.notified_at) return;
+    if (canAnnounce(a)) {
+      setNotifyTarget({ item: a, justPublished: true });
+    } else if (contentWindow(a.starts_at, a.ends_at) === 'upcoming') {
+      showToast('warning', t('audience_confirm.starts_later', {
+        defaultValue: 'Todavía no empieza, así que ahora no se avisa a nadie. Desde el {{when}} puedes hacerlo con «Notificar ahora».',
+        when: formatAdminDate(a.starts_at),
+      }), 8000);
+    }
   };
 
   const handleSave = async () => {

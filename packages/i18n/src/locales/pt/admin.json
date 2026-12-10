@@ -3636,6 +3636,7 @@
     "help_link": "Escreva para soporte@tricigo.com"
   },
   "audience_confirm": {
+    "starts_later": "Ainda não começou, então agora ninguém é avisado. A partir de {{when}} você pode avisar com «Notificar agora».",
     "one_person": "1 pessoa",
     "n_people": "{{n}} pessoas",
     "counting": "Calculando a quantas pessoas chega…",

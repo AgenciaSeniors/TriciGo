@@ -3636,6 +3636,7 @@
     "help_link": "Write to soporte@tricigo.com"
   },
   "audience_confirm": {
+    "starts_later": "It has not started, so nobody is notified now. From {{when}} you can do it with \"Notify now\".",
     "one_person": "1 person",
     "n_people": "{{n}} people",
     "counting": "Counting how many people it reaches…",

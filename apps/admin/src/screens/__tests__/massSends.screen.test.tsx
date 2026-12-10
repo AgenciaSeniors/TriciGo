@@ -36,6 +36,7 @@ import NotificationsPage from '@/app/notifications/page';
 import CampaignsPage from '@/app/campaigns/page';
 import PlatformConfigPage from '@/app/settings/platform-config/page';
 import { AdminToastProvider } from '@/components/ui/AdminToast';
+import { formatAdminDate } from '@/lib/formatDate';
 
 const open = (Screen: ComponentType) =>
   renderScreen(() => (
@@ -147,6 +148,7 @@ describe('promotions', () => {
     ['an apology coupon', { is_public: false, grant_only: true }],
     ['off', { is_active: false }],
     ['expired', { valid_until: '2026-01-02T00:00:00Z' }],
+    ['not started', { valid_from: '2099-01-01T15:00:00Z' }],
   ])('no "Notificar ahora" when it is %s', async (_what, over) => {
     serve(promo(over));
     await open(PromotionsPage);
@@ -160,6 +162,15 @@ describe('promotions', () => {
     expect(queryAllButtons('Activar')).toHaveLength(0);
     await press(rowAction(NOTIFY));
     expect(dialog()!.textContent).toContain('431 personas');
+    expect(backend.calls('send-push')).toHaveLength(0);
+  });
+
+  it('activating one that starts later says when to notify, and asks or sends nothing', async () => {
+    serve(promo({ is_active: false, notify_on_publish: true, valid_from: '2099-01-01T15:00:00Z' }));
+    await open(PromotionsPage);
+    await press(rowAction('Activar'));
+    expect(screenText()).toContain(at('audience_confirm.starts_later', { when: formatAdminDate('2099-01-01T15:00:00Z') }));
+    expect(dialog()).toBeNull();
     expect(backend.calls('send-push')).toHaveLength(0);
   });
 
@@ -186,6 +197,27 @@ describe('announcements', () => {
     expect(backend.calls('send-push')).toHaveLength(0);
     await press(getButton('Enviar a 431 personas'));
     expect(backend.calls('send-push')).toHaveLength(1);
+  });
+
+  it.each([
+    ['has ended', { ends_at: '2026-01-02T00:00:00Z' }],
+    ['starts later', { starts_at: '2099-01-01T15:00:00Z' }],
+  ])('no "Notificar ahora" when it %s', async (_what, over) => {
+    backend.onPath('/rest/v1/home_announcements', (req) => restRowsResponse(req, [ad(over)]));
+    await open(AnnouncementsPage);
+    expect(screenText()).toContain('Aviso del inicio');
+    expect(queryAllButtons(NOTIFY)).toHaveLength(0);
+  });
+
+  it('activating one that starts later says when to notify, and asks or sends nothing', async () => {
+    backend.onPath('/rest/v1/home_announcements', (req) =>
+      restRowsResponse(req, [ad({ is_active: false, starts_at: '2099-01-01T15:00:00Z' })]),
+    );
+    await open(AnnouncementsPage);
+    await press(rowAction('Activar'));
+    expect(screenText()).toContain(at('audience_confirm.starts_later', { when: formatAdminDate('2099-01-01T15:00:00Z') }));
+    expect(dialog()).toBeNull();
+    expect(backend.calls('send-push')).toHaveLength(0);
   });
 
   it('a new one does not come with "Notificar al publicar" checked', async () => {

@@ -11,6 +11,7 @@ import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { NotifyAllModal } from '@/components/ui/NotifyAllModal';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
+import { contentWindow } from '@/lib/contentWindow';
 import { formatAdminDate } from '@/lib/formatDate';
 import { usePanelCan } from '@/lib/usePanelCan';
 
@@ -86,8 +87,11 @@ function announcePromotionsChanged() {
  * (influencer, partner, apology coupon) must never be broadcast.
  */
 function canAnnounce(p: Promotion): boolean {
-  if (!p.is_active || p.is_public === false || p.grant_only) return false;
-  return !p.valid_until || new Date(p.valid_until) > new Date();
+  return isBroadcastable(p) && contentWindow(p.valid_from, p.valid_until) === 'open';
+}
+
+function isBroadcastable(p: Promotion): boolean {
+  return p.is_active && p.is_public !== false && !p.grant_only;
 }
 
 export default function PromotionsAdminPage() {
@@ -160,9 +164,16 @@ export default function PromotionsAdminPage() {
   // "Notificar al publicar" does not send by itself: activating opens the same confirmation as
   // "Notificar ahora", with how many people it reaches.
   const offerNotifyOnPublish = useCallback((p: Promotion) => {
-    if (!canAnnounce(p) || !p.notify_on_publish || p.notified_at) return;
-    setNotifyTarget({ item: p, justPublished: true });
-  }, []);
+    if (!isBroadcastable(p) || !p.notify_on_publish || p.notified_at) return;
+    if (canAnnounce(p)) {
+      setNotifyTarget({ item: p, justPublished: true });
+    } else if (contentWindow(p.valid_from, p.valid_until) === 'upcoming') {
+      showToast('warning', t('audience_confirm.starts_later', {
+        defaultValue: 'Todavía no empieza, así que ahora no se avisa a nadie. Desde el {{when}} puedes hacerlo con «Notificar ahora».',
+        when: formatAdminDate(p.valid_from),
+      }), 8000);
+    }
+  }, [showToast, t]);
 
   /**
    * Reject the input combinations that silently produced a dead code.
