@@ -5,7 +5,7 @@ import { useColorScheme } from 'nativewind';
 import { Text } from './Text';
 import { colors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
-import { darkBackButton, headerInk, type HeaderScheme } from './headerColors';
+import { darkBackButton } from './headerColors';
 
 export interface ScreenHeaderProps {
   title: string;
@@ -16,14 +16,6 @@ export interface ScreenHeaderProps {
   className?: string;
   /** Use on dark backgrounds — renders white text and translucent back button */
   light?: boolean;
-  /**
-   * The scheme of the page this header sits on, for screens that pick their
-   * background themselves instead of following NativeWind (the driver's
-   * sub-screens follow the phone, while NativeWind stays light there). When
-   * set, the title, subtitle and back button take their colors from it.
-   * Without it they follow NativeWind. `light` wins over it.
-   */
-  scheme?: HeaderScheme;
 }
 
 /**
@@ -68,15 +60,11 @@ export function ScreenHeader({
   rightAction,
   className,
   light,
-  scheme,
 }: ScreenHeaderProps) {
   const { t } = useTranslation('common');
   const { colorScheme } = useColorScheme();
-  const isDark = (scheme ?? colorScheme) === 'dark';
+  const isDark = colorScheme === 'dark';
   const tone = light ? backButtonColors.onDark : isDark ? backButtonColors.dark : backButtonColors.light;
-  // Only a pinned scheme needs inline colors: otherwise Text's own classes
-  // already follow NativeWind.
-  const ink = !light && scheme ? headerInk[scheme] : undefined;
   return (
     <View className={`flex-row items-center mb-6 ${className ?? ''}`}>
       {onBack && (
@@ -94,14 +82,12 @@ export function ScreenHeader({
         </Pressable>
       )}
       <View className="flex-1">
-        <Text variant="h3" color={light ? 'inverse' : undefined} style={ink ? { color: ink.title } : undefined}>
-          {title}
-        </Text>
+        <Text variant="h3" color={light ? 'inverse' : undefined}>{title}</Text>
         {subtitle ? (
           <Text
             variant="caption"
             color={light ? 'inverse' : 'secondary'}
-            style={light ? { opacity: 0.8 } : ink ? { color: ink.subtitle } : undefined}
+            style={light ? { opacity: 0.8 } : undefined}
             numberOfLines={1}
           >
             {subtitle}

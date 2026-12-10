@@ -173,7 +173,6 @@ export default function DriverDevicesScreen() {
           <ProfileScreenHeader
             title={t('devices.title', { defaultValue: 'Tus dispositivos' })}
             onBack={() => router.back()}
-            scheme={isDark ? 'dark' : 'light'}
             backAccessibilityLabel={t('common.back', { defaultValue: 'Volver' })}
           />
 

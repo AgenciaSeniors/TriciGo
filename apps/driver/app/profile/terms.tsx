@@ -72,7 +72,6 @@ export default function TermsScreen() {
         <ProfileScreenHeader
           title={cmsTitle ?? t('profile.terms', { defaultValue: 'Términos y condiciones' })}
           onBack={() => router.back()}
-          scheme={isDark ? 'dark' : 'light'}
           backAccessibilityLabel={t('common.back', { defaultValue: 'Atrás' })}
           className="mb-4"
         />

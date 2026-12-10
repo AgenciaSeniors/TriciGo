@@ -480,7 +480,6 @@ export default function DriverSettingsScreen() {
         <ProfileScreenHeader
           title={t('profile.settings_title')}
           onBack={() => router.back()}
-          scheme={isDark ? 'dark' : 'light'}
           backAccessibilityLabel={t('common.back', { defaultValue: 'Volver' })}
         />
 

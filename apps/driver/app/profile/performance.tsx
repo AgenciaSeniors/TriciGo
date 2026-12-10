@@ -212,7 +212,6 @@ export default function PerformanceScreen() {
         <ScreenHeader
           title={t('performance.title', { defaultValue: 'Mi desempeño' })}
           onBack={() => router.back()}
-          scheme={isDark ? 'dark' : 'light'}
         />
         <View style={styles.centered}>
           <Text variant="body" color="secondary">
@@ -231,7 +230,6 @@ export default function PerformanceScreen() {
         <ScreenHeader
           title={t('performance.title', { defaultValue: 'Mi desempeño' })}
           onBack={() => router.back()}
-          scheme={isDark ? 'dark' : 'light'}
         />
         <View style={styles.centered}>
           <ActivityIndicator size="large" color={midnightEmber.accent[500]} />
@@ -248,7 +246,6 @@ export default function PerformanceScreen() {
         <ScreenHeader
           title={t('performance.title', { defaultValue: 'Mi desempeño' })}
           onBack={() => router.back()}
-          scheme={isDark ? 'dark' : 'light'}
         />
         <View style={styles.centered}>
           <Text variant="body" color="secondary">
@@ -268,7 +265,6 @@ export default function PerformanceScreen() {
       <ScreenHeader
         title={t('performance.title', { defaultValue: 'Mi desempeño' })}
         onBack={() => router.back()}
-        scheme={isDark ? 'dark' : 'light'}
       />
       <ScrollView contentContainerStyle={styles.body}>
         {/* Alerts (above the cards, at most one shown at a time, danger > warning) */}

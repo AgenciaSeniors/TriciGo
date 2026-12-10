@@ -24,7 +24,7 @@ import { useColorScheme } from 'nativewind';
 import { Text } from './Text';
 import { colors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
-import { darkBackButton, headerInk, type HeaderScheme } from './headerColors';
+import { darkBackButton } from './headerColors';
 
 export interface ProfileScreenHeaderProps {
   title: string;
@@ -41,14 +41,6 @@ export interface ProfileScreenHeaderProps {
   backAccessibilityLabel?: string;
   /** Extra utility classes appended to the outer row. */
   className?: string;
-  /**
-   * The scheme of the page this header sits on, for screens that pick their
-   * background themselves instead of following NativeWind (the driver's
-   * profile screens follow the phone, while NativeWind stays light there).
-   * When set, the title and back button take their colors from it. Without
-   * it they follow NativeWind.
-   */
-  scheme?: HeaderScheme;
 }
 
 export function ProfileScreenHeader({
@@ -57,11 +49,10 @@ export function ProfileScreenHeader({
   rightSlot,
   backAccessibilityLabel,
   className,
-  scheme,
 }: ProfileScreenHeaderProps) {
   const { t } = useTranslation('common');
   const { colorScheme } = useColorScheme();
-  const isDark = (scheme ?? colorScheme) === 'dark';
+  const isDark = colorScheme === 'dark';
   return (
     <View className={`flex-row items-center mb-6 ${className ?? ''}`}>
       <Pressable
@@ -75,9 +66,7 @@ export function ProfileScreenHeader({
         <Ionicons name="arrow-back" size={20} color={isDark ? darkBackButton.icon : colors.neutral[800]} />
       </Pressable>
       <View className="flex-1">
-        {/* Only a pinned scheme needs an inline color: otherwise Text's own
-            classes already follow NativeWind. */}
-        <Text variant="h3" color="primary" style={scheme ? { color: headerInk[scheme].title } : undefined}>
+        <Text variant="h3" color="primary">
           {title}
         </Text>
       </View>

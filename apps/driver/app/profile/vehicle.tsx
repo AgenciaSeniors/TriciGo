@@ -82,7 +82,6 @@ export default function VehicleScreen() {
         <ProfileScreenHeader
           title={t('profile.vehicle_info')}
           onBack={() => router.back()}
-          scheme={isDark ? 'dark' : 'light'}
           backAccessibilityLabel={t('common.back', { defaultValue: 'Back' })}
         />
 

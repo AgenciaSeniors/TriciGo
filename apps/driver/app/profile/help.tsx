@@ -169,7 +169,6 @@ export default function DriverHelpScreen() {
         <ProfileScreenHeader
           title={t('profile.help_title')}
           onBack={() => router.back()}
-          scheme={isDark ? 'dark' : 'light'}
         />
 
         <FlatList

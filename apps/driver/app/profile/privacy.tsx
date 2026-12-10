@@ -67,7 +67,6 @@ export default function PrivacyScreen() {
         <ProfileScreenHeader
           title={cmsTitle ?? t('profile.privacy', { defaultValue: 'Política de privacidad' })}
           onBack={() => router.back()}
-          scheme={isDark ? 'dark' : 'light'}
           backAccessibilityLabel={t('common.back', { defaultValue: 'Atrás' })}
           className="mb-4"
         />

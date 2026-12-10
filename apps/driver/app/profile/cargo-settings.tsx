@@ -131,7 +131,6 @@ export default function CargoSettingsScreen() {
         <ProfileScreenHeader
           title={t('profile.cargo_settings_title', { defaultValue: 'Configurar envíos' })}
           onBack={() => router.back()}
-          scheme={isDark ? 'dark' : 'light'}
         />
 
         {loadState === 'loading' ? (

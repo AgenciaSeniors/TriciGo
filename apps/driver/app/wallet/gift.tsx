@@ -209,11 +209,7 @@ export default function DriverGiftScreen() {
   return (
     <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4">
-        <ScreenHeader
-          title={t('gift.title', { defaultValue: 'Enviar regalo' })}
-          onBack={() => router.back()}
-          scheme={isDark ? 'dark' : 'light'}
-        />
+        <ScreenHeader title={t('gift.title', { defaultValue: 'Enviar regalo' })} onBack={() => router.back()} />
 
         <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
           {/* Balance */}

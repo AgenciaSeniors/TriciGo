@@ -91,7 +91,6 @@ export default function PenaltiesScreen() {
         <ScreenHeader
           title={t('penalties.title', { defaultValue: 'Penalidades' })}
           onBack={() => router.back()}
-          scheme={isDark ? 'dark' : 'light'}
         />
 
         {/* Summary */}

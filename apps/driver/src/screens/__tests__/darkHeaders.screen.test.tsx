@@ -1,28 +1,33 @@
 // ============================================================
-// The driver's sub-screens with the phone in dark mode have a header that
-// reads on their dark page (TG-101).
+// The driver's sub-screens have a header that reads on their page, in the theme
+// the app really has (TG-101).
 //
-// The driver keeps NativeWind light, but its profile, wallet and fleet screens
-// paint the page from the phone's setting (useColorScheme of react-native):
-// Screen bg="dark" and the cubanDark paper. The shared headers took their colors
-// from NativeWind, so on that navy page the title was near-black (#111111,
-// about 1.1:1) and the back button the light gray square. Each screen now tells
-// its header which page it sits on (`scheme`), and the header draws the title
-// in cream and the button in navy.
+// The profile, wallet and fleet screens take their page from react-native's
+// useColorScheme (Screen bg="dark" and the cubanDark paper), and the shared headers
+// take their colors from NativeWind. On a phone both read the same Appearance, and
+// app/_layout.tsx sets it to the theme store's scheme, so they agree:
+// - By default the store is light, and the app is light on a dark phone too: a cream
+//   page with the dark title and the light gray button.
+// - The app has had no theme control since #138, but a driver who chose dark
+//   before still has it saved. There both are dark, and the back button was the
+//   light gray square on the navy page, the brightest thing on the screen.
 //
-// The screens are rendered whole, with NativeWind's real (light) scheme, like
-// on a driver's phone: only react-native's useColorScheme answers "dark". The
-// classes are resolved with NativeWind's compiler (support/nativewindColors),
-// since react-native-web ignores them.
+// The screens are rendered whole, under the two lines of app/_layout.tsx that hand
+// the theme to NativeWind, on the phone of support/phoneAppearance. The classes are
+// resolved with NativeWind's compiler (support/nativewindColors), since
+// react-native-web ignores them.
 // ============================================================
 
+import { useEffect, type ReactElement } from 'react';
+import { useColorScheme } from 'nativewind';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { colors, cubanLight } from '@tricigo/theme';
+import { colors, cubanDark, cubanLight } from '@tricigo/theme';
 import { getByText, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { AddFleetDriverForm } from '@tricigo/ui/fleet/AddFleetDriverForm';
 import { useAuthStore } from '@/stores/auth.store';
+import { setThemeMode, useSystemThemeSync, useThemeStore } from '@/stores/theme.store';
 import AboutScreen from '../../../app/profile/about';
 import BlockedUsersScreen from '../../../app/profile/blocked-users';
 import {
@@ -38,17 +43,14 @@ import {
   type Rgba,
   type Scheme,
 } from './support/nativewindColors';
+import { schemes, startPhone } from './support/phoneAppearance';
 
-const phone = vi.hoisted(() => ({ scheme: 'dark' as 'light' | 'dark' }));
+vi.mock('react-native', async (importOriginal) => ({
+  ...(await import('./support/nativewindColors')).classNameRecorder(await importOriginal<Record<string, unknown>>()),
+  ...(await import('./support/phoneAppearance')).reactNative,
+}));
 
-// The phone's setting is what these screens follow; NativeWind keeps the
-// screen-test stub, which is light, like the driver app.
-vi.mock('react-native', async (importOriginal) => {
-  const RN = (await import('./support/nativewindColors')).classNameRecorder(
-    await importOriginal<Record<string, unknown>>(),
-  );
-  return { ...RN, useColorScheme: () => phone.scheme };
-});
+vi.mock('nativewind', async () => (await import('./support/phoneAppearance')).nativewind);
 
 // The screen-test icon stub drops the color; this one keeps it.
 vi.mock('@expo/vector-icons', async () => {
@@ -94,27 +96,25 @@ beforeEach(async () => {
 
 interface Header {
   title: string;
-  render: () => Promise<{ container: HTMLElement }>;
+  screen: () => ReactElement;
 }
 
 const SCREENS: Record<string, Header> = {
   'About (ProfileScreenHeader)': {
     title: tr('profile.about_title'),
-    render: () => renderScreen(AboutScreen),
+    screen: () => <AboutScreen />,
   },
   'Blocked users (ScreenHeader)': {
     title: tr('block.blocked_users'),
-    render: () => renderScreen(BlockedUsersScreen),
+    screen: () => <BlockedUsersScreen />,
   },
   'Add a fleet driver, as the driver app opens it': {
     title: tr('fleet.add_driver', { ns: 'driver' }),
-    render: () => renderScreen(AddFleetDriverForm, fleetFormProps()),
+    screen: () => <AddFleetDriverForm {...fleetFormProps()} />,
   },
-  // The passenger app passes screenBg="cuban", but the header sits on the
-  // form's panel, which paints the phone's paper there too.
   'Add a fleet driver, as the passenger app opens it': {
     title: tr('fleet.add_driver', { ns: 'driver' }),
-    render: () => renderScreen(AddFleetDriverForm, { ...fleetFormProps(), screenBg: 'cuban' }),
+    screen: () => <AddFleetDriverForm {...fleetFormProps()} screenBg="cuban" />,
   },
 };
 
@@ -128,10 +128,21 @@ function fleetFormProps() {
   };
 }
 
-async function renderHeader(screen: Header): Promise<{ title: HTMLElement; nw: NativewindResolver }> {
-  const { container } = await screen.render();
-  const title = await waitFor(() => getByText(screen.title));
-  return { title, nw: await compileNativewind(allClasses(container)) };
+/** What app/_layout.tsx does with the theme, around one screen. */
+function App({ screen }: Pick<Header, 'screen'>) {
+  const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
+  const { setColorScheme } = useColorScheme();
+  useSystemThemeSync();
+  useEffect(() => {
+    setColorScheme(resolvedScheme);
+  }, [resolvedScheme, setColorScheme]);
+  return screen();
+}
+
+async function openHeader({ title, screen }: Header): Promise<{ title: HTMLElement; nw: NativewindResolver }> {
+  const { container } = await renderScreen(App, { screen });
+  const el = await waitFor(() => getByText(title));
+  return { title: el, nw: await compileNativewind(allClasses(container)) };
 }
 
 /**
@@ -139,16 +150,16 @@ async function renderHeader(screen: Header): Promise<{ title: HTMLElement; nw: N
  * Found by its arrow: About names it "Back" (a key that misses the common
  * namespace), the others "Volver".
  */
-function backButtonFace(nw: NativewindResolver): { face: Rgba; icon: Rgba; why: string } {
+function backButtonFace(nw: NativewindResolver, scheme: Scheme): { face: Rgba; icon: Rgba; why: string } {
   const arrows = document.querySelectorAll('[data-icon="arrow-back"]');
   if (arrows.length !== 1) throw new Error(`expected one back arrow, found ${arrows.length}`);
   const button = arrows[0]!.closest<HTMLElement>('[role="button"]');
   if (!button) throw new Error('the back arrow is not inside a button');
   const faceEl = [button, ...Array.from(button.querySelectorAll<HTMLElement>('*'))].find(
-    (el) => paints(el, 'backgroundColor', nw, 'light') !== null,
+    (el) => paints(el, 'backgroundColor', nw, scheme) !== null,
   );
   if (!faceEl) throw new Error('the back button paints no background');
-  const face = paints(faceEl, 'backgroundColor', nw, 'light')!;
+  const face = paints(faceEl, 'backgroundColor', nw, scheme)!;
   const iconColor = button.querySelector('[data-icon]')?.getAttribute('data-color');
   const icon = iconColor ? parseColor(iconColor) : null;
   if (!icon) throw new Error('the back arrow has no color');
@@ -156,45 +167,39 @@ function backButtonFace(nw: NativewindResolver): { face: Rgba; icon: Rgba; why: 
 }
 
 function titleOnPage(title: HTMLElement, nw: NativewindResolver, scheme: Scheme) {
-  const ink = textColor(title, nw, 'light');
+  const ink = textColor(title, nw, scheme);
   if (!ink) throw new Error(`«${title.textContent}» has no color`);
-  const page = backgroundBehind(title, nw, 'light', SCREEN_PAGE[scheme]);
+  const page = backgroundBehind(title, nw, scheme, SCREEN_PAGE[scheme]);
   return { ink: ink.color, page, ratio: contrast(ink.color, page), why: `${hex(ink.color)} (${ink.from}) on ${hex(page)}` };
 }
 
-describe.each(Object.entries(SCREENS))('%s', (_name, screen) => {
-  describe('with the phone in dark mode', () => {
+describe.each(Object.entries(SCREENS))('%s', (_name, header) => {
+  describe.each(['light', 'dark'] as const)('on a phone in %s mode', (phone) => {
     beforeEach(() => {
-      phone.scheme = 'dark';
+      startPhone(phone);
+      setThemeMode('light');
     });
 
-    it('reads the title at 4.5:1 or more on the dark page', async () => {
-      const { title, nw } = await renderHeader(screen);
-      const m = titleOnPage(title, nw, 'dark');
-      expect(m.ratio, m.why).toBeGreaterThanOrEqual(4.5);
-    });
-
-    it('draws a navy back button with a light arrow, not the light gray square', async () => {
-      const { title, nw } = await renderHeader(screen);
-      const { page } = titleOnPage(title, nw, 'dark');
-      const b = backButtonFace(nw);
-      expect(contrast(b.icon, b.face), b.why).toBeGreaterThanOrEqual(4.5);
-      // The face blends into the page instead of being its brightest spot.
-      expect(contrast(b.face, page), `${b.why} on the page ${hex(page)}`).toBeLessThan(1.5);
-    });
-  });
-
-  describe('with the phone in light mode', () => {
-    beforeEach(() => {
-      phone.scheme = 'light';
-    });
-
-    it('keeps the dark title and the light gray button it always had', async () => {
-      const { title, nw } = await renderHeader(screen);
+    it('is light by default: the dark title and the light gray button on the cream page', async () => {
+      const { title, nw } = await openHeader(header);
+      expect(schemes()).toEqual({ reactNative: 'light', nativewind: 'light' });
       const m = titleOnPage(title, nw, 'light');
       expect(hex(m.page)).toBe(hex(parseColor(cubanLight.bg.paper)!));
       expect(hex(m.ink), m.why).toBe(hex(parseColor(colors.neutral[950])!));
-      expect(hex(backButtonFace(nw).face)).toBe(hex(parseColor(colors.neutral[100])!));
+      expect(hex(backButtonFace(nw, 'light').face)).toBe(hex(parseColor(colors.neutral[100])!));
+    });
+
+    it('with the dark theme saved, reads on the navy page and has a navy button with a light arrow', async () => {
+      setThemeMode('dark');
+      const { title, nw } = await openHeader(header);
+      expect(schemes()).toEqual({ reactNative: 'dark', nativewind: 'dark' });
+      const m = titleOnPage(title, nw, 'dark');
+      expect(hex(m.page)).toBe(hex(parseColor(cubanDark.bg.paper)!));
+      expect(m.ratio, m.why).toBeGreaterThanOrEqual(4.5);
+      const b = backButtonFace(nw, 'dark');
+      expect(contrast(b.icon, b.face), b.why).toBeGreaterThanOrEqual(4.5);
+      // The face blends into the page instead of being its brightest spot.
+      expect(contrast(b.face, m.page), `${b.why} on the page ${hex(m.page)}`).toBeLessThan(1.5);
     });
   });
 });

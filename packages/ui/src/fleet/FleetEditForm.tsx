@@ -153,11 +153,9 @@ function FleetEditFields({
       >
         <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
           <View className="px-4 pt-4 pb-8">
-            {/* On the panel, which paints the phone's paper color in both apps (TG-101). */}
             <ProfileScreenHeader
               title={t('fleet.edit_fleet', { defaultValue: 'Editar datos de la flota' })}
               onBack={onBack}
-              scheme={isDark ? 'dark' : 'light'}
               backAccessibilityLabel={t('common:back', { defaultValue: 'Volver' })}
             />
 
@@ -275,9 +273,6 @@ function FleetEditFields({
 export function FleetEditForm({ screen, onBack, onSaved, screenBg }: FleetEditFormProps) {
   const { t } = useTranslation('driver');
   const isDark = useColorScheme() === 'dark';
-  // No panel here: the header sits on the screen, which follows the phone
-  // unless the app passes `screenBg` (TG-101).
-  const loadingHeaderScheme = screenBg ? undefined : isDark ? 'dark' : 'light';
   const { view, reload } = screen;
   const fleet = view.kind === 'ready' ? view.ownerFleet?.fleet ?? null : null;
 
@@ -296,7 +291,6 @@ export function FleetEditForm({ screen, onBack, onSaved, screenBg }: FleetEditFo
         <ProfileScreenHeader
           title={t('fleet.edit_fleet', { defaultValue: 'Editar datos de la flota' })}
           onBack={onBack}
-          scheme={loadingHeaderScheme}
           backAccessibilityLabel={t('common:back', { defaultValue: 'Volver' })}
         />
         {view.kind === 'loading' ? (

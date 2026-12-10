@@ -151,11 +151,9 @@ export function AddFleetDriverForm({
       >
         <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
           <View className="px-4 pt-4 pb-8">
-            {/* On the panel, which paints the phone's paper color in both apps (TG-101). */}
             <ProfileScreenHeader
               title={t('fleet.add_driver', { defaultValue: 'Agregar conductor' })}
               onBack={onBack}
-              scheme={isDark ? 'dark' : 'light'}
               backAccessibilityLabel={t('common:back', { defaultValue: 'Volver' })}
             />
 
