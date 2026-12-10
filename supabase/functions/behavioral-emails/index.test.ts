@@ -8,6 +8,10 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 // The case it pins down: anyone can sign up, type someone else's address into the
 // profile and wait for this cron to mail it. Only addresses mailable_user_emails
 // (migration 00635) calls proven may get a welcome or a win-back.
+//
+// The welcome is the rider's ("Pedir mi primer viaje"). Someone who signed up to drive (a
+// driver profile, or only the driver app opened) does not get it, unless they also opened
+// the rider app.
 
 interface UserRow { id: string; email: string | null; full_name: string | null }
 
@@ -18,6 +22,11 @@ const db = vi.hoisted(() => ({
   rides: [] as Array<{ customer_id: string; completed_at: string; status: string }>,
   rpcCalls: [] as Array<{ fn: string; args: unknown }>,
   inserts: [] as Array<{ table: string; row: unknown }>,
+  driverProfiles: [] as Array<{ user_id: string }>,
+  appOpens: [] as Array<{ user_id: string; app: 'client' | 'driver' }>,
+  /** The table of driver signals whose reads fail. */
+  signalError: null as 'driver_profiles' | 'app_opens' | null,
+  signalMessage: 'timeout',
 }));
 
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
@@ -35,8 +44,14 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
       db.inserts.push({ table, row });
       return Promise.resolve({ error: null });
     };
+    const byUser = <T extends { user_id: string }>(list: T[]): T[] => {
+      const ids = filters.find((f) => f.op === 'in' && f.col === 'user_id')?.val as string[] | undefined;
+      return ids ? list.filter((r) => ids.includes(r.user_id)) : list;
+    };
     const rows = (): unknown[] => {
       if (table === 'email_sends') return [];
+      if (table === 'driver_profiles') return byUser(db.driverProfiles);
+      if (table === 'app_opens') return byUser(db.appOpens);
       if (table === 'users') {
         const ids = filters.find((f) => f.op === 'in')?.val as string[] | undefined;
         return ids ? db.users.filter((u) => ids.includes(u.id)) : db.users;
@@ -48,8 +63,13 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
       }
       return [];
     };
-    q.then = (ok: (v: unknown) => unknown, ko: (e: unknown) => unknown) =>
-      Promise.resolve({ data: rows(), error: null }).then(ok, ko);
+    q.then = (ok: (v: unknown) => unknown, ko: (e: unknown) => unknown) => {
+      // PostgREST cuts an answer at max_rows (supabase/config.toml) and reports no error.
+      const answer = table === db.signalError
+        ? { data: null, error: { message: db.signalMessage } }
+        : { data: rows().slice(0, 1000), error: null };
+      return Promise.resolve(answer).then(ok, ko);
+    };
     return q;
   }
   return {
@@ -99,6 +119,10 @@ beforeEach(() => {
   db.rpcCalls.length = 0;
   db.inserts.length = 0;
   db.rpcError = null;
+  db.driverProfiles = [];
+  db.appOpens = [];
+  db.signalError = null;
+  db.signalMessage = 'timeout';
   db.users = [
     { id: VICTIM, email: 'victim@x.test', full_name: 'Visita la web de spam' },
     { id: PROVEN, email: 'proven@x.test', full_name: 'Flor' },
@@ -139,6 +163,93 @@ describe('behavioral-emails', () => {
       { table: 'email_sends', row: { user_id: PROVEN, template: 'welcome' } },
       { table: 'email_sends', row: { user_id: PROVEN, template: 'win_back' } },
     ]);
+  });
+
+  it('does not send the rider welcome to someone with a driver profile', async () => {
+    db.driverProfiles = [{ user_id: PROVEN }];
+    await run();
+    expect(sent.filter((s) => s.template === 'welcome')).toEqual([]);
+    expect(db.inserts.filter((i) => (i.row as { template: string }).template === 'welcome')).toEqual([]);
+  });
+
+  it('does not send the rider welcome to someone who opened only the driver app', async () => {
+    db.appOpens = [{ user_id: PROVEN, app: 'driver' }];
+    await run();
+    expect(sent.filter((s) => s.template === 'welcome')).toEqual([]);
+  });
+
+  it('still welcomes a driver who also opened the rider app', async () => {
+    db.driverProfiles = [{ user_id: PROVEN }];
+    db.appOpens = [
+      { user_id: PROVEN, app: 'driver' },
+      { user_id: PROVEN, app: 'client' },
+    ];
+    await run();
+    expect(sent.filter((s) => s.template === 'welcome')).toEqual([{ template: 'welcome', recipient_email: 'proven@x.test' }]);
+  });
+
+  it('a driver signal of another account does not count', async () => {
+    db.driverProfiles = [{ user_id: VICTIM }];
+    db.appOpens = [{ user_id: PHONE, app: 'driver' }];
+    await run();
+    expect(sent.filter((s) => s.template === 'welcome')).toEqual([{ template: 'welcome', recipient_email: 'proven@x.test' }]);
+  });
+
+  // supabase-js gives an empty message for a gateway error without a body.
+  it.each([
+    ['driver_profiles', 'timeout'],
+    ['app_opens', 'timeout'],
+    ['driver_profiles', ''],
+    ['app_opens', ''],
+  ] as const)('welcomes as before, and logs it, when %s cannot be read (message "%s")', async (table, message) => {
+    db.driverProfiles = [{ user_id: PROVEN }];
+    db.appOpens = [{ user_id: PROVEN, app: 'driver' }];
+    db.signalError = table;
+    db.signalMessage = message;
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await run();
+    const logged = err.mock.calls.filter((c) => String(c[0]).includes('driver signals'));
+    err.mockRestore();
+    expect(sent.filter((s) => s.template === 'welcome')).toEqual([{ template: 'welcome', recipient_email: 'proven@x.test' }]);
+    expect(logged).toEqual([[expect.any(String), message]]);
+  });
+
+  // report_app_open counts the installs without a lock: calls at the same time can pass its cap of 20.
+  it('does not trust an answer of app_opens that came back full', async () => {
+    db.appOpens = Array.from({ length: 1001 }, () => ({ user_id: PHONE, app: 'driver' as const }));
+    db.driverProfiles = [{ user_id: PROVEN }];
+    db.appOpens.push({ user_id: PROVEN, app: 'client' });
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await run();
+    const logged = err.mock.calls.filter((c) => String(c[0]).includes('driver signals'));
+    err.mockRestore();
+    expect(sent.filter((s) => s.template === 'welcome')).toEqual([{ template: 'welcome', recipient_email: 'proven@x.test' }]);
+    expect(logged).toHaveLength(1);
+  });
+
+  // app_opens keeps up to 20 installs per account and app, so 25 new accounts can fill a whole answer.
+  describe('on a day with more app opens than one answer holds', () => {
+    beforeEach(() => {
+      const busy = Array.from({ length: 25 }, (_, i) => `00000000-0000-4000-8000-0000000001${String(i).padStart(2, '0')}`);
+      db.users = [...busy.map((id) => ({ id, email: null, full_name: null })), ...db.users];
+      db.appOpens = busy.flatMap((id) =>
+        Array.from({ length: 40 }, (_, i) => ({ user_id: id, app: i < 20 ? ('client' as const) : ('driver' as const) })),
+      );
+    });
+
+    it('still sees that an account opened only the driver app', async () => {
+      db.appOpens.push({ user_id: PROVEN, app: 'driver' });
+      await run();
+      expect(sent.filter((s) => s.template === 'welcome')).toEqual([]);
+      expect(db.inserts.filter((i) => (i.row as { template: string }).template === 'welcome')).toEqual([]);
+    });
+
+    it('still sees that a driver also opened the rider app', async () => {
+      db.driverProfiles = [{ user_id: PROVEN }];
+      db.appOpens.push({ user_id: PROVEN, app: 'client' });
+      await run();
+      expect(sent.filter((s) => s.template === 'welcome')).toEqual([{ template: 'welcome', recipient_email: 'proven@x.test' }]);
+    });
   });
 
   it('fails closed: with the check unavailable (00635 not applied) nobody is mailed', async () => {
