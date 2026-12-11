@@ -2,7 +2,8 @@
 // were in no locale file), and grouped "Hoy" / "Ayer" by the phone's calendar day.
 // The phone is set to a zone ahead of Cuba (Tokyo) and one behind it (Los Angeles),
 // and the times sit around midnight in Cuba, where the phone's day is another one.
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
 import { i18n } from '@tricigo/i18n';
 import { bootI18n } from '../../lib/i18nStartup';
 import { notificationDayGroup, notificationTimeAgo } from '../notificationTime';
@@ -14,6 +15,8 @@ beforeAll(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
+  resetServerClock();
   if (originalTz === undefined) delete process.env.TZ;
   else process.env.TZ = originalTz;
 });
@@ -139,5 +142,19 @@ describe('how old a notification is', () => {
     const cubaNov7_2330 = new Date('2027-11-08T04:30:00Z');
     expect(notificationDayGroup('2027-11-07T04:10:00Z', cubaNov7_2330)).toBe('today');
     expect(notificationTimeAgo('2027-11-07T04:10:00Z', t, cubaNov7_2330)).toBe('hace 24 h');
+  });
+});
+
+// Many phones in Cuba were set an hour ahead by hand on 2026-11-01 (CLAUDE.md): the clock
+// looks right, but its UTC is an hour early. With no `now` passed, the inbox reads the
+// server's clock (serverNowMs), learned from the Date header of every Supabase response.
+describe('phone clock an hour ahead of the server', () => {
+  it('keeps a five-minute-old notification under today, five minutes old', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-10T04:30:00Z'), toFake: ['Date'] }); // the phone
+    noteServerDate('Thu, 10 Dec 2026 03:30:00 GMT'); // the server: 9 Dec 23:30 in Cuba
+    const t = i18n.getFixedT('es', 'driver');
+
+    expect(notificationDayGroup('2026-12-10T03:25:00Z')).toBe('today');
+    expect(notificationTimeAgo('2026-12-10T03:25:00Z', t)).toBe('hace 5 min');
   });
 });

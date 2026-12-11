@@ -9,8 +9,13 @@
 // pt (that helper only knows es and en). The numbers are the time that passed.
 // "ayer" is the day before in Cuba, so a row never says it under "Anteriores":
 // 24 h old and two Cuba days back, it says "hace 1 día".
+//
+// "Now" is the server's clock (serverNowMs), not the phone's: many phones in Cuba
+// were set an hour ahead by hand on 2026-11-01, and with the phone's clock a
+// five-minute-old notice read "hace 1 h" under "Ayer" just before midnight.
 // ============================================================
 
+import { serverNowMs } from '@tricigo/api/serverClock';
 import { cubaTimeZone } from '@tricigo/utils';
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
@@ -36,8 +41,8 @@ function cubaDaysBetween(then: Date, now: Date): number {
   return cubaDayNumber(now) - cubaDayNumber(then);
 }
 
-/** The day header for a notification created at `createdAt`. A time ahead of the phone's clock counts as today. */
-export function notificationDayGroup(createdAt: string, now: Date = new Date()): NotificationDayGroup {
+/** The day header for a notification created at `createdAt`. A time ahead of `now` counts as today. */
+export function notificationDayGroup(createdAt: string, now: Date = new Date(serverNowMs())): NotificationDayGroup {
   const created = new Date(createdAt);
   if (!Number.isFinite(created.getTime())) return 'older';
   const days = cubaDaysBetween(created, now);
@@ -47,11 +52,11 @@ export function notificationDayGroup(createdAt: string, now: Date = new Date()):
 }
 
 /** "ahora", "hace 5 min", "hace 2 h", "ayer", "hace 11 días", in the app's language. */
-export function notificationTimeAgo(createdAt: string, t: Translate, now: Date = new Date()): string {
+export function notificationTimeAgo(createdAt: string, t: Translate, now: Date = new Date(serverNowMs())): string {
   const created = new Date(createdAt);
   if (!Number.isFinite(created.getTime())) return '';
   const elapsedMs = now.getTime() - created.getTime();
-  // A phone clock behind the server's shows a fresh notification in the future.
+  // A clock a few seconds behind the server's (under the 30 s serverNowMs ignores) shows a fresh notification in the future.
   if (elapsedMs < 60_000) return t('notifications.time_now', { ns: 'driver' });
 
   const minutes = Math.floor(elapsedMs / 60_000);

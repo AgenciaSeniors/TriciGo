@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { getByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
 import { useAuthStore } from '@/stores/auth.store';
 import NotificationsScreen from '../../../app/notifications/index';
 
@@ -57,6 +58,8 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
+  resetServerClock();
   if (originalTz === undefined) delete process.env.TZ;
   else process.env.TZ = originalTz;
 });
@@ -132,5 +135,28 @@ describe('phone in Los Angeles, 10 Dec 00:10 in Cuba (9 Dec 20:10 on the phone)'
     expect(text).toContain('HoyAviso 1Texto 1ahora');
     expect(text).toContain('AyerAviso 2Texto 2hace 20 min');
     expect(text).toContain('AnterioresAviso 3Texto 3hace 1 díaAviso 4Texto 4hace 10 días');
+  }, 30000);
+});
+
+// Many phones in Cuba were set an hour ahead by hand on 2026-11-01 (CLAUDE.md): the clock
+// reads right, but its UTC is an hour early. The inbox reads the server's clock, which the
+// shared Supabase fetch learns from the Date header of each response (noteServerDate in
+// timeoutFetch.ts; the fake backend here bypasses that fetch, so the test notes it).
+describe('phone clock an hour ahead of the server, 9 Dec 23:30 in Cuba', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date('2026-12-10T04:30:00Z'), toFake: ['Date'], shouldAdvanceTime: true });
+    noteServerDate('Thu, 10 Dec 2026 03:30:00 GMT');
+    rows = [
+      notification(1, '2026-12-10T03:25:00Z'), // Cuba 9 Dec 23:25, five minutes before the server
+      notification(2, '2026-12-09T03:00:00Z'), // Cuba 8 Dec 23:00
+    ];
+  });
+
+  it('shows a five-minute-old notice under "Hoy", five minutes old', async () => {
+    await openInbox();
+
+    const text = screenText();
+    expect(text).toContain('HoyAviso 1Texto 1hace 5 min');
+    expect(text).toContain('AyerAviso 2Texto 2ayer');
   }, 30000);
 });
