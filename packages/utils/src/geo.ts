@@ -1622,6 +1622,34 @@ export function parseNavigationRoute(route: {
 const NAVIGATION_ROUTE_TIMEOUT_MS = 8000;
 
 /**
+ * GET `url` and read its JSON within NAVIGATION_ROUTE_TIMEOUT_MS, the body included: a server
+ * that sends the headers and stalls in the body kept a reroute waiting for good (TG-78
+ * cross-review). The request is aborted at the limit, and the wait ends there even if the
+ * body ignores the abort. Null when the answer is not OK.
+ */
+async function fetchJsonWithinLimit(url: string): Promise<unknown | null> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error('route request timed out'));
+    }, NAVIGATION_ROUTE_TIMEOUT_MS);
+  });
+  const read = (async () => {
+    const res = await fetch(url, { signal: controller.signal });
+    return res.ok ? ((await res.json()) as unknown) : null;
+  })();
+  // A late failure of the abandoned read is not an unhandled rejection.
+  read.catch(() => {});
+  try {
+    return await Promise.race([read, limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * Fetch a turn-by-turn navigation route (with steps) from `from` to `to`,
  * optionally through intermediate `waypoints` (in visit order). Tries Mapbox
  * Directions FIRST (same provider as the drawn map line → the spoken turns
@@ -1646,13 +1674,9 @@ export async function fetchNavigationRoute(
       const url =
         `https://api.mapbox.com/directions/v5/mapbox/driving/${coordStr}` +
         `?overview=full&geometries=geojson&steps=true&access_token=${token}`;
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), NAVIGATION_ROUTE_TIMEOUT_MS);
-      const res = await fetch(url, { signal: controller.signal });
-      clearTimeout(timer);
-      if (res.ok) {
-        const data = await res.json();
-        const parsed = parseNavigationRoute(data?.routes?.[0]);
+      const data = (await fetchJsonWithinLimit(url)) as { routes?: unknown[] } | null;
+      if (data) {
+        const parsed = parseNavigationRoute(data.routes?.[0] as Parameters<typeof parseNavigationRoute>[0]);
         if (parsed && parsed.steps.length > 0) return parsed;
       }
     } catch {
@@ -1665,13 +1689,9 @@ export async function fetchNavigationRoute(
     const url =
       `https://router.project-osrm.org/route/v1/driving/${coordStr}` +
       `?overview=full&geometries=geojson&steps=true`;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), NAVIGATION_ROUTE_TIMEOUT_MS);
-    const res = await fetch(url, { signal: controller.signal });
-    clearTimeout(timer);
-    if (!res.ok) return null;
-    const data = await res.json();
-    return parseNavigationRoute(data?.routes?.[0]);
+    const data = (await fetchJsonWithinLimit(url)) as { routes?: unknown[] } | null;
+    if (!data) return null;
+    return parseNavigationRoute(data.routes?.[0] as Parameters<typeof parseNavigationRoute>[0]);
   } catch {
     return null;
   }

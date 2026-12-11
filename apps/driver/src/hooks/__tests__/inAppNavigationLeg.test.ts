@@ -226,6 +226,26 @@ describe('a route answer changes the navigation only while it is the latest requ
     expect(latest.isRerouting).toBe(false);
   });
 
+  it('a reroute that ends without a route (the request ran out of time) lets the next one be asked for', async () => {
+    let now = 1_000_000;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    await act(async () => { void latest.startNavigation(PICKUP, [], { leg: 'pickup' }); });
+    await answer(0, eastRoute());
+
+    await moveTo({ latitude: 23.1305, longitude: -82.379 });
+    expect(pending).toHaveLength(2);
+    expect(latest.isRerouting).toBe(true);
+
+    // fetchNavigationRoute gives up at its limit and answers null.
+    await answer(1, null);
+    expect(latest.isRerouting).toBe(false);
+
+    now += 5_000;
+    await moveTo({ latitude: 23.1306, longitude: -82.3789 });
+    expect(pending).toHaveLength(3);
+    clock.mockRestore();
+  });
+
   it('does not start when the route answers after a stop', async () => {
     await act(async () => { void latest.startNavigation(PICKUP, [], { leg: 'pickup' }); });
     expect(latest.isLoading).toBe(true);
