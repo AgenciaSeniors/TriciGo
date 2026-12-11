@@ -2532,6 +2532,129 @@ describe('rideService.getRideWithRider — phone for the "Llamar al pasajero" bu
   });
 });
 
+// TG-96 keeps the rider of each ride in memory so the driver chat shows the name without a
+// connection. Two accounts can use the same phone: the riders one account loaded are its own,
+// and the next account never sees them, also when an answer for the first one arrives late.
+describe('rideService.getRideWithRider — the riders it remembers belong to one account', () => {
+  const ACCOUNT_A = UUID.DRIVER_1;
+  const ACCOUNT_B = UUID.DRIVER_2;
+  const RIDER_A = { rider_name: 'Synthetic private rider A', rider_avatar_url: 'https://x.test/a.jpg', rider_rating: 4.9 };
+  let n = 0;
+  // The service keeps riders for as long as the module lives: each test has its own ride.
+  let rideId: string;
+
+  function signedInAs(userId: string | null) {
+    mockGetUser.mockResolvedValue({ data: { user: userId ? { id: userId } : null }, error: null });
+  }
+
+  /** The three reads of getRideWithRider: the ride, the rider's profile, the rider's phone. */
+  function serverAnswers(ride: unknown, profile: unknown) {
+    mockFrom.mockReturnValueOnce(createMockQueryChain({ data: ride, error: null }));
+    mockRpc.mockReturnValueOnce(createMockQueryChain({ data: profile, error: null }));
+    mockRpc.mockReturnValueOnce(createMockQueryChain({ data: null, error: null }));
+  }
+
+  beforeEach(() => {
+    mockFrom.mockReset();
+    mockFrom.mockImplementation(() => createMockQueryChain());
+    mockRpc.mockReset();
+    rideId = `00000000-0000-4000-8000-${String(900 + ++n).padStart(12, '0')}`;
+  });
+
+  it('another account on the same phone never reads the rider this one loaded', async () => {
+    signedInAs(ACCOUNT_A);
+    serverAnswers({ id: rideId, customer_id: UUID.USER_1, status: 'accepted' }, RIDER_A);
+    await rideService.getRideWithRider(rideId);
+
+    expect(rideService.getKnownRider(rideId, ACCOUNT_A)?.rider_name).toBe(RIDER_A.rider_name);
+    expect(rideService.getKnownRider(rideId, ACCOUNT_B)).toBeNull();
+  });
+
+  it('signing out empties them', async () => {
+    signedInAs(ACCOUNT_A);
+    serverAnswers({ id: rideId, customer_id: UUID.USER_1, status: 'accepted' }, RIDER_A);
+    await rideService.getRideWithRider(rideId);
+
+    rideService.forgetKnownRiders();
+
+    expect(rideService.getKnownRider(rideId, ACCOUNT_A)).toBeNull();
+  });
+
+  it("A's answer that arrives after A signed out and B signed in does not fill them again", async () => {
+    signedInAs(ACCOUNT_A);
+    let answerRide!: (value: { data: unknown; error: null }) => void;
+    const rides = createMockQueryChain();
+    rides.maybeSingle = vi.fn(() => new Promise((resolve) => { answerRide = resolve; }));
+    mockFrom.mockReturnValueOnce(rides);
+    mockRpc.mockReturnValueOnce(createMockQueryChain({ data: RIDER_A, error: null }));
+    mockRpc.mockReturnValueOnce(createMockQueryChain({ data: null, error: null }));
+
+    const pending = rideService.getRideWithRider(rideId);
+    await vi.waitFor(() => expect(rides.maybeSingle).toHaveBeenCalled());
+
+    // A signs out, B signs in, and only then A's answer comes back.
+    rideService.forgetKnownRiders();
+    signedInAs(ACCOUNT_B);
+    answerRide({ data: { id: rideId, customer_id: UUID.USER_1, status: 'accepted' }, error: null });
+    await pending;
+
+    expect(rideService.getKnownRider(rideId, ACCOUNT_B)).toBeNull();
+    expect(rideService.getKnownRider(rideId, ACCOUNT_A)).toBeNull();
+  });
+
+  it("when the profile call fails, the fallback is this account's own rider, never another's", async () => {
+    signedInAs(ACCOUNT_A);
+    serverAnswers({ id: rideId, customer_id: UUID.USER_1, status: 'accepted' }, RIDER_A);
+    await rideService.getRideWithRider(rideId);
+
+    // B (no sign-out in between) reads the same ride and its profile call fails.
+    signedInAs(ACCOUNT_B);
+    serverAnswers({ id: rideId, customer_id: UUID.USER_1, status: 'accepted' }, null);
+    const forB = await rideService.getRideWithRider(rideId);
+    expect(forB?.rider_name).toBe('Pasajero');
+    expect(forB?.rider_avatar_url).toBeNull();
+
+    // A, same failure: A keeps the name it had (TG-96).
+    signedInAs(ACCOUNT_A);
+    serverAnswers({ id: rideId, customer_id: UUID.USER_1, status: 'accepted' }, null);
+    const forA = await rideService.getRideWithRider(rideId);
+    expect(forA?.rider_name).toBe(RIDER_A.rider_name);
+  });
+
+  it("another account's first rider drops this one's", async () => {
+    signedInAs(ACCOUNT_A);
+    serverAnswers({ id: rideId, customer_id: UUID.USER_1, status: 'accepted' }, RIDER_A);
+    await rideService.getRideWithRider(rideId);
+
+    signedInAs(ACCOUNT_B);
+    const rideOfB = `${rideId.slice(0, -1)}b`;
+    serverAnswers({ id: rideOfB, customer_id: UUID.USER_2, status: 'accepted' }, { rider_name: 'Rider B', rider_avatar_url: null, rider_rating: 5 });
+    await rideService.getRideWithRider(rideOfB);
+
+    expect(rideService.getKnownRider(rideOfB, ACCOUNT_B)?.rider_name).toBe('Rider B');
+    expect(rideService.getKnownRider(rideId, ACCOUNT_A)).toBeNull();
+  });
+
+  it('when the server says this account cannot see the ride, its rider is forgotten', async () => {
+    signedInAs(ACCOUNT_A);
+    serverAnswers({ id: rideId, customer_id: UUID.USER_1, status: 'accepted' }, RIDER_A);
+    await rideService.getRideWithRider(rideId);
+
+    mockFrom.mockReturnValueOnce(createMockQueryChain({ data: null, error: null }));
+    expect(await rideService.getRideWithRider(rideId)).toBeNull();
+
+    expect(rideService.getKnownRider(rideId, ACCOUNT_A)).toBeNull();
+  });
+
+  it('without a session nothing is remembered', async () => {
+    signedInAs(null);
+    serverAnswers({ id: rideId, customer_id: UUID.USER_1, status: 'accepted' }, RIDER_A);
+    await rideService.getRideWithRider(rideId);
+
+    expect(rideService.getKnownRider(rideId, ACCOUNT_A)).toBeNull();
+  });
+});
+
 describe('createRide — endpoint notes (00578)', () => {
   const BASE = {
     service_type: 'triciclo_basico' as const,

@@ -46,8 +46,9 @@ function getDateLabel(dateStr: string): { key: string; isToday: boolean; isYeste
 
 interface RiderInfo { name: string; avatarUrl: string | null; userId: string | null }
 
-function knownRider(rideId: string | undefined): RiderInfo | null {
-  const rider = rideId ? rideService.getKnownRider(rideId) : null;
+/** The rider this signed-in account already loaded for the ride; never another account's. */
+function knownRider(rideId: string | undefined, viewerId: string | undefined): RiderInfo | null {
+  const rider = rideId && viewerId ? rideService.getKnownRider(rideId, viewerId) : null;
   return rider && { name: rider.rider_name, avatarUrl: rider.rider_avatar_url, userId: rider.customer_id };
 }
 
@@ -153,14 +154,20 @@ export default function ChatScreen() {
   // passenger instead of the generic "Pasajero" placeholder.
   // TG-96: it starts from the rider the trip screen already loaded, so without a connection the
   // header keeps the name instead of "Pasajero" and a "?".
-  const [riderInfo, setRiderInfo] = useState<RiderInfo | null>(() => knownRider(rideId));
+  const [riderInfo, setRiderInfo] = useState<RiderInfo | null>(() => knownRider(rideId, userId));
   useEffect(() => {
     if (!rideId) return;
     let cancelled = false;
-    setRiderInfo(knownRider(rideId));
+    setRiderInfo(knownRider(rideId, userId));
     rideService.getRideWithRider(rideId)
       .then((data: RideWithRider | null) => {
-        if (cancelled || !data) return;
+        if (cancelled) return;
+        // The server answered that this account does not see the ride: nothing of its
+        // passenger stays on screen.
+        if (!data) {
+          setRiderInfo(null);
+          return;
+        }
         setRiderInfo({
           name: data.rider_name ?? 'Pasajero',
           avatarUrl: data.rider_avatar_url ?? null,
@@ -169,7 +176,7 @@ export default function ChatScreen() {
       })
       .catch(() => { /* keep the rider we already had, or the placeholder */ });
     return () => { cancelled = true; };
-  }, [rideId]);
+  }, [rideId, userId]);
   const riderName = riderInfo?.name;
   const riderAvatarUrl = riderInfo?.avatarUrl;
   const riderInitial = riderName?.trim().charAt(0).toUpperCase();
