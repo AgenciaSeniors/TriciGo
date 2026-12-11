@@ -409,6 +409,41 @@ describe('scrubUrlSecrets: e-mail confirmation link', () => {
   });
 });
 
+// TG-154: qpSafeUrl (supabase/functions/_shared) writes the first character after every `=` of our e-mail
+// links as a percent escape, so a confirmation link reaches the browser as ?token=%34<the rest>.
+describe('stripUrlSecrets: a token value with percent escapes', () => {
+  const ESCAPED = `%34${MAIL.slice(1)}`;
+
+  it('redacts the whole token of a confirmation link as our e-mails write it', () => {
+    expect(stripUrlSecrets(`https://tricigo.com/auth/email-confirmed?token=${ESCAPED}`)).toBe(
+      'https://tricigo.com/auth/email-confirmed?token=[Filtered]',
+    );
+    const page = scrubUrlSecrets(pageloadTransaction(`https://tricigo.com/auth/email-confirmed?token=${ESCAPED}`, ''));
+    expect(serialized(page)).not.toContain(MAIL.slice(1));
+  });
+
+  it('redacts a value with an escape in the middle, and keeps what follows it', () => {
+    expect(stripUrlSecrets(`/auth/email-confirmed?token=${MAIL.slice(0, 20)}%2D${MAIL.slice(20)}&utm_source=correo`)).toBe(
+      '/auth/email-confirmed?token=[Filtered]&utm_source=correo',
+    );
+  });
+
+  it('still ends the value at an encoded separator, also inside an encoded return link', () => {
+    expect(stripUrlSecrets(`/login?return=%2Fauth%2Femail-confirmed%3Ftoken%3D%2534${MAIL.slice(1)}%26x%3D1`)).toBe(
+      '/login?return=%2Fauth%2Femail-confirmed%3Ftoken%3D[Filtered]%26x%3D1',
+    );
+    expect(stripUrlSecrets(`?token=${ESCAPED}%23top`)).toBe('?token=[Filtered]%23top');
+    expect(stripUrlSecrets(`"token":"${ESCAPED}","d"`)).toBe('"token":"[Filtered]","d"');
+  });
+
+  it('takes linear time on a crafted run of escapes and separators', () => {
+    const crafted = `token${'%3D'.repeat(100_000)}${'%'.repeat(100_000)}`;
+    const t0 = performance.now();
+    stripUrlSecrets(crafted);
+    expect(performance.now() - t0).toBeLessThan(250);
+  });
+});
+
 describe('stripUrlSecrets: what it leaves alone', () => {
   it('keeps other paths and ordinary uses of the word token', () => {
     for (const text of [

@@ -55,10 +55,13 @@ const URL_START_AFTER = '(=:,;[{';
  * of a URL, a query or a URL-encoded `return=`; ?token= of the e-mail confirmation;
  * share_token=eq.<value> in a PostgREST URL; "token","<value>" and \"token\":\"<value>\" in Next's
  * router tree, URL-encoded or not. After `token` comes a run of separators (= : , " \ or their %XX
- * forms) and then the value, which shares no character with the separators: a crafted run of
- * separators only backtracks over itself, so the match stays linear.
+ * forms) and then the value. The value may hold percent escapes (our e-mails write the first character
+ * of the confirmation token as one, ?token=%34…, TG-154), but not the escape of a character that ends
+ * it (space " # & ' , : ; < = > \ `): an escape that can start the value is never a separator, so a
+ * crafted run of separators only backtracks over itself and the match stays linear.
  */
-const TOKEN_PARAM_RE = /(token(?:%22|%5C|%3A|%2C|%3D|["\\:,=])+)[^&#%"\\:,=;\s'`<>]+/gi;
+const TOKEN_PARAM_RE =
+  /(token(?:%22|%5C|%3A|%2C|%3D|["\\:,=])+)(?:%(?!2[02367C]|3[A-E]|5C|60|0[9AD])|[^&#%"\\:,=;\s'`<>])+/gi;
 
 /**
  * The trip share token in a path, plain or URL-encoded. The segment is limited to URL-unreserved
