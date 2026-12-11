@@ -52,15 +52,15 @@ export function notificationTimeAgo(createdAt: string, t: Translate, now: Date =
   if (!Number.isFinite(created.getTime())) return '';
   const elapsedMs = now.getTime() - created.getTime();
   // A phone clock behind the server's shows a fresh notification in the future.
-  if (elapsedMs < 60_000) return t('notifications.time_now');
+  if (elapsedMs < 60_000) return t('notifications.time_now', { ns: 'driver' });
 
   const minutes = Math.floor(elapsedMs / 60_000);
-  if (minutes < 60) return t('notifications.time_minutes', { minutes });
+  if (minutes < 60) return t('notifications.time_minutes', { ns: 'driver', minutes });
   const hours = Math.floor(minutes / 60);
   const cubaDays = cubaDaysBetween(created, now);
   // A 25-hour day in Cuba (when summer time ends) can be 24 h old and still today.
-  if (hours < 24 || cubaDays < 1) return t('notifications.time_hours', { hours });
-  if (cubaDays === 1) return t('notifications.time_yesterday');
+  if (hours < 24 || cubaDays < 1) return t('notifications.time_hours', { ns: 'driver', hours });
+  if (cubaDays === 1) return t('notifications.time_yesterday', { ns: 'driver' });
   const days = Math.floor(hours / 24);
-  return days === 1 ? t('notifications.time_one_day') : t('notifications.time_days', { days });
+  return days === 1 ? t('notifications.time_one_day', { ns: 'driver' }) : t('notifications.time_days', { ns: 'driver', days });
 }
