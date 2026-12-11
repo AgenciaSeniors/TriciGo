@@ -2,10 +2,11 @@
 // Panel (TG-140): "Aprobar" is a button you can see, with the reason it is disabled next to it;
 // what rejects, suspends, blocks, deletes or deactivates lives in its own menu, apart from the
 // everyday buttons; and suggested places are approved and rejected without the browser's
-// confirm() and prompt() dialogs.
+// confirm() and prompt() dialogs. The menu is drawn outside the table that would cut it
+// (PR #1465), opens above its button when it does not fit below, and closes like a menu.
 // ============================================================
 
-import type { ReactNode } from 'react';
+import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor,
@@ -35,6 +36,7 @@ import UserDetailPage from '@/app/users/[id]/page';
 import PoisPage from '@/app/pois/page';
 import SubmissionsPage from '@/app/pois/submissions/page';
 import { AdminToastProvider } from '@/components/ui/AdminToast';
+import { ActionsMenu } from '@/components/ui/ActionsMenu';
 
 const at = (key: string, options: Record<string, unknown> = {}) => tr(key, { ns: 'admin', ...options });
 const MORE = () => at('common.more_actions');
@@ -196,6 +198,27 @@ describe('places', () => {
     expect(sent('admin_update_poi')).toHaveLength(0);
   });
 
+  it('draws the menu outside the table that cut it, and "Desactivar" there opens the confirmation (PR #1465)', async () => {
+    rpc('admin_list_pois', () => [place(true)]);
+    await renderScreen(withToasts(PoisPage));
+    await waitFor(() => expect(screenText()).toContain('Servicentro'));
+    const trigger = queryAllButtons(MORE())[0]!;
+    await press(trigger);
+    const m = menu()!;
+    // DataTable's card is overflow-hidden and its table overflow-x-auto: in there, Chrome showed
+    // 5 of the item's 36 px and a click in its middle fell on the page behind.
+    expect(m.parentElement).toBe(document.body);
+    expect(m.style.position).toBe('fixed');
+    expect(m.closest('.admin-card')).toBeNull();
+    expect(m.parentElement!.closest('[class*="overflow-"]')).toBeNull();
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(trigger.getAttribute('aria-controls')).toBe(m.id);
+    await press(getButton(at('pois.deactivate')));
+    expect(menu()).toBeNull();
+    expect(dialog()!.textContent).toContain('Servicentro');
+    expect(sent('admin_update_poi')).toHaveLength(0);
+  });
+
   it('an inactive place has nothing to deactivate', async () => {
     rpc('admin_list_pois', () => [place(false)]);
     await renderScreen(withToasts(PoisPage));
@@ -262,5 +285,137 @@ describe('suggested places', () => {
     expect(approve.className).not.toContain('bg-green-500');
     // No solid red fill (the hover: tint does not count).
     expect(reject.className).not.toMatch(/(^|\s)bg-red-\d/);
+  });
+});
+
+// ── ActionsMenu, in every page that uses it ───────────────────
+// /pois puts it in a table row; /drivers/[id] and /users/[id] in the page header, inside the
+// panel's scroll container. None of those containers may cut it or move it away from its button.
+describe('the "Más acciones" menu', () => {
+  const calls: string[] = [];
+  function Host() {
+    return (
+      // A clickable row around it, as in a table with onRowClick.
+      <div onClick={() => calls.push('row')}>
+        <div id="scroller" className="overflow-hidden">
+          <button type="button">Otro botón</button>
+          <ActionsMenu
+            label="Más acciones"
+            items={[
+              { key: 'block', label: 'Bloquear', onSelect: () => calls.push('block') },
+              { key: 'off', label: 'No disponible', disabled: true, onSelect: () => calls.push('off') },
+              { key: 'delete', label: 'Eliminar', tone: 'danger', onSelect: () => calls.push('delete') },
+            ]}
+          />
+        </div>
+      </div>
+    );
+  }
+  const trigger = () => getButton('Más acciones');
+  const keyDown = async (target: EventTarget, key: string) => {
+    await act(async () => {
+      target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    });
+  };
+  /** The button sits at `box` and the open menu measures 224 × 120 px. */
+  const layout = (box: { top: number; left: number }) => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const r = this.getAttribute('aria-haspopup') === 'menu'
+        ? { top: box.top, left: box.left, bottom: box.top + 28, right: box.left + 28, width: 28, height: 28 }
+        : { top: 0, left: 0, bottom: 0, right: 0, width: 0, height: 0 };
+      return { ...r, x: r.left, y: r.top, toJSON: () => r } as DOMRect;
+    });
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.getAttribute('role') === 'menu' ? 120 : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.getAttribute('role') === 'menu' ? 224 : 0;
+    });
+  };
+  beforeEach(() => {
+    calls.length = 0;
+  });
+
+  it('opens under its button, aligned to its right edge, when it fits', async () => {
+    layout({ top: 100, left: 500 });
+    await renderScreen(Host);
+    await press(trigger());
+    expect(menu()!.dataset.placement).toBe('down');
+    expect(menu()!.style.top).toBe(`${100 + 28 + 4}px`);
+    expect(menu()!.style.left).toBe(`${500 + 28 - 224}px`);
+  });
+
+  it('opens above its button near the bottom of the window (the last row of a long list)', async () => {
+    const top = window.innerHeight - 40;
+    layout({ top, left: 500 });
+    await renderScreen(Host);
+    await press(trigger());
+    expect(menu()!.dataset.placement).toBe('up');
+    expect(menu()!.style.top).toBe(`${top - 4 - 120}px`);
+  });
+
+  it('never leaves the window on the side: a button at the left edge of a phone', async () => {
+    layout({ top: 100, left: 4 });
+    await renderScreen(Host);
+    await press(trigger());
+    expect(menu()!.style.left).toBe('8px');
+  });
+
+  it('puts the focus on the first item, moves with the arrows and skips what is disabled', async () => {
+    await renderScreen(Host);
+    await press(trigger());
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Bloquear'), 1000);
+    await keyDown(document.activeElement!, 'ArrowDown');
+    expect(document.activeElement?.textContent).toBe('Eliminar');
+    await keyDown(document.activeElement!, 'ArrowDown');
+    expect(document.activeElement?.textContent).toBe('Bloquear');
+    await keyDown(document.activeElement!, 'End');
+    expect(document.activeElement?.textContent).toBe('Eliminar');
+  });
+
+  it('Escape closes it and gives the focus back to its button', async () => {
+    await renderScreen(Host);
+    await press(trigger());
+    await keyDown(document.activeElement ?? document.body, 'Escape');
+    expect(menu()).toBeNull();
+    expect(trigger().getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger());
+  });
+
+  it('Tab closes it on its button instead of leaving the page', async () => {
+    await renderScreen(Host);
+    await press(trigger());
+    await keyDown(document.activeElement!, 'Tab');
+    expect(menu()).toBeNull();
+    expect(document.activeElement).toBe(trigger());
+  });
+
+  it('a press outside closes it', async () => {
+    await renderScreen(Host);
+    await press(trigger());
+    const outside = getButton('Otro botón');
+    await act(async () => {
+      outside.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      outside.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    });
+    expect(menu()).toBeNull();
+  });
+
+  it('scrolling what is behind it closes it, instead of leaving it away from its button', async () => {
+    await renderScreen(Host);
+    await press(trigger());
+    await act(async () => {
+      document.getElementById('scroller')!.dispatchEvent(new Event('scroll'));
+    });
+    expect(menu()).toBeNull();
+  });
+
+  it('choosing an item runs it once, closes the menu and gives the focus back, without opening the row', async () => {
+    await renderScreen(Host);
+    await press(trigger());
+    await press(getButton('Eliminar'));
+    expect(calls).toEqual(['delete']);
+    expect(menu()).toBeNull();
+    expect(document.activeElement).toBe(trigger());
   });
 });
