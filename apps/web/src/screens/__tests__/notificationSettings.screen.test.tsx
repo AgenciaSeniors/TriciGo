@@ -212,6 +212,8 @@ describe('web notification settings', () => {
       await waitFor(() => {
         if (smsButton().hasAttribute('disabled')) throw new Error('still saving');
       });
+      // The 500 rolls the switch back to the value saved in the fixture (off).
+      expect(smsButton().getAttribute('aria-checked')).toBe('false');
     });
   });
 });
