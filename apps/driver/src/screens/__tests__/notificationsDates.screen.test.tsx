@@ -13,6 +13,7 @@
 // ============================================================
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setDeviceTimeZone } from '@tricigo/screen-test/timeZone';
 import { i18n } from '@tricigo/i18n';
 import { getByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -66,7 +67,7 @@ afterEach(() => {
 
 /** The phone's zone and clock. Only Date is faked, and it keeps moving, so waitFor still times out. */
 function phoneAt(zone: string, nowIso: string) {
-  process.env.TZ = zone;
+  setDeviceTimeZone(zone);
   vi.useFakeTimers({ now: new Date(nowIso), toFake: ['Date'], shouldAdvanceTime: true });
 }
 

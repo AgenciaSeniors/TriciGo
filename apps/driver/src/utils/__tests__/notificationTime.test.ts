@@ -3,6 +3,7 @@
 // The phone is set to a zone ahead of Cuba (Tokyo) and one behind it (Los Angeles),
 // and the times sit around midnight in Cuba, where the phone's day is another one.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { setDeviceTimeZone } from '@tricigo/screen-test/timeZone';
 import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
 import { i18n } from '@tricigo/i18n';
 import { bootI18n } from '../../lib/i18nStartup';
@@ -29,7 +30,7 @@ const PHONE_ZONES = ['Asia/Tokyo', 'America/Los_Angeles'];
 
 describe.each(PHONE_ZONES)('day headers with the phone in %s', (zone) => {
   it('follow the Cuba calendar day, not the phone’s', () => {
-    process.env.TZ = zone;
+    setDeviceTimeZone(zone);
     // 9 Dec 10:00 in Cuba is 9 Dec 23:00 in Tokyo: the old code put it under "Ayer".
     expect(notificationDayGroup('2026-12-09T14:00:00Z', CUBA_DEC9_2330)).toBe('today');
     expect(notificationDayGroup('2026-12-09T04:00:00Z', CUBA_DEC9_2330)).toBe('today'); // 9 Dec 00:00
@@ -43,7 +44,7 @@ describe.each(PHONE_ZONES)('day headers with the phone in %s', (zone) => {
   });
 
   it('count across the end of the year in Cuba', () => {
-    process.env.TZ = zone;
+    setDeviceTimeZone(zone);
     const cubaJan1_0010 = new Date('2027-01-01T04:10:00Z');
     expect(notificationDayGroup('2027-01-01T03:55:00Z', cubaJan1_0010)).toBe('yesterday'); // 31 Dec 23:55
     expect(notificationDayGroup('2026-12-31T03:55:00Z', cubaJan1_0010)).toBe('older'); // 30 Dec 23:55
@@ -56,7 +57,7 @@ describe('day headers', () => {
   });
 
   it('follow Cuba after the summer-time extension ends (UTC−5)', () => {
-    process.env.TZ = 'Asia/Tokyo';
+    setDeviceTimeZone('Asia/Tokyo');
     const cubaDec10_0010 = new Date('2027-12-10T05:10:00Z'); // UTC−5 in December 2027
     expect(notificationDayGroup('2027-12-10T04:50:00Z', cubaDec10_0010)).toBe('yesterday'); // 9 Dec 23:50
     expect(notificationDayGroup('2027-12-10T05:05:00Z', cubaDec10_0010)).toBe('today'); // 10 Dec 00:05
@@ -67,7 +68,7 @@ describe.each(PHONE_ZONES)('how old a notification is, with the phone in %s', (z
   const es = () => i18n.getFixedT('es', 'driver');
 
   it('reads like getRelativeTime, with a space between number and unit', () => {
-    process.env.TZ = zone;
+    setDeviceTimeZone(zone);
     const t = es();
     expect(notificationTimeAgo('2026-12-10T03:29:30Z', t, CUBA_DEC9_2330)).toBe('ahora');
     expect(notificationTimeAgo('2026-12-10T03:25:00Z', t, CUBA_DEC9_2330)).toBe('hace 5 min');
@@ -80,7 +81,7 @@ describe.each(PHONE_ZONES)('how old a notification is, with the phone in %s', (z
   });
 
   it('agrees with the day header around midnight in Cuba', () => {
-    process.env.TZ = zone;
+    setDeviceTimeZone(zone);
     const t = es();
     // 9 Dec 23:50, seen at 10 Dec 00:10: under "Ayer", 20 minutes ago.
     expect(notificationTimeAgo('2026-12-10T03:50:00Z', t, CUBA_DEC10_0010)).toBe('hace 20 min');
@@ -135,7 +136,7 @@ describe('how old a notification is', () => {
   });
 
   it('keeps hours on the 25-hour day when Cuba leaves summer time', () => {
-    process.env.TZ = 'Asia/Tokyo';
+    setDeviceTimeZone('Asia/Tokyo');
     const t = i18n.getFixedT('es', 'driver');
     // 7 Nov 2027: Cuba goes back from UTC−4 to UTC−5 at 01:00 (05:00 UTC), a 25-hour day.
     // 00:10 (04:10 UTC) to 23:30 (04:30 UTC on the 8th) is 24 h 20 min, the same Cuba day.

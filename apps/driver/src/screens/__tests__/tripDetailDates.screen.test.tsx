@@ -13,6 +13,7 @@
 // ============================================================
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setDeviceTimeZone } from '@tricigo/screen-test/timeZone';
 import { getByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
@@ -110,7 +111,7 @@ async function openDetail() {
 
 describe.each(PHONE_ZONES)('trip dates with the phone in %s', (zone) => {
   beforeEach(() => {
-    process.env.TZ = zone;
+    setDeviceTimeZone(zone);
   });
 
   it('reads like the rider’s detail, on the Cuba day, without seconds', async () => {

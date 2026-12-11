@@ -12,6 +12,7 @@
 // ============================================================
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setDeviceTimeZone } from '@tricigo/screen-test/timeZone';
 import { getByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { useAuthStore } from '@/stores/auth.store';
@@ -82,7 +83,7 @@ async function nextRideText(): Promise<string> {
 
 describe.each(['Asia/Tokyo', 'America/Los_Angeles'])('next recurring ride with the phone in %s', (zone) => {
   beforeEach(() => {
-    process.env.TZ = zone;
+    setDeviceTimeZone(zone);
   });
 
   it('is Wednesday 9 Dec 23:50 in Cuba, as scheduled', async () => {
