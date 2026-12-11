@@ -78,3 +78,47 @@ describe('generateReceiptHTML', () => {
     expect(html).toContain('TR-2026-ABCDEF12');
   });
 });
+
+describe("the driver's receipt: TriciGo's cover for the rider's discount (TG-109)", () => {
+  const driver: DriverReceiptData = {
+    receiptNo: 'TR-2026-ABCDEF12',
+    rideId: 'r1',
+    date: '2026-12-10T12:00:00Z',
+    pickupAddress: 'El Capitolio',
+    dropoffAddress: 'Hotel Nacional',
+    serviceType: 'Triciclo',
+    distanceM: 3000,
+    durationS: 600,
+    paymentMethod: 'Efectivo',
+    exchangeRateUsdCup: null,
+    variant: 'driver',
+    passengerName: null,
+    grossFareCup: 1950,
+    commissionRate: 0.15,
+    commissionCup: 293,
+    discountCoverCup: 553,
+    tipCup: 0,
+    netCup: 2210,
+  };
+
+  it('lists the cover between the commission and the net, so the figures add up', () => {
+    const html = generateReceiptHTML(driver);
+    const commission = html.indexOf('Comisión TriciGo');
+    const cover = html.indexOf('Aporte de TriciGo por el descuento del pasajero');
+    const net = html.indexOf('Pago neto');
+    expect(commission).toBeGreaterThan(-1);
+    expect(cover).toBeGreaterThan(commission);
+    expect(net).toBeGreaterThan(cover);
+    expect(html).toMatch(/\+553 CUP/);
+    expect(html).toMatch(/2[.,\s]?210 CUP/);
+  });
+
+  it('says it in English too', () => {
+    expect(generateReceiptHTML(driver, 'en')).toContain("TriciGo&#39;s cover for the rider&#39;s discount");
+  });
+
+  it('shows no cover row on a ride without one', () => {
+    const html = generateReceiptHTML({ ...driver, discountCoverCup: 0, grossFareCup: 2600, commissionCup: 390, netCup: 2210 });
+    expect(html).not.toContain('Aporte de TriciGo');
+  });
+});

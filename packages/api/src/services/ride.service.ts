@@ -54,6 +54,7 @@ import {
   applyMotoDeportivaOffset,
   MOTO_DEPORTIVA_OFFSET_KEY,
   MOTO_DEPORTIVA_DEFAULT_OFFSET_CUP,
+  hasCoveredDiscount,
 } from '@tricigo/utils';
 import { getSupabaseClient } from '../client';
 import { transformRideCoordinates } from './_ride-coordinates';
@@ -69,6 +70,7 @@ import { AppError, NetworkError, ValidationError, ForbiddenError, isPostgrestTra
 import { deliveryService, deliveryDetailsRow, type CreateDeliveryParams } from './delivery.service';
 import { serverNowMs } from '../serverClock';
 import { isMissingRpc } from './_ops-rpc';
+import { fetchDiscountCovers } from './_discount-cover';
 
 /** The parts of a PostgREST error createRide reads. */
 interface PostgrestLikeError {
@@ -3062,6 +3064,7 @@ export const rideService = {
         'pickup_address, dropoff_address, ' +
         'final_fare_cup, estimated_fare_cup, final_fare_trc, estimated_fare_trc, ' +
         'discount_amount_cup, surge_multiplier, tip_amount, exchange_rate_usd_cup, ' +
+        'shared_ride_discount_cup, promo_code_id, partner_discount_cup, ' +
         'actual_distance_m, estimated_distance_m, actual_duration_s, estimated_duration_s, ' +
         'completed_at, created_at',
       )
@@ -3196,7 +3199,14 @@ export const rideService = {
     const commissionRate = Number(snap?.commission_rate ?? 0);
     const commissionCup = (snap?.commission_amount as number | null) ?? Math.round(grossFareCup * commissionRate);
     const tipCup = (ride.tip_amount as number | null) ?? 0;
-    const netCup = grossFareCup - commissionCup + tipCup;
+    // TG-109: on a ride with a promo or partner-place discount the server pays the driver
+    // what the discount took off, less its commission (00481, 00560). Read what it paid, so
+    // the receipt says what the close screen says. A receipt with the wrong net is worse
+    // than none, so a ledger read that fails fails the receipt.
+    const discountCoverCup = hasCoveredDiscount(_rideRaw as unknown as Ride)
+      ? (await fetchDiscountCovers([rideId])).get(rideId) ?? 0
+      : 0;
+    const netCup = grossFareCup - commissionCup + discountCoverCup + tipCup;
 
     return {
       variant: 'driver',
@@ -3205,6 +3215,7 @@ export const rideService = {
       grossFareCup,
       commissionRate,
       commissionCup,
+      discountCoverCup,
       tipCup,
       netCup,
     };
