@@ -62,12 +62,23 @@ export default function VerifyPhoneScreen() {
   // send is out: a late answer for the old number must not show its message, its offer or its
   // wait for the new one (same gate as the login).
   const [otpGate] = useState(createOtpSendGate);
+  // True after a 429 for the number on screen: "Enviar código" stays off until the server's
+  // wait ends, as "Reenviar código" does on the code step, and as in the login. Editing the
+  // number or its dial code turns it back on.
+  const [sendBlocked, setSendBlocked] = useState(false);
+  const sendHeld = sendBlocked && resendTimer > 0;
+  // The number or its dial code changed: answers still out belong to the old number, and its
+  // block does not hold the new one.
+  const numberChanged = () => {
+    otpGate.edit();
+    setSendBlocked(false);
+  };
 
   const changePhone = (v: string) => {
     setPhone(DEMO_MODE ? v : withoutCubanCode(v));
     setOfferCode(false);
     if (error) setError('');
-    otpGate.edit();
+    numberChanged();
   };
 
   // The name captured from the Apple credential is written right after the
@@ -93,6 +104,7 @@ export default function VerifyPhoneScreen() {
   }, [resendTimer > 0]);
 
   const handleSendCode = async () => {
+    if (sendHeld) return;
     setError('');
     const isValid = DEMO_MODE ? isValidDemoPhone(phone) : isValidContactPhone(phone);
     if (!isValid) {
@@ -112,11 +124,13 @@ export default function VerifyPhoneScreen() {
       // The number was edited while this send was out: stay on the number for the new one.
       if (!otpGate.current(ticket)) return;
       setStep('otp');
+      setSendBlocked(false);
       setResendTimer(60);
     } catch (err) {
       if (!otpGate.current(ticket)) return;
       if (isRateLimitError(err)) {
         setResendTimer(otpResendSeconds(err.retryAfterSec));
+        setSendBlocked(true);
         setOfferCode(true);
         setError(otpWaitText(t, err));
       } else {
@@ -172,6 +186,7 @@ export default function VerifyPhoneScreen() {
       await authService.linkPhone(normalizedPhone);
       // "Cambiar número" was tapped while this resend was out: it belongs to the old number.
       if (!otpGate.current(ticket)) return;
+      setSendBlocked(false);
       setResendTimer(60);
       // UX: mirrors verify-otp + driver R5 — silent resend makes the
       // user wonder if the send actually fired.
@@ -186,6 +201,7 @@ export default function VerifyPhoneScreen() {
       if (!otpGate.current(ticket)) return;
       if (isRateLimitError(err)) {
         setResendTimer(otpResendSeconds(err.retryAfterSec));
+        setSendBlocked(true);
         setError(otpWaitText(t, err));
       } else {
         setError(isSmsPausedError(err) ? t('auth.sms_paused_resend') : t('errors.generic'));
@@ -270,7 +286,7 @@ export default function VerifyPhoneScreen() {
                       {DEMO_DIAL_CODES.map((d) => (
                         <Pressable
                           key={d.code}
-                          onPress={() => { setDialCode(d.code); setDialPickerOpen(false); otpGate.edit(); }}
+                          onPress={() => { setDialCode(d.code); setDialPickerOpen(false); numberChanged(); }}
                           style={({ pressed }) => ({
                             flexDirection: 'row',
                             alignItems: 'center',
@@ -317,11 +333,12 @@ export default function VerifyPhoneScreen() {
                 <Text variant="bodySmall" color="error" className="mb-2 mt-3">{error}</Text>
               ) : null}
 
+              {/* Off while a 429 for this same number holds it, with what is left of the wait. */}
               <Button
-                title={t('auth.send_code')}
+                title={sendHeld ? `${t('auth.send_code')} (${formatOtpCountdown(resendTimer)})` : t('auth.send_code')}
                 onPress={handleSendCode}
                 loading={loading}
-                disabled={phone.length < 7 || loading}
+                disabled={phone.length < 7 || loading || sendHeld}
                 fullWidth
                 size="lg"
                 className="mt-2"

@@ -46,6 +46,11 @@ export default function VerifyPhonePage() {
   // send is out: a late answer for the old number must not show its message, its offer or its
   // wait for the new one (same gate as the logins).
   const [sendGate] = useState(createOtpSendGate);
+  // True after a 429 for the number on screen: "Enviar código" stays off until the server's
+  // wait ends, as "Reenviar código" does on the code step, and as in the login. Editing the
+  // number or its dial code turns it back on.
+  const [sendBlocked, setSendBlocked] = useState(false);
+  const sendHeld = sendBlocked && resendTimer > 0;
   // The form waits for the profile: an account that has its phone never sees it.
   const [needsPhone, setNeedsPhone] = useState(false);
 
@@ -77,10 +82,18 @@ export default function VerifyPhonePage() {
     setPhone(DEMO_MODE ? value : withoutCubanCode(value));
     setOfferCode(false);
     setError(null);
+    numberChanged();
+  }
+
+  // The number or its dial code changed: answers still out belong to the old number, and its
+  // block does not hold the new one.
+  function numberChanged() {
     sendGate.edit();
+    setSendBlocked(false);
   }
 
   async function handleSendCode() {
+    if (sendHeld) return;
     const valid = DEMO_MODE ? isValidDemoPhone(phone) : isValidContactPhone(phone);
     if (!valid) {
       setError(t(DEMO_MODE ? 'auth.invalid_phone' : 'errors.contact_phone_invalid'));
@@ -96,11 +109,13 @@ export default function VerifyPhonePage() {
       // The number was edited while this send was out: stay on the number for the new one.
       if (!sendGate.current(ticket)) return;
       setStep('otp');
+      setSendBlocked(false);
       setResendTimer(60);
     } catch (err) {
       if (!sendGate.current(ticket)) return;
       if (isRateLimitError(err)) {
         setResendTimer(otpResendSeconds(err.retryAfterSec));
+        setSendBlocked(true);
         setOfferCode(true);
         setError(otpWaitText(t, err));
       } else {
@@ -153,11 +168,13 @@ export default function VerifyPhonePage() {
       await authService.linkPhone(normalizedPhone || normalizeContactPhone(phone));
       // "Cambiar número" was tapped while this resend was out: it belongs to the old number.
       if (!sendGate.current(ticket)) return;
+      setSendBlocked(false);
       setResendTimer(60);
     } catch (err) {
       if (!sendGate.current(ticket)) return;
       if (isRateLimitError(err)) {
         setResendTimer(otpResendSeconds(err.retryAfterSec));
+        setSendBlocked(true);
         setError(otpWaitText(t, err));
       } else {
         setError(isSmsPausedError(err) ? t('auth.sms_paused_resend') : t('errors.generic', { defaultValue: 'Algo salió mal. Intenta de nuevo.' }));
@@ -216,7 +233,7 @@ export default function VerifyPhonePage() {
               <div style={{ display: 'flex', gap: '0.5rem' }}>
                 <select
                   value={dialCode}
-                  onChange={(e) => { setDialCode(e.target.value); sendGate.edit(); }}
+                  onChange={(e) => { setDialCode(e.target.value); numberChanged(); }}
                   className="input-base"
                   style={{ width: 'auto', fontSize: '1rem', fontWeight: 600 }}
                   aria-label={t('auth.dial_code', { defaultValue: 'Código de país' })}
@@ -266,8 +283,13 @@ export default function VerifyPhonePage() {
               </div>
             )}
             {error && <p role="alert" style={{ color: 'var(--error)', fontSize: '0.875rem', textAlign: 'center' }}>{error}</p>}
-            <button onClick={handleSendCode} disabled={loading} style={btnStyle(!loading)}>
-              {loading ? t('auth.sending', { defaultValue: 'Enviando...' }) : t('auth.send_code', { defaultValue: 'Enviar código' })}
+            {/* Off only while a 429 for this same number holds it. */}
+            <button onClick={handleSendCode} disabled={loading || sendHeld} style={btnStyle(!loading && !sendHeld)}>
+              {loading
+                ? t('auth.sending', { defaultValue: 'Enviando...' })
+                : sendHeld
+                  ? `${t('auth.send_code', { defaultValue: 'Enviar código' })} (${formatOtpCountdown(resendTimer)})`
+                  : t('auth.send_code', { defaultValue: 'Enviar código' })}
             </button>
             {offerCode && (
               <button

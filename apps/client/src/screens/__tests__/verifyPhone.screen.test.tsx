@@ -1,7 +1,8 @@
 // ============================================================
 // Rider "verify your phone" (app/(auth)/verify-phone.tsx), where an account made
 // with Google or Apple adds its number: a number from another country (TG-130),
-// and what the screen says when no code is sent. An answer that arrives after the
+// and what the screen says when no code is sent. After a 429 "Enviar código" stays
+// off for that number until the wait ends, and an answer that arrives after the
 // number was edited belongs to the old number and changes nothing (Codex review of #1441).
 // ============================================================
 
@@ -135,5 +136,36 @@ describe('rider verify-phone', () => {
 
     expect(getField(PHONE_FIELD).value).toBe('50000001');
     expect(() => getField('000000')).toThrow();
+  });
+
+  it('after a 429 "Enviar código" stays off for that number until the wait ends', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-10T15:00:00Z') });
+    backend.onFunction('send-sms-otp', () => rateLimitedResponse(120, 'foreign_daily_cap'));
+    await renderScreen(VerifyPhoneScreen);
+    await sendCodeFor('+447700900123');
+    expect(screenText()).toContain(tr('auth.foreign_codes_used_up_minutes', { count: 2 }));
+
+    // Another tap sends nothing: the button is off and says how long is left.
+    await press(getButton(new RegExp(`^${SEND}`)));
+    expect(backend.calls('send-sms-otp')).toHaveLength(1);
+    expect(isDisabled(getButton(`${SEND} (2:00)`))).toBe(true);
+
+    await advance(120_000);
+    expect(isDisabled(getButton(SEND))).toBe(false);
+    await press(getButton(SEND));
+    expect(backend.calls('send-sms-otp')).toHaveLength(2);
+  });
+
+  it('after a 429 a Cuban mobile is sent at once', async () => {
+    backend.onFunction('send-sms-otp', () => rateLimitedResponse(7_200, 'foreign_daily_cap'));
+    await renderScreen(VerifyPhoneScreen);
+    await sendCodeFor('+447700900123');
+    await typeInto(getField(PHONE_FIELD), '50000001');
+    expect(isDisabled(getButton(SEND))).toBe(false);
+
+    backend.onFunction('send-sms-otp', () => smsSentResponse());
+    await press(getButton(SEND));
+    expect(backend.calls('send-sms-otp').map((c) => c.body)).toEqual([{ phone: '+447700900123' }, { phone: '+5350000001' }]);
+    expect(getButton(/Reenviar código/).textContent).toContain('1:00');
   });
 });

@@ -7,8 +7,9 @@
 //
 // And what a 429 holds (TG-130, Codex review of #1441): on /login, after the
 // day's codes for other countries ran out, the page stays on the number and
-// "Enviar código" stays off for that number only; on /verify-phone, a 429 that
-// arrives after the number was edited belongs to the old number and shows nothing.
+// "Enviar código" stays off for that number only; /verify-phone does the same
+// after any 429, and a 429 that arrives after the number was edited belongs to
+// the old number and shows nothing.
 // ============================================================
 
 import type { ReactNode } from 'react';
@@ -250,5 +251,43 @@ describe('web /verify-phone with a number edited while its send is out', () => {
 
     expect(getField(VERIFY_FIELD).value).toBe('50000001');
     expect(() => getField('000000')).toThrow();
+  });
+});
+
+describe('web /verify-phone after a 429', () => {
+  beforeEach(() => {
+    auth.state = { ...auth.state, user: { id: '11111111-1111-4111-8111-111111111111' }, isAuthenticated: true, isLoading: false };
+    backend.onFunction('send-sms-otp', () => rateLimitedResponse(120, 'foreign_daily_cap'));
+  });
+
+  async function hitTheCap() {
+    await renderScreen(VerifyPhonePage);
+    await typeInto(getField(VERIFY_FIELD), ABROAD);
+    await press(getButton(SEND));
+    expect(screenText()).toContain(tr('auth.foreign_codes_used_up_minutes', { count: 2 }));
+  }
+
+  it('"Enviar código" stays off for that number until the wait ends', async () => {
+    await hitTheCap();
+    // Another tap sends nothing: the button is off and says how long is left.
+    await press(getButton(new RegExp(`^${SEND}`)));
+    expect(backend.calls('send-sms-otp')).toHaveLength(1);
+    expect(isDisabled(getButton(`${SEND} (2:00)`))).toBe(true);
+
+    await advance(120_000);
+    expect(isDisabled(getButton(SEND))).toBe(false);
+    await press(getButton(SEND));
+    expect(backend.calls('send-sms-otp')).toHaveLength(2);
+  });
+
+  it('a Cuban mobile is sent at once', async () => {
+    await hitTheCap();
+    await typeInto(getField(VERIFY_FIELD), '50000001');
+    expect(isDisabled(getButton(SEND))).toBe(false);
+
+    backend.onFunction('send-sms-otp', () => smsSentResponse());
+    await press(getButton(SEND));
+    expect(backend.calls('send-sms-otp').map((c) => c.body)).toEqual([{ phone: ABROAD }, { phone: '+5350000001' }]);
+    expect(isDisabled(getButton(`${RESEND} (1:00)`))).toBe(true);
   });
 });
