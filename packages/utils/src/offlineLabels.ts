@@ -1,21 +1,24 @@
 // ============================================================
 // TriciGo — Offline Action Labels
-// Maps offline queue action names to i18n keys.
+// The offline banner of both apps names each queued action and how long ago it
+// was queued. These helpers give it a key and numbers; the banner translates
+// them (common:offline_banner.*). They used to return Spanish or English text,
+// which showed in Spanish inside the English and Portuguese banner.
 // ============================================================
 
-const ACTION_LABELS: Record<string, { es: string; en: string; icon: string }> = {
-  'ride.cancel': { es: 'Cancelar viaje', en: 'Cancel ride', icon: 'close-circle-outline' },
-  'review.submit': { es: 'Enviar reseña', en: 'Submit review', icon: 'star-outline' },
-  'incident.sos': { es: 'Reporte de emergencia', en: 'Emergency report', icon: 'warning-outline' },
-  'support.createTicket': { es: 'Ticket de soporte', en: 'Support ticket', icon: 'chatbubble-outline' },
-  'location.flush': { es: 'Sincronizar GPS', en: 'Sync GPS data', icon: 'navigate-outline' },
+const ACTION_LABELS: Record<string, { key: string; es: string; icon: string }> = {
+  'ride.cancel': { key: 'offline_banner.action_ride_cancel', es: 'Cancelar viaje', icon: 'close-circle-outline' },
+  'ride.complete': { key: 'offline_banner.action_ride_complete', es: 'Finalizar viaje', icon: 'checkmark-circle-outline' },
+  'review.submit': { key: 'offline_banner.action_review_submit', es: 'Enviar reseña', icon: 'star-outline' },
+  'incident.sos': { key: 'offline_banner.action_sos', es: 'Reporte de emergencia', icon: 'warning-outline' },
+  'support.createTicket': { key: 'offline_banner.action_support_ticket', es: 'Ticket de soporte', icon: 'chatbubble-outline' },
+  'location.flush': { key: 'offline_banner.action_location_flush', es: 'Sincronizar GPS', icon: 'navigate-outline' },
 };
 
-/**
- * Get human-readable label for an offline queue action.
- */
-export function getOfflineActionLabel(action: string, locale: 'es' | 'en' = 'es'): string {
-  return ACTION_LABELS[action]?.[locale] ?? action;
+/** The common-namespace key of an offline queue action and its Spanish, or null for an action not listed. */
+export function getOfflineActionKey(action: string): { key: string; defaultLabel: string } | null {
+  const entry = ACTION_LABELS[action];
+  return entry ? { key: entry.key, defaultLabel: entry.es } : null;
 }
 
 /**
@@ -26,18 +29,12 @@ export function getOfflineActionIcon(action: string): string {
 }
 
 /**
- * Format relative time from a timestamp.
+ * How long ago something happened, in whole units, for a translated text.
+ * A time in the future (a phone clock ahead) counts as now.
  */
-export function formatTimeAgo(timestampMs: number, locale: 'es' | 'en' = 'es'): string {
-  const diffMs = Date.now() - timestampMs;
-  const diffMin = Math.floor(diffMs / 60000);
-
-  if (diffMin < 1) {
-    return locale === 'es' ? 'ahora' : 'now';
-  }
-  if (diffMin < 60) {
-    return locale === 'es' ? `hace ${diffMin} min` : `${diffMin} min ago`;
-  }
-  const diffH = Math.floor(diffMin / 60);
-  return locale === 'es' ? `hace ${diffH}h` : `${diffH}h ago`;
+export function timeAgoUnits(timestampMs: number, now: number = Date.now()): { unit: 'now' | 'minutes' | 'hours'; count: number } {
+  const diffMin = Math.floor((now - timestampMs) / 60_000);
+  if (diffMin < 1) return { unit: 'now', count: 0 };
+  if (diffMin < 60) return { unit: 'minutes', count: diffMin };
+  return { unit: 'hours', count: Math.floor(diffMin / 60) };
 }

@@ -59,6 +59,7 @@ export default function RideDetailPage() {
     driver_en_route: t('web:ride_detail.status_driver_en_route', { defaultValue: 'Conductor en camino' }),
     arrived_at_pickup: t('web:ride_detail.status_arrived_at_pickup', { defaultValue: 'Conductor llegó' }),
     in_progress: t('web:ride_detail.status_in_progress', { defaultValue: 'En curso' }),
+    arrived_at_destination: t('web:track.step_at_destination', { defaultValue: 'En destino' }),
     completed: t('web:rides.status_completed', { defaultValue: 'Completado' }),
     canceled: t('web:rides.status_canceled', { defaultValue: 'Cancelado' }),
     disputed: t('web:ride_detail.status_disputed', { defaultValue: 'Disputado' }),

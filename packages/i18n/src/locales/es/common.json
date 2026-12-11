@@ -1198,7 +1198,20 @@
     "offline_pending_other": "Sin conexión · {{count}} pendientes",
     "syncing_changes_one": "Sincronizando {{count}} cambio...",
     "syncing_changes_many": "Sincronizando {{count}} cambios...",
-    "syncing_changes_other": "Sincronizando {{count}} cambios..."
+    "syncing_changes_other": "Sincronizando {{count}} cambios...",
+    "action_ride_cancel": "Cancelar viaje",
+    "action_ride_complete": "Finalizar viaje",
+    "action_review_submit": "Enviar reseña",
+    "action_sos": "Reporte de emergencia",
+    "action_support_ticket": "Ticket de soporte",
+    "action_location_flush": "Sincronizar GPS",
+    "queued_now": "ahora",
+    "queued_minutes_ago_one": "hace {{count}} min",
+    "queued_minutes_ago_many": "hace {{count}} min",
+    "queued_minutes_ago_other": "hace {{count}} min",
+    "queued_hours_ago_one": "hace {{count}} h",
+    "queued_hours_ago_many": "hace {{count}} h",
+    "queued_hours_ago_other": "hace {{count}} h"
   },
   "checkout": {
     "cancel_title": "Cancelar el pago",

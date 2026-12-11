@@ -1198,7 +1198,20 @@
     "offline_pending_other": "Offline · {{count}} pending",
     "syncing_changes_one": "Syncing {{count}} change...",
     "syncing_changes_many": "Syncing {{count}} changes...",
-    "syncing_changes_other": "Syncing {{count}} changes..."
+    "syncing_changes_other": "Syncing {{count}} changes...",
+    "action_ride_cancel": "Cancel ride",
+    "action_ride_complete": "Finish ride",
+    "action_review_submit": "Send review",
+    "action_sos": "Emergency report",
+    "action_support_ticket": "Support ticket",
+    "action_location_flush": "Sync GPS",
+    "queued_now": "just now",
+    "queued_minutes_ago_one": "{{count}} min ago",
+    "queued_minutes_ago_many": "{{count}} min ago",
+    "queued_minutes_ago_other": "{{count}} min ago",
+    "queued_hours_ago_one": "{{count}} h ago",
+    "queued_hours_ago_many": "{{count}} h ago",
+    "queued_hours_ago_other": "{{count}} h ago"
   },
   "checkout": {
     "cancel_title": "Cancel the payment",
