@@ -5,7 +5,7 @@
 // sent an iPhone to a store it cannot use. The links come from the page's
 // constants, so they stay the same as the buttons at the top.
 
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 
 const buttonStyle: React.CSSProperties = {
   display: 'inline-block',
