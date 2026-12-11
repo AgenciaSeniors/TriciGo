@@ -246,8 +246,11 @@ describe('prices of the vehicles', () => {
     const priceAgain = () => act(async () => { useRideStore.getState().setPaymentMethod('mixed'); });
     const pending = (slugs: string[]) => waitFor(() => expect(useRideStore.getState().pendingFares).toEqual(slugs));
     const expectNoConfort = () => {
-      // TG-106: the reason above the button, and the button retries.
-      expect(screenText()).toContain('No pudimos calcular la tarifa');
+      // TG-106: the reason above the button, and the button retries. The
+      // reason is the error when the selected vehicle's answer failed ("boom",
+      // this file's fake), and the generic text when it failed while another
+      // vehicle was selected.
+      expect(screenText()).toMatch(/No pudimos calcular la tarifaReintentar$|boomReintentar$/);
       expect(isDisabled(getButton('Reintentar'))).toBe(false);
       expect(queryAllButtons(/^Solicitar/)).toHaveLength(0);
       expect(screenText()).not.toContain('1,885 CUP');
