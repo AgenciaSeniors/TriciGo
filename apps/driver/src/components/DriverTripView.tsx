@@ -273,13 +273,11 @@ export function useActiveTripMapData() {
   // the auto icon already conveys "I'm at the pickup", and showing the
   // green pickup circle on top would just hide the auto.
   void isOnTripPhase;
+  const pickupAt = usablePosition(activeTrip?.pickup_location?.latitude, activeTrip?.pickup_location?.longitude);
   const driverNearPickup =
     !!driverLocationMap &&
-    !!activeTrip?.pickup_location &&
-    haversineDistance(
-      { latitude: driverLocationMap.latitude, longitude: driverLocationMap.longitude },
-      { latitude: activeTrip.pickup_location.latitude, longitude: activeTrip.pickup_location.longitude },
-    ) < 30; // meters
+    !!pickupAt &&
+    haversineDistance(driverLocationMap, pickupAt) < 30; // meters
 
   return {
     pickupLocation: driverNearPickup ? null : (activeTrip?.pickup_location ?? null),
@@ -711,7 +709,8 @@ export function DriverTripView() {
   // canceling: it does not go through dismissFarPinPrompt, which logs
   // far_pin_override_canceled.
   const farPinOpen = !!farPinPrompt;
-  const farPinDropoff = activeTrip?.dropoff_location ?? null;
+  // Both ends have to be known: haversineDistance answers 0 to a missing number.
+  const farPinDropoff = usablePosition(activeTrip?.dropoff_location?.latitude, activeTrip?.dropoff_location?.longitude);
   const withinArrivalRadius =
     !!driverLocation &&
     !!farPinDropoff &&
