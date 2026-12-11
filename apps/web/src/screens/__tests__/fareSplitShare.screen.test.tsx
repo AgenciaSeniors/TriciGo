@@ -10,6 +10,7 @@ import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '
 import { tr } from '@tricigo/screen-test/i18n';
 import { formatTRC } from '@tricigo/utils';
 import { FareSplitCard } from '@/app/track/[id]/FareSplitCard';
+import { useRideSplits } from '@/app/track/[id]/useRideSplits';
 
 const RIDE_ID = '33333333-3333-4333-8333-333333333333';
 const USER_ID = '11111111-1111-4111-8111-111111111111';
@@ -21,6 +22,20 @@ const split = (id: string, accepted: boolean) => ({
 });
 
 let rows: ReturnType<typeof split>[] = [];
+
+/** The card as the ride page feeds it: the splits from useRideSplits. */
+function Card() {
+  const { splits, reload } = useRideSplits(RIDE_ID, { enabled: true, poll: true });
+  return (
+    <FareSplitCard
+      rideId={RIDE_ID}
+      userId={USER_ID}
+      estimatedFareTrc={3000}
+      splits={splits ?? []}
+      onSplitsChanged={reload}
+    />
+  );
+}
 
 beforeEach(() => {
   const backend = installFakeSupabase();
@@ -35,7 +50,7 @@ describe('the web split card says what the requester will pay', () => {
       split('a0000000-0000-4000-8000-00000000000a', true),
       split('b0000000-0000-4000-8000-00000000000b', false),
     ];
-    await renderScreen(() => <FareSplitCard rideId={RIDE_ID} userId={USER_ID} estimatedFareTrc={3000} />);
+    await renderScreen(Card);
     // 3000 − ROUND(3000 × 33.33 %) = 3000 − 1000.
     await waitFor(() => expect(screenText()).toContain(`Tu parte ~${formatTRC(2000)}`));
     expect(screenText()).toContain(tr('ride.split_pending_note', { ns: 'rider' }));
@@ -43,7 +58,7 @@ describe('the web split card says what the requester will pay', () => {
 
   it('everyone accepted: no note', async () => {
     rows = [split('a0000000-0000-4000-8000-00000000000a', true)];
-    await renderScreen(() => <FareSplitCard rideId={RIDE_ID} userId={USER_ID} estimatedFareTrc={3000} />);
+    await renderScreen(Card);
     await waitFor(() => expect(screenText()).toContain(`Tu parte ~${formatTRC(2000)}`));
     expect(screenText()).not.toContain(tr('ride.split_pending_note', { ns: 'rider' }));
   });

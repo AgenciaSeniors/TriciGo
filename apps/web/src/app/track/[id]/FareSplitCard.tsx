@@ -4,39 +4,28 @@
 // fare-split management for an active tricicoin ride. Lists participants,
 // invites by phone (findUserByPhone → createSplitInvite), and removes invites.
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState } from 'react';
 import { rideService, walletService } from '@tricigo/api';
 import { formatTRC, getErrorMessage, equalSplitSharePct, isChargedSplit, requesterShareTrc } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import type { RideSplit } from '@tricigo/types';
 
-const SPLITS_POLL_MS = 20_000;
-
 interface Props {
   rideId: string;
   userId: string;
   estimatedFareTrc: number;
+  /** The ride's splits, read by the page (useRideSplits): the payment line says the same part. */
+  splits: RideSplit[];
+  /** Read the splits again, after an invite is sent or withdrawn. */
+  onSplitsChanged: () => void;
 }
 
-export function FareSplitCard({ rideId, userId, estimatedFareTrc }: Props) {
+export function FareSplitCard({ rideId, userId, estimatedFareTrc, splits, onSplitsChanged }: Props) {
   const { t } = useTranslation('rider');
-  const [splits, setSplits] = useState<RideSplit[]>([]);
   const [phone, setPhone] = useState('');
   const [inviting, setInviting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const loadSplits = useCallback(() => {
-    // On a failed read keep the last list: blanking it would show the whole fare as yours.
-    rideService.getSplitsForRide(rideId).then(setSplits).catch(() => {});
-  }, [rideId]);
-
-  // Poll like SplitInviteBanner: an invitee who accepts or declines changes the
-  // list (a decline deletes their row) and this page has no realtime channel.
-  useEffect(() => {
-    loadSplits();
-    const id = setInterval(loadSplits, SPLITS_POLL_MS);
-    return () => clearInterval(id);
-  }, [loadSplits]);
+  const loadSplits = onSplitsChanged;
 
   // The fare minus every invitee's part, with the shares the server set (00613). TG-109: only
   // the invites the server charges (accepted), as the app says it; a pending one is paid by the

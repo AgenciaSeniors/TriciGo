@@ -8,8 +8,8 @@
 // ============================================================
 
 import type { ReactNode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { advance, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -98,6 +98,20 @@ beforeEach(() => {
   backend.onPath('/rest/v1/rpc/', () => json(null));
 });
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const splitRow = (accepted: boolean) => ({
+  id: '55555555-5555-4555-8555-555555555555',
+  ride_id: RIDE_ID,
+  user_id: '66666666-6666-4666-8666-666666666666',
+  share_pct: 50,
+  accepted_at: accepted ? new Date().toISOString() : null,
+  payment_status: 'pending',
+  created_at: new Date().toISOString(),
+});
+
 describe('web /track: the payment line (TG-109)', () => {
   it('a cash ride on the way: the method and "~", with the estimate note', async () => {
     await showRide();
@@ -171,8 +185,36 @@ describe('web /track: the payment line (TG-109)', () => {
     expect(line()?.textContent).toContain(rt('ride_payment.before_tricicoin', { amount: formatTRC(772) }));
   });
 
-  it('someone else looking at the ride sees no payment line', async () => {
-    await showRide({}, '77777777-7777-4777-8777-777777777777');
+  it('an invitee who accepts mid-step: the line and the split card say the same part', async () => {
+    // Fake timers that still run, so the page loads; the 20 s poll is then jumped over.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let accepted = false;
+    backend.onPath('/rest/v1/ride_splits', () => json([splitRow(accepted)]));
+    await showRide({ status: 'driver_en_route', payment_method: 'tricicoin', is_split: true });
+    await waitFor(() => expect(line()?.textContent).toContain(rt('ride_payment.before_tricicoin', { amount: formatTRC(1544) })));
+
+    accepted = true;
+    await advance(20_000);
+    await waitFor(() => expect(line()?.textContent).toContain(rt('ride_payment.before_tricicoin', { amount: formatTRC(772) })));
+    expect(screenText()).toContain(`Tu parte ~${formatTRC(772)}`);
+  }, 30000);
+
+  it('a first read of the splits that fails is retried, then the line shows', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let fail = true;
+    backend.onPath('/rest/v1/ride_splits', () =>
+      (fail ? json({ message: 'timeout' }, { status: 500 }) : json([splitRow(true)])));
+    await showRide({ status: 'completed', payment_method: 'tricicoin', is_split: true, final_fare_cup: 1544, final_fare_trc: 1544 });
     expect(line()).toBeNull();
+
+    fail = false;
+    await advance(20_000);
+    await waitFor(() => expect(line()).not.toBeNull());
+  }, 30000);
+
+  it('someone else looking at the ride sees no payment line and reads no splits', async () => {
+    await showRide({ payment_method: 'tricicoin', is_split: true }, '77777777-7777-4777-8777-777777777777');
+    expect(line()).toBeNull();
+    expect(backend.requests.some((r) => r.path.startsWith('/rest/v1/ride_splits'))).toBe(false);
   });
 });

@@ -8,7 +8,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { AppError, getSupabaseClient, rideService, deliveryService, nearbyService, trustedContactService, incidentService, notificationService } from '@tricigo/api';
 import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, shouldOfferMotoFallback, rideCharge } from '@tricigo/utils';
 import { finishCashFallbackApplies, riderExpectedFareText } from '@tricigo/utils';
-import type { RideSplit, RideWithDriver, RideStatus, Waypoint } from '@tricigo/types';
+import type { RideWithDriver, RideStatus, Waypoint } from '@tricigo/types';
 import { useDriverPosition } from '../../../hooks/useDriverPosition';
 import { useRiderLocationSharing } from '../../../hooks/useRiderLocationSharing';
 import { useSearchingRide } from '../../../hooks/useSearchingRide';
@@ -24,6 +24,7 @@ import { AddressAutocomplete } from '../../../components/AddressAutocomplete';
 import { TrackPanel } from '../TrackPanel';
 import { CancelRideDialog } from './CancelRideDialog';
 import { FareSplitCard } from './FareSplitCard';
+import { useRideSplits } from './useRideSplits';
 import { RidePaymentLine } from './RidePaymentLine';
 import { SupportHelpCard } from './SupportHelpCard';
 import { FareRaiseCard } from './FareRaiseCard';
@@ -196,9 +197,6 @@ export default function TrackRidePage() {
     const id = setInterval(() => setNowMs(Date.now()), 5_000);
     return () => clearInterval(id);
   }, [searchingMoto]);
-  // The ride's fare splits, for the payment line: with invitees the rider pays their own
-  // part (TG-109). null until read; a split ride shows no line without them.
-  const [splits, setSplits] = useState<RideSplit[] | null>(null);
   const [deliveryDetails, setDeliveryDetails] = useState<{
     recipient_name?: string; recipient_phone?: string; package_description?: string;
     package_category?: string; estimated_weight_kg?: number; client_accompanies?: boolean;
@@ -604,16 +602,17 @@ export default function TrackRidePage() {
     return () => clearInterval(interval);
   }, [ride?.status, ride?.pickup_location]);
 
-  // Re-read on every status change: an invitee can accept until the pickup, and the closed
-  // ride charges each accepted part.
-  useEffect(() => {
-    if (!ride?.is_split) return;
-    let cancelled = false;
-    rideService.getSplitsForRide(rideId)
-      .then((rows) => { if (!cancelled) setSplits(rows); })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [ride?.is_split, ride?.status, rideId]);
+  // The ride's fare splits, one list for the split card and the payment line (TG-109): only
+  // for the ride's rider, read on each status change and every 20 s while the ride is on (an
+  // invitee can answer at any step). null until a read answers.
+  const splitsTerminal = !ride || ['completed', 'canceled', 'disputed'].includes(ride.status);
+  const isRideRider = !!userId && !!ride && userId === ride.customer_id;
+  const { splits, reload: reloadSplits } = useRideSplits(rideId, {
+    enabled: isRideRider && (!!ride?.is_split
+      || (!splitsTerminal && ride?.status !== 'searching' && ride?.payment_method === 'tricicoin')),
+    poll: !splitsTerminal,
+    refreshKey: ride?.status,
+  });
 
   useEffect(() => {
     if (!ride || ride.ride_mode !== 'cargo') return;
@@ -809,7 +808,7 @@ export default function TrackRidePage() {
   const charge = rideCharge(ride);
   // The payment line is the rider's; on a split ride it waits for the splits, or it would
   // show the whole fare as the rider's part.
-  const showPaymentLine = userId === ride.customer_id && (!ride.is_split || splits !== null);
+  const showPaymentLine = isRideRider && (!ride.is_split || splits !== null);
 
   const pickupLat = typeof ride.pickup_location === 'object' ? ride.pickup_location.latitude : 0;
   const pickupLng = typeof ride.pickup_location === 'object' ? ride.pickup_location.longitude : 0;
@@ -1172,7 +1171,13 @@ export default function TrackRidePage() {
               activo (parity con FareSplitSheet). Sólo para el dueño del viaje, y
               cuando ya hay conductor (I25). */}
           {!isTerminal && ride.status !== 'searching' && ride.payment_method === 'tricicoin' && userId === ride.customer_id && (
-            <FareSplitCard rideId={ride.id} userId={userId} estimatedFareTrc={ride.estimated_fare_trc ?? 0} />
+            <FareSplitCard
+              rideId={ride.id}
+              userId={userId}
+              estimatedFareTrc={ride.estimated_fare_trc ?? 0}
+              splits={splits ?? []}
+              onSplitsChanged={reloadSplits}
+            />
           )}
 
           {/* Recordatorio de calificación — aparece 5 min después de completar
