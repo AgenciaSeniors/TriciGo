@@ -123,3 +123,23 @@ export function scheduledRideMayMove(ride: ScheduledRideLike, nowMs: number): bo
   if (isScheduledRideLive(ride)) return true;
   return isWaitingForItsTime(ride) && !!ride.scheduled_at && Date.parse(ride.scheduled_at) - nowMs <= EARLIEST_SEARCH_MS;
 }
+
+/** The fields that say when the rider starts to wait for the driver. */
+export interface WaitStartRideLike {
+  driver_arrived_at?: string | null;
+  is_scheduled?: boolean | null;
+  scheduled_at?: string | null;
+}
+
+/**
+ * When the rider starts to wait for the driver, as the server counts it (_ride_wait_starts_at, 00740):
+ * the waiting charge and the verified no-show count from here. A scheduled ride opens its search 20
+ * minutes early, and a driver who arrives before the agreed hour does not start the wait: it starts at
+ * the later of the arrival and the hour. Any other ride: the arrival. Null without a valid arrival.
+ */
+export function waitStartsAt(ride: WaitStartRideLike): string | null {
+  const arrived = ride.driver_arrived_at ?? null;
+  if (!arrived || !Number.isFinite(Date.parse(arrived))) return null;
+  const hour = ride.is_scheduled && ride.scheduled_at ? Date.parse(ride.scheduled_at) : Number.NaN;
+  return Number.isFinite(hour) && hour > Date.parse(arrived) ? (ride.scheduled_at as string) : arrived;
+}

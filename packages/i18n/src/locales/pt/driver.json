@@ -318,6 +318,7 @@
     "hide_preferences": "Ocultar preferências",
     "waiting_passenger": "Aguardando",
     "wait_free": "Grátis",
+    "wait_starts_at": "A espera conta a partir das {{time}}",
     "wait_charging": "Cobrando",
     "view_full_route": "Ver rota completa",
     "hide_route": "Ocultar rota",

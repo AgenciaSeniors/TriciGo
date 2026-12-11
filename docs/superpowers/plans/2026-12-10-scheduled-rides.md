@@ -114,17 +114,18 @@ then 79 to 314 CUP per minute, at most 20), and a ride could be canceled as a no
 driver can accept or arrive before it, and payments do not change. The rider waits after the hour, and an untaken ride
 is canceled 10 minutes later, as today.
 
-**The early search needs its own migration, 00740, if Eduardo wants it (recommended).** It raises the lead to 20 and, in
-the same transaction, makes both count from the later of the arrival and the agreed hour. Without an arrival they stay
-empty, and rides asked for now do not change.
+**The early search is its own migration, 00740 (Eduardo said yes on 2026-12-11, and kept the limits of 30 minutes and 7
+days).** It raises the lead to 20, only if it is still 0, and in the same transaction makes both count from the later of
+the arrival and the agreed hour (`_ride_wait_starts_at`). Without an arrival they stay empty, and rides asked for now do
+not change.
 
 - Server: the three callers of `_wait_charge_for` (`calculate_wait_charge`, `_active_ride_charge_preview`,
   `admin_advance_active_ride`), which stays a pure function, and the verified no-show of `_driver_cancellation_assess`.
-  That one comes from 00726, so 00740 needs it applied and stops without it. 00726 itself is not edited.
-- Driver app: `WaitTimer` and `noShowButtonVisible` take the later of the two times. An installed app keeps showing
-  the button early until it updates; the charge is right from the first day, because the server computes it.
-
-It changes what people pay, so it is not coded before his yes.
+  That one comes from 00726, so 00740 needs it applied and stops without it; it also moves the moment that verdict
+  changes (`changes_at`), which the cancel sheet asks again at. 00726 itself is not edited.
+- Driver app: `WaitTimer` and `noShowButtonVisible` take `waitStartsAt` (`@tricigo/utils`), the same rule. Before the
+  hour the timer stays at 00:00 and says from when it counts, on the server's clock. An installed app keeps showing the
+  button early until it updates; the charge is right from the first day, because the server computes it.
 
 ## Rehearsal
 
@@ -138,7 +139,7 @@ support list and the support page give the same wait), the second application, u
 - Cancellations: automatic (the new notice, not the generic one), by support with the default reason and with a
   written one (the generic push, once), and by the rider (as today).
 - The lead ships as 0: no offer one minute before the hour, and the opening at the hour. The other cases run with 20.
-- 00740, if it is made: arrival 20 minutes early and pickup at the hour, no charge; pickup 10 minutes after the hour, 5
+- `supabase/tests/00740/`: arrival 20 minutes early and pickup at the hour, no charge; pickup 10 minutes after the hour, 5
   billable minutes; arrival after the hour and a ride asked for now, as today; a no-show 5 minutes after an early
   arrival is not verified, and 5 minutes after the hour it is.
 

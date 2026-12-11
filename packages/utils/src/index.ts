@@ -229,8 +229,9 @@ export {
   isScheduledRideLive,
   scheduledRideMayMove,
   SCHEDULED_DETAIL_REFRESH_MS,
+  waitStartsAt,
 } from './scheduleRide';
-export type { ScheduleProblem, ScheduledRideLike } from './scheduleRide';
+export type { ScheduleProblem, ScheduledRideLike, WaitStartRideLike } from './scheduleRide';
 export {
   SEARCH_TYPICAL_WAIT_S,
   SEARCH_LONG_WAIT_S,

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   defaultScheduleAt, formatScheduledAt, isScheduledRideLive, isWaitingForItsTime, scheduledRideMayMove, scheduleFromField, scheduleFromPicker, scheduleLimits,
   scheduleProblem, scheduleToField, scheduleToPicker, SCHEDULE_MAX_ADVANCE_DAYS, SCHEDULE_MIN_ADVANCE_MIN, SCHEDULE_PROBLEM_TEXT,
+  waitStartsAt,
 } from '../scheduleRide';
 
 const NOW = Date.parse('2026-12-10T15:02:30Z'); // 11:02 in Cuba
@@ -92,5 +93,22 @@ describe('isWaitingForItsTime', () => {
     expect(scheduledRideMayMove(inMinutes(-5), NOW)).toBe(true);
     expect(scheduledRideMayMove({ ...inMinutes(180), status: 'accepted' }, NOW)).toBe(true);
     expect(scheduledRideMayMove({ ...inMinutes(-5), status: 'canceled' }, NOW)).toBe(false);
+  });
+});
+
+describe('when the rider starts to wait (00740)', () => {
+  const hour = '2026-12-10T15:30:00Z';
+  it('a driver early for a scheduled ride: from the agreed hour', () => {
+    expect(waitStartsAt({ driver_arrived_at: '2026-12-10T15:12:00Z', is_scheduled: true, scheduled_at: hour })).toBe(hour);
+  });
+  it('a driver after the hour, or a ride asked for now: from the arrival', () => {
+    expect(waitStartsAt({ driver_arrived_at: '2026-12-10T15:41:00Z', is_scheduled: true, scheduled_at: hour })).toBe('2026-12-10T15:41:00Z');
+    expect(waitStartsAt({ driver_arrived_at: '2026-12-10T15:12:00Z', is_scheduled: false, scheduled_at: hour })).toBe('2026-12-10T15:12:00Z');
+    expect(waitStartsAt({ driver_arrived_at: '2026-12-10T15:12:00Z', is_scheduled: true, scheduled_at: null })).toBe('2026-12-10T15:12:00Z');
+  });
+  it('without a valid arrival there is no wait; a broken hour falls back to the arrival', () => {
+    expect(waitStartsAt({ driver_arrived_at: null, is_scheduled: true, scheduled_at: hour })).toBeNull();
+    expect(waitStartsAt({ driver_arrived_at: 'not a date', is_scheduled: true, scheduled_at: hour })).toBeNull();
+    expect(waitStartsAt({ driver_arrived_at: '2026-12-10T15:12:00Z', is_scheduled: true, scheduled_at: 'not a date' })).toBe('2026-12-10T15:12:00Z');
   });
 });
