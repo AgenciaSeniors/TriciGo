@@ -26,6 +26,8 @@ const db = vi.hoisted(() => ({
   rpcs: [] as string[],
   // Id the account lookup answers; null keeps the lookup failing (503).
   lookupId: null as string | null,
+  // No account has the number; createUser answers this id for the new one.
+  newId: null as string | null,
   // What public.users answers for password_set_at, or a rejected read.
   mark: { data: null as unknown, error: null as unknown },
   markThrows: false,
@@ -61,10 +63,11 @@ const auth = vi.hoisted(() => {
         error: null,
       }),
     ),
-    signInWithPassword: vi.fn(async () => ({ data: { session: session(db.lookupId) }, error: null })),
+    createUser: vi.fn(async (_attrs: Record<string, unknown>) => ({ data: { user: { id: db.newId } }, error: null })),
+    signInWithPassword: vi.fn(async () => ({ data: { session: session(db.lookupId ?? db.newId) }, error: null })),
     updateUserById: vi.fn(async () => ({ data: {}, error: null })),
     generateLink: vi.fn(async () => ({ data: { properties: { hashed_token: 'h' } }, error: null })),
-    verifyOtp: vi.fn(async () => ({ data: { session: session(db.lookupId) }, error: null })),
+    verifyOtp: vi.fn(async () => ({ data: { session: session(db.lookupId ?? db.newId) }, error: null })),
   };
 });
 
@@ -73,7 +76,7 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
     rpc: async (fn: string) => {
       db.rpcs.push(fn);
       if (fn === 'verify_cuba_otp') return db.verify;
-      if (fn === 'lookup_auth_user_by_contact' && db.lookupId) return { data: db.lookupId, error: null };
+      if (fn === 'lookup_auth_user_by_contact' && (db.lookupId || db.newId)) return { data: db.lookupId, error: null };
       return { data: null, error: { message: 'lookup down' } };
     },
     from: (table: string) => {
@@ -101,6 +104,7 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
       signInWithPassword: auth.signInWithPassword,
       verifyOtp: auth.verifyOtp,
       admin: {
+        createUser: auth.createUser,
         getUserById: auth.getUserById,
         updateUserById: auth.updateUserById,
         generateLink: auth.generateLink,
@@ -139,6 +143,7 @@ beforeEach(() => {
   db.recentlyVerified = false;
   db.rpcs = [];
   db.lookupId = null;
+  db.newId = null;
   db.mark = { data: { password_set_at: null }, error: null };
   db.markThrows = false;
   db.usersSelect = [];
@@ -168,6 +173,21 @@ const verify = (phone = PHONE, code = '123456') =>
       body: JSON.stringify({ phone, code }),
     }),
   );
+
+// The account deletion page says it (account_delete.what_deletes_1): the number is
+// free after a deletion, and signing up with it again starts a new account.
+describe('verify-otp with a number that has no account', () => {
+  it('creates a new account for it and signs in to that one', async () => {
+    buckets();
+    db.verify = { data: { ok: true }, error: null };
+    db.newId = '99999999-8888-4777-8666-555555555555';
+    const res = await verify();
+    expect(res.status).toBe(200);
+    expect(auth.createUser).toHaveBeenCalledTimes(1);
+    expect(auth.createUser.mock.calls[0]![0]).toMatchObject({ phone: PHONE, phone_confirm: true });
+    expect(await res.json()).toMatchObject({ session: { user: { id: db.newId } } });
+  });
+});
 
 describe('verify-otp daily budget of failed codes per number', () => {
   it('takes a token from the shared budget of 20 before checking the code', async () => {

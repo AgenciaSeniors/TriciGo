@@ -30,7 +30,6 @@ import { RideMapView } from '@/components/RideMapView';
 import { TripActionBar } from '@/components/TripActionBar';
 import { useDriverPositionWithCache } from '@/hooks/useDriverPosition';
 import { useUnreadChatCount } from '@/hooks/useUnreadChatCount';
-import { formatTimeAgo } from '@tricigo/utils/offlineLabels';
 import { useRoutePolyline } from '@/hooks/useRoutePolyline';
 import { useDriverToPickupRoute, useLiveDriverRoute } from '@/hooks/useDriverToPickupRoute';
 import { useETA } from '@/hooks/useETA';
@@ -1352,14 +1351,12 @@ export function RideActiveView() {
             </View>
           );
         }
+        // Read by the phone under a minute ago when this renders: past that, the stale banner above takes over.
         if (driverPosState.isCached && driverPosState.cachedAt) {
           return (
             <View className="items-center mt-1">
               <Text variant="caption" color="secondary" className="opacity-60">
-                {t('ride.last_seen', {
-                  time: formatTimeAgo(driverPosState.cachedAt),
-                  defaultValue: 'Visto hace {{time}}',
-                })}
+                {t('ride.last_seen', { defaultValue: 'Visto hace un momento' })}
               </Text>
             </View>
           );
