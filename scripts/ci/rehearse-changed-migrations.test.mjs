@@ -95,16 +95,19 @@ test('--head must be the checked-out commit, because the runners run from the wo
 
 // The real runners with a stand-in psql (PGBIN), so their exit codes are checked without a server.
 // A call that runs tests.sql exits with FAKE_RC, after letting the first FAKE_PASS_FIRST such calls
-// through. Every other call succeeds and prints nothing.
+// through. Every other call succeeds and prints nothing, except a count of pg_locks, which reads 1:
+// 00743 waits for another session to hold a lock before its L checks, and would stop with exit 2.
 const fake = mkdtempSync(join(tmpdir(), 'fake-psql-'));
 after(() => rmSync(fake, { recursive: true, force: true }));
 writeFileSync(
   join(fake, 'psql'),
   `#!/usr/bin/env bash
 for a in "$@"; do
-  case "$a" in */tests.sql)
-    echo x >> "$FAKE_CALLS"
-    [ "$(wc -l < "$FAKE_CALLS")" -le "$FAKE_PASS_FIRST" ] || exit "$FAKE_RC" ;;
+  case "$a" in
+    */tests.sql)
+      echo x >> "$FAKE_CALLS"
+      [ "$(wc -l < "$FAKE_CALLS")" -le "$FAKE_PASS_FIRST" ] || exit "$FAKE_RC" ;;
+    *"FROM pg_locks"*) echo 1 ;;
   esac
 done
 `,
@@ -120,7 +123,7 @@ const realRunner = (folder, target, { rc, passFirst = 0 }) => {
   return { ...r, calls: readFileSync(calls, 'utf8').split('\n').length - 1 };
 };
 // The template and the runners copied from it that tell a lost connection from a failed check.
-const RUNNERS = ['_template', '00693', '00694', '00695', '00696', '00698', '00699', '00702'];
+const RUNNERS = ['_template', '00693', '00694', '00695', '00696', '00698', '00699', '00702', '00743'];
 
 for (const folder of RUNNERS) {
   test(`${folder}/run.sh: only an error raised by tests.sql is a FAIL`, () => {
@@ -143,7 +146,7 @@ for (const folder of RUNNERS) {
   });
 }
 
-for (const folder of ['00698', '00699', '00702']) {
+for (const folder of ['00698', '00699', '00702', '00743']) {
   test(`${folder}/run.sh: the same rule on the second run of tests.sql, after the CRLF copy`, () => {
     const file = readdirSync(join(ROOT, 'supabase/migrations')).find((f) => f.startsWith(`${folder}_`));
     const migration = join(ROOT, 'supabase/migrations', file);
