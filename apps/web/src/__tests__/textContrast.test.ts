@@ -266,51 +266,75 @@ function mediaApplies(text: string, env: Env): boolean {
 
 const unmatchable = new Set<string>();
 
+interface StyleRule {
+  /** The @media conditions the rule sits in, outermost first. */
+  media: string[];
+  /** Its selectors without pseudo-elements, the state pseudo-classes mapped to `data-state-*`. */
+  selectors: Array<{ marked: string; spec: number }>;
+  declarations: Record<string, { value: string; important: boolean }>;
+}
+
+let STYLE_RULES: StyleRule[] | undefined;
+
+/** The style rules of globals.css in source order, parsed once by jsdom. */
+function styleRules(): StyleRule[] {
+  if (STYLE_RULES) return STYLE_RULES;
+  const style = document.createElement('style');
+  style.textContent = CSS;
+  document.head.appendChild(style);
+  const out: StyleRule[] = [];
+  const walk = (list: CSSRule[], media: string[]) => {
+    for (const rule of list) {
+      if (rule instanceof CSSMediaRule) walk([...rule.cssRules], [...media, rule.media.mediaText]);
+      if (!(rule instanceof CSSStyleRule)) continue;
+      const declarations: StyleRule['declarations'] = {};
+      for (let i = 0; i < rule.style.length; i++) {
+        const prop = rule.style[i]!;
+        declarations[prop] = { value: rule.style.getPropertyValue(prop).trim(), important: !!rule.style.getPropertyPriority(prop) };
+      }
+      const selectors = splitSelectors(rule.selectorText)
+        .filter((selector) => !PSEUDO_ELEMENT.test(selector))
+        .map((selector) => ({
+          marked: selector.replace(STATE_PSEUDO, (_m, state: string) => `[data-state-${state}]`),
+          spec: specificity(selector),
+        }));
+      out.push({ media, selectors, declarations });
+    }
+  };
+  walk([...style.sheet!.cssRules], []);
+  style.remove();
+  STYLE_RULES = out;
+  return out;
+}
+
 /**
  * The value of the winning declaration of any of `props` for `el`, as globals.css
  * cascades it. A state pseudo-class matches through the `data-state-*` marks of mount().
  */
 function cascaded(el: Element, props: string[], env: Env): string | undefined {
-  const style = document.createElement('style');
-  style.textContent = CSS;
-  document.head.appendChild(style);
-  const rules = [...style.sheet!.cssRules];
-  style.remove();
-
   let best: { value: string; important: number; spec: number; order: number } | undefined;
-  let order = 0;
-  const walk = (list: CSSRule[]) => {
-    for (const rule of list) {
-      if (rule instanceof CSSMediaRule) {
-        if (mediaApplies(rule.media.mediaText, env)) walk([...rule.cssRules]);
-        continue;
-      }
-      if (!(rule instanceof CSSStyleRule)) continue;
-      order++;
-      let spec = -1;
-      for (const selector of splitSelectors(rule.selectorText)) {
-        if (PSEUDO_ELEMENT.test(selector)) continue;
-        const marked = selector.replace(STATE_PSEUDO, (_m, state: string) => `[data-state-${state}]`);
-        try {
-          if (el.matches(marked)) spec = Math.max(spec, specificity(selector));
-        } catch {
-          unmatchable.add(selector);
-        }
-      }
-      if (spec < 0) continue;
-      for (const prop of props) {
-        const value = rule.style.getPropertyValue(prop).trim();
-        if (!value) continue;
-        const important = rule.style.getPropertyPriority(prop) ? 1 : 0;
-        const wins =
-          !best ||
-          important > best.important ||
-          (important === best.important && (spec > best.spec || (spec === best.spec && order >= best.order)));
-        if (wins) best = { value, important, spec, order };
+  styleRules().forEach((rule, order) => {
+    if (!rule.media.every((text) => mediaApplies(text, env))) return;
+    let spec = -1;
+    for (const { marked, spec: s } of rule.selectors) {
+      try {
+        if (el.matches(marked)) spec = Math.max(spec, s);
+      } catch {
+        unmatchable.add(marked);
       }
     }
-  };
-  walk(rules);
+    if (spec < 0) return;
+    for (const prop of props) {
+      const declaration = rule.declarations[prop];
+      if (!declaration?.value) continue;
+      const important = declaration.important ? 1 : 0;
+      const wins =
+        !best ||
+        important > best.important ||
+        (important === best.important && (spec > best.spec || (spec === best.spec && order >= best.order)));
+      if (wins) best = { value: declaration.value, important, spec, order };
+    }
+  });
   return best?.value;
 }
 
@@ -384,7 +408,9 @@ describe('the text on an orange fill keeps its color in every state (TG-57)', ()
     }
     expect(failures).toEqual([]);
     expect([...unmatchable]).toEqual([]);
-  });
+    // About 100 ms here, the first one parsing globals.css; the CI runs the web's 80 test files
+    // at once, and 5 s was not enough there for the first version, which parsed it 40 times.
+  }, 20_000);
 
   it('a tab that is not active still turns orange on hover', () => {
     for (const env of ENVS) {
