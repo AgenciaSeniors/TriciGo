@@ -7,7 +7,9 @@
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flush, getButton, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
-import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { panelHome } from '@tricigo/utils/adminPanelAccess';
+import { clearPasswordRecovery, watchPasswordRecovery } from '@/lib/passwordRecovery';
 import { tr } from '@tricigo/screen-test/i18n';
 
 const nav = vi.hoisted(() => ({
@@ -68,9 +70,37 @@ beforeEach(() => {
   backend.client.auth.signInWithOAuth = oauth as unknown as typeof backend.client.auth.signInWithOAuth;
   nav.params = new URLSearchParams();
   nav.route = {};
+  nav.replace.mockReset();
+  clearPasswordRecovery();
+  window.sessionStorage.clear();
 });
 
+/** The account's own users row, as the entry pages read it (role, is_active). */
+function accountRow(role: string, isActive = true) {
+  backend.onPath('/rest/v1/users', (req) => restRowsResponse(req, [{ role, is_active: isActive }]));
+}
+
+function hasPasswordUpdate(): boolean {
+  return backend.requests.some((r) => r.method === 'PUT' && r.path.startsWith('/auth/v1/user'));
+}
+
 describe('/forgot-password', () => {
+  it('an account of the panel goes to its home', async () => {
+    await backend.signIn({ id: 'u-9', email: 'jefa@example.com' });
+    accountRow('operator');
+    await renderScreen(ForgotPasswordPage);
+    await waitFor(() => expect(nav.replace).toHaveBeenCalledWith(panelHome('operator')));
+    expect(document.getElementById('email')).toBeNull();
+  });
+
+  it('a signed-in account without a panel role keeps the form', async () => {
+    await backend.signIn({ id: 'u-3', email: 'otra@example.com' });
+    accountRow('customer');
+    await renderScreen(ForgotPasswordPage);
+    await waitFor(() => getField(a('forgot_password.email_placeholder')));
+    expect(nav.replace).not.toHaveBeenCalled();
+  });
+
   it('fills the address from the browser and shows a fictitious example', async () => {
     await renderScreen(ForgotPasswordPage);
     const email = getField(a('forgot_password.email_placeholder'));
@@ -111,10 +141,23 @@ describe('/forgot-password', () => {
 });
 
 describe('/reset-password', () => {
-  async function signedIn() {
-    await backend.signIn({ id: 'u-1', email: 'persona@example.com' });
+  /** A normal session: the panel left open, not a reset link. */
+  async function signedIn(email = 'persona@example.com') {
+    await backend.signIn({ id: 'u-1', email });
     backend.onPath('/rest/v1/users', () => json([{ id: 'u-1' }]));
     backend.onPath('/auth/v1/logout', () => new Response(null, { status: 204 }));
+  }
+
+  /**
+   * The session a reset link opened. auth-js fires PASSWORD_RECOVERY while the shared
+   * client starts, before the page exists: createBrowserClient's listener is what keeps it.
+   */
+  async function signedInFromResetLink() {
+    watchPasswordRecovery(backend.client);
+    await signedIn();
+    const { data } = await backend.client.auth.getSession();
+    await (backend.client.auth as unknown as { _notifyAllSubscribers: (e: string, s: unknown) => Promise<void> })
+      ._notifyAllSubscribers('PASSWORD_RECOVERY', data.session);
   }
 
   async function fill(password: string, repeat = password) {
@@ -145,7 +188,7 @@ describe('/reset-password', () => {
   });
 
   it('a password that misses a rule is not sent', async () => {
-    await signedIn();
+    await signedInFromResetLink();
     await renderScreen(ResetPasswordPage);
     await flush();
     await fill('corta');
@@ -158,7 +201,7 @@ describe('/reset-password', () => {
     ['weak password', () => json({ code: 422, error_code: 'weak_password', msg: 'Password is known to be weak', weak_password: { reasons: ['pwned'] } }, { status: 422 }), 'auth_errors.weak_password'],
     ['an unknown answer', () => gotrueError(400, 'brand_new_code', 'Something new happened'), 'auth_errors.password_update_failed'],
   ])('%s: Spanish text, never the raw one', async (_name, answer, key) => {
-    await signedIn();
+    await signedInFromResetLink();
     backend.onPath('/auth/v1/user', (req) =>
       req.method === 'PUT'
         ? answer()
@@ -174,22 +217,92 @@ describe('/reset-password', () => {
   });
 
   it('saved: signs out everywhere and offers the login', async () => {
-    await signedIn();
+    await signedInFromResetLink();
     await renderScreen(ResetPasswordPage);
     await flush();
     await fill('Una-Clave-Larga-1');
     await waitFor(() => expect(document.querySelector('h1')?.textContent).toBe(a('reset_password.success_title')));
+    expect(hasPasswordUpdate()).toBe(true);
     expect(backend.requests.some((r) => r.path.startsWith('/auth/v1/logout') && r.path.includes('scope=global'))).toBe(true);
+  });
+
+  it('a session that did not come from a reset link cannot change the password', async () => {
+    await signedIn();
+    await renderScreen(ResetPasswordPage);
+    await waitFor(() => expect(document.querySelector('h1')?.textContent).toBe(a('reset_password.needs_link_title')));
+    expect(document.getElementById('newPassword')).toBeNull();
+    expect(screenText()).toContain(a('reset_password.needs_link', { email: 'persona@example.com' }));
+    expect(hasPasswordUpdate()).toBe(false);
+  });
+
+  it('a normal session gets a link to its own address instead', async () => {
+    let body: unknown = null;
+    backend.onPath('/auth/v1/recover', (req) => {
+      body = req.body;
+      return json({});
+    });
+    await signedIn();
+    await renderScreen(ResetPasswordPage);
+    await waitFor(() => getButton(a('reset_password.send_link')));
+    await press(getButton(a('reset_password.send_link')));
+    await waitFor(() => expect(screenText()).toContain(a('reset_password.link_sent', { email: 'persona@example.com' })));
+    expect(JSON.stringify(body)).toContain('persona@example.com');
+    expect(hasPasswordUpdate()).toBe(false);
+  });
+
+  it('a phone account (no real address) is told how, with no link to send', async () => {
+    await signedIn('phone_5355550100@tricigo.app');
+    await renderScreen(ResetPasswordPage);
+    await waitFor(() => expect(screenText()).toContain(a('reset_password.needs_link_no_email')));
+    expect(Array.from(document.querySelectorAll('button')).some((b) => b.textContent === a('reset_password.send_link'))).toBe(false);
+  });
+
+  it('the reset link of an earlier session does not open a later one', async () => {
+    await signedInFromResetLink();
+    await signedIn();
+    await renderScreen(ResetPasswordPage);
+    await waitFor(() => expect(document.querySelector('h1')?.textContent).toBe(a('reset_password.needs_link_title')));
+    expect(hasPasswordUpdate()).toBe(false);
   });
 });
 
 describe('/sin-acceso', () => {
+  it('an account of the panel goes to its home, not to "no access"', async () => {
+    await backend.signIn({ id: 'u-9', email: 'jefa@example.com' });
+    accountRow('super_admin');
+    nav.params = new URLSearchParams('reason=none');
+    await renderScreen(NoAccessPage);
+    await waitFor(() => expect(nav.replace).toHaveBeenCalledWith(panelHome('super_admin')));
+    expect(screenText()).not.toContain(a('no_access.title'));
+  });
+
+  it('a blocked account of the panel still reads its message', async () => {
+    await backend.signIn({ id: 'u-9', email: 'jefa@example.com' });
+    accountRow('admin', false);
+    nav.params = new URLSearchParams('reason=blocked');
+    await renderScreen(NoAccessPage);
+    await waitFor(() => expect(screenText()).toContain(a('no_access.blocked')));
+    expect(nav.replace).not.toHaveBeenCalled();
+  });
+
+  it('an account without a role is told it can also enter with a code from the invitation', async () => {
+    await backend.signIn({ id: 'u-3', email: 'otra@example.com' });
+    accountRow('customer');
+    nav.params = new URLSearchParams('reason=wrong_account&email=l%E2%80%A6%40gmail.com');
+    await renderScreen(NoAccessPage);
+    await waitFor(() => expect(document.querySelector('h1')?.textContent).toBe(a('no_access.title')));
+    const message = a('no_access.wrong_account', { invited: 'l…@gmail.com', account: 'otra@example.com' });
+    expect(screenText()).toContain(message);
+    expect(message).toContain('código');
+    expect(nav.replace).not.toHaveBeenCalled();
+  });
+
   it('a Google error is shown in Spanish, and Google opens once', async () => {
     backend.onPath('/auth/v1/logout', () => new Response(null, { status: 204 }));
     let answer: (v: unknown) => void = () => {};
     oauth.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
     await renderScreen(NoAccessPage);
-    expect(document.querySelector('h1')?.textContent).toBe(a('no_access.title'));
+    await waitFor(() => expect(document.querySelector('h1')?.textContent).toBe(a('no_access.title')));
 
     const google = getButton(a('no_access.other_google'));
     google.click();
@@ -217,6 +330,33 @@ describe('/invitacion/[token]', () => {
     backend.onPath('/rest/v1/rpc/get_team_invitation', () =>
       json({ status: 'pending', role: 'marketing', inviter_name: 'Ana P.', email_masked: 'l…@gmail.com', expires_at: '2026-12-31T12:00:00Z' }),
     );
+  });
+
+  it.each([
+    ['not_found', 'invitation.not_found'],
+    ['expired', 'invitation.expired'],
+    ['canceled', 'invitation.canceled'],
+    ['accepted', 'invitation.accepted'],
+  ])('an invitation %s offers to sign in', async (status, key) => {
+    backend.onPath('/rest/v1/rpc/get_team_invitation', () => json({ status }));
+    await renderScreen(InvitationPage);
+    await waitFor(() => expect(screenText()).toContain(a(key)));
+    const links = Array.from(document.querySelectorAll('a')).map((l) => [l.textContent, l.getAttribute('href')]);
+    expect(links).toContainEqual([a('invitation.go_login'), '/login']);
+    expect(links.some(([text]) => text === a('invitation.go_panel'))).toBe(false);
+  });
+
+  it('a link that is not a token offers to sign in, and the panel to an account of it', async () => {
+    nav.route = { token: 'no-es-un-token' };
+    await backend.signIn({ id: 'u-9', email: 'jefa@example.com' });
+    accountRow('marketing');
+    await renderScreen(InvitationPage);
+    await waitFor(() =>
+      expect(Array.from(document.querySelectorAll('a')).some((l) => l.textContent === a('invitation.go_panel'))).toBe(true),
+    );
+    const links = Array.from(document.querySelectorAll('a')).map((l) => [l.textContent, l.getAttribute('href')]);
+    expect(links).toContainEqual([a('invitation.go_panel'), panelHome('marketing')]);
+    expect(links).toContainEqual([a('invitation.go_login'), '/login']);
   });
 
   it('Google first, then the code option, and a Google error in Spanish', async () => {

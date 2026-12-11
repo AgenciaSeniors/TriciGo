@@ -234,7 +234,7 @@ export default function TeamPage() {
           {t('team.title', { defaultValue: 'Equipo' })}
         </h1>
         <p className="mt-0.5 text-[12.5px] text-ink-muted">
-          {t('team.description', { defaultValue: 'Quién entra al panel y con qué rol. La invitación llega por correo y la persona entra con la cuenta de Google de esa dirección.' })}
+          {t('team.description', { defaultValue: 'Quién entra al panel y con qué rol. La invitación llega por correo, y desde su enlace la persona entra con la cuenta de Google de esa dirección o con un código que le mandamos a ella.' })}
         </p>
       </div>
 
