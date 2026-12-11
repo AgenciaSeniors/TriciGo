@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { isChargedSplit, ridePaymentPhase, ridePaymentView } from '../ridePayment';
+import { isChargedSplit } from '../fareSplit';
+import { ridePaymentPhase, ridePaymentTexts, ridePaymentView, shownRidePaymentKind } from '../ridePayment';
+import { formatCUP, formatTRC } from '../currency';
 
 const base = {
   status: 'in_progress',
@@ -103,5 +105,46 @@ describe('isChargedSplit', () => {
     expect(isChargedSplit({ accepted_at: '2026-12-01T10:00:00Z', payment_status: 'pending' })).toBe(true);
     expect(isChargedSplit({ accepted_at: null, payment_status: 'paid' })).toBe(true);
     expect(isChargedSplit({ accepted_at: null, payment_status: 'pending' })).toBe(false);
+  });
+});
+
+describe('ridePaymentTexts (the line the app and the web say)', () => {
+  const view = (ride: Record<string, unknown>) => ridePaymentView({ ...base, ...ride })!;
+
+  it('on the way: the method with "~" and the estimate note', () => {
+    expect(ridePaymentTexts(view({}), false)).toEqual({
+      main: { key: 'ride_payment.before_cash', values: { amount: formatCUP(1544) } },
+      notes: [{ key: 'ride_payment.note_estimate' }],
+    });
+  });
+
+  it('at the destination a passenger is told what to hand over; a delivery is not', () => {
+    const arrived = view({ status: 'arrived_at_destination' });
+    expect(ridePaymentTexts(arrived, false).main.key).toBe('ride_payment.arrived_cash');
+    expect(ridePaymentTexts(arrived, false).notes).toEqual([{ key: 'ride_payment.note_estimate_end' }]);
+    expect(ridePaymentTexts(arrived, true).main.key).toBe('ride_payment.before_cash');
+  });
+
+  it('a mixed ride at the destination: the cash, then what the balance pays', () => {
+    const texts = ridePaymentTexts(view({ status: 'arrived_at_destination', payment_method: 'mixed', wallet_ratio: 0.5 }), false);
+    expect(texts.main).toEqual({ key: 'ride_payment.arrived_mixed', values: { cash: formatCUP(772), wallet: formatTRC(772) } });
+    expect(texts.notes.map((n) => n.key)).toEqual([
+      'ride_payment.note_mixed_wallet',
+      'ride_payment.note_wallet_short',
+      'ride_payment.note_estimate_end',
+    ]);
+  });
+
+  it('a closed cash ride with a tip from the balance: no "~", the tip apart', () => {
+    const texts = ridePaymentTexts(view({ status: 'completed', final_fare_cup: 1544, final_fare_trc: 1544, tip_amount: 100 }), false);
+    expect(texts).toEqual({
+      main: { key: 'ride_payment.closed_cash', values: { amount: formatCUP(1544) } },
+      notes: [{ key: 'ride_payment.note_tip_wallet', values: { amount: formatTRC(100) } }],
+    });
+  });
+
+  it('a mixed ride with nothing on one side reads as the other method', () => {
+    expect(shownRidePaymentKind(view({ payment_method: 'mixed', wallet_ratio: 1 }))).toBe('tricicoin');
+    expect(shownRidePaymentKind(view({ payment_method: 'mixed', wallet_ratio: 0 }))).toBe('cash');
   });
 });

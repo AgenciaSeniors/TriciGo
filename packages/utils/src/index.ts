@@ -10,6 +10,7 @@ export * from './navigation';
 export * from './fareCalculator';
 export * from './farePresentation';
 export * from './discountCover';
+export * from './ridePayment';
 export * from './ledger';
 export * from './signupPromo';
 export { initAnalytics, trackEvent, identifyUser, resetAnalytics } from './analytics';

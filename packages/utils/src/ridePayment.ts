@@ -18,17 +18,19 @@
 //     rest goes to cash (00637), and an unanswered "Ya terminé" can be charged
 //     in cash (00697).
 // So every figure before completion is an estimate, and the screens say so.
+//
+// The rider app (RidePaymentLine) and the web ride page say it with the same
+// rule and the same texts (`rider:ride_payment.*`).
 // ============================================================
 
+import { completedSplitBreakdown, isChargedSplit, splitAmountTrc } from './fareSplit';
 import {
-  completedSplitBreakdown,
-  isChargedSplit,
   riderChargedTotal,
   riderChargedTotalTrc,
   riderExpectedFareCup,
   riderExpectedFareTrc,
-  splitAmountTrc,
-} from '@tricigo/utils';
+} from './farePresentation';
+import { formatCUP, formatTRC } from './currency';
 
 /** Where the ride is, for the payment line: before the destination, at it, or closed. */
 export type RidePaymentPhase = 'before' | 'arrived' | 'closed';
@@ -103,9 +105,6 @@ function whole(n: number | null | undefined): number {
   return Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
 }
 
-// isChargedSplit lives in @tricigo/utils (fareSplit.ts): the web says "Tu parte" with it too.
-export { isChargedSplit };
-
 /**
  * What the rider pays for this ride, how, and whether it is final, or null when
  * the line has nothing true to say (a canceled ride, an unknown method, no fare).
@@ -171,4 +170,60 @@ export function ridePaymentView(
     ? splits.filter(isChargedSplit).reduce((sum, s) => sum + splitAmountTrc(whole(fareTrc), s.share_pct), 0)
     : 0;
   return view('tricicoin', 0, Math.max(whole(fareTrc) - invitees, 0));
+}
+
+/** One sentence of the payment line: a `rider` namespace key and its values. */
+export interface RidePaymentText {
+  key: string;
+  values?: Record<string, string>;
+}
+
+/** A mixed ride with nothing on one side reads as the other method. */
+export function shownRidePaymentKind(view: RidePaymentView): RidePaymentKind {
+  if (view.kind !== 'mixed') return view.kind;
+  if (view.cashCup === 0) return 'tricicoin';
+  if (view.walletTrc === 0) return 'cash';
+  return 'mixed';
+}
+
+/**
+ * What the line says: one main sentence and its notes, as `rider` keys (TG-109).
+ *
+ * Before completion every figure carries "~" and a note that it is an estimate.
+ * At the destination a passenger ride says what to hand over ("Paga ~1,544 CUP
+ * en efectivo"); a delivery keeps the neutral wording, because its sender is
+ * usually not in the car. Once closed the line says only what the server
+ * recorded: the amount and the method, never that the cash changed hands.
+ */
+export function ridePaymentTexts(
+  view: RidePaymentView,
+  isDelivery: boolean,
+): { main: RidePaymentText; notes: RidePaymentText[] } {
+  const kind = shownRidePaymentKind(view);
+  const cash = formatCUP(view.cashCup);
+  const wallet = formatTRC(view.walletTrc);
+  const amount = kind === 'cash' ? cash : kind === 'tricicoin' ? wallet : formatCUP(view.companyCup);
+  const values: Record<string, string> = kind === 'mixed' ? { cash, wallet } : { amount };
+
+  if (view.fixed) {
+    const notes: RidePaymentText[] = view.tipTrc > 0
+      ? [{ key: 'ride_payment.note_tip_wallet', values: { amount: formatTRC(view.tipTrc) } }]
+      : [];
+    return { main: { key: `ride_payment.closed_${kind}`, values }, notes };
+  }
+
+  const imperative = view.phase !== 'before' && !isDelivery;
+  const main: RidePaymentText = { key: `ride_payment.${imperative ? 'arrived' : 'before'}_${kind}`, values };
+  const notes: RidePaymentText[] = [];
+  if (imperative && kind === 'mixed') notes.push({ key: 'ride_payment.note_mixed_wallet', values: { wallet } });
+  if (kind === 'tricicoin' || kind === 'mixed') notes.push({ key: 'ride_payment.note_wallet_short' });
+  notes.push({
+    key:
+      view.phase === 'before'
+        ? 'ride_payment.note_estimate'
+        : view.phase === 'arrived'
+          ? 'ride_payment.note_estimate_end'
+          : 'ride_payment.note_estimate_closed',
+  });
+  return { main, notes };
 }
