@@ -65,7 +65,8 @@ EXCEPTION WHEN OTHERS THEN
   RETURN SQLSTATE;
 END
 $f$;
--- The same without a relationship: the installed apps send null, and the column is NOT NULL.
+-- The same without a relationship: the installed apps send null, and the column is NOT NULL (00742
+-- stores an empty one).
 CREATE OR REPLACE FUNCTION pg_temp.add_without_relationship(p_n text, p_name text, p_phone text) RETURNS text LANGUAGE plpgsql AS $f$
 BEGIN
   PERFORM set_config('request.jwt.claim.sub', pg_temp.person(p_n)::text, true);
@@ -129,8 +130,128 @@ SELECT pg_temp.expect('A8 an app cannot skip the rule of the one being edited', 
   SELECT pg_temp.save_profile('23', '{"name": "Nueva", "phone": "+5355550239"}') || ' ' || pg_temp.contacts('23')), 'saved Caro +5355550232 share emergency');
 
 SELECT pg_temp.expect('A9 without a relationship the first request saves', pg_temp.save_profile('28', '{"name": "Gil", "phone": "+5355550281", "relationship": ""}'), 'saved');
-SELECT pg_temp.expect('A9 the second one fails, as always', pg_temp.add_without_relationship('28', 'Gil', '+5355550281'), '23502');
+SELECT pg_temp.expect('A9 the second one, with its null relationship, gets the error the app ignores', pg_temp.add_without_relationship('28', 'Gil', '+5355550281'), '23505');
 SELECT pg_temp.expect('A9 and the contact is there for the SOS', pg_temp.contacts('28'), 'Gil +5355550281 emergency');
+
+-- ── B: the whole save of that screen, as the installed app makes it (1.8.1:
+-- apps/client/app/profile/emergency-contact.tsx and trustedContactService.addContact): first the
+-- profile; then, when the screen opened with no emergency contact in the list, addContact, which
+-- counts the person's contacts and stops at 5 before its insert (MAX_CONTACTS, "Maximum contacts
+-- reached") and sends a null relationship when it was left empty. The screen ignores only the
+-- duplicate error (23505). screen_save returns what the person reads: 'saved' or 'failed <why>'.
+INSERT INTO public.users (id) SELECT pg_temp.person(n::text) FROM generate_series(30, 39) n;
+
+CREATE OR REPLACE FUNCTION pg_temp.app_add(p_n text, p_name text, p_phone text, p_relationship text, p_emergency boolean)
+RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE
+  v_count bigint;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', pg_temp.person(p_n)::text, true);
+  SET LOCAL ROLE authenticated;
+  SELECT count(*) INTO v_count FROM public.trusted_contacts WHERE user_id = pg_temp.person(p_n);
+  IF v_count >= 5 THEN
+    RESET ROLE;
+    RETURN 'MAX_CONTACTS';
+  END IF;
+  INSERT INTO public.trusted_contacts (user_id, name, phone, relationship, auto_share, is_emergency)
+  VALUES (pg_temp.person(p_n), p_name, p_phone, nullif(p_relationship, ''), true, p_emergency);
+  RESET ROLE;
+  RETURN 'saved';
+EXCEPTION WHEN OTHERS THEN
+  RESET ROLE;
+  RETURN SQLSTATE;
+END
+$f$;
+-- p_loaded: the phone of the emergency contact the screen loaded when it opened (null: none). A
+-- retry is the same screen, so it keeps what it loaded before the first try.
+CREATE OR REPLACE FUNCTION pg_temp.screen_save(p_n text, p_loaded text, p_contact jsonb) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE
+  v_result text := pg_temp.save_profile(p_n, p_contact);
+BEGIN
+  IF v_result = 'saved' THEN
+    IF p_loaded IS NOT NULL THEN
+      v_result := pg_temp.edit_contact(p_n, p_loaded, p_contact->>'name', p_contact->>'phone');
+    ELSE
+      v_result := pg_temp.app_add(p_n, p_contact->>'name', p_contact->>'phone', coalesce(p_contact->>'relationship', ''), true);
+      IF v_result = '23505' THEN
+        v_result := 'saved';
+      END IF;
+    END IF;
+  END IF;
+  RETURN CASE WHEN v_result = 'saved' THEN 'saved' ELSE 'failed ' || v_result END;
+END
+$f$;
+-- p_count contacts that are neither emergency contacts nor get the ride SMS; the first one has the
+-- phone p_first when it is given.
+CREATE OR REPLACE FUNCTION pg_temp.seed(p_n text, p_count int, p_first text DEFAULT NULL) RETURNS void LANGUAGE sql AS $f$
+  INSERT INTO public.trusted_contacts (user_id, name, phone, auto_share, is_emergency)
+  SELECT pg_temp.person(p_n), 'K' || i, CASE WHEN i = 1 AND p_first IS NOT NULL THEN p_first ELSE '+53555' || p_n || lpad(i::text, 3, '0') END, false, false
+  FROM generate_series(1, p_count) i
+$f$;
+CREATE OR REPLACE FUNCTION pg_temp.how_many(p_n text, p_phone text DEFAULT NULL) RETURNS text LANGUAGE sql AS $f$
+  SELECT count(*)::text FROM public.trusted_contacts WHERE user_id = pg_temp.person(p_n) AND (p_phone IS NULL OR phone = p_phone)
+$f$;
+CREATE OR REPLACE FUNCTION pg_temp.contact(p_n text, p_phone text) RETURNS text LANGUAGE sql AS $f$
+  SELECT concat_ws(' ', name, phone, quote_literal(relationship), CASE WHEN auto_share THEN 'share' END, CASE WHEN is_emergency THEN 'emergency' END)
+  FROM public.trusted_contacts WHERE user_id = pg_temp.person(p_n) AND phone = p_phone
+$f$;
+
+-- The fifth contact (R1-01 of the review of #1442): with 4, a copy would be the fifth, and the app
+-- would count 5 before its insert.
+SELECT pg_temp.seed('30', 4);
+SELECT pg_temp.expect('B1 with 4 contacts the save of the first emergency contact says saved',
+  pg_temp.screen_save('30', NULL, '{"name": "Ana", "phone": "+5355550300", "relationship": "Tía"}'), 'saved');
+SELECT pg_temp.expect('B1 and adds one contact, by the app''s own insert', pg_temp.how_many('30') || ' ' || pg_temp.contact('30', '+5355550300'),
+  '5 Ana +5355550300 ''Tía'' share emergency');
+
+-- With 4, the first request reached the server and its answer was lost: the app said it failed,
+-- and the person saves again from the same screen.
+SELECT pg_temp.seed('31', 4);
+SELECT pg_temp.expect('B2 the first try: the profile', pg_temp.save_profile('31', '{"name": "Bea", "phone": "+5355550310", "relationship": "Prima"}'), 'saved');
+SELECT pg_temp.expect('B2 the retry says saved',
+  pg_temp.screen_save('31', NULL, '{"name": "Bea", "phone": "+5355550310", "relationship": "Prima"}'), 'saved');
+SELECT pg_temp.expect('B2 with one contact more, not two', pg_temp.how_many('31') || ' ' || pg_temp.how_many('31', '+5355550310'), '5 1');
+
+SELECT pg_temp.seed('32', 3);
+SELECT pg_temp.expect('B3 with 3 contacts it says saved',
+  pg_temp.screen_save('32', NULL, '{"name": "Cira", "phone": "+5355550320", "relationship": "Abuela"}'), 'saved');
+SELECT pg_temp.expect('B3 and the copy is the one contact added: SOS yes, ride SMS no', pg_temp.how_many('32') || ' ' || pg_temp.contact('32', '+5355550320'),
+  '4 Cira +5355550320 ''Abuela'' emergency');
+
+-- With 3, the profile reached the server and the second request was lost.
+SELECT pg_temp.seed('33', 3);
+SELECT pg_temp.expect('B4 the first try: the profile', pg_temp.save_profile('33', '{"name": "Dora", "phone": "+5355550330", "relationship": "Madre"}'), 'saved');
+SELECT pg_temp.expect('B4 the retry says saved',
+  pg_temp.screen_save('33', NULL, '{"name": "Dora", "phone": "+5355550330", "relationship": "Madre"}'), 'saved');
+SELECT pg_temp.expect('B4 with one contact more, not two', pg_temp.how_many('33') || ' ' || pg_temp.how_many('33', '+5355550330'), '4 1');
+
+SELECT pg_temp.seed('34', 4);
+SELECT pg_temp.expect('B5 with 4 contacts and no relationship it says saved',
+  pg_temp.screen_save('34', NULL, '{"name": "Elio", "phone": "+5355550340", "relationship": ""}'), 'saved');
+SELECT pg_temp.expect('B5 with an empty relationship', pg_temp.how_many('34') || ' ' || pg_temp.contact('34', '+5355550340'),
+  '5 Elio +5355550340 '''' share emergency');
+
+SELECT pg_temp.expect('B6 with no contacts and no relationship it says saved',
+  pg_temp.screen_save('35', NULL, '{"name": "Fela", "phone": "+5355550350", "relationship": ""}'), 'saved');
+SELECT pg_temp.expect('B6 one contact', pg_temp.how_many('35') || ' ' || pg_temp.contact('35', '+5355550350'), '1 Fela +5355550350 '''' emergency');
+
+-- The phone is already in the list.
+SELECT pg_temp.seed('36', 4, '+5355550360');
+SELECT pg_temp.expect('B7 with 4 contacts, one of them, it says saved',
+  pg_temp.screen_save('36', NULL, '{"name": "Gema", "phone": "+5355550360", "relationship": "Amiga"}'), 'saved');
+SELECT pg_temp.expect('B7 and marks that one', pg_temp.how_many('36') || ' ' || pg_temp.contact('36', '+5355550360'), '4 K1 +5355550360 '''' emergency');
+SELECT pg_temp.seed('37', 5, '+5355550370');
+SELECT pg_temp.expect('B8 with a full list, one of them: the app counts 5 before its insert and says it failed',
+  pg_temp.screen_save('37', NULL, '{"name": "Hilda", "phone": "+5355550370", "relationship": "Amiga"}'), 'failed MAX_CONTACTS');
+SELECT pg_temp.expect('B8 but the SOS reaches that one', pg_temp.how_many('37') || ' ' || pg_temp.contact('37', '+5355550370'), '5 K1 +5355550370 '''' emergency');
+SELECT pg_temp.seed('38', 5);
+SELECT pg_temp.expect('B9 with a full list and a new phone it says it failed',
+  pg_temp.screen_save('38', NULL, '{"name": "Ines", "phone": "+5355550380", "relationship": "Tía"}'), 'failed MAX_CONTACTS');
+SELECT pg_temp.expect('B9 and adds nobody', pg_temp.how_many('38') || ' ' || pg_temp.how_many('38', '+5355550380'), '5 0');
+
+-- The list of contacts of the installed apps (AddContactSheet), with the relationship left empty.
+SELECT pg_temp.expect('B10 a contact without a relationship is saved', pg_temp.app_add('39', 'Ivo', '+5355550390', '', false), 'saved');
+SELECT pg_temp.expect('B10 with an empty one', pg_temp.contact('39', '+5355550390'), 'Ivo +5355550390 '''' share');
 
 -- ── S: the SOS ──
 INSERT INTO public.incident_reports (type, reported_by) VALUES ('sos', pg_temp.person('1')), ('sos', pg_temp.person('22'));
@@ -152,6 +273,13 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('public.tg_customer_profiles_emergency_contact()')
                  AND 'lock_timeout=2s' = ANY (proconfig)) THEN
     INSERT INTO rehearsal._t_fail VALUES ('G3 a wait on a lock cannot outlast the handler', NULL);
+  END IF;
+  IF to_regprocedure('public.tg_trusted_contacts_relationship_default()') IS NULL THEN
+    INSERT INTO rehearsal._t_fail VALUES ('G4 the function of the empty relationship exists', NULL);
+  ELSIF has_function_privilege('anon', 'public.tg_trusted_contacts_relationship_default()', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.tg_trusted_contacts_relationship_default()', 'EXECUTE')
+     OR (SELECT prosecdef FROM pg_proc WHERE oid = 'public.tg_trusted_contacts_relationship_default()'::regprocedure) THEN
+    INSERT INTO rehearsal._t_fail VALUES ('G4 no client runs it, and it has no rights of its own', NULL);
   END IF;
 END
 $t$;

@@ -14,9 +14,17 @@
 -- 1. A trigger does that part in the same transaction as the jsonb, for the apps that still have the
 --    screen (1.8.1 and older). The app's second request then finds it done: its insert gets 23505,
 --    which it ignores.
--- 2. The contacts already saved go through the same trigger once. Read in production on 2026-12-10:
---    1 of 1100 profiles has one, and it is already an emergency contact in trusted_contacts, so this
---    changes no row there.
+--    Except with 4 contacts or more. That request (trustedContactService.addContact) counts the
+--    person's contacts before its insert and stops at 5 with "Maximum contacts reached", which the
+--    screen shows as a failure: a contact added here as the fifth was saved, and the app said it was
+--    not. With 4 the trigger leaves the contact to that insert, as before 00742 (so it gets the
+--    auto_share on that the app sends); with 5 there is room for nobody.
+-- 2. A contact saved without a relationship gets an empty one. The installed apps send null when it
+--    is left empty and the column is NOT NULL: the insert failed (23502), so this screen said the
+--    save failed and the list of contacts never added the contact.
+-- 3. The contacts already saved go through the trigger of point 1 once. Read in production on
+--    2026-12-10: 1 of 1100 profiles has one, and it is already an emergency contact in
+--    trusted_contacts, so this changes no row there.
 --
 -- A contact added here has is_emergency on and auto_share off: the SOS reaches them, and the SMS of
 -- each ride do not, because nobody asked for those on that screen. A contact that was already in the
@@ -64,6 +72,12 @@ BEGIN
     RETURN NEW;
   END IF;
 
+  -- The app's next request counts the person's contacts before its insert and stops at 5 (point 1
+  -- above): with 4, a row added here would make it say the save failed, so that insert adds it.
+  IF NOT v_moving AND (SELECT count(*) FROM trusted_contacts WHERE user_id = NEW.user_id) >= 4 THEN
+    RETURN NEW;
+  END IF;
+
   INSERT INTO trusted_contacts (user_id, name, phone, relationship, auto_share, is_emergency)
   VALUES (
     NEW.user_id,
@@ -98,6 +112,27 @@ CREATE OR REPLACE TRIGGER trg_customer_profiles_emergency_contact
 AFTER INSERT OR UPDATE OF emergency_contact ON public.customer_profiles
 FOR EACH ROW WHEN (NEW.emergency_contact IS NOT NULL)
 EXECUTE FUNCTION public.tg_customer_profiles_emergency_contact();
+
+-- Point 2. A BEFORE trigger runs before the NOT NULL check, so the null never reaches it.
+CREATE OR REPLACE FUNCTION public.tg_trusted_contacts_relationship_default()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog
+AS $function$
+BEGIN
+  NEW.relationship := coalesce(NEW.relationship, '');
+  RETURN NEW;
+END
+$function$;
+
+REVOKE ALL ON FUNCTION public.tg_trusted_contacts_relationship_default() FROM PUBLIC, anon, authenticated;
+
+COMMENT ON FUNCTION public.tg_trusted_contacts_relationship_default() IS
+  '00742: the installed apps (1.8.1 or older) send a null relationship when it is left empty; it is saved empty instead of failing the insert (23502).';
+
+CREATE OR REPLACE TRIGGER trg_trusted_contacts_relationship_default
+BEFORE INSERT OR UPDATE OF relationship ON public.trusted_contacts
+FOR EACH ROW EXECUTE FUNCTION public.tg_trusted_contacts_relationship_default();
 
 -- The contacts already saved. The limit of 5 is off for these rows only: someone with 5 trusted
 -- contacts and another emergency contact ends with 6, and loses nobody.
