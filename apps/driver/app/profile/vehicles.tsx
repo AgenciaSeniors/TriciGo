@@ -184,6 +184,12 @@ export default function VehiclesScreen() {
               <Text variant="caption" color="secondary" className="text-center mt-2">
                 {t('vehicles.limit_reached', { max: MAX_VEHICLES_PER_DRIVER, defaultValue: 'Puedes tener hasta {{max}} vehículos.' })}
               </Text>
+            ) : driverStatus === 'suspended' ? (
+              // The server refuses it (vehicle_add_while_suspended). A suspended driver reaches this
+              // screen only while he finishes a trip; the layout sends him to the suspended screen.
+              <Text variant="caption" color="secondary" className="text-center mt-2">
+                {t('vehicles.add_suspended', { defaultValue: 'Tu cuenta está suspendida: para agregar un vehículo, escribe a soporte.' })}
+              </Text>
             ) : null}
           </>
         )}

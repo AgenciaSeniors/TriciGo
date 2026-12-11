@@ -311,3 +311,6 @@ PR 2, work id `multi-vehicle-2-apps`, on top of PR 1.
   - The home reads "Trabajas con" again once he is online: the server lets him change vehicle only offline.
   - Tests in `workVehicle.test.ts` and `lateTripResults.screen.test.tsx`; each protection was removed on its own and a test failed.
   - The PR has no `Cross-review:` line until a third round (`--rodada-extra`), which Eduardo decides.
+- **Second review (2026-12-11), work id `multi-vehicle-2-apps-v2`, round 1: BLOQUEADO**, one blocker.
+  - **R1.** A suspended driver cannot add a vehicle, and Task 5, Step 2 said he could. The plan sentence was wrong: the server refuses it on purpose (`vehicle_add_while_suspended`, T3h, approved with PR 1), the known limits above say so, and the app sends a suspended driver to the suspended-account screen (he reaches "Mis vehículos" only while he finishes a trip). Fixed the sentence, and the list now says why instead of hiding the button in silence: "Tu cuenta está suspendida: para agregar un vehículo, escribe a soporte." A screen test fails without it.
+  - CI's review-map test also asked to classify `apps/driver/src/services/workVehicle.ts`: it went into dispatch, next to `openTrip.ts` and `pendingTripStep.ts`.

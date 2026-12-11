@@ -1334,6 +1334,7 @@
     "title": "My vehicles",
     "add": "Add vehicle",
     "limit_reached": "You can have up to {{max}} vehicles.",
+    "add_suspended": "Your account is suspended: to add a vehicle, write to support.",
     "chosen": "You work with this one",
     "choose": "Work with this one",
     "choose_offline_hint": "Go offline to change vehicles.",

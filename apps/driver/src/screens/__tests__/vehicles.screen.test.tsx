@@ -179,6 +179,16 @@ describe('Mis vehículos', () => {
     expect(screenText()).toContain(tr('vehicles.limit_reached', { ns: 'driver', max: 3 }));
   });
 
+  it('does not offer "Agregar vehículo" to a suspended driver, and says why', async () => {
+    // The server refuses it (vehicle_add_while_suspended, T3h of 00745).
+    signInAs('suspended');
+    await renderScreen(VehiclesScreen);
+    await waitFor(() => expect(screenText()).toContain('Auto · P372819'));
+
+    expect(queryAllButtons(tr('vehicles.add', { ns: 'driver' }))).toHaveLength(0);
+    expect(screenText()).toContain(tr('vehicles.add_suspended', { ns: 'driver' }));
+  });
+
   it('offers "Agregar vehículo" below three', async () => {
     await renderScreen(VehiclesScreen);
     await waitFor(() => expect(screenText()).toContain('Auto · P372819'));

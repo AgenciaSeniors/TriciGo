@@ -1334,6 +1334,7 @@
     "title": "Mis vehículos",
     "add": "Agregar vehículo",
     "limit_reached": "Puedes tener hasta {{max}} vehículos.",
+    "add_suspended": "Tu cuenta está suspendida: para agregar un vehículo, escribe a soporte.",
     "chosen": "Trabajas con este",
     "choose": "Trabajar con este",
     "choose_offline_hint": "Desconéctate para cambiar de vehículo.",
