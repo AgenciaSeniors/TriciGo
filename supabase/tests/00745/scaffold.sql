@@ -1121,7 +1121,8 @@ INSERT INTO public.users (id, role, full_name, phone) VALUES
   ('a0000000-0000-4000-8000-000000000018', 'driver', 'Duarte Relleno', '+5350000018'),
   ('a0000000-0000-4000-8000-000000000019', 'customer', 'Dana Sin Vehiculo', '+5350000019'),
   ('a0000000-0000-4000-8000-000000000020', 'driver', 'Doris Otra', '+5350000020'),
-  ('a0000000-0000-4000-8000-000000000021', 'operator', 'Olga Operadora Conductora', '+5350000021');
+  ('a0000000-0000-4000-8000-000000000021', 'operator', 'Olga Operadora Conductora', '+5350000021'),
+  ('a0000000-0000-4000-8000-000000000022', 'driver', 'Pía Piloto', '+5350000022');
 
 INSERT INTO public.driver_profiles (id, user_id, status, approved_at) VALUES
   ('b0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000011', 'approved', now() - interval '60 days'),
@@ -1134,7 +1135,8 @@ INSERT INTO public.driver_profiles (id, user_id, status, approved_at) VALUES
   ('b0000000-0000-4000-8000-000000000008', 'a0000000-0000-4000-8000-000000000018', 'approved', now() - interval '10 days'),
   ('b0000000-0000-4000-8000-000000000009', 'a0000000-0000-4000-8000-000000000019', 'pending_verification', NULL),
   ('b0000000-0000-4000-8000-000000000010', 'a0000000-0000-4000-8000-000000000020', 'approved', now() - interval '5 days'),
-  ('b0000000-0000-4000-8000-000000000011', 'a0000000-0000-4000-8000-000000000021', 'approved', now() - interval '5 days');
+  ('b0000000-0000-4000-8000-000000000011', 'a0000000-0000-4000-8000-000000000021', 'approved', now() - interval '5 days'),
+  ('b0000000-0000-4000-8000-000000000012', 'a0000000-0000-4000-8000-000000000022', 'approved', now() - interval '5 days');
 
 INSERT INTO public.vehicles (id, driver_id, type, plate_number, is_active, created_at, updated_at) VALUES
   -- Daniel: his moto, and the moto of a redone onboarding (inactive).
@@ -1156,7 +1158,11 @@ INSERT INTO public.vehicles (id, driver_id, type, plate_number, is_active, creat
   -- Doris: a moto.
   ('c0000000-0000-4000-8000-000000000010', 'b0000000-0000-4000-8000-000000000010', 'moto', 'B246813', true, now() - interval '5 days', now() - interval '5 days'),
   -- Olga (an operator who also drives): a moto.
-  ('c0000000-0000-4000-8000-000000000011', 'b0000000-0000-4000-8000-000000000011', 'moto', 'O135792', true, now() - interval '5 days', now() - interval '5 days');
+  ('c0000000-0000-4000-8000-000000000011', 'b0000000-0000-4000-8000-000000000011', 'moto', 'O135792', true, now() - interval '5 days', now() - interval '5 days'),
+  -- Pía, a Moto Deportiva pilot from before 00745: a Confort (00679 checked the moto only when she
+  -- became a pilot). She is offline.
+  ('c0000000-0000-4000-8000-000000000012', 'b0000000-0000-4000-8000-000000000012', 'confort', 'C778899', true, now() - interval '5 days', now() - interval '5 days');
+INSERT INTO public.moto_deportiva_pilots (driver_profile_id) VALUES ('b0000000-0000-4000-8000-000000000012');
 
 INSERT INTO public.driver_documents (id, driver_id, document_type, storage_path, mime_type) VALUES
   ('e0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000001', 'vehicle_photo', 'driver-docs/b0000000-0000-4000-8000-000000000001/vehicle_photo/1.jpg', 'image/jpeg'),

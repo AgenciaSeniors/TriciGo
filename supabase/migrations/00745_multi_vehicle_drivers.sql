@@ -38,7 +38,8 @@
 --    the chosen vehicle of an online driver obeys the one-account rule (vehicle_in_use_elsewhere,
 --    for every writer); a registration before approval takes the
 --    vehicle documents the app uploaded before it; a plate that another account has (plate_key)
---    notifies that account (push and inbox, once per plate, registering account and day).
+--    notifies that account (push and inbox, once per plate, registering account and day); an
+--    online Moto Deportiva pilot works with a moto (pilot_needs_moto, for every writer).
 -- 6. tg_driver_documents_vehicle: the vehicle of a registration, a vehicle photo or an operating
 --    license (apps before 00745 do not send it); a new document for a rejected vehicle sends it back
 --    to review.
@@ -46,7 +47,9 @@
 -- 8. Going online (patch of tg_driver_profiles_protect_admin_fields, md5 eb950c28...): the chosen
 --    vehicle is approved, and a vehicle with a confirmed real plate is online in one account at a
 --    time (_vehicle_online_check and _plate_online_elsewhere: an advisory lock per plate,
---    _vehicle_plate_lock, which a confirmation takes too).
+--    _vehicle_plate_lock, which a confirmation takes too); a Moto Deportiva pilot goes online only
+--    with a moto, and becomes a pilot only with a moto chosen or nothing chosen
+--    (moto_deportiva_pilots_need_moto). A pilot online with another vehicle refuses the migration.
 -- 9. _reclaim_released_ride (patch, md5 638c9028...): a released ride comes back only with a vehicle
 --    that serves it.
 -- 10. RPCs: set_current_vehicle and remove_my_vehicle (the driver); ops_review_vehicle and
@@ -633,6 +636,22 @@ BEGIN
   END IF;
   SELECT dp.status::text INTO v_status FROM driver_profiles dp WHERE dp.id = NEW.driver_id;
 
+  -- (0) An online Moto Deportiva pilot works with a moto, whoever writes: he gets only Moto
+  -- Deportiva offers, which go only to motos (00679), and the service would show him available. The
+  -- app cannot change the chosen vehicle online; an admin's write can, whatever it changes (a new
+  -- vehicle, another one chosen, a change of type, a vehicle moved into his account), so this looks
+  -- at the row as it ends up. The profile of NEW.driver_id is locked already (the vehicle guard locks
+  -- it for every writer, and the 00745 functions that write with app.vehicles_internal lock it
+  -- themselves), so going online and becoming a pilot run before or after this write, and this reads
+  -- what they committed.
+  IF NEW.is_active AND NEW.type::text <> 'moto'
+     AND EXISTS (SELECT 1 FROM driver_profiles dp WHERE dp.id = NEW.driver_id AND dp.is_online)
+     AND EXISTS (SELECT 1 FROM moto_deportiva_pilots WHERE driver_profile_id = NEW.driver_id) THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001',
+      MESSAGE = 'Como piloto de Moto Deportiva solo puedes trabajar con una moto.',
+      DETAIL = 'pilot_needs_moto';
+  END IF;
+
   -- (1) The vehicle an approved driver works with is approved, whoever writes. Dispatch
   -- reads "the active vehicle" of approved drivers: this keeps a vehicle in review or rejected out
   -- of it. Not for a suspended driver: one suspended during a 00650 re-review works with a vehicle
@@ -760,11 +779,12 @@ DECLARE
   v_vehicle uuid;
   v_review text;
   v_key text;
+  v_type text;
 BEGIN
   -- 00745: called by tg_driver_profiles_protect_admin_fields when a driver goes online, whoever
-  -- writes (admins and the 00540 auto-restore included). The 00491 gate above it already refused a
-  -- driver without a chosen vehicle.
-  SELECT v.id, v.review_status, v.plate_key INTO v_vehicle, v_review, v_key
+  -- writes (admins and the 00540 auto-restore included), with his profile locked by that update. The
+  -- 00491 gate above it already refused a driver without a chosen vehicle.
+  SELECT v.id, v.review_status, v.plate_key, v.type::text INTO v_vehicle, v_review, v_key, v_type
     FROM vehicles v WHERE v.driver_id = p_driver_id AND v.is_active;
   IF v_vehicle IS NULL THEN
     RETURN;
@@ -773,6 +793,14 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE = 'P0001',
       MESSAGE = 'El vehículo con el que trabajas todavía no está aprobado.',
       DETAIL = 'vehicle_not_approved';
+  END IF;
+  -- A Moto Deportiva pilot goes online only with a moto: with another vehicle nobody could reach him
+  -- (00679), while the service would show him available. A pilot can arrive here with another
+  -- vehicle chosen from before this migration, or after an admin's write while he was offline.
+  IF v_type <> 'moto' AND EXISTS (SELECT 1 FROM moto_deportiva_pilots WHERE driver_profile_id = p_driver_id) THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001',
+      MESSAGE = 'Como piloto de Moto Deportiva solo puedes trabajar con una moto: elige una en «Mis vehículos».',
+      DETAIL = 'pilot_needs_moto';
   END IF;
   -- One account online per confirmed plate (no plate, or one not confirmed: nothing tells two
   -- registrations apart).
@@ -784,6 +812,31 @@ BEGIN
 END
 $fn$;
 REVOKE ALL ON FUNCTION public._vehicle_online_check(uuid) FROM PUBLIC, anon, authenticated;
+
+-- A driver becomes a Moto Deportiva pilot with a moto chosen, or with nothing chosen (he cannot go
+-- online without one), whoever adds him: admin_add_moto_deportiva_pilot (00679) checks it too, but
+-- without a lock.
+CREATE OR REPLACE FUNCTION public.tg_moto_deportiva_pilots_need_moto()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public', 'pg_catalog'
+AS $fn$
+BEGIN
+  -- 00745: his profile first. Choosing a vehicle (set_current_vehicle), going online and every
+  -- vehicle write (the vehicle guard) take it too, so they run one after the other and the check
+  -- below reads what the other one committed.
+  PERFORM 1 FROM driver_profiles WHERE id = NEW.driver_profile_id FOR UPDATE;
+  IF EXISTS (SELECT 1 FROM vehicles v WHERE v.driver_id = NEW.driver_profile_id
+             AND v.is_active AND v.type::text <> 'moto') THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001',
+      MESSAGE = 'Ese conductor trabaja con un vehículo que no es una moto: un piloto de Moto Deportiva solo trabaja con una moto.',
+      DETAIL = 'pilot_needs_moto';
+  END IF;
+  RETURN NEW;
+END
+$fn$;
+REVOKE ALL ON FUNCTION public.tg_moto_deportiva_pilots_need_moto() FROM PUBLIC, anon, authenticated;
 
 SELECT pg_temp.patch_00745(
   'public.tg_driver_profiles_protect_admin_fields()'::regprocedure,
@@ -1233,6 +1286,9 @@ CREATE OR REPLACE TRIGGER driver_profiles_approve_vehicle
   AFTER UPDATE OF status ON public.driver_profiles
   FOR EACH ROW WHEN (NEW.status = 'approved' AND OLD.status IS DISTINCT FROM 'approved')
   EXECUTE FUNCTION public.tg_driver_profiles_approve_vehicle();
+CREATE OR REPLACE TRIGGER moto_deportiva_pilots_need_moto
+  BEFORE INSERT OR UPDATE OF driver_profile_id ON public.moto_deportiva_pilots
+  FOR EACH ROW EXECUTE FUNCTION public.tg_moto_deportiva_pilots_need_moto();
 
 -- 16. Pasted from Windows (CRLF), the new bodies would carry \r: recreate them without it.
 DO $fix$
@@ -1247,7 +1303,8 @@ BEGIN
     'public._vehicle_online_check(uuid)', 'public.set_current_vehicle(uuid)', 'public.remove_my_vehicle(uuid)',
     'public.ops_review_vehicle(uuid,text,text,text)', 'public.ops_vehicles(uuid)',
     'public._plate_online_elsewhere(text,uuid)', 'public._vehicle_plate_lock(text[])',
-    'public._vehicle_review_card(uuid)', 'public._vehicle_review_token(uuid)'
+    'public._vehicle_review_card(uuid)', 'public._vehicle_review_token(uuid)',
+    'public.tg_moto_deportiva_pilots_need_moto()'
   ]::regprocedure[] LOOP
     v_def := pg_get_functiondef(v_fn);
     IF position(chr(13) IN v_def) > 0 THEN
@@ -1280,6 +1337,16 @@ BEGIN
              WHERE v.is_active AND v.review_status <> 'approved' AND dp.status::text = 'approved') THEN
     RAISE EXCEPTION '00745: an approved driver works with a vehicle that is not approved';
   END IF;
+  -- An online Moto Deportiva pilot works with a moto. A pilot online with another vehicle from before
+  -- this migration would stay online until he disconnects, and the service would show him available
+  -- with nobody able to reach him: somebody decides first (a moto for him, or he stops being a pilot).
+  SELECT string_agg(mp.driver_profile_id::text, ', ') INTO v_bad
+    FROM moto_deportiva_pilots mp
+    JOIN driver_profiles dp ON dp.id = mp.driver_profile_id AND dp.is_online
+    JOIN vehicles v ON v.driver_id = dp.id AND v.is_active AND v.type::text <> 'moto';
+  IF v_bad IS NOT NULL THEN
+    RAISE EXCEPTION '00745: Moto Deportiva pilots online with a vehicle that is not a moto: %', v_bad;
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = 'public.vehicles'::regclass
                  AND i.indexrelid = 'public.vehicles_one_chosen_per_driver'::regclass AND i.indisunique
                  AND pg_get_expr(i.indpred, i.indrelid) = 'is_active') THEN
@@ -1289,7 +1356,7 @@ BEGIN
   -- The triggers, in an order that matters: the 00650 guard before the plate trigger.
   IF (SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgenabled = 'O' AND tgname IN
        ('trg_vehicles_client_guard', 'vehicles_plate', 'vehicles_after_write', 'driver_documents_vehicle',
-        'driver_profiles_approve_vehicle')) <> 5 THEN
+        'driver_profiles_approve_vehicle', 'moto_deportiva_pilots_need_moto')) <> 6 THEN
     RAISE EXCEPTION '00745: a trigger is missing or disabled';
   END IF;
 
@@ -1305,7 +1372,7 @@ BEGIN
                               'public.tg_driver_documents_vehicle()', 'public.tg_driver_profiles_approve_vehicle()',
                               'public._vehicle_online_check(uuid)', 'public._plate_online_elsewhere(text,uuid)',
                               'public._vehicle_plate_lock(text[])', 'public._vehicle_review_card(uuid)',
-                              'public._vehicle_review_token(uuid)'] LOOP
+                              'public._vehicle_review_token(uuid)', 'public.tg_moto_deportiva_pilots_need_moto()'] LOOP
     IF has_function_privilege('anon', v_fn, 'EXECUTE') OR has_function_privilege('authenticated', v_fn, 'EXECUTE') THEN
       RAISE EXCEPTION '00745: clients can execute %', v_fn;
     END IF;

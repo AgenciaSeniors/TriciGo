@@ -68,6 +68,12 @@ SELECT count(*) FILTER (WHERE NOT v.is_active) AS will_be_removed,
        count(*) FILTER (WHERE v.is_active AND v.type::text IN ('moto','triciclo')
                          AND upper(regexp_replace(v.plate_number,'[^A-Za-z0-9]','','g')) ~ '^[A-Z]{0,2}(0+|12345|123456|1234567)$|^[A-Z]{0,2}([0-9])\2{4,}$') AS will_be_sin_chapa
   FROM vehicles v JOIN driver_profiles dp ON dp.id = v.driver_id;
+-- (f) Moto Deportiva pilots whose chosen vehicle is not a moto (added after the third code review).
+--     One online stops the migration; one offline cannot go online until he chooses a moto.
+SELECT mp.driver_profile_id, dp.is_online, v.type FROM moto_deportiva_pilots mp
+  JOIN driver_profiles dp ON dp.id = mp.driver_profile_id
+  LEFT JOIN vehicles v ON v.driver_id = dp.id AND v.is_active
+ WHERE v.type IS DISTINCT FROM 'moto';                                                              -- 0 rows, or a decision for each
 ```
 
 ## Files
@@ -94,7 +100,7 @@ SELECT count(*) FILTER (WHERE NOT v.is_active) AS will_be_removed,
 - [x] **Step 1: Worktree and branch.** `git -C C:/SENORES/TriciGo-actual/.claude/worktrees/multi-vehicle-2 status -sb` shows `feat/multi-vehicle-2`, created from `origin/master`. Before the first commit, `git merge --ff-only origin/master` if master moved (no review has happened yet, so updating the base is free; after the cross-review, master is merged in, never rebased).
 - [x] **Step 2: 00745 is still free.** The first verification command. Written as 00729 on 2026-12-09 (master's top was 00727, the open PRs reached 00728); renumbered to 00745 on 2026-12-10, when master had taken 00729 (#1405) and the open PRs reached 00739.
 - [ ] **Step 3: Delivery 1 is applied in prod** (query (d)). If not, stop: the migration refuses with "00713 is not applied".
-- [ ] **Step 4: The prod measurements** (queries (a), (b), (c), (e)), written into the PR description. (b) has to give exactly the three md5 of the comments; if it does not, re-capture the live body into the scaffold and rewrite the patch before going on.
+- [ ] **Step 4: The prod measurements** (queries (a), (b), (c), (e), (f)), written into the PR description. (b) has to give exactly the three md5 of the comments; if it does not, re-capture the live body into the scaffold and rewrite the patch before going on.
 - [x] **Step 5: Dependencies.** `pnpm install --frozen-lockfile` once per worktree; `git checkout HEAD -- pnpm-lock.yaml` if it moved.
 - [x] **Step 6: Where the rehearsal runs.** WSL Ubuntu, Postgres 18 on `127.0.0.1:5433`, user `pgtest`, no PostGIS: the scaffold keeps the location columns as text, since no function the migration touches reads them. The CI runs Postgres 17 (the PostGIS image); the scaffold works on both. On 2026-12-09 the rehearsal ran from the repository: RED 20 failures, GREEN twice, CRLF, `negative.sh` 12, `race.sh` R1–R6, `reapply.sh` A1–A2.
 
@@ -215,6 +221,23 @@ Every screen that shows vehicles refreshes on focus (`useRefreshOnFocus`, the st
 
 - [ ] **Step 1: Push and open the two PRs** (Eduardo's OK for the push), PR 2 with PR 1's branch as its base, each with the template complete: the prod measurements of Task 0, the rehearsal outputs, the `Cross-review:` line, "Migración: 00745 sin aplicar; se aplica antes del merge".
 - [ ] **Step 2: Apply 00745** (Eduardo's OK for this migration) with `apply_migration` named `00745_multi_vehicle_drivers`, so the registry has it by name (CLAUDE.md, `docs/review/schema.md`). Its query is the `DO` of 00671–00686: read the file of the commit to merge with `net.http_get` (a call before), check its md5 against the file's, and `EXECUTE` it only if it matches, which avoids copying 1100 lines by hand. Then verify by object: the three md5 of the self-check, the triggers enabled, the grants, and the entry in `supabase_migrations.schema_migrations`.
+  The two calls, in this order (the same for 00713 first, with its own file and md5):
+  ```sql
+  -- 1. Fetch the file of the commit that will be merged (the request id comes back).
+  SELECT net.http_get('https://raw.githubusercontent.com/AgenciaSeniors/TriciGo/<sha>/supabase/migrations/00745_multi_vehicle_drivers.sql');
+  -- 2. A few seconds later, as apply_migration named 00745_multi_vehicle_drivers:
+  DO $apply$
+  DECLARE v_sql text;
+  BEGIN
+    SELECT content INTO v_sql FROM net._http_response WHERE id = <request id> AND status_code = 200;
+    IF v_sql IS NULL OR md5(v_sql) <> '<md5 of the file>' THEN
+      RAISE EXCEPTION 'not the file of <sha>: %', coalesce(md5(v_sql), 'no response');
+    END IF;
+    EXECUTE v_sql;
+  END
+  $apply$;
+  ```
+  The md5 is the file's as git has it: `git show <sha>:supabase/migrations/00745_multi_vehicle_drivers.sql | md5sum`. For 00713 at master: `git show origin/master:supabase/migrations/00713_vehicle_on_ride.sql | md5sum`. A refusal of 00745 (55P03 or 40P01) is run again; one of its self-checks names what to decide (for example a pilot online without a moto, query (f)).
 - [ ] **Step 3: CLAUDE.md**, on the same branch: a section "Conductores con varios vehículos (00745)" with the rules a future migration must keep (the three bodies and their `-- 00745` blocks, the invariant, `app.vehicles_internal`, the lock order, the plate rule shared with `@tricigo/utils`).
 - [ ] **Step 4: Merge** PR 1 and then PR 2 (Eduardo's OK for each PR). PR 2 deploys the panel.
 - [ ] **Step 5: Driver OTA** (Eduardo's OK), then the FAQ, the guide and the pinned message.
@@ -297,6 +320,11 @@ PR 1, work id `multi-vehicle-2-server` (`cross-review-tricigo`: Claude Code wrot
 - **Round 2 (2026-12-10): FIX_CONFIRMADO** on `18504707`, with a case of the reviewer's own: a card loaded before a change it shows is refused. The first run of this round confirmed B1 too, but the runner refused its answer because it listed the API suite as failed (timeouts of 5 s and `google.test.ts` with CRLF, on Windows). It ran again with those files in LF and a 30 s timeout: 2780 of 2780.
 - **Second review (2026-12-11), work id `multi-vehicle-2-server-v2`: APROVADO** on `07a35a61`, no findings and no reservations. It was needed because the migration moved from 00740 to 00745 and master was merged after round 2, so the line went stale. The reviewer re-ran the gate commands and the whole rehearsal, plus a case of its own (changing only the formatting of a plate keeps the review and the choice).
 - **Then CI's review-map test failed:** `vehicle-review.service.ts` is a new file in a folder every file of which has to be classified (`mustClassify`). It went into access, next to `onboarding.service.ts` (both are the panel's review decisions). Local checks had run that test with its output thrown away. `docs/review/areas.json` is in access, so the line went stale again: third review `multi-vehicle-2-server-v3`.
+- **Third review (2026-12-11), work id `multi-vehicle-2-server-v3`, round 1: BLOQUEADO**, one blocker.
+  - **B1.** A Moto Deportiva pilot who already works with a vehicle that is not a moto could go online with it. `set_current_vehicle` and the review refused it, but going online did not look, a pilot from before 00745 could arrive with a Confort, and `admin_add_moto_deportiva_pilot` (00679) checked the moto without a lock. Reproduced by the reviewer and here (T24a, R10, R11 fail against `f5d946a2`).
+  - Fixed: going online refuses a pilot whose chosen vehicle is not a moto (`_vehicle_online_check`, every writer); a new trigger on `moto_deportiva_pilots` takes the driver's profile lock and refuses a pilot whose chosen vehicle is not a moto (nothing chosen is allowed, as for T18's Hugo); with the pilot online, `vehicles_after_write` refuses a write that leaves another vehicle chosen; the migration refuses to apply while a pilot is online with a vehicle that is not a moto (N15). The vehicle write needs no lock of its own: the vehicle guard already locks the profile for every writer, and the internal writers lock it themselves.
+  - Tests: T24a–i (Pía, seeded before the migration with a Confort, cannot go online; Dino cannot become a pilot; Pablo, a pilot online, cannot be left with an auto, and offline he can, but cannot go online with it), N15–N16, and R10–R11 in both orders. Controls: without the pilots' trigger lock R10 makes a pilot who works with an auto; without the guard's profile lock (removed in the database after the migration, since the migration refuses another guard body) R11 leaves a pilot online with an auto. R10 with the pilot first holds even without the trigger's lock: the foreign key's lock of the profile serializes it.
+- **Round 2 (2026-12-11): FIX_NAO_CONFIRMADO.** The reviewer moved another account's active Confort into an online pilot's account (an admin's write: take his moto off, then change the Confort's `driver_id`), and it went through: (0) looked only at a new vehicle, one chosen now or a change of type. Fixed after the round, without a review: (0) looks at the row as it ends up, whatever changed (the profile of `NEW.driver_id` is the one the guard locks). T24j and R12 in both orders, with controls (going online first, the moto taken off also waits on its plate lock, so that control removes the plate lock too). Against `52efdb83`, T24j and R12 with going online first fail. The work id closes blocked: a new review needs Eduardo's OK.
 
 PR 2, work id `multi-vehicle-2-apps`, on top of PR 1.
 

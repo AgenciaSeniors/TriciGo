@@ -69,7 +69,8 @@ $$;
 -- Daniel moto b…01 (user a…11), Dora triciclo b…02 (a…12), Dario in review b…03 (a…13),
 -- Diego auto b…04 (a…14), Delia auto b…05 (a…15), Dino confort b…06 (a…16),
 -- Dulce suspended b…07 (a…17), Duarte auto with filler plate b…08 (a…18),
--- Dana pending, no vehicle b…09 (a…19), Doris moto b…10 (a…20), Olga operator-driver b…11 (a…21).
+-- Dana pending, no vehicle b…09 (a…19), Doris moto b…10 (a…20), Olga operator-driver b…11 (a…21),
+-- Pía, a Moto Deportiva pilot with a Confort, b…12 (a…22).
 
 -- T1 the backfill ------------------------------------------------------------------------------------
 DO $t$
@@ -952,6 +953,89 @@ BEGIN
   IF v NOT LIKE '{%' OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v::jsonb -> 'vehicles') c
                  WHERE c ->> 'id' = 'c0000000-0000-4000-8000-000000000f22' AND (c ->> 'plate_to_confirm')::boolean) THEN
     PERFORM rehearsal.fail('T22b the queue shows it as a plate to confirm');
+  END IF;
+END
+$t$;
+
+-- T24 an online Moto Deportiva pilot works with a moto, whoever writes -----------------------------
+DO $t$
+DECLARE v text;
+BEGIN
+  IF NOT rehearsal.migrated() THEN PERFORM rehearsal.fail('T24 (no migration)'); RETURN; END IF;
+  -- Pía, a pilot from before the migration with a Confort chosen, cannot go online, by herself or by
+  -- an admin's write (the 00540 auto-restore writes without a JWT too).
+  v := rehearsal.run_as('a0000000-0000-4000-8000-000000000022', $q$
+    UPDATE public.driver_profiles SET is_online = true WHERE id = 'b0000000-0000-4000-8000-000000000012'$q$);
+  IF v <> 'pilot_needs_moto' THEN
+    PERFORM rehearsal.fail('T24a a pilot with a Confort chosen cannot go online', v);
+  END IF;
+  v := rehearsal.run_as(NULL, $q$
+    UPDATE public.driver_profiles SET is_online = true WHERE id = 'b0000000-0000-4000-8000-000000000012'$q$);
+  IF v <> 'pilot_needs_moto' THEN
+    PERFORM rehearsal.fail('T24b nor can a write without a JWT put her online', v);
+  END IF;
+  -- Dino, with a Confort chosen, cannot become a pilot, whoever adds him.
+  v := rehearsal.run_as(NULL, $q$
+    INSERT INTO public.moto_deportiva_pilots (driver_profile_id) VALUES ('b0000000-0000-4000-8000-000000000006')$q$);
+  IF v <> 'pilot_needs_moto' THEN
+    PERFORM rehearsal.fail('T24c a driver with a Confort chosen cannot become a pilot', v);
+  END IF;
+
+  -- Pablo: approved, works with a moto, and has an approved auto. He becomes a pilot and goes online.
+  INSERT INTO public.users (id, role, full_name, phone)
+  VALUES ('a0000000-0000-4000-8000-000000000f24', 'driver', 'Pablo Piloto', '+5350000124');
+  INSERT INTO public.driver_profiles (id, user_id, status, approved_at) VALUES
+    ('b0000000-0000-4000-8000-000000000f24', 'a0000000-0000-4000-8000-000000000f24', 'approved', now());
+  INSERT INTO public.vehicles (id, driver_id, type, plate_number, is_active, review_status) VALUES
+    ('c0000000-0000-4000-8000-000000000f41', 'b0000000-0000-4000-8000-000000000f24', 'moto', 'K242424', true, 'approved'),
+    ('c0000000-0000-4000-8000-000000000f42', 'b0000000-0000-4000-8000-000000000f24', 'auto', 'K242425', false, 'approved');
+  v := rehearsal.run_as(NULL, $q$
+    INSERT INTO public.moto_deportiva_pilots (driver_profile_id) VALUES ('b0000000-0000-4000-8000-000000000f24')$q$);
+  IF v <> 'ok' THEN
+    PERFORM rehearsal.fail('T24d a driver with a moto chosen becomes a pilot', v);
+  END IF;
+  v := rehearsal.run_as('a0000000-0000-4000-8000-000000000f24', $q$
+    UPDATE public.driver_profiles SET is_online = true WHERE id = 'b0000000-0000-4000-8000-000000000f24'$q$);
+  IF v <> 'ok' THEN
+    PERFORM rehearsal.fail('T24e a pilot with a moto goes online', v);
+  END IF;
+  -- Online, a write that leaves another vehicle chosen is refused, whoever writes.
+  v := rehearsal.run_as(NULL, $q$
+    UPDATE public.vehicles SET type = 'auto' WHERE id = 'c0000000-0000-4000-8000-000000000f41'$q$);
+  IF v <> 'pilot_needs_moto' THEN
+    PERFORM rehearsal.fail('T24f online, his moto cannot become an auto', v);
+  END IF;
+  v := rehearsal.run_as(NULL, $q$
+    UPDATE public.vehicles SET is_active = false WHERE id = 'c0000000-0000-4000-8000-000000000f41';
+    UPDATE public.vehicles SET is_active = true WHERE id = 'c0000000-0000-4000-8000-000000000f42'$q$);
+  IF v <> 'pilot_needs_moto' THEN
+    PERFORM rehearsal.fail('T24g online, his auto cannot become the chosen vehicle', v);
+  END IF;
+  IF (SELECT type::text || ':' || is_active FROM public.vehicles WHERE id = 'c0000000-0000-4000-8000-000000000f41') <> 'moto:true' THEN
+    PERFORM rehearsal.fail('T24f-g he still works with his moto');
+  END IF;
+  -- Nor can an admin move another account's Confort into his, after taking his moto off.
+  v := rehearsal.run_as(NULL, $q$
+    UPDATE public.vehicles SET is_active = false WHERE id = 'c0000000-0000-4000-8000-000000000f41';
+    UPDATE public.vehicles SET driver_id = 'b0000000-0000-4000-8000-000000000f24' WHERE id = 'c0000000-0000-4000-8000-000000000007'$q$);
+  IF v <> 'pilot_needs_moto' THEN
+    PERFORM rehearsal.fail('T24j online, a Confort moved into his account is refused', v);
+  END IF;
+  IF (SELECT driver_id FROM public.vehicles WHERE id = 'c0000000-0000-4000-8000-000000000007') <> 'b0000000-0000-4000-8000-000000000006' THEN
+    PERFORM rehearsal.fail('T24j the Confort stays in its account');
+  END IF;
+  -- Offline, the same write goes through (he cannot go online with it).
+  PERFORM rehearsal.run_as('a0000000-0000-4000-8000-000000000f24', $q$
+    UPDATE public.driver_profiles SET is_online = false WHERE id = 'b0000000-0000-4000-8000-000000000f24'$q$);
+  v := rehearsal.run_as(NULL, $q$
+    UPDATE public.vehicles SET type = 'auto' WHERE id = 'c0000000-0000-4000-8000-000000000f41'$q$);
+  IF v <> 'ok' THEN
+    PERFORM rehearsal.fail('T24h offline, an admin can change the type of his vehicle', v);
+  END IF;
+  v := rehearsal.run_as('a0000000-0000-4000-8000-000000000f24', $q$
+    UPDATE public.driver_profiles SET is_online = true WHERE id = 'b0000000-0000-4000-8000-000000000f24'$q$);
+  IF v <> 'pilot_needs_moto' THEN
+    PERFORM rehearsal.fail('T24i and then he cannot go online with it', v);
   END IF;
 END
 $t$;
