@@ -25,6 +25,15 @@ describe('categoryQueryCategories', () => {
     expect(categoryQueryCategories('')).toBeNull();
     expect(categoryQueryCategories(null)).toBeNull();
   });
+
+  // Codex R3 on #1467: the words were the keys of a plain object, so a query
+  // that names one of its inherited properties read a function and threw.
+  it('is null for a query that names a property every object has, and never throws', () => {
+    for (const word of ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf', 'isPrototypeOf', 'Constructor ']) {
+      expect(() => categoryQueryCategories(word)).not.toThrow();
+      expect(categoryQueryCategories(word)).toBeNull();
+    }
+  });
 });
 
 describe('filterCategoryQueryResults', () => {
@@ -49,9 +58,18 @@ describe('filterCategoryQueryResults', () => {
     expect(filterCategoryQueryResults(rows, 'banco de sangre')).toEqual(rows);
   });
 
-  it('with no row of the category keeps the places, never the streets', () => {
+  // Codex on #1467: what is listed in a category search respects the
+  // category, the case with no row of it included. The places of other
+  // kinds that came back by name ("Banco de Sangre Municipal") stay out.
+  it('with no row of the category keeps nothing', () => {
     const noBank = rows.filter((r) => r.tricigoCategory !== 'bank');
-    expect(filterCategoryQueryResults(noBank, 'banco').map((r) => r.name)).toEqual(['Banco de Sangre Municipal']);
+    expect(filterCategoryQueryResults(noBank, 'banco')).toEqual([]);
+  });
+
+  it('leaves the rows as they came for a query that names an inherited property', () => {
+    for (const word of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      expect(filterCategoryQueryResults(rows, word)).toEqual(rows);
+    }
   });
 });
 
